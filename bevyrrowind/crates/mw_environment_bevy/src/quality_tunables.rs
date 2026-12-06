@@ -129,6 +129,17 @@ pub const BIND_GROUP_WALK_ONCE: Def<bool> = def!(bool "render.wgpu.bind_group_wa
     .lifetime(Lifetime::Restart);
 
 /// This module's tunables.
+/// `render.cluster.keep_gpu_buffers`: the vendored `bevy_pbr` switch (own patch "GPU clustering buffers
+/// kept across frames", `bevy::pbr::set_keep_gpu_cluster_buffers`): each view keeps its GPU clustering
+/// buffers while the cluster count and index capacity hold, so only the offsets-and-counts list is zeroed
+/// and uploaded each frame; off = stock Bevy (five new buffers and the whole zeroed index list each
+/// frame). Live. Same lights either way (the index entries a shader reads are written that frame).
+pub const KEEP_GPU_CLUSTER_BUFFERS: Def<bool> = def!(bool "render.cluster.keep_gpu_buffers" = true)
+    .help("Keep each view's GPU light-clustering buffers across frames instead of making them again (vendored bevy_pbr)")
+    .source(Source::Industry("persistent per-view GPU buffers, made again only when they no longer fit, as Bevy's own `UninitBufferVec::reserve` does (bevy_render buffer_vec.rs); perf 2026-12-06: 0.46 ms a frame traced in prepare_clusters_for_gpu_clustering, bench pending"))
+    .group(Group::Lighting)
+    .lifetime(Lifetime::Live);
+
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &BLOOM,
     &BLOOM_INTENSITY,
@@ -140,6 +151,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TEXTURE_MAX_SIZE,
     &DEPTH_ONLY_SKIP_MATERIAL,
     &BIND_GROUP_WALK_ONCE,
+    &KEEP_GPU_CLUSTER_BUFFERS,
 ];
 
 pub use sf_water_bevy::WaterQuality;

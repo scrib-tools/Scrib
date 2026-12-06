@@ -57,6 +57,22 @@ pub const GPU_CLUSTERING_INITIAL_Z_SLICE_LIST_CAPACITY: usize = 1024;
 /// [`GlobalClusterGpuSettings::initial_index_list_capacity`].
 pub const GPU_CLUSTERING_INITIAL_INDEX_LIST_CAPACITY: usize = 65536;
 
+// superfargoth patch (own: GPU clustering buffers kept across frames): process-wide switch, read every
+// frame by `prepare_clusters_for_gpu_clustering`; on by default, off = stock (new buffers every frame).
+static KEEP_GPU_CLUSTER_BUFFERS: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(true);
+
+/// Keep each view's GPU clustering buffers across frames (on) or make them again every frame
+/// (off, stock Bevy). Live: read every frame.
+pub fn set_keep_gpu_cluster_buffers(on: bool) {
+    KEEP_GPU_CLUSTER_BUFFERS.store(on, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_keep_gpu_cluster_buffers`].
+pub fn keep_gpu_cluster_buffers() -> bool {
+    KEEP_GPU_CLUSTER_BUFFERS.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 /// Creates the default [`GlobalClusterSettings`] resource.
 pub(crate) fn make_global_cluster_settings(world: &World) -> GlobalClusterSettings {
     let device = world.resource::<RenderDevice>();
@@ -591,6 +607,49 @@ impl ViewClusterBindings {
             n_indices: 0,
             n_offsets: 0,
             buffers: ViewClusterBuffers::new(buffer_binding_type),
+        }
+    }
+
+    // superfargoth patch (own: GPU clustering buffers kept across frames): GPU clustering made a new
+    // `ViewClusterBindings` per view every frame, so both GPU buffers were created again and the whole
+    // index list (zeros, `max_index_list_capacity` u32) was serialised and uploaded every frame. The
+    // two helpers below let `prepare_clusters_for_gpu_clustering` keep the bindings while the cluster
+    // count and index capacity hold: the offsets-and-counts list is zeroed and uploaded again (its
+    // counts are accumulated atomically by the count pass), the index list is left as it is (the
+    // populate pass writes every entry a reader reaches before it is read).
+
+    /// The cluster count and index-list capacity these storage bindings were made for, if they hold
+    /// GPU-clustering storage buffers already on the GPU.
+    pub(crate) fn gpu_clustering_size(&self) -> Option<(usize, usize)> {
+        match &self.buffers {
+            ViewClusterBuffers::Storage {
+                clusterable_object_index_lists,
+                cluster_offsets_and_counts,
+            } if clusterable_object_index_lists.buffer().is_some()
+                && cluster_offsets_and_counts.buffer().is_some() =>
+            {
+                Some((self.n_offsets, self.n_indices))
+            }
+            _ => None,
+        }
+    }
+
+    /// Zeroes the offsets-and-counts list and uploads it into the existing buffer.
+    pub(crate) fn rezero_offsets_and_counts(
+        &mut self,
+        render_device: &RenderDevice,
+        render_queue: &RenderQueue,
+    ) {
+        if let ViewClusterBuffers::Storage {
+            cluster_offsets_and_counts,
+            ..
+        } = &mut self.buffers
+        {
+            cluster_offsets_and_counts
+                .get_mut()
+                .data
+                .fill(GpuClusterOffsetAndCounts::default());
+            cluster_offsets_and_counts.write_buffer(render_device, render_queue);
         }
     }
 

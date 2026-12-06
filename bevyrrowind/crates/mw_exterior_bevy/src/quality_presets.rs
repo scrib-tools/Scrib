@@ -38,7 +38,7 @@ use sf_tunables_bevy::sf_tunables::Def;
 use sf_tunables_bevy::{Presets, SetBy, Tunables, TunablesAppExt, Value};
 use sf_texture_bevy::sf_texture::stream as texture_stream;
 
-pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, TEXTURE_MAX_SIZE};
+pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, KEEP_GPU_CLUSTER_BUFFERS, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, TEXTURE_MAX_SIZE};
 pub use mw_game_core::exterior::Quality;
 
 /// The overall driver's name (`sf.graphics_preset`).
@@ -73,6 +73,18 @@ pub fn register(app: &mut App) {
 /// `select.gate` (CW-2), alias `BEVYRROWIND_SELECT_GATE=1|0`; `--off selectgate` forces it off at
 /// the `CommandLine` layer.
 pub const SELECT_GATE: Def<bool> = sf_world::SELECT_GATE.env_alias("BEVYRROWIND_SELECT_GATE");
+
+/// The value of `render.cluster.keep_gpu_buffers` last handed to Bevy (`bevy::pbr::set_keep_gpu_cluster_buffers`).
+#[derive(Resource, Debug)]
+pub struct GpuClusterBufferSettings {
+    pub keep: bool,
+}
+
+impl Default for GpuClusterBufferSettings {
+    fn default() -> Self {
+        Self { keep: KEEP_GPU_CLUSTER_BUFFERS.default_value() }
+    }
+}
 
 /// `render.skin.skip_unchanged` (CW-7), alias `BEVYRROWIND_SKIN_SKIP_UNCHANGED=1`.
 pub const SKIN_SKIP_UNCHANGED: Def<bool> = sf_character_bevy::SKIN_SKIP_UNCHANGED.env_alias("BEVYRROWIND_SKIN_SKIP_UNCHANGED");
@@ -427,6 +439,13 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
         .bind_resource(|p: &mut sf_world_bevy::WorldspaceParking, s| p.settle_s = s);
     app.init_resource::<SkinUploadSettings>();
     let _skin = app.add_tunable(&SKIN_SKIP_UNCHANGED).bind_resource(|s: &mut SkinUploadSettings, on| s.skip_unchanged = on);
+    // `render.cluster.keep_gpu_buffers` (vendored `bevy_pbr`, `superfargoth patch (own: GPU clustering
+    // buffers kept across frames)`): a process-wide switch Bevy reads every frame, mirrored here so it is live.
+    app.init_resource::<GpuClusterBufferSettings>();
+    let _clusters = app.add_tunable(&KEEP_GPU_CLUSTER_BUFFERS).bind_resource(|s: &mut GpuClusterBufferSettings, on| {
+        s.keep = on;
+        bevy::pbr::set_keep_gpu_cluster_buffers(on);
+    });
     // `render.depth_only.skip_material` (vendored `superfargoth patch (own: depth-only no material)`): not
     // live. Bevy reads the resource once, when its material plugin finishes, so the value of this start
     // (`start_values` applied its `--set`) goes in now; unregistered (a host without `register`): off.
@@ -703,6 +722,18 @@ mod tests {
         assert_eq!(read(&plain), (true, true, true, true), "on by default (owner 2026-11-17)");
         console(&mut plain, "render.skin.skip_unchanged", "off");
         assert!(!read(&plain).3);
+    }
+
+    /// `render.cluster.keep_gpu_buffers` is live both ways (on by default). The binding also sets Bevy's
+    /// process-wide switch; that is not asserted here, since other tests' apps set it in parallel.
+    #[test]
+    fn cluster_buffer_switch_is_live() {
+        let mut app = app(Quality::High, &Off::default(), &[]);
+        assert!(app.world().resource::<GpuClusterBufferSettings>().keep);
+        console(&mut app, "render.cluster.keep_gpu_buffers", "off");
+        assert!(!app.world().resource::<GpuClusterBufferSettings>().keep);
+        console(&mut app, "render.cluster.keep_gpu_buffers", "on");
+        assert!(app.world().resource::<GpuClusterBufferSettings>().keep);
     }
 
     /// The old `Quality` table (T5a's `quality_preset_values`, copied as it was): the golden fixture the
