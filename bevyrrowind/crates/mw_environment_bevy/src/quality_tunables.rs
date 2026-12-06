@@ -134,9 +134,10 @@ pub const BIND_GROUP_WALK_ONCE: Def<bool> = def!(bool "render.wgpu.bind_group_wa
 /// buffers while the cluster count and index capacity hold, so only the offsets-and-counts list is zeroed
 /// and uploaded each frame; off = stock Bevy (five new buffers and the whole zeroed index list each
 /// frame). Live. Same lights either way (the index entries a shader reads are written that frame).
-pub const KEEP_GPU_CLUSTER_BUFFERS: Def<bool> = def!(bool "render.cluster.keep_gpu_buffers" = true)
+/// Off by default: the perf pass benched no measurable frame win (ledger perf 2026-12-06, R2); kept as opt-in.
+pub const KEEP_GPU_CLUSTER_BUFFERS: Def<bool> = def!(bool "render.cluster.keep_gpu_buffers" = false)
     .help("Keep each view's GPU light-clustering buffers across frames instead of making them again (vendored bevy_pbr)")
-    .source(Source::Industry("persistent per-view GPU buffers, made again only when they no longer fit, as Bevy's own `UninitBufferVec::reserve` does (bevy_render buffer_vec.rs); perf 2026-12-06: 0.46 ms a frame traced in prepare_clusters_for_gpu_clustering, bench pending"))
+    .source(Source::Industry("persistent per-view GPU buffers, made again only when they no longer fit, as Bevy's own `UninitBufferVec::reserve` does (bevy_render buffer_vec.rs); perf 2026-12-06: 0.46 ms a frame traced in prepare_clusters_for_gpu_clustering, but the walk bench showed no measurable frame win, so off by default"))
     .group(Group::Lighting)
     .lifetime(Lifetime::Live);
 

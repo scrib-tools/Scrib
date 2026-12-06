@@ -724,16 +724,16 @@ mod tests {
         assert!(!read(&plain).3);
     }
 
-    /// `render.cluster.keep_gpu_buffers` is live both ways (on by default). The binding also sets Bevy's
-    /// process-wide switch; that is not asserted here, since other tests' apps set it in parallel.
+    /// `render.cluster.keep_gpu_buffers` is live both ways (off by default: no measured win). The binding also
+    /// sets Bevy's process-wide switch; that is not asserted here, since other tests' apps set it in parallel.
     #[test]
     fn cluster_buffer_switch_is_live() {
         let mut app = app(Quality::High, &Off::default(), &[]);
-        assert!(app.world().resource::<GpuClusterBufferSettings>().keep);
-        console(&mut app, "render.cluster.keep_gpu_buffers", "off");
         assert!(!app.world().resource::<GpuClusterBufferSettings>().keep);
         console(&mut app, "render.cluster.keep_gpu_buffers", "on");
         assert!(app.world().resource::<GpuClusterBufferSettings>().keep);
+        console(&mut app, "render.cluster.keep_gpu_buffers", "off");
+        assert!(!app.world().resource::<GpuClusterBufferSettings>().keep);
     }
 
     /// The old `Quality` table (T5a's `quality_preset_values`, copied as it was): the golden fixture the
