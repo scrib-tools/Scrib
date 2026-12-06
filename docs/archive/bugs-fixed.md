@@ -2,6 +2,10 @@
 
 Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../bugs.md). Newest first. Grep by BG or old ID.
 
+## 2026-12-06
+
+- BG-83 | fixed 2026-12-06 (headless: `mw_weather::ambient::day_times` reads the ini's day corners, the app inserts `mw_actors_bevy::held::HeldDayCycle`, read by the torch rule and the free time's night edges; tests `day_times_read_a_modded_ini_and_fall_back_per_key`, `torches_follow_the_day_cycle_resource`, `the_ini_day_cycle_moves_the_lamp_and_torch_night`) | `DayCycle` claimed to come from `Morrowind.ini` `[Weather]` but every caller passed `DayCycle::default()`, so a modded INI day length never moved torch or lamp hours (found 2026-11-29, AI27-REV) | ai-freetime.md section 1; ledger ai 2026-12-06 | wt/ab-bg-83-old f0331022
+
 ## 2026-11-30
 
 - BG-79 | fixed 2026-11-30 (owner SH-48 PASS: texel arm `shadow.lamp.bias.texel` = texel bias + 5 cm near + lamp model out of its own shadow, now the default; the hanging-lantern holder follows in BG-119) | Close lamp shadows lost (SH-43, SH-47 FAIL: "A misses shadows B has", no close shadows). 2026-11-30 real content: the near plane never touched the lab's cup/book (0.29/0.35 m below the flame); the 8 cm meter bias erases the book's (texel arm fixes it); B's extra shadows = the street lantern hiding its own light (light at its hook, BG-119), and A's candle shadows were filled by that street light, not lost. Lab re-laid | ledger shadows 2026-11-30; tests `the_shadow_lab_contact_corner_per_bias_arm`, `the_bg79_recheck_corner_and_its_scene` | F8, SH-43 wt/shadows acda27be
