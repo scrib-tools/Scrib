@@ -1,0 +1,267 @@
+//! Grid products (streaming.md "Grid products"): planning from the scheduler's anchors, hysteresis,
+//! the fetch cap, the shared main-thread budgets, cancels, door prefetch, linger and burst. An 8 m
+//! grid at the origin; load 16 m, unload 24 m.
+
+use glam::{DVec3, Vec2, Vec3};
+use sf_coords::{WorldPos, WorldTransform};
+
+use super::ws;
+use crate::*;
+
+const P: ProductId = ProductId("test.tiles");
+
+fn config(fetches: u32) -> ProductConfig {
+    ProductConfig { radii: RingRadii::new(16.0, 24.0), fetches_in_flight: fetches }
+}
+
+fn grids() -> ProductGrids {
+    ProductGrids { worldspaces: std::collections::BTreeMap::default(), default: vec![ProductGrid { origin: WorldPos::ORIGIN, tile_size: 8.0 }] }
+}
+
+fn scheduler(fetches: u32, linger_secs: f64) -> Scheduler {
+    let mut s = Scheduler::new(SchedulerConfig { linger_secs, ..SchedulerConfig::default() });
+    assert!(s.ensure_product(P, config(fetches), grids));
+    assert!(!s.ensure_product(P, config(fetches), || unreachable!("registered once")));
+    s
+}
+
+fn at(world: &str, x: f64, z: f64, role: AnchorRole) -> Anchor {
+    Anchor::new(AnchorId(0), role, Location::new(ws(world), WorldPos::from_f64(DVec3::new(x, 0.0, z))))
+}
+
+fn tile(world: &str, x: i32, z: i32) -> ProductTile {
+    ProductTile { ws: ws(world), grid: 0, x, z }
+}
+
+fn tick(s: &mut Scheduler, now: f64, anchors: &[Anchor]) -> ProductEvents {
+    s.update(&TickInput { now, anchors });
+    s.product_events(P)
+}
+
+/// Fetches everything started (attach = whether `keep` says the tile has content), then attaches
+/// all of it at `cost` ms each; repeats until nothing is pending.
+fn settle(s: &mut Scheduler, now: f64, anchors: &[Anchor], first: ProductEvents) -> Vec<ProductTile> {
+    let mut events = first;
+    let mut dropped = Vec::new();
+    for _ in 0..100 {
+        dropped.extend(events.dropped.iter().cloned());
+        for t in &events.start {
+            assert!(s.product_fetched(P, t, t.z == 0 && t.x >= 0));
+        }
+        s.run_product_stage(P, Stage::Deactivate, &mut |_| StageStep { cost: 0.01, done: true });
+        s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.01, done: true });
+        if s.product_counts(P).pending() == 0 && s.product_counts(P).detaching == 0 {
+            return dropped;
+        }
+        events = tick(s, now, anchors);
+    }
+    panic!("never settled: {:?}", s.product_counts(P));
+}
+
+fn phase_of(s: &Scheduler, x: i32, z: i32) -> Option<TilePhase> {
+    s.product_phase(P, &tile("w", x, z))
+}
+
+fn attached_row(s: &Scheduler) -> Vec<i32> {
+    s.product_tiles(P).filter(|(t, p)| t.ws == ws("w") && t.z == 0 && *p == TilePhase::Attached).map(|(t, _)| t.x).collect()
+}
+
+#[test]
+fn tiles_load_nearest_first_under_the_fetch_cap() {
+    let mut s = scheduler(2, 0.0);
+    let player = [at("w", 12.0, 4.0, AnchorRole::Gameplay)];
+    // x = 12 (tile 1), 16 m: tiles -1..=3 of row 0, -1..=3 at z = +-1, 0..=2 at z = +-2: 21. Cap 2:
+    // tile 1 (inside), then tile 0 (4 m, first of the 4 m ties in tile order).
+    let e = tick(&mut s, 0.0, &player);
+    assert_eq!(e.start, vec![tile("w", 1, 0), tile("w", 0, 0)]);
+    assert_eq!(s.product_counts(P), ProductCounts { queued: 19, fetching: 2, ..ProductCounts::default() });
+    // Nothing new while both fetch.
+    assert!(tick(&mut s, 0.1, &player).start.is_empty());
+    assert!(s.product_fetched(P, &tile("w", 1, 0), true));
+    assert!(!s.product_fetched(P, &tile("w", 1, 0), true), "fetched once");
+    assert!(s.product_fetched(P, &tile("w", 0, 0), true));
+    assert_eq!(phase_of(&s, 1, 0), Some(TilePhase::Attaching));
+    assert_eq!(phase_of(&s, 2, 0), Some(TilePhase::Queued));
+    let e = tick(&mut s, 0.2, &player);
+    assert_eq!(e.start, vec![tile("w", 1, -1), tile("w", 1, 1)]);
+    settle(&mut s, 0.3, &player, e);
+    assert_eq!(attached_row(&s), vec![0, 1, 2, 3]);
+    let c = s.product_counts(P);
+    assert_eq!((c.attached + c.held, c.pending()), (21, 0));
+}
+
+#[test]
+fn hysteresis_keeps_the_band_and_detaches_past_unload() {
+    let mut s = scheduler(64, 0.0);
+    let mut player = [at("w", 12.0, 4.0, AnchorRole::Gameplay)];
+    let e = tick(&mut s, 0.0, &player);
+    settle(&mut s, 0.0, &player, e);
+    // x = 28 (tile 3): tiles 4 and 5 join; tile 0 is 20 m away, in the band: it stays.
+    player[0] = at("w", 28.0, 4.0, AnchorRole::Gameplay);
+    let e = tick(&mut s, 1.0, &player);
+    settle(&mut s, 1.0, &player, e);
+    assert_eq!(attached_row(&s), vec![0, 1, 2, 3, 4, 5]);
+    // x = 44 (tile 5): tiles 0 (36 m) and 1 (28 m) detach, oldest request first.
+    player[0] = at("w", 44.0, 4.0, AnchorRole::Gameplay);
+    let e = tick(&mut s, 2.0, &player);
+    assert_eq!(phase_of(&s, 0, 0), Some(TilePhase::Detaching));
+    let mut detached = Vec::new();
+    s.run_product_stage(P, Stage::Deactivate, &mut |t| {
+        detached.push(t.x);
+        StageStep { cost: 0.01, done: true }
+    });
+    assert!(detached.contains(&0) && detached.contains(&1), "{detached:?}");
+    assert_eq!(phase_of(&s, 0, 0), None);
+    settle(&mut s, 2.1, &player, e);
+    assert_eq!(attached_row(&s), vec![2, 3, 4, 5, 6, 7]);
+}
+
+#[test]
+fn a_detach_not_run_yet_is_undone_back_in_the_band() {
+    let mut s = scheduler(64, 0.0);
+    let e = tick(&mut s, 0.0, &[at("w", 12.0, 4.0, AnchorRole::Gameplay)]);
+    settle(&mut s, 0.0, &[at("w", 12.0, 4.0, AnchorRole::Gameplay)], e);
+    tick(&mut s, 1.0, &[at("w", 44.0, 4.0, AnchorRole::Gameplay)]);
+    assert_eq!(phase_of(&s, 1, 0), Some(TilePhase::Detaching));
+    // Back to x = 28: tile 1 is 12 m away (load radius): attached again, nothing to redo.
+    let e = tick(&mut s, 1.1, &[at("w", 28.0, 4.0, AnchorRole::Gameplay)]);
+    assert_eq!(phase_of(&s, 1, 0), Some(TilePhase::Attached));
+    assert!(!e.start.contains(&tile("w", 1, 0)));
+}
+
+#[test]
+fn loads_past_the_unload_radius_are_cancelled() {
+    let mut s = scheduler(64, 0.0);
+    let e = tick(&mut s, 0.0, &[at("w", 12.0, 4.0, AnchorRole::Gameplay)]);
+    assert!(e.start.contains(&tile("w", 0, 0)) && e.start.contains(&tile("w", 3, 0)));
+    assert!(s.product_fetched(P, &tile("w", 3, 0), true));
+    // Far away: the fetching tile 0 and the attaching tile 3 are cancelled; held ones would drop.
+    let e = tick(&mut s, 1.0, &[at("w", 500.0, 4.0, AnchorRole::Gameplay)]);
+    assert!(e.cancelled.contains(&tile("w", 0, 0)) && e.cancelled.contains(&tile("w", 3, 0)));
+    assert!(!s.product_fetched(P, &tile("w", 0, 0), true), "a late fetch is refused");
+    let mut attached = 0;
+    s.run_product_stage(P, Stage::Activate, &mut |_| {
+        attached += 1;
+        StageStep { cost: 0.01, done: true }
+    });
+    let near_500 = s.product_tiles(P).all(|(t, _)| t.x >= 59);
+    assert!(near_500, "only tiles around x = 500 remain");
+    assert_eq!(attached, 0, "nothing fetched there yet");
+}
+
+#[test]
+fn held_tiles_drop_without_main_thread_work() {
+    let mut s = scheduler(64, 0.0);
+    let player = [at("w", 12.0, 4.0, AnchorRole::Gameplay)];
+    let e = tick(&mut s, 0.0, &player);
+    settle(&mut s, 0.0, &player, e);
+    let held = s.product_counts(P).held;
+    assert!(held > 0);
+    let e = tick(&mut s, 1.0, &[at("w", 500.0, 4.0, AnchorRole::Gameplay)]);
+    assert_eq!(e.dropped.len(), held);
+    assert_eq!(s.product_counts(P).detaching, 4, "the four attached tiles of row 0");
+}
+
+#[test]
+fn attaches_share_the_frame_budget_and_burst_lifts_it() {
+    let mut s = scheduler(64, 0.0);
+    let player = [at("w", 12.0, 4.0, AnchorRole::Gameplay)];
+    let e = tick(&mut s, 0.0, &player);
+    for t in &e.start {
+        s.product_fetched(P, t, true);
+    }
+    // Activate budget 0.5 ms; items of 0.2 ms start while the frame's usage is under it: 3.
+    let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
+    assert_eq!((r.items, r.limit), (3, 0.5));
+    // A second run in the same frame finds the budget spent.
+    let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
+    assert_eq!(r.items, 0);
+    // The next update is a new frame.
+    tick(&mut s, 0.1, &player);
+    let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
+    assert_eq!(r.items, 3);
+    // Burst mode (behind a fade): budgets and fetch caps x20.
+    s.begin_burst();
+    let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
+    assert_eq!((r.items, r.limit), (21 - 6, 10.0));
+    let mut s = scheduler(2, 0.0);
+    s.begin_burst();
+    assert_eq!(tick(&mut s, 0.0, &player).start.len(), 21, "cap 2 x 20 covers all 21");
+}
+
+#[test]
+fn visual_anchors_load_nothing_and_radii_ignore_the_anchor_scale() {
+    let mut s = scheduler(64, 0.0);
+    let e = tick(&mut s, 0.0, &[at("w", 12.0, 4.0, AnchorRole::Visual)]);
+    assert!(e.start.is_empty());
+    let mut big = at("w", 12.0, 4.0, AnchorRole::Gameplay);
+    big.radius_scale = 4.0;
+    assert_eq!(tick(&mut s, 0.1, &[big]).start.len(), 21);
+}
+
+#[test]
+fn velocity_lookahead_loads_ahead() {
+    let mut s = scheduler(64, 0.0);
+    let mut runner = at("w", 12.0, 4.0, AnchorRole::Gameplay);
+    runner.velocity = Vec3::new(40.0, 0.0, 0.0);
+    // Lookahead starts at clamp(2 x 0.25 s, 0.5, 4) = 0.5 s: 20 m ahead, x = 32.
+    let e = tick(&mut s, 0.0, &[runner]);
+    assert!(e.start.contains(&tile("w", 5, 0)), "tile 5 is 8 m from x = 32");
+    assert!(!e.start.contains(&tile("w", 7, 0)));
+}
+
+fn link() -> DoorLink {
+    DoorLink {
+        a: LinkEnd {
+            worldspace: ws("w"),
+            frame: WorldTransform::from_pos(WorldPos::from_f64(DVec3::new(12.0, 0.0, 4.0))),
+            arrival: WorldTransform::from_pos(WorldPos::from_f64(DVec3::new(12.0, 0.0, 6.0))),
+            door: None,
+            extent: Vec2::ZERO,
+        },
+        b: LinkEnd {
+            worldspace: ws("inside"),
+            frame: WorldTransform::IDENTITY,
+            arrival: WorldTransform::from_pos(WorldPos::from_f64(DVec3::new(4.0, 0.0, 4.0))),
+            door: None,
+            extent: Vec2::ZERO,
+        },
+        two_way: true,
+    }
+}
+
+#[test]
+fn an_open_portal_gets_tiles_at_its_far_end() {
+    let mut s = scheduler(64, 0.0);
+    s.set_links(vec![link()]);
+    let e = tick(&mut s, 0.0, &[at("w", 12.0, 4.0, AnchorRole::Gameplay)]);
+    let inside: Vec<&ProductTile> = e.start.iter().filter(|t| t.ws == ws("inside")).collect();
+    assert!(inside.contains(&&tile("inside", 0, 0)), "the arrival tile");
+    // Gameplay tiles first (class 0), then the prefetch's (class 1).
+    let first_inside = e.start.iter().position(|t| t.ws == ws("inside")).unwrap();
+    assert!(e.start[..first_inside].iter().all(|t| t.ws == ws("w")));
+    assert_eq!(first_inside, 21);
+}
+
+#[test]
+fn a_worldspace_change_drops_the_old_tiles_after_the_linger() {
+    // No linger: they go at once.
+    let mut s = scheduler(64, 0.0);
+    let e = tick(&mut s, 0.0, &[at("w", 12.0, 4.0, AnchorRole::Gameplay)]);
+    let inside = [at("inside", 0.0, 0.0, AnchorRole::Gameplay)];
+    settle(&mut s, 0.0, &[at("w", 12.0, 4.0, AnchorRole::Gameplay)], e);
+    let e = tick(&mut s, 1.0, &inside);
+    settle(&mut s, 1.0, &inside, e);
+    assert!(s.product_tiles(P).all(|(t, _)| t.ws == ws("inside")));
+    // A 5 s linger (the residency cache of a door): kept until it ends, nothing new loads there.
+    let mut s = scheduler(64, 5.0);
+    let outside = [at("w", 12.0, 4.0, AnchorRole::Gameplay)];
+    let e = tick(&mut s, 0.0, &outside);
+    settle(&mut s, 0.0, &outside, e);
+    let e = tick(&mut s, 1.0, &inside);
+    settle(&mut s, 1.0, &inside, e);
+    assert_eq!(attached_row(&s), vec![0, 1, 2, 3]);
+    let e = tick(&mut s, 7.0, &inside);
+    settle(&mut s, 7.0, &inside, e);
+    assert!(attached_row(&s).is_empty());
+}

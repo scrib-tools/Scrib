@@ -26,10 +26,12 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   origin, humanoid only, no links, cached in `<store>/level-nav` keyed by the geometry digest; log `nav: level tiles N
   in X ms` (perception lab 60 tiles, ~80 ms cold in debug). The level's `placed` Morrowind records are not in it.
 - **Nav runtime shell** (`sf_nav_bevy`): `NavMeshes` resource, `nav.stats`, `nav.draw tiles|paths` debug layers, and
-  `NavRingPlugin` (`residency.rs:158`): `sf_nav::ring::NavRing` (`ring.rs:209`) keeps the tiles within
-  `ai.nav.ring.load_m` (256 m) of `NavAnchor` resident, drops them past `unload_m` (320 m), reads at most
-  `tiles_per_frame` (4) store blobs per frame, nearest first. Scaffold `NavRingScaffold` (one anchor, synchronous
-  reads) until NV5. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
+  `NavRingPlugin` (`sf_nav_bevy/src/residency.rs`): nav tiles are the world streaming scheduler's `nav.tiles` grid
+  product (`sf_world/src/products.rs`, streaming.md "Grid products"): wanted within `ai.nav.ring.load_m` (256 m) of
+  every gameplay anchor and of each door prefetch's arrival point, kept to `unload_m` (320 m), kept 5 s after leaving a
+  worldspace; read + decoded on the IO pool (`ai.nav.ring.reads_in_flight` 8), `add_tile`/`remove_tile` on the main
+  thread in the scheduler's activate/deactivate budgets (shared with cells, x20 in burst). `sf_nav::NavRing`
+  (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests
   by `RequestId`, node-budgeted slices on `FixedUpdate`, replies at the next tick. Corridor driver `NavCorridorPlugin`
   (`sf_nav_bevy/src/corridor.rs:189`): `NavCorridor` steps `PathCorridor` in `NavSystems::Corridor` (inside
   `ControllerSystems::Drive`, between `Publish` and `Queries`) and feeds corners into `PathFollower`

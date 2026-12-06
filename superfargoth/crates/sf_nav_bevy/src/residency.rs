@@ -1,38 +1,50 @@
-//! Baked tiles into [`NavMeshes`] around one anchor (nav.md "Streaming", `NV4c`): [`NavRingPlugin`]
-//! runs [`sf_nav::NavRing`] on a bake store. Each frame it re-plans when [`NavAnchor`] entered
-//! another tile, removes the tiles past the unload radius, and reads at most
-//! [`NavRingSettings::tiles_per_frame`] queued tiles, nearest first: the `nav.tiles` product
-//! (`sf_nav_bake::tile_subject`) from the manifest and store, decoded ([`BakedTile`]) and
-//! `add_tile`d. A manifest without the tile means "not baked" (outside the region, or the bake
-//! skipped navigation); a zero-byte product is an empty tile. Doorway polygon lists stay unused
-//! until the door overlay (nav.md "Doors").
+//! Baked navmesh tiles streamed into [`NavMeshes`] by the world streaming scheduler (nav.md
+//! "Streaming", `NV5`): [`NavRingPlugin`] registers the `nav.tiles` grid product
+//! ([`NAV_TILES`]) on the scheduler of [`Streaming`] (`sf_world` grid products), which plans the
+//! wanted tiles from the same anchors as R0: every gameplay anchor, the far end of every door a
+//! gameplay anchor stands near (open portals), and for a few seconds the worldspace an anchor
+//! just left; load/unload hysteresis; nearest first with the velocity lookahead.
 //!
-//! **Scaffold `NavRingScaffold`**: one anchor (the host writes [`NavAnchor`], the player in a
-//! game), synchronous store reads on the main thread, a per-frame tile cap. Removal path: NV5
-//! replaces it with per-anchor, per-portal, budgeted residency on the streaming scheduler.
+//! Each frame, after the streaming drive ([`StreamingSystems::Drive`]):
+//! - the fetches the scheduler started run as [`IoTaskPool`] tasks: the `nav.tiles` product
+//!   (`sf_nav_bake::tile_subject`) from the manifest and store, decoded into a [`BakedTile`]. A
+//!   manifest without the tile means "not baked" (outside the region, or the bake skipped
+//!   navigation); a zero-byte product is an empty tile; both are held with nothing to attach;
+//! - finished reads are reported to the scheduler (a read whose tile was cancelled meanwhile is
+//!   dropped);
+//! - `remove_tile` and `add_tile` run on the main thread (the backend is the queries') in the
+//!   scheduler's deactivate and activate budgets, shared with the cells' stages of the frame and
+//!   multiplied in burst mode, each item timed.
 //!
-//! Radii and cap are tunables ([`RING_LOAD_M`], [`RING_UNLOAD_M`], [`RING_TILES_PER_FRAME`]),
-//! bound live into [`NavRingSettings`]; they are gameplay (what an NPC can path), never scaled by
-//! a graphics preset (nav.md "Streaming").
+//! Radii ([`RING_LOAD_M`], [`RING_UNLOAD_M`]) and the read cap ([`RING_READS_IN_FLIGHT`]) are
+//! tunables, bound live into [`NavRingSettings`]; they are gameplay (what an NPC can path), never
+//! scaled by a graphics preset or an anchor's radius scale (nav.md "Streaming"). Doorway polygon
+//! lists stay unused until the door overlay (nav.md "Doors").
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
+use bevy_tasks::{IoTaskPool, Task, TaskPool, block_on};
 use serde::Serialize;
 use sf_bake::{Manifest, Store};
-use sf_nav::{BakedTile, NavBackend, NavError, NavRing, RingLayout, RingRadii, TileKey, TileState};
+use sf_nav::{BakedTile, NavBackend, NavError, NavRing, RingLayout, TileKey, TileState};
 use sf_nav_bake::{TILES, tile_subject};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
-use sf_world::{Location, WorldspaceId};
+use sf_world::{ProductConfig, ProductEvents, ProductId, ProductTile, RingRadii, Scheduler, Stage, StageStep, TilePhase, WorldspaceId};
+use sf_world_bevy::{ActiveWorldspace, Streaming, StreamingSystems};
 
 use crate::{NavMeshes, NavSystems};
 
-/// `ai.nav.ring.load_m`: [`RingRadii::load_m`]. nav.md "Streaming": the R0 load radius plus
-/// 64 m, so an NPC at the edge of the simulated set has mesh around it; not measured.
+/// The scheduler's name for the navmesh tile product.
+pub const NAV_TILES: ProductId = ProductId(TILES);
+
+/// `ai.nav.ring.load_m`: [`NavRingSettings::radii`] load radius. nav.md "Streaming": the R0 load
+/// radius plus 64 m, so an NPC at the edge of the simulated set has mesh around it; not measured.
 pub const RING_LOAD_M: Def<f32> = def!(float "ai.nav.ring.load_m" = 256.0)
     .range(16.0, 4096.0)
     .unit(Unit::Meters)
@@ -42,8 +54,8 @@ pub const RING_LOAD_M: Def<f32> = def!(float "ai.nav.ring.load_m" = 256.0)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// `ai.nav.ring.unload_m`: [`RingRadii::unload_m`]. nav.md "Streaming": the R0 unload radius
-/// plus 64 m (64 m of hysteresis over the load radius); not measured.
+/// `ai.nav.ring.unload_m`: [`NavRingSettings::radii`] unload radius. nav.md "Streaming": the R0
+/// unload radius plus 64 m (64 m of hysteresis over the load radius); not measured.
 pub const RING_UNLOAD_M: Def<f32> = def!(float "ai.nav.ring.unload_m" = 320.0)
     .range(16.0, 4096.0)
     .unit(Unit::Meters)
@@ -53,51 +65,69 @@ pub const RING_UNLOAD_M: Def<f32> = def!(float "ai.nav.ring.unload_m" = 320.0)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// `ai.nav.ring.tiles_per_frame`: [`NavRingSettings::tiles_per_frame`], the scaffold's budget
-/// (a store read, a decode and an `add_tile` each). Not measured: NV5 moves reads to the
-/// streaming scheduler's budgets.
-pub const RING_TILES_PER_FRAME: Def<u32> = def!(count "ai.nav.ring.tiles_per_frame" = 4)
+/// `ai.nav.ring.reads_in_flight`: [`NavRingSettings::reads_in_flight`], tile reads (store read and
+/// decode, on the IO pool) running at once; times the burst factor behind a fade. The cells' fetch
+/// cap is 8 too (streaming.md "Scheduler and budgets"). Bounds the IO pool share and keeps the
+/// nearest-first order current as the player moves; not measured.
+pub const RING_READS_IN_FLIGHT: Def<u32> = def!(count "ai.nav.ring.reads_in_flight" = 8)
     .range(1, 256)
     .unit(Unit::Count)
-    .help("Navmesh tiles read from the bake and made resident per frame at most")
+    .help("Navmesh tile reads running on worker threads at once at most")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
 /// This module's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&RING_LOAD_M, &RING_UNLOAD_M, &RING_TILES_PER_FRAME];
+pub const TUNABLES: &[&dyn AnyDef] = &[&RING_LOAD_M, &RING_UNLOAD_M, &RING_READS_IN_FLIGHT];
 
-/// The ring's radii and per-frame cap (bound from the tunables).
+/// The ring's radii and read cap (bound from the tunables).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct NavRingSettings {
     pub radii: RingRadii,
-    pub tiles_per_frame: u32,
+    /// Tile reads running at once at most.
+    pub reads_in_flight: u32,
 }
 
 impl Default for NavRingSettings {
     fn default() -> Self {
         Self {
-            radii: RingRadii {
-                load_m: RING_LOAD_M.default_value(),
-                unload_m: RING_UNLOAD_M.default_value(),
-            },
-            tiles_per_frame: RING_TILES_PER_FRAME.default_value(),
+            radii: RingRadii::new(RING_LOAD_M.default_value(), RING_UNLOAD_M.default_value()),
+            reads_in_flight: RING_READS_IN_FLIGHT.default_value(),
         }
     }
 }
 
-/// Where tiles are kept resident: the host writes it before [`NavSystems::Residency`] (`None`:
-/// no anchor yet, the ring holds what it has).
-#[derive(Resource, Clone, Debug, Default, PartialEq)]
-pub struct NavAnchor(pub Option<Location>);
+impl NavRingSettings {
+    fn product(&self) -> ProductConfig {
+        ProductConfig { radii: self.radii, fetches_in_flight: self.reads_in_flight }
+    }
+}
 
-/// The baked ring: the bake store and manifest it reads, and its plan.
+/// A tile read on the IO pool: what the store held for it.
+enum Read {
+    /// Decoded, with polygons: to `add_tile`.
+    Tile(BakedTile),
+    /// Nothing to add (`Empty`, `Unbaked` or `Failed`).
+    Settled(TileState),
+}
+
+/// The baked ring: the bake store and manifest it reads, the outcome of each tile, its reads in
+/// flight and the tiles read and waiting to be added.
 #[derive(Resource)]
 pub struct BakedNavRing {
     store: Store,
     manifest: Arc<Manifest>,
+    /// The ring's layout, shared so a frame can map tiles while it updates the ring.
+    layout: Arc<RingLayout>,
     ring: NavRing,
+    /// Reads running on the IO pool.
+    reading: HashMap<ProductTile, Task<Read>>,
+    /// Read tiles waiting for the activate stage.
+    read: HashMap<ProductTile, BakedTile>,
+    /// Whether the product is registered on the current scheduler.
+    registered: bool,
+    pending: usize,
     loads: u64,
     drops: u64,
     last_ms: f32,
@@ -110,7 +140,12 @@ impl BakedNavRing {
         Self {
             store,
             manifest,
+            layout: Arc::new(layout.clone()),
             ring: NavRing::new(layout),
+            reading: HashMap::new(),
+            read: HashMap::new(),
+            registered: false,
+            pending: 0,
             loads: 0,
             drops: 0,
             last_ms: 0.0,
@@ -123,17 +158,29 @@ impl BakedNavRing {
     }
 
     pub fn stats(&self) -> RingStats {
-        let c = self.ring.counts();
+        let c = self.ring.counts(None);
         RingStats {
             resident: c.resident,
             empty: c.empty,
             unbaked: c.unbaked,
             failed: c.failed,
-            pending: c.pending,
+            pending: self.pending,
+            reading: self.reading.len() + self.read.len(),
             loads: self.loads,
             drops: self.drops,
             last_ms: self.last_ms,
         }
+    }
+
+    /// Drops everything (a fresh scheduler): resident tiles leave the backend.
+    fn reset(&mut self, backend: &mut dyn NavBackend) {
+        for k in self.ring.resident() {
+            backend.remove_tile(k);
+        }
+        self.ring.clear();
+        self.reading.clear();
+        self.read.clear();
+        self.logged = None;
     }
 }
 
@@ -144,17 +191,21 @@ pub struct RingStats {
     pub empty: usize,
     pub unbaked: usize,
     pub failed: usize,
+    /// Tiles wanted and not settled yet: queued, reading, or read and waiting to be added.
     pub pending: usize,
+    /// Of the pending tiles, those whose read was started (on the IO pool or waiting to be added).
+    pub reading: usize,
     /// Tiles added since start.
     pub loads: u64,
     /// Tiles removed since start.
     pub drops: u64,
-    /// Main-thread time of the last frame that loaded or dropped tiles.
+    /// Main-thread time of the last frame that added or removed tiles.
     pub last_ms: f32,
 }
 
-/// Keeps baked tiles resident around [`NavAnchor`]. Add with [`crate::NavPlugin`] and a
-/// [`NavMeshes`] backend whose region origins match `layout`'s.
+/// Streams baked tiles into [`NavMeshes`] through the world streaming scheduler. Add with
+/// [`crate::NavPlugin`], `sf_world_bevy`'s streaming and a [`NavMeshes`] backend whose region
+/// origins match `layout`'s.
 pub struct NavRingPlugin {
     pub store: Store,
     pub manifest: Arc<Manifest>,
@@ -163,106 +214,188 @@ pub struct NavRingPlugin {
 
 impl Plugin for NavRingPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(BakedNavRing::new(
-            self.store.clone(),
-            self.manifest.clone(),
-            self.layout.clone(),
-        ))
-        .init_resource::<NavAnchor>()
-        .init_resource::<NavRingSettings>()
-        .add_systems(Update, ring_tick.in_set(NavSystems::Residency));
-        let _load = app
-            .add_tunable(&RING_LOAD_M)
-            .bind_resource(|s: &mut NavRingSettings, v| s.radii.load_m = v);
-        let _unload = app
-            .add_tunable(&RING_UNLOAD_M)
-            .bind_resource(|s: &mut NavRingSettings, v| s.radii.unload_m = v);
-        let _cap = app
-            .add_tunable(&RING_TILES_PER_FRAME)
-            .bind_resource(|s: &mut NavRingSettings, v| s.tiles_per_frame = v);
+        app.insert_resource(BakedNavRing::new(self.store.clone(), self.manifest.clone(), self.layout.clone()))
+            .init_resource::<NavRingSettings>()
+            .configure_sets(Update, NavSystems::Residency.after(StreamingSystems::Drive))
+            .add_systems(Update, stream_tiles.in_set(NavSystems::Residency));
+        let _load = app.add_tunable(&RING_LOAD_M).bind_resource(|s: &mut NavRingSettings, v| s.radii.load = v);
+        let _unload = app.add_tunable(&RING_UNLOAD_M).bind_resource(|s: &mut NavRingSettings, v| s.radii.unload = v);
+        let _reads = app.add_tunable(&RING_READS_IN_FLIGHT).bind_resource(|s: &mut NavRingSettings, v| s.reads_in_flight = v);
     }
 }
 
-fn ring_tick(
-    anchor: Res<NavAnchor>,
+/// One frame: register the product (again on a fresh scheduler), start the reads the scheduler
+/// asked for, report finished ones, then detach and attach in the scheduler's budgets.
+fn stream_tiles(
     settings: Res<NavRingSettings>,
     mut baked: ResMut<BakedNavRing>,
+    streaming: Option<ResMut<Streaming>>,
     meshes: Option<ResMut<NavMeshes>>,
+    active: Option<Res<ActiveWorldspace>>,
 ) {
-    let Some(mut meshes) = meshes else {
+    let (Some(mut streaming), Some(mut meshes)) = (streaming, meshes) else {
         return;
     };
-    let started = Instant::now();
     let b = baked.bypass_change_detection();
-    let dropped = b.ring.update(anchor.0.as_ref(), settings.radii);
-    let next = b
-        .ring
-        .next(usize::try_from(settings.tiles_per_frame).unwrap_or(usize::MAX));
-    if dropped.is_empty() && next.is_empty() {
-        return;
+    let backend = &mut *meshes.bypass_change_detection().0;
+    let scheduler = streaming.bypass_change_detection().scheduler_mut();
+    let layout = b.layout.clone();
+    let created = scheduler.ensure_product(NAV_TILES, settings.product(), || layout.product_grids());
+    if created && b.registered {
+        b.reset(backend);
     }
-    let backend = &mut *meshes.0;
-    for k in &dropped {
-        backend.remove_tile(k);
-    }
-    b.drops += dropped.len() as u64;
-    for k in next {
-        let state = read_tile(&b.store, &b.manifest, backend, &k);
-        if state == TileState::Resident {
-            b.loads += 1;
+    b.registered = true;
+
+    let events = scheduler.product_events(NAV_TILES);
+    b.start_reads(&layout, scheduler, &events);
+    b.collect_reads(&layout, scheduler);
+
+    // Main thread, in the scheduler's budgets.
+    let started = Instant::now();
+    let detached = scheduler.run_product_stage(NAV_TILES, Stage::Deactivate, &mut |tile| {
+        let t = Instant::now();
+        if let Some(key) = layout.tile_key(tile) {
+            backend.remove_tile(&key);
+            b.ring.forget(&key);
         }
-        b.ring.settle(k, state);
+        StageStep { cost: t.elapsed().as_secs_f64() * 1000.0, done: true }
+    });
+    let attached = scheduler.run_product_stage(NAV_TILES, Stage::Activate, &mut |tile| {
+        let t = Instant::now();
+        if let (Some(key), Some(read)) = (layout.tile_key(tile), b.read.remove(tile)) {
+            let state = add_tile(backend, &key, &read);
+            if state == TileState::Resident {
+                b.loads += 1;
+            }
+            b.ring.settle(key, state);
+        }
+        StageStep { cost: t.elapsed().as_secs_f64() * 1000.0, done: true }
+    });
+    if detached.items + attached.items > 0 {
+        b.drops += u64::from(detached.items);
+        b.last_ms = started.elapsed().as_secs_f32() * 1000.0;
+        meshes.set_changed();
     }
-    b.last_ms = started.elapsed().as_secs_f32() * 1000.0;
-    let c = b.ring.counts();
-    if let Some(at) = &anchor.0
-        && c.pending == 0
-        && b.logged.as_ref() != Some(&at.worldspace)
-    {
-        b.logged = Some(at.worldspace.clone());
-        info!(
-            "nav ring: {} tiles resident in {} ({} empty, {} unbaked, {} failed)",
-            c.resident,
-            at.worldspace.as_str(),
-            c.empty,
-            c.unbaked,
-            c.failed
-        );
+    let pending = scheduler.product_counts(NAV_TILES).pending();
+    if detached.items + attached.items > 0 || pending != b.pending || !events.dropped.is_empty() {
+        b.pending = pending;
+        baked.set_changed();
     }
-    baked.set_changed();
+    if let Some(ws) = active.as_ref().and_then(|a| a.0.as_ref()) {
+        baked.bypass_change_detection().log_settled(scheduler, ws);
+    }
 }
 
-/// Reads one `nav.tiles` product and makes it resident.
-fn read_tile(
-    store: &Store,
-    manifest: &Manifest,
-    backend: &mut dyn NavBackend,
-    key: &TileKey,
-) -> TileState {
+impl BakedNavRing {
+    /// Forgets cancelled and dropped tiles, then starts the reads the scheduler asked for.
+    fn start_reads(&mut self, layout: &RingLayout, scheduler: &mut Scheduler, events: &ProductEvents) {
+        for tile in &events.cancelled {
+            self.reading.remove(tile);
+            self.read.remove(tile);
+        }
+        for tile in &events.dropped {
+            if let Some(key) = layout.tile_key(tile) {
+                self.ring.forget(&key);
+            }
+        }
+        let pool = IoTaskPool::get_or_init(TaskPool::default);
+        for tile in &events.start {
+            let Some(key) = layout.tile_key(tile) else {
+                scheduler.product_fetched(NAV_TILES, tile, false);
+                continue;
+            };
+            let (store, manifest) = (self.store.clone(), self.manifest.clone());
+            self.reading.insert(tile.clone(), pool.spawn(async move { read_tile(&store, &manifest, &key) }));
+        }
+    }
+
+    /// Reports finished reads to the scheduler, in tile order (deterministic); a read whose tile
+    /// was cancelled meanwhile is dropped.
+    fn collect_reads(&mut self, layout: &RingLayout, scheduler: &mut Scheduler) {
+        let mut done: Vec<ProductTile> = self.reading.iter().filter(|(_, t)| t.is_finished()).map(|(k, _)| k.clone()).collect();
+        done.sort_unstable();
+        for tile in done {
+            let Some(task) = self.reading.remove(&tile) else { continue };
+            let read = block_on(task);
+            if !scheduler.product_fetched(NAV_TILES, &tile, matches!(read, Read::Tile(_))) {
+                continue;
+            }
+            match read {
+                Read::Tile(t) => {
+                    self.read.insert(tile, t);
+                }
+                Read::Settled(state) => {
+                    if let Some(key) = layout.tile_key(&tile) {
+                        self.ring.settle(key, state);
+                    }
+                }
+            }
+        }
+    }
+
+    /// One info line per worldspace entered, once its wanted tiles settled.
+    fn log_settled(&mut self, scheduler: &Scheduler, ws: &WorldspaceId) {
+        if self.logged.as_ref() == Some(ws) {
+            return;
+        }
+        let (mut wanted, mut pending) = (0, 0);
+        for (_, phase) in scheduler.product_tiles(NAV_TILES).filter(|(t, _)| t.ws == *ws) {
+            wanted += 1;
+            pending += usize::from(matches!(phase, TilePhase::Queued | TilePhase::Fetching | TilePhase::Attaching));
+        }
+        if wanted > 0 && pending == 0 {
+            self.logged = Some(ws.clone());
+            let c = self.ring.counts(Some(ws));
+            info!(
+                "nav ring: {} tiles resident in {} ({} empty, {} unbaked, {} failed)",
+                c.resident,
+                ws.as_str(),
+                c.empty,
+                c.unbaked,
+                c.failed
+            );
+        }
+    }
+}
+
+/// Reads and decodes one `nav.tiles` product (on the IO pool).
+fn read_tile(store: &Store, manifest: &Manifest, key: &TileKey) -> Read {
     let subject = tile_subject(key);
     let Some(digest) = manifest.get(TILES, &subject) else {
-        return TileState::Unbaked;
+        return Read::Settled(TileState::Unbaked);
     };
     let bytes = match store.get(&digest) {
         Ok(b) => b,
         Err(e) => {
             warn!("nav ring: {TILES} {subject}: store read failed: {e}");
-            return TileState::Failed;
+            return Read::Settled(TileState::Failed);
         }
     };
-    let tile = match BakedTile::decode(&bytes) {
-        Ok(Some(t)) => t,
-        Ok(None) => return TileState::Empty,
+    match BakedTile::decode(&bytes) {
+        Ok(Some(t)) => Read::Tile(t),
+        Ok(None) => Read::Settled(TileState::Empty),
         Err(e) => {
             warn!("nav ring: {TILES} {subject}: decode failed: {e}");
-            return TileState::Failed;
+            Read::Settled(TileState::Failed)
         }
-    };
+    }
+}
+
+/// Makes a read tile resident (main thread: the backend is the queries').
+fn add_tile(backend: &mut dyn NavBackend, key: &TileKey, tile: &BakedTile) -> TileState {
     match backend.add_tile(key.clone(), &tile.blob) {
         Ok(_) | Err(NavError::TileLoaded(_)) => TileState::Resident,
         Err(e) => {
-            warn!("nav ring: {TILES} {subject}: {e}");
+            warn!("nav ring: {TILES} {}: {e}", tile_subject(key));
             TileState::Failed
         }
+    }
+}
+
+#[cfg(test)]
+impl BakedNavRing {
+    /// Whether every started read has finished on the IO pool (collected or not).
+    pub(crate) fn reads_finished(&self) -> bool {
+        self.reading.values().all(Task::is_finished)
     }
 }

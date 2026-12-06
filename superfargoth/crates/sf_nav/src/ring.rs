@@ -1,27 +1,20 @@
-//! Interim tile residency around one anchor (nav.md "Streaming", `NV4c`): which baked tiles of a
-//! worldspace should be resident for an anchor [`Location`], with load/unload hysteresis.
-//! Bevy-free and store-free: [`NavRing`] plans keys; the host reads each tile from its bake store
-//! and reports what it found ([`NavRing::settle`]), and removes the tiles [`NavRing::update`]
-//! drops from its backend. `sf_nav_bevy` runs it on the bake store.
+//! Nav tile residency's table (nav.md "Streaming"): which baked tiles of which worldspace are
+//! resident, and what reading the others found. Bevy-free and store-free. The streaming scheduler
+//! plans which tiles are wanted (`sf_world` grid products: the gameplay and open-portal anchors,
+//! load/unload hysteresis, budgets); [`RingLayout`] maps its grid tiles to [`TileKey`]s
+//! ([`RingLayout::product_grids`], [`RingLayout::tile_key`]) and [`NavRing`] records the outcome of
+//! each tile's read and attach for the ring-edge coverage ([`crate::NavCoverage`]) and stats.
+//! `sf_nav_bevy` runs it on the bake store.
 //!
-//! **Scaffold `NavRingScaffold`**: one anchor (the player), synchronous store reads, a per-frame
-//! tile cap. Removal path: NV5 replaces it with per-anchor, per-portal, budgeted residency on the
-//! streaming scheduler (nav.md "Streaming").
-//!
-//! - A tile is in the ring when the anchor's XZ distance to the tile's square (region-local
-//!   meters, the class's [`BuildConfig::tile_size`] grid from the region origin, as the bake
-//!   tiles it) is at most the load radius; it stays until that distance passes the unload radius
-//!   ([`RingRadii`]). Height is ignored: tiles are columns.
-//! - Plans are made when the anchor enters another tile of any (class, region), changes
-//!   worldspace, or the radii change; between plans the ring only drains its queue, so a still
-//!   anchor costs nothing. The ring edge is therefore exact to within one tile of anchor motion.
-//! - A worldspace change drops every tile of the old worldspace.
+//! - A tile is the class's [`BuildConfig::tile_size`] square on a grid from its region's origin
+//!   (region-local meters, as the bake tiles it); distances are XZ (tiles are columns).
+//! - One grid per (region, class) of a worldspace, regions first: grid `r · classes + c`.
 
 use std::collections::BTreeMap;
 
 use glam::Vec2;
 use sf_coords::WorldPos;
-use sf_world::{Location, WorldspaceId};
+use sf_world::{Location, ProductGrid, ProductGrids, ProductTile, WorldspaceId};
 
 use crate::{AgentClassId, BuildConfig, TileKey};
 
@@ -46,20 +39,6 @@ impl ClassTiling {
             class: cfg.class.id,
             tile_size: cfg.tile_size(),
         }
-    }
-}
-
-/// Load and unload radii, meters. An unload radius under the load radius acts as the load radius
-/// (no hysteresis, never thrashing).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RingRadii {
-    pub load_m: f32,
-    pub unload_m: f32,
-}
-
-impl RingRadii {
-    fn unload(self) -> f32 {
-        self.unload_m.max(self.load_m)
     }
 }
 
@@ -148,21 +127,60 @@ impl RingLayout {
         ))
     }
 
-    /// The tile the anchor stands in, per (region, class) in layout order: the plan stamp.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "tile indices of a region (<= 16 km) are small"
-    )]
-    fn anchor_tiles(&self, at: &Location) -> Vec<(i32, i32)> {
-        let mut out = Vec::new();
-        for r in self.regions_of(&at.worldspace) {
-            let local = r.origin.delta_f32(at.pos);
-            for c in &self.classes {
-                let s = c.tile_size.max(f32::MIN_POSITIVE);
-                out.push(((local.x / s).floor() as i32, (local.z / s).floor() as i32));
-            }
+    /// The grids of `regions`: one per (region, class), regions first.
+    fn grids_of(&self, regions: &[RegionFrame]) -> Vec<ProductGrid> {
+        regions
+            .iter()
+            .flat_map(|r| {
+                self.classes.iter().map(|c| ProductGrid {
+                    origin: r.origin,
+                    tile_size: c.tile_size,
+                })
+            })
+            .collect()
+    }
+
+    /// This layout as the streaming scheduler's grids (one per region and class of each
+    /// worldspace).
+    pub fn product_grids(&self) -> ProductGrids {
+        ProductGrids {
+            worldspaces: self
+                .regions
+                .iter()
+                .map(|(ws, regions)| (ws.clone(), self.grids_of(regions)))
+                .collect(),
+            default: self.grids_of(&self.default_regions),
         }
-        out
+    }
+
+    /// The nav tile of a scheduler grid tile; `None` for a grid the layout doesn't have.
+    pub fn tile_key(&self, tile: &ProductTile) -> Option<TileKey> {
+        let n = self.classes.len();
+        let g = usize::try_from(tile.grid).ok()?;
+        let region = self.regions_of(&tile.ws).get(g.checked_div(n)?)?;
+        let class = self.classes.get(g % n)?;
+        Some(TileKey {
+            ws: tile.ws.clone(),
+            class: class.class,
+            region: region.region,
+            x: tile.x,
+            z: tile.z,
+        })
+    }
+
+    /// The scheduler grid tile of a nav tile; `None` when its region or class isn't in the layout.
+    pub fn product_tile(&self, key: &TileKey) -> Option<ProductTile> {
+        let r = self
+            .regions_of(&key.ws)
+            .iter()
+            .position(|r| r.region == key.region)?;
+        let c = self.classes.iter().position(|c| c.class == key.class)?;
+        Some(ProductTile {
+            ws: key.ws.clone(),
+            grid: u32::try_from(r * self.classes.len() + c).ok()?,
+            x: key.x,
+            z: key.z,
+        })
     }
 }
 
@@ -174,7 +192,7 @@ pub fn tile_distance(p: Vec2, x: i32, z: i32, size: f32) -> f32 {
     (p.clamp(min, max) - p).length()
 }
 
-/// What reading a planned tile found.
+/// What reading a wanted tile found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TileState {
     /// In the backend.
@@ -187,38 +205,28 @@ pub enum TileState {
     Failed,
 }
 
-/// Per-state counts and the queue, for stats.
+/// Per-state counts, for stats.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RingCounts {
     pub resident: usize,
     pub empty: usize,
     pub unbaked: usize,
     pub failed: usize,
-    pub pending: usize,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct Stamp {
-    ws: WorldspaceId,
-    tiles: Vec<(i32, i32)>,
-    radii: (u32, u32),
-}
-
-/// The ring's state: the tiles it decided on and the queue of tiles to read.
+/// What became of each tile the scheduler had read: its layout and the per-tile outcomes. A tile
+/// is in it from its read (or attach) until the scheduler drops it.
 #[derive(Clone, Debug, Default)]
 pub struct NavRing {
     layout: RingLayout,
     known: BTreeMap<TileKey, TileState>,
-    /// Farthest first: [`NavRing::next`] pops the nearest.
-    queue: Vec<TileKey>,
-    stamp: Option<Stamp>,
 }
 
 impl NavRing {
     pub fn new(layout: RingLayout) -> Self {
         Self {
             layout,
-            ..Self::default()
+            known: BTreeMap::new(),
         }
     }
 
@@ -226,55 +234,14 @@ impl NavRing {
         &self.layout
     }
 
-    /// Re-plans for `anchor` if it entered another tile, worldspace, or the radii changed (no
-    /// anchor: nothing changes). Returns the [`TileState::Resident`] tiles past the unload radius
-    /// (or in another worldspace): the host removes them from its backend. Other dropped tiles
-    /// are forgotten.
-    pub fn update(&mut self, anchor: Option<&Location>, radii: RingRadii) -> Vec<TileKey> {
-        let Some(at) = anchor else {
-            return Vec::new();
-        };
-        let stamp = Stamp {
-            ws: at.worldspace.clone(),
-            tiles: self.layout.anchor_tiles(at),
-            radii: (radii.load_m.to_bits(), radii.unload_m.to_bits()),
-        };
-        if self.stamp.as_ref() == Some(&stamp) {
-            return Vec::new();
-        }
-        self.stamp = Some(stamp);
-        let unload = radii.unload();
-        let mut dropped = Vec::new();
-        let layout = &self.layout;
-        self.known.retain(|key, state| {
-            let keep = layout.distance(key, at).is_some_and(|d| d <= unload);
-            if !keep && *state == TileState::Resident {
-                dropped.push(key.clone());
-            }
-            keep
-        });
-        let mut queue: Vec<TileKey> = layout
-            .tiles_within(at, radii.load_m)
-            .into_iter()
-            .filter(|k| !self.known.contains_key(k))
-            .collect();
-        queue.reverse();
-        self.queue = queue;
-        dropped
-    }
-
-    /// The next tiles to read, nearest first, at most `cap`; each must be [`NavRing::settle`]d.
-    pub fn next(&mut self, cap: usize) -> Vec<TileKey> {
-        let n = cap.min(self.queue.len());
-        let at = self.queue.len() - n;
-        let mut out = self.queue.split_off(at);
-        out.reverse();
-        out
-    }
-
-    /// Records what reading `key` found.
+    /// Records what reading (or attaching) `key` found.
     pub fn settle(&mut self, key: TileKey, state: TileState) {
         self.known.insert(key, state);
+    }
+
+    /// Forgets `key` (it left the ring), returning what it was.
+    pub fn forget(&mut self, key: &TileKey) -> Option<TileState> {
+        self.known.remove(key)
     }
 
     pub fn state(&self, key: &TileKey) -> Option<TileState> {
@@ -289,12 +256,13 @@ impl NavRing {
             .map(|(k, _)| k)
     }
 
-    pub fn counts(&self) -> RingCounts {
-        let mut c = RingCounts {
-            pending: self.queue.len(),
-            ..RingCounts::default()
-        };
-        for s in self.known.values() {
+    /// Per-state counts; with `ws`, of that worldspace only.
+    pub fn counts(&self, ws: Option<&WorldspaceId>) -> RingCounts {
+        let mut c = RingCounts::default();
+        for (k, s) in &self.known {
+            if ws.is_some_and(|ws| *ws != k.ws) {
+                continue;
+            }
             match s {
                 TileState::Resident => c.resident += 1,
                 TileState::Empty => c.empty += 1,
@@ -305,11 +273,8 @@ impl NavRing {
         c
     }
 
-    /// Forgets every decision and the plan (the host swapped its backend): the next
-    /// [`NavRing::update`] plans from scratch.
+    /// Forgets every outcome.
     pub fn clear(&mut self) {
         self.known.clear();
-        self.queue.clear();
-        self.stamp = None;
     }
 }

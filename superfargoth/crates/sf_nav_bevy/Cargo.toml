@@ -20,7 +20,7 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 # The ring's read failures (one warning per tile).
 bevy_log.workspace = true
-# The query service's parallel slices (`ComputeTaskPool::scope`, opt-in).
+# The query service's parallel slices (`ComputeTaskPool::scope`, opt-in); tile reads on the IO pool.
 bevy_tasks.workspace = true
 # Fixed timestep delta for the corridor driver (NV8).
 bevy_time = { workspace = true, features = ["std"] }
@@ -39,13 +39,16 @@ sf_coords.workspace = true
 # ActorKey in the query service's request ids.
 sf_ids.workspace = true
 sf_nav.workspace = true
-# The ring radii and per-frame cap as tunables, bound live.
+# The ring radii and read cap as tunables, bound live.
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 # Vec3 (the same glam Bevy re-exports).
 glam.workspace = true
-# Location, WorldspaceId.
+# Location, WorldspaceId; the scheduler's grid products (nav tile residency, NV5).
 sf_world.workspace = true
+# The streaming scheduler the tiles ride (`Streaming`, `StreamingSystems::Drive`) and the active
+# worldspace for the settled-ring log line; like sf_physics_bevy, the other R0 product.
+sf_world_bevy.workspace = true
 # debug: colours; immediate-mode gizmos (tiles stream and polygon state changes, so nothing is
 # retained).
 bevy_color = { workspace = true, features = ["std"], optional = true }

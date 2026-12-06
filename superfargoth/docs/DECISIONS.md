@@ -2227,3 +2227,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-06 (owner): Embark's Kajiya (github.com/EmbarkStudios/kajiya, Rust, Apache-2.0 as listed) is a reference the
   owner likes and an approved code source for graphics work. Not a mandate: whoever does the work judges whether it is
   relevant to the problem at hand. Ported code cites file + commit. Survey: `docs/research/kajiya-survey-2026-12-06.md`.
+- 2026-12-06: content on its own tile grids (navmesh tiles first) streams as a grid product of the world streaming
+  scheduler (`sf_world` products: same anchors and budgets, I/O on the pool), never as a separate ring with its own
+  reads; its radius stays its own and fixed per game. UE5 WP / Unity do the same for navmesh (nav.md "Streaming").

@@ -216,6 +216,19 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   R0 itself is fixed too (only R1-R3 scale; streaming.md fix in the decisions note). Per class: see "Agent classes".
 - Requests ride the streaming scheduler's per-frame budgets (streaming.md "Scheduler and budgets"); a tile is a bake
   store read and `add_tile`; a missing one is built off the frame ("Runtime rebuild", NV10c).
+- **As built (NV5a, 2026-12-06).** Nav tiles are the `nav.tiles` grid product of the world streaming scheduler
+  (streaming.md "Grid products", `sf_world/src/products.rs`), registered by `sf_nav_bevy` `NavRingPlugin`
+  (`residency.rs`): one grid per (region, class) (`RingLayout::product_grids`). The scheduler plans them from its own
+  anchors: every gameplay anchor, the arrival point of every door a gameplay anchor stands within 24 m of (its door
+  prefetch, the open-portal anchors), and for `linger_secs` (5 s) the worldspace an anchor just left; XZ distance to
+  the tile, now or at the velocity lookahead; hysteresis as cells. Reads (store read + `BakedTile::decode`) run on the
+  IO pool, `ai.nav.ring.reads_in_flight` (8) at once; `add_tile` runs on the main thread in the scheduler's activate
+  budget and `remove_tile` in its deactivate budget, shared with the cells' stages of the frame, ×20 in burst mode.
+  Unbaked and empty tiles are held with no main-thread work. A fresh scheduler (new game, loaded save) re-registers
+  the product and drops the old tiles. Left: per-class residency on demand (the game keeps only the humanoid class).
+  Why: the NV4c scaffold read up to 4 tiles a frame on the main thread; a store read costs 1.27 ms mean, 19.2 ms
+  worst (553 tiles around Balmora, `mw_bake` `nav_ring_load_real_install`), against 0.043 ms per `add_tile`, so
+  walking Balmora spiked `Update` to ~28 ms every 6-8 s (`docs/ledger/perf.md` 2026-12-06).
 - Route graphs and the `WorldGraph` are resident for every worldspace (small), so tier-1/0 actors and long routes
   never need tiles outside the ring.
 - Memory: ≤ 64 MiB of tiles on the Floor (NVM calibrates; OpenMW's 256 MiB cache is a ceiling, not a target).
@@ -526,6 +539,8 @@ built (baked per tile, mod-aware; in play only missing or changed tiles, off the
 fade links only unseen; Bethesda's out-of-view teleport). Full table and sources:
 [archive](archive/nav-history.md#industry-comparison-table-moved-from-navmd-at-nv4a).
 
+| Tile residency (NV5a) | UE5 World Partition: navmesh chunk actors "load / unload like other world partitioned resources", base navmesh "via streaming as cells are loaded" ([docs](https://dev.epicgames.com/documentation/unreal-engine/world-partitioned-navigation-mesh)); a separate nav loading range is not available, a feature request ([Epic staff](https://forums.unrealengine.com/t/world-partitioned-navigation-mesh-loading-range-and-tile-memory-usage/2573362)). Unity: baked `NavMeshData` attached per scene on additive load ([support](https://support.unity.com/hc/en-us/articles/211590863)). Detour `dtNavMesh::addTile/removeTile` take prebuilt data and are not thread-safe ([DetourNavMesh.h](https://raw.githubusercontent.com/recastnavigation/recastnavigation/main/Detour/Include/DetourNavMesh.h)). OpenMW: worker pool + disk-cache thread (`components/detournavigator/asyncnavmeshupdater.hpp`) | a grid product of the world streaming scheduler: same anchors and budgets, reads on the IO pool, the attach serialized on the main thread | **match** UE5 and Unity on riding world streaming, Detour on the serialized attach, OpenMW on off-thread reads; **differ** from UE5 in having a nav radius of its own (fixed per game, never scaled by a preset: vision §4.2.4) |
+
 | Part (NV0b) | Industry | Ours | Verdict |
 |---|---|---|---|
 | Fliers | HZD height field + 2D A*; UE, Unity, OpenMW: no flight planner (UE plugins: octrees) | the HZD field | **match** HZD |
@@ -546,7 +561,7 @@ One deliverable plus its test per slice; research and building are separate.
 |---|---|---|
 | **NV0-NV4a** (**done 2026-11-11**) | spike, `sf_nav` core, `sf_nav_recast`, `sf_nav_bevy`, `sf_nav_bake` steps | rows with their tests: [archive](archive/nav-history.md#done-build-plan-rows-moved-from-navmd-at-nv4a) |
 | **NV4b-NV8** (**built 2026-11-11..18**) | Morrowind bake, game wiring, query service, fixed tick, corridor | rows: [archive](archive/nav-history.md#moved-from-navmd-2026-11-26-nv0b) |
-| **NV5a-b** streaming | a: ring per gameplay anchor, per class on demand, `NavRingScaffold` removed; b: open-portal anchors (SI3) | roadmap Stage 1 |
+| **NV5a-b** streaming | a: ring per gameplay anchor, per class on demand, `NavRingScaffold` removed; b: open-portal anchors (SI3). Built 2026-12-06 as the scheduler's `nav.tiles` grid product (per anchor + door prefetch, scaffold removed); per class on demand and SI3 portals left | roadmap Stage 1 |
 | **NV7b** ORCA walls | obstacle lines in `sf_controller::avoid` | agent never crosses a wall segment; batch = single bit for bit |
 | **NV9a-e** links + areas ("Links", NV0c) | a: traversal contract; b: auto drop/jump links per class envelope; c: interaction slots (IN43); d: pathgrid links, area costs per class; e: per-water-body swim polys | roadmap Stage 2 |
 | **NV10a-c** runtime rebuild ("Runtime rebuild") | a: door poly state; b: dirty-tile rebuild + swap; c: missing tiles + disk cache | its Tests; roadmap Stage 5 |
