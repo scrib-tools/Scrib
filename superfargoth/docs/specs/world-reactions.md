@@ -309,7 +309,7 @@ the witnesses who saw (`Concern::known_by`); ai-as-built.md "AI19c".
 decision pushes a `Reaction` `Investigate`); the band stays with AI8h2's reaction layer; unbuilt rungs stand in
 (Confront/Report/Tidy investigate, Flee glances); ai-as-built.md "AI20b".
 *As built AI21 (2026-12-01):* step 4 is `sf_ai::discover` + host `sf_ai_bevy::AiDiscovery` (tier 2 queued rays ≤ 2 per
-check and `ai.discover.max_checks` per decision, tier 1 room radius, tier 0 at the actors its step stepped); no view
+check and `ai.discover.max_checks` per decision, tier 1 room radius, tier 0 at the actors its step stepped, at most `ai.discover.edges_per_tick` a tick, the rest carried: BG-143); no view
 cone for concerns; "relation" defaults to owner-or-stranger through the new `Concern::owner`; ai-as-built.md "AI21".
 *As built AI21b (2026-12-01):* the game calls it each fixed tick, the drives ride in the builtin mod and reload with the
 records, and an investigation is walked then held until its limit; ai-as-built.md "AI21b".

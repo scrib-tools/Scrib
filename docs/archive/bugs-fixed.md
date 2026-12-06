@@ -2,6 +2,10 @@
 
 Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../bugs.md). Newest first. Grep by BG or old ID.
 
+## 2026-12-06
+
+- BG-143 | fixed 2026-12-06 (ae4e7a67: `ai.discover.edges_per_tick` 64 a tick, the rest carried in `AiEdgeBacklog`; test `a_burst_of_tier_0_edges_is_served_edges_per_tick_and_the_rest_carried`; AIM2 re-run: 512 edges over 8 ticks, slowest step 0.45 ms) | Off-screen (tier 0) NPCs that reach their schedule place on the same tick are all served by one discovery step, ~4.4 us each: 512 at once = 2.3 ms on one fixed tick (AIM2, 2026-12-01, release, one cold step), a hitch if a whole city changes shift on the hour. Standard fix: a per-tick edge budget carrying the rest to the next ticks (as the ray cap does); staggered hours (AIX-1) already spread most. | `sf_ai_bevy/src/discovery_tests.rs` `measure_concern_checks_per_tier`; docs/ledger/ai.md AIM2 | -
+
 ## 2026-11-30
 
 - BG-79 | fixed 2026-11-30 (owner SH-48 PASS: texel arm `shadow.lamp.bias.texel` = texel bias + 5 cm near + lamp model out of its own shadow, now the default; the hanging-lantern holder follows in BG-119) | Close lamp shadows lost (SH-43, SH-47 FAIL: "A misses shadows B has", no close shadows). 2026-11-30 real content: the near plane never touched the lab's cup/book (0.29/0.35 m below the flame); the 8 cm meter bias erases the book's (texel arm fixes it); B's extra shadows = the street lantern hiding its own light (light at its hook, BG-119), and A's candle shadows were filled by that street light, not lost. Lab re-laid | ledger shadows 2026-11-30; tests `the_shadow_lab_contact_corner_per_bias_arm`, `the_bg79_recheck_corner_and_its_scene` | F8, SH-43 wt/shadows acda27be
