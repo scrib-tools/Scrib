@@ -116,7 +116,17 @@ impl Plugin for MwAssetsPlugin {
         }
         app.add_plugins(MaterialPlugin::<ParticleMaterial>::default())
             .init_resource::<particles::ParticleBuffers>()
+            .init_resource::<particles::ParticleUpload>()
             .add_observer(particles::release_slot);
+        if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            render
+                .init_resource::<particles::ParticleUpload>()
+                .add_systems(ExtractSchedule, particles::extract_particle_upload)
+                .add_systems(
+                    bevy::render::Render,
+                    particles::write_particle_upload.in_set(bevy::render::RenderSystems::PrepareResources),
+                );
+        }
         app.insert_resource(SharedVfs(self.vfs.clone()))
             .init_resource::<LightCalibration>()
             .init_resource::<CookedLodSettings>()
