@@ -16,6 +16,7 @@
 
 use bevy_app::{App, PostUpdate};
 use bevy_camera::visibility::{Visibility, VisibilitySystems};
+use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_mesh::skinning::SkinnedMesh;
 use sf_anim_bevy::{AnimLod, AnimSystems, PhysicsPose};
@@ -84,31 +85,81 @@ pub(crate) fn finish(app: &mut App) {
         .add_systems(bevy_render::Render, skin_gauges.in_set(bevy_render::RenderSystems::Cleanup));
 }
 
+/// A character's skinned meshes and palette joints (one palette per distinct joint binding).
+#[derive(Clone, Copy, Debug, Default)]
+struct Palettes {
+    meshes: usize,
+    joints: usize,
+    /// The frame it was last counted in (stale entries are dropped).
+    seen: u32,
+}
+
+impl Palettes {
+    fn count(cb: &CharacterBody, skins: &Query<&SkinnedMesh>) -> Self {
+        let mut out = Self::default();
+        let mut palettes: Vec<&SkinnedMesh> = Vec::new();
+        for skin in cb.meshes.iter().filter_map(|&m| skins.get(m).ok()) {
+            out.meshes += 1;
+            if !palettes.iter().any(|p| p.inverse_bindposes.id() == skin.inverse_bindposes.id() && p.joints == skin.joints) {
+                out.joints += skin.joints.len();
+                palettes.push(skin);
+            }
+        }
+        out
+    }
+}
+
+/// [`Palettes`] per root, recounted only when its body or one of its skins changed (perf pass
+/// 2026-12-06: the per-frame recount was ~0.2 ms for 560 characters, every frame).
+#[derive(Default)]
+struct PaletteCache {
+    roots: EntityHashMap<Palettes>,
+    /// Mesh entity -> the root whose body lists it (a changed or removed skin dirties its root).
+    owner: EntityHashMap<Entity>,
+    frame: u32,
+}
+
+/// The skins, their changes since the last frame and the per-root counts.
+#[derive(bevy_ecs::system::SystemParam)]
+struct PaletteInputs<'w, 's> {
+    skins: Query<'w, 's, &'static SkinnedMesh>,
+    changed: Query<'w, 's, Entity, Changed<SkinnedMesh>>,
+    removed: RemovedComponents<'w, 's, SkinnedMesh>,
+    cache: Local<'s, PaletteCache>,
+}
+
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 fn crowd_update(
     mut commands: Commands,
     settings: Res<CrowdSettings>,
     mut stats: ResMut<CrowdStats>,
     counters: Option<Res<DiagCounters>>,
-    mut roots: Query<(Entity, &CharacterBody, &mut Visibility, Has<CrowdHidden>, Has<CrowdPin>)>,
+    mut roots: Query<(Entity, Ref<CharacterBody>, &mut Visibility, Has<CrowdHidden>, Has<CrowdPin>)>,
     bodies: Query<(&AnimLod, Has<PhysicsPose>)>,
-    skins: Query<&SkinnedMesh>,
+    mut palette: PaletteInputs,
 ) {
+    let PaletteInputs { skins, changed, removed, cache } = &mut palette;
+    let cache = &mut **cache;
+    cache.frame = cache.frame.wrapping_add(1);
+    let frame = cache.frame;
+    let dirty: EntityHashSet = changed.iter().chain(removed.read()).filter_map(|m| cache.owner.get(&m).copied()).collect();
     let mut next = CrowdStats::default();
+    let mut counted = 0;
     for (root, cb, mut visibility, hidden, pin) in &mut roots {
         let Ok((lod, ragdoll)) = bodies.get(cb.body) else { continue };
         let pinned = crowd_pinned(lod, ragdoll, pin);
         let band = CrowdBand::of(lod.pixels, pinned).index();
         next.characters[band] += 1;
         next.pinned += usize::from(pinned);
-        let mut palettes: Vec<&SkinnedMesh> = Vec::new();
-        for skin in cb.meshes.iter().filter_map(|&m| skins.get(m).ok()) {
-            next.meshes[band] += 1;
-            if !palettes.iter().any(|p| p.inverse_bindposes.id() == skin.inverse_bindposes.id() && p.joints == skin.joints) {
-                next.joints[band] += skin.joints.len();
-                palettes.push(skin);
-            }
+        if cb.is_changed() || dirty.contains(&root) || !cache.roots.contains_key(&root) {
+            cache.owner.extend(cb.meshes.iter().map(|&m| (m, root)));
+            cache.roots.insert(root, Palettes::count(&cb, skins));
         }
+        let palettes = cache.roots.get_mut(&root).expect("counted above");
+        palettes.seen = frame;
+        counted += 1;
+        next.meshes[band] += palettes.meshes;
+        next.joints[band] += palettes.joints;
         let hide = settings.hide_far && far_hidden(lod.pixels, pinned, hidden);
         if hide && !hidden && *visibility != Visibility::Hidden {
             *visibility = Visibility::Hidden;
@@ -120,6 +171,11 @@ fn crowd_update(
         } else if hidden {
             next.hidden += 1;
         }
+    }
+    if cache.roots.len() > counted {
+        cache.roots.retain(|_, p| p.seen == frame);
+        let roots = &cache.roots;
+        cache.owner.retain(|_, root| roots.contains_key(root));
     }
     #[allow(clippy::cast_precision_loss)]
     if let Some(c) = counters {
@@ -157,3 +213,7 @@ fn skin_gauges(skins: Option<Res<bevy_pbr::SkinUniforms>>, counters: Res<DiagCou
         counters.set_named("skin/joint_bytes_written/bytes", BYTES, upload.bytes() as f64);
     }
 }
+
+#[cfg(test)]
+#[path = "crowd_tests.rs"]
+mod tests;

@@ -348,6 +348,11 @@ fn held_movers_are_dormant_and_unfed_until_released() {
 
 /// The synthetic biped walk of `sf_anim`'s fixtures as a one-clip graph.
 fn walk_asset() -> std::sync::Arc<sf_anim_bevy::AnimAsset> {
+    walk_asset_with("")
+}
+
+/// [`walk_asset`] with `params` (RON list items) declared.
+fn walk_asset_with(params: &str) -> std::sync::Arc<sf_anim_bevy::AnimAsset> {
     use std::sync::Arc;
 
     use sf_anim::fixtures::{biped, gait};
@@ -366,8 +371,8 @@ fn walk_asset() -> std::sync::Arc<sf_anim_bevy::AnimAsset> {
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let rules = ClipRules { looping: Looping::Whole, ..ClipRules::default() };
     let clip = cook_clip(&skeleton, &src, &rules, &CookSettings::default()).unwrap();
-    let ron = r#"(nodes: {"walk": Clip(clip: "walk")}, layers: [(node: "walk")])"#;
-    let graph = sf_anim_graph::compile_str("walk", ron, &skeleton, &mut Walk(clip.clone())).unwrap();
+    let ron = format!(r#"(params: [{params}], nodes: {{"walk": Clip(clip: "walk")}}, layers: [(node: "walk")])"#);
+    let graph = sf_anim_graph::compile_str("walk", &ron, &skeleton, &mut Walk(clip.clone())).unwrap();
     let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
     Arc::new(sf_anim_bevy::AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
 }
@@ -528,4 +533,184 @@ fn walker_ticks_are_identical_at_30_and_144_fps() {
         assert!(log.off_segment < 1e-4, "{fps} fps: drawn {} m off its two tick poses", log.off_segment);
         assert!(log.frames > TICKS / 3, "{fps} fps: {} frames", log.frames);
     }
+}
+
+/// The humanoid graph's shape for the feed: 50 parameters, the fed ones at their indices there
+/// (`move` 0, `moving` 1, `running` 2, `turn` 7, `speed` 42).
+fn humanoid_params() -> String {
+    (0..50)
+        .map(|i| match i {
+            0 => r#"(name: "move", kind: Vec2(0.0, 1.0))"#.to_string(),
+            1 => r#"(name: "moving", kind: Bool(false))"#.to_string(),
+            2 => r#"(name: "running", kind: Bool(false))"#.to_string(),
+            7 => r#"(name: "turn", kind: Float(0.0))"#.to_string(),
+            42 => r#"(name: "speed", kind: Float(0.0))"#.to_string(),
+            i => format!(r#"(name: "accent.weapon.param{i:02}", kind: Float(0.0))"#),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn game_names() -> crate::AnimParamNames {
+    crate::AnimParamNames {
+        moving: Some("moving".into()),
+        direction: Some("move".into()),
+        running: Some("running".into()),
+        turn: Some("turn".into()),
+        speed: Some("speed".into()),
+    }
+}
+
+/// Perf pass 2026-12-06: `feed_animators` on a crowd like the Balmora walk's (560 movers, 40 of
+/// them awake and probing the ground), its own timer (`ControllerStats::feed_us`).
+#[test]
+#[ignore = "measurement: feed_animators on 560 movers (40 awake), humanoid-sized graph"]
+fn measure_feed_animators_crowd() {
+    use sf_anim_bevy::{AnimLod, AnimTier, Animator};
+
+    let mut app = app();
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin);
+    app.world_mut().resource_mut::<ControllerSettings>().params = game_names();
+    let asset = walk_asset_with(&humanoid_params());
+    for i in 0..560u16 {
+        let e = walker(&mut app, f32::from(i) * 2.0, Vec3::Z * 1.4);
+        let anim = app.world_mut().spawn((Animator::new(asset.clone()), AnimLod::forced(AnimTier::A3))).id();
+        app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
+        if i >= 40 {
+            app.world_mut().entity_mut(e).insert(Dormant);
+        }
+    }
+    for _ in 0..20 {
+        app.update();
+    }
+    let mut runs: Vec<f32> = (0..200)
+        .map(|_| {
+            app.update();
+            app.world().resource::<ControllerStats>().feed_us
+        })
+        .collect();
+    runs.sort_by(f32::total_cmp);
+    println!("feed_animators: median {:.1} us, p90 {:.1} us per frame", runs[100], runs[180]);
+}
+
+/// The fed values land on the graph's parameters by name, and a graph without one of the names
+/// (a creature graph has no `speed`) takes the others.
+#[test]
+#[allow(clippy::float_cmp)] // the feed writes exact constants (0, 1)
+fn feed_sets_the_named_parameters_of_each_graph() {
+    use sf_anim_bevy::{AnimLod, AnimTier, Animator};
+
+    let mut app = app();
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin);
+    app.world_mut().resource_mut::<ControllerSettings>().params = game_names();
+    let humanoid = walk_asset_with(&humanoid_params());
+    let creature = walk_asset_with(r#"(name: "turn", kind: Float(0.0)), (name: "moving", kind: Bool(false)), (name: "move", kind: Vec2(0.0, 1.0))"#);
+    let mut pairs = Vec::new();
+    for (x, asset) in [(0.0, &humanoid), (10.0, &creature), (20.0, &humanoid)] {
+        let e = walker(&mut app, x, Vec3::Z * 1.4);
+        let anim = app.world_mut().spawn((Animator::new(asset.clone()), AnimLod::forced(AnimTier::A0))).id();
+        app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
+        pairs.push((e, anim));
+    }
+    for _ in 0..60 {
+        app.update();
+    }
+    let check = |app: &App, pairs: &[(Entity, Entity)]| {
+        for &(e, anim) in pairs {
+            let m = app.world().get::<Mover>(e).unwrap();
+            assert!(m.gait.moving);
+            let a = app.world().get::<Animator>(anim).unwrap();
+            let get = |name: &str| a.param(name).map(|id| a.instance.params.get(id));
+            assert_eq!(get("moving"), Some([1.0, 0.0]), "walking");
+            let dir = get("move").unwrap();
+            assert!((dir[1] - 1.0).abs() < 1e-3 && dir[0].abs() < 1e-3, "forward: {dir:?}");
+            assert_eq!(get("running"), a.param("running").map(|_| [0.0, 0.0]));
+            if let Some(speed) = get("speed") {
+                assert!(speed[0] > 1.0 && speed[0] < 1.5, "walking speed: {speed:?}");
+            }
+        }
+    };
+    check(&app, &pairs);
+    // Graphs swapped live (a re-baked asset): the feed follows each new graph's indices.
+    let (first, second) = (pairs[0].1, pairs[1].1);
+    app.world_mut().get_mut::<Animator>(first).unwrap().rebind(creature.clone());
+    app.world_mut().get_mut::<Animator>(second).unwrap().rebind(humanoid.clone());
+    for (anim, moving) in [(first, "moving"), (second, "moving")] {
+        let mut a = app.world_mut().get_mut::<Animator>(anim).unwrap();
+        let id = a.param(moving).unwrap();
+        a.instance.params.set_bool(id, false);
+    }
+    for _ in 0..3 {
+        app.update();
+    }
+    check(&app, &pairs);
+}
+
+/// Perf pass 2026-12-06: a dormant mover's feed (no motion, idle parameters, no ground samples) is
+/// written once per animator, then left alone; a new animator or a settings change writes it
+/// again, and waking resumes the feed every frame.
+#[test]
+#[allow(clippy::float_cmp)] // the feed writes exact constants (0, 1)
+fn dormant_feed_is_written_once_per_animator() {
+    use sf_anim_bevy::{AnimLod, AnimTier, Animator};
+
+    let mut app = app();
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin);
+    app.world_mut().resource_mut::<ControllerSettings>().params = game_names();
+    let asset = walk_asset_with(&humanoid_params());
+    let e = walker(&mut app, 0.0, Vec3::Z * 1.4);
+    let anim = app.world_mut().spawn((Animator::new(asset.clone()), AnimLod::forced(AnimTier::A0))).id();
+    app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
+    for _ in 0..30 {
+        app.update();
+    }
+    let param = |app: &App, anim: Entity, name: &str| {
+        let a = app.world().get::<Animator>(anim).unwrap();
+        a.instance.params.get(a.param(name).unwrap())
+    };
+    let set_moving = |app: &mut App, anim: Entity| {
+        let mut a = app.world_mut().get_mut::<Animator>(anim).unwrap();
+        let id = a.param("moving").unwrap();
+        a.instance.params.set_bool(id, true);
+    };
+    assert_eq!(param(&app, anim, "moving")[0], 1.0, "walking");
+
+    app.world_mut().entity_mut(e).insert(Dormant);
+    for _ in 0..3 {
+        app.update();
+        let a = app.world().get::<Animator>(anim).unwrap();
+        assert_eq!(a.drive.velocity, Vec3::ZERO);
+        assert!(a.drive.ground.iter().all(Option::is_none));
+        assert_eq!(param(&app, anim, "moving")[0], 0.0, "dormant: idle");
+        assert_eq!(param(&app, anim, "speed")[0], 0.0);
+        assert_eq!(param(&app, anim, "move"), [0.0, 1.0]);
+    }
+    // Settled: the feed leaves the animator alone (nothing it would write has changed).
+    set_moving(&mut app, anim);
+    app.update();
+    assert_eq!(param(&app, anim, "moving")[0], 1.0, "not rewritten while settled");
+
+    // A settings change writes the dormant feed again.
+    app.world_mut().resource_mut::<ControllerSettings>().set_changed();
+    app.update();
+    assert_eq!(param(&app, anim, "moving")[0], 0.0, "rewritten after a settings change");
+
+    // A new animator gets the dormant feed.
+    let other = app.world_mut().spawn((Animator::new(asset), AnimLod::forced(AnimTier::A0))).id();
+    set_moving(&mut app, other);
+    app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(other);
+    app.update();
+    assert_eq!(param(&app, other, "moving")[0], 0.0, "a new animator is fed");
+
+    // Woken: fed every frame again.
+    app.world_mut().entity_mut(e).remove::<Dormant>();
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(param(&app, other, "moving")[0], 1.0, "walking again");
+    set_moving(&mut app, other);
+    let id = app.world().get::<Animator>(other).unwrap().param("speed").unwrap();
+    app.world_mut().get_mut::<Animator>(other).unwrap().instance.params.set_float(id, 99.0);
+    app.update();
+    assert!(param(&app, other, "speed")[0] < 2.0, "awake: rewritten every frame");
 }

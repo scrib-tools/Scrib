@@ -53,6 +53,7 @@
 //! floating-origin and streaming crates; the host sets it at spawn.
 
 use std::marker::PhantomData;
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use bevy_app::{App, FixedUpdate, Plugin, PostUpdate, RunFixedMainLoop, RunFixedMainLoopSystems};
@@ -61,7 +62,7 @@ use bevy_math::{Quat, Vec2, Vec3};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use sf_anim_bevy::{AnimSystems, Animator};
-use sf_anim_graph::GroundSample;
+use sf_anim_graph::{CompiledGraph, GroundSample, ParamId};
 use sf_controller::{
     AvoidAgent, Avoidance, CharacterFrame, Gait, GroundHit, KinematicMover, MoveInput, ProbeQuery,
     RootDelta,
@@ -177,6 +178,9 @@ pub struct Mover {
     /// character space: the feed's `moved` (what the eye sees, never the
     /// tick's lump: 0, 1 or 2 ticks land in one frame).
     drawn_moved: RootDelta,
+    /// The animator (and feed generation) the dormant feed was last written to: a dormant
+    /// mover's feed is constant, so it is written once, not every frame ([`feed_animators`]).
+    fed_dormant: Option<(Entity, u32)>,
 }
 
 /// The feed's locomotion state, kept between frames for hysteresis.
@@ -210,6 +214,7 @@ impl Mover {
             curr: pose,
             drawn: None,
             drawn_moved: RootDelta::ZERO,
+            fed_dormant: None,
         }
     }
 
@@ -855,24 +860,80 @@ impl FootProbes {
     }
 }
 
+/// The fed parameters' ids in one compiled graph ([`AnimParamNames`] resolved).
+#[derive(Clone, Copy, Debug, Default)]
+struct FedParams {
+    moving: Option<ParamId>,
+    direction: Option<ParamId>,
+    running: Option<ParamId>,
+    turn: Option<ParamId>,
+    speed: Option<ParamId>,
+}
+
+/// [`AnimParamNames`] resolved once per compiled graph, not per mover and frame: a name lookup
+/// scans the graph's parameter list (50 names in a humanoid graph), and every mover's animator
+/// shares one of a few graphs. Graphs are held weakly, so a dropped graph's address is never
+/// reused while it is listed (a re-baked graph is a new `Arc`, hence a new entry).
+/// `generation` counts settings changes (a dormant mover's feed is rewritten after one).
+#[derive(Default)]
+struct FeedParamIds {
+    graphs: Vec<(Weak<CompiledGraph>, FedParams)>,
+    generation: u32,
+}
+
+impl FeedParamIds {
+    fn of(&mut self, graph: &Arc<CompiledGraph>, names: &AnimParamNames) -> FedParams {
+        let ptr = Arc::as_ptr(graph);
+        if let Some((_, ids)) = self.graphs.iter().find(|(w, _)| std::ptr::eq(w.as_ptr(), ptr)) {
+            return *ids;
+        }
+        self.graphs.retain(|(w, _)| w.strong_count() > 0);
+        let id = |name: &Option<String>| name.as_deref().and_then(|n| graph.param(n));
+        let ids = FedParams {
+            moving: id(&names.moving),
+            direction: id(&names.direction),
+            running: id(&names.running),
+            turn: id(&names.turn),
+            speed: id(&names.speed),
+        };
+        self.graphs.push((Arc::downgrade(graph), ids));
+        ids
+    }
+}
+
 #[allow(clippy::needless_pass_by_value)]
 fn feed_animators<G: GroundProbe + Resource>(
     settings: Res<ControllerSettings>,
     ground: Option<Res<G>>,
     mut stats: ResMut<ControllerStats>,
     counters: Option<Res<DiagCounters>>,
-    mut probes: Local<FootProbes>,
+    (mut probes, mut param_ids): (Local<FootProbes>, Local<FeedParamIds>),
     mut movers: Query<(&mut Mover, Has<Dormant>, Has<HeldGrounded>)>,
     mut animators: Query<&mut Animator>,
 ) {
     let t0 = Instant::now();
     probes.clear();
+    if settings.is_changed() {
+        param_ids.graphs.clear();
+        param_ids.generation = param_ids.generation.wrapping_add(1);
+    }
     let names = &settings.params;
+    let generation = param_ids.generation;
     for (mut m, dormant, grounded) in &mut movers {
         let Some(entity) = m.animator else { continue };
+        // A dormant mover off the ground probes feeds constants (no motion, idle parameters, no
+        // ground samples) once its drawn root stopped moving: written to this animator once, they
+        // are not rewritten every frame (perf pass 2026-12-06: ~540 of the Balmora walk's ~560
+        // movers are dormant; touching each one's animator cost ~0.3 ms a frame).
+        let settled = dormant && !grounded && m.drawn_moved == RootDelta::ZERO;
+        if settled && m.fed_dormant == Some((entity, generation)) {
+            continue;
+        }
         let Ok(mut animator) = animators.get_mut(entity) else {
             continue;
         };
+        m.fed_dormant = settled.then_some((entity, generation));
+        let ids = param_ids.of(&animator.asset.graph, names);
         let mut v = FeedValues::of(&m, &settings, m.gait);
         if dormant {
             v = FeedValues {
@@ -902,20 +963,21 @@ fn feed_animators<G: GroundProbe + Resource>(
         let mut moved = m.drawn_moved;
         moved.translation *= inv;
         a.drive.moved = a.drive.moved.then(moved);
-        if let Some(n) = &names.moving {
-            a.set_bool(n, v.moving);
+        let params = &mut a.instance.params;
+        if let Some(id) = ids.moving {
+            params.set_bool(id, v.moving);
         }
-        if let Some(n) = &names.direction {
-            a.set_vec2(n, v.direction);
+        if let Some(id) = ids.direction {
+            params.set_vec2(id, v.direction);
         }
-        if let Some(n) = &names.running {
-            a.set_bool(n, v.running);
+        if let Some(id) = ids.running {
+            params.set_bool(id, v.running);
         }
-        if let Some(n) = &names.turn {
-            a.set_float(n, v.turn);
+        if let Some(id) = ids.turn {
+            params.set_float(id, v.turn);
         }
-        if let Some(n) = &names.speed {
-            a.set_float(n, v.speed);
+        if let Some(id) = ids.speed {
+            params.set_float(id, v.speed);
         }
         if (dormant && !grounded) || !settings.foot_probes {
             FootProbes::drop_samples(a);
