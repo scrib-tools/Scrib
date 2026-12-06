@@ -97,7 +97,10 @@ Read in this order, and only what your task needs:
 3. **Industry standard, never kludge.** Name the canonical technique first and check the system against
    what shipped engines do (UE, Unity, Bethesda, OpenMW, Decima, RAGE), not just against our spec. Specs
    carry an "Industry comparison" section; gaps go in `superfargoth/docs/specs/industry-audit.md`. On a
-   perf problem, ask "what's the standard technique?" before inventing one. Temporary scaffolds are named,
+   perf problem, ask "what's the standard technique?" before inventing one. **Fixes too (owner 2026-12-06):** a bug
+   or perf fix first checks the system's code against its spec and the canonical design; when the code took a
+   shortcut the spec doesn't describe (2026-12-06: the nav ring read tiles on the main thread outside the streaming
+   scheduler its spec names), the fix builds the spec's design, never a patch on the shortcut. Temporary scaffolds are named,
    isolated and come with a removal path. Prior projects (Godotwind on Godot, ECSwind) are anecdotes, not
    designs: never copy their tiers or constants; calibrate from our own Bevy measurements.
 4. **Patch Bevy, don't inject into it.** When Bevy falls short: use it as-is, then a vendored patch
