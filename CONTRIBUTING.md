@@ -368,11 +368,34 @@ notes, only `docs/specs/`. Don't mix the two in one session.
   | A question, a check, a fix in a few files | The session the owner talks to does it. No agents. |
   | One system, several slices on the same code (a feature, a bug pass) | One agent, or the session itself, carries every slice in order: test + clippy + commit per slice. Next slices go to the agent that has the context (SendMessage), never to a new one. |
   | A long lane, many rows, hours unattended (owner away) | A Ralph loop over a plan file in a worktree: `tools/loop/README.md`. |
-  | Independent reading (research across sources, surveys) | Parallel research agents on a lighter model, each returning a short conclusion. |
+  | Independent reading (research across sources, surveys) | Parallel `researcher` agents (Sonnet), each returning a short sourced conclusion. |
 
   Never: coordinator or relay sessions ("Parallel sessions" 6), a fresh agent per slice of the same code, a fleet of
   review agents for a quick check, more than 3 building agents or loops at once (+2 research-only). Everything runs
-  on the owner's subscription (Claude Code, Agent tool, Ralph), never an API-key runner. A strong model writes and
-  fixes code; lighter models do research and docs only.
+  on the owner's subscription (Claude Code, Agent tool, Ralph), never an API-key runner.
+- **Every agent names its model by role (owner 2026-12-06; was "a strong model writes code, lighter models research").**
+  An agent that inherits the session's model runs on Opus at high effort whatever its job: in the week of
+  2026-11-29, general-purpose agents on Opus (inherited or named) were 57 % of this project's spend, including 642
+  web searches and fetches
+  (`D:\Gamedev\Claude workflow\token-strategy-report.html`). The `lean-routing` plugin (installed for the owner, its
+  rules load at session start) provides the roles; any `Agent` call names one, or passes `model`:
+
+  | Job | Agent | Model, effort |
+  |---|---|---|
+  | Lookups longer than ~3 calls: where is X, call sites, lines out of a long doc or log | `lean-routing:scout` | Haiku, low |
+  | Web and crate research (rule 1 still applies: sourced, never memory) | `lean-routing:researcher` | Sonnet, medium |
+  | Code whose outcome is clear: a diagnosed bug with its fix direction, a row under its spec, wiring, tests, data | `lean-routing:builder` (trial, see below) | Sonnet, medium |
+  | Unknown cause, perf, rendering/physics maths, concurrency, cross-system or design work; a builder's escalation | `lean-routing:engineer`, or the session itself | Opus, high |
+  | Review of a branch before it merges into main | `lean-routing:reviewer` | Opus, high, fresh context |
+
+  The session the owner talks to stays on Opus: decisions, diagnosis and synthesis are where the strong model pays.
+  A builder that finds its brief wrong, or fails the same way twice, stops and reports; the session hands it to an
+  engineer with that report, never retries the builder. **Builders on Sonnet are a trial (2026-12-06):** if a
+  Sonnet-built slice fails an owner check where an Opus one would likely not have, log it in
+  `docs/ledger/build.md` and move that kind of work to `engineer`.
+- **Review before merge (owner 2026-12-06).** A worktree branch or a multi-slice change gets one review by
+  `lean-routing:reviewer` before it merges into main (or, in the main tree, before its last commit): the brief or
+  spec, the diff (`git diff main...HEAD`), and the tests that prove it. The author fixes blockers, or writes in the
+  commit why one is not a bug. One review per branch, not per slice, and none for a few-line fix or a docs change.
 - Windows: don't round-trip text files through PowerShell 5.1 `Get-Content`/`Set-Content` (it reads UTF-8
   as ANSI and writes BOMs). Use your editor or `sed`; `grep -rlE "Â|â€"` finds the damage.
