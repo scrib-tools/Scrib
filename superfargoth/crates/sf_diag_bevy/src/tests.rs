@@ -206,6 +206,30 @@ fn hold_delays_measurement() {
 }
 
 #[test]
+fn start_hold_keeps_the_run_unstarted_until_released() {
+    let mut app = app(
+        DiagSettings {
+            output_dir: tempfile::tempdir().unwrap().path().to_path_buf(),
+            ..DiagSettings::default()
+        },
+        Some(path_scenario(Vec::new())),
+    );
+    app.world_mut().resource_mut::<DiagScenario>().start_hold = true;
+    for _ in 0..50 {
+        app.update();
+    }
+    let run = app.world().resource::<DiagScenario>();
+    assert_eq!(run.phase(), Phase::Warmup);
+    assert_eq!(run.run().warm_frames(), 0, "no warm-up frame counted while held");
+    app.world_mut().resource_mut::<DiagScenario>().start_hold = false;
+    for _ in 0..10 {
+        app.update();
+    }
+    // The warm-up (3 frames) ran after the release, not during the hold.
+    assert_eq!(app.world().resource::<DiagScenario>().phase(), Phase::Measure);
+}
+
+#[test]
 fn counters_work_without_a_scenario() {
     let mut app = app(DiagSettings::default(), None);
     for _ in 0..5 {

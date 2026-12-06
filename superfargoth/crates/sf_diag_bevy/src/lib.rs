@@ -214,6 +214,12 @@ pub struct DiagScenario {
     views: ViewTable,
     /// Keeps the warm-up going while true (e.g. until streaming is idle).
     pub hold: bool,
+    /// While true the run has not begun: no frame counts toward warm-up or the report (the app
+    /// sets it until its first world reveal, so the loading hold is not benchmarked). Unlike
+    /// [`Self::hold`], which keeps an already-running warm-up going.
+    pub start_hold: bool,
+    /// Real seconds spent in `start_hold`.
+    start_waited_s: f64,
 }
 
 impl DiagScenario {
@@ -330,6 +336,8 @@ impl Plugin for SfDiagPlugin {
                 wall_start: None,
                 views: ViewTable::new(),
                 hold: false,
+                start_hold: false,
+                start_waited_s: 0.0,
             });
         }
     }
@@ -361,6 +369,8 @@ fn frame_boundary(
         wall_start,
         views: view_table,
         hold,
+        start_hold,
+        start_waited_s,
     } = &mut *scenario;
     if run.phase() == Phase::Done {
         counters.clear();
@@ -388,6 +398,17 @@ fn frame_boundary(
         // The first frame has no duration yet.
         counters.clear();
         return;
+    }
+
+    if *start_hold && run.phase() == Phase::Warmup {
+        // Not started: the clock, the recorders and the counters stay untouched.
+        *start_waited_s += frame_ms / 1000.0;
+        Recorder::discard(&counters);
+        return;
+    }
+    if *start_waited_s > 0.0 {
+        log::info!("bench: started after the loading hold ({:.1} s)", *start_waited_s);
+        *start_waited_s = 0.0;
     }
 
     let was = run.phase();

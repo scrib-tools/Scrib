@@ -164,6 +164,11 @@ impl ScenarioRun {
         self.path.as_ref().map(|(p, _)| p)
     }
 
+    /// Warm-up frames counted so far.
+    pub fn warm_frames(&self) -> u32 {
+        self.warm_frames
+    }
+
     /// The pose to hold during warm-up (the path's start).
     pub fn start_pose(&self) -> Option<Pose> {
         self.path().map(|p| p.pose_at_distance(0.0))

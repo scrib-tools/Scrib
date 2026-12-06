@@ -47,8 +47,8 @@ use sf_terrain_bevy::{TerrainCamera, TerrainDebug, TerrainOrigin, TerrainPlugin,
 use sf_vfs::Vfs;
 use sf_world::bake::BakedIndex;
 use sf_world::{IndexedPlacement, PlacementClass};
-use sf_app_bevy::WorldAlive;
-use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, OnEnter, in_state};
+use sf_app_bevy::{AppPhase, WorldAlive};
+use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, OnEnter, State, in_state};
 
 use mw_devtools_bevy::perf::{Off, Part};
 use mw_devtools_bevy::ready::settled;
@@ -1580,10 +1580,14 @@ fn hold_warmup(
     server: Res<AssetServer>,
     nifs: Query<&WorldAssetRoot>,
     materials: Res<Assets<StandardMaterial>>,
-    (off, active): (Res<Off>, Res<ActiveWorldspace>),
+    (off, active, phase): (Res<Off>, Res<ActiveWorldspace>, Option<Res<State<AppPhase>>>),
     scenario: Option<ResMut<DiagScenario>>,
 ) {
     if let Some(mut s) = scenario {
+        // The bench starts at the first world reveal (`Loading` -> `InGame`, after the loading
+        // hold and its pipeline precompile), not with the first frames. The reveal gate's own caps
+        // bound the wait. No phase machine (framework examples): no wait.
+        s.start_hold = phase.is_some_and(|p| *p.get() != AppPhase::InGame);
         s.hold = !settled(&streaming, &terrain, &server, &nifs, &materials, &off, &active);
     }
 }
