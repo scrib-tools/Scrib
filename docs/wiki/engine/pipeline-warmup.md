@@ -51,6 +51,11 @@ Log lines: `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`
 
 ## Known limits
 
+- **Shaders must compose to the same WGSL on every launch**, or the driver's shader cache (NVIDIA: one file per exe name under
+  `%LOCALAPPDATA%/NVIDIA/GLCache`) never hits and every launch is a cold one. wesl 0.6.0 ordered imported modules by
+  `HashMap` iteration; the vendored copy carries the upstream fix (`superfargoth/vendor/README.md` row `wesl`;
+  test `sf_atmos_bevy` `a_shader_links_to_the_same_wgsl_every_time`). Measured 2026-12-06 (`census`, dev build): first
+  load 14.7 s cold, 6.8 s by the fourth launch; before the fix every launch was the cold one.
 - The first reveal waits on the whole catalog (~250 pipelines where the census view uses ~107): census warm hold
   ~6.3 s against ~2.9 s without it, cold capped at 10 s ([perf ledger](../../ledger/perf.md), 2026-11-16).
   Planned: wait only for the shown set and leave the rest to the background (UE5 PSO precaching).

@@ -96,6 +96,21 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
     Ok(wgsl)
 }
 
+/// A shader links to the same WGSL every time. The driver's shader cache is keyed on the code it
+/// is handed, so an order that changes per run (wesl 0.6.0 walked its imports in `HashMap` order)
+/// makes every launch recompile every pipeline (perf ledger 2026-12-06). Guards the vendored wesl
+/// patch (webgpu-tools/wesl-rs#320) and whatever release replaces it.
+#[test]
+fn a_shader_links_to_the_same_wgsl_every_time() {
+    for module in ["sf_atmos_bevy::shaders::cloud_trace", "sf_atmos_bevy::shaders::froxel_inject", "sf_atmos_bevy::shaders::fog_light"] {
+        let first = compile(module, &[]).unwrap_or_else(|e| panic!("{e}"));
+        for run in 1..16 {
+            let again = compile(module, &[]).unwrap_or_else(|e| panic!("{e}"));
+            assert!(again == first, "{module}: link {run} differs from the first ({} vs {} bytes)", again.len(), first.len());
+        }
+    }
+}
+
 /// The passes that light the fog (WE-9: the fill carries the view's ambient) compile, with and
 /// without MSAA, and each reads the fog's `view_ambient` where the fill is formed.
 #[test]

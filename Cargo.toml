@@ -388,6 +388,11 @@ navmesh-rs = { path = "superfargoth/vendor/navmesh-rs" }
 # opt-in, default-off switch so a render pass walks each bind group's textures once (`command::bind_group_walk`),
 # plus walk counters. Drop when upstream stops re-walking bind groups on rebind (gfx-rs/wgpu#9738).
 wgpu-core = { path = "superfargoth/vendor/wgpu-core" }
+# wesl 0.6.0 + wgsl-parse 0.6.0 with webgpu-tools/wesl-rs#320 (merged upstream 2026-10-08, not released): imported
+# modules link in a fixed order, so a shader composes to the same WGSL on every launch and the driver's shader cache
+# hits (it missed on every launch before; docs/ledger/perf.md 2026-12-06). Drop on the first wesl release after 0.6.0.
+wesl = { path = "superfargoth/vendor/wesl" }
+wgsl-parse = { path = "superfargoth/vendor/wgsl-parse" }
 # Our feature-unification crate in place of the crates.io stub (`workspace-hack` above).
 workspace-hack = { path = "superfargoth/crates/workspace-hack" }
 

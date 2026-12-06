@@ -253,6 +253,15 @@ SOFTWARE.
   `superfargoth patch` hunks in `src/command/` add an opt-in, default-off switch so a render pass walks each bind
   group's textures once, plus walk counters (`vendor/patches/superfargoth-wgpu-core-bind-group-walk-once.diff`).
 
+## wesl, wgsl-parse (vendored, altered)
+
+- Source: wesl 0.6.0 and wgsl-parse 0.6.0 (crates.io; https://github.com/webgpu-tools/wesl-rs, tag `v0.6.0`).
+- Licence: MIT OR Apache-2.0 (`vendor/wesl/LICENSE-MIT`, `LICENSE-APACHE`, `COPYRIGHT`; same files in
+  `vendor/wgsl-parse`). Holder: the webgpu-tools contributors.
+- Used in: shader composition, through Bevy's `bevy_shader`, as the copies in `vendor/wesl` and `vendor/wgsl-parse`,
+  which we altered: the `superfargoth patch` hunks carry upstream pull request #320 (commit `7372b438f`), which links
+  imported modules in a fixed order.
+
 ## navmesh-rs / recastnavigation (vendored, altered)
 
 - Source: navmesh-rs 0.2.6 (crates.io; https://github.com/Tavrin/navmesh-rs), a translation of recastnavigation

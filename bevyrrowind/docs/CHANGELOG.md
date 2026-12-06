@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-06 (BG-154, load times): the game no longer recompiles every shader at every launch. The shader compiler put imported modules in a different order each run, so the graphics driver never recognised a shader it had already built; with the upstream fix vendored, the first load of an interior drops from ~15 s to ~7 s after a few launches and the background compiling that ran for about a minute after each start ends within a second.
 - 2026-12-06 (BG-83): NPC torches and street lamps light on the day set in `Morrowind.ini` `[Weather]` (sunrise, sunset and its length), the same hours the sky uses; a modded day length now moves both (vanilla unchanged, 19:00 to 6:00).
 - 2026-12-06 (BG-121): a moveset whose moves play one animation with different timing now fails to load with an error naming the move, instead of one move silently taking the other's cancel and dodge windows; moves with the same timing still share the animation.
 - 2026-12-06 (BG-143): off-screen NPCs arriving at their places on the same tick check them for problems at most 64 a tick, the rest on the next ticks: a whole town changing shift no longer costs a 2.3 ms hitch (slowest tick 0.45 ms)
