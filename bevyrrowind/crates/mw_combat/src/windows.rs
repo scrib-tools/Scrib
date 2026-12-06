@@ -770,8 +770,6 @@ mod tests {
             })
     }
 
-    /// C4: every attack of the sword sheet names a Morrowind swing (its strike slot and a sized follow), its hit
-    /// row's `kind` is that swing, and its authored windows, phases and hit window are what [`cook_sheet`] cooks
     /// BG-121: the light and heavy swings share their strike slot (light1 / heavy2 the slash, light3 /
     /// heavy1 the chop) and only the follow-through differs, so the whole cooked sheet (the game's load
     /// path) gives each strike slot one timing and compiles; the slot is listed once.
@@ -801,6 +799,8 @@ mod tests {
         }
     }
 
+    /// C4: every attack of the sword sheet names a Morrowind swing (its strike slot and a sized follow), its hit
+    /// row's `kind` is that swing, and its authored windows, phases and hit window are what [`cook_sheet`] cooks
     /// from the male keys (a set without keys plays these).
     #[test]
     fn authored_windows_are_the_male_keys_cook() {
