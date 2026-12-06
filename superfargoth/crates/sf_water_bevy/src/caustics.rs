@@ -100,15 +100,50 @@ pub const WATER_CAUSTICS_STRENGTH: Def<f32> = def!(float "water.caustics.strengt
     .lifetime(Lifetime::Live)
     .group(Group::Water);
 
+/// `water.caustics.land_once`: [`WaterCausticsSettings::land_once`].
+pub const WATER_CAUSTICS_LAND_ONCE: Def<bool> = def!(bool "water.caustics.land_once" = true)
+    .help("Caustics: refract each grid point once per frame into a landing texture the planes' triangles read; off = every triangle corner refracted again on every plane (18 per cell and plane). Same picture")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
+/// `water.caustics.every_plane`: [`WaterCausticsSettings::every_plane`].
+pub const WATER_CAUSTICS_EVERY_PLANE: Def<bool> = def!(bool "water.caustics.every_plane" = true)
+    .help("Caustics: redraw every depth plane every frame; off = half of them per frame, round robin (the others keep last frame's pattern)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
+/// The feature switch on [`WATER_CAUSTICS_EVERY_PLANE`] (live, the A/B of owner check WA-25): off
+/// redraws half the planes a frame.
+pub const CAUSTICS_EVERY_PLANE: FeatureSwitch = FeatureSwitch::new(&WATER_CAUSTICS_EVERY_PLANE)
+    .label("Caustics: every plane every frame")
+    .effect(Effect::Skips)
+    .cost(&[Cost::Gpu("water_caustics")])
+    .at(file!(), line!());
+
 /// This module's tunables (the host registers and binds them, U5b2), with
 /// `sf_water::caustics::TUNABLES` (depths and fades).
-pub const CAUSTICS_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&WATER_CAUSTICS, &WATER_CAUSTICS_PLANES, &WATER_CAUSTICS_MAX_RATIO, &WATER_CAUSTICS_MARGIN_M, &WATER_CAUSTICS_STRENGTH];
+pub const CAUSTICS_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
+    &WATER_CAUSTICS,
+    &WATER_CAUSTICS_PLANES,
+    &WATER_CAUSTICS_MAX_RATIO,
+    &WATER_CAUSTICS_MARGIN_M,
+    &WATER_CAUSTICS_STRENGTH,
+    &WATER_CAUSTICS_LAND_ONCE,
+    &WATER_CAUSTICS_EVERY_PLANE,
+];
 
 /// Most planes the uniform carries (`water_caustics.wesl` `depths`: two vec4).
 pub const MAX_CAUSTICS_PLANES: usize = 8; // tunables: const (capacity: the uniform's depth array)
 
 /// The array's and the margin target's texel format.
 pub(crate) const CAUSTICS_FORMAT: TextureFormat = TextureFormat::R16Float; // tunables: const (format: texture format)
+
+/// The landing target's format: (offset, per metre), m (f32: sub-millimetre over the tile).
+pub(crate) const LANDING_FORMAT: TextureFormat = TextureFormat::Rgba32Float; // tunables: const (format: texture format)
 
 /// The caustics settings (bound live by the host from [`CAUSTICS_TUNABLES`] and
 /// `sf_water::caustics::TUNABLES`).
@@ -124,6 +159,10 @@ pub struct WaterCausticsSettings {
     pub margin_m: f32,
     /// The applies' strength ([`WATER_CAUSTICS_STRENGTH`], 1 = physical).
     pub strength: f32,
+    /// Refract each grid point once per frame ([`WATER_CAUSTICS_LAND_ONCE`]).
+    pub land_once: bool,
+    /// Redraw every plane every frame ([`WATER_CAUSTICS_EVERY_PLANE`]; off: half of them).
+    pub every_plane: bool,
     /// Plane depths and fades (`sf_water::caustics`).
     pub look: CausticsSettings,
 }
@@ -136,6 +175,8 @@ impl Default for WaterCausticsSettings {
             max_ratio: WATER_CAUSTICS_MAX_RATIO.default_value(),
             margin_m: WATER_CAUSTICS_MARGIN_M.default_value(),
             strength: WATER_CAUSTICS_STRENGTH.default_value(),
+            land_once: WATER_CAUSTICS_LAND_ONCE.default_value(),
+            every_plane: WATER_CAUSTICS_EVERY_PLANE.default_value(),
             look: CausticsSettings::default(),
         }
     }
@@ -177,6 +218,10 @@ pub struct CausticsFrame {
     pub depths: [f32; MAX_CAUSTICS_PLANES],
     pub max_ratio: f32,
     pub margin_m: f32,
+    /// Refract each grid point once ([`WaterCausticsSettings::land_once`]).
+    pub land_once: bool,
+    /// Redraw every plane ([`WaterCausticsSettings::every_plane`]; off: half of them).
+    pub every_plane: bool,
     /// This frame's tick (the [`CausticsGuard`]: one raster per tick).
     pub tick: u64,
 }
@@ -199,7 +244,34 @@ impl CausticsFrame {
         for (d, z) in depths.iter_mut().zip(plane_depths(dims.planes as usize, settings.look.depth_min_m, settings.look.depth_max_m)) {
             *d = z;
         }
-        Some(Self { to_sun, key, dims, depths, max_ratio: settings.max_ratio, margin_m: settings.margin_m, tick })
+        Some(Self {
+            to_sun,
+            key,
+            dims,
+            depths,
+            max_ratio: settings.max_ratio,
+            margin_m: settings.margin_m,
+            land_once: settings.land_once,
+            every_plane: settings.every_plane,
+            tick,
+        })
+    }
+
+    /// The planes drawn on this frame, a bit per plane: every plane with `every_plane` or when
+    /// `all` (fresh targets: no plane holds a pattern yet), else `k = ceil(P/2)` of them round
+    /// robin by tick, so each is redrawn at least every second frame.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)] // planes ≤ MAX_CAUSTICS_PLANES
+    pub fn planes_drawn(&self, all: bool) -> u32 {
+        let p = self.dims.planes.min(MAX_CAUSTICS_PLANES as u32);
+        let every = (1_u32 << p) - 1;
+        let k = p.div_ceil(2);
+        if all || self.every_plane || k >= p {
+            return every;
+        }
+        // The `tick`-th group of `k` planes, wrapping: frames 0, 1, .. draw planes 0..k, k..2k, ..
+        let start = (self.tick % u64::from(p)) as u32 * k % p;
+        (0..k).fold(0, |mask, i| mask | 1 << ((start + i) % p))
     }
 }
 
@@ -415,6 +487,15 @@ pub(crate) fn raster_layout() -> BindGroupLayoutDescriptor {
     )
 }
 
+/// The land-once raster's bind group layout (`water_caustics.wesl` under `LAND_ONCE`, group 0): the
+/// uniform and the landing target at binding 4 (the wave arrays are the landing pass's).
+pub(crate) fn raster_landed_layout() -> BindGroupLayoutDescriptor {
+    BindGroupLayoutDescriptor::new(
+        "water_caustics_raster_landed",
+        &BindGroupLayoutEntries::with_indices(ShaderStages::VERTEX_FRAGMENT, ((0, uniform_buffer::<CausticsUniform>(false)), (4, texture_2d(TextureSampleType::Float { filterable: false })))),
+    )
+}
+
 /// The resolve's bind group layout (`water_caustics.wesl` under `RESOLVE`, group 0): the uniform
 /// and the margin target.
 pub(crate) fn resolve_layout() -> BindGroupLayoutDescriptor {
@@ -431,6 +512,7 @@ pub(crate) fn resolve_layout() -> BindGroupLayoutDescriptor {
 #[derive(Resource)]
 pub(crate) struct CausticsPipeline {
     raster: BindGroupLayoutDescriptor,
+    raster_landed: BindGroupLayoutDescriptor,
     resolve: BindGroupLayoutDescriptor,
     shader: Handle<Shader>,
     fullscreen: FullscreenShader,
@@ -440,6 +522,7 @@ impl FromWorld for CausticsPipeline {
     fn from_world(world: &mut World) -> Self {
         Self {
             raster: raster_layout(),
+            raster_landed: raster_landed_layout(),
             resolve: resolve_layout(),
             shader: load_embedded_asset!(world, "shaders/water_caustics.wesl"),
             fullscreen: world.resource::<FullscreenShader>().clone(),
@@ -449,18 +532,38 @@ impl FromWorld for CausticsPipeline {
 
 impl CausticsPipeline {
     /// The raster: `2N²` non-indexed triangles per plane (plane = instance), cull none, each fragment
-    /// adding its ratio (`One + One`).
-    fn raster_descriptor(&self) -> RenderPipelineDescriptor {
+    /// adding its ratio (`One + One`); `landed`: the corners read from the landing pass (`LAND_ONCE`).
+    fn raster_descriptor(&self, landed: bool) -> RenderPipelineDescriptor {
         let add = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+        let defs: Vec<_> = if landed { vec!["LAND_ONCE".into()] } else { Vec::new() };
         RenderPipelineDescriptor {
-            label: Some("water_caustics_raster".into()),
-            layout: vec![self.raster.clone()],
-            vertex: VertexState { shader: self.shader.clone(), shader_defs: Vec::new(), entry_point: Some("raster_vertex".into()), buffers: Vec::new(), constants: Vec::default() },
+            label: Some(if landed { "water_caustics_raster_landed" } else { "water_caustics_raster" }.into()),
+            layout: vec![if landed { self.raster_landed.clone() } else { self.raster.clone() }],
+            vertex: VertexState { shader: self.shader.clone(), shader_defs: defs.clone(), entry_point: Some("raster_vertex".into()), buffers: Vec::new(), constants: Vec::default() },
             primitive: PrimitiveState { topology: PrimitiveTopology::TriangleList, cull_mode: None, ..PrimitiveState::default() },
             fragment: Some(FragmentState {
                 shader: self.shader.clone(),
+                shader_defs: defs,
                 entry_point: Some("raster_fragment".into()),
                 targets: vec![Some(ColorTargetState { format: CAUSTICS_FORMAT, blend: Some(BlendState { color: add, alpha: add }), write_mask: ColorWrites::ALL })],
+                ..FragmentState::default()
+            }),
+            ..RenderPipelineDescriptor::default()
+        }
+    }
+
+    /// The landing pass (`LANDING`): a fullscreen triangle over the `N²` landing target, one
+    /// refraction per grid point.
+    fn landing_descriptor(&self) -> RenderPipelineDescriptor {
+        RenderPipelineDescriptor {
+            label: Some("water_caustics_landing".into()),
+            layout: vec![self.raster.clone()],
+            vertex: self.fullscreen.to_vertex_state(),
+            fragment: Some(FragmentState {
+                shader: self.shader.clone(),
+                shader_defs: vec!["LANDING".into()],
+                entry_point: Some("landing".into()),
+                targets: vec![Some(ColorTargetState { format: LANDING_FORMAT, blend: None, write_mask: ColorWrites::ALL })],
                 ..FragmentState::default()
             }),
             ..RenderPipelineDescriptor::default()
@@ -485,14 +588,20 @@ impl CausticsPipeline {
     }
 }
 
-/// The raster's and resolve's pipelines (queued at startup: compiled before the first sunny frame).
+/// The pipelines, all queued at startup (compiled before the first sunny frame, and both arms of
+/// `water.caustics.land_once` warm): raster, resolve, landing, land-once raster.
 #[derive(Resource, Default)]
-pub(crate) struct CausticsPipelineIds(Option<[CachedRenderPipelineId; 2]>);
+pub(crate) struct CausticsPipelineIds(Option<[CachedRenderPipelineId; 4]>);
 
 pub(crate) fn queue(pipeline: Option<Res<CausticsPipeline>>, cache: Res<PipelineCache>, mut ids: ResMut<CausticsPipelineIds>) {
     let Some(p) = pipeline else { return };
     if ids.0.is_none() {
-        ids.0 = Some([cache.queue_render_pipeline(p.raster_descriptor()), cache.queue_render_pipeline(p.resolve_descriptor())]);
+        ids.0 = Some([
+            cache.queue_render_pipeline(p.raster_descriptor(false)),
+            cache.queue_render_pipeline(p.resolve_descriptor()),
+            cache.queue_render_pipeline(p.landing_descriptor()),
+            cache.queue_render_pipeline(p.raster_descriptor(true)),
+        ]);
     }
 }
 
@@ -500,16 +609,31 @@ pub(crate) fn queue(pipeline: Option<Res<CausticsPipeline>>, cache: Res<Pipeline
 struct Targets {
     key: (CausticsDims, u32, TextureId),
     margin: TextureView,
+    /// The landing pass's `N²` target (`water.caustics.land_once`).
+    landing: TextureView,
     layers: Vec<TextureView>,
     array: CausticsArray,
+}
+
+/// This frame's raster: its bind groups, what to draw.
+struct CausticsDraw {
+    /// The raster's group (also the landing pass's: same layout), or the land-once raster's.
+    raster: BindGroup,
+    /// `Some` on the land-once path: the landing pass's group (the plain raster layout).
+    landing: Option<BindGroup>,
+    resolve: BindGroup,
+    /// Vertices per plane.
+    vertices: u32,
+    /// The planes drawn this frame, a bit each ([`CausticsFrame::planes_drawn`]).
+    planes: u32,
 }
 
 /// This frame's raster inputs: bind groups and the planes to draw.
 #[derive(Resource, Default)]
 pub(crate) struct CausticsGpu {
     targets: Option<Targets>,
-    /// (raster, resolve) bind groups, vertices per plane, planes; `None`: nothing to draw.
-    draw: Option<(BindGroup, BindGroup, u32, u32)>,
+    /// `None`: nothing to draw.
+    draw: Option<CausticsDraw>,
 }
 
 impl CausticsGpu {
@@ -530,6 +654,18 @@ impl CausticsGpu {
                 view_formats: &[],
             })
             .create_view(&TextureViewDescriptor::default());
+        let landing = device
+            .create_texture(&TextureDescriptor {
+                label: Some("water_caustics_landing"),
+                size: Extent3d { width: dims.grid, height: dims.grid, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: LANDING_FORMAT,
+                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&TextureViewDescriptor::default());
         let layers = (0..dims.planes)
             .map(|k| {
                 image.texture.create_view(&TextureViewDescriptor {
@@ -541,7 +677,7 @@ impl CausticsGpu {
                 })
             })
             .collect();
-        Targets { key, margin, layers, array: CausticsArray { view: image.texture_view.clone(), sampler: image.sampler.clone(), dims, depths } }
+        Targets { key, margin, landing, layers, array: CausticsArray { view: image.texture_view.clone(), sampler: image.sampler.clone(), dims, depths } }
     }
 }
 
@@ -580,7 +716,9 @@ pub(crate) fn prepare(
     let size = state.fft.sizes[layer as usize];
     let uniform = CausticsUniform::new(frame, layer, size);
     let key = (frame.dims, uniform.grid.y, image.texture.id());
-    if gpu.targets.as_ref().is_none_or(|t| t.key != key || t.array.depths.map(f32::to_bits) != frame.depths.map(f32::to_bits)) {
+    // New textures or depths: no layer holds this frame's pattern yet, so every plane is drawn.
+    let fresh = gpu.targets.as_ref().is_none_or(|t| t.key != key || t.array.depths.map(f32::to_bits) != frame.depths.map(f32::to_bits));
+    if fresh {
         let targets = match gpu.targets.take() {
             // Depths alone changed: same textures, new depths for the receivers.
             Some(mut t) if t.key == key => {
@@ -596,14 +734,26 @@ pub(crate) fn prepare(
     let mut buffer = UniformBuffer::from(uniform);
     buffer.write_buffer(&device, &queue);
     let Some(binding) = buffer.binding() else { return };
-    let raster = device.create_bind_group("water_caustics_raster", &cache.get_bind_group_layout(&p.raster), &BindGroupEntries::sequential((binding.clone(), &disp.texture_view, &slopes.texture_view)));
+    let plain = device.create_bind_group("water_caustics_raster", &cache.get_bind_group_layout(&p.raster), &BindGroupEntries::sequential((binding.clone(), &disp.texture_view, &slopes.texture_view)));
+    let (raster, landing) = if frame.land_once {
+        let landed = device.create_bind_group(
+            "water_caustics_raster_landed",
+            &cache.get_bind_group_layout(&p.raster_landed),
+            &BindGroupEntries::with_indices(((0, binding.clone()), (4, &targets.landing))),
+        );
+        (landed, Some(plain))
+    } else {
+        (plain, None)
+    };
     let resolve = device.create_bind_group("water_caustics_resolve", &cache.get_bind_group_layout(&p.resolve), &BindGroupEntries::with_indices(((0, binding), (3, &targets.margin))));
     let n = frame.dims.grid;
-    gpu.draw = Some((raster, resolve, 6 * n * n, frame.dims.planes));
+    gpu.draw = Some(CausticsDraw { raster, landing, resolve, vertices: 6 * n * n, planes: frame.planes_drawn(fresh) });
 }
 
-/// The raster + resolve (once per frame: the [`CausticsGuard`]), per plane: clear the margin target,
-/// draw the landed triangles into it, fold it into the array layer. GPU-timed as `water_caustics`.
+/// The raster + resolve (once per frame: the [`CausticsGuard`]): on the land-once path first the
+/// landing pass (one refraction per grid point), then per plane drawn this frame: clear the margin
+/// target, draw the landed triangles into it, fold it into the array layer. GPU-timed as
+/// `water_caustics`.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn caustics_pass(
     _view: ViewQuery<&WaterView>,
@@ -619,42 +769,64 @@ pub(crate) fn caustics_pass(
     if !state.fft_run {
         return;
     }
-    let (Some(frame), Some((raster, resolve, vertices, planes)), Some(targets)) = (frame, gpu.draw.as_ref(), gpu.targets.as_ref()) else { return };
-    let Some([raster_id, resolve_id]) = ids.0 else { return };
+    let (Some(frame), Some(draw), Some(targets)) = (frame, gpu.draw.as_ref(), gpu.targets.as_ref()) else { return };
+    let Some([raster_id, resolve_id, landing_id, landed_id]) = ids.0 else { return };
+    let raster_id = if draw.landing.is_some() { landed_id } else { raster_id };
     let (Some(raster_pipeline), Some(resolve_pipeline)) = (cache.get_render_pipeline(raster_id), cache.get_render_pipeline(resolve_id)) else { return };
+    let landing = match draw.landing.as_ref() {
+        Some(group) => match cache.get_render_pipeline(landing_id) {
+            Some(pipeline) => Some((pipeline, group)),
+            None => return,
+        },
+        None => None,
+    };
     if !guard.claim(frame.tick) {
         return;
     }
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let span = diagnostics.time_span(ctx.command_encoder(), "water_caustics");
-    for (k, layer) in targets.layers.iter().enumerate().take(*planes as usize) {
-        #[allow(clippy::default_trait_access)]
-        let clear = Operations { load: LoadOp::Clear(Default::default()), store: StoreOp::Store };
+    #[allow(clippy::default_trait_access)]
+    let clear = Operations { load: LoadOp::Clear(Default::default()), store: StoreOp::Store };
+    let attachment = |view| [Some(RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: clear })];
+    if let Some((pipeline, group)) = landing {
+        let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
+            label: Some("water_caustics_landing"),
+            color_attachments: &attachment(&targets.landing),
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    for (k, layer) in targets.layers.iter().enumerate().filter(|(k, _)| draw.planes & (1 << k) != 0) {
         let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
             label: Some("water_caustics_raster"),
-            color_attachments: &[Some(RenderPassColorAttachment { view: &targets.margin, depth_slice: None, resolve_target: None, ops: clear })],
+            color_attachments: &attachment(&targets.margin),
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
         });
         pass.set_pipeline(raster_pipeline);
-        pass.set_bind_group(0, raster, &[]);
+        pass.set_bind_group(0, &draw.raster, &[]);
         #[allow(clippy::cast_possible_truncation)] // k < MAX_CAUSTICS_PLANES
         let k = k as u32;
-        pass.draw(0..*vertices, k..k + 1);
+        pass.draw(0..draw.vertices, k..k + 1);
         drop(pass);
         let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
             label: Some("water_caustics_resolve"),
-            color_attachments: &[Some(RenderPassColorAttachment { view: layer, depth_slice: None, resolve_target: None, ops: clear })],
+            color_attachments: &attachment(layer),
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
         });
         pass.set_pipeline(resolve_pipeline);
-        pass.set_bind_group(0, resolve, &[]);
+        pass.set_bind_group(0, &draw.resolve, &[]);
         pass.draw(0..3, 0..1);
     }
     span.end(ctx.command_encoder());

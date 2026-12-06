@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 use glam::{Vec2, Vec3, Vec4};
 
 use crate::caustics::{
-    CausticsSettings, CausticsSurface, PlaneMix, fade, flat_refracted, key_light, landing, lookup_uv, normal_from_slopes,
+    CausticsSettings, CausticsSurface, PlaneMix, fade, flat_refracted, key_light, landing, landing_parts, lookup_uv, normal_from_slopes,
     plane_depths, splat, sun_share, view_fade,
 };
 use crate::underwater::WATER_IOR;
@@ -170,4 +170,29 @@ fn a_sloped_sea_lands_rays_uphill() {
     let uv = lookup_uv(xz, d, Vec2::ZERO, TILE, flat_refracted(Vec3::Y), Vec2::new(s, 0.0));
     let want_uv = (xz - Vec2::new(want, 0.0)) / TILE;
     assert!((uv - want_uv).abs().max_element() < 1e-6, "{uv} vs {want_uv}");
+}
+
+/// The land-once split (`water.caustics.land_once`) is the same landing on every plane: one
+/// refraction per grid point, then `x0 + offset + z · per_metre`.
+#[test]
+fn landing_parts_rebuild_the_landing_on_every_plane() {
+    let suns = [Vec3::Y, Vec3::new(0.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2), Vec3::new(0.6, 0.3, -0.2).normalize()];
+    let slopes = [Vec4::ZERO, Vec4::new(0.3, -0.2, 0.1, -0.05), Vec4::new(-0.8, 0.6, -0.5, 0.4)];
+    for to_sun in suns {
+        for (k, s) in slopes.iter().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let disp = Vec3::new(0.05 * k as f32, -0.2 + 0.1 * k as f32, -0.03);
+            let normal = normal_from_slopes(*s);
+            let x0 = Vec2::new(3.75, 0.125);
+            let (offset, per_metre) = landing_parts(disp, normal, to_sun);
+            for z in plane_depths(8, 0.5, 12.0) {
+                let whole = landing(x0, disp, normal, to_sun, z);
+                let split = x0 + offset + z * per_metre;
+                assert!((whole - split).abs().max_element() < 1e-5, "sun {to_sun} slopes {s} z {z}: {whole} vs {split}");
+            }
+        }
+    }
+    // Flat water: no offset, no drift with depth (the pattern stays fixed to the surface).
+    let (offset, per_metre) = landing_parts(Vec3::ZERO, Vec3::Y, Vec3::new(0.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2));
+    assert_eq!((offset, per_metre), (Vec2::ZERO, Vec2::ZERO));
 }

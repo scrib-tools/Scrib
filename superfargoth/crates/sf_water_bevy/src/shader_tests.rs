@@ -921,7 +921,16 @@ fn caustics_pass_matches_its_rust_side() {
     use bevy_render::render_resource::ShaderType;
     assert_group_matches("sf_water_bevy::shaders::water_caustics", &[], &crate::caustics::raster_layout());
     assert_group_matches("sf_water_bevy::shaders::water_caustics", &["RESOLVE"], &crate::caustics::resolve_layout());
-    for (defs, entries) in [(&[][..], &[("raster_vertex", naga::ShaderStage::Vertex), ("raster_fragment", naga::ShaderStage::Fragment)][..]), (&["RESOLVE"][..], &[("resolve", naga::ShaderStage::Fragment)][..])] {
+    // Land once: the landing pass binds the raster's group, the land-once raster adds the target.
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &["LANDING"], &crate::caustics::raster_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &["LAND_ONCE"], &crate::caustics::raster_landed_layout());
+    let raster = &[("raster_vertex", naga::ShaderStage::Vertex), ("raster_fragment", naga::ShaderStage::Fragment)][..];
+    for (defs, entries) in [
+        (&[][..], raster),
+        (&["RESOLVE"][..], &[("resolve", naga::ShaderStage::Fragment)][..]),
+        (&["LANDING"][..], &[("landing", naga::ShaderStage::Fragment)][..]),
+        (&["LAND_ONCE"][..], raster),
+    ] {
         let wgsl = compile("sf_water_bevy::shaders::water_caustics", defs).expect("compiles");
         let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
         for (name, stage) in entries {
@@ -942,6 +951,11 @@ fn caustics_pass_matches_its_rust_side() {
         // The anchored landing (twin `landing`).
         "let run = t.xz * ((z + d.y) / max(-t.y, caustics.flat.w)) - t0.xz * (z / max(-t0.y, caustics.flat.w));",
         "return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + d.xz + run;",
+        // Land once (twin `landing_parts`): the same landing, split at the plane depth.
+        "let s = t.xz / max(-t.y, caustics.flat.w);",
+        "let f = t0.xz / max(-t0.y, caustics.flat.w);",
+        "return vec4(d.xz + s * d.y, s - f);",
+        "return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + parts.xy + z * parts.zw;",
         // The twin's two triangles per cell: (i,j)(i+1,j)(i+1,j+1) and (i,j)(i+1,j+1)(i,j+1).
         "let ob = select(vec2(1u, 1u), vec2(1u, 0u), first);",
         "let oc = select(vec2(0u, 1u), vec2(1u, 1u), first);",
@@ -961,6 +975,11 @@ fn caustics_pass_matches_its_rust_side() {
         "BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add }",
         "if !guard.claim(frame.tick)",
         "if !state.fft_run",
+        // Both arms of `water.caustics.land_once` are compiled at startup.
+        "cache.queue_render_pipeline(p.raster_descriptor(false))",
+        "cache.queue_render_pipeline(p.raster_descriptor(true))",
+        "cache.queue_render_pipeline(p.landing_descriptor())",
+        "planes: frame.planes_drawn(fresh)",
     ] {
         assert!(rust.contains(line), "caustics.rs: {line}");
     }

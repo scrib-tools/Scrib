@@ -380,3 +380,17 @@ NONE); `mw_assets` `particle_shader_compiles_per_preset` (the particle shader li
 headless: the full app's underwater post running on this level's pool and the particles drawing there; the bubbles'
 particle rise (simulated live).
 Bad: B and A look the same; bubbles glow through the murk; a halo; the torch tinted by the water.
+
+### WA-25: Caustics drawn on half their planes a frame (U5-P; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md` "As built U5-P")
+
+Status: awaiting owner. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's scene: Seyda Neen docks,
+noon, clear, free camera 3.2 m over the west edge of `ex_de_docks_center` looking 27 deg down at the 1-2 m shelf).
+Toggle: Ctrl+F3 Features panel, Water: "Caustics: every plane every frame" (the row shows on/off). On = every depth plane
+redrawn each frame (as WA-19 was confirmed); off = half of them a frame, the others one frame old (saves GPU time).
+Do: watch the bed from above for ~10 s with the row on, turn it off, watch again; then Ctrl down ~1 m under and repeat.
+Yes/no: (1) off, does the pattern look the same as on (same sharpness, no doubled or ghosted lines)? (2) off, no stepping,
+stutter or pulsing in the pattern's motion? (3) from under the surface, same answers?
+Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High, 4 planes); the switch:
+`mw_environment_bevy` `caustics_switch_and_tunables_live` (registered, live, reaches the extracted frame);
+`sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
+WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
