@@ -770,6 +770,35 @@ mod tests {
             })
     }
 
+    /// BG-121: the light and heavy swings share their strike slot (light1 / heavy2 the slash, light3 /
+    /// heavy1 the chop) and only the follow-through differs, so the whole cooked sheet (the game's load
+    /// path) gives each strike slot one timing and compiles; the slot is listed once.
+    #[test]
+    fn the_cooked_sheet_shares_each_strike_slot_with_one_timing() {
+        let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let mut def: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        cook_sheet(&mut def, &strike_section, &WindowParams::default());
+        let lens = |slot: &str| {
+            if let Some(k) = strike_section(slot) {
+                return Some(k.hit - k.start);
+            }
+            if let Some(size) = FollowSize::of_slot(slot)
+                && let Some(k) = slot.rsplit_once('.').and_then(|(strike, _)| strike_section(strike))
+            {
+                let (a, b) = k.follow(size);
+                return Some(b - a);
+            }
+            Some(if slot.starts_with("react.") { 0.6 } else { 1.0 })
+        };
+        let sheet = sf_combat::compile(&def, &lens).expect("the cooked sheet compiles");
+        for (strike, moves) in [("attack.sword_1h.slash", ["light1", "heavy2"]), ("attack.sword_1h.chop", ["light3", "heavy1"])] {
+            assert_eq!(sheet.slots.iter().filter(|(s, _)| s == strike).count(), 1, "{strike}");
+            for m in moves {
+                assert_eq!(sheet.moves.moves[&sheet.rule_key(m)].slots[0].key, sf_action::SlotKey::of(strike), "{m}");
+            }
+        }
+    }
+
     /// C4: every attack of the sword sheet names a Morrowind swing (its strike slot and a sized follow), its hit
     /// row's `kind` is that swing, and its authored windows, phases and hit window are what [`cook_sheet`] cooks
     /// from the male keys (a set without keys plays these).

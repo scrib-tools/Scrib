@@ -6,7 +6,8 @@
 //! `End` is the chain's end. A move with `phases` (per-phase rates, AN34) authors its times in clip
 //! time instead (seconds into its slot chain at rate 1, as cooked from the clips' keys); they are
 //! converted to move time through its [`TimeWarp`] at load. Slots whose clip the content doesn't have are dropped from the chain
-//! at compile (a warning); a move with every slot dropped is not loaded.
+//! at compile (a warning); a move with every slot dropped is not loaded. Windows live on the slot:
+//! moves may share a slot only with the same timing there, or the sheet is rejected (BG-121).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -626,7 +627,8 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         ranks.entry(v).and_modify(|r| *r = (*r).max(above));
     }
     let mut rules = Vec::new();
-    let mut slots = Vec::new();
+    // Every slot a move or reaction plays, with its timing and who plays it (merged below).
+    let mut played: Vec<(String, SlotInfo, String)> = Vec::new();
     let mut moves = MoveTable::default();
     for (name, m) in &def.moves {
         if m.look.is_some_and(|l| !l.valid()) {
@@ -792,7 +794,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                     info.windows.push(Window { kind: w.kind, start: ClockTime(a - s0), end: ClockTime(b - s0) });
                 }
             }
-            slots.push((slot.clone(), info));
+            played.push((slot.clone(), info, name.clone()));
         }
         let regen_from = windows
             .iter()
@@ -909,7 +911,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             };
             // Down: its slot loops (no end) until the hand-back; invulnerable throughout.
             let up_id = format!("{id}.get_up");
-            slots.push((slot.clone(), SlotInfo { length: None, windows: Vec::new() }));
+            played.push((slot.clone(), SlotInfo { length: None, windows: Vec::new() }, name.clone()));
             let exits = vec![Exit { on: ExitOn::HandBack, to: ExitTo::Rule(up_id.clone()) }];
             rules.push(forced_rule(&id, &def.id, slot, Owner::Physics, exits));
             let down = vec![(ClockTime::ZERO, ClockTime(u32::MAX), HitMask::ALL)];
@@ -927,7 +929,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             if roll > ClockTime::ZERO {
                 windows.push(Window { kind: WindowKind::IFrames(HitMask::ALL), start: ClockTime::ZERO, end: roll });
             }
-            slots.push((g.slot.clone(), SlotInfo { length: Some(len), windows }));
+            played.push((g.slot.clone(), SlotInfo { length: Some(len), windows }, format!("{name}.get_up")));
             rules.push(forced_rule(&up_id, &def.id, &g.slot, Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp }, Vec::new()));
             let up = vec![(ClockTime::ZERO, roll, HitMask::ALL)];
             moves.moves.insert(RuleKey::of(&up_id), forced_spec(up_id, warp, &g.slot, len, up, free.unwrap_or(len)));
@@ -937,7 +939,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             // The free point: the classes are taken (accept) and cancel there, to the end.
             let free = free_point(r.free, len).inspect_err(|()| warnings.push(format!("moveset '{}': reaction '{name}' frees at or past its end; it plays out", def.id))).ok().flatten();
             let windows: Vec<Window> = free.into_iter().flat_map(|f| freed(&REACTION_FREE, f, len)).collect();
-            slots.push((slot.clone(), SlotInfo { length: Some(len), windows }));
+            played.push((slot.clone(), SlotInfo { length: Some(len), windows }, name.clone()));
             rules.push(forced_rule(&id, &def.id, slot, Owner::Clip { root_scale: 1.0, square_up: SquareUp::Keep, warp }, Vec::new()));
             moves.moves.insert(RuleKey::of(&id), forced_spec(id.clone(), warp, slot, len, Vec::new(), free.unwrap_or(len)));
         }
@@ -950,6 +952,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             None => reactions.guard_break = Some(rule),
         }
     }
+    let slots = merge_slots(played, |m, message| errors.push(err(Some(m), message)));
     lint_load(&def.id, &rules, &mut warnings);
     if !errors.is_empty() {
         return Err(errors);
@@ -970,6 +973,28 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
         costs: def.costs,
         warnings,
     })
+}
+
+/// One entry per slot name (BG-121): windows live on the slot, so moves (or reactions) that play
+/// one slot must give it the same timing (the same length and windows, in any order), and they
+/// then share it; different timing is reported through `conflict(player, message)`, never left
+/// to the last one silently.
+fn merge_slots(played: Vec<(String, SlotInfo, String)>, mut conflict: impl FnMut(&str, String)) -> Vec<(String, SlotInfo)> {
+    let same = |a: &SlotInfo, b: &SlotInfo| {
+        a.length == b.length && a.windows.len() == b.windows.len() && a.windows.iter().all(|w| b.windows.contains(w)) && b.windows.iter().all(|w| a.windows.contains(w))
+    };
+    let mut out: Vec<(String, SlotInfo, String)> = Vec::new();
+    for (slot, info, by) in played {
+        match out.iter().find(|(s, _, _)| *s == slot) {
+            Some((_, first, _)) if same(first, &info) => {}
+            Some((_, _, first_by)) => conflict(
+                &by,
+                format!("slot '{slot}' is also played by '{first_by}' with other timing (windows live on the slot: give each its own slot)"),
+            ),
+            None => out.push((slot, info, by)),
+        }
+    }
+    out.into_iter().map(|(s, i, _)| (s, i)).collect()
 }
 
 /// A reaction's free point inside its length (`Ok(None)`: none authored; `Err`: at or past the

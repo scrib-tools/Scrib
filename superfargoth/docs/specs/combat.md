@@ -89,7 +89,9 @@ Why a leaf crate (rebuild cost): [history](archive/combat-history.md) "Crate spl
 One file per weapon class and rig. Patchable like `MoveRule` (mods.md); C1 may load the builtin file the way
 `TRAVERSAL_RULES` loads. The loader compiles each move into a generated `MoveRule` (id `<sheet>.<move>`, category, entry
 classes, `moveset` and `from` predicates, `owner: Clip`, exits), the slot windows (`SlotInfo`) and a combat `MoveTable` entry
-(costs, hits, i-frames). A second weapon class is a second file; nothing else changes.
+(costs, hits, i-frames). A second weapon class is a second file; nothing else changes. Windows (cancels, i-frames, hits)
+live on the slot, not the move: moves may share a slot only with the same timing there (length and windows; the sword's
+light and heavy windups do), and different timing on one slot is a load error naming the later move (BG-121).
 Live sheet: `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron`; the C1 shape: [history](archive/combat-history.md) "Moveset sheet example (the C1 shape)".
 
 - **Chains**: `next` per class becomes `from: ["<sheet>.<this>"]` on the target move at a higher rank than the opener, so the

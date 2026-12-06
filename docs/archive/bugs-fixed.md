@@ -5,6 +5,7 @@ Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../
 ## 2026-12-06
 
 - BG-83 | fixed 2026-12-06 (headless: `mw_weather::ambient::day_times` reads the ini's day corners, the app inserts `mw_actors_bevy::held::HeldDayCycle`, read by the torch rule and the free time's night edges; tests `day_times_read_a_modded_ini_and_fall_back_per_key`, `torches_follow_the_day_cycle_resource`, `the_ini_day_cycle_moves_the_lamp_and_torch_night`) | `DayCycle` claimed to come from `Morrowind.ini` `[Weather]` but every caller passed `DayCycle::default()`, so a modded INI day length never moved torch or lamp hours (found 2026-11-29, AI27-REV) | ai-freetime.md section 1; ledger ai 2026-12-06 | wt/ab-bg-83-old f0331022
+- BG-121 | fixed 2026-12-06 (`sf_combat::sheet` `merge_slots`: moves share a slot only with the same timing, else a load error naming the later move; test `two_moves_on_one_slot_share_it_only_with_the_same_timing`) | Two moveset moves on one animation slot silently share one move's windows: `sf_combat::compile` pushes each move's slot windows under the slot key, the last wins (combat loop 2026-12-01, C27b: the light roll chained at the medium roll's cancel). Worked around with one slot per roll variant; the compiler should reject a shared slot. | `superfargoth/crates/sf_combat/src/sheet.rs` ~787-795; ledger combat-feel 2026-12-01 C27b |
 
 ## 2026-11-30
 

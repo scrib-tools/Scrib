@@ -4,6 +4,7 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 
 ## Recent (last ~10 entries; older ones drop into the archive)
 - 2026-12-06 (BG-83): NPC torches and street lamps light on the day set in `Morrowind.ini` `[Weather]` (sunrise, sunset and its length), the same hours the sky uses; a modded day length now moves both (vanilla unchanged, 19:00 to 6:00).
+- 2026-12-06 (BG-121): a moveset whose moves play one animation with different timing now fails to load with an error naming the move, instead of one move silently taking the other's cancel and dodge windows; moves with the same timing still share the animation.
 - 2026-12-04 (object-use-10, BG-218/219/220): object-use lab: chair pull-out and push-in play their animation every time (not only the first), the player can sit on chairs and stools whose own seat clips the bake refused, the lab's cup is a metal tankard that no drop breaks and comes back each round if it is gone; IN-OU awaiting owner re-check (NPC sit after its pull-out still open).
 - 2026-12-04 (object-use-9, BG-216/217): NPCs can pick things up in the game (their carrier had no view, every grab came back empty); the object-use lab's cup stands on the table top; IN-OU awaiting owner re-check.
 - 2026-12-03 (object-use-8, OU5): new object-use lab test scene: an NPC picks up a cup from a table, carries it, drinks, puts it down, pulls the chair out, sits, stands and pushes it back in, in a loop; NPCs can now run several uses on one held prop in turn.

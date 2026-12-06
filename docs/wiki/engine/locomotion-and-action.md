@@ -60,7 +60,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   refitted per held item (`WeaponShape::fit`, BG-136). A row that lands on no one logs one `combat whiff:` line
   (`CombatEvent::Whiff`); O (or the sparring kit's hit-shapes row) draws limbs, blade and the last swept blade
   (`sf_combat_bevy` gizmos, feature `debug`). Lock-on in `lock.rs`, soft aim `sf_combat/src/aim.rs:61`; Morrowind sheets
-  `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron`, player glue `mw_player_bevy/src/combat.rs`. Morrowind
+  `bevyrrowind/crates/mw_combat/data/movesets/sword_1h.ron` (windows live on the slot: moves share a slot only with the
+  same timing there, else the sheet is a load error, `sf_combat/src/sheet.rs` `merge_slots`, BG-121), player glue
+  `mw_player_bevy/src/combat.rs`. Morrowind
   attack text keys cook into sheet windows in `mw_combat/src/windows.rs` (AN33; strike + one follow slot, cut by the
   `mw_graphs` reference forms `<G>@<s>.strike` / `.small|.medium|.large`, `source.rs` `attack_part`); the sword's
   attacks play only these (C4: game-clip slots in `sources.ron`), re-cooked at load from the baked clips' keys
