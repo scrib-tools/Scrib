@@ -419,7 +419,9 @@ fn underwater_replace(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let p = vec2<i32>(in.position.xy);
     let live = textureLoad(live_colour, p, 0);
     var base = live.rgb;
-    if snapshot_args[1] > 0u && from_snapshot(textureLoad(scene_depth, p, 0), textureLoad(snapshot_depth, p, 0).r) {
+    // Inside the snapshot: sized from the render world's report, it lags a resolution change a frame.
+    let inside = all(p < vec2<i32>(textureDimensions(snapshot_depth)));
+    if snapshot_args[1] > 0u && inside && from_snapshot(textureLoad(scene_depth, p, 0), textureLoad(snapshot_depth, p, 0).r) {
         base = textureLoad(snapshot_colour, p, 0).rgb;
     }
     // The caustics only on a snapshot pixel (`caustics_from_below` tests the same depths).

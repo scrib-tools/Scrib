@@ -771,15 +771,14 @@ pub(crate) fn caustics_pass(
     }
     let (Some(frame), Some(draw), Some(targets)) = (frame, gpu.draw.as_ref(), gpu.targets.as_ref()) else { return };
     let Some([raster_id, resolve_id, landing_id, landed_id]) = ids.0 else { return };
-    let raster_id = if draw.landing.is_some() { landed_id } else { raster_id };
-    let (Some(raster_pipeline), Some(resolve_pipeline)) = (cache.get_render_pipeline(raster_id), cache.get_render_pipeline(resolve_id)) else { return };
-    let landing = match draw.landing.as_ref() {
-        Some(group) => match cache.get_render_pipeline(landing_id) {
-            Some(pipeline) => Some((pipeline, group)),
-            None => return,
-        },
-        None => None,
+    // The land-once path while both its pipelines are ready; else the per-corner raster, which
+    // binds the landing pass's group (same layout).
+    let landing = draw.landing.as_ref().and_then(|group| Some((cache.get_render_pipeline(landing_id)?, cache.get_render_pipeline(landed_id)?, group)));
+    let (raster_pipeline, raster_group) = match landing {
+        Some((_, landed, _)) => (Some(landed), &draw.raster),
+        None => (cache.get_render_pipeline(raster_id), draw.landing.as_ref().unwrap_or(&draw.raster)),
     };
+    let (Some(raster_pipeline), Some(resolve_pipeline)) = (raster_pipeline, cache.get_render_pipeline(resolve_id)) else { return };
     if !guard.claim(frame.tick) {
         return;
     }
@@ -789,7 +788,7 @@ pub(crate) fn caustics_pass(
     #[allow(clippy::default_trait_access)]
     let clear = Operations { load: LoadOp::Clear(Default::default()), store: StoreOp::Store };
     let attachment = |view| [Some(RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: clear })];
-    if let Some((pipeline, group)) = landing {
+    if let Some((pipeline, _, group)) = landing {
         let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
             label: Some("water_caustics_landing"),
             color_attachments: &attachment(&targets.landing),
@@ -812,7 +811,7 @@ pub(crate) fn caustics_pass(
             multiview_mask: None,
         });
         pass.set_pipeline(raster_pipeline);
-        pass.set_bind_group(0, &draw.raster, &[]);
+        pass.set_bind_group(0, raster_group, &[]);
         #[allow(clippy::cast_possible_truncation)] // k < MAX_CAUSTICS_PLANES
         let k = k as u32;
         pass.draw(0..draw.vertices, k..k + 1);

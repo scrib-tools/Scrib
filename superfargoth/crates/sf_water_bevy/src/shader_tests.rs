@@ -720,7 +720,7 @@ fn replace_pass_matches_its_rust_side() {
     let fog = post.split("fn fog(").nth(1).expect("the fog");
     assert!(fog.contains("if medium.line.x != LINE_WHOLE {") && fog.contains("d = t0 + fog_distance(scene_d - t0, s, dir.y);"), "the exit is not on split views only");
     let replace = post.split("fn underwater_replace(").nth(1).expect("the replace pass");
-    assert!(replace.contains("if snapshot_args[1] > 0u && from_snapshot(") && replace.contains("let c = mix(above, fogged, f.under);"), "not mix(live, fogged, under) from the drawn snapshot");
+    assert!(replace.contains("if snapshot_args[1] > 0u && inside && from_snapshot(") && replace.contains("let c = mix(above, fogged, f.under);"), "not mix(live, fogged, under) from the drawn snapshot");
     let gate = read("src/shaders/water_gate.wesl");
     assert!(gate.contains("args[1] = k;") && crate::render::GATE_ARGS_SNAPSHOT == 0, "the snapshot's instance count is not at args[1]");
 
@@ -1262,7 +1262,8 @@ fn every_shader_is_registered() {
 fn velocity_depth_test_is_a_superset_of_the_shader_test() {
     let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
     let shader = read("src/shaders/water_velocity.wesl");
-    assert!(shader.contains("if scene > in.position.z * 1.02 + 1e-7 {"), "the shader's own test, which the bias is derived from");
+    assert!(shader.contains("let depth = in.clip_now.z / in.clip_now.w;"), "the shader's test reads the unbiased depth");
+    assert!(shader.contains("if scene > depth * 1.02 + 1e-7 {"), "the shader's own test, which the bias is derived from");
     let rust = read("src/render.rs");
     for line in [
         "depth_compare: Some(CompareFunction::GreaterEqual),",

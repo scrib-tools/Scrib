@@ -340,8 +340,10 @@ perspective, clouds and fog run after the water and cover it by its depth.
    the view's depth is bound read-only as the depth attachment (WebGPU allows the bind group to sample it in
    the same pass), `GreaterEqual`, no write, bias `2^20` constant + 1 slope (`render.rs`
    `VELOCITY_DEPTH_BIAS`: on a float depth buffer at least 6.25 % of the fragment's depth, a superset of
-   the shader's 2 % to 42 km), so occluded water is rejected before its fragment runs and the shader test
-   still decides: same picture. Off = the old shader-only test.
+   the shader's 2 % to 42 km; more on a large or grazing clipmap triangle, whose bias follows its nearest
+   depth, so less is culled there), so occluded water is rejected before its fragment runs and the shader
+   test, on the redraw's unbiased depth (`clip_now.z / clip_now.w`: the bias may reach `position.z`), still
+   decides: same picture. Off = the old shader-only test. MSAA (no DLSS/TAA there) rejects per sample.
 5. **Underwater post** (only when the camera is below or split, next section).
 
 Not chosen: our own phase after the sky and fog (the pre-W-ORDER build; it needed its own fog and a
@@ -379,7 +381,9 @@ the texels the view draws). Now `render.rs` `report_main_pass` (`PrepareResource
 water view's extent (`main_pass_extent`: viewport + override, Bevy's `Viewport::from_viewport_and_override`, as SSAO sizes its
 textures) into the shared `MainPassReport`, and `size_targets` uses it when it is for that camera at the current target size
 (`snapshot_size`), else its own size (before the first report, after a resize). A resolution change reaches the images a frame
-or two later: the snapshot pass clips its viewport to them (`fit_viewport`); readers load by pixel. Off = the window's size.
+or two later: the snapshot pass clips its viewport to them (`fit_viewport`), the underwater replace path reads the snapshot only
+inside it; for those frames the reflection lookup past the image edge clamps (a brief edge glitch after a DLSS mode change).
+Off = the window's size.
 Not handled: reflections of what is off screen or
 occluded on screen (the dynamic probe below is the fallback), translucents (not in the snapshot).
 
