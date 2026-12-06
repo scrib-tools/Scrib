@@ -14,7 +14,9 @@
 //!   the host knows the actor's room, in that same room (a concern of another room is behind a wall). No ray.
 //! - **Tier 0** (logical): at a schedule edge where the actor stands at its place (arrived home, on shift),
 //!   every concern within [`DiscoverConfig::place_radius_m`] of that place, in one step ([`schedule_edge`]):
-//!   the owner coming home finds the snuffed lamp and the open chest at once.
+//!   the owner coming home finds the snuffed lamp and the open chest at once. The host serves at most
+//!   [`DiscoverConfig::edges_per_tick`] such edges per tick and carries the rest to the next ticks (a whole town
+//!   changing shift on the hour is a burst; BG-143).
 //!
 //! **Tier invariance** (the co-op rule): what a discovered concern leads to is [`crate::notice`]'s, the same on
 //! every tier (rules, relation, the per-concern due chain); the tiers differ only in when and how precisely the
@@ -46,12 +48,19 @@ pub struct DiscoverConfig {
     pub ray_low_m: f32,
     /// Height of the fallback ray's end (m).
     pub ray_high_m: f32,
+    /// Tier 0: schedule edges served per tick; the rest wait for the next ticks, oldest first.
+    #[serde(default = "default_edges_per_tick")]
+    pub edges_per_tick: u16,
+}
+
+fn default_edges_per_tick() -> u16 {
+    DiscoverConfig::default().edges_per_tick
 }
 
 impl Default for DiscoverConfig {
     fn default() -> Self {
         // tunables: const (defaults of ai.discover.* declared in sf_ai_bevy::discovery)
-        Self { sight_radius_m: 15.0, room_radius_m: 8.0, place_radius_m: 12.0, max_checks: 4, ray_low_m: 0.3, ray_high_m: 1.2 }
+        Self { sight_radius_m: 15.0, room_radius_m: 8.0, place_radius_m: 12.0, max_checks: 4, ray_low_m: 0.3, ray_high_m: 1.2, edges_per_tick: 64 }
     }
 }
 

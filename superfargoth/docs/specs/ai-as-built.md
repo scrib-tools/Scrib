@@ -46,7 +46,7 @@ the same room when both are known); tier 0 `schedule_edge` (`place_radius_m` 12 
 `OwnerOrStranger`. Host `sf_ai_bevy::discovery`: `AiDiscovery::step(now, policy, events)` (a SystemParam the game's
 system calls in `AiDiscoverySystems`, after `AiConcernSystems`): ray hits wait in `AiNoticers` for the owner's next
 decision (tier 2 decides on `AiTier::decides_at`, untiered on `sf_ai::due` over the full period), tier 0 reads
-`AiLogical::take_edges` (actors the last tier-0 step or fast-forward stepped, standing at no route); `notice` with
+`AiLogical::take_edges` (actors the last tier-0 step or fast-forward stepped) into `AiEdgeBacklog` (FIFO, one entry per actor, not saved), serving at most `ai.discover.edges_per_tick` 64 a tick (BG-143), each read at serving time (gone or on a route = dropped); `notice` with
 `AiRelations`, a heavy rung runs `arbitrate` over `AiDrives` (framework `DEFAULT_DRIVES` until the host's
 `load_drives`) for actors with a stack, the `notice` drive's win → `push_investigation` (tier 0: `wake`); every
 notice is an `AiNoticed` message (overlay consumers: look-at, AI30 bark). Tunables `ai.discover.*` in the catalog.
