@@ -61,7 +61,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   switch stops the old state at once) joins the last update's leader by markers or phase (UE sync groups keep their
   position across updates); with no member for an update the group forgets.
 - **Foot IK** (`FootPlacement`, `procedural.rs`): needs ground samples; without them its weight is 0, so no lock, no
-  pelvis drop and no grade. NPCs: `sf_controller_bevy::FootProbes` via `feed_animators`; player:
+  pelvis drop and no grade. NPCs: `sf_controller_bevy::FootProbes` via `feed_animators` (which resolves its five parameter names once per graph and writes a dormant mover's constant feed once per animator, not every frame: perf pass 2026-12-06); player:
   `bevyrrowind/crates/mw_player_bevy/src/avatar.rs:213-289` (drawn root frame, dropped under Warp/Clip moves and with
   `ControllerSettings::foot_probes` off, key K). Creatures (MQ25, 2026-12-03): the creature graph runs it too
   (`mw_graphs/src/build.rs` creature branch: legs from the creature's rig profile, `Rig("hips")` = the first girdle
