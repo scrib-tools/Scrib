@@ -138,7 +138,7 @@ pub use concerns::{
     AiConcernBoard, AiConcernFeeds, AiConcernInbox, AiConcernPlugin, AiConcernRules, AiConcernSystems, AiNoticeConfig, CONCERN_TUNABLES, group_key, load_concern_feeds,
 };
 pub use discovery::{
-    AiDiscoverConfig, AiDiscovery, AiDiscoverySystems, AiDrives, AiNoticed, AiNoticers, AiRelations, AiRoom, RelationHook, DISCOVER_TUNABLES,
+    AiDiscoverConfig, AiDiscovery, AiEdgeBacklog, AiDiscoverySystems, AiDrives, AiNoticed, AiNoticers, AiRelations, AiRoom, RelationHook, DISCOVER_TUNABLES,
     DiscoverStats, load_drives,
 };
 pub use glance::{AiGlanceConfig, AiGlanceSystems, AiGlances, Glance};

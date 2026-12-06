@@ -14,7 +14,10 @@
 //!   [`AiRoom`] the host gives, when both are known). No ray.
 //! - **Tier 0**: the actors the last tier-0 step stepped ([`AiLogical::take_edges`]) and that stand at their
 //!   place (no route): every concern within `ai.discover.place_radius_m`, in one step; a pushed investigation
-//!   wakes the state ([`AiLogical::wake`]).
+//!   wakes the state ([`AiLogical::wake`]). At most `ai.discover.edges_per_tick` edges are served per tick, oldest
+//!   first; the rest wait in [`AiEdgeBacklog`] for the next ticks (BG-143: 512 edges in one step cost 2.3 ms, a
+//!   hitch when a city changes shift on the hour). A waiting actor is served from its state at that tick: one that
+//!   left (a route) or was promoted is dropped, one with two edges waiting is served once.
 //! - **Choose**: [`sf_ai::notice`] over the found concerns with the loaded [`AiConcernRules`], the host's
 //!   [`AiRelations`] and the actor's [`sf_ai::NoticeMemory`] (kept per actor in [`AiNoticers`] whatever its tier, so
 //!   the rate limit carries across tier changes). A heavy rung fills the `Notice` drive's inputs and runs
@@ -27,7 +30,7 @@
 //! per-tick state, the investigation is on the saved stack.
 
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -100,8 +103,18 @@ pub const RAY_HIGH_M: Def<f32> = def!(float "ai.discover.ray_high_m" = 1.2)
     .lifetime(Lifetime::Live)
     .help("Height of the fallback ray's end, cast only when the first is blocked (over a counter or a low wall; AI21)");
 
+pub const EDGES_PER_TICK: Def<u32> = def!(count "ai.discover.edges_per_tick" = 64)
+    .range(1, 1024)
+    .unit(Unit::Count)
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live)
+    .help("Off-screen NPCs arriving at their place whose concerns are checked per tick; the rest wait (BG-143; Guess: ~0.3 ms at AIM2's 4.4 us/edge)");
+
 /// The discovery tunables (`ai.discover.*`), bound by [`crate::AiConcernPlugin`].
-pub const DISCOVER_TUNABLES: &[&dyn AnyDef] = &[&SIGHT_RADIUS_M, &ROOM_RADIUS_M, &PLACE_RADIUS_M, &MAX_CHECKS, &RAY_LOW_M, &RAY_HIGH_M];
+pub const DISCOVER_TUNABLES: &[&dyn AnyDef] =
+    &[&SIGHT_RADIUS_M, &ROOM_RADIUS_M, &PLACE_RADIUS_M, &MAX_CHECKS, &RAY_LOW_M, &RAY_HIGH_M, &EDGES_PER_TICK];
 
 /// Discovery tunables from the store.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -256,6 +269,40 @@ impl AiNoticers {
     }
 }
 
+/// Tier-0 schedule edges waiting for a tick with budget left (module docs), oldest first, each actor once. Not
+/// saved: a load loses at most `len / edges_per_tick` ticks of arrivals' checks.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct AiEdgeBacklog {
+    queue: VecDeque<ActorKey>,
+    queued: BTreeSet<ActorKey>,
+}
+
+impl AiEdgeBacklog {
+    /// Edges waiting.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    /// Queues `key`'s edge unless it already waits.
+    fn push(&mut self, key: ActorKey) {
+        if self.queued.insert(key) {
+            self.queue.push_back(key);
+        }
+    }
+
+    fn pop(&mut self) -> Option<ActorKey> {
+        let key = self.queue.pop_front()?;
+        self.queued.remove(&key);
+        Some(key)
+    }
+}
+
 /// An actor noticed a concern (module docs).
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct AiNoticed {
@@ -273,8 +320,10 @@ pub struct AiNoticed {
 pub struct DiscoverStats {
     /// Tier 1-2 decisions taken.
     pub decisions: u32,
-    /// Tier-0 schedule edges at a place.
+    /// Tier-0 schedule edges at a place served this tick (at most `ai.discover.edges_per_tick`).
     pub edges: u32,
+    /// Tier-0 edges left waiting for the next ticks ([`AiEdgeBacklog`]).
+    pub edges_waiting: u32,
     /// Concern rays queued.
     pub rays_queued: u32,
     pub noticed: u32,
@@ -303,6 +352,7 @@ pub struct AiDiscovery<'w, 's> {
     noticers: ResMut<'w, AiNoticers>,
     rays: ResMut<'w, AiRays>,
     logical: ResMut<'w, AiLogical>,
+    backlog: ResMut<'w, AiEdgeBacklog>,
     directives: ResMut<'w, AiDirectives>,
     alloc: (Option<Res<'w, AiAllocStats>>, Option<Res<'w, AiAllocSettings>>),
     bodies: Bodies<'w, 's>,
@@ -374,6 +424,12 @@ impl AiDiscovery<'_, '_> {
             decisions.push(Decision { actor: key, entity: Some(entity), tier: t, found });
         }
         for key in self.logical.take_edges() {
+            self.backlog.push(key);
+        }
+        while stats.edges < u32::from(cfg.edges_per_tick)
+            && let Some(key) = self.backlog.pop()
+        {
+            // Read at serving time: promoted (gone) or walking on (a route) since the edge = nothing to serve.
             let Some(tier0) = self.logical.get(key) else { continue };
             if tier0.route.is_some() {
                 continue;
@@ -382,6 +438,7 @@ impl AiDiscovery<'_, '_> {
             let found = schedule_edge(&self.board.board, &tier0.pos, &cfg).iter().map(|c| c.id).collect();
             decisions.push(Decision { actor: key, entity: None, tier: Tier::Logical, found });
         }
+        stats.edges_waiting = u32::try_from(self.backlog.len()).unwrap_or(u32::MAX);
 
         let mut values = Vec::new();
         for d in decisions {
@@ -445,6 +502,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<AiDrives>()
         .init_resource::<AiNoticers>()
         .init_resource::<AiLogical>()
+        .init_resource::<AiEdgeBacklog>()
         .init_resource::<AiDirectives>()
         .add_message::<AiNoticed>()
         .configure_sets(FixedUpdate, AiDiscoverySystems.after(AiConcernSystems));
@@ -456,4 +514,7 @@ pub(crate) fn add(app: &mut App) {
         .bind_resource(|c: &mut AiDiscoverConfig, v| c.0.max_checks = u16::try_from(v).unwrap_or(u16::MAX));
     let _ = app.add_tunable(&RAY_LOW_M).bind_resource(|c: &mut AiDiscoverConfig, v| c.0.ray_low_m = v);
     let _ = app.add_tunable(&RAY_HIGH_M).bind_resource(|c: &mut AiDiscoverConfig, v| c.0.ray_high_m = v);
+    let _ = app
+        .add_tunable(&EDGES_PER_TICK)
+        .bind_resource(|c: &mut AiDiscoverConfig, v| c.0.edges_per_tick = u16::try_from(v).unwrap_or(u16::MAX));
 }

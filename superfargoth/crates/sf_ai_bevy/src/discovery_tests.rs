@@ -1,7 +1,8 @@
 //! Headless tests for [`crate::discovery`] (`AI21`): the owner of a concern finds it at tier 2 (its ray), tier 1
 //! (its room) and tier 0 (a schedule edge at its place) and does exactly the same about it (tier invariance: the
 //! same notice, the same investigation pushed over its schedule); a tier-2 decision queues at most
-//! `ai.discover.max_checks` concern requests; a wall hides a concern from tier 2; the tunables bind.
+//! `ai.discover.max_checks` concern requests; a wall hides a concern from tier 2; a burst of tier-0 edges is served
+//! `ai.discover.edges_per_tick` per tick, the rest carried (BG-143); the tunables bind.
 
 use bevy::MinimalPlugins;
 use bevy_app::{App, FixedUpdate};
@@ -65,6 +66,11 @@ fn scene() -> App {
 
 /// Raises an unwitnessed `trespass` owned by `OWNER` at `at` (placement `object`).
 fn raise(app: &mut App, object: u128, at: Vec3) {
+    raise_owned(app, object, at, OWNER);
+}
+
+/// Raises an unwitnessed `trespass` owned by `owner` at `at` (placement `object`).
+fn raise_owned(app: &mut App, object: u128, at: Vec3, owner: ActorKey) {
     let kind = app.world().resource::<AiConcernFeeds>().table.kind("trespass").unwrap();
     let clock = app.world().resource::<AiPerceptClock>().clock();
     let mut board = app.world_mut().resource_mut::<AiConcernBoard>();
@@ -72,7 +78,7 @@ fn raise(app: &mut App, object: u128, at: Vec3) {
         kind,
         object: Some(ConcernObject::Placement(PlacementId(object))),
         room: None,
-        owner: Some(OWNER),
+        owner: Some(owner),
         owner_group: None,
         space: board.active.clone(),
         at: wpos(at),
@@ -164,6 +170,61 @@ impl sf_ai::LogicalEnv for NoEnv {
     }
 }
 
+/// Puts `key` at tier 0 standing at `at`, serving a schedule directive.
+fn tier0_at(app: &mut App, key: ActorKey, at: Vec3) {
+    let space = app.world().resource::<AiConcernBoard>().active.clone();
+    app.world_mut().resource_mut::<AiLogical>().insert(key, LogicalState::new(Location::new(space, wpos(at)), GameInstant::ZERO));
+    let mut stack = DirectiveStack::new(key, t0());
+    let _ = stack.push(DirectiveSpec::new(DirectiveKind::Custom(RecordId::new("work")), DirectiveSource::Schedule), t0(), &ModernPolicy, &mut Vec::new());
+    let _ = app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+}
+
+/// One tier-0 step at time zero: every due actor's edge.
+fn step_tier0(app: &mut App) {
+    app.world_mut().resource_scope(|world, mut store: Mut<AiLogical>| {
+        let mut dirs = world.resource_mut::<AiDirectives>();
+        let env = NoEnv;
+        let transitions = LogicalTransitions::default();
+        let ctx = sf_ai::LogicalCtx { env: &env, transitions: &transitions, policy: &ModernPolicy, time_scale: 1.0 };
+        let _ = step_logical(&mut store, &mut dirs, GameInstant::ZERO, &ctx, &mut Vec::new());
+    });
+}
+
+#[test]
+fn a_burst_of_tier_0_edges_is_served_edges_per_tick_and_the_rest_carried() {
+    // BG-143: 12 off-screen owners reach their places on one tick, each 40 m from the next (beyond
+    // place_radius_m) with a trespass of its own there; the budget is 4 edges a tick.
+    let mut app = scene();
+    app.world_mut().resource_mut::<AiDiscoverConfig>().0.edges_per_tick = 4;
+    let keys: Vec<ActorKey> = (0..12u8).map(|i| ActorKey(100 + u128::from(i))).collect();
+    for (i, &key) in (0u8..).zip(&keys) {
+        let at = Vec3::new(f32::from(i) * 40.0, 0.0, 0.0);
+        tier0_at(&mut app, key, at);
+        raise_owned(&mut app, u128::from(i) + 1, at + Vec3::Z, key);
+    }
+    step_tier0(&mut app);
+    // Before their turn: one actor was promoted (left tier 0), one walks on (a route), so neither is served.
+    let space = app.world().resource::<AiConcernBoard>().active.clone();
+    let mut logical = app.world_mut().resource_mut::<AiLogical>();
+    let _ = logical.remove(keys[9]);
+    let here = Location::new(space, wpos(Vec3::ZERO));
+    let mut walking = logical.get(keys[10]).unwrap().clone();
+    walking.route = Some(sf_ai::RouteRef { from: here.clone(), to: here, length_m: 1.0, speed_mps: 1.0 });
+    let _ = logical.insert(keys[10], walking);
+    for _ in 0..5 {
+        step(&mut app);
+    }
+    let got = app.world().resource::<Got>();
+    let served: Vec<(u32, u32)> = got.stats.iter().map(|s| (s.edges, s.edges_waiting)).collect();
+    assert_eq!(served, [(4, 8), (4, 4), (2, 0), (0, 0), (0, 0)], "4 a tick, oldest first; the promoted and the walking dropped");
+    let noticed: Vec<ActorKey> = got.noticed.iter().map(|m| m.actor).collect();
+    let mut want = keys.clone();
+    want.retain(|k| *k != keys[9] && *k != keys[10]);
+    assert_eq!(noticed, want, "every one still standing at its place notices its own trespass, in edge order");
+    assert!(got.noticed.iter().all(|m| m.tier == Tier::Logical && m.investigation.is_some()));
+    assert!(app.world().resource::<AiEdgeBacklog>().is_empty());
+}
+
 #[test]
 fn a_tier_2_decision_queues_at_most_max_checks_and_a_wall_hides_the_concern() {
     let mut app = scene();
@@ -199,14 +260,15 @@ fn the_tunables_reach_discovery_through_the_store() {
         ("ai.discover.max_checks", "2"),
         ("ai.discover.ray_low_m", "0.5"),
         ("ai.discover.ray_high_m", "1.5"),
+        ("ai.discover.edges_per_tick", "8"),
     ] {
         app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     }
     app.update();
     let c = app.world().resource::<AiDiscoverConfig>().0;
     assert_eq!(
-        (c.sight_radius_m, c.room_radius_m, c.place_radius_m, c.max_checks, c.ray_low_m, c.ray_high_m),
-        (20.0, 5.0, 9.0, 2, 0.5, 1.5)
+        (c.sight_radius_m, c.room_radius_m, c.place_radius_m, c.max_checks, c.ray_low_m, c.ray_high_m, c.edges_per_tick),
+        (20.0, 5.0, 9.0, 2, 0.5, 1.5, 8)
     );
     assert!(app.world().resource::<AiDrives>().notice().is_some(), "the framework drives load by default");
 }
@@ -215,6 +277,8 @@ fn the_tunables_reach_discovery_through_the_store() {
 #[derive(Resource, Default)]
 struct Timed {
     us: f64,
+    /// The slowest step (µs).
+    max_us: f64,
     ticks: u32,
     stats: DiscoverStats,
 }
@@ -223,7 +287,9 @@ fn timed_discovery(mut disc: AiDiscovery, mut t: ResMut<Timed>) {
     let mut events = Vec::new();
     let start = std::time::Instant::now();
     let s = disc.step(GameInstant::ZERO, &ModernPolicy, &mut events);
-    t.us += start.elapsed().as_secs_f64() * 1e6;
+    let us = start.elapsed().as_secs_f64() * 1e6;
+    t.us += us;
+    t.max_us = t.max_us.max(us);
     t.ticks += 1;
     t.stats.decisions += s.decisions;
     t.stats.edges += s.edges;
@@ -331,12 +397,22 @@ fn measure_concern_checks_per_tier() {
         let ctx = sf_ai::LogicalCtx { env: &env, transitions: &transitions, policy: &ModernPolicy, time_scale: 1.0 };
         let _ = step_logical(&mut store, &mut dirs, GameInstant::ZERO, &ctx, &mut Vec::new());
     });
-    step(&mut app);
+    // BG-143: served `ai.discover.edges_per_tick` a tick until the backlog is empty.
+    let budget = app.world().resource::<AiDiscoverConfig>().0.edges_per_tick;
+    let mut ticks = 0;
+    loop {
+        step(&mut app);
+        ticks += 1;
+        if app.world().resource::<AiEdgeBacklog>().is_empty() {
+            break;
+        }
+    }
     let t = app.world().resource::<Timed>();
     let edges = f64::from(t.stats.edges.max(1));
     println!(
-        "AIM2 Logical: {} edges in one step, {:.4} ms ({:.2} us/edge), {} notices, {} investigations",
+        "AIM2 Logical: {} edges at {budget}/tick over {ticks} ticks, slowest step {:.4} ms, total {:.4} ms ({:.2} us/edge), {} notices, {} investigations",
         t.stats.edges,
+        t.max_us / 1000.0,
         t.us / 1000.0,
         t.us / edges,
         t.stats.noticed,
