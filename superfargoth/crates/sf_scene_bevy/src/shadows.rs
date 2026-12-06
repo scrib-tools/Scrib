@@ -48,17 +48,20 @@ pub struct CellBounds {
 pub struct ReportedCells(pub HashMap<(WorldspaceId, IVec3), CellBounds>);
 
 /// Brings `known` up to `resident` and returns every cell that came or went,
-/// with its bounds. `resident` yields each resident cell with its bounds,
-/// `None` while its table can't be read yet (it is reported once it can).
+/// with its bounds. `bounds` reads a cell's bounds, `None` while its table
+/// can't be read yet (it is reported once it can); it runs only for cells not
+/// known yet, since parsing a table validates all of it (perf pass 2026-12-06:
+/// reading every resident table each frame cost 1.7 ms on `balmora_walk`).
 fn diff_cells<K: Clone + Eq + Hash>(
     known: &mut HashMap<K, CellBounds>,
-    resident: impl IntoIterator<Item = (K, Option<CellBounds>)>,
+    resident: impl IntoIterator<Item = K>,
+    mut bounds: impl FnMut(&K) -> Option<CellBounds>,
 ) -> Vec<(K, CellBounds)> {
     let mut changed = Vec::new();
     let mut seen = HashSet::with_capacity(known.len());
-    for (key, bounds) in resident {
+    for key in resident {
         if !known.contains_key(&key)
-            && let Some(b) = bounds
+            && let Some(b) = bounds(&key)
         {
             known.insert(key.clone(), b);
             changed.push((key.clone(), b));
@@ -110,19 +113,23 @@ pub fn report_shadow_casters(
     };
     let frame = origin.as_ref().map_or(IVec3::ZERO, |o| o.cell);
     let shown = |ws: &WorldspaceId| origin.as_ref().and_then(|o| o.worldspace.as_ref()).is_none_or(|o| o == ws);
-    let resident = spaces.0.iter().flat_map(|(ws, state)| {
-        state.tables.iter().map(|(cell, handle)| {
-            let bounds = tables.get(handle).and_then(|a| a.view().ok()).map(|v| CellBounds { origin_cell: v.origin_cell(), aabb: v.aabb() });
-            ((ws.clone(), *cell), bounds)
-        })
+    let view = |ws: &WorldspaceId, cell: IVec3| {
+        let handle = spaces.0.get(ws).and_then(|s| s.tables.get(&cell))?;
+        tables.get(handle).and_then(|a| a.view().ok())
+    };
+    // A cell's casters are read with its bounds, from the one parse.
+    let mut casters = HashMap::new();
+    let resident = spaces.0.iter().flat_map(|(ws, state)| state.tables.keys().map(|cell| (ws.clone(), *cell)));
+    let changed = diff_cells(&mut reported.0, resident, |(ws, cell)| {
+        let v = view(ws, *cell)?;
+        if index.is_some() {
+            casters.insert((ws.clone(), *cell), caster_cell(&v));
+        }
+        Some(CellBounds { origin_cell: v.origin_cell(), aabb: v.aabb() })
     });
-    for ((ws, cell), b) in diff_cells(&mut reported.0, resident) {
+    for ((ws, cell), b) in changed {
         if let Some(index) = index.as_deref_mut() {
-            let view = reported.0.contains_key(&(ws.clone(), cell)).then(|| {
-                let handle = spaces.0.get(&ws).and_then(|s| s.tables.get(&cell));
-                handle.and_then(|h| tables.get(h)).and_then(|a| a.view().ok()).map(|v| caster_cell(&v))
-            });
-            match view.flatten() {
+            match casters.remove(&(ws.clone(), cell)) {
                 Some(listed) => index.insert(ws.clone(), cell, listed),
                 None => {
                     index.remove(&ws, cell);
@@ -154,11 +161,13 @@ mod tests {
     fn diff_reports_cells_that_came_and_went_once() {
         let mut known = HashMap::new();
         // A table not readable yet waits; a new one is reported once.
-        assert_eq!(diff_cells(&mut known, [(1, Some(bounds(1.0))), (2, None)]), vec![(1, bounds(1.0))]);
-        assert_eq!(diff_cells(&mut known, [(1, Some(bounds(1.0))), (2, Some(bounds(2.0)))]), vec![(2, bounds(2.0))]);
-        assert!(diff_cells(&mut known, [(1, Some(bounds(1.0))), (2, Some(bounds(2.0)))]).is_empty());
+        assert_eq!(diff_cells(&mut known, [1u8, 2], |&k| (k == 1).then(|| bounds(1.0))), vec![(1, bounds(1.0))]);
+        assert_eq!(diff_cells(&mut known, [1, 2], |&k| Some(bounds(f32::from(k)))), vec![(2, bounds(2.0))]);
+        assert!(diff_cells(&mut known, [1, 2], |&k| Some(bounds(f32::from(k)))).is_empty());
+        // Known cells' tables are never read again (perf pass 2026-12-06).
+        assert!(diff_cells(&mut known, [1, 2], |_| panic!("read a known cell")).is_empty());
         // Streamed out: reported with the bounds it was reported with.
-        assert_eq!(diff_cells(&mut known, [(2, Some(bounds(2.0)))]), vec![(1, bounds(1.0))]);
+        assert_eq!(diff_cells(&mut known, [2], |&k| Some(bounds(f32::from(k)))), vec![(1, bounds(1.0))]);
         assert_eq!(known.len(), 1);
     }
 

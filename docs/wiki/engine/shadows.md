@@ -116,7 +116,7 @@ Everything else is unshadowed.
   `settle_moving`, `lamp_cache.rs:989`) and samples them, fade held, until its static capture is confirmed (`:1603`);
   `shadow.lamp.cache.settle_handover` off = the old fade from 0 (A/B arm, SH-36).
 - **Streamed statics and door fades (F3, 2026-11-29).** Scene batches are rewritten in place, so their producer reports
-  each cell commit, stream-out and promotion as a box (`sf_scene_bevy/src/shadows.rs:85` `report_shadow_casters` ->
+  each cell commit, stream-out and promotion as a box (`sf_scene_bevy/src/shadows.rs:102` `report_shadow_casters`, which reads a table only for a cell not reported yet ->
   `sf_world_bevy::StaticCastersChanged`, set `StaticCastersReport`); each cached lamp recaptures the faces the box meets
   (`lamp_cache.rs:1315`, rate limits kept). Grass batches carry `sf_world_bevy::NotLampShadowCaster`
   (`sf_groundcover_bevy/src/lib.rs:467`): out of lamp shadows, the sun keeps them. At a door fade's black the game sets
