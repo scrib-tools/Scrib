@@ -5384,6 +5384,7 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai_bevy",
  "sf_anim",
+ "sf_app_bevy",
  "sf_atmos_bevy",
  "sf_calendar",
  "sf_camera_bevy",
@@ -8173,7 +8174,10 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_log",
  "bevy_state",
+ "sf_tunables",
+ "sf_tunables_bevy",
  "workspace-hack",
 ]
 

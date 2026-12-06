@@ -81,6 +81,11 @@ Tunables (T5a): `render.upscaling` (`off|taa|auto|native|dlaa|quality|balanced|p
 resolve, normals for GTAO, MSAA off under GTAO or TAA/DLSS, else the view's `ViewPrepassBase` (`--prepass`); skipped on the
 ray-traced path. `render.gi.probes` is `Restart` (the GI plugin is added at start; console `render.gi` toggles it live).
 
+Schedule executors (perf pass 2026-12-06): `app.executor.single.{pre_update,update,post_update,fixed_update}` (off = Bevy's
+multithreaded executor) put that schedule on Bevy's `SingleThreadedExecutor`, live, applied in the next `First`
+(`sf_app_bevy/src/executors.rs`, added in `mw_exterior_bevy/src/exterior.rs` after `phase::add`). Headless: 384 small systems
+cost 0.52 us each under the multithreaded executor, 0.05 single-threaded (`measure_small_system_schedules`).
+
 ## Known limits
 
 - Render-thread cost grows with views times statics: [ledger/statics.md](../../ledger/statics.md), [ledger/perf.md](../../ledger/perf.md).

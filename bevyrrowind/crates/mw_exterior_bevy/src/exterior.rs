@@ -437,6 +437,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     }
     // App phases (menus.md "App phases"): the world's sets run only while `WorldAlive`.
     crate::phase::add(&mut app, options.start_in_main_menu);
+    // Which executor runs each main-loop schedule (`app.executor.single.*`, perf pass 2026-12-06).
+    app.add_plugins(sf_app_bevy::ScheduleExecutorPlugin);
     app
     .insert_resource(WorldIndexSource(Arc::new(BakedIndex::new(options.store.clone(), manifest.clone()))))
     .insert_resource(ActiveWorldspace(Some(options.worldspace.clone())))

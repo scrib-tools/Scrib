@@ -18,6 +18,12 @@
 
 use std::collections::BTreeSet;
 
+pub mod executors;
+#[cfg(test)]
+mod executors_tests;
+
+pub use executors::{ScheduleExecutorPlugin, SingleThreaded};
+
 use bevy_app::{App, Plugin, PostStartup, PostUpdate};
 use bevy_ecs::prelude::*;
 pub use bevy_state;

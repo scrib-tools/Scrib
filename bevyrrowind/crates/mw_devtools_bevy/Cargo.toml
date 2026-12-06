@@ -70,6 +70,8 @@ sf_action_bevy.workspace = true
 # The physics tint's tunables list (catalog).
 sf_anim.workspace = true
 sf_combat.workspace = true
+# The schedule executor switches' tunables list (catalog).
+sf_app_bevy.workspace = true
 sf_atmos_bevy.workspace = true
 # console.rs `day` and `bevyrrowind/status` `date`: the content's calendar (`CalendarView`).
 sf_calendar = { workspace = true, features = ["bevy"] }
