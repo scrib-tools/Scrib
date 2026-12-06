@@ -602,10 +602,10 @@ impl Streaming {
         &self.scheduler
     }
 
-    /// The scheduler, for tests that drive it by hand without the streaming
-    /// systems (cell levels for gates downstream, e.g. physics' collision-ready
-    /// check). A running game never needs it: the streaming systems drive it.
-    #[doc(hidden)]
+    /// The scheduler, for grid products that ride it (`Scheduler::ensure_product`: navmesh tiles,
+    /// `sf_nav_bevy`), run after [`crate::StreamingSystems::Drive`], and for tests that drive it
+    /// by hand without the streaming systems (cell levels for gates downstream, e.g. physics'
+    /// collision-ready check). Cells never need it: the streaming systems drive them.
     pub fn scheduler_mut(&mut self) -> &mut Scheduler {
         &mut self.scheduler
     }

@@ -10,6 +10,7 @@ use crate::*;
 mod bake;
 mod index;
 mod overlay;
+mod products;
 mod reader;
 mod records;
 mod scheduler;

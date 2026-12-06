@@ -18,6 +18,7 @@ use glam::{DVec3, IVec3, Vec3};
 use sf_coords::WorldPos;
 use sf_tunables::{Def, Group, Source, Unit, def};
 
+use crate::products::{GridProduct, ProductAnchor, ProductConfig, ProductCounts, ProductEvents, ProductGrids, ProductId, ProductTile, TilePhase};
 use crate::rings::{Level, RingConfig, RingRadii};
 use crate::select_gate::{GateQuanta, GateSource, SelectGate};
 use crate::{CellDirectory, DoorLink, Location, RingOverrides, WorldspaceId};
@@ -86,6 +87,13 @@ pub enum Stage {
 impl Stage {
     pub fn is_async(self) -> bool {
         matches!(self, Self::Fetch | Self::Assets)
+    }
+
+    /// Every stage, in declaration order.
+    pub const ALL: [Self; 7] = [Self::Fetch, Self::Assets, Self::Spawn, Self::Upload, Self::Activate, Self::Deactivate, Self::Despawn];
+
+    fn index(self) -> usize {
+        self as usize
     }
 
     fn of(kind: RequestKind, to: Level) -> &'static [Stage] {
@@ -467,6 +475,11 @@ pub struct Scheduler {
     /// a worldspace came or went, links, a reload): the selection gate's input key.
     revision: u64,
     gate: SelectGate<(u64, Vec<GateAnchorKey>)>,
+    /// Grid products ([`crate::products`]), planned from the same anchors each tick.
+    products: BTreeMap<ProductId, GridProduct>,
+    /// Main-thread usage of each stage since the last [`Scheduler::update`] (cells and products
+    /// share one budget per stage and frame).
+    frame_used: [f64; Stage::ALL.len()],
 }
 
 /// What of an effective anchor the gate compares besides its positions (any change re-gathers).
@@ -496,6 +509,8 @@ impl Scheduler {
             now: 0.0,
             revision: 0,
             gate: SelectGate::default(),
+            products: BTreeMap::new(),
+            frame_used: [0.0; Stage::ALL.len()],
         }
     }
 
@@ -745,6 +760,7 @@ impl Scheduler {
     pub fn update(&mut self, input: &TickInput<'_>) -> TickReport {
         self.tick += 1;
         self.now = input.now;
+        self.frame_used = [0.0; Stage::ALL.len()];
         let mut report = TickReport::default();
         let lookahead = self.lookahead();
 
@@ -770,6 +786,7 @@ impl Scheduler {
         self.linger(input.anchors, &anchors);
         anchors.extend(self.ghosts.iter().map(|g| g.anchor.clone()));
         self.door_prefetch(input.anchors, &mut anchors);
+        self.tick_products(&anchors);
 
         // Selection gate (CW-2): gather + decide are a pure function of the effective anchors (positions,
         // predictions, view directions, rings driven) and the cell state, so they are skipped while no
@@ -999,10 +1016,11 @@ impl Scheduler {
         queue.sort_by(|a, b| load_order(a, b));
         let queue: Vec<RequestId> = queue.into_iter().map(|r| r.id).collect();
 
+        let before = self.frame_used[stage.index()];
         let mut report = StageReport { limit, ..StageReport::default() };
         'requests: for id in queue {
             loop {
-                if report.used >= limit {
+                if before + report.used >= limit {
                     break 'requests;
                 }
                 let step = work(&self.requests[&id]);
@@ -1019,7 +1037,89 @@ impl Scheduler {
                 }
             }
         }
+        self.frame_used[stage.index()] += report.used;
         report
+    }
+
+    // -- grid products ------------------------------------------------------
+
+    /// Registers grid product `id` unless it is already there, and sets its config (a changed one
+    /// re-plans). `grids` is called only when the product is created. True when it was created: a
+    /// host holding tiles from an earlier scheduler drops them.
+    pub fn ensure_product(&mut self, id: ProductId, config: ProductConfig, grids: impl FnOnce() -> ProductGrids) -> bool {
+        if let Some(p) = self.products.get_mut(&id) {
+            p.set_config(config);
+            return false;
+        }
+        self.products.insert(id, GridProduct::new(config, grids()));
+        true
+    }
+
+    /// Takes what product `id`'s host must do: fetches to start, loads cancelled, held tiles
+    /// dropped (empty for an unknown product).
+    pub fn product_events(&mut self, id: ProductId) -> ProductEvents {
+        self.products.get_mut(&id).map(GridProduct::take_events).unwrap_or_default()
+    }
+
+    /// The fetch of `tile` finished; `attach` false when it found nothing to attach (the tile is
+    /// held with no main-thread work). False when the tile isn't fetching any more (cancelled).
+    pub fn product_fetched(&mut self, id: ProductId, tile: &ProductTile, attach: bool) -> bool {
+        self.products.get_mut(&id).is_some_and(|p| p.fetched(tile, attach))
+    }
+
+    /// Runs product `id`'s attaches ([`Stage::Activate`]) or detaches ([`Stage::Deactivate`]) in
+    /// what is left of that stage's budget this frame, with [`Scheduler::run_stage`]'s rule (an
+    /// item starts only while the frame's usage is under the limit), except that one item always
+    /// runs, so a frame the cells filled never starves a product. `work` attaches or detaches one
+    /// tile and reports its measured cost.
+    pub fn run_product_stage(&mut self, id: ProductId, stage: Stage, work: &mut dyn FnMut(&ProductTile) -> StageStep) -> StageReport {
+        let burst = if self.burst { self.config.budgets.burst_factor } else { 1.0 };
+        let limit = self.config.budgets.limit(stage) * burst;
+        let mut report = StageReport { limit, ..StageReport::default() };
+        if stage.is_async() {
+            return report;
+        }
+        let before = self.frame_used[stage.index()];
+        let Some(p) = self.products.get_mut(&id) else { return report };
+        let (items, used) = p.run_stage(stage, limit, before, work);
+        report.items = items;
+        report.used = used;
+        self.frame_used[stage.index()] += used;
+        report
+    }
+
+    /// Product `id`'s tiles and their phases, in tile order.
+    pub fn product_tiles(&self, id: ProductId) -> impl Iterator<Item = (&ProductTile, TilePhase)> {
+        self.products.get(&id).into_iter().flat_map(GridProduct::tiles)
+    }
+
+    pub fn product_phase(&self, id: ProductId, tile: &ProductTile) -> Option<TilePhase> {
+        self.products.get(&id).and_then(|p| p.phase(tile))
+    }
+
+    pub fn product_counts(&self, id: ProductId) -> ProductCounts {
+        self.products.get(&id).map(GridProduct::counts).unwrap_or_default()
+    }
+
+    /// Plans every product from this tick's gameplay, door prefetch and ghost anchors.
+    fn tick_products(&mut self, anchors: &[EffAnchor]) {
+        if self.products.is_empty() {
+            return;
+        }
+        let anchors: Vec<ProductAnchor> = anchors
+            .iter()
+            .filter(|a| a.driver != Driver::Visual)
+            .map(|a| ProductAnchor {
+                ws: a.ws.clone(),
+                pos: a.pos,
+                pred: a.pred,
+                class: u8::from(a.driver == Driver::Prefetch),
+                keep_only: a.keep_only,
+            })
+            .collect();
+        for p in self.products.values_mut() {
+            p.tick(&anchors);
+        }
     }
 
     /// Moves a request to its next stage, finishing it after the last one.
@@ -1057,7 +1157,7 @@ fn load_order(a: &Request, b: &Request) -> Ordering {
 }
 
 /// Priority class of cells only a lingering anchor keeps.
-const LINGER_CLASS: u8 = 3;
+pub(crate) const LINGER_CLASS: u8 = 3;
 
 /// Records what one anchor wants of the cells in its reach.
 #[allow(clippy::cast_possible_truncation)] // f64 distances narrowed for priority

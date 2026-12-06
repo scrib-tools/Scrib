@@ -15,9 +15,9 @@
 //! - [`baked`] (NV4a): the bake's products as the runtime reads them ([`BakedTile`] with its
 //!   [`DoorPolys`], [`NavLinks`], [`CoarseGraph`]); the steps are `sf_nav_bake`. The trait's
 //!   bake-side [`NavBackend::read_tile_blob`] decodes a blob into [`BlobTile`].
-//! - [`ring`] (`NV4c`): [`NavRing`], interim tile residency around one anchor with load/unload
-//!   hysteresis (scaffold `NavRingScaffold`; NV5 replaces it with per-anchor, per-portal, budgeted
-//!   residency on the streaming scheduler).
+//! - [`ring`] (`NV4c`, `NV5`): [`NavRing`], the resident tiles' outcomes and the layout mapping
+//!   them to the streaming scheduler's grid products, which plan residency around every gameplay
+//!   and open-portal anchor.
 //! - [`service`] (NV6): [`QueryService`], the path query service: a priority queue of
 //!   [`RequestId`]-stamped requests, sliced jobs under a node budget ([`QueryBudget`]), replies at
 //!   the next tick boundary in id order, `Partial` at the ring edge ([`NavCoverage`]), and an
@@ -71,7 +71,7 @@ pub use query::{
     DEFAULT_EXTENT, Goal, JobState, NavRay, PathJob, PathQuery, PathResult, PathStatus, SliceBudget,
 };
 pub use ring::{
-    ClassTiling, NavRing, RegionFrame, RingCounts, RingLayout, RingRadii, TileState, tile_distance,
+    ClassTiling, NavRing, RegionFrame, RingCounts, RingLayout, TileState, tile_distance,
 };
 pub use route_graph::{
     DEFAULT_GRID_CELL_M, EdgeKind, EdgeKinds, MAX_EDGE_M, ROUTE_GRAPH_FORMAT, ROUTE_ID_POS_STEP,

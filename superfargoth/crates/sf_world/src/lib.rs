@@ -23,6 +23,7 @@ mod overlay;
 pub mod park;
 pub mod reset;
 mod placement;
+pub mod products;
 mod reader;
 mod records;
 mod rings;
@@ -43,6 +44,7 @@ pub use reset::{PlaceKind, ResetRules};
 pub use placement::{Placement, PlacementClass, PlacementFlags, PlacementId};
 pub use reader::{IndexReader, LevelContent, MemoryIndex, PageCache};
 pub use records::{DoorLink, LINK_ID_POS_STEP, LINK_ID_ROT_STEP, LinkEnd, LinkId, Partition, RayTracedWorldspaces, RecordRef, RingOverrides, Worldspace};
+pub use products::{ProductConfig, ProductCounts, ProductEvents, ProductGrid, ProductGrids, ProductId, ProductTile, TilePhase};
 pub use rings::{Level, RingConfig, RingRadii};
 pub use scheduler::{
     Anchor, AnchorId, AnchorRole, Budgets, Cancelled, CellChange, Request, RequestId, RequestKind, Scheduler,

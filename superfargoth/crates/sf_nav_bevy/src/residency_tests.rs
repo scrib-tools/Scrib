@@ -1,8 +1,11 @@
-//! nav.md "Build plan" `NV4c`: [`NavRingPlugin`] over a synthetic bake in a temporary `sf_bake`
-//! store. A flat 56 × 8 m floor baked into 8 m tiles `(0..7, 0)` through `sf_nav_recast`, tile
-//! `(7, 0)` stored empty, the anchor walked along it. Exact: which tiles are resident per frame
-//! (cap 2), the drops past the unload radius, a worldspace change, the counters; a `nearest` and
-//! a `find_path` query on the loaded tiles.
+//! nav.md "Streaming" (`NV4c`, `NV5`): [`NavRingPlugin`] over a synthetic bake in a temporary
+//! `sf_bake` store, riding a streaming scheduler the test ticks by hand (as the streaming drive
+//! does). A flat 56 × 8 m floor baked into 8 m tiles `(0..7, 0)` through `sf_nav_recast`, tile
+//! `(7, 0)` stored empty, a gameplay anchor walked along it. Exact: which tiles are read and added
+//! per frame (2 reads in flight), the drops past the unload radius, a worldspace change after the
+//! linger, the counters; a `nearest` and a `find_path` query on the loaded tiles. Activate and
+//! deactivate budgets are lifted so debug-build timings never split a frame; the budgets
+//! themselves are `sf_world`'s grid product tests.
 
 use std::sync::Arc;
 
@@ -19,7 +22,8 @@ use sf_nav::{
 use sf_nav_bake::{TILES, tile_subject};
 use sf_nav_recast::{RecastBackend, RecastConfig};
 use sf_tunables_bevy::{SetBy, Tunables};
-use sf_world::{Location, WorldspaceId};
+use sf_world::{Anchor, AnchorId, AnchorRole, Location, SchedulerConfig, TickInput, WorldspaceId};
+use sf_world_bevy::{Streaming, StreamingConfig};
 
 use super::*;
 
@@ -137,24 +141,53 @@ fn app(store: Store, manifest: Manifest) -> App {
     app.insert_resource(NavMeshes(Box::new(
         RecastBackend::new(RecastConfig::new(vec![cfg()])).unwrap(),
     )));
-    // Small radii and cap for an 8 m tile strip, through the tunables (the bindings own
+    let mut config = StreamingConfig::default();
+    config.scheduler = SchedulerConfig {
+        budgets: sf_world::Budgets {
+            activate_ms: 1e6,
+            deactivate_ms: 1e6,
+            ..sf_world::Budgets::default()
+        },
+        ..config.scheduler
+    };
+    app.insert_resource(Streaming::new(config));
+    // Small radii and read cap for an 8 m tile strip, through the tunables (the bindings own
     // NavRingSettings).
     {
         let mut t = app.world_mut().resource_mut::<Tunables>();
         let load = t.id_of(&RING_LOAD_M).unwrap();
         let unload = t.id_of(&RING_UNLOAD_M).unwrap();
-        let cap = t.id_of(&RING_TILES_PER_FRAME).unwrap();
+        let reads = t.id_of(&RING_READS_IN_FLIGHT).unwrap();
         t.write(load, 16.0, SetBy::CommandLine).unwrap();
         t.write(unload, 24.0, SetBy::CommandLine).unwrap();
-        t.write(cap, 2, SetBy::CommandLine).unwrap();
+        t.write(reads, 2, SetBy::CommandLine).unwrap();
     }
     app.update();
     app
 }
 
-fn step(app: &mut App, at: Option<Location>) {
-    app.world_mut().resource_mut::<NavAnchor>().0 = at;
+/// One frame at `now` with a gameplay anchor at `at` (none: no anchor): the scheduler's tick (the
+/// streaming drive's part), the nav systems, then a wait for the reads it started.
+fn step(app: &mut App, now: f64, at: Option<Location>) {
+    let anchors: Vec<Anchor> = at
+        .into_iter()
+        .map(|l| Anchor::new(AnchorId(0), AnchorRole::Gameplay, l))
+        .collect();
+    app.world_mut()
+        .resource_mut::<Streaming>()
+        .scheduler_mut()
+        .update(&TickInput {
+            now,
+            anchors: &anchors,
+        });
     app.update();
+    for _ in 0..10_000 {
+        if app.world().resource::<BakedNavRing>().reads_finished() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("tile reads never finished");
 }
 
 /// Resident `x`s of row 0, ascending.
@@ -187,43 +220,52 @@ fn baked_tiles_follow_the_anchor() {
     let settings = *app.world().resource::<NavRingSettings>();
     assert_eq!(
         (
-            settings.radii.load_m,
-            settings.radii.unload_m,
-            settings.tiles_per_frame
+            settings.radii.load,
+            settings.radii.unload,
+            settings.reads_in_flight
         ),
         (16.0, 24.0, 2)
     );
 
     // No anchor yet: nothing loads.
+    step(&mut app, 0.0, None);
     assert!(resident(&app).is_empty());
     assert_eq!(ring(&app).pending, 0);
 
     // x = 12 (tile 1), load 16 m: tiles -1..=3 of row 0 (12 m to the farthest; -1 is unbaked),
     // x -1..=3 at z = +-1 (4 m off the row) and x 0..=2 at z = +-2 (12 m off), all unbaked: 21
-    // tiles. Cap 2, nearest first: tile 1, then tile 0 (4 m, first in key order).
-    step(&mut app, Some(loc(12.0, 4.0)));
+    // tiles. Two reads at once, nearest first: tile 1, then tile 0 (4 m, first in tile order).
+    // A read lands the frame after it started; its tile is added that frame.
+    let mut now = 1.0;
+    let here = loc(12.0, 4.0);
+    step(&mut app, now, Some(here.clone()));
+    assert!(resident(&app).is_empty(), "reads only started");
+    let r = ring(&app);
+    assert_eq!((r.pending, r.reading), (21, 2));
+    now += 0.01;
+    step(&mut app, now, Some(here.clone()));
     assert_eq!(resident(&app), vec![0, 1]);
-    let planned = ring(&app).pending + 2;
-    assert_eq!(planned, 21);
-    for _ in 0..planned {
-        app.update();
+    // Two reads per two frames (started in one tick, reported and added the next): 21 tiles in 22.
+    for _ in 0..24 {
+        now += 0.01;
+        step(&mut app, now, Some(here.clone()));
     }
     assert_eq!(resident(&app), vec![0, 1, 2, 3]);
     let r = ring(&app);
     assert_eq!(
-        (r.pending, r.empty, r.failed, r.loads, r.drops),
-        (0, 0, 0, 4, 0)
+        (r.pending, r.reading, r.empty, r.failed, r.loads, r.drops),
+        (0, 0, 0, 0, 4, 0)
     );
-    assert_eq!(r.resident + r.unbaked, planned);
+    assert_eq!(r.resident + r.unbaked, 21);
 
     // Queries on the loaded tiles.
     {
         let meshes = &app.world().resource::<NavMeshes>().0;
         let filter = QueryFilter::for_class(&table(), H);
         let p = meshes
-            .nearest(&loc(12.0, 4.0), H, DEFAULT_EXTENT, &filter)
+            .nearest(&here, H, DEFAULT_EXTENT, &filter)
             .expect("the anchor stands on the mesh");
-        assert!(p.loc.pos.delta_f32(loc(12.0, 4.0).pos).length() < 0.5);
+        assert!(p.loc.pos.delta_f32(here.pos).length() < 0.5);
         let path = meshes
             .find_path_now(PathQuery::new(
                 H,
@@ -247,16 +289,16 @@ fn baked_tiles_follow_the_anchor() {
 
     // x = 28 (tile 3): tiles 4 and 5 join (4 m, 12 m); tile 0 is 20 m away, past the load
     // radius but within the unload radius: it stays (hysteresis).
-    step(&mut app, Some(loc(28.0, 4.0)));
     for _ in 0..16 {
-        app.update();
+        now += 0.01;
+        step(&mut app, now, Some(loc(28.0, 4.0)));
     }
     assert_eq!(resident(&app), vec![0, 1, 2, 3, 4, 5]);
 
     // x = 44 (tile 5): tile 0 (36 m) and tile 1 (28 m) go; tile 6 joins; tile 7 is empty.
-    step(&mut app, Some(loc(44.0, 4.0)));
     for _ in 0..16 {
-        app.update();
+        now += 0.01;
+        step(&mut app, now, Some(loc(44.0, 4.0)));
     }
     assert_eq!(resident(&app), vec![2, 3, 4, 5, 6]);
     assert!(
@@ -278,12 +320,36 @@ fn baked_tiles_follow_the_anchor() {
         "{line}"
     );
 
-    // Another worldspace: every tile of this one goes.
-    step(
-        &mut app,
-        Some(Location::new(WorldspaceId::new("inside"), WorldPos::ORIGIN)),
-    );
+    // Another worldspace: this one's tiles stay for the scheduler's linger (5 s, the door's
+    // residency cache), then every one goes.
+    let inside = Some(Location::new(WorldspaceId::new("inside"), WorldPos::ORIGIN));
+    now += 0.01;
+    step(&mut app, now, inside.clone());
+    assert_eq!(resident(&app), vec![2, 3, 4, 5, 6]);
+    now += 6.0;
+    step(&mut app, now, inside);
     assert!(resident(&app).is_empty());
     let r = ring(&app);
     assert_eq!((r.resident, r.empty, r.drops), (0, 0, 7));
+}
+
+#[test]
+fn a_fresh_scheduler_starts_the_ring_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, manifest) = bake(dir.path());
+    let mut app = app(store, manifest);
+    for i in 0..30 {
+        step(&mut app, f64::from(i) * 0.01, Some(loc(12.0, 4.0)));
+    }
+    assert_eq!(resident(&app), vec![0, 1, 2, 3]);
+    // A new game or a loaded save replaces `Streaming`: the old tiles leave the backend and the
+    // new scheduler streams them in again.
+    let streaming = Streaming::new(StreamingConfig::default());
+    app.insert_resource(streaming);
+    step(&mut app, 0.0, Some(loc(44.0, 4.0)));
+    assert!(resident(&app).is_empty());
+    for i in 1..30 {
+        step(&mut app, f64::from(i) * 0.01, Some(loc(44.0, 4.0)));
+    }
+    assert_eq!(resident(&app), vec![3, 4, 5, 6]);
 }

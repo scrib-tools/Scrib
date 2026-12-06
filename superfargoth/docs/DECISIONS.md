@@ -2230,3 +2230,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-06 (owner): fixes, not only designs, follow the industry standard: a fix first checks the code against its spec and
   the canonical design, and when the code took a shortcut the spec does not describe, it builds the spec's design instead of
   patching the shortcut (CONTRIBUTING rule 3; case: the nav ring loading tiles outside the streaming scheduler).
+- 2026-12-06: content on its own tile grids (navmesh tiles first) streams as a grid product of the world streaming
+  scheduler (`sf_world` products: same anchors and budgets, I/O on the pool), never as a separate ring with its own
+  reads; its radius stays its own and fixed per game. UE5 WP / Unity do the same for navmesh (nav.md "Streaming").

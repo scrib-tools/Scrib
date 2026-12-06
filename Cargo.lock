@@ -8959,6 +8959,7 @@ dependencies = [
  "sf_tunables",
  "sf_tunables_bevy",
  "sf_world",
+ "sf_world_bevy",
  "tempfile",
  "workspace-hack",
 ]

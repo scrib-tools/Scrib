@@ -29,6 +29,7 @@ mod leg_snap;
 mod loco_transitions;
 mod loop_cut;
 mod mantle_grip_real_install;
+mod nav_ring_load_real_install;
 mod particles_real_install;
 mod pose_moves_real_install;
 mod rewrap_real_install;

@@ -15,10 +15,10 @@
 //!   `duDebugDrawNavMesh`), drawn only when the app has Bevy's gizmo plugin; positions go through
 //!   [`NavDrawFrame`] (the render origin and the worldspace to show). [`NavDrawn`] counts what the
 //!   last frame drew, for log-line checks (no visual judgement by agents).
-//! - `NV4c`, [`NavRingPlugin`] (module [`residency`]): baked `nav.tiles` products kept resident in
-//!   [`NavMeshes`] around one [`NavAnchor`] with load/unload hysteresis and a per-frame tile cap;
-//!   `nav.stats` adds its counts ([`RingStats`]). Scaffold `NavRingScaffold`: NV5 replaces it with
-//!   per-anchor, per-portal, budgeted residency on the streaming scheduler.
+//! - `NV4c`/`NV5`, [`NavRingPlugin`] (module [`residency`]): baked `nav.tiles` products streamed
+//!   into [`NavMeshes`] as a grid product of the world streaming scheduler (every gameplay and
+//!   open-portal anchor, hysteresis, reads on the IO pool, `add_tile`/`remove_tile` in the
+//!   scheduler's budgets); `nav.stats` adds its counts ([`RingStats`]).
 //! - NV6, [`NavQueryPlugin`] (module [`queries`]): the path query service on the fixed tick.
 //!   Callers request through [`NavQueries`] and take replies published at the next tick boundary;
 //!   `nav.stats` shows the queue, running jobs and the last tick's run (`queue 3 (1 running), tick
@@ -63,15 +63,15 @@ pub use corridor::{
 };
 pub use queries::{NavQueries, NavQueryPlugin, NavQuerySettings};
 pub use residency::{
-    BakedNavRing, NavAnchor, NavRingPlugin, NavRingSettings, RING_LOAD_M, RING_TILES_PER_FRAME,
+    BakedNavRing, NAV_TILES, NavRingPlugin, NavRingSettings, RING_LOAD_M, RING_READS_IN_FLIGHT,
     RING_UNLOAD_M, RingStats,
 };
 pub use world_graph::{
     NavDoorStates, NavLinkRules, NavWorldGraph, NavWorldGraphPlugin, NavWorldGraphStats,
 };
 
-/// The nav systems' sets, for hosts to order against: write [`NavAnchor`] before `Residency`
-/// (`Update`), [`NavDrawFrame`] before `Draw` (`PostUpdate`, feature `debug`); request paths
+/// The nav systems' sets, for hosts to order against: `Residency` (`Update`) runs after the
+/// world streaming drive, [`NavDrawFrame`] before `Draw` (`PostUpdate`, feature `debug`); request paths
 /// before `Queries` (`FixedUpdate`) to have them planned that tick; replies are published in
 /// `Publish` (`FixedFirst`), before any `FixedUpdate` system; `Corridor` (`FixedUpdate`, inside
 /// `ControllerSystems::Drive`) steps [`NavCorridor`]s before `Queries`; `WorldGraph` (`Update`)

@@ -1,12 +1,9 @@
 //! The game's navmesh (nav.md `NV4c`, ai-adapter.md "Navigation"): `sf_nav_bevy`'s [`NavPlugin`]
 //! with a Recast backend over Morrowind's two agent classes, and its baked ring
-//! ([`NavRingPlugin`]) fed from this session's bake store, anchored on the player (the
-//! `Gameplay` streaming anchor). Region and classes are `mw_bake::nav`'s, so the ring reads the
-//! subjects the bake wrote. Only the humanoid class is kept resident: no actor paths on the large
-//! mesh yet, and NV5 makes residency per class on demand.
-//!
-//! Scaffold `NavRingScaffold` (see `sf_nav_bevy::residency`): removal path NV5, per-anchor,
-//! per-portal, budgeted residency on the streaming scheduler.
+//! ([`NavRingPlugin`]) fed from this session's bake store. The world streaming scheduler plans the
+//! ring from its own anchors (the player's `Gameplay` streaming anchor, open doors), so nothing
+//! here feeds it. Region and classes are `mw_bake::nav`'s, so the ring reads the subjects the bake
+//! wrote. Only the humanoid class is kept resident: no actor paths on the large mesh yet.
 //!
 //! Debug: `nav.draw tiles` draws the resident tiles in the floating origin's frame
 //! ([`NavDrawFrame`], from [`WorldOrigin`]); `nav.stats` prints the counts.
@@ -14,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bevy_app::{App, PostUpdate, Update};
+use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_math::Vec3;
@@ -23,12 +20,16 @@ use sf_bake::{Manifest, ProductKey, Store};
 use sf_coords::WorldPos;
 use sf_nav::{ClassTiling, RegionFrame, RingLayout};
 use sf_nav_bevy::{
-    NavAnchor, NavCorridorPlugin, NavDrawFrame, NavMeshes, NavPlugin, NavQueryPlugin,
-    NavRingPlugin, NavSystems,
+    NavCorridorPlugin, NavDrawFrame, NavMeshes, NavPlugin, NavQueryPlugin, NavRingPlugin,
+    NavSystems,
 };
 use sf_nav_recast::{RecastBackend, RecastConfig};
-use sf_world::AnchorRole;
-use sf_world_bevy::{StreamingAnchor, WorldOrigin, WorldOriginSystems, WorldPosOf};
+use sf_world_bevy::{WorldOrigin, WorldOriginSystems};
+
+/// The framework navmesh plugins' tunables this module registers (for the game's tunables catalog).
+pub use sf_nav_bevy::corridor::TUNABLES as CORRIDOR_TUNABLES;
+pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
+pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
 
 /// Whether the manifest holds any `nav.tiles` product.
 fn has_tiles(manifest: &Manifest) -> bool {
@@ -66,16 +67,7 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>) {
         NavRingPlugin { store, manifest, layout },
     ))
         .insert_resource(NavMeshes(Box::new(backend)))
-        .add_systems(Update, follow_player.before(NavSystems::Residency))
         .add_systems(PostUpdate, draw_frame.after(WorldOriginSystems).before(NavSystems::Draw));
-}
-
-/// The ring's anchor: the first `Gameplay` streaming anchor (the player).
-fn follow_player(anchors: Query<(Entity, &StreamingAnchor)>, pos_of: WorldPosOf, mut anchor: ResMut<NavAnchor>) {
-    let at = anchors.iter().find(|(_, a)| a.role == AnchorRole::Gameplay).and_then(|(e, _)| pos_of.location(e));
-    if at.is_some() {
-        anchor.set_if_neq(NavAnchor(at));
-    }
 }
 
 /// Debug draw in the floating origin's frame, active worldspace only.
