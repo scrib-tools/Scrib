@@ -327,15 +327,15 @@ impl RevealGate {
         };
         hold.progress = hold.progress.max(progress);
 
+        // The catalog's own cap applies to a precompiling hold only: 0 means "don't wait for it".
+        let precompile_capped = inputs.precompile && hold.precompile_secs >= self.precompile_max_secs;
         let gate_held = inputs.gated && since < self.gates_max_secs;
         let ready = clear && hold.clear_frames >= SETTLE_FRAMES && !gate_held;
         let capped = if ready {
             inputs.gated.then_some("gate")
         } else if inputs.give_up {
             Some("max_hold")
-        } else if hold.cells
-            && (since_cells - hold.precompile_secs >= self.max_secs || hold.precompile_secs >= self.precompile_max_secs)
-        {
+        } else if hold.cells && (since_cells - hold.precompile_secs >= self.max_secs || precompile_capped) {
             Some("reveal_cap")
         } else {
             return RevealStep::Holding;
@@ -344,7 +344,11 @@ impl RevealGate {
         self.focus = None;
         let warning = match capped {
             Some("gate") => Some(format!("a gate (shadow captures, GI, collision, ...) held past {:.1} s", self.gates_max_secs)),
-            Some(cap) => Some(format!("not ready after {:.1} s ({cap}): pending {}", hold.waited, pending_text(&hold, inputs))),
+            Some(cap) => {
+                // Tell the two caps apart in the log: the catalog's own, or the other terms'.
+                let cap = if precompile_capped && cap == "reveal_cap" && since_cells - hold.precompile_secs < self.max_secs { "reveal_cap precompile" } else { cap };
+                Some(format!("not ready after {:.1} s ({cap}): pending {}", hold.waited, pending_text(&hold, inputs)))
+            }
             None => None,
         };
         let reveal = Reveal {
@@ -484,7 +488,8 @@ impl RevealCheck<'_, '_> {
         let catalog = self.warmup.as_ref().map_or(0, |w| w.pending(precache));
         let resident = self.resident.as_ref().map_or(0, |r| r.pending(precache));
         let holds = self.holds.as_ref().map_or(0, |h| h.count());
-        let precompile = ask.precompile && gate.precompile;
+        // A 0 cap means "don't wait for the catalog": no precompile hold at all.
+        let precompile = ask.precompile && gate.precompile && gate.precompile_max_secs > 0.0;
         let inputs = RevealInputs { cells, textures, sample, gated: ask.gated, give_up: ask.give_up, resident, catalog, holds, precompile };
         let dt = self.time.as_ref().map_or(0.0, |t| t.delta_secs());
         let center = focus.and_then(|f| self.near.at(f));

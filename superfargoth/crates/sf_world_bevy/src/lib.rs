@@ -290,7 +290,7 @@ mod precache_tests;
 mod pipeline_cost_tests;
 // Pipeline warm-up W4b1: the catalog warm-up requests its specimens; the gate waits on them.
 #[cfg(test)]
-mod catalog_warm_tests;
+pub(crate) mod catalog_warm_tests;
 // Live view distance (tunables T5c): a screen change re-ranges resident LOD chains as a fresh spawn would.
 #[cfg(test)]
 mod lod_live_tests;

@@ -172,8 +172,10 @@ fn loading_done(
         return;
     }
     let resident = start_area_resident(&mut streaming, &active, burst.is_some(), &mut armed);
-    let revealed = if fade.is_some_and(|f| f.is_active()) {
-        resident
+    // A save's load: the fade's hold is the reveal, and it precompiles the catalog (W7), so the
+    // loading screen (its hint) stays up until the hold ends.
+    let revealed = if let Some(fade) = fade.as_deref().filter(|f| f.is_active()) {
+        resident && !fade.is_holding()
     } else {
         let place = active.0.as_ref().map_or("", |w| w.as_str());
         let ask = RevealAsk { kind: "loading", place, focus: None, cells: resident, gated: false, give_up: false, precompile: true };

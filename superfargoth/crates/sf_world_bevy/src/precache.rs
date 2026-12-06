@@ -330,12 +330,6 @@ impl Precache {
         self.lock().limit = limit;
     }
 
-    /// The limits last set ([`Self::set_limits`]).
-    #[must_use]
-    pub fn limits(&self) -> Option<PrecacheLimit> {
-        self.lock().limit
-    }
-
     /// The same limit whether a draw waits or not ([`Self::set_limits`]).
     pub fn set_limit(&self, limit: Option<usize>) {
         self.set_limits(limit.map(PrecacheLimit::uniform));

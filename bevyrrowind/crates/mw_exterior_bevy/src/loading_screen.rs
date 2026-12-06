@@ -142,10 +142,14 @@ fn feed_progress(
     localizer: Option<Res<UiLocalizer>>,
     mut screens: Query<(&mut LoadingScreen, &mut LoadingPeak)>,
 ) {
-    let hint = shaders_hint(localizer.as_deref(), gate.as_deref().and_then(RevealGate::precompiling));
-    for (mut screen, _) in &mut screens {
-        if screen.model.hint != hint {
-            screen.model.hint.clone_from(&hint);
+    // Written only while precompiling (W7), so another hint is never clobbered.
+    let left = gate.as_deref().and_then(RevealGate::precompiling);
+    if left.is_some() {
+        let hint = shaders_hint(localizer.as_deref(), left);
+        for (mut screen, _) in &mut screens {
+            if screen.model.hint != hint {
+                screen.model.hint.clone_from(&hint);
+            }
         }
     }
     let Some(streaming) = streaming else { return };
