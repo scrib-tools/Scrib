@@ -277,6 +277,9 @@ mod warmup_tests;
 // Pipeline warm-up W3: the precache's shared key functions (draw path = precache) and status accounting.
 #[cfg(test)]
 mod precache_tests;
+// BG-230: cold driver compile time of the PBR main pass per shader feature (measurement, needs a GPU).
+#[cfg(test)]
+mod pipeline_cost_tests;
 // Pipeline warm-up W4b1: the catalog warm-up requests its specimens; the gate waits on them.
 #[cfg(test)]
 mod catalog_warm_tests;

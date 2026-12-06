@@ -63,6 +63,9 @@ mod sun_gate_tests;
 mod quality_tests;
 #[cfg(test)]
 mod moon_scatter_tests;
+// BG-230: Solari's lighting pipelines wait for a ray-traced view (vendored bevy_solari patch).
+#[cfg(all(test, feature = "solari"))]
+mod solari_lazy_tests;
 
 use bevy_app::{App, FixedUpdate, Plugin, PostUpdate, Startup, Update};
 use bevy_asset::{Assets, Handle};
