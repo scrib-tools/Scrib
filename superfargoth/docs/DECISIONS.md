@@ -2227,3 +2227,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-06 (owner): Embark's Kajiya (github.com/EmbarkStudios/kajiya, Rust, Apache-2.0 as listed) is a reference the
   owner likes and an approved code source for graphics work. Not a mandate: whoever does the work judges whether it is
   relevant to the problem at hand. Ported code cites file + commit. Survey: `docs/research/kajiya-survey-2026-12-06.md`.
+- 2026-12-06 (owner): fixes, not only designs, follow the industry standard: a fix first checks the code against its spec and
+  the canonical design, and when the code took a shortcut the spec does not describe, it builds the spec's design instead of
+  patching the shortcut (CONTRIBUTING rule 3; case: the nav ring loading tiles outside the streaming scheduler).
