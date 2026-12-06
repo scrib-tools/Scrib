@@ -289,6 +289,9 @@ mod precache_tests;
 // BG-230: cold driver compile time of the PBR main pass per shader feature (measurement, needs a GPU).
 #[cfg(test)]
 mod pipeline_cost_tests;
+// BG-233: the view pipeline plan's rules, and the render-world system that learns the targets.
+#[cfg(test)]
+mod view_plan_tests;
 // Pipeline warm-up W4b1: the catalog warm-up requests its specimens; the gate waits on them.
 #[cfg(test)]
 pub(crate) mod catalog_warm_tests;

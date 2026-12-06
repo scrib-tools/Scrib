@@ -607,13 +607,19 @@ fn queue_pipelines(
     cache: Res<PipelineCache>,
     mut ids: ResMut<CloudPipelineIds>,
     mut froxel_ids: ResMut<FroxelPipelineIds>,
+    frame: Res<CloudFrame>,
     mut plan: Option<ResMut<bevy_pbr::precache::ViewPipelinePlan>>,
 ) {
     let Some(pipelines) = pipelines else { return };
     // BG-233: the planned camera targets as well as the cloud cameras (a session that starts
-    // indoors exits with them built).
-    let planned: Vec<u32> = plan.as_ref().map(|p| p.views().iter().map(|v| v.msaa_samples).collect()).unwrap_or_default();
-    if froxel_ids.0.is_none() && (!views.is_empty() || !planned.is_empty()) {
+    // indoors exits with them built), while the cloud or fog passes are on; the froxel passes
+    // only while the froxels run.
+    let planned: Vec<u32> = match &plan {
+        Some(p) if frame.planned => p.views().iter().map(|v| v.msaa_samples).collect(),
+        _ => Vec::new(),
+    };
+    let plan_froxels = frame.froxels.is_some() && !planned.is_empty();
+    if froxel_ids.0.is_none() && (!views.is_empty() || plan_froxels) {
         froxel_ids.0 = Some((
             cache.queue_compute_pipeline(pipelines.compute(&pipelines.froxel_inject, &pipelines.froxel_shaders[0], "inject")),
             cache.queue_compute_pipeline(pipelines.compute(&pipelines.froxel_integrate, &pipelines.froxel_shaders[1], "integrate")),
@@ -629,7 +635,7 @@ fn queue_pipelines(
             }
         }
     }
-    if let (Some(plan), Some((inject, integrate)), false) = (plan.as_deref_mut(), froxel_ids.0, planned.is_empty()) {
+    if let (Some(plan), Some((inject, integrate)), false) = (plan.as_deref_mut(), froxel_ids.0, !plan_froxels) {
         plan.note("clouds", inject);
         plan.note("clouds", integrate);
     }

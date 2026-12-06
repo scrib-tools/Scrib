@@ -642,6 +642,9 @@ fn queue_pipelines(
     frame: Res<ShaftsFrame>,
     mut plan: Option<ResMut<bevy_pbr::precache::ViewPipelinePlan>>,
 ) {
+    if let Some(p) = plan.as_deref_mut() {
+        p.set_light_shafts(frame.planned.is_some());
+    }
     let Some(pipelines) = pipelines else { return };
     // BG-233: while the passes are on, the planned camera targets too (a session that starts
     // indoors, with no sun, exits with them built).

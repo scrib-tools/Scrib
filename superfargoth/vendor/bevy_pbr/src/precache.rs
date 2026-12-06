@@ -999,6 +999,7 @@ pub struct ViewPipelinePlan {
     active: bool,
     views: Vec<PlannedView>,
     pipelines: Vec<(&'static str, ViewPipelineId)>,
+    light_shafts: bool,
 }
 
 impl ViewPipelinePlan {
@@ -1010,6 +1011,16 @@ impl ViewPipelinePlan {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.active
+    }
+
+    /// Whether the light shafts are on (the sky's occluded variant is planned only then).
+    pub fn set_light_shafts(&mut self, on: bool) {
+        self.light_shafts = on;
+    }
+
+    #[must_use]
+    pub fn light_shafts(&self) -> bool {
+        self.light_shafts
     }
 
     /// The camera targets to plan for (none while inactive; the last live ones while no camera
