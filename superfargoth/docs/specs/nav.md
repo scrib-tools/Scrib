@@ -223,7 +223,8 @@ The baked tiles are the base layer; the host changes them at runtime, cheapest m
   prefetch, the open-portal anchors), and for `linger_secs` (5 s) the worldspace an anchor just left; XZ distance to
   the tile, now or at the velocity lookahead; hysteresis as cells. Reads (store read + `BakedTile::decode`) run on the
   IO pool, `ai.nav.ring.reads_in_flight` (8) at once; `add_tile` runs on the main thread in the scheduler's activate
-  budget and `remove_tile` in its deactivate budget, shared with the cells' stages of the frame, ×20 in burst mode.
+  budget and `remove_tile` in its deactivate budget, shared with the cells' stages of the frame (cells first, one tile a frame at least), ×20 in burst mode
+  (the read cap is not: cells keep the I/O pool behind a fade).
   Unbaked and empty tiles are held with no main-thread work. A fresh scheduler (new game, loaded save) re-registers
   the product and drops the old tiles. Left: per-class residency on demand (the game keeps only the humanoid class).
   Why: the NV4c scaffold read up to 4 tiles a frame on the main thread; a store read costs 1.27 ms mean, 19.2 ms

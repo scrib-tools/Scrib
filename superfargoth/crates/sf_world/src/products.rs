@@ -13,10 +13,11 @@
 //!   (loading or loaded) while it is within the unload radius; a load in flight is cancelled only
 //!   past the unload radius, so an anchor wobbling across the edge never thrashes.
 //! - **Stages.** Load = fetch (async, the host's task pool; at most
-//!   [`ProductConfig::fetches_in_flight`] at once) then attach on the main thread (the
-//!   scheduler's [`Stage::Activate`] budget); unload = detach ([`Stage::Deactivate`] budget). The
-//!   budgets are shared with the cells' stages of the same frame, and every budget and cap is
-//!   multiplied in burst mode. A fetch that found nothing to attach (`attach = false`) holds the
+//!   [`ProductConfig::fetches_in_flight`] at once, also in burst mode, so cells keep the I/O pool
+//!   behind a fade) then attach on the main thread (the scheduler's [`Stage::Activate`] budget);
+//!   unload = detach ([`Stage::Deactivate`] budget). The budgets are shared with the cells' stages
+//!   of the same frame (cells first; a product still gets one item a frame) and multiplied in
+//!   burst mode. A fetch that found nothing to attach (`attach = false`) holds the
 //!   tile with no main-thread work at either end.
 //! - **Planning** runs when an anchor entered another tile of any grid (now or lookahead), the
 //!   anchors changed (a door prefetch, a ghost, a worldspace), or the config changed; between
@@ -65,7 +66,7 @@ pub struct ProductConfig {
     /// Load and unload radius, meters, from an anchor to a tile's square. An unload radius under
     /// the load radius acts as the load radius.
     pub radii: RingRadii,
-    /// Fetches running at once at most (times the burst factor in burst mode).
+    /// Fetches running at once at most (not scaled in burst mode).
     pub fetches_in_flight: u32,
 }
 
@@ -221,13 +222,13 @@ impl GridProduct {
     }
 
     /// One tick: re-plan when the stamp changed, then start fetches under the cap.
-    pub fn tick(&mut self, anchors: &[ProductAnchor], burst: f64) {
+    pub fn tick(&mut self, anchors: &[ProductAnchor]) {
         let stamp = self.stamp_of(anchors);
         if self.stamp.as_ref() != Some(&stamp) {
             self.stamp = Some(stamp);
             self.plan(anchors);
         }
-        self.start_fetches(burst);
+        self.start_fetches();
     }
 
     /// The fetch of `tile` finished; `attach` says whether it found anything to attach. False for
@@ -243,7 +244,8 @@ impl GridProduct {
     }
 
     /// Runs `work` on the attach ([`Stage::Activate`]) or detach ([`Stage::Deactivate`]) queue while
-    /// `used + this run's cost` is under `limit`. Returns (items, cost).
+    /// `used + this run's cost` is under `limit`, and at least one item: cells run first, so a
+    /// product never starves behind a frame they filled. Returns (items, cost).
     pub fn run_stage(&mut self, stage: Stage, limit: f64, used: f64, work: &mut dyn FnMut(&ProductTile) -> StageStep) -> (u32, f64) {
         let phase = match stage {
             Stage::Activate => TilePhase::Attaching,
@@ -262,7 +264,7 @@ impl GridProduct {
         let queue: Vec<ProductTile> = queue.into_iter().map(|(t, _)| t.clone()).collect();
         let (mut items, mut cost) = (0, 0.0);
         for tile in queue {
-            if used + cost >= limit {
+            if items > 0 && used + cost >= limit {
                 break;
             }
             let step = work(&tile);
@@ -315,10 +317,13 @@ impl GridProduct {
                     continue;
                 }
                 let (p, q) = (local(g, a.pos), local(g, a.pred));
-                let (x0, x1) = (((p.0.min(q.0) - unload) / size).floor() as i32, ((p.0.max(q.0) + unload) / size).floor() as i32);
-                let (z0, z1) = (((p.1.min(q.1) - unload) / size).floor() as i32, ((p.1.max(q.1) + unload) / size).floor() as i32);
-                for x in x0..=x1 {
-                    for z in z0..=z1 {
+                // The square around each point on its own: a teleport's velocity puts the lookahead
+                // kilometres away, and one box spanning both would scan everything between.
+                let both = if p == q { &[p][..] } else { &[p, q][..] };
+                for &c in both {
+                    let (x0, x1) = (((c.0 - unload) / size).floor() as i32, ((c.0 + unload) / size).floor() as i32);
+                    let (z0, z1) = (((c.1 - unload) / size).floor() as i32, ((c.1 + unload) / size).floor() as i32);
+                    for (x, z) in (x0..=x1).flat_map(|x| (z0..=z1).map(move |z| (x, z))) {
                         let d = tile_distance(p, x, z, size).min(tile_distance(q, x, z, size));
                         if d > unload {
                             continue;
@@ -395,14 +400,14 @@ impl GridProduct {
         }
     }
 
-    /// Starts the best queued fetches while fewer than the cap are running.
-    #[allow(clippy::cast_precision_loss)] // counts of a few thousand
-    fn start_fetches(&mut self, burst: f64) {
+    /// Starts the best queued fetches while fewer than the cap are running (never scaled in burst
+    /// mode: the fetches share the host's I/O pool with the cells', which a burst must not slow).
+    fn start_fetches(&mut self) {
         if self.queue.is_empty() {
             return;
         }
-        let cap = f64::from(self.config.fetches_in_flight) * burst;
-        let mut running = self.tiles.values().filter(|s| s.phase == TilePhase::Fetching).count() as f64;
+        let cap = usize::try_from(self.config.fetches_in_flight).unwrap_or(usize::MAX);
+        let mut running = self.tiles.values().filter(|s| s.phase == TilePhase::Fetching).count();
         while running < cap {
             let Some(tile) = self.queue.pop() else { break };
             if let Some(s) = self.tiles.get_mut(&tile)
@@ -410,7 +415,7 @@ impl GridProduct {
             {
                 s.phase = TilePhase::Fetching;
                 self.events.start.push(tile);
-                running += 1.0;
+                running += 1;
             }
         }
     }

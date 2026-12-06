@@ -173,20 +173,33 @@ fn attaches_share_the_frame_budget_and_burst_lifts_it() {
     // Activate budget 0.5 ms; items of 0.2 ms start while the frame's usage is under it: 3.
     let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
     assert_eq!((r.items, r.limit), (3, 0.5));
-    // A second run in the same frame finds the budget spent.
+    // A second run in the same frame finds the budget spent (as after the cells' activations):
+    // one item still runs, so a product never starves.
     let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
-    assert_eq!(r.items, 0);
+    assert_eq!(r.items, 1);
     // The next update is a new frame.
     tick(&mut s, 0.1, &player);
     let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
     assert_eq!(r.items, 3);
-    // Burst mode (behind a fade): budgets and fetch caps x20.
+    // Burst mode (behind a fade): budgets x20; the fetch cap is not scaled (cells keep the I/O pool).
     s.begin_burst();
     let r = s.run_product_stage(P, Stage::Activate, &mut |_| StageStep { cost: 0.2, done: true });
-    assert_eq!((r.items, r.limit), (21 - 6, 10.0));
+    assert_eq!((r.items, r.limit), (21 - 7, 10.0));
     let mut s = scheduler(2, 0.0);
     s.begin_burst();
-    assert_eq!(tick(&mut s, 0.0, &player).start.len(), 21, "cap 2 x 20 covers all 21");
+    assert_eq!(tick(&mut s, 0.0, &player).start.len(), 2);
+}
+
+#[test]
+fn a_teleport_lookahead_scans_two_squares_not_the_way_between() {
+    let mut s = scheduler(1000, 0.0);
+    // A 10 km jump in one frame reads as a huge velocity: the lookahead is ~5 km away.
+    let mut jumper = at("w", 12.0, 4.0, AnchorRole::Gameplay);
+    jumper.velocity = Vec3::new(10_000.0, 0.0, 10_000.0);
+    let e = tick(&mut s, 0.0, &[jumper]);
+    // 21 tiles at each end, nothing between.
+    assert_eq!(e.start.len(), 42);
+    assert!(e.start.iter().all(|t| t.x <= 3 || t.x >= 624));
 }
 
 #[test]

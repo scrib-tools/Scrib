@@ -1068,8 +1068,9 @@ impl Scheduler {
     }
 
     /// Runs product `id`'s attaches ([`Stage::Activate`]) or detaches ([`Stage::Deactivate`]) in
-    /// what is left of that stage's budget this frame, with [`Scheduler::run_stage`]'s rule: an
-    /// item starts only while the frame's usage is under the limit. `work` attaches or detaches one
+    /// what is left of that stage's budget this frame, with [`Scheduler::run_stage`]'s rule (an
+    /// item starts only while the frame's usage is under the limit), except that one item always
+    /// runs, so a frame the cells filled never starves a product. `work` attaches or detaches one
     /// tile and reports its measured cost.
     pub fn run_product_stage(&mut self, id: ProductId, stage: Stage, work: &mut dyn FnMut(&ProductTile) -> StageStep) -> StageReport {
         let burst = if self.burst { self.config.budgets.burst_factor } else { 1.0 };
@@ -1116,9 +1117,8 @@ impl Scheduler {
                 keep_only: a.keep_only,
             })
             .collect();
-        let burst = if self.burst { self.config.budgets.burst_factor } else { 1.0 };
         for p in self.products.values_mut() {
-            p.tick(&anchors, burst);
+            p.tick(&anchors);
         }
     }
 

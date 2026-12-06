@@ -280,10 +280,12 @@ the same scheduler: `Scheduler::ensure_product(id, ProductConfig { radii, fetche
 (by name, so a host sees a fresh scheduler), and each `update` plans it from the same effective anchors as R0
 (gameplay class 0, door prefetch class 1, lingering ghosts keep-only; never visual anchors), XZ distance to the tile
 square at `min(now, lookahead)`, the product's own fixed radii (no `radius_scale`, no preset), the cells' hysteresis.
-Stages: fetch (async, the host's pool, `fetches_in_flight` × burst) → attach in `Stage::Activate`'s budget; unload =
+Stages: fetch (async, the host's pool, `fetches_in_flight`, not scaled in burst: cells keep the pool) → attach in `Stage::Activate`'s budget; unload =
 detach in `Stage::Deactivate`'s; a fetch with nothing to attach holds the tile. The main-thread budgets are per stage
 and per frame (`update` to `update`), shared by cells and products in run order (products run after the streaming
-drive, so cells keep theirs). The host drains `product_events` (fetches to start, loads cancelled, held tiles
+drive, so cells keep theirs; a product still runs one item a frame, so it never starves). A product's scan covers
+the square around the anchor and the one around its lookahead separately (a teleport's velocity never scans the way
+between). The host drains `product_events` (fetches to start, loads cancelled, held tiles
 dropped), reports `product_fetched`, and runs `run_product_stage`. Burst end still waits only for cells.
 Code: `sf_world/src/products.rs`, tests `sf_world/src/tests/products.rs`.
 

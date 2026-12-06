@@ -66,7 +66,7 @@ pub const RING_UNLOAD_M: Def<f32> = def!(float "ai.nav.ring.unload_m" = 320.0)
     .lifetime(Lifetime::Live);
 
 /// `ai.nav.ring.reads_in_flight`: [`NavRingSettings::reads_in_flight`], tile reads (store read and
-/// decode, on the IO pool) running at once; times the burst factor behind a fade. The cells' fetch
+/// decode, on the IO pool) running at once, also behind a fade (cells keep the pool). The cells' fetch
 /// cap is 8 too (streaming.md "Scheduler and budgets"). Bounds the IO pool share and keeps the
 /// nearest-first order current as the player moves; not measured.
 pub const RING_READS_IN_FLIGHT: Def<u32> = def!(count "ai.nav.ring.reads_in_flight" = 8)
@@ -255,7 +255,10 @@ fn stream_tiles(
     let detached = scheduler.run_product_stage(NAV_TILES, Stage::Deactivate, &mut |tile| {
         let t = Instant::now();
         if let Some(key) = layout.tile_key(tile) {
-            backend.remove_tile(&key);
+            // A tile whose add failed was never in the backend: not a drop.
+            if backend.remove_tile(&key) {
+                b.drops += 1;
+            }
             b.ring.forget(&key);
         }
         StageStep { cost: t.elapsed().as_secs_f64() * 1000.0, done: true }
@@ -272,7 +275,6 @@ fn stream_tiles(
         StageStep { cost: t.elapsed().as_secs_f64() * 1000.0, done: true }
     });
     if detached.items + attached.items > 0 {
-        b.drops += u64::from(detached.items);
         b.last_ms = started.elapsed().as_secs_f32() * 1000.0;
         meshes.set_changed();
     }
