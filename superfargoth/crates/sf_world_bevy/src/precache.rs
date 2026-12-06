@@ -32,7 +32,8 @@ use bevy_shader::ShaderCacheError;
 use sf_diag_bevy::DiagCounters;
 
 pub use bevy_pbr::precache::{
-    EntityKeyFlags as SpecimenFlags, PREPASS_VIEW_BITS, PipelinePrecache, PrecacheLimit, PrecacheResolved, PrecacheStats, PrecacheWaiting, Specimen, ViewLooks,
+    EntityKeyFlags as SpecimenFlags, PREPASS_VIEW_BITS, PipelinePrecache, PlannedView, PrecacheLimit, PrecacheResolved, PrecacheStats, PrecacheWaiting, Specimen,
+    ViewLooks, ViewPipelineId, ViewPipelinePlan,
 };
 
 /// Where one specimen (or one pipeline) stands.
@@ -164,6 +165,47 @@ pub fn tag_report(
     (status, pending)
 }
 
+/// Where the view pipelines planned ahead of their views stand (BG-233: the sky, clouds and fog
+/// passes of a look no camera shows yet; `bevy_pbr::precache::ViewPipelinePlan`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ViewPipelineStatus {
+    /// Pipelines planned, every source.
+    pub planned: u32,
+    /// Queued or compiling.
+    pub pending: u32,
+    /// Failed (never finish; logged by the pipeline cache).
+    pub failed: u32,
+    /// Pipelines per source, in the order the sources first noted one.
+    pub sources: Vec<(&'static str, u32)>,
+}
+
+impl ViewPipelineStatus {
+    /// The status of `pipelines` (source, id), rated with `progress`.
+    #[must_use]
+    pub fn of(pipelines: &[(&'static str, ViewPipelineId)], mut progress: impl FnMut(ViewPipelineId) -> Progress) -> Self {
+        let mut out = Self::default();
+        for &(source, id) in pipelines {
+            out.planned += 1;
+            match progress(id) {
+                Progress::Ready => {}
+                Progress::Failed => out.failed += 1,
+                _ => out.pending += 1,
+            }
+            match out.sources.iter_mut().find(|(s, _)| *s == source) {
+                Some((_, n)) => *n += 1,
+                None => out.sources.push((source, 1)),
+            }
+        }
+        out
+    }
+
+    /// `atmosphere 2, clouds 8, ...`.
+    #[must_use]
+    pub fn sources_text(&self) -> String {
+        self.sources.iter().map(|(s, n)| format!("{s} {n}")).collect::<Vec<_>>().join(", ")
+    }
+}
+
 /// The entity-level key bits of an entity with these components (what the draw path would read).
 /// `previous_skin` / `previous_morph`: skinned / morphed (the precache also covers the first frame,
 /// before the previous-frame data exists).
@@ -216,6 +258,10 @@ struct Shared {
     planned: u32,
     /// How many view looks were registered (for the log).
     look_count: usize,
+    /// Plan the view pipelines of every camera target (BG-233), sent to the render world each frame.
+    plan_views: bool,
+    /// The planned view pipelines, as last reported.
+    views: ViewPipelineStatus,
 }
 
 /// The precache, main world (added by [`PrecachePlugin`]). Cheap to clone (shared with the render
@@ -357,6 +403,30 @@ impl Precache {
         self.lock().planned
     }
 
+    /// Plans the view pipelines (sky, clouds, fog volumes: `bevy_pbr::precache::ViewPipelinePlan`)
+    /// for every camera target from now on, whether a camera shows their look yet or not (BG-233).
+    /// The catalog warm-up turns it on when it starts.
+    pub fn plan_view_pipelines(&self) {
+        self.lock().plan_views = true;
+    }
+
+    /// Whether [`Self::plan_view_pipelines`] was called.
+    #[must_use]
+    pub fn plans_view_pipelines(&self) -> bool {
+        self.lock().plan_views
+    }
+
+    /// The planned view pipelines, as the render world last reported them.
+    #[must_use]
+    pub fn view_pipelines(&self) -> ViewPipelineStatus {
+        self.lock().views.clone()
+    }
+
+    /// The render world's report on the planned view pipelines.
+    pub(crate) fn report_views(&self, status: ViewPipelineStatus) {
+        self.lock().views = status;
+    }
+
     /// The limit last set ([`Self::set_limits`]).
     #[must_use]
     pub fn limit(&self) -> Option<PrecacheLimit> {
@@ -431,15 +501,38 @@ impl Plugin for PrecachePlugin {
         render
             .insert_resource(PrecacheLink(precache))
             .init_resource::<PipelinePrecache>()
-            .add_systems(ExtractSchedule, take_requests)
+            .init_resource::<ViewPipelinePlan>()
+            .add_systems(ExtractSchedule, (take_requests, take_view_plan))
             .add_systems(
                 Render,
                 (
                     // After the main and shadow draw specialisers (it sees this frame's draws).
                     bevy_pbr::precache::precache_specimens_systems(),
-                    report_status.in_set(RenderSystems::Cleanup),
+                    // The view pipeline sources queue in `Queue` or later and read the targets a
+                    // frame late at worst.
+                    bevy_pbr::precache::plan_view_targets.in_set(RenderSystems::Queue),
+                    (report_views, report_status).in_set(RenderSystems::Cleanup),
                 ),
             );
+    }
+}
+
+/// Turns the render world's view pipeline plan on once the main world asked (BG-233).
+fn take_view_plan(link: Res<PrecacheLink>, mut plan: ResMut<ViewPipelinePlan>) {
+    sync_view_plan(&link.0, &mut plan);
+}
+
+/// [`take_view_plan`] without the system (tests play the render world with it).
+pub(crate) fn sync_view_plan(link: &Precache, plan: &mut ViewPipelinePlan) {
+    if !plan.is_active() && link.plans_view_pipelines() {
+        plan.set_active(true);
+    }
+}
+
+/// The planned view pipelines' status back to the main world (BG-233).
+fn report_views(link: Res<PrecacheLink>, plan: Res<ViewPipelinePlan>, cache: Res<PipelineCache>) {
+    if plan.is_active() {
+        link.0.report_views(ViewPipelineStatus::of(plan.pipelines(), |id| pipeline_progress(id.state(&cache))));
     }
 }
 

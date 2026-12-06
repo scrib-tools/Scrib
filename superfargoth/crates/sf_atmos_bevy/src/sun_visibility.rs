@@ -187,6 +187,8 @@ pub(crate) fn build(app: &mut App) {
 struct SunVisFrame {
     settings: Option<SunVisibility>,
     sun: Option<Vec3>,
+    /// The pass is on (sun or not): its pipelines are planned for the catalog's views (BG-233).
+    enabled: bool,
 }
 
 /// A render-world camera that gets the sun-visibility pass (while [`SunVisibility::enabled`], with
@@ -450,7 +452,7 @@ pub(crate) fn extract(
 ) {
     let on = settings.enabled && sun.0.is_some();
     let shafts_on = shafts.as_ref().is_some_and(|s| s.enabled) && sun.0.is_some();
-    commands.insert_resource(SunVisFrame { settings: on.then_some(**settings), sun: sun.0 });
+    commands.insert_resource(SunVisFrame { settings: on.then_some(**settings), sun: sun.0, enabled: settings.enabled });
     for (entity, atmosphere) in &cameras {
         let mut e = commands.entity(entity);
         if on && atmosphere {
@@ -467,12 +469,29 @@ pub(crate) fn extract(
     }
 }
 
-fn queue_pipelines(views: Query<&Msaa, With<SunVisCamera>>, pipelines: Option<Res<SunVisPipelines>>, cache: Res<PipelineCache>, mut ids: ResMut<SunVisPipelineIds>) {
+fn queue_pipelines(
+    views: Query<&Msaa, With<SunVisCamera>>,
+    pipelines: Option<Res<SunVisPipelines>>,
+    cache: Res<PipelineCache>,
+    mut ids: ResMut<SunVisPipelineIds>,
+    frame: Res<SunVisFrame>,
+    mut plan: Option<ResMut<bevy_pbr::precache::ViewPipelinePlan>>,
+) {
     let Some(pipelines) = pipelines else { return };
-    for msaa in &views {
-        let samples = msaa.samples();
+    // BG-233: while the pass is on, the planned camera targets too (a session that starts indoors,
+    // with no sun, exits with them built).
+    let planned: Vec<u32> = match &plan {
+        Some(p) if frame.enabled => p.views().iter().map(|v| v.msaa_samples).collect(),
+        _ => Vec::new(),
+    };
+    for samples in views.iter().map(Msaa::samples).chain(planned.iter().copied()) {
         for pipe in [Pipe::March(samples), Pipe::Resolve(samples)] {
-            ids.0.entry(pipe).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pipe)));
+            let id = *ids.0.entry(pipe).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pipe)));
+            if planned.contains(&samples)
+                && let Some(plan) = plan.as_deref_mut()
+            {
+                plan.note("sun_visibility", id);
+            }
         }
     }
 }

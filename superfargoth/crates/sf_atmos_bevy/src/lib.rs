@@ -387,6 +387,8 @@ struct Drift(FogDrift);
 #[allow(clippy::struct_excessive_bools, reason = "independent per-frame switches")]
 pub(crate) struct CloudFrame {
     pub active: bool,
+    /// The cloud or fog passes are on (their pipelines are planned for the camera targets, BG-233).
+    pub planned: bool,
     /// The clouds draw (`active` may hold for the fog alone).
     pub clouds: bool,
     pub glows: [Vec4; GLOWS],
@@ -700,6 +702,7 @@ fn drive(
         curl: noise2_state.images().filter(|_| noise_v2).map(|i| i.curl.clone()),
         field: noise2_state.images().filter(|_| noise_v2).map(|i| i.field.clone()),
         active,
+        planned: clouds.enabled || fog_on,
         clouds: clouds.enabled,
         fog: fog_on.then_some(fog.settings),
         fog_bank_edges: bank_edges.0,

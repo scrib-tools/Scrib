@@ -66,6 +66,28 @@ fn a_new_reveal_cuts_the_open_window() {
     assert_eq!(w.frame(3.0, &sample(15, 0, 10, 0)).pipelines, 2, "the new window counts from its reveal");
 }
 
+/// BG-233: a cover (the next door hold reaching black) ends the open window: the frames under it
+/// (the exit's compiles and the draws they skip, at black) are not charged to the last reveal.
+#[test]
+fn a_cover_ends_the_open_window_and_its_frames_are_not_late() {
+    let mut w = AfterReveal::default();
+    assert!(w.cover(0.0).is_none(), "no window open");
+    w.reveal(0.0, "loading", "census office");
+    w.frame(0.5, &sample(10, 0, 10, 0));
+    // The fade-out is still shown: what it skips counts.
+    w.frame(1.0, &sample(10, 2, 10, 0));
+    let cut = w.cover(1.2).expect("cut short");
+    assert_eq!((cut.kind, cut.pipelines, cut.skipped, cut.skipped_frames), ("loading", 0, 2, 1));
+    assert!((cut.secs - 1.2).abs() < 1e-9);
+    // Under the cover: 38 new pipelines and 4123 skipped draws count nowhere.
+    let f = w.frame(1.5, &sample(48, 4123, 4200, 0));
+    assert_eq!((f.pipelines, f.skipped, f.closed), (0, 0, None));
+    assert!(!w.is_open());
+    // The next reveal counts from its own start (the created baseline followed the cover's frames).
+    w.reveal(5.0, "door", "Seyda Neen");
+    assert_eq!(w.frame(5.1, &sample(49, 0, 10, 0)).pipelines, 1);
+}
+
 #[test]
 fn reveal_line_names_terms_caps_and_gpu_state() {
     let r = Reveal {

@@ -19,8 +19,9 @@
 //! - Builtins: `terrain`, `water`, `precipitation` take their systems' own live entities (mesh and
 //!   material as those systems built them, flags from the entity); before one exists (the terrain
 //!   in an interior, no sea yet) it is `NotYet` and retried on later reveals (a door hold). `sky`
-//!   is skipped: Bevy's `Atmosphere` and the night sky are view pipelines, not mesh materials,
-//!   created at view setup and already held by the gate's `waiting_pipelines()` term.
+//!   is covered by the framework's view pipeline plan (BG-233): Bevy's atmosphere, the night sky,
+//!   the clouds, froxel fog and sun visibility are view pipelines, not mesh materials; the catalog
+//!   warm-up plans them for the camera's target in every look, so a start indoors precompiles them.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -49,9 +50,7 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, vfs: Arc<sf_vfs
             .register("terrain", live::<sf_terrain_bevy::TerrainMaterial>)
             .register("water", live::<mw_environment_bevy::water::WaterMaterial>)
             .register("precipitation", live::<sf_weather_bevy::sf_precip_bevy::PrecipMaterial>)
-            .register("sky", |_| {
-                BuiltinOutcome::Skip("not a mesh material (Atmosphere and night-sky view pipelines: the gate's waiting_pipelines term)".to_owned())
-            });
+            .register("sky", |_| BuiltinOutcome::Covered("view pipelines (atmosphere, night sky, clouds, fog): planned by the precache's view pipeline plan".to_owned()));
     }
     app.add_systems(Startup, register_view_looks);
     app.add_systems(OnEnter(AppPhase::Loading), move |warmup: Option<ResMut<CatalogWarmup>>| {

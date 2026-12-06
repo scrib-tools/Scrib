@@ -628,6 +628,67 @@ fn worldspaces_get_layer_pairs_and_a_traveling_camera_never_carries_a_shadow_lay
     assert_eq!(app.world().get::<RenderLayers>(camera), Some(&RenderLayers::from_layers(&[0, 1])));
 }
 
+/// BG-233: a door changes what decides the camera's look (the active worldspace, which the game's
+/// look follows, and the camera's layers) only in a frame the fade reports fully black, never while
+/// it fades out; the hold that follows writes one `RevealCover`, so the last reveal's after-reveal
+/// window ends there (the exit's compiles at black are not charged to the interior).
+#[test]
+fn a_door_changes_the_look_only_once_the_fade_is_black() {
+    use bevy::camera::visibility::RenderLayers;
+    use sf_diag_bevy::RevealCover;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = streaming_app(dir.path());
+    app.add_message::<RevealCover>();
+    {
+        let mut fade = app.world_mut().resource_mut::<FadeTransition>();
+        fade.fade_secs = 0.05;
+        fade.max_hold_secs = 0.05;
+    }
+    let inside = WorldspaceId::new("inside");
+    let interior = WorldspaceRegistry::ensure_in(app.world_mut(), &inside);
+    let outside = WorldspaceRegistry::ensure_in(app.world_mut(), &ws());
+    app.world_mut().resource_mut::<ActiveWorldspace>().0 = Some(inside.clone());
+    let (cell, transform) = to_grid(WorldPos::ORIGIN);
+    let camera = app.world_mut().spawn((Camera::default(), interior.layers().camera(), cell, transform, ChildOf(interior.root))).id();
+    app.update();
+    let to = Location::new(ws(), WorldPos::from_f64(DVec3::new(2.0, 1.0, 0.0)));
+    app.world_mut().write_message(StartTravel { traveler: camera, to, rotation: Quat::IDENTITY, reload: false });
+
+    // Per frame: the overlay's alpha, the active worldspace, the camera's layers, covers written.
+    let mut frames: Vec<(f32, Option<WorldspaceId>, RenderLayers, usize)> = Vec::new();
+    for _ in 0..4000 {
+        app.update();
+        let world = app.world_mut();
+        let alpha = world.resource::<FadeTransition>().alpha();
+        let active = world.resource::<ActiveWorldspace>().0.clone();
+        let layers = world.get::<RenderLayers>(camera).cloned().unwrap_or_default();
+        let covers = world.resource_mut::<Messages<RevealCover>>().drain().count();
+        frames.push((alpha, active, layers, covers));
+        if !world.resource::<FadeTransition>().is_active() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!app.world().resource::<FadeTransition>().is_active(), "the travel ended");
+    let fading_out = frames.iter().take_while(|f| f.1.as_ref() == Some(&inside)).filter(|f| f.0 > 0.0 && f.0 < 1.0).count();
+    assert!(fading_out > 0, "a real fade-out ran first: {:?}", frames.iter().map(|f| f.0).collect::<Vec<_>>());
+    let flip = frames.iter().position(|f| f.1.as_ref() == Some(&ws())).expect("arrived");
+    for (i, (alpha, active, layers, _)) in frames.iter().enumerate() {
+        let outdoors = active.as_ref() == Some(&ws()) || *layers == outside.layers().camera();
+        assert!(!outdoors || i >= flip, "frame {i}: the camera shows the exterior before the cut");
+        if i < flip {
+            assert_eq!(*layers, interior.layers().camera(), "frame {i}: still the interior's layers");
+        }
+        if (flip..flip + 2).contains(&i) {
+            assert!((alpha - 1.0).abs() < f32::EPSILON, "frame {i}: the look changes under full black, alpha {alpha}");
+        }
+    }
+    assert_eq!(frames[flip].2, outside.layers().camera(), "layers and worldspace change in the same frame");
+    let covers: Vec<usize> = frames.iter().enumerate().filter(|f| f.1.3 > 0).map(|f| f.0).collect();
+    assert_eq!(covers.len(), 1, "one cover for the hold: {covers:?}");
+    assert!(covers[0] >= flip && frames[covers[0]].0 >= 1.0, "the cover starts at black, after the cut");
+}
+
 /// Meshes spawned later under a `SubtreeRange` root (a runtime-imported
 /// model's scene) get the placement's range, pushed out by their offset.
 #[test]

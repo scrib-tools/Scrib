@@ -309,11 +309,20 @@ fn queue_pipelines(
     pipeline: Option<Res<NightPipeline>>,
     cache: Res<PipelineCache>,
     mut ids: ResMut<NightPipelineIds>,
+    plan: Option<ResMut<bevy_pbr::precache::ViewPipelinePlan>>,
 ) {
     let Some(pipeline) = pipeline else { return };
     for (msaa, target) in &views {
         let key = (msaa.samples(), target.main_texture_format());
         ids.0.entry(key).or_insert_with(|| cache.queue_render_pipeline(pipeline.descriptor(key.0, key.1)));
+    }
+    // BG-233: the planned camera targets too (a session that starts indoors exits with them built).
+    if let Some(mut plan) = plan {
+        let planned: Vec<_> = plan.views().iter().map(|v| (v.msaa_samples, v.main_texture_format)).collect();
+        for key in planned {
+            let id = *ids.0.entry(key).or_insert_with(|| cache.queue_render_pipeline(pipeline.descriptor(key.0, key.1)));
+            plan.note("night_sky", id);
+        }
     }
 }
 
