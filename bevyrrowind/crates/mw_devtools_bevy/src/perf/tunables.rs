@@ -35,6 +35,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
     ("mw_assets", mw_assets::TUNABLES),
     ("sf_character_bevy", sf_character_bevy::TUNABLES),
+    ("sf_app_bevy::executors", sf_app_bevy::executors::TUNABLES),
     ("sf_world", sf_world::TUNABLES),
     ("sf_physics", sf_physics_bevy::sf_physics::TUNABLES),
     ("sf_water_bevy", mw_environment_bevy::water::WATER_TUNABLES),
