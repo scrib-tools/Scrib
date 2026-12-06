@@ -161,6 +161,9 @@ pub struct ExteriorOptions {
     pub start_in_main_menu: bool,
     /// `Morrowind.ini` `[Movies]` names: the menu backdrop video (and later the intro videos).
     pub movies: crate::main_menu::MenuMovies,
+    /// `Morrowind.ini` `[Weather]` day ([`crate::ai_ambient::day_cycle`]): when torches and street lamps light
+    /// (BG-83).
+    pub day_cycle: mw_actors::held::DayCycle,
 }
 
 #[derive(Resource)]
@@ -244,6 +247,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     );
     let perf = options.perf;
     let bench = perf.bench.is_some();
+    // BG-83: the ini's day for the torches (`held`) and the free time's night (`ai_ambient`), both added below.
+    app.insert_resource(mw_actors_bevy::held::HeldDayCycle(options.day_cycle));
     mw_actors_bevy::actors::add_world(&mut app, options.actors.clone(), perf.off.has(Part::Actors), &vfs, &options.store, &manifest, options.cloth);
     // MQ21: a changed clip slot manifest or library clip re-bakes animation in play (dev builds).
     if let (Some(db), Some(setup), false) = (options.actors.clone(), options.anim_hot.clone(), perf.off.has(Part::Actors)) {

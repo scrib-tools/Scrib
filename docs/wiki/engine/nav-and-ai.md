@@ -90,7 +90,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   lane) is not in the game yet, so only NPC routes see it.
 - **Free time: storms** (AI27, `superfargoth/docs/specs/ai-freetime.md`): `mw_exterior_bevy/src/ai_ambient.rs` inserts
   `AiAmbient` (shelterers and public interiors from `mw_ai::AmbientIndex`) and each fixed tick reads storm / rain as the
-  storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6. When the storm or rain key comes on,
+  storm and rain presets' blend shares (hysteresis 0.5/0.3, 0.6/0.4) and night 19-6 (vanilla; the held torches' hour from
+  `Morrowind.ini` `[Weather]`, `HeldDayCycle`, BG-83). When the storm or rain key comes on,
   a wandering commoner outdoors gets an `Ambient` `GoTo` + `StayNear` to the nearest public interior within 60 s
   (`mw_walkers_bevy/src/ambient.rs`), else to the nearest covered spot within 20 m (upward rays, tiers 1-2, from the
   sight ray budget); guards, essential and scripted NPCs stay out. Each leaves at its own minute up to 10 game min after

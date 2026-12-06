@@ -4,8 +4,9 @@
 //!
 //! - **At load** ([`add`], with the walkers): `mw_ai::AmbientIndex::build` over the record db gives
 //!   the shelterers and the public interiors; `sf_ai_bevy::AiAmbient` gets
-//!   `MorrowindAmbientRules` with the held torches' night ([`night_edges`] of `DayCycle::default()`:
-//!   dusk 19, dawn 6 in vanilla, `mw_actors::held::exterior_dark`), so lamps and torches light at
+//!   `MorrowindAmbientRules` with the held torches' night ([`night_edges`] of the app's
+//!   `mw_actors_bevy::held::HeldDayCycle`, [`day_cycle`] of `Morrowind.ini` `[Weather]`: dusk 19, dawn 6
+//!   in vanilla, `mw_actors::held::exterior_dark`; BG-83), so lamps and torches light at
 //!   the same hour, on the content's calendar (the one the sky uses); the walkers get
 //!   `mw_walkers_bevy::ambient::AmbientShelters`. The towns' lamp rounds (`AI27f`,
 //!   `mw_ai::lamp_rounds` over `ai/lamp_rounds.ron` read through the VFS, so a mod's file replaces the shipped
@@ -32,6 +33,7 @@
 
 use bevy::prelude::*;
 use mw_actors::held::DayCycle;
+use mw_actors_bevy::held::HeldDayCycle;
 use std::sync::Arc;
 
 use mw_ai::{AmbientIndex, LampRoundsData, MorrowindAmbientRules};
@@ -53,6 +55,13 @@ use sf_weather_bevy::{WeatherRecords, WeatherSite, WorldWeather};
 pub const STORM: [WeatherType; 3] = [WeatherType::Ashstorm, WeatherType::Blight, WeatherType::Blizzard];
 /// The presets whose share is the rain strength.
 pub const RAIN: [WeatherType; 2] = [WeatherType::Rain, WeatherType::Thunderstorm];
+
+/// The held torches' day cycle from the ini's day corners (`mw_weather::ambient::day_times`):
+/// sunrise at `Sunrise Time`, night at `Sunset Time` + `Sunset Duration`.
+#[must_use]
+pub fn day_cycle(times: mw_weather::ambient::DayTimes) -> DayCycle {
+    DayCycle { sunrise: times.night_end, night_start: times.night_start }
+}
 
 /// The held torches' night as the free time's night edges: dark from an hour before night starts
 /// to sunrise (`exterior_dark`).
@@ -159,6 +168,8 @@ pub struct AmbientBuild {
     pub cal: CalendarView,
     /// Street lamps dark by day (`mw.rules.ai.lamps_dark_by_day`, `AI27g`).
     pub dark_by_day: bool,
+    /// The held torches' day cycle (`HeldDayCycle`): the night edges.
+    pub cycle: DayCycle,
 }
 
 impl AmbientBuild {
@@ -166,7 +177,7 @@ impl AmbientBuild {
     #[must_use]
     pub fn ambient(&self) -> AiAmbient {
         let rules = self.rounds.iter().chain(&self.placed_rounds).cloned().fold(
-            MorrowindAmbientRules::new(night_edges(DayCycle::default()), self.shelterers.clone()).with_dark_by_day(self.dark_by_day),
+            MorrowindAmbientRules::new(night_edges(self.cycle), self.shelterers.clone()).with_dark_by_day(self.dark_by_day),
             |rules, (lighter, lamps)| rules.with_round(lighter, lamps),
         );
         AiAmbient::new(rules, self.cal.clone())
@@ -273,6 +284,7 @@ pub fn sync_dark_by_day(mut commands: Commands, switch: Res<DarkByDaySwitch>, tu
 
 /// [`AiAmbient`] and the walkers' [`AmbientShelters`] from `db` (module docs), [`read_ambient`] and
 /// [`reload_lamp_rounds`]. `vfs`: where the lamp rounds file is read (`None`: the embedded copy).
+/// The night edges are the app's `HeldDayCycle` at this call (absent: vanilla).
 pub fn add(app: &mut App, db: &RecordDb, vfs: Option<&Vfs>) {
     let index = AmbientIndex::build(db);
     let cal = match ai_calendar(db) {
@@ -294,7 +306,8 @@ pub fn add(app: &mut App, db: &RecordDb, vfs: Option<&Vfs>) {
     });
     let switch = app.add_tunable(&LAMPS_DARK_BY_DAY).id();
     let dark_by_day = app.world().resource::<Tunables>().read(switch);
-    let build = AmbientBuild { shelterers: index.shelterers, rounds: town_rounds(&data, db), placed_rounds: Vec::new(), cal, dark_by_day };
+    let cycle = app.world().get_resource::<HeldDayCycle>().copied().unwrap_or_default().0;
+    let build = AmbientBuild { shelterers: index.shelterers, rounds: town_rounds(&data, db), placed_rounds: Vec::new(), cal, dark_by_day, cycle };
     app.add_message::<DataChanged>().add_message::<RecordsChanged>();
     app.insert_resource(build.ambient())
         .insert_resource(build)

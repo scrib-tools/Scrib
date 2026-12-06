@@ -2,8 +2,8 @@
 //! (actors-adapter.md "Held items as built"; character.md "Held items").
 //!
 //! - **Torches when dark.** Actors re-ask `mw_actors` for their held items
-//!   when darkness changes (`held::exterior_dark` on the sky clock: 19:00 to
-//!   6:00), and when they spawn in the dark: `CharacterState::held` then
+//!   when darkness changes (`held::exterior_dark` on the sky clock and
+//!   [`HeldDayCycle`], the ini's day: 19:00 to 6:00 in vanilla), and when they spawn in the dark: `CharacterState::held` then
 //!   names the torch, and the framework swaps only the props.
 //! - **Torch lights.** A prop's `HeldLightSlot` gets the `LIGH` record's
 //!   point light: the placed lights' calibration (`LightCalibration`) and
@@ -140,9 +140,15 @@ struct SelfLitMaterials(std::collections::HashMap<AssetId<StandardMaterial>, Han
 #[derive(Resource, Clone)]
 struct HeldRules(Arc<MwCharacters>);
 
+/// The day cycle the dark rule reads (BG-83): the host inserts the content's (`Morrowind.ini`
+/// `[Weather]`) before [`add`]; without one, vanilla's.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeldDayCycle(pub DayCycle);
+
 pub fn add(app: &mut App, content: Arc<MwCharacters>) {
     app.insert_resource(HeldRules(content))
         .init_resource::<HeldDarkness>()
+        .init_resource::<HeldDayCycle>()
         .init_resource::<HeldLightBudget>()
         .init_resource::<HeldLightTuning>()
         .init_resource::<SelfLitMaterials>()
@@ -203,11 +209,11 @@ fn self_light_props(
     }
 }
 
-/// Dark by the sky clock (exterior rule; interiors' ambient rule needs the
+/// Dark by the sky clock and `cycle` (exterior rule; interiors' ambient rule needs the
 /// actor's cell: follow-up).
-fn clock_dark(time: Option<&sf_sky_bevy::GameClock>, config: Option<&sf_sky_bevy::SkyConfig>) -> bool {
+fn clock_dark(time: Option<&sf_sky_bevy::GameClock>, config: Option<&sf_sky_bevy::SkyConfig>, cycle: DayCycle) -> bool {
     match (time, config) {
-        (Some(t), Some(c)) => exterior_dark(c.sky_clock(t).hour(&c.0.calendar), DayCycle::default()),
+        (Some(t), Some(c)) => exterior_dark(c.sky_clock(t).hour(&c.0.calendar), cycle),
         _ => false,
     }
 }
@@ -224,11 +230,12 @@ fn held_override(rules: &MwCharacters, kind: &str, id: &sf_records::RecordId, da
 fn carry_lights_when_dark(
     rules: Res<HeldRules>,
     mut darkness: ResMut<HeldDarkness>,
+    cycle: Res<HeldDayCycle>,
     time: Option<Res<sf_sky_bevy::GameClock>>,
     config: Option<Res<sf_sky_bevy::SkyConfig>>,
     mut characters: Query<(&mut Character, Option<Ref<EquippedHeld>>)>,
 ) {
-    let dark = darkness.forced.unwrap_or_else(|| clock_dark(time.as_deref(), config.as_deref()));
+    let dark = darkness.forced.unwrap_or_else(|| clock_dark(time.as_deref(), config.as_deref(), cycle.0));
     let changed = darkness.applied != Some(dark);
     if changed {
         darkness.applied = Some(dark);
@@ -479,10 +486,37 @@ mod tests {
         let at = |hour: f64| {
             let mut t = sf_sky_bevy::GameClock::default();
             t.set_hour(hour, config.day_ms());
-            clock_dark(Some(&t), Some(&config))
+            clock_dark(Some(&t), Some(&config), DayCycle::default())
         };
         assert!(at(21.0) && at(3.0), "torches at night");
         assert!(!at(12.0) && !at(18.5), "none by day or at dusk before 19:00");
-        assert!(!clock_dark(None, None), "no clock: day");
+        assert!(!clock_dark(None, None, DayCycle::default()), "no clock: day");
+    }
+
+    /// BG-83: the dark rule reads [`HeldDayCycle`], so an ini's later night moves the torch hour.
+    #[test]
+    fn torches_follow_the_day_cycle_resource() {
+        use bevy_ecs::system::RunSystemOnce;
+        let dir = std::env::temp_dir().join(format!("mw_actors_bevy_held_cycle_{}", std::process::id()));
+        let store = sf_bake::Store::open(&dir).expect("temp store");
+        let db = Arc::new(RecordDb::new());
+        let content = Arc::new(MwCharacters::new(db, Arc::new(sf_vfs::Vfs::builder().build()), store, sf_bake::Manifest::default(), mw_physics::ClothMode::default()));
+        let config = sf_sky_bevy::SkyConfig::default();
+        let mut clock = sf_sky_bevy::GameClock::default();
+        clock.set_hour(21.5, config.day_ms());
+        let applied = |cycle: Option<DayCycle>| {
+            let mut world = World::new();
+            world.insert_resource(HeldRules(Arc::clone(&content)));
+            world.init_resource::<HeldDarkness>();
+            world.insert_resource(HeldDayCycle(cycle.unwrap_or_default()));
+            world.insert_resource(clock);
+            world.insert_resource(config.clone());
+            world.run_system_once(carry_lights_when_dark).expect("runs");
+            world.resource::<HeldDarkness>().applied
+        };
+        assert_eq!(applied(None), Some(true), "vanilla: dark from 19:00");
+        // `Sunset Time=21`, `Sunset Duration=2`: night at 23, dark from 22.
+        assert_eq!(applied(Some(DayCycle { sunrise: 6.0, night_start: 23.0 })), Some(false), "a later night: no torch at 21:30");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

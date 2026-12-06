@@ -234,7 +234,9 @@ pub fn equipped<'a>(db: &'a RecordDb, items: &[&str]) -> Loadout<'a> {
     Loadout { weapon, ammo: None, carried_left: shield.map(CarriedLeft::Shield) }
 }
 
-/// Day cycle hours from `Morrowind.ini` `[Weather]`.
+/// Day cycle hours from `Morrowind.ini` `[Weather]`: the game builds it from
+/// `mw_weather::ambient::day_times` over the install's ini (`mw_exterior_bevy::ai_ambient::day_cycle`),
+/// the same corners the sky's tints use; [`Default`] is vanilla.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DayCycle {
     /// `Sunrise Time`.

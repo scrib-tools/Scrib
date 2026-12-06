@@ -64,9 +64,11 @@ below `ai.ambient.storm_off`; `rain` the same with `rain_on` / `rain_off`; `nigh
   1, `lib.rs` 397-430), so a threshold on it would rank plain snow next to a downpour. A blend share is 0..1, INI-free,
   and turns on half-way through the transition (`storm_on` 0.5). Plain snow and the clear-sky presets count as neither.
 - **Night edges: the held torches' night.** `mw_actors::held::exterior_dark` (`held.rs` 255): dark from
-  `DayCycle::night_start - 1` to `sunrise`, so `dusk_h` = 19, `dawn_h` = 6 in vanilla. `DayCycle` is only ever
-  `DayCycle::default()` today (`mw_actors_bevy/src/held.rs` 210; no `Morrowind.ini` reader yet, despite its doc): AI27d
-  takes the same value, so torches and lamps light at the same hour and a later INI reader moves both.
+  `DayCycle::night_start - 1` to `sunrise`, so `dusk_h` = 19, `dawn_h` = 6 in vanilla. `DayCycle` comes from
+  `Morrowind.ini` `[Weather]` (BG-83, 2026-12-06): the app reads the day corners the sky's tints use
+  (`mw_weather::ambient::day_times`: `Sunrise Time`, `Sunset Time` + `Sunset Duration`, vanilla per missing key) into
+  `mw_actors_bevy::held::HeldDayCycle`, which the torch rule and AI27d's night edges both read
+  (`mw_exterior_bevy::ai_ambient::day_cycle`), so torches and lamps light at the same hour and a modded day moves both.
 - **One key set per exterior worldspace, from the player's weather site.** Morrowind simulates only the player's region
   (OpenMW the same). Gap, logged: an actor in another region at tier 0 gets the player's weather. Indoors the
   `WeatherSite` is empty and `CurrentWeather` keeps the last frame (`sf_weather_bevy/src/lib.rs` 88-108), so the writer

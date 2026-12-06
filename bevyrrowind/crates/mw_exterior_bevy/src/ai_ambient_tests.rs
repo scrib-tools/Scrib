@@ -248,3 +248,34 @@ fn the_dark_by_day_switch_is_on_by_default_and_an_override_rebuilds_the_rules() 
     app.update();
     assert!(dark(&app), "and back on");
 }
+
+/// BG-83: a modded `Morrowind.ini` day (`Sunrise Time=5`, `Sunset Time=21`) reaches the free time's night
+/// edges through the app's `HeldDayCycle` (the torches' rule reads the same resource), and a rebuild of the
+/// rules (`AmbientBuild::ambient`) keeps it; without the resource, vanilla's.
+#[test]
+fn the_ini_day_cycle_moves_the_lamp_and_torch_night() {
+    use mw_actors_bevy::held::HeldDayCycle;
+    let ini = mw_install::MorrowindIni::parse(b"[Weather]\nSunrise Time=5\nSunset Time=21\n");
+    let cycle = super::day_cycle(mw_weather::ambient::day_times(Some(&ini)));
+    assert_eq!(cycle, DayCycle { sunrise: 5.0, night_start: 23.0 });
+    assert_eq!(super::day_cycle(mw_weather::ambient::day_times(None)), DayCycle::default(), "no ini: vanilla");
+
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let night = |app: &App| {
+        let n = app.world().resource::<AiAmbient>().rules().night();
+        (n.dusk_h, n.dawn_h)
+    };
+    let mut vanilla = App::new();
+    super::add(&mut vanilla, &db, None);
+    assert_eq!(night(&vanilla), (19.0, 6.0), "no day cycle: vanilla");
+
+    let mut app = App::new();
+    app.insert_resource(HeldDayCycle(cycle));
+    super::add(&mut app, &db, None);
+    assert_eq!(night(&app), (22.0, 5.0), "the ini's night, an hour early as the torches'");
+    assert!(!mw_actors::held::exterior_dark(21.5, cycle) && mw_actors::held::exterior_dark(22.5, cycle), "torches: same hour");
+    let build = app.world().resource::<super::AmbientBuild>().clone();
+    app.insert_resource(build.ambient());
+    assert_eq!(night(&app), (22.0, 5.0), "a rebuild keeps it");
+}

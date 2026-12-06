@@ -198,6 +198,13 @@ impl Setting {
     }
 }
 
+/// The day's corners from `ini`'s `[Weather]` (`None`, or a key missing or unparsable: vanilla 6, 8,
+/// 18, 20), the ones the sky's tints are baked with: the game's other clock rules (held torches, the
+/// free time's night) read them from here (BG-83).
+pub fn day_times(ini: Option<&mw_install::MorrowindIni>) -> DayTimes {
+    day_times_for(&mut WeatherIni::new(ini), Setting::Ambient).0
+}
+
 /// `[Weather]` day corners and `setting`'s fades (vanilla where absent).
 pub(crate) fn day_times_for(w: &mut WeatherIni<'_>, setting: Setting) -> (DayTimes, Fades) {
     let mut get = |key: &str, vanilla: f32| w.f32("Weather", key).unwrap_or(vanilla);
@@ -318,6 +325,14 @@ mod tests {
         let (times, fades) = vanilla_times();
         assert_eq!(times, DayTimes { night_end: 6.0, day_start: 8.0, day_end: 18.0, night_start: 20.0 });
         assert_eq!(fades, Fades { pre_sunrise: 0.5, post_sunrise: 2.0, pre_sunset: 1.0, post_sunset: 1.25 });
+    }
+
+    #[test]
+    fn day_times_read_a_modded_ini_and_fall_back_per_key() {
+        assert_eq!(super::day_times(None), vanilla_times().0);
+        let ini = MorrowindIni::parse(b"[Weather]\nSunrise Time=5\nSunset Time=21\nSunset Duration=oops\n");
+        let t = super::day_times(Some(&ini));
+        assert_eq!(t, DayTimes { night_end: 5.0, day_start: 7.0, day_end: 21.0, night_start: 23.0 }, "unparsable duration: vanilla 2");
     }
 
     #[test]
