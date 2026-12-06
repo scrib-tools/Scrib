@@ -83,8 +83,9 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (144)
+### Awaiting owner (145)
 
+WA-25 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics drawn on half their planes a frame (U5-P): `scene wa-caustics`, docks at noon, from above then 1 m under; live toggle Ctrl+F3 Water "Caustics: every plane every frame" (2026-12-06)
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)
 UI-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Inventory: icons at once, equip/take off by click, equipped frame, F draws the equipped dagger; `view "Seyda Neen" --open-ui inventory` (2026-11-29)
 PH-18 | awaiting owner | [physics](visual-checks/physics.md) | objects bump into the player (player capsule, slice 11), props stay still on room entry (slice 12), carry vs own capsule; Census Office, player mode (2026-11-29)

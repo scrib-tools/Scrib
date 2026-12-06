@@ -67,9 +67,12 @@ fn fragment(in: VelocityVarying) -> @location(0) vec4<f32> {
         discard;
     }
     // Only where the water is the nearest surface (it wrote this depth in the transparent pass;
-    // a relative tolerance absorbs the jitter between the two draws).
+    // a relative tolerance absorbs the jitter between the two draws). The redraw's own depth unbiased
+    // (`clip_now`, not `position`: the hardware depth test's bias, `water.velocity.depth_test`, may
+    // reach `position.z`), so this test decides the same on both arms.
     let scene = textureLoad(scene_depth, vec2<i32>(in.position.xy), 0);
-    if scene > in.position.z * 1.02 + 1e-7 {
+    let depth = in.clip_now.z / in.clip_now.w;
+    if scene > depth * 1.02 + 1e-7 {
         discard;
     }
     let now = in.clip_now.xy / in.clip_now.w;

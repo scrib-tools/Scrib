@@ -18,6 +18,7 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     let _swamp = water::enclosed_below(&mut app);
     let _tier = water::bind_quality(&mut app);
     water::bind_gate(&mut app);
+    water::bind_passes(&mut app);
     water::bind_medium(&mut app);
     water::bind_flow(&mut app);
     water::add_sea_state(&mut app, true);

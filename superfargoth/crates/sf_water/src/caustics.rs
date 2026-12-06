@@ -164,6 +164,20 @@ pub fn landing(x0: Vec2, disp: Vec3, normal: Vec3, to_sun: Vec3, z: f32) -> Vec2
     x0 + Vec2::new(disp.x, disp.z) + run
 }
 
+/// [`landing`] split into what does not depend on the plane, so a grid point is refracted once
+/// for every plane (the raster's landing pass, `water.caustics.land_once`): `(offset, per_metre)`
+/// with `landing(x0, .., z) = x0 + offset + z · per_metre`; `offset = D.xz + s·η`,
+/// `per_metre = s − f`, where `s = t.xz/max(−t.y, MIN_DESCENT)` and `f` the same of `t0`.
+#[must_use]
+pub fn landing_parts(disp: Vec3, normal: Vec3, to_sun: Vec3) -> (Vec2, Vec2) {
+    let eta = 1.0 / WATER_IOR;
+    let t = refract(-to_sun, normal, eta).unwrap_or(Vec3::NEG_Y);
+    let t0 = flat_refracted(to_sun);
+    let s = Vec2::new(t.x, t.z) / (-t.y).max(MIN_DESCENT);
+    let f = Vec2::new(t0.x, t0.z) / (-t0.y).max(MIN_DESCENT);
+    (Vec2::new(disp.x, disp.z) + s * disp.y, s - f)
+}
+
 /// One cascade tile as the raster reads it: `n × n` texels over `size` metres, displacement
 /// (dx, η, dz) and slopes (∂η/∂x, ∂η/∂z, ∂Dx/∂x, ∂Dz/∂z) per texel, row-major (`j·n + i`).
 #[derive(Clone, Debug, PartialEq)]

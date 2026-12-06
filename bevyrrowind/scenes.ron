@@ -919,7 +919,7 @@
             flags: ["--weather", "clear"],
             description: "Caustics on the shallow bed by the Seyda Neen docks (water-caustics.md U5c, U5d): free camera over the west edge of ex_de_docks_center, looking down at the 1-2 m shelf beside it; Ctrl dives 1 m under for the view from below; the Features panel's \"Caustics under the water\" switch is the live A/B",
             look_for: "bright moving light lines on the bed that follow the waves, from above through the surface and from under it; none in the docks' shadow; no shimmer on the far bed",
-            checks: ["WA-19"],
+            checks: ["WA-19", "WA-25"],
         ),
         (
             name: "wa-shafts",

@@ -334,7 +334,16 @@ perspective, clouds and fog run after the water and cover it by its depth.
 4. **Velocity**: the water mesh is drawn again into the motion-vector texture (displacement now vs the
    previous frame's, kept one frame), depth-tested, colour off. Without it DLSS/TAA would smear waves
    with the bed's motion. Foam and sparkle also write the reactive/bias mask once weather.md open
-   question 9's upstream patch exists.
+   question 9's upstream patch exists. As built: until 2026-12-07 the redraw had no depth attachment and
+   only tested in the shader (`water_velocity.wesl`: discard where the scene is > 2 % nearer), so every
+   water fragment ran (908 k on a Balmora street view). Now (`water.velocity.depth_test`, live, default on)
+   the view's depth is bound read-only as the depth attachment (WebGPU allows the bind group to sample it in
+   the same pass), `GreaterEqual`, no write, bias `2^20` constant + 1 slope (`render.rs`
+   `VELOCITY_DEPTH_BIAS`: on a float depth buffer at least 6.25 % of the fragment's depth, a superset of
+   the shader's 2 % to 42 km; more on a large or grazing clipmap triangle, whose bias follows its nearest
+   depth, so less is culled there), so occluded water is rejected before its fragment runs and the shader
+   test, on the redraw's unbiased depth (`clip_now.z / clip_now.w`: the bias may reach `position.z`), still
+   decides: same picture. Off = the old shader-only test. MSAA (no DLSS/TAA there) rejects per sample.
 5. **Underwater post** (only when the camera is below or split, next section).
 
 Not chosen: our own phase after the sky and fog (the pre-W-ORDER build; it needed its own fog and a
@@ -364,7 +373,18 @@ Fresnel (Bevy SSR's composition, `environment_specular` recomputes the env term)
 of the opaque snapshot, so unfogged; the fog composite fogs camera → water surface afterwards
 (accepted). Tiers: Low off, Medium ½, High/Ultra full (`WaterQuality::sspr_scale`); switch
 `WaterReflections::sspr`, game `--off waterssr`. GPU timer `render/water_sspr/elapsed_gpu`
-(expected 0.1-0.25 ms at High, 1707×960). Not handled: reflections of what is off screen or
+(expected 0.1-0.25 ms at High, 1707×960). Size (2026-12-07, `water.targets.render_resolution`, live, default on): the
+snapshot and SSPR images are main-world assets (the material binds them) but an upscaler's render resolution is Bevy's
+`MainPassResolutionOverride`, which DLSS inserts on the render world's view only (`bevy_anti_alias` `dlss/prepare.rs`), so
+`size_targets` read none and sized them at the window (2560×1440 under DLSS Quality's 1707×960: the SSPR dispatched 2.25×
+the texels the view draws). Now `render.rs` `report_main_pass` (`PrepareResources`, after DLSS's `PrepareViews`) writes each
+water view's extent (`main_pass_extent`: viewport + override, Bevy's `Viewport::from_viewport_and_override`, as SSAO sizes its
+textures) into the shared `MainPassReport`, and `size_targets` uses it when it is for that camera at the current target size
+(`snapshot_size`), else its own size (before the first report, after a resize). A resolution change reaches the images a frame
+or two later: the snapshot pass clips its viewport to them (`fit_viewport`), the underwater replace path reads the snapshot only
+inside it; for those frames the reflection lookup past the image edge clamps (a brief edge glitch after a DLSS mode change).
+Off = the window's size.
+Not handled: reflections of what is off screen or
 occluded on screen (the dynamic probe below is the fallback), translucents (not in the snapshot).
 
 **Off-screen reflections.** SSPR only knows what is on screen; the environment map knows only the sky.

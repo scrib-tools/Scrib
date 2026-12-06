@@ -9,6 +9,13 @@
 // x0 = (i, j)·h, texel (i, j) of the cascade; triangles (i,j)(i+1,j)(i+1,j+1) and
 // (i,j)(i+1,j+1)(i,j+1); target texel (i + m, j + m) covers [i, i+1)·h.
 //
+// Land once (`water.caustics.land_once`): the landing pass (`landing`, under `LANDING`) refracts
+// each grid point once per frame into an N² `Rgba32Float` target, (D.xz + s·η, s − f) with
+// s = t.xz/(−t.y) and f the flat sea's (twin `sf_water::caustics::landing_parts`); the raster
+// under `LAND_ONCE` then reads its triangle's three corners there and lands them on its plane as
+// x0 + offset + z·per_metre, the same point `land` computes (one refraction per point instead of
+// 18 per cell and plane).
+//
 // Resolve (`resolve`, under `RESOLVE`): one array layer, each texel the sum of its aliases in the
 // margin target (modulo N, at most 9 while m ≤ N), clamped at `max_ratio`.
 
@@ -29,9 +36,10 @@ struct Caustics {
 }
 
 @group(0) @binding(0) var<uniform> caustics: Caustics;
-@if(!RESOLVE) @group(0) @binding(1) var displacement: texture_2d_array<f32>;
-@if(!RESOLVE) @group(0) @binding(2) var slopes: texture_2d_array<f32>;
+@if(!RESOLVE && !LAND_ONCE) @group(0) @binding(1) var displacement: texture_2d_array<f32>;
+@if(!RESOLVE && !LAND_ONCE) @group(0) @binding(2) var slopes: texture_2d_array<f32>;
 @if(RESOLVE) @group(0) @binding(3) var margin: texture_2d<f32>;
+@if(LAND_ONCE) @group(0) @binding(4) var landed: texture_2d<f32>;
 
 struct Landed {
     @builtin(position) clip: vec4<f32>,
@@ -41,23 +49,51 @@ struct Landed {
 // The anchored landing of grid point (i, j) (either may equal N: the wrapped corner, texel 0 at
 // x0 = L) on the plane z m below the mean level, tile metres: q = x0 + D.xz + t.xz (z + η)/(−t.y),
 // minus the flat sea's run t0.xz z/(−t0.y) (twin: `sf_water::caustics::landing`).
-@if(!RESOLVE)
+@if(!RESOLVE && !LAND_ONCE)
 fn land(i: u32, j: u32, z: f32) -> vec2<f32> {
     let n = caustics.grid.x;
     let texel = vec2<i32>(vec2(i % n, j % n));
     let layer = i32(caustics.grid.w);
     let d = textureLoad(displacement, texel, layer, 0);
-    let s = textureLoad(slopes, texel, layer, 0);
-    // The water material's normal (`water_material.wesl`; twin `normal_from_slopes`).
-    let normal = normalize(vec3(-s.x / max(1.0 + s.z, 0.2), 1.0, -s.y / max(1.0 + s.w, 0.2)));
-    var t = refract(-caustics.to_sun.xyz, normal, caustics.to_sun.w);
-    // Total internal reflection (never from air into water): straight down, as the twin.
-    if dot(t, t) == 0.0 {
-        t = vec3(0.0, -1.0, 0.0);
-    }
+    let t = refracted(textureLoad(slopes, texel, layer, 0));
     let t0 = caustics.flat.xyz;
     let run = t.xz * ((z + d.y) / max(-t.y, caustics.flat.w)) - t0.xz * (z / max(-t0.y, caustics.flat.w));
     return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + d.xz + run;
+}
+
+// The light toward the key light refracted through the water material's normal at slopes `s`.
+@if(!RESOLVE)
+fn refracted(s: vec4<f32>) -> vec3<f32> {
+    // The water material's normal (`water_material.wesl`; twin `normal_from_slopes`).
+    let normal = normalize(vec3(-s.x / max(1.0 + s.z, 0.2), 1.0, -s.y / max(1.0 + s.w, 0.2)));
+    let t = refract(-caustics.to_sun.xyz, normal, caustics.to_sun.w);
+    // Total internal reflection (never from air into water): straight down, as the twin.
+    if dot(t, t) == 0.0 {
+        return vec3(0.0, -1.0, 0.0);
+    }
+    return t;
+}
+
+// The same landing from the landing pass's texel (i mod N, j mod N): (D.xz + s·η, s − f).
+@if(LAND_ONCE)
+fn land(i: u32, j: u32, z: f32) -> vec2<f32> {
+    let n = caustics.grid.x;
+    let parts = textureLoad(landed, vec2<i32>(vec2(i % n, j % n)), 0);
+    return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + parts.xy + z * parts.zw;
+}
+
+// The landing pass: one texel per grid point, (D.xz + s·η, s − f) (twin `landing_parts`).
+@if(LANDING)
+@fragment
+fn landing(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let texel = vec2<i32>(in.position.xy);
+    let layer = i32(caustics.grid.w);
+    let d = textureLoad(displacement, texel, layer, 0);
+    let t = refracted(textureLoad(slopes, texel, layer, 0));
+    let t0 = caustics.flat.xyz;
+    let s = t.xz / max(-t.y, caustics.flat.w);
+    let f = t0.xz / max(-t0.y, caustics.flat.w);
+    return vec4(d.xz + s * d.y, s - f);
 }
 
 @if(!RESOLVE)

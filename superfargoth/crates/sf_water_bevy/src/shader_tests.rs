@@ -720,7 +720,7 @@ fn replace_pass_matches_its_rust_side() {
     let fog = post.split("fn fog(").nth(1).expect("the fog");
     assert!(fog.contains("if medium.line.x != LINE_WHOLE {") && fog.contains("d = t0 + fog_distance(scene_d - t0, s, dir.y);"), "the exit is not on split views only");
     let replace = post.split("fn underwater_replace(").nth(1).expect("the replace pass");
-    assert!(replace.contains("if snapshot_args[1] > 0u && from_snapshot(") && replace.contains("let c = mix(above, fogged, f.under);"), "not mix(live, fogged, under) from the drawn snapshot");
+    assert!(replace.contains("if snapshot_args[1] > 0u && inside && from_snapshot(") && replace.contains("let c = mix(above, fogged, f.under);"), "not mix(live, fogged, under) from the drawn snapshot");
     let gate = read("src/shaders/water_gate.wesl");
     assert!(gate.contains("args[1] = k;") && crate::render::GATE_ARGS_SNAPSHOT == 0, "the snapshot's instance count is not at args[1]");
 
@@ -921,7 +921,16 @@ fn caustics_pass_matches_its_rust_side() {
     use bevy_render::render_resource::ShaderType;
     assert_group_matches("sf_water_bevy::shaders::water_caustics", &[], &crate::caustics::raster_layout());
     assert_group_matches("sf_water_bevy::shaders::water_caustics", &["RESOLVE"], &crate::caustics::resolve_layout());
-    for (defs, entries) in [(&[][..], &[("raster_vertex", naga::ShaderStage::Vertex), ("raster_fragment", naga::ShaderStage::Fragment)][..]), (&["RESOLVE"][..], &[("resolve", naga::ShaderStage::Fragment)][..])] {
+    // Land once: the landing pass binds the raster's group, the land-once raster adds the target.
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &["LANDING"], &crate::caustics::raster_layout());
+    assert_group_matches("sf_water_bevy::shaders::water_caustics", &["LAND_ONCE"], &crate::caustics::raster_landed_layout());
+    let raster = &[("raster_vertex", naga::ShaderStage::Vertex), ("raster_fragment", naga::ShaderStage::Fragment)][..];
+    for (defs, entries) in [
+        (&[][..], raster),
+        (&["RESOLVE"][..], &[("resolve", naga::ShaderStage::Fragment)][..]),
+        (&["LANDING"][..], &[("landing", naga::ShaderStage::Fragment)][..]),
+        (&["LAND_ONCE"][..], raster),
+    ] {
         let wgsl = compile("sf_water_bevy::shaders::water_caustics", defs).expect("compiles");
         let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
         for (name, stage) in entries {
@@ -942,6 +951,11 @@ fn caustics_pass_matches_its_rust_side() {
         // The anchored landing (twin `landing`).
         "let run = t.xz * ((z + d.y) / max(-t.y, caustics.flat.w)) - t0.xz * (z / max(-t0.y, caustics.flat.w));",
         "return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + d.xz + run;",
+        // Land once (twin `landing_parts`): the same landing, split at the plane depth.
+        "let s = t.xz / max(-t.y, caustics.flat.w);",
+        "let f = t0.xz / max(-t0.y, caustics.flat.w);",
+        "return vec4(d.xz + s * d.y, s - f);",
+        "return vec2<f32>(f32(i), f32(j)) * caustics.tile.y + parts.xy + z * parts.zw;",
         // The twin's two triangles per cell: (i,j)(i+1,j)(i+1,j+1) and (i,j)(i+1,j+1)(i,j+1).
         "let ob = select(vec2(1u, 1u), vec2(1u, 0u), first);",
         "let oc = select(vec2(0u, 1u), vec2(1u, 1u), first);",
@@ -961,6 +975,11 @@ fn caustics_pass_matches_its_rust_side() {
         "BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add }",
         "if !guard.claim(frame.tick)",
         "if !state.fft_run",
+        // Both arms of `water.caustics.land_once` are compiled at startup.
+        "cache.queue_render_pipeline(p.raster_descriptor(false))",
+        "cache.queue_render_pipeline(p.raster_descriptor(true))",
+        "cache.queue_render_pipeline(p.landing_descriptor())",
+        "planes: frame.planes_drawn(fresh)",
     ] {
         assert!(rust.contains(line), "caustics.rs: {line}");
     }
@@ -1231,5 +1250,38 @@ fn every_shader_is_registered() {
         let registered = sources.contains(&format!("embedded_asset!(app, {path}"))
             || sources.contains(&format!("load_shader_library!(app, {path}"));
         assert!(registered, "{name} is not registered with embedded_asset! or load_shader_library!");
+    }
+}
+
+/// `water.velocity.depth_test`: the velocity redraw tests the view's depth in hardware, read-only
+/// (no depth ops: the bind group samples the same texture), reverse Z with the bias toward the
+/// camera, both arms queued at startup; the bias keeps every fragment the shader's own 2 % test
+/// keeps (float depth bias = constant · 2^(e − 23), e the exponent of the primitive's largest depth,
+/// taken here at the fragment's own depth: the smallest it can be).
+#[test]
+fn velocity_depth_test_is_a_superset_of_the_shader_test() {
+    let read = |path: &str| std::fs::read_to_string(PathBuf::from(CRATE).join(path)).expect("source").replace("\r\n", "\n");
+    let shader = read("src/shaders/water_velocity.wesl");
+    assert!(shader.contains("let depth = in.clip_now.z / in.clip_now.w;"), "the shader's test reads the unbiased depth");
+    assert!(shader.contains("if scene > depth * 1.02 + 1e-7 {"), "the shader's own test, which the bias is derived from");
+    let rust = read("src/render.rs");
+    for line in [
+        "depth_compare: Some(CompareFunction::GreaterEqual),",
+        "bias: DepthBiasState { constant: VELOCITY_DEPTH_BIAS, slope_scale: 1.0, clamp: 0.0 },",
+        "Some(RenderPassDepthStencilAttachment { view, depth_ops: None, stencil_ops: None })",
+        "ids.velocity.entry((s, z)).or_insert_with(|| cache.queue_render_pipeline(p.velocity_descriptor(s, z)));",
+    ] {
+        assert!(rust.contains(line), "render.rs: {line}");
+    }
+    let bias_at = |z: f32| {
+        let e = z.log2().floor();
+        f64::from(crate::render::VELOCITY_DEPTH_BIAS) * 2f64.powf(f64::from(e) - 23.0)
+    };
+    // From the near plane (z = 1) out to 42 km at a 0.1 m near plane (z = 2.4e-6).
+    let mut z = 1.0_f32;
+    while z > 2.4e-6 {
+        let keep = 0.02 * f64::from(z) + 1e-7;
+        assert!(bias_at(z) >= keep, "z {z}: bias {} under the shader's tolerance {keep}", bias_at(z));
+        z *= 0.93;
     }
 }

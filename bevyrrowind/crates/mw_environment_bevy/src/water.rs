@@ -225,6 +225,15 @@ pub(crate) fn bind_gate(app: &mut App) {
     let _idle = app.add_tunable(&WATER_GATE_IDLE_FFT_S).bind_resource(|g: &mut WaterGateSettings, v| g.idle_fft_s = v);
 }
 
+/// How the water's screen passes run (`sf_water_bevy::WaterPassSettings`; cost switches, same
+/// picture): `water.velocity.depth_test` and `water.targets.render_resolution`, live.
+pub(crate) fn bind_passes(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::{WaterPassSettings as P, WATER_TARGETS_RENDER_RESOLUTION, WATER_VELOCITY_DEPTH_TEST};
+    let _velocity = app.add_tunable(&WATER_VELOCITY_DEPTH_TEST).bind_resource(|p: &mut P, v| p.velocity_depth_test = v);
+    let _targets = app.add_tunable(&WATER_TARGETS_RENDER_RESOLUTION).bind_resource(|p: &mut P, v| p.targets_render_resolution = v);
+}
+
 /// The camera medium (underwater U1, `sf_water_bevy::WaterMedium`): `water.underwater` (on by
 /// default; off = always above) and its 1 cm hysteresis, live into `WaterMediumSettings`; the
 /// underwater post's light falloff and sky fill (U3), live too.
@@ -290,13 +299,19 @@ fn bind_lens(app: &mut App) {
 fn bind_caustics(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
-    use sf_water_bevy::{WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_STRENGTH};
+    use sf_water_bevy::{
+        WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE,
+        WATER_CAUSTICS_STRENGTH,
+    };
     let _on = app.add_tunable(&WATER_CAUSTICS).bind_resource(|c: &mut C, v| c.enabled = v);
     app.add_feature_switch(&sf_water_bevy::CAUSTICS);
     let _planes = app.add_tunable(&WATER_CAUSTICS_PLANES).bind_resource(|c: &mut C, v| c.planes = v);
     let _clamp = app.add_tunable(&WATER_CAUSTICS_MAX_RATIO).bind_resource(|c: &mut C, v| c.max_ratio = v);
     let _margin = app.add_tunable(&WATER_CAUSTICS_MARGIN_M).bind_resource(|c: &mut C, v| c.margin_m = v);
     let _strength = app.add_tunable(&WATER_CAUSTICS_STRENGTH).bind_resource(|c: &mut C, v| c.strength = v);
+    let _land = app.add_tunable(&WATER_CAUSTICS_LAND_ONCE).bind_resource(|c: &mut C, v| c.land_once = v);
+    let _every = app.add_tunable(&WATER_CAUSTICS_EVERY_PLANE).bind_resource(|c: &mut C, v| c.every_plane = v);
+    app.add_feature_switch(&sf_water_bevy::CAUSTICS_EVERY_PLANE);
     let _min = app.add_tunable(&DEPTH_MIN_M).bind_resource(|c: &mut C, v| c.look.depth_min_m = v);
     let _max = app.add_tunable(&DEPTH_MAX_M).bind_resource(|c: &mut C, v| c.look.depth_max_m = v);
     let _in = app.add_tunable(&FADE_IN_M).bind_resource(|c: &mut C, v| c.look.fade_in_m = v);
@@ -505,6 +520,7 @@ pub fn add(
     crate::worldgen_water::add(app, inputs.guide.zip(resolved), look_of(crate::worldgen_water::LOOK), guide_settings);
     let tier = bind_quality(app);
     bind_gate(app);
+    bind_passes(app);
     bind_medium(app);
     bind_flow(app);
     app.add_plugins(WaterPlugin)
@@ -972,6 +988,22 @@ mod tests {
         assert_eq!((l.density, l.refract, l.blur, l.trail_speed), (20, 0.01, 0.002, 0.5));
     }
 
+    /// The passes' cost switches (`water.velocity.depth_test`, `water.targets.render_resolution`): on
+    /// by default, live both ways.
+    #[test]
+    fn pass_switches_live() {
+        use sf_water_bevy::WaterPassSettings as P;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<P>();
+        super::bind_passes(&mut app);
+        app.update();
+        assert_eq!(*app.world().resource::<P>(), P { velocity_depth_test: true, targets_render_resolution: true }, "on by default");
+        app.world_mut().write_message(SetTunable::new("water.velocity.depth_test", "off", SetBy::Console));
+        app.world_mut().write_message(SetTunable::new("water.targets.render_resolution", "off", SetBy::Console));
+        app.update();
+        assert_eq!(*app.world().resource::<P>(), P { velocity_depth_test: false, targets_render_resolution: false }, "off live: the old passes");
+    }
+
     /// U5b2: the caustics switch is registered, on by default, and it and every caustics tunable
     /// follow a set live; switched off, the pass's extracted frame is gone (`CausticsFrame::of` is
     /// what the render world's extract inserts or removes), and back on it returns.
@@ -1001,6 +1033,8 @@ mod tests {
             ("water.caustics.fade_start_m", "5"),
             ("water.caustics.view_fade_start_m", "40"),
             ("water.caustics.view_fade_end_m", "120"),
+            ("water.caustics.land_once", "off"),
+            ("water.caustics.every_plane", "off"),
         ] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
@@ -1008,6 +1042,7 @@ mod tests {
         let c = *app.world().resource::<C>();
         assert!(!c.enabled);
         assert_eq!((c.planes, c.max_ratio, c.margin_m, c.strength), (3, 16.0, 2.0, 1.5));
+        assert_eq!((c.land_once, c.every_plane), (false, false));
         let l = c.look;
         assert_eq!((l.depth_min_m, l.depth_max_m, l.fade_in_m, l.fade_start_m), (1.0, 10.0, 0.5, 5.0));
         assert_eq!((l.view_fade_start_m, l.view_fade_end_m), (40.0, 120.0));
@@ -1016,6 +1051,10 @@ mod tests {
         app.update();
         let back = frame(&app).expect("back on live");
         assert_eq!((back.dims.planes, back.max_ratio, back.margin_m), (3, 16.0, 2.0));
+        // The A/B arms reach the frame the render world draws: the per-corner raster, 2 of 3 planes a frame.
+        assert_eq!((back.land_once, back.every_plane, back.planes_drawn(false).count_ones()), (false, false, 2));
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.caustics.every_plane"), Some(&sf_water_bevy::CAUSTICS_EVERY_PLANE), "registered");
     }
 
     /// U6b2: the shafts switch is registered, on by default, and it and every shafts tunable follow

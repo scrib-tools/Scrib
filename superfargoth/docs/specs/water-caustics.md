@@ -156,6 +156,22 @@ Reviewed against the code (U5-V, 2026-11-28): lookup signs, frame guard, sun sha
   down onto the 1-2 m shelf). App `scenes::caustics_reach_tests` (ignored, install): ocean at the eye and 1 m under, High 4 × 256²,
   view ray on `LAND` 1.8 m deep at 11 m (fades 1), shore-baked optics coastal (caustics 1.0), sun 68 deg at noon / 11 deg at 18:30 on
   `view`'s day 172. Not proven: the storm's direct share, the docks' CSM shadow. Awaiting owner.
+- **As built U5-P (2026-12-06, GPU cost; perf-regression audit 2026-11-30 measured `water_caustics` 0.68 ms on the Balmora
+  walk).** The raster landed each triangle's three corners in every vertex (the "Ratio" bullet: no derivatives), so a grid
+  point was refracted 18 times per plane, 72 times a frame on High (4.7 M refractions, two `textureLoad` each). **Land once**
+  (`water.caustics.land_once`, live, default on): a landing pass (`water_caustics.wesl` `landing` under `LANDING`, a
+  fullscreen draw into an `N²` `Rgba32Float` target, `caustics.rs` `Targets::landing`) refracts each grid point once per
+  frame and stores the plane-free parts of `landing`, `(D.xz + s·η, s − f)` with `s = t.xz/max(−t.y, MIN_DESCENT)` and `f` the
+  flat sea's (twin `sf_water::caustics::landing_parts`, test `landing_parts_rebuild_the_landing_on_every_plane`: equal to
+  `landing` within 1e-5 m on 8 planes, flat water exactly 0); the raster under `LAND_ONCE` (binding 4) reads its corners
+  there and lands them at `x0 + offset + z·per_metre`. Same maths in another order: look-neutral; off = the per-corner raster.
+  **Plane rotation** (`water.caustics.every_plane`, live FeatureSwitch "Caustics: every plane every frame", default on =
+  every plane every frame): off redraws `ceil(P/2)` planes a frame round robin (`CausticsFrame::planes_drawn`, test
+  `half_the_planes_round_robin_when_not_every_plane`: each plane within 2 frames; all on fresh targets), the others keep
+  their last pattern (the FFT already alternates its swell cascades on High). Not look-neutral (a receiver between two planes
+  of different ages blends two moments of the pattern): off is opt-in until owner check WA-25. Both arms of both switches are
+  compiled at startup. Expected (not measured; no GPU-free counter): land once -0.3 to -0.45 ms of the 0.68 (the vertex
+  work; triangle setup and the resolves stay); `every_plane` off halves the rest.
 
 ## Tunables
 
@@ -174,6 +190,8 @@ Same rules as the parent's [Tunables](water-underwater.md#tunables): declared wi
 | `water.caustics.fade_start_m` | m | 1-30 | 6 | Guess | U5a |
 | `water.caustics.view_fade_start_m` | m | 10-200 | 35 | Industry (Abyssal Garden `shaders.js`) | U5a |
 | `water.caustics.view_fade_end_m` | m | 20-400 | 100 | Industry (Abyssal Garden `shaders.js`) | U5a |
+| `water.caustics.land_once` | bool | - | on | Guess (perf switch; off = the per-corner raster) | U5-P |
+| `water.caustics.every_plane` | bool | - | on | Guess (perf switch; off = half the planes a frame, opt-in until WA-25) | U5-P |
 
 ## Performance
 

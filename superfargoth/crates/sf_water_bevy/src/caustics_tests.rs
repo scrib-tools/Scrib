@@ -196,3 +196,29 @@ fn a_dimmed_low_sun_stays_the_key() {
     let frame = CausticsFrame::of(&WaterCausticsSettings::default(), WaterQuality::High, &pairs, 1).expect("the sun is up");
     assert_eq!(frame.key, 0);
 }
+
+/// `water.caustics.every_plane`: on (the default) draws every plane every frame; off draws
+/// `ceil(P/2)` of them round robin, so every plane is redrawn at least every second frame; fresh
+/// targets draw them all. The frame carries `land_once` (default on).
+#[test]
+fn half_the_planes_round_robin_when_not_every_plane() {
+    let s = WaterCausticsSettings::default();
+    assert!(s.land_once && s.every_plane, "land once, every plane by default");
+    let frame = |every_plane: bool, planes: u32, tick: u64| {
+        let settings = WaterCausticsSettings { planes, every_plane, ..s };
+        CausticsFrame::of(&settings, WaterQuality::High, &sky(0.8), tick).expect("sun up")
+    };
+    for tick in 0..6 {
+        assert_eq!(frame(true, 4, tick).planes_drawn(false), 0b1111, "default: all");
+        assert_eq!(frame(false, 4, tick).planes_drawn(true), 0b1111, "fresh targets: all");
+    }
+    assert_eq!((0..4).map(|t| frame(false, 4, t).planes_drawn(false)).collect::<Vec<_>>(), [0b0011, 0b1100, 0b0011, 0b1100]);
+    for planes in 2..=8_u32 {
+        let k = planes.div_ceil(2);
+        for start in 0..12_u64 {
+            let pair = frame(false, planes, start).planes_drawn(false) | frame(false, planes, start + 1).planes_drawn(false);
+            assert_eq!(pair, (1 << planes) - 1, "P {planes}: every plane within 2 frames from {start}");
+            assert_eq!(frame(false, planes, start).planes_drawn(false).count_ones(), k, "P {planes}: ceil(P/2) a frame");
+        }
+    }
+}
