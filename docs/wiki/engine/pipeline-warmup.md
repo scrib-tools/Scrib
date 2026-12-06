@@ -38,8 +38,10 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   `SURFACE_WEATHER`) and the exterior look. The game registers both at startup (`Precache::set_view_looks`,
   `bevyrrowind/crates/mw_exterior_bevy/src/catalog_warm.rs` `register_view_looks`); the precache plans every camera
   key in each (`ViewLooks::expand`, `PrecacheViewKeys::with_looks` in the vendored `precache.rs`; prepass keys only
-  in `PREPASS_VIEW_BITS`), so a door finds the other look built. `sf_sky_bevy` `SkyEnvironmentStash` keeps the sky's
-  environment map while indoors and gives it back in the frame the camera returns, so the exterior key arrives whole.
+  in `PREPASS_VIEW_BITS`), so a door finds the other look built. The shown set plans only the live look; its
+  other look follows as background work (`OTHER_LOOKS_TAG`), so a hold never waits for what it does not show. `sf_sky_bevy` `SkyEnvironmentStash` keeps the sky's
+  environment map while indoors (made off camera, `SkyEnvironmentHolder`, when the camera left before it had one, e.g.
+  a run that starts indoors) and gives it back in the frame the camera returns, so the exterior key arrives whole.
 - **Low priority:** `precache_limit` (`compile_pool.rs:76`): while a reveal holds, all compile threads, half of
   them while a draw-path pipeline waits; 1 in play. Never unlimited: a later draw waits at most one task.
 - **Catalog:** bake step `pipeline.catalog` (`superfargoth/crates/sf_model/src/catalog.rs:296` `load_catalog`;
@@ -77,8 +79,8 @@ warning carries the same bracket),
   Planned: wait only for the shown set and leave the rest to the background (UE5 PSO precaching).
 - The shader front end (composition + naga) is now the bulk of a warm hold; there is no module cache.
 - A view key first seen after a specimen resolved (settings change, GI flip) does not re-plan it (W6); a gameplay look
-  not registered (a worldspace with sky but no terrain) compiles at its first visit. A run that starts indoors has no
-  sky environment map yet, so its first exit still gets a few frames without `ENVIRONMENT_MAP`.
+  not registered (a worldspace with sky but no terrain) compiles at its first visit. An exit within the few frames after
+  entering, before the off-camera map is made, still gets a fresh map (a few frames without `ENVIRONMENT_MAP`).
 - Measuring: use a private NVIDIA GLCache per exe (cold, then warm x4); the shared ~1 GB cache evicts.
 
 ## Specs

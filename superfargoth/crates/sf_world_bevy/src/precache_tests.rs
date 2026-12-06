@@ -1060,9 +1060,11 @@ fn view_looks_expand_every_camera_key_into_each_look() {
     assert_eq!(render.view_looks(), &looks);
 }
 
-/// A specimen requested while the camera shows the interior look is specialised for the exterior
-/// look too: the draw after a door (exterior view key) is a hash hit, nothing new compiles. The
-/// cost: printed per material kind (main and prepass pipelines double, shadows do not).
+/// A specimen of a shown (foreground) tag requested while the camera shows the interior look: its
+/// tag waits only for the interior look's pipelines; the exterior look's follow as background work
+/// (`OTHER_LOOKS_TAG`), so the draw after a door (exterior view key) is a hash hit, nothing new
+/// compiles. The cost: printed per material kind (main and prepass pipelines double, shadows do
+/// not).
 #[test]
 fn a_specimen_planned_indoors_is_a_hit_outdoors() {
     let mut world = World::new();
@@ -1090,28 +1092,44 @@ fn a_specimen_planned_indoors_is_a_hit_outdoors() {
         .resource_mut::<ErasedRenderAssets<PreparedMaterial>>()
         .insert(material_id, PreparedMaterial { binding: MaterialBindingId::default(), properties: properties.clone() });
     let mut state = SystemState::<PrecacheParam<'static, 'static>>::new(&mut world);
-    precache_specimens(&mut world, &mut state);
-    let compiled = world.resource::<FakeSpecializers>().len();
+    let pv = prepass_views()[1];
+    let mut live_views = PrecacheViewKeys::default();
+    live_views.insert_main(indoor_key);
+    live_views.insert_prepass(pv);
+    let live_plan = plan_specimen(&live_views, &key_bits, &properties, material_id.type_id(), flags).len();
+    precache_specimens_with(&mut world, &mut state, fake_in_progress);
     let p = world.resource::<PipelinePrecache>();
     assert_eq!(p.resolved().len(), 1);
+    let indoor_ids = p.resolved()[0].pipelines.clone();
+    assert_eq!(indoor_ids.len(), live_plan, "the shown tag plans the live look only");
+    assert_eq!(p.waiting().iter().map(|w| w.tag).collect::<Vec<_>>(), vec![bevy_pbr::precache::OTHER_LOOKS_TAG]);
+
+    // The live look compiled, the other look's pipelines still compiling: the shown tag is
+    // settled (a hold waits for nothing the shown look does not draw; review of BG-224).
+    world.resource_mut::<FakeSpecializers>().compiling.retain(|id| !indoor_ids.contains(id));
+    precache_specimens_with(&mut world, &mut state, fake_in_progress);
+    let outdoor_ids = world.resource::<FakeSpecializers>().compiling.clone();
+    assert!(!outdoor_ids.is_empty(), "the other look is submitted as background work");
+    let p = world.resource::<PipelinePrecache>();
+    assert!(p.waiting().is_empty() && p.resolved().len() == 1, "the follow-up is not a reported specimen");
+    let status = tag_status(1, p.waiting(), p.resolved(), |id| if outdoor_ids.contains(&id) { Progress::Compiling } else { Progress::Ready });
+    assert!(status[0].is_settled(), "{:?}", status[0]);
+    let compiled = world.resource::<FakeSpecializers>().len();
     assert_eq!(p.planned_pipelines(), compiled);
 
-    // After the door: the exterior view key, main pass and prepass.
+    // After the door: the exterior view key, main pass and prepass, are the follow-up's.
     let outdoor_key = indoor_key | exterior_bits();
     let draw = material_pipeline_key(material_id.type_id(), main_pass_mesh_key(outdoor_key, &key_bits, &properties, flags), &properties);
     let id = fake_main(&mut world, draw, &layout, &properties).unwrap();
-    assert!(world.resource::<PipelinePrecache>().resolved()[0].pipelines.contains(&id), "outdoor main pass precached");
-    let pv = prepass_views()[1];
+    assert!(outdoor_ids.contains(&id), "outdoor main pass precached");
     let outdoor_prepass = prepass_mesh_key(pv.key | MeshPipelineKey::SURFACE_WEATHER, &key_bits, &properties, &pv.msaa, pv.deferred_prepass, pv.motion_vector_prepass, flags).unwrap();
     let id = fake_prepass(&mut world, &material_pipeline_key(material_id.type_id(), outdoor_prepass, &properties), &layout, &properties).unwrap();
-    assert!(world.resource::<PipelinePrecache>().resolved()[0].pipelines.contains(&id), "outdoor prepass precached");
+    assert!(outdoor_ids.contains(&id), "outdoor prepass precached");
     assert_eq!(world.resource::<FakeSpecializers>().len(), compiled, "hash hits: nothing new");
 
     // The cost, per material kind and entity flags of this test: pipelines planned with and without
     // the two looks (main and prepass double; shadow keys do not depend on the look).
-    let mut views = PrecacheViewKeys::default();
-    views.insert_main(indoor_key);
-    views.insert_prepass(pv);
+    let views = live_views;
     let with = views.with_looks(&looks());
     for (name, m) in [
         ("opaque", Mat { alpha: AlphaMode::Opaque, deferred: false, prepass: true, shadows: true, transmission: false, reads_material: false }),

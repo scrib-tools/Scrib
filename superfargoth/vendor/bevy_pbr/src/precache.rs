@@ -43,7 +43,10 @@
 //! the exterior look with them). [`PipelinePrecache::set_view_looks`] names those looks once, up
 //! front: every camera key is then planned in each look ([`ViewLooks::expand`]), so a door finds the
 //! other look's pipelines already built. The prepass key carries only some view bits
-//! ([`PREPASS_VIEW_BITS`]), so a look changes only those there.
+//! ([`PREPASS_VIEW_BITS`]), so a look changes only those there. A background tag plans every look at
+//! once; any other tag plans the live look only (its status waits for nothing it cannot draw now),
+//! and each of its specimens is then queued once more under [`OTHER_LOOKS_TAG`], a background tag,
+//! for the other looks.
 //!
 //! Known gaps: the draw path also requires the material's draw function for the pass (always there
 //! for materials of `MaterialPlugin`), which the precache does not check; a view key first seen after
@@ -324,6 +327,10 @@ pub const PREPASS_VIEW_BITS: MeshPipelineKey = MeshPipelineKey::DEPTH_PREPASS
     .union(MeshPipelineKey::NORMAL_PREPASS)
     .union(MeshPipelineKey::MOTION_VECTOR_PREPASS)
     .union(MeshPipelineKey::SURFACE_WEATHER);
+
+/// The background tag the other looks of a foreground specimen are planned under (BG-224): after
+/// every foreground tag's work, paused with the background, never reported as a tag.
+pub const OTHER_LOOKS_TAG: u32 = u32::MAX;
 
 /// The view looks gameplay switches a camera between without a settings change (BG-224): `mask`
 /// holds every view-key bit a look switch may change, each look the bits of `mask` it sets. Empty:
@@ -613,6 +620,8 @@ pub struct PipelinePrecache {
     // superfargoth patch (own, W3) BG-224: view looks.
     /// Every camera key is planned in each of these looks ([`Self::set_view_looks`]).
     looks: ViewLooks,
+    /// Foreground specimens already queued under [`OTHER_LOOKS_TAG`].
+    looks_queued: HashSet<Specimen>,
 }
 
 fn material_key_hash(key: &ErasedMaterialKey) -> u64 {
@@ -689,7 +698,7 @@ impl PipelinePrecache {
 
     #[must_use]
     pub fn is_background(&self, tag: u32) -> bool {
-        self.background.contains(&tag)
+        tag == OTHER_LOOKS_TAG || self.background.contains(&tag)
     }
 
     /// While paused, background tags admit no new pipeline (the ones already queued or compiling
@@ -963,11 +972,15 @@ pub fn precache_specimens_with(
     // A draw waiting on a precache pipeline competes for no extra thread.
     let draw_waiting = draw_pending.iter().filter(|id| !outstanding.contains(*id)).count();
     let k = limit.map(|l| l.applied(draw_waiting > 0));
-    // superfargoth patch (own, W3) BG-224: `looks` read with the rest.
-    let (mut views, background, paused, looks) = {
-        let p = world.resource::<PipelinePrecache>();
-        (p.views.clone(), p.background.clone(), p.background_paused, p.looks.clone())
+    // superfargoth patch (own, W3) BG-224: `looks` read with the rest; the other looks' tag is a
+    // background one.
+    let (mut views, mut background, paused, looks, mut looks_queued) = {
+        let mut p = world.resource_mut::<PipelinePrecache>();
+        let queued = core::mem::take(&mut p.looks_queued);
+        (p.views.clone(), p.background.clone(), p.background_paused, p.looks.clone(), queued)
     };
+    background.insert(OTHER_LOOKS_TAG);
+    let all_views: PrecacheViewKeys;
     // W4b3: every other tag's specimens first, then the background tags' (request order within
     // each); paused background specimens are not planned.
     let order: Vec<usize> = (0..waiting.len())
@@ -1016,9 +1029,6 @@ pub fn precache_specimens_with(
             views.main = live.main;
             views.prepass = live.prepass;
         }
-        // superfargoth patch (own, W3) BG-224: every camera key in each registered look (idempotent, so the remembered keys may
-        // be the expanded ones).
-        views = views.with_looks(&looks);
         if let Some(cache) = &p.light_key_cache {
             for view in &p.light_views {
                 let v = &view.retained_view_entity;
@@ -1029,6 +1039,9 @@ pub fn precache_specimens_with(
                 }
             }
         }
+        // superfargoth patch (own, W3) BG-224: every camera key in each registered look, for the
+        // background tags (the live look only for the others).
+        all_views = views.with_looks(&looks);
 
         if let (Some(meshes), Some(materials)) = (&p.render_meshes, &p.render_materials) {
             let planned = if limit.is_some() { THROTTLED_CANDIDATES } else { usize::MAX };
@@ -1047,8 +1060,9 @@ pub fn precache_specimens_with(
                 {
                     continue;
                 }
+                let plan_views = if background.contains(&w.tag) { &all_views } else { &views };
                 let work = plan_specimen(
-                    &views,
+                    plan_views,
                     &mesh.key_bits,
                     &material.properties,
                     w.specimen.material.type_id(),
@@ -1076,6 +1090,7 @@ pub fn precache_specimens_with(
     let mut predicted = Vec::new();
     let mut submitted = Vec::new();
     let mut taken = vec![false; waiting.len()];
+    let mut follow_ups = Vec::new();
     for (index, work) in candidates {
         if full(&outstanding) {
             break;
@@ -1129,6 +1144,14 @@ pub fn precache_specimens_with(
         }
         if complete {
             taken[index] = true;
+            // superfargoth patch (own, W3) BG-224: a foreground specimen's other looks, once, as
+            // background work (not kept as resolved: no tag reports them).
+            if w.tag == OTHER_LOOKS_TAG {
+                continue;
+            }
+            if !looks.looks.is_empty() && !background.contains(&w.tag) && looks_queued.insert(w.specimen) {
+                follow_ups.push(PrecacheWaiting { tag: OTHER_LOOKS_TAG, specimen: w.specimen, assets_ready: true });
+            }
             resolved.push(entry);
         }
     }
@@ -1138,6 +1161,7 @@ pub fn precache_specimens_with(
         index += 1;
         keep
     });
+    waiting.extend(follow_ups);
 
     let mut precache = world.resource_mut::<PipelinePrecache>();
     // Submitted pipelines count as predicted at once, before their specimen completes.
@@ -1159,5 +1183,6 @@ pub fn precache_specimens_with(
     precache.draw_pending = draw_pending;
     precache.waiting = waiting;
     precache.views = views;
+    precache.looks_queued = looks_queued;
     precache.settle_misses();
 }

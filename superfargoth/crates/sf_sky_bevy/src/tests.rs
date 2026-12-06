@@ -984,3 +984,96 @@ fn a_returning_sky_camera_gets_its_environment_map_back_at_once() {
     let no_env = SkyCamera { environment_light: false, ..SkyCamera::default() };
     assert_eq!(no_env.view_key_bits(), MeshPipelineKey::ATMOSPHERE);
 }
+
+/// What the atmosphere's observer and Bevy's generator put on an entity that gets
+/// `AtmosphereEnvironmentMapLight` (Bevy's atmosphere plugin needs a renderer, so this headless app
+/// fills them in by hand; a known limit of these tests): source map, generated light, filtered maps.
+fn fill_environment(app: &mut App, entity: Entity, filtered: bool) -> [bevy_asset::AssetId<bevy_image::Image>; 3] {
+    use bevy_asset::Assets;
+    use bevy_image::Image;
+    use bevy_light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
+    use bevy_pbr::AtmosphereEnvironmentMap;
+    if !app.world().contains_resource::<Assets<Image>>() {
+        app.init_asset::<Image>();
+    }
+    let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+    let (source, diffuse, specular) = (images.add(Image::default()), images.add(Image::default()), images.add(Image::default()));
+    let ids = [source.id(), diffuse.id(), specular.id()];
+    let mut e = app.world_mut().entity_mut(entity);
+    e.insert((
+        AtmosphereEnvironmentMap { environment_map: source.clone(), size: bevy_math::UVec2::splat(16) },
+        GeneratedEnvironmentMapLight { environment_map: source, ..Default::default() },
+    ));
+    if filtered {
+        e.insert(EnvironmentMapLight { diffuse_map: diffuse, specular_map: specular, ..Default::default() });
+    }
+    ids
+}
+
+fn env_holders(app: &mut App) -> Vec<(Entity, SkyEnvironmentHolder)> {
+    let mut q = app.world_mut().query::<(Entity, &SkyEnvironmentHolder)>();
+    q.iter(app.world()).map(|(e, h)| (e, *h)).collect()
+}
+
+/// BG-224 review: a session that starts indoors (the camera is spawned a sky camera and loses it in
+/// the same frame, before the sky's systems saw it) still has a complete environment map at its
+/// first exit: `ENVIRONMENT_MAP` arrives in the frame `ATMOSPHERE` does. The map is made off camera.
+#[test]
+fn a_camera_that_starts_indoors_exits_with_its_environment_map() {
+    use bevy_light::{AtmosphereEnvironmentMapLight, EnvironmentMapLight};
+    let mut app = app(12.0);
+    let camera = app.world_mut().spawn(SkyCamera::default()).id();
+    app.world_mut().entity_mut(camera).remove::<SkyCamera>();
+    app.update();
+    let world = app.world();
+    assert!(world.get::<AtmosphereSettings>(camera).is_none() && world.get::<EnvironmentMapLight>(camera).is_none(), "the interior look");
+    let held = env_holders(&mut app);
+    assert_eq!(held.len(), 1);
+    let (holder, h) = held[0];
+    assert_eq!(h.camera, camera);
+    assert!(app.world().get::<AtmosphereEnvironmentMapLight>(holder).is_some(), "the atmosphere makes the map on the holder");
+
+    // Bevy makes the map (observer), then filters it (generator).
+    fill_environment(&mut app, holder, false);
+    app.update();
+    assert!(app.world().get::<SkyEnvironmentStash>(camera).is_none(), "waits for the filtered maps");
+    app.world_mut().entity_mut(holder).insert(EnvironmentMapLight::default());
+    app.update();
+    assert!(app.world().get::<SkyEnvironmentStash>(camera).is_some());
+    assert!(app.world().get_entity(holder).is_err(), "the holder is gone");
+
+    // The first exit: atmosphere and environment map in one update.
+    app.world_mut().entity_mut(camera).insert(SkyCamera::default());
+    app.update();
+    let world = app.world();
+    assert!(world.get::<AtmosphereSettings>(camera).is_some());
+    assert!(world.get::<EnvironmentMapLight>(camera).is_some(), "ENVIRONMENT_MAP with ATMOSPHERE");
+    assert!(world.get::<AtmosphereEnvironmentMapLight>(camera).is_none(), "no new map made");
+}
+
+/// A camera that leaves before Bevy filtered its map: the holder gets the map, Bevy's generator
+/// finishes it there, and the camera's return is still complete. A camera that returns without sky
+/// light drops what was kept.
+#[test]
+fn an_unfiltered_map_is_finished_off_camera_and_dropped_without_sky_light() {
+    use bevy_light::EnvironmentMapLight;
+    use bevy_pbr::AtmosphereEnvironmentMap;
+    let mut app = app(12.0);
+    let camera = app.world_mut().spawn(SkyCamera::default()).id();
+    app.update();
+    let [source, ..] = fill_environment(&mut app, camera, false);
+    app.world_mut().entity_mut(camera).remove::<SkyCamera>();
+    app.update();
+    let held = env_holders(&mut app);
+    assert_eq!(held.len(), 1);
+    let holder = held[0].0;
+    assert_eq!(app.world().get::<AtmosphereEnvironmentMap>(holder).map(|m| m.environment_map.id()), Some(source), "the same map");
+    app.world_mut().entity_mut(holder).insert(EnvironmentMapLight::default());
+    app.update();
+    assert!(app.world().get::<SkyEnvironmentStash>(camera).is_some());
+
+    app.world_mut().entity_mut(camera).insert(SkyCamera { environment_light: false, ..SkyCamera::default() });
+    app.update();
+    assert!(app.world().get::<SkyEnvironmentStash>(camera).is_none(), "dropped: no sky light");
+    assert!(app.world().get::<EnvironmentMapLight>(camera).is_none());
+}

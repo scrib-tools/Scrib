@@ -9,9 +9,11 @@
 //! for its assets, which is where each stuck case sat: the render world keeps it pending forever,
 //! and the tests show the gate opening anyway once nothing draws it.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bevy::asset::io::{AssetReader, AssetReaderError, AssetSourceBuilder, PathStream, Reader, VecReader};
 use bevy::asset::{AssetPlugin, LoadState, UntypedAssetId};
 use bevy::ecs::system::SystemState;
 use bevy::mesh::{MeshPlugin, PrimitiveTopology};
@@ -41,6 +43,25 @@ fn client(mut reveal: RevealCheck, focus: Res<Focus>, mut opened: ResMut<Opened>
     opened.0.push(status.open);
 }
 
+/// An asset source whose reads never finish: what it loads stays `Loading` (a slow disk or a
+/// large file, deterministically).
+struct HangReader;
+
+impl AssetReader for HangReader {
+    async fn read<'a>(&'a self, _: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
+        std::future::pending::<Result<VecReader, AssetReaderError>>().await
+    }
+    async fn read_meta<'a>(&'a self, _: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
+        std::future::pending::<Result<VecReader, AssetReaderError>>().await
+    }
+    async fn read_directory<'a>(&'a self, path: &'a Path) -> Result<Box<PathStream>, AssetReaderError> {
+        Err(AssetReaderError::NotFound(path.to_path_buf()))
+    }
+    async fn is_directory<'a>(&'a self, _: &'a Path) -> Result<bool, AssetReaderError> {
+        Ok(false)
+    }
+}
+
 fn mesh() -> Mesh {
     Mesh::new(PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3])
@@ -56,6 +77,7 @@ impl Rig {
     /// A hold at a focus at the origin; one camera key known to the render world.
     fn new() -> Self {
         let mut app = App::new();
+        app.register_asset_source("hang", AssetSourceBuilder::new(|| Box::new(HangReader)));
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), MeshPlugin))
             .init_asset::<StandardMaterial>()
             .init_asset::<Image>()
@@ -256,4 +278,30 @@ fn a_live_specimen_still_holds_while_compiling() {
         assert_eq!(rig.app.world().resource::<Opened>().0.last(), Some(&false));
     }
     assert!(rig.run_until_open(SETTLE_FRAMES as usize + 3).is_some());
+}
+
+/// The other side of BG-223: a shown mesh and a shown texture that are still loading (they can
+/// arrive) hold the reveal, the mesh as a render-world asset wait, the texture as the textures term.
+#[test]
+fn a_loading_mesh_or_texture_still_holds() {
+    let mut rig = Rig::new();
+    let server = rig.app.world().resource::<AssetServer>().clone();
+    let slow_mesh: Handle<Mesh> = server.load("hang://bg223/slow.mesh");
+    let slow_texture: Handle<Image> = server.load("hang://bg223/slow.png");
+    let plain = rig.add_material(StandardMaterial::default());
+    let textured = rig.add_material(StandardMaterial { base_color_texture: Some(slow_texture.clone()), ..default() });
+    let mesh = rig.add_mesh();
+    rig.spawn(&slow_mesh, &plain, 1.0);
+    rig.spawn(&mesh, &textured, -1.0);
+    // The render world has everything but the loading mesh: only the loads can hold.
+    rig.prepare(mesh.id(), textured.id().untyped());
+    rig.prepare(mesh.id(), plain.id().untyped());
+    assert_eq!(rig.run_until_open(SETTLE_FRAMES as usize + 10), None, "held while they load: {}", rig.describe());
+    for id in [slow_mesh.id().untyped(), slow_texture.id().untyped()] {
+        assert!(matches!(server.get_load_state(id), Some(LoadState::Loading)), "{:?}", server.get_load_state(id));
+    }
+    assert_eq!(rig.pending(), 2, "{}", rig.describe());
+    let text = rig.describe();
+    assert!(text.contains("textures 1") && text.contains("assets 1"), "{text}");
+    assert_eq!(rig.app.world().resource::<ResidentWarmup>().failed(), 0, "loading is not failing");
 }

@@ -10,7 +10,7 @@
 //!   character path does (`MwCharacters::material`: `cooked_material`, no companions, no fold).
 //! - View looks (BG-224): a door switches the camera between the interior look (no sky) and the
 //!   exterior look (the sky camera's atmosphere and environment map, the terrain camera's surface
-//!   weather; `mw_doors_bevy` `apply_worldspace_look`). Both are registered at startup
+//!   weather; `mw_doors_bevy` `worldspace_look`). Both are registered at startup
 //!   (`sf_world_bevy::Precache::set_view_looks`), so every specimen is planned in both and a door
 //!   finds the other look's pipelines built. Built from the same `--off` parts the door honours, at
 //!   startup (a part switched live from the console is not re-registered).

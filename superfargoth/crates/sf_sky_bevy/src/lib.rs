@@ -312,13 +312,24 @@ impl SkyCamera {
 /// atmosphere (Bevy lights a view from an environment map only once its filtered images are
 /// prepared), and every material re-specialised for that transient key at each door (33
 /// pipelines, 8 s, leaving a house 2026-12-01). The images stay allocated meanwhile (one cube map
-/// and its filtered pair).
+/// and its filtered pair). Complete only: a camera that leaves before its map exists (a session
+/// that starts indoors: the camera is spawned a sky camera and loses it in the same frame) or before
+/// Bevy filtered it gets one made off camera ([`SkyEnvironmentHolder`]).
 #[derive(Component, Clone)]
 pub struct SkyEnvironmentStash {
     map: AtmosphereEnvironmentMap,
     generated: GeneratedEnvironmentMapLight,
-    /// The filtered maps, once Bevy made them (`None`: removed before that; Bevy makes them again).
-    light: Option<EnvironmentMapLight>,
+    light: EnvironmentMapLight,
+}
+
+/// An entity on which Bevy makes (or finishes filtering) the environment map of a camera that is
+/// not a sky camera right now (BG-224): the atmosphere's observer and Bevy's generator fill it in
+/// as they would on the camera (no `Camera3d`, no `LightProbe`: nothing draws with it); once its
+/// map, source and filtered maps are all there it becomes the camera's [`SkyEnvironmentStash`] and
+/// is despawned. Despawned unused if the camera is gone or a sky camera again first.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct SkyEnvironmentHolder {
+    pub camera: Entity,
 }
 
 /// The sun's `DirectionalLight` (spawned by the plugin).
@@ -411,12 +422,14 @@ impl Plugin for SkyPlugin {
                     .run_if(resource_changed::<CalendarView>.or_eager(resource_changed::<SkyConfig>))
                     .in_set(SkySystems::Clock),
             )
+            .add_observer(keep_sky_environment)
             .add_systems(
                 Update,
                 (
                     evaluate_sky,
                     (
                         update_medium,
+                        collect_sky_environment,
                         setup_sky_cameras,
                         apply_lights,
                         apply_sun_disk,
@@ -722,8 +735,53 @@ type EnvironmentItem = (
     Option<&'static AtmosphereEnvironmentMap>,
     Option<&'static GeneratedEnvironmentMapLight>,
     Option<&'static EnvironmentMapLight>,
-    Has<SkyCamera>,
 );
+
+/// A sky camera that stops being one keeps its environment map aside (BG-224): an observer, so it
+/// sees the camera's `SkyCamera` and map even when the camera loses `SkyCamera` in the frame it got
+/// it (`Added` never matches then, and no map was made).
+fn keep_sky_environment(
+    remove: On<Remove<SkyCamera>>,
+    cameras: Query<(&SkyCamera, EnvironmentItem, Has<SkyEnvironmentStash>), With<Camera3d>>,
+    mut commands: Commands,
+) {
+    let camera = remove.entity;
+    let Ok((sky, (map, generated, light), stashed)) = cameras.get(camera) else { return };
+    if !sky.environment_light || stashed {
+        return;
+    }
+    match (map, generated, light) {
+        (Some(map), Some(generated), Some(light)) => {
+            if let Ok(mut e) = commands.get_entity(camera) {
+                e.try_insert(SkyEnvironmentStash { map: map.clone(), generated: generated.clone(), light: light.clone() });
+            }
+        }
+        // Not filtered yet: Bevy's generator finishes it on the holder.
+        (Some(map), Some(generated), None) => {
+            commands.spawn((SkyEnvironmentHolder { camera }, map.clone(), generated.clone()));
+        }
+        // Never made (or half made): the atmosphere's observer makes one on the holder.
+        _ => {
+            commands.spawn((SkyEnvironmentHolder { camera }, AtmosphereEnvironmentMapLight::default()));
+        }
+    }
+}
+
+/// Turns a filled [`SkyEnvironmentHolder`] into its camera's [`SkyEnvironmentStash`].
+fn collect_sky_environment(
+    mut commands: Commands,
+    holders: Query<(Entity, &SkyEnvironmentHolder, EnvironmentItem)>,
+    cameras: Query<(Has<SkyCamera>, Has<SkyEnvironmentStash>), With<Camera3d>>,
+) {
+    for (holder, &SkyEnvironmentHolder { camera }, (map, generated, light)) in &holders {
+        // Otherwise a sky camera again (it made its own), stashed already, or gone: dropped.
+        if let Ok((false, false)) = cameras.get(camera) {
+            let (Some(map), Some(generated), Some(light)) = (map, generated, light) else { continue };
+            commands.entity(camera).insert(SkyEnvironmentStash { map: map.clone(), generated: generated.clone(), light: light.clone() });
+        }
+        commands.entity(holder).despawn();
+    }
+}
 
 /// Adds the atmosphere components to new sky cameras and removes them from
 /// cameras that stopped being one, keeping the generated environment map aside
@@ -733,19 +791,16 @@ fn setup_sky_cameras(
     sky: Res<CurrentSky>,
     added: Query<AddedSkyItem, Added<SkyCamera>>,
     mut removed: RemovedComponents<SkyCamera>,
-    cameras: Query<EnvironmentItem, With<Camera3d>>,
+    cameras: Query<Has<SkyCamera>, With<Camera3d>>,
 ) {
     for entity in removed.read() {
-        // Re-added since (in `added` below): it keeps what it has.
-        let Ok((map, generated, light, sky_again)) = cameras.get(entity) else { continue };
+        // Re-added since (in `added` below): it keeps what it has. (The map was kept aside by
+        // `keep_sky_environment`.)
+        let Ok(sky_again) = cameras.get(entity) else { continue };
         if sky_again {
             continue;
         }
-        let mut e = commands.entity(entity);
-        if let (Some(map), Some(generated)) = (map, generated) {
-            e.insert(SkyEnvironmentStash { map: map.clone(), generated: generated.clone(), light: light.cloned() });
-        }
-        e.try_remove::<(
+        commands.entity(entity).try_remove::<(
             AtmosphereSettings,
             AtmosphereEnvironmentMapLight,
             AtmosphereEnvironmentMap,
@@ -773,6 +828,10 @@ fn setup_sky_cameras(
         } else {
             e.insert_if_new(Exposure::default());
         }
+        if !sky_camera.environment_light && stash.is_some() {
+            // Back without sky light: nothing will use the kept map.
+            e.remove::<SkyEnvironmentStash>();
+        }
         // Removed and re-added before this ran: it kept its map.
         if sky_camera.environment_light && !has_map {
             match stash {
@@ -780,10 +839,7 @@ fn setup_sky_cameras(
                 // the frame the atmosphere returns. Without `AtmosphereEnvironmentMapLight`, whose
                 // insert would make a new map.
                 Some(stash) => {
-                    e.insert((stash.map.clone(), stash.generated.clone()));
-                    if let Some(light) = &stash.light {
-                        e.insert(light.clone());
-                    }
+                    e.insert((stash.map.clone(), stash.generated.clone(), stash.light.clone()));
                     e.remove::<SkyEnvironmentStash>();
                 }
                 None => {
