@@ -34,6 +34,12 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   (`precache.rs:482`), ordered after the draw specialisers (`precache_specimens_systems`, `precache.rs:802`).
   Main-world surface: `sf_world_bevy::Precache` (`superfargoth/crates/sf_world_bevy/src/precache.rs:182`,
   `request` / `status` by tag).
+- **View looks** (BG-224): a door flips the camera between the interior look (no `ATMOSPHERE`, `ENVIRONMENT_MAP`,
+  `SURFACE_WEATHER`) and the exterior look. The game registers both at startup (`Precache::set_view_looks`,
+  `bevyrrowind/crates/mw_exterior_bevy/src/catalog_warm.rs` `register_view_looks`); the precache plans every camera
+  key in each (`ViewLooks::expand`, `PrecacheViewKeys::with_looks` in the vendored `precache.rs`; prepass keys only
+  in `PREPASS_VIEW_BITS`), so a door finds the other look built. `sf_sky_bevy` `SkyEnvironmentStash` keeps the sky's
+  environment map while indoors and gives it back in the frame the camera returns, so the exterior key arrives whole.
 - **Low priority:** `precache_limit` (`compile_pool.rs:76`): while a reveal holds, all compile threads, half of
   them while a draw-path pipeline waits; 1 in play. Never unlimited: a later draw waits at most one task.
 - **Catalog:** bake step `pipeline.catalog` (`superfargoth/crates/sf_model/src/catalog.rs:296` `load_catalog`;
@@ -51,7 +57,8 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
 
 `--env BEVYRROWIND_COMPILE_THREADS=<n>` (0 = stock threads). Counters `pipelines/{compile,front,driver,wait,lock}_ms`,
 `pipelines/after_reveal`, `draws/skipped_late`, `precache/{requested,hit,missed,pending_assets,throttled,outstanding,draw_waiting,limit}`.
-Log lines: `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`, `warmup: catalog N specimens ...`,
+Log lines: `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`, `warmup: catalog N specimens (B builtins),
+M resolved, P pipelines planned (L view looks), T s ...`, `warmup: view looks interior and exterior (<bits>): ...`,
 `warmup: reveal <kind> "<place>": resident N specimens (P pending [textures, not reported, assets, queued, compiling (not
 drawn, never arrive); waiting: <term> mesh <path|id> material <path|id> ...]), ...` (the bracket only when P > 0; the cap
 warning carries the same bracket),
@@ -69,7 +76,9 @@ warning carries the same bracket),
   ~6.3 s against ~2.9 s without it, cold capped at 10 s ([perf ledger](../../ledger/perf.md), 2026-11-16).
   Planned: wait only for the shown set and leave the rest to the background (UE5 PSO precaching).
 - The shader front end (composition + naga) is now the bulk of a warm hold; there is no module cache.
-- A view key first seen after a specimen resolved (settings change, GI flip) does not re-plan it (W6).
+- A view key first seen after a specimen resolved (settings change, GI flip) does not re-plan it (W6); a gameplay look
+  not registered (a worldspace with sky but no terrain) compiles at its first visit. A run that starts indoors has no
+  sky environment map yet, so its first exit still gets a few frames without `ENVIRONMENT_MAP`.
 - Measuring: use a private NVIDIA GLCache per exe (cold, then warm x4); the shared ~1 GB cache evicts.
 
 ## Specs

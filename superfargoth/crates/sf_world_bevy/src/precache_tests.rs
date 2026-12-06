@@ -996,3 +996,132 @@ fn main_world_background_tags_and_release() {
     main.release(crate::RESIDENT_TAG);
     assert_eq!(main.status(crate::RESIDENT_TAG), crate::PrecacheStatus::default(), "released: nothing left");
 }
+
+// ---- BG-224: view looks (interior and exterior planned up front) ----
+
+/// The look bits of the exterior (sky atmosphere and environment map, surface weather).
+fn exterior_bits() -> MeshPipelineKey {
+    MeshPipelineKey::ATMOSPHERE | MeshPipelineKey::ENVIRONMENT_MAP | MeshPipelineKey::SURFACE_WEATHER
+}
+
+fn looks() -> crate::ViewLooks {
+    crate::ViewLooks::new(exterior_bits(), [MeshPipelineKey::empty(), exterior_bits()])
+}
+
+/// Every camera key is planned in each look, from either look (and idempotently); the prepass
+/// key changes only in the bits a prepass key carries (surface weather, not the atmosphere or the
+/// environment map); shadow keys stay as they are.
+#[test]
+fn view_looks_expand_every_camera_key_into_each_look() {
+    let indoor = known_views();
+    let looks = looks();
+    let expanded = indoor.with_looks(&looks);
+    let mut main: Vec<MeshPipelineKey> = expanded.main.clone();
+    main.sort_by_key(MeshPipelineKey::bits);
+    let mut want: Vec<MeshPipelineKey> = main_views().into_iter().flat_map(|k| [k, k | exterior_bits()]).collect();
+    want.sort_by_key(MeshPipelineKey::bits);
+    assert_eq!(main, want);
+    let prepass: Vec<MeshPipelineKey> = expanded.prepass.iter().map(|v| v.key).collect();
+    assert_eq!(prepass.len(), 4, "each prepass key with and without surface weather");
+    for v in &expanded.prepass {
+        assert!(!v.key.intersects(MeshPipelineKey::ATMOSPHERE | MeshPipelineKey::ENVIRONMENT_MAP), "{:?}", v.key);
+    }
+    assert!(prepass.iter().any(|k| k.contains(MeshPipelineKey::SURFACE_WEATHER)));
+    assert_eq!(expanded.shadow, indoor.shadow);
+    assert_eq!(expanded.with_looks(&looks), expanded, "idempotent (the remembered keys are expanded ones)");
+
+    // From the exterior look: the same set.
+    let mut outdoor = PrecacheViewKeys::default();
+    for v in main_views() {
+        outdoor.insert_main(v | exterior_bits());
+    }
+    for v in &indoor.prepass {
+        outdoor.insert_prepass(PrepassViewKey { key: v.key | MeshPipelineKey::SURFACE_WEATHER, ..*v });
+    }
+    let from_outdoor = outdoor.with_looks(&looks);
+    let set = |v: &PrecacheViewKeys| {
+        let mut m: Vec<u64> = v.main.iter().map(MeshPipelineKey::bits).collect();
+        let mut p: Vec<u64> = v.prepass.iter().map(|k| k.key.bits()).collect();
+        m.sort_unstable();
+        p.sort_unstable();
+        (m, p)
+    };
+    assert_eq!(set(&from_outdoor), set(&expanded));
+
+    // No looks: unchanged (stock behaviour).
+    assert_eq!(indoor.with_looks(&crate::ViewLooks::default()), indoor);
+
+    // The main-world registration reaches the render world's precache at the next sync.
+    let link = Precache::default();
+    link.set_view_looks(looks.clone());
+    assert_eq!(link.view_look_count(), 2);
+    let mut render = PipelinePrecache::default();
+    crate::precache::sync_requests(&link, &mut render);
+    assert_eq!(render.view_looks(), &looks);
+}
+
+/// A specimen requested while the camera shows the interior look is specialised for the exterior
+/// look too: the draw after a door (exterior view key) is a hash hit, nothing new compiles. The
+/// cost: printed per material kind (main and prepass pipelines double, shadows do not).
+#[test]
+fn a_specimen_planned_indoors_is_a_hit_outdoors() {
+    let mut world = World::new();
+    world.init_resource::<FakeSpecializers>();
+    world.init_resource::<RenderAssets<RenderMesh>>();
+    world.init_resource::<ErasedRenderAssets<PreparedMaterial>>();
+    let mut precache = PipelinePrecache::default();
+    let indoor_key = main_views()[1];
+    precache.views_mut().insert_main(indoor_key);
+    precache.views_mut().insert_prepass(prepass_views()[1]);
+    precache.set_view_looks(looks());
+    let mesh_id = bevy_asset::AssetId::<bevy_mesh::Mesh>::default();
+    let material_id = bevy_asset::AssetId::<bevy_pbr::StandardMaterial>::default().untyped();
+    let flags = SpecimenFlags::SHADOW_CASTER;
+    precache.request(0, Specimen { mesh: mesh_id, material: material_id, flags });
+    world.insert_resource(precache);
+    let properties = Arc::new(props(Mat { alpha: AlphaMode::Opaque, deferred: false, prepass: true, shadows: true, transmission: false, reads_material: false }));
+    let [key_bits, ..] = meshes();
+    let layout = layout();
+    world.resource_mut::<RenderAssets<RenderMesh>>().insert(
+        mesh_id,
+        RenderMesh { vertex_count: 3, aabb_center: glam::Vec3::ZERO, buffer_info: RenderMeshBufferInfo::NonIndexed, key_bits: key_bits.clone(), layout: layout.clone() },
+    );
+    world
+        .resource_mut::<ErasedRenderAssets<PreparedMaterial>>()
+        .insert(material_id, PreparedMaterial { binding: MaterialBindingId::default(), properties: properties.clone() });
+    let mut state = SystemState::<PrecacheParam<'static, 'static>>::new(&mut world);
+    precache_specimens(&mut world, &mut state);
+    let compiled = world.resource::<FakeSpecializers>().len();
+    let p = world.resource::<PipelinePrecache>();
+    assert_eq!(p.resolved().len(), 1);
+    assert_eq!(p.planned_pipelines(), compiled);
+
+    // After the door: the exterior view key, main pass and prepass.
+    let outdoor_key = indoor_key | exterior_bits();
+    let draw = material_pipeline_key(material_id.type_id(), main_pass_mesh_key(outdoor_key, &key_bits, &properties, flags), &properties);
+    let id = fake_main(&mut world, draw, &layout, &properties).unwrap();
+    assert!(world.resource::<PipelinePrecache>().resolved()[0].pipelines.contains(&id), "outdoor main pass precached");
+    let pv = prepass_views()[1];
+    let outdoor_prepass = prepass_mesh_key(pv.key | MeshPipelineKey::SURFACE_WEATHER, &key_bits, &properties, &pv.msaa, pv.deferred_prepass, pv.motion_vector_prepass, flags).unwrap();
+    let id = fake_prepass(&mut world, &material_pipeline_key(material_id.type_id(), outdoor_prepass, &properties), &layout, &properties).unwrap();
+    assert!(world.resource::<PipelinePrecache>().resolved()[0].pipelines.contains(&id), "outdoor prepass precached");
+    assert_eq!(world.resource::<FakeSpecializers>().len(), compiled, "hash hits: nothing new");
+
+    // The cost, per material kind and entity flags of this test: pipelines planned with and without
+    // the two looks (main and prepass double; shadow keys do not depend on the look).
+    let mut views = PrecacheViewKeys::default();
+    views.insert_main(indoor_key);
+    views.insert_prepass(pv);
+    let with = views.with_looks(&looks());
+    for (name, m) in [
+        ("opaque", Mat { alpha: AlphaMode::Opaque, deferred: false, prepass: true, shadows: true, transmission: false, reads_material: false }),
+        ("mask", Mat { alpha: AlphaMode::Mask(0.5), deferred: false, prepass: true, shadows: true, transmission: false, reads_material: true }),
+        ("blend", Mat { alpha: AlphaMode::Blend, deferred: false, prepass: true, shadows: false, transmission: false, reads_material: false }),
+    ] {
+        let p = props(m);
+        let one = plan_specimen(&views, &key_bits, &p, material_id.type_id(), flags).len();
+        let two = plan_specimen(&with, &key_bits, &p, material_id.type_id(), flags).len();
+        println!("BG-224 view looks: {name}: {one} pipelines with the live key, {two} with interior + exterior");
+        assert!(two > one && two <= 2 * one, "{name}: {one} -> {two}");
+    }
+}

@@ -21,8 +21,10 @@
 //! `warmup: reveal` line. A representative that fails (no product, uncooked, a texture that
 //! failed) is counted and logged once, never waited for; a specimen whose pipeline fails counts as
 //! done (logged). One line when the tag resolves: `warmup: catalog N specimens (B builtins), M
-//! pipelines, T s (before the reveal | +R s after the reveal)` (M: specimens resolved, ready or
-//! failed; R: from the first reveal the warm-up saw).
+//! resolved, P pipelines planned (L view looks), T s (before the reveal | +R s after the reveal)`
+//! (M: specimens resolved, ready or failed; P: distinct pipelines the precache submitted so far,
+//! every tag; L: the view looks each camera key is planned in, BG-224; R: from the first reveal the
+//! warm-up saw).
 //! Industry: UE5 PSO precaching at load (bundled PSO cache), Unity `ShaderVariantCollection.WarmUp`.
 
 use std::collections::HashMap;
@@ -514,10 +516,12 @@ fn report(run: &mut Run, catalog: &Catalog, precache: Option<&Precache>) {
         (false, None) => String::new(),
     };
     log::info!(
-        "warmup: catalog {} specimens ({} builtins), {} pipelines, {:.2} s{when}",
+        "warmup: catalog {} specimens ({} builtins), {} resolved, {} pipelines planned ({} view looks), {:.2} s{when}",
         run.kept.len(),
         run.builtin_specimens,
         status.ready + status.failed,
+        precache.map_or(0, Precache::planned_pipelines),
+        precache.map_or(0, Precache::view_look_count),
         run.started.elapsed().as_secs_f32()
     );
     if status.failed > 0 {

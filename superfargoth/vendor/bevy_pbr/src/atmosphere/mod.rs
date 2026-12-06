@@ -76,10 +76,13 @@ use bevy_render::{
 use bevy_transform::components::GlobalTransform;
 
 use bevy_shader::load_shader_library;
+// superfargoth patch (own, BG-224): public, so a sky camera that leaves can keep its generated
+// environment map and give it back in the frame it returns (no frames without ENVIRONMENT_MAP).
+pub use environment::AtmosphereEnvironmentMap;
 use environment::{
     atmosphere_environment, init_atmosphere_probe_layout, init_atmosphere_probe_pipeline,
     on_insert_atmosphere_environment_map_light, on_remove_atmosphere_environment_map_light,
-    prepare_atmosphere_probe_bind_groups, prepare_probe_textures, AtmosphereEnvironmentMap,
+    prepare_atmosphere_probe_bind_groups, prepare_probe_textures,
 };
 use node::{atmosphere_luts, render_sky};
 use resources::{

@@ -31,7 +31,9 @@ use bevy_render::{
 use bevy_shader::ShaderCacheError;
 use sf_diag_bevy::DiagCounters;
 
-pub use bevy_pbr::precache::{EntityKeyFlags as SpecimenFlags, PipelinePrecache, PrecacheLimit, PrecacheResolved, PrecacheStats, PrecacheWaiting, Specimen};
+pub use bevy_pbr::precache::{
+    EntityKeyFlags as SpecimenFlags, PREPASS_VIEW_BITS, PipelinePrecache, PrecacheLimit, PrecacheResolved, PrecacheStats, PrecacheWaiting, Specimen, ViewLooks,
+};
 
 /// Where one specimen (or one pipeline) stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -208,6 +210,12 @@ struct Shared {
     background_paused: bool,
     /// The unsettled specimens of every foreground tag, as last reported (BG-223).
     pending: Vec<PendingSpecimen>,
+    /// The view looks every camera key is planned in (BG-224), until the render world takes them.
+    looks: Option<ViewLooks>,
+    /// Distinct pipelines the render world has submitted, as last reported.
+    planned: u32,
+    /// How many view looks were registered (for the log).
+    look_count: usize,
 }
 
 /// The precache, main world (added by [`PrecachePlugin`]). Cheap to clone (shared with the render
@@ -327,6 +335,28 @@ impl Precache {
         self.set_limits(limit.map(PrecacheLimit::uniform));
     }
 
+    /// Plans every camera key in each of `looks` (BG-224, [`PipelinePrecache::set_view_looks`]):
+    /// the view looks gameplay switches between without a settings change (an interior and an
+    /// exterior look). Set them before the first request (a game's plugin, at build).
+    pub fn set_view_looks(&self, looks: ViewLooks) {
+        let mut shared = self.lock();
+        shared.look_count = looks.looks.len();
+        shared.looks = Some(looks);
+    }
+
+    /// How many view looks every camera key is planned in (0: only the live keys).
+    #[must_use]
+    pub fn view_look_count(&self) -> usize {
+        self.lock().look_count
+    }
+
+    /// Distinct pipelines the precache has submitted so far, every tag and look (as of the last
+    /// rendered frame).
+    #[must_use]
+    pub fn planned_pipelines(&self) -> u32 {
+        self.lock().planned
+    }
+
     /// The limit last set ([`Self::set_limits`]).
     #[must_use]
     pub fn limit(&self) -> Option<PrecacheLimit> {
@@ -357,8 +387,18 @@ impl Precache {
     }
 
     /// [`Self::report`] with the foreground tags' unsettled specimens ([`tag_report`]).
+    #[cfg(test)]
     pub(crate) fn report_with(&self, status: Vec<PrecacheStatus>, pending: Vec<PendingSpecimen>) {
+        self.report_full(status, pending, None);
+    }
+
+    /// The status by tag, the foreground tags' unsettled specimens ([`tag_report`]) and the distinct
+    /// pipelines submitted so far.
+    pub(crate) fn report_full(&self, status: Vec<PrecacheStatus>, pending: Vec<PendingSpecimen>, planned: Option<u32>) {
         let mut shared = self.lock();
+        if let Some(planned) = planned {
+            shared.planned = planned;
+        }
         shared.status = status;
         shared.pending = pending;
         shared.in_flight.iter_mut().for_each(|n| *n = 0);
@@ -414,10 +454,13 @@ pub(crate) fn sync_requests(link: &Precache, precache: &mut PipelinePrecache) {
     if precache.limit() != limit.map(PrecacheLimit::normalized) {
         precache.set_limits(limit);
     }
-    let (background, paused) = {
-        let shared = link.lock();
-        (shared.background.clone(), shared.background_paused)
+    let (background, paused, looks) = {
+        let mut shared = link.lock();
+        (shared.background.clone(), shared.background_paused, shared.looks.take())
     };
+    if let Some(looks) = looks {
+        precache.set_view_looks(looks);
+    }
     for tag in background {
         if !precache.is_background(tag) {
             precache.set_background(tag, true);
@@ -448,7 +491,7 @@ pub(crate) fn report_tags(
     let tags = link.lock().tags.len();
     let (per_tag, pending) =
         tag_report(tags, precache.waiting(), precache.resolved(), |tag| !precache.is_background(tag), pipeline);
-    link.report_with(per_tag, pending);
+    link.report_full(per_tag, pending, Some(u32::try_from(precache.planned_pipelines()).unwrap_or(u32::MAX)));
 }
 
 /// Per-tag status back to the main world, and the counters.

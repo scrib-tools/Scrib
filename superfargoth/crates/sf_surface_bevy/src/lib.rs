@@ -92,6 +92,11 @@ pub use uniform::{FLAG_ASH, FLAG_PUDDLE, FLAG_RAISE, FLAG_SNOW, FLAG_WET, Surfac
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct SurfaceWeatherCamera;
 
+/// The view-key bits a [`SurfaceWeatherCamera`]'s view gets (main pass and prepass): what a look
+/// with surface weather adds to one without it, for the pipeline precache's view looks (BG-224,
+/// `sf_world_bevy::ViewLooks`).
+pub const SURFACE_WEATHER_VIEW_BITS: bevy_pbr::MeshPipelineKey = bevy_pbr::MeshPipelineKey::SURFACE_WEATHER;
+
 /// The floating origin render space is relative to (the game copies its world origin here,
 /// as for `sf_wind_bevy::WindOrigin`). The window and the shelter map work in render space.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

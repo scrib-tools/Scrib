@@ -38,6 +38,13 @@
 //! `process_queue`, so holding precache pipelines back at submission is what keeps them from
 //! taking every compile thread ahead of the draws.
 //!
+//! superfargoth patch (own, W3) BG-224. View looks: gameplay may switch a camera between a few view keys without a settings
+//! change (an interior look without the sky's atmosphere, environment map and surface weather, and
+//! the exterior look with them). [`PipelinePrecache::set_view_looks`] names those looks once, up
+//! front: every camera key is then planned in each look ([`ViewLooks::expand`]), so a door finds the
+//! other look's pipelines already built. The prepass key carries only some view bits
+//! ([`PREPASS_VIEW_BITS`]), so a look changes only those there.
+//!
 //! Known gaps: the draw path also requires the material's draw function for the pass (always there
 //! for materials of `MaterialPlugin`), which the precache does not check; a view key first seen after
 //! a specimen was resolved (a settings change, W6) does not re-run it.
@@ -310,6 +317,45 @@ pub struct Specimen {
     pub flags: EntityKeyFlags,
 }
 
+// superfargoth patch (own, W3) BG-224: view looks.
+/// The view-key bits `check_prepass_views_need_specialization` (`prepass/mod.rs`) can set besides
+/// the MSAA samples: a look changes a prepass key only in these.
+pub const PREPASS_VIEW_BITS: MeshPipelineKey = MeshPipelineKey::DEPTH_PREPASS
+    .union(MeshPipelineKey::NORMAL_PREPASS)
+    .union(MeshPipelineKey::MOTION_VECTOR_PREPASS)
+    .union(MeshPipelineKey::SURFACE_WEATHER);
+
+/// The view looks gameplay switches a camera between without a settings change (BG-224): `mask`
+/// holds every view-key bit a look switch may change, each look the bits of `mask` it sets. Empty:
+/// only the live keys are planned (stock behaviour).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ViewLooks {
+    pub mask: MeshPipelineKey,
+    pub looks: Vec<MeshPipelineKey>,
+}
+
+impl ViewLooks {
+    /// Looks over `mask` (each look's bits outside `mask` are dropped; duplicates once).
+    #[must_use]
+    pub fn new(mask: MeshPipelineKey, looks: impl IntoIterator<Item = MeshPipelineKey>) -> Self {
+        let mut out = Vec::new();
+        for look in looks {
+            let look = look & mask;
+            if !out.contains(&look) {
+                out.push(look);
+            }
+        }
+        Self { mask, looks: out }
+    }
+
+    /// `key` in every look, `key` first: `(key - mask) | look`, with `mask` and the looks cut to
+    /// `allowed` (all bits for a main-pass key, [`PREPASS_VIEW_BITS`] for a prepass key).
+    pub fn expand(&self, key: MeshPipelineKey, allowed: MeshPipelineKey) -> impl Iterator<Item = MeshPipelineKey> + '_ {
+        let mask = self.mask & allowed;
+        core::iter::once(key).chain(self.looks.iter().map(move |&look| (key - mask) | (look & allowed)))
+    }
+}
+
 /// A camera view's prepass inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PrepassViewKey {
@@ -340,6 +386,27 @@ impl Default for PrecacheViewKeys {
 }
 
 impl PrecacheViewKeys {
+    // superfargoth patch (own, W3) BG-224: view looks.
+    /// These keys with every camera key in every look of `looks` (BG-224; shadow keys as they are).
+    #[must_use]
+    pub fn with_looks(&self, looks: &ViewLooks) -> Self {
+        if looks.looks.is_empty() {
+            return self.clone();
+        }
+        let mut out = Self { main: Vec::new(), prepass: Vec::new(), shadow: self.shadow.clone() };
+        for &key in &self.main {
+            for k in looks.expand(key, MeshPipelineKey::all()) {
+                out.insert_main(k);
+            }
+        }
+        for view in &self.prepass {
+            for key in looks.expand(view.key, PREPASS_VIEW_BITS) {
+                out.insert_prepass(PrepassViewKey { key, ..*view });
+            }
+        }
+        out
+    }
+
     pub fn insert_main(&mut self, key: MeshPipelineKey) {
         if !self.main.contains(&key) {
             self.main.push(key);
@@ -543,6 +610,9 @@ pub struct PipelinePrecache {
     background: HashSet<u32>,
     /// Background tags admit nothing new ([`Self::pause_background`]).
     background_paused: bool,
+    // superfargoth patch (own, W3) BG-224: view looks.
+    /// Every camera key is planned in each of these looks ([`Self::set_view_looks`]).
+    looks: ViewLooks,
 }
 
 fn material_key_hash(key: &ErasedMaterialKey) -> u64 {
@@ -631,6 +701,25 @@ impl PipelinePrecache {
     #[must_use]
     pub fn is_background_paused(&self) -> bool {
         self.background_paused
+    }
+
+    // superfargoth patch (own, W3) BG-224: view looks + planned count.
+    /// Plans every camera key in each look of `looks` from now on (BG-224: a door between an
+    /// interior and an exterior look finds the other look's pipelines built). Register them before
+    /// the first request: specimens resolved earlier are not re-planned.
+    pub fn set_view_looks(&mut self, looks: ViewLooks) {
+        self.looks = looks;
+    }
+
+    #[must_use]
+    pub fn view_looks(&self) -> &ViewLooks {
+        &self.looks
+    }
+
+    /// Distinct pipelines the precache has submitted so far (every tag, every look).
+    #[must_use]
+    pub fn planned_pipelines(&self) -> usize {
+        self.precached.len()
     }
 
     /// Precache pipelines queued or compiling at the last resolve.
@@ -874,9 +963,10 @@ pub fn precache_specimens_with(
     // A draw waiting on a precache pipeline competes for no extra thread.
     let draw_waiting = draw_pending.iter().filter(|id| !outstanding.contains(*id)).count();
     let k = limit.map(|l| l.applied(draw_waiting > 0));
-    let (mut views, background, paused) = {
+    // superfargoth patch (own, W3) BG-224: `looks` read with the rest.
+    let (mut views, background, paused, looks) = {
         let p = world.resource::<PipelinePrecache>();
-        (p.views.clone(), p.background.clone(), p.background_paused)
+        (p.views.clone(), p.background.clone(), p.background_paused, p.looks.clone())
     };
     // W4b3: every other tag's specimens first, then the background tags' (request order within
     // each); paused background specimens are not planned.
@@ -926,6 +1016,9 @@ pub fn precache_specimens_with(
             views.main = live.main;
             views.prepass = live.prepass;
         }
+        // superfargoth patch (own, W3) BG-224: every camera key in each registered look (idempotent, so the remembered keys may
+        // be the expanded ones).
+        views = views.with_looks(&looks);
         if let Some(cache) = &p.light_key_cache {
             for view in &p.light_views {
                 let v = &view.retained_view_entity;

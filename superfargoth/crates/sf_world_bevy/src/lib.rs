@@ -60,8 +60,8 @@ pub use casters::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, NotLampS
 /// The key [`BatchedStaticCasters`] and [`WorldOrigin`] name worldspaces by.
 pub use sf_world::WorldspaceId;
 pub use precache::{
-    PendingSpecimen, Precache, PrecacheLimit, PrecachePlugin, PrecacheStatus, Progress, Specimen, SpecimenFlags, pipeline_progress, specimen, specimen_flags,
-    specimen_progress, tag_report, tag_status,
+    PREPASS_VIEW_BITS, PendingSpecimen, Precache, PrecacheLimit, PrecachePlugin, PrecacheStatus, Progress, Specimen, SpecimenFlags, ViewLooks, pipeline_progress,
+    specimen, specimen_flags, specimen_progress, tag_report, tag_status,
 };
 pub use precombine::{CellPrecombine, PrecombineBucket, PrecombinePath, Precombines, bucket_ranges};
 pub use reset::{CellReset, OverlayReset, PlaceKindOf};

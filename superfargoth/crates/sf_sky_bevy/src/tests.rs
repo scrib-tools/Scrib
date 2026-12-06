@@ -924,3 +924,63 @@ fn sun_light_direction_steps() {
     set_hour(&mut app, 10.021);
     assert!((sun(&mut app).1.forward().as_vec3() + sky_sun(&app)).length() < 1e-6);
 }
+
+/// BG-224: a camera that stops being a sky camera keeps its generated environment map aside and
+/// gets the same one back in the frame it becomes a sky camera again (so its view key gains
+/// `ATMOSPHERE` and `ENVIRONMENT_MAP` together); no new map is made. (Bevy's atmosphere plugin is
+/// not in this app: the map's components are put on the camera as its observer and generator
+/// would.)
+#[test]
+fn a_returning_sky_camera_gets_its_environment_map_back_at_once() {
+    use bevy_asset::{Assets, Handle};
+    use bevy_image::Image;
+    use bevy_light::{AtmosphereEnvironmentMapLight, EnvironmentMapLight, GeneratedEnvironmentMapLight};
+    use bevy_pbr::AtmosphereEnvironmentMap;
+
+    let mut app = app(12.0);
+    if !app.world().contains_resource::<Assets<Image>>() {
+        app.init_asset::<Image>();
+    }
+    let camera = app.world_mut().spawn(SkyCamera::default()).id();
+    app.update();
+    assert!(app.world().get::<AtmosphereEnvironmentMapLight>(camera).is_some());
+    let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+    let (source, diffuse, specular): (Handle<Image>, Handle<Image>, Handle<Image>) =
+        (images.add(Image::default()), images.add(Image::default()), images.add(Image::default()));
+    app.world_mut().entity_mut(camera).insert((
+        AtmosphereEnvironmentMap { environment_map: source.clone(), size: bevy_math::UVec2::splat(16) },
+        GeneratedEnvironmentMapLight { environment_map: source.clone(), ..Default::default() },
+        EnvironmentMapLight { diffuse_map: diffuse.clone(), specular_map: specular.clone(), ..Default::default() },
+    ));
+
+    // An interior: the sky's components go, the map is kept aside.
+    app.world_mut().entity_mut(camera).remove::<SkyCamera>();
+    app.update();
+    let world = app.world();
+    assert!(world.get::<AtmosphereSettings>(camera).is_none());
+    assert!(world.get::<EnvironmentMapLight>(camera).is_none(), "no environment map in the interior look");
+    assert!(world.get::<AtmosphereEnvironmentMap>(camera).is_none());
+    assert!(world.get::<SkyEnvironmentStash>(camera).is_some());
+
+    // Back outside: in one update, the atmosphere and the same map.
+    app.world_mut().entity_mut(camera).insert(SkyCamera::default());
+    app.update();
+    let world = app.world();
+    assert!(world.get::<AtmosphereSettings>(camera).is_some());
+    let light = world.get::<EnvironmentMapLight>(camera).expect("the kept map, same frame");
+    assert_eq!((light.diffuse_map.id(), light.specular_map.id()), (diffuse.id(), specular.id()));
+    assert_eq!(world.get::<AtmosphereEnvironmentMap>(camera).map(|m| m.environment_map.id()), Some(source.id()));
+    assert!(world.get::<AtmosphereEnvironmentMapLight>(camera).is_none(), "no new map made");
+    assert!(world.get::<SkyEnvironmentStash>(camera).is_none());
+
+    // And out again: kept aside again (this time without `AtmosphereEnvironmentMapLight`).
+    app.world_mut().entity_mut(camera).remove::<SkyCamera>();
+    app.update();
+    assert!(app.world().get::<EnvironmentMapLight>(camera).is_none());
+    assert!(app.world().get::<SkyEnvironmentStash>(camera).is_some());
+
+    // The look bits a sky camera adds (for the precache's view looks).
+    assert_eq!(SkyCamera::default().view_key_bits(), MeshPipelineKey::ATMOSPHERE | MeshPipelineKey::ENVIRONMENT_MAP);
+    let no_env = SkyCamera { environment_light: false, ..SkyCamera::default() };
+    assert_eq!(no_env.view_key_bits(), MeshPipelineKey::ATMOSPHERE);
+}

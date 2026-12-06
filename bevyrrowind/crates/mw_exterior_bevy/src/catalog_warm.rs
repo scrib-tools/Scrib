@@ -8,6 +8,14 @@
 //!   and precipitation entities near the focus (`StandardMaterial` is the framework's default).
 //! - Skinned representatives (`mesh.rig` creature bodies, body parts) map their materials like the
 //!   character path does (`MwCharacters::material`: `cooked_material`, no companions, no fold).
+//! - View looks (BG-224): a door switches the camera between the interior look (no sky) and the
+//!   exterior look (the sky camera's atmosphere and environment map, the terrain camera's surface
+//!   weather; `mw_doors_bevy` `apply_worldspace_look`). Both are registered at startup
+//!   (`sf_world_bevy::Precache::set_view_looks`), so every specimen is planned in both and a door
+//!   finds the other look's pipelines built. Built from the same `--off` parts the door honours, at
+//!   startup (a part switched live from the console is not re-registered).
+//!   A worldspace other than the exterior that shows the sky (sky camera, no terrain camera) is a
+//!   third look, not registered: it compiles at its first visit.
 //! - Builtins: `terrain`, `water`, `precipitation` take their systems' own live entities (mesh and
 //!   material as those systems built them, flags from the entity); before one exists (the terrain
 //!   in an interior, no sea yet) it is `NotYet` and retried on later reveals (a door hold). `sky`
@@ -23,7 +31,8 @@ use bevy::pbr::{Lightmap, Material, MeshMaterial3d};
 use bevy::prelude::*;
 use sf_app_bevy::AppPhase;
 use sf_bake::{Manifest, Store};
-use sf_world_bevy::{BuiltinOutcome, BuiltinSpecimens, CatalogWarmup, ModelMaterials, WarmSpecimen, specimen_flags};
+use mw_devtools_bevy::perf::{Off, Part};
+use sf_world_bevy::{BuiltinOutcome, BuiltinSpecimens, CatalogWarmup, ModelMaterials, Precache, ViewLooks, WarmSpecimen, specimen_flags};
 
 /// Registers the skinned material mapping and the builtins, and the catalog load on `Loading`.
 pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, vfs: Arc<sf_vfs::Vfs>) {
@@ -44,6 +53,7 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, vfs: Arc<sf_vfs
                 BuiltinOutcome::Skip("not a mesh material (Atmosphere and night-sky view pipelines: the gate's waiting_pipelines term)".to_owned())
             });
     }
+    app.add_systems(Startup, register_view_looks);
     app.add_systems(OnEnter(AppPhase::Loading), move |warmup: Option<ResMut<CatalogWarmup>>| {
         let Some(mut warmup) = warmup else { return };
         if !warmup.has_catalog() {
@@ -61,6 +71,33 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, vfs: Arc<sf_vfs
         }
         warmup.start();
     });
+}
+
+/// The exterior look's view-key bits over the interior's, from the parts this run has on: the sky
+/// camera's (`mw_doors_bevy` gives the exterior camera one unless `--off sky`, its environment
+/// light unless `--off envmap`) and surface weather's (the terrain camera's, unless `--off
+/// terrain`; `--off surface` only masks the layer's flags, the view keeps the bit).
+fn exterior_look(off: &Off, surface: bool) -> bevy::pbr::MeshPipelineKey {
+    let mut bits = bevy::pbr::MeshPipelineKey::empty();
+    if !off.has(Part::Sky) {
+        bits |= sf_sky_bevy::SkyCamera { environment_light: !off.has(Part::Envmap), ..default() }.view_key_bits();
+    }
+    if surface && !off.has(Part::Terrain) {
+        bits |= sf_surface_bevy::SURFACE_WEATHER_VIEW_BITS;
+    }
+    bits
+}
+
+/// Registers the interior and exterior looks with the precache (BG-224, see the module docs).
+#[allow(clippy::needless_pass_by_value)] // system params
+fn register_view_looks(off: Option<Res<Off>>, precache: Option<Res<Precache>>, surface: Option<Res<sf_surface_bevy::SurfaceSettings>>) {
+    let (Some(off), Some(precache)) = (off, precache) else { return };
+    let exterior = exterior_look(&off, surface.is_some());
+    if exterior.is_empty() {
+        return;
+    }
+    precache.set_view_looks(ViewLooks::new(exterior, [bevy::pbr::MeshPipelineKey::empty(), exterior]));
+    info!("warmup: view looks interior and exterior ({exterior:?}): every camera key planned in both");
 }
 
 /// The live entities drawn with `M`: one specimen per distinct (mesh, material, flags).
