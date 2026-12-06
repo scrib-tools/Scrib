@@ -14,6 +14,10 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   named readiness sources in `RevealHolds` (`reveal.rs:124`, e.g. GI: `sf_gi_bevy::GiReadiness`,
   `superfargoth/crates/sf_gi_bevy/src/lib.rs:68`, bridged by `bevyrrowind/crates/mw_exterior_bevy/src/gi_volume.rs:37`).
   Cap 10 s after the cells (`reveal.rs:30`), with a `warn!` naming what was pending.
+- **First-load precompile** (W7, BG-230): the `Loading` hold asks `RevealAsk::precompile`, so it also waits for the
+  catalog (both view looks) behind the loading screen, on its own cap (`stream.warmup.precompile_max_s`, 120 s); the
+  release loading screen shows the count left (`RevealGate::precompiling`, Fluent `loading-shaders`). Doors don't.
+  A cold driver cache costs ~0.5 s of driver CPU per distinct main-pass program, 9-14 compiles/s on the pool.
 - **Shown set** `sf_world_bevy::ResidentWarmup` (`superfargoth/crates/sf_world_bevy/src/resident_warm.rs`): while a hold
   runs, every shown mesh within the radius is requested under tag `resident`; the hold counts a specimen only while the
   last scan found an entity drawing it whose mesh, material and textures can still arrive (`catalog_warm::arrival`:
@@ -42,8 +46,11 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   other look follows as background work (`OTHER_LOOKS_TAG`), so a hold never waits for what it does not show. `sf_sky_bevy` `SkyEnvironmentStash` keeps the sky's
   environment map while indoors (made off camera, `SkyEnvironmentHolder`, when the camera left before it had one, e.g.
   a run that starts indoors) and gives it back in the frame the camera returns, so the exterior key arrives whole.
-- **Low priority:** `precache_limit` (`compile_pool.rs:76`): while a reveal holds, all compile threads, half of
-  them while a draw-path pipeline waits; 1 in play. Never unlimited: a later draw waits at most one task.
+- **Low priority:** `precache_limit` (`compile_pool.rs`): while a reveal holds, all compile threads, half of
+  them while a draw-path pipeline waits; `stream.warmup.play_in_flight` (1) in play. Never unlimited: a later draw
+  waits at most one task.
+- **Solari** compiles its lighting pipelines only for a view with `SolariLighting` (vendored `bevy_solari`, BG-230), so
+  a raster start no longer pays 11 ray-tracing pipelines.
 - **Catalog:** bake step `pipeline.catalog` (`superfargoth/crates/sf_model/src/catalog.rs:296` `load_catalog`;
   Morrowind enumeration `bevyrrowind/crates/mw_bake/src/catalog.rs`). `sf_world_bevy::CatalogWarmup`
   (`superfargoth/crates/sf_world_bevy/src/catalog_warm.rs:109`) loads one representative per entry through
@@ -57,7 +64,8 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
 
 ## Switches and counters
 
-`--env BEVYRROWIND_COMPILE_THREADS=<n>` (0 = stock threads). Counters `pipelines/{compile,front,driver,wait,lock}_ms`,
+`--env BEVYRROWIND_COMPILE_THREADS=<n>` (0 = stock threads). Tunables `stream.warmup.precompile`,
+`stream.warmup.precompile_max_s`, `stream.warmup.play_in_flight`. Counters `pipelines/{compile,front,driver,wait,lock}_ms`,
 `pipelines/after_reveal`, `draws/skipped_late`, `precache/{requested,hit,missed,pending_assets,throttled,outstanding,draw_waiting,limit}`.
 Log lines: `reveal: <kind> held ...`, `reveal: <kind> +10.0 s: after_reveal ...`, `warmup: catalog N specimens (B builtins),
 M resolved, P pipelines planned (L view looks), T s ...`, `warmup: view looks interior and exterior (<bits>): ...`,
@@ -74,9 +82,11 @@ warning carries the same bracket),
   `HashMap` iteration; the vendored copy carries the upstream fix (`superfargoth/vendor/README.md` row `wesl`;
   test `sf_atmos_bevy` `a_shader_links_to_the_same_wgsl_every_time`). Measured 2026-12-06 (`census`, dev build): first
   load 14.7 s cold, 6.8 s by the fourth launch; before the fix every launch was the cold one.
-- The first reveal waits on the whole catalog (~250 pipelines where the census view uses ~107): census warm hold
-  ~6.3 s against ~2.9 s without it, cold capped at 10 s ([perf ledger](../../ledger/perf.md), 2026-11-16).
-  Planned: wait only for the shown set and leave the rest to the background (UE5 PSO precaching).
+- The first `Loading` waits on the whole catalog again (W7): cold, that is the point; warm, it adds the catalog's
+  front end where it outlasts the cells and textures (2026-11-16, before W2a: census 6.3 s against 2.9 s). Not yet
+  measured; W7b would skip it when the driver cache hits. Impostor prepass pipelines are not in the catalog (BG-230).
+- Measured cost (BG-230, [perf ledger](../../ledger/perf.md) 2026-12-06): no single shader feature dominates a
+  main-pass compile; depth-write state recompiles the program, cull mode doesn't.
 - The shader front end (composition + naga) is now the bulk of a warm hold; there is no module cache.
 - A view key first seen after a specimen resolved (settings change, GI flip) does not re-plan it (W6); a gameplay look
   not registered (a worldspace with sky but no terrain) compiles at its first visit. An exit within the few frames after

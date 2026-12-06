@@ -69,6 +69,12 @@ pub struct RevealGate {
     pub gates_max_secs: f32,
     /// Meshes this close to the focus must have their textures, mesh and material, meters.
     pub radius_m: f32,
+    /// A hold whose client asks for it ([`RevealAsk::precompile`]: the first load) also waits for
+    /// the catalog (W7, BG-230). Tunable `stream.warmup.precompile`.
+    pub precompile: bool,
+    /// Longest the catalog holds a precompiling reveal, seconds (on top of [`Self::max_secs`] for
+    /// the other terms). Tunable `stream.warmup.precompile_max_s`.
+    pub precompile_max_secs: f32,
     hold: Option<Hold>,
     stepped: bool,
     last: Option<Reveal>,
@@ -78,7 +84,17 @@ pub struct RevealGate {
 
 impl Default for RevealGate {
     fn default() -> Self {
-        Self { max_secs: 10.0, gates_max_secs: 1.5, radius_m: 48.0, hold: None, stepped: false, last: None, focus: None }
+        Self {
+            max_secs: 10.0,
+            gates_max_secs: 1.5,
+            radius_m: 48.0,
+            precompile: sf_world::warmup::PRECOMPILE.default_value(),
+            precompile_max_secs: sf_world::warmup::PRECOMPILE_MAX_S.default_value(),
+            hold: None,
+            stepped: false,
+            last: None,
+            focus: None,
+        }
     }
 }
 
@@ -97,6 +113,10 @@ struct Hold {
     clear_frames: u32,
     peaks: RevealPending,
     progress: f32,
+    /// Seconds the catalog held this hold (W7): the other terms' cap does not count them.
+    precompile_secs: f32,
+    /// Catalog specimens left when the last frame precompiled; `None`: not precompiling.
+    precompile_left: Option<usize>,
 }
 
 /// One frame's readiness, as the client and the render world saw it.
@@ -121,6 +141,9 @@ pub struct RevealInputs {
     pub catalog: usize,
     /// Readiness holds pending ([`RevealHolds::count`]); part of the pipelines term.
     pub holds: usize,
+    /// The hold precompiles (W7: the client asked and [`RevealGate::precompile`] is on): the
+    /// catalog's pending specimens ([`Self::catalog`]) are part of the pipelines term.
+    pub precompile: bool,
 }
 
 impl RevealInputs {
@@ -130,7 +153,17 @@ impl RevealInputs {
     #[must_use]
     pub fn drains_background(&self) -> bool {
         let s = &self.sample;
-        self.cells && self.textures && s.near_unprepared + s.unprepared + s.skipped + s.skipped_shadow + self.resident + self.holds == 0
+        // A precompiling hold waits for the catalog: its compiles are the work, never paused.
+        !self.precompile
+            && self.cells
+            && self.textures
+            && s.near_unprepared + s.unprepared + s.skipped + s.skipped_shadow + self.resident + self.holds == 0
+    }
+
+    /// The catalog specimens this hold waits for (W7): all pending ones while precompiling, else 0.
+    #[must_use]
+    pub fn precompiling(&self) -> usize {
+        if self.precompile { self.catalog } else { 0 }
     }
 }
 
@@ -213,6 +246,13 @@ impl RevealGate {
         self.hold.as_ref().map(|h| h.progress)
     }
 
+    /// Catalog specimens the hold in progress still precompiles (W7); `None` when no hold runs or
+    /// it does not precompile. A loading screen shows it.
+    #[must_use]
+    pub fn precompiling(&self) -> Option<usize> {
+        self.hold.as_ref().and_then(|h| h.precompile_left)
+    }
+
     /// The last reveal this gate opened.
     pub fn last_reveal(&self) -> Option<&Reveal> {
         self.last.as_ref()
@@ -240,12 +280,19 @@ impl RevealGate {
             clear_frames: 0,
             peaks: RevealPending::default(),
             progress: 0.0,
+            precompile_secs: 0.0,
+            precompile_left: None,
         });
         hold.waited += dt;
         hold.cells |= inputs.cells;
         hold.textures |= hold.cells && inputs.textures;
         let cpu = hold.cells && hold.textures;
-        let pending = RevealPending::of(&inputs.sample, inputs.resident, inputs.holds);
+        let precompiling = inputs.precompiling();
+        hold.precompile_left = inputs.precompile.then_some(precompiling);
+        if precompiling > 0 && hold.cells {
+            hold.precompile_secs += dt;
+        }
+        let pending = RevealPending::of(&inputs.sample, inputs.resident + precompiling, inputs.holds);
         if cpu {
             hold.since_cpu = Some(hold.since_cpu.map_or(0.0, |s| s + dt));
         }
@@ -286,7 +333,9 @@ impl RevealGate {
             inputs.gated.then_some("gate")
         } else if inputs.give_up {
             Some("max_hold")
-        } else if hold.cells && since_cells >= self.max_secs {
+        } else if hold.cells
+            && (since_cells - hold.precompile_secs >= self.max_secs || hold.precompile_secs >= self.precompile_max_secs)
+        {
             Some("reveal_cap")
         } else {
             return RevealStep::Holding;
@@ -357,11 +406,16 @@ fn pending_text(hold: &Hold, inputs: &RevealInputs) -> String {
         ));
     }
     let text = if parts.is_empty() { "nothing (settling)".to_owned() } else { parts.join(", ") };
-    if inputs.catalog > 0 { format!("{text}; catalog {} (background)", inputs.catalog) } else { text }
+    match (inputs.catalog, inputs.precompile) {
+        (0, _) => text,
+        (n, true) => format!("{text}; catalog {n} (precompiling)"),
+        (n, false) => format!("{text}; catalog {n} (background)"),
+    }
 }
 
 /// A client's frame of a hold ([`RevealCheck::step`]).
 #[derive(Clone, Copy, Debug)]
+#[allow(clippy::struct_excessive_bools)] // independent per-frame facts a client reports, not a state machine
 pub struct RevealAsk<'a> {
     /// `door`, `loading`, ... (the `reveal:` line's kind).
     pub kind: &'static str,
@@ -375,6 +429,9 @@ pub struct RevealAsk<'a> {
     pub gated: bool,
     /// The client's own cap was hit.
     pub give_up: bool,
+    /// Also wait for the catalog (W7: the first load compiles the known set behind its loading
+    /// screen, UE5 PSO precaching / Godot); honoured while [`RevealGate::precompile`] is on.
+    pub precompile: bool,
 }
 
 /// What a client's frame of a hold returned.
@@ -427,7 +484,8 @@ impl RevealCheck<'_, '_> {
         let catalog = self.warmup.as_ref().map_or(0, |w| w.pending(precache));
         let resident = self.resident.as_ref().map_or(0, |r| r.pending(precache));
         let holds = self.holds.as_ref().map_or(0, |h| h.count());
-        let inputs = RevealInputs { cells, textures, sample, gated: ask.gated, give_up: ask.give_up, resident, catalog, holds };
+        let precompile = ask.precompile && gate.precompile;
+        let inputs = RevealInputs { cells, textures, sample, gated: ask.gated, give_up: ask.give_up, resident, catalog, holds, precompile };
         let dt = self.time.as_ref().map_or(0.0, |t| t.delta_secs());
         let center = focus.and_then(|f| self.near.at(f));
         let step = gate.step(ask.kind, ask.place, dt, &inputs);
@@ -454,8 +512,9 @@ impl RevealCheck<'_, '_> {
                     Some(r) if resident > 0 => format!(" [{}]", r.describe(precache, self.server.as_deref())),
                     _ => String::new(),
                 };
+                let catalog_role = if precompile { "precompiled" } else { "background" };
                 log::info!(
-                    "warmup: reveal {} \"{}\": resident {shown} specimens ({resident} pending{shown_pending}), catalog {catalog} pending (background)",
+                    "warmup: reveal {} \"{}\": resident {shown} specimens ({resident} pending{shown_pending}), catalog {catalog} pending ({catalog_role})",
                     reveal.kind,
                     reveal.place
                 );

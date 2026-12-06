@@ -152,7 +152,9 @@ fn track_save_load(
 
 /// `Loading` → `InGame`: the active worldspace's directory is in and (release) the burst armed
 /// after it has ended, then the reveal gate opens (pipeline-warmup.md §5.4, W1: the start area's
-/// textures, prepared assets and pipelines, shadow views included; capped at 10 s with a `warn!`).
+/// textures, prepared assets and pipelines, shadow views included; capped at 10 s with a `warn!`),
+/// and (W7, BG-230) the pipeline catalog behind the loading screen, capped by
+/// `stream.warmup.precompile_max_s`.
 /// `armed` resets on the way out, for the next world (F2). A save's load waits for the player's
 /// placement first ([`LoadingSave`]); its arrival is the fade's reveal (the fade holds it black).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -174,7 +176,7 @@ fn loading_done(
         resident
     } else {
         let place = active.0.as_ref().map_or("", |w| w.as_str());
-        let ask = RevealAsk { kind: "loading", place, focus: None, cells: resident, gated: false, give_up: false };
+        let ask = RevealAsk { kind: "loading", place, focus: None, cells: resident, gated: false, give_up: false, precompile: true };
         reveal.step(ask).open
     };
     if !revealed {

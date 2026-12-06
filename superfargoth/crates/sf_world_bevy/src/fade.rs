@@ -353,6 +353,7 @@ pub(crate) fn run_fade(
                 cells: settled && cells,
                 gated,
                 give_up: waited >= fade.max_hold_secs,
+                precompile: false,
             });
             let ready = prior.or(status.cpu_ready.then_some((0, 0.0)));
             if status.open {

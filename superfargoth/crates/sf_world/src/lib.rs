@@ -30,6 +30,7 @@ mod scheduler;
 pub mod select_gate;
 mod serde_util;
 mod source;
+pub mod warmup;
 
 pub use codec::CodecError;
 pub use index::{

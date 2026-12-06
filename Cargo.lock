@@ -9926,6 +9926,7 @@ dependencies = [
  "sf_model",
  "sf_model_bevy",
  "sf_scene",
+ "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",
  "tempfile",

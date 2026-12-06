@@ -152,7 +152,7 @@ struct Ask(bool);
 
 fn client(mut reveal: RevealCheck, ask: Res<Ask>, mut seen: ResMut<Statuses>) {
     if ask.0 {
-        let status = reveal.step(RevealAsk { kind: "loading", place: "Seyda Neen", focus: None, cells: true, gated: false, give_up: false });
+        let status = reveal.step(RevealAsk { kind: "loading", place: "Seyda Neen", focus: None, cells: true, gated: false, give_up: false, precompile: false });
         seen.0.push(status);
     }
 }
@@ -317,4 +317,72 @@ fn a_client_pauses_the_background_only_to_drain() {
     assert_eq!(app.world().resource::<Statuses>().0.iter().filter(|s| s.open).count(), 1);
     assert!(!precache.is_background_paused(), "unpaused at the reveal");
     assert_eq!(app.world().resource::<RevealGate>().focus(), None);
+}
+
+/// W7 (BG-230): a hold that asks for the precompile also waits for the catalog; one that does not
+/// (a door) shows it as background work only; the switch off ignores the ask.
+#[test]
+fn a_precompiling_hold_waits_for_the_catalog() {
+    let compiling = RevealInputs { catalog: 5, precompile: true, ..ready() };
+    let mut gate = RevealGate::default();
+    assert_eq!(run(&mut gate, &compiling, 40), None, "the catalog holds it");
+    assert_eq!(gate.precompiling(), Some(5));
+    let (_, reveal, _) = run(&mut gate, &RevealInputs { catalog: 0, precompile: true, ..ready() }, 10).expect("opens");
+    assert_eq!(reveal.capped, None);
+    assert_eq!(gate.precompiling(), None, "no hold");
+    let door = RevealInputs { catalog: 5, ..ready() };
+    assert_eq!(run(&mut RevealGate::default(), &door, 10).map(|r| r.0), Some(SETTLE_FRAMES), "a door does not wait");
+    assert!(!compiling.drains_background(), "never paused while it is the work");
+}
+
+/// The catalog has its own cap; its seconds don't count against the other terms' cap.
+#[test]
+fn the_precompile_has_its_own_cap() {
+    let compiling = RevealInputs { catalog: 5, precompile: true, ..ready() };
+    let mut gate = RevealGate { max_secs: 1.0, precompile_max_secs: 3.0, ..RevealGate::default() };
+    let (frames, reveal, _) = run(&mut gate, &compiling, 100).expect("capped");
+    assert_eq!(reveal.capped, Some("reveal_cap"));
+    assert_eq!(frames, 24, "3 s of precompile, past the 1 s cap of the other terms");
+}
+
+/// W7 tunables: the streaming plugin registers `stream.warmup.*` and an override reaches the gate
+/// and the background compiles' limit in play.
+#[test]
+fn warmup_tunable_overrides_reach_the_gate_and_the_play_limit() {
+    use sf_tunables_bevy::Tunables;
+    use sf_tunables_bevy::sf_tunables::Type as _;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::mesh::MeshPlugin))
+        .init_asset::<StandardMaterial>()
+        .add_plugins(crate::WorldStreamingPlugin {
+            config: crate::StreamingConfig { pipeline_compile_threads: Some(0), ..crate::StreamingConfig::default() },
+        });
+    app.init_resource::<Precache>();
+    app.finish();
+    app.cleanup();
+    app.update();
+    let limit = |app: &App| app.world().resource::<Precache>().limits().map(|l| l.idle);
+    {
+        let gate = app.world().resource::<RevealGate>();
+        assert!(gate.precompile);
+        assert_eq!(gate.precompile_max_secs, 120.0);
+    }
+    assert_eq!(limit(&app), Some(1), "one background compile in play by default");
+    {
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        for (def, value) in [
+            (tunables.id_of(&sf_world::warmup::PRECOMPILE).expect("registered").untyped(), false.to_value()),
+            (tunables.id_of(&sf_world::warmup::PRECOMPILE_MAX_S).expect("registered").untyped(), 30.0_f32.to_value()),
+            (tunables.id_of(&sf_world::warmup::PLAY_IN_FLIGHT).expect("registered").untyped(), 2_u32.to_value()),
+        ] {
+            tunables.set(def, value).expect("in range");
+        }
+    }
+    app.update();
+    app.update();
+    let gate = app.world().resource::<RevealGate>();
+    assert!(!gate.precompile);
+    assert_eq!(gate.precompile_max_secs, 30.0);
+    assert_eq!(app.world().resource::<crate::PipelineCompileThreads>().play_in_flight, 2);
+    assert_eq!(limit(&app), Some(2), "the override reaches the precache");
 }

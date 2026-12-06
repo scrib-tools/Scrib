@@ -133,6 +133,14 @@ impl Plugin for WorldStreamingPlugin {
         if !app.is_plugin_added::<PrecachePlugin>() {
             app.add_plugins(PrecachePlugin);
         }
+        // The first load's precompile (pipeline-warmup.md W7): switch and cap.
+        {
+            use sf_tunables_bevy::TunablesAppExt;
+            let _on = app.add_tunable(&sf_world::warmup::PRECOMPILE).bind_resource(|g: &mut RevealGate, v| g.precompile = v);
+            let _cap = app
+                .add_tunable(&sf_world::warmup::PRECOMPILE_MAX_S)
+                .bind_resource(|g: &mut RevealGate, v| g.precompile_max_secs = v);
+        }
         app.init_resource::<WorldspaceRegistry>()
             .init_resource::<WorldspaceParking>()
             .init_resource::<FarProxies>()

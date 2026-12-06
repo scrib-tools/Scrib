@@ -83,7 +83,7 @@ fn model(meshes: &mut Assets<Mesh>, name: &str, parts: usize, skinned: bool) -> 
 struct Statuses(Vec<RevealStatus>);
 
 fn client(mut reveal: RevealCheck, mut seen: ResMut<Statuses>) {
-    let status = reveal.step(RevealAsk { kind: "loading", place: "census", focus: None, cells: true, gated: false, give_up: false });
+    let status = reveal.step(RevealAsk { kind: "loading", place: "census", focus: None, cells: true, gated: false, give_up: false, precompile: false });
     seen.0.push(status);
 }
 
@@ -227,7 +227,7 @@ fn the_gate_does_not_wait_for_the_catalog() {
 struct Focus(Entity);
 
 fn focus_client(mut reveal: RevealCheck, focus: Res<Focus>, mut seen: ResMut<Statuses>) {
-    let status = reveal.step(RevealAsk { kind: "door", place: "census", focus: Some(focus.0), cells: true, gated: false, give_up: false });
+    let status = reveal.step(RevealAsk { kind: "door", place: "census", focus: Some(focus.0), cells: true, gated: false, give_up: false, precompile: false });
     seen.0.push(status);
 }
 
