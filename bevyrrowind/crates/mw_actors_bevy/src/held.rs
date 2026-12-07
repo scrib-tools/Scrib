@@ -398,16 +398,10 @@ fn feed_stance(
             .map(|w| w.data.weapon_type);
         if let Ok(mut animator) = animators.get_mut(body.body) {
             animator.set_float(mw_graphs::build::params::STANCE, Stance::of_weapon(readiness, weapon).value());
-            let torch = props.is_some_and(|p| p.props.iter().any(|p| carries_light(&p.item, readiness)));
+            let torch = props.is_some_and(|p| p.props.iter().any(|p| p.item.shows_off_hand_light(readiness)));
             animator.set_float(mw_graphs::build::params::TORCH, if torch { 1.0 } else { 0.0 });
         }
     }
-}
-
-/// Whether `item` is a light shown in the off hand at `readiness` (the
-/// torch arm pose plays; hidden while a two-hander is drawn).
-fn carries_light(item: &sf_character::HeldItem, readiness: Readiness) -> bool {
-    item.hand == Hand::Off && item.light.is_some() && item.mount(readiness).is_some()
 }
 
 #[cfg(test)]
@@ -473,11 +467,11 @@ mod tests {
         let light = sf_character::HeldLight { attach_node: None, color: Vec3::ONE, radius: 3.0 };
         let mut torch = sf_character::HeldItem::always(sf_records::RecordId::new("torch"), sf_vfs::VfsPath::new("l/t.nif").unwrap(), Hand::Off, mount);
         torch.light = Some(light);
-        assert!(carries_light(&torch, Readiness::Sheathed) && carries_light(&torch, Readiness::Drawn));
+        assert!(torch.shows_off_hand_light(Readiness::Sheathed) && torch.shows_off_hand_light(Readiness::Drawn));
         torch.drawn = None; // hidden while a two-hander is drawn
-        assert!(!carries_light(&torch, Readiness::Drawn));
+        assert!(!torch.shows_off_hand_light(Readiness::Drawn));
         torch.light = None;
-        assert!(!carries_light(&torch, Readiness::Sheathed), "a shield");
+        assert!(!torch.shows_off_hand_light(Readiness::Sheathed), "a shield");
     }
 
     #[test]

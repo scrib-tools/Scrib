@@ -190,10 +190,16 @@ pub struct HeadCandidate {
     pub seen: bool,
 }
 
+/// Whether an NPC takes notice of `target` at all: it perceives it, alive and not magically hidden. Whom it looks at
+/// ([`tracks`]) and whom it waves to ([`crate::mannerism`]) both start here.
+pub fn notices(target: &HeadCandidate, rules: &HeadTrackRules) -> bool {
+    target.seen && !target.dead && !rules.magically_hidden(target.invisibility, target.chameleon)
+}
+
 /// Whether `npc` head-tracks `target` (`actors.cpp:270-321` with the caller's knockdown gate,
 /// 323-338; module docs).
 pub fn tracks(npc: &Tracker, target: &HeadCandidate, rules: &HeadTrackRules) -> bool {
-    if npc.knocked_down || target.dead || rules.magically_hidden(target.invisibility, target.chameleon) {
+    if npc.knocked_down || !notices(target, rules) {
         return false;
     }
     let offset = npc.frame.position.delta_f32(target.feet);
@@ -208,7 +214,7 @@ pub fn tracks(npc: &Tracker, target: &HeadCandidate, rules: &HeadTrackRules) -> 
             return false;
         }
     }
-    target.seen
+    true
 }
 
 /// A world point in the character space of the root drawn at `frame` with body scale `scale`: the

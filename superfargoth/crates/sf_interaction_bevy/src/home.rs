@@ -4,7 +4,8 @@
 //! - **Stored** as the [`HOME_STATE_OWNER`] state blob of its placement in the world overlay, which saves it and drops it
 //!   with the placement's reset. A thing nobody moved has none: its home is where it is.
 //! - **A piece** (`crate::furniture`): its first move by a use stores where it stood; later ones leave that alone. One
-//!   carried away (`LoosenFurniture`) belongs where it comes to rest.
+//!   carried away (`LoosenFurniture`) belongs where it comes to rest. One moved before homes were kept (an older save)
+//!   belongs where the world has it authored, when a slide can have left it where it is ([`adopt`]).
 //! - **A prop** that a [`KeepsHome`] carrier takes ([`Homes::keep`]): where its body went into the world, so one knocked
 //!   off its table still belongs on it.
 //! - **A hand that moves on purpose** is every other carrier (the player's): what it takes has no home until it lies
@@ -21,8 +22,8 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction::object_use::{ObjectUse, PropMotion, Then};
 use sf_physics_bevy::sf_physics::{BodyId, BodyKind};
 use sf_physics_bevy::{Holder, ItemPivot, Physics, PhysicsStreaming, PhysicsSystems};
-use sf_world::{PlacementId, WorldspaceId};
-use sf_world_bevy::WorldOverlay;
+use sf_world::{Placement, PlacementId, WorldspaceId};
+use sf_world_bevy::{AuthoredPoses, WorldOverlay};
 
 use crate::InteractionSettings;
 
@@ -62,6 +63,23 @@ pub fn stored(overlay: &WorldOverlay, id: PlacementId) -> Option<WorldTransform>
 /// `id` belongs at `pose` from now on.
 pub fn store(overlay: &WorldOverlay, id: PlacementId, pose: &WorldTransform) {
     overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).set_state(id, HOME_STATE_OWNER, encode(pose));
+}
+
+/// How far a piece that only slid may be turned, radians.
+// tunables: const (numeric noise: a slide turns nothing, a piece carried off and put down faces as its carrier did)
+const SLID_TURN: f32 = 0.01;
+
+/// The moved `piece` is resident with no home: one a use slid there belongs where the index has it, so a chair left out in
+/// a save from before homes is pushed in, not pulled out further. One that is turned was carried off: home is where it is.
+pub fn adopt(world: &World, piece: &Placement) {
+    let Some(overlay) = world.get_resource::<WorldOverlay>() else { return };
+    if stored(overlay, piece.id).is_some() || overlay.0.read().unwrap_or_else(std::sync::PoisonError::into_inner).placed(piece.id).is_none() {
+        return;
+    }
+    let authored = world.get_resource::<AuthoredPoses>().and_then(|a| a.get(piece.id));
+    if let Some(authored) = authored.filter(|a| a.rotation.angle_between(piece.transform.rotation) <= SLID_TURN) {
+        store(overlay, piece.id, &authored);
+    }
 }
 
 /// How far `u` slides a piece at `now` whose home is `home` (`seat`: the use's prop frame), m, at most its record's

@@ -212,6 +212,12 @@ impl HeldItem {
             Readiness::Sheathed => self.sheathed.as_ref(),
         }
     }
+
+    /// Whether it is a light shown in the off hand at a readiness: that arm holds it up.
+    #[must_use]
+    pub fn shows_off_hand_light(&self, readiness: Readiness) -> bool {
+        self.hand == Hand::Off && self.light.is_some() && self.mount(readiness).is_some()
+    }
 }
 
 /// Material parameters for skin and hair (linear RGBA tints).

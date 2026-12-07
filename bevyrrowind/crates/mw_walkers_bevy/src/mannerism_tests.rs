@@ -9,11 +9,14 @@ use bevy_math::{Quat, Vec3};
 use mw_game_core::player::PlayerBody;
 use mw_interaction::{LightFacts, light_interactable};
 use sf_action_bevy::ActionBody;
-use sf_ai::ActorKey;
-use sf_ai_bevy::{AiActor, AiAwareness, AiPerceptClock, AiPerceptionSettings};
+use sf_ai::{ActorKey, AwarenessBand};
+use sf_ai::alloc::Pin;
+use sf_ai_bevy::{AiActor, AiAwareness, AiLogicalBody, AiPerceptClock, AiPerceptionSettings, AiPin};
 use sf_anim_bevy::Animator;
+use sf_character::{Hand, HeldItem, HeldLight, Mount, Readiness};
+use sf_character_bevy::{CharacterReadiness, HeldProp, HeldProps};
 use sf_controller::{Locomotion, MoverParams};
-use sf_controller_bevy::{Held, Mover};
+use sf_controller_bevy::{Dormant, Held, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::Frame;
 use sf_interaction_bevy::{IndexChange, ObjectUseData};
@@ -24,13 +27,16 @@ use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world::PlacementId;
 
+use super::activity_tests::{NPC, demote, mortal, promote, room, slay, spawn_npc};
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
 use super::performer_tests::meet;
+use super::search_tests::raise;
 use super::slot_use_tests::{asset, chair, chairs_app};
 use crate::ambient::AmbientShelters;
 use crate::in_view::{AiViewer, View};
 use crate::mannerism::{Falling, MannerismRun, Mannerisms};
 use crate::performer::{Part, WalkerBody, displace};
+use crate::physics::Dead;
 
 const HZ: usize = 60;
 const SHIPPED: &str = include_str!("../../mw_mods/data/records/mannerisms.ron");
@@ -93,8 +99,29 @@ pub(super) fn gesture(app: &mut App, e: Entity, secs: usize) -> Option<String> {
     })
 }
 
+pub(super) fn replaced(app: &App, e: Entity) -> bool {
+    let e = app.world().entity(e);
+    e.get::<Mannerisms>().unwrap().replace_idles(e.get::<WalkerBody>().unwrap())
+}
+
+/// A torch in the off hand, put away while a weapon is drawn.
+pub(super) fn give_torch(app: &mut App, e: Entity) {
+    let light = HeldLight { attach_node: None, color: Vec3::ONE, radius: 3.0 };
+    let model = sf_vfs::VfsPath::new("meshes/l/torch.nif").unwrap();
+    let torch = HeldItem { drawn: None, light: Some(light), ..HeldItem::always(RecordId::new("torch"), model, Hand::Off, Mount::at("Shield Bone")) };
+    let prop = app.world_mut().spawn_empty().id();
+    let mut held = HeldProps::default();
+    held.props.push(HeldProp::bare(torch, prop));
+    app.world_mut().entity_mut(e).insert(held);
+}
+
 fn montage(app: &App, e: Entity) -> bool {
-    let a = app.world().get::<Animator>(app.world().get::<Mover>(e).unwrap().animator.unwrap()).unwrap();
+    plays(app, app.world().get::<Mover>(e).unwrap().animator.unwrap())
+}
+
+/// Whether the body `animator` draws has a clip in its full slot.
+fn plays(app: &App, animator: Entity) -> bool {
+    let a = app.world().get::<Animator>(animator).unwrap();
     a.instance.montage(a.asset.graph.slot(mw_graphs::build::slots::FULL).unwrap()).is_some()
 }
 
@@ -137,6 +164,83 @@ fn a_held_body_loses_its_gesture() {
     assert!(run(&app, e).is_none() && !montage(&app, e));
 }
 
+/// A torch shown while a gesture runs ends it, and there is none as long as it shows: the idles are back, errands are still
+/// taken. Put away (here behind a drawn weapon), the gestures come again.
+#[test]
+fn a_light_in_the_hand_is_never_swung_by_a_gesture() {
+    let mut app = street();
+    for shipped in [true, false] {
+        if !shipped {
+            // A row that names no hand: its clip moves the whole body all the same.
+            let mut data = ObjectUseData::default();
+            let row = |clip| format!(r#"define(kind: "sf.interact.mannerism", id: "t.{clip}", value: (clip: "life.{clip}", channels: [pose, gaze])),"#);
+            data.rebuild(&db(&format!("[{}{}]", row("look_around"), row("cross_arms"))), &Vocabulary::default());
+            app.insert_resource(data);
+        }
+        let e = stander(&mut app, 1 + u128::from(shipped), Vec3::X * if shipped { 0.0 } else { 6.0 }, &["life.look_around", "life.cross_arms"]);
+        assert!(gesture(&mut app, e, 60).is_some() && replaced(&app, e));
+        give_torch(&mut app, e);
+        app.update();
+        app.update();
+        assert!(run(&app, e).is_none() && !montage(&app, e) && !replaced(&app, e), "the torch is out: the gesture ends, the idles are back");
+        assert_eq!(gesture(&mut app, e, 90), None, "a gesture with a torch in the hand");
+        assert!(app.world().get::<WalkerBody>(e).unwrap().takes_errand(), "the other hand is free");
+        app.world_mut().entity_mut(e).insert(CharacterReadiness(Readiness::Drawn));
+        assert!(gesture(&mut app, e, 60).is_some() && replaced(&app, e), "put away: gestures again");
+        app.world_mut().entity_mut(e).insert(CharacterReadiness(Readiness::Sheathed));
+        app.update();
+        app.update();
+        assert!(run(&app, e).is_none() && !replaced(&app, e), "and out once more");
+        app.world_mut().despawn(e);
+    }
+}
+
+/// Whatever takes the body from the walker ends the gesture within two ticks, clip and channels; once it is back, the
+/// gestures are too. The death and the demotion are the game's own systems; the fight and the dialogue do to the body what
+/// `mw_player_bevy`'s `promote` and `mw_rpg_bevy`'s `pin_partner` do.
+#[test]
+fn a_gesture_ends_with_a_fight_a_talk_a_death_a_demotion_and_a_despawn() {
+    for end in ["fight", "talk", "death", "demotion", "despawn"] {
+        let (mut app, _) = room("");
+        dress(&mut app);
+        let e = spawn_npc(&mut app, NPC, Vec3::ZERO, asset("life.look_around\", \"life.cross_arms"));
+        mortal(&mut app, e);
+        let animator = app.world().get::<Mover>(e).unwrap().animator.unwrap();
+        assert!(gesture(&mut app, e, 120).is_some() && plays(&app, animator), "{end}");
+        match end {
+            "fight" => promote(&mut app, e),
+            "talk" => drop(app.world_mut().entity_mut(e).insert(AiPin(Pin::Dialogue))),
+            "death" => slay(&mut app, e),
+            "demotion" => drop(app.world_mut().entity_mut(e).insert(Dormant)),
+            _ => app.world_mut().entity_mut(e).despawn(),
+        }
+        let over = |app: &App| run_of(app, e).is_none() && !plays(app, animator);
+        let ticks = (0..5).find(|_| {
+            app.update();
+            over(&app)
+        });
+        assert!(ticks.is_some_and(|t| t < 2), "{end}: {ticks:?}");
+        if let Ok(npc) = app.world().get_entity(e) {
+            assert_eq!(npc.get::<WalkerBody>().unwrap().asked(Part::Gesture), None, "{end}");
+        }
+        assert_eq!(app.world().get::<AiLogicalBody>(e).is_some(), end == "demotion", "{end}");
+        for _ in 0..30 * HZ {
+            app.update();
+            assert!(over(&app), "{end}: a gesture of a body that is not the walker's");
+        }
+        match end {
+            "fight" => demote(&mut app, e, animator),
+            "talk" => drop(app.world_mut().entity_mut(e).remove::<AiPin>()),
+            _ => continue,
+        }
+        assert!(gesture(&mut app, e, 120).is_some(), "after the {end}");
+    }
+}
+
+fn run_of(app: &App, e: Entity) -> Option<&MannerismRun> {
+    app.world().get_entity(e).ok()?.get()
+}
+
 #[test]
 fn work_done_is_stretched_after() {
     let mut app = street();
@@ -168,7 +272,6 @@ fn the_switch_and_an_override_reach_the_bodies() {
     for _ in 0..2 {
         app.update();
     }
-    let replaced = |app: &App, e: Entity| app.world().get::<Mannerisms>(e).unwrap().replace_idles();
     assert!(replaced(&app, e) && !replaced(&app, beast), "a body with none of the clips keeps its idles");
 
     set(&mut app, "interact.mannerism.seen_m", "5.0");
@@ -222,6 +325,12 @@ fn somebody_noticed_is_waved_at_once_not_again_and_again() {
         })
     };
     assert!(!waves(&mut app, Vec3::X * 25.0, 5), "too far to wave at");
+    app.world_mut().entity_mut(player).insert(Dead);
+    assert!(!waves(&mut app, Vec3::X * 10.0, 5), "a corpse");
+    app.world_mut().entity_mut(player).remove::<Dead>();
+    raise(&mut app, e, AwarenessBand::Alerted);
+    assert!(!waves(&mut app, Vec3::X * 10.0, 5), "somebody it is at odds with");
+    app.world_mut().entity_mut(e).insert(AiAwareness::default());
     assert!(waves(&mut app, Vec3::X * 10.0, 5), "ten meters off, in plain view");
     let yaw = app.world().get::<Mover>(e).unwrap().loco.motion.yaw;
     assert!((yaw - FRAC_PI_2).abs() <= 0.3, "it faces who it waves at: {yaw}");

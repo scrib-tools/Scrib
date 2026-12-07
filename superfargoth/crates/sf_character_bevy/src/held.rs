@@ -74,6 +74,14 @@ pub struct HeldProp {
 }
 
 impl HeldProp {
+    /// `item` as the prop `entity` on no rig, with no light slot: for hosts that only ask what is held.
+    #[must_use]
+    pub fn bare(item: HeldItem, entity: Entity) -> Self {
+        Self { item, entity, light: None, drawn: None, sheathed: None, parent: entity }
+    }
+}
+
+impl HeldProp {
     /// The socket joint and transform the prop takes at a readiness
     /// (`None`: hidden, or the socket is missing).
     pub fn at(&self, readiness: Readiness) -> Option<(Entity, Transform)> {

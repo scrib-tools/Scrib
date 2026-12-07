@@ -376,7 +376,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `by_hand`), an errand's finished delivery and a piece carried off change it. `home::travel`: a chair already out is not pulled
   (`LeadPlan::out`, `seat.rs` `FoundLead` for the player), half-way only the rest, and the push-in ends at its home
   (`StartUse::travel`). Roles are near from home to home (`activity.rs` `fill`); `put_back` goes to the prop's home, or where it was taken
-  when that is occupied, without a surface or out of reach by foot.
+  when that is occupied, without a surface, out of reach by foot or out of an arm's reach (`not_home`). Furniture moved in a save from
+  before homes were kept gets its authored pose as home when activated (`home::adopt`, from `sf_world_bevy` `AuthoredPoses`).
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
 
 ### The performer (who has an NPC's body)
@@ -387,7 +388,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`interaction-activities.md` "The performer").
 - **Who asks:** each host sets its part when it steps (`reaction.rs`, `greeting.rs`, `directive_drive.rs`, `activity.rs`, `lamp_round.rs`,
   `errand.rs`); `ask_slots` right after the slot uses; `ask_hands` from the running object use and the held prop, before the greeting
-  decides and again before the heads are turned.
+  decides and again before the heads are turned; it also sets `Part::Light`: an off-hand light that shows keeps `hand_l`.
 - **The hands** (`hands_ask`) keep their hand for a plain carry, and the hand and the pose while a use runs, the body aligns for one, or
   a put-down's clip plays on after its `release`: an errand asked for then is refused, a greeting is voice and head only.
 - **Borrowing.** A `Borrow` part gets nothing that any other part keeps, above or below it (`taken(part, channel)` says so), and
@@ -396,10 +397,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   then the wander.
 - **Everyday gestures** (`mw_walkers_bevy/src/mannerism.rs`; records `mw_mods/data/records/mannerisms.ron`, choice
   `sf_interaction/src/mannerism.rs`): the lowest part, `Borrow`. An NPC that stands near a viewer makes one that fits weather, roof, hour, a
-  fire beside it, work just done or the player noticed. `mw.rules.ai.mannerisms` off (Classic): the Idle2-9 rolls play instead. Spec
+  fire beside it, work just done or the player noticed. `mw.rules.ai.mannerisms` off (Classic), or while a hand is kept
+  (a torch, a carried prop): the Idle2-9 rolls play instead (`replace_idles`). Whom it waves to: `head_track::notices`, shared with the head. Spec
   `interaction-activities.md` "Mannerisms". Test scene `level-street-life` (check IN-LIFE). Not seen in the game.
 - **Who reads:** the wander (`moved()`), a `GoTo` and the lamp round (`taken(_, Pose)`), slot use, errand, door pass and level paths
-  (`aborts()` / `aborted()`), the greeting (`lends(POSE)`: else voice and head only), a new errand (`lends(HANDS)`), the head
+  (`aborts()` / `aborted()`), the greeting (`lends(POSE)`: else voice and head only), a new errand (`takes_errand()`: hands lent, a torch aside), the head
   (`driver(Gaze)`).
 - **A new thing that moves an NPC** gets a `Part` in its place in the order, a system in `HostSystems`, and sets its ask; it adds no flag and no check of another host.
 

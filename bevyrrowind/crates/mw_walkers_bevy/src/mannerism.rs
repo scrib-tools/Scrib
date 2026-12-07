@@ -1,17 +1,21 @@
 //! NPCs that stand about make small everyday gestures that fit the moment (L1 part B; superfargoth
 //! `interaction-activities.md` "Mannerisms"): the records and the choice are `sf_interaction::mannerism`, this is the host.
 //!
-//! - **The body.** [`Part::Gesture`] is the lowest part: it borrows its clip's channels, only while nobody else has or keeps
-//!   one of them and the NPC stands, and gives them back the tick one is taken (the clip blends out). While it has the pose
-//!   the wander pauses. A gesture at a fire or for somebody noticed turns the body there first, or is given up.
-//! - **The moment.** Somebody noticed: the NPC sees the player within a row's `glance_m` (not again for
-//!   `interact.mannerism.glance_again_s`, nor after it greeted them). Work done: the seat, errand, lamp round or activity
-//!   that had the body for `work_s` let it go.
+//! - **The body.** [`Part::Gesture`] is the lowest part: it borrows its record's channels and both hands (the clip plays on
+//!   the whole body, the torch arm too), only while nobody else has or keeps one of them and the NPC stands, and gives them
+//!   back the tick one is taken (the clip blends out). While it has the pose the wander pauses, its stand's timer too.
+//!   A gesture at a fire or for somebody noticed turns the body there first, or is given up.
+//! - **A hand that is kept** (a torch, [`Part::Light`]; something carried): no gesture, and meanwhile the Idle2-9 rolls play,
+//!   which lie below the torch arm. So nobody is left with neither.
+//! - **The moment.** Somebody noticed: the NPC takes notice of the player ([`notices`], the head tracking's test) and is not
+//!   at odds with them, within a row's `glance_m` (not again for `interact.mannerism.glance_again_s`, nor after it
+//!   greeted them). Work done: the seat, errand, lamp round or activity that had the body for `work_s` let it go.
 //! - **Cost.** A body is looked at every `check_s`, its facts (a ray up for a roof among them) only when a gesture is due,
 //!   and only within `seen_m` of a viewer. The fires about are a list rebuilt when a light or the records change.
 //! - **Modern and Classic.** `mw.rules.ai.mannerisms` on (Modern, default): a body that can make at least one of the
-//!   gestures no longer plays Morrowind's Idle2-9; the roll only says how long it stands ([`Mannerisms::replace_idles`]).
-//!   Off (Classic), or a body with none of the clips (creatures, no animation library): the rolls play, as before.
+//!   gestures, with its hands free, no longer plays Morrowind's Idle2-9; the roll only says how long it stands
+//!   ([`Mannerisms::replace_idles`]). Off (Classic), or a body with none of the clips (creatures,
+//!   no animation library): the rolls play, as before.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
@@ -19,7 +23,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::debug;
 use bevy_math::Vec3;
 use bevy_time::Time;
-use mw_game_core::player::PlayerBody;
+use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::{AiActor, AiAmbient, AiAwareness, AiLogicalBody, AiPerceptClock, AiPerceptionSettings, AiPin};
 use sf_anim_bevy::Animator;
@@ -33,14 +37,16 @@ use sf_interaction_bevy::sf_interaction::mannerism::{Facts, Mannerism, Person};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channel, Channels, Strength};
 use sf_interaction_bevy::{Lights, ObjectUseData};
 use sf_records::RecordId;
+use sf_stats_bevy::{StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_world_bevy::coords::WorldPosOf;
 
 use crate::ambient::{AmbientShelters, roof_query};
-use crate::head_track::{seen_player, sight_window};
+use crate::head_track::{HeadCandidate, HeadTrackSettings, engaged_with_player, host_hidden_magnitudes, notices, seen_player, sight_window};
 use crate::in_view::AiViewer;
 use crate::performer::{HostSystems, Part, WalkerBody};
+use crate::physics::Dead;
 use crate::walkers::{ActorSpace, Ground, Walker};
 
 pub const MANNERISMS: Def<bool> = def!(bool "mw.rules.ai.mannerisms" = true)
@@ -84,14 +90,14 @@ pub struct Mannerisms {
 }
 
 impl Mannerisms {
-    fn new(key: u128) -> Self {
-        Self { person: Person::new(key), check_s: 0.0, able: None, busy_since_s: None, worked_s: None, glance_after_s: 0.0 }
+    fn new(key: u128, at: u64) -> Self {
+        Self { person: Person::new(key, at), check_s: 0.0, able: None, busy_since_s: None, worked_s: None, glance_after_s: 0.0 }
     }
 
-    /// Whether its gestures stand in for Morrowind's Idle2-9 (module docs).
+    /// Whether its gestures stand in for Morrowind's Idle2-9 (module docs), on its `body` as it is now.
     #[must_use]
-    pub fn replace_idles(&self) -> bool {
-        self.able != Some(false)
+    pub fn replace_idles(&self, body: &WalkerBody) -> bool {
+        self.able != Some(false) && body.lends(Channels::HANDS)
     }
 }
 
@@ -128,6 +134,11 @@ const WORK: [Part; 5] = [Part::Errand, Part::Hands, Part::Slot, Part::Lamp, Part
 
 fn occupied(body: &WalkerBody) -> bool {
     WORK.iter().any(|p| body.asked(*p).is_some_and(|a| a.needs != Channels::NONE))
+}
+
+/// What `m` has of the body (module docs).
+fn channels_of(m: &Mannerism) -> Channels {
+    m.channels.and(Channels::HANDS)
 }
 
 /// Whether a gesture may have `channels`: nobody moves or keeps one.
@@ -169,13 +180,24 @@ pub(crate) struct About<'w, 's> {
     percept: Option<Res<'w, AiPerceptClock>>,
     perception: Option<Res<'w, AiPerceptionSettings>>,
     controller: Option<Res<'w, ControllerSettings>>,
-    players: Query<'w, 's, &'static ActionBody, With<PlayerBody>>,
+    players: Query<'w, 's, (&'static ActionBody, Has<Dead>), With<PlayerBody>>,
+    /// With `stats` and `sheets`, whether magic hides the player, as the heads that follow it read it.
+    heads: Option<Res<'w, HeadTrackSettings>>,
+    stats: Option<Res<'w, StatTableRes>>,
+    sheets: Query<'w, 's, (&'static PlayerCharacter, &'static Stats)>,
     viewers: Query<'w, 's, &'static AiViewer>,
     cameras: Query<'w, 's, Entity, With<mw_game_core::exterior::ExteriorCamera>>,
     pos_of: WorldPosOf<'w, 's>,
 }
 
 impl About<'_, '_> {
+    /// The player as somebody to notice, not `seen` yet.
+    fn player(&self) -> Option<HeadCandidate> {
+        let (body, dead) = self.players.iter().next()?;
+        let (invisibility, chameleon) = host_hidden_magnitudes(self.stats.as_deref(), self.sheets.iter());
+        Some(HeadCandidate { feet: body.loco.position, dead, invisibility, chameleon, seen: false })
+    }
+
     /// Where the world is seen from: the players' views, else the free camera.
     fn eyes(&self) -> Vec<WorldPos> {
         let eyes: Vec<WorldPos> = self.viewers.iter().map(|v| v.0.eye).collect();
@@ -236,10 +258,11 @@ type Body = (
 );
 
 /// Every AI actor with a walker has its habits.
-#[allow(clippy::type_complexity)]
-fn attach(mut commands: Commands, fresh: Query<(Entity, &AiActor), (With<Mover>, With<Walker>, Without<Mannerisms>)>) {
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+fn attach(mut commands: Commands, clock: Option<Res<GameClock>>, fresh: Query<(Entity, &AiActor), (With<Mover>, With<Walker>, Without<Mannerisms>)>) {
+    let at = clock.map_or(0, |c| c.now.0);
     for (e, actor) in &fresh {
-        commands.entity(e).try_insert(Mannerisms::new(actor.0.0));
+        commands.entity(e).try_insert(Mannerisms::new(actor.0.0, at));
     }
 }
 
@@ -259,7 +282,8 @@ pub(crate) fn drive_mannerisms(
     let table = data.mannerisms();
     about.refresh_landmarks(&data);
     begun.retain(|(at, ..)| now - at < f64::from(set.apart_s));
-    let player = about.players.iter().next().map(|p| p.loco.position);
+    let player = about.player();
+    let rules = about.heads.as_ref().map(|h| h.rules).unwrap_or_default();
     let window = sight_window(about.percept.as_deref(), about.perception.as_deref());
     let stands_mps = about.controller.as_ref().map_or_else(|| ControllerSettings::default().idle_speed, |c| c.idle_speed);
     let (eyes, reach, asks_roof) = (about.eyes(), table.glance_reach_m(), table.asks_roof());
@@ -297,17 +321,25 @@ pub(crate) fn drive_mannerisms(
             habits.worked_s = Some(now);
             habits.person.moment(now, &set.habits);
         }
+        if !body.lends(Channels::HANDS) {
+            // A hand is kept: the idles play, and once it is free a pause comes first.
+            habits.person.rest(now, &set.habits);
+            continue;
+        }
         if body.driver(Channel::Mouth) == Some(Part::Greeting) {
             habits.glance_after_s = now + f64::from(set.glance_again_s);
             habits.person.rest(now, &set.habits);
         }
-        let glance = player.filter(|_| seen_player(awareness, window)).map(|p| (feet.delta_f32(p).length(), p));
+        let glance = player
+            .map(|p| HeadCandidate { seen: seen_player(awareness, window), ..p })
+            .filter(|p| notices(p, &rules) && !engaged_with_player(awareness))
+            .map(|p| (feet.delta_f32(p.feet).length(), p.feet));
         if now >= habits.glance_after_s && glance.is_some_and(|(m, _)| m <= reach) {
             habits.glance_after_s = now + f64::from(set.glance_again_s);
             habits.person.moment(now, &set.habits);
         }
         let stands = !walker.driver.is_walking() && mover.loco.motion.velocity.with_y(0.0).length() <= stands_mps;
-        if !stands || !lent(&body, Channels::POSE) || !eyes.iter().any(|e| e.delta_f32(feet).length() <= set.seen_m) {
+        if !stands || !lent(&body, Channels::POSE.and(Channels::HANDS)) || !eyes.iter().any(|e| e.delta_f32(feet).length() <= set.seen_m) {
             continue;
         }
         if !habits.person.due(now, &set.habits) {
@@ -324,7 +356,7 @@ pub(crate) fn drive_mannerisms(
         };
         let copies = |m: &Mannerism| begun.iter().any(|(_, at, clip)| *clip == m.clip && at.delta_f32(feet).length() <= set.apart_m);
         let free = full_slot(animator).is_some_and(|s| animator.instance.montage(s).is_none());
-        let can = |m: &Mannerism| free && lent(&body, m.channels) && animator.asset.graph.slot_clip(&m.clip).is_some() && !copies(m);
+        let can = |m: &Mannerism| free && lent(&body, channels_of(m)) && animator.asset.graph.slot_clip(&m.clip).is_some() && !copies(m);
         let Some(m) = habits.person.choose(table, &facts, can, &set.habits) else {
             habits.person.rest(now, &set.habits);
             continue;
@@ -336,7 +368,7 @@ pub(crate) fn drive_mannerisms(
         let run = MannerismRun {
             id: m.id.clone(),
             clip: m.clip.clone(),
-            channels: m.channels,
+            channels: channels_of(m),
             yaw: target.map_or(mover.loco.motion.yaw, |at| yaw_to(feet, at)),
             animator: mover.animator.unwrap_or(entity),
             montage: Err(now + f64::from(set.turn_s)),

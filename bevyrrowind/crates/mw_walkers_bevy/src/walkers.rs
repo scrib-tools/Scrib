@@ -1119,14 +1119,13 @@ fn drive(
         }
 
         // AI_W idles: a new IdleN (2..=9) plays once as a fidget. Under the Modern rules the roll only says how long the
-        // actor stands; what it does meanwhile is `crate::mannerism`.
-        let variant = (!walking).then_some(idle_variant.unwrap_or(0));
+        // actor stands; what it does meanwhile is `crate::mannerism`. Once the gestures no longer stand in for it (a torch
+        // drawn while it stands), the roll under way plays.
+        let replaced = mannerisms.is_some_and(|m| m.replace_idles(body));
+        let variant = (!walking).then_some(idle_variant.filter(|_| !replaced).unwrap_or(0));
         if variant != walker.variant {
             walker.variant = variant;
-            if let (Some(v @ 2..=9), Some(mut animator)) = (
-                variant,
-                mover.animator.filter(|_| !mannerisms.is_some_and(crate::mannerism::Mannerisms::replace_idles)).and_then(|a| animators.get_mut(a).ok()),
-            ) {
+            if let (Some(v @ 2..=9), Some(mut animator)) = (variant, mover.animator.and_then(|a| animators.get_mut(a).ok())) {
                 animator.set_float(gp::IDLE_VARIANT, f32::from(v));
                 animator.fire(gp::FIDGET);
             }

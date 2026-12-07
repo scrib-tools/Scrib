@@ -27,7 +27,7 @@ use bevy_tasks::futures_lite::future;
 use bevy_tasks::{IoTaskPool, Task};
 use bevy_transform::components::Transform;
 use big_space::prelude::{CellCoord, FloatingOrigin, Stationary};
-use sf_coords::WorldPos;
+use sf_coords::{WorldPos, WorldTransform};
 use sf_diag_bevy::DiagCounters;
 use sf_diag_bevy::sf_diag::{Counters, unit};
 use sf_model::LodScreen;
@@ -204,6 +204,31 @@ pub struct WorldIndexSource(pub Arc<dyn IndexReader>);
 /// Gameplay changes to placements; applied by every cell fetch.
 #[derive(Resource, Clone, Default)]
 pub struct WorldOverlay(pub Arc<RwLock<PlacementOverlay>>);
+
+/// Where the world index has the placements the [`WorldOverlay`] moved: what it replaces in the fetched cells. Written by
+/// the fetch of the cell a placement lives in now, so known when that placement is activated (not for one moved to another
+/// index page).
+#[derive(Resource, Clone, Default)]
+pub struct AuthoredPoses(pub Arc<RwLock<HashMap<PlacementId, WorldTransform>>>);
+
+impl AuthoredPoses {
+    /// Where the index has the moved placement `id`.
+    #[must_use]
+    pub fn get(&self, id: PlacementId) -> Option<WorldTransform> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).get(&id).copied()
+    }
+
+    /// Notes the moved ones among a cell's effective `placements`, from their index `page`.
+    fn note(&self, page: &IndexPage, placements: &[IndexedPlacement], overlay: &PlacementOverlay) {
+        let moved: HashSet<PlacementId> =
+            placements.iter().map(|p| p.placement.id).filter(|id| overlay.placed(*id).is_some() && !overlay.is_spawned(*id)).collect();
+        if moved.is_empty() {
+            return;
+        }
+        let authored = page.cells.iter().flat_map(|c| &c.placements).filter(|p| moved.contains(&p.placement.id));
+        self.0.write().unwrap_or_else(PoisonError::into_inner).extend(authored.map(|p| (p.placement.id, p.placement.transform)));
+    }
+}
 
 /// Worldspace records, for per-worldspace ring overrides.
 #[derive(Resource, Clone, Default)]
@@ -1347,6 +1372,7 @@ impl Streaming {
     fn start_fetch(&mut self, world: &World, request: &Request) {
         let Some(reader) = world.get_resource::<WorldIndexSource>().map(|r| r.0.clone()) else { return };
         let overlay = world.get_resource::<WorldOverlay>().map(|o| o.0.clone());
+        let authored = world.get_resource::<AuthoredPoses>().cloned();
         let Some(dir) = self.scheduler.directory(&request.worldspace) else { return };
         let partition = dir.partition;
         let content = LevelContent::of(dir).with_proxies(self.rt.far.is_installed());
@@ -1376,6 +1402,9 @@ impl Streaming {
                 (Some(o), None) => o.read().unwrap_or_else(PoisonError::into_inner).apply(&ws, partition, cell, indexed),
                 (None, _) => indexed.to_vec(),
             };
+            if let Some((o, authored)) = overlay.as_ref().zip(authored) {
+                authored.note(&page, &placements, &o.read().unwrap_or_else(PoisonError::into_inner));
+            }
             Ok((Arc::new(content.step(&placements, from, to).cloned().collect()), ids))
         });
         self.fetches.insert(request.id, task);

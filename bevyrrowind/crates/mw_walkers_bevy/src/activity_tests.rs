@@ -28,7 +28,7 @@ use sf_action_bevy::ActionBody;
 use sf_character::OutfitKey;
 use sf_character_bevy::{CharacterBody, OutfitCacheKey, SmoothBodies};
 use sf_controller_bevy::{Dormant, Mover};
-use sf_coords::WorldTransform;
+use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::GameInstant;
 use sf_interaction_bevy::sf_interaction::activity::{Ask, Outcome, Role};
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
@@ -50,7 +50,7 @@ use sf_world_bevy::big_space::prelude::CellCoord;
 use super::drive_tests::{Floor, home, nav_ws, spawn_wanderer};
 use super::held_real_tests::{baked_humanoid, spawn_item, spawn_table};
 use super::lead_in_tests::{PULL, PUSH, asset as biped_asset, chair_at, setup};
-use super::search_tests::raise;
+use super::search_tests::{planar, raise};
 use super::slot_use_tests::HZ;
 use crate::activity::{ActivityOver, Filled, WalkerActivity, label};
 use crate::directive_drive::DirectiveDrive;
@@ -60,6 +60,7 @@ use crate::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
+use crate::walkers::Walker;
 
 const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
 const ACTIVITIES: &str = include_str!("../../mw_mods/data/records/activities.ron");
@@ -111,17 +112,22 @@ pub(super) fn room(more: &str) -> (App, BodyId) {
 }
 
 /// An actor at `at` (from home) drawn by `asset`, its routine a wander; a child of its cell as in the game.
-fn spawn_npc(app: &mut App, key: u128, at: Vec3, asset: Arc<AnimAsset>) -> Entity {
+pub(super) fn spawn_npc(app: &mut App, key: u128, at: Vec3, asset: Arc<AnimAsset>) -> Entity {
     let e = spawn_wanderer(app, &nav_ws(), home().offset(at), key, 8);
     let body = app.world_mut().spawn((Transform::default(), Animator::new(asset), AnimLod::forced(AnimTier::A0))).id();
     let cell = app.world_mut().spawn((CellCoord::default(), Transform::default())).id();
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(body);
-    let mut stack = DirectiveStack::new(ActorKey(key), now(app));
-    let wander = DirectiveKind::StayNear { home: Location::new(nav_ws(), home()), radius: 3.0 };
-    stack.push(DirectiveSpec::new(wander, DirectiveSource::Record).repeating(), now(app), &MorrowindPolicy, &mut Vec::new());
-    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+    routine(app, key, home(), 3.0);
     app.world_mut().entity_mut(e).insert((Transform::default(), ChildOf(cell), AiActor(ActorKey(key)), DirectiveDrive::default(), AiAwareness::default(), Reaction::new(1.4)));
     e
+}
+
+/// `key`'s one routine: about `home` within `radius` (0: a post).
+fn routine(app: &mut App, key: u128, home: WorldPos, radius: f32) {
+    let mut stack = DirectiveStack::new(ActorKey(key), now(app));
+    let stay = DirectiveKind::StayNear { home: Location::new(nav_ws(), home), radius };
+    stack.push(DirectiveSpec::new(stay, DirectiveSource::Record).repeating(), now(app), &MorrowindPolicy, &mut Vec::new());
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
 }
 
 fn now(app: &App) -> GameTime {
@@ -562,6 +568,38 @@ fn the_shipped_round_runs_every_step_and_puts_everything_back() {
     }
 }
 
+/// Somebody who keeps a post (a wander of distance 0, where it stands) is given the shipped round: it runs whole, away from
+/// the post, and the NPC walks back and stays there.
+#[test]
+fn an_npc_on_post_runs_the_round_and_goes_back_to_its_post() {
+    let Some((mut app, _, npc, _)) = tavern("") else { return };
+    routine(&mut app, NPC, home(), 0.0);
+    until(&mut app, 2, |_| false);
+    let planner = &app.world().get::<Walker>(npc).unwrap().driver.planner;
+    assert!(planner.keeps_post());
+    let post = planner.home;
+    let off = |app: &App| planar(app.world().get::<Mover>(npc).unwrap().loco.position, post);
+    assert!(off(&app) <= 0.5, "not at its post: {} m", off(&app));
+    // A schedule's: a script's would cancel the routine (`MorrowindPolicy`), and the NPC stays where the round ends.
+    let id = push_from(&mut app, NPC, DirectiveKind::Custom(RecordId::new(ROUND)), DirectiveSource::Schedule);
+    let mut far = 0.0_f32;
+    let over = until(&mut app, 120, |app| {
+        far = far.max(off(app));
+        !results(app).is_empty()
+    });
+    assert!(over && results(&app) == [Ok(Outcome::Done)], "{:?} at {:?}", results(&app), doing(&app, npc));
+    assert!(far > 1.0 && !on_stack(&app, NPC, id), "it went there: {far} m");
+    assert!(until(&mut app, 30, |app| off(app) <= 0.5), "never back: {} m", off(&app));
+    until(&mut app, 2, |_| false);
+    let mut strays = 0.0_f32;
+    until(&mut app, 20, |app| {
+        strays = strays.max(off(app));
+        false
+    });
+    println!("measurement: {far:.2} m away for the round, then within {strays:.2} m of its post");
+    assert!(strays <= 0.5 && left(&app, npc, NPC).is_empty(), "{strays} m off");
+}
+
 /// Ways an activity is ended from outside.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum End {
@@ -579,7 +617,7 @@ enum End {
 
 /// A body the fight takes, as `mw_player_bevy`'s `promote` does (its own test runs that system on a sitter): the `Mover`
 /// becomes an action body.
-fn promote(app: &mut App, npc: Entity) {
+pub(super) fn promote(app: &mut App, npc: Entity) {
     let m = app.world().get::<Mover>(npc).unwrap();
     let mut loco = m.loco.clone();
     if let Some(beside) = app.world().get::<WalkerSlotUse>(npc).and_then(WalkerSlotUse::beside) {
@@ -590,7 +628,7 @@ fn promote(app: &mut App, npc: Entity) {
 }
 
 /// The fight is over, as `demote` and the walkers' mover attach: a new `Mover` where the action body stood.
-fn demote(app: &mut App, npc: Entity, animator: Entity) {
+pub(super) fn demote(app: &mut App, npc: Entity, animator: Entity) {
     let body = app.world_mut().entity_mut(npc).take::<ActionBody>().expect("a fighter");
     let mut mover = Mover::new(body.loco.position, body.loco.motion.yaw, body.params, body.frame_origin);
     mover.animator = Some(animator);
@@ -660,6 +698,41 @@ fn a_cup_whose_place_is_taken_goes_back_where_it_lay() {
     assert!(off < 0.02, "back where it lay, {off} m off");
     let kept = homes::stored(app.world().resource::<WorldOverlay>(), PlacementId(0x77)).expect("a home");
     assert_eq!((kept.pos, kept.rotation), (cup_was.pos, cup_was.rotation));
+}
+
+/// Its home is out of an arm's reach (a shelf 2.3 m up): no hand can put it there, so it goes back where it was taken and is
+/// never out of the hand on the way; its home stays.
+#[test]
+fn a_cup_whose_home_is_out_of_reach_goes_back_by_hand() {
+    let record = r#"[define(kind: "sf.interact.activity", id: "t.take_and_put_back", value: (
+        roles: {"seat": slot(all: ["seat"]), "cup": prop(any: ["tankard"], near: "seat", within_m: 4.0)},
+        steps: [take(role: "cup"), wait(s: (0.5, 0.5)), put_back(role: "cup")],
+    ))]"#;
+    let Some((mut app, _, npc, cup)) = tavern(record) else { return };
+    let lay = pose_of(&app, cup);
+    // Where it is drawn (the harness does not draw): the hand takes it from there.
+    app.world_mut().get_mut::<Transform>(cup).unwrap().translation = WorldPos::ORIGIN.delta_f32(lay.pos);
+    let shelf = Vec3::new(1.55, 2.25, 2.2);
+    spawn_table(&mut app, &nav_ws(), home().to_f64().as_vec3() + shelf, Vec3::new(0.3, 0.05, 0.3));
+    let belongs = WorldTransform { pos: home().offset(shelf + Vec3::Y * (0.052 + CUP_HALF.y)), ..lay };
+    homes::store(app.world().resource::<WorldOverlay>(), PlacementId(0x77), &belongs);
+    run_activity(&mut app, NPC, "t.take_and_put_back");
+    let (mut last, mut jump, mut highest, mut refused) = (lay.pos, 0.0_f32, 0.0_f32, None);
+    let over = until(&mut app, 90, |app| {
+        let at = pose_of(app, cup).pos;
+        jump = jump.max(last.delta_f32(at).length());
+        highest = highest.max(lay.pos.delta_f32(at).y);
+        last = at;
+        refused = refused.take().or_else(|| app.world().get::<ReachRefused>(npc).map(|r| r.reason.clone()));
+        !results(app).is_empty()
+    });
+    assert!(over && results(&app) == [Ok(Outcome::Done)], "{:?}", results(&app));
+    let off = pose_of(&app, cup).pos.delta_f32(lay.pos).length();
+    println!("measurement: {off:.3} m from where it lay, at most {jump:.3} m a tick, {highest:.2} m up");
+    assert!(off < 0.02 && refused.is_none(), "{off} m off, {refused:?}");
+    assert!(jump < 0.15 && highest < 1.0, "moved without a hand: {jump} m in a tick, {highest} m up");
+    let kept = homes::stored(app.world().resource::<WorldOverlay>(), PlacementId(0x77)).expect("a home");
+    assert_eq!(kept.pos, belongs.pos);
 }
 
 /// What a hand other than an NPC's moves belongs where it comes to lie; an NPC's does not change that.

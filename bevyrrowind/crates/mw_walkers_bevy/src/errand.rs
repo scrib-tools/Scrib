@@ -151,7 +151,7 @@ pub(crate) fn start_errands(
     mut done: MessageWriter<ErrandDone>,
 ) {
     for ask in asks.read() {
-        let Some(mut body) = walkers.get_mut(ask.holder).ok().filter(|b| b.lends(Channels::HANDS)) else {
+        let Some(mut body) = walkers.get_mut(ask.holder).ok().filter(|b| b.takes_errand()) else {
             warn!("errand: {:?} is no walker, or its hands are not free (an errand, an activity, something held or just put down)", ask.holder);
             done.write(ErrandDone { holder: ask.holder, prop: ask.prop, result: ErrandResult::Blocked });
             continue;

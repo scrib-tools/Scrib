@@ -401,6 +401,9 @@ fn reload_resident_respawns_cells_from_the_loaded_overlay() {
     settle(&mut app);
     assert!(tagged(&mut app, item).is_empty());
     assert_eq!(tagged(&mut app, crate_), vec![home.offset(Vec3::X * 3.0)]);
+    let authored = app.world().resource::<AuthoredPoses>();
+    assert_eq!(authored.get(crate_).map(|t| t.pos), Some(home), "and the index's pose of it is known");
+    assert!(authored.get(item).is_none(), "only of what was moved");
 
     // Load: the saved overlay back, every resident cell reloaded from it.
     *app.world().resource::<WorldOverlay>().0.write().unwrap() = saved;

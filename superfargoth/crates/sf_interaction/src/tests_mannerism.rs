@@ -77,8 +77,8 @@ fn a_bad_row_is_skipped_with_its_field() {
 }
 
 /// The first `n` gestures of a person and when it makes them.
-fn film(key: u128, table: &MannerismTable, n: usize) -> Vec<(u64, String)> {
-    let (mut p, mut out) = (Person::new(key), Vec::new());
+fn film(key: u128, at: u64, table: &MannerismTable, n: usize) -> Vec<(u64, String)> {
+    let (mut p, mut out) = (Person::new(key, at), Vec::new());
     for tick in 0..100_000_u32 {
         let now = f64::from(tick) * 0.1;
         if p.due(now, &HABITS) {
@@ -98,7 +98,7 @@ fn film(key: u128, table: &MannerismTable, n: usize) -> Vec<(u64, String)> {
 fn nobody_plays_the_same_film_and_nobody_repeats_a_gesture_at_once() {
     let (table, issues) = table(&["a", "b", "c", "d"].map(|i| row(i, "")).concat());
     assert!(issues.is_empty(), "{issues:?}");
-    let films: Vec<_> = (1..=20).map(|key| film(key, &table, 30)).collect();
+    let films: Vec<_> = (1..=20).map(|key| film(key, 0, &table, 30)).collect();
     for (i, film) in films.iter().enumerate() {
         assert_eq!(film.len(), 30);
         assert!(film.windows(2).all(|w| w[0].1 != w[1].1), "person {i} repeats itself");
@@ -107,8 +107,14 @@ fn nobody_plays_the_same_film_and_nobody_repeats_a_gesture_at_once() {
     }
     let clips = |f: &[(u64, String)]| f.iter().map(|(_, c)| c.clone()).collect::<Vec<_>>();
     assert!(films.iter().skip(1).all(|f| clips(f) != clips(&films[0])), "another order too, not only other times");
-    assert_eq!(films[0], film(1, &table, 30), "the same person, the same habits");
-    let paces: Vec<f32> = (1..=20).map(|k| Person::new(k).pace(&HABITS)).collect();
+    assert_eq!(films[0], film(1, 0, &table, 30), "the same person at the same time");
+    let later = film(1, 3_600_000, &table, 30);
+    assert!(clips(&later) != clips(&films[0]) && later[0].0 != films[0][0].0, "an hour later it starts another film");
+    let paces: Vec<f32> = (1..=20).map(|k| Person::new(k, 0).pace(&HABITS)).collect();
+    let later = Person::new(1, 3_600_000);
+    assert!((later.pace(&HABITS) - paces[0]).abs() < 1e-6, "its pace is its own");
+    let taste = |p: &Person| table.rows().iter().map(|m| p.taste(m, &HABITS).to_bits()).collect::<Vec<_>>();
+    assert_eq!(taste(&later), taste(&Person::new(1, 0)), "and its taste");
     assert!(paces.iter().all(|p| (0.9..=1.1).contains(p)) && paces.iter().any(|p| (p - paces[0]).abs() > 0.02), "{paces:?}");
 }
 
@@ -116,7 +122,7 @@ fn nobody_plays_the_same_film_and_nobody_repeats_a_gesture_at_once() {
 fn a_moment_is_answered_soon_by_its_own_gestures_only() {
     let (table, _) = table(&[row("plain", "weight: 100.0"), row("nod", "when: (glance_m: Some((3.0, 8.0)))")].concat());
     let seen = Facts { glance_m: Some(5.0), ..street() };
-    let mut p = Person::new(7);
+    let mut p = Person::new(7, 0);
     p.rest(0.0, &HABITS);
     p.moment(1.0, &HABITS);
     assert!(p.due(2.0, &HABITS), "within moment_delay_s");

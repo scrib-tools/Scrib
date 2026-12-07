@@ -11,10 +11,10 @@ use bevy_ecs::prelude::*;
 use bevy_transform::components::Transform;
 use glam::{DVec3, Quat, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction_bevy::{Furniture, FurniturePivot, FurnitureRested, IndexChange};
+use sf_interaction_bevy::{Furniture, FurniturePivot, FurnitureRested, IndexChange, home};
 use sf_records::{RecordDb, RecordId};
-use sf_world::{IndexedPlacement, Level, PlacementId, WorldspaceId};
-use sf_world_bevy::{EndInputs, LoadedModel, PlacementSpawner, SpawnCx, StreamingConfig};
+use sf_world::{IndexedPlacement, Level, Location, PlacementId, WorldspaceId};
+use sf_world_bevy::{AuthoredPoses, EndInputs, LoadedModel, PlacementSpawner, SpawnCx, StreamingConfig, WorldOverlay};
 
 use crate::FurnitureDefs;
 use crate::index::{FurnitureHook, frame_of};
@@ -105,6 +105,30 @@ fn a_bound_static_spawns_under_a_pivot_and_is_listed_in_r0() {
     assert_eq!(piece.class, RecordId::new("chair"));
     residency(&mut app, &bound, false);
     assert!(app.world().resource::<Furniture>().is_empty(), "unlisted when it leaves R0");
+}
+
+/// A save from before homes were kept: a chair a use left out belongs where the world has it, a chair carried off where it
+/// was put, and a home that is stored stays.
+#[test]
+fn a_chair_moved_before_homes_were_kept_belongs_where_it_is_authored() {
+    let home = WorldTransform { pos: WorldPos::from_f64(DVec3::new(10.0, 1.0, -4.0)), rotation: Quat::from_rotation_y(0.4), scale: Vec3::ONE };
+    let out = WorldTransform { pos: home.pos.offset(home.rotation * Vec3::new(0.0, 0.0, -0.6)), ..home };
+    let carried = WorldTransform { rotation: Quat::from_rotation_y(2.0), ..out };
+    for (now, known, want) in [(out, None, Some(home)), (carried, None, None), (out, Some(out), Some(out))] {
+        let mut app = app();
+        let mut chair = placement(BOUND, BOUND_RECORD, home.pos.to_f64(), home.rotation);
+        app.init_resource::<AuthoredPoses>().init_resource::<WorldOverlay>();
+        let world = app.world();
+        world.resource::<AuthoredPoses>().0.write().unwrap().insert(BOUND, home);
+        let overlay = world.resource::<WorldOverlay>();
+        overlay.0.write().unwrap().move_to(&chair.placement, &Location::new(WorldspaceId::new("test"), now.pos), now.rotation);
+        if let Some(known) = known {
+            home::store(overlay, BOUND, &known);
+        }
+        chair.placement.transform = now;
+        residency(&mut app, &chair, true);
+        assert_eq!(home::stored(app.world().resource::<WorldOverlay>(), BOUND), want, "{now:?}");
+    }
 }
 
 #[test]

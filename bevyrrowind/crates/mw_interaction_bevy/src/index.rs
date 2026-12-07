@@ -194,6 +194,7 @@ pub(crate) fn activated(world: &mut World, cx: &ActivateCx<'_>, placement: &Inde
     }
     world.get_resource_or_init::<ResidentFurniture>().0.insert(p.id, resident);
     if let Some(class) = movable(world, p) {
+        sf_interaction_bevy::home::adopt(world, p);
         world.get_resource_or_init::<Furniture>().list(cx.worldspace, cx.cell, p.clone(), class);
     }
 }

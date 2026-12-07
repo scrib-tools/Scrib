@@ -24,7 +24,7 @@ use tes3::esp::{AiPackage, AiWanderPackage, Npc};
 
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer, wrap};
 use super::held_real_tests::baked_humanoid;
-use super::mannerism_tests::{dress, gesture, run, set};
+use super::mannerism_tests::{dress, gesture, give_torch, replaced, run, set};
 use super::search_tests::planar;
 use super::slot_use_tests::asset;
 use super::{Scripted, Walker, WalkerContent, attach};
@@ -216,7 +216,19 @@ fn a_shopkeeper_of_the_install_makes_gestures_and_classic_rolls_his_idles() {
     }
     let on = idle(&mut app);
     println!("arrille: {clip}; idle with the gestures on {on}");
-    assert!(app.world().get::<Mannerisms>(e).unwrap().replace_idles() && on < 0.0, "one of Morrowind's idles with the gestures on: {on}");
+    assert!(replaced(&app, e) && on < 0.0, "one of Morrowind's idles with the gestures on: {on}");
+
+    // At night with a torch: no gesture, and the idles, whose arm the torch layer keeps up.
+    give_torch(&mut app, e);
+    app.update();
+    for _ in 0..60 * HZ {
+        app.update();
+        assert!(run(&app, e).is_none(), "a gesture with a torch in the hand");
+    }
+    let lit = idle(&mut app);
+    assert!((2.0..=9.0).contains(&lit), "with a torch he rolls his idles: {lit}");
+    app.world_mut().entity_mut(e).remove::<sf_character_bevy::HeldProps>();
+    assert!(gesture(&mut app, e, 60).is_some(), "without it his gestures");
 
     set(&mut app, "mw.rules.ai.mannerisms", "false");
     for _ in 0..60 * HZ {

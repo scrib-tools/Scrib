@@ -157,6 +157,12 @@ impl<P: Copy + Ord> Performer<P> {
         !self.asks.iter().any(|(_, a)| a.keeps.meets(channels))
     }
 
+    /// [`Self::lends`], but for what `part` keeps.
+    #[must_use]
+    pub fn lends_beside(&self, part: P, channels: Channels) -> bool {
+        !self.asks.iter().any(|(p, a)| *p != part && a.keeps.meets(channels))
+    }
+
     /// Whether a part below `part` still needs one of `channels` and has to unwind first: a borrower just gives them back.
     #[must_use]
     pub fn below(&self, part: P, channels: Channels) -> bool {

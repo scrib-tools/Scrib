@@ -279,8 +279,10 @@ pub struct Habits {
 /// One person's habits: what it draws from and what it did last.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Person {
-    /// Of its key alone.
+    /// Of its key alone: its taste and pace.
     seed: u64,
+    /// Of its key and when it came: its draws.
+    stream: u64,
     /// Of its draws so far.
     draws: u64,
     next_s: Option<f64>,
@@ -306,17 +308,18 @@ fn share(x: u64) -> f32 {
 }
 
 impl Person {
-    /// The person with this stable key.
+    /// The person with this stable key, who comes into the loaded world at the game time `at`: the same person has its own
+    /// taste and pace for good, and not the same gestures in the same order each time somebody comes by.
     #[must_use]
-    pub fn new(key: u128) -> Self {
+    pub fn new(key: u128, at: u64) -> Self {
         #[expect(clippy::cast_possible_truncation, reason = "both halves are mixed in")]
         let seed = mix((key >> 64) as u64 ^ mix(key as u64));
-        Self { seed, draws: 0, next_s: None, moment: false, last: None }
+        Self { seed, stream: mix(seed ^ mix(at)), draws: 0, next_s: None, moment: false, last: None }
     }
 
     fn draw(&mut self) -> f32 {
         self.draws += 1;
-        share(mix(self.seed ^ mix(self.draws)))
+        share(mix(self.stream ^ mix(self.draws)))
     }
 
     /// Its own playing speed, 1 = the clip's.

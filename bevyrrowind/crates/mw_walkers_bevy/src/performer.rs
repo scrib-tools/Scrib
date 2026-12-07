@@ -13,6 +13,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sf_anim_bevy::AnimSystems;
+use sf_character::Readiness;
+use sf_character_bevy::{CharacterReadiness, HeldProps};
 use sf_controller_bevy::ControllerSystems;
 use sf_interaction_bevy::sf_interaction::object_use::{Hands, PropMotion};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channel, Channels, Performer, Strength};
@@ -30,6 +32,8 @@ use crate::slot_use::WalkerSlotUse;
 pub enum Part {
     /// An everyday gesture of somebody who stands about ([`crate::mannerism`]).
     Gesture,
+    /// A light shown in the off hand (a torch at night, [`ask_hands`]): it moves nothing and keeps that hand.
+    Light,
     /// Fetch, carry, place or give ([`crate::errand`]).
     Errand,
     /// What the hands hold and the object use they run ([`crate::npc_hold`]).
@@ -116,6 +120,12 @@ impl WalkerBody {
         self.0.lends(channels)
     }
 
+    /// Whether an errand may have the hands: nobody keeps one. A torch in the off hand stays there, the other carries.
+    #[must_use]
+    pub fn takes_errand(&self) -> bool {
+        self.0.lends_beside(Part::Light, Channels::HANDS)
+    }
+
     /// [`Performer::below`].
     #[must_use]
     pub fn below(&self, part: Part, channels: Channels) -> bool {
@@ -182,13 +192,23 @@ type HandsBody = (
     Has<UseAlign>,
     Option<&'static Holder>,
     Option<&'static ObjectUser>,
+    (Option<&'static HeldProps>, Option<&'static CharacterReadiness>),
 );
 
-/// What the hands do now ([`Part::Hands`]): before the tick's hosts, and before the heads are turned.
+/// What a light in the off hand asks for (the left: the graph's `torch` arm layer).
+const LIGHT: Ask = displace(Channels::NONE, Channels::HAND_L);
+
+/// What the hands do now ([`Part::Hands`]) and whether one holds a light up ([`Part::Light`]): before the
+/// tick's hosts, and before the heads are turned.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn ask_hands(data: Option<Res<ObjectUseData>>, mut bodies: Query<HandsBody>) {
     let is_carry = |id: &RecordId| id.as_str().rsplit_once('.').is_some_and(|(_, name)| name == CARRY_USE);
-    for (mut body, active, host, aligning, holder, user) in &mut bodies {
+    for (mut body, active, host, aligning, holder, user, (props, readiness)) in &mut bodies {
+        let readiness = readiness.map_or_else(Readiness::default, |r| r.0);
+        let light = props.is_some_and(|h| h.props.iter().any(|p| p.item.shows_off_hand_light(readiness))).then_some(LIGHT);
+        if body.asked(Part::Light) != light {
+            body.set(Part::Light, light);
+        }
         let run = match active {
             Some(a) if is_carry(&a.use_id) => Some((UseStage::Carry, &a.use_id)),
             Some(a) => Some((UseStage::Works, &a.use_id)),

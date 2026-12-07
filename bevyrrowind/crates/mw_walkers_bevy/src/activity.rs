@@ -19,7 +19,8 @@
 //!   its facing; then [`HoldProp`]. A prop no stand pose reaches is walked to and taken from `ai.errand.reach_m`.
 //! - **`PutBack`**: the class's put-down where the prop belongs (`sf_interaction_bevy::home`), walked to first when that is
 //!   farther than a body aligns (`interact.use.stand_max_m`); no clip for it: set there at once ([`LetGo`]). Its home taken
-//!   by another prop, without a surface or with no way there: where it was taken ([`TakenFrom`]); its home stays what it was.
+//!   by another prop, without a surface, with no way there or out of an arm's reach from anywhere: where
+//!   it was taken ([`TakenFrom`]); its home stays what it was.
 //! - **`Use`**: [`UseHeld`] with the class's use of that name, done when the carry takes over again.
 //! - **Not hosted**, answered `Failed` with the reason: a prop in the hand while in a slot, a use of the slot itself, an undo.
 //! - **Ends.** The directive gone from the stack (its `until`, a cancel) ends it the normal way; one pushed above it, a
@@ -526,16 +527,16 @@ impl Host<'_, '_, '_, '_> {
             work.arrived = false;
             work.nearest = None;
             let at = self.world.stand(self.body.entity, self.body.mover, Some(held), prop, body, &place, PUT_DOWN_USE, false);
+            if at.is_none() && home.is_some() {
+                // The link would set it there with no hand.
+                return self.not_home(work, prop, "no place to stand reaches it");
+            }
             let feet = at.map_or(target, |s| s.0);
             let near = (feet - self.body.feet()).with_y(0.0).length() <= self.rules.params.use_stand_max_m;
             *work.stand.insert(Stand { target, feet, yaw: at.map(|s| s.1), near })
         };
         match self.go(work, &stand) {
-            Some(Event::Failed(why)) if home.is_some() && self.body.taken.is_some() => {
-                info!("activity: {} cannot bring {prop} home ({why}): back where it was taken", self.body.entity);
-                *work = Work { not_home: true, ..Work::default() };
-                return Event::Running;
-            }
+            Some(Event::Failed(why)) if home.is_some() => return self.not_home(work, prop, &why),
             Some(e) => return e,
             None => {}
         }
@@ -554,6 +555,17 @@ impl Host<'_, '_, '_, '_> {
         w.sent = Some(self.rules.frames);
         work.asked = true;
         Event::Progressed
+    }
+
+    /// `prop` cannot be put on its home: back where it was taken, else the step fails (it is let go of where the body stands).
+    fn not_home(&mut self, work: &mut Work, prop: Entity, why: &str) -> Event {
+        if self.body.taken.is_none() {
+            return Event::Failed(format!("{why}, and where it was taken from is not known"));
+        }
+        info!("activity: {} cannot bring {prop} home ({why}): back where it was taken", self.body.entity);
+        self.stand_still(work);
+        *work = Work { not_home: true, ..Work::default() };
+        Event::Running
     }
 
     fn run_use(&mut self, w: &mut WalkerActivity, work: &mut Work, role: usize, name: &str) -> Event {

@@ -53,7 +53,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   then the base set. Tests: `mw_graphs/tests/it/gait_set.rs`; A1 tables `slope_walk player_gaits` (`A1_CLASSIC=1`: Morrowind).
 - **Hub idle** (BG-192, 2026-12-03; `mw_graphs/src/build.rs` `idle`, `gaits::IDLE`, `gaits::fidget_slot`): in the
   modern preset the humanoid's unarmed idle plays `loco.stand.cycle` (a Kimodo loop on the `stand.idle` hub, cooked
-  `in_place`), and fidget n (`idle_variant` + `fidget`, fired by greetings, and by the AI wander under Classic or on a body without `life.*` clips: `interaction.md` "Everyday gestures") plays slot `idle.fidget.<n>`,
+  `in_place`), and fidget n (`idle_variant` + `fidget`, fired by greetings, and by the AI wander under Classic, on a body without `life.*` clips or with a torch in the hand: `interaction.md` "Everyday gestures") plays slot `idle.fidget.<n>`,
   a generated action on the same hub, so every standing action joins the idle with no stance change. Free-standing
   `life.*` actions cook `in_place` too (their sway stays in the pose). Fallbacks without the library and Classic:
   Morrowind's `Idle` / `Idle<n>`. Weapon stances keep their Morrowind idles. Test
