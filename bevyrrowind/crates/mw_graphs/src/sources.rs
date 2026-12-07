@@ -253,12 +253,18 @@ pub struct Slot {
     /// would bend its legs away from the pieces it joins.
     #[serde(default = "yes")]
     pub contacts: bool,
-    /// Take its source's [`Source::foot_lock`] (default on). Off for travelling
-    /// locomotion loops: a generated walk's swing foot stays inside the plant
-    /// band, so a height-only contact test locks the swing too (BG-193 survey);
-    /// their runtime foot lock and stride warp hold the feet.
+    /// Take its source's [`Source::foot_lock`] (default on). Off for the
+    /// travelling locomotion loops: they were chosen before the lock could
+    /// tell a walk's low swing from a stance (it is low and slow now, BG-200),
+    /// and the runtime foot lock and stride warp hold their feet.
     #[serde(default = "yes")]
     pub foot_lock: bool,
+    /// How far the foot lock may lower the body for this slot, meters
+    /// ([`FootLock::max_drop_m`]), in place of its source's: a walk start or
+    /// stop, whose leg is nearly straight at both ends of a stance. `None`:
+    /// the source's value. Nothing without a foot lock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_drop_m: Option<f32>,
     /// Marks added to every candidate's own events (`ClipRules::events`), in the source clip's seconds: a generated
     /// take carries none, so a use clip's `attach`, `contact.<hand>`, `release` and windows (`tilt`, `sweep`) are
     /// authored here (superfargoth interaction-object-use.md "Model": clips carry timing as events).
@@ -373,11 +379,15 @@ impl SourcesManifest {
 
     /// The cook rules of a slot's candidate: [`Slot::rules`] and its
     /// source's [`Source::foot_lock`] (off for `contacts: false` slots, slots
-    /// with `foot_lock: false` and native sources). An unknown source gives the slot's rules alone.
+    /// with `foot_lock: false` and native sources) with the slot's
+    /// [`Slot::max_drop_m`]. An unknown source gives the slot's rules alone.
     pub fn candidate_rules(&self, slot: &Slot, candidate: &Candidate) -> ClipRules {
         let mut rules = slot.rules(candidate);
         if let Some(source) = self.sources.get(&candidate.source).filter(|s| s.rig == SourceRig::Humanoid && slot.contacts && slot.foot_lock) {
             rules.foot_lock.clone_from(&source.foot_lock);
+            if let (Some(lock), Some(drop)) = (&mut rules.foot_lock, slot.max_drop_m) {
+                lock.max_drop_m = drop;
+            }
         }
         rules
     }
@@ -601,6 +611,23 @@ mod tests {
         let r = m.references().unwrap();
         let wave = r.iter().find(|x| x.reference == m.slots["life.wave"].candidates[0].reference()).unwrap();
         assert!(wave.rules.foot_lock.is_some());
+    }
+
+    #[test]
+    fn a_slot_asks_for_its_own_body_drop() {
+        let text = r#"(
+          sources: { "g": (license: CC0, page: "", foot_lock: Some((plant_m: 0.04)), files: [(name: "a.bvh", sha256: ""), (name: "b.bvh", sha256: "")]),
+                     "plain": (license: CC0, page: "", files: [(name: "c.bvh", sha256: "")]) },
+          slots: { "stop": (graph: "humanoid", candidates: [(source: "g", file: Some("a.bvh"), clip: "a"), (source: "plain", clip: "c")], max_drop_m: Some(0.06)),
+                   "wave": (graph: "humanoid", candidates: [(source: "g", file: Some("b.bvh"), clip: "b")]) },
+        )"#;
+        let m = SourcesManifest::parse(text).unwrap();
+        let lock = |slot: &str, i: usize| m.candidate_rules(&m.slots[slot], &m.slots[slot].candidates[i]).foot_lock;
+        let source = FootLock { plant_m: 0.04, ..FootLock::default() };
+        assert_eq!(lock("stop", 0), Some(FootLock { max_drop_m: 0.06, ..source.clone() }), "only the drop is the slot's");
+        assert_eq!(lock("stop", 1), None, "no foot lock to lower the body for");
+        assert_eq!(lock("wave", 0), Some(source), "the source's alone");
+        assert_eq!(SourcesManifest::parse(&m.to_ron()).unwrap(), m);
     }
 
     #[test]
