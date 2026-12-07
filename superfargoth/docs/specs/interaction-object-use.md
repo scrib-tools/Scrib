@@ -184,9 +184,13 @@ BG-215/218). Walkers had no hand IK feed at all.
   destination lets go where the hand leaves it and warns `NoPlace`.
 - **Which destination (decided 2026-12-07):** the asker's spot (`LetGo { at }`, the errand's `pick_spot` slot: the
   body upright, its bottom on the spot, at the yaw it is carried with so the wrist need not turn), else where the
-  holder took the prop from (`TakenFrom`, the body's pose at the grab: a known valid pose). **One path:** a
-  `LetGo { at }` runs the class's `put_down` use (`PUT_DOWN_USE`) when the body's graph has its clip; without one the
-  body is set on the same destination at once. Both end in `npc_hold::place_released` setting the exact pose.
+  holder took the prop from (`TakenFrom`, the body's pose at the grab: a known valid pose), else (a prop received
+  through a hand-over, no `TakenFrom`) upright on the first surface below it. **One path:** a `LetGo { at }` runs the
+  class's `put_down` use (`PUT_DOWN_USE`) when the body's graph has its clip; without one the body is set on the same
+  destination at once. Both end in `npc_hold::place_released` setting the exact pose. **One pick-up path** (review
+  2026-12-07): a plain `HoldProp` of a resting prop (an errand's `Pick`) runs the class's `pick_up` use
+  (`PICK_UP_USE`) with its stand pose and reach when the body's graph has its clip, else the carry takes it at once;
+  a prop received through a hand-over is never picked up.
 - **The trunk gives** (`mw_graphs` humanoid graph): a `FullBodyIk` op (`sf_anim::ik::FullBody`, PBIK shape) onto the
   same `hand_l`/`hand_r` targets runs before the arms' two-bone `HandIk`, its effector weights `hand_body_*`; the
   placed feet are pinned. The host raises `hand_body_*` from 0 at `interact.use.body_reach_share` of the arm's length
@@ -202,17 +206,25 @@ BG-215/218). Walkers had no hand IK feed at all.
   by the body (`held_host::reach_body`). The way there is a straight move (`lead_in`'s align at
   `interact.use.align_mps` / `align_turn_dps`, as the chair's `approach`), swept with the body's capsule above its
   step against the static world, terrain and props; it stops where the sweep hits. The use starts once the body is
-  within `interact.use.stand_within_m` (0.05 m) and `interact.use.stand_turn_deg` (10°) of the pose. **Refusal:**
+  within `interact.use.stand_within_m` (0.05 m) and `interact.use.stand_turn_deg` (10°) of the pose. One align per use
+  (review fix 2026-12-07): once aligned the use starts from where the body stands, since a stand pose recomputed
+  from the new feet turns with the approach and, for a target almost under the shoulder, circled it forever. **Refusal:**
   at the nearest free stand pose the target lies farther from the shoulder than `stand_share` of the arm plus
   `interact.use.trunk_reach_m` (0.45 m at body scale 1, scaled with the body: what the full-body IK, feet pinned, was measured to add), or the move is longer than
   `interact.use.stand_max_m` (1 m: farther, the mover walks): the use does not start and `npc_hold::ReachRefused`
-  says why, with the numbers; a pick-up lets the prop rest where it was taken from (and `HoldRefused` ends the
-  errand), a put-down keeps carrying. The arm never straightens toward a target it cannot touch. Sources: approach to
+  says why, with the numbers and what was done instead (removed with the link or by the next ask). **Function
+  before fidelity** (review 2026-12-07; no crouch yet): a refused put-down sets the prop on its destination with no
+  reach (as with no clip: never carried on, never let go from the air); a refused plain hold's pick-up takes it by
+  the carry's attach (as before the reach), unless the grip lies farther than `ai.errand.reach_m` plus the body's
+  reach, where (as for a pick-up asked through `UseHeld`) the prop rests where it was taken from and `HoldRefused`
+  ends the errand. Nothing waits on a refusal. The arm never straightens toward a target it cannot touch. Sources: approach to
   a standoff point with a warp window ending at the grasp, alignment kept through the action [MW][IW] (research note
   02 "A minimal robust recipe" (i) 2); "approach to a target position facing the object", then IK [AIH]; the clip is
-  only "corrected slightly" by IK [PP]. Not built: the errand still paths to the navmesh point nearest the prop and
-  the align covers the last metre (a stand pose off the navmesh is caught only by the capsule sweep); crouching or a
-  bend-down clip for floor-level props (a target below the reach refuses).
+  only "corrected slightly" by IK [PP]. **Errands walk to the stand pose** (`npc_hold::stand_feet`, the pose
+  `stand_for` gives from the walker's feet, when the target is in the body's reach from it): the navmesh point nearest
+  it, the walk stopping `ai.errand.reach_m` short, the align covering the rest; while the link picks the prop up the
+  errand waits for the carry. Not built: a stand pose off the navmesh is caught only by the capsule sweep; crouching
+  or a bend-down clip for floor-level props (a target below the reach refuses and falls back, above).
 
 **Reuse check.** Bevy 0.20: no IK, no grasp (row "Bevy 0.20" above). Ours: the graph's `HandIk` and `FullBodyIk`
 ops and `FullBody` solver already existed (reuse; the humanoid graph lacked the node); the player's grip feed
@@ -230,7 +242,7 @@ upright on a spot (reused as the one place step). Crates: none needed (row "Crat
 | Put-down to a valid pose | "the best way to keep the physics system in a valid state is to only teleport objects to known valid positions" [META3]; reverse-of-pick-up not documented as such (research note "Not found") | the hand carries the prop to a destination (spot or where it was taken from), set exactly there at release | **match** with [META3]; the reach-to-surface is our inference from the pick-up rule |
 | Trunk on a long reach | UE Full Body IK: per-effector strength, Pin to Input root for low-distance reaches where the torso stays [FBIK] | `FullBodyIk` weighted only past `body_reach_share` of the arm; two-bone arm alone below it | **match** (gated instead of a strength alpha) |
 | Two-handed pin | second hand IK to a socket on the prop [PP][META2] | every grip hand pinned to its grip on the prop | **match** |
-| Stand before the reach | approach to a standoff point facing the object, then IK finishes the reach [AIH]; a warp window aligns the root to the interaction's start pose [MW]; keep alignment through the action [IW] | the body aligns onto a stand pose computed from its own scaled arm (straight move, capsule-swept) before the use; out of reach refuses with numbers | **match** for the approach; **gap**: no warp window during the clip (the align ends before it starts), the errand paths to the nearest navmesh point, not the stand pose |
+| Stand before the reach | approach to a standoff point facing the object, then IK finishes the reach [AIH]; a warp window aligns the root to the interaction's start pose [MW]; keep alignment through the action [IW] | the body aligns onto a stand pose computed from its own scaled arm (straight move, capsule-swept) before the use; out of reach refuses with numbers | **match** for the approach; **gap**: no warp window during the clip (the align ends before it starts); no crouch (floor-level targets fall back to no reach) |
 
 **Tests.** `sf_interaction` `grasp_times_and_reach_weights_follow_the_marks`; `sf_interaction_bevy`
 `tests_object_use.rs` (pick-up reaches and takes the cup with no move, also 5 cm short; put-down `Placed` exactly on
@@ -240,7 +252,9 @@ its destination, `NoPlace` without one; both chair hands pinned at weight 1 whil
 on this build's graph and the baked clips: hand on the grip at attach, elbow under 170 deg, cup move and put-down
 error under 2 cm, or a refusal with numbers that leaves the cup where it rested), `the_stand_pose_limits_and_the_trunk_share_are_the_tunables` (`stand_max_m`, `body_reach_share` wired);
 `sf_interaction` `a_stand_pose_puts_the_shoulder_its_share_of_the_arm_from_the_grip`; `mw_exterior_bevy`
-`object_use_lab::tests::the_lab_npc_can_reach_the_cup_from_its_spot`. Those real tests need the clip library
+`object_use_lab::tests::the_lab_npc_can_reach_the_cup_from_its_spot`; `mw_walkers_bevy` `errand_reach_tests` (errands on
+drawn walkers: table to table through both uses within 2 cm of the slot; a floor spot and a floor cup fall back and
+the errand ends; a given cup put down later is set on the floor; no `UseAlign`/`ReachRefused` left). Those real tests need the clip library
 (`BEVYRROWIND_ANIM_SOURCES` in a worktree without `animation packs`; they skip otherwise).
 
 ## Generator side (scrib-motiongen)

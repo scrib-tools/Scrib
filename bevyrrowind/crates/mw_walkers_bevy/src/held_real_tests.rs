@@ -119,8 +119,8 @@ pub(crate) fn hand_and_prop(app: &App, ws: &WorldspaceId, walker: Entity, prop: 
     Some((want, is))
 }
 
-/// The cup held for 1 s by a walker on the game's schedule (`bones_wait_s`: an override of
-/// `interact.use.bones_wait_s`): (app, worldspace, walker, cup).
+/// The cup held by a walker on the game's schedule until its carry runs (or it dropped), then 1 s more
+/// (`bones_wait_s`: an override of `interact.use.bones_wait_s`): (app, worldspace, walker, cup).
 fn hold_cup(asset: &Arc<AnimAsset>, bones_wait_s: Option<f64>) -> (App, WorldspaceId, Entity, Entity) {
     let ws = WorldspaceId::new("held_real");
     let mut app = real_app(&ws);
@@ -135,6 +135,17 @@ fn hold_cup(asset: &Arc<AnimAsset>, bones_wait_s: Option<f64>) -> (App, Worldspa
         app.update();
     }
     app.world_mut().write_message(HoldProp { holder: walker, prop: cup });
+    // A plain hold picks the cup up first (aligns onto its stand pose, plays the class's pick-up: npc_hold "Pick-up"),
+    // then carries it; or it drops.
+    let holds = |app: &App| app.world().get::<Holder>(walker).is_some_and(|h| h.carrier.held().is_some());
+    let mut held = false;
+    for _ in 0..600 {
+        app.update();
+        held |= holds(&app);
+        if running(&app, walker).as_deref() == Some("cup.carry") || (held && !holds(&app)) {
+            break;
+        }
+    }
     // The carry clip attaches at 0; the present blend (`interact.carry.present_blend_s`, 0.2 s) has run out by 1 s.
     for _ in 0..60 {
         app.update();

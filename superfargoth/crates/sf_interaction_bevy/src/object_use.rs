@@ -334,6 +334,9 @@ pub const CARRY_USE: &str = "carry";
 /// The put-down use of `class` (`<class>.put_down`): a host that sets a held prop on a destination runs it with
 /// [`StartUse::place`] ("Reach and place"); a class without one is set there with no reach.
 pub const PUT_DOWN_USE: &str = "put_down";
+/// The pick-up use of `class` (`<class>.pick_up`): a host that takes a resting prop for a carry runs it first, with
+/// its stand pose and reach ("Reach and place"); a class without one, or a body with no clip for it, is carried at once.
+pub const PICK_UP_USE: &str = "pick_up";
 
 /// The marks of a use clip from its cooked events (`sf_anim::Clip::events`: points and windows) and its length.
 #[must_use]

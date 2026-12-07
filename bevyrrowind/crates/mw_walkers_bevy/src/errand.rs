@@ -5,9 +5,13 @@
 //!
 //! - **Ask.** [`StartErrand`] `{ holder, prop, to }` (a script, a test, later `AI32`'s `Errand` directive): one errand
 //!   per walker, refused while it runs one or holds anything. Ends with [`ErrandDone`] `{ result }`.
-//! - **Walks** go through the walker's [`NavCorridor`] to the navmesh point nearest the target (the prop on a table:
-//!   the floor beside it); [`DirectiveDrive`] owns the actor meanwhile, so the wander pauses. In reach
-//!   (`ai.errand.reach_m`, horizontal, feet to target) the walk stops. Carrying, the corridor's speed is the walk speed
+//! - **Walks** go through the walker's [`NavCorridor`] to the navmesh point nearest the target; [`DirectiveDrive`] owns
+//!   the actor meanwhile, so the wander pauses. The target is the stand pose of the use that follows (superfargoth
+//!   `interaction-object-use.md` "Reach and place": where this body reaches the resting prop, or the prop set on its
+//!   spot, with the elbow bent; `npc_hold::stand_feet`) when the body's graph gives its arm and the target is in its
+//!   reach, else the prop or the spot itself (a floor-level prop: no crouch yet). In reach (`ai.errand.reach_m`,
+//!   horizontal, feet to target) the walk stops and the link aligns the rest of the way. While the link picks the prop
+//!   up (aligns, plays the pick-up) the walker stays and the errand waits for the carry use. Carrying, the corridor's speed is the walk speed
 //!   times the held prop's `speed_mul` (interaction-carry.md "Mass and class gates"; restored when the errand ends).
 //! - **Spot.** Chosen once when the carry starts: `pick_spot` around the anchor within `ai.errand.spot_radius_m`
 //!   (the errand's `spot` filter over the indexed `Surface` slots, minus claims, moving props and slots a resting item
@@ -25,12 +29,12 @@
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_math::{EulerRot, Quat, Vec3};
-use sf_ai::errand::{Errand, ErrandGoal, ErrandInput, ErrandResult, ErrandTo, PropState, Recipient};
+use sf_ai::errand::{Errand, ErrandGoal, ErrandInput, ErrandResult, ErrandStage, ErrandTo, PropState, Recipient};
 use sf_ai_bevy::{AiErrandSettings, AiLogicalBody};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::{Spot, SpotAnchor, SpotBlockers, SpotQuery, TagFilter, TagId, UserKey, pick_spot};
-use sf_interaction_bevy::{HeldProp, InteractionClaims, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse};
+use sf_interaction_bevy::{ActiveUse, HeldProp, InteractionClaims, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse, ObjectUseData};
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
 use sf_physics_bevy::sf_physics::BodyId;
@@ -39,7 +43,7 @@ use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
 use crate::directive_drive::DirectiveDrive;
-use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, walker_limits};
+use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, stand_feet, walker_limits};
 use crate::reaction::{Phase, Reaction};
 use crate::slot_use::npc_tags;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -154,6 +158,8 @@ pub(crate) struct ErrandWorld<'w, 's> {
     claims: Option<Res<'w, InteractionClaims>>,
     interact: Option<Res<'w, InteractionSettings>>,
     meshes: Option<Res<'w, NavMeshes>>,
+    animators: Query<'w, 's, &'static sf_anim_bevy::Animator>,
+    uses: Option<Res<'w, ObjectUseData>>,
 }
 
 impl ErrandWorld<'_, '_> {
@@ -173,6 +179,27 @@ impl ErrandWorld<'_, '_> {
             Some(_) => PropState::HeldByOther,
             None => PropState::Loose,
         }
+    }
+
+    /// Where `mover` stands to reach `body` at pose `at` (resting, or set on a spot: [`destination`]) for its held use
+    /// (`npc_hold::stand_feet`: the link aligns the rest of the way); `None`: walk to the target itself.
+    fn stand(&self, mover: &Mover, body: BodyId, at: &WorldTransform) -> Option<Vec3> {
+        let w = self.physics.as_deref()?.worlds.active_world()?;
+        let animator = self.animators.get(mover.animator?).ok()?;
+        stand_feet(w, mover, animator, body, at, &self.interact.as_deref()?.0)
+    }
+
+    /// Where `mover` stands to put the held `body` down on `spot` (module docs, "Walks").
+    fn stand_to_place(&self, mover: &Mover, body: BodyId, spot: &WorldTransform) -> Option<Vec3> {
+        let w = self.physics.as_deref()?.worlds.active_world()?;
+        self.stand(mover, body, &destination(w, body, spot)?)
+    }
+
+    /// Whether the walker's link carries its prop: the class's carry use runs (before that it picks it up: aligns,
+    /// plays the pick-up; module docs, "Walks").
+    fn carrying(&self, held: Option<&HeldProp>, active: Option<&ActiveUse>) -> bool {
+        let Some(uses) = self.uses.as_deref() else { return true };
+        held.and_then(|h| crate::held_host::carry_use(uses.table(), h)).is_some_and(|carry| active.is_some_and(|a| a.use_id == carry))
     }
 
     /// The navmesh point nearest `p` (the floor beside a prop on a table).
@@ -260,7 +287,7 @@ fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, space: &ActorSp
 type ErrandBody<'a> = (
     (Entity, &'a ActorSpace, &'a Mover, &'a mut WalkerErrand, &'a mut DirectiveDrive),
     (Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a Reaction>, Option<&'a HoldRefused>, Option<&'a HeldProp>),
-    (Option<&'a sf_ai_bevy::AiActor>, Has<AiLogicalBody>, Has<Dormant>),
+    (Option<&'a sf_ai_bevy::AiActor>, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActiveUse>),
 );
 
 /// `FixedUpdate`: steps each errand and carries out its goal (module docs).
@@ -280,7 +307,7 @@ pub(crate) fn drive_errands(
 ) {
     let now_s = game_s(clock.as_deref());
     let s = settings.map_or_else(AiErrandSettings::default, |s| *s);
-    for ((entity, space, mover, mut e, mut drive), (mut nav, mut walker, reaction, refused, held), (actor, logical, dormant)) in &mut actors {
+    for ((entity, space, mover, mut e, mut drive), (mut nav, mut walker, reaction, refused, held), (actor, logical, dormant, active)) in &mut actors {
         if logical {
             commands.entity(entity).remove::<WalkerErrand>();
             drive.errand_owns = false;
@@ -293,7 +320,6 @@ pub(crate) fn drive_errands(
         let near = |p: Vec3| (p - feet).with_y(0.0).length() <= s.reach_m;
         let prop = world.prop_pose(e.prop);
         let state = world.prop_state(entity, prop.map(|(b, _)| b));
-        let prop_at = prop.map(|(_, t)| t.pos.to_f64().as_vec3());
         let phase = reaction.map_or(Phase::Routine, Reaction::phase);
         let paused = reaction.is_some_and(Reaction::owns);
         if paused {
@@ -313,6 +339,21 @@ pub(crate) fn drive_errands(
         if state != PropState::Loose {
             e.asked = false;
         }
+        if state == PropState::Held && e.run.stage() == ErrandStage::Fetch && !paused && !world.carrying(held, active) {
+            // The link picks it up (aligns onto the stand pose, plays the pick-up): the walker stays and the errand
+            // waits for the carry (module docs, "Walks").
+            if let Some(n) = nav.as_deref_mut()
+                && e.walk.take().is_some()
+            {
+                clear_corridor_goal(n, queries.as_deref_mut());
+            }
+            drive.errand_owns = true;
+            continue;
+        }
+        // Walk targets: the stand pose of the use that follows (the pick-up, the put-down) when the body has one,
+        // else the prop or the spot itself (module docs, "Walks").
+        let prop_goal = prop.map(|(body, at)| world.stand(mover, body, &at).unwrap_or_else(|| at.pos.to_f64().as_vec3()));
+        let place_goal = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(mover, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
         let key = actor.map_or(UserKey::Actor(sf_ids::ActorKey(0)), |a| UserKey::Actor(a.0));
         let (recipient, recipient_at) = match e.run.to() {
             ErrandTo::Give(r) => world.recipient(space, r, feet, s.reach_m, prop.map(|(b, _)| b)),
@@ -322,8 +363,8 @@ pub(crate) fn drive_errands(
             now_s,
             paused,
             prop: state,
-            at_prop: prop_at.is_some_and(near),
-            at_place: e.spot.is_some_and(|t| near(t.pos.to_f64().as_vec3())),
+            at_prop: prop_goal.is_some_and(near),
+            at_place: place_goal.is_some_and(near),
             recipient,
             walk_failed: nav.as_deref().is_some_and(|n| n.failed.is_some()),
             pick_refused: refused.is_some_and(|r| r.prop == e.prop),
@@ -342,14 +383,14 @@ pub(crate) fn drive_errands(
             e.spot = Some(world.choose_spot(nav, space, key, anchor, &filter, s.spot_radius_m, e.prop));
             e.spot_here = here;
         }
-        let spot_at = e.spot.map(|t| t.pos.to_f64().as_vec3());
+        let spot_at = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(mover, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
         let walk_speed = walker.as_deref().map_or(nav.as_deref().map_or(1.0, |n| n.follower.speed), |w| w.driver.walk_speed);
         let carry_speed = walk_speed * held.map_or(1.0, |h| h.gates.speed_mul);
         let mut owns = !paused;
         match goal {
             ErrandGoal::WalkToProp | ErrandGoal::WalkToPlace | ErrandGoal::WalkToRecipient(_) => {
                 let (target, speed) = match goal {
-                    ErrandGoal::WalkToProp => (prop_at, walk_speed),
+                    ErrandGoal::WalkToProp => (prop_goal, walk_speed),
                     ErrandGoal::WalkToPlace => (spot_at, carry_speed),
                     _ => (recipient_at, carry_speed),
                 };
@@ -394,7 +435,7 @@ pub(crate) fn drive_errands(
             e.released = false;
         }
         drive.errand_owns = owns;
-        if let sf_ai::errand::ErrandStage::Done(result) = e.run.stage() {
+        if let ErrandStage::Done(result) = e.run.stage() {
             info!("errand: {entity:?} {:?} -> {result:?}", e.prop);
             done.write(ErrandDone { holder: entity, prop: e.prop, result });
             commands.entity(entity).remove::<WalkerErrand>();

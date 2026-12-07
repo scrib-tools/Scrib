@@ -317,9 +317,13 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `interact.use.stand_share` of its scaled arm from the target, facing it), sweeps its capsule there and aligns the
   walker (`UseAlign`, `align_uses`, `lead_in`'s straight move); out of reach (`stand_share` of the arm plus
   `interact.use.trunk_reach_m`, scaled) or farther than `interact.use.stand_max_m` refuses with numbers
-  (`ReachRefused`): the pick-up leaves the prop where it rested, the put-down keeps carrying. Today a body standing at
-  a table's edge reaches a 0.80 m top at scale 0.9 and 1.0, a 1.00 m top at 0.9-1.25, and refuses a 0.60 m top
-  (no crouch).
+  (`ReachRefused`, removed with the link or by the next ask). Function before fidelity (no crouch): a refused
+  put-down sets the prop on its destination with no reach; a refused plain hold's pick-up takes it by the carry's
+  attach unless it lies past `ai.errand.reach_m` plus the body's reach; a `UseHeld` pick-up refused leaves it where
+  it rested (`HoldRefused`). A plain `HoldProp` of a resting prop runs the class's `pick_up` when the body has the
+  clip (`PICK_UP_USE`); errands walk to the stand pose (`npc_hold::stand_feet`) and wait while the link picks up; a
+  given prop (no `TakenFrom`) is put down on the surface below it. Today a body standing at a table's edge reaches a
+  0.80 m top at scale 0.9 and 1.0, a 1.00 m top at 0.9-1.25, and refuses a 0.60 m top (no crouch).
 
 - **Furniture promotion (IN6a, 2026-12-03)**: `sf_interaction_bevy/src/furniture.rs` (`physics` feature). The game lists
   each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`

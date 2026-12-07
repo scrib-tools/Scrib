@@ -1998,6 +1998,10 @@ pub(crate) mod held_real_tests;
 mod errand_tests;
 
 #[cfg(test)]
+#[path = "errand_reach_tests.rs"]
+mod errand_reach_tests;
+
+#[cfg(test)]
 #[path = "sight_tests.rs"]
 mod sight_tests;
 

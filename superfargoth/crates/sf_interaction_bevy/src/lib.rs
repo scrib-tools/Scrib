@@ -181,7 +181,7 @@ pub use activate::{
 pub use bash::{BashBlows, BashPending, BashSystems, Bashed, BlowOf, InteractionBashRules, NOISE_BASH, PendingBlow};
 pub use data::{InteractionData, InteractionDataChanged, Resolved, rebuild_interaction_data};
 pub use object_use::{
-    ActiveUse, CARRY_USE, HandPoseMiss, HeldProp, PUT_DOWN_USE, HolderBones, InterruptCause, InterruptUse, ObjectUseChanged, ObjectUseData,
+    ActiveUse, CARRY_USE, HandPoseMiss, HeldProp, PICK_UP_USE, PUT_DOWN_USE, HolderBones, InterruptCause, InterruptUse, ObjectUseChanged, ObjectUseData,
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
