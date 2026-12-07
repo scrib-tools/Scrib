@@ -329,6 +329,64 @@ speed and time-to-contact gating (R1 adopt 4, 8); a `WallAhead` query; back-ledg
 targets for vaults (R7 §5); state-gated probes when a rule asks; the player polled every airborne
 tick. NPC gating (A0, blocked only) stays.
 
+## Turns, starts, stops and pivots: what the wiring needs (2026-12-07, design only, nothing built)
+
+For roadmap row B4, once the owner has chosen clips. The clips, the distance curve (B1), distance-matched playback (B2a) and the stop and
+pivot predictor (B2b) exist; no graph state uses them.
+
+**Facing.** Gameplay yaw stays the mover's and turns at once; the drawn body lags it by a yaw offset, which the turn clip
+pays back along its own cooked root yaw, so the offset is zero when the clip ends. This is Unreal's Lyra pattern: the
+actor follows the controller, a Rotate Root Bone node counter-rotates the mesh by a Root Yaw Offset, accumulated while
+idle, held during a start, blended out when moving [1]. The other way, root motion (`Drive`) turning the capsule, makes
+the animation own gameplay yaw, against our rule that presentation never feeds gameplay. The offset goes in before the foot
+placement op: its lock lets go past a yaw angle (animation.md "Procedural pass and IK") and must see the drawn yaw, not the
+mover's. Angles between the clips' 90 and 180 degrees scale the clip's yaw; how far that can go is for the owner's eye.
+
+**Stops.** The distances differ per mover, so there are two cases:
+- *Path walkers:* the arrival plan stops a 1.5 m/s walk in 0.6 m and 0.9 s (`ArrivalParams`, `path.rs`). A stop entered on the
+  foot-down frame travels 0.4-0.5 m (measured 2026-12-07 on the one-step takes; the 1.13-1.16 m of the `starts1` takes was
+  their recipe's 1 s ramp). Mostly within the 0.75-1.25x playback clamp, if the stop starts on a foot-down.
+- *A player mover with a 0.05 s brake half-life:* 12 cm from 1.6 m/s (`2v/y`). No playback rate turns 0.4 m into that, so
+  no stop clip: the step rule below puts the feet under the body. The alternative, a brake half-life near 0.18 s (0.42 m by
+  the same formula), changes how the game handles: the owner's call.
+Unreal adjusts play rate by distance on starts, stops and landings [1]; its page gives no clamp and no rule for a clip that
+is far too long [2], so both answers above are ours.
+
+**Graph.** New one-shot states: start, stop on the left foot, stop on the right foot, pivot, and turns by angle (a game's idle turn
+states may exist already, but as loops on a turn rate). Plain transitions are enough, with no walk-turn blend node: a
+small change of direction stays in the walk. Missing pieces: a transition condition on a sync marker (`down.<foot>`; `ConditionSpec::Event`
+only sees clip events), fed parameters for stop distance, pivot distance and turn angle, and the walk entered at
+the phase where the start ends. The other design is a motion-matching database that holds loops, pivots and stops
+together [3]; it needs far more clips than we have (animation.md "Motion matching").
+
+**Clip or step rule.** Overgrowth has a stepping rule we can learn from ([4], read 2026-12-07). In its stance, each foot has a planted
+spot and a target. Past 0.1 m apart a foot lifts and travels there, `max(2, 1.5 v + 1)` steps per second, and the other may
+lift only when it lands. Two things in that code matter here: the target moves with the velocity only, so a body that turns on the spot
+never steps, and the foot that leads along the motion lifts first. Recommendation:
+
+| Move | Use |
+|---|---|
+| Turn in place 90 and 180, walk start, path-walker stop, pivot | a clip: hips, shoulders and arms carry the move, a foot rule moves none of them |
+| Turn under about 60 degrees, shuffles and small alignments, the 12 cm player stop | the step rule, with a yaw trigger added; it works from any phase of the walk |
+
+*Sharing the feet:* one owner, `FootPlacement`. Today a lock past its unplant distance or angle is let go, and the foot
+glides to the animated spot over `release` (`LegState::offset`, `sf_anim_graph/src/procedural.rs`). The step rule would be
+another way to let go: the lock travels on a low arc to the animated foot's spot and plants again, one foot at a time. It is on only in idle
+and stance states; a start, stop, turn or pivot clip switches it off and its contact curves decide, as now. The `Lean` op has lateral
+acceleration and ground grade; it needs a forward / back acceleration term to sell a short stop. *Its biggest risk:* feet that step
+under a still trunk look like a puppet's; the pelvis must shift over the standing foot, and only the owner can
+judge that. Try it on one small turn in a test level first.
+
+**Biggest risk of the clips: the pivot.** A mover with capped turn rates (`SpringParams::turn`, the player) swings its velocity round at speed
+and never slows through zero, so `pivot` returns nothing and a pivot clip, which brakes, plants and leaves the other way,
+has no motion to follow. It needs a mover that brakes and reverses past some angle, which is a change of feel. Spring movers (path walkers)
+do pass through zero. So build in this order: turns in place, walker stops, starts, the step rule, then pivots.
+
+Sources (opened 2026-12-07): [1] https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-in-lyra-sample-game-in-unreal-engine ;
+[2] https://dev.epicgames.com/documentation/en-us/unreal-engine/distance-matching-in-unreal-engine ;
+[3] https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine ;
+[4] Overgrowth (Apache-2.0) commit 245fe48, `Data/Scripts/aschar.as` `HandleFootStance` (11746), `HandleAccelTilt` (7921).
+
 ## Industry comparison
 
 J9 (industry-audit.md), 2026-10-12, docs research only (`.sessions/j9m3.md`).
