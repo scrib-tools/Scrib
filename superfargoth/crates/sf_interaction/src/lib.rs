@@ -55,6 +55,7 @@ pub mod noise;
 pub mod npc;
 pub mod object_use;
 pub mod params;
+pub mod performer;
 pub mod prompt;
 pub mod rest;
 pub mod rules;
@@ -135,6 +136,8 @@ mod tests_measure;
 mod tests_noise;
 #[cfg(test)]
 mod tests_object_use;
+#[cfg(test)]
+mod tests_performer;
 #[cfg(test)]
 mod tests_prompt;
 #[cfg(test)]

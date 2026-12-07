@@ -38,14 +38,14 @@
 //!   (or a new React goal) on the way pre-empts the return. When it finishes (or its walk fails) the routine gets the
 //!   actor back: a wander re-chooses from there.
 //!
-//! While a reaction owns the actor ([`Reaction::owns`]) the routines stay off the intent: the
+//! While a reaction owns the actor ([`Part::Reaction`] aborts what runs below it) the routines stay off the intent: the
 //! wander drive pauses (`walkers::drive`), level path actors skip their path step, and
 //! [`apply_reaction_intent`] restores a stand's facing after the corridor's idle reset
 //! ([`ReactionSystems::Apply`], after [`NavSystems::Corridor`]; level drives order after it).
 //!
 //! **Arbitration order** in [`react`] each tick: the search (`Run`: Search), then a search that
 //! ended starts the Return, then React (any phase but Search; it pre-empts Routine and Return), then
-//! the Return steps. The routines only read [`Reaction::owns`].
+//! the Return steps. The routines only read the [`WalkerBody`].
 //!
 //! Off the navmesh (fliers, swimmers, the pathgrid fallback, no resident tile) there is no reaction
 //! (its moves need the corridor): a running one is dropped and the routine keeps the actor.
@@ -54,6 +54,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::prelude::*;
+use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels, Strength};
 use sf_ai::{
     ExecConfig, ExecContext, ExecGait, ExecOutput, FaceTarget, LinkCross, LinkInput, MoveOperatorIds, NavCommand, OperatorExec,
     OperatorKind, OperatorStatus, ReactConfig, ReactGoal, ReactInput, ReactState,
@@ -68,6 +69,7 @@ use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries, NavSystems};
 use sf_world::Location;
 
+use crate::performer::{Part, WalkerBody};
 use crate::search::{SearchMode, SearchWorld, Searcher};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal, nav_move_state};
 
@@ -87,6 +89,9 @@ pub enum ReactionSystems {
     /// [`Reaction::owns`].
     Apply,
 }
+
+/// What a reaction takes of the body: all but the head, which follows what the NPC looks at.
+const REACTING: Ask = Ask { strength: Strength::Abort, needs: Channels::POSE.and(Channels::HANDS).and(Channels::MOUTH), keeps: Channels::NONE };
 
 /// Which layer drives the actor (module docs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,7 +130,7 @@ pub struct ReactionStats {
 
 /// An actor's perception-reaction state (`AI8i`, module docs).
 #[derive(Component, Debug, Default)]
-#[require(Searcher)]
+#[require(Searcher, WalkerBody)]
 pub struct Reaction {
     /// Walk speed of the reaction's moves, m/s (`None`: the wander's, else the corridor's).
     pub walk_speed: Option<f32>,
@@ -155,8 +160,8 @@ impl Reaction {
         Self { walk_speed: Some(walk_speed), ..Self::default() }
     }
 
-    /// Whether a reaction drives the actor (the routines stay off its intent).
-    pub fn owns(&self) -> bool {
+    /// Whether a reaction drives the actor: [`react`] asks the body for [`Part::Reaction`] then.
+    pub(crate) fn owns(&self) -> bool {
         self.phase != Phase::Routine
     }
 
@@ -402,7 +407,7 @@ fn react(
     mut actors: Query<
         (
             (Entity, &Mover, &ActorSpace, Option<&AiActor>),
-            (&mut MoveIntent, &mut NavCorridor, &mut Reaction, &mut Searcher),
+            (&mut MoveIntent, &mut NavCorridor, (&mut Reaction, &mut WalkerBody), &mut Searcher),
             (Option<&mut AiAwareness>, Option<&AiEffectivePerception>, Option<&mut Walker>, Option<&mut Avoider>, Option<&AiCombat>),
         ),
         Without<Dormant>,
@@ -414,7 +419,7 @@ fn react(
     let dt = time.delta_secs().min(0.1);
     for (
         (entity, mover, space, actor),
-        (mut intent, mut nav, mut reaction, mut searcher),
+        (mut intent, mut nav, (mut reaction, mut body), mut searcher),
         (mut awareness, eff, mut walker, avoider, fight),
     ) in &mut actors
     {
@@ -522,6 +527,7 @@ fn react(
                 resume_wander(walker.as_deref_mut(), yaw);
             }
         }
+        body.set(Part::Reaction, reaction.owns().then_some(REACTING));
         let walks = out.as_ref().is_some_and(|o| matches!(o.nav, NavCommand::MoveTo { .. }));
         if let Some(out) = out {
             if let Some(w) = walker.as_deref_mut() {

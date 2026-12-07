@@ -320,15 +320,15 @@ fn fidget_picker(action: &sf_level::Action, index: usize) -> FidgetPicker {
 fn drive(
     time: Res<Time>,
     mut actors: Query<
-        (Entity, &Mover, &mut MoveIntent, &mut ActorScript, Option<&mw_walkers_bevy::reaction::Reaction>),
+        (Entity, &Mover, &mut MoveIntent, &mut ActorScript, Option<&mw_walkers_bevy::performer::WalkerBody>),
         Without<Dormant>,
     >,
     mut animators: Query<&mut Animator>,
     mut impacts: MessageWriter<ImpactOnCharacter>,
 ) {
     let dt = time.delta_secs().min(0.1);
-    for (entity, mover, mut intent, mut script, reaction) in &mut actors {
-        if reaction.is_some_and(mw_walkers_bevy::reaction::Reaction::owns) {
+    for (entity, mover, mut intent, mut script, body) in &mut actors {
+        if body.is_some_and(mw_walkers_bevy::performer::WalkerBody::aborted) {
             continue;
         }
         let script = &mut *script;

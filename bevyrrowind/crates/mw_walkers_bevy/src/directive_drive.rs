@@ -17,7 +17,7 @@
 //!   as `attach` builds it ([`crate::walkers::new_walker`]); a radius of 0 stands, as at spawn.
 //!   The `AI_W` duration is counted once, by the directive's `Limit` (the wander driver keeps no
 //!   timer of its own).
-//! - **`GoTo(location)`** (`AI_T`): the routine pauses (as under [`Reaction::owns`]) and the
+//! - **`GoTo(location)`** (`AI_T`): the routine pauses ([`Part::Walk`] has the pose) and the
 //!   actor walks there with a `MoveTo` operator ([`OpRunner`]) over its [`NavCorridor`]. It is
 //!   done (`finish` through the policy: a repeating one goes to the bottom, the next top takes
 //!   over) when the corridor arrives, or by `OpenMW`'s end condition (`aitravel.cpp`
@@ -91,6 +91,7 @@ use sf_controller::LocomotionIntent;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
+use sf_interaction_bevy::sf_interaction::performer::Channels;
 use sf_nav::{DEFAULT_EXTENT, DoorState, RouteLeg, RouteRules, TraverseTimes};
 use sf_nav_bevy::{NavCorridor, NavDoorStates, NavMeshes, NavQueries, NavWorldGraph};
 use sf_sky_bevy::GameClock;
@@ -103,6 +104,7 @@ use crate::directives::{AiPackageExtras, Renewing};
 use crate::door_openers::{DoorOpeners, Opener};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
+use crate::performer::{Part, WalkerBody, displace};
 use crate::reaction::{OpRunner, Reaction, RunStep};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{
@@ -286,7 +288,7 @@ enum OnArrival {
 /// An actor's directive executor state (module docs). Inserted with the stack's extras when the
 /// stack is seeded (`crate::directives::seed_directives`).
 #[derive(Component, Debug, Default)]
-#[allow(clippy::struct_excessive_bools, reason = "one ownership flag per executor that may drive the actor")]
+#[require(WalkerBody)]
 pub struct DirectiveDrive {
     goto: Option<GoTo>,
     /// Each `StayNear`'s home, by directive id: where the actor stood when it first served.
@@ -295,24 +297,10 @@ pub struct DirectiveDrive {
     stands: bool,
     /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
     unrouted: Option<(DirectiveId, f32)>,
-    /// A `UseNear`'s slot use walks to, holds or leaves its slot (`AI14d`, [`crate::slot_use`]).
-    pub(crate) slot_owns: bool,
-    /// A free-time `Use` walks to its lamp (`AI27e`, [`crate::lamp_round`]).
-    pub(crate) lamp_owns: bool,
-    /// An errand walks, picks, carries or places (`AI31`, [`crate::errand`]).
-    pub(crate) errand_owns: bool,
-    /// An activity runs, or is on its way out ([`crate::activity`]).
-    pub(crate) activity_owns: bool,
     pub stats: DirectiveDriveStats,
 }
 
 impl DirectiveDrive {
-    /// Whether a directive's executor drives the actor (the wander stays paused): a `GoTo`'s walk,
-    /// a `UseNear`'s slot use past its fallback routine, a lamplighter's walk to a lamp, an errand or an activity.
-    pub fn owns(&self) -> bool {
-        self.goto.is_some() || self.slot_owns || self.lamp_owns || self.errand_owns || self.activity_owns
-    }
-
     /// Whether the actor has no directive left: its walker stands where it is (module docs).
     pub fn stands(&self) -> bool {
         self.stands
@@ -422,13 +410,12 @@ pub(crate) fn drive_directives(
             Has<AiLogicalBody>,
         ),
         (
-            Option<&Reaction>,
+            (Option<&Reaction>, &mut WalkerBody),
             Option<&mut Walker>,
             Option<&mut NavCorridor>,
             &mut MoveIntent,
             Option<&mut Avoider>,
             Option<&Character>,
-            Option<&crate::greeting::Greeting>,
         ),
     )>,
 ) {
@@ -446,7 +433,7 @@ pub(crate) fn drive_directives(
     let (views, view_rules) = links.views();
     for (
         ((entity, actor, mover, space, mut drive, mut extras, dormant), logical),
-        (reaction, mut walker, mut nav, mut intent, avoider, character, greeting),
+        ((reaction, mut body), mut walker, mut nav, mut intent, avoider, character),
     ) in &mut actors
     {
         if logical {
@@ -513,16 +500,16 @@ pub(crate) fn drive_directives(
         // A GoTo that stopped being served (finished, cancelled, out-ranked): the routine resumes.
         if drive.goto.as_ref().is_some_and(|g| walkable_goto.as_ref().is_none_or(|(id, _, _)| *id != g.id)) {
             drive.goto = None;
-            if !reaction.is_some_and(Reaction::owns) {
+            if !body.aborts(Part::Walk) {
                 if let Some(n) = nav.as_deref_mut() {
                     clear_corridor_goal(n, queries.as_deref_mut());
                 }
                 resume_wander(walker.as_deref_mut(), yaw);
             }
         }
+        body.set(Part::Walk, walkable_goto.is_some().then(|| displace(Channels::POSE, Channels::NONE)));
         if let Some((id, goal, leg)) = walkable_goto {
             let drive = &mut *drive;
-            let leaving = drive.activity_owns;
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
                 let on_arrival =
@@ -549,10 +536,9 @@ pub(crate) fn drive_directives(
                 // The paused wander's held stand must not overwrite this walk.
                 w.release_held_intent();
             }
-            if leaving || reaction.is_some_and(Reaction::owns) || greeting.is_some_and(crate::greeting::Greeting::holds) {
-                // The reaction drives (MA4c2: or a greeting holds the actor still, or an activity is
-                // on its way out); the walk
-                // restarts from wherever it hands back.
+            if body.taken(Part::Walk).is_some() {
+                // A reaction drives, a greeting holds the actor still or an activity is on its way
+                // out; the walk restarts from wherever it hands back.
                 g.running = false;
                 g.near_s = 0.0;
                 continue;
@@ -589,6 +575,7 @@ pub(crate) fn drive_directives(
                     stack.finish(id, now, &policy, &mut events);
                     follow_renewals(&policy, Some(&mut *drive), extras.as_mut(), stack);
                     drive.goto = None;
+                    body.set(Part::Walk, None);
                     drive.stats.goto_finished += 1;
                     // An empty stack stands here (module docs); otherwise the next top takes over.
                     drive.stands = stack.is_empty();
@@ -606,7 +593,7 @@ pub(crate) fn drive_directives(
             continue;
         }
         if let Some((id, kind)) = &serving {
-            let owned = reaction.is_some_and(Reaction::owns);
+            let owned = body.aborts(Part::Walk);
             let home = if kind.stay_near().is_some() {
                 drive.home_at_first_serve(*id, pos, owned)
             } else {

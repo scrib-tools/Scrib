@@ -505,7 +505,7 @@ mod game {
         }
         assert!(last < planar(to.pos, goal) - 1.0, "it never walked on ({last} m left)");
         assert_eq!(status(&app, 5, ids[0]), DirectiveStatus::Serving);
-        assert!(app.world().get::<DirectiveDrive>(e).unwrap().owns(), "the GoTo walks it");
+        assert!(app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the GoTo walks it");
     }
 
     /// Caps 0: an awake walker the allocator puts at tier 0 enters the store; its `GoTo` ends once,

@@ -104,7 +104,7 @@ fn a_go_to_walks_to_its_point_finishes_then_the_wander_resumes_around_it() {
             break;
         }
         assert_eq!(stack(&app, 1).status(go_to), DirectiveStatus::Serving);
-        assert!(world.get::<DirectiveDrive>(e).unwrap().owns(), "tick {tick}: the go_to does not own the actor");
+        assert!(world.get::<crate::performer::WalkerBody>(e).unwrap().moved(), "tick {tick}: the go_to does not own the actor");
         let walker = world.get::<Walker>(e).unwrap();
         assert_eq!(walker.driver.arrival_count(), 0, "tick {tick}: the wander ran during the go_to");
     }
@@ -115,7 +115,7 @@ fn a_go_to_walks_to_its_point_finishes_then_the_wander_resumes_around_it() {
     assert_eq!(s.len(), 1, "the finished go_to left the stack");
     assert_eq!(s.status(stay), DirectiveStatus::Serving, "the wander is the next top");
     let drive = app.world().get::<DirectiveDrive>(e).unwrap();
-    assert!(!drive.owns());
+    assert!(!app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved());
     assert_eq!((drive.stats.goto_started, drive.stats.goto_finished, drive.stats.goto_failed_walks), (1, 1, 0));
 
     // The wander's home is where it first served: the arrival point.
@@ -149,7 +149,7 @@ fn a_record_wander_alone_runs_unchanged() {
     for tick in 0..(60 * HZ) {
         app.update();
         let world = app.world();
-        assert!(!world.get::<DirectiveDrive>(e).unwrap().owns(), "tick {tick}: the wander was paused");
+        assert!(!world.get::<crate::performer::WalkerBody>(e).unwrap().moved(), "tick {tick}: the wander was paused");
         farthest = farthest.max(planar(world.get::<Mover>(e).unwrap().loco.position, home()));
     }
     assert_eq!(stack(&app, 1).status(ids[0]), DirectiveStatus::Serving);
@@ -396,6 +396,6 @@ fn an_investigation_walks_to_its_place_and_stands_there() {
     assert_eq!(stack(&app, 1).status(look), DirectiveStatus::Serving, "arriving does not finish an investigation");
     let drive = app.world().get::<DirectiveDrive>(e).unwrap();
     assert_eq!((drive.stats.goto_started, drive.stats.goto_finished), (1, 0));
-    assert!(drive.owns(), "the investigation owns the actor");
+    assert!(app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the investigation owns the actor");
     assert_eq!(app.world().get::<Walker>(e).unwrap().driver.arrival_count(), 0, "the wander stayed paused");
 }

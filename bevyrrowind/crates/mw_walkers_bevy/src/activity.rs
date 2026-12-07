@@ -40,6 +40,7 @@ use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::activity::{Activity, Ask, Event, Outcome, Role, Runner, Seen, Stop};
 use sf_interaction_bevy::sf_interaction::npc::{PickQuery, pick_slot};
+use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channels, Strength};
 use sf_interaction_bevy::sf_interaction::{InteractParams, SlotRef, SlotUser, TagFilter, TagId, UserKey};
 use sf_interaction_bevy::{
     ActiveUse, HeldProp, InteractionDefs, InteractionFrames, InteractionSettings, InterruptCause, InterruptUse,
@@ -53,10 +54,9 @@ use sf_sky_bevy::GameClock;
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::errand::{ErrandWorld, WalkerErrand, walk};
-use crate::greeting::Greeting;
 use crate::lead_in::wrap;
 use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseAlign, UseHeld, playable};
-use crate::reaction::Reaction;
+use crate::performer::{Part, WalkerBody, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -604,11 +604,14 @@ fn progress(work: &mut Work, off: f32, least: f32) -> Event {
     }
 }
 
+/// What a running activity has of the body: the pose and the hands, for its length.
+const RUNNING: BodyAsk = displace(Channels::POSE.and(Channels::HANDS), Channels::HANDS);
+
 type ActivityBody<'a> = (
     (Entity, &'a AiActor, &'a ActorSpace, &'a Mover, &'a mut DirectiveDrive, Option<&'a mut AiPackageExtras>),
     (Option<&'a mut WalkerActivity>, Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a WalkerSlotUse>),
     (Option<&'a HeldProp>, Option<&'a Holder>, Option<&'a ActiveUse>, Has<PendingHold>, Option<&'a HoldRefused>, Option<&'a TakenFrom>),
-    (Option<&'a Reaction>, Option<&'a Greeting>, Has<AiLogicalBody>, Has<Dormant>, Option<&'a mut ActivitySearch>),
+    (&'a mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>, Option<&'a mut ActivitySearch>),
 );
 
 /// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, steps and ends the activities
@@ -641,7 +644,7 @@ pub(crate) fn drive_activities(
         (entity, actor, space, mover, mut drive, mut extras),
         (w, mut nav, mut walker, slot_use),
         (held, holder, active, pending_hold, refused, taken),
-        (reaction, greeting, logical, dormant, search),
+        (mut parts, logical, dormant, search),
     ) in &mut actors
     {
         let key = UserKey::Actor(actor.0);
@@ -659,12 +662,12 @@ pub(crate) fn drive_activities(
             pending_hold,
             refused,
             taken,
-            greets: greeting.is_some_and(Greeting::holds),
-            reacts: reaction.is_some_and(Reaction::owns),
+            greets: parts.taken(Part::Activity) == Some(Strength::Borrow),
+            reacts: parts.aborts(Part::Activity),
         };
         let stack = store.get(actor.0);
         let Some(mut w) = w else {
-            drive.activity_owns = false;
+            parts.set(Part::Activity, None);
             let serving = stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
                 DirectiveKind::Custom(id) => Some((d.id, d.spec.source, activities.get(id)?.clone())),
                 _ => None,
@@ -686,12 +689,12 @@ pub(crate) fn drive_activities(
                 }
                 s.since = 0.0;
             }
-            if !body.out_of_slots() || errands.contains(entity) || (active.is_some() && !body.holds) {
+            if !body.out_of_slots() || parts.below(Part::Activity, Channels::HANDS) {
                 // What it did before is on its way out.
                 if let Some(w) = walker.as_deref_mut() {
                     w.release_held_intent();
                 }
-                drive.activity_owns = true;
+                parts.set(Part::Activity, Some(displace(Channels::POSE, Channels::NONE)));
                 continue;
             }
             let name = activity.id.as_str().to_owned();
@@ -702,7 +705,7 @@ pub(crate) fn drive_activities(
                     if let Some(w) = walker.as_deref_mut() {
                         w.release_held_intent();
                     }
-                    drive.activity_owns = true;
+                    parts.set(Part::Activity, Some(RUNNING));
                     reserved.extend(filled.iter().copied());
                     commands.entity(entity).remove::<ActivitySearch>().insert(WalkerActivity {
                         directive: id,
@@ -739,7 +742,7 @@ pub(crate) fn drive_activities(
             continue;
         }
         let w = &mut *w;
-        drive.activity_owns = true;
+        parts.set(Part::Activity, Some(RUNNING));
         if let Some(walker) = walker.as_deref_mut() {
             walker.release_held_intent();
         }
@@ -809,7 +812,7 @@ pub(crate) fn drive_activities(
         if let Some(walker) = walker.as_deref_mut() {
             walker.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
         }
-        drive.activity_owns = false;
+        parts.set(Part::Activity, None);
         commands.entity(entity).remove::<WalkerActivity>();
         if *outcome != Outcome::Preempted
             && let Some(stack) = store.get_mut(actor.0)

@@ -279,7 +279,7 @@ policy). The stage returns to `Fetch` on a dropped prop (owner kept). Never stow
   use; no path to the spot places it at the feet). Tunables `sf_ai_bevy::errand` (`AiErrandSettings`; `ai.errand.reach_m`
   m 0.3-3 (0.9), Guess, added: pick, place and hand-over reach). Walker host `mw_walkers_bevy::errand`: `StartErrand {
   holder, prop, to: Place { at, placement, spot } | Give(Entity) }` -> `ErrandDone`; walks through the corridor to the
-  navmesh point nearest the target (`DirectiveDrive::owns` pauses the wander), carry speed = walk x `speed_mul`, spot
+  navmesh point nearest the target (`Part::Errand` has the pose: the wander pauses), carry speed = walk x `speed_mul`, spot
   by `pick_spot` once the carry starts, `LetGo { at }` sets the prop upright on it (bottom from its body bounds).
   Tier 0 runs no errand yet (demotion drops it; AI32 steps it as events).
 

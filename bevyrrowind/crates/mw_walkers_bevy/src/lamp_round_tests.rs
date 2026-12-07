@@ -36,7 +36,6 @@ use sf_world_bevy::ActiveWorldspace;
 
 use super::directive_drive_tests::{HZ, spawn, stack};
 use super::drive_tests::{app_with, home, nav_ws};
-use crate::directive_drive::DirectiveDrive;
 use crate::lamp_round::{GameLamps, LampRoundStats, LampSettings};
 
 const KEY: u128 = 1;
@@ -231,8 +230,7 @@ fn the_lamplighter_walks_the_round_lights_the_lamps_out_and_finishes_each_use() 
     assert_round_done(&app, &round, Some(UserKey::Actor(ActorKey(KEY))));
     assert_eq!(relit_from.len(), 2);
     assert!(relit_from.iter().all(|m| *m <= 0.6), "relit standing at each lamp: {relit_from:?} m");
-    let drive = app.world().get::<DirectiveDrive>(e).unwrap();
-    assert!(!drive.owns(), "the wander takes the actor back");
+    assert!(!app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the wander takes the actor back");
 }
 
 #[test]

@@ -204,7 +204,7 @@ this actor's base only, not the record as OpenMW's `setBaseAISetting` does; a ne
 
 As built (MA2d2, 2026-11-26): `mw_walkers_bevy/src/directive_drive.rs` `drive_directives` (FixedUpdate, after
 `ReactionSystems::React`, before `walkers::drive` and `NavSystems::Corridor`): `advance(now, &MorrowindPolicy)` on
-`GameClock`, then the serving directive. `walkers::drive` skips while `reaction.owns() || DirectiveDrive::owns()`;
+`GameClock`, then the serving directive. `walkers::drive` skips while any part has the pose (`WalkerBody::moved`);
 a reaction keeps priority (the stack still advances; a GoTo restarts from where the reaction left the actor).
 StayNear copies home/radius/idles into the walker planner only when they differ (record-seeded wander untouched).
 GoTo walks an `OpRunner` `MoveTo` over the corridor and finishes on arrival or on OpenMW's end rule (planar distance
@@ -686,7 +686,7 @@ As built (AI8i, 2026-11-25): `mw_walkers_bevy/src/reaction.rs`: perception react
 `react` (before `NavSystems::Corridor`) runs for every ground actor with a `NavCorridor` + `Reaction` (wanderers, AI_W
 distance-0 NPCs, scripted level actors): Searching pre-empts the routine and records an anchor (pose + yaw at
 pre-emption), runs the search, then walks back to the anchor and turns to its yaw, then hands back; a new Searching
-episode can pre-empt the return. Routines read `Reaction::owns` (wander and level scripts pause);
+episode can pre-empt the return. Routines read the `WalkerBody` (wander and level scripts pause);
 `apply_reaction_intent` keeps a standing reaction's facing; level path drives run after the corridor. Off the navmesh:
 no reaction. `ReactionStats` preempted / returns / returned / return_failed.
 

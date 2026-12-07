@@ -23,7 +23,7 @@
 //! - **Pose.** Enter: the feet move from the approach point onto the slot frame over the enter
 //!   clip (else `ai.slots.pose_blend_s`, the `PoseBlend` fallback), facing the slot; then the loop
 //!   (`LOOP_FOREVER`, restarted if a clip without a loop range ends). While posed the mover is
-//!   pinned there (no walk, no avoidance steering) and [`DirectiveDrive`] owns the actor, so the
+//!   pinned there (no walk, no avoidance steering) and [`BodyPart::Slot`] has the pose, so the
 //!   wander stays paused; the NPC keeps its senses (not `Held`: that would make it `Dormant`).
 //!   Exit: the exit clip (none when pre-empted), then the feet move to the exit entrance (the
 //!   entry side first, `pick_exit`), and the claim is released.
@@ -63,6 +63,7 @@ use sf_controller::{LocomotionIntent, PathFollower, PathMode, PathNode};
 use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::npc::{PickOp, PickQuery, pick_slot};
+use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{
     Entrance, Frame, Granted, Hold, Op, Request, Side, SlotDef, SlotRef, SlotTerms, SlotUser, TagFilter, TagId, UserKey,
     pick_entrance, pick_exit, to_local,
@@ -79,9 +80,8 @@ use sf_records::RecordId;
 use sf_world::{Location, PlacementId};
 
 use crate::activity::WalkerActivity;
-use crate::directive_drive::DirectiveDrive;
 use crate::lead_in::{Lead, LeadIns, LeadPlan};
-use crate::reaction::Reaction;
+use crate::performer::{Part as BodyPart, WalkerBody, displace};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// The user tag of every NPC slot user: the slots' `users` filters (Morrowind's swing doors) test
@@ -257,6 +257,12 @@ impl WalkerSlotUse {
     /// Whether the slot has the body: from its lead-in (a chair pulled out) through the pose to the way out.
     pub(crate) fn has_body(&self) -> bool {
         matches!(self.state.phase(), SlotPhase::Entering(_) | SlotPhase::Using(_) | SlotPhase::Exiting { .. })
+    }
+
+    /// What it has of the body: nothing while it looks for a slot; from its walk there the pose, kept once the slot has it.
+    pub(crate) fn ask(&self) -> Option<Ask> {
+        let walks = matches!(self.state.phase(), SlotPhase::Approaching(_));
+        (walks || self.has_body()).then(|| displace(Channels::POSE, Channels::POSE.when(self.has_body())))
     }
 
     /// The intent of its walk round the piece, restored after the corridor's idle reset.
@@ -631,8 +637,8 @@ pub(crate) fn drive_slot_uses(
     mut out: MessageWriter<ClaimRequest>,
     mut commands: Commands,
     mut actors: Query<(
-        (Entity, &AiActor, &ActorSpace, &mut Mover, &mut MoveIntent, &mut DirectiveDrive),
-        (Option<&mut NavCorridor>, Option<&mut WalkerSlotUse>, Option<&InteractionUser>, Option<&mut Walker>, Option<&Reaction>),
+        (Entity, &AiActor, &ActorSpace, &mut Mover, &mut MoveIntent),
+        (Option<&mut NavCorridor>, Option<&mut WalkerSlotUse>, Option<&InteractionUser>, Option<&mut Walker>, &WalkerBody),
         (Has<AiLogicalBody>, Has<Dormant>, Option<&mut AiAwareness>, Option<&WalkerActivity>),
     )>,
     mut animators: Query<&mut Animator>,
@@ -651,7 +657,7 @@ pub(crate) fn drive_slot_uses(
     let (params, dt) = (&interact.0, time.delta_secs());
     let answers = claim_answers(&mut answered);
     let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref() };
-    for ((entity, actor, space, mut mover, mut intent, mut drive), (mut nav, use_, user, mut walker, reaction), (logical, dormant, mut awareness, activity)) in
+    for ((entity, actor, space, mut mover, mut intent), (mut nav, use_, user, mut walker, body), (logical, dormant, mut awareness, activity)) in
         &mut actors
     {
         let key = UserKey::Actor(actor.0);
@@ -660,7 +666,6 @@ pub(crate) fn drive_slot_uses(
             if use_.is_some() {
                 commands.entity(entity).remove::<WalkerSlotUse>();
             }
-            drive.slot_owns = false;
             continue;
         }
         if dormant {
@@ -675,9 +680,8 @@ pub(crate) fn drive_slot_uses(
                 _ => None,
             }),
         };
-        let owned = reaction.is_some_and(Reaction::owns);
+        let owned = body.aborts(BodyPart::Slot);
         let Some(mut u) = use_ else {
-            drive.slot_owns = false;
             if let Some((id, _, source)) = &serving
                 && !owned
             {
@@ -774,13 +778,11 @@ pub(crate) fn drive_slot_uses(
         let mut anim = animator.and_then(|a| animators.get_mut(a).ok());
         match outs.goal {
             SlotGoal::Routine => {
-                drive.slot_owns = false;
                 u.entry = None;
                 u.renewed_at = None;
                 u.approach = None;
             }
             SlotGoal::Approach(slot) => {
-                drive.slot_owns = true;
                 if let Some(w) = walker.as_deref_mut() {
                     w.release_held_intent();
                 }
@@ -819,7 +821,6 @@ pub(crate) fn drive_slot_uses(
                 }
             }
             SlotGoal::Enter(slot) => {
-                drive.slot_owns = true;
                 if u.walk.is_none()
                     && let Some(n) = nav.as_deref_mut()
                 {
@@ -943,7 +944,6 @@ pub(crate) fn drive_slot_uses(
                 }
             }
             SlotGoal::Hold(_) => {
-                drive.slot_owns = true;
                 if let Some(pose) = u.pose.as_ref() {
                     pin(&mut mover, &mut intent, pose.frame.translation, yaw_of(pose.frame.rotation));
                     pose.sit(anim.as_deref_mut(), slots.seat_hips_m, mover.body_scale.y, 1.0);
@@ -955,7 +955,6 @@ pub(crate) fn drive_slot_uses(
                 }
             }
             SlotGoal::Exit { slot, urgent } => {
-                drive.slot_owns = true;
                 // Getting up wakes a sleeper (a no-op after its first exit tick).
                 u.wake(awareness.as_deref_mut(), tick);
                 if urgent {
@@ -1070,7 +1069,6 @@ pub(crate) fn drive_slot_uses(
                 }
             }
             SlotGoal::None => {
-                drive.slot_owns = false;
                 // Ended on its way there: it stops where it is.
                 u.stop_walk(nav.as_deref_mut(), queries.as_deref_mut());
                 commands.entity(entity).remove::<WalkerSlotUse>();
@@ -1088,13 +1086,16 @@ pub(crate) fn drive_slot_uses(
 pub(crate) fn release_on_remove(
     removed: On<Remove<WalkerSlotUse>>,
     mut commands: Commands,
-    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&ActiveUse>, Has<AiLogicalBody>)>,
+    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&ActiveUse>, Option<&mut WalkerBody>, Has<AiLogicalBody>)>,
     mut animators: Query<&mut Animator>,
     (percept, slots): (Option<Res<AiPerceptClock>>, Option<Res<AiSlotSettings>>),
     messages: Option<ResMut<Messages<ClaimRequest>>>,
     stops: Option<ResMut<Messages<StopUse>>>,
 ) {
-    let Ok((mut u, awareness, active, logical)) = uses.get_mut(removed.entity) else { return };
+    let Ok((mut u, awareness, active, body, logical)) = uses.get_mut(removed.entity) else { return };
+    if let Some(mut body) = body {
+        body.set(BodyPart::Slot, None);
+    }
     if let Some(mut a) = u.animator.and_then(|e| animators.get_mut(e).ok()) {
         a.drive.body_lift = 0.0;
         if logical {

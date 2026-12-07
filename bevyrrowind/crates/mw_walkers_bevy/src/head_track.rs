@@ -65,6 +65,7 @@ use sf_controller::CharacterFrame;
 use sf_controller_bevy::{ControllerSystems, Dormant, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::object_use::PropMotion;
+use sf_interaction_bevy::sf_interaction::performer::Channel;
 use sf_interaction_bevy::{ActiveUse, CARRY_USE, ObjectUseData, UseProp};
 use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
@@ -73,6 +74,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 
 use crate::held_host::UseSpace;
 use crate::light_inputs::LightRecords;
+use crate::performer::{Part, WalkerBody};
 use crate::physics::{Dead, KnockedDown};
 use crate::walkers::ActorSpace;
 
@@ -225,10 +227,10 @@ pub fn head_target(npc: &Tracker, target: &HeadCandidate, head: WorldPos, scale:
 
 /// Where a running use puts the head (character space, unscaled), before any glance or tracked player: on the piece it
 /// moves (a chair); `Some(None)`: where its clip has it, for a prop in the hand (the clip looks at it; the look bends
-/// the chest too, so here it would pull the hand off its clip). `None` for a plain carry, and while it `greets` (it
-/// looks at who it greets): the head is free.
+/// the chest too, so here it would pull the hand off its clip). Asked while the
+/// hands have the head ([`Part::Hands`]: no plain carry, and no piece while it greets).
 #[allow(clippy::option_option, reason = "free, left to the clip, or on a place")]
-fn use_gaze(active: &ActiveUse, space: &UseSpace, prop: &UseProp, data: &ObjectUseData, mover: &Mover, greets: bool) -> Option<Option<Vec3>> {
+fn use_gaze(active: &ActiveUse, space: &UseSpace, prop: &UseProp, data: &ObjectUseData, mover: &Mover) -> Option<Option<Vec3>> {
     let u = data.get(&active.use_id)?;
     if u.name() == CARRY_USE {
         return None;
@@ -236,7 +238,7 @@ fn use_gaze(active: &ActiveUse, space: &UseSpace, prop: &UseProp, data: &ObjectU
     if matches!(u.prop_motion, PropMotion::FollowHand) {
         return Some(None);
     }
-    (!greets).then(|| Some(to_character_space(&mover.drawn_frame(), mover.body_scale, space.to_world(&prop.world).pos)))
+    Some(Some(to_character_space(&mover.drawn_frame(), mover.body_scale, space.to_world(&prop.world).pos)))
 }
 
 /// What an awake, standing NPC looks at: its glance's place while it lasts, else the tracked
@@ -280,6 +282,7 @@ pub fn add(app: &mut App, db: &Arc<RecordDb>) {
     let _chameleon = app
         .add_tunable(&CHAMELEON_HIDES)
         .bind_resource(|s: &mut HeadTrackSettings, v| s.rules.chameleon_hides = v);
+    crate::performer::add(app);
     app.add_systems(PostUpdate, track_heads.in_set(AnimSystems::Probe).after(ControllerSystems::Feed));
 }
 
@@ -328,7 +331,7 @@ struct PlayerHead {
 
 /// Sets every awake NPC's look target (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
-fn track_heads(
+pub(crate) fn track_heads(
     time: Res<Time>,
     settings: Res<HeadTrackSettings>,
     clock: Option<Res<AiPerceptClock>>,
@@ -340,11 +343,11 @@ fn track_heads(
     players: Query<(&ActionBody, &Transform, &Perceivable, Has<Dead>), With<PlayerBody>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     npcs: Query<(Entity, &Mover, Option<&AiAwareness>, Option<&ActorSpace>, Has<KnockedDown>, Has<Dormant>), With<AiActor>>,
-    (uses, props, data, greetings): (
+    (uses, props, data, bodies): (
         Query<(&ActiveUse, &UseSpace)>,
         Query<&UseProp>,
         Option<Res<ObjectUseData>>,
-        Query<&crate::greeting::Greeting>,
+        Query<&WalkerBody>,
     ),
     mut animators: Query<&mut Animator>,
 ) {
@@ -404,8 +407,9 @@ fn track_heads(
         let want = if settings.on && !dormant && !knocked_down {
             let glance = glances.as_deref().and_then(|g| g.at(entity));
             let player_head = player.as_ref().filter(|_| state.tracking.contains(&entity)).map(|p| p.head);
-            let busy = uses.get(entity).ok().zip(data.as_deref()).and_then(|((active, space), data)| {
-                use_gaze(active, space, props.get(active.prop).ok()?, data, mover, greetings.get(entity).is_ok_and(crate::greeting::Greeting::in_progress))
+            let hands = bodies.get(entity).is_ok_and(|b| b.driver(Channel::Gaze) == Some(Part::Hands));
+            let busy = uses.get(entity).ok().filter(|_| hands).zip(data.as_deref()).and_then(|((active, space), data)| {
+                use_gaze(active, space, props.get(active.prop).ok()?, data, mover)
             });
             busy.unwrap_or_else(|| look_at(glance, player_head).map(|at| to_character_space(&mover.drawn_frame(), mover.body_scale, at)))
         } else {

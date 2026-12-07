@@ -315,8 +315,8 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
 **As built AI27e (2026-11-29):**
 - `mw_walkers_bevy/src/lamp_round.rs`: `GameLamps` (the `LampEnv` of the edges and tier 0's `Use` placements: a
   registered `Lights` entry at its object's origin in the active worldspace, out when unlit; replaces `NoLamps` in
-  `apply_ambient`); `drive_lamp_uses` (tiers 1-2, after `drive_directives`, `DirectiveDrive::lamp_owns` pauses the
-  wander): an `Ambient` `Use` walks to the navmesh point nearest the foot, there sends a slotless `VERB_RELIGHT` as its
+  `apply_ambient`); `drive_lamp_uses` (tiers 1-2, after `drive_directives`, `Part::Lamp` has the pose, so the
+  wander pauses): an `Ambient` `Use` walks to the navmesh point nearest the foot, there sends a slotless `VERB_RELIGHT` as its
   `InteractionUser` (`priority_ambient`) and finishes; unknown lamp, no navmesh point or a failed path finish with none.
 - Tier 0: `LogicalEnv::use_arrived` (sf_ai, default false; forwarded by `ScheduledEnv`, `AmbientEnv`, `StoreEnv`) finishes
   the use at its arrival minute inside the step; `WorldGraphEnv::with_use_arrived` + `TierZeroRelights` send the relights

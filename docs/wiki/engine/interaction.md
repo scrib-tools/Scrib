@@ -361,8 +361,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   scheduled by `walkers.rs:510` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
   (`find_roles`, `:831`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
   routine goes on, then the directive is cancelled), the runner's asks go through the slot use (`slot_use.rs:145` `ActivitySlot`), the held link (`HoldProp`,
-  `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs:470` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
-  errands wait (`DirectiveDrive::activity_owns`).
+  `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
+  errands wait (it has the pose and keeps the hands: next section).
 - **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in); on its way to a chair or a cup it just stops. A
   directive above it, a reaction, tier 0 or a despawn: let go and leave at once, chair left out; its directive stays and starts afresh
   later. Nothing held or claimed after any (`activity_tests.rs`). Outcome: `ActivityOver` and a log line.
@@ -370,6 +370,20 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `body_lost.rs:77` end the activity and the slot use (a plain `UseNear` sitter's too) in that tick and empty the hands; a fighter
   starts beside the slot it sat on (`WalkerSlotUse::beside`).
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
+
+### The performer (who has an NPC's body)
+
+- **One component**, `WalkerBody` (`mw_walkers_bevy/src/performer.rs`) over the Bevy-free `Performer`
+  (`sf_interaction/src/performer.rs`): per `Part` an `Ask` of channels (`pose`, `hand_l`, `hand_r`, `mouth`, `gaze`), what it keeps
+  from being lent, and a strength (`Borrow`, `Displace`, `Abort`). The table of parts and asks is in the spec
+  (`interaction-activities.md` "The performer").
+- **Who asks:** each host sets its part when it steps (`reaction.rs`, `greeting.rs`, `directive_drive.rs`, `activity.rs`, `lamp_round.rs`,
+  `errand.rs`); `ask_slots` right after the slot uses; `ask_hands` from the running object use and the held prop, before the greeting
+  decides and again before the heads are turned.
+- **Who reads:** the wander (`moved()`), a `GoTo` and the lamp round (`taken()`), slot use, errand, door pass and level paths
+  (`aborts()` / `aborted()`), the greeting (`lends(POSE)`: else voice and head only), a new errand (`lends(HANDS)`), the head
+  (`driver(Gaze)`).
+- **A new thing that moves an NPC** gets a `Part` in its place in the order and sets its ask; it adds no flag and no check of another host.
 
 ## Bevy features used
 

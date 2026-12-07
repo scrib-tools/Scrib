@@ -23,6 +23,7 @@ use crate::activity::{ActivityOver, WalkerActivity};
 use crate::errand::WalkerErrand;
 use crate::held_host::{HeldDrawn, HeldHost};
 use crate::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
+use crate::performer::{Part, WalkerBody};
 use crate::slot_use::WalkerSlotUse;
 use crate::walkers::{Walker, clear_corridor_goal};
 
@@ -32,6 +33,7 @@ type Uses = (
     Option<&'static WalkerSlotUse>,
     Option<&'static mut NavCorridor>,
     Option<&'static Walker>,
+    Option<&'static mut WalkerBody>,
     (Has<WalkerErrand>, Has<Holder>, Has<AiLogicalBody>),
 );
 
@@ -45,7 +47,7 @@ pub(crate) struct Lost<'w, 's> {
 
 impl Lost<'_, '_> {
     fn end(&mut self, body: Entity, why: &str) {
-        let Ok((activity, slot, nav, walker, (errand, holder, logical))) = self.bodies.get_mut(body) else { return };
+        let Ok((activity, slot, nav, walker, parts, (errand, holder, logical))) = self.bodies.get_mut(body) else { return };
         if logical {
             // Tier 0 ends them itself.
             return;
@@ -65,6 +67,9 @@ impl Lost<'_, '_> {
             info!("activity: {body} {} is over: pre-empted ({why})", id.as_str());
             self.over.write(ActivityOver { actor: body, directive: a.directive(), activity: id, result: Ok(Outcome::Preempted) });
             e.try_remove::<WalkerActivity>();
+            if let Some(mut parts) = parts {
+                parts.set(Part::Activity, None);
+            }
         }
         if slot.is_some() {
             info!("slot use: {body} is over ({why})");

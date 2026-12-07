@@ -48,6 +48,7 @@ pub mod light_inputs;
 pub mod logical;
 pub mod nav;
 pub mod noise_emitters;
+pub mod performer;
 pub mod physics;
 pub mod poses;
 pub mod reaction;
