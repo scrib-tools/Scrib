@@ -46,7 +46,7 @@
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_camera::visibility::{InheritedVisibility, NoFrustumCulling, RenderLayers, VisibilitySystems};
 use bevy_camera::{Camera, Camera3d, RenderTarget};
-use bevy_ecs::entity::EntityHashMap;
+use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_light::{NotShadowCaster, PointLight, PointLightShadowMap};
 use bevy_mesh::Mesh3d;
@@ -602,6 +602,41 @@ pub struct PointShadowBudgetStats {
     pub edge_faded: u32,
 }
 
+/// The lights that were just lit (BG-228): shown now, hidden last frame (a relit candle, a light
+/// that streamed in). Such a light comes on with its shadow once its map is drawn; the timed fade
+/// only hides a shadow popping onto a light already shining.
+#[derive(Default)]
+pub(crate) struct JustLit {
+    hidden: EntityHashSet,
+    /// Seconds each may still skip the fade: one that waited longer has been seen without its
+    /// shadow and fades in like any other.
+    left: EntityHashMap<f32>,
+}
+
+impl JustLit {
+    /// This frame's lights as `(light, shown)`.
+    fn update(&mut self, lights: impl Iterator<Item = (Entity, bool)>, dt: f32, window: f32) {
+        self.left.retain(|_, left| {
+            *left -= dt;
+            *left > 0.0
+        });
+        let was_hidden = std::mem::take(&mut self.hidden);
+        for (entity, shown) in lights {
+            if !shown {
+                self.hidden.insert(entity);
+                self.left.remove(&entity);
+            } else if was_hidden.contains(&entity) {
+                self.left.insert(entity, window);
+            }
+        }
+    }
+
+    /// The fade of `entity`'s shadow rising from `fade` by `step` towards `target`, its map drawn.
+    fn rise(&self, entity: Entity, fade: f32, step: f32, target: f32) -> f32 {
+        if self.left.contains_key(&entity) { target } else { (fade + step).min(target) }
+    }
+}
+
 /// Picks the shadowed lights and advances their native shader shadow fades.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 #[expect(
@@ -617,6 +652,7 @@ pub(crate) fn budget_shadows(
     sky: Option<Res<CurrentSky>>,
     sky_options: Option<Res<SkyRenderOptions>>,
     mut stats: ResMut<PointShadowBudgetStats>,
+    mut just_lit: Local<JustLit>,
     mut lights: Query<(
         Entity,
         &mut PointLight,
@@ -635,6 +671,7 @@ pub(crate) fn budget_shadows(
         ),
     )>,
 ) {
+    just_lit.update(lights.iter().map(|l| (l.0, l.7.0.get())), time.delta_secs(), budget.fade_time);
     let viewer = viewer(&cameras);
     let eye = viewer.as_ref().map(|v| v.0);
     let outdoors = viewer.as_ref().is_some_and(|v| v.2);
@@ -751,7 +788,7 @@ pub(crate) fn budget_shadows(
         let target = target_of(entity, at);
         let wait_capture = awaits_map(cached);
         let fade = if slot.fade < target {
-            if wait_capture { slot.fade } else { (slot.fade + step).min(target) }
+            if wait_capture { slot.fade } else { just_lit.rise(entity, slot.fade, step, target) }
         } else {
             (slot.fade - step).max(target)
         };
@@ -790,7 +827,7 @@ pub(crate) fn budget_shadows(
             if target > 0.0 && held < slot_capacity && new_slots < max_new_slots {
                 held += 1;
                 new_slots += 1;
-                fade = if wait_capture { 0.0 } else { step.min(target) };
+                fade = if wait_capture { 0.0 } else { just_lit.rise(entity, 0.0, step, target) };
                 let shadows = fade > 0.0;
                 let map = shadows && stock_map(cached);
                 if light.shadow_maps_enabled != map {
@@ -822,7 +859,7 @@ pub(crate) fn budget_shadows(
             held += 1;
             new_slots += 1;
             if !wait_capture {
-                slot.fade = (slot.fade + step).min(target);
+                slot.fade = just_lit.rise(entity, slot.fade, step, target);
             }
         }
 

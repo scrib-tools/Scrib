@@ -66,8 +66,9 @@ Everything else is unshadowed.
 - **Lamp shadow budget.** Lamps carry `BudgetedShadow`; `budget_shadows` (`sf_sky_bevy/src/shadow_budget.rs:432`)
   ranks the shown lights of the viewer's `RenderLayers` all around the viewer, on screen or not, by `importance`
   with hysteresis (`:242`, `pick_shadowed` `:268`), and gives at most `PointShadowBudget::max` a cube map. Turning the camera
-  changes nothing; a timed fade (0.3 s) happens only when a light gains or loses its slot, else the fade follows
-  distance (`PointLightShadowFade`). Budget edge (2026-11-30, owner: far census shadows appeared only up close): when more
+  changes nothing; a timed fade (0.3 s) happens only when a shining light gains or loses its slot, else the fade follows
+  distance (`PointLightShadowFade`). A light just lit (hidden the frame before: relit, streamed in; `JustLit`) skips it: full
+  shadow once its map is drawn (BG-228). Budget edge (2026-11-30, owner: far census shadows appeared only up close): when more
   lights compete than `max`, the picked ones near the cut fade by `PointShadowBudget::budget_edge_fade`, the distance band
   moved to where the budget ends (`cut` = best score left out; strength `(1 - sqrt(cut/score)) / (1 - fade_start/fade_end)`,
   Godot/UE/HDRP distance fade), so a slot changing hands never pops; `PointShadowBudgetStats` (candidates, picked,

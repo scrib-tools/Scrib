@@ -440,3 +440,45 @@ fn the_shadow_lab_contact_corner_per_bias_arm() {
     let bottle_top = (Vec3::new(0.025, 1.0, 58.015) - Vec3::new(-0.12, 1.14, 57.95)).abs().max_element();
     assert!(bottle_top < 0.25, "the bottle's top {bottle_top} m from the flame");
 }
+
+/// BG-228: a lamp that is lit (shown again, or spawned) comes on with its shadow as soon as its
+/// faces are drawn; the timed fade is for a lamp already shining when it gains its slot.
+#[test]
+fn a_relit_lamp_has_its_shadow_at_once_and_a_shining_one_fades_in() {
+    const FRAME_MS: u64 = 10;
+    let mut r = room(true);
+    r.app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(FRAME_MS)));
+    r.app.world_mut().resource_mut::<PointShadowBudget>().fade_time = 0.3;
+    let frames_to_full = |r: &mut Room| {
+        (1..200).find(|_| {
+            r.run(1);
+            r.app.world().get::<crate::ShadowSlot>(r.lamp).is_some_and(|s| s.held && s.fade >= 1.0)
+        })
+    };
+    let show = |r: &mut Room, on: bool| {
+        let v = if on { InheritedVisibility::VISIBLE } else { InheritedVisibility::HIDDEN };
+        *r.app.world_mut().get_mut::<InheritedVisibility>(r.lamp).expect("a lamp") = v;
+    };
+    r.run(60);
+
+    show(&mut r, false);
+    r.run(60);
+    assert!(!r.app.world().get::<crate::ShadowSlot>(r.lamp).expect("kept").held, "snuffed: its slot is free");
+    show(&mut r, true);
+    let relit = frames_to_full(&mut r).expect("the shadow comes back");
+    assert!(relit <= 6, "relit: {relit} frames of {FRAME_MS} ms");
+
+    // Relit before its slot was released.
+    show(&mut r, false);
+    r.run(10);
+    show(&mut r, true);
+    let again = frames_to_full(&mut r).expect("the shadow comes back");
+    assert!(again <= 6, "relit at once: {again} frames");
+
+    // Shining all along: no slot, then one.
+    r.app.world_mut().resource_mut::<PointShadowBudget>().max = 0;
+    r.run(60);
+    r.app.world_mut().resource_mut::<PointShadowBudget>().max = 1;
+    let gained = frames_to_full(&mut r).expect("the shadow fades in");
+    assert!(gained >= 25, "a shining lamp fades in over 0.3 s: {gained} frames");
+}

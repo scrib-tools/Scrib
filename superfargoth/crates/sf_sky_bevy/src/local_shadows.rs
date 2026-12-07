@@ -196,10 +196,12 @@ struct Light {
     batch_gen: [u64; FACES],
     tile_px: Option<u16>,
     rescan: bool,
+    /// Since when it has waited for its first complete shadow (frames, time); `None` once ready.
+    waiting: Option<(u64, std::time::Instant)>,
 }
 
 impl Light {
-    fn new(pos: Vec3A, view: ViewKey, reach: f32) -> Self {
+    fn new(pos: Vec3A, view: ViewKey, reach: f32, frame: u64) -> Self {
         Self {
             anchor: pos,
             pos,
@@ -213,6 +215,7 @@ impl Light {
             batch_gen: [0; FACES],
             tile_px: None,
             rescan: true,
+            waiting: Some((frame, std::time::Instant::now())),
         }
     }
 }
@@ -507,7 +510,7 @@ fn local_shadows(
         let out: &[Entity] = if cfg.fixture_out() { scene.left_out(entity) } else { &[] };
         let view = ViewKey { reach: reach.to_bits(), near: light.shadow_map_near_z.to_bits(), layers: layers.cloned().unwrap_or_default() };
         let shift = state.origin.of(entity, &scene.parents);
-        let h = state.lights.entry(entity).or_insert_with(|| Light::new(pos, view.clone(), reach));
+        let h = state.lights.entry(entity).or_insert_with(|| Light::new(pos, view.clone(), reach, state.frames));
         h.anchor += shift;
         let moved = (pos - h.anchor).length() > STILL_M;
         if moved {
@@ -551,6 +554,7 @@ fn local_shadows(
     let budget = if inputs.warmup.is_some_and(|w| w.0) { None } else { Some(inputs.settings.draws_per_frame) };
     let core = state.core.as_mut().expect("created above");
     let plans = core.plan(&cfg_inputs, budget);
+    log_ready(&mut state.lights, &plans, frame);
     write_plans(&mut commands, &plans, core.frame(), &state.lights, &mut lights, &mut visibility);
 
     *gauges = LocalShadowsStats {
@@ -564,6 +568,16 @@ fn local_shadows(
     }
     if frame.is_multiple_of(LOG_EVERY_FRAMES) {
         log_frame(&gauges);
+    }
+}
+
+/// One debug line per lamp when its first shadow is complete: how long it waited since it got its
+/// slot (BG-228).
+fn log_ready(lights: &mut EntityHashMap<Light>, plans: &[(LightId, LightPlan)], frame: u64) {
+    for (id, _) in plans.iter().filter(|(_, plan)| plan.ready) {
+        if let Some((since, at)) = lights.get_mut(&Entity::from_bits(id.0)).and_then(|h| h.waiting.take()) {
+            log::debug!("local shadows: lamp {} ready after {} frames, {:.0} ms", id.0, frame - since, at.elapsed().as_secs_f32() * 1000.0);
+        }
     }
 }
 
