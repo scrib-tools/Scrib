@@ -9,12 +9,13 @@ pub const V2: Def<bool> = def!(bool "shadow.lamp.v2" = true)
     .source(Source::Owner("2026-11-30 SH-46/49/50/51 PASS: v2 more complete than v1 in the lab, a street, a tavern and a cave"))
     .group(Group::Shadows);
 
-/// `shadow.lamp.draws_per_frame`: casters drawn into lamp shadow tiles per frame at most (a
-/// layer's cost is the casters it draws; the first stale layer of a frame always draws).
+/// `shadow.lamp.draws_per_frame`: casters drawn into static lamp shadow layers per frame at most (a
+/// layer's cost is the casters it draws; the first stale static layer of a frame always draws).
+/// Dynamic layers neither wait for it nor use it up (BG-116, BG-235).
 pub const DRAWS_PER_FRAME: Def<u32> = def!(count "shadow.lamp.draws_per_frame" = 256)
     .range(16, 4096)
     .unit(Unit::Count)
-    .help("Casters drawn into lamp shadow tiles per frame before static layers wait (longest-waiting and most important first); moving casters are always drawn")
+    .help("Static casters drawn into lamp shadow tiles per frame before static layers wait (longest-waiting and most important first); moving casters are always drawn and do not count")
     .source(Source::Guess)
     .group(Group::Shadows);
 

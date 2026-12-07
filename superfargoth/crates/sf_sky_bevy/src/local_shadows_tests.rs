@@ -232,6 +232,33 @@ fn moving_and_skinned_casters_redraw_only_their_faces() {
     assert!(room.map().static_rects[0].is_some(), "the static faces keep their layer");
 }
 
+/// BG-235: an animated NPC in front of a wall (face 0 redraws its live layer every frame). The wall's
+/// static layer is drawn once when the lamp enters, once more when its tile is resized (fewer
+/// texels per pixel), each reported, and never again. Before, the live draw of the same frame replaced
+/// the static one in the plan: never drawn, never reported, planned again every 9 frames.
+#[test]
+fn a_wall_behind_an_animated_npc_is_drawn_once_per_tile() {
+    let mut room = room(true);
+    let npc = caster(&mut room.app, Vec3::new(2.0, 0.0, 0.0));
+    room.app.world_mut().entity_mut(npc).insert(SkinnedMesh::default());
+    // 20 m away: outside the lamp's reach, so its size on screen picks the tile.
+    let camera = room.app.world_mut().query_filtered::<Entity, With<Camera3d>>().single(room.app.world()).expect("one viewer");
+    room.translate(camera, Vec3::new(0.0, 0.0, -15.0));
+    let side = |room: &Room, face: usize| room.map().static_rects[face].map(|r| r[2]);
+    let entering = room.run(30);
+    assert_eq!(static_draws(&entering, 0), 1, "the wall behind the NPC: {entering:?}");
+    let near = side(&room, 0).expect("a static tile");
+
+    set(&mut room.app, &sf_sky::shadow_atlas::TEXELS_PER_PIXEL, 0.25);
+    let resized = room.run(60);
+    assert!(side(&room, 3).is_some_and(|s| s < near), "a smaller tile: {:?}", side(&room, 3));
+    assert_eq!(side(&room, 0), side(&room, 3), "the face with the NPC is resized too");
+    assert_eq!(static_draws(&resized, 0), 1, "one redraw into the new tile: {resized:?}");
+    assert!(live_draws(&resized, 0) >= resized.len() - 1, "the NPC's layer lags one frame at most: {resized:?}");
+    let stats = room.stats().frame;
+    assert_eq!((stats.unconfirmed, stats.queued, stats.static_draws), (0, 0, 0), "{stats:?}");
+}
+
 /// With `shadow.lamp.v2` off nothing of this module runs (the v1 lamp cache has the lamp); on,
 /// it takes the lamp; off again, it hands the lamp back.
 #[test]
