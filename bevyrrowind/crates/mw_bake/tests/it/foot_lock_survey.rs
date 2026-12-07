@@ -131,6 +131,7 @@ fn batch_slots(generated: &Path, dir: &str, drop: Option<f32>) -> BTreeMap<Strin
                 contacts: true,
                 foot_lock: true,
                 max_drop_m: drop,
+                yaw_only: false,
                 events: Vec::new(),
                 fallback: ClipFallback::Drop,
             };

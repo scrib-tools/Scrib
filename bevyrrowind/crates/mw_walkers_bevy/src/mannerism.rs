@@ -339,7 +339,7 @@ pub(crate) fn drive_mannerisms(
             habits.person.moment(now, &set.habits);
         }
         let stands = !walker.driver.is_walking() && mover.loco.motion.velocity.with_y(0.0).length() <= stands_mps;
-        if !stands || !lent(&body, Channels::POSE.and(Channels::HANDS)) || !eyes.iter().any(|e| e.delta_f32(feet).length() <= set.seen_m) {
+        if !stands || mover.turning() || !lent(&body, Channels::POSE.and(Channels::HANDS)) || !eyes.iter().any(|e| e.delta_f32(feet).length() <= set.seen_m) {
             continue;
         }
         if !habits.person.due(now, &set.habits) {
@@ -391,6 +391,10 @@ fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, 
     };
     if off_by(mover.loco.motion.yaw, run.yaw) > set.turn_deg.to_radians() {
         return now < until;
+    }
+    // The mover faces it; the drawn body still turns there by its clip, which ends by itself.
+    if mover.turning() {
+        return true;
     }
     let asset = animator.asset.clone();
     let Some(clip) = asset.graph.slot_clip(&run.clip) else { return false };

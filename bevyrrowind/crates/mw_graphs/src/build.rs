@@ -112,6 +112,9 @@ pub mod params {
     pub const JUMPING: &str = "jumping";
     /// Turn rate in place, rad/s, positive to the left.
     pub const TURN: &str = "turn";
+    /// Humanoids with turn clips ([`super::gaits::TURNS`]), Float: the turn in place to play (its place in the list + 1),
+    /// 0 none. The host that sets it draws the turn ([`sf_controller_bevy`](../../sf_controller_bevy) `TurnClipNames`).
+    pub const TURN_CLIP: &str = "turn_clip";
     /// [`super::Stance`] as a number.
     pub const STANCE: &str = "stance";
     /// Trigger: play idle variant `idle_variant` (2–9) once.
@@ -211,6 +214,22 @@ pub mod gaits {
     pub fn fidget_slot(n: u8) -> String {
         format!("idle.fidget.{n}")
     }
+    /// The turns in place (locomotion.md "Turns, starts, stops and pivots"): the graph state and the manifest slot it
+    /// plays once, asked for by [`params::TURN_CLIP`](super::params::TURN_CLIP) = place + 1. They start and end on the
+    /// [`IDLE`] hub, so only the unarmed stance asks for them.
+    pub const TURNS: [(&str, &str); 4] = [
+        ("turn_left_90", "loco.turn.left.90"),
+        ("turn_right_90", "loco.turn.right.90"),
+        ("turn_left_180", "loco.turn.left.180"),
+        ("turn_right_180", "loco.turn.right.180"),
+    ];
+
+    /// The [`params::TURN_CLIP`](super::params::TURN_CLIP) value of turn `i` of [`TURNS`].
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn turn_value(i: usize) -> f32 {
+        (i + 1) as f32
+    }
     /// `SpeedMatch`'s rate range on the gait lanes (shipped practice 0.8-1.25, Lyra).
     pub const RATE_CLAMP: (f32, f32) = (0.8, 1.25);
     pub const SYNC_GROUP: &str = "gait";
@@ -222,12 +241,12 @@ pub mod gaits {
     /// Fade between the gait set and the locked-on directional sets, seconds.
     pub const LOCK_BLEND: f32 = 0.1;
 
-    /// Whether graph clip `clip` belongs to a gait slot (`loco.[<style>.]<gait>.cycle`,
-    /// or its `.alt<i>` candidates).
+    /// Whether graph clip `clip` belongs to the modern gait set: a gait slot (`loco.[<style>.]<gait>.cycle`),
+    /// a turn in place ([`TURNS`]), or its `.alt<i>` candidates).
     #[must_use]
     pub fn is_gait_clip(clip: &str) -> bool {
         let slot = clip.rsplit_once(".alt").filter(|(_, i)| i.parse::<u32>().is_ok()).map_or(clip, |(s, _)| s);
-        slot.starts_with("loco.") && slot.rsplit('.').next() == Some("cycle")
+        slot.starts_with("loco.") && (slot.rsplit('.').next() == Some("cycle") || TURNS.iter().any(|(_, s)| *s == slot))
     }
 }
 
@@ -476,8 +495,9 @@ struct Movement {
     when: Vec<C>,
 }
 
-fn movements(t: Template) -> Vec<Movement> {
-    use params::{JUMPING, MOVING, ON_GROUND, RUNNING, SNEAKING, STRAFING, SWIMMING, TURN};
+/// `turns`: the states of [`gaits::TURNS`] the graph has (an empty list: no [`params::TURN_CLIP`]).
+fn movements(t: Template, turns: &[usize]) -> Vec<Movement> {
+    use params::{JUMPING, MOVING, ON_GROUND, RUNNING, SNEAKING, STRAFING, SWIMMING, TURN, TURN_CLIP};
     let is = |p: &str| C::IsTrue(p.into());
     let not = |p: &str| C::IsFalse(p.into());
     let left = C::Greater(TURN.into(), TURN_THRESHOLD);
@@ -491,13 +511,18 @@ fn movements(t: Template) -> Vec<Movement> {
     // Locked on: walk and run hand over to the strafe states.
     let strafe = has_strafe(t);
     let free = |extra: &[C]| if strafe { walk_mode(&[extra, &[not(STRAFING)][..]].concat()) } else { walk_mode(extra) };
+    // A turn clip asked for takes the place of the idle and of the turn loops.
+    let no_clip: &[C] = if turns.is_empty() { &[] } else { &[C::Less(TURN_CLIP.into(), 0.5)] };
     let mut out = vec![
-        Movement { state: states::IDLE, when: walk_mode(&still) },
+        Movement { state: states::IDLE, when: walk_mode(&[&still[..], no_clip].concat()) },
         Movement { state: states::WALK, when: free(&[is(MOVING), not(RUNNING)]) },
         Movement { state: states::RUN, when: free(&[is(MOVING), is(RUNNING)]) },
-        Movement { state: states::TURN_LEFT, when: walk_mode(&[not(MOVING), left.clone()]) },
-        Movement { state: states::TURN_RIGHT, when: walk_mode(&[not(MOVING), right.clone()]) },
+        Movement { state: states::TURN_LEFT, when: walk_mode(&[&[not(MOVING), left.clone()], no_clip].concat()) },
+        Movement { state: states::TURN_RIGHT, when: walk_mode(&[&[not(MOVING), right.clone()], no_clip].concat()) },
     ];
+    for &i in turns {
+        out.push(Movement { state: gaits::TURNS[i].0, when: walk_mode(&[&[not(MOVING)][..], &range(TURN_CLIP, gaits::turn_value(i))].concat()) });
+    }
     if strafe {
         out.push(Movement { state: states::STRAFE_WALK, when: walk_mode(&[is(MOVING), not(RUNNING), is(STRAFING)]) });
         out.push(Movement { state: states::STRAFE_RUN, when: walk_mode(&[is(MOVING), is(RUNNING), is(STRAFING)]) });
@@ -893,6 +918,12 @@ impl Builder {
         if !self.gait.is_empty() {
             self.param(params::SPEED, ParamKind::Float(0.0));
         }
+        // Turns in place on the hub idle.
+        let turns: Vec<usize> =
+            if self.idle_hub.is_some() { (0..gaits::TURNS.len()).filter(|&i| self.a.clips.contains_key(gaits::TURNS[i].1)).collect() } else { Vec::new() };
+        if !turns.is_empty() {
+            self.param(params::TURN_CLIP, ParamKind::Float(0.0));
+        }
         if strafe || !self.gait.is_empty() {
             self.param(params::STRAFING, ParamKind::Bool(false));
         }
@@ -916,6 +947,12 @@ impl Builder {
         state(states::TURN_LEFT, tl, None);
         let tr = self.single("turn_right", "TurnRight", Some("SpellTurnRight"), Some(true));
         state(states::TURN_RIGHT, tr, None);
+        for &i in &turns {
+            let (name, slot) = gaits::TURNS[i];
+            // In place for the graph: the host turns the drawn body along the clip's root yaw.
+            let node = self.play(name, slot, Some(false));
+            state(name, node, Some(RootMotionMode::Ignore));
+        }
         if humanoid {
             let sneak = self.moving("sneak", "Sneak", false);
             state(states::SNEAK, sneak, None);
@@ -986,7 +1023,7 @@ impl Builder {
         state(states::SWIM_DEATH, sd, drive);
 
         // Transitions, in priority order.
-        let moves = movements(self.t);
+        let moves = movements(self.t, &turns);
         let move_names: Vec<&str> = moves.iter().map(|m| m.state).collect();
         let hit_names: Vec<&str> = hits.iter().map(|(n, _)| n.as_str()).collect();
         let death_names: Vec<&str> = [deaths.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec![states::SWIM_DEATH]].concat();
@@ -1314,6 +1351,6 @@ pub fn to_ron(asset: &GraphAsset) -> String {
 }
 
 #[cfg(test)]
-pub(crate) fn movement_conditions(t: Template) -> Vec<(&'static str, Vec<C>)> {
-    movements(t).into_iter().map(|m| (m.state, m.when)).collect()
+pub(crate) fn movement_conditions(t: Template, turns: &[usize]) -> Vec<(&'static str, Vec<C>)> {
+    movements(t, turns).into_iter().map(|m| (m.state, m.when)).collect()
 }

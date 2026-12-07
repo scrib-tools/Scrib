@@ -38,7 +38,7 @@ use sf_anim::ik::{Aim, AimJoint, Effector, FullBodyScratch, LimbGoal, LimbSolver
 use sf_anim::spring::{critical_spring, damper};
 use sf_anim::{LocalPose, ModelPose, Skeleton, update_subtree};
 
-use crate::asset::BodyFit;
+use crate::asset::{BodyFit, FootGuards};
 use crate::compiled::{CompiledGraph, GirdleSeg, Leg, Op};
 use crate::instance::{FootStats, GroundSample, Params, UpdateInputs};
 use crate::secondary::{Hit, HitState, SpringState, hit_react, spring_bones};
@@ -72,6 +72,17 @@ pub(crate) struct LegState {
     /// counter-rotates its planted foot keeps the lock).
     turned: f32,
     plant_rotation: Quat,
+    /// The share of `turned` the playing clip has itself ([`UpdateInputs::clip_yaw`](crate::UpdateInputs::clip_yaw)).
+    clip_turned: f32,
+    /// The lock outlived a state switch (`FootGuards::hold`): the foot keeps
+    /// its heading too, `plant_rotation` being how it stood at the switch.
+    steady: bool,
+    /// How far the state switched to stands a steady foot's heading off its own, radians.
+    landing: f32,
+    /// What the foot's heading had on the animated one when its lock let go,
+    /// and its velocity: decays with `offset`, on into the next plant.
+    yaw: f32,
+    yaw_velocity: f32,
     /// Smoothed ground height offset of the foot.
     height: Spring,
     /// Plant detection on the final pose (`FootGuards::plant_speed`): the
@@ -86,6 +97,36 @@ pub(crate) struct LegState {
     still: [bool; 2],
     low: (f32, f32),
     heel_up: bool,
+}
+
+impl LegState {
+    /// How far the animated foot (`rotation`, character space) has turned in the world since the plant, radians.
+    fn foot_turn(&self, rotation: Quat) -> f32 {
+        self.turned + yaw_about_y(rotation * self.plant_rotation.inverse())
+    }
+
+    /// Whether the lock's heading is past what the guards let a planted foot take. In a turn clip that is the turn beyond
+    /// the clip's own (the clip pivots its foot as it was made); else how far the animated foot has turned, for a steady
+    /// foot past the way the switch gave it.
+    fn overturned(&self, rotation: Quat, guards: &FootGuards) -> bool {
+        if self.clip_turned != 0.0 {
+            return (self.turned - self.clip_turned).abs() > guards.hold_angle;
+        }
+        let turn = self.foot_turn(rotation);
+        (turn - turn.clamp(self.landing.min(0.0), self.landing.max(0.0))).abs() > guards.unplant_angle
+    }
+
+    /// The foot's drawn heading minus the animated one: a steady foot keeps its own, one planted in a turn clip pivots
+    /// by the clip's turn and not by what it is stretched to, any other follows the animation.
+    fn heading(&self, rotation: Quat) -> f32 {
+        if self.lock.is_some() && self.steady {
+            -self.foot_turn(rotation)
+        } else if self.lock.is_none() || self.clip_turned == 0.0 {
+            self.yaw
+        } else {
+            self.yaw + self.clip_turned - self.turned
+        }
+    }
 }
 
 /// A critically damped value.
@@ -194,8 +235,12 @@ pub(crate) struct ProceduralCx<'a> {
     pub physics: &'a [f32],
     /// An inertialized state/slot transition started this update: existing
     /// foot locks release into their decay spring so they are not dragged to
-    /// the unplant limit while the legs morph into the new state.
+    /// the unplant limit while the legs morph into the new state, except those
+    /// [`FootGuards::hold`](crate::asset::FootGuards::hold) keeps.
     pub switched: bool,
+    /// Per graph leg the effector in the state just switched to, before the
+    /// blend (empty: no switch this update).
+    pub landing: &'a [(Vec3, Quat)],
     /// An inertialization blend is still active (state/slot switch or physics
     /// hand-back): `FootPlacement` plants no new lock until the blend settles.
     pub inertializing: bool,
@@ -739,6 +784,7 @@ fn foot_placement(
             st.offset_velocity = unmove * st.offset_velocity;
             if st.lock.is_some() {
                 st.turned += moved.yaw;
+                st.clip_turned += cx.inputs.clip_yaw;
             }
         }
         let foot = usize::from(leg.effector());
@@ -803,10 +849,27 @@ fn foot_placement(
         let stance = contact > 0.5 && st.still[0] && !(st.heel_up && toe.is_some());
         // A state/slot switch that starts an inertialization releases any lock
         // held for the previous state into the smooth release spring instead of
-        // holding the foot at the old state's stance until it trips `unplant`.
+        // holding the foot at the old state's stance until it trips `unplant`,
+        // unless the new state stands the foot where it is (`guards.hold`).
+        let stands = Quat::from_rotation_y(st.heading(model.rotation(foot))) * model.rotation(foot);
+        let mut landing = 0.0;
+        let held = cx.switched
+            && (cx.inputs.hold_feet || st.steady)
+            && contact > 0.5
+            && st.toe_lock.is_none()
+            && st.lock.zip(cx.landing.get(usize::from(li))).is_some_and(|(l, (at, rotation))| {
+                landing = yaw_about_y(*rotation * stands.inverse());
+                horizontal(l - *at).length() <= guards.hold * leg_reach && landing.abs() <= guards.hold_angle
+            });
+        if held {
+            (st.steady, st.landing, st.turned, st.clip_turned, st.plant_rotation) = (true, landing, 0.0, 0.0, stands);
+        }
         if cx.switched
-            && let Some(l) = st.lock.take()
+            && !held
+            && let Some(l) = st.lock
         {
+            (st.yaw, st.yaw_velocity) = (st.heading(model.rotation(foot)), 0.0);
+            (st.lock, st.steady) = (None, false);
             let prev_toe = st.toe_lock.take().zip(toe).map(|(tl, t)| tl + horizontal(f - t));
             st.offset = horizontal(prev_toe.unwrap_or(l) - f);
             st.offset_velocity = Vec3::ZERO;
@@ -848,11 +911,12 @@ fn foot_placement(
             // ALS foot locking released as the root rotates): the planted
             // foot's yaw away from the animated foot's, root turn plus the
             // clip's own foot yaw since the plant.
-            let turn = (st.turned + yaw_about_y(model.rotation(foot) * st.plant_rotation.inverse())).abs();
-            let turned = turn > guards.unplant_angle;
+            let turned = st.overturned(model.rotation(foot), guards);
             // Over-extension (`stretch` above): the toe pin would need the
             // leg past the limit at the animated hip and foot height.
-            let stretched = !turned && !stance && stretch.is_some_and(|(hip, l)| hip.distance(Vec3::new(p.x, f.y, p.z)) > l);
+            // Not in a turn clip: the foot stands off the clip's by the last
+            // turn's end and the stretch, and letting go early slid it 4-10 cm.
+            let stretched = !turned && !stance && !cx.inputs.hold_feet && stretch.is_some_and(|(hip, l)| hip.distance(Vec3::new(p.x, f.y, p.z)) > l);
             if !st.unplanting && (turned || stretched || drift > guards.unplant * reaches[k]) {
                 st.unplanting = true;
                 cx.feet.unplanted += 1;
@@ -876,7 +940,12 @@ fn foot_placement(
             let ground = lift - normal.map_or(0.0, |n| (n.x * o.x + n.z * o.z) / n.y);
             let l = Vec3::new(f.x + o.x, ground, f.z + o.z);
             (st.lock, st.offset, st.offset_velocity) = (Some(l), Vec3::ZERO, Vec3::ZERO);
-            (st.turned, st.plant_rotation) = (0.0, model.rotation(foot));
+            (st.turned, st.clip_turned, st.plant_rotation) = (0.0, 0.0, model.rotation(foot));
+            // In a turn clip the heading left from the last stance stays, as the place does.
+            if cx.inputs.hold_feet && st.yaw != 0.0 {
+                (st.steady, st.landing, st.plant_rotation) = (true, -st.yaw, Quat::from_rotation_y(st.yaw) * st.plant_rotation);
+                (st.yaw, st.yaw_velocity) = (0.0, 0.0);
+            }
             (st.low, st.heel_up) = ((f.y, toe.map_or(f32::INFINITY, |t| t.y)), false);
             target = locked(l, l.y, &mut st.height);
             planted = Some(l);
@@ -897,13 +966,15 @@ fn foot_placement(
             // target's offset from the animation decays in a critical spring
             // of half-life `release / 2`, so the swing takes the correction
             // rather than the foot sliding at weight transfer.
-            if let Some(l) = st.lock.take() {
+            if let Some(l) = st.lock {
+                (st.yaw, st.yaw_velocity) = (st.heading(model.rotation(foot)), 0.0);
+                (st.lock, st.steady) = (None, false);
                 st.offset = horizontal(toe_pin.unwrap_or(l) - f);
                 st.offset_velocity = Vec3::ZERO;
                 st.toe_lock = None;
             }
             critical_spring(&mut st.offset, &mut st.offset_velocity, Vec3::ZERO, 0.5 * release.max(1e-3), dt);
-            if st.offset.length() < 1e-3 {
+            if st.offset.length() < 1e-3 && st.yaw.abs() < 1e-3 {
                 *st = LegState { height: st.height, prev_foot: st.prev_foot, prev_toe: st.prev_toe, still: st.still, heel_up: st.heel_up, ..LegState::default() };
             } else {
                 target += st.offset;
@@ -922,7 +993,10 @@ fn foot_placement(
             };
             shift_probes(cx.probes, leg, li, horizontal(to - o) * w);
         }
-        targets.push((leg, k, f.lerp(target, w), normal, model.rotation(foot)));
+        critical_spring(&mut st.yaw, &mut st.yaw_velocity, 0.0, 0.5 * release.max(1e-3), dt);
+        let rot = model.rotation(foot);
+        let yaw = st.heading(rot);
+        targets.push((leg, k, f.lerp(target, w), normal, if yaw == 0.0 { rot } else { Quat::from_rotation_y(yaw * w) * rot }));
     }
     // Per girdle: the offset goal from its legs, and the side-slope roll.
     let mut offsets = Vec::with_capacity(girdles.len());

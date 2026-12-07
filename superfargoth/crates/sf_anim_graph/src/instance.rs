@@ -157,6 +157,13 @@ pub struct UpdateInputs<'a> {
     /// How the character moved since the previous update, in its frame at
     /// the previous update (keeps foot locks planted in the world).
     pub moved: RootDelta,
+    /// The yaw the playing clip itself turned by since the previous update, radians, when the host draws a turn along a
+    /// clip's root yaw (`moved.yaw` then holds it scaled to the angle asked for): a planted foot pivots as the clip has
+    /// it, and only what `moved` turned beyond counts against its lock. 0: no such clip.
+    pub clip_yaw: f32,
+    /// Planted feet stay where they stand through a state switch in this update
+    /// ([`FootGuards::hold`](crate::asset::FootGuards::hold)): the host goes between two standing clips.
+    pub hold_feet: bool,
     /// How far the hips sit above the clip's own (`FootPlacement`, meters, character space): the feet stay where
     /// they are put and only the legs take it, as far as they reach. A sitter on a seat higher than its clip's.
     pub body_lift: f32,
@@ -536,6 +543,19 @@ struct Cx<'a> {
     /// The style clip map ([`mapped`]).
     map: &'a [u16],
     dt: f32,
+}
+
+/// One joint's model-space position and rotation in a local pose, up its parents.
+fn joint_in_model(s: &Skeleton, pose: &LocalPose, joint: u16) -> (Vec3, Quat) {
+    let mut at = pose.get(usize::from(joint));
+    let mut j = usize::from(joint);
+    while let Some(p) = s.parent(j) {
+        let up = pose.get(p);
+        at.translation = up.translation + up.rotation * (up.scale * at.translation);
+        at.rotation = up.rotation * at.rotation;
+        j = p;
+    }
+    (at.translation, at.rotation)
 }
 
 impl GraphInstance {
@@ -1074,6 +1094,9 @@ impl GraphInstance {
         }
         out.pose.copy_from(&top.pose);
 
+        // Where the state a switch goes to stands the feet, before the blend moves them back.
+        let landing: Vec<(Vec3, Quat)> =
+            if self.request.is_some() { g.legs.iter().map(|l| joint_in_model(b.skeleton, &out.pose, l.effector())).collect() } else { Vec::new() };
         // Inertialization: a switch this update starts a new blend.
         self.inertial.advance(dt);
         if let Some(duration) = self.request {
@@ -1121,6 +1144,7 @@ impl GraphInstance {
             hits: &self.hits,
             physics: self.physics.as_ref().map_or(&[], |p| &p.weights),
             switched,
+            landing: &landing,
             inertializing,
             probes: &mut out.probe_origins,
         };

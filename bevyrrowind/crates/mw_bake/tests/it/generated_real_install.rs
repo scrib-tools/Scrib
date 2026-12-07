@@ -82,6 +82,7 @@ fn slot(file: &str) -> Slot {
         contacts: true,
         foot_lock: true,
         max_drop_m: None,
+        yaw_only: false,
         events: Vec::new(),
         fallback: ClipFallback::Drop,
     }

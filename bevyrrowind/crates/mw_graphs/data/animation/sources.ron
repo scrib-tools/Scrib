@@ -204,6 +204,13 @@
         (name: "feetchain/seat.bench.front.b48.exit.feet/seat.bench.front.b48.exit.feet.00.bvh", sha256: "56c93d31cb3a001abf0af4f86a5393d62a0aaa737e55ad1caf5f95fc3b6fa31a"),
         (name: "feetchain/seat.chair.enter.front.b48.feet/seat.chair.enter.front.b48.feet.01.bvh", sha256: "94d06ded1757f61a25a5ed678584b532dd394c098c3820585f81094a3bcab821"),
         (name: "feetchain/seat.chair.exit.front.b48.feet/seat.chair.exit.front.b48.feet.00.bvh", sha256: "2fdd6711bb8dbece52c244bfa757806f53613f21e82478cd0349ed0c8341504f"),
+        // Turns in place (locomotion.md "Turns, starts, stops and pivots"): the owner's keeps of ANIM-21 that pass the cook
+        // (take 02 of each is refused, BG-252). Kimodo takes pinned on the stand.idle hub at both ends; right 90 is mirrored in the BVH.
+        (name: "pivots1/turn.left.90/act/turn.left.90.act.ground0.00.bvh", sha256: "b895d8317a9d42824199b6e7c71accf335335046a73ebe039a95aed0ca5310b1"),
+        (name: "pivots1/turn.left.90/act/turn.left.90.act.ground0.01.bvh", sha256: "691439fe495df39f6b422f11b43bd5c2639a9c9eec74f9f8178f8868c87b0d6a"),
+        (name: "pivots1/turn.right.90/act/turn.right.90.act.ground0.00.bvh", sha256: "ad3a6bf5e3d9f6a0a3b7e98791dd8804dcad723c7627d83113922c38728e171e"),
+        (name: "pivots1/turn.left.180/act/turn.left.180.act.ground0.00.bvh", sha256: "2569e1f8e786c718af3923deeb1d74b0df1a9e9e9efdcea31a8407ef08bb0dd9"),
+        (name: "pivots1/turn.right.180/act/turn.right.180.act.ground0.01.bvh", sha256: "911cbf2ba80ffacd3016c88b6961ca394cc8e842b71f0840de395bfad6e118a8"),
       ],
       // Kimodo's BVH: centimeters, +Y up, facing +Z, written with
       // `--bvh_standard_tpose` (the zero pose is a T-pose: auto-align's
@@ -307,6 +314,12 @@
       in_place: true,
       fallback: Clip("Idle"),
     ),
+    // Turns in place: one-shots on the hub, heading as root motion (the host draws the turn along it), the hips' sway in the pose.
+    // No clip on a body (no library, or refused): it turns as the mover does, over the turn loop.
+    "loco.turn.left.90": (graph: "humanoid", candidates: [(source: "generated", file: Some("pivots1/turn.left.90/act/turn.left.90.act.ground0.00.bvh"), clip: "turn.left.90.act.ground0.00"), (source: "generated", file: Some("pivots1/turn.left.90/act/turn.left.90.act.ground0.01.bvh"), clip: "turn.left.90.act.ground0.01")], root: Ignore, yaw_only: true, fallback: Drop),
+    "loco.turn.right.90": (graph: "humanoid", candidates: [(source: "generated", file: Some("pivots1/turn.right.90/act/turn.right.90.act.ground0.00.bvh"), clip: "turn.right.90.act.ground0.00")], root: Ignore, yaw_only: true, fallback: Drop),
+    "loco.turn.left.180": (graph: "humanoid", candidates: [(source: "generated", file: Some("pivots1/turn.left.180/act/turn.left.180.act.ground0.00.bvh"), clip: "turn.left.180.act.ground0.00")], root: Ignore, yaw_only: true, fallback: Drop),
+    "loco.turn.right.180": (graph: "humanoid", candidates: [(source: "generated", file: Some("pivots1/turn.right.180/act/turn.right.180.act.ground0.01.bvh"), clip: "turn.right.180.act.ground0.01")], root: Ignore, yaw_only: true, fallback: Drop),
     // The hub idle's fidgets (BG-192): Morrowind's fidget numbers (AI wander idle chances, greetings fire them) mapped to
     // generated actions on the same hub, in place (the sway in the pose). Content: a mod remaps a number by its row.
     // Without the library they fall back to Morrowind's Idle<n>, as the idle to Idle (the pre-hub graph).

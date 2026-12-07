@@ -70,6 +70,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_environment_bevy::quality_tunables", mw_environment_bevy::quality_tunables::TUNABLES),
     ("mw_environment_bevy::worldgen_water", mw_environment_bevy::worldgen_water::TUNABLES),
     ("sf_water::swim", mw_environment_bevy::swim::TUNABLES),
+    ("sf_controller::body_turn", mw_walkers_bevy::walkers::TURN_TUNABLES),
     ("sf_controller::swim", mw_environment_bevy::swim::SPEED_TUNABLES),
     ("sf_action::swim", mw_environment_bevy::swim::STROKE_TUNABLES),
     ("sf_water::breath", mw_environment_bevy::breath::TUNABLES),

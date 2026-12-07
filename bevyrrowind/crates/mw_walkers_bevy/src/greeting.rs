@@ -427,6 +427,7 @@ fn decide(
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn apply(
     settings: Res<GreetSettings>,
+    controller: Option<Res<sf_controller_bevy::ControllerSettings>>,
     mut log: Local<GreetLog>,
     mut actors: Query<(&Mover, &mut Greeting, &mut WalkerBody)>,
     mut animators: Query<&mut Animator>,
@@ -453,7 +454,7 @@ fn apply(
         }
         if !greeting.action.hold_still {
             greeting.idle2 = false;
-        } else if !greeting.idle2 {
+        } else if !greeting.idle2 && faces(mover, controller.as_deref(), greeting.action.turn_to) {
             greeting.idle2 = true;
             if let Some(mut animator) = mover.animator.and_then(|a| animators.get_mut(a).ok()) {
                 animator.set_float(gp::IDLE_VARIANT, 2.0);
@@ -461,6 +462,14 @@ fn apply(
             }
         }
     }
+}
+
+/// No turn clip is due or playing toward whom it greets: the gesture waits for it, never under it.
+fn faces(mover: &Mover, controller: Option<&sf_controller_bevy::ControllerSettings>, turn_to: Option<f32>) -> bool {
+    let due = controller.is_some_and(|c| {
+        c.turns.on && turn_to.is_some_and(|h| sf_controller::wrap_angle(yaw_of_heading(h) - mover.loco.motion.yaw).abs() >= c.turns.min_angle)
+    });
+    !due && !mover.turning()
 }
 
 /// Writes the greeting's stand and turn (module docs).

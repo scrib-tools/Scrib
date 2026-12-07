@@ -329,7 +329,29 @@ speed and time-to-contact gating (R1 adopt 4, 8); a `WallAhead` query; back-ledg
 targets for vaults (R7 §5); state-gated probes when a rule asks; the player polled every airborne
 tick. NPC gating (A0, blocked only) stays.
 
-## Turns, starts, stops and pivots: what the wiring needs (2026-12-07, design only, nothing built)
+## Turns, starts, stops and pivots: what the wiring needs (2026-12-07; turns in place built 2026-12-08, awaiting owner ANIM-22, the rest design only)
+
+**As built, turns in place** (`sf_controller` `body_turn.rs`, `BodyTurn`; played by `sf_controller_bevy` `interpolate`): when a standing
+mover's facing goal is `anim.turn.min_deg` (60) or more from the drawn yaw, the graph state whose clip's root yaw is nearest plays once
+and the drawn yaw follows that clip, scaled to the angle. The offset is in `Mover::drawn` only (so in the root `Transform`, the foot
+probes, the look and hand targets), never in the tick state. It is given up, and settles with a half-life of
+`anim.turn.settle_halflife_s`, when the body walks, a montage starts, the stance changes, the graph leaves the clip, or the goal moves
+more than `anim.turn.slack_deg`. A turn starts only from the states the adapter lists (`TurnClipNames::from`). `Mover::turning` tells a
+host to hold a gesture back. `anim.turn.on` switches it. The offset sits on the root, not on the body child: a ragdoll hand-back restores
+the child's transform and a fighter loses its `Mover`, and both would leave a child's offset behind.
+*Angles between the clips.* The clip nearest by ratio plays, up to `anim.turn.max_stretch` (1.55 either way); further off (a body with
+only the 90s asked for a half turn) the body turns without a clip to the end. With a 90 and a 180, every angle from 60 to 180 has one.
+*Planted feet.* What the clip doesn't cover goes into the planted leg, and the next step takes it out (`sf_anim_graph` `FootPlacement`,
+the one owner of the feet). The controller tells the feet two things, only while a turn clip plays:
+- `UpdateInputs::clip_yaw`, the clip's own turn: a planted foot pivots as the clip has it, and only the turn beyond it counts against the
+  lock, up to `FootGuards::hold_angle` (35 degrees; at the worst angle, 127 degrees, the clips need 32).
+- `UpdateInputs::hold_feet`, through the switches into and out of the clip: a lock goes on, place and heading, when the next state stands that
+  foot within `FootGuards::hold` (0.2 of the leg) and `hold_angle`, instead of sliding to the new stance in the blend. The foot then rests
+  a few centimetres off the idle's stance until its next step, through gestures too. An interrupted turn lets go as any switch does.
+Nothing else sets them, so the player, the walk and the small turns are as before.
+*Measured* (`mw_walkers_bevy` `measure_turn_slides`, `measure_turns_in_a_row`, real clips): a planted ankle moves at most 1.2 cm at any angle from 60
+to 180, both ways, joins included (was 5.4-9.1), over 200 turns in a row too; the hips are lowered by up to 1.6 cm for it. The clips' own foot pivots stay
+(up to 27 degrees at left 130). Without a clip the same feet travel 24-51 cm.
 
 For roadmap row B4, once the owner has chosen clips. The clips, the distance curve (B1), distance-matched playback (B2a) and the stop and
 pivot predictor (B2b) exist; no graph state uses them.
@@ -340,7 +362,7 @@ actor follows the controller, a Rotate Root Bone node counter-rotates the mesh b
 idle, held during a start, blended out when moving [1]. The other way, root motion (`Drive`) turning the capsule, makes
 the animation own gameplay yaw, against our rule that presentation never feeds gameplay. The offset goes in before the foot
 placement op: its lock lets go past a yaw angle (animation.md "Procedural pass and IK") and must see the drawn yaw, not the
-mover's. Angles between the clips' 90 and 180 degrees scale the clip's yaw; how far that can go is for the owner's eye.
+mover's. Angles between the clips' 90 and 180 degrees scale the clip's yaw ("As built").
 
 **Stops.** The distances differ per mover, so there are two cases:
 - *Path walkers:* the arrival plan stops a 1.5 m/s walk in 0.6 m and 0.9 s (`ArrivalParams`, `path.rs`). A stop entered on the

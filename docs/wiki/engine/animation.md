@@ -58,6 +58,15 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `life.*` actions cook `in_place` too (their sway stays in the pose). Fallbacks without the library and Classic:
   Morrowind's `Idle` / `Idle<n>`. Weapon stances keep their Morrowind idles. Test
   `the_unarmed_idle_is_the_hub_loop_and_its_fidgets_are_hub_actions`; measure `level::life_joins_measure_tests`.
+- **Turns in place** (2026-12-08; locomotion.md "Turns, starts, stops and pivots"): humanoid states `turn_left_90`,
+  `turn_right_90`, `turn_left_180`, `turn_right_180` (`mw_graphs` `gaits::TURNS`, slots `loco.turn.<side>.<deg>`, `yaw_only: true`: the
+  root track is the heading alone) play once while the param `turn_clip` asks (place + 1). `sf_controller_bevy` sets it for walkers
+  and draws the body along the clip's root yaw (`sf_controller` `BodyTurn`); the mover's yaw is untouched. Unarmed stance, turns of
+  60 degrees or more; else, and on a body without the clip, the `TurnLeft` / `TurnRight` loops as before. The player never sets the param.
+  Tunables `anim.turn.*`. In-between angles stretch or shrink the clip nearest by ratio (`anim.turn.max_stretch`).
+  Planted feet stay put, also through the switches with the idle: the controller feeds `clip_yaw` and `hold_feet` to `FootPlacement`
+  (guards `hold`, `hold_angle`), which holds a lock's place and heading until the next step; nobody else sets them.
+  Test on the real clips: `mw_walkers_bevy` `turn_clips_real_tests`; scene `level-turns` (ANIM-22, awaiting owner).
 - **Sync groups across states** (`instance.rs:1489-1503`, `join` `:1611`): a member entering alone (an inertialized
   switch stops the old state at once) joins the last update's leader by markers or phase (UE sync groups keep their
   position across updates); with no member for an update the group forgets.
@@ -186,7 +195,7 @@ graph's gate params `speed_match`/`stride_warp`/`lean` (default 1; `SpeedMatch` 
 scales its goals, `StrideWarp` its weight).
 
 ## Known limits
-- Free movement plays generated walk/jog/sprint loops (A3, WALK-1 awaiting owner); still no start/stop/pivot clips,
+- Free movement plays generated walk/jog/sprint loops (A3, WALK-1 awaiting owner); still no start/stop/pivot clips (turns in place since 2026-12-08),
   and the sprint take is a "maybe" (retimed free sprint next) ([animation ledger](../../ledger/animation.md)).
 - Slope ops over-correct on steep ramps and at speed (head pitch, pelvis drop); P-IK3/P-IK4 not built.
 - Nothing is signed off on the player's walk: AL-2, AL-3 awaiting owner, PL-7 partial, PL-8 awaiting.

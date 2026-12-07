@@ -1,16 +1,16 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 3276,
-    "T": 1209,
-    "C": 1564,
-    "?": 503
+    "rows": 3417,
+    "T": 1207,
+    "C": 1701,
+    "?": 509
   },
   "crates": {
     "bevyrrowind": {
       "T": 2,
       "?": 1,
-      "C": 4,
+      "C": 5,
       "tunables": [
         "src/perf/cli.rs GPU_BUSY_PCT",
         "src/perf/cli.rs OTHER_CPU_LIMIT"
@@ -40,7 +40,7 @@
     "mw_ai": {
       "T": 5,
       "?": 2,
-      "C": 37,
+      "C": 51,
       "tunables": [
         "src/packages.rs RECORD_PACKAGE_PRIORITY",
         "src/wander.rs IDLE_CHANCE_MULTIPLIER",
@@ -130,6 +130,12 @@
         "src/world.rs LAYER_ARRAY_SIZE"
       ]
     },
+    "mw_boot_bevy": {
+      "T": 0,
+      "?": 1,
+      "C": 0,
+      "tunables": []
+    },
     "mw_combat": {
       "T": 0,
       "?": 4,
@@ -145,13 +151,19 @@
     "mw_crime": {
       "T": 0,
       "?": 0,
-      "C": 30,
+      "C": 31,
+      "tunables": []
+    },
+    "mw_crime_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
       "tunables": []
     },
     "mw_delirium": {
       "T": 26,
-      "?": 3,
-      "C": 1,
+      "?": 4,
+      "C": 9,
       "tunables": [
         "src/body.rs Options.arm_out_deg",
         "src/body.rs Options.body_kg",
@@ -242,7 +254,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 46,
+      "C": 57,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -416,7 +428,7 @@
     "mw_walkers_bevy": {
       "T": 14,
       "?": 2,
-      "C": 19,
+      "C": 26,
       "tunables": [
         "src/physics.rs AUTO_FRAME_DELAY",
         "src/physics.rs BALL_MASS",
@@ -539,7 +551,7 @@
     "sf_ai": {
       "T": 3,
       "?": 1,
-      "C": 96,
+      "C": 124,
       "tunables": [
         "src/directive.rs MAX_REACTIONS",
         "src/htn.rs SEARCH_DEPTH",
@@ -549,7 +561,7 @@
     "sf_ai_bevy": {
       "T": 3,
       "?": 4,
-      "C": 36,
+      "C": 45,
       "tunables": [
         "src/gizmos.rs LINE_STEP",
         "src/gizmos.rs RING_RADIUS",
@@ -559,7 +571,7 @@
     "sf_anim": {
       "T": 53,
       "?": 8,
-      "C": 9,
+      "C": 15,
       "tunables": [
         "src/annotate.rs CONTACT_RELEASE",
         "src/annotate.rs CONTACT_SPEED",
@@ -869,7 +881,7 @@
     "sf_combat": {
       "T": 8,
       "?": 4,
-      "C": 22,
+      "C": 24,
       "tunables": [
         "src/rules.rs MIN_STABILITY",
         "src/rules.rs StandardRules.guard_regen",
@@ -913,7 +925,7 @@
     "sf_controller": {
       "T": 37,
       "?": 3,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/avoid.rs AvoidParams.idle_speed",
         "src/avoid.rs AvoidParams.margin",
@@ -955,12 +967,10 @@
       ]
     },
     "sf_controller_bevy": {
-      "T": 11,
+      "T": 9,
       "?": 0,
       "C": 1,
       "tunables": [
-        "src/lib.rs Avoider.max_speed",
-        "src/lib.rs Avoider.priority",
         "src/lib.rs ControllerSettings.avoidance",
         "src/lib.rs ControllerSettings.enabled",
         "src/lib.rs ControllerSettings.foot_probe_down",
@@ -981,13 +991,13 @@
     "sf_crime": {
       "T": 0,
       "?": 0,
-      "C": 11,
+      "C": 12,
       "tunables": []
     },
     "sf_crime_bevy": {
       "T": 0,
       "?": 0,
-      "C": 7,
+      "C": 8,
       "tunables": []
     },
     "sf_diag": {
@@ -1102,14 +1112,14 @@
     },
     "sf_interaction": {
       "T": 0,
-      "?": 0,
-      "C": 76,
+      "?": 3,
+      "C": 111,
       "tunables": []
     },
     "sf_interaction_bevy": {
       "T": 0,
       "?": 2,
-      "C": 2,
+      "C": 5,
       "tunables": []
     },
     "sf_level": {
@@ -1421,7 +1431,7 @@
     "sf_save_bevy": {
       "T": 2,
       "?": 1,
-      "C": 26,
+      "C": 28,
       "tunables": [
         "src/lib.rs SaveConfig.background",
         "src/sections/mod.rs V1_DAY_MS"
@@ -1449,6 +1459,18 @@
       "tunables": [
         "src/residency.rs SLAB_WAIT_FRAMES"
       ]
+    },
+    "sf_scenekit": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
+      "tunables": []
+    },
+    "sf_scenekit_bevy": {
+      "T": 0,
+      "?": 1,
+      "C": 1,
+      "tunables": []
     },
     "sf_script": {
       "T": 3,
@@ -1899,7 +1921,7 @@
     "sf_water_bevy": {
       "T": 18,
       "?": 14,
-      "C": 50,
+      "C": 51,
       "tunables": [
         "src/lib.rs ClipmapSettings.base_spacing",
         "src/lib.rs ClipmapSettings.displacement_range",
@@ -2010,7 +2032,7 @@
     "sf_world": {
       "T": 21,
       "?": 1,
-      "C": 5,
+      "C": 7,
       "tunables": [
         "src/index.rs IndexParams.far_min_radius",
         "src/reader.rs DEFAULT_CAP",
@@ -2038,7 +2060,7 @@
     "sf_world_bevy": {
       "T": 23,
       "?": 3,
-      "C": 9,
+      "C": 10,
       "tunables": [
         "src/debug.rs StreamingDebug.rings",
         "src/fade.rs FadeTransition.fade_secs",

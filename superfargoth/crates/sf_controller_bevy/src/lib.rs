@@ -62,13 +62,13 @@ use bevy_math::{Quat, Vec2, Vec3};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use sf_anim_bevy::{AnimSystems, Animator};
-use sf_anim_graph::{CompiledGraph, GroundSample, ParamId};
+use sf_anim_graph::{CompiledGraph, GroundSample, NodeKind, ParamId, SlotId};
 use sf_controller::{
     AvoidAgent, Avoidance, CharacterFrame, Gait, GroundHit, KinematicMover, MoveInput, ProbeQuery,
-    RootDelta,
+    RootDelta, TurnClip, TurnInput,
 };
 pub use sf_controller::{
-    AvoidParams, AvoidRole, GroundProbe, Locomotion, LocomotionIntent, MoverMode, MoverParams,
+    AvoidParams, AvoidRole, BodyTurn, BodyTurnParams, GroundProbe, Locomotion, LocomotionIntent, MoverMode, MoverParams,
     RootMotion, SWIM_SPEED_SCALE, SurfaceId, TickPose, WaterFloor,
 };
 use sf_coords::WorldPos;
@@ -178,6 +178,10 @@ pub struct Mover {
     /// character space: the feed's `moved` (what the eye sees, never the
     /// tick's lump: 0, 1 or 2 ticks land in one frame).
     drawn_moved: RootDelta,
+    /// The drawn body's lag behind the yaw while a turn clip plays (in `drawn`, never in the tick state).
+    turn: BodyTurn,
+    /// The graph parameter's value for the turn clip asked for, 0 none.
+    turn_value: f32,
     /// [`Mover::carry`] moved it since the last tick.
     carried: bool,
     /// The animator (and feed generation) the dormant feed was last written to: a dormant
@@ -216,6 +220,8 @@ impl Mover {
             curr: pose,
             drawn: None,
             drawn_moved: RootDelta::ZERO,
+            turn: BodyTurn::default(),
+            turn_value: 0.0,
             carried: false,
             fed_dormant: None,
         }
@@ -235,6 +241,19 @@ impl Mover {
         self.prev = self.curr;
         self.drawn = None;
         self.drawn_moved = RootDelta::ZERO;
+        self.turn = BodyTurn::default();
+        self.turn_value = 0.0;
+    }
+
+    /// The drawn body still turns in place behind the yaw (a turn clip plays, or its rest settles): a host that plays a
+    /// clip once the character faces something waits for it.
+    pub fn turning(&self) -> bool {
+        self.turn.turning()
+    }
+
+    /// The turn clip's state ([`AnimParamNames::turn_clips`]).
+    pub fn body_turn(&self) -> &BodyTurn {
+        &self.turn
     }
 
     /// Call before the tick step, after moving [`Mover::loco`] a tick's way along a scripted path (a sit-down's root
@@ -346,6 +365,24 @@ pub struct AnimParamNames {
     /// Bool: the applied intent holds a facing apart from its travel (`desired_facing`), so the graph plays its
     /// directional steps (backward, sideways) instead of the forward gait.
     pub strafing: Option<String>,
+    /// The graph's turn-in-place clips ([`TurnClipNames`]).
+    pub turn_clips: Option<TurnClipNames>,
+}
+
+/// A graph's one-shot states for turns in place (locomotion.md "Turns, starts, stops and pivots"). A graph that lacks one
+/// (no such clip for that body) turns without it; each clip's angle is its own root yaw.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TurnClipNames {
+    /// Float: which state to play, 0 none.
+    pub param: String,
+    /// The state-machine node that holds the states.
+    pub machine: String,
+    /// State name (its node is one clip) and the `param` value that asks for it.
+    pub states: Vec<(String, f32)>,
+    /// The states a turn may start from (not a hit or a fall, which end on their own terms).
+    pub from: Vec<String>,
+    /// Only while this parameter has this value (the stance the clips were made for).
+    pub only_while: Option<(String, f32)>,
 }
 
 /// Stage tuning.
@@ -382,6 +419,8 @@ pub struct ControllerSettings {
     /// Per-leg ground samples for foot placement (off: the graph gets none
     /// and its foot placement holds the animated pose).
     pub foot_probes: bool,
+    /// Turn clips (`anim.turn.*`; played where [`AnimParamNames::turn_clips`] names them).
+    pub turns: BodyTurnParams,
     pub params: AnimParamNames,
 }
 
@@ -400,6 +439,7 @@ impl Default for ControllerSettings {
             foot_probe_up: 0.5,
             foot_probe_down: 0.75,
             foot_probes: true,
+            turns: BodyTurnParams::default(),
             params: AnimParamNames::default(),
         }
     }
@@ -616,15 +656,22 @@ fn micros(since: Instant) -> f32 {
 /// state, never writes it). A dormant mover is snapped to its state each frame
 /// (an outside owner may move it: a ragdoll get-up, a hand-back), so it wakes
 /// without a slide; a [`Held`] one's `Transform` belongs to its owner.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn interpolate(
     fixed: Res<Time<Fixed>>,
+    time: Res<Time>,
+    settings: Res<ControllerSettings>,
+    mut graphs: Local<TurnGraphs>,
     mut stats: ResMut<ControllerStats>,
     counters: Option<Res<DiagCounters>>,
+    animators: Query<&Animator>,
     mut movers: Query<(&mut Mover, &mut Transform, Has<Dormant>, Has<Held>)>,
 ) {
     let t0 = Instant::now();
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
+    if settings.is_changed() {
+        graphs.0.clear();
+    }
     for (mut m, mut t, dormant, held) in &mut movers {
         let m = &mut *m;
         let pose = if dormant {
@@ -634,7 +681,12 @@ fn interpolate(
             }
             m.curr
         } else {
-            m.prev.lerp(m.curr, alpha)
+            let mut pose = m.prev.lerp(m.curr, alpha);
+            turn_body(m, &pose, &settings, &mut graphs, &animators, time.delta_secs());
+            if m.turn.offset() != 0.0 {
+                pose.rotation = Quat::from_rotation_y(m.turn.offset()) * pose.rotation;
+            }
+            pose
         };
         m.drawn_moved = m
             .drawn
@@ -654,6 +706,94 @@ fn interpolate(
             f64::from(stats.write_us) / 1000.0,
         );
     }
+}
+
+// --- Turn clips ---------------------------------------------------------------------------
+
+/// One graph's turn clips ([`TurnClipNames`] resolved).
+struct TurnGraph {
+    graph: Weak<CompiledGraph>,
+    param: Option<ParamId>,
+    machine: u32,
+    only_while: Option<(ParamId, f32)>,
+    /// What [`BodyTurn`] chooses from, and beside each its state, player node, clip and parameter value.
+    clips: Vec<TurnClip>,
+    states: Vec<(usize, u32, usize, f32)>,
+    from: Vec<usize>,
+}
+
+/// [`TurnGraph`]s by graph, resolved once each (as [`FeedParamIds`]).
+#[derive(Default)]
+struct TurnGraphs(Vec<TurnGraph>);
+
+impl TurnGraphs {
+    fn of(&mut self, a: &Animator, names: &TurnClipNames) -> &TurnGraph {
+        let graph = &a.asset.graph;
+        let ptr = Arc::as_ptr(graph);
+        if let Some(i) = self.0.iter().position(|g| std::ptr::eq(g.graph.as_ptr(), ptr)) {
+            return &self.0[i];
+        }
+        self.0.retain(|g| g.graph.strong_count() > 0);
+        let mut out = TurnGraph {
+            graph: Arc::downgrade(graph),
+            param: graph.param(&names.param),
+            machine: 0,
+            only_while: names.only_while.as_ref().and_then(|(p, v)| graph.param(p).map(|id| (id, *v))),
+            clips: Vec::new(),
+            states: Vec::new(),
+            from: Vec::new(),
+        };
+        if let Some(machine) = graph.node(&names.machine)
+            && let NodeKind::StateMachine(m) = &graph.nodes[machine as usize].kind
+            && out.param.is_some()
+        {
+            out.machine = machine;
+            out.from = m.states.iter().enumerate().filter(|(_, s)| names.from.contains(&s.name)).map(|(i, _)| i).collect();
+            for (name, value) in &names.states {
+                let Some((i, state)) = m.states.iter().enumerate().find(|(_, s)| s.name == *name) else { continue };
+                let NodeKind::Player(def) = &graph.nodes[state.node as usize].kind else { continue };
+                let Some(slot) = def.lanes.first().map(|&l| usize::from(l)) else { continue };
+                let Some(clip) = a.asset.clips.get(slot) else { continue };
+                let yaw = clip.root_at(clip.duration).1;
+                // A clip that turns by nothing can't pay an offset back.
+                if yaw.abs() > 0.1 {
+                    out.clips.push(TurnClip { yaw, duration: clip.duration });
+                    out.states.push((i, state.node, slot, *value));
+                }
+            }
+        }
+        self.0.push(out);
+        self.0.last().expect("pushed")
+    }
+}
+
+/// The drawn body's turn in place this frame ([`BodyTurn`]): reads the mover's tick state and the graph's playhead, writes
+/// only the offset.
+fn turn_body(m: &mut Mover, pose: &TickPose, settings: &ControllerSettings, graphs: &mut TurnGraphs, animators: &Query<&Animator>, dt: f32) {
+    let Some(names) = &settings.params.turn_clips else { return };
+    let (yaw, goal) = (Mover::yaw_of(pose.rotation), m.loco.motion.facing_goal);
+    let drawn = m.drawn.map_or(yaw, |d| Mover::yaw_of(d.rotation));
+    if m.turn.idle(drawn, goal, &settings.turns) {
+        return;
+    }
+    let Some(a) = m.animator.and_then(|e| animators.get(e).ok()) else { return };
+    let g = graphs.of(a, names);
+    let state = a.instance.current_state(g.machine);
+    let playing = g.states.iter().position(|s| Some(s.0) == state).and_then(|i| {
+        let (lanes, _) = a.instance.player(g.states[i].1)?;
+        Some((i, lanes.first()?.0))
+    });
+    let slots = u16::try_from(a.asset.graph.slots.len()).unwrap_or(0);
+    let stands = m.applied.desired_velocity.length_squared() < 1e-6
+        && m.measured.length() <= settings.stop_speed
+        && m.loco.mode == MoverMode::Ground
+        && (playing.is_some() || state.is_some_and(|s| g.from.contains(&s)))
+        && g.only_while.is_none_or(|(p, v)| (a.instance.params.get(p)[0] - v).abs() < 0.5)
+        // A clip in a slot (a gesture, an attack, a use) owns the body.
+        && (0..slots).all(|s| a.instance.montage(SlotId(s)).is_none());
+    let input = TurnInput { yaw, drawn, goal, stands, clips: &g.clips, playing, dt };
+    m.turn.step(&input, |c, t| a.asset.clips[g.states[c].2].root_at(t).1, &settings.turns);
+    m.turn_value = m.turn.clip().map_or(0.0, |c| g.states[c].3);
 }
 
 // --- Animation feed -----------------------------------------------------------------------
@@ -875,6 +1015,7 @@ struct FedParams {
     turn: Option<ParamId>,
     speed: Option<ParamId>,
     strafing: Option<ParamId>,
+    turn_clip: Option<ParamId>,
 }
 
 /// [`AnimParamNames`] resolved once per compiled graph, not per mover and frame: a name lookup
@@ -903,6 +1044,7 @@ impl FeedParamIds {
             turn: id(&names.turn),
             speed: id(&names.speed),
             strafing: id(&names.strafing),
+            turn_clip: names.turn_clips.as_ref().and_then(|t| graph.param(&t.param)),
         };
         self.graphs.push((Arc::downgrade(graph), ids));
         ids
@@ -953,6 +1095,10 @@ fn feed_animators<G: GroundProbe + Resource>(
                 turn: 0.0,
             };
         }
+        // A turn clip turns the drawn body itself: no turn loop for the yaw rate under it.
+        if m.turn.clip().is_some() {
+            v.turn = 0.0;
+        }
         m.gait = v.gait();
         // Mover space -> the body's unscaled skeleton space.
         let inv = m.body_scale.recip();
@@ -971,6 +1117,8 @@ fn feed_animators<G: GroundProbe + Resource>(
         let mut moved = m.drawn_moved;
         moved.translation *= inv;
         a.drive.moved = a.drive.moved.then(moved);
+        a.drive.clip_yaw += m.turn.clip_yaw();
+        a.drive.hold_feet |= m.turn.holds_feet();
         let params = &mut a.instance.params;
         if let Some(id) = ids.moving {
             params.set_bool(id, v.moving);
@@ -983,6 +1131,9 @@ fn feed_animators<G: GroundProbe + Resource>(
         }
         if let Some(id) = ids.turn {
             params.set_float(id, v.turn);
+        }
+        if let Some(id) = ids.turn_clip {
+            params.set_float(id, m.turn_value);
         }
         if let Some(id) = ids.speed {
             params.set_float(id, v.speed);

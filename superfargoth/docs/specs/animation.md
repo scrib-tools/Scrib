@@ -379,7 +379,8 @@ last update's warp ratio and locks. A lock's height is the live sample there, el
   foot locking released as the root rotates). Framework default 45°; the humanoid graph sets
   20° (P-IK5 2026-11-11, `slope_walk player_ik_vs_walkers`, sweep off/45/30/20°: player walk 90-180° turn lock drift
   33.7 → 17.5 cm, lateral 15.2 → 10.1-10.9 cm, run 180° 21.7 → 5.8 / 21.3 → 8.1 cm; straight walks unchanged; the
-  rest of the walk-turn drift is not yaw, it builds before 20°). The
+  rest of the walk-turn drift is not yaw, it builds before 20°). An inertialized state or slot switch lets every lock go, except in and
+  after a turn clip (`guards.hold`, `hold_angle`; locomotion.md "As built, turns in place"). The
   pelvis drops by the largest amount any foot needs, spring-smoothed. Legs solve with two-bone IK,
   using the animated knee direction as pole. Toes bend to the ground if
   tagged.

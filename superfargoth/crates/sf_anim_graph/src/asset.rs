@@ -579,6 +579,24 @@ pub const FOOT_LIFT: Def<f32> = def!(float "anim.graph.foot.lift" = 2.0)
     .net(Net::Presentation)
     .lifetime(Lifetime::Bake);
 
+/// Default of [`FootGuards::hold`].
+pub const FOOT_HOLD: Def<f32> = def!(float "anim.graph.foot.hold" = 0.2)
+    .range(0.0, 0.3)
+    .help("In and after a turn clip, a planted foot stays where it is through a state switch while the new state stands it within this (leg reaches; 0: every switch lets go)")
+    .source(Source::Measured("mw_walkers_bevy measure_turn_slides 2026-12-08: turns end up to 10 cm off the idle's stance and start up to 7 cm off it"))
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Bake);
+
+/// Default of [`FootGuards::hold_angle`].
+pub const FOOT_HOLD_ANGLE: Def<f32> = def!(float "anim.graph.foot.hold_angle" = 0.610_865_24)
+    .range(0.0, 1.0)
+    .help("Radians a planted foot's heading may stand off the animated one when a state switch or a stretched turn clip would turn it")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Bake);
+
 /// Robustness limits of `FootPlacement` (UE Foot Placement / Leg IK
 /// practice). Lengths are fractions of each leg's reach, so they hold for
 /// any rig size and body scale.
@@ -655,6 +673,25 @@ pub struct FootGuards {
     /// Industry: the cook's contact `release`; value Guess, same as the
     /// cook).
     pub lift: f32,
+    /// A lock outlives an inertialized state or slot switch when the host
+    /// asks for it ([`UpdateInputs::hold_feet`](crate::UpdateInputs::hold_feet)),
+    /// or the lock already outlived one, and the new
+    /// state plants that foot too and stands it within this distance and
+    /// `hold_angle` of the lock: the foot then rests where it stood, heading
+    /// included, until its next step, instead of sliding to the new stance.
+    /// Past it the lock lets go at the switch. Tunable (leg
+    /// reaches, 0-0.3, under `unplant`; default 0.2, about 18 cm on a person:
+    /// a turn ends up to 10 cm off the idle's stance and the next may start
+    /// 7 cm off it the other way, `measure_turn_slides`; 0: every switch lets go).
+    pub hold: f32,
+    /// How far (radians) a planted foot's heading may stand off the animated
+    /// one through a switch (`hold`), and off a turn clip's while the host
+    /// turns the body by more or less than the clip has
+    /// ([`UpdateInputs::clip_yaw`](crate::UpdateInputs::clip_yaw)): the leg
+    /// takes it until the next step. Wider than `unplant_angle`, which is for
+    /// a body that turns over feet whose clip does not turn. Tunable (0-1
+    /// rad; default 35 degrees, a Guess: the 90 and 180 turns met at 127 degrees ask for 32).
+    pub hold_angle: f32,
     /// Above this speed (m/s) the op blends out.
     pub max_speed: f32,
     /// Halflife of the op's weight (blend in and out), seconds.
@@ -676,6 +713,8 @@ impl Default for FootGuards {
             heel_rise: FOOT_HEEL_RISE.default_value(),
             toe_rise: FOOT_TOE_RISE.default_value(),
             lift: FOOT_LIFT.default_value(),
+            hold: FOOT_HOLD.default_value(),
+            hold_angle: FOOT_HOLD_ANGLE.default_value(),
             max_speed: 8.0,
             blend_halflife: 0.1,
             foot_halflife: 0.04,

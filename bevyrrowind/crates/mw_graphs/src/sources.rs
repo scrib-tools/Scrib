@@ -236,6 +236,10 @@ pub struct Slot {
     /// the body fell and end standing over the character's frame.
     #[serde(default)]
     pub in_place: bool,
+    /// Root motion is the heading alone: the ground travel stays in the pose. Turns in place, whose hips sway round the
+    /// spot the character stands on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub yaw_only: bool,
     /// Cut a seamless loop out of each candidate (generated takes ramp up and
     /// slow down: `sf_anim` `loop_cut.rs`). Overrides `looping`.
     #[serde(default)]
@@ -298,6 +302,7 @@ impl Slot {
                 vertical: self.vertical,
                 extract: !self.in_place,
                 anchor_end: self.in_place,
+                horizontal: !self.yaw_only,
                 ..RootMotionRules::default()
             },
             loop_cut: self.loop_cut.clone(),

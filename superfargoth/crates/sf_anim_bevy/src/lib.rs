@@ -180,6 +180,10 @@ pub struct AnimDrive {
     /// A2 update every other frame gets both frames' motion and its foot locks
     /// stay planted in the world (AN-1).
     pub moved: RootDelta,
+    /// The turn clip's own yaw in it ([`UpdateInputs::clip_yaw`]), summed and consumed as `moved`.
+    pub clip_yaw: f32,
+    /// [`UpdateInputs::hold_feet`], for the next update (consumed with it).
+    pub hold_feet: bool,
     /// The hips' raise over the clip's, feet kept ([`UpdateInputs::body_lift`]).
     pub body_lift: f32,
     /// Per probe (each leg, then each leg toe): ground under it, probed at last output's `probe_origins`.
@@ -293,6 +297,8 @@ impl Animator {
         let inputs = UpdateInputs {
             velocity: drive.velocity,
             moved: drive.moved,
+            clip_yaw: drive.clip_yaw,
+            hold_feet: drive.hold_feet,
             body_lift: drive.body_lift,
             ground: &drive.ground,
             look_target: drive.look_target,
@@ -612,6 +618,8 @@ fn evaluate(
         animator.update(dt, lod.tier);
         // Consumed: the motion from here on is the next update's input.
         animator.drive.moved = RootDelta::default();
+        animator.drive.clip_yaw = 0.0;
+        animator.drive.hold_feet = false;
         animator.posed = animator.output.posed;
         let i = lod.tier.index();
         #[allow(clippy::cast_possible_truncation)]

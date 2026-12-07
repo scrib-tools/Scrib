@@ -46,12 +46,15 @@ fn holds(c: &ConditionSpec, v: &HashMap<&str, f32>) -> bool {
 #[test]
 fn movement_conditions_are_exclusive_and_complete() {
     for t in Template::ALL {
-        let moves = build::movement_conditions(t);
-        for bits in 0..128u32 {
-            for turn in [-1.0, 0.0, 1.0] {
+        for (turns, turn, clip) in [(&[][..], -1.0, 0.0), (&[], 0.0, 0.0), (&[], 1.0, 0.0)]
+            .into_iter()
+            .chain([-1.0, 0.0, 1.0].into_iter().flat_map(|turn| (0..=4u8).map(move |c| (&[0usize, 1, 2, 3][..], turn, f32::from(c)))))
+        {
+            let moves = build::movement_conditions(t, turns);
+            for bits in 0..128u32 {
                 let b = |i: u32| if bits & (1 << i) != 0 { 1.0 } else { 0.0 };
                 let v: HashMap<&str, f32> =
-                    [(p::MOVING, b(0)), (p::RUNNING, b(1)), (p::SNEAKING, b(2)), (p::SWIMMING, b(3)), (p::ON_GROUND, b(4)), (p::JUMPING, b(5)), (p::STRAFING, b(6)), (p::TURN, turn)].into();
+                    [(p::MOVING, b(0)), (p::RUNNING, b(1)), (p::SNEAKING, b(2)), (p::SWIMMING, b(3)), (p::ON_GROUND, b(4)), (p::JUMPING, b(5)), (p::STRAFING, b(6)), (p::TURN, turn), (p::TURN_CLIP, clip)].into();
                 let hits: Vec<&str> = moves.iter().filter(|(_, when)| when.iter().all(|c| holds(c, &v))).map(|(s, _)| *s).collect();
                 assert_eq!(hits.len(), 1, "{t:?} {v:?}: {hits:?}");
             }
@@ -306,7 +309,8 @@ fn classic_keeps_the_morrowind_graph() {
 /// 2026-12-07 pose slots: the MQ23 furniture slots renamed to the interaction contract (`seat.bed_edge.b52.*`,
 /// `counter.bar.*`, `lean.wall.*`; interaction.md "Using a slot" 6).
 /// 2026-12-07: the digest leaves the manifest's clips out, so the clip batches above no longer change it.
-const CLASSIC_DIGEST: u64 = 0x03ec_223d_a1f7_f7fe;
+/// 2026-12-08: `FootGuards` gained `hold` and `hold_angle` (used only in and after a turn clip, which Classic has not).
+const CLASSIC_DIGEST: u64 = 0xd237_0ec4_0919_f85a;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.

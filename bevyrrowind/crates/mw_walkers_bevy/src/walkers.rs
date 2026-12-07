@@ -1220,6 +1220,33 @@ fn gizmos(
     }
 }
 
+/// The humanoid graph's turns in place, as the controller's feed names them.
+pub fn turn_clip_names() -> sf_controller_bevy::TurnClipNames {
+    use mw_graphs::build::{LOCOMOTION, Stance, gaits, states};
+    sf_controller_bevy::TurnClipNames {
+        param: gp::TURN_CLIP.into(),
+        machine: LOCOMOTION.into(),
+        states: gaits::TURNS.iter().enumerate().map(|(i, (state, _))| ((*state).into(), gaits::turn_value(i))).collect(),
+        from: [states::IDLE, states::WALK, states::RUN, states::TURN_LEFT, states::TURN_RIGHT].map(String::from).into(),
+        only_while: Some((gp::STANCE.into(), Stance::None.value())),
+    }
+}
+
+/// The turn clips' tunables (`anim.turn.*`), for the game's catalog.
+pub const TURN_TUNABLES: &[&dyn AnyDef] = sf_controller::BODY_TURN_TUNABLES;
+
+/// Binds the turn clips' tunables (`anim.turn.*`) to the controller's settings.
+pub fn add_turn_tunables(app: &mut App) {
+    use sf_controller::{TURN_CLIPS_ON, TURN_JOIN_S, TURN_MAX_STRETCH, TURN_MIN_DEG, TURN_SETTLE_HALFLIFE_S, TURN_SLACK_DEG};
+    app.init_resource::<ControllerSettings>();
+    let _ = app.add_tunable(&TURN_CLIPS_ON).bind_resource(|s: &mut ControllerSettings, v| s.turns.on = v);
+    let _ = app.add_tunable(&TURN_MIN_DEG).bind_resource(|s: &mut ControllerSettings, v: f32| s.turns.min_angle = v.to_radians());
+    let _ = app.add_tunable(&TURN_MAX_STRETCH).bind_resource(|s: &mut ControllerSettings, v| s.turns.max_stretch = v);
+    let _ = app.add_tunable(&TURN_SLACK_DEG).bind_resource(|s: &mut ControllerSettings, v: f32| s.turns.slack = v.to_radians());
+    let _ = app.add_tunable(&TURN_SETTLE_HALFLIFE_S).bind_resource(|s: &mut ControllerSettings, v| s.turns.settle_halflife = v);
+    let _ = app.add_tunable(&TURN_JOIN_S).bind_resource(|s: &mut ControllerSettings, v| s.turns.join = v);
+}
+
 /// Adds the walkers: controller stage, ground, pathgrids, HTN wander driver.
 #[allow(clippy::too_many_lines)] // plugin wiring
 pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, physics: bool) {
@@ -1237,6 +1264,8 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
         speed: Some(gp::SPEED.into()),
         // A body that holds a facing while it moves (a chair pulled out) steps backward or sideways, as the player's.
         strafing: Some(gp::STRAFING.into()),
+        // Turns in place on the hub idle: the unarmed stance (a drawn weapon turns over its Morrowind loop).
+        turn_clips: Some(turn_clip_names()),
     };
     // The mover probes physics when it runs (P5), else the `StaticWorld`.
     // NPC sight (MA14) probes the same ground.
@@ -1268,6 +1297,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     add_drive(app, vocab);
     crate::greeting::insert_records(app, &db);
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);
+    add_turn_tunables(app);
     app.insert_resource(GroundOnPhysics(physics))
         .insert_resource(ControllerSettings {
             params,
@@ -2081,6 +2111,10 @@ mod mannerism_tests;
 #[cfg(test)]
 #[path = "post_tests.rs"]
 mod post_tests;
+
+#[cfg(test)]
+#[path = "turn_clips_real_tests.rs"]
+mod turn_clips_real_tests;
 
 #[cfg(test)]
 #[path = "held_real_tests.rs"]
