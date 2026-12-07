@@ -413,7 +413,11 @@ fn prev_ok(r: &CompiledRule, cur: Option<&CompiledRule>) -> bool {
 #[allow(clippy::too_many_lines)]
 pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &Sense, out: &mut ActionOutput) {
     // A sensed or held pose slot: its warps' missing clips get a procedural stand-in (pose.rs).
-    let stand = sense.seat.map(|s| (crate::pose::stand_in_slot(&s), s.blend_s)).or_else(|| state.seat.map(|s| (s.stand, s.blend_s)));
+    // While a move runs (`state.warp`) on a held slot the latched pose is the one the move started for: a
+    // sense that changes mid-move (another exit picked, another slot reported) never moves the path under
+    // the warp's fixed correction, so the move ends on its own target.
+    let latched = state.seat.filter(|_| state.warp.is_some()).map(|s| (s.stand, s.blend_s));
+    let stand = latched.or_else(|| sense.seat.map(|s| (crate::pose::stand_in_slot(&s), s.blend_s))).or_else(|| state.seat.map(|s| (s.stand, s.blend_s)));
     let posed = Posed::new(ctx.slots, ctx.rules.pose_keys(), stand);
     let ctx = &StepCtx { slots: &posed, ..*ctx };
     let (rules, p, tick) = (ctx.rules, ctx.params, cmd.tick);
@@ -1120,7 +1124,15 @@ fn start(
 /// keeps it; any other move leaves the slot and returns it if the enter had landed (the caller
 /// sends [`EventKind::SeatExited`], once).
 fn seat_chain(r: &CompiledRule, state: &mut ActionState, sense: &Sense) -> Option<SeatState> {
-    if matches!(r.rule.owner, Owner::Seated | Owner::Warp { target: WarpTarget::SlotExit, .. }) {
+    if matches!(r.rule.owner, Owner::Warp { target: WarpTarget::SlotExit, .. }) {
+        // The exit's stand pose is latched as the move starts (the sense's pick of this tick).
+        if let (Some(seat), Some(s)) = (state.seat.as_mut(), sense.seat.as_ref()) {
+            seat.stand = crate::pose::stand_in_slot(s);
+            seat.blend_s = s.blend_s;
+        }
+        return None;
+    }
+    if r.rule.owner == Owner::Seated {
         return None;
     }
     let left = state.seat.take().filter(|s| s.entered);

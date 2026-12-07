@@ -511,7 +511,7 @@ pub const USE_ALIGN_TURN_DPS: Def<f32> = gp(def!(float "interact.use.align_turn_
     .unit(Unit::None)
     .help("deg/s: a seat user turns to its lead-in use's stand facing at this rate (IN9b2)"));
 pub const POSE_BLEND_S: Def<f32> = gp(def!(float "interact.pose.blend_s" = 0.8)
-    .range(0.1, 3.0)
+    .range(0.0, 3.0)
     .unit(Unit::Seconds)
     .help("A pose slot (sit, lean, lie) whose enter or exit clip is missing eases between its stand pose and its frame over this, the loop pose blending in or out (procedural enter)"));
 pub const CARRY_PRESENT_BLEND_S: Def<f32> = gp(def!(float "interact.carry.present_blend_s" = 0.2)

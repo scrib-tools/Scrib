@@ -166,3 +166,23 @@ fn no_blend_time_refuses_a_missing_clip_as_before() {
     assert_eq!(r.refused(ENTER), Some(Refused::NoRootPath));
     assert_eq!(r.count(EventKind::SeatRefused(SLOT)), 1);
 }
+
+#[test]
+fn a_sense_that_changes_mid_blend_does_not_move_the_enter_off_its_slot() {
+    let seat = seat();
+    let mut r = run(seat, loop_only());
+    // Walk the approach in, then start the procedural enter.
+    let mut blends = Vec::new();
+    until(&mut r, ENTER, Command::default(), 400, &mut blends);
+    for _ in 0..6 {
+        tick(&mut r, Command::default());
+    }
+    assert!(at(&r, ENTER), "still blending in");
+    // The exit pick changes (and the blend time with it): the enter still lands on the slot it started for.
+    let moved = WorldSeat { exit: RootPose::new(seat.exit.position + Vec3::new(0.3, 0.0, -0.2), seat.exit.yaw + 0.8), ..seat };
+    r.seat = Some(moved);
+    r.blend_s = BLEND_S * 2.0;
+    until(&mut r, LOOP, Command::default(), 200, &mut blends);
+    assert_posed(&r, seat.enter);
+    assert_eq!(r.count(EventKind::SeatEntered(SLOT)), 1);
+}

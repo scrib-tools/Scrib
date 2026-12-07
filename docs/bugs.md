@@ -306,3 +306,4 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 ## Net, co-op
 
 - BG-101 | diagnosed | The net join handshake compares the mod profile fingerprint (net.md "Join handshake"), but that fingerprint keys on-disk mod files by (path, size, mtime) (`sf_mods/src/load.rs:130-170`): two machines with byte-identical mods would differ and be refused. Join needs a content hash of record files (and VFS inputs), not stat keys. Spec-only, net not built (IN48-REV 2026-11-29). | `superfargoth/docs/specs/net.md:99-102` | -
+- BG-243 | open | Two knobs for one sit-down length: `interact.pose.blend_s` (player, 0.8 s, `SeatSense::blend_s`) and `ai.slots.pose_blend_s` (NPC walker host, 0.25 s); a later slice makes NPCs use the player's path, then the second goes (found 2026-12-07, pose-slots review). | `sf_interaction_bevy/src/lib.rs:513`, `sf_ai_bevy/src/slots.rs:52` | -

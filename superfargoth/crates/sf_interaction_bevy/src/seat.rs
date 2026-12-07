@@ -506,7 +506,7 @@ pub(crate) fn seat_requests(
 }
 
 /// Step 2: grants and refusals of this tick's claims, then each held seat into its user's aim.
-#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines, clippy::needless_pass_by_value)]
 pub(crate) fn seat_offers(
     mut answered: MessageReader<ClaimAnswered>,
     claims: Res<InteractionClaims>,
@@ -521,6 +521,7 @@ pub(crate) fn seat_offers(
     mut seats: ResMut<SeatUses>,
     mut out: MessageWriter<ClaimRequest>,
     mut reports: MessageWriter<SeatReport>,
+    (tick, mut rests): (Res<InteractionTick>, MessageWriter<RestRequested>),
     mut commands: Commands,
 ) {
     for a in answered.read() {
@@ -532,6 +533,10 @@ pub(crate) fn seat_offers(
             Ok(_) => u.phase = SeatPhase::Granted,
             Err(refusal) => {
                 reports.write(report(a.request.user, u, SeatStep::ClaimRefused(refusal)));
+                // A sleep that cannot lie down still rests (module docs of `rest.rs`).
+                if u.rest && let Some(i) = users.iter().find(|i| i.user == a.request.user) {
+                    rests.write(RestRequested { tick: tick.0, user: i.user, actor: i.actor, placement: u.slot.placement, slot: Some(u.slot.slot) });
+                }
                 seats.0.remove(&a.request.user);
             }
         }
@@ -577,6 +582,9 @@ pub(crate) fn seat_offers(
                         clear_clips(&mut commands, u.entity, clips.is_some());
                         clear_lead(&mut commands, u.entity);
                         reports.write(report(*key, u, SeatStep::Lost(loss)));
+                        if u.rest {
+                            rests.write(RestRequested { tick: tick.0, user: *key, actor: user.actor, placement: u.slot.placement, slot: Some(u.slot.slot) });
+                        }
                         false
                     }
                 };
@@ -742,6 +750,12 @@ pub(crate) fn seat_events(
                     aim.0 = None;
                     clear_clips(&mut commands, seat.entity, true);
                     reports.write(report(*key, seat, SeatStep::EnterRefused(c.output.refusals.iter().copied().collect())));
+                    // The body never lay down: the rest is asked now, unless the player took the approach back.
+                    let cancelled = c.output.refusals.iter().any(|r| r.reason == sf_action::Refused::ApproachCancelled);
+                    if seat.rest && !cancelled {
+                        let placement = seat.slot.placement;
+                        rests.write(RestRequested { tick: tick.0, user: *key, actor: user.actor, placement, slot: Some(seat.slot.slot) });
+                    }
                     return false;
                 }
                 _ => {}
