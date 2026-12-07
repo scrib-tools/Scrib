@@ -242,11 +242,11 @@ echo "running $(date +%H:%M:%S)" >> "$ticket"
 # never ages old ones out; with every worktree x debug/release/check x feature set (and the vendored Bevy crates,
 # which build incrementally as path crates) it reached ~660 GB on 2026-11-11 and filled C: on 2026-11-29. While this
 # ticket holds its lane, no other queued build of that lane runs anywhere, so when the disk holding the targets has
-# less than SCRIB_INCREMENTAL_MIN_FREE_GB free (GB; default 250, Guess: about a day of loop builds), delete the
+# less than SCRIB_INCREMENTAL_MIN_FREE_GB free (GB; default 50, owner 2026-12-08: at 250 it wiped before every build), delete the
 # `incremental` folders of every Scrib target of this lane (lane b: scrib, scrib-wt/*; lane c: their -check twins).
 # Cost: one slower rebuild of the workspace crates (dependencies are never incremental). 0 turns it off.
 clean_incremental() {
-    local min="${SCRIB_INCREMENTAL_MIN_FREE_GB:-250}" top real base free d t n=0
+    local min="${SCRIB_INCREMENTAL_MIN_FREE_GB:-50}" top real base free d t n=0
     [ "$min" -gt 0 ] 2>/dev/null || return 0
     top="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" || return 0
     real="$(readlink -f "$top/target" 2>/dev/null)"
