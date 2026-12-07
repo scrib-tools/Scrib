@@ -2251,3 +2251,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   docs/research/ai-animated-life-2026-12-07.md.
 - 2026-12-08 (animation; owner): the owner will not rate every clip, "especially if we do thousands of them". No step may need a rating per clip.
   Working method (agent proposal, not yet discussed): a few clips per new kind of move or method, the rest seen in the game scenes.
+- 2026-12-08 (build; owner): one checkout, one build folder, one building agent at a time; the pool of 3 worktree slots is gone. Long work goes on
+  a branch in the main checkout. All Scrib builds were deleted for a fresh start. CONTRIBUTING.md "Parallel sessions" 2.

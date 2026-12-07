@@ -17,11 +17,11 @@ Tool: [frankbria/ralph-claude-code](https://github.com/frankbria/ralph-claude-co
 
 ## Start a loop
 
-1. `bash bevyrrowind/tools/worktree.sh new <name>` (own branch `wt/<name>`, own build folder).
-2. In the worktree: `.ralphrc` from `tools/loop/ralphrc.template`; `.ralph/PROMPT.md` from
+1. `git checkout -b wt/<name>` in the main checkout (owner 2026-12-08: no worktrees; nobody else builds or edits code while the loop runs).
+2. At the root: `.ralphrc` from `tools/loop/ralphrc.template`; `.ralph/PROMPT.md` from
    `tools/loop/PROMPT.template.md` (fill the lane, sources, crates); `.ralph/fix_plan.md` = a `PLAN` item first (the
    loop writes its own rows), or rows already specced (one deliverable + its exact test each, `- [ ] <ID> ...`);
-   empty `.ralph/QUESTIONS.md`; `.ralph/AGENT.md` (build and test notes: copy one from another loop's worktree; ralph's
+   empty `.ralph/QUESTIONS.md`; `.ralph/AGENT.md` (build and test notes: copy one from `.sessions/_archive/slots-2026-12-08/`; ralph's
    start-up integrity check refuses to run without it, 2026-11-30). `.ralph/` is not committed.
 3. Register `.sessions/loop-<name>.md` in the main checkout (Scope, Status).
 4. Launch in its own window so it outlives your session:
@@ -39,7 +39,7 @@ Tool: [frankbria/ralph-claude-code](https://github.com/frankbria/ralph-claude-co
   handoff size: `python tools/loop/context_cost.py`.
 - Merge: from the main checkout, `git merge wt/<name>` (CHANGELOG conflicts: keep both blocks), then the manifest checks
   (CONTRIBUTING "Building") and push. Merge main back into `wt/<name>` so the loop builds on current code.
-- Done: the loop ends on its STOP item. Merge, `worktree.sh rm <name>`, archive `.sessions/loop-<name>.md`.
+- Done: the loop ends on its STOP item. Merge, archive `.sessions/loop-<name>.md`.
 
 ## Why ~240k
 

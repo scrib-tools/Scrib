@@ -200,8 +200,8 @@ anywhere in Bevy's dependency closure (`superfargoth/docs/build-perf.md` "Featur
   build at all.
 - **CI is the backstop (owner 2026-11-26):** every push to main runs the full gate below. For a risky slice
   (manifests, cross-crate refactors) push it first with `bash bevyrrowind/tools/ci_push.sh <name> <your paths>`, which
-  pushes HEAD plus your paths to branch `ci/<name>` (no commit on main, shared index untouched; a worktree pushes its
-  `wt/<name>` branch, a PR runs it too) and GitHub Actions (`.github/workflows/ci.yml`, Windows runners, jobs in
+  pushes HEAD plus your paths to branch `ci/<name>` (no commit on main, shared index untouched; a branch pushes as
+  `wt/<name>`, a PR runs it too) and GitHub Actions (`.github/workflows/ci.yml`, Windows runners, jobs in
   parallel) runs everything below off the laptop; follow it with `gh run watch --interval 120` (never a tighter loop: all
   sessions share one GitHub API quota of 5000 calls/h, and `gh run watch` polls every 3 s by default), read failures with
   `gh run view --log-failed`, and `ci_push.sh --done <name>` after. Push it before an owner launch, so the owner checks
@@ -238,14 +238,13 @@ Several sessions may work **in the same working tree** at once.
    the same turn (old handoffs, not live sessions). A file untouched for 24 h may be archived by anyone; a
    handoff stays readable there by path.
 2. **One build at a time,** through `cargo_turn.sh` ("Building"). Keep the build/test cycle short.
-   **Worktrees are a fixed pool of 3 warm slots (owner 2026-12-01: new worktrees each compiled the whole workspace,
-   18-30 min and 20-40 GB, and their queue waits cost an hour a day).** Loops, agents and long or risky slices
-   (manifests, cross-crate refactors) work in a slot: `bash bevyrrowind/tools/worktree.sh take <slot> <name>` puts a
-   clean slot on branch `wt/<name>` from main and keeps its build folder, so only what differs recompiles. Never create
-   one: `worktree.sh new` refuses past `SCRIB_WT_MAX` (3, the build-agent cap). Each slot has its own build folder
-   (never share one target between checkouts: cargo would reuse the other's build of a crate); sccache serves every
-   crates.io crate across them (`superfargoth/docs/build-perf.md`). Short slices stay in the main tree. No
-   Agent-tool worktrees (`isolation: "worktree"`): they start cold.
+   **One checkout, one build folder, one building agent at a time (owner 2026-12-08; replaces the pool of 3 worktree
+   slots).** Four checkouts had grown to ~500 GB of builds, each dependency change compiled once per checkout, and
+   builds waited 8 h for each other in two days. All work happens in the main checkout: small slices on main, a long or
+   risky one on a branch there, which is merged before the next work starts. No worktrees: `worktree.sh new` refuses
+   (`SCRIB_WT_MAX` is 0), and no Agent-tool worktrees (`isolation: "worktree"`). Only the agent that holds the build edits
+   code; research, review and clip work may run beside it, without cargo. `target/` also holds data that is not a
+   build (`perf/` results, `worldgen/` worlds, the `sf_dlss/` package): never delete the whole folder.
 3. **Shared files.** ROADMAP: edit only your task's lines. `DECISIONS.md`: append only. Root `Cargo.toml` /
    `Cargo.lock`: change only when your scope needs a new crate or dependency, and note it in your session file.
 4. **Never commit unless asked.** If asked, `git add` your new files, then `git commit -- <paths>` (commits only
@@ -371,11 +370,11 @@ notes, only `docs/specs/`. Don't mix the two in one session.
   |---|---|
   | A question, a check, a fix in a few files | The session the owner talks to does it. No agents. |
   | One system, several slices on the same code (a feature, a bug pass) | One agent, or the session itself, carries every slice in order: test + clippy + commit per slice. Next slices go to the agent that has the context (SendMessage), never to a new one. |
-  | A long lane, many rows, hours unattended (owner away) | A Ralph loop over a plan file in a worktree: `tools/loop/README.md`. |
+  | A long lane, many rows, hours unattended (owner away) | A Ralph loop over a plan file, on a branch, the only builder while it runs: `tools/loop/README.md`. |
   | Independent reading (research across sources, surveys) | Parallel `researcher` agents (Sonnet), each returning a short sourced conclusion. |
 
   Never: coordinator or relay sessions ("Parallel sessions" 6), a fresh agent per slice of the same code, a fleet of
-  review agents for a quick check, more than 3 building agents or loops at once (+2 research-only). Everything runs
+  review agents for a quick check, more than 1 building agent or loop at once (owner 2026-12-08; +2 research-only). Everything runs
   on the owner's subscription (Claude Code, Agent tool, Ralph), never an API-key runner.
 - **Every agent names its model by role (owner 2026-12-06; was "a strong model writes code, lighter models research").**
   An agent that inherits the session's model runs on Opus at high effort whatever its job: in the week of
@@ -397,7 +396,7 @@ notes, only `docs/specs/`. Don't mix the two in one session.
   engineer with that report, never retries the builder. **Builders on Sonnet are a trial (2026-12-06):** if a
   Sonnet-built slice fails an owner check where an Opus one would likely not have, log it in
   `docs/ledger/build.md` and move that kind of work to `engineer`.
-- **Review before merge (owner 2026-12-06).** A worktree branch or a multi-slice change gets one review by
+- **Review before merge (owner 2026-12-06).** A branch or a multi-slice change gets one review by
   `lean-routing:reviewer` before it merges into main (or, in the main tree, before its last commit): the brief or
   spec, the diff (`git diff main...HEAD`), and the tests that prove it. The author fixes blockers, or writes in the
   commit why one is not a bug. One review per branch, not per slice, and none for a few-line fix or a docs change.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Git worktrees for parallel sessions (build-speed BS2b, 2026-11-26; CONTRIBUTING.md "Parallel sessions").
+# Git worktrees: OFF since 2026-12-08 (owner: one checkout, one build folder; CONTRIBUTING.md "Parallel sessions").
 # A worktree is a second checkout on its own branch, so one session's half-done edit never breaks another's build.
 #
 #   bash bevyrrowind/tools/worktree.sh take <slot> <name> [base]  # reuse a warm worktree: branch wt/<name> from base (main)
-#   bash bevyrrowind/tools/worktree.sh new <name> [base]   # only while fewer than SCRIB_WT_MAX (3) worktrees exist
+#   bash bevyrrowind/tools/worktree.sh new <name> [base]   # refuses unless SCRIB_WT_MAX (default 0) allows it
 #   bash bevyrrowind/tools/worktree.sh init [dir]          # give an existing worktree (e.g. an Agent-tool one) its target
 #   bash bevyrrowind/tools/worktree.sh list
 #   bash bevyrrowind/tools/worktree.sh rm <name|dir>       # removes the checkout and its build folder; keeps the branch
@@ -12,7 +12,7 @@
 # workspace root and checks freshness by mtime, so two checkouts sharing one target would reuse each other's
 # builds of the same crate. The build folder is C:\cargo-target\scrib-wt\<name> (D: is nearly full), reached
 # through `target` junctions like the main checkout's. A new worktree's first build compiles the whole workspace
-# (2026-12-01: 18-30 min, 20-40 GB). So worktrees are a fixed pool (owner 2026-12-01): at most SCRIB_WT_MAX (3, the
+# (2026-12-01: 18-30 min, 20-40 GB). Until 2026-12-08 worktrees were a fixed pool (owner 2026-12-01): at most 3 (the
 # build-agent cap) exist, each keeps its build folder warm for good, and new work takes a clean slot with `take`
 # (a branch switch: only what differs from that slot's last build recompiles). `new` refuses once the pool is full.
 # Builds still go through tools/cargo_turn.sh, which uses the main checkout's queue from any worktree.
@@ -65,10 +65,10 @@ case "$1" in
         ;;
     new)
         [ -n "$2" ] || { echo "usage: worktree.sh new <name> [base]" >&2; exit 2; }
-        max="${SCRIB_WT_MAX:-3}"
+        max="${SCRIB_WT_MAX:-0}"
         if [ "$(pool_size)" -ge "$max" ]; then
-            echo "worktree: the pool is full ($(pool_size) of $max worktrees). Take a clean slot instead:" >&2
-            echo "  bash bevyrrowind/tools/worktree.sh take <slot> $2" >&2
+            echo "worktree: refused ($(pool_size) of $max allowed). Work on a branch in the main checkout (owner 2026-12-08):" >&2
+            echo "  git checkout -b wt/$2" >&2
             git -C "$main" worktree list >&2
             exit 1
         fi
@@ -85,6 +85,8 @@ case "$1" in
         dir="$2"; [ -d "$dir" ] || dir="$wt_root/$2"
         dir="$(cd "$dir" && pwd)"; name="$(basename "$dir")"
         for link in target bevyrrowind/target superfargoth/target; do unjunction "$dir/$link"; done
+        # A slot's "animation packs" may be a link to the main checkout's: unlink it, or the removal could follow it.
+        [ -L "$dir/animation packs" ] && unjunction "$dir/animation packs"
         git -C "$main" worktree remove "$dir"
         rm -rf "${tgt_root:?}/$name"
         # clippy/check build in <target>-check (cargo_turn.sh check lane).
