@@ -9,8 +9,16 @@
 //! the clip's marks ([`UseClock`], host-fed) attach the prop at `attach` and let go at `release`; a `follow_hand`
 //! prop rides the carrying hand's bone at the grip's offset ([`UseProp`]), turned about the wrist by the `keep`
 //! rules; a prop track (`slide`, `hinge`, `none`) moves the prop and every hand reaches its grip on it; the other
-//! hand's IK target and each hand's finger pose blend in over `interact.use.grip_blend_s` ([`UseHands`], which the
-//! host feeds to its graph). [`InterruptUse`] applies `on_interrupt`. Bevy-free maths: `sf_interaction::use_run`.
+//! hand's IK target and each hand's finger pose ([`UseHands`], which the host feeds to its graph). [`InterruptUse`]
+//! applies `on_interrupt`. Bevy-free maths: `sf_interaction::use_run`.
+//!
+//! **Reach and place** (interaction-object-use.md "Reach and place"): the clip is never trusted to reach. Every
+//! hand's IK target is its grip on the prop, its weight rising to 1 over `interact.use.reach_s` by the hand's grasp
+//! moment (`attach`, a track's first contact, or its own `contact.<hand>`), fingers closing with it; a track moves
+//! only with every hand pinned. At `attach` the prop is taken from where it is against the hand and moves onto the
+//! grip over `interact.use.grip_blend_s` (no jump even when the hand falls short), and the carrying hand eases off
+//! the grip over `reach_s`. A put-down started with [`StartUse::place`] carries the prop by IK to that pose by
+//! `release` and ends [`UseOutcome::Placed`] with the prop exactly there; the host sets the body there at rest.
 //!
 //! The shell does not log: [`ObjectUseData::issues`] are the last rebuild's skipped rows and [`UseWarning`]s the
 //! runtime's problems (missing clip, mark, bone, unmet `keep`), each once per run; the game logs them.
@@ -27,8 +35,8 @@ use sf_interaction::object_use::{
     Bounds, CarryGates, GripHand, Hands, ObjectUse, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward, UseGrip,
 };
 use sf_interaction::use_run::{
-    ClipMark, MARK_ATTACH, UsePhase, UseRun, UseTimeline, compose, faced_grip, hand_on_grip, keep_correction, keep_subject, prop_in_hand,
-    track_offset, track_progress,
+    ClipMark, MARK_ATTACH, MARK_RELEASE, UsePhase, UseRun, UseTimeline, compose, faced_grip, grasp_time, hand_on_grip, inverse,
+    keep_correction, keep_subject, lerp_frame, prop_in_hand, reach_weight, track_offset, track_progress,
 };
 use sf_interaction::{Frame, TagId};
 use sf_records::{RecordDb, RecordId};
@@ -144,6 +152,10 @@ pub struct StartUse {
     pub use_id: RecordId,
     pub prop_world: Frame,
     pub bounds: Bounds,
+    /// Where a put-down sets the prop (use space, the prop's pose at rest): the hand carries it there by the clip's
+    /// `release` and the use ends with the prop exactly on it ([`UseOutcome::Placed`]). `None`: a use that releases
+    /// lets go where the hand leaves it (warned, [`UseProblem::NoPlace`]).
+    pub place: Option<Frame>,
 }
 
 /// Why a use was interrupted (the host's stagger, knockdown, physics takeover, AI pre-emption).
@@ -175,6 +187,8 @@ pub struct InterruptUse {
 pub enum UseOutcome {
     /// The clip's `release`: the prop rests at `prop_world`.
     Released,
+    /// The clip's `release` with a destination ([`StartUse::place`]): the prop is set exactly on `prop_world`, at rest.
+    Placed,
     /// Let go as a body with this velocity (m/s, world).
     Dropped { velocity: Vec3 },
     /// Put away by the holder.
@@ -222,6 +236,8 @@ pub enum UseProblem {
     NoAttachMark(String),
     /// A `keep` rule could not be met within `interact.use.keep_max_wrist_deg` (its index).
     KeepUnmet(usize),
+    /// A carried use whose clip `release`s was started with no destination: it lets go where the hand leaves it.
+    NoPlace,
 }
 
 /// One [`UseProblem`] for the game's log.
@@ -245,6 +261,11 @@ pub struct ActiveUse {
     pub holder_dir: Vec3,
     /// The use's `on_interrupt`, kept for a reload that removes the use.
     pub on_interrupt: OnInterrupt,
+    /// A put-down's destination ([`StartUse::place`]).
+    pub place: Option<Frame>,
+    /// The prop in the carrying hand's frame at `attach` (where it was, against the hand bone): the in-hand offset
+    /// moves from it onto the grip's over `interact.use.grip_blend_s`, so the prop never jumps at attach.
+    pub attach_from: Option<Frame>,
     /// The carrying hand's velocity, m/s (dropping).
     pub hand_velocity: Vec3,
     last_hand: Option<Vec3>,
@@ -266,10 +287,14 @@ impl ActiveUse {
 
 /// The use's hands this frame (the host's grip feed writes them into the graph's hand IK slots and finger pose
 /// layer): per hand ([`LEFT`], [`RIGHT`]) the hand bone's world target and weight, and the finger pose and weight.
+/// `fixed`: the target stays put in the world (a grip on a resting or tracked prop, a put-down's destination): the
+/// host turns it into character space with the frame it draws now; otherwise it derives from the sampled bones (a
+/// carried prop, a `keep` turn) and goes back with the frame they were sampled in.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct UseHands {
     pub ik: [Option<(Frame, f32)>; 2],
     pub pose: [Option<(String, f32)>; 2],
+    pub fixed: [bool; 2],
 }
 
 /// How the host places a prop in use.
@@ -306,6 +331,9 @@ pub struct HeldProp {
 
 /// The carry use of `class` (`<class>.carry`), the use a held prop rides the hand with.
 pub const CARRY_USE: &str = "carry";
+/// The put-down use of `class` (`<class>.put_down`): a host that sets a held prop on a destination runs it with
+/// [`StartUse::place`] ("Reach and place"); a class without one is set there with no reach.
+pub const PUT_DOWN_USE: &str = "put_down";
 
 /// The marks of a use clip from its cooked events (`sf_anim::Clip::events`: points and windows) and its length.
 #[must_use]
@@ -448,6 +476,8 @@ fn start_uses(
                 start: s.prop_world,
                 holder_dir,
                 on_interrupt: u.on_interrupt,
+                place: s.place,
+                attach_from: None,
                 hand_velocity: Vec3::ZERO,
                 last_hand: None,
                 warned_keep: false,
@@ -574,6 +604,9 @@ fn step_uses(
             } else if timeline.time_of(MARK_ATTACH).is_none() {
                 warnings.write(warn(UseProblem::NoAttachMark(u.clips.0.clone())));
             }
+            if matches!(u.prop_motion, PropMotion::FollowHand) && timeline.time_of(MARK_RELEASE).is_some() && active.place.is_none() {
+                warnings.write(warn(UseProblem::NoPlace));
+            }
         }
         let edges = active.run.advance(timeline, now, dt);
         let bone = |name: &str| bones.0.get(name).copied();
@@ -581,9 +614,12 @@ fn step_uses(
         let blend = active.run.blend(p.use_grip_blend_s);
         let (bounds, holder_dir) = (active.bounds, active.holder_dir);
         let palm_obj = |g: &UseGrip| faced_grip(g, class, &bounds, holder_dir);
+        let track = !matches!(u.prop_motion, PropMotion::FollowHand);
+        let reach_s = p.use_reach_s;
 
         // The prop.
         let mut ik: [Option<(Frame, f32)>; 2] = [None, None];
+        let mut fixed = [false; 2];
         let (world, placement) = match (active.run.phase, &u.prop_motion) {
             (UsePhase::Reaching, _) => (active.start, PropPlacement::Rest),
             (_, PropMotion::FollowHand) => {
@@ -593,7 +629,14 @@ fn step_uses(
                     end(&mut commands, &mut ended, holder, &active, UseOutcome::Released, active.start);
                     continue;
                 };
-                let offset = prop_in_hand(&frame.palm[main], &palm_obj(grip));
+                // Taken from where it is ("Reach and place"): at attach the prop's pose against the hand, then onto the
+                // grip over the grip blend (a hand on its grip makes both the same; a use started on a prop already
+                // in the hand keeps it where it was).
+                if edges.attached {
+                    active.attach_from = Some(compose(&inverse(&hand), &active.start));
+                }
+                let on_grip = prop_in_hand(&frame.palm[main], &palm_obj(grip));
+                let offset = active.attach_from.map_or(on_grip, |from| lerp_frame(&from, &on_grip, blend));
                 // Keep rules turn the carrying hand about its wrist, within the wrist budget.
                 let mut budget = p.use_keep_max_wrist_deg.to_radians();
                 let mut corrected = hand;
@@ -624,9 +667,21 @@ fn step_uses(
                         warnings.write(warn(UseProblem::KeepUnmet(i)));
                     }
                 }
-                if corrected.rotation != hand.rotation {
-                    ik[main] = Some((corrected, blend));
-                }
+                let kept = (corrected.rotation != hand.rotation).then_some((corrected, blend));
+                // The carrying hand in the world: toward a put-down's destination by `release`, else easing off the
+                // grip it reached for (the hand that holds the prop at its start pose). A use that attaches at its
+                // start (a prop already in the hand) reached for nothing: no ease-out, the hand never pinned.
+                let place = active.place.zip(timeline.time_of(MARK_RELEASE)).map(|(place, at)| (compose(&place, &inverse(&offset)), reach_weight(now, at, reach_s)));
+                let reach = place.filter(|(_, w)| *w > 0.0).or_else(|| {
+                    let grasp = grasp_time(timeline, main == LEFT, false);
+                    let w = 1.0 - reach_weight(now, grasp + reach_s, reach_s);
+                    (grasp > 0.0 && w > 0.0).then(|| (compose(&active.start, &inverse(&offset)), w))
+                });
+                ik[main] = match (kept, reach) {
+                    (Some((k, kw)), Some((r, rw))) => Some((lerp_frame(&k, &r, rw), kw.max(rw))),
+                    (k, r) => r.or(k),
+                };
+                fixed[main] = reach.is_some();
                 // The hand's velocity (a drop throws with it).
                 if dt > 0.0
                     && let Some(last) = active.last_hand
@@ -644,21 +699,26 @@ fn step_uses(
         if let Ok(mut prop) = props.get_mut(active.prop) {
             *prop = UseProp { holder, world, placement };
         }
-        // The hands: every grip not carrying reaches its point on the prop; finger poses blend in.
+        // The hands: every hand not carrying reaches its grip on the prop by its grasp moment (the carrying hand
+        // too, before attach) and stays on it; finger poses close with the reach.
         let mut pose: [Option<(String, f32)>; 2] = [None, None];
-        if active.run.phase != UsePhase::Reaching {
-            for g in &u.grips {
-                let side = hand_side(g.hand, main);
-                let carrying = matches!(placement, PropPlacement::InHand { side: s, .. } if s == side);
-                if !carrying {
-                    ik[side] = Some((hand_on_grip(&world, &palm_obj(g), &frame.palm[side]), blend));
-                }
-                pose[side] = g.pose.clone().map(|name| (name, g.curl * blend));
+        for g in &u.grips {
+            let side = hand_side(g.hand, main);
+            let on = reach_weight(now, grasp_time(timeline, side == LEFT, track), reach_s);
+            let carrying = matches!(placement, PropPlacement::InHand { side: s, .. } if s == side);
+            if !carrying && on > 0.0 {
+                ik[side] = Some((hand_on_grip(&world, &palm_obj(g), &frame.palm[side]), on));
+                fixed[side] = !matches!(placement, PropPlacement::InHand { .. });
             }
+            pose[side] = g.pose.clone().map(|name| (name, g.curl * on));
         }
-        *hands = UseHands { ik, pose };
+        *hands = UseHands { ik, pose, fixed };
         if edges.released {
-            let outcome = UseOutcome::Released;
+            let placed = matches!(placement, PropPlacement::InHand { .. }) && active.place.is_some();
+            let (outcome, world) = match active.place.filter(|_| placed) {
+                Some(place) => (UseOutcome::Placed, place),
+                None => (UseOutcome::Released, world),
+            };
             if let Some(then) = &u.then {
                 next.write(UseNext { holder, prop: active.prop, then: then.clone() });
             }

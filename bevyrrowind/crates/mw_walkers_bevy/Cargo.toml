@@ -93,6 +93,9 @@ sf_anim_graph = { workspace = true, features = ["bake"] }
 sf_calendar.workspace = true
 # MA15b: the hurt tests build a `HitLanded` (its guard, side, tier and damage types).
 sf_combat.workspace = true
+# Reach and place: the real held-prop test bakes this build's humanoid graph warm into the shared store (no manifest).
+mw_vfs.workspace = true
+sf_vfs.workspace = true
 # AI14f: the door pass tests answer the shell's activations as the scripts would.
 sf_script_bevy.workspace = true
 

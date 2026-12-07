@@ -88,7 +88,7 @@ mod runtime {
     use sf_interaction::Frame;
     use sf_interaction::data::Vocabulary;
     use sf_interaction::object_use::{Bounds, Then};
-    use sf_interaction::use_run::{ClipMark, UseTimeline};
+    use sf_interaction::use_run::{ClipMark, UseTimeline, compose, lerp_frame};
     use sf_records::RecordId;
 
     use super::db;
@@ -154,9 +154,23 @@ mod runtime {
     }
 
     fn start(app: &mut App, holder: Entity, id: &str, prop_world: Frame, bounds: Bounds) -> Entity {
+        start_placed(app, holder, id, prop_world, bounds, None)
+    }
+
+    fn start_placed(app: &mut App, holder: Entity, id: &str, prop_world: Frame, bounds: Bounds, place: Option<Frame>) -> Entity {
         let prop = app.world_mut().spawn_empty().id();
-        app.world_mut().write_message(StartUse { holder, prop, use_id: RecordId::new(id), prop_world, bounds });
+        app.world_mut().write_message(StartUse { holder, prop, use_id: RecordId::new(id), prop_world, bounds, place });
         prop
+    }
+
+    fn gap(a: &Frame, b: &Frame) -> f32 {
+        a.translation.distance(b.translation)
+    }
+
+    /// The hand an IK of `weight` toward `target` draws from the animated `hand` (what the host's solver does when
+    /// the arm reaches).
+    fn solved(hand: Frame, ik: Option<(Frame, f32)>) -> Frame {
+        ik.map_or(hand, |(t, w)| lerp_frame(&hand, &t, w))
     }
 
     /// One frame at playhead `now` with the hand at `hand`.
@@ -228,11 +242,19 @@ mod runtime {
         let yaw = Quat::from_rotation_y(90f32.to_radians());
         let start_world = Frame { translation: Vec3::new(2.0, 0.0, 1.0), rotation: yaw };
         let prop = start(&mut app, h, "chair.pull_out", start_world, CHAIR);
+        // Reach and place: both hands reach the resting backrest by the first contact (0.2) and are pinned on it,
+        // weight 1, fixed in the world, from the moment the chair moves.
         let mut t = 0.0;
         while t < 0.99 {
             frame(&mut app, h, t, None);
             let hands = app.world().get::<UseHands>(h).unwrap();
-            assert!(hands.ik[LEFT].is_some() && hands.ik[RIGHT].is_some(), "both hands on the backrest at {t}");
+            let w = |side: usize| hands.ik[side].map_or(0.0, |(_, w)| w);
+            if t >= 0.2 {
+                assert!(w(LEFT) >= 1.0 && w(RIGHT) >= 1.0 && hands.fixed == [true, true], "both hands pinned on the backrest at {t}: {hands:?}");
+            } else {
+                let moved = gap(&app.world().get::<UseProp>(prop).unwrap().world, &start_world);
+                assert!(moved < 1e-6, "the chair waits for the hands: {moved} m at {t}");
+            }
             t += DT;
         }
         let p = *app.world().get::<UseProp>(prop).unwrap();
@@ -270,6 +292,8 @@ mod runtime {
     #[test]
     fn an_edited_grip_moves_the_running_prop_on_the_next_frame_and_a_removed_use_ends_it() {
         let mut app = app(&[USES]);
+        // The in-hand offset is the grip's at once (no move from where the prop was taken).
+        app.world_mut().resource_mut::<InteractionSettings>().0.use_grip_blend_s = 0.0;
         let hand = at(0.0, 1.0, 0.0);
         let h = holder(&mut app, hand, Some(timeline(&[("attach", 0.0, None)], 2.0)));
         let prop = start(&mut app, h, "cup.loose", at(0.0, 1.0, 0.3), CUP);
@@ -311,6 +335,108 @@ mod runtime {
         frame(&mut app, h, 0.1, None);
         let warned: Vec<UseProblem> = drain::<UseWarning>(&mut app).into_iter().map(|w| w.problem).collect();
         assert_eq!(warned, vec![UseProblem::Busy]);
+    }
+
+    /// Reach and place, pick-up: the carrying hand's IK target is its grip on the resting cup, fixed in the world,
+    /// its weight rising to 1 at the clip's `attach`; a hand the IK puts on the grip takes the cup with no move at
+    /// all, and a hand that stays 5 cm short (out of reach) takes it from where it rests too, then the cup moves onto
+    /// the grip over `interact.use.grip_blend_s`.
+    #[test]
+    fn a_pick_up_reaches_the_resting_cup_and_takes_it_without_a_jump() {
+        let clip = timeline(&[("attach", 0.9, None)], 2.0);
+        for short in [0.0, 0.05] {
+            let mut app = app(&[USES]);
+            let animated = at(0.25, 1.0, 0.1);
+            let h = holder(&mut app, animated, Some(clip.clone()));
+            let rest = at(0.4, 0.8, 0.45);
+            let prop = start(&mut app, h, "cup.loose", rest, CUP);
+            let (mut t, mut last_w) = (0.0, 0.0);
+            let mut hand = animated;
+            while t < 0.9 - 1e-4 {
+                frame(&mut app, h, t, Some(hand));
+                let hands = app.world().get::<UseHands>(h).unwrap().clone();
+                let w = hands.ik[RIGHT].map_or(0.0, |(_, w)| w);
+                assert!(w >= last_w, "the reach weight only rises: {w} after {last_w} at {t}");
+                assert!(hands.ik[RIGHT].is_none() || hands.fixed[RIGHT], "a grip on a resting prop is fixed in the world");
+                assert_eq!(app.world().get::<UseProp>(prop).unwrap().world, rest, "rests until attach");
+                last_w = w;
+                hand = solved(animated, hands.ik[RIGHT]);
+                t += DT;
+            }
+            assert!(last_w > 0.95, "nearly on the grip the frame before attach: {last_w}");
+            // The attach frame: the drawn hand is the IK's at weight 1 (or 5 cm short of it).
+            let (target, _) = app.world().get::<UseHands>(h).unwrap().ik[RIGHT].unwrap();
+            let on = Frame { translation: target.translation + Vec3::new(0.0, short, 0.0), ..target };
+            frame(&mut app, h, 0.9, Some(on));
+            let p = *app.world().get::<UseProp>(prop).unwrap();
+            assert!(matches!(p.placement, PropPlacement::InHand { side: RIGHT, .. }));
+            assert!(gap(&p.world, &rest) < 1e-4, "no move across attach ({short} m short): {} m", gap(&p.world, &rest));
+            let (_, w) = app.world().get::<UseHands>(h).unwrap().ik[RIGHT].unwrap();
+            assert!(w >= 1.0, "the hand is held on the grip at attach: {w}");
+            for i in 1..=20 {
+                frame(&mut app, h, 0.9 + i as f32 * DT, Some(on));
+            }
+            let moved = gap(&app.world().get::<UseProp>(prop).unwrap().world, &rest);
+            assert!((moved - short).abs() < 1e-3, "then onto the grip: {moved} m ({short} short)");
+            assert!(drain::<UseWarning>(&mut app).is_empty());
+        }
+    }
+
+    /// `interact.use.reach_s` is read live: 0.45 s before attach the hand has not started its 0.3 s reach, a 0.6 s
+    /// reach is a quarter in (smoothstep 0.156).
+    #[test]
+    fn the_reach_time_is_the_tunable() {
+        for (reach_s, want) in [(0.3, 0.0), (0.6, 0.156_25)] {
+            let mut app = app(&[USES]);
+            app.world_mut().resource_mut::<InteractionSettings>().0.use_reach_s = reach_s;
+            let h = holder(&mut app, at(0.25, 1.0, 0.1), Some(timeline(&[("attach", 0.9, None)], 2.0)));
+            start(&mut app, h, "cup.loose", at(0.4, 0.8, 0.45), CUP);
+            frame(&mut app, h, 0.0, None);
+            frame(&mut app, h, 0.45, None);
+            let w = app.world().get::<UseHands>(h).unwrap().ik[RIGHT].map_or(0.0, |(_, w)| w);
+            assert!((w - want).abs() < 1e-4, "reach_s {reach_s}: weight {w}, want {want}");
+        }
+    }
+
+    /// Reach and place, put-down: the hand carries the cup to the destination by the clip's `release` (its target
+    /// the hand that holds the cup there, weight 1 at `release`) and the use ends `Placed` exactly on it; started with
+    /// no destination it lets go where the hand left it and warns `NoPlace` once.
+    #[test]
+    fn a_put_down_carries_the_cup_onto_its_destination_by_release() {
+        let clip = timeline(&[("attach", 0.0, None), ("release", 1.0, None)], 1.2);
+        let place = at(0.4, 0.85, 0.5);
+        for dest in [Some(place), None] {
+            let mut app = app(&[USES]);
+            let animated = at(0.25, 1.05, 0.25);
+            let h = holder(&mut app, animated, Some(clip.clone()));
+            let held = compose(&animated, &at(0.0, 0.0, 0.05));
+            let prop = start_placed(&mut app, h, "cup.loose", held, CUP, dest);
+            let (mut t, mut hand) = (0.0, animated);
+            let mut before = None;
+            // Messages last two updates: the warnings are read every frame.
+            let mut warned: Vec<UseProblem> = Vec::new();
+            while t < 1.0 - 1e-4 {
+                frame(&mut app, h, t, Some(hand));
+                warned.extend(drain::<UseWarning>(&mut app).into_iter().map(|w| w.problem));
+                hand = solved(animated, app.world().get::<UseHands>(h).unwrap().ik[RIGHT]);
+                before = app.world().get::<UseProp>(prop).map(|p| p.world);
+                t += DT;
+            }
+            frame(&mut app, h, 1.0, Some(hand));
+            let ended = drain::<UseEnded>(&mut app);
+            let [e] = ended.as_slice() else { panic!("one end: {ended:?}") };
+            warned.extend(drain::<UseWarning>(&mut app).into_iter().map(|w| w.problem));
+            if let Some(place) = dest {
+                assert_eq!((e.outcome, e.prop_world), (UseOutcome::Placed, place), "set exactly on the destination");
+                let last = gap(&before.unwrap(), &place);
+                // The hand here is solved from the previous frame's target (the host's one-frame sample lag).
+                assert!(last < 0.02, "the hand had carried it there: {last} m the frame before release");
+                assert!(warned.is_empty(), "{warned:?}");
+            } else {
+                assert_eq!(e.outcome, UseOutcome::Released);
+                assert_eq!(warned, vec![UseProblem::NoPlace]);
+            }
+        }
     }
 
     /// IN35: `StopUse` ends a run as `Stopped` (the host keeps the prop), with no `then` and no `on_interrupt`.

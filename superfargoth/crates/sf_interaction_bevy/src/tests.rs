@@ -264,6 +264,13 @@ fn def_defaults_are_the_struct_defaults() {
         (&USE_ALIGN_TURN_DPS, d.use_align_turn_dps),
         (&CARRY_PRESENT_BLEND_S, d.carry_present_blend_s),
         (&USE_BONES_WAIT_S, d.use_bones_wait_s),
+        (&USE_REACH_S, d.use_reach_s),
+        (&USE_BODY_REACH_SHARE, d.use_body_reach_share),
+        (&USE_STAND_SHARE, d.use_stand_share),
+        (&USE_TRUNK_REACH_M, d.use_trunk_reach_m),
+        (&USE_STAND_MAX_M, d.use_stand_max_m),
+        (&USE_STAND_WITHIN_M, d.use_stand_within_m),
+        (&USE_STAND_TURN_DEG, d.use_stand_turn_deg),
         (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),
         (&FOCUS_POINT_STICK_ROWS_PER_S, d.focus_point_stick_rows_per_s),
     ];

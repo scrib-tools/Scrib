@@ -281,3 +281,224 @@ fn an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips() {
     assert!(on_table || on_floor, "the cup came to rest on a surface: {put}");
     println!("measurement: put down on the {}", if on_table { "table" } else { "floor" });
 }
+
+/// This build's humanoid graph on the stock skeleton with every clip, baked warm (`mw_bake::anim::bake_animation`)
+/// into the shared bake store: products are content-addressed, so only what this build changed cooks (the graph),
+/// and no profile manifest is saved (the game keeps reading its last bake). `None` without an install or the
+/// clip library.
+pub(crate) fn current_humanoid() -> Option<Arc<AnimAsset>> {
+    use mw_bake::anim::{ActorAnimSet, ActorSets, AnimLibrary, bake_animation};
+    use mw_bake::sources::AnimSources;
+    use mw_graphs::{HUMANOID_SETS, Template};
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return None;
+    };
+    let store = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok())?;
+    let sources = Arc::new(AnimSources::local());
+    // No library folder (a worktree without its `animation packs`; point `BEVYRROWIND_ANIM_SOURCES` at one): the use
+    // clips would bake as missing and every use run untimed, so skip rather than prove nothing.
+    if !sources.dir.is_dir() {
+        eprintln!("no animation library at {} (set {}); skipping", sources.dir.display(), mw_bake::sources::LIBRARY_ENV);
+        return None;
+    }
+    let vfs = Arc::new(mw_vfs::mount_install(&install, sf_vfs::Vfs::builder().mount(mw_graphs::builtin_source())).ok()?.vfs);
+    let set = &HUMANOID_SETS[0];
+    let mut sets = ActorSets::default();
+    let s = ActorAnimSet {
+        skeleton: set.skeleton.to_owned(),
+        files: set.animations.iter().map(|f| (*f).to_owned()).collect(),
+        humanoid: true,
+        graphs: std::collections::BTreeSet::from([Template::Humanoid.path().to_owned()]),
+        actors: 1,
+        ..ActorAnimSet::default()
+    };
+    sets.sets.insert(s.skeleton.clone(), s);
+    let memo = std::env::temp_dir().join("scrib-held-real-filehash.memo");
+    let inputs = Arc::new(mw_bake::VfsInputs::new(vfs, &install, memo).with_anim_sources(sources.clone()));
+    let mut baker = sf_bake::Baker::new(store.clone(), inputs);
+    let report = bake_animation(&mut baker, &sets, &sources);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let a = AnimLibrary::new(store, baker.manifest()).load(SKELETON, Template::Humanoid.path()).expect("the humanoid graph is baked");
+    Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
+}
+
+/// What one reach-and-place round measured.
+#[derive(Debug, Default)]
+struct ReachPlace {
+    /// How far the walker aligned onto its stand pose before the pick-up, m.
+    aligned_m: f32,
+    /// The hand bone off its grip target the frame the cup attached, m.
+    hand_at_attach: f32,
+    /// The right elbow's angle the frame the cup attached, degrees (180: locked straight).
+    elbow_deg: f32,
+    /// The drawn cup's move across the attach frame, m.
+    jump_at_attach: f32,
+    /// The cup at rest after the put-down, off its destination (where it was taken from), m.
+    put_off: f32,
+    /// ... its up axis off the world's, degrees.
+    tilt_deg: f32,
+    /// The trunk's full-body weight on the right hand at attach (0: the arm alone).
+    trunk_at_attach: f32,
+    /// The pick-up refused (out of reach), with the runtime's reason.
+    refused: Option<String>,
+    /// After a refusal: the cup off where it rested, m, and whether the walker still holds anything.
+    refused_cup_off: f32,
+    refused_holds: bool,
+}
+
+/// Picks up a cup from a table top `top` m high, carries it and puts it down where it was, on a walker of body
+/// scale `scale` standing at `from` (m from the origin), on the game's schedule (`asset`'s graph); `set`: tunable
+/// overrides.
+fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set: &[(&sf_tunables_bevy::sf_tunables::Def<f32>, f64)]) -> ReachPlace {
+    use crate::npc_hold::{ReachRefused, TakenFrom, UseHeld};
+    use sf_interaction_bevy::{UseClock, UseHands};
+    use sf_interaction_bevy::sf_interaction::use_run::limb_angle_deg;
+    use sf_records::RecordId;
+    let ws = WorldspaceId::new("reach_place");
+    let mut app = real_app(&ws);
+    for (def, v) in set {
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let id = t.0.id_of(*def).expect("registered").untyped();
+        t.0.set(id, Value::Float(*v)).expect("in range");
+    }
+    spawn_table(&mut app, &ws, Vec3::new(0.0, -0.05, 0.0), Vec3::new(3.0, 0.05, 3.0));
+    spawn_table(&mut app, &ws, Vec3::new(0.0, top / 2.0, 0.7), Vec3::new(0.5, top / 2.0, 0.35));
+    let walker = spawn_drawn_walker(&mut app, &ws, WorldPos::ORIGIN.offset(from), asset);
+    app.world_mut().get_mut::<Mover>(walker).expect("a mover").body_scale = Vec3::splat(scale);
+    let half = Vec3::new(0.04, 0.05, 0.04);
+    let cup = spawn_item(&mut app, &ws, 83, "misc_com_redware_cup_01", WorldPos::ORIGIN.offset(Vec3::new(-0.18, top + half.y + 0.005, 0.42)), half);
+    for _ in 0..3 {
+        app.update();
+    }
+    let feet = |app: &App| app.world().get::<Mover>(walker).expect("a mover").loco.position;
+    let start = feet(&app);
+    let rest = body_pose_of(&app, &ws, cup).expect("the cup rests");
+    app.world_mut().write_message(HoldProp { holder: walker, prop: cup });
+    app.world_mut().write_message(UseHeld { holder: walker, use_id: RecordId::new("cup.pick_up") });
+    let mut out = ReachPlace::default();
+    let mut drawn_before: Option<WorldTransform> = None;
+    // The hand's grip on the resting cup (its IK target while reaching; fixed, the cup rests).
+    let mut grip: Option<WorldTransform> = None;
+    let mut attached = false;
+    for _ in 0..900 {
+        app.update();
+        let w = app.world();
+        if let Some(r) = w.get::<ReachRefused>(walker) {
+            out.refused = Some(r.reason.clone());
+            for _ in 0..60 {
+                app.update();
+            }
+            out.refused_cup_off = body_pose_of(&app, &ws, cup).map_or(f32::MAX, |p| p.pos.delta(rest.pos).as_vec3().length());
+            out.refused_holds = app.world().get::<Holder>(walker).is_some_and(|h| h.carrier.held().is_some());
+            return out;
+        }
+        let drawn = w.get::<HeldAttach>(walker).and_then(|a| a.0);
+        let in_hand = matches!(w.get::<UseProp>(cup).map(|p| p.placement), Some(PropPlacement::InHand { .. }));
+        if in_hand && running(&app, walker).as_deref() == Some("cup.pick_up") {
+            let clock = w.get::<UseClock>(walker).map(|c| (c.timeline.as_ref().map(|t| t.marks.clone()), c.now));
+            let (Some(before), Some(now)) = (drawn_before, drawn) else { panic!("the cup is drawn before and at attach; clock {clock:?}") };
+            out.jump_at_attach = before.pos.delta(now.pos).as_vec3().length();
+            let target = grip.unwrap_or_else(|| panic!("the hand reached for its grip before attach; clock {clock:?}"));
+            let drawn_body = w.get::<HeldDrawn>(walker).expect("drawn");
+            let animator = w.get::<Animator>(drawn_body.animator).expect("animator");
+            let joint = |name: &str| {
+                let j = animator.asset.skeleton.find(name).unwrap_or_else(|| panic!("no joint {name}"));
+                joint_world(animator, j, &drawn_body.frame, drawn_body.scale).expect("posed")
+            };
+            let (upper, fore, hand) = (joint("Bip01 R UpperArm"), joint("Bip01 R Forearm"), joint("Bip01 R Hand"));
+            out.hand_at_attach = hand.pos.delta(target.pos).as_vec3().length();
+            let at = |t: WorldTransform| WorldPos::ORIGIN.delta(t.pos).as_vec3();
+            out.elbow_deg = limb_angle_deg(at(upper), at(fore), at(hand));
+            out.trunk_at_attach = animator.param(mw_graphs::build::params::HAND_BODY_R).map_or(-1.0, |id| animator.instance.params.get(id)[0]);
+            out.aligned_m = start.delta(feet(&app)).as_vec3().with_y(0.0).length();
+            attached = true;
+            break;
+        }
+        drawn_before = drawn;
+        if let (Some(space), Some((target, _))) =
+            (w.get::<crate::held_host::UseSpace>(walker), w.get::<UseHands>(walker).and_then(|h| h.ik[sf_interaction_bevy::object_use::RIGHT]))
+        {
+            grip = Some(space.to_world(&target));
+        }
+    }
+    assert!(attached, "the pick-up attached (top {top}, scale {scale})");
+    let taken = app.world().get::<TakenFrom>(walker).expect("taken from").0;
+    let is = |id: &'static str| move |a: &App| running(a, walker).as_deref() == Some(id);
+    let run = |app: &mut App, frames: usize, until: &dyn Fn(&App) -> bool| {
+        (0..frames).any(|_| {
+            app.update();
+            until(app)
+        })
+    };
+    assert!(run(&mut app, 600, &is("cup.carry")), "the carry followed the pick-up");
+    app.world_mut().write_message(UseHeld { holder: walker, use_id: RecordId::new("cup.put_down") });
+    let let_go = |a: &App| a.world().get::<Holder>(walker).is_some_and(|h| h.carrier.held().is_none());
+    assert!(run(&mut app, 900, &let_go), "the put-down let go (top {top}, scale {scale})");
+    run(&mut app, 120, &|_| false);
+    let put = body_pose_of(&app, &ws, cup).expect("the cup is still a body (not broken)");
+    out.put_off = taken.pos.delta(put.pos).as_vec3().length();
+    out.tilt_deg = (put.rotation * Vec3::Y).angle_between(Vec3::Y).to_degrees();
+    out
+}
+
+/// The physics pose of item `prop`'s body in `ws`, if it has one.
+fn body_pose_of(app: &App, ws: &WorldspaceId, prop: Entity) -> Option<WorldTransform> {
+    let id = app.world().get::<ItemPivot>(prop)?.id;
+    let body = app.world().resource::<PhysicsStreaming>().body(ws, id)?;
+    app.world().resource::<Physics>().world(ws)?.pose(body)
+}
+
+/// Reach and place over table tops of 0.60, 0.80 and 1.00 m and bodies of scale 0.9, 1.0 and 1.25 on this build's
+/// graph and the baked clips, the walker starting 0.35 m off the table's edge (where an errand's navmesh point
+/// leaves it): it aligns onto its stand pose, the hand is on its grip when the cup attaches (under 2 cm) with the
+/// elbow bent (its angle under 170 degrees, from the drawn upper arm, forearm and hand joints), the cup does not jump
+/// across the attach frame (under 2 cm), and the put-down leaves it at rest within 2 cm of where it was taken from,
+/// upright, unbroken (positions: logic, not look). A combination out of the body's reach refuses with its numbers
+/// (printed) and the cup stays on the table.
+#[test]
+fn any_body_reaches_and_places_a_cup_on_any_table_top() {
+    let Some(asset) = current_humanoid() else { return };
+    let mut fails = Vec::new();
+    for top in [0.6, 0.8, 1.0] {
+        for scale in [0.9, 1.0, 1.25] {
+            let m = reach_and_place(&asset, top, scale, Vec3::ZERO, &[]);
+            if let Some(why) = &m.refused {
+                println!("measurement: top {top:.2} scale {scale:.2}: refused: {why}");
+                if m.refused_holds || m.refused_cup_off >= 0.01 {
+                    fails.push(format!("top {top} scale {scale}: refused but not clean: {m:?}"));
+                }
+                continue;
+            }
+            println!(
+                "measurement: top {top:.2} scale {scale:.2}: aligned {:.3} m, hand off grip {:.4} m, elbow {:.0} deg (trunk {:.2}), cup jump {:.4} m, put-down off {:.4} m, tilt {:.1} deg",
+                m.aligned_m, m.hand_at_attach, m.elbow_deg, m.trunk_at_attach, m.jump_at_attach, m.put_off, m.tilt_deg
+            );
+            if m.hand_at_attach >= 0.02 || m.elbow_deg >= 170.0 || m.jump_at_attach >= 0.02 || m.put_off >= 0.02 || m.tilt_deg >= 5.0 {
+                fails.push(format!("top {top} scale {scale}: {m:?}"));
+            }
+        }
+    }
+    assert!(fails.is_empty(), "reach and place failed: {fails:#?}");
+}
+
+/// The stand pose's limits are the tunables: a walker 1.2 m back from its stand pose refuses the pick-up at the
+/// default `interact.use.stand_max_m` (1 m; the cup stays on the table, unheld) and aligns and picks it up at 2 m;
+/// `interact.use.body_reach_share` at 0.5 bends the trunk for a grip on a 1.40 m shelf the default leaves to the arm (a lower one is at the arm's full length: the body stands its
+/// capsule's radius off the edge).
+#[test]
+fn the_stand_pose_limits_and_the_trunk_share_are_the_tunables() {
+    use sf_interaction_bevy::{USE_BODY_REACH_SHARE, USE_STAND_MAX_M};
+    let Some(asset) = current_humanoid() else { return };
+    let back = Vec3::new(0.0, 0.0, -1.2);
+    let far = reach_and_place(&asset, 0.8, 1.0, back, &[]);
+    println!("measurement: 1.2 m back, default stand_max_m: {:?}", far.refused);
+    assert!(far.refused.as_deref().is_some_and(|r| r.contains("aligns")), "refused as too far: {far:?}");
+    assert!(!far.refused_holds && far.refused_cup_off < 0.01, "the cup stays where it rested: {far:?}");
+    let walked = reach_and_place(&asset, 0.8, 1.0, back, &[(&USE_STAND_MAX_M, 2.0)]);
+    assert!(walked.refused.is_none() && walked.aligned_m > 1.0, "aligned and picked up: {walked:?}");
+    // A high table: the stand pose leaves the grip inside the default share.
+    let (default, low) = (reach_and_place(&asset, 1.4, 1.0, Vec3::ZERO, &[]), reach_and_place(&asset, 1.4, 1.0, Vec3::ZERO, &[(&USE_BODY_REACH_SHARE, 0.5)]));
+    println!("measurement: trunk weight at attach {:.3} (share 0.85), {:.3} (share 0.5)", default.trunk_at_attach, low.trunk_at_attach);
+    assert!(low.trunk_at_attach > default.trunk_at_attach, "a lower share bends the trunk more: {low:?} vs {default:?}");
+}

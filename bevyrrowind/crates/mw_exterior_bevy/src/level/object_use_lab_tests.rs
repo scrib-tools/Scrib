@@ -388,3 +388,32 @@ fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
         }
     }
 }
+
+/// Reach and place ("Stand pose", owner 2026-12-07): the NPC arriving at the lab's cup spot can reach the cup on the
+/// table, so its pick-up starts (aligning first if needed) and is not refused, and the put-down back on the same spot
+/// too. Over the real install, the last bake's humanoid arm (rest pose, body scale 1), the level's table and cup and
+/// the walkers' capsule; the framework's own stand rule (`mw_walkers_bevy::npc_hold::stand`).
+#[test]
+fn the_lab_npc_can_reach_the_cup_from_its_spot() {
+    use mw_walkers_bevy::npc_hold::{Stand, stand};
+    use sf_interaction_bevy::sf_interaction::InteractParams;
+    let level = level();
+    let Some((physics, ws, body, pose, _)) = cup_on_table() else { return };
+    let Some((_, store, manifest)) = real() else { return };
+    let library = mw_bake::anim::AnimLibrary::new(store, manifest);
+    let a = library.load(SKELETON, mw_graphs::Template::Humanoid.path()).expect("the humanoid graph is baked");
+    let animator = sf_anim_bevy::Animator::new(std::sync::Arc::new(sf_anim_bevy::AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an asset")));
+    let p = InteractParams::default();
+    let reach = mw_walkers_bevy::held_host::reach_body(&animator, true, Vec3::ONE, p.use_trunk_reach_m).expect("the right arm");
+    let w = physics.world(&ws).expect("the lab's world");
+    let (lo, hi) = w.local_bounds(body).expect("the cup's bounds");
+    let target = pose.pos.offset(pose.rotation * ((lo + hi) / 2.0)).to_f64().as_vec3();
+    let feet = WorldPos::from_f64(spawn(&level, SPOT).as_dvec3());
+    let yaw = {
+        let d = (target - feet.to_f64().as_vec3()).with_y(0.0);
+        d.x.atan2(d.z)
+    };
+    let result = stand(w, feet, yaw, &sf_controller::MoverParams::default(), &reach, target, body, &p);
+    println!("lab cup from {SPOT}: {result:?} (reach {reach:?})");
+    assert!(!matches!(result, Stand::Out(_)), "the NPC reaches the lab cup from its spot: {result:?}");
+}

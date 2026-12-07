@@ -148,6 +148,26 @@ pub struct InteractParams {
     /// A started use waits this long for its holder's first bone sample before it ends with `NoBone`, s
     /// (range 0-2, OU5: the host samples the drawn skeleton from the frame after the start).
     pub use_bones_wait_s: f32,
+    /// A use's hand reaches its grip (and a put-down its destination) over this before the grasp (or `release`), and
+    /// the carrying hand's IK eases out over it after the grasp, s (range 0.05-1.5, "Reach and place").
+    pub use_reach_s: f32,
+    /// A use's hand target past this share of the arm's length bends the trunk (full-body IK) on top of the arm,
+    /// fully at the arm's length, ratio (range 0.5-1, "Reach and place").
+    pub use_body_reach_share: f32,
+    /// A use's stand pose puts its grip (or destination) this share of the arm's length from the shoulder, the
+    /// elbow bent, ratio (range 0.5-0.95, "Stand pose").
+    pub use_stand_share: f32,
+    /// How far the trunk may carry a hand past the stand share before a use refuses as out of reach, m at body
+    /// scale 1 (scaled with the body; range 0-0.8, "Stand pose").
+    pub use_trunk_reach_m: f32,
+    /// The farthest a body aligns onto a use's stand pose before the use; farther refuses (its mover walks), m
+    /// (range 0.1-3, "Stand pose").
+    pub use_stand_max_m: f32,
+    /// A body within this of its stand pose (and `use_stand_turn_deg` of its yaw) starts the use, m (range
+    /// 0.005-0.3, "Stand pose").
+    pub use_stand_within_m: f32,
+    /// ... and within this of its yaw, degrees (range 1-45, "Stand pose").
+    pub use_stand_turn_deg: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
@@ -291,6 +311,20 @@ impl Default for InteractParams {
             carry_present_blend_s: 0.2,
             // tunables: const (bound from interact.use.bones_wait_s in sf_interaction_bevy (OU5); Guess, a few frames)
             use_bones_wait_s: 0.5,
+            // tunables: const (bound from interact.use.reach_s in sf_interaction_bevy (reach and place); Guess, Final IK fadeInTime 0.3 s)
+            use_reach_s: 0.3,
+            // tunables: const (bound from interact.use.body_reach_share in sf_interaction_bevy (reach and place); Guess)
+            use_body_reach_share: 0.85,
+            // tunables: const (bound from interact.use.stand_share in sf_interaction_bevy (stand pose); Guess, elbow bent)
+            use_stand_share: 0.8,
+            // tunables: const (bound from interact.use.trunk_reach_m in sf_interaction_bevy (stand pose); measured 0.48 m, mw_graphs hand_reach)
+            use_trunk_reach_m: 0.45,
+            // tunables: const (bound from interact.use.stand_max_m in sf_interaction_bevy (stand pose); Guess)
+            use_stand_max_m: 1.0,
+            // tunables: const (bound from interact.use.stand_within_m in sf_interaction_bevy (stand pose); Guess)
+            use_stand_within_m: 0.05,
+            // tunables: const (bound from interact.use.stand_turn_deg in sf_interaction_bevy (stand pose); Guess)
+            use_stand_turn_deg: 10.0,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

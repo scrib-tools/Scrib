@@ -364,3 +364,47 @@ fn a_class_mass_is_data_a_mod_patches_it_and_a_bad_one_is_ignored_with_one_issue
     let (t, _) = ObjectUseTable::from_db(&db, &Vocabulary::default());
     assert_eq!(t.class(&RecordId::new("stool")).unwrap().mass_kg, Some(6.5), "a mod layer patches the mass");
 }
+
+/// Reach and place: each hand's grasp moment from the marks (its own contact first, a track's start before the
+/// prop moves, else `attach`); the reach weight rises 0 -> 1 over `reach_s` before it, from the clip start when the
+/// moment comes sooner, and stays 1 after.
+#[test]
+#[allow(clippy::float_cmp)] // the marks' times come back exactly
+fn grasp_times_and_reach_weights_follow_the_marks() {
+    use crate::use_run::{ClipMark, UseTimeline, grasp_time, reach_weight};
+    let mark = |name: &str, time: f32| ClipMark { name: name.into(), time, end: None };
+    let pick = UseTimeline { duration: 2.0, marks: vec![mark("attach", 0.9), mark("release", 1.8)] };
+    assert_eq!((grasp_time(&pick, false, false), grasp_time(&pick, true, false)), (0.9, 0.9));
+    let pull = UseTimeline { duration: 2.0, marks: vec![mark("attach", 0.6), mark("contact.left", 0.3), mark("contact.right", 0.5)] };
+    assert_eq!((grasp_time(&pull, true, true), grasp_time(&pull, false, true)), (0.3, 0.3), "both hands on before the track");
+    assert_eq!(grasp_time(&pull, false, false), 0.5, "a held prop: the hand's own contact");
+    assert_eq!(grasp_time(&UseTimeline::default(), false, false), 0.0);
+
+    assert!(reach_weight(0.5, 0.9, 0.3).abs() < 1e-6, "before the window");
+    assert!((reach_weight(0.75, 0.9, 0.3) - 0.5).abs() < 1e-6, "half way: smoothstep 0.5");
+    assert_eq!((reach_weight(0.9, 0.9, 0.3), reach_weight(1.5, 0.9, 0.3)), (1.0, 1.0));
+    assert!((reach_weight(0.1, 0.2, 0.3) - 0.5).abs() < 1e-6, "a grasp sooner than reach_s ramps from the start");
+    assert_eq!(reach_weight(0.0, 0.0, 0.3), 1.0, "attach at 0: on at once");
+}
+
+/// Reach and place, "Stand pose": the shoulder ends `share` of the arm from the grip, the body faces along the
+/// approach, the feet keep their height; a grip too far below for the share puts the shoulder straight above it.
+#[test]
+fn a_stand_pose_puts_the_shoulder_its_share_of_the_arm_from_the_grip() {
+    use crate::use_run::{ReachBody, limb_angle_deg, stand_for};
+    use glam::Vec3;
+    let body = ReachBody { shoulder: Vec3::new(-0.18, 1.4, 0.02), arm: 0.6, trunk: 0.3 };
+    let grip = Vec3::new(1.0, 1.3, 2.0);
+    let (feet, yaw) = stand_for(grip, Vec3::new(1.0, 0.1, 0.0), &body, 0.8);
+    assert!((feet.y - 0.1).abs() < 1e-6, "feet keep their height");
+    assert!(yaw.abs() < 1e-5, "faces along the approach (+Z): {yaw}");
+    let shoulder = body.shoulder_at(feet, yaw);
+    assert!((shoulder.distance(grip) - 0.48).abs() < 1e-4, "0.8 of the arm: {}", shoulder.distance(grip));
+    assert!((shoulder.x - grip.x).abs() < 1e-5, "the shoulder on the approach line: {shoulder}");
+    let (feet, yaw) = stand_for(Vec3::new(0.0, 0.3, 1.0), Vec3::ZERO, &body, 0.8);
+    let shoulder = body.shoulder_at(feet, yaw);
+    assert!(shoulder.with_y(0.0).distance(Vec3::new(0.0, 0.0, 1.0)) < 1e-5, "straight above a low grip: {shoulder}");
+    assert!((body.reach(0.8) - 0.78).abs() < 1e-6);
+    assert!((limb_angle_deg(Vec3::ZERO, Vec3::X, Vec3::new(2.0, 0.0, 0.0)) - 180.0).abs() < 1e-3);
+    assert!((limb_angle_deg(Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0)) - 90.0).abs() < 1e-3);
+}

@@ -181,7 +181,7 @@ pub use activate::{
 pub use bash::{BashBlows, BashPending, BashSystems, Bashed, BlowOf, InteractionBashRules, NOISE_BASH, PendingBlow};
 pub use data::{InteractionData, InteractionDataChanged, Resolved, rebuild_interaction_data};
 pub use object_use::{
-    ActiveUse, CARRY_USE, HandPoseMiss, HeldProp, HolderBones, InterruptCause, InterruptUse, ObjectUseChanged, ObjectUseData,
+    ActiveUse, CARRY_USE, HandPoseMiss, HeldProp, PUT_DOWN_USE, HolderBones, InterruptCause, InterruptUse, ObjectUseChanged, ObjectUseData,
     ObjectUseSystems, ObjectUser, PropPlacement, StartUse, StopUse, UseClock, UseEnded, UseHands, UseNext, UseOutcome, UseProblem,
     UseProp, UseWarning, hand_pose_rotations, rebuild_object_use_data, use_timeline,
 };
@@ -518,6 +518,34 @@ pub const USE_BONES_WAIT_S: Def<f32> = gp(def!(float "interact.use.bones_wait_s"
     .range(0.0, 2.0)
     .unit(Unit::Seconds)
     .help("A started use waits this long for its holder's first bone sample before it ends with NoBone (OU5)"));
+pub const USE_REACH_S: Def<f32> = gp(def!(float "interact.use.reach_s" = 0.3)
+    .range(0.05, 1.5)
+    .unit(Unit::Seconds)
+    .help("A use's hand IK rises to its grip (a put-down's to its destination) over this before the grasp, eases out after"));
+pub const USE_BODY_REACH_SHARE: Def<f32> = gp(def!(float "interact.use.body_reach_share" = 0.85)
+    .range(0.5, 1.0)
+    .unit(Unit::Ratio)
+    .help("A use's hand target past this share of the arm's length bends the trunk too (full-body IK), fully at arm's length"));
+pub const USE_STAND_SHARE: Def<f32> = gp(def!(float "interact.use.stand_share" = 0.8)
+    .range(0.5, 0.95)
+    .unit(Unit::Ratio)
+    .help("A use's stand pose puts its grip (or destination) this share of the arm's length from the shoulder, elbow bent"));
+pub const USE_TRUNK_REACH_M: Def<f32> = gp(def!(float "interact.use.trunk_reach_m" = 0.45)
+    .range(0.0, 0.8)
+    .unit(Unit::Meters)
+    .help("How far the trunk may carry a hand past the stand share before a use refuses as out of reach (at body scale 1)"));
+pub const USE_STAND_MAX_M: Def<f32> = gp(def!(float "interact.use.stand_max_m" = 1.0)
+    .range(0.1, 3.0)
+    .unit(Unit::Meters)
+    .help("The farthest a body aligns onto a use's stand pose before the use; farther refuses (its mover must walk)"));
+pub const USE_STAND_WITHIN_M: Def<f32> = gp(def!(float "interact.use.stand_within_m" = 0.05)
+    .range(0.005, 0.3)
+    .unit(Unit::Meters)
+    .help("A body this near its stand pose (and within stand_turn_deg of its yaw) starts the use"));
+pub const USE_STAND_TURN_DEG: Def<f32> = gp(def!(float "interact.use.stand_turn_deg" = 10.0)
+    .range(1.0, 45.0)
+    .unit(Unit::Degrees)
+    .help("A body this near its stand pose's yaw (and within stand_within_m of it) starts the use"));
 
 /// The `interact.*` tunables [`InteractParams`] has, bound by [`InteractionPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
@@ -589,6 +617,13 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &USE_ALIGN_TURN_DPS,
     &CARRY_PRESENT_BLEND_S,
     &USE_BONES_WAIT_S,
+    &USE_REACH_S,
+    &USE_BODY_REACH_SHARE,
+    &USE_STAND_SHARE,
+    &USE_TRUNK_REACH_M,
+    &USE_STAND_MAX_M,
+    &USE_STAND_WITHIN_M,
+    &USE_STAND_TURN_DEG,
 ];
 
 // --- Resources ----------------------------------------------------------------------------------
@@ -918,6 +953,13 @@ fn bind_rules(app: &mut App) {
     bind!(app, USE_ALIGN_TURN_DPS, |p, v| p.use_align_turn_dps = v);
     bind!(app, CARRY_PRESENT_BLEND_S, |p, v| p.carry_present_blend_s = v);
     bind!(app, USE_BONES_WAIT_S, |p, v| p.use_bones_wait_s = v);
+    bind!(app, USE_REACH_S, |p, v| p.use_reach_s = v);
+    bind!(app, USE_BODY_REACH_SHARE, |p, v| p.use_body_reach_share = v);
+    bind!(app, USE_STAND_SHARE, |p, v| p.use_stand_share = v);
+    bind!(app, USE_TRUNK_REACH_M, |p, v| p.use_trunk_reach_m = v);
+    bind!(app, USE_STAND_MAX_M, |p, v| p.use_stand_max_m = v);
+    bind!(app, USE_STAND_WITHIN_M, |p, v| p.use_stand_within_m = v);
+    bind!(app, USE_STAND_TURN_DEG, |p, v| p.use_stand_turn_deg = v);
 }
 
 /// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).

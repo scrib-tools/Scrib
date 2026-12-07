@@ -435,6 +435,11 @@ pub fn add_held(app: &mut App) {
         )
         // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
         .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step))
+        // A held use's stand pose (reach and place): the walker aligns onto it before the use starts.
+        .add_systems(
+            FixedUpdate,
+            crate::npc_hold::align_uses.before(ControllerSystems::Step).run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
+        )
         .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
         .add_systems(
             Update,
@@ -444,7 +449,15 @@ pub fn add_held(app: &mut App) {
                 .before(ObjectUseSystems::Step)
                 .run_if(resource_exists::<ObjectUseData>),
         )
-        .add_systems(PostUpdate, crate::held_host::walker_drawn.in_set(crate::held_host::HeldHostSystems::Drawn));
+        .add_systems(PostUpdate, crate::held_host::walker_drawn.in_set(crate::held_host::HeldHostSystems::Drawn))
+        // The use's hands into the walker's graph, on the frame drawn now (reach and place).
+        .add_systems(
+            PostUpdate,
+            crate::held_host::walker_hands
+                .in_set(sf_anim_bevy::AnimSystems::Probe)
+                .after(ControllerSystems::Feed)
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
+        );
 }
 
 /// NPC errands over a held prop (`AI31`, `errand.rs`): the asks, the `ai.errand.*` tunables and the stages on the
