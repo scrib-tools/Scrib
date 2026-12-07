@@ -8,7 +8,7 @@
 //! - **Walks** go through the walker's [`NavCorridor`] to the navmesh point nearest the target; [`DirectiveDrive`] owns
 //!   the actor meanwhile, so the wander pauses. The target is the stand pose of the use that follows (superfargoth
 //!   `interaction-object-use.md` "Reach and place": where this body reaches the resting prop, or the prop set on its
-//!   spot, with the elbow bent; `npc_hold::stand_feet`) when the body's graph gives its arm and the target is in its
+//!   spot, with the elbow bent, the use's carrying hand on its grip; `npc_hold::stand_feet`) when the body's graph gives its arm and the target is in its
 //!   reach, else the prop or the spot itself (a floor-level prop: no crouch yet). In reach (`ai.errand.reach_m`,
 //!   horizontal, feet to target) the walk stops and the link aligns the rest of the way. While the link picks the prop
 //!   up (aligns, plays the pick-up) the walker stays and the errand waits for the carry use. Carrying, the corridor's speed is the walk speed
@@ -34,16 +34,20 @@ use sf_ai_bevy::{AiErrandSettings, AiLogicalBody};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::{Spot, SpotAnchor, SpotBlockers, SpotQuery, TagFilter, TagId, UserKey, pick_spot};
-use sf_interaction_bevy::{ActiveUse, HeldProp, InteractionClaims, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse, ObjectUseData};
+use sf_interaction_bevy::{
+    ActiveUse, CARRY_USE, HeldProp, InteractionClaims, InteractionData, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse, ObjectUseData,
+    ObjectUser, PICK_UP_USE, PUT_DOWN_USE,
+};
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
 use sf_physics_bevy::sf_physics::BodyId;
-use sf_physics_bevy::{Holder, ItemPivot, Physics, PhysicsStreaming};
+use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
 use crate::directive_drive::DirectiveDrive;
-use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, stand_feet, walker_limits};
+use crate::held_host::{RestArms, held_prop};
+use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, stand_feet, walker_limits};
 use crate::reaction::{Phase, Reaction};
 use crate::slot_use::npc_tags;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -160,6 +164,10 @@ pub(crate) struct ErrandWorld<'w, 's> {
     meshes: Option<Res<'w, NavMeshes>>,
     animators: Query<'w, 's, &'static sf_anim_bevy::Animator>,
     uses: Option<Res<'w, ObjectUseData>>,
+    /// The item's binding to its class (a pick-up's use) and the walker's handedness (its carrying hand).
+    items: (Query<'w, 's, &'static ItemBase>, Option<Res<'w, InteractionData>>, Query<'w, 's, &'static ObjectUser>),
+    /// The skeletons' rest-pose arms, once per animation asset (`held_host::RestArms`).
+    rest: Local<'s, RestArms>,
 }
 
 impl ErrandWorld<'_, '_> {
@@ -181,18 +189,34 @@ impl ErrandWorld<'_, '_> {
         }
     }
 
-    /// Where `mover` stands to reach `body` at pose `at` (resting, or set on a spot: [`destination`]) for its held use
-    /// (`npc_hold::stand_feet`: the link aligns the rest of the way); `None`: walk to the target itself.
-    fn stand(&self, mover: &Mover, body: BodyId, at: &WorldTransform) -> Option<Vec3> {
-        let w = self.physics.as_deref()?.worlds.active_world()?;
+    /// Where `walker` (its `mover`, the link `held` it has) stands to reach `prop`'s `body` at pose `at` (resting, or
+    /// set on a spot: [`destination`]) for the held use the link runs there: the class's use `name` (the pick-up, the
+    /// put-down) when the body has its clip, else its carry (module docs, "Walks"). `npc_hold::stand_feet` aims the
+    /// use's carrying hand at its grip, as the link's check does, so the walker arrives where that check accepts it.
+    /// `None`: walk to the target itself.
+    #[allow(clippy::too_many_arguments)] // the walker, the prop, the pose and the use
+    fn stand(&mut self, walker: Entity, mover: &Mover, held: Option<&HeldProp>, prop: Entity, body: BodyId, at: &WorldTransform, name: &str) -> Option<Vec3> {
         let animator = self.animators.get(mover.animator?).ok()?;
-        stand_feet(w, mover, animator, body, at, &self.interact.as_deref()?.0)
+        let table = self.uses.as_deref()?.table();
+        let (bases, defs, users) = &self.items;
+        let class = match held.filter(|h| h.prop == prop) {
+            Some(h) => h.class.clone(),
+            None => held_prop(prop, bases.get(prop).ok(), defs.as_deref(), table).class,
+        }?;
+        let id = playable(table, &class, name, animator).or_else(|| table.use_of(&class, CARRY_USE).map(|u| u.id.clone()))?;
+        let used = table.get(&id)?;
+        let arms = self.rest.of(animator);
+        let right_handed = users.get(walker).map_or(true, |u| u.right_handed);
+        let w = self.physics.as_deref()?.worlds.active_world()?;
+        stand_feet(w, body, at, table, used, (mover, Some(arms), right_handed), &self.interact.as_deref()?.0)
     }
 
-    /// Where `mover` stands to put the held `body` down on `spot` (module docs, "Walks").
-    fn stand_to_place(&self, mover: &Mover, body: BodyId, spot: &WorldTransform) -> Option<Vec3> {
+    /// Where `walker` stands to put its held `body` down on `spot` (module docs, "Walks").
+    fn stand_to_place(&mut self, walker: Entity, mover: &Mover, held: Option<&HeldProp>, body: BodyId, spot: &WorldTransform) -> Option<Vec3> {
         let w = self.physics.as_deref()?.worlds.active_world()?;
-        self.stand(mover, body, &destination(w, body, spot)?)
+        let at = destination(w, body, spot)?;
+        let prop = held?.prop;
+        self.stand(walker, mover, held, prop, body, &at, PUT_DOWN_USE)
     }
 
     /// Whether the walker's link carries its prop: the class's carry use runs (before that it picks it up: aligns,
@@ -296,7 +320,7 @@ pub(crate) fn drive_errands(
     mut commands: Commands,
     clock: Option<Res<GameClock>>,
     settings: Option<Res<AiErrandSettings>>,
-    world: ErrandWorld,
+    mut world: ErrandWorld,
     mut queries: Option<ResMut<NavQueries>>,
     mut actors: Query<ErrandBody>,
     mut hold: MessageWriter<HoldProp>,
@@ -352,8 +376,8 @@ pub(crate) fn drive_errands(
         }
         // Walk targets: the stand pose of the use that follows (the pick-up, the put-down) when the body has one,
         // else the prop or the spot itself (module docs, "Walks").
-        let prop_goal = prop.map(|(body, at)| world.stand(mover, body, &at).unwrap_or_else(|| at.pos.to_f64().as_vec3()));
-        let place_goal = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(mover, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
+        let prop_goal = prop.map(|(body, at)| world.stand(entity, mover, held, e.prop, body, &at, PICK_UP_USE).unwrap_or_else(|| at.pos.to_f64().as_vec3()));
+        let place_goal = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(entity, mover, held, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
         let key = actor.map_or(UserKey::Actor(sf_ids::ActorKey(0)), |a| UserKey::Actor(a.0));
         let (recipient, recipient_at) = match e.run.to() {
             ErrandTo::Give(r) => world.recipient(space, r, feet, s.reach_m, prop.map(|(b, _)| b)),
@@ -383,7 +407,7 @@ pub(crate) fn drive_errands(
             e.spot = Some(world.choose_spot(nav, space, key, anchor, &filter, s.spot_radius_m, e.prop));
             e.spot_here = here;
         }
-        let spot_at = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(mover, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
+        let spot_at = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(entity, mover, held, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
         let walk_speed = walker.as_deref().map_or(nav.as_deref().map_or(1.0, |n| n.follower.speed), |w| w.driver.walk_speed);
         let carry_speed = walk_speed * held.map_or(1.0, |h| h.gates.speed_mul);
         let mut owns = !paused;

@@ -321,7 +321,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   put-down sets the prop on its destination with no reach; a refused plain hold's pick-up takes it by the carry's
   attach unless it lies past `ai.errand.reach_m` plus the body's reach; a `UseHeld` pick-up refused leaves it where
   it rested (`HoldRefused`). A plain `HoldProp` of a resting prop runs the class's `pick_up` when the body has the
-  clip (`PICK_UP_USE`); errands walk to the stand pose (`npc_hold::stand_feet`) and wait while the link picks up; a
+  clip (`PICK_UP_USE`); errands walk to the stand pose (`npc_hold::stand_feet`: the link's own target, the use's carrying hand on its grip) and wait while the link picks up; a
   given prop (no `TakenFrom`) is put down on the surface below it. Today a body standing at a table's edge reaches a
   0.80 m top at scale 0.9 and 1.0, a 1.00 m top at 0.9-1.25, and refuses a 0.60 m top (no crouch).
 

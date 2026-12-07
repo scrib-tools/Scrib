@@ -195,7 +195,9 @@ BG-215/218). Walkers had no hand IK feed at all.
   same `hand_l`/`hand_r` targets runs before the arms' two-bone `HandIk`, its effector weights `hand_body_*`; the
   placed feet are pinned. The host raises `hand_body_*` from 0 at `interact.use.body_reach_share` of the arm's length
   to 1 at the arm's length, measured from the **rest pose's** shoulder (a trunk the solver bent never lowers its own
-  gate). `max_lod` 0: off at anim LOD A1 and below, as the hands.
+  gate). `max_lod` 0: off at anim LOD A1 and below, as the hands. **Order** (`mw_graphs` `build.rs`): the head's
+  `LookAt` (chain chest, upperChest, neck, head) runs before `FullBodyIk`, so a trunk that bends after the head was
+  aimed carries the head off its look target by its bend (BG-241; by construction, not measured).
 - **Two-hand uses** (`chair.pull_out` `slide`): every hand's weight is 1 from the track's first contact, its target
   on the moving prop each frame, so both hands are on the backrest while it moves.
 - **Stand pose (IK only finishes a reach; coordinator/owner 2026-12-07).** Before a use that reaches for a resting
@@ -220,8 +222,12 @@ BG-215/218). Walkers had no hand IK feed at all.
   the hand through the align and the link stops it only where the body reaches (review pass B: the cup used to hang in
   the air for the walk and turn, then ride back onto the hand). **Refusal:**
   at the nearest free stand pose the target lies farther from the shoulder than `stand_share` of the arm plus
-  `interact.use.trunk_reach_m` (0.45 m at body scale 1, scaled with the body: what the full-body IK, feet pinned, was measured to add), or the move is longer than
-  `interact.use.stand_max_m` (1 m: farther, the mover walks): the use does not start and `npc_hold::ReachRefused`
+  `interact.use.trunk_reach_m` (0.45 m at body scale 1, scaled with the body), or the move is longer than
+  `interact.use.stand_max_m` (1 m: farther, the mover walks). How `trunk_reach_m` was measured
+  (`mw_graphs` `hand_reach::full_body_reach_limit`, ignored test): grips 0.45 m ahead of the right shoulder at falling
+  heights, trunk weight 1, feet pinned; the largest distance from the shoulder **past the full arm** (0.50 m) with the
+  hand under 2 cm off was 0.48 m. The check adds it to `stand_share` (0.8) of the arm, not the full arm, so the
+  refusal sits ~0.1 m inside what the solver reached (conservative; the elbow stays bent). The use does not start and `npc_hold::ReachRefused`
   says why, with the numbers and what was done instead (removed with the link or by the next ask). **Function
   before fidelity** (review 2026-12-07; no crouch yet): a refused put-down sets the prop on its destination with no
   reach (as with no clip: never carried on, never let go from the air); a refused plain hold's pick-up takes it by
@@ -231,8 +237,12 @@ BG-215/218). Walkers had no hand IK feed at all.
   a standoff point with a warp window ending at the grasp, alignment kept through the action [MW][IW] (research note
   02 "A minimal robust recipe" (i) 2); "approach to a target position facing the object", then IK [AIH]; the clip is
   only "corrected slightly" by IK [PP]. **Errands walk to the stand pose** (`npc_hold::stand_feet`, the pose
-  `stand_for` gives from the walker's feet, when the target is in the body's reach from it): the navmesh point nearest
-  it, the walk stopping `ai.errand.reach_m` short, the align covering the rest; while the link picks the prop up the
+  `stand_for` gives from the walker's feet for the use the link will run there (the class's pick-up or put-down when
+  the body has its clip, else its carry), aimed with that use's carrying hand at its grip, the target the link's check
+  uses (`npc_hold::use_target`), swept clear by the link's own capsule sweep from at most `stand_max_m` back along the
+  approach, when it is in the body's reach): the navmesh point nearest it, the walk stopping `ai.errand.reach_m` short,
+  the align covering the rest onto the same pose (review 2026-12-07: the approach had aimed the right arm at the
+  prop's centre with no sweep, so for a low top it walked to a pose inside the table, 0.40 m from the link's); while the link picks the prop up the
   errand waits for the carry. Not built: a stand pose off the navmesh is caught only by the capsule sweep; crouching
   or a bend-down clip for floor-level props (a target below the reach refuses and falls back, above).
 
@@ -246,7 +256,7 @@ upright on a spot (reused as the one place step). Crates: none needed (row "Crat
 | Topic | Industry | Ours | Verdict |
 |---|---|---|---|
 | The reach is corrected, never trusted | A reach clip picked from a coverage set is "corrected slightly" by a procedural IK solve on the picking hand, weight rising toward the pick-up time and easing out after [PP]; IK weight blended during the animation [AIH] | every hand's IK on its grip, weight → 1 by the grasp, eased out after | **match** (one clip per use; no coverage set yet: BG-190) |
-| Attach only when the hand is on it | "At the point the IK weight is 100%, we know the hand is positioned on the object", then re-parent [AIH]; Final IK's `pickUp` event parents the object, pause/resume around the grasp [FIK] | attach at the clip's mark with the weight at 1 there; the prop taken from where it is and snapped onto the grip over a blend | **match**; no pause waiting for weight 1 (the weight is 1 at the mark by construction) |
+| Attach only when the hand is on it | "At the point the IK weight is 100%, we know the hand is positioned on the object", then re-parent [AIH]; Final IK's `pickUp` event parents the object, pause/resume around the grasp [FIK] | attach at the clip's mark with the weight at 1 there; the prop taken from where it is and snapped onto the grip over a blend | **partial** (review 2026-12-07): weight 1 is set by the clock, not a measured arrival; nothing checks the hand's distance to the grip before attaching, so a hand the IK cannot bring there (out of reach, a clip far off) still attaches and the prop then slides onto it over `grip_blend_s`. Measured on the real graph instead (`held_real_tests` matrix: hand on its grip at attach, no slide after) |
 | Snap of a free object to the pose | Meta ISDK "Snap Object to Pose" with a snap move duration [ISDK] | in-hand offset from the attach pose to the grip over `grip_blend_s` | **match** |
 | Held object kinematic | hierarchy attachment requires kinematic [META2] | `HeldAttach` kinematic on the hand pose (IN35) | **match** |
 | Put-down to a valid pose | "the best way to keep the physics system in a valid state is to only teleport objects to known valid positions" [META3]; reverse-of-pick-up not documented as such (research note "Not found") | the hand carries the prop to a destination (spot or where it was taken from), set exactly there at release | **match** with [META3]; the reach-to-surface is our inference from the pick-up rule |
@@ -323,7 +333,7 @@ Framework defaults; per-use data overrides where it has a field.
 | `interact.use.reach_s` | s | 0.3 | 0.05-1.5 | Guess at Final IK's `fadeInTime` default 0.3 s [FIK-S] ("Reach and place") |
 | `interact.use.body_reach_share` | ratio | 0.85 | 0.5-1 | Guess below `FullBody`'s comfortable reach 0.95 (`sf_anim/src/ik/full_body.rs`) ("Reach and place") |
 | `interact.use.stand_share` | ratio | 0.8 | 0.5-0.95 | Guess: elbow bent at the grasp ("Stand pose") |
-| `interact.use.trunk_reach_m` | m | 0.45 | 0-0.8 | measured: the humanoid's `FullBodyIk` (feet pinned) lands a grip 0.48 m past a 0.50 m arm under 2 cm, 4.7 cm off at 0.57 (`mw_graphs` `hand_reach::full_body_reach_limit`); scaled with the body ("Stand pose") |
+| `interact.use.trunk_reach_m` | m | 0.45 | 0-0.8 | measured: the humanoid's `FullBodyIk` (feet pinned) lands a grip 0.48 m past a 0.50 m arm under 2 cm, 4.7 cm off at 0.57 (`mw_graphs` `hand_reach::full_body_reach_limit`); added to `stand_share` of the arm, not the full arm (~0.1 m conservative); scaled with the body ("Stand pose") |
 | `interact.use.stand_max_m` | m | 1.0 | 0.1-3 | Guess: the last metre after an errand's navmesh point ("Stand pose") |
 | `interact.use.stand_within_m` | m | 0.05 | 0.005-0.3 | Guess ("Stand pose") |
 | `interact.use.stand_turn_deg` | ° | 10 | 1-45 | Guess ("Stand pose") |

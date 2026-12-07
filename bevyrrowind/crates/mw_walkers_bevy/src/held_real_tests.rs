@@ -39,12 +39,12 @@ pub(crate) const SKELETON: &str = "meshes/base_anim.nif";
 /// The last bake's humanoid graph on the stock skeleton, with every clip (`None`: no install or no bake).
 pub(crate) fn baked_humanoid() -> Option<Arc<AnimAsset>> {
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
+        println!("SKIPPED: no Morrowind install detected");
         return None;
     };
     let store = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok());
     let Some(manifest) = store.as_ref().and_then(|s| s.load_manifest(&mw_bake::profile_name(&install)).ok()) else {
-        eprintln!("no bake for this install (run `bevyrrowind bake`); skipping");
+        println!("SKIPPED: no bake for this install (run `bevyrrowind bake`)");
         return None;
     };
     let library = mw_bake::anim::AnimLibrary::new(store.expect("opened"), manifest);
@@ -312,15 +312,18 @@ pub(crate) fn current_humanoid() -> Option<Arc<AnimAsset>> {
     use mw_bake::sources::AnimSources;
     use mw_graphs::{HUMANOID_SETS, Template};
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
+        println!("SKIPPED: no Morrowind install detected");
         return None;
     };
-    let store = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok())?;
+    let Some(store) = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok()) else {
+        println!("SKIPPED: no bake store (mw_bake::default_cache_root)");
+        return None;
+    };
     let sources = Arc::new(AnimSources::local());
     // No library folder (a worktree without its `animation packs`; point `BEVYRROWIND_ANIM_SOURCES` at one): the use
     // clips would bake as missing and every use run untimed, so skip rather than prove nothing.
     if !sources.dir.is_dir() {
-        eprintln!("no animation library at {} (set {}); skipping", sources.dir.display(), mw_bake::sources::LIBRARY_ENV);
+        println!("SKIPPED: no animation library at {} (set {})", sources.dir.display(), mw_bake::sources::LIBRARY_ENV);
         return None;
     }
     let vfs = Arc::new(mw_vfs::mount_install(&install, sf_vfs::Vfs::builder().mount(mw_graphs::builtin_source())).ok()?.vfs);
@@ -344,6 +347,28 @@ pub(crate) fn current_humanoid() -> Option<Arc<AnimAsset>> {
     Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
 }
 
+/// The clip library the real-install tests bake from loads whenever `BEVYRROWIND_ANIM_SOURCES` names it (always runs,
+/// no install needed): the folder exists, holds library files, and the cup's pick-up and put-down slots resolve to
+/// one of them. A typo in the path fails here, where the real-install tests would only print SKIPPED.
+#[test]
+fn the_clip_library_loads_when_its_folder_is_named() {
+    use mw_bake::sources::{AnimSources, LIBRARY_ENV};
+    let Some(named) = std::env::var_os(LIBRARY_ENV) else {
+        println!("{LIBRARY_ENV} not set: the real-install reach tests use the default folder (and print SKIPPED without it)");
+        return;
+    };
+    let sources = AnimSources::local();
+    assert!(sources.dir.is_dir(), "{LIBRARY_ENV}={} is not a folder", std::path::Path::new(&named).display());
+    let check = sources.check();
+    let present = check.files.iter().filter(|f| f.path.is_some()).count();
+    assert!(present > 0, "no library file found under {}", sources.dir.display());
+    for slot in ["use.pick_up.cup", "use.put_down.cup"] {
+        let s = check.slots.iter().find(|s| s.slot == slot).unwrap_or_else(|| panic!("no slot {slot} in the sources manifest"));
+        assert!(s.from.is_some(), "{slot} resolves to no file under {}", sources.dir.display());
+    }
+    println!("library {}: {present} of {} files present", sources.dir.display(), check.files.len());
+}
+
 /// What one reach-and-place round measured.
 #[derive(Debug, Default)]
 struct ReachPlace {
@@ -355,12 +380,22 @@ struct ReachPlace {
     elbow_deg: f32,
     /// The drawn cup's move across the attach frame, m.
     jump_at_attach: f32,
-    /// The cup at rest after the put-down, off its destination (where it was taken from), m.
+    /// The drawn cup's largest move relative to the drawn hand from the attach frame until the carry runs, m (a
+    /// slide onto the grip after attach).
+    slide_after_attach: f32,
+    /// On the put-down's last tick before `release`: the drawn hand's grip (hand joint times the grip offset) off the
+    /// destination (where the cup was taken from), m: the hand brought it there.
+    hand_to_dest: f32,
+    /// ... and the drawn cup off the destination, m.
+    cup_to_dest: f32,
+    /// The cup at rest after the put-down, off its destination, m.
     put_off: f32,
     /// ... its up axis off the world's, degrees.
     tilt_deg: f32,
     /// The trunk's full-body weight on the right hand at attach (0: the arm alone).
     trunk_at_attach: f32,
+    /// ... its largest over the pick-up and the put-down.
+    trunk_max: f32,
     /// The pick-up refused (out of reach), with the runtime's reason.
     refused: Option<String>,
     /// After a refusal: the cup off where it rested, m, and whether the walker still holds anything.
@@ -368,9 +403,26 @@ struct ReachPlace {
     refused_holds: bool,
 }
 
+/// `walker`'s drawn hand joint on `side` (its drawn skeleton, world).
+fn drawn_hand(app: &App, walker: Entity, side: usize) -> Option<WorldTransform> {
+    let w = app.world();
+    let drawn = w.get::<HeldDrawn>(walker)?;
+    let animator = w.get::<Animator>(drawn.animator)?;
+    let hands = w.resource::<ObjectUseData>().table().frames.get(HUMANOID_FAMILY)?.clone();
+    joint_world(animator, animator.asset.skeleton.find(&hands.bones[side])?, &drawn.frame, drawn.scale)
+}
+
+/// `walker`'s right-hand full-body (trunk) weight this frame.
+fn trunk_weight(app: &App, walker: Entity) -> f32 {
+    let w = app.world();
+    let Some(animator) = w.get::<HeldDrawn>(walker).and_then(|d| w.get::<Animator>(d.animator)) else { return 0.0 };
+    animator.param(mw_graphs::build::params::HAND_BODY_R).map_or(0.0, |id| animator.instance.params.get(id)[0])
+}
+
 /// Picks up a cup from a table top `top` m high, carries it and puts it down where it was, on a walker of body
 /// scale `scale` standing at `from` (m from the origin), on the game's schedule (`asset`'s graph); `set`: tunable
 /// overrides.
+#[allow(clippy::too_many_lines)] // one round, measured tick by tick
 fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set: &[(&sf_tunables_bevy::sf_tunables::Def<f32>, f64)]) -> ReachPlace {
     use crate::npc_hold::{ReachRefused, TakenFrom, UseHeld};
     use sf_interaction_bevy::{UseClock, UseHands};
@@ -404,6 +456,7 @@ fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set
     let mut attached = false;
     for _ in 0..900 {
         app.update();
+        out.trunk_max = out.trunk_max.max(trunk_weight(&app, walker));
         let w = app.world();
         if let Some(r) = w.get::<ReachRefused>(walker) {
             out.refused = Some(r.reason.clone());
@@ -431,7 +484,7 @@ fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set
             out.hand_at_attach = hand.pos.delta(target.pos).as_vec3().length();
             let at = |t: WorldTransform| WorldPos::ORIGIN.delta(t.pos).as_vec3();
             out.elbow_deg = limb_angle_deg(at(upper), at(fore), at(hand));
-            out.trunk_at_attach = animator.param(mw_graphs::build::params::HAND_BODY_R).map_or(-1.0, |id| animator.instance.params.get(id)[0]);
+            out.trunk_at_attach = trunk_weight(&app, walker);
             out.aligned_m = start.delta(feet(&app)).as_vec3().with_y(0.0).length();
             attached = true;
             break;
@@ -445,18 +498,50 @@ fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set
     }
     assert!(attached, "the pick-up attached (top {top}, scale {scale})");
     let taken = app.world().get::<TakenFrom>(walker).expect("taken from").0;
-    let is = |id: &'static str| move |a: &App| running(a, walker).as_deref() == Some(id);
-    let run = |app: &mut App, frames: usize, until: &dyn Fn(&App) -> bool| {
-        (0..frames).any(|_| {
-            app.update();
-            until(app)
-        })
+    // The cup in the drawn hand's frame (position only), from the attach frame on: its largest move there until the
+    // carry runs is the slide after attach.
+    let in_hand = |app: &App| {
+        let Some(PropPlacement::InHand { side, .. }) = app.world().get::<UseProp>(cup).map(|p| p.placement) else { return None };
+        let hand = drawn_hand(app, walker, side)?;
+        let cup = app.world().get::<HeldAttach>(walker).and_then(|a| a.0)?;
+        Some(hand.rotation.inverse() * hand.pos.delta(cup.pos).as_vec3())
     };
-    assert!(run(&mut app, 600, &is("cup.carry")), "the carry followed the pick-up");
+    let first = in_hand(&app).expect("the cup is drawn in the hand at attach");
+    let carrying = (0..600).any(|_| {
+        app.update();
+        out.trunk_max = out.trunk_max.max(trunk_weight(&app, walker));
+        if running(&app, walker).as_deref() == Some("cup.carry") {
+            return true;
+        }
+        if let Some(local) = in_hand(&app) {
+            out.slide_after_attach = out.slide_after_attach.max(local.distance(first));
+        }
+        false
+    });
+    assert!(carrying, "the carry followed the pick-up (top {top}, scale {scale})");
     app.world_mut().write_message(UseHeld { holder: walker, use_id: RecordId::new("cup.put_down") });
-    let let_go = |a: &App| a.world().get::<Holder>(walker).is_some_and(|h| h.carrier.held().is_none());
-    assert!(run(&mut app, 900, &let_go), "the put-down let go (top {top}, scale {scale})");
-    run(&mut app, 120, &|_| false);
+    let holds = |a: &App| a.world().get::<Holder>(walker).is_some_and(|h| h.carrier.held().is_some());
+    // The last tick of the put-down before `release` let go: the drawn hand's grip and the drawn cup.
+    let mut last: Option<(f32, f32)> = None;
+    let let_go = (0..900).any(|_| {
+        app.update();
+        out.trunk_max = out.trunk_max.max(trunk_weight(&app, walker));
+        if !holds(&app) {
+            return true;
+        }
+        if running(&app, walker).as_deref() == Some("cup.put_down")
+            && let Some((want, _)) = hand_and_prop(&app, &ws, walker, cup)
+            && let Some(drawn) = app.world().get::<HeldAttach>(walker).and_then(|a| a.0)
+        {
+            last = Some((want.pos.delta(taken.pos).as_vec3().length(), drawn.pos.delta(taken.pos).as_vec3().length()));
+        }
+        false
+    });
+    assert!(let_go, "the put-down let go (top {top}, scale {scale})");
+    (out.hand_to_dest, out.cup_to_dest) = last.expect("the put-down ran with the cup in the hand before it let go");
+    for _ in 0..120 {
+        app.update();
+    }
     let put = body_pose_of(&app, &ws, cup).expect("the cup is still a body (not broken)");
     out.put_off = taken.pos.delta(put.pos).as_vec3().length();
     out.tilt_deg = (put.rotation * Vec3::Y).angle_between(Vec3::Y).to_degrees();
@@ -470,37 +555,86 @@ fn body_pose_of(app: &App, ws: &WorldspaceId, prop: Entity) -> Option<WorldTrans
     app.world().resource::<Physics>().world(ws)?.pose(body)
 }
 
+/// The reach matrix's combinations that must pick up and put down: (table top m, body scale).
+const MUST_REACH: &[(f32, f32)] = &[(0.8, 0.9), (0.8, 1.0), (1.0, 0.9), (1.0, 1.0), (1.0, 1.25)];
+/// ... and those expected to refuse, with why: (table top m, body scale, reason).
+const EXPECT_REFUSE: &[(f32, f32, &str)] = &[
+    (0.6, 0.9, "no crouch (BG-240): the grip is below the stand share plus the trunk's give"),
+    (0.6, 1.0, "no crouch (BG-240): the grip is below the stand share plus the trunk's give"),
+    (0.6, 1.25, "no crouch (BG-240): the grip is below the stand share plus the trunk's give"),
+    (0.8, 1.25, "no crouch (BG-240): a tall body's shoulder is too far above a 0.80 m top"),
+];
+
 /// Reach and place over table tops of 0.60, 0.80 and 1.00 m and bodies of scale 0.9, 1.0 and 1.25 on this build's
-/// graph and the baked clips, the walker starting 0.35 m off the table's edge (where an errand's navmesh point
-/// leaves it): it aligns onto its stand pose, the hand is on its grip when the cup attaches (under 2 cm) with the
-/// elbow bent (its angle under 170 degrees, from the drawn upper arm, forearm and hand joints), the cup does not jump
-/// across the attach frame (under 2 cm), and the put-down leaves it at rest within 2 cm of where it was taken from,
-/// upright, unbroken (positions: logic, not look). A combination out of the body's reach refuses with its numbers
-/// (printed) and the cup stays on the table.
+/// graph and the baked clips, the walker starting 0.35 m off the table's edge (where an errand's navmesh point leaves
+/// it). Every combination is either in [`MUST_REACH`] or in [`EXPECT_REFUSE`]: a refusal of the first fails, and so
+/// does a pick-up of the second (move it to the first). A must-reach round aligns onto its stand pose, the hand is on
+/// its grip when the cup attaches (under 2 cm) with the elbow bent (under 170 degrees, from the drawn upper arm,
+/// forearm and hand joints), the cup does not jump across the attach frame nor slide in the hand after it (under 2
+/// cm, the cup in the drawn hand's frame until the carry runs), on the put-down's last tick before `release` the
+/// drawn hand's grip is within 3 cm of the destination (the hand brought it there), and the cup rests within 2 cm of
+/// where it was taken from, upright, unbroken (positions: logic, not look). An expected refusal leaves the cup on the
+/// table, unheld. The trunk's full-body weight (at attach and its largest) is printed per combination.
 #[test]
 fn any_body_reaches_and_places_a_cup_on_any_table_top() {
     let Some(asset) = current_humanoid() else { return };
     let mut fails = Vec::new();
+    let mut trunk_gave = Vec::new();
     for top in [0.6, 0.8, 1.0] {
         for scale in [0.9, 1.0, 1.25] {
+            let must = MUST_REACH.contains(&(top, scale));
+            let refuse = EXPECT_REFUSE.iter().find(|(t, s, _)| (*t, *s) == (top, scale)).map(|(_, _, why)| *why);
+            assert!(must != refuse.is_some(), "top {top} scale {scale} is listed exactly once (must reach or expected to refuse)");
             let m = reach_and_place(&asset, top, scale, Vec3::ZERO, &[]);
             if let Some(why) = &m.refused {
                 println!("measurement: top {top:.2} scale {scale:.2}: refused: {why}");
+                match refuse {
+                    Some(expected) => println!("  expected: {expected}"),
+                    None => fails.push(format!("top {top} scale {scale} must reach, refused: {why}")),
+                }
                 if m.refused_holds || m.refused_cup_off >= 0.01 {
                     fails.push(format!("top {top} scale {scale}: refused but not clean: {m:?}"));
                 }
                 continue;
             }
             println!(
-                "measurement: top {top:.2} scale {scale:.2}: aligned {:.3} m, hand off grip {:.4} m, elbow {:.0} deg (trunk {:.2}), cup jump {:.4} m, put-down off {:.4} m, tilt {:.1} deg",
-                m.aligned_m, m.hand_at_attach, m.elbow_deg, m.trunk_at_attach, m.jump_at_attach, m.put_off, m.tilt_deg
+                "measurement: top {top:.2} scale {scale:.2}: aligned {:.3} m, hand off grip {:.4} m, elbow {:.0} deg, trunk {:.3} at attach ({:.3} max), cup jump {:.4} m, slide {:.4} m, before release hand {:.4} m / cup {:.4} m off the destination, rest {:.4} m off, tilt {:.1} deg",
+                m.aligned_m,
+                m.hand_at_attach,
+                m.elbow_deg,
+                m.trunk_at_attach,
+                m.trunk_max,
+                m.jump_at_attach,
+                m.slide_after_attach,
+                m.hand_to_dest,
+                m.cup_to_dest,
+                m.put_off,
+                m.tilt_deg
             );
-            if m.hand_at_attach >= 0.02 || m.elbow_deg >= 170.0 || m.jump_at_attach >= 0.02 || m.put_off >= 0.02 || m.tilt_deg >= 5.0 {
+            if let Some(expected) = refuse {
+                fails.push(format!("top {top} scale {scale} was expected to refuse ({expected}) and reached: move it to MUST_REACH"));
+            }
+            if m.trunk_max > 0.01 {
+                trunk_gave.push((top, scale, m.trunk_max));
+            }
+            if m.hand_at_attach >= 0.02
+                || m.elbow_deg >= 170.0
+                || m.jump_at_attach >= 0.02
+                || m.slide_after_attach >= 0.02
+                || m.hand_to_dest >= 0.03
+                || m.put_off >= 0.02
+                || m.tilt_deg >= 5.0
+            {
                 fails.push(format!("top {top} scale {scale}: {m:?}"));
             }
         }
     }
+    println!("measurement: the trunk gave (full-body weight over 0.01) in {trunk_gave:?}");
     assert!(fails.is_empty(), "reach and place failed: {fails:#?}");
+    // The full-body node runs on real content: at least one passing round bends the trunk. (Measured 2026-12-07: all
+    // five at weight 1: a 0.80-1.00 m top lies 0.5-0.75 m below the shoulder, past the 0.50 m arm at scale 1 wherever
+    // the body stands, so the trunk carries the hand there.)
+    assert!(!trunk_gave.is_empty(), "no passing round bent the trunk: the full-body IK is unproven on real content");
 }
 
 /// The stand pose's limits are the tunables: a walker 1.2 m back from its stand pose refuses the pick-up at the

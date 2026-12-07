@@ -72,6 +72,11 @@ fn at(offset: Vec3) -> WorldPos {
 /// floor, the two tables (the second with a put-down slot on its top, near edge) and a walker at home drawn by
 /// `asset` in the game's hierarchy (a child of its cell, its mover naming the animator).
 fn setup(asset: &Arc<AnimAsset>) -> (App, Entity) {
+    setup_with(asset, "")
+}
+
+/// [`setup`] with `patches` (a record file, empty: none) applied over the base mod's object uses.
+fn setup_with(asset: &Arc<AnimAsset>, patches: &str) -> (App, Entity) {
     let ws = nav_ws();
     let mut app = app_with(|app| {
         if !app.is_plugin_added::<TunablesPlugin>() {
@@ -89,6 +94,11 @@ fn setup(asset: &Arc<AnimAsset>) -> (App, Entity) {
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
     apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    if !patches.is_empty() {
+        let test = db.add_source("test", &[]);
+        let outcome = apply_record_file(&mut db, test, patches, RecordFormat::Ron).expect("the test's patches");
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     let origin = home().to_f64().as_vec3();
@@ -334,4 +344,47 @@ fn a_given_cup_put_down_later_is_set_on_the_surface_below_it() {
     assert!(!lows.is_empty(), "the put-down let go");
     assert!(lows.iter().all(|y| y.abs() < 0.02), "set on the floor from the let-go on, never dropped from the hand: {lows:?}");
     clean(&app, walker);
+}
+
+/// The errand's approach aims at the stand pose the link will check: the pick-up's carrying hand on its grip
+/// (`npc_hold::stand_feet` and the link share `use_target`). With the cup's pick-up patched to the left hand, the
+/// stand pose the link aligns the walker onto when the errand asks for the cup is within 5 cm of the errand's own walk
+/// goal (horizontal), as it is for the right hand; before, the approach aimed the right arm at the cup's centre and
+/// the link re-aimed by the shoulders' spread. The walk itself stops `ai.errand.reach_m` short of its goal (module
+/// docs, "Walks"), so the align's length is the arrival's slack, printed, not this check.
+#[test]
+fn a_left_handed_errand_pick_up_aligns_onto_the_errands_own_stand_pose() {
+    use sf_nav_bevy::NavCorridor;
+    let Some(asset) = asset() else { return };
+    let left = r#"[ patch(kind: "sf.interact.use", id: "cup.pick_up", set: { "hands": left }) ]"#;
+    let mut goals = Vec::new();
+    for (hand, patches) in [("right", ""), ("left", left)] {
+        let (mut app, walker) = setup_with(&asset, patches);
+        let cup = cup_on_table(&mut app);
+        app.update();
+        app.world_mut().write_message(StartErrand { holder: walker, prop: cup, to: place(slot_at(), Some(SLOT_TABLE)) });
+        let (mut goal, mut aligned) = (None, None);
+        for _ in 0..20 * HZ {
+            step(&mut app);
+            if let Some(g) = app.world().get::<NavCorridor>(walker).and_then(|n| n.goal.as_ref()) {
+                goal = Some(home().delta(g.pos).as_vec3());
+            }
+            if let Some(a) = app.world().get::<UseAlign>(walker) {
+                let feet = home().delta(app.world().get::<Mover>(walker).expect("a mover").loco.position).as_vec3();
+                aligned = Some((home().delta(WorldPos::ORIGIN.offset(a.to)).as_vec3(), feet));
+                break;
+            }
+            if running(&app, walker).is_some() {
+                break;
+            }
+        }
+        let goal = goal.expect("the errand walked to a goal");
+        let off = aligned.map_or(0.0, |(to, _)| (to - goal).with_y(0.0).length());
+        let travel = aligned.map_or(0.0, |(to, feet)| (to - feet).with_y(0.0).length());
+        println!("measurement: {hand} hand: walk goal {goal:?}, link's stand pose {aligned:?}: {off:.3} m off the goal, align {travel:.3} m");
+        assert!(off < 0.05, "{hand} hand: the link's stand pose is {off} m off the errand's walk goal");
+        goals.push(goal);
+    }
+    let apart = (goals[0] - goals[1]).with_y(0.0).length();
+    assert!(apart > 0.1, "the left-handed approach stands for the left arm ({apart} m from the right's)");
 }

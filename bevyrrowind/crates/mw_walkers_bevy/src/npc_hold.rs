@@ -81,7 +81,7 @@ use bevy_time::prelude::Time;
 use sf_controller::{MoverParams, ProbeQuery};
 use sf_interaction_bevy::InteractionSettings;
 use sf_interaction_bevy::sf_interaction::InteractParams;
-use sf_interaction_bevy::sf_interaction::object_use::ObjectUseTable;
+use sf_interaction_bevy::sf_interaction::object_use::{ObjectUse, ObjectUseTable};
 use sf_interaction_bevy::sf_interaction::use_run::{ReachBody, stand_for};
 use sf_physics_bevy::GROUND_LAYERS;
 use sf_physics_bevy::sf_physics::PhysicsWorld;
@@ -93,7 +93,7 @@ use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming, TickView};
 
-use crate::held_host::{HeldPresent, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_body, reach_of, start_use};
+use crate::held_host::{HeldPresent, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_of, start_use};
 use crate::walkers::Walker;
 
 /// Gap left under a placed prop, m.
@@ -200,18 +200,7 @@ pub enum Stand {
 pub fn stand(w: &PhysicsWorld, at: sf_coords::WorldPos, yaw_now: f32, m: &MoverParams, reach: &ReachBody, target: bevy_math::Vec3, exclude: BodyId, p: &InteractParams) -> Stand {
     let feet = at.to_f64().as_vec3();
     let (want, yaw) = stand_for(target, feet, reach, p.use_stand_share);
-    let off = (want - feet).with_y(0.0);
-    let lift = m.step_up + m.skin;
-    let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
-    let free = match off.try_normalize() {
-        Some(dir) => {
-            let origin = at.offset(bevy_math::Vec3::Y * (lift + half + m.radius));
-            let q = ProbeQuery::capsule(origin, dir, off.length(), m.radius, half);
-            w.probe(GROUND_LAYERS).excluding(exclude).cast(&q).map_or(off.length(), |(_, hit)| (hit.distance - m.skin).max(0.0))
-        }
-        None => 0.0,
-    };
-    let to = feet + off.normalize_or_zero() * free;
+    let to = swept(w, at, want, m, exclude);
     let (gap, most) = (reach.shoulder_at(to, yaw).distance(target), reach.reach(p.use_stand_share));
     if gap > most + 1e-3 {
         return Stand::Out(format!(
@@ -233,6 +222,25 @@ pub fn stand(w: &PhysicsWorld, at: sf_coords::WorldPos, yaw_now: f32, m: &MoverP
     } else {
         Stand::Align(UseAlign { to, yaw, done: false })
     }
+}
+
+/// The feet a body of capsule `m` at `at` reaches moving straight toward `want` (horizontally): as far as its capsule
+/// sweeps clear above its step (the static world, terrain and props; `exclude`: the prop itself). The link's
+/// [`stand`] and the errand's approach ([`stand_feet`]) share it.
+fn swept(w: &PhysicsWorld, at: sf_coords::WorldPos, want: bevy_math::Vec3, m: &MoverParams, exclude: BodyId) -> bevy_math::Vec3 {
+    let feet = at.to_f64().as_vec3();
+    let off = (want - feet).with_y(0.0);
+    let lift = m.step_up + m.skin;
+    let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
+    let free = match off.try_normalize() {
+        Some(dir) => {
+            let origin = at.offset(bevy_math::Vec3::Y * (lift + half + m.radius));
+            let q = ProbeQuery::capsule(origin, dir, off.length(), m.radius, half);
+            w.probe(GROUND_LAYERS).excluding(exclude).cast(&q).map_or(off.length(), |(_, hit)| (hit.distance - m.skin).max(0.0))
+        }
+        None => 0.0,
+    };
+    feet + off.normalize_or_zero() * free
 }
 
 /// `FixedUpdate`, before the movers step: each [`UseAlign`] walker moves onto its stand pose (a straight move at
@@ -281,10 +289,19 @@ fn at_pose(at: &WorldTransform, local: bevy_math::Vec3) -> bevy_math::Vec3 {
 
 /// A walker as a stand check reads it: its mover, its skeleton's rest-pose arms (`None`: no animator) and whether it
 /// is right-handed.
-type Reacher<'a> = (&'a Mover, Option<crate::held_host::Arms>, bool);
+pub(crate) type Reacher<'a> = (&'a Mover, Option<crate::held_host::Arms>, bool);
 
 /// Why a body with no skeleton refuses every reach (module docs, "Stand pose").
 const NO_SKELETON: &str = "this body has no skeleton with that hand's arm (no animator, or no hand IK in its graph)";
+
+/// The hand that carries held use `used`'s prop (`right_handed`: the holder's dominant hand; [`carrying_side`]) and
+/// the point it grips `body` at pose `at` (world, as `lead_in`'s align takes it; [`grip_point`]): the one target both
+/// the errand's approach ([`stand_feet`]) and the link's stand check aim at.
+fn use_target(world: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, right_handed: bool) -> Option<(usize, bevy_math::Vec3)> {
+    let (min, max) = world.local_bounds(body)?;
+    let side = carrying_side(used, right_handed);
+    Some((side, at_pose(at, grip_point(table, used, side, &sf_interaction_bevy::sf_interaction::object_use::Bounds { min, max }))))
+}
 
 /// The stand check of held use `u` on `body` at pose `at` (a resting prop, a put-down's destination; module docs,
 /// "Stand pose"): the grip the use's carrying hand (`right_handed`: the holder's dominant hand) takes there, reached
@@ -297,14 +314,12 @@ fn reach_check(
     body: BodyId,
     at: &WorldTransform,
     table: &ObjectUseTable,
-    used: &sf_interaction_bevy::sf_interaction::object_use::ObjectUse,
+    used: &ObjectUse,
     (mover, arms, right_handed): Reacher,
     params: &InteractParams,
     errand_reach: f32,
 ) -> Option<(Stand, bool)> {
-    let (min, max) = world.local_bounds(body)?;
-    let side = carrying_side(used, right_handed);
-    let target = at_pose(at, grip_point(table, used, side, &sf_interaction_bevy::sf_interaction::object_use::Bounds { min, max }));
+    let (side, target) = use_target(world, body, at, table, used, right_handed)?;
     let Some(r) = arms.and_then(|a| a[side]).map(|arm| reach_of(arm, mover.body_scale, params.use_trunk_reach_m)) else {
         return Some((Stand::Out(NO_SKELETON.to_owned()), false));
     };
@@ -323,24 +338,28 @@ fn put_down_place(w: &PhysicsWorld, body: BodyId, pending: Option<&PendingHeldUs
     pending.and_then(|p| p.1).or(taken.map(|t| t.0)).or_else(|| surface_below(w, body))
 }
 
-/// The feet a walker walks to before a held use that reaches `body` at pose `at` (a resting prop, a put-down's
-/// destination; module docs, "Stand pose"): `use_run::stand_for` from its rest-pose right arm toward the centre of
-/// the prop, when that lies within its reach from there. An approach only: it knows neither the use nor its grip,
-/// so the link's check (the use's grip and carrying hand) aligns the rest of the way. `None` (no animator, or a
-/// target out of reach from any stand pose, as a floor-level prop with no crouch, BG-240): walk to the target itself,
-/// as before the reach.
+/// The feet a walker walks to before held use `used` reaches `body` at pose `at` (a resting prop, a put-down's
+/// destination; module docs, "Stand pose"): `use_run::stand_for` toward the grip of the use's carrying hand, with that
+/// arm of the skeleton's rest pose ([`use_target`], the link's own target), swept clear as the link's [`stand`]
+/// sweeps it ([`swept`], from at most `interact.use.stand_max_m` back along the approach: the stretch the link sweeps
+/// once the walker is in reach, never a wall far behind), so the walker arrives where the link's check accepts it,
+/// when the grip lies within its reach from there. `None` (no animator, no such arm, or a target out of reach from any
+/// stand pose, as a floor-level prop with no crouch, BG-240): walk to the target itself, as before the reach.
 #[must_use]
-pub fn stand_feet(w: &PhysicsWorld, mover: &Mover, animator: &sf_anim_bevy::Animator, body: BodyId, at: &WorldTransform, p: &InteractParams) -> Option<bevy_math::Vec3> {
-    let r = reach_body(animator, true, mover.body_scale, p.use_trunk_reach_m)?;
-    let (min, max) = w.local_bounds(body)?;
-    let target = at_pose(at, (min + max) / 2.0);
-    let (feet, yaw) = stand_for(target, mover.loco.position.to_f64().as_vec3(), &r, p.use_stand_share);
+pub fn stand_feet(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, (mover, arms, right_handed): Reacher, p: &InteractParams) -> Option<bevy_math::Vec3> {
+    let (side, target) = use_target(w, body, at, table, used, right_handed)?;
+    let r = reach_of(arms?[side]?, mover.body_scale, p.use_trunk_reach_m);
+    let now = mover.loco.position.to_f64().as_vec3();
+    let (want, yaw) = stand_for(target, now, &r, p.use_stand_share);
+    let back = (want - now).with_y(0.0);
+    let from = want.with_y(now.y) - back.normalize_or_zero() * back.length().min(p.use_stand_max_m);
+    let feet = swept(w, sf_coords::WorldPos::ORIGIN.offset(from), want, &mover.params, body);
     (r.shoulder_at(feet, yaw).distance(target) <= r.reach(p.use_stand_share) + 1e-3).then_some(feet)
 }
 
 /// The use `name` of `class` when the body drawn by `animator` has a clip for it (the one pick-up and put-down
 /// paths: without the clip the prop is taken or set with no reach).
-fn playable(uses: &ObjectUseTable, class: &RecordId, name: &str, animator: &sf_anim_bevy::Animator) -> Option<RecordId> {
+pub(crate) fn playable(uses: &ObjectUseTable, class: &RecordId, name: &str, animator: &sf_anim_bevy::Animator) -> Option<RecordId> {
     let u = uses.use_of(class, name)?;
     crate::held_host::use_clip(animator, &u.clips.0)?;
     Some(u.id.clone())
