@@ -28,6 +28,7 @@ use bevy_ecs::prelude::*;
 use sf_action::{SlotAliases, SlotKey};
 use sf_action_bevy::{ActionAliases, ActionCharacter};
 use sf_interaction::Side;
+use sf_interaction::data::ClipFamilies;
 
 use crate::SeatClips;
 
@@ -149,7 +150,7 @@ pub struct SeatClipSets {
 
 /// A family's kind: its first segment (`seat.chair` -> `seat`, `counter.table` -> `counter`).
 fn kind_of(family: &str) -> &str {
-    family.split('.').next().unwrap_or(family)
+    sf_interaction::data::clip_kind(family)
 }
 
 /// The clip family a slot name belongs to under the naming contract (module docs), `None` for any other name
@@ -159,7 +160,31 @@ pub fn pose_clip_family(name: &str) -> Option<&str> {
     parse(name).map(|(family, ..)| family)
 }
 
+/// The pose clips among `names` (the naming contract) split by whether `families` names their family: (load,
+/// unknown). A host loads the first; the second are clips no verb can ever play (a family no loaded def names, or a
+/// name the parser reads otherwise than meant: `lean.wall.auto.loop` is family `lean.wall.auto`), which the host
+/// warns about once per load. Names that are no pose clip are in neither.
+#[must_use]
+pub fn sort_pose_clips<'a>(names: impl IntoIterator<Item = &'a str>, families: &ClipFamilies) -> (Vec<&'a str>, Vec<&'a str>) {
+    let mut load = Vec::new();
+    let mut unknown = Vec::new();
+    for name in names {
+        match pose_clip_family(name) {
+            Some(f) if families.names(f) => load.push(name),
+            Some(_) => unknown.push(name),
+            None => {}
+        }
+    }
+    (load, unknown)
+}
+
 impl SeatClipSets {
+    /// Adds each kind's fallback of `families` ([`Self::with_fallback`]).
+    #[must_use]
+    pub fn with_fallbacks(self, families: &ClipFamilies) -> Self {
+        families.fallbacks().fold(self, Self::with_fallback)
+    }
+
     /// Indexes `names` by the naming contract; `fallback` is the family used when a family of its kind
     /// ([`kind_of`]) has no set (data: the host names it; empty: none). [`Self::with_fallback`] adds one per kind.
     pub fn from_names(names: impl IntoIterator<Item = impl AsRef<str>>, fallback: &str) -> Self {

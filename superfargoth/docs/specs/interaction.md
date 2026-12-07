@@ -313,8 +313,15 @@ pub enum Hold { Claim(SlotRef), Ticket(SlotRef) }   // one per user
    no side = front, a batch segment after the band (`auto`, a second generated batch) only fills the parts that band's
    plain clips lack (`seat_clips.rs` `parse`). The **fallback family serves its own kind only** (the first segment:
    `seat.chair` stands in for `seat.throne` or `seat.bed_edge`, `counter.bar` for `counter.table`), never another
-   kind: a counter is never leaned on with a chair's sit. A host loads every baked slot whose family its game's defs
-   name (Bevyrrowind: `mw_interaction::data::CLIP_FAMILIES`, `mw_player_bevy::is_pose_clip`).
+   kind: a counter is never leaned on with a chair's sit. **Families and fallbacks are data:** a data slot may name any
+   family whose kind is a known pose or surface family (a mod's `seat.throne` needs no code); a pose slot naming none
+   plays its pose family (`seat`), so its kind's fallback plays (`sf_interaction::data::slot_clip_family`). Each kind's
+   fallback is an `sf.interact.clip_fallback` record (id = the kind, `family` of that kind, else skipped with one
+   issue; Bevyrrowind's builtin mod: `seat` -> `seat.chair`, `counter` -> `counter.bar`, none for beds or wall leans).
+   A host loads the baked slots of every family the loaded defs name (code defs, `sf.interact.def` records) and each
+   fallback (`ClipFamilies::from_db`; Bevyrrowind: `mw_player_bevy::pose_clip_families`, `is_pose_clip`), and warns once
+   per load about baked pose slots of a family no def names (`sort_pose_clips`: an old name, or a style with no band,
+   `lean.wall.auto.loop`, read as family `lean.wall.auto`).
 7. **Offered only when it can run; sleep lies down first (2026-12-07, owner decision 3).** `offered_verbs` (focus and
    validation alike) drops a pose slot whose family the host's `SeatClipSets` cannot play at its band (`playable`: no
    loop in the family or its kind's fallback); a host with no clip sets filters nothing. Lean, lie and the bed-edge

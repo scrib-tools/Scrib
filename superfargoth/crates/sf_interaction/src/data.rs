@@ -24,6 +24,8 @@ pub const DEF_KIND: &str = "sf.interact.def";
 pub const BIND_KIND: &str = "sf.interact.bind";
 /// Record kind of a verb of the vocabulary ([`VerbData`]).
 pub const VERB_KIND: &str = "sf.interact.verb";
+/// Record kind of a kind's fallback clip family ([`ClipFallbackData`]).
+pub const CLIP_FALLBACK_KIND: &str = "sf.interact.clip_fallback";
 
 /// Registers the three kinds and the object-use kinds ([`crate::object_use::register_kinds`]); the adapter
 /// calls this from its `ContentAdapter::register_kinds`.
@@ -34,6 +36,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<DefData>(DEF_KIND)?;
     db.register_serde::<BindData>(BIND_KIND)?;
     db.register_serde::<VerbData>(VERB_KIND)?;
+    db.register_serde::<ClipFallbackData>(CLIP_FALLBACK_KIND)?;
     crate::object_use::register_kinds(db)
 }
 
@@ -173,6 +176,100 @@ pub struct VerbData {
     /// An existing verb whose default action this one runs; `None`: scripts only.
     #[serde(default)]
     pub runs: Option<String>,
+}
+
+/// `sf.interact.clip_fallback`: the clip family that plays for a family of its kind with no clips of its own (a
+/// `seat.throne` without clips sits as `seat.chair`); record id = the kind, the first segment of its families
+/// ([`clip_kind`]: `seat`). Never another kind's: a bed is not lain on with a chair's clips. A mod replaces a kind's
+/// fallback with a record of the same id; an empty `family` leaves the kind without one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipFallbackData {
+    pub family: String,
+}
+
+/// A clip family's kind: its first segment (`seat.chair` -> `seat`). A data slot's clip family must be of a known
+/// pose or surface family's kind ([`Vocabulary::families`]); a pose slot naming none plays its pose family's
+/// fallback ([`slot_clip_family`]).
+#[must_use]
+pub fn clip_kind(family: &str) -> &str {
+    family.split('.').next().unwrap_or(family)
+}
+
+/// The clip family a data slot plays: its own, or for a pose slot naming none its pose family (`seat`), whose
+/// own clips no host bakes, so the kind's fallback plays ([`ClipFallbackData`]).
+#[must_use]
+pub fn slot_clip_family(s: &SlotData) -> &str {
+    match &s.kind {
+        SlotKindData::Pose { family } if s.clips.is_empty() => family,
+        _ => &s.clips,
+    }
+}
+
+/// Whether `vocab` accepts `family` on a data slot: one the adapter's code defs name, or a new one of a known kind
+/// (a mod's `seat.throne`).
+fn clip_family_known(vocab: &Vocabulary, family: &str) -> bool {
+    vocab.clip_families.contains(family) || vocab.families.contains(clip_kind(family))
+}
+
+/// The clip families a host loads and plays (interaction.md "Using a slot" 6): the ones the adapter's code defs
+/// name ([`Vocabulary::clip_families`]), every one an `sf.interact.def` record names, and each kind's fallback
+/// ([`ClipFallbackData`]). Built once per load from the record db: a mod's furniture with its own family and clips
+/// needs no code.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClipFamilies {
+    named: BTreeSet<String>,
+    /// Kind -> its fallback family.
+    fallbacks: BTreeMap<String, String>,
+}
+
+impl ClipFamilies {
+    /// From `db`'s def and fallback records over `vocab` (the adapter's code vocabulary). A fallback not of its
+    /// record's kind is skipped with one issue.
+    #[must_use]
+    pub fn from_db(db: &RecordDb, vocab: &Vocabulary) -> (Self, Vec<DataIssue>) {
+        let mut named = vocab.clip_families.clone();
+        for (_, data) in db.iter::<DefData>() {
+            let families = data.slots.values().flatten().map(slot_clip_family);
+            named.extend(families.filter(|f| !f.is_empty() && clip_family_known(vocab, f)).map(str::to_owned));
+        }
+        let mut fallbacks = BTreeMap::new();
+        let mut issues = Vec::new();
+        for (id, data) in db.iter::<ClipFallbackData>() {
+            if data.family.is_empty() {
+                continue;
+            }
+            if clip_kind(&data.family) != id.as_str() {
+                issues.push(DataIssue {
+                    kind: Problem::BadValue,
+                    record_kind: CLIP_FALLBACK_KIND,
+                    record: id.clone(),
+                    source: last_source::<ClipFallbackData>(db, id),
+                    field: "family".to_owned(),
+                    message: format!("fallback {:?} is not of kind {:?}", data.family, id.as_str()),
+                });
+                continue;
+            }
+            named.insert(data.family.clone());
+            fallbacks.insert(id.as_str().to_owned(), data.family.clone());
+        }
+        (Self { named, fallbacks }, issues)
+    }
+
+    /// Whether a loaded def names `family` (or it is a kind's fallback).
+    #[must_use]
+    pub fn names(&self, family: &str) -> bool {
+        self.named.contains(family)
+    }
+
+    /// Every family, sorted.
+    pub fn named(&self) -> impl Iterator<Item = &str> {
+        self.named.iter().map(String::as_str)
+    }
+
+    /// Each kind's fallback family, by kind.
+    pub fn fallbacks(&self) -> impl Iterator<Item = &str> {
+        self.fallbacks.values().map(String::as_str)
+    }
 }
 
 /// What a hook knows about a placement when it asks for its def.
@@ -386,8 +483,9 @@ impl Checker<'_> {
         }
         let requires = self.filter(field, &s.requires)?;
         let users = self.filter(field, &s.users)?;
-        if !s.clips.is_empty() && !self.vocab.clip_families.contains(&s.clips) {
-            self.issue(Problem::UnknownClipFamily, field, format!("unknown clip family {:?}", s.clips));
+        let clips = slot_clip_family(s);
+        if !clips.is_empty() && !clip_family_known(self.vocab, clips) {
+            self.issue(Problem::UnknownClipFamily, field, format!("unknown clip family {clips:?} (its kind is no family)"));
             return None;
         }
         Some(SlotDef {
@@ -396,7 +494,7 @@ impl Checker<'_> {
             band: s.band,
             verb: VerbDef { verb: TagId::of(&s.verb), priority: s.priority, requires },
             entrances: s.entrances.iter().copied().collect(),
-            clips: ClipFamily(s.clips.clone()),
+            clips: ClipFamily(clips.to_owned()),
             ik: s.ik.clone(),
             reach: s.reach,
             occupancy: s.occupancy,

@@ -10,9 +10,10 @@
 //! - **Tags** (filters): the state tags the code sets (`lit`, `locked`, `burning`, `wet`, `charred`,
 //!   `door.open`) and the user tag `npc` ([`TAGS`]).
 //! - **Materials**: the eight [`Material`] names. **Families**: `seat`, `bed`, `counter`, `lean`
-//!   ([`FAMILIES`]); **clip families**: the furniture defs' and the wall lean's ([`CLIP_FAMILIES`]).
+//!   ([`FAMILIES`]); **clip families**: the code furniture defs' ([`CLIP_FAMILIES`]); data defs may add any of a
+//!   known family's kind, and [`clip_families`] gathers what a host loads.
 
-use sf_interaction::data::{VerbData, Vocabulary};
+use sf_interaction::data::{ClipFamilies, DataIssue, VerbData, Vocabulary};
 
 use crate::activation::{Availability, DefaultAction, ROWS, verb};
 use crate::bash::BASH_PRIORITY;
@@ -27,16 +28,20 @@ pub const TAGS: [&str; 7] = ["lit", "locked", "burning", "wet", "charred", "door
 /// `mw/lean_wall`, interaction.md "Wall lean spots").
 pub const FAMILIES: [&str; 4] = ["seat", "bed", "counter", "lean"];
 
-/// The clip families of the furniture defs (`crate::defs`: seats, the bed's lie and edge, the
-/// table and counter leans) and of the wall lean spot: the pose clips a host loads
-/// (`mw_player_bevy::is_pose_clip`; interaction.md "Using a slot" 6).
-pub const CLIP_FAMILIES: [&str; 9] =
-    ["seat.floor", "seat.bench", "seat.chair", "seat.stool", "seat.bed_edge", "bed.lie", "counter.table", "counter.bar", "lean.wall"];
+/// The clip families the code furniture defs name (`crate::defs`: seats, the bed's lie and edge, the table and
+/// counter leans). Not a closed list: a data def may name any family of a known kind (`seat.throne`, the base data's
+/// `lean.wall`), and the host loads the clips of every family the loaded defs name ([`clip_families`]; interaction.md
+/// "Using a slot" 6).
+pub const CLIP_FAMILIES: [&str; 8] =
+    ["seat.floor", "seat.bench", "seat.chair", "seat.stool", "seat.bed_edge", "bed.lie", "counter.table", "counter.bar"];
 
-/// The fallback clip family of each kind (interaction.md "Using a slot" 6): a family of the same kind (first segment)
-/// with no clips plays this one's (`seat.throne` sits as a chair, a `counter.table` station leans as a bar's); a
-/// kind without one here has no fallback (a bed is never lain on with a chair's clips).
-pub const FALLBACK_CLIP_FAMILIES: [&str; 2] = ["seat.chair", "counter.bar"];
+/// The clip families a host loads and plays, from the record db: the code defs' ([`CLIP_FAMILIES`]), every one an
+/// `sf.interact.def` record names, and each kind's fallback (`sf.interact.clip_fallback` records: the builtin mod's
+/// `seat` -> `seat.chair`, `counter` -> `counter.bar`). The issues are the fallbacks skipped (not of their kind).
+#[must_use]
+pub fn clip_families(db: &sf_records::RecordDb) -> (ClipFamilies, Vec<DataIssue>) {
+    ClipFamilies::from_db(db, &vocabulary())
+}
 
 /// The priority the code defs give `verb` of a row with `action`.
 fn priority(name: &str, action: DefaultAction) -> i16 {

@@ -166,7 +166,7 @@ fn load() -> Option<Real> {
     let dir = std::env::temp_dir().join("scrib-proof-bake").join("pose-lab-player");
     let bake = mw_bake::proof::humanoid_and_defs(&dir, &install, vfs, &content.db, &records).unwrap_or_else(|e| panic!("the proof bake: {e}"));
     let clips = player_clips(&bake.library);
-    let sets = mw_player_bevy::pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()));
+    let sets = mw_player_bevy::pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()), &clips.families);
     let mut pieces = Vec::new();
     for (p, def) in crate::level::actors::resolve_placed(&level, &content.db).iter().zip(&level.placed) {
         let name = PIECES.iter().copied().find(|n| def.name.as_deref() == Some(*n)).expect("a lab piece");
@@ -180,9 +180,10 @@ fn load() -> Option<Real> {
 fn player_clips(library: &mw_bake::anim::AnimLibrary) -> PlayerClips {
     let skeleton_name = mw_graphs::HUMANOID_SETS[0].skeleton;
     let graph = library.graph(mw_graphs::Template::Humanoid.path(), skeleton_name).expect("the humanoid graph baked");
+    let families = mw_player_bevy::pose_clip_families(&crate::sit_repro_tests::base_db());
     let mut wanted = mw_player_bevy::player_slots();
     for (name, _) in &graph.slot_clips {
-        if mw_player_bevy::is_pose_clip(name) && !wanted.contains(name) {
+        if mw_player_bevy::is_pose_clip(name, &families) && !wanted.contains(name) {
             wanted.push(name.clone());
         }
     }
@@ -195,7 +196,7 @@ fn player_clips(library: &mw_bake::anim::AnimLibrary) -> PlayerClips {
         })
         .collect();
     let skeleton = library.skeleton(skeleton_name).ok().map(Arc::new);
-    PlayerClips { slots, skeleton, ..PlayerClips::default() }
+    PlayerClips { slots, families, skeleton, ..PlayerClips::default() }
 }
 
 /// The index frame of a placement (`mw_interaction_bevy` `index.rs` `frame_of`).
@@ -404,7 +405,7 @@ fn wanted(def: &InteractableDef) -> Vec<usize> {
 #[ignore = "needs a Morrowind install; bakes the humanoid animation and the pieces' defs into its own store (minutes cold)"]
 fn the_player_uses_every_pose_lab_piece() {
     let Some(real) = load() else { return };
-    let pose: Vec<&str> = real.clips.slots.iter().map(|c| c.slot.as_str()).filter(|s| mw_player_bevy::is_pose_clip(s)).collect();
+    let pose: Vec<&str> = real.clips.slots.iter().map(|c| c.slot.as_str()).filter(|s| mw_player_bevy::is_pose_clip(s, &real.clips.families)).collect();
     println!("pose clips on the player ({}): {pose:?}", pose.len());
     let mut failed = Vec::new();
     for (name, def, object) in &real.pieces {

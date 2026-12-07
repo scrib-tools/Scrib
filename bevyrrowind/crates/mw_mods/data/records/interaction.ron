@@ -15,6 +15,11 @@
   // the leaner's root on the floor, back to the wall behind it (-Z), entered from the front. Morrowind has no lean
   // markers, so nothing binds it here: a level or a mod binds it (`sf.interact.bind`) to a placement standing where
   // the spot is, facing out from the wall.
+  // Each kind's fallback clip family (interaction.md "Using a slot" 6): a family of that kind with no clips of its own
+  // (a stool, a mod's `seat.throne`, a seat slot naming none) sits as a chair; a table station leans as a bar's. Beds
+  // and wall leans have none: they never borrow another family's pose. A mod replaces one with a record of the same id.
+  define(kind: "sf.interact.clip_fallback", id: "seat", value: (family: "seat.chair")),
+  define(kind: "sf.interact.clip_fallback", id: "counter", value: (family: "counter.bar")),
   define(kind: "sf.interact.def", id: "mw/lean_wall", value: (slots: { "lean_0": Some((kind: Pose(family: "lean"),
     verb: "lean", clips: "lean.wall", entrances: [(side: Front, approach: (0.0, 0.0, 0.3))])) })),
 ]

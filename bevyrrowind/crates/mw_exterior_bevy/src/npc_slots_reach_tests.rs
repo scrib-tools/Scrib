@@ -51,6 +51,7 @@ impl Body {
 
 pub(crate) fn bodies(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> Vec<Body> {
     let library = mw_bake::anim::AnimLibrary::new(store.clone(), manifest.clone());
+    let families = mw_player_bevy::pose_clip_families(&crate::sit_repro_tests::base_db());
     mw_graphs::HUMANOID_SETS
         .iter()
         .filter(|set| !set.first_person)
@@ -62,7 +63,7 @@ pub(crate) fn bodies(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> Ve
             let loadable: Vec<String> = graph
                 .slot_clips
                 .iter()
-                .filter(|(name, _)| mw_player_bevy::is_pose_clip(name))
+                .filter(|(name, _)| mw_player_bevy::is_pose_clip(name, &families))
                 .filter(|(_, index)| {
                     graph.clips.get(usize::from(*index)).is_some_and(|clip| library.clip(&clip.product).is_ok())
                 })

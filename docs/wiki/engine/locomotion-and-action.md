@@ -124,7 +124,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   enter or exit runs procedurally, `sf_action/src/pose.rs` `PoseBlendPath`, 2026-12-07), else the fallback family's whole
   chain (`resolve_chain`; a bake's cook refusals leave loop-only bands, BG-220); `bind_seat_clips` after the seat offer, before the step, latched while the slot
   plays) writes the three aliases from the seat's `SeatClips`. Game: `mw_exterior_bevy` `player_clips` loads the player's own slots
-  plus every graph slot clip of a family the defs name (`mw_player_bevy::is_pose_clip`: sit, lie, lean; log `player clips: N of M slot clips baked`);
+  plus every graph slot clip of a family the loaded defs name (`mw_player_bevy::pose_clips_to_load`: sit, lie, lean, one warning for unknown families; log `player clips: N of M slot clips baked`);
   `mw_player_bevy` `rules()` gives each seat clip a `SlotInfo` and root path under its own name, `add()` inserts `SeatClipSets`
   (fallback `seat.chair`), and the avatar (`avatar.rs` `traversal`) plays the clip the rule slot resolves to, restarting when the
   alias changes. NPCs: walkers are not action characters yet, so only the player sits.
