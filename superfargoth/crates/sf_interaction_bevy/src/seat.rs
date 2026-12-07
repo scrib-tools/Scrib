@@ -206,23 +206,33 @@ pub struct SeatLead {
 
 /// What the lead-in lookup reads: the object-use table and, with `physics`, the furniture registry.
 #[cfg(feature = "physics")]
-pub(crate) type LeadSource<'w> = (Option<Res<'w, crate::ObjectUseData>>, Option<Res<'w, crate::furniture::Furniture>>);
+pub(crate) type LeadSource<'w> = (Option<Res<'w, crate::ObjectUseData>>, Option<Res<'w, crate::furniture::Furniture>>, crate::home::Homes<'w>);
 /// What the lead-in lookup reads (no furniture without `physics`: never a lead-in).
 #[cfg(not(feature = "physics"))]
 pub(crate) type LeadSource<'w> = Option<Res<'w, crate::ObjectUseData>>;
 
-/// The use leading into `slot` (of verb `verb`) and its undo, if its object is a listed movable piece.
+/// A slot's lead-in: the use, its undo, and whether the piece is out of its home already (an earlier user was cut
+/// short: no pull, the undo still brings it home).
+#[cfg_attr(not(feature = "physics"), allow(dead_code, reason = "no furniture, so never found"))]
+struct FoundLead {
+    use_id: RecordId,
+    on_leave: Option<RecordId>,
+    out: bool,
+}
+
+/// The use leading into `slot` (of verb `verb`, facing `seat`), if its object is a listed movable piece.
 #[cfg(feature = "physics")]
-fn lead_of(source: &LeadSource, slot: SlotRef, verb: TagId) -> Option<(RecordId, Option<RecordId>)> {
-    let (data, furniture) = source;
+fn lead_of(source: &LeadSource, slot: SlotRef, verb: TagId, seat: Quat) -> Option<FoundLead> {
+    let (data, furniture, homes) = source;
     let piece = furniture.as_deref()?.get(slot.placement)?;
     let u = crate::furniture::lead_in(data.as_deref()?.table(), &piece.class, verb)?;
-    Some((u.id.clone(), u.on_leave.clone()))
+    let left = crate::home::travel(u, seat, &piece.placement.transform, homes.stored(slot.placement).as_ref());
+    Some(FoundLead { use_id: u.id.clone(), on_leave: u.on_leave.clone(), out: left.is_some_and(|m| m <= homes.near_m()) })
 }
 
 #[cfg(not(feature = "physics"))]
 #[allow(clippy::unnecessary_wraps, reason = "the physics build's signature")]
-fn lead_of(_: &LeadSource, _: SlotRef, _: TagId) -> Option<(RecordId, Option<RecordId>)> {
+fn lead_of(_: &LeadSource, _: SlotRef, _: TagId, _: Quat) -> Option<FoundLead> {
     None
 }
 
@@ -596,7 +606,7 @@ pub(crate) fn seat_offers(
         }
         let slot_def = &def.slots[usize::from(u.slot.slot)];
         let (slot, verb) = (u.slot, slot_def.verb.verb);
-        if lead_step(*key, u, lead, || lead_of(&leads, slot, verb), slot_world.rotation, &mut commands, &mut reports) {
+        if lead_step(*key, u, lead, || lead_of(&leads, slot, verb, slot_world.rotation), slot_world.rotation, &mut commands, &mut reports) {
             aim.0 = None;
             return true;
         }
@@ -655,7 +665,7 @@ fn lead_step(
     key: UserKey,
     u: &mut SeatUse,
     lead: Option<&SeatLead>,
-    find: impl FnOnce() -> Option<(RecordId, Option<RecordId>)>,
+    find: impl FnOnce() -> Option<FoundLead>,
     seat: Quat,
     commands: &mut Commands,
     reports: &mut MessageWriter<SeatReport>,
@@ -672,7 +682,11 @@ fn lead_step(
         return false;
     }
     u.lead_checked = true;
-    let Some((use_id, on_leave)) = find() else { return false };
+    let Some(FoundLead { use_id, on_leave, out }) = find() else { return false };
+    if out {
+        u.on_leave = on_leave.map(|id| (id, seat));
+        return false;
+    }
     commands.entity(u.entity).insert(SeatLead { slot: u.slot, use_id: use_id.clone(), seat, leave: false, done: None });
     u.on_leave = on_leave.map(|id| (id, seat));
     u.phase = SeatPhase::LeadIn;

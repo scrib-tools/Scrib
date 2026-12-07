@@ -37,6 +37,8 @@
 //!   mesh and layer back, slots follow, overlay, [`FurnitureRested`]). The player's carry and drag input is the rest
 //!   of IN6.
 //!
+//! - **Home** (`crate::home`): a use's first move stores where the piece stood; a loose piece belongs where it rests.
+//!
 //! Without physics resources every system does nothing.
 
 use std::collections::BTreeMap;
@@ -266,6 +268,9 @@ pub fn leave(world: &mut World, placement: PlacementId, discard: bool) {
     }
     if let (Some(pose), Some(overlay)) = (pose, world.get_resource::<WorldOverlay>()) {
         write_overlay(overlay, &piece, &pose);
+        if matches!(piece.state, PieceState::Loose { .. }) {
+            crate::home::store(overlay, placement, &pose);
+        }
     }
 }
 
@@ -313,13 +318,14 @@ fn bridge(
 }
 
 /// Promotions, then moves, in arrival order (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn drive(
     mut furniture: ResMut<Furniture>,
     mut promote_in: MessageReader<PromoteFurniture>,
     mut move_in: MessageReader<MoveFurniture>,
     streaming: Option<Res<PhysicsStreaming>>,
     physics: Option<ResMut<Physics>>,
+    overlay: Option<Res<WorldOverlay>>,
     mut promote_out: MessageWriter<PromoteToEntity>,
     mut refused: MessageWriter<FurnitureRefused>,
 ) {
@@ -361,6 +367,11 @@ fn drive(
             world.set_fixed_kinematic(body, true);
         }
         if world.set_kinematic_target(body, pose) {
+            if let Some(overlay) = overlay.as_deref().filter(|_| !matches!(piece.state, PieceState::Moving { .. }))
+                && crate::home::stored(overlay, placement).is_none()
+            {
+                crate::home::store(overlay, placement, &piece.placement.transform);
+            }
             let kept = matches!(piece.state, PieceState::Moving { keep_claims: true, .. });
             piece.state = PieceState::Moving { body, this_tick: true, keep_claims: kept || keep_claims };
         }
@@ -440,6 +451,7 @@ fn rest_loose(
         piece.state = PieceState::Rested { body };
         if let Some(overlay) = overlay.as_deref() {
             write_overlay(overlay, piece, &pose);
+            crate::home::store(overlay, placement, &pose);
         }
         piece.placement.transform.pos = pose.pos;
         piece.placement.transform.rotation = pose.rotation;

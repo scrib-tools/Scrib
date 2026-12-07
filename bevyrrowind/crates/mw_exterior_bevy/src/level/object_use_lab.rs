@@ -168,7 +168,7 @@ fn over(mut over: MessageReader<ActivityOver>, time: Res<Time<Real>>, mut lab: R
 fn drive(world: &mut World) {
     let Some((npc, key)) = lab_npc(world) else { return };
     if world.resource::<ObjectUseLab>().cup_rest.is_none()
-        && let Some(body) = cup_body(world)
+        && let Some((_, body)) = cup_body(world)
         && let Some(pose) = world.get_resource::<Physics>().and_then(|ph| ph.worlds.active_world()).and_then(|w| w.pose(body))
     {
         world.resource_mut::<ObjectUseLab>().cup_rest = Some(pose);
@@ -210,11 +210,11 @@ fn next_round(world: &mut World, npc: Entity, key: ActorKey) {
 }
 
 /// The cup's physics body in the active world, if it streamed in.
-fn cup_body(world: &mut World) -> Option<BodyId> {
+fn cup_body(world: &mut World) -> Option<(PlacementId, BodyId)> {
     let id = world.query::<(&ItemPivot, &ItemBase)>().iter(world).find(|(_, b)| b.base.id.as_str().eq_ignore_ascii_case(CUP)).map(|(p, _)| p.id)?;
     let physics = world.get_resource::<Physics>()?;
     let ws = physics.worlds.active()?.clone();
-    world.get_resource::<PhysicsStreaming>()?.body(&ws, id)
+    Some((id, world.get_resource::<PhysicsStreaming>()?.body(&ws, id)?))
 }
 
 /// Whether the lab's cup is in the world (an item of its record).
@@ -263,7 +263,7 @@ fn recover_cup(world: &mut World) -> bool {
 /// A new round starts with the cup back where the level placed it, at rest, unless it is there already (the
 /// put-down's clip can leave it on the floor: BG-215), so every round's pick-up starts from the table.
 fn reset_cup(world: &mut World) {
-    let Some(body) = cup_body(world) else { return };
+    let Some((id, body)) = cup_body(world) else { return };
     let rest = world.resource::<ObjectUseLab>().cup_rest;
     let Some(rest) = rest else { return };
     let Some(w) = world.get_resource_mut::<Physics>().and_then(|ph| ph.into_inner().worlds.active_world_mut()) else { return };
@@ -273,6 +273,10 @@ fn reset_cup(world: &mut World) {
     w.set_pose(body, rest);
     w.set_velocity(body, Vec3::ZERO, Vec3::ZERO);
     w.wake(body);
+    if let Some(overlay) = world.get_resource::<WorldOverlay>() {
+        // Also after the player put it elsewhere: the lab's cup belongs on its table.
+        sf_interaction_bevy::home::store(overlay, id, &rest);
+    }
 }
 
 /// The game clock's now, as the directive stacks count it.

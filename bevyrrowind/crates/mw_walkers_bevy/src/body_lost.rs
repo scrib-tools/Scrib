@@ -6,7 +6,8 @@
 //! - **The slot use** (an activity's or a `UseNear`'s) is removed: `slot_use::release_on_remove` releases the claim, stops
 //!   the pose and the lead under way; a pulled-out chair stays where it is.
 //! - **The hands** ([`EmptyHands`]): a running held use ends by its `on_interrupt`, what is still held after it is dropped.
-//!   An errand's prop too: its errand fetches it again.
+//!   An errand's prop too: its errand fetches it again. An activity that is pre-empted with its body still the walker's
+//!   lets go the same way.
 
 use bevy_ecs::prelude::*;
 use bevy_log::info;

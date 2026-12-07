@@ -951,7 +951,7 @@ mod lead {
 
     use super::*;
     use crate::furniture::Furniture;
-    use crate::{SeatLead, rebuild_object_use_data};
+    use crate::{SeatLead, home, rebuild_object_use_data};
 
     const USES: &str = r#"[
         define(kind: "sf.interact.prop_class", id: "chair", value: (keypoints: { "back_top": "top-0.02" })),
@@ -1062,6 +1062,25 @@ mod lead {
             steps(&app, player(), p),
             vec![SeatStep::Asked, SeatStep::LeadIn(pull()), offered(), SeatStep::Entered, SeatStep::LeadOut(push()), SeatStep::Exited]
         );
+    }
+
+    /// A chair an earlier user left out (the seat faces -Z, so out is +Z): the seat is offered at once, and left it is still
+    /// pushed home.
+    #[test]
+    fn a_chair_already_out_is_not_pulled_and_still_pushed_home() {
+        let mut app = lead_app();
+        let was = sf_coords::WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(0.0, 0.0, -0.4)), ..sf_coords::WorldTransform::IDENTITY };
+        home::store(app.world().resource::<sf_world_bevy::WorldOverlay>(), CHAIR, &was);
+        let p = spawn(&mut app, 1, Vec3::ZERO, player(), PLAYER, 30);
+        frames(&mut app, 10);
+        app.world_mut().write_message(sit_command());
+        assert!(until(&mut app, 200, |a| mov(a, p) == RuleKey::of(LOOP)), "sat: {:?}", mov(&app, p));
+        frames(&mut app, 2);
+        assert_eq!(steps(&app, player(), p), vec![SeatStep::Asked, offered(), SeatStep::Entered]);
+        app.world_mut().resource_mut::<Presses>().0.push((p, ActionClass::Jump));
+        assert!(until(&mut app, 120, |a| lead(a, p).is_some()), "the push back is asked");
+        let l = lead(&app, p).unwrap();
+        assert_eq!((l.use_id, l.leave), (push(), true));
     }
 
     #[test]

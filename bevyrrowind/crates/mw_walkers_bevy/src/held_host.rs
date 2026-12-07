@@ -937,7 +937,7 @@ pub fn start_use(
     if !is_user {
         c.insert(ObjectUser { skeleton: HUMANOID_FAMILY.into(), right_handed: true, tags: Default::default() });
     }
-    starts.write(StartUse { holder, prop: held.prop, use_id, prop_world, bounds: Bounds { min, max }, place });
+    starts.write(StartUse { holder, prop: held.prop, use_id, prop_world, bounds: Bounds { min, max }, place, travel: None });
     true
 }
 

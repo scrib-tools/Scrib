@@ -307,6 +307,12 @@ impl PhysicsStreaming {
         self.placed.get(&(worldspace.clone(), id)).copied()
     }
 
+    /// The pose an item's body went into the world at (its cell's activation), wherever it is now.
+    #[must_use]
+    pub fn item_start(&self, worldspace: &WorldspaceId, id: PlacementId) -> Option<WorldTransform> {
+        self.items.get(&(worldspace.clone(), id)).copied()
+    }
+
     /// Lists a body the host inserted itself for a placement streaming does not place (its own
     /// spawn path, tests): [`Self::body`] finds it.
     pub fn insert_placed(&mut self, worldspace: &WorldspaceId, id: PlacementId, body: BodyId) {

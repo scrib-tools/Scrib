@@ -530,7 +530,7 @@ impl Shell<'_> {
         Some(terms)
     }
 
-    fn object(&self, slot: SlotRef) -> Option<&Frame> {
+    pub(crate) fn object(&self, slot: SlotRef) -> Option<&Frame> {
         self.frames.current(slot.placement)
     }
 
@@ -798,10 +798,10 @@ pub(crate) fn drive_slot_uses(
                         continue;
                     };
                     // `IN9b2`: a lead-in with a stand spot (on the navmesh) is walked to instead of the entrance.
-                    u.plan = leads.plan(anim.as_deref(), slot, def.verb.verb);
-                    u.lead_checked = false;
                     let seat = shell.index.0.get(slot).map(|r| r.world);
-                    u.stand = u.plan.as_ref().and_then(|p| p.approach).zip(seat).map(|(a, s)| a.in_frame(&s)).filter(|(p, _)| shell.on_navmesh(Some(nav), space, *p));
+                    u.plan = seat.and_then(|s| leads.plan(anim.as_deref(), slot, def.verb.verb, s.rotation));
+                    u.lead_checked = false;
+                    u.stand = u.plan.as_ref().filter(|p| !p.out).and_then(|p| p.approach).zip(seat).map(|(a, s)| a.in_frame(&s)).filter(|(p, _)| shell.on_navmesh(Some(nav), space, *p));
                     let to = u.stand.map_or_else(|| point_in(object, e.approach), |(p, _)| p);
                     nav.set_goal(Location::new(space.0.clone(), world_pos(to)));
                     u.approach = Some(to);
@@ -834,8 +834,12 @@ pub(crate) fn drive_slot_uses(
                     // `IN9b`: a use leads in first (the chair pulled out), the pose waits for it.
                     if !u.lead_checked {
                         u.lead_checked = true;
-                        let plan = u.plan.take().or_else(|| leads.plan(anim.as_deref(), slot, def.verb.verb));
-                        u.lead = plan.and_then(|p| {
+                        let plan = u.plan.take().or_else(|| leads.plan(anim.as_deref(), slot, def.verb.verb, world.rotation));
+                        u.undo = plan.as_ref().filter(|p| p.out).and_then(|p| Some((slot.placement, p.on_leave.clone()?)));
+                        if u.undo.is_some() {
+                            info!("slot use: {entity} finds the piece already out");
+                        }
+                        u.lead = plan.filter(|p| !p.out).and_then(|p| {
                             let mut lead = leads.start(&mut commands, entity, anim.as_deref(), slot.placement, p.use_id, world.rotation)?;
                             lead.on_leave = p.on_leave;
                             Some(lead)

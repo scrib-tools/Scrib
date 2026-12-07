@@ -357,9 +357,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `take`, `put_back`, `use`, `wait`, `repeat`). Built with the object uses into `ObjectUseData::activities()`
   (`sf_interaction_bevy/src/object_use.rs:60`), reloaded and its issues logged with them. Shipped: `tavern.drink_and_sit`
   (`mw_mods/data/records/activities.ron`).
-- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:625` `drive_activities`,
+- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:646` `drive_activities`,
   scheduled by `walkers.rs:508` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
-  (`find_roles`, `:854`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
+  (`find_roles`, `:876`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
   routine goes on, then the directive is cancelled; still in a slot or with its hands at work, it holds the pose and waits at most
   `step_timeout_s` first), the runner's asks go through the slot use (`slot_use.rs:145` `ActivitySlot`), the held link (`HoldProp`,
   `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
@@ -369,7 +369,14 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   later. Nothing held or claimed after any (`activity_tests.rs`). Outcome: `ActivityOver` and a log line.
 - **A fight, a death, a knockdown** take the body from the walker's hosts (`Mover` removed, `Held` added): the observers of
   `body_lost.rs:77` end the activity and the slot use (a plain `UseNear` sitter's too) in that tick and empty the hands; a fighter
-  starts beside the slot it sat on (`WalkerSlotUse::beside`).
+  starts beside the slot it sat on (`WalkerSlotUse::beside`). An activity's own abort empties the hands the same way (`EmptyHands`).
+- **Home poses** (`sf_interaction_bevy/src/home.rs`; spec `interaction-activities.md` "Home poses"; not seen in the game). Where a chair or
+  a prop belongs is the `home` state blob of its placement in the overlay, stored by the first use that slides it (`furniture.rs` `drive`)
+  or the first walker that takes it (`npc_hold.rs` `hold`, `Homes::keep`). Only the player's hand (a `Holder` without `KeepsHome`, system
+  `by_hand`), an errand's finished delivery and a piece carried off change it. `home::travel`: a chair already out is not pulled
+  (`LeadPlan::out`, `seat.rs` `FoundLead` for the player), half-way only the rest, and the push-in ends at its home
+  (`StartUse::travel`). Roles are near from home to home (`activity.rs` `fill`); `put_back` goes to the prop's home, or where it was taken
+  when that is occupied, without a surface or out of reach by foot.
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
 
 ### The performer (who has an NPC's body)

@@ -5,7 +5,8 @@
 //! - **Roles** are found once, when it starts ([`fill`]): the slot by `pick_slot` around the actor
 //!   (`interact.activity.find_m`), only one this body can play, free to claim, not another activity's, and with every
 //!   prop the activity wants near it; a prop by class, nearest to the slot, at rest, held by nobody, not another
-//!   activity's or errand's. A role nobody fills (a prop still loading or settling): the actor goes on with its routine and
+//!   activity's or errand's. Near is from home to home (a chair left out, a cup on the floor: still that table's), and the
+//!   prop lies within `find_m` of the actor. A role nobody fills (a prop still loading or settling): the actor goes on with its routine and
 //!   looks again every `interact.activity.find_every_s` ([`ActivitySearch`]); after `interact.activity.find_wait_s` it does
 //!   not start, and its directive is cancelled.
 //! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, the activity holds the
@@ -16,13 +17,14 @@
 //! - **`Enter` / `Leave`**: the slot use ([`crate::slot_use`]), told the one slot and when to leave it ([`ActivitySlot`]).
 //! - **`Take`**: the walk to the pick-up's stand pose (`npc_hold::stand_feet`, as an errand's), all the way, and the turn to
 //!   its facing; then [`HoldProp`]. A prop no stand pose reaches is walked to and taken from `ai.errand.reach_m`.
-//! - **`PutBack`**: the class's put-down where the prop was taken ([`TakenFrom`]), walked to first when that is farther than a
-//!   body aligns (`interact.use.stand_max_m`); no clip for it: set there at once ([`LetGo`]).
+//! - **`PutBack`**: the class's put-down where the prop belongs (`sf_interaction_bevy::home`), walked to first when that is
+//!   farther than a body aligns (`interact.use.stand_max_m`); no clip for it: set there at once ([`LetGo`]). Its home taken
+//!   by another prop, without a surface or with no way there: where it was taken ([`TakenFrom`]); its home stays what it was.
 //! - **`Use`**: [`UseHeld`] with the class's use of that name, done when the carry takes over again.
 //! - **Not hosted**, answered `Failed` with the reason: a prop in the hand while in a slot, a use of the slot itself, an undo.
 //! - **Ends.** The directive gone from the stack (its `until`, a cancel) ends it the normal way; one pushed above it, a
-//!   reaction that owns the actor or tier 0 pre-empt it: [`Ask::Abort`] interrupts the running use (its `on_interrupt`), lets
-//!   go of what is still held and leaves the slot at once. It is over once nothing is held, no use runs and no claim is
+//!   reaction that owns the actor or tier 0 pre-empt it: [`Ask::Abort`] empties the hands ([`EmptyHands`]: the running use's
+//!   `on_interrupt`, then what is still held) and leaves the slot at once. It is over once nothing is held, no use runs and no claim is
 //!   left; then the directive is finished. A pre-empted one's directive is still wanted: it stays on the stack and starts
 //!   afresh when it serves again, as a `UseNear` does. Ended while it still walks to a slot or a prop, it stops there. A body
 //!   that leaves the walker's hands (a fight, a death, a knockdown) pre-empts it at once ([`crate::body_lost`]).
@@ -46,19 +48,19 @@ use sf_interaction_bevy::sf_interaction::npc::{PickQuery, pick_slot};
 use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channel, Channels, Strength};
 use sf_interaction_bevy::sf_interaction::{InteractParams, SlotRef, SlotUser, TagFilter, TagId, UserKey};
 use sf_interaction_bevy::{
-    ActiveUse, HeldProp, InteractionDefs, InteractionFrames, InteractionSettings, InterruptCause, InterruptUse,
-    PICK_UP_USE, PUT_DOWN_USE,
+    ActiveUse, HeldProp, Homes, InteractionDefs, InteractionFrames, InteractionSettings, PICK_UP_USE, PUT_DOWN_USE,
 };
 use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_physics_bevy::Holder;
 use sf_records::RecordId;
 use sf_sky_bevy::GameClock;
 
+use crate::body_lost::EmptyHands;
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::errand::{ErrandWorld, WalkerErrand, walk};
 use crate::lead_in::wrap;
-use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseAlign, UseHeld, playable};
+use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
 use crate::performer::{Part, WalkerBody, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
@@ -128,6 +130,8 @@ struct Work {
     turn: Option<f32>,
     asked: bool,
     started: bool,
+    /// A put-back that found no way to the prop's home.
+    not_home: bool,
 }
 
 /// Where to stand for an ask, chosen once while its target stays where it is.
@@ -245,14 +249,22 @@ pub(crate) fn count_frames(mut frames: ResMut<FramesDone>) {
     frames.0 += 1;
 }
 
-/// Fills `activity`'s roles for the body at `feet` (module docs); `props`: the free ones at rest, with their class and
-/// position. `Err`: the role nobody fills.
+/// A free prop at rest.
+struct Loose {
+    entity: Entity,
+    class: RecordId,
+    at: Vec3,
+    /// Where it belongs.
+    home: Vec3,
+}
+
+/// Fills `activity`'s roles for the body at `feet` (module docs); `homes`: the pieces'. `Err`: the role nobody fills.
 fn fill(
     activity: &Activity,
     (feet, key, priority, seats): (Vec3, UserKey, u8, &BodySeats),
     shell: &Shell<'_>,
     find_m: f32,
-    props: &[(Entity, RecordId, Vec3)],
+    (props, homes): (&[Loose], &Homes<'_>),
     reserved: &[Filled],
 ) -> Result<Vec<Filled>, String> {
     let mut filled: Vec<Option<Filled>> = vec![None; activity.roles.len()];
@@ -261,7 +273,10 @@ fn fill(
         let Role::Slot { all } = role else { continue };
         // The props the activity wants near `slot`, each the nearest one left.
         let near = |slot: SlotRef| -> Option<Vec<(usize, Entity)>> {
-            let at = shell.index.0.get(slot)?.world.translation;
+            let mut at = shell.index.0.get(slot)?.world.translation;
+            if let Some((home, now)) = homes.stored(slot.placement).zip(shell.object(slot)) {
+                at = home.pos.to_f64().as_vec3() + home.rotation * now.rotation.inverse() * (at - now.translation);
+            }
             let mut got: Vec<(usize, Entity)> = Vec::new();
             for (j, (_, role)) in activity.roles.iter().enumerate() {
                 let Role::Prop { any, near, within_m } = role else { continue };
@@ -270,10 +285,10 @@ fn fill(
                 }
                 let best = props
                     .iter()
-                    .filter(|(e, class, p)| any.contains(class) && p.distance(at) <= *within_m && !got.iter().any(|g| g.1 == *e))
-                    .filter(|(e, ..)| !filled.contains(&Some(Filled::Prop(*e))))
-                    .min_by(|a, b| a.2.distance(at).total_cmp(&b.2.distance(at)))?;
-                got.push((j, best.0));
+                    .filter(|p| any.contains(&p.class) && p.home.distance(at) <= *within_m && p.at.distance(feet) <= find_m)
+                    .filter(|p| !got.iter().any(|g| g.1 == p.entity) && !filled.contains(&Some(Filled::Prop(p.entity))))
+                    .min_by(|a, b| a.home.distance(at).total_cmp(&b.home.distance(at)))?;
+                got.push((j, best.entity));
             }
             Some(got)
         };
@@ -306,7 +321,6 @@ pub(crate) struct Asks<'w> {
     hold: MessageWriter<'w, HoldProp>,
     use_held: MessageWriter<'w, UseHeld>,
     let_go: MessageWriter<'w, LetGo>,
-    interrupt: MessageWriter<'w, InterruptUse>,
 }
 
 /// What the host reads of one actor.
@@ -324,6 +338,7 @@ struct Body<'a> {
     slot_use: Option<&'a WalkerSlotUse>,
     claims_slot: bool,
     pending_hold: bool,
+    emptying: bool,
     refused: Option<&'a HoldRefused>,
     taken: Option<&'a TakenFrom>,
     greets: bool,
@@ -417,7 +432,7 @@ impl Host<'_, '_, '_, '_> {
             Ask::Use { role, .. } if w.slot_of(*role).is_some() => Event::Failed("no host runs a use of the slot itself".to_owned()),
             Ask::Take(_) | Ask::PutBack(_) | Ask::Use { .. } if w.runner.slot().is_some() => Event::Failed(IN_A_SLOT.to_owned()),
             Ask::Take(r) => self.take(w, &mut work, *r),
-            Ask::PutBack(r) => self.put_back(w, &mut work, *r),
+            Ask::PutBack(r) => self.put_back(commands, w, &mut work, *r),
             Ask::Use { role, name } => self.run_use(w, &mut work, *role, name),
             Ask::Undo { use_id, .. } => Event::Failed(format!("no host runs {} as an undo", use_id.as_str())),
             Ask::Wait => Event::Running,
@@ -492,35 +507,48 @@ impl Host<'_, '_, '_, '_> {
         Event::Progressed
     }
 
-    fn put_back(&mut self, w: &mut WalkerActivity, work: &mut Work, role: usize) -> Event {
+    fn put_back(&mut self, commands: &mut Commands, w: &mut WalkerActivity, work: &mut Work, role: usize) -> Event {
         if work.asked {
             let over = w.answered(self.rules.frames) && !self.body.holds && self.body.active.is_none();
             return if over { Event::Done { undo: None } } else { Event::Running };
         }
         let (Some(prop), Some(held), true) = (w.prop(role), self.body.held, self.body.out_of_slots()) else { return Event::Running };
-        let (Some((body, _)), Some(TakenFrom(taken))) = (self.world.prop_pose(prop), self.body.taken) else {
+        let Some((body, _)) = self.world.prop_pose(prop) else { return Event::Running };
+        let home = self.world.home(prop).filter(|h| !work.not_home && self.world.can_lie(body, h));
+        let Some(place) = home.or(self.body.taken.map(|t| t.0)) else {
             return Event::Failed("where it was taken from is not known".to_owned());
         };
-        let stand = if let Some(s) = work.stand {
+        let target = place.pos.to_f64().as_vec3();
+        let stand = if let Some(s) = work.stand.filter(|s| s.target == target) {
             s
         } else {
-            let target = taken.pos.to_f64().as_vec3();
-            let at = self.world.stand(self.body.entity, self.body.mover, Some(held), prop, body, taken, PUT_DOWN_USE, false);
+            // Its home was taken on the way there: a new walk.
+            work.arrived = false;
+            work.nearest = None;
+            let at = self.world.stand(self.body.entity, self.body.mover, Some(held), prop, body, &place, PUT_DOWN_USE, false);
             let feet = at.map_or(target, |s| s.0);
             let near = (feet - self.body.feet()).with_y(0.0).length() <= self.rules.params.use_stand_max_m;
             *work.stand.insert(Stand { target, feet, yaw: at.map(|s| s.1), near })
         };
-        if let Some(e) = self.go(work, &stand) {
-            return e;
+        match self.go(work, &stand) {
+            Some(Event::Failed(why)) if home.is_some() && self.body.taken.is_some() => {
+                info!("activity: {} cannot bring {prop} home ({why}): back where it was taken", self.body.entity);
+                *work = Work { not_home: true, ..Work::default() };
+                return Event::Running;
+            }
+            Some(e) => return e,
+            None => {}
         }
         let holder = self.body.entity;
+        // The link puts it down where it was taken from: here.
+        commands.entity(holder).insert(TakenFrom(place));
         if let Some(use_id) = self.playable(held, PUT_DOWN_USE) {
             self.asks.use_held.write(UseHeld { holder, use_id });
         } else {
             // A spot is where the prop's bottom goes.
             let world = self.world.physics.as_deref().and_then(|ph| ph.worlds.active_world());
             let low = world.and_then(|p| p.local_bounds(body)).map_or(0.0, |(min, _)| min.y);
-            let at = WorldTransform { pos: taken.pos.offset(Vec3::Y * low), ..*taken };
+            let at = WorldTransform { pos: place.pos.offset(Vec3::Y * low), ..place };
             self.asks.let_go.write(LetGo { holder, at: Some(at) });
         }
         w.sent = Some(self.rules.frames);
@@ -553,23 +581,16 @@ impl Host<'_, '_, '_, '_> {
             s.stop = Some(SlotStop::Preempted);
         }
         let e = self.body.entity;
-        commands.entity(e).remove::<(PendingHold, PendingHeldUse, UseAlign)>();
-        let answered = w.answered(self.rules.frames);
-        if self.body.holds {
-            if answered {
-                // The use's own rule first; what it leaves in the hand is let go of.
-                if !work.asked && self.body.active.is_some() {
-                    self.asks.interrupt.write(InterruptUse { holder: e, cause: InterruptCause::Preempted });
-                } else {
-                    self.asks.let_go.write(LetGo { holder: e, at: None });
-                }
-                work.asked = true;
-                w.sent = Some(self.rules.frames);
-            }
+        if !work.asked {
+            commands.entity(e).insert(EmptyHands::default());
+            work.asked = true;
+            return Event::Running;
+        }
+        if self.body.emptying || self.body.holds {
             return Event::Running;
         }
         commands.entity(e).remove::<TakenFrom>();
-        let over = answered && !self.body.pending_hold && self.body.out_of_slots() && self.body.active.is_none();
+        let over = !self.body.pending_hold && self.body.out_of_slots() && self.body.active.is_none();
         if over { Event::Done { undo: None } } else { Event::Running }
     }
 
@@ -615,7 +636,7 @@ const RUNNING: BodyAsk = displace(Channels::POSE.and(Channels::HANDS), Channels:
 type ActivityBody<'a> = (
     (Entity, &'a AiActor, &'a ActorSpace, &'a Mover, &'a mut DirectiveDrive, Option<&'a mut AiPackageExtras>),
     (Option<&'a mut WalkerActivity>, Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a WalkerSlotUse>),
-    (Option<&'a HeldProp>, Option<&'a Holder>, Option<&'a ActiveUse>, Has<PendingHold>, Option<&'a HoldRefused>, Option<&'a TakenFrom>),
+    (Option<&'a HeldProp>, Option<&'a Holder>, Option<&'a ActiveUse>, (Has<PendingHold>, Has<EmptyHands>), Option<&'a HoldRefused>, Option<&'a TakenFrom>),
     (&'a mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActivitySearch>),
 );
 
@@ -648,7 +669,7 @@ pub(crate) fn drive_activities(
     for (
         (entity, actor, space, mover, mut drive, mut extras),
         (w, mut nav, mut walker, slot_use),
-        (held, holder, active, pending_hold, refused, taken),
+        (held, holder, active, (pending_hold, emptying), refused, taken),
         (mut parts, logical, dormant, search),
     ) in &mut actors
     {
@@ -665,6 +686,7 @@ pub(crate) fn drive_activities(
             slot_use,
             claims_slot: world.claims.as_deref().is_some_and(|c| c.0.hold(key).is_some()),
             pending_hold,
+            emptying,
             refused,
             taken,
             greets: parts.taken(Part::Activity, Channel::Pose) == Some(Strength::Borrow),
@@ -866,7 +888,7 @@ fn find_roles(
     let (Some(claims), Some(index)) = (world.claims.as_deref(), world.index.as_deref()) else { return Err("no slots here".to_owned()) };
     let Some(animator) = body.mover.animator.and_then(|a| world.animators.get(a).ok()) else { return Err("the body has no animations".to_owned()) };
     let physics = world.physics.as_deref().and_then(|ph| ph.worlds.get(&body.space.0));
-    let props: Vec<(Entity, RecordId, Vec3)> = world
+    let props: Vec<Loose> = world
         .pivots
         .iter()
         .filter(|(e, p)| p.worldspace == body.space.0 && !reserved.contains(&Filled::Prop(*e)))
@@ -874,9 +896,11 @@ fn find_roles(
             let (b, pose) = world.prop_pose(e)?;
             let rests = physics?.velocity(b).is_none_or(|(v, _)| v.length() <= REST_MPS);
             let free = rests && !world.holders.iter().any(|(_, h)| h.carrier.held() == Some(b));
-            Some((e, world.class(e).filter(|_| free)?, pose.pos.to_f64().as_vec3()))
+            let class = world.class(e).filter(|_| free)?;
+            let at = pose.pos.to_f64().as_vec3();
+            Some(Loose { entity: e, class, at, home: world.home(e).map_or(at, |h| h.pos.to_f64().as_vec3()) })
         })
         .collect();
     let shell = Shell { claims, index, defs, frames, meshes: None };
-    fill(activity, (body.feet(), key, priority, &BodySeats::of(animator)), &shell, find_m, &props, reserved)
+    fill(activity, (body.feet(), key, priority, &BodySeats::of(animator)), &shell, find_m, (&props, &world.homes), reserved)
 }

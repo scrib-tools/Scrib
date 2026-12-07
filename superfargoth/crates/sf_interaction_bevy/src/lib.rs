@@ -125,6 +125,8 @@ pub mod focus;
 #[cfg(feature = "physics")]
 pub mod furniture;
 #[cfg(feature = "physics")]
+pub mod home;
+#[cfg(feature = "physics")]
 pub mod impact;
 pub mod light;
 pub mod noise;
@@ -201,6 +203,8 @@ pub use furniture::{
     Furniture, FurniturePivot, FurnitureProp, FurnitureRefusal, FurnitureRefused, FurnitureRested, FurnitureSystems, LoosenFurniture,
     MoveFurniture, Piece, PieceState, PromoteFurniture,
 };
+#[cfg(feature = "physics")]
+pub use home::{HOME_STATE_OWNER, Homes, KeepsHome};
 pub use focus::{FocusCandidates, FocusState, InteractInput, InteractionCommits, PlayerFocus};
 #[cfg(feature = "physics")]
 pub use impact::{ImpactCursor, ImpactSystems, Thrown, ThrownBy};
@@ -591,6 +595,11 @@ pub const ACTIVITY_FIND_EVERY_S: Def<f32> = gp(def!(float "interact.activity.fin
     .unit(Unit::Seconds)
     .help("An activity that found no free slot or prop looks again once every this long"));
 
+pub const HOME_NEAR_M: Def<f32> = gp(def!(float "interact.home.near_m" = 0.05)
+    .range(0.001, 0.5)
+    .unit(Unit::Meters)
+    .help("A chair or prop this near where it belongs is there: no pull, push or surface gap shorter than this counts"));
+
 /// The `interact.*` tunables [`InteractParams`] has, bound by [`InteractionPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &PRIORITY_AMBIENT,
@@ -679,6 +688,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &ACTIVITY_FIND_M,
     &ACTIVITY_FIND_WAIT_S,
     &ACTIVITY_FIND_EVERY_S,
+    &HOME_NEAR_M,
 ];
 
 // --- Resources ----------------------------------------------------------------------------------
@@ -1026,6 +1036,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, ACTIVITY_FIND_M, |p, v| p.activity_find_m = v);
     bind!(app, ACTIVITY_FIND_WAIT_S, |p, v| p.activity_find_wait_s = v);
     bind!(app, ACTIVITY_FIND_EVERY_S, |p, v| p.activity_find_every_s = v);
+    bind!(app, HOME_NEAR_M, |p, v| p.home_near_m = v);
 }
 
 /// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).
@@ -1060,6 +1071,8 @@ fn bind_debris(app: &mut App) {
     debris::build(app);
     #[cfg(feature = "physics")]
     furniture::build(app);
+    #[cfg(feature = "physics")]
+    home::build(app);
 }
 
 /// The settings with `tick_hz` from the fixed timestep (the settings' own without one).

@@ -164,6 +164,16 @@ impl PlacementOverlay {
         self.state.entry(id).or_default().insert(owner.to_owned(), bytes);
     }
 
+    /// Drops `owner`'s state blob of a placement.
+    pub fn clear_state(&mut self, id: PlacementId, owner: &str) {
+        if let Some(blobs) = self.state.get_mut(&id) {
+            blobs.remove(owner);
+            if blobs.is_empty() {
+                self.state.remove(&id);
+            }
+        }
+    }
+
     pub fn state(&self, id: PlacementId, owner: &str) -> Option<&[u8]> {
         self.state.get(&id)?.get(owner).map(Vec::as_slice)
     }

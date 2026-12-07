@@ -35,15 +35,16 @@ use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channel, Channels, Strength};
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
-    ACTIVITY_FIND_WAIT_S, ACTIVITY_STEP_TIMEOUT_S, ActiveUse, InteractionClaims, InteractionSettings, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE, rebuild_object_use_data,
+    ACTIVITY_FIND_WAIT_S, ACTIVITY_STEP_TIMEOUT_S, ActiveUse, InteractionClaims, InteractionSettings, KeepsHome, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE, home as homes, rebuild_object_use_data,
 };
 use sf_physics_bevy::sf_physics::BodyId;
-use sf_physics_bevy::{Holder, ImpactOnCharacter, ItemPivot, Physics, PhysicsStreaming, RagdollSource};
+use sf_physics_bevy::{CarryInput, Holder, ImpactOnCharacter, ItemPivot, Physics, PhysicsStreaming, RagdollSource, TickView};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::Tunables;
 use sf_tunables_bevy::sf_tunables::{Def, Value};
 use sf_world::{Location, PlacementId};
+use sf_world_bevy::WorldOverlay;
 use sf_world_bevy::big_space::prelude::CellCoord;
 
 use super::drive_tests::{Floor, home, nav_ws, spawn_wanderer};
@@ -520,16 +521,13 @@ fn the_shipped_round_runs_every_step_and_puts_everything_back() {
         let id = run_activity(&mut app, NPC, ROUND);
         let (mut asks, mut uses): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
         let (mut refused, mut cup_off) = (BTreeSet::new(), f32::INFINITY);
-        let mut taken = cup_was;
         let over = until(&mut app, 90, |app| {
-            if app.world().get::<Holder>(npc).is_none_or(|h| h.carrier.held().is_none()) && asks.len() <= 1 {
-                taken = pose_of(app, cup);
-            }
             if let Some(a) = doing(app, npc)
                 && asks.last() != Some(&a)
             {
                 if asks.last().is_some_and(|last| last.starts_with("put back")) {
-                    cup_off = pose_of(app, cup).pos.delta_f32(taken.pos).length();
+                    let belongs = homes::stored(app.world().resource::<WorldOverlay>(), PlacementId(0x77)).expect("stored when it was taken");
+                    cup_off = pose_of(app, cup).pos.delta_f32(belongs.pos).length();
                 }
                 asks.push(a);
             }
@@ -558,7 +556,7 @@ fn the_shipped_round_runs_every_step_and_puts_everything_back() {
         println!("measurement: cup {cup_off:.3} m, chair {chair_off:.3} m from where they stood");
         assert!(cup_off < 0.02 && chair_off < 0.02, "cup {cup_off} m, chair {chair_off} m off");
         // The room's navmesh is flat: a walk to or from the chair brushes the table and may push the cup, so it is set back
-        // for the next round, and "back" is where the hand took it.
+        // for the next round, and "back" is where it stood when a hand first took it.
         let body = body_of(&app, cup);
         app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).unwrap().set_pose(body, cup_was);
     }
@@ -583,8 +581,126 @@ enum End {
 /// becomes an action body.
 fn promote(app: &mut App, npc: Entity) {
     let m = app.world().get::<Mover>(npc).unwrap();
-    let body = ActionBody::new(m.loco.clone(), m.params, m.frame_origin);
+    let mut loco = m.loco.clone();
+    if let Some(beside) = app.world().get::<WalkerSlotUse>(npc).and_then(WalkerSlotUse::beside) {
+        loco.position = beside;
+    }
+    let body = ActionBody::new(loco, m.params, m.frame_origin);
     app.world_mut().entity_mut(npc).remove::<Mover>().insert((body, crate::walkers::ActionDriven));
+}
+
+/// The fight is over, as `demote` and the walkers' mover attach: a new `Mover` where the action body stood.
+fn demote(app: &mut App, npc: Entity, animator: Entity) {
+    let body = app.world_mut().entity_mut(npc).take::<ActionBody>().expect("a fighter");
+    let mut mover = Mover::new(body.loco.position, body.loco.motion.yaw, body.params, body.frame_origin);
+    mover.animator = Some(animator);
+    app.world_mut().entity_mut(npc).remove::<crate::walkers::ActionDriven>().insert(mover);
+}
+
+/// The directive is still on the stack after a fight: once the body is the walker's again the whole round runs, and the
+/// chair and the cup end where they belong, whatever the fight left.
+#[test]
+fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
+    for seated in [true, false] {
+        let Some((mut app, chair, npc, cup)) = tavern("") else { return };
+        let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
+        let chair_off = |app: &App| chair_at(app, chair).pos.delta_f32(chair_was.pos).length();
+        let cup_off = |app: &App| pose_of(app, cup).pos.delta_f32(cup_was.pos).length();
+        let animator = app.world().get::<Mover>(npc).unwrap().animator.unwrap();
+        let id = run_activity(&mut app, NPC, ROUND);
+        let there = until(&mut app, 90, |app| {
+            let in_seat = activity(app, npc).is_some_and(|a| a.runner().slot().is_some());
+            if seated { in_seat } else { doing(app, npc).as_deref() == Some("use drink drink") }
+        });
+        assert!(there, "seated {seated}: never there");
+        until(&mut app, 1, |_| false);
+        promote(&mut app, npc);
+        until(&mut app, 3, |_| false);
+        println!("seated {seated}: the fight left the chair {:.2} m, the cup {:.2} m off", chair_off(&app), cup_off(&app));
+        if seated {
+            assert!(chair_off(&app) > 0.5, "the chair is out");
+        } else {
+            assert!(cup_was.pos.delta_f32(pose_of(&app, cup).pos).y < -0.5, "the cup is on the floor");
+        }
+        assert_eq!((results(&app), on_stack(&app, NPC, id)), (vec![Ok(Outcome::Preempted)], true));
+
+        demote(&mut app, npc, animator);
+        let over = until(&mut app, 120, |app| results(app).len() == 2);
+        assert!(over, "seated {seated}: the round never ended: {:?}", doing(&app, npc));
+        assert_eq!(results(&app)[1], Ok(Outcome::Done), "seated {seated}");
+        app.update();
+        println!("measurement: seated {seated}: chair {:.3} m, cup {:.3} m from home", chair_off(&app), cup_off(&app));
+        assert!(chair_off(&app) < 0.02, "seated {seated}: the chair is home");
+        let height = cup_was.pos.delta_f32(pose_of(&app, cup).pos).y;
+        assert!(height.abs() < 0.02 && cup_off(&app) < 0.3, "seated {seated}: the cup is on its table, {height} m");
+        assert_eq!(left(&app, npc, NPC), [""; 0]);
+    }
+}
+
+/// Another thing stands where the cup belongs: it goes back where it was taken, and its home stays what it was.
+#[test]
+fn a_cup_whose_place_is_taken_goes_back_where_it_lay() {
+    let Some((mut app, _, npc, cup)) = tavern("") else { return };
+    let cup_was = pose_of(&app, cup);
+    let lies = WorldTransform { pos: cup_was.pos.offset(Vec3::new(0.35, 0.0, 0.0)), ..cup_was };
+    let body = body_of(&app, cup);
+    homes::store(app.world().resource::<WorldOverlay>(), PlacementId(0x77), &cup_was);
+    app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).unwrap().set_pose(body, lies);
+    spawn_item(&mut app, &nav_ws(), 0x78, "misc_com_wood_fork", cup_was.pos, CUP_HALF);
+    run_activity(&mut app, NPC, ROUND);
+    let mut put = None;
+    let over = until(&mut app, 90, |app| {
+        if put.is_none() && doing(app, npc).as_deref() == Some("enter seat") {
+            put = Some(pose_of(app, cup));
+        }
+        !results(app).is_empty()
+    });
+    assert!(over && results(&app) == [Ok(Outcome::Done)], "{:?}", results(&app));
+    let off = put.expect("put down").pos.delta_f32(lies.pos).length();
+    assert!(off < 0.02, "back where it lay, {off} m off");
+    let kept = homes::stored(app.world().resource::<WorldOverlay>(), PlacementId(0x77)).expect("a home");
+    assert_eq!((kept.pos, kept.rotation), (cup_was.pos, cup_was.rotation));
+}
+
+/// What a hand other than an NPC's moves belongs where it comes to lie; an NPC's does not change that.
+#[test]
+fn what_the_player_moves_belongs_where_it_is_put() {
+    let (mut app, _) = room("");
+    let origin = home().to_f64().as_vec3();
+    spawn_table(&mut app, &nav_ws(), origin + Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0));
+    let at = Vec3::new(1.0, CUP_HALF.y + 0.002, 1.0);
+    let cup = spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(at), CUP_HALF);
+    let body = body_of(&app, cup);
+    let stored = |app: &App| homes::stored(app.world().resource::<WorldOverlay>(), PlacementId(0x77));
+    homes::store(app.world().resource::<WorldOverlay>(), PlacementId(0x77), &pose_of(&app, cup));
+    let hand = |app: &mut App, to: Vec3, keeps: bool| {
+        let view = WorldTransform { pos: home().offset(to + Vec3::Y), ..WorldTransform::IDENTITY };
+        let e = app.world_mut().spawn((Holder::new(crate::npc_hold::walker_limits()), TickView(Some(view)))).id();
+        if keeps {
+            app.world_mut().entity_mut(e).insert(KeepsHome);
+        }
+        until(app, 1, |_| false);
+        app.world_mut().write_message(CarryInput::GrabBody { holder: e, body });
+        until(app, 1, |app| app.world().get::<Holder>(e).unwrap().carrier.held().is_some());
+        assert_eq!(app.world().get::<Holder>(e).unwrap().carrier.held(), Some(body), "taken");
+        app.update();
+        app.update();
+        let in_hand = stored(app);
+        app.world_mut().write_message(CarryInput::Drop(e));
+        app.update();
+        let there = WorldTransform { pos: home().offset(to), ..WorldTransform::IDENTITY };
+        app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).unwrap().set_pose(body, there);
+        until(app, 5, |_| false);
+        in_hand
+    };
+    let in_hand = hand(&mut app, Vec3::new(-2.0, CUP_HALF.y + 0.002, 2.0), false);
+    assert!(in_hand.is_none(), "in the player's hand it has no home");
+    let put = pose_of(&app, cup);
+    let now = stored(&app).expect("it lies still").pos.delta_f32(put.pos).length();
+    assert!(now < 0.01, "its home is where it was put, {now} m off");
+    hand(&mut app, Vec3::new(3.0, CUP_HALF.y + 0.002, -2.0), true);
+    let (moved, kept) = (pose_of(&app, cup).pos.delta_f32(put.pos).length(), stored(&app).expect("a home").pos.delta_f32(put.pos).length());
+    assert!(moved > 3.0 && kept < 0.01, "an NPC's hand moved it {moved} m and left its home ({kept} m)");
 }
 
 /// Every kind of end at every step of the round leaves nothing held, running or claimed, no channel of the body, and the cup

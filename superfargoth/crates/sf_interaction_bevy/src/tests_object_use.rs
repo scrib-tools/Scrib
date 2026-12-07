@@ -159,7 +159,7 @@ mod runtime {
 
     fn start_placed(app: &mut App, holder: Entity, id: &str, prop_world: Frame, bounds: Bounds, place: Option<Frame>) -> Entity {
         let prop = app.world_mut().spawn_empty().id();
-        app.world_mut().write_message(StartUse { holder, prop, use_id: RecordId::new(id), prop_world, bounds, place });
+        app.world_mut().write_message(StartUse { holder, prop, use_id: RecordId::new(id), prop_world, bounds, place, travel: None });
         prop
     }
 

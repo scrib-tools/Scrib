@@ -32,18 +32,19 @@ use bevy_log::prelude::*;
 use bevy_math::{EulerRot, Quat, Vec3};
 use sf_ai::errand::{Errand, ErrandGoal, ErrandInput, ErrandResult, ErrandStage, ErrandTo, PropState, Recipient};
 use sf_ai_bevy::{AiErrandSettings, AiLogicalBody};
+use sf_controller::ProbeQuery;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{InteractParams, Spot, SpotAnchor, SpotBlockers, SpotQuery, TagFilter, TagId, UserKey, pick_spot};
 use sf_interaction_bevy::{
-    ActiveUse, CARRY_USE, HeldProp, InteractionClaims, InteractionData, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse, ObjectUseData,
+    ActiveUse, CARRY_USE, HeldProp, Homes, InteractionClaims, InteractionData, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse, ObjectUseData,
     ObjectUser, PICK_UP_USE, PUT_DOWN_USE,
 };
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
-use sf_physics_bevy::sf_physics::BodyId;
-use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
+use sf_physics_bevy::sf_physics::{BodyId, Layer};
+use sf_physics_bevy::{GROUND_LAYERS, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
@@ -193,6 +194,8 @@ pub(crate) struct ErrandWorld<'w, 's> {
     pub(crate) uses: Option<Res<'w, ObjectUseData>>,
     /// The item's binding to its class (a pick-up's use) and the walker's handedness (its carrying hand).
     items: (Query<'w, 's, &'static ItemBase>, Option<Res<'w, InteractionData>>, Query<'w, 's, &'static ObjectUser>),
+    /// Where the pieces and props belong.
+    pub(crate) homes: Homes<'w>,
     /// The skeletons' rest-pose arms, once per animation asset (`held_host::RestArms`).
     rest: Local<'s, RestArms>,
 }
@@ -205,6 +208,31 @@ impl ErrandWorld<'_, '_> {
         let ws = ph.worlds.active()?;
         let body = self.streaming.as_deref()?.body(ws, pivot.id)?;
         Some((body, ph.worlds.get(ws)?.pose(body)?))
+    }
+
+    /// Where the item `prop` belongs.
+    pub(crate) fn home(&self, prop: Entity) -> Option<WorldTransform> {
+        let (_, pivot) = self.pivots.get(prop).ok()?;
+        self.homes.item(&pivot.worldspace, pivot.id)
+    }
+
+    /// The item `prop` belongs where it lies on `spot` from now on.
+    fn move_home(&self, prop: Entity, spot: &WorldTransform) {
+        let (Ok((_, pivot)), Some((body, _))) = (self.pivots.get(prop), self.prop_pose(prop)) else { return };
+        if let Some(at) = self.physics.as_deref().and_then(|ph| destination(ph.worlds.active_world()?, body, spot)) {
+            self.homes.set(pivot.id, &at);
+        }
+    }
+
+    /// Whether `body` can be set down at `at`: no other prop is there, and a surface is under it.
+    pub(crate) fn can_lie(&self, body: BodyId, at: &WorldTransform) -> bool {
+        let Some(w) = self.physics.as_deref().and_then(|ph| ph.worlds.active_world()) else { return false };
+        let Some((min, max)) = w.local_bounds(body) else { return false };
+        let centre = at.pos.offset(at.rotation * ((min + max) / 2.0));
+        // As far down as the body may reach, whichever way it lies.
+        let down = (max - min).length() / 2.0 + self.homes.near_m();
+        let on = w.probe(GROUND_LAYERS).excluding(body).cast(&ProbeQuery::ray(centre, Vec3::NEG_Y, down)).is_some();
+        on && !w.body_overlaps_at(body, *at, Layer::PROP.union(Layer::DEBRIS))
     }
 
     /// The class of the item `prop`, by the data layers' bindings.
@@ -493,6 +521,10 @@ pub(crate) fn drive_errands(
                     ErrandGoal::Place if !e.released => {
                         let at = e.spot.unwrap_or(WorldTransform { pos: world_pos(feet), ..WorldTransform::IDENTITY });
                         let_go.write(LetGo { holder: entity, at: Some(at) });
+                        if !here {
+                            // It was sent there: there it belongs.
+                            world.move_home(e.prop(), &at);
+                        }
                         e.released = true;
                     }
                     ErrandGoal::Give(to) if !e.released => {

@@ -193,6 +193,8 @@ pub struct InteractParams {
     pub activity_find_wait_s: f32,
     /// ... once every this many seconds (range 0.1-10).
     pub activity_find_every_s: f32,
+    /// A thing this near its home is home, m (`interaction-activities.md` "Home poses").
+    pub home_near_m: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
@@ -372,6 +374,8 @@ impl Default for InteractParams {
             activity_find_wait_s: 10.0,
             // tunables: const (bound from interact.activity.find_every_s in sf_interaction_bevy; Guess)
             activity_find_every_s: 0.5,
+            // tunables: const (bound from interact.home.near_m in sf_interaction_bevy; Guess)
+            home_near_m: 0.05,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

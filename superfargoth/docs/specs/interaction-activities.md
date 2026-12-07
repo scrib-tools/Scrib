@@ -67,7 +67,7 @@ define(kind: "sf.interact.activity", id: "table.drink", value: (
   role. A role nobody fills: the activity does not start (the caller picks another). No record, placement or NPC is named.
 - **`use` names the use, not its id:** `drink` on a tankard is `tankard.drink`, on a cup `cup.drink` (the class's own). One activity serves
   every class that has the uses.
-- **Steps:** `in` (be in a slot while its steps run), `take`, `put_back` (where it was taken), `use`, `wait`,
+- **Steps:** `in` (be in a slot while its steps run), `take`, `put_back` (where it belongs: "Home poses"), `use`, `wait`,
   `repeat`. Later, with the baker: `place` (a spot near a role), `become` (a prop turns into another record at a mark), `pick` (one of several, weighted).
 - **Undo is a stack, not a script.** A use with `on_leave` pushes that use when it ran. Leaving an `in` runs the undos pushed inside it,
   newest first, then the exit, then the undo of the way in. Scoot-out, stand, push-in follow without being written.
@@ -119,12 +119,38 @@ The stay is still inside the activity (L2).
 | End | What happens |
 |---|---|
 | Steps done, or `until` / a schedule edge | the running use ends at its `release` or clip end, then the undo stack, then the claims; an `in` or a `take` the body still walks to is dropped |
-| Pre-empted (a fight, damage) | the held prop follows its use's `on_interrupt`; the slot is left at once (`urgent`); no undo (a chair stays out). A fight, a death or a knockdown that takes the body from its host ends it in that tick; what is still held after `on_interrupt` is dropped |
+| Pre-empted (a fight, damage) | the held prop follows its use's `on_interrupt`; the slot is left at once (`urgent`); no undo (a chair stays out, its home is remembered: "Home poses"). A fight, a death or a knockdown that takes the body from its host ends it in that tick; what is still held after `on_interrupt` is dropped |
 | A role is lost (the cup taken, the chair broken) | what was done with it is forgotten, the rest unwinds as a normal end |
 | A step takes longer than `interact.activity.step_timeout_s` | without progress: logged with the step, then as pre-empted (the host is stuck, so nothing it would undo is trusted) |
 
 Every row ends with no claim, no held prop and no channel of the body. That is the runner's one invariant, tested for an end at every step
 (`mw_walkers_bevy/src/activity_tests.rs`).
+
+### Home poses
+
+**As built 2026-12-08** (`sf_interaction_bevy/src/home.rs`; the "returns to where it stood before" part of ACT4, pulled forward). Not seen in
+the game. A chair or a prop has a home: where it belongs, whatever an interrupted use left behind.
+
+- **Where it is kept.** The `home` state blob of its placement in the world overlay: saved, loaded and reset with the placement. The
+  authored placement is not enough: the overlay replaces it once a thing moved, a spawned item has none, and what the player placed
+  belongs elsewhere. A thing nobody moved has no blob.
+- **Who may change it: the path decides.**
+
+| What moved it | Its home |
+|---|---|
+| A use's slide (a chair pulled out or pushed in, the player's too), a walker's take, a drop, a fight, a shove | stays; the first slide or take stores it |
+| The player's hand (any carrier without `KeepsHome`): carried, dropped, thrown | where it then comes to lie still |
+| A walker's errand that sets it on the spot it was sent to | that spot (not where it gave up) |
+| A piece carried off (`LoosenFurniture`) | where it comes to rest |
+
+- **A prop's first home** is where its body went into the world when its cell loaded, so one knocked off a table nobody took it from
+  still belongs on the table. Limit: knocked off, never taken by anyone, and its cell unloaded: then the floor is its home (until its reset).
+- **A chair that is out** is not pulled again; one left half-way is pulled only the rest (`StartUse::travel`). The sitter's `on_leave` slides it
+  home, at most the record's distance: a chair twice as far out takes two sitters.
+- **Near** (`within_m`) is measured from the slot's home to the prop's home; the prop itself must lie within
+  `interact.activity.find_m` of the actor.
+- **`put_back` brings the prop home.** When another prop stands there, no surface is under it, or there is no way there, it is put down where
+  it was taken, by the same put-down; its home stays, so the next one to use it tries again. Nothing is moved without a hand.
 
 ## Seated uses
 
@@ -144,15 +170,15 @@ Every row ends with no claim, no held prop and no channel of the body. That is t
 - **How far is measured, not authored.** The slide's `distance` is the most it may go. The move ends where the sitter's front is
   `interact.seat.table_gap_m` from the first surface edge ahead of the seat, never past it, and is skipped under
   `interact.seat.scoot_min_m`. A chair facing no table does not scoot.
-- **The undo goes back by what the scoot did** (the measured distance, not the data's). The pull-out's push-in too: it returns the
-  chair to where it stood before.
+- **The undo goes back by what the scoot did** (the measured distance, not the data's). The pull-out's push-in: to the chair's home
+  ("Home poses", built).
 
 ## Check against the code (2026-12-07)
 
 | Needs | Today | Change |
 |---|---|---|
 | Sitter follows the chair | `slot_use.rs` `SlotGoal::Hold` pins `pose.frame` | a `Lead` may run in `Hold`; pin at the piece's live frame; the frame is re-read when it rests |
-| Measured slide | `PropMotion::Slide { axis, distance }`, `track_offset` | `StartUse` carries the travel; default the data's |
+| Measured slide | `PropMotion::Slide { axis, distance }`, `track_offset` | **done**: `StartUse::travel`, default the data's; the scoot's measuring is left |
 | Seated hand use | `pick_up` / `put_down` are `layer: full`, the seat's own montage slot; `npc_hold` aligns the feet | seated variants on `UPPER`; no align while `has_body()` |
 | Hand claims | `Op::HandClaim` built, no host | the activity host asks and releases (ACT5) |
 | Directive | **done (ACT2)**, `mw_walkers_bevy/src/activity.rs` | serves `Custom(id)` when the record is an activity; no new saved kind. The directive's end is the normal end; a pre-empted one stays on the stack and starts afresh; a role nobody fills is looked for again for `find_wait_s` (a prop still loading or settling), then the directive is cancelled |
@@ -163,7 +189,7 @@ Every row ends with no claim, no held prop and no channel of the body. That is t
 ## Tunables
 
 `interact.activity.step_timeout_s` (30 s, the lab's), `interact.activity.find_m` (Guess 8 m),
-`interact.activity.find_wait_s` (Guess 10 s), `interact.activity.find_every_s` (Guess 0.5 s), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
+`interact.activity.find_wait_s` (Guess 10 s), `interact.activity.find_every_s` (Guess 0.5 s), `interact.home.near_m` (Guess 0.05 m: this near its home is home), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
 `interact.seat.scoot_min_m` (Guess 0.08 m). Waits and repeat counts are the record's.
 
 ## Build rows
@@ -176,7 +202,7 @@ into the performer (L1), the `repeat` / `wait` model replaced by goals (L2), ACT
 | ACT1 | **done 2026-12-07** (`sf_interaction/src/activity.rs`). The record, its validation and the runner (Bevy-free): steps, undo stack, ends | exact: the drinker's order; an end at every step leaves nothing held or claimed |
 | ACT2 | **done 2026-12-07** (live: 2 full rounds, `is over: done`; owner: "everything is exactly as before"). Walker host under `Custom`; the standing tankard round and the chair are the record `tavern.drink_and_sit`; the lab's Rust round is deleted | `level-object-use` runs the record; **the real scene is run and its log read before anyone is asked to look** |
 | ACT3 | **done 2026-12-07** as the performer ("The performer" above): channels and strengths, the ownership flags and the greeting's and head's special cases gone | `tests_performer.rs`; the greeting, gaze, slot, errand, lamp and activity tests pass unchanged |
-| ACT4 | Chair scoot: live frame, measured slide, undo by what was done | headless on the real chair and table; then the live scene |
+| ACT4 | Chair scoot: live frame, measured slide, undo by what was done (home poses **done 2026-12-08**) | headless on the real chair and table; then the live scene |
 | ACT5 | Seated take, drink, put back: variants, reach, hand claims, clips (raw takes to the owner before wiring) | live scene; owner check |
 | ACT6 | Generator: hands pinned to a prop between keys, loop mode, step key, `sources.ron` rows and marks written by the tool | the trial's three measured faults gone |
 | ACT7 | Baker: `become`, `pick`, his records and clips, in the market scene | no Rust of his own; owner check |

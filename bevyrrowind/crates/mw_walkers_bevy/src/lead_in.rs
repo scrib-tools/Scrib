@@ -22,6 +22,8 @@
 //!   there on its corridor instead of to an entrance, runs the use, then walks to the moved chair's entrance and
 //!   sits; after the exit it walks back to the spot (of the moved seat) for the undo. A spot off the navmesh, or
 //!   no path: the use runs from where the walker stands. The clips are authored in place (no root motion).
+//! - **Home** (`sf_interaction_bevy::home`): a piece an earlier user left out is not pulled further ([`LeadPlan::out`]; one
+//!   left half-way only the rest), and the undo slides it home, not back by what this user pulled.
 //!
 //! **Seat users** (the player; `IN9b` player side): the framework's pose-slot default
 //! (`sf_interaction_bevy::seat`) does not offer a seat whose object leads in: it puts a [`SeatLead`] on the user
@@ -43,6 +45,7 @@ use sf_controller::Locomotion;
 use sf_coords::WorldPos;
 use sf_anim_bevy::Animator;
 use sf_interaction_bevy::furniture::{bounds_in, frame_of, lead_in};
+use sf_interaction_bevy::home::{Homes, travel};
 use sf_interaction_bevy::sf_interaction::{SlotRef, TagId};
 use sf_interaction_bevy::{
     ActiveUse, Furniture, FurnitureProp, HolderBones, InteractionFrames, ObjectUseData, ObjectUser, PieceState, SeatLead, StartUse,
@@ -116,6 +119,8 @@ pub struct LeadPlan {
     pub on_leave: Option<RecordId>,
     /// Where the user stands to start it, in the seat frame.
     pub approach: Option<Approach>,
+    /// The piece is out already: nothing to run before the slot, only the undo after it.
+    pub out: bool,
 }
 
 /// What a host reads and writes for lead-ins.
@@ -130,6 +135,7 @@ pub struct LeadIns<'w, 's> {
     warnings: MessageReader<'w, 's, UseWarning>,
     active: Query<'w, 's, &'static ActiveUse>,
     users: Query<'w, 's, (), With<ObjectUser>>,
+    homes: Homes<'w>,
 }
 
 impl LeadIns<'_, '_> {
@@ -142,14 +148,17 @@ impl LeadIns<'_, '_> {
             .collect()
     }
 
-    /// The use leading into `slot` (of verb `verb`) for a body drawn by `animator`; `None`: enter at once (no
+    /// The use leading into `slot` (of verb `verb`, facing `seat`) for a body drawn by `animator`; `None`: enter at once (no
     /// listed piece, no such use, or no clip of its family: warned, the piece stays).
-    pub fn plan(&self, animator: Option<&Animator>, slot: SlotRef, verb: TagId) -> Option<LeadPlan> {
+    pub fn plan(&self, animator: Option<&Animator>, slot: SlotRef, verb: TagId, seat: Quat) -> Option<LeadPlan> {
         let (data, furniture) = (self.data.as_deref()?, self.furniture.as_deref()?);
         let piece = furniture.get(slot.placement)?;
         let u = lead_in(data.table(), &piece.class, verb)?;
-        self.playable(animator, &u.id)?;
-        Some(LeadPlan { use_id: u.id.clone(), on_leave: u.on_leave.clone(), approach: u.approach })
+        let out = travel(u, seat, &piece.placement.transform, self.homes.stored(slot.placement).as_ref()).is_some_and(|m| m <= self.homes.near_m());
+        if !out {
+            self.playable(animator, &u.id)?;
+        }
+        Some(LeadPlan { use_id: u.id.clone(), on_leave: u.on_leave.clone(), approach: u.approach, out })
     }
 
     /// `use_id`'s stand spot ([`LeadPlan::approach`]).
@@ -168,13 +177,19 @@ impl LeadIns<'_, '_> {
         Some(())
     }
 
-    /// Runs `use_id` on the piece `placement` from `walker` (prop frame turned to `seat`); `None` when it can't.
+    /// Runs `use_id` on the piece `placement` from `walker` (prop frame turned to `seat`); `None` when it can't, or the
+    /// piece is where it would bring it.
     pub fn start(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, placement: PlacementId, use_id: RecordId, seat: Quat) -> Option<Lead> {
         self.playable(animator, &use_id)?;
         let piece = self.furniture.as_deref()?.get(placement)?;
         let body = self.streaming.as_deref()?.body(&piece.worldspace, placement)?;
         let world = self.physics.as_deref()?.world(&piece.worldspace)?;
         let (Some(pose), Some((min, max))) = (world.pose(body), world.local_bounds(body)) else { return None };
+        let used = self.data.as_deref()?.table().get(&use_id)?;
+        let (travel, step_with) = (travel(used, seat, &pose, self.homes.stored(placement).as_ref()), used.step_with);
+        if travel.is_some_and(|m| m <= self.homes.near_m()) {
+            return None;
+        }
         let start = Frame { translation: Vec3::ZERO, rotation: seat };
         let prop = commands.spawn(FurnitureProp { placement, start, start_at: pose.pos, keep_claims: true }).id();
         let mut c = commands.entity(walker);
@@ -184,8 +199,7 @@ impl LeadIns<'_, '_> {
             #[allow(clippy::default_trait_access, reason = "the tags' SmallVec is not a dependency here")]
             c.insert(ObjectUser { skeleton: HUMANOID_FAMILY.into(), right_handed: true, tags: Default::default() });
         }
-        self.starts.write(StartUse { holder: walker, prop, use_id: use_id.clone(), prop_world: start, bounds: bounds_in(min, max, pose.rotation, seat), place: None });
-        let step_with = self.data.as_deref().and_then(|d| d.table().get(&use_id)).map_or(0.0, |u| u.step_with);
+        self.starts.write(StartUse { holder: walker, prop, use_id: use_id.clone(), prop_world: start, bounds: bounds_in(min, max, pose.rotation, seat), place: None, travel });
         Some(Lead { placement, use_id, on_leave: None, prop, stage: Stage::Asked, ran: false, from: pose.pos.to_f64().as_vec3(), step_with })
     }
 

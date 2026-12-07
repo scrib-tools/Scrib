@@ -170,6 +170,8 @@ pub struct StartUse {
     /// `release` and the use ends with the prop exactly on it ([`UseOutcome::Placed`]). `None`: a use that releases
     /// lets go where the hand leaves it (warned, [`UseProblem::NoPlace`]).
     pub place: Option<Frame>,
+    /// How far a slide goes, m: at most its record's `distance`. `None`: all of it.
+    pub travel: Option<f32>,
 }
 
 /// Why a use was interrupted (the host's stagger, knockdown, physics takeover, AI pre-emption).
@@ -277,6 +279,8 @@ pub struct ActiveUse {
     pub on_interrupt: OnInterrupt,
     /// A put-down's destination ([`StartUse::place`]).
     pub place: Option<Frame>,
+    /// How far a slide goes ([`StartUse::travel`]).
+    pub travel: Option<f32>,
     /// The prop in the carrying hand's frame at `attach` (where it was, against the hand bone): the in-hand offset
     /// moves from it onto the grip's over `interact.use.grip_blend_s`, so the prop never jumps at attach.
     pub attach_from: Option<Frame>,
@@ -501,6 +505,7 @@ fn start_uses(
                 holder_dir,
                 on_interrupt: u.on_interrupt,
                 place: s.place,
+                travel: s.travel,
                 attach_from: None,
                 hand_velocity: Vec3::ZERO,
                 last_hand: None,
@@ -726,7 +731,11 @@ fn step_uses(
             }
             (_, motion) => {
                 let progress = track_progress(timeline, now);
-                (compose(&active.start, &track_offset(motion, class, &bounds, progress)), PropPlacement::Track)
+                let share = match (motion, active.travel) {
+                    (PropMotion::Slide { distance, .. }, Some(travel)) if distance.abs() > f32::EPSILON => (travel / distance.abs()).clamp(0.0, 1.0),
+                    _ => 1.0,
+                };
+                (compose(&active.start, &track_offset(motion, class, &bounds, progress * share)), PropPlacement::Track)
             }
         };
         if let Ok(mut prop) = props.get_mut(active.prop) {

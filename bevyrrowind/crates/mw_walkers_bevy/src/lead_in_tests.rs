@@ -31,7 +31,7 @@ use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::object_use::PropMotion;
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
-    ActiveUse, Furniture, FurnitureRested, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, USE_FOLLOW_GAIN, USE_ROUND_MPS, USE_TURN_IN_M, UseProblem, UseWarning,
+    ActiveUse, Furniture, FurnitureRested, HOME_NEAR_M, IndexChange, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, USE_FOLLOW_GAIN, USE_ROUND_MPS, USE_TURN_IN_M, UseProblem, UseWarning,
     rebuild_interaction_data, rebuild_object_use_data,
 };
 use sf_tunables_bevy::Tunables;
@@ -42,7 +42,8 @@ use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesPlugin;
 use sf_world::{Location, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef};
-use sf_world_bevy::ActiveWorldspace;
+use sf_world::PlacementOverlay;
+use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use super::activity_tests::{mortal, slay, tune};
 use super::drive_tests::{Floor, home, nav_ws, spawn_wanderer};
@@ -347,6 +348,72 @@ fn a_reaction_while_it_walks_round_the_chair_has_the_body() {
 }
 
 /// A `UseNear` sitter killed as the pull starts, during it, on the walk round or seated leaves no claim and no use.
+/// The world as a save has it, loaded: the overlay through its bytes, the chair listed where the overlay has it.
+fn reload(app: &mut App) {
+    let overlay = app.world().resource::<WorldOverlay>().0.clone();
+    let bytes = overlay.read().unwrap().to_bytes();
+    let loaded = PlacementOverlay::from_bytes(&bytes).expect("the overlay loads");
+    let chair = loaded.placed(PlacementId(1)).expect("the moved chair is saved").1.clone();
+    *overlay.write().unwrap() = loaded;
+    app.world_mut().resource_mut::<Furniture>().list(&nav_ws(), bevy_math::IVec3::ZERO, chair, RecordId::new("chair"));
+}
+
+/// A chair an earlier sitter left out, all the way or half-way: the next one pulls only what is missing, and pushes it
+/// where it belongs, also after a save and load. `interact.home.near_m` says what is out enough.
+#[test]
+fn the_next_sitter_brings_home_a_chair_left_out() {
+    for (half_way, near) in [(false, None), (true, None), (true, Some(0.5))] {
+        let (mut app, body) = setup();
+        if let Some(near) = near {
+            tune(&mut app, &HOME_NEAR_M, near);
+        }
+        // Chair A only.
+        app.world_mut().write_message(IndexChange::unload(PlacementId(2)));
+        let start = chair_at(&app, body);
+        let npc = spawn_user(&mut app, &[PULL, PUSH]);
+        mortal(&mut app, npc);
+        let out = |app: &App| start.pos.delta_f32(chair_at(app, body).pos);
+        let all = pull(&app).length();
+        let there = (0..40 * HZ).any(|_| {
+            app.update();
+            if half_way { out(&app).length() > all * 0.4 } else { using(&app, npc).is_some() }
+        });
+        assert!(there, "half way {half_way}: never there");
+        slay(&mut app, npc);
+        for _ in 0..HZ {
+            app.update();
+        }
+        let left = out(&app);
+        println!("half way {half_way}: left out {left:.3}");
+        assert!(if half_way { left.length() > 0.2 && left.length() < all - 0.1 } else { (left - pull(&app)).length() < 1e-3 }, "{left}");
+        app.world_mut().entity_mut(npc).despawn();
+        app.update();
+        reload(&mut app);
+
+        let next = spawn_user(&mut app, &[PULL, PUSH]);
+        let (mut pulled, mut furthest) = (false, 0.0_f32);
+        let sat = (0..40 * HZ).any(|_| {
+            app.update();
+            pulled |= app.world().get::<ActiveUse>(next).is_some_and(|a| a.use_id.as_str() == "chair.pull_out");
+            furthest = furthest.max(out(&app).length());
+            using(&app, next).is_some()
+        });
+        assert!(sat, "half way {half_way}: the next one never sat");
+        assert_eq!(pulled, half_way && near.is_none(), "pulled only a chair that was not out");
+        if near.is_some() {
+            assert!((out(&app) - left).length() < 1e-3, "near enough to all the way out: not moved");
+            continue;
+        }
+        assert!((out(&app) - pull(&app)).length() < 1e-3 && furthest < all + 1e-3, "as far out as the data says: {} ({furthest})", out(&app));
+        app.world_mut().resource_mut::<GameClock>().now = GameInstant::from_minutes(UNTIL_MIN + 1);
+        let gone = (0..30 * HZ).any(|_| {
+            app.update();
+            !holds_claim(&app)
+        });
+        assert!(gone && out(&app).length() < 1e-3, "half way {half_way}: pushed home, {} off", out(&app));
+    }
+}
+
 #[test]
 fn a_sitter_killed_at_any_moment_leaves_no_claim_and_no_use() {
     for after in [0, 1, 2, 3, HZ / 2, HZ, 2 * HZ, 20 * HZ] {

@@ -74,7 +74,7 @@
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use sf_interaction_bevy::{
-    ActiveUse, Furniture, FurniturePivot, FurnitureRefused, HeldProp, InteractionData, LoosenFurniture, ObjectUseData, ObjectUser, PICK_UP_USE,
+    ActiveUse, Furniture, FurniturePivot, FurnitureRefused, HeldProp, Homes, InteractionData, KeepsHome, LoosenFurniture, ObjectUseData, ObjectUser, PICK_UP_USE,
     PUT_DOWN_USE, PieceState, StartUse, StopUse,
 };
 use bevy_time::prelude::Time;
@@ -503,9 +503,10 @@ pub fn walker_view(mover: &Mover) -> WorldTransform {
     }
 }
 
-/// A new walker carrier with its first view (module docs, "Ask").
-fn walker_holder(mover: Option<&Mover>) -> (Holder, TickView) {
-    (Holder::new(walker_limits()), TickView(mover.map(walker_view)))
+/// A new walker carrier with its first view (module docs, "Ask"); what it takes keeps its home
+/// (`sf_interaction_bevy::home`).
+fn walker_holder(mover: Option<&Mover>) -> (Holder, TickView, KeepsHome) {
+    (Holder::new(walker_limits()), TickView(mover.map(walker_view)), KeepsHome)
 }
 
 /// Every fixed tick, after the movers: each walker carrier's eye, for the next step's hands (module docs, "Ask").
@@ -590,6 +591,7 @@ pub(crate) fn hold(
     mut furniture: HoldFurniture,
     physics: Option<Res<Physics>>,
     streaming: Option<Res<PhysicsStreaming>>,
+    homes: Homes,
     mut carry: MessageWriter<CarryInput>,
 ) {
     let refused: Vec<sf_world::PlacementId> = furniture.refused.read().map(|r| r.placement).collect();
@@ -617,6 +619,9 @@ pub(crate) fn hold(
         if let Some(body) = body {
             carry.write(CarryInput::GrabBody { holder: e, body });
             p.grabbing = true;
+            if let Ok(item) = pivots.get(p.prop) {
+                homes.keep(&item.worldspace, item.id);
+            }
             if let Some(pose) = physics.as_deref().and_then(|ph| ph.worlds.active_world()).and_then(|w| w.pose(body)) {
                 commands.entity(e).insert(TakenFrom(pose));
             }
