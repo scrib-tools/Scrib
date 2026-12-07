@@ -22,7 +22,7 @@ runner name no NPC; only the host below does), the crafting menu of IN42.
 - **Ours, reused:** uses, grips and marks (`sf.interact.use`); slots, claims and **hand claims** (`claims.rs` `hand_claim`, built,
   no host calls it); `DirectiveKind::Custom(RecordId)` ("a content record that names the behaviour"); the lead-in and its
   undo (`lead_in.rs`); the errand's walk and take (`errand.rs`).
-- **Generalised, then deleted:** the tankard round in Rust (`level/object_use_lab.rs` `next` / `Seen` / `Ask`), already a pure step
+- **Generalised, then deleted:** the tankard round in Rust (the lab's old step machine, gone with ACT2), already a pure step
   function over what the driver sees: the runner is that function over a record.
 
 ## Industry comparison (read 2026-12-07)
@@ -63,7 +63,7 @@ define(kind: "sf.interact.activity", id: "table.drink", value: (
 ))
 ```
 
-- **Roles** are what the activity needs, found when it starts and claimed: a slot by tags, a resting prop by class near a slot
+- **Roles** are what the activity needs, found when it starts (the slot is claimed on `in`): a slot by tags, a resting prop by class near a slot
   role. A role nobody fills: the activity does not start (the caller picks another). No record, placement or NPC is named.
 - **`use` names the use, not its id:** `drink` on a tankard is `tankard.drink`, on a cup `cup.drink` (the class's own). One activity serves
   every class that has the uses.
@@ -126,7 +126,7 @@ Every row ends with no claim, no held prop and no `Occupied`. That is the runner
 
 ## Tunables
 
-`interact.activity.step_timeout_s` (30 s, the lab's), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
+`interact.activity.step_timeout_s` (30 s, the lab's), `interact.activity.find_m` (Guess 8 m), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
 `interact.seat.scoot_min_m` (Guess 0.08 m). Waits and repeat counts are the record's.
 
 ## Build rows
@@ -134,7 +134,7 @@ Every row ends with no claim, no held prop and no `Occupied`. That is the runner
 | Row | What | Check |
 |---|---|---|
 | ACT1 | **done 2026-12-07** (`sf_interaction/src/activity.rs`). The record, its validation and the runner (Bevy-free): steps, undo stack, ends | exact: the drinker's order; an end at every step leaves nothing held or claimed |
-| ACT2 | **built 2026-12-07, live run left.** Walker host under `Custom`; the standing tankard round and the chair are the record `tavern.drink_and_sit`; the lab's Rust round is deleted | `level-object-use` runs the record; **the real scene is run and its log read before anyone is asked to look** |
+| ACT2 | **done 2026-12-07** (live: 2 full rounds, `is over: done`; owner: "everything is exactly as before"). Walker host under `Custom`; the standing tankard round and the chair are the record `tavern.drink_and_sit`; the lab's Rust round is deleted | `level-object-use` runs the record; **the real scene is run and its log read before anyone is asked to look** |
 | ACT3 | `Occupied` replaces the special cases | greeting, gaze and wander tests read it |
 | ACT4 | Chair scoot: live frame, measured slide, undo by what was done | headless on the real chair and table; then the live scene |
 | ACT5 | Seated take, drink, put back: variants, reach, hand claims, clips (raw takes to the owner before wiring) | live scene; owner check |
