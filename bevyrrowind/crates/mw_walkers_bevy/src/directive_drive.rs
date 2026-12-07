@@ -53,7 +53,9 @@
 //!   the retry time.
 //! - **A free-time `Use`** (the lamp round, `AI27e`): its own host ([`crate::lamp_round`]) walks,
 //!   relights and finishes it; the routine stays paused while it walks.
-//! - **Other kinds** (Follow, Escort, a script's Use, Fight, Custom), a `GoTo` off the navmesh: the
+//! - **`Custom(id)`** where `id` is an activity record: its own host ([`crate::activity`]) runs and finishes it. While
+//!   an activity is still on its way out, a `GoTo` served after it waits, as it does for a reaction.
+//! - **Other kinds** (Follow, Escort, a script's Use, Fight, any other Custom), a `GoTo` off the navmesh: the
 //!   routine runs as before (one `debug!` per kind; later slices).
 //!
 //! **Repeats.** A repeating directive comes back under a new id; its extras and home move to it
@@ -299,14 +301,16 @@ pub struct DirectiveDrive {
     pub(crate) lamp_owns: bool,
     /// An errand walks, picks, carries or places (`AI31`, [`crate::errand`]).
     pub(crate) errand_owns: bool,
+    /// An activity runs, or is on its way out ([`crate::activity`]).
+    pub(crate) activity_owns: bool,
     pub stats: DirectiveDriveStats,
 }
 
 impl DirectiveDrive {
     /// Whether a directive's executor drives the actor (the wander stays paused): a `GoTo`'s walk,
-    /// a `UseNear`'s slot use past its fallback routine, a lamplighter's walk to a lamp, or an errand.
+    /// a `UseNear`'s slot use past its fallback routine, a lamplighter's walk to a lamp, an errand or an activity.
     pub fn owns(&self) -> bool {
-        self.goto.is_some() || self.slot_owns || self.lamp_owns || self.errand_owns
+        self.goto.is_some() || self.slot_owns || self.lamp_owns || self.errand_owns || self.activity_owns
     }
 
     /// Whether the actor has no directive left: its walker stands where it is (module docs).
@@ -518,6 +522,7 @@ pub(crate) fn drive_directives(
         }
         if let Some((id, goal, leg)) = walkable_goto {
             let drive = &mut *drive;
+            let leaving = drive.activity_owns;
             if drive.goto.is_none() {
                 drive.stats.goto_started += 1;
                 let on_arrival =
@@ -544,8 +549,9 @@ pub(crate) fn drive_directives(
                 // The paused wander's held stand must not overwrite this walk.
                 w.release_held_intent();
             }
-            if reaction.is_some_and(Reaction::owns) || greeting.is_some_and(crate::greeting::Greeting::holds) {
-                // The reaction drives (MA4c2: or a greeting holds the actor still); the walk
+            if leaving || reaction.is_some_and(Reaction::owns) || greeting.is_some_and(crate::greeting::Greeting::holds) {
+                // The reaction drives (MA4c2: or a greeting holds the actor still, or an activity is
+                // on its way out); the walk
                 // restarts from wherever it hands back.
                 g.running = false;
                 g.near_s = 0.0;

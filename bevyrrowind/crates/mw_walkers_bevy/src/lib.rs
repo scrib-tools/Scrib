@@ -9,6 +9,7 @@
 //! sight reads them (`MA18`). `directives`: record AI packages onto each new actor's directive stack (`MA2d1`);
 //! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
+//! `activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
 //! `ambient`: free time, the shelter seam over the worldspace graph and the ambient edges (`AI27d2a`).
 //! `head_track`: NPCs turn their heads to the player, `OpenMW`'s head tracking (`AN8b`).
@@ -20,6 +21,7 @@
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
 //! `npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `errand`: fetch, carry, place or give one (`AI31`).
 
+pub mod activity;
 pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;

@@ -483,6 +483,31 @@ pub fn add_errands(app: &mut App) {
     );
 }
 
+/// Activities (`activity.rs`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
+/// directs), the other directive hosts and the wander (which it pauses).
+fn add_activities(app: &mut App) {
+    app.init_resource::<crate::activity::FramesDone>()
+        .add_message::<crate::npc_hold::HoldProp>()
+        .add_message::<crate::npc_hold::UseHeld>()
+        .add_message::<crate::npc_hold::LetGo>()
+        .add_message::<sf_interaction_bevy::InterruptUse>()
+        .add_message::<crate::activity::ActivityOver>()
+        .add_systems(Last, crate::activity::count_frames)
+        .add_systems(
+            FixedUpdate,
+            crate::activity::drive_activities
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
+                .in_set(ControllerSystems::Drive)
+                .after(crate::directive_drive::drive_directives)
+                .before(crate::slot_use::drive_slot_uses)
+                .before(crate::lamp_round::drive_lamp_uses)
+                .before(crate::errand::start_errands)
+                .before(drive)
+                .before(NavSystems::Corridor),
+        );
+}
+
 /// Mover and walker setup for a dressed character's base record.
 struct Setup {
     params: MoverParams,
@@ -1090,11 +1115,16 @@ fn drive(
 /// executor's facing.
 #[allow(clippy::type_complexity)]
 fn apply_held_intent(
-    mut walkers: Query<(&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>), (Without<Dormant>, Without<Held>)>,
+    mut walkers: Query<
+        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>),
+        (Without<Dormant>, Without<Held>),
+    >,
 ) {
-    for (walker, mut intent, slot) in &mut walkers {
-        // A slot use walking round its furniture ([`crate::slot_use`]) has no corridor goal either.
-        if let Some(fb) = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or(walker.held_intent) {
+    for (walker, mut intent, slot, activity) in &mut walkers {
+        // A slot use walking round its furniture ([`crate::slot_use`]) and an activity's turn before a use
+        // ([`crate::activity`]) have no corridor goal either.
+        let own = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
+        if let Some(fb) = own.or(walker.held_intent) {
             intent.0 = fb;
         }
     }
@@ -1399,6 +1429,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     app.add_observer(crate::slot_use::release_on_remove);
     // AI31: errands over a held prop (fetch, carry, place or give).
     add_errands(app);
+    // ACT2: a `Custom` directive that names an activity.
+    add_activities(app);
     app.add_message::<crate::door_pass::WalkerDoorRefused>();
     app.add_observer(crate::door_pass::release_on_remove);
 }
@@ -2083,6 +2115,10 @@ mod schedule_edges_tests;
 #[cfg(test)]
 #[path = "ambient_tests.rs"]
 mod ambient_tests;
+
+#[cfg(test)]
+#[path = "activity_tests.rs"]
+mod activity_tests;
 
 #[cfg(test)]
 #[path = "lamp_round_tests.rs"]

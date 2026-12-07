@@ -351,6 +351,22 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`mw_walkers_bevy/src/npc_hold.rs`), the class's
   carry use on its hands; `LetGo { at }` puts it down there.
 
+### Activities (chains of uses as data)
+
+- **Record.** `sf.interact.activity` (`sf_interaction/src/activity.rs`): roles (a slot by tags, a prop by class near it) and steps (`in`,
+  `take`, `put_back`, `use`, `wait`, `repeat`). Built with the object uses into `ObjectUseData::activities()`
+  (`sf_interaction_bevy/src/object_use.rs:60`), reloaded and its issues logged with them. Shipped: `tavern.drink_and_sit`
+  (`mw_mods/data/records/activities.ron`).
+- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:600` `drive_activities`,
+  scheduled by `walkers.rs:488` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
+  (`find_roles`, `:782`), the runner's asks go through the slot use (`slot_use.rs:139` `ActivitySlot`), the held link (`HoldProp`,
+  `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs:459` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
+  errands wait (`DirectiveDrive::activity_owns`).
+- **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in). A directive above it, a reaction, tier 0 or a
+  despawn: let go and leave at once, chair left out; its directive stays and starts afresh later. Nothing held or claimed after any
+  (`activity_tests.rs`). Outcome: `ActivityOver` and a log line.
+- **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
+
 ## Bevy features used
 
 `Message`s for every hand-off, `SystemSet` chains on `FixedUpdate` (claims, focus, activation, doors, seats) and
@@ -361,11 +377,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 - `mw.rules.interaction.sit` (`mw_interaction/src/tunables.rs:19`, default on; Classic off): off indexes no
   furniture, flipping it live removes or re-inserts the resident furniture (`index.rs:134`).
-- Tunables `interact.claim.*`, `interact.queue.*`, `interact.focus.*`, `interact.door.*`
+- Tunables `interact.activity.*`, `interact.claim.*`, `interact.queue.*`, `interact.focus.*`, `interact.door.*`
   (`sf_interaction_bevy/src/lib.rs:188` `TUNABLES`) and `mw.interact.*` (measure, furniture) follow the
   console live.
 - Log lines: `interact: indexed N furniture placements in <worldspace> (x, y, z)`, `interact: N swing doors indexed ...`,
-  `seat: ...` per `SeatReport`, `interact: rest requested <placement>`.
+  `activity: <npc> <id> starts with ...`, `...: <ask>`, `...: <ask> failed: <why>`, `...: its directive is over | pre-empted (<by>), during <ask>`, `... is over: <outcome>`, `... does not start: <why>`, `seat: ...` per `SeatReport`, `interact: rest requested <placement>`.
 
 ## Known limits
 
@@ -379,5 +395,6 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 ## Specs
 
 [interaction](../../../superfargoth/docs/specs/interaction.md) (core, with carry, destruction, vehicles, world
-rules specs), [interaction-adapter](../../../bevyrrowind/docs/specs/interaction-adapter.md),
+rules specs), [interaction-activities](../../../superfargoth/docs/specs/interaction-activities.md),
+[interaction-adapter](../../../bevyrrowind/docs/specs/interaction-adapter.md),
 [world-reactions](../../../superfargoth/docs/specs/world-reactions.md).

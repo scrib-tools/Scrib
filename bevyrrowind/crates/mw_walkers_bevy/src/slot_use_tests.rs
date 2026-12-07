@@ -50,7 +50,7 @@ const OPEN_MIN: u64 = 8 * 60;
 const UNTIL_MIN: u64 = 9 * 60;
 /// The chairs: A 2 m east of the place, B 4 m west (A is everyone's first pick).
 const CHAIR_A: Vec3 = Vec3::new(2.0, 0.0, 0.0);
-const CHAIR_B: Vec3 = Vec3::new(-4.0, 0.0, 0.0);
+pub(super) const CHAIR_B: Vec3 = Vec3::new(-4.0, 0.0, 0.0);
 /// The chair's seat height and the loop clip its family and band name.
 const BAND: f32 = 0.48;
 pub(super) const LOOP: &str = "seat.chair.b48.loop";

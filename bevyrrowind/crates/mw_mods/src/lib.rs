@@ -86,7 +86,9 @@ pub const RUNTIME_FUNCTIONS_PATH: &str = "scripts/mw/functions.luau";
 /// `sf.ai.concern_feed`, `sf_ai`, `AI19c`) and the framework's drives the notice arbiter runs
 /// (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`), then Morrowind's answers over those concern rows
 /// (`MWR1a`, last so they override the framework's).
-pub const BASE_RECORDS: [(&str, &str); 10] = [
+pub const BASE_RECORDS: [(&str, &str); 11] = [
+    // Activities: chains of object uses an NPC runs (interaction-activities.md).
+    ("records/activities.ron", include_str!("../data/records/activities.ron")),
     ("records/calendar.ron", include_str!("../data/records/calendar.ron")),
     ("records/graphics_presets.ron", include_str!("../data/records/graphics_presets.ron")),
     ("records/interaction.ron", include_str!("../data/records/interaction.ron")),

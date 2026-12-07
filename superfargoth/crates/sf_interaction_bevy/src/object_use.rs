@@ -1,6 +1,6 @@
 //! Object use as data, shell (interaction-object-use.md "Runtime", OU1): [`ObjectUseData`] holds the
-//! validated [`ObjectUseTable`] (prop classes, uses, hand poses, hand frames) rebuilt from the record db at load
-//! and on every dev record reload; [`rebuild_object_use_data`] sends one [`ObjectUseChanged`] when a rebuild
+//! validated [`ObjectUseTable`] (prop classes, uses, hand poses, hand frames) and the [`ActivityTable`] over it (chains
+//! of uses, interaction-activities.md), rebuilt from the record db at load and on every dev record reload; [`rebuild_object_use_data`] sends one [`ObjectUseChanged`] when a rebuild
 //! changed anything. Running uses look their use up by id every tick, so an edited grip or `keep` rule applies
 //! on the next tick without restarting the use; a removed use is gone from the table (the runtime ends its runs
 //! with the use's `on_interrupt`).
@@ -30,6 +30,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_time::Time;
 use glam::{Quat, Vec3};
+use sf_interaction::activity::ActivityTable;
 use sf_interaction::data::{DataIssue, Vocabulary};
 use sf_interaction::object_use::{
     Bounds, CarryGates, GripHand, Hands, ObjectUse, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward, UseGrip,
@@ -44,7 +45,7 @@ use smallvec::SmallVec;
 
 use crate::InteractionSettings;
 
-/// A rebuild changed the object-use table.
+/// A rebuild changed the object uses or the activities.
 #[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ObjectUseChanged {
     /// [`ObjectUseData::generation`] after the rebuild.
@@ -52,24 +53,28 @@ pub struct ObjectUseChanged {
 }
 
 /// The validated object-use records (`sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose`,
-/// `sf.anim.hand_frame`).
+/// `sf.anim.hand_frame`) and the activities over them (`sf.interact.activity`).
 #[derive(Resource, Debug, Default)]
 pub struct ObjectUseData {
     table: Arc<ObjectUseTable>,
+    activities: Arc<ActivityTable>,
     issues: Vec<DataIssue>,
     generation: u64,
 }
 
 impl ObjectUseData {
-    /// Rebuilds from `db`, `vocab` validating the `users` tags. Returns whether the table changed (then the
+    /// Rebuilds from `db`, `vocab` validating the `users` tags. Returns whether a table changed (then the
     /// generation moves on). The issues are replaced either way.
     pub fn rebuild(&mut self, db: &RecordDb, vocab: &Vocabulary) -> bool {
-        let (table, issues) = ObjectUseTable::from_db(db, vocab);
+        let (table, mut issues) = ObjectUseTable::from_db(db, vocab);
+        let (activities, more) = ActivityTable::from_db(db, &table);
+        issues.extend(more);
         self.issues = issues;
-        if *self.table == table {
+        if *self.table == table && *self.activities == activities {
             return false;
         }
         self.table = Arc::new(table);
+        self.activities = Arc::new(activities);
         self.generation += 1;
         true
     }
@@ -78,6 +83,12 @@ impl ObjectUseData {
     #[must_use]
     pub fn table(&self) -> &Arc<ObjectUseTable> {
         &self.table
+    }
+
+    /// The activities; a running one keeps the record it started with.
+    #[must_use]
+    pub fn activities(&self) -> &Arc<ActivityTable> {
+        &self.activities
     }
 
     /// A use by id (`cup.drink`).

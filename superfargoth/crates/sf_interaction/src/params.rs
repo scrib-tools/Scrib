@@ -178,6 +178,11 @@ pub struct InteractParams {
     pub use_stand_within_m: f32,
     /// ... and within this of its yaw, degrees (range 1-45, "Stand pose").
     pub use_stand_turn_deg: f32,
+    /// An activity's ask with no progress for this long ends the activity, s (range 1-600, interaction-activities.md
+    /// "Ending").
+    pub activity_step_timeout_s: f32,
+    /// How far from the actor an activity's slot may be, m (range 1-100; an activity's directive names no place).
+    pub activity_find_m: f32,
     /// Fixed simulation rate leases count in, ticks per second.
     pub tick_hz: f32,
 }
@@ -343,6 +348,10 @@ impl Default for InteractParams {
             use_stand_within_m: 0.05,
             // tunables: const (bound from interact.use.stand_turn_deg in sf_interaction_bevy (stand pose); Guess)
             use_stand_turn_deg: 10.0,
+            // tunables: const (bound from interact.activity.step_timeout_s in sf_interaction_bevy; Guess)
+            activity_step_timeout_s: 30.0,
+            // tunables: const (bound from interact.activity.find_m in sf_interaction_bevy; Guess)
+            activity_find_m: 8.0,
             // tunables: const (bound from the app's fixed timestep in sf_interaction_bevy; net.md 60 Hz tick)
             tick_hz: 60.0,
         }

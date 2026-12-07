@@ -118,8 +118,10 @@ Every row ends with no claim, no held prop and no `Occupied`. That is the runner
 | Sitter follows the chair | `slot_use.rs` `SlotGoal::Hold` pins `pose.frame` | a `Lead` may run in `Hold`; pin at the piece's live frame; the frame is re-read when it rests |
 | Measured slide | `PropMotion::Slide { axis, distance }`, `track_offset` | `StartUse` carries the travel; default the data's |
 | Seated hand use | `pick_up` / `put_down` are `layer: full`, the seat's own montage slot; `npc_hold` aligns the feet | seated variants on `UPPER`; no align while `has_body()` |
-| Hand claims | `Op::HandClaim` built, no host | the activity host asks and releases |
-| Directive | `DirectiveKind::Custom(RecordId)` exists | the host serves it when the record is an activity; no new saved kind |
+| Hand claims | `Op::HandClaim` built, no host | the activity host asks and releases (ACT5) |
+| Directive | **done (ACT2)**, `mw_walkers_bevy/src/activity.rs` | serves `Custom(id)` when the record is an activity; no new saved kind. The directive's end is the normal end; a pre-empted one stays on the stack and starts afresh; no role filled cancels it |
+| Roles claimed at the start | the claim table gives a body one slot, when it goes there | **done (ACT2)**: `in` claims the slot; until then roles are reserved among activities only. `Custom` has no place: the slot is sought around the actor, `interact.activity.find_m` (Guess 8 m) |
+| `take` and `put_back` in a slot, uses of the slot, undos | no path yet | refused with the reason until ACT4 / ACT5; a prop still held in a slot when the activity ends is dropped, not put back |
 | Generic | `slot_use`, `npc_hold`, `held_host`, `lead_in` are in the game crate | the runner and the record are framework (`sf_interaction`); the hosts move with the one-path slice, not here |
 
 ## Tunables
@@ -132,7 +134,7 @@ Every row ends with no claim, no held prop and no `Occupied`. That is the runner
 | Row | What | Check |
 |---|---|---|
 | ACT1 | **done 2026-12-07** (`sf_interaction/src/activity.rs`). The record, its validation and the runner (Bevy-free): steps, undo stack, ends | exact: the drinker's order; an end at every step leaves nothing held or claimed |
-| ACT2 | Walker host under `Custom`; the standing tankard round and the chair become a record; the lab's Rust round is deleted | `level-object-use` runs the record; **the real scene is run and its log read before anyone is asked to look** |
+| ACT2 | **built 2026-12-07, live run left.** Walker host under `Custom`; the standing tankard round and the chair are the record `tavern.drink_and_sit`; the lab's Rust round is deleted | `level-object-use` runs the record; **the real scene is run and its log read before anyone is asked to look** |
 | ACT3 | `Occupied` replaces the special cases | greeting, gaze and wander tests read it |
 | ACT4 | Chair scoot: live frame, measured slide, undo by what was done | headless on the real chair and table; then the live scene |
 | ACT5 | Seated take, drink, put back: variants, reach, hand claims, clips (raw takes to the owner before wiring) | live scene; owner check |

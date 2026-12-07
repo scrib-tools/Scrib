@@ -429,7 +429,7 @@ fn set_any_way(pending: Option<&PendingHeldUse>, taken: Option<&TakenFrom>) -> b
     pending.is_some_and(|p| p.1.is_some()) || taken.is_none()
 }
 
-/// The feet a walker walks to before held use `used` reaches `body` at pose `at` (a resting prop, a put-down's
+/// The feet (and the yaw there) a walker walks to before held use `used` reaches `body` at pose `at` (a resting prop, a put-down's
 /// destination; module docs, "Stand pose"): `use_run::stand_for` toward the grip of the use's carrying hand, with that
 /// arm of the skeleton's rest pose ([`use_target`], the link's own target), swept clear as the link's [`stand`]
 /// sweeps it ([`swept`], from at most `interact.use.stand_max_m` back along the approach: the stretch the link sweeps
@@ -438,18 +438,28 @@ fn set_any_way(pending: Option<&PendingHeldUse>, taken: Option<&TakenFrom>) -> b
 /// stand pose, as a floor-level prop with no crouch, BG-247): walk to the target itself, as before the reach.
 #[must_use]
 #[allow(clippy::too_many_arguments)] // the prop, its use, the walker and the limits
-pub(crate) fn stand_feet(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, (mover, arms, right_handed): Reacher, p: &InteractParams, clip: Option<ClipReach>) -> Option<bevy_math::Vec3> {
+pub(crate) fn stand_feet(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, (mover, arms, right_handed): Reacher, p: &InteractParams, clip: Option<ClipReach>) -> Option<(bevy_math::Vec3, f32)> {
     let (side, target) = use_target(w, body, at, table, used, right_handed)?;
     let r = reach_of(arms?[side]?, mover.body_scale, p.use_trunk_reach_m);
-    if let Some((feet, _)) = clip.and_then(|c| c.stand(w, body, at, table, used, side, mover, &r, p, true)) {
-        return Some(feet);
+    if let Some(stand) = clip.and_then(|c| c.stand(w, body, at, table, used, side, mover, &r, p, true)) {
+        return Some(stand);
     }
     let now = mover.loco.position.to_f64().as_vec3();
     let (want, yaw) = stand_for(target, now, &r, p.use_stand_share);
     let back = (want - now).with_y(0.0);
     let from = want.with_y(now.y) - back.normalize_or_zero() * back.length().min(p.use_stand_max_m);
     let feet = swept(w, sf_coords::WorldPos::ORIGIN.offset(from), want, &mover.params, body);
-    (r.shoulder_at(feet, yaw).distance(target) <= r.reach(p.use_stand_share) + 1e-3).then_some(feet)
+    (r.shoulder_at(feet, yaw).distance(target) <= r.reach(p.use_stand_share) + 1e-3).then_some((feet, yaw))
+}
+
+/// Where the walker `mover`, drawn by `animator`, walks to run `used` on `body` at pose `at`: the use's clip, else the
+/// body's own arm, decides ([`stand_feet`]). `any_way`: the prop may be set down turned.
+#[must_use]
+#[allow(clippy::too_many_arguments)] // the prop, its use, the walker and the limits
+pub fn walk_stand(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, (mover, animator, right_handed): (&Mover, &sf_anim_bevy::Animator, bool), rest: &mut RestArms, p: &InteractParams, any_way: bool) -> Option<(bevy_math::Vec3, f32)> {
+    let arms = rest.of(animator);
+    let clip = ClipReach::of(rest, animator, table, used, right_handed, mover.body_scale, any_way);
+    stand_feet(w, body, at, table, used, (mover, Some(arms), right_handed), p, clip)
 }
 
 /// The use `name` of `class` when the body drawn by `animator` has a clip for it (the one pick-up and put-down

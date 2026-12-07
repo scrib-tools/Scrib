@@ -51,8 +51,8 @@ use crate::directive_drive::DirectiveDrive;
 const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
 /// Chair A (placement 1) 2 m east of the place, as the slot-use harness puts it.
 const CHAIR_A: Vec3 = Vec3::new(2.0, 0.0, 0.0);
-const PULL: &str = "use.pull_out.chair";
-const PUSH: &str = "use.push_in.chair";
+pub(super) const PULL: &str = "use.pull_out.chair";
+pub(super) const PUSH: &str = "use.push_in.chair";
 const OPEN_MIN: u64 = 8 * 60;
 const UNTIL_MIN: u64 = 9 * 60;
 
@@ -78,7 +78,7 @@ impl CompileSource for Clips {
 }
 
 /// A walk under the full-body montage slot; slot clips: the seat loop and `uses`.
-fn asset(uses: &[&str]) -> Arc<AnimAsset> {
+pub(super) fn asset(uses: &[&str]) -> Arc<AnimAsset> {
     asset_marked(uses, true)
 }
 
@@ -125,7 +125,7 @@ fn chair_pose() -> WorldTransform {
 }
 
 /// The harness with physics and the pack's object uses; chair A listed as a movable `chair` with its body.
-fn setup() -> (App, BodyId) {
+pub(super) fn setup() -> (App, BodyId) {
     let mut app = chairs_app(&chair(), |app| {
         if !app.is_plugin_added::<TunablesPlugin>() {
             app.add_plugins(TunablesPlugin);
@@ -185,7 +185,7 @@ fn spawn_user_with(app: &mut App, animator: impl Bundle) -> Entity {
     e
 }
 
-fn chair_at(app: &App, body: BodyId) -> WorldTransform {
+pub(super) fn chair_at(app: &App, body: BodyId) -> WorldTransform {
     app.world().resource::<Physics>().world(&nav_ws()).and_then(|w| w.pose(body)).expect("chair body")
 }
 

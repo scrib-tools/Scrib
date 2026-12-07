@@ -1,15 +1,17 @@
 //! `OU5`: the object-use lab's kit, round and reachability (CONTRIBUTING "A check is proven reachable first"), what the
 //! owner's IN-OU check asks:
 //! - the kit loads, its rows are the lab's actions on Alt+5 and Alt+6 (free in the game's bindings), each press answers;
-//! - the round: the driver's steps in order over a scripted run, its timings the lab's tunables (an override changes it);
-//! - over the real install, the base mod's `object_use.ron` and the last bake: the cup binds to `cup`, its four uses
-//!   play clips of the humanoid graph with the marks they need (`attach`, the put-down's `release`), the table top is
+//! - the lab pushes the activity once, again when it is over, and its toasts name each ask;
+//! - over the real install, the base mod's `object_use.ron` and `activities.ron` and the last bake: the activity
+//!   validates, the cup fills its prop role near the chair, its uses play clips of the humanoid graph with the marks they need (`attach`, the put-down's `release`), the table top is
 //!   at the clips' 0.80 m, the cup stands on it; the chair is a `chair` that leads in through `chair.pull_out` from its
 //!   stand spot, its seat faces the table, it stands on the floor;
-//! - on the level's own navmesh: the NPC's walks (approach, cup spot, the chair's stand spot and back) are walkable.
+//! - on the level's own navmesh: the NPC's walks (to the cup from its spawn and from the chair, to the chair) are
+//!   walkable, and from each the NPC finds where to stand for the pick-up.
 //!
 //! The uses on a drawn body (the cup on the hand grip through pick-up, carry, drink and put-down; the chair pulled out,
 //! sat on, pushed back in on the baked clips) are `mw_walkers_bevy`'s tests on the game's schedule:
+//! `activity_tests::the_shipped_round_runs_every_step_and_puts_everything_back`,
 //! `held_real_tests::an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips` and
 //! `lead_in_tests::on_the_baked_clips_an_npc_pulls_out_sits_stands_and_pushes_in`.
 
@@ -18,18 +20,21 @@ use mw_interaction_bevy::data::rebuild;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::sf_interaction::data::{ObjectFacts, register_kinds};
 use sf_interaction_bevy::sf_interaction::Frame;
-use sf_interaction_bevy::{InteractionData, InteractionDataChanged, ObjectUseData};
+use sf_interaction_bevy::sf_interaction::activity::{Activity, Role, Step};
+use sf_interaction_bevy::{CARRY_USE, InteractionData, InteractionDataChanged, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE};
+use sf_level::Level;
 use sf_nav::{Goal, NavBackend, PathQuery, PathStatus, QueryFilter};
 use sf_nav_recast::{RecastBackend, RecastConfig};
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_scenekit_bevy::{ActiveKit, ScenekitPlugin, press};
 use sf_tunables_bevy::TunablesPlugin;
-use sf_tunables_bevy::sf_tunables::Value;
-use sf_world::WorldspaceId;
+use sf_world::{Location, WorldspaceId};
+use sf_coords::WorldPos;
 
 use super::*;
 
 const OBJECT_USE: &str = include_str!("../../../mw_mods/data/records/object_use.ron");
+const ACTIVITIES: &str = include_str!("../../../mw_mods/data/records/activities.ron");
 /// The stock third-person skeleton the humanoid graph is baked on.
 const SKELETON: &str = "meshes/base_anim.nif";
 
@@ -58,7 +63,7 @@ fn the_object_use_lab_kit_answers_each_press() {
     let kit = crate::level::kit::find(LEVEL).expect("parses").expect("the lab has a kit");
     app.insert_resource(ActiveKit { scene: "level-object-use".into(), kit });
     app.add_plugins(ScenekitPlugin);
-    add(&mut app, &level(), None);
+    add(&mut app, None);
     app.update();
     let kit = app.world().resource::<ActiveKit>().kit.clone();
     let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
@@ -72,84 +77,88 @@ fn the_object_use_lab_kit_answers_each_press() {
     assert_eq!(press(app.world_mut(), "reload", None), Ok("object_use.ron: not loaded".to_owned()));
 }
 
-/// One scripted round: every step in order with its ask, then the round again; a step that never ends starts over.
+/// The lab gives the NPC the activity once the cup was seen, not twice, and again once it is over.
 #[test]
-fn the_round_runs_every_step_in_order_and_starts_over() {
-    let pace = Pace::default();
-    let mut s = Seen { chair_free: true, ..Seen::default() };
-    let mut step = Step::Start;
-    let mut asks = Vec::new();
-    let mut go = |step: &mut Step, t: f32, s: &Seen| {
-        if let Some((to, ask)) = next(*step, t, s, &pace) {
-            *step = to;
-            asks.extend(ask);
-        }
+fn the_lab_starts_a_round_once_and_again_when_it_is_over() {
+    use sf_ai::DirectiveStack;
+    let key = ActorKey(5);
+    let mut world = World::new();
+    world.init_resource::<AiDirectives>();
+    world.resource_mut::<AiDirectives>().insert(DirectiveStack::new(key, GameTime::default()));
+    world.insert_resource(ObjectUseLab::default());
+    let npc = world.spawn_empty().id();
+    world.spawn(ItemBase { base: sf_world::RecordRef::new("MISC", CUP), model: None });
+    let rounds = |world: &World| {
+        let stack = world.resource::<AiDirectives>().get(key).unwrap();
+        stack.iter().filter(|d| d.spec.kind == DirectiveKind::Custom(RecordId::new(ACTIVITY))).count()
     };
-    go(&mut step, 0.0, &s);
-    s.walk_done = true;
-    go(&mut step, 0.0, &s);
-    go(&mut step, 0.0, &s);
-    assert_eq!(step, Step::PickUp);
-    s.running = Some(PICK_UP.into());
-    s.holds = true;
-    go(&mut step, 1.0, &s);
-    assert_eq!(step, Step::PickUp, "the pick-up runs");
-    s.running = Some(CARRY.into());
-    go(&mut step, 0.0, &s);
-    go(&mut step, pace.carry_s * 0.5, &s);
-    assert_eq!(step, Step::Carry, "carries {} s first", pace.carry_s);
-    go(&mut step, pace.carry_s, &s);
-    go(&mut step, 0.1, &s);
-    assert_eq!(step, Step::Drink, "the carry is still running: the drink has not started");
-    s.running = Some(DRINK.into());
-    go(&mut step, 0.0, &s);
-    s.running = Some(CARRY.into());
-    go(&mut step, 0.0, &s);
-    go(&mut step, pace.carry_s, &s);
-    assert_eq!(step, Step::PutDown);
-    s.running = Some(PUT_DOWN.into());
-    go(&mut step, 0.5, &s);
-    s.running = None;
-    s.holds = false;
-    go(&mut step, 0.0, &s);
-    go(&mut step, pace.settle_s, &s);
-    assert_eq!(step, Step::Sit);
-    s.chair_free = false;
-    s.seated = true;
-    go(&mut step, 3.0, &s);
-    go(&mut step, pace.sit_s, &s);
-    assert_eq!(step, Step::Leave);
-    s.seated = false;
-    go(&mut step, 1.0, &s);
-    assert_eq!(step, Step::Leave, "waits for the push-in");
-    s.chair_free = true;
-    go(&mut step, 0.0, &s);
-    assert_eq!(step, Step::Start);
-    assert_eq!(
-        asks,
-        [Ask::GoTo(APPROACH), Ask::GoTo(SPOT), Ask::Hold, Ask::Use(DRINK), Ask::Use(PUT_DOWN), Ask::Sit, Ask::Stand]
-    );
-    // Stuck: a walk that never ends starts over after the timeout.
-    let stuck = Seen::default();
-    assert_eq!(next(Step::ToSpot, pace.step_timeout_s - 0.1, &stuck, &pace), None);
-    assert_eq!(next(Step::ToSpot, pace.step_timeout_s + 0.1, &stuck, &pace), Some((Step::Start, Some(Ask::Restart))));
+    next_round(&mut world, npc, key);
+    assert_eq!(rounds(&world), 0, "the cup has not streamed in");
+    world.resource_mut::<ObjectUseLab>().cup_rest = Some(WorldTransform::IDENTITY);
+    next_round(&mut world, npc, key);
+    next_round(&mut world, npc, key);
+    assert_eq!(rounds(&world), 1);
+    let first = world.resource::<ObjectUseLab>().round.expect("a round");
+    cancel(&mut world, key, first);
+    assert_eq!(rounds(&world), 0);
+    next_round(&mut world, npc, key);
+    assert_eq!(rounds(&world), 1);
+    assert_ne!(world.resource::<ObjectUseLab>().round, Some(first));
 }
 
-/// The round's timings are the lab's tunables, registered by its `add`: an override of the carry time moves the drink.
+/// The toasts over a round's asks, each change once.
 #[test]
-fn an_override_of_the_carry_time_changes_when_the_npc_drinks() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TunablesPlugin));
-    add(&mut app, &level(), None);
-    let seen = Seen { running: Some(CARRY.into()), holds: true, ..Seen::default() };
-    let t = CARRY_S.default_value() + 0.5;
-    assert!(next(Step::Carry, t, &seen, &Pace::read(app.world())).is_some(), "drinks after the default carry");
-    {
-        let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
-        let id = tunables.0.id_of(&CARRY_S).expect("registered").untyped();
-        tunables.0.set(id, Value::Float(f64::from(t) + 1.0)).expect("in range");
+fn the_toasts_name_what_the_npc_does() {
+    let mut lab = ObjectUseLab::default();
+    let use_drink = Ask::Use { role: 0, name: "drink".into() };
+    let mut said = Vec::new();
+    for (ask, busy, seated) in [
+        (&Ask::Take(0), false, false),
+        (&Ask::Take(0), true, false),
+        (&Ask::Take(0), true, false),
+        (&Ask::Wait, true, false),
+        (&use_drink, true, false),
+        (&Ask::Wait, true, false),
+        (&Ask::PutBack(0), true, false),
+        (&Ask::Enter(1), false, false),
+        (&Ask::Wait, false, true),
+        (&Ask::Leave(1), false, true),
+    ] {
+        let before = lab.said.clone();
+        say(&mut lab, None, 0.0, words(ask, busy, seated));
+        if lab.said != before {
+            said.push(lab.said.clone());
+        }
     }
-    assert_eq!(next(Step::Carry, t, &seen, &Pace::read(app.world())), None, "carries longer after the override");
+    let want = ["walks to the table", "picks up the cup", "carries the cup", "drinks", "carries the cup", "puts the cup down", "pulls the chair out and sits", "sits", "stands up and pushes the chair in"];
+    assert_eq!(said, want);
+}
+
+/// The activity's uses of the prop in role `role`, in its steps' order.
+fn uses_of(steps: &[Step], role: usize, out: &mut Vec<String>) {
+    for step in steps {
+        match step {
+            Step::Take(r) if *r == role => out.extend([PICK_UP_USE.to_owned(), CARRY_USE.to_owned()]),
+            Step::PutBack(r) if *r == role => out.push(PUT_DOWN_USE.to_owned()),
+            Step::Use { role: r, name } if *r == role => out.push(name.clone()),
+            Step::In { steps, .. } | Step::Repeat { steps, .. } => uses_of(steps, role, out),
+            _ => {}
+        }
+    }
+}
+
+/// The base mod's object uses and activities over `db`, as the game loads them.
+fn object_uses(db: &mut RecordDb) -> App {
+    register_kinds(db).expect("kinds");
+    for (name, text) in [("mw-object-use", OBJECT_USE), ("mw-activities", ACTIVITIES)] {
+        let src = db.add_source(name, &[]);
+        assert!(apply_record_file(db, src, text, RecordFormat::Ron).unwrap().errors.is_empty(), "{name}");
+    }
+    let mut app = App::new();
+    app.add_message::<InteractionDataChanged>().add_message::<ObjectUseChanged>();
+    app.insert_resource(PackVocabulary(mw_interaction::data::vocabulary()));
+    rebuild(app.world_mut(), db);
+    app
 }
 
 /// The real install's records and the last bake (skips without either; run `bevyrrowind bake`).
@@ -173,13 +182,7 @@ fn real() -> Option<(RecordDb, sf_bake::Store, sf_bake::Manifest)> {
 fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content() {
     let level = level();
     let Some((mut db, store, manifest)) = real() else { return };
-    register_kinds(&mut db).expect("kinds");
-    let src = db.add_source("mw-object-use", &[]);
-    assert!(apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).unwrap().errors.is_empty());
-    let mut app = App::new();
-    app.add_message::<InteractionDataChanged>().add_message::<ObjectUseChanged>();
-    app.insert_resource(PackVocabulary(mw_interaction::data::vocabulary()));
-    rebuild(app.world_mut(), &db);
+    let app = object_uses(&mut db);
     let (defs, uses) = (app.world().resource::<InteractionData>(), app.world().resource::<ObjectUseData>());
     let class_of = |id: &str, kind: &str| defs.prop_class(&ObjectFacts { record: RecordId::new(id), model: None, class: TagId::of(kind) }).cloned();
 
@@ -187,8 +190,19 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     let cup = placed(&level, "cup");
     assert!(cup.id.eq_ignore_ascii_case(CUP));
     assert!(db.get::<tes3::esp::MiscItem>(&RecordId::new(&cup.id)).is_some(), "the cup is a loose item record");
-    let class = uses.table().get(&RecordId::new(PICK_UP)).expect("the pick-up").class.clone();
-    assert_eq!(class_of(&cup.id, "misc"), Some(class));
+    let class = class_of(&cup.id, "misc").expect("the cup is a prop class's");
+    // The activity validates against the shipped uses, and the cup fills its prop role.
+    assert!(uses.issues().is_empty(), "{:?}", uses.issues());
+    let activity: &Activity = uses.activities().get(&RecordId::new(ACTIVITY)).expect("the lab's activity is shipped");
+    let (role, within_m) = activity
+        .roles
+        .iter()
+        .enumerate()
+        .find_map(|(i, (_, r))| match r {
+            Role::Prop { any, within_m, .. } if any.contains(&class) => Some((i, *within_m)),
+            _ => None,
+        })
+        .expect("a prop role the cup's class fills");
     // BG-218: no breakable class, so a drop (the put-down lets go above the floor, BG-215) never breaks it.
     assert_eq!(mw_interaction::breakable::class_of(mw_interaction::breakable::Source::Misc, &cup.id, ""), None, "the lab's cup can't break");
     let table = level.objects.iter().find(|o| o.name.as_deref() == Some("table")).expect("the table");
@@ -205,8 +219,12 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
         let clip = anim.graph.slot_clip(&u.clips.0).unwrap_or_else(|| panic!("{use_id}: no clip {} on the humanoid graph", u.clips.0));
         anim.clips[usize::from(clip)].events.iter().map(|e| e.name.clone()).collect()
     };
-    for (use_id, need) in [(PICK_UP, "attach"), (CARRY, "attach"), (DRINK, "attach"), (PUT_DOWN, "release"), ("chair.pull_out", "release"), ("chair.push_in", "release")] {
-        let m = marks(use_id);
+    let mut names = Vec::new();
+    uses_of(&activity.steps, role, &mut names);
+    assert!(names.len() > 3, "the round takes the cup, uses it and puts it back: {names:?}");
+    let of_cup = names.iter().map(|n| (uses.table().use_of(&class, n).unwrap_or_else(|| panic!("{class} has no {n}")).id.as_str().to_owned(), if n == PUT_DOWN_USE { "release" } else { "attach" }));
+    for (use_id, need) in of_cup.chain([("chair.pull_out".to_owned(), "release"), ("chair.push_in".to_owned(), "release")]) {
+        let m = marks(&use_id);
         println!("{use_id}: marks {m:?}");
         assert!(m.iter().any(|n| n == need), "{use_id}'s clip has its `{need}` mark (re-bake?)");
     }
@@ -222,6 +240,9 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     let turn = Quat::from_rotation_y(chair.yaw.to_radians());
     let seat = Frame { translation: chair.at + turn * slot.local.translation, rotation: turn * slot.local.rotation };
     let front = seat.rotation * Vec3::Z;
+    let cup_off = seat.translation.distance(cup.at);
+    println!("the cup is {cup_off:.2} m from the seat (the role's {within_m} m)");
+    assert!(cup_off < within_m, "the cup is near the seat for the activity: {cup_off} m");
     // Half a metre ahead of the seat is over the table: the sitter faces it.
     let ahead = seat.translation + front * 0.5 - table.at;
     println!("chair seat at {}, front {front}", seat.translation);
@@ -244,35 +265,40 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     assert!((stand.with_y(0.0) - (chair.at.with_y(0.0) + Vec3::new(0.0, 0.0, STAND_BEHIND_M))).length() < 0.05, "the stand spot the navmesh test walks to");
 }
 
-/// The NPC's walks on the level's own navmesh: its spawn to the cup's spot through the approach, from there to the
-/// chair's stand spot (behind the backrest) and back to the approach.
-#[test]
-fn the_lab_npc_walks_are_on_the_level_navmesh() {
-    let level = level();
+/// Where the NPC stands behind the chair to pull it out (its position is the chair test's; the seat sits over the chair's
+/// origin within a few cm, so the spot is taken behind the chair's origin along +Z, away from the table).
+fn behind_chair(level: &Level) -> Vec3 {
+    placed(level, "chair").at.with_y(0.0) + Vec3::new(0.0, 0.0, STAND_BEHIND_M)
+}
+
+fn npc_spawn(level: &Level) -> Vec3 {
+    spawn(level, level.actors.first().map(|a| a.spawn.as_str()).expect("the NPC"))
+}
+
+/// Each walk is whole on the level's own navmesh and ends on its goal.
+fn assert_walks(level: &Level, walks: &[(&str, Vec3, Vec3)]) {
     let ws = crate::level::worldspace(&level.name);
     let dir = tempfile::tempdir().unwrap();
-    let nav = crate::level::nav::build(&level, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
+    let nav = crate::level::nav::build(level, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
     let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).unwrap();
     assert_eq!(crate::level::nav::insert(&mut backend, &nav), 0);
     let at = |v: Vec3| Location::new(ws.clone(), WorldPos::from_f64(v.as_dvec3()));
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
-    let path = |from: Vec3, to: Vec3| {
-        let p = backend.find_path_now(PathQuery::new(mw_bake::nav::HUMANOID, at(from), Goal::Point(at(to)), filter.clone())).expect("a path query");
-        let end = p.waypoints.last().expect("waypoints").pos.to_f64().as_vec3();
-        (p.status, (end - to).with_y(0.0).length())
-    };
-    let npc = spawn(&level, level.actors.first().map(|a| a.spawn.as_str()).expect("the NPC"));
-    let (approach, spot) = (spawn(&level, APPROACH), spawn(&level, SPOT));
-    // The chair's stand spot behind its seat (its position is the chair test's; the seat sits over the
-    // chair's origin within a few cm, so the spot is taken behind the chair's origin along +Z, away from the table).
-    let chair = placed(&level, "chair").at.with_y(0.0);
-    let stand = chair + Vec3::new(0.0, 0.0, STAND_BEHIND_M);
-    for (name, from, to) in [("spawn -> approach", npc, approach), ("approach -> cup spot", approach, spot), ("cup spot -> chair's stand spot", spot, stand), ("stand spot -> approach", stand, approach)] {
-        let (status, off) = path(from, to);
-        println!("{name}: {status:?}, ends {off:.2} m from the goal");
-        assert_eq!(status, PathStatus::Complete, "{name}");
+    for (name, from, to) in walks {
+        let p = backend.find_path_now(PathQuery::new(mw_bake::nav::HUMANOID, at(*from), Goal::Point(at(*to)), filter.clone())).expect("a path query");
+        let off = (p.waypoints.last().expect("waypoints").pos.to_f64().as_vec3() - *to).with_y(0.0).length();
+        println!("{name}: {:?}, ends {off:.2} m from the goal", p.status);
+        assert_eq!(p.status, PathStatus::Complete, "{name}");
         assert!(off < 0.2, "{name} ends on its goal: {off} m");
     }
+}
+
+/// The NPC's walk to the chair on the level's own navmesh, from its spawn and back.
+#[test]
+fn the_lab_npc_walks_are_on_the_level_navmesh() {
+    let level = level();
+    let (npc, chair) = (npc_spawn(&level), behind_chair(&level));
+    assert_walks(&level, &[("spawn -> behind the chair", npc, chair), ("behind the chair -> spawn", chair, npc)]);
 }
 
 /// BG-212: the chair stands on the floor (its model's lowest visible point at the ground, within 2 cm).
@@ -394,31 +420,45 @@ fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
     }
 }
 
-/// Reach and place ("Stand pose", owner 2026-12-07): the NPC arriving at the lab's cup spot can reach the cup on the
-/// table, so its pick-up starts (aligning first if needed) and is not refused, and the put-down back on the same spot
-/// too. Over the real install, the last bake's humanoid arm (rest pose, body scale 1), the level's table and cup and
-/// the walkers' capsule; the framework's own stand rule (`mw_walkers_bevy::npc_hold::stand`).
+/// The activity walks the NPC to where the pick-up's clip has it stand (`npc_hold::walk_stand`), with no spawn of the level's
+/// in between: from its spawn (the first round) and from behind the chair (every later one) there is such a place beside the
+/// table and the pushed-in chair, on the navmesh, and the put-down back on the same spot has one from there too. Over the
+/// real install and the last bake: the cup's own body, the table, the chair as a box, the walkers' capsule.
 #[test]
-fn the_lab_npc_can_reach_the_cup_from_its_spot() {
-    use mw_walkers_bevy::npc_hold::{Stand, stand};
+fn the_lab_npc_finds_where_to_stand_for_the_cup_from_every_round() {
+    use mw_walkers_bevy::held_host::RestArms;
+    use mw_walkers_bevy::npc_hold::walk_stand;
+    use sf_controller_bevy::Mover;
     use sf_interaction_bevy::sf_interaction::InteractParams;
+    use sf_physics::{BodyDesc, Layer, ShapeRef};
     let level = level();
-    let Some((physics, ws, body, pose, _)) = cup_on_table() else { return };
-    let Some((_, store, manifest)) = real() else { return };
+    let Some((mut physics, ws, body, pose, _)) = cup_on_table() else { return };
+    let Some((mut db, store, manifest)) = real() else { return };
+    let chair = placed(&level, "chair").at.with_y(0.5);
+    let chair_pose = WorldTransform { pos: WorldPos::from_f64(chair.as_dvec3()), ..WorldTransform::IDENTITY };
+    physics.insert(&ws, &BodyDesc::fixed(chair_pose, ShapeRef::Box(Vec3::new(0.25, 0.5, 0.25)), Layer::STATIC));
+    physics.world_mut(&ws).expect("the lab's world").refresh_queries();
+    let app = object_uses(&mut db);
+    let table = app.world().resource::<ObjectUseData>().table();
+    let facts = ObjectFacts { record: RecordId::new(CUP), model: None, class: TagId::of("misc") };
+    let class = app.world().resource::<InteractionData>().prop_class(&facts).expect("the cup's class").clone();
     let library = mw_bake::anim::AnimLibrary::new(store, manifest);
     let a = library.load(SKELETON, mw_graphs::Template::Humanoid.path()).expect("the humanoid graph is baked");
     let animator = sf_anim_bevy::Animator::new(std::sync::Arc::new(sf_anim_bevy::AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an asset")));
-    let p = InteractParams::default();
-    let reach = mw_walkers_bevy::held_host::reach_body(&animator, true, Vec3::ONE, p.use_trunk_reach_m).expect("the right arm");
     let w = physics.world(&ws).expect("the lab's world");
-    let (lo, hi) = w.local_bounds(body).expect("the cup's bounds");
-    let target = pose.pos.offset(pose.rotation * ((lo + hi) / 2.0)).to_f64().as_vec3();
-    let feet = WorldPos::from_f64(spawn(&level, SPOT).as_dvec3());
-    let yaw = {
-        let d = (target - feet.to_f64().as_vec3()).with_y(0.0);
-        d.x.atan2(d.z)
+    let (mut rest, p) = (RestArms::default(), InteractParams::default());
+    let mut stand = |from: Vec3, name: &str| {
+        let mover = Mover::new(WorldPos::from_f64(from.as_dvec3()), 0.0, sf_controller::MoverParams::default(), WorldPos::ORIGIN);
+        let used = table.use_of(&class, name).expect("the cup's use");
+        let at = walk_stand(w, body, &pose, table, used, (&mover, &animator, true), &mut rest, &p, false);
+        println!("{name} from {from}: stands at {at:?}");
+        at.unwrap_or_else(|| panic!("{name}: nowhere to stand from {from}")).0
     };
-    let result = stand(w, feet, yaw, &sf_controller::MoverParams::default(), &reach, target, body, &p);
-    println!("lab cup from {SPOT}: {result:?} (reach {reach:?})");
-    assert!(!matches!(result, Stand::Out(_)), "the NPC reaches the lab cup from its spot: {result:?}");
+    let (spawn, behind) = (npc_spawn(&level), behind_chair(&level));
+    let (first, later) = (stand(spawn, PICK_UP_USE), stand(behind, PICK_UP_USE));
+    for feet in [first, later] {
+        let back = stand(feet, PUT_DOWN_USE).distance(feet);
+        assert!(back <= p.use_stand_max_m, "the put-down starts {back} m from where the cup was taken: no walk");
+    }
+    assert_walks(&level, &[("spawn -> cup", spawn, first), ("behind the chair -> cup", behind, later), ("cup -> behind the chair", first, behind)]);
 }

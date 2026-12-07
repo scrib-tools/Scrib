@@ -157,7 +157,7 @@ pub(crate) fn vocabulary(world: &World) -> Vocabulary {
 /// Rebuilds the interaction data from `db` over the [`PackVocabulary`] and logs the skipped entries
 /// when it changed. Returns whether it changed (then `InteractionDataChanged` is sent).
 ///
-/// The object-use table (`sf.interact.use` and its kinds, OU1) is rebuilt from the same db each time, over the
+/// The object-use table (`sf.interact.use` and its kinds, OU1) and the activities over it (`sf.interact.activity`) are rebuilt from the same db each time, over the
 /// same vocabulary, and logs its own skipped rows when it changed (`ObjectUseChanged`).
 pub fn rebuild(world: &mut World, db: &RecordDb) -> bool {
     let base = world.get_resource::<PackVocabulary>().map(|v| v.0.clone()).unwrap_or_default();
@@ -173,11 +173,12 @@ pub fn rebuild(world: &mut World, db: &RecordDb) -> bool {
         log_issues(data.issues());
         let t = data.table();
         info!(
-            "interact: object use: {} prop classes, {} uses, {} hand poses, {} hand frames, {} issues",
+            "interact: object use: {} prop classes, {} uses, {} hand poses, {} hand frames, {} activities, {} issues",
             t.classes.len(),
             t.uses.len(),
             t.poses.len(),
             t.frames.len(),
+            data.activities().0.len(),
             data.issues().len()
         );
     }

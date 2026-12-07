@@ -1,6 +1,6 @@
 // Synthetic test level (docs/specs/test-levels.md, "Object-use lab"; OU5, owner check IN-OU): one NPC at a table runs
-// one held cup through its uses (pick up, carry, drink, put down: `mw_mods/data/records/object_use.ron`, the use clips
-// AN27/AN29), then pulls the chair out, sits, stands and pushes it back in, and starts again. The driver is
+// the activity `tavern.drink_and_sit` (`mw_mods/data/records/activities.ron`): the cup through its uses (pick up, carry,
+// drink, put down), then the chair pulled out, sat on and pushed back in, again and again. The lab is
 // `level/object_use_lab.rs`; the kit (`object-use.kit.ron`) restarts the round and confirms each object_use.ron reload.
 // Meters, y up, x east, z south; yaw in degrees; `at` = footprint centre at the bottom (a `placed` model: its origin).
 // Open with `bevyrrowind scene level-object-use`.
@@ -16,11 +16,8 @@
     spawns: [
         // The player stands aside, east of the table, clear of the NPC's walks.
         (name: "start", at: (3.0, 0.0, 0.5)),
-        // The NPC's walk in: it arrives on the cup's spot heading north, so it faces the table (the use clips are
-        // authored in place, facing the table).
+        // Where the NPC starts, south of the table.
         (name: "cup_approach", at: (-0.25, 0.0, 2.0)),
-        // Where the NPC stands for the cup's uses: 0.35 m from the table's south edge (its 0.3 m capsule).
-        (name: "cup_spot", at: (-0.25, 0.0, 0.75)),
     ],
     objects: [
         (name: "floor", shape: Ground(size: (16.0, 16.0))),
@@ -28,11 +25,11 @@
         (name: "table", shape: Box(size: (1.2, 0.8, 0.8)), at: (0.0, 0.0, 0.0), material: Orange),
     ],
     actors: [
-        // The game's own walker and held-prop code; the lab's driver gives it the round.
+        // The game's own walker and held-prop code; the lab gives it the activity.
         (id: "fargoth", spawn: "cup_approach", ai: true),
     ],
     placed: [
-        // On the table where the NPC's right hand reaches it from the cup's spot (0.18 m right, 0.42 m ahead). A
+        // On the table near its south edge, where the NPC's right hand reaches it. A
         // pewter tankard (class `cup` in object_use.ron): metal, no breakable class, so the put-down's drop (BG-215)
         // leaves it whole on the floor (owner 2026-12-04, BG-218: the redware cup broke on impact and was removed).
         // Its model's origin is 0.1013 m above its bottom: raised so it stands on the table top (BG-217).

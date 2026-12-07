@@ -278,7 +278,7 @@ drawn: one decision to the bit), `a_put_down_keeps_the_cup_in_the_hand_while_the
 more, the cup within 2 cm of the hand's grip every tick), `a_left_handed_pick_up_stands_for_the_left_arm_and_reaches_with_it`;
 `npc_hold_tests::the_stand_target_is_the_grip_of_the_carrying_hand` (a bucket's bail, a left-handed use);
 `sf_interaction` `a_stand_pose_puts_the_shoulder_its_share_of_the_arm_from_the_grip`; `mw_exterior_bevy`
-`object_use_lab::tests::the_lab_npc_can_reach_the_cup_from_its_spot`; `mw_walkers_bevy` `errand_reach_tests` (errands on
+`object_use_lab::tests::the_lab_npc_finds_where_to_stand_for_the_cup_from_every_round`; `mw_walkers_bevy` `errand_reach_tests` (errands on
 drawn walkers: table to table through both uses within 2 cm of the slot; a floor spot and a floor cup fall back and
 the errand ends; a given cup put down later is set on the floor; no `UseAlign`/`ReachRefused` left). Those real tests need the clip library
 (`BEVYRROWIND_ANIM_SOURCES` in a worktree without `animation packs`; they skip otherwise).

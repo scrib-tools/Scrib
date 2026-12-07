@@ -1,5 +1,6 @@
 //! An NPC uses a chair (`AI14d`, `docs/specs/ai-slots.md` section 4): the walker host of the
-//! `sf_ai::slot_use` steps under a serving [`DirectiveKind::UseNear`]. Walkers are not action
+//! `sf_ai::slot_use` steps under a serving [`DirectiveKind::UseNear`], or of the slot an activity wants
+//! ([`crate::activity`]). Walkers are not action
 //! characters, so this host carries out the steps' goals on the walker's own body: the claim table
 //! and slot index are the interaction shell's (`sf_interaction_bevy`), the pose plays on the
 //! humanoid graph's full-body montage slot as the player avatar plays its action clips
@@ -35,6 +36,9 @@
 //!   up, and when the use is removed. Woken by a stimulus it stays awake in the bed until the use
 //!   ends or a reaction pre-empts it; it does not fall asleep again in the same use.
 //!
+//! **An activity** ([`crate::activity`]) on the actor says the one slot to use and when to leave it ([`ActivitySlot`]);
+//! the directives then don't. A pre-empted one leaves its lead-in as it is (a chair stays out).
+//!
 //! Not saved: claims are not, and the directive re-picks on its first serve after a load.
 //! Not built here: the chair's collider is not a contact exception for the seated capsule
 //! (physics); in the game a seat's collision may push a seated NPC off its frame.
@@ -46,8 +50,8 @@ use bevy_log::info;
 use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use sf_action::SlotKey;
-use sf_ai::slot_use::{BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotGoal, SlotInput, SlotPhase, SlotPick, SlotStop, SlotUse};
-use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget};
+use sf_ai::slot_use::{BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotFail, SlotGoal, SlotInput, SlotPhase, SlotPick, SlotStop, SlotUse};
+use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget, SlotWant};
 use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier};
 use sf_anim::{RootPose, WarpPlan, WarpProfile};
 use sf_anim_bevy::Animator;
@@ -72,6 +76,7 @@ use sf_sky_bevy::GameClock;
 use sf_records::RecordId;
 use sf_world::{Location, PlacementId};
 
+use crate::activity::WalkerActivity;
 use crate::directive_drive::DirectiveDrive;
 use crate::lead_in::{Lead, LeadIns, LeadPlan};
 use crate::reaction::Reaction;
@@ -125,6 +130,23 @@ pub struct WalkerSlotUse {
     /// Where the feet stood when that lead started, and the walk along with its piece.
     lead_feet: Option<Vec3>,
     lead_intent: Option<LocomotionIntent>,
+    /// Why it last had to look for a slot again.
+    failed: Option<SlotFail>,
+}
+
+/// The slot an activity wants used, and its way out once asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ActivitySlot {
+    pub slot: SlotRef,
+    pub stop: Option<SlotStop>,
+}
+
+/// Which slot a use looks for.
+enum Seek {
+    /// The best one around the directive's place.
+    Near(Location, f32, SlotWant),
+    /// This one, free (an activity's).
+    This(SlotRef),
 }
 
 /// How fast a body walking along with a piece makes up what it lags, 1/s.
@@ -225,7 +247,13 @@ impl WalkerSlotUse {
             lead_step: Vec3::ZERO,
             lead_feet: None,
             lead_intent: None,
+            failed: None,
         }
+    }
+
+    /// Why it last had to look for a slot again: for an activity, whose one slot it is, the end of it.
+    pub(crate) fn failed(&self) -> Option<SlotFail> {
+        self.failed
     }
 
     /// Whether the slot has the body: from its lead-in (a chair pulled out) through the pose to the way out.
@@ -456,20 +484,20 @@ fn claim_answers(answered: &mut MessageReader<ClaimAnswered>) -> BTreeMap<UserKe
 }
 
 /// The interaction shell's state a use reads.
-struct Shell<'a> {
-    claims: &'a InteractionClaims,
-    index: &'a InteractionIndex,
-    defs: &'a InteractionDefs,
-    frames: &'a InteractionFrames,
-    meshes: Option<&'a NavMeshes>,
+pub(crate) struct Shell<'a> {
+    pub(crate) claims: &'a InteractionClaims,
+    pub(crate) index: &'a InteractionIndex,
+    pub(crate) defs: &'a InteractionDefs,
+    pub(crate) frames: &'a InteractionFrames,
+    pub(crate) meshes: Option<&'a NavMeshes>,
 }
 
 impl Shell<'_> {
-    fn def_slot(&self, slot: SlotRef) -> Option<&SlotDef> {
+    pub(crate) fn def_slot(&self, slot: SlotRef) -> Option<&SlotDef> {
         self.defs.get(slot.placement)?.slots.get(usize::from(slot.slot))
     }
 
-    fn terms(&self, slot: SlotRef) -> Option<SlotTerms> {
+    pub(crate) fn terms(&self, slot: SlotRef) -> Option<SlotTerms> {
         let def = self.def_slot(slot)?;
         let mut terms = SlotTerms::of(def, self.claims.0.params());
         terms.enabled = self.index.0.get(slot).is_some();
@@ -580,7 +608,7 @@ pub(crate) fn drive_slot_uses(
     mut actors: Query<(
         (Entity, &AiActor, &ActorSpace, &mut Mover, &mut MoveIntent, &mut DirectiveDrive),
         (Option<&mut NavCorridor>, Option<&mut WalkerSlotUse>, Option<&InteractionUser>, Option<&mut Walker>, Option<&Reaction>),
-        (Has<AiLogicalBody>, Has<Dormant>, Option<&mut AiAwareness>),
+        (Has<AiLogicalBody>, Has<Dormant>, Option<&mut AiAwareness>, Option<&WalkerActivity>),
     )>,
     mut animators: Query<&mut Animator>,
     mut leads: LeadIns,
@@ -598,7 +626,7 @@ pub(crate) fn drive_slot_uses(
     let dt = time.delta_secs();
     let answers = claim_answers(&mut answered);
     let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref() };
-    for ((entity, actor, space, mut mover, mut intent, mut drive), (mut nav, use_, user, mut walker, reaction), (logical, dormant, mut awareness)) in
+    for ((entity, actor, space, mut mover, mut intent, mut drive), (mut nav, use_, user, mut walker, reaction), (logical, dormant, mut awareness, activity)) in
         &mut actors
     {
         let key = UserKey::Actor(actor.0);
@@ -620,14 +648,18 @@ pub(crate) fn drive_slot_uses(
             continue;
         }
         let stack = store.get(actor.0);
-        let serving = stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
-            DirectiveKind::UseNear { place, radius, want } => Some((d.id, place.clone(), *radius, want.clone(), d.spec.source)),
-            _ => None,
-        });
+        let wanted = activity.and_then(WalkerActivity::slot);
+        let serving = match activity {
+            Some(a) => wanted.filter(|w| w.stop.is_none()).map(|w| (a.directive(), Seek::This(w.slot), a.source())),
+            None => stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
+                DirectiveKind::UseNear { place, radius, want } => Some((d.id, Seek::Near(place.clone(), *radius, want.clone()), d.spec.source)),
+                _ => None,
+            }),
+        };
         let owned = reaction.is_some_and(Reaction::owns);
         let Some(mut u) = use_ else {
             drive.slot_owns = false;
-            if let Some((id, _, _, _, source)) = &serving
+            if let Some((id, _, source)) = &serving
                 && !owned
             {
                 let priority = priority_of(*source, &interact);
@@ -645,6 +677,8 @@ pub(crate) fn drive_slot_uses(
         };
         let u = &mut *u;
         let stop_now = match &serving {
+            _ if activity.is_some() && owned => Some(SlotStop::Preempted),
+            _ if activity.is_some() => wanted.map_or(Some(SlotStop::Ended), |w| w.stop),
             Some((id, ..)) if *id == u.directive => owned.then_some(SlotStop::Preempted),
             // Pushed over (still on the stack): out at once; gone: its end.
             _ if stack.is_some_and(|s| s.get(u.directive).is_some()) => Some(SlotStop::Preempted),
@@ -664,8 +698,16 @@ pub(crate) fn drive_slot_uses(
         let seats = animator.and_then(|a| animators.get(a).ok()).map(BodySeats::of);
         let priority = u.priority;
         let pick = || {
-            let (_, place, radius, want, _) = serving.as_ref()?;
+            let (_, seek, _) = serving.as_ref()?;
             let seats = seats.as_ref()?;
+            let (place, radius, want) = match seek {
+                Seek::Near(place, radius, want) => (place, radius, want),
+                Seek::This(slot) => {
+                    let terms = shell.def_slot(*slot).filter(|d| seats.plays(d)).and_then(|_| shell.terms(*slot))?;
+                    let tags: Vec<TagId> = npc_tags().collect();
+                    return shell.claims.0.would_claim(*slot, &terms, key, &tags, priority).is_ok().then_some(SlotPick { slot: *slot, kind: PickKind::Claim });
+                }
+            };
             let filter = TagFilter { all: want.all.iter().map(|t| TagId::of(t)).collect(), ..TagFilter::default() };
             let tags: Vec<TagId> = npc_tags().collect();
             let q = PickQuery {
@@ -686,6 +728,7 @@ pub(crate) fn drive_slot_uses(
             Some(SlotPick { slot: p.slot, kind })
         };
         let outs = u.state.step(&input, f64::from(slots.repick_s), pick);
+        u.failed = outs.failed.or(u.failed);
         if let Some(ask) = outs.ask {
             let op = match ask {
                 ClaimAsk::Claim(slot) | ClaimAsk::Enqueue(slot) => shell.terms(slot).map(|terms| {
@@ -886,6 +929,10 @@ pub(crate) fn drive_slot_uses(
                 drive.slot_owns = true;
                 // Getting up wakes a sleeper (a no-op after its first exit tick).
                 u.wake(awareness.as_deref_mut(), tick);
+                if urgent && activity.is_some() {
+                    u.undo = None;
+                    u.undoing = false;
+                }
                 let Some(pose) = u.pose.as_mut() else {
                     // `IN9b`: the lead-in's undo (the chair pushed back) before the exit is reported; `IN9b2`: from
                     // its stand spot in the moved seat's frame, walked to first (off the navmesh, no path: from here).

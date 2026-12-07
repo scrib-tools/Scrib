@@ -165,16 +165,15 @@ furniture pieces land on their boxes through the loop).
 
 `levels/object-use.ron`, scene `level-object-use` (noon, clear, player at `start` east of the table; camera `table`),
 visual check IN-OU. A 1.2 x 0.8 m greybox table (top 0.80 m, the use clips' height), `misc_com_tankard_01` (metal: no drop breaks it, BG-218) on it
-where the right hand reaches from `cup_spot` (0.35 m from the south edge), `furn_com_r_chair_01` (yaw 180: the seat
-faces the table) at its south side with room for the pull-out, Fargoth (`ai: true`) at `cup_approach`. The driver
-(`level/object_use_lab.rs`) runs a round on the game's code: `GoTo` the approach then the spot (arriving facing the
-table), `HoldProp` + `UseHeld(cup.pick_up)`, carry, `cup.drink`, carry, `cup.put_down`, `use_near` seat (the chair's
-pull-out lead-in), sit, stand (the `UseNear` cancelled: exit and push-in), again; a stuck step restarts after
-`mw.lab.object_use.step_timeout_s`; timings `mw.lab.object_use.{carry_s,settle_s,sit_s}`. Each round puts the cup back
-if it is off its spot (BG-215). Kit `object-use.kit.ron`: `restart` (Alt+5), `reload` (Alt+6); the toast names each
-step and every object_use.ron reload. Reachable: `level/object_use_lab_tests.rs` (uses, clips and marks on the last
-bake, seat facing, the walks on the level navmesh, the round's order, a tunable override); the uses on a drawn body
-are `mw_walkers_bevy`'s baked-clip tests.
+near its south edge, `furn_com_r_chair_01` (yaw 180: the seat faces the table) at its south side with room for the pull-out,
+Fargoth (`ai: true`) at `cup_approach`. The lab (`level/object_use_lab.rs`) gives him the activity `tavern.drink_and_sit`
+(`mw_mods/data/records/activities.ron`: take the tankard, drink, put it back, sit, leave; its times are the record's), and again
+each time it is over and he is free; one that did not finish shows why and starts again after 1 s. How he does it is the game's
+(`docs/wiki/engine/interaction.md` "Activities"). Each round puts the cup back if it is off its spot (BG-215) and places it again if
+it is gone (BG-218). Kit `object-use.kit.ron`: `restart` (Alt+5: he puts back what he has, leaves the chair, then starts again),
+`reload` (Alt+6); the toast names each step and every record reload. Reachable: `level/object_use_lab_tests.rs` (the activity
+validates and the cup fills its role, clips and marks on the last bake, seat facing, where he stands for the cup from the spawn and
+from the chair, the walks on the level navmesh); the round on a drawn body is `mw_walkers_bevy` `activity_tests`.
 
 ## Grip lab (built, OU5a, 2026-12-03)
 

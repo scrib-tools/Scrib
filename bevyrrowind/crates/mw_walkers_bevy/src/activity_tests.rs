@@ -1,0 +1,553 @@
+//! Activities on the walker host ([`crate::activity`], ACT2), headless on the lead-in harness (a flat navmesh room, the claim
+//! table, two chairs, physics, the held host, the base mod's object uses) with the base mod's activities and, per test, a
+//! record of its own. Nothing is driven by hand: a `Custom` directive goes on the stack and the game's schedule runs.
+//! - Role filling: the slot nearest the actor that has the prop near it, one activity per slot and prop, no start without.
+//! - The shipped record on the baked clips: its steps in order, the cup and the chair back where they stood.
+//! - Every kind of end (cancel, time up, a directive above, a reaction, tier 0, despawn) at every step leaves nothing held,
+//!   running or claimed; the directive's own end also puts the cup and the chair back.
+//! - What the host does not do yet is refused with a reason, and the activity still ends clean.
+//!
+//! The tests with a cup in the hand need the baked humanoid (its hand bones) and skip without an install or a bake.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, OnceLock};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_math::Vec3;
+use bevy_transform::components::Transform;
+use mw_ai::MorrowindPolicy;
+use sf_ai::{ActorKey, AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit};
+use sf_ai_bevy::{AiSightPlugin, AiActor, AiAwareness, AiDirectives, AiLogicalBody};
+use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
+use sf_controller_bevy::{Dormant, Mover};
+use sf_coords::WorldTransform;
+use sf_ids::GameInstant;
+use sf_interaction_bevy::sf_interaction::activity::{Ask, Outcome, Role};
+use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
+use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
+use sf_interaction_bevy::{ACTIVITY_STEP_TIMEOUT_S, ActiveUse, InteractionClaims, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE, rebuild_object_use_data};
+use sf_physics_bevy::sf_physics::BodyId;
+use sf_physics_bevy::{Holder, ItemPivot, Physics, PhysicsStreaming};
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+use sf_sky_bevy::GameClock;
+use sf_tunables_bevy::Tunables;
+use sf_tunables_bevy::sf_tunables::Value;
+use sf_world::{Location, PlacementId};
+use sf_world_bevy::big_space::prelude::CellCoord;
+
+use super::drive_tests::{Floor, home, nav_ws, spawn_wanderer};
+use super::held_real_tests::{baked_humanoid, spawn_item, spawn_table};
+use super::lead_in_tests::{PULL, PUSH, asset as biped_asset, chair_at, setup};
+use super::search_tests::raise;
+use super::slot_use_tests::HZ;
+use crate::activity::{ActivityOver, Filled, WalkerActivity, label};
+use crate::directive_drive::DirectiveDrive;
+use crate::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
+use crate::reaction::Reaction;
+use crate::slot_use::WalkerSlotUse;
+
+const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+const ACTIVITIES: &str = include_str!("../../mw_mods/data/records/activities.ron");
+/// The shipped round.
+const ROUND: &str = "tavern.drink_and_sit";
+const CUP: &str = "misc_com_tankard_01";
+const CUP_HALF: Vec3 = Vec3::new(0.04, 0.05, 0.04);
+const NPC: u128 = 1;
+/// When a directive with an end is over, minutes of game time.
+const OVER_MIN: u64 = 100_000;
+/// The harness's chairs: A 2 m east of home, B 4 m west (`slot_use_tests`), both facing +Z.
+const CHAIR_A: SlotRef = SlotRef { placement: PlacementId(1), slot: 0 };
+const CHAIR_B: SlotRef = SlotRef { placement: PlacementId(2), slot: 0 };
+/// A table in front of chair A, its top at the clips' 0.8 m, and the cup on it within the clips' reach over its west edge,
+/// from home.
+const TABLE: Vec3 = Vec3::new(2.0, 0.4, 1.25);
+const TABLE_HALF: Vec3 = Vec3::new(0.5, 0.4, 0.35);
+const CUP_AT: Vec3 = Vec3::new(1.55, 0.8 + CUP_HALF.y + 0.002, 1.05);
+
+#[derive(Resource, Default)]
+struct Over(Vec<ActivityOver>);
+
+fn gather(mut over: MessageReader<ActivityOver>, mut seen: ResMut<Over>) {
+    seen.0.extend(over.read().cloned());
+}
+
+/// The base mod's records and `more` (a record file) into `app`.
+fn load(app: &mut App, more: &str) {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    for (name, text) in [("mw", OBJECT_USE), ("mw-activities", ACTIVITIES), ("test", more)] {
+        let src = db.add_source(name, &[]);
+        let outcome = apply_record_file(&mut db, src, if text.is_empty() { "[]" } else { text }, RecordFormat::Ron).expect(name);
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
+    rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
+    let data = app.world().resource::<ObjectUseData>();
+    let bad: Vec<_> = data.issues().iter().filter(|i| i.record_kind == "sf.interact.activity").collect();
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// The harness with the records, and its chair A's body.
+fn room(more: &str) -> (App, BodyId) {
+    let (mut app, chair) = setup();
+    app.add_plugins(AiSightPlugin::<Floor>::default());
+    app.init_resource::<Over>().add_systems(Update, gather);
+    load(&mut app, more);
+    (app, chair)
+}
+
+/// An actor at `at` (from home) drawn by `asset`, its routine a wander; a child of its cell as in the game.
+fn spawn_npc(app: &mut App, key: u128, at: Vec3, asset: Arc<AnimAsset>) -> Entity {
+    let e = spawn_wanderer(app, &nav_ws(), home().offset(at), key, 8);
+    let body = app.world_mut().spawn((Transform::default(), Animator::new(asset), AnimLod::forced(AnimTier::A0))).id();
+    let cell = app.world_mut().spawn((CellCoord::default(), Transform::default())).id();
+    app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(body);
+    let mut stack = DirectiveStack::new(ActorKey(key), now(app));
+    let wander = DirectiveKind::StayNear { home: Location::new(nav_ws(), home()), radius: 3.0 };
+    stack.push(DirectiveSpec::new(wander, DirectiveSource::Record).repeating(), now(app), &MorrowindPolicy, &mut Vec::new());
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+    app.world_mut().entity_mut(e).insert((Transform::default(), ChildOf(cell), AiActor(ActorKey(key)), DirectiveDrive::default(), AiAwareness::default(), Reaction::new(1.4)));
+    e
+}
+
+fn now(app: &App) -> GameTime {
+    GameTime::from(app.world().resource::<GameClock>().now)
+}
+
+fn push_from(app: &mut App, key: u128, kind: DirectiveKind, source: DirectiveSource) -> DirectiveId {
+    let at = now(app);
+    let mut store = app.world_mut().resource_mut::<AiDirectives>();
+    store.get_mut(ActorKey(key)).unwrap().push(DirectiveSpec::new(kind, source), at, &MorrowindPolicy, &mut Vec::new())
+}
+
+fn run_activity(app: &mut App, key: u128, id: &str) -> DirectiveId {
+    push_from(app, key, DirectiveKind::Custom(RecordId::new(id)), DirectiveSource::Script)
+}
+
+fn cancel(app: &mut App, key: u128, id: DirectiveId) {
+    let at = now(app);
+    let mut store = app.world_mut().resource_mut::<AiDirectives>();
+    assert_eq!(store.get_mut(ActorKey(key)).unwrap().cancel_where(at, &MorrowindPolicy, &mut Vec::new(), |d| d.id == id), 1);
+}
+
+fn on_stack(app: &App, key: u128, id: DirectiveId) -> bool {
+    app.world().resource::<AiDirectives>().get(ActorKey(key)).is_some_and(|s| s.get(id).is_some())
+}
+
+fn activity(app: &App, e: Entity) -> Option<&WalkerActivity> {
+    app.world().get::<WalkerActivity>(e)
+}
+
+fn doing(app: &App, e: Entity) -> Option<String> {
+    let runner = activity(app, e)?.runner();
+    runner.doing().map(|a| label(runner.activity(), a))
+}
+
+fn results(app: &App) -> Vec<Result<Outcome, String>> {
+    app.world().resource::<Over>().0.iter().map(|o| o.result.clone()).collect()
+}
+
+/// What `key` still has of a use: empty when it has let go of everything.
+fn left(app: &App, e: Entity, key: u128) -> Vec<&'static str> {
+    let w = app.world();
+    let mut left = Vec::new();
+    let mut has = |what, yes: bool| {
+        if yes {
+            left.push(what);
+        }
+    };
+    has("a claim", w.resource::<InteractionClaims>().0.hold(UserKey::Actor(ActorKey(key))).is_some());
+    if let Ok(e) = w.get_entity(e) {
+        has("a held prop", e.get::<Holder>().is_some_and(|h| h.carrier.held().is_some()));
+        has("a running use", e.contains::<ActiveUse>());
+        has("a pending hold", e.contains::<PendingHold>());
+        has("a pending use", e.contains::<PendingHeldUse>());
+        has("an align", e.contains::<UseAlign>());
+        has("a slot use", e.contains::<WalkerSlotUse>());
+        has("an activity", e.contains::<WalkerActivity>());
+    }
+    left
+}
+
+/// Runs until `done` (at most `secs`), then says whether it came.
+fn until(app: &mut App, secs: usize, mut done: impl FnMut(&App) -> bool) -> bool {
+    (0..secs * HZ).any(|_| {
+        app.update();
+        done(app)
+    })
+}
+
+/// A record whose one step is to sit for `s` seconds.
+fn sit(id: &str, s: f32) -> String {
+    format!(
+        r#"[define(kind: "sf.interact.activity", id: "{id}", value: (roles: {{"seat": slot(all: ["seat"])}}, steps: [in(role: "seat", steps: [wait(s: ({s:.1}, {s:.1}))])]))]"#
+    )
+}
+
+/// A record that sits with a cup within `m` of the seat.
+fn sit_by_a_cup(m: f32) -> String {
+    format!(
+        r#"[define(kind: "sf.interact.activity", id: "t.by_a_cup", value: (
+            roles: {{"seat": slot(all: ["seat"]), "cup": prop(any: ["tankard"], near: "seat", within_m: {m:.1})}},
+            steps: [in(role: "seat", steps: [wait(s: (60.0, 60.0))])],
+        ))]"#
+    )
+}
+
+fn seats(app: &App, e: Entity) -> Option<Vec<Filled>> {
+    activity(app, e).map(|a| a.filled().to_vec())
+}
+
+/// A body that can sit and pull a chair (no hands).
+fn sitter(app: &mut App, key: u128, at: Vec3) -> Entity {
+    spawn_npc(app, key, at, biped_asset(&[PULL, PUSH]))
+}
+
+#[test]
+fn one_activity_per_slot_and_none_without_a_free_one() {
+    let (mut app, _) = room(&sit("t.sit", 60.0));
+    let near_a = Vec3::new(1.0, 0.0, 1.0);
+    let npcs = [1, 2, 3].map(|key| sitter(&mut app, key, near_a + Vec3::Z * f32::from(u8::try_from(key).unwrap())));
+    let ids = [1, 2, 3].map(|key| run_activity(&mut app, key, "t.sit"));
+    app.update();
+    app.update();
+    // All start on the same tick: the first two take a chair each, though neither has claimed one yet.
+    let mut got: Vec<Filled> = npcs.iter().filter_map(|e| seats(&app, *e)).flatten().collect();
+    got.sort_by_key(|f| format!("{f:?}"));
+    assert_eq!(got, [Filled::Slot(CHAIR_A), Filled::Slot(CHAIR_B)]);
+    let third = npcs.iter().position(|e| activity(&app, *e).is_none()).expect("one is left out");
+    assert!(!on_stack(&app, 1 + third as u128, ids[third]), "its directive is cancelled: the caller picks something else");
+    assert!(matches!(results(&app).as_slice(), [Err(why)] if why.contains("seat")), "{:?}", results(&app));
+}
+
+#[test]
+fn a_prop_role_decides_the_slot_and_is_free_near_it_and_at_rest() {
+    let start = |cup: Option<Vec3>, prepare: &dyn Fn(&mut App, Entity)| {
+        let (mut app, _) = room(&sit_by_a_cup(1.5));
+        let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+        let cup = cup.map(|at| {
+            let cup = spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(at), CUP_HALF);
+            prepare(&mut app, cup);
+            cup
+        });
+        run_activity(&mut app, NPC, "t.by_a_cup");
+        app.update();
+        app.update();
+        (seats(&app, npc), cup)
+    };
+    let as_is = |_: &mut App, _: Entity| {};
+    let b = app_chair_b();
+    let (filled, cup) = start(Some(b + Vec3::new(0.0, 0.5, 0.8)), &as_is);
+    // Roles come in the record's (name) order: the cup, the seat. Chair A is nearer, but has no cup.
+    assert_eq!(filled, Some(vec![Filled::Prop(cup.unwrap()), Filled::Slot(CHAIR_B)]));
+    assert_eq!(start(None, &as_is).0, None, "no cup");
+    assert_eq!(start(Some(b + Vec3::new(0.0, 0.5, 1.6)), &as_is).0, None, "past the record's distance");
+    let thrown = |app: &mut App, cup: Entity| {
+        let body = body_of(app, cup);
+        let mut physics = app.world_mut().resource_mut::<Physics>();
+        let w = physics.world_mut(&nav_ws()).unwrap();
+        w.wake(body);
+        w.set_velocity(body, Vec3::Y * 3.0, Vec3::ZERO);
+    };
+    assert_eq!(start(Some(b + Vec3::new(0.0, 0.5, 0.8)), &thrown).0, None, "in the air");
+}
+
+/// Chair B's place, from home.
+fn app_chair_b() -> Vec3 {
+    super::slot_use_tests::CHAIR_B
+}
+
+fn body_of(app: &App, prop: Entity) -> BodyId {
+    let id = app.world().get::<ItemPivot>(prop).unwrap().id;
+    app.world().resource::<PhysicsStreaming>().body(&nav_ws(), id).expect("a body")
+}
+
+fn pose_of(app: &App, prop: Entity) -> WorldTransform {
+    app.world().resource::<Physics>().world(&nav_ws()).unwrap().pose(body_of(app, prop)).unwrap()
+}
+
+/// The activity uses the chair through the slot use: pulled out, sat on for the record's time, pushed back.
+#[test]
+fn it_sits_on_the_slot_it_picked_and_leaves_it_as_it_was() {
+    let (mut app, chair) = room(&sit("t.sit", 2.0));
+    let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+    let before = chair_at(&app, chair);
+    let id = run_activity(&mut app, NPC, "t.sit");
+    assert!(until(&mut app, 30, |app| doing(app, npc).as_deref() == Some("wait")), "never sat: {:?}", doing(&app, npc));
+    assert!(chair_at(&app, chair).pos.delta_f32(before.pos).length() > 0.1, "the chair is pulled out");
+    assert!(until(&mut app, 30, |app| !results(app).is_empty()), "never over: {:?}", doing(&app, npc));
+    assert_eq!(results(&app), [Ok(Outcome::Done)]);
+    app.update();
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
+    assert!(!on_stack(&app, NPC, id), "the directive is finished");
+    assert!(chair_at(&app, chair).pos.delta_f32(before.pos).length() < 0.02, "the chair is back");
+}
+
+/// `interact.activity.step_timeout_s` from the store ends a step that does not get on: pulling the chair out and walking
+/// round it takes longer than a second without coming nearer to the seat.
+#[test]
+fn the_step_timeout_is_the_tunable() {
+    let (mut app, _) = room(&sit("t.sit", 2.0));
+    let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+    {
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let id = t.0.id_of(&ACTIVITY_STEP_TIMEOUT_S).expect("registered").untyped();
+        t.0.set(id, Value::Float(1.0)).expect("in range");
+    }
+    run_activity(&mut app, NPC, "t.sit");
+    assert!(until(&mut app, 30, |app| !results(app).is_empty()));
+    assert!(matches!(results(&app).as_slice(), [Ok(Outcome::TimedOut(Ask::Enter(_)))]), "{:?}", results(&app));
+    app.update();
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
+}
+
+/// A reload changes the next start; the one under way keeps the record it began with.
+#[test]
+fn a_reload_applies_to_the_next_start() {
+    let (mut app, _) = room(&sit("t.sit", 2.0));
+    let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+    run_activity(&mut app, NPC, "t.sit");
+    app.update();
+    app.update();
+    let running = activity(&app, npc).expect("started").runner().activity().clone();
+    let generation = app.world().resource::<ObjectUseData>().generation();
+    load(&mut app, &sit("t.sit", 3.0));
+    let data = app.world().resource::<ObjectUseData>();
+    assert_eq!(data.generation(), generation + 1, "an edited activity alone is a change");
+    assert_ne!(data.activities().get(&RecordId::new("t.sit")), Some(&running));
+    app.update();
+    assert!(Arc::ptr_eq(activity(&app, npc).expect("runs on").runner().activity(), &running));
+}
+
+fn humanoid() -> Option<Arc<AnimAsset>> {
+    static ASSET: OnceLock<Option<Arc<AnimAsset>>> = OnceLock::new();
+    ASSET.get_or_init(baked_humanoid).clone()
+}
+
+/// The tavern: a floor, the table in front of chair A with the cup on it, and a drawn NPC beside it.
+fn tavern(more: &str) -> Option<(App, BodyId, Entity, Entity)> {
+    let asset = humanoid()?;
+    let (mut app, chair) = room(more);
+    app.add_plugins(SfAnimPlugin);
+    let origin = home().to_f64().as_vec3();
+    spawn_table(&mut app, &nav_ws(), origin + Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0));
+    spawn_table(&mut app, &nav_ws(), origin + TABLE, TABLE_HALF);
+    let cup = spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(CUP_AT), CUP_HALF);
+    let npc = spawn_npc(&mut app, NPC, Vec3::new(-0.5, 0.0, 1.5), asset);
+    app.update();
+    Some((app, chair, npc, cup))
+}
+
+/// The asks of the shipped record in order, as its steps read (its one `in`, no repeats).
+fn expected(app: &App) -> Vec<String> {
+    use sf_interaction_bevy::sf_interaction::activity::{Activity, Step};
+    fn walk(a: &Activity, steps: &[Step], out: &mut Vec<String>) {
+        for s in steps {
+            match s {
+                Step::In { role, steps } => {
+                    out.push(label(a, &Ask::Enter(*role)));
+                    walk(a, steps, out);
+                    out.push(label(a, &Ask::Leave(*role)));
+                }
+                Step::Take(r) => out.push(label(a, &Ask::Take(*r))),
+                Step::PutBack(r) => out.push(label(a, &Ask::PutBack(*r))),
+                Step::Use { role, name } => out.push(label(a, &Ask::Use { role: *role, name: name.clone() })),
+                Step::Wait(_) => out.push(label(a, &Ask::Wait)),
+                Step::Repeat { .. } => panic!("the shipped round repeats nothing"),
+            }
+        }
+    }
+    let a = app.world().resource::<ObjectUseData>().activities().get(&RecordId::new(ROUND)).expect("shipped").clone();
+    assert!(a.roles.iter().any(|(_, r)| matches!(r, Role::Prop { .. })), "the round has a prop");
+    let mut out = Vec::new();
+    walk(&a, &a.steps, &mut out);
+    out
+}
+
+/// The shipped round, whole, twice (the second starts from where the first ended).
+#[test]
+fn the_shipped_round_runs_every_step_and_puts_everything_back() {
+    let Some((mut app, chair, npc, cup)) = tavern("") else { return };
+    let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
+    let want = expected(&app);
+    for round in 1..=2 {
+        let id = run_activity(&mut app, NPC, ROUND);
+        let (mut asks, mut uses): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        let (mut refused, mut cup_off) = (BTreeSet::new(), f32::INFINITY);
+        let mut taken = cup_was;
+        let over = until(&mut app, 90, |app| {
+            if app.world().get::<Holder>(npc).is_none_or(|h| h.carrier.held().is_none()) && asks.len() <= 1 {
+                taken = pose_of(app, cup);
+            }
+            if let Some(a) = doing(app, npc)
+                && asks.last() != Some(&a)
+            {
+                if asks.last().is_some_and(|last| last.starts_with("put back")) {
+                    cup_off = pose_of(app, cup).pos.delta_f32(taken.pos).length();
+                }
+                asks.push(a);
+            }
+            if let Some(r) = app.world().get::<ReachRefused>(npc) {
+                refused.insert(r.reason.clone());
+            }
+            if let Some(u) = app.world().get::<ActiveUse>(npc).map(|a| a.use_id.as_str().to_owned())
+                && uses.last() != Some(&u)
+            {
+                uses.push(u);
+            }
+            results(app).len() == round
+        });
+        println!("round {round}: asks {asks:?}, uses {uses:?}");
+        assert!(over, "never over: at {asks:?}");
+        assert_eq!(results(&app).last(), Some(&Ok(Outcome::Done)));
+        assert_eq!(asks, want);
+        assert!(refused.is_empty(), "every use reaches: {refused:?}");
+        for name in [PICK_UP_USE, PUT_DOWN_USE] {
+            assert!(uses.iter().any(|u| u == &format!("tankard.{name}")), "the class's {name} ran: {uses:?}");
+        }
+        app.update();
+        assert_eq!(left(&app, npc, NPC), [""; 0]);
+        assert!(!on_stack(&app, NPC, id));
+        let chair_off = chair_at(&app, chair).pos.delta_f32(chair_was.pos).length();
+        println!("measurement: cup {cup_off:.3} m, chair {chair_off:.3} m from where they stood");
+        assert!(cup_off < 0.02 && chair_off < 0.02, "cup {cup_off} m, chair {chair_off} m off");
+        // The room's navmesh is flat: a walk to or from the chair brushes the table and may push the cup, so it is set back
+        // for the next round, and "back" is where the hand took it.
+        let body = body_of(&app, cup);
+        app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).unwrap().set_pose(body, cup_was);
+    }
+}
+
+/// Ways an activity is ended from outside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    Cancel,
+    /// Its time is up.
+    Until,
+    Above,
+    Reaction,
+    TierZero,
+    Despawn,
+}
+
+/// Every kind of end at every step of the round leaves nothing held, running or claimed, and the cup loose.
+#[test]
+fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
+    let Some((app, ..)) = tavern("") else { return };
+    let steps = expected(&app);
+    for end in [End::Cancel, End::Until, End::Above, End::Reaction, End::TierZero, End::Despawn] {
+        for (at, step) in steps.iter().enumerate() {
+            let (mut app, chair, npc, cup) = tavern("").expect("loaded above");
+            let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
+            // As a schedule's: a free-time directive goes above it and does not cancel it (`MorrowindPolicy`).
+            let mut spec = DirectiveSpec::new(DirectiveKind::Custom(RecordId::new(ROUND)), DirectiveSource::Schedule);
+            if end == End::Until {
+                spec.limit = Some(Limit::Until(GameTime::from(GameInstant::from_minutes(OVER_MIN))));
+            }
+            let at_start = now(&app);
+            let id = app.world_mut().resource_mut::<AiDirectives>().get_mut(ActorKey(NPC)).unwrap().push(spec, at_start, &MorrowindPolicy, &mut Vec::new());
+            // Into the step: a third of a second (a walk, a clip under way).
+            let (mut n, mut last, mut ticks) = (0, None, 0);
+            let there = until(&mut app, 90, |app| {
+                let now = doing(app, npc);
+                if now != last {
+                    n += usize::from(now.is_some());
+                    last = now;
+                }
+                ticks += usize::from(n == at + 1);
+                n == at + 1 && ticks > HZ / 3
+            });
+            assert!(there, "{end:?}: never at {step}");
+            match end {
+                End::Cancel => cancel(&mut app, NPC, id),
+                End::Until => app.world_mut().resource_mut::<GameClock>().now = GameInstant::from_minutes(OVER_MIN + 1),
+                End::Above => {
+                    let to = Location::new(nav_ws(), home().offset(Vec3::new(-3.0, 0.0, 4.0)));
+                    push_from(&mut app, NPC, DirectiveKind::GoTo(to), DirectiveSource::Ambient);
+                }
+                End::Reaction => raise(&mut app, npc, AwarenessBand::Suspicious),
+                End::TierZero => {
+                    app.world_mut().entity_mut(npc).insert(Dormant);
+                }
+                End::Despawn => app.world_mut().entity_mut(npc).despawn(),
+            }
+            let mut clean = None;
+            let over = until(&mut app, 40, |app| {
+                clean = Some(left(app, npc, NPC));
+                clean.as_ref().is_some_and(Vec::is_empty)
+            });
+            assert!(over, "{end:?} at {step}: still has {clean:?} ({:?})", doing(&app, npc));
+            let held = app.world_mut().query::<&Holder>().iter(app.world()).any(|h| h.carrier.held() == Some(body_of(&app, cup)));
+            assert!(!held, "{end:?} at {step}: the cup is free");
+            match end {
+                // The ordinary end: what it began is put back.
+                End::Cancel | End::Until => {
+                    assert_eq!(results(&app), [Ok(Outcome::Ended)], "{end:?} at {step}");
+                    assert!(!on_stack(&app, NPC, id));
+                    let chair_off = chair_at(&app, chair).pos.delta_f32(chair_was.pos).length();
+                    let fell = cup_was.pos.delta_f32(pose_of(&app, cup).pos).y;
+                    assert!(chair_off < 0.02, "{end:?} at {step}: the chair is {chair_off} m off");
+                    assert!(fell.abs() < 0.02, "{end:?} at {step}: the cup is on the table, {fell} m");
+                }
+                End::Above | End::Reaction | End::TierZero => {
+                    assert_eq!(results(&app), [Ok(Outcome::Preempted)], "{end:?} at {step}");
+                    assert!(on_stack(&app, NPC, id), "{end:?} at {step}: still wanted");
+                }
+                End::Despawn => {}
+            }
+            if end == End::TierZero {
+                assert!(app.world().entity(npc).contains::<AiLogicalBody>(), "demoted");
+            }
+        }
+    }
+}
+
+/// A prop in the hand while seated is refused with the reason; the seat is left as at any end.
+#[test]
+fn a_seated_take_is_refused_with_a_reason() {
+    let record = r#"[define(kind: "sf.interact.activity", id: "t.seated", value: (
+        roles: {"seat": slot(all: ["seat"]), "cup": prop(any: ["tankard"], near: "seat", within_m: 1.5)},
+        steps: [in(role: "seat", steps: [take(role: "cup"), use(role: "cup", name: "drink"), put_back(role: "cup")])],
+    ))]"#;
+    let Some((mut app, _, npc, _)) = tavern(record) else { return };
+    run_activity(&mut app, NPC, "t.seated");
+    let mut held = false;
+    assert!(until(&mut app, 60, |app| {
+        held |= app.world().get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some());
+        !results(app).is_empty()
+    }));
+    assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(Ask::Take(_), why))] if why.contains("slot")), "{:?}", results(&app));
+    assert!(!held, "it never touched the cup");
+    app.update();
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
+}
+
+/// Someone takes the cup while the NPC walks to it: what is left unwinds; once it sits, a cup that goes changes nothing.
+#[test]
+fn a_cup_that_goes_ends_the_round_only_while_it_is_needed() {
+    for (at, over) in [("take drink", true), ("leave seat", false)] {
+        let Some((mut app, _, npc, cup)) = tavern("") else { return };
+        run_activity(&mut app, NPC, ROUND);
+        let seated = |app: &App| app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| matches!(u.phase(), sf_ai::slot_use::SlotPhase::Using(_)));
+        assert!(until(&mut app, 90, |app| if over { doing(app, npc).as_deref() == Some(at) } else { seated(app) }));
+        app.world_mut().entity_mut(cup).despawn();
+        assert!(until(&mut app, 60, |app| !results(app).is_empty()));
+        let result = results(&app);
+        assert_eq!(matches!(result.as_slice(), [Ok(Outcome::Lost(_))]), over, "{result:?}");
+        assert_eq!(result == [Ok(Outcome::Done)], !over, "{result:?}");
+        app.update();
+        assert_eq!(left(&app, npc, NPC), [""; 0]);
+    }
+}
+
+/// A `Custom` directive whose record is no activity is left to whoever serves it.
+#[test]
+fn an_unknown_custom_directive_is_not_ours() {
+    let (mut app, _) = room("");
+    let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+    let id = run_activity(&mut app, NPC, "t.no_such_activity");
+    for _ in 0..HZ {
+        app.update();
+    }
+    assert!(activity(&app, npc).is_none() && on_stack(&app, NPC, id), "another host's");
+}

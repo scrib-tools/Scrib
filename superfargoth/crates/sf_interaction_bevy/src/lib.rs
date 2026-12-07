@@ -562,6 +562,14 @@ pub const USE_STAND_TURN_DEG: Def<f32> = gp(def!(float "interact.use.stand_turn_
     .range(1.0, 45.0)
     .unit(Unit::Degrees)
     .help("A body this near its stand pose's yaw (and within stand_within_m of it) starts the use"));
+pub const ACTIVITY_STEP_TIMEOUT_S: Def<f32> = gp(def!(float "interact.activity.step_timeout_s" = 30.0)
+    .range(1.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("A step of an activity that makes no progress for this long ends the activity at once (what is held is dropped, the slot left)"));
+pub const ACTIVITY_FIND_M: Def<f32> = gp(def!(float "interact.activity.find_m" = 8.0)
+    .range(1.0, 100.0)
+    .unit(Unit::Meters)
+    .help("How far from its actor an activity looks for its slot when it starts (about a room)"));
 
 /// The `interact.*` tunables [`InteractParams`] has, bound by [`InteractionPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
@@ -644,6 +652,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &USE_STAND_MAX_M,
     &USE_STAND_WITHIN_M,
     &USE_STAND_TURN_DEG,
+    &ACTIVITY_STEP_TIMEOUT_S,
+    &ACTIVITY_FIND_M,
 ];
 
 // --- Resources ----------------------------------------------------------------------------------
@@ -984,6 +994,8 @@ fn bind_rules(app: &mut App) {
     bind!(app, USE_STAND_MAX_M, |p, v| p.use_stand_max_m = v);
     bind!(app, USE_STAND_WITHIN_M, |p, v| p.use_stand_within_m = v);
     bind!(app, USE_STAND_TURN_DEG, |p, v| p.use_stand_turn_deg = v);
+    bind!(app, ACTIVITY_STEP_TIMEOUT_S, |p, v| p.activity_step_timeout_s = v);
+    bind!(app, ACTIVITY_FIND_M, |p, v| p.activity_find_m = v);
 }
 
 /// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).

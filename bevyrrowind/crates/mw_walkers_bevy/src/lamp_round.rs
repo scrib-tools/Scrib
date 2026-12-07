@@ -278,7 +278,7 @@ pub(crate) fn drive_lamp_uses(
             continue;
         };
         let mut walk = use_.copied().filter(|u| u.directive == id).unwrap_or(WalkerLampUse { directive: id, goal: None });
-        if reaction.is_some_and(Reaction::owns) || greeting.is_some_and(crate::greeting::Greeting::holds) {
+        if drive.activity_owns || reaction.is_some_and(Reaction::owns) || greeting.is_some_and(crate::greeting::Greeting::holds) {
             // They drive (or hold) the actor; the walk restarts from where they hand back.
             drive.lamp_owns = false;
             walk.goal = None;

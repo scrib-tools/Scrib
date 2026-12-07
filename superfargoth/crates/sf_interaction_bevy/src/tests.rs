@@ -275,6 +275,8 @@ fn def_defaults_are_the_struct_defaults() {
         (&USE_STAND_MAX_M, d.use_stand_max_m),
         (&USE_STAND_WITHIN_M, d.use_stand_within_m),
         (&USE_STAND_TURN_DEG, d.use_stand_turn_deg),
+        (&ACTIVITY_STEP_TIMEOUT_S, d.activity_step_timeout_s),
+        (&ACTIVITY_FIND_M, d.activity_find_m),
         (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),
         (&FOCUS_POINT_STICK_ROWS_PER_S, d.focus_point_stick_rows_per_s),
     ];

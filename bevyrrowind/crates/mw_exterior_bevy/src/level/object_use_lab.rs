@@ -1,46 +1,39 @@
 //! The object-use lab (`view level:object-use`, scene `level-object-use`; `docs/specs/test-levels.md` "Object-use
-//! lab", `OU5`, owner check IN-OU): one NPC at a table runs one held cup through its uses, then the chair's lead-in,
-//! and starts again. Everything it shows is the game's own code: the walker's directives walk it, the one link holds
-//! the cup (`mw_walkers_bevy::npc_hold`: [`HoldProp`], [`UseHeld`]), the use clips and their marks drive the hand
-//! (`held_host`), the seat's lead-in pulls the chair out and pushes it back (`lead_in`).
+//! lab", `OU5`, owner check IN-OU): one NPC at a table runs the base mod's activity [`ACTIVITY`]
+//! (`mw_mods/data/records/activities.ron`: the tankard, then the chair) and starts again. Everything it does is the
+//! game's own code (`mw_walkers_bevy::activity`): the lab gives it the directive and says what it does.
 //!
-//! **The round** ([`next`], a pure step function over what the driver sees each frame, [`Seen`]):
-//! walk to the cup's approach spawn, then to its spot (a `GoTo` each: arriving from the approach, the NPC faces the
-//! table, as the in-place use clips need), hold the cup with `tankard.pick_up` first, carry it
-//! [`CARRY_S`], `tankard.drink`, carry again, `tankard.put_down`, wait [`SETTLE_S`], use a seat near it (`use_verb::use_near`:
-//! the chair leads in through `chair.pull_out`), sit [`SIT_S`], stand (the `UseNear` cancelled: the exit and
-//! `chair.push_in`), and once the chair is free again, start over. A step that does not finish within [`STEP_TIMEOUT_S`]
-//! starts the round over (the cup let go, the lab's directives cancelled), saying where it stuck. Each round starts
-//! with the cup back where the level placed it if it is not there (BG-215: the put-down can drop it off the table),
-//! and placed again as a new placement if it is gone from the world ([`recover_cup`], BG-218: taken by the player,
-//! or broken: the first lab cup was redware, pottery, and the drop's impact broke it, `interaction-destruction.md`
-//! "Impacts"; the lab's cup is now a pewter tankard, no breakable class: owner 2026-12-04).
+//! **The round** ([`drive`]): once the NPC is free (no activity, nothing held, no use, no slot) the lab puts the cup back
+//! where the level placed it if it is not there (BG-215: the put-down can drop it off the table; [`reset_cup`]), places it
+//! again as a new placement if it is gone from the world (BG-218: taken by the player; [`recover_cup`]), and pushes the
+//! activity's directive. One that did not finish shows why, and the next round starts [`RETRY_S`] later. The cup is a
+//! pewter tankard, no breakable class (`interaction-destruction.md` "Impacts"), so no drop breaks it.
 //!
 //! Controls: the scene kit (`levels/object-use.kit.ron`, Ctrl+Backspace; quick keys Alt+5 and Alt+6, free in the
-//! game's bindings). The toast names every step the NPC starts, and:
-//! - **Restart** (`restart`, Alt+5): the round from the start.
+//! game's bindings). The toast names every step the NPC starts (its runner's ask), and:
+//! - **Restart** (`restart`, Alt+5): ends the activity the normal way (the cup put back, the chair pushed in), then the
+//!   round from the start.
 //! - **Reload** (`reload`, Alt+6): what the last object-use rebuild loaded; every rebuild (a dev build reloads the base
 //!   mod's record files on save) shows `object_use.ron reloaded: N uses, K issues` (the grip lab's toast).
 
 use bevy::prelude::*;
 use mw_ai::MorrowindPolicy;
-use mw_walkers_bevy::npc_hold::{HoldProp, LetGo, UseHeld};
+use mw_walkers_bevy::activity::{ActivityOver, WalkerActivity};
+use mw_walkers_bevy::npc_hold::LetGo;
 use mw_walkers_bevy::slot_use::WalkerSlotUse;
-use mw_walkers_bevy::walkers::{ActorSpace, Walker};
+use mw_walkers_bevy::walkers::Walker;
 use sf_ai::{ActorKey, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStatus, GameTime};
 use sf_ai_bevy::{AiActor, AiDirectives, AiLogical};
-use sf_coords::{WorldPos, WorldTransform};
+use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::UserKey;
-use sf_interaction_bevy::{ActiveUse, InteractionClaims, ObjectUseChanged, StartUse};
-use sf_level::Level;
+use sf_interaction_bevy::sf_interaction::activity::{Ask, Outcome};
+use sf_interaction_bevy::{ActiveUse, InteractionClaims, ObjectUseChanged};
 use sf_physics_bevy::sf_physics::BodyId;
 use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 use sf_records::RecordId;
 use sf_scenekit_bevy::{KitAppExt, KitToast};
 use sf_sky_bevy::GameClock;
-use sf_tunables_bevy::TunablesAppExt;
-use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Scope, Source, Unit, def};
-use sf_world::{IndexedPlacement, Location, Placement, PlacementId, WorldspaceId};
+use sf_world::{IndexedPlacement, Placement, PlacementId, WorldspaceId};
 use sf_world_bevy::{PlacementSpawners, SpawnWhenReady, Streaming, WorldOverlay};
 
 use crate::level::actors::LevelActor;
@@ -49,195 +42,27 @@ use crate::level::actors::LevelActor;
 pub const LEVEL: &str = "object-use";
 /// The record of the level's cup: a metal one (the base mod binds tankards to the `tankard` class), so no drop breaks it.
 pub const CUP: &str = "misc_com_tankard_01";
-/// The level's spawns the NPC walks through to the cup: the approach, then the spot it uses the cup from.
-pub const APPROACH: &str = "cup_approach";
-pub const SPOT: &str = "cup_spot";
-/// The cup's uses the round runs, in order (`object_use.ron`); the carry between them is the class's own.
-pub const PICK_UP: &str = "tankard.pick_up";
-pub const CARRY: &str = "tankard.carry";
-pub const DRINK: &str = "tankard.drink";
-pub const PUT_DOWN: &str = "tankard.put_down";
-/// The slot tag the NPC sits on (a pose family, as `ai.use seat`).
-pub const SEAT_TAG: &str = "seat";
+/// The activity the NPC runs (`activities.ron`).
+pub const ACTIVITY: &str = "tavern.drink_and_sit";
 /// How far off its placed pose the cup may be at a round's start before it is put back there, m.
 // tunables: const (lab fixture: "the cup is still where the level placed it", not a quality or feel value)
 const RESET_TOLERANCE_M: f32 = 0.05;
 /// The kit's action ids.
 pub const ACTIONS: [&str; 2] = ["restart", "reload"];
 
-/// `mw.lab.object_use.carry_s`: how long the NPC carries the cup before drinking, and again before putting it down.
-pub const CARRY_S: Def<f32> = def!(float "mw.lab.object_use.carry_s" = 0.6)
-    .range(0.0, 30.0)
-    .unit(Unit::Seconds)
-    .help("Object-use lab: seconds the NPC carries the cup before it drinks, and again before it puts the cup down")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .lifetime(Lifetime::Live);
-/// `mw.lab.object_use.settle_s`: the pause after the put-down before the NPC goes to the chair.
-pub const SETTLE_S: Def<f32> = def!(float "mw.lab.object_use.settle_s" = 0.0)
-    .range(0.0, 30.0)
-    .unit(Unit::Seconds)
-    .help("Object-use lab: seconds the NPC stands after putting the cup down, before it goes to the chair")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .lifetime(Lifetime::Live);
-/// `mw.lab.object_use.sit_s`: how long the NPC stays seated.
-pub const SIT_S: Def<f32> = def!(float "mw.lab.object_use.sit_s" = 8.0)
-    .range(0.0, 120.0)
-    .unit(Unit::Seconds)
-    .help("Object-use lab: seconds the NPC stays seated before it stands and pushes the chair back in")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .lifetime(Lifetime::Live);
-/// `mw.lab.object_use.step_timeout_s`: a step that takes longer starts the round over.
-pub const STEP_TIMEOUT_S: Def<f32> = def!(float "mw.lab.object_use.step_timeout_s" = 30.0)
-    .range(5.0, 300.0)
-    .unit(Unit::Seconds)
-    .help("Object-use lab: a step of the NPC's round that has not finished after this many seconds starts the round over")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .lifetime(Lifetime::Live);
-
-/// The lab's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&CARRY_S, &SETTLE_S, &SIT_S, &STEP_TIMEOUT_S];
-
-/// The round's timings (the tunables' values).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pace {
-    pub carry_s: f32,
-    pub settle_s: f32,
-    pub sit_s: f32,
-    pub step_timeout_s: f32,
-}
-
-impl Default for Pace {
-    fn default() -> Self {
-        Self {
-            carry_s: CARRY_S.default_value(),
-            settle_s: SETTLE_S.default_value(),
-            sit_s: SIT_S.default_value(),
-            step_timeout_s: STEP_TIMEOUT_S.default_value(),
-        }
-    }
-}
-
-impl Pace {
-    /// The values in `world`'s tunables store (the declared defaults without one).
-    #[must_use]
-    pub fn read(world: &World) -> Self {
-        let Some(t) = world.get_resource::<sf_tunables_bevy::Tunables>() else { return Self::default() };
-        let get = |d: &Def<f32>| t.0.id_of(d).ok().map_or_else(|| d.default_value(), |id| t.0.read(id));
-        Self { carry_s: get(&CARRY_S), settle_s: get(&SETTLE_S), sit_s: get(&SIT_S), step_timeout_s: get(&STEP_TIMEOUT_S) }
-    }
-}
-
-/// A step of the round (module docs).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Step {
-    #[default]
-    Start,
-    ToApproach,
-    ToSpot,
-    PickUp,
-    Carry,
-    Drink,
-    Drinking,
-    CarryAgain,
-    PutDown,
-    Settle,
-    Sit,
-    Seated,
-    Leave,
-}
-
-impl Step {
-    /// The toast's words for the step the NPC starts.
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Start => "round over",
-            Self::ToApproach | Self::ToSpot => "walks to the table",
-            Self::PickUp => "picks up the cup",
-            Self::Carry | Self::CarryAgain => "carries the cup",
-            Self::Drink | Self::Drinking => "drinks",
-            Self::PutDown => "puts the cup down",
-            Self::Settle => "stands",
-            Self::Sit => "pulls the chair out and sits",
-            Self::Seated => "sits",
-            Self::Leave => "stands up and pushes the chair in",
-        }
-    }
-}
-
-/// What the driver sees of the NPC this frame.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(clippy::struct_excessive_bools, reason = "one observation each, read by the step function")]
-pub struct Seen {
-    /// The lab's last walk (`GoTo`) has ended.
-    pub walk_done: bool,
-    /// The NPC's running object use.
-    pub running: Option<String>,
-    /// The NPC's hands hold something.
-    pub holds: bool,
-    /// The NPC uses its slot (seated).
-    pub seated: bool,
-    /// No slot use, no claim, no running use: the chair is back and free.
-    pub chair_free: bool,
-}
-
-/// What the driver asks for when a step starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ask {
-    /// Walk to the level's spawn of this name.
-    GoTo(&'static str),
-    /// Hold the cup, its pick-up first.
-    Hold,
-    /// Run this use on the held cup.
-    Use(&'static str),
-    /// Use a seat near the NPC.
-    Sit,
-    /// End the seat's use (stand, push the chair in).
-    Stand,
-    /// Start over: let go, cancel the lab's walks and seat.
-    Restart,
-}
-
-/// The round's next step after `step`, `t` seconds into it, with what to ask as it starts (module docs).
-#[must_use]
-pub fn next(step: Step, t: f32, seen: &Seen, pace: &Pace) -> Option<(Step, Option<Ask>)> {
-    let running = seen.running.as_deref();
-    let go = match step {
-        // A restarted round waits for the NPC to be up and the chair back: a walk asked for while it still leaves the
-        // seat gives up after 2 s, and it then reached for the cup from there (owner 2026-12-07).
-        Step::Start if seen.chair_free => Some((Step::ToApproach, Some(Ask::GoTo(APPROACH)))),
-        Step::ToApproach if seen.walk_done => Some((Step::ToSpot, Some(Ask::GoTo(SPOT)))),
-        Step::ToSpot if seen.walk_done => Some((Step::PickUp, Some(Ask::Hold))),
-        Step::PickUp if running == Some(CARRY) => Some((Step::Carry, None)),
-        Step::Carry if t >= pace.carry_s => Some((Step::Drink, Some(Ask::Use(DRINK)))),
-        Step::Drink if running == Some(DRINK) => Some((Step::Drinking, None)),
-        Step::Drinking if running == Some(CARRY) => Some((Step::CarryAgain, None)),
-        Step::CarryAgain if t >= pace.carry_s => Some((Step::PutDown, Some(Ask::Use(PUT_DOWN)))),
-        Step::PutDown if !seen.holds && running.is_none() => Some((Step::Settle, None)),
-        Step::Settle if t >= pace.settle_s => Some((Step::Sit, Some(Ask::Sit))),
-        Step::Sit if seen.seated => Some((Step::Seated, None)),
-        Step::Seated if t >= pace.sit_s => Some((Step::Leave, Some(Ask::Stand))),
-        Step::Leave if seen.chair_free => Some((Step::Start, None)),
-        _ => None,
-    };
-    go.or_else(|| (step != Step::Start && t > pace.step_timeout_s).then_some((Step::Start, Some(Ask::Restart))))
-}
+/// How long after a round that did not finish the next one starts, s.
+// tunables: const (lab fixture: long enough to read why, not a quality or feel value)
+const RETRY_S: f32 = 1.0;
 
 /// The lab's round (module docs).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ObjectUseLab {
-    pub step: Step,
-    /// Seconds into the step.
-    pub t: f32,
-    /// The spawns the round walks to (level coordinates = the level worldspace's).
-    spawns: Vec<(String, Vec3)>,
-    /// The lab's last walk and its seat directive.
-    walk: Option<DirectiveId>,
-    seat: Option<DirectiveId>,
+    /// The round's directive.
+    round: Option<DirectiveId>,
+    /// Seconds until the next round may start.
+    wait_s: f32,
+    /// What the toast last said the NPC does.
+    said: String,
     /// The cup's body pose as the level placed it (taken the first frame the driver sees it).
     cup_rest: Option<WorldTransform>,
     /// The level's cup placement and its worldspace: what [`recover_cup`] places again.
@@ -253,31 +78,27 @@ pub fn cup_of(worldspace: &WorldspaceId, placed: &[Placement]) -> Option<(Worlds
 }
 
 /// Adds the lab's round, actions and toasts to a run of `level`; `cup`: the level's cup placement ([`cup_of`]).
-pub fn add(app: &mut App, level: &Level, cup: Option<(WorldspaceId, Placement)>) {
-    for d in [&CARRY_S, &SETTLE_S, &SIT_S, &STEP_TIMEOUT_S] {
-        let _ = app.add_tunable(d);
-    }
-    let spawns = level.spawns.iter().map(|s| (s.name.clone(), s.at)).collect();
-    app.insert_resource(ObjectUseLab { spawns, cup_placed: cup, ..ObjectUseLab::default() })
-        .add_message::<HoldProp>()
-        .add_message::<UseHeld>()
+pub fn add(app: &mut App, cup: Option<(WorldspaceId, Placement)>) {
+    app.insert_resource(ObjectUseLab { cup_placed: cup, ..ObjectUseLab::default() })
         .add_message::<LetGo>()
-        .add_message::<StartUse>()
+        .add_message::<ActivityOver>()
         .add_message::<ObjectUseChanged>()
-        .add_systems(Update, (drive, crate::level::grip_lab::reloaded));
+        .add_systems(Update, ((over, drive).chain(), crate::level::grip_lab::reloaded));
     app.kit_action("restart", |world, _| restart(world));
     app.kit_action("reload", |world, _| crate::level::grip_lab::summary(world));
 }
 
 /// `restart`: the round from the start.
 fn restart(world: &mut World) -> String {
-    if lab_npc(world).is_none() {
-        return "no lab NPC".to_owned();
+    let Some((npc, key)) = lab_npc(world) else { return "no lab NPC".to_owned() };
+    if let Some(id) = world.resource_mut::<ObjectUseLab>().round.take() {
+        cancel(world, key, id);
     }
-    apply(world, Ask::Restart);
-    let mut lab = world.resource_mut::<ObjectUseLab>();
-    lab.step = Step::Start;
-    lab.t = 0.0;
+    // Something the player gave it, which no activity puts back.
+    if world.get::<WalkerActivity>(npc).is_none() && holds(world, npc) {
+        world.write_message(LetGo { holder: npc, at: None });
+    }
+    world.resource_mut::<ObjectUseLab>().wait_s = 0.0;
     "The NPC's round starts again".to_owned()
 }
 
@@ -286,22 +107,64 @@ fn lab_npc(world: &mut World) -> Option<(Entity, ActorKey)> {
     world.query_filtered::<(Entity, &AiActor), (With<LevelActor>, With<Walker>)>().iter(world).next().map(|(e, a)| (e, a.0))
 }
 
-/// What the driver sees this frame.
-fn seen(world: &mut World, npc: Entity, key: ActorKey) -> Seen {
-    let lab = world.resource::<ObjectUseLab>();
-    let walk = lab.walk;
-    let stack = world.get_resource::<AiDirectives>().and_then(|d| d.get(key));
-    let walk_done = walk.is_some_and(|id| stack.is_none_or(|s| s.status(id) == DirectiveStatus::Ended));
-    let running = world.get::<ActiveUse>(npc).map(|a| a.use_id.as_str().to_owned());
-    let holds = world.get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some());
-    let phase = world.get::<WalkerSlotUse>(npc).map(WalkerSlotUse::phase);
-    let seated = matches!(phase, Some(sf_ai::slot_use::SlotPhase::Using(_)));
-    let claimed = world.get_resource::<InteractionClaims>().is_some_and(|c| c.0.hold(UserKey::Actor(key)).is_some());
-    let in_slot = phase.is_some_and(|p| !matches!(p, sf_ai::slot_use::SlotPhase::Done | sf_ai::slot_use::SlotPhase::Seeking { .. }));
-    Seen { walk_done, chair_free: !claimed && !in_slot && running.is_none(), running, holds, seated }
+fn holds(world: &World, npc: Entity) -> bool {
+    world.get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some())
 }
 
-/// The round, each frame (module docs).
+/// Whether the NPC is done with everything a round uses: no activity, nothing held, no use, the chair free.
+fn free(world: &World, npc: Entity, key: ActorKey) -> bool {
+    use sf_ai::slot_use::SlotPhase;
+    let in_slot = world.get::<WalkerSlotUse>(npc).is_some_and(|u| !matches!(u.phase(), SlotPhase::Done | SlotPhase::Seeking { .. }));
+    let claimed = world.get_resource::<InteractionClaims>().is_some_and(|c| c.0.hold(UserKey::Actor(key)).is_some());
+    world.get::<WalkerActivity>(npc).is_none() && world.get::<ActiveUse>(npc).is_none() && !holds(world, npc) && !in_slot && !claimed
+}
+
+/// The toast's words for `ask`: `busy`: its hand is on the prop (a use runs, or it holds it); `seated`: it sits.
+fn words(ask: &Ask, busy: bool, seated: bool) -> &'static str {
+    match ask {
+        Ask::Take(_) if !busy => "walks to the table",
+        Ask::Take(_) => "picks up the cup",
+        Ask::Use { .. } => "drinks",
+        Ask::PutBack(_) => "puts the cup down",
+        Ask::Enter(_) => "pulls the chair out and sits",
+        Ask::Wait if seated => "sits",
+        Ask::Wait if busy => "carries the cup",
+        Ask::Wait => "stands",
+        Ask::Leave(_) => "stands up and pushes the chair in",
+        Ask::Undo { .. } => "puts things back",
+        Ask::Abort => "lets go of everything",
+    }
+}
+
+/// Says `text` about the NPC, once.
+fn say(lab: &mut ObjectUseLab, toast: Option<&mut KitToast>, now: f32, text: &str) {
+    if lab.said == text {
+        return;
+    }
+    text.clone_into(&mut lab.said);
+    info!("object-use lab: NPC: {text}");
+    if let Some(toast) = toast {
+        toast.show(format!("NPC: {text}"), now);
+    }
+}
+
+/// A round that did not finish: why, and a pause before the next.
+fn over(mut over: MessageReader<ActivityOver>, time: Res<Time<Real>>, mut lab: ResMut<ObjectUseLab>, mut toast: Option<ResMut<KitToast>>) {
+    let round = lab.round;
+    for o in over.read().filter(|o| Some(o.directive) == round) {
+        let why = match &o.result {
+            Ok(Outcome::Done | Outcome::Ended) => continue,
+            Ok(Outcome::Failed(_, why)) | Err(why) => why.clone(),
+            Ok(Outcome::TimedOut(_)) => "it got stuck".to_owned(),
+            Ok(Outcome::Lost(_)) => "something it uses is gone".to_owned(),
+            Ok(Outcome::Preempted) => "something came first".to_owned(),
+        };
+        lab.wait_s = RETRY_S;
+        say(&mut lab, toast.as_deref_mut(), time.elapsed_secs(), &format!("the round stopped ({why}); it starts again"));
+    }
+}
+
+/// Each frame: what the NPC does, and the next round once it is free (module docs).
 fn drive(world: &mut World) {
     let Some((npc, key)) = lab_npc(world) else { return };
     if world.resource::<ObjectUseLab>().cup_rest.is_none()
@@ -310,93 +173,40 @@ fn drive(world: &mut World) {
     {
         world.resource_mut::<ObjectUseLab>().cup_rest = Some(pose);
     }
-    let pace = Pace::read(world);
+    let busy = holds(world, npc) || world.get::<ActiveUse>(npc).is_some();
+    let seated = world.get::<WalkerSlotUse>(npc).is_some_and(|u| matches!(u.phase(), sf_ai::slot_use::SlotPhase::Using(_)));
+    let doing = world.get::<WalkerActivity>(npc).and_then(|a| a.runner().doing()).map(|ask| words(ask, busy, seated));
+    if let Some(text) = doing {
+        let now = world.resource::<Time<Real>>().elapsed_secs();
+        world.resource_scope(|world, mut lab: Mut<ObjectUseLab>| {
+            say(&mut lab, world.get_resource_mut::<KitToast>().map(Mut::into_inner), now, text);
+        });
+    }
     let dt = world.resource::<Time>().delta_secs();
-    let seen = seen(world, npc, key);
-    let (step, t) = {
-        let mut lab = world.resource_mut::<ObjectUseLab>();
-        lab.t += dt;
-        (lab.step, lab.t)
-    };
-    let Some((to, ask)) = next(step, t, &seen, &pace) else { return };
-    let mut said = None;
-    if let Some(ask) = ask {
-        said = apply(world, ask);
-    }
-    {
-        let mut lab = world.resource_mut::<ObjectUseLab>();
-        lab.step = to;
-        lab.t = 0.0;
-    }
-    let text = match (ask, said) {
-        (Some(Ask::Restart), _) => format!("NPC: stuck at '{}'; the round starts again", step.label()),
-        (_, Some(problem)) => format!("NPC: {} ({problem})", to.label()),
-        _ => format!("NPC: {}", to.label()),
-    };
-    info!("object-use lab: {text}");
-    let now = world.resource::<Time<Real>>().elapsed_secs();
-    if let Some(mut toast) = world.get_resource_mut::<KitToast>() {
-        toast.show(text, now);
+    let mut lab = world.resource_mut::<ObjectUseLab>();
+    lab.wait_s = (lab.wait_s - dt).max(0.0);
+    if lab.wait_s <= 0.0 {
+        next_round(world, npc, key);
     }
 }
 
-/// Carries out `ask`; a problem to show, if any.
-fn apply(world: &mut World, ask: Ask) -> Option<String> {
-    let (npc, key) = lab_npc(world)?;
-    match ask {
-        Ask::GoTo(spawn) => {
-            if spawn == APPROACH {
-                if recover_cup(world) {
-                    info!("object-use lab: the cup was gone from the world (taken, broken or lost): placed again on the table");
-                }
-                reset_cup(world);
-            }
-            let at = world.resource::<ObjectUseLab>().spawns.iter().find(|(n, _)| n == spawn).map(|(_, at)| *at);
-            let Some(at) = at else { return Some(format!("no spawn {spawn} in the level")) };
-            let ws = world.get::<ActorSpace>(npc)?.0.clone();
-            let place = Location::new(ws, WorldPos::from_f64(at.as_dvec3()));
-            let id = push(world, key, DirectiveKind::GoTo(place));
-            world.resource_mut::<ObjectUseLab>().walk = id;
-            id.is_none().then(|| "no directive stack".to_owned())
-        }
-        Ask::Hold => {
-            let cup = world.query::<(Entity, &ItemBase)>().iter(world).find(|(_, b)| b.base.id.as_str().eq_ignore_ascii_case(CUP)).map(|(e, _)| e);
-            let Some(cup) = cup else { return Some("no cup in the lab".to_owned()) };
-            world.write_message(HoldProp { holder: npc, prop: cup });
-            world.write_message(UseHeld { holder: npc, use_id: RecordId::new(PICK_UP) });
-            None
-        }
-        Ask::Use(id) => {
-            world.write_message(UseHeld { holder: npc, use_id: RecordId::new(id) });
-            None
-        }
-        Ask::Sit => {
-            let radius = mw_walkers_bevy::use_verb::default_radius(world);
-            match mw_walkers_bevy::use_verb::use_near(world, key, SEAT_TAG, radius) {
-                Ok((id, ..)) => {
-                    world.resource_mut::<ObjectUseLab>().seat = Some(id);
-                    None
-                }
-                Err(e) => Some(e),
-            }
-        }
-        Ask::Stand => {
-            let seat = world.resource_mut::<ObjectUseLab>().seat.take();
-            let cancelled = seat.map_or(0, |id| cancel(world, key, |d| d == id));
-            (cancelled == 0).then(|| "the seat directive had ended".to_owned())
-        }
-        Ask::Restart => {
-            if world.get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some()) {
-                world.write_message(LetGo { holder: npc, at: None });
-            }
-            let ids: Vec<DirectiveId> = {
-                let mut lab = world.resource_mut::<ObjectUseLab>();
-                lab.walk.take().into_iter().chain(lab.seat.take()).collect()
-            };
-            cancel(world, key, |d| ids.contains(&d));
-            None
-        }
+/// Starts a round when the last one is over, the NPC is free and the cup is in the world.
+fn next_round(world: &mut World, npc: Entity, key: ActorKey) {
+    let lab = world.resource::<ObjectUseLab>();
+    let stack = world.get_resource::<AiDirectives>().and_then(|d| d.get(key));
+    let running = lab.round.is_some_and(|id| stack.is_some_and(|s| s.status(id) != DirectiveStatus::Ended));
+    if running || lab.cup_rest.is_none() || !free(world, npc, key) {
+        return;
     }
+    if recover_cup(world) {
+        info!("object-use lab: the cup was gone from the world (taken, broken or lost): placed again on the table");
+    }
+    if !cup_present(world) {
+        return;
+    }
+    reset_cup(world);
+    let id = push(world, key, DirectiveKind::Custom(RecordId::new(ACTIVITY)));
+    world.resource_mut::<ObjectUseLab>().round = id;
 }
 
 /// The cup's physics body in the active world, if it streamed in.
@@ -481,14 +291,14 @@ fn push(world: &mut World, key: ActorKey, kind: DirectiveKind) -> Option<Directi
     Some(id)
 }
 
-/// Cancels `key`'s directives whose id `which` accepts; how many.
-fn cancel(world: &mut World, key: ActorKey, which: impl Fn(DirectiveId) -> bool) -> usize {
+/// Cancels `key`'s directive `id`.
+fn cancel(world: &mut World, key: ActorKey, id: DirectiveId) {
     let now = now(world);
-    let mut events = Vec::new();
-    world
-        .get_resource_mut::<AiDirectives>()
-        .and_then(|mut d| d.get_mut(key).map(|s| s.cancel_where(now, &MorrowindPolicy, &mut events, |e| which(e.id))))
-        .unwrap_or(0)
+    if let Some(mut d) = world.get_resource_mut::<AiDirectives>()
+        && let Some(stack) = d.get_mut(key)
+    {
+        stack.cancel_where(now, &MorrowindPolicy, &mut Vec::new(), |e| e.id == id);
+    }
 }
 
 #[cfg(test)]
