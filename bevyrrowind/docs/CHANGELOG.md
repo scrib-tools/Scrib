@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-07 (reach and place, BG-215/218): an NPC now steps to where its arm can reach before picking up or putting down a cup, its hand goes onto the cup before it moves (bending at the waist when the arm alone is short), and the put-down sets the cup exactly back on the table instead of dropping it; a cup out of reach is left where it is, with the reason in the log.
 - 2026-12-07 (GPU water, reflections): with DLSS on, the water's scene copy and reflections are now computed at the resolution the game actually renders instead of the window's (switch `water.targets.render_resolution`), same picture.
 - 2026-12-07 (GPU water, motion vectors): the water's motion-vector redraw now skips water hidden behind buildings and hills before shading it (switch `water.velocity.depth_test`), same result.
 - 2026-12-07 (GPU water, caustics): the underwater light pattern now refracts each point of the waves once per frame instead of 72 times (same picture, less GPU work, switch `water.caustics.land_once`); an opt-in `water.caustics.every_plane` off redraws half the depth planes a frame, waiting on the owner's look check WA-25.
