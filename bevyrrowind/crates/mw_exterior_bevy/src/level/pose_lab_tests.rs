@@ -419,3 +419,79 @@ fn the_player_uses_every_pose_lab_piece() {
     }
     assert!(failed.is_empty(), "pieces the player could not use: {failed:#?}");
 }
+
+// --- What the 2026-12-07 sitting showed ----------------------------------------------------------------------
+
+/// The NPC's toasts follow its body: sent on to the bench while it still uses the stool, nothing is announced; its
+/// getting up names the stool; the bench is announced when its use there starts (the sitting logged "NPC sits on the
+/// bench" in the press's frame and "NPC left the bench" 10 ms later, before it had walked anywhere).
+#[test]
+fn the_npc_toasts_name_the_piece_its_body_uses() {
+    let (stool, bench) = (Some(1), Some(2));
+    let mut using = None;
+    assert_eq!(npc_change(&mut using, stool, false), None, "walking to the stool");
+    assert_eq!(npc_change(&mut using, stool, true).as_deref(), Some("NPC sits on the stool"));
+    assert_eq!(npc_change(&mut using, stool, true), None, "holds");
+    // `next`: the lab now sends it to the bench, its body still sits on the stool.
+    assert_eq!(npc_change(&mut using, bench, true), None, "the bench is not announced while it sits on the stool");
+    assert_eq!(npc_change(&mut using, bench, false).as_deref(), Some("NPC left the stool"));
+    assert_eq!(npc_change(&mut using, bench, false), None, "walking to the bench");
+    assert_eq!(npc_change(&mut using, bench, true).as_deref(), Some("NPC sits on the bench"));
+    assert_eq!(npc_change(&mut using, None, false).as_deref(), Some("NPC left the bench"));
+}
+
+/// The player's lines name the piece (the nearest stop place), the verb, the enter's clip path and a drop's reason.
+#[test]
+fn the_player_lines_name_piece_verb_clip_and_reason() {
+    let places = places(&level());
+    assert_eq!(piece_at(&places, Vec3::new(-10.1, 0.45, -0.2)), Some("chair"));
+    assert_eq!(piece_at(&places, Vec3::new(7.6, 1.0, 0.3)), Some("counter"));
+    assert_eq!(piece_at(&places, Vec3::new(0.0, 0.0, 8.0)), None, "the spawn is near no piece");
+    assert_eq!(player_line(&SeatStep::Entered, "Sit", "chair", "baked enter clip").as_deref(), Some("player Sit on the chair: entered (baked enter clip)"));
+    assert_eq!(player_line(&SeatStep::Exited, "Lie", "bed", "").as_deref(), Some("player Lie on the bed: left"));
+    assert_eq!(player_line(&SeatStep::NoEntrance, "Sit", "stool", "").as_deref(), Some("player Sit on the stool: dropped: no free entrance"));
+    assert_eq!(player_line(&SeatStep::Asked, "Sit", "stool", ""), None, "no line for the steps of a use that runs");
+    assert_eq!(band_cm(0.45), 45);
+    assert_eq!(band_cm(-1.0), 0);
+}
+
+/// BG-249 (items 1 and 5 of the sitting): the level's navmesh is built from its `objects` only
+/// (`level/nav.rs` `LevelGeometry::of`), so the six `placed` pieces stand on walkable navmesh. The chair's pull-out
+/// (`chair.pull_out`: stand 0.85 m behind the seat, slide the chair 0.4 m toward the stander, then `slot:sit`) leaves
+/// the NPC behind the moved chair; its walk back to the front entrance (`mw_walkers_bevy` `slot_use.rs` re-approach)
+/// gets a corridor straight through the chair, whose collider stops the body. A baked cell's tiles have every
+/// static's collision cut out: here a path from behind the chair to its front must go round it (the NPC's radius
+/// plus the chair's half depth from its centre).
+#[test]
+#[ignore = "BG-249: the level navmesh ignores placed furniture; NPC corridors run through the pieces"]
+fn the_level_navmesh_routes_round_the_lab_chair() {
+    use sf_nav::{Goal, NavBackend, PathQuery, PathStatus, QueryFilter};
+    use sf_nav_recast::{RecastBackend, RecastConfig};
+    use sf_world::Location;
+    let level = level();
+    let ws = crate::level::worldspace(&level.name);
+    let dir = tempfile::tempdir().unwrap();
+    let nav = crate::level::nav::build(&level, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
+    let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).unwrap();
+    assert_eq!(crate::level::nav::insert(&mut backend, &nav), 0);
+    let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
+    let at = |v: Vec3| Location::new(ws.clone(), WorldPos::from_f64(v.as_dvec3()));
+    let chair = level.placed.iter().find(|p| p.name.as_deref() == Some("chair")).expect("the chair").at.with_y(0.0);
+    let (behind, front) = (chair + Vec3::new(0.0, 0.0, 0.85), chair - Vec3::new(0.0, 0.0, 0.85));
+    let path = backend.find_path_now(PathQuery::new(mw_bake::nav::HUMANOID, at(behind), Goal::Point(at(front)), filter)).expect("a path query");
+    assert_eq!(path.status, PathStatus::Complete);
+    let points: Vec<Vec3> = std::iter::once(behind).chain(path.waypoints.iter().map(|w| w.pos.to_f64().as_vec3())).collect();
+    // The closest the corridor's polyline comes to the chair's centre, on the floor.
+    let closest = points
+        .windows(2)
+        .map(|w| {
+            let (a, b) = (w[0].with_y(0.0), w[1].with_y(0.0));
+            let ab = b - a;
+            let t = if ab.length_squared() > 0.0 { ((chair - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+            (a + ab * t - chair).length()
+        })
+        .fold(f32::INFINITY, f32::min);
+    println!("behind -> front of the chair: {} waypoints, closest {closest:.2} m to its centre", points.len());
+    // The chair's half depth (~0.25 m) plus a walker's radius (~0.3 m).
+    assert!(closest >= 0.5, "the corridor runs {closest:.2} m from the chair's centre: through the chair");
+}
