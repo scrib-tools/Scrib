@@ -189,6 +189,22 @@ holds; every `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues
 furniture statics (no BG-208). Reachable: `level/grip_lab_tests.rs` (Carry offered and a carry use per table prop
 over the real install, the chair's pull-out with its stand spot, the errand's paths on the level navmesh).
 
+## Pose lab (built, pose slots, 2026-12-07)
+
+`levels/pose-lab.ron`, scene `level-pose-lab` (noon, clear, camera `row`, player at `start` facing the row), visual
+check IN-POSE. One piece per pose clip family with a baked loop, in a row 3 m apart: `furn_com_r_chair_01`
+(`seat.chair`), `furn_de_p_stool_01` (`seat.stool`), `furn_com_rm_bench_02` (`seat.bench`),
+`furn_velothi_prayer_stool_01` (`seat.floor`), `active_de_r_bed_01` (`bed.lie` + `seat.bed_edge`), `furn_de_bar_01`
+(`counter.bar`), and a greybox wall with a lean spot: a 1 cm mat without collider whose `interact: Some("mw/lean_wall")`
+indexes the base mod's unbound wall lean def there (`level/points.rs`, the generic `Object::interact` hook). Each
+`placed` y lifts the model onto the floor (BG-212). `seat.chair.old` is not in the lab: it is a character style (old
+person) that no def or character selects. Fargoth (`ai: true`) visits the pieces through the walker host's `UseNear`
+(`level/pose_lab.rs`, stops `STOPS`, radius 1.5 m): kit `pose-lab.kit.ron`, `next` (Alt+5) the next stop, `stand`
+(Alt+6) gets up; the toast names each stop and when the use starts and ends. The player uses the game's prompts. The
+wall spot is NPC-only (a hook object has no body for the player's focus ray). Proof: `level/pose_lab_tests.rs` (kit,
+stops, hook, floor; ignored `the_player_uses_every_pose_lab_piece`) and `mw_walkers_bevy` `slot_use_real_tests.rs`
+(ignored `the_npc_uses_every_pose_lab_piece`), both on their own bake of this checkout (`mw_bake::proof`).
+
 ## Perception lab (built, AI47, 2026-11-25)
 
 `levels/perception-lab.ron`, scenes `level-perception` + `-light`, `-cover`, `-hearing`, `-search`, `-impacts` (hour 23,

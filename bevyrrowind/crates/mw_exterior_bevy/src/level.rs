@@ -44,6 +44,8 @@ pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
 pub mod object_use_lab;
+pub mod points;
+pub mod pose_lab;
 pub mod texture_lab;
 pub mod sparring_drinks;
 pub mod sparring_lab;
@@ -86,6 +88,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("creature-lab", include_str!("../../../levels/creature-lab.ron")),
     ("grip-lab", include_str!("../../../levels/grip-lab.ron")),
     ("object-use", include_str!("../../../levels/object-use.ron")),
+    ("pose-lab", include_str!("../../../levels/pose-lab.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -246,6 +249,10 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == object_use_lab::LEVEL {
         object_use_lab::add(app, &setup.level, object_use_lab::cup_of(&setup.worldspace, &setup.placed));
     }
+    if setup.level.name == pose_lab::LEVEL {
+        pose_lab::add(app, &setup.level);
+    }
+    points::add(app, &setup.level);
     if let Some(lab) = ai_lab::LabParts::of(&setup) {
         ai_lab::add(app, lab.cast());
     }
@@ -274,8 +281,8 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
 #[derive(Component)]
 pub struct LevelObject;
 
-/// A level prop (a dynamic body). `interact` is the level's interaction
-/// hook, kept for P11 (interaction points); nothing reads it yet.
+/// A level prop (a dynamic body). `interact`: the level's interaction hook (P11); the index reads it from the
+/// level ([`points`]), not from here.
 #[derive(Component)]
 #[allow(dead_code)] // `interact`: the P11 hook, read by nothing yet
 pub struct LevelProp {

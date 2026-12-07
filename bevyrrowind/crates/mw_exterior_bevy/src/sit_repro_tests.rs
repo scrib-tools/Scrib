@@ -45,7 +45,7 @@ const LOOP: &str = "interact.sit.loop";
 // --- Flat ground (copied from `sf_interaction_bevy/src/tests_seat.rs`) -------------------------
 
 /// Flat ground at y = 0.
-struct Plane;
+pub(crate) struct Plane;
 
 impl HeightSurface for Plane {
     fn height(&self, _p: WorldPos) -> Option<f32> {
@@ -61,7 +61,7 @@ impl HeightSurface for Plane {
 }
 
 #[derive(Resource)]
-struct Flat(TerrainProbe<Plane>);
+pub(crate) struct Flat(pub(crate) TerrainProbe<Plane>);
 
 impl GroundProbe for Flat {
     fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
@@ -77,13 +77,13 @@ fn frame_of(t: &WorldTransform) -> Frame {
 }
 
 /// `sf_interaction_bevy/src/seat.rs` `yaw_of`: facing of a world rotation (yaw 0 faces +Z).
-fn yaw_of(rotation: Quat) -> f32 {
+pub(crate) fn yaw_of(rotation: Quat) -> f32 {
     let f = rotation * Vec3::Z;
     f.x.atan2(f.z)
 }
 
 /// `sf_interaction_bevy/src/seat.rs` `band_cm`.
-fn band_cm(band: f32) -> u16 {
+pub(crate) fn band_cm(band: f32) -> u16 {
     let cm = (band * 100.0).round();
     if cm.is_nan() || cm <= 0.0 {
         0
@@ -97,7 +97,7 @@ fn band_cm(band: f32) -> u16 {
 }
 
 /// `mw_interaction_bevy/src/input.rs` `score`: a focus candidate's score from its distance.
-fn score(distance: f32) -> f32 {
+pub(crate) fn score(distance: f32) -> f32 {
     1.0 / (1.0 + distance.max(0.0))
 }
 
@@ -246,7 +246,7 @@ struct Log {
 }
 
 /// The tick's command: nothing pressed (the Sit is the activation pipeline's, not a button).
-fn write_commands(tick: Res<ActionTick>, mut characters: Query<&mut ActionCharacter>) {
+pub(crate) fn write_commands(tick: Res<ActionTick>, mut characters: Query<&mut ActionCharacter>) {
     for mut c in &mut characters {
         c.command = Command::empty(tick.0);
     }
