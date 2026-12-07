@@ -34,6 +34,7 @@ pub mod lamps;
 mod importer;
 mod inputs;
 pub mod nav;
+pub mod proof;
 mod summary;
 pub mod far;
 pub mod script;

@@ -1335,6 +1335,17 @@
             flags: ["--weather", "clear"],
             checks: ["IN-OU"],
         ),
+        // ---- Pose lab (levels/pose-lab.ron; controls levels/pose-lab.kit.ron) ----
+        (
+            name: "level-pose-lab",
+            level: "pose-lab",
+            camera: "row",
+            hour: 12.0,
+            description: "Pose lab: a chair, a stool, a bench, a prayer stool, a bed, a bar counter and a wall lean spot in a row; the player sits, lies and leans through the prompts, an NPC visits each piece (Alt+5); noon, clear",
+            look_for: "sit, lie and lean on each piece and leave again: no pop or slide going in or out, the pose holds still; the NPC does the same on each piece it visits",
+            flags: ["--weather", "clear"],
+            checks: ["IN-POSE"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",

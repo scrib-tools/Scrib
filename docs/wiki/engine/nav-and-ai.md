@@ -128,6 +128,8 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   selected or clicked NPC's spot, radius default `mw.ai.use_radius_m`, refused when no slot of the tag in range is one
   its body plays); counters and beds wait for their clips (AN30). Lying in a bed
   (`bed.lie`, AI14e) the NPC is asleep (no sight; loud noise, touch, damage wake it) and wakes as it gets up or demotes.
+  Still a parallel host to the player's seat rules (2026-12-07): its fallback is its own `ai.slots.pose_blend_s` blend,
+  not the action layer's procedural enter (`sf_action/src/pose.rs`); merging the two is the open one-path slice.
 - **Swing doors** (AI14f; `mw_walkers_bevy/src/door_pass.rs`): a walker whose corridor crosses a shut swing door within
   `ai.slots.door_probe_m` queues on its doorway slot, stands clear of the leaf's arc, opens it through `ActivateCommand`
   (`open`), walks through and releases (the door closes behind). Doors in `NpcRefusedDoors` (locked, trapped or `OnActivate`-scripted swing doors, AI14f2: the AI12c rule) or

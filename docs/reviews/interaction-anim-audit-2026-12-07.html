@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interaction and animation audit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one reading column, verdict first, evidence tables that scroll on their own. */
+:root {
+  --bg: #f4f6f7;
+  --panel: #ffffff;
+  --ink: #18222b;
+  --muted: #5a6975;
+  --line: #d5dce1;
+  --accent: #0d6b6e;
+  --keep: #1f7a4a;
+  --fix: #b4541a;
+  --gap: #a32c3c;
+  --keep-bg: #e3f3ea;
+  --fix-bg: #fbeadc;
+  --gap-bg: #f8e1e4;
+  --font-display: "Archivo", "Arial Narrow", Arial, sans-serif;
+  --font-body: "Source Sans 3", "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12181d; --panel: #1a2229; --ink: #e4eaee; --muted: #9aa8b3; --line: #2e3a44;
+    --accent: #5cc4c1; --keep: #6fcf97; --fix: #f0a06a; --gap: #f08a98;
+    --keep-bg: #16382a; --fix-bg: #40291a; --gap-bg: #42202a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12181d; --panel: #1a2229; --ink: #e4eaee; --muted: #9aa8b3; --line: #2e3a44;
+  --accent: #5cc4c1; --keep: #6fcf97; --fix: #f0a06a; --gap: #f08a98;
+  --keep-bg: #16382a; --fix-bg: #40291a; --gap-bg: #42202a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 17px; line-height: 1.55; }
+main { max-width: 860px; margin: 0 auto; padding: 40px 20px 72px; display: flex; flex-direction: column; gap: 36px; }
+header p { color: var(--muted); margin: 6px 0 0; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 34px; font-weight: 700; }
+h2 { font-size: 23px; font-weight: 700; padding-bottom: 8px; border-bottom: 2px solid var(--accent); }
+h3 { font-size: 18px; font-weight: 700; }
+section { display: flex; flex-direction: column; gap: 14px; }
+p, ul, ol { margin: 0; max-width: 70ch; }
+ul, ol { padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.82em; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+.answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.answer { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--accent); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.answer .q { font-family: var(--font-display); font-weight: 500; color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; }
+.answer .a { font-family: var(--font-display); font-weight: 700; font-size: 19px; }
+.answer p { font-size: 16px; }
+.fault { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--fix); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.fault dl { margin: 0; display: grid; grid-template-columns: 130px 1fr; gap: 8px 14px; }
+.fault dt { color: var(--muted); font-weight: 600; }
+.fault dd { margin: 0; }
+@media (max-width: 560px) { .fault dl { grid-template-columns: 1fr; gap: 2px 0; } .fault dd { margin-bottom: 8px; } }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 15.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--font-display); font-weight: 500; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+.pill { display: inline-block; font-family: var(--font-display); font-weight: 700; font-size: 12px; letter-spacing: 0.03em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.keep { color: var(--keep); background: var(--keep-bg); }
+.pill.fix { color: var(--fix); background: var(--fix-bg); }
+.pill.gap { color: var(--gap); background: var(--gap-bg); }
+.ev { color: var(--muted); font-size: 14px; }
+.note { border-left: 3px solid var(--line); padding-left: 14px; color: var(--muted); }
+ol.plan { counter-reset: step; list-style: none; padding: 0; gap: 12px; max-width: none; }
+ol.plan li { counter-increment: step; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px 14px 56px; position: relative; }
+ol.plan li::before { content: counter(step); position: absolute; left: 16px; top: 14px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--panel); font-family: var(--font-display); font-weight: 700; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+ol.plan strong { font-family: var(--font-display); }
+ol.plan .done { display: block; margin-top: 6px; color: var(--muted); font-size: 15.5px; }
+.sources li { font-size: 15px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Interaction and animation audit</h1>
+  <p>7 December 2026. Code read at <code>6ad29fb0</code>, five sourced research passes, and the 5 December audit checked against both. No code was changed and nothing was run.</p>
+</header>
+
+<section>
+  <div class="answers">
+    <div class="answer">
+      <span class="q">Are we heading the right way?</span>
+      <span class="a">The foundations, yes. Three structural faults, no.</span>
+      <p>Smart objects, claims, entry points, grips on objects and the player's warped sit match what shipped engines do. The Frankenstein feeling comes from three specific faults below. None needs a rewrite.</p>
+    </div>
+    <div class="answer">
+      <span class="q">What is the big bottleneck?</span>
+      <span class="a">Precision is asked of generated clips, and nothing at runtime supplies it.</span>
+      <p>Hands, feet and seats only line up if the clip happens to fit. No free generator delivers that. When a clip fails its quality gate, the feature disappears instead of degrading.</p>
+    </div>
+    <div class="answer">
+      <span class="q">Will the world feel alive?</span>
+      <span class="a">The machinery is mostly there. The world is not using it yet.</span>
+      <p>Research puts aliveness in awareness, routines and persistence, all largely built. Almost no content sends NPCs to benches, taverns or counters. Exact hand work is late polish in every source, and it was tackled first here.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What you saw, and why</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Symptom</th><th>Cause in the code</th></tr></thead>
+    <tbody>
+      <tr><td>The player cannot lean or lie down</td><td>Only sitting has action rules (<code>sf_action/src/seat_rules.ron</code>). No lean or lie rules exist. "Lean" is offered anyway and only walks the character to the counter. Sleep writes a log line.</td></tr>
+      <tr><td>The player sits on one chair and little else</td><td>The player's sit needs a complete enter, loop and exit set for the seat's type and height. The clip cook rejected most enter and exit clips for foot slide, so one chair height has a whole set. Other seats refuse. <span class="ev">BG-220, BG-40, BG-106</span></td></tr>
+      <tr><td>NPCs don't pull the chair far enough</td><td>The pull distance is a fixed 0.4 m in the data table (<code>object_use.ron</code>, <code>chair.pull_out</code>). It is not derived from the chair's depth or the table's edge.</td></tr>
+      <tr><td>NPCs don't have both hands on the chair</td><td>Likely, not measured: the hands are pulled to the grips by arm-only IK from a stand spot 0.85 m behind the backrest, and every grip number in the table is marked as a guess that was never tuned. A full-body solver that lets the spine give exists, but the character graph does not use it.</td></tr>
+      <tr><td>NPCs grab objects the wrong way</td><td>Nothing moves the carrying hand to the object. The clip plays, the object stays put, and at the clip's attach mark the object jumps into the hand: about 18 cm for the cup. <span class="ev">BG-215; <code>sf_interaction_bevy/src/object_use.rs:588</code></span></td></tr>
+      <tr><td>NPCs drop objects on the floor instead of placing them</td><td>The put-down lets go wherever the clip left the hand, then physics takes over. Measured: 0.94 m high and 0.23 m short of a 0.80 m table. <span class="ev">BG-215, BG-218</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>What already matches shipped engines</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Part</th><th>Shipped practice</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Objects carry slots, entry points and verbs; users claim a slot, walk to it, use it, release it</td><td>Unreal Smart Objects (claim, get slot transform, navigate, use, release); Bethesda furniture markers; Witcher 3 action points</td><td><span class="pill keep">KEEP</span></td></tr>
+      <tr><td>The player's sit: walk to the start pose, warp the enter clip onto the seat, loop, exit</td><td>Unreal Motion Warping onto a slot; Bethesda's entry point is the first frame of the enter clip</td><td><span class="pill keep">KEEP</span></td></tr>
+      <tr><td>Grips, finger poses and key points stored on the object class, per use, as data</td><td>Final IK interaction targets on the prop; Valve and Meta author hand poses on the object, mirrored per hand</td><td><span class="pill keep">KEEP</span></td></tr>
+      <tr><td>Enter, loop, exit clip phases with timing marks in the clip</td><td>Witcher 3 job trees, Cyberpunk workspots, Bethesda furniture all use the same phases</td><td><span class="pill keep">KEEP</span></td></tr>
+      <tr><td>Blend graph with foot placement, look-at, upper-body slot, inertial blending</td><td>Standard runtime stack; owner-confirmed on walk, slope lean and roll</td><td><span class="pill keep">KEEP</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>The three faults</h2>
+
+  <div class="fault">
+    <h3>1. Two kinds of character body</h3>
+    <dl>
+      <dt>What the code does</dt>
+      <dd>The player is an "action character": the action layer runs its moves with root-motion warping. NPCs are "walkers" with their own host that slides the feet onto the seat and plays the loop. Chair pull-out and held props add a third host with an adapter for each side. The spec says no plan exists to merge them. <span class="ev"><code>mw_walkers_bevy/src/slot_use.rs</code>, <code>sf_interaction_bevy/src/seat.rs</code>, <code>superfargoth/docs/specs/ai-slots.md</code></span></dd>
+      <dt>Shipped practice</dt>
+      <dd>The player and NPCs use the same assets and the same path (Bethesda furniture, Cyberpunk workspots, Unreal Smart Objects).</dd>
+      <dt>What it costs</dt>
+      <dd>Every interaction is built and debugged twice. NPCs can lean and lie because their host accepts a loop alone; the player cannot because the action layer has no rules for them. The player gets warped alignment; NPCs do not. Bugs appear on one side only.</dd>
+      <dt>Way out</dt>
+      <dd>One path for pose slots. NPC fighters are already promoted to action characters near a drawn weapon, so the mechanism exists. The cost per NPC needs measuring before it becomes the rule.</dd>
+    </dl>
+  </div>
+
+  <div class="fault">
+    <h3>2. Hands follow the clip, and objects jump to the hands</h3>
+    <dl>
+      <dt>What the code does</dt>
+      <dd>During the reach the object rests and no IK pulls the carrying hand to it. At the attach mark the object is moved into the hand. On put-down it is released into physics at the hand's position. The clips assume a table at exactly 0.80 m and a body of one size.</dd>
+      <dt>Shipped practice</dt>
+      <dd>The reach clip is never trusted to hit. Hand IK weight rises to 1 on a target stored on the object, the object is attached only then, and it is kinematic while held. Put-down runs the same reach to a known valid surface position and sets the object there. Final IK's documentation, a published animation programmer's write-up and Meta's interaction guidelines all describe this.</dd>
+      <dt>What it costs</dt>
+      <dd>Wrong grabs, the 18 cm jump, the cup on the floor, hands that move when a Dark Elf or a Nord replaces the reference body (BG-190, BG-191). The object-use spec marks contact as a match with Final IK; the code skips Final IK's central step.</dd>
+      <dt>Way out</dt>
+      <dd>One reach-and-place layer, driven by the grips that already exist as data. The full-body IK solver is already written (<code>sf_anim/src/ik/full_body.rs</code>) and only needs a node in the character graph.</dd>
+    </dl>
+  </div>
+
+  <div class="fault">
+    <h3>3. Clips are prerequisites, and they multiply</h3>
+    <dl>
+      <dt>What the code does</dt>
+      <dd>A seat needs clips per type, height band, entry side and phase: 54 seat clip slots for about 7 seat types. When the cook rejects a clip, the seat stops working for the player.</dd>
+      <dt>Shipped practice</dt>
+      <dd>Studios also multiply content, with animation departments: Rockstar is quoted at close to a thousand ambient animation sets for GTA 6. The cheaper standard is correction at runtime: one published method covers every start direction from three clips by spreading the correction over the clip.</dd>
+      <dt>What it costs</dt>
+      <dd>Coverage depends on a generator's hit rate. The review time (about 2 hours per 200 takes) grows with every new axis.</dd>
+      <dt>Way out</dt>
+      <dd>One clip set per posture (chair sit, floor sit, lie, wall lean, counter lean), fitted by warping, pelvis fit and IK. Where no enter clip passes, a procedural enter: the body blends into the held pose with feet planted. NPCs already have that fallback. Better clips then arrive as data and raise quality without unlocking anything.</dd>
+    </dl>
+  </div>
+
+  <p class="note">Two working habits make these worse. First, tests pass on hand-built characters while the game fails: three of the tankard scene's bugs (BG-207, BG-216, BG-219) could not show in any test, and the bug list itself notes that no headless run of the real game exists. Second, breadth: the interaction crates hold about 39,000 lines, tests included, covering fire spread, noise, bashing, debris and reset rules, while sit, lean and lie, the first things a player tries, are partly wired.</p>
+</section>
+
+<section>
+  <h2>The 5 December audit, checked</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Its claim</th><th>Result</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>Not a tuning problem; baked full-body clips cannot reach "infinite"</td><td><span class="pill keep">HOLDS</span></td><td>Fault 3. Research found no zero-budget team doing it by clip volume.</td></tr>
+      <tr><td>Contact must be solved at runtime, on the real body, against the real object</td><td><span class="pill keep">HOLDS</span></td><td>Fault 2. This is the standard technique, and Kimodo's own model card says it has "no awareness of objects in the scene".</td></tr>
+      <tr><td>Upper-body clips over a seated or standing base give variety without N×M</td><td><span class="pill keep">HOLDS</span></td><td>Rockstar's three hand-state versions per item interaction are the same idea done by hand.</td></tr>
+      <tr><td>Main bet: run MotionBricks during play to move between poses stored on objects</td><td><span class="pill gap">NOT SUPPORTED</span></td><td>Its paper says "object interactions are not explicitly modeled"; reach success is measured on the root, not the hands; foot skate is about 4 times mocap's; the runtime is TensorRT, NVIDIA only; no RTX 4060, AMD or CPU numbers exist; nobody outside NVIDIA has shown it on varied furniture; no shipped game uses it.</td></tr>
+      <tr><td>"The runtime stack is good and almost all of it survives"</td><td><span class="pill fix">INCOMPLETE</span></td><td>It did not see the two character bodies, nor that the carrying hand has no reach IK. It assumed runtime hand IK was already in the path.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Its cheap offline test (feed MotionBricks moving approach poses instead of static ones) is still worth an afternoon later, as a way to get better enter clips. It is not this week's fix and not a reason to wait.</p>
+</section>
+
+<section>
+  <h2>Generators and free data</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+    <tbody>
+      <tr><td>Is text-to-motion good enough for contact-accurate interactions?</td><td>No. NVIDIA lists foot skating and no object awareness as Kimodo's limits. It is reliable for locomotion, gestures and in-place actions, which matches your own results: the in-place action batch passed its gates 176 of 176 and the furniture hold loops were confirmed by eye, while the cook refuses every generated walk start and stop (BG-200).</td></tr>
+      <tr><td>Does a free, redistributable set of everyday interaction animations exist?</td><td>No. Mixamo forbids redistributing raw files; AMASS, LaFAN1, Bandai Namco, TRUMANS are non-commercial; BONES-SEED forbids public repositories; Epic's sample is Unreal-only. CC0 packs (KayKit, Quaternius) cover sitting, lying and a few tool clips, with no pick up, put down, carry or lean found.</td></tr>
+      <tr><td>Is there open-source code to borrow?</td><td>No furniture or smart-object system with animation alignment exists in the open for Godot, Unity, Unreal or Bevy. Final IK's documented interaction model and Unreal's motion warping documentation are the references to build from.</td></tr>
+      <tr><td>May generated clips ship in a GPL game?</td><td>The NVIDIA Open Model License says NVIDIA claims no ownership of outputs, so baked clips look shippable. Shipping the weights themselves alongside GPL code is an open legal question.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Conclusion: keep generating what the generator is good at (hold loops, in-place upper-body actions, rough enter shapes) and stop asking it for contact. Your 25 November decision to stay off packs stands on the evidence: there is no usable pack to switch to.</p>
+</section>
+
+<section>
+  <h2>Where aliveness comes from</h2>
+  <p>No source ranks the ingredients by experiment. The closest is a study of 14 AAA games that counted what breaks believability; the rest is what developers stress in their own talks.</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Ingredient</th><th>Evidence</th><th>Scrib today</th></tr></thead>
+    <tbody>
+      <tr><td>NPCs notice the player and events, and never react absurdly</td><td>The most-violated values in the 14-game study were lack of awareness and no model of others. Hitman uses cheap per-level event zones.</td><td><span class="pill fix">PARTLY</span> Perception, greetings, head tracking and search reactions run. Alerted NPCs do nothing yet.</td></tr>
+      <tr><td>Purposeful movement tied to place and role</td><td>Guerrilla called Zero Dawn's living world a failure because NPCs were "set dressing" next to a sawmill nobody worked.</td><td><span class="pill gap">THIN</span> Schedules work, but the content file is 39 lines: shop hours and beds.</td></tr>
+      <tr><td>Persistence when the player is away</td><td>KCD2 runs about 2,400 NPCs on routines with AI level of detail.</td><td><span class="pill keep">BUILT</span> Logical tier, poses kept across unload.</td></tr>
+      <tr><td>Activity points with a few looping animations, time windows and probabilities</td><td>GTA scenario points, FFXV smart objects, Smart Zones.</td><td><span class="pill gap">THIN</span> Slots exist on furniture. Only beds are used by schedules; a chair is used when the console orders it.</td></tr>
+      <tr><td>Clean entry to and exit from an activity</td><td>Game AI Pro 2: three clips cover every direction with spread correction; the same correction serves "use a specific object".</td><td><span class="pill fix">PLAYER ONLY</span> Fault 1.</td></tr>
+      <tr><td>Exact hands on objects, chairs pulled out</td><td>Named by no source as a driver. The one example is Rockstar's hip-opened door: "months of development".</td><td>Where the latest sessions went (3 and 4 December).</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>The market scene from your brief is reachable in the sense the 5 December audit gave it: it reads as a person living, with hands that land where they should, and fine finger work stays a suggestion. The route there is populated activities with clean entries, then layered upper-body actions, then hand contact.</p>
+</section>
+
+<section>
+  <h2>Proposed order of work</h2>
+  <ol class="plan">
+    <li><strong>One reach-and-place layer.</strong> The carrying hand is driven to the object's grip, the object attaches only when the hand is on it, and put-down sets it on a chosen free spot. The full-body solver goes into the character graph. This one change addresses the wrong grab, the drop on the floor and the one-handed chair.
+      <span class="done">Done when: in the tankard scene the NPC picks up and puts back ten rounds running and the tankard ends within 2 cm of its spot every time, then your look.</span></li>
+    <li><strong>Sit, lean and lie for the player and NPCs through one path,</strong> with the procedural enter where no enter clip passes. Lean and lie rules are added for the player. A verb that cannot run is not offered.
+      <span class="done">Done when: in one scene the player and an NPC each sit on every seat type, lean on a wall and a counter, and lie on a bed.</span></li>
+    <li><strong>A headless run of the real game on a test scene,</strong> asserting those outcomes (seated within N seconds, object on the table). This is the check that would have caught the tankard scene's bugs before you did.</li>
+    <li><strong>Populate.</strong> Schedule and ambient rows send NPCs to benches, taverns, counters and walls by hour and probability. The 22 in-place gestures already baked (wave, talk, stretch, warm hands, yawn and others) and the drink clip play on the upper body while seated or leaning.
+      <span class="done">This is the step where a town starts to read as alive.</span></li>
+    <li><strong>Chair pull-out on top of step 1.</strong> Both hands pinned by the same layer; the distance computed from the chair and the table. No source found a shipped game doing this with IK (a forum report says inZOI ships one authored clip, from one side), so expect tuning.</li>
+  </ol>
+  <p>Steps 1 to 3 fit this week. Frozen meanwhile: new clip families, styles, creature clips, the runtime generation spike, and new interaction systems.</p>
+</section>
+
+<section>
+  <h2>Decisions for you</h2>
+  <ol>
+    <li><strong>Procedural sit-down as the fallback.</strong> Where a seat has no good enter animation, may the character blend into the seated pose with feet planted, so every seat works for the player now? Recommended: yes.</li>
+    <li><strong>Chairs pushed in at tables.</strong> Until the pull-out is reliable, may characters sit on them by sliding in, as Bethesda games do? Recommended: yes, as the fallback.</li>
+    <li><strong>Runtime generation.</strong> The 5 December audit asked you to make it the main bet. Recommended: no; park it behind steps 1 to 4.</li>
+    <li><strong>Player carry.</strong> On 3 December you kept the floating carry for the player. Step 1 would let the player hold objects in the hand like NPCs. Your decision stands unless you say otherwise.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>What this audit did not verify</h2>
+  <ul>
+    <li>Nothing was run and no animation was watched. Statements about look come from your recorded verdicts.</li>
+    <li>The cause of the one-handed chair pull is inferred from the code, not measured.</li>
+    <li>The cost of running every NPC that uses furniture through the action layer is unmeasured.</li>
+    <li>Research gaps: GDC Vault talks were readable as abstracts only; the Bethesda and Cyberpunk material is second-hand (modding wikis); no first-hand Naughty Dog or Rockstar source on hand placement was found; several pages returned errors and are listed in each note's "Not found" section.</li>
+    <li>The licence readings are not legal advice.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Sources</h2>
+  <p>Full sourced notes, one file per research pass, in <code>superfargoth/docs/research/interaction-anim-2026-12-07/</code>: <code>01-shipped-interaction-architectures.md</code>, <code>02-hands-props-contact.md</code>, <code>03-generative-motion-state.md</code>, <code>04-open-source-and-free-data.md</code>, <code>05-living-world.md</code>. The sources this report leans on most:</p>
+  <ul class="sources">
+    <li>Unreal Smart Objects overview: <a href="https://dev.epicgames.com/documentation/unreal-engine/smart-objects-in-unreal-engine---overview">dev.epicgames.com/documentation/unreal-engine/smart-objects-in-unreal-engine---overview</a></li>
+    <li>Unreal Motion Warping: <a href="https://dev.epicgames.com/documentation/unreal-engine/motion-warping-in-unreal-engine">dev.epicgames.com/documentation/unreal-engine/motion-warping-in-unreal-engine</a></li>
+    <li>Final IK Interaction System: <a href="https://www.root-motion.com/finalikdox/html/page10.html">root-motion.com/finalikdox/html/page10.html</a></li>
+    <li>Pick-up with IK weight then reparent: <a href="https://gamedeveloper.com/design/arrival-in-hell-dev-blog-5-picking-up-objects-with-ik">gamedeveloper.com/design/arrival-in-hell-dev-blog-5-picking-up-objects-with-ik</a></li>
+    <li>Animation programmer's notes on pick-ups and alignment: <a href="https://sites.google.com/view/realtime-animation-tips/tutorials/animation-procedural-power">sites.google.com/view/realtime-animation-tips/tutorials/animation-procedural-power</a></li>
+    <li>Meta, releasing held objects: <a href="https://developers.meta.com/vr/blog/object-interaction-part-3-releasing-objects/">developers.meta.com/vr/blog/object-interaction-part-3-releasing-objects</a></li>
+    <li>Witcher 3 action points and job trees: <a href="https://redkitwiki.cdprojektred.com/actionpoints.htm">redkitwiki.cdprojektred.com/actionpoints.htm</a></li>
+    <li>GTA 6 animation systems (second-hand): <a href="https://80.lv/articles/behind-the-incredible-new-tech-and-systems-rockstar-built-to-make-gta-6-feel-alive/">80.lv/articles/behind-the-incredible-new-tech-and-systems-rockstar-built-to-make-gta-6-feel-alive</a></li>
+    <li>Kimodo model card: <a href="https://huggingface.co/nvidia/Kimodo-SOMA-SEED-v1.1">huggingface.co/nvidia/Kimodo-SOMA-SEED-v1.1</a></li>
+    <li>MotionBricks paper: <a href="https://arxiv.org/html/2604.24833">arxiv.org/html/2604.24833</a></li>
+    <li>Believability study of 14 AAA games (Warpefelt and Strååt): <a href="https://people.dsv.su.se/~hw/papers/Warpefelt%20Str%C3%A5%C3%A5t%20-%20The%20Dos%20and%20Donts%20of%20NPC%20social%20capability.pdf">people.dsv.su.se/~hw/papers</a></li>
+    <li>Game AI Pro 2, chapter 36, animation and behaviour control: <a href="https://www.gameaipro.com/GameAIPro2/GameAIPro2_Chapter36_Realizing_NPCs_Animation_and_Behavior_Control_for_Believable_Characters.pdf">gameaipro.com/GameAIPro2/GameAIPro2_Chapter36</a></li>
+    <li>Horizon Forbidden West living world (talk report): <a href="https://www.gamedeveloper.com/marketing/adding-texture-to-the-people-and-places-of-horizon-forbidden-west">gamedeveloper.com/marketing/adding-texture-to-the-people-and-places-of-horizon-forbidden-west</a></li>
+    <li>KCD2, thousands of NPCs (GDC abstract): <a href="https://gdcvault.com/play/1035718/Supporting-Thousands-of-NPCs-in">gdcvault.com/play/1035718/Supporting-Thousands-of-NPCs-in</a></li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

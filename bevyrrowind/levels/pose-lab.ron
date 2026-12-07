@@ -1,0 +1,43 @@
+// Synthetic test level (docs/specs/test-levels.md, "Pose lab"; owner check IN-POSE): one piece of furniture per pose
+// clip family with a baked loop, in a row on a greybox floor: a chair (`seat.chair`), a stool (`seat.stool`), a bench
+// (`seat.bench`), a prayer stool (`seat.floor`), a bed (lie, and sit on its edge: `bed.lie`, `seat.bed_edge`), a bar
+// counter (lean: `counter.bar`), and a wall with a lean spot (`lean.wall`: the base mod's unbound `mw/lean_wall` def on
+// the floor mat in front of it, the object's `interact` hook). One NPC from the real records visits each piece in turn
+// from the kit (`pose-lab.kit.ron`); the player uses the game's own prompts. Meters, y up, x east, z south; yaw in
+// degrees, 0 faces -z. Morrowind furniture has its origin at mid-height (BG-212): each `placed` y lifts the model's
+// lowest visible point onto the floor (checked by `level/pose_lab_tests.rs`). Open with `bevyrrowind scene
+// level-pose-lab`.
+(
+    name: "pose-lab",
+    description: "Pose lab: a chair, a stool, a bench, a prayer stool, a bed, a bar counter and a wall lean spot in a row, and Fargoth to try each in turn",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "row", eye: (0.0, 3.2, 8.0), target: (0.0, 0.6, 0.0)),
+    ],
+    spawns: [
+        // The player faces the row from its south side.
+        (name: "start", at: (0.0, 0.0, 4.0)),
+        // The NPC waits at the row's west end, facing it.
+        (name: "visitor", at: (-13.0, 0.0, 2.0), yaw: 270.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (34.0, 16.0))),
+        // The wall behind the lean spot: 2 m wide, 2.4 m high, its south face at z = -0.3.
+        (name: "wall", shape: Box(size: (2.0, 2.4, 0.3)), at: (12.0, 0.0, -0.45), material: Orange),
+        // The lean spot: a 1 cm mat on the floor (no collider), the leaner's root at its center, the wall behind.
+        (name: "lean spot", shape: Box(size: (0.6, 0.01, 0.4)), at: (12.0, 0.0, 0.0), material: Blue, collide: false, interact: Some("mw/lean_wall")),
+    ],
+    actors: [
+        // The visitor: the game's own AI (the walker host's `UseNear`), Seyda Neen's wanderer.
+        (id: "fargoth", spawn: "visitor", ai: true),
+    ],
+    placed: [
+        (name: "chair", id: "furn_com_r_chair_01", at: (-10.0, 0.642, 0.0)),
+        (name: "stool", id: "furn_de_p_stool_01", at: (-7.0, 0.323, 0.0)),
+        (name: "bench", id: "furn_com_rm_bench_02", at: (-4.0, 0.269, 0.0)),
+        (name: "prayer stool", id: "furn_velothi_prayer_stool_01", at: (-1.0, 0.085, 0.0)),
+        (name: "bed", id: "active_de_r_bed_01", at: (3.0, 0.442, 0.0), yaw: 90.0),
+        (name: "counter", id: "furn_de_bar_01", at: (7.5, 0.472, 0.0)),
+    ],
+)

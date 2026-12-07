@@ -237,6 +237,7 @@ pub(crate) fn focus(
     state: Res<InteractionStateTags>,
     claims: Res<InteractionClaims>,
     index: Res<InteractionIndex>,
+    clips: Option<Res<crate::SeatClipSets>>,
     commits: Res<InteractionCommits>,
     owners: Option<Res<ChangeOwners>>,
 ) {
@@ -259,7 +260,7 @@ pub(crate) fn focus(
         let input = inputs.get(&player);
         if !frozen {
             f.verbs = target
-                .and_then(|t| offered_verbs(player, &m.tags, m.priority, t, &defs, &state, &claims, &index))
+                .and_then(|t| offered_verbs(player, &m.tags, m.priority, t, &defs, &state, &claims, &index, clips.as_deref()))
                 .map(|v| distinct_verbs(&v))
                 .unwrap_or_default();
             f.priority = m.priority;

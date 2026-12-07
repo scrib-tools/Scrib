@@ -242,7 +242,7 @@ impl BodySeats {
 const NO_FALLBACK: &str = "";
 
 /// `sf_interaction_bevy/src/seat.rs` `band_cm` (private there): a band in metres as whole cm.
-fn band_cm(band: f32) -> u16 {
+pub(crate) fn band_cm(band: f32) -> u16 {
     let cm = (band * 100.0).round();
     if cm.is_nan() || cm <= 0.0 {
         0

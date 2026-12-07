@@ -1,0 +1,19 @@
+// The pose lab's controls (scene `level-pose-lab`; test-scene-kit.md, test-levels.md "Pose lab"). Open the panel with
+// Ctrl+Backspace (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (free in the game's
+// bindings). The toast names the piece the NPC goes to and how its use ends. Actions: level/pose_lab.rs.
+Kit(
+  title: "Pose lab",
+  sections: [
+    ( name: "NPC", rows: [
+      Button( id: "next", label: "NPC: go to the next piece", action: "next", key: "Alt+5" ),
+      Button( id: "stand", label: "NPC: get up and wait", action: "stand", key: "Alt+6" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-POSE", look_for: "walk to each piece and press its prompt (Sit; on the bed Lie, or Sit from the held list; Lean at the counter), then leave with E, a jump or the stick; Alt+5 sends the NPC to the next piece (8 stops, the wall lean spot is the NPC's only)", questions: [
+      "On the chair, the stool, the bench, the prayer stool and the bed's edge, do you and the NPC sit down and stand up without a pop or a slide?",
+      "On the bed (lie) and at the bar counter (lean), does the body hold still in the pose and leave it cleanly?",
+      "On the stool and the bed's edge (no sit-down animation of their own: the body eases in), does the sit-down read as acceptable?",
+    ]),
+  ],
+)

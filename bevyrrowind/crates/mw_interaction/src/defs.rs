@@ -8,9 +8,12 @@
 //! entrance's approach point is on the floor where the enter clip starts. Pose families and verbs
 //! are the IN2 tags: family `seat` / `bed` / `counter`, verb `sit` / `lie` / `lean`
 //! ([`crate::activation::verb`]); clip families `seat.chair`, `seat.stool`, `seat.bench`,
-//! `seat.floor`, `seat.bed_edge`, `bed.lie`, `counter.table`, `counter.bar` (the anim contract's
-//! `<family>[.<style>].b<band cm>.{enter.<side>, loop, loop.fidget, exit.<side>}`: the animation
-//! side resolves a slot's family, band and sides to its nearest clip set).
+//! `seat.floor`, `seat.bed_edge`, `bed.lie`, `counter.table`, `counter.bar`. These names are the
+//! contract (interaction.md "Using a slot" 6): the bake names its slots after them,
+//! `<family>[.b<band cm>][.<batch>].{enter[.<side>], loop, exit[.<side>]}`, and the animation side
+//! resolves a slot's family, band and sides to its nearest clip set, a family without clips to the
+//! fallback family of its kind (`counter.table` stations lean with `counter.bar` clips). The wall
+//! lean spot (`lean.wall`) is data, not a census kind (`mw_mods` base data `mw/lean_wall`).
 //!
 //! - **Seat** ([`Kind::Seat`]): places of [`FurnitureParams::bench_seat_m`] along the axis across
 //!   its front (at least one; a chair is a bench of one). A bench of `n` > 1 places also gets the

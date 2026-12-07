@@ -1090,3 +1090,206 @@ mod lead {
         assert_eq!(steps(&app, player(), p).last(), Some(&SeatStep::Lost(SeatLoss::Claim)));
     }
 }
+
+// --- Lean, lie and sleep through the same rules (2026-12-07, interaction.md "Using a slot" 7) -----
+
+const BED: PlacementId = PlacementId(8);
+const SPOT: PlacementId = PlacementId(9);
+
+/// A bed at x = 3 whose `lie` slot plays the chair's clip family (any family the host has clips for), plus the
+/// slotless `sleep`; or, with `family` "lean.wall", a lean spot the host has no clips for.
+fn pose_def(id: &str, verb: TagId, family: &str, sleep: bool) -> Arc<InteractableDef> {
+    let mut def = (*chair()).clone();
+    def.id = RecordId::new(id);
+    def.slots[0].verb.verb = verb;
+    def.slots[0].clips = ClipFamily(family.into());
+    if sleep {
+        def.verbs.push(VerbDef { verb: sf_interaction::VERB_SLEEP, priority: 1, requires: TagFilter::default() });
+    }
+    Arc::new(def)
+}
+
+fn insert(app: &mut App, placement: PlacementId, def: Arc<InteractableDef>, x: f32) {
+    let owner = app.world_mut().spawn_empty().id();
+    let object = Frame { translation: Vec3::new(x, 0.0, 0.0), rotation: Quat::IDENTITY };
+    app.world_mut().write_message(IndexChange::Insert { placement, def, object, owner, disabled: SmallVec::new() });
+}
+
+#[derive(Resource, Default)]
+struct Rests(Vec<RestRequested>);
+
+fn gather_rests(mut rests: ResMut<Rests>, mut read: MessageReader<RestRequested>) {
+    rests.0.extend(read.read().copied());
+}
+
+fn offered_here(app: &App, user: UserKey, target: PlacementId) -> Vec<TagId> {
+    let w = app.world();
+    let clips = w.get_resource::<SeatClipSets>();
+    activate::offered_verbs(
+        user,
+        &[],
+        30,
+        target,
+        w.resource::<InteractionDefs>(),
+        w.resource::<InteractionStateTags>(),
+        w.resource::<InteractionClaims>(),
+        w.resource::<InteractionIndex>(),
+        clips,
+    )
+    .map(|v| v.iter().map(|c| c.verb).collect())
+    .unwrap_or_default()
+}
+
+/// Owner decision 3: a pose verb whose family the host cannot play is not offered (no lean without lean clips);
+/// one it can play is; without host clip sets nothing is filtered.
+#[test]
+fn a_pose_verb_the_host_cannot_play_is_not_offered() {
+    let mut app = aliased_app();
+    let lean = TagId::of("lean");
+    insert(&mut app, SPOT, pose_def("spot", lean, "lean.wall", false), 3.0);
+    frames(&mut app, 2);
+    assert!(offered_here(&app, player(), SPOT).is_empty(), "no lean.wall clips: Lean is not offered");
+    assert_eq!(offered_here(&app, player(), CHAIR), [sit()], "the chair's clips: Sit is offered");
+    // The validation refuses what is not offered.
+    app.world_mut().write_message(ActivateCommand { target: SPOT, verb: Some(lean), ..sit_command() });
+    frames(&mut app, 2);
+    assert_eq!(claim(&app), None, "nothing claimed");
+    app.world_mut().remove_resource::<SeatClipSets>();
+    assert_eq!(offered_here(&app, player(), SPOT), [lean], "no host clips known: no filter");
+}
+
+/// Sleep lies down first (rest.rs): the slotless `sleep` claims the bed's `lie` slot, the body enters it through the
+/// seat rules, and the one `RestRequested` comes when it lies (its slot named), not on the press. A bed whose lie the
+/// host cannot play rests at once, as before.
+#[test]
+fn sleep_lies_down_first_then_asks_for_rest() {
+    let mut app = aliased_app();
+    app.init_resource::<Rests>().add_systems(bevy_app::Last, gather_rests);
+    let lie = sf_interaction::VERB_LIE;
+    insert(&mut app, BED, pose_def("bed", lie, "seat.chair", true), 0.0);
+    let p = spawn(&mut app, 1, Vec3::new(0.0, 0.0, -1.0), player(), PLAYER, 30);
+    frames(&mut app, 10);
+    let sleep = ActivateCommand { target: BED, verb: Some(sf_interaction::VERB_SLEEP), slot: None, ..sit_command() };
+    app.world_mut().write_message(sleep.clone());
+    frames(&mut app, 2);
+    assert!(app.world().resource::<Rests>().0.is_empty(), "no rest on the press");
+    assert!(app.world().resource::<SeatUses>().get(player()).is_some_and(|u| u.rest && u.slot == SlotRef { placement: BED, slot: 0 }));
+    assert!(until(&mut app, 180, |a| mov(a, p) == RuleKey::of(LOOP)), "lay down: {:?}", mov(&app, p));
+    frames(&mut app, 2);
+    let rests = &app.world().resource::<Rests>().0;
+    assert_eq!(rests.len(), 1, "{rests:?}");
+    assert_eq!((rests[0].user, rests[0].placement, rests[0].slot), (player(), BED, Some(0)));
+
+    // A bed whose lie the host has no clips for: the rest is asked at once, nobody lies down.
+    let mut app = aliased_app();
+    app.init_resource::<Rests>().add_systems(bevy_app::Last, gather_rests);
+    insert(&mut app, BED, pose_def("bed", lie, "bed.lie", true), 0.0);
+    let _p = spawn(&mut app, 1, Vec3::new(0.0, 0.0, -1.0), player(), PLAYER, 30);
+    frames(&mut app, 10);
+    app.world_mut().write_message(sleep);
+    frames(&mut app, 2);
+    assert_eq!(app.world().resource::<Rests>().0.len(), 1);
+    assert!(app.world().resource::<SeatUses>().get(player()).is_none());
+}
+
+/// A bed (the chair's clips as its `lie` family) and a sleep command on it, gathering the rests.
+fn bed_app() -> (App, ActivateCommand) {
+    let mut app = aliased_app();
+    app.init_resource::<Rests>().add_systems(bevy_app::Last, gather_rests);
+    insert(&mut app, BED, pose_def("bed", sf_interaction::VERB_LIE, "seat.chair", true), 0.0);
+    let sleep = ActivateCommand { target: BED, verb: Some(sf_interaction::VERB_SLEEP), slot: None, ..sit_command() };
+    (app, sleep)
+}
+
+fn bed_claim(app: &App) -> Option<(UserKey, Phase)> {
+    app.world().resource::<InteractionClaims>().0.claim_on(SlotRef { placement: BED, slot: 0 }).map(|c| (c.user, c.phase))
+}
+
+fn bed_steps(app: &App, user: UserKey, e: Entity) -> Vec<SeatStep> {
+    steps_of(app, user, e, SlotRef { placement: BED, slot: 0 })
+}
+
+fn rests_of(app: &App) -> Vec<(UserKey, PlacementId, Option<u8>)> {
+    app.world().resource::<Rests>().0.iter().map(|r| (r.user, r.placement, r.slot)).collect()
+}
+
+/// A sleep whose lie-down ends without the body lying still rests (rest.rs skips a bed with a use, so the seat
+/// host asks when the use ends): a refused claim, a refused enter and a lost slot, each once and at once.
+#[test]
+fn a_sleep_that_cannot_lie_down_still_asks_for_rest() {
+    // The claim is refused: both users pass the free-slot check on the same tick, the higher priority wins it.
+    let (mut app, _) = bed_app();
+    let p = spawn(&mut app, 1, Vec3::new(0.0, 0.0, -1.0), player(), PLAYER, 30);
+    let _n = spawn(&mut app, 2, Vec3::new(1.0, 0.0, 0.0), npc(), NPC_HANDLE, 90);
+    frames(&mut app, 10);
+    app.world_mut().write_message(ScriptActivate { target: Handle(BED.0), actor: NPC_HANDLE, verb: Some(sf_interaction::VERB_LIE) });
+    app.world_mut().write_message(ScriptActivate { target: Handle(BED.0), actor: PLAYER, verb: Some(sf_interaction::VERB_SLEEP) });
+    frames(&mut app, 6);
+    assert_eq!(bed_claim(&app).map(|c| c.0), Some(npc()));
+    let got = bed_steps(&app, player(), p);
+    assert!(matches!(got.as_slice(), [SeatStep::Asked, SeatStep::ClaimRefused(_)]), "{got:?}");
+    assert!(app.world().resource::<SeatUses>().get(player()).is_none());
+    assert_eq!(rests_of(&app), vec![(player(), BED, Some(0))], "claim refused");
+
+    // The enter is refused (falling): the body never lies.
+    let (mut app, sleep) = bed_app();
+    let p = spawn(&mut app, 1, Vec3::new(0.0, 6.0, 0.0), player(), PLAYER, 30);
+    frames(&mut app, 2);
+    app.world_mut().write_message(sleep);
+    frames(&mut app, 4);
+    assert!(matches!(bed_steps(&app, player(), p).last(), Some(SeatStep::EnterRefused(_))), "{:?}", bed_steps(&app, player(), p));
+    assert!(app.world().resource::<SeatUses>().get(player()).is_none());
+    assert_eq!(rests_of(&app), vec![(player(), BED, Some(0))], "enter refused");
+
+    // The bed goes before the body lies.
+    let (mut app, sleep) = bed_app();
+    let p = spawn(&mut app, 1, Vec3::new(0.0, 0.0, -1.0), player(), PLAYER, 30);
+    frames(&mut app, 10);
+    app.world_mut().write_message(sleep);
+    frames(&mut app, 2);
+    assert!(rests_of(&app).is_empty());
+    app.world_mut().write_message(IndexChange::Remove { placement: BED, reason: InvalidReason::OwnerDestroyed });
+    frames(&mut app, 2);
+    assert!(matches!(bed_steps(&app, player(), p).last(), Some(SeatStep::Lost(_))), "{:?}", bed_steps(&app, player(), p));
+    assert_eq!(rests_of(&app), vec![(player(), BED, Some(0))], "slot lost");
+}
+
+/// The player taking the approach back with the stick asks for no rest and leaves nothing behind: the next sleep
+/// walks to the bed and lies down as usual.
+#[test]
+fn a_sleep_cancelled_with_the_stick_asks_for_no_rest_and_the_next_one_works() {
+    let (mut app, sleep) = bed_app();
+    let p = spawn_facing(&mut app, 1, Vec3::new(0.1, 0.0, -0.6), 0.0, player(), PLAYER, 30);
+    frames(&mut app, 10);
+    app.world_mut().write_message(sleep.clone());
+    assert!(until(&mut app, 120, |a| bed_steps(a, player(), p).contains(&SeatStep::Approaching)), "approach");
+    app.world_mut().resource_mut::<Sticks>().0.push((p, Vec2::new(0.0, 1.0)));
+    assert!(until(&mut app, 240, |a| a.world().resource::<SeatUses>().get(player()).is_none()), "use ended");
+    frames(&mut app, 2);
+    assert!(matches!(bed_steps(&app, player(), p).last(), Some(SeatStep::EnterRefused(_))));
+    assert!(rests_of(&app).is_empty(), "no rest after the player's own cancel");
+    assert_eq!(bed_claim(&app), None);
+
+    app.world_mut().write_message(sleep);
+    frames(&mut app, 2);
+    assert!(app.world().resource::<SeatUses>().get(player()).is_some_and(|u| u.rest), "the next sleep starts");
+    assert!(until(&mut app, 360, |a| mov(a, p) == RuleKey::of(LOOP)), "lay down: {:?}", mov(&app, p));
+    frames(&mut app, 2);
+    assert_eq!(rests_of(&app), vec![(player(), BED, Some(0))]);
+}
+
+/// `interact.pose.blend_s` reaches the offered slot's sense, and 0 (the documented "old refusal") can be set.
+#[test]
+fn the_pose_blend_tunable_reaches_the_sense_down_to_zero() {
+    for secs in [1.5_f32, 0.0] {
+        let mut app = app();
+        let id = app.world().resource::<sf_tunables_bevy::Tunables>().id("interact.pose.blend_s").expect("registered");
+        app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>().set(id, sf_tunables::Value::Float(f64::from(secs))).expect("0 is in range");
+        frames(&mut app, 2);
+        let p = spawn(&mut app, 1, Vec3::ZERO, player(), PLAYER, 30);
+        frames(&mut app, 10);
+        app.world_mut().write_message(sit_command());
+        frames(&mut app, 2);
+        assert_eq!(aim(&app, p).map(|a| a.blend_s), Some(secs), "blend_s {secs}");
+    }
+}
