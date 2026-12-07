@@ -173,12 +173,13 @@ pub fn rebuild(world: &mut World, db: &RecordDb) -> bool {
         log_issues(data.issues());
         let t = data.table();
         info!(
-            "interact: object use: {} prop classes, {} uses, {} hand poses, {} hand frames, {} activities, {} issues",
+            "interact: object use: {} prop classes, {} uses, {} hand poses, {} hand frames, {} activities, {} mannerisms, {} issues",
             t.classes.len(),
             t.uses.len(),
             t.poses.len(),
             t.frames.len(),
             data.activities().0.len(),
+            data.mannerisms().rows().len(),
             data.issues().len()
         );
     }

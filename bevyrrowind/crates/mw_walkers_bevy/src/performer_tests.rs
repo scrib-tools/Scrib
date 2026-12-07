@@ -111,7 +111,7 @@ fn player_for(app: &mut App, npc: Entity) -> Entity {
 }
 
 /// One tick with the player at `offset` from `npc`, in its plain view.
-fn meet(app: &mut App, player: Entity, npc: Entity, offset: Vec3) {
+pub(super) fn meet(app: &mut App, player: Entity, npc: Entity, offset: Vec3) {
     let at = app.world().get::<Mover>(npc).unwrap().loco.position.offset(offset);
     app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.position = at;
     let now = app.world().resource::<AiPerceptClock>().clock();

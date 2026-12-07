@@ -407,11 +407,14 @@ pub(crate) fn track_heads(
         let want = if settings.on && !dormant && !knocked_down {
             let glance = glances.as_deref().and_then(|g| g.at(entity));
             let player_head = player.as_ref().filter(|_| state.tracking.contains(&entity)).map(|p| p.head);
-            let hands = bodies.get(entity).is_ok_and(|b| b.driver(Channel::Gaze) == Some(Part::Hands));
+            let gaze = bodies.get(entity).ok().and_then(|b| b.driver(Channel::Gaze));
+            let hands = gaze == Some(Part::Hands);
             let busy = uses.get(entity).ok().filter(|_| hands).zip(data.as_deref()).and_then(|((active, space), data)| {
                 use_gaze(active, space, props.get(active.prop).ok()?, data, mover)
             });
-            busy.unwrap_or_else(|| look_at(glance, player_head).map(|at| to_character_space(&mover.drawn_frame(), mover.body_scale, at)))
+            // A gesture whose clip moves the head (a yawn, a look at the sky) has it alone.
+            let free = gaze != Some(Part::Gesture);
+            busy.unwrap_or_else(|| look_at(glance, player_head).filter(|_| free).map(|at| to_character_space(&mover.drawn_frame(), mover.body_scale, at)))
         } else {
             None
         };

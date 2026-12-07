@@ -72,6 +72,7 @@ impl Lost<'_, '_> {
                 parts.set(Part::Activity, None);
             }
         }
+        e.try_remove::<crate::mannerism::MannerismRun>();
         if slot.is_some() {
             info!("slot use: {body} is over ({why})");
             e.try_remove::<WalkerSlotUse>();

@@ -32,6 +32,7 @@ use bevy_time::Time;
 use glam::{Quat, Vec3};
 use sf_interaction::activity::ActivityTable;
 use sf_interaction::data::{DataIssue, Vocabulary};
+use sf_interaction::mannerism::MannerismTable;
 use sf_interaction::object_use::{
     Bounds, CarryGates, GripHand, Hands, ObjectUse, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward, UseGrip,
 };
@@ -45,7 +46,7 @@ use smallvec::SmallVec;
 
 use crate::InteractionSettings;
 
-/// A rebuild changed the object uses or the activities.
+/// A rebuild changed the object uses, the activities or the mannerisms.
 #[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ObjectUseChanged {
     /// [`ObjectUseData::generation`] after the rebuild.
@@ -53,11 +54,12 @@ pub struct ObjectUseChanged {
 }
 
 /// The validated object-use records (`sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose`,
-/// `sf.anim.hand_frame`) and the activities over them (`sf.interact.activity`).
+/// `sf.anim.hand_frame`), the activities over them (`sf.interact.activity`) and the mannerisms (`sf.interact.mannerism`).
 #[derive(Resource, Debug, Default)]
 pub struct ObjectUseData {
     table: Arc<ObjectUseTable>,
     activities: Arc<ActivityTable>,
+    mannerisms: Arc<MannerismTable>,
     issues: Vec<DataIssue>,
     generation: u64,
 }
@@ -69,12 +71,15 @@ impl ObjectUseData {
         let (table, mut issues) = ObjectUseTable::from_db(db, vocab);
         let (activities, more) = ActivityTable::from_db(db, &table);
         issues.extend(more);
+        let (mannerisms, more) = MannerismTable::from_db(db);
+        issues.extend(more);
         self.issues = issues;
-        if *self.table == table && *self.activities == activities {
+        if *self.table == table && *self.activities == activities && *self.mannerisms == mannerisms {
             return false;
         }
         self.table = Arc::new(table);
         self.activities = Arc::new(activities);
+        self.mannerisms = Arc::new(mannerisms);
         self.generation += 1;
         true
     }
@@ -89,6 +94,12 @@ impl ObjectUseData {
     #[must_use]
     pub fn activities(&self) -> &Arc<ActivityTable> {
         &self.activities
+    }
+
+    /// The everyday gestures and the landmarks they ask for.
+    #[must_use]
+    pub fn mannerisms(&self) -> &Arc<MannerismTable> {
+        &self.mannerisms
     }
 
     /// A use by id (`cup.drink`).

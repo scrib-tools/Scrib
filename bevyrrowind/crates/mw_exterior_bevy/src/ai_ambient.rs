@@ -39,6 +39,8 @@ use std::sync::Arc;
 use mw_ai::{AmbientIndex, LampRoundsData, MorrowindAmbientRules};
 use mw_boot_bevy::hot_reload::{DataChanged, LiveRecords, RecordsChanged};
 use mw_walkers_bevy::ambient::AmbientShelters;
+use mw_walkers_bevy::mannerism::Falling;
+use mw_walkers_bevy::performer::HostSystems;
 use mw_walkers_bevy::lamp_round::LAMPS_DARK_BY_DAY;
 use sf_tunables_bevy::{Id, Tunables, TunablesAppExt, tunable_changed};
 use mw_weather::WeatherType;
@@ -49,7 +51,7 @@ use sf_records::RecordDb;
 use sf_vfs::{Vfs, VfsPath};
 use sf_sky_bevy::{GameClock, GameInstant};
 use sf_weather_bevy::sf_weather::{ClimateIx, PRECIP, PresetIx, WeatherBook, WeatherState};
-use sf_weather_bevy::{WeatherRecords, WeatherSite, WorldWeather};
+use sf_weather_bevy::{CurrentWeather, WeatherRecords, WeatherSite, WorldWeather};
 
 /// The presets whose share is the storm strength.
 pub const STORM: [WeatherType; 3] = [WeatherType::Ashstorm, WeatherType::Blight, WeatherType::Blizzard];
@@ -154,6 +156,16 @@ pub fn read_ambient(
     let hour = hour_of(ambient.calendar(), clock.now);
     let cfg = settings.as_deref().map(|s| s.keys).unwrap_or_default();
     let _ = ambient.read(AmbientInput { storm, rain, hour }, &cfg, clock.now);
+}
+
+/// `FixedUpdate`, before the walkers' hosts: what falls (the frame's precipitation kinds and weather tags) for the NPCs'
+/// everyday gestures. Like the camera's weather it is kept while the camera is indoors.
+#[allow(clippy::needless_pass_by_value)]
+pub fn read_falling(current: Option<Res<CurrentWeather>>, records: Option<Res<WeatherRecords>>, mut falling: ResMut<Falling>) {
+    let (Some(current), Some(records)) = (current.filter(|c| c.valid), records) else { return };
+    let frame = &current.frame;
+    let now = Falling(frame.precip.iter().map(|p| (records.0.precip_id(p.kind).clone(), p.intensity)).chain(frame.tags.iter().cloned()).collect());
+    falling.set_if_neq(now);
 }
 
 /// What [`AiAmbient`]'s rules are made of, kept so a test level can add its own shelterers and lamp round
@@ -317,7 +329,10 @@ pub fn add(app: &mut App, db: &RecordDb, vfs: Option<&Vfs>) {
         .init_resource::<AmbientReader>()
         .add_systems(
             FixedUpdate,
-            read_ambient.before(AiAmbientSystems::Edges).run_if(resource_exists::<GameClock>),
+            (
+                read_ambient.before(AiAmbientSystems::Edges).run_if(resource_exists::<GameClock>),
+                read_falling.before(HostSystems::Gesture).run_if(resource_exists::<Falling>),
+            ),
         )
         // Every frame: two empty message reads when nothing changed (a combined `on_message` condition would
         // short-circuit one reader, Bevy's `SystemCondition::or` docs).

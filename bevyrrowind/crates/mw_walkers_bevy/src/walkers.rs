@@ -169,7 +169,7 @@ pub(crate) struct GroundOnPhysics(pub(crate) bool);
 
 /// The ground the mover uses, for the scaffold's own probes and stats.
 #[derive(bevy_ecs::system::SystemParam)]
-struct Ground<'w> {
+pub(crate) struct Ground<'w> {
     mw: Res<'w, MwGround>,
     physics: Option<Res<'w, sf_physics_bevy::Physics>>,
     on: Res<'w, GroundOnPhysics>,
@@ -180,7 +180,7 @@ impl Ground<'_> {
         self.on.0 && self.physics.is_some()
     }
 
-    fn probe(&self) -> &dyn GroundProbe {
+    pub(crate) fn probe(&self) -> &dyn GroundProbe {
         match &self.physics {
             Some(p) if self.on.0 => &**p,
             _ => &*self.mw,
@@ -467,6 +467,7 @@ pub fn add_held(app: &mut App) {
 /// fixed tick, after the directives serve and before the wander (which they pause while they own the actor).
 pub fn add_errands(app: &mut App) {
     crate::performer::add(app);
+    crate::mannerism::add(app);
     sf_ai_bevy::add_errand_tunables(app);
     // The asks the stages write (registered again by `add_held` and the interaction shell: idempotent).
     app.add_message::<crate::errand::StartErrand>()
@@ -927,7 +928,7 @@ fn drive(
             Option<&mut NavCorridor>,
             &WalkerBody,
             Option<&crate::directive_drive::DirectiveDrive>,
-            (Option<&AiTier>, Has<AiLogicalBody>),
+            (Option<&AiTier>, Has<AiLogicalBody>, Option<&crate::mannerism::Mannerisms>),
         ),
         Without<Dormant>,
     >,
@@ -953,7 +954,7 @@ fn drive(
         mut corridor,
         body,
         directive,
-        (tier, logical),
+        (tier, logical, mannerisms),
     ) in &mut walkers
     {
         let walker = &mut *walker;
@@ -1103,13 +1104,14 @@ fn drive(
             modes.fallback_arrivals += arrived;
         }
 
-        // AI_W idles: a new IdleN (2..=9) plays once as a fidget.
+        // AI_W idles: a new IdleN (2..=9) plays once as a fidget. Under the Modern rules the roll only says how long the
+        // actor stands; what it does meanwhile is `crate::mannerism`.
         let variant = (!walking).then_some(idle_variant.unwrap_or(0));
         if variant != walker.variant {
             walker.variant = variant;
             if let (Some(v @ 2..=9), Some(mut animator)) = (
                 variant,
-                mover.animator.and_then(|a| animators.get_mut(a).ok()),
+                mover.animator.filter(|_| !mannerisms.is_some_and(crate::mannerism::Mannerisms::replace_idles)).and_then(|a| animators.get_mut(a).ok()),
             ) {
                 animator.set_float(gp::IDLE_VARIANT, f32::from(v));
                 animator.fire(gp::FIDGET);
@@ -2030,6 +2032,10 @@ pub(crate) mod test_harness {
 #[cfg(test)]
 #[path = "npc_hold_tests.rs"]
 mod npc_hold_tests;
+
+#[cfg(test)]
+#[path = "mannerism_tests.rs"]
+mod mannerism_tests;
 
 #[cfg(test)]
 #[path = "held_real_tests.rs"]

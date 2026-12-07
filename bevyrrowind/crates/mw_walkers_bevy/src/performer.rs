@@ -6,7 +6,7 @@
 //!   directive's walk or activity displaces. The wander and the level paths have no part: they run while the pose is free
 //!   (a level path: while nothing aborts).
 //! - **On the tick** the asks follow the schedule: reaction, the hands ([`ask_hands`]), greeting, directive, then the hosts in
-//!   the order of [`HostSystems`]: activity, slot use ([`ask_slots`]), lamp round, errand, gestures (none yet), then the wander.
+//!   the order of [`HostSystems`]: activity, slot use ([`ask_slots`]), lamp round, errand, everyday gestures, then the wander.
 //! - **A lost body** (a fight's promotion, physics) ends its parts in [`crate::body_lost`]; a removed slot use releases its
 //!   channels with its claim.
 
@@ -28,6 +28,8 @@ use crate::slot_use::WalkerSlotUse;
 /// What may move a walker's body, the least important first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
+    /// An everyday gesture of somebody who stands about ([`crate::mannerism`]).
+    Gesture,
     /// Fetch, carry, place or give ([`crate::errand`]).
     Errand,
     /// What the hands hold and the object use they run ([`crate::npc_hold`]).
@@ -58,7 +60,7 @@ pub enum HostSystems {
     Lamp,
     /// [`crate::errand`].
     Errand,
-    /// The place of the everyday gestures' host, which only borrows what the others left. Nothing runs here yet.
+    /// [`crate::mannerism`]: it only borrows what the others left.
     Gesture,
 }
 

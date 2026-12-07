@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-08 (animated life L1, everyday gestures): NPCs that stand about shiver in rain and snow, yawn late, warm their hands at a fire, look at the sky, stretch after work and wave or bow to a player they notice, each at their own pace; mods add gestures and fires as records; Classic keeps Morrowind's random idles. Not seen in the game.
 - 2026-12-08 (home poses): a chair left out by an NPC that was attacked is used as it stands and pushed back under its table by the next one to sit there, and a cup dropped in a fight is picked up, drunk from and put back on its table; what the player puts somewhere stays there. Survives saves. Not seen in the game.
 - 2026-12-08 (animated life L1, performer fixes): an NPC that just put a cup down is left alone until its hand is back, and one whose hands never get free gives up what it was about to do instead of standing there for ever; groundwork for the everyday gestures. Not seen in the game.
 - 2026-12-07 (animated life L1, the performer): one place now decides who moves an NPC's legs, hands, mouth and head, so a greeting, a seat, a cup, an errand or a danger no longer need to know about each other. Nothing NPCs do changes with it; the everyday gestures build on it.

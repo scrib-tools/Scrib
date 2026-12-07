@@ -89,18 +89,19 @@ channels: `pose` (root and legs), `hand_l`, `hand_r`, `mouth`, `gaze`. Whatever 
 | Displace | a directive's walk, an activity, a slot use, an errand, the hands | unwinds by its own way out (its directive tells it) |
 | Abort | a perception reaction, a fight's approach | leaves at once: urgent exit, no undo, the held prop's `on_interrupt` |
 
-The parts in order, lowest first: errand, hands, slot use, lamp walk, directive's walk, activity, greeting, reaction. A part never
+The parts in order, lowest first: everyday gesture, errand, hands, slot use, lamp walk, directive's walk, activity, greeting, reaction. A part never
 names another: it reads how a channel is taken from it (`taken`: by a part above that gets it, and from a borrower also by any part that
 keeps it), whether a channel can be borrowed (`lends`), whether what runs below still needs one and has to unwind (`below`: never a
 borrower, which just gives it back). The wander has no part: it runs while nobody has the pose. So has the head's tracking of people and
 glances: it runs unless the hands have the gaze.
 
-On the tick the hosts run in a fixed order (`HostSystems`): activity, slot use, lamp round, errand, then the place of the gestures (row
-L1 part B, nothing there yet), then the wander. An activity whose actor is still in a slot or has its hands at work holds the pose and waits,
+On the tick the hosts run in a fixed order (`HostSystems`): activity, slot use, lamp round, errand, the everyday gestures
+("Mannerisms"), then the wander. An activity whose actor is still in a slot or has its hands at work holds the pose and waits,
 at most `interact.activity.step_timeout_s`; then it does not start and its directive is cancelled.
 
 | Part | Needs | Keeps |
 |---|---|---|
+| everyday gesture | its record's channels, the pose always | - |
 | slot use | pose, from the walk to the slot on | pose, once the slot has the body (lead-in to exit) |
 | hands: a use | its hand or hands; gaze | the same hands, the pose; the gaze too when the prop is in the hand (the clip looks at it) |
 | hands: a put-down's clip after its `release` | its hand or hands | the same hands, the pose |
@@ -113,6 +114,41 @@ at most `interact.activity.step_timeout_s`; then it does not start and its direc
 **Where the code differs from the design.** Every reaction aborts, also a curious look (as before this row). A use's hands come from its
 record (`hands`), not from the clip's moved chains, and no use claims `mouth` yet: nothing drives lips against a clip today.
 The stay is still inside the activity (L2).
+
+### Mannerisms (everyday gestures)
+
+**As built 2026-12-08 (row L1 part B). Not seen in the game.** What somebody who stands about does with itself: shiver, yawn, warm the
+hands. Not an activity (no roles, steps or undo): one clip, the lowest part, a `Borrow`. Rules and choice are Bevy-free
+(`sf_interaction::mannerism`), the numbers `interact.mannerism.*` (`sf_interaction_bevy::mannerism`, all Guess), the host
+`mw_walkers_bevy::mannerism`.
+
+```ron
+// Illustrative.
+define(kind: "sf.interact.mannerism", id: "shiver.rain", value: (
+  clip: "life.shiver", channels: [pose, hand_l, hand_r, gaze], weight: 10.0,
+  when: (sky: open, weather: ["mw_precip/rain"]),
+))
+define(kind: "sf.interact.landmark", id: "light_pitfire00", value: (is: "fire"))
+```
+
+- **`when`** (all must hold): `sky` (any, indoors, outdoors, open = no roof), `hours` (over midnight too), `weather` (a precipitation
+  kind or weather tag falls), `dry`, `near` (a landmark within a distance), `after_work_s`, `glance_m` (somebody noticed at this
+  distance). No need (hunger, tiredness) is simulated: a yawn is the hour's.
+- **A landmark** says what an object is, one row per record id, so a mod adds a fire without editing a list. Today only lights are
+  looked up, and only lit ones count.
+- **Two moments** are answered soon (`moment_share`, `moment_delay_s`) and only by rows made for them: work done (a seat, errand, lamp
+  round or activity of at least `work_s` ended) and the player noticed (not again for `glance_again_s`, nor after a greeting).
+- **Nobody plays another's film:** the pauses, the order, the liking for each row and the playing speed come from the actor's stable key; no clip
+  twice in a row; none that somebody near began within `apart_s`.
+- **Start and end.** Only standing on the ground, with every channel free and lent. At a fire or for somebody, the body turns there
+  first, or gives up after `turn_s`. A channel taken cuts the clip with a blend; a clip another host began in the same montage slot is left alone.
+- **A missing clip** makes the row impossible for that body; it makes another gesture. Every row needs `pose`: none plays over a seat.
+- **Modern and Classic:** `mw.rules.ai.mannerisms` (on). On, a body with at least one of the clips no longer plays Morrowind's Idle2-9; the
+  roll still says how long it stands between walks. Off, or on a body with none (creatures, no generated clips), the rolls play.
+  The greeting's own Idle2 is unchanged.
+- **Cost:** one look per body every `check_s`; the facts and one ray up only when a gesture is due; nothing beyond `seen_m` of a viewer.
+- **Left out:** `life.drunk_sway`, `point`, `beckon`, `kneel_inspect` (nothing gives them a reason), `talk.*`, `flinch`, `startle` (L4, L7). There is
+  no clip of a plain nod: a near glance is answered with `life.bow`.
 
 ### Ending
 

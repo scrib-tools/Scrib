@@ -38,6 +38,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<VerbData>(VERB_KIND)?;
     db.register_serde::<ClipFallbackData>(CLIP_FALLBACK_KIND)?;
     crate::activity::register_kinds(db)?;
+    crate::mannerism::register_kinds(db)?;
     crate::object_use::register_kinds(db)
 }
 

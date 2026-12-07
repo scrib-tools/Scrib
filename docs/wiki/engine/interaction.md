@@ -392,8 +392,12 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   a put-down's clip plays on after its `release`: an errand asked for then is refused, a greeting is voice and head only.
 - **Borrowing.** A `Borrow` part gets nothing that any other part keeps, above or below it (`taken(part, channel)` says so), and
   nothing waits for it (`below()` skips it).
-- **Order on the tick:** `HostSystems` (`performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (empty, for the everyday gestures),
+- **Order on the tick:** `HostSystems` (`performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (the everyday gestures),
   then the wander.
+- **Everyday gestures** (`mw_walkers_bevy/src/mannerism.rs`; records `mw_mods/data/records/mannerisms.ron`, choice
+  `sf_interaction/src/mannerism.rs`): the lowest part, `Borrow`. An NPC that stands near a viewer makes one that fits weather, roof, hour, a
+  fire beside it, work just done or the player noticed. `mw.rules.ai.mannerisms` off (Classic): the Idle2-9 rolls play instead. Spec
+  `interaction-activities.md` "Mannerisms". Not seen in the game.
 - **Who reads:** the wander (`moved()`), a `GoTo` and the lamp round (`taken(_, Pose)`), slot use, errand, door pass and level paths
   (`aborts()` / `aborted()`), the greeting (`lends(POSE)`: else voice and head only), a new errand (`lends(HANDS)`), the head
   (`driver(Gaze)`).

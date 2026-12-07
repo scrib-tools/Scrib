@@ -51,6 +51,7 @@ pub mod gesture;
 pub mod impact;
 pub mod index;
 pub mod light;
+pub mod mannerism;
 pub mod noise;
 pub mod npc;
 pub mod object_use;

@@ -129,6 +129,7 @@ pub mod home;
 #[cfg(feature = "physics")]
 pub mod impact;
 pub mod light;
+pub mod mannerism;
 pub mod noise;
 pub mod object_use;
 pub mod rest;

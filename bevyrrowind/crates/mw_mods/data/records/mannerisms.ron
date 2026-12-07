@@ -1,0 +1,58 @@
+// Bevyrrowind's everyday gestures (builtin mod `mw`; superfargoth interaction-activities.md "Mannerisms"): what an NPC that
+// stands about does with itself, by weather, hour, fire, work done and who it notices. A row needs a clip of the body's
+// graph (an NPC without it does something else), the channels the clip moves (without `gaze` the head may follow somebody
+// meanwhile), a weight next to the others that fit, and `when`: all of it must hold. Several rows may share a clip. Dev
+// builds mount this file from disk: a save applies at once. A mod adds its own rows or patches one
+// (`patch(kind: "sf.interact.mannerism", id: "yawn.late", set: { ... })`).
+[
+  // Cold and wet. Under a roof the rain does not matter, the snow does.
+  define(kind: "sf.interact.mannerism", id: "shiver.rain", value: (clip: "life.shiver", channels: [pose, hand_l, hand_r, gaze], weight: 10.0, when: (sky: open, weather: ["mw_precip/rain"]))),
+  define(kind: "sf.interact.mannerism", id: "shiver.snow", value: (clip: "life.shiver", channels: [pose, hand_l, hand_r, gaze], weight: 10.0, when: (sky: outdoors, weather: ["mw_precip/snow"]))),
+  define(kind: "sf.interact.mannerism", id: "look_sky.falling", value: (clip: "life.look_sky", channels: [pose, hand_l, hand_r, gaze], weight: 4.0, when: (sky: open, weather: ["mw_precip/rain", "mw_precip/snow", "mw_precip/ash", "mw_precip/blight"]))),
+  // A fire within reach of the hands (the landmarks below).
+  define(kind: "sf.interact.mannerism", id: "warm_hands", value: (clip: "life.warm_hands", channels: [pose, hand_l, hand_r, gaze], weight: 15.0, when: (near: Some((landmark: "fire", within_m: 1.8))))),
+  // The time of day.
+  define(kind: "sf.interact.mannerism", id: "yawn.late", value: (clip: "life.yawn", channels: [pose, hand_l, hand_r, mouth, gaze], weight: 6.0, when: (hours: Some((21.0, 6.0))))),
+  define(kind: "sf.interact.mannerism", id: "nod_off.night", value: (clip: "life.nod_off", channels: [pose, hand_l, hand_r, gaze], weight: 2.0, when: (hours: Some((23.0, 5.0))))),
+  define(kind: "sf.interact.mannerism", id: "stretch.morning", value: (clip: "life.stretch", channels: [pose, hand_l, hand_r, gaze], weight: 4.0, when: (hours: Some((5.0, 9.0))))),
+  define(kind: "sf.interact.mannerism", id: "wipe_brow.noon", value: (clip: "life.wipe_brow", channels: [pose, hand_l, hand_r, gaze], weight: 2.0, when: (sky: open, dry: true, hours: Some((11.0, 16.0))))),
+  define(kind: "sf.interact.mannerism", id: "look_sky.day", value: (clip: "life.look_sky", channels: [pose, hand_l, hand_r, gaze], weight: 1.5, when: (sky: open, dry: true, hours: Some((6.0, 20.0))))),
+  // Work done: up from a seat, back from an errand, the last lamp lit.
+  define(kind: "sf.interact.mannerism", id: "stretch.after_work", value: (clip: "life.stretch", channels: [pose, hand_l, hand_r, gaze], weight: 3.0, when: (after_work_s: Some(10.0)))),
+  define(kind: "sf.interact.mannerism", id: "rub_neck.after_work", value: (clip: "life.rub_neck", channels: [pose, hand_l, hand_r, gaze], weight: 2.0, when: (after_work_s: Some(10.0)))),
+  define(kind: "sf.interact.mannerism", id: "wipe_brow.after_work", value: (clip: "life.wipe_brow", channels: [pose, hand_l, hand_r, gaze], weight: 1.0, when: (after_work_s: Some(10.0)))),
+  // Somebody noticed, the head still on them. There is no clip of a plain nod: near by it is a short bow.
+  define(kind: "sf.interact.mannerism", id: "bow.glance", value: (clip: "life.bow", channels: [pose, hand_l, hand_r], weight: 1.0, when: (glance_m: Some((2.5, 7.0))))),
+  define(kind: "sf.interact.mannerism", id: "wave.glance", value: (clip: "life.wave", channels: [pose, hand_l, hand_r], weight: 1.0, when: (glance_m: Some((6.0, 15.0))))),
+  // Any time.
+  define(kind: "sf.interact.mannerism", id: "look_around", value: (clip: "life.look_around", channels: [pose, hand_l, hand_r, gaze], weight: 1.5)),
+  define(kind: "sf.interact.mannerism", id: "cross_arms", value: (clip: "life.cross_arms", channels: [pose, hand_l, hand_r], weight: 1.5)),
+  define(kind: "sf.interact.mannerism", id: "hands_hips", value: (clip: "life.hands_hips", channels: [pose, hand_l, hand_r, gaze], weight: 1.2)),
+  define(kind: "sf.interact.mannerism", id: "scratch_head", value: (clip: "life.scratch_head", channels: [pose, hand_l, hand_r, gaze], weight: 0.7)),
+  define(kind: "sf.interact.mannerism", id: "rub_neck", value: (clip: "life.rub_neck", channels: [pose, hand_l, hand_r, gaze], weight: 0.7)),
+
+  // The lights that are a fire one can stand at (the FIRE flag is on candles, lanterns and torches too). One row each, by
+  // the placed object's record id: a mod adds its own.
+  define(kind: "sf.interact.landmark", id: "furn_de_firepit_f", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "furn_de_firepit_f_01", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "furn_de_firepit_f_01_400", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "furn_de_firepit_f_200", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "furn_de_firepit_f_323", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "furn_de_firepit_f_400", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "bm_firepit_uni", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire_300", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire_400", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire_nosmoke", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire_nosmoke_128", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire_nosmoke_177", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire_nosmoke_256", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_fire_nosmoke_400", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_logpile", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_logpile10", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_logpile_128", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_logpile_177", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_logpile_uni", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_pitfire00", value: (is: "fire")),
+  define(kind: "sf.interact.landmark", id: "light_pitfire01", value: (is: "fire")),
+]
