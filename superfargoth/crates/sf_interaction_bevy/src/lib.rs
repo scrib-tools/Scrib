@@ -562,6 +562,18 @@ pub const USE_STAND_TURN_DEG: Def<f32> = gp(def!(float "interact.use.stand_turn_
     .range(1.0, 45.0)
     .unit(Unit::Degrees)
     .help("A body this near its stand pose's yaw (and within stand_within_m of it) starts the use"));
+pub const USE_ROUND_MPS: Def<f32> = gp(def!(float "interact.use.round_mps" = 1.2)
+    .range(0.3, 4.0)
+    .unit(Unit::None)
+    .help("m/s: the pace of the few steps round a moved piece (a pulled-out chair), at most the body's own walk"));
+pub const USE_TURN_IN_M: Def<f32> = gp(def!(float "interact.use.turn_in_m" = 0.6)
+    .range(0.0, 2.0)
+    .unit(Unit::Meters)
+    .help("How far from the end of the steps round a moved piece the body starts to turn to its end facing (about a stride)"));
+pub const USE_FOLLOW_GAIN: Def<f32> = gp(def!(float "interact.use.follow_gain" = 4.0)
+    .range(0.0, 20.0)
+    .unit(Unit::None)
+    .help("1/s: how fast a body walking along with the piece it pulls or pushes makes up what it lags"));
 pub const ACTIVITY_STEP_TIMEOUT_S: Def<f32> = gp(def!(float "interact.activity.step_timeout_s" = 30.0)
     .range(1.0, 600.0)
     .unit(Unit::Seconds)
@@ -570,6 +582,14 @@ pub const ACTIVITY_FIND_M: Def<f32> = gp(def!(float "interact.activity.find_m" =
     .range(1.0, 100.0)
     .unit(Unit::Meters)
     .help("How far from its actor an activity looks for its slot when it starts (about a room)"));
+pub const ACTIVITY_FIND_WAIT_S: Def<f32> = gp(def!(float "interact.activity.find_wait_s" = 10.0)
+    .range(0.0, 120.0)
+    .unit(Unit::Seconds)
+    .help("An activity that finds no free slot or prop looks again for this long (a prop still loading or settling), then gives up"));
+pub const ACTIVITY_FIND_EVERY_S: Def<f32> = gp(def!(float "interact.activity.find_every_s" = 0.5)
+    .range(0.1, 10.0)
+    .unit(Unit::Seconds)
+    .help("An activity that found no free slot or prop looks again once every this long"));
 
 /// The `interact.*` tunables [`InteractParams`] has, bound by [`InteractionPlugin`].
 pub const TUNABLES: &[&dyn AnyDef] = &[
@@ -652,8 +672,13 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &USE_STAND_MAX_M,
     &USE_STAND_WITHIN_M,
     &USE_STAND_TURN_DEG,
+    &USE_ROUND_MPS,
+    &USE_TURN_IN_M,
+    &USE_FOLLOW_GAIN,
     &ACTIVITY_STEP_TIMEOUT_S,
     &ACTIVITY_FIND_M,
+    &ACTIVITY_FIND_WAIT_S,
+    &ACTIVITY_FIND_EVERY_S,
 ];
 
 // --- Resources ----------------------------------------------------------------------------------
@@ -994,8 +1019,13 @@ fn bind_rules(app: &mut App) {
     bind!(app, USE_STAND_MAX_M, |p, v| p.use_stand_max_m = v);
     bind!(app, USE_STAND_WITHIN_M, |p, v| p.use_stand_within_m = v);
     bind!(app, USE_STAND_TURN_DEG, |p, v| p.use_stand_turn_deg = v);
+    bind!(app, USE_ROUND_MPS, |p, v| p.use_round_mps = v);
+    bind!(app, USE_TURN_IN_M, |p, v| p.use_turn_in_m = v);
+    bind!(app, USE_FOLLOW_GAIN, |p, v| p.use_follow_gain = v);
     bind!(app, ACTIVITY_STEP_TIMEOUT_S, |p, v| p.activity_step_timeout_s = v);
     bind!(app, ACTIVITY_FIND_M, |p, v| p.activity_find_m = v);
+    bind!(app, ACTIVITY_FIND_WAIT_S, |p, v| p.activity_find_wait_s = v);
+    bind!(app, ACTIVITY_FIND_EVERY_S, |p, v| p.activity_find_every_s = v);
 }
 
 /// The `interact.focus.*` tunables (stable focus, hold list, commit hold, list lint).

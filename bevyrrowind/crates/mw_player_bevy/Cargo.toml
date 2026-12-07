@@ -82,6 +82,9 @@ bevy = { workspace = true, features = ["ui"] }
 # The moved player tests: input plugins, a level as the ground, a keymap profile, VFS paths.
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 sf_level.workspace = true
+# A seated walker's corridor (the promotion of a sitter).
+sf_nav.workspace = true
+sf_nav_bevy.workspace = true
 sf_mods.workspace = true
 sf_vfs.workspace = true
 # The avatar feed test: a tiny graph from the fixture skeleton.

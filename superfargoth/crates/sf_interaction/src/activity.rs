@@ -226,6 +226,9 @@ impl Check<'_> {
                         for c in any.iter().filter(|c| self.uses.use_of(c, name).is_none()).cloned().collect::<Vec<_>>() {
                             self.bad(&field, format!("class {:?} has no use {name:?}", c.as_str()));
                         }
+                        if *held != at {
+                            self.bad(&field, "uses a prop that is not in the hand (take)".into());
+                        }
                     }
                     Step::Use { role: at.unwrap_or(0), name: name.clone() }
                 }
@@ -238,6 +241,8 @@ impl Check<'_> {
                 StepData::Repeat { times, steps } => {
                     if times[0] > times[1] || times[1] == 0 || steps.is_empty() {
                         self.bad(&field, format!("{times:?} times {} steps repeats nothing", steps.len()));
+                    } else if (times[1] - times[0]).checked_add(1).is_none() {
+                        self.bad(&field, format!("{times:?} is too wide a range to pick from"));
                     }
                     let before = *held;
                     let steps = self.steps(steps, &field, held);
@@ -327,6 +332,8 @@ pub struct Seen {
     pub stop: Option<Stop>,
     /// A role whose object is gone (taken, broken, unloaded).
     pub lost: Option<usize>,
+    /// The ask under way has not begun: the body is still on its way there, nothing is touched.
+    pub approaching: bool,
 }
 
 /// A list of steps under way: the activity's own, a slot's, or a repeat's.
@@ -409,14 +416,14 @@ impl Runner {
             return Some(self.abort(Outcome::Preempted));
         }
         // Before a lost role drops the ask: a take that just ended did put the prop in the hand.
-        if let Some(ask) = self.report(&seen.event, dt, timeout_s) {
+        if let Some(ask) = self.report(seen, dt, timeout_s) {
             return Some(ask);
         }
         if let Some(role) = seen.lost {
-            self.lose(role);
+            self.lose(role, seen.approaching);
         }
         if seen.stop == Some(Stop::End) {
-            self.unwind(Outcome::Ended);
+            self.unwind(Outcome::Ended, seen.approaching);
         }
         if self.doing.is_some() || matches!(self.mode, Mode::Over(_)) {
             return None;
@@ -427,7 +434,7 @@ impl Runner {
     }
 
     /// The host's report on the ask under way; an abort it leads to.
-    fn report(&mut self, event: &Event, dt: f32, timeout_s: f32) -> Option<Ask> {
+    fn report(&mut self, seen: &Seen, dt: f32, timeout_s: f32) -> Option<Ask> {
         let (ask, t) = self.doing.as_mut()?;
         if *ask == Ask::Wait {
             *t -= dt;
@@ -436,7 +443,7 @@ impl Runner {
             }
             return None;
         }
-        match event {
+        match &seen.event {
             Event::Running => {
                 *t += dt;
                 if *t > timeout_s && *ask != Ask::Abort {
@@ -465,7 +472,7 @@ impl Runner {
                     }
                     Ask::PutBack(_) | Ask::Leave(_) => Some(self.abort(Outcome::Failed(ask, why.clone()))),
                     _ => {
-                        self.unwind(Outcome::Failed(ask, why.clone()));
+                        self.unwind(Outcome::Failed(ask, why.clone()), seen.approaching);
                         None
                     }
                 }
@@ -503,11 +510,12 @@ impl Runner {
         }
     }
 
-    /// Starts the way out (the first reason stays); a wait ends at once, anything else first finishes.
-    fn unwind(&mut self, why: Outcome) {
+    /// Starts the way out (the first reason stays); a wait and a way in or to a prop that has not begun (`approaching`)
+    /// end at once, anything else first finishes.
+    fn unwind(&mut self, why: Outcome, approaching: bool) {
         if self.mode == Mode::Run {
             self.mode = Mode::Unwind(why);
-            if self.doing() == Some(&Ask::Wait) {
+            if matches!(self.doing(), Some(Ask::Wait)) || approaching && matches!(self.doing(), Some(Ask::Enter(_) | Ask::Take(_))) {
                 self.doing = None;
             }
         }
@@ -525,7 +533,7 @@ impl Runner {
     }
 
     /// The object of `role` is gone: so is what was done with it.
-    fn lose(&mut self, role: usize) {
+    fn lose(&mut self, role: usize, approaching: bool) {
         if matches!(self.mode, Mode::Abort(_) | Mode::Over(_)) {
             return;
         }
@@ -541,7 +549,7 @@ impl Runner {
         for l in &mut self.levels {
             l.undo.retain(|(r, _)| *r != role);
         }
-        self.unwind(Outcome::Lost(role));
+        self.unwind(Outcome::Lost(role), approaching);
     }
 
     /// The next thing to ask for; `None` when it is over.

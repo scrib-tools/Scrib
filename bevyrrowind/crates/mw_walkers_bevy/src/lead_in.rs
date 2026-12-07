@@ -87,6 +87,11 @@ impl Lead {
         self.placement
     }
 
+    /// The entity that stands in for the piece while the use runs.
+    pub(crate) fn prop(&self) -> Entity {
+        self.prop
+    }
+
     /// The use it runs.
     #[must_use]
     pub fn use_id(&self) -> &RecordId {

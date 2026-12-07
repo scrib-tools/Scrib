@@ -17,8 +17,8 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::TimeUpdateStrategy;
 use mw_ai::MorrowindPolicy;
-use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit, SlotWant};
-use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives};
+use sf_ai::{AwarenessBand, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit, SlotWant};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiSightPlugin};
 use sf_anim::fixtures::{biped, gait};
 use sf_anim::{ClipRules, CookSettings, Event, cook_clip};
 use sf_anim_bevy::{AnimAsset, Animator};
@@ -31,7 +31,7 @@ use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::object_use::PropMotion;
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
-    ActiveUse, Furniture, FurnitureRested, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, UseProblem, UseWarning,
+    ActiveUse, Furniture, FurnitureRested, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, USE_FOLLOW_GAIN, USE_ROUND_MPS, USE_TURN_IN_M, UseProblem, UseWarning,
     rebuild_interaction_data, rebuild_object_use_data,
 };
 use sf_tunables_bevy::Tunables;
@@ -44,9 +44,13 @@ use sf_tunables_bevy::TunablesPlugin;
 use sf_world::{Location, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef};
 use sf_world_bevy::ActiveWorldspace;
 
-use super::drive_tests::{home, nav_ws, spawn_wanderer};
+use super::activity_tests::{mortal, slay, tune};
+use super::drive_tests::{Floor, home, nav_ws, spawn_wanderer};
+use super::search_tests::raise;
 use super::slot_use_tests::{HZ, LOOP, chair, chairs_app, run_until_seated, using};
 use crate::directive_drive::DirectiveDrive;
+use crate::reaction::Reaction;
+use crate::slot_use::WalkerSlotUse;
 
 const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
 /// Chair A (placement 1) 2 m east of the place, as the slot-use harness puts it.
@@ -280,6 +284,120 @@ fn without_the_pull_clip_the_npc_sits_on_the_unmoved_chair() {
     assert_eq!(chair_at(&app, body).pos, start.pos);
     assert!(app.world().resource::<Rested>().0.is_empty());
     assert!((feet(&app, npc) - seat_frame(&app)).with_y(0.0).length() < 0.25);
+}
+
+/// Runs until the NPC walks from the pulled-out chair's back to its entrance, `n` ticks into it.
+fn until_walking_round(app: &mut App, npc: Entity, n: usize) {
+    let mut on = 0;
+    for _ in 0..30 * HZ {
+        app.update();
+        let rounds = app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| u.round_intent().is_some());
+        on += usize::from(rounds && app.world().get::<ActiveUse>(npc).is_none() && app.world().resource::<Rested>().0.len() == 1);
+        if on > n {
+            return;
+        }
+    }
+    panic!("never walked round the chair");
+}
+
+/// The window ends while it walks round the chair it pulled out: it goes back behind it and pushes it in from there.
+#[test]
+fn ended_while_it_walks_round_the_chair_it_pushes_it_in_from_behind() {
+    let (mut app, body) = setup();
+    let npc = spawn_user(&mut app, &[PULL, PUSH]);
+    let start = chair_at(&app, body);
+    until_walking_round(&mut app, npc, HZ / 3);
+    app.world_mut().resource_mut::<GameClock>().now = GameInstant::from_minutes(UNTIL_MIN + 1);
+    let (behind, _) = spot(&app, "chair.push_in");
+    let at = feet_at_start(&mut app, npc, "chair.push_in", 10 * HZ, |_| {}).expect("the push never started");
+    assert!((at - behind).with_y(0.0).length() < 0.2, "pushed from behind the backrest: {at} vs {behind}");
+    for _ in 0..5 * HZ {
+        app.update();
+    }
+    assert!(chair_at(&app, body).pos.delta_f32(start.pos).length() < 1e-3 && !holds_claim(&app), "back, and free");
+}
+
+/// A reaction while it walks round the chair has the body at once: the use is over, the chair stays out.
+#[test]
+fn a_reaction_while_it_walks_round_the_chair_has_the_body() {
+    let (mut app, body) = setup();
+    app.add_plugins(AiSightPlugin::<Floor>::default());
+    let npc = spawn_user(&mut app, &[PULL, PUSH]);
+    app.world_mut().entity_mut(npc).insert(Reaction::new(1.4));
+    let start = chair_at(&app, body);
+    until_walking_round(&mut app, npc, HZ / 3);
+    raise(&mut app, npc, AwarenessBand::Suspicious);
+    let owns = |app: &App| app.world().get::<Reaction>(npc).is_some_and(Reaction::owns);
+    assert!((0..HZ).any(|_| {
+        app.update();
+        owns(&app)
+    }));
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(owns(&app), "still reacting");
+    assert!(app.world().get::<WalkerSlotUse>(npc).is_none() && !holds_claim(&app), "the chair has it still");
+    let mut pushed = false;
+    for _ in 0..2 * HZ {
+        app.update();
+        pushed |= app.world().get::<ActiveUse>(npc).is_some() && owns(&app);
+    }
+    let out = start.pos.delta_f32(chair_at(&app, body).pos);
+    assert!(!pushed && (out - pull(&app)).length() < 1e-3, "the chair stays out: {out}");
+}
+
+/// A `UseNear` sitter killed as the pull starts, during it, on the walk round or seated leaves no claim and no use.
+#[test]
+fn a_sitter_killed_at_any_moment_leaves_no_claim_and_no_use() {
+    for after in [0, 1, 2, 3, HZ / 2, HZ, 2 * HZ, 20 * HZ] {
+        let (mut app, _) = setup();
+        let npc = spawn_user(&mut app, &[PULL, PUSH]);
+        mortal(&mut app, npc);
+        let began = (0..30 * HZ).any(|_| {
+            app.update();
+            app.world().get::<WalkerSlotUse>(npc).is_some_and(WalkerSlotUse::has_body)
+        });
+        assert!(began, "never at the chair");
+        for _ in 0..after {
+            app.update();
+        }
+        assert!(holds_claim(&app), "{after}: at the chair");
+        slay(&mut app, npc);
+        for _ in 0..6 {
+            app.update();
+        }
+        let w = app.world();
+        assert!(w.get::<crate::physics::Dead>(npc).is_some());
+        assert!(w.get::<WalkerSlotUse>(npc).is_none() && w.get::<ActiveUse>(npc).is_none(), "{after}: still uses the chair");
+        assert!(!holds_claim(&app), "{after}: the claim stays");
+    }
+}
+
+/// `interact.use.round_mps`, `turn_in_m` and `follow_gain` from the store change how the body goes with and round the chair.
+#[test]
+fn the_way_round_the_chair_follows_its_tunables() {
+    let way = |set: Option<(&sf_tunables_bevy::sf_tunables::Def<f32>, f64)>| {
+        let (mut app, _) = setup();
+        let npc = spawn_user(&mut app, &[PULL, PUSH]);
+        if let Some((def, to)) = set {
+            tune(&mut app, def, to);
+        }
+        let mut way = Vec::new();
+        for _ in 0..30 * HZ {
+            app.update();
+            let m = app.world().get::<Mover>(npc).unwrap();
+            way.push((m.loco.position, m.loco.motion.yaw));
+            if using(&app, npc).is_some() {
+                return way;
+            }
+        }
+        panic!("never sat with {:?}", set.map(|s| s.1));
+    };
+    let shipped = way(None);
+    assert_eq!(shipped, way(None), "the same run twice");
+    assert!(way(Some((&USE_ROUND_MPS, 0.4))).len() > shipped.len() + HZ / 2, "a slower pace takes longer");
+    assert_ne!(shipped, way(Some((&USE_TURN_IN_M, 0.0))));
+    assert_ne!(shipped, way(Some((&USE_FOLLOW_GAIN, 0.0))));
 }
 
 // --- Seat users (`IN9b` player side): the framework's `SeatLead` run by a host body -------------------------------

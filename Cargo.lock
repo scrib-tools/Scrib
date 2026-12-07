@@ -5853,6 +5853,8 @@ dependencies = [
  "sf_interaction_bevy",
  "sf_level",
  "sf_mods",
+ "sf_nav",
+ "sf_nav_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",

@@ -173,6 +173,23 @@ fn a_walker_fetches_a_bucket_carries_it_slower_and_puts_it_down_near_the_anchor(
     assert!(off.with_y(0.0).length() <= 1.5 && off.y.abs() < 0.5, "on the floor near the anchor: {off:?}");
 }
 
+/// Where it stands is looked for once for the pick-up and once for the put-down, not every tick of the walks.
+#[test]
+fn the_stand_is_looked_for_once_per_target() {
+    let (mut app, walker, bucket) = setup("misc_com_bucket_01", Vec3::new(4.0, 0.0, 0.0), None);
+    let body = app.world_mut().spawn(sf_anim_bevy::Animator::new(super::lead_in_tests::asset(&[]))).id();
+    app.world_mut().get_mut::<Mover>(walker).unwrap().animator = Some(body);
+    app.world_mut().write_message(place_errand(walker, bucket, Vec3::new(-4.0, 0.0, 3.0)));
+    let (mut looked, mut ticks) = (0, 0);
+    while app.world().resource::<Ended>().0.is_empty() && ticks < 40 * HZ {
+        step(&mut app, 1);
+        looked = app.world().get::<WalkerErrand>(walker).map_or(looked, WalkerErrand::stands);
+        ticks += 1;
+    }
+    assert_eq!(app.world().resource::<Ended>().0.first().map(|d| d.result), Some(ErrandResult::Delivered));
+    assert_eq!(looked, 2, "in {ticks} ticks");
+}
+
 #[test]
 fn an_item_with_no_carry_use_ends_blocked_and_a_gone_one_missing() {
     let (mut app, walker, rock) = setup("misc_some_rock", Vec3::new(2.0, 0.0, 0.0), None);

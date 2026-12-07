@@ -52,6 +52,11 @@ fn record(
 
 /// The armed player with stats, the game's rules and the slash track, plus the walkers' `kills`.
 fn armed() -> (App, Entity) {
+    armed_with(|_| {})
+}
+
+/// [`armed`], with `more` in the app.
+fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
     let sheet_def = sf_combat::load(mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
@@ -59,6 +64,7 @@ fn armed() -> (App, Entity) {
         app.init_resource::<Log>()
             .add_systems(FixedUpdate, record.after(CombatSystems::Apply))
             .add_systems(Update, kills);
+        more(app);
     });
     app.insert_resource(rules(&[], Some(&sheet_def)));
     tests_sparring::slash_tracks(&mut app);
@@ -98,6 +104,108 @@ fn walker(app: &mut App, player: Entity, dist: f32) -> Entity {
     let stats = sheet(app, StatOwner::Actor(ActorKey(u128::from(root.to_bits()))), NPC_POOLS);
     app.world_mut().entity_mut(root).insert(stats);
     root
+}
+
+/// A walk under the full-body montage slot and the test chair's seat loop.
+fn seat_asset() -> Arc<sf_anim_bevy::AnimAsset> {
+    struct OneClip(Clip);
+    impl sf_anim_graph::CompileSource for OneClip {
+        fn clip(&mut self, reference: &str) -> Result<(sf_bake::ProductKey, Clip), String> {
+            Ok((sf_bake::ProductKey::new("anim.cook", reference), self.0.clone()))
+        }
+        fn subgraph(&mut self, _: &str) -> Result<sf_anim_graph::asset::GraphAsset, String> {
+            Err("none".into())
+        }
+    }
+    let skeleton = sf_anim::fixtures::biped();
+    let src = sf_anim::fixtures::gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+    let clip = sf_anim::cook_clip(&skeleton, &src, &sf_anim::ClipRules::default(), &sf_anim::CookSettings::default()).unwrap();
+    let ron = format!(
+        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["seat.chair.b48.loop"])"#,
+        mw_graphs::build::slots::FULL
+    );
+    let graph = sf_anim_graph::compile_str("npc", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();
+    let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
+    Arc::new(sf_anim_bevy::AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
+}
+
+/// A walker on a chair (its `UseNear` served by the walkers' slot use) when the sword comes out: the fighter stands beside
+/// the chair, which is free.
+#[test]
+#[allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
+fn a_sitter_near_a_drawn_sword_leaves_its_chair() {
+    use mw_walkers_bevy::directive_drive::DirectiveDrive;
+    use mw_walkers_bevy::slot_use::WalkerSlotUse;
+    use sf_ai::slot_use::SlotPhase;
+    use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, SlotWant};
+    use mw_walkers_bevy::walkers::ActorSpace;
+    use sf_ai_bevy::{AiActor, AiDirectives};
+    use sf_interaction_bevy::sf_interaction::{
+        ClipFamily, Entrance, Frame, IkTargets, InteractableDef, Occupancy, Side, SlotDef, SlotKind, TagFilter, TagId, UserKey, VerbDef,
+    };
+    use sf_interaction_bevy::{IndexChange, InteractionClaims, InteractionPlugin};
+    use sf_world::{Location, PlacementId, WorldspaceId};
+
+    let (mut app, player) = armed_with(|app| {
+        app.add_plugins(InteractionPlugin).init_resource::<AiDirectives>();
+        mw_walkers_bevy::walkers::add_held(app);
+        mw_walkers_bevy::walkers::add_slot_uses(app);
+    });
+    let npc = walker(&mut app, player, 1.2);
+    let feet = app.world().get::<Mover>(npc).unwrap().loco.position;
+    // The chair 0.6 m beside the walker, which stands at its entrance.
+    let seat = feet.offset(Vec3::new(0.6, 0.0, 0.0));
+    let slot = SlotDef {
+        kind: SlotKind::Pose { family: TagId::of("seat") },
+        local: Frame { translation: Vec3::ZERO, rotation: Quat::IDENTITY },
+        band: 0.48,
+        verb: VerbDef { verb: TagId::of("sit"), priority: 10, requires: TagFilter::default() },
+        entrances: std::iter::once(Entrance { side: Side::Front, approach: Vec3::new(-0.6, 0.0, 0.0) }).collect(),
+        clips: ClipFamily("seat.chair".to_owned()),
+        ik: IkTargets::default(),
+        reach: 0.0,
+        occupancy: Occupancy::Pose,
+        control: None,
+        users: TagFilter::default(),
+        group: None,
+        queue: None,
+    };
+    let def = InteractableDef { id: RecordId::new("chair"), slots: vec![slot], verbs: Default::default(), material: None, destructible: None, carry: None, adverts: Vec::new() };
+    let owner = app.world_mut().spawn_empty().id();
+    let object = Frame { translation: seat.to_f64().as_vec3(), rotation: Quat::IDENTITY };
+    app.world_mut().write_message(IndexChange::Insert { placement: PlacementId(1), def: Arc::new(def), object, owner, disabled: Default::default() });
+    let (key, ws) = (ActorKey(7), WorldspaceId::new("test"));
+    let mut stack = DirectiveStack::new(key, GameTime::default());
+    let sit = DirectiveKind::UseNear { place: Location::new(ws.clone(), seat), radius: 5.0, want: SlotWant { all: vec!["seat".to_owned()] } };
+    stack.push(DirectiveSpec::new(sit, DirectiveSource::Schedule), GameTime::default(), &mw_ai::MorrowindPolicy, &mut Vec::new());
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+    let body = app.world().get::<CharacterBody>(npc).unwrap().body;
+    app.world_mut().entity_mut(body).insert(sf_anim_bevy::Animator::new(seat_asset()));
+    app.world_mut().get_mut::<Mover>(npc).unwrap().animator = Some(body);
+    app.world_mut().entity_mut(npc).insert((
+        AiActor(key),
+        ActorSpace(ws.clone()),
+        DirectiveDrive::default(),
+        sf_controller_bevy::MoveIntent::default(),
+        sf_nav_bevy::NavCorridor::new(key, sf_nav::AgentClassId(0), ws, 1.4),
+    ));
+    let claimed = |app: &App| app.world().resource::<InteractionClaims>().0.hold(UserKey::Actor(key)).is_some();
+    let sits = (0..600).any(|_| {
+        app.update();
+        app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| matches!(u.phase(), SlotPhase::Using(_)))
+    });
+    assert!(sits && claimed(&app), "never sat");
+    frames(&mut app, 60);
+    let at = |p: WorldPos| seat.delta_f32(p).with_y(0.0).length();
+    assert!(at(app.world().get::<Mover>(npc).unwrap().loco.position) < 0.05, "on the chair");
+
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    let w = app.world();
+    assert!(w.get::<NpcFighter>(npc).is_some(), "promoted");
+    assert!(w.get::<WalkerSlotUse>(npc).is_none() && !claimed(&app), "its chair is free");
+    let off = at(w.get::<ActionBody>(npc).unwrap().loco.position);
+    assert!((off - 0.6).abs() < 0.2, "the fighter stands at the chair's entrance: {off} m from the seat");
 }
 
 fn health(app: &App, e: Entity) -> f32 {

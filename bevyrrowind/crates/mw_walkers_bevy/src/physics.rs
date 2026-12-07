@@ -402,7 +402,7 @@ pub type TakeRagdoll = dyn Fn(&PhysicsTakeover, &mut Commands) -> bool + Send + 
 /// One impact per character per frame, except on a held body: there every impact (one per contact start on its body
 /// proxies, character-shapes.md S3) is a further push, with the struck proxy's joint.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
-fn knockdown(
+pub(crate) fn knockdown(
     mut impacts: MessageReader<ImpactOnCharacter>,
     characters: Query<(&CharacterBody, Has<Mover>, Has<Held>, Has<KnockedDown>, Option<&BodyProxies>, Has<ActionBody>)>,
     mut bodies: Query<(&mut Animator, &Transform, &GlobalTransform)>,

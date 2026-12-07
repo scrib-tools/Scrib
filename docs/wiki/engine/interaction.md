@@ -357,14 +357,18 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `take`, `put_back`, `use`, `wait`, `repeat`). Built with the object uses into `ObjectUseData::activities()`
   (`sf_interaction_bevy/src/object_use.rs:60`), reloaded and its issues logged with them. Shipped: `tavern.drink_and_sit`
   (`mw_mods/data/records/activities.ron`).
-- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:600` `drive_activities`,
-  scheduled by `walkers.rs:488` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
-  (`find_roles`, `:782`), the runner's asks go through the slot use (`slot_use.rs:139` `ActivitySlot`), the held link (`HoldProp`,
-  `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs:459` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
+- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:617` `drive_activities`,
+  scheduled by `walkers.rs:510` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
+  (`find_roles`, `:831`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
+  routine goes on, then the directive is cancelled), the runner's asks go through the slot use (`slot_use.rs:145` `ActivitySlot`), the held link (`HoldProp`,
+  `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs:470` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
   errands wait (`DirectiveDrive::activity_owns`).
-- **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in). A directive above it, a reaction, tier 0 or a
-  despawn: let go and leave at once, chair left out; its directive stays and starts afresh later. Nothing held or claimed after any
-  (`activity_tests.rs`). Outcome: `ActivityOver` and a log line.
+- **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in); on its way to a chair or a cup it just stops. A
+  directive above it, a reaction, tier 0 or a despawn: let go and leave at once, chair left out; its directive stays and starts afresh
+  later. Nothing held or claimed after any (`activity_tests.rs`). Outcome: `ActivityOver` and a log line.
+- **A fight, a death, a knockdown** take the body from the walker's hosts (`Mover` removed, `Held` added): the observers of
+  `body_lost.rs:77` end the activity and the slot use (a plain `UseNear` sitter's too) in that tick and empty the hands; a fighter
+  starts beside the slot it sat on (`WalkerSlotUse::beside`).
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
 
 ## Bevy features used
@@ -377,11 +381,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 - `mw.rules.interaction.sit` (`mw_interaction/src/tunables.rs:19`, default on; Classic off): off indexes no
   furniture, flipping it live removes or re-inserts the resident furniture (`index.rs:134`).
-- Tunables `interact.activity.*`, `interact.claim.*`, `interact.queue.*`, `interact.focus.*`, `interact.door.*`
+- Tunables `interact.activity.*`, `interact.use.*`, `interact.claim.*`, `interact.queue.*`, `interact.focus.*`, `interact.door.*`
   (`sf_interaction_bevy/src/lib.rs:188` `TUNABLES`) and `mw.interact.*` (measure, furniture) follow the
   console live.
 - Log lines: `interact: indexed N furniture placements in <worldspace> (x, y, z)`, `interact: N swing doors indexed ...`,
-  `activity: <npc> <id> starts with ...`, `...: <ask>`, `...: <ask> failed: <why>`, `...: its directive is over | pre-empted (<by>), during <ask>`, `... is over: <outcome>`, `... does not start: <why>`, `seat: ...` per `SeatReport`, `interact: rest requested <placement>`.
+  `activity: <npc> <id> starts with ...`, `...: <ask>`, `...: <ask> failed: <why>`, `...: its directive is over | pre-empted (<by>), during <ask>`, `... is over: <outcome>`, `... waits to start: <why>`, `... does not start: <why>`, `... is over: pre-empted (<what took the body>)`, `slot use: <npc> is over (<what took the body>)`, `seat: ...` per `SeatReport`, `interact: rest requested <placement>`.
 
 ## Known limits
 

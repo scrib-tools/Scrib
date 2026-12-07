@@ -83,8 +83,8 @@ looks at who speaks to them.
 
 | End | What happens |
 |---|---|
-| Steps done, or `until` / a schedule edge | the running use ends at its `release` or clip end, then the undo stack, then the claims |
-| Pre-empted (a fight, damage) | the held prop follows its use's `on_interrupt`; the slot is left at once (`urgent`); no undo (a chair stays out) |
+| Steps done, or `until` / a schedule edge | the running use ends at its `release` or clip end, then the undo stack, then the claims; an `in` or a `take` the body still walks to is dropped |
+| Pre-empted (a fight, damage) | the held prop follows its use's `on_interrupt`; the slot is left at once (`urgent`); no undo (a chair stays out). A fight, a death or a knockdown that takes the body from its host ends it in that tick; what is still held after `on_interrupt` is dropped |
 | A role is lost (the cup taken, the chair broken) | what was done with it is forgotten, the rest unwinds as a normal end |
 | A step takes longer than `interact.activity.step_timeout_s` | without progress: logged with the step, then as pre-empted (the host is stuck, so nothing it would undo is trusted) |
 
@@ -119,14 +119,15 @@ Every row ends with no claim, no held prop and no `Occupied`. That is the runner
 | Measured slide | `PropMotion::Slide { axis, distance }`, `track_offset` | `StartUse` carries the travel; default the data's |
 | Seated hand use | `pick_up` / `put_down` are `layer: full`, the seat's own montage slot; `npc_hold` aligns the feet | seated variants on `UPPER`; no align while `has_body()` |
 | Hand claims | `Op::HandClaim` built, no host | the activity host asks and releases (ACT5) |
-| Directive | **done (ACT2)**, `mw_walkers_bevy/src/activity.rs` | serves `Custom(id)` when the record is an activity; no new saved kind. The directive's end is the normal end; a pre-empted one stays on the stack and starts afresh; no role filled cancels it |
+| Directive | **done (ACT2)**, `mw_walkers_bevy/src/activity.rs` | serves `Custom(id)` when the record is an activity; no new saved kind. The directive's end is the normal end; a pre-empted one stays on the stack and starts afresh; a role nobody fills is looked for again for `find_wait_s` (a prop still loading or settling), then the directive is cancelled |
 | Roles claimed at the start | the claim table gives a body one slot, when it goes there | **done (ACT2)**: `in` claims the slot; until then roles are reserved among activities only. `Custom` has no place: the slot is sought around the actor, `interact.activity.find_m` (Guess 8 m) |
 | `take` and `put_back` in a slot, uses of the slot, undos | no path yet | refused with the reason until ACT4 / ACT5; a prop still held in a slot when the activity ends is dropped, not put back |
 | Generic | `slot_use`, `npc_hold`, `held_host`, `lead_in` are in the game crate | the runner and the record are framework (`sf_interaction`); the hosts move with the one-path slice, not here |
 
 ## Tunables
 
-`interact.activity.step_timeout_s` (30 s, the lab's), `interact.activity.find_m` (Guess 8 m), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
+`interact.activity.step_timeout_s` (30 s, the lab's), `interact.activity.find_m` (Guess 8 m),
+`interact.activity.find_wait_s` (Guess 10 s), `interact.activity.find_every_s` (Guess 0.5 s), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
 `interact.seat.scoot_min_m` (Guess 0.08 m). Waits and repeat counts are the record's.
 
 ## Build rows

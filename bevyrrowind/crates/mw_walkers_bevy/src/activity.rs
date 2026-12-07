@@ -5,7 +5,9 @@
 //! - **Roles** are found once, when it starts ([`fill`]): the slot by `pick_slot` around the actor
 //!   (`interact.activity.find_m`), only one this body can play, free to claim, not another activity's, and with every
 //!   prop the activity wants near it; a prop by class, nearest to the slot, at rest, held by nobody, not another
-//!   activity's or errand's. A role nobody fills: it does not start, and its directive is cancelled.
+//!   activity's or errand's. A role nobody fills (a prop still loading or settling): the actor goes on with its routine and
+//!   looks again every `interact.activity.find_every_s` ([`ActivitySearch`]); after `interact.activity.find_wait_s` it does
+//!   not start, and its directive is cancelled.
 //! - **Claims.** The claim table gives a body one slot at a time, when it goes there: `Enter` claims. Until then, and for
 //!   props, a role is reserved among activities only (the component); whoever else takes it first makes the step fail.
 //! - **`Enter` / `Leave`**: the slot use ([`crate::slot_use`]), told the one slot and when to leave it ([`ActivitySlot`]).
@@ -19,7 +21,8 @@
 //!   reaction that owns the actor or tier 0 pre-empt it: [`Ask::Abort`] interrupts the running use (its `on_interrupt`), lets
 //!   go of what is still held and leaves the slot at once. It is over once nothing is held, no use runs and no claim is
 //!   left; then the directive is finished. A pre-empted one's directive is still wanted: it stays on the stack and starts
-//!   afresh when it serves again, as a `UseNear` does.
+//!   afresh when it serves again, as a `UseNear` does. Ended while it still walks to a slot or a prop, it stops there. A body
+//!   that leaves the walker's hands (a fight, a death, a knockdown) pre-empts it at once ([`crate::body_lost`]).
 //!
 //! The actor stays the host's ([`DirectiveDrive`]) until it is over, the way out included. Log: one info line per ask as it
 //! starts and one for the outcome (`activity: ...`), which is also an [`ActivityOver`]. Not saved, as slot uses are not.
@@ -55,7 +58,7 @@ use crate::lead_in::wrap;
 use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseAlign, UseHeld, playable};
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, Served, record_runs};
-use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, npc_tags, priority_of};
+use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// A prop slower than this rests, m/s.
@@ -86,6 +89,15 @@ pub struct WalkerActivity {
     /// The step it was at when its end was asked for.
     stopped_at: Option<String>,
     rng: u64,
+}
+
+/// An activity nobody filled the roles of yet (module docs, "Roles").
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ActivitySearch {
+    directive: DirectiveId,
+    /// Seconds since the first look, and since the last one.
+    waited: f32,
+    since: f32,
 }
 
 /// An activity is over, or did not start (`Err`: why).
@@ -152,6 +164,11 @@ impl WalkerActivity {
     /// Its turn before a use, restored after the corridor's idle reset.
     pub(crate) fn intent(&self) -> Option<LocomotionIntent> {
         self.work.turn.map(|yaw| LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE })
+    }
+
+    /// Whether `nav` walks where this activity sent it.
+    pub(crate) fn walks(&self, nav: &NavCorridor) -> bool {
+        goes_to(nav, self.work.walk)
     }
 
     fn prop(&self, role: usize) -> Option<Entity> {
@@ -591,7 +608,7 @@ type ActivityBody<'a> = (
     (Entity, &'a AiActor, &'a ActorSpace, &'a Mover, &'a mut DirectiveDrive, Option<&'a mut AiPackageExtras>),
     (Option<&'a mut WalkerActivity>, Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a WalkerSlotUse>),
     (Option<&'a HeldProp>, Option<&'a Holder>, Option<&'a ActiveUse>, Has<PendingHold>, Option<&'a HoldRefused>, Option<&'a TakenFrom>),
-    (Option<&'a Reaction>, Option<&'a Greeting>, Has<AiLogicalBody>, Has<Dormant>),
+    (Option<&'a Reaction>, Option<&'a Greeting>, Has<AiLogicalBody>, Has<Dormant>, Option<&'a mut ActivitySearch>),
 );
 
 /// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, steps and ends the activities
@@ -624,7 +641,7 @@ pub(crate) fn drive_activities(
         (entity, actor, space, mover, mut drive, mut extras),
         (w, mut nav, mut walker, slot_use),
         (held, holder, active, pending_hold, refused, taken),
-        (reaction, greeting, logical, dormant),
+        (reaction, greeting, logical, dormant, search),
     ) in &mut actors
     {
         let key = UserKey::Actor(actor.0);
@@ -652,12 +669,28 @@ pub(crate) fn drive_activities(
                 DirectiveKind::Custom(id) => Some((d.id, d.spec.source, activities.get(id)?.clone())),
                 _ => None,
             });
-            let Some((id, source, activity)) = serving.filter(|_| !logical && !dormant && !body.reacts) else { continue };
-            if let Some(w) = walker.as_deref_mut() {
-                w.release_held_intent();
+            let serving = serving.filter(|_| !logical && !dormant && !body.reacts);
+            let mut search = search.filter(|s| {
+                let on = serving.as_ref().is_some_and(|(id, ..)| *id == s.directive);
+                if !on {
+                    commands.entity(entity).remove::<ActivitySearch>();
+                }
+                on
+            });
+            let Some((id, source, activity)) = serving else { continue };
+            if let Some(s) = search.as_deref_mut() {
+                s.waited += time.delta_secs();
+                s.since += time.delta_secs();
+                if s.since < params.activity_find_every_s {
+                    continue;
+                }
+                s.since = 0.0;
             }
             if !body.out_of_slots() || errands.contains(entity) || (active.is_some() && !body.holds) {
                 // What it did before is on its way out.
+                if let Some(w) = walker.as_deref_mut() {
+                    w.release_held_intent();
+                }
                 drive.activity_owns = true;
                 continue;
             }
@@ -666,9 +699,12 @@ pub(crate) fn drive_activities(
             match find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), params.activity_find_m, &reserved) {
                 Ok(filled) => {
                     info!("activity: {entity} {name} starts with {filled:?}");
+                    if let Some(w) = walker.as_deref_mut() {
+                        w.release_held_intent();
+                    }
                     drive.activity_owns = true;
                     reserved.extend(filled.iter().copied());
-                    commands.entity(entity).insert(WalkerActivity {
+                    commands.entity(entity).remove::<ActivitySearch>().insert(WalkerActivity {
                         directive: id,
                         source,
                         runner: Runner::new(activity),
@@ -680,8 +716,15 @@ pub(crate) fn drive_activities(
                         rng: entity.to_bits() ^ frames.0,
                     });
                 }
+                Err(why) if search.as_deref().map_or(0.0, |s| s.waited) < params.activity_find_wait_s => {
+                    if search.is_none() {
+                        info!("activity: {entity} {name} waits to start: {why}");
+                        commands.entity(entity).insert(ActivitySearch { directive: id, waited: 0.0, since: 0.0 });
+                    }
+                }
                 Err(why) => {
                     info!("activity: {entity} {name} does not start: {why}");
+                    commands.entity(entity).remove::<ActivitySearch>();
                     over.write(ActivityOver { actor: entity, directive: id, activity: activity.id.clone(), result: Err(why) });
                     if let Some(stack) = store.get_mut(actor.0) {
                         ran.push((actor.0, Served::of(stack)));
@@ -735,14 +778,20 @@ pub(crate) fn drive_activities(
         if let (Some(ask), Event::Failed(why)) = (&doing, &event) {
             info!("activity: {entity} {name}: {} failed: {why}", label(&activity, ask));
         }
-        // A slot it gave up on or lost is left without the runner asking.
-        if (matches!(doing, Some(Ask::Enter(_))) && matches!(event, Event::Failed(_)) || lost.is_some_and(|r| w.slot_of(r).is_some()))
+        let approaching = match &doing {
+            Some(Ask::Enter(_)) => slot_use.is_none_or(|u| !u.has_body()),
+            Some(Ask::Take(_)) => !w.work.asked,
+            _ => false,
+        };
+        let rng = &mut w.rng;
+        let ask = w.runner.step(&Seen { event, stop, lost, approaching }, time.delta_secs(), params.activity_step_timeout_s, &mut || chance(rng));
+        // A slot it gave up on, lost or no longer goes to is left without the runner asking.
+        if w.runner.slot().is_none()
+            && !matches!(w.runner.doing(), Some(Ask::Enter(_) | Ask::Leave(_) | Ask::Abort))
             && let Some(s) = w.slot.as_mut()
         {
             s.stop.get_or_insert(SlotStop::Ended);
         }
-        let rng = &mut w.rng;
-        let ask = w.runner.step(&Seen { event, stop, lost }, time.delta_secs(), params.activity_step_timeout_s, &mut || chance(rng));
         if w.runner.doing() != doing.as_ref() || ask.is_some() {
             let mut work = std::mem::take(&mut w.work);
             host.stand_still(&mut work);

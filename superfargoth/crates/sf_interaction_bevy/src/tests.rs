@@ -210,6 +210,7 @@ fn tick_hz_follows_the_fixed_timestep() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one row per tunable")]
 fn def_defaults_are_the_struct_defaults() {
     let d = InteractParams::default();
     let floats = [
@@ -275,8 +276,13 @@ fn def_defaults_are_the_struct_defaults() {
         (&USE_STAND_MAX_M, d.use_stand_max_m),
         (&USE_STAND_WITHIN_M, d.use_stand_within_m),
         (&USE_STAND_TURN_DEG, d.use_stand_turn_deg),
+        (&USE_ROUND_MPS, d.use_round_mps),
+        (&USE_TURN_IN_M, d.use_turn_in_m),
+        (&USE_FOLLOW_GAIN, d.use_follow_gain),
         (&ACTIVITY_STEP_TIMEOUT_S, d.activity_step_timeout_s),
         (&ACTIVITY_FIND_M, d.activity_find_m),
+        (&ACTIVITY_FIND_WAIT_S, d.activity_find_wait_s),
+        (&ACTIVITY_FIND_EVERY_S, d.activity_find_every_s),
         (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),
         (&FOCUS_POINT_STICK_ROWS_PER_S, d.focus_point_stick_rows_per_s),
     ];

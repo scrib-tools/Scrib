@@ -342,6 +342,13 @@ impl HeldHost {
         self.following
     }
 
+    /// Ends a put-down's clip that plays on.
+    pub(crate) fn cut_follow_through(&mut self) {
+        if std::mem::take(&mut self.following) {
+            self.clip = None;
+        }
+    }
+
     /// Whether the prop rides the hand pose.
     #[must_use]
     pub fn attached(&self) -> bool {

@@ -165,6 +165,38 @@ fn cut_at_any_tick_in_any_way_it_leaves_nothing_behind() {
     }
 }
 
+/// A way in or to a prop that has not begun is dropped when the activity ends or loses a role; one that has is finished.
+#[test]
+fn an_ask_that_has_not_begun_is_dropped() {
+    let a = drinker();
+    let drink = a.roles.iter().position(|(n, _)| n == "drink");
+    let ended = |at: fn(&Ask) -> bool, cut: &Seen| {
+        let (mut runner, mut host) = (Runner::new(a.clone()), Host::default());
+        for _ in 0..1000 {
+            let mut seen = Seen { event: host.event(), ..Seen::default() };
+            if host.doing.as_ref().is_some_and(|(ask, _)| at(ask)) {
+                seen = Seen { event: Event::Running, ..cut.clone() };
+                if cut.approaching {
+                    host.doing = None;
+                }
+            }
+            if let Some(ask) = runner.step(&seen, DT, 30.0, &mut || 0.5) {
+                host.start(ask);
+            }
+            if let Some(o) = runner.outcome() {
+                return (host.log, o.clone());
+            }
+        }
+        panic!("never over: {:?}", host.log);
+    };
+    let end = Seen { stop: Some(Stop::End), approaching: true, ..Seen::default() };
+    assert_eq!(ended(|a| matches!(a, Ask::Enter(_)), &end), (vec!["enter".to_owned()], Outcome::Ended));
+    let lost = Seen { lost: drink, approaching: true, ..Seen::default() };
+    assert_eq!(ended(|a| matches!(a, Ask::Enter(_)), &lost), (vec!["enter".to_owned()], Outcome::Lost(drink.unwrap())));
+    let (log, outcome) = ended(|a| matches!(a, Ask::Take(_)), &end);
+    assert_eq!((log.as_slice(), outcome), (["enter", "scoot_in", "take", "chair.scoot_out", "leave"].map(str::to_owned).as_slice(), Outcome::Ended));
+}
+
 #[test]
 fn what_fails_or_gets_stuck_ends_it_with_the_reason() {
     let a = drinker();
@@ -200,6 +232,9 @@ fn a_record_that_cannot_run_is_skipped_with_its_reason() {
         (ROLES, r#"[take(role: "drink"), take(role: "drink"), put_back(role: "drink")]"#, "in the hand already"),
         (ROLES, r#"[repeat(times: (1, 2), steps: [take(role: "drink")]), put_back(role: "drink")]"#, "hands as it started"),
         (ROLES, r#"[use(role: "drink", name: "juggle")]"#, "no use \"juggle\""),
+        (ROLES, r#"[use(role: "drink", name: "drink")]"#, "uses a prop that is not in the hand"),
+        (ROLES, r#"[take(role: "drink"), put_back(role: "drink"), use(role: "drink", name: "drink")]"#, "uses a prop that is not in the hand"),
+        (ROLES, "[repeat(times: (0, 4294967295), steps: [wait(s: (1.0, 2.0))])]", "too wide a range"),
         (ROLES, r#"[in(role: "drink", steps: [wait(s: (1.0, 2.0))])]"#, "no slot role"),
         (ROLES, r#"[in(role: "seat", steps: [in(role: "seat", steps: [wait(s: (1.0, 2.0))])])]"#, "a slot inside a slot"),
         (ROLES, "[wait(s: (3.0, 2.0))]", "no range"),

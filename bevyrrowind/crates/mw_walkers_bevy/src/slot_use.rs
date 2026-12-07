@@ -28,8 +28,10 @@
 //!   Exit: the exit clip (none when pre-empted), then the feet move to the exit entrance (the
 //!   entry side first, `pick_exit`), and the claim is released.
 //! - **End.** The directive's `until`, a schedule edge or its removal ends the use; a reaction
-//!   owning the actor or a directive pushed above it pre-empts it (out at once). Demotion to tier
-//!   0 drops the use; removing [`WalkerSlotUse`] (demotion, despawn) releases its claim.
+//!   owning the actor or a directive pushed above it pre-empts it (out at once, its lead-in not
+//!   undone: a chair stays out). Demotion to tier 0 drops the use, and so does a body that leaves
+//!   the walker's hands ([`crate::body_lost`]); removing [`WalkerSlotUse`] releases its claim and
+//!   stops its pose and its lead.
 //! - **Asleep** (`AI14e`, ai.md "Asleep"). Lying in a bed (the slot's clip family is
 //!   [`SLEEP_FAMILY`]) the NPC falls asleep once its pose settles (`Awareness::fall_asleep`: no
 //!   sight; only loud noise, touch and damage wake it). It wakes (groggy) when it starts to get
@@ -37,7 +39,7 @@
 //!   ends or a reaction pre-empts it; it does not fall asleep again in the same use.
 //!
 //! **An activity** ([`crate::activity`]) on the actor says the one slot to use and when to leave it ([`ActivitySlot`]);
-//! the directives then don't. A pre-empted one leaves its lead-in as it is (a chair stays out).
+//! the directives then don't.
 //!
 //! Not saved: claims are not, and the directive re-picks on its first serve after a load.
 //! Not built here: the chair's collider is not a contact exception for the seated capsule
@@ -66,8 +68,8 @@ use sf_interaction_bevy::sf_interaction::{
     pick_entrance, pick_exit, to_local,
 };
 use sf_interaction_bevy::{
-    ClaimAnswered, ClaimRequest, InteractionClaims, InteractionDefs, InteractionFrames, InteractionIndex, InteractionSettings,
-    InteractionUser, SeatClipSets,
+    ActiveUse, ClaimAnswered, ClaimRequest, InteractionClaims, InteractionDefs, InteractionFrames, InteractionIndex, InteractionSettings,
+    InteractionUser, SeatClipSets, StopUse,
 };
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
@@ -123,6 +125,10 @@ pub struct WalkerSlotUse {
     stand: Option<(Vec3, f32)>,
     walk: Option<Vec3>,
     reapproach: bool,
+    /// The corridor goal of the claim's approach.
+    approach: Option<Vec3>,
+    /// What draws the body (its mover may be gone when the use is removed).
+    animator: Option<Entity>,
     /// The walk round the moved piece under way ([`Round`]).
     round: Option<Round>,
     /// How far the feet have gone along with the piece of the lead under way ([`LeadIns::stepped`]).
@@ -149,15 +155,11 @@ enum Seek {
     This(SlotRef),
 }
 
-/// How fast a body walking along with a piece makes up what it lags, 1/s.
-// tunables: const (a controller gain: the pace is the piece's)
-const FOLLOW_GAIN: f32 = 4.0;
-
 /// The walk of a body that goes along with the piece it pulls or pushes: the piece's own speed, plus what it lags
-/// behind, facing `yaw` (so a pull is a walk backward).
-fn along(from: Vec3, stepped: Vec3, by: Vec3, feet: Vec3, yaw: f32, dt: f32) -> LocomotionIntent {
+/// behind at `gain` (1/s), facing `yaw` (so a pull is a walk backward).
+fn along(from: Vec3, stepped: Vec3, by: Vec3, feet: Vec3, yaw: f32, gain: f32, dt: f32) -> LocomotionIntent {
     let lag = (from + stepped - feet).with_y(0.0);
-    let v = if stepped == Vec3::ZERO { Vec3::ZERO } else { by / dt.max(1e-4) + lag * FOLLOW_GAIN };
+    let v = if stepped == Vec3::ZERO { Vec3::ZERO } else { by / dt.max(1e-4) + lag * gain };
     LocomotionIntent { desired_velocity: if v.length() < 0.05 { Vec3::ZERO } else { v }, desired_facing: Some(yaw), ..LocomotionIntent::IDLE }
 }
 
@@ -174,13 +176,6 @@ struct Round {
     still_s: f32,
 }
 
-/// How far from the end of a walk round a piece the body starts to turn to its end facing, m: about a stride.
-// tunables: const (a stride; the turn's own speed is the mover's)
-const TURN_IN_M: f32 = 0.6;
-
-/// The pace of a few steps round a piece, m/s: slower than a walk across the room.
-// tunables: const (with the corner below, a stroll's turn fits between the piece and its neighbours)
-const ROUND_MPS: f32 = 1.2;
 /// How far past its own radius a corner counts as passed, m.
 // tunables: const (clears the piece's corner: the points lie a body and its margin outside it)
 const CORNER_M: f32 = 0.05;
@@ -191,18 +186,19 @@ impl Round {
         if let Some(last) = nodes.last_mut() {
             last.facing = Some(facing);
         }
-        let mut follower = PathFollower::new(nodes, PathMode::Once, speed.min(ROUND_MPS)).for_mover(&mover.params);
+        let mut follower = PathFollower::new(nodes, PathMode::Once, speed).for_mover(&mover.params);
         // A corner is passed, not reached: a walker turns wider than it stops.
         follower.arrival_radius = arrive_m.max(mover.params.radius + CORNER_M);
         Self { follower, intent: LocomotionIntent::IDLE, facing, at: mover.loco.position.to_f64().as_vec3(), still_s: 0.0 }
     }
 
-    /// One tick; `Failed` when it made no progress for the executor's stuck time (something stands in the way).
-    fn step(&mut self, feet: Vec3, yaw: f32, dt: f32, exec: &ExecConfig) -> Walking {
+    /// One tick, turning to the end facing from `turn_in_m` of the end; `Failed` when it made no progress for the
+    /// executor's stuck time (something stands in the way).
+    fn step(&mut self, feet: Vec3, yaw: f32, dt: f32, turn_in_m: f32, exec: &ExecConfig) -> Walking {
         let out = self.follower.update(world_pos(feet), dt);
         self.intent = out.intent;
         // The last step turns into place (a person backs onto a chair), instead of stopping and then turning.
-        let near = self.follower.nodes.last().is_some_and(|n| (n.pos.to_f64().as_vec3() - feet).with_y(0.0).length() < TURN_IN_M);
+        let near = self.follower.nodes.last().is_some_and(|n| (n.pos.to_f64().as_vec3() - feet).with_y(0.0).length() < turn_in_m);
         if out.finished || near {
             self.intent.desired_facing = Some(self.facing);
         }
@@ -243,6 +239,8 @@ impl WalkerSlotUse {
             stand: None,
             walk: None,
             reapproach: false,
+            approach: None,
+            animator: None,
             round: None,
             lead_step: Vec3::ZERO,
             lead_feet: None,
@@ -264,6 +262,28 @@ impl WalkerSlotUse {
     /// The intent of its walk round the piece, restored after the corridor's idle reset.
     pub(crate) fn round_intent(&self) -> Option<LocomotionIntent> {
         self.round.as_ref().map(|r| r.intent).or(self.lead_intent)
+    }
+
+    /// Where a posed body stands beside its slot: where it got in from, or gets out to.
+    #[must_use]
+    pub fn beside(&self) -> Option<WorldPos> {
+        self.pose.as_ref().map(|p| world_pos(p.to.unwrap_or(p.from)))
+    }
+
+    /// Whether `nav` walks where this use sent it.
+    pub(crate) fn walks(&self, nav: &NavCorridor) -> bool {
+        goes_to(nav, self.approach) || goes_to(nav, self.walk)
+    }
+
+    /// Ends its walk, if `nav` still is on it (another host may have sent the body elsewhere).
+    fn stop_walk(&mut self, nav: Option<&mut NavCorridor>, queries: Option<&mut NavQueries>) {
+        if let Some(n) = nav
+            && self.walks(n)
+        {
+            clear_corridor_goal(n, queries);
+        }
+        self.walk = None;
+        self.approach = None;
     }
 
     /// Wakes the user this use put to sleep (a no-op otherwise, or when a stimulus woke it).
@@ -524,6 +544,11 @@ impl Shell<'_> {
     }
 }
 
+/// Whether `nav`'s goal is `to`.
+pub(crate) fn goes_to(nav: &NavCorridor, to: Option<Vec3>) -> bool {
+    nav.goal.as_ref().zip(to).is_some_and(|(g, to)| g.pos == world_pos(to))
+}
+
 /// Where a [`walk`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Walking {
@@ -623,7 +648,7 @@ pub(crate) fn drive_slot_uses(
     let slots = slots.map_or_else(AiSlotSettings::default, |s| *s);
     let exec = exec.map_or_else(ExecConfig::default, |e| e.config);
     let (arrive_m, progress_m) = (exec.arrive_dist_m, exec.progress_min_m);
-    let dt = time.delta_secs();
+    let (params, dt) = (&interact.0, time.delta_secs());
     let answers = claim_answers(&mut answered);
     let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref() };
     for ((entity, actor, space, mut mover, mut intent, mut drive), (mut nav, use_, user, mut walker, reaction), (logical, dormant, mut awareness, activity)) in
@@ -631,14 +656,8 @@ pub(crate) fn drive_slot_uses(
     {
         let key = UserKey::Actor(actor.0);
         if logical {
-            // Tier 0 holds no claims: the use ends; removing it releases the claim.
-            if let Some(lead) = use_.as_ref().and_then(|u| u.lead.as_ref()) {
-                leads.stop(&mut commands, entity, lead);
-            }
+            // Tier 0 holds no claims: the use ends; removing it releases the claim ([`release_on_remove`]).
             if use_.is_some() {
-                if let Some(mut a) = mover.animator.and_then(|a| animators.get_mut(a).ok()) {
-                    stop(&mut a, 0.0);
-                }
                 commands.entity(entity).remove::<WalkerSlotUse>();
             }
             drive.slot_owns = false;
@@ -676,6 +695,7 @@ pub(crate) fn drive_slot_uses(
             continue;
         };
         let u = &mut *u;
+        u.animator = mover.animator;
         let stop_now = match &serving {
             _ if activity.is_some() && owned => Some(SlotStop::Preempted),
             _ if activity.is_some() => wanted.map_or(Some(SlotStop::Ended), |w| w.stop),
@@ -727,7 +747,14 @@ pub(crate) fn drive_slot_uses(
             };
             Some(SlotPick { slot: p.slot, kind })
         };
+        let leaving = matches!(u.state.phase(), SlotPhase::Exiting { .. });
         let outs = u.state.step(&input, f64::from(slots.repick_s), pick);
+        if !leaving && matches!(outs.goal, SlotGoal::Exit { .. }) {
+            // The walk in is not the way out.
+            u.round = None;
+            u.reapproach = false;
+            u.stop_walk(nav.as_deref_mut(), queries.as_deref_mut());
+        }
         u.failed = outs.failed.or(u.failed);
         if let Some(ask) = outs.ask {
             let op = match ask {
@@ -750,6 +777,7 @@ pub(crate) fn drive_slot_uses(
                 drive.slot_owns = false;
                 u.entry = None;
                 u.renewed_at = None;
+                u.approach = None;
             }
             SlotGoal::Approach(slot) => {
                 drive.slot_owns = true;
@@ -774,6 +802,7 @@ pub(crate) fn drive_slot_uses(
                     u.stand = u.plan.as_ref().and_then(|p| p.approach).zip(seat).map(|(a, s)| a.in_frame(&s)).filter(|(p, _)| shell.on_navmesh(Some(nav), space, *p));
                     let to = u.stand.map_or_else(|| point_in(object, e.approach), |(p, _)| p);
                     nav.set_goal(Location::new(space.0.clone(), world_pos(to)));
+                    u.approach = Some(to);
                     u.renewed_at = Some(mover.loco.position);
                 }
                 let target = u.stand.map_or_else(|| point_in(object, u.entry.expect("set above").approach), |(p, _)| p);
@@ -829,7 +858,7 @@ pub(crate) fn drive_slot_uses(
                             let stepped = leads.stepped(lead);
                             let by = stepped - std::mem::replace(&mut u.lead_step, stepped);
                             let from = *u.lead_feet.get_or_insert(feet);
-                            intent.0 = along(from, stepped, by, feet, yaw, dt);
+                            intent.0 = along(from, stepped, by, feet, yaw, params.use_follow_gain, dt);
                             u.lead_intent = Some(intent.0);
                             continue;
                         }
@@ -860,11 +889,11 @@ pub(crate) fn drive_slot_uses(
                             let way = leads.round(slot.placement, world.rotation, feet, to, (mover.params.radius, arrive_m), |p| shell.standable(n, space, p, arrive_m));
                             if !way.is_empty() {
                                 info!("slot use: {entity} walks round the piece from {feet:.2} by {way:.2?}");
-                                u.round = Some(Round::new(&way, yaw_of(world.rotation), n.follower.speed, &mover, arrive_m));
+                                u.round = Some(Round::new(&way, yaw_of(world.rotation), n.follower.speed.min(params.use_round_mps), &mover, arrive_m));
                             }
                         }
                         let state = match u.round.as_mut() {
-                            Some(r) => r.step(feet, mover.loco.motion.yaw, dt, &exec),
+                            Some(r) => r.step(feet, mover.loco.motion.yaw, dt, params.use_turn_in_m, &exec),
                             None => walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m),
                         };
                         if state == Walking::On {
@@ -929,7 +958,7 @@ pub(crate) fn drive_slot_uses(
                 drive.slot_owns = true;
                 // Getting up wakes a sleeper (a no-op after its first exit tick).
                 u.wake(awareness.as_deref_mut(), tick);
-                if urgent && activity.is_some() {
+                if urgent {
                     u.undo = None;
                     u.undoing = false;
                 }
@@ -945,11 +974,11 @@ pub(crate) fn drive_slot_uses(
                                 let way = leads.round(placement, seat, feet, to, (mover.params.radius, arrive_m), |p| shell.standable(n, space, p, arrive_m));
                                 if !way.is_empty() {
                                     info!("slot use: {entity} walks round the piece from {feet:.2} by {way:.2?}");
-                                    u.round = Some(Round::new(&way, yaw, n.follower.speed, &mover, arrive_m));
+                                    u.round = Some(Round::new(&way, yaw, n.follower.speed.min(params.use_round_mps), &mover, arrive_m));
                                 }
                             }
                             let state = match u.round.as_mut() {
-                                Some(r) => r.step(feet, mover.loco.motion.yaw, dt, &exec),
+                                Some(r) => r.step(feet, mover.loco.motion.yaw, dt, params.use_turn_in_m, &exec),
                                 None => walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m),
                             };
                             if state == Walking::On {
@@ -978,7 +1007,7 @@ pub(crate) fn drive_slot_uses(
                             let stepped = leads.stepped(lead);
                             let by = stepped - std::mem::replace(&mut u.lead_step, stepped);
                             let from = *u.lead_feet.get_or_insert(feet);
-                            intent.0 = along(from, stepped, by, feet, yaw, dt);
+                            intent.0 = along(from, stepped, by, feet, yaw, params.use_follow_gain, dt);
                             u.lead_intent = Some(intent.0);
                             continue;
                         }
@@ -991,9 +1020,7 @@ pub(crate) fn drive_slot_uses(
                     u.reapproach = false;
                     u.round = None;
                     u.plan = None;
-                    if let (Some(n), true) = (nav.as_deref_mut(), u.walk.take().is_some()) {
-                        clear_corridor_goal(n, queries.as_deref_mut());
-                    }
+                    u.stop_walk(nav.as_deref_mut(), queries.as_deref_mut());
                     u.lead_checked = false;
                     u.event = BodyEvent::Exited;
                     continue;
@@ -1044,6 +1071,8 @@ pub(crate) fn drive_slot_uses(
             }
             SlotGoal::None => {
                 drive.slot_owns = false;
+                // Ended on its way there: it stops where it is.
+                u.stop_walk(nav.as_deref_mut(), queries.as_deref_mut());
                 commands.entity(entity).remove::<WalkerSlotUse>();
                 if let Some(w) = walker.as_deref_mut() {
                     w.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
@@ -1053,18 +1082,32 @@ pub(crate) fn drive_slot_uses(
     }
 }
 
-/// A removed use (demotion, despawn, its end) releases whatever its user may still hold.
-#[allow(clippy::needless_pass_by_value)]
+/// A removed use (its end, a demotion, a body lost, a despawn) leaves nothing behind: its user awake, the body out of
+/// the pose, the lead under way stopped (the piece rests where it is), its claim released.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn release_on_remove(
     removed: On<Remove<WalkerSlotUse>>,
-    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&Mover>)>,
+    mut commands: Commands,
+    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&ActiveUse>, Has<AiLogicalBody>)>,
     mut animators: Query<&mut Animator>,
-    percept: Option<Res<AiPerceptClock>>,
+    (percept, slots): (Option<Res<AiPerceptClock>>, Option<Res<AiSlotSettings>>),
     messages: Option<ResMut<Messages<ClaimRequest>>>,
+    stops: Option<ResMut<Messages<StopUse>>>,
 ) {
-    let Ok((mut u, awareness, mover)) = uses.get_mut(removed.entity) else { return };
-    if let Some(mut a) = mover.and_then(|m| m.animator).and_then(|e| animators.get_mut(e).ok()) {
+    let Ok((mut u, awareness, active, logical)) = uses.get_mut(removed.entity) else { return };
+    if let Some(mut a) = u.animator.and_then(|e| animators.get_mut(e).ok()) {
         a.drive.body_lift = 0.0;
+        if logical {
+            stop(&mut a, 0.0);
+        } else if u.pose.is_some() {
+            stop(&mut a, slots.map_or_else(AiSlotSettings::default, |s| *s).pose_blend_s);
+        }
+    }
+    if let Some(lead) = u.lead.take() {
+        if let (Some(mut stops), true) = (stops, active.is_some_and(|a| a.prop == lead.prop())) {
+            stops.write(StopUse { holder: removed.entity });
+        }
+        commands.entity(lead.prop()).try_despawn();
     }
     u.wake(awareness.map(Mut::into_inner), percept.map_or(0, |c| c.tick));
     let Some(mut messages) = messages else { return };

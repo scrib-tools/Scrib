@@ -7,7 +7,8 @@
 //!   becomes an `ActionBody`, with `ActionCharacter` (the player's sheet as moveset), a `Combatant` (its own sheet's
 //!   health and fatigue, **not hostile**: the AI sets that), `walkers::ActionDriven` (so `walkers::attach` doesn't
 //!   rebuild a walker), [`NpcFighter`] and a `PlayerFeed` on its own animator. Order: by placement key. Ids: from
-//!   [`NPC_FIGHTER_IDS`], never reused. Every walker system queries `Mover`, so they skip it.
+//!   [`NPC_FIGHTER_IDS`], never reused. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
+//!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`). One in a slot's pose stands up beside it.
 //! - **Demotion** ([`demote`]): alive, not `Downed`, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).
@@ -29,6 +30,7 @@ use bevy_math::prelude::*;
 use bevy_time::prelude::*;
 use mw_actors::NPC_KIND;
 use mw_walkers_bevy::physics::{Dead, Kill};
+use mw_walkers_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::ActionDriven;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
@@ -121,7 +123,7 @@ fn nearest(at: WorldPos, weapons: &[WorldPos]) -> f32 {
 }
 
 /// Walkers [`promote`] reads.
-type Walkers = (Entity, &'static Character, &'static CharacterBody, &'static Mover, &'static Stats, Option<&'static CharacterPlacement>);
+type Walkers = (Entity, &'static Character, &'static CharacterBody, &'static Mover, &'static Stats, Option<&'static CharacterPlacement>, Option<&'static WalkerSlotUse>);
 
 /// Promotes walkers near a drawn weapon (module docs, "Promotion").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
@@ -146,7 +148,7 @@ fn promote(
         .filter(|w| params.promotes(nearest(w.3.loco.position, &weapons)))
         .collect();
     near.sort_by_key(|w| w.5.map_or(u128::from(w.0.to_bits()), |p| p.0.0));
-    for (root, _, body, mover, stats, _) in near {
+    for (root, _, body, mover, stats, _, slot) in near {
         let vitals = crate::vitals::vitals_of(&stats.view(&table.0), pools, None);
         if vitals.health.cur <= 0.0 {
             continue;
@@ -161,8 +163,12 @@ fn promote(
         fighter.vitals = vitals;
         let mut feed = PlayerFeed::default();
         feed.animator = Some(body.body);
+        let mut loco = mover.loco.clone();
+        if let Some(beside) = slot.and_then(WalkerSlotUse::beside) {
+            loco.position = beside;
+        }
         commands.entity(root).remove::<Mover>().insert((
-            ActionBody::new(mover.loco.clone(), p, mover.frame_origin),
+            ActionBody::new(loco, p, mover.frame_origin),
             character,
             Combatant::new(fighter),
             NpcFighter::default(),

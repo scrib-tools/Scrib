@@ -313,11 +313,22 @@ impl ClipReach {
 }
 
 /// `FixedUpdate`, after the walkers' drives and before the movers step: a walker whose put-down clip plays on stands
-/// until the hand is back (`held_host`, "Follow-through").
-pub(crate) fn follow_through(mut walkers: Query<(&crate::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent), With<Walker>>) {
-    for (host, mover, mut intent) in &mut walkers {
-        if host.following() {
+/// until the hand is back (`held_host`, "Follow-through"); a reaction that owns the body cuts the clip instead.
+#[allow(clippy::type_complexity)]
+pub(crate) fn follow_through(
+    mut walkers: Query<
+        (&mut crate::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent, Option<&crate::reaction::Reaction>, Has<ActiveUse>),
+        With<Walker>,
+    >,
+) {
+    for (mut host, mover, mut intent, reaction, active) in &mut walkers {
+        if !host.following() {
+            continue;
+        }
+        if !reaction.is_some_and(crate::reaction::Reaction::owns) {
             intent.0 = sf_controller::LocomotionIntent { desired_facing: Some(mover.loco.motion.yaw), ..sf_controller::LocomotionIntent::IDLE };
+        } else if !active {
+            host.cut_follow_through();
         }
     }
 }

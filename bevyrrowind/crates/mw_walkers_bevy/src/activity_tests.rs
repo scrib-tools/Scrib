@@ -3,8 +3,9 @@
 //! record of its own. Nothing is driven by hand: a `Custom` directive goes on the stack and the game's schedule runs.
 //! - Role filling: the slot nearest the actor that has the prop near it, one activity per slot and prop, no start without.
 //! - The shipped record on the baked clips: its steps in order, the cup and the chair back where they stood.
-//! - Every kind of end (cancel, time up, a directive above, a reaction, tier 0, despawn) at every step leaves nothing held,
-//!   running or claimed; the directive's own end also puts the cup and the chair back.
+//! - Every kind of end (cancel, time up, a directive above, a reaction, a fight, a death, a knockdown, tier 0, despawn) at
+//!   every step leaves nothing held, running or claimed; the directive's own end also puts the cup and the chair back.
+//! - A role nobody fills yet: it looks again for the tunable's time. Ended on its way to a chair or a cup, it stops there.
 //! - What the host does not do yet is refused with a reason, and the activity still ends clean.
 //!
 //! The tests with a cup in the hand need the baked humanoid (its hand bones) and skip without an install or a bake.
@@ -15,24 +16,30 @@ use std::sync::{Arc, OnceLock};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
+use bevy_time::{Time, Virtual};
 use bevy_transform::components::Transform;
 use mw_ai::MorrowindPolicy;
 use sf_ai::{ActorKey, AwarenessBand, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, Limit};
 use sf_ai_bevy::{AiSightPlugin, AiActor, AiAwareness, AiDirectives, AiLogicalBody};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
+use sf_action_bevy::ActionBody;
+use sf_character::OutfitKey;
+use sf_character_bevy::{CharacterBody, OutfitCacheKey, SmoothBodies};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
 use sf_ids::GameInstant;
 use sf_interaction_bevy::sf_interaction::activity::{Ask, Outcome, Role};
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
-use sf_interaction_bevy::{ACTIVITY_STEP_TIMEOUT_S, ActiveUse, InteractionClaims, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE, rebuild_object_use_data};
+use sf_interaction_bevy::{
+    ACTIVITY_FIND_WAIT_S, ACTIVITY_STEP_TIMEOUT_S, ActiveUse, InteractionClaims, InteractionSettings, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE, rebuild_object_use_data,
+};
 use sf_physics_bevy::sf_physics::BodyId;
-use sf_physics_bevy::{Holder, ItemPivot, Physics, PhysicsStreaming};
+use sf_physics_bevy::{Holder, ImpactOnCharacter, ItemPivot, Physics, PhysicsStreaming, RagdollSource};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::Tunables;
-use sf_tunables_bevy::sf_tunables::Value;
+use sf_tunables_bevy::sf_tunables::{Def, Value};
 use sf_world::{Location, PlacementId};
 use sf_world_bevy::big_space::prelude::CellCoord;
 
@@ -43,7 +50,9 @@ use super::search_tests::raise;
 use super::slot_use_tests::HZ;
 use crate::activity::{ActivityOver, Filled, WalkerActivity, label};
 use crate::directive_drive::DirectiveDrive;
+use crate::held_host::HeldHost;
 use crate::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
+use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
 
@@ -194,6 +203,33 @@ fn sit_by_a_cup(m: f32) -> String {
     )
 }
 
+pub(super) fn tune(app: &mut App, def: &Def<f32>, to: f64) {
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.0.id_of(def).expect("registered").untyped();
+    t.0.set(id, Value::Float(to)).expect("in range");
+}
+
+/// The game's death and knockdown systems on `npc`, dressed over its animator.
+pub(super) fn mortal(app: &mut App, npc: Entity) {
+    let body = app.world().get::<Mover>(npc).unwrap().animator.expect("drawn");
+    let key = OutfitCacheKey { skeleton: "human".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+    let dressed = CharacterBody { body, skeleton: "human".into(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
+    app.world_mut().entity_mut(npc).insert(dressed);
+    if app.world().get::<Transform>(body).is_none() {
+        app.world_mut().entity_mut(body).insert(Transform::default());
+    }
+    app.add_message::<Kill>()
+        .add_message::<ImpactOnCharacter>()
+        .insert_resource(RagdollSource(Arc::new(|_| None)))
+        .add_systems(Update, (kills, knockdown));
+}
+
+/// A killing blow.
+pub(super) fn slay(app: &mut App, npc: Entity) {
+    let point = app.world().get::<Mover>(npc).unwrap().loco.position;
+    app.world_mut().write_message(Kill { root: npc, point, impulse: Vec3::ZERO });
+}
+
 fn seats(app: &App, e: Entity) -> Option<Vec<Filled>> {
     activity(app, e).map(|a| a.filled().to_vec())
 }
@@ -216,8 +252,66 @@ fn one_activity_per_slot_and_none_without_a_free_one() {
     got.sort_by_key(|f| format!("{f:?}"));
     assert_eq!(got, [Filled::Slot(CHAIR_A), Filled::Slot(CHAIR_B)]);
     let third = npcs.iter().position(|e| activity(&app, *e).is_none()).expect("one is left out");
+    // It goes on looking for the tunable's time, then gives up.
+    let wait = app.world().resource::<InteractionSettings>().0.activity_find_wait_s;
+    let began = app.world().resource::<Time<Virtual>>().elapsed_secs();
+    while app.world().resource::<Time<Virtual>>().elapsed_secs() - began < wait - 1.0 {
+        app.update();
+    }
+    assert!(results(&app).is_empty() && on_stack(&app, 1 + third as u128, ids[third]), "still looking: {:?}", results(&app));
+    assert!(until(&mut app, 3, |app| !results(app).is_empty()), "gives up after {wait} s");
     assert!(!on_stack(&app, 1 + third as u128, ids[third]), "its directive is cancelled: the caller picks something else");
     assert!(matches!(results(&app).as_slice(), [Err(why)] if why.contains("seat")), "{:?}", results(&app));
+}
+
+/// A cup that is there only after the directive: the activity starts then; with `interact.activity.find_wait_s` at 0 it is
+/// over at the first look.
+#[test]
+fn it_waits_for_a_late_cup_as_long_as_the_tunable_says() {
+    for wait in [None, Some(0.0)] {
+        let (mut app, _) = room(&sit_by_a_cup(1.5));
+        let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+        if let Some(s) = wait {
+            tune(&mut app, &ACTIVITY_FIND_WAIT_S, s);
+            app.update();
+        }
+        let id = run_activity(&mut app, NPC, "t.by_a_cup");
+        for _ in 0..2 * HZ {
+            app.update();
+        }
+        assert!(activity(&app, npc).is_none(), "no cup yet");
+        assert_eq!(on_stack(&app, NPC, id), wait.is_none(), "{wait:?}");
+        let cup = spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(app_chair_b() + Vec3::new(0.0, 0.5, 0.8)), CUP_HALF);
+        let started = until(&mut app, 2, |app| activity(app, npc).is_some());
+        assert_eq!(started, wait.is_none(), "{wait:?}: {:?}", results(&app));
+        if started {
+            assert_eq!(seats(&app, npc), Some(vec![Filled::Prop(cup), Filled::Slot(CHAIR_B)]));
+            assert!(results(&app).is_empty());
+        }
+    }
+}
+
+/// Cancelled on its way to the chair: it stops there, and the chair is never touched.
+#[test]
+fn cancelled_on_the_way_to_the_chair_it_never_pulls_it_out() {
+    let (mut app, chair) = room(&sit("t.sit", 2.0));
+    let npc = sitter(&mut app, NPC, Vec3::new(2.0, 0.0, 6.0));
+    let before = chair_at(&app, chair);
+    let id = run_activity(&mut app, NPC, "t.sit");
+    assert!(until(&mut app, 2, |app| app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| !u.has_body()) && left(app, npc, NPC).contains(&"a claim")));
+    for _ in 0..HZ / 3 {
+        app.update();
+    }
+    cancel(&mut app, NPC, id);
+    assert!(until(&mut app, 1, |app| !results(app).is_empty()), "still {:?}", doing(&app, npc));
+    assert_eq!(results(&app), [Ok(Outcome::Ended)]);
+    let mut moved = 0.0_f32;
+    until(&mut app, 8, |app| {
+        moved = moved.max(chair_at(app, chair).pos.delta_f32(before.pos).length());
+        false
+    });
+    assert!(moved < 1e-3, "the chair moved {moved} m");
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
 }
 
 #[test]
@@ -289,11 +383,7 @@ fn it_sits_on_the_slot_it_picked_and_leaves_it_as_it_was() {
 fn the_step_timeout_is_the_tunable() {
     let (mut app, _) = room(&sit("t.sit", 2.0));
     let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
-    {
-        let mut t = app.world_mut().resource_mut::<Tunables>();
-        let id = t.0.id_of(&ACTIVITY_STEP_TIMEOUT_S).expect("registered").untyped();
-        t.0.set(id, Value::Float(1.0)).expect("in range");
-    }
+    tune(&mut app, &ACTIVITY_STEP_TIMEOUT_S, 1.0);
     run_activity(&mut app, NPC, "t.sit");
     assert!(until(&mut app, 30, |app| !results(app).is_empty()));
     assert!(matches!(results(&app).as_slice(), [Ok(Outcome::TimedOut(Ask::Enter(_)))]), "{:?}", results(&app));
@@ -426,8 +516,19 @@ enum End {
     Until,
     Above,
     Reaction,
+    Fight,
+    Death,
+    Knockdown,
     TierZero,
     Despawn,
+}
+
+/// A body the fight takes, as `mw_player_bevy`'s `promote` does (its own test runs that system on a sitter): the `Mover`
+/// becomes an action body.
+fn promote(app: &mut App, npc: Entity) {
+    let m = app.world().get::<Mover>(npc).unwrap();
+    let body = ActionBody::new(m.loco.clone(), m.params, m.frame_origin);
+    app.world_mut().entity_mut(npc).remove::<Mover>().insert((body, crate::walkers::ActionDriven));
 }
 
 /// Every kind of end at every step of the round leaves nothing held, running or claimed, and the cup loose.
@@ -435,9 +536,12 @@ enum End {
 fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
     let Some((app, ..)) = tavern("") else { return };
     let steps = expected(&app);
-    for end in [End::Cancel, End::Until, End::Above, End::Reaction, End::TierZero, End::Despawn] {
+    for end in [End::Cancel, End::Until, End::Above, End::Reaction, End::Fight, End::Death, End::Knockdown, End::TierZero, End::Despawn] {
         for (at, step) in steps.iter().enumerate() {
             let (mut app, chair, npc, cup) = tavern("").expect("loaded above");
+            if matches!(end, End::Death | End::Knockdown) {
+                mortal(&mut app, npc);
+            }
             let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
             // As a schedule's: a free-time directive goes above it and does not cancel it (`MorrowindPolicy`).
             let mut spec = DirectiveSpec::new(DirectiveKind::Custom(RecordId::new(ROUND)), DirectiveSource::Schedule);
@@ -466,6 +570,12 @@ fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
                     push_from(&mut app, NPC, DirectiveKind::GoTo(to), DirectiveSource::Ambient);
                 }
                 End::Reaction => raise(&mut app, npc, AwarenessBand::Suspicious),
+                End::Fight => promote(&mut app, npc),
+                End::Death => slay(&mut app, npc),
+                End::Knockdown => {
+                    let point = app.world().get::<Mover>(npc).unwrap().loco.position;
+                    app.world_mut().write_message(ImpactOnCharacter { entity: npc, impulse: KNOCKDOWN_IMPULSE + 5.0, point, direction: Vec3::X, shape: None });
+                }
                 End::TierZero => {
                     app.world_mut().entity_mut(npc).insert(Dormant);
                 }
@@ -477,6 +587,8 @@ fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
                 clean.as_ref().is_some_and(Vec::is_empty)
             });
             assert!(over, "{end:?} at {step}: still has {clean:?} ({:?})", doing(&app, npc));
+            // A blow is dealt in `Update`, in no order with the reader of the results.
+            app.update();
             let held = app.world_mut().query::<&Holder>().iter(app.world()).any(|h| h.carrier.held() == Some(body_of(&app, cup)));
             assert!(!held, "{end:?} at {step}: the cup is free");
             match end {
@@ -489,7 +601,7 @@ fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
                     assert!(chair_off < 0.02, "{end:?} at {step}: the chair is {chair_off} m off");
                     assert!(fell.abs() < 0.02, "{end:?} at {step}: the cup is on the table, {fell} m");
                 }
-                End::Above | End::Reaction | End::TierZero => {
+                End::Above | End::Reaction | End::Fight | End::Death | End::Knockdown | End::TierZero => {
                     assert_eq!(results(&app), [Ok(Outcome::Preempted)], "{end:?} at {step}");
                     assert!(on_stack(&app, NPC, id), "{end:?} at {step}: still wanted");
                 }
@@ -500,6 +612,40 @@ fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
             }
         }
     }
+}
+
+/// Cancelled on its way to the cup: it never takes it.
+#[test]
+fn cancelled_on_the_way_to_the_cup_it_never_takes_it() {
+    let Some((mut app, _, npc, _)) = tavern("") else { return };
+    let id = run_activity(&mut app, NPC, ROUND);
+    assert!(until(&mut app, 30, |app| doing(app, npc).as_deref() == Some("take drink")));
+    for _ in 0..HZ / 4 {
+        app.update();
+    }
+    cancel(&mut app, NPC, id);
+    let mut held = false;
+    until(&mut app, 8, |app| {
+        held |= app.world().get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some());
+        false
+    });
+    assert_eq!((held, results(&app)), (false, vec![Ok(Outcome::Ended)]));
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
+}
+
+/// A reaction while the put-down's clip plays on cuts it: the reaction walks the body, not the follow-through.
+#[test]
+fn a_reaction_cuts_the_put_down_that_plays_on() {
+    let Some((mut app, _, npc, _)) = tavern("") else { return };
+    run_activity(&mut app, NPC, ROUND);
+    let follows = |app: &App| app.world().get::<HeldHost>(npc).is_some_and(HeldHost::following);
+    assert!(until(&mut app, 60, follows), "never put the cup down");
+    raise(&mut app, npc, AwarenessBand::Suspicious);
+    let owns = |app: &App| app.world().get::<Reaction>(npc).is_some_and(Reaction::owns);
+    assert!(until(&mut app, 1, owns), "no reaction");
+    app.update();
+    app.update();
+    assert!(owns(&app) && !follows(&app), "the clip holds the body under the reaction");
 }
 
 /// A prop in the hand while seated is refused with the reason; the seat is left as at any end.

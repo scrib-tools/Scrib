@@ -465,6 +465,10 @@ fn start_uses(
     for s in starts.read() {
         let warn = |problem| UseWarning { holder: s.holder, use_id: s.use_id.clone(), problem };
         let Ok((user, bones, busy)) = holders.get(s.holder) else { continue };
+        // Its asker gave up on it since: the prop's entity is gone.
+        if commands.get_entity(s.prop).is_err() {
+            continue;
+        }
         let Some(u) = data.get(&s.use_id) else {
             warnings.write(warn(UseProblem::UnknownUse));
             continue;

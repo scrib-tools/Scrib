@@ -33,7 +33,7 @@ use sf_ai::errand::{Errand, ErrandGoal, ErrandInput, ErrandResult, ErrandStage, 
 use sf_ai_bevy::{AiErrandSettings, AiLogicalBody};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::{WorldPos, WorldTransform};
-use sf_interaction_bevy::sf_interaction::{Spot, SpotAnchor, SpotBlockers, SpotQuery, TagFilter, TagId, UserKey, pick_spot};
+use sf_interaction_bevy::sf_interaction::{InteractParams, Spot, SpotAnchor, SpotBlockers, SpotQuery, TagFilter, TagId, UserKey, pick_spot};
 use sf_interaction_bevy::{
     ActiveUse, CARRY_USE, HeldProp, InteractionClaims, InteractionData, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse, ObjectUseData,
     ObjectUser, PICK_UP_USE, PUT_DOWN_USE,
@@ -86,6 +86,11 @@ pub struct WalkerErrand {
     place: Option<(WorldPos, Option<PlacementId>, TagFilter)>,
     /// The chosen put-down pose (spot frame, upright).
     spot: Option<WorldTransform>,
+    /// Where it stands for its target, chosen once while the target stays where it is: whether that is a put-down's
+    /// spot, the target, the feet.
+    stand: Option<(bool, Vec3, Vec3)>,
+    /// How often it looked for such a place.
+    stands: u32,
     /// Where the current walk goes (re-targeted when the target moved past reach).
     walk: Option<Vec3>,
     /// `HoldProp` sent for this fetch.
@@ -107,6 +112,24 @@ impl WalkerErrand {
     #[must_use]
     pub fn prop(&self) -> Entity {
         self.prop
+    }
+
+    /// How often it looked for where to stand.
+    #[must_use]
+    pub fn stands(&self) -> u32 {
+        self.stands
+    }
+
+    /// The feet for `target` (`placing`: a put-down's spot), from `choose` when the target is new or moved past `within`;
+    /// not kept while the body is not `drawn` (its clips say where it stands).
+    fn feet_for(&mut self, placing: bool, target: Vec3, within: f32, drawn: bool, choose: impl FnOnce() -> Option<Vec3>) -> Vec3 {
+        if let Some((_, _, feet)) = self.stand.filter(|(p, t, _)| *p == placing && t.distance(target) <= within) {
+            return feet;
+        }
+        self.stands += 1;
+        let feet = choose().unwrap_or(target);
+        self.stand = drawn.then_some((placing, target, feet));
+        feet
     }
 
     /// The put-down pose, once chosen.
@@ -143,6 +166,8 @@ pub(crate) fn start_errands(
             prop: ask.prop,
             place,
             spot: None,
+            stand: None,
+            stands: 0,
             walk: None,
             asked: false,
             released: false,
@@ -339,6 +364,7 @@ pub(crate) fn drive_errands(
 ) {
     let now_s = game_s(clock.as_deref());
     let s = settings.map_or_else(AiErrandSettings::default, |s| *s);
+    let within = world.interact.as_deref().map_or_else(InteractParams::default, |i| i.0).use_stand_within_m;
     for ((entity, space, mover, mut e, mut drive), (mut nav, mut walker, reaction, refused, held), (actor, logical, dormant, active)) in &mut actors {
         if logical {
             commands.entity(entity).remove::<WalkerErrand>();
@@ -355,8 +381,9 @@ pub(crate) fn drive_errands(
         let phase = reaction.map_or(Phase::Routine, Reaction::phase);
         let paused = reaction.is_some_and(Reaction::owns);
         if paused {
-            // The reaction walks the actor: a resumed walk sets its goal again.
+            // The reaction walks the actor: a resumed walk sets its goal again, from where it then is.
             e.walk = None;
+            e.stand = None;
         } else {
             e.interrupted = false;
         }
@@ -384,8 +411,19 @@ pub(crate) fn drive_errands(
         }
         // Walk targets: the stand pose of the use that follows (the pick-up, the put-down) when the body has one,
         // else the prop or the spot itself (module docs, "Walks").
-        let prop_goal = prop.map(|(body, at)| world.stand(entity, mover, held, e.prop, body, &at, PICK_UP_USE, false).map_or_else(|| at.pos.to_f64().as_vec3(), |(feet, _)| feet));
-        let place_goal = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(entity, mover, held, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
+        let target = |e: &mut WalkerErrand, world: &mut ErrandWorld| match state {
+            PropState::Loose => {
+                let ((body, at), id) = (prop?, e.prop);
+                Some(e.feet_for(false, at.pos.to_f64().as_vec3(), within, mover.animator.is_some(), || world.stand(entity, mover, held, id, body, &at, PICK_UP_USE, false).map(|s| s.0)))
+            }
+            PropState::Held => {
+                let (body, spot) = (prop?.0, e.spot?);
+                Some(e.feet_for(true, spot.pos.to_f64().as_vec3(), within, mover.animator.is_some(), || world.stand_to_place(entity, mover, held, body, &spot)))
+            }
+            _ => None,
+        };
+        // A paused errand reads no target (and the reaction moves the body it would be chosen from).
+        let there = !paused && target(&mut e, &mut world).is_some_and(near);
         let key = actor.map_or(UserKey::Actor(sf_ids::ActorKey(0)), |a| UserKey::Actor(a.0));
         let (recipient, recipient_at) = match e.run.to() {
             ErrandTo::Give(r) => world.recipient(space, r, feet, s.reach_m, prop.map(|(b, _)| b)),
@@ -395,8 +433,8 @@ pub(crate) fn drive_errands(
             now_s,
             paused,
             prop: state,
-            at_prop: prop_goal.is_some_and(near),
-            at_place: place_goal.is_some_and(near),
+            at_prop: state == PropState::Loose && there,
+            at_place: state == PropState::Held && there,
             recipient,
             walk_failed: nav.as_deref().is_some_and(|n| n.failed.is_some()),
             pick_refused: refused.is_some_and(|r| r.prop == e.prop),
@@ -415,15 +453,14 @@ pub(crate) fn drive_errands(
             e.spot = Some(world.choose_spot(nav, space, key, anchor, &filter, s.spot_radius_m, e.prop));
             e.spot_here = here;
         }
-        let spot_at = e.spot.map(|t| prop.and_then(|(body, _)| world.stand_to_place(entity, mover, held, body, &t)).unwrap_or_else(|| t.pos.to_f64().as_vec3()));
         let walk_speed = walker.as_deref().map_or(nav.as_deref().map_or(1.0, |n| n.follower.speed), |w| w.driver.walk_speed);
         let carry_speed = walk_speed * held.map_or(1.0, |h| h.gates.speed_mul);
         let mut owns = !paused;
         match goal {
             ErrandGoal::WalkToProp | ErrandGoal::WalkToPlace | ErrandGoal::WalkToRecipient(_) => {
                 let (target, speed) = match goal {
-                    ErrandGoal::WalkToProp => (prop_goal, walk_speed),
-                    ErrandGoal::WalkToPlace => (spot_at, carry_speed),
+                    ErrandGoal::WalkToProp => (target(&mut e, &mut world), walk_speed),
+                    ErrandGoal::WalkToPlace => (target(&mut e, &mut world), carry_speed),
                     _ => (recipient_at, carry_speed),
                 };
                 match (nav.as_deref_mut(), target) {

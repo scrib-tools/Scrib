@@ -428,10 +428,11 @@ pub fn add_held(app: &mut App) {
         .add_message::<crate::npc_hold::LetGo>()
         .add_message::<crate::npc_hold::GiveProp>()
         .add_message::<crate::npc_hold::UseHeld>()
+        .add_message::<sf_interaction_bevy::InterruptUse>()
         .add_message::<sf_physics_bevy::CarryInput>()
         .add_systems(
             Update,
-            (crate::npc_hold::use_held, crate::npc_hold::hold, crate::npc_hold::give).chain().before(PhysicsSystems::Carry),
+            (crate::npc_hold::use_held, crate::npc_hold::hold, crate::npc_hold::give, crate::body_lost::empty_hands).chain().before(PhysicsSystems::Carry),
         )
         // A walker carrier's eye, after the movers (the next step's hands record it: `sf_physics_bevy::carry`).
         .add_systems(FixedUpdate, crate::npc_hold::walker_tick_view.after(ControllerSystems::Step))
@@ -481,6 +482,27 @@ pub fn add_errands(app: &mut App) {
             .before(drive)
             .before(NavSystems::Corridor),
     );
+}
+
+/// Slot uses (`AI14d`, `slot_use.rs`): the host of a `UseNear` and of an activity's slot on the fixed tick (with the
+/// interaction shell's claim table), after the directives serve and before the wander, which it pauses while it owns the
+/// actor; and their end when the body leaves the walker's hands (`body_lost.rs`).
+pub fn add_slot_uses(app: &mut App) {
+    sf_ai_bevy::add_slot_tunables(app);
+    app.add_message::<crate::activity::ActivityOver>()
+        .add_observer(crate::slot_use::release_on_remove)
+        .add_observer(crate::body_lost::on_mover_gone)
+        .add_observer(crate::body_lost::on_held)
+        .add_systems(
+            FixedUpdate,
+            crate::slot_use::drive_slot_uses
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
+                .in_set(ControllerSystems::Drive)
+                .after(crate::directive_drive::drive_directives)
+                .before(drive)
+                .before(NavSystems::Corridor),
+        );
 }
 
 /// Activities (`activity.rs`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
@@ -1116,14 +1138,15 @@ fn drive(
 #[allow(clippy::type_complexity)]
 fn apply_held_intent(
     mut walkers: Query<
-        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>),
+        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, Option<&Reaction>),
         (Without<Dormant>, Without<Held>),
     >,
 ) {
-    for (walker, mut intent, slot, activity) in &mut walkers {
+    for (walker, mut intent, slot, activity, reaction) in &mut walkers {
         // A slot use walking round its furniture ([`crate::slot_use`]) and an activity's turn before a use
-        // ([`crate::activity`]) have no corridor goal either.
+        // ([`crate::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
         let own = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
+        let own = own.filter(|_| !reaction.is_some_and(Reaction::owns));
         if let Some(fb) = own.or(walker.held_intent) {
             intent.0 = fb;
         }
@@ -1369,15 +1392,6 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .after(crate::reaction::ReactionSystems::React)
                 .before(drive)
                 .before(NavSystems::Corridor),
-            // AI14d: a `UseNear`'s slot use (with the interaction shell's claim table), after the
-            // directives serve and before the wander, which it pauses while it owns the actor.
-            crate::slot_use::drive_slot_uses
-                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
-                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(ControllerSystems::Drive)
-                .after(crate::directive_drive::drive_directives)
-                .before(drive)
-                .before(NavSystems::Corridor),
             // AI27e: a free-time `Use` (the lamp round): walk to the lamp, relight, finish; after
             // the directives serve and before the wander, which it pauses while it walks.
             crate::lamp_round::drive_lamp_uses
@@ -1424,9 +1438,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     }
     add_wander_tunables(app);
     crate::directive_drive::add_travel_tunables(app);
-    // AI14d: the `ai.slots.*` tunables; a removed slot use releases its claim.
-    sf_ai_bevy::add_slot_tunables(app);
-    app.add_observer(crate::slot_use::release_on_remove);
+    add_slot_uses(app);
     // AI31: errands over a held prop (fetch, carry, place or give).
     add_errands(app);
     // ACT2: a `Custom` directive that names an activity.
