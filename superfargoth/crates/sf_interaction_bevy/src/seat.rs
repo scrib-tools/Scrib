@@ -96,8 +96,8 @@ use smallvec::SmallVec;
 
 use crate::activate::offered_verbs;
 use crate::{
-    ClaimAnswered, ClaimRequest, InteractionClaims, InteractionDefs, InteractionFrames, InteractionIndex, InteractionStateTags,
-    SIT_APPROACH, UseApproved,
+    ClaimAnswered, ClaimRequest, InteractionClaims, InteractionDefs, InteractionFrames, InteractionIndex, InteractionSettings,
+    InteractionStateTags, SIT_APPROACH, UseApproved,
 };
 
 // --- Components and resources -------------------------------------------------------------------
@@ -500,6 +500,7 @@ pub(crate) fn seat_offers(
     frames: Res<InteractionFrames>,
     defs: Res<InteractionDefs>,
     free: Res<EndPoseFree>,
+    settings: Res<InteractionSettings>,
     users: Query<&InteractionUser>,
     mut bodies: Query<(&ActionBody, &mut SeatAim, Option<&mut SeatClips>, Option<&SeatLead>)>,
     leads: LeadSource,
@@ -607,6 +608,7 @@ pub(crate) fn seat_offers(
             slot: u.slot.slot,
             enter: RootPose::new(feet.delta_f32(world_pos(slot_world.translation)), yaw),
             exit: RootPose::new(feet.delta_f32(world_pos(exit)), yaw),
+            blend_s: settings.0.pose_blend_s,
         });
         true
     });

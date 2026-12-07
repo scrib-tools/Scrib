@@ -108,7 +108,7 @@ fn mantle_progress_plays_the_slot_then_hands_back() {
         #[allow(clippy::cast_precision_loss, reason = "small")]
         let progress = tick as f32 / 60.0;
         character.output.tick = Tick(tick);
-        character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress, settle: false });
+        character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress, settle: false, blend: None });
         let ticks = Some(((progress - 1.0 / 60.0).max(0.0), progress));
         avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), ticks, 1.0, sf_action::Layer::Full);
         animator.update(1.0 / 60.0, AnimTier::A0);
@@ -147,7 +147,7 @@ fn an_upper_body_move_plays_in_the_upper_slot_on_its_playhead() {
     // A mantle next: the upper slot stops, the full one plays it.
     character.state.started = Tick(20);
     character.output.slot = Some(SlotKey::of("traverse.mantle.waist"));
-    character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress: 0.0, settle: false });
+    character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress: 0.0, settle: false, blend: None });
     avatar::traversal(&mut feed, &mut animator, &character, None, &AvatarSlots::default(), Some((0.0, 0.0)), 1.0, sf_action::Layer::Full);
     animator.update(1.0 / 60.0, AnimTier::A0);
     assert!(animator.instance.montage(full).is_some(), "the mantle plays in the full slot");
@@ -156,6 +156,45 @@ fn an_upper_body_move_plays_in_the_upper_slot_on_its_playhead() {
 
 /// `AN26c2`: a seat rule's slot plays the clip the character's aliases bind it to; a rebound alias
 /// restarts the play; with no aliases the rule slot has no clip and nothing plays.
+/// A procedural enter (`WarpOutput::blend`, no enter clip) plays the loop's bound clip from its first tick and the
+/// hold carries it on without a new play; the procedural exit stops it (blending out) and hands back to locomotion.
+#[test]
+fn a_procedural_enter_shows_the_loop_and_the_exit_blends_it_out() {
+    const POSE: &str = "seat.chair.b48.exit.front";
+    let mut animator = Animator::new(asset());
+    let slot = animator.asset.graph.slot("full").expect("full slot");
+    let slots = AvatarSlots::new(player_slots().into_iter().chain([POSE.to_owned()]), []);
+    let (enter, held, exit) = (SlotKey::of("interact.sit.enter"), SlotKey::of("interact.sit.loop"), SlotKey::of("interact.sit.exit"));
+    let mut aliases = sf_action::SlotAliases::new();
+    aliases.bind(held, SlotKey::of(POSE));
+    let mut feed = PlayerFeed::default();
+    let mut character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("interact.sit.enter")), CharacterParams::default());
+    let play = |feed: &mut PlayerFeed, animator: &mut Animator, character: &mut ActionCharacter, rule: &str, key, blend, tick: u32| {
+        #[allow(clippy::cast_precision_loss, reason = "small")]
+        let progress = tick as f32 / 60.0;
+        character.output.rule = RuleKey::of(rule);
+        character.output.slot = Some(key);
+        character.output.tick = Tick(tick);
+        character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress, settle: false, blend });
+        avatar::traversal(feed, animator, character, Some(&aliases), &slots, Some((progress, progress)), 1.0, sf_action::Layer::Full);
+        animator.update(1.0 / 60.0, AnimTier::A0);
+    };
+    let shown = Some(sf_action::PoseBlend { show: Some(held), secs: 0.8 });
+    for tick in 0..6 {
+        play(&mut feed, &mut animator, &mut character, "interact.sit.enter", enter, shown, tick);
+        let time = animator.instance.montage(slot).map(|m| m.time);
+        assert!(time.is_some_and(|t| t < 1e-4), "the loop plays from the enter's first tick, held on its first frame: {time:?}");
+        assert_eq!((feed.traversal(), feed.traversal_clip()), (Some(held), Some(SlotKey::of(POSE))));
+    }
+    let id = animator.instance.montage(slot).map(|m| m.id);
+    character.state.started = Tick(6);
+    play(&mut feed, &mut animator, &mut character, "interact.sit.loop", held, None, 6);
+    assert_eq!(animator.instance.montage(slot).map(|m| m.id), id, "the hold carries the shown loop on: no new play");
+    character.state.started = Tick(7);
+    play(&mut feed, &mut animator, &mut character, "interact.sit.exit", exit, Some(sf_action::PoseBlend { show: None, secs: 0.8 }), 7);
+    assert!(feed.traversal().is_none(), "the procedural exit hands back to locomotion");
+}
+
 #[test]
 fn an_aliased_seat_slot_plays_its_bound_clip() {
     const FRONT: &str = "seat.chair.b48.enter.front";
@@ -173,7 +212,7 @@ fn an_aliased_seat_slot_plays_its_bound_clip() {
         #[allow(clippy::cast_precision_loss, reason = "small")]
         let progress = tick as f32 / 60.0;
         character.output.tick = Tick(tick);
-        character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress, settle: false });
+        character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress, settle: false, blend: None });
         avatar::traversal(feed, animator, &character, aliases, &slots, Some((progress, progress)), 1.0, sf_action::Layer::Full);
         animator.update(1.0 / 60.0, AnimTier::A0);
         progress
@@ -433,7 +472,7 @@ fn the_wall_brace_runs_in_plain_locomotion_and_not_under_a_clip_move() {
     character.output.clip = Some(ClipOutput { delta: Vec3::ZERO, yaw: 0.0, progress: 0.1 });
     assert!(!grip::brace_active(&body, &character), "a Clip move owns the arms");
     character.output.clip = None;
-    character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress: 0.1, settle: false });
+    character.output.warp = Some(WarpOutput { root: RootPose::IDENTITY, progress: 0.1, settle: false, blend: None });
     assert!(!grip::brace_active(&body, &character), "a warp (mantle) owns the arms");
 }
 

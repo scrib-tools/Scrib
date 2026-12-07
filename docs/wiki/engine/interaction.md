@@ -168,6 +168,12 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (IN9b2: stand point + yaw in the seat frame; the chair's is 0.85 m behind the backrest, facing +Z) starts from
   there: the host first aligns the body onto it (`SeatLeadAlign`, straight move at `interact.use.align_mps`, turn at
   `interact.use.align_turn_dps`), then the seat is offered from the spot.
+  **Procedural enter and exit** (2026-12-07): a pose slot with a loop clip but no enter or exit clip is never refused
+  for it. `SeatSense::blend_s` (`interact.pose.blend_s`, 0.8 s) reaches the action step, which stands
+  `sf_action::PoseBlendPath` in for the missing root track (`sf_action/src/pose.rs`): the approach walks to the stand
+  pose (the exit pose seen from the slot frame), the root eases onto the frame over `blend_s` while the loop clip
+  blends in, and eases back out on the exit (`WarpOutput::blend`; the avatar keeps foot IK on meanwhile). A baked clip
+  still wins. The same rules serve every pose verb: sit, lean and lie only pick the slot and its clip family.
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write

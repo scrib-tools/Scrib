@@ -142,6 +142,9 @@ pub struct InteractParams {
     pub use_align_mps: f32,
     /// ... and turns to its facing at this rate, deg/s (range 30-720, `IN9b2`).
     pub use_align_turn_dps: f32,
+    /// A pose slot whose enter or exit clip is missing moves between its stand pose and its frame over
+    /// this, blending the loop pose in or out, s (range 0.1-3, the procedural enter of "Using a slot").
+    pub pose_blend_s: f32,
     /// A held prop moves from where it was into the holder's hand over this, s (range 0-1, IN35; the player's
     /// carry is the spring in both views since 2026-12-03, so NPC holds only).
     pub carry_present_blend_s: f32,
@@ -287,6 +290,8 @@ impl Default for InteractParams {
             use_align_mps: 1.2,
             // tunables: const (bound from interact.use.align_turn_dps in sf_interaction_bevy (IN9b2); Guess)
             use_align_turn_dps: 270.0,
+            // tunables: const (bound from interact.pose.blend_s in sf_interaction_bevy; Guess, a sit-down's length)
+            pose_blend_s: 0.8,
             // tunables: const (bound from interact.carry.present_blend_s in sf_interaction_bevy (IN35); Guess)
             carry_present_blend_s: 0.2,
             // tunables: const (bound from interact.use.bones_wait_s in sf_interaction_bevy (OU5); Guess, a few frames)

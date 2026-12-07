@@ -62,6 +62,9 @@ The adapter says which records become interactable; the framework names none.
   hacks. Nothing else to adopt.
 - **So: our own** `sf_interaction` (Bevy-free core) + `sf_interaction_bevy` (thin), because nothing above models a
   host-owned slot table shared by player, AI, saves and the net layer.
+- **Procedural enter (2026-12-07).** Bevy 0.20's animation graph has no motion warping and no crate supplies one for our
+  graph; our `sf_anim::WarpPlan` already warps enter clips, so the stand-in for a missing clip is a synthetic root path
+  (`sf_action::PoseBlendPath`) the same plan warps: no new mechanism.
 
 ## Industry comparison
 
@@ -77,6 +80,8 @@ Tags as in the research note: [M] = from memory, unverified.
 | Activation | Bethesda `OnActivate` replaces the default, `Activate` runs it | `Activate(tag)` command → `Activated`; a handled script suppresses the default (DQ-6) |
 | Approach | UE entrance annotations (nav/collision-validated); Bethesda entry flags + L/R variants | entrances by side, nav-validated + `EndPoseFree` |
 | Use | enter/loop/exit clips, user aligned and attached | Interaction move (Warp), then a Docked-like `Seated` owner |
+| Missing transition clip | Motion correction spread over a transition so three start clips cover 360 degrees, and applied to one-off clips whose end is set by the game (object use): Shroff, Game AI Pro 2 ch. 36 (https://www.gameaipro.com/GameAIPro2/GameAIPro2_Chapter36_Realizing_NPCs_Animation_and_Behavior_Control_for_Believable_Characters.pdf); Witcher 3 action points skip the pre/post animations (spawn seated) when flagged off (https://redkitwiki.cdprojektred.com/actionpoints.htm) | the procedural enter/exit (`PoseBlendPath`, "Using a slot" 5): the correction is the whole transition, the loop pose blends in; a baked clip replaces it as data |
+| Same path for player and NPC | Bethesda furniture, Cyberpunk workspots (player and AISpots), UE Smart Objects are user-agnostic (research `interaction-anim-2026-12-07/01` §5.7; https://dev.epicgames.com/documentation/unreal-engine/smart-objects-in-unreal-engine---overview) | player: the seat rules; NPC walkers: a parallel host until the one-path slice (ai-slots.md §4) |
 | Doors | animated hinged doors NPCs open and close (Bethesda, RDR2) [M] | door slot: Open/Closed, kinematic hinge, doorway claim + queue; Locked read from crime |
 | Ladders | ladder mode on a vertical chain plus a nav link (RDR2, TLOU, UE NavLink) [M] | ladder slot = edge chain for the `Docked` mover, both entrances, NV9 link |
 | Work | Cyberpunk workspots, RDR2 scenarios, Skyrim crafting furniture (NPC idles, player menu) [M] | workstation slot: NPC job loop (data), the pack's own menu for the player |
@@ -284,6 +289,24 @@ pub enum Hold { Claim(SlotRef), Ticket(SlotRef) }   // one per user
 4. **Exit**: by input (player: Move, Jump or Interact; NPC: plan step done) or invalidation; `pick_exit` prefers the
    entry side, else the nearest free side by `EndPoseFree` (Bethesda's L/R rule), else the shell places the user on
    the nearest navmesh point; then release.
+5. **Procedural enter and exit (2026-12-07, owner: every seat works now, better clips arrive as data).** A pose slot
+   whose loop clip exists is never refused for a missing enter or exit clip. The binder
+   (`sf_interaction_bevy/src/seat_clips.rs` `resolve_chain`) takes the slot family's nearest whole chain, else its
+   nearest loop with whatever enter and exit that band has (the slot's own pose beats another family's whole chain),
+   else the fallback family's whole chain; a part it lacks stays unbound. The action step (`sf_action/src/pose.rs`)
+   then stands a `PoseBlendPath` in for the missing root track: the root eases (smoothstep) from the slot's stand pose
+   (the shell's exit pose, `SeatSense::exit`, seen from the slot frame: `stand_in_slot`) onto the frame over
+   `SeatSense::blend_s` (`interact.pose.blend_s`, 0.8 s, Guess) and back out the same way. The approach walks to the
+   stand pose (the same zero-correction rule as a clip's start pose), the warp's `refuse_ratio` still refuses a
+   procedural enter from too far, and `WarpOutput::blend` tells the host what to show: the enter blends the loop clip
+   in over the part, held on its first frame (the hold carries the same play on from 0: no phase jump), the exit blends
+   it out to locomotion, and the foot IK keeps
+   the feet planted while a procedural part runs (`mw_player_bevy/src/avatar.rs`). A baked clip, when the host has
+   one, wins: only a slot with no root track is stood in for. `blend_s` 0 restores the old refusal (`NoRootPath`).
+   The same seat rules serve every pose verb (sit, lean, lie): the verb only picks the slot, the binder its clips.
+   Tests: `sf_action` `tests_pose.rs` (chair, bed, baked clip wins, blend 0), `seat_clips.rs`
+   `a_seat_rules_user_takes_the_nearest_whole_chain`, `mw_player_bevy` `tests_avatar.rs`
+   `a_procedural_enter_shows_the_loop_and_the_exit_blends_it_out`.
 
 The NPC path is `sf_ai`'s `UseSlot(slot)` operator (claim, approach, enter, loop, exit), emitting the same `Command`
 (`Activate(tag)` + target) the player's input does (net rule 2). Smart objects add method fragments per slot kind

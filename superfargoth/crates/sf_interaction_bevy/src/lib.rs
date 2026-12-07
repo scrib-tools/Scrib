@@ -510,6 +510,10 @@ pub const USE_ALIGN_TURN_DPS: Def<f32> = gp(def!(float "interact.use.align_turn_
     .range(30.0, 720.0)
     .unit(Unit::None)
     .help("deg/s: a seat user turns to its lead-in use's stand facing at this rate (IN9b2)"));
+pub const POSE_BLEND_S: Def<f32> = gp(def!(float "interact.pose.blend_s" = 0.8)
+    .range(0.1, 3.0)
+    .unit(Unit::Seconds)
+    .help("A pose slot (sit, lean, lie) whose enter or exit clip is missing eases between its stand pose and its frame over this, the loop pose blending in or out (procedural enter)"));
 pub const CARRY_PRESENT_BLEND_S: Def<f32> = gp(def!(float "interact.carry.present_blend_s" = 0.2)
     .range(0.0, 1.0)
     .unit(Unit::Seconds)
@@ -587,6 +591,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &USE_DROP_VELOCITY_MUL,
     &USE_ALIGN_MPS,
     &USE_ALIGN_TURN_DPS,
+    &POSE_BLEND_S,
     &CARRY_PRESENT_BLEND_S,
     &USE_BONES_WAIT_S,
 ];
@@ -916,6 +921,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, USE_DROP_VELOCITY_MUL, |p, v| p.use_drop_velocity_mul = v);
     bind!(app, USE_ALIGN_MPS, |p, v| p.use_align_mps = v);
     bind!(app, USE_ALIGN_TURN_DPS, |p, v| p.use_align_turn_dps = v);
+    bind!(app, POSE_BLEND_S, |p, v| p.pose_blend_s = v);
     bind!(app, CARRY_PRESENT_BLEND_S, |p, v| p.carry_present_blend_s = v);
     bind!(app, USE_BONES_WAIT_S, |p, v| p.use_bones_wait_s = v);
 }
