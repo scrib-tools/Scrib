@@ -86,6 +86,11 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # BG-209/OU5: the held-prop tests on the last bake's humanoid graph find the install's bake profile.
 mw_install.workspace = true
+# The pose lab proof (`slot_use_real_tests`): the install's records and the base mod's interaction data for its own bake.
+mw_interaction.workspace = true
+mw_records.workspace = true
+mw_vfs.workspace = true
+sf_vfs.workspace = true
 # The knockdown routing test: an animator on the fixture biped (a compiled one-clip graph).
 sf_anim.workspace = true
 sf_anim_graph = { workspace = true, features = ["bake"] }
