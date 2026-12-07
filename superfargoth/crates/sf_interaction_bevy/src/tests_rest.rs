@@ -104,6 +104,8 @@ fn app(with_user: bool) -> App {
         .add_plugins((TunablesPlugin, ScriptsPlugin, InteractionPlugin))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .init_resource::<Requests>()
+        // A host with no clips to lie with: sleep rests at once (lying down first: `tests_seat.rs`).
+        .insert_resource(SeatClipSets::default())
         .add_systems(Update, owned_gate.in_set(ActivationSystems::Gates))
         .add_systems(Update, gather.after(RestSystems));
     let placed = |record: &str| Placed { record: record.into(), worldspace: "test".into(), position: [0.0; 3], radius: 1.0 };

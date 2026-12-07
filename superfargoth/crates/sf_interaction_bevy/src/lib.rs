@@ -839,7 +839,7 @@ impl Plugin for InteractionPlugin {
             .configure_sets(Update, DoorSystems::Default.after(ActivationSystems::Default))
             .add_systems(Update, door::door_default.in_set(DoorSystems::Default))
             .add_message::<RestRequested>()
-            .configure_sets(Update, RestSystems.after(ActivationSystems::Default))
+            .configure_sets(Update, RestSystems.after(ActivationSystems::Default).after(SeatSystems::Request))
             .add_systems(Update, rest::rest_default.in_set(RestSystems))
             .init_resource::<Lights>()
             .init_resource::<GameplayLights>()

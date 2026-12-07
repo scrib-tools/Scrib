@@ -86,7 +86,8 @@ use sf_action_bevy::{ActionBody, ActionCharacter, SeatAim, SeatSense};
 use sf_anim::RootPose;
 use sf_coords::WorldPos;
 use sf_interaction::{
-    ClipFamily, Entrance, Frame, InteractableDef, Op, Request, Side, SlotDef, SlotKind, SlotRef, SlotTerms, TagId, UserKey, VerbTarget, compose, pick_entrance,
+    ClipFamily, Entrance, Frame, InteractableDef, Op, Request, Side, SlotDef, SlotKind, SlotRef, SlotTerms, TagId, UserKey, VERB_LIE, VERB_SLEEP, VerbTarget, compose,
+    pick_entrance,
     pick_exit, to_local,
 };
 use sf_records::RecordId;
@@ -97,7 +98,7 @@ use smallvec::SmallVec;
 use crate::activate::offered_verbs;
 use crate::{
     ClaimAnswered, ClaimRequest, InteractionClaims, InteractionDefs, InteractionFrames, InteractionIndex, InteractionSettings,
-    InteractionStateTags, SIT_APPROACH, UseApproved,
+    InteractionStateTags, InteractionTick, RestRequested, SIT_APPROACH, SeatClipSets, UseApproved,
 };
 
 // --- Components and resources -------------------------------------------------------------------
@@ -135,7 +136,7 @@ pub struct SeatClips {
 }
 
 /// A slot band in metres as whole centimetres (clamped to `u16`).
-fn band_cm(band: f32) -> u16 {
+pub(crate) fn band_cm(band: f32) -> u16 {
     let cm = (band * 100.0).round();
     if cm.is_nan() || cm <= 0.0 {
         0
@@ -259,6 +260,8 @@ pub struct SeatUse {
     pub lead_checked: bool,
     /// The lead-in's undo and the seat facing it runs in, once a lead-in ran (the exit runs it).
     pub on_leave: Option<(RecordId, Quat)>,
+    /// A `sleep` that lies down first (`rest.rs`): `RestRequested` once the body lies.
+    pub rest: bool,
 }
 
 /// Every user's current seat use, at most one each.
@@ -389,6 +392,9 @@ fn entrance_frame(object: &Frame, slot_world: &Frame, e: &Entrance) -> Frame {
 #[allow(clippy::too_many_arguments)]
 fn resolve_slot(
     approved: &UseApproved,
+    verb: Option<TagId>,
+    first: bool,
+    clips: Option<&SeatClipSets>,
     user: &InteractionUser,
     placement: PlacementId,
     slots: &[SlotDef],
@@ -401,8 +407,8 @@ fn resolve_slot(
     if let Some(slot) = approved.slot {
         return is_pose(slot).then_some(slot);
     }
-    let verb_ok = |v: TagId| approved.verb.is_none_or(|w| w == v);
-    let offered = offered_verbs(user.user, &user.tags, user.priority, placement, defs, state, claims, index)
+    let verb_ok = |v: TagId| verb.is_none_or(|w| w == v);
+    let offered = offered_verbs(user.user, &user.tags, user.priority, placement, defs, state, claims, index, clips)
         .into_iter()
         .flatten()
         .find_map(|c| match c.target {
@@ -410,6 +416,9 @@ fn resolve_slot(
             _ => None,
         });
     offered.or_else(|| {
+        if !first {
+            return None;
+        }
         slots
             .iter()
             .position(|s| matches!(s.kind, SlotKind::Pose { .. }) && verb_ok(s.verb.verb))
@@ -462,6 +471,7 @@ pub(crate) fn seat_requests(
     state: Res<InteractionStateTags>,
     claims: Res<InteractionClaims>,
     index: Res<InteractionIndex>,
+    clips: Option<Res<SeatClipSets>>,
     mut seats: ResMut<SeatUses>,
     mut out: MessageWriter<ClaimRequest>,
     mut reports: MessageWriter<SeatReport>,
@@ -470,7 +480,11 @@ pub(crate) fn seat_requests(
         let Some((entity, user)) = users.iter().find(|(_, u)| u.actor == a.activation.actor) else { continue };
         let placement = PlacementId(a.activation.target.0);
         let Some(def) = defs.get(placement) else { continue };
-        let Some(slot) = resolve_slot(a, user, placement, &def.slots, &defs, &state, &claims, &index) else { continue };
+        // A slotless sleep lies down first through an offered `lie` slot (rest.rs), never an unoffered one.
+        let rest = a.verb == Some(VERB_SLEEP) && a.slot.is_none();
+        let verb = if rest { Some(VERB_LIE) } else { a.verb };
+        let clips = clips.as_deref();
+        let Some(slot) = resolve_slot(a, verb, !rest, clips, user, placement, &def.slots, &defs, &state, &claims, &index) else { continue };
         if let Some(busy) = seats.0.get(&user.user) {
             reports.write(report(user.user, busy, SeatStep::Busy(busy.phase)));
             continue;
@@ -485,7 +499,7 @@ pub(crate) fn seat_requests(
             out.write(request(user, Op::Claim { slot, terms, tags: user.tags.clone() }));
             (SeatPhase::Asked, SeatStep::Asked)
         };
-        let u = SeatUse { entity, slot, phase, entry: None, from: Vec3::ZERO, lead_checked: false, on_leave: None };
+        let u = SeatUse { entity, slot, phase, entry: None, from: Vec3::ZERO, lead_checked: false, on_leave: None, rest };
         reports.write(report(user.user, &u, step));
         seats.0.insert(user.user, u);
     }
@@ -665,6 +679,7 @@ pub(crate) fn seat_events(
     mut seats: ResMut<SeatUses>,
     mut out: MessageWriter<ClaimRequest>,
     mut reports: MessageWriter<SeatReport>,
+    (tick, mut rests): (Res<InteractionTick>, MessageWriter<RestRequested>),
     mut commands: Commands,
 ) {
     seats.0.retain(|key, seat| {
@@ -698,6 +713,10 @@ pub(crate) fn seat_events(
                     out.write(request(user, Op::Occupy { slot: seat.slot }));
                     seat.phase = SeatPhase::Seated;
                     reports.write(report(*key, seat, SeatStep::Entered));
+                    if seat.rest {
+                        let placement = seat.slot.placement;
+                        rests.write(RestRequested { tick: tick.0, user: *key, actor: user.actor, placement, slot: Some(seat.slot.slot) });
+                    }
                 }
                 ActionEventKind::SeatExited(s) if s == seat.slot.slot => {
                     // Leaving: the hold ended already, nothing to release.

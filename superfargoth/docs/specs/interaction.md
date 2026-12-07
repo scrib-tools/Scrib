@@ -315,6 +315,15 @@ pub enum Hold { Claim(SlotRef), Ticket(SlotRef) }   // one per user
    `seat.chair` stands in for `seat.throne` or `seat.bed_edge`, `counter.bar` for `counter.table`), never another
    kind: a counter is never leaned on with a chair's sit. A host loads every baked slot whose family its game's defs
    name (Bevyrrowind: `mw_interaction::data::CLIP_FAMILIES`, `mw_player_bevy::is_pose_clip`).
+7. **Offered only when it can run; sleep lies down first (2026-12-07, owner decision 3).** `offered_verbs` (focus and
+   validation alike) drops a pose slot whose family the host's `SeatClipSets` cannot play at its band (`playable`: no
+   loop in the family or its kind's fallback); a host with no clip sets filters nothing. Lean, lie and the bed-edge
+   sit then run exactly as sit: approach, enter (clip or procedural), hold, leave on stick, Jump or Interact. A
+   slotless `sleep` lies down first: the seat default takes it through the def's offered `lie` slot (`VERB_LIE`,
+   never an unoffered one), marks the use `rest`, and writes the one `RestRequested` (its slot named) when the body
+   lies (`SeatEntered`); the rest default writes nothing for it. No offered `lie` slot (none, taken, no clips): the
+   request is written at once, as before. Tests: `sf_interaction_bevy` `tests_seat.rs`
+   `a_pose_verb_the_host_cannot_play_is_not_offered`, `sleep_lies_down_first_then_asks_for_rest`.
 
 The NPC path is `sf_ai`'s `UseSlot(slot)` operator (claim, approach, enter, loop, exit), emitting the same `Command`
 (`Activate(tag)` + target) the player's input does (net rule 2). Smart objects add method fragments per slot kind

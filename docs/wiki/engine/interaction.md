@@ -174,6 +174,12 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   pose (the exit pose seen from the slot frame), the root eases onto the frame over `blend_s` while the loop clip
   blends in, and eases back out on the exit (`WarpOutput::blend`; the avatar keeps foot IK on meanwhile). A baked clip
   still wins. The same rules serve every pose verb: sit, lean and lie only pick the slot and its clip family.
+  **Names and offers** (2026-12-07): the defs' clip families are the contract and the bake names its slots after them
+  (`seat.bed_edge.b52.*`, `counter.bar.*`, `lean.wall.*`); a fallback family serves its own kind only
+  (`SeatClipSets::with_fallback`: tables lean with `counter.bar`); the player loads every family the defs name
+  (`mw_player_bevy::is_pose_clip`). `offered_verbs` drops a pose slot the host cannot play (`SeatClipSets::playable`),
+  so Lean shows only with lean clips. Sleep claims the bed's offered `lie` slot and writes `RestRequested` once lying
+  (`SeatUse.rest`), else at once. A wall lean spot is data (`mw/lean_wall`, bound by a level or mod).
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write

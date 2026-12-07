@@ -8,3 +8,7 @@ use crate::def::TagId;
 
 /// The slotless verb whose approved use asks the host for its rest UI at this placement.
 pub const VERB_SLEEP: TagId = TagId::of("sleep");
+
+/// The pose verb a sleep lies down through first (interaction.md "Beds, lean spots and rest (IN3)"): a def's
+/// offered pose slot with this verb takes the sleeper, and the rest request follows once the body lies.
+pub const VERB_LIE: TagId = TagId::of("lie");

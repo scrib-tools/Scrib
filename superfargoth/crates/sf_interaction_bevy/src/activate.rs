@@ -208,8 +208,10 @@ pub enum ActivationSystems {
 
 /// The verbs `target` offers `user` now, best first ([`rank_verbs`]: the target's state tags meet
 /// the verb's `requires`, and its slot is the user's claim already or one [`Claims::would_claim`]
-/// grants at `priority` for `tags`); `None` when the target has no def. Shared by validation
-/// (step 2) and the player's focus ([`crate::focus`]), so the prompt offers what validation accepts.
+/// grants at `priority` for `tags`); `None` when the target has no def. A pose slot is offered only when
+/// `clips` (the host's [`crate::SeatClipSets`]; `None`: no host clips known, no check) can play its family
+/// at its band (`playable`: a verb that cannot run is not offered, interaction.md "Using a slot" 7). Shared by
+/// validation (step 2) and the player's focus ([`crate::focus`]), so the prompt offers what validation accepts.
 ///
 /// [`Claims::would_claim`]: sf_interaction::Claims::would_claim
 #[allow(clippy::too_many_arguments)]
@@ -222,6 +224,7 @@ pub(crate) fn offered_verbs(
     state: &InteractionStateTags,
     claims: &InteractionClaims,
     index: &InteractionIndex,
+    clips: Option<&crate::SeatClipSets>,
 ) -> Option<SmallVec<[VerbChoice; 4]>> {
     let def = defs.get(target)?;
     let claims = &claims.0;
@@ -230,6 +233,11 @@ pub(crate) fn offered_verbs(
             return true;
         }
         let Some(slot) = def.slots.get(usize::from(r.slot)) else { return false };
+        if matches!(slot.kind, sf_interaction::SlotKind::Pose { .. })
+            && clips.is_some_and(|c| !c.playable(&slot.clips.0, crate::seat::band_cm(slot.band)))
+        {
+            return false;
+        }
         let mut terms = SlotTerms::of(slot, claims.params());
         terms.enabled = index.0.get(r).is_some();
         claims.would_claim(r, &terms, user, tags, priority).is_ok()
@@ -244,9 +252,10 @@ fn validate(
     state: &InteractionStateTags,
     claims: &InteractionClaims,
     index: &InteractionIndex,
+    clips: Option<&crate::SeatClipSets>,
 ) -> Option<(Activated, Option<u8>)> {
     let activation = |verb: Option<TagId>| Activated { target: Handle(cmd.target.0), actor: cmd.actor, verb: verb.map(|v| v.0) };
-    let Some(verbs) = offered_verbs(cmd.user, &cmd.tags, cmd.priority, cmd.target, defs, state, claims, index) else {
+    let Some(verbs) = offered_verbs(cmd.user, &cmd.tags, cmd.priority, cmd.target, defs, state, claims, index, clips) else {
         return (cmd.verb.is_none() && cmd.slot.is_none()).then(|| (activation(None), None));
     };
     verbs
@@ -265,18 +274,20 @@ fn validate(
 }
 
 /// Step 2-3: validates this tick's commands and writes `Activated` for the accepted ones.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
 pub(crate) fn activate(
     mut commands_in: MessageReader<ActivateCommand>,
     defs: Res<InteractionDefs>,
     state: Res<InteractionStateTags>,
     claims: Res<InteractionClaims>,
     index: Res<InteractionIndex>,
+    clips: Option<Res<crate::SeatClipSets>>,
     mut slots: ResMut<ActivationSlots>,
     mut out: MessageWriter<Activated>,
 ) {
+    let clips = clips.as_deref();
     let mut accepted: Vec<(Activated, Option<u8>)> =
-        commands_in.read().filter_map(|cmd| validate(cmd, &defs, &state, &claims, &index)).collect();
+        commands_in.read().filter_map(|cmd| validate(cmd, &defs, &state, &claims, &index, clips)).collect();
     accepted.sort_by_key(|(a, _)| (a.actor, a.target, a.verb));
     for (a, slot) in &accepted {
         if let Some(slot) = slot {

@@ -94,7 +94,7 @@ pub use light::{
 pub use noise::{Noise, NoiseCase, NoiseMerge, loudness_m};
 pub use params::InteractParams;
 pub use prompt::{Commit, CommitRules, PromptSlots, distinct_verbs, list_rows, list_too_long, prompt_slots};
-pub use rest::VERB_SLEEP;
+pub use rest::{VERB_LIE, VERB_SLEEP};
 pub use rules::{
     Cause, Flammable, InteractionRule, MaterialDef, RuleEvent, RuleOutput, RuleQueue, RuleResult, Rules, step_rules,
 };
