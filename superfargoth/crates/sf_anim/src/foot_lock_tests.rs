@@ -33,13 +33,18 @@ fn root_affine(r: (Vec3, f32)) -> Affine3A {
 /// solved onto `feet(side, t)` (clip space: through `root`), feet flat. With
 /// `looped`, the last frame repeats the first (`Looping::Whole`).
 fn clip(seconds: f32, looped: bool, root: Root, feet: impl Fn(usize, f32) -> Vec3) -> FrameClip {
+    clip_at(RATE, seconds, looped, root, feet)
+}
+
+/// [`clip`] at `rate` frames a second.
+fn clip_at(rate: f32, seconds: f32, looped: bool, root: Root, feet: impl Fn(usize, f32) -> Vec3) -> FrameClip {
     let s = biped();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let n = (seconds * RATE).round() as usize + 1;
+    let n = (seconds * rate).round() as usize + 1;
     let mut frames = Vec::with_capacity(n * s.len());
     let mut track = Vec::with_capacity(n);
     for f in 0..n {
-        let t = if looped && f == n - 1 { 0.0 } else { f as f32 / RATE };
+        let t = if looped && f == n - 1 { 0.0 } else { f as f32 / rate };
         let r = root(t);
         let mut lp = LocalPose::rest(&s);
         lp.set_translation(s.find("hips").unwrap(), Vec3::new(0.0, 0.85, 0.0));
@@ -56,10 +61,10 @@ fn clip(seconds: f32, looped: bool, root: Root, feet: impl Fn(usize, f32) -> Vec
         let end = if looped && f == n - 1 { root(seconds) } else { r };
         track.push([end.0.x, end.0.y, end.0.z, end.1]);
     }
-    let duration = (n - 1) as f32 / RATE;
+    let duration = (n - 1) as f32 / rate;
     FrameClip {
         name: "skate".into(),
-        rate: RATE,
+        rate,
         duration,
         frame_count: n,
         frames,
@@ -382,4 +387,119 @@ fn without_the_rule_the_clip_and_its_key_do_not_change() {
     let none = RigProfile { limbs: Vec::new(), ..detect_profile(&s, &RigHints::default()).unwrap() };
     assert_eq!(lock_frame_clip(&s, &none, &mut c, &FootLock::default()), Err(FootLockError::NoLegs));
     assert_eq!(c.frames, frames);
+}
+
+/// How far the lock moved a foot at the clip's first and last frames.
+fn end_moves(before: &[[Vec3; 2]], after: &[[Vec3; 2]]) -> f32 {
+    [0, before.len() - 1].iter().flat_map(|&f| (0..2).map(move |k| before[f][k].distance(after[f][k]))).fold(0.0, f32::max)
+}
+
+/// The left foot's fastest frame-to-frame ground move.
+fn fastest(feet: &[[Vec3; 2]]) -> f32 {
+    feet.windows(2).map(|w| xz(w[1][0] - w[0][0]).length()).fold(0.0, f32::max)
+}
+
+const STILL: Vec3 = Vec3::new(-0.1, ANKLE, 0.0);
+
+#[test]
+fn a_one_shot_that_ends_or_starts_mid_swing_keeps_its_ends() {
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    // A stance that skates 5 cm/s, after a high step; the clip then ends 0.1 s into the next swing, which stays in the
+    // plant band (`rise` 0) or leaves it.
+    for rise in [0.0, 1.5] {
+        let path = move |t: f32| {
+            let lift = if t < 0.4 { (std::f32::consts::PI * t / 0.4).sin() * 0.15 } else { rise * (t - 1.4).max(0.0) };
+            let z = 0.3 * (t / 0.4).min(1.0) + 0.05 * (t - 0.4).clamp(0.0, 1.0) + 1.5 * (t - 1.4).max(0.0);
+            Vec3::new(0.1, ANKLE + lift, z - 0.3)
+        };
+        for reversed in [false, true] {
+            let mut c = clip(1.5, false, still_root, move |side, t| if side == 0 { path(if reversed { 1.5 - t } else { t }) } else { STILL });
+            let before = feet_of(&c);
+            let stats = lock(&mut c, &rule);
+            let after = feet_of(&c);
+            assert_eq!(stats.rejection(&rule), None, "{stats}");
+            assert!(stats.max_correction_m > 0.01, "the fixture's stance is corrected: {stats}");
+            let moved = end_moves(&before, &after);
+            assert!(moved < 1e-4, "rise {rise}, reversed {reversed}: an end moved {moved} m ({stats})");
+            assert!(fastest(&after[if reversed { 0..20 } else { 25..46 }]) < fastest(&before) + 2e-3, "no jump into the swing ({stats})");
+        }
+    }
+}
+
+#[test]
+fn a_low_swing_at_the_edge_of_a_foot_that_never_lifts_is_free() {
+    // A walk's last step: the left foot comes in 1 cm over the floor at 1.5 m/s, lands within 0.2 s and stands.
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    let path = |t: f32| if t < 0.2 { Vec3::new(0.1, ANKLE + 0.01 * (1.0 - t / 0.2), 1.5 * (t - 0.2)) } else { Vec3::new(0.1, ANKLE, 0.0) };
+    let mut c = clip(1.5, false, still_root, move |side, t| if side == 0 { path(t) } else { STILL });
+    let by_height = FootLock { swing_speed: f32::INFINITY, ..rule.clone() };
+    assert!(lock(&mut c.clone(), &by_height).rejection(&by_height).is_some_and(|w| w.contains("between the hubs")));
+    let before = feet_of(&c);
+    let stats = lock(&mut c, &rule);
+    assert_eq!(stats.rejection(&rule), None, "{stats}");
+    let after = feet_of(&c);
+    assert!(end_moves(&before, &after) < 1e-4, "{stats}");
+    assert!(stats.max_correction_m < 0.03, "{stats}");
+}
+
+/// A foot that moves `far` m in `seconds` from rest to rest (smoothstep) at `from`, `lift` m high half way.
+fn low_step(t: f32, from: f32, seconds: f32, far: f32, lift: f32) -> Vec3 {
+    let k = ((t - from) / seconds).clamp(0.0, 1.0);
+    Vec3::new(0.0, lift * (std::f32::consts::PI * k).sin(), far * k * k * (3.0 - 2.0 * k))
+}
+
+#[test]
+fn a_low_step_inside_a_stance_splits_it() {
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    let at = Vec3::new(0.1, ANKLE, -0.15);
+    // A turn's step: 30 cm in 0.3 s (1.5 m/s at its fastest), 2 cm high.
+    let mut c = clip(2.0, false, still_root, move |side, t| if side == 0 { at + low_step(t, 0.8, 0.3, 0.3, 0.02) } else { STILL });
+    let before = feet_of(&c);
+    let stats = lock(&mut c, &rule);
+    assert_eq!(stats.rejection(&rule), None, "{stats}");
+    assert_eq!(stats.runs, 3, "{stats}");
+    let after = feet_of(&c);
+    assert!(end_moves(&before, &after) < 1e-4, "{stats}");
+    for (a, b) in [(0.0, 0.8), (1.1, 2.0)] {
+        let d = spread(&after, 0, &frames_in(a, b, 0.04, c.frame_count));
+        assert!(d < 1e-3, "left foot moved {d} m in its stance {a}-{b} ({stats})");
+    }
+    // The same on a loop: there and back, never off the floor band.
+    let mut c = clip(2.0, true, still_root, move |side, t| {
+        if side == 0 { at + low_step(t, 0.4, 0.3, 0.3, 0.02) - low_step(t, 1.4, 0.3, 0.3, -0.02) } else { STILL }
+    });
+    let stats = lock(&mut c, &rule);
+    assert_eq!(stats.rejection(&rule), None, "{stats}");
+    assert_eq!(stats.runs, 3, "{stats}");
+    // The same 30 cm in 0.8 s (0.56 m/s at its fastest) is a slide.
+    let mut c = clip(2.0, false, still_root, move |side, t| if side == 0 { at + low_step(t, 0.6, 0.8, 0.3, 0.02) } else { STILL });
+    let stats = lock(&mut c, &rule);
+    assert!(stats.rejection(&rule).is_some_and(|w| w.contains("between the hubs")), "{stats}");
+    // The step again, then the foot slides on at 0.5 m/s for 0.4 s instead of stopping.
+    let mut c = clip(2.0, false, still_root, move |side, t| {
+        if side == 0 { at + low_step(t, 0.8, 0.3, 0.3, 0.02) + Vec3::Z * 0.5 * (t - 1.05).clamp(0.0, 0.4) } else { STILL }
+    });
+    let stats = lock(&mut c, &rule);
+    assert!(stats.rejection(&rule).is_some(), "{stats}");
+}
+
+#[test]
+fn a_landing_brakes_the_same_at_any_frame_rate() {
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    // The left foot comes in low at 1.6 m/s for 0.2 s, then loses its speed at `brake` per second.
+    let locked = |rate: f32, brake: f32| {
+        let path = move |t: f32| {
+            let z = if t < 0.2 { 1.6 * (t - 0.2) } else { 1.6 * (1.0 - (-brake * (t - 0.2)).exp()) / brake };
+            Vec3::new(0.1, ANKLE, z)
+        };
+        let mut c = clip_at(rate, 1.5, false, still_root, move |side, t| if side == 0 { path(t) } else { STILL });
+        let stats = lock(&mut c, &rule);
+        // The right foot is locked throughout; the left from where it stopped swinging.
+        (stats.frames_locked - u32::try_from(c.frame_count).unwrap()) as f32 / rate
+    };
+    for (brake, landed) in [(14.0, 0.32), (6.0, 0.28)] {
+        let (slow, fast) = (locked(30.0, brake), locked(60.0, brake));
+        assert!((slow - fast).abs() < 0.04, "braking at {brake}/s: locked {slow} s at 30 Hz, {fast} s at 60 Hz");
+        assert!((1.5 - slow - landed).abs() < 0.05, "braking at {brake}/s: locked {slow} s, landed at {landed} s");
+    }
 }

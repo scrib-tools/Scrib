@@ -23,10 +23,13 @@
 //!    (`kimodo/motion_rep/feet.py`). From the edge inwards: the frames where the
 //!    foot overtakes the body at [`FootLock::swing_speed`] or more (furniture
 //!    slides measure 0.3-0.65 m/s under a still body, a short step 1.8), then
-//!    the ones it brakes in, each at most [`FootLock::swing_decay`] of the one
-//!    before, until it is slow: under [`FootLock::plant_speed`], or under
+//!    the ones it brakes in, losing its speed at [`FootLock::swing_brake`] per
+//!    second or faster, until it is slow: under [`FootLock::plant_speed`], or under
 //!    [`FootLock::plant_speed_ratio`] of the body's speed when that is more (a
-//!    path-forced jog skates at 0.8 m/s under a body at 4.5). The speed test
+//!    path-forced jog skates at 0.8 m/s under a body at 4.5). A step inside a low
+//!    run (a turn on the spot lifts its feet 1-5 cm) splits it by the same test: the
+//!    foot goes from slow over [`FootLock::swing_speed`] to slow again, and
+//!    gains and loses its speed at that rate on average. The speed test
 //!    never excuses a slide: a foot dragged between two spots, sliding on
 //!    after it lands (a slide keeps its speed) or carried along under the body
 //!    stays planted, and shows as a correction the verdict rejects. Runs
@@ -43,7 +46,11 @@
 //! 4. **Blend.** Inside a run the foot is on its target; around it the
 //!    correction fades out over [`FootLock::blend_s`] with a smoothstep
 //!    (`GenMM`'s `2t³ - 3t² + 1` over ~5 frames; Kovar et al. 2002 blend the IK
-//!    change into the neighbouring frames). Then two-bone leg IK reaches the
+//!    change into the neighbouring frames). A one-shot clip can start or end in
+//!    a swing, with no room for the fade: when it would move the foot at the
+//!    clip's first or last frame by more than [`FootLock::end_move_m`], it
+//!    runs inside the run instead, so the clip joins the next one where the
+//!    take does. Then two-bone leg IK reaches the
 //!    goal, keeping the animated foot rotation (as `pelvis_fit` solves). With
 //!    [`FootLock::max_drop_m`] (off by default) the body first sinks, smoothly
 //!    and by no more than that, where a locked foot is out of the leg's reach:
@@ -98,8 +105,8 @@ pub const PLANT_SPEED_RATIO: Def<f32> = bake_def!(float "anim.cook.foot_lock.pla
     "The same limit as a share of the body's ground speed, used when it is higher (a skating stance in a fast gait still plants)");
 pub const SWING_SPEED: Def<f32> = bake_def!(float "anim.cook.foot_lock.swing_speed" = 1.0, 0.0, 10.0, Unit::None,
     "Ground speed, m/s, a low foot must reach (and pass the body's) at a run's edge to count as stepping, not sliding");
-pub const SWING_DECAY: Def<f32> = bake_def!(float "anim.cook.foot_lock.swing_decay" = 0.7, 0.0, 1.0, Unit::Ratio,
-    "A landing foot is still swinging while each frame is at most this share of the last one's speed (a slide keeps its speed)");
+pub const SWING_BRAKE: Def<f32> = bake_def!(float "anim.cook.foot_lock.swing_brake" = 10.7, 0.0, 100.0, Unit::None,
+    "Rate, 1/s, at which a landing foot must lose its speed to be still swinging (exponential: 10.7 leaves 0.7 of it per frame at 30 Hz; a slide keeps its speed)");
 pub const MAX_DROP_M: Def<f32> = bake_def!(float "anim.cook.foot_lock.max_drop_m" = 0.0, 0.0, 0.3, Unit::Meters,
     "How far a foot lock may lower the body, m, to bring a locked foot into the leg's reach (0: never)");
 pub const FLOOR_QUANTILE: Def<f32> = bake_def!(float "anim.cook.foot_lock.floor_quantile" = 0.02, 0.0, 0.5, Unit::Ratio,
@@ -112,6 +119,8 @@ pub const SMOOTH_S: Def<f32> = bake_def!(float "anim.cook.foot_lock.smooth_s" = 
     "Gaussian sigma, s, of the joint-rotation jitter smoothing before contacts are found (0: off)");
 pub const CONFLICT_M: Def<f32> = bake_def!(float "anim.cook.foot_lock.conflict_m" = 0.02, 0.0, 0.2, Unit::Meters,
     "A one-shot clip whose foot never lifts but ends this far from where it started, m, is rejected (it slides between hubs)");
+pub const END_MOVE_M: Def<f32> = bake_def!(float "anim.cook.foot_lock.end_move_m" = 0.005, 0.0, 0.1, Unit::Meters,
+    "Most a fade may move a foot at a one-shot clip's first or last frame, m; a fade that would move it more runs inside the stance instead");
 pub const MAX_CORRECTION_M: Def<f32> = bake_def!(float "anim.cook.foot_lock.max_correction_m" = 0.12, 0.0, 1.0, Unit::Meters,
     "Largest foot move, m, a foot lock may make to hold a planted foot; more rejects the clip (it slides too much to hide)");
 pub const MAX_RESIDUAL_M: Def<f32> = bake_def!(float "anim.cook.foot_lock.max_residual_m" = 0.01, 0.0, 0.2, Unit::Meters,
@@ -124,13 +133,14 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &PLANT_SPEED,
     &PLANT_SPEED_RATIO,
     &SWING_SPEED,
-    &SWING_DECAY,
+    &SWING_BRAKE,
     &MAX_DROP_M,
     &FLOOR_QUANTILE,
     &MIN_RUN_S,
     &BLEND_S,
     &SMOOTH_S,
     &CONFLICT_M,
+    &END_MOVE_M,
     &MAX_CORRECTION_M,
     &MAX_RESIDUAL_M,
 ];
@@ -142,8 +152,8 @@ macro_rules! defaults {
 }
 
 defaults!(
-    d_plant => PLANT_M, d_release => RELEASE_M, d_speed => PLANT_SPEED, d_speed_ratio => PLANT_SPEED_RATIO, d_swing => SWING_SPEED, d_decay => SWING_DECAY, d_drop => MAX_DROP_M, d_floor => FLOOR_QUANTILE, d_min_run => MIN_RUN_S, d_blend => BLEND_S,
-    d_smooth => SMOOTH_S, d_conflict => CONFLICT_M, d_correction => MAX_CORRECTION_M, d_residual => MAX_RESIDUAL_M,
+    d_plant => PLANT_M, d_release => RELEASE_M, d_speed => PLANT_SPEED, d_speed_ratio => PLANT_SPEED_RATIO, d_swing => SWING_SPEED, d_brake => SWING_BRAKE, d_drop => MAX_DROP_M, d_floor => FLOOR_QUANTILE, d_min_run => MIN_RUN_S, d_blend => BLEND_S,
+    d_smooth => SMOOTH_S, d_conflict => CONFLICT_M, d_end_move => END_MOVE_M, d_correction => MAX_CORRECTION_M, d_residual => MAX_RESIDUAL_M,
 );
 
 /// Foot-contact clean-up and rejection of a clip on its target rig (module docs).
@@ -160,8 +170,8 @@ pub struct FootLock {
     pub plant_speed_ratio: f32,
     #[serde(default = "d_swing")]
     pub swing_speed: f32,
-    #[serde(default = "d_decay")]
-    pub swing_decay: f32,
+    #[serde(default = "d_brake")]
+    pub swing_brake: f32,
     #[serde(default = "d_drop")]
     pub max_drop_m: f32,
     #[serde(default = "d_floor")]
@@ -174,6 +184,8 @@ pub struct FootLock {
     pub smooth_s: f32,
     #[serde(default = "d_conflict")]
     pub conflict_m: f32,
+    #[serde(default = "d_end_move")]
+    pub end_move_m: f32,
     #[serde(default = "d_correction")]
     pub max_correction_m: f32,
     #[serde(default = "d_residual")]
@@ -188,13 +200,14 @@ impl Default for FootLock {
             plant_speed: d_speed(),
             plant_speed_ratio: d_speed_ratio(),
             swing_speed: d_swing(),
-            swing_decay: d_decay(),
+            swing_brake: d_brake(),
             max_drop_m: d_drop(),
             floor_quantile: d_floor(),
             min_run_s: d_min_run(),
             blend_s: d_blend(),
             smooth_s: d_smooth(),
             conflict_m: d_conflict(),
+            end_move_m: d_end_move(),
             max_correction_m: d_correction(),
             max_residual_m: d_residual(),
         }
@@ -372,34 +385,94 @@ fn ground_speeds(points: &[Vec3], looped: bool, lap: Affine3A, rate: f32) -> Vec
         .collect()
 }
 
-/// How many frames from the start of `at` (a low run's frames from one edge inwards) the foot still swings
-/// (module docs, step 2).
-fn swing_edge(at: impl Iterator<Item = usize>, foot_speed: &[f32], body_speed: &[f32], rule: &FootLock) -> usize {
-    let mut n = 0;
-    let mut last = f32::INFINITY;
-    let mut braking = false;
-    for f in at {
-        let v = foot_speed[f];
-        let overtakes = v >= rule.swing_speed && v > body_speed[f];
-        if braking || !overtakes {
-            let slow = v <= rule.plant_speed.max(rule.plant_speed_ratio * body_speed[f]);
-            if n == 0 || slow || v > rule.swing_decay * last {
-                break;
-            }
-            braking = true;
-        }
-        last = v;
-        n += 1;
-    }
-    n
+/// One foot's and the body's ground speeds per cycle frame, m/s: which low frames are a step (module docs, step 2).
+struct Speeds<'a> {
+    foot: &'a [f32],
+    body: &'a [f32],
+    rule: &'a FootLock,
+    /// The largest share of a frame's speed a braking foot keeps in the next.
+    keep: f32,
 }
 
-/// The part of a low run (frames `at`, in order) the foot is planted in: the run without the swings at its edges.
-/// `None`: too short, a swing grazing the band.
-fn planted_part(at: &[usize], foot_speed: &[f32], body_speed: &[f32], rule: &FootLock, min_len: usize) -> Option<std::ops::Range<usize>> {
-    let start = swing_edge(at.iter().copied(), foot_speed, body_speed, rule);
-    let end = at.len() - swing_edge(at[start..].iter().rev().copied(), foot_speed, body_speed, rule);
-    (end - start >= min_len).then_some(start..end)
+impl Speeds<'_> {
+    fn overtakes(&self, f: usize) -> bool {
+        self.foot[f] >= self.rule.swing_speed && self.foot[f] > self.body[f]
+    }
+
+    fn slow(&self, f: usize) -> bool {
+        self.foot[f] <= self.rule.plant_speed.max(self.rule.plant_speed_ratio * self.body[f])
+    }
+
+    /// How many frames from the start of `at` (a low run's frames from one edge inwards) the foot still swings: it
+    /// overtakes the body, then brakes frame by frame until it is slow.
+    fn edge(&self, at: impl Iterator<Item = usize>) -> usize {
+        let mut n = 0;
+        let mut last = f32::INFINITY;
+        let mut braking = false;
+        for f in at {
+            let v = self.foot[f];
+            if braking || !self.overtakes(f) {
+                if n == 0 || self.slow(f) || v > self.keep * last {
+                    break;
+                }
+                braking = true;
+            }
+            last = v;
+            n += 1;
+        }
+        n
+    }
+
+    /// How many of the frames `at`, going away from a frame at speed `from`, pass before the foot is slow; `None` when
+    /// it never is, or loses its speed more slowly, over them all, than a landing does (a slide).
+    fn settle(&self, at: impl Iterator<Item = usize>, from: f32) -> Option<usize> {
+        let (mut n, mut v, mut limit) = (0, from, from);
+        for f in at {
+            if self.slow(f) {
+                return (v <= limit).then_some(n);
+            }
+            v = self.foot[f];
+            limit *= self.keep;
+            n += 1;
+        }
+        None
+    }
+
+    /// The steps inside a low run (frames `at`, in order), as ranges of `at`: the foot speeds up from slow, overtakes
+    /// the body and brakes to slow again.
+    fn steps(&self, at: &[usize]) -> Vec<std::ops::Range<usize>> {
+        let mut steps = Vec::new();
+        let mut k = 0;
+        while k < at.len() {
+            let n = at[k..].iter().take_while(|&&f| self.overtakes(f)).count();
+            k += n;
+            if n > 0
+                && let Some(before) = self.settle(at[..k - n].iter().rev().copied(), self.foot[at[k - n]])
+                && let Some(after) = self.settle(at[k..].iter().copied(), self.foot[at[k - 1]])
+            {
+                steps.push(k - n - before..k + after);
+                k += after;
+            }
+            k += 1;
+        }
+        steps
+    }
+
+    /// The parts of a low run (frames `at`, in order) the foot is planted in: the run without the swings at its edges
+    /// and the steps inside it. Parts shorter than `min_len` are dropped (a swing grazing the band).
+    fn planted(&self, at: &[usize], min_len: usize) -> Vec<std::ops::Range<usize>> {
+        let start = self.edge(at.iter().copied());
+        let end = at.len() - self.edge(at[start..].iter().rev().copied());
+        let mut parts = Vec::new();
+        let mut from = start;
+        for step in self.steps(&at[start..end]) {
+            parts.push(from..start + step.start);
+            from = start + step.end;
+        }
+        parts.push(from..end);
+        parts.retain(|p| p.len() >= min_len);
+        parts
+    }
 }
 
 /// Per cycle frame, how far under its pose the body must be for every locked foot (`goals`) to be within its leg's
@@ -441,7 +514,8 @@ fn body_drops(need: &[f32], looped: bool, ramp: usize) -> Vec<f32> {
 }
 
 /// Step 2: planted runs of one foot from its clip-space heights and its and the body's ground speeds.
-fn runs_of(heights: &[f32], foot_speed: &[f32], body_speed: &[f32], looped: bool, rule: &FootLock, min_len: usize) -> Vec<Run> {
+fn runs_of(heights: &[f32], speeds: &Speeds, looped: bool, min_len: usize) -> Vec<Run> {
+    let rule = speeds.rule;
     let p = heights.len();
     let mut sorted = heights.to_vec();
     sorted.sort_by(f32::total_cmp);
@@ -461,12 +535,19 @@ fn runs_of(heights: &[f32], foot_speed: &[f32], body_speed: &[f32], looped: bool
             }
         }
     }
-    if label.iter().all(|&l| l) {
-        return if p >= min_len { vec![Run { start: 0, len: p }] } else { Vec::new() };
+    let lifted = label.iter().position(|&l| !l);
+    if looped && lifted.is_none() {
+        // Low all around the loop: one run, or the parts between its steps.
+        let slowest = (0..p).min_by(|&a, &b| speeds.foot[a].total_cmp(&speeds.foot[b])).unwrap_or(0);
+        let at: Vec<usize> = (0..p).map(|k| (slowest + k) % p).collect();
+        let steps = speeds.steps(&at);
+        let Some(first) = steps.first() else { return if p >= min_len { vec![Run { start: 0, len: p }] } else { Vec::new() } };
+        let until = steps[1..].iter().map(|s| s.start).chain([first.start + p]);
+        return steps.iter().zip(until).filter(|(s, u)| u - s.end >= min_len).map(|(s, u)| Run { start: at[s.end % p], len: u - s.end }).collect();
     }
-    let mut runs = Vec::new();
     // On a loop, start scanning just after a lifted frame so no run is cut by the seam.
-    let first = if looped { label.iter().position(|&l| !l).unwrap_or(0) } else { 0 };
+    let first = if looped { lifted.unwrap_or(0) } else { 0 };
+    let mut runs = Vec::new();
     let mut f = 0;
     while f < p {
         let i = (first + f) % p;
@@ -479,9 +560,7 @@ fn runs_of(heights: &[f32], foot_speed: &[f32], body_speed: &[f32], looped: bool
             len += 1;
         }
         let at: Vec<usize> = (0..len).map(|k| (i + k) % p).collect();
-        if let Some(part) = planted_part(&at, foot_speed, body_speed, rule, min_len) {
-            runs.push(Run { start: at[part.start], len: part.len() });
-        }
+        runs.extend(speeds.planted(&at, min_len).into_iter().map(|part| Run { start: at[part.start], len: part.len() }));
         f += len;
     }
     runs
@@ -498,7 +577,7 @@ fn xz(v: Vec3) -> Vec2 {
 /// Steps 3 and 4 for one leg: `feet` the foot's clip-space positions per
 /// cycle frame, `lap` the loop's lap transform (last frame's root over the
 /// first's; identity on a one-shot clip).
-fn plan_leg(feet: &[Vec3], runs: &[Run], looped: bool, lap: Affine3A, ramp: usize, stats: &mut FootLockStats) -> Goals {
+fn plan_leg(feet: &[Vec3], runs: &[Run], looped: bool, lap: Affine3A, ramp: usize, end_move_m: f32, stats: &mut FootLockStats) -> Goals {
     let p = feet.len();
     // A point of lap `k` (an unwrapped frame `u = f + k·p`) in lap 0's space and back.
     let pow = |k: i64| -> Affine3A {
@@ -541,6 +620,11 @@ fn plan_leg(feet: &[Vec3], runs: &[Run], looped: bool, lap: Affine3A, ramp: usiz
             (mean, None)
         };
         stats.runs += 1;
+        let fade = |d: usize| smoothstep(1.0 - d as f32 / (ramp as f32 + 1.0));
+        // A fade that would move a one-shot's first or last frame (`beyond` frames from the run) runs inside the run
+        // there, down to nothing at its edge: the clip's end stays exact and the swing is the take's own.
+        let inward = |beyond: usize, end: usize| !looped && (1..=ramp).contains(&beyond) && xz(target - feet[end]).length() * fade(beyond) > end_move_m;
+        let (first, last) = (inward(run.start, 0), inward(p.saturating_sub(run.start + run.len), p - 1));
         for u in s..e {
             let f = frame_of(u);
             let t = match slide {
@@ -550,28 +634,22 @@ fn plan_leg(feet: &[Vec3], runs: &[Run], looped: bool, lap: Affine3A, ramp: usiz
             };
             let own = xz(pow(-lap_of(u)).transform_point3(t));
             stats.max_correction_m = stats.max_correction_m.max((own - xz(feet[f])).length());
-            stats.frames_locked += 1;
             inside[f] = true;
-            locked[f] = Some(own);
+            let edge = |on: bool, k: i64| if on { fade((ramp + 1).saturating_sub(k as usize)) } else { 1.0 };
+            let w = edge(first, u - s) * edge(last, e - 1 - u);
+            stats.frames_locked += u32::from(w >= 1.0);
+            locked[f] = Some(if w >= 1.0 { own } else { xz(feet[f]).lerp(own, w) });
         }
         if full {
             continue;
         }
-        let edge_target = |u: i64, at: i64| -> Vec2 {
-            let t = match slide {
-                Some(b) if at >= e - 1 => b,
-                _ => target,
-            };
-            xz(pow(-lap_of(u)).transform_point3(t))
-        };
         #[allow(clippy::cast_possible_wrap, clippy::cast_precision_loss)]
         for d in 1..=ramp as i64 {
-            let w = smoothstep(1.0 - d as f32 / (ramp as f32 + 1.0));
-            for (u, at) in [(s - d, s), (e - 1 + d, e - 1)] {
-                if !looped && (u < 0 || u >= p as i64) {
-                    continue;
+            let w = fade(d as usize);
+            for (u, inside) in [(s - d, first), (e - 1 + d, last)] {
+                if !inside && (looped || (0..p as i64).contains(&u)) {
+                    ramps[frame_of(u)].push((xz(pow(-lap_of(u)).transform_point3(target)), w));
                 }
-                ramps[frame_of(u)].push((edge_target(u, at), w));
             }
         }
     }
@@ -626,9 +704,10 @@ pub fn lock_frame_clip(skeleton: &Skeleton, profile: &RigProfile, clip: &mut Fra
         .map(|leg_feet| {
             let heights: Vec<f32> = leg_feet.iter().map(|p| p.y).collect();
             let foot_speed = ground_speeds(leg_feet, looped, lap, clip.rate);
-            let runs = runs_of(&heights, &foot_speed, &body_speed, looped, rule, min_len);
+            let speeds = Speeds { foot: &foot_speed, body: &body_speed, rule, keep: (-rule.swing_brake / clip.rate).exp() };
+            let runs = runs_of(&heights, &speeds, looped, min_len);
             feet_planted.push(runs.len());
-            plan_leg(leg_feet, &runs, looped, lap, ramp, &mut stats)
+            plan_leg(leg_feet, &runs, looped, lap, ramp, rule.end_move_m, &mut stats)
         })
         .collect();
     if looped && xz(lap.translation.into()).length() * clip.rate / period as f32 >= rule.swing_speed {

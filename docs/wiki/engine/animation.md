@@ -153,15 +153,17 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   in `anim.retarget` after the pelvis fit, before the mirror. Gaussian jitter smoothing (ends exact on one-shots), contact
   runs per foot by height over its floor (Schmitt 3/5 cm, runs >= 0.1 s, loops wrap) without the swings at their edges
   (BG-200: frames where the foot overtakes the body at >= 1 m/s, then brakes to slow; a slide keeps its speed, so it stays
-  in the run and is rejected; a low step in the middle of a run is not freed, BG-252), each run locked in the ground
+  in the run and is rejected) and without the steps inside them (slow, over 1 m/s, slow again; slower low steps are still
+  refused, BG-252), each run locked in the ground
   plane (first frame's spot, last's, else the mean; a one-shot foot that never lifts slides first->last spot), smoothstep
-  fade over 0.17 s, two-bone leg IK. Verdict `FootLockStats::rejection`: end gap > 2 cm, correction > 12 cm or IK miss
+  fade over 0.17 s (inside the run where it would move a one-shot's end frame over 5 mm), two-bone leg IK. Verdict `FootLockStats::rejection`: end gap > 2 cm, correction > 12 cm or IK miss
   > 1 cm, or a travelling loop with a foot that never plants, fails the product with `sf_anim::steps::REJECTED`; the graph compile treats a reference whose product fails
   as missing (`sf_anim_graph` `StepSource::available` -> `sf_bake` `RunCx::product_builds`, a failure is a traced
   input), so the slot plays its next candidate or fallback, and the bake prints `rejected:` lines (not failures). On
   for the `generated` source (`Source::foot_lock`), off for `contacts: false` and `foot_lock: false` slots (loco
   cycles). `max_drop_m` (off by default) lets the body sink smoothly where a locked foot is out of the leg's
-  reach; starts and stops need it. Survey: `mw_bake/tests/it/foot_lock_survey.rs` (the height-only rule beside this one).
+  reach; starts and stops need it, and a slot asks with `max_drop_m`. Survey: `mw_bake/tests/it/foot_lock_survey.rs` (all
+  skeletons; `FOOT_LOCK_SURVEY_OUT` / `_BASE` compare two revisions bit for bit).
 - **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
   Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,

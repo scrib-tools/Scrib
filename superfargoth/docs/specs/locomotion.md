@@ -345,7 +345,9 @@ mover's. Angles between the clips' 90 and 180 degrees scale the clip's yaw; how 
 **Stops.** The distances differ per mover, so there are two cases:
 - *Path walkers:* the arrival plan stops a 1.5 m/s walk in 0.6 m and 0.9 s (`ArrivalParams`, `path.rs`). A stop entered on the
   foot-down frame travels 0.4-0.5 m (measured 2026-12-07 on the one-step takes; the 1.13-1.16 m of the `starts1` takes was
-  their recipe's 1 s ramp). Mostly within the 0.75-1.25x playback clamp, if the stop starts on a foot-down.
+  their recipe's 1 s ramp). Measured takes are 0.41-0.46 m, so started with the braking they cover 0.68-0.77 of the mover's
+  0.6 m: mostly under the 0.75-1.25x playback clamp. Started on the foot-down nearest to where the clip's own distance is left,
+  the mover is at 1.24-1.31 m/s, 0.83-0.88x if both brake evenly from 1.5 m/s: inside the clamp (computed, not tried).
 - *A player mover with a 0.05 s brake half-life:* 12 cm from 1.6 m/s (`2v/y`). No playback rate turns 0.4 m into that, so
   no stop clip: the step rule below puts the feet under the body. The alternative, a brake half-life near 0.18 s (0.42 m by
   the same formula), changes how the game handles: the owner's call.
