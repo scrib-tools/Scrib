@@ -17,6 +17,13 @@
 //!   placed at its use-space pose.
 //! - **Clock** ([`use_clip`]): the use's clip family is a clip of the body's graph (`slot_clips`, by name); its
 //!   events are the marks. No clip: the runtime warns once and attaches at once (never a silent fallback).
+//! - **Hands** ([`walker_hands`], walkers; the player body's feed is `mw_player_bevy::grip`): each hand's
+//!   `UseHands` target into the graph's `hand_l`/`hand_r` IK slots and `hand_ik_*` weights, turned into character
+//!   space with the frame drawn now when the target is fixed in the world (a grip on a resting or tracked prop, a
+//!   put-down's destination: `UseHands::fixed`), else with the frame the bones were sampled in. A target past
+//!   `interact.use.body_reach_share` of the arm (from the rest pose's shoulder, so the bent trunk never feeds back
+//!   into its own gate) raises `hand_body_*` toward 1 at the arm's length: the graph's full-body IK bends the trunk
+//!   before the arm's two-bone IK lands the hand (interaction-object-use.md "Reach and place").
 //! - **Fingers** ([`finger_overrides`]): each hand's pose name and weight from `UseHands`, resolved on the
 //!   body's skeleton through the `sf.anim.hand_pose` records into `PoseOverride` joints (the post-pose finger
 //!   step, `sf_anim_bevy::pose_override`).
@@ -25,7 +32,9 @@
 //! body's [`HeldDrawn`] (animator, drawn frame, scale) each frame in [`HeldHostSystems::Drawn`]; the link (the
 //! game's interaction crate) inserts the use's inputs with a [`HeldHost`]. Then:
 //! - [`ends`] (`Update`, after the carry step, before the link): a use's end lets go (marking [`Releasing`]) or,
-//!   stopped on a walker that still holds, hands the prop back to the link for its next use (OU5).
+//!   stopped on a walker that still holds, hands the prop back to the link for its next use (OU5). A `Placed`
+//!   end (a put-down with a destination) lets go and sets the body exactly on the destination, at rest
+//!   (`npc_hold::place_released`, the one put-down path with `LetGo { at }`).
 //! - [`sample`] (`Update`, before the runtime's step), only while a use runs on the body: the bones of the last
 //!   drawn pose into `HolderBones`, the use clip's marks and playhead into `UseClock`, both bound to the run on
 //!   its first sample (`ActiveUse::awaits_host`; BG-219). The playhead is the host's clock from the use's start
@@ -66,8 +75,8 @@ use sf_controller::CharacterFrame;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::object_use::{LEFT, RIGHT};
 use sf_interaction_bevy::sf_interaction::Frame;
-use sf_interaction_bevy::sf_interaction::object_use::{HandFrame, ObjectUseTable};
-use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, UseTimeline};
+use sf_interaction_bevy::sf_interaction::object_use::{GripHand, HandFrame, Hands, ObjectUse, ObjectUseTable};
+use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, ReachBody, UseTimeline};
 use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
 
 /// The skeleton family of the pack's humanoid bodies (`sf.anim.hand_frame` record id in the base mod's
@@ -105,8 +114,14 @@ impl UseSpace {
     #[must_use]
     pub fn to_character(&self, f: &Frame) -> Option<(Vec3, Quat)> {
         let (frame, _) = self.sampled?;
+        Some(self.to_character_at(&frame, f))
+    }
+
+    /// A use-space target in the character space of `frame` (a target fixed in the world: the frame drawn now).
+    #[must_use]
+    pub fn to_character_at(&self, frame: &CharacterFrame, f: &Frame) -> (Vec3, Quat) {
         let local = frame.to_local(self.origin.offset(f.translation));
-        Some((local, (frame.rotation().inverse() * f.rotation).normalize()))
+        (local, (frame.rotation().inverse() * f.rotation).normalize())
     }
 }
 
@@ -522,6 +537,161 @@ pub(crate) fn walker_drawn(
     }
 }
 
+/// The walkers' grip feed (module docs, "Hands"): every walker the link gave a [`HeldHost`], each frame before
+/// the graph evaluates. The `hand_*` slots and weights are this feed's on walkers (cleared without a use).
+///
+/// The carrying hand's own `keep` turn is not fed: the runtime derives it from that hand's drawn (post-IK) bone, so
+/// fed back it holds the hand where the last frame drew it, or flips on and off as the rule is met and unmet
+/// (BG-245). Its world-fixed targets (the reach, the put-down) and the other hand's grip on the carried prop are fed.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub(crate) fn walker_hands(
+    settings: Res<InteractionSettings>,
+    bodies: Query<
+        (&sf_controller_bevy::Mover, Option<&UseHands>, Option<&UseSpace>, Option<&ActiveUse>),
+        (With<crate::walkers::Walker>, With<HeldHost>),
+    >,
+    props: Query<&UseProp>,
+    mut animators: Query<&mut Animator>,
+    mut rest: Local<RestArms>,
+) {
+    use mw_graphs::build::{ik, params};
+    let share = settings.0.use_body_reach_share;
+    for (mover, hands, space, active) in &bodies {
+        let Some(mut a) = mover.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
+        let a = &mut *a;
+        let arms = rest.of(a);
+        let (frame, inv) = (mover.drawn_frame(), mover.body_scale.recip());
+        let carrying = active.and_then(|u| props.get(u.prop).ok()).and_then(|p| match p.placement {
+            PropPlacement::InHand { side, .. } => Some(side),
+            _ => None,
+        });
+        let sides = [(LEFT, ik::HAND_L, params::HAND_IK_L, params::HAND_BODY_L), (RIGHT, ik::HAND_R, params::HAND_IK_R, params::HAND_BODY_R)];
+        for (i, slot, weight, trunk) in sides {
+            let target = hands.zip(space).and_then(|(h, s)| {
+                let (t, w) = h.ik[i].filter(|(_, w)| *w > 0.0 && (h.fixed[i] || carrying != Some(i)))?;
+                let (local, rotation) = if h.fixed[i] { s.to_character_at(&frame, &t) } else { s.to_character(&t)? };
+                Some((local * inv, rotation, w))
+            });
+            if let Some(k) = a.asset.graph.ik_target(slot)
+                && let Some(t) = a.drive.ik_targets.get_mut(k)
+            {
+                *t = target.map(|(position, rotation, _)| sf_anim_graph::IkTarget { position, rotation: Some(rotation) });
+            }
+            let body = target.map_or(0.0, |(p, _, w)| w * past_reach(arms[i], p, share));
+            a.set_float(weight, target.map_or(0.0, |(.., w)| w));
+            a.set_float(trunk, body);
+        }
+    }
+}
+
+/// How far past `share` of its arm's length `target` (character space, unscaled) lies from the shoulder of `arm`
+/// (a [`rest_arms`] entry), 0-1 (1 at the arm's full length and beyond). The shoulder and the arm are the rest
+/// pose's, so a trunk the full-body IK bent never lowers its own gate.
+#[must_use]
+pub fn past_reach(arm: Option<(Vec3, f32)>, target: Vec3, share: f32) -> f32 {
+    let Some((shoulder, length)) = arm else { return 0.0 };
+    ((shoulder.distance(target) / length - share) / (1.0 - share).max(1e-3)).clamp(0.0, 1.0)
+}
+
+/// A body's two arms ([`rest_arms`]), indexed `LEFT` / `RIGHT`: the shoulder (character space, unscaled) and the
+/// arm's length.
+pub type Arms = [Option<(Vec3, f32)>; 2];
+
+/// The arms the graph's hand IK drives (its `LimbIk` ops on the `hand_l` / `hand_r` slots), indexed `LEFT` /
+/// `RIGHT`: each one's upper arm joint in the skeleton's rest pose (character space, unscaled) and its length (upper
+/// arm plus forearm), or `None` (no such op, a degenerate arm). Allocates the rest pose: systems read it through
+/// [`RestArms`].
+#[must_use]
+pub fn rest_arms(a: &Animator) -> Arms {
+    use mw_graphs::build::ik;
+    let rest = a.asset.skeleton.rest_model();
+    let p = |j: u16| rest.get(usize::from(j)).map(|m| Vec3::from(m.translation));
+    let arm = |slot: &str| {
+        let k = a.asset.graph.ik_target(slot)?;
+        let limb = a.asset.graph.ops.iter().find_map(|e| match &e.op {
+            sf_anim_graph::Op::LimbIk { limb, target, .. } if usize::from(*target) == k => Some(limb.solved()),
+            _ => None,
+        })?;
+        let &[upper, lower, hand] = limb else { return None };
+        let (upper, lower, hand) = (p(upper)?, p(lower)?, p(hand)?);
+        let length = upper.distance(lower) + lower.distance(hand);
+        (length > 1e-4).then_some((upper, length))
+    };
+    let mut out = [None; 2];
+    out[LEFT] = arm(ik::HAND_L);
+    out[RIGHT] = arm(ik::HAND_R);
+    out
+}
+
+/// [`rest_arms`] once per animation asset (its skeleton and graph; a system's `Local`, as `mw_player_bevy::grip`
+/// keeps its palm axes): the rest pose is allocated the first time a body of that asset asks, never per frame. Keyed
+/// by the asset's address; each entry keeps a `Weak` of it, so the address is never reused while the entry lives,
+/// and entries whose asset is gone are dropped when a new one is added.
+#[derive(Default)]
+pub struct RestArms(HashMap<usize, (std::sync::Weak<sf_anim_bevy::AnimAsset>, Arms)>);
+
+impl RestArms {
+    /// The arms of `a`'s skeleton and graph ([`rest_arms`]).
+    pub fn of(&mut self, a: &Animator) -> Arms {
+        let key = Arc::as_ptr(&a.asset).addr();
+        if let Some((_, arms)) = self.0.get(&key) {
+            return *arms;
+        }
+        self.0.retain(|_, (asset, _)| asset.strong_count() > 0);
+        let arms = rest_arms(a);
+        self.0.insert(key, (Arc::downgrade(&a.asset), arms));
+        arms
+    }
+}
+
+/// A body's reach for its stand pose ("Stand pose"): `arm` (a [`rest_arms`] entry: the skeleton's rest pose, never
+/// the drawn one, so the answer is the same whether the body is drawn, at which animation frame and at which anim
+/// LOD) scaled by the body's `scale`, and the trunk's give `trunk` (m at scale 1, `interact.use.trunk_reach_m`,
+/// scaled too).
+#[must_use]
+pub fn reach_of(arm: (Vec3, f32), scale: Vec3, trunk: f32) -> ReachBody {
+    let (shoulder, length) = arm;
+    ReachBody { shoulder: shoulder * scale, arm: length * scale.y, trunk: trunk * scale.y }
+}
+
+/// [`reach_of`] the right (`right`) or left arm of `a`'s graph, for one-off callers (it allocates the rest pose;
+/// systems use [`RestArms`]).
+#[must_use]
+pub fn reach_body(a: &Animator, right: bool, scale: Vec3, trunk: f32) -> Option<ReachBody> {
+    Some(reach_of(rest_arms(a)[if right { RIGHT } else { LEFT }]?, scale, trunk))
+}
+
+/// The hand that carries `u`'s prop: the one-hand use's hand, else the holder's dominant one. The runtime's rule
+/// (`sf_interaction_bevy::object_use`'s carrier, private there; a left-handed use proves they agree:
+/// `held_real_tests`).
+#[must_use]
+pub fn carrying_side(u: &ObjectUse, right_handed: bool) -> usize {
+    match u.hands {
+        Hands::Left => LEFT,
+        Hands::Right => RIGHT,
+        Hands::Either | Hands::Both => {
+            if right_handed {
+                RIGHT
+            } else {
+                LEFT
+            }
+        }
+    }
+}
+
+/// Where on a prop of `bounds` (its local frame, the class frame) the hand on `side` takes `u`'s grip: the grip's
+/// point (a keypoint, a bounds expression; the palm swings about it to face the holder), the bounds' centre when the
+/// use has no grip for that hand.
+#[must_use]
+pub fn grip_point(table: &ObjectUseTable, u: &ObjectUse, side: usize, bounds: &Bounds) -> Vec3 {
+    let grip = u.grips.iter().find(|g| match g.hand {
+        GripHand::Main => true,
+        GripHand::Left => side == LEFT,
+        GripHand::Right => side == RIGHT,
+    });
+    grip.zip(table.class(&u.class)).map_or_else(|| bounds.centre(), |(g, class)| class.point(&g.at, bounds))
+}
+
 /// A holder link's presentation state (present from the grab to the let-go; a carried body that is no item
 /// placement has it without a [`HeldProp`]: spring only).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -562,7 +732,8 @@ pub fn carry_use(table: &ObjectUseTable, held: &HeldProp) -> Option<RecordId> {
 }
 
 /// Starts `use_id` on `holder` for the carried `body` (in `world`): the use's inputs, anchored at the body's
-/// pose, and the request. False when the body has no pose or bounds (nothing sent).
+/// pose, and the request; `place`: where a put-down sets the body (world, its pose at rest). False when the body
+/// has no pose or bounds (nothing sent).
 #[allow(clippy::too_many_arguments, clippy::default_trait_access)] // the tags' SmallVec is not a dependency here
 pub fn start_use(
     commands: &mut Commands,
@@ -573,10 +744,12 @@ pub fn start_use(
     world: &PhysicsWorld,
     body: BodyId,
     is_user: bool,
+    place: Option<WorldTransform>,
 ) -> bool {
     let (Some(pose), Some((min, max))) = (world.pose(body), world.local_bounds(body)) else { return false };
     let space = UseSpace::new(pose.pos);
     let prop_world = Frame { translation: Vec3::ZERO, rotation: pose.rotation };
+    let place = place.map(|p| space.from_world(&p));
     let mut c = commands.entity(holder);
     // Bones sampled in an earlier use space go: the run waits for the host's first sample in this one
     // (`interact.use.bones_wait_s`, BG-209: a run stepped on none ended at once with `NoBone`).
@@ -585,11 +758,11 @@ pub fn start_use(
     if !is_user {
         c.insert(ObjectUser { skeleton: HUMANOID_FAMILY.into(), right_handed: true, tags: Default::default() });
     }
-    starts.write(StartUse { holder, prop: held.prop, use_id, prop_world, bounds: Bounds { min, max } });
+    starts.write(StartUse { holder, prop: held.prop, use_id, prop_world, bounds: Bounds { min, max }, place });
     true
 }
 
-type EndBody<'a> = (&'a Holder, Has<crate::walkers::Walker>, Has<Releasing>);
+type EndBody<'a> = (&'a Holder, Has<crate::walkers::Walker>, Has<Releasing>, Option<&'a UseSpace>);
 
 /// A use that ended on its own lets go of the carried prop: dropped with the use's velocity (the hand's ×
 /// `interact.use.drop_velocity_mul`), released at rest; `stow` is not built for carried props (dropped). A
@@ -607,7 +780,7 @@ pub fn ends(
         warn!("object use {} on {:?}: {:?}", w.use_id.as_str(), w.holder, w.problem);
     }
     for end in ended.read() {
-        let Ok((holder, walker, releasing)) = bodies.get(end.holder) else { continue };
+        let Ok((holder, walker, releasing, space)) = bodies.get(end.holder) else { continue };
         let velocity = match end.outcome {
             UseOutcome::Stopped => {
                 if walker && !releasing && holder.carrier.held().is_some() {
@@ -617,6 +790,13 @@ pub fn ends(
             }
             UseOutcome::Dropped { velocity } => velocity,
             UseOutcome::Released => Vec3::ZERO,
+            // Set exactly on the destination once let go (`npc_hold::place_released`).
+            UseOutcome::Placed => {
+                if let (Some(body), Some(space)) = (holder.carrier.held(), space) {
+                    commands.entity(end.holder).insert(crate::npc_hold::PendingPlace { body, at: space.to_world(&end.prop_world) });
+                }
+                Vec3::ZERO
+            }
             UseOutcome::Stowed => {
                 info!("held prop: stow is not built for carried props; dropped");
                 Vec3::ZERO

@@ -9,6 +9,10 @@
 //! `attach` (the prop joins the grip hand), `contact.<left|right>` (that hand reaches its grip), `release` (the prop
 //! leaves the hands) and named windows (`tilt`, `sweep`) the `keep` rules' `during` name. A clip without
 //! `attach` attaches at its start; without `release` the use holds until ended; the shell logs both once.
+//!
+//! **Reach and place** (interaction-object-use.md "Reach and place"): the clip is never trusted to bring the hand
+//! to the prop. Each hand's IK weight rises to 1 by its grasp moment ([`grasp_time`], [`reach_weight`]) on a target
+//! the prop's grip gives, and a put-down carries the prop to a destination pose by the same reach toward `release`.
 
 use glam::{Quat, Vec3};
 
@@ -214,6 +218,91 @@ pub fn track_offset(motion: &PropMotion, class: &PropClass, bounds: &Bounds, pro
         }
         PropMotion::FollowHand | PropMotion::None => Frame::default(),
     }
+}
+
+/// `a` toward `b` by `t` (0-1): translation lerp, rotation slerp.
+#[must_use]
+pub fn lerp_frame(a: &Frame, b: &Frame, t: f32) -> Frame {
+    let t = t.clamp(0.0, 1.0);
+    Frame { translation: a.translation.lerp(b.translation, t), rotation: a.rotation.slerp(b.rotation, t).normalize() }
+}
+
+/// The contact mark of hand `side` (`contact.left`, `contact.right`).
+#[must_use]
+pub fn contact_mark(left: bool) -> &'static str {
+    if left { "contact.left" } else { "contact.right" }
+}
+
+/// When a hand must be on its grip ("Reach and place"): its `contact.<side>` mark if that comes first, else the
+/// use's grasp moment: a prop track's start (its first contact: every hand is on the prop before it moves), else
+/// `attach`, else 0.
+#[must_use]
+pub fn grasp_time(timeline: &UseTimeline, left: bool, track: bool) -> f32 {
+    let attach = timeline.time_of(MARK_ATTACH).unwrap_or(0.0);
+    // A track moves from its first contact (`track_progress`).
+    let grasp = if track { timeline.first_contact().unwrap_or(attach) } else { attach };
+    timeline.time_of(contact_mark(left)).map_or(grasp, |c| c.min(grasp))
+}
+
+/// A reach weight, 0-1, at playhead `now` toward a moment `at`: a smoothstep over the `reach_s` seconds before it
+/// (from the clip's start when `at` comes sooner), 1 from `at` on (Final IK's weight curve rising to the grasp).
+#[must_use]
+pub fn reach_weight(now: f32, at: f32, reach_s: f32) -> f32 {
+    if now >= at {
+        return 1.0;
+    }
+    let span = reach_s.min(at);
+    if span <= 1e-6 {
+        return 0.0;
+    }
+    let s = ((now - (at - span)) / span).clamp(0.0, 1.0);
+    s * s * (3.0 - 2.0 * s)
+}
+
+/// A body's reach, for its stand pose ("Reach and place", "Stand pose"): the carrying shoulder in the body's frame
+/// (feet at the origin, +Z forward), the arm's length (shoulder to hand bone), both scaled to the body, m; and how
+/// far the trunk may carry the hand past the arm's share (full-body IK), m.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReachBody {
+    pub shoulder: Vec3,
+    pub arm: f32,
+    pub trunk: f32,
+}
+
+impl ReachBody {
+    /// The farthest a grip may lie from the shoulder with the elbow still bent: `share` of the arm plus the trunk.
+    #[must_use]
+    pub fn reach(&self, share: f32) -> f32 {
+        self.arm * share + self.trunk
+    }
+
+    /// The shoulder in the world for feet `feet` facing `yaw` (about +Y, 0 facing +Z).
+    #[must_use]
+    pub fn shoulder_at(&self, feet: Vec3, yaw: f32) -> Vec3 {
+        feet + Quat::from_rotation_y(yaw) * self.shoulder
+    }
+}
+
+/// Where a body stands to reach `target` (a grip or a put-down's destination) and its yaw ("Stand pose": the
+/// alignment before the action of UE's motion warping and Final IK's interaction triggers): facing along the
+/// approach (horizontal, from `feet` toward the target), its shoulder `share` of the arm's length from the target
+/// (horizontally as near as the height difference leaves; straight above or below it at most). Feet keep their
+/// height.
+#[must_use]
+pub fn stand_for(target: Vec3, feet: Vec3, body: &ReachBody, share: f32) -> (Vec3, f32) {
+    let dir = (target - feet).with_y(0.0).try_normalize().unwrap_or(Vec3::Z);
+    let yaw = dir.x.atan2(dir.z);
+    let rise = target.y - (feet.y + body.shoulder.y);
+    let comfortable = body.arm * share;
+    let along = (comfortable * comfortable - rise * rise).max(0.0).sqrt();
+    let side = Quat::from_rotation_y(yaw) * body.shoulder.with_y(0.0);
+    (target.with_y(feet.y) - dir * along - side, yaw)
+}
+
+/// The angle at a limb's middle joint, degrees (180: locked straight), from the three joints' positions.
+#[must_use]
+pub fn limb_angle_deg(upper: Vec3, middle: Vec3, end: Vec3) -> f32 {
+    (upper - middle).angle_between(end - middle).to_degrees()
 }
 
 /// A track's progress at playhead `now`: from the first contact (else `attach`, else 0) to `release` (else the

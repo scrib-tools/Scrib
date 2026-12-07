@@ -138,7 +138,10 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   back `Nothing`, BG-216) and grabs the item's body (`CarryInput::GrabBody`; a grab the carrier refuses warns and
   leaves a `HoldRefused`); the same link starts its carry use at once (NPCs are
   always third person, never the spring) and the shared host (`held_host.rs` `HeldHostPlugin`; it samples bones and binds the clip's clock only while a use runs, on the run's first sample, `ActiveUse::awaits_host`, BG-219; each host writes
-  `HeldDrawn`) draws it in the hand. `LetGo` puts it down (`at`: upright on a spot, AI31's errands). No carry use or
+  `HeldDrawn`) draws it in the hand; `held_host::walker_hands` feeds the use's hand targets into the walker's graph
+  (below, "Object use": reach and place). `LetGo` puts it down (`at`: a spot, AI31's errands: the class's `put_down`
+  use carries it there when the body has its clip, else it is set there; either way `place_released` sets the body
+  exactly on the destination, upright, at rest; no spot: where it is). No carry use or
   too heavy: let go at once (`HoldRefused`). **Give (IN45)**: `GiveProp { giver, receiver }` = the giver's
   `CarryInput::Release` and the receiver's `GrabBody` of the same body in one frame (never loose), any two holders
   (walker or player body); refused unless the receiver's hands are free, it can carry it, and their feet are within
@@ -148,7 +151,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `PendingHeldUse`, the running use gets `StopUse`, and `held_host::ends` hands a walker's `Stopped` use (still
   holding) back to the link, which starts the pending use instead of the carry. Asked before the grab, it is the first
   use (`cup.pick_up`: the prop rests until the clip's `attach`). A one-shot clip with no `release` ends at its end
-  (`Stopped`: the carry takes over); a `release` (`cup.put_down`) lets go at rest and marks `Releasing`, so the link
+  (`Stopped`: the carry takes over); a `release` (`cup.put_down`) carries the cup to its destination (the asked spot,
+  else where it was taken from: `TakenFrom`), ends `Placed`, lets go there at rest and marks `Releasing`, so the link
   starts nothing until the carrier lets go. Between two uses `place` keeps the last `HeldAttach` (never a frame on
   the spring). Proof: `held_real_tests::an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips`.
 - **Activation pipeline** (module docs `sf_interaction_bevy/src/activate.rs:1`): `ActivateCommand` (the game's
@@ -311,8 +315,29 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   clip's marks (`attach`, `contact.<hand>`, `release`, windows) arrive as `UseClock` (host-fed); the prop rides the
   carrying hand (`UseProp`), turned by `keep` rules within `interact.use.keep_max_wrist_deg`, or follows a track
   (`slide`); other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
-  (no clip, no mark, no bone) is a `UseWarning`. The pack's table: `mw_mods/data/records/object_use.ron`. The
-  player host is IN35 ("Held prop" above); the NPC host is IN9; the clips AN27/AN29.
+  (no clip, no mark, no bone, a release with no destination) is a `UseWarning`. The pack's table:
+  `mw_mods/data/records/object_use.ron`. The player host is IN35 ("Held prop" above); the NPC host is IN9; the clips
+  AN27/AN29. **Reach and place (2026-12-07,** spec section of that name): the clip is never trusted to reach. Every
+  hand's IK target is its grip on the prop, weight rising over `interact.use.reach_s` to 1 at its grasp (`attach`, a
+  track's first contact, its own `contact.<hand>`), flagged `UseHands::fixed` (a world target the host converts with
+  the frame drawn now); at `attach` the prop is taken from where it is against the hand and moves onto the grip over
+  `grip_blend_s` (never a jump); the carrying hand eases off over `reach_s`. A put-down with `StartUse::place` carries
+  the prop to it by `release` and ends `UseOutcome::Placed` exactly there. Walkers' feed: `held_host::walker_hands`
+  (`hand_l`/`hand_r`, `hand_ik_*`); a target past `interact.use.body_reach_share` of the arm (rest-pose shoulder)
+  raises `hand_body_*`, the humanoid graph's `FullBodyIk` before the two-bone arms (A0 only; measured 9.4 µs per
+  character, and it lands a grip up to 0.48 m past a 0.50 m arm, feet pinned). The carrying hand's own `keep` turn
+  is not fed to walkers (derived from its drawn bone, it fed back: BG-245). **Stand pose:** before a pick-up or a
+  put-down, `npc_hold::link` computes where this body stands (`use_run::stand_for`: shoulder
+  `interact.use.stand_share` of its scaled arm from the target, facing it), sweeps its capsule there and aligns the
+  walker (`UseAlign`, `align_uses`, `lead_in`'s straight move); out of reach (`stand_share` of the arm plus
+  `interact.use.trunk_reach_m`, scaled) or farther than `interact.use.stand_max_m` refuses with numbers
+  (`ReachRefused`, removed with the link or by the next ask). Function before fidelity (no crouch): a refused
+  put-down sets the prop on its destination with no reach; a refused plain hold's pick-up takes it by the carry's
+  attach unless it lies past `ai.errand.reach_m` plus the body's reach; a `UseHeld` pick-up refused leaves it where
+  it rested (`HoldRefused`). A plain `HoldProp` of a resting prop runs the class's `pick_up` when the body has the
+  clip (`PICK_UP_USE`); errands walk to the stand pose (`npc_hold::stand_feet`: the link's own target, the use's carrying hand on its grip) and wait while the link picks up; a
+  given prop (no `TakenFrom`) is put down on the surface below it. Today a body standing at a table's edge reaches a
+  0.80 m top at scale 0.9 and 1.0, a 1.00 m top at 0.9-1.25, and refuses a 0.60 m top (no crouch).
 
 - **Furniture promotion (IN6a, 2026-12-03)**: `sf_interaction_bevy/src/furniture.rs` (`physics` feature). The game lists
   each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`

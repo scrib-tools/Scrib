@@ -175,7 +175,7 @@ impl LeadIns<'_, '_> {
             #[allow(clippy::default_trait_access, reason = "the tags' SmallVec is not a dependency here")]
             c.insert(ObjectUser { skeleton: HUMANOID_FAMILY.into(), right_handed: true, tags: Default::default() });
         }
-        self.starts.write(StartUse { holder: walker, prop, use_id: use_id.clone(), prop_world: start, bounds: bounds_in(min, max, pose.rotation, seat) });
+        self.starts.write(StartUse { holder: walker, prop, use_id: use_id.clone(), prop_world: start, bounds: bounds_in(min, max, pose.rotation, seat), place: None });
         Some(Lead { placement, use_id, on_leave: None, prop, stage: Stage::Asked, ran: false })
     }
 
@@ -246,7 +246,7 @@ fn wrap(a: f32) -> f32 {
 }
 
 /// One tick of the move onto `to` facing `yaw` at `mps` and `turn` (rad/s); true once there (exactly).
-fn align(loco: &mut Locomotion, to: Vec3, yaw: f32, mps: f32, turn: f32, dt: f32) -> bool {
+pub(crate) fn align(loco: &mut Locomotion, to: Vec3, yaw: f32, mps: f32, turn: f32, dt: f32) -> bool {
     let feet = loco.position.to_f64().as_vec3();
     let off = (to - feet).with_y(0.0);
     let dyaw = wrap(yaw - loco.motion.yaw);
