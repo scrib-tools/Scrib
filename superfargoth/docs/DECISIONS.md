@@ -2233,3 +2233,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-06: content on its own tile grids (navmesh tiles first) streams as a grid product of the world streaming
   scheduler (`sf_world` products: same anchors and budgets, I/O on the pool), never as a separate ring with its own
   reads; its radius stays its own and fixed per game. UE5 WP / Unity do the same for navmesh (nav.md "Streaming").
+- 2026-12-07 (owner): frame target reset: High, 1440p + DLSS Quality, RTX 4060 Laptop: <= 11.1 ms median, <= 16.7 ms p99
+  in exteriors; Medium aims for 8.3 ms median. Reference on that laptop: Cyberpunk 2.5, 1440p DLSS Quality, RT and FG off,
+  custom preset: 58.5 fps average, 51.5 min; our High Balmora walk: 12.55 ms median, 19.3 ms p99. Evenness before speed.

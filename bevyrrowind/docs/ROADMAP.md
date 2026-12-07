@@ -20,6 +20,8 @@ Decided 2026-10-19:
 1. **Frame target:** High preset, 1440p + DLSS Quality on the owner's laptop (Ryzen 7 7435HS, RTX 4060 Laptop):
    ≤ 11 ms median exterior (~90 fps), stretch 7 ms (~140 fps). Today ~30 fps. **Raised 2026-11-15 (owner):** ≤ 8.3 ms
    median (120 fps) and ≤ 11 ms p99, same preset and resolution (1080p rejected: the walk is CPU bound).
+   **Reset 2026-12-07 (owner, from a Cyberpunk reference run):** High ≤ 11.1 ms median (90 fps) and ≤ 16.7 ms p99 (60 fps);
+   Medium aims for 8.3 ms median.
 2. **Ray tracing:** raster is the main path and must meet the target; Solari is the "Ultra" tier and may cost
    more ("ray tracing will impact perfs, that's okay"; WISHLIST §0: 60 fps).
    **Not a priority** (owner, later 2026-10-19): RT comes "once we have a nice game already, like cherry on top"
