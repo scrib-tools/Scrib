@@ -280,7 +280,7 @@ impl Mover {
 pub struct MoveIntent(pub LocomotionIntent);
 
 /// Takes part in local avoidance as a reactive agent.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Avoider {
     /// Coarse rank: of two opposing agents the lower yields (`AvoidAgent::priority`).
     pub priority: f32,
@@ -288,16 +288,9 @@ pub struct Avoider {
     pub travel: Vec3,
     /// Fastest speed avoidance may ask for (at least the intent's speed).
     pub max_speed: f32,
-}
-
-impl Default for Avoider {
-    fn default() -> Self {
-        Self {
-            priority: 0.0,
-            travel: Vec3::ZERO,
-            max_speed: 0.0,
-        }
-    }
+    /// It keeps its place while its intent stands still (a shopkeeper, a guard on post): the others go round it, as round a
+    /// body without an `Avoider`. Without it a standing body steps aside for those who walk (`AvoidParams::yield_weight`).
+    pub holds: bool,
 }
 
 /// Outside the host's processing range (locomotion.md "Processing range"):
@@ -491,7 +484,8 @@ fn step<G: GroundProbe + Resource>(
         agents.clear();
         for (m, intent, avoider) in &items {
             let preferred = intent.0.desired_velocity;
-            let (role, priority, travel, max_speed) = match avoider {
+            let stands = preferred.with_y(0.0).length() < settings.avoid.idle_speed;
+            let (role, priority, travel, max_speed) = match avoider.filter(|a| !(a.holds && stands)) {
                 Some(a) => {
                     reactive += 1;
                     (

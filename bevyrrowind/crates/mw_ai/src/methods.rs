@@ -102,6 +102,10 @@ pub struct WanderTuning {
     pub give_up_pause_min_s: f32,
     /// Random extra seconds added to [`Self::give_up_pause_min_s`].
     pub give_up_pause_jitter_s: f32,
+    /// An actor that keeps a post ([`WanderPlanner::keeps_post`]) walks back to it from farther than this (planar, m).
+    pub post_m: f32,
+    /// The longest wait between its tries, s: each that fails doubles the wait before the next.
+    pub post_wait_max_s: f32,
 }
 
 impl Default for WanderTuning {
@@ -117,6 +121,10 @@ impl Default for WanderTuning {
             give_up_pause_min_s: 1.0,
             // tunables: const (bound from mw.ai.wander.give_up_pause_jitter_s in mw_walkers_bevy)
             give_up_pause_jitter_s: 1.0,
+            // tunables: const (bound from mw.ai.wander.post_m in mw_walkers_bevy)
+            post_m: 0.5,
+            // tunables: const (bound from mw.ai.wander.post_wait_max_s in mw_walkers_bevy)
+            post_wait_max_s: 60.0,
         }
     }
 }
@@ -394,6 +402,10 @@ pub struct WanderDriver {
     rng: fastrand::Rng,
     /// The goal of the last walk given up as stuck.
     abandoned: Option<WorldPos>,
+    /// Where the last walk back to the post ended, and which post: as near as it gets, so it stands there until moved.
+    settled: Option<(WorldPos, WorldPos)>,
+    /// Walks back to the post given up in a row: each waits twice as long for the next.
+    post_failures: u32,
     current_goal: Option<WorldPos>,
     current_first_target: Option<WorldPos>,
     stuck: u32,
@@ -439,6 +451,8 @@ impl WanderDriver {
             worldspace,
             rng: fastrand::Rng::with_seed(seed),
             abandoned: None,
+            settled: None,
+            post_failures: 0,
             current_goal: None,
             current_first_target: None,
             stuck: 0,
@@ -573,7 +587,40 @@ impl WanderDriver {
         true
     }
 
+    /// The walk back for an actor that something took from its post (an errand, a seat, a shove).
+    fn back_to_post(&self, graph: Option<&PathGraph>, pos: WorldPos) -> Option<WanderStep> {
+        let home = self.planner.home;
+        let off = |from: WorldPos| flat(from, pos) > self.tuning.post_m;
+        let settled = self.settled.is_some_and(|(post, at)| post == home && !off(at));
+        (self.planner.keeps_post() && off(home) && !settled)
+            .then(|| WanderStep::Walk { nodes: self.planner.to_post(graph, pos), via_grid: graph.is_some() })
+    }
+
+    /// A walk ended at `pos`, for an actor that keeps a post: the one back to it.
+    fn settle(&mut self, pos: WorldPos) {
+        if self.planner.keeps_post() {
+            self.settled = Some((self.planner.home, pos));
+            self.post_failures = 0;
+        }
+    }
+
+    /// Seconds to stand after a walk given up.
+    fn give_up_pause(&mut self) -> f32 {
+        let pause = self.tuning.give_up_pause(&mut self.rng);
+        if !self.planner.keeps_post() {
+            return pause;
+        }
+        let waits = pause * 2.0_f32.powi(self.post_failures.cast_signed());
+        // No more doublings once the wait is as long as it gets.
+        self.post_failures += u32::from(waits < self.tuning.post_wait_max_s);
+        waits.min(self.tuning.post_wait_max_s)
+    }
+
     fn choose_next_step(&mut self, graph: Option<&PathGraph>, pos: WorldPos) -> WanderStep {
+        if let Some(step) = self.back_to_post(graph, pos) {
+            self.last_idle = None;
+            return step;
+        }
         let mut step = self
             .planner
             .next_after(graph, pos, &mut self.rng, self.last_idle);
@@ -686,10 +733,16 @@ impl WanderDriver {
                         self.abandoned = None;
                         self.current_goal = None;
                         self.current_first_target = None;
+                        self.settle(ctx.location.pos);
                     } else if op_state.operator == self.vocab.operators.face {
                         self.faces += 1;
                     }
                     self.choosing = true;
+                    if op_state.operator == self.vocab.operators.move_to
+                        && let Some(yaw) = self.planner.facing.filter(|_| self.planner.keeps_post())
+                    {
+                        self.face(FaceTarget::Yaw(yaw), 0.0);
+                    }
                 }
                 OperatorStatus::Failed => {
                     // `NoPath` / `NoProgress` on the navmesh: the goal is what failed (the
@@ -701,7 +754,7 @@ impl WanderDriver {
                     self.stuck += 1;
                     self.abandoned = self.current_goal.take();
                     self.current_first_target = None;
-                    let pause = self.tuning.give_up_pause(&mut self.rng);
+                    let pause = self.give_up_pause();
                     self.bind_idle(0, pause);
                     out.idle_variant = Some(0);
                 }
@@ -767,6 +820,7 @@ impl WanderDriver {
                     self.current_goal = None;
                     self.current_first_target = None;
                     self.fallback_walk = None;
+                    self.settle(pos);
                     self.choosing = true;
                     let ctx = ExecContext {
                         location: Location::new(self.worldspace.clone(), pos),
@@ -813,7 +867,7 @@ impl WanderDriver {
                         &fallback,
                         None,
                     );
-                    let pause = self.tuning.give_up_pause(&mut self.rng);
+                    let pause = self.give_up_pause();
                     self.bind_idle(0, pause);
                     return Self::standing(Some(0));
                 }

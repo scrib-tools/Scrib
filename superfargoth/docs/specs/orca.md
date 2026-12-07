@@ -32,6 +32,7 @@ by centimeters). UE does the same: RVO runs inside the movement component on the
 - *Give-way* for idle characters (preferred speed under `idle_speed`, 0.1 m/s): against a
   moving agent the idle side takes `yield_weight` (9) to the walker's 1, so standing NPCs step
   aside and walkers keep their line, as OpenMW's "NPCs give way" behaves (from observation).
+  `Avoider::holds` (2026-12-08) takes a character out of it while it stands (somebody on post): non-reactive, the others go round.
 - *Slack split.* The paper and RVO2 apply one responsibility share to the whole ORCA line, so a
   pair that is *not* on a collision course also splits its slack by that share: a walker with a
   10 % share against a standing NPC was capped at 0.36 m/s from 5 m away. Here the share applies

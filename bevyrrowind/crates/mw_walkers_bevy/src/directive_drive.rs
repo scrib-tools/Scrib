@@ -13,8 +13,9 @@
 //!   then (`OpenMW` saves it; ours is cheap to re-take and a respawn stands at its placement). A
 //!   record wander served at spawn gets the spawn point, the planner's home already, so nothing
 //!   changes for it; a different one (the next `AI_W`, a script's) re-targets the planner and
-//!   re-chooses. An actor without a [`Walker`] (spawned with no `AI_W` distance) gets one, built
-//!   as `attach` builds it ([`crate::walkers::new_walker`]); a radius of 0 stands, as at spawn.
+//!   re-chooses. An actor without a [`Walker`] (its record has no `AI_W`) gets one, built as `attach`
+//!   builds it ([`crate::walkers::new_walker`]), unless it is [`Scripted`]. A radius of 0 is a post: it stands there, rolls
+//!   its idles, and walks back when something took it away (`mw_ai::wander::WanderPlanner::keeps_post`).
 //!   The `AI_W` duration is counted once, by the directive's `Limit` (the wander driver keeps no
 //!   timer of its own).
 //! - **`GoTo(location)`** (`AI_T`): the routine pauses ([`Part::Walk`] has the pose) and the
@@ -108,7 +109,7 @@ use crate::performer::{Part, WalkerBody, displace};
 use crate::reaction::{OpRunner, Reaction, RunStep};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{
-    ActorSpace, WalkerContent, WanderVocab, Walker, clear_corridor_goal, nav_move_state, new_walker, record_opens_doors,
+    ActorSpace, WalkerContent, WanderVocab, Scripted, Walker, clear_corridor_goal, nav_move_state, new_walker, record_opens_doors,
     record_walk_speed,
 };
 
@@ -291,8 +292,8 @@ enum OnArrival {
 #[require(WalkerBody)]
 pub struct DirectiveDrive {
     goto: Option<GoTo>,
-    /// Each `StayNear`'s home, by directive id: where the actor stood when it first served.
-    homes: Vec<(DirectiveId, WorldPos)>,
+    /// Each `StayNear`'s home, by directive id: where the actor stood when it first served, and its yaw.
+    homes: Vec<(DirectiveId, WorldPos, f32)>,
     /// The stack is empty: the walker stands.
     stands: bool,
     /// A cross-worldspace `GoTo` that found no route, and the seconds before it routes again.
@@ -326,31 +327,31 @@ impl DirectiveDrive {
 
     /// The home of the `StayNear` `id`, once it served.
     pub fn home(&self, id: DirectiveId) -> Option<WorldPos> {
-        self.homes.iter().find(|(d, _)| *d == id).map(|&(_, p)| p)
+        self.homes.iter().find(|(d, ..)| *d == id).map(|&(_, p, _)| p)
     }
 
-    /// The home of `id`, taken at `pos` on its first serve; none while a reaction owns the actor
+    /// The home of `id` and the yaw there, taken at `pos` on its first serve; none while a reaction owns the actor
     /// (`owned`) before it has one.
-    fn home_at_first_serve(&mut self, id: DirectiveId, pos: WorldPos, owned: bool) -> Option<WorldPos> {
-        if let Some(home) = self.home(id) {
-            return Some(home);
+    fn home_at_first_serve(&mut self, id: DirectiveId, (pos, yaw): (WorldPos, f32), owned: bool) -> Option<(WorldPos, f32)> {
+        if let Some(&(_, pos, yaw)) = self.homes.iter().find(|(d, ..)| *d == id) {
+            return Some((pos, yaw));
         }
         if owned {
             return None;
         }
-        self.homes.push((id, pos));
-        Some(pos)
+        self.homes.push((id, pos, yaw));
+        Some((pos, yaw))
     }
 
     /// Moves the homes to each repeat's new id (`renewed`: old, new) and drops those of
     /// directives no longer on `stack`.
     pub(crate) fn follow(&mut self, renewed: &[(DirectiveId, DirectiveId)], stack: &DirectiveStack) {
         for &(old, new) in renewed {
-            for (d, _) in self.homes.iter_mut().filter(|(d, _)| *d == old) {
+            for (d, ..) in self.homes.iter_mut().filter(|(d, ..)| *d == old) {
                 *d = new;
             }
         }
-        self.homes.retain(|(d, _)| stack.get(*d).is_some());
+        self.homes.retain(|(d, ..)| stack.get(*d).is_some());
     }
 }
 
@@ -407,7 +408,7 @@ pub(crate) fn drive_directives(
     mut actors: Query<(
         (
             (Entity, &AiActor, &Mover, &ActorSpace, &mut DirectiveDrive, Option<&mut AiPackageExtras>, Has<Dormant>),
-            Has<AiLogicalBody>,
+            (Has<AiLogicalBody>, Has<Scripted>),
         ),
         (
             (Option<&Reaction>, &mut WalkerBody),
@@ -432,7 +433,7 @@ pub(crate) fn drive_directives(
     let policy = Renewing::default();
     let (views, view_rules) = links.views();
     for (
-        ((entity, actor, mover, space, mut drive, mut extras, dormant), logical),
+        ((entity, actor, mover, space, mut drive, mut extras, dormant), (logical, scripted)),
         ((reaction, mut body), mut walker, mut nav, mut intent, avoider, character),
     ) in &mut actors
     {
@@ -595,13 +596,13 @@ pub(crate) fn drive_directives(
         if let Some((id, kind)) = &serving {
             let owned = body.aborts(Part::Walk);
             let home = if kind.stay_near().is_some() {
-                drive.home_at_first_serve(*id, pos, owned)
+                drive.home_at_first_serve(*id, (pos, yaw), owned)
             } else {
                 None
             };
             let routine = Routine { id: *id, kind, home, extras: extras.as_deref(), yaw };
             if let Some(wander) = serve_routine(&routine, walker.as_deref_mut(), &mut drive.stats, &mut logged)
-                && let Some(home) = home
+                && let Some((home, facing)) = home.filter(|_| !scripted)
             {
                 // MA2d4: a StayNear on an actor spawned without a wander gets the walker `attach`
                 // would have given it (the same speed and idle gate).
@@ -614,7 +615,7 @@ pub(crate) fn drive_directives(
                 if let Some(speed) = speed {
                     let at = Location::new(space.0.clone(), home);
                     let idle_mult = content.as_ref().map(|c| c.idle_mult);
-                    commands.entity(entity).try_insert(new_walker(entity, wander, &at, speed, idle_mult, vocab.as_deref()));
+                    commands.entity(entity).try_insert(new_walker(entity, wander, (&at, facing), speed, idle_mult, vocab.as_deref()));
                     drive.stats.walkers_given += 1;
                 } else if logged.insert("stay_near (no walk speed)") {
                     debug!("directives: a stay_near on an actor with no walk speed; it stands");
@@ -634,8 +635,8 @@ pub(crate) fn drive_directives(
 struct Routine<'a> {
     id: DirectiveId,
     kind: &'a DirectiveKind,
-    /// A `StayNear`'s home (none while a reaction owns the actor before its first serve).
-    home: Option<WorldPos>,
+    /// A `StayNear`'s home and the yaw there (none while a reaction owns the actor before its first serve).
+    home: Option<(WorldPos, f32)>,
     extras: Option<&'a AiPackageExtras>,
     yaw: f32,
 }
@@ -661,7 +662,7 @@ fn serve_routine(
                 if retarget(w, home, *radius, package.map(|p| p.idle_chances), r.yaw) {
                     stats.wander_retargets += 1;
                 }
-            } else if *radius > 0.0 {
+            } else {
                 // The stack's `Limit` counts the duration; the walker keeps none.
                 let wander = package.unwrap_or(Wander {
                     distance: *radius,
@@ -833,7 +834,7 @@ fn stand(nav: &mut NavCorridor, intent: &mut MoveIntent, yaw: f32, queries: Opti
 
 /// Points the wander at `home` / `radius` (and the idle table, when the directive has one); true
 /// if anything changed (the paused step ends and the wander re-chooses).
-fn retarget(walker: &mut Walker, home: WorldPos, radius: f32, idles: Option<[u8; 8]>, yaw: f32) -> bool {
+fn retarget(walker: &mut Walker, (home, facing): (WorldPos, f32), radius: f32, idles: Option<[u8; 8]>, yaw: f32) -> bool {
     let planner = &mut walker.driver.planner;
     let idles = idles.unwrap_or(planner.wander.idle_chances);
     #[allow(clippy::float_cmp)] // the same package's value: equal unless it is another directive
@@ -842,6 +843,7 @@ fn retarget(walker: &mut Walker, home: WorldPos, radius: f32, idles: Option<[u8;
         return false;
     }
     planner.home = home;
+    planner.facing = Some(facing);
     planner.wander.distance = radius;
     planner.wander.idle_chances = idles;
     resume_wander(Some(walker), yaw);

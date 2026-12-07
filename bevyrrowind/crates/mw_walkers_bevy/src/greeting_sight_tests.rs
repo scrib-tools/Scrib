@@ -54,7 +54,7 @@ fn app() -> App {
     })
 }
 
-/// A placed NPC on post as `attach` makes one (mover, corridor, reactions, sight; no `Walker`, no
+/// A placed NPC whose record has no package, as `attach` makes one (mover, corridor, reactions, sight; no `Walker`, no
 /// directive) with Hello 30, at home facing `yaw`.
 fn npc(app: &mut App, yaw: f32) -> Entity {
     let ws = nav_ws();

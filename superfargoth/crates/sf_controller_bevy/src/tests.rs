@@ -715,3 +715,26 @@ fn dormant_feed_is_written_once_per_animator() {
     app.update();
     assert!(param(&app, other, "speed")[0] < 2.0, "awake: rewritten every frame");
 }
+
+/// A standing body steps aside for a walker, unless it holds its place: then the walker goes round it.
+#[test]
+fn a_body_that_holds_is_not_pushed_aside() {
+    let pushed = |holds: bool| {
+        let mut app = app();
+        let post = walker(&mut app, 0.0, Vec3::ZERO);
+        app.world_mut().get_mut::<Avoider>(post).unwrap().holds = holds;
+        let passer = walker(&mut app, -4.0, Vec3::new(1.2, 0.0, 0.02));
+        let mut closest = f32::MAX;
+        for _ in 0..600 {
+            app.update();
+            closest = closest.min(gap(&mut app, post, passer));
+        }
+        let at = |e| WorldPos::ORIGIN.delta_f32(app.world().get::<Mover>(e).unwrap().loco.position);
+        assert!(at(passer).x > 1.0, "holds {holds}: the walker got past ({})", at(passer));
+        assert!(closest >= 2.0 * MoverParams::default().radius - 0.02, "holds {holds}: they overlapped ({closest} m)");
+        at(post).with_y(0.0).length()
+    };
+    let (held, free) = (pushed(true), pushed(false));
+    assert!(held < 1e-3, "pushed {held} m off its place");
+    assert!(free > 0.1, "control: a standing body steps aside ({free} m)");
+}

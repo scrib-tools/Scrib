@@ -146,8 +146,10 @@ pub enum WanderStep {
 #[derive(Clone, Debug)]
 pub struct WanderPlanner {
     pub wander: Wander,
-    /// Spawn position; goals stay within `wander.distance` of it.
+    /// Spawn position; goals stay within `wander.distance` of it. With a distance of 0 it is the actor's post.
     pub home: WorldPos,
+    /// The engine yaw it faces at its post, once it walked back there ([`Self::keeps_post`]).
+    pub facing: Option<f32>,
     /// `fIdleChanceMultiplier`.
     pub idle_mult: f32,
     /// Seconds per idle group 2..=9 (the wiring fills them from clip lengths).
@@ -168,11 +170,36 @@ impl WanderPlanner {
         Self {
             wander,
             home,
+            facing: None,
             idle_mult: IDLE_CHANCE_MULTIPLIER,
             idle_seconds: [DEFAULT_IDLE_SECONDS; 8],
             blocked: Vec::new(),
             blocked_starts: Vec::new(),
         }
+    }
+
+    /// `AI_W` with a distance of 0: the actor stands at [`Self::home`] and rolls its idles there. `OpenMW` keeps the same
+    /// package running (`aiwander.cpp` @ 5f3aafb: 587, no idle and no distance never moves on to a walk; 308-335 and 886,
+    /// no positions to walk to), but leaves an actor where something else took it; ours walks back ([`Self::to_post`]).
+    #[must_use]
+    pub fn keeps_post(&self) -> bool {
+        self.wander.distance <= 0.0
+    }
+
+    /// The walk from `pos` back to the post: along the cell's pathgrid where that leads nearer, then straight to it.
+    pub fn to_post(&self, graph: Option<&PathGraph>, pos: WorldPos) -> Vec<PathNode> {
+        let straight = pos.delta_f32(self.home).length();
+        let along = |g: &PathGraph| {
+            let skip = self.skipped_starts(g, pos);
+            let start = g.nearest_excluding(pos, &skip)?;
+            if pos.delta_f32(g.position(start)).length() >= straight {
+                return None;
+            }
+            self.route(g, pos, start, g.nearest(self.home)?, &skip)
+        };
+        let mut nodes = graph.filter(|g| !g.is_empty()).and_then(along).unwrap_or_default();
+        nodes.push(PathNode::at(self.home));
+        nodes
     }
 
     fn stand(rng: &mut fastrand::Rng) -> WanderStep {
@@ -207,7 +234,7 @@ impl WanderPlanner {
                 seconds: self.idle_seconds[usize::from(variant - 2)],
             };
         }
-        if self.wander.distance <= 0.0 {
+        if self.keeps_post() {
             return Self::stand(rng);
         }
         let graph = graph.filter(|g| !g.is_empty());

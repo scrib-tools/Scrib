@@ -50,7 +50,7 @@ fn street() -> App {
 }
 
 /// The shipped rows, outdoors, seen from 5 m up.
-fn dress(app: &mut App) {
+pub(super) fn dress(app: &mut App) {
     let mut data = ObjectUseData::default();
     data.rebuild(&db(SHIPPED), &Vocabulary::default());
     assert!(data.issues().is_empty(), "{:?}", data.issues());
@@ -76,17 +76,17 @@ fn stander(app: &mut App, key: u128, at: Vec3, clips: &[&str]) -> Entity {
     e
 }
 
-fn set(app: &mut App, id: &str, value: &str) {
+pub(super) fn set(app: &mut App, id: &str, value: &str) {
     app.world_mut().write_message(SetTunable::new(id, value, SetBy::Console));
     app.update();
 }
 
-fn run(app: &App, e: Entity) -> Option<&MannerismRun> {
+pub(super) fn run(app: &App, e: Entity) -> Option<&MannerismRun> {
     app.world().get::<MannerismRun>(e)
 }
 
 /// Runs until `e` plays a gesture; its clip.
-fn gesture(app: &mut App, e: Entity, secs: usize) -> Option<String> {
+pub(super) fn gesture(app: &mut App, e: Entity, secs: usize) -> Option<String> {
     (0..secs * HZ).find_map(|_| {
         app.update();
         run(app, e).filter(|r| r.plays()).map(|r| r.clip.clone())

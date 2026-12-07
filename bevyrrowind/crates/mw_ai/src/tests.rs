@@ -939,3 +939,48 @@ fn navmesh_give_ups_remember_the_goal_not_pathgrid_edges() {
     assert!(checked >= 5, "{checked} walks after a give-up");
     assert_eq!(driver.replan_count(), 0, "navmesh give-ups never resume a pathgrid route");
 }
+
+/// An actor that keeps a post (`AI_W` distance 0) stands while it is there; taken away, it walks back along the pathgrid, or
+/// straight without one, stands where the walk ended, and waits longer after each walk that gets nowhere.
+#[test]
+fn an_actor_that_keeps_a_post_walks_back_to_it_off_the_navmesh() {
+    let graph = interior(&grid(&[[0, 0, 0], [500, 0, 0], [500, 500, 0]], &[(0, 1), (1, 0), (1, 2), (2, 1)]));
+    let post = graph.position(2).offset(Vec3::X * 0.8);
+    let dt = 0.1;
+    for graph in [Some(&graph), None] {
+        let mut driver = WanderDriver::new(WanderPlanner::new(no_idles(0.0), post), 1.5, 7);
+        let stays = |driver: &mut WanderDriver, pos: WorldPos| (0..200).all(|_| !driver.update(graph, pos, dt).walking);
+        assert!(stays(&mut driver, post));
+        assert!(stays(&mut driver, post.offset(Vec3::X * 0.3)), "a step aside is no reason to walk");
+
+        let mut pos = interior(&grid(&[[0, 0, 0]], &[])).position(0);
+        let mut corner = f32::MAX;
+        for _ in 0..600 {
+            let out = driver.update(graph, pos, dt);
+            pos = pos.offset(out.intent.desired_velocity * dt);
+            if let Some(g) = graph {
+                corner = corner.min(flat_dist(pos, g.position(1)));
+            }
+        }
+        assert!(flat_dist(pos, post) < 0.5, "{} m from the post", flat_dist(pos, post));
+        assert!(graph.is_none() || corner < 0.6, "along the pathgrid's corner ({corner} m)");
+        assert_eq!(driver.arrival_count(), 1);
+        assert!(stays(&mut driver, pos), "and stands there");
+    }
+
+    // Something in the way: each try waits longer than the one before.
+    let mut driver = WanderDriver::new(WanderPlanner::new(no_idles(0.0), post), 1.5, 7);
+    let stuck = post.offset(Vec3::Z * 4.0);
+    let mut tries: Vec<u32> = Vec::new();
+    let mut was = false;
+    for tick in 0..3000_u32 {
+        let walking = driver.update(None, stuck, dt).walking;
+        if walking && !was {
+            tries.push(tick);
+        }
+        was = walking;
+    }
+    let gaps: Vec<u32> = tries.windows(2).map(|w| w[1] - w[0]).collect();
+    println!("tries at {tries:?}");
+    assert!(gaps.len() >= 4 && gaps[gaps.len() - 1] > 4 * gaps[0], "{gaps:?}");
+}

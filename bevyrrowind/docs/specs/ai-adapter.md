@@ -216,9 +216,16 @@ today (debug log). Gaps -> MA2d4.
 As built (MA2d4, 2026-11-26): StayNear home = actor position at the directive's first serve with no reaction owning
 (OpenMW `aiwander.cpp` 293-297 `mInitialActorPosition`), in `DirectiveDrive` by id, not saved (re-taken on the first
 serve after load/respawn); `directives::Renewing` (MorrowindPolicy + renewal ids) moves extras + home to a repeat's new
-id; `WanderDriver` keeps no AI_W timer (the stack's `Limit` is the one count); a StayNear (radius > 0) on an actor
-without `Walker` gets `walkers::new_walker`; an empty stack makes the walker stand (`DirectiveDrive::stands`,
+id; `WanderDriver` keeps no AI_W timer (the stack's `Limit` is the one count); a StayNear on an actor
+without `Walker` gets `walkers::new_walker` (not one a level scripts, `walkers::Scripted`); an empty stack makes the walker stand (`DirectiveDrive::stands`,
 `aisequence.cpp` 264-268).
+
+As built (posts, 2026-12-08): an `AI_W` of distance 0 runs the same wander as any other, as OpenMW's does (`aiwander.cpp` @
+5f3aafb: 587 no idle and no distance never moves on to a walk, 308-335 and 886 no positions to walk to; the idle rolls run). Before,
+those actors got no `Walker`: no idles, gestures or errands. Where we differ: OpenMW leaves an actor where a package took it; ours
+walks back to its home and yaw (`WanderPlanner::to_post`, `mw.ai.wander.post_m` 0.5 m, Guess), since errands and activities take it away
+far more often. `Avoider::holds` (orca.md) keeps it on its spot. Known limit: home and yaw are not saved (as every `StayNear` home), so one
+unloaded while away keeps its new place as its post.
 
 As built (MA2c1, 2026-11-26): `mw_script::aifn` (`AiFn`, `AiCall` Wander/Travel/Escort/Follow/PackageDone/
 CurrentPackage, OpenMW type ids), `Host::ai(target, &AiCall) -> Option<f64>` (`None` = unhandled), rows live.
@@ -691,7 +698,7 @@ episode can pre-empt the return. Routines read the `WalkerBody` (wander and leve
 no reaction. `ReactionStats` preempted / returns / returned / return_failed.
 
 As built (AI8j, 2026-11-27): a reaction's walks avoid other actors (ORCA, reactive) for every reacting actor. One with
-no `Avoider` (AI_W distance 0, scripted level actor) gets `walkers::walk_avoider` lent on its first reaction `MoveTo` and
+no `Avoider` (a scripted level actor; until 2026-12-08 also AI_W distance 0) gets `walkers::walk_avoider` lent on its first reaction `MoveTo` and
 keeps it through the reaction's stands; at the hand-back it is removed (`Reaction::lent_avoider`; a `Walker`'s own
 `Avoider` is never taken), so stands on post and scripted paths stay non-reactive.
 

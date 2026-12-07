@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use mw_graphs::build::params as gp;
+use mw_walkers_bevy::walkers::{Scripted, Walker};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::FidgetPicker;
 use sf_character::{CharacterState, WearableRef};
@@ -245,7 +246,7 @@ pub struct ActorScript {
 }
 
 /// Once `walkers.rs` gave a level actor its mover: its script replaces the
-/// `AI_W` scaffold and local avoidance (scripted paths stay on their line). The perception
+/// `AI_W` scaffold and local avoidance (scripted paths stay on their line), and its directives give it none back ([`Scripted`]). The perception
 /// reactions (`Reaction`, the navmesh corridor and the searcher) stay: a scripted actor still
 /// searches and walks back (`AI8i`). An `ai` actor keeps its walker and avoidance: the game's
 /// AI drives it like any placed NPC (the AI lab, AIL-2a).
@@ -260,7 +261,7 @@ fn script(mut commands: Commands, actors: Res<LevelActors>, fresh: Query<(Entity
         if let Some(steps) = &setup.def.steps {
             let name = format!("{} #{}", setup.def.id, actor.index);
             let script = super::steps::StepScript::new(Arc::from(steps.as_slice()), name).with_feet(setup.def.feet);
-            commands.entity(entity).try_remove::<(mw_walkers_bevy::walkers::Walker, Avoider)>().try_insert(script);
+            commands.entity(entity).try_remove::<(Walker, Avoider)>().try_insert((script, Scripted));
             continue;
         }
         let follower = setup.def.path.as_ref().map(|p| {
@@ -293,7 +294,7 @@ fn script(mut commands: Commands, actors: Res<LevelActors>, fresh: Query<(Entity
             a => (a.map(|a| (a, 0.0)), None),
         };
         let mut e = commands.entity(entity);
-        e.try_remove::<(mw_walkers_bevy::walkers::Walker, Avoider)>().try_insert(ActorScript { follower, action, fidgets });
+        e.try_remove::<(Walker, Avoider)>().try_insert((ActorScript { follower, action, fidgets }, Scripted));
     }
 }
 

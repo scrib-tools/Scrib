@@ -8,7 +8,8 @@
 //!   [`ColliderHook`]). Physics colliders wait for avian (M4).
 //! - Every dressed character gets a `Mover` (grounded, an obstacle to the
 //!   others); characters with an `AI_W` package also get a [`Walker`]
-//!   (the scaffold) and an `Avoider` (ORCA, reactive). The camera is a
+//!   (the scaffold) and an `Avoider` (ORCA, reactive; with a distance of 0 it keeps its post and
+//!   is not pushed off it while it stands, `Avoider::holds`). The camera is a
 //!   non-reactive obstacle (`AvoidObstacle`), as the player will be.
 //!   Every ground actor that perceives also gets a `NavCorridor` and the perception reactions
 //!   ([`crate::reaction`], `AI8i`: search, walk back to its post), wander or not; while a reaction
@@ -67,6 +68,7 @@ use sf_controller_bevy::{
 };
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::ActorKey;
+use sf_interaction_bevy::sf_interaction::performer::Channel;
 use sf_nav::{DEFAULT_EXTENT, QueryFilter};
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries, NavSystems};
 use sf_records::{RecordDb, RecordId};
@@ -77,7 +79,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_world::{IndexedPlacement, Level, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::coords::WorldPosOf;
 
-use crate::performer::{HostSystems, WalkerBody};
+use crate::performer::{HostSystems, Part, WalkerBody};
 use crate::reaction::Reaction;
 use sf_world_bevy::{
     ActivateCx, ActiveWorldspace, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx,
@@ -388,6 +390,11 @@ pub(crate) struct WalkerContent {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct ActionDriven;
 
+/// A character whose moves a script of the host's plays (a test level's actor): no directive gives it a [`Walker`], so it
+/// neither wanders nor makes gestures of its own.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Scripted;
+
 /// The shared Morrowind wander HTN vocabulary (`MA3`).
 #[derive(Resource, Clone)]
 pub struct WanderVocab(pub Arc<WanderVocabulary>);
@@ -528,7 +535,7 @@ fn add_activities(app: &mut App) {
 struct Setup {
     params: MoverParams,
     mode: MoverMode,
-    /// `AI_W` with a distance: the wander routine.
+    /// `AI_W`: the wander routine, of one who keeps a post when its distance is 0.
     wander: Option<Wander>,
     /// Walk speed, m/s (the wander's and the reactions').
     speed: f32,
@@ -571,7 +578,7 @@ fn setup_of(content: &WalkerContent, id: &RecordId) -> Setup {
             .stats
             .as_ref()
             .map_or(50.0, |s| f32::from(s.attributes[4]));
-        let wander = Wander::of_npc(npc).filter(|w| w.distance > 0.0);
+        let wander = Wander::of_npc(npc);
         return Setup {
             params: MoverParams::default(),
             mode: MoverMode::Ground,
@@ -583,7 +590,7 @@ fn setup_of(content: &WalkerContent, id: &RecordId) -> Setup {
     if let Some(c) = content.db.get::<Creature>(id) {
         #[allow(clippy::cast_precision_loss)]
         let speed = speed_of(c.data.speed as f32);
-        let wander = Wander::of_creature(c).filter(|w| w.distance > 0.0);
+        let wander = Wander::of_creature(c);
         let flies = c.creature_flags.contains(CreatureFlags::FLIES);
         // Scaffold (fallfix): pure swimmers (slaughterfish) hold their depth
         // without gravity, `Fly { hover: None }` with a level intent, until the
@@ -703,11 +710,11 @@ pub(crate) fn attach(
         let walk_speed = setup.speed;
         let wanders = setup.wander.is_some();
         if let Some(wander) = setup.wander {
-            e.insert(new_walker(entity, wander, &location, walk_speed, Some(content.idle_mult), vocab.as_deref()));
+            let yaw = Mover::yaw_of(transform.rotation);
+            e.insert(new_walker(entity, wander, (&location, yaw), walk_speed, Some(content.idle_mult), vocab.as_deref()));
         }
         // AI8i: every ground actor that perceives (or wanders) gets the navmesh corridor and the
-        // perception reactions (search, walk back to its post), with or without a wander: guards
-        // on post and shopkeepers (`AI_W` distance 0) search too.
+        // perception reactions (search, walk back to its post), with or without a wander.
         if matches!(setup.mode, MoverMode::Ground) && (wanders || placement.is_some()) {
             let actor_key = ActorKey(placement.map_or(u128::from(entity.to_bits()), |p| p.0.0));
             let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
@@ -722,12 +729,12 @@ pub(crate) fn attach(
 
 /// A wanderer's [`Walker`] and its [`Avoider`] as [`attach`] gives them at spawn (and the
 /// directive drive to an actor a `StayNear` serves without one, `MA2d4`): the wander of `wander`
-/// around `at`, at `walk_speed`; `idle_mult` is `fIdleChanceMultiplier` (`None`: the planner's
+/// around `at` (and the yaw it faces on its post, `AI_W` distance 0), at `walk_speed`; `idle_mult` is `fIdleChanceMultiplier` (`None`: the planner's
 /// default).
 pub(crate) fn new_walker(
     entity: Entity,
     wander: Wander,
-    at: &Location,
+    (at, yaw): (&Location, f32),
     walk_speed: f32,
     idle_mult: Option<f32>,
     vocab: Option<&WanderVocab>,
@@ -735,6 +742,8 @@ pub(crate) fn new_walker(
     let seed = entity.to_bits() ^ 0x5741_4C4B;
     let vocab = vocab.map_or_else(mw_ai::wander_library, |v| v.0.clone());
     let mut planner = WanderPlanner::new(wander, at.pos);
+    planner.facing = Some(yaw);
+    let avoider = Avoider { holds: planner.keeps_post(), ..walk_avoider(walk_speed) };
     if let Some(mult) = idle_mult {
         planner.idle_mult = mult;
     }
@@ -746,7 +755,7 @@ pub(crate) fn new_walker(
     };
     (
         Walker { driver, variant: None, key, held_intent: None, on_navmesh: None },
-        walk_avoider(walk_speed),
+        avoider,
     )
 }
 
@@ -958,6 +967,11 @@ fn drive(
     ) in &mut walkers
     {
         let walker = &mut *walker;
+        // Somebody on post is not pushed off it: the others go round. A reaction's stands step aside, as before one had a post.
+        let holds = walker.driver.planner.keeps_post() && body.driver(Channel::Pose) != Some(Part::Reaction);
+        if avoider.holds != holds {
+            avoider.holds = holds;
+        }
         if !logical && body.moved() {
             // Some part has the pose: the wander stays paused where it was.
             walker.held_intent = None;
@@ -1486,6 +1500,26 @@ pub const WANDER_GIVE_UP_PAUSE_JITTER_S: Def<f32> =
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.ai.wander.post_m`: [`WanderTuning::post_m`].
+pub const WANDER_POST_M: Def<f32> = def!(float "mw.ai.wander.post_m" = 0.5)
+    .range(0.2, 10.0)
+    .unit(Unit::Meters)
+    .help("An NPC that keeps a post (AI_W distance 0) walks back to it from farther than this")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `mw.ai.wander.post_wait_max_s`: [`WanderTuning::post_wait_max_s`].
+pub const WANDER_POST_WAIT_MAX_S: Def<f32> = def!(float "mw.ai.wander.post_wait_max_s" = 60.0)
+    .range(1.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("An NPC that cannot get back to its post tries again, each time after twice the wait, at most this long")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The wander drive's live tunables (`mw.ai.wander.*`) and its `GoTo` executor's (`mw.ai.travel.*`).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &WANDER_WALK_BACKSTOP_MULT,
@@ -1493,6 +1527,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WANDER_SAME_GOAL_M,
     &WANDER_GIVE_UP_PAUSE_MIN_S,
     &WANDER_GIVE_UP_PAUSE_JITTER_S,
+    &WANDER_POST_M,
+    &WANDER_POST_WAIT_MAX_S,
     // MA2d2: the `GoTo` executor (`crate::directive_drive`).
     &crate::directive_drive::TRAVEL_END_TOLERANCE_M,
     &crate::directive_drive::TRAVEL_FINISH_S,
@@ -1520,6 +1556,8 @@ impl Default for WanderSettings {
                 same_goal_m: WANDER_SAME_GOAL_M.default_value(),
                 give_up_pause_min_s: WANDER_GIVE_UP_PAUSE_MIN_S.default_value(),
                 give_up_pause_jitter_s: WANDER_GIVE_UP_PAUSE_JITTER_S.default_value(),
+                post_m: WANDER_POST_M.default_value(),
+                post_wait_max_s: WANDER_POST_WAIT_MAX_S.default_value(),
             },
         }
     }
@@ -1541,6 +1579,8 @@ fn add_wander_tunables(app: &mut App) {
     let _jitter = app
         .add_tunable(&WANDER_GIVE_UP_PAUSE_JITTER_S)
         .bind_resource(|s: &mut WanderSettings, v| s.tuning.give_up_pause_jitter_s = v);
+    let _post = app.add_tunable(&WANDER_POST_M).bind_resource(|s: &mut WanderSettings, v| s.tuning.post_m = v);
+    let _wait = app.add_tunable(&WANDER_POST_WAIT_MAX_S).bind_resource(|s: &mut WanderSettings, v| s.tuning.post_wait_max_s = v);
 }
 
 // tunables: const (log cadence only: how often the report lines re-check; gates no behaviour)
@@ -2036,6 +2076,10 @@ mod npc_hold_tests;
 #[cfg(test)]
 #[path = "mannerism_tests.rs"]
 mod mannerism_tests;
+
+#[cfg(test)]
+#[path = "post_tests.rs"]
+mod post_tests;
 
 #[cfg(test)]
 #[path = "held_real_tests.rs"]

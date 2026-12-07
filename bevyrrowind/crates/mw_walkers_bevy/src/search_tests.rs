@@ -56,13 +56,19 @@ fn spawn(app: &mut App) -> bevy_ecs::entity::Entity {
     e
 }
 
-/// A stationary NPC as `attach` makes one with `AI_W` distance 0 (a guard on post): mover,
-/// corridor, reactions and sight, no `Walker`; facing `yaw`.
-fn spawn_stationary(app: &mut App, yaw: f32) -> bevy_ecs::entity::Entity {
-    spawn_stationary_at(app, home(), yaw, 2)
+/// An NPC on post facing `yaw`: as `attach` makes one with `AI_W` distance 0 (a guard), or as a level's script leaves one.
+fn spawn_stationary(app: &mut App, yaw: f32, scripted: bool) -> bevy_ecs::entity::Entity {
+    let e = spawn_stationary_at(app, home(), yaw, 2);
+    if !scripted {
+        let wander = mw_ai::Wander { distance: 0.0, duration_hours: 0.0, game_hour: 0, idle_chances: [0; 8], repeat: true };
+        let at = sf_world::Location::new(nav_ws(), home());
+        app.world_mut().entity_mut(e).insert(super::new_walker(e, wander, (&at, yaw), SPEED, None, None));
+    }
+    e
 }
 
-/// [`spawn_stationary`] on post at `post`, actor key `key`.
+/// A standing NPC without a `Walker` (a level's scripted actor) at `post`, facing `yaw`, actor key `key`: mover, corridor,
+/// reactions and sight.
 pub(super) fn spawn_stationary_at(app: &mut App, post: WorldPos, yaw: f32, key: u128) -> bevy_ecs::entity::Entity {
     let ws = nav_ws();
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
@@ -379,9 +385,14 @@ fn a_level_actor_searches_after_its_script_takes_over() {
 
 #[test]
 fn a_stationary_npc_searches_then_walks_back_to_its_post_and_facing() {
-    // AI8i: `AI_W` distance 0 (guards on post, shopkeepers) gets no `Walker`, only the reactions.
+    for scripted in [false, true] {
+        searches_then_walks_back(scripted);
+    }
+}
+
+fn searches_then_walks_back(scripted: bool) {
     let mut app = app(true);
-    let e = spawn_stationary(&mut app, 2.0);
+    let e = spawn_stationary(&mut app, 2.0, scripted);
     let ep = run_search_and_return(&mut app, e);
     let world = app.world();
     let (mover, r) = (world.get::<Mover>(e).unwrap(), world.get::<Reaction>(e).unwrap());
@@ -414,9 +425,15 @@ fn a_stationary_npc_faces_a_curious_stimulus_steps_toward_a_suspicious_one_then_
     // AI8h2 (owner, perception lab: "no guard is ever moving"): Curious turns a guard on post
     // toward the LKP without leaving it; Suspicious walks him one react_step_m toward the LKP and
     // turns him to it; a cleared band walks him back to his post and facing.
+    for scripted in [false, true] {
+        faces_then_returns(scripted);
+    }
+}
+
+fn faces_then_returns(scripted: bool) {
     let mut app = app(true);
     // Facing away from the LKP (6 m east, yaw ~ +pi/2).
-    let e = spawn_stationary(&mut app, -1.5);
+    let e = spawn_stationary(&mut app, -1.5, scripted);
     for _ in 0..30 {
         app.update();
     }
@@ -512,7 +529,7 @@ fn two_guards_search_one_lkp(avoidance: bool) -> (f32, bool, bool) {
 
 #[test]
 fn two_guards_searching_one_lkp_avoid_each_other_and_give_the_avoider_back() {
-    // AI8j: a stationary NPC's reaction walks borrow an `Avoider` (ORCA, reactive) as a wanderer
+    // AI8j: the reaction walks of an actor without a `Walker` (a level's script) borrow an `Avoider` (ORCA, reactive) as a wanderer
     // walks with one, so two guards sent to the same LKP never walk through each other; the
     // control run without avoidance overlaps (the test can fail).
     let radius = MoverParams::default().radius;

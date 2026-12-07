@@ -73,6 +73,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   wanderers over the resident navmesh via `NavCorridor` (`walkers.rs:703`), recording decisions into `AiTraces`
   (`AiActor` from `CharacterPlacement`), and falling back to PGRD polyline `PathFollower` walks only for fliers/swimmers
   or unbaked cells (`PathWalkScaffold` removed in MA3). No combat AI or following yet.
+  An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
+  `mw_ai/src/wander.rs`): the same `Walker`, which stands, rolls its idles, makes gestures, can be given errands and activities, and
+  walks back and turns as before when it is more than `mw.ai.wander.post_m` off (a walk that fails is tried again, each time after twice the
+  wait, up to `post_wait_max_s`). While it stands it is not pushed aside (`Avoider::holds`, `sf_controller_bevy`); in a reaction it steps aside as others do.
+  A level's scripted actor is `walkers::Scripted`: no directive gives it a `Walker`.
 - **Schedules** (AI11, `superfargoth/docs/specs/ai-schedules.md`): an `AiSchedules` resource (rules + calendar) pushes
   a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`
   (`mw_walkers_bevy/src/schedule_edges.rs`, before the drive, `MorrowindPolicy`: the pair sits above the record
