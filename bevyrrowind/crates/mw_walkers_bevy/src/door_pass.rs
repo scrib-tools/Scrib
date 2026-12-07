@@ -54,7 +54,7 @@ use sf_script::Handle;
 use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
 
-use crate::reaction::Reaction;
+use crate::performer::WalkerBody;
 use crate::slot_use::{npc_tags, point_in, priority_of};
 
 /// The swing doors NPCs never open (the adapter fills it: locked, trapped, or a door script that
@@ -226,7 +226,7 @@ pub(crate) fn drive_door_passes(
     mut commands: Commands,
     mut walkers: Query<(
         (Entity, &AiActor, &Mover, &mut MoveIntent),
-        (Option<&NavCorridor>, Option<&mut WalkerDoorPass>, Option<&InteractionUser>, Option<&Reaction>),
+        (Option<&NavCorridor>, Option<&mut WalkerDoorPass>, Option<&InteractionUser>, Option<&WalkerBody>),
         (Has<Dormant>, Has<AiLogicalBody>),
     )>,
 ) {
@@ -238,10 +238,10 @@ pub(crate) fn drive_door_passes(
     let slots = slots.map_or_else(AiSlotSettings::default, |s| *s);
     let answers = enqueue_answers(&mut answered);
     let tags: Vec<TagId> = npc_tags().collect();
-    for ((entity, actor, mover, mut intent), (nav, pass, user, reaction), (dormant, logical)) in &mut walkers {
+    for ((entity, actor, mover, mut intent), (nav, pass, user, body), (dormant, logical)) in &mut walkers {
         let key = UserKey::Actor(actor.0);
         let walking = nav.filter(|n| n.goal.is_some() && n.corridor.is_some());
-        if dormant || logical || reaction.is_some_and(Reaction::owns) {
+        if dormant || logical || body.is_some_and(WalkerBody::aborted) {
             if pass.is_some() {
                 commands.entity(entity).remove::<WalkerDoorPass>();
             }

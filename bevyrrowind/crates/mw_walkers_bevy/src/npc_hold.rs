@@ -95,6 +95,7 @@ use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming, TickView};
 
 use crate::held_host::{HeldPresent, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_of, start_use};
+use crate::performer::{Part, WalkerBody};
 use crate::walkers::Walker;
 
 /// Gap left under a placed prop, m.
@@ -317,15 +318,15 @@ impl ClipReach {
 #[allow(clippy::type_complexity)]
 pub(crate) fn follow_through(
     mut walkers: Query<
-        (&mut crate::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent, Option<&crate::reaction::Reaction>, Has<ActiveUse>),
+        (&mut crate::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent, &WalkerBody, Has<ActiveUse>),
         With<Walker>,
     >,
 ) {
-    for (mut host, mover, mut intent, reaction, active) in &mut walkers {
+    for (mut host, mover, mut intent, body, active) in &mut walkers {
         if !host.following() {
             continue;
         }
-        if !reaction.is_some_and(crate::reaction::Reaction::owns) {
+        if !body.aborts(Part::Hands) {
             intent.0 = sf_controller::LocomotionIntent { desired_facing: Some(mover.loco.motion.yaw), ..sf_controller::LocomotionIntent::IDLE };
         } else if !active {
             host.cut_follow_through();

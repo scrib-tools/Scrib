@@ -239,7 +239,7 @@ Checked against code at `59728055`; the fixes are in the sections above.
   with `InteractionClaims`): a serving `UseNear` gets a `WalkerSlotUse` + an `InteractionUser` (`npc` tag, priority from
   `sf_ai_bevy::ClaimTier::of(source)`); playability (own family, no fallback) sits in `pick_slot`'s `terms` lookup (the
   `playable` predicate sees no clip family). The body: corridor to the entrance, Renew on progress, feet lerped onto the
-  frame over the enter clip (else `ai.slots.pose_blend_s`), pinned there with `DirectiveDrive::owns` (wander paused,
+  frame over the enter clip (else `ai.slots.pose_blend_s`), pinned there with the pose as `Part::Slot` (wander paused,
   senses on: not `Held`), loop on the `full` montage slot, exit clip then lerp to `pick_exit`. Tier 0 drops the use; a
   `Remove<WalkerSlotUse>` observer releases. Fix in `SlotUse`: a held stop no longer swallowed `Exited`. Tunables
   `ai.slots.repick_s`, `pose_blend_s` (`sf_ai_bevy::slots`). Not built: the seat collider as a contact exception (physics).

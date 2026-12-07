@@ -77,6 +77,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_world::{IndexedPlacement, Level, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::coords::WorldPosOf;
 
+use crate::performer::WalkerBody;
 use crate::reaction::Reaction;
 use sf_world_bevy::{
     ActivateCx, ActiveWorldspace, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx,
@@ -495,7 +496,8 @@ pub fn add_slot_uses(app: &mut App) {
         .add_observer(crate::body_lost::on_held)
         .add_systems(
             FixedUpdate,
-            crate::slot_use::drive_slot_uses
+            (crate::slot_use::drive_slot_uses, crate::performer::ask_slots)
+                .chain()
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
                 .in_set(ControllerSystems::Drive)
@@ -895,7 +897,7 @@ pub(crate) fn clear_corridor_goal(nav: &mut NavCorridor, queries: Option<&mut Na
 
 /// Steps each awake [`Walker`] (`MA3`): on a resident navmesh tile, steps HTN + [`NavCorridor`]
 /// before [`NavSystems::Corridor`]; off the navmesh (fliers or unbaked cells), runs the pathgrid
-/// fallback route. While a perception reaction owns the actor ([`Reaction::owns`], `AI8i`: a search
+/// fallback route. While a perception reaction owns the actor ([`crate::performer::Part::Reaction`], `AI8i`: a search
 /// or the walk back to its post, [`crate::reaction`], which runs before this) the wander is paused.
 ///
 /// Tiers (`AI9g`, `ai.md` "Tiers and budget"): the HTN planner decides on the actor's [`AiTier`]
@@ -932,9 +934,8 @@ fn drive(
             &mut MoveIntent,
             &mut Avoider,
             Option<&mut NavCorridor>,
-            &Reaction,
+            &WalkerBody,
             Option<&crate::directive_drive::DirectiveDrive>,
-            Option<&crate::greeting::Greeting>,
             (Option<&AiTier>, Has<AiLogicalBody>),
         ),
         Without<Dormant>,
@@ -959,20 +960,14 @@ fn drive(
         mut intent,
         mut avoider,
         mut corridor,
-        reaction,
+        body,
         directive,
-        greeting,
         (tier, logical),
     ) in &mut walkers
     {
         let walker = &mut *walker;
-        if !logical
-            && (reaction.owns()
-                || directive.is_some_and(crate::directive_drive::DirectiveDrive::owns)
-                || greeting.is_some_and(crate::greeting::Greeting::holds))
-        {
-            // AI8i: the reaction drives the actor (MA2d2: or a directive's walk, a `GoTo`; MA4c2:
-            // or a greeting holds it still); the wander stays paused where it was.
+        if !logical && body.moved() {
+            // Some part has the pose: the wander stays paused where it was.
             walker.held_intent = None;
             continue;
         }
@@ -1138,15 +1133,15 @@ fn drive(
 #[allow(clippy::type_complexity)]
 fn apply_held_intent(
     mut walkers: Query<
-        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, Option<&Reaction>),
+        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, &WalkerBody),
         (Without<Dormant>, Without<Held>),
     >,
 ) {
-    for (walker, mut intent, slot, activity, reaction) in &mut walkers {
+    for (walker, mut intent, slot, activity, body) in &mut walkers {
         // A slot use walking round its furniture ([`crate::slot_use`]) and an activity's turn before a use
         // ([`crate::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
         let own = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
-        let own = own.filter(|_| !reaction.is_some_and(Reaction::owns));
+        let own = own.filter(|_| !body.aborted());
         if let Some(fb) = own.or(walker.held_intent) {
             intent.0 = fb;
         }
@@ -1438,6 +1433,7 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     }
     add_wander_tunables(app);
     crate::directive_drive::add_travel_tunables(app);
+    crate::performer::add(app);
     add_slot_uses(app);
     // AI31: errands over a held prop (fetch, carry, place or give).
     add_errands(app);

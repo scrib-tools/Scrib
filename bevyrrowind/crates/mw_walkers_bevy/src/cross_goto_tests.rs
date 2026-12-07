@@ -81,6 +81,11 @@ fn drive(app: &App, e: bevy_ecs::entity::Entity) -> &DirectiveDrive {
     app.world().get::<DirectiveDrive>(e).unwrap()
 }
 
+/// Whether a part has its pose (the wander is paused).
+fn moved(app: &App, e: bevy_ecs::entity::Entity) -> bool {
+    app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved()
+}
+
 /// An NPC (no creature record) with an `AI_T` into the interior walks to the door and, the door
 /// seen, holds there: its walk is exactly `[MoveTo(depart), Traverse]`, the Traverse runs at the
 /// door, and the `GoTo` keeps serving (never done, nothing crossed).
@@ -102,7 +107,7 @@ fn a_go_to_into_another_worldspace_walks_to_the_door_and_holds() {
     for tick in 0..(12 * HZ) {
         app.update();
         let d = drive(&app, e);
-        assert!(d.owns(), "tick {tick}: the go_to let go");
+        assert!(moved(&app, e), "tick {tick}: the go_to let go");
         if traversing_from.is_none() && d.go_to_traversing().is_some() {
             traversing_from = Some(tick);
         }
@@ -167,7 +172,7 @@ fn a_mudcrab_takes_no_door_link() {
     for _ in 0..(2 * HZ) {
         app.update();
         let d = drive(&app, e);
-        assert!(d.go_to_leg().is_none() && !d.owns(), "the mudcrab took the door");
+        assert!(d.go_to_leg().is_none() && !moved(&app, e), "the mudcrab took the door");
     }
     assert_eq!(drive(&app, e).stats.goto_started, 0);
     assert_eq!(stack(&app, 2).status(ids[0]), DirectiveStatus::Serving, "the stack keeps the go_to");
@@ -182,7 +187,7 @@ fn a_locked_only_route_gives_no_leg() {
     for _ in 0..(3 * HZ) {
         app.update();
         let d = drive(&app, e);
-        assert!(d.go_to_leg().is_none() && !d.owns(), "walked a locked door");
+        assert!(d.go_to_leg().is_none() && !moved(&app, e), "walked a locked door");
     }
     assert_eq!(drive(&app, e).stats.goto_started, 0);
     assert_eq!(stack(&app, 3).status(ids[0]), DirectiveStatus::Serving, "the stack keeps the go_to");
@@ -270,7 +275,7 @@ fn an_owner_crosses_its_own_locked_door_and_a_stranger_does_not() {
     for _ in 0..(3 * HZ) {
         app.update();
         let d = drive(&app, e);
-        assert!(d.go_to_leg().is_none() && !d.owns(), "a stranger walked into the house");
+        assert!(d.go_to_leg().is_none() && !moved(&app, e), "a stranger walked into the house");
     }
     assert_eq!(drive(&app, e).stats.goto_started, 0);
 }

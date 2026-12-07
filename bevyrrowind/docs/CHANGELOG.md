@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-07 (animated life L1, the performer): one place now decides who moves an NPC's legs, hands, mouth and head, so a greeting, a seat, a cup, an errand or a danger no longer need to know about each other. Nothing NPCs do changes with it; the everyday gestures build on it.
 - 2026-12-07 (activities, review fixes): an NPC that is attacked, killed or knocked down while it sits or holds a cup now frees the seat and drops the cup; one whose cup is not there yet looks again for a while instead of giving up; danger pulls it away from a half-moved chair at once.
 - 2026-12-07 (pivots, BG-200): the clip cook tells a walk's low swing foot from a planted one, so generated walk starts and stops are no longer refused for it; clips the game plays cook the same bit for bit. Raw turn, start, stop and pivot takes wait for the owner; nothing is wired.
 - 2026-12-07 (activities, ACT2): what an NPC does with objects in a row is now a record a mod can change or add: the `level-object-use` round (take the tankard, drink, put it back, sit a while, leave) is `tavern.drink_and_sit` in `activities.ron`, and the NPC finds its own seat and cup. However it is interrupted, it ends with nothing in its hand and no seat taken. Awaiting a live run.

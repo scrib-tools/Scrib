@@ -26,7 +26,7 @@
 //!   instead; [`mw_ai::settings::engages_on_sight`] (`MA4d`) is the rule that drive will run.
 //!   Swimming: [`MoverMode::Swim`]. Package: the serving directive of the
 //!   actor's stack is a `StayNear` (`AI_W`) or a `GoTo` (`AI_T`), or there is none; while a
-//!   perception reaction ([`Reaction::owns`]: search, curious or suspicious turn, return) drives
+//!   perception reaction ([`Part::Reaction`]: search, curious or suspicious turn, return) drives
 //!   the actor it counts as another package, so the greeting resets and the reaction wins; it
 //!   starts counting once the reaction hands the actor back to its routine.
 //! - Paralysed: the actor's [`PARALYZE`] magnitude above 0 (named gap: absent from the stat table
@@ -55,7 +55,7 @@
 //! starts goes straight to Done. There is deliberately no fallback that turns without a voice.
 //!
 //! **Acting on it.** Apply runs before the routines ([`crate::directive_drive`], the wander drive):
-//! while a greeting holds the actor still ([`Greeting::holds`]) they pause as under a reaction
+//! while a greeting holds the actor still ([`Part::Greeting`] has the pose) they pause as under a reaction
 //! (the wander is not stepped, so its walk keeps its goal and its no-progress timer; a `GoTo`
 //! restarts its walk after), and **Hold** (after the corridor, the walkers' held stands and the
 //! reactions' stands) writes the stand: `LocomotionIntent { desired_facing, ..IDLE }`, the turn
@@ -66,8 +66,8 @@
 //! as the walkers' idle fidget (`IdleVariant` 2) when the greeting starts holding (named gap:
 //! `OpenMW` restarts it until the greeting ends).
 //!
-//! **A busy body greets with its voice and head only** (2026-12-07; ours, `OpenMW` has no object use): while a seat or
-//! another slot has the actor ([`crate::slot_use::WalkerSlotUse::has_body`]), or its hands work on an object (any use
+//! **A busy body greets with its voice and head only** (2026-12-07; ours, `OpenMW` has no object use): while a part
+//! keeps the pose ([`crate::performer`]: a seat or another slot that has the actor, hands that work on an object, any use
 //! but a plain carry, or the align before one), the Hello is said and the head turns
 //! ([`crate::head_track`]), but the stand, the turn and `idle2` are dropped: they stopped an NPC half way through
 //! pulling a chair out.
@@ -102,15 +102,14 @@ use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptio
 use sf_anim_bevy::Animator;
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, Held, MoveIntent, Mover, MoverMode};
-use sf_interaction_bevy::{ActiveUse, CARRY_USE};
+use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels, Strength};
 use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::head_track::{HeadTrackRules, HeadTrackSettings, host_hidden_magnitudes, seen_player, sight_window};
-use crate::npc_hold::UseAlign;
+use crate::performer::{Part, WalkerBody};
 use crate::physics::{Dead, KnockedDown};
-use crate::reaction::{Reaction, ReactionSystems};
-use crate::slot_use::WalkerSlotUse;
+use crate::reaction::ReactionSystems;
 
 /// The stat table key of the actor's AI Hello (`mw_stats::table::AI_SETTINGS[0]`).
 pub const HELLO: &str = "hello";
@@ -161,6 +160,7 @@ pub struct GreetStats {
 /// An actor's greeting (module docs): `OpenMW`'s per-actor state, this tick's action, the Hello
 /// request the voice answers.
 #[derive(Component, Clone, Debug, Default)]
+#[require(WalkerBody)]
 pub struct Greeting {
     /// The committed machine state.
     pub greet: GreetState,
@@ -190,6 +190,12 @@ impl Greeting {
     /// This tick's action.
     pub fn action(&self) -> GreetAction {
         self.action
+    }
+
+    /// What it borrows of the body: the voice and the head while it greets, the pose while it holds still.
+    fn ask(&self) -> Option<Ask> {
+        let needs = Channels::MOUTH.and(Channels::GAZE).when(self.in_progress()).and(Channels::POSE.when(self.holds()));
+        (needs != Channels::NONE).then_some(Ask { strength: Strength::Borrow, needs, keeps: Channels::NONE })
     }
 
     /// Takes the step's action, without its stand and turn while the body is busy.
@@ -338,8 +344,8 @@ fn decide(
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut actors: Query<
         (
-            (&AiActor, &Mover, &mut Greeting, Option<&Stats>, Option<&AiAwareness>, Option<&Reaction>, Has<KnockedDown>, Has<Dormant>),
-            (Option<&WalkerSlotUse>, Option<&ActiveUse>, Has<UseAlign>),
+            (&AiActor, &Mover, &mut Greeting, Option<&Stats>, Option<&AiAwareness>, Has<KnockedDown>, Has<Dormant>),
+            &mut WalkerBody,
         ),
         Without<Dead>,
     >,
@@ -353,15 +359,14 @@ fn decide(
     let window = sight_window(percept.as_deref(), perception.as_deref());
     let keys = table.as_deref().map(|t| (t.0.find(HELLO), t.0.find(PARALYZE)));
     let mut reach: ReachCounts = (0, 0, 0, 0, 0, 0);
-    for ((actor, mover, mut greeting, sheet, awareness, reaction, knocked_down, dormant), (slot, held, aligning)) in &mut actors {
+    for ((actor, mover, mut greeting, sheet, awareness, knocked_down, dormant), mut body) in &mut actors {
         let greeting = &mut *greeting;
-        greeting.busy = aligning
-            || slot.is_some_and(WalkerSlotUse::has_body)
-            || held.is_some_and(|u| u.use_id.as_str().rsplit_once('.').is_none_or(|(_, name)| name != CARRY_USE));
+        greeting.busy = !body.lends(Channels::POSE);
         greeting.pending = None;
         greeting.hello = HelloAsk::None;
         let Some(p) = player.as_ref().filter(|_| !dormant || knocked_down) else {
             greeting.action = GreetAction::default();
+            body.set(Part::Greeting, greeting.ask());
             continue;
         };
         let read = table.as_deref().zip(sheet).map(|(t, s)| s.view(&t.0));
@@ -379,7 +384,7 @@ fn decide(
             heading: heading_of_yaw(mover.loco.motion.yaw),
             in_combat: matches!(serving, Some(DirectiveKind::Fight(_))),
             swimming: matches!(mover.loco.mode, MoverMode::Swim { .. }),
-            package_allows: !reaction.is_some_and(Reaction::owns)
+            package_allows: !body.aborts(Part::Greeting)
                 && matches!(serving, None | Some(DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } | DirectiveKind::GoTo(_))),
             player_dead: p.dead,
             paralyzed: stat(paralyze_idx) > 0.0,
@@ -410,6 +415,7 @@ fn decide(
             greeting.greet = trial;
             greeting.act(action);
         }
+        body.set(Part::Greeting, greeting.ask());
     }
     if !turn_only && player.is_some() {
         reach_log.offer(reach, time.elapsed_secs_f64());
@@ -422,15 +428,16 @@ fn decide(
 fn apply(
     settings: Res<GreetSettings>,
     mut log: Local<GreetLog>,
-    mut actors: Query<(&Mover, &mut Greeting)>,
+    mut actors: Query<(&Mover, &mut Greeting, &mut WalkerBody)>,
     mut animators: Query<&mut Animator>,
 ) {
-    for (mover, mut greeting) in &mut actors {
+    for (mover, mut greeting, mut body) in &mut actors {
         let greeting = &mut *greeting;
         if let Some(mut input) = greeting.pending.take() {
             input.can_say_hello = greeting.hello == HelloAsk::Said;
             let action = greeting_step(&mut greeting.greet, &input, &settings.gmst);
             greeting.act(action);
+            body.set(Part::Greeting, greeting.ask());
             if greeting.action.say_hello {
                 greeting.stats.greeted += 1;
                 log.greeted += 1;

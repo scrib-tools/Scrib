@@ -33,6 +33,7 @@ use sf_ai::errand::{Errand, ErrandGoal, ErrandInput, ErrandResult, ErrandStage, 
 use sf_ai_bevy::{AiErrandSettings, AiLogicalBody};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::{WorldPos, WorldTransform};
+use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{InteractParams, Spot, SpotAnchor, SpotBlockers, SpotQuery, TagFilter, TagId, UserKey, pick_spot};
 use sf_interaction_bevy::{
     ActiveUse, CARRY_USE, HeldProp, InteractionClaims, InteractionData, InteractionIndex, InteractionSettings, InterruptCause, InterruptUse, ObjectUseData,
@@ -45,9 +46,9 @@ use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
 use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
-use crate::directive_drive::DirectiveDrive;
 use crate::held_host::{RestArms, held_prop};
 use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, walk_stand, walker_limits};
+use crate::performer::{Part, WalkerBody, displace};
 use crate::reaction::{Phase, Reaction};
 use crate::slot_use::npc_tags;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -139,24 +140,21 @@ impl WalkerErrand {
     }
 }
 
-/// What keeps a walker from a new errand: one under way, something held, an activity.
-type StartState = (Option<&'static WalkerErrand>, Option<&'static Holder>, Has<crate::activity::WalkerActivity>);
-
 /// Asks in: one errand per walker, none while it holds anything or runs an activity (module docs, "Ask").
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn start_errands(
     mut commands: Commands,
     mut asks: MessageReader<StartErrand>,
-    walkers: Query<StartState, With<Walker>>,
+    mut walkers: Query<&mut WalkerBody, With<Walker>>,
     mut done: MessageWriter<ErrandDone>,
 ) {
     for ask in asks.read() {
-        let busy = walkers.get(ask.holder).map(|(e, h, activity)| activity || e.is_some() || h.is_some_and(|h| h.carrier.held().is_some()));
-        if busy != Ok(false) {
+        let Some(mut body) = walkers.get_mut(ask.holder).ok().filter(|b| b.lends(Channels::HANDS)) else {
             warn!("errand: {:?} is no walker, runs an errand or an activity, or holds something (one at a time)", ask.holder);
             done.write(ErrandDone { holder: ask.holder, prop: ask.prop, result: ErrandResult::Blocked });
             continue;
-        }
+        };
+        body.set(Part::Errand, Some(errand_ask(false)));
         let (to, place) = match &ask.to {
             ErrandTarget::Place { at, placement, spot } => (ErrandTo::Place, Some((*at, *placement, spot.clone()))),
             ErrandTarget::Give(r) => (ErrandTo::Give(*r), None),
@@ -341,8 +339,13 @@ pub(crate) fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, spac
     nav.follower.speed = speed;
 }
 
+/// An errand keeps the hands for its whole length, and has the pose while it `drives` the body.
+fn errand_ask(drives: bool) -> Ask {
+    displace(Channels::HANDS.and(Channels::POSE.when(drives)), Channels::HANDS)
+}
+
 type ErrandBody<'a> = (
-    (Entity, &'a ActorSpace, &'a Mover, &'a mut WalkerErrand, &'a mut DirectiveDrive),
+    (Entity, &'a ActorSpace, &'a Mover, &'a mut WalkerErrand, &'a mut WalkerBody),
     (Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a Reaction>, Option<&'a HoldRefused>, Option<&'a HeldProp>),
     (Option<&'a sf_ai_bevy::AiActor>, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActiveUse>),
 );
@@ -365,10 +368,10 @@ pub(crate) fn drive_errands(
     let now_s = game_s(clock.as_deref());
     let s = settings.map_or_else(AiErrandSettings::default, |s| *s);
     let within = world.interact.as_deref().map_or_else(InteractParams::default, |i| i.0).use_stand_within_m;
-    for ((entity, space, mover, mut e, mut drive), (mut nav, mut walker, reaction, refused, held), (actor, logical, dormant, active)) in &mut actors {
+    for ((entity, space, mover, mut e, mut body), (mut nav, mut walker, reaction, refused, held), (actor, logical, dormant, active)) in &mut actors {
         if logical {
             commands.entity(entity).remove::<WalkerErrand>();
-            drive.errand_owns = false;
+            body.set(Part::Errand, None);
             continue;
         }
         if dormant {
@@ -379,7 +382,7 @@ pub(crate) fn drive_errands(
         let prop = world.prop_pose(e.prop);
         let state = world.prop_state(entity, prop.map(|(b, _)| b));
         let phase = reaction.map_or(Phase::Routine, Reaction::phase);
-        let paused = reaction.is_some_and(Reaction::owns);
+        let paused = body.aborts(Part::Errand);
         if paused {
             // The reaction walks the actor: a resumed walk sets its goal again, from where it then is.
             e.walk = None;
@@ -406,7 +409,7 @@ pub(crate) fn drive_errands(
             {
                 clear_corridor_goal(n, queries.as_deref_mut());
             }
-            drive.errand_owns = true;
+            body.set(Part::Errand, Some(errand_ask(true)));
             continue;
         }
         // Walk targets: the stand pose of the use that follows (the pick-up, the put-down) when the body has one,
@@ -503,12 +506,12 @@ pub(crate) fn drive_errands(
             // A hand-over that did not take is asked again once the recipient is ready again.
             e.released = false;
         }
-        drive.errand_owns = owns;
+        body.set(Part::Errand, Some(errand_ask(owns)));
         if let ErrandStage::Done(result) = e.run.stage() {
             info!("errand: {entity:?} {:?} -> {result:?}", e.prop);
             done.write(ErrandDone { holder: entity, prop: e.prop, result });
             commands.entity(entity).remove::<WalkerErrand>();
-            drive.errand_owns = false;
+            body.set(Part::Errand, None);
             if let Some(n) = nav.as_deref_mut() {
                 clear_corridor_goal(n, queries.as_deref_mut());
                 n.follower.speed = walk_speed;

@@ -229,12 +229,12 @@ fn walk_and_stand(
     time: Res<Time>,
     spawns: Res<StepSpawns>,
     characters: Option<Res<Characters>>,
-    mut actors: Query<(&Mover, &mut MoveIntent, &mut StepScript, Option<&mw_walkers_bevy::reaction::Reaction>)>,
+    mut actors: Query<(&Mover, &mut MoveIntent, &mut StepScript, Option<&mw_walkers_bevy::performer::WalkerBody>)>,
 ) {
     let dt = time.delta_secs();
     let turn = turn(characters.as_deref());
-    for (mover, mut intent, mut script, reaction) in &mut actors {
-        if reaction.is_some_and(mw_walkers_bevy::reaction::Reaction::owns) {
+    for (mover, mut intent, mut script, body) in &mut actors {
+        if body.is_some_and(mw_walkers_bevy::performer::WalkerBody::aborted) {
             continue;
         }
         let script = &mut *script;

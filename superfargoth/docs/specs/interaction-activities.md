@@ -72,12 +72,40 @@ define(kind: "sf.interact.activity", id: "table.drink", value: (
 - **Undo is a stack, not a script.** A use with `on_leave` pushes that use when it ran. Leaving an `in` runs the undos pushed inside it,
   newest first, then the exit, then the undo of the way in. Scoot-out, stand, push-in follow without being written.
 
-### One owner of the body
+### The performer: one owner of the body
 
-While an activity runs, one component (`Occupied { body, hands, gaze }`) says what it holds. Greeting, head tracking, the wander
-and the corridor read it; no system asks "is this a chair use?". It replaces the special cases of the tankard work
-(`greeting.rs` `busy`, `head_track.rs` `use_gaze`, `walkers.rs` `round_intent`). A wait or a carry leaves the gaze free, so a drinker still
-looks at who speaks to them.
+**As built 2026-12-07 (row L1 of [animated life](../../../docs/research/ai-animated-life-2026-12-07.md), ACT3 widened).** A body has five
+channels: `pose` (root and legs), `hand_l`, `hand_r`, `mouth`, `gaze`. Whatever moves an NPC asks its one performer
+(`sf_interaction::performer`; component `WalkerBody`, `mw_walkers_bevy/src/performer.rs`). An ask has:
+
+- **needs**: the channels it moves. The highest part that needs a channel has it.
+- **keeps**: what nobody may borrow meanwhile, whether or not it moves it itself. A hand on a cup keeps the pose still under it.
+- **a strength**: how it takes them from what runs below.
+
+| Strength | Who asks so | What runs below does |
+|---|---|---|
+| Borrow | a greeting (mouth and gaze; the pose to stop and turn) | gets nothing that is kept; a walk with a goal of its own (`GoTo`, the lamp round, an activity's approach) stops and starts again after, the rest goes on |
+| Displace | a directive's walk, an activity, a slot use, an errand, the hands | unwinds by its own way out (its directive tells it) |
+| Abort | a perception reaction, a fight's approach | leaves at once: urgent exit, no undo, the held prop's `on_interrupt` |
+
+The parts in order, lowest first: errand, hands, slot use, lamp walk, directive's walk, activity, greeting, reaction. A part never
+names another: it reads how its pose is taken (`taken`), whether a channel can be borrowed (`lends`), whether what runs below still needs
+one (`below`). The wander has no part: it runs while nobody has the pose. So has the head's tracking of people and glances: it
+runs unless the hands have the gaze.
+
+| Part | Needs | Keeps |
+|---|---|---|
+| slot use | pose, from the walk to the slot on | pose, once the slot has the body (lead-in to exit) |
+| hands: a use | its hand or hands; gaze | the same hands, the pose; the gaze too when the prop is in the hand (the clip looks at it) |
+| hands: a plain carry | - | the hand |
+| errand | hands; pose while it walks or works | hands |
+| activity | pose, hands | hands |
+| greeting | mouth, gaze while in progress; pose while it holds still | - |
+| reaction | pose, hands, mouth | - |
+
+**Where the code differs from the design.** Every reaction aborts, also a curious look (as before this row). A use's hands come from its
+record (`hands`), not from the clip's moved chains, and no use claims `mouth` yet: nothing drives lips against a clip today.
+The stay is still inside the activity (L2).
 
 ### Ending
 
@@ -88,7 +116,7 @@ looks at who speaks to them.
 | A role is lost (the cup taken, the chair broken) | what was done with it is forgotten, the rest unwinds as a normal end |
 | A step takes longer than `interact.activity.step_timeout_s` | without progress: logged with the step, then as pre-empted (the host is stuck, so nothing it would undo is trusted) |
 
-Every row ends with no claim, no held prop and no `Occupied`. That is the runner's one invariant, tested for an end at every step.
+Every row ends with no claim, no held prop and no channel of the body. That is the runner's one invariant, tested for an end at every step.
 
 ## Seated uses
 
@@ -139,7 +167,7 @@ into the performer (L1), the `repeat` / `wait` model replaced by goals (L2), ACT
 |---|---|---|
 | ACT1 | **done 2026-12-07** (`sf_interaction/src/activity.rs`). The record, its validation and the runner (Bevy-free): steps, undo stack, ends | exact: the drinker's order; an end at every step leaves nothing held or claimed |
 | ACT2 | **done 2026-12-07** (live: 2 full rounds, `is over: done`; owner: "everything is exactly as before"). Walker host under `Custom`; the standing tankard round and the chair are the record `tavern.drink_and_sit`; the lab's Rust round is deleted | `level-object-use` runs the record; **the real scene is run and its log read before anyone is asked to look** |
-| ACT3 | `Occupied` replaces the special cases | greeting, gaze and wander tests read it |
+| ACT3 | **done 2026-12-07** as the performer ("The performer" above): channels and strengths, the ownership flags and the greeting's and head's special cases gone | `tests_performer.rs`; the greeting, gaze, slot, errand, lamp and activity tests pass unchanged |
 | ACT4 | Chair scoot: live frame, measured slide, undo by what was done | headless on the real chair and table; then the live scene |
 | ACT5 | Seated take, drink, put back: variants, reach, hand claims, clips (raw takes to the owner before wiring) | live scene; owner check |
 | ACT6 | Generator: hands pinned to a prop between keys, loop mode, step key, `sources.ron` rows and marks written by the tool | the trial's three measured faults gone |

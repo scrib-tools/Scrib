@@ -46,6 +46,7 @@ use sf_ai_bevy::{AiActor, AiAmbient, AiDirectives, AiExecSettings, AiLogicalBody
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, GameInstant};
+use sf_interaction_bevy::sf_interaction::performer::Channels;
 use sf_interaction_bevy::sf_interaction::{UserKey, VERB_RELIGHT, VERB_SNUFF};
 use sf_interaction_bevy::{ActivateCommand, InteractionSettings, InteractionUser, Lights};
 use sf_nav::DEFAULT_EXTENT;
@@ -60,7 +61,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
-use crate::reaction::Reaction;
+use crate::performer::{Part, WalkerBody, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::slot_use::{npc_tags, priority_of};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
@@ -248,7 +249,7 @@ pub(crate) fn drive_lamp_uses(
     mut actors: Query<(
         (Entity, &AiActor, &ActorSpace, &Mover, &mut DirectiveDrive, Option<&mut AiPackageExtras>),
         (Option<&mut NavCorridor>, Option<&WalkerLampUse>, Option<&InteractionUser>, Option<&mut Walker>),
-        (Option<&Reaction>, Option<&crate::greeting::Greeting>, Has<AiLogicalBody>, Has<Dormant>),
+        (&mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>),
     )>,
 ) {
     let now = clock.map_or_else(GameTime::default, |c| GameTime::from(c.now));
@@ -260,27 +261,27 @@ pub(crate) fn drive_lamp_uses(
     let policy = Renewing::default();
     let mut events = Vec::new();
     let mut ran = Vec::new();
-    for ((entity, actor, space, mover, mut drive, mut extras), (mut nav, use_, user, mut walker), (reaction, greeting, logical, dormant)) in
+    for ((entity, actor, space, mover, mut drive, mut extras), (mut nav, use_, user, mut walker), (mut body, logical, dormant)) in
         &mut actors
     {
         let serving = if logical || dormant { None } else { store.get(actor.0).and_then(lamp_use) };
         let Some((id, lamp)) = serving else {
             if use_.is_some() {
                 commands.entity(entity).remove::<WalkerLampUse>();
-                if drive.lamp_owns
+                if use_.is_some_and(|u| u.goal.is_some())
                     && !logical
                     && let Some(n) = nav.as_deref_mut()
                 {
                     clear_corridor_goal(n, queries.as_deref_mut());
                 }
             }
-            drive.lamp_owns = false;
+            body.set(Part::Lamp, None);
             continue;
         };
         let mut walk = use_.copied().filter(|u| u.directive == id).unwrap_or(WalkerLampUse { directive: id, goal: None });
-        if drive.activity_owns || reaction.is_some_and(Reaction::owns) || greeting.is_some_and(crate::greeting::Greeting::holds) {
-            // They drive (or hold) the actor; the walk restarts from where they hand back.
-            drive.lamp_owns = false;
+        if body.taken(Part::Lamp).is_some() {
+            // Something above has the body; the walk restarts from where it hands back.
+            body.set(Part::Lamp, None);
             walk.goal = None;
             if use_ != Some(&walk) {
                 commands.entity(entity).insert(walk);
@@ -313,7 +314,7 @@ pub(crate) fn drive_lamp_uses(
             },
         };
         if let Step::Walking = step {
-            drive.lamp_owns = true;
+            body.set(Part::Lamp, Some(displace(Channels::POSE, Channels::NONE)));
             if let Some(w) = walker.as_deref_mut() {
                 // The paused wander's held stand must not overwrite this walk.
                 w.release_held_intent();
@@ -345,7 +346,7 @@ pub(crate) fn drive_lamp_uses(
         if use_.is_some() {
             commands.entity(entity).remove::<WalkerLampUse>();
         }
-        drive.lamp_owns = false;
+        body.set(Part::Lamp, None);
         let Some(stack) = store.get_mut(actor.0) else { continue };
         ran.push((actor.0, Served::of(stack)));
         stack.finish(id, now, &policy, &mut events);

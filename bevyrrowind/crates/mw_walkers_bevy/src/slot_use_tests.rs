@@ -264,7 +264,7 @@ fn two_npcs_take_the_two_chairs_hold_the_loop_and_release_at_until() {
         assert_eq!(using(&app, e), Some(s));
         assert!(off_frame(&app, e, s) <= 0.05, "{} m off the slot frame", off_frame(&app, e, s));
         assert!(loop_plays(&app, e), "the seated loop is not playing");
-        assert!(app.world().get::<DirectiveDrive>(e).unwrap().owns(), "the wander is not paused while seated");
+        assert!(app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the wander is not paused while seated");
         assert!(!asleep(&app, e), "a chair's user fell asleep");
     }
     assert!(held(&app, 1) && held(&app, 2));
@@ -279,7 +279,7 @@ fn two_npcs_take_the_two_chairs_hold_the_loop_and_release_at_until() {
         assert!(!held(&app, key), "a claim is left behind");
         assert!(off_frame(&app, e, s) > 0.3, "still on the chair");
         assert!(!loop_plays(&app, e), "the loop still plays");
-        assert!(!app.world().get::<DirectiveDrive>(e).unwrap().owns());
+        assert!(!app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved());
     }
     let claims = &app.world().resource::<InteractionClaims>().0;
     assert!(claims.claim_on(a).is_none() && claims.claim_on(b).is_none());
@@ -312,7 +312,7 @@ fn a_demotion_mid_use_leaves_no_claim() {
     assert_eq!(phase(&app, e), None, "a tier-0 body keeps its use");
     assert!(!held(&app, 1), "the demoted NPC still holds its chair");
     assert!(app.world().resource::<InteractionClaims>().0.claim_on(slot(1)).is_none());
-    assert!(!app.world().get::<DirectiveDrive>(e).unwrap().owns());
+    assert!(!app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved());
 }
 
 /// `key`'s directives (id and spec, top first) and the one it serves.
