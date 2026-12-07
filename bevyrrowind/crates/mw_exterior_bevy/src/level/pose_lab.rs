@@ -12,15 +12,23 @@
 //! The wall lean spot is the base mod's unbound `mw/lean_wall` def on a level object's `interact` hook
 //! ([`crate::level::points`]): the NPC uses it; the player cannot focus it (no body), so the player's lean is the bar
 //! counter's.
+//!
+//! The log (and the kit's toast) names each use by piece: `pose lab: NPC sits on the stool` / `NPC left the stool`
+//! for the NPC, and for the player `pose lab: player Sit on the chair: entered (baked enter clip)`, `... left`, or
+//! `... dropped: <reason>` (from the seat shell's `SeatReport`s), so the owner's timeline (`owner_watch.mjs`) shows
+//! every use and every refusal.
 
 use bevy::prelude::*;
 use mw_ai::MorrowindPolicy;
+use mw_interaction_bevy::input::{PLAYER_USER, verb_prompt};
 use mw_walkers_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::{ActorSpace, Walker};
 use sf_ai::slot_use::SlotPhase;
 use sf_ai::{ActorKey, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec, GameTime, SlotWant};
 use sf_ai_bevy::{AiActor, AiDirectives, AiLogical};
 use sf_coords::WorldPos;
+use sf_interaction_bevy::sf_interaction::Side;
+use sf_interaction_bevy::{InteractionDefs, InteractionIndex, SeatClipSets, SeatReport, SeatStep};
 use sf_level::Level;
 use sf_scenekit_bevy::{KitAppExt, KitToast};
 use sf_sky_bevy::GameClock;
@@ -57,8 +65,12 @@ pub struct PoseLab {
     pub stop: Option<usize>,
     /// The lab's `UseNear`.
     directive: Option<DirectiveId>,
-    /// Whether the NPC's use of the stop had started (for the toast at its end).
-    using: bool,
+    /// The stop whose use the NPC's body runs (for the toast at its end): the stop it was sent to when the use
+    /// started, kept when `next` sends it on before it got up (2026-12-07 sitting: the bench was announced while the NPC was
+    /// still getting up from the stool).
+    using: Option<usize>,
+    /// The side the player's last offered seat use enters from (its enter clip's side).
+    player_side: Option<Side>,
 }
 
 /// Each stop's piece position in `level` ([`STOPS`] order; `None` for a name the level lacks).
@@ -75,7 +87,9 @@ pub fn places(level: &Level) -> Vec<Option<Vec3>> {
 
 /// Adds the lab's actions and toasts to a run of `level`.
 pub fn add(app: &mut App, level: &Level) {
-    app.insert_resource(PoseLab { places: places(level), ..PoseLab::default() }).add_systems(Update, watch);
+    app.add_message::<SeatReport>()
+        .insert_resource(PoseLab { places: places(level), ..PoseLab::default() })
+        .add_systems(Update, (watch, player_uses));
     app.kit_action("next", |world, _| next(world));
     app.kit_action("stand", |world, _| stand(world));
 }
@@ -106,7 +120,6 @@ fn next(world: &mut World) -> String {
     let mut lab = world.resource_mut::<PoseLab>();
     lab.stop = Some(stop);
     lab.directive = Some(id);
-    lab.using = false;
     format!("NPC goes to the {name} ({words})")
 }
 
@@ -145,24 +158,116 @@ fn push(world: &mut World, key: ActorKey, kind: DirectiveKind) -> Option<Directi
     Some(id)
 }
 
+/// The toast for the NPC's use starting or ending: `using` is the stop whose use runs, `stop` the stop the NPC was
+/// last sent to, `now` whether its body uses a slot this frame. A use that starts belongs to `stop`; one that ends
+/// names the stop it started at, whatever `next` changed since.
+fn npc_change(using: &mut Option<usize>, stop: Option<usize>, now: bool) -> Option<String> {
+    match (*using, now) {
+        (None, true) => {
+            let s = stop?;
+            *using = Some(s);
+            Some(format!("NPC {}", STOPS[s].2))
+        }
+        (Some(s), false) => {
+            *using = None;
+            Some(format!("NPC left the {}", STOPS[s].0))
+        }
+        _ => None,
+    }
+}
+
 /// The NPC's use of its stop starting and ending shows on the kit's toast.
 fn watch(world: &mut World) {
     let Some((npc, _)) = lab_npc(world) else { return };
-    let using = matches!(world.get::<WalkerSlotUse>(npc).map(WalkerSlotUse::phase), Some(SlotPhase::Using(_)));
-    let (was, stop) = {
-        let lab = world.resource::<PoseLab>();
-        (lab.using, lab.stop)
+    let now = matches!(world.get::<WalkerSlotUse>(npc).map(WalkerSlotUse::phase), Some(SlotPhase::Using(_)));
+    let text = {
+        let mut lab = world.resource_mut::<PoseLab>();
+        let stop = lab.stop;
+        npc_change(&mut lab.using, stop, now)
     };
-    if using == was {
-        return;
+    if let Some(text) = text {
+        toast(world, text);
     }
-    world.resource_mut::<PoseLab>().using = using;
-    let Some((name, _, words)) = stop.map(|s| STOPS[s]) else { return };
-    let text = if using { format!("NPC {words}") } else { format!("NPC left the {name}") };
+}
+
+fn toast(world: &mut World, text: String) {
     info!("pose lab: {text}");
     let now = world.resource::<Time<Real>>().elapsed_secs();
     if let Some(mut toast) = world.get_resource_mut::<KitToast>() {
         toast.show(text, now);
+    }
+}
+
+/// The lab piece whose place is nearest `at` on the floor, within [`STOP_RADIUS_M`].
+fn piece_at(places: &[Option<Vec3>], at: Vec3) -> Option<&'static str> {
+    places
+        .iter()
+        .zip(STOPS)
+        .filter_map(|(p, (name, ..))| p.map(|p| ((p - at).with_y(0.0).length(), name)))
+        .filter(|(d, _)| *d <= STOP_RADIUS_M)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, name)| name)
+}
+
+/// A slot's band in whole centimetres, as the seat rules pick a clip chain (`resolve_chain`).
+fn band_cm(band: f32) -> u16 {
+    let cm = (band * 100.0).round();
+    if cm.is_nan() || cm <= 0.0 {
+        0
+    } else {
+        // tunables: const (units: a band in cm, clamped to the key's range)
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to u16 above")]
+        let cm = cm.min(f32::from(u16::MAX)) as u16;
+        cm
+    }
+}
+
+/// The player's log line for one seat step on `piece` with `verb` (`how`: the enter's clip path); `None` for the
+/// steps that are no use starting, ending or being refused.
+fn player_line(step: &SeatStep, verb: &str, piece: &str, how: &str) -> Option<String> {
+    let what = format!("player {verb} on the {piece}");
+    let reason = match step {
+        SeatStep::Entered => return Some(format!("{what}: entered ({how})")),
+        SeatStep::Exited => return Some(format!("{what}: left")),
+        SeatStep::ClaimRefused(r) => format!("claim refused ({r:?})"),
+        SeatStep::NoEntrance => "no free entrance".to_owned(),
+        SeatStep::Lost(l) => format!("lost ({l:?})"),
+        SeatStep::UserGone => "user gone".to_owned(),
+        SeatStep::Busy(p) => format!("already in a use ({p:?})"),
+        SeatStep::EnterRefused(r) => format!("the action layer refused the enter ({r:?})"),
+        _ => return None,
+    };
+    Some(format!("{what}: dropped: {reason}"))
+}
+
+/// The player's pose uses on the lab's pieces: one line (and toast) when one starts, ends or is refused.
+#[allow(clippy::needless_pass_by_value, reason = "system parameters")]
+fn player_uses(
+    mut reports: MessageReader<SeatReport>,
+    mut lab: ResMut<PoseLab>,
+    (index, defs, sets): (Option<Res<InteractionIndex>>, Option<Res<InteractionDefs>>, Option<Res<SeatClipSets>>),
+    time: Res<Time<Real>>,
+    mut toast: Option<ResMut<KitToast>>,
+) {
+    for r in reports.read().filter(|r| r.user == PLAYER_USER) {
+        if let SeatStep::Offered { entry, .. } = r.step {
+            lab.player_side = entry;
+        }
+        let at = index.as_deref().and_then(|i| i.0.get(r.slot)).map(|s| s.world.translation);
+        let piece = at.and_then(|a| piece_at(&lab.places, a)).unwrap_or("piece");
+        let slot = defs.as_deref().and_then(|d| d.get(r.slot.placement)).and_then(|d| d.slots.get(usize::from(r.slot.slot)));
+        let verb = slot.and_then(|s| verb_prompt(s.verb.verb)).unwrap_or("use");
+        let set = slot.zip(sets.as_deref()).and_then(|(s, sets)| sets.resolve_chain(&s.clips.0, band_cm(s.band)));
+        let how = match set {
+            None => "no clip set: procedural pose",
+            Some(s) if s.enter(lab.player_side.unwrap_or(Side::Front)).is_some() => "baked enter clip",
+            Some(_) => "procedural ease-in, baked loop",
+        };
+        let Some(text) = player_line(&r.step, verb, piece, how) else { continue };
+        info!("pose lab: {text}");
+        if let Some(t) = toast.as_deref_mut() {
+            t.show(text, time.elapsed_secs());
+        }
     }
 }
 
