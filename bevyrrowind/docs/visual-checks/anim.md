@@ -245,3 +245,8 @@ Still as before: they start on their mark (no walk-in yet). Questions: (1) Do 25
 leaning or sitting does (a little movement, no jitter)? yes/no, or name the one that still jitters. (2) Any pop when
 the hold starts or when they stand up? (name it, or no) (3) Do the bar user's forearms stay on the counter (not in it)?
 yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on their boxes from the real bake). **Owner 2026-12-03 re-check 2: PASS.** (1) yes, they hold still. (2) no pop. (3) not answered. Still no walk-in (needs the walk stop clips, BG-200).
+
+### ANIM-21: raw turns, starts, stops and pivot (`clip-preview --browse "<repo>/animation packs/generated/pivots1"`)
+- Kind: raw takes, 3 per move, before any wiring; the viewer locks no feet.
+- **Owner 2026-12-07: 18 keep, 1 maybe, 5 reject** (`verdicts.toml` in the pack folder). Keep: turn.left.180 00 02, turn.left.90 00 01 02, turn.right.180 01 02, turn.right.90 00 02, walk.pivot.180 00 01, walk.start 00 01, walk.stop.left 00 02, walk.stop.right 00 01 02. Maybe: turn.left.180 01. Reject: turn.right.180 00, turn.right.90 01, walk.pivot.180 02, walk.start 02, walk.stop.left 01.
+- Take 02 of every turn is a keep that the cook still refuses (feet lift only 1-5 cm, BG-252 on wt/pivots). Next: wired on NPCs, then looked at in the game.
