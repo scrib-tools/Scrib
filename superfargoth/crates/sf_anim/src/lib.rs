@@ -47,6 +47,7 @@ mod socket;
 mod source;
 pub mod spring;
 pub mod steps;
+mod symmetric;
 pub mod tint;
 mod warp;
 
@@ -86,6 +87,7 @@ pub use rig::{
     Chain, FootSpec, Girdle, LegKind, Limb, LimbDesc, LimbHint, LimbKind, Measures, NeckHead, PoleHint, ProfileParts, RIG_PROFILE_FORMAT, RigError,
     RigHints, RigProfile, RigTemplate, Side, detect_profile,
 };
+pub use symmetric::{Symmetric, SymmetricError, symmetric_frame_clip};
 pub use skeleton::{
     JointMask, LodRules, NO_PARENT, SKELETON_FORMAT, Skeleton, SkeletonError, SkeletonId, SkeletonRules, SourceJoint, guess_tag, tag,
 };
@@ -169,6 +171,8 @@ mod pelvis_fit_tests;
 mod pose_seq_tests;
 #[cfg(test)]
 mod rig_tests;
+#[cfg(test)]
+mod symmetric_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

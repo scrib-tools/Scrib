@@ -225,6 +225,16 @@ fn source_cook(path: &std::path::Path, rules: &ClipRules) -> (Skeleton, RigMap, 
     (skeleton, map, clip)
 }
 
+/// A cooked cycle over its loop, in its root frame (what `Match` draws on a capsule moving along +Z), degrees:
+/// (pelvis facing, chest facing, direction the body moves over its stance foot).
+pub(crate) fn loop_facing(target: &HumanoidTarget, clip: &Clip) -> (f32, f32, f32) {
+    let body = Body::new(&target.skeleton, &target.map);
+    let (start, end) = clip.loop_range.unwrap_or((0.0, clip.duration));
+    let frames: Vec<Vec<Vec3>> = times(start, end, clip.rate).iter().map(|&t| sample(&target.skeleton, clip, t)).collect();
+    let mean = |f: &dyn Fn(&[Vec3]) -> f32| circ(&frames.iter().map(|p| f(p)).collect::<Vec<_>>()).0;
+    (mean(&|p| body.pelvis(p)), mean(&|p| body.chest(p)), yaw(stance_sweep(&body, &frames)))
+}
+
 #[test]
 #[ignore = "measurement: gait cycle heading against travel (WALK-1 diagonal walk)"]
 fn measure_gait_heading() {

@@ -19,6 +19,7 @@ mod creature_root_motion_real_install;
 mod foot_lock_survey;
 mod gait_diagnosis;
 mod gait_heading;
+mod gait_takes;
 mod generated_arms;
 mod generated_pose;
 mod generated_real_install;

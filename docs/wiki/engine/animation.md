@@ -150,14 +150,23 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   every still foot as planted and the pin bends its legs away from its neighbours (the bed loop, 30 deg at the knee).
 - **Cook foot lock** (BG-193, `sf_anim/src/foot_lock.rs`, rule `ClipRules::foot_lock`, tunables `anim.cook.foot_lock.*`):
   in `anim.retarget` after the pelvis fit, before the mirror. Gaussian jitter smoothing (ends exact on one-shots), contact
-  runs per foot by height over its floor (Schmitt 3/5 cm, runs >= 0.1 s, loops wrap), each run locked in the ground
+  runs per foot by height over its floor (Schmitt 3/5 cm, runs >= 0.1 s, loops wrap) without the swings at their edges
+  (BG-200: frames where the foot overtakes the body at >= 1 m/s, then brakes to slow; a slide keeps its speed, so it stays
+  in the run and is rejected; a still body's clips are unchanged), each run locked in the ground
   plane (first frame's spot, last's, else the mean; a one-shot foot that never lifts slides first->last spot), smoothstep
   fade over 0.17 s, two-bone leg IK. Verdict `FootLockStats::rejection`: end gap > 2 cm, correction > 12 cm or IK miss
-  > 1 cm fails the product with `sf_anim::steps::REJECTED`; the graph compile treats a reference whose product fails
+  > 1 cm, or a travelling loop with a foot that never plants, fails the product with `sf_anim::steps::REJECTED`; the graph compile treats a reference whose product fails
   as missing (`sf_anim_graph` `StepSource::available` -> `sf_bake` `RunCx::product_builds`, a failure is a traced
   input), so the slot plays its next candidate or fallback, and the bake prints `rejected:` lines (not failures). On
   for the `generated` source (`Source::foot_lock`), off for `contacts: false` and `foot_lock: false` slots (loco
-  cycles). Survey: `mw_bake/tests/it/foot_lock_survey.rs`.
+  cycles); a slot's `foot_lock_rule` replaces its source's values. `max_drop_m` (off by default) lets the body sink
+  smoothly where a locked foot is out of the leg's reach (a gait's leg is nearly straight at both ends of a stance).
+  Survey: `mw_bake/tests/it/foot_lock_survey.rs` (prints the height-only rule beside the shipped one).
+- **Symmetric gait loops** (BG-38, `sf_anim/src/symmetric.rs`, rule `ClipRules::symmetric`, slot `symmetric: true`): in
+  `anim.retarget` before the foot lock, each frame of a one-stride loop becomes the half-way pose between the take and
+  its mirror image half a loop later, the root track rebuilt the same way: pelvis and chest face the travel, no lateral
+  drift, no turn per loop. Kimodo's runs turn the chest to the right in most takes, which heading keys (pelvis only)
+  can't fix. A clip that doesn't loop fails. Takes are compared with `mw_bake` it `gait_takes::` (`GAIT_TAKES=<batch>`).
 - **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
   Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,

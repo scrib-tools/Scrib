@@ -279,6 +279,13 @@ pub struct ClipRules {
     /// change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foot_lock: Option<crate::FootLock>,
+    /// Make a one-stride gait loop's left and right steps the same, so it
+    /// faces where it travels (`symmetric.rs`). Applied on the target rig
+    /// after the pelvis fit, before the foot lock
+    /// ([`crate::Retargeter::clip_post`]); [`cook_clip_report`] ignores it.
+    /// Absent: the clip cooks as before and the bake key doesn't change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symmetric: Option<crate::Symmetric>,
 }
 
 impl ClipRules {
@@ -316,6 +323,11 @@ pub struct FrameClip {
 }
 
 impl FrameClip {
+    /// Whether the clip loops over its whole length (its last frame repeats the first).
+    pub(crate) fn loops_whole(&self) -> bool {
+        self.loop_range.is_some_and(|(a, b)| a.abs() <= 1e-4 && (b - self.duration).abs() <= 1e-3)
+    }
+
     /// Decodes a cooked clip back into frames (for retargeting).
     pub fn from_clip(clip: &Clip) -> Self {
         let j = clip.joint_count();

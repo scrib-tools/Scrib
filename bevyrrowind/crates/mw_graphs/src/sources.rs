@@ -253,12 +253,17 @@ pub struct Slot {
     /// would bend its legs away from the pieces it joins.
     #[serde(default = "yes")]
     pub contacts: bool,
-    /// Take its source's [`Source::foot_lock`] (default on). Off for travelling
-    /// locomotion loops: a generated walk's swing foot stays inside the plant
-    /// band, so a height-only contact test locks the swing too (BG-193 survey);
-    /// their runtime foot lock and stride warp hold the feet.
+    /// Take its source's [`Source::foot_lock`] (default on).
     #[serde(default = "yes")]
     pub foot_lock: bool,
+    /// This slot's foot lock instead of its source's (unset fields are the tunables' values): a fast gait's loop
+    /// takes less smoothing than a standing action (a run's knee lift lasts as long as the Gaussian).
+    #[serde(default)]
+    pub foot_lock_rule: Option<FootLock>,
+    /// A straight gait's loop of one stride: both steps the same, so the body
+    /// faces its travel (`ClipRules::symmetric`, BG-38).
+    #[serde(default)]
+    pub symmetric: bool,
     /// Marks added to every candidate's own events (`ClipRules::events`), in the source clip's seconds: a generated
     /// take carries none, so a use clip's `attach`, `contact.<hand>`, `release` and windows (`tilt`, `sweep`) are
     /// authored here (superfargoth interaction-object-use.md "Model": clips carry timing as events).
@@ -297,6 +302,7 @@ impl Slot {
             loop_cut: self.loop_cut.clone(),
             pelvis_fit: self.pelvis_fit.clone(),
             mirror: candidate.mirror,
+            symmetric: self.symmetric.then(sf_anim::Symmetric::default),
             contacts: ContactRules { enabled: self.contacts, ..ContactRules::default() },
             events: self.events.clone(),
             ..ClipRules::default()
@@ -372,12 +378,12 @@ impl SourcesManifest {
     }
 
     /// The cook rules of a slot's candidate: [`Slot::rules`] and its
-    /// source's [`Source::foot_lock`] (off for `contacts: false` slots, slots
+    /// source's [`Source::foot_lock`], or the slot's own [`Slot::foot_lock_rule`] (off for `contacts: false` slots, slots
     /// with `foot_lock: false` and native sources). An unknown source gives the slot's rules alone.
     pub fn candidate_rules(&self, slot: &Slot, candidate: &Candidate) -> ClipRules {
         let mut rules = slot.rules(candidate);
         if let Some(source) = self.sources.get(&candidate.source).filter(|s| s.rig == SourceRig::Humanoid && slot.contacts && slot.foot_lock) {
-            rules.foot_lock.clone_from(&source.foot_lock);
+            rules.foot_lock = source.foot_lock.as_ref().map(|lock| slot.foot_lock_rule.as_ref().unwrap_or(lock).clone());
         }
         rules
     }

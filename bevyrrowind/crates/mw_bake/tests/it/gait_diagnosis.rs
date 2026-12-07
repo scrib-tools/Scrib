@@ -99,7 +99,7 @@ fn aff(a: mw_nif::glam::Affine3A) -> Affine3A {
 type SkinVert = (Vec3, Vec3, Vec<(usize, Affine3A, f32)>);
 
 /// The skinned Morrowind chest mesh (`generated_arms.rs`'s `Torso`).
-struct Torso {
+pub(crate) struct Torso {
     verts: Vec<SkinVert>,
 }
 
@@ -163,7 +163,7 @@ fn torso_mesh(vfs: &Vfs, skeleton: &Skeleton) -> Option<Torso> {
 }
 
 #[derive(Clone, Copy)]
-struct Arm {
+pub(crate) struct Arm {
     upper: usize,
     lower: usize,
     hand: usize,
@@ -172,7 +172,7 @@ struct Arm {
 }
 
 /// The measured joints of a humanoid rig.
-struct Body {
+pub(crate) struct Body {
     arms: [Arm; 2],
     hips: usize,
     chest: usize,
@@ -186,7 +186,7 @@ struct Body {
 
 /// Per frame.
 #[derive(Clone, Copy)]
-struct Frame {
+pub(crate) struct Frame {
     swing: [f32; 2],
     el_clear: [f32; 2],
     wr_clear: [f32; 2],
@@ -197,7 +197,7 @@ struct Frame {
 }
 
 impl Body {
-    fn new(skeleton: &Skeleton, map: &RigMap) -> Self {
+    pub(crate) fn new(skeleton: &Skeleton, map: &RigMap) -> Self {
         let j = |b: B| map.joint(b).and_then(|n| skeleton.find(n));
         let need = |b: B| j(b).unwrap_or_else(|| panic!("{b:?} unmapped"));
         let arm = |u, l, h, side| Arm { upper: need(u), lower: need(l), hand: need(h), side };
@@ -269,7 +269,7 @@ impl Body {
 }
 
 /// One stage's row.
-struct Row {
+pub(crate) struct Row {
     label: String,
     frames: Vec<Frame>,
     /// World joint positions per frame (for bob, skate, cadence).
@@ -369,11 +369,11 @@ impl Row {
     }
 }
 
-struct Lib {
+pub(crate) struct Lib {
     install: MorrowindInstall,
     vfs: Vfs,
     loco: PathBuf,
-    target: HumanoidTarget,
+    pub(crate) target: HumanoidTarget,
 }
 
 fn lib() -> Option<Lib> {
@@ -381,7 +381,7 @@ fn lib() -> Option<Lib> {
 }
 
 /// The library's `generated/<batch>` folder (`loco1`, `loco2`, ...) with the Morrowind target.
-fn lib_at(batch: &str) -> Option<Lib> {
+pub(crate) fn lib_at(batch: &str) -> Option<Lib> {
     let Ok((install, _)) = MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return None;
@@ -426,7 +426,7 @@ fn source_cook(path: &Path, rules: &ClipRules) -> (Skeleton, RigMap, Clip) {
 
 /// A cooked clip over its loop: model-space frames measured, world frames with the root track
 /// applied (identity when the root stays in the hips).
-fn clip_row(label: String, skeleton: &Skeleton, body: &Body, clip: &Clip, torso: Option<&Torso>) -> Row {
+pub(crate) fn clip_row(label: String, skeleton: &Skeleton, body: &Body, clip: &Clip, torso: Option<&Torso>) -> Row {
     let (start, end) = clip.loop_range.unwrap_or((0.0, clip.duration));
     let ts = times(start, end);
     let (mut frames, mut world) = (Vec::new(), Vec::new());
@@ -1003,20 +1003,20 @@ fn measure_an1b_blend_dip() {
 /// One stage's summary: per-arm swing (min, max) deg, bob cm, stance skate cm/s, steps in the
 /// cut loop, cadence steps/s, root speed m/s, loop s.
 #[derive(Clone, Copy)]
-struct An5bStats {
-    swing: [(f32, f32); 2],
-    bob: f32,
-    skate: f32,
-    steps: usize,
-    cad: f32,
-    speed: f32,
-    loop_s: f32,
+pub(crate) struct An5bStats {
+    pub(crate) swing: [(f32, f32); 2],
+    pub(crate) bob: f32,
+    pub(crate) skate: f32,
+    pub(crate) steps: usize,
+    pub(crate) cad: f32,
+    pub(crate) speed: f32,
+    pub(crate) loop_s: f32,
     /// The loop cut found a loop (else the whole take plays).
     cut: bool,
 }
 
 impl An5bStats {
-    fn of(row: &Row, body: &Body, speed: f32) -> Self {
+    pub(crate) fn of(row: &Row, body: &Body, speed: f32) -> Self {
         let fr = &row.frames;
         let sw = |i: usize| (min(fr.iter().map(|f| f.swing[i])), max(fr.iter().map(|f| f.swing[i])));
         let (bob, _, skate, _) = row.legs(body);
