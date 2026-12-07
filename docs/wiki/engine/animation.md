@@ -158,14 +158,14 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   > 1 cm, or a travelling loop with a foot that never plants, fails the product with `sf_anim::steps::REJECTED`; the graph compile treats a reference whose product fails
   as missing (`sf_anim_graph` `StepSource::available` -> `sf_bake` `RunCx::product_builds`, a failure is a traced
   input), so the slot plays its next candidate or fallback, and the bake prints `rejected:` lines (not failures). On
-  for the `generated` source (`Source::foot_lock`), off for `contacts: false` and `foot_lock: false` slots (loco
-  cycles); a slot's `foot_lock_rule` replaces its source's values. `max_drop_m` (off by default) lets the body sink
+  for the `generated` source (`Source::foot_lock`), off for `contacts: false` and `foot_lock: false` slots
+  (`loco.before.*`, the gait set before 2026-12-07, which no graph node plays); a slot's `foot_lock_rule` replaces its source's values. `max_drop_m` (off by default) lets the body sink
   smoothly where a locked foot is out of the leg's reach (a gait's leg is nearly straight at both ends of a stance).
   Survey: `mw_bake/tests/it/foot_lock_survey.rs` (prints the height-only rule beside the shipped one).
 - **Symmetric gait loops** (BG-38, `sf_anim/src/symmetric.rs`, rule `ClipRules::symmetric`, slot `symmetric: true`): in
   `anim.retarget` before the foot lock, each frame of a one-stride loop becomes the half-way pose between the take and
   its mirror image half a loop later, the root track rebuilt the same way: pelvis and chest face the travel, no lateral
-  drift, no turn per loop. Kimodo's runs turn the chest to the right in most takes, which heading keys (pelvis only)
+  drift, no turn per loop; joints off a limb without a counterpart (toes) keep the take's pose. Kimodo's runs turn the chest to the right in most takes, which heading keys (pelvis only)
   can't fix. A clip that doesn't loop fails. Takes are compared with `mw_bake` it `gait_takes::` (`GAIT_TAKES=<batch>`).
 - **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /

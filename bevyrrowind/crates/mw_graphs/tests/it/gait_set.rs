@@ -64,7 +64,7 @@ fn cook_gait_set(skeleton: &sf_anim::Skeleton) -> Cooked {
             eprintln!("{name}: {file} not in the library; skipping");
             return None;
         };
-        let mut clip = mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &slot.rules(c), &target).unwrap();
+        let mut clip = mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &manifest.candidate_rules(slot, c), &target).unwrap();
         assert!(clip.loop_range.is_some(), "{name}: the loop cut found a loop");
         clip.name = c.reference();
         out.push((c.reference(), Arc::new(clip)));
@@ -180,15 +180,15 @@ fn a_gait_switch_keeps_the_foot_phase() {
     }
 }
 
-/// The A0 ladder's `speed_match` gate (WALK-0) works on the gait lanes: 0 plays the jog at
-/// its own rate, 1 at the matched rate (4.5 m/s on the ~5.3 m/s jog: ~0.92, inside the clamp).
+/// The A0 ladder's `speed_match` gate (WALK-0) works on the gait lanes: 0 plays the sprint at
+/// its own rate, 1 at the matched rate (7.0 m/s on the 5.95 m/s sprint, matched by its stance speed: 1.09).
 #[test]
 fn the_speed_match_gate_reaches_the_gait_lanes() {
     let Some(mut sim) = gait_sim() else { return };
     let set = node(&sim, "run.none.gait");
     let rate = |sim: &mut Sim, gate: f32| {
         sim.set(p::SPEED_MATCH, gate);
-        feed(sim, 4.5, true);
+        feed(sim, 7.0, true);
         sim.run(1.0, DT);
         let (_, t0) = top(sim, set);
         sim.run(DT, DT);
@@ -197,7 +197,7 @@ fn the_speed_match_gate_reaches_the_gait_lanes() {
     };
     let off = rate(&mut sim, 0.0);
     let on = rate(&mut sim, 1.0);
-    eprintln!("jog rate at 4.5 m/s: gate off {off:.3}, on {on:.3}");
+    eprintln!("sprint rate at 7.0 m/s: gate off {off:.3}, on {on:.3}");
     assert!((off - 1.0).abs() < 1e-3, "gate off: {off}");
-    assert!(on > gaits::RATE_CLAMP.0 && on < 0.99, "gate on: {on}");
+    assert!(on > 1.01 && on < gaits::RATE_CLAMP.1, "gate on: {on}");
 }

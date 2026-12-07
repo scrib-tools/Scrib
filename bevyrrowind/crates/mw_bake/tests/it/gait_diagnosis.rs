@@ -61,9 +61,9 @@ const RATE: f32 = 60.0;
 /// (gait, slot, take file under loco1, band edges m/s, running).
 type Gait = (&'static str, &'static str, &'static str, (f32, f32), bool);
 const GAITS: [Gait; 3] = [
-    ("walk", "loco.walk.cycle", "loco.walk.cycle.1/act/loco.walk.cycle.1.act.ground0.05.bvh", (1.2, 2.2), false),
-    ("jog", "loco.jog.cycle", "loco.run.cycle.3/act/loco.run.cycle.3.act.ground0.04.bvh", (3.5, 5.5), true),
-    ("sprint", "loco.sprint.cycle", "loco.sprint.cycle.1/act/loco.sprint.cycle.1.act.ground0.05.bvh", (6.0, 7.5), true),
+    ("walk", "loco.before.walk.cycle", "loco.walk.cycle.1/act/loco.walk.cycle.1.act.ground0.05.bvh", (1.2, 2.2), false),
+    ("jog", "loco.before.jog.cycle", "loco.run.cycle.3/act/loco.run.cycle.3.act.ground0.04.bvh", (3.5, 5.5), true),
+    ("sprint", "loco.before.sprint.cycle", "loco.sprint.cycle.1/act/loco.sprint.cycle.1.act.ground0.05.bvh", (6.0, 7.5), true),
 ];
 
 fn model_aff(skeleton: &Skeleton, pose: &[Trs]) -> Vec<Affine3A> {
@@ -466,7 +466,7 @@ fn graph_sim(lib: &Lib) -> Option<(AnimSet, mw_graphs::sim::Sim)> {
             eprintln!("{name}: not in the library; skipping the graph part");
             return None;
         };
-        let mut clip = mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &slot.rules(c), &target).unwrap();
+        let mut clip = mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &manifest.candidate_rules(slot, c), &target).unwrap();
         clip.name = c.reference();
         set.insert_cooked(c.reference(), Arc::new(clip));
     }

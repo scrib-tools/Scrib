@@ -1,8 +1,8 @@
 //! [`ClipRules::symmetric`](crate::ClipRules::symmetric): a one-stride gait loop whose left and right steps are the
 //! same, on its target rig at cook time.
 //!
-//! Generated running takes carry a side bias: Kimodo turns the chest to the runner's right in most of them (102 of 124
-//! jog and sprint takes over three batches; up to 13 deg at 7 m/s) and the body travels a few degrees off its facing
+//! Generated running takes carry a side bias: Kimodo turns the chest to the runner's right in most of them (121 of 144
+//! jog and sprint takes over three batches; the worst take's mean is 14 deg) and the body travels a few degrees off its facing
 //! (BG-38, the run "goes sideways"). Heading keys hold the pelvis only, and turning the clip would trade one offset for
 //! the other. A straight gait has no side, so the rule takes it out: every frame becomes the half-way pose between the
 //! take and its own mirror image half a loop later (the other foot's step), and the root track is rebuilt from the same
@@ -11,7 +11,7 @@
 //!
 //! One stride only: half a loop later must be the other foot's step ([`crate::LoopCutRules::max_strides`] 1). Runs
 //! before the foot lock (the average of two steps moves a planted foot a little). Curves of mirrored joints (foot
-//! contacts) are averaged the same way; events and markers keep the take's times.
+//! contacts) are averaged the same way; joints off a limb without a counterpart (toes, fingers) keep the take's pose; events and markers keep the take's times.
 
 // Frame counts and indices are small (seconds of animation at tens of Hz): the casts between them can't wrap.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
@@ -55,6 +55,18 @@ fn steps(track: &[[f32; 4]]) -> Vec<(Vec3, f32)> {
         .collect()
 }
 
+/// Per joint, whether it hangs off a limb without a counterpart of its own (toes, fingers and attachments: the profile
+/// pairs the limb chains). Its mirror image stays on its own side while its parent's changes sides, so it keeps the take's
+/// local pose.
+fn hangs_unpaired(skeleton: &Skeleton, profile: &RigProfile) -> Vec<bool> {
+    let mut paired = vec![false; skeleton.len()];
+    for &(a, b) in &profile.mirror {
+        paired[usize::from(a)] = true;
+        paired[usize::from(b)] = true;
+    }
+    (0..skeleton.len()).map(|j| !paired[j] && std::iter::successors(skeleton.parent(j), |&p| skeleton.parent(p)).any(|p| paired[p])).collect()
+}
+
 /// Makes a [`FrameClip`] that loops over one stride symmetric (module docs).
 pub fn symmetric_frame_clip(skeleton: &Skeleton, profile: &RigProfile, clip: &mut FrameClip) -> Result<(), SymmetricError> {
     if !clip.loops_whole() || clip.frame_count < 5 {
@@ -63,11 +75,12 @@ pub fn symmetric_frame_clip(skeleton: &Skeleton, profile: &RigProfile, clip: &mu
     let mut other = clip.clone();
     mirror_frame_clip(skeleton, profile, &MirrorRules::default(), &mut other)?;
     let (j, period) = (skeleton.len(), clip.frame_count - 1);
+    let own = hangs_unpaired(skeleton, profile);
     // Half a loop on: between two frames when the loop has an odd number of them.
     let (lo, hi) = (period / 2, period.div_ceil(2));
     for f in 0..period {
         let (a, b) = ((f + lo) % period * j, (f + hi) % period * j);
-        for k in 0..j {
+        for k in (0..j).filter(|&k| !own[k]) {
             let late = half(&other.frames[a + k], &other.frames[b + k]);
             clip.frames[f * j + k] = half(&clip.frames[f * j + k], &late);
         }

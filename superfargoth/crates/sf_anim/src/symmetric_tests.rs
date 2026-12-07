@@ -75,6 +75,23 @@ fn chest_yaw(clip: &FrameClip) -> f32 {
 }
 
 #[test]
+fn a_joint_off_a_limb_without_a_counterpart_keeps_its_pose() {
+    // As toes and fingers on a rig whose profile pairs only the limb chains: here the feet.
+    let (s, mut p) = (biped(), profile());
+    let feet = ["foot_l", "foot_r"].map(|n| s.find(n).unwrap());
+    p.mirror.retain(|&(a, _)| !feet.contains(&usize::from(a)));
+    let before = biased(20);
+    let mut c = before.clone();
+    symmetric_frame_clip(&s, &p, &mut c).unwrap();
+    for f in 0..=20 {
+        for k in feet {
+            assert_eq!(c.frames[f * s.len() + k], before.frames[f * s.len() + k], "frame {f}, {}", s.name(k));
+        }
+    }
+    assert!(chest_yaw(&c).abs() < 0.01, "the rest is still straightened");
+}
+
+#[test]
 fn a_biased_stride_comes_out_straight() {
     for period in [20, 21] {
         let before = biased(period);

@@ -18,7 +18,7 @@
 //!
 //! Then the same on the source take (Kimodo SOMA skeleton, cut the same way, root left in the
 //! hips): hips ground travel against the pelvis and chest facing. Then the shipped humanoid
-//! graph (`mw_graphs::sim`) in free movement at 1.6 m/s: the drawn pose's pelvis / chest
+//! graph (`mw_graphs::sim`) in free movement at 0.9-7 m/s, with the set before 2026-12-07 and the shipped one: the drawn pose's pelvis / chest
 //! facing and stance-foot sweep against the capsule's +Z travel, and the gait set's and
 //! directional set's weights. Run with
 //! `cargo test --release -p mw_bake --test it gait_heading:: -- --ignored --nocapture`; skips
@@ -39,18 +39,19 @@ use sf_anim::{Clip, ClipRules, CookSettings, LocalPose, RigHints, Skeleton, Trs}
 use sf_character::{HumanoidBone as B, RigMap};
 use sf_vfs::{Vfs, VfsPath};
 
-const WALK: &str = "loco.walk.cycle";
+const WALK: &str = "loco.before.walk.cycle";
 
-/// (take id, slot whose rules cook it, is the slot's own take).
+/// (take id, slot whose rules cook it, is the slot's own take): loco1, as the set before 2026-12-07 cooked it (the shipped
+/// takes: `gait_takes.rs`).
 const TAKES: [(&str, &str, bool); 9] = [
-    ("loco.walk.cycle.free.act.ground0.05", WALK, true),
-    ("loco.run.cycle.3.act.ground0.04", "loco.jog.cycle", true),
-    ("loco.sprint.cycle.1.act.ground0.05", "loco.sprint.cycle", true),
+    ("loco.walk.cycle.free.act.ground0.05", WALK, false),
+    ("loco.run.cycle.3.act.ground0.04", "loco.before.jog.cycle", true),
+    ("loco.sprint.cycle.1.act.ground0.05", "loco.before.sprint.cycle", true),
     ("loco.walk.cycle.free.act.ground0.01", WALK, false),
     ("loco.walk.cycle.free.act.ground0.02", WALK, false),
     ("loco.walk.cycle.free.act.ground0.03", WALK, false),
     ("loco.walk.cycle.free.act.ground0.04", WALK, false),
-    ("loco.walk.cycle.1.act.ground0.05", WALK, false),
+    ("loco.walk.cycle.1.act.ground0.05", WALK, true),
     ("loco.walk.cycle.2.act.ground0.04", WALK, false),
 ];
 
@@ -235,6 +236,29 @@ pub(crate) fn loop_facing(target: &HumanoidTarget, clip: &Clip) -> (f32, f32, f3
     (mean(&|p| body.pelvis(p)), mean(&|p| body.chest(p)), yaw(stance_sweep(&body, &frames)))
 }
 
+/// Sanity on the shipped gait loops: the stance feet point where the body goes. A clip step that twists a foot or
+/// misplaces a toe leaves pelvis, chest and skate numbers clean (2026-12-07: toes at 130 deg).
+#[test]
+fn shipped_gait_loops_point_their_toes_forward() {
+    let Some(lib) = lib() else { return };
+    let (manifest, library) = (SourcesManifest::builtin(), AnimSources::local());
+    let body = Body::new(&lib.target.skeleton, &lib.target.map);
+    for (gait, _) in mw_graphs::build::gaits::SET {
+        let name = manifest.gait_slot("humanoid", mw_graphs::build::gaits::STYLE, gait, "cycle").expect("shipped gait slot");
+        let (slot, c) = (&manifest.slots[&name], &manifest.slots[&name].candidates[0]);
+        let Some(path) = library.real_path(&AnimSources::virtual_path(&c.source, c.file.as_deref().unwrap())) else {
+            eprintln!("{name}: take not in the library; skipping");
+            continue;
+        };
+        let (clip, _) = cook_library_clip_report(&c.source, &path, Some(&c.clip), &manifest.candidate_rules(slot, c), &lib.target).unwrap();
+        let (start, end) = clip.loop_range.unwrap_or((0.0, clip.duration));
+        let frames: Vec<Vec<Vec3>> = times(start, end, clip.rate).iter().map(|&t| sample(&lib.target.skeleton, &clip, t)).collect();
+        let (l, r) = body.toe_yaw(&frames, 0.0);
+        println!("{name}: toe yaw L {l:.1} R {r:.1} deg");
+        assert!(l.abs() < 45.0 && r.abs() < 45.0, "{name}: toe yaw L {l:.1} R {r:.1} deg");
+    }
+}
+
 #[test]
 #[ignore = "measurement: gait cycle heading against travel (WALK-1 diagonal walk)"]
 fn measure_gait_heading() {
@@ -366,12 +390,14 @@ fn measure_gait_heading() {
         );
     }
 
-    graph_walk(&lib);
+    for style in [Some("before"), None] {
+        graph_walk(&lib, style);
+    }
 }
 
-/// The shipped humanoid graph with the gait slots cooked the bake's way, in free movement at
-/// 1.6 m/s along +Z (`strafing` off, as `mw_player_bevy` feeds it without a lock-on).
-fn graph_walk(lib: &Lib) {
+/// The shipped humanoid graph with the gait slots cooked the bake's way (the set of `style`, `None` the shipped one;
+/// `before` the loco1 set), in free movement at the gait speeds and the walk band's edges along +Z (`strafing` off, as `mw_player_bevy` feeds it without a lock-on).
+fn graph_walk(lib: &Lib, style: Option<&str>) {
     use mw_graphs::build::{gaits, params as p};
     let vfs = mw_vfs::mount_install(&lib.install, Vfs::builder()).unwrap().vfs;
     let read = |path: &str| vfs.read(&VfsPath::new(path).ok()?).ok();
@@ -388,27 +414,29 @@ fn graph_walk(lib: &Lib) {
     let library = AnimSources::local();
     let target = HumanoidTarget::new(set.skeleton.clone()).unwrap();
     for (gait, _) in gaits::SET {
-        let name = manifest.gait_slot("humanoid", gaits::STYLE, gait, "cycle").expect("shipped gait slot");
-        let slot = &manifest.slots[&name];
+        let slot_of = |style: Option<&str>| &manifest.slots[&manifest.gait_slot("humanoid", style, gait, "cycle").expect("shipped gait slot")];
+        // The graph plays the shipped slot's reference; its clip is the asked style's.
+        let played = slot_of(gaits::STYLE).candidates[0].reference();
+        let slot = slot_of(style);
         let c = &slot.candidates[0];
         let file = c.file.clone().expect("generated takes name their file");
         let Some(path) = library.real_path(&AnimSources::virtual_path(&c.source, &file)) else {
-            eprintln!("{name}: not in the library; skipping the graph part");
+            eprintln!("{played}: not in the library; skipping the graph part");
             return;
         };
-        let mut clip = mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &slot.rules(c), &target).unwrap();
-        clip.name = c.reference();
-        set.insert_cooked(c.reference(), Arc::new(clip));
+        let mut clip = mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &manifest.candidate_rules(slot, c), &target).unwrap();
+        clip.name.clone_from(&played);
+        set.insert_cooked(played, Arc::new(clip));
     }
     let v = mw_graphs::validate(&mut set, Template::Humanoid).unwrap();
     let clips = set.binding_clips(&v.graph).unwrap();
     let graph = v.graph;
     let body = Body::new(&set.skeleton, &target.map);
     let dt = 1.0f32 / 60.0;
-    for (speed, ground) in [(1.6, false), (0.9, true), (1.6, true), (2.3, true), (3.05, true)] {
+    for (speed, ground) in [(1.6, false), (0.9, true), (1.6, true), (2.3, true), (3.05, true), (4.5, true), (7.0, true)] {
         let mut sim = mw_graphs::sim::Sim::new(graph.clone(), set.skeleton.clone(), clips.clone()).unwrap();
         sim.set(p::MOVING, 1.0);
-        sim.set(p::RUNNING, 0.0);
+        sim.set(p::RUNNING, if speed > 4.0 { 1.0 } else { 0.0 });
         sim.set(p::STRAFING, 0.0);
         sim.set(p::SPEED, speed);
         sim.set_vec2(p::MOVE, glam::Vec2::Y);
@@ -435,7 +463,8 @@ fn graph_walk(lib: &Lib) {
         let sides = stance_sweep_sides(&body, &frames);
         assert!(pm.is_finite() && cm.is_finite() && sweep.is_finite());
         println!(
-            "\n== graph (shipped humanoid, free movement, {speed} m/s along +Z, strafing 0, {}), 2 s",
+            "\n== graph ({} set, free movement, {speed} m/s along +Z, strafing 0, {}), 2 s",
+            style.unwrap_or("shipped"),
             if ground { "flat ground probes + moved" } else { "no ground" }
         );
         println!(

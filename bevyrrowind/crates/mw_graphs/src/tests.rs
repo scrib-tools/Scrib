@@ -193,13 +193,14 @@ fn free_movement_plays_the_synced_gait_set_on_speed() {
         assert_eq!(*rate_clamp, Some((0.8, 1.25)), "{name}");
     }
     assert_eq!(sets, 4);
-    // The slots: optional, the loop cut at its defaults, dropped without the library.
+    // The slots: optional, cut to one symmetric stride, dropped without the library.
     for (clip, _) in &want {
         let r = &a.clips[clip];
         assert!(r.optional && r.fallback == Some(sf_anim_graph::asset::ClipFallback::Drop), "{clip}");
         let slot = &crate::sources::SourcesManifest::builtin().slots[clip];
         let rules = slot.rules(&slot.candidates[0]);
-        assert_eq!(rules.loop_cut, Some(sf_anim::LoopCutRules::default()), "{clip}");
+        assert_eq!(rules.loop_cut.map(|c| c.max_strides), Some(1), "{clip}: one stride, so half a loop later is the other foot's step");
+        assert!(rules.symmetric.is_some(), "{clip}");
         assert_eq!(rules.root_motion.mode, sf_anim::RootMotionMode::Match, "{clip}: capsule-driven, the take's heading drift is not applied");
     }
     for weapon in ["walk.1h", "run.2c", "walk.hh", "run.crossbow.lower", "sneak.none"] {

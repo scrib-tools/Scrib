@@ -589,6 +589,9 @@ mod tests {
                 "life.wave",
                 "life.wipe_brow",
                 "life.yawn",
+                "loco.before.jog.cycle",
+                "loco.before.sprint.cycle",
+                "loco.before.walk.cycle",
                 "loco.jog.cycle",
                 "loco.sprint.cycle",
                 "loco.stand.cycle",
@@ -703,7 +706,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_candidates_get_the_foot_lock_but_not_lying_bodies_or_travelling_loops() {
+    fn generated_candidates_get_the_foot_lock_but_not_lying_bodies() {
         let m = SourcesManifest::builtin();
         let rules = |slot: &str| {
             let s = &m.slots[slot];
@@ -712,7 +715,8 @@ mod tests {
         assert_eq!(rules("seat.chair.b48.loop"), Some(FootLock::default()));
         assert_eq!(rules("life.wave"), Some(FootLock::default()));
         assert_eq!(rules("bed.lie.b52.loop"), None, "contacts: false (feet rest on the bed)");
-        assert_eq!(rules("loco.walk.cycle"), None, "travelling loop: foot_lock: false");
+        let walk = rules("loco.walk.cycle").expect("travelling loops are locked too (BG-200)");
+        assert_eq!((walk.smooth_s, walk.plant_m), (0.0, FootLock::default().plant_m), "the slot's own rule over the defaults");
         assert_eq!(rules("getup.prone"), None, "not a generated source");
         // The bake reads the same rules through the references.
         let r = m.references().unwrap();

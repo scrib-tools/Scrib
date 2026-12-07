@@ -78,7 +78,7 @@ fn cook_gait_clips(skeleton: &sf_anim::Skeleton) -> Vec<(String, String, Arc<sf_
                 eprintln!("{name}: {file} not in the library ({}); the lane drops", library.dir.display());
                 continue;
             };
-            match mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &slot.rules(c), &target) {
+            match mw_bake::anim::cook_library_clip(&c.source, &path, Some(&c.clip), &manifest.candidate_rules(slot, c), &target) {
                 Ok(mut clip) => {
                     clip.name = c.reference();
                     cooked.push((name.clone(), c.reference(), Arc::new(clip)));

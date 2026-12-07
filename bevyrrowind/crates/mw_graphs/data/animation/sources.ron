@@ -83,6 +83,9 @@
       attribution: Some("Generated with NVIDIA Kimodo (NVIDIA Open Model License)"),
       private_only: true,
       files: [
+        (name: "loco3/loco3.walk.cycle.p147.f05.cfg23/act/loco3.walk.cycle.p147.f05.cfg23.act.ground0.13.bvh", sha256: "30c7731d44532ee88e23db1e65bccdb594a63b7c8eb4d5c4364c0056ffef3a24"),
+        (name: "loco3/loco3.jog.cycle.p415.f05/act/loco3.jog.cycle.p415.f05.act.ground0.10.bvh", sha256: "7b6a4595fe8cf1e741aa0c92c67b1b7864f9e0a2f3c912748119fcfad5a0fe3d"),
+        (name: "loco3/loco3.sprint.cycle.p55.f05/act/loco3.sprint.cycle.p55.f05.act.ground0.21.bvh", sha256: "34bd4d83ad6d1972504d96d055402205f7f216470b36555f101fa08727236cd4"),
         (name: "loco1/loco.walk.cycle.1/act/loco.walk.cycle.1.act.ground0.05.bvh", sha256: "7617ceb450bab7fd2bb59373c010de99ff1c215941ec0bdbac362cef143f60f8"),
         (name: "loco1/loco.run.cycle.3/act/loco.run.cycle.3.act.ground0.04.bvh", sha256: "70b20ce399043ffbf6c8ef42d064b6c5ec0417562718b7a625c6430c418bf1a1"),
         (name: "loco1/loco.sprint.cycle.1/act/loco.sprint.cycle.1.act.ground0.05.bvh", sha256: "601987d41cbc1e718ec9d83bc11c6de0c33433ac704abe0ed3bf7cd2baa11435"),
@@ -252,46 +255,77 @@
     ),
   },
   slots: {
-    // The modern gait set (animation-sources.md "Gait set", ROADMAP 3.4c A3): free
-    // movement's synced 1D blend over speed, walk / jog / sprint at the gait speeds
-    // 1.6 / 4.5 / 7.0 m/s (`mw_graphs::build::gaits`). Kimodo loco1 takes, cut into
-    // seamless loops at the cook (`loop_cut`, defaults: 1-2 strides between same-foot
-    // touchdowns); capsule-driven (`Match`: the take's heading drift per loop is not
-    // applied). Measured cut loops (`mw_bake/tests/loop_cut.rs`): walk take 05 1.47 m/s,
-    // seam foot residue 0.18 cm/frame; jog run.cycle.3 take 04 4.88 m/s, 0.79; sprint
-    // sprint.cycle.1 take 05 7.19 m/s, 2.03 (owner "maybe": a retimed free sprint is
-    // the next A/B). No library: the slots drop and free movement keeps the Morrowind
-    // sets. Styles (3.4d) are `loco.<style>.<gait>.cycle`, falling back to these.
+    // The modern gait set (animation-sources.md "Gait set", ROADMAP 3.4c A3): free movement's synced 1D blend over speed,
+    // walk / jog / sprint at the gait speeds 1.6 / 4.5 / 7.0 m/s (`mw_graphs::build::gaits`). Kimodo loco3 takes
+    // (scrib-motiongen `loco-batch3.toml`, 2026-12-07, BG-38: the owner's run "goes sideways"), facing keyed on the path.
+    // Cooked into a loop of one stride (`loop_cut`), both steps the same (`symmetric`: pelvis, chest and travel straight),
+    // planted feet locked with the body sinking up to 6 cm for reach; a run's contacts last 0.07-0.1 s, and smoothing
+    // would cut its knee lift. Capsule-driven (`Match`). Picked by numbers among 196 takes (`mw_bake` it `gait_takes::`,
+    // ledger 2026-12-07): walk 1.62 m/s; jog 4.50; sprint 5.95, played 1.09x at 7.0 (no take at 6.4-7 m/s keeps its feet
+    // down within the leg's reach). No library: the slots drop and free movement keeps the Morrowind sets. Styles (3.4d)
+    // are `loco.<style>.<gait>.cycle`, falling back to these.
     "loco.walk.cycle": (
+      graph: "humanoid",
+      candidates: [
+        (source: "generated", file: Some("loco3/loco3.walk.cycle.p147.f05.cfg23/act/loco3.walk.cycle.p147.f05.cfg23.act.ground0.13.bvh"), clip: "loco3.walk.cycle.p147.f05.cfg23.act.ground0.13"),
+      ],
+      root: Match,
+      loop_cut: Some((max_strides: 1)),
+      symmetric: true,
+      foot_lock_rule: Some((smooth_s: 0.0, min_run_s: 0.06, max_drop_m: 0.06)),
+      fallback: Drop,
+    ),
+    "loco.jog.cycle": (
+      graph: "humanoid",
+      candidates: [
+        (source: "generated", file: Some("loco3/loco3.jog.cycle.p415.f05/act/loco3.jog.cycle.p415.f05.act.ground0.10.bvh"), clip: "loco3.jog.cycle.p415.f05.act.ground0.10"),
+      ],
+      root: Match,
+      loop_cut: Some((max_strides: 1)),
+      symmetric: true,
+      foot_lock_rule: Some((smooth_s: 0.0, min_run_s: 0.06, max_drop_m: 0.06)),
+      fallback: Drop,
+    ),
+    "loco.sprint.cycle": (
+      graph: "humanoid",
+      candidates: [
+        (source: "generated", file: Some("loco3/loco3.sprint.cycle.p55.f05/act/loco3.sprint.cycle.p55.f05.act.ground0.21.bvh"), clip: "loco3.sprint.cycle.p55.f05.act.ground0.21"),
+      ],
+      root: Match,
+      loop_cut: Some((max_strides: 1)),
+      symmetric: true,
+      foot_lock_rule: Some((smooth_s: 0.0, min_run_s: 0.06, max_drop_m: 0.06)),
+      fallback: Drop,
+    ),
+    // The gait set before 2026-12-07 (loco1 takes, no foot lock, not symmetric), as it shipped: the other arm of the
+    // `level-gait-lab` switch. No graph node plays it. Delete with that level once the owner has judged the new set.
+    "loco.before.walk.cycle": (
       graph: "humanoid",
       candidates: [
         (source: "generated", file: Some("loco1/loco.walk.cycle.1/act/loco.walk.cycle.1.act.ground0.05.bvh"), clip: "loco.walk.cycle.1.act.ground0.05"),
       ],
       root: Match,
       loop_cut: Some(()),
-      // Travelling loop: no cook foot lock (BG-193 survey: the swing foot stays in the plant band, rejected).
       foot_lock: false,
       fallback: Drop,
     ),
-    "loco.jog.cycle": (
+    "loco.before.jog.cycle": (
       graph: "humanoid",
       candidates: [
         (source: "generated", file: Some("loco1/loco.run.cycle.3/act/loco.run.cycle.3.act.ground0.04.bvh"), clip: "loco.run.cycle.3.act.ground0.04"),
       ],
       root: Match,
       loop_cut: Some(()),
-      // Travelling loop: no cook foot lock (BG-193 survey: the swing foot stays in the plant band, rejected).
       foot_lock: false,
       fallback: Drop,
     ),
-    "loco.sprint.cycle": (
+    "loco.before.sprint.cycle": (
       graph: "humanoid",
       candidates: [
         (source: "generated", file: Some("loco1/loco.sprint.cycle.1/act/loco.sprint.cycle.1.act.ground0.05.bvh"), clip: "loco.sprint.cycle.1.act.ground0.05"),
       ],
       root: Match,
       loop_cut: Some(()),
-      // Travelling loop: no cook foot lock (BG-193 survey: the swing foot stays in the plant band, rejected).
       foot_lock: false,
       fallback: Drop,
     ),
