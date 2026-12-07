@@ -202,13 +202,23 @@ BG-215/218). Walkers had no hand IK feed at all.
   prop (the pick-up) or sets one down (the put-down's destination), the body is brought to a stand pose computed
   from the target and **this body's own reach**: `use_run::stand_for` puts the carrying shoulder
   `interact.use.stand_share` (0.8) of the arm's length from the target, horizontally as near as the height
-  difference leaves, the body facing along the approach; the arm is the graph's hand IK arm in the rest pose, scaled
-  by the body (`held_host::reach_body`). The way there is a straight move (`lead_in`'s align at
+  difference leaves, the body facing along the approach. The target is the **grip the use will take** with its
+  **carrying hand** (the one-hand use's hand, else the holder's dominant one; the grip's point on the prop, a bucket's
+  bail, not the prop's centre; for a put-down, where that grip ends with the prop on its destination), and the arm is
+  that hand's: the graph's hand IK arm in the skeleton's **rest pose**, scaled by the body (`held_host::reach_of`,
+  cached per animation asset, `RestArms`). Gameplay never reads the drawn pose (review pass B, 2026-12-07): the stand
+  pose and the refusal are the same at any animation frame or anim LOD and whether the body is drawn. A body with no
+  skeleton (a walker with no animator, or a graph without that hand's IK) has no arm and is refused like a grip out of
+  reach: it could run no hand use anyway (its host samples no bones), and the refusal's fallbacks still finish a
+  put-down. The way there is a straight move (`lead_in`'s align at
   `interact.use.align_mps` / `align_turn_dps`, as the chair's `approach`), swept with the body's capsule above its
   step against the static world, terrain and props; it stops where the sweep hits. The use starts once the body is
   within `interact.use.stand_within_m` (0.05 m) and `interact.use.stand_turn_deg` (10°) of the pose. One align per use
   (review fix 2026-12-07): once aligned the use starts from where the body stands, since a stand pose recomputed
-  from the new feet turns with the approach and, for a target almost under the shoulder, circled it forever. **Refusal:**
+  from the new feet turns with the approach and, for a target almost under the shoulder, circled it forever. A use asked
+  while another runs (a put-down while carrying) is checked before the running one stops: the carry keeps the prop in
+  the hand through the align and the link stops it only where the body reaches (review pass B: the cup used to hang in
+  the air for the walk and turn, then ride back onto the hand). **Refusal:**
   at the nearest free stand pose the target lies farther from the shoulder than `stand_share` of the arm plus
   `interact.use.trunk_reach_m` (0.45 m at body scale 1, scaled with the body: what the full-body IK, feet pinned, was measured to add), or the move is longer than
   `interact.use.stand_max_m` (1 m: farther, the mover walks): the use does not start and `npc_hold::ReachRefused`
@@ -251,6 +261,10 @@ its destination, `NoPlace` without one; both chair hands pinned at weight 1 whil
 `held_real_tests::any_body_reaches_and_places_a_cup_on_any_table_top` (tops 0.60/0.80/1.00 m × scales 0.9/1.0/1.25
 on this build's graph and the baked clips: hand on the grip at attach, elbow under 170 deg, cup move and put-down
 error under 2 cm, or a refusal with numbers that leaves the cup where it rested), `the_stand_pose_limits_and_the_trunk_share_are_the_tunables` (`stand_max_m`, `body_reach_share` wired);
+`the_stand_pose_is_the_same_whether_the_body_is_drawn_bent_or_not_at_all` (drawn mid-clip, drawn standing, never
+drawn: one decision to the bit), `a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns` (an align of 0.5 m or
+more, the cup within 2 cm of the hand's grip every tick), `a_left_handed_pick_up_stands_for_the_left_arm_and_reaches_with_it`;
+`npc_hold_tests::the_stand_target_is_the_grip_of_the_carrying_hand` (a bucket's bail, a left-handed use);
 `sf_interaction` `a_stand_pose_puts_the_shoulder_its_share_of_the_arm_from_the_grip`; `mw_exterior_bevy`
 `object_use_lab::tests::the_lab_npc_can_reach_the_cup_from_its_spot`; `mw_walkers_bevy` `errand_reach_tests` (errands on
 drawn walkers: table to table through both uses within 2 cm of the slot; a floor spot and a floor cup fall back and

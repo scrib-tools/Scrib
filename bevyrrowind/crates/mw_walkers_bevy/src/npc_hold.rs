@@ -19,12 +19,16 @@
 //!   walker for whoever asked (an errand ends `Blocked`, AI31); the next ask clears it.
 //! - **Stand pose** (interaction-object-use.md "Reach and place"). IK only finishes a reach: before a use that
 //!   reaches for a resting prop (the first use asked on a grab: the pick-up) or sets one down (the class's
-//!   `put_down`, its destination), the link computes where this body stands to reach it with the elbow bent
-//!   (`use_run::stand_for` from its rest-pose arm, its scale and `interact.use.stand_share`, facing along the
-//!   approach), sweeps the body's capsule there in a straight line and, when the move is longer than
-//!   `interact.use.stand_within_m` or the turn than `interact.use.stand_turn_deg`, aligns the walker onto it
-//!   ([`UseAlign`], [`align_uses`]: `lead_in`'s straight move) before starting the use; the grabbed body rests where it
-//!   was meanwhile. A grip farther from the shoulder than the stand share plus `interact.use.trunk_reach_m` at the
+//!   `put_down`, its destination), the link computes where this body stands to reach it with the elbow bent: the
+//!   target is the grip the use's carrying hand takes (its grip point; for a put-down, where it ends with the prop on
+//!   its destination), reached with that arm (`use_run::stand_for` from the skeleton's rest-pose arm, never the drawn
+//!   pose, so it is the same answer at any animation frame or anim LOD and whether the body is drawn; its scale and
+//!   `interact.use.stand_share`, facing along the approach). A body with no skeleton (no animator, or no hand IK for
+//!   that arm) has no arm to reach with and is refused like a grip out of reach: it could run no hand use anyway (its
+//!   host samples no bones), and the refusal's fallbacks still finish a put-down. It sweeps the body's capsule there
+//!   in a straight line and, when the move is longer than `interact.use.stand_within_m` or the turn than
+//!   `interact.use.stand_turn_deg`, aligns the walker onto it ([`UseAlign`], [`align_uses`]: `lead_in`'s straight
+//!   move) before starting the use; meanwhile a grabbed body rests where it was, a carried one stays in the hand. A grip farther from the shoulder than the stand share plus `interact.use.trunk_reach_m` at the
 //!   nearest free stand pose, or a move past `interact.use.stand_max_m`, refuses the reach ([`ReachRefused`], with the
 //!   numbers, removed with the link or by the next ask). Function before fidelity (no crouch yet, BG-240): a refused
 //!   put-down sets the prop on its destination with no reach (as with no clip), a refused plain hold's pick-up takes it
@@ -61,7 +65,8 @@
 //! - **A sequence of uses** (OU5). [`UseHeld`] `{ holder, use_id }` runs another use of the held prop's class
 //!   (`cup.pick_up`, `cup.drink`, `cup.put_down`): it waits as a [`PendingHeldUse`], the running use is stopped and
 //!   the link starts the pending one in its place (`held_host::ends`: a held use `Stopped` while the walker still
-//!   holds hands the prop back to the link). Asked before the grab, it is the first use (a pick-up: the prop rests
+//!   holds hands the prop back to the link). The running use is stopped by the link, only once the walker stands where
+//!   the pending one reaches: a put-down's align runs with the carry still holding the prop in the hand. Asked before the grab, it is the first use (a pick-up: the prop rests
 //!   until the clip's `attach`). A one-shot use ends at its clip's end and the carry use takes over again; a use
 //!   whose clip `release`s (the put-down) lets go at rest where the hand put it. A use of another class is refused.
 //! - Carry gates on walker locomotion (`speed_mul` on the errand's walk) are the errand's (`crate::errand`).
@@ -88,7 +93,7 @@ use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming, TickView};
 
-use crate::held_host::{HeldPresent, Releasing, carry_use, class_prop, held_prop, reach_body, start_use};
+use crate::held_host::{HeldPresent, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_body, reach_of, start_use};
 use crate::walkers::Walker;
 
 /// Gap left under a placed prop, m.
@@ -157,8 +162,9 @@ pub(crate) struct PendingPlace {
 /// A walker aligning onto a held use's stand pose before the use starts (module docs, "Stand pose"): its feet
 /// (world, as `lead_in`'s align takes them) and yaw; [`align_uses`] moves it there and marks it `done`, and the link
 /// then starts the use from where it stands (one align per use: a stand pose recomputed from the new feet turns
-/// with the approach, and for a target almost under the shoulder it circles it, never "there"). Removed when the
-/// use starts or the link ends.
+/// with the approach, and for a target almost under the shoulder it circles it, never "there"). A use asked while
+/// another runs is checked before that one is stopped: one that needs no move gets a `done` align where the walker
+/// stands, so the check holds when it starts. Removed when the use starts or the link ends.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct UseAlign {
     pub to: bevy_math::Vec3,
@@ -268,20 +274,66 @@ fn surface_below(w: &PhysicsWorld, body: BodyId) -> Option<WorldTransform> {
     Some(upright_on(hit.point, pose.rotation, w.local_bounds(body)?.0))
 }
 
-/// The point a stand pose reaches for: the centre of `body`'s bounds at pose `at`.
-fn grip_target(w: &PhysicsWorld, body: BodyId, at: &WorldTransform) -> Option<bevy_math::Vec3> {
-    let (min, max) = w.local_bounds(body)?;
-    Some(at.pos.offset(at.rotation * ((min + max) / 2.0)).to_f64().as_vec3())
+/// A point of `body`'s local frame (`local`) with the body at pose `at` (world, as `lead_in`'s align takes it).
+fn at_pose(at: &WorldTransform, local: bevy_math::Vec3) -> bevy_math::Vec3 {
+    at.pos.offset(at.rotation * local).to_f64().as_vec3()
+}
+
+/// A walker as a stand check reads it: its mover, its skeleton's rest-pose arms (`None`: no animator) and whether it
+/// is right-handed.
+type Reacher<'a> = (&'a Mover, Option<crate::held_host::Arms>, bool);
+
+/// Why a body with no skeleton refuses every reach (module docs, "Stand pose").
+const NO_SKELETON: &str = "this body has no skeleton with that hand's arm (no animator, or no hand IK in its graph)";
+
+/// The stand check of held use `u` on `body` at pose `at` (a resting prop, a put-down's destination; module docs,
+/// "Stand pose"): the grip the use's carrying hand (`right_handed`: the holder's dominant hand) takes there, reached
+/// with that arm of the skeleton's rest pose (`arms`, [`RestArms`]) scaled by the mover's body: [`stand`]. A body
+/// with no such arm is out of reach. Also whether a plain hold is in range (an errand standing `errand_reach` off the
+/// stand pose reaches it).
+#[allow(clippy::too_many_arguments)] // the body, the use, the walker and the limits
+fn reach_check(
+    world: &PhysicsWorld,
+    body: BodyId,
+    at: &WorldTransform,
+    table: &ObjectUseTable,
+    used: &sf_interaction_bevy::sf_interaction::object_use::ObjectUse,
+    (mover, arms, right_handed): Reacher,
+    params: &InteractParams,
+    errand_reach: f32,
+) -> Option<(Stand, bool)> {
+    let (min, max) = world.local_bounds(body)?;
+    let side = carrying_side(used, right_handed);
+    let target = at_pose(at, grip_point(table, used, side, &sf_interaction_bevy::sf_interaction::object_use::Bounds { min, max }));
+    let Some(r) = arms.and_then(|a| a[side]).map(|arm| reach_of(arm, mover.body_scale, params.use_trunk_reach_m)) else {
+        return Some((Stand::Out(NO_SKELETON.to_owned()), false));
+    };
+    let in_range = (target - mover.loco.position.to_f64().as_vec3()).with_y(0.0).length() <= errand_reach + r.reach(params.use_stand_share);
+    Some((stand(world, mover.loco.position, mover.loco.motion.yaw, &mover.params, &r, target, body, params), in_range))
+}
+
+/// Whether `id` is its class's put-down (module docs, "Ends").
+fn is_put_down(table: &ObjectUseTable, id: &RecordId) -> bool {
+    table.get(id).and_then(|u| table.use_of(&u.class, PUT_DOWN_USE)).is_some_and(|u| &u.id == id)
+}
+
+/// A put-down's destination (module docs, "Ends"): the asker's spot, else where the prop was taken from, else (a prop
+/// received through a hand-over) the surface below it.
+fn put_down_place(w: &PhysicsWorld, body: BodyId, pending: Option<&PendingHeldUse>, taken: Option<&TakenFrom>) -> Option<WorldTransform> {
+    pending.and_then(|p| p.1).or(taken.map(|t| t.0)).or_else(|| surface_below(w, body))
 }
 
 /// The feet a walker walks to before a held use that reaches `body` at pose `at` (a resting prop, a put-down's
-/// destination; module docs, "Stand pose"): `use_run::stand_for` from its rest-pose arm, when the target lies within
-/// its reach from there. `None` (no animator, or a target out of reach from any stand pose, as a floor-level prop
-/// with no crouch, BG-240): walk to the target itself, as before the reach.
+/// destination; module docs, "Stand pose"): `use_run::stand_for` from its rest-pose right arm toward the centre of
+/// the prop, when that lies within its reach from there. An approach only: it knows neither the use nor its grip,
+/// so the link's check (the use's grip and carrying hand) aligns the rest of the way. `None` (no animator, or a
+/// target out of reach from any stand pose, as a floor-level prop with no crouch, BG-240): walk to the target itself,
+/// as before the reach.
 #[must_use]
 pub fn stand_feet(w: &PhysicsWorld, mover: &Mover, animator: &sf_anim_bevy::Animator, body: BodyId, at: &WorldTransform, p: &InteractParams) -> Option<bevy_math::Vec3> {
     let r = reach_body(animator, true, mover.body_scale, p.use_trunk_reach_m)?;
-    let target = grip_target(w, body, at)?;
+    let (min, max) = w.local_bounds(body)?;
+    let target = at_pose(at, (min + max) / 2.0);
     let (feet, yaw) = stand_for(target, mover.loco.position.to_f64().as_vec3(), &r, p.use_stand_share);
     (r.shoulder_at(feet, yaw).distance(target) <= r.reach(p.use_stand_share) + 1e-3).then_some(feet)
 }
@@ -364,31 +416,23 @@ impl HoldFurniture<'_, '_> {
     }
 }
 
-/// [`UseHeld`] in: the use waits as a [`PendingHeldUse`]; a running held use is stopped so the link starts it.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn use_held(
-    mut commands: Commands,
-    mut asks: MessageReader<UseHeld>,
-    walkers: Query<(Has<HeldProp>, Has<ActiveUse>), With<Walker>>,
-    mut stops: MessageWriter<StopUse>,
-) {
+/// [`UseHeld`] in: the use waits as a [`PendingHeldUse`]; the link stops a running held use for it once the walker
+/// stands where it reaches (module docs, "A sequence of uses").
+pub(crate) fn use_held(mut commands: Commands, mut asks: MessageReader<UseHeld>, walkers: Query<(), With<Walker>>) {
     for ask in asks.read() {
-        let Ok((holding, in_use)) = walkers.get(ask.holder) else {
+        if !walkers.contains(ask.holder) {
             warn!("npc use: {:?} is not a walker", ask.holder);
             continue;
-        };
-        commands.entity(ask.holder).remove::<ReachRefused>().insert(PendingHeldUse(ask.use_id.clone(), None));
-        if holding && in_use {
-            stops.write(StopUse { holder: ask.holder });
         }
+        commands.entity(ask.holder).remove::<ReachRefused>().insert(PendingHeldUse(ask.use_id.clone(), None));
     }
 }
 
 /// A walker as an ask reads it: its carrier, a hold already waiting, its mover (the carrier's first view).
 type AskedWalker<'a> = (Option<&'a Holder>, Has<PendingHold>, Option<&'a Mover>);
 
-/// What a let-go needs of the walker: what it holds, whether a use runs, its drawn body (a put-down's clip).
-type LettingWalker<'a> = (Option<&'a HeldProp>, Has<ActiveUse>, Option<&'a Mover>);
+/// What a let-go needs of the walker: what it holds, its drawn body (a put-down's clip).
+type LettingWalker<'a> = (Option<&'a HeldProp>, Option<&'a Mover>);
 
 /// A let-go's view: the walkers, their animators (a put-down's clip), the object uses.
 type Letting<'w, 's> = (
@@ -405,7 +449,6 @@ pub(crate) fn hold(
     mut lets: MessageReader<LetGo>,
     walkers: Query<AskedWalker, With<Walker>>,
     letting: Letting,
-    mut stops: MessageWriter<StopUse>,
     mut pending: Query<(Entity, &mut PendingHold, &Holder)>,
     pivots: Query<&ItemPivot>,
     mut furniture: HoldFurniture,
@@ -472,15 +515,12 @@ pub(crate) fn hold(
             continue;
         };
         // The one put-down path: the class's `put_down` use when the body can play it, else set there at once.
-        let put_down = letting.get(l.holder).ok().and_then(|(prop, in_use, mover)| {
-            let id = playable(uses.as_deref()?.table(), prop?.class.as_ref()?, PUT_DOWN_USE, animators.get(mover?.animator?).ok()?)?;
-            Some((id, in_use))
+        // The link stops the running carry once the walker stands where it reaches the destination.
+        let put_down = letting.get(l.holder).ok().and_then(|(prop, mover)| {
+            playable(uses.as_deref()?.table(), prop?.class.as_ref()?, PUT_DOWN_USE, animators.get(mover?.animator?).ok()?)
         });
-        if let Some((id, in_use)) = put_down {
+        if let Some(id) = put_down {
             commands.entity(l.holder).insert(PendingHeldUse(id, Some(dest)));
-            if in_use {
-                stops.write(StopUse { holder: l.holder });
-            }
         } else {
             carry.write(CarryInput::Release { holder: l.holder, velocity: bevy_math::Vec3::ZERO });
             commands.entity(l.holder).insert(PendingPlace { body, at: dest });
@@ -573,15 +613,21 @@ type LinkBody<'a> = (
     &'a Holder,
     Option<&'a HeldProp>,
     Option<&'a HeldPresent>,
-    (Has<ActiveUse>, Has<ObjectUser>, Has<Releasing>),
+    (Has<ActiveUse>, Option<&'a ObjectUser>, Has<Releasing>),
     Option<&'a PendingHeldUse>,
     Option<&'a TakenFrom>,
     (Option<&'a Mover>, Option<&'a UseAlign>, Has<ReachRefused>),
 );
 
-/// What the link reads to reach: the interaction settings, the walkers' animators (their arms and clips) and the
-/// errands' reach (`ai.errand.reach_m`: how far off its stand pose a plain hold still takes a prop with no reach).
-type LinkReach<'w, 's> = (Res<'w, InteractionSettings>, Query<'w, 's, &'static sf_anim_bevy::Animator>, Option<Res<'w, AiErrandSettings>>);
+/// What the link reads to reach: the interaction settings, the walkers' animators (their clips; their arms in the
+/// skeleton's rest pose, cached per asset) and the errands' reach (`ai.errand.reach_m`: how far off its stand pose a
+/// plain hold still takes a prop with no reach).
+type LinkReach<'w, 's> = (
+    Res<'w, InteractionSettings>,
+    Query<'w, 's, &'static sf_anim_bevy::Animator>,
+    Option<Res<'w, AiErrandSettings>>,
+    Local<'s, RestArms>,
+);
 
 /// Grab → link and use; let-go → the link goes (module docs, "Link").
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters; one pass per walker
@@ -601,11 +647,15 @@ pub(crate) fn link(
 ) {
     let Some(physics) = physics else { return };
     let table = uses.table();
-    let (settings, animators, errands) = reach;
+    let (settings, animators, errands, mut rest) = reach;
+    let p = &settings.0;
     let errand_reach = errands.map_or_else(|| AiErrandSettings::default().reach_m, |s| s.reach_m);
-    for (e, holder, held, present, (in_use, is_user, releasing), pending, taken, (mover, align, refused)) in &bodies {
+    for (e, holder, held, present, (in_use, user, releasing), pending, taken, (mover, align, refused)) in &bodies {
         let first = held.is_none();
         let (aligning, aligned) = (align.is_some_and(|a| !a.done), align.is_some_and(|a| a.done));
+        let animator = mover.and_then(|m| animators.get(m.animator?).ok());
+        // The body's reach is tick state: its mover and its skeleton's rest pose, never the drawn pose.
+        let reacher = mover.map(|m| (m, animator.map(|a| rest.of(a)), user.is_none_or(|u| u.right_handed)));
         match (holder.carrier.held(), held) {
             (None, _) if held.is_none() && present.is_none() => {
                 // No link and nothing held (the prop went while the walker aligned for its pick-up): its stand pose
@@ -624,6 +674,30 @@ pub(crate) fn link(
                     .entity(e)
                     .remove::<(HeldProp, HeldPresent, Releasing, PendingHeldUse, TakenFrom, UseAlign, ReachRefused)>()
                     .insert(HeldAttach(None));
+            }
+            (Some(body), Some(h)) if in_use && !releasing && !aligning && pending.is_some() => {
+                // A held use asked while another runs (module docs, "A sequence of uses"): the running one (the carry)
+                // keeps the prop in the hand while the walker aligns onto the put-down's stand pose, and is stopped only
+                // where the walker reaches (or at once for a use that reaches for nothing; a refusal is the start's).
+                let Some(w) = physics.worlds.active_world() else { continue };
+                let next = pending.map(|p| &p.0).filter(|id| is_put_down(table, id)).and_then(|id| table.get(id)).filter(|u| h.class.as_ref() == Some(&u.class));
+                let check = next.zip(reacher).and_then(|(u, r)| {
+                    let at = put_down_place(w, body, pending, taken)?;
+                    reach_check(w, body, &at, table, u, r, p, errand_reach)
+                });
+                match check {
+                    Some((Stand::Align(a), _)) if !aligned => {
+                        commands.entity(e).insert(a);
+                        continue;
+                    }
+                    Some((Stand::There, _)) if !aligned => {
+                        if let Some(m) = mover {
+                            commands.entity(e).insert(UseAlign { to: m.loco.position.to_f64().as_vec3(), yaw: m.loco.motion.yaw, done: true });
+                        }
+                    }
+                    _ => {}
+                }
+                stops.write(StopUse { holder: e });
             }
             (Some(_), _) if present.is_some_and(|p| p.use_started) || releasing || aligning => {}
             (Some(body), _) => {
@@ -650,12 +724,8 @@ pub(crate) fn link(
                 });
                 // The class's put-down asked puts the prop on its destination: the asker's spot, else where it was
                 // taken from, else (a prop received through a hand-over) the surface below it.
-                let put_down = asked.is_some_and(|id| {
-                    let class = table.get(id).map(|u| &u.class);
-                    class.and_then(|c| table.use_of(c, PUT_DOWN_USE)).is_some_and(|u| &u.id == id)
-                });
-                let place = if put_down { pending.and_then(|p| p.1).or(taken.map(|t| t.0)).or_else(|| surface_below(w, body)) } else { None };
-                let animator = mover.and_then(|m| animators.get(m.animator?).ok());
+                let put_down = asked.is_some_and(|id| is_put_down(table, id));
+                let place = if put_down { put_down_place(w, body, pending, taken) } else { None };
                 // The one pick-up path: a plain hold of a resting prop (no use asked, taken from where it rested) runs
                 // the class's pick-up when the body has its clip, else the carry takes it at once.
                 let pick_up = (first && pending.is_none() && taken.is_some())
@@ -677,15 +747,9 @@ pub(crate) fn link(
                 // Stand pose (module docs): a use that reaches for a resting prop (the first asked, or the pick-up) or
                 // sets one down first brings the body where the hand reaches it with the elbow bent, or refuses.
                 let reach_to = place.or_else(|| (first && (asked.is_some() || pick_up.is_some())).then(|| taken.map(|t| t.0).or_else(|| w.pose(body))).flatten());
-                let p = &settings.0;
-                let body_reach = mover.zip(animator).and_then(|(m, a)| Some((m, reach_body(a, true, m.body_scale, p.use_trunk_reach_m)?)));
-                if let (Some(at), Some((m, r))) = (reach_to, body_reach)
-                    && let Some(target) = grip_target(w, body, &at)
-                {
-                    let feet = m.loco.position.to_f64().as_vec3();
-                    // A plain hold is in range when an errand standing in its reach of the stand pose could reach it.
-                    let in_range = (target - feet).with_y(0.0).length() <= errand_reach + r.reach(p.use_stand_share);
-                    match stand(w, m.loco.position, m.loco.motion.yaw, &m.params, &r, target, body, p) {
+                let check = reach_to.zip(reacher).zip(table.get(&use_id)).and_then(|((at, r), u)| Some((at, reach_check(w, body, &at, table, u, r, p, errand_reach)?)));
+                if let Some((at, (stand, in_range))) = check {
+                    match stand {
                         // Aligned once already: the use starts from where the body stands.
                         Stand::There | Stand::Align(_) if aligned => {}
                         Stand::There => {}
@@ -737,7 +801,7 @@ pub(crate) fn link(
                     commands.entity(e).remove::<UseAlign>();
                 }
                 info!("npc hold: {e:?} holds {:?} for {}", held.prop, use_id.as_str());
-                if start_use(&mut commands, &mut starts, e, &held, use_id, w, body, is_user, place) {
+                if start_use(&mut commands, &mut starts, e, &held, use_id, w, body, user.is_some(), place) {
                     commands.entity(e).insert(held);
                 }
             }

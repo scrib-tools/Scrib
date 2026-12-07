@@ -220,3 +220,30 @@ fn the_chairs_mass_is_its_class_data_and_too_heavy_a_chair_is_refused() {
     let (_, mass, _) = chair_world(&app, body2);
     assert!((mass.unwrap() - 30.0).abs() < 1e-3, "the override's mass: {mass:?}");
 }
+
+/// Review pass B, finding 8: the stand pose's target is the use's grip for its carrying hand, not the prop's centre.
+/// A bucket's carry takes it by the bail (`top+0.02`, off the centre by half its height and more), with the holder's
+/// dominant hand; a cup's pick-up patched to `hands: left` takes the left whatever the holder's hand.
+#[test]
+fn the_stand_target_is_the_grip_of_the_carrying_hand() {
+    use crate::held_host::{carrying_side, grip_point};
+    use sf_interaction_bevy::object_use::{LEFT, RIGHT};
+    use sf_interaction_bevy::sf_interaction::object_use::{Bounds, ObjectUseTable};
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let src = db.add_source("mw", &[]);
+    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    let test = db.add_source("test", &[]);
+    let left = r#"[ patch(kind: "sf.interact.use", id: "cup.pick_up", set: { "hands": left }) ]"#;
+    let patched = apply_record_file(&mut db, test, left, RecordFormat::Ron).expect("the patch");
+    assert!(patched.errors.is_empty(), "{:?}", patched.errors);
+    let (table, issues) = ObjectUseTable::from_db(&db, &Vocabulary::default());
+    assert!(issues.is_empty(), "{issues:?}");
+    let bucket = table.get(&RecordId::new("bucket.carry")).expect("bucket.carry");
+    let bounds = Bounds { min: Vec3::new(-0.15, 0.0, -0.15), max: Vec3::new(0.15, 0.3, 0.15) };
+    assert_eq!((carrying_side(bucket, true), carrying_side(bucket, false)), (RIGHT, LEFT));
+    let bail = grip_point(&table, bucket, RIGHT, &bounds);
+    assert!(bail.distance(Vec3::new(0.0, 0.32, 0.0)) < 1e-6, "the bail, not the centre: {bail:?}");
+    let cup = table.get(&RecordId::new("cup.pick_up")).expect("cup.pick_up");
+    assert_eq!((carrying_side(cup, true), carrying_side(cup, false)), (LEFT, LEFT));
+}

@@ -54,6 +54,11 @@ pub(crate) fn baked_humanoid() -> Option<Arc<AnimAsset>> {
 
 /// The game's held-prop schedule over `ws` with the base mod's object uses.
 pub(crate) fn real_app(ws: &WorldspaceId) -> App {
+    real_app_with(ws, "")
+}
+
+/// [`real_app`] with `patches` (a record file, empty: none) applied over the base mod's object uses.
+pub(crate) fn real_app_with(ws: &WorldspaceId, patches: &str) -> App {
     let mut app = App::new();
     app.add_plugins((TimePlugin, TunablesPlugin, PhysicsPlugin::default(), InteractionPlugin, SfAnimPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
@@ -63,6 +68,11 @@ pub(crate) fn real_app(ws: &WorldspaceId) -> App {
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
     apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    if !patches.is_empty() {
+        let test = db.add_source("test", &[]);
+        let outcome = apply_record_file(&mut db, test, patches, RecordFormat::Ron).expect("the test's patches");
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     app
@@ -512,4 +522,223 @@ fn the_stand_pose_limits_and_the_trunk_share_are_the_tunables() {
     let (default, low) = (reach_and_place(&asset, 1.4, 1.0, Vec3::ZERO, &[]), reach_and_place(&asset, 1.4, 1.0, Vec3::ZERO, &[(&USE_BODY_REACH_SHARE, 0.5)]));
     println!("measurement: trunk weight at attach {:.3} (share 0.85), {:.3} (share 0.5)", default.trunk_at_attach, low.trunk_at_attach);
     assert!(low.trunk_at_attach > default.trunk_at_attach, "a lower share bends the trunk more: {low:?} vs {default:?}");
+}
+
+// --- Review pass B (wt/reach-place findings 3, 4, 8): the stand check reads tick state, the carry holds through a
+// put-down's align, the stand pose aims at the use's grip with its carrying hand.
+
+/// A cup on a table `top` m high and 1.8 m wide (its near edge 0.35 m ahead of the origin), `cup_x` m aside, and a walker at the
+/// origin drawn by `asset` at anim LOD `tier` (A3: its pose never evaluated), on the base mod's uses with `patches`:
+/// (app, worldspace, walker, its animator, cup).
+fn table_cup(asset: &Arc<AnimAsset>, patches: &str, tier: AnimTier, (cup_x, top): (f32, f32)) -> (App, WorldspaceId, Entity, Entity, Entity) {
+    let ws = WorldspaceId::new("pass_b");
+    let mut app = real_app_with(&ws, patches);
+    spawn_table(&mut app, &ws, Vec3::new(0.0, -0.05, 0.0), Vec3::new(3.0, 0.05, 3.0));
+    spawn_table(&mut app, &ws, Vec3::new(0.0, top / 2.0, 0.7), Vec3::new(0.9, top / 2.0, 0.35));
+    let walker = spawn_drawn_walker(&mut app, &ws, WorldPos::ORIGIN, asset);
+    let animator = app.world().get::<Mover>(walker).and_then(|m| m.animator).expect("an animator");
+    app.world_mut().entity_mut(animator).insert(AnimLod::forced(tier));
+    let half = Vec3::new(0.04, 0.05, 0.04);
+    let cup = spawn_item(&mut app, &ws, 85, "misc_com_redware_cup_01", WorldPos::ORIGIN.offset(Vec3::new(cup_x, top + half.y + 0.005, 0.42)), half);
+    for _ in 0..3 {
+        app.update();
+    }
+    (app, ws, walker, animator, cup)
+}
+
+/// The table top of the pass B tests, m (the cup clips assume 0.80 m, AN27).
+const PASS_B_TOP: f32 = 0.8;
+
+/// What the link decided for a walker's first held use: the stand pose it aligns onto (feet, yaw), a refusal, or the
+/// use started where it stood.
+#[derive(Debug, PartialEq)]
+enum Decided {
+    Align(Vec3, f32),
+    Refused(String),
+    Started,
+}
+
+/// Asks `walker` to pick up `cup` (`cup.pick_up`, asked) and returns the link's decision, with the drawn right
+/// shoulder's distance from the rest pose's that frame (m; 0 when the body was never drawn). `bend`: the pick-up
+/// clip held at its `attach` mark on the full-body slot meanwhile (the body drawn mid-animation, bent at the hips).
+fn first_decision(app: &mut App, walker: Entity, animator: Entity, cup: Entity, bend: bool) -> (Decided, f32) {
+    use crate::held_host::{rest_arms, use_clip};
+    use crate::npc_hold::{ReachRefused, UseAlign, UseHeld};
+    use sf_anim_graph::{MontageClip, RootMotionMode, SlotRequest};
+    use sf_interaction_bevy::object_use::RIGHT;
+    use sf_interaction_bevy::sf_interaction::use_run::MARK_ATTACH;
+    let pose = bend.then(|| {
+        let mut a = app.world_mut().get_mut::<Animator>(animator).expect("animator");
+        let asset = a.asset.clone();
+        let clip = use_clip(&a, "use.pick_up.cup").expect("the pick-up clip");
+        let at = clip.timeline.time_of(MARK_ATTACH).expect("an attach mark");
+        let slot = asset.graph.slot(mw_graphs::build::slots::FULL).expect("a full-body slot");
+        let req = SlotRequest { root_motion: RootMotionMode::Progress, blend_in: 0.0, blend_out: 0.0, priority: 1, ..SlotRequest::new(MontageClip::Bound(clip.clip)) };
+        a.instance.play_slot(&asset.binding(), slot, req).expect("the clip plays");
+        (slot, at)
+    });
+    let hold_bent = |app: &mut App| {
+        if let Some((slot, at)) = pose {
+            app.world_mut().get_mut::<Animator>(animator).expect("animator").instance.set_slot_progress(slot, at);
+        }
+    };
+    for _ in 0..10 {
+        hold_bent(app);
+        app.update();
+    }
+    app.world_mut().write_message(HoldProp { holder: walker, prop: cup });
+    app.world_mut().write_message(UseHeld { holder: walker, use_id: sf_records::RecordId::new("cup.pick_up") });
+    for _ in 0..60 {
+        hold_bent(app);
+        // The pose the link reads this frame: the last drawn one.
+        let a = app.world().get::<Animator>(animator).expect("animator");
+        let rest = rest_arms(a)[RIGHT].expect("a right arm").0;
+        let upper = a.asset.skeleton.find("Bip01 R UpperArm").expect("an upper arm");
+        let drawn = if a.output.posed { a.output.model.translation(upper).distance(rest) } else { 0.0 };
+        app.update();
+        let w = app.world();
+        if let Some(r) = w.get::<ReachRefused>(walker) {
+            return (Decided::Refused(r.reason.clone()), drawn);
+        }
+        if let Some(u) = w.get::<UseAlign>(walker) {
+            return (Decided::Align(u.to, u.yaw), drawn);
+        }
+        if running(app, walker).is_some() {
+            return (Decided::Started, drawn);
+        }
+    }
+    panic!("the link decided nothing in 60 frames");
+}
+
+/// Finding 3: the stand pose and the refusal are tick state. The same pick-up asked of a walker drawn mid-animation
+/// (its pick-up clip held at the attach mark: bent at the hips, the drawn shoulder well off the rest pose's), of one
+/// drawn standing, and of one never drawn (anim LOD A3) gets the same decision, to the bit: the same stand pose (feet
+/// and yaw), or the same refusal. Before the fix the stand pose came from the drawn shoulder.
+#[test]
+fn the_stand_pose_is_the_same_whether_the_body_is_drawn_bent_or_not_at_all() {
+    let Some(asset) = current_humanoid() else { return };
+    let mut decided = Vec::new();
+    for (tier, bend) in [(AnimTier::A0, true), (AnimTier::A0, false), (AnimTier::A3, false)] {
+        let (mut app, _, walker, animator, cup) = table_cup(&asset, "", tier, (-0.18, PASS_B_TOP));
+        let (d, drawn_off) = first_decision(&mut app, walker, animator, cup, bend);
+        println!("measurement: {tier:?} bent {bend}: {d:?}, drawn shoulder {drawn_off:.3} m off the rest pose's");
+        if bend {
+            assert!(drawn_off > 0.05, "the bent body's drawn shoulder is off the rest pose's ({drawn_off} m): the test proves something");
+        }
+        decided.push(d);
+    }
+    assert!(matches!(decided[0], Decided::Align(..)), "the walker 0.35 m off the table aligns: {decided:?}");
+    assert!(decided.iter().all(|d| *d == decided[0]), "one decision whatever is drawn: {decided:?}");
+}
+
+/// Finding 4: a put-down's align runs with the carry holding the cup in the hand. A walker carrying a cup is asked to
+/// set it on a second table to its right (its near edge 0.85 m off the origin, facing the walker's side): it aligns at least 0.5 m onto the put-down's stand pose, and on every
+/// tick until the put-down use starts the cup (where it is drawn: the walker's `HeldAttach`) stays within 2 cm of the hand's grip (the drawn hand
+/// joint times the carry's grip offset). Before the fix the carry stopped at the ask and the cup hung in the air.
+#[test]
+fn a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns() {
+    use crate::npc_hold::LetGo;
+    let Some(asset) = current_humanoid() else { return };
+    let (mut app, ws, walker, animator, cup) = table_cup(&asset, "", AnimTier::A0, (-0.3, PASS_B_TOP));
+    spawn_table(&mut app, &ws, Vec3::new(1.2, PASS_B_TOP / 2.0, 0.0), Vec3::new(0.35, PASS_B_TOP / 2.0, 0.3));
+    app.world_mut().write_message(HoldProp { holder: walker, prop: cup });
+    let carrying = (0..900).any(|_| {
+        app.update();
+        running(&app, walker).as_deref() == Some("cup.carry")
+    });
+    assert!(carrying, "the walker picked the cup up and carries it");
+    for _ in 0..60 {
+        app.update();
+    }
+    let feet = |app: &App| app.world().get::<Mover>(walker).expect("a mover").loco.position;
+    let start = feet(&app);
+    let spot = WorldTransform { pos: WorldPos::ORIGIN.offset(Vec3::new(0.97, PASS_B_TOP, 0.0)), ..WorldTransform::IDENTITY };
+    app.world_mut().write_message(LetGo { holder: walker, at: Some(spot) });
+    let hands = app.world().resource::<ObjectUseData>().table().frames.get(HUMANOID_FAMILY).expect("the humanoid hands").clone();
+    let mut offset = match app.world().get::<UseProp>(cup).map(|p| p.placement) {
+        Some(PropPlacement::InHand { side, offset }) => Some((side, offset)),
+        _ => None,
+    };
+    let (mut worst, mut ticks) = (0.0_f32, 0);
+    let started = (0..900).any(|_| {
+        app.update();
+        if running(&app, walker).as_deref() == Some("cup.put_down") {
+            return true;
+        }
+        let w = app.world();
+        if let Some(UseProp { placement: PropPlacement::InHand { side, offset: o }, .. }) = w.get::<UseProp>(cup) {
+            offset = Some((*side, *o));
+        }
+        let (side, o) = offset.expect("the carry's grip offset");
+        let drawn = w.get::<HeldDrawn>(walker).expect("drawn");
+        let a = w.get::<Animator>(animator).expect("animator");
+        let hand = joint_world(a, a.asset.skeleton.find(&hands.bones[side]).expect("the hand joint"), &drawn.frame, drawn.scale).expect("posed");
+        let grip = hand.pos.offset(hand.rotation * o.translation);
+        // Where the cup is drawn (the carried body's pose this frame; the physics pose trails it by a tick in motion).
+        let is = w.get::<HeldAttach>(walker).and_then(|a| a.0).expect("the cup is drawn on the walker's hold");
+        worst = worst.max(grip.delta(is.pos).as_vec3().length());
+        ticks += 1;
+        false
+    });
+    assert!(started, "the put-down started (refused: {:?})", app.world().get::<crate::npc_hold::ReachRefused>(walker));
+    let aligned = start.delta(feet(&app)).as_vec3().with_y(0.0).length();
+    println!("measurement: aligned {aligned:.3} m over {ticks} ticks; the cup at most {worst:.4} m off the hand's grip");
+    assert!(aligned >= 0.5, "the walker aligned at least 0.5 m before the put-down ({aligned} m)");
+    assert!(worst < 0.02, "the cup stayed in the hand while the walker aligned: {worst} m off its grip");
+}
+
+/// Picks up the cup from a 1.20 m shelf (`cup.pick_up` asked; high enough that the stand pose is not pressed against
+/// the shelf's edge, so the shoulder's side shows) with the uses patched by `patches`: the feet when the cup attached, the
+/// hand that took it (the runtime's carrying side) and that hand joint's distance from its grip target then, m.
+fn pick_up_with(asset: &Arc<AnimAsset>, patches: &str) -> (Vec3, usize, f32) {
+    use crate::held_host::UseSpace;
+    use crate::npc_hold::UseHeld;
+    use sf_interaction_bevy::UseHands;
+    let (mut app, _, walker, animator, cup) = table_cup(asset, patches, AnimTier::A0, (-0.18, 1.2));
+    app.world_mut().write_message(HoldProp { holder: walker, prop: cup });
+    app.world_mut().write_message(UseHeld { holder: walker, use_id: sf_records::RecordId::new("cup.pick_up") });
+    let hands = app.world().resource::<ObjectUseData>().table().frames.get(HUMANOID_FAMILY).expect("the humanoid hands").clone();
+    let mut grips: [Option<WorldTransform>; 2] = [None, None];
+    for _ in 0..900 {
+        app.update();
+        let w = app.world();
+        assert!(w.get::<crate::npc_hold::ReachRefused>(walker).is_none(), "the pick-up was refused: {:?}", w.get::<crate::npc_hold::ReachRefused>(walker));
+        if let Some(PropPlacement::InHand { side, .. }) = w.get::<UseProp>(cup).map(|p| p.placement)
+            && running(&app, walker).as_deref() == Some("cup.pick_up")
+        {
+            let drawn = w.get::<HeldDrawn>(walker).expect("drawn");
+            let a = w.get::<Animator>(animator).expect("animator");
+            let hand = joint_world(a, a.asset.skeleton.find(&hands.bones[side]).expect("the hand joint"), &drawn.frame, drawn.scale).expect("posed");
+            let target = grips[side].expect("the hand reached for its grip before attach");
+            let feet = WorldPos::ORIGIN.delta(w.get::<Mover>(walker).expect("a mover").loco.position).as_vec3();
+            return (feet, side, hand.pos.delta(target.pos).as_vec3().length());
+        }
+        if let (Some(space), Some(h)) = (w.get::<UseSpace>(walker), w.get::<UseHands>(walker)) {
+            for (i, g) in grips.iter_mut().enumerate() {
+                if let Some((t, _)) = h.ik[i] {
+                    *g = Some(space.to_world(&t));
+                }
+            }
+        }
+    }
+    panic!("the cup never attached");
+}
+
+/// Finding 8: the stand pose aims at the use's grip with its carrying hand. The cup's pick-up patched to the left hand
+/// (`hands: left`) stands the body for its left arm, not the right: its feet are more than 0.1 m from the right-handed
+/// pick-up's (the shoulders' spread, mirrored), the runtime carries with the left hand (the link's `carrying_side`
+/// agrees with it), and that hand is on its grip within 2 cm when the cup attaches. Before the fix both stood for the
+/// right arm.
+#[test]
+fn a_left_handed_pick_up_stands_for_the_left_arm_and_reaches_with_it() {
+    use sf_interaction_bevy::object_use::{LEFT, RIGHT};
+    let Some(asset) = current_humanoid() else { return };
+    let (right_feet, right_side, right_off) = pick_up_with(&asset, "");
+    let left = r#"[ patch(kind: "sf.interact.use", id: "cup.pick_up", set: { "hands": left }) ]"#;
+    let (left_feet, left_side, left_off) = pick_up_with(&asset, left);
+    let apart = right_feet.with_y(0.0).distance(left_feet.with_y(0.0));
+    println!("measurement: right feet {right_feet:?} (hand off grip {right_off:.4} m), left feet {left_feet:?} (hand off grip {left_off:.4} m), {apart:.3} m apart");
+    assert_eq!((right_side, left_side), (RIGHT, LEFT), "the runtime carries with the use's hand");
+    assert!(apart > 0.1, "the left-handed stand pose is the left arm's ({apart} m from the right's)");
+    assert!(right_off < 0.02 && left_off < 0.02, "each hand is on its grip at attach: right {right_off} m, left {left_off} m");
 }

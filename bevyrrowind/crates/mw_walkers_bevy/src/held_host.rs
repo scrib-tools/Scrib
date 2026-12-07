@@ -75,7 +75,7 @@ use sf_controller::CharacterFrame;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::object_use::{LEFT, RIGHT};
 use sf_interaction_bevy::sf_interaction::Frame;
-use sf_interaction_bevy::sf_interaction::object_use::{HandFrame, ObjectUseTable};
+use sf_interaction_bevy::sf_interaction::object_use::{GripHand, HandFrame, Hands, ObjectUse, ObjectUseTable};
 use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, ReachBody, UseTimeline};
 use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
 
@@ -552,12 +552,14 @@ pub(crate) fn walker_hands(
     >,
     props: Query<&UseProp>,
     mut animators: Query<&mut Animator>,
+    mut rest: Local<RestArms>,
 ) {
     use mw_graphs::build::{ik, params};
     let share = settings.0.use_body_reach_share;
     for (mover, hands, space, active) in &bodies {
         let Some(mut a) = mover.animator.and_then(|e| animators.get_mut(e).ok()) else { continue };
         let a = &mut *a;
+        let arms = rest.of(a);
         let (frame, inv) = (mover.drawn_frame(), mover.body_scale.recip());
         let carrying = active.and_then(|u| props.get(u.prop).ok()).and_then(|p| match p.placement {
             PropPlacement::InHand { side, .. } => Some(side),
@@ -575,56 +577,119 @@ pub(crate) fn walker_hands(
             {
                 *t = target.map(|(position, rotation, _)| sf_anim_graph::IkTarget { position, rotation: Some(rotation) });
             }
-            let body = target.map_or(0.0, |(p, _, w)| w * past_reach(a, slot, p, share));
+            let body = target.map_or(0.0, |(p, _, w)| w * past_reach(arms[i], p, share));
             a.set_float(weight, target.map_or(0.0, |(.., w)| w));
             a.set_float(trunk, body);
         }
     }
 }
 
-/// How far past `share` of its arm's length `target` (character space, unscaled) lies from the shoulder of the
-/// arm that IK slot `slot` drives, 0-1 (1 at the arm's full length and beyond). The shoulder and the arm are the
-/// rest pose's, so a trunk the full-body IK bent never lowers its own gate.
+/// How far past `share` of its arm's length `target` (character space, unscaled) lies from the shoulder of `arm`
+/// (a [`rest_arms`] entry), 0-1 (1 at the arm's full length and beyond). The shoulder and the arm are the rest
+/// pose's, so a trunk the full-body IK bent never lowers its own gate.
 #[must_use]
-pub fn past_reach(a: &Animator, slot: &str, target: Vec3, share: f32) -> f32 {
-    let Some((shoulder, length)) = rest_arm(a, slot) else { return 0.0 };
+pub fn past_reach(arm: Option<(Vec3, f32)>, target: Vec3, share: f32) -> f32 {
+    let Some((shoulder, length)) = arm else { return 0.0 };
     ((shoulder.distance(target) / length - share) / (1.0 - share).max(1e-3)).clamp(0.0, 1.0)
 }
 
-/// The arm IK slot `slot` drives (its `LimbIk` op's joints): the upper arm joint in the rest pose (character
-/// space, unscaled) and the arm's length (upper arm plus forearm), or `None` (no such op, a degenerate arm).
+/// A body's two arms ([`rest_arms`]), indexed `LEFT` / `RIGHT`: the shoulder (character space, unscaled) and the
+/// arm's length.
+pub type Arms = [Option<(Vec3, f32)>; 2];
+
+/// The arms the graph's hand IK drives (its `LimbIk` ops on the `hand_l` / `hand_r` slots), indexed `LEFT` /
+/// `RIGHT`: each one's upper arm joint in the skeleton's rest pose (character space, unscaled) and its length (upper
+/// arm plus forearm), or `None` (no such op, a degenerate arm). Allocates the rest pose: systems read it through
+/// [`RestArms`].
 #[must_use]
-pub fn rest_arm(a: &Animator, slot: &str) -> Option<(Vec3, f32)> {
-    let k = a.asset.graph.ik_target(slot)?;
-    let arm = a.asset.graph.ops.iter().find_map(|e| match &e.op {
-        sf_anim_graph::Op::LimbIk { limb, target, .. } if usize::from(*target) == k => Some(limb.solved()),
-        _ => None,
-    });
-    let &[upper, lower, hand] = arm? else { return None };
+pub fn rest_arms(a: &Animator) -> Arms {
+    use mw_graphs::build::ik;
     let rest = a.asset.skeleton.rest_model();
-    let p = |j: u16| rest.get(usize::from(j)).map_or(Vec3::ZERO, |m| Vec3::from(m.translation));
-    let length = p(upper).distance(p(lower)) + p(lower).distance(p(hand));
-    (length > 1e-4).then_some((p(upper), length))
+    let p = |j: u16| rest.get(usize::from(j)).map(|m| Vec3::from(m.translation));
+    let arm = |slot: &str| {
+        let k = a.asset.graph.ik_target(slot)?;
+        let limb = a.asset.graph.ops.iter().find_map(|e| match &e.op {
+            sf_anim_graph::Op::LimbIk { limb, target, .. } if usize::from(*target) == k => Some(limb.solved()),
+            _ => None,
+        })?;
+        let &[upper, lower, hand] = limb else { return None };
+        let (upper, lower, hand) = (p(upper)?, p(lower)?, p(hand)?);
+        let length = upper.distance(lower) + lower.distance(hand);
+        (length > 1e-4).then_some((upper, length))
+    };
+    let mut out = [None; 2];
+    out[LEFT] = arm(ik::HAND_L);
+    out[RIGHT] = arm(ik::HAND_R);
+    out
 }
 
-/// A body's reach for its stand pose ("Stand pose"): the right (`right`) or left arm of its graph's hand IK in the
-/// last drawn pose (character space; the rest pose before the first), scaled by the body's `scale`, and the trunk's
-/// give `trunk` (m at scale 1, `interact.use.trunk_reach_m`, scaled too). The drawn pose, as the wall brace's (`mw_player_bevy::grip`): the
-/// stand pose is taken standing, before the use bends anything.
+/// [`rest_arms`] once per animation asset (its skeleton and graph; a system's `Local`, as `mw_player_bevy::grip`
+/// keeps its palm axes): the rest pose is allocated the first time a body of that asset asks, never per frame. Keyed
+/// by the asset's address; each entry keeps a `Weak` of it, so the address is never reused while the entry lives,
+/// and entries whose asset is gone are dropped when a new one is added.
+#[derive(Default)]
+pub struct RestArms(HashMap<usize, (std::sync::Weak<sf_anim_bevy::AnimAsset>, Arms)>);
+
+impl RestArms {
+    /// The arms of `a`'s skeleton and graph ([`rest_arms`]).
+    pub fn of(&mut self, a: &Animator) -> Arms {
+        let key = Arc::as_ptr(&a.asset).addr();
+        if let Some((_, arms)) = self.0.get(&key) {
+            return *arms;
+        }
+        self.0.retain(|_, (asset, _)| asset.strong_count() > 0);
+        let arms = rest_arms(a);
+        self.0.insert(key, (Arc::downgrade(&a.asset), arms));
+        arms
+    }
+}
+
+/// A body's reach for its stand pose ("Stand pose"): `arm` (a [`rest_arms`] entry: the skeleton's rest pose, never
+/// the drawn one, so the answer is the same whether the body is drawn, at which animation frame and at which anim
+/// LOD) scaled by the body's `scale`, and the trunk's give `trunk` (m at scale 1, `interact.use.trunk_reach_m`,
+/// scaled too).
+#[must_use]
+pub fn reach_of(arm: (Vec3, f32), scale: Vec3, trunk: f32) -> ReachBody {
+    let (shoulder, length) = arm;
+    ReachBody { shoulder: shoulder * scale, arm: length * scale.y, trunk: trunk * scale.y }
+}
+
+/// [`reach_of`] the right (`right`) or left arm of `a`'s graph, for one-off callers (it allocates the rest pose;
+/// systems use [`RestArms`]).
 #[must_use]
 pub fn reach_body(a: &Animator, right: bool, scale: Vec3, trunk: f32) -> Option<ReachBody> {
-    use mw_graphs::build::ik;
-    let slot = if right { ik::HAND_R } else { ik::HAND_L };
-    let (rest_shoulder, arm) = rest_arm(a, slot)?;
-    let model = &a.output.model;
-    let upper = a.asset.graph.ik_target(slot).and_then(|k| {
-        a.asset.graph.ops.iter().find_map(|e| match &e.op {
-            sf_anim_graph::Op::LimbIk { limb, target, .. } if usize::from(*target) == k => limb.solved().first().copied(),
-            _ => None,
-        })
+    Some(reach_of(rest_arms(a)[if right { RIGHT } else { LEFT }]?, scale, trunk))
+}
+
+/// The hand that carries `u`'s prop: the one-hand use's hand, else the holder's dominant one. The runtime's rule
+/// (`sf_interaction_bevy::object_use`'s carrier, private there; a left-handed use proves they agree:
+/// `held_real_tests`).
+#[must_use]
+pub fn carrying_side(u: &ObjectUse, right_handed: bool) -> usize {
+    match u.hands {
+        Hands::Left => LEFT,
+        Hands::Right => RIGHT,
+        Hands::Either | Hands::Both => {
+            if right_handed {
+                RIGHT
+            } else {
+                LEFT
+            }
+        }
+    }
+}
+
+/// Where on a prop of `bounds` (its local frame, the class frame) the hand on `side` takes `u`'s grip: the grip's
+/// point (a keypoint, a bounds expression; the palm swings about it to face the holder), the bounds' centre when the
+/// use has no grip for that hand.
+#[must_use]
+pub fn grip_point(table: &ObjectUseTable, u: &ObjectUse, side: usize, bounds: &Bounds) -> Vec3 {
+    let grip = u.grips.iter().find(|g| match g.hand {
+        GripHand::Main => true,
+        GripHand::Left => side == LEFT,
+        GripHand::Right => side == RIGHT,
     });
-    let shoulder = upper.filter(|&j| a.output.posed && usize::from(j) < model.mats.len()).map_or(rest_shoulder, |j| model.translation(usize::from(j)));
-    Some(ReachBody { shoulder: shoulder * scale, arm: arm * scale.y, trunk: trunk * scale.y })
+    grip.zip(table.class(&u.class)).map_or_else(|| bounds.centre(), |(g, class)| class.point(&g.at, bounds))
 }
 
 /// A holder link's presentation state (present from the grab to the let-go; a carried body that is no item
