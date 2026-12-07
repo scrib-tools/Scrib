@@ -50,6 +50,11 @@ agent result on behaviour is a guess.
 
 ## What was done (state at 15:05)
 
+**Update 15:30, on the owner's word ("commit and push everything ... To main"):** main = d54cf7c6, pushed, and now
+also holds `wt/reach-place` (merge commit d54cf7c6, unverified in the game like the rest) and the IN-POSE verdict.
+The stopped diagnosis agent's partial work is committed as WIP on branch `wt/pose-live` (48efaace, pushed, NOT in
+main: it was never compiled and its tests may fail by design). The lines below describe the state before that.
+
 - **main = d167125b, pushed**: the seat branch `wt/pose-slots` merged (9 commits + merge of main): procedural
   enter/exit for pose slots (`sf_action/src/pose.rs`), pose clip slots renamed to follow the furniture defs, the
   player loads every pose family, lean / lie / bed-edge sit run as sit, sleep lies down first, pose families and
