@@ -74,6 +74,9 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [Bevy projects](industry/bevy-projects.md): what other Bevy open-world projects do, and that none reach the target scale
 [Clouds and weather](industry/clouds-and-weather.md): Nubis/HZD coverage maps, regional influence, envelope clouds, rain under cloud density, UE local fog, why local storms must not be pillars
 [Crimson Desert](industry/crimson-desert.md): per-pixel RT GI and RT AO, SSR with an RT fallback, lit volumes, displacement/parallax and screen-space displacement; what fits our CPU-bound frame (screen-space lamp shadows)
+[Cyberpunk: one frame](industry/cyberpunk-frame.md): the raster frame pass by pass from two published captures: G-buffer, AO, shadows, light tiles, GI and fog volumes, SSR, post, with sizes and formats
+[Cyberpunk: the look](industry/cyberpunk-look.md): area lights, portal lights, probe GI, layered materials, transparency, with published ms; benchmark runs on the owner's laptop
+[Decima: the look](industry/decima-look.md): irradiance volumes over the day, baked sky visibility, height fog + atmosphere, cubemaps, antialiasing (Horizon, Death Stranding)
 [FableFlight](industry/fableflight.md): code study of an open-source flight sim with a horizon-wide view; what makes its distance cheap (satellite far albedo, SSE LOD, sliced map refresh, 160 km clouds, shadowed haze), ranked takeaways for us
 
 ## Ledgers (`../ledger/`)
