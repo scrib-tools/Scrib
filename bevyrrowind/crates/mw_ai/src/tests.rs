@@ -816,7 +816,7 @@ fn navmesh_walk_left_mid_way_continues_on_the_pathgrid() {
     assert!(matches!(out.nav, NavCommand::MoveTo { .. }), "{:?}", out.nav);
     assert!(driver.is_walking());
     // Off the navmesh from here on: the next fallback step walks a pathgrid route at once.
-    let out = driver.update_fallback(Some(&graph), home, 0.1, &ExecConfig::default());
+    let out = driver.update_fallback(Some(&graph), home, 0.0, 0.1, &ExecConfig::default());
     assert!(out.walking, "stalled on the navmesh MoveTo");
     assert!(driver.follower().is_some());
     assert!(out.intent.desired_velocity.length() > 0.1, "{:?}", out.intent.desired_velocity);
@@ -983,4 +983,42 @@ fn an_actor_that_keeps_a_post_walks_back_to_it_off_the_navmesh() {
     let gaps: Vec<u32> = tries.windows(2).map(|w| w[1] - w[0]).collect();
     println!("tries at {tries:?}");
     assert!(gaps.len() >= 4 && gaps[gaps.len() - 1] > 4 * gaps[0], "{gaps:?}");
+}
+
+/// Turned on its post (a gesture, a greeting) it turns back, on the navmesh and off it, its step waiting; not while it
+/// attends to somebody, and not away from its post.
+#[test]
+fn an_actor_turned_on_its_post_turns_back() {
+    use sf_ai::{ExecConfig, ExecContext, FaceTarget, NavMoveState};
+    use sf_world::Location;
+
+    let post = interior(&grid(&[[500, 500, 0]], &[])).position(0);
+    let mut planner = WanderPlanner::new(no_idles(0.0), post);
+    planner.facing = Some(3.0);
+    let cfg = ExecConfig::default();
+    for navmesh in [true, false] {
+        let mut driver = WanderDriver::new(planner.clone(), 1.5, 7);
+        let facing = |driver: &mut WanderDriver, pos: WorldPos, yaw: f32| {
+            if navmesh {
+                let location = Location::new(mw_world::ids::exterior(), pos);
+                let ctx = ExecContext { location, yaw, dt: 0.1, nav: NavMoveState::Idle, decide: true };
+                driver.step_htn(None, &ctx, &cfg, None).facing
+            } else {
+                driver.update_fallback(None, pos, yaw, 0.1, &cfg).intent.desired_facing
+            }
+        };
+        assert_eq!(facing(&mut driver, post, 3.0), None, "as placed");
+        assert_eq!(facing(&mut driver, post, 1.0), Some(3.0), "turned");
+        assert_eq!(facing(&mut driver, post, 3.0 - std::f32::consts::TAU), None, "a full turn on is the same way");
+        driver.attends = true;
+        assert_eq!(facing(&mut driver, post, 1.0), None, "it looks at somebody");
+        driver.attends = false;
+        // A caller's own turn runs first.
+        driver.face(FaceTarget::Yaw(1.0), 0.0);
+        assert_ne!(facing(&mut driver, post, 1.0), Some(3.0));
+        assert_eq!(facing(&mut driver, post, 1.0), Some(3.0), "then back");
+        // Off its post its step ends first, then it walks.
+        let off = post.offset(Vec3::X * 4.0);
+        assert_eq!(facing(&mut driver, off, 1.0), None);
+    }
 }

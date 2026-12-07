@@ -13,6 +13,7 @@
 //!   method set on `sf_ai` (`MA3`, replacing `PathWalkScaffold`).
 //! - [`packages`]: record AI packages (`AI_W`/`AI_T`/`AI_E`/`AI_F`/`AI_A`) as `sf_ai`
 //!   directives (`MA2a`).
+//! - [`placed`]: where the content places the actors that keep a post.
 //! - [`policy`]: `OpenMW`'s `AiSequence` stack rules as [`MorrowindPolicy`] (`MA2b`).
 //! - [`settings`]: AI settings considerations: the Fight / aggression rating (`MA4d`) and the Flee
 //!   rating and flee decision (`MA4f`), the greeting state machine (`MA4c1`).
@@ -27,6 +28,7 @@ pub mod nav;
 pub mod night_locks;
 pub mod packages;
 pub mod pathgrid;
+pub mod placed;
 pub mod policy;
 pub mod relations;
 pub mod schedules;

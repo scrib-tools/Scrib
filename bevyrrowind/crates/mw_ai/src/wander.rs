@@ -148,7 +148,7 @@ pub struct WanderPlanner {
     pub wander: Wander,
     /// Spawn position; goals stay within `wander.distance` of it. With a distance of 0 it is the actor's post.
     pub home: WorldPos,
-    /// The engine yaw it faces at its post, once it walked back there ([`Self::keeps_post`]).
+    /// The engine yaw it faces at its post ([`Self::keeps_post`]).
     pub facing: Option<f32>,
     /// `fIdleChanceMultiplier`.
     pub idle_mult: f32,
@@ -180,7 +180,10 @@ impl WanderPlanner {
 
     /// `AI_W` with a distance of 0: the actor stands at [`Self::home`] and rolls its idles there. `OpenMW` keeps the same
     /// package running (`aiwander.cpp` @ 5f3aafb: 587, no idle and no distance never moves on to a walk; 308-335 and 886,
-    /// no positions to walk to), but leaves an actor where something else took it; ours walks back ([`Self::to_post`]).
+    /// no positions to walk to). It walks an actor back after combat, pursuit and casting (`aisequence.cpp` 408-430: an
+    /// `AiInternalTravel` to where it stood or was walking to, `aiwander.cpp` 367-373), with no yaw to turn to; whatever
+    /// else moved it, it stays there. Ours goes back to the post and its yaw from anything ([`Self::to_post`]), under every
+    /// rule set.
     #[must_use]
     pub fn keeps_post(&self) -> bool {
         self.wander.distance <= 0.0

@@ -1,79 +1,158 @@
 //! An NPC that keeps a post (`AI_W` distance 0: shopkeepers, guards; 705 of `Morrowind.esm`'s 2675), made by the game's own
 //! spawn systems ([`super::attach`], the directive stack from its record) and run by the drive on the fixed tick: it makes
-//! gestures, rolls its idles with them off, is walked round, and goes back when something took it away.
+//! gestures, rolls its idles with them off, is walked round, and goes back to its placement and the yaw it has there,
+//! whatever took it away or turned it.
 
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_math::{Quat, Vec3};
+use bevy_math::{DVec3, Quat, Vec3};
 use bevy_transform::components::Transform;
+use mw_ai::placed::PlacedActors;
+use mw_game_core::player::PlayerBody;
 use mw_graphs::build::params as gp;
+use sf_action_bevy::ActionBody;
 use sf_ai::ActorKey;
-use sf_ai_bevy::{AiActor, AiAwareness};
+use sf_ai::alloc::Pin;
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptionSettings, AiPin, AiSchedules, AiTimeSkips};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_character::{CharacterState, OutfitKey};
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
-use sf_controller_bevy::{Avoider, Dormant, Mover};
+use sf_controller::Locomotion;
+use sf_controller_bevy::{Avoider, Dormant, Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::performer::Channels;
-use sf_records::{RecordDb, RecordId};
+use sf_ids::GameInstant;
+use sf_nav_bevy::NavWorldGraph;
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
-use sf_world_bevy::WorldspaceRoot;
-use tes3::esp::{AiPackage, AiWanderPackage, Npc};
+use sf_world_bevy::{ActiveWorldspace, WorldspaceRoot};
+use tes3::esp::{AiPackage, AiTravelPackage, AiWanderPackage, Cell, CellData, CellFlags, Npc, Reference};
 
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer, wrap};
+use super::greeting_tests::{hello_sheet, hello_table_and_voice};
 use super::held_real_tests::baked_humanoid;
-use super::mannerism_tests::{dress, gesture, give_torch, replaced, run, set};
+use super::mannerism_tests::{dress, gesture, give_torch, light, replaced, run, set};
+use super::performer_tests::meet;
 use super::search_tests::planar;
-use super::slot_use_tests::asset;
+use super::slot_use_tests::{asset, chair, chairs_app};
 use super::{Scripted, Walker, WalkerContent, attach};
 use crate::directive_drive::DirectiveDrive;
-use crate::mannerism::Mannerisms;
+use crate::greeting::Greeting;
+use crate::mannerism::{Falling, Mannerisms};
 use crate::performer::{Part, WalkerBody, displace};
+use crate::post::Placed;
 
 const HZ: usize = 60;
 const KEEPER: &str = "test_keeper";
 const DRIFTER: &str = "test_drifter";
+/// Its record walks it somewhere first.
+const MOVER: &str = "test_mover";
 /// The yaw the NPC is placed with.
 const YAW: f32 = 1.0;
 
-/// Somebody who keeps a post with every idle, and one whose record has no package.
+/// The content file of [`records`], and the reference that places [`KEEPER`] at [`home`], facing [`YAW`].
+const FILE: &str = "test";
+const KEEPER_REF: u32 = 7;
+
+/// A point of the room in the content's coordinates.
+#[allow(clippy::cast_possible_truncation)]
+fn mw(p: WorldPos) -> [f32; 3] {
+    let DVec3 { x, y, z } = p.to_f64() / mw_world::convert::UNIT_METERS_F64;
+    [x as f32, -z as f32, y as f32]
+}
+
+/// Where [`MOVER`] goes.
+fn away() -> WorldPos {
+    home().offset(Vec3::new(6.0, 0.0, -3.0))
+}
+
+/// Somebody who keeps a post with every idle, one whose record has no package and one whose record goes away first; and the
+/// shipped day patterns.
 fn records() -> Arc<RecordDb> {
     let mut db = RecordDb::new();
-    db.register::<Npc>(mw_actors::NPC_KIND).unwrap();
-    db.register::<tes3::esp::Creature>(mw_actors::CREATURE_KIND).unwrap();
-    let source = db.add_source("test", &[]);
-    let stays = AiPackage::Wander(AiWanderPackage { distance: 0, idle2: 60, idle3: 60, ..AiWanderPackage::default() });
-    for (id, ai_packages) in [(KEEPER, vec![stays]), (DRIFTER, vec![])] {
+    mw_records::register_kinds(&mut db).unwrap();
+    mw_ai::schedules::register_schedule_kinds(&mut db).unwrap();
+    let source = db.add_source(FILE, &[]);
+    let stays = || AiPackage::Wander(AiWanderPackage { distance: 0, idle2: 60, idle3: 60, ..AiWanderPackage::default() });
+    let goes = AiPackage::Travel(AiTravelPackage { location: mw(away()), ..AiTravelPackage::default() });
+    for (id, ai_packages) in [(KEEPER, vec![stays()]), (DRIFTER, vec![]), (MOVER, vec![goes, stays()])] {
         db.define(source, RecordId::new(id), Npc { id: id.into(), ai_packages, ..Npc::default() }).unwrap();
     }
+    // The content turns the other way round (clockwise from above).
+    let placed = Reference { id: KEEPER.into(), refr_index: KEEPER_REF, translation: mw(home()), rotation: [0.0, 0.0, -YAW], ..Reference::default() };
+    let data = CellData { flags: CellFlags::IS_INTERIOR, grid: (0, 0) };
+    let cell = Cell { name: nav_ws().as_str().into(), data, references: [((source.0, KEEPER_REF), placed)].into_iter().collect(), ..Cell::default() };
+    db.define(source, RecordId::new("room"), cell).unwrap();
+    let out = apply_record_file(&mut db, source, include_str!("../../mw_mods/data/records/schedules.ron"), RecordFormat::Ron).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
     Arc::new(db)
+}
+
+fn keeper_key() -> u128 {
+    mw_world::ids::placement_id(FILE, KEEPER_REF).0
 }
 
 /// The drive with the game's spawn systems over `db`, the shipped gestures outdoors and somebody looking on.
 fn app(db: Arc<RecordDb>) -> App {
+    app_with(|app| spawns(app, db))
+}
+
+fn spawns(app: &mut App, db: Arc<RecordDb>) {
+    app.insert_resource(Placed(PlacedActors::build(&db)))
+        .insert_resource(WalkerContent { db, min_walk: 100.0, max_walk: 200.0, idle_mult: 0.75 })
+        .init_resource::<crate::directives::PendingPackages>()
+        .add_plugins(SfAnimPlugin)
+        .add_systems(Update, (attach, crate::directives::seed_directives).chain());
+    dress(app);
+}
+
+/// [`app`] with the far tier (the game clock, set by hand) from `hour` on.
+fn days(db: Arc<RecordDb>, hour: u64) -> App {
     app_with(|app| {
-        app.insert_resource(WalkerContent { db, min_walk: 100.0, max_walk: 200.0, idle_mult: 0.75 })
-            .init_resource::<crate::directives::PendingPackages>()
-            .add_plugins(SfAnimPlugin)
-            .add_systems(Update, (attach, crate::directives::seed_directives).chain());
-        dress(app);
+        // Nothing advances it here: the scale is the far tier's walk.
+        app.insert_resource(GameClock::new(at_hour(hour), 30.0))
+            .insert_resource(NavWorldGraph::default())
+            .insert_resource(ActiveWorldspace(Some(nav_ws())));
+        spawns(app, db);
     })
+}
+
+fn at_hour(hour: u64) -> GameInstant {
+    GameInstant(hour * sf_ids::clock::MS_PER_HOUR)
+}
+
+fn secs(app: &mut App, secs: usize) {
+    for _ in 0..secs * HZ {
+        app.update();
+    }
+}
+
+/// How far `e` is from where [`KEEPER`] is placed, m, and from the yaw it has there, radians.
+fn off_post(app: &App, e: Entity) -> (f32, f32) {
+    let (at, yaw) = pose(app, e);
+    (planar(at, home()), wrap(yaw - YAW).abs())
 }
 
 /// The placed NPC `id` as the character spawner leaves it once dressed, its ground loaded.
 fn place(app: &mut App, id: &str, key: u128, body: Arc<AnimAsset>) -> Entity {
+    place_at(app, id, key, body, (home(), YAW))
+}
+
+/// [`place`] for a body whose pose the overlay has.
+fn place_at(app: &mut App, id: &str, key: u128, body: Arc<AnimAsset>, (at, yaw): (WorldPos, f32)) -> Entity {
     let world = app.world_mut();
     let root = world.spawn((WorldspaceRoot { id: nav_ws(), layer: 0 }, Transform::IDENTITY)).id();
-    let (coord, local) = sf_world_bevy::to_grid(home());
+    let (coord, local) = sf_world_bevy::to_grid(at);
     let cell = world.spawn((coord, Transform::IDENTITY, ChildOf(root))).id();
     let body = world.spawn((Transform::IDENTITY, Animator::new(body), AnimLod::forced(AnimTier::A0))).id();
     let outfit = OutfitCacheKey { skeleton: "meshes/base_anim.nif".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
     let dressed = CharacterBody { body, skeleton: outfit.skeleton.clone(), key: outfit, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
     let character = Character::Record { kind: mw_actors::NPC_KIND.into(), id: RecordId::new(id), state: CharacterState::default() };
-    let at = Transform { rotation: Quat::from_rotation_y(YAW), ..local };
-    let e = world.spawn((character, dressed, CharacterPlacement(PlacementId(key)), at, ChildOf(cell))).id();
+    let drawn = Transform { rotation: Quat::from_rotation_y(yaw), ..local };
+    let e = world.spawn((character, dressed, CharacterPlacement(PlacementId(key)), drawn, ChildOf(cell))).id();
     app.update();
     let mut npc = app.world_mut().entity_mut(e);
     assert_eq!(npc.get::<AiActor>().map(|a| a.0), Some(ActorKey(key)), "`attach` made it an AI actor");
@@ -138,7 +217,7 @@ fn an_npc_taken_from_its_post_walks_back_and_faces_as_before() {
     let e = place(&mut app, KEEPER, 6, asset("other"));
     let (post, yaw) = pose(&app, e);
     assert!(wrap(yaw - YAW).abs() < 0.1 && planar(post, home()) < 0.01, "placed at {post:?}, {yaw}");
-    let away = home().offset(Vec3::new(6.0, 0.0, -3.0));
+    let away = away();
     let displaced = |app: &mut App, to: WorldPos| {
         app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = to;
     };
@@ -165,6 +244,185 @@ fn an_npc_taken_from_its_post_walks_back_and_faces_as_before() {
     assert!(planar(pose(&app, e).0, away) < 0.1, "the tunable says how far off is off");
 }
 
+/// The direction `yaw` faces.
+fn ahead(yaw: f32) -> Vec3 {
+    Vec3::new(yaw.sin(), 0.0, yaw.cos())
+}
+
+/// Ticks until `e` faces as placed again, and the most it turned in one tick.
+fn turns_back(app: &mut App, e: Entity, secs: usize) -> Option<(usize, f32)> {
+    let mut most = 0.0_f32;
+    (0..secs * HZ).find_map(|tick| {
+        let was = pose(app, e).1;
+        app.update();
+        most = most.max(wrap(pose(app, e).1 - was).abs());
+        (off_post(app, e).1 <= 0.05).then_some((tick, most))
+    })
+}
+
+/// A fire behind its back: it turns round, warms its hands, and turns back to how it was placed.
+#[test]
+fn an_npc_on_post_turns_back_after_a_gesture() {
+    let mut app = chairs_app(&chair(), |app| spawns(app, records()));
+    let e = place(&mut app, KEEPER, keeper_key(), asset("life.warm_hands"));
+    light(&mut app, "light_pitfire00", 901, ahead(YAW) * -1.3);
+    assert_eq!(gesture(&mut app, e, 60).as_deref(), Some("life.warm_hands"));
+    assert!(off_post(&app, e).1 > 2.5, "it faces the fire: {:?}", off_post(&app, e));
+    let over = (0..30 * HZ).any(|_| {
+        app.update();
+        run(&app, e).is_none()
+    });
+    assert!(over && off_post(&app, e).1 > 2.5, "over, still at the fire");
+    let (ticks, most) = turns_back(&mut app, e, 5).expect("its back to the counter for good");
+    println!("turned back in {ticks} ticks, at most {most:.3} rad a tick");
+    assert!(ticks > 5 && most < 0.5, "a turn, no snap: {ticks} ticks, {most} rad");
+    assert!(off_post(&app, e).0 < 0.05);
+}
+
+/// Greeted from behind, it turns to the player, stays turned while it looks at them or talks, and turns back once they are
+/// gone; somebody at the counter it keeps in view as it turns.
+#[test]
+fn an_npc_on_post_turns_back_after_a_greeting_and_a_talk() {
+    let mut app = app_with(|app| {
+        hello_table_and_voice(app, true);
+        app.init_resource::<AiPerceptClock>().init_resource::<AiPerceptionSettings>();
+        spawns(app, records());
+    });
+    set(&mut app, "mw.rules.ai.mannerisms", "false");
+    let e = place(&mut app, KEEPER, keeper_key(), asset("other"));
+    let sheet = hello_sheet(&app, keeper_key(), 30.0);
+    app.world_mut().entity_mut(e).insert(sheet);
+    let far = ActionBody::new(Locomotion::new(home().offset(Vec3::X * 15.0), 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let player = app.world_mut().spawn((PlayerBody, far)).id();
+    let greets = |app: &App| app.world().get::<Greeting>(e).is_some_and(Greeting::in_progress);
+    let behind = ahead(YAW + 2.8) * 1.5;
+    assert!((0..5 * HZ).any(|_| { meet(&mut app, player, e, behind); greets(&app) }), "never greeted");
+    assert!((0..30 * HZ).any(|_| { meet(&mut app, player, e, behind); !greets(&app) }), "never over");
+    assert!(off_post(&app, e).1 > 1.5, "it turned to the player: {:?}", off_post(&app, e));
+    let turned = pose(&app, e).1;
+    for _ in 0..5 * HZ {
+        meet(&mut app, player, e, behind);
+    }
+    assert!(wrap(pose(&app, e).1 - turned).abs() < 0.3 && off_post(&app, e).1 > 1.5, "it turned its back on who it looks at");
+
+    // Talking, whatever it sees.
+    app.world_mut().entity_mut(e).insert((AiPin(Pin::Dialogue), AiAwareness::default()));
+    assert!(turns_back(&mut app, e, 5).is_none(), "it turned away in a talk");
+    app.world_mut().entity_mut(e).remove::<AiPin>();
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.position = home().offset(Vec3::X * 15.0);
+    let (ticks, _) = turns_back(&mut app, e, 5).expect("the greeting turned it for good");
+    println!("turned back in {ticks} ticks");
+
+    // Greeted at the counter, from the side (past the 60 degrees a greeting turns the body at, within the head's 90): it
+    // keeps them in view as it turns back.
+    let side = ahead(YAW - 1.3) * 1.5;
+    assert!((0..5 * HZ).any(|_| { meet(&mut app, player, e, side); greets(&app) }), "never greeted again");
+    assert!((0..30 * HZ).any(|_| { meet(&mut app, player, e, side); !greets(&app) }), "never over");
+    assert!(off_post(&app, e).1 > 0.5, "it turned to the player: {:?}", off_post(&app, e));
+    assert!((0..5 * HZ).any(|_| { meet(&mut app, player, e, side); off_post(&app, e).1 <= 0.05 }), "kept from its post by who stands at it");
+}
+
+/// Loaded away from its post (an errand, a save): it ends there, by its own walk or over a rest, at the placement's yaw.
+#[test]
+fn an_npc_loaded_while_away_ends_at_its_real_post() {
+    for rests in [false, true] {
+        let mut app = days(records(), 10);
+        let first = place(&mut app, KEEPER, keeper_key(), asset("other"));
+        secs(&mut app, 1);
+        app.world_mut().despawn(first);
+        secs(&mut app, 1);
+        assert!(app.world().resource::<AiDirectives>().get(ActorKey(keeper_key())).is_some(), "its stack outlives its body");
+        let e = place_at(&mut app, KEEPER, keeper_key(), asset("other"), (away(), YAW + 2.0));
+        if rests {
+            let from = app.world().resource::<GameClock>().now;
+            app.world_mut().resource_mut::<GameClock>().skip(8 * sf_ids::clock::MS_PER_HOUR);
+            let to = app.world().resource::<GameClock>().now;
+            app.world_mut().resource_mut::<AiTimeSkips>().record(from, to);
+            for _ in 0..3 {
+                app.update();
+            }
+            assert!(off_post(&app, e).0 < 0.5, "the rest put it at its post: {:?}", off_post(&app, e));
+        }
+        let mut far = 0.0_f32;
+        for _ in 0..30 * HZ {
+            app.update();
+            far = far.max(off_post(&app, e).0);
+        }
+        let (m, rad) = off_post(&app, e);
+        println!("rests {rests}: {m:.2} m and {rad:.3} rad off, at most {far:.2} m away");
+        assert!(m <= 0.5 && rad <= 0.05, "{m} m, {rad} rad off");
+        assert!(!rests || far <= 0.5, "it walked off to where it was loaded: {far} m");
+    }
+}
+
+/// Loaded on its post, turned: the placement's yaw is its, not the one it came in with.
+#[test]
+fn an_npc_loaded_turned_on_its_post_faces_as_placed() {
+    let mut app = app(records());
+    let e = place_at(&mut app, KEEPER, keeper_key(), asset("other"), (home(), YAW + 2.5));
+    assert!(turns_back(&mut app, e, 5).is_some(), "{:?}", off_post(&app, e));
+}
+
+/// The shipped shop hours: to its bed at 20:00, back at 08:00, awake or through the far tier, at the placed spot and yaw.
+#[test]
+fn a_shopkeeper_back_at_eight_ends_at_its_placed_spot_and_yaw() {
+    for awake in [true, false] {
+        let db = records();
+        let mut app = days(db.clone(), 12);
+        let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+        let mut index = mw_ai::ScheduleIndex::default();
+        let in_room = |p: WorldPos| sf_world::Location::new(nav_ws(), p);
+        let (key, npc) = (ActorKey(keeper_key()), db.get::<Npc>(&RecordId::new(KEEPER)).unwrap());
+        let bed = in_room(home().offset(Vec3::new(-9.0, 0.0, 8.0)));
+        index.insert_placed(&db, &cal, &mw_ai::schedules::QuestSafety::default(), key, npc, &RecordId::new("mw.shop"), &in_room(home()), Some(&bed)).unwrap();
+        app.insert_resource(AiSchedules::new(mw_ai::MorrowindSchedules::new(index), cal));
+        let e = place(&mut app, KEEPER, keeper_key(), asset("other"));
+        secs(&mut app, 2);
+        assert!(off_post(&app, e).0 <= 0.5);
+        app.world_mut().resource_mut::<GameClock>().now = at_hour(20);
+        secs(&mut app, 30);
+        assert!(planar(pose(&app, e).0, bed.pos) < 4.0, "at its bed: {:?}", off_post(&app, e));
+        if awake {
+            app.world_mut().resource_mut::<GameClock>().now = at_hour(24 + 8);
+        } else {
+            app.world_mut().entity_mut(e).insert(Dormant);
+            secs(&mut app, 1);
+            for hour in [8, 9] {
+                app.world_mut().resource_mut::<GameClock>().now = at_hour(24 + hour);
+                secs(&mut app, 1);
+            }
+            assert!(planar(pose(&app, e).0, bed.pos) < 4.0, "the body stays until it is wanted");
+            app.world_mut().entity_mut(e).remove::<Dormant>();
+            for _ in 0..10 {
+                app.update();
+            }
+            assert!(off_post(&app, e).0 <= 0.5, "the far tier walked it: {:?}", off_post(&app, e));
+        }
+        secs(&mut app, 40);
+        let (m, rad) = off_post(&app, e);
+        println!("awake {awake}: {m:.2} m and {rad:.3} rad off");
+        assert!(m <= 0.5 && rad <= 0.05, "awake {awake}: {m} m, {rad} rad off");
+    }
+}
+
+/// An `AI_W` of distance 0 reached after an `AI_T`: its post is where the walk ended (`OpenMW` `aiwander.cpp` 293-297).
+#[test]
+fn a_post_reached_after_a_travel_is_where_the_walk_ended() {
+    let mut app = days(records(), 12);
+    let e = place(&mut app, MOVER, 12, asset("other"));
+    secs(&mut app, 30);
+    let (at, yaw) = pose(&app, e);
+    assert!(planar(at, away()) < 2.0, "{} m from where its record sends it", planar(at, away()));
+    app.world_mut().get_mut::<Mover>(e).unwrap().loco.position = home();
+    secs(&mut app, 30);
+    let (back, faces) = pose(&app, e);
+    assert!(planar(back, at) <= 0.5 && wrap(faces - yaw).abs() <= 0.05, "{} m off", planar(back, at));
+    // The far tier keeps it there too, not at its spawn.
+    let stack = app.world().resource::<AiDirectives>().get(ActorKey(12)).unwrap();
+    let home = stack.serving().and_then(|d| d.spec.kind.stay_near()).unwrap().0.pos;
+    assert!(planar(home, away()) < 0.01);
+}
+
 /// A script's `AIWander 0` (`StayNear` of radius 0) gives an NPC whose record has no package a walker that keeps a post; a
 /// level's scripted actor is given none.
 #[test]
@@ -177,7 +435,7 @@ fn a_scripted_body_is_given_no_walker() {
     assert!(app.world().get::<Walker>(free).is_none(), "no package, no walker");
     for radius in [0.0, 4.0] {
         for key in [8, 9] {
-            let mut dirs = app.world_mut().resource_mut::<sf_ai_bevy::AiDirectives>();
+            let mut dirs = app.world_mut().resource_mut::<AiDirectives>();
             let stack = dirs.get_mut(ActorKey(key)).unwrap();
             let kind = DirectiveKind::StayNear { home: sf_world::Location::new(nav_ws(), home()), radius };
             let _ = stack.push(DirectiveSpec::new(kind, DirectiveSource::Script), stack.clock(), &mw_ai::MorrowindPolicy, &mut Vec::new());
@@ -239,6 +497,66 @@ fn a_shopkeeper_of_the_install_makes_gestures_and_classic_rolls_his_idles() {
     println!("off: idle {off}");
     assert!((2.0..=9.0).contains(&off), "Classic rolls his idles: {off}");
     assert!(planar(pose(&app, e).0, home()) < 0.01, "and he stays behind his counter");
+}
+
+/// What an NPC on post costs a tick with its gestures (the shipped rows, in the rain, seen, the player about), with them
+/// off, and without a walker. The roof ray hits an empty world here.
+#[test]
+#[ignore = "measurement: per-tick cost of 100 awake NPCs on post that make gestures"]
+fn post_crowd_gestures_tick_cost() {
+    const CROWD: u16 = 100;
+    let mut app = app_with(|app| {
+        app.init_resource::<AiPerceptClock>().init_resource::<AiPerceptionSettings>();
+        spawns(app, records());
+    });
+    app.insert_resource(Falling(vec![(RecordId::new("mw_precip/rain"), 0.8)]));
+    let body = ActionBody::new(Locomotion::new(home().offset(Vec3::X * 3.0), 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    app.world_mut().spawn((PlayerBody, body));
+    let clips = ["life.look_around", "life.shiver", "life.stretch", "life.yawn", "life.cross_arms"].join("\", \"");
+    let body = asset(&clips);
+    let crowd: Vec<Entity> = (0..CROWD)
+        .map(|i| {
+            let at = home().offset(Vec3::new(f32::from(i % 10) * 2.5 - 11.25, 0.0, f32::from(i / 10) * 2.5 - 11.25));
+            place_at(&mut app, KEEPER, 1000 + u128::from(i), body.clone(), (at, YAW))
+        })
+        .collect();
+    // Seconds enough for every gesture, the pauses between them included.
+    let us = |app: &mut App, secs: usize| {
+        let (mut ticks, mut begun) = (Vec::with_capacity(secs * HZ), 0);
+        let mut was = vec![false; crowd.len()];
+        for _ in 0..secs * HZ {
+            let t = std::time::Instant::now();
+            app.update();
+            ticks.push(t.elapsed().as_secs_f64() * 1.0e6);
+            for (e, was) in crowd.iter().zip(&mut was) {
+                let now = run(app, *e).is_some();
+                begun += usize::from(now && !*was);
+                *was = now;
+            }
+        }
+        ticks.sort_by(f64::total_cmp);
+        let mean = ticks.iter().sum::<f64>() / f64::from(u32::try_from(ticks.len()).unwrap());
+        (mean, ticks[ticks.len() / 2], ticks[ticks.len() * 99 / 100], begun)
+    };
+    // The first 45 s or so run a third faster, whatever the arm.
+    let _ = us(&mut app, 60);
+    // In turns, so that a machine that slows down or speeds up shows.
+    let mut arms = Vec::new();
+    for _ in 0..3 {
+        for (what, value) in [("gestures on", "true"), ("gestures off", "false")] {
+            set(&mut app, "mw.rules.ai.mannerisms", value);
+            let _ = us(&mut app, 5);
+            arms.push((what, us(&mut app, 30)));
+        }
+    }
+    for &e in &crowd {
+        app.world_mut().entity_mut(e).remove::<(Walker, Avoider, Mannerisms, DirectiveDrive)>();
+    }
+    let _ = us(&mut app, 2);
+    arms.push(("no walker", us(&mut app, 30)));
+    for (what, (mean, median, p99, begun)) in arms {
+        println!("{CROWD} on post, {what}: mean {mean:.0} us a tick, median {median:.0}, p99 {p99:.0}; {begun} gestures");
+    }
 }
 
 /// What an NPC on post costs a tick, with and without the walker it now has (`AI8j`'s crowd of 60, test profile).

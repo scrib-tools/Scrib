@@ -1082,7 +1082,7 @@ fn drive(
                 clear_corridor_goal(nav, queries.as_deref_mut());
             }
             let (stuck, edge) = (walker.driver.stuck_count(), walker.driver.current_edge(pos));
-            let out = walker.driver.update_fallback(graph, pos, dt, &exec_cfg);
+            let out = walker.driver.update_fallback(graph, pos, mover.loco.motion.yaw, dt, &exec_cfg);
             if walker.driver.stuck_count() > stuck {
                 let kind = give_ups.record(entity, mover, edge, ground.probe());
                 if let Some((from, to)) = edge {
@@ -1285,6 +1285,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
         .init_resource::<MwGround>()
         .init_resource::<ColliderQueue>()
         .insert_resource(CollisionSource { store, manifest })
+        .insert_resource(crate::post::Placed(mw_ai::placed::PlacedActors::build(&db)))
         .insert_resource(WalkerContent {
             db,
             min_walk,
@@ -1399,7 +1400,8 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .run_if(resource_exists::<sf_interaction_bevy::Lights>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
                 .in_set(HostSystems::Lamp),
-            drive
+            (crate::post::attend, drive)
+                .chain()
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
                 .after(crate::reaction::ReactionSystems::React)

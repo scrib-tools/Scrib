@@ -239,3 +239,23 @@ fn unresolvable_targets_are_skipped_and_reported() {
         ]
     );
 }
+
+/// A wander of distance 0 is a post while no package takes the actor away first; after one that does, its home is where that
+/// one goes.
+#[test]
+fn a_post_is_the_spawn_until_a_package_goes_elsewhere() {
+    let r = lookup();
+    let stays = || AiPackage::Wander(AiWanderPackage::default());
+    let to = [1000.0, 2000.0, 30.0];
+    let out = directives(&[stays(), travel(to), stays(), wander(0, 0)], &ctx(&r));
+    let homes: Vec<_> = out.specs().filter_map(|s| s.kind.stay_near().map(|(at, _)| at.clone())).collect();
+    assert_eq!(homes[0], home());
+    assert!(matches!(out.directives[0].extra, PackageExtra::Post(_)));
+    for (i, at) in [(2, &homes[1]), (3, &homes[2])] {
+        assert_at(at, &home().worldspace, to.map(f64::from));
+        assert!(matches!(out.directives[i].extra, PackageExtra::Wander(_)));
+    }
+    // One whose target is not there yet may still come first.
+    let out = directives(&[follow("nobody", "", [NOWHERE; 3]), stays()], &ctx(&r));
+    assert!(matches!(out.directives[0].extra, PackageExtra::Wander(_)), "{:?}", out.directives);
+}

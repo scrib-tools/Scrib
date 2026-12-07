@@ -75,8 +75,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   or unbaked cells (`PathWalkScaffold` removed in MA3). No combat AI or following yet.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
   `mw_ai/src/wander.rs`): the same `Walker`, which stands, rolls its idles, makes gestures, can be given errands and activities, and
-  walks back and turns as before when it is more than `mw.ai.wander.post_m` off (a walk that fails is tried again, each time after twice the
-  wait, up to `post_wait_max_s`). While it stands it is not pushed aside (`Avoider::holds`, `sf_controller_bevy`); in a reaction it steps aside as others do.
+  walks back when it is more than `mw.ai.wander.post_m` off (a walk that fails is tried again, each time after twice the
+  wait, up to `post_wait_max_s`). Its post is the directive's saved home and the placement's yaw (`mw_walkers_bevy/src/post.rs`; a script's, or one
+  reached after an `AI_T`: where it first serves), for tier 0 too. Turned on the spot (gesture, greeting, talk) it turns back once nobody has the
+  pose and it does not look at or talk with the player (`WanderDriver::turn_back` in `mw_ai/src/methods.rs`, `post::attend`). Every turn on the
+  spot is a `MoveIntent` with no velocity and a `desired_facing`; the mover turns the body (`sf_controller` `MotionState::goals` / `advance`). While it stands it is not pushed aside (`Avoider::holds`, `sf_controller_bevy`); in a reaction it steps aside as others do.
   A level's scripted actor is `walkers::Scripted`: no directive gives it a `Walker`.
 - **Schedules** (AI11, `superfargoth/docs/specs/ai-schedules.md`): an `AiSchedules` resource (rules + calendar) pushes
   a window's `GoTo` + `StayNear` pair at its edges: tier 0 in its own step, tiers 1-2 in `AiScheduleSystems::Edges`

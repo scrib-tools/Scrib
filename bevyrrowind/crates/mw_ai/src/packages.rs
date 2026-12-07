@@ -69,6 +69,9 @@ pub enum PackageExtra {
     None,
     /// `AI_W`'s idle table and authored hour (the radius is in the `StayNear`).
     Wander(Wander),
+    /// The same of an `AI_W` with a distance of 0 that no package before it takes away from its spawn: the actor's post is
+    /// its placement.
+    Post(Wander),
     /// `AI_F`'s end point: following is done once near it (`aifollow.cpp:174`).
     FollowUntil(Location),
 }
@@ -127,13 +130,38 @@ pub fn tag(package: &AiPackage) -> &'static str {
     }
 }
 
-/// Maps `packages` in record order (`AiSequence::fill`).
+/// Maps `packages` in record order (`AiSequence::fill`). A wander after a package that goes somewhere has that destination
+/// as its home: `OpenMW` takes it where the actor then stands (`aiwander.cpp` 293-297).
 pub fn directives(packages: &[AiPackage], ctx: &PackageCtx<'_>) -> PackageDirectives {
     let mut out = PackageDirectives::default();
+    // Where the packages so far take the actor; `None`: nowhere, it is at its spawn.
+    let mut taken: Option<Location> = None;
     for (index, package) in packages.iter().enumerate() {
         match directive(package, ctx) {
-            Ok((spec, extra)) => out.directives.push(RecordDirective { index, spec, extra }),
-            Err(reason) => out.skipped.push(Skipped { index, tag: tag(package), reason }),
+            Ok((mut spec, mut extra)) => {
+                if let DirectiveKind::StayNear { home, .. } = &mut spec.kind {
+                    match (&taken, &extra) {
+                        (Some(at), _) => home.clone_from(at),
+                        (None, PackageExtra::Wander(w)) if w.distance <= 0.0 => extra = PackageExtra::Post(*w),
+                        _ => {}
+                    }
+                } else {
+                    let to = match (&spec.kind, &extra) {
+                        (DirectiveKind::GoTo(to) | DirectiveKind::Escort { to, .. }, _) | (_, PackageExtra::FollowUntil(to)) => Some(to.clone()),
+                        _ => None,
+                    };
+                    // Nobody knows where a follow or a use ends: as near as the mapping gets.
+                    taken = to.or(taken).or_else(|| Some(ctx.home.clone()));
+                }
+                out.directives.push(RecordDirective { index, spec, extra });
+            }
+            Err(reason) => {
+                // One whose target is not there yet may still come first.
+                if reason != SkipReason::NoDestination {
+                    taken = taken.or_else(|| Some(ctx.home.clone()));
+                }
+                out.skipped.push(Skipped { index, tag: tag(package), reason });
+            }
         }
     }
     out

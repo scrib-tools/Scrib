@@ -222,10 +222,23 @@ without `Walker` gets `walkers::new_walker` (not one a level scripts, `walkers::
 
 As built (posts, 2026-12-08): an `AI_W` of distance 0 runs the same wander as any other, as OpenMW's does (`aiwander.cpp` @
 5f3aafb: 587 no idle and no distance never moves on to a walk, 308-335 and 886 no positions to walk to; the idle rolls run). Before,
-those actors got no `Walker`: no idles, gestures or errands. Where we differ: OpenMW leaves an actor where a package took it; ours
-walks back to its home and yaw (`WanderPlanner::to_post`, `mw.ai.wander.post_m` 0.5 m, Guess), since errands and activities take it away
-far more often. `Avoider::holds` (orca.md) keeps it on its spot. Known limit: home and yaw are not saved (as every `StayNear` home), so one
-unloaded while away keeps its new place as its post.
+those actors got no `Walker`: no idles, gestures or errands. `Avoider::holds` (orca.md) keeps it on its spot.
+
+- **Which place** (`mw_walkers_bevy/src/post.rs`, one definition for the drive and tier 0): the `StayNear` radius 0 directive's own saved
+  `home`, for a `Schedule` source and for a record `AI_W` before any package that goes somewhere (`PackageExtra::Post`). Its yaw is the
+  placement's, from the content (`mw_ai::placed::PlacedActors`, built at load), so nothing more is saved; a placement the content does not
+  hold (a test level's) has the pose its body came in with. Kept where the actor stands at first serve, as above: a script's `AIWander 0`,
+  and an `AI_W` reached after an `AI_T` (its directive's `home` is the `AI_T`'s destination, so tier 0 keeps it there too).
+- **Back to it**: it walks (`WanderPlanner::to_post`) from more than `mw.ai.wander.post_m` (0.5 m, Guess) off, then turns to the yaw; turned
+  on the spot by a gesture, a greeting or a talk it turns back as soon as no part has the pose (`WanderDriver::turn_back`, navmesh and
+  pathgrid). Not while it is in a talk (`Pin::Dialogue`), nor while it looks at the player and would turn its back to them
+  (`post::attend`: the head tracking's rule on the tick's poses).
+- **Where we differ**: OpenMW walks an actor back after combat, pursuit and casting only (`aisequence.cpp` 408-430 @ 5f3aafb: an
+  `AiInternalTravel` under the new package, to where the actor stood or was walking to, `aiwander.cpp` 367-373), and never turns it back.
+  Whatever else moved it (a shove, a package that ended), it stays there. Ours goes back from anything, since errands and activities take it
+  away far more often; there is no Classic switch.
+- Known limits: the post of a script's `AIWander 0` and of an `AI_W` after an `AI_T` is taken again after a load or a respawn. When scripts
+  get `Position` / `SetAngle`, what they set must become the post.
 
 As built (MA2c1, 2026-11-26): `mw_script::aifn` (`AiFn`, `AiCall` Wander/Travel/Escort/Follow/PackageDone/
 CurrentPackage, OpenMW type ids), `Host::ai(target, &AiCall) -> Option<f64>` (`None` = unhandled), rows live.

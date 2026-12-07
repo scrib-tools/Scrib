@@ -15,7 +15,9 @@
 //!   changes for it; a different one (the next `AI_W`, a script's) re-targets the planner and
 //!   re-chooses. An actor without a [`Walker`] (its record has no `AI_W`) gets one, built as `attach`
 //!   builds it ([`crate::walkers::new_walker`]), unless it is [`Scripted`]. A radius of 0 is a post: it stands there, rolls
-//!   its idles, and walks back when something took it away (`mw_ai::wander::WanderPlanner::keeps_post`).
+//!   its idles, and walks and turns back when something took it away (`mw_ai::wander::WanderPlanner::keeps_post`). The
+//!   schedule's post and the record's are not where the actor stands first but the directive's saved home with the
+//!   placement's yaw, as in the far tier ([`crate::post`]).
 //!   The `AI_W` duration is counted once, by the directive's `Limit` (the wander driver keeps no
 //!   timer of its own).
 //! - **`GoTo(location)`** (`AI_T`): the routine pauses ([`Part::Walk`] has the pose) and the
@@ -106,6 +108,7 @@ use crate::door_openers::{DoorOpeners, Opener};
 use crate::in_view::{AiViewer, InViewSettings, ViewRules};
 use crate::logical::{WorldView, body_radius_m, seen_at, view_snapshot};
 use crate::performer::{Part, WalkerBody, displace};
+use crate::post::{self, Spot};
 use crate::reaction::{OpRunner, Reaction, RunStep};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::walkers::{
@@ -292,7 +295,9 @@ enum OnArrival {
 #[require(WalkerBody)]
 pub struct DirectiveDrive {
     goto: Option<GoTo>,
-    /// Each `StayNear`'s home, by directive id: where the actor stood when it first served, and its yaw.
+    /// Where the content places the actor.
+    placed: Option<Spot>,
+    /// Each `StayNear`'s home and the yaw there, by directive id, noted when it first served (module docs).
     homes: Vec<(DirectiveId, WorldPos, f32)>,
     /// The stack is empty: the walker stands.
     stands: bool,
@@ -302,6 +307,11 @@ pub struct DirectiveDrive {
 }
 
 impl DirectiveDrive {
+    /// The drive of an actor placed at `spot`.
+    pub(crate) fn placed(spot: Spot) -> Self {
+        Self { placed: Some(spot), ..Self::default() }
+    }
+
     /// Whether the actor has no directive left: its walker stands where it is (module docs).
     pub fn stands(&self) -> bool {
         self.stands
@@ -330,17 +340,19 @@ impl DirectiveDrive {
         self.homes.iter().find(|(d, ..)| *d == id).map(|&(_, p, _)| p)
     }
 
-    /// The home of `id` and the yaw there, taken at `pos` on its first serve; none while a reaction owns the actor
-    /// (`owned`) before it has one.
-    fn home_at_first_serve(&mut self, id: DirectiveId, (pos, yaw): (WorldPos, f32), owned: bool) -> Option<(WorldPos, f32)> {
+    /// The home of `id` and the yaw there, noted on its first serve: the place it keeps (`kept`, [`crate::post`]), else
+    /// where the actor stands; none while a reaction owns the actor (`owned`) before it has one.
+    fn home_at_first_serve(&mut self, id: DirectiveId, kept: Option<&Location>, (pos, yaw): (WorldPos, f32), owned: bool) -> Option<(WorldPos, f32)> {
         if let Some(&(_, pos, yaw)) = self.homes.iter().find(|(d, ..)| *d == id) {
             return Some((pos, yaw));
         }
         if owned {
             return None;
         }
-        self.homes.push((id, pos, yaw));
-        Some((pos, yaw))
+        let placed_yaw = kept.and_then(|at| self.placed.as_ref()?.yaw_at(at));
+        let home = (kept.map_or(pos, |at| at.pos), placed_yaw.unwrap_or(yaw));
+        self.homes.push((id, home.0, home.1));
+        Some(home)
     }
 
     /// Moves the homes to each repeat's new id (`renewed`: old, new) and drops those of
@@ -596,7 +608,8 @@ pub(crate) fn drive_directives(
         if let Some((id, kind)) = &serving {
             let owned = body.aborts(Part::Walk);
             let home = if kind.stay_near().is_some() {
-                drive.home_at_first_serve(*id, (pos, yaw), owned)
+                let kept = stack.serving().and_then(|d| post::kept(d, extras.as_deref(), &space.0));
+                drive.home_at_first_serve(*id, kept, (pos, yaw), owned)
             } else {
                 None
             };
@@ -655,7 +668,7 @@ fn serve_routine(
         DirectiveKind::StayNear { radius, .. } | DirectiveKind::UseNear { radius, .. } => {
             let home = r.home?;
             let package = match r.extras.and_then(|e| e.get(r.id)) {
-                Some(PackageExtra::Wander(wander)) => Some(*wander),
+                Some(PackageExtra::Wander(wander) | PackageExtra::Post(wander)) => Some(*wander),
                 _ => None,
             };
             if let Some(w) = walker {
@@ -838,7 +851,9 @@ fn retarget(walker: &mut Walker, (home, facing): (WorldPos, f32), radius: f32, i
     let planner = &mut walker.driver.planner;
     let idles = idles.unwrap_or(planner.wander.idle_chances);
     #[allow(clippy::float_cmp)] // the same package's value: equal unless it is another directive
-    let same = planner.home == home && planner.wander.distance == radius && planner.wander.idle_chances == idles;
+    let same = planner.home == home && planner.wander.distance == radius && planner.wander.idle_chances == idles
+        // A body that came in on its post, turned: only there does the yaw matter.
+        && (!planner.keeps_post() || planner.facing == Some(facing));
     if same {
         return false;
     }

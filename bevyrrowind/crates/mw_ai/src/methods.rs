@@ -31,11 +31,11 @@ use std::sync::{Arc, OnceLock};
 
 use sf_ai::{
     BitKey, ExecConfig, ExecContext, ExecGait, ExecOutput, IntKey, Library, MethodDef, MethodId,
-    FaceTarget, MoveOperatorIds, NavMoveState, OP_FACE, OP_MOVE_TO, OP_WAIT,
+    FaceTarget, MoveOperatorIds, NavCommand, NavMoveState, OP_FACE, OP_MOVE_TO, OP_WAIT,
     OperatorBindings, OperatorKind,
     OperatorStatus, Operators, PlanRunner, StateKeys, TaskDef, TaskId, TraceEntry, WorldState,
     htn::{EffectDef, PredicateDef, SubtaskDef},
-    register_move_operators,
+    register_move_operators, wrap_angle,
 };
 use sf_controller::{LocomotionIntent, PathFollower, PathMode, PathNode};
 use sf_coords::WorldPos;
@@ -398,6 +398,9 @@ pub struct WanderDriver {
     pub walk_speed: f32,
     /// Feel values (the caller copies in the live `mw.ai.wander.*` tunables).
     pub tuning: WanderTuning,
+    /// Somebody it talks with or looks at would be turned away from: it does not turn back to its post's yaw yet (the
+    /// caller says so each tick).
+    pub attends: bool,
     worldspace: WorldspaceId,
     rng: fastrand::Rng,
     /// The goal of the last walk given up as stuck.
@@ -448,6 +451,7 @@ impl WanderDriver {
             planner,
             walk_speed,
             tuning: WanderTuning::default(),
+            attends: false,
             worldspace,
             rng: fastrand::Rng::with_seed(seed),
             abandoned: None,
@@ -517,8 +521,7 @@ impl WanderDriver {
 
     /// Turns in place toward `target` (within `tolerance_rad`; `0` uses
     /// `ExecConfig::face_tolerance_rad`) as the next step, ending the current one; wander resumes
-    /// choosing once it is reached. HTN mode ([`Self::step_htn`]) only: the pathgrid fallback has
-    /// no yaw input. No wander roll asks for it: the hook for callers (a greeting turn).
+    /// choosing once it is reached. No wander roll asks for it: the hook for callers (a greeting turn).
     pub fn face(&mut self, target: FaceTarget, tolerance_rad: f32) {
         self.current_goal = None;
         self.current_first_target = None;
@@ -587,13 +590,27 @@ impl WanderDriver {
         true
     }
 
+    /// Whether `pos` is the actor's post, or as near to it as it gets ([`Self::settle`]).
+    fn on_post(&self, pos: WorldPos) -> bool {
+        let home = self.planner.home;
+        let by = |at: WorldPos| flat(at, pos) <= self.tuning.post_m;
+        self.planner.keeps_post() && (by(home) || self.settled.is_some_and(|(post, at)| post == home && by(at)))
+    }
+
     /// The walk back for an actor that something took from its post (an errand, a seat, a shove).
     fn back_to_post(&self, graph: Option<&PathGraph>, pos: WorldPos) -> Option<WanderStep> {
-        let home = self.planner.home;
-        let off = |from: WorldPos| flat(from, pos) > self.tuning.post_m;
-        let settled = self.settled.is_some_and(|(post, at)| post == home && !off(at));
-        (self.planner.keeps_post() && off(home) && !settled)
+        (self.planner.keeps_post() && !self.on_post(pos))
             .then(|| WanderStep::Walk { nodes: self.planner.to_post(graph, pos), via_grid: graph.is_some() })
+    }
+
+    /// The yaw an actor that stands on its post turns back to: it walked there, or a gesture, a greeting or a talk turned
+    /// it away. Its step waits meanwhile. `None`: it faces that way, is under way, or attends to somebody.
+    fn turn_back(&self, pos: WorldPos, yaw: f32, cfg: &ExecConfig) -> Option<f32> {
+        let turns = !self.choosing && self.state.bit(self.vocab.keys.has_face);
+        if self.attends || turns || self.is_walking() || !self.on_post(pos) {
+            return None;
+        }
+        self.planner.facing.filter(|to| wrap_angle(to - yaw).abs() > cfg.face_tolerance_rad)
     }
 
     /// A walk ended at `pos`, for an actor that keeps a post: the one back to it.
@@ -696,6 +713,9 @@ impl WanderDriver {
     ) -> ExecOutput {
         self.fallback_walk = None;
         self.worldspace = ctx.location.worldspace.clone();
+        if let Some(yaw) = self.turn_back(ctx.location.pos, ctx.yaw, cfg) {
+            return ExecOutput { nav: NavCommand::Stop, facing: Some(yaw), idle_variant: self.last_idle, ..ExecOutput::default() };
+        }
 
         let was_choosing = self.choosing;
         if was_choosing {
@@ -738,11 +758,6 @@ impl WanderDriver {
                         self.faces += 1;
                     }
                     self.choosing = true;
-                    if op_state.operator == self.vocab.operators.move_to
-                        && let Some(yaw) = self.planner.facing.filter(|_| self.planner.keeps_post())
-                    {
-                        self.face(FaceTarget::Yaw(yaw), 0.0);
-                    }
                 }
                 OperatorStatus::Failed => {
                     // `NoPath` / `NoProgress` on the navmesh: the goal is what failed (the
@@ -764,16 +779,16 @@ impl WanderDriver {
         out
     }
 
-    fn standing(variant: Option<u8>) -> WanderOutput {
+    fn standing(variant: Option<u8>, facing: Option<f32>) -> WanderOutput {
         WanderOutput {
-            intent: LocomotionIntent::IDLE,
+            intent: LocomotionIntent { desired_facing: facing, ..LocomotionIntent::IDLE },
             idle_variant: variant,
             walking: false,
         }
     }
 
     /// Advances by `dt` real seconds in pathgrid fallback mode
-    /// (for fliers/swimmers or when no navmesh tile is resident at `pos`). `cfg` is the executor
+    /// (for fliers/swimmers or when no navmesh tile is resident at `pos`), facing `yaw`. `cfg` is the executor
     /// config (`ai.exec.*`): its stuck timeout and progress threshold drive the fallback walk's
     /// per-node stuck check, its face tolerance the fallback's [`PlanRunner`].
     #[allow(clippy::too_many_lines)]
@@ -781,10 +796,14 @@ impl WanderDriver {
         &mut self,
         graph: Option<&PathGraph>,
         pos: WorldPos,
+        yaw: f32,
         dt: f32,
         cfg: &ExecConfig,
     ) -> WanderOutput {
         let fallback = fallback_exec_cfg(cfg);
+        if let Some(to) = self.turn_back(pos, yaw, cfg) {
+            return Self::standing(self.last_idle, Some(to));
+        }
         // A navmesh walk carried over from `step_htn` (the actor left the resident navmesh
         // mid-walk) has no pathgrid route to follow here: choose again instead of standing on a
         // `MoveTo` nothing drives.
@@ -824,7 +843,7 @@ impl WanderDriver {
                     self.choosing = true;
                     let ctx = ExecContext {
                         location: Location::new(self.worldspace.clone(), pos),
-                        yaw: 0.0,
+                        yaw,
                         dt,
                         nav: NavMoveState::Arrived,
                         decide: true,
@@ -853,7 +872,7 @@ impl WanderDriver {
                     self.fallback_walk = None;
                     let ctx = ExecContext {
                         location: Location::new(self.worldspace.clone(), pos),
-                        yaw: 0.0,
+                        yaw,
                         dt,
                         nav: NavMoveState::Failed,
                         decide: true,
@@ -869,11 +888,11 @@ impl WanderDriver {
                     );
                     let pause = self.give_up_pause();
                     self.bind_idle(0, pause);
-                    return Self::standing(Some(0));
+                    return Self::standing(Some(0), None);
                 }
                 let ctx = ExecContext {
                     location: Location::new(self.worldspace.clone(), pos),
-                    yaw: 0.0,
+                    yaw,
                     dt,
                     nav: NavMoveState::Following,
                     decide: true,
@@ -896,7 +915,7 @@ impl WanderDriver {
 
             let ctx = ExecContext {
                 location: Location::new(self.worldspace.clone(), pos),
-                yaw: 0.0,
+                yaw,
                 dt,
                 nav: NavMoveState::Idle,
                 decide: true,
@@ -914,22 +933,22 @@ impl WanderDriver {
                 .operator
                 .is_some_and(|o| o.status == OperatorStatus::Running)
             {
-                return Self::standing(exec_out.idle_variant);
+                return Self::standing(exec_out.idle_variant, exec_out.facing);
             }
             self.choosing = true;
         }
-        Self::standing(Some(0))
+        Self::standing(Some(0), None)
     }
 
     /// [`Self::update_fallback`] with the default executor config ([`ExecConfig::default`], the
-    /// `ai.exec.*` defaults), for headless callers without the live settings.
+    /// `ai.exec.*` defaults), for headless callers without the live settings or a body to turn.
     pub fn update(
         &mut self,
         graph: Option<&PathGraph>,
         pos: WorldPos,
         dt: f32,
     ) -> WanderOutput {
-        self.update_fallback(graph, pos, dt, &ExecConfig::default())
+        self.update_fallback(graph, pos, self.planner.facing.unwrap_or(0.0), dt, &ExecConfig::default())
     }
 }
 

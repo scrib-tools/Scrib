@@ -45,7 +45,7 @@ use sf_ai::{
     StackPolicy,
 };
 use sf_ai_bevy::{AiActor, AiDirectives, AiLogical, AiSchedules};
-use sf_character_bevy::{Character, CharacterPlacement};
+use sf_character_bevy::{Character, CharacterPlacement, Characters};
 use sf_controller_bevy::Mover;
 use sf_ids::ActorKey;
 use sf_records::{RecordDb, RecordId};
@@ -55,6 +55,8 @@ use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners
 use tes3::esp::{AiPackage, Creature, Npc};
 
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
+use crate::poses::content_turn;
+use crate::post::{Placed, Spot};
 use crate::schedule_edges::seed_schedule;
 use crate::walkers::{ActorSpace, WalkerContent};
 
@@ -387,6 +389,7 @@ pub(crate) fn seed_directives(
     schedules: Option<Res<AiSchedules>>,
     fresh: Query<(Entity, &AiActor, &Character, &ActorSpace, &Mover), Added<AiActor>>,
     placed: Query<(&Character, &CharacterPlacement)>,
+    (posts, characters): (Option<Res<Placed>>, Option<Res<Characters>>),
 ) {
     let Some(mut store) = store else {
         return;
@@ -394,6 +397,7 @@ pub(crate) fn seed_directives(
     if fresh.is_empty() {
         return;
     }
+    let turn = content_turn(characters.as_deref());
     let resolver = SpawnedActors::of(&placed).with_objects(objects.as_deref());
     let now = clock.as_ref().map_or_else(GameTime::default, |c| GameTime::from(c.now));
     let (mut seeded, mut pushed, mut waiting, mut skipped, mut pairs) = (0_usize, 0_usize, 0_usize, 0_usize, 0_usize);
@@ -439,7 +443,10 @@ pub(crate) fn seed_directives(
             store.insert(stack);
             extras
         };
-        commands.entity(entity).try_insert((extras, DirectiveDrive::default()));
+        // A placement the content does not hold (a test level's): where this body came in.
+        let spot = posts.as_deref().and_then(|p| p.spot(actor.0, turn));
+        let spot = spot.unwrap_or_else(|| Spot { at: Location::new(space.0.clone(), mover.loco.position), yaw: mover.loco.motion.yaw });
+        commands.entity(entity).try_insert((extras, DirectiveDrive::placed(spot)));
     }
     if seeded > 0 {
         info!(

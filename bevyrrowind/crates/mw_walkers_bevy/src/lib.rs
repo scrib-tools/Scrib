@@ -19,6 +19,7 @@
 //! `poses`: an actor's moved body keeps its pose across its cell's unload, through the placement overlay (`AI10c3a`);
 //! `crossing`: a body that walks into another loaded cell becomes that cell's (`AI10c3b2`);
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
+//! `post`: where somebody who keeps a post belongs, and when it turns back to it.
 //! `mannerism`: the everyday gestures of NPCs that stand about (L1).
 //! `body_lost`: what an actor was at ends when a fight, a death or a knockdown takes its body.
 //! `npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `errand`: fetch, carry, place or give one (`AI31`).
@@ -53,6 +54,7 @@ pub mod noise_emitters;
 pub mod performer;
 pub mod physics;
 pub mod poses;
+pub mod post;
 pub mod reaction;
 pub mod reactions;
 pub mod relations;

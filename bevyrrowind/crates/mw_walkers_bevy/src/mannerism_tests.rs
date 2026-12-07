@@ -289,7 +289,7 @@ fn the_switch_and_an_override_reach_the_bodies() {
     assert_eq!(gesture(&mut app, e, 60), None);
 }
 
-fn light(app: &mut App, record: &str, placement: u128, at: Vec3) {
+pub(super) fn light(app: &mut App, record: &str, placement: u128, at: Vec3) {
     let facts = LightFacts { radius_m: 7.0, fire: true, carryable: false, negative: false, off_by_default: false };
     let def = light_interactable(&RecordId::new(record), &facts, Vec3::Y * 0.5, true).unwrap();
     let object = Frame { translation: home().offset(at).to_f64().as_vec3(), rotation: Quat::IDENTITY };
