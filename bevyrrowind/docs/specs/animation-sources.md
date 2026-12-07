@@ -268,14 +268,18 @@ play rate clamped 0.8-1.25. Gaits 1.6 / 4.5 / 7.0 m/s. Dance card: `superfargoth
   `Animator.CrossFade` keeps normalized time only on request. FromSoft (Elden Ring): discrete walk/jog/sprint sets
   with short phase-matched transitions, play rate near 1. We match UE: lanes at the gait speeds (one lane per gait
   speed, `SpeedMatch` takes the difference inside 0.8-1.25), synced by `down.*` markers, phase kept across states.
-- **Slots** (`sources.ron`): `loco.walk.cycle` = `loco.walk.cycle.free` take 05, `loco.jog.cycle` = `loco.run.cycle.3`
-  take 04, `loco.sprint.cycle` = `loco.sprint.cycle.1` take 05 (owner "maybe"; next slice: A/B a retimed
-  `sprint.cycle.free` take 05 at a lower sprint speed), each `loop_cut: Some(())`, `root: Match`, fallback `Drop`. UAL
-  candidates not added (the gait card's last fallback; their loops would need a loop-cut opt-out).
+- **Slots** (`sources.ron`, since 2026-12-07, BG-38): Kimodo batch loco3, heading keyed on the path: `loco.walk.cycle` =
+  `p147.f05.cfg23` take 13, `loco.jog.cycle` = `p415.f05` take 10, `loco.sprint.cycle` = `p55.f05` take 21, each one stride
+  (`loop_cut: Some((max_strides: 1))`), `symmetric: true` (both steps the same, so pelvis, chest and travel are straight),
+  foot-locked (`foot_lock_rule`), `root: Match`, fallback `Drop`. Picked by numbers (`mw_bake` it `gait_takes::`). The loco1
+  set before them stays as `loco.before.<gait>.cycle` for the owner's comparison (scene `level-gait-lab`, ANIM-20), in no
+  graph. UAL candidates not added (the gait card's last fallback; their loops would need a loop-cut opt-out).
 - **Graph** (`mw_graphs::build::gaits`, `Preset`): walk and run of the base-set stances blend the gait set over `speed`
   with the Morrowind directional set by `strafing` (locked on keeps backpedals/sidesteps); `Preset::Classic` builds the
   pre-A3 graph. Style seam (3.4d): `SourcesManifest::gait_slot` looks up `loco.<style>.<gait>.<part>`, then the base set.
-- **Measured** (`mw_graphs/tests/it/slope_walk.rs player_gaits`, retargeted onto `base_anim`): natural speeds walk 1.61,
+- **Measured, 2026-12-07 set** (`mw_bake` it `gait_heading`): natural speeds walk 1.62, jog 4.50, sprint 5.95 m/s; facing
+  and skate in the ledger (`docs/ledger/animation.md`, BG-38).
+- **Measured, loco1 set** (`mw_graphs/tests/it/slope_walk.rs player_gaits`, retargeted onto `base_anim`): natural speeds walk 1.61,
   jog 5.32, sprint 7.85 m/s; rates walk 1.00, jog 0.92, sprint 0.94, walk stick 0.3 0.80 (clamp; stride 0.62); walk<->run
   switch +0.02/+0.03 cycle (one frame) at all 5 points. Heading drift per loop is not applied (`Match`: capsule-driven).
 

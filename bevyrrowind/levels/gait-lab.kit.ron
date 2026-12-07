@@ -1,0 +1,20 @@
+// The gait lab's controls (scene `level-gait-lab`; test-scene-kit.md, test-levels.md "Gait lab"). Open the panel with
+// Ctrl+Backspace (pad L3+R3); Alt+5 and Alt+6 step the two switches with the panel closed (Alt+1..4 would also pick a
+// dialogue reply). The line at the top names the live clips and pace. Actions: level/gait_lab.rs.
+Kit(
+  title: "Gait lab",
+  sections: [
+    ( name: "Gaits", rows: [
+      Choice( id: "clips", label: "Clips", action: "clips", options: ["new", "old"], key: "Alt+5" ),
+      Choice( id: "pace", label: "Pace", action: "pace", options: ["walk", "jog", "sprint"], key: "Alt+6" ),
+    ]),
+  ],
+  checks: [
+    ( id: "ANIM-20", look_for: "third person; Alt+6 picks walk, jog or sprint, then just move (W); at each pace, flip Alt+5 between the new and the old clips while moving; look from behind, then turn the camera to the side", questions: [
+      "With the new clips, does the run go straight (body and chest facing where you go)?",
+      "With the new clips, do the feet stay put on the ground while they carry the weight?",
+      "Does the new sprint look natural (yes), or rushed (no)?",
+      "Is the new set better than the old one at walk, jog and sprint? If not at all three, say which in the note.",
+    ]),
+  ],
+)

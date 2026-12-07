@@ -245,3 +245,18 @@ Still as before: they start on their mark (no walk-in yet). Questions: (1) Do 25
 leaning or sitting does (a little movement, no jitter)? yes/no, or name the one that still jitters. (2) Any pop when
 the hold starts or when they stand up? (name it, or no) (3) Do the bar user's forearms stay on the counter (not in it)?
 yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on their boxes from the real bake). **Owner 2026-12-03 re-check 2: PASS.** (1) yes, they hold still. (2) no pop. (3) not answered. Still no walk-in (needs the walk stop clips, BG-200).
+
+## ANIM-20: new walk, jog and sprint against the old ones (BG-38, BG-200)
+
+Dev build, `owner_launch.sh scene level-gait-lab` (flat ground, noon, clear, third person). Built: new walk, jog and
+sprint loops for every humanoid, made to face where they travel with the planted foot locked to the ground; before them
+the jog and sprint were skewed in the clips themselves ("the run goes sideways"). Alt+6 steps the pace (jog, sprint, walk):
+then just move with W, no Shift needed. Alt+5 switches between the new and the old clips while you move. The line at the
+top names the live clips and pace; every press also shows a short message. Look from behind first, then from the side.
+(1) With the new clips, does the run go straight (body and chest facing where you go)? yes/no
+(2) With the new clips, do the feet stay put on the ground while they carry the weight? yes/no
+(3) Does the new sprint look natural, or rushed? (made at 5.95 m/s, played at 7) natural/rushed
+(4) Is the new set better than the old one at walk, jog and sprint? yes/no per pace
+Reachable: `mw_exterior_bevy` `level::gait_lab::tests` (the player's own controller, feed and graph with the real takes:
+each pace reaches 1.6 / 4.5 / 7.0 m/s, the switch changes the drawn clip at each pace, the kit's keys and line). After the
+verdict: delete the level and the old clips (test-levels.md "Gait lab"). Status: awaiting owner (2026-12-07).

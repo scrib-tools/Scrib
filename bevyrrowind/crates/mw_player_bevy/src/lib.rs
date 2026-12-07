@@ -245,6 +245,12 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     dummy::add(app);
 }
 
+/// Only the drawn body's feed (graph parameters, foot probes on `G`), as [`add`] schedules it: for a headless test that
+/// spawns the body and its [`avatar::PlayerFeed`] itself.
+pub fn add_avatar_feed<G: GroundProbe + Resource>(app: &mut App) {
+    app.add_systems(PostUpdate, avatar::feed::<G>.in_set(sf_anim_bevy::AnimSystems::Probe));
+}
+
 /// `iMaxActivateDist` in meters. `OpenMW` `apps/openmw/mwworld/worldimp.cpp`
 /// `World::getMaxActivationDistance` (commit 4e718b50) reads the GMST as an integer, in game
 /// units.

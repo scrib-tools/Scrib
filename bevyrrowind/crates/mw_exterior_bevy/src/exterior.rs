@@ -449,6 +449,10 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // AIL-2b1: the AI lab's share of the AI indexes, wired once they all exist (after the doors, below).
     let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
     if let Some(level) = options.level {
+        // Scaffold `GaitLab` (ANIM-20): the one level that reads clips of the bake the graphs don't play.
+        if level.level.name == crate::level::gait_lab::LEVEL {
+            crate::level::gait_lab::add(&mut app, mw_bake::anim::AnimLibrary::new(options.store.clone(), (*manifest).clone()));
+        }
         crate::level::add(&mut app, level, &options.store);
     }
     if let Some(w) = &options.worldgen {

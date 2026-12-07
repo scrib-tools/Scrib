@@ -1305,6 +1305,16 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-19"],
         ),
+        // ---- Gait lab (levels/gait-lab.ron, BG-38; controls levels/gait-lab.kit.ron; scaffold, deleted once judged) ----
+        (
+            name: "level-gait-lab",
+            level: "gait-lab",
+            hour: 12.0,
+            description: "Gait lab (BG-38): flat ground, nothing else; the player in third person walks, jogs or sprints with the new loops or the old ones, switched live; noon, clear",
+            look_for: "with the new clips the body goes straight and the planted foot stays on its spot of the floor grid, at walk, jog and sprint; the sprint's legs look natural at its speed, not rushed; each better than the old clips at the same pace",
+            flags: ["--weather", "clear"],
+            checks: ["ANIM-20"],
+        ),
         // ---- Grip lab (levels/grip-lab.ron, OU5a; controls levels/grip-lab.kit.ron) ----
         (
             name: "level-grip-lab",

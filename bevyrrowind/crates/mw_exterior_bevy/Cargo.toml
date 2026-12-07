@@ -51,6 +51,8 @@ serde.workspace = true
 # `ai_ambient.rs` (AI27d3): the free time's keys and rules (`AmbientInput`, `AiAmbient`).
 # `level/sparring_drinks` (C32): the host player's id for the inventory's use request.
 sf_action.workspace = true
+# `level/gait_lab.rs`: the pace switch edits the tick's command.
+sf_action_bevy.workspace = true
 sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # `level/steps.rs` (MQ19): the step list's clips (root track, first-frame pose for the join log).
@@ -128,6 +130,8 @@ toml.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# `level/gait_lab_tests.rs` (ANIM-20): the player's skeleton and clips from the install's files.
+mw_anim.workspace = true
 # `level/water_lab` tests: the game's effect table.
 mw_effects.workspace = true
 # `level/water_lab` tests (WT-5a): the placed props' meshes (emitters, bounds) on the real install.
@@ -137,7 +141,6 @@ mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
 # `sit_repro_tests.rs` (IN2c2): the player's Sit replayed headless with the game's real rules, clips and seat defs.
-sf_action_bevy.workspace = true
 sf_script_bevy.workspace = true
 # `level/ai_lab_react_tests.rs` (AI-19): the lanterns' snuff rule.
 mw_interaction.workspace = true

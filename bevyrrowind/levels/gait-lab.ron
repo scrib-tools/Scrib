@@ -1,0 +1,20 @@
+// Synthetic test level (docs/specs/test-levels.md, "Gait lab"; BG-38, owner check ANIM-20): flat ground and the player
+// in third person, to compare the walk / jog / sprint loops of 2026-12-07 with the ones before them (kit switches,
+// `gait-lab.kit.ron`; code `mw_exterior_bevy` level/gait_lab.rs). Scaffold: deleted with the old clips once the owner
+// has judged. Meters, y up, x east, z south. Open with `bevyrrowind scene level-gait-lab`.
+(
+    name: "gait-lab",
+    description: "Gait lab: flat ground, the player walks, jogs or sprints with the new loops or the old ones",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "start", eye: (0.0, 1.8, 3.5), target: (0.0, 1.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+    ],
+    objects: [
+        // 40 s of sprint from the middle to the edge.
+        (name: "floor", shape: Ground(size: (560.0, 560.0))),
+    ],
+)

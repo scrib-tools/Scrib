@@ -37,6 +37,7 @@ pub mod actors;
 pub mod ai_lab;
 pub mod ai_lab_data;
 pub mod cloud_lab;
+pub mod gait_lab;
 pub mod nav;
 pub mod rock_lab;
 pub mod kit;
@@ -70,6 +71,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("light-lab", include_str!("../../../levels/light-lab.ron")),
     ("anim-lab", include_str!("../../../levels/anim-lab.ron")),
     ("arena", include_str!("../../../levels/arena.ron")),
+    ("gait-lab", include_str!("../../../levels/gait-lab.ron")),
     ("sparring", include_str!("../../../levels/sparring.ron")),
     ("shapes-bench", include_str!("../../../levels/shapes-bench.ron")),
     ("texture-lab", include_str!("../../../levels/texture-lab.ron")),

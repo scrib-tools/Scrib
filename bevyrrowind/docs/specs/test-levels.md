@@ -189,6 +189,18 @@ holds; every `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues
 furniture statics (no BG-208). Reachable: `level/grip_lab_tests.rs` (Carry offered and a carry use per table prop
 over the real install, the chair's pull-out with its stand spot, the errand's paths on the level navmesh).
 
+## Gait lab (built, BG-38, 2026-12-07; scaffold, deleted once judged)
+
+`levels/gait-lab.ron`, scene `level-gait-lab` (noon, clear, player at `start`, third person), visual check ANIM-20:
+560 x 560 m of flat ground, nothing else. Kit `gait-lab.kit.ron` (`level/gait_lab.rs`): `clips` (Alt+5) plays the new
+walk / jog / sprint loops (`loco.<gait>.cycle`) or the ones before 2026-12-07 (`loco.before.<gait>.cycle`, cooked by every
+bake, in no shipped graph); `pace` (Alt+6) makes moving a walk, a jog or a sprint by editing the tick's command (the
+keyboard has no walk). The scene line names both. The old clips are appended to the player's own copy of the baked
+graph as one style class (animation-style.md "Class remap"), so a switch keeps the step's phase. Reachable:
+`level/gait_lab_tests.rs` (the game's player with the real takes cooked in the test: each pace reaches 1.6 / 4.5 / 7.0 m/s
+and the switch changes the drawn clip). To delete: that module, the two RON files, the scene, the `loco.before.*` slots
+(and their three `loco1` files) in `sources.ron`, `add_avatar_feed` in `mw_player_bevy`.
+
 ## Perception lab (built, AI47, 2026-11-25)
 
 `levels/perception-lab.ron`, scenes `level-perception` + `-light`, `-cover`, `-hearing`, `-search`, `-impacts` (hour 23,

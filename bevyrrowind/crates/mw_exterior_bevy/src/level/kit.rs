@@ -12,6 +12,7 @@ use sf_scenekit_bevy::{ActiveKit, VerdictFile};
 /// Kits built into the exe (the repo's `levels/`), used when no file is found.
 const BUILT_IN: &[(&str, &str)] = &[
     ("sparring", include_str!("../../../../levels/sparring.kit.ron")),
+    ("gait-lab", include_str!("../../../../levels/gait-lab.kit.ron")),
     ("talk-lab", include_str!("../../../../levels/talk-lab.kit.ron")),
     ("grip-lab", include_str!("../../../../levels/grip-lab.kit.ron")),
     ("object-use", include_str!("../../../../levels/object-use.kit.ron")),

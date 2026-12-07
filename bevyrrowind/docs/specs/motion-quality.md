@@ -575,9 +575,14 @@ ICCV 2019, arXiv 1908.06963, penetration + contact terms in scene-constrained po
   its next candidate or its fallback; the bake lists them as `rejected:` lines, never as failures (a bake never fails
   on a verdict). Before this, a target-rig rule that failed (pelvis fit, mirror) failed the whole graph compile.
 - **Where on.** `Source::foot_lock` (the `generated` source: `foot_lock: Some(())`); off for `contacts: false` slots
-  (bodies lying on furniture) and `foot_lock: false` slots: the three travelling loco cycles (a generated walk's swing
-  foot stays inside the plant band, so a height-only test locks the swing: rejected with an 8-11 cm IK miss; their
-  runtime foot lock and stride warp hold the feet; a speed test for travelling loops is open, BG-193).
+  (bodies lying on furniture) and `foot_lock: false` slots. Height alone locked a generated walk's swing foot, which
+  stays inside the plant band, so the three loco cycles were exempt until BG-200 (next bullet).
+- **Speed-aware contacts (BG-200, 2026-12-07).** At the edges of a low run the swing is free: frames where the foot
+  overtakes the body at >= 1 m/s (`swing_speed`), then while it brakes by >= 30 % a frame (`swing_decay`) until slow
+  (`plant_speed`, `plant_speed_ratio`). A slide keeps its speed, so it stays in the run and is judged as before; clips of
+  a still body cook unchanged. A travelling loop with a foot that never plants is rejected. Opt-in `max_drop_m` lowers
+  the body where a locked foot is out of the leg's reach. The gait cycles are locked like every other generated clip,
+  with their own values (slot `foot_lock_rule`: no smoothing, runs >= 0.06 s, 6 cm of drop) and `symmetric: true` (BG-38).
 - **Survey** (`mw_bake/tests/it/foot_lock_survey.rs`, Morrowind male humanoid, 101 generated candidates): 47 pass,
   54 rejected. Pass: every `life.*` and `idle.fidget.*` (skate while low 1-5 cm -> 0.0-0.1 cm, corrections <= 1 cm),
   `loco.stand.cycle` (5.1/5.9 -> 0.2/0.2 cm), the seated and leaning loops (13-35 cm -> 0.0-0.1 cm, corrections
