@@ -172,13 +172,13 @@ fn times(start: f32, end: f32, rate: f32) -> Vec<f32> {
     (0..=n).map(|i| (start + (end - start) * i as f32 / n as f32).min(end)).collect()
 }
 
-struct Lib {
+pub(crate) struct Lib {
     install: MorrowindInstall,
     loco: PathBuf,
-    target: HumanoidTarget,
+    pub(crate) target: HumanoidTarget,
 }
 
-fn lib() -> Option<Lib> {
+pub(crate) fn lib() -> Option<Lib> {
     let Ok((install, _)) = MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return None;
