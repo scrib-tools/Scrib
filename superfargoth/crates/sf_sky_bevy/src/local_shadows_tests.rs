@@ -232,6 +232,33 @@ fn moving_and_skinned_casters_redraw_only_their_faces() {
     assert!(room.map().static_rects[0].is_some(), "the static faces keep their layer");
 }
 
+/// BG-235: an animated NPC in front of a wall (face 0 redraws its live layer every frame). The wall's
+/// static layer is drawn once when the lamp enters, once more when its tile is resized (fewer
+/// texels per pixel), each reported, and never again. Before, the live draw of the same frame replaced
+/// the static one in the plan: never drawn, never reported, planned again every 9 frames.
+#[test]
+fn a_wall_behind_an_animated_npc_is_drawn_once_per_tile() {
+    let mut room = room(true);
+    let npc = caster(&mut room.app, Vec3::new(2.0, 0.0, 0.0));
+    room.app.world_mut().entity_mut(npc).insert(SkinnedMesh::default());
+    // 20 m away: outside the lamp's reach, so its size on screen picks the tile.
+    let camera = room.app.world_mut().query_filtered::<Entity, With<Camera3d>>().single(room.app.world()).expect("one viewer");
+    room.translate(camera, Vec3::new(0.0, 0.0, -15.0));
+    let side = |room: &Room, face: usize| room.map().static_rects[face].map(|r| r[2]);
+    let entering = room.run(30);
+    assert_eq!(static_draws(&entering, 0), 1, "the wall behind the NPC: {entering:?}");
+    let near = side(&room, 0).expect("a static tile");
+
+    set(&mut room.app, &sf_sky::shadow_atlas::TEXELS_PER_PIXEL, 0.25);
+    let resized = room.run(60);
+    assert!(side(&room, 3).is_some_and(|s| s < near), "a smaller tile: {:?}", side(&room, 3));
+    assert_eq!(side(&room, 0), side(&room, 3), "the face with the NPC is resized too");
+    assert_eq!(static_draws(&resized, 0), 1, "one redraw into the new tile: {resized:?}");
+    assert!(live_draws(&resized, 0) >= resized.len() - 1, "the NPC's layer lags one frame at most: {resized:?}");
+    let stats = room.stats().frame;
+    assert_eq!((stats.unconfirmed, stats.queued, stats.static_draws), (0, 0, 0), "{stats:?}");
+}
+
 /// With `shadow.lamp.v2` off nothing of this module runs (the v1 lamp cache has the lamp); on,
 /// it takes the lamp; off again, it hands the lamp back.
 #[test]
@@ -439,4 +466,46 @@ fn the_shadow_lab_contact_corner_per_bias_arm() {
     // it); the lantern's bottom, 0.70 m under its light, is past it (B draws it): face depths.
     let bottle_top = (Vec3::new(0.025, 1.0, 58.015) - Vec3::new(-0.12, 1.14, 57.95)).abs().max_element();
     assert!(bottle_top < 0.25, "the bottle's top {bottle_top} m from the flame");
+}
+
+/// BG-228: a lamp that is lit (shown again, or spawned) comes on with its shadow as soon as its
+/// faces are drawn; the timed fade is for a lamp already shining when it gains its slot.
+#[test]
+fn a_relit_lamp_has_its_shadow_at_once_and_a_shining_one_fades_in() {
+    const FRAME_MS: u64 = 10;
+    let mut r = room(true);
+    r.app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(FRAME_MS)));
+    r.app.world_mut().resource_mut::<PointShadowBudget>().fade_time = 0.3;
+    let frames_to_full = |r: &mut Room| {
+        (1..200).find(|_| {
+            r.run(1);
+            r.app.world().get::<crate::ShadowSlot>(r.lamp).is_some_and(|s| s.held && s.fade >= 1.0)
+        })
+    };
+    let show = |r: &mut Room, on: bool| {
+        let v = if on { InheritedVisibility::VISIBLE } else { InheritedVisibility::HIDDEN };
+        *r.app.world_mut().get_mut::<InheritedVisibility>(r.lamp).expect("a lamp") = v;
+    };
+    r.run(60);
+
+    show(&mut r, false);
+    r.run(60);
+    assert!(!r.app.world().get::<crate::ShadowSlot>(r.lamp).expect("kept").held, "snuffed: its slot is free");
+    show(&mut r, true);
+    let relit = frames_to_full(&mut r).expect("the shadow comes back");
+    assert!(relit <= 6, "relit: {relit} frames of {FRAME_MS} ms");
+
+    // Relit before its slot was released.
+    show(&mut r, false);
+    r.run(10);
+    show(&mut r, true);
+    let again = frames_to_full(&mut r).expect("the shadow comes back");
+    assert!(again <= 6, "relit at once: {again} frames");
+
+    // Shining all along: no slot, then one.
+    r.app.world_mut().resource_mut::<PointShadowBudget>().max = 0;
+    r.run(60);
+    r.app.world_mut().resource_mut::<PointShadowBudget>().max = 1;
+    let gained = frames_to_full(&mut r).expect("the shadow fades in");
+    assert!(gained >= 25, "a shining lamp fades in over 0.3 s: {gained} frames");
 }

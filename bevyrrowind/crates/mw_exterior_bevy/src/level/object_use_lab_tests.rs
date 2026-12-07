@@ -223,7 +223,7 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     assert!(ahead.x.abs() < size.x / 2.0 && ahead.z.abs() < size.z / 2.0, "the seat faces the table: front {front}");
     // BG-220: the player's Sit on it binds a whole chain (enter, loop, exit) of the player's baked seat clips, as
     // `mw_player_bevy::add` resolves them (the binder's sets over `exterior::player_clips`, fallback family `seat.chair`).
-    let clips = crate::exterior::player_clips(&store, &manifest);
+    let clips = crate::exterior::player_clips(&store, &manifest, Some(&crate::sit_repro_tests::base_db()));
     let sets = sf_interaction_bevy::SeatClipSets::from_names(clips.slots.iter().map(|c| c.slot.as_str()), "seat.chair");
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a seat height in whole cm")]
     let band = (slot.band * 100.0).round() as u16;

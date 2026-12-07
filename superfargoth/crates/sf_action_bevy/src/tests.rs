@@ -420,6 +420,7 @@ fn a_seat_aim_sits_with_no_press() {
         slot: 2,
         enter: sf_anim::RootPose::new(Vec3::new(0.0, 0.0, 0.5), pi),
         exit: sf_anim::RootPose::new(Vec3::ZERO, pi),
+        blend_s: 0.0,
     };
     // The claim lands once the body stands on the ground (the shell's pipeline runs after a press).
     while app.world().resource::<SeatEvents>().1.len() < 10 {
@@ -475,6 +476,7 @@ fn sit_through_aliases(aliases: Option<ActionAliases>) -> (SeatEvents, Vec<Optio
         slot: 2,
         enter: sf_anim::RootPose::new(Vec3::new(0.0, 0.0, 0.5), pi),
         exit: sf_anim::RootPose::new(Vec3::ZERO, pi),
+        blend_s: 0.0,
     };
     while app.world().resource::<SeatEvents>().1.len() < 10 {
         app.update();

@@ -182,6 +182,8 @@ struct Traversal {
     chain: u8,
     /// Clip seconds of the move's earlier chain slots (subtracted from its chain progress).
     offset: f32,
+    /// Shown by a procedural enter (`WarpOutput::blend`): the hold that follows keeps playing it.
+    shown: bool,
 }
 
 /// The action slots the avatar plays from a Warp or Clip move: their graph slot names and
@@ -378,7 +380,8 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         // The flag clears on the tick after touchdown: report it with the ground, not after.
         a.set_bool(gp::JUMPING, launched && !on_ground);
         // A Warp or Clip move owns the body: its clip places the feet, not the ground.
-        let owned = character.output.warp.is_some() || character.output.clip.is_some();
+        // A procedural pose part (no clip, `WarpOutput::blend`) keeps the feet on the ground by the foot IK.
+        let owned = character.output.warp.is_some_and(|w| w.blend.is_none()) || character.output.clip.is_some();
         if owned || !settings.foot_probes || ground.is_none() {
             FootProbes::drop_samples(a);
         } else {
@@ -419,13 +422,18 @@ pub(crate) fn traversal(
 ) {
     let out = &character.output;
     let upper = layer == Layer::Upper;
-    let (moving, blend_in) = match (out.warp, out.clip) {
-        (Some(w), _) => (Some(w.progress), TRAVERSAL_BLEND_IN),
-        (None, Some(c)) => (Some(c.progress), CLIP_BLEND_IN),
-        (None, None) if upper && out.slot.is_some() => (Some(out.playhead), CLIP_BLEND_IN),
-        (None, None) => (None, CLIP_BLEND_IN),
+    // A procedural pose part (sf_action pose.rs): the enter shows the loop blending in over the part, held on its
+    // first frame (the hold's playhead starts at 0: no phase pop), the exit blends the pose out over it.
+    let pose = out.warp.and_then(|w| w.blend);
+    let (moving, blend_in) = match (out.warp, out.clip, pose) {
+        (Some(_), _, Some(b)) if b.show.is_none() => (None, CLIP_BLEND_IN),
+        (Some(_), _, Some(b)) => (Some(0.0), b.secs),
+        (Some(w), _, None) => (Some(w.progress), TRAVERSAL_BLEND_IN),
+        (None, Some(c), _) => (Some(c.progress), CLIP_BLEND_IN),
+        (None, None, _) if upper && out.slot.is_some() => (Some(out.playhead), CLIP_BLEND_IN),
+        (None, None, _) => (None, CLIP_BLEND_IN),
     };
-    let ticks = if upper { None } else { ticks };
+    let ticks = if upper || pose.is_some() { None } else { ticks };
     let montage = if upper { UPPER_SLOT } else { TRAVERSAL_SLOT };
     // A looping slot (a held guard, combat.md "C2b") wraps its progress: across the wrap the
     // playhead jumps to the current tick's instead of scrubbing back through the loop.
@@ -434,10 +442,13 @@ pub(crate) fn traversal(
         let p = if curr < prev { curr } else { prev + (curr - prev) * alpha };
         (p - offset).max(0.0)
     };
-    let moving = moving.zip(out.slot).map(|(p, key)| (p, key, aliases.map_or(key, |al| al.resolve(key))));
+    let shown = pose.and_then(|b| b.show).or(out.slot);
+    let moving = moving.zip(shown).map(|(p, key)| (p, key, aliases.map_or(key, |al| al.resolve(key))));
     let chain_secs = moving.map(|(p, ..)| progress(p, 0.0));
     match (moving, feed.traversal.as_mut()) {
-        (Some((p, key, clip)), Some(t)) if t.key == key && t.clip == clip && t.rule == out.rule && t.since == character.state.started => {
+        (Some((p, key, clip)), Some(t)) if t.key == key && t.clip == clip && ((t.rule == out.rule && t.since == character.state.started) || t.shown) => {
+            // The loop a procedural enter showed carries on into the hold: no new play.
+            (t.rule, t.since, t.shown) = (out.rule, character.state.started, pose.is_some());
             a.instance.set_slot_progress(t.slot, progress(p, t.offset));
         }
         (Some((p, key, clip)), current) => {
@@ -450,18 +461,19 @@ pub(crate) fn traversal(
             let previous = current.map(|t| t.slot);
             feed.traversal = start(a, slots, clip, blend_in, montage).map(|slot| {
                 a.instance.set_slot_progress(slot, progress(p, offset));
-                Traversal { key, clip, slot, rule: out.rule, since: character.state.started, chain: out.chain, offset }
+                Traversal { key, clip, slot, rule: out.rule, since: character.state.started, chain: out.chain, offset, shown: pose.is_some() }
             });
             // The previous move's slot stops unless the new clip took it over (it inertializes from it).
             if let Some(slot) = previous
                 && feed.traversal.map(|t| t.slot) != Some(slot)
             {
-                stop(a, slot);
+                stop(a, slot, TRAVERSAL_BLEND_OUT);
             }
         }
         (None, Some(t)) => {
             let slot = t.slot;
-            stop(a, slot);
+            // A procedural exit blends the pose out over its whole length.
+            stop(a, slot, pose.map_or(TRAVERSAL_BLEND_OUT, |b| b.secs));
             feed.traversal = None;
         }
         (None, None) => {}
@@ -517,9 +529,9 @@ fn start(a: &mut Animator, slots: &AvatarSlots, key: SlotKey, blend_in: f32, mon
     }
 }
 
-fn stop(a: &mut Animator, slot: SlotId) {
+fn stop(a: &mut Animator, slot: SlotId, blend_out: f32) {
     let asset = a.asset.clone();
-    a.instance.stop_slot(&asset.binding(), slot, TRAVERSAL_BLEND_OUT);
+    a.instance.stop_slot(&asset.binding(), slot, blend_out);
 }
 
 /// What the avatar shows for the camera's view and body fade (`None`: no camera pose yet, as

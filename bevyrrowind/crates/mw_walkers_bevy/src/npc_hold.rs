@@ -30,7 +30,7 @@
 //!   `interact.use.stand_turn_deg`, aligns the walker onto it ([`UseAlign`], [`align_uses`]: `lead_in`'s straight
 //!   move) before starting the use; meanwhile a grabbed body rests where it was, a carried one stays in the hand. A grip farther from the shoulder than the stand share plus `interact.use.trunk_reach_m` at the
 //!   nearest free stand pose, or a move past `interact.use.stand_max_m`, refuses the reach ([`ReachRefused`], with the
-//!   numbers, removed with the link or by the next ask). Function before fidelity (no crouch yet, BG-240): a refused
+//!   numbers, removed with the link or by the next ask). Function before fidelity (no crouch yet, BG-247): a refused
 //!   put-down sets the prop on its destination with no reach (as with no clip), a refused plain hold's pick-up takes it
 //!   by the carry's attach (as before the reach) unless the grip lies farther than `ai.errand.reach_m` plus the body's
 //!   reach (then, as a refused asked pick-up, the prop rests where it was and a [`HoldRefused`] is left). Nothing waits
@@ -344,7 +344,7 @@ fn put_down_place(w: &PhysicsWorld, body: BodyId, pending: Option<&PendingHeldUs
 /// sweeps it ([`swept`], from at most `interact.use.stand_max_m` back along the approach: the stretch the link sweeps
 /// once the walker is in reach, never a wall far behind), so the walker arrives where the link's check accepts it,
 /// when the grip lies within its reach from there. `None` (no animator, no such arm, or a target out of reach from any
-/// stand pose, as a floor-level prop with no crouch, BG-240): walk to the target itself, as before the reach.
+/// stand pose, as a floor-level prop with no crouch, BG-247): walk to the target itself, as before the reach.
 #[must_use]
 pub fn stand_feet(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, (mover, arms, right_handed): Reacher, p: &InteractParams) -> Option<bevy_math::Vec3> {
     let (side, target) = use_target(w, body, at, table, used, right_handed)?;
@@ -781,7 +781,7 @@ pub(crate) fn link(
                             continue;
                         }
                         Stand::Out(reason) if put_down => {
-                            // Function before fidelity (no crouch yet, BG-240): set on its destination with no reach, as
+                            // Function before fidelity (no crouch yet, BG-247): set on its destination with no reach, as
                             // a put-down with no clip is; never carried on, never let go from the air.
                             warn!("npc use: {e:?} cannot reach for {}: {reason}; set on its destination with no reach", use_id.as_str());
                             carry.write(CarryInput::Release { holder: e, velocity: bevy_math::Vec3::ZERO });
@@ -795,7 +795,7 @@ pub(crate) fn link(
                             continue;
                         }
                         Stand::Out(reason) if pick_up.is_some() && in_range && carry_id.is_some() => {
-                            // A plain hold out of the reach (a floor-level prop, BG-240) is taken by the carry's attach,
+                            // A plain hold out of the reach (a floor-level prop, BG-247) is taken by the carry's attach,
                             // as before the reach.
                             warn!("npc use: {e:?} cannot reach for {}: {reason}; taken by the carry with no reach", use_id.as_str());
                             commands.entity(e).insert(ReachRefused { use_id: use_id.clone(), reason: format!("{reason}; taken by the carry with no reach") });

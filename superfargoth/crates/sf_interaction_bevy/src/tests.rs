@@ -262,6 +262,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&USE_DROP_VELOCITY_MUL, d.use_drop_velocity_mul),
         (&USE_ALIGN_MPS, d.use_align_mps),
         (&USE_ALIGN_TURN_DPS, d.use_align_turn_dps),
+        (&POSE_BLEND_S, d.pose_blend_s),
         (&CARRY_PRESENT_BLEND_S, d.carry_present_blend_s),
         (&USE_BONES_WAIT_S, d.use_bones_wait_s),
         (&USE_REACH_S, d.use_reach_s),

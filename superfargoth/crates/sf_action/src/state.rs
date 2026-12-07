@@ -145,6 +145,12 @@ pub struct SeatState {
     /// The enter warp landed ([`crate::EventKind::SeatEntered`] sent): leaving sends
     /// [`crate::EventKind::SeatExited`].
     pub entered: bool,
+    /// The stand pose in the slot frame ([`crate::stand_in_slot`]) and the procedural blend
+    /// seconds, from the sense at the enter: a procedural exit still knows them once the sense is gone.
+    #[serde(default)]
+    pub stand: sf_anim::RootPose,
+    #[serde(default)]
+    pub blend_s: f32,
 }
 
 /// A forced move request ([`ActionState::forced`]).

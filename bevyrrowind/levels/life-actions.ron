@@ -126,15 +126,15 @@
         ]),
         // furniture: enter, loop, exit, pause.
         (id: "nelos onmar", spawn: "wall-stand", steps: [
-            Play(clip: "lean.wall.auto.enter", at: "wall-stand"),
-            Play(clip: "lean.wall.auto.loop", hold: 6.0),
-            Play(clip: "lean.wall.auto.exit"),
+            Play(clip: "lean.wall.enter", at: "wall-stand"),
+            Play(clip: "lean.wall.loop", hold: 6.0),
+            Play(clip: "lean.wall.exit"),
             Wait(seconds: 2.0),
         ]),
         (id: "foryn gilnith", spawn: "counter-stand", steps: [
-            Play(clip: "lean.counter.auto.enter", at: "counter-stand"),
-            Play(clip: "lean.counter.auto.loop", hold: 6.0),
-            Play(clip: "lean.counter.auto.exit"),
+            Play(clip: "counter.bar.enter", at: "counter-stand"),
+            Play(clip: "counter.bar.loop", hold: 6.0),
+            Play(clip: "counter.bar.exit"),
             Wait(seconds: 2.0),
         ]),
         (id: "elone", spawn: "bench-stand", steps: [
@@ -144,9 +144,9 @@
             Wait(seconds: 2.0),
         ]),
         (id: "draren thiralas", spawn: "bed-stand", steps: [
-            Play(clip: "bed.sit_edge.b52.auto.enter.left", at: "bed-stand"),
-            Play(clip: "bed.sit_edge.b52.auto.loop", hold: 6.0),
-            Play(clip: "bed.sit_edge.b52.auto.exit.left"),
+            Play(clip: "seat.bed_edge.b52.enter.left", at: "bed-stand"),
+            Play(clip: "seat.bed_edge.b52.loop", hold: 6.0),
+            Play(clip: "seat.bed_edge.b52.exit.left"),
             Wait(seconds: 2.0),
         ]),
     ],

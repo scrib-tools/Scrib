@@ -120,9 +120,11 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `ActionAliases` (`sf_action_bevy/src/lib.rs:136`, `sf_action::SlotAliases` in `sf_action/src/alias.rs`) maps a rule slot to the clip
   slot to time and warp with (`Aliased` source in `step_actions`); `ActionOutput::slot` stays the rule's. The seat binder
   (`sf_interaction_bevy/src/seat_clips.rs`: `SeatClipSets::from_names` indexes `<family>.b<cm>.{enter.<side>, loop, exit.<side>}`,
-  nearest band, fallback family, side else front; the binder takes the nearest **whole** chain (`resolve_chain`: a bake's cook refusals leave loop-only bands, BG-220); `bind_seat_clips` after the seat offer, before the step, latched while the slot
+  nearest band, fallback family of the same kind only (`with_fallback`), side else front; the binder takes the family's nearest **whole** chain, else its nearest loop with what that band has (a missing
+  enter or exit runs procedurally, `sf_action/src/pose.rs` `PoseBlendPath`, 2026-12-07), else the fallback family's whole
+  chain (`resolve_chain`; a bake's cook refusals leave loop-only bands, BG-220); `bind_seat_clips` after the seat offer, before the step, latched while the slot
   plays) writes the three aliases from the seat's `SeatClips`. Game: `mw_exterior_bevy` `player_clips` loads the player's own slots
-  plus every graph slot clip named `seat.*` (`mw_player_bevy::is_seat_clip`; log `player clips: N of M slot clips baked`);
+  plus every graph slot clip of a family the loaded defs name (`mw_player_bevy::pose_clips_to_load`: sit, lie, lean, one warning for unknown families; log `player clips: N of M slot clips baked`);
   `mw_player_bevy` `rules()` gives each seat clip a `SlotInfo` and root path under its own name, `add()` inserts `SeatClipSets`
   (fallback `seat.chair`), and the avatar (`avatar.rs` `traversal`) plays the clip the rule slot resolves to, restarting when the
   alias changes. NPCs: walkers are not action characters yet, so only the player sits.

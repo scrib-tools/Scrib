@@ -172,6 +172,20 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (IN9b2: stand point + yaw in the seat frame; the chair's is 0.85 m behind the backrest, facing +Z) starts from
   there: the host first aligns the body onto it (`SeatLeadAlign`, straight move at `interact.use.align_mps`, turn at
   `interact.use.align_turn_dps`), then the seat is offered from the spot.
+  **Procedural enter and exit** (2026-12-07): a pose slot with a loop clip but no enter or exit clip is never refused
+  for it. `SeatSense::blend_s` (`interact.pose.blend_s`, 0.8 s) reaches the action step, which stands
+  `sf_action::PoseBlendPath` in for the missing root track (`sf_action/src/pose.rs`): the approach walks to the stand
+  pose (the exit pose seen from the slot frame), the root eases onto the frame over `blend_s` while the loop clip
+  blends in, and eases back out on the exit (`WarpOutput::blend`; the avatar keeps foot IK on meanwhile). A baked clip
+  still wins. The same rules serve every pose verb: sit, lean and lie only pick the slot and its clip family.
+  **Names and offers** (2026-12-07): the defs' clip families are the contract and the bake names its slots after them
+  (`seat.bed_edge.b52.*`, `counter.bar.*`, `lean.wall.*`); a fallback family serves its own kind only
+  (`SeatClipSets::with_fallbacks`: tables lean with `counter.bar`), set per kind by `sf.interact.clip_fallback` records
+  (builtin mod `interaction.ron`); a data slot may name a new family of a known kind, and one naming none sits with its
+  kind's fallback. The player loads every family the loaded defs name (`mw_player_bevy::pose_clip_families`,
+  `is_pose_clip`) and warns once about baked pose clips of no known family (`pose_clips_to_load`). `offered_verbs` drops a pose slot the host cannot play (`SeatClipSets::playable`),
+  so Lean shows only with lean clips. Sleep claims the bed's offered `lie` slot and writes `RestRequested` once lying
+  (`SeatUse.rest`), else at once. A wall lean spot is data (`mw/lean_wall`, bound by a level or mod): a level object naming a def in its `interact` hook is indexed with it at the object's frame (`mw_exterior_bevy/src/level/points.rs`; NPCs use it, the player cannot aim at it, BG-240). Test scene: `level-pose-lab`, proofs `pose_lab::tests` and `mw_walkers_bevy` `slot_use_real_tests` (`--ignored`, own bake via `mw_bake::proof`).
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write
@@ -312,7 +326,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`hand_l`/`hand_r`, `hand_ik_*`); a target past `interact.use.body_reach_share` of the arm (rest-pose shoulder)
   raises `hand_body_*`, the humanoid graph's `FullBodyIk` before the two-bone arms (A0 only; measured 9.4 µs per
   character, and it lands a grip up to 0.48 m past a 0.50 m arm, feet pinned). The carrying hand's own `keep` turn
-  is not fed to walkers (derived from its drawn bone, it fed back: BG-238). **Stand pose:** before a pick-up or a
+  is not fed to walkers (derived from its drawn bone, it fed back: BG-245). **Stand pose:** before a pick-up or a
   put-down, `npc_hold::link` computes where this body stands (`use_run::stand_for`: shoulder
   `interact.use.stand_share` of its scaled arm from the target, facing it), sweeps its capsule there and aligns the
   walker (`UseAlign`, `align_uses`, `lead_in`'s straight move); out of reach (`stand_share` of the arm plus

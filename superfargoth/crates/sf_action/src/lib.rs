@@ -36,6 +36,7 @@ mod brace;
 mod command;
 mod grip;
 mod ids;
+mod pose;
 mod rule;
 mod state;
 mod step;
@@ -53,6 +54,8 @@ mod tests_seat;
 #[cfg(test)]
 mod tests_approach;
 #[cfg(test)]
+mod tests_pose;
+#[cfg(test)]
 mod tests_warp;
 #[cfg(test)]
 mod tests_step;
@@ -61,6 +64,7 @@ mod tests_move_scale;
 
 pub use alias::{Aliased, SlotAliases};
 pub use approach::ApproachState;
+pub use pose::{PoseBlend, PoseBlendPath, stand_in_slot};
 pub use brace::{
     BRACE_BAND, BRACE_BEND, BRACE_CONFIRM, BRACE_FALL, BRACE_FAN, BRACE_FIRM_SPEED, BRACE_HALFLIFE, BRACE_LIGHT, BRACE_LOOKAHEAD, BRACE_MAX_NORMAL_Y, BRACE_MIN_SPEED,
     BRACE_PALM_GAP, BRACE_RISE, BRACE_STRAIGHT, BRACE_ELBOW_ROOM, BRACE_FINGERS_UP, BRACE_LEAD, BRACE_HEAD_ON, BRACE_SPREAD, BRACE_CHEST, BRACE_TUCK, BraceBody, HandBrace, PalmFrame, WallBrace,

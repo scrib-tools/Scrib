@@ -674,7 +674,9 @@ impl RuleSetBuilder {
         let mut order: Vec<usize> = (0..rules.len()).collect();
         order.sort_by_key(|&i| (rules[i].rule.category, std::cmp::Reverse(rules[i].rule.rank), i));
         let index = rules.iter().enumerate().map(|(i, r)| (r.key, i)).collect();
-        Ok(RuleSet { rules, order, index })
+        let mut set = RuleSet { rules, order, index, pose: Vec::new() };
+        set.pose = crate::pose::pose_slots(&set);
+        Ok(set)
     }
 }
 
@@ -684,6 +686,8 @@ pub struct RuleSet {
     rules: Vec<CompiledRule>,
     order: Vec<usize>,
     index: HashMap<RuleKey, usize>,
+    /// The pose warps' slots ([`crate::pose::pose_slots`]): the procedural enter and exit stand in for them.
+    pose: Vec<(SlotKey, bool)>,
 }
 
 impl RuleSet {
@@ -698,6 +702,10 @@ impl RuleSet {
 
     pub(crate) fn index_of(&self, key: RuleKey) -> Option<usize> {
         self.index.get(&key).copied()
+    }
+
+    pub(crate) fn pose_keys(&self) -> &[(SlotKey, bool)] {
+        &self.pose
     }
 
     pub(crate) fn at(&self, i: usize) -> &CompiledRule {

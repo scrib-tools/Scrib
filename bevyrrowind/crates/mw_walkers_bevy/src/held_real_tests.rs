@@ -559,10 +559,10 @@ fn body_pose_of(app: &App, ws: &WorldspaceId, prop: Entity) -> Option<WorldTrans
 const MUST_REACH: &[(f32, f32)] = &[(0.8, 0.9), (0.8, 1.0), (1.0, 0.9), (1.0, 1.0), (1.0, 1.25)];
 /// ... and those expected to refuse, with why: (table top m, body scale, reason).
 const EXPECT_REFUSE: &[(f32, f32, &str)] = &[
-    (0.6, 0.9, "no crouch (BG-240): the grip is below the stand share plus the trunk's give"),
-    (0.6, 1.0, "no crouch (BG-240): the grip is below the stand share plus the trunk's give"),
-    (0.6, 1.25, "no crouch (BG-240): the grip is below the stand share plus the trunk's give"),
-    (0.8, 1.25, "no crouch (BG-240): a tall body's shoulder is too far above a 0.80 m top"),
+    (0.6, 0.9, "no crouch (BG-247): the grip is below the stand share plus the trunk's give"),
+    (0.6, 1.0, "no crouch (BG-247): the grip is below the stand share plus the trunk's give"),
+    (0.6, 1.25, "no crouch (BG-247): the grip is below the stand share plus the trunk's give"),
+    (0.8, 1.25, "no crouch (BG-247): a tall body's shoulder is too far above a 0.80 m top"),
 ];
 
 /// Reach and place over table tops of 0.60, 0.80 and 1.00 m and bodies of scale 0.9, 1.0 and 1.25 on this build's

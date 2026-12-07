@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sf_controller::{Gait, LocomotionIntent};
 
 use crate::approach;
+use crate::pose::Posed;
 use crate::command::{ActionClass, ClassSet, Command};
 use crate::grip::{LEFT, LedgeGrip, RIGHT, hold_target};
 use sf_anim::{RootChain, RootPath, RootPose, WarpPlan};
@@ -93,6 +94,10 @@ pub struct SeatSense {
     pub enter: RootPose,
     /// Where standing up lands (the shell's `pick_exit`).
     pub exit: RootPose,
+    /// The procedural enter and exit's length, seconds ([`crate::PoseBlendPath`]): a pose warp whose
+    /// clip has no root track moves between `exit` and `enter` over it while the loop pose blends in
+    /// or out. 0: none (such a warp is refused with [`Refused::NoRootPath`]).
+    pub blend_s: f32,
 }
 
 /// An obstacle ahead, classified by the shell's context probe. Positions are relative to the
@@ -261,6 +266,8 @@ pub struct WarpOutput {
     /// The move lands standing on this tick (its rule's `stand` reached): no planar momentum
     /// carries out of it.
     pub settle: bool,
+    /// A procedural pose part ([`crate::PoseBlendPath`]: no clip): what the host blends over it.
+    pub blend: Option<crate::PoseBlend>,
 }
 
 /// A Clip move's motion this tick.
@@ -405,6 +412,14 @@ fn prev_ok(r: &CompiledRule, cur: Option<&CompiledRule>) -> bool {
 /// start (+ bounded settle) → Sim intent → output.
 #[allow(clippy::too_many_lines)]
 pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &Sense, out: &mut ActionOutput) {
+    // A sensed or held pose slot: its warps' missing clips get a procedural stand-in (pose.rs).
+    // While a move runs (`state.warp`) on a held slot the latched pose is the one the move started for: a
+    // sense that changes mid-move (another exit picked, another slot reported) never moves the path under
+    // the warp's fixed correction, so the move ends on its own target.
+    let latched = state.seat.filter(|_| state.warp.is_some()).map(|s| (s.stand, s.blend_s));
+    let stand = latched.or_else(|| sense.seat.map(|s| (crate::pose::stand_in_slot(&s), s.blend_s))).or_else(|| state.seat.map(|s| (s.stand, s.blend_s)));
+    let posed = Posed::new(ctx.slots, ctx.rules.pose_keys(), stand);
+    let ctx = &StepCtx { slots: &posed, ..*ctx };
     let (rules, p, tick) = (ctx.rules, ctx.params, cmd.tick);
     out.reset(tick);
     let event = |target, kind| ActionEvent { tick, source: ctx.source, target, kind };
@@ -619,7 +634,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     let fresh = out.started;
     write_clip(ctx, cur, cmd, sense, fresh, out);
 
-    write_output(ctx, state, cur, &facts, sense.yaw, out);
+    write_output(ctx, &posed, state, cur, &facts, sense.yaw, out);
 }
 
 /// The stick steers the Sim owner unless the rule says no; never a Warp or Clip owner.
@@ -750,17 +765,30 @@ fn clip_root<R>(r: &CompiledRule, slots: &dyn SlotSource, f: impl FnOnce(&dyn Ro
 
 /// Warp owner: the planned root at the end of this tick (the clock one tick on, clamped to the
 /// chain), so the last tick of the move lands on the target.
-fn write_warp(ctx: &StepCtx<'_>, state: &ActionState, cur: Option<usize>, out: &mut ActionOutput) {
+fn write_warp(ctx: &StepCtx<'_>, posed: &Posed<'_>, state: &ActionState, cur: Option<usize>, out: &mut ActionOutput) {
     let (Some(r), Some(w)) = (cur.map(|i| ctx.rules.at(i)), state.warp) else { return };
     if !matches!(r.rule.owner, Owner::Warp { .. }) {
         return;
     }
     let t = ClockTime(state.clock.elapsed.0.saturating_add(u32::from(state.clock.rate))).secs();
     let stands = matches!(r.rule.owner, Owner::Warp { stand: Some(_), .. });
+    let blend = pose_blend(ctx, posed, r);
     out.warp = with_root_path(r, ctx.slots, |path| {
         let t = t.min(path.duration());
-        WarpOutput { root: w.plan.root_at(path, t), progress: t, settle: stands && t >= path.duration() }
+        WarpOutput { root: w.plan.root_at(path, t), progress: t, settle: stands && t >= path.duration(), blend }
     });
+}
+
+/// A pose warp playing its procedural stand-in ([`Posed`]): the enter shows the clip of the rule
+/// its `End` exit goes to (the loop) blending in, the exit blends the pose out.
+fn pose_blend(ctx: &StepCtx<'_>, posed: &Posed<'_>, r: &CompiledRule) -> Option<crate::PoseBlend> {
+    let Owner::Warp { target, .. } = r.rule.owner else { return None };
+    let path = r.slots.first().and_then(|k| posed.stand_in(*k))?;
+    let show = match target {
+        WarpTarget::Slot => r.exits.iter().find(|(on, _)| *on == ExitOn::End).and_then(|&(_, to)| to).and_then(|j| ctx.rules.at(j).slots.first().copied()),
+        _ => None,
+    };
+    Some(crate::PoseBlend { show, secs: path.duration })
 }
 
 /// A Warp rule whose `stand` time the clock has reached: the move is over (feet planted on top).
@@ -960,8 +988,8 @@ impl Vault<'_> {
 const VAULT_REACH_SLACK: f32 = 0.3;
 
 /// 10. Output: move, slot chain, playhead, and the "press to use" prompt.
-fn write_output(ctx: &StepCtx<'_>, state: &ActionState, cur: Option<usize>, facts: &Facts, yaw: f32, out: &mut ActionOutput) {
-    write_warp(ctx, state, cur, out);
+fn write_output(ctx: &StepCtx<'_>, posed: &Posed<'_>, state: &ActionState, cur: Option<usize>, facts: &Facts, yaw: f32, out: &mut ActionOutput) {
+    write_warp(ctx, posed, state, cur, out);
     let rules = ctx.rules;
     out.rule = state.mov;
     let Some(r) = cur.map(|i| rules.at(i)) else {
@@ -979,7 +1007,7 @@ fn write_output(ctx: &StepCtx<'_>, state: &ActionState, cur: Option<usize>, fact
         let yaw = state.seat.map_or(yaw, |s| s.yaw);
         let len = at.slot.and_then(|k| ctx.slots.root(k)).map_or(0.0, RootPath::duration);
         let progress = if len > 1e-6 { out.playhead.rem_euclid(len) } else { out.playhead };
-        out.warp = Some(WarpOutput { root: RootPose::new(Vec3::ZERO, yaw), progress, settle: false });
+        out.warp = Some(WarpOutput { root: RootPose::new(Vec3::ZERO, yaw), progress, settle: false, blend: None });
         out.buffering = ClassSet::EMPTY;
         return;
     }
@@ -1096,7 +1124,15 @@ fn start(
 /// keeps it; any other move leaves the slot and returns it if the enter had landed (the caller
 /// sends [`EventKind::SeatExited`], once).
 fn seat_chain(r: &CompiledRule, state: &mut ActionState, sense: &Sense) -> Option<SeatState> {
-    if matches!(r.rule.owner, Owner::Seated | Owner::Warp { target: WarpTarget::SlotExit, .. }) {
+    if matches!(r.rule.owner, Owner::Warp { target: WarpTarget::SlotExit, .. }) {
+        // The exit's stand pose is latched as the move starts (the sense's pick of this tick).
+        if let (Some(seat), Some(s)) = (state.seat.as_mut(), sense.seat.as_ref()) {
+            seat.stand = crate::pose::stand_in_slot(s);
+            seat.blend_s = s.blend_s;
+        }
+        return None;
+    }
+    if r.rule.owner == Owner::Seated {
         return None;
     }
     let left = state.seat.take().filter(|s| s.entered);
@@ -1107,6 +1143,8 @@ fn seat_chain(r: &CompiledRule, state: &mut ActionState, sense: &Sense) -> Optio
             back: RootPose::new(-s.enter.position, sense.yaw),
             yaw: s.enter.yaw,
             entered: false,
+            stand: crate::pose::stand_in_slot(&s),
+            blend_s: s.blend_s,
         });
     }
     left

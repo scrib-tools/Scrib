@@ -62,6 +62,9 @@ The adapter says which records become interactable; the framework names none.
   hacks. Nothing else to adopt.
 - **So: our own** `sf_interaction` (Bevy-free core) + `sf_interaction_bevy` (thin), because nothing above models a
   host-owned slot table shared by player, AI, saves and the net layer.
+- **Procedural enter (2026-12-07).** Bevy 0.20's animation graph has no motion warping and no crate supplies one for our
+  graph; our `sf_anim::WarpPlan` already warps enter clips, so the stand-in for a missing clip is a synthetic root path
+  (`sf_action::PoseBlendPath`) the same plan warps: no new mechanism.
 
 ## Industry comparison
 
@@ -77,6 +80,8 @@ Tags as in the research note: [M] = from memory, unverified.
 | Activation | Bethesda `OnActivate` replaces the default, `Activate` runs it | `Activate(tag)` command → `Activated`; a handled script suppresses the default (DQ-6) |
 | Approach | UE entrance annotations (nav/collision-validated); Bethesda entry flags + L/R variants | entrances by side, nav-validated + `EndPoseFree` |
 | Use | enter/loop/exit clips, user aligned and attached | Interaction move (Warp), then a Docked-like `Seated` owner |
+| Missing transition clip | Motion correction spread over a transition so three start clips cover 360 degrees, and applied to one-off clips whose end is set by the game (object use): Shroff, Game AI Pro 2 ch. 36 (https://www.gameaipro.com/GameAIPro2/GameAIPro2_Chapter36_Realizing_NPCs_Animation_and_Behavior_Control_for_Believable_Characters.pdf); Witcher 3 action points skip the pre/post animations (spawn seated) when flagged off (https://redkitwiki.cdprojektred.com/actionpoints.htm) | the procedural enter/exit (`PoseBlendPath`, "Using a slot" 5): the correction is the whole transition, the loop pose blends in; a baked clip replaces it as data |
+| Same path for player and NPC | Bethesda furniture, Cyberpunk workspots (player and AISpots), UE Smart Objects are user-agnostic (research `interaction-anim-2026-12-07/01` §5.7; https://dev.epicgames.com/documentation/unreal-engine/smart-objects-in-unreal-engine---overview) | player: the seat rules; NPC walkers: a parallel host until the one-path slice (ai-slots.md §4) |
 | Doors | animated hinged doors NPCs open and close (Bethesda, RDR2) [M] | door slot: Open/Closed, kinematic hinge, doorway claim + queue; Locked read from crime |
 | Ladders | ladder mode on a vertical chain plus a nav link (RDR2, TLOU, UE NavLink) [M] | ladder slot = edge chain for the `Docked` mover, both entrances, NV9 link |
 | Work | Cyberpunk workspots, RDR2 scenarios, Skyrim crafting furniture (NPC idles, player menu) [M] | workstation slot: NPC job loop (data), the pack's own menu for the player |
@@ -284,6 +289,48 @@ pub enum Hold { Claim(SlotRef), Ticket(SlotRef) }   // one per user
 4. **Exit**: by input (player: Move, Jump or Interact; NPC: plan step done) or invalidation; `pick_exit` prefers the
    entry side, else the nearest free side by `EndPoseFree` (Bethesda's L/R rule), else the shell places the user on
    the nearest navmesh point; then release.
+5. **Procedural enter and exit (2026-12-07, owner: every seat works now, better clips arrive as data).** A pose slot
+   whose loop clip exists is never refused for a missing enter or exit clip. The binder
+   (`sf_interaction_bevy/src/seat_clips.rs` `resolve_chain`) takes the slot family's nearest whole chain, else its
+   nearest loop with whatever enter and exit that band has (the slot's own pose beats another family's whole chain),
+   else the fallback family's whole chain; a part it lacks stays unbound. The action step (`sf_action/src/pose.rs`)
+   then stands a `PoseBlendPath` in for the missing root track: the root eases (smoothstep) from the slot's stand pose
+   (the shell's exit pose, `SeatSense::exit`, seen from the slot frame: `stand_in_slot`) onto the frame over
+   `SeatSense::blend_s` (`interact.pose.blend_s`, 0.8 s, Guess) and back out the same way. The approach walks to the
+   stand pose (the same zero-correction rule as a clip's start pose), the warp's `refuse_ratio` still refuses a
+   procedural enter from too far, and `WarpOutput::blend` tells the host what to show: the enter blends the loop clip
+   in over the part, held on its first frame (the hold carries the same play on from 0: no phase jump), the exit blends
+   it out to locomotion, and the foot IK keeps
+   the feet planted while a procedural part runs (`mw_player_bevy/src/avatar.rs`). A baked clip, when the host has
+   one, wins: only a slot with no root track is stood in for. `blend_s` 0 restores the old refusal (`NoRootPath`).
+   The same seat rules serve every pose verb (sit, lean, lie): the verb only picks the slot, the binder its clips.
+   Tests: `sf_action` `tests_pose.rs` (chair, bed, baked clip wins, blend 0), `seat_clips.rs`
+   `a_seat_rules_user_takes_the_nearest_whole_chain`, `mw_player_bevy` `tests_avatar.rs`
+   `a_procedural_enter_shows_the_loop_and_the_exit_blends_it_out`.
+6. **Clip names (2026-12-07).** The slot's `clips` family is the contract: the defs name it, the bake names its
+   slots after it (motion-generation.md "Interaction families"), never the reverse. Slot names:
+   `<family>[.b<band cm>][.<batch>].{enter[.<side>], loop, exit[.<side>]}`: no band = band 0 (one set for every band),
+   no side = front, a batch segment after the band (`auto`, a second generated batch) only fills the parts that band's
+   plain clips lack (`seat_clips.rs` `parse`). The **fallback family serves its own kind only** (the first segment:
+   `seat.chair` stands in for `seat.throne` or `seat.bed_edge`, `counter.bar` for `counter.table`), never another
+   kind: a counter is never leaned on with a chair's sit. **Families and fallbacks are data:** a data slot may name any
+   family whose kind is a known pose or surface family (a mod's `seat.throne` needs no code); a pose slot naming none
+   plays its pose family (`seat`), so its kind's fallback plays (`sf_interaction::data::slot_clip_family`). Each kind's
+   fallback is an `sf.interact.clip_fallback` record (id = the kind, `family` of that kind, else skipped with one
+   issue; Bevyrrowind's builtin mod: `seat` -> `seat.chair`, `counter` -> `counter.bar`, none for beds or wall leans).
+   A host loads the baked slots of every family the loaded defs name (code defs, `sf.interact.def` records) and each
+   fallback (`ClipFamilies::from_db`; Bevyrrowind: `mw_player_bevy::pose_clip_families`, `is_pose_clip`), and warns once
+   per load about baked pose slots of a family no def names (`sort_pose_clips`: an old name, or a style with no band,
+   `lean.wall.auto.loop`, read as family `lean.wall.auto`).
+7. **Offered only when it can run; sleep lies down first (2026-12-07, owner decision 3).** `offered_verbs` (focus and
+   validation alike) drops a pose slot whose family the host's `SeatClipSets` cannot play at its band (`playable`: no
+   loop in the family or its kind's fallback); a host with no clip sets filters nothing. Lean, lie and the bed-edge
+   sit then run exactly as sit: approach, enter (clip or procedural), hold, leave on stick, Jump or Interact. A
+   slotless `sleep` lies down first: the seat default takes it through the def's offered `lie` slot (`VERB_LIE`,
+   never an unoffered one), marks the use `rest`, and writes the one `RestRequested` (its slot named) when the body
+   lies (`SeatEntered`); the rest default writes nothing for it. No offered `lie` slot (none, taken, no clips): the
+   request is written at once, as before. Tests: `sf_interaction_bevy` `tests_seat.rs`
+   `a_pose_verb_the_host_cannot_play_is_not_offered`, `sleep_lies_down_first_then_asks_for_rest`.
 
 The NPC path is `sf_ai`'s `UseSlot(slot)` operator (claim, approach, enter, loop, exit), emitting the same `Command`
 (`Activate(tag)` + target) the player's input does (net rule 2). Smart objects add method fragments per slot kind
@@ -684,6 +731,17 @@ and Right) and the `counter.*` stations (`counter.table`, `counter.bar`, entered
 bake slots + the lift / yaw fix of AN30a's bodies), IN3c needs AN30d/e (lean clips). Wall leans (RDR2 "lean with hand
 on post", GTA `WORLD_HUMAN_LEANING`, Cyberpunk rail workspots) need spots on walls that no data authors: a later cook
 row (vertical faces beside the navmesh), not IN3.
+
+**Wall lean spots (2026-12-07).** A wall lean is an authored spot, as shipped engines place them: Bethesda furniture
+markers carry per-direction entry points and a lean flag (https://ck.uesp.net/wiki/Furniture, search summary, research
+`interaction-anim-2026-12-07/01` §3), UE Smart Objects are slots authored on the object
+(https://dev.epicgames.com/documentation/unreal-engine/smart-objects-in-unreal-engine---overview, §1.1), Cyberpunk workspots are
+placed resources an entity plays (https://wiki.redmodding.org/cyberpunk-2077-modding/modding-guides/animations/abusing-workspots, §2). So the framework has no wall search: a spot is a def with one `Pose` slot of family `lean` and
+clip family `lean.wall`, its frame the leaner's root on the floor with the wall behind (-Z), entered from the front,
+bound to a placement by data (`sf.interact.def` + `sf.interact.bind`, interaction-data.md). Bevyrrowind's base data
+defines it unbound (`mw/lean_wall`, `mw_mods/data/records/interaction.ron`): Morrowind has no lean markers, so a level
+or a mod binds it. A cook rule that places spots along walls (the vertical faces beside the navmesh, above) is a pack
+row that waits for the owner's go: it changes where every NPC idles.
 
 **Hand IK (IN3d).** Contact points are cooked into the slot's `IkTargets.hands` (object frame, `[left, right]`, empty
 = none): armrest tops (seat collision above the seat band within the seat's width, per side) and, for stations, the

@@ -2,7 +2,7 @@
 //! wt/reach-place): walkers drawn by this build's humanoid graph with the baked use clips, on the errand harness (a
 //! flat 40 m navmesh room) with physics and the base mod's object uses. A cup taken from a 0.80 m table and set on
 //! another table's put-down slot goes through the pick-up and the put-down uses (their stand poses and reach) and lands
-//! within 2 cm of the spot; set on a floor spot (out of the reach: no crouch, BG-240) the put-down falls back to setting
+//! within 2 cm of the spot; set on a floor spot (out of the reach: no crouch, BG-247) the put-down falls back to setting
 //! it there with no reach and the errand still ends; a cup on the floor (pick-up out of the reach) is taken by the
 //! carry's attach and the errand does not hang; a cup received through a hand-over and put down later is set on the
 //! surface below it, never let go from the air. After each, no stand pose or refusal is left on the walker. Skips
@@ -259,7 +259,7 @@ fn an_errand_takes_a_cup_from_a_table_and_sets_it_on_another_through_the_reach()
     clean(&app, walker);
 }
 
-/// Finding 1 (the blocker): a floor spot is out of the reach (no crouch, BG-240); the put-down is refused and the
+/// Finding 1 (the blocker): a floor spot is out of the reach (no crouch, BG-247); the put-down is refused and the
 /// cup is set on the spot with no reach, and the errand ends within its time.
 #[test]
 fn an_errand_to_a_floor_spot_sets_the_cup_there_and_ends() {

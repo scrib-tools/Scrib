@@ -4,8 +4,10 @@
 //! is redrawn when what it would draw now (its content key: light pose, caster hash, mode) differs
 //! from what it last drew, or its tile size differs from the one wanted; until the new draw lands,
 //! the face keeps showing its last draw. **One queue:** stale layers are drawn in order of
-//! `importance × (1 + frames waited)` within one draw budget per frame, so nothing starves; a
-//! dynamic layer never waits (it is drawn the frame its casters change, BG-116).
+//! `importance × (1 + frames waited)`, static layers within a draw budget per frame, so nothing
+//! starves; a dynamic layer never waits for the budget (it is drawn the frame its casters change,
+//! BG-116). **One draw per face per frame:** a stale static layer takes its face for one frame, the
+//! dynamic layer is drawn the next (BG-235).
 //!
 //! Layers per face (§3.1): a still light has a *static* layer (static casters, Static Atlas) and,
 //! while the face holds a dynamic caster, a *dynamic* layer (a copy of the static layer, then the
@@ -140,13 +142,13 @@ pub struct FrameStats {
     pub ready_lights: u32,
     pub static_draws: u32,
     pub dynamic_draws: u32,
-    /// Casters drawn (the budget's unit).
+    /// Casters drawn, static and dynamic layers (the budget limits the static ones).
     pub cost: u32,
     /// Stale layers left waiting.
     pub queued: u32,
     /// Longest wait of a stale layer, frames.
     pub oldest_wait: u32,
-    /// Draws whose report came back unconfirmed (or never came).
+    /// Draws whose report came back unconfirmed (or never came), since the start.
     pub unconfirmed: u32,
     /// Draws that got a smaller tile than wanted.
     pub downsized: u32,
@@ -218,11 +220,22 @@ enum Which {
     Dynamic,
 }
 
+/// Who draws first when both layers of a face are stale: a face draws one layer a frame (§3.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Turn {
+    /// A dynamic layer that shows nothing yet, or gave its last frame to the static layer.
+    OwedDynamic,
+    Static,
+    /// Any other dynamic layer: its last draw stays shown if the static layer takes the face.
+    Dynamic,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Candidate {
     light: LightId,
     face: usize,
     which: Which,
+    turn: Turn,
     draw: Draw,
     content: u64,
     cost: u32,
@@ -338,8 +351,8 @@ impl LocalShadows {
     }
 
     /// One frame: forget lights not in `lights`, give tile sets in importance order, find stale
-    /// layers, draw them in queue order within `budget` casters (`None`: unlimited, a door fade at
-    /// black), and return each light's plan.
+    /// layers, draw them in queue order, static ones within `budget` casters (`None`: unlimited, a
+    /// door fade at black), and return each light's plan.
     pub fn plan(&mut self, lights: &[LightInput], budget: Option<u32>) -> Vec<(LightId, LightPlan)> {
         self.frame += 1;
         let frame = self.frame;
@@ -453,6 +466,7 @@ impl LocalShadows {
                             light: input.id,
                             face: f,
                             which: Which::Static,
+                            turn: Turn::Static,
                             draw: Draw::Static,
                             content,
                             cost: fi.statics.count,
@@ -471,6 +485,7 @@ impl LocalShadows {
                             light: input.id,
                             face: f,
                             which: Which::Dynamic,
+                            turn: if face.dyn_.shown.is_none() || face.dyn_.waited > 0 { Turn::OwedDynamic } else { Turn::Dynamic },
                             draw,
                             content,
                             cost,
@@ -484,7 +499,9 @@ impl LocalShadows {
         candidates
     }
 
-    /// Draws `candidates` in queue order within `budget`: this frame's plans.
+    /// Draws `candidates` in queue order, static layers within `budget`: this frame's plans. A
+    /// face draws one layer a frame (the plan and the render view hold one, §3.4): when both are
+    /// stale the static one takes the face and the dynamic one is drawn the next frame ([`Turn`]).
     fn draw(
         &mut self,
         mut candidates: Vec<Candidate>,
@@ -492,24 +509,28 @@ impl LocalShadows {
         frame: u64,
         stats: &mut FrameStats,
     ) -> HashMap<LightId, LightPlan> {
-        candidates.sort_by(|a, b| b.priority.total_cmp(&a.priority).then(a.light.cmp(&b.light)).then(a.face.cmp(&b.face)));
+        candidates.sort_by(|a, b| {
+            a.turn.cmp(&b.turn).then(b.priority.total_cmp(&a.priority)).then(a.light.cmp(&b.light)).then(a.face.cmp(&b.face))
+        });
         let mut plans: HashMap<LightId, LightPlan> = HashMap::new();
         let (mut spent, mut static_spent) = (0u32, 0u32);
         for c in candidates {
             let light = self.lights.get_mut(&c.light).expect("candidate light");
             let tile = light.live_px;
             let face = &mut light.faces[c.face];
+            let taken = plans.get(&c.light).is_some_and(|p| p.draws[c.face] != Draw::None);
             // A dynamic layer is drawn the frame its casters change: only static layers wait (BG-116:
             // a carried item or a walking NPC whose face waited moved in steps). HDRP's mixed cached
             // shadows render dynamic casters each frame over the cached static map; S&box's moved
-            // lights bypass its update budget. At least one static layer per frame, whatever the
-            // dynamic draws spent, so nothing starves.
-            let fits = c.which == Which::Dynamic || budget.is_none_or(|b| static_spent == 0 || spent.saturating_add(c.cost) <= b);
+            // lights bypass its update budget. The budget is the static layers' own (BG-235: movers
+            // alone cost ten budgets in a busy room, which left one static layer a frame), and the
+            // first one always draws, so nothing starves.
+            let fits = c.which == Which::Dynamic || budget.is_none_or(|b| static_spent == 0 || static_spent.saturating_add(c.cost) <= b);
             let (layer, atlas) = match c.which {
                 Which::Static => (&mut face.stat, &mut self.static_atlas),
                 Which::Dynamic => (&mut face.dyn_, &mut self.live_atlas),
             };
-            if !fits {
+            if taken || !fits {
                 layer.waited = layer.waited.saturating_add(1);
                 stats.queued += 1;
                 stats.oldest_wait = stats.oldest_wait.max(layer.waited);

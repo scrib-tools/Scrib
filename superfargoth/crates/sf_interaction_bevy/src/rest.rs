@@ -14,14 +14,17 @@
 //! - **No ownership** in the request: an owned bed is the game's crime rule, a gate.
 //! - **Co-op** (rule): the request carries its user; the host decides the skip.
 //!
-//! The seat default ignores the verb: no pose slot's verb is `sleep`.
+//! - **Lie down first** (2026-12-07): when the def offers the user a pose slot with [`VERB_LIE`], the seat default
+//!   takes the sleep (`seat.rs`: the use lies down through the seat rules) and writes the request once the body lies
+//!   (`SeatEntered`); this default then writes nothing for it. No such slot (none, taken, or no clips to lie with):
+//!   the request is written at once, as before.
 
 use bevy_ecs::prelude::*;
 use sf_interaction::{Tick, UserKey, VERB_SLEEP};
 use sf_script_bevy::sf_script::Handle;
 use sf_world::PlacementId;
 
-use crate::{InteractionTick, InteractionUser, UseApproved};
+use crate::{InteractionTick, InteractionUser, SeatUses, UseApproved};
 
 /// One approved `sleep` use: the host opens its rest UI for `user` at `placement` (module docs).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,15 +49,20 @@ pub(crate) fn rest_default(
     mut approved: MessageReader<UseApproved>,
     users: Query<&InteractionUser>,
     tick: Res<InteractionTick>,
+    seats: Res<SeatUses>,
     mut out: MessageWriter<RestRequested>,
 ) {
     for a in approved.read().filter(|a| a.verb == Some(VERB_SLEEP)) {
         let Some(user) = users.iter().find(|u| u.actor == a.activation.actor) else { continue };
+        let placement = PlacementId(a.activation.target.0);
+        if seats.get(user.user).is_some_and(|u| u.rest && u.slot.placement == placement) {
+            continue;
+        }
         out.write(RestRequested {
             tick: tick.0,
             user: user.user,
             actor: user.actor,
-            placement: PlacementId(a.activation.target.0),
+            placement,
             slot: a.slot,
         });
     }

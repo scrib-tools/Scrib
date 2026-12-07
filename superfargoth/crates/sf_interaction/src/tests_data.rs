@@ -298,3 +298,23 @@ fn a_record_file_patches_the_verbs_of_a_layer_defined_without_them() {
     let f = facts("furn_de_signpost_02", None, "stat");
     assert_eq!(bindings.resolve(&f).map(RecordId::as_str), Some("chair_01"));
 }
+
+#[test]
+fn a_slot_may_name_a_new_clip_family_of_a_known_kind_and_none_plays_its_pose_family() {
+    let data = DefData {
+        slots: [
+            ("throne".to_owned(), Some(slot_data("seat", "seat.throne"))),
+            ("plain".to_owned(), Some(slot_data("seat", ""))),
+            ("odd".to_owned(), Some(slot_data("seat", "sofa.big"))),
+        ]
+        .into(),
+        ..DefData::default()
+    };
+    let (layer, issues) = compile(&RecordId::new("my_mod/throne"), &data, &vocab());
+    let found: Vec<(Problem, &str)> = issues.iter().map(|i| (i.kind.clone(), i.field.as_str())).collect();
+    assert_eq!(found, [(Problem::UnknownClipFamily, "slots.odd")], "a family of no known kind is refused");
+    let out = overlay(None, &layer, &RecordId::new("throne"), &vocab()).expect("two seats");
+    assert_eq!(out.slot_keys, ["plain", "throne"]);
+    assert_eq!(out.def.slots[0].clips, ClipFamily("seat".into()), "no family: the pose family's, so the kind's fallback plays");
+    assert_eq!(out.def.slots[1].clips, ClipFamily("seat.throne".into()));
+}

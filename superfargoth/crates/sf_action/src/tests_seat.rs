@@ -96,6 +96,8 @@ pub(crate) struct Run {
     pub(crate) focus: Option<Focus>,
     /// Every event so far.
     pub(crate) log: Vec<ActionEvent>,
+    /// The sensed seat's procedural blend seconds (`SeatSense::blend_s`; 0: none).
+    pub(crate) blend_s: f32,
 }
 
 impl Run {
@@ -115,6 +117,7 @@ impl Run {
             grounded: true,
             focus: None,
             log: Vec::new(),
+            blend_s: 0.0,
         }
     }
 
@@ -124,7 +127,7 @@ impl Run {
         cmd.tick = self.tick;
         let ctx = StepCtx { rules: &self.rules, slots: &self.slots, params: &self.params, source: CharacterId(3) };
         let rel = |p: RootPose| RootPose::new(p.position - self.feet, p.yaw);
-        let seat = self.seat.map(|w| SeatSense { target: SEAT, slot: self.slot, enter: rel(w.enter), exit: rel(w.exit) });
+        let seat = self.seat.map(|w| SeatSense { target: SEAT, slot: self.slot, enter: rel(w.enter), exit: rel(w.exit), blend_s: self.blend_s });
         let sense = Sense { grounded: self.grounded, yaw: self.yaw, seat, focus: self.focus, ..Sense::default() };
         step(&ctx, &mut self.state, &cmd, &sense, &mut self.out);
         if self.out.started {

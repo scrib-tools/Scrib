@@ -197,7 +197,7 @@ BG-215/218). Walkers had no hand IK feed at all.
   to 1 at the arm's length, measured from the **rest pose's** shoulder (a trunk the solver bent never lowers its own
   gate). `max_lod` 0: off at anim LOD A1 and below, as the hands. **Order** (`mw_graphs` `build.rs`): the head's
   `LookAt` (chain chest, upperChest, neck, head) runs before `FullBodyIk`, so a trunk that bends after the head was
-  aimed carries the head off its look target by its bend (BG-241; by construction, not measured).
+  aimed carries the head off its look target by its bend (BG-248; by construction, not measured).
 - **Two-hand uses** (`chair.pull_out` `slide`): every hand's weight is 1 from the track's first contact, its target
   on the moving prop each frame, so both hands are on the backrest while it moves.
 - **Stand pose (IK only finishes a reach; coordinator/owner 2026-12-07).** Before a use that reaches for a resting

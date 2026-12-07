@@ -92,7 +92,7 @@ fn load() -> Option<Real> {
         eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
         return None;
     };
-    let clips = crate::exterior::player_clips(&store, &manifest);
+    let clips = crate::exterior::player_clips(&store, &manifest, None);
     let Some(skeleton) = clips.skeleton.clone() else {
         eprintln!("no baked humanoid skeleton; skipping");
         return None;

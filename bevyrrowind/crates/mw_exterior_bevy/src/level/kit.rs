@@ -15,6 +15,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("talk-lab", include_str!("../../../../levels/talk-lab.kit.ron")),
     ("grip-lab", include_str!("../../../../levels/grip-lab.kit.ron")),
     ("object-use", include_str!("../../../../levels/object-use.kit.ron")),
+    ("pose-lab", include_str!("../../../../levels/pose-lab.kit.ron")),
     ("ai-lab", include_str!("../../../../levels/ai-lab.kit.ron")),
 ];
 

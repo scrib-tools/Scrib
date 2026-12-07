@@ -45,6 +45,19 @@ fn interact_defs_on_the_install() {
     }
     let defs = out.defs.len();
     eprintln!("{}", InteractReport { defs: Some(out.clone()), ..InteractReport::default() });
+    // Pose clip families and a few of their records (which base record shows which family: the pose lab's pick).
+    let mut families: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for d in &out.defs {
+        for s in d.slots.iter().filter(|s| !s.clips.0.is_empty()) {
+            let ids = families.entry(s.clips.0.as_str()).or_default();
+            if !ids.contains(&d.id.as_str()) {
+                ids.push(d.id.as_str());
+            }
+        }
+    }
+    for (family, ids) in &families {
+        eprintln!("  family {family}: {} records, e.g. {:?}", ids.len(), &ids[..ids.len().min(8)]);
+    }
     for kind in [Kind::Seat, Kind::Table, Kind::Counter, Kind::Bed] {
         let c = out.count(kind);
         assert!(c.records > 0 && c.defs > 0, "{}: {c:?}", kind.key());

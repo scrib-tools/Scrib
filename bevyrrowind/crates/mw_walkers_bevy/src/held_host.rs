@@ -542,7 +542,7 @@ pub(crate) fn walker_drawn(
 ///
 /// The carrying hand's own `keep` turn is not fed: the runtime derives it from that hand's drawn (post-IK) bone, so
 /// fed back it holds the hand where the last frame drew it, or flips on and off as the rule is met and unmet
-/// (BG-238). Its world-fixed targets (the reach, the put-down) and the other hand's grip on the carried prop are fed.
+/// (BG-245). Its world-fixed targets (the reach, the put-down) and the other hand's grip on the carried prop are fed.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 pub(crate) fn walker_hands(
     settings: Res<InteractionSettings>,
