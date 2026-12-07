@@ -52,6 +52,10 @@ pub mod sparring_lab;
 pub mod steps;
 pub mod street_life;
 #[cfg(test)]
+mod live;
+#[cfg(test)]
+mod turns_tests;
+#[cfg(test)]
 mod steps_reach_tests;
 #[cfg(test)]
 mod life_actions_reach_tests;
@@ -91,6 +95,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("object-use", include_str!("../../../levels/object-use.ron")),
     ("pose-lab", include_str!("../../../levels/pose-lab.ron")),
     ("street-life", include_str!("../../../levels/street-life.ron")),
+    ("turns", include_str!("../../../levels/turns.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.

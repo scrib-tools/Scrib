@@ -221,6 +221,17 @@ are placed (`AI_W` distance 0, with Idle2-9 chances): two at `light_pitfire00`, 
   the rain (in the snow they do: it is cold there too); no Idle2-9 with the gestures on, some with them off; all six
   stay awake with the camera up to 25 m away.
 
+## Turns in place (2026-12-08; awaiting owner, ANIM-22)
+
+`levels/turns.ron` + `.kit.ron`, scene `level-turns` (cameras `row`, `feet`), owner check ANIM-22: NPCs turning on their spot with the
+owner's kept clips (superfargoth `locomotion.md` "Turns, starts, stops and pivots"). Five NPCs in trousers and shoes, from the left 90,
+175, 120, 140 and 70 degrees, each there and back, so both sides play; every 3 to 4 s.
+- No code of its own: a turn is a `Walk` step to a spawn on the NPC's own spot with another yaw (`level/steps.rs`), so its walker stands
+  and turns there as any NPC told where to face.
+- Key: Alt+5 is the tunable `anim.turn.on` (off: the turn as it was, the body turned over Morrowind's turn loop).
+- Reachability: `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off` through the game's plugins
+  (`level/live.rs`, the headless run shared with the street) over the last bake: run `bevyrrowind bake` first.
+
 ## Perception lab (built, AI47, 2026-11-25)
 
 `levels/perception-lab.ron`, scenes `level-perception` + `-light`, `-cover`, `-hearing`, `-search`, `-impacts` (hour 23,

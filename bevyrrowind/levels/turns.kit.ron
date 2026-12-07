@@ -1,0 +1,17 @@
+// The turns' one control (scene `level-turns`; test-scene-kit.md, test-levels.md "Turns in place"): Alt+5 with the panel
+// closed, Ctrl+Backspace (pad L3+R3) opens it. The press names the arm: the owner's clips, or the turn as it was.
+Kit(
+  title: "Turns in place",
+  sections: [
+    ( name: "Turns", rows: [
+      Toggle( id: "clips", label: "Turn clips", tunable: "anim.turn.on", key: "Alt+5" ),
+    ]),
+  ],
+  checks: [
+    ( id: "ANIM-22", look_for: "half a minute with the clips on, then Alt+5 (off: the turn as it was) and Alt+5 again; look at the feet", questions: [
+      "With the clips on, do the feet step and stay put while they stand, without sliding?",
+      "Do the turns join the standing without a pop at the start and the end?",
+      "Do the in-between angles (the middle NPC and the one to its right) look as natural as the 90 and the half turn?",
+    ]),
+  ],
+)

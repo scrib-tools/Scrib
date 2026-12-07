@@ -250,3 +250,11 @@ yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on 
 - Kind: raw takes, 3 per move, before any wiring; the viewer locks no feet.
 - **Owner 2026-12-07: 18 keep, 1 maybe, 5 reject** (`verdicts.toml` in the pack folder). Keep: turn.left.180 00 02, turn.left.90 00 01 02, turn.right.180 01 02, turn.right.90 00 02, walk.pivot.180 00 01, walk.start 00 01, walk.stop.left 00 02, walk.stop.right 00 01 02. Maybe: turn.left.180 01. Reject: turn.right.180 00, turn.right.90 01, walk.pivot.180 02, walk.start 02, walk.stop.left 01.
 - Take 02 of every turn is a keep that the cook still refuses (feet lift only 1-5 cm, BG-252 on wt/pivots). Next: wired on NPCs, then looked at in the game.
+
+### ANIM-22: NPCs turn in place with your clips (`owner_launch.sh scene level-turns`)
+- Kind: test scene `level-turns` (dev build, after a `bevyrrowind bake`), noon, cameras `row` and `feet`. Five NPCs turn on their spot every 3 to 4 s, there and back; from the left 90, 175, 120, 140 and 70 degrees. Kit key (`levels/turns.kit.ron`): `Alt+5` turn clips on / off; the toast names the arm (`Turn clips: ON -> OFF`).
+- Built: standing NPCs with a sheathed weapon turn by 60 degrees or more with the turns you kept in ANIM-21 (left 90 take 00, right 90 take 00, left 180 take 00, right 180 take 01); angles in between stretch or shrink the nearer one. Smaller turns and a drawn weapon turn as before. The player is unchanged.
+- Do: half a minute with the clips on, then `Alt+5` (the turn as it was) and `Alt+5` again. Look at the feet.
+- Reachable (headless, real install and bake): `mw_exterior_bevy` `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off`. Feet measured: `mw_walkers_bevy` `turn_clips_real_tests`.
+- Ask (yes/no): (1) With the clips on, do the feet step and stay put while they stand, without sliding? (2) Do the turns join the standing without a pop at the start and the end? (3) Do the in-between angles (the middle NPC and the one to its right) look as natural as the 90 and the half turn?
+- Status: awaiting owner (2026-12-08). Not seen in the game.

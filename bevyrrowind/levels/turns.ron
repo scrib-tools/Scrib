@@ -1,0 +1,58 @@
+// Turns in place (docs/specs/test-levels.md "Turns in place", visual-checks anim.md ANIM-22): five NPCs on a bare floor turn on
+// their spot, over and over, each by its own angles, both ways. Meters, y up, x east, z south; yaw 0 faces north (-z), 180
+// south, 90 west. The camera looks north, so yaw 180 faces it. A turn is a `Walk` to a spawn on the NPC's own spot with
+// another yaw: its walker stands there and turns, as any NPC told where to face. Each NPC comes back the way it went, so
+// both sides play. Trousers and shoes, so the feet show.
+// Controls: turns.kit.ron. Reachability: `level/turns_tests.rs`.
+(
+    name: "turns",
+    description: "Turns in place: five NPCs turn on their spot by 90, 175, 120, 140 and 70 degrees, left and right, over and over",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "row", eye: (0.0, 1.5, 5.6), target: (0.0, 0.75, 0.0)),
+        (name: "feet", eye: (-2.0, 0.9, 2.6), target: (-2.0, 0.35, 0.0)),
+    ],
+    spawns: [
+        // The player (F11), out of the way.
+        (name: "start", at: (0.0, 0.0, 10.0)),
+        (name: "quarter", at: (-3.6, 0.0, 0.0), yaw: 180.0),
+        (name: "quarter-90", at: (-3.6, 0.0, 0.0), yaw: 270.0),
+        (name: "quarter+90", at: (-3.6, 0.0, 0.0), yaw: 90.0),
+        (name: "half", at: (-1.8, 0.0, 0.0), yaw: 180.0),
+        (name: "half+175", at: (-1.8, 0.0, 0.0), yaw: 355.0),
+        (name: "third", at: (0.0, 0.0, 0.0), yaw: 180.0),
+        (name: "third+120", at: (0.0, 0.0, 0.0), yaw: 300.0),
+        (name: "wide", at: (1.8, 0.0, 0.0), yaw: 180.0),
+        (name: "wide+140", at: (1.8, 0.0, 0.0), yaw: 320.0),
+        (name: "small", at: (3.6, 0.0, 0.0), yaw: 180.0),
+        (name: "small+70", at: (3.6, 0.0, 0.0), yaw: 250.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (24.0, 24.0))),
+    ],
+    actors: [
+        (id: "fargoth", spawn: "quarter", outfit: Some(["common_shirt_01", "common_pants_01", "common_shoes_01"]), steps: [
+            Walk(to: "quarter-90", wait: 3.0),
+            Walk(to: "quarter", wait: 3.0),
+            Walk(to: "quarter+90", wait: 3.0),
+            Walk(to: "quarter", wait: 3.0),
+        ]),
+        (id: "hrisskar flat-foot", spawn: "half", outfit: Some(["common_shirt_02", "common_pants_02", "common_shoes_02"]), steps: [
+            Walk(to: "half+175", wait: 3.4),
+            Walk(to: "half", wait: 3.4),
+        ]),
+        (id: "draren thiralas", spawn: "third", outfit: Some(["common_shirt_03", "common_pants_03", "common_shoes_03"]), steps: [
+            Walk(to: "third+120", wait: 3.2),
+            Walk(to: "third", wait: 3.2),
+        ]),
+        (id: "nelos onmar", spawn: "wide", outfit: Some(["common_shirt_01", "common_pants_01", "common_shoes_01"]), steps: [
+            Walk(to: "wide+140", wait: 3.6),
+            Walk(to: "wide", wait: 3.6),
+        ]),
+        (id: "elone", spawn: "small", outfit: Some(["common_shirt_02", "common_pants_02", "common_shoes_02"]), steps: [
+            Walk(to: "small+70", wait: 2.8),
+            Walk(to: "small", wait: 2.8),
+        ]),
+    ],
+)

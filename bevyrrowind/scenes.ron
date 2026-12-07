@@ -1347,6 +1347,17 @@
             flags: ["--weather", "clear", "--set", "interact.mannerism.gap_min_s=2", "--set", "interact.mannerism.gap_max_s=8"],
             checks: ["IN-LIFE"],
         ),
+        // ---- Turns in place (levels/turns.ron; controls levels/turns.kit.ron) ----
+        (
+            name: "level-turns",
+            level: "turns",
+            camera: "row",
+            hour: 12.0,
+            description: "Turns in place: five NPCs turn on their spot over and over, left and right; from the left 90, 175, 120, 140 and 70 degrees. Cameras row, feet",
+            look_for: "the feet step round and stay put while they stand; the turn starts and ends in the standing pose without a pop",
+            flags: ["--weather", "clear"],
+            checks: ["ANIM-22"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",
