@@ -68,6 +68,7 @@
 
   // --- Classes: only geometry, as expressions over each model's bounds.
   define(kind: "sf.interact.prop_class", id: "cup", value: (keypoints: { "opening": "top", "base": "bottom", "body": "centre" })),
+  define(kind: "sf.interact.prop_class", id: "tankard", value: (keypoints: { "opening": "top", "base": "bottom", "body": "centre" })),
   define(kind: "sf.interact.prop_class", id: "bottle", value: (keypoints: { "opening": "top", "neck": "top-0.05", "body": "centre-0.02", "base": "bottom" })),
   // `mass_kg` (IN6b, OU6's first field): what a loose piece weighs when physics moves it (carried, put down); absent,
   // its collision volume x the physics density (a solid block: a chair would weigh its clamp, 60 kg). Guess: a wooden
@@ -82,13 +83,13 @@
 
   // --- Uses: one grip per hand, finger pose and curl, orientation rules, clip family, prop motion.
   define(kind: "sf.interact.use", id: "cup.carry", value: (
-    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 0.0, 90.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 15.0)],
     carry_class: "one_hand",
     clips: "use.carry.cup",
   )),
   define(kind: "sf.interact.use", id: "cup.drink", value: (
-    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 1.0, pivot: "body", twist: 180.0) },
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 0.0, 90.0)), pose: "wrap_cyl", curl: 1.0, pivot: "body", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 15.0, during: "carry"), (keypoint: "opening", toward: "bone:mouth", within: 20.0, during: "tilt")],
     clips: "use.drink.cup",
   )),
@@ -97,14 +98,41 @@
   // where the hand set it (the clips assume a table top at 0.80 m; full body: the reach bends at the hips). Grips as
   // the carry (Guess).
   define(kind: "sf.interact.use", id: "cup.pick_up", value: (
-    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 0.0, 90.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 15.0)],
     carry_class: "one_hand",
     layer: full,
     clips: "use.pick_up.cup",
   )),
   define(kind: "sf.interact.use", id: "cup.put_down", value: (
-    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 90.0, 0.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+    grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 0.0, 90.0)), pose: "wrap_cyl", curl: 0.9, pivot: "body", twist: 180.0) },
+    keep: [(axis: "up", toward: "world_up", within: 15.0)],
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.put_down.cup",
+  )),
+  // A tankard is held by its handle, on one side of the model (`misc_com_tankard_01`: 30 degrees off +X toward -Z,
+  // its bar 0.09 m from the middle): no `twist`, so every use holds it the same way. Clips are the cup's. Guess.
+  define(kind: "sf.interact.use", id: "tankard.carry", value: (
+    grips: { "main": (at: "body", palm: (t: (0.087, 0.0, -0.055), r: (0.0, -60.0, 90.0)), pose: "wrap_cyl", curl: 0.9) },
+    keep: [(axis: "up", toward: "world_up", within: 15.0)],
+    carry_class: "one_hand",
+    clips: "use.carry.cup",
+  )),
+  define(kind: "sf.interact.use", id: "tankard.drink", value: (
+    grips: { "main": (at: "body", palm: (t: (0.087, 0.0, -0.055), r: (0.0, -60.0, 90.0)), pose: "wrap_cyl", curl: 1.0) },
+    keep: [(axis: "up", toward: "world_up", within: 15.0, during: "carry"), (keypoint: "opening", toward: "bone:mouth", within: 20.0, during: "tilt")],
+    clips: "use.drink.cup",
+  )),
+  define(kind: "sf.interact.use", id: "tankard.pick_up", value: (
+    grips: { "main": (at: "body", palm: (t: (0.087, 0.0, -0.055), r: (0.0, -60.0, 90.0)), pose: "wrap_cyl", curl: 0.9) },
+    keep: [(axis: "up", toward: "world_up", within: 15.0)],
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.pick_up.cup",
+  )),
+  define(kind: "sf.interact.use", id: "tankard.put_down", value: (
+    grips: { "main": (at: "body", palm: (t: (0.087, 0.0, -0.055), r: (0.0, -60.0, 90.0)), pose: "wrap_cyl", curl: 0.9) },
     keep: [(axis: "up", toward: "world_up", within: 15.0)],
     carry_class: "one_hand",
     layer: full,
@@ -139,12 +167,13 @@
       "left": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
       "right": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
     },
-    approach: (at: (0.0, 0.0, -0.85), yaw: 0.0),
-    prop_motion: slide(axis: "-z", distance: 0.4),
+    approach: (at: (0.0, 0.0, -0.95), yaw: 0.0),
+    prop_motion: slide(axis: "-z", distance: 0.8),
+    step_with: 1.0,
+    track_rate: 0.6,
     then: "slot:sit",
     on_leave: "chair.push_in",
     on_interrupt: keep,
-    layer: full,
     clips: "use.pull_out.chair",
   )),
   // The pull-out's push back after the sitter stood up (IN9b): the same spot, backrest grips and distance.
@@ -154,10 +183,11 @@
       "left": (at: "back_top", palm: (t: (0.18, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
       "right": (at: "back_top", palm: (t: (-0.18, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
     },
-    approach: (at: (0.0, 0.0, -0.85), yaw: 0.0),
-    prop_motion: slide(axis: "z", distance: 0.4),
+    approach: (at: (0.0, 0.0, -0.95), yaw: 0.0),
+    prop_motion: slide(axis: "z", distance: 0.8),
+    step_with: 1.0,
+    track_rate: 0.6,
     on_interrupt: keep,
-    layer: full,
     clips: "use.push_in.chair",
   )),
   define(kind: "sf.interact.use", id: "stool.carry", value: (
@@ -216,6 +246,7 @@
 
   // --- Which records are which class (IN48 bindings; a layer with only `prop_class` keeps the code def).
   define(kind: "sf.interact.def", id: "use/cup", value: (prop_class: "cup")),
+  define(kind: "sf.interact.def", id: "use/tankard", value: (prop_class: "tankard")),
   define(kind: "sf.interact.def", id: "use/bottle", value: (prop_class: "bottle")),
   define(kind: "sf.interact.def", id: "use/chair", value: (prop_class: "chair")),
   define(kind: "sf.interact.def", id: "use/stool", value: (prop_class: "stool")),
@@ -225,7 +256,7 @@
   define(kind: "sf.interact.def", id: "use/bucket", value: (prop_class: "bucket")),
   define(kind: "sf.interact.bind", id: "use/redware_cups", value: (match: (prefix: "misc_com_redware_cup"), def: "use/cup")),
   define(kind: "sf.interact.bind", id: "use/silverware_cups", value: (match: (prefix: "misc_imp_silverware_cup"), def: "use/cup")),
-  define(kind: "sf.interact.bind", id: "use/tankards", value: (match: (prefix: "misc_com_tankard"), def: "use/cup")),
+  define(kind: "sf.interact.bind", id: "use/tankards", value: (match: (prefix: "misc_com_tankard"), def: "use/tankard")),
   define(kind: "sf.interact.bind", id: "use/bottles", value: (match: (prefix: "misc_com_bottle"), def: "use/bottle")),
   define(kind: "sf.interact.bind", id: "use/r_chairs", value: (match: (prefix: "furn_com_r_chair"), def: "use/chair")),
   define(kind: "sf.interact.bind", id: "use/rm_chairs", value: (match: (prefix: "furn_com_rm_chair"), def: "use/chair")),

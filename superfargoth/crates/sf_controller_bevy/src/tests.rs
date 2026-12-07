@@ -558,6 +558,7 @@ fn game_names() -> crate::AnimParamNames {
         running: Some("running".into()),
         turn: Some("turn".into()),
         speed: Some("speed".into()),
+        strafing: None,
     }
 }
 

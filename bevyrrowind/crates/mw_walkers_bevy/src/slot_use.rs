@@ -42,16 +42,18 @@
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
+use bevy_log::info;
 use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use sf_action::SlotKey;
 use sf_ai::slot_use::{BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotGoal, SlotInput, SlotPhase, SlotPick, SlotStop, SlotUse};
-use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, FaceTarget};
+use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget};
 use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier};
+use sf_anim::{RootPose, WarpPlan, WarpProfile};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::slot::LOOP_FOREVER;
 use sf_anim_graph::{MontageClip, SlotRequest};
-use sf_controller::LocomotionIntent;
+use sf_controller::{LocomotionIntent, PathFollower, PathMode, PathNode};
 use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::npc::{PickOp, PickQuery, pick_slot};
@@ -116,6 +118,87 @@ pub struct WalkerSlotUse {
     stand: Option<(Vec3, f32)>,
     walk: Option<Vec3>,
     reapproach: bool,
+    /// The walk round the moved piece under way ([`Round`]).
+    round: Option<Round>,
+    /// How far the feet have gone along with the piece of the lead under way ([`LeadIns::stepped`]).
+    lead_step: Vec3,
+    /// Where the feet stood when that lead started, and the walk along with its piece.
+    lead_feet: Option<Vec3>,
+    lead_intent: Option<LocomotionIntent>,
+}
+
+/// How fast a body walking along with a piece makes up what it lags, 1/s.
+// tunables: const (a controller gain: the pace is the piece's)
+const FOLLOW_GAIN: f32 = 4.0;
+
+/// The walk of a body that goes along with the piece it pulls or pushes: the piece's own speed, plus what it lags
+/// behind, facing `yaw` (so a pull is a walk backward).
+fn along(from: Vec3, stepped: Vec3, by: Vec3, feet: Vec3, yaw: f32, dt: f32) -> LocomotionIntent {
+    let lag = (from + stepped - feet).with_y(0.0);
+    let v = if stepped == Vec3::ZERO { Vec3::ZERO } else { by / dt.max(1e-4) + lag * FOLLOW_GAIN };
+    LocomotionIntent { desired_velocity: if v.length() < 0.05 { Vec3::ZERO } else { v }, desired_facing: Some(yaw), ..LocomotionIntent::IDLE }
+}
+
+/// A walk on fixed points round the use's own piece (the pulled-out chair is not in the navmesh, and the corridor runs
+/// straight through it).
+#[derive(Clone, Debug)]
+struct Round {
+    follower: PathFollower,
+    intent: LocomotionIntent,
+    /// The yaw it turns to at the end, before it has arrived.
+    facing: f32,
+    /// Where it last got closer by the progress distance, and the seconds since.
+    at: Vec3,
+    still_s: f32,
+}
+
+/// How far from the end of a walk round a piece the body starts to turn to its end facing, m: about a stride.
+// tunables: const (a stride; the turn's own speed is the mover's)
+const TURN_IN_M: f32 = 0.6;
+
+/// The pace of a few steps round a piece, m/s: slower than a walk across the room.
+// tunables: const (with the corner below, a stroll's turn fits between the piece and its neighbours)
+const ROUND_MPS: f32 = 1.2;
+/// How far past its own radius a corner counts as passed, m.
+// tunables: const (clears the piece's corner: the points lie a body and its margin outside it)
+const CORNER_M: f32 = 0.05;
+
+impl Round {
+    fn new(points: &[Vec3], facing: f32, speed: f32, mover: &Mover, arrive_m: f32) -> Self {
+        let mut nodes: Vec<PathNode> = points.iter().map(|p| PathNode::at(world_pos(*p))).collect();
+        if let Some(last) = nodes.last_mut() {
+            last.facing = Some(facing);
+        }
+        let mut follower = PathFollower::new(nodes, PathMode::Once, speed.min(ROUND_MPS)).for_mover(&mover.params);
+        // A corner is passed, not reached: a walker turns wider than it stops.
+        follower.arrival_radius = arrive_m.max(mover.params.radius + CORNER_M);
+        Self { follower, intent: LocomotionIntent::IDLE, facing, at: mover.loco.position.to_f64().as_vec3(), still_s: 0.0 }
+    }
+
+    /// One tick; `Failed` when it made no progress for the executor's stuck time (something stands in the way).
+    fn step(&mut self, feet: Vec3, yaw: f32, dt: f32, exec: &ExecConfig) -> Walking {
+        let out = self.follower.update(world_pos(feet), dt);
+        self.intent = out.intent;
+        // The last step turns into place (a person backs onto a chair), instead of stopping and then turning.
+        let near = self.follower.nodes.last().is_some_and(|n| (n.pos.to_f64().as_vec3() - feet).with_y(0.0).length() < TURN_IN_M);
+        if out.finished || near {
+            self.intent.desired_facing = Some(self.facing);
+        }
+        let turned = crate::lead_in::wrap(self.facing - yaw).abs() <= exec.face_tolerance_rad;
+        if (feet - self.at).with_y(0.0).length() >= exec.progress_min_m {
+            self.at = feet;
+            self.still_s = 0.0;
+        } else {
+            self.still_s += dt;
+        }
+        if out.finished && turned {
+            Walking::Arrived
+        } else if self.still_s > exec.stuck_timeout_s {
+            Walking::Failed
+        } else {
+            Walking::On
+        }
+    }
 }
 
 impl WalkerSlotUse {
@@ -138,7 +221,21 @@ impl WalkerSlotUse {
             stand: None,
             walk: None,
             reapproach: false,
+            round: None,
+            lead_step: Vec3::ZERO,
+            lead_feet: None,
+            lead_intent: None,
         }
+    }
+
+    /// Whether the slot has the body: from its lead-in (a chair pulled out) through the pose to the way out.
+    pub(crate) fn has_body(&self) -> bool {
+        matches!(self.state.phase(), SlotPhase::Entering(_) | SlotPhase::Using(_) | SlotPhase::Exiting { .. })
+    }
+
+    /// The intent of its walk round the piece, restored after the corridor's idle reset.
+    pub(crate) fn round_intent(&self) -> Option<LocomotionIntent> {
+        self.round.as_ref().map(|r| r.intent).or(self.lead_intent)
     }
 
     /// Wakes the user this use put to sleep (a no-op otherwise, or when a stimulus woke it).
@@ -179,6 +276,61 @@ struct Pose {
     t: f32,
     len: f32,
     part: Part,
+    /// The clip's own root motion bent onto the part's end, as the player's seat rules play it (no root track: the
+    /// feet go straight there).
+    warp: Option<(WarpPlan, u16)>,
+    /// A seat: its top above the floor and the seated clip's hip joint above the feet on this body, m.
+    seat: Option<(f32, f32)>,
+}
+
+/// The family prefix of every seat (`seat.chair`, `seat.bench`): the hips are fitted to the seat's top.
+const SEAT_FAMILY: &str = "seat.";
+
+/// The joint a seat's height is fitted at.
+const HIPS: &str = "Bip01 Pelvis";
+
+/// The hip joint's height above the feet at the start of `clip` (character space, unscaled).
+fn hips_height(animator: &Animator, clip: u16) -> Option<f32> {
+    let skeleton = &animator.asset.skeleton;
+    let (clip, joint) = (animator.asset.clips.get(usize::from(clip))?, skeleton.find(HIPS)?);
+    let mut local = sf_anim::LocalPose::rest(skeleton);
+    clip.sample(0.0, &mut local, None);
+    let mut model = sf_anim::ModelPose::new(skeleton.len());
+    sf_anim::local_to_model(skeleton, &local, &mut model, &bevy_math::Affine3A::IDENTITY);
+    Some(model.translation(joint).y)
+}
+
+impl Pose {
+    /// Raises the hips onto the seat by `share` of what the seated clip misses (`hips_m`: the hip joint above the
+    /// seat's top), the feet staying on the floor.
+    fn sit(&self, animator: Option<&mut Animator>, hips_m: f32, scale: f32, share: f32) {
+        let (Some(a), Some((top, hips))) = (animator, self.seat) else { return };
+        let s = share.clamp(0.0, 1.0);
+        a.drive.body_lift = (top + hips_m - hips) / scale.max(f32::EPSILON) * s * s * (3.0 - 2.0 * s);
+    }
+
+    /// Plans the part's root: `clip`'s baked motion from `from` to `to`.
+    fn plan(&mut self, animator: Option<&Animator>, clip: Option<u16>, from: RootPose, to: RootPose) {
+        self.warp = clip.and_then(|i| {
+            let c = animator?.asset.clips.get(usize::from(i))?;
+            c.root_motion.as_ref()?;
+            Some((WarpPlan::new(&**c, from, to, WarpProfile::Linear), i))
+        });
+    }
+
+    /// The feet and facing now, between `from` and `to`.
+    fn at(&self, animator: Option<&Animator>, to: Vec3, k: f32) -> (Vec3, f32) {
+        let yaw = yaw_of(self.frame.rotation);
+        self.warp
+            .as_ref()
+            .filter(|_| k < 1.0)
+            .and_then(|(plan, i)| {
+                let c = animator?.asset.clips.get(usize::from(*i))?;
+                let r = plan.root_at(&**c, self.t.min(c.duration));
+                Some((r.position, r.yaw))
+            })
+            .unwrap_or_else(|| (self.from.lerp(to, k), yaw))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,9 +382,11 @@ impl BodySeats {
         self.pose(def, Side::Front).is_some()
     }
 
-    /// The slot's own family's set at its band, when it has a loop (module docs, "Pick").
+    /// The slot's own family's set, when it has a loop (module docs, "Pick"): the nearest band that kept its enter and
+    /// exit first, as the player's seat rules bind it (the cook drops clips, BG-220: the nearest band alone can be a
+    /// bare loop, and the NPC popped onto the seat).
     fn pose(&self, def: &SlotDef, side: Side) -> Option<PoseClips> {
-        let set = self.sets.resolve(&def.clips.0, band_cm(def.band))?;
+        let set = self.sets.resolve_chain(&def.clips.0, band_cm(def.band))?;
         let seated = self.clip(set.seated())?.0;
         Some(PoseClips { enter: self.clip(set.enter(side)), seated: Some(seated), exit: self.clip(set.exit(side)) })
     }
@@ -331,6 +485,15 @@ impl Shell<'_> {
         let (Some(meshes), Some(nav)) = (self.meshes, nav) else { return self.meshes.is_none() };
         meshes.0.nearest(&Location::new(ws.0.clone(), world_pos(p)), nav.class, DEFAULT_EXTENT, &nav.filter).is_some()
     }
+
+    /// Whether a body can stand within `slack` of `p` ([`Self::on_navmesh`] accepts a point metres off it).
+    fn standable(&self, nav: &NavCorridor, ws: &ActorSpace, p: Vec3, slack: f32) -> bool {
+        let Some(meshes) = self.meshes else { return true };
+        meshes
+            .0
+            .nearest(&Location::new(ws.0.clone(), world_pos(p)), nav.class, DEFAULT_EXTENT, &nav.filter)
+            .is_some_and(|n| (n.loc.pos.to_f64().as_vec3() - p).with_y(0.0).length() <= slack)
+    }
 }
 
 /// Where a [`walk`] is.
@@ -361,7 +524,7 @@ fn walk(nav: &mut NavCorridor, queries: Option<&mut NavQueries>, space: &ActorSp
     state
 }
 
-/// Pins the feet at `at` facing `yaw`, still (a move outside the tick step: snapped).
+/// Pins the feet at `at` facing `yaw`, still for the legs (the way there is drawn).
 fn pin(mover: &mut Mover, intent: &mut MoveIntent, at: Vec3, yaw: f32) {
     mover.loco.position = world_pos(at);
     mover.loco.motion.yaw = yaw;
@@ -369,7 +532,7 @@ fn pin(mover: &mut Mover, intent: &mut MoveIntent, at: Vec3, yaw: f32) {
     mover.loco.motion.velocity = Vec3::ZERO;
     mover.loco.motion.acceleration = Vec3::ZERO;
     mover.loco.motion.angular_velocity = 0.0;
-    mover.snap();
+    mover.carry();
     intent.0 = LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE };
 }
 
@@ -430,7 +593,8 @@ pub(crate) fn drive_slot_uses(
         s
     });
     let slots = slots.map_or_else(AiSlotSettings::default, |s| *s);
-    let (arrive_m, progress_m) = exec.map_or((0.15, 0.25), |e| (e.config.arrive_dist_m, e.config.progress_min_m));
+    let exec = exec.map_or_else(ExecConfig::default, |e| e.config);
+    let (arrive_m, progress_m) = (exec.arrive_dist_m, exec.progress_min_m);
     let dt = time.delta_secs();
     let answers = claim_answers(&mut answered);
     let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref() };
@@ -605,6 +769,10 @@ pub(crate) fn drive_slot_uses(
                         });
                         // Walked to the stand spot: back to the (moved) entrance after the lead, whatever it did.
                         u.reapproach = u.stand.take().is_some();
+                        u.lead_step = Vec3::ZERO;
+                        if let Some(l) = &u.lead {
+                            info!("slot use: {entity} runs {} at {feet:.2}", l.use_id().as_str());
+                        }
                     }
                     if let Some(lead) = u.lead.as_mut() {
                         if !leads.poll(&mut commands, entity, lead, &refused, shell.frames) {
@@ -614,7 +782,12 @@ pub(crate) fn drive_slot_uses(
                                 let toward = shell.object(slot).map_or(Vec3::Z, |o| o.translation - feet);
                                 toward.x.atan2(toward.z)
                             };
-                            pin(&mut mover, &mut intent, feet, yaw);
+                            // Along with the piece, on top of wherever its collider pushed the body.
+                            let stepped = leads.stepped(lead);
+                            let by = stepped - std::mem::replace(&mut u.lead_step, stepped);
+                            let from = *u.lead_feet.get_or_insert(feet);
+                            intent.0 = along(from, stepped, by, feet, yaw, dt);
+                            u.lead_intent = Some(intent.0);
                             continue;
                         }
                         if lead.ran() {
@@ -622,6 +795,8 @@ pub(crate) fn drive_slot_uses(
                         }
                         // Over once the piece rested where the index has it: `world` is the moved slot frame.
                         u.lead = None;
+                        u.lead_feet = None;
+                        u.lead_intent = None;
                     }
                     // `IN9b2`: from the stand spot, to the moved chair's entrance (picked again on its frame).
                     if u.reapproach {
@@ -638,10 +813,23 @@ pub(crate) fn drive_slot_uses(
                             u.entry = Some(e);
                         }
                         let to = point_in(&object, u.entry.expect("set above").approach);
-                        match walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m) {
-                            Walking::On => continue,
-                            Walking::Arrived | Walking::Failed => u.reapproach = false,
+                        if u.round.is_none() && u.walk.is_none() {
+                            let way = leads.round(slot.placement, world.rotation, feet, to, (mover.params.radius, arrive_m), |p| shell.standable(n, space, p, arrive_m));
+                            if !way.is_empty() {
+                                info!("slot use: {entity} walks round the piece from {feet:.2} by {way:.2?}");
+                                u.round = Some(Round::new(&way, yaw_of(world.rotation), n.follower.speed, &mover, arrive_m));
+                            }
                         }
+                        let state = match u.round.as_mut() {
+                            Some(r) => r.step(feet, mover.loco.motion.yaw, dt, &exec),
+                            None => walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m),
+                        };
+                        if state == Walking::On {
+                            continue;
+                        }
+                        u.round = None;
+                        u.reapproach = false;
+                        info!("slot use: {entity} at the seat's entrance, {state:?}: {:.2} m off it", (to - feet).with_y(0.0).length());
                     }
                     let Some(entry) = u.entry else { continue };
                     let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side)).unwrap_or_default();
@@ -653,12 +841,19 @@ pub(crate) fn drive_slot_uses(
                             (None, None) => {}
                         }
                     }
-                    u.pose = Some(Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter });
+                    let mut pose = Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter, warp: None, seat: None };
+                    pose.seat = clips.seated.filter(|_| def.clips.0.starts_with(SEAT_FAMILY)).and_then(|c| Some((def.band, hips_height(anim.as_deref()?, c)? * mover.body_scale.y)));
+                    let clip = clips.enter.map(|(c, _)| c);
+                    pose.plan(anim.as_deref(), clip, RootPose::new(feet, mover.loco.motion.yaw), RootPose::new(world.translation, yaw_of(world.rotation)));
+                    info!("slot use: {entity} enters the pose from {feet:.2} to {:.2}: clip {}, {len:.2} s, root motion {}, seat top and clip hips {:.3?}", world.translation, clip.is_some(), pose.warp.is_some(), pose.seat);
+                    u.pose = Some(pose);
                 }
                 let pose = u.pose.as_mut().expect("set above");
                 pose.t += dt;
                 let k = (pose.t / pose.len.max(f32::EPSILON)).min(1.0);
-                pin(&mut mover, &mut intent, pose.from.lerp(pose.frame.translation, k), yaw_of(pose.frame.rotation));
+                let (at, yaw) = pose.at(anim.as_deref(), pose.frame.translation, k);
+                pin(&mut mover, &mut intent, at, yaw);
+                pose.sit(anim.as_deref_mut(), slots.seat_hips_m, mover.body_scale.y, k);
                 if k >= 1.0 {
                     pose.part = Part::Hold;
                     if def.clips.0 == SLEEP_FAMILY
@@ -679,6 +874,7 @@ pub(crate) fn drive_slot_uses(
                 drive.slot_owns = true;
                 if let Some(pose) = u.pose.as_ref() {
                     pin(&mut mover, &mut intent, pose.frame.translation, yaw_of(pose.frame.rotation));
+                    pose.sit(anim.as_deref_mut(), slots.seat_hips_m, mover.body_scale.y, 1.0);
                     if let (Some(a), Some(clip)) = (anim.as_deref_mut(), pose.clips.seated)
                         && idle(a)
                     {
@@ -696,15 +892,30 @@ pub(crate) fn drive_slot_uses(
                     if let Some((placement, undo)) = u.undo.clone() {
                         let seat = shell.index.0.get(slot).map(|e| e.world);
                         let spot = seat.zip(leads.approach(&undo)).map(|(w, a)| a.in_frame(&w)).filter(|(p, _)| shell.on_navmesh(nav.as_deref(), space, *p));
-                        if let (Some((to, _)), Some(n)) = (spot, nav.as_deref_mut())
-                            && walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m) == Walking::On
-                        {
-                            continue;
+                        if let (Some((to, yaw)), Some(n)) = (spot, nav.as_deref_mut()) {
+                            if u.round.is_none() && u.walk.is_none() {
+                                let seat = seat.map_or(Quat::IDENTITY, |w| w.rotation);
+                                let way = leads.round(placement, seat, feet, to, (mover.params.radius, arrive_m), |p| shell.standable(n, space, p, arrive_m));
+                                if !way.is_empty() {
+                                    info!("slot use: {entity} walks round the piece from {feet:.2} by {way:.2?}");
+                                    u.round = Some(Round::new(&way, yaw, n.follower.speed, &mover, arrive_m));
+                                }
+                            }
+                            let state = match u.round.as_mut() {
+                                Some(r) => r.step(feet, mover.loco.motion.yaw, dt, &exec),
+                                None => walk(n, queries.as_deref_mut(), space, &mut u.walk, to, feet, arrive_m),
+                            };
+                            if state == Walking::On {
+                                continue;
+                            }
+                            info!("slot use: {entity} at the stand spot for {}, {state:?}: {:.2} m off it", undo.as_str(), (to - feet).with_y(0.0).length());
                         }
+                        u.round = None;
                         u.undo = None;
                         let rotation = seat.map_or(Quat::IDENTITY, |w| w.rotation);
                         u.lead = leads.start(&mut commands, entity, anim.as_deref(), placement, undo, rotation);
                         u.undoing = u.lead.is_some();
+                        u.lead_step = Vec3::ZERO;
                         u.stand = spot;
                         if u.undoing {
                             continue;
@@ -716,14 +927,22 @@ pub(crate) fn drive_slot_uses(
                             leads.stop(&mut commands, entity, lead);
                         } else if !leads.poll(&mut commands, entity, lead, &refused, shell.frames) {
                             let yaw = u.stand.map_or(mover.loco.motion.yaw, |(_, yaw)| yaw);
-                            pin(&mut mover, &mut intent, feet, yaw);
+                            // Along with the piece, on top of wherever its collider pushed the body.
+                            let stepped = leads.stepped(lead);
+                            let by = stepped - std::mem::replace(&mut u.lead_step, stepped);
+                            let from = *u.lead_feet.get_or_insert(feet);
+                            intent.0 = along(from, stepped, by, feet, yaw, dt);
+                            u.lead_intent = Some(intent.0);
                             continue;
                         }
                         u.lead = None;
+                        u.lead_feet = None;
+                        u.lead_intent = None;
                         u.undoing = false;
                     }
                     u.stand = None;
                     u.reapproach = false;
+                    u.round = None;
                     u.plan = None;
                     if let (Some(n), true) = (nav.as_deref_mut(), u.walk.take().is_some()) {
                         clear_corridor_goal(n, queries.as_deref_mut());
@@ -749,11 +968,16 @@ pub(crate) fn drive_slot_uses(
                     pose.to = Some(exit.unwrap_or(pose.frame.translation));
                     pose.t = 0.0;
                     pose.len = if urgent { 0.0 } else { clip.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s)) };
+                    let yaw = yaw_of(pose.frame.rotation);
+                    let end = RootPose::new(pose.to.unwrap_or(pose.from), yaw);
+                    pose.plan(anim.as_deref(), clip.map(|(c, _)| c), RootPose::new(pose.from, yaw), end);
+                    info!("slot use: {entity} leaves the pose for {:.2}: clip {}, {:.2} s", end.position, clip.is_some(), pose.len);
                 }
                 pose.t += dt;
                 let k = if pose.len > 0.0 { (pose.t / pose.len).min(1.0) } else { 1.0 };
-                let to = pose.to.unwrap_or(pose.from);
-                pin(&mut mover, &mut intent, pose.from.lerp(to, k), yaw_of(pose.frame.rotation));
+                let (at, yaw) = pose.at(anim.as_deref(), pose.to.unwrap_or(pose.from), k);
+                pin(&mut mover, &mut intent, at, yaw);
+                pose.sit(anim.as_deref_mut(), slots.seat_hips_m, mover.body_scale.y, 1.0 - k);
                 if k >= 1.0 {
                     if let Some(a) = anim.as_deref_mut() {
                         stop(a, slots.pose_blend_s);
@@ -786,11 +1010,15 @@ pub(crate) fn drive_slot_uses(
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn release_on_remove(
     removed: On<Remove<WalkerSlotUse>>,
-    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>)>,
+    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&Mover>)>,
+    mut animators: Query<&mut Animator>,
     percept: Option<Res<AiPerceptClock>>,
     messages: Option<ResMut<Messages<ClaimRequest>>>,
 ) {
-    let Ok((mut u, awareness)) = uses.get_mut(removed.entity) else { return };
+    let Ok((mut u, awareness, mover)) = uses.get_mut(removed.entity) else { return };
+    if let Some(mut a) = mover.and_then(|m| m.animator).and_then(|e| animators.get_mut(e).ok()) {
+        a.drive.body_lift = 0.0;
+    }
     u.wake(awareness.map(Mut::into_inner), percept.map_or(0, |c| c.tick));
     let Some(mut messages) = messages else { return };
     if matches!(u.state.phase(), SlotPhase::Seeking { .. } | SlotPhase::Done) {

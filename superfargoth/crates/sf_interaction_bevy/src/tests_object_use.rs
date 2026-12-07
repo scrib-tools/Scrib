@@ -146,7 +146,7 @@ mod runtime {
     fn holder(app: &mut App, hand: Frame, clock: Option<Arc<UseTimeline>>) -> Entity {
         let bones = [("hand_r".to_owned(), hand), ("hand_l".to_owned(), hand), ("head".to_owned(), at(0.0, 1.6, 0.0))].into();
         let user = ObjectUser { skeleton: "humanoid".into(), right_handed: true, tags: smallvec::SmallVec::default() };
-        app.world_mut().spawn((user, HolderBones(bones), UseClock { timeline: clock, now: 0.0 })).id()
+        app.world_mut().spawn((user, HolderBones(bones), UseClock { timeline: clock, ..UseClock::default() })).id()
     }
 
     fn at(x: f32, y: f32, z: f32) -> Frame {
@@ -383,20 +383,22 @@ mod runtime {
     }
 
     /// `interact.use.reach_s` is read live, overridden through the `Tunables` store (the game's binding,
-    /// `InteractionPlugin`): 0.45 s before attach the hand has not started its default 0.3 s reach, a 0.6 s reach is a
-    /// quarter in (smoothstep 0.156).
+    /// `InteractionPlugin`): 0.45 s before attach the hand is a smoothstep of its reach in, at the default and overridden.
     #[test]
     fn the_reach_time_is_the_tunable() {
         use sf_tunables_bevy::sf_tunables::Value;
         use sf_tunables_bevy::{Tunables, TunablesPlugin};
-        for (reach_s, want) in [(None, 0.0), (Some(0.6), 0.156_25)] {
+        for reach_s in [None, Some(0.6_f32), Some(0.3)] {
+            let total = reach_s.unwrap_or_else(|| crate::USE_REACH_S.default_value());
+            let k = ((total - 0.45) / total).max(0.0);
+            let want = k * k * (3.0 - 2.0 * k);
             let mut app = App::new();
             app.add_plugins((TunablesPlugin, crate::InteractionPlugin)).init_resource::<Time>().insert_resource(Time::<bevy_time::Fixed>::from_hz(60.0));
             assert!(rebuild_object_use_data(app.world_mut(), &db(&[USES]), &Vocabulary::default()));
             if let Some(v) = reach_s {
                 let mut t = app.world_mut().resource_mut::<Tunables>();
                 let id = t.0.id_of(&crate::USE_REACH_S).expect("registered").untyped();
-                t.0.set(id, Value::Float(v)).expect("in range");
+                t.0.set(id, Value::Float(f64::from(v))).expect("in range");
             }
             app.update();
             let h = holder(&mut app, at(0.25, 1.0, 0.1), Some(timeline(&[("attach", 0.9, None)], 2.0)));

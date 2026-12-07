@@ -110,6 +110,16 @@ impl PhysicsProbe<'_> {
         self
     }
 
+    /// Whether an upright capsule (`half`: half its segment) centred at `at` overlaps a collider (strict: touching is
+    /// free). A cast does not tell: it passes what it starts inside of.
+    #[must_use]
+    pub fn capsule_overlaps(&self, at: sf_coords::WorldPos, radius: f32, half: f32) -> bool {
+        let w = self.world;
+        let exclude = self.exclude.and_then(|b| w.live(b)).map(|l| l.handle);
+        let filter = QueryFilter { flags: QueryFilterFlags::EXCLUDE_SENSORS, groups: Some(self.layers.query_groups()), exclude_rigid_body: exclude, ..QueryFilter::default() };
+        w.engine.intersect_shape(Pose::from_translation(w.to_local(at)), &Capsule::new_y(half, radius), filter).next().is_some()
+    }
+
     /// The nearest hit and the body it belongs to (picks, activation, hit tests).
     pub fn cast(&self, q: &ProbeQuery) -> Option<(BodyId, GroundHit)> {
         let w = self.world;

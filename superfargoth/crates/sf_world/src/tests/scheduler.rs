@@ -186,6 +186,10 @@ fn covers_needs_every_touched_cell_at_the_level() {
     // A margin reaching into column 3 fails for R0, passes for R1.
     assert!(!s.covers(&ws("w"), at(320.0), 128.0, Level::Active));
     assert!(s.covers(&ws("w"), at(320.0), 128.0, Level::Near));
+    // A floor on the cells' bottom face: feet a rounding error under it are covered, well under it are not.
+    let low = |y: f64| WorldPos::from_f64(DVec3::new(64.0, y, 192.0));
+    assert!(s.covers(&ws("w"), low(-0.001), 2.0, Level::Active));
+    assert!(!s.covers(&ws("w"), low(-10.0), 2.0, Level::Active));
     // Outside the content and unknown worldspaces: never covered.
     assert!(!s.covers(&ws("w"), at(-500.0), 2.0, Level::Far));
     assert!(!s.covers(&ws("nowhere"), at(64.0), 2.0, Level::Far));

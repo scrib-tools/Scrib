@@ -522,10 +522,22 @@ pub const USE_BONES_WAIT_S: Def<f32> = gp(def!(float "interact.use.bones_wait_s"
     .range(0.0, 2.0)
     .unit(Unit::Seconds)
     .help("A started use waits this long for its holder's first bone sample before it ends with NoBone (OU5)"));
-pub const USE_REACH_S: Def<f32> = gp(def!(float "interact.use.reach_s" = 0.3)
+pub const USE_REACH_S: Def<f32> = gp(def!(float "interact.use.reach_s" = 0.8)
     .range(0.05, 1.5)
     .unit(Unit::Seconds)
     .help("A use's hand IK rises to its grip (a put-down's to its destination) over this before the grasp, eases out after"));
+pub const USE_LET_GO_HALFLIFE_S: Def<f32> = gp(def!(float "interact.use.let_go_halflife_s" = 0.18)
+    .range(0.02, 1.0)
+    .unit(Unit::Seconds)
+    .help("Half-life of a hand letting go of what it put down or held on to"));
+pub const USE_STAND_BACK_M: Def<f32> = gp(def!(float "interact.use.stand_back_m" = 0.25)
+    .range(0.0, 0.5)
+    .unit(Unit::Meters)
+    .help("How far behind the spot its clip asks for a body may stand when something is in the way"));
+pub const USE_CLIP_BLEND_S: Def<f32> = gp(def!(float "interact.use.clip_blend_s" = 0.35)
+    .range(0.05, 1.0)
+    .unit(Unit::Seconds)
+    .help("A use's clip blends in over the body's pose, and out of it, over this"));
 pub const USE_BODY_REACH_SHARE: Def<f32> = gp(def!(float "interact.use.body_reach_share" = 0.85)
     .range(0.5, 1.0)
     .unit(Unit::Ratio)
@@ -623,6 +635,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CARRY_PRESENT_BLEND_S,
     &USE_BONES_WAIT_S,
     &USE_REACH_S,
+    &USE_LET_GO_HALFLIFE_S,
+    &USE_STAND_BACK_M,
+    &USE_CLIP_BLEND_S,
     &USE_BODY_REACH_SHARE,
     &USE_STAND_SHARE,
     &USE_TRUNK_REACH_M,
@@ -960,6 +975,9 @@ fn bind_rules(app: &mut App) {
     bind!(app, CARRY_PRESENT_BLEND_S, |p, v| p.carry_present_blend_s = v);
     bind!(app, USE_BONES_WAIT_S, |p, v| p.use_bones_wait_s = v);
     bind!(app, USE_REACH_S, |p, v| p.use_reach_s = v);
+    bind!(app, USE_LET_GO_HALFLIFE_S, |p, v| p.use_let_go_halflife_s = v);
+    bind!(app, USE_STAND_BACK_M, |p, v| p.use_stand_back_m = v);
+    bind!(app, USE_CLIP_BLEND_S, |p, v| p.use_clip_blend_s = v);
     bind!(app, USE_BODY_REACH_SHARE, |p, v| p.use_body_reach_share = v);
     bind!(app, USE_STAND_SHARE, |p, v| p.use_stand_share = v);
     bind!(app, USE_TRUNK_REACH_M, |p, v| p.use_trunk_reach_m = v);

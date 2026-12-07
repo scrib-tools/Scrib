@@ -6,8 +6,8 @@
 //!
 //! **The round** ([`next`], a pure step function over what the driver sees each frame, [`Seen`]):
 //! walk to the cup's approach spawn, then to its spot (a `GoTo` each: arriving from the approach, the NPC faces the
-//! table, as the in-place use clips need), hold the cup with `cup.pick_up` first, carry it
-//! [`CARRY_S`], `cup.drink`, carry again, `cup.put_down`, wait [`SETTLE_S`], use a seat near it (`use_verb::use_near`:
+//! table, as the in-place use clips need), hold the cup with `tankard.pick_up` first, carry it
+//! [`CARRY_S`], `tankard.drink`, carry again, `tankard.put_down`, wait [`SETTLE_S`], use a seat near it (`use_verb::use_near`:
 //! the chair leads in through `chair.pull_out`), sit [`SIT_S`], stand (the `UseNear` cancelled: the exit and
 //! `chair.push_in`), and once the chair is free again, start over. A step that does not finish within [`STEP_TIMEOUT_S`]
 //! starts the round over (the cup let go, the lab's directives cancelled), saying where it stuck. Each round starts
@@ -47,16 +47,16 @@ use crate::level::actors::LevelActor;
 
 /// The level's name: the lab runs in it.
 pub const LEVEL: &str = "object-use";
-/// The record of the level's cup: a metal one (the base mod binds tankards to the `cup` class), so no drop breaks it.
+/// The record of the level's cup: a metal one (the base mod binds tankards to the `tankard` class), so no drop breaks it.
 pub const CUP: &str = "misc_com_tankard_01";
 /// The level's spawns the NPC walks through to the cup: the approach, then the spot it uses the cup from.
 pub const APPROACH: &str = "cup_approach";
 pub const SPOT: &str = "cup_spot";
 /// The cup's uses the round runs, in order (`object_use.ron`); the carry between them is the class's own.
-pub const PICK_UP: &str = "cup.pick_up";
-pub const CARRY: &str = "cup.carry";
-pub const DRINK: &str = "cup.drink";
-pub const PUT_DOWN: &str = "cup.put_down";
+pub const PICK_UP: &str = "tankard.pick_up";
+pub const CARRY: &str = "tankard.carry";
+pub const DRINK: &str = "tankard.drink";
+pub const PUT_DOWN: &str = "tankard.put_down";
 /// The slot tag the NPC sits on (a pose family, as `ai.use seat`).
 pub const SEAT_TAG: &str = "seat";
 /// How far off its placed pose the cup may be at a round's start before it is put back there, m.
@@ -66,7 +66,7 @@ const RESET_TOLERANCE_M: f32 = 0.05;
 pub const ACTIONS: [&str; 2] = ["restart", "reload"];
 
 /// `mw.lab.object_use.carry_s`: how long the NPC carries the cup before drinking, and again before putting it down.
-pub const CARRY_S: Def<f32> = def!(float "mw.lab.object_use.carry_s" = 2.0)
+pub const CARRY_S: Def<f32> = def!(float "mw.lab.object_use.carry_s" = 0.6)
     .range(0.0, 30.0)
     .unit(Unit::Seconds)
     .help("Object-use lab: seconds the NPC carries the cup before it drinks, and again before it puts the cup down")
@@ -74,7 +74,7 @@ pub const CARRY_S: Def<f32> = def!(float "mw.lab.object_use.carry_s" = 2.0)
     .scope(Scope::Dev)
     .lifetime(Lifetime::Live);
 /// `mw.lab.object_use.settle_s`: the pause after the put-down before the NPC goes to the chair.
-pub const SETTLE_S: Def<f32> = def!(float "mw.lab.object_use.settle_s" = 1.0)
+pub const SETTLE_S: Def<f32> = def!(float "mw.lab.object_use.settle_s" = 0.0)
     .range(0.0, 30.0)
     .unit(Unit::Seconds)
     .help("Object-use lab: seconds the NPC stands after putting the cup down, before it goes to the chair")
@@ -82,7 +82,7 @@ pub const SETTLE_S: Def<f32> = def!(float "mw.lab.object_use.settle_s" = 1.0)
     .scope(Scope::Dev)
     .lifetime(Lifetime::Live);
 /// `mw.lab.object_use.sit_s`: how long the NPC stays seated.
-pub const SIT_S: Def<f32> = def!(float "mw.lab.object_use.sit_s" = 4.0)
+pub const SIT_S: Def<f32> = def!(float "mw.lab.object_use.sit_s" = 8.0)
     .range(0.0, 120.0)
     .unit(Unit::Seconds)
     .help("Object-use lab: seconds the NPC stays seated before it stands and pushes the chair back in")
@@ -207,7 +207,9 @@ pub enum Ask {
 pub fn next(step: Step, t: f32, seen: &Seen, pace: &Pace) -> Option<(Step, Option<Ask>)> {
     let running = seen.running.as_deref();
     let go = match step {
-        Step::Start => Some((Step::ToApproach, Some(Ask::GoTo(APPROACH)))),
+        // A restarted round waits for the NPC to be up and the chair back: a walk asked for while it still leaves the
+        // seat gives up after 2 s, and it then reached for the cup from there (owner 2026-12-07).
+        Step::Start if seen.chair_free => Some((Step::ToApproach, Some(Ask::GoTo(APPROACH)))),
         Step::ToApproach if seen.walk_done => Some((Step::ToSpot, Some(Ask::GoTo(SPOT)))),
         Step::ToSpot if seen.walk_done => Some((Step::PickUp, Some(Ask::Hold))),
         Step::PickUp if running == Some(CARRY) => Some((Step::Carry, None)),

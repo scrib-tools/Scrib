@@ -208,7 +208,8 @@ impl ErrandWorld<'_, '_> {
         let arms = self.rest.of(animator);
         let right_handed = users.get(walker).map_or(true, |u| u.right_handed);
         let w = self.physics.as_deref()?.worlds.active_world()?;
-        stand_feet(w, body, at, table, used, (mover, Some(arms), right_handed), &self.interact.as_deref()?.0)
+        let clip = crate::npc_hold::ClipReach::of(&mut self.rest, animator, table, used, right_handed, mover.body_scale, name == PUT_DOWN_USE);
+        stand_feet(w, body, at, table, used, (mover, Some(arms), right_handed), &self.interact.as_deref()?.0, clip)
     }
 
     /// Where `walker` stands to put its held `body` down on `spot` (module docs, "Walks").

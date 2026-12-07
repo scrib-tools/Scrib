@@ -68,6 +68,10 @@ pub struct Lead {
     stage: Stage,
     /// The runtime ran it (a refused start never did).
     ran: bool,
+    /// Where the piece's body stood at the start, and the share of its move the user's feet go along with
+    /// (`step_with`).
+    from: Vec3,
+    step_with: f32,
 }
 
 impl Lead {
@@ -176,7 +180,31 @@ impl LeadIns<'_, '_> {
             c.insert(ObjectUser { skeleton: HUMANOID_FAMILY.into(), right_handed: true, tags: Default::default() });
         }
         self.starts.write(StartUse { holder: walker, prop, use_id: use_id.clone(), prop_world: start, bounds: bounds_in(min, max, pose.rotation, seat), place: None });
-        Some(Lead { placement, use_id, on_leave: None, prop, stage: Stage::Asked, ran: false })
+        let step_with = self.data.as_deref().and_then(|d| d.table().get(&use_id)).map_or(0.0, |u| u.step_with);
+        Some(Lead { placement, use_id, on_leave: None, prop, stage: Stage::Asked, ran: false, from: pose.pos.to_f64().as_vec3(), step_with })
+    }
+
+    /// How far `lead`'s user has stepped along with the piece since the use started (`step_with` of its move).
+    pub fn stepped(&self, lead: &Lead) -> Vec3 {
+        self.body_at(lead.placement).map_or(Vec3::ZERO, |(at, ..)| (at - lead.from).with_y(0.0) * lead.step_with)
+    }
+
+    /// The piece's body: where it is, its turn, its local box.
+    fn body_at(&self, placement: PlacementId) -> Option<(Vec3, Quat, Vec3, Vec3)> {
+        let piece = self.furniture.as_deref()?.get(placement)?;
+        let body = self.streaming.as_deref()?.body(&piece.worldspace, placement)?;
+        let world = self.physics.as_deref()?.world(&piece.worldspace)?;
+        let (pose, (min, max)) = (world.pose(body)?, world.local_bounds(body)?);
+        Some((pose.pos.to_f64().as_vec3(), pose.rotation, min, max))
+    }
+
+    /// The points to walk from `from` to `to` round the piece ([`round`]) for a body of `radius`; empty when the
+    /// straight line misses it (or it has no body).
+    pub fn round(&self, placement: PlacementId, seat: Quat, from: Vec3, to: Vec3, (radius, margin): (f32, f32), clear: impl Fn(Vec3) -> bool) -> Vec<Vec3> {
+        let Some((at, turn, min, max)) = self.body_at(placement) else { return Vec::new() };
+        let b = bounds_in(min, max, turn, seat);
+        let frame = Frame { translation: at, rotation: seat };
+        round((b.min, b.max), &frame, from, to, (radius, margin), clear)
     }
 
     /// Advances `lead`; true once it is over (the stand-in despawned).
@@ -213,6 +241,47 @@ impl LeadIns<'_, '_> {
     }
 }
 
+/// The way from `from` to `to` round a box (`min`, `max` in `frame`, upright) for a body of `radius`: past one of its
+/// sides, `margin` clear of it, then `to`. The side whose two corners are `clear` and whose way is shorter; empty when
+/// the straight line misses the box. A moved piece of furniture is not in the navmesh (nor its old place carved back),
+/// so the last metres round it are walked on these points, not on a corridor.
+pub(crate) fn round(
+    (min, max): (Vec3, Vec3),
+    frame: &Frame,
+    from: Vec3,
+    to: Vec3,
+    (radius, margin): (f32, f32),
+    clear: impl Fn(Vec3) -> bool,
+) -> Vec<Vec3> {
+    let local = |p: Vec3| frame.rotation.inverse() * (p - frame.translation);
+    let (a, b) = (local(from), local(to));
+    // The straight line against the box grown by the radius (slabs in x and z).
+    let (mut enter, mut leave) = (0.0_f32, 1.0_f32);
+    for (p, d, lo, hi) in [(a.x, b.x - a.x, min.x - radius, max.x + radius), (a.z, b.z - a.z, min.z - radius, max.z + radius)] {
+        if d.abs() < 1e-5 {
+            if p <= lo || p >= hi {
+                return Vec::new();
+            }
+            continue;
+        }
+        let (t0, t1) = ((lo - p) / d, (hi - p) / d);
+        enter = enter.max(t0.min(t1));
+        leave = leave.min(t0.max(t1));
+    }
+    if enter >= leave {
+        return Vec::new();
+    }
+    let world = |x: f32, z: f32| (frame.translation + frame.rotation * Vec3::new(x, 0.0, z)).with_y(from.y);
+    let way = |x: f32| [world(x, a.z), world(x, b.z), to];
+    let cost = |w: &[Vec3; 3]| {
+        let len = from.distance(w[0]) + w[0].distance(w[1]) + w[1].distance(w[2]);
+        (!(clear(w[0]) && clear(w[1])), len)
+    };
+    let (l, r) = (way(min.x - radius - margin), way(max.x + radius + margin));
+    let (cl, cr) = (cost(&l), cost(&r));
+    if cl.0.cmp(&cr.0).then(cl.1.total_cmp(&cr.1)).is_le() { l.to_vec() } else { r.to_vec() }
+}
+
 /// A body that runs seat lead-ins ([`SeatLead`]) through the held host: the animator that draws it (module docs,
 /// "Seat users"), and its locomotion when it is this component (a walker's mover; otherwise the entity's
 /// `ActionBody` is aligned).
@@ -241,7 +310,7 @@ pub struct SeatLeadAlign {
 }
 
 /// An angle wrapped to [-pi, pi).
-fn wrap(a: f32) -> f32 {
+pub(crate) fn wrap(a: f32) -> f32 {
     (a + PI).rem_euclid(TAU) - PI
 }
 

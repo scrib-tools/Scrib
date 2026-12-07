@@ -810,7 +810,11 @@ fn a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns() {
         let grip = hand.pos.offset(hand.rotation * o.translation);
         // Where the cup is drawn (the carried body's pose this frame; the physics pose trails it by a tick in motion).
         let is = w.get::<HeldAttach>(walker).and_then(|a| a.0).expect("the cup is drawn on the walker's hold");
-        worst = worst.max(grip.delta(is.pos).as_vec3().length());
+        let off = grip.delta(is.pos).as_vec3().length();
+        if off > 0.005 {
+            println!("measurement: tick {ticks}: {off:.4} m off, running {:?}", running(&app, walker));
+        }
+        worst = worst.max(off);
         ticks += 1;
         false
     });

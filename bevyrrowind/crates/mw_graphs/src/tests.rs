@@ -266,8 +266,14 @@ fn classic_keeps_the_morrowind_graph() {
     for t in [Template::FirstPerson, Template::Creature] {
         assert_eq!(build::asset_for(t, build::Preset::Classic), build::asset(t), "{t:?}");
     }
-    // FNV-1a 64 of the asset's Debug text.
-    let digest = format!("{a:?}").bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    // FNV-1a 64 of the Debug text of the graph itself: the manifest's clips (`sources.ron`) are data, and a new clip
+    // is no change of the graph.
+    let mut graph = a.clone();
+    for (name, _) in crate::sources::SourcesManifest::builtin().graph_clips("humanoid").0 {
+        graph.clips.remove(&name);
+    }
+    graph.slot_clips.clear();
+    let digest = format!("{graph:?}").bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
     if let Some(path) = std::env::var_os("MW_GRAPHS_PRE_A3") {
         let pre = parse_graph(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(pre, a, "Classic vs the pre-A3 shipped graph");
@@ -299,7 +305,8 @@ fn classic_keeps_the_morrowind_graph() {
 /// `FullBodyIk` op before `HandIk` and its `hand_body_l`/`_r` params (weight 0 unless a use's host raises them).
 /// 2026-12-07 pose slots: the MQ23 furniture slots renamed to the interaction contract (`seat.bed_edge.b52.*`,
 /// `counter.bar.*`, `lean.wall.*`; interaction.md "Using a slot" 6).
-const CLASSIC_DIGEST: u64 = 0xb375_7939_4cd0_62c3;
+/// 2026-12-07: the digest leaves the manifest's clips out, so the clip batches above no longer change it.
+const CLASSIC_DIGEST: u64 = 0x03ec_223d_a1f7_f7fe;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.

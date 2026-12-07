@@ -982,7 +982,10 @@ fn foot_placement(
             *o = Spring { value: cap.max(lo), velocity: 0.0 };
             sprung = cap;
         }
-        offsets.push(sprung.clamp(lo, hi));
+        // The host's own raise (a seat) is eased by the host and bounded by reach alone.
+        let raise = if gi == 0 && cx.inputs.body_lift.is_finite() { cx.inputs.body_lift * w } else { 0.0 };
+        let fitted = sprung.clamp(lo, hi);
+        offsets.push(if raise > 0.0 { (fitted + raise).min(cap.max(fitted)) } else { fitted + raise });
         rolls.push(r.update(roll_goal, *pelvis_halflife, dt));
         lows.push(lo);
     }

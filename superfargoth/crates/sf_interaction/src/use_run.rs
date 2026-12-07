@@ -299,6 +299,53 @@ pub fn stand_for(target: Vec3, feet: Vec3, body: &ReachBody, share: f32) -> (Vec
     (target.with_y(feet.y) - dir * along - side, yaw)
 }
 
+/// A place to stand so a clip's hand lands on its grip ([`stand_poses`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StandPose {
+    pub feet: Vec3,
+    pub yaw: f32,
+    /// How bad it is against the others: the wrist turn left to make, the distance left to reach, the walk there.
+    pub cost: f32,
+}
+
+/// The turn of `q` about +Y.
+#[must_use]
+pub fn yaw_about_up(q: Quat) -> f32 {
+    2.0 * q.y.atan2(q.w)
+}
+
+/// Where a body may stand for its clip to do the reach ("Stand pose"; motion warping aligns the root the same way):
+/// `hand` is the clip's hand bone at its grasp in the body's frame (feet at the origin, +Z forward, m), `goal` the hand
+/// bone's world frame on the grip for a body facing a yaw. The whole circle of yaws, each also up to `back_max` m behind
+/// the exact spot (a table in the way: the arm makes up the rest), best first. Feet keep `from`'s height.
+#[must_use]
+pub fn stand_poses(hand: &Frame, from: Vec3, back_max: f32, goal: impl Fn(f32) -> Frame) -> Vec<StandPose> {
+    // tunables: const (the search grid and its ranking: 30 degrees of wrist, 0.1 m of arm and 1.5 m of walk weigh the same)
+    const YAWS: u16 = 72;
+    // tunables: const (sampling step of the search, whose range is interact.use.stand_back_m)
+    const BACK_STEP: f32 = 0.05;
+    const TWIST: f32 = std::f32::consts::FRAC_PI_6;
+    const BACK: f32 = 0.1;
+    const WALK: f32 = 1.5;
+    let mut out = Vec::new();
+    for i in 0..YAWS {
+        let yaw = f32::from(i) / f32::from(YAWS) * std::f32::consts::TAU;
+        let turn = Quat::from_rotation_y(yaw);
+        let on = goal(yaw);
+        let twist = on.rotation.angle_between(turn * hand.rotation);
+        let exact = on.translation - turn * hand.translation;
+        let mut back = 0.0;
+        while back <= back_max + 1e-4 {
+            let feet = (exact - turn * Vec3::Z * back).with_y(from.y);
+            let cost = twist / TWIST + back / BACK + (feet - from).length().min(WALK) / WALK;
+            out.push(StandPose { feet, yaw, cost });
+            back += BACK_STEP;
+        }
+    }
+    out.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+    out
+}
+
 /// The angle at a limb's middle joint, degrees (180: locked straight), from the three joints' positions.
 #[must_use]
 pub fn limb_angle_deg(upper: Vec3, middle: Vec3, end: Vec3) -> f32 {

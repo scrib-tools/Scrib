@@ -82,7 +82,8 @@ use sf_controller::{MoverParams, ProbeQuery};
 use sf_interaction_bevy::InteractionSettings;
 use sf_interaction_bevy::sf_interaction::InteractParams;
 use sf_interaction_bevy::sf_interaction::object_use::{ObjectUse, ObjectUseTable};
-use sf_interaction_bevy::sf_interaction::use_run::{ReachBody, stand_for};
+use sf_interaction_bevy::sf_interaction::Frame;
+use sf_interaction_bevy::sf_interaction::use_run::{ReachBody, faced_grip, hand_on_grip, stand_for, stand_poses, yaw_about_up};
 use sf_physics_bevy::GROUND_LAYERS;
 use sf_physics_bevy::sf_physics::PhysicsWorld;
 use sf_coords::WorldTransform;
@@ -243,6 +244,84 @@ fn swept(w: &PhysicsWorld, at: sf_coords::WorldPos, want: bevy_math::Vec3, m: &M
     feet + off.normalize_or_zero() * free
 }
 
+/// Whether the capsule of `m` stands free at `feet` above its step.
+fn stands_free(w: &PhysicsWorld, feet: bevy_math::Vec3, m: &MoverParams, exclude: BodyId) -> bool {
+    let lift = m.step_up + m.skin;
+    let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
+    let centre = sf_coords::WorldPos::ORIGIN.offset(feet + bevy_math::Vec3::Y * (lift + half + m.radius));
+    !w.probe(GROUND_LAYERS).excluding(exclude).capsule_overlaps(centre, m.radius, half)
+}
+
+/// A use whose clip does the reach: the clip decides where the body stands (module docs, "Stand pose").
+pub(crate) struct ClipReach {
+    /// The clip's hand bone at its grasp, in the body's frame, m ([`RestArms::grasp`], scaled).
+    hand: Frame,
+    /// The prop may be set down turned any way (a spot, not the place it was taken from).
+    free_yaw: bool,
+}
+
+impl ClipReach {
+    /// `u`'s clip on the body drawn by `a` (`scale`: the body's).
+    pub(crate) fn of(rest: &mut RestArms, a: &sf_anim_bevy::Animator, table: &ObjectUseTable, u: &ObjectUse, right_handed: bool, scale: bevy_math::Vec3, free_yaw: bool) -> Option<Self> {
+        let hands = table.frames.get(crate::held_host::HUMANOID_FAMILY)?;
+        let hand = rest.grasp(a, hands, u, carrying_side(u, right_handed))?;
+        Some(Self { hand: Frame { translation: hand.translation * scale, rotation: hand.rotation }, free_yaw })
+    }
+
+    /// The hand bone on `u`'s grip of `body` at `at`, for a holder facing `yaw`, and the turn about +Y the prop gets (a
+    /// prop set down any way: the one that leaves the wrist as the clip has it).
+    #[allow(clippy::too_many_arguments)] // the prop, its use and the facing
+    fn goal(&self, w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, u: &ObjectUse, side: usize, yaw: f32) -> Option<(Frame, f32)> {
+        use bevy_math::{Quat, Vec3};
+        let (min, max) = w.local_bounds(body)?;
+        let bounds = sf_interaction_bevy::sf_interaction::object_use::Bounds { min, max };
+        let palm = &table.frames.get(crate::held_host::HUMANOID_FAMILY)?.palm[side];
+        let grip = crate::held_host::grip_of(u, side)?;
+        let hand = Quat::from_rotation_y(yaw) * self.hand.rotation;
+        let toward = at.rotation.inverse() * (hand * palm.rotation * Vec3::NEG_Z);
+        let prop = Frame { translation: at.pos.to_f64().as_vec3(), rotation: at.rotation };
+        let on = hand_on_grip(&prop, &faced_grip(grip, table.class(&u.class)?, &bounds, toward), palm);
+        if !self.free_yaw {
+            return Some((on, 0.0));
+        }
+        let by = yaw_about_up(hand * on.rotation.inverse());
+        let turn = Quat::from_rotation_y(by);
+        Some((Frame { translation: prop.translation + turn * (on.translation - prop.translation), rotation: (turn * on.rotation).normalize() }, by))
+    }
+
+    /// The best place to stand, from `mover`'s feet: free, the grip within the arm's reach `r`, and (`walks`: the mover
+    /// still has to walk there) else within a straight, free move. `None`: none, or the prop is far above or below
+    /// where the clip reaches.
+    #[allow(clippy::too_many_arguments)] // the body, the use, the walker and the limits
+    fn stand(&self, w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, u: &ObjectUse, side: usize, mover: &Mover, r: &ReachBody, p: &InteractParams, walks: bool) -> Option<(bevy_math::Vec3, f32)> {
+        let from = mover.loco.position.to_f64().as_vec3();
+        let first = self.goal(w, body, at, table, u, side, 0.0)?.0;
+        if (first.translation.y - from.y - self.hand.translation.y).abs() > r.trunk {
+            return None;
+        }
+        let goal = |yaw| self.goal(w, body, at, table, u, side, yaw).map_or(first, |g| g.0);
+        stand_poses(&self.hand, from, p.use_stand_back_m, goal)
+            .into_iter()
+            .find(|s| {
+                r.shoulder_at(s.feet, s.yaw).distance(goal(s.yaw).translation) <= r.reach(p.use_stand_share)
+                    && (walks || (s.feet - from).length() <= p.use_stand_max_m)
+                    && stands_free(w, s.feet, &mover.params, body)
+                    && (walks || swept(w, mover.loco.position, s.feet, &mover.params, body).distance(s.feet) <= p.use_stand_within_m)
+            })
+            .map(|s| (s.feet, s.yaw))
+    }
+}
+
+/// `FixedUpdate`, after the walkers' drives and before the movers step: a walker whose put-down clip plays on stands
+/// until the hand is back (`held_host`, "Follow-through").
+pub(crate) fn follow_through(mut walkers: Query<(&crate::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent), With<Walker>>) {
+    for (host, mover, mut intent) in &mut walkers {
+        if host.following() {
+            intent.0 = sf_controller::LocomotionIntent { desired_facing: Some(mover.loco.motion.yaw), ..sf_controller::LocomotionIntent::IDLE };
+        }
+    }
+}
+
 /// `FixedUpdate`, before the movers step: each [`UseAlign`] walker moves onto its stand pose (a straight move at
 /// `interact.use.align_mps` and `interact.use.align_turn_dps`, `lead_in`'s align), then the link starts its use.
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -318,12 +397,18 @@ fn reach_check(
     (mover, arms, right_handed): Reacher,
     params: &InteractParams,
     errand_reach: f32,
+    clip: Option<ClipReach>,
 ) -> Option<(Stand, bool)> {
     let (side, target) = use_target(world, body, at, table, used, right_handed)?;
     let Some(r) = arms.and_then(|a| a[side]).map(|arm| reach_of(arm, mover.body_scale, params.use_trunk_reach_m)) else {
         return Some((Stand::Out(NO_SKELETON.to_owned()), false));
     };
     let in_range = (target - mover.loco.position.to_f64().as_vec3()).with_y(0.0).length() <= errand_reach + r.reach(params.use_stand_share);
+    if let Some((to, yaw)) = clip.and_then(|c| c.stand(world, body, at, table, used, side, mover, &r, params, false)) {
+        let turn = crate::lead_in::wrap(yaw - mover.loco.motion.yaw).abs();
+        let there = (to - mover.loco.position.to_f64().as_vec3()).length() <= params.use_stand_within_m && turn <= params.use_stand_turn_deg.to_radians();
+        return Some((if there { Stand::There } else { Stand::Align(UseAlign { to, yaw, done: false }) }, in_range));
+    }
     Some((stand(world, mover.loco.position, mover.loco.motion.yaw, &mover.params, &r, target, body, params), in_range))
 }
 
@@ -338,6 +423,12 @@ fn put_down_place(w: &PhysicsWorld, body: BodyId, pending: Option<&PendingHeldUs
     pending.and_then(|p| p.1).or(taken.map(|t| t.0)).or_else(|| surface_below(w, body))
 }
 
+/// Whether a put-down's prop may be turned any way on its destination: a spot, or the surface below; never the place it
+/// was taken from ([`put_down_place`]).
+fn set_any_way(pending: Option<&PendingHeldUse>, taken: Option<&TakenFrom>) -> bool {
+    pending.is_some_and(|p| p.1.is_some()) || taken.is_none()
+}
+
 /// The feet a walker walks to before held use `used` reaches `body` at pose `at` (a resting prop, a put-down's
 /// destination; module docs, "Stand pose"): `use_run::stand_for` toward the grip of the use's carrying hand, with that
 /// arm of the skeleton's rest pose ([`use_target`], the link's own target), swept clear as the link's [`stand`]
@@ -346,9 +437,13 @@ fn put_down_place(w: &PhysicsWorld, body: BodyId, pending: Option<&PendingHeldUs
 /// when the grip lies within its reach from there. `None` (no animator, no such arm, or a target out of reach from any
 /// stand pose, as a floor-level prop with no crouch, BG-247): walk to the target itself, as before the reach.
 #[must_use]
-pub fn stand_feet(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, (mover, arms, right_handed): Reacher, p: &InteractParams) -> Option<bevy_math::Vec3> {
+#[allow(clippy::too_many_arguments)] // the prop, its use, the walker and the limits
+pub(crate) fn stand_feet(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, table: &ObjectUseTable, used: &ObjectUse, (mover, arms, right_handed): Reacher, p: &InteractParams, clip: Option<ClipReach>) -> Option<bevy_math::Vec3> {
     let (side, target) = use_target(w, body, at, table, used, right_handed)?;
     let r = reach_of(arms?[side]?, mover.body_scale, p.use_trunk_reach_m);
+    if let Some((feet, _)) = clip.and_then(|c| c.stand(w, body, at, table, used, side, mover, &r, p, true)) {
+        return Some(feet);
+    }
     let now = mover.loco.position.to_f64().as_vec3();
     let (want, yaw) = stand_for(target, now, &r, p.use_stand_share);
     let back = (want - now).with_y(0.0);
@@ -702,7 +797,8 @@ pub(crate) fn link(
                 let next = pending.map(|p| &p.0).filter(|id| is_put_down(table, id)).and_then(|id| table.get(id)).filter(|u| h.class.as_ref() == Some(&u.class));
                 let check = next.zip(reacher).and_then(|(u, r)| {
                     let at = put_down_place(w, body, pending, taken)?;
-                    reach_check(w, body, &at, table, u, r, p, errand_reach)
+                    let clip = animator.and_then(|a| ClipReach::of(&mut rest, a, table, u, r.2, r.0.body_scale, set_any_way(pending, taken)));
+                    reach_check(w, body, &at, table, u, r, p, errand_reach, clip)
                 });
                 match check {
                     Some((Stand::Align(a), _)) if !aligned => {
@@ -766,7 +862,10 @@ pub(crate) fn link(
                 // Stand pose (module docs): a use that reaches for a resting prop (the first asked, or the pick-up) or
                 // sets one down first brings the body where the hand reaches it with the elbow bent, or refuses.
                 let reach_to = place.or_else(|| (first && (asked.is_some() || pick_up.is_some())).then(|| taken.map(|t| t.0).or_else(|| w.pose(body))).flatten());
-                let check = reach_to.zip(reacher).zip(table.get(&use_id)).and_then(|((at, r), u)| Some((at, reach_check(w, body, &at, table, u, r, p, errand_reach)?)));
+                let check = reach_to.zip(reacher).zip(table.get(&use_id)).and_then(|((at, r), u)| {
+                    let clip = animator.and_then(|a| ClipReach::of(&mut rest, a, table, u, r.2, r.0.body_scale, put_down && set_any_way(pending, taken)));
+                    Some((at, reach_check(w, body, &at, table, u, r, p, errand_reach, clip)?))
+                });
                 if let Some((at, (stand, in_range))) = check {
                     match stand {
                         // Aligned once already: the use starts from where the body stands.
@@ -820,6 +919,14 @@ pub(crate) fn link(
                     commands.entity(e).remove::<UseAlign>();
                 }
                 info!("npc hold: {e:?} holds {:?} for {}", held.prop, use_id.as_str());
+                // Set down any way: turned as the clip's wrist has it, from where the body now stands.
+                let place = place.map(|at| {
+                    let turned = reacher.zip(animator).zip(table.get(&use_id)).filter(|_| set_any_way(pending, taken)).and_then(|(((m, _, right), a), u)| {
+                        let clip = ClipReach::of(&mut rest, a, table, u, right, m.body_scale, true)?;
+                        Some(clip.goal(w, body, &at, table, u, carrying_side(u, right), m.loco.motion.yaw)?.1)
+                    });
+                    WorldTransform { rotation: bevy_math::Quat::from_rotation_y(turned.unwrap_or(0.0)) * at.rotation, ..at }
+                });
                 if start_use(&mut commands, &mut starts, e, &held, use_id, w, body, user.is_some(), place) {
                     commands.entity(e).insert(held);
                 }

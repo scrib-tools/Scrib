@@ -142,6 +142,9 @@ pub struct UseClock {
     pub timeline: Option<Arc<UseTimeline>>,
     /// Seconds into the clip.
     pub now: f32,
+    /// From the prop to the palm as the clip takes it (use space): a grip that may swing about the prop swings there.
+    /// `None`: toward the body.
+    pub grasp_dir: Option<Vec3>,
 }
 
 /// Start a use: `holder` (an [`ObjectUser`] with [`HolderBones`]) uses `prop` (at `prop_world`, cooked `bounds`).
@@ -295,6 +298,9 @@ pub struct UseHands {
     pub ik: [Option<(Frame, f32)>; 2],
     pub pose: [Option<(String, f32)>; 2],
     pub fixed: [bool; 2],
+    /// The carrying hand's target in the world alone, with its weight (a grip it leaves, a destination it nears): `ik`
+    /// without the `keep` turn, which derives from the drawn hand. A host that lets its clip lead that hand reads this.
+    pub reach: [Option<(Frame, f32)>; 2],
 }
 
 /// How the host places a prop in use.
@@ -590,8 +596,15 @@ fn step_uses(
                     continue;
                 }
             } else {
-                let (sum, n) = bones.0.values().fold((Vec3::ZERO, 0.0), |(sum, n), f| (sum + f.translation, n + 1.0));
-                active.holder_dir = active.start.rotation.inverse() * (sum / n - active.start.translation);
+                // A prop already in the hand keeps the side it is held by; one still to be taken is faced from the body.
+                let main = carrier(u, user);
+                let in_hand = clock.and_then(|c| c.timeline.as_deref()).and_then(|t| t.time_of(MARK_ATTACH)).is_some_and(|t| t <= 0.0);
+                let palm = bones.0.get(&frame.bones[main]).filter(|_| in_hand).map(|h| compose(h, &frame.palm[main]).translation);
+                let from = palm.or_else(|| clock?.grasp_dir.map(|d| active.start.translation + d)).unwrap_or_else(|| {
+                    let (sum, n) = bones.0.values().fold((Vec3::ZERO, 0.0), |(sum, n), f| (sum + f.translation, n + 1.0));
+                    sum / n
+                });
+                active.holder_dir = active.start.rotation.inverse() * (from - active.start.translation);
             }
             active.bones_wait = None;
         }
@@ -623,6 +636,7 @@ fn step_uses(
         // The prop.
         let mut ik: [Option<(Frame, f32)>; 2] = [None, None];
         let mut fixed = [false; 2];
+        let mut fixed_reach = [None; 2];
         let (world, placement) = match (active.run.phase, &u.prop_motion) {
             (UsePhase::Reaching, _) => (active.start, PropPlacement::Rest),
             (_, PropMotion::FollowHand) => {
@@ -685,6 +699,7 @@ fn step_uses(
                     (k, r) => r.or(k),
                 };
                 fixed[main] = reach.is_some();
+                fixed_reach[main] = reach;
                 // The hand's velocity (a drop throws with it).
                 if dt > 0.0
                     && let Some(last) = active.last_hand
@@ -715,7 +730,7 @@ fn step_uses(
             }
             pose[side] = g.pose.clone().map(|name| (name, g.curl * on));
         }
-        *hands = UseHands { ik, pose, fixed };
+        *hands = UseHands { ik, pose, fixed, reach: fixed_reach };
         if edges.released {
             let placed = matches!(placement, PropPlacement::InHand { .. }) && active.place.is_some();
             let (outcome, world) = match active.place.filter(|_| placed) {

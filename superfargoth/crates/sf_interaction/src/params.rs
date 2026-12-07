@@ -154,6 +154,10 @@ pub struct InteractParams {
     /// A use's hand reaches its grip (and a put-down its destination) over this before the grasp (or `release`), and
     /// the carrying hand's IK eases out over it after the grasp, s (range 0.05-1.5, "Reach and place").
     pub use_reach_s: f32,
+    /// Half-life of a hand letting go of what it put down or held on to, s (range 0.02-1).
+    pub use_let_go_halflife_s: f32,
+    /// A use's clip blends in and out over this, s (range 0.05-1).
+    pub use_clip_blend_s: f32,
     /// A use's hand target past this share of the arm's length bends the trunk (full-body IK) on top of the arm,
     /// fully at the arm's length, ratio (range 0.5-1, "Reach and place").
     pub use_body_reach_share: f32,
@@ -166,6 +170,9 @@ pub struct InteractParams {
     /// The farthest a body aligns onto a use's stand pose before the use; farther refuses (its mover walks), m
     /// (range 0.1-3, "Stand pose").
     pub use_stand_max_m: f32,
+    /// How far behind the spot its clip asks for a body may stand when something is in the way, m (range 0-0.5,
+    /// "Stand pose").
+    pub use_stand_back_m: f32,
     /// A body within this of its stand pose (and `use_stand_turn_deg` of its yaw) starts the use, m (range
     /// 0.005-0.3, "Stand pose").
     pub use_stand_within_m: f32,
@@ -317,7 +324,11 @@ impl Default for InteractParams {
             // tunables: const (bound from interact.use.bones_wait_s in sf_interaction_bevy (OU5); Guess, a few frames)
             use_bones_wait_s: 0.5,
             // tunables: const (bound from interact.use.reach_s in sf_interaction_bevy (reach and place); Guess, Final IK fadeInTime 0.3 s)
-            use_reach_s: 0.3,
+            use_reach_s: 0.8,
+            // tunables: const (bound from interact.use.let_go_halflife_s in sf_interaction_bevy; Guess)
+            use_let_go_halflife_s: 0.18,
+            // tunables: const (bound from interact.use.clip_blend_s in sf_interaction_bevy; Guess)
+            use_clip_blend_s: 0.35,
             // tunables: const (bound from interact.use.body_reach_share in sf_interaction_bevy (reach and place); Guess)
             use_body_reach_share: 0.85,
             // tunables: const (bound from interact.use.stand_share in sf_interaction_bevy (stand pose); Guess, elbow bent)
@@ -326,6 +337,8 @@ impl Default for InteractParams {
             use_trunk_reach_m: 0.45,
             // tunables: const (bound from interact.use.stand_max_m in sf_interaction_bevy (stand pose); Guess)
             use_stand_max_m: 1.0,
+            // tunables: const (bound from interact.use.stand_back_m in sf_interaction_bevy (stand pose); Guess)
+            use_stand_back_m: 0.25,
             // tunables: const (bound from interact.use.stand_within_m in sf_interaction_bevy (stand pose); Guess)
             use_stand_within_m: 0.05,
             // tunables: const (bound from interact.use.stand_turn_deg in sf_interaction_bevy (stand pose); Guess)

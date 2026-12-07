@@ -86,6 +86,8 @@ them). Names, never hashes; every number a field. Units: m, degrees in files (ra
 - `then`: an optional next use or slot (`chair.pull_out` → the chair's `sit` slot), so a chain is data.
 - `on_leave`: an optional use run when the user leaves the `then` slot (`chair.pull_out` → `chair.push_in`, the
   push back; IN9b).
+- `step_with` (0-1): the share of a track's move the user's feet go along with; `track_rate`: the clip's playback rate while
+  the piece moves. Both let a clip authored for a 0.4 m pull cover the chair's 0.8 m.
 - `approach`: an optional stand spot `(at: (x, y, z), yaw: deg)` in the seat frame the user starts the use from
   (`chair.pull_out` / `chair.push_in`: 0.85 m behind the seat, facing +Z; IN9b2, interaction-carry.md "As built (IN9b2)").
 - `on_interrupt`: `drop | stow | keep` (default `drop`: a stagger, knockdown or Delirium takeover lets go of the
@@ -281,6 +283,22 @@ drawn walkers: table to table through both uses within 2 cm of the slot; a floor
 the errand ends; a given cup put down later is set on the floor; no `UseAlign`/`ReachRefused` left). Those real tests need the clip library
 (`BEVYRROWIND_ANIM_SOURCES` in a worktree without `animation packs`; they skip otherwise).
 
+### The clip leads (tankard, owner OK 2026-12-07)
+
+For a use that carries its prop (`follow_hand`), the clip does the reach and the game corrects only what is left
+(`held_host.rs` `ClipHand`, `npc_hold.rs` `ClipReach`):
+
+- **Where to stand:** the feet and facing that put the clip's hand, at its grasp (`attach`, a put-down's `release`), on the
+  real grip. "Stand pose" above is the fallback: no clip, nowhere free to stand, or a prop too far above or below the clip's reach.
+- **The hand:** its target is the clip's hand now, moved by the gap between the clip's hand at its grasp and the real grip.
+- **After `release`** the clip plays to its end, the walker standing (follow-through); a hand whose target ends leaves it on
+  a spring.
+- **Only the hand the clip moves:** clips are right-handed unless marked `contact.left`. A left-handed use of a right-handed
+  clip falls back to "Stand pose" and the arm's IK. Its body still plays the right arm's motion: a left-handed holder needs a mirrored slot
+  (the cook has `ClipRules::mirror`; no use picks a slot by hand yet).
+- **Between two uses** (one frame without a run) the prop stays in the hand, not at its last place in the world: an aligning walker
+  left its cup 2.8 cm behind for that frame (fixed 2026-12-07).
+
 ## Generator side (scrib-motiongen)
 
 - Scrib exports the **resolved** table (code defaults + every mod layer) with the game CLI's `data export object-use <file>`
@@ -330,7 +348,10 @@ Framework defaults; per-use data overrides where it has a field.
 | `interact.use.keep_max_wrist_deg` | deg | 60 | 0-120 | Guess |
 | `interact.use.drop_velocity_mul` | ratio | 1.0 | 0-2 | Guess |
 | `interact.use.bones_wait_s` | s | 0.5 | 0-2 | Guess (a started use waits for the host's first bone sample, OU5 / BG-209) |
-| `interact.use.reach_s` | s | 0.3 | 0.05-1.5 | Guess at Final IK's `fadeInTime` default 0.3 s [FIK-S] ("Reach and place") |
+| `interact.use.reach_s` | s | 0.8 | 0.05-1.5 | Guess, raised from Final IK's 0.3 s [FIK-S] with the tankard (owner OK 2026-12-07): the correction grows over the clip's own reach ("The clip leads") |
+| `interact.use.let_go_halflife_s` | s | 0.18 | 0.02-1 | Guess: a hand whose target ends leaves it on a spring, its fingers opening ("The clip leads") |
+| `interact.use.clip_blend_s` | s | 0.35 | 0.05-1 | Guess: blend between two use clips ("The clip leads") |
+| `interact.use.stand_back_m` | m | 0.25 | 0-0.5 | Guess: how far back from the clip's own spot a blocked body may stand ("The clip leads") |
 | `interact.use.body_reach_share` | ratio | 0.85 | 0.5-1 | Guess below `FullBody`'s comfortable reach 0.95 (`sf_anim/src/ik/full_body.rs`) ("Reach and place") |
 | `interact.use.stand_share` | ratio | 0.8 | 0.5-0.95 | Guess: elbow bent at the grasp ("Stand pose") |
 | `interact.use.trunk_reach_m` | m | 0.45 | 0-0.8 | measured: the humanoid's `FullBodyIk` (feet pinned) lands a grip 0.48 m past a 0.50 m arm under 2 cm, 4.7 cm off at 0.57 (`mw_graphs` `hand_reach::full_body_reach_limit`); added to `stand_share` of the arm, not the full arm (~0.1 m conservative); scaled with the body ("Stand pose") |

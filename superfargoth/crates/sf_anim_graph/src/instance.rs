@@ -157,6 +157,9 @@ pub struct UpdateInputs<'a> {
     /// How the character moved since the previous update, in its frame at
     /// the previous update (keeps foot locks planted in the world).
     pub moved: RootDelta,
+    /// How far the hips sit above the clip's own (`FootPlacement`, meters, character space): the feet stay where
+    /// they are put and only the legs take it, as far as they reach. A sitter on a seat higher than its clip's.
+    pub body_lift: f32,
     /// Per probe ([`CompiledGraph::probe_count`]: each leg, then each leg toe): the ground under it, from
     /// probes at the previous update's [`GraphOutput::probe_origins`].
     pub ground: &'a [Option<GroundSample>],

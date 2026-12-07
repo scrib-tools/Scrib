@@ -39,10 +39,9 @@ fn the_base_mod_object_uses_validate_and_every_binding_names_a_class_with_uses()
     assert!(defs.issues().is_empty(), "{:?}", defs.issues());
     let t = uses.table();
     println!("object use: {} classes, {} uses, {} hand poses, {} hand frames", t.classes.len(), t.uses.len(), t.poses.len(), t.frames.len());
-    for class in ["cup", "bottle", "chair", "stool", "broom", "book", "hammer", "bucket"] {
-        let id = RecordId::new(class);
-        assert!(t.class(&id).is_some(), "{class}: no class");
-        let names: Vec<&str> = t.uses_of(&id).map(sf_interaction::object_use::ObjectUse::name).collect();
+    assert!(!t.classes.is_empty(), "the base mod defines prop classes");
+    for class in t.classes.keys() {
+        let names: Vec<&str> = t.uses_of(class).map(sf_interaction::object_use::ObjectUse::name).collect();
         println!("  {class}: {names:?}");
         assert!(!names.is_empty(), "{class}: no use");
     }
@@ -61,7 +60,9 @@ fn the_base_mod_object_uses_validate_and_every_binding_names_a_class_with_uses()
     }
     // Every layer that names a class names a defined one, and every binding reaches such a layer.
     let classes: Vec<(String, String)> = defs.prop_classes().map(|(l, c)| (l.as_str().to_owned(), c.as_str().to_owned())).collect();
-    assert_eq!(classes.len(), 8, "{classes:?}");
+    for class in t.classes.keys() {
+        assert!(classes.iter().any(|(_, c)| c == class.as_str()), "{class}: no def layer names it");
+    }
     for (layer, class) in &classes {
         assert!(t.class(&RecordId::new(class)).is_some(), "{layer}: class {class}");
     }
@@ -111,5 +112,7 @@ fn over_a_real_install_every_binding_matches_records_and_each_resolves_its_class
         }
         assert!(hits > 0, "{id}: matches no record of the install");
     }
-    assert_eq!(per_class.len(), 8, "every class has records: {per_class:?}");
+    for class in uses.table().classes.keys() {
+        assert!(per_class.contains_key(class.as_str()), "{class}: no record is one: {per_class:?}");
+    }
 }

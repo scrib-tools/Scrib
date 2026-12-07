@@ -66,6 +66,12 @@
 //! as the walkers' idle fidget (`IdleVariant` 2) when the greeting starts holding (named gap:
 //! `OpenMW` restarts it until the greeting ends).
 //!
+//! **A busy body greets with its voice and head only** (2026-12-07; ours, `OpenMW` has no object use): while a seat or
+//! another slot has the actor ([`crate::slot_use::WalkerSlotUse::has_body`]), or its hands work on an object (any use
+//! but a plain carry, or the align before one), the Hello is said and the head turns
+//! ([`crate::head_track`]), but the stand, the turn and `idle2` are dropped: they stopped an NPC half way through
+//! pulling a chair out.
+//!
 //! Named gaps: only the host player is greeted; level path actors (`mw_exterior_bevy` level
 //! drives, after the reactions' stands) are not ordered against Hold; Dormant actors (outside the
 //! AI tiers' processing range) keep their state unstepped, except a knocked-down one (dormant
@@ -96,12 +102,15 @@ use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptio
 use sf_anim_bevy::Animator;
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSystems, Dormant, Held, MoveIntent, Mover, MoverMode};
+use sf_interaction_bevy::{ActiveUse, CARRY_USE};
 use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::head_track::{HeadTrackRules, HeadTrackSettings, host_hidden_magnitudes, seen_player, sight_window};
+use crate::npc_hold::UseAlign;
 use crate::physics::{Dead, KnockedDown};
 use crate::reaction::{Reaction, ReactionSystems};
+use crate::slot_use::WalkerSlotUse;
 
 /// The stat table key of the actor's AI Hello (`mw_stats::table::AI_SETTINGS[0]`).
 pub const HELLO: &str = "hello";
@@ -160,6 +169,8 @@ pub struct Greeting {
     /// An asked step's input, finished by Apply.
     pending: Option<GreetInput>,
     action: GreetAction,
+    /// The body is busy this tick (module docs): voice and head only.
+    busy: bool,
     /// Whether `idle2` was started for this hold.
     idle2: bool,
     pub stats: GreetStats,
@@ -179,6 +190,11 @@ impl Greeting {
     /// This tick's action.
     pub fn action(&self) -> GreetAction {
         self.action
+    }
+
+    /// Takes the step's action, without its stand and turn while the body is busy.
+    fn act(&mut self, action: GreetAction) {
+        self.action = if self.busy { GreetAction { hold_still: false, turn_to: None, ..action } } else { action };
     }
 
     /// The voice's answer to an asked Hello (ignored unless one was asked).
@@ -321,7 +337,10 @@ fn decide(
     players: Query<(&ActionBody, Has<Dead>), With<PlayerBody>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut actors: Query<
-        (&AiActor, &Mover, &mut Greeting, Option<&Stats>, Option<&AiAwareness>, Option<&Reaction>, Has<KnockedDown>, Has<Dormant>),
+        (
+            (&AiActor, &Mover, &mut Greeting, Option<&Stats>, Option<&AiAwareness>, Option<&Reaction>, Has<KnockedDown>, Has<Dormant>),
+            (Option<&WalkerSlotUse>, Option<&ActiveUse>, Has<UseAlign>),
+        ),
         Without<Dead>,
     >,
 ) {
@@ -334,8 +353,11 @@ fn decide(
     let window = sight_window(percept.as_deref(), perception.as_deref());
     let keys = table.as_deref().map(|t| (t.0.find(HELLO), t.0.find(PARALYZE)));
     let mut reach: ReachCounts = (0, 0, 0, 0, 0, 0);
-    for (actor, mover, mut greeting, sheet, awareness, reaction, knocked_down, dormant) in &mut actors {
+    for ((actor, mover, mut greeting, sheet, awareness, reaction, knocked_down, dormant), (slot, held, aligning)) in &mut actors {
         let greeting = &mut *greeting;
+        greeting.busy = aligning
+            || slot.is_some_and(WalkerSlotUse::has_body)
+            || held.is_some_and(|u| u.use_id.as_str().rsplit_once('.').is_none_or(|(_, name)| name != CARRY_USE));
         greeting.pending = None;
         greeting.hello = HelloAsk::None;
         let Some(p) = player.as_ref().filter(|_| !dormant || knocked_down) else {
@@ -386,7 +408,7 @@ fn decide(
             greeting.action = GreetAction::default();
         } else {
             greeting.greet = trial;
-            greeting.action = action;
+            greeting.act(action);
         }
     }
     if !turn_only && player.is_some() {
@@ -407,7 +429,8 @@ fn apply(
         let greeting = &mut *greeting;
         if let Some(mut input) = greeting.pending.take() {
             input.can_say_hello = greeting.hello == HelloAsk::Said;
-            greeting.action = greeting_step(&mut greeting.greet, &input, &settings.gmst);
+            let action = greeting_step(&mut greeting.greet, &input, &settings.gmst);
+            greeting.act(action);
             if greeting.action.say_hello {
                 greeting.stats.greeted += 1;
                 log.greeted += 1;

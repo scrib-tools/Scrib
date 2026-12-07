@@ -33,6 +33,10 @@ const OBJECT_USE: &str = include_str!("../../../mw_mods/data/records/object_use.
 /// The stock third-person skeleton the humanoid graph is baked on.
 const SKELETON: &str = "meshes/base_anim.nif";
 
+/// How far behind the seat `chair.pull_out` starts (`object_use.ron` `approach`; the chair test checks it on the data,
+/// the navmesh test walks to it).
+const STAND_BEHIND_M: f32 = 0.95;
+
 fn level() -> Level {
     crate::level::find(LEVEL).expect("the object-use level").1
 }
@@ -179,11 +183,12 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     let (defs, uses) = (app.world().resource::<InteractionData>(), app.world().resource::<ObjectUseData>());
     let class_of = |id: &str, kind: &str| defs.prop_class(&ObjectFacts { record: RecordId::new(id), model: None, class: TagId::of(kind) }).cloned();
 
-    // The cup: bound to `cup`, on the table top at the clips' 0.80 m.
+    // The cup: bound to the class the round's uses are of, on the table top at the clips' 0.80 m.
     let cup = placed(&level, "cup");
     assert!(cup.id.eq_ignore_ascii_case(CUP));
     assert!(db.get::<tes3::esp::MiscItem>(&RecordId::new(&cup.id)).is_some(), "the cup is a loose item record");
-    assert_eq!(class_of(&cup.id, "misc"), Some(RecordId::new("cup")));
+    let class = uses.table().get(&RecordId::new(PICK_UP)).expect("the pick-up").class.clone();
+    assert_eq!(class_of(&cup.id, "misc"), Some(class));
     // BG-218: no breakable class, so a drop (the put-down lets go above the floor, BG-215) never breaks it.
     assert_eq!(mw_interaction::breakable::class_of(mw_interaction::breakable::Source::Misc, &cup.id, ""), None, "the lab's cup can't break");
     let table = level.objects.iter().find(|o| o.name.as_deref() == Some("table")).expect("the table");
@@ -236,7 +241,7 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     assert!(clip_names.iter().all(Option::is_some), "the player's Sit on the lab chair plays an enter, a loop and an exit: {clip_names:?}");
     let (stand, _) = approach.in_frame(&seat);
     println!("pull-out stand spot {stand}");
-    assert!((stand.with_y(0.0) - (chair.at.with_y(0.0) + Vec3::new(0.0, 0.0, 0.85))).length() < 0.05, "the stand spot the navmesh test walks to");
+    assert!((stand.with_y(0.0) - (chair.at.with_y(0.0) + Vec3::new(0.0, 0.0, STAND_BEHIND_M))).length() < 0.05, "the stand spot the navmesh test walks to");
 }
 
 /// The NPC's walks on the level's own navmesh: its spawn to the cup's spot through the approach, from there to the
@@ -258,10 +263,10 @@ fn the_lab_npc_walks_are_on_the_level_navmesh() {
     };
     let npc = spawn(&level, level.actors.first().map(|a| a.spawn.as_str()).expect("the NPC"));
     let (approach, spot) = (spawn(&level, APPROACH), spawn(&level, SPOT));
-    // The chair's stand spot: 0.85 m behind its seat (its position is the chair test's; the seat sits over the
+    // The chair's stand spot behind its seat (its position is the chair test's; the seat sits over the
     // chair's origin within a few cm, so the spot is taken behind the chair's origin along +Z, away from the table).
     let chair = placed(&level, "chair").at.with_y(0.0);
-    let stand = chair + Vec3::new(0.0, 0.0, 0.85);
+    let stand = chair + Vec3::new(0.0, 0.0, STAND_BEHIND_M);
     for (name, from, to) in [("spawn -> approach", npc, approach), ("approach -> cup spot", approach, spot), ("cup spot -> chair's stand spot", spot, stand), ("stand spot -> approach", stand, approach)] {
         let (status, off) = path(from, to);
         println!("{name}: {status:?}, ends {off:.2} m from the goal");

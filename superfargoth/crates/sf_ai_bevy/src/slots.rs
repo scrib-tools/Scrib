@@ -68,8 +68,18 @@ pub const SLOTS_DOOR_PROBE_M: Def<f32> = def!(float "ai.slots.door_probe_m" = 3.
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.slots.seat_hips_m`: [`AiSlotSettings::seat_hips_m`].
+pub const SLOTS_SEAT_HIPS_M: Def<f32> = def!(float "ai.slots.seat_hips_m" = 0.05)
+    .range(-0.1, 0.3)
+    .unit(Unit::Meters)
+    .help("Height of a seated NPC's hip joint above the seat's top: higher if it sinks into the seat, lower if it floats")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// This module's live tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&SLOTS_REPICK_S, &SLOTS_POSE_BLEND_S, &SLOTS_DOOR_PROBE_M];
+pub const TUNABLES: &[&dyn AnyDef] = &[&SLOTS_REPICK_S, &SLOTS_POSE_BLEND_S, &SLOTS_DOOR_PROBE_M, &SLOTS_SEAT_HIPS_M];
 
 /// Live slot use settings bound from [`TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -77,6 +87,7 @@ pub struct AiSlotSettings {
     pub repick_s: f32,
     pub pose_blend_s: f32,
     pub door_probe_m: f32,
+    pub seat_hips_m: f32,
 }
 
 impl Default for AiSlotSettings {
@@ -85,6 +96,7 @@ impl Default for AiSlotSettings {
             repick_s: SLOTS_REPICK_S.default_value(),
             pose_blend_s: SLOTS_POSE_BLEND_S.default_value(),
             door_probe_m: SLOTS_DOOR_PROBE_M.default_value(),
+            seat_hips_m: SLOTS_SEAT_HIPS_M.default_value(),
         }
     }
 }
@@ -95,6 +107,7 @@ pub fn add_slot_tunables(app: &mut App) {
     let _repick = app.add_tunable(&SLOTS_REPICK_S).bind_resource(|s: &mut AiSlotSettings, v| s.repick_s = v);
     let _blend = app.add_tunable(&SLOTS_POSE_BLEND_S).bind_resource(|s: &mut AiSlotSettings, v| s.pose_blend_s = v);
     let _probe = app.add_tunable(&SLOTS_DOOR_PROBE_M).bind_resource(|s: &mut AiSlotSettings, v| s.door_probe_m = v);
+    let _hips = app.add_tunable(&SLOTS_SEAT_HIPS_M).bind_resource(|s: &mut AiSlotSettings, v| s.seat_hips_m = v);
 }
 
 #[cfg(test)]

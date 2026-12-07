@@ -258,6 +258,12 @@ pub struct UseData {
     pub layer: UseLayer,
     /// Where the user stands to start it, in the seat frame (`IN9b2`; none: where it stands).
     pub approach: Option<ApproachData>,
+    /// Share of the piece's own move (`prop_motion`) the user's feet go along with, 0..=1 (0: it stands still and
+    /// only its arms take the move). A clip authored in place for a 0.4 m pull covers a longer one this way.
+    pub step_with: f32,
+    /// Playback rate of the clip while the piece moves (its first contact to `release`); 0 or less: 1. Below 1 a
+    /// longer move keeps a walking pace.
+    pub track_rate: f32,
 }
 
 /// One skeleton family's version of a hand pose: a one-frame clip, or joint rotations.
@@ -586,6 +592,10 @@ pub struct ObjectUse {
     pub layer: UseLayer,
     /// Where the user stands to start it ([`UseData::approach`]).
     pub approach: Option<Approach>,
+    /// Share of the piece's move the user's feet go along with ([`UseData::step_with`]).
+    pub step_with: f32,
+    /// [`UseData::track_rate`], above 0.
+    pub track_rate: f32,
 }
 
 impl ObjectUse {
@@ -857,6 +867,15 @@ impl<'a> Check<'a> {
         Some(UseGrip { hand, at, palm: g.palm.frame(), pose, curl, pivot, twist: g.twist.to_radians() })
     }
 
+    /// A share (`step_with`): 0..=1, else one issue.
+    fn step_with(&mut self, share: f32) -> f32 {
+        if (0.0..=1.0).contains(&share) {
+            return share;
+        }
+        self.issue(Problem::BadValue, "step_with", format!("{share} is not a share in 0..=1 (ignored: the user stands still)"));
+        0.0
+    }
+
     /// A stand spot (`approach`): finite, else one issue.
     fn approach(&mut self, a: ApproachData) -> Option<Approach> {
         if a.at.iter().chain([&a.yaw]).all(|v| v.is_finite()) {
@@ -939,6 +958,7 @@ impl<'a> Check<'a> {
         });
         let on_leave = data.on_leave.as_deref().and_then(|t| self.use_ref("on_leave", t, ids));
         let approach = data.approach.and_then(|a| self.approach(a));
+        let step_with = self.step_with(data.step_with);
         let users = {
             let f = &data.users;
             if let Some(bad) = f.all.iter().chain(&f.any).chain(&f.none).find(|t| !vocab.tags.contains(*t)) {
@@ -973,6 +993,8 @@ impl<'a> Check<'a> {
             gates,
             layer: data.layer,
             approach,
+            step_with,
+            track_rate: if data.track_rate.is_finite() && data.track_rate > 0.0 { data.track_rate } else { 1.0 },
         })
     }
 

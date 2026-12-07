@@ -180,6 +180,8 @@ pub struct AnimDrive {
     /// A2 update every other frame gets both frames' motion and its foot locks
     /// stay planted in the world (AN-1).
     pub moved: RootDelta,
+    /// The hips' raise over the clip's, feet kept ([`UpdateInputs::body_lift`]).
+    pub body_lift: f32,
     /// Per probe (each leg, then each leg toe): ground under it, probed at last output's `probe_origins`.
     pub ground: Vec<Option<GroundSample>>,
     pub ik_targets: Vec<Option<IkTarget>>,
@@ -291,6 +293,7 @@ impl Animator {
         let inputs = UpdateInputs {
             velocity: drive.velocity,
             moved: drive.moved,
+            body_lift: drive.body_lift,
             ground: &drive.ground,
             look_target: drive.look_target,
             ik_targets: &drive.ik_targets,

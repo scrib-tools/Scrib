@@ -2,10 +2,10 @@
 //! ([`super::slot_use_tests`]: the drive's flat navmesh room, the claim table, two chairs) with physics, the held host
 //! and the base pack's object-use data. Chair A is a listed movable piece (class `chair`, a `Fixed` body); the
 //! body's graph carries the seat loop and synthetic `use.pull_out.chair` / `use.push_in.chair` clips with marks.
-//! Exact: the NPC pulls chair A 0.4 m back along the seat's -Z before it sits (one rest, its own claim kept), sits on
+//! Exact: the NPC pulls chair A back by the data's slide before it sits (one rest, its own claim kept), sits on
 //! the moved slot frame, and after the window ends pushes it back to where it stood before releasing its claim;
 //! a body without the pull clip sits on the unmoved chair (warned, never a silent jump). `IN9b2`: both uses start
-//! from the pack's stand spot behind the backrest (0.85 m behind the seat frame, read from the data), the NPC walks
+//! from the pack's stand spot behind the backrest (read from the data), the NPC walks
 //! from there to the moved chair's entrance, and a seat user is aligned onto the spot before its use starts.
 #![allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
 
@@ -28,6 +28,7 @@ use sf_controller_bevy::Mover;
 use sf_coords::WorldTransform;
 use sf_ids::{ActorKey, GameInstant};
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
+use sf_interaction_bevy::sf_interaction::object_use::PropMotion;
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
     ActiveUse, Furniture, FurnitureRested, InteractionClaims, InteractionIndex, ObjectUseData, SeatLead, USE_ALIGN_MPS, UseProblem, UseWarning,
@@ -196,10 +197,18 @@ fn feet(app: &App, e: Entity) -> Vec3 {
     app.world().get::<Mover>(e).unwrap().loco.position.to_f64().as_vec3()
 }
 
+/// How far `chair.pull_out` slides the chair (the data's `prop_motion`; the test chair's seat frame is the world's).
+fn pull(app: &App) -> Vec3 {
+    let data = app.world().resource::<ObjectUseData>();
+    match data.table().get(&RecordId::new("chair.pull_out")).expect("the pull-out").prop_motion {
+        PropMotion::Slide { axis, distance } => axis * distance,
+        ref other => panic!("the pull-out slides: {other:?}"),
+    }
+}
+
 /// Where `use_id`'s stand spot is in slot A's current frame (the data's `approach`).
 fn spot(app: &App, use_id: &str) -> (Vec3, f32) {
     let a = app.world().resource::<ObjectUseData>().table().get(&RecordId::new(use_id)).and_then(|u| u.approach).expect("an approach in the data");
-    assert_eq!(a.at, Vec3::new(0.0, 0.0, -0.85), "the pack's stand spot");
     let world = app.world().resource::<InteractionIndex>().0.get(SlotRef { placement: PlacementId(1), slot: 0 }).unwrap().world;
     a.in_frame(&world)
 }
@@ -233,11 +242,11 @@ fn an_npc_pulls_the_chair_out_sits_and_pushes_it_back() {
     assert_eq!(using(&app, npc), Some(SlotRef { placement: PlacementId(1), slot: 0 }), "chair A");
     let pulled = chair_at(&app, body);
     let moved = start.pos.delta_f32(pulled.pos);
-    assert!((moved - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "pulled 0.4 m along the seat's -Z: {moved}");
+    assert!((moved - pull(&app)).length() < 1e-3, "pulled as the data says ({}): {moved}", pull(&app));
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
     assert!(holds_claim(&app), "its own pull kept its claim");
     let seat = seat_frame(&app);
-    assert!((seat - start.pos.to_f64().as_vec3() - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "the slot followed");
+    assert!((seat - start.pos.to_f64().as_vec3() - pull(&app)).length() < 1e-3, "the slot followed");
     for _ in 0..HZ {
         app.update();
     }
@@ -310,9 +319,9 @@ fn a_seat_lead_runs_the_pull_out_on_the_host_body_and_is_done_once_the_chair_res
     }
     assert_eq!(lead_done(&app, e), Some(true), "ran, then done");
     let moved = start.pos.delta_f32(chair_at(&app, body).pos);
-    assert!((moved - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "pulled 0.4 m along the seat's -Z: {moved}");
+    assert!((moved - pull(&app)).length() < 1e-3, "pulled as the data says ({}): {moved}", pull(&app));
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "one rest");
-    assert!((seat_frame(&app) - start.pos.to_f64().as_vec3() - Vec3::new(0.0, 0.0, -0.4)).length() < 1e-3, "the slot followed");
+    assert!((seat_frame(&app) - start.pos.to_f64().as_vec3() - pull(&app)).length() < 1e-3, "the slot followed");
     assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none(), "the host's run is over");
 }
 
@@ -342,7 +351,7 @@ fn on_the_baked_clips_a_body_that_hosted_before_runs_its_next_leads_on_their_cli
         assert_eq!(no_clip(&app), Vec::<String>::new(), "lead {n} ({use_id}) ran without its clip's clock");
     }
     let moved = start.pos.delta_f32(chair_at(&app, body).pos);
-    assert!((moved - Vec3::new(0.0, 0.0, -0.4)).length() < 0.01, "out, in, out again: {moved}");
+    assert!((moved - pull(&app)).length() < 0.01, "out, in, out again: {moved}");
 }
 
 /// `IN9b2`: the host aligns the seat user onto the stand spot (feet and facing) before the use starts; a slower
@@ -394,7 +403,7 @@ fn a_seat_lead_removed_mid_use_stops_the_pull_where_it_is() {
         app.update();
     }
     let off = start.pos.delta_f32(chair_at(&app, body).pos).length();
-    assert!(off > 0.05 && off < 0.4 - 1e-3, "stopped part way: {off} m");
+    assert!(off > 0.05 && off < pull(&app).length() - 1e-3, "stopped part way: {off} m");
     assert_eq!(app.world().resource::<Rested>().0.len(), 1, "rested where it stopped");
     assert!(app.world().get::<crate::lead_in::SeatLeadRun>(e).is_none());
 }

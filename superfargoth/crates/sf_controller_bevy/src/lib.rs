@@ -178,6 +178,8 @@ pub struct Mover {
     /// character space: the feed's `moved` (what the eye sees, never the
     /// tick's lump: 0, 1 or 2 ticks land in one frame).
     drawn_moved: RootDelta,
+    /// [`Mover::carry`] moved it since the last tick.
+    carried: bool,
     /// The animator (and feed generation) the dormant feed was last written to: a dormant
     /// mover's feed is constant, so it is written once, not every frame ([`feed_animators`]).
     fed_dormant: Option<(Entity, u32)>,
@@ -214,6 +216,7 @@ impl Mover {
             curr: pose,
             drawn: None,
             drawn_moved: RootDelta::ZERO,
+            carried: false,
             fed_dormant: None,
         }
     }
@@ -232,6 +235,12 @@ impl Mover {
         self.prev = self.curr;
         self.drawn = None;
         self.drawn_moved = RootDelta::ZERO;
+    }
+
+    /// Call before the tick step, after moving [`Mover::loco`] a tick's way along a scripted path (a sit-down's root
+    /// motion): the way there is drawn from the last tick's pose, as a step's own is.
+    pub fn carry(&mut self) {
+        self.carried = true;
     }
 
     /// The root as drawn last frame (before the first frame: the current state).
@@ -341,6 +350,9 @@ pub struct AnimParamNames {
     pub turn: Option<String>,
     /// Float: horizontal speed, m/s.
     pub speed: Option<String>,
+    /// Bool: the applied intent holds a facing apart from its travel (`desired_facing`), so the graph plays its
+    /// directional steps (backward, sideways) instead of the forward gait.
+    pub strafing: Option<String>,
 }
 
 /// Stage tuning.
@@ -529,7 +541,7 @@ fn step<G: GroundProbe + Resource>(
     // the state as it is (an outside write since the last tick included).
     let t1 = Instant::now();
     for (m, _, _) in &mut items {
-        m.prev = TickPose::of(&m.loco);
+        m.prev = if std::mem::take(&mut m.carried) { m.curr } else { TickPose::of(&m.loco) };
     }
     {
         let mut inputs: Vec<MoveInput<'_>> = items
@@ -868,6 +880,7 @@ struct FedParams {
     running: Option<ParamId>,
     turn: Option<ParamId>,
     speed: Option<ParamId>,
+    strafing: Option<ParamId>,
 }
 
 /// [`AnimParamNames`] resolved once per compiled graph, not per mover and frame: a name lookup
@@ -895,6 +908,7 @@ impl FeedParamIds {
             running: id(&names.running),
             turn: id(&names.turn),
             speed: id(&names.speed),
+            strafing: id(&names.strafing),
         };
         self.graphs.push((Arc::downgrade(graph), ids));
         ids
@@ -978,6 +992,9 @@ fn feed_animators<G: GroundProbe + Resource>(
         }
         if let Some(id) = ids.speed {
             params.set_float(id, v.speed);
+        }
+        if let Some(id) = ids.strafing {
+            params.set_bool(id, !dormant && m.applied.desired_facing.is_some());
         }
         if (dormant && !grounded) || !settings.foot_probes {
             FootProbes::drop_samples(a);

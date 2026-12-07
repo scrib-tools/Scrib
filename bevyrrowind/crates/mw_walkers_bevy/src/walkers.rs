@@ -440,6 +440,7 @@ pub fn add_held(app: &mut App) {
             FixedUpdate,
             crate::npc_hold::align_uses.before(ControllerSystems::Step).run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
         )
+        .add_systems(FixedUpdate, crate::npc_hold::follow_through.after(ControllerSystems::Drive).before(ControllerSystems::Step))
         .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
         .add_systems(
             Update,
@@ -775,6 +776,15 @@ fn processing_range(
         if awake {
             commands.entity(entity).try_remove::<Dormant>();
         } else {
+            if !dormant {
+                info!(
+                    "walkers: {entity} goes dormant at {:.2} in {}: active space {}, in AI range {in_ai_range}, cells active {}",
+                    pos.to_f64(),
+                    space.0.as_str(),
+                    active.0.as_ref() == Some(&space.0),
+                    scheduler.covers(&space.0, pos, PROCESS_MARGIN, Level::Active),
+                );
+            }
             commands.entity(entity).try_insert(Dormant);
         }
         if let Some(mut lod) = mover.animator.and_then(|a| lods.get_mut(a).ok()) {
@@ -1080,10 +1090,11 @@ fn drive(
 /// executor's facing.
 #[allow(clippy::type_complexity)]
 fn apply_held_intent(
-    mut walkers: Query<(&Walker, &mut MoveIntent), (Without<Dormant>, Without<Held>)>,
+    mut walkers: Query<(&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>), (Without<Dormant>, Without<Held>)>,
 ) {
-    for (walker, mut intent) in &mut walkers {
-        if let Some(fb) = walker.held_intent {
+    for (walker, mut intent, slot) in &mut walkers {
+        // A slot use walking round its furniture ([`crate::slot_use`]) has no corridor goal either.
+        if let Some(fb) = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or(walker.held_intent) {
             intent.0 = fb;
         }
     }
@@ -1170,6 +1181,8 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
         turn: Some(gp::TURN.into()),
         // The humanoid gait set's walk / jog lanes (creature graphs have no such param).
         speed: Some(gp::SPEED.into()),
+        // A body that holds a facing while it moves (a chair pulled out) steps backward or sideways, as the player's.
+        strafing: Some(gp::STRAFING.into()),
     };
     // The mover probes physics when it runs (P5), else the `StaticWorld`.
     // NPC sight (MA14) probes the same ground.

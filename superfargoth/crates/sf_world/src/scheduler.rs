@@ -645,18 +645,33 @@ impl Scheduler {
     /// processing-range test (streaming.md "Processing range"). An actor
     /// simulates only where this holds for [`Level::Active`], so it never
     /// moves without the colliders R0 activation builds around it. Cells
-    /// with no content (not in the directory) count as unloaded.
+    /// with no content (not in the directory) count as unloaded, except
+    /// above and below: of the cells within `margin` of `pos` in height, one
+    /// must have content and all that have are tested. A floor can lie on a
+    /// cell's bottom face, and feet a rounding error under it are not in an
+    /// unloaded place.
     pub fn covers(&self, ws: &WorldspaceId, pos: WorldPos, margin: f32, level: Level) -> bool {
         let Some(dir) = self.directory(ws) else { return false };
         let m = margin.max(0.0);
         let mut seen = [IVec3::MAX; 4];
         for (i, (dx, dz)) in [(-m, -m), (m, -m), (-m, m), (m, m)].into_iter().enumerate() {
-            let cell = dir.partition.cell_of(pos.offset(Vec3::new(dx, 0.0, dz)));
-            if seen[..i].contains(&cell) {
+            let at = |dy: f32| dir.partition.cell_of(pos.offset(Vec3::new(dx, dy, dz)));
+            let low = at(-m);
+            if seen[..i].contains(&low) {
                 continue;
             }
-            seen[i] = cell;
-            if self.level(ws, cell) < level {
+            seen[i] = low;
+            let mut content = false;
+            for y in low.y..=at(m).y {
+                let cell = IVec3::new(low.x, y, low.z);
+                if dir.find(cell).is_some() {
+                    content = true;
+                    if self.level(ws, cell) < level {
+                        return false;
+                    }
+                }
+            }
+            if !content {
                 return false;
             }
         }

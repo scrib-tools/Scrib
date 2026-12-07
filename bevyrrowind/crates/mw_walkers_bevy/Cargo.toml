@@ -38,6 +38,8 @@ sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # `sight` (LW4b2): the `crime.stealth.*` tunables as the sight rules (`CrimeStealthPlugin`).
 sf_crime_bevy.workspace = true
+# `slot_use`: a seat clip's baked root motion bent onto the seat (`WarpPlan`).
+sf_anim.workspace = true
 sf_anim_bevy.workspace = true
 # `slot_use` (AI14d): the seat pose on the humanoid graph's full-body montage slot.
 sf_anim_graph.workspace = true
@@ -92,7 +94,6 @@ mw_records.workspace = true
 mw_vfs.workspace = true
 sf_vfs.workspace = true
 # The knockdown routing test: an animator on the fixture biped (a compiled one-clip graph).
-sf_anim.workspace = true
 sf_anim_graph = { workspace = true, features = ["bake"] }
 # AI11e: the schedule tests resolve a window against a calendar.
 sf_calendar.workspace = true
