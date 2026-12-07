@@ -222,6 +222,130 @@ fn a_slide_too_long_to_hide_is_rejected() {
     assert_eq!(stats.rejection(&FootLock::default().unlimited()), None);
 }
 
+/// The body of a travelling loop, m/s along +Z.
+const PACE: f32 = 1.2;
+
+fn walking_root(t: f32) -> (Vec3, f32) {
+    (Vec3::new(0.0, 0.0, PACE * t), 0.0)
+}
+
+/// One stride (1 s) of a walk at [`PACE`]: stance for 0.6 s around mid-stance at 0 m, drifting `drift` m/s over the
+/// ground, then a swing forward whose last third (0.13 s) crosses the plant band 1.5 cm over the floor.
+fn walking_foot(side: usize, t: f32, drift: f32) -> Vec3 {
+    // tunables: const (test fixture)
+    const STANCE: f32 = 0.6;
+    const LOW: f32 = 0.27;
+    let phase = t + if side == 0 { 0.0 } else { 0.5 };
+    let (lap, u) = (phase.floor(), phase.rem_euclid(1.0));
+    let start = PACE * (lap - if side == 0 { 0.0 } else { 0.5 }) + 0.5 * STANCE * PACE;
+    let (y, z) = if u < STANCE {
+        (0.0, drift * (u - 0.5 * STANCE))
+    } else {
+        let s = u - STANCE;
+        let k = s / (1.0 - STANCE);
+        let lift = if s < LOW { (std::f32::consts::PI * s / LOW).sin() * 0.12 } else { 0.0 };
+        (lift.max(0.015 * (1.0 - k)), 0.5 * drift * STANCE + (PACE - drift * STANCE) * k)
+    };
+    Vec3::new(SIDES[side].1, ANKLE + y, start + z)
+}
+
+#[test]
+fn a_low_and_fast_foot_is_a_swing() {
+    // Straight steps, feet still in stance: only the swing's low end could be corrected.
+    let walk = || clip(1.0, true, walking_root, |side, t| walking_foot(side, t, 0.0));
+    let by_height = FootLock { swing_speed: f32::INFINITY, smooth_s: 0.0, ..FootLock::default() };
+    let mut c = walk();
+    let stats = lock(&mut c, &by_height);
+    assert!(stats.rejection(&by_height).is_some(), "height alone locks the low swing: {stats}");
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    let mut c = walk();
+    let stats = lock(&mut c, &rule);
+    assert_eq!(stats.rejection(&rule), None, "{stats}");
+    assert_eq!(stats.runs, 2, "one stance per foot: {stats}");
+    // 0.6 s at 30 Hz, the frames at touchdown and lift-off already moving.
+    assert!((32..=38).contains(&stats.frames_locked), "{stats}");
+    assert!(stats.max_correction_m < 0.01, "{stats}");
+}
+
+#[test]
+fn a_low_and_slow_foot_is_planted_under_a_travelling_body() {
+    // The stance skates at 10 cm/s (6 cm): held still, as a standing clip's foot is.
+    let mut c = clip(1.0, true, walking_root, |side, t| walking_foot(side, t, 0.1));
+    let before = feet_of(&c);
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    let stats = lock(&mut c, &rule);
+    assert_eq!(stats.rejection(&rule), None, "{stats}");
+    let after = feet_of(&c);
+    let stance = frames_in(0.0, 0.6, 0.07, c.frame_count);
+    assert!(spread(&before, 0, &stance) > 0.03, "the fixture skates");
+    let d = spread(&after, 0, &stance);
+    assert!(d < 1e-3, "left foot moved {d} m in its stance ({stats})");
+}
+
+#[test]
+fn the_body_sinks_to_reach_a_locked_foot() {
+    // Long strides at 1.8 m/s under hips 0.85 m up: the stance ends 54 cm ahead of and behind the hips, out of reach.
+    const FAST: f32 = 1.8;
+    let walk = || {
+        clip(1.0, true, |t| (Vec3::new(0.0, 0.0, FAST * t), 0.0), |side, t| {
+            let mut p = walking_foot(side, t, 0.0);
+            p.z = (p.z - PACE * t) * (FAST / PACE) + FAST * t;
+            p
+        })
+    };
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    let stats = lock(&mut walk(), &rule);
+    assert!(stats.rejection(&rule).is_some_and(|w| w.contains("reach")), "{stats}");
+    let sinking = FootLock { max_drop_m: 0.15, ..rule };
+    let mut c = walk();
+    let stats = lock(&mut c, &sinking);
+    assert_eq!(stats.rejection(&sinking), None, "{stats}");
+    assert!(stats.max_drop_m > 0.005 && stats.max_drop_m <= 0.15, "{stats}");
+    let (after, stance) = (feet_of(&c), frames_in(0.0, 0.6, 0.07, c.frame_count));
+    let d = spread(&after, 0, &stance);
+    assert!(d < 2e-3, "left foot moved {d} m in its stance ({stats})");
+    let j = biped().len();
+    assert_eq!(c.frames[..j], c.frames[(c.frame_count - 1) * j..], "the loop stays closed");
+}
+
+#[test]
+fn a_loop_that_travels_without_planting_is_rejected() {
+    // Both feet float 20 cm up but for one frame: nothing to slide, and no stride either.
+    let mut c = clip(1.0, true, walking_root, |side, t| Vec3::new(SIDES[side].1, ANKLE + if t < 0.02 { 0.0 } else { 0.2 }, PACE * t));
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    let stats = lock(&mut c, &rule);
+    assert_eq!(stats.unplanted, 2, "{stats}");
+    assert!(stats.rejection(&rule).is_some_and(|w| w.contains("never plant")), "{stats}");
+}
+
+#[test]
+fn speed_never_excuses_a_slide() {
+    let rule = FootLock { smooth_s: 0.0, ..FootLock::default() };
+    let still = Vec3::new(-0.1, ANKLE, 0.0);
+    // A foot dragged 40 cm at 0.8 m/s between two stances, never leaving the floor.
+    let mut c = clip(2.0, true, still_root, move |side, t| {
+        let drag = 0.8 * (t.min(2.0 - t) - 0.4).clamp(0.0, 0.5);
+        if side == 0 { Vec3::new(0.1, ANKLE, drag - 0.2) } else { still }
+    });
+    let stats = lock(&mut c, &rule);
+    assert!(stats.rejection(&rule).is_some(), "dragged: {stats}");
+    // A foot that lands from a step and slides on 18 cm at 0.5 m/s before it stops (the furniture exits' feet).
+    let mut c = clip(2.0, false, still_root, move |side, t| {
+        let lift = if (0.3..0.7).contains(&t) { (std::f32::consts::PI * (t - 0.3) / 0.4).sin() * 0.15 } else { 0.0 };
+        let z = 0.2 * ((t - 0.3) / 0.4).clamp(0.0, 1.0) + 0.5 * (t - 0.7).clamp(0.0, 0.36);
+        if side == 0 { Vec3::new(0.1, ANKLE + lift, z - 0.2) } else { still }
+    });
+    let before = lock(&mut c.clone(), &FootLock { swing_speed: f32::INFINITY, ..rule.clone() });
+    assert!(before.rejection(&rule).is_some(), "by height: {before}");
+    let stats = lock(&mut c, &rule);
+    assert_eq!(stats, before, "the speed test frees nothing of a landing slide");
+    // A stance carried along at 60 % of the body's speed: over the slow limit on every frame, but a swing would
+    // overtake the body.
+    let mut c = clip(1.0, true, walking_root, |side, t| walking_foot(side, t, 0.6 * PACE));
+    let stats = lock(&mut c, &rule);
+    assert!(stats.rejection(&rule).is_some(), "carried: {stats}");
+}
+
 #[test]
 fn a_loop_locks_through_its_seam() {
     // Left foot planted from 1.4 s through the seam to 0.6 s (of 2 s), skating; lifted between.

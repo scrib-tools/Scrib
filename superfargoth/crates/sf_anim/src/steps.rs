@@ -494,7 +494,8 @@ impl Step for AnimRetargetStep {
         //    feet off the floor ride the lift (BG-179); no leg pin for clips cooked without contacts.
         // 9: the fit measures the pelvis height on that top joint too (the hips, not a biped's `Spine`).
         // 10: target-rig rule `ClipRules::foot_lock` (`foot_lock.rs`; keyed when set): a rejected clip fails.
-        10
+        // 11: the foot lock's contacts are low and slow (BG-200: a travelling clip's swing foot is free).
+        11
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         let (target, anim, source) = Self::parse(subject)?;

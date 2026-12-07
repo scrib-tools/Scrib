@@ -316,6 +316,11 @@ pub struct FrameClip {
 }
 
 impl FrameClip {
+    /// Whether the clip loops over its whole length (its last frame repeats the first).
+    pub(crate) fn loops_whole(&self) -> bool {
+        self.loop_range.is_some_and(|(a, b)| a.abs() <= 1e-4 && (b - self.duration).abs() <= 1e-3)
+    }
+
     /// Decodes a cooked clip back into frames (for retargeting).
     pub fn from_clip(clip: &Clip) -> Self {
         let j = clip.joint_count();

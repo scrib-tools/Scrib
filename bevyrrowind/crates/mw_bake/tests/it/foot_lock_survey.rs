@@ -8,7 +8,10 @@
 //! the clip), runs, frames locked, the largest correction, IK residual, end gap, and the verdict. Run with
 //! `cargo test -p mw_bake --test it foot_lock_survey:: -- --ignored --nocapture`; skips without a Morrowind install
 //! or the generated takes. With `FOOT_LOCK_SURVEY_DIR=<folder under generated/>` it surveys every `.bvh` there instead
-//! (a fresh batch before its slot rows exist: the pick step; a name with `.loop.` or `.hold.` cooks as a whole loop).
+//! (a fresh batch before its slot rows exist: the pick step; a name with `.loop.` or `.hold.` cooks as a whole loop;
+//! several folders with commas; `FOOT_LOCK_SURVEY_DROP=<m>` lets the body sink that far for reach, as a start or stop
+//! needs). `verdict` is the shipped rule's; `height only` is the same take with the speed test
+//! off, the rule before BG-200, and `same` says whether both cook the same clip, bit for bit.
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::too_many_lines)]
 
 use glam::{Affine3A, Quat, Vec2, Vec3};
@@ -26,6 +29,10 @@ use sf_vfs::{Vfs, VfsPath};
 /// A foot joint this close to its lowest height in the clip counts as planted (meters).
 // tunables: const (test fixture)
 const LOW_M: f32 = 0.03;
+
+/// More skate while low than the height-only rule leaves, cm, that counts as a regression.
+// tunables: const (test fixture)
+const WORSE_CM: f32 = 0.5;
 
 fn target() -> Option<HumanoidTarget> {
     let Ok((install, _)) = MorrowindInstall::detect(None) else {
@@ -119,13 +126,19 @@ fn measure_foot_lock() {
     let ids = ["Bip01 L Foot", "Bip01 R Foot"].map(|n| target.skeleton.find(n).expect("foot"));
     let mut manifest = SourcesManifest::builtin().clone();
     if let Ok(dir) = std::env::var("FOOT_LOCK_SURVEY_DIR") {
-        manifest.slots = batch_slots(&generated, &dir);
+        manifest.slots = dir.split(',').flat_map(|d| batch_slots(&generated, d)).collect();
+        if let Some(drop) = std::env::var("FOOT_LOCK_SURVEY_DROP").ok().and_then(|v| v.parse().ok()) {
+            let source = manifest.sources.get_mut("generated").expect("source");
+            source.foot_lock.as_mut().expect("foot lock").max_drop_m = drop;
+        }
     }
     println!(
-        "{:<34} | {:>5} | {:>13} | {:>13} | {:>4} | {:>6} | {:>7} | {:>6} | {:>6} | verdict",
+        "{:<34} | {:>5} | {:>13} | {:>13} | {:>4} | {:>6} | {:>7} | {:>6} | {:>6} | height only: corr, after L/R | same | verdict",
         "slot", "sec", "skate L/R cm", "after L/R cm", "runs", "locked", "corr cm", "IK cm", "gap cm"
     );
     let (mut pass, mut reject, mut failed, mut missing) = (0u32, 0u32, 0u32, 0u32);
+    let (mut freed, mut lost, mut old_pass, mut worse) = (0u32, 0u32, 0u32, 0u32);
+    let mut changed = Vec::new();
     for (name, slot) in &manifest.slots {
         for candidate in &slot.candidates {
             let rules = manifest.candidate_rules(slot, candidate);
@@ -159,9 +172,24 @@ fn measure_foot_lock() {
             let (b, a) = (skate(&feet(&target.skeleton, &before, ids)), skate(&feet(&target.skeleton, &after, ids)));
             let verdict = stats.rejection(&rule);
             if verdict.is_some() { reject += 1 } else { pass += 1 }
+            let by_height = sf_anim::FootLock { swing_speed: f32::INFINITY, ..rule.unlimited() };
+            let old = sf_anim::ClipRules { foot_lock: Some(by_height), ..rules.clone() };
+            let old = cook_library_clip_report(&candidate.source, &path, Some(&candidate.clip), &old, &target).ok().and_then(|(c, r)| Some((c, r.foot_lock?.ok()?)));
+            let Some((old_clip, old)) = old else { panic!("{name}: cooked by height and speed but not by height") };
+            let old_ok = old.rejection(&rule).is_none();
+            old_pass += u32::from(old_ok);
+            freed += u32::from(verdict.is_none() && !old_ok);
+            lost += u32::from(verdict.is_some() && old_ok);
+            // Feet the old rule held that this one lets slide, in a clip it accepted.
+            let o = skate(&feet(&target.skeleton, &old_clip, ids));
+            worse += u32::from(old_ok && (a[0] - o[0]).max(a[1] - o[1]) > WORSE_CM);
+            let same = old_clip.to_bytes() == after.to_bytes();
+            if old_ok && !same {
+                changed.push(name.clone());
+            }
             let label = if candidate.mirror.is_some() { format!("{name} (mirror)") } else { name.clone() };
             println!(
-                "{label:<34} | {:>5.2} | {:>6.1}/{:<6.1} | {:>6.1}/{:<6.1} | {:>4} | {:>6} | {:>7.1} | {:>6.2} | {:>6.1} | {}",
+                "{label:<34} | {:>5.2} | {:>6.1}/{:<6.1} | {:>6.1}/{:<6.1} | {:>4} | {:>6} | {:>7.1} | {:>6.2} | {:>6.1} | {:<4} {:>5.1} {:>5.1}/{:<5.1} | {:<4} | {}",
                 after.duration,
                 b[0],
                 b[1],
@@ -172,9 +200,16 @@ fn measure_foot_lock() {
                 stats.max_correction_m * 100.0,
                 stats.max_residual_m * 100.0,
                 stats.max_end_gap_m * 100.0,
+                if old_ok { "pass" } else { "rej" },
+                old.max_correction_m * 100.0,
+                o[0],
+                o[1],
+                if same { "same" } else { "diff" },
                 verdict.unwrap_or_else(|| "pass".to_owned())
             );
         }
     }
     println!("foot lock: {pass} pass, {reject} rejected, {failed} failed, {missing} files missing");
+    println!("height only: {old_pass} pass; the speed test frees {freed} and rejects {lost} that passed; of the {old_pass}, {worse} skate more while low (> {WORSE_CM} cm)");
+    println!("accepted by height and cooked differently now: {} {changed:?}", changed.len());
 }
