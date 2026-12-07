@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A world that looks alive: how NPCs decide and how they act</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --ink: #1d1c1a; --soft: #5d5a54; --line: #dedad2; --card: #f2efe8;
+    --accent: #8a4b12; --good: #2f6b3a; --mid: #8a6a12; --bad: #9a3324;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a; --ink: #e9e6df; --soft: #a5a199; --line: #34343a; --card: #202025;
+      --accent: #e0a060; --good: #7fc18b; --mid: #d8b860; --bad: #e58a7a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.6 Georgia, "Iowan Old Style", "Times New Roman", serif; }
+  main { max-width: 49rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+  h1 { font-size: 2.1rem; line-height: 1.15; margin: 0 0 .4rem; letter-spacing: -.01em; }
+  h2 { font-size: 1.35rem; margin: 3rem 0 .6rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 1.8rem 0 .3rem; }
+  p { margin: .6rem 0; }
+  .lede { color: var(--soft); font-size: 1.05rem; margin-bottom: 1.6rem; }
+  .meta { color: var(--soft); font: 13px/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+  ul, ol { padding-left: 1.3rem; margin: .5rem 0; }
+  li { margin: .3rem 0; }
+  a { color: var(--accent); }
+  sup a { text-decoration: none; font: 12px system-ui, sans-serif; }
+  .box { background: var(--card); border-left: 3px solid var(--accent); padding: .9rem 1.1rem; margin: 1.1rem 0; border-radius: 0 6px 6px 0; }
+  .box p:first-child { margin-top: 0; } .box p:last-child { margin-bottom: 0; }
+  .wrap { overflow-x: auto; margin: 1rem 0; }
+  table { border-collapse: collapse; width: 100%; font: 14.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  th, td { text-align: left; vertical-align: top; padding: .5rem .65rem; border-bottom: 1px solid var(--line); }
+  th { color: var(--soft); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; }
+  td:first-child { white-space: nowrap; }
+  table.scene td:first-child { white-space: normal; width: 46%; }
+  .good { color: var(--good); font-weight: 600; } .mid { color: var(--mid); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+  .small { color: var(--soft); font-size: .9rem; }
+  ol.src { font: 13.5px/1.5 system-ui, sans-serif; color: var(--soft); }
+  ol.src li { margin: .2rem 0; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+
+<p class="meta">Design review, 7 December 2026</p>
+<h1>A world that looks alive: how NPCs decide, and how they act</h1>
+<p class="lede">How the chained animations join the AI, what to fix in the AI, and a way forward that grows breadth first.
+The inn is one example among five. Nothing here was built; every outside claim links to a source read today.</p>
+
+<h2>The short answer</h2>
+<ol>
+  <li><strong>The AI decides why, where and until. One "performer" per character does the acting.</strong> A reason (a
+  work shift, a meal time, a meeting, a storm, a quest) is written by a person and belongs to a time and a place. The
+  performer turns it into visible moves. Nothing below the reason decides what comes next.</li>
+  <li><strong>An action is finished when the world says so</strong>: the plate is empty, the dough is worked, the friend
+  has gone, or the reason itself ends. Never when a film runs out.</li>
+  <li><strong>Two things at once work when the body has room for both.</strong> Each action says what it needs (a pose,
+  a hand, the mouth, the eyes, a partner nearby). Those that fit run together and take turns on what they share. No
+  animation is made per combination.</li>
+  <li><strong>Nothing an NPC does in view can change the world without the matching moment of an animation.</strong> If
+  a character has no animation for an action, the AI is never offered that action.</li>
+  <li><strong>What makes a world feel alive is mostly content and reactions, on top of simple decisions.</strong> So the
+  plan builds the repertoire and the way to add to it first, and keeps the deciding part small.</li>
+</ol>
+
+<h2>What makes a world read as alive, and where we stand</h2>
+<div class="wrap"><table>
+<tr><th>Ingredient</th><th>What the evidence says</th><th>Comes from</th><th>Us today</th></tr>
+<tr><td>Many different<br>things to see</td>
+  <td>Rockstar states about 600,000 animations for GTA VI, against 300,000 for Red Dead Redemption 2 and 55,000 for
+  GTA V, and a team only for NPCs.<sup><a href="#s9">9</a></sup> Followed for a day, RDR2 townspeople farm, build, chop
+  wood, drink from a flask, end at the saloon or play harmonica by a fire.<sup><a href="#s6">6</a></sup></td>
+  <td>content, and how fast content is made</td>
+  <td><span class="bad">Weak.</span> 117 animation slots outside Morrowind's own: 57 for sitting, 22 small gestures, 12 for
+  handling objects, none for work. The 22 gestures are in the game's files and no NPC ever plays them.</td></tr>
+<tr><td>The right act,<br>place and hour</td>
+  <td>Days are written, and places own what happens in them. Kingdom Come: a character asks the town to "relax", the town
+  sends it to the pub, the pub gives it a drink.<sup><a href="#s3">3</a></sup> KCD2: breakfast with others, work, some
+  shopping, the evening.<sup><a href="#s5">5</a></sup> RDR2 days are reported as fully scripted.<sup><a href="#s6">6</a></sup></td>
+  <td>light decisions over written data</td>
+  <td><span class="mid">Frame built, content thin.</span> Schedules, off-screen life, seats and claims exist. The whole
+  written day of a townsperson is: stay near your post, then go to bed.</td></tr>
+<tr><td>Reactions</td>
+  <td>RDR2's talk-to-anyone system "exists for the entire world".<sup><a href="#s7">7</a></sup> GTA VI: people notice
+  you standing too close, a crime needs a witness.<sup><a href="#s10">10</a></sup> The known criticism of RDR2 is that
+  people "exist for the player's benefit"; the cure named is "a sense that things happen irrespective of
+  me".<sup><a href="#s8">8</a></sup></td>
+  <td>reaction rules, and scenes between NPCs</td>
+  <td><span class="good">Our best part toward the player</span> (noticing, suspicion, witnesses, temperament, spoken
+  remarks). <span class="bad">Almost nothing between NPCs</span>: two-way lines exist as text, no body acts them.</td></tr>
+<tr><td>Continuity<br>and scale</td>
+  <td>KCD2: "happening continuously in the entire world, whether you are there to see it or
+  not",<sup><a href="#s5">5</a></sup> with the falling-off of detail hidden from the people who write
+  behaviours.<sup><a href="#s4">4</a></sup> Assassin's Creed Unity showed 10,000 people with only 40 fully thinking and 120
+  fully detailed at once.<sup><a href="#s14">14</a></sup></td>
+  <td>detail that falls off with distance</td>
+  <td><span class="good">Strong.</span> Life goes on off screen and people reappear only where you are not looking. Gap:
+  an action in progress is thrown away when a character leaves and re-enters range.</td></tr>
+</table></div>
+
+<div class="box">
+<p><strong>What is actually known about GTA VI.</strong> I could open press reports of two Rockstar interviews and
+Rockstar's own page. Stated by Rockstar people, as reported: the animation counts; a Los Angeles team of writers,
+directors and producers for NPCs ("We art-directed each individual one of them"); the RDR2 interaction system returns,
+evolved; animations are fitted on the fly to different heights and builds; a crime is reported only if someone sees
+it.<sup><a href="#s9">9</a>,<a href="#s10">10</a></sup> <strong>Not stated anywhere I could open:</strong> how their
+NPCs decide, whether they have schedules or needs. So "GTA VI level" is evidenced as volume, art direction and
+reactions, not as a cleverer brain. Leaks and patent write-ups were not used.</p>
+</div>
+
+<p><strong>What we can honestly reach.</strong> Not the volume: 600,000 against our hundred or so is out of reach by three
+to four orders of magnitude. Reachable in full: the right act at the right place, reactions, continuity. Reachable in
+part: variety, by combining a few hundred moves instead of counting thousands. The target is a town with the structure of
+life of KCD2 or RDR2, not Rockstar's density of one-off moments.</p>
+
+<p><strong>The cheapest large gains, in order:</strong> play the 22 gestures we already have, by context; eyes and heads
+that follow what happens (no animation needed); ten kinds of work at the posts where people already stand; NPCs talking
+to each other with the two talk animations and the line system that exist; people already in the middle of something
+when you arrive; a reaction that travels through a crowd, with the flinch and startle we already have.</p>
+
+<h2>Hunger and needs</h2>
+<p>What is documented about Oblivion: characters were "given general goals", such as "Eat in this location at 2pm", and
+"left to determine how to achieve them".<sup><a href="#s2">2</a></sup> In testing, a quest's drug dealer was found
+dead because addicts "were killing the merchant to get it". The designer: "the AI is so goddamned smart and determined
+it screws up our quests", so the team had "to consciously tone down the types of behavior they carry
+out".<sup><a href="#s1">1</a></sup></p>
+<p>Four things went wrong, and only the first is about eating:</p>
+<ul>
+  <li><strong>Open means.</strong> A goal with any way allowed finds theft and murder.</li>
+  <li><strong>A meter is a reason nobody wrote.</strong> It fires on its own clock, anywhere, for anyone, quest
+  characters included.</li>
+  <li><strong>Permanent results on written characters.</strong> The merchant stays dead.</li>
+  <li><strong>Nothing to read.</strong> You never see the meter or the reason, only the odd result, sometimes without
+  even an animation.</li>
+</ul>
+<p>The modern references do the opposite: the reason is written and tied to a time and place, and events bend it. In
+KCD2, after violence nearby people "stay home instead of going for a beer".<sup><a href="#s5">5</a></sup> And a
+planner built to find the best way is the wrong tool for townspeople: "the 'game' the AI is playing is not the same as
+what the players are playing".<sup><a href="#s13">13</a></sup></p>
+<div class="box"><p><strong>Recommendation: no hunger, no need meters, in any form that can create a goal.</strong>
+People eat because supper is in their day. How long they eat is decided by the plate. The only thing kept from "needs"
+is optional and later: remembering what someone did yesterday, used to vary the choice among options a writer already
+allowed. It can never add an option, raise urgency, or fail. If an option is impossible, the character does another one
+it was offered, or nothing. It never climbs to stealing.</p></div>
+
+<h2>How deciding and acting fit together</h2>
+<div class="wrap"><table>
+<tr><th>Question</th><th>Who answers</th><th>Example</th></tr>
+<tr><td>Why, where, until?</td><td>The written day, a meeting, an event, a quest</td><td>"Evening out, a tavern in town, until 21:30"</td></tr>
+<tr><td>Which way?</td><td>A short list of options, tried in order</td><td>A table; else the bar; else home</td></tr>
+<tr><td>What can be done here?</td><td>The place itself</td><td>The inn offers: sit, drink, eat, chat, wipe the counter</td></tr>
+<tr><td>How, visibly?</td><td>The performer</td><td>Pull the chair, sit, take the cup, sip, look around, sip</td></tr>
+</table></div>
+<ul>
+  <li><strong>The pose belongs to the reason, not to the action.</strong> A character sits for the evening; eating,
+  drinking and talking come and go without it standing up. (The current chain data ties the seat to one action; that
+  changes.)</li>
+  <li><strong>Actions are a set of moves chosen one at a time</strong>, with weights and pauses, until their goal is
+  reached. Two drinkers never play the same film.</li>
+  <li><strong>The state is in the objects.</strong> A half-drunk tankard stays half drunk. So resuming costs nothing:
+  after any interruption the character looks at the world and carries on.</li>
+  <li><strong>Before choosing, the AI asks three things:</strong> can this body play every move, is there a free place
+  for it (reserved at once, like a booked table), is there a path. A "no" is an ordinary answer and leads to the next
+  option.</li>
+  <li><strong>Three strengths of interruption.</strong> A glance, a greeting or you talking to them only <em>borrows</em>
+  eyes and mouth: the hand finishes its move, the character stays seated, then carries on. A higher reason
+  <em>displaces</em> them politely: put things back, stand, push the chair in. A fight or danger <em>aborts</em>: the cup
+  drops, the chair stays out.</li>
+  <li><strong>Several people: a scene with roles.</strong> A chat, a hand-over, a sale, a ring of onlookers. The place
+  proposes it to people who are present and free enough; characters do not negotiate with each other. If one leaves, the
+  scene ends and the others go back to what they were doing. This is how Kingdom Come does
+  it.<sup><a href="#s3">3</a></sup></li>
+  <li><strong>Doing two things at once</strong> follows the published method of The Sims 4: actions state what they need
+  (posture, hands, position, sight) and two can run together when those needs are compatible; it is turn-taking, not
+  true simultaneity.<sup><a href="#s11">11</a></sup></li>
+</ul>
+
+<h2>"Never un-animated", as a rule the engine enforces</h2>
+<ul>
+  <li>Every change an NPC makes to the world goes through one gate that asks for its cause. In view, the only accepted
+  cause is "this moment of this animation, playing now". Anything else is refused and counted on screen in development
+  builds; the count must read zero.</li>
+  <li>No animation for this body, no offer: the action disappears, not just its animation.</li>
+  <li>Far away in view (beyond roughly 60 m, to be tuned) the character holds the right pose and the result lands at the
+  time the animation would have shown it. Out of view the same result lands at the same time.</li>
+  <li>Entering view mid-action, a character appears already in its pose with its objects in the right state, placed at
+  a moment you cannot see. Cyberpunk places its people on their spots when an area loads.<sup><a href="#s15">15</a></sup></li>
+</ul>
+<p><strong>What happens without an animation today</strong> (each found in the code):</p>
+<ul>
+  <li>The lamplighter stands under a lamp and it lights or goes out by itself.</li>
+  <li>A walker stops at a door and the door opens by itself.</li>
+  <li>An object passes from one NPC to another in a single frame.</li>
+  <li>When the animation is missing or the reach fails, an object is picked up, put down or put back instantly.</li>
+  <li>With no sit-down animation, a character blends onto the seat in a quarter of a second (the procedural sit you
+  allowed as a fallback; listed so it stays a choice).</li>
+  <li>At dusk a torch appears in every NPC's hand.</li>
+  <li>Shop doors become locked when the keeper's hours end; nobody locks them.</li>
+</ul>
+
+<h2>Five scenes, chosen to strain the design differently</h2>
+
+<h3>1. A smith's morning (alone, a goal, interrupted, continued off screen)</h3>
+<div class="wrap"><table class="scene">
+<tr><th>What you see</th><th>What the AI decides</th></tr>
+<tr><td>A smith at the anvil: hammers, turns the piece, wipes his brow, hammers again. Never the same rhythm twice.</td>
+  <td>Work hours, at his post. The forge offers "shape a piece"; moves are drawn one at a time until the piece is worked.</td></tr>
+<tr><td>You speak to him. He finishes the blow, rests the hammer on the anvil, turns his head, then his body.</td>
+  <td>Your talk borrows eyes and mouth. The hand reaches its safe moment first; nothing is cancelled.</td></tr>
+<tr><td>You leave. He picks the hammer up and goes on with the same piece.</td>
+  <td>The piece remembers how far it is. Nothing was stored in his head.</td></tr>
+<tr><td>You come back an hour later: finished pieces on the rack, a new one on the anvil.</td>
+  <td>Off screen the same work advanced by the clock, at the pace the animations would have taken.</td></tr>
+</table></div>
+
+<h3>2. Two acquaintances in the market (a scene nobody scheduled)</h3>
+<div class="wrap"><table class="scene">
+<tr><td>A woman with a basket stops beside a man looking at a stall. They turn to each other and talk; she gestures with
+her free hand only.</td>
+  <td>The market sees two people who know each other, both free to talk, and proposes a chat. Both accept because their
+  errands allow it. The basket keeps one hand, so gestures use the other.</td></tr>
+<tr><td>She glances at the sun, says a last word and walks on. He goes back to the stall.</td>
+  <td>Her errand's time is running out, so she leaves. The scene ends for both; he returns to browsing.</td></tr>
+</table></div>
+
+<h3>3. Crates fall over (a reaction that travels)</h3>
+<div class="wrap"><table class="scene">
+<tr><td>A crash. The two nearest people flinch. A moment later heads turn farther out, in a wave.</td>
+  <td>The noise reaches each person at its own distance. Near: a startle that interrupts their hands at a safe moment.
+  Farther: only the eyes.</td></tr>
+<tr><td>Three walk over and stand in a loose half ring. A nervous one leaves. The stall's owner comes, complains, starts
+restacking.</td>
+  <td>The place opens an "onlookers" scene around the spot; temperament decides who joins, who leaves; the owner's
+  reason (his property) ranks above his selling.</td></tr>
+<tr><td>Across the square people only look, then carry on. Later two of them talk about it.</td>
+  <td>Far characters keep their pose and turn their heads. The event becomes something people know and may chat about.</td></tr>
+</table></div>
+
+<h3>4. A delivery you only walk past (between NPCs, nothing to do with you)</h3>
+<div class="wrap"><table class="scene">
+<tr><td>A porter carries a sack down the street to a trader. The trader holds out his arms; the sack changes hands as
+both move. The trader sets it on a shelf; the porter stretches his back and leaves.</td>
+  <td>A chain across places: fetch, carry, hand over. The hand-over is a two-person scene whose animations are locked to
+  each other, so the sack moves at the moment the hands meet.</td></tr>
+</table></div>
+
+<h3>5. An evening at the inn (a meeting, two things at once, things going wrong)</h3>
+<div class="wrap"><table class="scene">
+<tr><td>19:10. A man comes in, looks around, pulls out a chair at a table for two and sits. He takes a plate and a
+tankard from the counter first.</td>
+  <td>Reason: supper, and a meeting with a friend at 19:30. He reserves two seats, one for the friend.</td></tr>
+<tr><td>He eats alone: a bite, a look at the door, a sip.</td>
+  <td>Eating runs until the plate is empty. Waiting adds glances at the door. He does not wait to start.</td></tr>
+<tr><td>19:50. The friend arrives late, sits. They talk. One chews while the other speaks; the speaker takes his bite
+when his sentence ends.</td>
+  <td>Eating and talking share the mouth and take turns. Eyes go to whoever speaks.</td></tr>
+<tr><td>You talk to the first man. He puts his fork down, turns to you, stays seated. The friend keeps eating and
+watches.</td>
+  <td>You borrow his eyes and mouth. The chat between them pauses and resumes after.</td></tr>
+<tr><td>A third person enters, sees no free table, stands at the bar with a drink.</td>
+  <td>"A table" was not possible, so the next option on the list. Nobody takes a seat by force.</td></tr>
+<tr><td>Had the friend never come: after half an hour he stops glancing at the door, finishes, lingers a little, goes
+home.</td>
+  <td>The meeting failed, supper did not. It is remembered and may colour his next greeting, later.</td></tr>
+<tr><td>Plate empty, tankard empty, friend gone: he stands, pushes the chair in, leaves.</td>
+  <td>Nothing left to do and the lingering time is over, or closing time, whichever comes first.</td></tr>
+</table></div>
+
+<h2>What it takes: content and scale</h2>
+<ul>
+  <li><strong>How many.</strong> For a first town that reads as busy: about 40 actions, 200 moves, 8 scenes for several
+  people. Families: eating and drinking; bench work (knead, hammer, saw, chop, stir, scrub, sweep, write, sort); carrying
+  and stocking; trade; tending plants and animals; resting; talking; reacting; upkeep (lamps, locks, shutters); outdoors;
+  prayer; play.</li>
+  <li><strong>How fast.</strong> A new move must be in the game in under 30 minutes with no programming. The generator
+  already produced seven animations (kneading, rolling, a chair scoot) in nine seconds in a trial; three known faults (hands drifting on the tool,
+  loops that stop at the seam, sliding feet) are the gate.</li>
+  <li><strong>Variety without an animation per case:</strong> one move per pose (standing, seated), not per pair of
+  actions; the hand finds the object at any height; mirrored for the other hand; eyes, mouth and a free-arm gesture
+  layered on top; each person's own pace and pauses; moves drawn by weight; fitted to body size (Rockstar does this
+  too<sup><a href="#s10">10</a></sup>). Two hundred moves then give thousands of different-looking moments.</li>
+  <li><strong>Many people on screen.</strong> Full detail only near (about 25 m): hands on objects, fingers, eyes.
+  Mid-distance: the same moves, simpler, updated less often. Far: the right pose only. Shipped games do the same:
+  Assassin's Creed Origins updates distant people every 5 to 15 seconds.<sup><a href="#s12">12</a></sup> A seated character costs nothing
+  to think about; the performer only works at the moments something changes. An early test puts 200 acting characters in
+  one test market against the frame target (90 fps on the High preset).</li>
+  <li>An anonymous filler crowd, as dense city games have, is a separate subject and is not designed here.</li>
+</ul>
+
+<h2>What to change in the AI</h2>
+<p><strong>Good, keep:</strong> the written day and its off-screen life; seats, claims and queues; noticing, suspicion,
+witnesses, temperament and remarks; actions, grips and animation moments as data that mods can patch; the chain runner's
+"every ending leaves nothing held or claimed".</p>
+<p><strong>Fix:</strong></p>
+<ul>
+  <li><strong>Nobody owns the body.</strong> At least seven separate pieces of code can each drive a character (sitting,
+  holding, errands, lamps, greeting, reacting, chains), each with its own "it's mine" flag, each aware of the others by name.
+  Every new behaviour adds a flag and edits all of them. One performer replaces this. It is the foundation, not a
+  clean-up.</li>
+  <li><strong>The planner has nothing to plan.</strong> It works, and the game gives it three ways of wandering. It gets
+  one job (options in order, and errands across places) and no new feature until content uses it.</li>
+  <li><strong>Leaving range throws the action away.</strong> The cup is dropped, the chair stays out, and on return the
+  character starts again from standing.</li>
+  <li><strong>Built and unused:</strong> the 22 gestures; conversations between NPCs with no body; a half-built separate
+  notion of "job" that the chains make unnecessary.</li>
+  <li><strong>Proof must be the game.</strong> Each step ends with a run of a test scene through the real game and its
+  log read, before you are asked to look.</li>
+</ul>
+
+<h2>The way forward</h2>
+<div class="wrap"><table>
+<tr><th>Step</th><th>What is built</th><th>What you will see</th></tr>
+<tr><td>0</td><td>Ten work animations from the generator, shown raw, nothing wired</td><td>The takes: yes, maybe, no</td></tr>
+<tr><td>1</td><td>The performer, and the 22 existing gestures played by context; eyes as part of the body's bookkeeping</td>
+  <td>A street where people shiver in rain, yawn late, warm their hands, look at the sky, nod at you</td></tr>
+<tr><td>2</td><td>Goals and object state; the "cause" gate; the lamplighter gets an animation</td>
+  <td>Two drinkers who differ; take a tankard away and see what happens; a lamp lit by a raised arm</td></tr>
+<tr><td>3</td><td>The accepted work animations as jobs at people's posts</td><td>A town by day with ten kinds of work</td></tr>
+<tr><td>4</td><td>The 200-character test and distance rings</td><td>A market from a rooftop, with the frame times</td></tr>
+<tr><td>5</td><td>Scenes for two: chat, greeting in passing, hand-over</td><td>Two people talking with their hands; a sack handed over</td></tr>
+<tr><td>6</td><td>Arriving mid-life</td><td>Open the inn door at 20:00: people already seated, mid-drink</td></tr>
+<tr><td>7</td><td>Places and evenings: options in order, seated eating and drinking, eat while talking</td><td>A day and an evening; a full inn sends people to the bar</td></tr>
+<tr><td>8</td><td>Reactions that travel, onlookers</td><td>Knock the crates over</td></tr>
+<tr><td>9</td><td>Errands across places, meetings, door and lock animations, torches lit by hand</td><td>A delivery you only walk past</td></tr>
+</table></div>
+<p><strong>Work already under way.</strong> The standing tankard and chair round that you checked stays as it is. The
+chair scoot-in stays in the plan (your decision, 7 December; this report had proposed to park it): its animation is made in step 0 and it is wired with the seated actions in step 7. The seated drink moves into step 7. The
+generator fixes move to the front (step 0). The baker becomes one of step 3's ten jobs instead of a scene of his own.</p>
+
+<h2>The riskiest assumption</h2>
+<p>That generated animations, layered and corrected by the hand-reaching system, are good enough often enough to supply
+about 200 moves. If they are not, no amount of AI makes the world alive. Step 0 tests exactly this in about a day: if
+fewer than half the takes are usable, animation sources come first, before more AI is built.</p>
+
+<h2>Decisions that are yours</h2>
+<ol>
+  <li><strong>No needs at all</strong>; written reasons and object state instead. <em>Recommended: yes.</em></li>
+  <li><strong>A missing animation means the action does not happen</strong> (the character does something else), except
+  the procedural sit already allowed. <em>Recommended: yes.</em></li>
+  <li><strong>Far away, results may land without their visible moment</strong> as long as the pose is right.
+  <em>Recommended: yes; the alternative multiplies the cost of every distant character.</em></li>
+  <li><strong>Breadth before depth</strong>: gestures, work and chats before the chair scoot and seated polish.
+  <em>Recommended: yes.</em></li>
+  <li><strong>You inside their lives</strong>: you may take a reserved seat or a plate, or break into a chat, and they
+  answer (a remark, then a confrontation), never silently. <em>Recommended: allowed.</em></li>
+  <li><strong>Old quest scripts may still change characters instantly</strong>, counted separately so a content pack can
+  be audited. <em>Recommended: yes.</em></li>
+  <li><strong>An anonymous filler crowd</strong>: a new subject. <em>Recommended: wait until named characters live well.</em></li>
+</ol>
+
+<h2>Sources read today</h2>
+<ol class="src">
+  <li id="s1">GamesBeat, "Dimming the Radiant AI in Oblivion", 2010 (designer Emil Pagliarulo quoted). <a href="https://gamesbeat.com/dimming-the-radiant-ai-in-oblivion/">link</a></li>
+  <li id="s2">Wikipedia, "Radiant AI", citing 2005 developer interviews. <a href="https://en.wikipedia.org/wiki/Radiant_AI">link</a>. Also Skyrim's lead designer on why Oblivion's version was noticed: <a href="https://frvr.com/blog/news/elder-scrolls-designer-explains-that-radiant-ai-is-an-enormous-investment-for-bethesda-but-every-improvement-actually-makes-it-less-noticeable-to-players/">FRVR, 2025</a></li>
+  <li id="s3">Charles University and Warhorse Studios, "Using Behavior Objects to Manage Complexity in Virtual Worlds". <a href="https://ar5iv.labs.arxiv.org/html/1508.00377">link</a></li>
+  <li id="s4">GDC 2025 and 2026 session pages, Warhorse on KCD2's behaviours and on thousands of NPCs. <a href="https://gdcvault.com/play/1035576/Game-AI-Summit-Combining-GOAP">2025</a>, <a href="https://gdcvault.com/play/1035718/Supporting-Thousands-of-NPCs-in">2026</a></li>
+  <li id="s5">Wccftech, 2024, quoting Warhorse's lead scripter on KCD2 routines. <a href="https://wccftech.com/kingdom-come-deliverance-2-dev-talks-about-dynamic-npc-routines-and-emergent-storytelling-for-side-quests/">link</a></li>
+  <li id="s6">MeinMMO, 2018, three RDR2 townspeople followed for a day. <a href="https://mein-mmo.de/en/3-npcs-red-dead-redemption-2-einen-tag,286499">link</a></li>
+  <li id="s7">Wccftech, 2018, Rockstar's director of design on the RDR2 interaction system. <a href="https://wccftech.com/rockstar-explains-npc-interaction-rdr2/">link</a></li>
+  <li id="s8">Kotaku, 2018, "Red Dead Redemption 2's Puppet-Like NPCs Clash With Its Meticulous World". <a href="https://kotaku.com/red-dead-redemption-2s-puppet-like-npcs-make-its-world-1830081078">link</a></li>
+  <li id="s9">TechRadar, August 2026, reporting a New York Times interview with Rockstar (original not opened). <a href="https://techradar.com/gaming/rockstar-reveals-it-built-a-gta-6-team-that-focused-solely-on-creating-more-realistic-npcs-with-over-600-000-animations-twice-as-many-as-red-dead-redemption-2-had">link</a></li>
+  <li id="s10">Inven Global, October 2026, reporting IGN's interview with Rockstar's Rob Nelson (original not opened). <a href="https://www.invenglobal.com/articles/26913/gta-6-full-interview-with-rockstars-rob-nelson-reveals-new-details">link</a>. Rockstar's own page says nothing on NPC behaviour: <a href="https://www.rockstargames.com/VI">link</a></li>
+  <li id="s11">Maxis, "Concurrent Interactions in The Sims 4", GDC 2014 slides. <a href="https://www.slideshare.net/clairehyunjunglee/concurrent-interactions-in-sims4-by-peter-ingebretson">link</a></li>
+  <li id="s12">Ubisoft, 2018, on Assassin's Creed Origins' living world. <a href="https://news.ubisoft.com/en-us/article/322805/assassins-creed-origins-building-living-worlds-through-artificial-intelligence">link</a></li>
+  <li id="s13">Game Developer, 2021, post-mortem of action planning on Assassin's Creed Odyssey. <a href="https://www.gamedeveloper.com/programming/postmortem-AI-action-planning-on-Assassins-Creed-Odyssey-and-Immortals-Fenyx-Rising-">link</a></li>
+  <li id="s14">GDC 2015 session page, "Massive Crowd on Assassin's Creed Unity". <a href="https://www.gdcvault.com/play/1022141/Massive-Crowd-on-Assassin-s">link</a></li>
+  <li id="s15">RED modding wiki, how Cyberpunk 2077 assigns NPCs to spots by time of day. <a href="https://wiki.redmodding.org/cyberpunk-2077-modding/modding-guides/world-editing/ai-and-npcs/creating-communities">link</a></li>
+</ol>
+<p class="small">Could not be opened and therefore not used: the original New York Times and IGN interviews, patent
+write-ups, the wiki pages on Oblivion's eating and theft rules, and anything on The Last of Us Part II. The full design
+for the builders, with the code findings, is the research note of the same date.</p>
+
+</main>
+</body>
+</html>

@@ -131,6 +131,9 @@ Every row ends with no claim, no held prop and no `Occupied`. That is the runner
 
 ## Build rows
 
+**Re-ordered 2026-12-07 (owner go):** the order is L0-L8 of [animated life](../../../docs/research/ai-animated-life-2026-12-07.md) section 8: ACT6 first (L0), ACT3 widened
+into the performer (L1), the `repeat` / `wait` model replaced by goals (L2), ACT7 in L3, ACT4 and ACT5 in L6.
+
 | Row | What | Check |
 |---|---|---|
 | ACT1 | **done 2026-12-07** (`sf_interaction/src/activity.rs`). The record, its validation and the runner (Bevy-free): steps, undo stack, ends | exact: the drinker's order; an end at every step leaves nothing held or claimed |

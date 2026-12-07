@@ -2246,3 +2246,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-07 (interaction, owner go): chains of object uses are **activities**, records run by one Bevy-free runner that owns body,
   hands and gaze (interaction-activities.md). They absorb IN42's jobs; served through `DirectiveKind::Custom`, no new saved kind.
   Researched: public sources cover nesting, ending and wanted-state steps; seated props and the chair scoot are our own design.
+- 2026-12-07 (AI, interaction; owner go): the AI decides why, where and until; one **performer** per character owns the body (pose, hands, mouth,
+  gaze). Goals are world state; an effect in view needs its clip mark; no clip = not offered; no simulated needs. Order L0-L8 and reasons:
+  docs/research/ai-animated-life-2026-12-07.md.
