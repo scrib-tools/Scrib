@@ -384,7 +384,9 @@ fn warmup_tunable_overrides_reach_the_gate_and_the_play_limit() {
     assert!(!gate.precompile);
     assert_eq!(gate.precompile_max_secs, 30.0);
     assert_eq!(app.world().resource::<crate::PipelineCompileThreads>().play_in_flight, 2);
-    assert_eq!(limit(&app), Some(2), "the override reaches the precache");
+    // Never more than the async compute threads there are: a 4-core CI runner has one.
+    let threads = bevy::tasks::AsyncComputeTaskPool::get().thread_num();
+    assert_eq!(limit(&app), Some(crate::precache_limit(threads, false, 2).idle), "the override reaches the precache");
 }
 
 /// A 0 precompile cap means "do not wait for the catalog" and nothing else: a hold that does not
