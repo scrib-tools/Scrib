@@ -79,7 +79,8 @@ channels: `pose` (root and legs), `hand_l`, `hand_r`, `mouth`, `gaze`. Whatever 
 (`sf_interaction::performer`; component `WalkerBody`, `mw_walkers_bevy/src/performer.rs`). An ask has:
 
 - **needs**: the channels it moves. The highest part that needs a channel has it.
-- **keeps**: what nobody may borrow meanwhile, whether or not it moves it itself. A hand on a cup keeps the pose still under it.
+- **keeps**: what no other part, above or below, may borrow meanwhile, whether or not it moves it itself. A hand on a cup keeps the
+  pose still under it. A borrower keeps nothing.
 - **a strength**: how it takes them from what runs below.
 
 | Strength | Who asks so | What runs below does |
@@ -89,14 +90,20 @@ channels: `pose` (root and legs), `hand_l`, `hand_r`, `mouth`, `gaze`. Whatever 
 | Abort | a perception reaction, a fight's approach | leaves at once: urgent exit, no undo, the held prop's `on_interrupt` |
 
 The parts in order, lowest first: errand, hands, slot use, lamp walk, directive's walk, activity, greeting, reaction. A part never
-names another: it reads how its pose is taken (`taken`), whether a channel can be borrowed (`lends`), whether what runs below still needs
-one (`below`). The wander has no part: it runs while nobody has the pose. So has the head's tracking of people and glances: it
-runs unless the hands have the gaze.
+names another: it reads how a channel is taken from it (`taken`: by a part above that gets it, and from a borrower also by any part that
+keeps it), whether a channel can be borrowed (`lends`), whether what runs below still needs one and has to unwind (`below`: never a
+borrower, which just gives it back). The wander has no part: it runs while nobody has the pose. So has the head's tracking of people and
+glances: it runs unless the hands have the gaze.
+
+On the tick the hosts run in a fixed order (`HostSystems`): activity, slot use, lamp round, errand, then the place of the gestures (row
+L1 part B, nothing there yet), then the wander. An activity whose actor is still in a slot or has its hands at work holds the pose and waits,
+at most `interact.activity.step_timeout_s`; then it does not start and its directive is cancelled.
 
 | Part | Needs | Keeps |
 |---|---|---|
 | slot use | pose, from the walk to the slot on | pose, once the slot has the body (lead-in to exit) |
 | hands: a use | its hand or hands; gaze | the same hands, the pose; the gaze too when the prop is in the hand (the clip looks at it) |
+| hands: a put-down's clip after its `release` | its hand or hands | the same hands, the pose |
 | hands: a plain carry | - | the hand |
 | errand | hands; pose while it walks or works | hands |
 | activity | pose, hands | hands |
@@ -116,7 +123,8 @@ The stay is still inside the activity (L2).
 | A role is lost (the cup taken, the chair broken) | what was done with it is forgotten, the rest unwinds as a normal end |
 | A step takes longer than `interact.activity.step_timeout_s` | without progress: logged with the step, then as pre-empted (the host is stuck, so nothing it would undo is trusted) |
 
-Every row ends with no claim, no held prop and no channel of the body. That is the runner's one invariant, tested for an end at every step.
+Every row ends with no claim, no held prop and no channel of the body. That is the runner's one invariant, tested for an end at every step
+(`mw_walkers_bevy/src/activity_tests.rs`).
 
 ## Seated uses
 

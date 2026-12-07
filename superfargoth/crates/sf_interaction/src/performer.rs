@@ -3,7 +3,7 @@
 //! A body has five [`Channel`]s. Everything that wants to move it asks the actor's one [`Performer`] ([`Ask`]): the
 //! channels it needs, those it keeps from being lent, and how strongly it takes them ([`Strength`]). The host names its
 //! parts with an ordered type, the higher the more important. Nothing else says who has the body: a part reads here
-//! whether something above took a channel from it ([`Performer::taken`]) and how, whether a channel can be borrowed
+//! whether a channel is taken from it ([`Performer::taken`]) and how, whether a channel can be borrowed
 //! ([`Performer::lends`]), and whether what runs below has let go ([`Performer::below`]).
 
 use smallvec::SmallVec;
@@ -64,7 +64,8 @@ impl Channels {
 /// How a part takes channels from those below it, weakest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Strength {
-    /// For a moment, where nobody keeps them: what runs below goes on with the rest and gets them back.
+    /// For a moment, where no other part keeps them, above or below: what runs below goes on with the rest and gets them
+    /// back, and nothing waits for a borrower. It keeps nothing itself (two borrowers would lock each other out).
     Borrow,
     /// For good: what runs below unwinds politely (puts back, gets up, releases).
     Displace,
@@ -78,7 +79,7 @@ pub struct Ask {
     pub strength: Strength,
     /// What it moves.
     pub needs: Channels,
-    /// What nobody may borrow while it runs (a hand that holds a prop; the pose under a reaching hand).
+    /// What no other part may borrow while it runs (a hand that holds a prop; the pose under a reaching hand).
     pub keeps: Channels,
 }
 
@@ -123,7 +124,7 @@ impl<P: Copy + Ord> Performer<P> {
         self.asks.iter().find(|(p, _)| *p == part).map(|(_, a)| *a)
     }
 
-    /// Who moves `channel`: the highest part that needs it. A borrower gets nothing a part below keeps.
+    /// Who moves `channel`: the highest part that needs it. A borrower gets nothing another part keeps.
     #[must_use]
     pub fn driver(&self, channel: Channel) -> Option<P> {
         (0..self.asks.len()).find(|&i| self.gets(i, channel)).map(|i| self.asks[i].0)
@@ -135,10 +136,13 @@ impl<P: Copy + Ord> Performer<P> {
         self.driver(channel).is_none()
     }
 
-    /// How strongly `channel` is taken from `part` by those above it (the strongest of them).
+    /// How strongly `channel` is taken from `part`: by those above it that get it and, while `part` borrows, by those that
+    /// keep it, above or below (the strongest of them all).
     #[must_use]
     pub fn taken(&self, part: P, channel: Channel) -> Option<Strength> {
-        self.strongest(channel, |p| p > part)
+        let borrows = self.asked(part).is_some_and(|a| a.strength == Strength::Borrow);
+        let kept = if borrows { self.kept(part, channel) } else { None };
+        self.strongest(channel, |p| p > part).max(kept)
     }
 
     /// How strongly `channel` is held at all: what something with no part of its own (the idle routine) yields to.
@@ -153,10 +157,15 @@ impl<P: Copy + Ord> Performer<P> {
         !self.asks.iter().any(|(_, a)| a.keeps.meets(channels))
     }
 
-    /// Whether a part below `part` still needs one of `channels`.
+    /// Whether a part below `part` still needs one of `channels` and has to unwind first: a borrower just gives them back.
     #[must_use]
     pub fn below(&self, part: P, channels: Channels) -> bool {
-        self.asks.iter().any(|(p, a)| *p < part && a.needs.meets(channels))
+        self.asks.iter().any(|(p, a)| *p < part && a.strength != Strength::Borrow && a.needs.meets(channels))
+    }
+
+    /// How strong the parts other than `part` are that keep `channel` (the strongest of them).
+    fn kept(&self, part: P, channel: Channel) -> Option<Strength> {
+        self.asks.iter().filter(|(p, a)| *p != part && a.keeps.has(channel)).map(|(_, a)| a.strength).max()
     }
 
     fn strongest(&self, channel: Channel, among: impl Fn(P) -> bool) -> Option<Strength> {
@@ -165,7 +174,7 @@ impl<P: Copy + Ord> Performer<P> {
 
     /// Whether the ask at `i` gets `channel`, whoever is above it.
     fn gets(&self, i: usize, channel: Channel) -> bool {
-        let ask = self.asks[i].1;
-        ask.needs.has(channel) && (ask.strength != Strength::Borrow || !self.asks[i + 1..].iter().any(|(_, a)| a.keeps.has(channel)))
+        let (part, ask) = self.asks[i];
+        ask.needs.has(channel) && (ask.strength != Strength::Borrow || self.kept(part, channel).is_none())
     }
 }

@@ -4,8 +4,10 @@
 //! - Role filling: the slot nearest the actor that has the prop near it, one activity per slot and prop, no start without.
 //! - The shipped record on the baked clips: its steps in order, the cup and the chair back where they stood.
 //! - Every kind of end (cancel, time up, a directive above, a reaction, a fight, a death, a knockdown, tier 0, despawn) at
-//!   every step leaves nothing held, running or claimed; the directive's own end also puts the cup and the chair back.
+//!   every step leaves nothing held, running or claimed and no channel of the body; the directive's own end also puts the cup
+//!   and the chair back.
 //! - A role nobody fills yet: it looks again for the tunable's time. Ended on its way to a chair or a cup, it stops there.
+//! - Hands at work from before: it waits for them for the tunable's time, and not at all for what only borrows them.
 //! - What the host does not do yet is refused with a reason, and the activity still ends clean.
 //!
 //! The tests with a cup in the hand need the baked humanoid (its hand bones) and skip without an install or a bake.
@@ -30,6 +32,7 @@ use sf_coords::WorldTransform;
 use sf_ids::GameInstant;
 use sf_interaction_bevy::sf_interaction::activity::{Ask, Outcome, Role};
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
+use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channel, Channels, Strength};
 use sf_interaction_bevy::sf_interaction::{SlotRef, UserKey};
 use sf_interaction_bevy::{
     ACTIVITY_FIND_WAIT_S, ACTIVITY_STEP_TIMEOUT_S, ActiveUse, InteractionClaims, InteractionSettings, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE, rebuild_object_use_data,
@@ -52,6 +55,7 @@ use crate::activity::{ActivityOver, Filled, WalkerActivity, label};
 use crate::directive_drive::DirectiveDrive;
 use crate::held_host::HeldHost;
 use crate::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
+use crate::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
@@ -62,7 +66,7 @@ const ACTIVITIES: &str = include_str!("../../mw_mods/data/records/activities.ron
 const ROUND: &str = "tavern.drink_and_sit";
 const CUP: &str = "misc_com_tankard_01";
 const CUP_HALF: Vec3 = Vec3::new(0.04, 0.05, 0.04);
-const NPC: u128 = 1;
+pub(super) const NPC: u128 = 1;
 /// When a directive with an end is over, minutes of game time.
 const OVER_MIN: u64 = 100_000;
 /// The harness's chairs: A 2 m east of home, B 4 m west (`slot_use_tests`), both facing +Z.
@@ -72,7 +76,7 @@ const CHAIR_B: SlotRef = SlotRef { placement: PlacementId(2), slot: 0 };
 /// from home.
 const TABLE: Vec3 = Vec3::new(2.0, 0.4, 1.25);
 const TABLE_HALF: Vec3 = Vec3::new(0.5, 0.4, 0.35);
-const CUP_AT: Vec3 = Vec3::new(1.55, 0.8 + CUP_HALF.y + 0.002, 1.05);
+pub(super) const CUP_AT: Vec3 = Vec3::new(1.55, 0.8 + CUP_HALF.y + 0.002, 1.05);
 
 #[derive(Resource, Default)]
 struct Over(Vec<ActivityOver>);
@@ -97,7 +101,7 @@ fn load(app: &mut App, more: &str) {
 }
 
 /// The harness with the records, and its chair A's body.
-fn room(more: &str) -> (App, BodyId) {
+pub(super) fn room(more: &str) -> (App, BodyId) {
     let (mut app, chair) = setup();
     app.add_plugins(AiSightPlugin::<Floor>::default());
     app.init_resource::<Over>().add_systems(Update, gather);
@@ -123,7 +127,7 @@ fn now(app: &App) -> GameTime {
     GameTime::from(app.world().resource::<GameClock>().now)
 }
 
-fn push_from(app: &mut App, key: u128, kind: DirectiveKind, source: DirectiveSource) -> DirectiveId {
+pub(super) fn push_from(app: &mut App, key: u128, kind: DirectiveKind, source: DirectiveSource) -> DirectiveId {
     let at = now(app);
     let mut store = app.world_mut().resource_mut::<AiDirectives>();
     store.get_mut(ActorKey(key)).unwrap().push(DirectiveSpec::new(kind, source), at, &MorrowindPolicy, &mut Vec::new())
@@ -156,7 +160,8 @@ fn results(app: &App) -> Vec<Result<Outcome, String>> {
     app.world().resource::<Over>().0.iter().map(|o| o.result.clone()).collect()
 }
 
-/// What `key` still has of a use: empty when it has let go of everything.
+/// What `key` still has of a use: empty when it has let go of everything. What took the body from it (a walk, a reaction)
+/// has channels of its own.
 fn left(app: &App, e: Entity, key: u128) -> Vec<&'static str> {
     let w = app.world();
     let mut left = Vec::new();
@@ -174,12 +179,14 @@ fn left(app: &App, e: Entity, key: u128) -> Vec<&'static str> {
         has("an align", e.contains::<UseAlign>());
         has("a slot use", e.contains::<WalkerSlotUse>());
         has("an activity", e.contains::<WalkerActivity>());
+        let asks = |p: Part| e.get::<WalkerBody>().is_some_and(|b| b.asked(p).is_some());
+        has("a channel of the body", [Part::Activity, Part::Slot, Part::Hands, Part::Errand].into_iter().any(asks));
     }
     left
 }
 
 /// Runs until `done` (at most `secs`), then says whether it came.
-fn until(app: &mut App, secs: usize, mut done: impl FnMut(&App) -> bool) -> bool {
+pub(super) fn until(app: &mut App, secs: usize, mut done: impl FnMut(&App) -> bool) -> bool {
     (0..secs * HZ).any(|_| {
         app.update();
         done(app)
@@ -235,7 +242,7 @@ fn seats(app: &App, e: Entity) -> Option<Vec<Filled>> {
 }
 
 /// A body that can sit and pull a chair (no hands).
-fn sitter(app: &mut App, key: u128, at: Vec3) -> Entity {
+pub(super) fn sitter(app: &mut App, key: u128, at: Vec3) -> Entity {
     spawn_npc(app, key, at, biped_asset(&[PULL, PUSH]))
 }
 
@@ -289,6 +296,55 @@ fn it_waits_for_a_late_cup_as_long_as_the_tunable_says() {
             assert!(results(&app).is_empty());
         }
     }
+}
+
+/// Hands that are at work when the directive comes: the activity holds the pose and waits for them, as long as
+/// `interact.activity.step_timeout_s` says, then its directive is cancelled.
+#[test]
+fn it_waits_for_busy_hands_as_long_as_the_tunable_says() {
+    let busy = BodyAsk { strength: Strength::Displace, needs: Channels::HANDS, keeps: Channels::HANDS };
+    for ends in [true, false] {
+        let (mut app, _) = room(&sit("t.sit", 60.0));
+        let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+        tune(&mut app, &ACTIVITY_STEP_TIMEOUT_S, 3.0);
+        app.update();
+        // No errand runs, so nothing but the test ends the ask.
+        let hands = |app: &mut App, ask| app.world_mut().get_mut::<WalkerBody>(npc).unwrap().set(Part::Errand, ask);
+        hands(&mut app, Some(busy));
+        let id = run_activity(&mut app, NPC, "t.sit");
+        for tick in 0..2 * HZ {
+            app.update();
+            let body = app.world().get::<WalkerBody>(npc).unwrap();
+            assert!(tick < 2 || body.driver(Channel::Pose) == Some(Part::Activity), "tick {tick}: the wander has the body");
+        }
+        assert!(activity(&app, npc).is_none() && on_stack(&app, NPC, id) && results(&app).is_empty(), "it waits");
+        if ends {
+            hands(&mut app, None);
+            assert!(until(&mut app, 1, |app| activity(app, npc).is_some()), "its hands are free: {:?}", results(&app));
+            continue;
+        }
+        assert!(until(&mut app, 2, |app| !results(app).is_empty()), "it waits for ever");
+        assert!(matches!(results(&app).as_slice(), [Err(why)] if why.contains("hands")), "{:?}", results(&app));
+        app.update();
+        assert!(!on_stack(&app, NPC, id), "its directive is cancelled");
+        assert_eq!(app.world().get::<WalkerBody>(npc).unwrap().asked(Part::Activity), None);
+    }
+}
+
+/// A part that only borrows the hands (a gesture) never holds an activity up, and loses them to it.
+#[test]
+fn it_does_not_wait_for_borrowed_hands() {
+    let (mut app, _) = room(&sit("t.sit", 60.0));
+    let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+    app.update();
+    let gesture = BodyAsk { strength: Strength::Borrow, needs: Channels::HANDS, keeps: Channels::NONE };
+    app.world_mut().get_mut::<WalkerBody>(npc).unwrap().set(Part::Errand, Some(gesture));
+    run_activity(&mut app, NPC, "t.sit");
+    app.update();
+    app.update();
+    assert!(activity(&app, npc).is_some(), "{:?}", results(&app));
+    let body = app.world().get::<WalkerBody>(npc).unwrap();
+    assert_eq!(body.taken(Part::Errand, Channel::HandR), Some(Strength::Displace));
 }
 
 /// Cancelled on its way to the chair: it stops there, and the chair is never touched.
@@ -415,7 +471,7 @@ fn humanoid() -> Option<Arc<AnimAsset>> {
 }
 
 /// The tavern: a floor, the table in front of chair A with the cup on it, and a drawn NPC beside it.
-fn tavern(more: &str) -> Option<(App, BodyId, Entity, Entity)> {
+pub(super) fn tavern(more: &str) -> Option<(App, BodyId, Entity, Entity)> {
     let asset = humanoid()?;
     let (mut app, chair) = room(more);
     app.add_plugins(SfAnimPlugin);
@@ -531,7 +587,8 @@ fn promote(app: &mut App, npc: Entity) {
     app.world_mut().entity_mut(npc).remove::<Mover>().insert((body, crate::walkers::ActionDriven));
 }
 
-/// Every kind of end at every step of the round leaves nothing held, running or claimed, and the cup loose.
+/// Every kind of end at every step of the round leaves nothing held, running or claimed, no channel of the body, and the cup
+/// loose.
 #[test]
 fn every_end_at_every_step_leaves_nothing_held_or_claimed() {
     let Some((app, ..)) = tavern("") else { return };
@@ -633,19 +690,25 @@ fn cancelled_on_the_way_to_the_cup_it_never_takes_it() {
     assert_eq!(left(&app, npc, NPC), [""; 0]);
 }
 
-/// A reaction while the put-down's clip plays on cuts it: the reaction walks the body, not the follow-through.
+/// While the put-down's clip plays on after its use ended, the hand and the pose are still its own; a reaction cuts it: the
+/// reaction walks the body, not the follow-through.
 #[test]
 fn a_reaction_cuts_the_put_down_that_plays_on() {
     let Some((mut app, _, npc, _)) = tavern("") else { return };
     run_activity(&mut app, NPC, ROUND);
     let follows = |app: &App| app.world().get::<HeldHost>(npc).is_some_and(HeldHost::following);
-    assert!(until(&mut app, 60, follows), "never put the cup down");
+    let hands = |app: &App| app.world().get::<WalkerBody>(npc).unwrap().asked(Part::Hands);
+    let after = |app: &App| follows(app) && !app.world().entity(npc).contains::<ActiveUse>();
+    assert!(until(&mut app, 60, after), "never put the cup down");
+    let ask = hands(&app).expect("the hand is on its way back");
+    assert!(ask.needs.meets(Channels::HANDS) && ask.keeps.meets(Channels::HANDS) && ask.keeps.has(Channel::Pose), "{ask:?}");
     raise(&mut app, npc, AwarenessBand::Suspicious);
     let owns = |app: &App| app.world().get::<Reaction>(npc).is_some_and(Reaction::owns);
     assert!(until(&mut app, 1, owns), "no reaction");
     app.update();
     app.update();
     assert!(owns(&app) && !follows(&app), "the clip holds the body under the reaction");
+    assert_eq!(hands(&app), None);
 }
 
 /// A prop in the hand while seated is refused with the reason; the seat is left as at any end.

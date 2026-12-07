@@ -357,10 +357,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `take`, `put_back`, `use`, `wait`, `repeat`). Built with the object uses into `ObjectUseData::activities()`
   (`sf_interaction_bevy/src/object_use.rs:60`), reloaded and its issues logged with them. Shipped: `tavern.drink_and_sit`
   (`mw_mods/data/records/activities.ron`).
-- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:617` `drive_activities`,
-  scheduled by `walkers.rs:510` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
-  (`find_roles`, `:831`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
-  routine goes on, then the directive is cancelled), the runner's asks go through the slot use (`slot_use.rs:145` `ActivitySlot`), the held link (`HoldProp`,
+- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:625` `drive_activities`,
+  scheduled by `walkers.rs:508` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
+  (`find_roles`, `:854`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
+  routine goes on, then the directive is cancelled; still in a slot or with its hands at work, it holds the pose and waits at most
+  `step_timeout_s` first), the runner's asks go through the slot use (`slot_use.rs:145` `ActivitySlot`), the held link (`HoldProp`,
   `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
   errands wait (it has the pose and keeps the hands: next section).
 - **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in); on its way to a chair or a cup it just stops. A
@@ -380,10 +381,16 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **Who asks:** each host sets its part when it steps (`reaction.rs`, `greeting.rs`, `directive_drive.rs`, `activity.rs`, `lamp_round.rs`,
   `errand.rs`); `ask_slots` right after the slot uses; `ask_hands` from the running object use and the held prop, before the greeting
   decides and again before the heads are turned.
-- **Who reads:** the wander (`moved()`), a `GoTo` and the lamp round (`taken()`), slot use, errand, door pass and level paths
+- **The hands** (`hands_ask`) keep their hand for a plain carry, and the hand and the pose while a use runs, the body aligns for one, or
+  a put-down's clip plays on after its `release`: an errand asked for then is refused, a greeting is voice and head only.
+- **Borrowing.** A `Borrow` part gets nothing that any other part keeps, above or below it (`taken(part, channel)` says so), and
+  nothing waits for it (`below()` skips it).
+- **Order on the tick:** `HostSystems` (`performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (empty, for the everyday gestures),
+  then the wander.
+- **Who reads:** the wander (`moved()`), a `GoTo` and the lamp round (`taken(_, Pose)`), slot use, errand, door pass and level paths
   (`aborts()` / `aborted()`), the greeting (`lends(POSE)`: else voice and head only), a new errand (`lends(HANDS)`), the head
   (`driver(Gaze)`).
-- **A new thing that moves an NPC** gets a `Part` in its place in the order and sets its ask; it adds no flag and no check of another host.
+- **A new thing that moves an NPC** gets a `Part` in its place in the order, a system in `HostSystems`, and sets its ask; it adds no flag and no check of another host.
 
 ## Bevy features used
 

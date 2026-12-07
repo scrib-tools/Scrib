@@ -8,6 +8,9 @@
 //!   activity's or errand's. A role nobody fills (a prop still loading or settling): the actor goes on with its routine and
 //!   looks again every `interact.activity.find_every_s` ([`ActivitySearch`]); after `interact.activity.find_wait_s` it does
 //!   not start, and its directive is cancelled.
+//! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, the activity holds the
+//!   pose (no new walk begins) and waits, at most `interact.activity.step_timeout_s`; then it does not start either. It never
+//!   waits for what only borrows a hand.
 //! - **Claims.** The claim table gives a body one slot at a time, when it goes there: `Enter` claims. Until then, and for
 //!   props, a role is reserved among activities only (the component); whoever else takes it first makes the step fail.
 //! - **`Enter` / `Leave`**: the slot use ([`crate::slot_use`]), told the one slot and when to leave it ([`ActivitySlot`]).
@@ -40,7 +43,7 @@ use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::activity::{Activity, Ask, Event, Outcome, Role, Runner, Seen, Stop};
 use sf_interaction_bevy::sf_interaction::npc::{PickQuery, pick_slot};
-use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channels, Strength};
+use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channel, Channels, Strength};
 use sf_interaction_bevy::sf_interaction::{InteractParams, SlotRef, SlotUser, TagFilter, TagId, UserKey};
 use sf_interaction_bevy::{
     ActiveUse, HeldProp, InteractionDefs, InteractionFrames, InteractionSettings, InterruptCause, InterruptUse,
@@ -91,12 +94,14 @@ pub struct WalkerActivity {
     rng: u64,
 }
 
-/// An activity nobody filled the roles of yet (module docs, "Roles").
+/// An activity that has not started yet (module docs, "Roles" and "What it did before").
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ActivitySearch {
     directive: DirectiveId,
-    /// Seconds since the first look, and since the last one.
-    waited: f32,
+    /// Seconds it waited for what the actor did before.
+    busy: f32,
+    /// Seconds it looked for its roles (`None`: not yet), and since the last look.
+    looked: Option<f32>,
     since: f32,
 }
 
@@ -611,7 +616,7 @@ type ActivityBody<'a> = (
     (Entity, &'a AiActor, &'a ActorSpace, &'a Mover, &'a mut DirectiveDrive, Option<&'a mut AiPackageExtras>),
     (Option<&'a mut WalkerActivity>, Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a WalkerSlotUse>),
     (Option<&'a HeldProp>, Option<&'a Holder>, Option<&'a ActiveUse>, Has<PendingHold>, Option<&'a HoldRefused>, Option<&'a TakenFrom>),
-    (&'a mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>, Option<&'a mut ActivitySearch>),
+    (&'a mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActivitySearch>),
 );
 
 /// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, steps and ends the activities
@@ -662,7 +667,7 @@ pub(crate) fn drive_activities(
             pending_hold,
             refused,
             taken,
-            greets: parts.taken(Part::Activity) == Some(Strength::Borrow),
+            greets: parts.taken(Part::Activity, Channel::Pose) == Some(Strength::Borrow),
             reacts: parts.aborts(Part::Activity),
         };
         let stack = store.get(actor.0);
@@ -673,7 +678,7 @@ pub(crate) fn drive_activities(
                 _ => None,
             });
             let serving = serving.filter(|_| !logical && !dormant && !body.reacts);
-            let mut search = search.filter(|s| {
+            let search = search.filter(|s| {
                 let on = serving.as_ref().is_some_and(|(id, ..)| *id == s.directive);
                 if !on {
                     commands.entity(entity).remove::<ActivitySearch>();
@@ -681,25 +686,39 @@ pub(crate) fn drive_activities(
                 on
             });
             let Some((id, source, activity)) = serving else { continue };
-            if let Some(s) = search.as_deref_mut() {
-                s.waited += time.delta_secs();
-                s.since += time.delta_secs();
-                if s.since < params.activity_find_every_s {
+            let mut search = search.copied().unwrap_or(ActivitySearch { directive: id, busy: 0.0, looked: None, since: 0.0 });
+            let busy = if body.out_of_slots() {
+                parts.below(Part::Activity, Channels::HANDS).then_some("its hands are still at what they did before")
+            } else {
+                Some("it is still in the slot it was in before")
+            };
+            let found = if let Some(why) = busy {
+                if search.busy < params.activity_step_timeout_s {
+                    // What it did before is on its way out.
+                    if let Some(w) = walker.as_deref_mut() {
+                        w.release_held_intent();
+                    }
+                    parts.set(Part::Activity, Some(displace(Channels::POSE, Channels::NONE)));
+                    search.busy += time.delta_secs();
+                    commands.entity(entity).insert(search);
                     continue;
                 }
-                s.since = 0.0;
-            }
-            if !body.out_of_slots() || parts.below(Part::Activity, Channels::HANDS) {
-                // What it did before is on its way out.
-                if let Some(w) = walker.as_deref_mut() {
-                    w.release_held_intent();
+                Err(why.to_owned())
+            } else {
+                if let Some(looked) = search.looked.as_mut() {
+                    *looked += time.delta_secs();
+                    search.since += time.delta_secs();
+                    if search.since < params.activity_find_every_s {
+                        commands.entity(entity).insert(search);
+                        continue;
+                    }
+                    search.since = 0.0;
                 }
-                parts.set(Part::Activity, Some(displace(Channels::POSE, Channels::NONE)));
-                continue;
-            }
+                let priority = priority_of(source, &interact);
+                find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), params.activity_find_m, &reserved)
+            };
             let name = activity.id.as_str().to_owned();
-            let priority = priority_of(source, &interact);
-            match find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), params.activity_find_m, &reserved) {
+            match found {
                 Ok(filled) => {
                     info!("activity: {entity} {name} starts with {filled:?}");
                     if let Some(w) = walker.as_deref_mut() {
@@ -719,11 +738,12 @@ pub(crate) fn drive_activities(
                         rng: entity.to_bits() ^ frames.0,
                     });
                 }
-                Err(why) if search.as_deref().map_or(0.0, |s| s.waited) < params.activity_find_wait_s => {
-                    if search.is_none() {
+                Err(why) if busy.is_none() && search.looked.unwrap_or(0.0) < params.activity_find_wait_s => {
+                    if search.looked.is_none() {
                         info!("activity: {entity} {name} waits to start: {why}");
-                        commands.entity(entity).insert(ActivitySearch { directive: id, waited: 0.0, since: 0.0 });
+                        search.looked = Some(0.0);
                     }
+                    commands.entity(entity).insert(search);
                 }
                 Err(why) => {
                     info!("activity: {entity} {name} does not start: {why}");

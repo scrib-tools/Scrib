@@ -29,7 +29,8 @@
 //!   motion and is nothing where the body stands as the clip asks (`npc_hold`, "Stand pose"). Between reaches the clip
 //!   has the hand alone.
 //! - **Follow-through** ([`HeldHost::following`]): a put-down ends at its `release`; its clip plays on to its end (the
-//!   hand opens and draws back), the walker standing (`npc_hold::follow_through`).
+//!   hand opens and draws back), the walker standing (`npc_hold::follow_through`), its hand and pose still kept
+//!   ([`crate::performer`]).
 //! - **Fingers** ([`finger_overrides`]): each hand's pose name and weight from `UseHands`, resolved on the
 //!   body's skeleton through the `sf.anim.hand_pose` records into `PoseOverride` joints (the post-pose finger
 //!   step, `sf_anim_bevy::pose_override`).
@@ -340,6 +341,11 @@ impl HeldHost {
     #[must_use]
     pub fn following(&self) -> bool {
         self.following
+    }
+
+    /// The use whose clip plays on ([`Self::following`]).
+    pub(crate) fn plays_on_for(&self) -> Option<&RecordId> {
+        self.use_id.as_ref().filter(|_| self.following)
     }
 
     /// Ends a put-down's clip that plays on.

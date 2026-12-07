@@ -1,0 +1,190 @@
+//! The rules of [`crate::performer`] on the walker host: what the hands ask for at each thing they do, the hosts' order on
+//! the fixed tick, and a greeting of a body that a seat or a use has (on the activities' harness, [`super::activity_tests`]).
+
+use std::f32::consts::FRAC_PI_2;
+
+use bevy_app::{App, FixedUpdate};
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::{IntoSystemSet, Schedules};
+use bevy_math::Vec3;
+use mw_game_core::player::{HOST_KEY, PlayerBody};
+use sf_action_bevy::ActionBody;
+use sf_ai::{DirectiveKind, DirectiveSource, PerceptTarget, SlotWant, Stimulus};
+use sf_ai_bevy::{AiAwareness, AiPerceptClock, AiPerceptionSettings};
+use sf_controller::Locomotion;
+use sf_controller_bevy::{Mover, MoverParams};
+use sf_coords::WorldPos;
+use sf_interaction_bevy::ActiveUse;
+use sf_interaction_bevy::sf_interaction::object_use::Hands;
+use sf_interaction_bevy::sf_interaction::performer::{Channel, Channels, Strength};
+use sf_records::RecordId;
+use sf_world::Location;
+
+use super::activity_tests::{CUP_AT, NPC, push_from, room, sitter, tavern, until};
+use super::drive_tests::{app_with, home, nav_ws};
+use super::greeting_tests::{hello_sheet, hello_table_and_voice};
+use super::slot_use_tests::{HZ, using};
+use crate::greeting::{GreetSystems, Greeting};
+use crate::npc_hold::{HoldProp, UseHeld};
+use crate::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, ask_hands, ask_slots, displace, hands_ask};
+use crate::reaction::ReactionSystems;
+
+/// The player beside or behind the NPC, within its Hello's reach and past the 60 degrees that make a free body turn.
+const BESIDE_M: f32 = 1.5;
+
+#[test]
+fn what_the_hands_ask_for() {
+    const L: Channels = Channels::HAND_L;
+    const R: Channels = Channels::HAND_R;
+    const BOTH: Channels = Channels::HANDS;
+    const POSE: Channels = Channels::POSE;
+    const GAZE: Channels = Channels::GAZE;
+    const NONE: Channels = Channels::NONE;
+    let free = HandsAt::default();
+    let held = HandsAt { holds: true, ..free };
+    let at = |run, hands, in_hand| HandsAt { run: Some(run), record: Some((hands, in_hand)), ..held };
+    let works = UseStage::Works;
+    let table = [
+        ("nothing", free, None),
+        ("a held prop", held, Some((NONE, R))),
+        ("a held prop, left-handed", HandsAt { left_handed: true, ..held }, Some((NONE, L))),
+        ("a plain carry", at(UseStage::Carry, Hands::Either, true), Some((NONE, R))),
+        ("a carry in both hands", at(UseStage::Carry, Hands::Both, true), Some((NONE, BOTH))),
+        ("a carry of what is gone", HandsAt { holds: false, ..at(UseStage::Carry, Hands::Either, true) }, Some((R, R))),
+        ("the align before a use", HandsAt { aligning: true, ..free }, Some((NONE, R.and(POSE)))),
+        ("a carry that aligns", HandsAt { aligning: true, ..at(UseStage::Carry, Hands::Either, true) }, Some((NONE, R.and(POSE)))),
+        ("a drink", at(works, Hands::Either, true), Some((R.and(GAZE), R.and(POSE).and(GAZE)))),
+        ("a left-handed drink", HandsAt { left_handed: true, ..at(works, Hands::Either, true) }, Some((L.and(GAZE), L.and(POSE).and(GAZE)))),
+        ("a use of the left hand", at(works, Hands::Left, true), Some((L.and(GAZE), L.and(POSE).and(GAZE)))),
+        ("a use of the right hand, left-handed", HandsAt { left_handed: true, ..at(works, Hands::Right, true) }, Some((R.and(GAZE), R.and(POSE).and(GAZE)))),
+        ("a chair pulled out", HandsAt { holds: false, ..at(works, Hands::Both, false) }, Some((BOTH.and(GAZE), BOTH.and(POSE)))),
+        ("a use whose record is gone", HandsAt { record: None, ..at(works, Hands::Both, true) }, Some((R, R.and(POSE)))),
+        ("a put-down that plays on", HandsAt { holds: false, ..at(UseStage::PlaysOn, Hands::Either, true) }, Some((R, R.and(POSE)))),
+        ("one of both hands", HandsAt { holds: false, ..at(UseStage::PlaysOn, Hands::Both, true) }, Some((BOTH, BOTH.and(POSE)))),
+    ];
+    for (name, at, want) in table {
+        assert_eq!(hands_ask(at), want.map(|(needs, keeps)| displace(needs, keeps)), "{name}");
+    }
+}
+
+/// Whether the game's fixed tick always runs `first` before `then`: a system between them the other way round closes a
+/// circle, which no schedule builds.
+fn before<A, B>(first: impl IntoSystemSet<A>, then: impl IntoSystemSet<B>) -> bool {
+    let mut app = app_with(|_| {});
+    let mut tick = app.world_mut().resource_mut::<Schedules>().remove(FixedUpdate).expect("the game's fixed tick");
+    tick.add_systems((|| {}).after(then).before(first));
+    tick.initialize(app.world_mut()).is_err()
+}
+
+#[test]
+fn the_hosts_run_in_the_documented_order() {
+    use crate::{activity, directive_drive, errand, lamp_round, slot_use};
+    assert!(before(ReactionSystems::React, ask_hands));
+    assert!(before(ask_hands, GreetSystems::Decide));
+    assert!(before(GreetSystems::Apply, directive_drive::drive_directives));
+    assert!(before(directive_drive::drive_directives, activity::drive_activities));
+    assert!(before(activity::drive_activities, slot_use::drive_slot_uses));
+    assert!(before(slot_use::drive_slot_uses, ask_slots));
+    assert!(before(ask_slots, lamp_round::drive_lamp_uses));
+    assert!(before(lamp_round::drive_lamp_uses, errand::start_errands));
+    assert!(before(errand::start_errands, errand::drive_errands));
+    assert!(before(errand::drive_errands, HostSystems::Gesture));
+    assert!(before(HostSystems::Gesture, super::drive));
+    assert!(!before(super::drive, ask_slots), "the check tells an order from none");
+}
+
+fn body(app: &App, npc: Entity) -> &WalkerBody {
+    app.world().get::<WalkerBody>(npc).expect("a body")
+}
+
+fn greeting(app: &App, npc: Entity) -> &Greeting {
+    app.world().get::<Greeting>(npc).expect("every AI actor with a mover greets")
+}
+
+/// `npc` has a Hello and a voice to say it; the player's body, far away.
+fn player_for(app: &mut App, npc: Entity) -> Entity {
+    hello_table_and_voice(app, true);
+    let sheet = hello_sheet(app, NPC, 30.0);
+    app.world_mut().entity_mut(npc).insert(sheet);
+    let far = home().offset(Vec3::new(0.0, 0.0, 25.0));
+    app.world_mut().spawn((PlayerBody, ActionBody::new(Locomotion::new(far, 0.0), MoverParams::default(), WorldPos::ORIGIN))).id()
+}
+
+/// One tick with the player at `offset` from `npc`, in its plain view.
+fn meet(app: &mut App, player: Entity, npc: Entity, offset: Vec3) {
+    let at = app.world().get::<Mover>(npc).unwrap().loco.position.offset(offset);
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.position = at;
+    let now = app.world().resource::<AiPerceptClock>().clock();
+    let cfg = app.world().resource::<AiPerceptionSettings>().awareness;
+    let sight = Stimulus::Sight { target: PerceptTarget::Player(HOST_KEY), gain: 0.01, pos: at, velocity: Vec3::ZERO, concerned: false };
+    let _ = app.world_mut().get_mut::<AiAwareness>(npc).unwrap().0.apply(&cfg, &sight, now);
+    app.update();
+}
+
+/// A sitter greets with its voice and its head; the seat keeps the body.
+#[test]
+fn a_greeting_of_a_sitter_leaves_it_in_its_seat() {
+    let (mut app, _) = room("");
+    let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+    let player = player_for(&mut app, npc);
+    let seat = DirectiveKind::UseNear { place: Location::new(nav_ws(), home()), radius: 10.0, want: SlotWant { all: vec!["seat".to_owned()] } };
+    push_from(&mut app, NPC, seat, DirectiveSource::Schedule);
+    assert!(until(&mut app, 30, |app| using(app, npc).is_some()), "never sat");
+    for _ in 0..HZ {
+        app.update();
+    }
+    let feet = |app: &App| app.world().get::<Mover>(npc).map(|m| (m.loco.position, m.loco.motion.yaw)).unwrap();
+    let (slot, (at, yaw)) = (using(&app, npc), feet(&app));
+    let beside = Vec3::X * BESIDE_M;
+    let greets = (0..2 * HZ).any(|_| {
+        meet(&mut app, player, npc, beside);
+        greeting(&app, npc).in_progress()
+    });
+    assert!(greets, "{:?}", greeting(&app, npc));
+    for tick in 0..HZ {
+        meet(&mut app, player, npc, beside);
+        let (g, b) = (greeting(&app, npc), body(&app, npc));
+        assert!(g.in_progress() && !g.holds() && g.action().turn_to.is_none(), "tick {tick}: {g:?}");
+        assert_eq!([Channel::Mouth, Channel::Gaze, Channel::Pose].map(|c| b.driver(c)), [Some(Part::Greeting), Some(Part::Greeting), Some(Part::Slot)]);
+        assert_eq!(using(&app, npc), slot, "tick {tick}");
+        let (now, turned) = feet(&app);
+        assert!(at.delta_f32(now).length() < 1e-3 && (turned - yaw).abs() < 1e-3, "tick {tick}: it moved in its seat");
+    }
+}
+
+/// An NPC that drinks greets with its voice only: the clip has the head, and the body stays as it is under the hand.
+#[test]
+fn a_greeting_of_a_drinker_leaves_it_to_its_cup() {
+    let Some((mut app, _, npc, cup)) = tavern("") else { return };
+    let player = player_for(&mut app, npc);
+    {
+        // In front of the cup, the table's edge at arm's length.
+        let mut mover = app.world_mut().get_mut::<Mover>(npc).unwrap();
+        mover.loco.position = home().offset(Vec3::new(CUP_AT.x - 0.5, 0.0, CUP_AT.z));
+        mover.loco.motion.yaw = FRAC_PI_2;
+    }
+    app.world_mut().write_message(HoldProp { holder: npc, prop: cup });
+    let runs = |app: &App, id: &str| app.world().get::<ActiveUse>(npc).is_some_and(|a| a.use_id.as_str() == id);
+    assert!(until(&mut app, 20, |app| runs(app, "tankard.carry")), "never took the cup");
+    let drink = "tankard.drink";
+    app.world_mut().write_message(UseHeld { holder: npc, use_id: RecordId::new(drink) });
+    assert!(until(&mut app, 2, |app| runs(app, drink)), "never drank");
+    let mut greeted = 0;
+    for tick in 0..20 * HZ {
+        let behind = app.world().get::<Mover>(npc).unwrap().loco.motion.yaw;
+        meet(&mut app, player, npc, Vec3::new(-behind.sin(), 0.0, -behind.cos()) * BESIDE_M);
+        if !runs(&app, drink) {
+            break;
+        }
+        let (g, b) = (greeting(&app, npc), body(&app, npc));
+        if !g.in_progress() {
+            continue;
+        }
+        greeted += 1;
+        assert!(!g.holds() && g.action().turn_to.is_none(), "tick {tick}: {g:?}");
+        assert_eq!([Channel::Mouth, Channel::Gaze].map(|c| b.driver(c)), [Some(Part::Greeting), Some(Part::Hands)], "tick {tick}");
+        assert_eq!(b.taken(Part::Greeting, Channel::Gaze), Some(Strength::Displace), "tick {tick}");
+        assert!(!b.lends(Channels::POSE), "tick {tick}");
+    }
+    assert!(greeted > 0, "it never greeted while it drank: {:?}", greeting(&app, npc));
+}

@@ -91,7 +91,7 @@ use sf_controller::LocomotionIntent;
 use sf_character_bevy::Character;
 use sf_controller_bevy::{Avoider, Dormant, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
-use sf_interaction_bevy::sf_interaction::performer::Channels;
+use sf_interaction_bevy::sf_interaction::performer::{Channel, Channels};
 use sf_nav::{DEFAULT_EXTENT, DoorState, RouteLeg, RouteRules, TraverseTimes};
 use sf_nav_bevy::{NavCorridor, NavDoorStates, NavMeshes, NavQueries, NavWorldGraph};
 use sf_sky_bevy::GameClock;
@@ -536,7 +536,7 @@ pub(crate) fn drive_directives(
                 // The paused wander's held stand must not overwrite this walk.
                 w.release_held_intent();
             }
-            if body.taken(Part::Walk).is_some() {
+            if body.taken(Part::Walk, Channel::Pose).is_some() {
                 // A reaction drives, a greeting holds the actor still or an activity is on its way
                 // out; the walk restarts from wherever it hands back.
                 g.running = false;

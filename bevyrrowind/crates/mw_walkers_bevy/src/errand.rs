@@ -4,7 +4,8 @@
 //! the spot `pick_spot` chose (IN46) or `Give` it to another holder.
 //!
 //! - **Ask.** [`StartErrand`] `{ holder, prop, to }` (a script, a test, later `AI32`'s `Errand` directive): one errand
-//!   per walker, refused while it runs one, runs an activity ([`crate::activity`]) or holds anything. Ends with [`ErrandDone`] `{ result }`.
+//!   per walker, refused while it runs one, runs an activity ([`crate::activity`]), holds anything or its hand is still on
+//!   its way back from a put-down. Ends with [`ErrandDone`] `{ result }`.
 //! - **Walks** go through the walker's [`NavCorridor`] to the navmesh point nearest the target; [`DirectiveDrive`] owns
 //!   the actor meanwhile, so the wander pauses. The target is the stand pose of the use that follows (superfargoth
 //!   `interaction-object-use.md` "Reach and place": where this body reaches the resting prop, or the prop set on its
@@ -140,7 +141,7 @@ impl WalkerErrand {
     }
 }
 
-/// Asks in: one errand per walker, none while it holds anything or runs an activity (module docs, "Ask").
+/// Asks in: one errand per walker, none while its hands are kept (module docs, "Ask").
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn start_errands(
     mut commands: Commands,
@@ -150,7 +151,7 @@ pub(crate) fn start_errands(
 ) {
     for ask in asks.read() {
         let Some(mut body) = walkers.get_mut(ask.holder).ok().filter(|b| b.lends(Channels::HANDS)) else {
-            warn!("errand: {:?} is no walker, runs an errand or an activity, or holds something (one at a time)", ask.holder);
+            warn!("errand: {:?} is no walker, or its hands are not free (an errand, an activity, something held or just put down)", ask.holder);
             done.write(ErrandDone { holder: ask.holder, prop: ask.prop, result: ErrandResult::Blocked });
             continue;
         };

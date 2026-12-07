@@ -77,7 +77,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_world::{IndexedPlacement, Level, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::coords::WorldPosOf;
 
-use crate::performer::WalkerBody;
+use crate::performer::{HostSystems, WalkerBody};
 use crate::reaction::Reaction;
 use sf_world_bevy::{
     ActivateCx, ActiveWorldspace, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx,
@@ -466,6 +466,7 @@ pub fn add_held(app: &mut App) {
 /// NPC errands over a held prop (`AI31`, `errand.rs`): the asks, the `ai.errand.*` tunables and the stages on the
 /// fixed tick, after the directives serve and before the wander (which they pause while they own the actor).
 pub fn add_errands(app: &mut App) {
+    crate::performer::add(app);
     sf_ai_bevy::add_errand_tunables(app);
     // The asks the stages write (registered again by `add_held` and the interaction shell: idempotent).
     app.add_message::<crate::errand::StartErrand>()
@@ -478,10 +479,7 @@ pub fn add_errands(app: &mut App) {
         FixedUpdate,
         (crate::errand::start_errands, crate::errand::drive_errands)
             .chain()
-            .in_set(ControllerSystems::Drive)
-            .after(crate::directive_drive::drive_directives)
-            .before(drive)
-            .before(NavSystems::Corridor),
+            .in_set(HostSystems::Errand),
     );
 }
 
@@ -489,6 +487,7 @@ pub fn add_errands(app: &mut App) {
 /// interaction shell's claim table), after the directives serve and before the wander, which it pauses while it owns the
 /// actor; and their end when the body leaves the walker's hands (`body_lost.rs`).
 pub fn add_slot_uses(app: &mut App) {
+    crate::performer::add(app);
     sf_ai_bevy::add_slot_tunables(app);
     app.add_message::<crate::activity::ActivityOver>()
         .add_observer(crate::slot_use::release_on_remove)
@@ -500,16 +499,14 @@ pub fn add_slot_uses(app: &mut App) {
                 .chain()
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(ControllerSystems::Drive)
-                .after(crate::directive_drive::drive_directives)
-                .before(drive)
-                .before(NavSystems::Corridor),
+                .in_set(HostSystems::Slot),
         );
 }
 
 /// Activities (`activity.rs`, ACT2): the host on the fixed tick, after the directives serve and before the slot uses (which it
 /// directs), the other directive hosts and the wander (which it pauses).
 fn add_activities(app: &mut App) {
+    crate::performer::add(app);
     app.init_resource::<crate::activity::FramesDone>()
         .add_message::<crate::npc_hold::HoldProp>()
         .add_message::<crate::npc_hold::UseHeld>()
@@ -522,13 +519,7 @@ fn add_activities(app: &mut App) {
             crate::activity::drive_activities
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(ControllerSystems::Drive)
-                .after(crate::directive_drive::drive_directives)
-                .before(crate::slot_use::drive_slot_uses)
-                .before(crate::lamp_round::drive_lamp_uses)
-                .before(crate::errand::start_errands)
-                .before(drive)
-                .before(NavSystems::Corridor),
+                .in_set(HostSystems::Activity),
         );
 }
 
@@ -1392,14 +1383,12 @@ fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
             crate::lamp_round::drive_lamp_uses
                 .run_if(resource_exists::<sf_interaction_bevy::Lights>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
-                .in_set(ControllerSystems::Drive)
-                .after(crate::directive_drive::drive_directives)
-                .before(drive)
-                .before(NavSystems::Corridor),
+                .in_set(HostSystems::Lamp),
             drive
                 .in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
                 .after(crate::reaction::ReactionSystems::React)
+                .after(HostSystems::Gesture)
                 .before(NavSystems::Corridor),
             apply_held_intent
                 .in_set(ControllerSystems::Drive)
@@ -2131,3 +2120,7 @@ mod activity_tests;
 #[cfg(test)]
 #[path = "lamp_round_tests.rs"]
 mod lamp_round_tests;
+
+#[cfg(test)]
+#[path = "performer_tests.rs"]
+mod performer_tests;

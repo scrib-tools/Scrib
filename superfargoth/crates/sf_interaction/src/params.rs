@@ -185,7 +185,7 @@ pub struct InteractParams {
     /// How fast a body walking along with the piece it pulls or pushes makes up what it lags, 1/s (range 0-20, `IN9b2`).
     pub use_follow_gain: f32,
     /// An activity's ask with no progress for this long ends the activity, s (range 1-600, interaction-activities.md
-    /// "Ending").
+    /// "Ending"); one whose actor is still at what it did before does not start after as long.
     pub activity_step_timeout_s: f32,
     /// How far from the actor an activity's slot may be, m (range 1-100; an activity's directive names no place).
     pub activity_find_m: f32,

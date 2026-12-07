@@ -577,7 +577,7 @@ pub const USE_FOLLOW_GAIN: Def<f32> = gp(def!(float "interact.use.follow_gain" =
 pub const ACTIVITY_STEP_TIMEOUT_S: Def<f32> = gp(def!(float "interact.activity.step_timeout_s" = 30.0)
     .range(1.0, 600.0)
     .unit(Unit::Seconds)
-    .help("A step of an activity that makes no progress for this long ends the activity at once (what is held is dropped, the slot left)"));
+    .help("A step of an activity that makes no progress for this long ends the activity at once (what is held is dropped, the slot left); one whose actor is still in a seat or its hands still at work from before does not start after this long"));
 pub const ACTIVITY_FIND_M: Def<f32> = gp(def!(float "interact.activity.find_m" = 8.0)
     .range(1.0, 100.0)
     .unit(Unit::Meters)

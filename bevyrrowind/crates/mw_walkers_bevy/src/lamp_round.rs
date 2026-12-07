@@ -46,7 +46,7 @@ use sf_ai_bevy::{AiActor, AiAmbient, AiDirectives, AiExecSettings, AiLogicalBody
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, GameInstant};
-use sf_interaction_bevy::sf_interaction::performer::Channels;
+use sf_interaction_bevy::sf_interaction::performer::{Channel, Channels};
 use sf_interaction_bevy::sf_interaction::{UserKey, VERB_RELIGHT, VERB_SNUFF};
 use sf_interaction_bevy::{ActivateCommand, InteractionSettings, InteractionUser, Lights};
 use sf_nav::DEFAULT_EXTENT;
@@ -279,7 +279,7 @@ pub(crate) fn drive_lamp_uses(
             continue;
         };
         let mut walk = use_.copied().filter(|u| u.directive == id).unwrap_or(WalkerLampUse { directive: id, goal: None });
-        if body.taken(Part::Lamp).is_some() {
+        if body.taken(Part::Lamp, Channel::Pose).is_some() {
             // Something above has the body; the walk restarts from where it hands back.
             body.set(Part::Lamp, None);
             walk.goal = None;
