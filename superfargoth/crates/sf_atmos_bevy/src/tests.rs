@@ -263,3 +263,23 @@ fn feature_switches_registered() {
     assert!(!running(&app, "sky.sun_vis.enabled"), "off at the console layer");
     assert!(running(&app, "sky.froxels.enabled"), "the others untouched");
 }
+
+/// BG-233: a session that starts indoors has no camera in the sky and no weather fog yet: the fog
+/// and froxel pipelines are planned from the switches, and not when those are off.
+#[test]
+fn the_froxels_are_planned_before_any_weather_has_fog() {
+    let mut app = app(1.0);
+    let planned = |app: &mut App| {
+        app.world_mut().run_system_once(drive).unwrap();
+        let f = app.world().resource::<CloudFrame>();
+        assert!(f.froxels.is_none(), "nothing runs");
+        (f.planned, f.planned_froxels)
+    };
+    assert!(!app.world().resource::<Fog>().settings.any(), "no fog yet");
+    assert_eq!(planned(&mut app), (true, true));
+    app.world_mut().resource_mut::<FroxelsEnabled>().0 = false;
+    assert_eq!(planned(&mut app), (true, false), "sky.froxels.enabled off");
+    app.world_mut().resource_mut::<FroxelsEnabled>().0 = true;
+    app.world_mut().resource_mut::<Fog>().enabled = false;
+    assert_eq!(planned(&mut app), (false, false), "no fog, no clouds");
+}

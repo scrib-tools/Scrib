@@ -254,7 +254,14 @@ impl Fog {
     /// The froxel grid that runs this frame: the settings, while the fog draws and the switch is on.
     #[must_use]
     pub fn running_froxels(&self, switch: FroxelsEnabled) -> Option<FroxelSettings> {
-        self.froxels.filter(|_| self.enabled && self.settings.any() && switch.0)
+        self.froxels.filter(|_| self.settings.any() && self.plans_froxels(switch))
+    }
+
+    /// Whether the froxels can run this session (their pipelines are planned, BG-233): the switches
+    /// alone, not whether the weather has fog now (a session that starts indoors has none yet).
+    #[must_use]
+    pub fn plans_froxels(&self, switch: FroxelsEnabled) -> bool {
+        self.froxels.is_some() && self.enabled && switch.0
     }
 }
 
@@ -387,8 +394,11 @@ struct Drift(FogDrift);
 #[allow(clippy::struct_excessive_bools, reason = "independent per-frame switches")]
 pub(crate) struct CloudFrame {
     pub active: bool,
-    /// The cloud or fog passes are on (their pipelines are planned for the camera targets, BG-233).
+    /// The cloud or fog passes are switched on, whatever the weather (their pipelines are planned
+    /// for the camera targets, BG-233).
     pub planned: bool,
+    /// The froxel passes too ([`Fog::plans_froxels`]).
+    pub planned_froxels: bool,
     /// The clouds draw (`active` may hold for the fog alone).
     pub clouds: bool,
     pub glows: [Vec4; GLOWS],
@@ -702,7 +712,8 @@ fn drive(
         curl: noise2_state.images().filter(|_| noise_v2).map(|i| i.curl.clone()),
         field: noise2_state.images().filter(|_| noise_v2).map(|i| i.field.clone()),
         active,
-        planned: clouds.enabled || fog_on,
+        planned: clouds.enabled || fog.enabled,
+        planned_froxels: fog.plans_froxels(*froxels_on),
         clouds: clouds.enabled,
         fog: fog_on.then_some(fog.settings),
         fog_bank_edges: bank_edges.0,

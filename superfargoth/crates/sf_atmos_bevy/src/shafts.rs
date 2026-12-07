@@ -361,12 +361,15 @@ const BLOOM: TextureFormat = TextureFormat::Rgba16Float;
 
 /// The main world's [`LightShafts`] and [`ShaftsSun`], extracted.
 #[derive(Resource, Clone, Copy, Debug, Default)]
-struct ShaftsFrame {
+pub(crate) struct ShaftsFrame {
     settings: Option<LightShafts>,
     sun: Option<Vec3>,
     /// The passes are on (sun or not), and with bloom: their pipelines are planned for the
     /// catalog's views (BG-233).
     planned: Option<bool>,
+    /// The sky's occluded variant is planned: these passes or the sun visibility (which binds the
+    /// same vendored hook) are on, sun or not (BG-233).
+    pub(crate) planned_sky: bool,
 }
 
 /// A render-world camera that gets the light shaft passes (while [`LightShafts::enabled`], with a
@@ -612,8 +615,14 @@ pub(crate) fn extract(
     cameras: Extract<Query<CameraItem, With<bevy_camera::Camera3d>>>,
 ) {
     let on = settings.enabled && sun.0.is_some();
-    let sun_vis_on = sun_vis.as_ref().is_some_and(|s| s.enabled) && sun.0.is_some();
-    commands.insert_resource(ShaftsFrame { settings: on.then_some(**settings), sun: sun.0, planned: settings.enabled.then_some(settings.bloom) });
+    let sun_vis_enabled = sun_vis.as_ref().is_some_and(|s| s.enabled);
+    let sun_vis_on = sun_vis_enabled && sun.0.is_some();
+    commands.insert_resource(ShaftsFrame {
+        settings: on.then_some(**settings),
+        sun: sun.0,
+        planned: settings.enabled.then_some(settings.bloom),
+        planned_sky: settings.enabled || sun_vis_enabled,
+    });
     for (entity, atmosphere) in &cameras {
         let mut e = commands.entity(entity);
         if on && atmosphere {
@@ -643,7 +652,7 @@ fn queue_pipelines(
     mut plan: Option<ResMut<bevy_pbr::precache::ViewPipelinePlan>>,
 ) {
     if let Some(p) = plan.as_deref_mut() {
-        p.set_light_shafts(frame.planned.is_some());
+        p.set_light_shafts(frame.planned_sky);
     }
     let Some(pipelines) = pipelines else { return };
     // BG-233: while the passes are on, the planned camera targets too (a session that starts

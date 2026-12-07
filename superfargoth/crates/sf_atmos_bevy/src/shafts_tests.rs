@@ -220,3 +220,23 @@ fn the_bloom_pass_runs_only_while_shafts_and_bloom_are_on() {
     main.resource_mut::<LightShafts>().enabled = false;
     assert_eq!(run(&mut main, &mut render), (false, false), "sky.shafts.enabled off (--off shafts): no bloom either");
 }
+
+/// BG-233: the sky's occluded variant is planned while the light shafts or the sun visibility (the
+/// default) are on, with no sun yet (a session that starts indoors).
+#[test]
+fn the_occluded_sky_is_planned_for_the_shafts_or_the_sun_visibility() {
+    let mut main = World::new();
+    main.insert_resource(ShaftsSun(None));
+    let mut render = World::new();
+    render.init_resource::<MainWorld>();
+    let extract = render.register_system(shafts::extract);
+    for (shafts_on, sun_vis, want) in [(false, false, false), (true, false, true), (false, true, true)] {
+        main.insert_resource(LightShafts { enabled: shafts_on, ..LightShafts::default() });
+        main.insert_resource(SunVisibility { enabled: sun_vis, ..SunVisibility::default() });
+        std::mem::swap(&mut main, &mut *render.resource_mut::<MainWorld>());
+        render.run_system(extract).expect("extract runs");
+        render.flush();
+        std::mem::swap(&mut main, &mut *render.resource_mut::<MainWorld>());
+        assert_eq!(render.resource::<shafts::ShaftsFrame>().planned_sky, want, "shafts {shafts_on}, sun visibility {sun_vis}");
+    }
+}

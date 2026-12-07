@@ -612,14 +612,14 @@ fn queue_pipelines(
 ) {
     let Some(pipelines) = pipelines else { return };
     // BG-233: the planned camera targets as well as the cloud cameras (a session that starts
-    // indoors exits with them built), while the cloud or fog passes are on; the froxel passes
-    // only while the froxels run.
+    // indoors exits with them built), while the cloud or fog passes are switched on (the
+    // froxel passes: their own switch), whatever the weather does now.
     let planned: Vec<u32> = match &plan {
         Some(p) if frame.planned => p.views().iter().map(|v| v.msaa_samples).collect(),
         _ => Vec::new(),
     };
-    let plan_froxels = frame.froxels.is_some() && !planned.is_empty();
-    if froxel_ids.0.is_none() && (!views.is_empty() || plan_froxels) {
+    let plan_froxels = frame.planned_froxels && !planned.is_empty();
+    if froxel_ids.0.is_none() && frame.planned_froxels && (!views.is_empty() || plan_froxels) {
         froxel_ids.0 = Some((
             cache.queue_compute_pipeline(pipelines.compute(&pipelines.froxel_inject, &pipelines.froxel_shaders[0], "inject")),
             cache.queue_compute_pipeline(pipelines.compute(&pipelines.froxel_integrate, &pipelines.froxel_shaders[1], "integrate")),
