@@ -2015,11 +2015,11 @@ pub(crate) fn player_clips(store: &Store, manifest: &Manifest) -> mw_player_bevy
             return mw_player_bevy::PlayerClips::default();
         }
     };
-    // The player's own slots, then every baked seat clip (AN26c2: the seat rules play them
+    // The player's own slots, then every baked pose clip (AN26c2: the seat rules play sit, lie and lean
     // through the character's `interact.sit.*` aliases).
     let mut wanted = mw_player_bevy::player_slots();
     for (name, _) in &graph.slot_clips {
-        if mw_player_bevy::is_seat_clip(name) && !wanted.contains(name) {
+        if mw_player_bevy::is_pose_clip(name) && !wanted.contains(name) {
             wanted.push(name.clone());
         }
     }

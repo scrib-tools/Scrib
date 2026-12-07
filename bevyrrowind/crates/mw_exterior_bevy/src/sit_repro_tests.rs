@@ -39,8 +39,6 @@ const SEATS: [&str; 3] = ["furn_com_rm_chair_03", "furn_com_r_chair_01", "furn_c
 const PLACEMENT: PlacementId = PlacementId(9_001);
 /// Fixed ticks a use runs after the Sit command.
 const TICKS: usize = 180;
-/// The seat fallback family (`mw_player_bevy` `SEAT_FALLBACK_FAMILY`, private there).
-const SEAT_FALLBACK_FAMILY: &str = "seat.chair";
 const ENTER: &str = "interact.sit.enter";
 const LOOP: &str = "interact.sit.loop";
 
@@ -145,7 +143,7 @@ fn load() -> Option<Real> {
     };
     let defs = mw_interaction_bevy::load_defs(&store, &manifest);
     let clips = player_clips(&store, &manifest);
-    let clip_sets = SeatClipSets::from_names(clips.slots.iter().map(|c| c.slot.as_str()), SEAT_FALLBACK_FAMILY);
+    let clip_sets = mw_player_bevy::pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()));
     let Some(cell) = mw_world::find_cell(&content.db, CELL) else {
         eprintln!("no cell {CELL:?}; skipping");
         return None;
@@ -187,7 +185,7 @@ fn player_clips(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> PlayerC
     };
     let mut wanted = mw_player_bevy::player_slots();
     for (name, _) in &graph.slot_clips {
-        if mw_player_bevy::is_seat_clip(name) && !wanted.contains(name) {
+        if mw_player_bevy::is_pose_clip(name) && !wanted.contains(name) {
             wanted.push(name.clone());
         }
     }
@@ -428,7 +426,7 @@ fn run(real: &Real, seat: &Seat, (name, feet, yaw): (&str, Vec3, f32)) -> (Strin
 #[ignore = "needs a Morrowind install and the game's bake; the player's Sit reaches Entered from every stance on the real seats"]
 fn sit_repro_real_seats_per_stance() {
     let Some(real) = load() else { return };
-    let seat_clips: Vec<&str> = real.clips.slots.iter().map(|c| c.slot.as_str()).filter(|s| mw_player_bevy::is_seat_clip(s)).collect();
+    let seat_clips: Vec<&str> = real.clips.slots.iter().map(|c| c.slot.as_str()).filter(|s| mw_player_bevy::is_pose_clip(s)).collect();
     println!("baked seat clips ({}): {seat_clips:?}", seat_clips.len());
     println!("interact.sit.enter refuse_ratio: {:?}", rule_refuse_ratio());
     for seat in &real.seats {

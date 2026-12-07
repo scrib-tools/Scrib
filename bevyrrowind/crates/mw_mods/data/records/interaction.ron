@@ -1,7 +1,8 @@
 // Bevyrrowind's interaction verbs (builtin mod `mw`; interaction-adapter.md "Defs from data (IN48)"): the
 // `sf.interact.verb` records for the verbs no offered activation row names. The offered rows' verbs and
 // prompts are the pack's code vocabulary (`mw_interaction::data::vocabulary`); a mod relabels any verb, or
-// adds its own, with a record of the same kind. No def layers: every vanilla def is generated in code.
+// adds its own, with a record of the same kind. One def layer, the unbound wall lean spot: every vanilla def is
+// generated in code.
 // Priorities follow the code defs (`mw_interaction::defs`): class verbs 1, pose verbs 0.
 [
   define(kind: "sf.interact.verb", id: "search", value: (label: "Search", priority: 1)),
@@ -10,4 +11,10 @@
   define(kind: "sf.interact.verb", id: "pass", value: (label: "Pass", priority: 0)),
   // A loose item's second verb (Q; E while its Take is held to commit): into the hands, not the pack.
   define(kind: "sf.interact.verb", id: "carry", value: (label: "Carry", priority: 1)),
+  // A wall lean spot (clip family `lean.wall`, interaction.md "Lean spots"): one standing `lean` slot whose frame is
+  // the leaner's root on the floor, back to the wall behind it (-Z), entered from the front. Morrowind has no lean
+  // markers, so nothing binds it here: a level or a mod binds it (`sf.interact.bind`) to a placement standing where
+  // the spot is, facing out from the wall.
+  define(kind: "sf.interact.def", id: "mw/lean_wall", value: (slots: { "lean_0": Some((kind: Pose(family: "lean"),
+    verb: "lean", clips: "lean.wall", entrances: [(side: Front, approach: (0.0, 0.0, 0.3))])) })),
 ]

@@ -156,8 +156,8 @@ wall-bar, bench-bed, overview), visual check ANIM-19. 28 stock-body NPCs on the 
 action with a short `Wait`: three rows of 5-7 facing their camera (22 free-standing `life.*` clips that start and end on
 the stand.idle hub, replayed `at` their spawn), a pit fire (`light_pitfire00`) with two warming their hands and one
 sitting on the ground (`seat.floor.b14.*`), and four greybox stations (wall, counter, bench, bed) whose boxes are placed
-from their `*-stand` spawn by motiongen's `furniture.toml` frames (`lean.wall.auto.*`, `lean.counter.auto.*`,
-`seat.bench.b48.auto.*`, `bed.sit_edge.b52.auto.*`). No new level fields. Reachable:
+from their `*-stand` spawn by motiongen's `furniture.toml` frames (`lean.wall.*`, `counter.bar.*`,
+`seat.bench.b48.auto.*`, `seat.bed_edge.b52.*`). No new level fields. Reachable:
 `level/life_actions_reach_tests.rs` (every step resolves on each body, free clips end within 0.25 m of their start,
 furniture pieces land on their boxes through the loop).
 

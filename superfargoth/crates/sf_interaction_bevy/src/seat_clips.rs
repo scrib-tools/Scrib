@@ -143,12 +143,25 @@ fn parse(name: &str) -> Option<(&str, u16, bool, Part)> {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SeatClipSets {
     families: HashMap<String, BTreeMap<u16, SeatSet>>,
-    fallback: String,
+    /// Fallback families, each serving the families of its own kind ([`kind_of`]).
+    fallbacks: Vec<String>,
+}
+
+/// A family's kind: its first segment (`seat.chair` -> `seat`, `counter.table` -> `counter`).
+fn kind_of(family: &str) -> &str {
+    family.split('.').next().unwrap_or(family)
+}
+
+/// The clip family a slot name belongs to under the naming contract (module docs), `None` for any other name
+/// (`seat.chair.b48.loop.fidget` too). A host loads the pose clips of its game's families by it.
+#[must_use]
+pub fn pose_clip_family(name: &str) -> Option<&str> {
+    parse(name).map(|(family, ..)| family)
 }
 
 impl SeatClipSets {
-    /// Indexes `names` by the naming contract; `fallback` is the family used when a seat's own has
-    /// no set (data: the host names it).
+    /// Indexes `names` by the naming contract; `fallback` is the family used when a family of its kind
+    /// ([`kind_of`]) has no set (data: the host names it; empty: none). [`Self::with_fallback`] adds one per kind.
     pub fn from_names(names: impl IntoIterator<Item = impl AsRef<str>>, fallback: &str) -> Self {
         let mut families: HashMap<String, BTreeMap<u16, SeatSet>> = HashMap::new();
         let names: Vec<String> = names.into_iter().map(|n| n.as_ref().to_owned()).collect();
@@ -171,25 +184,46 @@ impl SeatClipSets {
                 }
             }
         }
-        Self { families, fallback: fallback.to_owned() }
+        Self { families, fallbacks: Vec::new() }.with_fallback(fallback)
     }
 
-    /// `family`'s set nearest `band_cm` (tie: the lower band), else the fallback family's, else
+    /// Adds `family` as the fallback of its kind (the first one named per kind wins; empty: nothing).
+    #[must_use]
+    pub fn with_fallback(mut self, family: &str) -> Self {
+        if !family.is_empty() && !self.fallbacks.iter().any(|f| kind_of(f) == kind_of(family)) {
+            self.fallbacks.push(family.to_owned());
+        }
+        self
+    }
+
+    /// The fallback family of `family`'s kind, never `family` itself: a counter never falls back to a seat.
+    fn fallback_of(&self, family: &str) -> Option<&str> {
+        self.fallbacks.iter().map(String::as_str).find(|f| kind_of(f) == kind_of(family) && *f != family)
+    }
+
+    /// Whether a user of the seat rules can run a slot of `family` at `band_cm` here: [`Self::resolve_chain`]
+    /// finds a set with a loop (a missing enter or exit runs procedurally). A verb that cannot run is not offered.
+    #[must_use]
+    pub fn playable(&self, family: &str, band_cm: u16) -> bool {
+        self.resolve_chain(family, band_cm).is_some_and(|s| s.seated.is_some())
+    }
+
+    /// `family`'s set nearest `band_cm` (tie: the lower band), else its kind's fallback family's, else
     /// `None`.
     #[must_use]
     pub fn resolve(&self, family: &str, band_cm: u16) -> Option<&SeatSet> {
         self.families
             .get(family)
             .and_then(|bands| nearest(bands, band_cm))
-            .or_else(|| self.families.get(&self.fallback).and_then(|bands| nearest(bands, band_cm)))
+            .or_else(|| self.fallback_of(family).and_then(|f| self.families.get(f)).and_then(|bands| nearest(bands, band_cm)))
     }
 }
 
 impl SeatClipSets {
     /// The set a user of the seat rules plays (`interact.sit.enter` -> `.loop` -> `.exit`): `family`'s nearest
     /// **whole** set ([`SeatSet::whole`]: baked clips win), else `family`'s nearest set with a loop (its missing enter
-    /// or exit is unbound: the action layer runs the procedural one, `sf_action::PoseBlendPath`), else the fallback
-    /// family's nearest whole one, else [`Self::resolve`]'s. A host's clip set can be partial: a bake drops a clip its
+    /// or exit is unbound: the action layer runs the procedural one, `sf_action::PoseBlendPath`), else its kind's
+    /// fallback family's nearest whole one, else [`Self::resolve`]'s. A host's clip set can be partial: a bake drops a clip its
     /// cook refuses (BG-220); the slot's own loop is the right pose, so it beats another family's whole chain.
     #[must_use]
     pub fn resolve_chain(&self, family: &str, band_cm: u16) -> Option<&SeatSet> {
@@ -197,7 +231,7 @@ impl SeatClipSets {
         let whole = |family: &str| self.families.get(family).and_then(|bands| nearest_of(bands, band_cm, SeatSet::whole));
         whole(family)
             .or_else(|| own.and_then(|bands| nearest_of(bands, band_cm, |s| s.seated.is_some())))
-            .or_else(|| whole(&self.fallback))
+            .or_else(|| self.fallback_of(family).and_then(whole))
             .or_else(|| self.resolve(family, band_cm))
     }
 }
@@ -309,6 +343,23 @@ mod tests {
         let old = sets.resolve("seat.chair.old", 48).expect("style family");
         assert_eq!(old.seated(), Some(SlotKey::of("seat.chair.old.b48.loop")));
         assert_eq!(old.enter(Side::Front), None);
+    }
+
+    /// Interaction.md "Using a slot" 6: a fallback family serves its own kind only (first segment); one per kind;
+    /// `playable` is whether a seat-rules user finds a loop.
+    #[test]
+    fn a_fallback_serves_its_own_kind_only() {
+        let sets = SeatClipSets::from_names(["seat.chair.b48.loop", "counter.bar.enter", "counter.bar.loop"], "seat.chair")
+            .with_fallback("counter.bar")
+            .with_fallback("seat.stool");
+        let bar = Some(SlotKey::of("counter.bar.loop"));
+        assert_eq!(sets.resolve_chain("counter.table", 84).and_then(SeatSet::seated), bar, "a table station leans as a bar");
+        assert_eq!(sets.resolve("counter.table", 98).and_then(SeatSet::seated), bar);
+        assert_eq!(sets.resolve_chain("seat.throne", 60).and_then(SeatSet::seated), Some(SlotKey::of("seat.chair.b48.loop")), "the first seat fallback stays");
+        assert!(sets.resolve_chain("bed.lie", 52).is_none() && sets.resolve("lean.wall", 0).is_none(), "never another kind's pose");
+        assert!(sets.playable("counter.table", 84) && sets.playable("seat.bench", 48));
+        assert!(!sets.playable("bed.lie", 52) && !sets.playable("lean.wall", 0));
+        assert!(!SeatClipSets::from_names(["seat.chair.b48.loop"], "").playable("seat.stool", 64), "no fallback: own family only");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-07 (pose slots, names): the bed-edge sit, counter lean and wall lean animations now load for the player under the names the furniture asks for; a table station leans with the bar's animation, and a counter or bed never borrows a chair's sit. A wall lean spot is data a level or mod places.
 - 2026-12-07 (pose slots, procedural enter): a seat, bed or counter whose sit-down or get-up animation is missing no longer refuses the player: the character walks to the spot in front of it and eases into the held pose (and back out), feet planted, over `interact.pose.blend_s`; a real animation still wins when the bake has one.
 - 2026-12-07 (GPU water, reflections): with DLSS on, the water's scene copy and reflections are now computed at the resolution the game actually renders instead of the window's (switch `water.targets.render_resolution`), same picture.
 - 2026-12-07 (GPU water, motion vectors): the water's motion-vector redraw now skips water hidden behind buildings and hills before shading it (switch `water.velocity.depth_test`), same result.

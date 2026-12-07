@@ -244,8 +244,19 @@ fn seat_clips_answer_the_aliased_seat_slot() {
     use sf_action::{Aliased, SlotAliases, SlotSource};
     const ENTER: &str = "seat.chair.b48.enter.left";
     const LOOP: &str = "seat.chair.b48.loop";
-    assert!(is_seat_clip(ENTER));
-    assert!(!is_seat_clip("traverse.mantle.waist"));
+    assert!(is_pose_clip(ENTER));
+    assert!(!is_pose_clip("traverse.mantle.waist"));
+    // Every pose family the defs name loads, batch and unbanded names too; fidgets and unknown families do not.
+    for name in ["bed.lie.b52.auto.exit.left", "seat.bed_edge.b52.loop", "counter.bar.enter", "lean.wall.loop"] {
+        assert!(is_pose_clip(name), "{name}");
+    }
+    for name in ["seat.chair.b48.loop.fidget", "lean.post.loop", "life.bow"] {
+        assert!(!is_pose_clip(name), "{name}");
+    }
+    // A table station leans with the bar's clips; a counter never sits with a chair's.
+    let sets = pose_clip_sets(["seat.chair.b48.loop", "counter.bar.loop"]);
+    assert_eq!(sets.resolve_chain("counter.table", 84).and_then(sf_interaction_bevy::SeatSet::seated), Some(SlotKey::of("counter.bar.loop")));
+    assert!(sets.resolve_chain("lean.wall", 0).is_none(), "no wall clips: no lean, never a chair's sit");
     let clip = Arc::new(walk_clip(&biped()));
     let clips = [SlotClip { slot: ENTER.into(), clip: clip.clone() }, SlotClip { slot: LOOP.into(), clip: clip.clone() }];
     let enter = SlotKey::of("interact.sit.enter");

@@ -157,19 +157,22 @@ pub fn player_slots() -> Vec<String> {
     TRAVERSAL_SLOTS.iter().chain(&draw).map(|s| (*s).to_owned()).chain(combat).collect()
 }
 
-/// The prefix of the game's seat clip slots: families `seat.floor|stool|chair|bench`
-/// (`mw_interaction` `defs.rs` `seat_family`), named by the contract of
-/// [`sf_interaction_bevy::SeatClipSets`] (`<family>.b<cm>.{enter.<side>, loop, exit.<side>}`).
-const SEAT_CLIP_PREFIX: &str = "seat.";
-/// The seat family whose clips stand in for a family with none (`mw_interaction`'s chair family).
-const SEAT_FALLBACK_FAMILY: &str = "seat.chair";
-
-/// Whether `name` is one of the game's seat clip slots (named `seat.<family>...`, families
-/// `seat.floor|stool|chair|bench` from `mw_interaction` `defs.rs` `seat_family`; naming contract
-/// of [`sf_interaction_bevy::SeatClipSets`]). The host loads every baked one with [`player_slots`].
+/// Whether `name` is one of the game's pose clip slots (sit, lie, lean): a slot named by the contract of
+/// [`sf_interaction_bevy::SeatClipSets`] (interaction.md "Using a slot" 6) whose family the game's defs name
+/// (`mw_interaction::data::CLIP_FAMILIES`). The host loads every baked one with [`player_slots`].
 #[must_use]
-pub fn is_seat_clip(name: &str) -> bool {
-    name.starts_with(SEAT_CLIP_PREFIX)
+pub fn is_pose_clip(name: &str) -> bool {
+    sf_interaction_bevy::pose_clip_family(name).is_some_and(|f| mw_interaction::data::CLIP_FAMILIES.contains(&f))
+}
+
+/// The pose clip sets of a body whose baked slots are `names`, with the game's fallback family per kind
+/// (`mw_interaction::data::FALLBACK_CLIP_FAMILIES`: a stool without clips sits as a chair, a table station leans
+/// as a bar's).
+#[must_use]
+pub fn pose_clip_sets<'a>(names: impl IntoIterator<Item = &'a str>) -> sf_interaction_bevy::SeatClipSets {
+    mw_interaction::data::FALLBACK_CLIP_FAMILIES
+        .iter()
+        .fold(sf_interaction_bevy::SeatClipSets::from_names(names, ""), |sets, f| sets.with_fallback(f))
 }
 
 /// A baked slot clip: its length and root track (action.md B2a; a cooked clip is a `RootPath`).
@@ -207,11 +210,11 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     poise::add(app, db.clone());
     defense::add(app, db.clone());
     let sheet = combat::load_sheet(&clips);
-    let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_seat_clip(s)).cloned();
+    let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_pose_clip(s)).cloned();
     let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
         .with_accents(clips.slots.iter().map(|c| (c.slot.as_str(), &*c.clip)));
     bevy_log::info!("player: {} attack slot clips carry accents (Morrowind sections)", avatar_slots.accent_count());
-    let seat_sets = sf_interaction_bevy::SeatClipSets::from_names(clips.slots.iter().map(|c| c.slot.as_str()), SEAT_FALLBACK_FAMILY);
+    let seat_sets = pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()));
     mw_controls_bevy::add(app);
     app.add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))
         .insert_resource(rules(&clips.slots, sheet.as_ref()))
@@ -276,7 +279,7 @@ pub fn rules(clips: &[SlotClip], sheet: Option<&CompiledSheet>) -> ActionRules {
     for c in clips {
         if TRAVERSAL_SLOTS.contains(&c.slot.as_str()) {
             slots = slots.with(&c.slot, SlotInfo::once(c.clip.duration));
-        } else if is_seat_clip(&c.slot) {
+        } else if is_pose_clip(&c.slot) {
             // A seat clip is timed under its own name: the seat rules reach it through the
             // character's aliases (`interact.sit.*`, `sf_action::Aliased`).
             let info = if c.slot.split('.').any(|s| s == "loop") { SlotInfo::looping() } else { SlotInfo::once(c.clip.duration) };

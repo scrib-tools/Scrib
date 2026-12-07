@@ -9,8 +9,8 @@
 //!   so a mod relabels any verb the same way.
 //! - **Tags** (filters): the state tags the code sets (`lit`, `locked`, `burning`, `wet`, `charred`,
 //!   `door.open`) and the user tag `npc` ([`TAGS`]).
-//! - **Materials**: the eight [`Material`] names. **Families**: `seat`, `bed`, `counter`
-//!   ([`FAMILIES`]); **clip families**: the furniture defs' ([`CLIP_FAMILIES`]).
+//! - **Materials**: the eight [`Material`] names. **Families**: `seat`, `bed`, `counter`, `lean`
+//!   ([`FAMILIES`]); **clip families**: the furniture defs' and the wall lean's ([`CLIP_FAMILIES`]).
 
 use sf_interaction::data::{VerbData, Vocabulary};
 
@@ -23,13 +23,20 @@ use crate::material::Material;
 /// The filter tags the pack's code sets: state tags, then user tags.
 pub const TAGS: [&str; 7] = ["lit", "locked", "burning", "wet", "charred", "door.open", crate::defs::USER_NPC];
 
-/// The pose and surface families of the furniture defs (`crate::defs`).
-pub const FAMILIES: [&str; 3] = ["seat", "bed", "counter"];
+/// The pose and surface families of the furniture defs (`crate::defs`) and of the wall lean spot (the base data's
+/// `mw/lean_wall`, interaction.md "Wall lean spots").
+pub const FAMILIES: [&str; 4] = ["seat", "bed", "counter", "lean"];
 
 /// The clip families of the furniture defs (`crate::defs`: seats, the bed's lie and edge, the
-/// table and counter leans).
-pub const CLIP_FAMILIES: [&str; 8] =
-    ["seat.floor", "seat.bench", "seat.chair", "seat.stool", "seat.bed_edge", "bed.lie", "counter.table", "counter.bar"];
+/// table and counter leans) and of the wall lean spot: the pose clips a host loads
+/// (`mw_player_bevy::is_pose_clip`; interaction.md "Using a slot" 6).
+pub const CLIP_FAMILIES: [&str; 9] =
+    ["seat.floor", "seat.bench", "seat.chair", "seat.stool", "seat.bed_edge", "bed.lie", "counter.table", "counter.bar", "lean.wall"];
+
+/// The fallback clip family of each kind (interaction.md "Using a slot" 6): a family of the same kind (first segment)
+/// with no clips plays this one's (`seat.throne` sits as a chair, a `counter.table` station leans as a bar's); a
+/// kind without one here has no fallback (a bed is never lain on with a chair's clips).
+pub const FALLBACK_CLIP_FAMILIES: [&str; 2] = ["seat.chair", "counter.bar"];
 
 /// The priority the code defs give `verb` of a row with `action`.
 fn priority(name: &str, action: DefaultAction) -> i16 {

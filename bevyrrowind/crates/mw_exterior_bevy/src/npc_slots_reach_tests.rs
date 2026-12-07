@@ -62,7 +62,7 @@ pub(crate) fn bodies(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> Ve
             let loadable: Vec<String> = graph
                 .slot_clips
                 .iter()
-                .filter(|(name, _)| mw_player_bevy::is_seat_clip(name))
+                .filter(|(name, _)| mw_player_bevy::is_pose_clip(name))
                 .filter(|(_, index)| {
                     graph.clips.get(usize::from(*index)).is_some_and(|clip| library.clip(&clip.product).is_ok())
                 })

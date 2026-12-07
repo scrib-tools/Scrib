@@ -307,6 +307,14 @@ pub enum Hold { Claim(SlotRef), Ticket(SlotRef) }   // one per user
    Tests: `sf_action` `tests_pose.rs` (chair, bed, baked clip wins, blend 0), `seat_clips.rs`
    `a_seat_rules_user_takes_the_nearest_whole_chain`, `mw_player_bevy` `tests_avatar.rs`
    `a_procedural_enter_shows_the_loop_and_the_exit_blends_it_out`.
+6. **Clip names (2026-12-07).** The slot's `clips` family is the contract: the defs name it, the bake names its
+   slots after it (motion-generation.md "Interaction families"), never the reverse. Slot names:
+   `<family>[.b<band cm>][.<batch>].{enter[.<side>], loop, exit[.<side>]}`: no band = band 0 (one set for every band),
+   no side = front, a batch segment after the band (`auto`, a second generated batch) only fills the parts that band's
+   plain clips lack (`seat_clips.rs` `parse`). The **fallback family serves its own kind only** (the first segment:
+   `seat.chair` stands in for `seat.throne` or `seat.bed_edge`, `counter.bar` for `counter.table`), never another
+   kind: a counter is never leaned on with a chair's sit. A host loads every baked slot whose family its game's defs
+   name (Bevyrrowind: `mw_interaction::data::CLIP_FAMILIES`, `mw_player_bevy::is_pose_clip`).
 
 The NPC path is `sf_ai`'s `UseSlot(slot)` operator (claim, approach, enter, loop, exit), emitting the same `Command`
 (`Activate(tag)` + target) the player's input does (net rule 2). Smart objects add method fragments per slot kind
@@ -707,6 +715,17 @@ and Right) and the `counter.*` stations (`counter.table`, `counter.bar`, entered
 bake slots + the lift / yaw fix of AN30a's bodies), IN3c needs AN30d/e (lean clips). Wall leans (RDR2 "lean with hand
 on post", GTA `WORLD_HUMAN_LEANING`, Cyberpunk rail workspots) need spots on walls that no data authors: a later cook
 row (vertical faces beside the navmesh), not IN3.
+
+**Wall lean spots (2026-12-07).** A wall lean is an authored spot, as shipped engines place them: Bethesda furniture
+markers carry per-direction entry points and a lean flag (https://ck.uesp.net/wiki/Furniture, search summary, research
+`interaction-anim-2026-12-07/01` §3), UE Smart Objects are slots authored on the object
+(https://dev.epicgames.com/documentation/unreal-engine/smart-objects-in-unreal-engine---overview, §1.1), Cyberpunk workspots are
+placed resources an entity plays (https://wiki.redmodding.org/cyberpunk-2077-modding/modding-guides/animations/abusing-workspots, §2). So the framework has no wall search: a spot is a def with one `Pose` slot of family `lean` and
+clip family `lean.wall`, its frame the leaner's root on the floor with the wall behind (-Z), entered from the front,
+bound to a placement by data (`sf.interact.def` + `sf.interact.bind`, interaction-data.md). Bevyrrowind's base data
+defines it unbound (`mw/lean_wall`, `mw_mods/data/records/interaction.ron`): Morrowind has no lean markers, so a level
+or a mod binds it. A cook rule that places spots along walls (the vertical faces beside the navmesh, above) is a pack
+row that waits for the owner's go: it changes where every NPC idles.
 
 **Hand IK (IN3d).** Contact points are cooked into the slot's `IkTargets.hands` (object frame, `[left, right]`, empty
 = none): armrest tops (seat collision above the seat band within the seat's width, per side) and, for stations, the
