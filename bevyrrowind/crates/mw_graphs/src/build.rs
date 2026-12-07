@@ -45,7 +45,7 @@ use std::collections::BTreeMap;
 
 use sf_anim::RootMotionMode;
 use sf_anim_graph::asset::{
-    BlendMode, ClipFallback, ClipRef, ConditionSpec as C, GraphAsset, JointRef, LayerMode, LayerSpec, MaskRule, MaskSpec, NodeSpec, OpSpec,
+    BlendMode, ClipFallback, ClipRef, ConditionSpec as C, EffectorSpec, GraphAsset, JointRef, LayerMode, LayerSpec, MaskRule, MaskSpec, NodeSpec, OpSpec,
     ParamKind, ParamSpec, Sample1D, Sample2D, StateSpec, SyncRole, SyncSpec, TransitionSpec, ValueSpec,
 };
 
@@ -141,6 +141,12 @@ pub mod params {
     /// arm animated.
     pub const HAND_IK_L: &str = "hand_ik_l";
     pub const HAND_IK_R: &str = "hand_ik_r";
+    /// Humanoids, 0..1: the trunk gives for the left / right hand's target (full-body IK onto the same
+    /// [`super::ik::HAND_L`] / [`super::ik::HAND_R`] targets before the arm's two-bone IK): a host raises it
+    /// when the target is past the arm's reach (an object use's grip, interaction-object-use.md "Reach and
+    /// place"). 0 skips the solve.
+    pub const HAND_BODY_L: &str = "hand_body_l";
+    pub const HAND_BODY_R: &str = "hand_body_r";
     /// Humanoids, 0..1 (default 1): the gates of the locomotion ops `SpeedMatch`,
     /// `StrideWarp` and `Lean`, the owner's A/B ladder on the player's walk (WALK-0,
     /// `mw_game_core::player::LocoAb`); 0 zeroes the op's output. Foot placement has
@@ -1217,6 +1223,33 @@ impl Builder {
                 ))
                 .expect("LookAt defaults"),
             );
+            // The trunk gives for a far hand target (interaction-object-use.md "Reach and place"): full-body
+            // IK (XPBD over the rig profile, UE5's PBIK shape; `sf_anim::ik::full_body`) onto the hands'
+            // targets, the placed feet pinned, the pelvis and spine bending toward them; the two-bone
+            // arms below then land each hand exactly from the moved shoulders. Weighted by the hosts'
+            // `hand_body_*` (0, the op skipped, unless a target is past the arm's reach), so plain
+            // locomotion and in-reach grips pay nothing. Tunables (graph data; Guess): 10 iterations,
+            // `pull` 1 (a reaching hand pre-pulls the body by its whole out-of-reach stretch, the
+            // solver's documented value for hands). `max_lod` 0: A0 only, as the hands.
+            self.param(params::HAND_BODY_L, ParamKind::Float(0.0));
+            self.param(params::HAND_BODY_R, ParamKind::Float(0.0));
+            self.a.procedural.push(OpSpec::FullBodyIk {
+                effectors: [("left", ik::HAND_L, params::HAND_BODY_L), ("right", ik::HAND_R, params::HAND_BODY_R)]
+                    .into_iter()
+                    .map(|(side, target, weight)| EffectorSpec {
+                        limb: None,
+                        joint: Some(JointRef::Rig(format!("{side}Hand"))),
+                        target: target.into(),
+                        weight: ValueSpec::Param(weight.into()),
+                        pull: 1.0,
+                        rotation: true,
+                    })
+                    .collect(),
+                pin_support: true,
+                pin: Vec::new(),
+                iterations: 10,
+                max_lod: 0,
+            });
             // Hands on the lip (B2b): two-bone arm IK onto the host's grip targets, after the
             // trunk lean (it moves the shoulders) and before the springs. At weight 0 (every
             // state but a gripping mantle) the op is skipped: the arms stay as animated.

@@ -4,6 +4,7 @@
 //! `cargo test -p mw_graphs --test it <file>:: -- --ignored --nocapture`. A new test file needs its `mod` line here.
 
 mod gait_set;
+mod hand_reach;
 mod look_at;
 mod real_install;
 mod slope_walk;
