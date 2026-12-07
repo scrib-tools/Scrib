@@ -1123,6 +1123,8 @@ mod tests;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]
+mod tests_facing;
+#[cfg(test)]
 mod tests_feel;
 #[cfg(test)]
 mod tests_combat;
