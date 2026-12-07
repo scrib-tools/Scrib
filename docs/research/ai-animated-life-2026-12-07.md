@@ -333,7 +333,8 @@ poses in 9 s, three measured faults, `docs/research/action-scale-2026-12-07.md`)
   gesture on the free arm); pace per person and weighted pauses; weighted choice of moves seeded per NPC; retargeting to
   body scale (ours 0.9-1.25 measured; Rockstar retargets on the fly too [G2]); uses named by grip class, so every
   long-handled tool shares a family. About 200 moves then give thousands of distinct-looking moments.
-- **Raw takes go to the owner before wiring**, in batches; the acceptance rate is the pipeline's real throughput.
+- **A small sample of raw takes goes to the owner before wiring**, per new kind of move or method, never every clip (owner 2026-12-08,
+  below); the sample's acceptance rate is the pipeline's real throughput.
 
 ## 7. Scale
 
@@ -359,6 +360,8 @@ NPCs (what dense city games add) is a separate lane, not designed here.
 - A missing clip means the NPC does something else: "yes of course" (the procedural sit stays the one fallback).
 - Pivots (turns, starts, stops) run beside L1 with their own agent; raw takes to the owner before any wiring.
 - Agents: Opus for building, Sonnet for research, no Fable.
+- 2026-12-08: the owner will not rate every clip, "especially if we do thousands of them". Proposal, not yet discussed: the owner sees a few
+  clips per new kind of move or method; checks throw out broken takes; the rest is seen in the game scenes, where a bad clip is named and dropped.
 - Simulated needs stay out (the owner's own doubt; section 2). The smaller decisions of section 10 were offered as "followed unless you object"; no objection.
 
 ## 8. Rows, in order (each ends with one thing to see in the real game)

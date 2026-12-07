@@ -2249,3 +2249,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-07 (AI, interaction; owner go): the AI decides why, where and until; one **performer** per character owns the body (pose, hands, mouth,
   gaze). Goals are world state; an effect in view needs its clip mark; no clip = not offered; no simulated needs. Order L0-L8 and reasons:
   docs/research/ai-animated-life-2026-12-07.md.
+- 2026-12-08 (animation; owner): the owner will not rate every clip, "especially if we do thousands of them". No step may need a rating per clip.
+  Working method (agent proposal, not yet discussed): a few clips per new kind of move or method, the rest seen in the game scenes.
