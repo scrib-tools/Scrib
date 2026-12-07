@@ -267,6 +267,7 @@ Slices 1, 1b and 1c as built, with checks 1-3 and the slice 1c root causes: [gi-
 | CryEngine SVOGI (KCD2), Clockwork | voxel cone tracing, no RT | full, noisy small lights | 2-3 ms "average PC" | fallback tracer candidate only |
 | UE5 Lumen | SDF/HWRT + surface cache | full | 4-8 ms console | too heavy |
 | Unity APV, UE volumetric lightmaps, Skyrim ambient cube | baked probes (+ sky occlusion) | static only | ~0 | rejected: carried torch |
+| Enlighten 4 (Silicon Studio, read 2026-12-07: [techinfo](https://www.siliconstudio.co.jp/middleware/enlighten/en/techinfo), [FAQ](https://www.siliconstudio.co.jp/middleware/enlighten/en/faq/)) | precomputed visibility between static surfaces, radiosity solved on the CPU at run time into lightmaps, probes, cubemaps | full (vendor), static geometry only in the precompute | not found | not usable: commercial, no public source or licence terms; needs a precompute (ours: no bake). Idea only, for hardware without ray tracing |
 | Bevy Solari | ReSTIR DI/GI path tracing | directional + emissive only (0.20) | needs DLSS RR | Ultra tier |
 
 ## Open questions

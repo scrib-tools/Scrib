@@ -1,8 +1,8 @@
 # Crimson Desert: ray-traced lighting, screen-space detail
 
 **Pearl Abyss's BlackSpace Engine (Crimson Desert, March 2026) puts the expensive lighting on ray tracing and the
-fine surface detail on screen-space and displacement tricks.** It is one of the owner's three look references, with
-RDR2 and Cyberpunk. There is no developer talk yet: everything below comes from Digital Foundry coverage (read
+fine surface detail on screen-space and displacement tricks.** It is one of the owner's look references, with
+RDR2, [Cyberpunk](cyberpunk-look.md) and [Decima](decima-look.md). There is no developer talk yet: everything below comes from Digital Foundry coverage (read
 through secondary reports), frame-capture analyses and community breakdowns. Treat it as probable, not confirmed;
 the sources disagree on details (marked "disputed").
 

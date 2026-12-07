@@ -106,14 +106,16 @@ draws (a batch counts 1, a copy counts 1). Waiting raises priority, so nothing s
 lights first, so a carried torch and the faces around the player are drawn first.
 
 **A dynamic layer never waits (BG-116, 2026-11-30).** The budget limits static layers only: a dynamic layer whose
-casters changed is drawn that frame whatever the budget (its cost still counts against the statics' share), and at
-least one static layer lands per frame. Before, NPC faces and a carried item's faces shared the 256-caster budget
+casters changed is drawn that frame whatever the budget, its cost does not count against it (BG-235, 2026-12-07:
+movers alone cost ten budgets in a 14-lamp room, which left one static layer a frame), and the first stale static
+layer of a frame always draws. Before, NPC faces and a carried item's faces shared the 256-caster budget
 with the statics and waited up to 5 frames in the census, so a carried item's shadow moved in steps (owner, SH-46
 re-run; v1 drew them every frame). Industry: HDRP mixed cached shadows "render dynamic shadow casters into their
 respective shadow maps each frame" over the cached static map, static casters by the light's update mode
 ([HDRP shadows](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/Shadows-in-HDRP.html),
 read 2026-11-30); S&box's moved lights bypass its update budget (sbox-public 8f20bf9, review 2026-11-30). One frame
-of lag remains when a face redraws its static layer (one draw per face per frame), e.g. at a pickup.
+of lag remains when a face redraws its static layer (one draw per face per frame: the static layer goes first, the
+dynamic one the next frame; a dynamic layer that shows nothing yet goes before it), e.g. at a pickup.
 
 While the host's door fade is black (`LampCaptureWarmup`), the budget is unlimited, so an arrival's lamps are drawn
 behind the fade (Bethesda, OpenMW, UE level load). Counters are logged every 120 frames: draws by reason (new, light

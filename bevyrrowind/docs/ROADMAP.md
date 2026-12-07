@@ -20,6 +20,8 @@ Decided 2026-10-19:
 1. **Frame target:** High preset, 1440p + DLSS Quality on the owner's laptop (Ryzen 7 7435HS, RTX 4060 Laptop):
    ≤ 11 ms median exterior (~90 fps), stretch 7 ms (~140 fps). Today ~30 fps. **Raised 2026-11-15 (owner):** ≤ 8.3 ms
    median (120 fps) and ≤ 11 ms p99, same preset and resolution (1080p rejected: the walk is CPU bound).
+   **Reset 2026-12-07 (owner, from a Cyberpunk reference run):** High ≤ 11.1 ms median (90 fps) and ≤ 16.7 ms p99 (60 fps);
+   Medium aims for 8.3 ms median.
 2. **Ray tracing:** raster is the main path and must meet the target; Solari is the "Ultra" tier and may cost
    more ("ray tracing will impact perfs, that's okay"; WISHLIST §0: 60 fps).
    **Not a priority** (owner, later 2026-10-19): RT comes "once we have a nice game already, like cherry on top"
@@ -146,6 +148,7 @@ in the world; only the release start path (or a session working on the menu) sho
 - [~] Water polish (WA-1, WISHLIST §12; **owner 2026-11-12: "really look into the water rendering when we have time"**; **owner go 2026-11-17**: inland white band fix (WA-6), surf + shore foam research then build, underwater pass with waterline split (research then build, 3.6 render side)): shore swash, foam, whitecaps, wave height, crest SSS, W4 reflections, caustics, W7 rivers. Underwater waterline: U4a-d, U2, W-LENS specced 2026-11-26 (`superfargoth/docs/specs/water-underwater.md`). Water types: FL-1..FL-7 (bank shear, river flow normals with no sea waves, solved flow, joins, swim + current, waterfalls > 2 m, wading rings + wake) specced 2026-11-26 (`superfargoth/docs/specs/water-bodies.md`; FL-4/FL-5 worldgen-2, FL-5 first).
 - [p] RT as the Ultra tier (decision 2): exterior RT, Solari sunset patch, `--rt` streamed view, characters, DL-4, DL-2.
 - [~] GI (owner 2026-11-01): ray-query probe volumes, slices 1-3 built (0.025-0.08 ms); verification pending. `superfargoth/docs/specs/gi.md`.
+- [ ] Skin shading (owner 2026-12-07: "a worthy pass", not urgent): nothing today, skin is shaded like any surface. Starts with one research pass into a spec; references `docs/wiki/industry/cyberpunk-frame.md` (screen-space skin light, then eyes), `cyberpunk-look.md`.
 - [ ] Light rules from openmw-rtx (owner 2026-11-05): L-A built (1.5x rejected, default 4x), L-B built (GI-lampbody awaiting owner); later L-E, L-F.
 - [~] Albedo de-lighting at bake (owner 2026-11-05): D-1, D-2a/b/c built, on by default at 0.5, `--off delight`; TX-delight awaiting owner.
 - [x] Bloom on the game camera (owner 2026-11-01): `Bloom::NATURAL` 0.1, Medium+, `--off bloom` (RO-14 awaiting owner).

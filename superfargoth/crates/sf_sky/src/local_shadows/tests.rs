@@ -279,6 +279,7 @@ fn churn_leaks_no_tile() {
         seed = mix(seed, 1);
         seed
     };
+    let mut live_before = [[None; FACES]; 2];
     for frame in 0..500u64 {
         for l in [&mut a, &mut b] {
             let r = next();
@@ -303,6 +304,16 @@ fn churn_leaks_no_tile() {
         }
         let plans = core.plan(&[a, b], Some(40));
         assert_no_overlap(&plans);
+        // BG-235: a counted draw is in the plan, and a new live rect is drawn the frame it is sampled.
+        let s = core.stats();
+        assert_eq!(s.static_draws + s.dynamic_draws, planned(&plans), "frame {frame}");
+        for ((_, p), before) in plans.iter().zip(&mut live_before) {
+            for (f, old) in before.iter_mut().enumerate() {
+                let drawn = p.live_draw_mask() & (1 << f) != 0;
+                assert!(p.live_rects[f].is_none() || p.live_rects[f] == *old || drawn, "frame {frame} face {f}: an undrawn live rect is sampled");
+                *old = p.live_rects[f];
+            }
+        }
         if frame % 2 == 0 {
             confirm(&mut core, &plans);
         }
@@ -657,4 +668,133 @@ fn measure_a_carried_item_in_a_busy_room() {
         confirm(&mut core, &plans);
     }
     println!("carried 120 frames: {missed} frames with an item face not redrawn, longest run {longest}; item face draws {draws:?}");
+}
+
+/// Draws the plans hold (what the render world draws and reports).
+fn planned(plans: &[(LightId, LightPlan)]) -> u32 {
+    plans.iter().map(|(_, p)| p.draw_mask().count_ones()).sum()
+}
+
+/// BG-235: an animated caster redraws its face every frame, and that face's static tile is resized.
+/// A face draws one layer a frame, so the static redraw takes one frame of it and the dynamic layer
+/// the next; before, both were counted as drawn, the plan held only the last one, and the static
+/// draw was lost, expired and planned again forever.
+#[test]
+fn a_static_resize_lands_under_a_caster_that_redraws_every_frame() {
+    let mut core = LocalShadows::new(SIZES);
+    let mut l = lamp(1, 1.0);
+    let mut missed = 0;
+    let mut static_draws = 0;
+    for frame in 0..200u64 {
+        l.faces[1].dynamics = casters(1000 + frame, 5);
+        if frame == 20 {
+            l.tile_px = 256;
+        }
+        let plans = core.plan(&[l], Some(256));
+        let p = plan_of(&plans, 1);
+        let s = core.stats();
+        assert_eq!(s.static_draws + s.dynamic_draws, planned(&plans), "frame {frame}: every counted draw is in the plan");
+        if frame >= 20 {
+            static_draws += u32::from(p.draws[1] == Draw::Static);
+            missed += u32::from(p.live_draw_mask() & 0b10 == 0);
+        }
+        confirm(&mut core, &plans);
+    }
+    assert_eq!(core.stats().unconfirmed, 0);
+    assert_eq!(static_draws, 1, "the resized static face is drawn once");
+    assert_eq!(missed, 1, "its dynamic layer lags that one frame");
+    let p = plan_of(&core.plan(&[l], Some(256)), 1);
+    assert!(p.static_rects.iter().all(|r| r.is_some_and(|r| r.size == 256)), "{:?}", p.static_rects);
+}
+
+/// What a run of [`busy_room`] measured.
+#[derive(Debug, Default)]
+struct BusyRoom {
+    /// Frames each lamp waited from its entry until it was ready.
+    ready_after: Vec<u64>,
+    /// Last frame a static layer was drawn, and how many were drawn in all.
+    last_static: u64,
+    static_draws: u32,
+    /// Most static casters drawn in one frame.
+    worst_static_cost: u32,
+    /// Longest run of frames a face with a mover went without a dynamic draw.
+    longest_lag: u32,
+    end: FrameStats,
+}
+
+/// Frame the viewer of [`busy_room`] starts to walk, and the one it stops at.
+const WALK: std::ops::Range<u64> = 200..500;
+
+/// BG-235: Arrille's main room (dev log 2026-12-07, Medium: 4096² atlases, 1024² tiles). Two lamps
+/// hold their tiles, twelve enter one a frame, the viewer stands, walks along them ([`WALK`]) and
+/// stands again. ~45 statics a face, animated NPCs in 49 of the 84 faces (~2800 casters a frame),
+/// importance falling with the distance squared, a 256-caster budget, reports two frames late as
+/// with pipelined rendering.
+fn busy_room(frames: u64) -> BusyRoom {
+    let sizes = AtlasSizes { static_px: 4096, live_px: 4096, min_tile: 128, max_tile: 1024 };
+    let mut core = LocalShadows::new(sizes);
+    let mut lights = lamps(14, 1024);
+    for (i, l) in lights.iter_mut().enumerate() {
+        for f in 0..FACES {
+            l.faces[f].statics = casters(100 + (i * FACES + f) as u64, 45);
+        }
+    }
+    settle_all(&mut core, &lights[..2]);
+    let npc = |i: usize, f: usize| (i * FACES + f) * 7 % 12 < 7;
+    let mut reports: std::collections::VecDeque<(u64, Vec<(LightId, LightPlan)>)> = std::collections::VecDeque::new();
+    let mut out = BusyRoom { ready_after: vec![u64::MAX; lights.len()], ..BusyRoom::default() };
+    let mut lag = [[0u32; FACES]; 14];
+    for frame in 0..frames {
+        #[allow(clippy::cast_precision_loss)]
+        let walked = (frame.clamp(WALK.start, WALK.end) - WALK.start) as f32 * 0.05;
+        for (i, l) in lights.iter_mut().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let distance = (i as f32 * 1.2 - walked).hypot(1.0);
+            l.importance = distance.powi(-2);
+            l.tile_px = if distance < 4.0 { 1024 } else { 512 };
+            for f in (0..FACES).filter(|f| npc(i, *f)) {
+                l.faces[f].dynamics = casters(10_000 + frame, 57);
+            }
+        }
+        if reports.len() == 2 {
+            let (plan, plans) = reports.pop_front().expect("two in flight");
+            for (id, p) in &plans {
+                core.report(*id, plan, p.draw_mask() & !p.live_draw_mask(), p.live_draw_mask());
+            }
+        }
+        let entered = lights.len().min(3 + usize::try_from(frame).unwrap_or(usize::MAX));
+        let plans = core.plan(&lights[..entered], Some(256));
+        assert_no_overlap(&plans);
+        let s = core.stats();
+        out.static_draws += s.static_draws;
+        out.worst_static_cost = out.worst_static_cost.max(s.static_draws * 45);
+        if s.static_draws > 0 {
+            out.last_static = frame;
+        }
+        for (i, (_, p)) in plans.iter().enumerate() {
+            if p.ready {
+                out.ready_after[i] = out.ready_after[i].min(frame.saturating_sub((i as u64).saturating_sub(2)));
+            }
+            for f in (0..FACES).filter(|f| npc(i, *f)) {
+                lag[i][f] = if p.live_draw_mask() & (1 << f) != 0 { 0 } else { lag[i][f] + 1 };
+                out.longest_lag = out.longest_lag.max(lag[i][f]);
+            }
+        }
+        reports.push_back((core.frame(), plans));
+    }
+    out.end = core.stats();
+    out
+}
+
+#[test]
+fn a_busy_room_draws_its_statics_then_only_its_movers() {
+    let run = busy_room(1500);
+    println!("busy room: {run:?}");
+    // 84 static faces of 45 casters, five a frame: 17 frames for the room. Counting the movers against
+    // the budget left one face a frame (the last lamp waited 73 frames).
+    assert!(run.ready_after.iter().all(|f| *f <= 20), "a lamp entering is shadowed at once: {:?}", run.ready_after);
+    assert!(run.worst_static_cost <= 256, "static layers keep their budget ({})", run.worst_static_cost);
+    assert_eq!(run.end.unconfirmed, 0, "every planned draw is drawn and reported");
+    assert_eq!((run.end.static_draws, run.end.queued), (0, 0), "nothing static left to draw");
+    assert!(run.last_static < WALK.end + 60, "the static layers settle once the viewer stands (last drawn at frame {})", run.last_static);
 }
