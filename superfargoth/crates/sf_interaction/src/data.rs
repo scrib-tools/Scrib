@@ -27,7 +27,7 @@ pub const VERB_KIND: &str = "sf.interact.verb";
 /// Record kind of a kind's fallback clip family ([`ClipFallbackData`]).
 pub const CLIP_FALLBACK_KIND: &str = "sf.interact.clip_fallback";
 
-/// Registers the three kinds and the object-use kinds ([`crate::object_use::register_kinds`]); the adapter
+/// Registers this module's kinds, the activities' and the object-use kinds ([`crate::object_use::register_kinds`]); the adapter
 /// calls this from its `ContentAdapter::register_kinds`.
 ///
 /// # Errors
@@ -37,6 +37,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<BindData>(BIND_KIND)?;
     db.register_serde::<VerbData>(VERB_KIND)?;
     db.register_serde::<ClipFallbackData>(CLIP_FALLBACK_KIND)?;
+    crate::activity::register_kinds(db)?;
     crate::object_use::register_kinds(db)
 }
 

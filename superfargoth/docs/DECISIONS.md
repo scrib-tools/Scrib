@@ -2243,3 +2243,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   views (first person is why). ai4animationpy (facebookresearch) is not usable: CC BY-NC 4.0 and trained on mocap.
 - 2026-12-07 (owner): a hard enough bump makes a character drop what it holds; a throw follows the thrower's Strength.
   Audit and sources: docs/reviews/interaction-anim-audit-2026-12-07.html, superfargoth/docs/research/interaction-anim-2026-12-07/.
+- 2026-12-07 (interaction, owner go): chains of object uses are **activities**, records run by one Bevy-free runner that owns body,
+  hands and gaze (interaction-activities.md). They absorb IN42's jobs; served through `DirectiveKind::Custom`, no new saved kind.
+  Researched: public sources cover nesting, ending and wanted-state steps; seated props and the chair scoot are our own design.

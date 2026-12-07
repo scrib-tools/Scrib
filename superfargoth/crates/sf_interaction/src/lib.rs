@@ -37,6 +37,7 @@
 //!
 //! Never names a game, `sf_ai` or `sf_crime`.
 
+pub mod activity;
 pub mod bash;
 pub mod claims;
 pub mod cook;
@@ -108,6 +109,8 @@ pub use world_change::{
     ChangeSite, SHIPPED_KINDS, WorldChange, fold_tick, from_bashed, from_destroyed, from_door, from_fire, from_light,
 };
 
+#[cfg(test)]
+mod tests_activity;
 #[cfg(test)]
 mod tests_bash;
 #[cfg(test)]

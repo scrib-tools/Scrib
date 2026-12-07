@@ -1,0 +1,140 @@
+# Interaction: activities (chains of object uses as data)
+
+> One system runs a chain of uses (sit, scoot in, take the tankard, drink, put it back, leave) from a record. Owner go
+> 2026-12-07 ("can we SCALE this"). Parents: [interaction.md](interaction.md) (slots, claims, "Workstation"),
+> [interaction-object-use.md](interaction-object-use.md) (uses, grips, "The clip leads"), [ai-slots.md](ai-slots.md).
+> Findings that led here: `docs/research/action-scale-2026-12-07.md`.
+
+## Goal
+
+A new action (a baker, a smith, a drinker) is a record, clips and grips: **no Rust**. Two proofs, in this order:
+
+1. **Seated drinker:** pull the chair out, sit, scoot in to the table, take the tankard seated, drink, put it back, scoot
+   out, stand, push the chair in. In the real game, on any chair at any table.
+2. **Baker** at a counter: knead, roll, the dough becomes bread. If it needs Rust of its own, the system is not done.
+
+Not here: choosing which activity an NPC does (schedules, `ai-freetime.md`), the player's own chains (the records and the
+runner name no NPC; only the host below does), the crafting menu of IN42.
+
+## Reuse check
+
+- **Bevy 0.20:** nothing for this. **Crates:** none found in the earlier surveys (`docs/research/interaction-in3-beds-lean.md`, "bevy smart object").
+- **Ours, reused:** uses, grips and marks (`sf.interact.use`); slots, claims and **hand claims** (`claims.rs` `hand_claim`, built,
+  no host calls it); `DirectiveKind::Custom(RecordId)` ("a content record that names the behaviour"); the lead-in and its
+  undo (`lead_in.rs`); the errand's walk and take (`errand.rs`).
+- **Generalised, then deleted:** the tankard round in Rust (`level/object_use_lab.rs` `next` / `Seen` / `Ask`), already a pure step
+  function over what the driver sees: the runner is that function over a record.
+
+## Industry comparison (read 2026-12-07)
+
+Public material is thin: nothing found on seated prop use or a chair moved with its sitter. Those parts are our own design.
+
+| Question | Source | Ours | Verdict |
+|---|---|---|---|
+| Who says how to get there | KCD2: behaviour trees name the wanted NPC state, a planner finds the actions from the current state to it; designers describe "the wanted results instead of a way to get to them" [KCD2] | a step names what it wants (`take` the cup, be `in` the seat); the host derives walk, align, pull-out | **same idea**, derived by rules, no planner: our steps have one way each |
+| Nesting | UE StateTree: every state from root to leaf is active, so a parent's tasks run while children do; `Next` chains a sequence; failure climbs the tree [ST] | `in` a slot is a parent step: the seat holds while its steps run; failure unwinds to it | **match** |
+| Ending early | UE: aborting the task that started an interaction does not stop the interaction or free the slot [UE-C] | the runner owns the use, the prop and the claims; every end goes through one unwind | **avoids that failure** |
+| Slot life cycle | UE Smart Objects: claim, use, release; the agent must release on abort; a destroyed object notifies its users [SO] | the same (`interaction.md` "Claims") | **match** |
+| Clips inside a spot | Cyberpunk workspots: sequences of clips, each naming the idle it belongs to [WS] | a use in a slot joins the slot's own loop pose at both ends ("Poses") | **match** |
+
+[KCD2]: https://gdcvault.com/play/1035576/Game-AI-Summit-Combining-GOAP (abstract only).
+[ST]: https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-state-tree-in-unreal-engine
+[UE-C]: https://forums.unrealengine.com/t/how-to-cancel-ongoing-interaction-with-a-smart-object/1786478
+[SO]: https://dev.epicgames.com/documentation/unreal-engine/smart-objects-in-unreal-engine---overview
+[WS]: https://wiki.redmodding.org/cyberpunk-2077-modding/modding-guides/animations/animations/abusing-workspots
+
+## Model (`sf.interact.activity`, hot-reloaded like the uses)
+
+```ron
+// Illustrative.
+define(kind: "sf.interact.activity", id: "table.drink", value: (
+  roles: {
+    "seat":  slot(all: ["seat"]),
+    "drink": prop(any: ["tankard", "cup"], near: "seat", within_m: 1.2),
+  },
+  steps: [
+    in(role: "seat", steps: [
+      use(role: "seat", name: "scoot_in"),
+      take(role: "drink"),
+      repeat(times: (1, 3), steps: [wait(s: (1.0, 4.0)), use(role: "drink", name: "drink")]),
+      put_back(role: "drink"),
+    ]),
+  ],
+))
+```
+
+- **Roles** are what the activity needs, found when it starts and claimed: a slot by tags, a resting prop by class near a slot
+  role. A role nobody fills: the activity does not start (the caller picks another). No record, placement or NPC is named.
+- **`use` names the use, not its id:** `drink` on a tankard is `tankard.drink`, on a cup `cup.drink` (the class's own). One activity serves
+  every class that has the uses.
+- **Steps:** `in` (be in a slot while its steps run), `take`, `put_back` (where it was taken), `use`, `wait`,
+  `repeat`. Later, with the baker: `place` (a spot near a role), `become` (a prop turns into another record at a mark), `pick` (one of several, weighted).
+- **Undo is a stack, not a script.** A use with `on_leave` pushes that use when it ran. Leaving an `in` runs the undos pushed inside it,
+  newest first, then the exit, then the undo of the way in. Scoot-out, stand, push-in follow without being written.
+
+### One owner of the body
+
+While an activity runs, one component (`Occupied { body, hands, gaze }`) says what it holds. Greeting, head tracking, the wander
+and the corridor read it; no system asks "is this a chair use?". It replaces the special cases of the tankard work
+(`greeting.rs` `busy`, `head_track.rs` `use_gaze`, `walkers.rs` `round_intent`). A wait or a carry leaves the gaze free, so a drinker still
+looks at who speaks to them.
+
+### Ending
+
+| End | What happens |
+|---|---|
+| Steps done, or `until` / a schedule edge | the running use ends at its `release` or clip end, then the undo stack, then the claims |
+| Pre-empted (a fight, damage) | the held prop follows its use's `on_interrupt`; the slot is left at once (`urgent`); no undo (a chair stays out) |
+| A role is lost (the cup taken, the chair broken) | what was done with it is forgotten, the rest unwinds as a normal end |
+| A step takes longer than `interact.activity.step_timeout_s` | without progress: logged with the step, then as pre-empted (the host is stuck, so nothing it would undo is trusted) |
+
+Every row ends with no claim, no held prop and no `Occupied`. That is the runner's one invariant, tested for an end at every step.
+
+## Seated uses
+
+- **Poses.** In a slot, the slot's loop is the base pose. A hand use plays on the **upper-body** layer over it and starts and ends on
+  that loop's pose; a use that moves the legs (the scoot) is full-body and does the same. A use names its variant by base pose: the clip family
+  plus the slot's family (`use.pick_up.cup` in `seat.chair` looks for `use.pick_up.cup.seat.chair` first). No variant: a hand use refuses; it never
+  plays the standing clip over a sitter.
+- **Reach.** No align while seated: the feet stay. The grip must be in the arm's reach from the seated shoulder plus the trunk's give
+  (`use_run::ReachBody`), checked when the role is picked **after** the scoot's end pose, so the chair ends where the cup is in reach.
+- **Claims.** The prop is a hand claim of the body slot (`interaction.md` "Claims"): released on put-back, gone with the seat.
+
+### The chair scoot
+
+- A use that moves the piece its user sits on: `prop_motion: slide(...)` with `rides: true`. The sitter's root follows the **live**
+  seat frame for the whole move (today `SlotGoal::Hold` pins it to the frame copied on entry), and the exit, the entrance
+  and the push-in start from where the chair ended.
+- **How far is measured, not authored.** The slide's `distance` is the most it may go. The move ends where the sitter's front is
+  `interact.seat.table_gap_m` from the first surface edge ahead of the seat, never past it, and is skipped under
+  `interact.seat.scoot_min_m`. A chair facing no table does not scoot.
+- **The undo goes back by what the scoot did** (the measured distance, not the data's). The pull-out's push-in too: it returns the
+  chair to where it stood before.
+
+## Check against the code (2026-12-07)
+
+| Needs | Today | Change |
+|---|---|---|
+| Sitter follows the chair | `slot_use.rs` `SlotGoal::Hold` pins `pose.frame` | a `Lead` may run in `Hold`; pin at the piece's live frame; the frame is re-read when it rests |
+| Measured slide | `PropMotion::Slide { axis, distance }`, `track_offset` | `StartUse` carries the travel; default the data's |
+| Seated hand use | `pick_up` / `put_down` are `layer: full`, the seat's own montage slot; `npc_hold` aligns the feet | seated variants on `UPPER`; no align while `has_body()` |
+| Hand claims | `Op::HandClaim` built, no host | the activity host asks and releases |
+| Directive | `DirectiveKind::Custom(RecordId)` exists | the host serves it when the record is an activity; no new saved kind |
+| Generic | `slot_use`, `npc_hold`, `held_host`, `lead_in` are in the game crate | the runner and the record are framework (`sf_interaction`); the hosts move with the one-path slice, not here |
+
+## Tunables
+
+`interact.activity.step_timeout_s` (30 s, the lab's), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
+`interact.seat.scoot_min_m` (Guess 0.08 m). Waits and repeat counts are the record's.
+
+## Build rows
+
+| Row | What | Check |
+|---|---|---|
+| ACT1 | **done 2026-12-07** (`sf_interaction/src/activity.rs`). The record, its validation and the runner (Bevy-free): steps, undo stack, ends | exact: the drinker's order; an end at every step leaves nothing held or claimed |
+| ACT2 | Walker host under `Custom`; the standing tankard round and the chair become a record; the lab's Rust round is deleted | `level-object-use` runs the record; **the real scene is run and its log read before anyone is asked to look** |
+| ACT3 | `Occupied` replaces the special cases | greeting, gaze and wander tests read it |
+| ACT4 | Chair scoot: live frame, measured slide, undo by what was done | headless on the real chair and table; then the live scene |
+| ACT5 | Seated take, drink, put back: variants, reach, hand claims, clips (raw takes to the owner before wiring) | live scene; owner check |
+| ACT6 | Generator: hands pinned to a prop between keys, loop mode, step key, `sources.ron` rows and marks written by the tool | the trial's three measured faults gone |
+| ACT7 | Baker: `become`, `pick`, his records and clips, in the market scene | no Rust of his own; owner check |
