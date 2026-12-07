@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-07 (pose slots, pose lab): a new test scene, `level-pose-lab`, puts a chair, a stool, a bench, a prayer stool, a bed, a bar counter and a wall lean spot in a row; the player sits, lies and leans on each through the normal prompts and an NPC visits each in turn (Alt+5). Checked without the game window over the real Morrowind data: every piece seats, lays or leans the player and the NPC exactly on its spot and lets them leave.
 - 2026-12-07 (pose slots, lean and lie): Lean, Lie and the bed-edge Sit work like Sit (walk up, settle in, leave with the stick, Jump or Use); Sleep lies down first, then asks for rest; a pose the character has no animation for is no longer offered.
 - 2026-12-07 (pose slots, names): the bed-edge sit, counter lean and wall lean animations now load for the player under the names the furniture asks for; a table station leans with the bar's animation, and a counter or bed never borrows a chair's sit. A wall lean spot is data a level or mod places.
 - 2026-12-07 (pose slots, procedural enter): a seat, bed or counter whose sit-down or get-up animation is missing no longer refuses the player: the character walks to the spot in front of it and eases into the held pose (and back out), feet planted, over `interact.pose.blend_s`; a real animation still wins when the bake has one.

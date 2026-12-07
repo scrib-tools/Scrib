@@ -179,7 +179,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`SeatClipSets::with_fallback`: tables lean with `counter.bar`); the player loads every family the defs name
   (`mw_player_bevy::is_pose_clip`). `offered_verbs` drops a pose slot the host cannot play (`SeatClipSets::playable`),
   so Lean shows only with lean clips. Sleep claims the bed's offered `lie` slot and writes `RestRequested` once lying
-  (`SeatUse.rest`), else at once. A wall lean spot is data (`mw/lean_wall`, bound by a level or mod).
+  (`SeatUse.rest`), else at once. A wall lean spot is data (`mw/lean_wall`, bound by a level or mod): a level object naming a def in its `interact` hook is indexed with it at the object's frame (`mw_exterior_bevy/src/level/points.rs`; NPCs use it, the player cannot aim at it, BG-240). Test scene: `level-pose-lab`, proofs `pose_lab::tests` and `mw_walkers_bevy` `slot_use_real_tests` (`--ignored`, own bake via `mw_bake::proof`).
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
   Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
   `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write
