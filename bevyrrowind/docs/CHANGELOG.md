@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-08 (animated life L1, test scene): `level-street-life` shows the everyday gestures of six NPCs at a fire, in the open and under a roof, with keys for weather, hour and gestures on / off; it is the one test level where rain and snow are drawn. Awaiting owner (IN-LIFE).
 - 2026-12-08 (animated life L1, NPCs on post): shopkeepers, guards and everybody else whose Morrowind package keeps them on one spot (a quarter of the NPCs) now make the everyday gestures, can be sent on errands, and walk back to their place when something took them away; with the gestures off they play their random idles, which they never did. Nobody who walks by pushes them aside. Not seen in the game.
 - 2026-12-08 (animated life L1, everyday gestures): NPCs that stand about shiver in rain and snow, yawn late, warm their hands at a fire, look at the sky, stretch after work and wave or bow to a player they notice, each at their own pace; mods add gestures and fires as records; Classic keeps Morrowind's random idles. Not seen in the game.
 - 2026-12-08 (home poses): a chair left out by an NPC that was attacked is used as it stands and pushed back under its table by the next one to sit there, and a cup dropped in a fight is picked up, drunk from and put back on its table; what the player puts somewhere stays there. Survives saves. Not seen in the game.

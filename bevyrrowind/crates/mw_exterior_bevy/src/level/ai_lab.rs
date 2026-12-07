@@ -307,7 +307,7 @@ fn skip(world: &mut World, ms: u64, day_ms: u64) -> Option<String> {
 }
 
 /// `dawn` .. `night`: forward to the next `hour`:00.
-fn skip_to_hour(world: &mut World, hour: u64) -> String {
+pub(super) fn skip_to_hour(world: &mut World, hour: u64) -> String {
     let (Some(day_ms), Some(now)) = (day_ms(world), world.get_resource::<GameClock>().map(|c| c.now)) else {
         return "no clock in this run".to_owned();
     };
@@ -344,23 +344,26 @@ fn skip_to_edge(world: &mut World) -> String {
     }
 }
 
-/// `storm`: a forced Ashstorm on every climate, or back to Clear.
-fn toggle_storm(world: &mut World) -> String {
-    let Some(now) = world.get_resource::<GameClock>().map(|c| c.now.hours()) else {
-        return "no clock in this run".to_owned();
-    };
+/// Forces `ty` on every climate from now over `transition_hours` (`None`: the climate's own; 0: at once).
+pub(super) fn force_weather(world: &mut World, ty: WeatherType, transition_hours: Option<f32>) -> Result<(), &'static str> {
+    let now = world.get_resource::<GameClock>().ok_or("no clock in this run")?.now.hours();
     let (Some(records), Some(climates)) = (
         world.get_resource::<WeatherRecords>().map(|r| r.0.clone()),
         world.get_resource::<WorldWeatherMap>().map(|m| m.climates().to_vec()),
     ) else {
-        return "no weather in this run".to_owned();
+        return Err("no weather in this run");
     };
+    let mut weather = world.get_resource_mut::<WorldWeather>().ok_or("no weather in this run")?;
+    mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(&ty.preset_id()), now, transition_hours);
+    Ok(())
+}
+
+/// `storm`: a forced Ashstorm on every climate, or back to Clear.
+fn toggle_storm(world: &mut World) -> String {
     let on = !world.resource::<AiLab>().storm;
-    let ty = if on { WeatherType::Ashstorm } else { WeatherType::Clear };
-    let Some(mut weather) = world.get_resource_mut::<WorldWeather>() else {
-        return "no weather in this run".to_owned();
-    };
-    mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(&ty.preset_id()), now, None);
+    if let Err(why) = force_weather(world, if on { WeatherType::Ashstorm } else { WeatherType::Clear }, None) {
+        return why.to_owned();
+    }
     world.resource_mut::<AiLab>().storm = on;
     if on { "storm on (Ashstorm)".to_owned() } else { "storm off (Clear)".to_owned() }
 }

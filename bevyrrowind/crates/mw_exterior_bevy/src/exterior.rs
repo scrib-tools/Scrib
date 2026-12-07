@@ -1774,26 +1774,32 @@ fn precip_water(
     }
 }
 
+/// A test level whose weather falls as in the exterior ([`weather_site`]); the others stay dry whatever the weather.
+#[derive(Resource, Clone, Debug)]
+pub(crate) struct RainyLevel(pub(crate) sf_world::WorldspaceId);
+
 /// The weather's site (WE4c): the climates at the camera from the world
 /// weather map's region raster (`WorldWeatherMap::site_at`: own region,
 /// blended with a neighbour's across `sf_weather::BORDER_BAND_M`; sea takes
 /// the nearest region's), so the near weather equals the map's there. Also
 /// places the map's window on the camera. Kept as is in interiors (the
 /// camera there is not on the exterior's grid), where precipitation is off
-/// (no roofs in the occlusion yet: there is none).
-fn weather_site(
+/// (no roofs in the occlusion yet: there is none), and in test levels but for the [`RainyLevel`].
+pub(crate) fn weather_site(
     camera: Query<&GlobalTransform, With<ExteriorCamera>>,
     origin: Res<TerrainOrigin>,
     active: Res<ActiveWorldspace>,
     mut map: ResMut<sf_weather_bevy::WorldWeatherMap>,
     mut site: ResMut<WeatherSite>,
     precip: Option<ResMut<sf_weather_bevy::sf_precip_bevy::Precip>>,
+    rainy: Option<Res<RainyLevel>>,
 ) {
     let exterior = active.0.as_ref().is_none_or(|ws| ws.as_str() == ids::EXTERIOR);
+    let falls = exterior || rainy.is_some_and(|level| active.0.as_ref() == Some(&level.0));
     if let Some(mut precip) = precip
-        && precip.enabled != exterior
+        && precip.enabled != falls
     {
-        precip.enabled = exterior;
+        precip.enabled = falls;
     }
     let Some(camera) = camera.iter().next() else { return };
     if !exterior && !site.climates.is_empty() {

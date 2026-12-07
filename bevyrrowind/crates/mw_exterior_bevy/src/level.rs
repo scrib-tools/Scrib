@@ -50,6 +50,7 @@ pub mod texture_lab;
 pub mod sparring_drinks;
 pub mod sparring_lab;
 pub mod steps;
+pub mod street_life;
 #[cfg(test)]
 mod steps_reach_tests;
 #[cfg(test)]
@@ -89,6 +90,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("grip-lab", include_str!("../../../levels/grip-lab.ron")),
     ("object-use", include_str!("../../../levels/object-use.ron")),
     ("pose-lab", include_str!("../../../levels/pose-lab.ron")),
+    ("street-life", include_str!("../../../levels/street-life.ron")),
 ];
 
 /// When `view level:` started: the load time is measured from here.
@@ -255,6 +257,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     points::add(app, &setup.level);
     if let Some(lab) = ai_lab::LabParts::of(&setup) {
         ai_lab::add(app, lab.cast());
+    }
+    if setup.level.name == street_life::LEVEL {
+        street_life::add(app, &setup.worldspace);
     }
     if setup.level.name == water_lab::LEVEL {
         water_lab::add(app);

@@ -204,6 +204,23 @@ wall spot is NPC-only (a hook object has no body for the player's focus ray). Pr
 stops, hook, floor; ignored `the_player_uses_every_pose_lab_piece`) and `mw_walkers_bevy` `slot_use_real_tests.rs`
 (ignored `the_npc_uses_every_pose_lab_piece`), both on their own bake of this checkout (`mw_bake::proof`).
 
+## Street life (animated life L1, 2026-12-08; awaiting owner, IN-LIFE)
+
+`levels/street-life.ron` + `.kit.ron`, scene `level-street-life` (camera `street`, noon, clear), owner check IN-LIFE: the
+everyday gestures (`interaction-activities.md` "Mannerisms"). Six `ai: true` NPCs whose records have them stand where they
+are placed (`AI_W` distance 0, with Idle2-9 chances): two at `light_pitfire00`, two in the open, two under a roof.
+- Keys (`level/street_life.rs`): Alt+5 weather (dry, rain, snow; forced at once, no transition), Alt+6 hour (the clock skips
+  forward to 07:00, 12:00 or 23:00), Alt+7 the gestures' own tunable `mw.rules.ai.mannerisms` (off: Morrowind's idles).
+- The scene, and only it, sets `interact.mannerism.gap_min_s=2` and `gap_max_s=8` (game: 6 and 25), so that each state shows
+  its gestures within a minute, most often within 20 s.
+- The level's worldspace is in `AmbientShelters::also_outdoors` and is the `exterior::RainyLevel`: its precipitation is drawn
+  (`exterior::weather_site`). Opt-in: every other level stays dry whatever its weather (`rain_falls_in_no_other_level`).
+- Reachability: `level::street_life::tests::every_state_of_the_street_shows_its_gestures` (~110 s), the game's own plugins over
+  the real install and bake, no window; a system that lacks a resource fails it, none is skipped. All 9 states of weather and
+  hour: the state's own gestures start within 60 s and none of another state's, nobody under the roof shivers in
+  the rain (in the snow they do: it is cold there too); no Idle2-9 with the gestures on, some with them off; all six
+  stay awake with the camera up to 25 m away.
+
 ## Perception lab (built, AI47, 2026-11-25)
 
 `levels/perception-lab.ron`, scenes `level-perception` + `-light`, `-cover`, `-hearing`, `-search`, `-impacts` (hour 23,

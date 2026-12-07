@@ -1,0 +1,42 @@
+// Street life (docs/specs/test-levels.md "Street life", visual-checks interaction.md IN-LIFE): six NPCs who stand about on a
+// bare street, run by the game's own AI, and the everyday gestures they make by weather, hour, fire and roof. Meters, y up,
+// x east, z south; yaw 0 faces north (-z), 180 south, 90 west. The camera looks north: the fire on the left, the open street
+// in the middle, the roof on the right. Every NPC's record has it stand where it is placed (`AI_W` distance 0) and play
+// Morrowind's random idles there, so the gestures key shows the one against the other.
+// Controls: street-life.kit.ron. Reachability: `level/street_life_tests.rs`.
+(
+    name: "street-life",
+    description: "Everyday gestures: six NPCs stand about on a bare street, two at a fire, two in the open, two under a roof",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "street", eye: (0.0, 2.0, 8.5), target: (0.0, 1.0, 0.0)),
+    ],
+    spawns: [
+        // The player (F11), out of the way.
+        (name: "start", at: (0.0, 0.0, 12.0)),
+        (name: "fire-w", at: (-5.3, 0.0, 0.0), yaw: 225.0),
+        (name: "fire-e", at: (-2.7, 0.0, 0.0), yaw: 135.0),
+        (name: "open-w", at: (-0.7, 0.0, 0.6), yaw: 200.0),
+        (name: "open-e", at: (1.1, 0.0, -0.4), yaw: 165.0),
+        (name: "roof-w", at: (3.4, 0.0, 0.0), yaw: 190.0),
+        (name: "roof-e", at: (5.2, 0.0, 0.3), yaw: 160.0),
+    ],
+    objects: [
+        (name: "street", shape: Ground(size: (30.0, 30.0))),
+        (name: "roof", shape: Box(size: (4.4, 0.15, 3.6)), at: (4.3, 2.7, 0.0), material: Orange),
+        (name: "post nw", shape: Box(size: (0.15, 2.7, 0.15)), at: (2.3, 0.0, -1.6), material: White),
+        (name: "post ne", shape: Box(size: (0.15, 2.7, 0.15)), at: (6.3, 0.0, -1.6), material: White),
+    ],
+    placed: [
+        (id: "light_pitfire00", at: (-4.0, 0.0, 0.0), name: Some("fire")),
+    ],
+    actors: [
+        (id: "hrisskar flat-foot", spawn: "fire-w", ai: true),
+        (id: "elone", spawn: "fire-e", ai: true),
+        (id: "draren thiralas", spawn: "open-w", ai: true),
+        (id: "darvame hleran", spawn: "open-e", ai: true),
+        (id: "nelos onmar", spawn: "roof-w", ai: true),
+        (id: "arrille", spawn: "roof-e", ai: true),
+    ],
+)

@@ -397,7 +397,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **Everyday gestures** (`mw_walkers_bevy/src/mannerism.rs`; records `mw_mods/data/records/mannerisms.ron`, choice
   `sf_interaction/src/mannerism.rs`): the lowest part, `Borrow`. An NPC that stands near a viewer makes one that fits weather, roof, hour, a
   fire beside it, work just done or the player noticed. `mw.rules.ai.mannerisms` off (Classic): the Idle2-9 rolls play instead. Spec
-  `interaction-activities.md` "Mannerisms". Not seen in the game.
+  `interaction-activities.md` "Mannerisms". Test scene `level-street-life` (check IN-LIFE). Not seen in the game.
 - **Who reads:** the wander (`moved()`), a `GoTo` and the lamp round (`taken(_, Pose)`), slot use, errand, door pass and level paths
   (`aborts()` / `aborted()`), the greeting (`lends(POSE)`: else voice and head only), a new errand (`lends(HANDS)`), the head
   (`driver(Gaze)`).

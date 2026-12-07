@@ -1336,6 +1336,17 @@
             flags: ["--weather", "clear"],
             checks: ["IN-POSE"],
         ),
+        // ---- Street life (levels/street-life.ron; controls levels/street-life.kit.ron) ----
+        (
+            name: "level-street-life",
+            level: "street-life",
+            camera: "street",
+            hour: 12.0,
+            description: "Everyday gestures: six NPCs run by their own AI stand about on a bare street, two at a fire, two in the open, two under a roof; pauses between gestures are shorter here than in the game (2 to 8 s, not 6 to 25 s); noon, dry",
+            look_for: "what people do with themselves fits the weather, the hour, the fire and the roof; gestures start and end without a pop",
+            flags: ["--weather", "clear", "--set", "interact.mannerism.gap_min_s=2", "--set", "interact.mannerism.gap_max_s=8"],
+            checks: ["IN-LIFE"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",

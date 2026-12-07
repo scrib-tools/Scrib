@@ -146,6 +146,7 @@ define(kind: "sf.interact.landmark", id: "light_pitfire00", value: (is: "fire"))
 - **Modern and Classic:** `mw.rules.ai.mannerisms` (on). On, a body with at least one of the clips no longer plays Morrowind's Idle2-9; the
   roll still says how long it stands between walks. Off, or on a body with none (creatures, no generated clips), the rolls play.
   The greeting's own Idle2 is unchanged.
+- **Who:** every body with a wander, also one that keeps a post (2026-12-08; before, those had none). Test scene: `level-street-life`, check IN-LIFE.
 - **Cost:** one look per body every `check_s`; the facts and one ray up only when a gesture is due; nothing beyond `seen_m` of a viewer.
 - **Left out:** `life.drunk_sway`, `point`, `beckon`, `kneel_inspect` (nothing gives them a reason), `talk.*`, `flinch`, `startle` (L4, L7). There is
   no clip of a plain nod: a near glance is answered with `life.bow`.

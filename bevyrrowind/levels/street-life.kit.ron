@@ -1,0 +1,20 @@
+// The street's controls (scene `level-street-life`; test-scene-kit.md, test-levels.md "Street life"): Alt+5..7 with the panel
+// closed, Ctrl+Backspace (pad L3+R3) opens it. Each press shows the new state. Actions: level/street_life.rs.
+Kit(
+  title: "Street life",
+  sections: [
+    ( name: "Street", rows: [
+      Choice( id: "weather", label: "Weather", action: "weather", options: ["Dry", "Rain", "Snow"], key: "Alt+5" ),
+      Choice( id: "hour", label: "Hour", action: "hour", options: ["Morning 07:00", "Noon 12:00", "Late 23:00"], key: "Alt+6" ),
+      Toggle( id: "gestures", label: "Gestures", tunable: "mw.rules.ai.mannerisms", key: "Alt+7" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-LIFE", look_for: "up to a minute each: noon dry; Alt+5 rain; Alt+5 snow; Alt+5 dry, then Alt+6 late and Alt+6 morning; last Alt+7 off and on", questions: [
+      "In the rain, do the people in the open shiver or look up at the sky, while the two under the roof don't shiver?",
+      "Do the two at the fire turn to it and warm their hands?",
+      "Late, do people yawn or nod off, and in the morning, do they stretch?",
+      "Does every gesture start and end without a pop, and do the six look like different people rather than one film?",
+    ]),
+  ],
+)
