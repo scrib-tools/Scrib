@@ -9,7 +9,7 @@
 //! - **Passes** (`sky_visibility.wesl`), after the depth prepass: `march` at reduced resolution walks the
 //!   height field in a few directions per pixel, `blur` removes its 4x4 pattern. One GPU span,
 //!   `sky_visibility`.
-//! - **Use:** mesh-view binding 54 (`bevy_pbr` patch "SW") holds the result and its view depth; the
+//! - **Use:** mesh-view binding 57 (`bevy_pbr` patch "SW") holds the result and its view depth; the
 //!   vendored `apply_pbr_lighting` reads it (`view.wesl` `surface_sky_visibility`, four texels weighted by
 //!   depth) for every material lit through it in a view with surface weather. No new shader def or
 //!   view key: off is a uniform value (1 everywhere) and runs no pass.
@@ -269,7 +269,7 @@ pub(crate) struct SkyGpu {
 }
 
 impl SkyGpu {
-    /// What the lit materials bind (mesh-view binding 54).
+    /// What the lit materials bind (mesh-view binding 57).
     pub fn view(&self) -> &TextureView {
         self.targets.as_ref().filter(|_| self.active).map_or(&self.blank, |t| &t.blurred)
     }

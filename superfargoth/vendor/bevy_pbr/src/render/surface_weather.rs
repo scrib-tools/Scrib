@@ -2,7 +2,7 @@
 //! vertex displacement (W6b), in the prepass view bind group.
 //!
 //! A view with a [`SurfaceWeatherView`] component gets [`MeshPipelineViewLayoutKey::SURFACE_WEATHER`]
-//! (and the `SURFACE_WEATHER` shader def, main pass only): bindings 43-54 of the mesh view bind
+//! (and the `SURFACE_WEATHER` shader def, main pass only): bindings 43-53 and 57 of the mesh view bind
 //! group hold the surface weather uniform, the cell window, the shelter depth map, the noise
 //! atlas, a filtering sampler, a non-filtering one (the shelter gather) and the canopy depth
 //! map (leaf casters only; they shelter partially), then the cover layer array (snow and ash
@@ -50,7 +50,12 @@ pub const SURFACE_WEATHER_TRAIL_BINDING: u32 = 52;
 /// Last frame's trail ring (W6b): same format, for the displaced geometry's motion vectors.
 pub const SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING: u32 = 53;
 /// The sky visibility map (O1): an unfilterable 2D texture, read by `apply_pbr_lighting`.
-pub const SURFACE_WEATHER_SKY_BINDING: u32 = 54;
+pub const SURFACE_WEATHER_SKY_BINDING: u32 = 57;
+// 54-56 are the point shadow atlas's; both sets sit in one layout on the High preset.
+const _: () = assert!(
+    SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING < super::point_shadow_atlas::POINT_SHADOW_ATLAS_STATIC_BINDING
+        && SURFACE_WEATHER_SKY_BINDING > super::point_shadow_atlas::POINT_SHADOW_ATLAS_TILES_BINDING
+);
 
 /// What a view reads: a uniform buffer (layout owned by the provider), a filterable 2D cell
 /// texture, an unfilterable-float 2D shelter depth texture (`Depth32Float` is fine), a filterable
@@ -85,7 +90,7 @@ pub struct SurfaceWeatherPrepassBindGroups {
     pub no_motion_vectors: BindGroup,
 }
 
-/// Appends the layout entries (bindings 43-54, vertex and fragment).
+/// Appends the layout entries (bindings 43-53 and 57, vertex and fragment).
 pub(crate) fn surface_weather_layout_entries(
     entries: DynamicBindGroupLayoutEntries,
 ) -> DynamicBindGroupLayoutEntries {

@@ -306,7 +306,7 @@ tests that failed before, the drawing by a GPU readback (`sf_sky_bevy/src/sun_vi
 - *Tunables:* strength, floor (the owner wants a lit look), directions, steps, reach, resolution.
 - *Budget:* <= 0.3 ms on High plus the redraw cost; over it, fewer directions or a lower resolution.
 - *As built (2026-12-09, `sf_surface_bevy/src/sky_visibility.{rs,wesl}`):* half-resolution march (4 directions, 10 steps, turned in a 4x4
-  pattern) + depth-aware blur; normals come from the depth prepass. The result is mesh-view binding 54 of the surface weather views, so
+  pattern) + depth-aware blur; normals come from the depth prepass. The result is mesh-view binding 57 of the surface weather views, so
   there is no new view key, and the vendored `apply_pbr_lighting` upsamples it: every material lit through it reads it, not only statics and
   terrain. Smooth surfaces under screen-space reflections keep their sky specular. Live `gi.sky.*`; `gi.sky.enabled` is off until the look.
   Not built: the level.

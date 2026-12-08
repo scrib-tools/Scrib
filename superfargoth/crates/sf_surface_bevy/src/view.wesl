@@ -1,5 +1,5 @@
 // Surface weather on the view (`sf_surface_bevy::view`; surface-weather.md "Shader
-// integration"): the mesh-view bindings 43-54 that the vendored bevy_pbr patch "SW" adds to
+// integration"): the mesh-view bindings 43-53 and 57 that the vendored bevy_pbr patch "SW" adds to
 // views with a `bevy_pbr::SurfaceWeatherView` (render/surface_weather.rs; numbers checked by a
 // test), and the entry points every lit material calls under `@if(SURFACE_WEATHER)`:
 // `apply_surface_weather_standard` from bevy_pbr's `render/pbr.wesl`, `apply_surface_weather`
@@ -39,7 +39,7 @@ import sf_surface_bevy::layer::{
 // Last frame's ring (W6b: motion vectors of the raised cover; the same ring when no pass ran).
 @group(0) @binding(53) var surface_trail_previous: texture_2d<f32>;
 // Sky visibility at reduced resolution (gi.md O1; `sky_visibility.wesl`): R 0..1, G view depth (m).
-@group(0) @binding(54) var surface_sky: texture_2d<f32>;
+@group(0) @binding(57) var surface_sky: texture_2d<f32>;
 
 /// The share of the sky's light that reaches the fragment at `frag_coord`, for `apply_pbr_lighting`:
 /// the sky it sees (four texels of the reduced map, weighted by how close their view depth is to the
