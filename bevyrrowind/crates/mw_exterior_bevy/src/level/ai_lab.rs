@@ -10,6 +10,9 @@
 //!   `ai` NPC that `mw_ai::shelter_veto` lets shelter (the same rule as the town index);
 //! - the lab's worldspace counts as outdoors for shelter (`AmbientShelters::also_outdoors`).
 //!
+//! Every other level with a file `ai/labs/<level>.ron` is wired the same way (the village, `levels/village.ron`): its NPCs'
+//! schedules, its places ([`LifePlaces`]) and its hours and day speeds (`level::day`). The kit below is the AI lab's own.
+//!
 //! Every report line is a warning; the parts that resolve still land.
 //!
 //! Controls: the scene kit (`levels/ai-lab.kit.ron`), whose actions [`add`] registers; each returns the
@@ -29,6 +32,7 @@ use bevy::prelude::*;
 use mw_ai::LampRounds;
 use mw_ai::schedules::QuestSafety;
 use mw_walkers_bevy::ambient::AmbientShelters;
+use mw_walkers_bevy::doing::LifePlaces;
 use mw_walkers_bevy::door_pass::NpcRefusedDoors;
 use mw_weather::WeatherType;
 use sf_ai::ActorKey;
@@ -47,7 +51,7 @@ use sf_world_bevy::DoorLinks;
 use tes3::esp::Npc;
 
 use super::actors::ActorSetup;
-use super::ai_lab_data::{LabCx, LabIndexes, feed, feed_schedules, load};
+use super::ai_lab_data::{LabCx, LabIndexes, areas, feed, feed_schedules, load};
 use super::LevelSetup;
 use crate::ai_ambient::AmbientBuild;
 use crate::ai_schedules::{IndexExtender, ScheduleSwitch};
@@ -64,10 +68,10 @@ pub struct LabParts {
 }
 
 impl LabParts {
-    /// The parts, when `setup` is the AI lab.
+    /// The parts, when the game's AI drives somebody in `setup`.
     #[must_use]
     pub fn of(setup: &LevelSetup) -> Option<Self> {
-        (setup.level.name == LEVEL).then(|| Self {
+        setup.level.actors.iter().any(|a| a.ai).then(|| Self {
             level: setup.level.clone(),
             worldspace: setup.worldspace.clone(),
             actors: setup.actors.clone(),
@@ -79,18 +83,20 @@ impl LabParts {
 /// report lines (each also a warning). Without the AI (no schedule switch: `--off actors` or `walkers`) it adds
 /// nothing and says so.
 pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts) -> Vec<String> {
-    let Some(cal) = world.get_resource::<ScheduleSwitch>().map(|s| s.cal.clone()) else {
-        let line = "no AI in this run (actors or walkers off): the lab's NPCs keep no hours".to_owned();
-        warn!("ai lab: {line}");
-        return vec![line];
-    };
-    let data = match load(vfs) {
-        Ok(data) => data,
+    let data = match load(vfs, &lab.level.name) {
+        Ok(Some(data)) => data,
+        Ok(None) => return Vec::new(),
         Err(e) => {
             warn!("ai lab: {e}");
             return vec![e];
         }
     };
+    let Some(cal) = world.get_resource::<ScheduleSwitch>().map(|s| s.cal.clone()) else {
+        let line = "no AI in this run (actors or walkers off): the lab's NPCs keep no hours".to_owned();
+        warn!("ai lab: {line}");
+        return vec![line];
+    };
+    world.insert_resource(super::day::Day(data.day.clone()));
     {
         let mut state = world.get_resource_or_init::<AiLab>();
         state.edge_lead_min = data.edge_lead_min;
@@ -106,7 +112,7 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
     let mut owned = Vec::new();
     let mut out =
         LabIndexes { schedules: &mut schedules, rounds: &mut rounds, links: &mut links.0, refused: &mut refused.0, owned: &mut owned };
-    let report = feed(&data, &cx, &mut out);
+    let mut report = feed(&data, &cx, &mut out);
     {
         let mut owners = world.get_resource_or_init::<ChangeOwners>();
         for (placement, owner) in owned {
@@ -124,6 +130,13 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
     world.insert_resource(links);
     world.insert_resource(refused);
 
+    if !data.areas.is_empty() {
+        match world.get_resource_mut::<LifePlaces>() {
+            Some(mut places) => areas(&data, &lab.level.name, &lab.worldspace).for_each(|a| places.areas.insert(a)),
+            None => report.push("no places in this run: the level's areas offer nothing".to_owned()),
+        }
+    }
+
     let shelterers: Vec<ActorKey> = lab
         .actors
         .iter()
@@ -140,7 +153,7 @@ pub fn wire(world: &mut World, db: &RecordDb, vfs: &sf_vfs::Vfs, lab: &LabParts)
     if let Some(mut shelters) = world.get_resource_mut::<AmbientShelters>() {
         shelters.also_outdoors.insert(lab.worldspace.clone());
     }
-    info!("ai lab: {} scheduled, {} shelterers, {} report lines", data.schedules.len(), shelterers.len(), report.len());
+    info!("ai lab {}: {} scheduled, {} places, {} shelterers, {} report lines", lab.level.name, data.schedules.len(), data.areas.len(), shelterers.len(), report.len());
     for line in &report {
         warn!("ai lab: {line}");
     }

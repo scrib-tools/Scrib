@@ -5,7 +5,8 @@
 //! nothing bakes during play in the open world.
 //!
 //! [`LevelNavSource`] is the level's `NavGeometrySource`: the triangles of every static collider
-//! (`collide`, not a prop), as `level::spawn` gives them to physics, in the level worldspace's one
+//! (`collide`, not a prop), as `level::spawn` gives them to physics, and the baked collision of every `placed`
+//! record that is solid ([`solids`], the towns' own rule: movable chairs too, BG-249), in the level worldspace's one
 //! nav region (`mw_bake::nav::REGION`, origin the worldspace's). The geometry's digest is the
 //! tiles' recorded input (a virtual file, [`GEOMETRY`]), so the level's own store
 //! (`<bake store>/level-nav`, apart from the shared bake's trace log) serves a warm load from cache
@@ -16,19 +17,42 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bevy::prelude::*;
-use sf_bake::{BakeError, Baker, Digest, Inputs, ProductKey, RunCx, Store};
-use sf_coords::WorldPos;
+use sf_bake::{BakeError, Baker, Digest, Inputs, Manifest, ProductKey, RunCx, Store};
+use sf_controller::CollisionMesh;
+use sf_controller::steps::COLLISION_COOK;
+use sf_coords::{WorldPos, WorldTransform};
 use sf_level::{Level, Shape};
 use sf_nav::{AgentClass, BakedTile, NavLinks, TileInput, TileKey};
 use sf_nav_bake::{NavBake, NavBakeConfig, NavGeometrySource, NavRegion, NavTileBounds, NavTileSource};
 use sf_nav_bevy::{NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin};
 use sf_nav_recast::{RecastBackend, RecastConfig};
-use sf_world::WorldspaceId;
+use sf_world::{Placement, PlacementClass, WorldspaceId};
 
 use mw_bake::nav::{GROUND, HUMANOID, REGION, REGION_ORIGIN, areas, classes};
 
 /// The virtual input file the tiles record: the level geometry's digest.
 pub const GEOMETRY: &str = "level/nav-geometry";
+
+/// A placed record's baked collision and where it stands.
+#[derive(Clone, Debug)]
+pub struct Solid {
+    pub at: WorldTransform,
+    pub mesh: Arc<CollisionMesh>,
+}
+
+/// The collision of `placed` as a town's bake cuts it out of the navmesh (`mw_bake::nav::is_solid`: furniture, chairs and
+/// things too; a door only marks its volume there, so it is left out here).
+#[must_use]
+pub fn solids(placed: &[Placement], store: &Store, manifest: &Manifest) -> Vec<Solid> {
+    let solid = placed.iter().filter(|p| mw_bake::nav::is_solid(p) && p.class != PlacementClass::Door);
+    solid
+        .filter_map(|p| {
+            let bytes = store.get(&manifest.get(COLLISION_COOK, p.model.as_ref()?.as_str())?).ok()?;
+            let mesh = CollisionMesh::from_bytes(&bytes).ok().filter(|m| !m.is_empty())?;
+            Some(Solid { at: p.transform, mesh: Arc::new(mesh) })
+        })
+        .collect()
+}
 
 /// A level's static collision, region-local meters (+Y up).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -42,8 +66,8 @@ pub struct LevelGeometry {
 
 impl LevelGeometry {
     /// Every static collider of `level`: objects with `collide`, minus props (dynamic boxes), as
-    /// `level::spawn` inserts them into physics.
-    pub fn of(level: &Level) -> Self {
+    /// `level::spawn` inserts them into physics, and its placed `solids`.
+    pub fn of(level: &Level, solids: &[Solid]) -> Self {
         let mut g = Self { min: Vec2::splat(f32::MAX), max: Vec2::splat(f32::MIN), ..Self::default() };
         for o in &level.objects {
             if !o.collide || (o.dynamic.is_some() && matches!(o.shape, Shape::Box { .. })) {
@@ -60,6 +84,17 @@ impl LevelGeometry {
                 g.verts.push(v);
             }
             g.tris.extend(data.triangles().iter().map(|t| t.map(|i| base + i)));
+        }
+        for s in solids {
+            let at = REGION_ORIGIN.delta_f32(s.at.pos);
+            let base = u32::try_from(g.verts.len()).expect("level vertices fit u32");
+            for p in &s.mesh.positions {
+                let v = at + s.at.rotation * (Vec3::from(*p) * s.at.scale);
+                g.min = g.min.min(v.xz());
+                g.max = g.max.max(v.xz());
+                g.verts.push(v);
+            }
+            g.tris.extend(s.mesh.triangles.iter().map(|t| t.map(|i| base + i)));
         }
         if g.verts.is_empty() {
             g.min = Vec2::ZERO;
@@ -167,13 +202,13 @@ pub struct LevelNav {
     pub ms: f64,
 }
 
-/// Builds `level`'s humanoid tiles in worldspace `ws` with the `nav.tiles` bake over `store`.
+/// Builds the humanoid tiles of `level` and its placed `solids` in worldspace `ws` with the `nav.tiles` bake over `store`.
 ///
 /// # Errors
 /// The backend or bake config is invalid, or a tile failed to build or decode.
-pub fn build(level: &Level, ws: &WorldspaceId, store: Store) -> Result<LevelNav, String> {
+pub fn build(level: &Level, solids: &[Solid], ws: &WorldspaceId, store: Store) -> Result<LevelNav, String> {
     let started = Instant::now();
-    let geometry = Arc::new(LevelGeometry::of(level));
+    let geometry = Arc::new(LevelGeometry::of(level, solids));
     let mut baker = Baker::new(store, Arc::new(LevelInputs(geometry.digest())));
     let source = Arc::new(LevelNavSource { ws: ws.clone(), geometry });
     let backend = RecastBackend::new(RecastConfig::new(classes())).map_err(|e| e.to_string())?;
@@ -200,9 +235,9 @@ pub fn build(level: &Level, ws: &WorldspaceId, store: Store) -> Result<LevelNav,
 
 /// Builds the level's tiles at load and makes them resident. Without a navmesh in the app (a bake
 /// with no tiles), adds the nav plugins and a Recast backend as `mw_walkers_bevy::nav` does.
-pub fn add(app: &mut App, level: &Level, ws: &WorldspaceId, store: &Store) {
+pub fn add(app: &mut App, level: &Level, solids: &[Solid], ws: &WorldspaceId, store: &Store) {
     let root = store.root().join("level-nav");
-    let nav = match Store::open(&root).map_err(|e| format!("{}: {e}", root.display())).and_then(|s| build(level, ws, s)) {
+    let nav = match Store::open(&root).map_err(|e| format!("{}: {e}", root.display())).and_then(|s| build(level, solids, ws, s)) {
         Ok(nav) => nav,
         Err(e) => {
             warn!("nav: level {}: no navmesh: {e}", level.name);
@@ -221,8 +256,9 @@ pub fn add(app: &mut App, level: &Level, ws: &WorldspaceId, store: &Store) {
     }
     let failed = insert(&mut *app.world_mut().resource_mut::<NavMeshes>().0, &nav);
     info!(
-        "nav: level tiles {} in {:.1} ms ({} planned, {} built, {} cached{})",
+        "nav: level tiles {} with {} placed solids in {:.1} ms ({} planned, {} built, {} cached{})",
         nav.tiles.len(),
+        solids.len(),
         nav.ms,
         nav.planned,
         nav.built,
@@ -262,7 +298,7 @@ mod tests {
         let level = perception_lab();
         let ws = crate::level::worldspace(&level.name);
         let dir = tempfile::tempdir().unwrap();
-        let nav = build(&level, &ws, Store::open(dir.path()).unwrap()).unwrap();
+        let nav = build(&level, &[], &ws, Store::open(dir.path()).unwrap()).unwrap();
         println!("nav: level tiles {} of {} in {:.1} ms ({} built)", nav.tiles.len(), nav.planned, nav.ms, nav.built);
         // 180 x 100 m floor on 19.2 m humanoid tiles: 10 x 6, every one with floor polygons.
         assert_eq!(nav.planned, 60);
@@ -285,7 +321,7 @@ mod tests {
         assert!(r.cost > 16.0, "detours around search-box-3: cost {}", r.cost);
 
         // A warm load reads every tile from the store's cache.
-        let warm = build(&level, &ws, Store::open(dir.path()).unwrap()).unwrap();
+        let warm = build(&level, &[], &ws, Store::open(dir.path()).unwrap()).unwrap();
         println!("nav: level tiles {} warm in {:.1} ms", warm.tiles.len(), warm.ms);
         assert_eq!((warm.tiles.len(), warm.built), (60, 0));
     }

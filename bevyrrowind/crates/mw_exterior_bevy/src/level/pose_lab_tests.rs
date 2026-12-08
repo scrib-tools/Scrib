@@ -463,15 +463,26 @@ fn the_player_lines_name_piece_verb_clip_and_reason() {
 /// static's collision cut out: here a path from behind the chair to its front must go round it (the NPC's radius
 /// plus the chair's half depth from its centre).
 #[test]
-#[ignore = "BG-249: the level navmesh ignores placed furniture; NPC corridors run through the pieces"]
 fn the_level_navmesh_routes_round_the_lab_chair() {
     use sf_nav::{Goal, NavBackend, PathQuery, PathStatus, QueryFilter};
     use sf_nav_recast::{RecastBackend, RecastConfig};
     use sf_world::Location;
     let level = level();
     let ws = crate::level::worldspace(&level.name);
+    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let baked = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok());
+    let Some((store, manifest)) = baked.and_then(|s| s.load_manifest(&mw_bake::profile_name(&install)).ok().map(|m| (s, m))) else {
+        eprintln!("no bake for this install (run `bevyrrowind bake`); skipping");
+        return;
+    };
+    let (_, db) = crate::level::live::content(&install);
+    let solids = crate::level::nav::solids(&crate::level::actors::resolve_placed(&level, &db), &store, &manifest);
+    assert_eq!(solids.len(), level.placed.len(), "every piece is solid");
     let dir = tempfile::tempdir().unwrap();
-    let nav = crate::level::nav::build(&level, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
+    let nav = crate::level::nav::build(&level, &solids, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
     let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).unwrap();
     assert_eq!(crate::level::nav::insert(&mut backend, &nav), 0);
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);

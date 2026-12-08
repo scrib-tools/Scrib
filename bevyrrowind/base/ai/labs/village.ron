@@ -1,0 +1,40 @@
+// The AI side of the village (levels/village.ron; bevyrrowind/docs/specs/test-levels.md "Village"; parsed by mw_ai::lab, fed by
+// mw_exterior_bevy::level::ai_lab): who keeps which hours, the places, and the kit's hours and day speeds. One more person, place
+// or hour is a line here (and in the level or the kit).
+(
+    // The AI lab's "next edge" key only.
+    edge_lead_min: 2,
+    // The patterns are in records/village.ron. A post is where the level has the person stand at the start.
+    schedules: [
+        (actor: "simine fralinie", pattern: "village.keeper"),
+        (actor: "farusea salas", pattern: "village.day", bed: Some("bed 1")),
+        (actor: "stargel", pattern: "village.late"),
+        (actor: "shargam gro-shagdulg", pattern: "village.late"),
+        (actor: "karlirah", pattern: "village.day", bed: Some("bed 2")),
+        (actor: "hoki", pattern: "village.late"),
+        (actor: "hroa", pattern: "village.day", bed: Some("bed 3")),
+        (actor: "aron andaren", pattern: "village.day", bed: Some("bed 4")),
+        (actor: "fasele viralaine", pattern: "village.day", bed: Some("bed 5")),
+        (actor: "valvius mevureius", pattern: "village.late"),
+        (actor: "nedhelas", pattern: "village.day", bed: Some("bed 6")),
+        (actor: "badbog gra-shug", pattern: "village.day", bed: Some("bed 7")),
+        (actor: "falanaamo", pattern: "village.late"),
+        (actor: "tsiya", pattern: "village.late"),
+        (actor: "itan", pattern: "village.day", bed: Some("bed 8")),
+        (actor: "keel_raniur", pattern: "village.day", bed: Some("bed 9")),
+        (actor: "dro'barri", pattern: "village.late"),
+        (actor: "pellecia aurrus", pattern: "village.late"),
+    ],
+    // A place offers what its kind says (records/village.ron) to whoever's post it comes near: no further off than the
+    // person's own wander distance.
+    areas: [
+        (name: "inn", kind: "village.inn", at: (-8.0, 0.0, 1.0), reach_m: 8.0),
+        (name: "green", kind: "village.green", at: (0.0, 0.0, 0.5), reach_m: 7.0),
+        (name: "yard", kind: "village.yard", at: (8.8, 0.0, 1.0), reach_m: 6.5),
+    ],
+    day: (
+        // Game seconds a second: the game's own, and four times that.
+        speeds: [30.0, 120.0],
+        hours: { "morning": 8, "evening": 19, "night": 23 },
+    ),
+)

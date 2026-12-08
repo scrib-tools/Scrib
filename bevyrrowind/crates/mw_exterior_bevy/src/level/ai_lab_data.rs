@@ -1,14 +1,15 @@
-//! The AI lab's data fed into the game's AI indexes (`docs/specs/test-levels.md` "AI lab", slice `AIL-2a2`).
+//! A test level's AI data (the AI lab's, the village's) fed into the game's AI indexes (`docs/specs/test-levels.md` "AI lab", slice `AIL-2a2`).
 //!
 //! A test level has no cell references, so the indexes that anchor on them (schedule posts and owned beds, a
 //! town's lamps, the cells' door links) see nothing of it. The lab's data (`mw_ai::lab`, the file
-//! `data/ai/labs/ai-lab.ron`; a mod's copy at [`VFS_PATH`] wins, [`load`]) names level actors by record id and
+//! `base/ai/labs/<level>.ron`; a mod's copy at its path wins, [`load`]) names level actors by record id and
 //! placed things by name; [`feed`] resolves both against the level and inserts through each index's own API:
 //! - a schedule: `ScheduleIndex::insert_placed` with the actor's spawn as the post and the named bed;
 //! - the lamp round: `LampRounds::insert_placed` with the named lamps' placement ids, town = the level's name;
 //! - a door with `to`: `mw_doors_bevy::placed_door_link` (one way) into the door links, arriving at `at`, or
 //!   without it at the cell's own entrance (the arrival of the first link already in the list that leads in);
 //! - a `locked` door: its placement id into the NPCs' refused doors (`NpcRefusedDoors`);
+//! - an area: a place of the level's worldspace ([`areas`], for `LifePlaces`);
 //! - an owner: the placed object's id and the owning actor's key (the wiring puts them in `ChangeOwners`).
 //!
 //! Every name that resolves to nothing, and every insertion an index refuses, is one report line; the rest
@@ -18,9 +19,10 @@ use std::collections::HashSet;
 
 use bevy::math::DVec3;
 use mw_ai::LampRounds;
-use mw_ai::lab::{AiLabData, LabDoorTarget, VFS_PATH};
+use mw_ai::lab::{AiLabData, AiLabDataError, LabDoorTarget, vfs_path};
 use mw_ai::schedules::{QuestSafety, ScheduleIndex};
 use sf_ai::ActorKey;
+use sf_ai::place::Area;
 use sf_calendar::CalendarView;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_level::Level;
@@ -30,17 +32,36 @@ use tes3::esp::Npc;
 
 use super::actors::{ActorSetup, placed_id, placed_transform};
 
-/// The lab data: a mod's file at [`VFS_PATH`] if the VFS has one, else the shipped one.
-pub fn load(vfs: &sf_vfs::Vfs) -> Result<AiLabData, String> {
-    let path = sf_vfs::VfsPath::new(VFS_PATH).map_err(|e| format!("{VFS_PATH}: {e}"))?;
+/// The lab data of `level`: a mod's file at its path if the VFS has one, else the shipped one; `None`: it has none.
+pub fn load(vfs: &sf_vfs::Vfs, level: &str) -> Result<Option<AiLabData>, String> {
+    use std::io::ErrorKind::NotFound;
+    let file = vfs_path(level);
+    let path = sf_vfs::VfsPath::new(&file).map_err(|e| format!("{file}: {e}"))?;
     match vfs.read(&path) {
         Ok(bytes) => {
-            let text = String::from_utf8(bytes).map_err(|e| format!("{VFS_PATH}: {e}"))?;
-            AiLabData::parse(&text).map_err(|e| format!("{VFS_PATH}: {e}"))
+            let text = String::from_utf8(bytes).map_err(|e| format!("{file}: {e}"))?;
+            AiLabData::parse(&text).map(Some).map_err(|e| format!("{file}: {e}"))
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => AiLabData::builtin().map_err(|e| format!("builtin {e}")),
-        Err(e) => Err(format!("{VFS_PATH}: {e}")),
+        Err(e) if e.kind() == NotFound => match AiLabData::builtin(level) {
+            Ok(data) => Ok(Some(data)),
+            Err(AiLabDataError::Read(e)) if e.kind() == NotFound => Ok(None),
+            Err(e) => Err(format!("builtin {e}")),
+        },
+        Err(e) => Err(format!("{file}: {e}")),
     }
+}
+
+/// The places of `level` in `worldspace`.
+pub fn areas<'a>(data: &'a AiLabData, level: &'a str, worldspace: &'a WorldspaceId) -> impl Iterator<Item = Area> + 'a {
+    data.areas.iter().map(move |a| {
+        let [x, y, z] = a.at.map(f64::from);
+        Area {
+            id: RecordId::new(&format!("level.{level}.{}", a.name)),
+            kind: RecordId::new(&a.kind),
+            at: Location::new(worldspace.clone(), WorldPos::from_f64(DVec3::new(x, y, z))),
+            reach_m: a.reach_m,
+        }
+    })
 }
 
 /// What the feed reads.

@@ -1,0 +1,57 @@
+// The village's day and its places (the test level `levels/village.ron`; who is who: `ai/labs/village.ron`): the same two kinds
+// of record as the towns' (`schedules.ron`, `places.ron`, which say how they read). Used by the level only. Weights, limits and
+// stays are Guess: drinks and fires are sought more than in a town and `about` less, so that most people are at something and
+// not all at the same; half an hour of the day is a minute at the default clock.
+[
+  // Up early, to bed at ten.
+  define(kind: "sf.ai.schedule", id: "village.day", value: (
+    windows: [
+      (from: "07:00", to: "17:00", place: Anchor("post"), occasion: "work", act: Do(radius_m: 32.0)),
+      (from: "17:00", to: "22:00", place: Anchor("post"), occasion: "evening", act: Do(radius_m: 32.0)),
+      (from: "22:00", to: "07:00", place: Anchor("bed"), act: Use(radius_m: 3.0, tags: ["bed.lie"])),
+    ],
+  )),
+  // Who stays up until two.
+  define(kind: "sf.ai.schedule", id: "village.late", value: (
+    windows: [
+      (from: "07:00", to: "17:00", place: Anchor("post"), occasion: "work", act: Do(radius_m: 32.0)),
+      (from: "17:00", to: "02:00", place: Anchor("post"), occasion: "evening", act: Do(radius_m: 32.0)),
+      (from: "02:00", to: "07:00", place: Anchor("post"), act: Stay(radius_m: 8.0)),
+    ],
+  )),
+  // Behind the bar all day.
+  define(kind: "sf.ai.schedule", id: "village.keeper", value: (
+    windows: [
+      (from: "07:00", to: "02:00", place: Anchor("post"), occasion: "keep", act: Do(radius_m: 2.0)),
+      (from: "02:00", to: "07:00", place: Anchor("post"), act: Stay(radius_m: 2.0)),
+    ],
+  )),
+
+  define(kind: "sf.ai.place", id: "village.inn", value: (offers: {
+    "keep": (activity: "rest.counter", for: ["keep"], weight: 3.0, stay_min: (15.0, 40.0)),
+    "keep_watch": (activity: "rest.watch", for: ["keep"], weight: 1.0, stay_min: (5.0, 10.0)),
+    "drink": (activity: "tavern.drink_and_sit", for: ["work", "evening"], weight: 4.0, at_once: 4),
+    "drink_standing": (activity: "tavern.drink_standing", for: ["work", "evening"], weight: 3.0, at_once: 2),
+    "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 1.5, at_once: 2, stay_min: (15.0, 40.0)),
+    "bar": (activity: "rest.counter", for: ["work", "evening"], weight: 3.0, at_once: 3, stay_min: (15.0, 40.0)),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 1.0, at_once: 2, stay_min: (8.0, 20.0)),
+    "tipsy": (activity: "rest.tipsy", for: ["evening"], weight: 3.0, at_once: 2, hours: [("19:00", "03:00")], stay_min: (8.0, 15.0)),
+  })),
+  define(kind: "sf.ai.place", id: "village.green", value: (offers: {
+    "warm": (activity: "rest.warm_hands", for: ["work", "evening"], weight: 4.0, at_once: 3, stay_min: (12.0, 25.0)),
+    "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 3.0, at_once: 4, stay_min: (15.0, 40.0)),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 1.5, at_once: 2, stay_min: (8.0, 20.0)),
+    "air": (activity: "rest.take_the_air", for: ["work", "evening"], weight: 2.0, at_once: 2, hours: [("06:00", "21:00")], stay_min: (8.0, 16.0)),
+    "inspect": (activity: "rest.kneel_inspect", for: ["work", "evening"], weight: 2.0, at_once: 1, hours: [("06:00", "21:00")], stay_min: (5.0, 10.0)),
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 0.5, at_once: 2, stay_min: (8.0, 15.0)),
+  })),
+  define(kind: "sf.ai.place", id: "village.yard", value: (offers: {
+    "lean": (activity: "rest.lean", for: ["work", "evening"], weight: 4.0, at_once: 3, stay_min: (12.0, 30.0)),
+    "drink": (activity: "tavern.drink_and_sit", for: ["work", "evening"], weight: 3.0, at_once: 2),
+    "drink_standing": (activity: "tavern.drink_standing", for: ["work", "evening"], weight: 2.0, at_once: 1),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 1.5, at_once: 2, stay_min: (8.0, 20.0)),
+    "air": (activity: "rest.take_the_air", for: ["work", "evening"], weight: 2.0, at_once: 2, hours: [("06:00", "21:00")], stay_min: (8.0, 16.0)),
+    "inspect": (activity: "rest.kneel_inspect", for: ["work", "evening"], weight: 2.0, at_once: 1, hours: [("06:00", "21:00")], stay_min: (5.0, 10.0)),
+    "tipsy": (activity: "rest.tipsy", for: ["evening"], weight: 2.0, at_once: 1, hours: [("19:00", "03:00")], stay_min: (8.0, 15.0)),
+  })),
+]

@@ -408,7 +408,7 @@ fn the_ai_lab_cast_passes_the_vetoes() {
     let db = &content.db;
     let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
     let safety = QuestSafety::build(db);
-    let data = AiLabData::builtin().unwrap();
+    let data = AiLabData::builtin("ai-lab").unwrap();
     let lab = WorldspaceId::new("level/ai-lab");
     let at = |x: f32| Location::new(lab.clone(), world_pos([x, 0.0, 0.0]));
     let mut index = ScheduleIndex::default();

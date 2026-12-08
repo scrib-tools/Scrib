@@ -36,7 +36,7 @@ use super::actors::{self, LevelActor};
 /// Updates a second.
 pub const HZ: u32 = 60;
 
-/// The lights' models are not what is tested.
+/// The models of lights and things are not what is tested (their bodies come with the physics hook).
 struct Nothing;
 
 impl PlacementSpawner for Nothing {
@@ -102,11 +102,14 @@ impl LiveLevel {
             .add_plugins(WorldStreamingPlugin { config: StreamingConfig::default() });
         let mut spawners = PlacementSpawners::default();
         spawners.set(PlacementClass::Light, Arc::new(Nothing));
+        spawners.set(PlacementClass::Dynamic, Arc::new(Nothing));
         app.insert_resource(spawners);
 
         // As `exterior::run`.
         mw_actors_bevy::actors::add(&mut app, db.clone(), vfs.clone(), store.clone(), manifest.clone(), mw_physics::ClothMode::Authored);
         crate::ai_ambient::add(&mut app, &db, Some(&vfs));
+        crate::ai_schedules::add(&mut app, &db);
+        crate::ai_places::add(&mut app, &db);
         mw_walkers_bevy::walkers::add(&mut app, db.clone(), store.clone(), manifest.clone(), true);
         mw_walkers_bevy::nav::add(&mut app, store.clone(), Arc::new(manifest.clone()));
         mw_walkers_bevy::physics::add(&mut app, store.clone(), manifest.clone(), false, Some(db.clone()));
@@ -117,9 +120,11 @@ impl LiveLevel {
             .init_resource::<Precip>()
             .insert_resource(WorldWeatherMap::new(raster))
             .add_systems(Update, crate::exterior::weather_site.before(WeatherSystems::Evaluate));
+        let placed = actors::resolve_placed(&level, &db);
         let setup = LevelSetup {
             actors: actors::resolve(&level, &db).into(),
-            placed: actors::resolve_placed(&level, &db),
+            solids: crate::level::nav::solids(&placed, &store, &manifest),
+            placed,
             level: Arc::new(level),
             worldspace: ws.clone(),
             texture_lab: None,
@@ -127,7 +132,11 @@ impl LiveLevel {
             camera: camera.into(),
         };
         let spots = setup.actors.iter().map(|a| a.def.spawn.clone()).collect();
+        let lab = crate::level::ai_lab::LabParts::of(&setup);
         crate::level::add(&mut app, setup, &store);
+        if let Some(lab) = &lab {
+            crate::level::ai_lab::wire(app.world_mut(), &db, &vfs, lab);
+        }
         mw_interaction_bevy::add(&mut app, &store, &manifest);
         mw_interaction_bevy::light::insert_records(&mut app, &db);
         mw_interaction_bevy::data::insert_records(&mut app, &db);

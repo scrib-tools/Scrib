@@ -221,6 +221,15 @@ are placed (`AI_W` distance 0, with Idle2-9 chances): two at `light_pitfire00`, 
   the rain (in the snow they do: it is cold there too); no Idle2-9 with the gestures on, some with them off; all six
   stay awake with the camera up to 25 m away.
 
+## Village (NPC life, 2026-12-09; awaiting owner, IN-VILLAGE)
+
+`levels/village.ron` + `.kit.ron`, scene `level-village` (camera `green`, 10:00, clear): 18 `ai: true` people on `Do` schedules.
+- Data: `base/ai/labs/village.ron` (who keeps which pattern and bed, the level's places, the kit's hours and speeds), `base/records/
+  village.ron` (the patterns and what the places offer). Any level with a file `ai/labs/<level>.ron` is wired so (`level::ai_lab::wire`).
+- `level/day.rs`: the kit's `day.*` actions. An hour's jump also puts every thing of the level back home, fresh.
+- A level's navmesh has its `placed` solids cut out, as a town's bake does, chairs too (`level::nav::solids`, BG-249).
+- Test: `level::village_tests::the_village_loads_and_its_people_choose`.
+
 ## Turns in place (2026-12-08; awaiting owner, ANIM-22)
 
 `levels/turns.ron` + `.kit.ron`, scene `level-turns` (cameras `row`, `feet`), owner check ANIM-22: NPCs turning on their spot with the

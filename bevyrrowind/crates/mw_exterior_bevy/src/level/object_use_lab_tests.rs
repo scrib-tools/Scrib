@@ -279,7 +279,7 @@ fn npc_spawn(level: &Level) -> Vec3 {
 fn assert_walks(level: &Level, walks: &[(&str, Vec3, Vec3)]) {
     let ws = crate::level::worldspace(&level.name);
     let dir = tempfile::tempdir().unwrap();
-    let nav = crate::level::nav::build(level, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
+    let nav = crate::level::nav::build(level, &[], &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();
     let mut backend = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).unwrap();
     assert_eq!(crate::level::nav::insert(&mut backend, &nav), 0);
     let at = |v: Vec3| Location::new(ws.clone(), WorldPos::from_f64(v.as_dvec3()));

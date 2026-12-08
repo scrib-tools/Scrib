@@ -37,6 +37,7 @@ pub mod actors;
 pub mod ai_lab;
 pub mod ai_lab_data;
 pub mod cloud_lab;
+pub mod day;
 pub mod nav;
 pub mod rock_lab;
 pub mod kit;
@@ -55,6 +56,8 @@ pub mod street_life;
 mod live;
 #[cfg(test)]
 mod turns_tests;
+#[cfg(test)]
+mod village_tests;
 #[cfg(test)]
 mod steps_reach_tests;
 #[cfg(test)]
@@ -109,6 +112,8 @@ pub struct LevelSetup {
     pub actors: Arc<[actors::ActorSetup]>,
     /// The level's `placed` records as world placements (`actors::resolve_placed`).
     pub placed: Vec<Placement>,
+    /// The collision of the solid ones, cut out of the navmesh ([`nav::solids`]).
+    pub solids: Vec<nav::Solid>,
     /// The texture lab's swatches and models (`level:texture-lab`, or any level with `--lab-textures` / `--lab-models`).
     pub texture_lab: Option<texture_lab::LabContent>,
     /// The rock lab's textures (`level:rock-lab`, rockgen RG-3).
@@ -242,7 +247,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     // Only a level something walks in needs its navmesh (an 8 km cloud lab built ~600 tiles for
     // nobody, minutes at load: owner 2026-11-29).
     if needs_nav(&setup.level, &setup.actors) {
-        nav::add(app, &setup.level, &setup.worldspace, store);
+        nav::add(app, &setup.level, &setup.solids, &setup.worldspace, store);
     } else {
         info!("level {}: no actors or walker spawns, no navmesh", setup.level.name);
     }
@@ -274,9 +279,12 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         pose_lab::add(app, &setup.level);
     }
     points::add(app, &setup.level);
-    if let Some(lab) = ai_lab::LabParts::of(&setup) {
+    if setup.level.name == ai_lab::LEVEL
+        && let Some(lab) = ai_lab::LabParts::of(&setup)
+    {
         ai_lab::add(app, lab.cast());
     }
+    day::add(app, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
     }
@@ -580,7 +588,7 @@ mod tests {
     fn setup(ron: &str) -> LevelSetup {
         let level = Level::parse(ron).expect("level parses");
         let ws = worldspace(&level.name);
-        LevelSetup { level: Arc::new(level), worldspace: ws, actors: Arc::from(Vec::new()), placed: Vec::new(), texture_lab: None, rock_lab: None, camera: String::new() }
+        LevelSetup { level: Arc::new(level), worldspace: ws, actors: Arc::from(Vec::new()), placed: Vec::new(), solids: Vec::new(), texture_lab: None, rock_lab: None, camera: String::new() }
     }
 
     fn pool_level(water: &str) -> String {

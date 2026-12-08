@@ -1347,6 +1347,17 @@
             flags: ["--weather", "clear", "--set", "interact.mannerism.gap_min_s=2", "--set", "interact.mannerism.gap_max_s=8"],
             checks: ["IN-LIFE"],
         ),
+        // ---- Village (levels/village.ron; controls levels/village.kit.ron) ----
+        (
+            name: "level-village",
+            level: "village",
+            camera: "green",
+            hour: 10.0,
+            description: "The village: 18 people live their day by themselves (inn on the left, fire and benches in the middle, yard with a lean wall on the right, beds at the back); 10:00, clear, the clock runs. Cameras green, inn, yard",
+            look_for: "most people are at something, at different things, and go from one to the next on their own",
+            flags: ["--weather", "clear"],
+            checks: ["IN-VILLAGE"],
+        ),
         // ---- Turns in place (levels/turns.ron; controls levels/turns.kit.ron) ----
         (
             name: "level-turns",

@@ -1,0 +1,22 @@
+// The village's controls (scene `level-village`; test-scene-kit.md, test-levels.md "Village"): Alt+5..9 with the panel closed,
+// Ctrl+Backspace (pad L3+R3) opens it. Each press shows what it did. Hours only go forward. What the hours and speeds are:
+// base/ai/labs/village.ron `day`. Actions: level/day.rs.
+Kit(
+  title: "Village",
+  sections: [
+    ( name: "Day", rows: [
+      Choice( id: "speed", label: "Day speed", action: "day.speed", options: ["Normal", "Fast (x4)"], key: "Alt+5" ),
+      Button( id: "morning", label: "Morning 08:00, cups full", action: "day.morning", key: "Alt+6" ),
+      Button( id: "evening", label: "Evening 19:00, cups full", action: "day.evening", key: "Alt+7" ),
+      Button( id: "night", label: "Night 23:00, cups full", action: "day.night", key: "Alt+8" ),
+      Toggle( id: "labels", label: "Who does what", tunable: "ai.labels", key: "Alt+9" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-VILLAGE", look_for: "two minutes from the start camera as it opens (10:00); Alt+7 evening, a minute; Alt+8 night, a minute; Alt+9 names what each is at", questions: [
+      "From the start camera, are most people at something, and at different things (sitting, drinking, leaning, at the fire, looking about)?",
+      "When somebody is done with one thing, do they walk to the next and start it, without standing stuck or walking through furniture?",
+      "At night, do people go to the beds and lie down while a few stay up at the inn?",
+    ]),
+  ],
+)

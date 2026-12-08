@@ -1,15 +1,20 @@
-//! The AI lab's data (`bevyrrowind/base/ai/labs/ai-lab.ron`, `bevyrrowind/docs/specs/test-levels.md` "AI lab",
-//! slice `AIL-2a2`): which level actor runs which day pattern and sleeps in which placed bed, who lights which
-//! placed lamps, and where the lab's placed doors lead. Names only: the level module
+//! The AI side of a test level (`bevyrrowind/base/ai/labs/<level>.ron`: the AI lab's, the village's;
+//! `bevyrrowind/docs/specs/test-levels.md` "AI lab", "Village"): which level actor runs which day pattern and sleeps in which placed bed, who lights which
+//! placed lamps, where the lab's placed doors lead, which places there are, and the kit's hours and day speeds. Names only: the level module
 //! (`mw_exterior_bevy::level::ai_lab_data`) resolves actor record ids and placed names against the level and feeds
 //! the indexes through their insertion APIs ([`ScheduleIndex::insert_placed`](crate::ScheduleIndex),
 //! [`LampRounds::insert_placed`](crate::LampRounds)). Unknown fields are parse errors, so a typo in the file never
 //! passes silently.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
-/// The file's VFS path (in the base folder; a mod's file at this path replaces it).
-pub const VFS_PATH: &str = "ai/labs/ai-lab.ron";
+/// The VFS path of the file of `level` (in the base folder; a mod's file at this path replaces it).
+#[must_use]
+pub fn vfs_path(level: &str) -> String {
+    format!("ai/labs/{level}.ron")
+}
 
 /// One scheduled level actor.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -72,6 +77,29 @@ pub struct LabOwner {
     pub actor: String,
 }
 
+/// A place of the level (`sf_ai::place::Area`): what its kind offers (`sf.ai.place`) is done here.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabArea {
+    /// Unique among the level's areas.
+    pub name: String,
+    /// The `sf.ai.place` record.
+    pub kind: String,
+    /// Its middle, metres (the level's frame).
+    pub at: [f32; 3],
+    pub reach_m: f32,
+}
+
+/// The day as the scene kit's `day.*` actions set it (`mw_exterior_bevy::level::day`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabDay {
+    /// The clock speeds of the `day.speed` choice, in its options' order (game seconds a second).
+    pub speeds: Vec<f32>,
+    /// The hour the action `day.<name>` goes to, by name.
+    pub hours: BTreeMap<String, u64>,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,6 +118,10 @@ pub struct AiLabData {
     pub doors: Vec<LabDoor>,
     #[serde(default)]
     pub owners: Vec<LabOwner>,
+    #[serde(default)]
+    pub areas: Vec<LabArea>,
+    #[serde(default)]
+    pub day: LabDay,
 }
 
 /// The lab data does not read or parse.
@@ -107,9 +139,9 @@ impl AiLabData {
         Ok(ron::from_str(text)?)
     }
 
-    /// The shipped data (no VFS: tests, viewers).
-    pub fn builtin() -> Result<Self, AiLabDataError> {
-        Self::parse(&mw_base::GAME.read(VFS_PATH)?)
+    /// The shipped data of `level` (no VFS: tests, viewers).
+    pub fn builtin(level: &str) -> Result<Self, AiLabDataError> {
+        Self::parse(&mw_base::GAME.read(&vfs_path(level))?)
     }
 }
 
@@ -119,7 +151,7 @@ mod tests {
 
     #[test]
     fn the_shipped_lab_data_parses_and_typos_are_errors() {
-        let data = AiLabData::builtin().expect("builtin");
+        let data = AiLabData::builtin("ai-lab").expect("builtin");
         assert_eq!(data.edge_lead_min, 2);
         assert_eq!(data.sit_radius_m, Some(70.0));
         let scheduled: Vec<_> = data.schedules.iter().map(|s| (s.actor.as_str(), s.pattern.as_str())).collect();
