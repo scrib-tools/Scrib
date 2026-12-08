@@ -7,7 +7,7 @@
 //!   after the sight step): a change becomes a concern on the tick it is reported, its witnesses asked then.
 //! - **Space**: every change the shell makes today is in the active worldspace (`None`).
 //! - **Data**: the feed table is the record db's (`sf.ai.concern_kind` / `sf.ai.concern_feed`; the framework
-//!   rows ride in the builtin mod, `mw_mods::BASE_RECORDS`), loaded by [`crate::walkers::add`], and so are the
+//!   rows ride in the builtin mod, `bevyrrowind/base/records/`), loaded by [`crate::walkers::add`], and so are the
 //!   drives the notice arbiter runs (`sf.ai.drive`, `sf_ai::DEFAULT_DRIVES` in the same table; `AI21b`).
 //! - **Discovery** (`AI21b`): [`discover`], `FixedUpdate` in [`AiDiscoverySystems`], runs
 //!   `sf_ai_bevy::AiDiscovery::step` at the game clock under Morrowind's stack rules ([`Renewing`], as the

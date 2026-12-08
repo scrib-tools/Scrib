@@ -74,7 +74,7 @@ Everything else is unshadowed.
   Godot/UE/HDRP distance fade), so a slot changing hands never pops; `PointShadowBudgetStats` (candidates, picked,
   edge_faded) feeds the v2 log line and gauges `local_shadows/candidates|edge_faded`. Holders carry stock `NoFrustumCulling` (+ `ShadowHeldOffscreen`), so Bevy
   keeps their caster lists, face views and cached cube while they are off screen; the vendored refresh rule draws
-  nothing for a holder whose range sphere is in no camera frustum (`vendor/README.md` "SH-21b"). Game numbers (`sg.shadows` in `mw_mods/data/records/graphics_presets.ron`):
+  nothing for a holder whose range sphere is in no camera frustum (`vendor/README.md` "SH-21b"). Game numbers (`sg.shadows` in `bevyrrowind/base/records/graphics_presets.ron`):
   `shadow.lamp.count` Medium 48 (16 before 2026-11-30), High 48, Ultra 48, Low 0; under the atlas it is the cap, below `shadow.lamp.atlas.max_lamps`
   (48; `shadow_budget.rs` `effective_max`, F4; before F4 the atlas ignored it); fade 35-45 m (`render.rs:37`).
   `drop_stale_light_views` (`:364`) frees face views of lights that lost a map (a Bevy 0.20 leak).

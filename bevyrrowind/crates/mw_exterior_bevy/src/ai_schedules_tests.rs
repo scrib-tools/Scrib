@@ -46,11 +46,11 @@ fn real_db() -> Option<(mw_install::MorrowindInstall, RecordDb)> {
     Some((install, content.db))
 }
 
-/// `db` with the builtin mod's schedule records applied (`mw_mods/data/records/schedules.ron`).
+/// `db` with the builtin mod's schedule records applied (`bevyrrowind/base/records/schedules.ron`).
 fn db_with_schedules(db: &mut RecordDb) -> &RecordDb {
     register_schedule_kinds(db).unwrap();
     let builtin = db.add_source("mw", &[]);
-    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let text = &mw_base::GAME.text("records/schedules.ron");
     let outcome = apply_record_file(db, builtin, text, RecordFormat::Ron).unwrap();
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     db
@@ -308,11 +308,11 @@ fn real_install_balmora_shops_close_on_staggered_minutes_and_the_tunable_rebuild
 /// as a file that failed to parse applies nothing) keeps the old schedules.
 #[test]
 fn a_record_reload_moves_a_pattern_s_hours_live_and_a_broken_one_keeps_the_old() {
-    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let text = &mw_base::GAME.text("records/schedules.ron");
     let edited = text
         .replace(r#"(from: "08:00", to: "20:00", place: Anchor("post")"#, r#"(from: "08:00", to: "22:00", place: Anchor("post")"#)
         .replace(r#"(from: "20:00", to: "08:00", place: Anchor("bed")"#, r#"(from: "22:00", to: "08:00", place: Anchor("bed")"#);
-    assert_ne!(edited, text, "the fixture edit applies");
+    assert_ne!(&edited, text, "the fixture edit applies");
     let db_of = |text: &str| {
         let mut db = RecordDb::new();
         register_schedule_kinds(&mut db).unwrap();

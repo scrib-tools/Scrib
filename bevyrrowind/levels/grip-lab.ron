@@ -1,5 +1,5 @@
 // Synthetic test level (docs/specs/test-levels.md, "Grip lab"; OU5a, owner check IN-OU-grip): one prop of each
-// object-use class (`mw_mods/data/records/object_use.ron`) on a greybox table, the chair and the stool beside it, and
+// object-use class (`bevyrrowind/base/records/object_use.ron`) on a greybox table, the chair and the stool beside it, and
 // one NPC from the real records that fetches the bucket and hands it to the player (kit button, `grip-lab.kit.ron`).
 // No clips: the holding code and the guessed grips only; the owner edits object_use.ron while the lab runs and the
 // kit's toast confirms each reload. Meters, y up, x east, z south; yaw in degrees, 0 faces -z; `at` = footprint

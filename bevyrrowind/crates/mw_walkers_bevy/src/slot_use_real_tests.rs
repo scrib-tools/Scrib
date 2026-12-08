@@ -33,7 +33,7 @@ use super::slot_use_tests::{HZ, held, using};
 use crate::directive_drive::DirectiveDrive;
 use crate::slot_use::WalkerSlotUse;
 
-const INTERACTION: &str = include_str!("../../mw_mods/data/records/interaction.ron");
+static INTERACTION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
 /// The lab's pieces: (name, record, origin lift m, yaw deg) as `levels/pose-lab.ron` places them.
 const PIECES: [(&str, &str, f32, f32); 6] = [
     ("chair", "furn_com_r_chair_01", 0.642, 0.0),
@@ -81,7 +81,7 @@ fn load() -> Option<Real> {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, INTERACTION, RecordFormat::Ron).expect("interaction.ron");
+    apply_record_file(&mut db, src, &INTERACTION, RecordFormat::Ron).expect("interaction.ron");
     let mut data = InteractionData::default();
     data.rebuild(&db, &mw_interaction::data::vocabulary());
     let facts = ObjectFacts { record: RecordId::new("mw/lean_wall"), model: None, class: TagId::of("level") };

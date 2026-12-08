@@ -125,7 +125,7 @@ warns about a declared tunable missing from it).
 **Graphics presets, live** (tunables T5b; `mw_exterior_bevy/src/quality_presets.rs`, `sf_tunables/src/presets.rs`):
 levels `extremely_low`, `low`, `medium`, `high`, `ultra` of `sf.graphics_preset`, which sets the groups `sg.view_distance`,
 `sg.shadows`, `sg.lighting`, `sg.post`, `sg.textures`, `sg.effects`, `sg.water`, `sg.sky` (values: the builtin mod's
-`bevyrrowind/crates/mw_mods/data/records/graphics_presets.ron`, table in `docs/tunables-index.md`). Start level
+`bevyrrowind/base/records/graphics_presets.ron`, table in `docs/tunables-index.md`). Start level
 `--quality <level>` (`extremely-low` too; `BEVYRROWIND_QUALITY`; beats the menu's saved levels). Switch while running:
 **Esc > Options > Graphics** (overall + one row per group, live behind the menu, saved per machine in
 `<user data>/machine.toml`, T5d; overlay note says what changed); console `preset` (list), `preset ultra`, `preset shadows low`, or

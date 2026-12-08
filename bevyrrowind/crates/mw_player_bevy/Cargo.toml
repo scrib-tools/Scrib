@@ -77,6 +77,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The shipped records, for tests.
+mw_base.workspace = true
 # The HUD test: the UI, text and picking plugins the stock screens run on.
 bevy = { workspace = true, features = ["ui"] }
 # The moved player tests: input plugins, a level as the ground, a keymap profile, VFS paths.

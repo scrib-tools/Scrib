@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+mw_base.workspace = true
 fastrand.workspace = true
 glam.workspace = true
 # `schedules`: which records are beds (`classify`, MA8b; Bevy-free). Tests: the street lamps' light defs.

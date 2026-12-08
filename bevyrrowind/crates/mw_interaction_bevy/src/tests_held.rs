@@ -25,7 +25,7 @@ use sf_world_bevy::{ActiveWorldspace, from_grid};
 
 use crate::data::PackVocabulary;
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 const CUP: PlacementId = PlacementId(71);
 
 /// The app with a player body holding the cup: (app, body, the cup's pivot).
@@ -41,7 +41,7 @@ fn holding() -> (App, Entity, Entity) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     crate::data::rebuild(app.world_mut(), &db);
     let body = app.world_mut().spawn((PlayerBody, Holder::new(HolderLimits::default()), CellCoord::default(), Transform::from_xyz(0.0, 1.6, 0.0))).id();
     let at = WorldTransform { pos: from_grid(&CellCoord::default(), &Transform::from_xyz(0.0, 1.6, -1.0)), ..WorldTransform::IDENTITY };

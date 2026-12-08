@@ -1,0 +1,16 @@
+[package]
+name = "sf_base"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Where base content lives on disk: a folder beside the exe, else the checkout it was built from (mods.md \"Base content folders\")"
+
+# No dependencies: every core that ships default content may use it.
+[dependencies]
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

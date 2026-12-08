@@ -179,13 +179,13 @@ fn player_clips(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> PlayerC
     crate::exterior::player_clips(store, manifest, Some(&base_db()))
 }
 
-/// The builtin mod's interaction records (`mw_mods` `BASE_RECORDS` `interaction.ron`): the defs' clip families and
+/// The builtin mod's interaction records (`bevyrrowind/base/records/interaction.ron`): the defs' clip families and
 /// each kind's fallback (`mw_player_bevy::pose_clip_families`).
 pub(crate) fn base_db() -> sf_records::RecordDb {
     let mut db = sf_records::RecordDb::new();
     sf_interaction_bevy::sf_interaction::data::register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    let text = include_str!("../../mw_mods/data/records/interaction.ron");
+    let text = &mw_base::GAME.text("records/interaction.ron");
     let outcome = sf_records::apply_record_file(&mut db, src, text, sf_records::RecordFormat::Ron).expect("interaction.ron");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     db

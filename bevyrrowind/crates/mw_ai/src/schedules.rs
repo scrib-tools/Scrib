@@ -1,7 +1,7 @@
 //! `MA8a`: vanilla NPCs' day patterns as records (`docs/specs/ai-adapter.md` "Schedules for vanilla NPCs").
 //!
 //! - The patterns are framework `sf.ai.schedule` records ([`sf_ai::ScheduleDef`]) in the builtin mod
-//!   (`mw_mods/data/records/schedules.ron`); their places are the anchors [`ANCHOR_POST`] and [`ANCHOR_BED`],
+//!   (`bevyrrowind/base/records/schedules.ron`); their places are the anchors [`ANCHOR_POST`] and [`ANCHOR_BED`],
 //!   resolved per NPC by the adapter (`MA8b`).
 //! - Who gets which pattern is a Morrowind record kind, [`SCHEDULE_RULE_KIND`] ([`ScheduleRule`]): the first
 //!   rule by [`ScheduleRule::order`] (ties by id) whose [`Who`] matches the NPC and whose anchors resolve.

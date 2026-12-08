@@ -5,7 +5,7 @@
 //!   of a verb wins: `open` is "Open"), at the priority the code defs give it (pose verbs
 //!   [`POSE_VERB_PRIORITY`], `take` [`TAKE_PRIORITY`], `bash` [`BASH_PRIORITY`], every other class
 //!   verb [`CLASS_VERB_PRIORITY`]). The verbs no offered row names (`search`, `pickpocket`, `browse`,
-//!   `pass`) are the builtin mod's `sf.interact.verb` records (`mw_mods/data/records/interaction.ron`),
+//!   `pass`) are the builtin mod's `sf.interact.verb` records (`bevyrrowind/base/records/interaction.ron`),
 //!   so a mod relabels any verb the same way.
 //! - **Tags** (filters): the state tags the code sets (`lit`, `locked`, `burning`, `wet`, `charred`,
 //!   `door.open`) and the user tag `npc` ([`TAGS`]).

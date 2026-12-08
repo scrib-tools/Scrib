@@ -25,7 +25,7 @@ use sf_world::Location;
 
 use super::*;
 
-const OBJECT_USE: &str = include_str!("../../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 /// The table's props (the level's `placed` names) and their classes.
 const TABLE: [(&str, &str); 6] = [("cup", "cup"), ("bottle", "bottle"), ("book", "book"), ("hammer", "hammer"), ("bucket", "bucket"), ("broom", "broom")];
 /// The real install's records (skip without one).
@@ -68,7 +68,7 @@ fn the_grip_lab_kit_answers_each_press() {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     app.add_message::<InteractionDataChanged>();
     rebuild(app.world_mut(), &db);
     app.update();
@@ -85,7 +85,7 @@ fn every_prop_on_the_grip_lab_table_offers_carry_and_rides_a_carry_use() {
     let Some(mut db) = real_db() else { return };
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw-object-use", &[]);
-    assert!(apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).unwrap().errors.is_empty());
+    assert!(apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).unwrap().errors.is_empty());
     let mut app = App::new();
     app.add_message::<InteractionDataChanged>().add_message::<ObjectUseChanged>();
     app.insert_resource(PackVocabulary(mw_interaction::data::vocabulary()));

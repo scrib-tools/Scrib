@@ -1959,14 +1959,14 @@ mod calendar_tests {
 
     use super::*;
 
-    /// The builtin mod's record file (`mw_mods` `BASE_RECORDS`; no dev-dependency on `mw_mods`).
-    const CALENDAR_RON: &str = include_str!("../../../mw_mods/data/records/calendar.ron");
+    /// The builtin mod's record file (`bevyrrowind/base/records/`; no dev-dependency on `mw_mods`).
+    static CALENDAR_RON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/calendar.ron"));
 
     fn tamrielic() -> CalendarView {
         let mut db = RecordDb::new();
         sf_calendar::register_kinds(&mut db).unwrap();
         let src = db.add_source("mw", &[]);
-        let outcome = apply_record_file(&mut db, src, CALENDAR_RON, RecordFormat::Ron).unwrap();
+        let outcome = apply_record_file(&mut db, src, &CALENDAR_RON, RecordFormat::Ron).unwrap();
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         CalendarView::new(&sf_calendar::main_calendar(&db)).unwrap()
     }

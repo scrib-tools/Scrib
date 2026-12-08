@@ -81,9 +81,10 @@ function knower(names) {
 function dataNames() {
   const names = [];
   const slots = join(root, "bevyrrowind/crates/mw_graphs/data/animation/sources.ron");
-  if (existsSync(slots)) for (const m of readFileSync(slots, "utf8").matchAll(/^\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)":/gm)) names.push(m[1]);
-  const records = join(root, "bevyrrowind/crates/mw_mods/data/records");
-  if (existsSync(records)) for (const f of readdirSync(records)) {
+  const records = join(root, "bevyrrowind/base/records");
+  for (const p of [slots, records]) if (!existsSync(p)) { console.error(`${p}: not there: the data moved, fix dataNames()`); process.exit(2); }
+  for (const m of readFileSync(slots, "utf8").matchAll(/^\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)":/gm)) names.push(m[1]);
+  for (const f of readdirSync(records)) {
     if (!f.endsWith(".ron") || /tunables|presets/.test(f)) continue;
     for (const m of readFileSync(join(records, f), "utf8").matchAll(/\bid: "([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"/g)) names.push(m[1]);
   }

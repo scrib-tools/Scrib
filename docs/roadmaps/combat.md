@@ -269,7 +269,7 @@ anim lane's (specced 2026-11-26, now `bevyrrowind/docs/specs/combat-clips.md`; r
 Found by the attack-clips spec (2026-11-26), each fixed by the row named:
 - Reactions compile `WindowPolicy::Committed`, rate 1, the whole clip (`sf_combat/src/sheet.rs:630`, `662`): a Small
   hit locks the player for the full 1.0 s clip. AN35 (entries `(slot, rate, free_s)`).
-- `guard.sword_1h.idle` falls back to `Shield@block`, looped as the held guard (`mw_graphs/data/animation/
+- `guard.sword_1h.idle` falls back to `Shield@block`, looped as the held guard (`bevyrrowind/base/animation/
   sources.ron:477-485`); it is a 1.333 s one-shot block reaction. AN35 (it becomes `guard_hit`), AN37 (the held pose).
 - The sword's attacks and reactions play UAL first, Morrowind as fallback (`sources.ron:335-545`); owner decision 9
   wants Morrowind first. C4 (attacks), AN35 (reactions).

@@ -9,7 +9,7 @@
 //!   job system. `owner` is the spec's "self".
 //! - **Lookup** ([`ConcernRules::rung`]): the exact `known`/`unknown` row, else the `any` row, else
 //!   [`Rung::Ignore`] (a missing row is no reaction, never an error).
-//! - **Defaults**: rows in [`crate::DEFAULT_CONCERNS`] beside the kinds they answer (`sf_ai/data/concerns.ron`),
+//! - **Defaults**: rows in [`crate::DEFAULT_CONCERNS`] beside the kinds they answer (`superfargoth/base/framework/records/sf_ai_concerns.ron`),
 //!   neutral Guess values tuned in play; the game's base mod patches them.
 //! - **Table** ([`ConcernRules::from_db`]): concern kinds resolve through the loaded [`ConcernFeeds`]; a row with
 //!   an unknown kind or a malformed id is refused with an error line and skipped, the rest load.

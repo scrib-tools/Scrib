@@ -14,11 +14,11 @@ use tes3::esp::{
 
 use super::*;
 
-/// `db` with the builtin mod's schedule records (`mw_mods/data/records/schedules.ron`).
+/// `db` with the builtin mod's schedule records (`bevyrrowind/base/records/schedules.ron`).
 fn with_schedules(mut db: RecordDb) -> RecordDb {
     register_schedule_kinds(&mut db).unwrap();
     let builtin = db.add_source("mw", &[]);
-    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let text = &mw_base::GAME.text("records/schedules.ron");
     assert!(apply_record_file(&mut db, builtin, text, RecordFormat::Ron).unwrap().errors.is_empty());
     db
 }

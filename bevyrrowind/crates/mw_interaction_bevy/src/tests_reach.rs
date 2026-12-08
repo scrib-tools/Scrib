@@ -236,10 +236,10 @@ fn an_owned_book_in_a_shop_holds_its_read_to_commit() {
 
 // IN48e: the pack's example mod (`mw_mods/data/examples/interact_example.ron`) over the real records.
 
-/// The example mod file shipped beside the builtin data (not in `BASE_RECORDS`).
+/// The example mod file shipped beside the builtin data (not in `bevyrrowind/base/records/`).
 const EXAMPLE: &str = include_str!("../../mw_mods/data/examples/interact_example.ron");
-/// The builtin mod's interaction verbs (`BASE_RECORDS`).
-const BASE: &str = include_str!("../../mw_mods/data/records/interaction.ron");
+/// The builtin mod's interaction verbs (`bevyrrowind/base/records/`).
+static BASE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
 
 #[test]
 fn the_example_mod_validates_over_the_real_records_and_reaches_its_objects() {
@@ -255,7 +255,7 @@ fn the_example_mod_validates_over_the_real_records_and_reaches_its_objects() {
     let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
     let mut db = mw_records::load(&vfs, &install.game_files()).expect("the records load").db;
     register_kinds(&mut db).expect("interaction kinds");
-    for (name, text) in [("mw", BASE), ("example", EXAMPLE)] {
+    for (name, text) in [("mw", BASE.as_str()), ("example", EXAMPLE)] {
         let source = db.add_source(name, &[]);
         let outcome = apply_record_file(&mut db, source, text, RecordFormat::Ron).expect("parses");
         assert!(outcome.errors.is_empty(), "{name}: {:?}", outcome.errors);
@@ -304,7 +304,7 @@ fn db_with_mod(mod_dir: &std::path::Path) -> Option<RecordDb> {
     let mut db = mw_records::load(&vfs, &install.game_files()).expect("the records load").db;
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds");
     let base = db.add_source("mw", &[]);
-    let outcome = apply_record_file(&mut db, base, BASE, RecordFormat::Ron).expect("base parses");
+    let outcome = apply_record_file(&mut db, base, &BASE, RecordFormat::Ron).expect("base parses");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     let source = db.add_source("in48f_mod", &[base]);
     let mut files: Vec<_> = std::fs::read_dir(mod_dir.join("records")).expect("the mod dir").flatten().map(|e| e.path()).collect();

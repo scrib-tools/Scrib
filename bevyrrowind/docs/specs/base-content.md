@@ -1,8 +1,8 @@
 # Base content as a folder
 
-> **Agent summary (2026-12-08).** Status: designed against the code at d209b2d0, nothing built. Owner go 2026-12-08
+> **Agent summary (2026-12-08).** Status: slices 1 and 2 built (2026-12-08), 3 next; 4 and 5 wait (owner 2026-12-08: the animation graph first, combat later). Owner go 2026-12-08
 > (audit `docs/reviews/data-vs-code-audit-2026-12-08.html`, step 2). Framework side: `superfargoth/docs/specs/mods.md`
-> "Base content folders". No new research: that spec and the audit hold the sources. Build waits for `wt/joins` in main.
+> "Base content folders". No new research: that spec and the audit hold the sources.
 
 ## Goal
 

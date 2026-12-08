@@ -117,5 +117,9 @@ sf_world_bevy.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
+[dev-dependencies]
+# The shipped records, for tests.
+mw_base.workspace = true
+
 [lints]
 workspace = true

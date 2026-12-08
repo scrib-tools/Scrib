@@ -37,7 +37,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `Insert` when the old slot keys are a prefix of the new, else `Remove { SlotDisabled }` + `Insert` + the saved
   rest (`data.rs:139`). The host rebuilds at load and on `LiveRecords` change (`mw_exterior_bevy/src/exterior.rs`).
   The vocabulary is the pack's (`mw_interaction/src/data.rs`: offered rows' verbs and prompts, code tags, materials,
-  families) plus `sf.interact.verb` records (builtin `mw_mods/data/records/interaction.ron`: `search`, `pickpocket`,
+  families) plus `sf.interact.verb` records (builtin `bevyrrowind/base/records/interaction.ron`: `search`, `pickpocket`,
   `browse`, `pass`); prompt words come from `input.rs` `verb_label` (a data label, else the row's prompt).
   Example mod: `mw_mods/data/examples/interact_example.ron` (not loaded). Over the real install (`tests_reach.rs`,
   IN48e/f): the example validates with zero issues, and a temp mod file gives a Tradehouse static "Read" through a
@@ -316,7 +316,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   carrying hand (`UseProp`), turned by `keep` rules within `interact.use.keep_max_wrist_deg`, or follows a track
   (`slide`); other hands and finger poses come out as `UseHands`; `InterruptUse` applies `on_interrupt`; every gap
   (no clip, no mark, no bone, a release with no destination) is a `UseWarning`. The pack's table:
-  `mw_mods/data/records/object_use.ron`. The player host is IN35 ("Held prop" above); the NPC host is IN9; the clips
+  `bevyrrowind/base/records/object_use.ron`. The player host is IN35 ("Held prop" above); the NPC host is IN9; the clips
   AN27/AN29. **Reach and place (2026-12-07,** spec section of that name): the clip is never trusted to reach. Every
   hand's IK target is its grip on the prop, weight rising over `interact.use.reach_s` to 1 at its grasp (`attach`, a
   track's first contact, its own `contact.<hand>`), flagged `UseHands::fixed` (a world target the host converts with
@@ -356,7 +356,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **Record.** `sf.interact.activity` (`sf_interaction/src/activity.rs`): roles (a slot by tags, a prop by class near it) and steps (`in`,
   `take`, `put_back`, `use`, `wait`, `repeat`). Built with the object uses into `ObjectUseData::activities()`
   (`sf_interaction_bevy/src/object_use.rs:60`), reloaded and its issues logged with them. Shipped: `tavern.drink_and_sit`
-  (`mw_mods/data/records/activities.ron`).
+  (`bevyrrowind/base/records/activities.ron`).
 - **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:646` `drive_activities`,
   scheduled by `walkers.rs:508` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
   (`find_roles`, `:876`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
@@ -395,7 +395,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   nothing waits for it (`below()` skips it).
 - **Order on the tick:** `HostSystems` (`performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (the everyday gestures),
   then the wander.
-- **Everyday gestures** (`mw_walkers_bevy/src/mannerism.rs`; records `mw_mods/data/records/mannerisms.ron`, choice
+- **Everyday gestures** (`mw_walkers_bevy/src/mannerism.rs`; records `bevyrrowind/base/records/mannerisms.ron`, choice
   `sf_interaction/src/mannerism.rs`): the lowest part, `Borrow`. An NPC that stands near a viewer makes one that fits weather, roof, hour, a
   fire beside it, work just done or the player noticed. `mw.rules.ai.mannerisms` off (Classic), or while a hand is kept
   (a torch, a carried prop): the Idle2-9 rolls play instead (`replace_idles`). Whom it waves to: `head_track::notices`, shared with the head. Spec

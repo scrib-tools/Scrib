@@ -25,16 +25,8 @@ use tes3::esp::{GameSetting, GameSettingValue};
 
 use crate::stats::stat_function;
 
-/// The shipped `bevyrrowind/data/dialogue/checks.ron` (the bottom layer: the game reads
-/// [`CHECKS_PATH`] through the VFS, [`PackTexts::read`]).
-pub const BUILTIN: &str = include_str!("../../../data/dialogue/checks.ron");
-
-/// The shipped `bevyrrowind/data/dialogue/chat.ron`: the showcase exchanges between two NPCs
-/// (dialogue-exchanges.md, DQ-45c). Bottom layer of [`CHAT_PATH`].
-pub const BUILTIN_CHAT: &str = include_str!("../../../data/dialogue/chat.ron");
-
-/// VFS paths of the pack's dialogue files, served by the builtin mod `mw` (`mw_mods`
-/// `BUILTIN_DATA`, from `bevyrrowind/data/`); a mod file at the same path replaces one.
+/// VFS paths of the pack's dialogue files (in the base folder, `bevyrrowind/base/`); a mod file at the same path
+/// replaces one. `chat.ron` holds the showcase exchanges between two NPCs (dialogue-exchanges.md, DQ-45c).
 pub const REPLIES_PATH: &str = "dialogue/replies.ron";
 pub const CHECKS_PATH: &str = "dialogue/checks.ron";
 pub const CHAT_PATH: &str = "dialogue/chat.ron";
@@ -48,25 +40,26 @@ pub struct PackTexts {
 }
 
 impl PackTexts {
-    /// The embedded copies (no VFS: tests, viewers).
+    /// The shipped files (no VFS: tests, viewers).
     pub fn builtin() -> Self {
-        Self { replies: crate::replies::BUILTIN.to_owned(), checks: BUILTIN.to_owned(), chat: BUILTIN_CHAT.to_owned() }
+        let text = |path| mw_base::GAME.text(path);
+        Self { replies: text(REPLIES_PATH), checks: text(CHECKS_PATH), chat: text(CHAT_PATH) }
     }
 
     /// Each file by its VFS path through `read` (the mounted profile, so a mod's file wins), the
-    /// embedded copy where `read` has none. Returns the paths that fell back.
+    /// shipped file where `read` has none. Returns the paths that fell back.
     pub fn read(read: &dyn Fn(&str) -> Option<String>) -> (Self, Vec<&'static str>) {
         let mut missing = Vec::new();
-        let mut file = |path: &'static str, builtin: &str| {
+        let mut file = |path: &'static str| {
             read(path).unwrap_or_else(|| {
                 missing.push(path);
-                builtin.to_owned()
+                mw_base::GAME.text(path)
             })
         };
         let texts = Self {
-            replies: file(REPLIES_PATH, crate::replies::BUILTIN),
-            checks: file(CHECKS_PATH, BUILTIN),
-            chat: file(CHAT_PATH, BUILTIN_CHAT),
+            replies: file(REPLIES_PATH),
+            checks: file(CHECKS_PATH),
+            chat: file(CHAT_PATH),
         };
         (texts, missing)
     }
@@ -117,12 +110,12 @@ impl DialoguePack {
 
     /// The shipped showcase checks.
     pub fn builtin_checks() -> Result<Self, DialoguePackError> {
-        Self::parse(BUILTIN)
+        Self::parse(&mw_base::GAME.text(CHECKS_PATH))
     }
 
-    /// The shipped showcase exchanges ([`BUILTIN_CHAT`]).
+    /// The shipped showcase exchanges ([`CHAT_PATH`]).
     pub fn builtin_chat() -> Result<Self, DialoguePackError> {
-        Self::parse(BUILTIN_CHAT)
+        Self::parse(&mw_base::GAME.text(CHAT_PATH))
     }
 
     /// Appends `other` (its rules after ours; a later label for the same response wins).

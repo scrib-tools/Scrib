@@ -1,7 +1,7 @@
 //! The combat and flee drives' inputs and the combat root's method (`AI15b`; ai-combat.md "Combat and Flee drives",
 //! "The combat root").
 //!
-//! - **Drives** (`sf_ai/data/drives.ron`, row 1 of the interrupt contract, weight 5): `combat` = `combat.target` x
+//! - **Drives** (`superfargoth/base/framework/records/sf_ai_drives.ron`, row 1 of the interrupt contract, weight 5): `combat` = `combat.target` x
 //!   `combat.willing`, `flee` = `morale.flee`. The host fills [`CombatInputs`] beside the notice inputs and runs the
 //!   one arbiter: a directive (weight 1) never beats a fight.
 //! - **`combat.target`**: the chosen target's score ([`super::target_score`]), > 0 only for a hostile whose band is

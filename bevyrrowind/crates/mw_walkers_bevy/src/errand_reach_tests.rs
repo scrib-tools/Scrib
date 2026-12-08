@@ -38,7 +38,7 @@ use super::held_real_tests::{current_humanoid, running, spawn_item, spawn_table}
 use crate::errand::{ErrandDone, ErrandTarget, StartErrand, WalkerErrand};
 use crate::npc_hold::{GiveProp, ReachRefused, UseAlign, UseHeld};
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 const KEY: u128 = 0x3a;
 const CUP: &str = "misc_com_redware_cup_01";
 const CUP_HALF: Vec3 = Vec3::new(0.04, 0.05, 0.04);
@@ -93,7 +93,7 @@ fn setup_with(asset: &Arc<AnimAsset>, patches: &str) -> (App, Entity) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     if !patches.is_empty() {
         let test = db.add_source("test", &[]);
         let outcome = apply_record_file(&mut db, test, patches, RecordFormat::Ron).expect("the test's patches");

@@ -327,7 +327,7 @@ fn seyda_neen_lamp_round_resolves_to_registered_lamps_by_the_streets() {
 const LAMP_HANG_MAX_M: f32 = 8.0;
 
 /// `MA8c`: the schedule validator over Morrowind.esm with the builtin mod's patterns
-/// (`mw_mods/data/records/schedules.ron`, applied here as the mod pipeline would: `mw_mods` depends on this crate).
+/// (`bevyrrowind/base/records/schedules.ron`, applied here as the mod pipeline would: `mw_mods` depends on this crate).
 #[test]
 fn schedule_validator_report_over_the_real_install() {
     use std::collections::BTreeMap;
@@ -344,7 +344,7 @@ fn schedule_validator_report_over_the_real_install() {
     let db = &mut content.db;
     register_schedule_kinds(db).unwrap();
     let builtin = db.add_source("mw", &[]);
-    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let text = &mw_base::GAME.text("records/schedules.ron");
     let outcome = apply_record_file(db, builtin, text, RecordFormat::Ron).unwrap();
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     let db = &content.db;
@@ -403,7 +403,7 @@ fn the_ai_lab_cast_passes_the_vetoes() {
     let db = &mut content.db;
     register_schedule_kinds(db).unwrap();
     let builtin = db.add_source("mw", &[]);
-    let text = include_str!("../../mw_mods/data/records/schedules.ron");
+    let text = &mw_base::GAME.text("records/schedules.ron");
     assert!(apply_record_file(db, builtin, text, RecordFormat::Ron).unwrap().errors.is_empty());
     let db = &content.db;
     let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
@@ -502,7 +502,7 @@ fn relations_over_the_real_npc_records() {
 }
 
 /// `AI49` reachability: every NPC of the real content gets a temperament from the shipped rows
-/// (`mw_mods/data/records/temperaments.ron` over `sf_ai`'s five), through the same keys the game asks; prints the
+/// (`bevyrrowind/base/records/temperaments.ron` over `sf_ai`'s five), through the same keys the game asks; prints the
 /// spread.
 #[test]
 fn every_real_npc_class_has_a_temperament() {
@@ -517,7 +517,7 @@ fn every_real_npc_class_has_a_temperament() {
     sf_ai::register_concern_kinds(&mut rows).unwrap();
     let source = rows.add_source("rows", &[]);
     assert!(sf_ai::apply_default_concerns(&mut rows, source).unwrap().errors.is_empty());
-    let text = include_str!("../../mw_mods/data/records/temperaments.ron");
+    let text = &mw_base::GAME.text("records/temperaments.ron");
     let out = sf_records::apply_record_file(&mut rows, source, text, sf_records::RecordFormat::Ron).unwrap();
     assert!(out.errors.is_empty(), "{:?}", out.errors);
     let (t, errors) = sf_ai::Temperaments::from_db(&rows);

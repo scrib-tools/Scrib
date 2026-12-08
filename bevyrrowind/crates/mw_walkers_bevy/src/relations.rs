@@ -9,7 +9,7 @@
 //!   it does not own).
 //! - **Temperament** (`AI49`): with `mw.rules.ai.temperament` on (Modern), the tie also carries the NPC's pick from
 //!   the loaded concern rules' temperaments (`sf_ai_bevy::AiConcernRules`; the rows `sf.ai.temperament_of` of
-//!   `mw_mods/data/records/temperaments.ron`: its record's row, else its class's); off (Classic) picks none, so
+//!   `bevyrrowind/base/records/temperaments.ron`: its record's row, else its class's); off (Classic) picks none, so
 //!   Morrowind's own Fight/Flee stays the only temperament. The rules reloading or the switch changing re-ties every
 //!   actor (temperament ids are table indices).
 

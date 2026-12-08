@@ -1230,7 +1230,7 @@ pub(crate) mod tests {
         let mut db = RecordDb::new();
         sf_calendar::register_kinds(&mut db).unwrap();
         let src = db.add_source("mw", &[]);
-        let ron = include_str!("../../mw_mods/data/records/calendar.ron");
+        let ron = &mw_base::GAME.text("records/calendar.ron");
         let outcome = apply_record_file(&mut db, src, ron, RecordFormat::Ron).unwrap();
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         sf_calendar::CalendarView::new(&sf_calendar::main_calendar(&db)).unwrap()

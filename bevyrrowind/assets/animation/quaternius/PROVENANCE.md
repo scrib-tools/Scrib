@@ -13,5 +13,5 @@
 - Only the files the bake reads are here: the root-motion (`_RM`) exports. The plain exports (`UAL1.glb`, `UAL2.glb`)
   are the same clips with the root bone held still; clips without root travel are identical in both, and every slot
   that travels wants the `_RM` take (the cook extracts root motion from the root bone). No `.blend`, no Unity `.fbx`.
-- The bake finds them through `bevyrrowind/crates/mw_graphs/data/animation/sources.ron` (sources `quaternius_ual1`,
+- The bake finds them through `bevyrrowind/base/animation/sources.ron` (sources `quaternius_ual1`,
   `quaternius_ual2`); a copy in the user's library folder (`BEVYRROWIND_ANIM_SOURCES`) takes precedence.

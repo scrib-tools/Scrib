@@ -62,9 +62,9 @@ use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
 use crate::walkers::Walker;
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
-const INTERACTION: &str = include_str!("../../mw_mods/data/records/interaction.ron");
-const ACTIVITIES: &str = include_str!("../../mw_mods/data/records/activities.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
+static INTERACTION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
+static ACTIVITIES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/activities.ron"));
 /// The shipped round.
 pub(super) const ROUND: &str = "tavern.drink_and_sit";
 const CUP: &str = "misc_com_tankard_01";
@@ -92,7 +92,7 @@ fn gather(mut over: MessageReader<ActivityOver>, mut seen: ResMut<Over>) {
 fn load(app: &mut App, more: &str) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
-    for (name, text) in [("mw", OBJECT_USE), ("mw-activities", ACTIVITIES), ("mw-interaction", INTERACTION), ("test", more)] {
+    for (name, text) in [("mw", OBJECT_USE.as_str()), ("mw-activities", &ACTIVITIES), ("mw-interaction", &INTERACTION), ("test", more)] {
         let src = db.add_source(name, &[]);
         let outcome = apply_record_file(&mut db, src, if text.is_empty() { "[]" } else { text }, RecordFormat::Ron).expect(name);
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);

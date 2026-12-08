@@ -134,13 +134,9 @@ fn builtin_layers(install: &MorrowindInstall) -> Vec<Arc<dyn VfsSource>> {
 pub fn open(install: &MorrowindInstall, records: bool) -> Result<Mods> {
     let selection = selection();
     let user = UserDirs::detect(selection.user_data.as_deref()).ok_or("no user data folder; pass --user-data")?;
+    // Without the base content there is no game: stop here, before a window opens.
+    mw_mods::base_folders()?;
     let mut adapter = MwAdapter::new(install.clone(), builtin_layers(install));
-    // Dev builds read the builtin mod's record and data files from this checkout (AIX-2), so the
-    // hot-reload watcher sees edits; release builds serve the embedded copies only.
-    #[cfg(feature = "dev")]
-    {
-        adapter = adapter.with_builtin_from_disk(mw_mods::BuiltinFolders::source());
-    }
     if !records {
         adapter = adapter.without_records();
     }

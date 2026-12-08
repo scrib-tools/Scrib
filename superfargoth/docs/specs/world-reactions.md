@@ -301,7 +301,7 @@ effects), `ResetRules` (class × place kind → ttl; classes include `burnt` and
 *As built AI19b (2026-12-01):* step 2's query is `sf_ai_bevy::AiWitnesses` (ai-as-built.md "AI19b"), also crime's
 `WitnessQuery` (`CrimeWitnesses`); crime LW9a will call it too.
 *As built AI19c (2026-12-01):* `WorldChangeKinds` is the record pair `sf.ai.concern_kind` / `sf.ai.concern_feed`
-(framework rows `sf_ai/data/concerns.ron`); the host board is `sf_ai_bevy::AiConcernPlugin`, culprit known only to
+(framework rows `superfargoth/base/framework/records/sf_ai_concerns.ron`); the host board is `sf_ai_bevy::AiConcernPlugin`, culprit known only to
 the witnesses who saw (`Concern::known_by`); ai-as-built.md "AI19c".
 *As built AI20a (2026-12-01):* `ConcernRules` is the record `sf.ai.concern_rule`, keyed by id
 `<kind>.<relation>.<known|unknown|any>`; relation "self" is `owner`; a missing row is Ignore; ai-as-built.md "AI20a".
@@ -316,7 +316,7 @@ records, and an investigation is walked then held until its limit; ai-as-built.m
 *As built AI21c (2026-12-01):* the game's hook answers owner > guard > faction > stranger from the NPC records
 (`Concern::owner_group` carries a group owner); kin and employer are not read yet; ai-as-built.md "AI21c".
 *As built AI28a (2026-12-01):* the world-change kinds (`darkened`, `fire` merged per room, `trespass` on opened or
-unlocked owned doors, `nuisance` on bashes and seen landings) were already shipped rows of `sf_ai/data/concerns.ron`
+unlocked owned doors, `nuisance` on bashes and seen landings) were already shipped rows of `superfargoth/base/framework/records/sf_ai_concerns.ron`
 (AI19c); AI28a tests each trigger exactly. The game emits no `Unlocked` or `Landed` yet (interaction's side).
 *As built AI28b (2026-12-01):* actor states are level-reported tags (`sf_ai_bevy::AiActorStates`, data feed rows
 `actor.weapon_drawn` 0.5 / `actor.sneaking` 0.4): one concern about the actor that follows it (`ConcernBoard::follow`)

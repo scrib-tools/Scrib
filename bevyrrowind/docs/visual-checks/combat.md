@@ -203,7 +203,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   mouse at 360 deg/s (a fast flick leads, the guard catches up), pitch held to -45..20 like attacks. Drain stamina (roll, attack)
   then block: the guard breaks (UAL2 Idle_Shield_Break), and still held, comes back up after it. Sheathed: right mouse does nothing.
 - Tune: `mw_combat/data/movesets/sword_1h.ron` `guard` (raise, arc, Turn rate, look), hit rows `guard_damage`, `mw_combat`
-  `GUARD_ABSORB` / `GUARD_STABILITY`; clips in `mw_graphs/data/animation/sources.ron`. Known gaps: no guard-hit recoil clip (an
+  `GUARD_ABSORB` / `GUARD_STABILITY`; clips in `bevyrrowind/base/animation/sources.ron`. Known gaps: no guard-hit recoil clip (an
   Additive flinch, not wired to the avatar's hit springs yet), no guard walk (stationary), no HUD guard cue.
 - Owner 2026-11-12: **partial**. The held guard is a looping clip that visibly jumps (not a still hold); stamina refills too fast to
   test the guard break. Clips judged poor overall (Quaternius): regenerate (3.8 clip factory). Break not yet judged.

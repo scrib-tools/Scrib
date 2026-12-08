@@ -162,7 +162,7 @@ fn levels_markdown(store: &sf_tunables::Tunables) -> String {
     let mut out = format!(
         "## Graphics preset levels\n\n\
          `sf.graphics_preset` sets every `sg.*` group to its level; each group writes these values at the `Preset` \
-         layer (records: `bevyrrowind/crates/mw_mods/data/records/graphics_presets.ron`; this build: {}).\n\n\
+         layer (records: `bevyrrowind/base/records/graphics_presets.ron`; this build: {}).\n\n\
          | group | tunable | {} |\n|---|---|{}\n",
         if cfg!(feature = "dlss") { "with DLSS" } else { "without DLSS" },
         LEVELS.join(" | "),

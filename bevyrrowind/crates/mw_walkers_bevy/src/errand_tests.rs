@@ -37,7 +37,7 @@ use super::drive_tests::{SPEED, app_with, home, nav_ws};
 use crate::errand::{ErrandDone, ErrandTarget, StartErrand, WalkerErrand};
 use crate::npc_hold::{GiveProp, HoldProp};
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 const KEY: u128 = 0x31;
 
 thread_local! {
@@ -80,7 +80,7 @@ fn setup(record: &str, offset: Vec3, reach_m: Option<&str>) -> (App, Entity, Ent
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     if let Some((name, value)) = reach_m.map(|r| ("ai.errand.reach_m", r)).or(TUNE.with(std::cell::Cell::take)) {

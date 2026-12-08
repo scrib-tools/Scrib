@@ -1,0 +1,13 @@
+[package]
+name = "mw_base"
+description = "The game's base content folder, bevyrrowind/base (base-content.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sf_base.workspace = true
+
+[lints]
+workspace = true

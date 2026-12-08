@@ -1,37 +1,12 @@
-//! Dev builds read the builtin mod's embedded files from their source folders (ROADMAP AIX-2,
-//! `superfargoth/docs/specs/mods.md` "Hot reload"), so editing `schedules.ron` or a dialogue pack
-//! shows in a running game without a rebuild.
-//!
-//! [`ListedDir`] is a directory layer that serves only the files of one embedded table
-//! ([`crate::BASE_RECORDS`], [`crate::BUILTIN_DATA`]) and sits right above that table's embedded
-//! layer: a file missing on disk falls back to the embedded copy, and other files in the folder
-//! (`bevyrrowind/data/` holds more than the table) stay invisible. It reports its folder as a
-//! watch root, so the `sf_vfs` watcher of dev builds rescans it like any loose folder.
+//! Dev builds read the embedded animation data from its source folder (MQ21) until it moves to the base folder
+//! (`bevyrrowind/docs/specs/base-content.md`, slice 3, which deletes this file): [`ListedDir`] serves only the listed
+//! files of a folder, right above their embedded layer, and is watched like any loose folder.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sf_vfs::{DirSource, FileStat, VfsPath, VfsReader, VfsSource};
-
-/// The source folders of the builtin mod's embedded tables ([`crate::MwAdapter::with_builtin_from_disk`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BuiltinFolders {
-    /// The folder of [`crate::BASE_RECORDS`] (its paths relative to it).
-    pub records: PathBuf,
-    /// The folder of [`crate::BUILTIN_DATA`].
-    pub data: PathBuf,
-}
-
-impl BuiltinFolders {
-    /// The folders the embedded copies were compiled from (this checkout).
-    pub fn source() -> Self {
-        Self {
-            records: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data")),
-            data: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data")),
-        }
-    }
-}
 
 /// A folder serving only the listed paths (module docs).
 #[derive(Debug)]
@@ -41,11 +16,6 @@ pub(crate) struct ListedDir {
 }
 
 impl ListedDir {
-    /// Indexes `root`; serves the paths of `table` found there.
-    pub(crate) fn scan(label: &str, root: &Path, table: &[(&str, &str)]) -> io::Result<Self> {
-        Self::scan_paths(label, root, table.iter().map(|(path, _)| *path))
-    }
-
     fn scan_paths<'a>(label: &str, root: &Path, paths: impl IntoIterator<Item = &'a str>) -> io::Result<Self> {
         let listed = paths.into_iter().map(|path| VfsPath::new(path).expect("embedded table paths are valid")).collect();
         Ok(Self { inner: DirSource::scan(label, root)?, listed })

@@ -1,5 +1,5 @@
 //! The towns' dusk lamp rounds (`superfargoth/docs/specs/ai-freetime.md` section 5, slice
-//! `AI27f`): which NPC lights which street lamps, as data (`bevyrrowind/data/ai/lamp_rounds.ron`),
+//! `AI27f`): which NPC lights which street lamps, as data (`bevyrrowind/base/ai/lamp_rounds.ron`),
 //! resolved against the record content at load into what
 //! [`MorrowindAmbientRules::with_round`](crate::MorrowindAmbientRules::with_round) takes.
 //!
@@ -24,11 +24,8 @@ use tes3::esp::{Cell, Light, Npc};
 
 use crate::ambient::{NoShelter, shelter_veto};
 
-/// The file's VFS path (the builtin mod serves it, `mw_mods::BUILTIN_DATA`; a mod's file at this path replaces it).
+/// The file's VFS path (in the base folder; a mod's file at this path replaces it).
 pub const PATH: &str = "ai/lamp_rounds.ron";
-
-/// The shipped `bevyrrowind/data/ai/lamp_rounds.ron`.
-pub const BUILTIN: &str = include_str!("../../../data/ai/lamp_rounds.ron");
 
 /// One town's entry (module docs).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -91,9 +88,9 @@ impl LampRoundsData {
         Ok(ron::from_str(text)?)
     }
 
-    /// The shipped data ([`BUILTIN`]).
+    /// The shipped data (no VFS: tests, viewers).
     pub fn builtin() -> Result<Self, LampRoundsError> {
-        Self::parse(BUILTIN)
+        Self::parse(&mw_base::GAME.text(PATH))
     }
 
     /// Each town against `db` (module docs).

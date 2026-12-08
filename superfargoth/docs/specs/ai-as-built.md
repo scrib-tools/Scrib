@@ -30,7 +30,7 @@ faction: a guard's duty is to the peace, not to its faction's doors. Kin and emp
 ## AI21b: the game runs discovery (2026-12-01)
 
 `mw_walkers_bevy::concerns::discover` (`AiDiscoverySystems`, game clock, `Renewing` policy, `follow_renewed` after);
-the builtin mod ships `sf_ai::DEFAULT_DRIVES` (`mw_mods::BASE_RECORDS`, drive kinds registered beside the concern
+the builtin mod ships `sf_ai::DEFAULT_DRIVES` (in the base folder, drive kinds registered beside the concern
 kinds) and `walkers::add` calls `load_drives` (a db with no drive rows keeps the framework's); `mw_exterior_bevy::
 ai_concerns` reloads concern rows and drives on `RecordsChanged` without errors. The directive drive walks an
 `Investigate` like a same-worldspace `GoTo` but stands at the place instead of finishing (`OnArrival::Stand`); its
@@ -59,7 +59,7 @@ game's relations are AI21b.
 severity, then lowest id; skips `Ignore` and concerns inside the per-actor, per-concern rate limit (`NoticeMemory`,
 `ai.notice.repeat_s` 30 s Guess) whose due ticks chain (`due + repeat`), so every decision rate notices as often.
 `NoticeAct`: Glance/Bark overlays; Investigate heavy (Confront/Report/Tidy stand in as Investigate, Flee as Glance
-until AI22/AI24/AI37); a heavy rung on a concern another actor claimed glances. Default drives `sf_ai/data/drives.ron`
+until AI22/AI24/AI37); a heavy rung on a concern another actor claimed glances. Default drives `superfargoth/base/framework/records/sf_ai_drives.ron`
 (`directive` weight 1 floor 1, `notice` weight 2 over `notice.severity` × `notice.heavy`: beats content above severity
 ~0.38). A won decision → `push_investigation`: board claim, earlier investigation cancelled, `DirectiveSource::Reaction`
 (appended; modern rank 3, above Ambient, below Memory) `DirectiveKind::Investigate(Location)` (appended; tier 0 walks
@@ -80,7 +80,7 @@ loads beside the feeds (`load_concern_feeds`). Nothing reads it yet (AI20b Notic
 ## AI19c: the concern board fed by world changes (2026-12-01)
 
 Records `sf.ai.concern_kind` (name, `merge_by_room`) and `sf.ai.concern_feed` (id = `change.*` kind: `raise` +
-severity + ttl, or `resolve`; gates `owned_only`, `witnessed_only`); framework rows `sf_ai/data/concerns.ron`
+severity + ttl, or `resolve`; gates `owned_only`, `witnessed_only`); framework rows `superfargoth/base/framework/records/sf_ai_concerns.ron`
 (Guess), shipped by the game's builtin mod so mods patch them; `ConcernFeeds` gives kind ids in name order, bad rows
 refused alone. `sf_ai_bevy::AiConcernPlugin<G>`: `AiConcernInbox` of `WorldChange`s → resolve / raise per row, the
 AI19b witnesses who saw = `known_by` (culprit kept only if one did), room = `home` folded, expiry each tick; tunables

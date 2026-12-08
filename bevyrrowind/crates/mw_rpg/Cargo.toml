@@ -8,6 +8,7 @@ publish = false
 description = "Morrowind RPG adapter: DIAL/INFO filtering, topic linking, journal, inventory and quest rules, result scripts"
 
 [dependencies]
+mw_base.workspace = true
 serde = { version = "1", features = ["derive"] }
 # `replies`: the pack's quick-reply data (`data/dialogue/replies.ron`, DQ-39c).
 ron.workspace = true

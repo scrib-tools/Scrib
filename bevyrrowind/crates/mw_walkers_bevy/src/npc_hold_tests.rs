@@ -26,7 +26,7 @@ use sf_world_bevy::ActiveWorldspace;
 use crate::npc_hold::{HoldProp, LetGo};
 use crate::walkers::test_harness::spawn_wanderer;
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 
 /// The hand frame's bones at a fixed pose (the host samples them from the drawn skeleton in the game).
 fn bones(mut q: Query<&mut HolderBones>) {
@@ -49,7 +49,7 @@ fn setup() -> (App, Entity, Entity, Entity) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     let walker = spawn_wanderer(&mut app, &ws, WorldPos::ORIGIN, 9, 1);
@@ -207,7 +207,7 @@ fn the_chairs_mass_is_its_class_data_and_too_heavy_a_chair_is_refused() {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let base = db.add_source("mw", &[]);
-    apply_record_file(&mut db, base, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, base, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     let over = db.add_source("heavy", &[base]);
     apply_record_file(&mut db, over, heavy, RecordFormat::Ron).expect("override");
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
@@ -232,7 +232,7 @@ fn the_stand_target_is_the_grip_of_the_carrying_hand() {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     let test = db.add_source("test", &[]);
     let left = r#"[ patch(kind: "sf.interact.use", id: "cup.pick_up", set: { "hands": left }) ]"#;
     let patched = apply_record_file(&mut db, test, left, RecordFormat::Ron).expect("the patch");

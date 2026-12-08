@@ -32,7 +32,7 @@ Non-goals: hosting third-party files, scraping sites whose terms forbid it, an a
 - **Steps** are data: each has a check (done / missing / outdated), an action, and a required flag. Required: the
   Morrowind install. Optional: everything else; the game always runs on a plain install (animation slots fall back to
   Morrowind's KF clips, DLSS falls back to TAA).
-- **Sources manifest** (extends `mw_graphs/data/animation/sources.ron` into a general one): per source its licence,
+- **Sources manifest** (extends `bevyrrowind/base/animation/sources.ron` into a general one): per source its licence,
   official page, expected files, SHA-256, size, and a download kind:
   - `Direct(url)`: the licence allows fetching the original file (e.g. GitHub releases, Zenodo). One click: download,
     verify hash, unpack into the library folder.

@@ -35,10 +35,9 @@ use crate::drive::Inputs;
 use crate::ids::{ConcernKindId, DirectiveId, InputId};
 use crate::perception::PerceptClock;
 
-/// The framework's default drives (`directive`, `notice`), a record file (`sf_ai/data/drives.ron`).
-pub const DEFAULT_DRIVES: &str = include_str!("../data/drives.ron");
-/// Where a host mounts [`DEFAULT_DRIVES`] among its record files.
-pub const DEFAULT_DRIVES_PATH: &str = "records/sf_ai_drives.ron";
+/// The framework's default drives (`directive`, `notice`): a record file of the framework's base folder
+/// ([`sf_base::FRAMEWORK`]), by its path there and in the VFS.
+pub const DEFAULT_DRIVES: &str = "framework/records/sf_ai_drives.ron";
 /// Input: the directive stack has something to serve (0 or 1).
 pub const DIRECTIVE_HAS_INPUT: &str = "directive.has";
 /// Input: the noticed concern's severity, 0..1 (0 when nothing was noticed).
@@ -53,7 +52,7 @@ pub const NOTICE_DRIVE: &str = "notice";
 /// # Errors
 /// The file does not parse (a shipped-file bug: tests parse it).
 pub fn apply_default_drives(db: &mut RecordDb, source: SourceId) -> Result<FileOutcome, FileError> {
-    apply_record_file(db, source, DEFAULT_DRIVES, RecordFormat::Ron)
+    apply_record_file(db, source, &sf_base::FRAMEWORK.text(DEFAULT_DRIVES), RecordFormat::Ron)
 }
 
 /// Notice tunables (`ai.notice.*`, bound in `sf_ai_bevy`).

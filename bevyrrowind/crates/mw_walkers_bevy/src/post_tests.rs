@@ -86,7 +86,7 @@ fn records() -> Arc<RecordDb> {
     let data = CellData { flags: CellFlags::IS_INTERIOR, grid: (0, 0) };
     let cell = Cell { name: nav_ws().as_str().into(), data, references: [((source.0, KEEPER_REF), placed)].into_iter().collect(), ..Cell::default() };
     db.define(source, RecordId::new("room"), cell).unwrap();
-    let out = apply_record_file(&mut db, source, include_str!("../../mw_mods/data/records/schedules.ron"), RecordFormat::Ron).unwrap();
+    let out = apply_record_file(&mut db, source, &mw_base::GAME.text("records/schedules.ron"), RecordFormat::Ron).unwrap();
     assert!(out.errors.is_empty(), "{:?}", out.errors);
     Arc::new(db)
 }

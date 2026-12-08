@@ -16,7 +16,7 @@ the main camera and add passes in its `Core3d` schedule (`sf_water_bevy/src/rend
 **Views per frame** (what `sf_diag::views::ViewKind` counts: `Main`, `Cascade`, `LampFace`, `Other`, `sf_diag/src/views.rs:5-17`):
 - `main`: the camera.
 - `cascade<i>`: sun cascades per `sg.shadows` level: 1 on Extremely low (120 m), 3 on Low/Medium/High (160/190/205 m), 4 on
-  Ultra (280 m), live (`shadow.sun.cascades`; records `mw_mods/data/records/graphics_presets.ron`, tunables T5b)
+  Ultra (280 m), live (`shadow.sun.cascades`; records `bevyrrowind/base/records/graphics_presets.ron`, tunables T5b)
   (built by `sf_sky_bevy::CascadeSplits`). The moon is a second directional light (`MoonLight`)
   that spawns with shadows off and has them switched per frame by `apply_lights` (`sf_sky_bevy/src/lib.rs:470-476, 682`), so a night frame can have moon cascades.
 - `lamp.face<f>` / `lamp.spot`: point-light cube faces, six per shadowed lamp. `PointShadowBudget` (`sf_sky_bevy/src/shadow_budget.rs:51`)

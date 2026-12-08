@@ -78,6 +78,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The shipped records, for tests.
+mw_base.workspace = true
 # The door-body tests start the async pool the physics drain loads shapes on.
 bevy_tasks.workspace = true
 # The test placements' transforms and the expected frames.

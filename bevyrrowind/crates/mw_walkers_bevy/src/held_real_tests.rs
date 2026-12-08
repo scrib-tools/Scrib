@@ -32,7 +32,7 @@ use crate::held_host::{HUMANOID_FAMILY, HeldDrawn, joint_world};
 use crate::npc_hold::HoldProp;
 use crate::walkers::test_harness::spawn_wanderer;
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 /// The stock third-person skeleton the humanoid graph is baked on.
 pub(crate) const SKELETON: &str = "meshes/base_anim.nif";
 
@@ -67,7 +67,7 @@ pub(crate) fn real_app_with(ws: &WorldspaceId, patches: &str) -> App {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     if !patches.is_empty() {
         let test = db.add_source("test", &[]);
         let outcome = apply_record_file(&mut db, test, patches, RecordFormat::Ron).expect("the test's patches");

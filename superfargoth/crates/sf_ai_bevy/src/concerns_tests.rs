@@ -201,7 +201,7 @@ fn kind_of(app: &App, object: u128) -> Option<(String, f32, f32, u32)> {
 }
 
 /// `AI28a`: the world-change kinds of the shipped table, one concern per trigger with its exact kind, severity and
-/// ttl (`sf_ai/data/concerns.ron`): a snuffed lamp is `darkened`, a fire `fire` (one per room), an opened or
+/// ttl (`superfargoth/base/framework/records/sf_ai_concerns.ron`): a snuffed lamp is `darkened`, a fire `fire` (one per room), an opened or
 /// unlocked owned door `trespass` (a faction's door too; its owner opening it raises none), a bashed object
 /// `nuisance`.
 #[test]

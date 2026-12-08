@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# The base content folders the builtin mod mounts.
+mw_base.workspace = true
+sf_base.workspace = true
 dirs.workspace = true
 # The `mw.ai.schedule_rule` record kind (vanilla NPCs' day patterns, MA8).
 mw_ai.workspace = true

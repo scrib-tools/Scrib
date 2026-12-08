@@ -3,7 +3,7 @@
 //! every pack line by its response id (reply labels and outcome lines). A reply's effect is its
 //! rule's `effects` (`DialogueEffect`, as an option's answer, DQ-42b), applied by the host on
 //! `sf_rpg::replies::ReplyResolved`. Morrowind has no quick replies:
-//! these are the modern preset's own lines. Shipped as `bevyrrowind/data/dialogue/replies.ron`
+//! these are the modern preset's own lines. Shipped as `bevyrrowind/base/dialogue/replies.ron`
 //! (pattern: `mw_ai::lamp_rounds`). The text map is the named scaffold `PackLineText`; removal
 //! path: string tables (DQ-37a), then labels are `LineId`s.
 
@@ -14,9 +14,6 @@ use sf_records::RecordId;
 use sf_rpg::rules::RuleDef;
 
 use crate::checks::DialoguePack;
-
-/// The shipped `bevyrrowind/data/dialogue/replies.ron`.
-pub const BUILTIN: &str = include_str!("../../../data/dialogue/replies.ron");
 
 /// The data file.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -41,7 +38,7 @@ impl PackReplies {
 
     /// The shipped file.
     pub fn builtin() -> Result<Self, PackRepliesError> {
-        Self::parse(BUILTIN)
+        Self::parse(&mw_base::GAME.text(crate::checks::REPLIES_PATH))
     }
 
     /// A pack line's text.

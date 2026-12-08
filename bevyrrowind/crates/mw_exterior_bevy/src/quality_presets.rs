@@ -1,6 +1,6 @@
 //! Graphics presets as data (tunables slices T4, T5a, T5b; spec
 //! `superfargoth/docs/specs/tunables.md` "Presets are bundles of tunables"): the levels live in the
-//! builtin mod's `sf.tunable_preset` records (`mw_mods::BASE_RECORDS`, `graphics_presets.ron`; a mod
+//! builtin mod's `sf.tunable_preset` records (`bevyrrowind/base/records/`, `graphics_presets.ron`; a mod
 //! changes them with its own records), one per UE-style scalability group (`sg.view_distance`,
 //! `sg.shadows`, `sg.lighting`, `sg.post`, `sg.textures`, `sg.effects`, `sg.water`, `sg.sky`) and the
 //! overall `sf.graphics_preset`, whose levels (`extremely_low`, `low`, `medium`, `high`, `ultra`) set

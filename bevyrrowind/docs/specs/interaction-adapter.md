@@ -95,7 +95,7 @@ add, patch or remove uses over the defs this adapter builds. Nothing here change
 on top of the code defaults.
 - **Kinds**: `mw_mods` `ContentAdapter::register_kinds` (`mw_mods/src/lib.rs:465`) calls
   `sf_interaction::data::register_kinds` beside `sf_calendar`'s and `sf_ai`'s. The builtin mod `mw`'s base data is
-  `mw_mods/data/records/interaction.ron` in `BASE_RECORDS` (`lib.rs:79`): the `sf.interact.verb` records for the
+  `bevyrrowind/base/records/interaction.ron` in `bevyrrowind/base/records/` (`lib.rs:79`): the `sf.interact.verb` records for the
   verbs no `activation::ROWS` row names, and no def layers today (every vanilla def is generated: measured census
   furniture, per-record lights, doors and breakables), so a mod's `patch` of a vanilla record's layer needs that mod
   (or one before it) to `define` the layer first; the modder page says so.
@@ -120,7 +120,7 @@ on top of the code defaults.
 - **Dev reload**: the host (`mw_exterior_bevy/src/exterior.rs` `reload_interaction_data`) calls
   `mw_interaction_bevy::data::rebuild` when `LiveRecords` changes (a record hot reload; `mw_boot_bevy` does not depend
   on the interaction crates), and `data::insert_records` once at load.
-- **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `BASE_RECORDS`): the modder page's file with
+- **IN48e example** (`mw_mods/data/examples/interact_example.ron`, not in `bevyrrowind/base/records/`): the modder page's file with
   real ids, a `read_sign` verb on the signposts (`prefix: Some("furn_de_signpost")`: the four `STAT`s
   `furn_de_signpost_01` .. `_04` in Morrowind.esm, checked 2026-11-29; there is no `ex_signpost`; `active_signpost_01`,
   `_02` are `ACTI`s and are left to their scripts) and a candle without `take` (`light_com_candle_01_64`, a carryable `LIGH` in Arrille's Tradehouse; `_06` is not carryable, so has no `take`; a

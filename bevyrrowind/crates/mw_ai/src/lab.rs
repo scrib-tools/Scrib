@@ -1,4 +1,4 @@
-//! The AI lab's data (`bevyrrowind/data/ai/labs/ai-lab.ron`, `bevyrrowind/docs/specs/test-levels.md` "AI lab",
+//! The AI lab's data (`bevyrrowind/base/ai/labs/ai-lab.ron`, `bevyrrowind/docs/specs/test-levels.md` "AI lab",
 //! slice `AIL-2a2`): which level actor runs which day pattern and sleeps in which placed bed, who lights which
 //! placed lamps, and where the lab's placed doors lead. Names only: the level module
 //! (`mw_exterior_bevy::level::ai_lab_data`) resolves actor record ids and placed names against the level and feeds
@@ -8,11 +8,8 @@
 
 use serde::Deserialize;
 
-/// The shipped `bevyrrowind/data/ai/labs/ai-lab.ron` (the bottom layer: a mod's file at [`VFS_PATH`] wins).
-pub const BUILTIN: &str = include_str!("../../../data/ai/labs/ai-lab.ron");
-
-/// Where a mod puts its own lab data in the virtual file system.
-pub const VFS_PATH: &str = "data/ai/labs/ai-lab.ron";
+/// The file's VFS path (in the base folder; a mod's file at this path replaces it).
+pub const VFS_PATH: &str = "ai/labs/ai-lab.ron";
 
 /// One scheduled level actor.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -106,9 +103,9 @@ impl AiLabData {
         Ok(ron::from_str(text)?)
     }
 
-    /// The shipped data ([`BUILTIN`]).
+    /// The shipped data (no VFS: tests, viewers).
     pub fn builtin() -> Result<Self, AiLabDataError> {
-        Self::parse(BUILTIN)
+        Self::parse(&mw_base::GAME.text(VFS_PATH))
     }
 }
 

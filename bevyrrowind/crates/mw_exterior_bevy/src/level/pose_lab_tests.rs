@@ -39,7 +39,7 @@ use sf_world::PlacementId;
 use super::*;
 use crate::sit_repro_tests::{Flat, Plane, band_cm, score, yaw_of};
 
-const INTERACTION: &str = include_str!("../../../mw_mods/data/records/interaction.ron");
+static INTERACTION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
 /// The pieces (the level's `placed` names).
 const PIECES: [&str; 6] = ["chair", "stool", "bench", "prayer stool", "bed", "counter"];
 /// The proof's limits: the seated root on the slot frame.
@@ -105,7 +105,7 @@ fn the_pose_lab_stops_and_the_lean_spot_are_in_the_level() {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    assert!(apply_record_file(&mut db, src, INTERACTION, RecordFormat::Ron).expect("interaction.ron").errors.is_empty());
+    assert!(apply_record_file(&mut db, src, &INTERACTION, RecordFormat::Ron).expect("interaction.ron").errors.is_empty());
     rebuild_interaction_data(app.world_mut(), &db, &mw_interaction::data::vocabulary());
     app.update();
     let inserts: Vec<IndexChange> = app.world_mut().resource_mut::<Messages<IndexChange>>().drain().collect();

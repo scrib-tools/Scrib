@@ -1,5 +1,5 @@
 // Synthetic test level (docs/specs/test-levels.md, "Object-use lab"; OU5, owner check IN-OU): one NPC at a table runs
-// the activity `tavern.drink_and_sit` (`mw_mods/data/records/activities.ron`): the cup through its uses (pick up, carry,
+// the activity `tavern.drink_and_sit` (`bevyrrowind/base/records/activities.ron`): the cup through its uses (pick up, carry,
 // drink, put down), then the chair pulled out, sat on and pushed back in, again and again. The lab is
 // `level/object_use_lab.rs`; the kit (`object-use.kit.ron`) restarts the round and confirms each object_use.ron reload.
 // Meters, y up, x east, z south; yaw in degrees; `at` = footprint centre at the bottom (a `placed` model: its origin).

@@ -86,6 +86,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The shipped records, for tests.
+mw_base.workspace = true
 # BG-209/OU5: the held-prop tests on the last bake's humanoid graph find the install's bake profile.
 mw_install.workspace = true
 # The pose lab proof (`slot_use_real_tests`): the install's records and the base mod's interaction data for its own bake.

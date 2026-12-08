@@ -112,7 +112,7 @@ the `from` pose to the `to` pose; the body keeps model + correction. Ends 0/0, w
 
 ### Import onto the Morrowind rig (MG3)
 
-- New source in `mw_graphs/data/animation/sources.ron`: `generated` (folder `animation packs/generated`,
+- New source in `bevyrrowind/base/animation/sources.ron`: `generated` (folder `animation packs/generated`,
   BVH, unit/up from the Kimodo export; SPDX `LicenseRef-generated-nvidia-open-model`, `private_only` until the
   owner decides). `auto_map` must map SOMA-77 names (Hips, Spine1, Spine2, Chest, Neck1/2, Head, Left/RightShoulder,
   Arm, ForeArm, Hand, fingers, Left/RightLeg = thigh, ...) to the humanoid map; fingers map when the target has

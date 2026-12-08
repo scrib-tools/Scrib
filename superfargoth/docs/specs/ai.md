@@ -415,7 +415,7 @@ stand up, merchants rarely, scholars never), Modern; Classic keeps Morrowind's F
 - **Later readers**: morale (AI37) and the combat drive (AI15: a `fight` NPC's Confront on a threat becomes a fight)
   read the same pick; MA10 maps Morrowind Fight/Flee for Classic.
 - *As built AI49 (2026-12-01):* `ConcernRules::rung_for` applies the remap; the game ties each spawned NPC's pick in
-  `mw_ai::relations` (`mw.rules.ai.temperament`, Modern on); class rows `mw_mods/data/records/temperaments.ron`.
+  `mw_ai::relations` (`mw.rules.ai.temperament`, Modern on); class rows `bevyrrowind/base/records/temperaments.ron`.
 
 ### Cost and budget
 

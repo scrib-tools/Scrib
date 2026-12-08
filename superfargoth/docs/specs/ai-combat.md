@@ -68,7 +68,7 @@ needs and failed lawful options never do.
 
 ## Combat and Flee drives (AI15b)
 
-Shipped `sf.ai.drive` records (`sf_ai/data/drives.ron`), row 1 of the interrupt contract (weight 5):
+Shipped `sf.ai.drive` records (`superfargoth/base/framework/records/sf_ai_drives.ron`), row 1 of the interrupt contract (weight 5):
 - `combat` = `combat.target` (the best target's score, below, > 0 only with a hostile whose band is Searching or
   Alerted) x `combat.willing` (1 unless morale is Breaking or Fleeing, then 0). Momentum and
   `ai.combat.commit_s` stop flip-flop between targets and drives.

@@ -100,7 +100,7 @@ pub use combat::{
 pub use ambient::{AmbientChange, AmbientConfig, AmbientInput, AmbientKeys, AmbientRules, NightEdges, NoAmbientRules};
 pub use concern::{Concern, ConcernBoard, ConcernConfig, ConcernId, ConcernIn, ConcernObject, RaiseOutcome};
 pub use concern_feed::{
-    CONCERN_FEED_KIND, CONCERN_KIND_KIND, ConcernFeedDef, ConcernFeeds, ConcernKindDef, DEFAULT_CONCERNS, DEFAULT_CONCERNS_PATH, Feed,
+    CONCERN_FEED_KIND, CONCERN_KIND_KIND, ConcernFeedDef, ConcernFeeds, ConcernKindDef, DEFAULT_CONCERNS, Feed,
     FeedRaise, apply_default_concerns, register_concern_kinds,
 };
 pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
@@ -177,7 +177,7 @@ pub use trace::{
     TraceStore, Trigger, format_trace, format_trace_with,
 };
 pub use notice::{
-    DEFAULT_DRIVES, DEFAULT_DRIVES_PATH, DIRECTIVE_HAS_INPUT, NOTICE_DRIVE, NOTICE_RUNG_INPUT, NOTICE_SEVERITY_INPUT, NoticeAct,
+    DEFAULT_DRIVES, DIRECTIVE_HAS_INPUT, NOTICE_DRIVE, NOTICE_RUNG_INPUT, NOTICE_SEVERITY_INPUT, NoticeAct,
     NoticeConfig, NoticeInputs, NoticeMemory, Noticed, apply_default_drives, notice, push_investigation,
 };
 pub use witness::{WitnessCandidate, WitnessConfig, WitnessScratch, WitnessSeen, WitnessTarget, witness_check};

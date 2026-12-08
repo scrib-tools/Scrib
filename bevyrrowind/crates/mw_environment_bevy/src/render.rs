@@ -29,7 +29,7 @@ pub const POINT_SHADOWS_DEFAULT: (usize, usize) = (8, 512);
 const ENV_DLSS: &str = "BEVYRROWIND_DLSS";
 
 /// Upscaling without `--dlss` or `BEVYRROWIND_DLSS`, the start's value of the quality level's
-/// `render.upscaling` (the truth is the `sg.post` records, `mw_mods::BASE_RECORDS`; a test in
+/// `render.upscaling` (the truth is the `sg.post` records, `bevyrrowind/base/records/`; a test in
 /// `mw_exterior_bevy::quality_presets` keeps the two equal): a temporal resolve on Medium and up
 /// (ROADMAP 1.3), DLSS in builds with DLSS, which falls back to TAA on GPUs without it, TAA in builds
 /// without. High and Ultra pin DLSS Quality (owner 2026-11-17: `auto` picks Performance from 3.68 MP,

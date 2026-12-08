@@ -234,7 +234,7 @@ invariance: the same keys give the same pushes at tiers 0-2 except covered spots
 | AI27c | `sf_ai_bevy` shell: `AiAmbient` keys resource (host-written), edge system for tiers 1-2 and the tier-0 hook, `ai.stats` ambient line | `sf_ai_bevy` | headless: a key edge pushes for awake and tier-0 actors, ends after the jitter |
 | AI27d | Morrowind wiring: keys from `WorldWeather` preset blend shares + `exterior_dark` edges (writer in `mw_exterior_bevy/src/ai_ambient.rs`), `AmbientRules` (who shelters, public interiors), `MorrowindPolicy` for `Ambient`, covered-spot sampler (batched upward probe) | `mw_ai`, `mw_walkers_bevy`, `mw_exterior_bevy` (new file + deps `mw_weather`, `mw_actors`) | headless storm on a flat town; real install: Balmora has eligible NPCs and public interiors with unrefused doors (reachability, PROMPT step 4) |
 | AI27e | Walker host for `Use(light)`: walk to the slot, explicit `VERB_RELIGHT`, finish; the tier-0 hook (scan `Use(lamp)` activities, same command, finish; unloaded lamp: finish only) | `mw_walkers_bevy` | headless: three lamps, two out, one lit by the player first: both out ones lit, the lit one still lit (refused, not toggled), all three directives done; the same at tier 0 |
-| AI27f | Data: Balmora and Seyda Neen street lamps + one lamplighter each (`data/ai/lamp_rounds.ron`, before MA8's pack; Balmora waits on BG-85: its street lamps are glow lights) | `mw_ai`, `mw_exterior_bevy`, data | real install: lamps are registered lights reachable on the navmesh, the lamplighter resolves |
+| AI27f | Data: Balmora and Seyda Neen street lamps + one lamplighter each (`bevyrrowind/base/ai/lamp_rounds.ron`, before MA8's pack; Balmora waits on BG-85: its street lamps are glow lights) | `mw_ai`, `mw_exterior_bevy`, data | real install: lamps are registered lights reachable on the navmesh, the lamplighter resolves |
 | AI27e2 | Hanging lamps: the walk target is the navmesh point under the lamp (the host's box reaches down a hang height, tunable), not only around its origin | `mw_walkers_bevy` | headless: a lamp 6 m over flat ground is lit; real install: Seyda Neen's 8 lamps all have ground in the box |
 | AI27g | Dark by day (owner Q1 yes, 2026-12-01): dawn round of the lit lamps, act by the clock; rest state of unloaded lamps left to IN19 | `sf_ai`, `mw_ai`, `mw_walkers_bevy`, `mw_exterior_bevy` | headless day |
 
@@ -324,7 +324,7 @@ The owner looks at all of it in **AI-4** (MA8: Balmora day, wait, storm).
   `lamp_round_tests` (2).
 
 **As built AI27f (2026-11-29):**
-- `bevyrrowind/data/ai/lamp_rounds.ron` (town = exterior cells' name, lamplighter NPC record, lamp light records) read by
+- `bevyrrowind/base/ai/lamp_rounds.ron` (town = exterior cells' name, lamplighter NPC record, lamp light records) read by
   `mw_ai::lamp_rounds` (`LampRoundsData::resolve`: lamps = the listed lights' placements in the town; lamplighter = the
   record's lowest placement there, refused on any `shelter_veto` or service; `RoundSkip` per town), installed by
   `mw_exterior_bevy::ai_ambient::add` through `with_round` (one log line per town).

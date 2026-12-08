@@ -3,7 +3,7 @@
 Status: spec (2026-12-01, DQ-39-S; reviewed DQ-39-REV, see "Review"). Lane roadmap `docs/roadmaps/dialogue-quests.md` row DQ-39 (owner 2026-11-25: quick
 replies replace GTA's greet/antagonise button). Builds on `dialogue-rules.md` (`Ranked`, `slot`, `Response.replies`,
 `then`, barks) and `dialogue-presentation.md` (`Deadline`, DQ-31b). Crates: `sf_rpg` (Bevy-free core), `sf_rpg_ui`
-(view-model), `sf_ui_screens` (widget), `mw_rpg_bevy` + `bevyrrowind/data/dialogue/replies.ron` (Morrowind host and
+(view-model), `sf_ui_screens` (widget), `mw_rpg_bevy` + `bevyrrowind/base/dialogue/replies.ron` (Morrowind host and
 content).
 
 > **In short.** When an NPC's bark addresses the player (a greeting, "can I help you?", a guard's warning), the bark
@@ -142,7 +142,7 @@ Offers are per player (the line's listener), host-run on host ticks; the offer i
 players see only the subtitle. `ReplyCommand` is a client command. Offers are not saved (like sessions and bark lines); a
 load starts with none. An open offer does not block saving.
 
-### Morrowind content (`bevyrrowind/data/dialogue/replies.ron`)
+### Morrowind content (`bevyrrowind/base/dialogue/replies.ron`)
 
 ```ron
 (rules: [ /* RuleDef records: replies.bark.greet attachers, reply.<set> options, outcome lines */ ],
@@ -197,7 +197,7 @@ Does ignoring or walking away feel natural?
 |---|---|---|---|
 | DQ-39a | `BarkLine.replies`; `sf_rpg::replies` (`ReplyOffers` offer/pick/expire/cancel, attach query, `ReplyResolved`, outcome cues, `talk.open`, attach rule fired on open); `event.reply` pre-interned; tunables. Exact tests above | `sf_rpg` (`barks/mod.rs`, new `replies.rs`) | DQ-25a, DQ-31b |
 | DQ-39b | Reply panel view-model. Unit tests above | `sf_rpg_ui` (new `replies.rs`) | DQ-39a |
-| DQ-39c | Morrowind host: `MwRules::compile` takes the pack `RuleDef`s, load `replies.ron` (rules, labels, effects), `quick_replies` input context, run offers on the bark tick, keymap actions, pick commands, effects, `talk.open`, leave range, cancels. Headless real-install tests above | `mw_rpg` (`rules.rs`), `mw_controls_bevy` (context + actions), `mw_rpg_bevy` (new `dialogue/replies.rs`), `bevyrrowind/data/dialogue/replies.ron` | DQ-39a, DQ-25b |
+| DQ-39c | Morrowind host: `MwRules::compile` takes the pack `RuleDef`s, load `replies.ron` (rules, labels, effects), `quick_replies` input context, run offers on the bark tick, keymap actions, pick commands, effects, `talk.open`, leave range, cancels. Headless real-install tests above | `mw_rpg` (`rules.rs`), `mw_controls_bevy` (context + actions), `mw_rpg_bevy` (new `dialogue/replies.rs`), `bevyrrowind/base/dialogue/replies.ron` | DQ-39a, DQ-25b |
 | DQ-39d | HUD widget (rows, bar, confirmation) + `talk-lab` level (if not built yet) + DJ-15 registered | `sf_ui_screens` (new file), `mw_rpg_bevy`, level files | DQ-39b, DQ-39c |
 | later | weapon warning, beggar, hawker sets; temperament outcomes | pack data | AI28, AI49, AI50 (AI lane) |
 
@@ -225,7 +225,7 @@ page (now the hands-on preview), Cyberpunk now links its walkthrough. Confirmed 
   (`REPLY_ACTIONS`), the input layer's key name and the text hook's label (the slot id when it has none). `press` returns
   the `ReplyCommand` and highlights the row; `resolved` highlights a host-reported pick, fades an ignore and closes a
   cancel at once; `update(dt)` closes after `ui.replies.confirm_s` (the fade reuses it). `bar(now)` hides once picked.
-- **DQ-39c (2026-12-01):** `mw_rpg::replies::PackReplies` reads `bevyrrowind/data/dialogue/replies.ron` (rules, `labels` =
+- **DQ-39c (2026-12-01):** `mw_rpg::replies::PackReplies` reads `bevyrrowind/base/dialogue/replies.ron` (rules, `labels` =
   text of every pack line by response id, so outcome lines too, `effects` = disposition only until a gold set exists);
   `MwRules::compile_with` / `MwDialogue::from_records_with` add pack rules in the one INFO build; `Rpg::new_at(records,
   tick_hz)`. Host `mw_rpg_bevy::dialogue::replies` (fixed tick after the bark queue; keys `quick_replies/reply_1..4` in a

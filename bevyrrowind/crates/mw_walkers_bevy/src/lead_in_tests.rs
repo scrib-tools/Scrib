@@ -53,7 +53,7 @@ use crate::directive_drive::DirectiveDrive;
 use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 /// Chair A (placement 1) 2 m east of the place, as the slot-use harness puts it.
 const CHAIR_A: Vec3 = Vec3::new(2.0, 0.0, 0.0);
 pub(super) const PULL: &str = "use.pull_out.chair";
@@ -146,7 +146,7 @@ pub(super) fn setup() -> (App, BodyId) {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let src = db.add_source("mw", &[]);
-    apply_record_file(&mut db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
+    apply_record_file(&mut db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron");
     rebuild_interaction_data(app.world_mut(), &db, &Vocabulary::default());
     rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default());
     let ws = nav_ws();

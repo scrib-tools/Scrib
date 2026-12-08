@@ -29,7 +29,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   teaches is remembered as `memory.player.heard.<rule>` (`DialogueMemory::record_heard`) and its `DialogueEffect::Learn`
   goes out once per player (`ExchangeTick.learned`; the game maps `Learn` to AddTopic). The game runs it in
   `mw_rpg_bevy/src/dialogue/exchanges.rs` (`FixedUpdate` after the barks; hearing ray on the physics probe at
-  `mw.exchanges.ear_height_m`; lines as "Name: line" toasts for a hearing player); content `data/dialogue/chat.ron`;
+  `mw.exchanges.ear_height_m`; lines as "Name: line" toasts for a hearing player); content `bevyrrowind/base/dialogue/chat.ron`;
   nothing sends `ChatCue` yet but the talk lab's `0` key (AI42/AI42b will).
   Walking talks (DQ-46a, `sf_rpg::walk`): a session in `SessionMode::Walking` plays its own `walk.*` rule chain
   (`DialogueSession::open_walking`, then `walk_tick(now, dist_m, env, mem)` each host tick; lines paced by the shared
@@ -58,7 +58,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   the host's attach query `replies.<concept>`); `ReplyOffers::offer` opens one timed offer per player (`Ranked` on
   `reply.<set>`), `pick` fires memory and returns the outcome cue (`event.reply`, push with `BarkQueue::push_later`)
   or `open_talk`, `tick` ends ignored/cancelled offers; every end is a `ReplyResolved`. Morrowind host (DQ-39c):
-  `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `data/dialogue/replies.ron`
+  `mw_rpg_bevy::dialogue::replies` on the fixed tick after the bark queue, pack data `bevyrrowind/base/dialogue/replies.ron`
   (guard and common sets on greetings, compiled with the INFOs), keys `1`-`4` / D-pad in context `quick_replies`.
   Follow-up cues (`BarkCue.follow_up`: `then`, reply answers) skip the speaker's gaps and wait for a busy speaker.
   Gated options (DQ-41a, `sf_rpg::options`, spec dialogue-checks.md): a shown line's set comes from the adapter's
@@ -82,7 +82,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   after any choices (keys 1-9), greys locked ones, and a pick sends `DialogueRequest::PickOption(value)` for the host's
   `pick_option`. Interjections land in the scrollback as `SKILL - text`.
   Morrowind host (DQ-42b, `mw_rpg::checks`, `mw_rpg_bevy/src/dialogue/checks.rs`): pack rules, checks and line text
-  (`data/dialogue/replies.ron` + `checks.ron`, one `DialoguePack`) compile beside the INFOs; `player.stat.<id>` reads the
+  (`bevyrrowind/base/dialogue/replies.ron` + `checks.ron`, one `DialoguePack`) compile beside the INFOs; `player.stat.<id>` reads the
   `Pc<Attribute>`/`Pc<Skill>` filter function (unknown ids refused at load); pack `Roll` checks are percentile
   (`MwSkillCheckRules`: 50 % at `dc`, `mw.check.percent_per_point`). `host_dialogue` routes `PickOption` to
   `Rpg::pick_option` and calls `Rpg::options_tick` each frame (passives of new lines, option rows from the shared

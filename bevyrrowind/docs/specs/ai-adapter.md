@@ -13,7 +13,7 @@ ported code cites file + commit in its module docs, gets a `superfargoth/THIRD_P
   `WanderDriver`, `wander_library`; `PathWalkScaffold` removed in MA3). Gains: `packages` (AI_W/T/E/F/A → directives), `policy` (the OpenMW `StackPolicy`), `settings`
   (Hello/Fight/Flee/Alarm considerations), `awareness` (the `DetectionModel`), `perception` (profile, AI0g),
   `fast_forward`, `schedules` (loader, anchors, quest-safety validator), `nav` (agent classes, area table, pathgrid links, door approach points), and the
-  Morrowind HTN method set as data (`bevyrrowind/data/ai/methods/*.ron`).
+  Morrowind HTN method set as data (`bevyrrowind/base/ai/methods/*.ron`).
 - **`mw_rpg::crime`** (Bevy-free; crime is a content mechanic): offences, witnesses, bounty, guards, arrest. Not a new
   `mw_crime` crate (decided 2026-11-08, `superfargoth/docs/research/ai-nav-decisions-2026-11-08.md` (h)): OpenMW keeps
   crime beside disposition and persuasion (`mechanicsmanagerimp.cpp`), which `mw_rpg` already holds, with the bounty
@@ -314,7 +314,7 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   is the Classic rule; the modern response (flee by temperament and danger) is AI49. Intimidation already lives in
   `mw_rpg::persuasion`.
 - **Temperament** (AI49, Modern; `superfargoth/docs/specs/ai.md` "Temperament"): every class of the shipped content
-  has an `sf.ai.temperament_of` row `class:<class>` (`mw_mods/data/records/temperaments.ron`): fight for guards,
+  has an `sf.ai.temperament_of` row `class:<class>` (`bevyrrowind/base/records/temperaments.ron`): fight for guards,
   Ordinators, Armigers and combat classes (and their service variants), test for rogues, thieves, agents, acrobats,
   smugglers, monks, hunters and Dreamers, flee for savants, bards, pilgrims, healers, priests, alchemists, enchanters,
   wise women, freeze for paupers and slaves, confront for the rest (merchants, nobles, casters, townsfolk). An
@@ -328,7 +328,7 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
   90 degrees), `classic_concealment` (x - y), `awareness_check(roll)` (dead or disabled never). Pure: the Classic
   preset's `AiDetectionRules` wiring (observer stats from crime's views) is a later row.
 - **Perception profile** (`mw_ai::perception`, AI0g; ai.md "Perception profile"): presets and state records in
-  `bevyrrowind/data/ai/perception.ron`, curves as `mw.perception.*` tunables (source `Guess` unless OpenMW gives the
+  `bevyrrowind/base/ai/perception.ron`, curves as `mw.perception.*` tunables (source `Guess` unless OpenMW gives the
   number; OpenMW lines below checked on a local checkout at `4e718b50`, `awarenessCheck` at 1603 as at `b8285cc9`).
   Split for **Meter**: `awarenessCheck`'s observer half becomes the profile, its target half (sneak term, chameleon,
   invisibility) stays in `DetectionRules::concealment`, its facing test is `f_cone`.
@@ -361,7 +361,7 @@ a `StatCommand` on the speaker); the unsaved `ai_settings` overlay and `Actor.ai
 ## Reactions (MWR1a)
 
 - **Rows**: Morrowind's answers to the framework's concern kinds are base-mod overrides of `sf.ai.concern_rule`
-  (`mw_mods/data/records/reactions.ron`, applied after `sf_ai`'s concerns.ron). Morrowind records no households or
+  (`bevyrrowind/base/records/reactions.ron`, applied after `sf_ai`'s concerns.ron). Morrowind records no households or
   employers (the hook answers owner, guard, faction, stranger) and a faction owns property as often as a person
   (`CNAM`); a faction-owned ref is owned only against actors outside the faction or below its rank (OpenMW
   mechanicsmanagerimp.cpp `isAllowedToUse`, 80-105 @ b6bd7832), so members are its household: the faction relation
@@ -430,7 +430,7 @@ yet and no schedule record ships: MA8 is that.
   Nexus mod stops barter/services 22:00-07:00 except healers [NX-56629] (U). KCD2: shops keep hours, a keeper may be
   absent at night (player reports only, no source read in full, so not used).
 - **Records (moddable).** The three patterns are `sf.ai.schedule` records in the builtin mod
-  (`mw_mods/data/records/schedules.ron`, kind registered in `register_kinds`); who gets which is a Morrowind record kind
+  (`bevyrrowind/base/records/schedules.ron`, kind registered in `register_kinds`); who gets which is a Morrowind record kind
   `mw.ai.schedule_rule { schedule, who, order }` (`who`: `Serves` = barter or any service flag but travel, `Class(name)`,
   `Wanderer` = exterior placement with an `AI_W` distance; AIX-1: `Npc(id)` one NPC, `Cell(name)` every NPC placed in
   that cell, so a mod gives one business its own pattern with a lower `order`). The first rule by `order` whose `who` matches and whose
@@ -439,7 +439,7 @@ yet and no schedule record ships: MA8 is that.
   rebuilds the index from `LiveRecords` (`ai_schedules::reload_schedules`, `ScheduleSwitch::rebuild`; extenders re-feed
   NPCs placed outside the cells, the AI lab's cast) and replaces `AiSchedules` (a rules change: windows re-picked, no
   teleport); a reload with record errors keeps the old index. Lamp rounds (`ai/lamp_rounds.ron`, a data file the builtin
-  mod serves, `mw_mods::BUILTIN_DATA`) reload on the new `mw_boot_bevy::DataChanged` (non-record files changed, with the
+  mod serves, `bevyrrowind/base/`) reload on the new `mw_boot_bevy::DataChanged` (non-record files changed, with the
   new VFS) and on `RecordsChanged` (AIX-3b, `ai_ambient::reload_lamp_rounds`): town rounds re-resolved over the live
   records, placed rounds kept (`AmbientBuild::placed_rounds`), a file that does not parse keeps the last good one.
 - **Anchors** (`mw_ai::schedules`, resolved once at load): `post` = the NPC's placement (cell, position); a `Stay` at
@@ -480,8 +480,8 @@ yet and no schedule record ships: MA8 is that.
 
 **As built (MA8a, 2026-11-29):** `mw_ai::schedules` holds `ScheduleRule { schedule, who, order }` (`Who::Serves |
 Class(id) | Wanderer`), `ANCHOR_POST`/`ANCHOR_BED`, `register_schedule_kinds` (both kinds; `mw_mods` calls it in
-`register_kinds` and `base_record_db`) and `ordered_rules` (order, then id). `mw_mods/data/records/schedules.ron`
-(4th `BASE_RECORDS` file): `mw.shop`, `mw.tavern`, `mw.commoner` patterns and rules (orders 10 tavern, 20 shop, 30
+`register_kinds` and `base_record_db`) and `ordered_rules` (order, then id). `bevyrrowind/base/records/schedules.ron`
+(4th `bevyrrowind/base/records/` file): `mw.shop`, `mw.tavern`, `mw.commoner` patterns and rules (orders 10 tavern, 20 shop, 30
 commoner); post caps 16 / 16 / 32 m, bed `Use(3 m, ["bed.lie"])` (Guess). Test `mw_mods` builtin schedules: 3 + 3, order,
 every minute of a Tamrielic day in exactly one window.
 **As built (MA8b):** `ScheduleIndex::build(db, cal)` over every placed NPC: `quest_veto` first (`shelter_veto` minus the

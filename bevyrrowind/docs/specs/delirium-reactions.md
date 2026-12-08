@@ -136,7 +136,7 @@ explosions, fire, shock, water (`explosion.rs`, `onfire.rs`, `electrocute`, `buo
 | `mw.combat.push.{str,skill,agi}_exp` | 1, 0.5, 0.5 | ratio | Guess | same |
 | `mw.combat.push.tired` | 0.6 | ratio | Guess | same |
 | `mw.tint.hit.scale` | 1 | ratio | Guess (0 = A/B arm) | `mw_combat::tint` |
-| `anim.tint.stagger.impulse_gain` (framework, 0.5) | 1 | ratio | decision: the rules' push is applied whole | base mod `mw_mods/data/records/tunables.ron` |
+| `anim.tint.stagger.impulse_gain` (framework, 0.5) | 1 | ratio | decision: the rules' push is applied whole | base mod `bevyrrowind/base/records/tunables.ron` |
 | `Rules::flinch_share` | 0.7 | ratio | Delirium SDK | `mw_delirium::takeover` (GPL crate: not in the catalog, the same gap as `Rules`/`HitRules`) |
 
 Removed: `mw.tint.{medium,large}.{intensity,impulse_ns}` (the tier tints).

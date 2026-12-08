@@ -13,7 +13,7 @@ never Rust"): can you change it, **and add one more**, by saving a file while a 
 
 ## Which file
 
-Records live in `bevyrrowind/crates/mw_mods/data/records/` unless another path is given.
+Records live in `bevyrrowind/base/records/` unless another path is given.
 
 | To add or change | Record kind | File |
 |---|---|---|
@@ -23,17 +23,18 @@ Records live in `bevyrrowind/crates/mw_mods/data/records/` unless another path i
 | Places to sit, lie, lean; verbs; clip families and fallbacks | `sf.interact.def`, `.verb`, `.clip_family`, `.clip_fallback` | `interaction.ron` |
 | Who is where at what hour | `sf.ai.schedule`, `mw.ai.schedule_rule` | `schedules.ron` |
 | How people react, and who has which temper | `sf.ai.concern_kind`, `.concern_rule`; `sf.ai.temperament_of` | `reactions.ron`, `temperaments.ron` |
-| Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/crates/sf_ai/data/{concerns,drives}.ron` |
-| The clip behind a slot | none (a table) | `bevyrrowind/crates/mw_graphs/data/animation/sources.ron` |
-| A posed move | none (a file each) | `bevyrrowind/crates/mw_graphs/data/animation/poses/` |
-| Join times between animations | the `joins` table of a graph | `bevyrrowind/crates/mw_graphs/data/animation/graphs/*.animgraph.ron`, generated: see below |
-| Dialogue replies, checks, chat; lamp rounds | none (a file each) | `bevyrrowind/data/{dialogue,ai}/` |
+| Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/base/framework/records/` |
+| The clip behind a slot | none (a table) | `bevyrrowind/base/animation/sources.ron` |
+| A posed move | none (a file each) | `bevyrrowind/base/animation/poses/` |
+| Join times between animations | the `joins` table of a graph | `bevyrrowind/base/animation/graphs/*.animgraph.ron`, generated: see below |
+| Dialogue replies, checks, chat; lamp rounds | none (a file each) | `bevyrrowind/base/{dialogue,ai}/` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
 ## How it works
 
 - **Records.** A file holds `define`, `patch` and `delete` entries; a mod's file uses the same words, so the base game
-  has no private path (`mw_mods/src/lib.rs:89` lists the base files, `:137` registers the kinds).
+  has no private path. Any `.ron` file in a record folder is applied, in order of name (`mw_mods/src/lib.rs`
+  `RECORD_FOLDERS`; kinds: `register_kinds`). Tests read a shipped file with `mw_base::GAME.text(path)`, never `include_str!`.
 - **A missing word in a format** (a condition, a step) is added once, generic, with a test that uses it under a made-up
   name. Never a host, a state machine or a name test for one routine.
 - **Live edits, dev builds only.** A watcher publishes changed files; record files re-run the record step

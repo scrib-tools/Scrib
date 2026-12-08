@@ -7,7 +7,7 @@
 //!   the copies register first ([`register`], before `ShadowQualityPlugin` and `SkyPlugin`): an alias
 //!   applies only where its def is registered fresh.
 //! - **Mod layer.** Bevyrrowind's own values above framework defaults (census "two truths": the lamp
-//!   fade band) are `sf.tunable` records of the builtin mod (`mw_mods::BASE_RECORDS`, slice T5b):
+//!   fade band) are `sf.tunable` records of the builtin mod (`bevyrrowind/base/records/`, slice T5b):
 //!   [`register`] applies the shipped ones ([`base_records`]), the exterior re-applies the loaded
 //!   profile's ([`apply_mod_records`]), so a mod's record wins.
 //! - **Preset layer.** The viewers' base preset (the High lamp budget); the exterior's graphics preset
@@ -66,7 +66,7 @@ pub const ALIASES: &[&dyn AnyDef] = &[
     &UPSCALING,
 ];
 
-/// The builtin mod's records (`mw_mods::BASE_RECORDS`), parsed once: apps without a loaded profile
+/// The builtin mod's records (`bevyrrowind/base/records/`), parsed once: apps without a loaded profile
 /// (viewers, tests) take Bevyrrowind's `Mod`-layer values and the graphics presets from them.
 pub fn base_records() -> &'static RecordDb {
     static DB: OnceLock<RecordDb> = OnceLock::new();

@@ -39,7 +39,7 @@ use crate::performer::{Part, WalkerBody, displace};
 use crate::physics::Dead;
 
 const HZ: usize = 60;
-const SHIPPED: &str = include_str!("../../mw_mods/data/records/mannerisms.ron");
+static SHIPPED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/mannerisms.ron"));
 const GRAPH: &str = include_str!("../../mw_graphs/data/animation/graphs/mw_humanoid.animgraph.ron");
 
 fn db(text: &str) -> RecordDb {
@@ -58,7 +58,7 @@ fn street() -> App {
 /// The shipped rows, outdoors, seen from 5 m up.
 pub(super) fn dress(app: &mut App) {
     let mut data = ObjectUseData::default();
-    data.rebuild(&db(SHIPPED), &Vocabulary::default());
+    data.rebuild(&db(&SHIPPED), &Vocabulary::default());
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     if !app.is_plugin_added::<TunablesPlugin>() {
         app.add_plugins(TunablesPlugin);
@@ -127,7 +127,7 @@ fn plays(app: &App, animator: Entity) -> bool {
 
 #[test]
 fn the_shipped_rows_are_valid_and_their_clips_are_in_the_humanoid_graph() {
-    let (table, issues) = MannerismTable::from_db(&db(SHIPPED));
+    let (table, issues) = MannerismTable::from_db(&db(&SHIPPED));
     assert!(issues.is_empty(), "{issues:?}");
     assert!(!table.rows().is_empty() && table.landmark_count() > 0);
     for m in table.rows() {

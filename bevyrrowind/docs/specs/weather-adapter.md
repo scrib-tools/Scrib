@@ -85,7 +85,7 @@ code). The ini is hashed into the climate/preset fingerprint, so editing it re-r
 Presets beyond Morrowind's ten (owner 2026-11-24: a dry windy weather to show wind on grass, more for tests and
 looks later). `mw_weather::EXTRA_PRESETS` lists `(name, base)`: `MwWeather::build` appends each as a copy of its
 base's preset (so it keeps the base's ini-derived sky, ambient and fog curves), id `mw_weather/<name>`, and the
-weather mod's second file `weather/extra-presets.ron` (`mw_mods/data/weather/`, applied right after the generated
+weather mod's second file `weather/extra-presets.ron` (`bevyrrowind/base/weather/`, applied right after the generated
 records, same source) patches what sets it apart. The values are data: a user mod patches them like any preset.
 No `REGN` weights name them (only forced, or weighted by a climate mod); `GetCurrentWeather` reports the base type.
 `--weather`, level files, the C key (after the ten) and BRP `set weather` take any preset name or record id

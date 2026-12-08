@@ -78,7 +78,7 @@ fn db() -> RecordDb {
     mw_records::register_kinds(&mut db).unwrap();
     register_schedule_kinds(&mut db).unwrap();
     let builtin = db.add_source("mw", &[]);
-    let text = include_str!("../../../mw_mods/data/records/schedules.ron");
+    let text = &mw_base::GAME.text("records/schedules.ron");
     let outcome = apply_record_file(&mut db, builtin, text, RecordFormat::Ron).unwrap();
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     let src = db.add_source("test.esp", &[]);

@@ -4,8 +4,9 @@
 //! [`MwAdapter`] is Bevyrrowind's [`ContentAdapter`] (`morrowind`). It
 //! synthesizes:
 //!
-//! - the **builtin mod** [`BUILTIN`] (`mw`): layers the host passes in (the
-//!   shipped animation graphs, the `mw` Luau runtime under `scripts/mw/`).
+//! - the **builtin mod** [`BUILTIN`] (`mw`): the base content folders
+//!   ([`base_folders`]), then layers the host passes in (the shipped animation
+//!   graphs, the `mw` Luau runtime under `scripts/mw/`).
 //!   [`pin_builtin`] keeps it first in every profile, so it mounts lowest and
 //!   any mod overrides its files;
 //! - one mod per **content file** (ESM/ESP) in `Data Files`, id from
@@ -50,8 +51,7 @@ use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
 use tes3::esp::{FileType, Plugin};
 
 mod disk;
-pub use disk::{BuiltinFolders, listed_dir};
-use disk::ListedDir;
+pub use disk::listed_dir;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
@@ -63,8 +63,6 @@ pub const DATA: &str = "morrowind-data";
 pub const WEATHER: &str = "morrowind-weather";
 /// Its one generated record file (applied by [`MwAdapter`], not parsed).
 pub const WEATHER_RECORDS: &str = "weather/morrowind-weather.mwweather";
-/// The weather mod's patches for `mw_weather`'s extra presets (`mw_weather::EXTRA_PRESET_RECORDS`).
-const EXTRA_PRESETS_RON: &str = include_str!("../data/weather/extra-presets.ron");
 /// The profile used when none is named.
 pub const DEFAULT_PROFILE: &str = "default";
 /// Environment variable overriding the user data folder.
@@ -76,33 +74,18 @@ pub const TEXTURES_FILE: &str = "textures.toml";
 /// VFS path of the generated function status table (`mw_script::emit::runtime_functions`).
 pub const RUNTIME_FUNCTIONS_PATH: &str = "scripts/mw/functions.luau";
 
-/// The builtin mod's native record files (`.ron`, applied by `NativeRecords` in load order, so any
-/// later mod patches them): the graphics presets (`sf.tunable_preset`: `sf.graphics_preset` and its
-/// `sg.*` groups, tunables slice T5b), Bevyrrowind's values over framework defaults (`sf.tunable`)
-/// the Tamrielic calendar (`sf.calendar` `main`, clock.md "Calendar (C3)"), the vanilla NPCs' day
-/// patterns (`sf.ai.schedule` + `mw.ai.schedule_rule`, ai-adapter.md "Schedules for vanilla NPCs"),
-/// the interaction verbs no activation row names (`sf.interact.verb`, interaction-adapter.md
-/// "Defs from data (IN48)"), the framework's concern rows as shipped (`sf.ai.concern_kind` /
-/// `sf.ai.concern_feed`, `sf_ai`, `AI19c`) and the framework's drives the notice arbiter runs
-/// (`sf.ai.drive` / `sf.ai.consideration`, `AI21b`), then Morrowind's answers over those concern rows
-/// (`MWR1a`, last so they override the framework's).
-pub const BASE_RECORDS: [(&str, &str); 12] = [
-    // Activities: chains of object uses an NPC runs (interaction-activities.md).
-    ("records/activities.ron", include_str!("../data/records/activities.ron")),
-    ("records/calendar.ron", include_str!("../data/records/calendar.ron")),
-    ("records/graphics_presets.ron", include_str!("../data/records/graphics_presets.ron")),
-    ("records/interaction.ron", include_str!("../data/records/interaction.ron")),
-    // Everyday gestures and the fires they ask for (interaction-activities.md "Mannerisms").
-    ("records/mannerisms.ron", include_str!("../data/records/mannerisms.ron")),
-    // Object uses: hand frames, finger poses, prop classes, uses and their bindings (OU3).
-    ("records/object_use.ron", include_str!("../data/records/object_use.ron")),
-    ("records/schedules.ron", include_str!("../data/records/schedules.ron")),
-    ("records/temperaments.ron", include_str!("../data/records/temperaments.ron")),
-    ("records/tunables.ron", include_str!("../data/records/tunables.ron")),
-    (sf_ai::DEFAULT_CONCERNS_PATH, sf_ai::DEFAULT_CONCERNS),
-    (sf_ai::DEFAULT_DRIVES_PATH, sf_ai::DEFAULT_DRIVES),
-    ("records/reactions.ron", include_str!("../data/records/reactions.ron")),
-];
+/// The builtin mod's record folders (`.ron`, applied by `NativeRecords`, so any later mod patches them): the
+/// framework's defaults, then the game's over them. A new file in either is applied without a line here.
+pub const RECORD_FOLDERS: [&str; 2] = ["framework/records/", "records/"];
+
+/// The folders on disk the builtin mod mounts, lowest first: the framework's base content and the game's
+/// (`bevyrrowind/docs/specs/base-content.md`).
+///
+/// # Errors
+/// One is missing (a broken package); the game can't run without it.
+pub fn base_folders() -> Result<[PathBuf; 2], sf_base::MissingBase> {
+    Ok([sf_base::FRAMEWORK.dir()?.to_path_buf(), mw_base::GAME.dir()?.to_path_buf()])
+}
 
 /// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`).
 pub fn register_tunable_kinds(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
@@ -111,28 +94,7 @@ pub fn register_tunable_kinds(db: &mut RecordDb) -> Result<(), sf_records::Recor
     db.register_serde::<PresetRecord>(PRESET_KIND)
 }
 
-/// The builtin mod's layer of [`BASE_RECORDS`] (above the host's layers).
-fn base_records_source() -> Arc<dyn VfsSource> {
-    Arc::new(BASE_RECORDS.iter().fold(MemSource::new("builtin:mw records"), |s, (path, text)| s.with(path, *text)))
-}
-
-/// The builtin mod's data files (`bevyrrowind/data/`), read by their systems through the VFS
-/// at these paths, so a mod's file at the same path replaces one (everything is a mod). Each
-/// reader keeps its own embedded copy only for runs without a VFS. Paths match the readers'
-/// constants (`mw_rpg::checks::{REPLIES_PATH, CHECKS_PATH, CHAT_PATH}`, `mw_ai::lamp_rounds::PATH`).
-pub const BUILTIN_DATA: [(&str, &str); 4] = [
-    ("dialogue/replies.ron", include_str!("../../../data/dialogue/replies.ron")),
-    ("dialogue/checks.ron", include_str!("../../../data/dialogue/checks.ron")),
-    ("dialogue/chat.ron", include_str!("../../../data/dialogue/chat.ron")),
-    ("ai/lamp_rounds.ron", include_str!("../../../data/ai/lamp_rounds.ron")),
-];
-
-/// The builtin mod's layer of [`BUILTIN_DATA`].
-fn builtin_data_source() -> Arc<dyn VfsSource> {
-    Arc::new(BUILTIN_DATA.iter().fold(MemSource::new("builtin:mw data"), |s, (path, text)| s.with(path, *text)))
-}
-
-/// A record store holding only the builtin mod's [`BASE_RECORDS`] (source `mw`): the presets for
+/// A record store holding only the builtin mod's records ([`RECORD_FOLDERS`], source `mw`): the presets for
 /// apps loaded without a profile (viewers, tests), and the shipped levels' reference.
 pub fn base_record_db() -> RecordDb {
     let mut db = RecordDb::new();
@@ -143,10 +105,12 @@ pub fn base_record_db() -> RecordDb {
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     let source = db.add_source(BUILTIN, &[]);
-    for (path, text) in BASE_RECORDS {
-        let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron)
-            .unwrap_or_else(|e| panic!("{path}: {e:?}"));
-        assert!(outcome.errors.is_empty(), "{path}: {:?}", outcome.errors);
+    for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
+        for path in base.files(folder, "ron") {
+            let outcome = sf_records::apply_record_file(&mut db, source, &base.text(&path), sf_records::RecordFormat::Ron)
+                .unwrap_or_else(|e| panic!("{path}: {e:?}"));
+            assert!(outcome.errors.is_empty(), "{path}: {:?}", outcome.errors);
+        }
     }
     db
 }
@@ -285,12 +249,12 @@ pub struct MwAdapter {
     mount_warnings: Mutex<Vec<String>>,
     /// `[texture]` settings of synthesized mods, by id ([`Self::with_textures`]).
     textures: BTreeMap<ModId, TextureSection>,
-    /// Dev builds: the embedded tables' source folders ([`Self::with_builtin_from_disk`]).
-    from_disk: Option<BuiltinFolders>,
+    /// [`base_folders`], or why they are missing (the builtin mod then fails to mount).
+    base: Result<[PathBuf; 2], String>,
 }
 
 impl MwAdapter {
-    /// `builtin`: the builtin mod's layers, lowest first.
+    /// `builtin`: the builtin mod's layers over the base folders, lowest first.
     pub fn new(install: MorrowindInstall, builtin: Vec<Arc<dyn VfsSource>>) -> Self {
         Self {
             install,
@@ -300,40 +264,17 @@ impl MwAdapter {
             content: Mutex::default(),
             mount_warnings: Mutex::default(),
             textures: BTreeMap::new(),
-            from_disk: None,
+            base: base_folders().map_err(|e| e.to_string()),
         }
     }
 
-    /// Dev builds (AIX-2): the builtin mod also mounts the files of [`BASE_RECORDS`] and
-    /// [`BUILTIN_DATA`] from `folders` ([`BuiltinFolders::source`]), each over its embedded copy,
-    /// so edits show without a rebuild (the hot-reload watcher covers the folders). A missing
-    /// folder or file falls back to the embedded copy; release builds never call this.
-    #[must_use]
-    pub fn with_builtin_from_disk(mut self, folders: BuiltinFolders) -> Self {
-        self.from_disk = Some(folders);
-        self
-    }
-
-    /// An embedded table's layer, then (dev builds) the same files from its source folder over it.
-    fn embedded_with_disk(&self, embedded: Arc<dyn VfsSource>, table: &[(&str, &str)], folder: Option<&Path>) -> Vec<Arc<dyn VfsSource>> {
-        let mut layers = vec![embedded];
-        if let Some(folder) = folder {
-            match ListedDir::scan(&format!("builtin:mw disk {}", folder.display()), folder, table) {
-                Ok(dir) => layers.push(Arc::new(dir)),
-                Err(e) => self.warn_mount(format!("{}: {e} (the embedded copies serve)", folder.display())),
-            }
+    /// The base content folders as layers, framework first. Plain folders: the hot-reload watcher covers them.
+    fn base_layers(&self) -> Result<Vec<Arc<dyn VfsSource>>, String> {
+        let mut layers: Vec<Arc<dyn VfsSource>> = Vec::new();
+        for (label, dir) in ["base:framework", "base:game"].into_iter().zip(self.base.as_ref().map_err(Clone::clone)?) {
+            layers.push(Arc::new(DirSource::scan(label, dir).map_err(|e| format!("{}: {e}", dir.display()))?));
         }
-        layers
-    }
-
-    /// The builtin mod's data files layers ([`BUILTIN_DATA`]).
-    fn data_layers(&self) -> Vec<Arc<dyn VfsSource>> {
-        self.embedded_with_disk(builtin_data_source(), &BUILTIN_DATA, self.from_disk.as_ref().map(|f| f.data.as_path()))
-    }
-
-    /// The builtin mod's record layers ([`BASE_RECORDS`]).
-    fn records_layers(&self) -> Vec<Arc<dyn VfsSource>> {
-        self.embedded_with_disk(base_records_source(), &BASE_RECORDS, self.from_disk.as_ref().map(|f| f.records.as_path()))
+        Ok(layers)
     }
 
     /// The `[texture]` settings its synthesized mods get, by mod id (from the user's
@@ -483,8 +424,8 @@ impl ContentAdapter for MwAdapter {
 
     fn discover(&self, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
         let mut builtin = ModManifest::synthesized(builtin_id(), "Bevyrrowind builtin", Version::parse(VERSION).expect("crate version"));
-        builtin.description = "shipped animation graphs, the mw script runtime and the graphics presets; mounted lowest".into();
-        builtin.content.records = BASE_RECORDS.iter().map(|(path, _)| (*path).to_owned()).collect();
+        builtin.description = "the base content, the shipped animation graphs and the mw script runtime; mounted lowest".into();
+        builtin.content.records = RECORD_FOLDERS.map(str::to_owned).to_vec();
         let plugins = self.discover_plugins(issues);
         let mut data = ModManifest::synthesized(data_id(), "Data Files (loose)", Version::new(0, 0, 0));
         data.description = "the install's loose Data Files, over its archives".into();
@@ -502,7 +443,7 @@ impl ContentAdapter for MwAdapter {
         weather.load_after = plugins.iter().map(|m| m.id.clone()).chain(std::iter::once(data_id())).collect();
         weather.content.records = vec![WEATHER_RECORDS.into()];
         if self.apply {
-            // The extra presets' patches (`mw_weather::EXTRA_PRESETS`) need the generated records.
+            // The extra presets' patches (`mw_weather::EXTRA_PRESETS`, a base content file) need the generated records.
             weather.content.records.push(mw_weather::EXTRA_PRESET_RECORDS.into());
         }
         let mut mods: Vec<ModManifest> = std::iter::once(builtin).chain(plugins).chain([data, weather]).collect();
@@ -516,11 +457,9 @@ impl ContentAdapter for MwAdapter {
 
     fn mount(&self, manifest: &ModManifest) -> Result<Vec<Arc<dyn VfsSource>>, String> {
         match manifest.id.as_str() {
-            BUILTIN => Ok(self.builtin.iter().cloned().chain(self.data_layers()).chain(self.records_layers()).collect()),
+            BUILTIN => Ok(self.base_layers()?.into_iter().chain(self.builtin.iter().cloned()).collect()),
             // The generated record file: a marker the pipeline hands back to `apply_records`.
-            WEATHER => Ok(vec![Arc::new(
-                MemSource::new("weather").with(WEATHER_RECORDS, "").with(mw_weather::EXTRA_PRESET_RECORDS, EXTRA_PRESETS_RON),
-            )]),
+            WEATHER => Ok(vec![Arc::new(MemSource::new("weather").with(WEATHER_RECORDS, ""))]),
             DATA => {
                 let mut layers = self.open_archives(manifest);
                 let loose = DirSource::scan("Data Files", &self.install.data_files)
@@ -607,8 +546,8 @@ impl ContentAdapter for MwAdapter {
     fn stamp(&self, manifest: &ModManifest) -> Vec<u8> {
         let mut out = format!("{ADAPTER} {VERSION}\n").into_bytes();
         if manifest.id.as_str() == BUILTIN {
-            // Generated layers: their bytes (small: graphs, the Luau runtime, the base records).
-            for layer in self.builtin.iter().cloned().chain(self.records_layers()) {
+            // Generated layers: their bytes (small: graphs, the Luau runtime). The base folders are stat-ed.
+            for layer in &self.builtin {
                 let mut paths = Vec::new();
                 layer.visit_files(&mut |p| paths.push(p));
                 paths.sort_unstable();

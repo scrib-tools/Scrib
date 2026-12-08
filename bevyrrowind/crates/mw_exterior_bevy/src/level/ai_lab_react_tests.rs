@@ -27,7 +27,7 @@ fn temperament(db: &RecordDb, id: &str) -> Option<String> {
     sf_ai::register_concern_kinds(&mut rows).unwrap();
     let source = rows.add_source("rows", &[]);
     assert!(sf_ai::apply_default_concerns(&mut rows, source).unwrap().errors.is_empty());
-    let text = include_str!("../../../mw_mods/data/records/temperaments.ron");
+    let text = &mw_base::GAME.text("records/temperaments.ron");
     assert!(apply_record_file(&mut rows, source, text, RecordFormat::Ron).unwrap().errors.is_empty());
     let (t, errors) = sf_ai::Temperaments::from_db(&rows);
     assert!(errors.is_empty(), "{errors:?}");

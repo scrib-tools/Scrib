@@ -742,7 +742,7 @@ markers carry per-direction entry points and a lean flag (https://ck.uesp.net/wi
 placed resources an entity plays (https://wiki.redmodding.org/cyberpunk-2077-modding/modding-guides/animations/abusing-workspots, §2). So the framework has no wall search: a spot is a def with one `Pose` slot of family `lean` and
 clip family `lean.wall`, its frame the leaner's root on the floor with the wall behind (-Z), entered from the front,
 bound to a placement by data (`sf.interact.def` + `sf.interact.bind`, interaction-data.md). Bevyrrowind's base data
-defines it unbound (`mw/lean_wall`, `mw_mods/data/records/interaction.ron`): Morrowind has no lean markers, so a level
+defines it unbound (`mw/lean_wall`, `bevyrrowind/base/records/interaction.ron`): Morrowind has no lean markers, so a level
 or a mod binds it. A cook rule that places spots along walls (the vertical faces beside the navmesh, above) is a pack
 row that waits for the owner's go: it changes where every NPC idles.
 

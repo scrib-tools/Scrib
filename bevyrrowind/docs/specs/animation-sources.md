@@ -141,7 +141,7 @@ as opaque strings).
 
 ## As built (2026-10-26)
 
-- Manifest: `mw_graphs/data/animation/sources.ron` (next to the graphs; types `mw_graphs::sources`). Candidates are
+- Manifest: `bevyrrowind/base/animation/sources.ron` (next to the graphs; types `mw_graphs::sources`). Candidates are
   `(source, clip, file?, range? in seconds)`; slot cook rules `looping`, `root` (mode, default `Drive`), `vertical`,
   `fallback`. Files carry `sha256` (recorded, not verified: no SHA-256 crate in the tree; `sha2` in the crate batch).
 - Graph: the builder chains a slot's candidates as optional clips `slot` → `slot.alt<i>` → fallback (reference
@@ -282,7 +282,7 @@ play rate clamped 0.8-1.25. Gaits 1.6 / 4.5 / 7.0 m/s. Dance card: `superfargoth
 ### Gait classes (AN12, 3.4d; framework: `superfargoth/docs/specs/animation-style.md`)
 
 How Morrowind fills the framework's classes (spec, not built). Modern preset only.
-- **Class rows:** `bevyrrowind/crates/mw_graphs/data/animation/styles.ron` (launch: `neutral`, `old`, `heavy`,
+- **Class rows:** `bevyrrowind/base/animation/styles.ron` (launch: `neutral`, `old`, `heavy`,
   `drunk`, `limp_l`, `limp_r`; fatigue and load are modifiers, not classes; more in batches, owner 2026-11-25).
 - **Slot rows** (`sources.ron`): `loco.<class>.<gait>.<part>` beside the base `loco.<gait>.<part>`, e.g.
   `loco.old.walk.cycle`, `loco.drunk.jog.cycle`, idles `loco.<class>.idle.cycle` over a base `loco.idle.cycle` whose

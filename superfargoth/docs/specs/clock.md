@@ -140,8 +140,8 @@ was unreachable), unverified.
   OpenMW's semantics: `GameHour` = hour of day, `Day/Month/Year` = the view's date (equal to `advance_calendar`'s roll),
   `DaysPassed` = start global + `days_since_epoch`. The month table and `advance_calendar` leave `training.rs`; the
   save menu's copy goes.
-- **C3b-1 as built (2026-11-23):** the record is builtin-mod data, `bevyrrowind/crates/mw_mods/data/records/calendar.ron`
-  (first in `BASE_RECORDS`; `sf_calendar::register_kinds` in `MwAdapter::register_kinds` and `base_record_db`), so any
+- **C3b-1 as built (2026-11-23):** the record is builtin-mod data, `bevyrrowind/base/records/calendar.ron`
+  (first in `bevyrrowind/base/records/`; `sf_calendar::register_kinds` in `MwAdapter::register_kinds` and `base_record_db`), so any
   mod replaces it. `mw_rpg::calendar::globals(view, instant, start_days_passed)` returns the five globals
   (`training::Calendar`); `DaysPassed` starts at Morrowind.esm's 1. Tests: 60 month edges over 428-432 round trip,
   1000 SplitMix64 advances (whole quarter hours) equal `advance_calendar` exactly.

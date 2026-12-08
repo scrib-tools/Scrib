@@ -32,7 +32,7 @@ pub fn pinned_clouds(genus: CloudPreset) -> CloudWeather {
 /// Quality presets (industry-audit.md J1, ROADMAP Next up 4): the level the run starts at, a level of
 /// the overall graphics preset `sf.graphics_preset` (tunables slice T5b). Every value a level decides
 /// (view distance, shadows, lights, post, sky, water, surface, textures, GI) is a tunable its `sg.*`
-/// group writes at the `Preset` layer from the builtin mod's records (`mw_mods::BASE_RECORDS`); the
+/// group writes at the `Preset` layer from the builtin mod's records (`bevyrrowind/base/records/`); the
 /// level switches live (the options menu's Graphics page, console `set sf.graphics_preset <level>`, `preset`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {

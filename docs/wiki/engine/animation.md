@@ -31,7 +31,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   (limits 8/10/30/60°, total 80°); it lets go past `release` 120° from the animated aim and rejoins under 105°, so a
   target behind never flips sides. Nothing in the game sets a target yet (AN8b).
 - **Humanoid graph** (`bevyrrowind/crates/mw_graphs/src/build.rs`, shipped as
-  `bevyrrowind/crates/mw_graphs/data/animation/graphs/mw_humanoid.animgraph.ron`, ~209 KB): base `locomotion` state
+  `bevyrrowind/base/animation/graphs/mw_humanoid.animgraph.ron`, ~209 KB): base `locomotion` state
   machine (idle, walk, run, turn left/right, sneak, jump, swim, reactions) picked by parameter conditions
   (`:386-391`); nested stance machines (`hh`, `1h`, `2c`, `2w`); lock-on `strafe_walk`/`strafe_run` 8-way blends only
   if the manifest has `loco.*` slots (it has none, `:14-24`); `upper` and `full` slots; torch arm layer; above both slots, 24 attack accent `Additive` nodes (`upper` mask, one-frame `<G>@<s>.antic|.over` key poses, params `accent.<group>.<section>.*`, default 0; AN34b, driven by `mw_player_bevy` from the playing Morrowind section clip).
@@ -82,7 +82,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   shorter when the body is cut in mid-move (`JoinTuning::settle`). Only on a body whose `Mover::settles` is set (`walkers.rs`) and with
   no gait on either side; the player's times are exact. Per clip it is data: `settle: (enter, leave)` of a `sf.interact.use` or
   `sf.interact.mannerism` record, `settle: (enter, hold, exit, leave)` of a `sf.interact.clip_family` record (`seat`, `seat.chair`;
-  `mw_mods/data/records/interaction.ron`), e.g. `patch(kind: "sf.interact.use", id: "cup.pick_up", set: { "settle.leave": false })`.
+  `bevyrrowind/base/records/interaction.ron`), e.g. `patch(kind: "sf.interact.use", id: "cup.pick_up", set: { "settle.leave": false })`.
   Seats without a clip and urgent exits are always on time. The movement machine a full-body montage hid catches up unseen (`unseen`).
   Tunables `anim.join.*` (`AnimJoins`, bound by `walkers::add_join_tunables`). Other transitions (hits, deaths, landings, stances) still
   carry their own `Inertialize(t)`. Measure: `joins_measure_tests` (ignored).
@@ -103,7 +103,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `skeleton.cook`, `rig.profile`, `anim.cook` (Morrowind `.kf` groups, `Group@head/@tail` sections) and
   `anim.retarget` (library clips onto the humanoid rig; a `rig: Native` source's files are written on one game
   skeleton, named per file, and cook straight onto it by joint name, MQ25 creature clips) and `animgraph.compile`. The manifest
-  `bevyrrowind/crates/mw_graphs/data/animation/sources.ron` maps slots to `source:clip` chains; only the CC0
+  `bevyrrowind/base/animation/sources.ron` maps slots to `source:clip` chains; only the CC0
   Quaternius UAL1/UAL2 packs ship (LFS). The game reads the last bake.
 - **Content as data** (MQ21, 2026-12-02): the manifest is the VFS file `animation/sources.ron` (in
   `mw_graphs::builtin_source`, the embedded copy is the bottom layer); a mod or loose file at that path replaces it
@@ -120,7 +120,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   its `Animator`s (`mw_exterior_bevy/src/anim_hot.rs`; the instance restarts, a step list goes on with its next piece),
   and shows `reloaded N clips`. Not swapped: the player's own slot table (read at start).
 - **Adding a clip, no Rust build**: put the take in the library folder (`<library>/generated/<batch>/...`); in
-  `mw_graphs/data/animation/sources.ron` list it under the source's `files` and add or change the slot
+  `bevyrrowind/base/animation/sources.ron` list it under the source's `files` and add or change the slot
   (`"<slot>": (graph: "humanoid", candidates: [(source: "generated", file: Some("<path>"), clip: "<stem>")], ...)`);
   save. A running dev build re-bakes and swaps it in; otherwise run `bevyrrowind bake` (a non-dev exe reads the file
   only from a mod or `Data Files` at `animation/sources.ron`). Play it by its slot name.
@@ -158,7 +158,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   deltas from that pose (`D = qS · Rs⁻¹`, `qT = D · Rt`). `anim.retarget` step version 6.
 - **Retarget-pose offsets** (`sf_character/src/align.rs:268` `PoseOffset`, `:293` `offset_retarget_pose`; UE5 "Edit
   Retarget Pose", 2026-11-12): after auto-align a rig may rotate a limb bone and its subtree (canonical frame, left
-  side given, right mirrored: `raise_deg` about forward, `forward_deg` about up). Data in `mw_graphs/data/animation/sources.ron`:
+  side given, right mirrored: `raise_deg` about forward, `forward_deg` about up). Data in `bevyrrowind/base/animation/sources.ron`:
   a source's `pose_offsets` (Kimodo `generated`: clavicle −10.5°, upper arm +10.5° to keep the arm at T: its walks hold the
   clavicles that low) and `target_pose_offsets` for the Morrowind humanoid (upper arm +4° abduction, every source:
   bulky arm and chest meshes). Applied in `mw_bake/src/anim.rs:96` `library_rig` and `:109` `humanoid_target_map`.

@@ -394,7 +394,7 @@ shown level while its values hold (Low and Extremely low water are equal), else 
 picks a record by host capability (`render::capabilities`). `sf_tunables_bevy::PresetsPlugin`: `drive_presets` between `Apply` and
 `Bind` turns a driver set above `Preset` (console, BRP, `--set`, Shift+F4) into a level, peels that layer, syncs the drivers,
 sends `PresetApplied` (summary: changed, "applies on restart" / "to new spawns" by the def's lifetime, kept above the preset).
-Records: builtin mod `mw` (`mw_mods::BASE_RECORDS`, `data/records/graphics_presets.ron`, `tunables.ron`: lamp fade 35,45), applied
+Records: builtin mod `mw` (`bevyrrowind/base/records/`: `graphics_presets.ron`, `tunables.ron`: lamp fade 35,45), applied
 by `NativeRecords`; the exterior re-applies the profile's `Mod` values and builds the book (`quality_presets::apply`). Golden: the
 records equal the old table for Low..Ultra. Console `preset [level | group level]`; F3 shows the overall level (custom: the groups
 that differ) and only tunables above the preset. Left: a menu row (owner question 1; done in T5d), device auto-detect (P3).

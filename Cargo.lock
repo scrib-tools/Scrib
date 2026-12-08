@@ -4976,6 +4976,7 @@ version = "0.1.0"
 dependencies = [
  "fastrand",
  "glam 0.33.12",
+ "mw_base",
  "mw_install",
  "mw_interaction",
  "mw_records",
@@ -5140,6 +5141,13 @@ dependencies = [
  "tempfile",
  "tes3",
  "texpresso",
+]
+
+[[package]]
+name = "mw_base"
+version = "0.1.0"
+dependencies = [
+ "sf_base",
 ]
 
 [[package]]
@@ -5367,6 +5375,7 @@ dependencies = [
  "bevy_world_serialization",
  "clap",
  "mw_assets",
+ "mw_base",
  "mw_combat",
  "mw_doors_bevy",
  "mw_environment_bevy",
@@ -5543,6 +5552,7 @@ dependencies = [
  "mw_assets",
  "mw_audio_bevy",
  "mw_bake",
+ "mw_base",
  "mw_boot_bevy",
  "mw_combat",
  "mw_controls_bevy",
@@ -5692,6 +5702,7 @@ name = "mw_interaction"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
+ "mw_base",
  "serde",
  "sf_ids",
  "sf_interaction",
@@ -5725,6 +5736,7 @@ dependencies = [
  "glam 0.33.12",
  "mw_assets",
  "mw_bake",
+ "mw_base",
  "mw_game_core",
  "mw_install",
  "mw_interaction",
@@ -5761,12 +5773,14 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "mw_ai",
+ "mw_base",
  "mw_install",
  "mw_records",
  "mw_vfs",
  "mw_weather",
  "semver",
  "sf_ai",
+ "sf_base",
  "sf_calendar",
  "sf_interaction",
  "sf_mods",
@@ -5823,6 +5837,7 @@ dependencies = [
  "mw_actors",
  "mw_ai",
  "mw_anim",
+ "mw_base",
  "mw_combat",
  "mw_controls_bevy",
  "mw_doors_bevy",
@@ -5898,6 +5913,7 @@ dependencies = [
 name = "mw_rpg"
 version = "0.1.0"
 dependencies = [
+ "mw_base",
  "mw_install",
  "mw_records",
  "mw_script",
@@ -5932,6 +5948,7 @@ dependencies = [
  "bevy_transform",
  "bevy_ui",
  "mw_actors_bevy",
+ "mw_base",
  "mw_boot_bevy",
  "mw_controls_bevy",
  "mw_crime",
@@ -5991,6 +6008,7 @@ dependencies = [
  "bevy_math",
  "bevy_time",
  "bevy_transform",
+ "mw_base",
  "mw_boot_bevy",
  "mw_controls_bevy",
  "mw_game_core",
@@ -6168,6 +6186,7 @@ dependencies = [
  "mw_actors",
  "mw_ai",
  "mw_bake",
+ "mw_base",
  "mw_game_core",
  "mw_graphs",
  "mw_install",
@@ -8067,6 +8086,7 @@ dependencies = [
  "postcard",
  "serde",
  "serde_json",
+ "sf_base",
  "sf_calendar",
  "sf_coords",
  "sf_ids",
@@ -8269,6 +8289,13 @@ dependencies = [
  "serde",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_base"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]

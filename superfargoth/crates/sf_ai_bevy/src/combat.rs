@@ -48,7 +48,7 @@ use crate::perception::{AiAwareness, Perceivable};
 use crate::sight::{AiPerceptClock, AiPerceptionSystems};
 use crate::{AiActor, AiConcernFeeds, AiConcernRules, AiDamaged, AiDirectives};
 
-/// The concern kind a hit raises for its victim (shipped in `sf_ai/data/concerns.ron`).
+/// The concern kind a hit raises for its victim (shipped in `superfargoth/base/framework/records/sf_ai_concerns.ron`).
 // tunables: const (a record id, not a trade-off)
 pub const ATTACKED_KIND: &str = "attacked";
 

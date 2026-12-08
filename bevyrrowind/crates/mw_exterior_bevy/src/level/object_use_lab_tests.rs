@@ -33,8 +33,8 @@ use sf_coords::WorldPos;
 
 use super::*;
 
-const OBJECT_USE: &str = include_str!("../../../mw_mods/data/records/object_use.ron");
-const ACTIVITIES: &str = include_str!("../../../mw_mods/data/records/activities.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
+static ACTIVITIES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/activities.ron"));
 /// The stock third-person skeleton the humanoid graph is baked on.
 const SKELETON: &str = "meshes/base_anim.nif";
 
@@ -150,7 +150,7 @@ fn uses_of(steps: &[Step], role: usize, out: &mut Vec<String>) {
 /// The base mod's object uses and activities over `db`, as the game loads them.
 fn object_uses(db: &mut RecordDb) -> App {
     register_kinds(db).expect("kinds");
-    for (name, text) in [("mw-object-use", OBJECT_USE), ("mw-activities", ACTIVITIES)] {
+    for (name, text) in [("mw-object-use", &OBJECT_USE), ("mw-activities", &ACTIVITIES)] {
         let src = db.add_source(name, &[]);
         assert!(apply_record_file(db, src, text, RecordFormat::Ron).unwrap().errors.is_empty(), "{name}");
     }

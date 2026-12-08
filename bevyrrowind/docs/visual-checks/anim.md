@@ -169,7 +169,7 @@ steps on it (foot IK) before turning 180 deg and sitting (BG-182). Status: pass.
 
 Dev build, `owner_launch.sh scene level-life` (noon, clear, `--camera chair`). Built: saving the clip list re-bakes in
 play and swaps the new clips into the open scene. While Elone runs her list, the session edits the checkout's
-`bevyrrowind/crates/mw_graphs/data/animation/sources.ron` and saves: (a) slot `seat.chair.b48.loop` -> the fidget take
+`bevyrrowind/base/animation/sources.ron` and saves: (a) slot `seat.chair.b48.loop` -> the fidget take
 (`seat.chair.loop.b48.01`, file `...b48.01.bvh`); (b) a new slot `"ledge.jump_down.1m"` copying `traverse.vault`.
 (1) After each save, does a "reloaded N clips" line show within a few seconds, the scene still open, no freeze? yes/no
 (2) At her next chair sit does she play the other take, and at the ledge does the red "missing" label go and a move

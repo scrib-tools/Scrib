@@ -50,6 +50,8 @@ sf_world_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The shipped records, for tests.
+mw_base.workspace = true
 # The `sf/ai` round trip builds a scripted travel stack.
 sf_ai.workspace = true
 # The effects round trip runs fixed ticks.

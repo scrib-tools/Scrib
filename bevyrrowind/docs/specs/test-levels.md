@@ -167,7 +167,7 @@ furniture pieces land on their boxes through the loop).
 visual check IN-OU. A 1.2 x 0.8 m greybox table (top 0.80 m, the use clips' height), `misc_com_tankard_01` (metal: no drop breaks it, BG-218) on it
 near its south edge, `furn_com_r_chair_01` (yaw 180: the seat faces the table) at its south side with room for the pull-out,
 Fargoth (`ai: true`) at `cup_approach`. The lab (`level/object_use_lab.rs`) gives him the activity `tavern.drink_and_sit`
-(`mw_mods/data/records/activities.ron`: take the tankard, drink, put it back, sit, leave; its times are the record's), and again
+(`bevyrrowind/base/records/activities.ron`: take the tankard, drink, put it back, sit, leave; its times are the record's), and again
 each time it is over and he is free; one that did not finish shows why and starts again after 1 s. How he does it is the game's
 (`docs/wiki/engine/interaction.md` "Activities"). Each round puts the cup back if it is off its spot (BG-215) and places it again if
 it is gone (BG-218). Kit `object-use.kit.ron`: `restart` (Alt+5: he puts back what he has, leaves the chair, then starts again),
@@ -444,12 +444,12 @@ records standing still 20 m apart facing the player's lane: `imperial guard` (th
 away from the last one's offer. No lab keys: the reply keys are the game's (1-4, D-pad) and the reply panel confirms each
 pick; one overlay line says what to do (`mw_exterior_bevy/src/level/talk_lab.rs`). Reachability:
 `mw_rpg_bevy` `every_talk_lab_npc_greets_with_quick_replies` reads the cast from the level file. Checks and gated
-options (DJ-11, DQ-42b): Arrille offers the showcase set (`data/dialogue/checks.ron`) under his greeting and "latest
+options (DJ-11, DQ-42b): Arrille offers the showcase set (`bevyrrowind/base/dialogue/checks.ron`) under his greeting and "latest
 rumors"; lab keys `=` (Speechcraft and Mercantile +5) and `-` (forget the checks: the dialogue memory is cleared), each
 confirmed by a green line under the overlay for 3 s (`LabCommand`, `mw_rpg_bevy::dialogue::checks`); reachability
 `the_talk_lab_trader_offers_checks_and_gated_options`. Overheard exchange (DJ-16, DQ-45c): `fargoth` and
 `hrisskar flat-foot` stand 3 m apart on a white pad behind the trader (z = -10, 16 m off the lane, out of earshot);
-lab key `0` (`LabCommand::Chat`) starts their next chat from `data/dialogue/chat.ron` (weather, then a rumour that
+lab key `0` (`LabCommand::Chat`) starts their next chat from `bevyrrowind/base/dialogue/chat.ron` (weather, then a rumour that
 teaches "Dwemer"), confirmed by the green line; reachability `the_lab_pair_chats_and_only_a_near_player_reads_it` +
 `the_talk_lab_stands_the_pair_side_by_side`. Voice barks (DJ-7, DQ-25b): lab keys `7` / `8` (`LabCommand::Thief` /
 `Attack`, `mw_rpg_bevy::dialogue::lab_voices`) cue the nearest NPC's Thief / Attack voice, confirmed by the green line;
@@ -472,7 +472,7 @@ rounds on a town's exterior cells (`mw_ai::lamp_rounds`): a level has neither. A
   allowed with it, a load error): `script` keeps `Walker` + `Avoider` for these; the level spawner gives them the same
   components `CharacterSpawner` gives a cell NPC.
 - `sf_level::Placed.name: Option<String>` (unique when given, as `Object.name`).
-- Game-side lab data `bevyrrowind/data/ai/labs/ai-lab.ron` (read through `sf_vfs`, patchable by a mod; mw kinds):
+- Game-side lab data `bevyrrowind/base/ai/labs/ai-lab.ron` (read through `sf_vfs`, patchable by a mod; mw kinds):
   `schedules: [(actor, pattern, bed: <placed name>)]` (the pattern = a real `sf.ai.schedule` id such as `mw.shop`;
   post = the actor's spawn; the MA8c vetoes still apply and report), `lamp_round: (lamplighter: <actor>, lamps:
   [<placed names>])`, `doors: [(placed: <name>, to: (cell, at, yaw), locked: bool)]`. The lab module turns them into
@@ -562,8 +562,8 @@ report; `PlacedSkip`), `mw_ai::lamp_rounds::LampRounds::insert_placed` (same lam
 `mw_doors_bevy::placed_door_link` (one-way point link from the door; the caller pushes it into `DoorLinks`).
 `NpcRefusedDoors` is already a public set. The lab data file and its feed are AIL-2a2.
 
-As built (AIL-2a2, 2026-12-01): `data/ai/labs/ai-lab.ron` parsed by `mw_ai::lab::AiLabData` (Bevy-free; unknown
-fields are errors; a mod's file at `data/ai/labs/ai-lab.ron` in the VFS wins, `level::ai_lab_data::load`), fed by
+As built (AIL-2a2, 2026-12-01): `bevyrrowind/base/ai/labs/ai-lab.ron` parsed by `mw_ai::lab::AiLabData` (Bevy-free; unknown
+fields are errors; a mod's file at `ai/labs/ai-lab.ron` in the VFS wins, `level::ai_lab_data::load`), fed by
 `mw_exterior_bevy::level::ai_lab_data::feed` (actor record ids and placed names resolved against the level; each miss
 or refusal one report line, the rest lands). A door `to` may omit `at`: it then arrives at the cell's own entrance,
 the first world link into it. Cast (from the real Balmora schedule report, vetoes rechecked by `mw_ai`

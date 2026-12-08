@@ -245,7 +245,7 @@ fn a_guard_investigates_a_trespass_on_a_faction_door_it_does_not_own() {
 }
 
 /// `AI49` through the game's wiring ([`crate::relations`]): with the shipped class rows
-/// (`mw_mods/data/records/temperaments.ron`), a guard spawns as `fight`, a savant as `flee`, and an owned door opened
+/// (`bevyrrowind/base/records/temperaments.ron`), a guard spawns as `fight`, a savant as `flee`, and an owned door opened
 /// in front of the savant (its own) bends its rung from Confront to Flee; `mw.rules.ai.temperament` off through the
 /// store (Classic) re-ties both with none and the savant's rung is the table's again.
 #[test]
@@ -264,7 +264,7 @@ fn spawned_npcs_get_their_class_temperament_and_classic_turns_it_off() {
     let mut app = app();
     let mut db = game_db();
     let base = db.add_source("mw temperaments", &[]);
-    let rows = include_str!("../../mw_mods/data/records/temperaments.ron");
+    let rows = &mw_base::GAME.text("records/temperaments.ron");
     assert!(apply_record_file(&mut db, base, rows, RecordFormat::Ron).unwrap().errors.is_empty());
     db.register::<Npc>(mw_actors::NPC_KIND).expect("npc kind");
     let esm = db.add_source("npcs.esm", &[]);
@@ -321,7 +321,7 @@ fn spawned_npcs_get_their_class_temperament_and_classic_turns_it_off() {
 }
 
 /// `MWR1a` through the game's wiring ([`crate::reactions`]): with Morrowind's rows over the framework's
-/// (`mw_mods/data/records/reactions.ron`), a Mages Guild member who saw the player open a guild-owned door
+/// (`bevyrrowind/base/records/reactions.ron`), a Mages Guild member who saw the player open a guild-owned door
 /// confronts (the framework alone says Bark); `mw.rules.ai.reactions` off through the store (Classic) empties the
 /// tables, so a snuffed lamp in front of the NPC raises nothing, and on again brings the Morrowind row back.
 #[test]
@@ -339,7 +339,7 @@ fn morrowind_rows_answer_faction_property_and_classic_turns_reactions_off() {
     let mut app = app();
     let mut db = game_db();
     let base = db.add_source("mw reactions", &[]);
-    let rows = include_str!("../../mw_mods/data/records/reactions.ron");
+    let rows = &mw_base::GAME.text("records/reactions.ron");
     assert!(apply_record_file(&mut db, base, rows, RecordFormat::Ron).unwrap().errors.is_empty());
     db.register::<Npc>(mw_actors::NPC_KIND).expect("npc kind");
     let esm = db.add_source("npcs.esm", &[]);

@@ -1,6 +1,6 @@
 //! The object-use lab (`view level:object-use`, scene `level-object-use`; `docs/specs/test-levels.md` "Object-use
 //! lab", `OU5`, owner check IN-OU): one NPC at a table runs the base mod's activity [`ACTIVITY`]
-//! (`mw_mods/data/records/activities.ron`: the tankard, then the chair) and starts again. Everything it does is the
+//! (`bevyrrowind/base/records/activities.ron`: the tankard, then the chair) and starts again. Everything it does is the
 //! game's own code (`mw_walkers_bevy::activity`): the lab gives it the directive and says what it does.
 //!
 //! **The round** ([`drive`]): once the NPC is free (no activity, nothing held, no use, no slot) the lab puts the cup back

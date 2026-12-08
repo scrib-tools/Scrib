@@ -10,14 +10,14 @@ use crate::activation::verb;
 use crate::data::{TAGS, vocabulary};
 use crate::{BASH_PRIORITY, CLASS_VERB_PRIORITY, LOCKED, POSE_VERB_PRIORITY, TAKE_PRIORITY, USER_NPC};
 
-/// The builtin mod's verb records (`mw_mods` `BASE_RECORDS`).
-const BASE: &str = include_str!("../../mw_mods/data/records/interaction.ron");
+/// The builtin mod's verb records (`bevyrrowind/base/records/`).
+static BASE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
 
 fn with_base() -> Vocabulary {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
     let source = db.add_source("mw", &[]);
-    let outcome = apply_record_file(&mut db, source, BASE, RecordFormat::Ron).expect("parses");
+    let outcome = apply_record_file(&mut db, source, &BASE, RecordFormat::Ron).expect("parses");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
     let mut v = vocabulary();
     v.add_records(&db);

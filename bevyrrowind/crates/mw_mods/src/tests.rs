@@ -79,9 +79,9 @@ fn default_profile_loads_like_the_install() {
     let errors: Vec<_> = loaded.report.issues.iter().filter(|i| i.severity() == Severity::Error).collect();
     assert!(errors.is_empty(), "{errors:?}");
 
-    // Layers: builtin (+ its data files and base records) < Morrowind.bsa < Tribunal.bsa < Extra.bsa < Data Files.
+    // Layers: the base folders < the host's builtin layers < Morrowind.bsa < Tribunal.bsa < Extra.bsa < Data Files.
     let labels: Vec<String> = loaded.vfs.stats().into_iter().map(|s| s.label).collect();
-    assert_eq!(labels, ["builtin", "builtin:mw data", "builtin:mw records", "Morrowind.bsa", "Tribunal.bsa", "Extra.bsa", "Data Files", "weather"]);
+    assert_eq!(labels, ["base:framework", "base:game", "builtin", "Morrowind.bsa", "Tribunal.bsa", "Extra.bsa", "Data Files", "weather"]);
 
     // The builtin mod's native records (tunables T5b): the graphics presets and the game's tunable values.
     let shadows = loaded.records.get::<PresetRecord>(&RecordId::new("sg.shadows")).expect("sg.shadows preset");
@@ -301,10 +301,9 @@ fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
     }
 }
 
-/// The builtin mod serves its data files ([`BUILTIN_DATA`], the dialogue packs) through the VFS,
-/// and a user mod's file at the same path replaces one (BG-127).
+/// The base folder's files are served through the VFS, and a user mod's file at the same path replaces one (BG-127).
 #[test]
-fn builtin_data_files_mount_and_a_mod_replaces_one() {
+fn base_files_mount_and_a_mod_replaces_one() {
     let dir = tempfile::tempdir().unwrap();
     let install = install(dir.path());
     let user = UserDirs::new(dir.path().join("user"));
@@ -315,67 +314,52 @@ fn builtin_data_files_mount_and_a_mod_replaces_one() {
     let mods = Mods::open(MwAdapter::new(install, builtin()), user, DEFAULT_PROFILE).unwrap();
     let loaded = mods.load(&api());
     let read = |path: &str| String::from_utf8(loaded.vfs.read(&p(path)).unwrap()).unwrap();
-    for (path, text) in BUILTIN_DATA.iter().filter(|(path, _)| *path != "dialogue/checks.ron") {
-        assert_eq!(read(path), *text, "{path} from the builtin mod");
+    let files: Vec<String> = ["dialogue", "ai"].iter().flat_map(|folder| mw_base::GAME.files(folder, "ron")).collect();
+    assert!(files.len() > 3, "{files:?}");
+    for path in files.iter().filter(|path| *path != "dialogue/checks.ron") {
+        assert_eq!(read(path), mw_base::GAME.text(path), "{path} from the base folder");
     }
     assert_eq!(read("dialogue/checks.ron"), "(checks: [])", "the mod's file wins");
 }
 
-/// Dev builds (AIX-2): the builtin mod's record and data files come from their folders on disk
-/// when [`MwAdapter::with_builtin_from_disk`] names them, over the embedded copies; a file missing
-/// there and a missing folder fall back to the embedded copy; without the call (release) the
-/// embedded copies serve, and the folder layer rescans to the edited text (hot reload).
+/// A record file nobody names in Rust, dropped into the game's base folder while a profile is loaded, is watched,
+/// routed as a record, applied over the framework's, and changes the fingerprint.
 #[test]
-fn dev_builds_read_the_builtin_files_from_disk() {
+fn a_new_file_in_the_base_folder_is_applied() {
     let dir = tempfile::tempdir().unwrap();
-    let install = install(dir.path());
-    let user = UserDirs::new(dir.path().join("user"));
-    let folders = BuiltinFolders { records: dir.path().join("src-records"), data: dir.path().join("src-data") };
-    let tunables = BASE_RECORDS.iter().find(|(path, _)| *path == "records/tunables.ron").unwrap().1;
-    let edited = tunables.replace("source: \"guess: covers Balmora", "source: \"edited on disk: covers Balmora");
-    assert_ne!(edited, tunables, "the fixture edit applies");
-    fs::create_dir_all(folders.records.join("records")).unwrap();
-    fs::write(folders.records.join("records/tunables.ron"), &edited).unwrap();
-    fs::create_dir_all(folders.data.join("dialogue")).unwrap();
-    fs::write(folders.data.join("dialogue/chat.ron"), "(edited: true)").unwrap();
-    fs::write(folders.data.join("unlisted.ron"), "not served").unwrap();
+    let [framework, game] = [dir.path().join("framework"), dir.path().join("game")];
+    let record = |value: &str| format!("[define(kind: \"sf.tunable\", id: \"t.made_up\", value: (value: {value}, source: \"test\"))]");
+    fs::create_dir_all(framework.join("framework/records")).unwrap();
+    fs::write(framework.join("framework/records/zz.ron"), record("1.0")).unwrap();
+    fs::create_dir_all(game.join("records")).unwrap();
+    fs::write(game.join("records/other.ron"), "[]").unwrap();
 
-    let load = |adapter: MwAdapter| {
-        let mods = Mods::open(adapter, user.clone(), DEFAULT_PROFILE).unwrap();
-        let loaded = mods.load(&api());
-        let fingerprint = mods.fingerprint(&loaded);
-        (loaded, fingerprint)
-    };
-    let read = |loaded: &LoadedProfile, path: &str| String::from_utf8(loaded.vfs.read(&p(path)).unwrap()).unwrap();
-    let source = |loaded: &LoadedProfile| loaded.records.get::<TunableRecord>(&RecordId::new("shadow.lamp.fade_m")).unwrap().source.clone();
+    let mut adapter = MwAdapter::new(install(dir.path()), builtin());
+    adapter.base = Ok([framework, game.clone()]);
+    let mods = Mods::open(adapter, UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    let mut loaded = mods.load(&api());
+    let touched = |l: &LoadedProfile| l.records.value_of("sf.tunable", &RecordId::new("t.made_up")).unwrap().map(|v| format!("{v:?}"));
+    let before = (touched(&loaded).expect("the framework's record"), mods.fingerprint(&loaded));
 
-    let (dev, dev_print) = load(MwAdapter::new(install.clone(), builtin()).with_builtin_from_disk(folders.clone()));
-    assert_eq!(read(&dev, "records/tunables.ron"), edited, "the disk copy wins");
-    assert!(source(&dev).starts_with("edited on disk"), "the record step reads the disk copy");
-    assert_eq!(read(&dev, "dialogue/chat.ron"), "(edited: true)");
-    let replies = BUILTIN_DATA.iter().find(|(path, _)| *path == "dialogue/replies.ron").unwrap().1;
-    assert_eq!(read(&dev, "dialogue/replies.ron"), replies, "a file missing on disk: the embedded copy");
-    assert!(dev.vfs.read(&p("unlisted.ron")).is_err(), "only the table's files are served");
+    fs::write(game.join("records/aa_new.ron"), record("2.0")).unwrap();
+    assert!(loaded.vfs.watch_roots().contains(&game));
+    let (next, changes) = loaded.vfs.rebuild(&|root| root == game).unwrap();
+    assert_eq!(loaded.route(&changes).records, [(builtin_id(), p("records/aa_new.ron"))]);
+    loaded.reload_records(Arc::new(next), &mods.adapters());
+    let after = (touched(&loaded).unwrap(), mods.fingerprint(&loaded));
+    assert!(after.0 != before.0 && after.0.contains('2'), "{after:?}");
+    assert_ne!(after.1, before.1);
+}
 
-    let (release, release_print) = load(MwAdapter::new(install.clone(), builtin()));
-    assert_eq!(read(&release, "records/tunables.ron"), tunables, "release serves the embedded copy");
-    assert!(source(&release).starts_with("guess"));
-    assert_eq!(read(&release, "dialogue/chat.ron"), BUILTIN_DATA.iter().find(|(path, _)| *path == "dialogue/chat.ron").unwrap().1);
-    assert_ne!(dev_print, release_print, "edited base records change the fingerprint");
-
-    let gone = BuiltinFolders { records: dir.path().join("no-records"), data: dir.path().join("no-data") };
-    let adapter = MwAdapter::new(install, builtin()).with_builtin_from_disk(gone);
-    let mods = Mods::open(adapter, user.clone(), DEFAULT_PROFILE).unwrap();
-    let missing = mods.load(&api());
-    assert_eq!(read(&missing, "records/tunables.ron"), tunables, "a missing folder: the embedded copy");
-    assert!(mods.adapter.take_mount_warnings().iter().any(|w| w.contains("no-records")), "and a mount warning");
-
-    // Hot reload: the watcher rescans the folder layer and sees the new text.
-    let layer = ListedDir::scan("t", &folders.data, &BUILTIN_DATA).unwrap();
-    fs::write(folders.data.join("dialogue/chat.ron"), "(edited: twice)").unwrap();
-    assert_eq!(layer.watch_root(), Some(folders.data.as_path()));
-    let rescanned = layer.rescan().unwrap().expect("a folder layer rescans");
-    assert_eq!(rescanned.read(&p("dialogue/chat.ron")).unwrap(), b"(edited: twice)");
+/// A package without its base folder: the builtin mod reports where it looked.
+#[test]
+fn a_missing_base_folder_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut adapter = MwAdapter::new(install(dir.path()), builtin());
+    adapter.base = Err("looked in there".into());
+    let mods = Mods::open(adapter, UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    let report = mods.load(&api()).render_report(None, 0);
+    assert!(report.contains("looked in there"), "{report}");
 }
 
 /// The builtin mod ships the framework's concern rows (`AI19c`): they load with the record kinds and the

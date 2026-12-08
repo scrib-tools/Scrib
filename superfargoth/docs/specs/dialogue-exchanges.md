@@ -34,7 +34,7 @@ not repeated); the walking pause is decided from the standard (lane roadmap sect
   A busy speaker drops any non-follow-up cue, whatever its urgency; pre-emption only happens at the `max_concurrent` cap
   (`:414-423`). There is no `speaking(actor)` query (`playing` is private).
 - `LineRef { topic, response }` is two record ids (`rules/rule.rs:175`): the text lives in the adapter's dialogue db
-  (Morrowind INFO, or a pack's `labels` by response id: `bevyrrowind/data/dialogue/checks.ron`).
+  (Morrowind INFO, or a pack's `labels` by response id: `bevyrrowind/base/dialogue/checks.ron`).
 - Bark lines reach the screen as the game's toast subtitle (`mw_rpg_bevy/src/dialogue/barks.rs`, macros expanded, result
   script run); `sf_rpg_ui` has no Barks presenter yet (DQ-29a).
 - Pre-interned `event.*` keys stop at `MARGIN = FactKey(10)` (`rules/facts.rs:248-265`); memory facts read as
@@ -319,7 +319,7 @@ Prefix `exchanges.` / `dialogue.walk.`; Net G (gameplay, host) unless marked. A 
 |---|---|---|---|---|
 | DQ-45a | `ChatCue`, `ExchangeRunner`, `ExchangeLine`, `ExchangeTick`, `LineTiming`, event keys 12-16, `BarkQueue::hold`/`speaking`/`cut_held`, chat load checks. Tests DQ-45a | `sf_rpg` | DQ-25a, DQ-31a | `cargo test -p sf_rpg`; clippy `sf_rpg` + dependents |
 | DQ-45b | Hearing per line, `record_heard`, `RuleDb::heard_read`, `DialogueEffect::Learn` (+ its arm in the game's effect map, `AddTopic`), `event.overheard`. Tests DQ-45b | `sf_rpg`, `mw_rpg_bevy` (one arm) | DQ-45a | `cargo test -p sf_rpg -p mw_rpg_bevy` |
-| DQ-45c | Morrowind host: `ExchangeHost` over actors (rapier ear ray, `line_timing` from INFO/pack labels), runner system, exchange subtitles on the bark toast path, `data/dialogue/chat.ron` (2 showcase chains, labels), talk-lab cue key; DJ-16 registered | `mw_rpg_bevy`, `bevyrrowind` data, talk-lab level | DQ-45b | headless real install; DJ-16 |
+| DQ-45c | Morrowind host: `ExchangeHost` over actors (rapier ear ray, `line_timing` from INFO/pack labels), runner system, exchange subtitles on the bark toast path, `bevyrrowind/base/dialogue/chat.ron` (2 showcase chains, labels), talk-lab cue key; DJ-16 registered | `mw_rpg_bevy`, `bevyrrowind` data, talk-lab level | DQ-45b | headless real install; DJ-16 |
 | DQ-46a | `SessionMode::Walking`, `WalkCursor`, pause/resume (distance + host), deadline freeze, `ResumeRecord.next`, `claim_walking` + mode-aware `blocks_save`, `sf/walktalk` v1. Tests DQ-46a | `sf_rpg`, `sf_save_bevy` | DQ-31a | `cargo test -p sf_rpg -p sf_save_bevy` |
 | DQ-46b | Walking presenter + escort contract (`WalkingTalks`) + game host (`OpenWalking`, walk-away skip, the walking talk beside `Talk`) | `sf_rpg_ui`, `sf_ui_screens`, `sf_ai`, `mw_rpg_bevy` | DQ-46a, DQ-29b, AI38 | not this lane until AI38 |
 
@@ -357,7 +357,7 @@ against `wait_s`, the 30 m case inside `run_range_m`, hold/cut, deadline freeze)
   live, plus the game's `mw.exchanges.ear_height_m`), `run_exchanges` on `FixedUpdate` after `run_barks` (same queue,
   memory, tick), `ExchangeWorld` (host player only; the ray on `sf_physics_bevy::Physics` from the player's `WorldPos`
   anchor; `line_timing` text-only, Morrowind gives no voice length), toasts "Name: line" for the host player in `heard`,
-  `Learn` through the game's effect map; `run_barks` cancels on `cut_held`. Pack `data/dialogue/chat.ron` (2 chains,
+  `Learn` through the game's effect map; `run_barks` cancels on `cut_held`. Pack `bevyrrowind/base/dialogue/chat.ron` (2 chains,
   `DialoguePack::builtin_chat`); talk lab: Fargoth + Hrisskar, key `0`. Tests: 3 in `exchanges_tests.rs` (real install).
 - **DQ-46a (2026-12-01).** `sf_rpg::walk`: `SessionMode` (on the session; `DialogueSession` is `PartialEq` only now, the
   mode carries metres), `WalkState::Paused { since, host }` (a host pause is never resumed by distance nor timed out),

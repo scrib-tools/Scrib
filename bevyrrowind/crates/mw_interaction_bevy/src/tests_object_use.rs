@@ -1,4 +1,4 @@
-//! OU3: the base mod's object-use file (`mw_mods/data/records/object_use.ron`): it validates with no issue, every
+//! OU3: the base mod's object-use file (`bevyrrowind/base/records/object_use.ron`): it validates with no issue, every
 //! binding's layer names a class with uses, every grip's pose exists for the humanoid skeleton; over a real install
 //! (skips without one) every binding matches records and every matched record resolves its class. Counts printed.
 
@@ -11,13 +11,13 @@ use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 
 use crate::data::PackVocabulary;
 
-const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
+static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 const SKELETON: &str = "humanoid";
 
 pub(crate) fn apply(db: &mut RecordDb) {
     register_kinds(db).expect("interaction kinds");
     let src = db.add_source("mw", &[]);
-    let outcome = apply_record_file(db, src, OBJECT_USE, RecordFormat::Ron).expect("object_use.ron parses");
+    let outcome = apply_record_file(db, src, &OBJECT_USE, RecordFormat::Ron).expect("object_use.ron parses");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
 }
 

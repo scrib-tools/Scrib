@@ -440,13 +440,13 @@ mod tests {
     use sf_ui::{L10nSource, LanguageIdentifier};
 
     /// The builtin mod's calendar record (`mw_mods` `records/calendar.ron`; no dependency on it).
-    const CALENDAR_RON: &str = include_str!("../../mw_mods/data/records/calendar.ron");
+    static CALENDAR_RON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/calendar.ron"));
 
     fn tamrielic() -> CalendarView {
         let mut db = RecordDb::new();
         sf_calendar::register_kinds(&mut db).unwrap();
         let src = db.add_source("mw", &[]);
-        let outcome = apply_record_file(&mut db, src, CALENDAR_RON, RecordFormat::Ron).unwrap();
+        let outcome = apply_record_file(&mut db, src, &CALENDAR_RON, RecordFormat::Ron).unwrap();
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
         CalendarView::new(&sf_calendar::main_calendar(&db)).unwrap()
     }

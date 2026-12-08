@@ -25,5 +25,9 @@ sf_world.workspace = true
 # `WeaponType`: a bash's blow kind (IN37c1).
 tes3 = { workspace = true, features = ["esp"] }
 
+[dev-dependencies]
+# The shipped records, for tests.
+mw_base.workspace = true
+
 [lints]
 workspace = true

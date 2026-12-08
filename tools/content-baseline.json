@@ -7,10 +7,6 @@
    ]
   },
   "mw_ai": {
-   "embed": [
-    "src/lab.rs pub const BUILTIN: &str = include_str!(\"../../../data/ai/labs/ai-lab.ron\");",
-    "src/lamp_rounds.rs pub const BUILTIN: &str = include_str!(\"../../../data/ai/lamp_rounds.ron\");"
-   ],
    "names": [
     "src/ambient.rs pub const PUBLIC_FACTIONS: &[&str] = &[\"Temple\", \"Imperial Cult\", \"Mages Guild\", \"Fighters Guild\"];",
     "src/schedules.rs pub const POSITION_FUNCTIONS: &[&str] ="
@@ -203,25 +199,6 @@
     "src/noise.rs pub const KIND_NAMES: [&str; 3] = [\"noise.door\", \"noise.break\", \"noise.object\"];"
    ]
   },
-  "mw_mods": {
-   "embed": [
-    "src/lib.rs (\"ai/lamp_rounds.ron\", include_str!(\"../../../data/ai/lamp_rounds.ron\")),",
-    "src/lib.rs (\"dialogue/chat.ron\", include_str!(\"../../../data/dialogue/chat.ron\")),",
-    "src/lib.rs (\"dialogue/checks.ron\", include_str!(\"../../../data/dialogue/checks.ron\")),",
-    "src/lib.rs (\"dialogue/replies.ron\", include_str!(\"../../../data/dialogue/replies.ron\")),",
-    "src/lib.rs (\"records/activities.ron\", include_str!(\"../data/records/activities.ron\")),",
-    "src/lib.rs (\"records/calendar.ron\", include_str!(\"../data/records/calendar.ron\")),",
-    "src/lib.rs (\"records/graphics_presets.ron\", include_str!(\"../data/records/graphics_presets.ron\")),",
-    "src/lib.rs (\"records/interaction.ron\", include_str!(\"../data/records/interaction.ron\")),",
-    "src/lib.rs (\"records/mannerisms.ron\", include_str!(\"../data/records/mannerisms.ron\")),",
-    "src/lib.rs (\"records/object_use.ron\", include_str!(\"../data/records/object_use.ron\")),",
-    "src/lib.rs (\"records/reactions.ron\", include_str!(\"../data/records/reactions.ron\")),",
-    "src/lib.rs (\"records/schedules.ron\", include_str!(\"../data/records/schedules.ron\")),",
-    "src/lib.rs (\"records/temperaments.ron\", include_str!(\"../data/records/temperaments.ron\")),",
-    "src/lib.rs (\"records/tunables.ron\", include_str!(\"../data/records/tunables.ron\")),",
-    "src/lib.rs const EXTRA_PRESETS_RON: &str = include_str!(\"../data/weather/extra-presets.ron\");"
-   ]
-  },
   "mw_physics": {
    "names": [
     "src/lib.rs const DEATH_CLIP_ONLY: [&str; 4] = [\"ghost\", \"spect\", \"wraith\", \"wisp\"];",
@@ -252,13 +229,6 @@
     "src/move_preview.rs \"parry.sword_1h\",",
     "src/move_preview.rs \"react.parried\",",
     "src/move_preview.rs \"riposte.sword_1h\","
-   ]
-  },
-  "mw_rpg": {
-   "embed": [
-    "src/checks.rs pub const BUILTIN: &str = include_str!(\"../../../data/dialogue/checks.ron\");",
-    "src/checks.rs pub const BUILTIN_CHAT: &str = include_str!(\"../../../data/dialogue/chat.ron\");",
-    "src/replies.rs pub const BUILTIN: &str = include_str!(\"../../../data/dialogue/replies.ron\");"
    ]
   },
   "mw_script": {
@@ -301,12 +271,6 @@
     "src/lib.rs pub const BASE_RULES: &str = include_str!(\"base_rules.ron\");",
     "src/lib.rs pub const SEAT_RULES: &str = include_str!(\"seat_rules.ron\");",
     "src/lib.rs pub const TRAVERSAL_RULES: &str = include_str!(\"traversal_rules.ron\");"
-   ]
-  },
-  "sf_ai": {
-   "embed": [
-    "src/concern_feed.rs pub const DEFAULT_CONCERNS: &str = include_str!(\"../data/concerns.ron\");",
-    "src/notice.rs pub const DEFAULT_DRIVES: &str = include_str!(\"../data/drives.ron\");"
    ]
   },
   "sf_ai_bevy": {

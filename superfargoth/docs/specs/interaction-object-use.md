@@ -423,7 +423,7 @@ IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip ta
   that hand's IK target. **Not built:** the forearm share (`keep_max_forearm_deg` not declared: HandIk solves a
   position and a hand rotation, there is no forearm twist to drive); finger poses are an output only (the graph has
   no finger-pose layer yet: the host applies `UseHands.pose`, IN35/IN9); `hinge` tracks are computed but untested.
-- **OU3 (2026-12-03)** pack data `bevyrrowind/crates/mw_mods/data/records/object_use.ron` (in `BASE_RECORDS`, so dev
+- **OU3 (2026-12-03)** pack data `bevyrrowind/base/records/object_use.ron` (in `bevyrrowind/base/records/`, so dev
   builds mount it from disk and hot-reload it): `sf.anim.hand_frame` `humanoid` (Bip01 hands; palm rotation from the
   rig's measured axes, fingers along the hand's local +X and the palm facing local -Z on every humanoid skeleton,
   `mw_graphs` tests/it/real_install.rs; palm offsets Guess), 6 hand poses (`flat_palm`, `wrap_cyl`, `pole_two_hand`,

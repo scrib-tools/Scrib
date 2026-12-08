@@ -89,7 +89,7 @@ until beaten. Not needed: side dodge (roll + backstep, ER; UAL side hops rejecte
 (ER swings carry through a guard), a directional hit (`HitReact` over Hit1-5), a charged clip (`.rate.charge_heavy` + Large
 follow + accents), a running attack (the section from `Max Attack` + a run-in `Warp`, C3c), a get-up (`Knockout@tail`, AN-6).
 
-**As built (AN37 data + bake, 2026-12-01).** Nine `PoseSeq` RON moves in `mw_graphs/data/animation/poses/` (builtin VFS layer
+**As built (AN37 data + bake, 2026-12-01).** Nine `PoseSeq` RON moves in `bevyrrowind/base/animation/poses/` (builtin VFS layer
 `animation/poses/<name>.pose.ron`, a mod replaces one): `backstep` (0.5 s, 1.4 m back), `parry_1h`, `riposte_1h` (0.8 m lunge),
 `kick`, `guard_1h`, `guard_2h` (from `Idle2c`), `guard_shield` (`Shield` at 0.333), `parried`, `jump_attack_1h` (1.6 m, 0.45 m
 up); bases are Morrowind clips (`Idle1h`, `WeaponOneHand@<swing>.strike` first and last frame). Graph clip `pose:<name>` →

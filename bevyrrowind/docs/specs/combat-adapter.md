@@ -13,7 +13,7 @@ allies, sneak, props); numbers `Guess` until their slices; sheet windows wait fo
   Morrowind clips, record stats to `Fighter` numbers; data `data/movesets/*.ron`. C1b.
 - **Bevy glue in existing crates**: the player in `mw_player_bevy`, NPC combatants and ragdoll routing in `mw_walkers_bevy`
   (it owns NPC walkers and their physics reactions), the test level in `mw_exterior_bevy` (`level/`), clip slots in
-  `mw_graphs/data/animation/sources.ron`, bindings in `mw_controls_bevy`.
+  `bevyrrowind/base/animation/sources.ron`, bindings in `mw_controls_bevy`.
 - **`mw_rules`** (C5, not before): the classic `CombatRules`, ported from OpenMW (cite file + commit), behind the same seam.
 
 ## Weapon classes as data (C3d)
@@ -98,7 +98,7 @@ refresh (equip, attribute change) for the rules wrapper. Keys `mw.combat.poise.*
   `mw_player_bevy::poise` (`PoiseOutfit` from the avatar's `NPC_` worn outfit; pool + `spec()` in the vitals refresh
   from the sheet's modified Strength/Endurance; `follow_tuning` copies `tuning()` into the movesets). BG-126: the
   framework values are `combat.poise.*` themselves, set by the builtin mod's `sf.tunable` records
-  (`mw_mods/data/records/tunables.ron`: per_mv 20, regen_delay_s 1, regen_per_s 0.1, broken_s 1.5); the combat plugin
+  (`bevyrrowind/base/records/tunables.ron`: per_mv 20, regen_delay_s 1, regen_per_s 0.1, broken_s 1.5); the combat plugin
   registers and reads them (`mw_player_bevy::combat::read_tunables`), no `mw.` copy. Not yet: weapon weight / direction / blunt / charge multipliers on hit poise (C13 rules wrapper), creatures,
   cast armour, the player's own equipment (a player avatar that is no `NPC_` record is bare).
 - As built 2026-12-01 (CB-10 scene): `mw_player_bevy::poise::PoiseOverride` (test scenes only): `on` false gives no

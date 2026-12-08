@@ -14,7 +14,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   (`:712`). Cameras with `SkyCamera` get Bevy `AtmosphereSettings` and `AtmosphereEnvironmentMapLight` (`:602`); removed
   indoors. `place_atmosphere` keeps the planet under sea level after floating-origin shifts (`:588`).
 - **Calendar (C3).** The date is a view of the clock's instant through `sf_calendar::CalendarView` (a resource; the
-  content's `sf.calendar` `main` record, Morrowind's in `mw_mods/data/records/calendar.ron`, inserted in
+  content's `sf.calendar` `main` record, Morrowind's in `bevyrrowind/base/records/calendar.ron`, inserted in
   `mw_exterior_bevy` `exterior.rs:490`). `sync_calendar` (`sf_sky_bevy`) gives the sky its day and year length;
   `mw_rpg_bevy` `services::sync_clock` writes the `MWScript` date globals from it. Spec: clock.md "Calendar (C3)".
 - **Medium and weather scales.** `build_medium` (`:399`) bakes the density and phase LUTs (256^2,
@@ -92,7 +92,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `CloudWeatherMap` (`:291`, `sf_atmos_bevy/src/weather_map.rs`). Surface weather (wet, puddles, snow, ash) steps in
   `surface.rs` and shades through the vendored SW patch.
   Presets: Morrowind's ten from the ini plus extras copied from a base and patched by data (Windy = Cloudy + a dry gale;
-  `mw_weather::EXTRA_PRESETS`, `mw_mods/data/weather/extra-presets.ron`); `--weather`, the C key and BRP `set weather` take
+  `mw_weather::EXTRA_PRESETS`, `bevyrrowind/base/weather/extra-presets.ron`); `--weather`, the C key and BRP `set weather` take
   any preset name or record id (`mw_environment_bevy::weather::parse_weather`).
   Shelter (`sf_surface_bevy` shelter.rs, exposure.rs) and precip occlusion (`sf_precip_bevy` occlusion.rs) are top-down caster maps
   around a world-texel-snapped centre; every caster draws its level at a fixed LOD distance (vendored `bevy_render`

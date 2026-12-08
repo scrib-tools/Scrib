@@ -7,7 +7,7 @@
 //! - [`CONCERN_FEED_KIND`] (`sf.ai.concern_feed`): keyed by a world-change kind's name (`change.snuffed`): the
 //!   concern it raises with its severity and ttl, or the concern kind it resolves on the same object, and two
 //!   gates (`owned_only`, `witnessed_only`; [`ConcernFeedDef`]).
-//! - **Defaults** ([`DEFAULT_CONCERNS`], `sf_ai/data/concerns.ron`): the framework's neutral rows, a record file a
+//! - **Defaults** ([`DEFAULT_CONCERNS`], `superfargoth/base/framework/records/sf_ai_concerns.ron`): the framework's neutral rows, a record file a
 //!   host applies below its mods ([`apply_default_concerns`]; the game's builtin mod lists it), so a mod patches
 //!   or replaces any row by id.
 //! - **Table** ([`ConcernFeeds::from_db`]): concern kinds get [`ConcernKindId`]s in name order, once, at load
@@ -29,9 +29,7 @@ pub const CONCERN_KIND_KIND: &str = "sf.ai.concern_kind";
 /// `sf_records` kind of the world-change → concern rows.
 pub const CONCERN_FEED_KIND: &str = "sf.ai.concern_feed";
 /// The framework's default rows (module docs), a record file.
-pub const DEFAULT_CONCERNS: &str = include_str!("../data/concerns.ron");
-/// Where a host mounts [`DEFAULT_CONCERNS`] among its record files (its own path, any mod may shadow it).
-pub const DEFAULT_CONCERNS_PATH: &str = "records/sf_ai_concerns.ron";
+pub const DEFAULT_CONCERNS: &str = "framework/records/sf_ai_concerns.ron";
 
 /// An `sf.ai.concern_kind` record.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,7 +95,7 @@ pub fn register_concern_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
 /// # Errors
 /// The file does not parse (a shipped-file bug: tests parse it).
 pub fn apply_default_concerns(db: &mut RecordDb, source: SourceId) -> Result<FileOutcome, FileError> {
-    apply_record_file(db, source, DEFAULT_CONCERNS, RecordFormat::Ron)
+    apply_record_file(db, source, &sf_base::FRAMEWORK.text(DEFAULT_CONCERNS), RecordFormat::Ron)
 }
 
 /// A raise of one feed.

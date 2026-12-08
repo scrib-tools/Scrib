@@ -10,8 +10,8 @@ use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 
 use super::*;
 
-/// The builtin mod's interaction records (`mw_mods` `BASE_RECORDS`).
-const BASE: &str = include_str!("../../mw_mods/data/records/interaction.ron");
+/// The builtin mod's interaction records (`bevyrrowind/base/records/`).
+static BASE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
 
 /// A mod's throne with its own clip family, and a seat slot naming none.
 const THRONE_MOD: &str = r#"[
@@ -25,7 +25,7 @@ const THRONE_MOD: &str = r#"[
 fn db(mods: &[&str]) -> RecordDb {
     let mut db = RecordDb::new();
     register_kinds(&mut db).expect("kinds");
-    for (i, text) in std::iter::once(&BASE).chain(mods).enumerate() {
+    for (i, text) in std::iter::once(BASE.as_str()).chain(mods.iter().copied()).enumerate() {
         let src = db.add_source(if i == 0 { "mw" } else { "my_mod" }, &[]);
         let outcome = apply_record_file(&mut db, src, text, RecordFormat::Ron).expect("parses");
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);

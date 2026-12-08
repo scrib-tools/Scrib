@@ -8,6 +8,8 @@ license.workspace = true
 
 # Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
 [dependencies]
+# The shipped concern and drive rows (`superfargoth/base/`).
+sf_base.workspace = true
 glam = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
