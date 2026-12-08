@@ -17,7 +17,7 @@ pub use props::{Bound, Props, Thing};
 pub use sf_rpg::rules::{FactKey, FactValue};
 pub use record::{
     Activity, Alt, Base, BaseAt, BaseData, Do, Effect, EffectData, Entry, Find, LifeTable, Mark, MarkData, Move, MoveEntryData,
-    Part, PartData, Parts, PartsData, Role, RoleKind, SLOT_CLIPS, Settle, SettleAlt, SettleData, TARGET, slot_clip,
+    Part, PartData, Parts, PartsData, Role, RoleKind, SLOT_CLIPS, Settle, SettleAlt, SettleData, SpotData, StandSpot, TARGET, slot_clip,
 };
 pub use run::{
     Cause, Fired, Job, JobEvent, JobId, Leave, Need, Out, Report, Runner, Seen, WantBase, WantRider, Wanted, Why,

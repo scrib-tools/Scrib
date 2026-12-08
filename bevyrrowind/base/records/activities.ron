@@ -19,9 +19,13 @@
     goal: ["prop.drink.sips <= 0"],
     moves: [(use: "drink", role: "drink", weight: 2.0), (rest: (1.0, 3.0))],
   )),
-  // Standing at the table: walk to the tankard in front of a seat, take it, drink until it is empty, put it back. No
-  // base: the body stays on its own feet; the seat is only where the table is (never claimed).
+  // Standing at the table: walk to where the tankard in front of a seat is reached from, take it, drink until it is empty,
+  // put it back. The base is the body's own feet before the tankard; the seat is only where the table is (never claimed).
+  // `spot`: before the thing of a role, `off_m` from it on the side the body comes from (left out: where its pick-up
+  // reaches it from); no `spot`: where the body is.
   define(kind: "sf.interact.activity", id: "tavern.drink_standing", value: (
+    bases: ["stand"],
+    spot: (before: "drink"),
     roles: {
       "place": slot(all: ["seat"]),
       "drink": prop(any: ["tankard", "cup"], near: "place", within_m: 1.5),

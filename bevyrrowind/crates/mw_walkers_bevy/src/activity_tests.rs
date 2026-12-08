@@ -1295,3 +1295,6 @@ fn an_unknown_custom_directive_is_not_ours() {
     }
     assert!(activity(&app, npc).is_none() && on_stack(&app, NPC, id), "another host's");
 }
+
+#[path = "activity_base_tests.rs"]
+mod bases;

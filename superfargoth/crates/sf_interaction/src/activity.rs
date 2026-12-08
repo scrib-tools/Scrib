@@ -25,6 +25,8 @@ pub struct ActivityData {
     pub roles: BTreeMap<String, RoleData>,
     /// The bases (pose families, or their kinds) it rides on; empty: any, or none.
     pub bases: Vec<String>,
+    /// Where the body stands while a base `at: spot` has it; left out: where it is.
+    pub spot: Option<crate::life::SpotData>,
     /// Role -> quantity -> the value a thing bound to it starts with when it has none.
     pub start: BTreeMap<String, BTreeMap<String, f32>>,
     /// Done when these criteria hold (all of them); empty: until the brain withdraws it.
@@ -39,9 +41,14 @@ pub struct ActivityData {
 pub enum RoleData {
     /// A slot with all these tags.
     Slot { all: Vec<String> },
-    /// A resting thing of the world of one of these classes, within `within_m` of the thing of role `near` (the host's
-    /// search hint).
-    Prop { any: Vec<String>, near: String, within_m: f32 },
+    /// A resting thing of the world of one of these classes, within `within_m` of the thing of role `near` (left
+    /// out: of the actor); the host's search hint.
+    Prop {
+        any: Vec<String>,
+        #[serde(default)]
+        near: String,
+        within_m: f32,
+    },
     /// A thing of one of these classes the actor carries.
     Own { any: Vec<String> },
 }

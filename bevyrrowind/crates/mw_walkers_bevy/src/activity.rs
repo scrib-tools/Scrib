@@ -11,13 +11,21 @@
 //!   activity's or errand's. Near is from home to home, and the prop lies within `find_m` of the actor. A role nobody
 //!   fills: the actor goes on with its routine and looks again every `interact.activity.find_every_s`
 //!   ([`ActivitySearch`]); after `interact.activity.find_wait_s` it does not start, and its directive is cancelled. An
-//!   `own` role (a thing the actor carries) is not hosted yet: such an activity does not start.
+//!   `own` role (a thing the actor carries) is not hosted yet: such an activity does not start. A prop near no slot is
+//!   looked for around the actor, or near another prop.
+//! - **The base.** The slot's, when the activity rides on it; else the first of its `bases` that stands at a spot (so a slot
+//!   role may only say where the table is).
 //! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, it holds the pose
 //!   and waits, at most `interact.activity.step_timeout_s`; then it does not start either.
 //! - **Claims.** The slot is claimed the moment it is chosen (the slot use then adopts that claim); props are reserved
 //!   among activities only (the component).
 //! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`crate::slot_use`], told the one slot and
-//!   when to leave it, [`ActivitySlot`]); a base with no slot holds where the body stands. [`Job::Take`]: the walk to
+//!   when to leave it, [`ActivitySlot`]). Of a base at a spot (no slot, nothing claimed): the walk to the activity's `spot` and the turn
+//!   ([`Host::spot`]: before a thing, from where its pick-up reaches it or so many metres off it on the side the body comes
+//!   from; none: where the body is), then the body stands there on its own feet. Its hand uses are the standing ones, with
+//!   the standing clips, as long as their stand pose is within a step of the spot (`interact.use.stand_max_m`, the most a
+//!   use aligns a body); a thing further off is reached from where it stands, as in a slot. A base on the move is not
+//!   hosted yet: it holds where the body is. [`Job::Take`]: the walk to
 //!   the pick-up's stand pose (`npc_hold::stand_feet`), the turn, then [`HoldProp`]. [`Job::Return`]: the class's
 //!   put-down where the prop belongs, else where it was taken ([`TakenFrom`]). [`Job::Play`]: [`UseHeld`] of the move;
 //!   its marks fire on the record's timing from the moment the use runs, those left at its end. [`Job::Drop`]: the
@@ -55,7 +63,7 @@ use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::life::{
-    Activity, Bound, FactValue, Find, Job, JobEvent, JobId, Leave, LifeTable, Need, Props, Report, RoleKind, Runner, Seen, Thing,
+    Activity, BaseAt, Bound, FactValue, Find, Job, JobEvent, JobId, Leave, LifeTable, Need, Props, Report, RoleKind, Runner, Seen, StandSpot, Thing,
     WantBase, WantRider, Wanted,
 };
 use sf_interaction_bevy::sf_interaction::npc::{PickQuery, pick_slot};
@@ -215,6 +223,8 @@ pub struct WalkerActivity {
     base: Option<WantBase>,
     /// The slot it has the body in, or on its way in or out.
     slot: Option<ActivitySlot>,
+    /// Where a base at a spot has the body stand (its feet).
+    spot: Option<Vec3>,
     jobs: Vec<Running>,
     events: Vec<(JobId, JobEvent)>,
     /// Why it ends, once it does.
@@ -279,7 +289,7 @@ struct Work {
 struct Stand {
     target: Vec3,
     feet: Vec3,
-    /// `None`: the target itself, from as far as a hand use is asked.
+    /// `None`: the target itself, from as far as a hand use is asked (or, for a spot, as the body faces).
     yaw: Option<f32>,
     /// So near that the link aligns the body: no steps.
     near: bool,
@@ -365,10 +375,10 @@ impl WalkerActivity {
 
     /// `job` in the record's words.
     fn label(&self, job: &Job) -> String {
-        let slot = |s: &Option<Bound>| s.as_ref().map_or_else(|| "base".to_owned(), |b| self.role_name(b).to_owned());
+        let place = |base: &RecordId, s: &Option<Bound>| s.as_ref().map_or_else(|| base.as_str().to_owned(), |b| self.role_name(b).to_owned());
         match job {
-            Job::Enter { slot: s, .. } => format!("enter {}", slot(s)),
-            Job::Leave { slot: s, .. } => format!("leave {}", slot(s)),
+            Job::Enter { base, slot, .. } => format!("enter {}", place(base, slot)),
+            Job::Leave { base, slot, .. } => format!("leave {}", place(base, slot)),
             Job::Take { thing, .. } => format!("take {}", self.role_name(thing)),
             Job::Return { thing, .. } => format!("put back {}", self.role_name(thing)),
             Job::Play { use_id, thing, .. } => {
@@ -437,7 +447,7 @@ fn fill(
             let mut got: Vec<(usize, Entity)> = Vec::new();
             for (j, role) in activity.roles.iter().enumerate() {
                 let Find::Near { role: near, within_m } = role.find else { continue };
-                if near != i || role.kind != RoleKind::Prop {
+                if near != Some(i) || role.kind != RoleKind::Prop {
                     continue;
                 }
                 let best = props
@@ -469,7 +479,27 @@ fn fill(
             filled[j] = Some(Filled::Prop(e));
         }
     }
-    filled.into_iter().collect::<Option<Vec<_>>>().ok_or_else(|| "a role is near no slot".to_owned())
+    // The props near no slot: around the actor, or near a prop already found.
+    while let Some((j, at, within_m)) = activity.roles.iter().enumerate().find_map(|(j, role)| {
+        let Find::Near { role: near, within_m } = role.find else { return None };
+        let at = match near.map(|r| filled[r]) {
+            None => feet,
+            Some(Some(Filled::Prop(e))) => props.iter().find(|p| p.entity == e)?.home,
+            Some(_) => return None,
+        };
+        filled[j].is_none().then_some((j, at, within_m))
+    }) {
+        let role = &activity.roles[j];
+        let off = |p: &Loose| if at == feet { p.at.distance(at) } else { p.home.distance(at) };
+        let best = props
+            .iter()
+            .filter(|p| role.classes.contains(&p.class) && off(p) <= within_m && p.at.distance(feet) <= find_m)
+            .filter(|p| !filled.contains(&Some(Filled::Prop(p.entity))))
+            .min_by(|a, b| off(a).total_cmp(&off(b)));
+        let Some(best) = best else { return Err(format!("no free thing for {:?} within {within_m} m", role.name)) };
+        filled[j] = Some(Filled::Prop(best.entity));
+    }
+    filled.into_iter().collect::<Option<Vec<_>>>().ok_or_else(|| "a role is near nothing that was found".to_owned())
 }
 
 /// What the host writes.
@@ -609,7 +639,12 @@ impl Host<'_, '_, '_, '_> {
     fn step(&mut self, commands: &mut Commands, w: &mut WalkerActivity, job: &Job, work: &mut Work) -> Step {
         let seated = !self.body.out_of_slots() || w.in_slot();
         match job {
-            Job::Enter { slot: None, .. } | Job::Leave { slot: None, .. } => one(JobEvent::Done),
+            Job::Enter { base, slot: None, .. } if w.lib.bases.get(base).is_some_and(|b| b.at == BaseAt::Spot) => self.stand_at(w, work),
+            Job::Enter { slot: None, .. } => one(JobEvent::Done),
+            Job::Leave { slot: None, .. } => {
+                w.spot = None;
+                one(JobEvent::Done)
+            }
             Job::Enter { slot: Some(b), .. } => match w.role_of(b).and_then(|r| w.slot_of(r)) {
                 Some(slot) => self.enter(w, work, slot),
                 None => failed("no slot fills the role"),
@@ -627,12 +662,74 @@ impl Host<'_, '_, '_, '_> {
             Job::Play { use_id, thing, .. } => self.play(commands, (w, job), work, (use_id, thing), seated),
             Job::Drop { .. } => self.empty_hands(commands, work, false),
             Job::Abort { .. } => {
+                w.spot = None;
                 if let Some(s) = w.slot.as_mut() {
                     s.stop = Some(SlotStop::Preempted);
                 }
                 self.empty_hands(commands, work, true)
             }
         }
+    }
+
+    /// Into a base at a spot: the walk there, the turn, then the body stands on its own feet (module docs, "Jobs").
+    fn stand_at(&mut self, w: &mut WalkerActivity, work: &mut Work) -> Step {
+        let stand = match (work.stand, w.activity.spot) {
+            (Some(s), _) => s,
+            (None, None) => {
+                let feet = self.body.feet();
+                Stand { target: feet, feet, yaw: None, near: true }
+            }
+            (None, Some(spot)) => match self.spot(w, spot) {
+                Ok(s) => s,
+                Err(why) => return failed(why),
+            },
+        };
+        work.stand = Some(stand);
+        if let Some(e) = self.go(work, &stand) {
+            return e;
+        }
+        let off = (stand.feet - self.body.feet()).with_y(0.0).length();
+        info!("activity: {} stands at its spot {:.2} ({off:.2} m off)", self.body.entity, stand.feet);
+        w.spot = Some(stand.feet);
+        one(JobEvent::Done)
+    }
+
+    /// Where the activity's spot is for this body, and its facing. `Err`: why there is none.
+    fn spot(&mut self, w: &WalkerActivity, spot: StandSpot) -> Result<Stand, String> {
+        let name = w.activity.roles.get(spot.before).map_or("?", |r| r.name.as_str());
+        let prop = w.prop(spot.before);
+        let pose = prop.and_then(|p| self.world.prop_pose(p));
+        let target = match w.slot_of(spot.before) {
+            Some(s) => self.world.index.as_deref().and_then(|i| i.0.get(s)).map(|s| s.world.translation),
+            None => pose.map(|(_, at)| at.pos.to_f64().as_vec3()),
+        };
+        let target = target.ok_or_else(|| format!("{name:?} is gone"))?;
+        let Some(off_m) = spot.off_m else {
+            let at = prop.zip(pose).and_then(|(prop, (body, at))| {
+                self.world.stand(self.body.entity, self.body.mover, self.body.held, prop, body, &at, PICK_UP_USE, false)
+            });
+            let (feet, yaw) = at.ok_or_else(|| format!("no place to stand reaches {name:?}"))?;
+            return Ok(Stand { target, feet, yaw: Some(yaw), near: false });
+        };
+        let nav = self.nav.as_deref().ok_or("this body has no way to walk")?;
+        let from = (self.body.feet() - target).with_y(0.0).normalize_or(Vec3::Z);
+        // The side it comes from first, then further round, alternating.
+        (0..AROUND)
+            .find_map(|k| {
+                #[expect(clippy::cast_precision_loss, reason = "a small count")]
+                let turn = k.div_ceil(2) as f32 * std::f32::consts::TAU / AROUND as f32 * if k % 2 == 0 { 1.0 } else { -1.0 };
+                let want = (target + bevy_math::Quat::from_rotation_y(turn) * from * off_m).with_y(self.body.feet().y);
+                let feet = self.world.floor(nav, self.body.space, want)?;
+                let ahead = target - feet;
+                let stand = Stand { target, feet, yaw: Some(ahead.x.atan2(ahead.z)), near: false };
+                ((feet - want).with_y(0.0).length() <= self.rules.exec.arrive_dist_m).then_some(stand)
+            })
+            .ok_or_else(|| format!("no floor {off_m} m from {name:?}"))
+    }
+
+    /// Whether `feet` is further from the spot that has the body than a use aligns it (module docs, "Jobs").
+    fn off_spot(&self, w: &WalkerActivity, feet: Vec3) -> bool {
+        w.spot.is_some_and(|at| (feet - at).with_y(0.0).length() > self.rules.params.use_stand_max_m)
     }
 
     fn enter(&mut self, w: &mut WalkerActivity, work: &mut Work, slot: SlotRef) -> Step {
@@ -686,21 +783,7 @@ impl Host<'_, '_, '_, '_> {
         let target = at.pos.to_f64().as_vec3();
         let class = self.world.class(prop);
         if seated {
-            // In its base: the same reach, without leaving it (module docs, "Stand-ins").
-            let Some(class) = class else { return failed("the prop has no class") };
-            if let Some(why) = self.out_of_reach(w, target, &class, PICK_UP_USE) {
-                return failed(why);
-            }
-            if self.clip_here(&class, PICK_UP_USE, true).is_none() && !self.stand_in(commands, (&*w, job), work, &class, PICK_UP_USE, Reach::Take) {
-                return failed(not_playable(PICK_UP_USE, true));
-            }
-            commands.entity(self.body.entity).insert(InPlace);
-            work.stand_in = true;
-            info!("activity: {} reaches for {prop} from its base", self.body.entity);
-            self.asks.hold.write(HoldProp { holder: self.body.entity, prop });
-            w.sent = Some(self.rules.frames);
-            work.asked = true;
-            return one(JobEvent::Progressed);
+            return self.take_in_place(commands, (w, job), work, (prop, class), target);
         }
         let known = work.stand.filter(|s| s.target.distance(target) <= self.rules.params.use_stand_within_m);
         let stand = if let Some(s) = known {
@@ -711,6 +794,10 @@ impl Host<'_, '_, '_, '_> {
             *work = Work { stand: Some(s), walk: work.walk, ..Work::default() };
             s
         };
+        if self.off_spot(w, stand.feet) {
+            self.stand_still(work);
+            return self.take_in_place(commands, (w, job), work, (prop, class), target);
+        }
         if let Some(e) = self.go(work, &stand) {
             return e;
         }
@@ -720,6 +807,24 @@ impl Host<'_, '_, '_, '_> {
             self.stand_in(commands, (&*w, job), work, &class, PICK_UP_USE, Reach::Take);
         }
         info!("activity: {} stands {off:.2} m from the pick-up's place and reaches for {prop}", self.body.entity);
+        self.asks.hold.write(HoldProp { holder: self.body.entity, prop });
+        w.sent = Some(self.rules.frames);
+        work.asked = true;
+        one(JobEvent::Progressed)
+    }
+
+    /// A take from the base: the same reach, without leaving it (module docs, "Stand-ins").
+    fn take_in_place(&mut self, commands: &mut Commands, (w, job): (&mut WalkerActivity, &Job), work: &mut Work, (prop, class): (Entity, Option<RecordId>), target: Vec3) -> Step {
+        let Some(class) = class else { return failed("the prop has no class") };
+        if let Some(why) = self.out_of_reach(w, target, &class, PICK_UP_USE) {
+            return failed(why);
+        }
+        if self.clip_here(&class, PICK_UP_USE, true).is_none() && !self.stand_in(commands, (&*w, job), work, &class, PICK_UP_USE, Reach::Take) {
+            return failed(not_playable(PICK_UP_USE, true));
+        }
+        commands.entity(self.body.entity).insert(InPlace);
+        work.stand_in = true;
+        info!("activity: {} reaches for {prop} from its base", self.body.entity);
         self.asks.hold.write(HoldProp { holder: self.body.entity, prop });
         w.sent = Some(self.rules.frames);
         work.asked = true;
@@ -756,6 +861,10 @@ impl Host<'_, '_, '_, '_> {
             let near = (feet - self.body.feet()).with_y(0.0).length() <= self.rules.params.use_stand_max_m;
             *work.stand.insert(Stand { target, feet, yaw: at.map(|s| s.1), near })
         };
+        if self.off_spot(w, stand.feet) {
+            self.stand_still(work);
+            return self.put_back_in_place(commands, (w, job), work, prop, body);
+        }
         match self.go(work, &stand) {
             Some(Step::Events(e)) if home.is_some() && matches!(e.as_slice(), [JobEvent::Failed(_)]) => {
                 let JobEvent::Failed(why) = &e[0] else { unreachable!() };
@@ -959,6 +1068,10 @@ fn progress(work: &mut Work, off: f32, least: f32) -> Step {
     }
 }
 
+/// How many sides of a thing are tried for a spot before it ([`Host::spot`]).
+// tunables: const (sampling of a circle, every 30 degrees)
+const AROUND: u32 = 12;
+
 /// What a running activity has of the body: the pose and the hands, for its length.
 const RUNNING: BodyAsk = displace(Channels::POSE.and(Channels::HANDS), Channels::HANDS);
 
@@ -1104,7 +1217,7 @@ pub(crate) fn drive_activities(
                             && base.is_none()
                             && !activity.bases.is_empty()
                         {
-                            base = base_of(&lib, &shell, s, bound.clone());
+                            base = base_of(&lib, &shell, s, bound.clone()).filter(|b| activity.rides_on(Some(&b.base)));
                             // The base's slot is claimed the moment it is chosen; the slot use adopts the claim.
                             if base.is_some()
                                 && let Some(terms) = shell.terms(s)
@@ -1115,8 +1228,12 @@ pub(crate) fn drive_activities(
                         }
                         things.push(bound);
                     }
+                    if base.is_none() {
+                        let spot = activity.bases.iter().find(|b| lib.bases.get(*b).is_some_and(|b| b.at == BaseAt::Spot));
+                        base = spot.map(|b| WantBase { base: b.clone(), slot: None });
+                    }
                     if base.is_none() && !activity.bases.is_empty() {
-                        info!("activity: {entity} {name}: no base record for its slot's pose family (the rider will fail)");
+                        info!("activity: {entity} {name}: none of its bases is its slot's or stands at a spot (the rider will fail)");
                     }
                     info!("activity: {entity} {name} starts with {filled:?}");
                     if let Some(w) = walker.as_deref_mut() {
@@ -1134,6 +1251,7 @@ pub(crate) fn drive_activities(
                         things,
                         base,
                         slot: None,
+                        spot: None,
                         jobs: Vec::new(),
                         events: Vec::new(),
                         end: None,

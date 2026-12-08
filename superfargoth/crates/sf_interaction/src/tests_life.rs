@@ -6,6 +6,7 @@ use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_rpg::rules::FactValue;
 
 use crate::data::{DataIssue, Vocabulary, register_kinds};
+use crate::life::{Find, StandSpot};
 use crate::life::{
     Bound, Cause, Effect, Fired, Job, JobEvent, JobId, Leave, LifeTable, Need, Out, Props, Report, Runner, Seen, Thing,
     WantBase, WantRider, Wanted, Why,
@@ -538,4 +539,46 @@ fn a_base_settles_in_and_out_by_uses_of_its_object() {
             settle_out: [(use: "unhunker")])))]"#,
     );
     assert!(!table.bases.contains_key(&RecordId::new("roost")) && issues.iter().any(|i| i.field == "base.settle_out"), "{issues:?}");
+}
+
+/// A base on the body's own feet needs no parts; an activity says where it stands; a base in a slot still needs a loop.
+#[test]
+fn a_spot_is_before_a_role_and_its_base_needs_no_parts() {
+    let activity = |id: &str, bases: &str, spot: &str| {
+        format!(
+            r#"define(kind: "sf.interact.activity", id: "{id}", value: (bases: ["{bases}"], spot: ({spot}),
+                roles: {{ "frame": prop(any: ["loom"], within_m: 3.0), "nook": slot(all: ["nook"]), "cup": own(any: ["gourd"]) }},
+                moves: [(rest: (1.0, 2.0))])),"#
+        )
+    };
+    let base = |id: &str, at: &str| format!(r#"define(kind: "sf.interact.clip_family", id: "{id}", value: (base: (at: {at}))),"#);
+    let texts = [
+        base("loiter", "spot"),
+        base("dais", "slot"),
+        activity("ok", "loiter", r#"before: "frame", off_m: 0.6"#),
+        activity("ok_reach", "loiter", r#"before: "frame""#),
+        activity("no_role", "loiter", r#"before: "nobody", off_m: 0.6"#),
+        activity("own", "loiter", r#"before: "cup", off_m: 0.6"#),
+        activity("slot_reach", "loiter", r#"before: "nook""#),
+        activity("no_distance", "loiter", r#"before: "frame", off_m: 0.0"#),
+        activity("sits", "perch", r#"before: "frame", off_m: 0.6"#),
+    ];
+    let (table, issues, errors) = compile(&format!("[{RECORDS}{}]", texts.concat()));
+    assert!(errors.is_empty(), "{errors:?}");
+    let ok = &table.activities[&RecordId::new("ok")];
+    let frame = ok.roles.iter().position(|r| r.name == "frame").unwrap();
+    assert_eq!(ok.spot, Some(StandSpot { before: frame, off_m: Some(0.6) }));
+    assert_eq!(ok.roles[frame].find, Find::Near { role: None, within_m: 3.0 }, "near the actor");
+    assert_eq!(table.activities[&RecordId::new("ok_reach")].spot, Some(StandSpot { before: frame, off_m: None }));
+    let bad: Vec<(&str, &str)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str())).collect();
+    let want = [("dais", "base.parts.loop"), ("no_role", "spot.before"), ("own", "spot.before"), ("slot_reach", "spot.off_m"), ("no_distance", "spot.off_m"), ("sits", "spot")];
+    assert_eq!(bad, want, "{issues:?}");
+
+    // The runner brings the body to it and the rider runs over it, as over any base.
+    let (mut sim, mut runner, mut props) = (Sim::default(), Runner::new(1, 10.0), Props::default());
+    let bound = [("frame", own(LOOM, "loom")), ("nook", own(9, "nook")), ("cup", own(GOURD, "gourd"))];
+    let w = wanted(Some(("loiter", None)), vec![rider("ok", Need::Must, &bound)]);
+    let out = (0..8).map(|_| sim.tick(&mut runner, &table, &w, &mut props, None)).last().unwrap();
+    assert_eq!(out.base, Some(Report::Running));
+    assert!(matches!(sim.log.as_slice(), [Job::Enter { hold, .. }] if hold.is_empty()), "{:?}", sim.log);
 }

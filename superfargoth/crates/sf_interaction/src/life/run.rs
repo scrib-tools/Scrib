@@ -87,7 +87,7 @@ pub enum Leave {
 pub struct WantBase {
     /// A base record (an `sf.interact.clip_family` with a `base`).
     pub base: RecordId,
-    /// The slot, for a base `at: slot`.
+    /// The slot, for a base `at: slot` (where a base `at: spot` stands is the activity's `spot`, the host's to find).
     pub slot: Option<Bound>,
 }
 
@@ -805,7 +805,7 @@ fn start(lib: &LifeTable, w: &WantRider, base: Option<&RecordId>, holds: Channel
         act,
     };
     let Some(act) = lib.activities.get(&w.activity).cloned() else {
-        let none = Activity { id: w.activity.clone(), bases: Vec::new(), roles: Vec::new(), goal: None, entries: Vec::new() };
+        let none = Activity { id: w.activity.clone(), bases: Vec::new(), spot: None, roles: Vec::new(), goal: None, entries: Vec::new() };
         return over(Arc::new(none), Why::Unknown);
     };
     if !act.rides_on(base) {

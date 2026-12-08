@@ -394,6 +394,10 @@ impl Vocabulary {
             self.add_verb(id.as_str(), data.clone());
         }
         for (id, data) in db.iter::<ClipFamilyData>() {
+            if data.base.as_ref().is_some_and(|b| b.at != crate::life::BaseAt::Slot) {
+                // A base on the body's own feet is no slot's family.
+                continue;
+            }
             self.families.insert(clip_kind(id.as_str()).to_owned());
             if id.as_str().contains('.') {
                 self.clip_families.insert(id.as_str().to_owned());

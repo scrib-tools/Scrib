@@ -53,6 +53,9 @@
     settle: (enter: false, hold: true, exit: false, leave: true),
     base: (at: slot, parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")])),
   )),
+  // On its own feet, with no furniture: where an activity's `spot` says (before a thing, facing it), or where the body is.
+  // No parts: the body's own standing is the loop.
+  define(kind: "sf.interact.clip_family", id: "stand", value: (base: (at: spot))),
   define(kind: "sf.interact.def", id: "mw/lean_wall", value: (slots: { "lean_0": Some((kind: Pose(family: "lean"),
     verb: "lean", clips: "lean.wall", entrances: [(side: Front, approach: (0.0, 0.0, 0.3))])) })),
 ]

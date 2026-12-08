@@ -47,11 +47,12 @@ pub struct PartData {
     pub weight: f32,
 }
 
-/// The parts of a base or a move: only the loop is required; a missing part is a blend.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// The parts of a base or a move: only the loop is required (a base on the body's own feet needs none,
+/// [`BaseData::parts`]); a missing part is a blend.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartsData {
-    #[serde(rename = "loop")]
+    #[serde(rename = "loop", default)]
     pub loop_: Vec<PartData>,
     #[serde(default)]
     pub enter: Vec<PartData>,
@@ -71,7 +72,7 @@ pub struct PartsData {
 pub enum BaseAt {
     /// In a slot the brain binds (a seat, a bed, a counter).
     Slot,
-    /// Standing at a spot.
+    /// Standing at a spot: no slot, the body on its own feet at the activity's [`SpotData`] (none: where it is).
     Spot,
     /// On the move (a walk, a carry, a round): the host's locomotion drives the pose.
     Moving,
@@ -95,7 +96,9 @@ pub struct BaseData {
     pub hips_on_top: bool,
     /// Which clip each part plays. In a slot base a clip text may name the slot's own clip family with
     /// [`SLOT_CLIPS`] (`"{slot}"`); a clip family resolves to its set at the slot's band and side (the clip naming
-    /// contract), any other text is one clip.
+    /// contract), any other text is one clip. A base at a spot or on the move may leave them out: the body's own
+    /// standing and walking is the loop.
+    #[serde(default)]
     pub parts: PartsData,
     /// How the body settles in once it is in the slot (a chair drawn up to the table with its sitter in it), and how it
     /// unsettles before the exit (the chair pushed back out as far): alternatives, each a use of the slot's own object.
@@ -117,6 +120,18 @@ pub struct SettleData {
     pub when: Vec<String>,
     #[serde(default = "one")]
     pub weight: f32,
+}
+
+/// `spot` of an `sf.interact.activity` record: where a base `at: spot` has the body stand, and which way it faces. Left
+/// out: where the body is when it starts, facing as it does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpotData {
+    /// A role: the body stands before its thing, on the side it comes from, and faces it.
+    pub before: String,
+    /// How far from the thing, m. Left out (a prop only): where its pick-up reaches it from.
+    #[serde(default)]
+    pub off_m: Option<f32>,
 }
 
 /// The word in a slot base's part that stands for the slot's own clip family ([`BaseData::parts`]).
@@ -360,8 +375,8 @@ pub enum RoleKind {
 pub enum Find {
     /// A slot with all these tags, around the actor.
     Slot { all: Vec<TagId> },
-    /// A thing at rest within `within_m` of the thing of role `role` (from home to home).
-    Near { role: usize, within_m: f32 },
+    /// A thing at rest within `within_m` of the thing of role `role` (from home to home), or of the actor (`None`).
+    Near { role: Option<usize>, within_m: f32 },
     /// In the actor's belongings.
     Own,
 }
@@ -395,12 +410,21 @@ pub struct Entry {
     pub when: Condition,
 }
 
+/// [`SpotData`], compiled: `before` indexes [`Activity::roles`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StandSpot {
+    pub before: usize,
+    pub off_m: Option<f32>,
+}
+
 /// An activity, compiled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Activity {
     pub id: RecordId,
     /// The bases (pose families or their kinds) it rides on; empty: any, or none.
     pub bases: Vec<RecordId>,
+    /// Where a base at a spot stands (`None`: where the body is).
+    pub spot: Option<StandSpot>,
     pub roles: Vec<Role>,
     /// Done when it holds; `None`: until the brain withdraws it.
     pub goal: Option<Condition>,
@@ -485,7 +509,7 @@ impl LifeTable {
         for (id, data) in db.iter::<ClipFamilyData>() {
             let Some(base) = &data.base else { continue };
             let mut p = Problems { kind: CLIP_FAMILY_KIND, list: Vec::new() };
-            let parts = table.parts(&mut p, "base.parts", &base.parts, &PropScope::None);
+            let parts = table.parts(&mut p, "base.parts", &base.parts, &PropScope::None, base.at == BaseAt::Slot);
             let holds = channels(&base.holds);
             let settle_in = table.settles(&mut p, "base.settle_in", &base.settle_in);
             let settle_out = table.settles(&mut p, "base.settle_out", &base.settle_out);
@@ -580,8 +604,8 @@ impl LifeTable {
         out
     }
 
-    fn parts(&mut self, p: &mut Problems, field: &str, d: &PartsData, scope: &PropScope) -> Parts {
-        if d.loop_.is_empty() {
+    fn parts(&mut self, p: &mut Problems, field: &str, d: &PartsData, scope: &PropScope, needs_loop: bool) -> Parts {
+        if needs_loop && d.loop_.is_empty() {
             p.bad(&format!("{field}.loop"), "a loop is required".into());
         }
         Parts {
@@ -596,7 +620,7 @@ impl LifeTable {
 
     fn move_(&mut self, p: &mut Problems, id: &RecordId, d: &UseData, undo: Option<RecordId>) -> Move {
         let parts = match &d.parts {
-            Some(parts) => self.parts(p, "parts", parts, &PropScope::Target),
+            Some(parts) => self.parts(p, "parts", parts, &PropScope::Target, true),
             None => Parts {
                 loop_: vec![Alt { clip: d.clips.clone(), when: Condition::always(), weight: 1.0 }],
                 ..Parts::default()
@@ -643,6 +667,24 @@ impl LifeTable {
         Move { id: id.clone(), channels, held: d.held, length_s: d.length_s, marks, effects, undo, parts }
     }
 
+    /// An activity's `spot` over its roles and bases.
+    fn spot(&self, p: &mut Problems, d: &SpotData, bases: &[RecordId], roles: &[Role]) -> Option<StandSpot> {
+        if !bases.iter().any(|b| self.bases.get(b).is_some_and(|b| b.at == BaseAt::Spot)) {
+            p.bad("spot", "none of its bases stands at a spot".into());
+        }
+        let before = roles.iter().position(|r| r.name == d.before);
+        match before.map(|r| roles[r].kind) {
+            Some(RoleKind::Prop) => {}
+            Some(RoleKind::Slot) if d.off_m.is_some() => {}
+            Some(RoleKind::Slot) => p.bad("spot.off_m", "before a slot it needs a distance (a slot has no pick-up)".into()),
+            Some(RoleKind::Own) | None => p.bad("spot.before", format!("{:?} is no slot or prop role", d.before)),
+        }
+        if let Some(m) = d.off_m.filter(|m| !(m.is_finite() && *m > 0.0)) {
+            p.bad("spot.off_m", format!("{m} is no distance"));
+        }
+        Some(StandSpot { before: before?, off_m: d.off_m })
+    }
+
     fn activity(&mut self, p: &mut Problems, id: &RecordId, d: &ActivityData) -> Activity {
         let mut roles: Vec<Role> = d
             .roles
@@ -652,10 +694,10 @@ impl LifeTable {
                 let (kind, classes, find) = match r {
                     RoleData::Slot { all } => (RoleKind::Slot, Vec::new(), Find::Slot { all: all.iter().map(|t| TagId::of(t)).collect() }),
                     RoleData::Prop { any, near: n, within_m } => {
-                        if !(within_m.is_finite() && *within_m > 0.0) || near(n).is_none() {
-                            p.bad(&format!("roles.{name}"), format!("near {n:?} within {within_m} m: a role and a distance above 0"));
+                        if !(within_m.is_finite() && *within_m > 0.0) || (near(n).is_none() && !n.is_empty()) {
+                            p.bad(&format!("roles.{name}"), format!("near {n:?} within {within_m} m: a role (or none: the actor) and a distance above 0"));
                         }
-                        let find = Find::Near { role: near(n).unwrap_or(0), within_m: *within_m };
+                        let find = Find::Near { role: near(n), within_m: *within_m };
                         (RoleKind::Prop, any.iter().map(|c| RecordId::new(c)).collect(), find)
                     }
                     RoleData::Own { any } => (RoleKind::Own, any.iter().map(|c| RecordId::new(c)).collect(), Find::Own),
@@ -684,6 +726,7 @@ impl LifeTable {
                 p.bad("bases", format!("no base {:?} (a clip_family record with a base)", b.as_str()));
             }
         }
+        let spot = d.spot.as_ref().and_then(|s| self.spot(p, s, &bases, &roles));
         // Quantities each role has: started, or changed by a move on it.
         let mut declared: BTreeMap<String, BTreeSet<String>> =
             roles.iter().map(|r| (r.name.clone(), r.start.iter().map(|(q, _)| q.clone()).collect())).collect();
@@ -737,7 +780,7 @@ impl LifeTable {
             entry.when = self.condition(p, &format!("{field}.when"), when, &scope);
         }
         let goal = (!d.goal.is_empty()).then(|| self.condition(p, "goal", &d.goal, &scope));
-        Activity { id: id.clone(), bases, roles, goal, entries }
+        Activity { id: id.clone(), bases, spot, roles, goal, entries }
     }
 }
 
