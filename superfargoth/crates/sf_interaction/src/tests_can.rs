@@ -30,6 +30,12 @@ const RECORDS: &str = r#"[
     )),
     define(kind: "sf.interact.activity", id: "sip.own", value: (roles: { "cup": own(any: ["gourd"]) }, moves: [(use: "sip", role: "cup")])),
     define(kind: "sf.interact.activity", id: "idle", value: (moves: [(rest: (1.0, 2.0))])),
+    define(kind: "sf.interact.clip_family", id: "crouch", value: (base: (at: spot, parts: (loop: [(clip: "crouch.idle")])))),
+    define(kind: "sf.interact.activity", id: "gaze", value: (
+        bases: ["feet"], spot: (before: "well", off_m: 1.0), roles: { "well": landmark(is: "well", within_m: 5.0) },
+        moves: [(play: "peer.down"), (play: "peer.up"), (rest: (1.0, 2.0))],
+    )),
+    define(kind: "sf.interact.activity", id: "hide", value: (bases: ["crouch"], moves: [(rest: (1.0, 2.0))])),
 ]"#;
 
 fn id(s: &str) -> RecordId {
@@ -52,7 +58,7 @@ fn lib() -> LifeTable {
 fn table(lib: &LifeTable, stand_ins: bool) -> OfferTable {
     // The tall body has everything for the gourd; the small one nothing but its perch.
     let mut has = |body: &str, ask: ClipAsk<'_>| match body {
-        "tall" => ["perch.idle", "sip.gourd", "lift.gourd", "sip.horn"].contains(&ask.clip),
+        "tall" => ["perch.idle", "sip.gourd", "lift.gourd", "sip.horn", "peer.up", "crouch.idle"].contains(&ask.clip),
         _ => ask.clip == "perch.idle",
     };
     OfferTable::build(lib, &["tall", "small"], &["lift"], stand_ins, &mut has)
@@ -80,7 +86,7 @@ fn an_activity_is_playable_with_the_clips_of_its_moves() {
     assert!(row(&t, "small", "idle").playable, "a rest needs no clip");
     assert!(!row(&t, "small", "sip.own").playable);
     assert!(t.get("winged", &id("idle")).is_none());
-    assert_eq!(t.iter().count(), 8);
+    assert_eq!(t.iter().count(), 12);
 }
 
 #[test]
@@ -125,4 +131,23 @@ fn roles_are_filled_from_what_is_free() {
     // What one carries is not what lies there.
     assert_eq!(fill("sip.own", &here, &none), Err(0));
     assert_eq!(fill("sip.own", &none, &here), Ok(()));
+}
+
+/// Of the clips played over a base one will do; with none it needs stand-ins, as a base at a spot without its loop does. A
+/// landmark is there or not, whoever else is at it.
+#[test]
+fn one_clip_over_a_base_will_do_and_a_landmark_is_never_taken() {
+    let lib = lib();
+    let (off, on) = (table(&lib, false), table(&lib, true));
+    let gaze = row(&off, "tall", "gaze");
+    assert!(gaze.playable && !gaze.claims_slot);
+    assert_eq!(gaze.missing, BTreeSet::from([no_clip("feet", "peer.down")]));
+    assert!(!row(&off, "small", "gaze").playable && row(&on, "small", "gaze").playable);
+    assert!(row(&off, "tall", "hide").playable && !row(&off, "small", "hide").playable && row(&on, "small", "hide").playable);
+
+    let (mut here, none) = (Stock::default(), Stock::default());
+    let fill = |here: &Stock| fillable(&lib.activities[&id("gaze")], gaze, here, &none);
+    assert_eq!(fill(&here), Err(0), "no well");
+    here.landmarks.insert("well".into());
+    assert_eq!(fill(&here), Ok(()));
 }

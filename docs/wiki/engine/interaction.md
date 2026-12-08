@@ -395,7 +395,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   thing, else where it is), face it and stand there on its own feet, nothing claimed (`activity.rs` `Host::stand_at`, `Host::spot`).
   A slot whose family has a base record but no loop clip on this body is held by a stand-in on the slot's frame, for activities only
   (`slot_use.rs` `Shell::performs`); `perform.stand_ins` off: not offered. A missing enter or exit clip takes the base's `blend_s`, else
-  `ai.slots.pose_blend_s`. The clips a base at a spot names are not played yet.
+  `ai.slots.pose_blend_s`.
+- **Clips at a spot** (2026-12-08; spec "Clips at a spot"; not seen in the game). A move `(play: "<clip>")` plays a clip once over a base at
+  a spot, the base's own loop plays under it (`activity.rs` `Host::clip`, played by `standing.rs` `play_spot_clips`, the gestures' path).
+  Role `landmark(is, within_m)` finds a lit fire by its record; `spot: (away_m: (lo, hi))` goes some steps off. Apart from others:
+  `interact.activity.apart_m`. No clip: the body stands for `length_s` (`perform.stand_ins`), as it does with a torch in the hand.
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
 
 ### The performer (who has an NPC's body)

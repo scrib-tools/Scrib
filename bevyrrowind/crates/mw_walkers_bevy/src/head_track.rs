@@ -418,8 +418,8 @@ pub(crate) fn track_heads(
             let busy = uses.get(entity).ok().filter(|_| hands).zip(data.as_deref()).and_then(|((active, space), data)| {
                 use_gaze(active, space, props.get(active.prop).ok()?, data, mover)
             });
-            // A gesture whose clip moves the head (a yawn, a look at the sky) has it alone.
-            let free = gaze != Some(Part::Gesture);
+            // A clip that moves the head (a yawn, a look at the sky), a gesture's or an activity's, has it alone.
+            let free = !matches!(gaze, Some(Part::Gesture | Part::Activity));
             busy.unwrap_or_else(|| look_at(glance, player_head).filter(|_| free).map(|at| to_character_space(&mover.drawn_frame(), mover.body_scale, at)))
         } else {
             None

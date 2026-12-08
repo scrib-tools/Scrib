@@ -528,10 +528,12 @@ fn add_activities(app: &mut App) {
         .add_message::<crate::npc_hold::LetGo>()
         .add_message::<sf_interaction_bevy::InterruptUse>()
         .add_message::<crate::activity::ActivityOver>()
+        .add_observer(crate::standing::stop_on_remove)
         .add_systems(Last, crate::activity::count_frames)
         .add_systems(
             FixedUpdate,
-            crate::activity::drive_activities
+            (crate::activity::drive_activities, crate::standing::play_spot_clips)
+                .chain()
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
                 .in_set(HostSystems::Activity),

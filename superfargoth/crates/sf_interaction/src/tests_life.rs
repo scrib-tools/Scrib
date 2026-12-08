@@ -567,9 +567,9 @@ fn a_spot_is_before_a_role_and_its_base_needs_no_parts() {
     assert!(errors.is_empty(), "{errors:?}");
     let ok = &table.activities[&RecordId::new("ok")];
     let frame = ok.roles.iter().position(|r| r.name == "frame").unwrap();
-    assert_eq!(ok.spot, Some(StandSpot { before: frame, off_m: Some(0.6) }));
+    assert_eq!(ok.spot, Some(StandSpot::Before { role: frame, off_m: Some(0.6) }));
     assert_eq!(ok.roles[frame].find, Find::Near { role: None, within_m: 3.0 }, "near the actor");
-    assert_eq!(table.activities[&RecordId::new("ok_reach")].spot, Some(StandSpot { before: frame, off_m: None }));
+    assert_eq!(table.activities[&RecordId::new("ok_reach")].spot, Some(StandSpot::Before { role: frame, off_m: None }));
     let bad: Vec<(&str, &str)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str())).collect();
     let want = [("dais", "base.parts.loop"), ("no_role", "spot.before"), ("own", "spot.before"), ("slot_reach", "spot.off_m"), ("no_distance", "spot.off_m"), ("sits", "spot")];
     assert_eq!(bad, want, "{issues:?}");
@@ -581,4 +581,91 @@ fn a_spot_is_before_a_role_and_its_base_needs_no_parts() {
     let out = (0..8).map(|_| sim.tick(&mut runner, &table, &w, &mut props, None)).last().unwrap();
     assert_eq!(out.base, Some(Report::Running));
     assert!(matches!(sim.log.as_slice(), [Job::Enter { hold, .. }] if hold.is_empty()), "{:?}", sim.log);
+}
+
+/// Clips over a base at a spot, before a landmark or a few steps off: what the records say, and what is refused.
+#[test]
+fn a_play_is_made_standing_and_a_landmark_only_says_where() {
+    let activity = |id: &str, value: &str| format!(r#"define(kind: "sf.interact.activity", id: "{id}", value: ({value})),"#);
+    let well = r#"roles: {"well": landmark(is: "well", within_m: 9.0)}"#;
+    let texts = [
+        r#"define(kind: "sf.interact.clip_family", id: "loiter", value: (base: (at: spot))),"#.to_owned(),
+        activity("peer", &format!(r#"bases: ["loiter"], spot: (before: "well", off_m: 1.0), {well}, moves: [(play: "t.peer", length_s: 4.0), (play: "t.hum", channels: [mouth])]"#)),
+        activity("stroll_off", r#"bases: ["loiter"], spot: (away_m: (2.0, 5.0)), moves: [(play: "t.hum")]"#),
+        activity("seated", r#"bases: ["perch"], moves: [(play: "t.hum")]"#),
+        activity("based_on_none", r#"moves: [(play: "t.hum")]"#),
+        activity("two", r#"bases: ["loiter"], moves: [(play: "t.hum", rest: (1.0, 2.0))]"#),
+        activity("rest_moves", r#"bases: ["loiter"], moves: [(rest: (1.0, 2.0), length_s: 2.0)]"#),
+        activity("both", &format!(r#"bases: ["loiter"], spot: (before: "well", off_m: 1.0, away_m: (2.0, 5.0)), {well}, moves: [(play: "t.hum")]"#)),
+        activity("too_near", &format!(r#"bases: ["loiter"], spot: (before: "well"), {well}, moves: [(play: "t.hum")]"#)),
+        activity("drawn", &format!(r#"bases: ["loiter"], {well}, moves: [(use: "draw", role: "well")]"#)),
+        activity("backwards", r#"bases: ["loiter"], spot: (away_m: (5.0, 2.0)), moves: [(play: "t.hum")]"#),
+    ];
+    let (table, issues, errors) = compile(&format!("[{RECORDS}{}]", texts.concat()));
+    assert!(errors.is_empty(), "{errors:?}");
+    let bad: Vec<(&str, &str)> = issues.iter().map(|i| (i.record.as_str(), i.field.as_str())).collect();
+    let want = [
+        ("seated", "moves[0]"), ("based_on_none", "moves[0]"), ("two", "moves[0]"), ("rest_moves", "moves[0]"), ("both", "spot"),
+        ("too_near", "spot.off_m"), ("drawn", "moves[0]"), ("backwards", "spot.away_m"),
+    ];
+    assert_eq!(bad, want, "{issues:?}");
+    let peer = &table.activities[&RecordId::new("peer")];
+    assert_eq!(peer.spot, Some(StandSpot::Before { role: 0, off_m: Some(1.0) }));
+    assert_eq!(peer.roles[0].find, Find::Landmark { is: "well".into(), within_m: 9.0 });
+    assert_eq!(table.activities[&RecordId::new("stroll_off")].spot, Some(StandSpot::Away([2.0, 5.0])));
+
+    // Over the base that holds the pose for itself, in turns (never one twice), with what each moves.
+    let (mut sim, mut runner, mut props) = (Sim::default(), Runner::new(3, 10.0), Props::default());
+    let w = wanted(Some(("loiter", None)), vec![rider("peer", Need::Must, &[("well", own(9, "well"))])]);
+    let out = run(&mut sim, &mut runner, &table, &w, &mut props, "peer", 60);
+    assert_eq!(report(&out, "peer"), Some(Report::Running));
+    let clips: Vec<&Job> = sim.log.iter().skip(1).collect();
+    assert!(clips.len() > 4, "{clips:?}");
+    let body = Channels::POSE.and(Channels::HANDS);
+    for (a, b) in clips.iter().zip(&clips[1..]) {
+        assert_ne!(a, b, "the same twice in a row");
+    }
+    for c in clips {
+        let Job::Clip { clip, channels, length_s } = c else { panic!("{c:?}") };
+        let mouth = Channels::of(crate::performer::Channel::Mouth);
+        let want = if clip == "t.peer" { (body.and(Channels::GAZE), Some(4.0)) } else { (body.and(mouth), None) };
+        assert_eq!((*channels, *length_s), want, "{clip}");
+    }
+
+    // No longer wanted: the clip is stopped and the base left.
+    let out = sim.tick(&mut runner, &table, &Wanted::default(), &mut props, None);
+    assert!(out.stops.len() <= 1);
+    for _ in 0..6 {
+        sim.tick(&mut runner, &table, &Wanted::default(), &mut props, None);
+    }
+    assert!(matches!(sim.log.last(), Some(Job::Leave { .. })) && sim.running.is_empty(), "{:?}", sim.log.last());
+}
+
+/// A clip the host cannot play is left out; with none left the rider fails.
+#[test]
+fn a_clip_that_fails_is_left_out() {
+    let (table, issues, _) = compile(
+        r#"[define(kind: "sf.interact.clip_family", id: "loiter", value: (base: (at: spot))),
+            define(kind: "sf.interact.activity", id: "hum", value: (bases: ["loiter"], moves: [(play: "t.hum"), (play: "t.sing"), (rest: (0.1, 0.1))]))]"#,
+    );
+    assert!(issues.is_empty(), "{issues:?}");
+    let (mut runner, mut props) = (Runner::new(3, 10.0), Props::default());
+    let w = wanted(Some(("loiter", None)), vec![rider("hum", Need::Must, &[])]);
+    let (mut events, mut asked, mut end): (Vec<(JobId, JobEvent)>, Vec<String>, _) = (Vec::new(), Vec::new(), None);
+    for t in 0..200 {
+        let out = runner.tick(&table, &w, &Seen { now_ms: t * 100, events: &events, cut: None }, &mut props, &mut |_| FactValue::Missing);
+        events.clear();
+        for (id, job) in &out.jobs {
+            if let Job::Clip { clip, .. } = job {
+                asked.push(clip.clone());
+                events.push((*id, JobEvent::Failed("no clip".into())));
+            } else {
+                events.push((*id, JobEvent::Done));
+            }
+        }
+        end = report(&out, "hum");
+    }
+    asked.sort();
+    assert_eq!(asked, ["t.hum", "t.sing"], "each is tried once");
+    assert_eq!(end, Some(Report::Failed(Why::NoMove)));
 }

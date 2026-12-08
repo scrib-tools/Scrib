@@ -68,6 +68,7 @@ pub mod send_to;
 pub mod sight;
 pub mod slot_use;
 pub mod stand_in;
+mod standing;
 pub mod use_verb;
 pub mod visibility;
 pub mod walkers;

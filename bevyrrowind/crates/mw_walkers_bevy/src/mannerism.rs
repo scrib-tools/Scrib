@@ -27,8 +27,7 @@ use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::{AiActor, AiAmbient, AiAwareness, AiLogicalBody, AiPerceptClock, AiPerceptionSettings, AiPin};
 use sf_anim_bevy::Animator;
-use sf_anim_graph::join::JoinSpec;
-use sf_anim_graph::{MontageClip, MontageId, SlotRequest};
+use sf_anim_graph::MontageId;
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSettings, ControllerSystems, Dormant, Held, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
@@ -49,6 +48,7 @@ use crate::head_track::{HeadCandidate, HeadTrackSettings, engaged_with_player, h
 use crate::in_view::AiViewer;
 use crate::performer::{HostSystems, Part, WalkerBody};
 use crate::physics::Dead;
+use crate::standing::{self, How};
 use crate::walkers::{ActorSpace, Ground, Walker};
 
 pub const MANNERISMS: Def<bool> = def!(bool "mw.rules.ai.mannerisms" = true)
@@ -94,6 +94,11 @@ pub struct Mannerisms {
 impl Mannerisms {
     fn new(key: u128, at: u64) -> Self {
         Self { person: Person::new(key, at), check_s: 0.0, able: None, busy_since_s: None, worked_s: None, glance_after_s: 0.0 }
+    }
+
+    /// How fast this person plays a clip, 1 = as recorded.
+    pub(crate) fn pace(&self, set: &MannerismSettings) -> f32 {
+        self.person.pace(&set.habits)
     }
 
     /// Whether its gestures stand in for Morrowind's Idle2-9 (module docs), on its `body` as it is now.
@@ -152,10 +157,6 @@ fn lent(body: &WalkerBody, channels: Channels) -> bool {
 /// Whether the running gesture lost one of its channels.
 fn cut(body: &WalkerBody, channels: Channels) -> bool {
     CHANNELS.iter().any(|c| channels.has(*c) && body.taken(Part::Gesture, *c).is_some())
-}
-
-fn full_slot(a: &Animator) -> Option<sf_anim_graph::SlotId> {
-    a.asset.graph.slot(mw_graphs::names::slots::FULL)
 }
 
 /// The engine yaw (0 faces +Z) from `at` to `to`.
@@ -310,7 +311,7 @@ pub(crate) fn drive_mannerisms(
         let stagger = if habits.able.is_none() { (actor.0.0 & 0xff) as f64 / 256.0 } else { 1.0 };
         habits.check_s = now + f64::from(set.check_s) * stagger;
         let Some(animator) = animator.as_deref_mut() else { continue };
-        habits.able = Some(rule.0 && table.rows().iter().any(|m| animator.asset.graph.slot_clip(&m.clip).is_some()));
+        habits.able = Some(rule.0 && table.rows().iter().any(|m| standing::has(animator, &m.clip)));
         if habits.able != Some(true) || away {
             continue;
         }
@@ -358,8 +359,8 @@ pub(crate) fn drive_mannerisms(
             ..about.facts(&set, asks_roof, space, mover)
         };
         let copies = |m: &Mannerism| begun.iter().any(|(_, at, clip)| *clip == m.clip && at.delta_f32(feet).length() <= set.apart_m);
-        let free = full_slot(animator).is_some_and(|s| animator.instance.montage(s).is_none());
-        let can = |m: &Mannerism| free && lent(&body, channels_of(m)) && animator.asset.graph.slot_clip(&m.clip).is_some() && !copies(m);
+        let free = standing::free(animator);
+        let can = |m: &Mannerism| free && lent(&body, channels_of(m)) && standing::has(animator, &m.clip) && !copies(m);
         let Some(m) = habits.person.choose(table, &facts, can, &set.habits) else {
             habits.person.rest(now, &set.habits);
             continue;
@@ -388,9 +389,8 @@ pub(crate) fn drive_mannerisms(
 /// Turns the body, then plays the clip; whether it goes on.
 fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, person: &Person, set: &MannerismSettings, now: f64) -> bool {
     let Some(animator) = animator else { return false };
-    let Some(slot) = full_slot(animator) else { return false };
     let until = match run.montage {
-        Ok(id) => return animator.instance.montage(slot).is_some_and(|m| m.id == id),
+        Ok(id) => return standing::plays(animator, id),
         Err(until) => until,
     };
     if off_by(mover.loco.motion.yaw, run.yaw) > set.turn_deg.to_radians() {
@@ -400,18 +400,8 @@ fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, 
     if mover.turning() {
         return true;
     }
-    let asset = animator.asset.clone();
-    let Some(clip) = asset.graph.slot_clip(&run.clip) else { return false };
-    let req = SlotRequest {
-        rate: person.pace(&set.habits),
-        blend_in: set.blend_s,
-        blend_out: set.blend_s,
-        settle_in: run.settle.enter,
-        settle_out: run.settle.leave,
-        keep_feet: true,
-        ..SlotRequest::new(MontageClip::Bound(clip))
-    };
-    match animator.instance.play_slot(&asset.binding(), slot, req) {
+    let how = How { rate: person.pace(&set.habits), blend_s: set.blend_s, settle: run.settle, loops: false };
+    match standing::play(animator, &run.clip, how) {
         Ok(id) => run.montage = Ok(id),
         Err(e) => {
             bevy_log::warn_once!("mannerism: {} did not start ({e})", run.clip);
@@ -440,12 +430,7 @@ fn release_on_remove(removed: On<Remove<MannerismRun>>, mut runs: Query<(&Manner
         body.set(Part::Gesture, None);
     }
     let (Ok(id), Ok(mut animator)) = (run.montage, animators.get_mut(run.animator)) else { return };
-    let asset = animator.asset.clone();
-    if let Some(slot) = full_slot(&animator)
-        && animator.instance.montage(slot).is_some_and(|m| m.id == id)
-    {
-        animator.instance.stop_slot(&asset.binding(), slot, JoinSpec::new(run.blend_s, run.settle.leave));
-    }
+    standing::stop(&mut animator, id, run.blend_s, run.settle);
 }
 
 /// Installs the switch, the numbers and the host (called by the walkers' drive setup). It runs once the records are there.

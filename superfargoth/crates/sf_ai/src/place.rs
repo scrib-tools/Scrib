@@ -13,7 +13,9 @@
 //! - [`survey`]: every offer of the areas in range and why it is shut ([`No`]): occasion, kind of thing, resting after a
 //!   failure, group, hours, room left ([`Crowd`]), condition, then what the host answers ([`OfferWorld::can`]): playable by
 //!   this body, and fillable (`sf_interaction::life::can`). [`choose`]: one of the open ones by weight, seeded by the actor
-//!   and the minute, so the same actor at the same time picks the same.
+//!   and the minute, so the same actor at the same time picks the same. An activity several areas in range offer counts once,
+//!   with the weight it has in the area where it weighs most: how many areas overlap changes nothing. Which of them it is
+//!   done in is a second draw.
 //!
 //! Activities are named by record id only: this crate and `sf_interaction` do not know each other, the host joins them.
 
@@ -438,13 +440,19 @@ pub fn survey<'a>(here: Here<'a>, crowd: &Crowd, want: &Want<'a>, world: &mut dy
 pub fn choose(here: Here<'_>, crowd: &Crowd, want: &Want<'_>, world: &mut dyn OfferWorld) -> Option<Choice> {
     let mut open = survey(here, crowd, want, world);
     open.retain(|s| s.open.is_ok());
-    let total: f64 = open.iter().map(|s| f64::from(s.offer.weight)).sum();
-    let mut left = roll(want, Draw::Offer) * total;
-    let picked = open.iter().find(|s| {
-        left -= f64::from(s.offer.weight);
-        left < 0.0
-    });
-    let s = picked.or(open.last())?;
+    // Each thing to do, and what it weighs in the area where it weighs most (an area may offer it under two names).
+    let mut things: Vec<(&RecordId, f64)> = Vec::new();
+    for s in &open {
+        let here = open.iter().filter(|o| o.area.id == s.area.id && o.offer.activity == s.offer.activity);
+        let weight: f64 = here.map(|o| f64::from(o.offer.weight)).sum();
+        match things.iter_mut().find(|(a, _)| **a == s.offer.activity) {
+            Some((_, most)) => *most = weight.max(*most),
+            None => things.push((&s.offer.activity, weight)),
+        }
+    }
+    let thing = weighted(&things, |t| t.1, roll(want, Draw::Offer))?.0;
+    let same: Vec<&Surveyed<'_>> = open.iter().filter(|s| s.offer.activity == *thing).collect();
+    let s = weighted(&same, |s| f64::from(s.offer.weight), roll(want, Draw::Area))?;
     let stay = s.offer.stay_min.map(|[a, b]| {
         let minutes = f64::from(a) + (f64::from(b) - f64::from(a)) * roll(want, Draw::Stay);
         want.now.0.saturating_add(to_ms(minutes))
@@ -454,6 +462,16 @@ pub fn choose(here: Here<'_>, crowd: &Crowd, want: &Want<'_>, world: &mut dyn Of
         (a, b) => a.or(b),
     };
     Some(Choice { area: s.area.id.clone(), offer: s.name.to_owned(), activity: s.offer.activity.clone(), until })
+}
+
+/// The item `roll` (in `0..1`) lands on, each as wide as its weight.
+fn weighted<T>(items: &[T], weight: impl Fn(&T) -> f64, roll: f64) -> Option<&T> {
+    let mut left = roll * items.iter().map(&weight).sum::<f64>();
+    let picked = items.iter().find(|i| {
+        left -= weight(i);
+        left < 0.0
+    });
+    picked.or(items.last())
 }
 
 /// Whether `id` is `kind` or one of its dotted children.
@@ -491,6 +509,7 @@ fn to_ms(minutes: f64) -> u64 {
 enum Draw {
     Offer,
     Stay,
+    Area,
 }
 
 /// In `0..1`, the same for the same actor, minute and draw.

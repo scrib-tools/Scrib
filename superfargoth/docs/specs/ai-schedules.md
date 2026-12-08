@@ -196,7 +196,9 @@ define(kind: "sf.ai.offer_group", id: "regatta", value: (on: false)),   // no re
   other; activities cross as record ids and the host joins them in one trait, `OfferWorld { fact, can }`.
 - **Choosing** (`survey`, `choose`): of every area within the window's radius, each offer is checked for occasion, kind of
   thing, rest after a failure, group, hours, room (`Crowd`), `when`, then playable and fillable; one open offer is picked by
-  weight, seeded by actor and minute.
+  weight, seeded by actor and minute. First the activity, each with the weight it has in the area where it weighs most, then
+  the area it is done in: ten overlapping streets offer what one does (2026-12-08; before, each counted its `about` again).
+  `at_once` stays per area.
 - **The directive** (`DirectiveKind::Do`, `sf_ai::doing`) is pushed like any window's and carries the choice (`Doing`), so
   `reconcile` is unchanged and a save holds it. `step_do`, on the host's decide tick, drops a choice that is done, failed, at
   the end of its stay or closed, and chooses again. A failure rests that activity in that area for `ai.slots.repick_s`; so

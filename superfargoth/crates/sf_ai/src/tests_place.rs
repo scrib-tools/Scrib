@@ -232,3 +232,44 @@ fn a_bad_offer_is_left_out_with_its_reason() {
     assert_eq!(issues[3].to_string(), "place p, offer \"d\", hours: 08:00 to 08:00 is empty");
     assert_eq!(kinds.offers(&id("p")).unwrap().keys().collect::<Vec<_>>(), ["h"]);
 }
+
+/// Only `loft.high` has a hull to tar; everybody can mend anywhere.
+struct OneHull;
+
+impl OfferWorld for OneHull {
+    fn fact(&mut self, _: &Area, _: FactKey) -> FactValue {
+        FactValue::Missing
+    }
+
+    fn can(&mut self, area: &Area, activity: &RecordId) -> Result<(), No> {
+        if activity.as_str() == "mend.hull" && area.id.as_str() != "loft.high" { Err(No::NotFillable) } else { Ok(()) }
+    }
+}
+
+/// What several areas in range offer counts once: with ten lofts over each other everybody picks the thing it picks with one,
+/// in one or another of them.
+#[test]
+fn the_pick_does_not_depend_on_how_many_areas_overlap() {
+    let mut r = Reef::new();
+    let pick = |r: &Reef, a: u128| r.ask_as(ActorKey(a), "toil", None, at(9, 0), |h, w, _| choose(h, &r.crowd, w, &mut OneHull)).unwrap();
+    let alone: Vec<Choice> = (0..400).map(|a| pick(&r, a)).collect();
+    for i in 0..9 {
+        r.areas.insert(area(&format!("loft.more_{i}"), "net_loft", 5.0));
+    }
+    let many: Vec<Choice> = (0..400).map(|a| pick(&r, a)).collect();
+    let things = |c: &[Choice]| c.iter().map(|c| (c.offer.clone(), c.until)).collect::<Vec<_>>();
+    assert_eq!(things(&alone), things(&many));
+    assert!(many.iter().filter(|c| c.offer == "tar").all(|c| c.area == id("loft.high")));
+    let lofts: BTreeSet<&RecordId> = many.iter().filter(|c| c.offer == "mend").map(|c| &c.area).collect();
+    assert_eq!(lofts.len(), 10, "the areas share it");
+
+    // One area that offers a thing under two names counts both.
+    let (kinds, issues) = kinds_of(
+        r#"[define(kind: "sf.ai.place", id: "net_loft", value: (offers: {
+            "a": (activity: "knot", for: ["toil"]), "b": (activity: "knot", for: ["toil"], weight: 2.0), "c": (activity: "coil", for: ["toil"])}))]"#,
+    );
+    assert_eq!(issues, []);
+    r.kinds = kinds;
+    let coil = (0..400).filter(|a| pick(&r, *a).offer == "c").count();
+    assert!((70..=130).contains(&coil), "a quarter, not a third or more: {coil} of 400");
+}

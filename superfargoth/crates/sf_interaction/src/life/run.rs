@@ -24,7 +24,7 @@ use sf_records::RecordId;
 use sf_rpg::rules::{Condition, FactKey, FactValue};
 
 use super::props::{Bound, Props};
-use super::record::{Activity, Base, Do, Effect, LifeTable, Move, Part, Role, RoleKind, weighted};
+use super::record::{Activity, Base, BaseAt, Do, Effect, LifeTable, Move, Part, Role, RoleKind, weighted};
 use crate::def::fnv1a32;
 use crate::destroy::splitmix64;
 use crate::performer::{Channels, Strength};
@@ -46,6 +46,8 @@ pub enum Job {
     Return { thing: Bound, own: bool },
     /// Play a move on the thing.
     Play { use_id: RecordId, thing: Bound, enter: Option<String>, hold: String, exit: Option<String> },
+    /// Play a clip once over the base at a spot (`channels`: what it moves; `length_s`: a stand-in's).
+    Clip { clip: String, channels: Channels, length_s: Option<f32> },
     /// Let go of the thing (its use's `on_interrupt`).
     Drop { thing: Bound },
     /// End everything now: every running job, the things in the hands dropped, the base by its fast exit.
@@ -207,6 +209,7 @@ enum RState {
     Rest(u64),
     Take { job: JobId, entry: usize },
     Play { job: JobId, entry: usize, mv: Arc<Move>, thing: Bound },
+    Clip { job: JobId, entry: usize },
     Paused(Channels),
     /// `steps` in reverse (the next is last).
     Unwind { job: Option<(JobId, Undoing)>, steps: Vec<Step>, end: Report },
@@ -218,7 +221,7 @@ struct RiderRun {
     want: WantRider,
     act: Arc<Activity>,
     bind: Vec<Option<Bound>>,
-    /// Per entry: the move for the bound thing (`None`: a rest, or none).
+    /// Per entry: the move for the bound thing, or the clip's (`None`: a rest, or none).
     moves: Vec<Option<Arc<Move>>>,
     failed: Vec<bool>,
     /// The channels of its usable moves.
@@ -227,6 +230,8 @@ struct RiderRun {
     /// Roles in the hand, and the hands they take.
     held: Vec<(usize, Channels)>,
     undo: Vec<(Arc<Move>, Bound)>,
+    /// The clip entry it played last.
+    last: Option<usize>,
     picks: u32,
     /// Waiting since (idle), or the job's last sign of life.
     since: u64,
@@ -238,7 +243,7 @@ struct RiderRun {
 
 impl RiderRun {
     fn active(&self) -> bool {
-        matches!(self.state, RState::Take { .. } | RState::Play { .. } | RState::Unwind { .. }) || !self.held.is_empty()
+        matches!(self.state, RState::Take { .. } | RState::Play { .. } | RState::Clip { .. } | RState::Unwind { .. }) || !self.held.is_empty()
     }
 
     fn over(&self) -> bool {
@@ -250,14 +255,14 @@ impl RiderRun {
         let hands = self.held.iter().fold(Channels::NONE, |a, (_, h)| a.and(*h));
         match &self.state {
             RState::Play { mv, .. } => hands.and(mv.channels),
-            RState::Take { entry, .. } => hands.and(self.moves[*entry].as_ref().map_or(Channels::NONE, |m| m.channels)),
+            RState::Take { entry, .. } | RState::Clip { entry, .. } => hands.and(self.moves[*entry].as_ref().map_or(Channels::NONE, |m| m.channels)),
             _ => hands,
         }
     }
 
     fn job(&self) -> Option<JobId> {
         match &self.state {
-            RState::Take { job, .. } | RState::Play { job, .. } | RState::Unwind { job: Some((job, _)), .. } => Some(*job),
+            RState::Take { job, .. } | RState::Play { job, .. } | RState::Clip { job, .. } | RState::Unwind { job: Some((job, _)), .. } => Some(*job),
             _ => None,
         }
     }
@@ -412,8 +417,8 @@ impl Runner {
                 r.state = r.pause.take().map_or(RState::Idle, RState::Paused);
                 r.since = now;
             }
-            (RState::Play { entry, .. }, JobEvent::Failed(_)) => {
-                r.failed[*entry] = true;
+            (RState::Play { entry, .. } | RState::Clip { entry, .. }, event @ (JobEvent::Done | JobEvent::Failed(_))) => {
+                r.failed[*entry] |= matches!(event, JobEvent::Failed(_));
                 r.state = r.pause.take().map_or(RState::Idle, RState::Paused);
                 r.since = now;
             }
@@ -434,7 +439,7 @@ impl Runner {
             (RState::Take { entry, .. }, JobEvent::Failed(_)) => {
                 let lost = match &r.act.entries[*entry].what {
                     Do::Use { role, .. } => *role,
-                    Do::Rest(_) => usize::MAX,
+                    Do::Rest(_) | Do::Play(_) => usize::MAX,
                 };
                 for (e, failed) in r.act.entries.iter().zip(r.failed.iter_mut()) {
                     *failed |= matches!(e.what, Do::Use { role, .. } if role == lost);
@@ -455,7 +460,7 @@ impl Runner {
         for r in &mut self.riders {
             let meets = r.all.meets(borrowed);
             match &r.state {
-                RState::Play { .. } if meets => r.pause = Some(borrowed),
+                RState::Play { .. } | RState::Clip { .. } if meets => r.pause = Some(borrowed),
                 RState::Idle | RState::Rest(_) if meets => r.state = RState::Paused(borrowed),
                 RState::Paused(_) if !meets => {
                     r.state = RState::Idle;
@@ -590,7 +595,7 @@ impl Runner {
                 }
                 let Some(base) = lib.bases.get(&w.base).cloned() else {
                     // tunables: const (no record: a base that ends at once)
-                    let none = Arc::new(Base { id: w.base.clone(), at: super::record::BaseAt::Spot, holds: Channels::NONE, sleeps: false, hips_on_top: false, parts: super::record::Parts::default(), blend_s: None, settle_in: Vec::new(), settle_out: Vec::new() });
+                    let none = Arc::new(Base { id: w.base.clone(), at: BaseAt::Spot, holds: Channels::NONE, sleeps: false, hips_on_top: false, parts: super::record::Parts::default(), blend_s: None, settle_in: Vec::new(), settle_out: Vec::new() });
                     self.base = Some(BaseRun { want: w.clone(), base: none, state: BaseState::Over(Report::Failed(Why::Unknown)), since: now, leave: None });
                     return;
                 };
@@ -663,8 +668,8 @@ impl Runner {
                     .iter()
                     .enumerate()
                     .filter(|(j, _)| *j != i)
-                    .fold(holds.and(borrowed), |a, (_, o)| a.and(o.busy()));
-                self.pick(lib, i, busy, props, host, now, out);
+                    .fold(borrowed, |a, (_, o)| a.and(o.busy()));
+                self.pick(lib, i, (busy, holds), props, host, now, out);
             }
         }
         for i in 0..self.riders.len() {
@@ -677,7 +682,7 @@ impl Runner {
         &mut self,
         lib: &LifeTable,
         i: usize,
-        busy: Channels,
+        (busy, holds): (Channels, Channels),
         props: &Props,
         host: &mut dyn FnMut(FactKey) -> FactValue,
         now: u64,
@@ -687,16 +692,18 @@ impl Runner {
         let r = &mut self.riders[i];
         let mut open = Vec::new();
         // Rests alone do not keep a rider with uses going: its goal could never come.
-        let uses = r.act.entries.iter().any(|e| matches!(e.what, Do::Use { .. }));
+        let uses = r.act.entries.iter().any(|e| !matches!(e.what, Do::Rest(_)));
         let mut usable = !uses;
         for (e, entry) in r.act.entries.iter().enumerate() {
             if r.failed[e] {
                 continue;
             }
-            usable |= matches!(entry.what, Do::Use { .. });
+            usable |= !matches!(entry.what, Do::Rest(_));
             let fits = match &entry.what {
                 Do::Rest(_) => true,
-                Do::Use { .. } => r.moves[e].as_ref().is_some_and(|m| !m.channels.meets(busy)),
+                Do::Use { .. } => r.moves[e].as_ref().is_some_and(|m| !m.channels.meets(busy.and(holds))),
+                // What the base holds is its own standing: a clip over it has that for as long.
+                Do::Play(m) => !m.channels.meets(busy.and(r.busy())),
             };
             let mut read = Reader { lib, props, roles: &r.act.roles, bind: &r.bind, target: None, host: &mut *host };
             if fits && read.holds(&entry.when) {
@@ -706,6 +713,11 @@ impl Runner {
         if !usable {
             unwind(r, Report::Failed(Why::NoMove), out);
             return;
+        }
+        // Nobody makes the same gesture twice in a row, when there is another.
+        let other = |e: &usize| matches!(r.act.entries[*e].what, Do::Play(_)) && Some(*e) != r.last;
+        if open.iter().any(other) {
+            open.retain(|e| Some(*e) != r.last);
         }
         let roll1 = roll(seed, now, &r.act.id, r.picks);
         r.picks += 1;
@@ -717,6 +729,15 @@ impl Runner {
                 #[expect(clippy::cast_possible_truncation, reason = "a share of a range of seconds")]
                 let s = lo + (hi - lo) * roll2 as f32;
                 r.state = RState::Rest(now + ms(s));
+            }
+            Do::Play(m) => {
+                let clip = m.parts.loop_.first().map(|a| a.clip.clone()).unwrap_or_default();
+                self.next += 1;
+                let id = JobId(self.next);
+                out.jobs.push((id, Job::Clip { clip, channels: m.channels, length_s: m.length_s }));
+                r.last = Some(e);
+                r.state = RState::Clip { job: id, entry: e };
+                r.since = now;
             }
             Do::Use { role, .. } => {
                 let (role, mv) = (*role, r.moves[e].clone().expect("an open use has a move"));
@@ -798,6 +819,7 @@ fn start(lib: &LifeTable, w: &WantRider, base: Option<&RecordId>, holds: Channel
         state: RState::Over(Report::Failed(why)),
         held: Vec::new(),
         undo: Vec::new(),
+        last: None,
         picks: 0,
         since: now,
         pause: None,
@@ -829,6 +851,11 @@ fn start(lib: &LifeTable, w: &WantRider, base: Option<&RecordId>, holds: Channel
     for e in &act.entries {
         let (m, bad) = match &e.what {
             Do::Rest(_) => (None, false),
+            Do::Play(m) => {
+                let stands = base.and_then(|b| lib.bases.get(b)).is_some_and(|b| b.at == BaseAt::Spot);
+                channel_bound |= !stands;
+                (Some(m.clone()), !stands)
+            }
             Do::Use { name, role } => {
                 let class = bind[*role].as_ref().map(|b| b.class.as_str()).unwrap_or_default();
                 let m = lib.moves.get(&RecordId::new(&format!("{class}.{name}"))).cloned();
@@ -851,6 +878,7 @@ fn start(lib: &LifeTable, w: &WantRider, base: Option<&RecordId>, holds: Channel
         state: RState::Idle,
         held: Vec::new(),
         undo: Vec::new(),
+        last: None,
         picks: 0,
         since: now,
         pause: None,

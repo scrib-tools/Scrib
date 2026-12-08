@@ -196,6 +196,33 @@ fn a_place_with_nothing_to_do_is_a_plain_stay() {
     }
 }
 
+/// An offer at a landmark is there while the landmark burns in the area; a spot some steps off stays in it.
+#[test]
+fn an_offer_at_a_landmark_needs_one_in_its_area() {
+    let more = r#"[
+        define(kind: "sf.interact.clip_family", id: "loiter", value: (base: (at: spot))),
+        define(kind: "sf.interact.landmark", id: "t_brazier", value: (is: "glow")),
+        define(kind: "sf.interact.activity", id: "t.glow", value: (
+            bases: ["loiter"], roles: {"it": landmark(is: "glow", within_m: 1.0)}, spot: (before: "it", off_m: 1.2), moves: [(rest: (60.0, 60.0))],
+        )),
+        define(kind: "sf.interact.activity", id: "t.pace", value: (bases: ["loiter"], spot: (away_m: (4.0, 9.0)), moves: [(rest: (60.0, 60.0))])),
+    ]"#;
+    let offers = r#""glow": (activity: "t.glow", for: ["toil"], weight: 100000.0), "pace": (activity: "t.pace", for: ["toil"], weight: 0.001, stay_min: (10.0, 10.0))"#;
+    let (mut app, _) = room(more);
+    let npc = sitter(&mut app, 1, Vec3::new(1.0, 0.0, 3.0));
+    // Outside the area: not there for it.
+    super::super::mannerism_tests::light(&mut app, "t_brazier", 900, Vec3::new(0.0, 0.0, 8.0));
+    toil(&mut app, 3.0, offers);
+    set_clock(&mut app, at(9, 0));
+    assert!(until(&mut app, 20, |app| performs(app, npc).as_deref() == Some("t.pace")), "{:?} {:?}", choice(&app, 1), results(&app));
+    let off = app.world().get::<Mover>(npc).unwrap().loco.position.delta_f32(home()).with_y(0.0).length();
+    assert!(off <= 6.3, "within the area: {off} m from its middle");
+    super::super::mannerism_tests::light(&mut app, "t_brazier", 901, Vec3::new(-3.0, 0.0, 3.0));
+    set_clock(&mut app, at(9, 15));
+    assert!(until(&mut app, 20, |app| performs(app, npc).as_deref() == Some("t.glow")), "{:?} {:?}", choice(&app, 1), results(&app));
+    assert_eq!(activity(&app, npc).unwrap().filled(), [Filled::Landmark(PlacementId(901))]);
+}
+
 /// A goal reached: it picks again, and the cup it emptied is not there for the next round.
 #[test]
 fn a_drink_is_done_and_the_next_thing_is_picked() {

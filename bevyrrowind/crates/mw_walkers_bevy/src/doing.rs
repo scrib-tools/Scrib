@@ -12,8 +12,8 @@
 //! - **Playable**: the offer table, one per animation asset, built when the first body of it decides and again when the
 //!   records reload or `perform.stand_ins` changes.
 //! - **Fillable**: the [`Stock`] of an area, counted when somebody asks: its slots this body can play (free: it could claim
-//!   one, its own included), and its things at rest that nobody holds and nobody else's activity has. The things of the worldspace are gathered at most
-//!   every `interact.activity.find_every_s`. A thing whose quantities already meet the activity's goal (an empty
+//!   one, its own included), its things at rest that nobody holds and nobody else's activity has, and the landmarks in it
+//!   (its lit fires). The things of the worldspace are gathered at most every `interact.activity.find_every_s`. A thing whose quantities already meet the activity's goal (an empty
 //!   tankard) is not there for it ([`used_up`]).
 //! - **Facts** of an offer's `when` ([`FACTS`]): the actor's class, faction and rank from its record, and the hour.
 //! - **Reports**: [`ActivityOver`] of the activity an actor is at: its goal reached, or it failed or did not start. Cut short
@@ -39,7 +39,7 @@ use sf_controller_bevy::{Dormant, Mover};
 use sf_ids::clock::MS_PER_HOUR;
 use sf_ids::{ActorKey, GameInstant};
 use sf_interaction_bevy::sf_interaction::life::{
-    Activity, BaseAt, ClipAsk, FactKey, FactValue, LifeTable, OfferTable, Props, SLOT_CLIPS, Stock, Thing, fillable,
+    Activity, BaseAt, ClipAsk, FactKey, FactValue, Find, LifeTable, OfferTable, Props, SLOT_CLIPS, Stock, Thing, fillable,
 };
 use sf_interaction_bevy::sf_interaction::object_use::{ObjectUseTable, UseLayer};
 use sf_interaction_bevy::sf_interaction::{SlotUser, TagFilter, TagId, UserKey};
@@ -122,7 +122,8 @@ pub(crate) fn used_up(lib: &LifeTable, activity: &Activity, props: &Props, (thin
 }
 
 /// Whether the body drawn by `animator` has the clip `ask` asks for, as the activity host plays it: a move by its use's
-/// clip, over a slot base only an upper-body one; a slot base's loop by any clip of its family.
+/// clip, over a slot base only an upper-body one; a slot base's loop by any clip of its family; a loop at a spot and what is
+/// played over it by its name.
 fn has_clip(uses: &ObjectUseTable, animator: &Animator, ask: ClipAsk<'_>) -> bool {
     let in_slot = ask.base.is_some_and(|b| b.at == BaseAt::Slot);
     match (ask.mv, ask.base) {
@@ -134,7 +135,8 @@ fn has_clip(uses: &ObjectUseTable, animator: &Animator, ask: ClipAsk<'_>) -> boo
             let of = |name: &str| name.strip_prefix(family.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
             animator.asset.graph.slot_clips.iter().any(|(name, _)| of(name.as_str()))
         }
-        // The clips of a base at a spot are not hosted yet.
+        // Standing at a spot: the base's loop, or a clip played over it.
+        (None, Some(base)) if base.at == BaseAt::Spot => crate::standing::has(animator, ask.clip),
         _ => false,
     }
 }
@@ -257,6 +259,13 @@ impl OfferWorld for Asker<'_, '_, '_> {
         for t in self.things.iter().filter(|t| t.at.distance(middle(area)) <= area.reach_m) {
             let free = !self.reserved.contains(&Filled::Prop(t.entity)) && !used_up(self.lib, record, self.props, (t.thing, &t.class));
             stock.add_thing(&t.class, free);
+        }
+        for role in &record.roles {
+            if let Find::Landmark { is, .. } = &role.find
+                && self.world.landmarks(is).any(|(_, at)| at.distance(middle(area)) <= area.reach_m)
+            {
+                stock.landmarks.insert(is.clone());
+            }
         }
         fillable(record, row, &stock, &Stock::default()).map_err(|_| No::NotFillable)
     }

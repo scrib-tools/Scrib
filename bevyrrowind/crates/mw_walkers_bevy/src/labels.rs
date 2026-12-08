@@ -171,6 +171,7 @@ impl LabelNames for MwLabelNames {
         let base = world.get::<WalkerSlotUse>(entity).and_then(WalkerSlotUse::stand_in);
         let base = base.or_else(|| world.get::<WalkerActivity>(entity).and_then(WalkerActivity::stand_in)).map(|b| format!("stand-in base {}", b.as_str()));
         let stand_in = world.get::<StandIn>(entity).map(|s| format!("stand-in {}", s.label));
+        let stand_in = stand_in.or_else(|| Some(format!("stand-in {}", world.get::<WalkerActivity>(entity)?.stand_in_clip()?)));
         let stand_in = base.into_iter().chain(stand_in).reduce(|a, b| format!("{a}, {b}"));
         match (slot(), stand_in) {
             (Some(a), Some(b)) => Some(format!("{a}, {b}")),

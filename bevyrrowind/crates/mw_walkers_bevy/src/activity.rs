@@ -12,6 +12,8 @@
 //!   ([`ActivitySearch`]); after `interact.activity.find_wait_s` it does not start, and its directive is cancelled. An
 //!   `own` role (a thing the actor carries) is not hosted yet: such an activity does not start. A prop near no slot is
 //!   looked for around the actor, or near another prop.
+//!   A `landmark` is the nearest object of the world that is what it says (a lit fire), around the actor or in the area of
+//!   its choice; several may have the same.
 //! - **The base.** The slot's, when the activity rides on it; else the first of its `bases` that stands at a spot (so a slot
 //!   role may only say where the table is).
 //! - **The choice of a `Do`** is looked for in its area instead of around the actor, without things that are used up, and
@@ -25,14 +27,16 @@
 //! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`crate::slot_use`], told the one slot and
 //!   when to leave it, [`ActivitySlot`]). Of a base at a spot (no slot, nothing claimed): the walk to the activity's `spot` and the turn
 //!   ([`Host::spot`]: before a thing, from where its pick-up reaches it or so many metres off it on the side the body comes
-//!   from; none: where the body is), then the body stands there on its own feet. Its hand uses are the standing ones, with
+//!   from; some metres away, anywhere on the floor within the area of its choice, facing back the way it came; none: where the
+//!   body is), then the body stands there on its own feet. Before a landmark and away, `interact.activity.apart_m` from
+//!   where others' activities have them stand, and a landmark is in plain view from there. Its hand uses are the standing ones, with
 //!   the standing clips, as long as their stand pose is within a step of the spot (`interact.use.stand_max_m`, the most a
 //!   use aligns a body); a thing further off is reached from where it stands, as in a slot. A base on the move is not
 //!   hosted yet: it holds where the body is. [`Job::Take`]: the walk to
 //!   the pick-up's stand pose (`npc_hold::stand_feet`), the turn, then [`HoldProp`]. [`Job::Return`]: the class's
 //!   put-down where the prop belongs, else where it was taken ([`TakenFrom`]). [`Job::Play`]: [`UseHeld`] of the move;
 //!   its marks fire on the record's timing from the moment the use runs, those left at its end. [`Job::Drop`]: the
-//!   hands emptied ([`EmptyHands`]). [`Job::Abort`]: the hands emptied and the slot left at once.
+//!   hands emptied ([`EmptyHands`]). [`Job::Clip`]: below. [`Job::Abort`]: the hands emptied and the slot left at once.
 //! - **Stand-ins** ([`crate::stand_in`], `perform.stand_ins`): a move with no clip for this body, and a take or put-back
 //!   with none, run on a stand-in (the runtime's reach on the record's timing, no clip). **In a base** (a slot) a take, a
 //!   put-back or a held move does not leave it ([`InPlace`]): when the thing (or where it goes) lies within the arm's reach
@@ -42,8 +46,14 @@
 //!   and any hand use in a base without an upper-body clip, is not playable (`Failed`).
 //!   **A base** with no loop clip for this body is held by a stand-in too, while the slot's family has a base record: the
 //!   body stands on the slot's frame ([`crate::slot_use`]), its riders run over it, and a slot it has the clips for is
-//!   picked first. A base at a spot that names clips of its own is always a stand-in (its clips are not hosted yet). Off:
-//!   such a slot is not offered (the activity does not start, with the reason), such a spot fails.
+//!   picked first. Off: such a slot is not offered (the activity does not start, with the reason), a spot whose loop this
+//!   body has no clip for fails.
+//! - **Clips over a spot** ([`crate::standing`], as the everyday gestures play them). The base's loop plays while the body stands
+//!   there; a [`Job::Clip`] plays once in its place, the body turned to its spot's facing again first. Its channels are the
+//!   activity's for as long (a clip that looks up has the gaze). A greeting ends it, or comes first. Without the clip a
+//!   stand-in: the body stands for its `length_s` (two reaches, `interact.use.reach_s`, when it says none); so it does while a
+//!   hand holds a light up, which no full-body clip may move. Stand-ins off: no clip, no play (`Failed`, the others go on).
+//!   A base's way in and out (`enter`, `exit`) is not played at a spot.
 //! - **Not hosted**, answered `Failed` with the reason: a move on a thing not in the hand, an `own` take.
 //! - **Props** (the quantities of things) are the host's: kept in [`LifeProps`] and saved with each placement in the
 //!   world overlay (state blob [`PROPS_STATE_OWNER`]).
@@ -71,7 +81,7 @@ use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::life::{
     Activity, BaseAt, Bound, FactValue, Find, Job, JobEvent, JobId, Leave, LifeTable, Need, Props, Report, RoleKind, Runner, Seen, StandSpot, Thing,
-    WantBase, WantRider, Wanted,
+    Part as BasePart, WantBase, WantRider, Wanted,
 };
 use sf_interaction_bevy::sf_interaction::npc::{PickQuery, pick_slot};
 use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channel, Channels, Strength};
@@ -102,6 +112,7 @@ use crate::performer::{Part, WalkerBody, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::held_host::{carrying_side, reach_body};
 use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
+use crate::standing::{Once, SpotClips};
 use crate::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
@@ -118,6 +129,8 @@ pub enum Filled {
     Slot(SlotRef),
     /// The item's pivot entity.
     Prop(Entity),
+    /// An object that only says where.
+    Landmark(PlacementId),
 }
 
 /// How an activity ended.
@@ -233,10 +246,12 @@ pub struct WalkerActivity {
     base: Option<WantBase>,
     /// The slot it has the body in, or on its way in or out.
     slot: Option<ActivitySlot>,
-    /// Where a base at a spot has the body stand (its feet).
-    spot: Option<Vec3>,
-    /// That base names clips: a stand-in for it.
+    /// Where a base at a spot has the body stand (its feet), and which way that faces.
+    spot: Option<(Vec3, Option<f32>)>,
+    /// This body has none of that base's loop clips: a stand-in for it.
     spot_stand_in: bool,
+    /// What plays there.
+    pub(crate) clips: SpotClips,
     jobs: Vec<Running>,
     events: Vec<(JobId, JobEvent)>,
     /// Why it ends, once it does.
@@ -335,7 +350,7 @@ impl WalkerActivity {
     }
 
     /// What it does now, in the record's words (`enter seat`, `take drink`, `use drink drink`, `put back drink`,
-    /// `leave seat`, `abort`), `wait` between jobs in its base, `seek` before.
+    /// `play <clip>`, `leave seat`, `abort`), `wait` between jobs in its base, `seek` before.
     #[must_use]
     pub fn doing(&self) -> String {
         let between = if self.ready { "wait" } else { "seek" };
@@ -352,6 +367,34 @@ impl WalkerActivity {
     #[must_use]
     pub fn stand_in(&self) -> Option<&RecordId> {
         self.base.as_ref().filter(|_| self.spot.is_some() && self.spot_stand_in).map(|b| &b.base)
+    }
+
+    /// The clip over its spot that a stand-in stands for (dev label).
+    #[must_use]
+    pub fn stand_in_clip(&self) -> Option<&str> {
+        self.jobs.iter().filter(|r| r.work.asked && self.clips.once.is_none()).find_map(|r| match &r.job {
+            Job::Clip { clip, .. } => Some(clip.as_str()),
+            _ => None,
+        })
+    }
+
+    /// The clip that plays over its base at a spot (the base's loop too), and whether it is played once.
+    #[must_use]
+    pub fn clip(&self) -> Option<(&str, bool)> {
+        self.clips.playing()
+    }
+
+    /// What it has of the body: the pose and the hands, and what else the clip it plays moves.
+    fn ask(&self) -> BodyAsk {
+        let plays = self.clips.playing().is_some_and(|(_, once)| once);
+        let clip = self.jobs.iter().filter(|_| plays).find_map(|r| if let Job::Clip { channels, .. } = r.job { Some(channels) } else { None });
+        BodyAsk { needs: RUNNING.needs.and(clip.unwrap_or(Channels::NONE)), ..RUNNING }
+    }
+
+    /// Where its spot is, or the one it walks to.
+    pub(crate) fn stands(&self) -> Option<Vec3> {
+        let goes = self.jobs.iter().filter(|r| matches!(r.job, Job::Enter { slot: None, .. })).find_map(|r| Some(r.work.stand?.feet));
+        self.spot.map(|s| s.0).or(goes)
     }
 
     pub(crate) fn source(&self) -> DirectiveSource {
@@ -412,6 +455,7 @@ impl WalkerActivity {
                 let name = use_id.as_str().strip_prefix(thing.class.as_str()).map_or(use_id.as_str(), |n| n.trim_start_matches('.'));
                 format!("use {} {name}", self.role_name(thing))
             }
+            Job::Clip { clip, .. } => format!("play {clip}"),
             Job::Drop { thing } => format!("drop {}", self.role_name(thing)),
             Job::Abort { .. } => "abort".to_owned(),
         }
@@ -480,6 +524,7 @@ fn fill(
     shell: &Shell<'_>,
     stand_ins: bool,
     (props, homes): (&[Loose], &Homes<'_>),
+    landmarks: &dyn Fn(&str) -> Vec<(PlacementId, Vec3)>,
     reserved: &[Filled],
 ) -> Result<Vec<Filled>, String> {
     let feet = look.feet;
@@ -545,7 +590,19 @@ fn fill(
             filled[j] = Some(Filled::Prop(e));
         }
     }
-    // The props near no slot: around the actor, or near a prop already found.
+    let mut marks: Vec<(PlacementId, Vec3)> = Vec::new();
+    for (i, role) in activity.roles.iter().enumerate() {
+        let Find::Landmark { is, within_m } = &role.find else { continue };
+        // As a prop: in the whole chosen area, else within its own distance.
+        let within = if look.area.is_some() { look.radius() } else { *within_m };
+        let near = landmarks(is).into_iter().filter(|(_, at)| look.covers(*at) && at.distance(feet) <= within);
+        let Some(best) = near.min_by(|a, b| a.1.distance(feet).total_cmp(&b.1.distance(feet))) else {
+            return Err(format!("no {is:?} for {:?} within {within} m", role.name));
+        };
+        marks.push(best);
+        filled[i] = Some(Filled::Landmark(best.0));
+    }
+    // The props near no slot: around the actor, or near a prop or landmark already found.
     while let Some((j, at, within_m)) = activity.roles.iter().enumerate().find_map(|(j, role)| {
         let Find::Near { role: near, mut within_m } = role.find else { return None };
         if near.is_none() && look.area.is_some() {
@@ -555,6 +612,7 @@ fn fill(
         let at = match near.map(|r| filled[r]) {
             None => feet,
             Some(Some(Filled::Prop(e))) => props.iter().find(|p| p.entity == e)?.home,
+            Some(Some(Filled::Landmark(id))) => marks.iter().find(|m| m.0 == id)?.1,
             Some(_) => return None,
         };
         filled[j].is_none().then_some((j, at, within_m))
@@ -601,6 +659,8 @@ struct Body<'a> {
     taken: Option<&'a TakenFrom>,
     greets: bool,
     reacts: bool,
+    /// A hand holds a light up.
+    light: bool,
     /// Has a [`StandIn`] or [`InPlace`] of its jobs.
     stood_in: bool,
 }
@@ -641,6 +701,10 @@ struct Host<'a, 'w, 's, 'm> {
     queries: Option<&'a mut NavQueries>,
     body: Body<'a>,
     rules: Rules<'a>,
+    /// The area of its choice: its middle and reach.
+    area: Option<(Vec3, f32)>,
+    /// Where activities have their bodies stand, this one's too.
+    standing: &'a [(Entity, ActorSpace, Vec3)],
 }
 
 /// What one tick of a job gives.
@@ -700,17 +764,16 @@ impl Host<'_, '_, '_, '_> {
             work.arrived = true;
         }
         let yaw = stand.yaw?;
-        let turned = wrap(yaw - self.body.mover.loco.motion.yaw).abs() <= self.rules.params.use_stand_turn_deg.to_radians();
-        work.turn = (!turned).then_some(yaw);
-        (!turned).then_some(Step::On)
+        (!self.turned(work, yaw)).then_some(Step::On)
     }
 
     /// Carries out `job`, one tick on.
     fn step(&mut self, commands: &mut Commands, w: &mut WalkerActivity, job: &Job, work: &mut Work) -> Step {
         let seated = !self.body.out_of_slots() || w.in_slot();
         match job {
-            Job::Enter { base, slot: None, .. } if w.lib.bases.get(base).is_some_and(|b| b.at == BaseAt::Spot) => self.stand_at(w, work, base),
+            Job::Enter { base, slot: None, hold, .. } if w.lib.bases.get(base).is_some_and(|b| b.at == BaseAt::Spot) => self.stand_at(w, work, base, hold),
             Job::Enter { slot: None, .. } => one(JobEvent::Done),
+            Job::Clip { clip, length_s, .. } => self.clip(w, work, clip, *length_s),
             Job::Leave { slot: None, .. } => {
                 w.spot = None;
                 one(JobEvent::Done)
@@ -742,10 +805,17 @@ impl Host<'_, '_, '_, '_> {
     }
 
     /// Into a base at a spot: the walk there, the turn, then the body stands on its own feet (module docs, "Jobs").
-    fn stand_at(&mut self, w: &mut WalkerActivity, work: &mut Work, base: &RecordId) -> Step {
-        w.spot_stand_in = w.lib.bases.get(base).is_some_and(|b| !b.parts.loop_.is_empty());
+    fn stand_at(&mut self, w: &mut WalkerActivity, work: &mut Work, base: &RecordId, hold: &str) -> Step {
+        // The loop it drew, else another one this body has.
+        let loops = if self.has_clip(hold) {
+            Some(hold.to_owned())
+        } else {
+            let parts = w.lib.bases.get(base).map(|b| &b.parts);
+            parts.and_then(|p| p.pick_where(BasePart::Loop, &mut |_| FactValue::Missing, self.roll(0), &mut |c| self.has_clip(c))).map(str::to_owned)
+        };
+        w.spot_stand_in = loops.is_none() && !hold.is_empty();
         if w.spot_stand_in && !self.rules.stand_ins {
-            return failed(format!("not playable: the clips of a base at a spot ({:?}) are not hosted yet and stand-ins are off (perform.stand_ins)", base.as_str()));
+            return failed(format!("not playable: this body has no loop clip for {:?} and stand-ins are off (perform.stand_ins)", base.as_str()));
         }
         let stand = match (work.stand, w.activity.spot) {
             (Some(s), _) => s,
@@ -767,46 +837,152 @@ impl Host<'_, '_, '_, '_> {
         if w.spot_stand_in {
             info!("activity: {}: a stand-in holds the base {}", self.body.entity, base.as_str());
         }
-        w.spot = Some(stand.feet);
+        w.spot = Some((stand.feet, stand.yaw));
+        w.clips.hold = loops;
         one(JobEvent::Done)
+    }
+
+    /// A clip over the spot, played once (module docs, "Clips over a spot").
+    fn clip(&mut self, w: &mut WalkerActivity, work: &mut Work, clip: &str, length_s: Option<f32>) -> Step {
+        if self.body.greets {
+            return one(if work.asked { JobEvent::Done } else { JobEvent::Progressed });
+        }
+        if !work.asked {
+            if let Some(yaw) = w.spot.and_then(|s| s.1)
+                && !self.turned(work, yaw)
+            {
+                return Step::On;
+            }
+            let has = self.has_clip(clip);
+            if !has && !self.rules.stand_ins {
+                return failed(not_playable(clip, false));
+            }
+            work.asked = true;
+            if has && !self.body.light {
+                w.clips.once = Some((clip.to_owned(), Once::Asked));
+            } else {
+                let why = if has { "a hand holds a light up" } else { "no clip" };
+                info!("activity: {} {}: a stand-in stands for {clip} ({why})", self.body.entity, w.activity.id.as_str());
+            }
+            return one(JobEvent::Progressed);
+        }
+        // A light came into the hand before it began.
+        w.clips.once.take_if(|o| self.body.light && o.1 == Once::Asked);
+        match &w.clips.once {
+            Some((_, Once::Over)) => one(JobEvent::Done),
+            Some((_, Once::Failed(why))) => failed(why.clone()),
+            Some((_, Once::Plays)) => one(JobEvent::Progressed),
+            // (Till the body stands: the job's own patience.)
+            Some((_, Once::Asked)) => Step::On,
+            None => {
+                work.t += self.rules.dt;
+                // As long as a stand-in of a hand use: out and back.
+                let length = length_s.unwrap_or(2.0 * self.rules.params.use_reach_s);
+                one(if work.t >= length { JobEvent::Done } else { JobEvent::Progressed })
+            }
+        }
+    }
+
+    fn has_clip(&self, clip: &str) -> bool {
+        self.body.mover.animator.and_then(|a| self.world.animators.get(a).ok()).is_some_and(|a| crate::standing::has(a, clip))
+    }
+
+    /// The body's own draw number `n`, in `0..1`: the same on the same frame.
+    fn roll(&self, n: u32) -> f64 {
+        let seed = (self.body.entity.to_bits() ^ self.rules.frames.rotate_left(32)).wrapping_add(u64::from(n + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut x = (seed ^ (seed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        #[expect(clippy::cast_precision_loss, reason = "a hash as a share")]
+        let share = (x >> 11) as f64 / (1u64 << 53) as f64;
+        share
+    }
+
+    /// Whether the body faces `yaw`; else it turns there.
+    fn turned(&self, work: &mut Work, yaw: f32) -> bool {
+        let turned = wrap(yaw - self.body.mover.loco.motion.yaw).abs() <= self.rules.params.use_stand_turn_deg.to_radians();
+        work.turn = (!turned).then_some(yaw);
+        turned
+    }
+
+    /// Whether `feet` leaves the others' activities room.
+    fn apart(&self, feet: Vec3) -> bool {
+        let others = self.standing.iter().filter(|(e, space, _)| *e != self.body.entity && space.0 == self.body.space.0);
+        !others.into_iter().any(|(_, _, at)| at.distance(feet) < self.rules.params.activity_apart_m)
+    }
+
+    /// The floor at `want`, if there is some.
+    fn floor_at(&self, want: Vec3) -> Option<Vec3> {
+        let feet = self.world.floor(self.nav.as_deref()?, self.body.space, want)?;
+        ((feet - want).with_y(0.0).length() <= self.rules.exec.arrive_dist_m).then_some(feet)
+    }
+
+    /// Some place `range` m from where the body is, within the area of its choice (from outside: round its middle). None is
+    /// free: where it is.
+    fn away(&self, range: [f32; 2]) -> Stand {
+        use std::f32::consts::TAU;
+        let feet = self.body.feet();
+        let inside = |p: Vec3| self.area.is_none_or(|(at, m)| p.distance(at) <= m);
+        let from = self.area.filter(|_| !inside(feet)).map_or(feet, |a| a.0);
+        #[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "a small count, a share")]
+        let place = (0..AROUND).find_map(|k| {
+            let turn = (self.roll(0) as f32 + k as f32 / AROUND as f32) * TAU;
+            let off = (self.roll(k + 1) as f32).mul_add(range[1] - range[0], range[0]);
+            self.floor_at(from + bevy_math::Quat::from_rotation_y(turn) * Vec3::Z * off).filter(|p| inside(*p) && self.apart(*p))
+        });
+        let Some(to) = place else { return Stand { target: feet, feet, yaw: None, near: true } };
+        let back = feet - to;
+        Stand { target: to, feet: to, yaw: Some(back.x.atan2(back.z)), near: false }
     }
 
     /// Where the activity's spot is for this body, and its facing. `Err`: why there is none.
     fn spot(&mut self, w: &WalkerActivity, spot: StandSpot) -> Result<Stand, String> {
-        let name = w.activity.roles.get(spot.before).map_or("?", |r| r.name.as_str());
-        let prop = w.prop(spot.before);
+        let (role, off_m) = match spot {
+            StandSpot::Away(range) => return Ok(self.away(range)),
+            StandSpot::Before { role, off_m } => (role, off_m),
+        };
+        let name = w.activity.roles.get(role).map_or("?", |r| r.name.as_str());
+        let prop = w.prop(role);
         let pose = prop.and_then(|p| self.world.prop_pose(p));
-        let target = match w.slot_of(spot.before) {
+        let mark = match (w.filled.get(role), w.activity.roles.get(role).map(|r| &r.find)) {
+            (Some(Filled::Landmark(id)), Some(Find::Landmark { is, .. })) => self.world.landmarks(is).find(|(l, _)| l == id).map(|l| l.1),
+            _ => None,
+        };
+        let target = match w.slot_of(role) {
             Some(s) => self.world.index.as_deref().and_then(|i| i.0.get(s)).map(|s| s.world.translation),
-            None => pose.map(|(_, at)| at.pos.to_f64().as_vec3()),
+            None => mark.or_else(|| pose.map(|(_, at)| at.pos.to_f64().as_vec3())),
         };
         let target = target.ok_or_else(|| format!("{name:?} is gone"))?;
-        let Some(off_m) = spot.off_m else {
+        let Some(off_m) = off_m else {
             let at = prop.zip(pose).and_then(|(prop, (body, at))| {
                 self.world.stand(self.body.entity, self.body.mover, self.body.held, prop, body, &at, PICK_UP_USE, false)
             });
             let (feet, yaw) = at.ok_or_else(|| format!("no place to stand reaches {name:?}"))?;
             return Ok(Stand { target, feet, yaw: Some(yaw), near: false });
         };
-        let nav = self.nav.as_deref().ok_or("this body has no way to walk")?;
+        if self.nav.is_none() {
+            return Err("this body has no way to walk".to_owned());
+        }
+        // A landmark stands on its own floor; from a place by it nothing is in the way and nobody stands there.
+        let floor_y = mark.map_or(self.body.feet().y, |m| m.y);
+        let (up, short_m) = (Vec3::Y * self.body.mover.params.height / 2.0, self.body.mover.params.radius);
+        let good = |feet: Vec3| mark.is_none_or(|m| self.apart(feet) && self.world.clear(feet + up, m, short_m));
         let from = (self.body.feet() - target).with_y(0.0).normalize_or(Vec3::Z);
         // The side it comes from first, then further round, alternating.
         (0..AROUND)
             .find_map(|k| {
                 #[expect(clippy::cast_precision_loss, reason = "a small count")]
                 let turn = k.div_ceil(2) as f32 * std::f32::consts::TAU / AROUND as f32 * if k % 2 == 0 { 1.0 } else { -1.0 };
-                let want = (target + bevy_math::Quat::from_rotation_y(turn) * from * off_m).with_y(self.body.feet().y);
-                let feet = self.world.floor(nav, self.body.space, want)?;
+                let want = (target + bevy_math::Quat::from_rotation_y(turn) * from * off_m).with_y(floor_y);
+                let feet = self.floor_at(want).filter(|f| good(*f))?;
                 let ahead = target - feet;
-                let stand = Stand { target, feet, yaw: Some(ahead.x.atan2(ahead.z)), near: false };
-                ((feet - want).with_y(0.0).length() <= self.rules.exec.arrive_dist_m).then_some(stand)
+                Some(Stand { target, feet, yaw: Some(ahead.x.atan2(ahead.z)), near: false })
             })
-            .ok_or_else(|| format!("no floor {off_m} m from {name:?}"))
+            .ok_or_else(|| format!("no free floor {off_m} m from {name:?}"))
     }
 
     /// Whether `feet` is further from the spot that has the body than a use aligns it (module docs, "Jobs").
     fn off_spot(&self, w: &WalkerActivity, feet: Vec3) -> bool {
-        w.spot.is_some_and(|at| (feet - at).with_y(0.0).length() > self.rules.params.use_stand_max_m)
+        w.spot.is_some_and(|(at, _)| (feet - at).with_y(0.0).length() > self.rules.params.use_stand_max_m)
     }
 
     fn enter(&mut self, w: &mut WalkerActivity, work: &mut Work, slot: SlotRef) -> Step {
@@ -1194,6 +1370,9 @@ pub(crate) fn drive_activities(
     let Some(lib) = world.uses.as_deref().map(|u| u.life().clone()) else { return };
     let mut reserved: Vec<Filled> = errands.iter().map(|e| Filled::Prop(e.prop())).collect();
     reserved.extend(actors.iter().filter_map(|(_, (w, ..), ..)| w).flat_map(|w| w.filled.iter().copied()));
+    // Where each activity has its body stand, kept current below.
+    let mut standing: Vec<(Entity, ActorSpace, Vec3)> =
+        actors.iter().filter_map(|((e, _, space, ..), (w, ..), ..)| Some((e, space.clone(), w?.stands()?))).collect();
     let policy = Renewing::default();
     let (mut events, mut ran) = (Vec::new(), Vec::new());
     for (
@@ -1222,6 +1401,7 @@ pub(crate) fn drive_activities(
             taken,
             greets: parts.taken(Part::Activity, Channel::Pose) == Some(Strength::Borrow),
             reacts: parts.aborts(Part::Activity),
+            light: parts.asked(Part::Light).is_some(),
             stood_in: stood_in || in_place,
         };
         let stack = store.get(actor.0);
@@ -1291,6 +1471,7 @@ pub(crate) fn drive_activities(
                     let mut base = None;
                     for (role, f) in activity.roles.iter().zip(&filled) {
                         let (thing, class) = match *f {
+                            Filled::Landmark(id) => (thing_of(id), RecordId::new(if let Find::Landmark { is, .. } = &role.find { is } else { "" })),
                             Filled::Slot(s) => (slot_thing(s), RecordId::new(&shell.def_slot(s).map(|d| d.clips.0.clone()).unwrap_or_default())),
                             Filled::Prop(e) => {
                                 let id = world.pivots.get(e).map(|(_, p)| p.id).ok();
@@ -1343,6 +1524,7 @@ pub(crate) fn drive_activities(
                         slot: None,
                         spot: None,
                         spot_stand_in: false,
+                        clips: SpotClips::default(),
                         jobs: Vec::new(),
                         events: Vec::new(),
                         end: None,
@@ -1378,7 +1560,7 @@ pub(crate) fn drive_activities(
             continue;
         }
         let w = &mut *w;
-        parts.set(Part::Activity, Some(RUNNING));
+        parts.set(Part::Activity, Some(w.ask()));
         if let Some(walker) = walker.as_deref_mut() {
             walker.release_held_intent();
         }
@@ -1411,7 +1593,9 @@ pub(crate) fn drive_activities(
             w.end = Some(Outcome::Ended);
         }
         let rules = Rules { params: &params, exec: &exec, reach_m, frames: frames.0, dt: time.delta_secs(), stand_ins };
-        let mut host = Host { world: &mut world, asks: &mut asks, nav: nav.as_deref_mut(), queries: queries.as_deref_mut(), body, rules };
+        let area = w.choice.as_ref().and_then(|c| places.as_deref()?.areas.get(&c.area)).map(|a| (middle(a), a.reach_m));
+        let (nav, queries) = (nav.as_deref_mut(), queries.as_deref_mut());
+        let mut host = Host { world: &mut world, asks: &mut asks, nav, queries, body, rules, area, standing: &standing };
         if host.body.out_of_slots() {
             w.slot.take_if(|s| s.stop.is_some());
         }
@@ -1472,6 +1656,13 @@ pub(crate) fn drive_activities(
             info!("activity: {entity} {name}: {label}");
             w.jobs.push(Running { id, job, label, work: Work::default() });
         }
+        if !w.jobs.iter().any(|r| matches!(r.job, Job::Clip { .. }) && r.work.asked) {
+            w.clips.once = None;
+        }
+        if w.spot.is_none() {
+            w.clips.hold = None;
+        }
+        w.clips.off = w.spot.is_none() || host.body.greets || host.body.reacts || host.body.light || w.jobs.iter().any(|r| r.work.walk.is_some());
         w.ready = w.end.is_none() && (w.base.is_none() || out.base == Some(Report::Running));
         if w.end.is_none() {
             let rider = out.riders.iter().find(|(a, _)| *a == w.activity.id).map(|(_, r)| r);
@@ -1499,6 +1690,8 @@ pub(crate) fn drive_activities(
             && !host.body.holds
             && !host.body.emptying
             && !parts.below(Part::Activity, Channels::HANDS);
+        standing.retain(|s| s.0 != entity);
+        standing.extend(w.stands().map(|at| (entity, space.clone(), at)));
         let Some(outcome) = w.end.clone().filter(|_| idle && clean) else { continue };
         let at = w.stopped_at.as_ref().map_or_else(String::new, |s| format!(" at {s}"));
         info!("activity: {entity} {name} is over: {outcome:?}{at}");
@@ -1581,5 +1774,5 @@ fn find_roles(
         props.retain(|p| !used_up(lib, activity, quantities, (p.thing, &p.class)));
     }
     let shell = Shell { claims, index, defs, frames, meshes: None, life: world.uses.as_deref().map(|u| &**u.life()) };
-    fill(activity, (look, key, priority, &BodySeats::of(animator)), &shell, stand_ins, (&props, &world.homes), reserved)
+    fill(activity, (look, key, priority, &BodySeats::of(animator)), &shell, stand_ins, (&props, &world.homes), &|is| world.landmarks(is).collect(), reserved)
 }

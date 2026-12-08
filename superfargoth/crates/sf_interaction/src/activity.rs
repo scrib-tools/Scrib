@@ -51,4 +51,7 @@ pub enum RoleData {
     },
     /// A thing of one of these classes the actor carries.
     Own { any: Vec<String> },
+    /// The nearest object that is `is` (a `fire`: the objects' `sf.interact.landmark` records) within `within_m` of the
+    /// actor. It only says where: several may have the same.
+    Landmark { is: String, within_m: f32 },
 }

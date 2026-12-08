@@ -196,6 +196,7 @@ pub(crate) struct ErrandWorld<'w, 's> {
     items: (Query<'w, 's, &'static ItemBase>, Option<Res<'w, InteractionData>>, Query<'w, 's, &'static ObjectUser>),
     /// Where the pieces and props belong.
     pub(crate) homes: Homes<'w>,
+    lights: Option<Res<'w, sf_interaction_bevy::Lights>>,
     /// The skeletons' rest-pose arms, once per animation asset (`held_host::RestArms`).
     rest: Local<'s, RestArms>,
 }
@@ -233,6 +234,20 @@ impl ErrandWorld<'_, '_> {
         let down = (max - min).length() / 2.0 + self.homes.near_m();
         let on = w.probe(GROUND_LAYERS).excluding(body).cast(&ProbeQuery::ray(centre, Vec3::NEG_Y, down)).is_some();
         on && !w.body_overlaps_at(body, *at, Layer::PROP.union(Layer::DEBRIS))
+    }
+
+    /// The landmarks that are `is` (a lit `fire`: its flame), by the records of the objects.
+    pub(crate) fn landmarks(&self, is: &str) -> impl Iterator<Item = (PlacementId, Vec3)> {
+        let of = self.uses.as_deref().map(ObjectUseData::mannerisms);
+        let lit = self.lights.as_deref().into_iter().flat_map(sf_interaction_bevy::Lights::iter).filter(|(_, l)| l.state.lit);
+        lit.filter(move |(_, l)| of.is_some_and(|t| t.landmark(&l.def.id) == Some(is))).map(|(id, l)| (id, l.at))
+    }
+
+    /// Whether no wall or floor is between `from` and `short_m` before `to`.
+    pub(crate) fn clear(&self, from: Vec3, to: Vec3, short_m: f32) -> bool {
+        let Some(w) = self.physics.as_deref().and_then(|ph| ph.worlds.active_world()) else { return true };
+        let len = from.distance(to) - short_m;
+        (to - from).try_normalize().is_none_or(|dir| len <= 0.0 || w.probe(GROUND_LAYERS).cast(&ProbeQuery::ray(world_pos(from), dir, len)).is_none())
     }
 
     /// The class of the item `prop`, by the data layers' bindings.

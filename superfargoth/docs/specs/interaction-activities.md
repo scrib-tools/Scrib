@@ -98,8 +98,30 @@ define(kind: "sf.interact.clip_family", id: "roost", value: (base: (at: slot, bl
   there on its own feet, its riders run, it leaves over the same time; the label says `stand-in base <base>`. A slot it has the clips
   for is picked first. Off: the slot is not offered, and the activity's reason for not starting names the clip family and the
   switch. `UseNear` directives and the player's Use verb never take such a slot.
-- **Open.** The clips a base at a spot names are not played (a kneel, a crouch): such a base is always a stand-in, and fails with the
-  switch off. A base on the move holds where the body is. Nothing puts a body shoved off its spot back.
+- **Open.** A base on the move holds where the body is. Nothing puts a body shoved off its spot back.
+
+### Clips at a spot
+
+**As built (2026-12-08; not seen in the game).** An activity that stands can play clips the body has, at a thing of the world or a few
+steps off:
+
+```ron
+define(kind: "sf.interact.activity", id: "t.peer", value: (
+  bases: ["stand"],
+  roles: {"well": landmark(is: "well", within_m: 12.0)},   // an object by its `sf.interact.landmark` record; never claimed
+  spot: (before: "well", off_m: 1.2),                      // or (away_m: (2.0, 8.0)): somewhere that far off, facing back
+  moves: [(play: "t.look_down", weight: 2.0), (play: "t.hum", channels: [mouth]), (rest: (2.0, 6.0))]))
+```
+
+- **`play`** is a clip played once over a base at a spot: the pose, both hands and `channels` (left out: the gaze) are the clip's for as
+  long. Of several, one is drawn by weight, never the same twice in a row; one this body has is enough for the activity to be
+  playable. Over any other base it fails. `length_s`: how long a stand-in of it lasts.
+- **A base's own loop** (`parts.loop`) plays while the body stands at its spot, the `play`s in its place; its `enter` and `exit` do not.
+- **One path with the everyday gestures** (`mw_walkers_bevy/src/standing.rs`): the graph's full-body slot, the person's pace, the gestures'
+  blend, the feet kept. A greeting ends the clip, then the body turns back. While a hand holds a light up no clip plays, the body stands.
+- **`landmark`**: the nearest lit one (today only lights are landmarks), around the actor or in the area of a `Do`. Several people have
+  the same one, `interact.activity.apart_m` between them, each with a clear line to it (no hearth through a wall).
+- **`away_m`** takes a free place on the navmesh within the area of the `Do`; none free: where the body is.
 
 ### The performer: one owner of the body
 
@@ -182,7 +204,7 @@ define(kind: "sf.interact.landmark", id: "light_pitfire00", value: (is: "fire"))
   torch's arm layer. Once the hand is free, a pause and then gestures again. So no NPC has neither.
 - **Who:** every body with a wander, also one that keeps a post (2026-12-08; before, those had none). Test scene: `level-street-life`, check IN-LIFE.
 - **Cost:** one look per body every `check_s`; the facts and one ray up only when a gesture is due; nothing beyond `seen_m` of a viewer.
-- **Left out:** `life.drunk_sway`, `point`, `beckon`, `kneel_inspect` (nothing gives them a reason), `talk.*`, `flinch`, `startle` (L4, L7). There is
+- **Left out:** `life.drunk_sway`, `kneel_inspect` (activities play them, "Clips at a spot"), `point`, `beckon` (nothing gives them a reason), `talk.*`, `flinch`, `startle` (L4, L7). There is
   no clip of a plain nod: a near glance is answered with `life.bow`.
 
 ### Ending

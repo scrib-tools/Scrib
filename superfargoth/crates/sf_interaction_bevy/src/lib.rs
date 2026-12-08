@@ -595,6 +595,10 @@ pub const ACTIVITY_FIND_EVERY_S: Def<f32> = gp(def!(float "interact.activity.fin
     .range(0.1, 10.0)
     .unit(Unit::Seconds)
     .help("An activity that found no free slot or prop looks again once every this long"));
+pub const ACTIVITY_APART_M: Def<f32> = gp(def!(float "interact.activity.apart_m" = 0.9)
+    .range(0.0, 5.0)
+    .unit(Unit::Meters)
+    .help("People who stand somewhere for an activity (round a fire, on a street) leave at least this between them"));
 
 pub const HOME_NEAR_M: Def<f32> = gp(def!(float "interact.home.near_m" = 0.05)
     .range(0.001, 0.5)
@@ -689,6 +693,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &ACTIVITY_FIND_M,
     &ACTIVITY_FIND_WAIT_S,
     &ACTIVITY_FIND_EVERY_S,
+    &ACTIVITY_APART_M,
     &HOME_NEAR_M,
 ];
 
@@ -1037,6 +1042,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, ACTIVITY_FIND_M, |p, v| p.activity_find_m = v);
     bind!(app, ACTIVITY_FIND_WAIT_S, |p, v| p.activity_find_wait_s = v);
     bind!(app, ACTIVITY_FIND_EVERY_S, |p, v| p.activity_find_every_s = v);
+    bind!(app, ACTIVITY_APART_M, |p, v| p.activity_apart_m = v);
     bind!(app, HOME_NEAR_M, |p, v| p.home_near_m = v);
 }
 

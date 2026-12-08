@@ -126,16 +126,20 @@ pub struct SettleData {
     pub weight: f32,
 }
 
-/// `spot` of an `sf.interact.activity` record: where a base `at: spot` has the body stand, and which way it faces. Left
-/// out: where the body is when it starts, facing as it does.
+/// `spot` of an `sf.interact.activity` record: where a base `at: spot` has the body stand, and which way it faces: `before`
+/// a thing, or `away_m` from where it is. Left out: where the body is when it starts, facing as it does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpotData {
     /// A role: the body stands before its thing, on the side it comes from, and faces it.
+    #[serde(default)]
     pub before: String,
     /// How far from the thing, m. Left out (a prop only): where its pick-up reaches it from.
     #[serde(default)]
     pub off_m: Option<f32>,
+    /// Instead of `before`: some place this far from where the body is, m, a range; it faces back the way it came.
+    #[serde(default)]
+    pub away_m: Option<[f32; 2]>,
 }
 
 /// The word in a slot base's part that stands for the slot's own clip family ([`BaseData::parts`]).
@@ -169,7 +173,7 @@ pub enum EffectData {
     },
 }
 
-/// One entry of an activity's `moves`: a use of the thing of a role, or a rest.
+/// One entry of an activity's `moves`: a use of the thing of a role, a clip over a base at a spot, or a rest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MoveEntryData {
@@ -178,6 +182,16 @@ pub struct MoveEntryData {
     pub use_: Option<String>,
     #[serde(default)]
     pub role: Option<String>,
+    /// A clip the body plays once, standing (a gesture: no thing and no mark). Of several, one this body has will do, and
+    /// none is played twice in a row.
+    #[serde(default)]
+    pub play: Option<String>,
+    /// What the clip of `play` moves beside the pose and both hands, which it always has (left out: the gaze).
+    #[serde(default)]
+    pub channels: Option<Vec<ChannelData>>,
+    /// How long a stand-in of `play` lasts, s (left out: the host's).
+    #[serde(default)]
+    pub length_s: Option<f32>,
     /// Seconds doing nothing with the hands, a range.
     #[serde(default)]
     pub rest: Option<[f32; 2]>,
@@ -374,6 +388,16 @@ pub enum RoleKind {
     Prop,
     /// A thing the actor carries (drawn from and stowed back to its belongings).
     Own,
+    /// An object of the world that says where (a fire): nobody takes it or has it alone.
+    Landmark,
+}
+
+impl RoleKind {
+    /// Whether things of a class fill it, which moves act on.
+    #[must_use]
+    pub const fn takes_class(self) -> bool {
+        matches!(self, Self::Prop | Self::Own)
+    }
 }
 
 /// Where the host looks for a role's thing (the record's search hints).
@@ -385,6 +409,8 @@ pub enum Find {
     Near { role: Option<usize>, within_m: f32 },
     /// In the actor's belongings.
     Own,
+    /// The nearest object that is `is` (its `sf.interact.landmark` record) within `within_m` of the actor.
+    Landmark { is: String, within_m: f32 },
 }
 
 /// A role, compiled.
@@ -404,6 +430,8 @@ pub struct Role {
 pub enum Do {
     /// The use `name` of the thing of role `role`.
     Use { name: String, role: usize },
+    /// A clip over the base (its loop part; its channels, no marks, no thing; its id is the clip's name).
+    Play(Arc<Move>),
     /// Seconds, a range.
     Rest([f32; 2]),
 }
@@ -416,11 +444,13 @@ pub struct Entry {
     pub when: Condition,
 }
 
-/// [`SpotData`], compiled: `before` indexes [`Activity::roles`].
+/// [`SpotData`], compiled.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StandSpot {
-    pub before: usize,
-    pub off_m: Option<f32>,
+pub enum StandSpot {
+    /// `role` indexes [`Activity::roles`].
+    Before { role: usize, off_m: Option<f32> },
+    /// So far from where the body is, m.
+    Away([f32; 2]),
 }
 
 /// An activity, compiled.
@@ -681,42 +711,77 @@ impl LifeTable {
         if !bases.iter().any(|b| self.bases.get(b).is_some_and(|b| b.at == BaseAt::Spot)) {
             p.bad("spot", "none of its bases stands at a spot".into());
         }
+        if let Some(r) = d.away_m {
+            if !(r[0] >= 0.0 && r[0] <= r[1] && r[1].is_finite()) {
+                p.bad("spot.away_m", format!("{r:?} is no range of distances"));
+            }
+            if !d.before.is_empty() || d.off_m.is_some() {
+                p.bad("spot", "before a thing, or away_m from where it is, not both".into());
+            }
+            return Some(StandSpot::Away(r));
+        }
         let before = roles.iter().position(|r| r.name == d.before);
         match before.map(|r| roles[r].kind) {
             Some(RoleKind::Prop) => {}
-            Some(RoleKind::Slot) if d.off_m.is_some() => {}
-            Some(RoleKind::Slot) => p.bad("spot.off_m", "before a slot it needs a distance (a slot has no pick-up)".into()),
-            Some(RoleKind::Own) | None => p.bad("spot.before", format!("{:?} is no slot or prop role", d.before)),
+            Some(RoleKind::Slot | RoleKind::Landmark) if d.off_m.is_some() => {}
+            Some(RoleKind::Slot | RoleKind::Landmark) => p.bad("spot.off_m", "before a slot or a landmark it needs a distance (neither has a pick-up)".into()),
+            Some(RoleKind::Own) | None => p.bad("spot.before", format!("{:?} is no slot, prop or landmark role", d.before)),
         }
         if let Some(m) = d.off_m.filter(|m| !(m.is_finite() && *m > 0.0)) {
             p.bad("spot.off_m", format!("{m} is no distance"));
         }
-        Some(StandSpot { before: before?, off_m: d.off_m })
+        Some(StandSpot::Before { role: before?, off_m: d.off_m })
+    }
+
+    /// A `play` entry: a move of its own that is the clip (its loop part).
+    fn play(&self, p: &mut Problems, field: &str, (clip, e): (&str, &MoveEntryData), bases: &[RecordId]) -> Do {
+        if clip.is_empty() || !bases.iter().any(|b| self.bases.get(b).is_some_and(|b| b.at == BaseAt::Spot)) {
+            p.bad(field, "a play needs a clip and, among its bases, one that stands at a spot".into());
+        }
+        if let Some(len) = e.length_s.filter(|l| !(l.is_finite() && *l > 0.0)) {
+            p.bad(field, format!("{len} is no length"));
+        }
+        let more = e.channels.as_deref().map_or(Channels::GAZE, channels);
+        Do::Play(Arc::new(Move {
+            id: RecordId::new(clip),
+            channels: Channels::POSE.and(Channels::HANDS).and(more),
+            held: false,
+            length_s: e.length_s,
+            marks: Vec::new(),
+            effects: Vec::new(),
+            undo: None,
+            parts: Parts { loop_: vec![Alt { clip: clip.to_owned(), when: Condition::always(), weight: 1.0 }], ..Parts::default() },
+        }))
+    }
+
+    /// The role `name` of `d`.
+    fn role(p: &mut Problems, d: &ActivityData, (name, r): (&String, &RoleData)) -> Role {
+        let near = |n: &str| d.roles.keys().position(|k| k == n);
+        let (kind, classes, find) = match r {
+            RoleData::Slot { all } => (RoleKind::Slot, Vec::new(), Find::Slot { all: all.iter().map(|t| TagId::of(t)).collect() }),
+            RoleData::Prop { any, near: n, within_m } => {
+                if !(within_m.is_finite() && *within_m > 0.0) || (near(n).is_none() && !n.is_empty()) {
+                    p.bad(&format!("roles.{name}"), format!("near {n:?} within {within_m} m: a role (or none: the actor) and a distance above 0"));
+                }
+                let find = Find::Near { role: near(n), within_m: *within_m };
+                (RoleKind::Prop, any.iter().map(|c| RecordId::new(c)).collect(), find)
+            }
+            RoleData::Own { any } => (RoleKind::Own, any.iter().map(|c| RecordId::new(c)).collect(), Find::Own),
+            RoleData::Landmark { is, within_m } => {
+                if is.is_empty() || !(within_m.is_finite() && *within_m > 0.0) {
+                    p.bad(&format!("roles.{name}"), format!("{is:?} within {within_m} m: what it is, and a distance above 0"));
+                }
+                (RoleKind::Landmark, Vec::new(), Find::Landmark { is: is.clone(), within_m: *within_m })
+            }
+        };
+        if kind.takes_class() && classes.is_empty() {
+            p.bad(&format!("roles.{name}"), "a prop or own role needs a class".into());
+        }
+        Role { name: name.clone(), kind, find, classes, start: Vec::new() }
     }
 
     fn activity(&mut self, p: &mut Problems, id: &RecordId, d: &ActivityData) -> Activity {
-        let mut roles: Vec<Role> = d
-            .roles
-            .iter()
-            .map(|(name, r)| {
-                let near = |n: &str| d.roles.keys().position(|k| k == n);
-                let (kind, classes, find) = match r {
-                    RoleData::Slot { all } => (RoleKind::Slot, Vec::new(), Find::Slot { all: all.iter().map(|t| TagId::of(t)).collect() }),
-                    RoleData::Prop { any, near: n, within_m } => {
-                        if !(within_m.is_finite() && *within_m > 0.0) || (near(n).is_none() && !n.is_empty()) {
-                            p.bad(&format!("roles.{name}"), format!("near {n:?} within {within_m} m: a role (or none: the actor) and a distance above 0"));
-                        }
-                        let find = Find::Near { role: near(n), within_m: *within_m };
-                        (RoleKind::Prop, any.iter().map(|c| RecordId::new(c)).collect(), find)
-                    }
-                    RoleData::Own { any } => (RoleKind::Own, any.iter().map(|c| RecordId::new(c)).collect(), Find::Own),
-                };
-                if kind != RoleKind::Slot && classes.is_empty() {
-                    p.bad(&format!("roles.{name}"), "a prop or own role needs a class".into());
-                }
-                Role { name: name.clone(), kind, find, classes, start: Vec::new() }
-            })
-            .collect();
+        let mut roles: Vec<Role> = d.roles.iter().map(|r| Self::role(p, d, r)).collect();
         for (role, quantities) in &d.start {
             let Some(r) = roles.iter_mut().find(|r| &r.name == role) else {
                 p.bad(&format!("start.{role}"), format!("no role {role:?}"));
@@ -746,12 +811,19 @@ impl LifeTable {
             if !(e.weight.is_finite() && e.weight > 0.0) {
                 p.bad(&field, format!("weight {} is not above 0", e.weight));
             }
-            let what = match (&e.use_, &e.role, e.rest) {
-                (Some(name), Some(role), None) => {
+            if e.play.is_none() && (e.channels.is_some() || e.length_s.is_some()) {
+                p.bad(&field, "channels and length_s are of a play (a use has its own)".into());
+            }
+            let what = match (&e.use_, &e.role, e.rest, &e.play) {
+                (None, None, None, Some(clip)) => self.play(p, &field, (clip, e), &bases),
+                (Some(name), Some(role), None, None) => {
                     let Some(r) = roles.iter().position(|x| &x.name == role) else {
                         p.bad(&field, format!("no role {role:?}"));
                         continue;
                     };
+                    if roles[r].kind == RoleKind::Landmark {
+                        p.bad(&field, format!("{role:?} is a landmark: it only says where"));
+                    }
                     for class in &roles[r].classes {
                         let use_id = RecordId::new(&format!("{}.{name}", class.as_str()));
                         match self.moves.get(&use_id) {
@@ -767,14 +839,14 @@ impl LifeTable {
                     }
                     Do::Use { name: name.clone(), role: r }
                 }
-                (None, None, Some(s)) => {
+                (None, None, Some(s), None) => {
                     if !(s[0] >= 0.0 && s[0] <= s[1] && s[1].is_finite()) {
                         p.bad(&field, format!("{s:?} is no range of seconds"));
                     }
                     Do::Rest(s)
                 }
                 _ => {
-                    p.bad(&field, "a move is use + role, or rest".into());
+                    p.bad(&field, "a move is use + role, play, or rest".into());
                     continue;
                 }
             };

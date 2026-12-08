@@ -19,7 +19,8 @@ use crate::def::TagId;
 pub struct ClipAsk<'a> {
     /// What the body is in (`None`: nothing in particular).
     pub base: Option<&'a Base>,
-    /// The move it is the loop of; `None`: the base's own loop (its text may hold [`super::SLOT_CLIPS`]).
+    /// The move it is the loop of; `None`: the base's own loop (its text may hold [`super::SLOT_CLIPS`]), or a clip played
+    /// once over a base at a spot ([`Do::Play`]).
     pub mv: Option<&'a Move>,
     pub clip: &'a str,
 }
@@ -28,7 +29,7 @@ pub struct ClipAsk<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NoClip {
     pub base: Option<RecordId>,
-    /// The use (`<class>.<use>`); `None`: the base's loop.
+    /// The use (`<class>.<use>`), or the clip of a [`Do::Play`]; `None`: the base's loop.
     pub mv: Option<RecordId>,
 }
 
@@ -38,7 +39,7 @@ pub struct Playable {
     pub playable: bool,
     /// The bases it can be played over (none, though playable: it rides on none in particular).
     pub bases: Vec<RecordId>,
-    /// By role: the classes that will do (empty for a slot role).
+    /// By role: the classes that will do (empty for a slot or a landmark).
     pub classes: Vec<Vec<RecordId>>,
     /// It takes the slot of its slot roles (a base in a slot); else a slot role only says where.
     pub claims_slot: bool,
@@ -47,7 +48,8 @@ pub struct Playable {
 }
 
 /// How a body plays `activity`. `has` answers for the body; `hand_uses` are the names of the uses a held thing is taken
-/// and put back with (after its class); `stand_ins`: a missing clip is covered.
+/// and put back with (after its class); `stand_ins`: a missing clip is covered. Of the clips it plays over its base one will
+/// do (none, when it has uses too): those missing are left out.
 pub fn playable(lib: &LifeTable, activity: &Activity, hand_uses: &[&str], stand_ins: bool, has: &mut dyn FnMut(ClipAsk<'_>) -> bool) -> Playable {
     let mut out = Playable { classes: vec![Vec::new(); activity.roles.len()], ..Playable::default() };
     let bases: Vec<Option<&Base>> = if activity.bases.is_empty() {
@@ -81,9 +83,18 @@ pub fn playable(lib: &LifeTable, activity: &Activity, hand_uses: &[&str], stand_
             });
             classes.push(usable.cloned().collect::<Vec<_>>());
         }
+        let plays: Vec<&Move> = activity.entries.iter().filter_map(|e| if let Do::Play(m) = &e.what { Some(&**m) } else { None }).collect();
+        let mut shown = plays.is_empty() || activity.entries.iter().any(|e| matches!(e.what, Do::Use { .. }));
+        for m in plays.into_iter().filter(|_| base.is_some_and(|b| b.at == BaseAt::Spot)) {
+            let has = any(&m.parts.loop_, |clip| has(ClipAsk { base, mv: None, clip }));
+            shown |= has || stand_ins;
+            if !has {
+                missing.insert(NoClip { base: id.clone(), mv: Some(m.id.clone()) });
+            }
+        }
         out.missing.append(&mut missing);
-        let filled = activity.roles.iter().zip(&classes).all(|(r, c)| r.kind == RoleKind::Slot || !c.is_empty());
-        if (held || stand_ins) && filled {
+        let filled = activity.roles.iter().zip(&classes).all(|(r, c)| !r.kind.takes_class() || !c.is_empty());
+        if (held || stand_ins) && filled && shown {
             out.playable = true;
             out.claims_slot |= base.is_some_and(|b| b.at == BaseAt::Slot);
             out.bases.extend(id);
@@ -156,12 +167,14 @@ pub struct Count {
     pub free: u32,
 }
 
-/// What a place holds (or an actor carries), counted: slots per tag, things per class. A slot counts under each of its
-/// tags. The host keeps it as things come and go and as claims change.
+/// What a place holds (or an actor carries), counted: slots per tag, things per class, and which landmarks there are. A
+/// slot counts under each of its tags. The host keeps it as things come and go and as claims change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stock {
     pub slots: BTreeMap<TagId, Count>,
     pub things: BTreeMap<RecordId, Count>,
+    /// What the landmarks are (`fire`).
+    pub landmarks: BTreeSet<String>,
 }
 
 impl Stock {
@@ -202,6 +215,8 @@ pub fn fillable(activity: &Activity, how: &Playable, here: &Stock, own: &Stock) 
             } else {
                 all.iter().all(|t| count(t).all > 0)
             }
+        } else if let Find::Landmark { is, .. } = &role.find {
+            here.landmarks.contains(is)
         } else {
             let carried = role.kind == RoleKind::Own;
             let stock = if carried { own } else { here };
