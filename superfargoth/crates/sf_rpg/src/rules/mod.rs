@@ -7,6 +7,7 @@
 //! DQ-23a: facts, rules, the database and selection. DQ-23b: [`DialogueMemory`] (once, cooldown,
 //! recency, writes, the `sf/dialogue` save), which selection reads through [`MemoryView`].
 
+mod condition;
 mod facts;
 mod memory;
 mod rule;
@@ -18,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use smallvec::SmallVec;
 use sf_records::RecordId;
 
+pub use condition::Condition;
 pub use facts::{
     FactKey, FactPath, FactResolver, FactSpec, FactTable, FactValue, Facts, KeyError, MemScope, MemScopeKind,
     NoResolver, QueryCtx, QuestField, QuestPath, Sym, event, frame, quest_fact, sym,
@@ -709,5 +711,7 @@ fn holds(c: &Criterion, value: &FactValue, other: Option<&FactValue>) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_condition;
 #[cfg(test)]
 mod tests_memory;

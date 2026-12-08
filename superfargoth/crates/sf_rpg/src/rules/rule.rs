@@ -447,6 +447,8 @@ pub enum RuleError {
     Key(#[from] KeyError),
     #[error("criterion `{0}`: expected `<key> <op> <number>`, `<key> <op> @<key>`, `<key> is [not] <id>`, `present` or `absent`")]
     BadCriterion(String),
+    #[error("condition `{0}`: expected criteria joined by `and`, `or`, `not` and parentheses")]
+    BadCondition(String),
     #[error("rule `{rule}` writes `{key}`: rules write only `memory.*`")]
     WriteOutsideMemory { rule: RecordId, key: String },
     #[error("rule `{rule}`: unknown fact key {key}")]
