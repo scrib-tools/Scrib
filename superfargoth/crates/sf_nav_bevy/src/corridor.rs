@@ -13,7 +13,7 @@ use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_nav::{
     AgentClassId, CorridorConfig, Goal, NavError, PathCorridor, PathPriority, PathQuery,
-    QueryFilter, RequestId,
+    PathStatus, QueryFilter, RequestId,
 };
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -201,6 +201,15 @@ impl NavCorridor {
 
     pub fn corridor(&self) -> Option<&PathCorridor> {
         self.corridor.as_ref()
+    }
+
+    /// How far from the goal (XZ, meters) the path under way ends, when there is none to the goal itself
+    /// ([`PathStatus::Partial`]). Its walk ends there, neither [`Self::is_arrived`] nor [`Self::failed`].
+    #[must_use]
+    pub fn falls_short(&self) -> Option<f32> {
+        let c = self.corridor.as_ref().filter(|c| c.status() == PathStatus::Partial)?;
+        let off = c.target().pos.delta_f32(c.goal().pos);
+        Some(off.x.hypot(off.z))
     }
 
     /// No request in flight, and not failed (or a mesh change re-armed one retry).

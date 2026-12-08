@@ -121,7 +121,8 @@ define(kind: "sf.interact.activity", id: "t.peer", value: (
   blend, the feet kept. A greeting ends the clip, then the body turns back. While a hand holds a light up no clip plays, the body stands.
 - **`landmark`**: the nearest lit one (today only lights are landmarks), around the actor or in the area of a `Do`. Several people have
   the same one, `interact.activity.apart_m` between them, each with a clear line to it (no hearth through a wall).
-- **`away_m`** takes a free place on the navmesh within the area of the `Do`; none free: where the body is.
+- **`away_m`** takes a free place within the area of the `Do` that the body walks straight to over the navmesh (from outside the area:
+  that one does from its middle); none free: where the body is. A walk whose path ends short of its place fails at once.
 
 ### The performer: one owner of the body
 

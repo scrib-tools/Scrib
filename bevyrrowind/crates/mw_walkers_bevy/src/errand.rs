@@ -308,6 +308,16 @@ impl ErrandWorld<'_, '_> {
         Some(n.loc.pos.to_f64().as_vec3())
     }
 
+    /// Whether the navmesh goes on in a straight line from `from` to `to`: steps the body can take.
+    pub(crate) fn straight(&self, nav: &NavCorridor, space: &ActorSpace, from: Vec3, to: Vec3) -> bool {
+        let Some(meshes) = self.meshes.as_deref() else { return false };
+        let at = |p: Vec3| Location::new(space.0.clone(), world_pos(p));
+        let start = meshes.0.nearest(&at(from), nav.class, DEFAULT_EXTENT, &nav.filter);
+        let end = meshes.0.nearest(&at(to), nav.class, DEFAULT_EXTENT, &nav.filter);
+        // (The ray is flat: it must end on the floor of `to`, not under it.)
+        start.zip(end).is_some_and(|(s, e)| meshes.0.raycast(&s, &e.loc, &nav.filter).is_ok_and(|r| !r.hit && r.polys.last() == Some(&e.poly)))
+    }
+
     /// The put-down pose around `anchor` (module docs, "Spot").
     #[allow(clippy::too_many_arguments)]
     fn choose_spot(&self, nav: &NavCorridor, space: &ActorSpace, key: UserKey, anchor: (Vec3, Option<PlacementId>), filter: &TagFilter, radius_m: f32, prop: Entity) -> WorldTransform {

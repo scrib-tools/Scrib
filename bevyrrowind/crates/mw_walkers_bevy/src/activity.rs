@@ -27,7 +27,7 @@
 //! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`crate::slot_use`], told the one slot and
 //!   when to leave it, [`ActivitySlot`]). Of a base at a spot (no slot, nothing claimed): the walk to the activity's `spot` and the turn
 //!   ([`Host::spot`]: before a thing, from where its pick-up reaches it or so many metres off it on the side the body comes
-//!   from; some metres away, anywhere on the floor within the area of its choice, facing back the way it came; none: where the
+//!   from; some metres away, anywhere the body walks straight to within the area of its choice, facing back the way it came; none: where the
 //!   body is), then the body stands there on its own feet. Before a landmark and away, `interact.activity.apart_m` from
 //!   where others' activities have them stand, and a landmark is in plain view from there. Its hand uses are the standing ones, with
 //!   the standing clips, as long as their stand pose is within a step of the spot (`interact.use.stand_max_m`, the most a
@@ -753,6 +753,10 @@ impl Host<'_, '_, '_, '_> {
                 return Some(failed(format!("no path to where it is reached from ({:.2}, {off:.2} m away)", stand.feet)));
             }
             let within = if stand.yaw.is_some() { self.rules.exec.arrive_dist_m } else { self.rules.reach_m };
+            if let Some(short) = n.falls_short().filter(|short| work.walk.is_some() && *short > within) {
+                self.stand_still(work);
+                return Some(failed(format!("no way to where it is reached from ({:.2}, {off:.2} m away): the way ends {short:.2} m before it", stand.feet)));
+            }
             if off > within && !(work.walk.is_some() && n.is_arrived()) {
                 let speed = self.body.walk_mps * self.body.held.map_or(1.0, |h| h.gates.speed_mul);
                 if let Some(n) = self.nav.as_deref_mut() {
@@ -828,6 +832,10 @@ impl Host<'_, '_, '_, '_> {
                 Err(why) => return failed(why),
             },
         };
+        if work.stand.is_none() && !stand.near {
+            let (feet, off) = (self.body.feet(), (stand.feet - self.body.feet()).length());
+            info!("activity: {} walks from {feet:.2} to its spot {:.2}, {off:.1} m", self.body.entity, stand.feet);
+        }
         work.stand = Some(stand);
         if let Some(e) = self.go(work, &stand) {
             return e;
@@ -916,8 +924,14 @@ impl Host<'_, '_, '_, '_> {
         ((feet - want).with_y(0.0).length() <= self.rules.exec.arrive_dist_m).then_some(feet)
     }
 
-    /// Some place `range` m from where the body is, within the area of its choice (from outside: round its middle). None is
-    /// free: where it is.
+    /// Whether the body walks straight from `from` to `to`. Floor near a place is not yet floor one gets to from there: the
+    /// navmesh has ledges, roofs and yards without a way in.
+    fn straight(&self, from: Vec3, to: Vec3) -> bool {
+        self.nav.as_deref().is_some_and(|n| self.world.straight(n, self.body.space, from, to))
+    }
+
+    /// Some place `range` m from where the body is, straight there over the floor, within the area of its choice (from
+    /// outside: round its middle). None is free: where it is.
     fn away(&self, range: [f32; 2]) -> Stand {
         use std::f32::consts::TAU;
         let feet = self.body.feet();
@@ -927,7 +941,7 @@ impl Host<'_, '_, '_, '_> {
         let place = (0..AROUND).find_map(|k| {
             let turn = (self.roll(0) as f32 + k as f32 / AROUND as f32) * TAU;
             let off = (self.roll(k + 1) as f32).mul_add(range[1] - range[0], range[0]);
-            self.floor_at(from + bevy_math::Quat::from_rotation_y(turn) * Vec3::Z * off).filter(|p| inside(*p) && self.apart(*p))
+            self.floor_at(from + bevy_math::Quat::from_rotation_y(turn) * Vec3::Z * off).filter(|p| inside(*p) && self.apart(*p) && self.straight(from, *p))
         });
         let Some(to) = place else { return Stand { target: feet, feet, yaw: None, near: true } };
         let back = feet - to;
@@ -1582,7 +1596,8 @@ pub(crate) fn drive_activities(
                 () if preempt => "pre-empted (a directive above it)",
                 () => "its directive is over",
             };
-            info!("activity: {entity} {name}: {why}, during {}", w.doing());
+            let left = w.jobs.iter().find_map(|r| r.work.walk).map_or_else(String::new, |to| format!(", {:.1} m before {to:.2}", to.distance(body.feet())));
+            info!("activity: {entity} {name}: {why}, during {}{left}", w.doing());
             w.stopped_at = Some(w.doing());
         }
         if preempt && !w.aborted {

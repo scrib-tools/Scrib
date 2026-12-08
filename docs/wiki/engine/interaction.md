@@ -398,7 +398,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `ai.slots.pose_blend_s`.
 - **Clips at a spot** (2026-12-08; spec "Clips at a spot"; not seen in the game). A move `(play: "<clip>")` plays a clip once over a base at
   a spot, the base's own loop plays under it (`activity.rs` `Host::clip`, played by `standing.rs` `play_spot_clips`, the gestures' path).
-  Role `landmark(is, within_m)` finds a lit fire by its record; `spot: (away_m: (lo, hi))` goes some steps off. Apart from others:
+  Role `landmark(is, within_m)` finds a lit fire by its record; `spot: (away_m: (lo, hi))` goes some steps off, straight over the navmesh (`errand.rs` `straight`: towns have ledges and roofs with floor and no way there).
+  A partial path neither arrives nor fails in the corridor; `NavCorridor::falls_short` tells, and the activity's walk fails. Apart from others:
   `interact.activity.apart_m`. No clip: the body stands for `length_s` (`perform.stand_ins`), as it does with a torch in the hand.
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
 

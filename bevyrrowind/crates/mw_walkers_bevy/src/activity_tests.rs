@@ -1307,3 +1307,6 @@ mod windows;
 
 #[path = "seat_at_table_tests.rs"]
 mod at_table;
+
+#[path = "spot_reach_tests.rs"]
+mod spot_reach;
