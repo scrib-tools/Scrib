@@ -23,8 +23,8 @@
   // Traders who stand outdoors.
   define(kind: "mw.ai.place_rule", id: "mw.stall", value: (place: "street", order: 60, at: Around(who: Serves, reach_m: 25.0))),
 
-  // Work without a clip yet (sweep, hammer, read): stand-ins play it. One edit takes all of it out: `on: false`.
-  define(kind: "sf.ai.offer_group", id: "stand_in_work", value: (on: true)),
+  // Work without a clip yet (sweep, hammer, read): not offered. `on: true` offers it, played by stand-ins.
+  define(kind: "sf.ai.offer_group", id: "stand_in_work", value: (on: false)),
 
   define(kind: "sf.ai.place", id: "tavern", value: (offers: {
     "about": (activity: "life.about", for: ["work", "evening"], weight: 2.0, stay_min: (15.0, 45.0)),
