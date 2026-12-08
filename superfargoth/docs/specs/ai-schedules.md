@@ -203,6 +203,11 @@ define(kind: "sf.ai.offer_group", id: "regatta", value: (on: false)),   // no re
   `reconcile` is unchanged and a save holds it. `step_do`, on the host's decide tick, drops a choice that is done, failed, at
   the end of its stay or closed, and chooses again. A failure rests that activity in that area for `ai.slots.repick_s`; so
   does one done sooner than that after it was chosen. Nothing fits: the stay, looked at again after `repick_s`.
+- **A stay runs from the arrival.** The body reports when it is in place (`DoSays::InPlace`), and `stay_min` counts from that
+  moment. Until then the choice lasts for the longest way (`OfferWorld::way_ms`; in the game
+  `interact.activity.way_max_s`, after which the activity fails) and the stay after it, never past its hours or the window.
+  The length is rolled from the actor and the minute of its choice, so nothing more is saved; after a load it is
+  counted from the new arrival.
 - **Out of view** it is its stay and keeps its choice (LF-12 gives it progress: `LogicalTransitions::transition`, `Do` arm).
 - **As built in a game** (pass B1, `mw_walkers_bevy/src/doing.rs`). `decide` runs on the fixed tick after the schedule edges and
   before the directives serve, only for drawn bodies in view whose `Do` has something to decide. The crowd is read off the

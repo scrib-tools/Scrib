@@ -16,10 +16,11 @@
 //!   (its lit fires). The things of the worldspace are gathered at most every `interact.activity.find_every_s`. A thing whose quantities already meet the activity's goal (an empty
 //!   tankard) is not there for it ([`used_up`]).
 //! - **Facts** of an offer's `when` ([`FACTS`]): the actor's class, faction and rank from its record, and the hour.
-//! - **Reports**: [`ActivityOver`] of the activity an actor is at: its goal reached, or it failed or did not start. Cut short
+//! - **Reports**: [`ActivityInPlace`]: how long it stays is counted from then, not from the choice; one that wants nothing of
+//!   the body is in place at once. [`ActivityOver`]: its goal reached, or it failed or did not start. Cut short
 //!   or withdrawn is no report.
 //!
-//! Log, one info line each: `life: <hh:mm> <who> picks <offer> ...`, `... is done with <offer> ...` (and why), and once per
+//! Log, one info line each: `life: <hh:mm> <who> picks <offer> ...`, `... is at <offer> until ...`, `... is done with <offer> ...` (and why), and once per
 //! window `... finds nothing to do ...` with the reason of every offer for its occasion. The activity's own lines
 //! (`activity: ... starts with`, `is over`) come from its host.
 
@@ -31,7 +32,7 @@ use bevy_log::info;
 use bevy_math::Vec3;
 use bevy_time::prelude::*;
 use sf_ai::place::{Area, Areas, Crowd, GroupSwitches, Here, No, OfferWorld, PlaceKinds, Want, survey};
-use sf_ai::{DirectiveId, DirectiveKind, DirectiveStack, DoReport, Doing, doing_of, step_do};
+use sf_ai::{DirectiveId, DirectiveKind, DirectiveStack, DoReport, DoSays, Doing, doing_of, step_do};
 use sf_ai_bevy::{AiActor, AiDirectives, AiLogicalBody, AiSchedules, AiSlotSettings};
 use sf_anim_bevy::{AnimAsset, Animator};
 use sf_character_bevy::Character;
@@ -49,7 +50,7 @@ use sf_sky_bevy::GameClock;
 use sf_world_bevy::WorldOverlay;
 use tes3::esp::Npc;
 
-use crate::activity::{ActivityOver, Filled, LifeProps, Loose, Outcome, WalkerActivity, loose_props, same_choice};
+use crate::activity::{ActivityInPlace, ActivityOver, Filled, LifeProps, Loose, Outcome, WalkerActivity, loose_props, same_choice};
 use crate::errand::{ErrandWorld, WalkerErrand};
 use crate::held_host::use_clip;
 use crate::slot_use::{BodySeats, SeatLists, Shell, npc_tags, priority_of};
@@ -206,6 +207,8 @@ struct Asker<'a, 'w, 's> {
     things: &'a [Loose],
     props: &'a Props,
     reserved: &'a [Filled],
+    /// The longest way to something, game milliseconds.
+    way_ms: u64,
     /// The slots of the areas asked about.
     slots: BTreeMap<RecordId, Stock>,
 }
@@ -269,6 +272,15 @@ impl OfferWorld for Asker<'_, '_, '_> {
         }
         fillable(record, row, &stock, &Stock::default()).map_err(|_| No::NotFillable)
     }
+
+    fn way_ms(&mut self, _: &RecordId, activity: &RecordId) -> u64 {
+        if self.lib.activities.get(activity).is_some_and(|a| wants_the_body(a)) { self.way_ms } else { 0 }
+    }
+}
+
+/// Whether `activity` is performed by the activity host; one with neither bases nor roles is the body's routine.
+pub(crate) fn wants_the_body(activity: &Activity) -> bool {
+    !activity.bases.is_empty() || !activity.roles.is_empty()
 }
 
 /// Whether the actor of `stack` has something to decide at `now`.
@@ -282,12 +294,12 @@ fn wants(stack: &DirectiveStack, now: GameInstant) -> bool {
 /// What the body says about the activity it was at (module docs, "Reports").
 fn report(over: &ActivityOver) -> Option<(DoReport, Doing)> {
     let choice = over.choice.clone()?;
-    let failed = match &over.result {
-        Ok(Outcome::Done) => false,
-        Ok(Outcome::Failed(_)) | Err(_) => true,
+    let says = match &over.result {
+        Ok(Outcome::Done) => DoSays::Done,
+        Ok(Outcome::Failed(_)) | Err(_) => DoSays::Failed,
         Ok(Outcome::Ended | Outcome::Preempted) => return None,
     };
-    Some((DoReport { directive: over.directive, activity: over.activity.clone(), failed }, choice))
+    Some((DoReport { directive: over.directive, activity: over.activity.clone(), says }, choice))
 }
 
 /// `hh:mm` of `t`.
@@ -313,10 +325,15 @@ pub(crate) fn decide(
     world: ErrandWorld,
     (errands, running): (Query<&WalkerErrand>, Query<(Entity, &WalkerActivity)>),
     actors: Query<Deciding>,
-    mut over: MessageReader<ActivityOver>,
+    (mut arrived, mut over): (MessageReader<ActivityInPlace>, MessageReader<ActivityOver>),
     mut kept: Local<Kept>,
 ) {
-    let mut reports: BTreeMap<Entity, (DoReport, Doing)> = over.read().filter_map(|o| Some((o.actor, report(o)?))).collect();
+    let in_place = arrived.read().map(|p| {
+        let report = DoReport { directive: p.directive, activity: p.choice.activity.clone(), says: DoSays::InPlace { at: p.at } };
+        (p.actor, (report, p.choice.clone()))
+    });
+    // (Its end comes after it.)
+    let mut reports: BTreeMap<Entity, (DoReport, Doing)> = in_place.chain(over.read().filter_map(|o| Some((o.actor, report(o)?)))).collect();
     let (Some(schedules), Some(uses)) = (schedules, world.uses.as_deref()) else { return };
     let (now, cal, lib) = (clock.now, schedules.calendar(), uses.life().clone());
     let changed = places.is_changed();
@@ -333,6 +350,9 @@ pub(crate) fn decide(
     who.sort_by_key(|w| w.1);
     let stand_ins = stand_ins.as_deref().map_or_else(|| StandInSettings::default().on, |s| s.on);
     let repick_s = slots.as_deref().map_or_else(|| AiSlotSettings::default().repick_s, |s| s.repick_s);
+    // What it did before may take a step's patience, the way its longest; on the game's clock.
+    let longest = (interact.0.activity_step_timeout_s + interact.0.activity_way_max_s) * clock.time_scale.max(0.0);
+    let way_ms = u64::try_from(std::time::Duration::from_secs_f32(longest).as_millis()).unwrap_or(u64::MAX);
     let on_errands: Vec<Filled> = errands.iter().map(|e| Filled::Prop(e.prop())).collect();
     let mut crowd = Crowd::of_stacks(store.iter());
     let here = Here { kinds: &places.kinds, areas: &places.areas, switches: &places.switches, cal };
@@ -376,6 +396,7 @@ pub(crate) fn decide(
             things: things.as_ref().map_or(&[][..], |t| &t.2),
             props: &life.props,
             reserved: &reserved,
+            way_ms,
             slots: BTreeMap::new(),
         };
         let step = step_do(stack, here, &mut crowd, &mut asker, now, repick_s, mine.as_ref());
@@ -392,8 +413,11 @@ pub(crate) fn decide(
         };
         if let Some(b) = &step.began {
             said.remove(&(key, id));
-            let until = b.until.map_or_else(String::new, |u| format!(" until {}", hh_mm(u, cal.day_ms())));
+            let until = b.until.map_or_else(String::new, |u| format!(" until {} at the latest", hh_mm(u, cal.day_ms())));
             info!("life: {who} picks {:?} ({}) at {}{until}, for {:?}", b.offer, b.activity.as_str(), b.area.as_str(), d.occasion);
+        } else if let Some(x) = d.doing.as_ref().filter(|_| mine.as_ref().is_some_and(|r| matches!(r.says, DoSays::InPlace { .. }))) {
+            let until = x.until.map_or_else(|| "it is done".to_owned(), |u| hh_mm(u, cal.day_ms()));
+            info!("life: {who} is at {:?} ({}), chosen {}, until {until}", x.offer, x.activity.as_str(), hh_mm(x.since, cal.day_ms()));
         } else if d.doing.is_none() && said.insert((key, id)) {
             let want = Want { actor: key, place: &d.place, radius_m: d.radius, occasion: &d.occasion, what: d.what.as_deref(), now, resting: &d.resting };
             let shut: Vec<String> = survey(here, &crowd, &want, &mut asker)

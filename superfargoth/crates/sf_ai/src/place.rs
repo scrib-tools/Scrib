@@ -29,6 +29,7 @@ use sf_records::{RecordDb, RecordError, RecordId};
 use sf_rpg::rules::{Condition, FactKey, FactResolver, FactTable, FactValue};
 use sf_world::Location;
 
+use crate::doing::Doing;
 use crate::schedule::DayMinute;
 use crate::sight::{actor_hash, mix64};
 
@@ -360,6 +361,12 @@ pub trait OfferWorld {
     /// # Errors
     /// Why not.
     fn can(&mut self, area: &Area, activity: &RecordId) -> Result<(), No>;
+
+    /// The longest the actor may be on its way until it is at `activity` in `area`, game milliseconds. Above 0, the host
+    /// reports when it is in place ([`crate::DoSays::InPlace`]) and its stay is counted from then; 0: from the choice.
+    fn way_ms(&mut self, _area: &RecordId, _activity: &RecordId) -> u64 {
+        0
+    }
 }
 
 /// Why an offer is shut to an actor.
@@ -402,7 +409,7 @@ pub struct Choice {
     pub area: RecordId,
     pub offer: String,
     pub activity: RecordId,
-    /// When the actor leaves it at the latest: its stay rolled, or its closing time (`None`: neither).
+    /// When the actor leaves it at the latest, were it there now: its stay rolled, or its closing time (`None`: neither).
     pub until: Option<GameInstant>,
 }
 
@@ -453,15 +460,31 @@ pub fn choose(here: Here<'_>, crowd: &Crowd, want: &Want<'_>, world: &mut dyn Of
     let thing = weighted(&things, |t| t.1, roll(want, Draw::Offer))?.0;
     let same: Vec<&Surveyed<'_>> = open.iter().filter(|s| s.offer.activity == *thing).collect();
     let s = weighted(&same, |s| f64::from(s.offer.weight), roll(want, Draw::Area))?;
-    let stay = s.offer.stay_min.map(|[a, b]| {
-        let minutes = f64::from(a) + (f64::from(b) - f64::from(a)) * roll(want, Draw::Stay);
-        want.now.0.saturating_add(to_ms(minutes))
-    });
-    let until = match (stay.map(GameInstant), s.closes) {
+    let until = sooner(stay_until(s.offer, want.actor, want.now, want.now), s.closes);
+    Some(Choice { area: s.area.id.clone(), offer: s.name.to_owned(), activity: s.offer.activity.clone(), until })
+}
+
+/// When `actor`, who chose `offer` at `since`, leaves it if it is in place at `from`: the stay is rolled from the choice, so
+/// it is the same however often it is asked (after a load too).
+fn stay_until(offer: &Offer, actor: ActorKey, since: GameInstant, from: GameInstant) -> Option<GameInstant> {
+    let [a, b] = offer.stay_min?;
+    let minutes = f64::from(a) + (f64::from(b) - f64::from(a)) * draw(actor, since, Draw::Stay);
+    Some(GameInstant(from.0.saturating_add(to_ms(minutes))))
+}
+
+/// When `actor` leaves what it chose (`doing`) if it is in place at `from`, as the offer is at `now`: after its stay, or when the
+/// offer closes (`None`: neither, or the offer is not there).
+pub(crate) fn leaves(here: Here<'_>, actor: ActorKey, doing: &Doing, now: GameInstant, from: GameInstant) -> Option<GameInstant> {
+    let offer = here.kinds.offers(&here.areas.get(&doing.area)?.kind)?.get(&doing.offer)?;
+    sooner(stay_until(offer, actor, doing.since, from), open_hours(&offer.hours, here.cal, now).flatten())
+}
+
+/// The sooner of two ends, if there is one.
+pub(crate) fn sooner(a: Option<GameInstant>, b: Option<GameInstant>) -> Option<GameInstant> {
+    match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
-    };
-    Some(Choice { area: s.area.id.clone(), offer: s.name.to_owned(), activity: s.offer.activity.clone(), until })
+    }
 }
 
 /// The item `roll` (in `0..1`) lands on, each as wide as its weight.
@@ -512,11 +535,15 @@ enum Draw {
     Area,
 }
 
+fn roll(want: &Want<'_>, what: Draw) -> f64 {
+    draw(want.actor, want.now, what)
+}
+
 /// In `0..1`, the same for the same actor, minute and draw.
 #[expect(clippy::cast_precision_loss, reason = "53 bits are exact in f64")]
-fn roll(want: &Want<'_>, draw: Draw) -> f64 {
+fn draw(actor: ActorKey, at: GameInstant, what: Draw) -> f64 {
     // tunables: const (maths: f64 mantissa width)
     const BITS: u32 = 53;
-    let h = mix64(actor_hash(want.actor) ^ mix64(want.now.minutes() ^ mix64(draw as u64)));
+    let h = mix64(actor_hash(actor) ^ mix64(at.minutes() ^ mix64(what as u64)));
     (h >> (64 - BITS)) as f64 / (1u64 << BITS) as f64
 }

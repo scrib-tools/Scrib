@@ -283,6 +283,7 @@ fn def_defaults_are_the_struct_defaults() {
         (&ACTIVITY_FIND_M, d.activity_find_m),
         (&ACTIVITY_FIND_WAIT_S, d.activity_find_wait_s),
         (&ACTIVITY_FIND_EVERY_S, d.activity_find_every_s),
+        (&ACTIVITY_WAY_MAX_S, d.activity_way_max_s),
         (&ACTIVITY_APART_M, d.activity_apart_m),
         (&HOME_NEAR_M, d.home_near_m),
         (&FOCUS_POINT_PX_PER_ROW, d.focus_point_px_per_row),

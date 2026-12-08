@@ -125,6 +125,55 @@ fn a_window_starts_activities_one_at_once_and_its_end_is_polite() {
     }
 }
 
+/// One activity at an area 14 m off, stayed at for ten minutes (game minutes are seconds here); it starts at home.
+fn far_off(app: &mut App) -> Entity {
+    let npc = sitter(app, 1, Vec3::new(-1.0, 0.0, 1.0));
+    toil(app, 15.0, r#""pace": (activity: "t.pace", for: ["toil"], stay_min: (10.0, 10.0))"#);
+    let mut places = app.world_mut().resource_mut::<LifePlaces>();
+    places.areas = sf_ai::place::Areas::default();
+    let there = Location::new(nav_ws(), home().offset(Vec3::X * 14.0));
+    places.areas.insert(Area { id: RecordId::new("t.quay"), kind: RecordId::new("net_loft"), at: there, reach_m: 3.0 });
+    app.insert_resource(GameClock::new(at(9, 0), 60.0)).add_systems(bevy_app::First, |time: Res<Time<Virtual>>, mut clock: ResMut<GameClock>| {
+        clock.advance(time.delta());
+    });
+    npc
+}
+
+const PACE: &str = r#"[
+    define(kind: "sf.interact.clip_family", id: "loiter", value: (base: (at: spot))),
+    define(kind: "sf.interact.activity", id: "t.pace", value: (bases: ["loiter"], spot: (away_m: (0.5, 1.5)), moves: [(rest: (60.0, 60.0))])),
+]"#;
+
+/// The time somebody stays at something is the time they are at it, however far the walk there was (real Balmora,
+/// 2026-12-08: what was chosen for 5 minutes was over on the way).
+#[test]
+fn the_stay_is_counted_from_when_the_body_is_in_place() {
+    let (mut app, _) = room(PACE);
+    let npc = far_off(&mut app);
+    let clock = |app: &App| app.world().resource::<GameClock>().now;
+    assert!(until(&mut app, 60, |app| performs(app, npc).is_some()), "{:?} {:?}", choice(&app, 1), results(&app));
+    let (since, there) = (choice(&app, 1).expect("at it").since, clock(&app));
+    assert!(there.0 - since.0 > 5 * 60_000, "a walk of some minutes: {since:?} to {there:?}");
+    assert_eq!(results(&app), [], "it was not given up on the way");
+    until(&mut app, 1, |_| false);
+    let d = choice(&app, 1).expect("at it");
+    let stays = d.until.expect("a stay").0.saturating_sub(there.0);
+    assert!((595_000..=605_000).contains(&stays), "ten minutes from when it was there, not {} s", stays / 1000);
+}
+
+/// A way that takes longer than the tunable says is given up, and the brain hears of it.
+#[test]
+fn a_way_too_long_is_given_up() {
+    let (mut app, _) = room(PACE);
+    let npc = far_off(&mut app);
+    tune(&mut app, &sf_interaction_bevy::ACTIVITY_WAY_MAX_S, 2.0);
+    assert!(until(&mut app, 8, |app| !results(app).is_empty()), "{:?} {:?}", doing(&app, npc), choice(&app, 1));
+    assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(_))]), "{:?}", results(&app));
+    app.update();
+    app.update();
+    assert_eq!(choice(&app, 1), None, "it rests there for `ai.slots.repick_s`, and there is nothing else");
+}
+
 /// The stay of one ends and the other, who looks again, finds room: an offer is taken over.
 #[test]
 fn it_changes_to_another_offer_when_its_stay_is_over() {

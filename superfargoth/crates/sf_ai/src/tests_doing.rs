@@ -30,6 +30,7 @@ struct Reef {
     sched: ResolvedSchedule,
     stack: DirectiveStack,
     cannot: Vec<(&'static str, No)>,
+    way_min: u64,
 }
 
 fn seconds(t: GameInstant, s: u64) -> GameInstant {
@@ -55,7 +56,7 @@ impl Reef {
         let def = ScheduleDef { windows: vec![window(8, 12, "toil"), window(12, 13, "lull")] };
         let sched = resolve(id("day"), &def, &cal, |_| Some(spot(0.0))).unwrap().unwrap();
         let stack = DirectiveStack::new(ME, GameTime::from_instant(at(7, 0)));
-        Self { kinds, areas, switches: GroupSwitches::default(), crowd: Crowd::default(), cal, sched, stack, cannot: Vec::new() }
+        Self { kinds, areas, switches: GroupSwitches::default(), crowd: Crowd::default(), cal, sched, stack, cannot: Vec::new(), way_min: 0 }
     }
 
     fn edge(&mut self, now: GameInstant) -> Vec<DirectiveDone> {
@@ -78,12 +79,16 @@ impl Reef {
 
     fn step_with(&mut self, now: GameInstant, report: Option<&DoReport>) -> DoStep {
         let here = Here { kinds: &self.kinds, areas: &self.areas, switches: &self.switches, cal: &self.cal };
-        let mut world = World { kinds: &self.kinds, rank: 0, cannot: self.cannot.clone() };
+        let mut world = World { kinds: &self.kinds, rank: 0, cannot: self.cannot.clone(), way_min: self.way_min };
         step_do(&mut self.stack, here, &mut self.crowd, &mut world, now, REPICK_S, report)
     }
 
     fn report(&mut self, now: GameInstant, failed: bool) -> DoStep {
-        let report = DoReport { directive: self.stack.serving().unwrap().id, activity: self.at().unwrap(), failed };
+        self.says(now, if failed { DoSays::Failed } else { DoSays::Done })
+    }
+
+    fn says(&mut self, now: GameInstant, says: DoSays) -> DoStep {
+        let report = DoReport { directive: self.stack.serving().unwrap().id, activity: self.at().unwrap(), says };
         self.step_with(now, Some(&report))
     }
 
@@ -148,7 +153,7 @@ fn done_leads_to_another_pick_and_a_failure_rests_first() {
     // Done sooner than `repick_s`: there was nothing to do, so it rests as a failure does.
     assert_eq!(brief(&r.report(seconds(failed_at, 60), false)), (Some("coil"), Some(("mend", DoStop::Done))));
     // A report about something else says nothing.
-    let stale = DoReport { directive: r.stack.serving().unwrap().id, activity: id("mend"), failed: true };
+    let stale = DoReport { directive: r.stack.serving().unwrap().id, activity: id("mend"), says: DoSays::Failed };
     assert_eq!(r.step_with(seconds(failed_at, 61), Some(&stale)), DoStep::default());
     assert_eq!(r.at(), Some(id("coil")));
 }
@@ -190,6 +195,42 @@ fn a_stay_runs_out_and_a_group_switched_off_ends_it() {
     r.cannot.clear();
     r.switches.set("ropes", false);
     assert_eq!(brief(&r.step(at(8, 1))), (Some("mend"), Some(("coil", DoStop::Closed))));
+}
+
+#[test]
+fn a_stay_is_counted_from_when_the_body_is_in_place() {
+    let mut r = Reef::new();
+    r.way_min = 20;
+    let until = |r: &Reef| doing_of(&r.stack).unwrap().until;
+    r.edge(at(12, 0));
+    r.arrive(at(12, 0));
+    assert_eq!(brief(&r.step(at(12, 0))), (Some("doze"), None));
+    assert_eq!(until(&r), Some(at(12, 30)), "the longest way, then its ten minutes");
+    assert_eq!(r.step(at(12, 12)), DoStep::default(), "on its way, longer than it means to stay");
+    assert_eq!(r.says(at(12, 12), DoSays::InPlace { at: at(12, 12) }), DoStep::default());
+    assert_eq!((until(&r), doing_of(&r.stack).unwrap().since), (Some(at(12, 22)), at(12, 0)));
+    assert_eq!(r.crowd, Crowd::of_stacks([&r.stack]), "the room is taken as long");
+    // Saved on its way, or there: the same actor means to stay as long.
+    let bytes = postcard::to_stdvec(&AiSave::from_stacks([&r.stack])).unwrap();
+    let mut loaded = Reef::new();
+    loaded.stack = postcard::from_bytes::<AiSave>(&bytes).unwrap().into_stacks().unwrap().remove(0);
+    assert_eq!(loaded.says(at(12, 15), DoSays::InPlace { at: at(12, 15) }), DoStep::default());
+    assert_eq!(until(&loaded), Some(at(12, 25)));
+    // It goes on there without another way to it.
+    assert_eq!(r.step(at(12, 22)), DoStep::default());
+    assert_eq!(until(&r), Some(at(12, 32)));
+    // The window's end comes first.
+    assert_eq!(r.says(at(12, 55), DoSays::InPlace { at: at(12, 55) }), DoStep::default());
+    assert_eq!(until(&r), Some(at(13, 0)));
+
+    // One without a stay lasts to the window's end, however long the way.
+    let mut r = Reef::new();
+    r.way_min = 20;
+    r.edge(at(8, 0));
+    r.arrive(at(8, 0));
+    r.step(at(8, 0));
+    r.says(at(8, 10), DoSays::InPlace { at: at(8, 10) });
+    assert_eq!(until(&r), Some(at(12, 0)));
 }
 
 #[test]

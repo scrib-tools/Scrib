@@ -119,7 +119,7 @@ pub use directive::{
     Directive, DirectiveDone, DirectiveEnd, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus,
     Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, SlotWant, StackEdit, StackError, StackPolicy, format_directives,
 };
-pub use doing::{DoNear, DoReport, DoStep, DoStop, Doing, doing_of, step_do};
+pub use doing::{DoNear, DoReport, DoSays, DoStep, DoStop, Doing, doing_of, step_do};
 pub use drive::{
     ArbiterState, Arbitration, CONSIDERATION_KIND, Consideration, ConsiderationDef, Curve, DRIVE_KIND, Drive, DriveDef,
     DriveLoadError, DriveLoadReport, Drives, Inputs, SavedArbiter, Scored, arbitrate, register_drive_kinds, serving_for,

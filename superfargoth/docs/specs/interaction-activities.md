@@ -293,7 +293,7 @@ the game. A chair or a prop has a home: where it belongs, whatever an interrupte
 
 ## Tunables
 
-`interact.activity.step_timeout_s` (30 s, the lab's), `interact.activity.find_m` (Guess 8 m),
+`interact.activity.step_timeout_s` (30 s, the lab's), `interact.activity.way_max_s` (Guess 120 s: not in its base by then, it fails), `interact.activity.find_m` (Guess 8 m),
 `interact.activity.find_wait_s` (Guess 10 s), `interact.activity.find_every_s` (Guess 0.5 s), `interact.home.near_m` (Guess 0.05 m: this near its home is home), `interact.seat.table_gap_m` (Guess 0.12 m, sitter's front to the edge),
 `interact.seat.scoot_min_m` (Guess 0.08 m). Waits and repeat counts are the record's.
 

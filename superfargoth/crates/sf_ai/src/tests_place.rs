@@ -53,6 +53,8 @@ pub(crate) struct World<'a> {
     pub(crate) kinds: &'a PlaceKinds,
     pub(crate) rank: i64,
     pub(crate) cannot: Vec<(&'static str, No)>,
+    /// Minutes on the way to anything.
+    pub(crate) way_min: u64,
 }
 
 impl OfferWorld for World<'_> {
@@ -66,6 +68,10 @@ impl OfferWorld for World<'_> {
 
     fn can(&mut self, _area: &Area, activity: &RecordId) -> Result<(), No> {
         self.cannot.iter().find(|(a, _)| *a == activity.as_str()).map_or(Ok(()), |(_, no)| Err(*no))
+    }
+
+    fn way_ms(&mut self, _: &RecordId, _: &RecordId) -> u64 {
+        self.way_min * sf_ids::clock::MS_PER_MINUTE
     }
 }
 
@@ -105,7 +111,7 @@ impl Reef {
         let here = Here { kinds: &self.kinds, areas: &self.areas, switches: &self.switches, cal: &self.cal };
         let place = spot(0.0);
         let want = Want { actor, place: &place, radius_m: 4.0, occasion, what, now, resting: &[] };
-        f(here, &want, &mut World { kinds: &self.kinds, rank: self.rank, cannot: self.cannot.clone() })
+        f(here, &want, &mut World { kinds: &self.kinds, rank: self.rank, cannot: self.cannot.clone(), way_min: 0 })
     }
 
     /// The offers and why each is shut, in name order.

@@ -20,6 +20,8 @@
 //!   once: what nobody fills does not start and the brain picks again. Its end never ends the directive
 //!   ([`ActivityOver::choice`] is the report); it is left politely when the brain chose something else. One with neither
 //!   bases nor roles wants nothing of the body: the window's stay and its gestures go on until the brain's stay is over.
+//!   Once the body is in its base it says so ([`ActivityInPlace`]), and its stay is counted from there. Not there after
+//!   `interact.activity.way_max_s` on the way: it fails.
 //! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, it holds the pose
 //!   and waits, at most `interact.activity.step_timeout_s`; then it does not start either.
 //! - **Claims.** The slot is claimed the moment it is chosen (the slot use then adopts that claim); props are reserved
@@ -79,6 +81,7 @@ use sf_ai_bevy::{AiActor, AiDirectives, AiErrandSettings, AiExecSettings, AiLogi
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
+use sf_ids::GameInstant;
 use sf_interaction_bevy::sf_interaction::life::{
     Activity, BaseAt, Bound, FactValue, Find, Job, JobEvent, JobId, Leave, LifeTable, Need, Props, Report, RoleKind, Runner, Seen, StandSpot, Thing,
     Part as BasePart, WantBase, WantRider, Wanted,
@@ -104,7 +107,7 @@ use sf_world_bevy::WorldOverlay;
 use crate::body_lost::EmptyHands;
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
-use crate::doing::{LifePlaces, middle, used_up};
+use crate::doing::{LifePlaces, middle, used_up, wants_the_body};
 use crate::errand::{ErrandWorld, WalkerErrand, walk};
 use crate::lead_in::wrap;
 use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
@@ -230,6 +233,7 @@ struct Running {
 
 /// The activity an actor runs (module docs).
 #[derive(Component, Debug)]
+#[allow(clippy::struct_excessive_bools, reason = "one latch each")]
 pub struct WalkerActivity {
     directive: DirectiveId,
     source: DirectiveSource,
@@ -264,6 +268,8 @@ pub struct WalkerActivity {
     stopped_at: Option<String>,
     /// The base holds the body (or none is wanted): between jobs it waits there.
     ready: bool,
+    /// It was said that it does ([`ActivityInPlace`]).
+    placed: bool,
 }
 
 /// An activity that has not started yet (module docs, "Roles" and "What it did before").
@@ -276,6 +282,16 @@ pub(crate) struct ActivitySearch {
     /// Seconds it looked for its roles (`None`: not yet), and since the last look.
     looked: Option<f32>,
     since: f32,
+}
+
+/// The body of an activity a `Do` directive chose is in place: in its slot, at its spot (at once for one without a base).
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ActivityInPlace {
+    pub actor: Entity,
+    pub directive: DirectiveId,
+    pub choice: Doing,
+    /// Since when.
+    pub at: GameInstant,
 }
 
 /// An activity is over, or did not start (`Err`: why).
@@ -298,6 +314,8 @@ struct Work {
     walk: Option<Vec3>,
     /// How near its goal it got.
     nearest: Option<f32>,
+    /// Seconds on the way into its base (a greeting on the way does not count).
+    way: f32,
     arrived: bool,
     /// The facing it turns to.
     turn: Option<f32>,
@@ -774,6 +792,13 @@ impl Host<'_, '_, '_, '_> {
     /// Carries out `job`, one tick on.
     fn step(&mut self, commands: &mut Commands, w: &mut WalkerActivity, job: &Job, work: &mut Work) -> Step {
         let seated = !self.body.out_of_slots() || w.in_slot();
+        if matches!(job, Job::Enter { .. }) && !self.body.greets {
+            work.way += self.rules.dt;
+            if work.way > self.rules.params.activity_way_max_s {
+                self.stand_still(work);
+                return failed(format!("not there after {:.0} s on the way", self.rules.params.activity_way_max_s));
+            }
+        }
         match job {
             Job::Enter { base, slot: None, hold, .. } if w.lib.bases.get(base).is_some_and(|b| b.at == BaseAt::Spot) => self.stand_at(w, work, base, hold),
             Job::Enter { slot: None, .. } => one(JobEvent::Done),
@@ -1373,9 +1398,10 @@ pub(crate) fn drive_activities(
     mut asks: Asks,
     errands: Query<&WalkerErrand>,
     mut actors: Query<ActivityBody>,
-    mut over: MessageWriter<ActivityOver>,
+    (mut over, mut in_place_now): (MessageWriter<ActivityOver>, MessageWriter<ActivityInPlace>),
 ) {
-    let now = clock.map_or_else(GameTime::default, |c| GameTime::from(c.now));
+    let instant = clock.map_or(GameInstant::ZERO, |c| c.now);
+    let now = GameTime::from(instant);
     let exec = exec.map_or_else(ExecConfig::default, |e| e.config);
     let reach_m = errand.map_or_else(|| AiErrandSettings::default().reach_m, |s| s.reach_m);
     let params = interact.0;
@@ -1428,8 +1454,7 @@ pub(crate) fn drive_activities(
                     let choice = x.doing.as_ref()?;
                     let activity = lib.activities.get(&choice.activity)?;
                     // One that wants nothing of the body leaves it to the routine (module docs).
-                    let wants = !activity.bases.is_empty() || !activity.roles.is_empty();
-                    wants.then(|| (d.id, d.spec.source, activity.clone(), Some(choice.clone())))
+                    wants_the_body(activity).then(|| (d.id, d.spec.source, activity.clone(), Some(choice.clone())))
                 }
                 _ => None,
             });
@@ -1546,6 +1571,7 @@ pub(crate) fn drive_activities(
                         sent: None,
                         stopped_at: None,
                         ready: false,
+                        placed: false,
                     });
                 }
                 // (A brain that chose it picks something else instead of waiting.)
@@ -1679,6 +1705,12 @@ pub(crate) fn drive_activities(
         }
         w.clips.off = w.spot.is_none() || host.body.greets || host.body.reacts || host.body.light || w.jobs.iter().any(|r| r.work.walk.is_some());
         w.ready = w.end.is_none() && (w.base.is_none() || out.base == Some(Report::Running));
+        if w.ready && !w.placed {
+            w.placed = true;
+            if let Some(choice) = w.choice.clone() {
+                in_place_now.write(ActivityInPlace { actor: entity, directive: w.directive, choice, at: instant });
+            }
+        }
         if w.end.is_none() {
             let rider = out.riders.iter().find(|(a, _)| *a == w.activity.id).map(|(_, r)| r);
             w.end = match (&out.base, rider) {

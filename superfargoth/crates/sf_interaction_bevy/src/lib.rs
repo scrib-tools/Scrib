@@ -595,6 +595,10 @@ pub const ACTIVITY_FIND_EVERY_S: Def<f32> = gp(def!(float "interact.activity.fin
     .range(0.1, 10.0)
     .unit(Unit::Seconds)
     .help("An activity that found no free slot or prop looks again once every this long"));
+pub const ACTIVITY_WAY_MAX_S: Def<f32> = gp(def!(float "interact.activity.way_max_s" = 120.0)
+    .range(1.0, 1800.0)
+    .unit(Unit::Seconds)
+    .help("An activity whose body is not in its seat or at its spot after this long on the way there is given up (about 180 m at a walk); how long somebody stays at it is counted from when it is there"));
 pub const ACTIVITY_APART_M: Def<f32> = gp(def!(float "interact.activity.apart_m" = 0.9)
     .range(0.0, 5.0)
     .unit(Unit::Meters)
@@ -693,6 +697,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &ACTIVITY_FIND_M,
     &ACTIVITY_FIND_WAIT_S,
     &ACTIVITY_FIND_EVERY_S,
+    &ACTIVITY_WAY_MAX_S,
     &ACTIVITY_APART_M,
     &HOME_NEAR_M,
 ];
@@ -1042,6 +1047,7 @@ fn bind_rules(app: &mut App) {
     bind!(app, ACTIVITY_FIND_M, |p, v| p.activity_find_m = v);
     bind!(app, ACTIVITY_FIND_WAIT_S, |p, v| p.activity_find_wait_s = v);
     bind!(app, ACTIVITY_FIND_EVERY_S, |p, v| p.activity_find_every_s = v);
+    bind!(app, ACTIVITY_WAY_MAX_S, |p, v| p.activity_way_max_s = v);
     bind!(app, ACTIVITY_APART_M, |p, v| p.activity_apart_m = v);
     bind!(app, HOME_NEAR_M, |p, v| p.home_near_m = v);
 }

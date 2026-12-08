@@ -6,6 +6,8 @@
 //!
 //! - the body reported its activity over ([`DoReport`]): the choice is dropped. One that failed, or was done sooner than
 //!   `repick_s` after it was chosen (there was nothing to do), rests in that area for `repick_s`;
+//! - the body is in place ([`DoSays::InPlace`]): its stay is counted from then. Before, the choice lasts as long as the
+//!   way may take ([`OfferWorld::way_ms`]) and the stay after it;
 //! - its stay ran out, its offer closed or is gone: dropped too. A stay that ends on the same choice again goes on;
 //! - nothing chosen while the directive is served: [`choose`] again. Nothing fits: the actor stays near the place (the
 //!   window's fallback, [`DirectiveKind::stay_near`](crate::DirectiveKind::stay_near)) and looks again after `repick_s`.
@@ -24,7 +26,7 @@ use sf_world::Location;
 
 use crate::directive::{DirectiveKind, DirectiveStack, Limit};
 use crate::ids::DirectiveId;
-use crate::place::{Crowd, Here, OfferWorld, Rest, Want, choose};
+use crate::place::{Crowd, Here, OfferWorld, Rest, Want, choose, leaves, sooner};
 
 /// Do something the places within `radius` metres of `place` offer for `occasion` (module docs).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,13 +69,23 @@ pub struct Doing {
     pub until: Option<GameInstant>,
 }
 
-/// The body says the activity of a directive is over by itself (not withdrawn, not pre-empted).
+/// What the body says about the activity of a directive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoSays {
+    /// It is where it performs it since `at` (again, after something else had the body).
+    InPlace { at: GameInstant },
+    /// Over by itself (not withdrawn, not pre-empted): its goal is reached.
+    Done,
+    /// It failed, or did not start.
+    Failed,
+}
+
+/// The body reports on the activity of a directive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DoReport {
     pub directive: DirectiveId,
     pub activity: RecordId,
-    /// It failed, or did not start; else its goal is reached.
-    pub failed: bool,
+    pub says: DoSays,
 }
 
 /// Why an actor is no longer at an offer.
@@ -110,38 +122,38 @@ pub fn step_do(
     let mut out = DoStep::default();
     let actor = stack.actor();
     let later = GameInstant(now.0.saturating_add(ms(repick_s)));
-    if let Some(r) = report
+    if let Some((r, DoSays::InPlace { at })) = report.map(|r| (r, r.says))
+        && let ends = stack.get(r.directive).and_then(|d| ends(d.spec.limit))
+        && let Some(x) = stack.do_mut(r.directive).and_then(|d| d.doing.as_mut()).filter(|x| x.activity == r.activity)
+        && let Some(leave) = leaves(here, actor, x, now, at)
+    {
+        x.until = sooner(Some(leave), ends);
+    }
+    if let Some(r) = report.filter(|r| matches!(r.says, DoSays::Done | DoSays::Failed))
         && let Some(d) = stack.do_mut(r.directive)
         && let Some(doing) = d.doing.take_if(|x| x.activity == r.activity)
     {
         let nothing_to_do = now.0 < doing.since.0.saturating_add(ms(repick_s));
-        if r.failed || nothing_to_do {
+        let failed = r.says == DoSays::Failed;
+        if failed || nothing_to_do {
             d.resting.push(Rest { area: doing.area.clone(), activity: doing.activity.clone(), until: later });
         }
         d.look_at = now;
-        out.ended = Some((doing, if r.failed { DoStop::Failed } else { DoStop::Done }));
+        out.ended = Some((doing, if failed { DoStop::Failed } else { DoStop::Done }));
     }
     let served = stack.serving().map(|d| (d.id, d.spec.limit));
     if let Some((id, limit)) = served
         && let Some(d) = stack.do_mut(id)
     {
-        let ends = match limit {
-            Some(Limit::Until(t)) => Some(t.instant()),
-            _ => None,
-        };
+        let ends = ends(limit);
         d.resting.retain(|r| now < r.until);
         let stop = d.doing.as_ref().and_then(|x| stops(x, here, now));
         let old = if stop.is_some() { d.doing.take() } else { None };
         if d.doing.is_none() && (old.is_some() || now >= d.look_at) && ends.is_none_or(|e| now < e) {
             let want =
                 Want { actor, place: &d.place, radius_m: d.radius, occasion: &d.occasion, what: d.what.as_deref(), now, resting: &d.resting };
-            let next = choose(here, crowd, &want, world).map(|c| {
-                let until = match (c.until, ends) {
-                    (Some(a), Some(b)) => Some(a.min(b)),
-                    (a, b) => a.or(b),
-                };
-                Doing { area: c.area, offer: c.offer, activity: c.activity, since: now, until }
-            });
+            let mut next = choose(here, crowd, &want, world)
+                .map(|c| Doing { area: c.area, offer: c.offer, activity: c.activity, since: now, until: sooner(c.until, ends) });
             match (&next, &old) {
                 (Some(n), Some(o)) if n.area == o.area && n.offer == o.offer && n.activity == o.activity => {
                     d.doing = Some(Doing { until: n.until, ..o.clone() });
@@ -150,6 +162,12 @@ pub fn step_do(
                 }
                 (None, _) => d.look_at = later,
                 _ => {}
+            }
+            if let Some(n) = next.as_mut()
+                && let way @ 1.. = world.way_ms(&n.area, &n.activity)
+            {
+                let there = GameInstant(now.0.saturating_add(way));
+                n.until = sooner(leaves(here, actor, n, now, there), ends);
             }
             d.doing.clone_from(&next);
             out.began = next;
@@ -160,6 +178,14 @@ pub fn step_do(
     }
     crowd.follow(actor, doing_of(stack));
     out
+}
+
+/// When a directive with `limit` ends, if that is a time of day.
+fn ends(limit: Option<Limit>) -> Option<GameInstant> {
+    match limit {
+        Some(Limit::Until(t)) => Some(t.instant()),
+        _ => None,
+    }
 }
 
 /// What the actor of `stack` is at, served or waiting under something else.
