@@ -13,6 +13,10 @@
 //! ([`PrecipSlot`], they crossfade by intensity), the wind, the brightness.
 //! The draw follows whatever camera renders it (`view.world_position`).
 //!
+//! The kinds' colours are as they show at the sky's scheduled exposure, whatever the hour. They are drawn as
+//! the luminance that shows so ([`nits`]), through the view's own exposure, so they follow the eye as it adapts
+//! (exposure-tonemap.md).
+//!
 //! The occlusion map (`occlusion.rs`) kills drops with a caster upstream of
 //! them along their travel (roofs, walls, hills); hosts switch
 //! [`Precip::enabled`] off indoors. [`Precip::floor`] is a plane the drops
@@ -24,6 +28,7 @@
 
 use bevy_app::{App, Plugin, Update};
 use bevy_asset::{Asset, Assets, Handle, RenderAssetUsages, embedded_asset};
+use bevy_camera::Exposure;
 use bevy_camera::visibility::{NoFrustumCulling, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_light::NotShadowCaster;
@@ -36,10 +41,13 @@ use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog, Transluc
 use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy_shader::ShaderRef;
 use bevy_time::Time;
+use sf_sky_bevy::{CurrentSky, SkySystems};
 
 mod occlusion;
 pub use occlusion::{NoPrecipOcclusion, PrecipOcclusion, PrecipOcclusionConfig, PrecipOcclusionStats};
 
+#[cfg(test)]
+mod shader_tests;
 #[cfg(test)]
 mod tests;
 
@@ -77,7 +85,7 @@ pub struct PrecipSlot {
     pub fall_speed: f32,
     /// Drop width range, meters.
     pub size: [f32; 2],
-    /// Linear rgb and opacity, before [`Precip::brightness`].
+    /// Linear rgb on screen at the sky's scheduled exposure, and opacity, before [`Precip::brightness`].
     pub color: Vec4,
     /// Flutter amplitude, meters (flakes).
     pub flutter: f32,
@@ -134,6 +142,7 @@ pub struct PrecipParams {
     pub offset: Vec4,
     pub velocity: Vec4,
     pub look: Vec4,
+    /// rgb: luminance, nits, w: opacity.
     pub color: Vec4,
     /// x: [`Precip::floor`], y: 1 when set (0: none).
     pub clip: Vec4,
@@ -226,9 +235,14 @@ impl Plugin for PrecipPlugin {
         app.add_plugins(MaterialPlugin::<PrecipMaterial>::default())
             .init_resource::<Precip>()
             .init_resource::<PrecipStats>()
-            .add_systems(bevy_app::Startup, spawn_layers.after(occlusion::setup))
-            .add_systems(Update, update_layers.in_set(PrecipSystems));
+            .add_systems(bevy_app::Startup, spawn_layers.after(occlusion::setup));
+        add_update(app);
     }
+}
+
+/// After the sky: its exposure of this frame, or one frame of a skipped night would show the day's rain.
+fn add_update(app: &mut App) {
+    app.add_systems(Update, update_layers.in_set(PrecipSystems).after(SkySystems::Apply));
 }
 
 /// A small integer hash (PCG-ish), to [0, 1).
@@ -282,8 +296,13 @@ pub fn advance(offset: Vec3, v: Vec3, dt: f32, size: f32) -> Vec3 {
     (offset + v * dt).rem_euclid(Vec3::splat(size))
 }
 
-/// The shader parameters of `layer` for `slot`.
-pub fn layer_params(slot: &PrecipSlot, layer: usize, precip: &Precip, offset: Vec3, time: f32) -> PrecipParams {
+/// The luminance that shows as `color` through a camera at `ev100`.
+pub fn nits(color: Vec3, ev100: f32) -> Vec3 {
+    color / Exposure { ev100 }.exposure()
+}
+
+/// The shader parameters of `layer` for `slot`, its colour as it shows at `ev100`.
+pub fn layer_params(slot: &PrecipSlot, layer: usize, precip: &Precip, ev100: f32, offset: Vec3, time: f32) -> PrecipParams {
     let (size, _) = LAYERS[layer];
     let inner = if layer == 0 { 0.0 } else { 0.5 * LAYERS[layer - 1].0 };
     let flake = slot.shape == PrecipShape::Flake;
@@ -295,7 +314,7 @@ pub fn layer_params(slot: &PrecipSlot, layer: usize, precip: &Precip, offset: Ve
         offset: offset.extend(time),
         velocity: v.extend(slot.flutter),
         look: Vec4::new(slot.size[0], slot.size[1], slot.intensity.clamp(0.0, 1.0), if flake { 1.5 } else { 1.0 }),
-        color: (slot.color.truncate() * precip.brightness.max(0.0)).extend(slot.color.w * far),
+        color: nits(slot.color.truncate() * precip.brightness.max(0.0), ev100).extend(slot.color.w * far),
         clip: floor_clip(precip.floor),
     }
 }
@@ -329,7 +348,7 @@ fn spawn_layers(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ma
 
 /// Integrates each box's offset and writes its parameters; hides boxes of
 /// empty slots.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub fn update_layers(
     time: Res<Time>,
     precip: Res<Precip>,
@@ -338,7 +357,9 @@ pub fn update_layers(
     mut materials: ResMut<Assets<PrecipMaterial>>,
     fog: Res<TranslucentFog>,
     occ: Res<PrecipOcclusion>,
+    sky: Option<Res<CurrentSky>>,
 ) {
+    let ev100 = sky.map_or(Exposure::default().ev100, |s| s.0.ev100);
     let dt = time.delta_secs().min(0.25);
     // Wrapped so the flutter phase keeps f32 precision.
     #[expect(clippy::cast_possible_truncation, reason = "wrapped to an hour")]
@@ -356,7 +377,7 @@ pub fn update_layers(
         #[expect(clippy::cast_precision_loss, reason = "drop counts are small")]
         let shown = count as f32 * slot.intensity.clamp(0.0, 1.0);
         drops += shown;
-        let params = layer_params(&slot, l.layer, &precip, l.offset, t);
+        let params = layer_params(&slot, l.layer, &precip, ev100, l.offset, t);
         let id: &Handle<PrecipMaterial> = &handle.0;
         if materials.get(id).is_some_and(|m| m.params != params || m.fog_params != fog.params || m.fog_volume != fog.volume || m.occ_clip != occ.clip_from_world || m.occ_params != occ.params || m.occ_map != occ.image)
             && let Some(mut m) = materials.get_mut(id)

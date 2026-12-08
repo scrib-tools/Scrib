@@ -32,5 +32,11 @@ sf_render_order_bevy = { path = "../sf_render_order_bevy", version = "0.1.0" }
 sf_sky_bevy.workspace = true
 workspace-hack.workspace = true
 
+[dev-dependencies]
+# Shader compile check (no GPU, no picture): wesl links precip.wesl against the vendored bevy_pbr as Bevy's
+# shader cache does; naga validates (as sf_surface_bevy's).
+naga = { workspace = true, features = ["wgsl-in"] }
+wesl = { workspace = true, features = ["naga-ext"] }
+
 [lints]
 workspace = true

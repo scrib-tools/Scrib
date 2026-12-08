@@ -25,7 +25,7 @@ struct PrecipParams {
     velocity: vec4<f32>,
     // x, y: width range m, z: intensity, w: minimum width px
     look: vec4<f32>,
-    // rgb: linear color (lit), a: opacity
+    // rgb: luminance (lit), nits, a: opacity
     color: vec4<f32>,
     // x: precipitation floor, render-space y (a water surface), y: 1 when
     // the floor is set (0: none, no floor)
@@ -175,5 +175,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Fogged like any translucent (RO-3): streaks fade into the fog with distance.
     let uv = (in.position.xy - view.main_pass_viewport.xy) / view.main_pass_viewport.zw;
     let fog = view_fog(fog_volume, fog_sampler, fog_params, fog_medium, view.world_from_clip, uv, view.world_position, in.world_position, view.exposure);
-    return view_fog_apply(vec4<f32>(precip.color.rgb, alpha), fog, FOG_BLEND);
+    // Exposed like the scene: the drops darken and brighten with it as the eye adapts.
+    return view_fog_apply(vec4<f32>(precip.color.rgb * view.exposure, alpha), fog, FOG_BLEND);
 }

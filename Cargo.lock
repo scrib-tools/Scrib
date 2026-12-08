@@ -9083,9 +9083,11 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "glam 0.33.12",
+ "naga",
  "sf_diag_bevy",
  "sf_render_order_bevy",
  "sf_sky_bevy",
+ "wesl",
  "workspace-hack",
 ]
 

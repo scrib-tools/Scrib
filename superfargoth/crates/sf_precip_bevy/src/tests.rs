@@ -38,15 +38,76 @@ fn layer_params_nest_and_light() {
         ..PrecipSlot::default()
     };
     let precip = Precip { brightness: 0.5, ..Precip::default() };
-    let p0 = layer_params(&flake, 0, &precip, Vec3::ONE, 2.0);
-    let p2 = layer_params(&flake, 2, &precip, Vec3::ONE, 2.0);
+    let p0 = layer_params(&flake, 0, &precip, 14.0, Vec3::ONE, 2.0);
+    let p2 = layer_params(&flake, 2, &precip, 14.0, Vec3::ONE, 2.0);
     assert_eq!(p0.volume, Vec4::new(8.0, 0.0, STREAK_S, 1.0));
     assert_eq!(p2.volume.y, 12.0, "far box skips the mid box");
     assert_eq!(p0.look.z, 1.0, "intensity clamped");
-    assert_eq!(p0.color.truncate(), Vec3::splat(0.5));
+    assert_eq!(p0.color.truncate(), nits(Vec3::splat(0.5), 14.0), "lit");
     assert!(p2.color.w < p0.color.w, "far box more transparent");
     assert_eq!(p0.offset.w, 2.0);
     assert_eq!(p0.velocity.w, 0.2);
+}
+
+/// The fragment's colour before the fog (`precip.color.rgb * view.exposure`, checked in `shader_tests`).
+fn shown(params: &PrecipParams, view_ev100: f32) -> Vec3 {
+    params.color.truncate() * Exposure { ev100: view_ev100 }.exposure()
+}
+
+/// At the scheduled exposure the drops show their kind's lit colour, at noon as at night; away from it they
+/// scale by the exposure ratio, as the scene does. The opacity never changes.
+#[test]
+fn the_colour_follows_the_exposure_from_the_schedule() {
+    let rain = PrecipSlot { intensity: 1.0, color: Vec4::new(0.55, 0.6, 0.65, 0.3), ..PrecipSlot::default() };
+    for (schedule, brightness) in [(14.0, 1.0), (9.5, 0.4), (4.5, 0.02)] {
+        let precip = Precip { brightness, ..Precip::default() };
+        let params = layer_params(&rain, 0, &precip, schedule, Vec3::ZERO, 0.0);
+        let today = Vec3::new(0.55, 0.6, 0.65) * brightness;
+        assert_eq!(params.color.w, 0.3);
+        for (stops, ratio) in [(0.0, 1.0), (1.0, 0.5), (-2.0, 4.0)] {
+            let now = shown(&params, schedule + stops);
+            assert!((now / (today * ratio) - 1.0).abs().max_element() < 1e-5, "EV {schedule} {stops:+}: {now}");
+        }
+    }
+}
+
+/// The colour is of this frame's schedule, not the last one's: hours skipped from noon to night would show
+/// the noon rain through the night's exposure for a frame, some 700 times too bright.
+#[test]
+fn a_skipped_day_shows_no_frame_of_the_other_hours_rain() {
+    #[derive(Resource)]
+    struct Schedule(f32);
+    let mut app = App::new();
+    let mut materials = Assets::<PrecipMaterial>::default();
+    let blank = PrecipMaterial {
+        params: PrecipParams::default(),
+        fog_params: Vec4::ZERO,
+        fog_volume: Handle::default(),
+        occ_clip: bevy_math::Mat4::IDENTITY,
+        occ_params: Vec4::ZERO,
+        occ_map: Handle::default(),
+        fog_medium: Handle::default(),
+    };
+    let material = materials.add(blank);
+    let rain = PrecipSlot { intensity: 1.0, ..PrecipSlot::default() };
+    app.insert_resource(materials)
+        .insert_resource(Precip { slots: [Some(rain), None], ..Precip::default() })
+        .insert_resource(Schedule(14.0))
+        .init_resource::<Time>()
+        .init_resource::<PrecipStats>()
+        .insert_resource(TranslucentFog { volume: Handle::default(), params: Vec4::ZERO })
+        .insert_resource(PrecipOcclusion { image: Handle::default(), clip_from_world: bevy_math::Mat4::IDENTITY, params: Vec4::ZERO })
+        .init_resource::<CurrentSky>();
+    add_update(&mut app);
+    app.add_systems(Update, (|s: Res<Schedule>, mut sky: ResMut<CurrentSky>| sky.0.ev100 = s.0).in_set(SkySystems::Apply));
+    app.world_mut().spawn((PrecipLayer::default(), MeshMaterial3d(material.clone()), Visibility::Hidden));
+    for ev100 in [14.0, 4.5, 14.0] {
+        app.world_mut().resource_mut::<Schedule>().0 = ev100;
+        app.update();
+        let params = app.world().resource::<Assets<PrecipMaterial>>().get(&material).expect("material").params;
+        let now = shown(&params, ev100);
+        assert!((now - rain.color.truncate()).abs().max_element() < 1e-5, "EV {ev100}: {now}");
+    }
 }
 
 #[test]
@@ -230,9 +291,9 @@ fn floor_defaults_off_and_packs_the_plane() {
     let rain = PrecipSlot { intensity: 1.0, ..PrecipSlot::default() };
     let none = Precip::default();
     assert_eq!(none.floor, None, "no floor by default");
-    assert_eq!(layer_params(&rain, 0, &none, Vec3::ZERO, 0.0).clip, Vec4::ZERO, "default: the shader's floor test is off");
+    assert_eq!(layer_params(&rain, 0, &none, 14.0, Vec3::ZERO, 0.0).clip, Vec4::ZERO, "default: the shader's floor test is off");
     let sea = Precip { floor: Some(-3.5), ..Precip::default() };
-    assert_eq!(layer_params(&rain, 1, &sea, Vec3::ZERO, 0.0).clip, Vec4::new(-3.5, 1.0, 0.0, 0.0));
+    assert_eq!(layer_params(&rain, 1, &sea, 14.0, Vec3::ZERO, 0.0).clip, Vec4::new(-3.5, 1.0, 0.0, 0.0));
 }
 
 #[test]
