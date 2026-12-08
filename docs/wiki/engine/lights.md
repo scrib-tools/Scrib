@@ -36,6 +36,11 @@ get shadow maps (see [shadows](shadows.md)). Night readability comes from an amb
   ambient is 300 nits x cell colour (`ambient` `:106`). The flat ambient lights diffuse only
   (`AmbientLightSpecular(false)`, `mw_environment_bevy/src/render.rs:183`; vendor row N1, `vendor/README.md:27`).
   Moonlight is 2.5 x pi x the floor in lux, artistic (`FULL_MOONLIGHT_FLOOR_RATIO`, `lights.rs:77`).
+- **Camera exposure.** Outdoors `sf_sky_bevy/src/exposure.rs` writes the sky camera's `Exposure`: the sun's schedule, or
+  `exposure.fixed_ev100` with `exposure.mode` fixed. `auto` (eye adaptation) is the default mode but needs `AutoExposurePlugin`, which the
+  game does not add yet, so it runs as `schedule`. Indoors `mw_doors_bevy` still writes EV100 7 itself, in every mode.
+- **Storm decks.** A weather's `sky.deck_light` (sun low, sun from 45 deg) takes more of the sun than its cover does, so storms are darker
+  than Overcast by day (`bevyrrowind/base/weather/extra-presets.ron`, `Weather::sun_light_factor`). Not the moon.
 - **Sky-side lights.** Sun, moon, lightning flash (`sf_weather_bevy/src/fx.rs`) and the cloud-shadow light are
   directional lights; see [sky-atmosphere-weather](sky-atmosphere-weather.md).
 - **Ray-traced path.** `PointLightProxy` turns point lights into emissive spheres for Solari

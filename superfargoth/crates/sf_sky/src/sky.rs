@@ -122,14 +122,6 @@ impl ExposureRange {
     pub fn clamp(&self, ev100: f32) -> f32 {
         ev100.clamp(self.min_ev100, self.max_ev100.max(self.min_ev100))
     }
-
-    /// For histogram auto exposure that adds `compensation - metered` EV to a
-    /// camera at `base_ev100` (Bevy's `AutoExposure` compensation curve, whose
-    /// axis is the metered average log2 luminance at the base exposure): the
-    /// compensation that keeps the resulting EV100 in range.
-    pub fn clamp_compensation(&self, base_ev100: f32, metered: f32, compensation: f32) -> f32 {
-        metered + base_ev100 - self.clamp(base_ev100 - (compensation - metered))
-    }
 }
 
 /// One directional light (sun or moon) as the renderer should see it.
@@ -246,12 +238,11 @@ impl SkySettings {
     /// The sky at `clock` under `weather`.
     pub fn evaluate(&self, clock: &SkyClock, weather: &Weather) -> SkyState {
         let celestial: Celestial = self.orbit.evaluate(clock, &self.calendar);
-        let direct = weather.direct_light_factor();
         let horizon = self.atmosphere.horizon_elevation(self.observer_altitude);
         let light = |pos: crate::SkyPosition, illuminance: f32, angular_size: f32| SkyLight {
             direction: pos.direction,
             elevation: pos.elevation,
-            illuminance: illuminance * direct,
+            illuminance: illuminance * weather.sun_light_factor(pos.elevation),
             transmittance: self.atmosphere.transmittance(
                 self.observer_altitude,
                 pos.elevation,

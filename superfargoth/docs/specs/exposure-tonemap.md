@@ -73,11 +73,16 @@ exposure from a modelled sun + sky + cloud budget: the old weather EV bias (X2) 
 baselines), `fixed` (`exposure.fixed_ev100`). The mode applies to exteriors and interiors alike, through one owner of the camera's
 exposure: the door code stops writing `Exposure` itself and states the place's reference EV instead.
 
-In `auto`: metered scene EV -> compensation curve -> speeds -> clamp -> rendered exposure.
+In `auto`: metered scene EV -> departure from what the place expects -> speeds -> clamp -> rendered exposure.
 
-- **Curve** (`exposure.comp.*`): stops over scene EV100. It is what keeps night dark, overcast ~1.5 stops under clear and storms below
-  that, with no weather-specific term. Fitted from the light-budget measurement (slice 2), at these targets: clear day as today; clear
-  night as EX-1's calibration; a lamp-lit interior near EV 7.
+- **Anchored adaptation** (changed 2026-12-08: slice 2a's table shows a curve over metered EV alone can't work, since Overcast at 30 deg and
+  Clear at 8 deg both meter 13.6). Each place has a reference: the EV we want there and the EV its meter should read when nothing is
+  unusual. Outdoors both follow the sun's elevation under a clear sky; indoors they are the place's data (EV 7 today). The eye follows
+  the **departure**: `EV = reference EV + f(metered - expected)`. `f` is a curve (`exposure.adapt.*`) that follows small departures
+  partly and large ones more. So clear day and clear night keep today's calibration, overcast lands ~1.5 stops under clear, and an
+  alley or a cave opens up. Our inference from the table, not a technique found in a shipped game.
+- **Storms darker than overcast** is weather data (`sky.deck_light` per weather, "Slice 2b"), not an exposure rule: today Thunderstorm has less
+  cover than Overcast and comes out brighter.
 - **Clamp:** `exposure.min_ev100` stays the lamps' guard; `exposure.max_ev100` above noon.
 - **Speeds:** 3 stops/s toward bright, 1 toward dark (Bevy's defaults), tunable.
 - **Cuts** (door, teleport, fast travel, load, mode change): `AutoExposure::reset`. Walking through a cave mouth is not a cut.
@@ -122,7 +127,8 @@ Target: meter + adaptation + local exposure <= 0.4 ms GPU on High (a budget, not
    Tests: shaders link and validate; history ratio exact on the CPU twin or uniform; a headless app gives `AutoExposureState`.
    **Built 2026-12-08**, see "Slice 1 as built".
 2. **Exposure control and missing light.** Light-budget measurement (X0), dusk hold, cloud ambient, modes, curve, clamps, cut resets, interiors.
-   **2a (measurement, dusk hold, cloud ambient) built 2026-12-08**, see "Slice 2a as built"; 2b is the rest.
+   **2a (measurement, dusk hold, cloud ambient) built 2026-12-08**, see "Slice 2a as built". **2b: the framework half
+   and the storm data are built, the game still runs the schedule**, see "Slice 2b, as built so far".
    Decide the metering source from what the frame holds (albedo available or not) and write it here.
    Tests: dusk never darker than deep night on the CPU model; curve hits its targets; reset on each cut; an override changes behaviour.
 3. **Local exposure + GT7 + grade tunables.** Tests: neutral settings are an identity; GT7 matches the reference code's values.
@@ -216,6 +222,57 @@ log2((ground + sky) / 2) + 3, sky = fill / pi + cloud: half the frame each, K = 
 - **Thunderstorm is brighter than Overcast** (-1.4 stops against -2.3): its preset has less cover (0.65 against 1), so less dimming. Exposure
   keeps that order; "storms darker still" (owner 2026-11-26) needs the weather's data (`SkyTerms::overcast_dimming` per weather).
 - At the schedule's exposure, Overcast 1.5 stops under Clear by cloud light alone would take `sky.cloud.ambient_nits` ~15 000.
+
+### Slice 2b, as built so far (2026-12-08)
+
+**The game does not adapt yet.** The exposure owner, the modes, the anchored adaptation and the cuts are in the framework; no app adds
+`AutoExposurePlugin`, and without it `auto` runs as `schedule`. Left: see the end of this section.
+
+- **One owner** (`sf_sky_bevy/src/exposure.rs`, settings and maths in `sf_sky/src/exposure.rs`). The camera's `Exposure` is always the
+  reference EV (or the fixed one). `CameraPlace` states where the camera is: `Sky`, or `Indoors` with that place's data. In `auto` the
+  camera also carries `AutoExposure`; the other modes remove it, so they cost and draw what they did.
+- **The departure is uniform data on the GPU** (`AutoExposure::anchor`, `vendor/README.md` "Pre-exposure"), not the compensation curve:
+  that is an asset with an 8-bit table over metered EV, and a moving reference would rebuild it every frame. The shader does
+  `target = camera EV + f(metered - expected)`, then speeds, then `correction_range`, which is the absolute min/max.
+- **f:** dark side 0.5 of a departure up to 2 stops, 0.7 beyond; bright side 0.25 and 0.6 (`exposure.adapt.*`, all guesses fitted to the
+  Overcast target). Every share stays under 1, so light written without `view.exposure` settles instead of running away.
+- **Expected reading** = reference + an offset by sun height (`exposure.expected.night`, `.horizon`, `.day`), measured on the rendered
+  clear sky (`print_metered_clear_sky`, GPU; level view over albedo 0.3, haze 20, no clouds):
+
+  | Sun deg | 45 | 30 | 15 | 8 | 4 | 2 | 0 | -2 | -4 | -6 | -8 | -12 | -16 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | Reference EV100 | 14.00 | 13.62 | 12.83 | 12.00 | 11.00 | 10.50 | 9.50 | 8.50 | 7.00 | 5.50 | 4.50 | 4.50 | 4.50 |
+  | Metered minus reference, north | +2.35 | +2.29 | +2.19 | +2.09 | +2.08 | +1.87 | +2.04 | +1.47 | +1.70 | +1.10 | +0.49 | -1.61 | -1.87 |
+  | Toward the sun | +2.48 | +2.67 | +2.82 | +2.73 | +2.62 | +2.29 | +2.28 | +1.72 | +1.93 | +1.42 | +0.80 | -1.55 | -1.87 |
+
+  Defaults: day 2.4, horizon 2.0, night -1.9. The CPU model reads ~0.85 stops lower by day. Towns, dark ground and the game's own clear
+  weather were not metered, so a real street probably departs to the dark side. Indoors: EV 7, offset 0 (guess, never metered).
+- **Cuts:** every black frame of a transition, another place, a reference that jumps by `exposure.adapt.cut_stops`, a mode change,
+  `ExposureCut` from the app. The shader takes the first reading after a reset in the same frame, so neither the reference nor a ramp shows.
+- **Metering without albedo: not built.** The raster path has no G-buffer (depth, normal and motion prepasses only; a G-buffer exists
+  on the ray-traced path), so it needs a new full-screen albedo target: RGBA8 at 1707x960 is ~6.6 MB plus its writes in every
+  opaque pass (estimate, not measured). The meter reads the lit image, trimmed 10 % each side, centre-weighted (`exposure.meter.*`).
+- **Ray-traced path:** `pre_exposure` is off there (Ray Reconstruction is not told one); the image is corrected at tonemapping.
+- **Storms: `sky.deck_light`, not `overcast_dimming`.** Dimming is bounded by the cover: even at 0.95 Thunderstorm stays 0.6-0.7 stops
+  *brighter* than Overcast. `deck_light` is what the deck leaves of the sun beyond its cover, sun low and from 45 degrees; one number
+  can't do it, the room between Overcast and night being ~1 stop at 45 degrees and ~0.1 at 4. It applies to the sun only, in every mode, so it
+  also dims the sky's light and the AI's outdoor light level (both read the sun). Values in `bevyrrowind/base/weather/extra-presets.ron`;
+  one more storm needs: a line there.
+
+  | Stops vs Overcast, schedule | 45 deg | 30 | 15 | 8 |
+  |---|---|---|---|---|
+  | Thunderstorm (0.53, 0.3) | -0.45 | -0.27 | -0.14 | 0.00 |
+  | Ashstorm (0.85, 0.5) | -0.73 | -0.50 | -0.20 | +0.03 |
+  | Blight (0.87, 0.5) | -0.72 | -0.49 | -0.20 | +0.02 |
+  | Blizzard (1.0, 0.55) | -0.46 | -0.33 | -0.18 | -0.10 |
+
+  The 2a table's storm rows are from before this.
+- **Anchored, on the CPU model** (Clear's own reading as the expected one): Overcast -1.60, -1.51, -1.30 stops under Clear at 45, 30, 15
+  degrees; storms 0.07-0.44 under Overcast and 1.2-1.6 over night. The gap between storms and Overcast shrinks, because the eye follows half.
+
+**Left in 2b** (files and plan: `.sessions/exposure.md`): `AutoExposurePlugin` in the game; `schedule` forced for perf and screenshot runs; the
+doors code stating `CameraPlace` instead of writing `Exposure`, with door tests per mode; the `sf.exposure.place` records registered and
+read; a cut on entering the game; the `exposure` console command; the check of colours written without `view.exposure`.
 
 ## Risks
 

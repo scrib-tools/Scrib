@@ -18,4 +18,12 @@
     // Wind dries surfaces faster than still air (Guess; dry weathers 0.25 per game hour).
     "surface.drying": 0.75,
   }),
+
+  // Storm decks: darker than Overcast by day, never darker than the night. `sky.deck_light` is the
+  // share of the sun left beyond what the cover takes, sun on the horizon then from 45 degrees up.
+  // Measured by `print_storm_deck` (mw_environment_bevy); `storms_are_darker_than_overcast` holds them.
+  patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: { "sky.deck_light": (0.53, 0.3) }),
+  patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: { "sky.deck_light": (0.85, 0.5) }),
+  patch(kind: "weather.preset", id: "mw_weather/blight", set: { "sky.deck_light": (0.87, 0.5) }),
+  patch(kind: "weather.preset", id: "mw_weather/blizzard", set: { "sky.deck_light": (1.0, 0.55) }),
 ]

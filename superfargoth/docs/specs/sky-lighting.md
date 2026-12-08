@@ -57,11 +57,8 @@ precipitation, stars, moon phases on the disk, surface wetness.
 - **Exposure range** (lighting job 2026-10-13, owner option A):
   `SkySettings::exposure_range` (`ExposureRange { min_ev100, max_ev100 }`,
   UE's auto-exposure Min/Max EV100) clamps the camera EV100 whatever
-  drives it: the schedule clamps its sample, histogram auto exposure gets
-  the clamp baked into its compensation curve
-  (`ExposureRange::clamp_compensation`: Bevy's `AutoExposure` has a
-  metering range but no output clamp, so the curve is sampled every 0.5 EV
-  and limited to `x + base - clamp(base - (c - x))`). The framework default
+  drives it: the schedule clamps its sample, eye adaptation clamps on the GPU
+  (`AutoExposure::correction_range`, `sf_sky_bevy/src/exposure.rs`). The framework default
   is wide (-10..20, no clamp). Why a floor: local lights are calibrated
   once for the interior EV100 (7); a night exterior opening to EV 0.5-2
   showed them 30-90x brighter than calibrated and blew out walls near

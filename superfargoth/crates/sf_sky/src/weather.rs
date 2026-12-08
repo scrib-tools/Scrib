@@ -13,6 +13,9 @@ pub use sf_wind::Wind;
 
 use crate::atmosphere::MediumScales;
 
+/// Sun elevation from which [`Weather::deck_light`]'s second value holds, degrees.
+pub const DECK_HIGH_DEG: f32 = 45.0; // tunables: const (definition: the elevation the weather data is given at)
+
 /// The current weather, as continuous values that blend linearly.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -21,6 +24,11 @@ pub struct Weather {
     pub cloud_cover: f32,
     /// Fraction of direct sun/moon light that overcast blocks at full cover.
     pub overcast_dimming: f32,
+    /// What a thick deck leaves of the sunlight its cover lets through (and of the sky that light
+    /// makes): with the sun on the horizon, then from [`DECK_HIGH_DEG`] up. `[1, 1]`: no more
+    /// than its cover takes. A storm cloud blocks most with the sun over it and least when the light
+    /// comes in under its edge. The sun only: the night is the floor's.
+    pub deck_light: [f32; 2],
     /// Aerosol density multiplier: 1 is a clear day, higher is hazy or dusty.
     pub haze: f32,
     /// Density of the absorbing dust/ash terms (weather.md N2): 0 is none,
@@ -55,6 +63,7 @@ impl Default for Weather {
         Self {
             cloud_cover: 0.0,
             overcast_dimming: 0.8,
+            deck_light: [1.0; 2],
             haze: 1.0,
             dust: 0.0,
             dust_tint: Vec3::ONE,
@@ -78,6 +87,7 @@ impl Weather {
         Self {
             cloud_cover: mix(self.cloud_cover, to.cloud_cover),
             overcast_dimming: mix(self.overcast_dimming, to.overcast_dimming),
+            deck_light: [mix(self.deck_light[0], to.deck_light[0]), mix(self.deck_light[1], to.deck_light[1])],
             haze: mix(self.haze, to.haze),
             dust: mix(self.dust, to.dust),
             dust_tint: self.dust_tint.lerp(to.dust_tint, t),
@@ -107,6 +117,14 @@ impl Weather {
             dust: self.dust,
             dust_tint: self.dust_tint,
         }
+    }
+
+    /// Multiplier on the sun at `elevation` radians: [`Self::direct_light_factor`] and the deck's own
+    /// ([`Self::deck_light`], by the sine of the elevation).
+    pub fn sun_light_factor(&self, elevation: f32) -> f32 {
+        let high = (elevation.sin() / DECK_HIGH_DEG.to_radians().sin()).clamp(0.0, 1.0);
+        let [low, top] = self.deck_light;
+        self.direct_light_factor() * (low + (top - low) * high).clamp(0.0, 1.0)
     }
 
     /// Multiplier on direct sun and moon light from cloud cover.

@@ -151,6 +151,9 @@ pub struct SkyTerms {
     pub dust: f32,
     pub dust_tint: Vec3,
     pub overcast_dimming: f32,
+    /// What a thick deck leaves of the sun beyond its cover, sun low then high
+    /// (`sf_sky::Weather::deck_light`; `[1, 1]`: all of it).
+    pub deck_light: [f32; 2],
     /// Sun glare multiplier, `[0, 1]` (`sf_sky::Weather::sun_glare`).
     pub sun_glare: f32,
     /// Multiplier on `haze` over the hour of day (empty: 1), e.g. morning haze.
@@ -205,6 +208,7 @@ impl Default for SkyTerms {
             dust: w.dust,
             dust_tint: w.dust_tint,
             overcast_dimming: w.overcast_dimming,
+            deck_light: w.deck_light,
             sun_glare: w.sun_glare,
             haze_by_hour: KeyCurve::default(),
             ambient_tint_by_hour: Default::default(),

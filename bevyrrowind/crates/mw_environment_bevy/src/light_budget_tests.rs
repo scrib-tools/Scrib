@@ -15,14 +15,29 @@ const DAY: f64 = 172.0;
 /// Reflectance of the ground (stone, dry soil): the table's surface.
 const ALBEDO: f32 = 0.3;
 
+/// Darker than Overcast by day.
+const STORMS: [WeatherType; 4] = [WeatherType::Thunderstorm, WeatherType::Ashstorm, WeatherType::Blight, WeatherType::Blizzard];
+
+/// The weathers as the game loads them: generated from the ini's defaults, then the shipped patches.
 fn book() -> WeatherBook {
+    book_with(|_| {})
+}
+
+fn book_with(edit: impl FnOnce(&mut Vec<(RecordId, sf_weather::WeatherPreset)>)) -> WeatherBook {
     let mut db = RecordDb::new();
     db.register::<Region>("REGN").expect("new db");
     let esm = db.add_source("Test.esm", &[]);
     let region = Region { id: REGION.to_owned(), name: REGION.to_owned(), ..Region::default() };
     db.define(esm, RecordId::new(REGION), region).expect("one region");
+    let source = MwWeather::build(&db, None).define_into(&mut db, &[esm]).expect("weather records");
+    let patches = mw_base::GAME.text(mw_weather::EXTRA_PRESET_RECORDS);
+    let applied = sf_records::apply_record_file(&mut db, source, &patches, sf_records::RecordFormat::Ron).expect("the shipped weather patches");
+    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+    let all = |db: &RecordDb| db.iter::<sf_weather::WeatherPreset>().map(|(id, p)| (id.clone(), p.clone())).collect();
+    let mut presets: Vec<_> = all(&db);
+    edit(&mut presets);
     let w = MwWeather::build(&db, None);
-    WeatherBook::new(w.presets, w.climates, w.precip_kinds)
+    WeatherBook::new(presets, w.climates, w.precip_kinds)
 }
 
 /// The exterior's sky, moonless (the moonlight is its own matter).
@@ -96,7 +111,7 @@ impl Budget {
         let pi = std::f32::consts::PI;
         let fill_lux = state.sun.sky_fill + pi * glow;
         Self {
-            direct_factor: weather.direct_light_factor(),
+            direct_factor: weather.sun_light_factor(state.sun.elevation),
             shadow_mean,
             sun_lux,
             fill_lux,
@@ -240,6 +255,79 @@ fn print_light_budget() {
                     b.meter_ev100(),
                 );
             }
+        }
+    }
+}
+
+/// Storms are darker than Overcast from 15 degrees of sun up, and no brighter under it than the eye
+/// tells (a tenth of a stop); [`no_moment_is_darker_than_deep_night`] holds the other side.
+#[test]
+fn storms_are_darker_than_overcast() {
+    let (book, sky) = (book(), sky());
+    let at = |ty, deg| {
+        let clock = evening(&sky, deg);
+        Budget::new(&sky, clock, &weather(&book, ty, clock)).scene_value()
+    };
+    for ty in STORMS {
+        let under = |deg| (at(ty, deg) / at(WeatherType::Overcast, deg)).log2();
+        println!("{ty:?} vs Overcast at 45, 30, 15, 8: {:+.2}, {:+.2}, {:+.2}, {:+.2}", under(45.0), under(30.0), under(15.0), under(8.0));
+        assert!(under(45.0) < -0.4 && under(30.0) < -0.2, "{ty:?}");
+        assert!(half_degrees(15, 45).all(|d| under(d) < -0.05) && under(8.0) < 0.1, "{ty:?}");
+    }
+}
+
+/// Anchored adaptation (slice 2b) on this model: the default settings, each weather read against what
+/// Clear reads at the same sun. The model's own Clear is the expected reading: it has no twilight sky
+/// and reads lower than the rendered one the tunables hold.
+#[test]
+fn the_anchored_exposure_keeps_the_weathers_apart() {
+    let (book, sky) = (book(), sky());
+    let eye = sf_sky_bevy::sf_sky::exposure::Adaptation::default();
+    let value = |ty, deg| {
+        let clock = evening(&sky, deg);
+        let at = |ty| Budget::new(&sky, clock, &weather(&book, ty, clock));
+        let (b, clear) = (at(ty), at(WeatherType::Clear));
+        let ev = sky.exposure_range.clamp(b.state.ev100 + eye.follow(b.meter_ev100() - clear.meter_ev100()));
+        b.ground / (1.2 * ev.exp2())
+    };
+    let stops = |a: f32, b: f32| (a / b).log2();
+    for deg in [45.0, 30.0, 15.0] {
+        let overcast = value(WeatherType::Overcast, deg);
+        println!("anchored at {deg} deg: Overcast {:+.2} vs Clear", stops(overcast, value(WeatherType::Clear, deg)));
+        for ty in STORMS {
+            println!("  {ty:?} {:+.2} vs Overcast, {:+.2} vs night", stops(value(ty, deg), overcast), stops(value(ty, deg), value(ty, -14.0)));
+            assert!(value(ty, deg) < overcast && value(ty, deg) > value(ty, -14.0), "{ty:?} at {deg} deg");
+        }
+    }
+    let gap = stops(value(WeatherType::Overcast, 30.0), value(WeatherType::Clear, 30.0));
+    assert!((gap + 1.5).abs() < 0.3, "Overcast {gap} stops from Clear (owner 2026-11-26: about 1.5 under)");
+    for ty in WeatherType::ALL {
+        let clock = evening(&sky, -14.0);
+        let b = Budget::new(&sky, clock, &weather(&book, ty, clock));
+        assert!(stops(value(ty, -14.0), b.scene_value()).abs() < 0.01, "{ty:?}: the night is the schedule's");
+    }
+}
+
+/// The room a storm's `deck_light` has between Overcast and the night.
+#[test]
+#[ignore = "measurement: storms against Overcast and the night, by deck_light"]
+fn print_storm_deck() {
+    let sky = sky();
+    for ty in STORMS {
+        for (low, high) in [(1.0_f32, 1.0_f32), (1.0, 0.5), (1.0, 0.3), (1.0, 0.2), (0.7, 0.3), (0.7, 0.2), (0.5, 0.3), (0.5, 0.2), (0.4, 0.2), (0.3, 0.2)] {
+            let book = book_with(|presets| {
+                for (_, p) in presets.iter_mut().filter(|(id, _)| *id == ty.preset_id()) {
+                    p.sky.deck_light = [low, high];
+                }
+            });
+            let at = |ty, deg| {
+                let clock = evening(&sky, deg);
+                Budget::new(&sky, clock, &weather(&book, ty, clock)).scene_value()
+            };
+            let night = at(ty, -14.0);
+            let (deg, lowest) = half_degrees(1, 45).map(|d| (d, at(ty, d))).min_by(|a, b| a.1.total_cmp(&b.1)).expect("a day");
+            let vs: Vec<String> = [45.0, 30.0, 15.0, 8.0, 4.0].iter().map(|d| format!("{:+.2}", (at(ty, *d) / at(WeatherType::Overcast, *d)).log2())).collect();
+            println!("storm | {ty:?} {low:.2} {high:.2}: darkest {:+.2} vs night at {deg}; vs Overcast at 45, 30, 15, 8, 4: {}", (lowest / night).log2(), vs.join(", "));
         }
     }
 }

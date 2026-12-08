@@ -567,14 +567,16 @@ fn exposure_range_floors_the_night_and_leaves_the_day() {
     assert!(close(r.clamp(10.0), 4.0, 1e-6) && close(r.clamp(-3.0), 4.0, 1e-6));
 }
 
+/// A thick deck takes more of the sun the higher it stands, and the default takes nothing more.
 #[test]
-fn clamped_compensation_keeps_auto_exposure_in_range() {
-    let r = ExposureRange { min_ev100: 3.5, max_ev100: 15.0 };
-    // Base 7, a night street metered at -11 with -4.5 compensation: EV100 0.5, floored to 3.5.
-    let c = r.clamp_compensation(7.0, -11.0, -4.5);
-    assert!(close(7.0 - (c + 11.0), 3.5, 1e-5));
-    // In range: unchanged.
-    assert!(close(r.clamp_compensation(7.0, -3.0, -3.6), -3.6, 1e-6));
+fn a_decks_own_shade_follows_the_sun() {
+    let plain = Weather { cloud_cover: 0.9, ..Weather::default() };
+    let w = Weather { deck_light: [0.8, 0.2], ..plain };
+    let share = |deg: f32| w.sun_light_factor(deg.to_radians()) / w.direct_light_factor();
+    assert!(close(share(-5.0), 0.8, 1e-5) && close(share(0.0), 0.8, 1e-5));
+    assert!(close(share(45.0), 0.2, 1e-5) && close(share(80.0), 0.2, 1e-5));
+    assert!(share(10.0) > share(20.0) && share(20.0) > share(40.0));
+    assert!(close(plain.sun_light_factor(0.5), plain.direct_light_factor(), 1e-6));
 }
 
 // ---- night sky: moons, stars, sun disk ----
