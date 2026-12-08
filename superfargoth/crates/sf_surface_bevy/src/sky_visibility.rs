@@ -112,6 +112,31 @@ pub const SKY_DIVISOR: Def<u32> = def!(count "gi.sky.resolution_divisor" = 2)
     .help("Screen pixels per result pixel each way (2 = half resolution)")
     .source(Source::Guess);
 
+/// `gi.sky.near_share`: [`SkyVisibilitySettings::near_share`].
+pub const SKY_NEAR_SHARE: Def<f32> = def!(float "gi.sky.near_share" = 0.95)
+    .range(0.1, 1.0)
+    .help("The fine near height map is read out to this share of its half width (64 m), the coarse far one beyond")
+    .source(Source::Guess);
+
+/// `gi.sky.terrain_first_m`: [`SkyVisibilitySettings::terrain_first_m`].
+pub const SKY_TERRAIN_FIRST_M: Def<f32> = def!(float "gi.sky.terrain_first_m" = 1.0)
+    .range(0.0, 16.0)
+    .unit(Unit::Meters)
+    .help("The terrain blocks the sky from this far on; closer, small bumps would darken themselves")
+    .source(Source::Guess);
+
+/// `gi.sky.lift_texels`: [`SkyVisibilitySettings::lift_texels`].
+pub const SKY_LIFT_TEXELS: Def<f32> = def!(float "gi.sky.lift_texels" = 1.5)
+    .range(0.0, 8.0)
+    .help("The march starts this many height map texels off the surface: lower darkens surfaces by themselves, higher loses low blockers")
+    .source(Source::Guess);
+
+/// `gi.sky.blur_tolerance`: [`SkyVisibilitySettings::blur_tolerance`].
+pub const SKY_BLUR_TOLERANCE: Def<f32> = def!(float "gi.sky.blur_tolerance" = 0.02)
+    .range(0.001, 0.5)
+    .help("The blur mixes pixels this close in depth (share of the view depth): lower keeps the pattern, higher bleeds over edges")
+    .source(Source::Guess);
+
 /// What the sky visibility does (bound to the `gi.sky.*` tunables by [`build`]).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct SkyVisibilitySettings {
@@ -128,6 +153,14 @@ pub struct SkyVisibilitySettings {
     pub reach_m: f32,
     /// Screen pixels per result pixel, each way.
     pub divisor: u32,
+    /// The near map hands over to the far one at this share of its half width.
+    pub near_share: f32,
+    /// The terrain blocks from this far on.
+    pub terrain_first_m: f32,
+    /// How far the march starts off the surface, in map texels.
+    pub lift_texels: f32,
+    /// The blur's depth tolerance, share of the view depth.
+    pub blur_tolerance: f32,
 }
 
 impl Default for SkyVisibilitySettings {
@@ -142,6 +175,10 @@ impl Default for SkyVisibilitySettings {
             first_step_m: SKY_FIRST_STEP_M.default_value(),
             reach_m: SKY_REACH_M.default_value(),
             divisor: SKY_DIVISOR.default_value(),
+            near_share: SKY_NEAR_SHARE.default_value(),
+            terrain_first_m: SKY_TERRAIN_FIRST_M.default_value(),
+            lift_texels: SKY_LIFT_TEXELS.default_value(),
+            blur_tolerance: SKY_BLUR_TOLERANCE.default_value(),
         }
     }
 }
@@ -182,8 +219,8 @@ pub(crate) fn update(
 }
 
 const FORMAT: TextureFormat = TextureFormat::Rg32Float;
-/// `SkyParams` in `sky_visibility.wesl`: two matrices and four `vec4`.
-const PARAM_SLOTS: usize = 12; // tunables: const (layout: uniform size)
+/// `SkyParams` in `sky_visibility.wesl`: two matrices and five `vec4`.
+pub(crate) const PARAM_SLOTS: usize = 13; // tunables: const (layout: uniform size)
 /// The terrain parameter slots the march reads (through `P_HEIGHT`'s ten levels).
 const TERRAIN_SLOTS: usize = 26; // tunables: const (layout: buffer size)
 
@@ -307,14 +344,15 @@ impl FromWorld for SkyGpu {
 /// `SkyParams` of `sky_visibility.wesl`. `far`: whether the far pack holds a map (the near one does, or
 /// nothing runs).
 #[allow(clippy::cast_precision_loss)]
-fn params(s: &SkyVisibilitySettings, u: &SurfaceUniform, far: bool) -> Vec<u8> {
+pub(crate) fn params(s: &SkyVisibilitySettings, u: &SurfaceUniform, far: bool) -> Vec<u8> {
     let level = |on: bool, shelter: Vec4, canopy: Vec4| [if on { 1.0 } else { 0.0 }, shelter.y, canopy.z, shelter.z];
     let first = s.first_step_m.max(0.01);
     let rows = [
         level(true, u.shelter, u.canopy),
         level(far, u.far_shelter, u.far_canopy),
         [s.directions.max(1) as f32, s.steps.max(1) as f32, first, s.reach_m.max(first)],
-        [s.leaf_pass, s.divisor.max(1) as f32, 0.0, 0.0],
+        [s.leaf_pass, s.divisor.max(1) as f32, s.near_share, s.terrain_first_m],
+        [s.lift_texels, s.blur_tolerance, 0.0, 0.0],
     ];
     let clips = [u.shelter_clip_from_world, u.far_clip_from_world];
     clips.iter().flat_map(Mat4::to_cols_array).chain(rows.into_iter().flatten()).flat_map(f32::to_le_bytes).collect()
@@ -442,6 +480,10 @@ pub(crate) fn build(app: &mut App) {
     let _ = app.add_tunable(&SKY_FIRST_STEP_M).bind_resource(|s: &mut S, v| s.first_step_m = v);
     let _ = app.add_tunable(&SKY_REACH_M).bind_resource(|s: &mut S, v| s.reach_m = v);
     let _ = app.add_tunable(&SKY_DIVISOR).bind_resource(|s: &mut S, v| s.divisor = v);
+    let _ = app.add_tunable(&SKY_NEAR_SHARE).bind_resource(|s: &mut S, v| s.near_share = v);
+    let _ = app.add_tunable(&SKY_TERRAIN_FIRST_M).bind_resource(|s: &mut S, v| s.terrain_first_m = v);
+    let _ = app.add_tunable(&SKY_LIFT_TEXELS).bind_resource(|s: &mut S, v| s.lift_texels = v);
+    let _ = app.add_tunable(&SKY_BLUR_TOLERANCE).bind_resource(|s: &mut S, v| s.blur_tolerance = v);
     app.add_feature_switch(&SKY_SWITCH);
     if app.get_sub_app(RenderApp).is_none() {
         return;

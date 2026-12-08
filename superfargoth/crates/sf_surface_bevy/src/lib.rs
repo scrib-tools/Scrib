@@ -163,6 +163,10 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &sky_visibility::SKY_FIRST_STEP_M,
     &sky_visibility::SKY_REACH_M,
     &sky_visibility::SKY_DIVISOR,
+    &sky_visibility::SKY_NEAR_SHARE,
+    &sky_visibility::SKY_TERRAIN_FIRST_M,
+    &sky_visibility::SKY_LIFT_TEXELS,
+    &sky_visibility::SKY_BLUR_TOLERANCE,
 ];
 
 /// The far shelter level (SW-5e; `sf_surface::view::ShelterLevel::far`): a second capture of

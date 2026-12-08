@@ -18,8 +18,14 @@ struct SkyParams {
     far: vec4<f32>,
     /// x: directions; y: steps; z: first step (m); w: reach (m).
     march: vec4<f32>,
-    /// x: share of the sky light leaves let through; y: pixels per texel of the result.
+    /// x: share of the sky light leaves let through; y: pixels per texel of the result; z: the near map
+    /// hands over to the far one at this share of its half width; w: the terrain blocks from this far
+    /// on (m): closer, its own relief is the receiver's.
     look: vec4<f32>,
+    /// x: the receiver leaves its surface by this many map texels, and casters rise by as much before
+    /// they block (a map cannot tell a surface from itself within a texel); y: depth tolerance of the
+    /// blur, share of the view depth.
+    tolerance: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -39,9 +45,9 @@ struct SkyParams {
 const P_CAMERA: u32 = 0u;
 const P_ORIGIN: u32 = 1u;
 const P_VALID: u32 = 3u;
-const P_HEIGHT: u32 = 16u;
-const HEIGHT_LEVELS: u32 = 10u;
-const SIZE: i32 = 512;
+const P_HEIGHT: u32 = 16u; // tunables: const (layout: the terrain's parameter slots)
+const HEIGHT_LEVELS: u32 = 10u; // tunables: const (layout: the terrain's clipmap levels)
+const SIZE: i32 = 512; // tunables: const (layout: the terrain's clipmap size)
 
 const HALF_PI: f32 = 1.5707963;
 const TAU: f32 = 6.2831853;
@@ -49,15 +55,6 @@ const TAU: f32 = 6.2831853;
 const NONE: f32 = -1.0e6;
 /// The view depth stored for the sky.
 const SKY_Z: f32 = 1.0e6;
-/// The near map hands over to the far one at this share of its half width.
-const NEAR_EDGE: f32 = 0.95;
-/// The terrain blocks from this far on (m): closer, its own relief is the receiver's.
-const TERRAIN_FIRST_M: f32 = 1.0;
-/// The receiver leaves its surface by this many map texels, and casters rise by as much before they
-/// block: a map cannot tell a surface from itself within a texel.
-const LIFT_TEXELS: f32 = 1.5;
-/// Depth tolerance of the blur, share of the view depth.
-const BLUR_TOLERANCE: f32 = 0.02;
 
 /// The terrain's render-space height at `xz`, from the finest resident clipmap level whose spacing
 /// is at least about `footprint_m`.
@@ -174,10 +171,10 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     let near_c = sky.near_clip * vec4(here, 1.0);
-    let near_on = sky.near.x > 0.0 && max(abs(near_c.x), abs(near_c.y)) < NEAR_EDGE;
+    let near_on = sky.near.x > 0.0 && max(abs(near_c.x), abs(near_c.y)) < sky.look.z;
     let texel = select(sky.far.w, sky.near.w, near_on);
     // Far pixels see coarse LODs, off the maps' heights by a little more.
-    let lift = LIFT_TEXELS * texel + 0.001 * z;
+    let lift = sky.tolerance.x * texel + 0.001 * z;
     let q = here + n * lift;
     let near_q = sky.near_clip * vec4(q, 1.0);
     let far_q = sky.far_clip * vec4(q, 1.0);
@@ -208,15 +205,15 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             let fc = far_q.xy + far_step * t;
             // x: solid casters' height over the receiver, y: leaves'.
             var over = vec2(NONE);
-            if sky.near.x > 0.0 && max(abs(nc.x), abs(nc.y)) < NEAR_EDGE {
+            if sky.near.x > 0.0 && max(abs(nc.x), abs(nc.y)) < sky.look.z {
                 let uv = nc * vec2(0.5, -0.5) + 0.5;
                 over = textureLoad(near_pack, vec2<i32>(uv * near_size), 0).xy - near_h - lift;
             } else if sky.far.x > 0.0 && max(abs(fc.x), abs(fc.y)) < 1.0 {
                 let uv = fc * vec2(0.5, -0.5) + 0.5;
-                over = textureLoad(far_pack, vec2<i32>(uv * far_size), 0).xy - far_h - LIFT_TEXELS * sky.far.w;
+                over = textureLoad(far_pack, vec2<i32>(uv * far_size), 0).xy - far_h - sky.tolerance.x * sky.far.w;
             }
             var ground = NONE;
-            if t >= TERRAIN_FIRST_M {
+            if t >= sky.look.w {
                 ground = terrain_height(q.xz + dir * t, 0.125 * t) - q.y;
             }
             solid = max(solid, max(over.x, ground) / t);
@@ -257,7 +254,7 @@ fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
             let at = clamp(cell + vec2(x, y), vec2(0), last);
             let s = textureLoad(marched, at, 0).xy;
             let plane = c.y + dot(slope, vec2<f32>(at - cell));
-            let w = exp(-abs(s.y - plane) / (BLUR_TOLERANCE * c.y));
+            let w = exp(-abs(s.y - plane) / (sky.tolerance.y * c.y));
             sum += s.x * w;
             weight += w;
         }

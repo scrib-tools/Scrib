@@ -14,8 +14,8 @@ use bevy::winit::WinitPlugin;
 use sf_tunables::{AnyDef, SetBy, Value};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 
-use crate::sky_visibility::{SKY_ENABLED, SKY_FLOOR};
-use crate::{NoSurfaceShelter, SkyVisibilityWanted, SurfaceStats, SurfaceUniform, SurfaceWeatherCamera, SurfaceWeatherPlugin};
+use crate::sky_visibility::{PARAM_SLOTS, SKY_BLUR_TOLERANCE, SKY_ENABLED, SKY_FLOOR, SKY_LIFT_TEXELS, SKY_NEAR_SHARE, SKY_TERRAIN_FIRST_M, params};
+use crate::{NoSurfaceShelter, SkyVisibilitySettings, SkyVisibilityWanted, SurfaceStats, SurfaceUniform, SurfaceWeatherCamera, SurfaceWeatherPlugin};
 
 fn set(app: &mut App, def: &dyn AnyDef, value: Value) {
     let mut tunables = app.world_mut().resource_mut::<Tunables>();
@@ -46,6 +46,23 @@ fn switch_and_override_change_the_uniform_in_clear_weather() {
     app.update();
     let u = *app.world().resource::<SurfaceUniform>();
     assert!(u.sky == Vec4::ZERO && u.shelter.x == 0.0, "off: no pass and no maps: {u:?}");
+}
+
+/// The march's and the blur's own tunables reach the passes' parameters.
+#[test]
+fn overrides_reach_the_pass_parameters() {
+    let mut app = crate::tests::app();
+    app.add_plugins(TunablesPlugin);
+    app.finish();
+    for (def, v) in [(&SKY_NEAR_SHARE, 0.5), (&SKY_TERRAIN_FIRST_M, 3.0), (&SKY_LIFT_TEXELS, 2.5), (&SKY_BLUR_TOLERANCE, 0.25)] {
+        set(&mut app, def, Value::Float(v));
+    }
+    app.update();
+    app.update();
+    let bytes = params(app.world().resource::<SkyVisibilitySettings>(), app.world().resource::<SurfaceUniform>(), false);
+    assert_eq!(bytes.len(), PARAM_SLOTS * 16);
+    let floats: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    assert_eq!(floats[46..50], [0.5, 3.0, 2.5, 0.25]);
 }
 
 /// Flat ambient only, seen from above: open ground is as bright as with the switch off, the bottom of an
