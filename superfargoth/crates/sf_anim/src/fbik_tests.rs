@@ -220,6 +220,26 @@ fn a_goal_fades_in_from_the_animation() {
     assert!(moved(0.001) < 0.01, "{} m at weight 0.001", moved(0.001));
 }
 
+/// A second hand that begins to reach does not step the body the first one pulls: its goal starts where the body carried it
+/// (from its animated place the body stepped back 30 cm at weight 0.001).
+#[test]
+fn a_second_goal_fades_in_under_the_first() {
+    let f = Fixture::new(biped());
+    let solved = |second: f32| {
+        let pin = |n: &&str| Effector { joint: f.j(n), position: f.pos(n), rotation: Some(f.model.rotation(f.j(n))), weight: 1.0, pull: 0.0 };
+        let reach = |n: &str, weight: f32| Effector { joint: f.j(n), position: f.pos(n) + Vec3::new(0.0, -0.1, 0.7), rotation: None, weight, pull: 1.0 };
+        let effectors: Vec<Effector> = FEET.iter().map(pin).chain([reach("hand_l", 1.0), reach("hand_r", second)]).collect();
+        let (mut local, mut model) = (f.local.clone(), f.model.clone());
+        f.body.solve(&f.s, &mut local, &mut model, &Affine3A::IDENTITY, &effectors, 10, &mut FullBodyScratch::default());
+        model
+    };
+    let apart = |a: &ModelPose, b: &ModelPose| (0..f.s.len()).map(|j| a.translation(j).distance(b.translation(j))).fold(0.0f32, f32::max);
+    let (one, begun, both) = (solved(0.0), solved(0.001), solved(1.0));
+    println!("{:.4} m as the second begins, {:.3} m with both", apart(&one, &begun), apart(&one, &both));
+    assert!(apart(&one, &both) > 0.05, "the second goal moves the body");
+    assert!(apart(&one, &begun) < 0.01, "{} m at weight 0.001", apart(&one, &begun));
+}
+
 #[test]
 fn unreachable_goals_clamp_without_flips_and_hold_limits() {
     let b = Fixture::new(biped());

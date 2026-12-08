@@ -222,10 +222,13 @@ pub struct FullBodyScratch {
     prio: Vec<u16>,
     links: Vec<Link>,
     targets: Vec<(u16, Vec3A, f32)>,
-    spheres: Vec<(u16, Vec3A, f32, bool)>,
+    /// Limb root, target, radius, planted, and how far its correction goes (a reaching limb's weight).
+    spheres: Vec<(u16, Vec3A, f32, bool, f32)>,
     /// Per target, its weight, and how far its limb's root may be from it (0: not a limb).
     weight: Vec<f32>,
     radius: Vec<f32>,
+    /// Per target, its goal at full weight.
+    reach: Vec<Vec3A>,
 }
 
 fn idx(j: u16) -> usize {
@@ -501,6 +504,7 @@ impl FullBody {
         sc.goal.resize(n, None);
         sc.targets.clear();
         sc.weight.clear();
+        sc.reach.clear();
         for e in effectors {
             let w = e.weight.clamp(0.0, 1.0);
             let Some(i) = self.particle(e.joint).filter(|_| w > 0.0) else {
@@ -509,6 +513,7 @@ impl FullBody {
             let target = sc.anim[i].lerp(Vec3A::from(e.position), w);
             sc.targets.push((u16_of(i), target, e.pull.max(0.0)));
             sc.weight.push(w);
+            sc.reach.push(Vec3A::from(e.position));
             if let Some(q) = e.rotation {
                 sc.goal[i] = Some((q, w));
             }
@@ -527,7 +532,9 @@ impl FullBody {
             return 0.0;
         }
 
-        // Pre-pull: the body moves by the mean out-of-reach stretch.
+        // Pre-pull: the body moves by the mean out-of-reach stretch, each
+        // effector counted by its weight: one that fades in moves the mean
+        // bit by bit.
         let mut pull = Vec3A::ZERO;
         for &(i, target, share) in &sc.targets {
             if share > 0.0 {
@@ -539,8 +546,7 @@ impl FullBody {
                 }
             }
         }
-        #[allow(clippy::cast_precision_loss)]
-        let pull = pull / sc.targets.len() as f32;
+        let pull = pull / sc.weight.iter().sum::<f32>().max(1.0);
         if pull.length_squared() > 1e-12 {
             for p in &mut sc.pos {
                 *p += pull;
@@ -571,7 +577,8 @@ impl FullBody {
             let past = (sc.anim[r].distance(sc.anim[idx(i)]) - comfortable).max(0.0);
             let radius = comfortable + if share > 0.0 { past * (1.0 - sc.weight[k]) } else { past };
             sc.radius[k] = radius;
-            sc.spheres.push((u16_of(r), target, radius, share <= 0.0));
+            let holds = if share > 0.0 { sc.weight[k] } else { 1.0 };
+            sc.spheres.push((u16_of(r), target, radius, share <= 0.0, holds));
         }
         // Reaching limbs first, planted ones last (they win a conflict).
         sc.spheres.sort_by_key(|s| s.3);
@@ -675,12 +682,13 @@ impl FullBody {
                     sc.pos[i] = sc.pos[p] + (e * cos + perp * sin) * dist2.sqrt();
                 }
             }
-            // Limb roots within reach of their goals (hard inequalities).
-            for &(r, target, radius, _) in &sc.spheres {
+            // Limb roots within reach of their goals (hard inequalities; a
+            // reach that fades in holds the body by its weight).
+            for &(r, target, radius, _, holds) in &sc.spheres {
                 let d = sc.pos[idx(r)] - target;
                 let dist = d.length();
                 if dist > radius {
-                    sc.pos[idx(r)] = target + d * (radius / dist);
+                    sc.pos[idx(r)] -= d * ((1.0 - radius / dist) * holds);
                 }
             }
             // Bone lengths (hard), swept down then up the tree so a
@@ -750,20 +758,30 @@ impl FullBody {
                 let Some(r) = span.first().and_then(|&j| self.particle(j)) else {
                     continue;
                 };
-                let radius = sc.radius[k];
+                // As far as its weight goes from where the body has it.
+                let root_at = model.mats[idx(self.joints[r].joint)].translation;
+                let over = (root_at.distance(target) - sc.radius[k]).max(0.0);
+                let radius = sc.radius[k] + over * (1.0 - sc.weight[k]);
                 self.polish_chain(skeleton, local, model, root, sc, r, target, radius);
             }
         }
         // Limb pass (as Final IK's full-body biped maps limbs after the
         // body): each pinned limb end solves exactly with its limb's own
         // solver from the placed girdle, knee or elbow toward its solved side.
-        for &(i, target, _) in &sc.targets {
+        for k in 0..sc.targets.len() {
+            let (i, _, share) = sc.targets[k];
             let l = self.limb_of[idx(i)];
             if l == NO_JOINT {
                 continue;
             }
             let limb = &self.limbs[idx(l)];
             let end = *limb.joints.last().expect("limbs have joints");
+            // A reaching limb goes to its goal from where the body carried
+            // it (another goal may move the body), a planted one stays.
+            if share > 0.0 {
+                sc.targets[k].1 = model.mats[end].translation.lerp(sc.reach[k], sc.weight[k]);
+            }
+            let target = sc.targets[k].1;
             // The limb's own rotation as recovered (goal rotations are applied there).
             let rotation = Some(model.rotation(end));
             let span = &limb.joints[limb.joints.len() - limb.solver.span(limb.joints.len())..];
