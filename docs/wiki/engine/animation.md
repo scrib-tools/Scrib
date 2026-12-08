@@ -63,6 +63,8 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   root track is the heading alone) play once while the param `turn_clip` asks (place + 1). `sf_controller_bevy` sets it for walkers
   and draws the body along the clip's root yaw (`sf_controller` `BodyTurn`); the mover's yaw is untouched. Unarmed stance, turns of
   60 degrees or more; else, and on a body without the clip, the `TurnLeft` / `TurnRight` loops as before. The player never sets the param.
+  One turn is one order (`BodyTurn`'s `Order`, from the frame its goal is given): its own clip once, or none if the body is already
+  `anim.turn.slack_deg` into it or the clip was given up; never a smaller clip for the rest (BG-254).
   Tunables `anim.turn.*`. In-between angles stretch or shrink the clip nearest by ratio (`anim.turn.max_stretch`).
   Planted feet stay put, also through the switches with the idle: the controller feeds `clip_yaw` and `hold_feet` to `FootPlacement`
   (guards `hold`, `hold_angle`), which holds a lock's place and heading until the next step, a gait, a montage without

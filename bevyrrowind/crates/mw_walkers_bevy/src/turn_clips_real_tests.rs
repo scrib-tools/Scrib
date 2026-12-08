@@ -186,6 +186,96 @@ fn every_turn_clip_plays_and_gameplay_does_not_see_it() {
     assert!(seen_off.is_empty(), "{seen_off:?}");
 }
 
+/// The turn clips the body enters, in order, told to stand and face `yaw` over `frames` (milliseconds each); `each` runs before
+/// every one.
+fn clips_of(r: &mut Rig, yaw: f32, frames: impl Iterator<Item = u64>, mut each: impl FnMut(&mut Rig, u32)) -> Vec<String> {
+    r.intent(LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE });
+    let (mut out, mut was) = (Vec::new(), String::new());
+    for (f, ms) in frames.enumerate() {
+        each(r, u32::try_from(f).expect("few frames"));
+        r.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(ms)));
+        r.app.update();
+        let state = r.state();
+        if state != was && gaits::TURNS.iter().any(|(t, _)| *t == state) {
+            out.push(state.clone());
+        }
+        was = state;
+    }
+    out
+}
+
+/// Frames between 8 and 100 ms, `secs` in all.
+fn uneven(seed: u64, secs: u64) -> impl Iterator<Item = u64> {
+    let (mut x, mut left) = (seed, secs * 1000);
+    std::iter::from_fn(move || {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        let ms = 8 + (x >> 33) % 93;
+        left = left.checked_sub(ms)?;
+        Some(ms)
+    })
+}
+
+/// The frame rate does not choose the clips: each turn plays its own, once, at every animation rate.
+#[test]
+fn uneven_frames_play_one_clip_a_turn() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    for tier in [AnimTier::A0, AnimTier::A2] {
+        let mut r = Rig::new(&asset, true);
+        *r.app.world_mut().get_mut::<AnimLod>(r.animator).expect("a tier") = AnimLod::forced(tier);
+        let mut goal = 0.0f32;
+        for round in 0..20u64 {
+            for (i, (deg, clip)) in [(90.0f32, "turn_left_90"), (-90.0, "turn_right_90"), (175.0, "turn_left_180"), (-175.0, "turn_right_180"), (140.0, "turn_left_180"), (-140.0, "turn_right_180"), (70.0, "turn_left_90"), (-120.0, "turn_right_90")]
+                .into_iter()
+                .enumerate()
+            {
+                goal = wrap_angle(goal + deg.to_radians());
+                let played = clips_of(&mut r, goal, uneven(round * 8 + i as u64, 4), |_, _| ());
+                assert_eq!(played, [clip], "{tier:?}, round {round}, {deg}");
+                assert!(!r.mover().turning(), "{tier:?}, round {round}, {deg}: caught up");
+            }
+        }
+    }
+}
+
+/// BG-254: what the game does to a body in the middle of a turn (the switch, a gesture that ends, a walk that stops), at every
+/// frame of it: a half turn plays the half turn's clip or none, never the 90 for what is left.
+#[test]
+fn a_half_turn_never_plays_a_quarter_for_its_rest() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    let half = ["turn_left_180".to_owned()];
+    let check = |what: &str, at: u32, played: &[String]| assert!(played.is_empty() || played == half, "{what} {at}: {played:?}");
+    for at in 0..40 {
+        let frames = || std::iter::repeat_n(16, 240);
+        let mut r = Rig::new(&asset, false);
+        let played = clips_of(&mut r, 175f32.to_radians(), frames(), |r, f| r.app.world_mut().resource_mut::<ControllerSettings>().turns.on = f >= at);
+        check("switched on at frame", at, &played);
+        assert!(at > 0 || played == half);
+
+        let mut r = Rig::new(&asset, true);
+        let gesture = asset.graph.slot_clips.iter().map(|c| c.0.clone()).find(|c| c.starts_with("gesture.") || c.starts_with("mannerism.")).unwrap_or_else(|| asset.graph.slot_clips[0].0.clone());
+        r.play(&gesture, true);
+        let full = asset.graph.slot(slots::FULL).expect("the full slot");
+        let played = clips_of(&mut r, 175f32.to_radians(), frames(), |r, f| {
+            if f == at {
+                r.app.world_mut().get_mut::<Animator>(r.animator).expect("an animator").instance.stop_slot(&asset.binding(), full, 0.3);
+            }
+        });
+        check("a gesture ends at frame", at, &played);
+
+        // Walking one way, it stops and is told to face back.
+        #[allow(clippy::cast_precision_loss)]
+        let speed = 0.05 * at as f32;
+        let mut r = Rig::new(&asset, true);
+        r.intent(LocomotionIntent { desired_velocity: Vec3::Z * speed, desired_facing: Some(0.0), ..LocomotionIntent::IDLE });
+        for _ in 0..90 {
+            r.app.update();
+        }
+        let played = clips_of(&mut r, 175f32.to_radians(), frames(), |_, _| ());
+        println!("measurement: stopped from {speed:.2} m/s: {played:?}");
+        check("a walk stops, speed in 5 cm/s:", at, &played);
+    }
+}
+
 /// The other third-person skeletons: on the female and the beast one every turn plays a clip; a biped creature whose bake refuses
 /// right 180 (`skeleton.nif`; `dremora.nif` and `liche_king.nif` are the same) turns that angle as before the clips. Neither leaves anything running.
 #[test]

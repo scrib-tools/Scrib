@@ -339,6 +339,9 @@ probes, the look and hand targets), never in the tick state. It is given up, and
 more than `anim.turn.slack_deg`. A turn starts only from the states the adapter lists (`TurnClipNames::from`). `Mover::turning` tells a
 host to hold a gesture back, or a hand or a seat that needs the body to face something. `anim.turn.on` switches it. The offset sits on the
 root, not on the body child: a ragdoll hand-back restores the child's transform, which would leave a child's offset behind.
+*One turn, one clip.* A turn counts from the frame its goal is given, also while no clip may play. If the body is at most `anim.turn.slack_deg`
+into it when one may, the whole turn's clip plays; further on, or after its clip was given up, it turns without one to the end. What is
+left of a half turn is never a 90 (BG-254). A goal that moves by more than the slack is a new turn.
 *A mover that goes mid-turn* (a fight takes the body): an observer on its removal (`end_turn`) puts the graph's parameter back to 0, which
 nobody else writes, and lets the feet go; the action body is drawn on from the same yaw (`ActionBody::drawn_at`) and settles by its `RenderCorrection`.
 *At objects no turn clip plays* (`Mover::turns_at_once`, set by the walkers' `npc_hold::turn_at_once` during an activity, an errand, a slot use

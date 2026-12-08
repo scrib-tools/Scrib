@@ -40,7 +40,7 @@ pub const TURN_MAX_STRETCH: Def<f32> = def!(float "anim.turn.max_stretch" = 1.55
 pub const TURN_SLACK_DEG: Def<f32> = def!(float "anim.turn.slack_deg" = 30.0)
     .range(0.0, 90.0)
     .unit(Unit::Degrees)
-    .help("How far the facing asked for may move during a turn clip before the clip is given up for a new one")
+    .help("How far the facing asked for may move before it is a new turn (a running clip is given up for its own), and how far a body may turn before its clip starts")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
@@ -123,13 +123,27 @@ pub struct TurnInput<'a> {
     pub dt: f32,
 }
 
+/// One turn asked for, from the frame its goal is given until the body is there ([`BodyTurnParams::min_angle`] off it): it
+/// plays its own clip once or none. What is left of it is never a turn of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Order {
+    /// The goal as given: one within [`BodyTurnParams::slack`] of it is the same turn.
+    goal: f32,
+    /// The drawn yaw it began at.
+    from: f32,
+    /// Given while the graph still plays the last turn's clip: it begins once the graph has left it.
+    queued: bool,
+    /// No clip is near enough, its clip never started (the graph was in a state that can't turn) or was given up, or the body
+    /// turned too far without one: it turns on without a clip.
+    refused: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Run {
     clip: usize,
-    /// The drawn yaw it started from, the angle it covers now and the one it was chosen for.
+    /// The drawn yaw it started from and the angle it covers now.
     from: f32,
     angle: f32,
-    asked: f32,
     goal: f32,
     time: f32,
     /// Seconds waited for the graph to enter the clip; `None` once it has.
@@ -147,9 +161,7 @@ pub struct BodyTurn {
     /// The last step gave a running turn up.
     gave_up: bool,
     run: Option<Run>,
-    /// A goal no clip is near enough for, or whose clip never started (the graph was in a state that can't turn): not
-    /// asked for again.
-    refused: Option<f32>,
+    order: Option<Order>,
 }
 
 impl BodyTurn {
@@ -187,18 +199,23 @@ impl BodyTurn {
 
     /// Whether [`Self::step`] has nothing to do for a body drawn at `drawn` last frame whose mover turns to `goal`.
     pub fn idle(&self, drawn: f32, goal: f32, p: &BodyTurnParams) -> bool {
-        !self.turning() && !self.holds_feet && !self.gave_up && self.refused.is_none() && (!p.on || wrap_angle(goal - drawn).abs() < p.min_angle)
+        !self.turning() && !self.holds_feet && !self.gave_up && self.order.is_none() && wrap_angle(goal - drawn).abs() < p.min_angle
     }
 
     /// One drawn frame. `yaw_at(clip, time)` is the clip's root yaw at `time`.
     pub fn step(&mut self, i: &TurnInput, yaw_at: impl Fn(usize, f32) -> f32, p: &BodyTurnParams) {
-        if self.refused.is_some_and(|g| wrap_angle(i.goal - g).abs() > p.slack || wrap_angle(i.goal - i.drawn).abs() < p.min_angle) {
-            self.refused = None;
+        // Followed with the clips off and while the body can't play one too: a turn under way is not a new one afterwards.
+        let same = self.order.is_some_and(|o| wrap_angle(i.goal - o.goal).abs() <= p.slack);
+        let there = wrap_angle(i.goal - i.drawn).abs() < p.min_angle;
+        if !same {
+            self.order = (!there).then_some(Order { goal: i.goal, from: i.drawn, queued: i.playing.is_some(), refused: false });
+        } else if there && self.run.is_none() {
+            self.order = None;
         }
         self.clip_yaw = 0.0;
         self.holds_feet = false;
         let was = self.run.take();
-        let run = was.and_then(|was| self.go_on(was, i, p));
+        let run = was.filter(|_| same).and_then(|was| Self::go_on(was, i, p));
         self.gave_up = was.is_some() && run.is_none();
         if let (Some(was), Some(run)) = (was, run) {
             let clip = i.clips[run.clip];
@@ -215,17 +232,24 @@ impl BodyTurn {
         if self.offset.abs() < OFFSET_EPS {
             self.offset = 0.0;
         }
+        let Some(order) = &mut self.order else { return };
+        order.refused |= same && self.gave_up;
+        let free = p.on && i.stands;
+        if order.queued {
+            order.from = i.drawn;
+            order.queued = free && i.playing.is_some();
+        }
         // Never a clip over itself: the graph leaves the last one first.
-        if p.on && i.stands && i.playing.is_none() && self.refused.is_none() {
+        if free && i.playing.is_none() && !order.refused {
             self.start(i, p);
         }
     }
 
     /// The running turn after this frame; `None`: interrupted.
-    fn go_on(&mut self, mut r: Run, i: &TurnInput, p: &BodyTurnParams) -> Option<Run> {
+    fn go_on(mut r: Run, i: &TurnInput, p: &BodyTurnParams) -> Option<Run> {
         r.angle += wrap_angle(i.goal - r.goal);
         r.goal = i.goal;
-        if !p.on || !i.stands || (r.angle - r.asked).abs() > p.slack {
+        if !p.on || !i.stands {
             return None;
         }
         let clip = i.clips.get(r.clip)?;
@@ -237,31 +261,32 @@ impl BodyTurn {
             }
             // The graph left the clip (a hit, a fall), or plays another.
             (_, None) => return None,
-            (_, Some(waited)) if waited + i.dt > p.join => {
-                self.refused = Some(i.goal);
-                return None;
-            }
+            (_, Some(waited)) if waited + i.dt > p.join => return None,
             (_, Some(waited)) => r.waiting = Some(waited + i.dt),
         }
         Some(r)
     }
 
+    /// Starts the order's clip, or refuses it one.
     fn start(&mut self, i: &TurnInput, p: &BodyTurnParams) {
-        let from = i.drawn;
-        let angle = wrap_angle(i.goal - from);
+        let Some(order) = &mut self.order else { return };
+        let angle = wrap_angle(i.goal - i.drawn);
         if angle.abs() < p.min_angle {
             return;
         }
+        // How far the body got before a clip could start (it was braking), and the whole turn: that one's clip plays, or none.
+        let turned = wrap_angle(i.drawn - order.from);
+        let whole = turned + angle;
         // The clip nearest by ratio: the planted feet take (ratio - 1) of the body's turn over them.
-        let stretch = |c: &TurnClip| (angle / c.yaw).max(c.yaw / angle);
-        let best = i.clips.iter().enumerate().filter(|(_, c)| c.yaw * angle > 0.0).min_by(|(_, a), (_, b)| stretch(a).total_cmp(&stretch(b)));
-        if let Some((clip, _)) = best.filter(|(_, c)| stretch(c) <= p.max_stretch) {
-            self.offset = wrap_angle(from - i.yaw);
+        let stretch = |c: &TurnClip, angle: f32| (angle / c.yaw).max(c.yaw / angle);
+        let best = i.clips.iter().enumerate().filter(|(_, c)| c.yaw * angle > 0.0).min_by(|(_, a), (_, b)| stretch(a, whole).total_cmp(&stretch(b, whole)));
+        if let Some((clip, _)) = best.filter(|(_, c)| turned.abs() <= p.slack && stretch(c, angle) <= p.max_stretch) {
+            self.offset = wrap_angle(i.drawn - i.yaw);
             self.holds_feet = true;
-            self.run = Some(Run { clip, from, angle, asked: angle, goal: i.goal, time: 0.0, waiting: Some(0.0) });
+            self.run = Some(Run { clip, from: i.drawn, angle, goal: i.goal, time: 0.0, waiting: Some(0.0) });
         } else {
             // It turns without one to the end, never into a clip halfway.
-            self.refused = Some(i.goal);
+            order.refused = true;
         }
     }
 }
@@ -458,5 +483,49 @@ mod tests {
             was = r.turn.clip();
         }
         assert_eq!((asked, r.turn.offset()), (1, 0.0));
+    }
+
+    /// BG-254. A half turn that begins while no clip may start (the switch is off, a gesture ends, the body brakes) and is
+    /// free to play one after `blocked` frames: the clip of the whole turn if it has hardly begun, else none, never the 90 for
+    /// what is left of it.
+    #[test]
+    fn a_turn_under_way_without_its_clip_never_starts_a_smaller_one() {
+        for deg in [175.0f32, -175.0, 140.0, -140.0] {
+            for by_switch in [true, false] {
+                for blocked in 0..60 {
+                    let mut r = Rig::new(deg.to_radians());
+                    let mut clips = Vec::new();
+                    for f in 0..300 {
+                        let free = f >= blocked;
+                        r.params.on = free || !by_switch;
+                        r.frame(free || by_switch);
+                        if r.turn.clip() != clips.last().copied().flatten() || clips.is_empty() {
+                            clips.push(r.turn.clip());
+                        }
+                    }
+                    let played: Vec<usize> = clips.into_iter().flatten().collect();
+                    let half = if deg > 0.0 { 2 } else { 3 };
+                    assert!(played.is_empty() || played == [half], "{deg}, blocked {blocked} frames: {played:?}");
+                    assert!(blocked > 0 || played == [half], "{deg}");
+                    assert!(!r.turn.turning() && wrap_angle(r.drawn() - r.goal).abs() < 2e-3, "{deg}, {blocked}");
+                }
+            }
+        }
+    }
+
+    /// A moment's interruption in the middle of a clip: what is left is turned without one.
+    #[test]
+    fn a_clip_given_up_halfway_is_not_followed_by_one_for_the_rest() {
+        for at in [20, 40, 60] {
+            let mut r = Rig::new(175f32.to_radians());
+            let mut clips = Vec::new();
+            for f in 0..300 {
+                let was = r.turn.clip();
+                r.frame(f != at);
+                clips.extend(r.turn.clip().filter(|_| r.turn.clip() != was));
+            }
+            assert_eq!(clips, [2], "given up at frame {at}");
+            assert!(!r.turn.turning() && wrap_angle(r.drawn() - r.goal).abs() < 2e-3);
+        }
     }
 }
