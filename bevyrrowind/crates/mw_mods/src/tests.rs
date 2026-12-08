@@ -265,7 +265,9 @@ fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
     use sf_ai::{PlaceRef, ScheduleDef, WindowAct};
 
     let db = base_record_db();
-    assert_eq!((db.len::<ScheduleDef>(), db.len::<ScheduleRule>()), (5, 5));
+    // The towns' own; a test level's schedules (`village.*`) are used by that level only.
+    let towns = || db.iter::<ScheduleDef>().filter(|(id, _)| id.as_str().starts_with("mw."));
+    assert_eq!((towns().count(), db.len::<ScheduleRule>()), (5, 5));
     let rules: Vec<_> =
         ordered_rules(&db).into_iter().map(|(id, r)| (id.to_string(), r.who.clone(), r.schedule.to_string())).collect();
     let rule = |id: &str, who: Who| (id.to_owned(), who, id.to_owned());
@@ -291,7 +293,7 @@ fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
     let minute = day_ms / 1440;
     // Day 10 of the game, minute by minute.
     let day_start = (cal.start_instant().0 / day_ms + 10) * day_ms;
-    for (id, def) in db.iter::<ScheduleDef>() {
+    for (id, def) in towns() {
         let r = sf_ai::schedule::resolve(id.clone(), def, &cal, anchors).unwrap().unwrap_or_else(|| panic!("{id} resolves"));
         // The waking windows (place and occasion), each an activity of its place, then the night.
         let want: &[(&str, &str)] = match id.as_str() {
