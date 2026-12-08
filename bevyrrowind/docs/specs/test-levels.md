@@ -12,7 +12,7 @@ gets one; a real location (`view` scene) is only the later in-context check (CON
 ## How it runs (built, ts1a)
 
 - **Files:** `levels/<name>.ron`. Lookup: `levels/` in the current folder,
-  then next to the exe, then the copies built into the exe; a `.ron` path
+  then next to the exe, then in the checkout it was built from, then the copies built into the exe; a `.ron` path
   works too. No Rust per level.
 - **Entry points:** `bevyrrowind view level:<name> [view flags]`, or a
   `scenes.ron` entry with `level: "<name>"` instead of `cell` (`scene

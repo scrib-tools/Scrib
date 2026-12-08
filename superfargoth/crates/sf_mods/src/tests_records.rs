@@ -159,7 +159,8 @@ fn record_patch_hot_reload_reapplies() {
     let radius = |l: &LoadedProfile| l.records.get::<Light>(&RecordId::new("lantern_01")).unwrap().radius;
     assert_eq!(radius(&loaded), 6.0);
 
-    std::fs::write(data.join("records/a.ron"), set("lantern_01", "radius", "9.5")).unwrap();
+    // Another length than before: a rebuild sees a change by size and time, and both writes can be in one tick.
+    std::fs::write(data.join("records/a.ron"), set("lantern_01", "radius", "9.25")).unwrap();
     std::fs::write(data.join("scripts/a/main.luau"), "-- v2, longer").unwrap();
     std::fs::write(data.join("textures/x.png"), "v2, longer").unwrap();
     let (next, changes) = loaded.vfs.rebuild(&|_| true).unwrap();
@@ -170,7 +171,7 @@ fn record_patch_hot_reload_reapplies() {
     assert!(plan.styles.is_empty());
 
     loaded.reload_records(Arc::new(next), &adapters);
-    assert_eq!(radius(&loaded), 9.5, "the edited patch re-applied");
+    assert_eq!(radius(&loaded), 9.25, "the edited patch re-applied");
     assert_eq!(loaded.records.get::<Light>(&RecordId::new("lantern_02")).unwrap().radius, 2.0, "base untouched");
 
     // A broken edit: the error replaces the record issues; the base still loads.

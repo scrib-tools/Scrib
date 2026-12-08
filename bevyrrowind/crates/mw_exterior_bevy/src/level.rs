@@ -161,7 +161,7 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
 }
 
 /// A level by name (`levels/<name>.ron` in the current folder, then next to
-/// the exe, then built in) or by `.ron` path; parsed and validated.
+/// the exe, then in the checkout this was built from, then built in) or by `.ron` path; parsed and validated.
 pub fn find(name: &str) -> Result<(String, Level), Box<dyn std::error::Error>> {
     let parse = |text: &str, source: &str| Level::parse(text).map_err(|e| format!("{source}: {e}"));
     if Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("ron")) {
@@ -170,7 +170,9 @@ pub fn find(name: &str) -> Result<(String, Level), Box<dyn std::error::Error>> {
     }
     let file = format!("{name}.ron");
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    for path in std::iter::once(PathBuf::from("levels").join(&file)).chain(exe_dir.map(|d| d.join("levels").join(&file))) {
+    let checkout = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../levels"));
+    for dir in [Some(PathBuf::from("levels")), exe_dir.map(|d| d.join("levels")), Some(checkout)].into_iter().flatten() {
+        let path = dir.join(&file);
         if let Ok(text) = std::fs::read_to_string(&path) {
             let source = path.display().to_string();
             return Ok((source.clone(), parse(&text, &source)?));
