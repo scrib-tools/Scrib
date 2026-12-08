@@ -86,7 +86,7 @@ function brief(scene, wanted, every) {
     const kitChecks = new Map(); // id -> {look_for, questions}
     if (kit) {
         kitKeys.push(["Ctrl+Backspace", "open the kit panel"]);
-        for (const m of kit.matchAll(/\b(?:Button|Toggle|Choice|Slider|Readout)\(([^)]*)\)/g)) {
+        for (const m of kit.matchAll(/\b(?:Button|Toggle|Choice|Slider|Readout|Ab)\(([^)]*)\)/g)) {
             const label = m[1].match(/label: "((?:[^"\\]|\\.)*)"/);
             const key = m[1].match(/key: "((?:[^"\\]|\\.)*)"/);
             if (key && label) kitKeys.push([unq(key[1]), unq(label[1])]);

@@ -612,3 +612,15 @@ As built (AIL-4, 2026-12-01): AI-18 (load door) and AI-20 (sit) run in `level-ai
 the later in-context check). The review's "existing `mw.ai.use_radius_m`" for `sit` reached no seat from any post (8 m;
 the nearest post is ~34 m away): lab data `sit_radius_m` (`mw_ai::lab`, 70 m) replaces it in the lab; reachability
 `the_ai_lab_sit_key_reaches_every_seat_from_every_post`.
+
+## Sky light (outdoor GI O1, 2026-12-09; awaiting owner, GI-sky-1)
+
+`levels/sky-light.ron` + `.kit.ron`, scene `level-sky-light` (camera `overview`, noon, clear, `exposure.mode=schedule`, `gi.sky.enabled=true`): grey
+ground with five spots within 35 m of the start: open ground, an alley (two 8 m walls, 3 m clear), a house wall under a 2.5 m eave, a bridge (deck
+underside 3 m, piers 9 m apart), an open stall (roof on four posts). Roofs are boxes; no NPCs, nothing else.
+- Format: `Level::surface_weather` (the start camera is a surface weather camera: shelter maps and the sky visibility; opt-in, `exterior::LevelSurface`
+  in `surface_glue`) and `Object::no_shelter` (the ground stays out of the shelter maps, `NoSurfaceShelter`). Both generic, default off.
+- Kit: Alt+5 is an A/B row on `gi.sky.enabled`; the scene line shows the live arm (`sf_scenekit_bevy::live_label`, any A/B row with a quick key).
+  Panel sliders: `gi.sky.strength`, `gi.sky.floor`.
+- The camera needs a depth prepass for the effect: the presets have it through contact shadows or GTAO (not Low).
+- Proof: `level/sky_light_tests.rs`.

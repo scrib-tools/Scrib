@@ -1,0 +1,42 @@
+// Synthetic test level (docs/specs/test-levels.md, "Sky light"): the outdoor sky visibility check (GI-sky-1, gi.md O1).
+// Five spots on plain grey ground, at clear noon, nothing else: open ground, an alley between two tall walls 3 m apart,
+// a house wall under an eave, a bridge to walk under, an open-sided stall (a roof on four posts). Roofs, eaves and the deck
+// are boxes (a face that looks down); the ground is left out of the shelter maps (`no_shelter`), else it would shelter all.
+// `surface_weather: true`: the camera gets the surface layer, which the sky visibility lives in. The kit switches it live.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom.
+(
+    name: "sky-light",
+    description: "grey ground with an alley, a wall under an eave, a bridge and an open stall, clear noon (sky visibility check)",
+    cameras: [
+        (name: "overview", eye: (0.0, 1.7, 14.0), target: (0.0, 2.0, -8.0)),
+        (name: "alley", eye: (-12.0, 1.7, 2.0), target: (-12.0, 2.5, -10.0)),
+        (name: "eave", eye: (0.0, 1.7, -6.0), target: (0.0, 2.5, -14.0)),
+        (name: "bridge", eye: (14.0, 1.7, 2.0), target: (14.0, 1.5, -8.0)),
+        (name: "stall", eye: (26.0, 1.7, 4.0), target: (26.0, 1.5, -4.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 14.0))],
+    objects: [
+        (name: "ground", shape: Ground(size: (120.0, 120.0)), material: Grey, no_shelter: true),
+
+        // 2. The alley: two walls 12 m long and 8 m tall, 3 m clear between them.
+        (name: "alley-west", shape: Box(size: (0.5, 8.0, 12.0)), at: (-13.75, 0.0, -10.0), material: Grey),
+        (name: "alley-east", shape: Box(size: (0.5, 8.0, 12.0)), at: (-10.25, 0.0, -10.0), material: Grey),
+
+        // 3. A house wall (8 m wide, 5 m tall) with an eave 2.5 m deep at 3.4 m.
+        (name: "house-wall", shape: Box(size: (8.0, 5.0, 0.4)), at: (0.0, 0.0, -14.0), material: Grey),
+        (name: "eave", shape: Box(size: (8.0, 0.2, 2.5)), at: (0.0, 3.4, -12.55), material: Grey),
+
+        // 4. A bridge: a 14 x 3.5 m deck, its underside 3 m up, on two piers 9 m apart.
+        (name: "bridge-deck", shape: Box(size: (14.0, 0.4, 3.5)), at: (14.0, 3.0, -8.0), material: Grey),
+        (name: "bridge-pier-west", shape: Box(size: (1.5, 3.0, 3.5)), at: (8.75, 0.0, -8.0), material: Grey),
+        (name: "bridge-pier-east", shape: Box(size: (1.5, 3.0, 3.5)), at: (19.25, 0.0, -8.0), material: Grey),
+
+        // 5. An open stall: a 4 x 4 m roof 2.6 m up on four posts, no counter.
+        (name: "stall-roof", shape: Box(size: (4.0, 0.2, 4.0)), at: (26.0, 2.6, -4.0), material: Grey),
+        (name: "stall-post-nw", shape: Box(size: (0.2, 2.6, 0.2)), at: (24.1, 0.0, -5.9), material: Grey),
+        (name: "stall-post-ne", shape: Box(size: (0.2, 2.6, 0.2)), at: (27.9, 0.0, -5.9), material: Grey),
+        (name: "stall-post-sw", shape: Box(size: (0.2, 2.6, 0.2)), at: (24.1, 0.0, -2.1), material: Grey),
+        (name: "stall-post-se", shape: Box(size: (0.2, 2.6, 0.2)), at: (27.9, 0.0, -2.1), material: Grey),
+    ],
+    surface_weather: true,
+)

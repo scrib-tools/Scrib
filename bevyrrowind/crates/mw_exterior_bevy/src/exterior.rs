@@ -1828,8 +1828,8 @@ pub(crate) fn weather_site(
 /// Surface weather's glue: its floating origin (the terrain's, set by [`sync_origin`]) and its
 /// camera, the exterior camera (the one with `TerrainCamera`, which doors move and take away), and the
 /// terrain heights its sky visibility marches.
-#[allow(clippy::type_complexity)]
-fn surface_glue(
+#[allow(clippy::type_complexity, clippy::too_many_arguments)] // system parameters
+pub(crate) fn surface_glue(
     mut commands: Commands,
     origin: Res<TerrainOrigin>,
     mut surface: ResMut<sf_surface_bevy::SurfaceOrigin>,
@@ -1837,6 +1837,8 @@ fn surface_glue(
     remove: Query<Entity, (With<sf_surface_bevy::SurfaceWeatherCamera>, Without<TerrainCamera>)>,
     heights: Option<Res<sf_terrain_bevy::TerrainHeightsGpu>>,
     sky: Option<Res<sf_surface_bevy::SkyTerrain>>,
+    level: Option<Res<LevelSurface>>,
+    level_cameras: Query<Entity, (With<ExteriorCamera>, Without<sf_surface_bevy::SurfaceWeatherCamera>)>,
 ) {
     let now = heights.map(|h| sf_surface_bevy::SkyTerrain { heights: h.heights.clone(), params: h.params.clone() });
     if now.as_ref() != sky.as_deref() {
@@ -1851,10 +1853,21 @@ fn surface_glue(
     for e in &add {
         commands.entity(e).insert(sf_surface_bevy::SurfaceWeatherCamera);
     }
+    // A level that asks for it (`Level::surface_weather`) has no terrain camera: its one camera is the surface camera.
+    if level.is_some() {
+        for e in &level_cameras {
+            commands.entity(e).insert(sf_surface_bevy::SurfaceWeatherCamera);
+        }
+        return;
+    }
     for e in &remove {
         commands.entity(e).remove::<sf_surface_bevy::SurfaceWeatherCamera>();
     }
 }
+
+/// Present in a test level that asks for the surface layer on its camera (`Level::surface_weather`).
+#[derive(Resource)]
+pub(crate) struct LevelSurface;
 
 /// Terrain patches stay out of the shelter map: a heightfield shelters nothing from straight above.
 /// Surface weather W5a: decodes the cover looks' textures for `sf_surface_bevy`'s layer array

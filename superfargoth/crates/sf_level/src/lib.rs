@@ -73,6 +73,11 @@ pub struct Level {
     /// One still water plane over the whole level (see [`LevelWater`]); `None`: dry.
     #[serde(default)]
     pub water: Option<LevelWater>,
+    /// The start camera gets the host's outdoor surface layer (shelter maps and what reads them,
+    /// such as sky visibility), as an exterior camera does; off: it does not (the default, so a
+    /// level pays for it only when it shows it). Opaque here, like `weather`.
+    #[serde(default)]
+    pub surface_weather: bool,
 }
 
 /// A still water plane at world Y `level` over the whole level: no waves, no current, no bed of
@@ -314,6 +319,10 @@ pub struct Object {
     /// the host; nothing uses it yet.
     #[serde(default)]
     pub interact: Option<String>,
+    /// The host's shelter maps (what blocks rain and sky light from above) leave it out: ground
+    /// and floors, which would otherwise cover everything. Opaque here.
+    #[serde(default)]
+    pub no_shelter: bool,
 }
 
 fn yes() -> bool {

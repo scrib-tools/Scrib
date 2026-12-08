@@ -59,6 +59,8 @@ mod turns_tests;
 #[cfg(test)]
 mod village_tests;
 #[cfg(test)]
+mod sky_light_tests;
+#[cfg(test)]
 mod steps_reach_tests;
 #[cfg(test)]
 mod life_actions_reach_tests;
@@ -300,6 +302,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == texture_stream_lab::NAME {
         texture_stream_lab::add(app);
     }
+    if setup.level.surface_weather {
+        app.insert_resource(crate::exterior::LevelSurface);
+    }
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))
         .add_systems(PreStartup, interior_environment)
@@ -394,7 +399,7 @@ fn spawn(
                 bodies += 1;
             }
         }
-        commands.spawn((
+        let mut spawned = commands.spawn((
             Name::new(name),
             LevelObject,
             Mesh3d(meshes.add(render_mesh(&data))),
@@ -407,6 +412,10 @@ fn spawn(
             // it movable, `shadow_lab::animate_movers`).
             sf_sky_bevy::lamp_cache::LampShadowMobility::Static,
         ));
+        // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
+        if object.no_shelter {
+            spawned.insert(sf_surface_bevy::NoSurfaceShelter);
+        }
     }
     // `dummy*` spawns: training dummies (scaffold `TrainingDummy`, combat C1b, `levels/arena.ron`);
     // `sparring*`: sparring dummies that strike back (combat C2a, `levels/sparring.ron`).

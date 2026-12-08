@@ -300,3 +300,15 @@ fn step_lists_parse_are_checked_and_repeat() {
     );
     assert!(Level::parse(&with("(id: \"c\", spawn: \"s\", steps: [Jump(to: \"s\")])")).is_err(), "an unknown step is an error");
 }
+
+/// The host's surface layer is opt-in per level and the shelter maps skip an object that says so; both default off.
+#[test]
+fn surface_weather_and_no_shelter_default_off_and_parse() {
+    let with = |level: &str, object: &str| {
+        format!("(name: \"s\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)){object})]{level})")
+    };
+    let plain = Level::parse(&with("", "")).expect("plain parses");
+    assert!(!plain.surface_weather && !plain.objects[0].no_shelter);
+    let set = Level::parse(&with(", surface_weather: true", ", no_shelter: true")).expect("set parses");
+    assert!(set.surface_weather && set.objects[0].no_shelter);
+}

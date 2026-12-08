@@ -1,0 +1,21 @@
+// The sky light check's controls (scene `level-sky-light`; test-scene-kit.md, test-levels.md "Sky light"). Alt+5 flips
+// `gi.sky.enabled` with the panel closed (free in the game's bindings); the scene line names the live side. Ctrl+Backspace
+// (pad L3+R3) opens the panel, where strength and floor are sliders.
+Kit(
+  title: "Sky light",
+  sections: [
+    ( name: "Sky light", rows: [
+      Ab( id: "sky", label: "Sky light", key: "Alt+5", tunable: "gi.sky.enabled", a: ( value: "true", label: "on" ), b: ( value: "false", label: "off" ) ),
+      Slider( id: "strength", label: "Strength", tunable: "gi.sky.strength", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "floor", label: "Floor (the darkest it may get)", tunable: "gi.sky.floor", min: 0, max: 1, step: 0.05 ),
+    ]),
+  ],
+  checks: [
+    ( id: "GI-sky-1", look_for: "stand in the open, then walk into the alley, under the eave, under the bridge and into the stall, pressing Alt+5 in each place (it starts on)", questions: [
+      "Does open ground look the same with it on and off?",
+      "Are the alley and the space under the bridge believably darker with it on, without looking black?",
+      "Does the stall look open rather than like a closed room?",
+      "Any flicker, halo or sudden change while walking?",
+    ]),
+  ],
+)

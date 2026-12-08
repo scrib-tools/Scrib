@@ -445,6 +445,20 @@ pub fn open_on(world: &mut World, name: &str) {
     set_open(world, true);
 }
 
+/// A quick key's label on the scene line: an A/B row names its live arm (`Sky light: on`), so the one line says which
+/// side is showing without a press; every other row keeps its label.
+fn live_label(row: &Row, tunables: Option<&Tunables>) -> String {
+    if let (Row::Ab { label, tunable, a, b, .. }, Some(t)) = (row, tunables)
+        && let Some(id) = t.id(tunable)
+    {
+        let (value, kind) = (t.get(id), t.var(id).kind());
+        if let Some(arm) = [a, b].into_iter().find(|arm| kind.parse(&arm.value).is_ok_and(|v| v == *value)) {
+            return format!("{label}: {}", arm.label);
+        }
+    }
+    row.label().to_owned()
+}
+
 /// Spawns the scene line and the toast once a kit is there; rewrites them on change; the toast
 /// clears after `scenekit.toast_s`.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)] // system parameters
@@ -494,7 +508,7 @@ fn line_and_toast(
     let width = windows.single().map_or(2560.0, Window::width);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let max_chars = (width / (font * glyph).max(1.0)) as usize;
-    let quick: Vec<(sf_scenekit::QuickKey, String)> = kit.kit.quick_keys().into_iter().map(|(k, r)| (k, r.label().to_owned())).collect();
+    let quick: Vec<(sf_scenekit::QuickKey, String)> = kit.kit.quick_keys().into_iter().map(|(k, r)| (k, live_label(r, tunables.as_deref()))).collect();
     let quick: Vec<(sf_scenekit::QuickKey, &str)> = quick.iter().map(|(k, l)| (*k, l.as_str())).collect();
     let open = tunables.as_ref().and_then(|t| t.id_of(&sf_scenekit::OPEN_KEY).ok().map(|id| t.read(id).to_owned())).unwrap_or_else(|| sf_scenekit::OPEN_KEY.default_value().to_owned());
     let open = sf_scenekit::Chord::parse(&open).map_or(open, |c| c.label());
