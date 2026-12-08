@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-08 (exposure, slice 2e, first part): a clear day, a clear night and an ordinary room have the exposure they had before the eye adapted, and overcast is about 1.5 stops darker than clear, from what the running game metered (records in `base/records/tunables.ron`). Computed from those readings, not launched again yet.
 - 2026-12-08 (NPC life, clips at a spot): people on streets and in rooms stand and watch, take the air, kneel to look at something, warm their hands at a fire and, in the evening, sway tipsily, with the gestures the game already has; on a Balmora street about a third of the choices are still plain wandering, before it was all of them. Tested headless; not seen in the game.
 - 2026-12-08 (exposure, slice 2d): rain, snow, ash and the background of a room brighten and darken with the scene as the eye adapts, instead of staying constant on screen; the same look as before at the scheduled exposure. The console command `exposure` and the F1 sheet show what the eye does. Tested headless only, not looked at yet.
 - 2026-12-08 (NPC life, seats at tables): an NPC that gets up from a chair at a table stands where its body fits and walks on, instead of staying stuck in the table; a chair with no room behind it stays pulled out and can still be used. Tested headless on the real Balmora table; not seen in the game yet.

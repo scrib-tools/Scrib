@@ -245,8 +245,8 @@ with a changing exposure. An app without `AutoExposurePlugin` runs `auto` as `sc
   | Metered minus reference, north | +2.35 | +2.29 | +2.19 | +2.09 | +2.08 | +1.87 | +2.04 | +1.47 | +1.70 | +1.10 | +0.49 | -1.61 | -1.87 |
   | Toward the sun | +2.48 | +2.67 | +2.82 | +2.73 | +2.62 | +2.29 | +2.28 | +1.72 | +1.93 | +1.42 | +0.80 | -1.55 | -1.87 |
 
-  Defaults: day 2.4, horizon 2.0, night -1.9. The CPU model reads ~0.85 stops lower by day. Towns, dark ground and the game's own clear
-  weather were not metered, so a real street probably departs to the dark side. Indoors: EV 7, offset 0 (guess, never metered).
+  Framework defaults: day 2.4, horizon 2.0, night -1.9; indoors EV 7, offset 0. The CPU model reads ~0.85 stops lower by day. A game whose
+  places meter otherwise says so in its base mod: "2e" below has what this one read.
 - **Cuts:** every black frame of a transition, another place, a reference that jumps by `exposure.adapt.cut_stops`, a mode change,
   `ExposureCut` from the app. The shader takes the first reading after a reset in the same frame, so neither the reference nor a ramp shows.
 - **Metering without albedo: not built.** The raster path has no G-buffer (depth, normal and motion prepasses only; a G-buffer exists
@@ -289,8 +289,33 @@ with a changing exposure. An app without `AutoExposurePlugin` runs `auto` as `sc
   adapts; not measured, and the fix needs the schedule's EV passed into `sf_lod_bevy`); held torch models and saturated particles, on purpose.
 - **Not a problem:** every gizmo, gizmo text and selection box is a dev tool; the player's markers and texts are UI, drawn after tonemapping.
 
+**2e, the game's own readings** (2026-12-08, running game, dev build with DLSS Quality; a town, one spot, median of five views: one from
+above, four level at eye height; raw `.sessions/exposure-readings/`):
+
+| Clear, hour | 8:00 | 12:00 | 19:30 | 20:00 | 20:30 | 21:00 | 3:30 |
+|---|---|---|---|---|---|---|---|
+| Reference EV100 | 13.81 | 14.00 | 10.44 | 8.13 | 5.18 | 4.50 | 5.18 |
+| Metered EV100 | 14.04 | 14.33 | 10.12 | 7.35 | 3.68 | 1.42 | 3.96 |
+| Metered minus reference | +0.23 | +0.33 | -0.32 | -0.78 | -1.50 | -3.08 | -1.22 |
+
+| Noon, other weathers | Rain | Thunderstorm | Ashstorm | Overcast |
+|---|---|---|---|---|
+| Metered EV100 | 13.06 | 12.71 | 12.50 | 11.91 |
+
+| Rooms, one view each, reference 7 | Guild hall | Office | Cave |
+|---|---|---|---|
+| Metered EV100 | 1.65 | 2.53 | 4.42 |
+
+- **The values are the game's, so they live in its base mod** (`bevyrrowind/base/records/tunables.ron`), over framework defaults that stay what
+  the framework's own bare sky meters: `exposure.expected.day` 0.3, `.horizon` -0.5, `.night` -1.2, `exposure.indoor.expected` -4.7,
+  `exposure.adapt.dark_near` 0.35. One more: a record there.
+- Clear at every hour read and both rooms settle within 0.3 stops of the schedule (at 21:00 the floor holds), and Overcast shows 1.44 stops
+  under Clear at noon: `the_game_reads_its_own_clear_weather_as_usual` puts the readings above through the records and the tunables.
+- **Weak:** the indoor value rests on two views. The cave read 2.1 stops over it, so it closes to EV 7.6 instead of opening: a place record's job.
+- **The storms read brighter than Overcast**, against the light budget and the owner's target.
+
 **Left in slice 2** (files and plan: `.sessions/exposure.md`): the `sf.exposure.place` records registered and read; live reload of the storm
-values; the first real run.
+values.
 
 ## Risks
 

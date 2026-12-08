@@ -26,4 +26,25 @@
     value: "1.5",
     source: "reference: Veloren Dazed stun, its crit window (combat-veloren.md §4; was mw.combat.poise.broken_s)",
   )),
+  // What this game's towns and rooms meter (exposure-tonemap.md "2e"): the framework's defaults are its own bare sky's.
+  define(kind: "sf.tunable", id: "exposure.expected.day", value: (
+    value: "0.3",
+    source: "measured: 2026-12-08, Balmora, median of 5 views, Clear: +0.33 at 12:00, +0.23 to +0.35 at 8:00 (framework default 2.4: open ground, no buildings)",
+  )),
+  define(kind: "sf.tunable", id: "exposure.expected.horizon", value: (
+    value: "-0.5",
+    source: "measured: 2026-12-08, Balmora, median of 5 views, Clear: -0.32 at 19:30, -0.78 at 20:00 (framework default 2)",
+  )),
+  define(kind: "sf.tunable", id: "exposure.expected.night", value: (
+    value: "-1.2",
+    source: "measured: 2026-12-08, Balmora, median of 5 views, Clear: -1.5 at 20:30, -1.2 at 3:30; -3.1 at 21:00, where the exposure floor holds (framework default -1.9)",
+  )),
+  define(kind: "sf.tunable", id: "exposure.indoor.expected", value: (
+    value: "-4.7",
+    source: "measured, weakly: 2026-12-08, one view in each of two rooms, 4.5 and 5.3 stops under EV 7 (framework default 0); caves read brighter, -2.6 in the one read",
+  )),
+  define(kind: "sf.tunable", id: "exposure.adapt.dark_near", value: (
+    value: "0.35",
+    source: "measured: 2026-12-08, Balmora at noon: Overcast 1.4 stops under Clear on screen (owner 2026-11-26: about 1.5); 1.2 at the framework's 0.5",
+  )),
 ]

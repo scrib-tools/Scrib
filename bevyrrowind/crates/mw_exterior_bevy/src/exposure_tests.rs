@@ -204,3 +204,44 @@ fn entering_the_game_and_loading_a_save_are_cuts() {
         assert_eq!(lab.took_reset(), cut);
     }
 }
+
+/// Metered EV100 in the running game (exposure-tonemap.md "2e"): Balmora, Clear, hour, scheduled EV100, the median of five
+/// views.
+const CLEAR: [(f64, f32, f32); 7] = [(8.0, 13.81, 14.04), (12.0, 14.0, 14.33), (19.5, 10.44, 10.12), (20.0, 8.13, 7.35), (20.5, 5.18, 3.68), (21.0, 4.5, 1.42), (3.5, 5.18, 3.96)];
+/// The same for Overcast at noon.
+const OVERCAST_NOON: f32 = 11.91;
+/// One view in each of two ordinary rooms.
+const ROOMS: [f32; 2] = [1.65, 2.53];
+
+/// The base mod's exposure values, through the tunables as a launch reads them: what the game metered on a clear day, at
+/// dusk, at night and in a room is the schedule's exposure, and Overcast shows as the owner asked.
+#[test]
+fn the_game_reads_its_own_clear_weather_as_usual() {
+    let mut lab = lab(false, &WorldspaceId::new("a room"), dim());
+    let refused = mw_environment_bevy::shadow_tunables::apply_mod_records(&mut lab.app.world_mut().resource_mut::<Tunables>(), mw_environment_bevy::shadow_tunables::base_records());
+    assert!(!refused.iter().any(|r| r.contains("exposure.")), "{refused:?}");
+    lab.app.update();
+    let eye = lab.app.world().resource::<sf_sky_bevy::CameraExposureConfig>().0;
+    let mut sky = SkySettings::default();
+    mw_assets::LightCalibration::default().apply_sky(&mut sky);
+    let range = sky.exposure_range;
+    // Where the eye settles for `metered` at `hour`, and the schedule's own value.
+    let settled = |hour: f64, reference: f32, metered: f32| {
+        let now = sky.evaluate(&sf_sky_bevy::sf_sky::SkyClock::at(172.0, hour, &sky.calendar), &sf_sky_bevy::sf_sky::Weather::default());
+        assert!((now.ev100 - reference).abs() < 0.05, "{hour}:00: the sun the reading was taken under, {} for {reference}", now.ev100);
+        eye.settled(&eye.outdoors(reference, now.celestial.sun.elevation_deg()), &range, metered)
+    };
+    for (hour, reference, metered) in CLEAR {
+        let ev = settled(hour, reference, metered);
+        assert!((ev - reference).abs() < 0.3, "{hour}:00: {ev} for the schedule's {reference}");
+    }
+    for metered in ROOMS {
+        let room = eye.indoors(&sf_sky_bevy::sf_sky::ExposurePlace::default(), &range);
+        let ev = eye.settled(&room, &range, metered);
+        assert!((ev - room.reference_ev100).abs() < 0.3, "a room: {ev}");
+    }
+    let (_, reference, clear) = CLEAR[1];
+    let on_screen = |metered: f32| metered - settled(12.0, reference, metered);
+    let gap = on_screen(OVERCAST_NOON) - on_screen(clear);
+    assert!((gap + 1.5).abs() < 0.3, "Overcast {gap} stops from Clear (owner 2026-11-26: about 1.5 under)");
+}

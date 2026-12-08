@@ -276,13 +276,23 @@ fn storms_are_darker_than_overcast() {
     }
 }
 
-/// Anchored adaptation (slice 2b) on this model: the default settings, each weather read against what
-/// Clear reads at the same sun. The model's own Clear is the expected reading: it has no twilight sky
-/// and reads lower than the rendered one the tunables hold.
+/// How much the eye follows in this game: the framework's defaults under the base mod's records.
+fn eye() -> sf_sky_bevy::sf_sky::exposure::Adaptation {
+    use sf_sky_bevy::sf_sky::exposure as e;
+    let mut tunables = sf_tunables_bevy::Tunables::default();
+    tunables.register_all(e::TUNABLES).expect("a new store");
+    let _other_systems = crate::shadow_tunables::apply_mod_records(&mut tunables, crate::shadow_tunables::base_records());
+    let get = |def| tunables.read(tunables.id_of(def).expect("registered"));
+    e::Adaptation { dark_near: get(&e::DARK_NEAR), dark_far: get(&e::DARK_FAR), bright_near: get(&e::BRIGHT_NEAR), bright_far: get(&e::BRIGHT_FAR), knee_stops: get(&e::KNEE) }
+}
+
+/// Anchored adaptation (slice 2b) on this model: each weather read against what Clear reads at the same
+/// sun. The model's own Clear is the expected reading: it has no twilight sky, no towns and no fog, so it
+/// is not the one the tunables hold. What the game metered: `mw_exterior_bevy` `exposure_tests.rs`.
 #[test]
 fn the_anchored_exposure_keeps_the_weathers_apart() {
     let (book, sky) = (book(), sky());
-    let eye = sf_sky_bevy::sf_sky::exposure::Adaptation::default();
+    let eye = eye();
     let value = |ty, deg| {
         let clock = evening(&sky, deg);
         let at = |ty| Budget::new(&sky, clock, &weather(&book, ty, clock));
