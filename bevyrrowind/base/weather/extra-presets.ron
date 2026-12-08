@@ -22,8 +22,12 @@
   // Storm decks: darker than Overcast by day, never darker than the night. `sky.deck_light` is the
   // share of the sun left beyond what the cover takes, sun on the horizon then from 45 degrees up.
   // Measured by `print_storm_deck` (mw_environment_bevy); `storms_are_darker_than_overcast` holds them.
-  patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: { "sky.deck_light": (0.53, 0.3) }),
-  patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: { "sky.deck_light": (0.85, 0.5) }),
-  patch(kind: "weather.preset", id: "mw_weather/blight", set: { "sky.deck_light": (0.87, 0.5) }),
-  patch(kind: "weather.preset", id: "mw_weather/blizzard", set: { "sky.deck_light": (1.0, 0.55) }),
+  // `sky.fog_light` is the share of the day's light their fog scatters: with all of it (1) their thick fog, many
+  // times as bright as a street in their shade, made storms brighter than Overcast. The night keeps all of it. Measured by
+  // `print_fog_light` and `print_storm_fog` (mw_exterior_bevy); `a_storm_is_darker_than_overcast_through_its_fog` holds
+  // the first three. Blizzard stays brighter than Overcast: as dark as that, its white-out would be darker than by night.
+  patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: { "sky.deck_light": (0.53, 0.3), "sky.fog_light": 0.25 }),
+  patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: { "sky.deck_light": (0.85, 0.5), "sky.fog_light": 0.25 }),
+  patch(kind: "weather.preset", id: "mw_weather/blight", set: { "sky.deck_light": (0.87, 0.5), "sky.fog_light": 0.25 }),
+  patch(kind: "weather.preset", id: "mw_weather/blizzard", set: { "sky.deck_light": (1.0, 0.55), "sky.fog_light": 0.45 }),
 ]

@@ -177,6 +177,7 @@ fn sky_book() -> WeatherBook {
         sky: SkyTerms {
             overcast_dimming: 0.7,
             deck_light: [0.5, 0.25],
+            fog_light: 0.4,
             cloud_ambient_by_hour: sf_sky_bevy::sf_sky::KeyCurve::constant(0.6),
             ..SkyTerms::default()
         },
@@ -252,7 +253,16 @@ fn frame_drives_clouds_and_fog() {
     assert!((sky.cloud_cover - clouds.mean_cover()).abs() < 1e-6);
     assert!((sky.overcast_dimming - 0.7).abs() < 1e-6);
     assert!((sky.deck_light[0] - 0.5).abs() < 1e-6 && (sky.deck_light[1] - 0.25).abs() < 1e-6);
-    assert!((sky.cloud_ambient - 0.6).abs() < 1e-6);
+    assert!((sky.cloud_ambient - 0.6).abs() < 1e-6 && (sky.fog_light - 0.4).abs() < 1e-6);
+    // The fog's share of the day's light, by the sun; the night's is whole.
+    let settings = sf_sky_bevy::sf_sky::SkySettings::default();
+    for (hour, share) in [(12.0, 0.4), (0.0, 1.0)] {
+        let clock = sf_sky_bevy::sf_sky::SkyClock::at(172.0, hour, &settings.calendar);
+        app.insert_resource(sf_sky_bevy::CurrentSky(settings.evaluate(&clock, &sf_sky_bevy::sf_sky::Weather::default())));
+        set_hours(&mut app, 10.05);
+        let got = app.world().resource::<sf_atmos_bevy::Fog>().settings.ambient;
+        assert!((got - share).abs() < 1e-5, "{got} at {hour}");
+    }
 
     // A pinned genus keeps the weather's wind.
     let pin = CloudWeather::preset(sf_atmos_bevy::sf_atmos::CloudPreset::Cirrus);

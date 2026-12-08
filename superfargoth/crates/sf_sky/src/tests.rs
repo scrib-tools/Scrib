@@ -579,6 +579,17 @@ fn a_decks_own_shade_follows_the_sun() {
     assert!(close(plain.sun_light_factor(0.5), plain.direct_light_factor(), 1e-6));
 }
 
+/// The fog of a thick deck scatters less of the day, never less of the night, and by default all of both.
+#[test]
+fn a_storms_fog_keeps_the_nights_light() {
+    let w = Weather { fog_light: 0.3, ..Weather::default() };
+    let share = |deg: f32| w.fog_light_factor(deg.to_radians());
+    assert!(close(share(-30.0), 1.0, 1e-6) && close(share(0.0), 1.0, 1e-6));
+    assert!(close(share(8.0), 0.3, 1e-5) && close(share(80.0), 0.3, 1e-5) && close(share(4.0), 0.65, 1e-5));
+    assert!(close(Weather::default().fog_light_factor(1.0), 1.0, 1e-6));
+    assert!(close(Weather::default().lerp(&w, 0.5).fog_light, 0.65, 1e-6));
+}
+
 // ---- night sky: moons, stars, sun disk ----
 
 fn two_moons() -> SkySettings {

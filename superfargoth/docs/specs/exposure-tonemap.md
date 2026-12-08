@@ -317,6 +317,10 @@ above, four level at eye height; raw `.sessions/exposure-readings/`):
 **Left in slice 2** (files and plan: `.sessions/exposure.md`): the `sf.exposure.place` records registered and read; live reload of the storm
 values.
 
+**2e, storms** (2026-12-09): they metered brighter than Overcast because of their fog, lit as if from every side. `sky.fog_light` (weather data) is the share
+of the day's fill the fog scatters; the night keeps all of it. Held by `a_storm_is_darker_than_overcast_through_its_fog`. Blizzard stays brighter than
+Overcast. To read again in the game: the storms at noon; Rain and Foggy still meter brighter than Overcast.
+
 ## Risks
 
 - #26211 is unreviewed and may change: kept as its own patch file, dropped when a Bevy release has it.

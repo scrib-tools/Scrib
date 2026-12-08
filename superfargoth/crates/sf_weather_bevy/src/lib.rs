@@ -341,8 +341,8 @@ fn apply_sky(
         .clouds
         .map_or(f.cloud_cover, |c| c.mean_cover());
     let w = &sky.0;
-    if (w.haze, w.dust, w.dust_tint, w.cloud_cover, w.overcast_dimming, w.deck_light, w.sun_glare, w.ambient_tint, w.cloud_ambient, w.night_sky_tint, w.moonlight_tint)
-        != (haze, dust, f.dust_tint, cover, f.overcast_dimming, f.deck_light, f.sun_glare, f.ambient_tint, f.cloud_ambient, f.night_sky_tint, f.moonlight_tint)
+    if (w.haze, w.dust, w.dust_tint, w.cloud_cover, w.overcast_dimming, w.deck_light, w.fog_light, w.sun_glare, w.ambient_tint, w.cloud_ambient, w.night_sky_tint, w.moonlight_tint)
+        != (haze, dust, f.dust_tint, cover, f.overcast_dimming, f.deck_light, f.fog_light, f.sun_glare, f.ambient_tint, f.cloud_ambient, f.night_sky_tint, f.moonlight_tint)
     {
         let w = &mut sky.0;
         w.haze = haze;
@@ -351,6 +351,7 @@ fn apply_sky(
         w.cloud_cover = cover;
         w.overcast_dimming = f.overcast_dimming;
         w.deck_light = f.deck_light;
+        w.fog_light = f.fog_light;
         w.sun_glare = f.sun_glare;
         w.ambient_tint = f.ambient_tint;
         w.cloud_ambient = f.cloud_ambient;
@@ -396,22 +397,26 @@ pub fn cloud_wind(wind: Vec2, speed: f32) -> Vec2 {
     wind.try_normalize().unwrap_or(Vec2::X) * speed.max(0.0)
 }
 
-/// The fog: the frame's weather part, densities × `fog_scale`.
+/// The fog: the frame's weather part, densities × `fog_scale`, its sky fill × the deck's share of it by day.
 #[allow(clippy::needless_pass_by_value)]
 fn apply_fog(
     current: Res<CurrentWeather>,
     overrides: Res<WeatherOverrides>,
+    sky: Option<Res<sf_sky_bevy::CurrentSky>>,
     fog: Option<ResMut<sf_atmos_bevy::Fog>>,
 ) {
     let Some(mut fog) = fog else { return };
     if !current.valid {
         return;
     }
-    let settings = fog_settings(
+    let mut settings = fog_settings(
         &current.frame.fog,
         overrides.fog_scale.unwrap_or(1.0),
         &fog.settings,
     );
+    if let Some(sky) = sky {
+        settings.ambient *= current.frame.sky.fog_light_factor(sky.0.celestial.sun.elevation);
+    }
     if fog.settings != settings {
         fog.settings = settings;
     }

@@ -72,13 +72,17 @@ fn evening(sky: &SkySettings, deg: f32) -> SkyClock {
 
 /// `ty` held since long before `clock`, as the game's weather gives it to the sky.
 fn weather(book: &WeatherBook, ty: WeatherType, clock: SkyClock) -> Weather {
+    frame(book, ty, clock).sky
+}
+
+fn frame(book: &WeatherBook, ty: WeatherType, clock: SkyClock) -> sf_weather::WeatherFrame {
     let hours = clock.days * 24.0;
     let climate = book.climate(&climate_id(REGION)).expect("the region's climate");
     let mut state = WeatherState::new(0);
     state.force(book.climate_id(climate), &ty.preset_id(), hours - 1.0e4, Some(0.0), Some(1.0e7));
     #[expect(clippy::cast_possible_truncation, reason = "an hour fits f32")]
     let hour_of_day = hours.rem_euclid(24.0) as f32;
-    sf_weather::evaluate(book, &state, &WeatherInput { hours, prev_hours: hours, hour_of_day, altitude: 0.0, climates: &[(climate, 1.0)] }).sky
+    sf_weather::evaluate(book, &state, &WeatherInput { hours, prev_hours: hours, hour_of_day, altitude: 0.0, climates: &[(climate, 1.0)] })
 }
 
 /// One instant's light on open, level ground.
@@ -315,6 +319,69 @@ fn the_anchored_exposure_keeps_the_weathers_apart() {
         let clock = evening(&sky, -14.0);
         let b = Budget::new(&sky, clock, &weather(&book, ty, clock));
         assert!(stops(value(ty, -14.0), b.scene_value()).abs() < 0.01, "{ty:?}: the night is the schedule's");
+    }
+}
+
+/// How far the meter sees in a street, on average, and what a street's walls and ground send back of the light on open
+/// ground: both fitted to what the running game metered at noon under Overcast, Rain, Thunderstorm and Ashstorm
+/// (exposure-tonemap.md "2e").
+const STREET_M: f32 = 150.0;
+const STREET_ALBEDO: f32 = 0.03;
+
+/// What a street meters through the weather's fog, EV100. The fog is lit by the sky, the deck and the floor, as the renderer
+/// lights it (`fog_light.wesl`); the sun's own share of it is 2 to 3 % (`mw_exterior_bevy` `print_fog_light`).
+fn street_ev100(sky: &SkySettings, clock: SkyClock, frame: &sf_weather::WeatherFrame) -> f32 {
+    let b = Budget::new(sky, clock, &frame.sky);
+    let fog = &frame.fog;
+    let seen = fog.transmittance(0.0, 0.0, STREET_M, 1.0);
+    let glow = luminance(fog.albedo) * fog.ambient * frame.sky.fog_light_factor(b.state.celestial.sun.elevation) * (b.sky + b.floor_nits);
+    (seen * STREET_ALBEDO * b.ground / ALBEDO + (1.0 - seen) * glow).log2() + 3.0
+}
+
+#[test]
+#[ignore = "measurement: what a street meters through each weather's fog"]
+fn print_street() {
+    let (book, sky) = (book(), sky());
+    for deg in [67.0, 45.0, 30.0, 15.0, 8.0, 4.0, -14.0] {
+        let clock = evening(&sky, deg);
+        let at = |ty| {
+            let mut f = frame(&book, ty, clock);
+            let now = street_ev100(&sky, clock, &f);
+            f.sky.fog_light = 1.0;
+            (now, street_ev100(&sky, clock, &f))
+        };
+        let line: Vec<String> = WeatherType::ALL.iter().map(|ty| { let (now, all) = at(*ty); format!("{ty:?} {now:.2} ({all:.2})") }).collect();
+        println!("street | {deg}: {}", line.join(", "));
+    }
+}
+
+/// Storms metered brighter than Overcast because of their fog: thicker than Overcast's, and lit as if from every side, many
+/// times as bright as a street in their shade. The model says so of what the game metered, and with `sky.fog_light` the
+/// storms are darker. Blizzard is not: its white-out would have to be darker than by night.
+#[test]
+fn a_storm_is_darker_than_overcast_through_its_fog() {
+    use WeatherType as W;
+    let (book, sky) = (book(), sky());
+    let at = |ty, deg, light: Option<f32>| {
+        let clock = evening(&sky, deg);
+        let mut f = frame(&book, ty, clock);
+        f.sky.fog_light = light.unwrap_or(f.sky.fog_light);
+        street_ev100(&sky, clock, &f)
+    };
+    // The game's noon medians (exposure-tonemap.md "2e"), all of the light on the fog.
+    for (ty, metered) in [(W::Overcast, 11.91), (W::Rain, 13.06), (W::Thunderstorm, 12.71), (W::Ashstorm, 12.5)] {
+        let model = at(ty, 67.0, Some(1.0));
+        assert!((model - metered).abs() < 0.4, "{ty:?}: {model} for the game's {metered}");
+    }
+    for ty in [W::Thunderstorm, W::Ashstorm, W::Blight] {
+        assert!(at(ty, 67.0, Some(1.0)) > at(W::Overcast, 67.0, None) + 0.5, "{ty:?}: what this fixes");
+        for deg in half_degrees(20, 67) {
+            assert!(at(ty, deg, None) < at(W::Overcast, deg, None) - 0.05, "{ty:?} at {deg} deg");
+        }
+    }
+    let night = |ty, light| at(ty, -14.0, light);
+    for ty in STORMS {
+        assert!((night(ty, None) - night(ty, Some(1.0))).abs() < 1e-5, "{ty:?}: the night is the same");
     }
 }
 

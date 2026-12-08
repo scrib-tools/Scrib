@@ -251,6 +251,7 @@ struct Acc {
     dust_tint: glam::Vec3,
     dimming: f32,
     deck_light: [f32; 2],
+    fog_light: f32,
     glare: f32,
     /// Ambient tint of the presets that have one, and their sky weight.
     ambient_tint: glam::Vec3,
@@ -340,6 +341,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             for (sum, v) in acc.deck_light.iter_mut().zip(rec.sky.deck_light) {
                 *sum += v * w[SKY];
             }
+            acc.fog_light += rec.sky.fog_light * w[SKY];
             acc.glare += rec.sky.sun_glare * w[SKY];
             acc.cloud_ambient += by_hour(&rec.sky.cloud_ambient_by_hour, input.hour_of_day) * w[SKY];
             if let Some(tint) = rec.sky.ambient_tint(input.hour_of_day) {
@@ -425,6 +427,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
         cloud_cover: frame.clouds.mean_cover(),
         overcast_dimming: acc.dimming * ns,
         deck_light: if acc.w_sky > 0.0 { acc.deck_light.map(|v| v * ns) } else { [1.0; 2] },
+        fog_light: if acc.w_sky > 0.0 { acc.fog_light * ns } else { 1.0 },
         haze: acc.haze * ns,
         dust: acc.dust * ns,
         dust_tint: acc.dust_tint * ns,

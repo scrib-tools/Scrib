@@ -42,3 +42,7 @@ fn cut_on_load(mut done: MessageReader<LoadDone>, mut cut: ResMut<ExposureCut>) 
 #[cfg(test)]
 #[path = "exposure_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "weather_light_tests.rs"]
+mod weather_light;

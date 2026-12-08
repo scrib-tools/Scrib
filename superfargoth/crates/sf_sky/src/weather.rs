@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub use sf_wind::Wind;
 
 use crate::atmosphere::MediumScales;
+use crate::exposure::DAY_DEG;
 
 /// Sun elevation from which [`Weather::deck_light`]'s second value holds, degrees.
 pub const DECK_HIGH_DEG: f32 = 45.0; // tunables: const (definition: the elevation the weather data is given at)
@@ -29,6 +30,10 @@ pub struct Weather {
     /// than its cover takes. A storm cloud blocks most with the sun over it and least when the light
     /// comes in under its edge. The sun only: the night is the floor's.
     pub deck_light: [f32; 2],
+    /// Share of the day's light (the sky's and the deck's) that the weather's fog scatters, the sun from
+    /// [`DAY_DEG`] up; all of it with the sun on the horizon and by night. `1`: as bright as light from
+    /// every side makes it, which under a thick deck is brighter than the deck itself.
+    pub fog_light: f32,
     /// Aerosol density multiplier: 1 is a clear day, higher is hazy or dusty.
     pub haze: f32,
     /// Density of the absorbing dust/ash terms (weather.md N2): 0 is none,
@@ -64,6 +69,7 @@ impl Default for Weather {
             cloud_cover: 0.0,
             overcast_dimming: 0.8,
             deck_light: [1.0; 2],
+            fog_light: 1.0,
             haze: 1.0,
             dust: 0.0,
             dust_tint: Vec3::ONE,
@@ -88,6 +94,7 @@ impl Weather {
             cloud_cover: mix(self.cloud_cover, to.cloud_cover),
             overcast_dimming: mix(self.overcast_dimming, to.overcast_dimming),
             deck_light: [mix(self.deck_light[0], to.deck_light[0]), mix(self.deck_light[1], to.deck_light[1])],
+            fog_light: mix(self.fog_light, to.fog_light),
             haze: mix(self.haze, to.haze),
             dust: mix(self.dust, to.dust),
             dust_tint: self.dust_tint.lerp(to.dust_tint, t),
@@ -125,6 +132,12 @@ impl Weather {
         let high = (elevation.sin() / DECK_HIGH_DEG.to_radians().sin()).clamp(0.0, 1.0);
         let [low, top] = self.deck_light;
         self.direct_light_factor() * (low + (top - low) * high).clamp(0.0, 1.0)
+    }
+
+    /// Multiplier on the fog's sky fill with the sun at `elevation` radians ([`Self::fog_light`]).
+    pub fn fog_light_factor(&self, elevation: f32) -> f32 {
+        let day = (elevation.to_degrees() / DAY_DEG).clamp(0.0, 1.0);
+        (1.0 + (self.fog_light - 1.0) * day).max(0.0)
     }
 
     /// Multiplier on direct sun and moon light from cloud cover.

@@ -47,6 +47,10 @@ get shadow maps (see [shadows](shadows.md)). Night readability comes from an amb
   (`bevyrrowind/base/records/tunables.ron`, read in Balmora and two rooms); the framework's defaults are its own bare sky's.
 - **Storm decks.** A weather's `sky.deck_light` (sun low, sun from 45 deg) takes more of the sun than its cover does, so storms are darker
   than Overcast by day (`bevyrrowind/base/weather/extra-presets.ron`, `Weather::sun_light_factor`). Not the moon.
+- **Storm fog.** `sky.fog_light` is the share of the day's fill (sky and deck light) the weather's fog scatters, full from 8 deg of sun, all of
+  the light at the horizon and by night (`Weather::fog_light_factor`, applied to `Fog` in `sf_weather_bevy` `apply_fog`). Fog is lit as if from
+  every side, so at 1 it is brighter than a street and often than the deck: a thicker fog makes a brighter picture. That is what Rain
+  and Foggy still do. Blizzard stays brighter than Overcast. Measure with `mw_exterior_bevy` `print_storm_fog` (GPU, ignored).
 - **Sky-side lights.** Sun, moon, lightning flash (`sf_weather_bevy/src/fx.rs`) and the cloud-shadow light are
   directional lights; see [sky-atmosphere-weather](sky-atmosphere-weather.md).
 - **Ray-traced path.** `PointLightProxy` turns point lights into emissive spheres for Solari
