@@ -69,7 +69,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-21 | open | Rain curtain stops in front of distant water (2026-10-30). | visual-checks/weather-sky.md WE-7 | WE-7
 - BG-22 | open | No visible god rays at sunrise in fog (2026-11-02). | visual-checks/weather-sky.md FG-10 | FG-10
 - BG-23 | open | Not sure foliage moves in the wind; it should (owner 2026-11-27). Check first whether wind animation exists (groundcover, trees). | - | owner-bugs #16
-- BG-276 | open | Roofs drawn by the static scene (default since 2026-11-17) are missing from the rain and snow shelter maps: both list `With<Mesh3d>` casters, batches are `GpuBatchedMesh3d`. Read in code 2026-12-09, not seen in a run. Blocks outdoor sky visibility | superfargoth/docs/specs/gi.md "Outdoors" O0 | -
+- BG-276 | fixed 2026-12-09, not seen in a run (check: `surface probe` under a roof in rain) | Roofs drawn by the static scene (default since 2026-11-17) are missing from the rain and snow shelter maps: both list `With<Mesh3d>` casters, batches are `GpuBatchedMesh3d`. Proven by a headless test, then fixed | superfargoth/docs/specs/gi.md "Outdoors" O0 | -
 
 ## Water
 

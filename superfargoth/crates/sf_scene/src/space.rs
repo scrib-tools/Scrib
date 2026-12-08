@@ -90,6 +90,9 @@ pub struct DrawSlabs {
     pub vertex_slab: SlabId,
     pub index_slab: SlabId,
     pub bind_group: SlabId,
+    /// The material lets light through (leaves): another pipeline than the class's other
+    /// materials, and the top-down cover maps take leaves apart from solid casters.
+    pub transmits: bool,
 }
 
 /// The renderer's answer to "what does this chain level bind?" — the one thing a batch key needs
@@ -141,6 +144,8 @@ pub struct BatchKey {
     pub vertex_slab: SlabId,
     pub index_slab: SlabId,
     pub bind_group: SlabId,
+    /// [`DrawSlabs::transmits`]; a batch of one chain is all of its material, so `false` there.
+    pub transmits: bool,
     /// `Some((chain, level))` when this batch holds one chain level only: either
     /// [`BatchGranularity::PerChain`], or a chain whose slabs were [`UNRESOLVED`] at stream-in.
     /// The three slab fields are then [`UNRESOLVED`] and the batch binds whatever that chain
@@ -883,6 +888,7 @@ impl SceneSpace {
                 vertex_slab: d.vertex_slab,
                 index_slab: d.index_slab,
                 bind_group: d.bind_group,
+                transmits: d.transmits,
                 chain: None,
             },
             None => BatchKey {
@@ -891,6 +897,7 @@ impl SceneSpace {
                 vertex_slab: UNRESOLVED,
                 index_slab: UNRESOLVED,
                 bind_group: UNRESOLVED,
+                transmits: false,
                 chain: Some((chain, level)),
             },
         }
@@ -1017,7 +1024,7 @@ mod tests {
 
     impl ChainSlabs for Slabs {
         fn slabs(&self, _chain: ChainSlot, _level: u8) -> Option<DrawSlabs> {
-            Some(DrawSlabs { vertex_slab: self.0, index_slab: self.1, bind_group: self.2 })
+            Some(DrawSlabs { vertex_slab: self.0, index_slab: self.1, bind_group: self.2, transmits: false })
         }
     }
 
@@ -1476,7 +1483,7 @@ mod tests {
             None
         }
         fn slabs_keyed(&self, key: ChainKey, _chain: ChainSlot, _level: u8) -> Option<DrawSlabs> {
-            self.0.contains(&key).then_some(DrawSlabs { vertex_slab: 1, index_slab: 2, bind_group: 3 })
+            self.0.contains(&key).then_some(DrawSlabs { vertex_slab: 1, index_slab: 2, bind_group: 3, transmits: false })
         }
     }
 
@@ -1499,7 +1506,7 @@ mod tests {
         assert_eq!(shared.len(), 1);
         assert_eq!((shared[0].vertex_slab, shared[0].index_slab, shared[0].bind_group), (1, 2, 3));
         let unresolved = space.chains().slot(0x20).unwrap();
-        assert_eq!(own, vec![BatchKey { space: 0, class: MaterialClass::Opaque, vertex_slab: UNRESOLVED, index_slab: UNRESOLVED, bind_group: UNRESOLVED, chain: Some((unresolved, M1_LEVEL)) }]);
+        assert_eq!(own, vec![BatchKey { space: 0, class: MaterialClass::Opaque, vertex_slab: UNRESOLVED, index_slab: UNRESOLVED, bind_group: UNRESOLVED, transmits: false, chain: Some((unresolved, M1_LEVEL)) }]);
         assert_eq!(plan.covered, vec![1, 2, 3]);
     }
 
@@ -1605,7 +1612,7 @@ mod tests {
         }
         fn slabs_keyed(&self, key: ChainKey, _chain: ChainSlot, _level: u8) -> Option<DrawSlabs> {
             let pair = u32::from(key & 2 == 2);
-            Some(DrawSlabs { vertex_slab: pair, index_slab: pair, bind_group: 0 })
+            Some(DrawSlabs { vertex_slab: pair, index_slab: pair, bind_group: 0, transmits: false })
         }
     }
 

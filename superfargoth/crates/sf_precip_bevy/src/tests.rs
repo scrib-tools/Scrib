@@ -207,13 +207,20 @@ fn occlusion_redraw_makes_its_casters_visible() {
     let roof = caster(&mut app, eye + Vec3::new(-3.0, 4.0, 2.0), None);
     let near = caster(&mut app, eye + Vec3::new(15.0, 0.0, 0.0), Some(VisibilityRange::abrupt(0.0, 20.0)));
     let far = caster(&mut app, eye + Vec3::new(15.0, 0.0, 0.0), Some(VisibilityRange::abrupt(20.0, 200.0)));
+    // BG-276: a static scene batch casts wherever its entity stands; another batch does not.
+    let batch = || {
+        let mesh = bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d { mesh: Handle::default(), max_capacity: 1, ranges: Vec::new() };
+        (mesh, GlobalTransform::from_translation(Vec3::X * 900.0), InheritedVisibility::VISIBLE, ViewVisibility::HIDDEN)
+    };
+    let scene = app.world_mut().spawn((batch(), sf_sky_bevy::sun_view::IndexedCasterBatch)).id();
+    app.world_mut().spawn(batch());
     let visible = |app: &App, e| app.world().get::<ViewVisibility>(e).unwrap().get();
     app.update();
     let frame = app.world().resource::<occlusion::Frame>().clone();
     let req = frame.0.expect("first redraw");
     let mut ids: Vec<_> = req.casters.iter().map(|c| c.1.id()).collect();
     ids.sort_unstable();
-    let mut expected = vec![roof, near];
+    let mut expected = vec![roof, near, scene];
     expected.sort_unstable();
     assert_eq!(ids, expected, "the finest level only");
     assert!(visible(&app, roof) && visible(&app, near) && !visible(&app, far));
@@ -226,6 +233,14 @@ fn occlusion_redraw_makes_its_casters_visible() {
     assert!(app.world().resource::<occlusion::Frame>().0.is_none());
     assert!(!visible(&app, roof));
     assert_eq!(app.world().resource::<PrecipOcclusionStats>().redraws, 1);
+    // A cell that commits into the batch redraws the map, once, if it is near it.
+    for (at, redraws) in [(Vec3::X * 5000.0, 1), (eye, 2)] {
+        app.world_mut().write_message(sf_sky_bevy::sun_view::StaticCastersChanged { min: at - 4.0, max: at + 4.0 });
+        for _ in 0..200 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<PrecipOcclusionStats>().redraws, redraws, "a cell at {at}");
+    }
 }
 
 /// SW-5d: the levels a fixed LOD distance picks (Bevy's `is_visible_at_all` at that distance),

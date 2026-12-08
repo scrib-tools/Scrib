@@ -62,6 +62,9 @@ use bevy_render::view::{
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use bevy_shape::{HalfSpace, ViewFrustum};
 use bevy_transform::components::GlobalTransform;
+/// The static scene's batches and where their instances changed, for hosts that list casters:
+/// a batch has no `Mesh3d` and no `Added` when a cell commits into it (BG-276).
+pub use sf_world_bevy::{IndexedCasterBatch, StaticCastersChanged, StaticCastersReport};
 
 /// Owns depth views that belong to no light (module docs). Spawn it with
 /// [`depth_view_anchor`]; requests name it as their `light`.

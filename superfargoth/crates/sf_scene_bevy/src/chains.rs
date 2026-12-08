@@ -21,6 +21,8 @@ pub struct ChainAssets {
     /// The chain's material ([`chain_material`]), made when its product
     /// resolves. `None` only in an app without `Assets<StandardMaterial>`.
     pub material: Option<Handle<StandardMaterial>>,
+    /// Its material lets light through (`diffuse_transmission`: leaves), which batches it apart.
+    pub transmits: bool,
 }
 
 impl ChainAssets {
@@ -124,6 +126,13 @@ pub fn chain_assets(
         let &(mesh, _) = lod.parts.first().ok_or_else(|| format!("level {l} has no mesh"))?;
         levels.push(asset.meshes.get(mesh).ok_or_else(|| format!("level {l} names mesh {mesh}, which is missing"))?.clone());
     }
-    let material = maker.map(|m| chain_material(m, asset, entry, asset_server));
-    Ok(ChainAssets { product: handle.clone(), levels, material })
+    let (material, transmits) = match maker {
+        Some(m) => {
+            let material = chain_material(m, asset, entry, asset_server);
+            let transmits = m.materials.get(&material).is_some_and(|made| made.diffuse_transmission > 0.0);
+            (Some(material), transmits)
+        }
+        None => (None, false),
+    };
+    Ok(ChainAssets { product: handle.clone(), levels, material, transmits })
 }

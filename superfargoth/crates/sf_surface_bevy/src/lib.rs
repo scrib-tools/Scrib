@@ -331,6 +331,7 @@ impl Plugin for SurfaceWeatherPlugin {
             .init_resource::<DeformSettings>()
             .init_resource::<DeformGaps>()
             .add_message::<TrailStamp>()
+            .add_message::<sf_sky_bevy::sun_view::StaticCastersChanged>()
             .configure_sets(
                 PostUpdate,
                 // The shelter redraw reads this frame's `InheritedVisibility` and `Aabb` (a caster
@@ -338,7 +339,8 @@ impl Plugin for SurfaceWeatherPlugin {
                 SurfaceSystems
                     .after(TransformSystems::Propagate)
                     .after(VisibilitySystems::VisibilityPropagate)
-                    .after(VisibilitySystems::CalculateBounds),
+                    .after(VisibilitySystems::CalculateBounds)
+                    .after(sf_sky_bevy::sun_view::StaticCastersReport),
             )
             .add_systems(Startup, (setup, deform::setup))
             .add_systems(

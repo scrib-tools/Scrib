@@ -17,6 +17,12 @@
 //! and kept a stale map while it had none). The views are vertical and world-stable, unlike
 //! the precipitation map, which follows the wind and would move wet patches as it turns.
 //!
+//! The static scene's batches cast too (BG-276): one `GpuBatchedMesh3d` entity each, marked
+//! [`IndexedCasterBatch`], without `Mesh3d` or bounds, so every batch of the camera's layers is
+//! listed and the GPU culls its instances. They draw their finest level in both maps (the scene
+//! resolves no LOD yet, `sf_scene::M1_LEVEL`). A cell that commits or streams out reports
+//! [`StaticCastersChanged`], which redraws the maps its box meets.
+//!
 //! Redrawn ([`ShelterTrigger`]) when the camera moved 16 m horizontally or 8 m vertically,
 //! when casters streamed in or got their foliage mark (at most every 30 frames) and on a
 //! floating-origin shift; steady frames cost nothing. Only while a layer is on or a debug view
@@ -77,7 +83,7 @@ use bevy_render::sync_world::{MainEntity, RenderEntity};
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::DiagCounters;
-use sf_sky_bevy::sun_view::{SunViewRequest, SunViewSource};
+use sf_sky_bevy::sun_view::{IndexedCasterBatch, StaticCastersChanged, SunViewRequest, SunViewSource};
 use sf_surface::view::{
     DebugView, ExposureClock, ExposureMode, ExposurePass, NEAR_LEVEL, SHELTER_LEAF_PASS, SHELTER_SIZE, ShelterLevel,
     ShelterTrigger, outer_uv_map,
@@ -213,7 +219,7 @@ impl LevelUniform<'_> {
 }
 
 type CasterFilter = (
-    With<Mesh3d>,
+    Or<(With<Mesh3d>, With<IndexedCasterBatch>)>,
     Without<NotShadowCaster>,
     Without<NoSurfaceShelter>,
     Without<SkinnedMesh>,
@@ -228,6 +234,7 @@ type Caster<'a> = (
     Option<&'a RenderLayers>,
     Has<ShelterFoliage>,
     Option<&'a VisibilityRange>,
+    Has<IndexedCasterBatch>,
 );
 
 /// A [`Caster`] query item.
@@ -240,6 +247,7 @@ type CasterItem<'a> = (
     Option<&'a RenderLayers>,
     bool,
     Option<&'a VisibilityRange>,
+    bool,
 );
 
 /// The redraw's casters as `(render, main)` pairs, solid and foliage, sorted.
@@ -262,7 +270,8 @@ pub(crate) fn lod_casts(range: Option<&VisibilityRange>, lod_distance: f32) -> b
 /// Only what `camera_layers` sees casts, like the view (`sun_view` gives an anchor's view the
 /// camera's layers): other worldspaces' casters drop here, not in Bevy's shadow queue. A LOD
 /// level casts when its range holds the maps' fixed `lod_distance` ([`lod_casts`]), never by
-/// the camera's or the centre's distance. `level` bounds the square and the depth range.
+/// the camera's or the centre's distance. `level` bounds the square and the depth range; a static
+/// scene batch is never bounded (its instances are anywhere, the GPU culls them).
 pub(crate) fn split_casters<'a>(
     casters: impl Iterator<Item = CasterItem<'a>>,
     view_from_world: Mat4,
@@ -274,7 +283,7 @@ pub(crate) fn split_casters<'a>(
     let range = level.depth_m();
     let half = level.half_m;
     let (mut solid, mut leaves) = (Vec::new(), Vec::new());
-    for (e, tf, aabb, visible, render, layers, foliage, lod) in casters {
+    for (e, tf, aabb, visible, render, layers, foliage, lod, batch) in casters {
         if !visible.get() || !layers.unwrap_or(&layer_zero).intersects(camera_layers) {
             continue;
         }
@@ -289,7 +298,7 @@ pub(crate) fn split_casters<'a>(
         });
         let p = view_from_world.transform_point3(c);
         // Looking down −Z from the top plane: anything above it still casts (depth clamp).
-        if p.x.abs() > half + radius || p.y.abs() > half + radius || -p.z > range + radius {
+        if !batch && (p.x.abs() > half + radius || p.y.abs() > half + radius || -p.z > range + radius) {
             continue;
         }
         let pair = (
@@ -305,6 +314,14 @@ pub(crate) fn split_casters<'a>(
     solid.sort_unstable();
     leaves.sort_unstable();
     (solid, leaves)
+}
+
+/// Whether a changed box meets the square `level` can cover before its next recentre (its half
+/// width plus the recentre distance, around the camera).
+fn change_meets(change: &StaticCastersChanged, camera: Vec3, level: &ShelterLevel) -> bool {
+    let reach = level.half_m + level.recenter_m;
+    let near = |min: f32, max: f32, c: f32| min <= c + reach && max >= c - reach;
+    near(change.min.x, change.max.x, camera.x) && near(change.min.z, change.max.z, camera.z)
 }
 
 /// One level's frame (both levels run the same steps): off (`camera` `None`) resets it and clears
@@ -384,15 +401,18 @@ pub(crate) fn update_shelter(
     cameras: Query<(&Camera, &GlobalTransform), With<SurfaceWeatherCamera>>,
     camera_entities: Query<(Entity, &Camera, Option<&RenderLayers>), With<SurfaceWeatherCamera>>,
     casters: Query<Caster, CasterFilter>,
-    added: Query<
-        (),
-        (
-            Or<(Added<Mesh3d>, Added<ShelterFoliage>)>,
-            Without<NotShadowCaster>,
-            Without<NoSurfaceShelter>,
-            Without<SkinnedMesh>,
-        ),
-    >,
+    (added, mut changed): (
+        Query<
+            (),
+            (
+                Or<(Added<Mesh3d>, Added<ShelterFoliage>)>,
+                Without<NotShadowCaster>,
+                Without<NoSurfaceShelter>,
+                Without<SkinnedMesh>,
+            ),
+        >,
+        MessageReader<StaticCastersChanged>,
+    ),
     mut shelter: Local<ShelterState>,
     counters: Option<Res<DiagCounters>>,
 ) {
@@ -416,9 +436,14 @@ pub(crate) fn update_shelter(
         .min_by_key(|(_, c, _)| c.order)
         .map(|(e, _, layers)| (e, layers.cloned().unwrap_or_default()));
     let dt = time.map_or(0.0, |t| t.delta_secs());
-    let streamed = !added.is_empty();
     let near_level = NEAR_LEVEL;
     let far_level = far_settings.level();
+    let added = !added.is_empty();
+    let (mut streamed, mut far_streamed) = (added, added);
+    for change in changed.read() {
+        streamed |= cam.is_some_and(|c| change_meets(change, c, &near_level));
+        far_streamed |= far_cam.is_some_and(|c| change_meets(change, c, &far_level));
+    }
     // The far level first: the near pass reads the far pack as this frame holds it.
     let u = &mut *uniform;
     let (far_pass, far_redraw) = level_frame(
@@ -429,7 +454,7 @@ pub(crate) fn update_shelter(
         far_cam,
         camera.is_some(),
         dt,
-        streamed,
+        far_streamed,
         LevelUniform { clip: &mut u.far_clip_from_world, shelter: &mut u.far_shelter, canopy: &mut u.far_canopy },
     );
     let (pass, near_redraw) = level_frame(

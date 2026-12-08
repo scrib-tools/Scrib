@@ -47,7 +47,7 @@ use bevy_render::view::RenderViewLodDistances;
 use bevy_render::{Extract, ExtractSchedule, RenderApp};
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::texview::{DebugTexture, DebugTextures};
-use sf_sky_bevy::sun_view::{add_sun_view, SunViewRequest, SunViewSource};
+use sf_sky_bevy::sun_view::{add_sun_view, IndexedCasterBatch, StaticCastersChanged, SunViewRequest, SunViewSource};
 
 use crate::{velocity, Precip};
 
@@ -181,6 +181,7 @@ pub(crate) fn build(app: &mut App) {
     app.init_resource::<PrecipOcclusionConfig>()
         .init_resource::<DebugTextures>()
         .init_resource::<PrecipOcclusionStats>()
+        .add_message::<StaticCastersChanged>()
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, update)
         .add_systems(PostUpdate, mark_casters_visible.in_set(VisibilitySystems::CheckVisibility).after(check_visibility_ranges));
@@ -247,16 +248,22 @@ fn update(
     lights: Query<(Entity, &DirectionalLight)>,
     cameras: Query<(Entity, &Camera, &GlobalTransform), With<Camera3d>>,
     casters: Query<
-        (Entity, &GlobalTransform, Option<&Aabb>, &InheritedVisibility, Option<&RenderEntity>, Option<&VisibilityRange>),
-        (With<Mesh3d>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>),
+        (Entity, &GlobalTransform, Option<&Aabb>, &InheritedVisibility, Option<&RenderEntity>, Option<&VisibilityRange>, Has<IndexedCasterBatch>),
+        (Or<(With<Mesh3d>, With<IndexedCasterBatch>)>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>),
     >,
     added: Query<(), (Added<Mesh3d>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>)>,
+    mut changed: MessageReader<StaticCastersChanged>,
     mut since: Local<(bool, u32)>,
     mut last: Local<Option<Vec3>>,
     mut last_dir: Local<Option<Vec3>>,
 ) {
     frame.0 = None;
     since.0 |= !added.is_empty();
+    // A static scene cell committed or streamed out near the held map (BG-276).
+    for change in changed.read() {
+        let size = change.max - change.min;
+        since.0 |= last.is_none_or(|l| l.distance((change.min + change.max) * 0.5) <= HALF_M * core::f32::consts::SQRT_2 + UPWIND_M + size.length() * 0.5);
+    }
     since.1 = since.1.saturating_add(1);
     let Some(mut out) = out else { return };
     if !config.0 {
@@ -295,14 +302,18 @@ fn update(
     let range = UPWIND_M + DOWNWIND_M;
     let mut found: Vec<(Entity, MainEntity)> = casters
         .iter()
-        .filter(|(_, _, _, visible, _, lod)| visible.get() && lod_casts(*lod, LOD_DISTANCE_M))
-        .filter(|(_, tf, aabb, _, _, _)| {
+        .filter(|(_, _, _, visible, _, lod, _)| visible.get() && lod_casts(*lod, LOD_DISTANCE_M))
+        .filter(|(_, tf, aabb, _, _, _, batch)| {
+            // A batch's instances are anywhere: the GPU culls them.
+            if *batch {
+                return true;
+            }
             let (c, radius) = aabb.map_or((tf.translation(), 0.0), |b| (tf.transform_point(b.center.into()), tf.radius_vec3a(b.half_extents)));
             let p = view_from_world.transform_point3(c);
             // The view looks down -Z: in range while 0 <= -z <= range.
             p.x.abs() <= reach + radius && p.y.abs() <= reach + radius && p.z <= radius && -p.z <= range + radius
         })
-        .map(|(e, _, _, _, render, _)| (render.map_or(Entity::PLACEHOLDER, |r| **r), MainEntity::from(e)))
+        .map(|(e, _, _, _, render, _, _)| (render.map_or(Entity::PLACEHOLDER, |r| **r), MainEntity::from(e)))
         .collect();
     found.sort_unstable();
     stats.redraws += 1;

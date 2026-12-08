@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-09 (outdoor GI, O0): roofs and trees of the static scene shelter from rain and snow again (BG-276), and the maps redraw when a cell streams in or out; not yet seen in the game.
 - 2026-12-09 (NPC life, the village): test scene `level-village`, 18 people who live their day by themselves at an inn, a fire and a yard, with keys for the hour and the day's speed; furniture placed in a test level is now cut out of its navmesh. Not yet seen in the game (IN-VILLAGE).
 - 2026-12-09 (NPC life, what is chosen is done): townspeople who go a few steps off choose a place they can walk to, how long they stay is counted from when they are there, and sweeping, hammering and reading (no clips yet) are no longer offered. Headless only, not seen in the game.
 - 2026-12-09 (exposure, slice 2e, storms): the fog of thunderstorms, ashstorms and blight scatters less daylight, so they should be darker than an overcast day (model and tests; not yet read in the game). Blizzards stay brighter.

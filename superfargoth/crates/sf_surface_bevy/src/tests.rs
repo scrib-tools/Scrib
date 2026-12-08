@@ -1051,6 +1051,7 @@ fn far_level_casters_are_fixed_for_any_camera_in_a_step() {
         Option<&RenderLayers>,
         Has<ShelterFoliage>,
         Option<&VisibilityRange>,
+        Has<sf_sky_bevy::sun_view::IndexedCasterBatch>,
     )>();
     let ids = |v: Vec<(Entity, bevy_render::sync_world::MainEntity)>| v.into_iter().map(|p| p.1.id()).collect::<Vec<_>>();
     for center in [Vec3::ZERO, Vec3::new(40.0, 3.0, -30.0), Vec3::new(-63.0, 0.0, 10.0)] {
@@ -1186,4 +1187,43 @@ fn raise_fade_ends_where_shelter_and_casters_are_known() {
     assert_eq!(cdlod.raise_fade_range(sf_surface::view::raise_reach_m(near_only, 360.0)).1, 40.0);
     let off = ShelterReach::of(&SurfaceSettings { shelter: false, ..surface }, &far).0;
     assert_eq!(cdlod.raise_fade_range(sf_surface::view::raise_reach_m(off, 360.0)), cdlod.raise_fade_range(f32::INFINITY));
+}
+
+/// BG-276: the static scene's batches (`GpuBatchedMesh3d`, no `Mesh3d`) cast into the shelter maps,
+/// a leaf batch into the canopy maps; other batches (grass) do not. A cell that commits into or
+/// leaves a batch near the map redraws it; one far away does not.
+#[test]
+fn static_scene_batches_shelter_and_redraw_on_a_cell_change() {
+    use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
+    use sf_sky_bevy::sun_view::{IndexedCasterBatch, StaticCastersChanged};
+    let mut app = app();
+    let eye = Vec3::new(-240.0, 5.0, 20.0);
+    app.world_mut().spawn((Camera::default(), SurfaceWeatherCamera, GlobalTransform::from_translation(eye)));
+    // At the origin, 240 m from the camera: a batch's place says nothing about its instances'.
+    let batch = || (GpuBatchedMesh3d { mesh: Handle::default(), max_capacity: 1, ranges: Vec::new() }, GlobalTransform::IDENTITY, InheritedVisibility::VISIBLE);
+    let roofs = app.world_mut().spawn((batch(), IndexedCasterBatch)).id();
+    let leaves = app.world_mut().spawn((batch(), IndexedCasterBatch, ShelterFoliage)).id();
+    app.world_mut().spawn(batch());
+    app.update();
+    sf_weather_bevy::surface_set(app.world_mut(), Channel::Wet, 0.5, "land").unwrap();
+    app.update();
+    let ids = |r: &Option<sf_sky_bevy::sun_view::SunViewRequest>| r.as_ref().expect("a redraw").casters.iter().map(|c| c.1.id()).collect::<Vec<_>>();
+    assert_eq!(ids(&app.world().resource::<ShelterFrame>().0), vec![roofs]);
+    assert_eq!(ids(&app.world().resource::<CanopyFrame>().0), vec![leaves]);
+    assert_eq!(ids(&app.world().resource::<shelter::FarShelterFrame>().0), vec![roofs]);
+    assert_eq!(ids(&app.world().resource::<shelter::FarCanopyFrame>().0), vec![leaves]);
+    let run = |app: &mut App, at: Vec3| {
+        for _ in 0..130 {
+            app.update();
+        }
+        let before = (stats(app).shelter_redraws, stats(app).far_redraws);
+        app.world_mut().write_message(StaticCastersChanged { min: at - 8.0, max: at + 8.0 });
+        for _ in 0..130 {
+            app.update();
+        }
+        (stats(app).shelter_redraws - before.0, stats(app).far_redraws - before.1)
+    };
+    assert_eq!(run(&mut app, eye + Vec3::X * 20.0), (1, 1), "a cell beside the camera");
+    assert_eq!(run(&mut app, eye + Vec3::X * 300.0), (0, 1), "a cell only the far level covers");
+    assert_eq!(run(&mut app, eye + Vec3::X * 3000.0), (0, 0), "a cell past both levels");
 }

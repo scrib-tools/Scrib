@@ -1094,6 +1094,30 @@ fn bind_groups_split_batches_and_name_range_materials() {
     assert_eq!(named, HashSet::from([None, Some(other.untyped())]), "the non-batch chain's ranges name its material");
 }
 
+/// BG-276: a material that lets light through (leaves) batches apart from the class's others in the
+/// same bind group, so a batch is all leaves or none: the canopy maps take it, the shelter maps don't.
+#[test]
+fn leaves_batch_apart_in_one_bind_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = fixture_with(dir.path(), TableKind::Valid(chain_a_and_b), true, 4096, Some(red()));
+    f.app.world_mut().resource_mut::<ChainSlabTable>().tracking = true;
+    f.app.insert_resource(sf_world_bevy::ModelMaterials(std::sync::Arc::new(|m: &ModelMaterial, assets: &AssetServer| {
+        let mut made = sf_world_bevy::standard_material(m, assets);
+        made.diffuse_transmission = if is_red(&made) { 0.5 } else { 0.0 };
+        made
+    })));
+    let cell = f.cell;
+    let plan = stream_cell_in_with_groups(&mut f, cell, |_| 7);
+    assert_eq!(plan.batches.len(), 2, "{:?}", plan.batches);
+    for &(batch, key) in &plan.batches {
+        let entity = check_batch(&f, batch);
+        let world = f.app.world();
+        let own = world.get::<MeshMaterial3d<StandardMaterial>>(entity).unwrap();
+        let material = world.resource::<Assets<StandardMaterial>>().get(&own.0).unwrap();
+        assert_eq!(key.transmits, material.diffuse_transmission > 0.0);
+    }
+}
+
 /// The Slabs gate also waits for the material's bind group, and a binding that never arrives
 /// lets the cell plan after `SLAB_WAIT_FRAMES`, its chains batching alone.
 #[test]

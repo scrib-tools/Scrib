@@ -140,7 +140,7 @@ impl ChainSlabTable {
             Some(m) => *self.groups.get(&m)?,
             None => 0,
         };
-        Some(DrawSlabs { vertex_slab: s.vertex_slab, index_slab: s.index_slab, bind_group })
+        Some(DrawSlabs { vertex_slab: s.vertex_slab, index_slab: s.index_slab, bind_group, transmits: false })
     }
 
     /// Whether every mesh has its slabs.
@@ -308,11 +308,12 @@ pub fn invalidate_chain_slabs(
 pub struct ChainIds {
     pub levels: Vec<AssetId<Mesh>>,
     pub material: Option<AssetId<StandardMaterial>>,
+    pub transmits: bool,
 }
 
 impl From<&ChainAssets> for ChainIds {
     fn from(assets: &ChainAssets) -> Self {
-        Self { levels: assets.level_ids().collect(), material: assets.material_id() }
+        Self { levels: assets.level_ids().collect(), material: assets.material_id(), transmits: assets.transmits }
     }
 }
 
@@ -336,6 +337,7 @@ impl ChainSlabs for CellSlabs<'_> {
 
     fn slabs_keyed(&self, key: ChainKey, _chain: ChainSlot, level: u8) -> Option<DrawSlabs> {
         let chain = self.chains.get(&key)?;
-        self.table.draw(*chain.levels.get(usize::from(level))?, chain.material)
+        let slabs = self.table.draw(*chain.levels.get(usize::from(level))?, chain.material)?;
+        Some(DrawSlabs { transmits: chain.transmits, ..slabs })
     }
 }

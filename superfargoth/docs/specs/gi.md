@@ -4,6 +4,7 @@
 > dynamic ray-query probe GI is the High path on RT hardware; no bake; Solari path tracing stays Ultra. Research:
 > `../research/gi-2026-11-01.md` (baked probes, rejected), `../research/gi-dynamic-2026-11-01.md` (this design).
 > Open: everything in "Open questions"; the spike replaces every estimated number here.
+> **Outdoors (owner 2026-12-09): see "Outdoors"**: sky visibility from height maps, then sun bounce without ray tracing.
 
 ## Goal
 
@@ -269,6 +270,53 @@ Slices 1, 1b and 1c as built, with checks 1-3 and the slice 1c root causes: [gi-
 | Unity APV, UE volumetric lightmaps, Skyrim ambient cube | baked probes (+ sky occlusion) | static only | ~0 | rejected: carried torch |
 | Enlighten 4 (Silicon Studio, read 2026-12-07: [techinfo](https://www.siliconstudio.co.jp/middleware/enlighten/en/techinfo), [FAQ](https://www.siliconstudio.co.jp/middleware/enlighten/en/faq/)) | precomputed visibility between static surfaces, radiosity solved on the CPU at run time into lightmaps, probes, cubemaps | full (vendor), static geometry only in the precompute | not found | not usable: commercial, no public source or licence terms; needs a precompute (ours: no bake). Idea only, for hardware without ray tracing |
 | Bevy Solari | ReSTIR DI/GI path tracing | directional + emissive only (0.20) | needs DLSS RR | Ultra tier |
+
+## Outdoors (owner go 2026-12-09; O0 built, O1 next)
+
+Two separate parts. This replaces "ray-query cascades first" for exteriors: near statics are GPU instance batches Solari
+cannot read, BLAS builds have no per-frame budget (`vendor/bevy_solari/src/scene/blas.rs:83`), and `balmora_walk` has no
+spare GPU time (12.47 ms median, `docs/ledger/perf.md` 2026-12-06). Ray queries outdoors come back only if O2 falls short.
+
+**O0. Captures see the batched statics (BG-276, built 2026-12-09).** The shelter and rain captures listed `With<Mesh3d>` casters only;
+the static scene's batches are `GpuBatchedMesh3d` without `Mesh3d`. Both now also list batches marked `IndexedCasterBatch` (the static
+scene's; grass batches are not), unbounded, the GPU culls their instances. A cell that commits, streams out or loses a placement reports
+`StaticCastersChanged`; a map redraws if the box meets it. Leaves batch apart (`BatchKey::transmits`, from `diffuse_transmission`), because
+one batch could hold leaves and fences and an entity goes to the canopy or the shelter map as a whole. Proof: the caster lists by headless
+tests that failed before, the drawing by a GPU readback (`sf_sky_bevy/src/sun_view_gpu_tests.rs`, ignored). Not read in a game run.
+*Cost to measure:* the scene has no LOD yet (`sf_scene::M1_LEVEL` = 0), so batches draw their finest level in the 512 m far map too, not the
+150 m level the entities use.
+
+**O1. Sky visibility.** How much sky a point sees, multiplying the sky's diffuse and specular and the flat ambient; never the sun or lamps.
+- *Canonical:* sky occlusion from a run-time top-down height map (Far Cry 4,
+  [GDC 2015](https://media.gdcvault.com/gdc2015/presentations/McAuley_Stephen_Rendering_the_World.pdf); CryEngine
+  [height map AO](https://cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/21890652), quarter
+  resolution). Sources read by the 2026-12-08 second-opinion agent.
+- *Reuse:* Bevy has no sky occlusion (GTAO is screen space only). The shelter captures (+-64 m at 0.125 m, +-512 m at 1 m) give the heights.
+  They run only while a weather layer or a debug view is on (`shelter.rs` `active`): O1 must keep them on in clear weather.
+  Each level's exposure pack (`Rgba16Float`, 1024^2, `sf_surface/src/view.rs` "Exposure pack") already holds the solid (R) and leaf (G) heights
+  over the map centre, world-anchored: the march can read that instead of two depth maps. Those heights are the last redraw's, not eased.
+- *Not the snow test:* `surface_exposure` looks straight up, so an open alley reads as full sky. O1 marches the height
+  field in several directions from the point and keeps the highest horizon per direction, weighted by the surface normal.
+- *Open sides:* one height per texel makes a stall or a bridge solid to the ground. A second capture from below gives each
+  column's underside, so a ray passes under it; a wall's underside is the ground, so it still blocks.
+- *Terrain* is left out of the captures (`NoSurfaceShelter`): the march takes the higher of caster and terrain height
+  (height clipmap). Far horizon angles (Clockwork `skyVisibility`, `TerrainHorizon`) only if valleys need more.
+- *Where:* a reduced-resolution compute pass after the depth prepass, upsampled by depth, read beside the GTAO texture.
+  Views without a prepass go without it at first. Leaves block partially, as for rain.
+- *Tunables:* strength, floor (the owner wants a lit look), directions, steps, reach, resolution.
+- *Budget:* <= 0.3 ms on High plus the redraw cost; over it, fewer directions or a lower resolution.
+- *Owner look:* a lab level with an alley, an eave, a bridge, an open-sided stall and open ground, clear noon, fixed
+  exposure (`exposure.mode schedule`), one key for on/off.
+
+**O2. Sun bounce, no ray tracing (prototype after the O1 look).**
+- *Light:* a sun depth view gives the sunlit surfaces; their light and rough colour go into a camera-centred grid, two
+  levels (technique: Clockwork `gpuscene_voxelinject.comp` `sunInject`, c5e5a9a6; GPL-3.0, credit if ported). It publishes no cost.
+- *Display:* Bevy's `IrradianceVolume`, filled by compute. Needs two small patches: upstream #26567 (open; without it surfaces outside
+  a volume lose their diffuse sky light) and bounce added to the sky instead of replacing it. Volumes store bounce only, so O1 is not applied twice.
+- *Known risks:* the volume has no wall test (leaks); the grid knows only surfaces the sun reaches, so shaded walls do
+  not block. If leaks show, the DDGI probes of this spec display the same grid.
+- *Keep:* absolute radiance (pre-exposure changes every frame), and no double count with the dusk hold, cloud ambient
+  and night floor (`sf_sky/src/fill.rs`).
 
 ## Open questions
 

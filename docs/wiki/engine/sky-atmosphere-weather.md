@@ -101,7 +101,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `DepthViewAnchor` (`sf_sky_bevy/src/sun_view.rs`): Bevy's `extract_lights` strips an anchor's shadow tables every frame, so
   `extract_anchors` runs after it (2026-11-17; unordered, about every other capture was dropped and the old texels sat under the new
   centre); a dropped anchor capture logs a warning. Only the static world casts: skinned meshes and everything under an `Animator`
-  (`mw_exterior_bevy/src/shelter_casters.rs`) are out. Read a capture back as numbers with console `surface probe` (dev tools page).
+  (`mw_exterior_bevy/src/shelter_casters.rs`) are out. The static scene's batches cast too (`IndexedCasterBatch`, BG-276,
+  2026-12-09; leaf batches into the canopy map), and a cell commit or release near a map redraws it (`StaticCastersChanged`). Read a capture back as numbers with console `surface probe` (dev tools page).
 - **Exposure and night.** Exposure range floor EV100 3.5 and the night ambient floor come from the game
   (`bevyrrowind/crates/mw_assets/src/lights.rs:93`); see [lights](lights.md).
 - **Pre-exposure (built, unused).** With Bevy's `AutoExposure` (+ `AutoExposurePlugin`, not added by the game yet) the view renders
