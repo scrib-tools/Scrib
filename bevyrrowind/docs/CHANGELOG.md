@@ -4,6 +4,7 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 
 ## Recent (last ~10 entries; older ones drop into the archive)
 - 2026-12-09 (real game): walk and run play Morrowind's clips again for everyone, unarmed and with a spell ready (the generated ones stay in the graph file, unused); the grass blades and the new clouds are on by default. Baked, graph tests green; not yet seen in the game.
+- 2026-12-09 (outdoor GI, owner look): `level-sky-light` has a deep dark hall and live eye adaptation ("okay now it works inside the tunnel"); fixed a crash at start on High (view binding 54 used twice since cb679afa). `gi.sky.enabled` stays off until Balmora is seen.
 - 2026-12-09 (outdoor GI, test scene): `level-sky-light`, grey ground with an alley, a wall under an eave, a bridge and an open stall at clear noon, one key flips the blocked sky light; awaiting the owner.
 - 2026-12-09 (outdoor GI, undersides): with blocked sky light on (off by default), light comes in from the sides under eaves, open stalls and bridges near the camera; not yet seen in the game.
 - 2026-12-09 (outdoor GI, first capture): the sky, snow and rain shelter maps no longer stay empty when the first one is drawn before its shadow pipelines are built; not yet seen in the game.

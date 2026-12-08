@@ -41,4 +41,5 @@
   patches, to have a significant eye adaption in dark areas (maybe these areas are not big enough to be very dark)"; "not sure what the stall is".
 - Reachable (headless, `level/sky_light_tests.rs`): the level loads, its parts are shelter casters and the ground is not, the camera is a surface
   weather camera, the keys flip `gi.sky.enabled` and `exposure.mode`. Not proven: the look; the GPU pass on a level (the alley test with a GPU is `the_alley_is_darker_than_open_ground`).
-- Status: awaiting owner (second look).
+- Second look (owner 2026-12-09, 70b9b7d2): "okay now it works inside the tunnel". The four questions were not answered one by one.
+- Status: works in the test level (owner 2026-12-09); open: a real town (Balmora, noon, broken clouds), then the default can go on.
