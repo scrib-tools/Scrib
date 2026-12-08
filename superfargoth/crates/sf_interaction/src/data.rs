@@ -236,6 +236,17 @@ pub struct ClipFamilyData {
     pub settle: PoseSettle,
     /// The family as a base of activity model 2 ([`crate::life`]): where the body is, what it holds, its parts.
     pub base: Option<crate::life::BaseData>,
+    /// Shapes an adapter's furniture measuring tells apart (its own words: a single seat with a backrest, a bench, a
+    /// bed's lying place) -> the clip family a slot of that shape plays ([`measured_families`]). The adapter names the
+    /// shapes; which family each gets, and whether it gets one at all, is this data.
+    pub measured: BTreeMap<String, String>,
+}
+
+/// Every measured shape's clip family ([`ClipFamilyData::measured`]) over `db`'s records (a later record id wins a
+/// shape two records name).
+#[must_use]
+pub fn measured_families(db: &RecordDb) -> BTreeMap<String, String> {
+    db.iter::<ClipFamilyData>().flat_map(|(_, d)| d.measured.iter().map(|(k, v)| (k.clone(), v.clone()))).collect()
 }
 
 /// The [`ClipFamilyData`] records.
@@ -295,10 +306,12 @@ impl ClipFamilies {
     /// record's kind is skipped with one issue.
     #[must_use]
     pub fn from_db(db: &RecordDb, vocab: &Vocabulary) -> (Self, Vec<DataIssue>) {
+        let mut vocab = vocab.clone();
+        vocab.add_records(db);
         let mut named = vocab.clip_families.clone();
         for (_, data) in db.iter::<DefData>() {
             let families = data.slots.values().flatten().map(slot_clip_family);
-            named.extend(families.filter(|f| !f.is_empty() && clip_family_known(vocab, f)).map(str::to_owned));
+            named.extend(families.filter(|f| !f.is_empty() && clip_family_known(&vocab, f)).map(str::to_owned));
         }
         let mut fallbacks = BTreeMap::new();
         let mut issues = Vec::new();
@@ -373,10 +386,19 @@ impl Vocabulary {
         self.verbs.insert(name.to_owned(), data);
     }
 
-    /// Adds every `sf.interact.verb` record of `db` (a record relabels a verb added before).
+    /// Adds every `sf.interact.verb` record of `db` (a record relabels a verb added before), and the families of its
+    /// `sf.interact.clip_family` records: each record's kind is a pose family, a record of a family (`seat.chair`) and
+    /// every family its `measured` shapes give are clip families. A new kind of base is one record, no code.
     pub fn add_records(&mut self, db: &RecordDb) {
         for (id, data) in db.iter::<VerbData>() {
             self.add_verb(id.as_str(), data.clone());
+        }
+        for (id, data) in db.iter::<ClipFamilyData>() {
+            self.families.insert(clip_kind(id.as_str()).to_owned());
+            if id.as_str().contains('.') {
+                self.clip_families.insert(id.as_str().to_owned());
+            }
+            self.clip_families.extend(data.measured.values().cloned());
         }
     }
 

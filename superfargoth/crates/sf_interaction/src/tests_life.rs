@@ -493,3 +493,25 @@ fn an_existing_use_is_a_move_unchanged() {
     assert_eq!(weave.undo, Some(RecordId::new("loom.tidy")), "on_leave is the undo");
     assert_eq!(weave.channels, Channels::HANDS);
 }
+
+/// A base's fields and parts under made-up names: what the body is in is the record, and a host picks among the
+/// alternatives it has a clip for, `{slot}` read as the slot's own clip family.
+#[test]
+fn a_base_record_says_what_the_body_is_in() {
+    let (table, issues, errors) = compile(
+        r#"[define(kind: "sf.interact.clip_family", id: "perch", value: (base: (at: slot, sleeps: true, hips_on_top: true,
+            parts: (loop: [(clip: "{slot}.doze"), (clip: "perch.wobble", weight: 9.0)], enter: [(clip: "{slot}")]))))]"#,
+    );
+    assert!(issues.is_empty() && errors.is_empty(), "{issues:?} {errors:?}");
+    let base = &table.bases[&RecordId::new("perch")];
+    assert!(base.sleeps && base.hips_on_top);
+    let mut missing = |_| FactValue::Missing;
+    // The body has only the slot's own clip: the heavier alternative is not playable, so it is never picked.
+    let mut has = |clip: &str| crate::life::slot_clip(clip, "perch.branch") == "perch.branch.doze";
+    for roll in [0.0, 0.5, 0.99] {
+        let got = base.parts.pick_where(crate::life::Part::Loop, &mut missing, roll, &mut has).map(|c| crate::life::slot_clip(c, "perch.branch"));
+        assert_eq!(got.as_deref(), Some("perch.branch.doze"), "roll {roll}");
+    }
+    assert_eq!(base.parts.pick(crate::life::Part::Loop, &mut missing, 0.99), Some("perch.wobble"), "unfiltered, by weight");
+    assert_eq!(base.parts.pick_where(crate::life::Part::Exit, &mut missing, 0.0, &mut |_| true), None, "no exit part");
+}

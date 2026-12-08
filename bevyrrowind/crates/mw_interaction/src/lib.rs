@@ -62,7 +62,7 @@ pub use breakable::{
 };
 pub use debris::{ShellPiece, debris_set, shell_pieces};
 pub use defs::{
-    Basis, CLASS_VERB_PRIORITY, Facing, Measured, POSE_VERB_PRIORITY, USER_NPC, bed_verb, class_verb, def_for, door_def,
+    Basis, CLASS_VERB_PRIORITY, Facing, Measured, POSE_VERB_PRIORITY, Shape, USER_NPC, bed_verb, class_verb, def_for, door_def,
 };
 pub use furniture::{Kind, classify};
 pub use light::{LIGHT_INTENSITY, LIGHT_SLOT, LightFacts, TAKE_PRIORITY, light_def, light_interactable};

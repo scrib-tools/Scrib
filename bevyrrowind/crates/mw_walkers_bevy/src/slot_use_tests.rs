@@ -7,7 +7,7 @@
 //! no claim; a taken chair sends the next NPC to the other; a demotion mid-use leaves no claim.
 //! `AI14g`: demoted and promoted while seated, the stack and serving directive never change, no
 //! claim stays behind, and the promoted NPC re-picks a chair.
-//! `AI14e`: a bed's user (family [`SLEEP_FAMILY`]) is asleep while lying there, its meter refusing
+//! `AI14e`: a bed's user (a base whose record `sleeps`, here the made-up `cot`) is asleep while lying there, its meter refusing
 //! sight, and awake once it got up or was demoted; a chair's user never sleeps.
 #![allow(clippy::default_trait_access, reason = "empty verb and disabled lists: this crate has no smallvec dependency")]
 
@@ -41,7 +41,7 @@ use sf_world::{Location, PlacementId};
 
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
 use crate::directive_drive::DirectiveDrive;
-use crate::slot_use::{SLEEP_FAMILY, WalkerSlotUse};
+use crate::slot_use::{WalkerSlotUse, test_bases};
 
 /// Fixed ticks per second (the harness's 60 Hz).
 pub(super) const HZ: usize = 60;
@@ -54,9 +54,12 @@ pub(super) const CHAIR_B: Vec3 = Vec3::new(-4.0, 0.0, 0.0);
 /// The chair's seat height and the loop clip its family and band name.
 const BAND: f32 = 0.48;
 pub(super) const LOOP: &str = "seat.chair.b48.loop";
-/// The bed's top height and its lie loop (family `bed.lie`, band 74).
+/// The bed's top height and its lie loop (a made-up family `cot.doze`, band 74).
 const BED_BAND: f32 = 0.74;
-pub(super) const BED_LOOP: &str = "bed.lie.b74.loop";
+pub(super) const BED_LOOP: &str = "cot.doze.b74.loop";
+/// The made-up bed's base: it sleeps, its parts the slot's own set.
+const COT: &str = r#"[define(kind: "sf.interact.clip_family", id: "cot", value: (base: (at: slot, sleeps: true,
+    parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")]))))]"#;
 /// The host player, as a sight target.
 const PLAYER: PerceptTarget = PerceptTarget::Player(mw_game_core::player::HOST_KEY);
 
@@ -91,10 +94,16 @@ pub(super) fn chair() -> Arc<InteractableDef> {
     pose_def("test_chair", "seat", "sit", "seat.chair", BAND, Entrance { side: Side::Front, approach: Vec3::new(0.0, 0.0, 0.6) })
 }
 
-/// A bed: one pose slot (`bed` / `lie`, clips [`SLEEP_FAMILY`], top 0.74 m), entered from its
-/// left side 0.8 m out.
+/// A bed: one pose slot (`cot` / `lie`, clips `cot.doze`, top 0.74 m), entered from its left side 0.8 m out.
 fn bed() -> Arc<InteractableDef> {
-    pose_def("test_bed", "bed", "lie", SLEEP_FAMILY, BED_BAND, Entrance { side: Side::Left, approach: Vec3::new(-0.8, 0.0, 0.0) })
+    pose_def("test_bed", "cot", "lie", "cot.doze", BED_BAND, Entrance { side: Side::Left, approach: Vec3::new(-0.8, 0.0, 0.0) })
+}
+
+/// The harness with two beds and the [`COT`] base loaded.
+fn bed_app() -> App {
+    let mut app = app_of(&bed());
+    app.insert_resource(test_bases(COT));
+    app
 }
 
 /// One pose slot at the object's origin facing +Z, with one entrance.
@@ -367,8 +376,8 @@ fn demoted_and_promoted_while_seated_keeps_its_stack_and_re_picks() {
 
 #[test]
 fn a_bed_user_sleeps_refusing_sight_and_wakes_when_it_gets_up() {
-    let mut app = app_of(&bed());
-    let e = spawn_user_of(&mut app, 1, Vec3::new(0.0, 0.0, 1.0), "bed", BED_LOOP);
+    let mut app = bed_app();
+    let e = spawn_user_of(&mut app, 1, Vec3::new(0.0, 0.0, 1.0), "cot", BED_LOOP);
     assert!(!asleep(&app, e), "asleep before the bed");
     run_until_seated(&mut app, &[e], 30).expect("the NPC never lay down");
     let s = using(&app, e).unwrap();
@@ -397,8 +406,8 @@ fn a_bed_user_sleeps_refusing_sight_and_wakes_when_it_gets_up() {
 
 #[test]
 fn a_demoted_sleeper_wakes() {
-    let mut app = app_of(&bed());
-    let e = spawn_user_of(&mut app, 1, Vec3::new(0.0, 0.0, 1.0), "bed", BED_LOOP);
+    let mut app = bed_app();
+    let e = spawn_user_of(&mut app, 1, Vec3::new(0.0, 0.0, 1.0), "cot", BED_LOOP);
     run_until_seated(&mut app, &[e], 30).expect("the NPC never lay down");
     assert!(asleep(&app, e));
     app.world_mut().entity_mut(e).insert(Dormant);
@@ -408,4 +417,26 @@ fn a_demoted_sleeper_wakes() {
     assert!(app.world().entity(e).contains::<AiLogicalBody>(), "the dormant body was not demoted");
     assert_eq!(phase(&app, e), None, "a tier-0 body keeps its use");
     assert!(!asleep(&app, e), "the demoted NPC is still asleep");
+}
+
+/// A made-up kind of base (`kneel` at a shrine) is one record and its clip: the record's loop names a clip outside the
+/// slot's own clip set, and that is what the body holds. Without the record the body has no clip for the slot.
+#[test]
+fn a_new_base_is_a_record_and_its_clip() {
+    const KNEEL: &str = r#"[define(kind: "sf.interact.clip_family", id: "kneel", value: (base: (at: slot,
+        parts: (loop: [(clip: "kneel.shrine.hold"), (clip: "kneel.shrine.other", weight: 3.0)]))))]"#;
+    let shrine = pose_def("test_shrine", "kneel", "kneel", "kneel.shrine", 0.0, Entrance { side: Side::Front, approach: Vec3::new(0.0, 0.0, 0.6) });
+    let mut app = app_of(&shrine);
+    app.insert_resource(test_bases(KNEEL));
+    let e = spawn_user_of(&mut app, 1, Vec3::new(0.0, 0.0, 1.0), "kneel", "kneel.shrine.hold");
+    run_until_seated(&mut app, &[e], 30).expect("never knelt");
+    for _ in 0..HZ {
+        app.update();
+    }
+    assert!(loop_plays(&app, e), "the record's loop is not playing");
+    assert!(!asleep(&app, e), "a base that does not sleep slept");
+
+    let mut bare = app_of(&shrine);
+    let e = spawn_user_of(&mut bare, 1, Vec3::new(0.0, 0.0, 1.0), "kneel", "kneel.shrine.hold");
+    assert_eq!(run_until_seated(&mut bare, &[e], 5), None, "knelt with no base record naming the clip");
 }

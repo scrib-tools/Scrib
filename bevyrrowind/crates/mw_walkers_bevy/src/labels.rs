@@ -16,14 +16,15 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use sf_ai::slot_use::SlotPhase;
 use sf_ai_bevy::{AiLabelNames, DefaultLabelNames, LabelNames};
-use sf_interaction_bevy::InteractionIndex;
+use sf_interaction_bevy::sf_interaction::life::LifeTable;
+use sf_interaction_bevy::{InteractionIndex, ObjectUseData};
 use sf_interaction_bevy::sf_interaction::{IndexedSlot, KindTag, SlotRef, SlotUser, TagFilter, TagId};
 use sf_records::RecordId;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, PlacementId};
 
-use crate::slot_use::{SLEEP_FAMILY, WalkerSlotUse, npc_tags};
+use crate::slot_use::{WalkerSlotUse, npc_tags};
 
 /// The prefix of the game's own record ids (schedule patterns `mw.shop`), dropped in labels.
 const GAME_PREFIX: &str = "mw.";
@@ -53,19 +54,28 @@ impl Default for MwLabelSettings {
     }
 }
 
-/// The word for a slot: its kind, a pose by its family (`bed.lie` -> `bed`, else `seat`).
+/// The word for a slot: its kind, a pose by its pose family's base record (`seat`, `bed`: the record's id), else
+/// `pose`.
 #[must_use]
-pub fn slot_word(slot: &IndexedSlot<Entity>) -> &'static str {
-    match slot.kind {
-        KindTag::Pose { family } if family == TagId::of(SLEEP_FAMILY) => "bed",
-        KindTag::Pose { .. } => "seat",
+pub fn slot_word(slot: &IndexedSlot<Entity>, life: Option<&LifeTable>) -> String {
+    let word = match slot.kind {
+        KindTag::Pose { family } => {
+            let named = life.and_then(|l| l.bases.keys().find(|id| TagId::of(id.as_str()) == family));
+            return named.map_or_else(|| "pose".to_owned(), |id| id.as_str().to_owned());
+        }
         KindTag::Surface { .. } => "counter",
         KindTag::Door => "door",
         KindTag::Lever => "lever",
         KindTag::Ladder => "ladder",
         KindTag::Workstation => "workstation",
         KindTag::Light => "lamp",
-    }
+    };
+    word.to_owned()
+}
+
+/// The loaded bases, for [`slot_word`].
+fn life(world: &World) -> Option<&LifeTable> {
+    world.get_resource::<ObjectUseData>().map(|d| &**d.life())
 }
 
 /// What a walker's body does in phase `phase` of its slot use at a slot called `word`; `None`
@@ -124,7 +134,7 @@ impl LabelNames for MwLabelNames {
                 .next()
                 .and_then(|(slot, _)| index.0.get(slot));
             if let Some(slot) = nearest {
-                return slot_word(slot).to_owned();
+                return slot_word(slot, life(world));
             }
         }
         if at.worldspace == mw_world::ids::exterior() {
@@ -144,14 +154,14 @@ impl LabelNames for MwLabelNames {
         world
             .get_resource::<InteractionIndex>()
             .and_then(|index| index.0.get(SlotRef { placement: id, slot: 0 }))
-            .map_or_else(|| DefaultLabelNames.object(world, id), |slot| slot_word(slot).to_owned())
+            .map_or_else(|| DefaultLabelNames.object(world, id), |slot| slot_word(slot, life(world)))
     }
 
     fn activity(&self, world: &World, entity: Entity) -> Option<String> {
         let phase = world.get::<WalkerSlotUse>(entity)?.phase();
         let held = phase_slot(&phase)?;
-        let noun = world.get_resource::<InteractionIndex>().and_then(|i| i.0.get(held)).map_or("slot", slot_word);
-        activity_text(&phase, noun)
+        let noun = world.get_resource::<InteractionIndex>().and_then(|i| i.0.get(held)).map_or_else(|| "slot".to_owned(), |s| slot_word(s, life(world)));
+        activity_text(&phase, &noun)
     }
 }
 

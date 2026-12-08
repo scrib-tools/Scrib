@@ -85,8 +85,23 @@ pub struct BaseData {
     /// The channels the base keeps for itself; riders run on the others.
     #[serde(default = "pose_only")]
     pub holds: Vec<ChannelData>,
+    /// The body falls asleep once it is in (no sight; only loud noise, touch and damage wake it), and wakes when it
+    /// starts to leave.
+    #[serde(default)]
+    pub sleeps: bool,
+    /// The hips rest on the slot's top (its band, m above the floor): the seated loop's hips are raised or lowered
+    /// onto it, the feet staying on the floor.
+    #[serde(default)]
+    pub hips_on_top: bool,
+    /// Which clip each part plays. In a slot base a clip text may name the slot's own clip family with
+    /// [`SLOT_CLIPS`] (`"{slot}"`); a clip family resolves to its set at the slot's band and side (the clip naming
+    /// contract), any other text is one clip.
     pub parts: PartsData,
 }
+
+/// The word in a slot base's part that stands for the slot's own clip family ([`BaseData::parts`]).
+// content: code (a word of the parts format, not a name of content)
+pub const SLOT_CLIPS: &str = "{slot}";
 
 /// A mark of a move: a moment on its timeline, seconds from its start (the stand-in's own timing; a clip carries its
 /// own). `safe`: a borrower may stop the move here.
@@ -181,9 +196,26 @@ impl Parts {
 
     /// One alternative of `part` among those whose `when` holds, by weight; `roll` in `0..1`.
     pub fn pick(&self, part: Part, read: &mut dyn FnMut(FactKey) -> FactValue, roll: f64) -> Option<&str> {
-        let open: Vec<&Alt> = self.list(part).iter().filter(|a| a.when.holds(read)).collect();
+        self.pick_where(part, read, roll, &mut |_| true)
+    }
+
+    /// [`Self::pick`] among the alternatives `usable` accepts too (a host: those this body has a clip for).
+    pub fn pick_where(
+        &self,
+        part: Part,
+        read: &mut dyn FnMut(FactKey) -> FactValue,
+        roll: f64,
+        usable: &mut dyn FnMut(&str) -> bool,
+    ) -> Option<&str> {
+        let open: Vec<&Alt> = self.list(part).iter().filter(|a| a.when.holds(read) && usable(&a.clip)).collect();
         weighted(&open, |a| a.weight, roll).map(|a| a.clip.as_str())
     }
+}
+
+/// `clip` of a slot base's part with [`SLOT_CLIPS`] read as `family`, the slot's own clip family.
+#[must_use]
+pub fn slot_clip(clip: &str, family: &str) -> String {
+    clip.replace(SLOT_CLIPS, family)
 }
 
 /// The item of `items` that `roll` (in `0..1`) lands on, each as wide as its weight.
@@ -205,6 +237,10 @@ pub struct Base {
     pub id: RecordId,
     pub at: BaseAt,
     pub holds: Channels,
+    /// [`BaseData::sleeps`].
+    pub sleeps: bool,
+    /// [`BaseData::hips_on_top`].
+    pub hips_on_top: bool,
     pub parts: Parts,
 }
 
@@ -393,7 +429,7 @@ impl LifeTable {
             let parts = table.parts(&mut p, "base.parts", &base.parts, &PropScope::None);
             let holds = channels(&base.holds);
             if p.flush::<ClipFamilyData>(db, id, &mut issues) {
-                table.bases.insert(id.clone(), Arc::new(Base { id: id.clone(), at: base.at, holds, parts }));
+                table.bases.insert(id.clone(), Arc::new(Base { id: id.clone(), at: base.at, holds, sleeps: base.sleeps, hips_on_top: base.hips_on_top, parts }));
             }
         }
         for (id, data) in db.iter::<UseData>() {

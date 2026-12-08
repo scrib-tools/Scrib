@@ -162,6 +162,12 @@ impl LeadIns<'_, '_> {
         Some(LeadPlan { use_id: u.id.clone(), on_leave: u.on_leave.clone(), approach: u.approach, out })
     }
 
+    /// The bases and moves of the loaded records (`sf.interact.*`), when any are loaded.
+    #[must_use]
+    pub fn life(&self) -> Option<std::sync::Arc<sf_interaction_bevy::sf_interaction::life::LifeTable>> {
+        self.data.as_deref().map(|d| d.life().clone())
+    }
+
     /// Which joins of the pose clip family `family` settle.
     #[must_use]
     pub fn settle(&self, family: &str) -> PoseSettle {

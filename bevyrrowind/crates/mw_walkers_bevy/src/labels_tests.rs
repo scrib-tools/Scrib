@@ -14,7 +14,6 @@ use sf_ai_bevy::LabelNames;
 use sf_records::RecordId;
 
 use crate::labels::*;
-use crate::slot_use::SLEEP_FAMILY;
 use sf_interaction_bevy::InteractionIndex;
 
 fn slot(kind: KindTag, at: Vec3) -> IndexedSlot<Entity> {
@@ -34,14 +33,21 @@ fn slot(kind: KindTag, at: Vec3) -> IndexedSlot<Entity> {
 const CHAIR: PlacementId = PlacementId(0xc4a1);
 const BED: PlacementId = PlacementId(0xbed);
 
+/// Two bases under made-up names.
+const BASES: &str = r#"[
+    define(kind: "sf.interact.clip_family", id: "seat", value: (base: (at: slot, parts: (loop: [(clip: "{slot}")])))),
+    define(kind: "sf.interact.clip_family", id: "cot", value: (base: (at: slot, sleeps: true, parts: (loop: [(clip: "{slot}")])))),
+]"#;
+
 fn world_with_index() -> World {
     let mut world = World::new();
     let mut index = InteractionIndex::default();
-    let seat = KindTag::Pose { family: TagId::of("chair.sit") };
+    let seat = KindTag::Pose { family: TagId::of("seat") };
     index.0.insert(SlotRef { placement: CHAIR, slot: 0 }, slot(seat, Vec3::new(10.0, 0.0, 10.0)));
-    let bed = KindTag::Pose { family: TagId::of(SLEEP_FAMILY) };
+    let bed = KindTag::Pose { family: TagId::of("cot") };
     index.0.insert(SlotRef { placement: BED, slot: 0 }, slot(bed, Vec3::new(20.0, 0.0, 10.0)));
     world.insert_resource(index);
+    world.insert_resource(crate::slot_use::test_bases(BASES));
     world
 }
 
@@ -51,9 +57,12 @@ fn loc(ws: WorldspaceId, x: f64, z: f64) -> Location {
 
 #[test]
 fn slot_words_by_kind() {
-    let w = |k| slot_word(&slot(k, Vec3::ZERO));
-    assert_eq!(w(KindTag::Pose { family: TagId::of(SLEEP_FAMILY) }), "bed");
-    assert_eq!(w(KindTag::Pose { family: TagId::of("chair.sit") }), "seat");
+    let data = crate::slot_use::test_bases(BASES);
+    let w = |k| slot_word(&slot(k, Vec3::ZERO), Some(&**data.life()));
+    // A pose slot is called by its base record (made-up names), else `pose`.
+    assert_eq!(w(KindTag::Pose { family: TagId::of("cot") }), "cot");
+    assert_eq!(w(KindTag::Pose { family: TagId::of("seat") }), "seat");
+    assert_eq!(slot_word(&slot(KindTag::Pose { family: TagId::of("cot") }, Vec3::ZERO), None), "pose");
     assert_eq!(w(KindTag::Surface { family: TagId::of("counter") }), "counter");
     assert_eq!(w(KindTag::Door), "door");
     assert_eq!(w(KindTag::Light), "lamp");
@@ -82,7 +91,7 @@ fn places_by_nearest_slot_then_interior_then_exterior_grid() {
     let names = MwLabelNames;
     // 1 m from the chair, 9 m from the bed.
     assert_eq!(names.place(&world, &loc(ext.clone(), 11.0, 10.0)), "seat");
-    assert_eq!(names.place(&world, &loc(ext.clone(), 19.0, 10.0)), "bed");
+    assert_eq!(names.place(&world, &loc(ext.clone(), 19.0, 10.0)), "cot");
     // Nothing within 3 m: the grid square (one square is 8192 units = 117.0 m; engine z = -MW y).
     assert_eq!(names.place(&world, &loc(ext.clone(), 15.0, 10.0)), "exterior 0,-1");
     assert_eq!(names.place(&world, &loc(ext, -120.0, -240.0)), "exterior -2,2");
@@ -96,7 +105,7 @@ fn origins_drop_the_game_prefix_and_objects_use_slot_words() {
     let names = MwLabelNames;
     assert_eq!(names.origin(&world, &RecordId::new("mw.shop")), "shop");
     assert_eq!(names.origin(&world, &RecordId::new("q_main_quest")), "q_main_quest");
-    assert_eq!(names.object(&world, BED), "bed");
+    assert_eq!(names.object(&world, BED), "cot");
     assert_eq!(names.object(&world, PlacementId(0x77)), "00000077");
 }
 
@@ -117,5 +126,5 @@ fn the_place_radius_is_a_tunable_bound_by_the_plugin() {
     let mut world = world;
     world.insert_resource(settings);
     // 5 m from the chair and the bed: both within 5.5 m, the nearer (lower SlotRef on a tie) wins.
-    assert_eq!(MwLabelNames.place(&world, &far), "bed");
+    assert_eq!(MwLabelNames.place(&world, &far), "cot");
 }

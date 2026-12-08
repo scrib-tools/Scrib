@@ -53,7 +53,7 @@ pub fn humanoid_and_defs(dir: &Path, install: &MorrowindInstall, vfs: Arc<Vfs>, 
     let mut failures: Vec<String> = report.failures.iter().map(|(k, e)| format!("{k}: {e}")).collect();
     let wanted: BTreeSet<String> = records.iter().map(|r| r.to_ascii_lowercase()).collect();
     let furniture = census::furniture_records(db).into_iter().filter(|r| wanted.contains(&r.id)).collect();
-    baker.register(InteractDefsStep::new(furniture, FurnitureParams::default(), MeasureParams::default()));
+    baker.register(InteractDefsStep::new(furniture, FurnitureParams::default(), MeasureParams::default()).with_families(mw_interaction::data::measured_families(db)));
     let key = ProductKey::new(INTERACT_DEFS, SUBJECT);
     failures.extend(baker.bake(std::slice::from_ref(&key)).failures().map(|(k, e)| format!("{k}: {e}")));
     if !failures.is_empty() {

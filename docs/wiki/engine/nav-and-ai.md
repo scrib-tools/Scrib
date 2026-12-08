@@ -134,8 +134,11 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (spot off the navmesh or no path: from where it stands). No content pushes a `UseNear`
   yet (schedules MA8); the console's `ai.use <tag> [radius]` does (AI14h, `use_verb.rs`: a `Script` `UseNear` at the
   selected or clicked NPC's spot, radius default `mw.ai.use_radius_m`, refused when no slot of the tag in range is one
-  its body plays); counters and beds wait for their clips (AN30). Lying in a bed
-  (`bed.lie`, AI14e) the NPC is asleep (no sight; loud noise, touch, damage wake it) and wakes as it gets up or demotes.
+  its body plays); counters and beds wait for their clips (AN30). What the body is in is
+  its base record (`sf.interact.clip_family` `base`, the slot's family's else its kind's; `interaction.ron`): the slot use
+  plays its parts (enter, loop, exit; `"{slot}"` = the slot's own clip set at its band and side), `hips_on_top` fits the
+  hips to the seat (the skeleton's `hips` tag), and in a base that `sleeps` (the bed) the NPC is asleep (AI14e: no
+  sight; loud noise, touch, damage wake it) and wakes as it gets up or demotes. A new base is a record and its clips.
   Still a parallel host to the player's seat rules (2026-12-07): its fallback is its own `ai.slots.pose_blend_s` blend,
   not the action layer's procedural enter (`sf_action/src/pose.rs`); merging the two is the open one-path slice.
 - **Swing doors** (AI14f; `mw_walkers_bevy/src/door_pass.rs`): a walker whose corridor crosses a shut swing door within

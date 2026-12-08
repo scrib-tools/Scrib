@@ -20,7 +20,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | A routine (a chain of object uses) | `sf.interact.activity` | `activities.ron` |
 | An everyday gesture, what it asks for nearby | `sf.interact.mannerism`, `.landmark` | `mannerisms.ron` |
 | How an object is held and used, kinds of object | `sf.interact.use`, `.prop_class`, `.carry_class`, `.bind`; `sf.anim.hand_pose`, `.hand_frame` | `object_use.ron` |
-| Places to sit, lie, lean; verbs; clip families and fallbacks | `sf.interact.def`, `.verb`, `.clip_family`, `.clip_fallback` | `interaction.ron` |
+| Places to sit, lie, lean; verbs; clip families and fallbacks; bases (what a body is in: parts, sleeps, hips on the seat) and which census furniture shape gets which family (`measured`) | `sf.interact.def`, `.verb`, `.clip_family`, `.clip_fallback` | `interaction.ron` |
 | Who is where at what hour | `sf.ai.schedule`, `mw.ai.schedule_rule` | `schedules.ron` |
 | How people react, and who has which temper | `sf.ai.concern_kind`, `.concern_rule`; `sf.ai.temperament_of` | `reactions.ron`, `temperaments.ron` |
 | Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/base/framework/records/` |

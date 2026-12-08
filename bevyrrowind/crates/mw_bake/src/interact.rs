@@ -133,6 +133,7 @@ pub fn interact_defs(
     soups: &BTreeMap<String, Result<Soups, String>>,
     furniture: &FurnitureParams,
     measuring: &MeasureParams,
+    families: &BTreeMap<String, String>,
 ) -> InteractDefs {
     let mut out = InteractDefs::default();
     for kind in Kind::ALL {
@@ -153,7 +154,7 @@ pub fn interact_defs(
         counts.render += u32::from(source == "render");
         // Centimetres: the report's precision.
         counts.floor_offset += u32::from((m.floor * 100.0).round().abs() >= 1.0);
-        if let Some(mut def) = def_for(&RecordId::new(&r.id), r.kind, &m, furniture) {
+        if let Some(mut def) = def_for(&RecordId::new(&r.id), r.kind, &m, furniture, families) {
             let class = record_class(r.record);
             if let Some(verb) = class.and_then(class_verb) {
                 def.verbs.push(verb);
@@ -181,6 +182,8 @@ pub struct InteractDefsStep {
     records: Vec<FurnitureRecord>,
     furniture: FurnitureParams,
     measuring: MeasureParams,
+    /// Each measured shape's clip family (`sf_interaction::data::measured_families`; [`Self::with_families`]).
+    families: BTreeMap<String, String>,
 }
 
 impl InteractDefsStep {
@@ -188,7 +191,14 @@ impl InteractDefsStep {
     pub const VERSION: u32 = 3;
 
     pub fn new(records: Vec<FurnitureRecord>, furniture: FurnitureParams, measuring: MeasureParams) -> Self {
-        Self { records, furniture, measuring }
+        Self { records, furniture, measuring, families: BTreeMap::new() }
+    }
+
+    /// The clip family of each measured shape (the records' `measured` maps): a shape without one gets no slot.
+    #[must_use]
+    pub fn with_families(mut self, families: BTreeMap<String, String>) -> Self {
+        self.families = families;
+        self
     }
 
     /// The record list as a plan parameter: one `id kind model` line per record.
@@ -216,7 +226,8 @@ impl Step for InteractDefsStep {
     fn plan(&self, _subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         cx.param("mw.interact.records", self.records_param())
             .param("mw.interact.furniture_params", format!("{:?}", self.furniture).into_bytes())
-            .param("mw.interact.measure_params", format!("{:?}", self.measuring).into_bytes());
+            .param("mw.interact.measure_params", format!("{:?}", self.measuring).into_bytes())
+            .param("mw.interact.measured_families", format!("{:?}", self.families).into_bytes());
         Ok(())
     }
 
@@ -240,7 +251,7 @@ impl Step for InteractDefsStep {
                 (path, soups)
             })
             .collect();
-        let out = interact_defs(&self.records, &soups, &self.furniture, &self.measuring);
+        let out = interact_defs(&self.records, &soups, &self.furniture, &self.measuring, &self.families);
         postcard::to_stdvec(&out).map_err(|e| BakeError::step(&ProductKey::new(INTERACT_DEFS, subject), e))
     }
 }
@@ -298,7 +309,8 @@ impl fmt::Display for InteractReport {
 /// Registers `mw.interact.defs` over the records' furniture (default parameters) and bakes it.
 pub fn bake_interact(baker: &mut Baker, db: &RecordDb) -> InteractReport {
     let t = Instant::now();
-    let step = InteractDefsStep::new(census::furniture_records(db), FurnitureParams::default(), MeasureParams::default());
+    let step = InteractDefsStep::new(census::furniture_records(db), FurnitureParams::default(), MeasureParams::default())
+        .with_families(mw_interaction::data::measured_families(db));
     let mut report = InteractReport { prepare: t.elapsed(), ..InteractReport::default() };
     baker.register(step);
     let key = ProductKey::new(INTERACT_DEFS, SUBJECT);

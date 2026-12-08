@@ -6,6 +6,7 @@ use glam::{Quat, Vec3};
 use sf_interaction::Side;
 use sf_records::RecordId;
 
+use crate::tests_defs::families;
 use crate::defs::{Basis, Facing, Measured, def_for};
 use crate::furniture::Kind;
 use crate::measure::measure;
@@ -128,7 +129,7 @@ fn bed_head_is_its_taller_end() {
         assert_eq!(m.head, turned_facing(Facing::PosX, quarters), "{quarters} quarter turns");
     }
     // Into a def: lie +Z = +X, entered from the long sides; the lier's right is Y x X = -Z.
-    let d = def_for(&RecordId::new("furn_bed"), Kind::Bed, &m, &FurnitureParams::default()).expect("a def");
+    let d = def_for(&RecordId::new("furn_bed"), Kind::Bed, &m, &FurnitureParams::default(), &families()).expect("a def");
     let lie = &d.slots[0];
     assert!((lie.local.rotation * Vec3::Z).abs_diff_eq(Vec3::X, EPS));
     let sides: Vec<(Side, Vec3)> = lie.entrances.iter().map(|e| (e.side, e.approach)).collect();

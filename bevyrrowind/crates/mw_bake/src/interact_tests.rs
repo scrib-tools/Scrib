@@ -59,7 +59,7 @@ fn record(id: &str, kind: Kind) -> FurnitureRecord {
 fn bake(models: &[(&str, Kind, Soup)]) -> InteractDefs {
     let records: Vec<FurnitureRecord> = models.iter().map(|(id, kind, _)| record(id, *kind)).collect();
     let soups = models.iter().map(|(id, _, s)| (format!("meshes/f/{id}.nif"), Ok((s.clone(), Vec::new())))).collect();
-    interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default())
+    interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default(), &families())
 }
 
 fn faces(s: &SlotDef) -> Vec3 {
@@ -130,7 +130,7 @@ fn render_geometry_when_the_collision_has_no_top() {
     let column = soup(&[([-0.1, 0.0, -0.1], [0.1, 1.0, 0.1])]);
     let records = [record("furn_chair", Kind::Seat)];
     let soups = BTreeMap::from([("meshes/f/furn_chair.nif".to_owned(), Ok((column, chair())))]);
-    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default());
+    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default(), &families());
     let c = out.count(Kind::Seat);
     assert_eq!((c.defs, c.render, c.upright), (1, 1, 1));
     let d = out.def(&RecordId::new("furn_chair")).unwrap();
@@ -163,7 +163,7 @@ fn shelves_missing_and_flat_models_have_no_def() {
         // A floor plate: below the census's lowest surface.
         ("meshes/f/furn_flat.nif".to_owned(), Ok((soup(&[([-1.0, 0.0, -0.5], [1.0, 0.05, 0.5])]), Vec::new()))),
     ]);
-    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default());
+    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default(), &families());
     assert!(out.defs.is_empty());
     let shelf = out.count(Kind::Shelf);
     assert_eq!((shelf.records, shelf.defs, shelf.long_side), (1, 0, 1));
@@ -178,7 +178,7 @@ fn sit_off_measures_but_gives_no_defs() {
     let records = [record("furn_chair", Kind::Seat)];
     let soups = BTreeMap::from([("meshes/f/furn_chair.nif".to_owned(), Ok((chair(), Vec::new())))]);
     let off = FurnitureParams { sit: false, ..FurnitureParams::default() };
-    let out = interact_defs(&records, &soups, &off, &MeasureParams::default());
+    let out = interact_defs(&records, &soups, &off, &MeasureParams::default(), &families());
     let c = out.count(Kind::Seat);
     assert_eq!((c.records, c.defs, c.upright), (1, 0, 1));
 }
@@ -204,7 +204,7 @@ fn step_bakes_and_decodes_without_files() {
     let dir = tempfile::tempdir().unwrap();
     let mut baker = Baker::new(Store::open(dir.path()).unwrap(), Arc::new(NoInputs));
     let records = vec![record("furn_chair", Kind::Seat), record("furn_bed", Kind::Bed)];
-    baker.register(InteractDefsStep::new(records, FurnitureParams::default(), MeasureParams::default()));
+    baker.register(InteractDefsStep::new(records, FurnitureParams::default(), MeasureParams::default()).with_families(families()));
     let key = ProductKey::new(INTERACT_DEFS, SUBJECT);
     let report = baker.bake(std::slice::from_ref(&key));
     assert_eq!(report.failures().count(), 0);
@@ -217,7 +217,7 @@ fn step_bakes_and_decodes_without_files() {
     // A second session over the same store: a hit.
     let records = vec![record("furn_chair", Kind::Seat), record("furn_bed", Kind::Bed)];
     let mut baker = Baker::new(Store::open(dir.path()).unwrap(), Arc::new(NoInputs));
-    baker.register(InteractDefsStep::new(records, FurnitureParams::default(), MeasureParams::default()));
+    baker.register(InteractDefsStep::new(records, FurnitureParams::default(), MeasureParams::default()).with_families(families()));
     assert_eq!(baker.bake(std::slice::from_ref(&key)).failures().count(), 0);
     let s = baker.step_stats()[INTERACT_DEFS];
     assert_eq!((s.hits, s.built), (1, 0));
@@ -244,7 +244,7 @@ fn families_and_class_verbs() {
     .into_iter()
     .map(|(id, s)| (model(id), Ok((s, Vec::new()))))
     .collect();
-    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default());
+    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default(), &families());
     let def = |id: &str| out.def(&RecordId::new(id)).unwrap();
     let clips = |id: &str| def(id).slots.iter().map(|s| s.clips.0.clone()).collect::<Vec<_>>();
     assert_eq!(clips("furn_chair"), ["seat.chair"]);
@@ -273,7 +273,7 @@ fn static_beds_sleep_and_scripted_beds_keep_use() {
         .into_iter()
         .map(|(id, s)| (format!("meshes/f/{id}.nif"), Ok((s, Vec::new()))))
         .collect();
-    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default());
+    let out = interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default(), &families());
     let verbs = |id: &str| out.def(&RecordId::new(id)).unwrap().verbs.iter().map(|v| (v.verb, v.priority)).collect::<Vec<_>>();
     let rank = mw_interaction::CLASS_VERB_PRIORITY;
     assert_eq!(verbs("furn_bed"), [(TagId::of("sleep"), rank)]);
@@ -282,4 +282,21 @@ fn static_beds_sleep_and_scripted_beds_keep_use() {
     let bed = out.def(&RecordId::new("furn_bed")).unwrap();
     assert!(bed.slots.iter().all(|s| s.verb.priority < rank));
     assert_eq!(out.activator_defs, 1);
+}
+
+/// The base data's shapes -> clip families (`bevyrrowind/base/records/interaction.ron`, `measured`).
+fn families() -> BTreeMap<String, String> {
+    [
+        ("Floor", "seat.floor"),
+        ("Bench", "seat.bench"),
+        ("Chair", "seat.chair"),
+        ("Stool", "seat.stool"),
+        ("BedEdge", "seat.bed_edge"),
+        ("Lie", "bed.lie"),
+        ("Table", "counter.table"),
+        ("Bar", "counter.bar"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect()
 }

@@ -6,9 +6,10 @@
 //! object's frame, metres, Y up; a slot frame is the user's **root on the floor** (y = 0; `band`
 //! carries the surface height and picks the clip band) and its +Z is the way the user faces; an
 //! entrance's approach point is on the floor where the enter clip starts. Pose families and verbs
-//! are the IN2 tags: family `seat` / `bed` / `counter`, verb `sit` / `lie` / `lean`
-//! ([`crate::activation::verb`]); clip families `seat.chair`, `seat.stool`, `seat.bench`,
-//! `seat.floor`, `seat.bed_edge`, `bed.lie`, `counter.table`, `counter.bar`. These names are the
+//! are data: the measuring tells [`Shape`]s apart, and the `measured` map of the `sf.interact.clip_family` records
+//! (`bevyrrowind/base/records/interaction.ron`, keyed by the shape's name as written here: `Chair`, `BedEdge`) gives
+//! each its clip family (`seat.chair`), whose kind (`seat`) is the slot's pose family; a shape no record names gets no
+//! slot. Verbs `sit` / `lie` / `lean` ([`crate::activation::verb`]). The clip families are the
 //! contract (interaction.md "Using a slot" 6): the bake names its slots after them,
 //! `<family>[.b<band cm>][.<batch>].{enter[.<side>], loop, exit[.<side>]}`, and the animation side
 //! resolves a slot's family, band and sides to its nearest clip set, a family without clips to the
@@ -20,10 +21,11 @@
 //!   `n - 1` places between them, each overlapping its two neighbours: slot `k` of the `2n - 1`
 //!   (left to right) has exclusion bits `k - 1` and `k` (a two-place bench: `0b01`, `0b11`,
 //!   `0b10`, def.rs's example). Benches too wide for the 8-bit mask (more than 5 places) get the
-//!   whole places only, which don't overlap. One entrance, Front. Family: `seat.floor` when the top
+//!   whole places only, which don't overlap. One entrance, Front. Shape: [`Shape::Floor`] when the top
 //!   is under [`FurnitureParams::floor_seat_band_m`] above the floor (strictly: a top exactly at it
-//!   is not a floor seat; floor wins over every other seat family), else one place with a backrest
-//!   ([`Basis::Upright`]) `seat.chair`, one place without `seat.stool`, more places `seat.bench`.
+//!   is not a floor seat; floor wins over every other seat shape), else one place with a backrest
+//!   ([`Basis::Upright`]) [`Shape::Chair`], one place without [`Shape::Stool`], more places [`Shape::Bench`]
+//!   (the base data: `seat.floor`, `seat.chair`, `seat.stool`, `seat.bench`).
 //! - **Bed** (anim contract AN25, motion-generation.md "Interaction families"): a `lie` slot at the
 //!   centre whose +Z points to the head ([`Measured::head`]): the body lies along +Z, face up. It is
 //!   got into from the long sides, entrances Left and Right: the lier's own sides (the user's right
@@ -54,7 +56,10 @@
 //! **Swing door** ([`door_def`]): one `pass` doorway slot for NPC users ([`USER_NPC`]) plus the
 //! slotless `open` / `close` the player toggles it with (`IN33c1`).
 
+use std::collections::BTreeMap;
+
 use glam::{Quat, Vec3};
+use sf_interaction::data::clip_kind;
 use serde::{Deserialize, Serialize};
 use sf_interaction::{
     ClipFamily, DOOR_OPEN, DoorDef, Entrance, Frame, IkTargets, InteractableDef, Occupancy, Side, SlotDef, SlotKind,
@@ -229,7 +234,9 @@ fn pose(family: &str, clips: &str, verb: &str, local: Frame, band: f32) -> SlotD
 
 /// The def of a census furniture base record, or `None` (shelves; the `sit` switch off; a
 /// degenerate shape: non-positive or non-finite footprint or top).
-pub fn def_for(base: &RecordId, kind: Kind, m: &Measured, p: &FurnitureParams) -> Option<InteractableDef> {
+///
+/// `families`: each [`Shape`]'s clip family, by its name (`sf_interaction::data::measured_families`).
+pub fn def_for(base: &RecordId, kind: Kind, m: &Measured, p: &FurnitureParams, families: &BTreeMap<String, String>) -> Option<InteractableDef> {
     if !p.sit {
         return None;
     }
@@ -244,12 +251,15 @@ pub fn def_for(base: &RecordId, kind: Kind, m: &Measured, p: &FurnitureParams) -
     }
     let b = Box2::of(m, m.front);
     let slots = match kind {
-        Kind::Seat => seat_slots(&b, m.top, m.basis, p),
-        Kind::Bed => bed_slots(&Box2::of(m, m.head), m.top, p),
-        Kind::Table => station_slots(&b, m.top, p, "counter.table", &[b.front, -b.front, b.across, -b.across]),
-        Kind::Counter => station_slots(&b, m.top, p, "counter.bar", &[b.front, -b.front]),
+        Kind::Seat => seat_slots(&b, m.top, m.basis, p, families),
+        Kind::Bed => bed_slots(&Box2::of(m, m.head), m.top, p, families),
+        Kind::Table => station_slots(&b, m.top, p, family_of(Shape::Table, families), &[b.front, -b.front, b.across, -b.across]),
+        Kind::Counter => station_slots(&b, m.top, p, family_of(Shape::Bar, families), &[b.front, -b.front]),
         Kind::Shelf => return None,
     };
+    if slots.is_empty() {
+        return None;
+    }
     Some(InteractableDef {
         id: base.clone(),
         slots,
@@ -342,23 +352,50 @@ pub fn door_def(base: &RecordId, doorway: Vec3) -> InteractableDef {
     }
 }
 
-/// A seat's clip family (module docs, "Seat").
-fn seat_family(whole: u8, top: f32, basis: Basis, p: &FurnitureParams) -> &'static str {
+/// The furniture shapes the measuring tells apart (module docs); the records' `measured` maps name each by its
+/// variant's name (`Chair`, `BedEdge`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// A seat whose top is under [`FurnitureParams::floor_seat_band_m`].
+    Floor,
+    /// A seat of more than one place.
+    Bench,
+    /// One place with a backrest.
+    Chair,
+    /// One place without one.
+    Stool,
+    /// A bed's lying place.
+    Lie,
+    /// A bed's edge, sat on facing out.
+    BedEdge,
+    /// A table's standing stations.
+    Table,
+    /// A counter's standing stations.
+    Bar,
+}
+
+/// `shape`'s clip family in `families` (module docs), if a record names one.
+fn family_of(shape: Shape, families: &BTreeMap<String, String>) -> Option<&str> {
+    families.get(&format!("{shape:?}")).map(String::as_str).filter(|f| !f.is_empty())
+}
+
+/// A seat's shape (module docs, "Seat").
+fn seat_shape(whole: u8, top: f32, basis: Basis, p: &FurnitureParams) -> Shape {
     if top < p.floor_seat_band_m {
-        "seat.floor"
+        Shape::Floor
     } else if whole > 1 {
-        "seat.bench"
+        Shape::Bench
     } else if basis == Basis::Upright {
-        "seat.chair"
+        Shape::Chair
     } else {
-        "seat.stool"
+        Shape::Stool
     }
 }
 
-fn seat_slots(b: &Box2, top: f32, basis: Basis, p: &FurnitureParams) -> Vec<SlotDef> {
+fn seat_slots(b: &Box2, top: f32, basis: Basis, p: &FurnitureParams, families: &BTreeMap<String, String>) -> Vec<SlotDef> {
     let width = b.half_width * 2.0;
     let whole = places(width, p.bench_seat_m);
-    let clips = seat_family(whole, top, basis, p);
+    let Some(clips) = family_of(seat_shape(whole, top, basis, p), families) else { return Vec::new() };
     // Whole places and the ones between them (half a pitch apart) while their masks fit.
     let between = whole > 1 && 2 * u16::from(whole) - 2 <= u16::from(MASK_BITS);
     let pitch = width / f32::from(whole);
@@ -369,7 +406,7 @@ fn seat_slots(b: &Box2, top: f32, basis: Basis, p: &FurnitureParams) -> Vec<Slot
         .map(|k| (usize::from(k), first + step * f32::from(k)))
         .map(|(k, off)| {
             let root = b.center + b.across * off;
-            let mut slot = pose("seat", clips, verb::SIT, facing(root, b.front), top);
+            let mut slot = pose(clip_kind(clips), clips, verb::SIT, facing(root, b.front), top);
             slot.entrances = smallvec![Entrance { side: Side::Front, approach: root + edge }];
             slot.group = between.then(|| path_mask(k, usize::from(count)));
             slot
@@ -386,20 +423,24 @@ fn path_mask(k: usize, count: usize) -> u8 {
 }
 
 /// `b` is the bed seen from its head (`b.front` = head, `b.across` = the lier's right).
-fn bed_slots(b: &Box2, top: f32, p: &FurnitureParams) -> Vec<SlotDef> {
+fn bed_slots(b: &Box2, top: f32, p: &FurnitureParams, families: &BTreeMap<String, String>) -> Vec<SlotDef> {
     let out = b.half_width + p.approach_m;
     let inset = (b.half_width - p.edge_seat_inset_m).max(0.0);
-    let mut lie = pose("bed", "bed.lie", verb::LIE, facing(b.center, b.front), top);
-    lie.entrances = smallvec![
-        Entrance { side: Side::Left, approach: b.center - b.across * out },
-        Entrance { side: Side::Right, approach: b.center + b.across * out },
-    ];
-    lie.group = Some(0b1);
-    let mut slots = vec![lie];
+    let mut slots = Vec::new();
+    if let Some(clips) = family_of(Shape::Lie, families) {
+        let mut lie = pose(clip_kind(clips), clips, verb::LIE, facing(b.center, b.front), top);
+        lie.entrances = smallvec![
+            Entrance { side: Side::Left, approach: b.center - b.across * out },
+            Entrance { side: Side::Right, approach: b.center + b.across * out },
+        ];
+        lie.group = Some(0b1);
+        slots.push(lie);
+    }
     // The edge seats, left then right, each facing out of its long side.
     for side in [-b.across, b.across] {
+        let Some(clips) = family_of(Shape::BedEdge, families) else { break };
         let root = b.center + side * inset;
-        let mut edge = pose("seat", "seat.bed_edge", verb::SIT, facing(root, side), top);
+        let mut edge = pose(clip_kind(clips), clips, verb::SIT, facing(root, side), top);
         edge.entrances = smallvec![Entrance { side: Side::Front, approach: b.center + side * out }];
         edge.group = Some(0b1);
         slots.push(edge);
@@ -408,8 +449,9 @@ fn bed_slots(b: &Box2, top: f32, p: &FurnitureParams) -> Vec<SlotDef> {
 }
 
 /// Standing stations along each of `edges` (outward unit normals), facing the top.
-fn station_slots(b: &Box2, top: f32, p: &FurnitureParams, clips: &str, edges: &[Vec3]) -> Vec<SlotDef> {
+fn station_slots(b: &Box2, top: f32, p: &FurnitureParams, clips: Option<&str>, edges: &[Vec3]) -> Vec<SlotDef> {
     let mut slots = Vec::new();
+    let Some(clips) = clips else { return slots };
     for &out in edges {
         let along = Vec3::Y.cross(out);
         let len = b.half_along(along) * 2.0;
@@ -418,7 +460,7 @@ fn station_slots(b: &Box2, top: f32, p: &FurnitureParams, clips: &str, edges: &[
         let reach = (to_edge + p.counter_stand_m).hypot(len / f32::from(count) / 2.0);
         for off in shares(len, count) {
             let root = b.center + out * (to_edge + p.counter_stand_m) + along * off;
-            let mut slot = pose("counter", clips, verb::LEAN, facing(root, -out), top);
+            let mut slot = pose(clip_kind(clips), clips, verb::LEAN, facing(root, -out), top);
             slot.entrances = smallvec![Entrance { side: Side::Back, approach: root + out * p.approach_m }];
             slot.reach = reach;
             slots.push(slot);

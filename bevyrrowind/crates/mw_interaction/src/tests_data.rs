@@ -64,5 +64,23 @@ fn tag_names_are_the_codes_tags() {
     assert_eq!(tags, [LIT, LOCKED, BURNING, WET, CHARRED, DOOR_OPEN, TagId::of(USER_NPC)]);
     let v = vocabulary();
     assert!(v.materials.contains("wood") && v.materials.len() == 8);
-    assert!(v.families.contains("seat") && v.clip_families.contains("counter.bar"));
+    assert!(v.families.is_empty() && v.clip_families.is_empty(), "families are data, not code");
+    let b = with_base();
+    assert!(b.families.contains("seat") && b.families.contains("bed") && b.clip_families.contains("counter.bar"));
+}
+
+/// A made-up kind of base is one record: its kind becomes a family, its family and measured shapes clip families.
+#[test]
+fn a_clip_family_record_adds_its_families() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).expect("kinds");
+    let source = db.add_source("mod", &[]);
+    let text = r#"[define(kind: "sf.interact.clip_family", id: "kneel.shrine", value: (measured: {"Pew": "kneel.pew"},
+        base: (at: slot, parts: (loop: [(clip: "{slot}")]))))]"#;
+    let outcome = apply_record_file(&mut db, source, text, RecordFormat::Ron).expect("parses");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let mut v = vocabulary();
+    v.add_records(&db);
+    assert!(v.families.contains("kneel"));
+    assert!(v.clip_families.contains("kneel.shrine") && v.clip_families.contains("kneel.pew"));
 }

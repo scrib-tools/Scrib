@@ -32,8 +32,8 @@
 //!   undone: a chair stays out). Demotion to tier 0 drops the use, and so does a body that leaves
 //!   the walker's hands ([`crate::body_lost`]); removing [`WalkerSlotUse`] releases its claim and
 //!   stops its pose and its lead.
-//! - **Asleep** (`AI14e`, ai.md "Asleep"). Lying in a bed (the slot's clip family is
-//!   [`SLEEP_FAMILY`]) the NPC falls asleep once its pose settles (`Awareness::fall_asleep`: no
+//! - **Asleep** (`AI14e`, ai.md "Asleep"). In a base that sleeps (its record's `sleeps`: the base data's bed) the
+//!   NPC falls asleep once its pose settles (`Awareness::fall_asleep`: no
 //!   sight; only loud noise, touch and damage wake it). It wakes (groggy) when it starts to get
 //!   up, and when the use is removed. Woken by a stimulus it stays awake in the bed until the use
 //!   ends or a reaction pre-empts it; it does not fall asleep again in the same use.
@@ -64,6 +64,8 @@ use sf_controller::{LocomotionIntent, PathFollower, PathMode, PathNode};
 use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::data::PoseSettle;
+use sf_interaction_bevy::sf_interaction::data::clip_kind;
+use sf_interaction_bevy::sf_interaction::life::{Base, FactValue, LifeTable, Part as BasePart, slot_clip};
 use sf_interaction_bevy::sf_interaction::npc::{PickOp, PickQuery, pick_slot};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{
@@ -89,10 +91,6 @@ use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 /// The user tag of every NPC slot user: the slots' `users` filters (Morrowind's swing doors) test
 /// it. The same string as `mw_interaction::defs::USER_NPC` (a data name, not a tunable).
 pub const NPC_USER_TAG: &str = "npc";
-
-/// The clip family of lying in a bed: its user sleeps (module docs, "Asleep"). The same string as
-/// the Morrowind bed def's lie slot (`mw_interaction::defs`; a data name, not a tunable).
-pub const SLEEP_FAMILY: &str = "bed.lie";
 
 /// The humanoid graph's full-body montage slot (`mw_graphs::names::slots::FULL`).
 const POSE_SLOT: &str = mw_graphs::names::slots::FULL;
@@ -339,18 +337,16 @@ struct Pose {
     seat: Option<(f32, f32)>,
     /// Which of the family's joins settle.
     settle: PoseSettle,
+    /// The base sleeps (its record's `sleeps`).
+    sleeps: bool,
 }
 
-/// The family prefix of every seat (`seat.chair`, `seat.bench`): the hips are fitted to the seat's top.
-const SEAT_FAMILY: &str = "seat.";
-
-/// The joint a seat's height is fitted at.
-const HIPS: &str = "Bip01 Pelvis";
-
-/// The hip joint's height above the feet at the start of `clip` (character space, unscaled).
+/// The hip joint's height above the feet at the start of `clip` (character space, unscaled): the skeleton's joint
+/// tagged hips (`sf_anim::tag::HIPS`, the rig's own data).
 fn hips_height(animator: &Animator, clip: u16) -> Option<f32> {
     let skeleton = &animator.asset.skeleton;
-    let (clip, joint) = (animator.asset.clips.get(usize::from(clip))?, skeleton.find(HIPS)?);
+    let joint = skeleton.joints_with_tag(sf_anim::tag::HIPS).next()?;
+    let clip = animator.asset.clips.get(usize::from(clip))?;
     let mut local = sf_anim::LocalPose::rest(skeleton);
     clip.sample(0.0, &mut local, None);
     let mut model = sf_anim::ModelPose::new(skeleton.len());
@@ -435,19 +431,56 @@ impl BodySeats {
         self.clips.iter().find(|(k, _, _)| *k == key).map(|(_, i, len)| (*i, *len))
     }
 
-    /// Whether the body can use `def` (the pick's playability check, `AI14h`'s verb).
-    pub(crate) fn plays(&self, def: &SlotDef) -> bool {
-        self.pose(def, Side::Front).is_some()
+    /// Whether the body can use `def` in `base` (the pick's playability check, `AI14h`'s verb).
+    pub(crate) fn plays(&self, def: &SlotDef, base: Option<&Base>) -> bool {
+        self.pose(def, Side::Front, base, 0.0).is_some()
     }
 
-    /// The slot's own family's set, when it has a loop (module docs, "Pick"): the nearest band that kept its enter and
-    /// exit first, as the player's seat rules bind it (the cook drops clips, BG-220: the nearest band alone can be a
-    /// bare loop, and the NPC popped onto the seat).
-    fn pose(&self, def: &SlotDef, side: Side) -> Option<PoseClips> {
-        let set = self.sets.resolve_chain(&def.clips.0, band_cm(def.band))?;
-        let seated = self.clip(set.seated())?.0;
-        Some(PoseClips { enter: self.clip(set.enter(side)), seated: Some(seated), exit: self.clip(set.exit(side)) })
+    /// The clips of `base`'s parts in the slot, when its loop has one (module docs, "Pick"); `roll` (`0..1`) picks
+    /// among a part's alternatives this body has. No base record: the slot's own family for every part.
+    fn pose(&self, def: &SlotDef, side: Side, base: Option<&Base>, roll: f64) -> Option<PoseClips> {
+        let seated = self.part(def, side, base, BasePart::Loop, roll)?.0;
+        Some(PoseClips {
+            enter: self.part(def, side, base, BasePart::Enter, roll),
+            seated: Some(seated),
+            exit: self.part(def, side, base, BasePart::Exit, roll),
+        })
     }
+
+    /// `part`'s clip: an alternative of the base's part, its [`slot_clip`] word read as the slot's family.
+    fn part(&self, def: &SlotDef, side: Side, base: Option<&Base>, part: BasePart, roll: f64) -> Option<(u16, f32)> {
+        let (family, band) = (def.clips.0.as_str(), band_cm(def.band));
+        let Some(base) = base else { return self.resolve(family, band, side, part) };
+        let mut usable = |clip: &str| self.resolve(&slot_clip(clip, family), band, side, part).is_some();
+        let clip = base.parts.pick_where(part, &mut |_| FactValue::Missing, roll, &mut usable)?;
+        self.resolve(&slot_clip(clip, family), band, side, part)
+    }
+
+    /// A part's clip named `name`: a clip family's set at the band (the nearest band that kept its enter and exit
+    /// first, as the player's seat rules bind it: the cook drops clips, BG-220, and the nearest band alone can be a
+    /// bare loop) and its clip for `part` and `side`; else the clip of that name.
+    fn resolve(&self, name: &str, band: u16, side: Side, part: BasePart) -> Option<(u16, f32)> {
+        let Some(set) = self.sets.resolve_chain(name, band) else { return self.clip(Some(SlotKey::of(name))) };
+        self.clip(match part {
+            BasePart::Enter => set.enter(side),
+            BasePart::Exit | BasePart::FastExit => set.exit(side),
+            _ => set.seated(),
+        })
+    }
+}
+
+/// A roll in `0..1` for `entity` in `slot`: the same alternatives each time it takes that slot.
+fn roll_of(entity: Entity, slot: SlotRef) -> f64 {
+    #[allow(clippy::cast_possible_truncation, reason = "a hash: the placement's two halves folded")]
+    let placement = (slot.placement.0 ^ (slot.placement.0 >> 64)) as u64;
+    let mut x = entity.to_bits() ^ placement.rotate_left(17) ^ u64::from(slot.slot).rotate_left(41);
+    // splitmix64's finaliser. tunables: const (maths: a hash's constants)
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^= x >> 31;
+    #[allow(clippy::cast_precision_loss, reason = "53 bits into an f64 mantissa: exact")]
+    let r = (x >> 11) as f64 / (1u64 << 53) as f64;
+    r
 }
 
 /// The seat lists of the bodies' graphs, built once per animation asset (not per actor and tick).
@@ -536,9 +569,22 @@ pub(crate) struct Shell<'a> {
     pub(crate) defs: &'a InteractionDefs,
     pub(crate) frames: &'a InteractionFrames,
     pub(crate) meshes: Option<&'a NavMeshes>,
+    /// The bases (`sf.interact.clip_family` records with a `base`): what a slot's body is in.
+    pub(crate) life: Option<&'a LifeTable>,
+}
+
+/// The base a slot of clip family `family` is in: its family's record, else its kind's (`seat.chair`, else `seat`).
+pub(crate) fn base_of<'a>(life: Option<&'a LifeTable>, family: &str) -> Option<&'a std::sync::Arc<Base>> {
+    let life = life?;
+    [family, clip_kind(family)].into_iter().find_map(|id| life.bases.get(&RecordId::new(id)))
 }
 
 impl Shell<'_> {
+    /// Whether a body with `seats` can use `def`, in its base.
+    pub(crate) fn plays(&self, seats: &BodySeats, def: &SlotDef) -> bool {
+        seats.plays(def, base_of(self.life, &def.clips.0).map(|b| &**b))
+    }
+
     pub(crate) fn def_slot(&self, slot: SlotRef) -> Option<&SlotDef> {
         self.defs.get(slot.placement)?.slots.get(usize::from(slot.slot))
     }
@@ -678,7 +724,8 @@ pub(crate) fn drive_slot_uses(
     let (arrive_m, progress_m) = (exec.arrive_dist_m, exec.progress_min_m);
     let (params, dt) = (&interact.0, time.delta_secs());
     let answers = claim_answers(&mut answered);
-    let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref() };
+    let life = leads.life();
+    let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref(), life: life.as_deref() };
     for ((entity, actor, space, mut mover, mut intent), (mut nav, use_, user, mut walker, body), (logical, dormant, mut awareness, activity)) in
         &mut actors
     {
@@ -749,7 +796,7 @@ pub(crate) fn drive_slot_uses(
             let (place, radius, want) = match seek {
                 Seek::Near(place, radius, want) => (place, radius, want),
                 Seek::This(slot) => {
-                    let terms = shell.def_slot(*slot).filter(|d| seats.plays(d)).and_then(|_| shell.terms(*slot))?;
+                    let terms = shell.def_slot(*slot).filter(|d| shell.plays(seats, d)).and_then(|_| shell.terms(*slot))?;
                     let tags: Vec<TagId> = npc_tags().collect();
                     let ours = shell.claims.0.hold(key) == Some(Hold::Claim(*slot));
                     let free = ours || shell.claims.0.would_claim(*slot, &terms, key, &tags, priority).is_ok();
@@ -767,7 +814,7 @@ pub(crate) fn drive_slot_uses(
                 priority,
             };
             // Playability sits in the terms lookup (module docs, "Pick").
-            let terms = |r: SlotRef| shell.def_slot(r).filter(|d| seats.plays(d)).and_then(|_| shell.terms(r));
+            let terms = |r: SlotRef| shell.def_slot(r).filter(|d| shell.plays(seats, d)).and_then(|_| shell.terms(r));
             let p = pick_slot(&shell.index.0, &shell.claims.0, &q, terms, |_| true)?;
             let kind = match p.op {
                 PickOp::Claim => PickKind::Claim,
@@ -937,7 +984,8 @@ pub(crate) fn drive_slot_uses(
                         info!("slot use: {entity} at the seat's entrance, {state:?}: {:.2} m off it", (to - feet).with_y(0.0).length());
                     }
                     let Some(entry) = u.entry.filter(|_| !mover.turning()) else { continue };
-                    let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side)).unwrap_or_default();
+                    let base = base_of(shell.life, &def.clips.0);
+                    let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side, base.map(|b| &**b), roll_of(entity, slot))).unwrap_or_default();
                     let len = clips.enter.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s));
                     let settle = leads.settle(&def.clips.0);
                     if let Some(a) = anim.as_deref_mut() {
@@ -948,8 +996,9 @@ pub(crate) fn drive_slot_uses(
                             (None, None) => {}
                         }
                     }
-                    let mut pose = Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter, warp: None, seat: None, settle };
-                    pose.seat = clips.seated.filter(|_| def.clips.0.starts_with(SEAT_FAMILY)).and_then(|c| Some((def.band, hips_height(anim.as_deref()?, c)? * mover.body_scale.y)));
+                    let sleeps = base.as_ref().is_some_and(|b| b.sleeps);
+                    let mut pose = Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter, warp: None, seat: None, settle, sleeps };
+                    pose.seat = clips.seated.filter(|_| base.as_ref().is_some_and(|b| b.hips_on_top)).and_then(|c| Some((def.band, hips_height(anim.as_deref()?, c)? * mover.body_scale.y)));
                     let clip = clips.enter.map(|(c, _)| c);
                     pose.plan(anim.as_deref(), clip, RootPose::new(feet, mover.loco.motion.yaw), RootPose::new(world.translation, yaw_of(world.rotation)));
                     info!("slot use: {entity} enters the pose from {feet:.2} to {:.2}: clip {}, {len:.2} s, root motion {}, seat top and clip hips {:.3?}", world.translation, clip.is_some(), pose.warp.is_some(), pose.seat);
@@ -963,7 +1012,7 @@ pub(crate) fn drive_slot_uses(
                 pose.sit(anim.as_deref_mut(), slots.seat_hips_m, mover.body_scale.y, k);
                 if k >= 1.0 {
                     pose.part = Part::Hold;
-                    if def.clips.0 == SLEEP_FAMILY
+                    if pose.sleeps
                         && let Some(a) = awareness.as_deref_mut()
                     {
                         a.0.fall_asleep();
@@ -1151,4 +1200,18 @@ pub(crate) fn release_on_remove(
         return;
     }
     messages.write(ClaimRequest(Request { user: u.key, priority: u.priority, op: Op::Release }));
+}
+
+/// Test data: the bases (`sf.interact.clip_family` records) of `text` as the shell loads them.
+#[cfg(test)]
+pub(crate) fn test_bases(text: &str) -> sf_interaction_bevy::ObjectUseData {
+    let mut db = sf_records::RecordDb::new();
+    sf_interaction_bevy::sf_interaction::data::register_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let out = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let mut data = sf_interaction_bevy::ObjectUseData::default();
+    data.rebuild(&db, &sf_interaction_bevy::sf_interaction::data::Vocabulary::default());
+    assert!(data.issues().is_empty(), "{:?}", data.issues());
+    data
 }

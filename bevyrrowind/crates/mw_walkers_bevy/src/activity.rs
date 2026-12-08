@@ -438,7 +438,7 @@ fn fill(
             if reserved.contains(&this) || filled.contains(&Some(this)) {
                 return None;
             }
-            let terms = shell.def_slot(slot).filter(|d| seats.plays(d)).and_then(|_| shell.terms(slot))?;
+            let terms = shell.def_slot(slot).filter(|d| shell.plays(seats, d)).and_then(|_| shell.terms(slot))?;
             shell.claims.0.would_claim(slot, &terms, key, &tags, priority).ok()?;
             near(slot).map(|_| terms)
         };
@@ -930,7 +930,7 @@ pub(crate) fn drive_activities(
             match found {
                 Ok(filled) => {
                     let (Some(claims), Some(index)) = (world.claims.as_deref(), world.index.as_deref()) else { continue };
-                    let shell = Shell { claims, index, defs: &defs, frames: &slot_frames, meshes: None };
+                    let shell = Shell { claims, index, defs: &defs, frames: &slot_frames, meshes: None, life: Some(&lib) };
                     let mut things = Vec::with_capacity(filled.len());
                     let mut base = None;
                     for (role, f) in activity.roles.iter().zip(&filled) {
@@ -1188,6 +1188,6 @@ fn find_roles(
             Some(Loose { entity: e, class, at, home: world.home(e).map_or(at, |h| h.pos.to_f64().as_vec3()) })
         })
         .collect();
-    let shell = Shell { claims, index, defs, frames, meshes: None };
+    let shell = Shell { claims, index, defs, frames, meshes: None, life: world.uses.as_deref().map(|u| &**u.life()) };
     fill(activity, (body.feet(), key, priority, &BodySeats::of(animator)), &shell, find_m, (&props, &world.homes), reserved)
 }

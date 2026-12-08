@@ -26,7 +26,7 @@ use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 use sf_controller_bevy::Mover;
 use sf_ids::ActorKey;
 use sf_interaction_bevy::sf_interaction::{SlotUser, TagFilter, TagId};
-use sf_interaction_bevy::{InteractionDefs, InteractionIndex};
+use sf_interaction_bevy::{InteractionDefs, InteractionIndex, ObjectUseData};
 use sf_sky_bevy::GameClock;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -84,7 +84,8 @@ pub fn use_near(world: &mut World, actor: ActorKey, tag: &str, radius_m: f32) ->
     for (slot, _) in index.find_slots(place.pos.to_f64().as_vec3(), radius_m, &want, user, |_| 1.0) {
         count.found += 1;
         let def = defs.get(slot.placement).and_then(|d| d.slots.get(usize::from(slot.slot)));
-        if def.is_some_and(|d| seats.plays(d)) {
+        let life = world.get_resource::<ObjectUseData>().map(|u| &**u.life());
+        if def.is_some_and(|d| seats.plays(d, crate::slot_use::base_of(life, &d.clips.0).map(|b| &**b))) {
             count.playable += 1;
         }
     }

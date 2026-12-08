@@ -30,7 +30,7 @@ fn interact_defs_on_the_install() {
             .map(|nif| census::model_soups(&nif));
         soups.insert(path, s);
     }
-    let out = interact::interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default());
+    let out = interact::interact_defs(&records, &soups, &FurnitureParams::default(), &MeasureParams::default(), &mw_interaction::data::measured_families(&db));
     for (path, error) in &out.failed {
         eprintln!("  failed: {path}: {error}");
     }

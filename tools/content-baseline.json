@@ -112,7 +112,7 @@
     "src/names.rs (\"turn_left_90\", \"loco.turn.left.90\"),",
     "src/names.rs (\"turn_right_180\", \"loco.turn.right.180\"),",
     "src/names.rs (\"turn_right_90\", \"loco.turn.right.90\"),",
-    "src/sources.rs sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with(\"loco.\")).collect() }"
+    "src/sources.rs sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with(\"loco.\")).collect(), names: crate::names::s"
    ]
   },
   "mw_interaction": {
@@ -121,24 +121,12 @@
     "src/breakable.rs const CONTAINER_MODELS: &[(&str, BreakClass)] = &[",
     "src/breakable.rs const GLASS_TOKENS: &[&str] = &[\"glass\", \"bottle\", \"flask\"];",
     "src/breakable.rs const HARD_TOKENS: &[&str] = &[",
-    "src/data.rs pub const CLIP_FAMILIES: [&str; 8] =",
-    "src/data.rs pub const FAMILIES: [&str; 4] = [\"seat\", \"bed\", \"counter\", \"lean\"];",
     "src/data.rs pub const TAGS: [&str; 7] = [\"lit\", \"locked\", \"burning\", \"wet\", \"charred\", \"door.open\", crate::defs::USER_NPC];",
     "src/material.rs const CLOTH_TOKENS: &[&str] = &[\"rug\", \"carpet\", \"tapestry\", \"banner\", \"curtain\", \"bedroll\", \"hammock\", \"pillow\", \"sack\"];",
     "src/material.rs const METAL_TOKENS: &[&str] = &[\"metal\", \"iron\", \"steel\", \"silver\", \"gold\", \"brass\", \"dwrv\", \"dwemer\"];",
     "src/material.rs const STONE_TOKENS: &[&str] = &[\"stone\", \"rock\"];",
     "src/material.rs const STRAW_TOKENS: &[&str] = &[\"hay\", \"straw\", \"basket\"];",
     "src/material.rs const UNMAPPED_TOKENS: &[&str] = &[\"bone\", \"ebony\", \"daedric\"];"
-   ],
-   "nametest": [
-    "src/data.rs [\"seat.floor\", \"seat.bench\", \"seat.chair\", \"seat.stool\", \"seat.bed_edge\", \"bed.lie\", \"counter.table\", \"counter.bar\"];",
-    "src/defs.rs \"seat.bench\"",
-    "src/defs.rs \"seat.chair\"",
-    "src/defs.rs \"seat.floor\"",
-    "src/defs.rs \"seat.stool\"",
-    "src/defs.rs Kind::Counter => station_slots(&b, m.top, p, \"counter.bar\", &[b.front, -b.front]),",
-    "src/defs.rs let mut edge = pose(\"seat\", \"seat.bed_edge\", verb::SIT, facing(root, side), top);",
-    "src/defs.rs let mut lie = pose(\"bed\", \"bed.lie\", verb::LIE, facing(b.center, b.front), top);"
    ]
   },
   "mw_interaction_bevy": {
@@ -187,10 +175,6 @@
   "mw_walkers_bevy": {
    "names": [
     "src/noise_emitters.rs pub const KIND_NAMES: [&str; 5] = [\"step.sneak\", \"step.walk\", \"step.run\", \"step.sprint\", \"land\"];"
-   ],
-   "nametest": [
-    "src/slot_use.rs const SEAT_FAMILY: &str = \"seat.\";",
-    "src/slot_use.rs pub const SLEEP_FAMILY: &str = \"bed.lie\";"
    ],
    "field": [
     "src/walkers.rs idle_speed: 0.25,",

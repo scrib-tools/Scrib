@@ -1,5 +1,6 @@
 //! `def_for` on synthetic measured furniture: exact slot counts, frames, groups, bands, entrances.
 
+use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Quat, Vec3};
@@ -24,7 +25,7 @@ fn measured(footprint: [f32; 2], top: f32, front: Facing) -> Measured {
 }
 
 fn def(kind: Kind, m: &Measured) -> InteractableDef {
-    def_for(&RecordId::new("Furn_Test"), kind, m, &FurnitureParams::default()).expect("a def")
+    def_for(&RecordId::new("Furn_Test"), kind, m, &FurnitureParams::default(), &families()).expect("a def")
 }
 
 fn near(a: Vec3, b: Vec3) -> bool {
@@ -97,7 +98,7 @@ fn floor_offset_moves_roots_and_approaches() {
         }
     }
     let nan = Measured { floor: f32::NAN, ..m };
-    assert!(def_for(&RecordId::new("furn_x"), Kind::Seat, &nan, &FurnitureParams::default()).is_none());
+    assert!(def_for(&RecordId::new("furn_x"), Kind::Seat, &nan, &FurnitureParams::default(), &families()).is_none());
 }
 
 #[test]
@@ -271,10 +272,10 @@ fn counter_has_stations_front_and_back() {
 fn shelf_and_degenerate_shapes_have_no_def() {
     let p = FurnitureParams::default();
     let id = RecordId::new("furn_x");
-    assert!(def_for(&id, Kind::Shelf, &measured([1.0, 0.4], 1.5, Facing::PosZ), &p).is_none());
-    assert!(def_for(&id, Kind::Seat, &measured([0.0, 0.4], 0.5, Facing::PosZ), &p).is_none());
-    assert!(def_for(&id, Kind::Seat, &measured([0.5, 0.4], -0.1, Facing::PosZ), &p).is_none());
-    assert!(def_for(&id, Kind::Table, &measured([f32::NAN, 0.4], 0.8, Facing::PosZ), &p).is_none());
+    assert!(def_for(&id, Kind::Shelf, &measured([1.0, 0.4], 1.5, Facing::PosZ), &p, &families()).is_none());
+    assert!(def_for(&id, Kind::Seat, &measured([0.0, 0.4], 0.5, Facing::PosZ), &p, &families()).is_none());
+    assert!(def_for(&id, Kind::Seat, &measured([0.5, 0.4], -0.1, Facing::PosZ), &p, &families()).is_none());
+    assert!(def_for(&id, Kind::Table, &measured([f32::NAN, 0.4], 0.8, Facing::PosZ), &p, &families()).is_none());
     let m = Measured {
         center: [f32::INFINITY, 0.0],
         footprint: [0.5, 0.5],
@@ -284,7 +285,7 @@ fn shelf_and_degenerate_shapes_have_no_def() {
         head: Facing::PosZ,
         basis: Basis::Upright,
     };
-    assert!(def_for(&id, Kind::Seat, &m, &p).is_none());
+    assert!(def_for(&id, Kind::Seat, &m, &p, &families()).is_none());
 }
 
 /// Classic: `mw.rules.interaction.sit` off = no furniture def at all.
@@ -293,7 +294,7 @@ fn sit_switch_off_gives_no_furniture_defs() {
     let p = FurnitureParams { sit: false, ..FurnitureParams::default() };
     let id = RecordId::new("furn_x");
     for kind in Kind::ALL {
-        assert!(def_for(&id, kind, &measured([1.2, 0.8], 0.6, Facing::PosZ), &p).is_none(), "{kind:?}");
+        assert!(def_for(&id, kind, &measured([1.2, 0.8], 0.6, Facing::PosZ), &p, &families()).is_none(), "{kind:?}");
     }
     assert!(FurnitureParams::default().sit);
 }
@@ -431,7 +432,7 @@ fn a_low_seat_is_a_floor_seat_whatever_its_shape() {
     assert_eq!(seat_clips(&with_basis(measured([0.45, 0.45], band, Facing::PosZ), Basis::PlusZ)), ["seat.stool"]);
     // The threshold is the parameter's.
     let p = FurnitureParams { floor_seat_band_m: 0.5, ..FurnitureParams::default() };
-    let d = def_for(&RecordId::new("furn_x"), Kind::Seat, &measured([0.45, 0.45], 0.45, Facing::PosZ), &p).expect("a def");
+    let d = def_for(&RecordId::new("furn_x"), Kind::Seat, &measured([0.45, 0.45], 0.45, Facing::PosZ), &p, &families()).expect("a def");
     assert_eq!(d.slots[0].clips.0, "seat.floor");
 }
 
@@ -568,4 +569,28 @@ fn static_beds_get_sleep_above_their_pose_verbs() {
     assert_eq!(ranked[0], VERB_SLEEP);
     assert_eq!(ranked.len(), 4);
     assert!(ranked[1..].iter().all(|v| *v == TagId::of(verb::LIE) || *v == TagId::of(verb::SIT)), "{ranked:?}");
+}
+
+/// The base data's shapes -> clip families (`bevyrrowind/base/records/interaction.ron`, `measured`).
+pub(crate) fn families() -> BTreeMap<String, String> {
+    let mut db = sf_records::RecordDb::new();
+    sf_interaction::data::register_kinds(&mut db).unwrap();
+    let source = db.add_source("mw", &[]);
+    let text = mw_base::GAME.text("records/interaction.ron");
+    sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap();
+    crate::data::measured_families(&db)
+}
+
+/// A made-up family for a shape is all it takes: a single seat with a backrest plays `throne.gilded` (kind `throne`),
+/// and a shape no record names gets no slot.
+#[test]
+fn shapes_take_their_families_from_the_records() {
+    let families = BTreeMap::from([("Chair".to_owned(), "throne.gilded".to_owned())]);
+    let chair = measured([0.45, 0.45], 0.48, Facing::PosZ);
+    let d = def_for(&RecordId::new("furn_x"), Kind::Seat, &chair, &FurnitureParams::default(), &families).expect("a def");
+    assert_eq!(d.slots.len(), 1);
+    check_pose(&d.slots[0], "throne", "sit", "throne.gilded", 0.48);
+    let bench = measured([1.6, 0.45], 0.48, Facing::PosZ);
+    assert!(def_for(&RecordId::new("furn_y"), Kind::Seat, &bench, &FurnitureParams::default(), &families).is_none(), "a bench has no family");
+    assert!(def_for(&RecordId::new("furn_z"), Kind::Bed, &measured([1.0, 2.0], 0.6, Facing::PosZ), &FurnitureParams::default(), &families).is_none());
 }

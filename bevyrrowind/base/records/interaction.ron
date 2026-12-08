@@ -24,15 +24,31 @@
   // enter clip, the loop, the exit clip, and back to standing. One family's own record (`seat.chair`) wins over its kind's.
   // A seat's exit settles: measured on the chair, it starts softer (19 against 28 m/s2) and its feet slide no further. The
   // other kinds' exits are on time until somebody measured them.
-  // A seat is also a base of activity model 2 (`docs/roadmaps/life.md` section 3): the slot use plays the slot's own clip
-  // set (`seat.<family>.b<band>.*`); the loop named here is the base's until the bases move to records of their own.
+  // Each kind is also a base of activity model 2 (`docs/roadmaps/life.md` section 3): what a body is in. Its parts are what
+  // the slot use plays, each a list of alternatives; "{slot}" is the slot's own clip family (`seat.chair`), resolved to
+  // its set at the slot's band and side (`<family>.b<band>.{enter.<side>, loop, exit.<side>}`), any other text one clip.
+  // `hips_on_top`: the hips rest on the slot's top (seats); `sleeps`: the body falls asleep once in (beds).
+  // `measured`: the furniture shapes the census measuring tells apart -> the clip family a slot of that shape plays
+  // (`mw_interaction::defs`; a shape no record names gets no slot). Changing one needs a `bevyrrowind bake`.
   define(kind: "sf.interact.clip_family", id: "seat", value: (
     settle: (enter: false, hold: true, exit: true, leave: true),
-    base: (at: slot, parts: (loop: [(clip: "seat.loop")])),
+    base: (at: slot, hips_on_top: true, parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")])),
+    measured: {"Floor": "seat.floor", "Bench": "seat.bench", "Chair": "seat.chair", "Stool": "seat.stool", "BedEdge": "seat.bed_edge"},
   )),
-  define(kind: "sf.interact.clip_family", id: "counter", value: (settle: (enter: false, hold: true, exit: false, leave: true))),
-  define(kind: "sf.interact.clip_family", id: "bed", value: (settle: (enter: false, hold: true, exit: false, leave: true))),
-  define(kind: "sf.interact.clip_family", id: "lean", value: (settle: (enter: false, hold: true, exit: false, leave: true))),
+  define(kind: "sf.interact.clip_family", id: "counter", value: (
+    settle: (enter: false, hold: true, exit: false, leave: true),
+    base: (at: slot, parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")])),
+    measured: {"Table": "counter.table", "Bar": "counter.bar"},
+  )),
+  define(kind: "sf.interact.clip_family", id: "bed", value: (
+    settle: (enter: false, hold: true, exit: false, leave: true),
+    base: (at: slot, sleeps: true, parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")])),
+    measured: {"Lie": "bed.lie"},
+  )),
+  define(kind: "sf.interact.clip_family", id: "lean", value: (
+    settle: (enter: false, hold: true, exit: false, leave: true),
+    base: (at: slot, parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")])),
+  )),
   define(kind: "sf.interact.def", id: "mw/lean_wall", value: (slots: { "lean_0": Some((kind: Pose(family: "lean"),
     verb: "lean", clips: "lean.wall", entrances: [(side: Front, approach: (0.0, 0.0, 0.3))])) })),
 ]
