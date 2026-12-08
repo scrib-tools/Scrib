@@ -22,7 +22,7 @@ use glam::{EulerRot, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError, RecordId};
 
-use crate::data::{DataIssue, FilterData, Problem, Vocabulary, last_source};
+use crate::data::{ClipSettle, DataIssue, FilterData, Problem, Vocabulary, last_source};
 use crate::def::{ClipFamily, Frame, TagFilter, TagId};
 
 /// Record kind of a prop class ([`PropClassData`]).
@@ -264,6 +264,8 @@ pub struct UseData {
     /// Playback rate of the clip while the piece moves (its first contact to `release`); 0 or less: 1. Below 1 a
     /// longer move keeps a walking pace.
     pub track_rate: f32,
+    /// Which of the clip's joins settle.
+    pub settle: ClipSettle,
 }
 
 /// One skeleton family's version of a hand pose: a one-frame clip, or joint rotations.
@@ -596,6 +598,7 @@ pub struct ObjectUse {
     pub step_with: f32,
     /// [`UseData::track_rate`], above 0.
     pub track_rate: f32,
+    pub settle: ClipSettle,
 }
 
 impl ObjectUse {
@@ -895,6 +898,7 @@ impl<'a> Check<'a> {
         None
     }
 
+    #[allow(clippy::too_many_lines, reason = "one record, field by field")]
     fn use_(&mut self, id: &RecordId, data: &UseData, table: &ObjectUseTable, ids: &[RecordId], vocab: &Vocabulary) -> Option<ObjectUse> {
         let Some((class_name, _)) = id.as_str().split_once('.') else {
             self.issue(Problem::BadValue, "", format!("a use id is <class>.<use>, not {:?}", id.as_str()));
@@ -995,6 +999,7 @@ impl<'a> Check<'a> {
             approach,
             step_with,
             track_rate: if data.track_rate.is_finite() && data.track_rate > 0.0 { data.track_rate } else { 1.0 },
+            settle: data.settle,
         })
     }
 

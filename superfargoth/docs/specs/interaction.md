@@ -321,7 +321,10 @@ pub enum Hold { Claim(SlotRef), Ticket(SlotRef) }   // one per user
    A host loads the baked slots of every family the loaded defs name (code defs, `sf.interact.def` records) and each
    fallback (`ClipFamilies::from_db`; Bevyrrowind: `mw_player_bevy::pose_clip_families`, `is_pose_clip`), and warns once
    per load about baked pose slots of a family no def names (`sort_pose_clips`: an old name, or a style with no band,
-   `lean.wall.auto.loop`, read as family `lean.wall.auto`).
+   `lean.wall.auto.loop`, read as family `lean.wall.auto`). **How a family's clips join is data too**
+   (`sf.interact.clip_family`, id = the family or its kind, the family's own first): `settle: (enter, hold, exit, leave)`,
+   whether the join into the enter clip, the loop, the exit clip and back to standing settles (animation.md "Joins") or
+   takes `ai.slots.pose_blend_s`. Without a record: `hold` and `leave` only. Walkers only; the player's are exact.
 7. **Offered only when it can run; sleep lies down first (2026-12-07, owner decision 3).** `offered_verbs` (focus and
    validation alike) drops a pose slot whose family the host's `SeatClipSets` cannot play at its band (`playable`: no
    loop in the family or its kind's fallback); a host with no clip sets filters nothing. Lean, lie and the bed-edge

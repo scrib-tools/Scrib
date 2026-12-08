@@ -11,11 +11,13 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Affine3A, Vec3};
 use mw_graphs::build::{LOCOMOTION, ik, params, slots};
 use sf_ai::{DirectiveKind, DirectiveSource};
+use sf_ai_bevy::slots::SLOTS_POSE_BLEND_S;
 use sf_anim::{LocalPose, ModelPose, local_to_model};
 use sf_anim_bevy::{AnimAsset, Animator};
 use sf_anim_graph::MontageClip;
 use sf_controller_bevy::{ControllerSettings, LocomotionIntent, Mover};
 use sf_coords::{WorldPos, WorldTransform};
+use sf_interaction_bevy::USE_CLIP_BLEND_S;
 use sf_physics_bevy::Physics;
 use sf_records::RecordId;
 
@@ -47,6 +49,9 @@ const JOINTS: [&str; 10] = [
 
 const LEFT_KNEE: usize = 7;
 const LEFT_FOOT: usize = 8;
+const RIGHT_FOOT: usize = 9;
+/// A foot this little above its lowest in a join stands on the floor, m.
+const DOWN: f32 = 0.01;
 
 struct Frame {
     /// Per stage, per [`JOINTS`] entry: world position.
@@ -106,6 +111,12 @@ impl Trace {
         self.0.push(Frame { at, local, switched: a.instance.switched(), plays: plays(a), ops });
     }
 
+    /// The time of the first join from what `from` names to what `to` names.
+    fn join(&self, from: &str, to: &str) -> f32 {
+        let at = (1..self.0.len()).find(|f| self.0[*f].switched.is_some() && self.0[f - 1].plays.contains(from) && self.0[*f].plays.contains(to));
+        at.and_then(|f| self.0[f].switched).unwrap_or_else(|| panic!("no join {from} -> {to}"))
+    }
+
     /// Speed of joint `j` over the frame that ends at `f`, m/s.
     fn vel(&self, s: usize, j: usize, f: usize) -> Vec3 {
         (self.0[f].at[s][j] - self.0[f - 1].at[s][j]) / DT
@@ -120,6 +131,13 @@ impl Trace {
         range.flat_map(|f| (0..JOINTS.len()).map(move |j| (j, f))).map(|(j, f)| (of(j, f), j, f)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0.0, 0, 0))
     }
 
+    /// How far foot `j` goes over the floor while it stands on it, drawn, over the frames `range`, m.
+    fn slid(&self, j: usize, range: std::ops::Range<usize>) -> f32 {
+        let at = |f: usize| self.0[f].at[2][j];
+        let floor = range.clone().map(|f| at(f).y).fold(f32::INFINITY, f32::min) + DOWN;
+        range.filter(|f| at(*f).y < floor && at(f - 1).y < floor).map(|f| (at(f) - at(f - 1)).with_y(0.0).length()).sum()
+    }
+
     fn report(&self, what: &str) {
         let n = self.0.len();
         for f in (BEFORE + 2..n.saturating_sub(AFTER + 2)).filter(|f| self.0[*f].switched.is_some()) {
@@ -130,6 +148,9 @@ impl Trace {
             let turned = (0..a.len()).map(|j| a.get(j).rotation.angle_between(b.get(j).rotation)).fold(0.0f32, f32::max);
             let next = (f + 1..f + AFTER).find(|g| self.0[*g].switched.is_some()).unwrap_or(f + AFTER);
             println!("measurement: {what} {:6.2} s {} -> {} blend {dur:.2} s: clips {:.1} cm apart at {}, {:.0} deg", f as f32 * DT, self.0[f - 1].plays, self.0[f].plays, gap * 100.0, JOINTS[gj], turned.to_degrees());
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let over = f..next.min(f + (dur / DT) as usize + 1);
+            println!("measurement:    feet slide L {:.1} R {:.1} cm in {} frames", self.slid(LEFT_FOOT, over.clone()) * 100.0, self.slid(RIGHT_FOOT, over.clone()) * 100.0, over.len());
             for (s, stage) in STAGES.iter().enumerate() {
                 let (before, _, _) = Self::top(f - BEFORE..f, |j, f| self.vel(s, j, f).length());
                 let (peak, pj, pf) = Self::top(f..next, |j, f| self.vel(s, j, f).length());
@@ -195,11 +216,10 @@ fn measure_turn_joins() {
     }
 }
 
-#[test]
-#[ignore = "measurement: BG-257 what steps at every join of the cup and chair round"]
-fn measure_round_joins() {
-    let Some(asset) = turning_body(SKELETON) else { return };
-    let (mut app, chair, npc, _) = tavern_with("", asset, Vec3::new(-0.5, 0.0, 1.5));
+/// The cup and chair round of a body of `asset`, with `records` (a record file) over the base mod's: its frames, and when it
+/// was asked what.
+fn round(asset: Arc<AnimAsset>, records: &str) -> (Trace, Vec<(usize, String)>) {
+    let (mut app, chair, npc, _) = tavern_with(records, asset, Vec3::new(-0.5, 0.0, 1.5));
     // The harness's chair is sunk to its middle: its back would be 0.42 m high.
     let at = chair_at(&app, chair);
     app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).expect("the room").set_pose(chair, WorldTransform { pos: at.pos.offset(Vec3::Y * 0.5), ..at });
@@ -218,6 +238,15 @@ fn measure_round_joins() {
         app.update();
         t.sample(&app, npc);
     }
+    (t, asks)
+}
+
+#[test]
+#[ignore = "measurement: BG-257 what steps at every join of the cup and chair round"]
+fn measure_round_joins() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    // `JOINS_RECORDS=<file text>`: records over the base mod's, e.g. another `settle`.
+    let (t, asks) = round(asset, &std::env::var("JOINS_RECORDS").unwrap_or_default());
     for (f, a) in asks {
         println!("measurement: {:6.2} s asks {a}", f as f32 * DT);
     }
@@ -228,6 +257,30 @@ fn measure_round_joins() {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         t.table((at / DT) as usize, &(0..JOINTS.len()).collect::<Vec<_>>());
     }
+}
+
+/// Whether a use and a seat settle is their records': a mod's patch of one field changes that join and no other.
+#[test]
+fn a_mods_patch_changes_how_a_use_and_a_seat_join() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    let (blend, pose) = (USE_CLIP_BLEND_S.default_value(), SLOTS_POSE_BLEND_S.default_value());
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    let shipped = round(Arc::clone(&asset), "").0;
+    assert!(shipped.join("use.pick_up", "idle") > blend + 0.1, "{}", shipped.join("use.pick_up", "idle"));
+    assert!(shipped.join(".loop", ".exit") > pose + 0.05, "{}", shipped.join(".loop", ".exit"));
+    let patch = r#"[patch(kind: "sf.interact.use", id: "tankard.pick_up", set: { "settle.leave": false }),
+        patch(kind: "sf.interact.clip_family", id: "seat", set: { "settle.exit": false })]"#;
+    let patched = round(Arc::clone(&asset), patch).0;
+    let got = (patched.join("use.pick_up", "idle"), patched.join(".loop", ".exit"));
+    assert!(near(got.0, blend) && near(got.1, pose), "{got:?}, not {blend} and {pose}");
+    assert!(near(patched.join(".enter", ".loop"), shipped.join(".enter", ".loop")), "not patched");
+
+    // A seat left without a clip: the body is moved over the blend, so the pose is on time whatever the record says.
+    let mut graph = Arc::clone(&asset.graph);
+    Arc::make_mut(&mut graph).slot_clips.retain(|(n, _)| !n.contains(".exit"));
+    let bare = Arc::new(AnimAsset::new(asset.skeleton.clone(), graph, asset.clips.clone()).expect("an asset"));
+    let t = round(bare, "").0;
+    assert!(near(t.join(".loop", ""), pose), "{}", t.join(".loop", ""));
 }
 
 /// How near the idle gets to each turn's end pose at any phase of its loop, against its first frame, where it is entered.

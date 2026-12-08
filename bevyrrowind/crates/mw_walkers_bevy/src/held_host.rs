@@ -65,11 +65,12 @@ use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use bevy_transform::prelude::*;
 use sf_anim_bevy::{AnimSystems, Animator, JointOverride, PoseOverride};
+use sf_anim_graph::join::JoinSpec;
 use sf_anim_graph::slot::SlotId;
 use sf_anim_graph::{MontageClip, RootMotionMode, SlotRequest};
 use sf_interaction_bevy::sf_interaction::object_use::UseLayer;
 use sf_interaction_bevy::sf_interaction::TagId;
-use sf_interaction_bevy::sf_interaction::data::ObjectFacts;
+use sf_interaction_bevy::sf_interaction::data::{ClipSettle, ObjectFacts};
 use sf_interaction_bevy::sf_interaction::object_use::Bounds;
 use sf_interaction_bevy::{
     ActiveUse, CARRY_USE, HeldProp, InteractionData, InteractionSettings, ObjectUseData, ObjectUseSystems, ObjectUser, StartUse, StopUse,
@@ -307,6 +308,8 @@ pub struct HeldHost {
     following: bool,
     /// The montage slot the clip plays in, and the clip.
     playing: Option<(SlotId, u16)>,
+    /// Which of its joins settle (its use's record).
+    settle: ClipSettle,
     /// The prop rides the hand pose ([`HeldAttach`] is `Some`).
     attached: bool,
     /// Present blend: where the prop was drawn when it went onto the hand, and seconds since.
@@ -449,7 +452,7 @@ pub fn sample(
 
 /// The use clip on the body's montage slot, driven by the host's playhead (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn drive_clip(settings: Res<InteractionSettings>, mut bodies: Query<(&HeldDrawn, &mut HeldHost, Has<ActiveUse>)>, mut animators: Query<&mut Animator>) {
+pub fn drive_clip(settings: Res<InteractionSettings>, data: Res<ObjectUseData>, mut bodies: Query<(&HeldDrawn, &mut HeldHost, Has<ActiveUse>)>, mut animators: Query<&mut Animator>) {
     let blend = settings.0.use_clip_blend_s;
     for (drawn, mut host, active) in &mut bodies {
         let Ok(mut a) = animators.get_mut(drawn.animator) else { continue };
@@ -465,11 +468,13 @@ pub fn drive_clip(settings: Res<InteractionSettings>, mut bodies: Query<(&HeldDr
                     warn_once!("held prop: the graph has no {name} montage slot");
                     continue;
                 };
+                let settle = host.use_id.as_ref().and_then(|id| data.get(id)).map(|u| u.settle).unwrap_or_default();
                 let req = SlotRequest {
                     root_motion: RootMotionMode::Progress,
                     blend_in: blend,
                     blend_out: blend,
-                    settle: true,
+                    settle_in: settle.enter,
+                    settle_out: settle.leave,
                     priority: 1,
                     ..SlotRequest::new(MontageClip::Bound(clip))
                 };
@@ -477,13 +482,14 @@ pub fn drive_clip(settings: Res<InteractionSettings>, mut bodies: Query<(&HeldDr
                     Ok(_) => {
                         a.instance.set_slot_progress(slot, at);
                         host.playing = Some((slot, clip));
+                        host.settle = settle;
                     }
                     Err(e) => warn!("held prop: the use clip did not start ({e})"),
                 }
             }
             (Some((_, at)), Some((slot, _))) => a.instance.set_slot_progress(slot, at),
             (None, Some((slot, _))) => {
-                a.instance.stop_slot(&asset.binding(), slot, blend);
+                a.instance.stop_slot(&asset.binding(), slot, JoinSpec::new(blend, host.settle.leave));
                 host.playing = None;
             }
             (_, None) => {}

@@ -1024,16 +1024,18 @@ impl Compiler<'_> {
         Ok(out)
     }
 
-    /// The join `name` of `scope`'s graph, else of the graph that takes it in, which wins over a subgraph's own.
+    /// The join `name` of the graph that takes `scope`'s in, which wins over a subgraph's own, else of `scope`'s, else the
+    /// kind every game has. Two subgraphs may each have their own of one name.
     fn join(&mut self, scope: usize, name: &str) -> R<u16> {
-        if let Some(i) = self.out.joins.iter().position(|j| j.0 == name) {
+        let own = [0, scope].iter().find_map(|&s| self.scopes[s].asset.joins.get(name).copied());
+        let spec = own.or_else(|| crate::join::default_join(name)).ok_or_else(|| format!("unknown join {name:?}"))?;
+        if let Some(i) = self.out.joins.iter().position(|j| j.0 == name && j.1 == spec) {
             return u16_of(i, "joins");
         }
-        let spec = [0, scope].iter().find_map(|&s| self.scopes[s].asset.joins.get(name)).ok_or_else(|| format!("unknown join {name:?}"))?;
         if !spec.time.is_finite() || spec.time < 0.0 {
             return Err(format!("join {name:?} has a time of {} s", spec.time));
         }
-        self.out.joins.push((name.to_owned(), *spec));
+        self.out.joins.push((name.to_owned(), spec));
         u16_of(self.out.joins.len() - 1, "joins")
     }
 

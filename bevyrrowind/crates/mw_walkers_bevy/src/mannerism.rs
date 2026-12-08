@@ -27,12 +27,14 @@ use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::{AiActor, AiAmbient, AiAwareness, AiLogicalBody, AiPerceptClock, AiPerceptionSettings, AiPin};
 use sf_anim_bevy::Animator;
+use sf_anim_graph::join::JoinSpec;
 use sf_anim_graph::{MontageClip, MontageId, SlotRequest};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Avoider, ControllerSettings, ControllerSystems, Dormant, Held, MoveIntent, Mover, MoverMode};
 use sf_coords::WorldPos;
 use sf_sky_bevy::GameClock;
 use sf_interaction_bevy::mannerism::MannerismSettings;
+use sf_interaction_bevy::sf_interaction::data::ClipSettle;
 use sf_interaction_bevy::sf_interaction::mannerism::{Facts, Mannerism, Person};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channel, Channels, Strength};
 use sf_interaction_bevy::{Lights, ObjectUseData};
@@ -113,6 +115,7 @@ pub struct MannerismRun {
     /// The clip that plays; none yet while the body turns, until this time.
     montage: Result<MontageId, f64>,
     blend_s: f32,
+    settle: ClipSettle,
 }
 
 impl MannerismRun {
@@ -373,6 +376,7 @@ pub(crate) fn drive_mannerisms(
             animator: mover.animator.unwrap_or(entity),
             montage: Err(now + f64::from(set.turn_s)),
             blend_s: set.blend_s,
+            settle: m.settle,
         };
         debug!("mannerism: {entity} {} ({facts:?})", run.id.as_str());
         begun.push((now, feet, run.clip.clone()));
@@ -402,7 +406,8 @@ fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, 
         rate: person.pace(&set.habits),
         blend_in: set.blend_s,
         blend_out: set.blend_s,
-        settle: true,
+        settle_in: run.settle.enter,
+        settle_out: run.settle.leave,
         keep_feet: true,
         ..SlotRequest::new(MontageClip::Bound(clip))
     };
@@ -439,7 +444,7 @@ fn release_on_remove(removed: On<Remove<MannerismRun>>, mut runs: Query<(&Manner
     if let Some(slot) = full_slot(&animator)
         && animator.instance.montage(slot).is_some_and(|m| m.id == id)
     {
-        animator.instance.stop_slot(&asset.binding(), slot, run.blend_s);
+        animator.instance.stop_slot(&asset.binding(), slot, JoinSpec::new(run.blend_s, run.settle.leave));
     }
 }
 

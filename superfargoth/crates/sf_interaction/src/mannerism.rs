@@ -13,7 +13,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError, RecordId};
 
-use crate::data::{DataIssue, Problem, last_source};
+use crate::data::{ClipSettle, DataIssue, Problem, last_source};
 use crate::performer::{Channel, Channels};
 
 /// Record kind of a mannerism ([`MannerismData`]).
@@ -72,11 +72,13 @@ pub struct MannerismData {
     /// How often it is made next to the others that fit, before the person's taste.
     pub weight: f32,
     pub when: When,
+    /// Which of the clip's joins settle.
+    pub settle: ClipSettle,
 }
 
 impl Default for MannerismData {
     fn default() -> Self {
-        Self { clip: String::new(), channels: Vec::new(), when: When::default(), weight: 1.0 } // tunables: const (a row that gives no weight counts once)
+        Self { clip: String::new(), channels: Vec::new(), when: When::default(), settle: ClipSettle::default(), weight: 1.0 } // tunables: const (a row that gives no weight counts once)
     }
 }
 
@@ -191,6 +193,7 @@ pub struct Mannerism {
     pub channels: Channels,
     pub weight: f32,
     pub when: When,
+    pub settle: ClipSettle,
 }
 
 /// Every mannerism of the records and what the objects are.
@@ -222,7 +225,7 @@ impl MannerismTable {
                 continue;
             }
             let channels = d.channels.iter().fold(Channels::NONE, |all, c| all.and(Channels::of(c.channel())));
-            table.rows.push(Arc::new(Mannerism { id: id.clone(), clip: d.clip.clone(), channels, weight: d.weight, when: d.when.clone() }));
+            table.rows.push(Arc::new(Mannerism { id: id.clone(), clip: d.clip.clone(), channels, weight: d.weight, when: d.when.clone(), settle: d.settle }));
         }
         // The draw walks the rows: the same order whatever the records' own.
         table.rows.sort_by(|a, b| a.id.cmp(&b.id));

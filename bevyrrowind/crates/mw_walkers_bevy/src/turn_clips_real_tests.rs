@@ -82,6 +82,7 @@ impl Rig {
         app.insert_resource(settings);
         let animator = app.world_mut().spawn((Transform::default(), Animator::new(asset.clone()), AnimLod::forced(AnimTier::A0))).id();
         let mut mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+        mover.settles = true;
         mover.animator = Some(animator);
         let walker = app.world_mut().spawn((mover, MoveIntent::default(), Transform::default())).id();
         let mut rig = Self { app, walker, animator };

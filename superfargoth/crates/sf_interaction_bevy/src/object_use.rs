@@ -32,6 +32,7 @@ use bevy_time::Time;
 use glam::{Quat, Vec3};
 use sf_interaction::activity::ActivityTable;
 use sf_interaction::data::{DataIssue, Vocabulary};
+use sf_interaction::data::PoseFamilies;
 use sf_interaction::mannerism::MannerismTable;
 use sf_interaction::object_use::{
     Bounds, CarryGates, GripHand, Hands, ObjectUse, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward, UseGrip,
@@ -54,12 +55,14 @@ pub struct ObjectUseChanged {
 }
 
 /// The validated object-use records (`sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose`,
-/// `sf.anim.hand_frame`), the activities over them (`sf.interact.activity`) and the mannerisms (`sf.interact.mannerism`).
+/// `sf.anim.hand_frame`), the activities over them (`sf.interact.activity`), the mannerisms (`sf.interact.mannerism`)
+/// and how the pose families' clips play (`sf.interact.clip_family`).
 #[derive(Resource, Debug, Default)]
 pub struct ObjectUseData {
     table: Arc<ObjectUseTable>,
     activities: Arc<ActivityTable>,
     mannerisms: Arc<MannerismTable>,
+    poses: PoseFamilies,
     issues: Vec<DataIssue>,
     generation: u64,
 }
@@ -74,9 +77,11 @@ impl ObjectUseData {
         let (mannerisms, more) = MannerismTable::from_db(db);
         issues.extend(more);
         self.issues = issues;
-        if *self.table == table && *self.activities == activities && *self.mannerisms == mannerisms {
+        let poses = PoseFamilies::from_db(db);
+        if *self.table == table && *self.activities == activities && *self.mannerisms == mannerisms && self.poses == poses {
             return false;
         }
+        self.poses = poses;
         self.table = Arc::new(table);
         self.activities = Arc::new(activities);
         self.mannerisms = Arc::new(mannerisms);
@@ -100,6 +105,12 @@ impl ObjectUseData {
     #[must_use]
     pub fn mannerisms(&self) -> &Arc<MannerismTable> {
         &self.mannerisms
+    }
+
+    /// How the pose families' clips play.
+    #[must_use]
+    pub fn poses(&self) -> &PoseFamilies {
+        &self.poses
     }
 
     /// A use by id (`cup.drink`).

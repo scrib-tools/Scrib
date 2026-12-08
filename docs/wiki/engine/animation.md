@@ -75,9 +75,13 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   Test on the real clips: `mw_walkers_bevy` `turn_clips_real_tests`; scene `level-turns` (ANIM-22, awaiting owner).
 - **Joins** (BG-257; spec "Joins"; `sf_anim_graph/src/join.rs`): transitions name a kind of the graph's `joins` table
   (`mw_graphs` `build.rs` `joins()`, shipped in each `*.animgraph.ron`: `gait` 0.15 s, `stand` 0.15 s, `air` 0.2 s, `fidget` 0.3 s).
-  `stand` (turn clip to idle), `fidget` and the walkers' uses, seats and gestures (`SlotRequest::settle`) *settle*: the further apart
-  the poses, the longer the blend, up to `anim.join.settle_max_s`, so no joint goes much over `anim.join.settle_mps`. Only on a body
-  with a `Mover` (`AnimDrive::settles`, set by `sf_controller_bevy`) and with no gait on either side; the player's times are exact.
+  `stand` (turn clip to idle), `fidget` and the walkers' uses, seats and gestures (`SlotRequest::settle_in`, `settle_out`) *settle*: the
+  further apart the poses, the longer the blend, up to `anim.join.settle_max_s`, so no joint goes much over `anim.join.settle_mps`;
+  shorter when the body is cut in mid-move (`JoinTuning::settle`). Only on a body whose `Mover::settles` is set (`walkers.rs`) and with
+  no gait on either side; the player's times are exact. Per clip it is data: `settle: (enter, leave)` of a `sf.interact.use` or
+  `sf.interact.mannerism` record, `settle: (enter, hold, exit, leave)` of a `sf.interact.clip_family` record (`seat`, `seat.chair`;
+  `mw_mods/data/records/interaction.ron`), e.g. `patch(kind: "sf.interact.use", id: "cup.pick_up", set: { "settle.leave": false })`.
+  Seats without a clip and urgent exits are always on time. The movement machine a full-body montage hid catches up unseen (`unseen`).
   Tunables `anim.join.*` (`AnimJoins`, bound by `walkers::add_join_tunables`). Other transitions (hits, deaths, landings, stances) still
   carry their own `Inertialize(t)`. Measure: `joins_measure_tests` (ignored).
 - **Sync groups across states** (`instance.rs:1489-1503`, `join` `:1611`): a member entering alone (an inertialized

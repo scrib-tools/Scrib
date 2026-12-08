@@ -133,9 +133,12 @@ pub struct SlotRequest {
     /// The clip stands where the character stands (a gesture): feet a turn clip left planted off their stance stay there
     /// through it ([`FootGuards::hold`](crate::asset::FootGuards::hold)). Any other montage lets them go.
     pub keep_feet: bool,
-    /// Its blends in and out take longer when the poses are far apart ([`crate::join`]): nobody waits for the clip. Only on
-    /// a character that settles, and never into or out of a gait.
-    pub settle: bool,
+    /// The blend into it takes longer when the poses are far apart ([`crate::join`]): nobody waits for the clip, and it does
+    /// not step at once. Only on a character that settles, and never into or out of a gait.
+    pub settle_in: bool,
+    /// The same for the blend back when it has played out. A stop says itself how it blends
+    /// ([`GraphInstance::stop_slot`](crate::GraphInstance::stop_slot)).
+    pub settle_out: bool,
 }
 
 impl SlotRequest {
@@ -153,7 +156,8 @@ impl SlotRequest {
             root_motion: RootMotionMode::Drive,
             priority: 0,
             keep_feet: false,
-            settle: false,
+            settle_in: false,
+            settle_out: false,
         }
     }
 }
@@ -236,6 +240,8 @@ pub(crate) struct SlotState {
     /// top-level layer of the heaviest.
     pub weight: f32,
     pub layer: u16,
+    /// What plays hides the slot's input (no mask), which holds: the machines in it are where they were.
+    pub hides: bool,
     /// An inertialization this slot asks for at the next update.
     pub blend: Option<crate::join::JoinSpec>,
     pub notices: Vec<SlotNotice>,

@@ -485,6 +485,8 @@ pub struct GraphInstance {
     joins: JoinTuning,
     /// The previous update played a gait.
     strode: bool,
+    /// `prepare` is in an input a montage hid until this update: a machine there switches unseen.
+    unseen: bool,
     /// The pose a settling join starts from, in model space.
     join_from: ModelPose,
     inertial: Inertializer,
@@ -597,6 +599,7 @@ impl GraphInstance {
             request: None,
             join_s: 0.0,
             joins: JoinTuning::default(),
+            unseen: false,
             strode: false,
             join_from: ModelPose::new(0),
             inertial: Inertializer::default(),
@@ -867,7 +870,7 @@ impl GraphInstance {
             SlotStart::Queue if st.playing.is_some() => st.queue.push_back((id, req)),
             SlotStart::Queue => self.start_montage(b, s, id, req),
             SlotStart::Interrupt => {
-                self.end_slot(b.graph, b.clips, s, req.blend_in);
+                self.end_slot(b.graph, b.clips, s, JoinSpec::new(req.blend_in, req.settle_in));
                 self.start_montage(b, s, id, req);
             }
         }
@@ -875,10 +878,10 @@ impl GraphInstance {
     }
 
     /// Stops the slot's montage and drops its queue; the slot's input comes
-    /// back over `blend_out` seconds of inertialization.
-    pub fn stop_slot(&mut self, b: &Binding<'_>, slot: SlotId, blend_out: f32) {
+    /// back as `join` says: seconds of inertialization, on time, or one that settles.
+    pub fn stop_slot(&mut self, b: &Binding<'_>, slot: SlotId, join: impl Into<JoinSpec>) {
         if usize::from(slot.0) < self.slots.len() {
-            self.end_slot(b.graph, b.clips, usize::from(slot.0), blend_out);
+            self.end_slot(b.graph, b.clips, usize::from(slot.0), join.into());
         }
     }
 
@@ -907,8 +910,8 @@ impl GraphInstance {
     }
 
     /// Ends what plays in slot `s` and its queue (interrupted, unless it
-    /// had just played out), asking for a `blend` back.
-    fn end_slot(&mut self, g: &CompiledGraph, clips: &[Arc<Clip>], s: usize, blend: f32) {
+    /// had just played out), asking for a `join` back.
+    fn end_slot(&mut self, g: &CompiledGraph, clips: &[Arc<Clip>], s: usize, join: JoinSpec) {
         let slot = SlotId(u16::try_from(s).unwrap_or(u16::MAX));
         let st = &mut self.slots[s];
         if let Some(m) = st.playing.take() {
@@ -933,7 +936,7 @@ impl GraphInstance {
                     }
                 }
             }
-            st.blend = Some(JoinSpec { time: blend, settle: m.req.settle });
+            st.blend = Some(join);
         }
         for (id, _) in st.queue.drain(..) {
             st.notices.push(SlotNotice { slot, montage: id, kind: NoticeKind::Ended { interrupted: true } });
@@ -944,15 +947,16 @@ impl GraphInstance {
     /// group mates.
     fn start_montage(&mut self, b: &Binding<'_>, s: usize, id: MontageId, req: SlotRequest) {
         let g = b.graph;
+        let join = JoinSpec::new(req.blend_in, req.settle_in);
         let group = g.slots[s].group;
         for k in 0..self.slots.len() {
             if k != s && g.slots[k].group == group {
-                self.end_slot(g, b.clips, k, req.blend_in);
+                self.end_slot(g, b.clips, k, join);
             }
         }
         let slot = SlotId(u16::try_from(s).unwrap_or(u16::MAX));
         let st = &mut self.slots[s];
-        st.blend = Some(JoinSpec { time: req.blend_in, settle: req.settle });
+        st.blend = Some(join);
         st.notices.push(SlotNotice { slot, montage: id, kind: NoticeKind::Started });
         let m = Montage::new(id, req.clone(), clip_of(b.clips, &req.clip));
         st.playing = Some(m);
@@ -965,10 +969,12 @@ impl GraphInstance {
             let weight = std::mem::take(&mut self.slots[s].weight);
             let progress = self.slots[s].progress.take();
             if self.slots[s].playing.as_ref().is_some_and(|m| m.ended) {
-                let (blend_out, offset) =
-                    self.slots[s].playing.as_ref().map_or((0.0, 0.0), |m| (m.req.blend_out, m.chain_end(clip_of(b.clips, &m.req.clip))));
+                let (join, offset) = self.slots[s]
+                    .playing
+                    .as_ref()
+                    .map_or((JoinSpec::default(), 0.0), |m| (JoinSpec::new(m.req.blend_out, m.req.settle_out), m.chain_end(clip_of(b.clips, &m.req.clip))));
                 let next = self.slots[s].queue.pop_front();
-                self.end_slot(b.graph, b.clips, s, blend_out);
+                self.end_slot(b.graph, b.clips, s, join);
                 if let Some((id, req)) = next {
                     self.start_montage(b, s, id, req);
                     if let Some(m) = &mut self.slots[s].playing {
@@ -1143,23 +1149,35 @@ impl GraphInstance {
         // Inertialization: a switch this update starts a new blend.
         self.inertial.advance(dt);
         if let Some(join) = self.request {
-            // Two standing poses join at a speed, not in a time (`crate::join`).
-            self.join_s = if join.settle && inputs.settles && !self.strode && self.stride.1 <= EPS && self.history > 0 {
-                let n = self.prev.len();
-                if self.join_from.mats.len() != n {
-                    self.join_from = ModelPose::new(n);
-                }
-                local_to_model(b.skeleton, &self.prev, &mut self.join_from, &Affine3A::IDENTITY);
-                local_to_model(b.skeleton, &out.pose, &mut out.model, &Affine3A::IDENTITY);
-                let apart = (0..n).map(|j| self.join_from.translation(j).distance(out.model.translation(j))).fold(0.0, f32::max);
-                self.joins.settle(join.time, apart)
-            } else {
-                join.time
-            };
+            self.join_s = join.time;
             if self.history >= 2 && dt > 0.0 {
                 let ahead = EvalCx { shift: dt, ..ecx };
                 eval(&ahead, &mut self.scratch, g.root, 0);
                 self.lookahead.copy_from(&self.scratch.frames[0].pose);
+                // Two standing poses join at a speed, not in a time (`crate::join`).
+                if join.settle && inputs.settles && !self.strode && self.stride.1 <= EPS {
+                    let place = |pose: &LocalPose, to: &mut ModelPose| {
+                        if to.mats.len() != pose.len() {
+                            *to = ModelPose::new(pose.len());
+                        }
+                        local_to_model(b.skeleton, pose, to, &Affine3A::IDENTITY);
+                    };
+                    let s = &mut self.scratch;
+                    place(&self.prev, &mut self.join_from);
+                    place(&self.prev2, &mut s.model);
+                    place(&out.pose, &mut out.model);
+                    place(&self.lookahead, &mut s.model2);
+                    let (mut apart, mut away) = (0.0f32, 0.0f32);
+                    for j in 0..self.prev.len() {
+                        let (from, to) = (self.join_from.translation(j), out.model.translation(j));
+                        let moving = (from - s.model.translation(j)) / self.prev_dt.max(EPS) - (s.model2.translation(j) - to) / dt;
+                        let off = from - to;
+                        let dir = off.normalize_or_zero();
+                        apart = apart.max(off.length());
+                        away = away.max((moving - dir * moving.dot(dir).min(0.0)).length());
+                    }
+                    self.join_s = self.joins.settle(join.time, apart, away);
+                }
                 self.inertial.start(&self.prev, &self.prev2, self.prev_dt, &out.pose, &self.lookahead, dt, self.join_s);
             } else {
                 self.inertial.cancel();
@@ -1473,7 +1491,7 @@ impl GraphInstance {
                 }
             }
             NodeKind::StateMachine(m) => {
-                self.tick_machine(b, cx, n, m);
+                self.run_machine(b, cx, n, m);
                 let NodeState::Machine(ms) = &self.nodes[n] else { unreachable!() };
                 let active: Vec<(u16, f32)> = ms.weights.clone();
                 for (s, sw) in active {
@@ -1497,10 +1515,24 @@ impl GraphInstance {
                 // A full-body montage hides the input, which then holds (UE's
                 // slot without "always update source pose"); a masked one
                 // shows the input elsewhere, so it plays on.
-                if st.playing.is_none() || mask.is_some() {
+                let hides = st.playing.is_some() && mask.is_none();
+                let back = std::mem::replace(&mut st.hides, hides) && !hides;
+                if !hides {
+                    let outer = self.unseen;
+                    self.unseen |= back;
                     self.prepare(b, cx, *input, w, rate, layer);
+                    self.unseen = outer;
                 }
             }
+        }
+    }
+
+    /// [`Self::tick_machine`], for a machine a montage hid until now all the way to where it would be (UE: several transitions
+    /// an update).
+    fn run_machine(&mut self, b: &Binding<'_>, cx: &Cx<'_>, n: usize, m: &Machine) {
+        let mut switched = self.tick_machine(b, cx, n, m, cx.dt);
+        for _ in 1..m.states.len() {
+            switched = switched && self.unseen && self.tick_machine(b, cx, n, m, 0.0);
         }
     }
 
@@ -1588,9 +1620,11 @@ impl GraphInstance {
         }
     }
 
-    fn tick_machine(&mut self, b: &Binding<'_>, cx: &Cx<'_>, n: usize, m: &Machine) {
+    /// Whether the machine switched. One whose input a montage hid until now was never seen in its old state: the montage's
+    /// own join blends from what was seen, and the switch asks for none (UE's `bSkipFirstUpdateTransition`).
+    fn tick_machine(&mut self, b: &Binding<'_>, cx: &Cx<'_>, n: usize, m: &Machine, dt: f32) -> bool {
         let NodeState::Machine(ms) = &mut self.nodes[n] else { unreachable!() };
-        ms.state_time += cx.dt;
+        ms.state_time += dt;
         let (current, alpha, interruptible, state_time) = (ms.current, ms.alpha, ms.interruptible, ms.state_time);
         let state_node = m.states[usize::from(current)].node;
         let fired = if alpha >= 1.0 || interruptible {
@@ -1625,6 +1659,7 @@ impl GraphInstance {
             // Re-entering the current state can't fade against itself: it
             // inertializes instead.
             let blend = match t.blend {
+                _ if self.unseen => Blend::Cut,
                 Blend::Crossfade(d) if t.to == current => Blend::Inertialize(d),
                 other => other,
             };
@@ -1652,7 +1687,7 @@ impl GraphInstance {
             }
         } else if ms_alpha(&self.nodes[n]) < 1.0 {
             let NodeState::Machine(ms) = &mut self.nodes[n] else { unreachable!() };
-            ms.alpha = (ms.alpha + cx.dt / ms.duration.max(EPS)).min(1.0);
+            ms.alpha = (ms.alpha + dt / ms.duration.max(EPS)).min(1.0);
         }
         let NodeState::Machine(ms) = &mut self.nodes[n] else { unreachable!() };
         if ms.alpha >= 1.0 {
@@ -1664,6 +1699,7 @@ impl GraphInstance {
         let current = ms.current;
         ms.weights.extend(ms.fading.iter().map(|&(st, w0)| (st, w0 * (1.0 - s))));
         ms.weights.push((current, target));
+        fired.is_some()
     }
 
     // --- Advance ------------------------------------------------------------------------

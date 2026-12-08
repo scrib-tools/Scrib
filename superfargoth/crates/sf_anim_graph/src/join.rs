@@ -9,6 +9,10 @@
 //! between the poses are Wang and Bodenheimer's (2004, 2008; as reported by arXiv 2609.37167 section 2.1: too short a blend
 //! gives "abrupt changes in velocity"). Only where nobody waits for the next animation: both ends stand, and the host says
 //! the character settles ([`UpdateInputs::settles`](crate::UpdateInputs::settles)); a player's body answers the input instead.
+//!
+//! A body that still moves as it is cut short carries on along the curve for as long as the blend lasts: `1.875 d / t` is the
+//! speed from rest. So a join takes at most `d / u` seconds, `u` the fastest a joint moves other than toward its new pose: at
+//! that length the furthest joint goes a tenth of the distance too far, none further than a fifth of it.
 
 use serde::{Deserialize, Serialize};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -91,10 +95,34 @@ impl JoinSpec {
         Self { time, settle: false }
     }
 
+    /// A join of `time` seconds, or as long as the distance needs when `settle`.
+    pub fn new(time: f32, settle: bool) -> Self {
+        Self { time, settle }
+    }
+
     /// Both asked for in one update: the shorter time, and one that must be on time keeps it.
     #[must_use]
     pub fn and(self, other: Self) -> Self {
         Self { time: self.time.min(other.time), settle: self.settle && other.settle }
+    }
+}
+
+/// The kind of join every game has under `name`, for a graph that does not define it: at its tunable's default, and only
+/// [`STAND`] settles.
+#[must_use]
+pub fn default_join(name: &str) -> Option<JoinSpec> {
+    Some(match name {
+        GAIT => JoinSpec::exact(JOIN_GAIT_S.default_value()),
+        STAND => JoinSpec::new(JOIN_STAND_S.default_value(), true),
+        AIR => JoinSpec::exact(JOIN_AIR_S.default_value()),
+        _ => return None,
+    })
+}
+
+/// Seconds, on time.
+impl From<f32> for JoinSpec {
+    fn from(time: f32) -> Self {
+        Self::exact(time)
     }
 }
 
@@ -130,13 +158,15 @@ impl JoinTuning {
         JoinSpec { time: time.unwrap_or(spec.time), ..spec }
     }
 
-    /// The time of a join that settles, asked to take `time`, between poses `distance` meters apart at their furthest joint.
+    /// The time of a join that settles, asked to take `time`, between poses `distance` meters apart at their furthest joint,
+    /// whose fastest joint moves at `away` m/s other than toward its new pose (module docs).
     #[must_use]
-    pub fn settle(&self, time: f32, distance: f32) -> f32 {
+    pub fn settle(&self, time: f32, distance: f32, away: f32) -> f32 {
         if self.speed <= 0.0 {
             return time;
         }
-        (PEAK * distance / self.speed).min(self.max).max(time)
+        let carried = if away > 0.0 { distance / away } else { f32::INFINITY };
+        (PEAK * distance / self.speed).min(self.max).min(carried).max(time)
     }
 }
 
@@ -148,11 +178,13 @@ mod tests {
     fn a_join_settles_at_its_speed_within_its_limits() {
         let t = JoinTuning { speed: 0.5, max: 0.8, ..JoinTuning::default() };
         let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
-        assert!(near(t.settle(0.15, 0.01), 0.15), "near poses keep the time asked for");
-        assert!(near(t.settle(0.15, 0.1), 0.375));
-        assert!(near(t.settle(0.15, 1.0), 0.8));
-        assert!(near(t.settle(1.0, 1.0), 1.0), "never shorter than asked for");
-        assert!(near(JoinTuning { speed: 0.0, ..t }.settle(0.15, 1.0), 0.15), "off");
+        assert!(near(t.settle(0.15, 0.01, 0.0), 0.15), "near poses keep the time asked for");
+        assert!(near(t.settle(0.15, 0.1, 0.0), 0.375));
+        assert!(near(t.settle(0.15, 1.0, 0.0), 0.8));
+        assert!(near(t.settle(1.0, 1.0, 0.0), 1.0), "never shorter than asked for");
+        assert!(near(JoinTuning { speed: 0.0, ..t }.settle(0.15, 1.0, 0.0), 0.15), "off");
+        assert!(near(t.settle(0.15, 0.4, 1.0), 0.4), "a hand that moves away is not carried on for longer than it needs back");
+        assert!(near(t.settle(0.15, 0.4, 10.0), 0.15), "nor held to less than the time asked for");
     }
 
     #[test]

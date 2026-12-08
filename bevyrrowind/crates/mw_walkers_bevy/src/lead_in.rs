@@ -52,6 +52,7 @@ use sf_interaction_bevy::{
     StopUse, UseClock, UseProblem, UseWarning,
 };
 use sf_interaction_bevy::sf_interaction::Frame;
+use sf_interaction_bevy::sf_interaction::data::PoseSettle;
 use sf_interaction_bevy::sf_interaction::object_use::Approach;
 use sf_interaction_bevy::{InteractionIndex, InteractionSettings};
 use sf_physics_bevy::{HeldAttach, Physics, PhysicsStreaming};
@@ -159,6 +160,12 @@ impl LeadIns<'_, '_> {
             self.playable(animator, &u.id)?;
         }
         Some(LeadPlan { use_id: u.id.clone(), on_leave: u.on_leave.clone(), approach: u.approach, out })
+    }
+
+    /// Which joins of the pose clip family `family` settle.
+    #[must_use]
+    pub fn settle(&self, family: &str) -> PoseSettle {
+        self.data.as_deref().map_or_else(PoseSettle::default, |d| d.poses().get(family).settle)
     }
 
     /// `use_id`'s stand spot ([`LeadPlan::approach`]).

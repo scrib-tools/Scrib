@@ -124,9 +124,9 @@
   masks: {},
   joins: {
     "air": (time: 0.2, settle: false),
-    "fidget": (time: 0.3, settle: true),
+    "fidget": (time: 0.3, settle: false),
     "gait": (time: 0.15, settle: false),
-    "stand": (time: 0.15, settle: true),
+    "stand": (time: 0.15, settle: false),
   },
   nodes: {
     "death1": Clip(clip: "Death1", rate: 1.0, looping: Some(false), start: 0.0, sync: None, root_motion: None),

@@ -542,7 +542,7 @@ pub const USE_STAND_BACK_M: Def<f32> = gp(def!(float "interact.use.stand_back_m"
 pub const USE_CLIP_BLEND_S: Def<f32> = gp(def!(float "interact.use.clip_blend_s" = 0.35)
     .range(0.05, 1.0)
     .unit(Unit::Seconds)
-    .help("A use's clip blends in over the body's pose, and out of it, over this"));
+    .help("A use's clip blends in over the body's pose, and out of it, over this; the shortest one where the use's record lets it settle (anim.join.settle_mps)"));
 pub const USE_BODY_REACH_SHARE: Def<f32> = gp(def!(float "interact.use.body_reach_share" = 0.85)
     .range(0.5, 1.0)
     .unit(Unit::Ratio)

@@ -482,17 +482,11 @@ const FIDGET_JOIN: &str = "fidget";
 
 /// The graph's kinds of join (`sf_anim_graph::join`). The shared ones start at their tunables' defaults (`anim.join.*`),
 /// which go over them live.
-fn joins() -> BTreeMap<String, JoinSpec> {
-    use sf_anim_graph::join::{JOIN_AIR_S, JOIN_GAIT_S, JOIN_STAND_S};
-    let settles = |time| JoinSpec { time, settle: true };
-    [
-        (join::GAIT, JoinSpec::exact(JOIN_GAIT_S.default_value())),
-        (join::STAND, settles(JOIN_STAND_S.default_value())),
-        (join::AIR, JoinSpec::exact(JOIN_AIR_S.default_value())),
-        (FIDGET_JOIN, settles(0.3)),
-    ]
-    .map(|(name, spec)| (name.to_owned(), spec))
-    .into()
+fn joins(t: Template) -> BTreeMap<String, JoinSpec> {
+    // The settling speed and its limit are measured on people: a creature's joins keep their times until somebody has.
+    let settles = t != Template::Creature;
+    let shared = [join::GAIT, join::STAND, join::AIR].into_iter().filter_map(|name| Some((name, join::default_join(name)?)));
+    shared.chain([(FIDGET_JOIN, JoinSpec::new(0.3, true))]).map(|(name, spec)| (name.to_owned(), JoinSpec { settle: spec.settle && settles, ..spec })).collect()
 }
 
 fn join_as(name: &str) -> BlendMode {
@@ -1363,7 +1357,7 @@ pub fn asset(t: Template) -> GraphAsset {
 
 /// Builds a template's graph asset for a locomotion preset.
 pub fn asset_for(t: Template, preset: Preset) -> GraphAsset {
-    Builder { t, preset, a: GraphAsset { joins: joins(), ..GraphAsset::default() }, gait: Vec::new(), idle_hub: None }.build()
+    Builder { t, preset, a: GraphAsset { joins: joins(t), ..GraphAsset::default() }, gait: Vec::new(), idle_hub: None }.build()
 }
 
 /// The asset as RON, as shipped in `data/`. Written with `unwrap_variant_newtypes`, which

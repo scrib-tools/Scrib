@@ -692,6 +692,7 @@ pub(crate) fn attach(
         mover.animator = Some(body.body);
         // Race height/weight: the body's scale (foot probes, motion feed).
         mover.body_scale = body_scale;
+        mover.settles = true;
         let mut e = commands.entity(entity);
         // Parked until `processing_range` finds its ground loaded.
         e.try_insert((

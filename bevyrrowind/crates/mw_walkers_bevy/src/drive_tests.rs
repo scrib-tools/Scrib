@@ -123,7 +123,11 @@ pub(super) fn spawn_wanderer(app: &mut App, ws: &WorldspaceId, home: WorldPos, k
     let filter = QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID);
     app.world_mut()
         .spawn((
-            Mover::new(home, 0.0, MoverParams::default(), WorldPos::ORIGIN),
+            {
+                let mut mover = Mover::new(home, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+                mover.settles = true;
+                mover
+            },
             MoveIntent::default(),
             ActorSpace(ws.clone()),
             Walker {

@@ -165,6 +165,9 @@ pub struct Mover {
     /// the body up with something its hands or its seat need (a clip takes longer than the mover, and the hands would reach
     /// from a body still turned away).
     pub turns_at_once: bool,
+    /// Nobody steers this body: between standing animations it takes the time it needs ([`sf_anim_graph::join`], the joins
+    /// that settle). The host says so; `false` at first: every blend on time.
+    pub settles: bool,
     /// Measured horizontal velocity, character space, m/s: the last step's
     /// displacement over its time (after avoidance, collision and step
     /// handling), lightly smoothed. The feed gives the graph this, never the
@@ -219,6 +222,7 @@ impl Mover {
             applied: LocomotionIntent::IDLE,
             body_scale: Vec3::ONE,
             turns_at_once: false,
+            settles: false,
             measured: Vec3::ZERO,
             measured_turn: 0.0,
             gait: FeedGait::default(),
@@ -1146,8 +1150,7 @@ fn feed_animators<G: GroundProbe + Resource>(
         a.drive.clip_yaw += m.turn.clip_yaw();
         a.drive.hold_feet |= m.turn.holds_feet();
         a.drive.release_feet |= m.turn.gave_up();
-        // Nobody steers a mover's body: its joins take the time they need.
-        a.drive.settles = true;
+        a.drive.settles = m.settles;
         let params = &mut a.instance.params;
         if let Some(id) = ids.moving {
             params.set_bool(id, v.moving);

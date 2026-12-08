@@ -250,7 +250,8 @@ change the sketch above:
   2023, in UE 5.3+) is the alternative if large offsets look floaty.
 - **Joins** (`sf_anim_graph::join`, BG-257): how a switch blends is data by its
   kind. A graph's `joins` table names the kinds (`time`, `settle`) and a
-  transition refers to one (`Join("stand")`); a subgraph may use its host's.
+  transition refers to one (`Join("stand")`); the host graph's entry wins over a
+  subgraph's, and the kinds every game has need none (`join::default_join`).
   The kinds every game has (`gait`, `stand`, `air`) also have live tunables
   (`anim.join.*_s`): one off its default goes over every graph's own time.
   A join that *settles* takes `1.875 d / v` seconds, `d` the largest
@@ -262,11 +263,21 @@ change the sketch above:
   and Bodenheimer 2008, as reported by arXiv 2609.37167 (too short a blend gives
   "abrupt changes in velocity", too long smooths detail away); Holden's dead
   blending node also derives its times from the pose difference, within limits.
+  A body cut in mid-move takes less: at most `d / u`, `u` the speed a joint has
+  other than toward its new pose, so it swings on by about 10 % of `d`.
   It is for a body coming to rest: only where the host says nobody steers it
-  (`UpdateInputs::settles`, walkers), never with a gait on either side, and a
+  (`UpdateInputs::settles` from `Mover::settles`, the walkers; off by default),
+  never with a gait on either side, and a
   clip that steps is entered on time (an entry that settled slid a planted foot
   2.8 cm). Several switches in one update: the shortest time, and it settles only
-  if all do. Montages ask with `SlotRequest::settle`.
+  if all do. Montages ask with `SlotRequest::settle_in` and `settle_out`, and
+  `stop_slot` takes a `JoinSpec` (a plain time is exact). Which clips ask is in
+  the record that describes them: `settle` of `sf.interact.use`,
+  `sf.interact.mannerism` and `sf.interact.clip_family` (interaction.md "Using a
+  slot"). Where the host moves the body over the blend (a seat without an enter
+  or exit clip, an urgent exit) the join is exact whatever the record says.
+  A movement machine a full-body montage hid catches up on the update it shows
+  again, without blends of its own: only the montage's join counts.
 - **State machines**: one transition per update, first match in list
   order, `"*"` for any state. `Crossfade(t)` uses smoothstep weights and
   freezes the current weights when interrupted; re-entering the current

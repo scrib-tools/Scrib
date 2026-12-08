@@ -26,6 +26,8 @@ pub const BIND_KIND: &str = "sf.interact.bind";
 pub const VERB_KIND: &str = "sf.interact.verb";
 /// Record kind of a kind's fallback clip family ([`ClipFallbackData`]).
 pub const CLIP_FALLBACK_KIND: &str = "sf.interact.clip_fallback";
+/// Record kind of how a pose family's clips play ([`ClipFamilyData`]).
+pub const CLIP_FAMILY_KIND: &str = "sf.interact.clip_family";
 
 /// Registers this module's kinds, the activities' and the object-use kinds ([`crate::object_use::register_kinds`]); the adapter
 /// calls this from its `ContentAdapter::register_kinds`.
@@ -37,6 +39,7 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<BindData>(BIND_KIND)?;
     db.register_serde::<VerbData>(VERB_KIND)?;
     db.register_serde::<ClipFallbackData>(CLIP_FALLBACK_KIND)?;
+    db.register_serde::<ClipFamilyData>(CLIP_FAMILY_KIND)?;
     crate::activity::register_kinds(db)?;
     crate::mannerism::register_kinds(db)?;
     crate::object_use::register_kinds(db)
@@ -187,6 +190,67 @@ pub struct VerbData {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClipFallbackData {
     pub family: String,
+}
+
+/// Which of a clip's two joins settle (take the time the distance between the poses needs, animation.md "Joins") instead of
+/// the host's fixed blend, which is then the shortest. Nobody should wait for the clip there, and a clip that steps from its
+/// first frames is entered on time: until a join is over no foot is planted. Never while the character walks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipSettle {
+    pub enter: bool,
+    pub leave: bool,
+}
+
+impl Default for ClipSettle {
+    fn default() -> Self {
+        Self { enter: true, leave: true }
+    }
+}
+
+/// Which joins of a pose's chain settle ([`ClipSettle`]): into its enter clip, into its loop, into its exit clip, and back to
+/// standing. A pose taken or left without a clip is always on time: the body is moved there over the blend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[allow(clippy::struct_excessive_bools, reason = "one per join of the chain")]
+pub struct PoseSettle {
+    pub enter: bool,
+    pub hold: bool,
+    pub exit: bool,
+    pub leave: bool,
+}
+
+impl Default for PoseSettle {
+    fn default() -> Self {
+        // The enter and exit clips step, and the body is moved along their clock.
+        // tunables: const (a record field's default: `sf.interact.clip_family` sets it per family)
+        Self { enter: false, hold: true, exit: false, leave: true }
+    }
+}
+
+/// `sf.interact.clip_family`: how the clips of a pose family play; record id = the family (`seat.chair`), or its kind
+/// ([`clip_kind`]: `seat`) for every family of that kind without a record of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipFamilyData {
+    pub settle: PoseSettle,
+}
+
+/// The [`ClipFamilyData`] records.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PoseFamilies(BTreeMap<RecordId, ClipFamilyData>);
+
+impl PoseFamilies {
+    #[must_use]
+    pub fn from_db(db: &RecordDb) -> Self {
+        Self(db.iter::<ClipFamilyData>().map(|(id, d)| (id.clone(), *d)).collect())
+    }
+
+    /// `family`'s own record, else its kind's, else the defaults.
+    #[must_use]
+    pub fn get(&self, family: &str) -> ClipFamilyData {
+        [family, clip_kind(family)].iter().find_map(|id| self.0.get(&RecordId::new(id))).copied().unwrap_or_default()
+    }
 }
 
 /// A clip family's kind: its first segment (`seat.chair` -> `seat`). A data slot's clip family must be of a known

@@ -3,7 +3,7 @@
 use glam::Vec3;
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 
-use crate::data::{Problem, Vocabulary, register_kinds};
+use crate::data::{ClipSettle, PoseFamilies, PoseSettle, Problem, Vocabulary, register_kinds};
 use crate::object_use::{
     Anchor, Bounds, BoundsExpr, GripHand, Hands, KeepSubject, ObjectUseTable, OnInterrupt, PropMotion, Then, Toward,
     UseData, parse_axis,
@@ -172,6 +172,32 @@ fn a_mod_layer_patches_one_grip_field_and_keeps_the_rest() {
     assert_eq!((&b.at, &b.pose, b.palm.rotation), (&a.at, &a.pose, a.palm.rotation));
     // Every other record is untouched.
     assert_eq!(base.get(&RecordId::new("cup.carry")), patched.get(&RecordId::new("cup.carry")));
+}
+
+#[test]
+fn a_mod_patches_which_joins_settle() {
+    let files = |more| {
+        let base = r#"[define(kind: "sf.interact.clip_family", id: "seat", value: (settle: (exit: true))),
+            define(kind: "sf.interact.mannerism", id: "shiver", value: (clip: "life.shiver", channels: [pose]))]"#;
+        db_with(&[("base", RON, RecordFormat::Ron), ("families", base, RecordFormat::Ron), ("my_mod", more, RecordFormat::Ron)])
+    };
+    let cup = |db: &RecordDb| table(db).get(&RecordId::new("cup.drink")).unwrap().settle;
+    let shiver = |db: &RecordDb| crate::mannerism::MannerismTable::from_db(db).0.rows()[0].settle;
+    let db = files("[]");
+    let poses = PoseFamilies::from_db(&db);
+    assert_eq!((cup(&db), shiver(&db)), (ClipSettle::default(), ClipSettle::default()));
+    assert_eq!(poses.get("seat.chair").settle, PoseSettle { exit: true, ..PoseSettle::default() }, "its kind's");
+    assert_eq!(poses.get("bed.lie").settle, PoseSettle::default());
+    let db = files(
+        r#"[patch(kind: "sf.interact.use", id: "cup.drink", set: { "settle.enter": false }),
+        patch(kind: "sf.interact.mannerism", id: "shiver", set: { "settle.leave": false }),
+        patch(kind: "sf.interact.clip_family", id: "seat", set: { "settle.hold": false }),
+        define(kind: "sf.interact.clip_family", id: "seat.throne", value: (settle: (enter: true)))]"#,
+    );
+    let poses = PoseFamilies::from_db(&db);
+    assert_eq!((cup(&db), shiver(&db)), (ClipSettle { enter: false, leave: true }, ClipSettle { enter: true, leave: false }));
+    assert_eq!(poses.get("seat.chair").settle, PoseSettle { hold: false, exit: true, ..PoseSettle::default() });
+    assert_eq!(poses.get("seat.throne").settle, PoseSettle { enter: true, ..PoseSettle::default() }, "its own over its kind's");
 }
 
 #[test]

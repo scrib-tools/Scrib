@@ -79,7 +79,7 @@ pub const TURN_DEG: Def<f32> = guess(def!(float "interact.mannerism.turn_deg" = 
 pub const BLEND_S: Def<f32> = guess(def!(float "interact.mannerism.blend_s" = 0.3)
     .range(0.0, 1.0)
     .unit(Unit::Seconds)
-    .help("Blend into an everyday gesture and out of it, also when something more important cuts it"));
+    .help("Blend into an everyday gesture and out of it, also when something more important cuts it; the shortest one where the gesture's record lets it settle (anim.join.settle_mps)"));
 
 /// The `interact.mannerism.*` tunables.
 pub const MANNERISM_TUNABLES: &[&dyn AnyDef] = &[

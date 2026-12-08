@@ -57,11 +57,13 @@ use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget,
 use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier};
 use sf_anim::{RootPose, WarpPlan, WarpProfile};
 use sf_anim_bevy::Animator;
+use sf_anim_graph::join::JoinSpec;
 use sf_anim_graph::slot::LOOP_FOREVER;
 use sf_anim_graph::{MontageClip, SlotRequest};
 use sf_controller::{LocomotionIntent, PathFollower, PathMode, PathNode};
 use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_coords::WorldPos;
+use sf_interaction_bevy::sf_interaction::data::PoseSettle;
 use sf_interaction_bevy::sf_interaction::npc::{PickOp, PickQuery, pick_slot};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{
@@ -335,6 +337,8 @@ struct Pose {
     warp: Option<(WarpPlan, u16)>,
     /// A seat: its top above the floor and the seated clip's hip joint above the feet on this body, m.
     seat: Option<(f32, f32)>,
+    /// Which of the family's joins settle.
+    settle: PoseSettle,
 }
 
 /// The family prefix of every seat (`seat.chair`, `seat.bench`): the hips are fitted to the seat's top.
@@ -595,16 +599,17 @@ fn pin(mover: &mut Mover, intent: &mut MoveIntent, at: Vec3, yaw: f32) {
     intent.0 = LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE };
 }
 
-fn play(animator: &mut Animator, clip: u16, loops: u32, blend: f32) {
+/// `settle`: whether the joins into the clip and out of it when it has played out take the time their distance needs.
+fn play(animator: &mut Animator, clip: u16, loops: u32, blend: f32, settle: (bool, bool)) {
     let asset = animator.asset.clone();
     let Some(slot) = asset.graph.slot(POSE_SLOT) else { return };
-    let req = SlotRequest { loops, blend_in: blend, blend_out: blend, settle: true, ..SlotRequest::new(MontageClip::Bound(clip)) };
+    let req = SlotRequest { loops, blend_in: blend, blend_out: blend, settle_in: settle.0, settle_out: settle.1, ..SlotRequest::new(MontageClip::Bound(clip)) };
     if let Err(e) = animator.instance.play_slot(&asset.binding(), slot, req) {
         bevy_log::warn_once!("slot use: a pose clip did not start ({e})");
     }
 }
 
-fn stop(animator: &mut Animator, blend: f32) {
+fn stop(animator: &mut Animator, blend: impl Into<JoinSpec>) {
     let asset = animator.asset.clone();
     if let Some(slot) = asset.graph.slot(POSE_SLOT) {
         animator.instance.stop_slot(&asset.binding(), slot, blend);
@@ -915,14 +920,16 @@ pub(crate) fn drive_slot_uses(
                     let Some(entry) = u.entry.filter(|_| !mover.turning()) else { continue };
                     let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side)).unwrap_or_default();
                     let len = clips.enter.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s));
+                    let settle = leads.settle(&def.clips.0);
                     if let Some(a) = anim.as_deref_mut() {
                         match (clips.enter, clips.seated) {
-                            (Some((clip, _)), _) => play(a, clip, 0, slots.pose_blend_s),
-                            (None, Some(clip)) => play(a, clip, LOOP_FOREVER, slots.pose_blend_s),
+                            (Some((clip, _)), _) => play(a, clip, 0, slots.pose_blend_s, (settle.enter, settle.hold)),
+                            // The feet go to the seat over this blend: the pose comes with them.
+                            (None, Some(clip)) => play(a, clip, LOOP_FOREVER, slots.pose_blend_s, (false, settle.hold)),
                             (None, None) => {}
                         }
                     }
-                    let mut pose = Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter, warp: None, seat: None };
+                    let mut pose = Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter, warp: None, seat: None, settle };
                     pose.seat = clips.seated.filter(|_| def.clips.0.starts_with(SEAT_FAMILY)).and_then(|c| Some((def.band, hips_height(anim.as_deref()?, c)? * mover.body_scale.y)));
                     let clip = clips.enter.map(|(c, _)| c);
                     pose.plan(anim.as_deref(), clip, RootPose::new(feet, mover.loco.motion.yaw), RootPose::new(world.translation, yaw_of(world.rotation)));
@@ -946,7 +953,7 @@ pub(crate) fn drive_slot_uses(
                     if pose.clips.enter.is_some()
                         && let (Some(a), Some(clip)) = (anim.as_deref_mut(), pose.clips.seated)
                     {
-                        play(a, clip, LOOP_FOREVER, slots.pose_blend_s);
+                        play(a, clip, LOOP_FOREVER, slots.pose_blend_s, (pose.settle.hold, pose.settle.hold));
                     }
                     u.event = BodyEvent::Entered;
                 }
@@ -958,7 +965,7 @@ pub(crate) fn drive_slot_uses(
                     if let (Some(a), Some(clip)) = (anim.as_deref_mut(), pose.clips.seated)
                         && idle(a)
                     {
-                        play(a, clip, LOOP_FOREVER, slots.pose_blend_s);
+                        play(a, clip, LOOP_FOREVER, slots.pose_blend_s, (pose.settle.hold, pose.settle.hold));
                     }
                 }
             }
@@ -1040,7 +1047,8 @@ pub(crate) fn drive_slot_uses(
                     let clip = if urgent { None } else { pose.clips.exit };
                     if let Some(a) = anim.as_deref_mut() {
                         match clip {
-                            Some((clip, _)) => play(a, clip, 0, slots.pose_blend_s),
+                            Some((clip, _)) => play(a, clip, 0, slots.pose_blend_s, (pose.settle.exit, pose.settle.leave)),
+                            // The feet leave over this blend, or at once: on time.
                             None => stop(a, slots.pose_blend_s),
                         }
                     }
@@ -1061,7 +1069,7 @@ pub(crate) fn drive_slot_uses(
                 pose.sit(anim.as_deref_mut(), slots.seat_hips_m, mover.body_scale.y, 1.0 - k);
                 if k >= 1.0 {
                     if let Some(a) = anim.as_deref_mut() {
-                        stop(a, slots.pose_blend_s);
+                        stop(a, JoinSpec::new(slots.pose_blend_s, pose.settle.leave));
                     }
                     u.pose = None;
                     u.entry = None;
