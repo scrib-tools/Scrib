@@ -776,6 +776,7 @@ fn overlay(
     mut text: Query<(&mut Text, &mut Node), With<OverlayText>>,
     mut last: Local<String>,
     (diagnostics, mut fps): (Option<Res<DiagnosticsStore>>, Local<(f32, String)>),
+    (cameras, mut exposure): (Query<&sf_sky_bevy::ExposureReadout>, Local<String>),
     tunables: Option<Res<sf_tunables_bevy::Tunables>>,
     (kit, mut toast, mut forwarded): (Option<Res<sf_scenekit_bevy::ActiveKit>>, Option<ResMut<sf_scenekit_bevy::KitToast>>, Local<Option<f32>>),
 ) {
@@ -796,7 +797,8 @@ fn overlay(
         }
         return;
     }
-    // Smoothed fps and frame ms, refreshed twice a second so the digits stay readable.
+    // Smoothed fps and frame ms, and the camera's exposure (the console's `exposure`), refreshed twice a second so
+    // the digits stay readable.
     let now = real.elapsed_secs();
     if now - fps.0 >= 0.5 || fps.1.is_empty() {
         let smoothed = |path: &bevy_diagnostic::DiagnosticPath| diagnostics.as_ref().and_then(|d| d.get(path)).and_then(bevy_diagnostic::Diagnostic::smoothed);
@@ -805,6 +807,8 @@ fn overlay(
             _ => "-- fps".to_owned(),
         };
         fps.0 = now;
+        *exposure = cameras.iter().fold(String::new(), |lines, c| lines + "
+" + &c.describe());
     }
     let scene = mw_game_core::scenes::active();
     let recent = state.note.as_ref().filter(|(_, at)| now - at < 4.0).map(|(n, _)| n.as_str());
@@ -868,6 +872,7 @@ fn overlay(
             opt(Switch::Trails),
             opt(Switch::Raise),
         );
+        out.push_str(&exposure);
         if let Some(look) = scene.map(|s| s.look_for.as_str()).filter(|l| !l.is_empty()) {
             let _ = write!(out, "\nlook for: {look}");
         }
@@ -936,6 +941,22 @@ mod tests {
             }
         }
         assert_eq!(scene_line("level-sparring", Some("x")), "scene level-sparring  |  F1 keys  |  x");
+    }
+
+    /// The F1 sheet shows the camera's exposure, the same line as the console's `exposure`; hidden, it doesn't.
+    #[test]
+    fn the_key_sheet_shows_the_exposure() {
+        use sf_sky_bevy::ExposureReadout;
+        let readout = ExposureReadout { metered_ev100: Some(5.5), camera_ev100: 6.25, ..ExposureReadout::default() };
+        for help in [true, false] {
+            let mut app = App::new();
+            app.init_resource::<Time<Real>>().insert_resource(LiveAb { help, ..LiveAb::default() }).add_systems(Update, overlay);
+            let sheet = app.world_mut().spawn((OverlayText, Text::new(""), Node::default())).id();
+            app.world_mut().spawn(readout);
+            app.update();
+            let text = &app.world().get::<Text>(sheet).expect("text").0;
+            assert_eq!(text.lines().any(|l| l == readout.describe()), help, "{text}");
+        }
     }
 
     /// T5d: Shift+F4 no longer switches the graphics preset (it moved to the options menu's

@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-08 (exposure, slice 2d): rain, snow, ash and the background of a room brighten and darken with the scene as the eye adapts, instead of staying constant on screen; the same look as before at the scheduled exposure. The console command `exposure` and the F1 sheet show what the eye does. Tested headless only, not looked at yet.
 - 2026-12-08 (NPC life, seats at tables): an NPC that gets up from a chair at a table stands where its body fits and walks on, instead of staying stuck in the table; a chair with no room behind it stays pulled out and can still be used. Tested headless on the real Balmora table; not seen in the game yet.
 - 2026-12-08 (exposure, slice 2c, first part): the eye adapts in the game, outdoors and indoors (`exposure.mode` auto; `schedule` is the old behaviour), with a cut on entering the game and loading a save; benchmarks and screenshots stay on the schedule. Tested headless only, not run or looked at yet. Slice 2 is not finished (spec "Left in slice 2").
 - 2026-12-08 (exposure, slice 2b, first part): by day, thunderstorms, ash storms, blight and blizzards are darker than an overcast sky, never darker than night (`sky.deck_light` in `base/weather/extra-presets.ron`; 1, 1 is the old look). Eye adaptation is built in the framework but not switched on in the game yet. Not looked at yet.

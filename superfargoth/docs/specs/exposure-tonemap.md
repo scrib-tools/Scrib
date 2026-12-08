@@ -277,9 +277,20 @@ with a changing exposure. An app without `AutoExposurePlugin` runs `auto` as `sc
 - Entering the game and a successful load of a save are cuts.
 - The viewers (character, clip preview, `view.rs`) spawn their own fixed `Exposure` without `SkyCamera` or `CameraPlace`, so nothing drives it.
 
-**Left in slice 2** (files and plan: `.sessions/exposure.md`): the `sf.exposure.place` records registered and read; the `exposure` console command
-and a live readout; colours written without `view.exposure` (rain, snow and ash, and the interior clear colour, do not follow the eye); live reload of the
-storm values; the first real run.
+**2d, what did not follow the eye** (headless tests; not looked at):
+- **Rain, snow, ash** (`sf_precip_bevy`): their colours are as they show at the sky's scheduled EV100. Drawn as the luminance that shows so, times
+  `view.exposure`. The schedule is read after `SkySystems::Apply`: the weather's is a frame old, a bright flash of rain when hours are skipped.
+- **A room's background** (`ExposedBackground`, `sf_sky_bevy/src/background.rs`): the clear colour, scaled in the render world by the exposure the
+  frame is drawn with (the main world's is a frame older, off by all the eye adapted in the frame a reading first arrives after a cut). On the
+  ray-traced path that is the reference, and tonemapping corrects the image. The room's colour is as it shows at the EV100 its light is
+  calibrated for (7). Rooms draw no distance fog, so nothing else has to match it.
+- **Readout:** console `exposure`, and the same line in the F1 sheet.
+- **Still constant on screen:** far light sprites (`light_sprite.wesl`, night only: their additive glow keeps its value while the town under them
+  adapts; not measured, and the fix needs the schedule's EV passed into `sf_lod_bevy`); held torch models and saturated particles, on purpose.
+- **Not a problem:** every gizmo, gizmo text and selection box is a dev tool; the player's markers and texts are UI, drawn after tonemapping.
+
+**Left in slice 2** (files and plan: `.sessions/exposure.md`): the `sf.exposure.place` records registered and read; live reload of the storm
+values; the first real run.
 
 ## Risks
 

@@ -40,6 +40,9 @@ get shadow maps (see [shadows](shadows.md)). Night readability comes from an amb
   sun's schedule outdoors, `exposure.indoor.*` indoors, or `exposure.fixed_ev100` with `exposure.mode` fixed. In `auto`, the default, the eye
   adapts around that value; benchmark and `--screenshot` runs use `schedule` unless their own `--set` says otherwise
   (`mw_exterior_bevy/src/exposure.rs`). `mw_doors_bevy` only states the place (`camera_place`). Viewers keep a fixed `Exposure` of their own.
+  A colour meant for one exposure is drawn as luminance times `view.exposure`: rain, snow and ash (`sf_precip_bevy` `nits`, at the schedule's
+  EV100); a room's clear colour is `ExposedBackground` (`sf_sky_bevy/src/background.rs`), never `Camera::clear_color`. Far light sprites
+  don't follow yet. Live values: console `exposure`, and the F1 sheet.
 - **Storm decks.** A weather's `sky.deck_light` (sun low, sun from 45 deg) takes more of the sun than its cover does, so storms are darker
   than Overcast by day (`bevyrrowind/base/weather/extra-presets.ron`, `Weather::sun_light_factor`). Not the moon.
 - **Sky-side lights.** Sun, moon, lightning flash (`sf_weather_bevy/src/fx.rs`) and the cloud-shadow light are

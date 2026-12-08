@@ -29,6 +29,7 @@
 //! - `cast <spell>`: the player casts a spell or power through the host cast path
 //!   (`mw_rpg_bevy::cast::console_cast`; learns it first if unknown), touch entries on the
 //!   click-selected actor.
+//! - `exposure`: what the camera's exposure is made of now (`sf_sky_bevy::ExposureReadout`; the F1 sheet shows the same line).
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -133,6 +134,23 @@ fn register_cheats(app: &mut App) {
             let selected = inv.ctx.get_resource::<ConsoleSelection>().and_then(|s| s.0);
             let text = mw_rpg_bevy::cast::console_cast(inv.ctx, &spell, selected)?;
             inv.log.info(&text);
+            Ok(())
+        },
+    );
+    // exposure-tonemap.md: the numbers `exposure.expected.*` and `exposure.adapt.*` are corrected from.
+    app.add_console_command(
+        CommandSpec::new("exposure").help(
+            "The camera's exposure now: the mode, what the meter reads, what the place expects and how far off it is,              the reference and the EV100 on screen (settings: exposure.*)",
+        ),
+        |inv| {
+            let mut cameras = inv.ctx.query::<&sf_sky_bevy::ExposureReadout>();
+            let lines: Vec<String> = cameras.iter(inv.ctx).map(sf_sky_bevy::ExposureReadout::describe).collect();
+            if lines.is_empty() {
+                return Err("no camera in the world yet".into());
+            }
+            for line in lines {
+                inv.log.info(&line);
+            }
             Ok(())
         },
     );
@@ -789,6 +807,22 @@ pub(crate) mod tests {
         assert!(app.world().get::<NoClip>(e).is_none());
         assert_eq!(app.world().get::<ActionBody>(e).unwrap().loco.mode, sf_controller::MoverMode::Ground);
         assert!(app.world().resource::<DevConsole>().complete("toggleco").candidates.contains(&"togglecollision".to_owned()));
+    }
+
+    #[test]
+    fn exposure_prints_the_cameras_readout() {
+        use sf_sky_bevy::ExposureReadout;
+        let mut app = app();
+        run(&mut app, "exposure");
+        assert!(log(&app).iter().any(|l| l.contains("no camera in the world yet")), "{:?}", log(&app));
+        let mut readout = ExposureReadout { camera_ev100: 6.25, ..ExposureReadout::default() };
+        let camera = app.world_mut().spawn(readout).id();
+        run(&mut app, "exposure");
+        assert!(log(&app).contains(&readout.describe()) && readout.describe().contains("6.25"), "{:?}", log(&app));
+        readout.metered_ev100 = Some(5.5);
+        app.world_mut().entity_mut(camera).insert(readout);
+        run(&mut app, "exposure");
+        assert!(log(&app).contains(&readout.describe()) && readout.describe().contains("metered EV100 5.50"), "{:?}", log(&app));
     }
 
     #[test]
