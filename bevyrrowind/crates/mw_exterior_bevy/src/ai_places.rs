@@ -75,3 +75,7 @@ pub fn add(app: &mut App, db: &RecordDb) {
         .insert_resource(named)
         .add_systems(FixedUpdate, reload_places.run_if(on_message::<RecordsChanged>));
 }
+
+#[cfg(test)]
+#[path = "ai_places_tests.rs"]
+mod tests;

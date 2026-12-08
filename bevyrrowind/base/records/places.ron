@@ -9,7 +9,8 @@
 // `sf.ai.place`: the offers of a kind of place, by name: the activity (`activities.ron`), `for` which occasions, and optionally
 // `when` (`self.class`, `self.faction`, `self.rank`, `world.hour`), `weight`, `at_once` (NPCs per place), `hours`, `stay_min` (game
 // minutes, a range), `group`. An offer nobody can play or the place has no furniture or thing for is not picked. `about` keeps
-// the NPC at what it did before places offered anything: near its post, with its gestures.
+// the NPC at what it did before places offered anything: near its post, with its gestures. An activity several places in range
+// offer counts once, with its highest weight.
 // Weights and stays are Guess, tune by play (30 game minutes are 1 minute at the default clock).
 [
   define(kind: "mw.ai.place_rule", id: "mw.tavern", value: (place: "tavern", order: 10, at: Interior(who: Some(Class("Publican"))))),
@@ -26,7 +27,10 @@
   define(kind: "sf.ai.offer_group", id: "stand_in_work", value: (on: true)),
 
   define(kind: "sf.ai.place", id: "tavern", value: (offers: {
-    "about": (activity: "life.about", for: ["work", "evening"], weight: 3.0, stay_min: (15.0, 45.0)),
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 2.0, stay_min: (15.0, 45.0)),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 2.0, stay_min: (10.0, 30.0)),
+    "warm": (activity: "rest.warm_hands", for: ["work", "evening"], weight: 2.0, at_once: 3, stay_min: (10.0, 25.0)),
+    "tipsy": (activity: "rest.tipsy", for: ["evening"], when: ["not self.class is publican"], at_once: 2, hours: [("19:00", "03:00")], stay_min: (10.0, 20.0)),
     "bar": (activity: "rest.counter", for: ["work", "evening"], weight: 3.0, stay_min: (20.0, 60.0)),
     "sit": (activity: "rest.sit", for: ["evening"], weight: 2.0, stay_min: (30.0, 90.0)),
     "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 4.0),
@@ -34,7 +38,10 @@
     "sweep": (activity: "work.sweep", for: ["work"], at_once: 1, stay_min: (10.0, 25.0), group: Some("stand_in_work")),
   })),
   define(kind: "sf.ai.place", id: "shop", value: (offers: {
-    "about": (activity: "life.about", for: ["work", "evening"], weight: 4.0, stay_min: (20.0, 60.0)),
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 2.0, stay_min: (20.0, 60.0)),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 2.0, stay_min: (10.0, 30.0)),
+    "warm": (activity: "rest.warm_hands", for: ["work", "evening"], weight: 1.5, at_once: 2, stay_min: (10.0, 20.0)),
+    "inspect": (activity: "rest.kneel_inspect", for: ["work"], weight: 0.5, at_once: 1, stay_min: (4.0, 8.0)),
     "counter": (activity: "rest.counter", for: ["work"], weight: 3.0, stay_min: (20.0, 60.0)),
     "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 1.0, stay_min: (15.0, 40.0)),
     "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 2.0),
@@ -43,14 +50,20 @@
     "sweep": (activity: "work.sweep", for: ["work"], weight: 1.0, at_once: 1, stay_min: (10.0, 25.0), group: Some("stand_in_work")),
   })),
   define(kind: "sf.ai.place", id: "smithy", value: (offers: {
-    "about": (activity: "life.about", for: ["work", "evening"], weight: 3.0, stay_min: (20.0, 60.0)),
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 2.0, stay_min: (20.0, 60.0)),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 1.5, stay_min: (10.0, 25.0)),
+    "warm": (activity: "rest.warm_hands", for: ["work", "evening"], weight: 1.5, at_once: 2, stay_min: (10.0, 20.0)),
+    "inspect": (activity: "rest.kneel_inspect", for: ["work"], weight: 0.5, at_once: 1, stay_min: (4.0, 8.0)),
     "counter": (activity: "rest.counter", for: ["work"], weight: 2.0, stay_min: (15.0, 40.0)),
     "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 1.0, stay_min: (10.0, 30.0)),
     "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 2.0),
     "hammer": (activity: "work.hammer", for: ["work"], when: ["self.class is smith"], weight: 4.0, at_once: 1, stay_min: (20.0, 45.0), group: Some("stand_in_work")),
   })),
   define(kind: "sf.ai.place", id: "home", value: (offers: {
-    "about": (activity: "life.about", for: ["work", "evening"], weight: 2.0, stay_min: (10.0, 30.0)),
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 1.5, stay_min: (10.0, 30.0)),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 1.0, stay_min: (8.0, 20.0)),
+    "warm": (activity: "rest.warm_hands", for: ["work", "evening"], weight: 2.0, at_once: 2, stay_min: (10.0, 25.0)),
+    "inspect": (activity: "rest.kneel_inspect", for: ["work"], weight: 0.5, at_once: 1, stay_min: (4.0, 8.0)),
     "sit": (activity: "rest.sit", for: ["evening"], weight: 3.0, stay_min: (20.0, 60.0)),
     "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 3.0),
     "drink_standing": (activity: "tavern.drink_standing", for: ["evening"], weight: 1.0),
@@ -58,7 +71,12 @@
     "sweep": (activity: "work.sweep", for: ["work"], weight: 1.0, at_once: 1, stay_min: (10.0, 25.0), group: Some("stand_in_work")),
   })),
   define(kind: "sf.ai.place", id: "street", value: (offers: {
-    "about": (activity: "life.about", for: ["work", "evening"], weight: 6.0, stay_min: (20.0, 60.0)),
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 3.0, stay_min: (15.0, 40.0)),
+    "watch": (activity: "rest.watch", for: ["work", "evening"], weight: 3.0, stay_min: (10.0, 30.0)),
+    "air": (activity: "rest.take_the_air", for: ["work", "evening"], weight: 2.0, hours: [("06:00", "21:00")], stay_min: (8.0, 20.0)),
+    "warm": (activity: "rest.warm_hands", for: ["work", "evening"], weight: 2.0, at_once: 3, stay_min: (10.0, 25.0)),
+    "inspect": (activity: "rest.kneel_inspect", for: ["work"], at_once: 1, stay_min: (4.0, 8.0)),
+    "tipsy": (activity: "rest.tipsy", for: ["evening"], at_once: 1, hours: [("19:00", "03:00")], stay_min: (8.0, 15.0)),
     "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 2.0, stay_min: (15.0, 45.0)),
     "lean": (activity: "rest.lean", for: ["work", "evening"], weight: 2.0, stay_min: (10.0, 30.0)),
     "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 2.0),

@@ -43,6 +43,45 @@
   // Against what there is: a wall (a level places these spots; Morrowind's records have none), a counter, a table's edge.
   define(kind: "sf.interact.activity", id: "rest.lean", value: (bases: ["lean", "counter"], roles: { "at": slot(all: ["lean"]) }, moves: [(rest: (10.0, 30.0))])),
 
+  // On one's feet, with the clips of the everyday gestures (`life.*`). `play`: a clip once over the standing body, its `channels` as
+  // in `mannerisms.ron` (left out: the gaze too); among several never the same twice in a row. `spot`: before a `landmark` (an object
+  // by its row in `mannerisms.ron`; several people share it), or `away_m`, somewhere that far off. `length_s`: how long a body
+  // without the clip stands for it (Guess).
+  define(kind: "sf.interact.activity", id: "rest.warm_hands", value: (
+    bases: ["stand"], spot: (before: "fire", off_m: 1.2),
+    roles: { "fire": landmark(is: "fire", within_m: 15.0) },
+    moves: [(play: "life.warm_hands", weight: 3.0, length_s: 5.0), (rest: (2.0, 6.0))],
+  )),
+  // Standing and watching who comes by.
+  define(kind: "sf.interact.activity", id: "rest.watch", value: (
+    bases: ["stand"], spot: (away_m: (2.0, 8.0)),
+    moves: [
+      (play: "life.look_around", weight: 3.0, length_s: 5.0),
+      (play: "life.cross_arms", channels: [pose, hand_l, hand_r], weight: 2.0, length_s: 5.0),
+      (play: "life.hands_hips", weight: 1.5, length_s: 5.0),
+      (rest: (4.0, 12.0), weight: 4.0),
+    ],
+  )),
+  define(kind: "sf.interact.activity", id: "rest.take_the_air", value: (
+    bases: ["stand"], spot: (away_m: (2.0, 8.0)),
+    moves: [
+      (play: "life.look_sky", weight: 3.0, length_s: 5.0),
+      (play: "life.stretch", length_s: 5.0),
+      (play: "life.look_around", length_s: 5.0),
+      (rest: (4.0, 12.0), weight: 3.0),
+    ],
+  )),
+  // One drink too many.
+  define(kind: "sf.interact.activity", id: "rest.tipsy", value: (
+    bases: ["stand"], spot: (away_m: (1.0, 4.0)),
+    moves: [(play: "life.drunk_sway", weight: 4.0, length_s: 5.0), (rest: (1.0, 4.0))],
+  )),
+  // Something on the ground is worth a look: a few of them, then on.
+  define(kind: "sf.interact.activity", id: "rest.kneel_inspect", value: (
+    bases: ["stand"], spot: (away_m: (2.0, 6.0)),
+    moves: [(play: "life.kneel_inspect", weight: 2.0, length_s: 5.0), (play: "life.look_around", length_s: 5.0), (rest: (3.0, 8.0))],
+  )),
+
   // On stand-ins (no clip of the use yet): offered in the group `stand_in_work` (`places.ron`), which takes them all out.
   define(kind: "sf.interact.activity", id: "rest.read", value: (
     bases: ["seat"],

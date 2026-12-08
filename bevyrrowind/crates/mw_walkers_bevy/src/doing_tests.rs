@@ -337,3 +337,42 @@ fn the_shipped_stand_in_work_runs_and_ends_clean() {
         assert_eq!(left(&app, npc, NPC), [""; 0], "{id}");
     }
 }
+
+/// The shipped activities on one's feet, on the baked body and through a window: it has every clip they name, plays them with
+/// no stand-in at all, one after another, and leaves clean. Printed: which it played in 40 s.
+#[test]
+fn the_shipped_standing_activities_play_their_clips() {
+    use sf_interaction_bevy::sf_interaction::life::Do;
+    let Some(asset) = humanoid() else { return };
+    for id in ["rest.warm_hands", "rest.watch", "rest.take_the_air", "rest.tipsy", "rest.kneel_inspect"] {
+        let (mut app, _) = room(&mw_base::GAME.text("records/mannerisms.ron"));
+        app.add_plugins(SfAnimPlugin);
+        set_stand_ins(&mut app, false);
+        let npc = spawn_npc(&mut app, NPC, Vec3::new(0.0, 0.0, 3.0), asset.clone());
+        super::super::mannerism_tests::light(&mut app, "light_pitfire00", 900, Vec3::new(-2.0, 0.0, 3.0));
+        let uses = app.world().resource::<ObjectUseData>();
+        let record = uses.life().activities[&RecordId::new(id)].clone();
+        let row = crate::doing::plays(uses.table(), uses.life(), &record, false, &Animator::new(asset.clone()));
+        assert!(row.playable && row.missing.is_empty(), "{id}: {:?} (a bake without them?)", row.missing);
+        let named: BTreeSet<String> = record.entries.iter().filter_map(|e| if let Do::Play(m) = &e.what { Some(m.id.as_str().to_owned()) } else { None }).collect();
+        toil(&mut app, 3.0, &format!(r#""x": (activity: "{id}", for: ["toil"])"#));
+        set_clock(&mut app, at(9, 0));
+        let mut played = Vec::new();
+        until(&mut app, 40, |app| {
+            let now = activity(app, npc).and_then(|a| a.clip().map(|(c, _)| c.to_owned()));
+            if played.last() != Some(&now) {
+                played.push(now);
+            }
+            false
+        });
+        let played: Vec<String> = played.into_iter().flatten().collect();
+        println!("{id}: {played:?}");
+        assert!(played.len() >= 2 && played.iter().all(|c| named.contains(&c.to_ascii_lowercase())), "{id}: {played:?} of {named:?}, {:?}", results(&app));
+        assert!(results(&app).is_empty(), "{id}: {:?}", results(&app));
+        set_clock(&mut app, at(20, 0));
+        assert!(until(&mut app, 10, |app| !results(app).is_empty()), "{id}: {:?}", doing(&app, npc));
+        assert_eq!(results(&app), [Ok(Outcome::Ended)], "{id}");
+        app.update();
+        assert_eq!(left(&app, npc, NPC), [""; 0], "{id}");
+    }
+}
