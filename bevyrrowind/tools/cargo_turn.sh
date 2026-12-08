@@ -138,40 +138,75 @@ sub=""
 for a in "$@"; do case "$a" in -*|+*) ;; *) sub="$a"; break ;; esac; done
 for a in "$@"; do case "$a" in --) break ;; -q|--quiet) quiet=1 ;; esac; done
 
-# Wide test gate (owner 2026-12-08, CONTRIBUTING "Look first, then one review, then one wide test run"): while working,
-# a test command names at most SCRIB_TEST_MAX_CRATES crates (default 3); dependents and the workspace run on CI. A real
-# exception gives its reason, SCRIB_WIDE_TEST="<why>", which is logged in `.sessions/wide-tests.log`.
+# Wide test gate (owner 2026-12-08, 2026-12-09; CONTRIBUTING "Look first, then one review, then one wide test run").
+# A whole-crate test run is one that names no test. While working:
+#   1. a test command names at most SCRIB_TEST_MAX_CRATES crates (default 3);
+#   2. the crates in SCRIB_SLOW_TEST_CRATES (minutes to run) always name a test;
+#   3. whole-crate runs of one session cover at most SCRIB_TEST_MAX_CRATES different crates per hour, so a wide run split
+#      into several commands is still a wide run (`.sessions/test-window.tsv`; needs CLAUDE_CODE_SESSION_ID or SCRIB_SESSION).
+# Dependents and the workspace run on CI. A real exception gives its reason, SCRIB_WIDE_TEST="<why>", logged in
+# `.sessions/wide-tests.log`. `--no-run` only compiles: rules 2 and 3 skip it. Tested by `tools/work_gate_test.mjs`.
 if [ "$sub" = test ]; then
-    crates=" "; wide=0; next=0
+    crates=" "; wide=""; next=""; named=0; norun=0; seen_sub=0; after=0
     for a in "$@"; do
-        if [ $next = 1 ]; then p="$a"; next=0
+        if [ "$next" = skip ]; then next=""; continue; fi
+        if [ "$next" = crate ]; then p="$a"; next=""
+        elif [ $after = 1 ]; then
+            case "$a" in
+                --test-threads|--skip|--format|--color|--logfile|-Z) next=skip ;;
+                -*) ;;
+                *) named=1 ;;
+            esac
+            continue
         else
             case "$a" in
-                --) break ;;
-                -p|--package) next=1; continue ;;
+                --) after=1; continue ;;
+                -p|--package) next=crate; continue ;;
                 --package=*) p="${a#--package=}" ;;
                 -p?*) p="${a#-p}"; p="${p#=}" ;;
-                --workspace|--all) wide=1; continue ;;
-                *) continue ;;
+                --workspace|--all) wide="it names the whole workspace"; continue ;;
+                --no-run) norun=1; continue ;;
+                --test|--bin|--example|--bench|--features|-F|-j|--jobs|--profile|--target|--target-dir|--manifest-path|--color|--message-format|--exclude|--config|-Z) next=skip; continue ;;
+                -*|+*) continue ;;
+                *) if [ $seen_sub = 0 ]; then seen_sub=1; else named=1; fi; continue ;;
             esac
         fi
-        case "$p" in *[*?[]*) wide=1 ;; esac
+        case "$p" in *[*?[]*) wide="it names crates by pattern" ;; esac
         case "$crates" in *" $p "*) ;; *) crates="$crates$p " ;; esac
     done
     n=$(set -f; set -- $crates; echo $#); max="${SCRIB_TEST_MAX_CRATES:-3}"
-    # No crate named means every crate, except inside a crate's own folder.
-    [ "$n" = 0 ] && ! grep -qs '^\[package\]' Cargo.toml && wide=1
-    [ "$n" -gt "$max" ] && wide=1
-    if [ $wide = 1 ]; then
+    # No crate named means every crate, except inside a crate's own folder: there it is that crate.
+    if [ "$n" = 0 ]; then
+        if grep -qs '^\[package\]' Cargo.toml; then crates=" $(basename "$PWD") "; else wide="${wide:-it names no crate, so it runs all of them}"; fi
+    fi
+    [ "$n" -gt "$max" ] && wide="it names $n crates, at most $max"
+    who="${CLAUDE_CODE_SESSION_ID:-$SCRIB_SESSION}"; window="$root/.sessions/test-window.tsv"; whole=0
+    if [ $named = 0 ] && [ $norun = 0 ]; then
+        whole=1
+        for p in ${SCRIB_SLOW_TEST_CRATES-mw_exterior_bevy mw_walkers_bevy}; do
+            case "$crates" in *" $p "*) wide="${wide:-all of $p takes minutes: name the tests you need (cargo test -p $p <name>)}" ;; esac
+        done
+        if [ -z "$wide" ] && [ -n "$who" ]; then
+            hour=$(awk -F'\t' -v who="$who" -v since="$(( $(date +%s) - 3600 ))" '$1 >= since && $2 == who { print $3 }' "$window" 2>/dev/null)
+            union=$(set -f; printf '%s\n' $crates $hour | sort -u | grep -c .)
+            added=$(set -f; for p in $crates; do printf '%s\n' "$hour" | grep -qxF -- "$p" || echo "$p"; done)
+            [ -n "$added" ] && [ "$union" -gt "$max" ] && wide="this session's whole-crate runs would cover $union crates within an hour, at most $max (so far: $(echo $(printf '%s\n' "$hour" | sort -u)))"
+        fi
+    fi
+    if [ -n "$wide" ]; then
         if [ "${#SCRIB_WIDE_TEST}" -lt 15 ]; then
-            echo "cargo_turn: refused, a test run while working names at most $max crates: only the ones you changed." >&2
-            echo "  Their dependents and the workspace run on CI: push, or bash bevyrrowind/tools/ci_push.sh <name> <your paths>." >&2
+            echo "cargo_turn: test run refused: $wide." >&2
+            echo "  While working, run the tests of what you changed, by name. Dependents and whole suites run on CI after the push" >&2
+            echo "  (or: bash bevyrrowind/tools/ci_push.sh <name> <your paths>). Do not split the run to fit: the gate counts an hour." >&2
             echo "  Real exception (CI is down, saves): SCRIB_WIDE_TEST=\"<reason>\" before the command; it is logged for the owner." >&2
             exit 2
         fi
-        printf '%s	%s	%s
-' "$queued_at" "$SCRIB_WIDE_TEST" "$all_args" >> "$root/.sessions/wide-tests.log"
+        printf '%s\t%s\t%s\n' "$queued_at" "$SCRIB_WIDE_TEST" "$all_args" >> "$root/.sessions/wide-tests.log"
+    elif [ $whole = 1 ] && [ -n "$who" ]; then
+        for p in $crates; do printf '%s\t%s\t%s\n' "$(date +%s)" "$who" "$p"; done >> "$window"
     fi
+    # Gate test only (work_gate_test.mjs): stop before the queue.
+    [ -n "$SCRIB_GATE_DRY_RUN" ] && { echo "gate: ok"; exit 0; }
 fi
 
 # Check lane (idle-1 L2, 2026-11-26): `clippy` and `check` build check-mode units (rmeta only), which share nothing
