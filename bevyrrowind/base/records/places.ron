@@ -16,7 +16,11 @@
   define(kind: "mw.ai.place_rule", id: "mw.smithy", value: (place: "smithy", order: 20, at: Interior(who: Some(Class("Smith"))))),
   define(kind: "mw.ai.place_rule", id: "mw.shop", value: (place: "shop", order: 30, at: Interior(who: Some(Serves), town: true))),
   define(kind: "mw.ai.place_rule", id: "mw.home", value: (place: "home", order: 40, at: Interior(holds: ["bed"], town: true))),
+  // Any other room in a town (guild halls, cellars, offices): what people do at home fits there too.
+  define(kind: "mw.ai.place_rule", id: "mw.indoors", value: (place: "home", order: 45, at: Interior(town: true))),
   define(kind: "mw.ai.place_rule", id: "mw.street", value: (place: "street", order: 50, at: Around(who: Wanderer, reach_m: 25.0))),
+  // Traders who stand outdoors.
+  define(kind: "mw.ai.place_rule", id: "mw.stall", value: (place: "street", order: 60, at: Around(who: Serves, reach_m: 25.0))),
 
   // Work without a clip yet (sweep, hammer, read): stand-ins play it. One edit takes all of it out: `on: false`.
   define(kind: "sf.ai.offer_group", id: "stand_in_work", value: (on: true)),

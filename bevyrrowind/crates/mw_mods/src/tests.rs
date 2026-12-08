@@ -265,11 +265,19 @@ fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
     use sf_ai::{PlaceRef, ScheduleDef, WindowAct};
 
     let db = base_record_db();
-    assert_eq!((db.len::<ScheduleDef>(), db.len::<ScheduleRule>()), (3, 3));
+    assert_eq!((db.len::<ScheduleDef>(), db.len::<ScheduleRule>()), (5, 5));
     let rules: Vec<_> =
         ordered_rules(&db).into_iter().map(|(id, r)| (id.to_string(), r.who.clone(), r.schedule.to_string())).collect();
     let rule = |id: &str, who: Who| (id.to_owned(), who, id.to_owned());
-    assert_eq!(rules, [rule("mw.tavern", Who::Class("Publican".into())), rule("mw.shop", Who::Serves), rule("mw.commoner", Who::Wanderer)]);
+    // Those that need a bed come before those for who owns none.
+    let want = [
+        rule("mw.tavern", Who::Class("Publican".into())),
+        rule("mw.shop", Who::Serves),
+        rule("mw.commoner", Who::Wanderer),
+        rule("mw.shop_no_bed", Who::Serves),
+        rule("mw.commoner_no_bed", Who::Wanderer),
+    ];
+    assert_eq!(rules, want);
 
     let cal = sf_calendar::CalendarView::new(&sf_calendar::main_calendar(&db)).unwrap();
     let place = |name: &str| sf_world::Location::new(sf_world::WorldspaceId::new(name), Default::default());
@@ -285,22 +293,27 @@ fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
     let day_start = (cal.start_instant().0 / day_ms + 10) * day_ms;
     for (id, def) in db.iter::<ScheduleDef>() {
         let r = sf_ai::schedule::resolve(id.clone(), def, &cal, anchors).unwrap().unwrap_or_else(|| panic!("{id} resolves"));
-        // The waking windows (place and occasion), each an activity of its place, then the bed.
+        // The waking windows (place and occasion), each an activity of its place, then the night.
         let want: &[(&str, &str)] = match id.as_str() {
             "mw.shop" => &[("t.post", "work"), ("t.bed", "evening")],
             "mw.tavern" => &[("t.post", "work")],
-            "mw.commoner" => &[("t.post", "work"), ("t.post", "evening")],
+            "mw.commoner" | "mw.commoner_no_bed" | "mw.shop_no_bed" => &[("t.post", "work"), ("t.post", "evening")],
             other => panic!("{other}"),
         };
-        let (bed, awake) = r.windows.split_last().unwrap();
+        let (night, awake) = r.windows.split_last().unwrap();
         let got: Vec<_> = awake.iter().map(|w| (w.place.worldspace.0.to_string(), w.occasion.clone().unwrap_or_default())).collect();
         assert_eq!(got, want.iter().map(|(p, o)| ((*p).to_owned(), (*o).to_owned())).collect::<Vec<_>>(), "{id}");
         assert!(awake.iter().all(|w| matches!(w.act, WindowAct::Do { .. })), "{id}");
         assert!(r.windows.windows(2).all(|w| w[0].to == w[1].from), "{id}: each window ends where the next starts");
         let post = &r.windows[0];
-        assert_eq!(bed.place.worldspace.0.to_string(), "t.bed", "{id}");
-        assert_eq!(bed.act, WindowAct::Use { radius_m: 3.0, tags: vec!["bed.lie".into()] }, "{id}");
-        assert_eq!(bed.to, post.from, "{id}: the bed window ends where the post window starts");
+        let (place, act) = match id.as_str() {
+            "mw.shop_no_bed" => ("t.post", WindowAct::Stay { radius_m: 16.0 }),
+            "mw.commoner_no_bed" => ("t.post", WindowAct::Stay { radius_m: 32.0 }),
+            _ => ("t.bed", WindowAct::Use { radius_m: 3.0, tags: vec!["bed.lie".into()] }),
+        };
+        assert_eq!(night.place.worldspace.0.to_string(), place, "{id}");
+        assert_eq!(night.act, act, "{id}");
+        assert_eq!(night.to, post.from, "{id}: the night window ends where the post window starts");
         let mut at = cal.start_instant();
         for m in 0..1440 {
             at.0 = day_start + m * minute;

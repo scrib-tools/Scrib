@@ -33,10 +33,28 @@
       (from: "21:00", to: "07:00", place: Anchor("bed"), act: Use(radius_m: 3.0, tags: ["bed.lie"])),
     ],
   )),
+  // Who owns no bed in their town (most people) has the same day and spends the night near the post, as vanilla does.
+  define(kind: "sf.ai.schedule", id: "mw.shop_no_bed", value: (
+    windows: [
+      (from: "08:00", to: "20:00", place: Anchor("post"), occasion: "work", act: Do(radius_m: 16.0)),
+      (from: "20:00", to: "22:00", place: Anchor("post"), occasion: "evening", act: Do(radius_m: 16.0)),
+      (from: "22:00", to: "08:00", place: Anchor("post"), act: Stay(radius_m: 16.0)),
+    ],
+  )),
+  define(kind: "sf.ai.schedule", id: "mw.commoner_no_bed", value: (
+    windows: [
+      (from: "07:00", to: "18:00", place: Anchor("post"), occasion: "work", act: Do(radius_m: 32.0)),
+      (from: "18:00", to: "21:00", place: Anchor("post"), occasion: "evening", act: Do(radius_m: 32.0)),
+      (from: "21:00", to: "07:00", place: Anchor("post"), act: Stay(radius_m: 32.0)),
+    ],
+  )),
   // Publicans serve too: their rule comes before the shop's.
   define(kind: "mw.ai.schedule_rule", id: "mw.tavern", value: (schedule: "mw.tavern", who: Class("Publican"), order: 10)),
   // MA8f (Modern, owner 2026-12-01): a shop locks its entrances while its keepers are away (`night_lock` = the
   // lock level; Guess, the level vanilla gives Balmora's house doors, 30). Taverns have none: inns stay open.
   define(kind: "mw.ai.schedule_rule", id: "mw.shop", value: (schedule: "mw.shop", who: Serves, order: 20, night_lock: Some(30))),
   define(kind: "mw.ai.schedule_rule", id: "mw.commoner", value: (schedule: "mw.commoner", who: Wanderer, order: 30)),
+  // After the rules above, which need a bed (no night lock: the keeper never leaves).
+  define(kind: "mw.ai.schedule_rule", id: "mw.shop_no_bed", value: (schedule: "mw.shop_no_bed", who: Serves, order: 40)),
+  define(kind: "mw.ai.schedule_rule", id: "mw.commoner_no_bed", value: (schedule: "mw.commoner_no_bed", who: Wanderer, order: 50)),
 ]
