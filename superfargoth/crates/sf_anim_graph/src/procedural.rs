@@ -238,6 +238,9 @@ pub(crate) struct ProceduralCx<'a> {
     /// the unplant limit while the legs morph into the new state, except those
     /// [`FootGuards::hold`](crate::asset::FootGuards::hold) keeps.
     pub switched: bool,
+    /// No lock outlives a switch now, and those that did let go: the host gave its turn clip up, a gait plays, or a montage
+    /// that does not keep the feet ([`SlotRequest::keep_feet`](crate::SlotRequest::keep_feet)).
+    pub lets_go: bool,
     /// Per graph leg the effector in the state just switched to, before the
     /// blend (empty: no switch this update).
     pub landing: &'a [(Vec3, Quat)],
@@ -702,6 +705,7 @@ fn foot_placement(
     model: &mut ModelPose,
 ) {
     let Op::FootPlacement { legs, girdles, max_foot_angle, release, pelvis_halflife, body, roll, guards, gate } = op else { return };
+    let guards = &guards.tuned(&cx.inputs.foot);
     let (g, s, dt) = (cx.graph, cx.skeleton, cx.dt);
     if legs.is_empty() {
         return;
@@ -854,6 +858,7 @@ fn foot_placement(
         let stands = Quat::from_rotation_y(st.heading(model.rotation(foot))) * model.rotation(foot);
         let mut landing = 0.0;
         let held = cx.switched
+            && !cx.lets_go
             && (cx.inputs.hold_feet || st.steady)
             && contact > 0.5
             && st.toe_lock.is_none()
@@ -864,8 +869,7 @@ fn foot_placement(
         if held {
             (st.steady, st.landing, st.turned, st.clip_turned, st.plant_rotation) = (true, landing, 0.0, 0.0, stands);
         }
-        if cx.switched
-            && !held
+        if ((cx.switched && !held) || (cx.lets_go && st.steady))
             && let Some(l) = st.lock
         {
             (st.yaw, st.yaw_velocity) = (st.heading(model.rotation(foot)), 0.0);
@@ -942,7 +946,7 @@ fn foot_placement(
             (st.lock, st.offset, st.offset_velocity) = (Some(l), Vec3::ZERO, Vec3::ZERO);
             (st.turned, st.clip_turned, st.plant_rotation) = (0.0, 0.0, model.rotation(foot));
             // In a turn clip the heading left from the last stance stays, as the place does.
-            if cx.inputs.hold_feet && st.yaw != 0.0 {
+            if cx.inputs.hold_feet && !cx.lets_go && st.yaw != 0.0 {
                 (st.steady, st.landing, st.plant_rotation) = (true, -st.yaw, Quat::from_rotation_y(st.yaw) * st.plant_rotation);
                 (st.yaw, st.yaw_velocity) = (0.0, 0.0);
             }

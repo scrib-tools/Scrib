@@ -449,7 +449,10 @@ pub fn add_held(app: &mut App) {
             FixedUpdate,
             crate::npc_hold::align_uses.before(ControllerSystems::Step).run_if(resource_exists::<sf_interaction_bevy::InteractionSettings>),
         )
-        .add_systems(FixedUpdate, crate::npc_hold::follow_through.after(ControllerSystems::Drive).before(ControllerSystems::Step))
+        .add_systems(
+            FixedUpdate,
+            (crate::npc_hold::follow_through, crate::npc_hold::turn_at_once).after(ControllerSystems::Drive).before(ControllerSystems::Step),
+        )
         .add_systems(Update, crate::npc_hold::place_released.after(PhysicsSystems::Carry))
         .add_systems(
             Update,
@@ -1235,6 +1238,44 @@ pub fn turn_clip_names() -> sf_controller_bevy::TurnClipNames {
 /// The turn clips' tunables (`anim.turn.*`), for the game's catalog.
 pub const TURN_TUNABLES: &[&dyn AnyDef] = sf_controller::BODY_TURN_TUNABLES;
 
+/// The walkers' graph parameters.
+pub(crate) fn anim_params() -> AnimParamNames {
+    AnimParamNames {
+        moving: Some(gp::MOVING.into()),
+        direction: Some(gp::MOVE.into()),
+        running: Some(gp::RUNNING.into()),
+        turn: Some(gp::TURN.into()),
+        // The humanoid gait set's walk / jog lanes (creature graphs have no such param).
+        speed: Some(gp::SPEED.into()),
+        // A body that holds a facing while it moves (a chair pulled out) steps backward or sideways, as the player's.
+        strafing: Some(gp::STRAFING.into()),
+        // Turns in place on the hub idle: the unarmed stance (a drawn weapon turns over its Morrowind loop).
+        turn_clips: Some(turn_clip_names()),
+    }
+}
+
+/// The tunables of [`add_foot_tunables`].
+pub const FOOT_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::FOOT_TUNABLES;
+
+/// Binds the foot placement tunables (`anim.graph.foot.*`) to every animated character's graph updates (the player's too): one
+/// at its default leaves each graph its own value.
+pub fn add_foot_tunables(app: &mut App) {
+    use sf_anim_bevy::{FootPlacementTuning as Feet, FootTuning};
+    use sf_anim_graph::asset::{FOOT_EXTENSION, FOOT_HEEL_RISE, FOOT_HOLD, FOOT_HOLD_ANGLE, FOOT_LIFT, FOOT_PLANT_SPEED, FOOT_TOE_RISE};
+    use sf_tunables_bevy::sf_tunables::Def;
+    app.init_resource::<Feet>();
+    let mut bind = |def: &'static Def<f32>, set: fn(&mut FootTuning) -> &mut Option<f32>| {
+        let _ = app.add_tunable(def).bind_resource(move |f: &mut Feet, v: f32| *set(&mut f.0) = (v.to_bits() != def.default_value().to_bits()).then_some(v));
+    };
+    bind(&FOOT_EXTENSION, |f| &mut f.extension);
+    bind(&FOOT_PLANT_SPEED, |f| &mut f.plant_speed);
+    bind(&FOOT_HEEL_RISE, |f| &mut f.heel_rise);
+    bind(&FOOT_TOE_RISE, |f| &mut f.toe_rise);
+    bind(&FOOT_LIFT, |f| &mut f.lift);
+    bind(&FOOT_HOLD, |f| &mut f.hold);
+    bind(&FOOT_HOLD_ANGLE, |f| &mut f.hold_angle);
+}
+
 /// Binds the turn clips' tunables (`anim.turn.*`) to the controller's settings.
 pub fn add_turn_tunables(app: &mut App) {
     use sf_controller::{TURN_CLIPS_ON, TURN_JOIN_S, TURN_MAX_STRETCH, TURN_MIN_DEG, TURN_SETTLE_HALFLIFE_S, TURN_SLACK_DEG};
@@ -1255,18 +1296,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     let vocab = mw_ai::wander_library();
     let min_walk = gmst_float(&db, "fMinWalkSpeed", 100.0);
     let max_walk = gmst_float(&db, "fMaxWalkSpeed", 200.0);
-    let params = AnimParamNames {
-        moving: Some(gp::MOVING.into()),
-        direction: Some(gp::MOVE.into()),
-        running: Some(gp::RUNNING.into()),
-        turn: Some(gp::TURN.into()),
-        // The humanoid gait set's walk / jog lanes (creature graphs have no such param).
-        speed: Some(gp::SPEED.into()),
-        // A body that holds a facing while it moves (a chair pulled out) steps backward or sideways, as the player's.
-        strafing: Some(gp::STRAFING.into()),
-        // Turns in place on the hub idle: the unarmed stance (a drawn weapon turns over its Morrowind loop).
-        turn_clips: Some(turn_clip_names()),
-    };
+    let params = anim_params();
     // The mover probes physics when it runs (P5), else the `StaticWorld`.
     // NPC sight (MA14) probes the same ground.
     if physics {
@@ -1298,6 +1328,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     crate::greeting::insert_records(app, &db);
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);
     add_turn_tunables(app);
+    add_foot_tunables(app);
     app.insert_resource(GroundOnPhysics(physics))
         .insert_resource(ControllerSettings {
             params,
@@ -2114,7 +2145,7 @@ mod post_tests;
 
 #[cfg(test)]
 #[path = "turn_clips_real_tests.rs"]
-mod turn_clips_real_tests;
+pub(crate) mod turn_clips_real_tests;
 
 #[cfg(test)]
 #[path = "held_real_tests.rs"]

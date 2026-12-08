@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use sf_anim::{LimbSolver, RootMotionMode};
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
 /// A whole graph asset.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -541,7 +541,7 @@ pub const FOOT_EXTENSION: Def<f32> = def!(float "anim.graph.foot.extension" = 0.
     .source(Source::Industry("UE5 Foot Placement plant settings MaxExtensionRatio; value Guess"))
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Live);
 
 /// Default of [`FootGuards::plant_speed`].
 pub const FOOT_PLANT_SPEED: Def<f32> = def!(float "anim.graph.foot.plant_speed" = 4.0)
@@ -550,7 +550,7 @@ pub const FOOT_PLANT_SPEED: Def<f32> = def!(float "anim.graph.foot.plant_speed" 
     .source(Source::Industry("UE5 Foot Placement plant settings speed threshold; value from the AN1d slope_walk trace"))
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Live);
 
 /// Default of [`FootGuards::heel_rise`].
 pub const FOOT_HEEL_RISE: Def<f32> = def!(float "anim.graph.foot.heel_rise" = 0.01)
@@ -559,7 +559,7 @@ pub const FOOT_HEEL_RISE: Def<f32> = def!(float "anim.graph.foot.heel_rise" = 0.
     .source(Source::Industry("UE5 Foot Placement plant settings distance to ground; value from the AN1d trace"))
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Live);
 
 /// Default of [`FootGuards::toe_rise`].
 pub const FOOT_TOE_RISE: Def<f32> = def!(float "anim.graph.foot.toe_rise" = 0.08)
@@ -568,7 +568,7 @@ pub const FOOT_TOE_RISE: Def<f32> = def!(float "anim.graph.foot.toe_rise" = 0.08
     .source(Source::Industry("UE5 Foot Placement plant settings distance to ground; value Guess from the AN1d trace"))
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Live);
 
 /// Default of [`FootGuards::lift`].
 pub const FOOT_LIFT: Def<f32> = def!(float "anim.graph.foot.lift" = 2.0)
@@ -577,7 +577,7 @@ pub const FOOT_LIFT: Def<f32> = def!(float "anim.graph.foot.lift" = 2.0)
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Live);
 
 /// Default of [`FootGuards::hold`].
 pub const FOOT_HOLD: Def<f32> = def!(float "anim.graph.foot.hold" = 0.2)
@@ -586,7 +586,7 @@ pub const FOOT_HOLD: Def<f32> = def!(float "anim.graph.foot.hold" = 0.2)
     .source(Source::Measured("mw_walkers_bevy measure_turn_slides 2026-12-08: turns end up to 10 cm off the idle's stance and start up to 7 cm off it"))
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Live);
 
 /// Default of [`FootGuards::hold_angle`].
 pub const FOOT_HOLD_ANGLE: Def<f32> = def!(float "anim.graph.foot.hold_angle" = 0.610_865_24)
@@ -595,7 +595,22 @@ pub const FOOT_HOLD_ANGLE: Def<f32> = def!(float "anim.graph.foot.hold_angle" = 
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Live);
+
+/// `FootPlacement`'s live tunables (`anim.graph.foot.*`).
+pub const FOOT_TUNABLES: &[&dyn AnyDef] = &[&FOOT_EXTENSION, &FOOT_PLANT_SPEED, &FOOT_HEEL_RISE, &FOOT_TOE_RISE, &FOOT_LIFT, &FOOT_HOLD, &FOOT_HOLD_ANGLE];
+
+/// [`FOOT_TUNABLES`] set away from their defaults, over every graph's own [`FootGuards`]; `None`: the graph's value.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FootTuning {
+    pub extension: Option<f32>,
+    pub plant_speed: Option<f32>,
+    pub heel_rise: Option<f32>,
+    pub toe_rise: Option<f32>,
+    pub lift: Option<f32>,
+    pub hold: Option<f32>,
+    pub hold_angle: Option<f32>,
+}
 
 /// Robustness limits of `FootPlacement` (UE Foot Placement / Leg IK
 /// practice). Lengths are fractions of each leg's reach, so they hold for
@@ -675,7 +690,8 @@ pub struct FootGuards {
     pub lift: f32,
     /// A lock outlives an inertialized state or slot switch when the host
     /// asks for it ([`UpdateInputs::hold_feet`](crate::UpdateInputs::hold_feet)),
-    /// or the lock already outlived one, and the new
+    /// or the lock already outlived one and only standing clips played since
+    /// (a gait, a montage without `keep_feet` and a turn given up let it go), and the new
     /// state plants that foot too and stands it within this distance and
     /// `hold_angle` of the lock: the foot then rests where it stood, heading
     /// included, until its next step, instead of sliding to the new stance.
@@ -698,6 +714,23 @@ pub struct FootGuards {
     pub blend_halflife: f32,
     /// Halflife of each foot's height offset, seconds.
     pub foot_halflife: f32,
+}
+
+impl FootGuards {
+    /// These guards with the tunables set over them.
+    #[must_use]
+    pub fn tuned(&self, t: &FootTuning) -> Self {
+        Self {
+            extension: t.extension.unwrap_or(self.extension),
+            plant_speed: t.plant_speed.unwrap_or(self.plant_speed),
+            heel_rise: t.heel_rise.unwrap_or(self.heel_rise),
+            toe_rise: t.toe_rise.unwrap_or(self.toe_rise),
+            lift: t.lift.unwrap_or(self.lift),
+            hold: t.hold.unwrap_or(self.hold),
+            hold_angle: t.hold_angle.unwrap_or(self.hold_angle),
+            ..*self
+        }
+    }
 }
 
 impl Default for FootGuards {

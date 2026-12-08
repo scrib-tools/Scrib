@@ -20,7 +20,7 @@ use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_character::{CharacterState, OutfitKey};
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, OutfitCacheKey, SmoothBodies};
 use sf_controller::Locomotion;
-use sf_controller_bevy::{Avoider, Dormant, Mover, MoverParams};
+use sf_controller_bevy::{Avoider, ControllerSettings, Dormant, Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::performer::Channels;
 use sf_ids::GameInstant;
@@ -33,7 +33,7 @@ use tes3::esp::{AiPackage, AiTravelPackage, AiWanderPackage, Cell, CellData, Cel
 
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer, wrap};
 use super::greeting_tests::{hello_sheet, hello_table_and_voice};
-use super::held_real_tests::baked_humanoid;
+use super::held_real_tests::{SKELETON, baked_humanoid};
 use super::mannerism_tests::{dress, gesture, give_torch, light, replaced, run, set};
 use super::performer_tests::meet;
 use super::search_tests::planar;
@@ -320,6 +320,56 @@ fn an_npc_on_post_turns_back_after_a_greeting_and_a_talk() {
     assert!((0..30 * HZ).any(|_| { meet(&mut app, player, e, side); !greets(&app) }), "never over");
     assert!(off_post(&app, e).1 > 0.5, "it turned to the player: {:?}", off_post(&app, e));
     assert!((0..5 * HZ).any(|_| { meet(&mut app, player, e, side); off_post(&app, e).1 <= 0.05 }), "kept from its post by who stands at it");
+}
+
+/// The same over the real clips: it turns to the player by a turn clip, greets once the drawn body faces them, and turns back to
+/// its post by a turn clip.
+#[test]
+fn a_greeting_and_the_way_back_to_the_post_play_the_turn_clips() {
+    let Some(body) = super::turn_clips_real_tests::turning_body(SKELETON) else { return };
+    let mut app = app_with(|app| {
+        hello_table_and_voice(app, true);
+        app.init_resource::<AiPerceptClock>().init_resource::<AiPerceptionSettings>();
+        spawns(app, records());
+    });
+    app.world_mut().resource_mut::<ControllerSettings>().params = super::anim_params();
+    set(&mut app, "mw.rules.ai.mannerisms", "false");
+    let e = place(&mut app, KEEPER, keeper_key(), body);
+    let sheet = hello_sheet(&app, keeper_key(), 30.0);
+    app.world_mut().entity_mut(e).insert(sheet);
+    let far = ActionBody::new(Locomotion::new(home().offset(Vec3::X * 15.0), 0.0), MoverParams::default(), WorldPos::ORIGIN);
+    let player = app.world_mut().spawn((PlayerBody, far)).id();
+    let turn = |app: &App| app.world().get::<Mover>(e).unwrap().body_turn().clip();
+    let drawn = |app: &App| Mover::yaw_of(app.world().get::<Mover>(e).unwrap().drawn().rotation);
+    let greets = |app: &App| app.world().get::<Greeting>(e).is_some_and(Greeting::in_progress);
+    let behind = ahead(YAW + 2.8) * 1.5;
+
+    let mut clips = (0, 0);
+    assert!((0..5 * HZ).any(|_| { meet(&mut app, player, e, behind); greets(&app) }), "never greeted");
+    for _ in 0..30 * HZ {
+        meet(&mut app, player, e, behind);
+        clips.0 += usize::from(turn(&app).is_some());
+        if !greets(&app) {
+            break;
+        }
+    }
+    assert!(!greets(&app), "never over");
+    for _ in 0..2 * HZ {
+        meet(&mut app, player, e, behind);
+    }
+    let off = wrap(drawn(&app) - pose(&app, e).1).abs();
+    assert!(clips.0 > 20 && turn(&app).is_none() && off < 0.02, "greeted over {} frames of a turn clip, {off} rad behind", clips.0);
+    assert!(wrap(drawn(&app) - YAW).abs() > 1.5, "the drawn body turned to the player");
+
+    app.world_mut().entity_mut(e).insert(AiAwareness::default());
+    app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.position = home().offset(Vec3::X * 15.0);
+    for _ in 0..8 * HZ {
+        app.update();
+        clips.1 += usize::from(turn(&app).is_some());
+    }
+    println!("measurement: {} frames of a turn clip to the player, {} back", clips.0, clips.1);
+    assert!(clips.1 > 20 && turn(&app).is_none(), "{} frames of a turn clip", clips.1);
+    assert!(off_post(&app, e).1 < 0.05 && wrap(drawn(&app) - YAW).abs() < 0.05, "drawn {} rad off its post", wrap(drawn(&app) - YAW));
 }
 
 /// Loaded away from its post (an errand, a save): it ends there, by its own walk or over a rest, at the placement's yaw.

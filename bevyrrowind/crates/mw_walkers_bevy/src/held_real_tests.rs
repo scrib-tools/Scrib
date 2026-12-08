@@ -308,6 +308,11 @@ fn an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips() {
 /// and no profile manifest is saved (the game keeps reading its last bake). `None` without an install or the
 /// clip library.
 pub(crate) fn current_humanoid() -> Option<Arc<AnimAsset>> {
+    current_body(SKELETON)
+}
+
+/// [`current_humanoid`] on another skeleton: one of `HUMANOID_SETS`, or a biped creature's model.
+pub(crate) fn current_body(skeleton: &str) -> Option<Arc<AnimAsset>> {
     use mw_bake::anim::{ActorAnimSet, ActorSets, AnimLibrary, bake_animation};
     use mw_bake::sources::AnimSources;
     use mw_graphs::{HUMANOID_SETS, Template};
@@ -327,11 +332,14 @@ pub(crate) fn current_humanoid() -> Option<Arc<AnimAsset>> {
         return None;
     }
     let vfs = Arc::new(mw_vfs::mount_install(&install, sf_vfs::Vfs::builder().mount(mw_graphs::builtin_source())).ok()?.vfs);
-    let set = &HUMANOID_SETS[0];
+    let files = match HUMANOID_SETS.iter().find(|s| s.skeleton == skeleton) {
+        Some(set) => set.animations.iter().map(|f| (*f).to_owned()).collect(),
+        None => mw_graphs::creature_animations(skeleton.trim_start_matches("meshes/"), true, |p| sf_vfs::VfsPath::new(p).is_ok_and(|p| vfs.contains(&p))).1,
+    };
     let mut sets = ActorSets::default();
     let s = ActorAnimSet {
-        skeleton: set.skeleton.to_owned(),
-        files: set.animations.iter().map(|f| (*f).to_owned()).collect(),
+        skeleton: skeleton.to_owned(),
+        files,
         humanoid: true,
         graphs: std::collections::BTreeSet::from([Template::Humanoid.path().to_owned()]),
         actors: 1,
@@ -343,7 +351,7 @@ pub(crate) fn current_humanoid() -> Option<Arc<AnimAsset>> {
     let mut baker = sf_bake::Baker::new(store.clone(), inputs);
     let report = bake_animation(&mut baker, &sets, &sources);
     assert!(report.failures.is_empty(), "{:?}", report.failures);
-    let a = AnimLibrary::new(store, baker.manifest()).load(SKELETON, Template::Humanoid.path()).expect("the humanoid graph is baked");
+    let a = AnimLibrary::new(store, baker.manifest()).load(skeleton, Template::Humanoid.path()).expect("the humanoid graph is baked");
     Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
 }
 

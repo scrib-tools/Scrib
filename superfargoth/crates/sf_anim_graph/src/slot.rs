@@ -130,6 +130,9 @@ pub struct SlotRequest {
     pub root_motion: RootMotionMode,
     /// An `Interrupt` request is refused while a higher-priority montage plays.
     pub priority: u8,
+    /// The clip stands where the character stands (a gesture): feet a turn clip left planted off their stance stay there
+    /// through it ([`FootGuards::hold`](crate::asset::FootGuards::hold)). Any other montage lets them go.
+    pub keep_feet: bool,
 }
 
 impl SlotRequest {
@@ -146,6 +149,7 @@ impl SlotRequest {
             end_early: 0.0,
             root_motion: RootMotionMode::Drive,
             priority: 0,
+            keep_feet: false,
         }
     }
 }

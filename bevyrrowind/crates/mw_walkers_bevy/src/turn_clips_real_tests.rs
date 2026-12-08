@@ -1,6 +1,6 @@
 //! Turns in place over this build's humanoid graph and clips (locomotion.md "Turns, starts, stops and pivots"): every
 //! turn slot plays, gameplay is the same with the clips off, the drawn body always catches up, planted feet hold.
-//! Skips without an install or the clip library.
+//! Skips without an install, the clip library or its turn clips.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -15,12 +15,12 @@ use mw_graphs::build::{LOCOMOTION, Stance, gaits, params as gp, slots};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_anim_graph::{MontageClip, SlotRequest};
 use sf_controller::{GroundHit, ProbeQuery, wrap_angle};
-use sf_controller_bevy::{AnimParamNames, ControllerSettings, GroundProbe, LocomotionIntent, MoveIntent, Mover, MoverParams, SfControllerPlugin, SurfaceId};
+use sf_controller_bevy::{ControllerSettings, GroundProbe, LocomotionIntent, MoveIntent, Mover, MoverParams, SfControllerPlugin, SurfaceId};
 use sf_coords::WorldPos;
 
 use crate::held_host::joint_world;
-use crate::walkers::held_real_tests::current_humanoid;
-use crate::walkers::{add_turn_tunables, turn_clip_names};
+use crate::walkers::held_real_tests::{SKELETON, current_body};
+use crate::walkers::{add_foot_tunables, add_turn_tunables, anim_params};
 
 /// How far a planted ankle may travel over one stance, through the joins with the idle too, meters. The owner accepted up
 /// to 4.5 cm at the joins of standing actions (BG-192); measured here at most 1.2 (`measure_turn_slides`).
@@ -41,6 +41,25 @@ impl GroundProbe for Flat {
     }
 }
 
+/// This build's body on `skeleton` with the clip library's turns. `None`: no install, or a library without one of
+/// the files (the graph then turns as before the clips).
+pub(crate) fn turning_body(skeleton: &str) -> Option<Arc<AnimAsset>> {
+    let check = mw_bake::sources::AnimSources::local().check();
+    for (_, slot) in gaits::TURNS {
+        if check.slots.iter().find(|s| s.slot == slot).unwrap_or_else(|| panic!("no slot {slot} in the sources manifest")).from.is_none() {
+            println!("SKIPPED: no file for {slot} under {}", check.dir.display());
+            return None;
+        }
+    }
+    current_body(skeleton)
+}
+
+/// The turn states `asset`'s graph has.
+fn turns_of(asset: &AnimAsset) -> BTreeSet<String> {
+    let names = asset.graph.state_names(asset.graph.node(LOCOMOTION).expect("the machine"));
+    gaits::TURNS.iter().filter(|(t, _)| names.contains(t)).map(|(t, _)| (*t).to_owned()).collect()
+}
+
 struct Rig {
     app: App,
     walker: Entity,
@@ -56,14 +75,7 @@ impl Rig {
             .insert_resource(Time::<Fixed>::from_duration(frame))
             .insert_resource(Flat);
         let mut settings = ControllerSettings {
-            params: AnimParamNames {
-                moving: Some(gp::MOVING.into()),
-                turn: Some(gp::TURN.into()),
-                speed: Some(gp::SPEED.into()),
-                strafing: Some(gp::STRAFING.into()),
-                turn_clips: Some(turn_clip_names()),
-                ..AnimParamNames::default()
-            },
+            params: anim_params(),
             ..ControllerSettings::default()
         };
         settings.turns.on = on;
@@ -87,6 +99,20 @@ impl Rig {
 
     fn intent(&mut self, intent: LocomotionIntent) {
         self.app.world_mut().get_mut::<MoveIntent>(self.walker).expect("an intent").0 = intent;
+    }
+
+    fn play(&mut self, clip: &str, keep_feet: bool) {
+        let asset = self.anim().asset.clone();
+        let req = SlotRequest { keep_feet, ..SlotRequest::new(MontageClip::Bound(asset.graph.slot_clip(clip).expect(clip))) };
+        let mut a = self.app.world_mut().get_mut::<Animator>(self.animator).expect("an animator");
+        a.instance.play_slot(&asset.binding(), asset.graph.slot(slots::FULL).expect("the full slot"), req).expect("plays");
+    }
+
+    /// Each ankle and toe in character space.
+    fn stance(&self) -> Vec<[Vec3; 2]> {
+        let a = self.anim();
+        let at = |j: u16| a.output.model.translation(usize::from(j));
+        a.asset.graph.legs.iter().map(|l| [at(l.effector()), at(l.toe.map_or(l.effector(), |t| t.0))]).collect()
     }
 
     fn face(&mut self, yaw: f32, frames: usize) {
@@ -120,7 +146,7 @@ impl Rig {
 
 #[test]
 fn every_turn_clip_plays_and_gameplay_does_not_see_it() {
-    let Some(asset) = current_humanoid() else { return };
+    let Some(asset) = turning_body(SKELETON) else { return };
     let (mut on, mut off) = (Rig::new(&asset, true), Rig::new(&asset, false));
     let (mut seen, mut seen_off) = (BTreeSet::new(), BTreeSet::new());
     let mut goal = 0.0f32;
@@ -160,10 +186,108 @@ fn every_turn_clip_plays_and_gameplay_does_not_see_it() {
     assert!(seen_off.is_empty(), "{seen_off:?}");
 }
 
+/// The other third-person skeletons: on the female and the beast one every turn plays a clip; a biped creature whose bake refuses
+/// right 180 (`skeleton.nif`; `dremora.nif` and `liche_king.nif` are the same) turns that angle as before the clips. Neither leaves anything running.
+#[test]
+fn the_other_bodies_turn_with_the_clips_they_have() {
+    for (name, refused) in [("meshes/base_anim_female.nif", None), ("meshes/base_animkna.nif", None), ("meshes/r/skeleton.nif", Some("turn_right_180"))] {
+        let Some(asset) = turning_body(name) else { return };
+        let has = turns_of(&asset);
+        assert_eq!(has, gaits::TURNS.iter().map(|t| t.0).filter(|t| Some(*t) != refused).map(String::from).collect(), "{name}: the turns of its graph");
+        let mut r = Rig::new(&asset, true);
+        let (mut goal, mut seen) = (0.0f32, BTreeSet::new());
+        for deg in [90.0f32, -90.0, 175.0, -175.0, 100.0, -100.0] {
+            goal = wrap_angle(goal + deg.to_radians());
+            r.intent(LocomotionIntent { desired_facing: Some(goal), ..LocomotionIntent::IDLE });
+            let (mut stance, mut slide, mut played) = (vec![None; r.feet().len()], 0.0f32, None);
+            for _ in 0..210 {
+                r.app.update();
+                played = Some(r.state()).filter(|s| gaits::TURNS.iter().any(|(t, _)| t == s)).or(played);
+                for (from, (contact, [at, _])) in stance.iter_mut().zip(r.feet()) {
+                    *from = (contact > 0.99).then(|| from.unwrap_or(at));
+                    slide = slide.max(from.map_or(0.0, |f: Vec3| (at - f).with_y(0.0).length()));
+                }
+            }
+            println!("measurement: {name} {deg:+}: {played:?}, planted foot moved up to {:.1} cm", slide * 100.0);
+            assert!(!r.mover().turning() && r.mover().body_turn().clip().is_none(), "{name} {deg}: caught up");
+            assert!(wrap_angle(Mover::yaw_of(r.mover().drawn().rotation) - goal).abs() < 0.02, "{name} {deg}: the drawn body faces the goal");
+            assert!(!gaits::TURNS.iter().any(|(t, _)| *t == r.state()), "{name} {deg}: stuck in {}", r.state());
+            assert!(r.anim().instance.params.get(asset.graph.param(gp::TURN_CLIP).expect("the parameter"))[0].abs() < 1e-6, "{name} {deg}");
+            assert_eq!(played.is_none(), refused.is_some() && deg < -170.0, "{name} {deg}: {played:?}");
+            seen.extend(played);
+        }
+        assert_eq!(seen, has, "{name}: every clip it has plays");
+    }
+}
+
+/// A turn leaves planted feet off the idle's stance. A seat entry right after puts them where its clip has them, as on a body
+/// that never turned; a gesture leaves them.
+#[test]
+fn a_seat_after_a_turn_has_its_own_feet() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    let seat = asset.graph.slot_clips.iter().map(|c| c.0.clone()).find(|c| c.starts_with("seat.chair.") && c.contains(".enter.")).expect("a seat entry");
+    let off = |a: &Rig, b: &Rig| a.stance().iter().flatten().zip(b.stance().iter().flatten()).map(|(a, b)| (*a - *b).with_y(0.0).length()).fold(0.0f32, f32::max);
+    let mut left = 0.0f32;
+    for deg in [90.0f32, -90.0, 125.0] {
+        for seated in [true, false] {
+            let (mut turned, mut fresh) = (Rig::new(&asset, true), Rig::new(&asset, true));
+            turned.face(deg.to_radians(), 210);
+            fresh.face(0.0, 210);
+            left = left.max(off(&turned, &fresh));
+            let before = off(&turned, &fresh);
+            for r in [&mut turned, &mut fresh] {
+                r.play(&seat, !seated);
+            }
+            for _ in 0..30 {
+                turned.app.update();
+                fresh.app.update();
+            }
+            println!("measurement: {deg:+}: {seat} seated {seated}: feet {before:.3} m off before, {:.3} m after 0.5 s", off(&turned, &fresh));
+            assert!(!seated || off(&turned, &fresh) < 0.01, "{deg}: a foot stayed locked {} m off the seat's", off(&turned, &fresh));
+        }
+    }
+    assert!(left > 0.02, "the turns left nothing to let go of: {left} m");
+}
+
+/// `anim.graph.foot.hold` at 0, set as a player or a mod sets it: the feet slide to the stance at the joins again.
+#[test]
+fn the_foot_tunables_reach_the_feet() {
+    use sf_anim_bevy::FootPlacementTuning;
+    use sf_anim_graph::asset::{FOOT_HOLD, FOOT_LIFT};
+    use sf_tunables_bevy::sf_tunables::Value;
+    use sf_tunables_bevy::{Tunables, TunablesPlugin};
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin);
+    add_foot_tunables(&mut app);
+    app.update();
+    let tuning = |app: &App| app.world().resource::<FootPlacementTuning>().0;
+    assert_eq!(tuning(&app), sf_anim_bevy::FootTuning::default(), "at the defaults every graph keeps its own values");
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    for (def, to) in [(&FOOT_HOLD, 0.0), (&FOOT_LIFT, 3.0)] {
+        let id = t.0.id_of(def).expect("registered").untyped();
+        t.0.set(id, Value::Float(to)).expect("in range");
+    }
+    app.update();
+    let set = tuning(&app);
+    assert_eq!((set.hold, set.lift, set.hold_angle), (Some(0.0), Some(3.0), None));
+
+    let Some(asset) = turning_body(SKELETON) else { return };
+    let slid = |tuning| {
+        let mut r = Rig::new(&asset, true);
+        r.app.insert_resource(FootPlacementTuning(tuning));
+        let idle = r.stance();
+        r.face(90f32.to_radians(), 210);
+        idle.iter().flatten().zip(r.stance().iter().flatten()).map(|(a, b)| (*a - *b).with_y(0.0).length()).fold(0.0f32, f32::max)
+    };
+    let (held, free) = (slid(sf_anim_bevy::FootTuning::default()), slid(set));
+    println!("measurement: feet off the idle's stance after a turn: {held:.3} m held, {free:.3} m with `hold` 0");
+    assert!(held > free + 0.01, "held {held} m, free {free} m");
+}
+
 #[test]
 fn the_offset_is_paid_back_after_every_interruption() {
     type Break = fn(&mut Rig);
-    let Some(asset) = current_humanoid() else { return };
+    let Some(asset) = turning_body(SKELETON) else { return };
     let breaks: [(&str, Break); 5] = [
         ("an attack", |r| {
             let asset = r.anim().asset.clone();
@@ -274,7 +398,7 @@ fn turn_slides(asset: &Arc<AnimAsset>, on: bool, deg: f32) -> (Option<String>, S
 #[test]
 #[ignore = "measurement: how far planted feet move per angle: the joins, the clip, the clip stretched, and the turn without a clip"]
 fn measure_turn_slides() {
-    let Some(asset) = current_humanoid() else { return };
+    let Some(asset) = turning_body(SKELETON) else { return };
     for (i, c) in asset.graph.clips.iter().enumerate().filter(|(_, c)| c.reference.contains("turn.")) {
         let clip = &asset.clips[i];
         println!("measurement: {}: {:.0} degrees in {:.2} s", c.reference, clip.root_at(clip.duration).1.to_degrees(), clip.duration);
@@ -294,7 +418,7 @@ fn measure_turn_slides() {
 #[test]
 #[ignore = "measurement: how far planted feet move over a long row of turns, and what the hips pay for it"]
 fn measure_turns_in_a_row() {
-    let Some(asset) = current_humanoid() else { return };
+    let Some(asset) = turning_body(SKELETON) else { return };
     let (mut r, mut free) = (Rig::new(&asset, true), Rig::new(&asset, true));
     // The same turns with the feet as the clips have them.
     free.app.world_mut().resource_mut::<ControllerSettings>().foot_probes = false;

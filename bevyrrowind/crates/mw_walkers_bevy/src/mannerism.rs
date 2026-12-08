@@ -402,6 +402,7 @@ fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, 
         rate: person.pace(&set.habits),
         blend_in: set.blend_s,
         blend_out: set.blend_s,
+        keep_feet: true,
         ..SlotRequest::new(MontageClip::Bound(clip))
     };
     match animator.instance.play_slot(&asset.binding(), slot, req) {

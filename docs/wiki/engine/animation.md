@@ -65,7 +65,11 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   60 degrees or more; else, and on a body without the clip, the `TurnLeft` / `TurnRight` loops as before. The player never sets the param.
   Tunables `anim.turn.*`. In-between angles stretch or shrink the clip nearest by ratio (`anim.turn.max_stretch`).
   Planted feet stay put, also through the switches with the idle: the controller feeds `clip_yaw` and `hold_feet` to `FootPlacement`
-  (guards `hold`, `hold_angle`), which holds a lock's place and heading until the next step; nobody else sets them.
+  (guards `hold`, `hold_angle`), which holds a lock's place and heading until the next step, a gait, a montage without
+  `SlotRequest::keep_feet` (gestures set it) or a turn given up (`release_feet`); nobody else sets them. The seven `anim.graph.foot.*`
+  tunables are live (`FootPlacementTuning`, bound by `walkers::add_foot_tunables`): one off its default goes over every graph's own guard.
+  No clip plays while the walker is at an object (`Mover::turns_at_once`); uses and seats wait for `!Mover::turning`. A `Mover` removed
+  mid-turn resets the param (`end_turn`) and the fighter's body settles from the drawn yaw (`ActionBody::drawn_at`).
   Test on the real clips: `mw_walkers_bevy` `turn_clips_real_tests`; scene `level-turns` (ANIM-22, awaiting owner).
 - **Sync groups across states** (`instance.rs:1489-1503`, `join` `:1611`): a member entering alone (an inertialized
   switch stops the old state at once) joins the last update's leader by markers or phase (UE sync groups keep their

@@ -22,7 +22,7 @@ fn stand(s: &Skeleton, name: &str, spread: f32, yaw: f32) -> Clip {
 fn rig(guards: &str, spread: f32, yaw: f32) -> Rig {
     let skeleton = biped();
     let mut src = source(&skeleton);
-    for c in [stand(&skeleton, "a", 0.0, 0.0), stand(&skeleton, "b", spread, yaw)] {
+    for c in [stand(&skeleton, "a", 0.0, 0.0), stand(&skeleton, "b", spread, yaw), stand(&skeleton, "c", 0.08, 0.0)] {
         src.clips.insert(c.name.clone(), c);
     }
     let ron = format!(
@@ -39,8 +39,10 @@ fn rig(guards: &str, spread: f32, yaw: f32) -> Rig {
         ),
         "a": Clip(clip: "a"),
         "b": Clip(clip: "b"),
+        "full": Slot(slot: "full", input: "sm"),
     }},
-    layers: [(node: "sm")],
+    layers: [(node: "full")],
+    slot_clips: ["c"],
     procedural: [FootPlacement(pelvis: Joint("hips"), legs: ["l", "r"], guards: ({guards}))],
 )"#
     );
@@ -134,4 +136,67 @@ fn a_stretched_turn_clip_keeps_the_planted_feet() {
     assert!(slid < 2e-3 && unplanted == 0, "{slid} m, {unplanted} let go");
     assert!((faced - 60.0 / 1.3).abs() < 0.5, "it pivots as the clip does: {faced}");
     assert!(turn(None).2 > 0, "a turn no clip has lets go");
+}
+
+/// A foot held through a turn's join stands off the stance until its next step: a gesture keeps it there, a montage of its own
+/// footwork (a seat, an attack) and a turn given up let it go, and so does `anim.graph.foot.hold` at 0.
+#[test]
+fn a_held_foot_outlives_gestures_only() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Then {
+        Nothing,
+        Gesture,
+        Seat,
+        GivenUp,
+        Untuned,
+    }
+    let rig = rig("", 0.06, 15f32.to_radians());
+    let b = rig.binding();
+    let foot = rig.joint("foot_l");
+    let montage = |inst: &mut GraphInstance, keep_feet| {
+        let clip = MontageClip::Bound(rig.graph.slot_clip("c").unwrap());
+        inst.play_slot(&b, rig.graph.slot("full").unwrap(), SlotRequest { keep_feet, ..SlotRequest::new(clip) }).unwrap();
+    };
+    for then in [Then::Nothing, Then::Gesture, Then::Seat, Then::GivenUp, Then::Untuned] {
+        let mut inputs = UpdateInputs { ground: &FLAT, hold_feet: true, ..UpdateInputs::default() };
+        if then == Then::Untuned {
+            inputs.foot.hold = Some(0.0);
+        }
+        // `plain`: the same clips with no ground to plant on.
+        let (mut inst, mut plain) = (GraphInstance::new(&b), GraphInstance::new(&b));
+        let (mut out, mut pout) = (GraphOutput::new(&rig.graph), GraphOutput::new(&rig.graph));
+        let mut step = |inst: &mut GraphInstance, plain: &mut GraphInstance, inputs: &UpdateInputs, frames: usize| {
+            for _ in 0..frames {
+                inst.update(&b, DT, 0, inputs, &mut out);
+                plain.update(&b, DT, 0, &UpdateInputs::default(), &mut pout);
+            }
+            let (at, free) = (out.model.translation(foot), pout.model.translation(foot));
+            (at, (at - free).with_y(0.0).length())
+        };
+        let (from, _) = step(&mut inst, &mut plain, &inputs, 30);
+        for i in [&mut inst, &mut plain] {
+            i.params.set_bool(rig.param("to"), true);
+        }
+        // A turn given up tells the feet in the update its clip ends.
+        step(&mut inst, &mut plain, &UpdateInputs { release_feet: then == Then::GivenUp, ..inputs }, 1);
+        inputs.hold_feet = false;
+        let (_, off) = step(&mut inst, &mut plain, &inputs, 40);
+        assert_eq!(off > 0.03, !matches!(then, Then::Untuned | Then::GivenUp), "{then:?}: {off} m off the stance after the join");
+        match then {
+            Then::Gesture | Then::Seat => {
+                for i in [&mut inst, &mut plain] {
+                    montage(i, then == Then::Gesture);
+                }
+            }
+            Then::Nothing | Then::GivenUp | Then::Untuned => {}
+        }
+        let (at, off) = step(&mut inst, &mut plain, &inputs, 45);
+        let moved = (at - from).with_y(0.0).length();
+        println!("{then:?}: {moved:.4} m from where it stood, {off:.4} m from the clip's");
+        if matches!(then, Then::Nothing | Then::Gesture) {
+            assert!(moved < 2e-3, "{then:?}: it rests where it stood: {moved} m");
+        } else {
+            assert!(off < 5e-3, "{then:?}: it stands where the clip has it: {off} m off");
+        }
+    }
 }

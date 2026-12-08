@@ -8,7 +8,8 @@
 //!   health and fatigue, **not hostile**: the AI sets that), `walkers::ActionDriven` (so `walkers::attach` doesn't
 //!   rebuild a walker), [`NpcFighter`] and a `PlayerFeed` on its own animator. Order: by placement key. Ids: from
 //!   [`NPC_FIGHTER_IDS`], never reused. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
-//!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`). One in a slot's pose stands up beside it.
+//!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`), a turn clip too (`sf_controller_bevy`
+//!   `end_turn`; the body is drawn on from where it was, `ActionBody::drawn_at`). One in a slot's pose stands up beside it.
 //! - **Demotion** ([`demote`]): alive, not `Downed`, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).
@@ -167,8 +168,13 @@ fn promote(
         if let Some(beside) = slot.and_then(WalkerSlotUse::beside) {
             loco.position = beside;
         }
+        let mut action = ActionBody::new(loco, p, mover.frame_origin);
+        if mover.turning() {
+            // Mid turn clip: the drawn body catches up from where it is.
+            action = action.drawn_at(Mover::yaw_of(mover.drawn().rotation));
+        }
         commands.entity(root).remove::<Mover>().insert((
-            ActionBody::new(loco, p, mover.frame_origin),
+            action,
             character,
             Combatant::new(fighter),
             NpcFighter::default(),

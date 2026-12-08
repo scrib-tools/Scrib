@@ -127,7 +127,8 @@ impl<G: GroundProbe + Resource> Plugin for SfControllerPlugin<G> {
             .add_systems(
                 PostUpdate,
                 feed_animators::<G>.in_set(ControllerSystems::Feed),
-            );
+            )
+            .add_observer(end_turn);
         // Drawn only when the app added Bevy's gizmo plugin (headless apps and
         // tests run without it).
         #[cfg(feature = "debug")]
@@ -160,6 +161,10 @@ pub struct Mover {
     /// weight). The graph works in the unscaled skeleton space, so the feed
     /// scales its probe origins up and its samples and motion back down.
     pub body_scale: Vec3,
+    /// The drawn body turns with the mover, no turn clip ([`AnimParamNames::turn_clips`]) starts or goes on: the host lines
+    /// the body up with something its hands or its seat need (a clip takes longer than the mover, and the hands would reach
+    /// from a body still turned away).
+    pub turns_at_once: bool,
     /// Measured horizontal velocity, character space, m/s: the last step's
     /// displacement over its time (after avoidance, collision and step
     /// handling), lightly smoothed. The feed gives the graph this, never the
@@ -213,6 +218,7 @@ impl Mover {
             animator: None,
             applied: LocomotionIntent::IDLE,
             body_scale: Vec3::ONE,
+            turns_at_once: false,
             measured: Vec3::ZERO,
             measured_turn: 0.0,
             gait: FeedGait::default(),
@@ -776,7 +782,12 @@ fn turn_body(m: &mut Mover, pose: &TickPose, settings: &ControllerSettings, grap
     if m.turn.idle(drawn, goal, &settings.turns) {
         return;
     }
-    let Some(a) = m.animator.and_then(|e| animators.get(e).ok()) else { return };
+    let Some(a) = m.animator.and_then(|e| animators.get(e).ok()) else {
+        // Nothing draws it: nothing is left to turn (a host waiting for the turn's end goes on).
+        m.turn = BodyTurn::default();
+        m.turn_value = 0.0;
+        return;
+    };
     let g = graphs.of(a, names);
     let state = a.instance.current_state(g.machine);
     let playing = g.states.iter().position(|s| Some(s.0) == state).and_then(|i| {
@@ -784,7 +795,8 @@ fn turn_body(m: &mut Mover, pose: &TickPose, settings: &ControllerSettings, grap
         Some((i, lanes.first()?.0))
     });
     let slots = u16::try_from(a.asset.graph.slots.len()).unwrap_or(0);
-    let stands = m.applied.desired_velocity.length_squared() < 1e-6
+    let stands = !m.turns_at_once
+        && m.applied.desired_velocity.length_squared() < 1e-6
         && m.measured.length() <= settings.stop_speed
         && m.loco.mode == MoverMode::Ground
         && (playing.is_some() || state.is_some_and(|s| g.from.contains(&s)))
@@ -794,6 +806,19 @@ fn turn_body(m: &mut Mover, pose: &TickPose, settings: &ControllerSettings, grap
     let input = TurnInput { yaw, drawn, goal, stands, clips: &g.clips, playing, dt };
     m.turn.step(&input, |c, t| a.asset.clips[g.states[c].2].root_at(t).1, &settings.turns);
     m.turn_value = m.turn.clip().map_or(0.0, |c| g.states[c].3);
+}
+
+/// A mover taken off a body in the middle of a turn (a fight's action body takes over): nobody feeds the turn parameter from
+/// here on, so it goes back to none, and the feet let go.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn end_turn(removed: On<Remove<Mover>>, settings: Res<ControllerSettings>, movers: Query<&Mover>, mut animators: Query<&mut Animator>) {
+    let Some(names) = &settings.params.turn_clips else { return };
+    let Some(mut a) = movers.get(removed.entity).ok().and_then(|m| m.animator).and_then(|e| animators.get_mut(e).ok()) else { return };
+    if a.set_float(&names.param, 0.0) {
+        a.drive.clip_yaw = 0.0;
+        a.drive.hold_feet = false;
+        a.drive.release_feet = true;
+    }
 }
 
 // --- Animation feed -----------------------------------------------------------------------
@@ -1119,6 +1144,7 @@ fn feed_animators<G: GroundProbe + Resource>(
         a.drive.moved = a.drive.moved.then(moved);
         a.drive.clip_yaw += m.turn.clip_yaw();
         a.drive.hold_feet |= m.turn.holds_feet();
+        a.drive.release_feet |= m.turn.gave_up();
         let params = &mut a.instance.params;
         if let Some(id) = ids.moving {
             params.set_bool(id, v.moving);

@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
-use bevy_app::{App, Update};
+use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::{Time, Virtual};
@@ -27,7 +27,7 @@ use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_action_bevy::ActionBody;
 use sf_character::OutfitKey;
 use sf_character_bevy::{CharacterBody, OutfitCacheKey, SmoothBodies};
-use sf_controller_bevy::{Dormant, Mover};
+use sf_controller_bevy::{ControllerSettings, ControllerSystems, Dormant, LocomotionIntent, MoveIntent, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::GameInstant;
 use sf_interaction_bevy::sf_interaction::activity::{Ask, Outcome, Role};
@@ -48,7 +48,7 @@ use sf_world_bevy::WorldOverlay;
 use sf_world_bevy::big_space::prelude::CellCoord;
 
 use super::drive_tests::{Floor, home, nav_ws, spawn_wanderer};
-use super::held_real_tests::{baked_humanoid, spawn_item, spawn_table};
+use super::held_real_tests::{SKELETON, baked_humanoid, spawn_item, spawn_table};
 use super::lead_in_tests::{PULL, PUSH, asset as biped_asset, chair_at, setup};
 use super::search_tests::{planar, raise};
 use super::slot_use_tests::HZ;
@@ -479,16 +479,19 @@ fn humanoid() -> Option<Arc<AnimAsset>> {
 
 /// The tavern: a floor, the table in front of chair A with the cup on it, and a drawn NPC beside it.
 pub(super) fn tavern(more: &str) -> Option<(App, BodyId, Entity, Entity)> {
-    let asset = humanoid()?;
+    Some(tavern_with(more, humanoid()?, Vec3::new(-0.5, 0.0, 1.5)))
+}
+
+fn tavern_with(more: &str, asset: Arc<AnimAsset>, at: Vec3) -> (App, BodyId, Entity, Entity) {
     let (mut app, chair) = room(more);
     app.add_plugins(SfAnimPlugin);
     let origin = home().to_f64().as_vec3();
     spawn_table(&mut app, &nav_ws(), origin + Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0));
     spawn_table(&mut app, &nav_ws(), origin + TABLE, TABLE_HALF);
     let cup = spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(CUP_AT), CUP_HALF);
-    let npc = spawn_npc(&mut app, NPC, Vec3::new(-0.5, 0.0, 1.5), asset);
+    let npc = spawn_npc(&mut app, NPC, at, asset);
     app.update();
-    Some((app, chair, npc, cup))
+    (app, chair, npc, cup)
 }
 
 /// The asks of the shipped record in order, as its steps read (its one `in`, no repeats).
@@ -565,6 +568,124 @@ fn the_shipped_round_runs_every_step_and_puts_everything_back() {
         // for the next round, and "back" is where it stood when a hand first took it.
         let body = body_of(&app, cup);
         app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).unwrap().set_pose(body, cup_was);
+    }
+}
+
+/// One round: what ran, and how the drawn body stood behind the mover.
+#[derive(Debug, Default)]
+struct Round {
+    asks: Vec<String>,
+    uses: Vec<String>,
+    /// Per use and per clip on the whole body: how far the drawn body was from facing as the mover, degrees.
+    starts: Vec<(String, f32)>,
+    /// Frames a turn clip ran.
+    clip_frames: usize,
+    /// The most the drawn body turned in one frame, degrees.
+    fastest_deg: f32,
+    frames: usize,
+}
+
+/// Where the NPC is when a [`round`] is asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum From {
+    /// Standing across the room.
+    Far,
+    /// Within reach of the cup, its back to it.
+    CupBehind,
+    /// The same, in the middle of the turn to there.
+    MidTurn,
+}
+
+/// An order over the drive's to face that way, while set.
+#[derive(Resource)]
+struct Face(Option<f32>);
+
+/// The shipped round on the game's graph parameters with the turn clips as `on` says.
+fn round(asset: &Arc<AnimAsset>, on: bool, from: From) -> Round {
+    let at = if from == From::Far { Vec3::new(-0.5, 0.0, 1.5) } else { Vec3::new(1.0, 0.0, CUP_AT.z) };
+    let (mut app, _, npc, _) = tavern_with("", asset.clone(), at);
+    let mut settings = app.world_mut().resource_mut::<ControllerSettings>();
+    settings.params = crate::walkers::anim_params();
+    settings.turns.on = on;
+    // It stands, so the turn is the test's own.
+    routine(&mut app, NPC, home().offset(at), 0.0);
+    until(&mut app, 4, |_| false);
+    let order = |face: Res<Face>, mut intents: Query<&mut MoveIntent>| {
+        for mut i in &mut intents {
+            if let Some(yaw) = face.0 {
+                i.0 = LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE };
+            }
+        }
+    };
+    app.insert_resource(Face(None)).add_systems(FixedUpdate, order.after(ControllerSystems::Drive).before(ControllerSystems::Step));
+    if from != From::Far {
+        let away = -std::f32::consts::FRAC_PI_2;
+        let mut face = |yaw, frames| {
+            app.insert_resource(Face(Some(yaw)));
+            for _ in 0..frames {
+                app.update();
+            }
+        };
+        if from == From::MidTurn {
+            face(away + 2.9, 4 * HZ);
+            face(away, 40);
+        } else {
+            face(away, 4 * HZ);
+        }
+        let turn = app.world().get::<Mover>(npc).unwrap().body_turn();
+        assert_eq!(turn.clip().is_some() && turn.offset().abs() > 1.0, on && from == From::MidTurn, "{from:?}: {turn:?}");
+        app.insert_resource(Face(None));
+    }
+    let (animator, full) = (app.world().get::<Mover>(npc).unwrap().animator.unwrap(), asset.graph.slot(mw_graphs::build::slots::FULL).unwrap());
+    push_from(&mut app, NPC, DirectiveKind::Custom(RecordId::new(ROUND)), DirectiveSource::Schedule);
+    let mut r = Round::default();
+    let (mut playing, mut drawn, mut began) = (None, None::<f32>, false);
+    let over = until(&mut app, 120, |app| {
+        let w = app.world();
+        let mover = w.get::<Mover>(npc).unwrap();
+        let off = mover.body_turn().offset().to_degrees().abs();
+        began |= activity(app, npc).is_some();
+        r.frames += 1;
+        r.clip_frames += usize::from(began && mover.body_turn().clip().is_some());
+        let yaw = Mover::yaw_of(mover.drawn().rotation);
+        r.fastest_deg = r.fastest_deg.max(drawn.map_or(0.0, |d| sf_controller::wrap_angle(yaw - d).to_degrees().abs()));
+        drawn = Some(yaw);
+        if let Some(a) = doing(app, npc).filter(|a| r.asks.last() != Some(a)) {
+            r.asks.push(a);
+        }
+        let used = w.get::<ActiveUse>(npc).map(|a| a.use_id.as_str().to_owned());
+        if let Some(u) = used.filter(|u| r.uses.last() != Some(u)) {
+            r.starts.push((u.clone(), off));
+            r.uses.push(u);
+        }
+        let montage = w.get::<Animator>(animator).unwrap().instance.montage(full).map(|m| m.id);
+        if montage.is_some() && montage != playing {
+            r.starts.push(("a clip on the whole body".to_owned(), off));
+        }
+        playing = montage;
+        !results(app).is_empty()
+    });
+    assert!(over && results(&app) == [Ok(Outcome::Done)], "clips {on}: {:?} at {:?}", results(&app), r.asks);
+    r
+}
+
+/// The round the owner approved ran before the turn clips: with them it has the same steps at the same pace, and no use, chair
+/// or seat starts from a body still turned away, also with the cup behind its
+/// back and in the middle of a turn.
+#[test]
+fn the_turn_clips_change_nothing_in_the_round() {
+    let Some(asset) = super::turn_clips_real_tests::turning_body(SKELETON) else { return };
+    for from in [From::Far, From::CupBehind, From::MidTurn] {
+        let (off, on) = (round(&asset, false, from), round(&asset, true, from));
+        println!("{from:?}: off {off:?}\n{from:?}: on {on:?}");
+        assert_eq!((&on.asks, &on.uses), (&off.asks, &off.uses), "the same steps");
+        assert!(!on.starts.is_empty());
+        for (what, deg) in &on.starts {
+            assert!(*deg < 1.0, "{what} starts with the drawn body {deg} degrees behind");
+        }
+        // One frame: the mark of what the walker is at is set on the next tick.
+        assert!(on.clip_frames <= 1, "no turn clip in the round: {} frames", on.clip_frames);
+        assert!(on.frames.abs_diff(off.frames) < HZ, "{} frames with the clips, {} without", on.frames, off.frames);
     }
 }
 

@@ -208,6 +208,102 @@ fn a_sitter_near_a_drawn_sword_leaves_its_chair() {
     assert!((off - 0.6).abs() < 0.2, "the fighter stands at the chair's entrance: {off} m from the seat");
 }
 
+/// An idle and a turn round to the left (a root yaw of 180 degrees in 1.5 s), played by the `turn_clip` parameter.
+fn turn_asset() -> Arc<sf_anim_bevy::AnimAsset> {
+    struct Clips([Clip; 2]);
+    impl sf_anim_graph::CompileSource for Clips {
+        fn clip(&mut self, reference: &str) -> Result<(sf_bake::ProductKey, Clip), String> {
+            let clip = self.0.iter().find(|c| c.name == reference).ok_or("no such clip")?;
+            Ok((sf_bake::ProductKey::new("anim.cook", reference), clip.clone()))
+        }
+        fn subgraph(&mut self, _: &str) -> Result<sf_anim_graph::asset::GraphAsset, String> {
+            Err("none".into())
+        }
+    }
+    let skeleton = sf_anim::fixtures::biped();
+    let clips = [("idle", 0.0), ("turn", std::f32::consts::PI)].map(|(name, yaw)| {
+        let turned = sf_anim::fixtures::sampled(1.5, move |t| Quat::from_rotation_y(yaw * t / 1.5));
+        let track = sf_anim::SourceTrack { joint: "root".into(), rotation: Some(turned), ..sf_anim::SourceTrack::default() };
+        let src = sf_anim::SourceClip { name: name.into(), duration: 1.5, tracks: vec![track], ..sf_anim::SourceClip::default() };
+        sf_anim::cook_clip(&skeleton, &src, &sf_anim::ClipRules::default(), &sf_anim::CookSettings::default()).unwrap()
+    });
+    let ron = r#"(
+        params: [(name: "turn_clip", kind: Float(0.0))],
+        nodes: {
+            "sm": StateMachine(
+                states: [(name: "idle", node: "idle"), (name: "turn", node: "turn")],
+                transitions: [
+                    (from: "idle", to: "turn", when: [Greater("turn_clip", 0.5)], blend: Inertialize(0.15)),
+                    (from: "turn", to: "idle", when: [Less("turn_clip", 0.5)], blend: Inertialize(0.15)),
+                ],
+            ),
+            "idle": Clip(clip: "idle", looping: true),
+            "turn": Clip(clip: "turn", looping: false),
+        },
+        layers: [(node: "sm")],
+    )"#;
+    let graph = sf_anim_graph::compile_str("npc", ron, &skeleton, &mut Clips(clips.clone())).unwrap();
+    let bound = graph.clips.iter().map(|c| Arc::new(clips.iter().find(|k| k.name == c.reference).unwrap().clone())).collect();
+    Arc::new(sf_anim_bevy::AnimAsset::new(Arc::new(skeleton), Arc::new(graph), bound).unwrap())
+}
+
+/// A sword drawn near a walker in the middle of a turn clip: the fighter's body is drawn on from where it was and settles on its
+/// facing, and the graph is back in its idle (the fighter's feed never writes the turn's parameter).
+#[test]
+fn a_walker_promoted_in_the_middle_of_a_turn_ends_it_without_a_jump() {
+    use sf_controller::wrap_angle;
+    use sf_controller_bevy::{ControllerSettings, LocomotionIntent, MoveIntent, SfControllerPlugin, TurnClipNames};
+
+    let (mut app, player) = armed_with(|app| {
+        app.add_plugins((sf_anim_bevy::SfAnimPlugin, SfControllerPlugin::<tests::Statics>::default()));
+    });
+    app.world_mut().resource_mut::<ControllerSettings>().params.turn_clips = Some(TurnClipNames {
+        param: "turn_clip".into(),
+        machine: "sm".into(),
+        states: vec![("turn".into(), 1.0)],
+        from: vec!["idle".into()],
+        only_while: None,
+    });
+    let npc = walker(&mut app, player, 1.2);
+    let body = app.world().get::<CharacterBody>(npc).unwrap().body;
+    app.world_mut().entity_mut(body).insert((sf_anim_bevy::Animator::new(turn_asset()), sf_anim_bevy::AnimLod::forced(sf_anim_bevy::AnimTier::A0)));
+    app.world_mut().get_mut::<Mover>(npc).unwrap().animator = Some(body);
+    app.world_mut().entity_mut(npc).insert(MoveIntent::default());
+    frames(&mut app, 10);
+    let goal = wrap_angle(std::f32::consts::PI + 2.9);
+    app.world_mut().get_mut::<MoveIntent>(npc).unwrap().0 = LocomotionIntent { desired_facing: Some(goal), ..LocomotionIntent::IDLE };
+    frames(&mut app, 30);
+    let m = app.world().get::<Mover>(npc).unwrap();
+    assert!(m.body_turn().clip().is_some() && m.body_turn().offset().abs() > 1.0, "mid-turn: {:?}", m.body_turn());
+
+    let graph = app.world().get::<sf_anim_bevy::Animator>(body).unwrap().asset.graph.clone();
+    let (param, machine) = (graph.param("turn_clip").unwrap(), graph.node("sm").unwrap());
+    let drawn = |app: &App| Mover::yaw_of(app.world().get::<Transform>(npc).unwrap().rotation);
+    let (mut was, mut most, mut promoted) = (drawn(&app), 0.0f32, None);
+    hold_key(&mut app, KeyCode::KeyF, true);
+    for f in 0..240 {
+        if f == 2 {
+            hold_key(&mut app, KeyCode::KeyF, false);
+        }
+        app.update();
+        let yaw = drawn(&app);
+        most = most.max(wrap_angle(yaw - was).abs());
+        was = yaw;
+        if promoted.is_none() && app.world().get::<NpcFighter>(npc).is_some() {
+            promoted = Some(wrap_angle(yaw - app.world().get::<ActionBody>(npc).unwrap().loco.motion.yaw));
+        }
+    }
+    let behind = promoted.expect("promoted");
+    println!("measurement: promoted {:.0} degrees behind, at most {:.1} degrees a frame", behind.to_degrees(), most.to_degrees());
+    assert!(behind.abs() > 0.9, "in the middle of the turn: {behind}");
+    assert!(most < 0.12, "the drawn body jumped {most} rad in a frame");
+    let a = app.world().get::<sf_anim_bevy::Animator>(body).unwrap();
+    assert_eq!(a.instance.params.get(param)[0], 0.0, "the turn's parameter is back");
+    assert_eq!(graph.state_names(machine)[a.instance.current_state(machine).unwrap()], "idle");
+    let end = wrap_angle(was - app.world().get::<ActionBody>(npc).unwrap().loco.motion.yaw);
+    assert!(end.abs() < 0.02, "settled on its facing: {end} off");
+}
+
 fn health(app: &App, e: Entity) -> f32 {
     app.world().get::<Combatant>(e).unwrap().fighter.vitals.health.cur
 }

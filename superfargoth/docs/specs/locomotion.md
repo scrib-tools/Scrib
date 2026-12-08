@@ -337,8 +337,13 @@ and the drawn yaw follows that clip, scaled to the angle. The offset is in `Move
 probes, the look and hand targets), never in the tick state. It is given up, and settles with a half-life of
 `anim.turn.settle_halflife_s`, when the body walks, a montage starts, the stance changes, the graph leaves the clip, or the goal moves
 more than `anim.turn.slack_deg`. A turn starts only from the states the adapter lists (`TurnClipNames::from`). `Mover::turning` tells a
-host to hold a gesture back. `anim.turn.on` switches it. The offset sits on the root, not on the body child: a ragdoll hand-back restores
-the child's transform and a fighter loses its `Mover`, and both would leave a child's offset behind.
+host to hold a gesture back, or a hand or a seat that needs the body to face something. `anim.turn.on` switches it. The offset sits on the
+root, not on the body child: a ragdoll hand-back restores the child's transform, which would leave a child's offset behind.
+*A mover that goes mid-turn* (a fight takes the body): an observer on its removal (`end_turn`) puts the graph's parameter back to 0, which
+nobody else writes, and lets the feet go; the action body is drawn on from the same yaw (`ActionBody::drawn_at`) and settles by its `RenderCorrection`.
+*At objects no turn clip plays* (`Mover::turns_at_once`, set by the walkers' `npc_hold::turn_at_once` during an activity, an errand, a slot use
+past its search, a held prop or a use): a clip takes longer than the mover, so the hands reached from a body still 40 degrees behind. A
+turn from before settles first: the reach, the lead use and the seat entry wait for `!Mover::turning`.
 *Angles between the clips.* The clip nearest by ratio plays, up to `anim.turn.max_stretch` (1.55 either way); further off (a body with
 only the 90s asked for a half turn) the body turns without a clip to the end. With a 90 and a 180, every angle from 60 to 180 has one.
 *Planted feet.* What the clip doesn't cover goes into the planted leg, and the next step takes it out (`sf_anim_graph` `FootPlacement`,
@@ -347,11 +352,14 @@ the one owner of the feet). The controller tells the feet two things, only while
   lock, up to `FootGuards::hold_angle` (35 degrees; at the worst angle, 127 degrees, the clips need 32).
 - `UpdateInputs::hold_feet`, through the switches into and out of the clip: a lock goes on, place and heading, when the next state stands that
   foot within `FootGuards::hold` (0.2 of the leg) and `hold_angle`, instead of sliding to the new stance in the blend. The foot then rests
-  a few centimetres off the idle's stance until its next step, through gestures too. An interrupted turn lets go as any switch does.
-Nothing else sets them, so the player, the walk and the small turns are as before.
+  a few centimetres off the idle's stance until its next step, through gestures too (`SlotRequest::keep_feet`, set by the mannerisms). Any
+  other montage (a seat, a use, an attack) and a gait let it go, and so does a turn given up (`UpdateInputs::release_feet`).
+The limits are live tunables (`anim.graph.foot.*`, over each graph's own guards when set). Nothing else sets the inputs, so the player, the walk and the small turns are as before.
 *Measured* (`mw_walkers_bevy` `measure_turn_slides`, `measure_turns_in_a_row`, real clips): a planted ankle moves at most 1.2 cm at any angle from 60
 to 180, both ways, joins included (was 5.4-9.1), over 200 turns in a row too; the hips are lowered by up to 1.6 cm for it. The clips' own foot pivots stay
-(up to 27 degrees at left 130). Without a clip the same feet travel 24-51 cm.
+(up to 27 degrees at left 130). Without a clip the same feet travel 24-51 cm. The female and beast skeletons have all four clips (at most 1.3 cm).
+`r/skeleton.nif`, `r/dremora.nif` and `r/liche_king.nif` lack right 180 (the cook refuses the take: 12.4 cm, limit 12.0) and turn that way as
+before the clips; the mirror of left 180 cooks there but slid a foot 22 cm at its join, so it is not used.
 
 For roadmap row B4, once the owner has chosen clips. The clips, the distance curve (B1), distance-matched playback (B2a) and the stop and
 pivot predictor (B2b) exist; no graph state uses them.

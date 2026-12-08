@@ -334,6 +334,29 @@ pub(crate) fn follow_through(
     }
 }
 
+/// What a walker may be at with an object ([`turn_at_once`]).
+type AtObject = (
+    Option<&'static crate::slot_use::WalkerSlotUse>,
+    Option<&'static Holder>,
+    (Has<crate::activity::WalkerActivity>, Has<crate::errand::WalkerErrand>),
+    (Has<ActiveUse>, Has<UseAlign>, Has<PendingHold>, Has<PendingHeldUse>),
+);
+
+/// `FixedUpdate`, after the walkers' drives and before the movers step: a walker at an object (an activity, an errand, a seat
+/// or a prop) turns with its mover, never by a turn clip, which takes longer than the mover: its hands or its seat would start
+/// from a body still turned away (the round the owner approved 2026-12-07 has no turn clips).
+#[allow(clippy::type_complexity)] // system parameters
+pub(crate) fn turn_at_once(mut walkers: Query<(&mut Mover, AtObject), Without<sf_controller_bevy::Dormant>>) {
+    use sf_ai::slot_use::SlotPhase;
+    for (mut mover, (slot, holder, (activity, errand), (used, aligned, hold, next))) in &mut walkers {
+        let in_slot = slot.is_some_and(|u| !matches!(u.phase(), SlotPhase::Done | SlotPhase::Seeking { .. }));
+        let at_once = in_slot || holder.is_some_and(|h| h.carrier.held().is_some()) || activity || errand || used || aligned || hold || next;
+        if mover.turns_at_once != at_once {
+            mover.turns_at_once = at_once;
+        }
+    }
+}
+
 /// `FixedUpdate`, before the movers step: each [`UseAlign`] walker moves onto its stand pose (a straight move at
 /// `interact.use.align_mps` and `interact.use.align_turn_dps`, `lead_in`'s align), then the link starts its use.
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -937,6 +960,13 @@ pub(crate) fn link(
                             }
                             continue;
                         }
+                    }
+                    if mover.is_some_and(Mover::turning) {
+                        // The drawn body still turns behind the mover: the hand reaches once it is there.
+                        if first {
+                            commands.entity(e).insert(HeldAttach(Some(at)));
+                        }
+                        continue;
                     }
                 }
                 if pending.is_some() {

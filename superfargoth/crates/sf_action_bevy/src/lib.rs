@@ -254,6 +254,14 @@ impl ActionBody {
         }
     }
 
+    /// A body taken over while it was drawn at `yaw`, behind its own (a turn its last owner drew): it is drawn from there and
+    /// settles onto its own ([`RenderCorrection`]). The gameplay yaw is the tick state's.
+    #[must_use]
+    pub fn drawn_at(mut self, yaw: f32) -> Self {
+        self.correction = RenderCorrection::turned(yaw - self.loco.motion.yaw);
+        self
+    }
+
     /// Moves the body without drawing the way there (spawn, load, a scripted teleport).
     pub fn teleport(&mut self, position: WorldPos, yaw: f32) {
         self.restore(Locomotion::new(position, yaw));

@@ -66,6 +66,13 @@ impl RenderCorrection {
         self.clamp(p);
     }
 
+    /// A body drawn turned by `yaw` off the gameplay one when it got this correction (handed over in the middle of a turn):
+    /// it settles from there, past [`CorrectionParams::max_yaw`] too.
+    #[must_use]
+    pub fn turned(yaw: f32) -> Self {
+        Self { yaw: wrap_angle(yaw), ..Self::default() }
+    }
+
     /// Decays the offset over `dt` (frame time: this is presentation) for a character moving
     /// at `speed` m/s on the plane.
     pub fn update(&mut self, p: &CorrectionParams, speed: f32, dt: f32) {
@@ -88,7 +95,8 @@ impl RenderCorrection {
             self.yaw = yaw_before + turn.clamp(-max_turn, max_turn);
             self.yaw_velocity = self.yaw_velocity.clamp(-p.max_yaw_rate, p.max_yaw_rate);
         }
-        self.clamp(p);
+        // One that began further off never jumps to the limit.
+        self.clamp(&CorrectionParams { max_yaw: p.max_yaw.max(yaw_before.abs()), ..*p });
         if self.offset.length_squared() < 1e-8 && self.yaw.abs() < 1e-5 {
             *self = Self::default();
         }

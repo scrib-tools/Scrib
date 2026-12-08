@@ -422,17 +422,19 @@ fn print_animation(anim: &mw_bake::anim::AnimBakeReport) {
         eprintln!("  failed: {key}: {error}");
     }
     // Cook verdicts (BG-193 foot lock): the slot plays its next candidate or its fallback. One line per clip (the
-    // first skeleton's reason; the subject is `<target skeleton>|<anim.cook subject>`).
-    let mut by_clip: std::collections::BTreeMap<&str, (usize, &str)> = std::collections::BTreeMap::new();
+    // first skeleton's reason; the subject is `<target skeleton>|<anim.cook subject>`), with the skeletons when only some refuse it.
+    let mut by_clip: std::collections::BTreeMap<&str, (Vec<&str>, &str)> = std::collections::BTreeMap::new();
     for (key, error) in &anim.rejected {
-        let clip = key.subject.split_once('|').map_or(key.subject.as_str(), |(_, anim)| anim.rsplit('|').next().unwrap_or(anim));
-        by_clip.entry(clip).or_insert((0, error.as_str())).0 += 1;
+        let (skeleton, clip) = key.subject.split_once('|').map_or(("", key.subject.as_str()), |(s, anim)| (s, anim.rsplit('|').next().unwrap_or(anim)));
+        by_clip.entry(clip).or_insert((Vec::new(), error.as_str())).0.push(skeleton);
     }
     if !by_clip.is_empty() {
         println!("animation: {} library clips rejected by the cook (their slots fall back)", by_clip.len());
     }
+    let most = by_clip.values().map(|(s, _)| s.len()).max().unwrap_or(0);
     for (clip, (skeletons, error)) in by_clip {
         let why = error.split_once(mw_bake::anim::REJECTED).map_or(error, |(_, w)| w.trim_start_matches(": "));
-        println!("  rejected: {clip} ({skeletons} skeletons): {why}");
+        let which = if skeletons.len() < most { format!(": {}", skeletons.join(", ")) } else { String::new() };
+        println!("  rejected: {clip} ({} skeletons{which}): {why}", skeletons.len());
     }
 }

@@ -833,6 +833,10 @@ pub(crate) fn drive_slot_uses(
                 if u.pose.as_ref().is_none_or(|p| p.slot != slot) {
                     // `IN9b`: a use leads in first (the chair pulled out), the pose waits for it.
                     if !u.lead_checked {
+                        if mover.turning() {
+                            // The rest of a turn from before the use: no hand on the piece from a body still turned away.
+                            continue;
+                        }
                         u.lead_checked = true;
                         let plan = u.plan.take().or_else(|| leads.plan(anim.as_deref(), slot, def.verb.verb, world.rotation));
                         u.undo = plan.as_ref().filter(|p| p.out).and_then(|p| Some((slot.placement, p.on_leave.clone()?)));
@@ -908,7 +912,7 @@ pub(crate) fn drive_slot_uses(
                         u.reapproach = false;
                         info!("slot use: {entity} at the seat's entrance, {state:?}: {:.2} m off it", (to - feet).with_y(0.0).length());
                     }
-                    let Some(entry) = u.entry else { continue };
+                    let Some(entry) = u.entry.filter(|_| !mover.turning()) else { continue };
                     let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side)).unwrap_or_default();
                     let len = clips.enter.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s));
                     if let Some(a) = anim.as_deref_mut() {

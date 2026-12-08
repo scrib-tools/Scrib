@@ -144,6 +144,8 @@ pub struct BodyTurn {
     clip_yaw: f32,
     /// A clip goes into or out of the standing pose in the last step (not an interruption).
     holds_feet: bool,
+    /// The last step gave a running turn up.
+    gave_up: bool,
     run: Option<Run>,
     /// A goal no clip is near enough for, or whose clip never started (the graph was in a state that can't turn): not
     /// asked for again.
@@ -168,6 +170,11 @@ impl BodyTurn {
         self.holds_feet
     }
 
+    /// The last [`Self::step`] gave the running turn up (a step, an attack, a new order): the feet it held let go.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up
+    }
+
     /// The clip the graph should play (an index in [`TurnInput::clips`]).
     pub fn clip(&self) -> Option<usize> {
         self.run.map(|r| r.clip)
@@ -180,7 +187,7 @@ impl BodyTurn {
 
     /// Whether [`Self::step`] has nothing to do for a body drawn at `drawn` last frame whose mover turns to `goal`.
     pub fn idle(&self, drawn: f32, goal: f32, p: &BodyTurnParams) -> bool {
-        !self.turning() && !self.holds_feet && self.refused.is_none() && (!p.on || wrap_angle(goal - drawn).abs() < p.min_angle)
+        !self.turning() && !self.holds_feet && !self.gave_up && self.refused.is_none() && (!p.on || wrap_angle(goal - drawn).abs() < p.min_angle)
     }
 
     /// One drawn frame. `yaw_at(clip, time)` is the clip's root yaw at `time`.
@@ -190,9 +197,10 @@ impl BodyTurn {
         }
         self.clip_yaw = 0.0;
         self.holds_feet = false;
-        if let Some(was) = self.run.take()
-            && let Some(run) = self.go_on(was, i, p)
-        {
+        let was = self.run.take();
+        let run = was.and_then(|was| self.go_on(was, i, p));
+        self.gave_up = was.is_some() && run.is_none();
+        if let (Some(was), Some(run)) = (was, run) {
             let clip = i.clips[run.clip];
             let turned = yaw_at(run.clip, run.time);
             self.clip_yaw = turned - yaw_at(run.clip, was.time);
@@ -407,6 +415,11 @@ mod tests {
             assert!(r.turn.offset().abs() > 0.5, "{name}: mid-turn");
             assert!(r.turn.holds_feet(), "{name}");
             let stands = brk(&mut r);
+            let gave_up = (0..3).filter(|_| {
+                r.frame(stands);
+                r.turn.gave_up()
+            });
+            assert_eq!(gave_up.count(), 1, "{name}: the feet are told once");
             for _ in 0..290 {
                 r.frame(stands);
             }

@@ -164,6 +164,10 @@ pub struct UpdateInputs<'a> {
     /// Planted feet stay where they stand through a state switch in this update
     /// ([`FootGuards::hold`](crate::asset::FootGuards::hold)): the host goes between two standing clips.
     pub hold_feet: bool,
+    /// What [`hold_feet`](Self::hold_feet) kept lets go in this update (the host gave the turn clip up): it wins over it.
+    pub release_feet: bool,
+    /// The foot placement tunables set over the graph's own guards.
+    pub foot: crate::asset::FootTuning,
     /// How far the hips sit above the clip's own (`FootPlacement`, meters, character space): the feet stay where
     /// they are put and only the legs take it, as far as they reach. A sitter on a seat higher than its clip's.
     pub body_lift: f32,
@@ -1112,6 +1116,10 @@ impl GraphInstance {
         self.inertial.apply(&mut out.pose);
         let switched = self.request.is_some() && self.inertial.is_active();
         let inertializing = self.inertial.is_active();
+        // A gait or a montage of its own footwork: feet held since a turn clip are not its feet.
+        let lets_go = inputs.release_feet
+            || self.stride.1 > EPS
+            || self.slots.iter().any(|s| s.playing.as_ref().is_some_and(|m| !m.req.keep_feet));
         // The history and the probe origins see the animated pose, without the
         // physics share: inertialization runs before the physics blend, so a
         // state switch under a partial ragdoll starts from the animated pose and
@@ -1144,6 +1152,7 @@ impl GraphInstance {
             hits: &self.hits,
             physics: self.physics.as_ref().map_or(&[], |p| &p.weights),
             switched,
+            lets_go,
             landing: &landing,
             inertializing,
             probes: &mut out.probe_origins,
