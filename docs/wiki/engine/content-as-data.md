@@ -59,9 +59,6 @@ Code vocabulary or a file format opts out: `// content: code (reason)` on the li
 
 ## Known limits
 
-- The base files are compiled in: an edit to one is live in a dev build, but the next build recompiles its crate and
-  those above it, and a new file needs a line in a Rust list (the fix is
-  designed: `bevyrrowind/docs/specs/base-content.md`). A new record goes in an existing file where one fits.
 - The game's graphs are written by `mw_graphs/src/build.rs`; a test compares the files with its output
   (`mw_graphs/src/tests.rs:12`). Until that is turned round, edit the builder and bless.
 - The sword moveset (`mw_combat/data/movesets/`) and the action rules (`sf_action/src/*_rules.ron`) are text, but

@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# The shipped graphs, moves and clip slots.
+mw_base.workspace = true
 glam.workspace = true
 mw_anim.workspace = true
 mw_nif.workspace = true

@@ -5671,6 +5671,7 @@ dependencies = [
  "mw_actors",
  "mw_anim",
  "mw_bake",
+ "mw_base",
  "mw_install",
  "mw_nif",
  "mw_vfs",

@@ -80,7 +80,7 @@ function knower(names) {
 /** The names the shipped data defines: clip slots and record ids (tunables are declared in code, so not theirs). */
 function dataNames() {
   const names = [];
-  const slots = join(root, "bevyrrowind/crates/mw_graphs/data/animation/sources.ron");
+  const slots = join(root, "bevyrrowind/base/animation/sources.ron");
   const records = join(root, "bevyrrowind/base/records");
   for (const p of [slots, records]) if (!existsSync(p)) { console.error(`${p}: not there: the data moved, fix dataNames()`); process.exit(2); }
   for (const m of readFileSync(slots, "utf8").matchAll(/^\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)":/gm)) names.push(m[1]);

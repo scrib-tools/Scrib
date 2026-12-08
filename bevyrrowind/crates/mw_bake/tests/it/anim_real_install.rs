@@ -56,7 +56,7 @@ fn count(manifest: &Manifest, step: &str) -> usize {
 #[allow(clippy::too_many_lines)]
 fn every_actor_graph_compiles_from_the_store() {
     let Some(c) = content() else { return };
-    for (path, _) in mw_graphs::BUILTIN {
+    for path in Template::ALL.map(Template::path) {
         assert!(c.vfs.contains(&VfsPath::new(path).unwrap()), "builtin layer: {path}");
     }
     let t = Instant::now();

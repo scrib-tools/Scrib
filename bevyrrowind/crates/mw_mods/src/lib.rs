@@ -5,8 +5,8 @@
 //! synthesizes:
 //!
 //! - the **builtin mod** [`BUILTIN`] (`mw`): the base content folders
-//!   ([`base_folders`]), then layers the host passes in (the shipped animation
-//!   graphs, the `mw` Luau runtime under `scripts/mw/`).
+//!   ([`base_folders`]), then layers the host passes in (the `mw` Luau runtime
+//!   under `scripts/mw/`).
 //!   [`pin_builtin`] keeps it first in every profile, so it mounts lowest and
 //!   any mod overrides its files;
 //! - one mod per **content file** (ESM/ESP) in `Data Files`, id from
@@ -49,9 +49,6 @@ use sf_mods::{
 use sf_records::{RecordDb, SourceId};
 use sf_vfs::{DirSource, MemSource, VfsPath, VfsSource};
 use tes3::esp::{FileType, Plugin};
-
-mod disk;
-pub use disk::listed_dir;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
@@ -424,7 +421,7 @@ impl ContentAdapter for MwAdapter {
 
     fn discover(&self, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
         let mut builtin = ModManifest::synthesized(builtin_id(), "Bevyrrowind builtin", Version::parse(VERSION).expect("crate version"));
-        builtin.description = "the base content, the shipped animation graphs and the mw script runtime; mounted lowest".into();
+        builtin.description = "the base content and the mw script runtime; mounted lowest".into();
         builtin.content.records = RECORD_FOLDERS.map(str::to_owned).to_vec();
         let plugins = self.discover_plugins(issues);
         let mut data = ModManifest::synthesized(data_id(), "Data Files (loose)", Version::new(0, 0, 0));
@@ -546,7 +543,7 @@ impl ContentAdapter for MwAdapter {
     fn stamp(&self, manifest: &ModManifest) -> Vec<u8> {
         let mut out = format!("{ADAPTER} {VERSION}\n").into_bytes();
         if manifest.id.as_str() == BUILTIN {
-            // Generated layers: their bytes (small: graphs, the Luau runtime). The base folders are stat-ed.
+            // Generated layers: their bytes (small: the Luau runtime, the UI theme). The base folders are stat-ed.
             for layer in &self.builtin {
                 let mut paths = Vec::new();
                 layer.visit_files(&mut |p| paths.push(p));

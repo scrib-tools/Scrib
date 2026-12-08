@@ -314,7 +314,7 @@ impl Step for AnimGroupsStep {
 /// `mw.anim.source_clips`: the clip names a library file holds (postcard
 /// `Vec<String>`), so a slot whose clip the user's version of the file lacks
 /// falls back instead of failing its graph.
-pub struct SourceClipsStep;
+pub struct SourceClipsStep(pub AnimImporters);
 
 impl SourceClipsStep {
     pub fn decode(bytes: &[u8]) -> Result<Vec<String>, postcard::Error> {
@@ -340,7 +340,7 @@ impl Step for SourceClipsStep {
         let names = if gltf {
             sf_anim::list_gltf_clips(subject, &bytes).map_err(|e| BakeError::step(&key, e.to_string()))?
         } else {
-            let importer = anim_importers().for_path(subject).cloned().ok_or_else(|| BakeError::step(&key, "no animation importer"))?;
+            let importer = self.0.for_path(subject).cloned().ok_or_else(|| BakeError::step(&key, "no animation importer"))?;
             importer.import(subject, &bytes).map_err(|e| BakeError::step(&key, e.to_string()))?.clips.into_iter().map(|c| c.name).collect()
         };
         Ok(postcard::to_stdvec(&names).expect("in-memory serialization"))
@@ -887,13 +887,14 @@ pub fn pose_subject(skeleton: &str, name: &str) -> String {
     format!("{skeleton}|{name}")
 }
 
-/// Every shipped key-pose move on every set whose graphs include the humanoid template (the slots that play them,
-/// `mw_graphs` sources), baked with the clips so the graph compile finds them cooked. A mod graph naming another
-/// move cooks it inline.
+/// Every key-pose move a slot of the manifest plays (the content's, so a mod's too), on every set whose graphs include
+/// the humanoid template, baked with the clips so the graph compile finds them cooked. A move only a graph names cooks
+/// inline.
 fn pose_keys(rules: &MwAnimRules, sets: &ActorSets, keys: &mut Vec<ProductKey>) {
     let humanoid = mw_graphs::Template::Humanoid.path();
+    let poses = rules.manifest().poses();
     for set in sets.sets.values().filter(|s| s.graphs.contains(humanoid) && rules.skeletons.contains_key(&s.skeleton)) {
-        keys.extend(mw_graphs::poses::POSES.iter().map(|(name, _)| ProductKey::new(ANIM_POSE, pose_subject(&set.skeleton, name))));
+        keys.extend(poses.iter().map(|name| ProductKey::new(ANIM_POSE, pose_subject(&set.skeleton, name))));
     }
 }
 
@@ -969,7 +970,7 @@ pub fn bake_animation(baker: &mut Baker, sets: &ActorSets, sources: &AnimSources
     let phase1 = AnimBake::new(anim_importers_for(&manifest), Arc::new(MwAnimRules::with_sources(manifest.clone())), CookSettings::default());
     phase1.register(baker);
     baker.register(AnimGroupsStep);
-    baker.register(SourceClipsStep);
+    baker.register(SourceClipsStep(anim_importers_for(&manifest)));
     let mut keys: Vec<ProductKey> = files.iter().map(|f| ProductKey::new(ANIM_GROUPS, *f)).collect();
     keys.extend(sets.sets.keys().map(|s| ProductKey::new(SKELETON_COOK, s.as_str())));
     for file in &library_files {

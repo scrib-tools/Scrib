@@ -1,6 +1,6 @@
 # Base content as a folder
 
-> **Agent summary (2026-12-08).** Status: slices 1 and 2 built (2026-12-08), 3 next; 4 and 5 wait (owner 2026-12-08: the animation graph first, combat later). Owner go 2026-12-08
+> **Agent summary (2026-12-08).** Status: slices 1 to 3 built (2026-12-08); 4 and 5 wait (owner 2026-12-08: the animation graph first, combat later). Owner go 2026-12-08
 > (audit `docs/reviews/data-vs-code-audit-2026-12-08.html`, step 2). Framework side: `superfargoth/docs/specs/mods.md`
 > "Base content folders". No new research: that spec and the audit hold the sources.
 
@@ -61,8 +61,8 @@ again, and would hide a broken package. `sf_base::FRAMEWORK` and `mw_base::GAME`
 few defaults that exist before a VFS does. It reads at run time, so a test that uses it needs no rebuild.
 
 **Lists that go.** `BASE_RECORDS`, `BUILTIN_DATA`, `mw_graphs::BUILTIN`, `POSES`, `ListedDir`, `BuiltinFolders`,
-`embedded_with_disk`, and the `#[cfg(feature = "dev")]` disk mounts in `mw_boot_bevy/src/mods.rs:113-143`. The bake lists poses
-from the VFS folder `animation/poses/`. Dev and release then differ only in the watcher.
+`embedded_with_disk`, and the `#[cfg(feature = "dev")]` disk mounts in `mw_boot_bevy/src/mods.rs:113-143`. The bake takes
+the poses its manifest's slots play (`SourcesManifest::poses`), so a mod's pose needs no list. Dev and release then differ only in the watcher.
 
 ## Slices
 
@@ -70,7 +70,7 @@ from the VFS folder `animation/poses/`. Dev and release then differ only in the 
 |---|---|---|
 | 1 | `sf_mods`: a `content.records` entry ending in `/` means every record file below it, by path order, resolved again at each record step and in `LoadedProfile::route` | a made-up mod gains a second record file after loading; the route calls it a record and the reload applies it |
 | 2 | `sf_base`, `mw_base`; move the records, dialogue, AI and weather files; mount the folders; tests read `text()` | `RecordDb` holds the same records before and after (dump compared once); a new file in `records/` is applied |
-| 3 | `mw_graphs` files move; poses listed from the VFS; the bake takes its manifest from the VFS it was given everywhere | bake product keys unchanged; a mod's pose file under a made-up name is baked |
+| 3 | `mw_graphs` files move; poses taken from the manifest's slots; the bake takes its manifest from the VFS it was given everywhere | bake product keys unchanged; a mod's pose file under a made-up name is baked |
 | 4 | moveset, sparring and action rules read through the VFS | a mod layer that changes one attack's field changes the compiled sheet, and one rule the rule set |
 | 5 | levels, kits and scenes listed from their folders | a level file dropped in `levels/` is listed and opens by name |
 

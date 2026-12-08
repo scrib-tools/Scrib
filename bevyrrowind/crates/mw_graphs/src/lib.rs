@@ -1,8 +1,8 @@
 //! Morrowind animation graphs for `sf_anim_graph` (Bevy-free).
 //!
 //! - [`build`]: the templates ([`Template`]: humanoid, first person,
-//!   creature) built in code and shipped as RON under `data/` ([`BUILTIN`],
-//!   VFS paths as `mw_actors::ActorConfig` names them), so mods replace or
+//!   creature) built in code and shipped as RON in the base folder
+//!   (`bevyrrowind/base/`, VFS paths as `mw_actors::ActorConfig` names them), so mods replace or
 //!   patch them like any graph asset.
 //! - [`AnimSet`]: one skeleton with its KF/NIF animation groups, the
 //!   `CompileSource` that resolves the templates' clip references
@@ -30,41 +30,16 @@ pub use build::{Stance, Template, asset, to_ron};
 use sf_anim_graph::CompiledGraph;
 pub use source::{ATTACK_SUBPARTS, AnimSet, ClipPart, HUMANOID_SETS, HumanoidSet, attack_part, creature_animations};
 
-/// The shipped graph assets: `(VFS path, RON text)`.
-pub const BUILTIN: [(&str, &str); 3] = [
-    ("animation/graphs/mw_humanoid.animgraph.ron", include_str!("../data/animation/graphs/mw_humanoid.animgraph.ron")),
-    ("animation/graphs/mw_first_person.animgraph.ron", include_str!("../data/animation/graphs/mw_first_person.animgraph.ron")),
-    ("animation/graphs/mw_creature.animgraph.ron", include_str!("../data/animation/graphs/mw_creature.animgraph.ron")),
-];
-
-/// Label of the [`builtin_source`] layer.
-pub const BUILTIN_LABEL: &str = "builtin:mw_graphs";
-
-/// The shipped graph assets, key-pose moves ([`poses::POSES`]) and the clip
-/// slot manifest ([`sources::SOURCES_PATH`]) as a VFS layer. Mount it first
-/// (lowest priority, under the archives and `Data Files`): the graphs then
-/// resolve at the `mw_actors::ActorConfig` paths like any content, and a mod
-/// file at the same path replaces them (everything is a mod).
-pub fn builtin_source() -> sf_vfs::MemSource {
-    builtin_files().into_iter().fold(sf_vfs::MemSource::new(BUILTIN_LABEL), |source, (path, text)| source.with(&path, text))
-}
-
-/// Every file of [`builtin_source`]: `(VFS path, text)`, the path relative to [`data_dir`].
-pub fn builtin_files() -> Vec<(String, &'static str)> {
-    let graphs = BUILTIN.iter().map(|(path, text)| ((*path).to_owned(), *text));
-    let poses = poses::POSES.iter().map(|(name, text)| (poses::pose_path(name), *text));
-    graphs.chain(poses).chain([(sources::SOURCES_PATH.to_owned(), sources::SOURCES)]).collect()
-}
-
-/// The folder the [`builtin_files`] were compiled from (this checkout's `mw_graphs/data`): dev
-/// builds mount it over the embedded layer so an edit shows without a rebuild (MQ21).
-pub fn data_dir() -> std::path::PathBuf {
-    std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data"))
+/// The game's base content folder as a VFS layer (graphs, key-pose moves, the clip slot manifest): the lowest layer, a
+/// mod file at the same path replaces any. For tests and tools; the game mounts it through `mw_mods`.
+pub fn builtin_source() -> sf_vfs::DirSource {
+    let dir = mw_base::GAME.dir().unwrap_or_else(|e| panic!("{e}"));
+    sf_vfs::DirSource::scan("base:game", dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
 }
 
 /// The shipped RON of a template.
-pub fn builtin(t: Template) -> &'static str {
-    BUILTIN.iter().find(|(p, _)| *p == t.path()).map(|(_, text)| *text).expect("every template ships")
+pub fn builtin(t: Template) -> String {
+    mw_base::GAME.text(t.path())
 }
 
 /// The template a creature plays, from its CREA flags: biped creatures
@@ -100,7 +75,7 @@ pub struct Validation {
 
 /// Compiles the shipped template for `set` and reports clip resolutions.
 pub fn validate(set: &mut AnimSet, t: Template) -> Result<Validation, String> {
-    let asset = sf_anim_graph::asset::parse_graph(builtin(t))?;
+    let asset = sf_anim_graph::asset::parse_graph(&builtin(t))?;
     let graph = set.compile(&format!("{}:{}", set.name, t.path()), &asset)?;
     let mut fell_back = Vec::new();
     let mut dropped = Vec::new();

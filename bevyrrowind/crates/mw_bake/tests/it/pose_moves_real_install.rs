@@ -12,7 +12,7 @@ use glam::{Affine3A, EulerRot, Quat, Vec3};
 use mw_bake::VfsInputs;
 use mw_bake::anim::{self, ANIM_POSE, ActorAnimSet, ActorSets, AnimLibrary, pose_subject};
 use mw_bake::sources::AnimSources;
-use mw_graphs::poses::{POSES, parse_pose};
+use mw_graphs::poses::{builtin_pose, builtin_poses, parse_pose};
 use mw_graphs::sources::SourcesManifest;
 use mw_graphs::{HUMANOID_SETS, Template};
 use mw_install::MorrowindInstall;
@@ -90,8 +90,9 @@ fn every_pose_move_bakes_and_spans_its_keys() {
     eprintln!("forward (WalkForward1h travel): {fwd}");
     let graph = b.library.graph(Template::Humanoid.path(), HUMANOID_SETS[0].skeleton).unwrap();
     let manifest = SourcesManifest::builtin();
-    for (name, text) in POSES {
-        let seq = parse_pose(text).unwrap();
+    for name in &builtin_poses() {
+        let name = name.as_str();
+        let seq = parse_pose(&builtin_pose(name).unwrap()).unwrap();
         let clip = pose_clip(&b, name);
         assert!((clip.duration - seq.duration()).abs() < 1e-4, "{name}: {} s vs keys {} s", clip.duration, seq.duration());
         // The pose at each key: the cooked clip against the cook's own frames (bases from the same products).

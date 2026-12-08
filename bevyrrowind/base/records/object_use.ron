@@ -1,7 +1,7 @@
 // Bevyrrowind's object uses (builtin mod `mw`; superfargoth interaction-object-use.md, OU3): how the humanoid
 // skeleton's hands sit, its finger poses, the prop classes and their uses, and which records are which class.
-// Every grip, keypoint, angle and finger value lives here, not in code. Dev builds mount this file from disk
-// (`MwAdapter::with_builtin_from_disk`): saving it rebuilds the table and a running use takes the new grip on
+// Every grip, keypoint, angle and finger value lives here, not in code. The game reads this file at run time;
+// in a dev build, saving it rebuilds the table and a running use takes the new grip on
 // the next frame. A mod patches one field (`patch(kind: "sf.interact.use", id: "cup.drink", set: { "grips.main.curl": 0.8 })`).
 //
 // Frames: object (class) frame +Y up, metres; rotations `(x, y, z)` Euler degrees applied X, Y, Z. The hand frame

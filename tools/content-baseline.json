@@ -98,22 +98,6 @@
    ]
   },
   "mw_graphs": {
-   "embed": [
-    "src/lib.rs (\"animation/graphs/mw_creature.animgraph.ron\", include_str!(\"../data/animation/graphs/mw_creature.animgraph.ron\")),",
-    "src/lib.rs (\"animation/graphs/mw_first_person.animgraph.ron\", include_str!(\"../data/animation/graphs/mw_first_person.animgraph.ron\")),",
-    "src/lib.rs (\"animation/graphs/mw_humanoid.animgraph.ron\", include_str!(\"../data/animation/graphs/mw_humanoid.animgraph.ron\")),",
-    "src/poses.rs (\"backstep\", include_str!(\"../data/animation/poses/backstep.pose.ron\")),",
-    "src/poses.rs (\"drink\", include_str!(\"../data/animation/poses/drink.pose.ron\")),",
-    "src/poses.rs (\"guard_1h\", include_str!(\"../data/animation/poses/guard_1h.pose.ron\")),",
-    "src/poses.rs (\"guard_2h\", include_str!(\"../data/animation/poses/guard_2h.pose.ron\")),",
-    "src/poses.rs (\"guard_shield\", include_str!(\"../data/animation/poses/guard_shield.pose.ron\")),",
-    "src/poses.rs (\"jump_attack_1h\", include_str!(\"../data/animation/poses/jump_attack_1h.pose.ron\")),",
-    "src/poses.rs (\"kick\", include_str!(\"../data/animation/poses/kick.pose.ron\")),",
-    "src/poses.rs (\"parried\", include_str!(\"../data/animation/poses/parried.pose.ron\")),",
-    "src/poses.rs (\"parry_1h\", include_str!(\"../data/animation/poses/parry_1h.pose.ron\")),",
-    "src/poses.rs (\"riposte_1h\", include_str!(\"../data/animation/poses/riposte_1h.pose.ron\")),",
-    "src/sources.rs pub const SOURCES: &str = include_str!(\"../data/animation/sources.ron\");"
-   ],
    "names": [
     "src/build.rs const DIRECTIONS: [(&str, (f32, f32)); 4] =[(\"Forward\", (0.0, 1.0)), (\"Back\", (0.0, -1.0)), (\"Left\", (-1.0, 0.0)), (\"Right\", (1.0, 0.0))];",
     "src/build.rs const STRAFE_DIRECTIONS: [(&str, (f32, f32)); 8] = [",

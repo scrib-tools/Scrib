@@ -119,7 +119,7 @@ fn humanoid_sim_with(index: usize, gait: bool) -> Option<Sim> {
         // Measurement sweeps: the shipped graph with another turn unplant angle (P-IK5;
         // degrees, 1000 = off, the drift limit alone) or plant speed (AN1d; leg reaches/s,
         // 0 = off, the curves alone).
-        let mut asset = sf_anim_graph::asset::parse_graph(mw_graphs::builtin(Template::Humanoid)).unwrap();
+        let mut asset = sf_anim_graph::asset::parse_graph(&mw_graphs::builtin(Template::Humanoid)).unwrap();
         for op in &mut asset.procedural {
             if let sf_anim_graph::asset::OpSpec::FootPlacement { guards, .. } = op {
                 guards.unplant_angle = unplant_angle.map_or(guards.unplant_angle, f32::to_radians);

@@ -40,7 +40,7 @@ use crate::physics::Dead;
 
 const HZ: usize = 60;
 static SHIPPED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/mannerisms.ron"));
-const GRAPH: &str = include_str!("../../mw_graphs/data/animation/graphs/mw_humanoid.animgraph.ron");
+static GRAPH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("animation/graphs/mw_humanoid.animgraph.ron"));
 
 fn db(text: &str) -> RecordDb {
     let mut db = RecordDb::new();

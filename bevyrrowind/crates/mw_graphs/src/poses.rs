@@ -1,7 +1,7 @@
 //! Key-pose moves (AN37; `bevyrrowind/docs/specs/combat-clips.md` "Missing moves", `superfargoth/docs/specs/animation.md`
 //! "Key-pose sequences"): the moves Morrowind never recorded (backstep, parry, riposte, kick, held guards, the parried
-//! recoil, a jumping attack), authored as `sf_anim::PoseSeq` RON under `data/animation/poses/` and shipped in the
-//! [`crate::builtin_source`] layer, so a mod file at the same path replaces one. A graph clip names one as
+//! recoil, a jumping attack), authored as `sf_anim::PoseSeq` RON in the base folder
+//! (`bevyrrowind/base/animation/poses/`), so a mod file at the same path replaces one. A graph clip names one as
 //! `pose:<name>` ([`POSE_PREFIX`]); its key poses start from Morrowind's own clips (`from: Clip(clip: "Idle1h", ..)`,
 //! resolved on the actor's skeleton), so the cooked move fits every humanoid set. The bake cooks them
 //! (`mw_bake::anim` step `mw.anim.pose`); [`crate::AnimSet`] does the same in memory.
@@ -13,23 +13,13 @@ use sf_anim::{Clip, CookSettings, LocalPose, PoseBase, PoseSeq, Skeleton, Trs, c
 /// A graph clip reference to a key-pose move: `pose:<name>`.
 pub const POSE_PREFIX: &str = "pose:";
 
-/// The shipped moves: `(name, RON text)`.
-pub const POSES: [(&str, &str); 10] = [
-    ("backstep", include_str!("../data/animation/poses/backstep.pose.ron")),
-    ("parry_1h", include_str!("../data/animation/poses/parry_1h.pose.ron")),
-    ("riposte_1h", include_str!("../data/animation/poses/riposte_1h.pose.ron")),
-    ("kick", include_str!("../data/animation/poses/kick.pose.ron")),
-    ("guard_1h", include_str!("../data/animation/poses/guard_1h.pose.ron")),
-    ("guard_2h", include_str!("../data/animation/poses/guard_2h.pose.ron")),
-    ("guard_shield", include_str!("../data/animation/poses/guard_shield.pose.ron")),
-    ("parried", include_str!("../data/animation/poses/parried.pose.ron")),
-    ("jump_attack_1h", include_str!("../data/animation/poses/jump_attack_1h.pose.ron")),
-    ("drink", include_str!("../data/animation/poses/drink.pose.ron")),
-];
+/// The folder of the moves.
+pub const POSES_DIR: &str = "animation/poses";
+const POSE_EXTENSION: &str = "pose.ron";
 
 /// The VFS path of move `name`.
 pub fn pose_path(name: &str) -> String {
-    format!("animation/poses/{name}.pose.ron")
+    format!("{POSES_DIR}/{name}.{POSE_EXTENSION}")
 }
 
 /// The move a `pose:<name>` reference names.
@@ -37,9 +27,15 @@ pub fn pose_name(reference: &str) -> Option<&str> {
     reference.strip_prefix(POSE_PREFIX).filter(|n| !n.is_empty())
 }
 
+/// The shipped moves' names, sorted: the files of [`POSES_DIR`].
+pub fn builtin_poses() -> Vec<String> {
+    let name = |path: String| Some(path.strip_prefix(POSES_DIR)?.strip_prefix('/')?.strip_suffix(POSE_EXTENSION)?.strip_suffix('.')?.to_owned());
+    mw_base::GAME.files(POSES_DIR, POSE_EXTENSION).into_iter().filter_map(name).collect()
+}
+
 /// The shipped RON of move `name`.
-pub fn builtin_pose(name: &str) -> Option<&'static str> {
-    POSES.iter().find(|(n, _)| *n == name).map(|(_, text)| *text)
+pub fn builtin_pose(name: &str) -> Option<String> {
+    builtin_poses().iter().any(|n| n == name).then(|| mw_base::GAME.text(&pose_path(name)))
 }
 
 /// Parses a move's RON.

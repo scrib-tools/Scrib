@@ -115,6 +115,34 @@ fn a_vfs_manifest_layer_swaps_a_slots_clip_and_adds_a_slot() {
     assert_eq!(reference(&modded, VAULT).as_deref(), Some("quaternius_ual2:SafetyVault"));
 }
 
+/// A key-pose move of a mod, under a made-up name, that one slot of the mod's manifest plays: it is baked and the graph
+/// plays it by the slot's name. No list in Rust names a move.
+#[test]
+fn a_mods_own_pose_move_is_baked() {
+    let Some(install) = setup() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("store")).unwrap();
+    let mut layer = manifest("ClimbUp_1m", false);
+    let mut slot = layer.slots[WAIST].clone();
+    slot.candidates.clear();
+    slot.fallback = sf_anim_graph::asset::ClipFallback::Clip("pose:made_up".into());
+    layer.slots.insert(NEW_SLOT.to_owned(), slot);
+    let shipped = mw_graphs::poses::builtin_poses().remove(0);
+    let text = mw_graphs::poses::builtin_pose(&shipped).unwrap();
+    let pack = MemSource::new("mod").with(SOURCES_PATH, layer.to_ron()).with(&mw_graphs::poses::pose_path("made_up"), text);
+    let vfs = Arc::new(mw_vfs::mount_install(&install, Vfs::builder().mount(mw_graphs::builtin_source()).mount(pack)).unwrap().vfs);
+
+    let sources = Arc::new(AnimSources::local_from_vfs(&vfs).unwrap());
+    assert_eq!(sources.manifest.poses().into_iter().collect::<Vec<_>>(), ["made_up"]);
+    let inputs = Arc::new(VfsInputs::new(vfs, &install, dir.path().join("filehash.memo")).with_anim_sources(sources.clone()));
+    let mut baker = Baker::new(store.clone(), inputs);
+    let report = anim::bake_animation(&mut baker, &sets(), &sources);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let products = baker.manifest();
+    assert!(products.products.keys().any(|k| k.step == anim::ANIM_POSE && k.subject.ends_with("|made_up")), "the move is a product");
+    assert_eq!(reference(&graph(&store, &products), NEW_SLOT).as_deref(), Some("pose:made_up"));
+}
+
 /// The dev hot re-bake: one slot's clip changed in the manifest re-runs that slot's `anim.retarget` (one
 /// per skeleton) and the graph that plays it; every other clip is a cache hit.
 #[test]

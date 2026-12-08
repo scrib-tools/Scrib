@@ -25,7 +25,7 @@ use bevy::prelude::*;
 use mw_bake::anim::AnimLibrary;
 use mw_bake::anim_hot::{HotAnimBake, HotBakeOutcome, HotBakeSetup};
 use mw_boot_bevy::hot_reload::DataChanged;
-use mw_graphs::sources::{SOURCES_PATH, SourcesManifest};
+use mw_graphs::sources::SourcesManifest;
 use sf_anim_bevy::{AnimAsset, Animator};
 use sf_character_bevy::Characters;
 use sf_scenekit_bevy::{ActiveKit, KitToast, Look};
@@ -42,6 +42,9 @@ const TOAST_PAD_X_PX: f32 = 10.0;
 const TOAST_PAD_Y_PX: f32 = 4.0;
 // tunables: const (layout: as above)
 const TOAST_FONT_SCALE: f32 = 1.15;
+
+/// The VFS folder of the graphs, the key-pose moves and the clip slot manifest.
+const ANIMATION_DIR: &str = "animation/";
 
 /// A finished re-bake: what it did and the new assets by `(skeleton, graph)`.
 struct Swap {
@@ -79,11 +82,12 @@ pub fn add(app: &mut App, setup: HotBakeSetup, db: Arc<sf_records::RecordDb>) {
         .add_systems(Update, (start, finish, show_toast).chain());
 }
 
-/// Whether a change touches animation content: the manifest, or a library file it names (`animsrc/<file>`
+/// Whether a change touches animation content: a graph, a key-pose move or the manifest ([`ANIMATION_DIR`]), or a
+/// library file the manifest names (`animsrc/<file>`
 /// or `animsrc/<source>/<file>`, as the library folder serves them; case-insensitive like the VFS).
 #[must_use]
 pub fn touches_animation(files: &[String], vfs: &Vfs) -> bool {
-    if files.iter().any(|f| f.eq_ignore_ascii_case(SOURCES_PATH)) {
+    if files.iter().any(|f| f.to_ascii_lowercase().starts_with(ANIMATION_DIR)) {
         return true;
     }
     let library: Vec<&str> = files.iter().filter_map(|f| f.strip_prefix(mw_bake::sources::VIRTUAL_ROOT)).collect();
@@ -261,7 +265,11 @@ mod tests {
     fn the_manifest_and_its_library_files_trigger_a_rebake() {
         let vfs = Vfs::builder().mount(mw_graphs::builtin_source()).build();
         let files = |f: &[&str]| f.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert!(touches_animation(&files(&["animation/sources.ron"]), &vfs));
+        assert!(touches_animation(&files(&[mw_graphs::sources::SOURCES_PATH]), &vfs));
+        assert!(touches_animation(&files(&[&mw_graphs::poses::pose_path("made_up")]), &vfs));
+        for graph in mw_graphs::Template::ALL.map(mw_graphs::Template::path) {
+            assert!(touches_animation(&files(&[graph]), &vfs), "{graph}");
+        }
         assert!(!touches_animation(&files(&["ai/lamp_rounds.ron"]), &vfs));
         let (id, source) = SourcesManifest::builtin().sources.iter().find(|(id, _)| *id == "generated").unwrap();
         let named = format!("animsrc/{id}/{}", source.files[0].name.to_ascii_lowercase());

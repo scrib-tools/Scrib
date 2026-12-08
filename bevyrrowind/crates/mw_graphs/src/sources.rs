@@ -2,7 +2,7 @@
 //! "Import profile"): third-party clip libraries the user brings, and which
 //! of their clips fill which clip slot of which graph.
 //!
-//! The manifest is ours (GPL) and ships in `data/animation/sources.ron`;
+//! The manifest is ours (GPL) and ships in `bevyrrowind/base/animation/sources.ron`;
 //! of the libraries, only the CC0 Quaternius packs ship (Git LFS,
 //! `bevyrrowind/assets/animation/quaternius`); the others are the user's. The graph builder turns every slot into a chain
 //! of optional graph clips (`slot` → `slot.alt1` → … → the slot's
@@ -21,11 +21,8 @@ use sf_anim::{ClipRules, ContactRules, Event, FootLock, LoopCutRules, Looping, M
 use sf_anim_graph::asset::{ClipFallback, ClipRef};
 use sf_character::PoseOffset;
 
-/// The shipped manifest's path under `data/`.
+/// The manifest's VFS path (in the base folder).
 pub const SOURCES_PATH: &str = "animation/sources.ron";
-
-/// The shipped manifest text.
-pub const SOURCES: &str = include_str!("../data/animation/sources.ron");
 
 /// A source's license class (animation-sources.md "Sources and licenses").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,6 +347,15 @@ pub struct SourcesManifest {
 }
 
 impl SourcesManifest {
+    /// The key-pose moves ([`crate::poses`]) the slots play, each once.
+    pub fn poses(&self) -> std::collections::BTreeSet<&str> {
+        let played = self.slots.values().filter_map(|s| match &s.fallback {
+            ClipFallback::Clip(reference) => crate::poses::pose_name(reference),
+            ClipFallback::Drop => None,
+        });
+        played.collect()
+    }
+
     /// Parses and validates: candidates name known sources and files, and
     /// one reference always means the same file, clip and cook rules.
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -379,7 +385,7 @@ impl SourcesManifest {
     /// The shipped manifest.
     pub fn builtin() -> &'static Self {
         static BUILTIN: OnceLock<SourcesManifest> = OnceLock::new();
-        BUILTIN.get_or_init(|| Self::parse(SOURCES).expect("the shipped sources manifest is valid"))
+        BUILTIN.get_or_init(|| Self::parse(&mw_base::GAME.text(SOURCES_PATH)).expect("the shipped sources manifest is valid"))
     }
 
     /// The cook rules of a slot's candidate: [`Slot::rules`] and its

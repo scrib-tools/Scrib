@@ -196,15 +196,9 @@ handles hot reload from those events. Our VFS is one asset source over many dire
 Legacy archives (BSA) and legacy plugins are not watched (restart), like OpenMW's `reloadlua`
 not reloading packed scripts.
 
-**As built: a game's embedded files (Bevyrrowind AIX-2, 2026-12-01).** A host that embeds its builtin
-mod's files (`include_str!`) can mount, in dev builds only, a folder layer over each embedded table
-that serves just that table's paths from their source folder (`mw_mods::MwAdapter::with_builtin_from_disk`,
-`mw_mods/src/disk.rs`): it reports a watch root, so the watcher above covers it like any loose folder,
-and a missing folder or file falls back to the embedded copy (release never mounts it).
+## Base content folders (built 2026-12-08)
 
-## Base content folders (2026-12-08: record folders built, the rest designed)
-
-Replaces "a game's embedded files" above. A game's own content, and the framework's defaults, are folders on disk that
+A game's own content, and the framework's defaults, are folders on disk that
 its builtin mod mounts like any other mod's; nothing is compiled in.
 
 - **Found at run time** (`sf_base`, no dependencies): `base/<name>` beside the exe, then the checkout path the crate was

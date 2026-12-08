@@ -206,7 +206,7 @@ impl AnimSet {
     /// A shipped key-pose move (`pose:<name>`, [`crate::poses`]) on this skeleton, its bases cooked from its groups.
     fn cooked_pose(&mut self, reference: &str, name: &str) -> Result<Arc<Clip>, String> {
         let text = crate::poses::builtin_pose(name).ok_or_else(|| format!("no key-pose move {name:?}"))?;
-        let seq = crate::poses::parse_pose(text).map_err(|e| format!("{reference}: {e}"))?;
+        let seq = crate::poses::parse_pose(&text).map_err(|e| format!("{reference}: {e}"))?;
         let mut bases = HashMap::new();
         for b in crate::poses::base_clips(&seq) {
             if let Ok(c) = self.cooked(b) {

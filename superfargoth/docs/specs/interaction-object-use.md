@@ -405,8 +405,8 @@ IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip ta
 - **OU1 (2026-12-03)** `sf_interaction_bevy/src/object_use.rs`: `ObjectUseData` (the table in an `Arc`, issues,
   generation), `rebuild_object_use_data` → one `ObjectUseChanged` when the table changed. The game's
   `mw_interaction_bevy::data::rebuild` (load and dev record reload, `exterior.rs` `reload_interaction_data`) rebuilds
-  it from the same db over the interaction vocabulary and logs its skipped rows; so does the base mod's file once it
-  is mounted from disk (`MwAdapter::with_builtin_from_disk`, dev builds).
+  it from the same db over the interaction vocabulary and logs its skipped rows; so does the base mod's file
+  (`bevyrrowind/base/`, watched in dev builds).
 - **OU2 (2026-12-03)** core maths `sf_interaction/src/use_run.rs` (`UseRun::advance` marks → edges, `prop_in_hand`,
   `hand_on_grip`, `faced_grip` pivot/twist, `keep_correction`, `track_offset`/`track_progress`); shell runtime in
   `object_use.rs`, `Update` set `ObjectUseSystems::Step` (per frame, not per tick: a prop must follow the drawn

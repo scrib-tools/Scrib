@@ -9,7 +9,7 @@ use crate::script::{GroupRequest, GroupStart, SCRIPT_PRIORITY};
 /// The shipped RON is the builder's output. `MW_GRAPHS_BLESS=1` rewrites it.
 #[test]
 fn shipped_graphs_match_the_builder() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    let dir = mw_base::GAME.dir().unwrap();
     for t in Template::ALL {
         let text = build::to_ron(&build::asset(t));
         if std::env::var_os("MW_GRAPHS_BLESS").is_some() {
@@ -317,13 +317,15 @@ const CLASSIC_DIGEST: u64 = 0xe463_e130_d7ab_1ef0;
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.
 #[test]
 fn shipped_pose_moves_parse_and_are_used() {
-    use crate::poses::{POSES, builtin_pose, parse_pose, pose_name, pose_path};
+    use crate::poses::{builtin_pose, builtin_poses, parse_pose, pose_name, pose_path};
     use crate::sources::SourcesManifest;
     use sf_anim_graph::asset::ClipFallback;
     let layer = crate::builtin_source();
-    for (name, text) in POSES {
-        let seq = parse_pose(text).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(seq.name, name);
+    let shipped = builtin_poses();
+    assert!(!shipped.is_empty());
+    for name in &shipped {
+        let seq = parse_pose(&builtin_pose(name).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(&seq.name, name);
         assert!(seq.keys[0].at.abs() <= 0.0, "{name}: the first key is at 0");
         assert!(seq.keys.windows(2).all(|w| w[0].at < w[1].at), "{name}: keys out of order");
         assert!(seq.duration() > 0.0, "{name}");
@@ -341,10 +343,11 @@ fn shipped_pose_moves_parse_and_are_used() {
             used.push(name);
         }
     }
-    for (name, _) in POSES {
-        assert!(used.contains(&name), "{name}: no slot plays it");
+    for name in &shipped {
+        assert!(used.contains(&name.as_str()), "{name}: no slot plays it");
     }
-    assert_eq!(used.len(), POSES.len(), "one slot per move");
+    assert_eq!(used.len(), shipped.len(), "one slot per move");
+    assert_eq!(manifest.poses().into_iter().collect::<Vec<_>>(), shipped);
 }
 
 /// MQ21: the clip slot manifest comes through the VFS. The shipped one is the builtin layer's; a mod
@@ -379,7 +382,7 @@ fn the_sources_manifest_comes_through_the_vfs_and_a_mod_replaces_it() {
     assert!(!crate::builtin(Template::Humanoid).contains("test.manifest_only"), "the graph file never names it");
     assert!(!data.slot_clips.iter().any(|s| s.starts_with("loco.")), "gait loops are not slot clips");
     // The shipped manifest's data clips are exactly the slot chains the builder wrote into the graph file.
-    let shipped = parse_graph(crate::builtin(Template::Humanoid)).unwrap();
+    let shipped = parse_graph(&crate::builtin(Template::Humanoid)).unwrap();
     for (name, c) in SourcesManifest::builtin().data_clips("humanoid").clips {
         assert_eq!(shipped.clips.get(&name), Some(&c), "{name}");
     }
