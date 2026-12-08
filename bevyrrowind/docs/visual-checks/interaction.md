@@ -79,6 +79,16 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Status (2026-12-07, wt/reach-place): awaiting owner. Needs a dev build of that branch and a re-bake (`bevyrrowind bake`: the humanoid graph gained the full-body hand IK). Watch the log for `npc use: ... cannot reach` (a refused pick-up names its numbers).
 - **PASS (owner 2026-12-07, e8133681):** the round run from the activity record, "everything is exactly as before" (the tankard and chair scene approved earlier that day). Live log: two full rounds, each `is over: done`, no refusal. The start view has the player between the camera and the table.
 
+### IN-60: The round after an interruption (`owner_launch.sh scene level-object-use`; home poses)
+- Kind: test scene `level-object-use` (dev build), noon, clear. Kit key (`levels/object-use.kit.ron`): `Alt+5` starts the NPC's round again. Game keys: `F` draws and puts away the weapon (or fists).
+- Built: a chair left out by an interrupted NPC, or a cup it dropped, goes back where it belongs in its next round.
+- Do: watch one full round. Next round, once he sits, walk up to him (within 6 m) and press `F`: he leaves the seat, ready to fight. Press `F` again and wait 5 s or more without hitting him. Then the same while he drinks.
+- See: after the seated one, the chair stays out, he fetches the cup, drinks, puts it back, sits without pulling the chair further, and at the end pushes it in. After the drinking one, the cup falls; later he picks it up and puts it back on the table.
+- Reachable: the restart is a headless test through the host systems (`mw_walkers_bevy` activity tests), with a copy of the fight's `promote` / `demote`; the real ones were read (`mw_player_bevy` `npc_fighters.rs`: drawn within 6 m, ends 5 s after it is put away), not run in this scene.
+- Ask (yes/no): (1) Is the normal round as good as on 2026-12-07? (2) Interrupted while seated, does he go on by himself, without pulling the chair further, and push it in at the end? (3) Interrupted while drinking, does the cup end up on the table again?
+- Known, not part of this check: no crouch clip for a cup on the floor (BG-247), so that pick-up looks abrupt.
+- Status: awaiting owner (2026-12-08). Not seen in the game.
+
 ### IN-OU-grip: Grip lab, props held on their guessed grips (`owner_launch.sh scene level-grip-lab`; OU5a)
 - Kind: test scene `level-grip-lab` (dev build), noon, clear; the player starts at the table in third person (Tab if the view is first person). On the table: cup, bottle, book, repair hammer, bucket, broom; a chair and a stool beside it; Fargoth to the east. Kit keys (`levels/grip-lab.kit.ron`): `Alt+5` NPC fetches the bucket for me, `Alt+6` object-use data loaded; Ctrl+Backspace opens the panel. Grab and put down with the game's Carry (Q on a loose item, then E).
 - Built: no use clips yet: each prop rides the hand on its `object_use.ron` grip (IN35 kinematic attach, finger poses), all Guess. Saving `bevyrrowind/crates/mw_mods/data/records/object_use.ron` (in the checkout the dev build was compiled from: it reads that folder from disk) rebuilds the table; the kit's toast says `object_use.ron reloaded: N uses, K issues` and a held prop takes the new grip next frame.
