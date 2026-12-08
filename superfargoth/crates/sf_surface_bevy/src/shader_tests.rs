@@ -409,6 +409,7 @@ fn trail_pass_runs_until_the_press_has_decayed() {
 /// The layer reads the pack: heights in R and G, the lag in B (`surface_exposure`).
 #[test]
 fn exposure_pass_compiles_and_matches_the_layer() {
+    use crate::exposure::Undersides;
     use sf_surface::view::ExposureMode;
     let src = include_str!("exposure.wgsl");
     let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
@@ -420,6 +421,9 @@ fn exposure_pass_compiles_and_matches_the_layer() {
     assert_eq!(span as usize, crate::exposure::PARAM_BYTES);
     for (name, mode) in [("MODE_FRESH", ExposureMode::Fresh), ("MODE_CARRY", ExposureMode::Carry(bevy_math::IVec2::ZERO)), ("MODE_EASE", ExposureMode::Ease)] {
         assert!(src.contains(&format!("const {name}: i32 = {};", mode.code())), "{name}");
+    }
+    for (name, u) in [("NONE", Undersides::None), ("SOLID", Undersides::Solid), ("MAP", Undersides::Map)] {
+        assert!(src.contains(&format!("const UNDERSIDE_{name}: f32 = {:?};", u.code())), "{name}");
     }
     let layer = include_str!("layer.wesl");
     for name in ["SHELTER_NEAR_M", "SHELTER_FULL_M", "SHELTER_FADE_START"] {

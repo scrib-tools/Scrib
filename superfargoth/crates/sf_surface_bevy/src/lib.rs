@@ -86,7 +86,7 @@ pub use cover::{CoverLayers, CoverSource};
 pub use deform::{DEFORM_SUBVIEW, DeformGap, DeformGaps, DeformGround, DeformSettings, Deformer, NoDeform};
 pub use kickup::{KickupSettings, KickupStats};
 pub use sky_visibility::{SkyTerrain, SkyVisibilitySettings, SkyVisibilityWanted};
-pub use shelter::{CANOPY_SUBVIEW, FAR_CANOPY_SUBVIEW, FAR_SHELTER_SUBVIEW, NoSurfaceShelter, SHELTER_SUBVIEW, ShelterFoliage};
+pub use shelter::{CANOPY_SUBVIEW, FAR_CANOPY_SUBVIEW, FAR_SHELTER_SUBVIEW, NoSurfaceShelter, SHELTER_SUBVIEW, ShelterFoliage, UNDERSIDE_SUBVIEW};
 pub use sf_surface;
 pub use trail::{TrailDemand, TrailFrame, TrailPassSystems, TrailPlacement, TrailPressSettings, TrailStamp, TrailViews};
 pub use uniform::{FLAG_ASH, FLAG_PUDDLE, FLAG_RAISE, FLAG_SNOW, FLAG_WET, SurfaceUniform, U_SLOTS};
@@ -167,6 +167,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &sky_visibility::SKY_TERRAIN_FIRST_M,
     &sky_visibility::SKY_LIFT_TEXELS,
     &sky_visibility::SKY_BLUR_TOLERANCE,
+    &sky_visibility::SKY_WALL_STEP_M,
+    &sky_visibility::SKY_WALL_SAMPLES,
 ];
 
 /// The far shelter level (SW-5e; `sf_surface::view::ShelterLevel::far`): a second capture of
@@ -288,6 +290,8 @@ pub struct SurfaceGpu {
     pub shelter: Handle<Image>,
     /// Leaf casters only (partial shelter).
     pub canopy: Handle<Image>,
+    /// The solid casters from below, while the sky visibility is on (gi.md O1).
+    pub underside: Handle<Image>,
     /// The far level's maps (SW-5e), same formats.
     pub far_shelter: Handle<Image>,
     pub far_canopy: Handle<Image>,
@@ -388,6 +392,7 @@ impl Plugin for SurfaceWeatherPlugin {
         sky_visibility::build(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::ShelterFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::CanopyFrame>(app);
+        sf_sky_bevy::sun_view::add_sun_view::<shelter::UndersideFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::FarShelterFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::FarCanopyFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<deform::DeformerFrame>(app);
@@ -449,6 +454,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         cells: images.add(cells_image()),
         shelter: shelter::shelter_handle(&mut images),
         canopy: shelter::shelter_handle(&mut images),
+        underside: shelter::shelter_handle(&mut images),
         far_shelter: shelter::shelter_handle(&mut images),
         far_canopy: shelter::shelter_handle(&mut images),
         noise: images.add(noise_image()),

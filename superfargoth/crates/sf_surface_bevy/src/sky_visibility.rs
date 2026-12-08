@@ -3,7 +3,7 @@
 //! or the ground under a bridge is darker than open ground.
 //!
 //! - **Heights:** the exposure packs (`crate::exposure`: casters' heights over the near and far shelter
-//!   maps) and the terrain's height clipmap ([`SkyTerrain`], given by the host). While this is on the
+//!   maps), the near casters' undersides (light comes in under an eave, a bridge or a stall's roof) and the terrain's height clipmap ([`SkyTerrain`], given by the host). While this is on the
 //!   shelter maps run in clear weather too ([`SkyVisibilityWanted`]); the weather layer's flags are
 //!   untouched.
 //! - **Passes** (`sky_visibility.wesl`), after the depth prepass: `march` at reduced resolution walks the
@@ -59,7 +59,7 @@ pub const SKY_ENABLED: Def<bool> = def!(bool "gi.sky.enabled" = false)
 pub const SKY_SWITCH: FeatureSwitch = FeatureSwitch::new(&SKY_ENABLED)
     .label("Blocked sky light outdoors (sky visibility)")
     .effect(Effect::Skips)
-    .cost(&[Cost::Gpu("sky_visibility")])
+    .cost(&[Cost::Gpu("sky_visibility"), Cost::Gpu("surface_underside")])
     .at(file!(), line!());
 
 /// `gi.sky.strength`: [`SkyVisibilitySettings::strength`].
@@ -137,6 +137,19 @@ pub const SKY_BLUR_TOLERANCE: Def<f32> = def!(float "gi.sky.blur_tolerance" = 0.
     .help("The blur mixes pixels this close in depth (share of the view depth): lower keeps the pattern, higher bleeds over edges")
     .source(Source::Guess);
 
+/// `gi.sky.wall_step_m`: [`SkyVisibilitySettings::wall_step_m`]. Two texels of the near height map.
+pub const SKY_WALL_STEP_M: Def<f32> = def!(float "gi.sky.wall_step_m" = 0.25)
+    .range(0.1, 2.0)
+    .unit(Unit::Meters)
+    .help("Under a roof, walls are looked for this often between two steps: longer lets light through thinner walls, shorter costs more")
+    .source(Source::Guess);
+
+/// `gi.sky.wall_samples`: [`SkyVisibilitySettings::wall_samples`].
+pub const SKY_WALL_SAMPLES: Def<u32> = def!(count "gi.sky.wall_samples" = 12)
+    .range(0, 32)
+    .help("At most this many looks for a wall per step, only under a roof (12: none is missed out to about 7 m)")
+    .source(Source::Guess);
+
 /// What the sky visibility does (bound to the `gi.sky.*` tunables by [`build`]).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct SkyVisibilitySettings {
@@ -161,6 +174,9 @@ pub struct SkyVisibilitySettings {
     pub lift_texels: f32,
     /// The blur's depth tolerance, share of the view depth.
     pub blur_tolerance: f32,
+    /// Under a roof: how often walls are looked for between two steps, and at most how many times.
+    pub wall_step_m: f32,
+    pub wall_samples: u32,
 }
 
 impl Default for SkyVisibilitySettings {
@@ -179,6 +195,8 @@ impl Default for SkyVisibilitySettings {
             terrain_first_m: SKY_TERRAIN_FIRST_M.default_value(),
             lift_texels: SKY_LIFT_TEXELS.default_value(),
             blur_tolerance: SKY_BLUR_TOLERANCE.default_value(),
+            wall_step_m: SKY_WALL_STEP_M.default_value(),
+            wall_samples: SKY_WALL_SAMPLES.default_value(),
         }
     }
 }
@@ -301,6 +319,7 @@ impl FromWorld for SkyGpu {
                     storage_buffer_read_only_sized(false, None),
                     texture_storage_2d(FORMAT, StorageTextureAccess::WriteOnly),
                     texture_2d(unfiltered),
+                    texture_2d(unfiltered),
                 ),
             ),
         );
@@ -352,7 +371,7 @@ pub(crate) fn params(s: &SkyVisibilitySettings, u: &SurfaceUniform, far: bool) -
         level(far, u.far_shelter, u.far_canopy),
         [s.directions.max(1) as f32, s.steps.max(1) as f32, first, s.reach_m.max(first)],
         [s.leaf_pass, s.divisor.max(1) as f32, s.near_share, s.terrain_first_m],
-        [s.lift_texels, s.blur_tolerance, 0.0, 0.0],
+        [s.lift_texels, s.blur_tolerance, s.wall_step_m.max(0.01), s.wall_samples as f32],
     ];
     let clips = [u.shelter_clip_from_world, u.far_clip_from_world];
     clips.iter().flat_map(Mat4::to_cols_array).chain(rows.into_iter().flatten()).flat_map(f32::to_le_bytes).collect()
@@ -430,6 +449,7 @@ fn prepare(
                 terrain_params.as_entire_binding(),
                 out,
                 read,
+                exposure.undersides(),
             )),
         )
     };
@@ -484,6 +504,8 @@ pub(crate) fn build(app: &mut App) {
     let _ = app.add_tunable(&SKY_TERRAIN_FIRST_M).bind_resource(|s: &mut S, v| s.terrain_first_m = v);
     let _ = app.add_tunable(&SKY_LIFT_TEXELS).bind_resource(|s: &mut S, v| s.lift_texels = v);
     let _ = app.add_tunable(&SKY_BLUR_TOLERANCE).bind_resource(|s: &mut S, v| s.blur_tolerance = v);
+    let _ = app.add_tunable(&SKY_WALL_STEP_M).bind_resource(|s: &mut S, v| s.wall_step_m = v);
+    let _ = app.add_tunable(&SKY_WALL_SAMPLES).bind_resource(|s: &mut S, v| s.wall_samples = v);
     app.add_feature_switch(&SKY_SWITCH);
     if app.get_sub_app(RenderApp).is_none() {
         return;

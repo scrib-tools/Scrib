@@ -17,6 +17,12 @@
 //! and kept a stale map while it had none). The views are vertical and world-stable, unlike
 //! the precipitation map, which follows the wind and would move wet patches as it turns.
 //!
+//! While the sky visibility is on, the near level is also drawn from below, with the same solid casters in
+//! the same redraw ([`UndersideFrame`], `ShelterLevel::view_below`): where each column starts, so a roof
+//! without walls does not count as a block down to the ground (gi.md O1). Each material culls as it does
+//! in the picture, so only faces that look down are undersides, and a house without a floor has none: it
+//! stays solid. The far level has none (its eaves are about a texel wide).
+//!
 //! The static scene's batches cast too (BG-276): one `GpuBatchedMesh3d` entity each, marked
 //! [`IndexedCasterBatch`], without `Mesh3d` or bounds, so every batch of the camera's layers is
 //! listed and the GPU culls its instances. They draw their finest level in both maps (the scene
@@ -105,6 +111,9 @@ pub const CANOPY_SUBVIEW: u32 = 0xFD;
 pub const FAR_SHELTER_SUBVIEW: u32 = 0xFA;
 pub const FAR_CANOPY_SUBVIEW: u32 = 0xFB;
 
+/// The near map from below (gi.md O1).
+pub const UNDERSIDE_SUBVIEW: u32 = 0xF8;
+
 /// Keeps a shadow-casting mesh out of the shelter and canopy maps.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct NoSurfaceShelter;
@@ -135,6 +144,18 @@ pub(crate) struct CanopyFrame(pub Option<SunViewRequest>);
 
 impl SunViewSource for CanopyFrame {
     const PASS_NAME: &'static str = "surface_canopy";
+    fn request(&self) -> Option<&SunViewRequest> {
+        self.0.as_ref()
+    }
+}
+
+/// This frame's redraw request of the near map from below (with the shelter's, while the sky visibility
+/// is on), both worlds.
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct UndersideFrame(pub Option<SunViewRequest>);
+
+impl SunViewSource for UndersideFrame {
+    const PASS_NAME: &'static str = "surface_underside";
     fn request(&self) -> Option<&SunViewRequest> {
         self.0.as_ref()
     }
@@ -190,8 +211,11 @@ pub(crate) struct LevelState {
     /// The requested redraw's world texel and clip, until it was drawn and the pack and the
     /// uniform took it in.
     pending: Option<(IVec2, Mat4)>,
-    /// The last request's number (`SunViewRequest::serial`), the same for both maps.
+    /// The last request's number (`SunViewRequest::serial`), the same for all its maps.
     serial: u64,
+    /// The last request includes the map from below; the held map does.
+    asked_below: bool,
+    holds_below: bool,
 }
 
 /// Both levels' state across frames.
@@ -355,6 +379,7 @@ pub(crate) fn level_frame(
         state.trigger.reset();
         state.clock.reset();
         state.pending = None;
+        (state.asked_below, state.holds_below) = (false, false);
         return (None, None);
     };
     if state.origin != Some(origin) {
@@ -382,6 +407,7 @@ pub(crate) fn level_frame(
         && let Some((_, clip)) = state.pending.take()
     {
         *uniform.clip = clip;
+        state.holds_below = state.asked_below;
         *uniform.shelter = Vec4::new(1.0, level.depth_m(), level.texel_m(), level.half_m);
         // z: depth below the centre (the pack's heights are over the centre, `exposure.wgsl`).
         *uniform.canopy = Vec4::new(1.0, SHELTER_LEAF_PASS, level.down_m, test);
@@ -418,8 +444,12 @@ impl<S: SunViewSource, C: SunViewSource> LevelReport<'_, S, C> {
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity, clippy::too_many_lines)]
 pub(crate) fn update_shelter(
-    mut frames: (ResMut<ShelterFrame>, ResMut<CanopyFrame>, ResMut<FarShelterFrame>, ResMut<FarCanopyFrame>, ResMut<ShelterPending>),
-    (near_report, far_report): (LevelReport<ShelterFrame, CanopyFrame>, LevelReport<FarShelterFrame, FarCanopyFrame>),
+    mut frames: (ResMut<ShelterFrame>, ResMut<CanopyFrame>, ResMut<FarShelterFrame>, ResMut<FarCanopyFrame>, ResMut<ShelterPending>, ResMut<UndersideFrame>),
+    (near_report, below_report, far_report): (
+        LevelReport<ShelterFrame, CanopyFrame>,
+        Res<SunViewReport<UndersideFrame>>,
+        LevelReport<FarShelterFrame, FarCanopyFrame>,
+    ),
     mut exposure: ResMut<ExposureFrame>,
     mut reach: ResMut<ShelterReach>,
     time: Option<Res<Time<Real>>>,
@@ -446,10 +476,12 @@ pub(crate) fn update_shelter(
     mut shelter: Local<ShelterState>,
     counters: Option<Res<DiagCounters>>,
 ) {
-    let (frame, canopy, far_frame, far_canopy, pending) = (&mut frames.0, &mut frames.1, &mut frames.2, &mut frames.3, &mut frames.4);
+    let (frame, canopy, far_frame, far_canopy, pending, underside) =
+        (&mut frames.0, &mut frames.1, &mut frames.2, &mut frames.3, &mut frames.4, &mut frames.5);
     let (settings, far_settings, sky) = (&*settings.0, &*settings.1, settings.2.0);
     frame.0 = None;
     canopy.0 = None;
+    underside.0 = None;
     far_frame.0 = None;
     far_canopy.0 = None;
     *exposure = ExposureFrame::default();
@@ -470,14 +502,20 @@ pub(crate) fn update_shelter(
     let near_level = NEAR_LEVEL;
     let far_level = far_settings.level();
     let added = !added.is_empty();
-    let (mut streamed, mut far_streamed) = (added | near_report.take_arrived(), added | far_report.take_arrived());
+    // A map drawn for the weather alone has no undersides: the sky visibility asks for a whole one.
+    let no_below = sky && !shelter.near.asked_below;
+    let arrived = near_report.take_arrived() | below_report.take_arrived();
+    let (mut streamed, mut far_streamed) = (added | arrived | no_below, added | far_report.take_arrived());
     for change in changed.read() {
         streamed |= cam.is_some_and(|c| change_meets(change, c, &near_level));
         far_streamed |= far_cam.is_some_and(|c| change_meets(change, c, &far_level));
     }
     // The far level first: the near pass reads the far pack as this frame holds it.
     let u = &mut *uniform;
-    let (near_capture, far_capture) = (near_report.capture(&shelter.near), far_report.capture(&shelter.far));
+    let (mut near_capture, far_capture) = (near_report.capture(&shelter.near), far_report.capture(&shelter.far));
+    if shelter.near.asked_below {
+        near_capture = near_capture.and(below_report.capture(shelter.near.serial));
+    }
     let (far_pass, far_redraw) = level_frame(
         &mut shelter.far,
         &far_level,
@@ -508,6 +546,7 @@ pub(crate) fn update_shelter(
     }
     exposure.pass = pass;
     exposure.far_pass = far_pass;
+    exposure.underside = shelter.near.holds_below;
     exposure.pending = now_pending;
     exposure.far = far_settings.on.then_some(far_level);
     exposure.far_lod_distance = far_settings.lod_distance_m;
@@ -548,6 +587,11 @@ pub(crate) fn update_shelter(
         if let Some(c) = counters.as_deref() {
             c.add_named("surface/shelter_redraws", "count", 1.0);
         }
+        shelter.near.asked_below = sky;
+        if sky {
+            let center = shelter.near.trigger.center().expect("set by a redraw");
+            underside.0 = Some(request(UNDERSIDE_SUBVIEW, &gpu.underside, near_level.view_below(center), solid.clone(), shelter.near.serial));
+        }
         frame.0 = Some(request(SHELTER_SUBVIEW, &gpu.shelter, view, solid, shelter.near.serial));
         canopy.0 = Some(request(CANOPY_SUBVIEW, &gpu.canopy, view, leaves, shelter.near.serial));
     }
@@ -562,11 +606,12 @@ pub(crate) fn update_shelter(
 pub(crate) fn mark_casters_visible(
     shelter: Res<ShelterFrame>,
     canopy: Res<CanopyFrame>,
+    underside: Res<UndersideFrame>,
     far_shelter: Res<FarShelterFrame>,
     far_canopy: Res<FarCanopyFrame>,
     mut casters: Query<&mut ViewVisibility>,
 ) {
-    let requests = shelter.0.iter().chain(canopy.0.iter()).chain(far_shelter.0.iter()).chain(far_canopy.0.iter());
+    let requests = shelter.0.iter().chain(canopy.0.iter()).chain(underside.0.iter()).chain(far_shelter.0.iter()).chain(far_canopy.0.iter());
     for req in requests {
         for (_, main) in &req.casters {
             if let Ok(mut visibility) = casters.get_mut(main.id()) {

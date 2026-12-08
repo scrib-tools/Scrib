@@ -332,6 +332,18 @@ impl ShelterLevel {
         (view, proj * view)
     }
 
+    /// The same square and depth range seen from the bottom plane, looking up: `(view_from_world,
+    /// clip_from_world)`. A rotation, not a mirror image (culling stays each material's): view X is world
+    /// X and its rows run against [`Self::view`]'s (texel `(x, y)` there is `(x, size - 1 - y)` here).
+    /// Reverse Z: depth 1 at the bottom plane, 0 at the top, so the lowest underside of a column wins.
+    pub fn view_below(&self, center: Vec3) -> (Mat4, Mat4) {
+        let eye = center - Vec3::Y * self.down_m;
+        let view = look_to_mat4(eye, Vec3::Y, Vec3::Z);
+        let h = self.half_m;
+        let proj = orthographic(-h, h, -h, h, self.depth_m(), 0.0);
+        (view, proj * view)
+    }
+
     /// Where render point `p` lies in the level centred at `center`: the larger of |dx|, |dz|
     /// over the half extent (≥ 1: outside the map).
     pub fn edge(&self, center: Vec3, p: Vec3) -> f32 {

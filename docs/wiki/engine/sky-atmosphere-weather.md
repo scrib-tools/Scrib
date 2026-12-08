@@ -104,6 +104,9 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   centre); a dropped anchor capture logs a warning. Only the static world casts: skinned meshes and everything under an `Animator`
   (`mw_exterior_bevy/src/shelter_casters.rs`) are out. The static scene's batches cast too (`IndexedCasterBatch`, BG-276,
   2026-12-09; leaf batches into the canopy map), and a cell commit or release near a map redraws it (`StaticCastersChanged`). Read a capture back as numbers with console `surface probe` (dev tools page).
+- **Blocked sky light (off by default, `gi.sky.enabled`).** `sf_surface_bevy` sky_visibility.rs/.wesl marches those heights, and the near
+  columns' undersides from a capture from below (shelter.rs `UndersideFrame`, only while it is on), and dims the sky's light where
+  little sky is seen. Limits (one interval per column, near map only): `superfargoth/docs/specs/gi.md` "Outdoors" O1.
 - **Exposure and night.** Exposure range floor EV100 3.5 and the night ambient floor come from the game
   (`bevyrrowind/crates/mw_assets/src/lights.rs:93`); see [lights](lights.md).
 - **Pre-exposure (built, unused).** With Bevy's `AutoExposure` (+ `AutoExposurePlugin`, not added by the game yet) the view renders

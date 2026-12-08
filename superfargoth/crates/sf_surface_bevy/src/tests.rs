@@ -969,7 +969,7 @@ fn shelter_redraws_carry_the_exposure_pack() {
     app.update();
     assert_eq!(pass(&app), Some(ExposureMode::Ease));
     let outer = Some((0.125, bevy_math::Vec2::new(0.4375, 0.25)));
-    let p = exposure::params(sf_surface::view::ExposurePass { mode: ExposureMode::Carry(IVec2::new(160, -3)), decay: 0.5 }, &sf_surface::view::NEAR_LEVEL, false, outer);
+    let p = exposure::params(sf_surface::view::ExposurePass { mode: ExposureMode::Carry(IVec2::new(160, -3)), decay: 0.5 }, &sf_surface::view::NEAR_LEVEL, false, exposure::Undersides::Map, outer);
     let word = |i: usize| [p[4 * i], p[4 * i + 1], p[4 * i + 2], p[4 * i + 3]];
     assert_eq!(
         (i32::from_le_bytes(word(0)), i32::from_le_bytes(word(1)), i32::from_le_bytes(word(2)), i32::from_le_bytes(word(3))),
@@ -977,7 +977,7 @@ fn shelter_redraws_carry_the_exposure_pack() {
     );
     assert_eq!((f32::from_le_bytes(word(4)), f32::from_le_bytes(word(5)), f32::from_le_bytes(word(6))), (0.5, 350.0, 150.0));
     let floats = |from: usize| [0, 1, 2, 3].map(|i| f32::from_le_bytes(word(from + i)));
-    assert_eq!(floats(8), [0.0; 4], "the near level's tent");
+    assert_eq!(floats(8), [0.0, 2.0, 0.0, 0.0], "the near level's tent, its undersides from their map");
     assert_eq!(floats(12), [1.0, 0.125, 0.4375, 0.25], "the far pack as its outer level");
 }
 

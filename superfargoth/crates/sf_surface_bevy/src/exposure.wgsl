@@ -13,7 +13,8 @@ struct ExposureParams {
     /// x: the lag's factor this pass; y: depth range (m); z: depth below the centre (m);
     /// w: share of the rain a full leaf canopy lets through.
     ease: vec4<f32>,
-    /// x: 1 the far level's bilinear test, 0 the near level's 6-texel tent.
+    /// x: 1 the far level's bilinear test, 0 the near level's 6-texel tent; y: what becomes of the
+    /// level's undersides (UNDERSIDE_*).
     test: vec4<f32>,
     /// The next level out (SW-5e; the near pass reads the far pack): x 1 when it holds a map,
     /// y the uv scale and zw the uv offset from this pack into it.
@@ -27,11 +28,20 @@ struct ExposureParams {
 @group(0) @binding(4) var samp: sampler;
 @group(0) @binding(5) var next: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var outer_pack: texture_2d<f32>;
+/// The same square seen from below (`ShelterLevel::view_below`).
+@group(0) @binding(7) var below: texture_2d<f32>;
+/// Each column's lowest underside over the map centre (m), in the pack's texels.
+@group(0) @binding(8) var undersides: texture_storage_2d<r32float, write>;
 
 /// `sf_surface::view::ExposureMode::code`.
 const MODE_FRESH: i32 = 0;
 const MODE_CARRY: i32 = 1;
 const MODE_EASE: i32 = 2;
+
+/// `exposure::Undersides`: none at this level, the capture drew none, the capture has them.
+const UNDERSIDE_NONE: f32 = 0.0;
+const UNDERSIDE_SOLID: f32 = 1.0;
+const UNDERSIDE_MAP: f32 = 2.0;
 
 /// The layer's (`layer.wesl`, a test checks they match): the cover ramp and the band.
 const SHELTER_NEAR_M: f32 = 0.12;
@@ -127,6 +137,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let range = p.ease.y;
     let down = p.ease.z;
     let heights = vec2(textureLoad(shelter, a, 0).r, textureLoad(canopy, a, 0).r) * range - down;
+    if p.test.y != UNDERSIDE_NONE {
+        // Seen from below the rows run the other way, and depth 1 is the bottom plane. A column without
+        // an underside (a shell without a floor, a one-sided sheet) is solid down to the bottom plane.
+        var underside = -down;
+        if p.test.y == UNDERSIDE_MAP {
+            let depth = textureLoad(below, vec2(a.x, n - 1 - a.y), 0).r;
+            underside = select(-down, (1.0 - depth) * range - down, depth > 0.0);
+        }
+        textureStore(undersides, a, vec4(underside, 0.0, 0.0, 0.0));
+    }
     let fresh = ground(a, n);
     var lag = 0.0;
     if mode == MODE_CARRY {

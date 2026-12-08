@@ -1,7 +1,11 @@
 // Sky visibility (gi.md "Outdoors" O1; `sky_visibility.rs`): how much of the sky each point sees,
 // from top-down height maps (Far Cry 4 sky occlusion, CryEngine height map AO). `march` runs at
 // reduced resolution: from the depth prepass's point it walks the height field in a few directions,
-// keeps the highest horizon of each, and weights the open sky above it by the surface normal.
+// keeps the highest horizon of each, and weights the open sky above it by the surface normal. A near
+// column that starts above the receiver (an eave, a bridge, a stall's roof) blocks only between its
+// underside and its top: those parts go into a bit mask of the elevation, as in Bevy's ambient
+// occlusion (`bevy_pbr` `ssao.wesl`, visibility bitmask, arXiv 2301.11376), because one horizon
+// cannot hold a gap.
 // Neighbouring pixels rotate the directions and shift the steps (a 4x4 pattern), `blur` averages the
 // pattern away without crossing depth edges. The lit materials read the result at their own depth
 // (`view.wesl` `surface_sky_visibility`).
@@ -24,7 +28,8 @@ struct SkyParams {
     look: vec4<f32>,
     /// x: the receiver leaves its surface by this many map texels, and casters rise by as much before
     /// they block (a map cannot tell a surface from itself within a texel); y: depth tolerance of the
-    /// blur, share of the view depth.
+    /// blur, share of the view depth; z: under a roof, walls are looked for this often between two steps
+    /// (m); w: at most this many times a step.
     tolerance: vec4<f32>,
 }
 
@@ -41,6 +46,9 @@ struct SkyParams {
 @group(0) @binding(7) var result: texture_storage_2d<rg32float, write>;
 // `blur` reads what `march` wrote here.
 @group(0) @binding(8) var marched: texture_2d<f32>;
+// The near columns' lowest undersides over the map centre (m), in `near_pack`'s texels; the bottom plane
+// where a column has none.
+@group(0) @binding(9) var near_undersides: texture_2d<f32>;
 
 const P_CAMERA: u32 = 0u;
 const P_ORIGIN: u32 = 1u;
@@ -53,6 +61,10 @@ const HALF_PI: f32 = 1.5707963;
 const TAU: f32 = 6.2831853;
 /// No height: below everything.
 const NONE: f32 = -1.0e6;
+/// The elevations (horizon to straight up) a bit mask holds: one sector per bit.
+const SECTORS: f32 = 32.0; // tunables: const (layout: the bits of a u32)
+/// The slope of what lies straight above.
+const STEEPEST: f32 = 1.0e6; // tunables: const (sentinel: straight up)
 /// The view depth stored for the sky.
 const SKY_Z: f32 = 1.0e6;
 
@@ -124,6 +136,38 @@ fn sky_between(a: f32, b: f32, from_e: f32, to_e: f32) -> f32 {
     return sum + max(-b, 0.0) * (sin(to_e) - sin(from_e));
 }
 
+/// The sectors whose middle lies between two slopes.
+fn sectors(low: f32, high: f32) -> u32 {
+    let from_s = u32(round(atan(low) / HALF_PI * SECTORS));
+    let to_s = u32(round(atan(high) / HALF_PI * SECTORS));
+    return insertBits(0u, 0xffffffffu, from_s, max(to_s, from_s) - from_s);
+}
+
+/// The normal-weighted sky in one azimuth above the slope `horizon`, without the `floating` sectors.
+fn sky_over(a: f32, b: f32, horizon: f32, floating: u32) -> f32 {
+    let from_e = atan(horizon);
+    var sum = sky_between(a, b, from_e, HALF_PI);
+    var left = floating;
+    // One turn per run of set sectors.
+    while left != 0u {
+        let first = firstTrailingBit(left);
+        let below_end = left | insertBits(0u, 0xffffffffu, 0u, first);
+        let end = select(firstTrailingBit(~below_end), 32u, below_end == 0xffffffffu);
+        sum -= sky_between(a, b, max(from_e, f32(first) / SECTORS * HALF_PI), f32(end) / SECTORS * HALF_PI);
+        left = insertBits(left, 0u, 0u, end);
+    }
+    return max(sum, 0.0);
+}
+
+/// A near column over the receiver (m): x its underside, y its top, z its leaves' top, the tops lowered by
+/// `lift`. `clip` lies inside the near map.
+fn near_column(clip: vec2<f32>, receiver: f32, lift: f32) -> vec3<f32> {
+    let uv = clip * vec2(0.5, -0.5) + 0.5;
+    let texel = vec2<i32>(uv * vec2<f32>(textureDimensions(near_pack)));
+    let tops = textureLoad(near_pack, texel, 0).xy - receiver - lift;
+    return vec3(textureLoad(near_undersides, texel, 0).x - receiver, tops);
+}
+
 fn depth_at(p: vec2<i32>) -> f32 {
     let top = vec2<i32>(view.main_pass_viewport.xy);
     let last = vec2<i32>(view.main_pass_viewport.zw) - 1;
@@ -181,8 +225,15 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
     // The receiver's height over each map's centre, as the packs hold the casters'.
     let near_h = near_q.z * sky.near.y - sky.near.z;
     let far_h = far_q.z * sky.far.y - sky.far.z;
-    let near_size = vec2<f32>(textureDimensions(near_pack));
     let far_size = vec2<f32>(textureDimensions(far_pack));
+
+    // What hangs over the receiver itself: a roof blocks straight up.
+    var overhead = false;
+    var overhead_m = 0.0;
+    if sky.near.x > 0.0 && max(abs(near_q.x), abs(near_q.y)) < sky.look.z {
+        overhead_m = near_column(near_q.xy, near_h, lift).x;
+        overhead = overhead_m > 0.0;
+    }
 
     let directions = u32(sky.march.x);
     let steps = u32(sky.march.y);
@@ -199,15 +250,42 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
         // Slopes (rise over run) of the horizon: solid casters and terrain, then leaves on top.
         var solid = 0.0;
         var leaves = 0.0;
+        // The sectors blocked by columns that start above the receiver, and the last step's, if it was
+        // one: the slopes of its underside and top, and its underside (m).
+        var floating = 0u;
+        var slab_on = overhead;
+        var slab = vec2(STEEPEST);
+        var slab_m = overhead_m;
         var t = sky.march.z * pow(ratio, shift);
+        var before = 0.0;
         for (var i = 0u; i < steps; i += 1u) {
             let nc = near_q.xy + near_step * t;
             let fc = far_q.xy + far_step * t;
+            // Under a roof the steps are too long for a wall: look between them.
+            if slab_on {
+                let looks = min(ceil((t - before) / sky.tolerance.z), sky.tolerance.w + 1.0);
+                for (var k = 1.0; k < looks; k += 1.0) {
+                    let at = before + (t - before) * k / looks;
+                    let clip = near_q.xy + near_step * at;
+                    if max(abs(clip.x), abs(clip.y)) >= sky.look.z {
+                        break;
+                    }
+                    let column = near_column(clip, near_h, lift);
+                    if column.x <= 0.0 && column.y + lift >= slab_m {
+                        solid = max(solid, max(slab.x, column.y / at));
+                        slab_on = false;
+                        break;
+                    }
+                }
+            }
             // x: solid casters' height over the receiver, y: leaves'.
             var over = vec2(NONE);
+            // The underside of the solid ones.
+            var under = NONE;
             if sky.near.x > 0.0 && max(abs(nc.x), abs(nc.y)) < sky.look.z {
-                let uv = nc * vec2(0.5, -0.5) + 0.5;
-                over = textureLoad(near_pack, vec2<i32>(uv * near_size), 0).xy - near_h - lift;
+                let column = near_column(nc, near_h, lift);
+                under = column.x;
+                over = column.yz;
             } else if sky.far.x > 0.0 && max(abs(fc.x), abs(fc.y)) < 1.0 {
                 let uv = fc * vec2(0.5, -0.5) + 0.5;
                 over = textureLoad(far_pack, vec2<i32>(uv * far_size), 0).xy - far_h - sky.tolerance.x * sky.far.w;
@@ -216,13 +294,35 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             if t >= sky.look.w {
                 ground = terrain_height(q.xz + dir * t, 0.125 * t) - q.y;
             }
-            solid = max(solid, max(over.x, ground) / t);
+            if under > 0.0 {
+                // It blocks between its underside and its top. With the step before it is one roof: what
+                // lies between the two steps is blocked too. A sheet's top can lie under its underside by
+                // the lift.
+                let now = vec2(under, max(over.x, under)) / t;
+                var part = now;
+                if slab_on {
+                    part = vec2(min(now.x, slab.x), max(now.y, slab.y));
+                }
+                floating |= sectors(part.x, part.y);
+                slab_on = true;
+                slab = now;
+                slab_m = under;
+                solid = max(solid, ground / t);
+            } else {
+                // A wall that reaches the roof of the step before closes the gap under it.
+                if slab_on && over.x + lift >= slab_m {
+                    solid = max(solid, slab.x);
+                }
+                slab_on = false;
+                solid = max(solid, max(over.x, ground) / t);
+            }
             leaves = max(leaves, over.y / t);
+            before = t;
             t *= ratio;
         }
         let a = dot(n.xz, dir);
-        let open = sky_between(a, n.y, atan(solid), HALF_PI);
-        let under_leaves = sky_between(a, n.y, atan(max(solid, leaves)), HALF_PI);
+        let open = sky_over(a, n.y, solid, floating);
+        let under_leaves = sky_over(a, n.y, max(solid, leaves), floating);
         seen += mix(under_leaves, open, sky.look.x);
         whole += sky_between(a, n.y, 0.0, HALF_PI);
     }

@@ -236,6 +236,19 @@ fn shelter_view_is_vertical_and_covers_its_square() {
     assert_eq!(SHELTER_TEXEL_M, 0.125);
 }
 
+/// The view from below covers the same square, rows reversed, keeps the winding (a rotation) and its depth
+/// counts down from the bottom plane.
+#[test]
+fn the_view_from_below_mirrors_the_rows_and_the_depth() {
+    let center = Vec3::new(10.0, 5.0, -3.125);
+    let (above, (below_view, below)) = (NEAR_LEVEL.view(center).1, NEAR_LEVEL.view_below(center));
+    assert!((below_view.determinant() - 1.0).abs() < 1e-5, "a rotation");
+    for d in [Vec3::ZERO, Vec3::new(20.0, 7.0, -31.0), Vec3::new(-63.0, -140.0, 12.0)] {
+        let (a, b) = (above.project_point3(center + d), below.project_point3(center + d));
+        assert!(a.abs_diff_eq(Vec3::new(b.x, -b.y, 1.0 - b.z), 1e-5), "{a} {b}");
+    }
+}
+
 #[test]
 fn shelter_redraws_on_move_climb_and_streaming_only() {
     let mut t = ShelterTrigger::default();

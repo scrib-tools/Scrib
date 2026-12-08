@@ -19,10 +19,16 @@
 //!   reads the far pack (`outer`) for what its band and the texels it newly covers showed, so the
 //!   hand-over between the levels eases like the rest (`sf_surface::view::exposure_texel_in`).
 //!
+//! - **Undersides** (gi.md O1): the sky visibility also needs where a column starts. The near level's
+//!   capture from below is copied by the same take-in into one `R32Float` texture in the pack's texels
+//!   ([`ExposureGpu::undersides`]); an easing pass leaves it alone, so it needs no second copy. The raw map
+//!   cannot be read later: the next request clears it frames before it is taken in. A capture without it
+//!   (only the weather wanted the maps) writes solid columns.
+//!
 //! Cost: a take-in pass reads 18 gathers per texel (~0.2 ms, once per redraw; the far one 2 and
 //! the near one 4 more loads), an easing pass one load and one store per texel (8 MB each way,
 //! ≈ 0.05 ms on the 4060 laptop) for `EXPOSURE_RUN_S` after each redraw; steady frames run
-//! nothing. Memory: 32 MB (four packs).
+//! nothing. Memory: 36 MB (four packs, the undersides).
 //!
 //! Also here: the views' LOD distance (`bevy_render::view::RenderViewLodDistances`, vendored patch
 //! "SW-5d: fixed per-view LOD distance"): this frame's shelter and canopy views resolve every
@@ -46,7 +52,7 @@ use bevy_render::render_resource::{
     AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
     BufferInitDescriptor, BufferUsages, CachedComputePipelineId, ComputePassDescriptor,
     ComputePipelineDescriptor, Extent3d, FilterMode, PipelineCache, Sampler, SamplerBindingType,
-    SamplerDescriptor, ShaderStages, StorageTextureAccess, TextureDescriptor, TextureDimension,
+    SamplerDescriptor, ShaderStages, StorageTextureAccess, Texture, TextureDescriptor, TextureDimension,
     TextureFormat, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor,
 };
 use bevy_render::renderer::{RenderContext, RenderDevice};
@@ -57,11 +63,12 @@ use bevy_shader::Shader;
 use sf_diag_bevy::texview::{DebugTexture, DebugTextureAppExt, DebugTextures};
 use sf_surface::view::{ExposureMode, ExposurePass, NEAR_LEVEL, SHELTER_LEAF_PASS, SHELTER_SIZE, ShelterLevel};
 
-use crate::shelter::{CanopyFrame, FarCanopyFrame, FarShelterFrame, ShelterFrame, ShelterPending};
+use crate::shelter::{CanopyFrame, FarCanopyFrame, FarShelterFrame, ShelterFrame, ShelterPending, UndersideFrame};
 use crate::{SurfaceGpu, SurfaceUniform};
 
 const EXPOSURE_SHADER: Handle<Shader> = uuid_handle!("8b3e4f27-6c1d-4a95-b0e2-7d5f3a9c1e64");
 const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
+const UNDERSIDE_FORMAT: TextureFormat = TextureFormat::R32Float;
 /// The pass's uniform (`exposure.wgsl` `ExposureParams`): four `vec4` slots.
 pub(crate) const PARAM_BYTES: usize = 64;
 
@@ -81,13 +88,42 @@ pub(crate) struct ExposureFrame {
     /// A near take-in pass's uv mapping into the far pack (`sf_surface::view::outer_uv_map`):
     /// `None` without a far map.
     pub outer: Option<(f32, Vec2)>,
+    /// The near map the uniform names was also drawn from below.
+    pub underside: bool,
+}
+
+/// What a take-in writes to the undersides (`exposure.wgsl` `UNDERSIDE_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Undersides {
+    /// Nothing: the far level has none.
+    None,
+    /// Solid columns: the capture was not drawn from below.
+    Solid,
+    /// The capture's.
+    Map,
+}
+
+impl Undersides {
+    pub(crate) fn code(self) -> f32 {
+        match self {
+            Self::None => 0.0,
+            Self::Solid => 1.0,
+            Self::Map => 2.0,
+        }
+    }
 }
 
 /// The pass's uniform bytes: `shift_mode` (shift x, y, mode, map edge) as i32, `ease` (factor,
 /// depth range, depth below the centre, leaf pass), `test` (x: 1 the far level's bilinear test, 0
-/// the near tent) and `outer` (x: 1 when an outer pack holds a map, y: uv scale, zw: uv offset
+/// the near tent; y: the undersides) and `outer` (x: 1 when an outer pack holds a map, y: uv scale, zw: uv offset
 /// into it) as f32.
-pub(crate) fn params(pass: ExposurePass, level: &ShelterLevel, bilinear: bool, outer: Option<(f32, Vec2)>) -> [u8; PARAM_BYTES] {
+pub(crate) fn params(
+    pass: ExposurePass,
+    level: &ShelterLevel,
+    bilinear: bool,
+    undersides: Undersides,
+    outer: Option<(f32, Vec2)>,
+) -> [u8; PARAM_BYTES] {
     let s = pass.mode.shift();
     let ints = [s.x, s.y, pass.mode.code(), SHELTER_SIZE.cast_signed()];
     let (on, scale, offset) = outer.map_or((0.0, 0.0, Vec2::ZERO), |(scale, offset)| (1.0, scale, offset));
@@ -97,7 +133,7 @@ pub(crate) fn params(pass: ExposurePass, level: &ShelterLevel, bilinear: bool, o
         level.down_m,
         SHELTER_LEAF_PASS,
         if bilinear { 1.0 } else { 0.0 },
-        0.0,
+        undersides.code(),
         0.0,
         0.0,
         on,
@@ -112,6 +148,9 @@ pub(crate) fn params(pass: ExposurePass, level: &ShelterLevel, bilinear: bool, o
     out
 }
 
+/// A level's shelter and canopy maps and its map from below (unread at the far level).
+type Maps = [TextureView; 3];
+
 /// One level's packs (ping-pong) and its pass.
 pub(crate) struct Pack {
     sampled: [TextureView; 2],
@@ -121,7 +160,7 @@ pub(crate) struct Pack {
     /// The bound pack holds the map the uniform names.
     valid: bool,
     /// This frame's params and the depth maps the pass reads.
-    pending: Option<([u8; PARAM_BYTES], TextureView, TextureView)>,
+    pending: Option<([u8; PARAM_BYTES], Maps)>,
     ready: Option<BindGroup>,
 }
 
@@ -145,7 +184,7 @@ impl Pack {
     /// Decides this frame's pass (module docs of `extract`) and flips the packs; `None` when
     /// none runs. `held`: the uniform names a map for this level; `pending`: a redraw is asked for and
     /// not taken in, so the maps may hold it, or nothing, instead of the map the uniform names.
-    fn decide(&mut self, held: bool, pending: bool, pass: Option<ExposurePass>, maps: Option<(TextureView, TextureView)>, pipeline_ready: bool) -> Option<ExposurePass> {
+    fn decide(&mut self, held: bool, pending: bool, pass: Option<ExposurePass>, maps: Option<Maps>, pipeline_ready: bool) -> Option<ExposurePass> {
         if self.pending.take().is_some() || self.ready.take().is_some() {
             // Last frame's pass never ran: the bound pack holds nothing valid.
             self.valid = false;
@@ -167,13 +206,13 @@ impl Pack {
         if !self.valid {
             pass.mode = ExposureMode::Fresh;
         }
-        let (Some((shelter, canopy)), true) = (maps, pipeline_ready) else {
+        let (Some(maps), true) = (maps, pipeline_ready) else {
             self.valid = false;
             return None;
         };
         self.current ^= 1;
         self.valid = true;
-        self.pending = Some(([0; PARAM_BYTES], shelter, canopy));
+        self.pending = Some(([0; PARAM_BYTES], maps));
         Some(pass)
     }
 }
@@ -183,6 +222,9 @@ impl Pack {
 pub(crate) struct ExposureGpu {
     near: Pack,
     far: Pack,
+    /// The near level's undersides, and what the far pass binds in their place.
+    undersides: TextureView,
+    no_undersides: TextureView,
     sampler: Sampler,
     layout: BindGroupLayoutDescriptor,
     pipeline: CachedComputePipelineId,
@@ -199,6 +241,12 @@ impl ExposureGpu {
         self.near.valid()
     }
 
+    /// The near columns' lowest undersides over the map centre (m), in the near pack's texels; they hold
+    /// the near pack's map whenever it is [`Self::valid`].
+    pub fn undersides(&self) -> &TextureView {
+        &self.undersides
+    }
+
     /// The far pack the layer reads (mesh-view binding 49, SW-5e).
     pub fn far_view(&self) -> &TextureView {
         self.far.current_view()
@@ -210,17 +258,21 @@ impl ExposureGpu {
     }
 }
 
-fn pack(device: &RenderDevice, label: &'static str) -> (TextureView, TextureView) {
-    let texture = device.create_texture(&TextureDescriptor {
+fn target(device: &RenderDevice, label: &'static str, size: u32, format: TextureFormat) -> Texture {
+    device.create_texture(&TextureDescriptor {
         label: Some(label),
-        size: Extent3d { width: SHELTER_SIZE, height: SHELTER_SIZE, depth_or_array_layers: 1 },
+        size: Extent3d { width: size, height: size, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
-        format: FORMAT,
+        format,
         usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
-    });
+    })
+}
+
+fn pack(device: &RenderDevice, label: &'static str) -> (TextureView, TextureView) {
+    let texture = target(device, label, SHELTER_SIZE, FORMAT);
     (texture.create_view(&TextureViewDescriptor::default()), texture.create_view(&TextureViewDescriptor::default()))
 }
 
@@ -229,6 +281,8 @@ impl FromWorld for ExposureGpu {
         let device = world.resource::<RenderDevice>();
         let near = Pack::new(device, ["surface_exposure_pack_a", "surface_exposure_pack_b"]);
         let far = Pack::new(device, ["surface_exposure_far_pack_a", "surface_exposure_far_pack_b"]);
+        let plain = |label, size| target(device, label, size, UNDERSIDE_FORMAT).create_view(&TextureViewDescriptor::default());
+        let (undersides, no_undersides) = (plain("surface_undersides", SHELTER_SIZE), plain("surface_no_undersides", 1));
         // The depth maps' gathers: unfiltered, clamped at the maps' edge (the layer's sampler).
         let gather_sampler = device.create_sampler(&SamplerDescriptor {
             label: Some("surface_exposure_sampler"),
@@ -251,6 +305,8 @@ impl FromWorld for ExposureGpu {
                     sampler(SamplerBindingType::NonFiltering),
                     texture_storage_2d(FORMAT, StorageTextureAccess::WriteOnly),
                     texture_2d(unfiltered),
+                    texture_2d(unfiltered),
+                    texture_storage_2d(UNDERSIDE_FORMAT, StorageTextureAccess::WriteOnly),
                 ),
             ),
         );
@@ -262,7 +318,7 @@ impl FromWorld for ExposureGpu {
             zero_initialize_workgroup_memory: false,
             ..ComputePipelineDescriptor::default()
         });
-        Self { near, far, sampler: gather_sampler, layout, pipeline }
+        Self { near, far, undersides, no_undersides, sampler: gather_sampler, layout, pipeline }
     }
 }
 
@@ -304,6 +360,7 @@ fn register_debug_textures(gpu: Res<SurfaceGpu>, images: Res<Assets<Image>>, mut
     let maps = [
         ("surface.shelter", "shelter map: top-down depth of solid casters (roofs, arches, rock), 128 m around the camera", &gpu.shelter),
         ("surface.canopy", "canopy map: top-down depth of leaf casters (partial shelter), 128 m around the camera", &gpu.canopy),
+        ("surface.underside", "near map from below (gi.md O1, only while the sky visibility is on): depth of solid casters' lowest undersides, rows reversed", &gpu.underside),
         ("surface.shelter_far", "far shelter map (SW-5e): top-down depth of solid casters, 1024 m around the camera", &gpu.far_shelter),
         ("surface.canopy_far", "far canopy map (SW-5e): top-down depth of leaf casters, 1024 m around the camera", &gpu.far_canopy),
         ("surface.cells", "cell window: per-32 m cell surface state (R wet, G puddle, B snow, A ash), toroidal", &gpu.cells),
@@ -316,7 +373,7 @@ fn register_debug_textures(gpu: Res<SurfaceGpu>, images: Res<Assets<Image>>, mut
 }
 
 /// Both levels' redraw requests (their views' LOD distances).
-type Views<'w> = (Res<'w, ShelterFrame>, Res<'w, CanopyFrame>, Res<'w, FarShelterFrame>, Res<'w, FarCanopyFrame>);
+type Views<'w> = (Res<'w, ShelterFrame>, Res<'w, CanopyFrame>, Res<'w, UndersideFrame>, Res<'w, FarShelterFrame>, Res<'w, FarCanopyFrame>);
 
 /// Sets this frame's LOD distances, decides each level's pass and flips its packs (before
 /// `render::extract_view` binds the current ones), the far level first: the near pass reads the
@@ -334,9 +391,9 @@ pub(crate) fn extract(
     gpu: Option<ResMut<ExposureGpu>>,
     cache: Res<PipelineCache>,
 ) {
-    let (shelter, canopy, far_shelter, far_canopy) = &*views;
+    let (shelter, canopy, underside, far_shelter, far_canopy) = &*views;
     if let Some(mut lod_distances) = lod_distances {
-        for req in shelter.0.iter().chain(canopy.0.iter()) {
+        for req in shelter.0.iter().chain(canopy.0.iter()).chain(underside.0.iter()) {
             lod_distances.0.insert(req.retained(), crate::shelter::SHELTER_LOD_DISTANCE_M);
         }
         for req in far_shelter.0.iter().chain(far_canopy.0.iter()) {
@@ -346,24 +403,26 @@ pub(crate) fn extract(
     let Some(mut gpu) = gpu else { return };
     let ready = cache.get_compute_pipeline(gpu.pipeline).is_some();
     let view = |h: &Handle<Image>| images.get(h).map(|g| g.texture_view.clone());
-    let maps = |a: fn(&SurfaceGpu) -> &Handle<Image>, b: fn(&SurfaceGpu) -> &Handle<Image>| {
-        surface.as_deref().and_then(|s| Some((view(a(s))?, view(b(s))?)))
+    let maps = |of: fn(&SurfaceGpu) -> [&Handle<Image>; 3]| -> Option<Maps> {
+        let [a, b, c] = of(surface.as_deref()?);
+        Some([view(a)?, view(b)?, view(c)?])
     };
-    let far_maps = maps(|s| &s.far_shelter, |s| &s.far_canopy);
+    let far_maps = maps(|s| [&s.far_shelter, &s.far_canopy, &s.far_shelter]);
     let far_held = uniform.far_shelter.x > 0.0;
     if let Some(pass) = gpu.far.decide(far_held, frame.pending.far, frame.far_pass, far_maps, ready)
         && let Some(level) = frame.far
         && let Some(p) = gpu.far.pending.as_mut()
     {
-        p.0 = params(pass, &level, true, None);
+        p.0 = params(pass, &level, true, Undersides::None, None);
     }
-    let near_maps = maps(|s| &s.shelter, |s| &s.canopy);
+    let near_maps = maps(|s| [&s.shelter, &s.canopy, &s.underside]);
+    let undersides = if frame.underside { Undersides::Map } else { Undersides::Solid };
     // The near pack reads the far pack only while the far pack holds a map.
     let outer = frame.outer.filter(|_| gpu.far.valid);
     if let Some(pass) = gpu.near.decide(uniform.shelter.x > 0.0, frame.pending.near, frame.pass, near_maps, ready)
         && let Some(p) = gpu.near.pending.as_mut()
     {
-        p.0 = params(pass, &NEAR_LEVEL, false, outer);
+        p.0 = params(pass, &NEAR_LEVEL, false, undersides, outer);
     }
     if gpu.far.pending.is_some() && frame.far.is_none() {
         // A far map with no level this frame (switched off as it was taken in): drop it.
@@ -379,8 +438,8 @@ fn prepare(gpu: Option<ResMut<ExposureGpu>>, device: Res<RenderDevice>, cache: R
     // The far pass's outer binding is unused (its outer is open sky): its own last pack. The
     // near pass reads the far pack the far pass writes this frame.
     let far_outer = gpu.far.current_view().clone();
-    for (level, outer) in [(&mut gpu.far, None), (&mut gpu.near, Some(far_outer))] {
-        let Some((bytes, shelter_map, canopy_map)) = level.pending.take() else { continue };
+    for (level, outer, undersides) in [(&mut gpu.far, None, &gpu.no_undersides), (&mut gpu.near, Some(far_outer), &gpu.undersides)] {
+        let Some((bytes, [shelter_map, canopy_map, map_below])) = level.pending.take() else { continue };
         let uniform = device.create_buffer_with_data(&BufferInitDescriptor {
             label: Some("surface_exposure_params"),
             contents: &bytes,
@@ -399,6 +458,8 @@ fn prepare(gpu: Option<ResMut<ExposureGpu>>, device: Res<RenderDevice>, cache: R
                 &gpu.sampler,
                 &level.storage[cur],
                 &outer,
+                &map_below,
+                undersides,
             )),
         );
         level.ready = Some(group);

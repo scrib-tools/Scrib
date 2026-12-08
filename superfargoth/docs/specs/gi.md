@@ -271,7 +271,7 @@ Slices 1, 1b and 1c as built, with checks 1-3 and the slice 1c root causes: [gi-
 | Enlighten 4 (Silicon Studio, read 2026-12-07: [techinfo](https://www.siliconstudio.co.jp/middleware/enlighten/en/techinfo), [FAQ](https://www.siliconstudio.co.jp/middleware/enlighten/en/faq/)) | precomputed visibility between static surfaces, radiosity solved on the CPU at run time into lightmaps, probes, cubemaps | full (vendor), static geometry only in the precompute | not found | not usable: commercial, no public source or licence terms; needs a precompute (ours: no bake). Idea only, for hardware without ray tracing |
 | Bevy Solari | ReSTIR DI/GI path tracing | directional + emissive only (0.20) | needs DLSS RR | Ultra tier |
 
-## Outdoors (owner go 2026-12-09; O0 built, O1 half built: no test level, no underside capture)
+## Outdoors (owner go 2026-12-09; O0 built, O1 built up to its test level)
 
 Two separate parts. This replaces "ray-query cascades first" for exteriors: near statics are GPU instance batches Solari
 cannot read, BLAS builds have no per-frame budget (`vendor/bevy_solari/src/scene/blas.rs:83`), and `balmora_walk` has no
@@ -309,7 +309,21 @@ tests that failed before, the drawing by a GPU readback (`sf_sky_bevy/src/sun_vi
   pattern) + depth-aware blur; normals come from the depth prepass. The result is mesh-view binding 54 of the surface weather views, so
   there is no new view key, and the vendored `apply_pbr_lighting` upsamples it: every material lit through it reads it, not only statics and
   terrain. Smooth surfaces under screen-space reflections keep their sky specular. Live `gi.sky.*`; `gi.sky.enabled` is off until the look.
-  Not built: the underside capture (eaves, stalls and bridges read as solid to the ground, so walls under an eave are too dark) and the level.
+  Not built: the level.
+- *Undersides, as built (2026-12-09):* while the switch is on, the near map's redraw also draws its solid casters from below
+  (`ShelterLevel::view_below`, span `surface_underside`); the pack's take-in copies each column's lowest underside to its own texture
+  (the raw map is cleared frames before the next one is taken in). A column that starts above the receiver blocks from its underside to its
+  top, kept in a 32-sector elevation mask per direction (visibility bitmask, as Bevy's `ssao.wesl`); two steps in a row under such columns
+  are one roof. Under a roof, walls are looked for between the steps (`gi.sky.wall_*`): 0.3 m walls fell between them and a closed
+  room was as bright as an open stall.
+  - *No underside = solid:* faces are culled as in the picture, so only faces that look down count. A house without a floor has none and stays
+    solid to the ground, and so does a one-sided sheet (an awning without a back face).
+  - *Limit, one interval per column:* lowest underside to highest top, so the gap between two layers reads solid: a counter or table
+    under a stall's roof, a lower eave under a higher one, and all of a stall or bridge over a floor that is itself a caster (a paved square or
+    dock that is a mesh, not terrain). The reverse: a house without a floor but with a ceiling facing down reads open under that ceiling.
+  - *Near map only:* at the far map's 1 m texels an eave is about a texel, and it would be one more draw of the whole 1 km square with the
+    batches' finest level. Beyond the near map (about 45-60 m from the camera) eaves and bridges are solid to the ground, so the light under
+    a far bridge can change as the camera nears it. Heights are not eased. Draw it for the far map too if the owner sees that.
 - *First capture (fixed 2026-12-09):* a still camera kept an empty map. Cause: Bevy builds a mesh's shadow pipeline in the background
   when a view first needs it and its pass skips the mesh meanwhile; our view lives one frame and the host took the request for a capture.
   Now the render world reports each request (`sf_sky_bevy` `sun_view.rs` `SunViewReport`): the pack and the uniform take a redraw in once it
