@@ -81,10 +81,11 @@ Read in this order, and only what your task needs:
    crates and their Bevy version)? Our specs are not gospel: a better way updates the spec and ARCHITECTURE.md §10. Every claim
    about a game, engine, crate or guideline cites a source read in that run, never memory. Thin results mean searching harder;
    an unsourced claim is dropped.
-2. **Reuse before building: Bevy, then crates, then our own.** Bevy's docs, examples and source of our version; then
-   maintained, licence-compatible crates and whole open-source projects (Mudcrab; OpenMW for Morrowind behaviour); our own code
-   only when neither fits (licence, abandoned, old Bevy with no fork path, below our bar), and the spec says why. If a project is
-   building it off our critical path, wait and adopt it.
+2. **Reuse before building: Bevy, then crates, then close GitHub projects, then our own.** Bevy's docs, examples and source of our
+   version; then maintained, licence-compatible crates; then open-source projects close to ours, searched for on GitHub each time
+   (engine rewrites, remakes, other Bevy games, any language; Mudcrab; OpenMW for Morrowind behaviour): read their code, then port or
+   adapt it. Our own code only when none fits (licence, abandoned, old Bevy with no fork path, below our bar), and the spec says
+   why. If a project is building it off our critical path, wait and adopt it.
 3. **Industry standard, never kludge.** Name the canonical technique first and compare with shipped engines (UE, Unity,
    Bethesda, OpenMW, Decima, RAGE); gaps go in `superfargoth/docs/specs/industry-audit.md`. A bug or perf fix first checks the
    code against its spec and the canonical design: if the code took a shortcut, build the design, never patch the shortcut.
