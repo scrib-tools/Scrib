@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use bevy_app::{App, PostUpdate, Update};
 use bevy_camera::visibility::RenderLayers;
-use bevy_camera::{Camera, ClearColorConfig, Exposure};
+use bevy_camera::{Camera, ClearColorConfig};
 use bevy_camera_controller::free_camera::FreeCameraState;
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
@@ -27,7 +27,8 @@ use mw_game_core::player::{PlayerBody, UsePressed};
 use mw_interaction::{DefaultAction, runs_default};
 use mw_world::CellEnvironment;
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
-use sf_sky_bevy::SkyCamera;
+use sf_sky_bevy::sf_sky::ExposurePlace;
+use sf_sky_bevy::{CameraPlace, SkyCamera};
 use sf_terrain_bevy::{TerrainCamera, TerrainPatch};
 use sf_world::{DoorLink, LinkEnd, Location, Worldspace, WorldspaceId};
 use sf_world_bevy::{
@@ -126,7 +127,6 @@ pub struct AutoDoor {
 #[derive(Default)]
 pub struct ExteriorLook {
     ambient: Option<GlobalAmbientLight>,
-    exposure: Option<Exposure>,
 }
 
 pub fn add(app: &mut App, world: WorldLinks, use_door: u32) {
@@ -155,7 +155,7 @@ pub fn add(app: &mut App, world: WorldLinks, use_door: u32) {
         // `SkyCamera` insert/remove, or a portal crossing renders one frame
         // with the other side's atmosphere and environment light (the
         // crossing flash, portal3: luma 21 -> 177 -> 38 walking in at noon).
-        .add_systems(Update, (worldspace_look, sync_free_camera).after(StreamingSystems::Transition).before(sf_sky_bevy::SkySystems::Apply))
+        .add_systems(Update, (worldspace_look, camera_place, sync_free_camera).after(StreamingSystems::Transition).before(sf_sky_bevy::SkySystems::Apply))
         // After the terrain spawns its patches, before visibility: never a frame on a stale layer.
         .add_systems(
             PostUpdate,
@@ -340,8 +340,9 @@ fn report_travel(fade: Res<FadeTransition>, mut last: Local<Option<f32>>) {
 
 /// The camera's look follows the active worldspace: an interior (no sky in
 /// its cell flags) drops the sky, clouds and terrain from the camera, lights
-/// with the cell's ambient color at interior exposure, and clears to its fog
-/// color; the exterior (or a cell that behaves like one) gets them back.
+/// with the cell's ambient color and clears to its fog color; the exterior
+/// (or a cell that behaves like one) gets them back. Its exposure is the
+/// sky crate's, from the place it stands in ([`camera_place`]).
 /// The listener is outdoors exactly where the sky shows.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn worldspace_look(
@@ -353,19 +354,17 @@ pub fn worldspace_look(
     off: Res<Off>,
     mut ambient: ResMut<GlobalAmbientLight>,
     outdoors: Option<ResMut<sf_audio_bevy::ListenerOutdoors>>,
-    mut cams: Query<(Entity, &mut Camera, Option<&Exposure>, Has<SkyCamera>, Has<TerrainCamera>), With<DoorUser>>,
-    mut seen: Local<Option<WorldspaceId>>,
+    mut cams: Query<(Entity, &mut Camera, Has<SkyCamera>, Has<TerrainCamera>), With<DoorUser>>,
+    mut seen: Local<Option<(Entity, WorldspaceId)>>,
     mut saved: Local<ExteriorLook>,
 ) {
     let Some(ws) = active.0.clone() else { return };
-    if seen.as_ref() == Some(&ws) {
+    let Ok((cam, mut camera, has_sky, has_terrain)) = cams.single_mut() else { return };
+    // The camera too: a world built again (main menu, a load) has a new one, maybe in the same place.
+    if seen.as_ref().is_some_and(|(c, s)| *c == cam && *s == ws) || registry.get(&ws).is_none() {
         return;
     }
-    if registry.get(&ws).is_none() {
-        return;
-    }
-    let Ok((cam, mut camera, exposure, has_sky, has_terrain)) = cams.single_mut() else { return };
-    *seen = Some(ws.clone());
+    *seen = Some((cam, ws.clone()));
     let env = envs.0.get(&ws);
     let sky = env.is_none_or(|e| e.sky);
     // Weather and region sound stay outside (AU-1): the mixer's interior snapshot.
@@ -379,13 +378,11 @@ pub fn worldspace_look(
     if let Some((amb, clear)) = interior_look(env, &calibration) {
         if saved.ambient.is_none() {
             saved.ambient = Some(ambient.clone());
-            saved.exposure = exposure.copied();
         }
         *ambient = GlobalAmbientLight { color: amb.color, brightness: amb.brightness, ..GlobalAmbientLight::default() };
         // The sky camera left its `AmbientLight` override on the camera,
         // which wins over the global resource: the cell's replaces it.
-        e.remove::<(SkyCamera, TerrainCamera, sf_atmos_bevy::CloudCamera)>()
-            .insert((Exposure { ev100: mw_assets::SCENE_EV100 }, amb));
+        e.remove::<(SkyCamera, TerrainCamera, sf_atmos_bevy::CloudCamera)>().insert(amb);
         camera.clear_color = ClearColorConfig::Custom(clear);
         info!("worldspace look: interior {}", ws.as_str());
         return;
@@ -394,9 +391,6 @@ pub fn worldspace_look(
     e.remove::<AmbientLight>();
     if let Some(a) = saved.ambient.take() {
         *ambient = a;
-    }
-    if let Some(x) = saved.exposure.take() {
-        e.insert(x);
     }
     camera.clear_color = ClearColorConfig::Default;
     if sky && !has_sky && !off.has(Part::Sky) {
@@ -418,6 +412,26 @@ pub fn worldspace_look(
         e.remove::<TerrainCamera>();
     }
     info!("worldspace look: {}", ws.as_str());
+}
+
+/// States where the camera stands, for its exposure (exposure-tonemap.md "Exposure"): under the sky, or
+/// in the interior's own light. In the frame [`worldspace_look`] changes the look, so both show together.
+fn camera_place(
+    mut commands: Commands,
+    active: Res<ActiveWorldspace>,
+    envs: Res<Environments>,
+    registry: Res<WorldspaceRegistry>,
+    mut cams: Query<(Entity, Option<&mut CameraPlace>), With<DoorUser>>,
+) {
+    let Some(ws) = active.0.as_ref().filter(|ws| registry.get(ws).is_some()) else { return };
+    let place = if envs.0.get(ws).is_none_or(|e| e.sky) { CameraPlace::Sky } else { CameraPlace::Indoors(ExposurePlace::default()) };
+    for (cam, stated) in &mut cams {
+        if let Some(mut stated) = stated {
+            stated.set_if_neq(place);
+        } else {
+            commands.entity(cam).insert(place);
+        }
+    }
 }
 
 /// Terrain patches draw in the exterior's view only: the exterior's CURRENT content layer

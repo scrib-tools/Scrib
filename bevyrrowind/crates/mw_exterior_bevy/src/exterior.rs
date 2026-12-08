@@ -545,6 +545,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
         sun_shadow: sun_shadow(contact_shadows, sun_quality.soft_size()),
         ..SkyRenderOptions::default()
     });
+    // The eye adapts (exposure-tonemap.md); benchmarks and screenshots keep to the sun's schedule.
+    crate::exposure::add(&mut app, bench || options.screenshot.is_some());
     if off_parts.has(Part::EnvSlice) {
         app.insert_resource(sf_sky_bevy::EnvMapRefresh(1));
     }

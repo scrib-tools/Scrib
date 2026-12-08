@@ -475,11 +475,15 @@ fn orbit_lights(time: Res<Time>, level: Res<ActiveLevel>, mut lights: Query<(&La
 
 /// An enclosed level (`interior`) is an interior to the viewer: no sky, sun or moon in its
 /// worldspace, the level's ambient (`doors::worldspace_look`, as for a Morrowind interior cell).
+pub(crate) fn enclosed(level: &Level) -> Option<mw_world::CellEnvironment> {
+    let ambient = level.interior.as_ref()?.ambient.to_array();
+    let atmosphere = mw_world::worldspaces::Atmosphere { ambient, sunlight: [0.0; 3], fog_color: [0.0; 3], fog_density: 0.0 };
+    Some(mw_world::CellEnvironment { atmosphere: Some(atmosphere), sky: false, water_level: None })
+}
+
 fn interior_environment(level: Res<ActiveLevel>, mut envs: ResMut<mw_doors_bevy::Environments>) {
-    if let Some(interior) = &level.0.level.interior {
-        let a = interior.ambient.to_array();
-        let atmosphere = mw_world::worldspaces::Atmosphere { ambient: a, sunlight: [0.0; 3], fog_color: [0.0; 3], fog_density: 0.0 };
-        envs.0.insert(level.0.worldspace.clone(), mw_world::CellEnvironment { atmosphere: Some(atmosphere), sky: false, water_level: None });
+    if let Some(env) = enclosed(&level.0.level) {
+        envs.0.insert(level.0.worldspace.clone(), env);
     }
 }
 

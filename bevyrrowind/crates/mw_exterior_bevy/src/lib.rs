@@ -10,6 +10,7 @@ pub mod ai_concerns;
 pub mod ai_places;
 pub mod ai_schedules;
 mod catalog_warm;
+pub mod exposure;
 pub mod exterior;
 pub mod advanced_page;
 pub mod graphics_page;
