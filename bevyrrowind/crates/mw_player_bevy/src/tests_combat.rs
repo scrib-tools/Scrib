@@ -715,7 +715,7 @@ fn attack_accents_come_from_a_morrowind_melee_section_clip_only() {
     use mw_anim::events::{ATTACK_CHARGE, ATTACK_HIT};
     use crate::avatar::accent_of;
     use mw_combat::accent::AccentKeys;
-    use mw_graphs::build::accent_param;
+    use mw_graphs::names::accent_param;
     use sf_anim::{ClipRules, CookSettings, Event, cook_clip, fixtures};
     let skeleton = fixtures::biped();
     let cooked = |name: &str, payload: &str, keys: bool| {

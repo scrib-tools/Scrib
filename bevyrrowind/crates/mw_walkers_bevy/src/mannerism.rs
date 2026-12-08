@@ -155,7 +155,7 @@ fn cut(body: &WalkerBody, channels: Channels) -> bool {
 }
 
 fn full_slot(a: &Animator) -> Option<sf_anim_graph::SlotId> {
-    a.asset.graph.slot(mw_graphs::build::slots::FULL)
+    a.asset.graph.slot(mw_graphs::names::slots::FULL)
 }
 
 /// The engine yaw (0 faces +Z) from `at` to `to`.

@@ -122,7 +122,7 @@ fn montage(app: &App, e: Entity) -> bool {
 /// Whether the body `animator` draws has a clip in its full slot.
 fn plays(app: &App, animator: Entity) -> bool {
     let a = app.world().get::<Animator>(animator).unwrap();
-    a.instance.montage(a.asset.graph.slot(mw_graphs::build::slots::FULL).unwrap()).is_some()
+    a.instance.montage(a.asset.graph.slot(mw_graphs::names::slots::FULL).unwrap()).is_some()
 }
 
 #[test]

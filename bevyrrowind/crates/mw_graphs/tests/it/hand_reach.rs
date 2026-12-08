@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use glam::Vec3;
 use mw_anim::{Animation, rig};
-use mw_graphs::build::{ik, params};
+use mw_graphs::names::{ik, params};
 use mw_graphs::sim::Sim;
 use mw_graphs::{AnimSet, HUMANOID_SETS, Template};
 use mw_install::MorrowindInstall;

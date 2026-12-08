@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::{Affine3A, Vec3};
-use mw_graphs::build::{LOCOMOTION, ik, params, slots};
+use mw_graphs::names::{LOCOMOTION, ik, params, slots};
 use sf_ai::{DirectiveKind, DirectiveSource};
 use sf_ai_bevy::slots::SLOTS_POSE_BLEND_S;
 use sf_anim::{LocalPose, ModelPose, Skeleton, local_to_model};

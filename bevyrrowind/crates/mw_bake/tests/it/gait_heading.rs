@@ -362,7 +362,7 @@ fn measure_gait_heading() {
 /// The shipped humanoid graph with the gait slots cooked the bake's way, in free movement at
 /// 1.6 m/s along +Z (`strafing` off, as `mw_player_bevy` feeds it without a lock-on).
 fn graph_walk(lib: &Lib) {
-    use mw_graphs::build::{gaits, params as p};
+    use mw_graphs::names::params as p;
     let vfs = mw_vfs::mount_install(&lib.install, Vfs::builder()).unwrap().vfs;
     let read = |path: &str| vfs.read(&VfsPath::new(path).ok()?).ok();
     let hs = &HUMANOID_SETS[0];
@@ -377,8 +377,7 @@ fn graph_walk(lib: &Lib) {
     let manifest = SourcesManifest::builtin();
     let library = AnimSources::local();
     let target = HumanoidTarget::new(set.skeleton.clone()).unwrap();
-    for (gait, _) in gaits::SET {
-        let name = manifest.gait_slot("humanoid", gaits::STYLE, gait, "cycle").expect("shipped gait slot");
+    for (name, _) in mw_graphs::names::gait_lanes() {
         let slot = &manifest.slots[&name];
         let c = &slot.candidates[0];
         let file = c.file.clone().expect("generated takes name their file");

@@ -16,7 +16,7 @@
 
 use sf_anim_graph::{CompiledGraph, MontageClip, SlotRequest, SlotStart};
 
-use crate::build::slots;
+use crate::names::slots;
 
 /// Slot scripted groups play in.
 pub const SCRIPT_SLOT: &str = slots::FULL;

@@ -17,7 +17,7 @@ here), PH-2/9/10 (ragdoll, knockdown, hit reaction).
 - Slice 4b (headless, 2026-10-22): sidestep and backpedal no longer slide (walk right 30, run back 55, run strafes 32-36 cm per stance,
   now 0). Strafe (A/D) and back-pedal (S) in a free-walk `view`, at walk and run: feet planted, no skating. The price: speed matching
   now plays strafe clips up to 2.2x (was 1.5x), so a run-strafe has a brisk cadence. If it looks frantic, lower SpeedMatch `max` in
-  `mw_humanoid.animgraph.ron` (and `build.rs`) and accept some slide. Status: awaiting owner.
+  `mw_humanoid.animgraph.ron` and accept some slide. Status: awaiting owner.
 
 ### AL-3: Ramps and stairs (feet on slopes, SB-1)
 - `scene level-anim-stairs` (cameras `slopes`, `stairs`, `stairs-close`). Runner on 10 deg, walkers on 20 and 30 deg and on 0.15 m x 12 and

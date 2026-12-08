@@ -461,8 +461,8 @@ pub fn drive_clip(settings: Res<InteractionSettings>, data: Res<ObjectUseData>, 
         match (wanted, host.playing) {
             (Some((clip, at)), playing) if playing.is_none_or(|(_, on)| on != clip) => {
                 let name = match host.layer {
-                    UseLayer::Upper => mw_graphs::build::slots::UPPER,
-                    UseLayer::Full => mw_graphs::build::slots::FULL,
+                    UseLayer::Upper => mw_graphs::names::slots::UPPER,
+                    UseLayer::Full => mw_graphs::names::slots::FULL,
                 };
                 let Some(slot) = asset.graph.slot(name) else {
                     warn_once!("held prop: the graph has no {name} montage slot");
@@ -674,7 +674,7 @@ pub(crate) fn walker_hands(
     mut rest: Local<RestArms>,
     mut letting_go: Local<bevy_ecs::entity::EntityHashMap<LettingGo>>,
 ) {
-    use mw_graphs::build::{ik, params};
+    use mw_graphs::names::{ik, params};
     letting_go.retain(|e, _| bodies.contains(*e));
     let (halflife, dt) = (settings.0.use_let_go_halflife_s, time.delta_secs());
     let share = settings.0.use_body_reach_share;
@@ -753,7 +753,7 @@ pub type Arms = [Option<(Vec3, f32)>; 2];
 /// [`RestArms`].
 #[must_use]
 pub fn rest_arms(a: &Animator) -> Arms {
-    use mw_graphs::build::ik;
+    use mw_graphs::names::ik;
     let rest = a.asset.skeleton.rest_model();
     let p = |j: u16| rest.get(usize::from(j)).map(|m| Vec3::from(m.translation));
     let arm = |slot: &str| {

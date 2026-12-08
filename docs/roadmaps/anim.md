@@ -13,7 +13,7 @@ turns, arms swinging naturally, upright on slopes [1]. Each NPC moves like who t
 the wounded limp, the drunk sway, the tired slump [3]. People sit, pull out chairs, drink at tables, open doors and carry
 things with clips that fit their body [4]. Swings are Morrowind's own attacks, retimed for an Elden Ring feel, beside a
 fast spammable roll [5]. Rare strong states (stagger, stumble, collapse) react physically through Delirium [6].
-**Classic keeps** Morrowind walk/run (`Preset::Classic`), attacks over walking legs, no style classes, no tint.
+**Classic keeps** Morrowind walk/run (a graph file of its own, not written yet; what differs: wiki `animation.md` "Gait set"), attacks over walking legs, no style classes, no tint.
 
 ## 2. Where we are (2026-11-25)
 

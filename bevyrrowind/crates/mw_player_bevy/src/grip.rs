@@ -49,13 +49,13 @@ use crate::combat::Stance;
 use crate::dummy::TrainingDummy;
 
 /// The graph's left-hand IK target slot.
-pub const HAND_L: &str = mw_graphs::build::ik::HAND_L;
+pub const HAND_L: &str = mw_graphs::names::ik::HAND_L;
 /// The graph's right-hand IK target slot.
-pub const HAND_R: &str = mw_graphs::build::ik::HAND_R;
+pub const HAND_R: &str = mw_graphs::names::ik::HAND_R;
 /// The left-hand IK weight parameter (float, 0-1).
-pub const HAND_IK_L: &str = mw_graphs::build::params::HAND_IK_L;
+pub const HAND_IK_L: &str = mw_graphs::names::params::HAND_IK_L;
 /// The right-hand IK weight parameter (float, 0-1).
-pub const HAND_IK_R: &str = mw_graphs::build::params::HAND_IK_R;
+pub const HAND_IK_R: &str = mw_graphs::names::params::HAND_IK_R;
 
 /// Feeds each body's grip or brace targets and weights to its animator (after [`crate::avatar::feed`]).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]

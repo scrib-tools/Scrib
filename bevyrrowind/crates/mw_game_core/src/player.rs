@@ -58,7 +58,7 @@ pub struct InteractListOpen(pub bool);
 
 /// The owner's A/B ladder on the player's walk (WALK-0, ROADMAP 3.4c A0): each switch off
 /// zeroes one locomotion op's output on the player's graph (the humanoid graph's gate
-/// params, `mw_graphs::build::params`), live from the console (`off speed_match` ...).
+/// params, `mw_graphs::names::params`), live from the console (`off speed_match` ...).
 /// Default: all on, the shipped behaviour. Foot placement is not here: its switch is the
 /// foot probes (`ControllerSettings::foot_probes`, key K, `off foot_placement`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]

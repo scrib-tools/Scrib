@@ -99,56 +99,20 @@
   },
   "mw_graphs": {
    "names": [
-    "src/build.rs const DIRECTIONS: [(&str, (f32, f32)); 4] =[(\"Forward\", (0.0, 1.0)), (\"Back\", (0.0, -1.0)), (\"Left\", (-1.0, 0.0)), (\"Right\", (1.0, 0.0))];",
-    "src/build.rs const STRAFE_DIRECTIONS: [(&str, (f32, f32)); 8] = [",
-    "src/build.rs pub const ACCENTS: [&str; 2] = [\"antic\", \"over\"];",
-    "src/build.rs pub const GET_UPS: [(&str, &str); 4] = [",
-    "src/build.rs pub const SET: [(&str, f32); 3] = [(\"walk\", 1.6), (\"jog\", 4.5), (\"sprint\", 7.0)];",
-    "src/build.rs pub const TURNS: [(&str, &str); 4] = [",
-    "src/build.rs pub const WEAPON_SECTIONS: &[(&str, &[&str])] = &[",
+    "src/names.rs pub const ACCENTS: [&str; 2] = [\"antic\", \"over\"];",
+    "src/names.rs pub const GET_UPS: [(&str, &str); 4] = [",
+    "src/names.rs pub const TURNS: [(&str, &str); 4] = [",
     "src/source.rs pub const ATTACK_SUBPARTS: [&str; 6] = [\"strike\", \"small\", \"medium\", \"large\", \"antic\", \"over\"];"
    ],
    "nametest": [
-    "src/build.rs (\"get_up_prone\", \"getup.prone\"),",
-    "src/build.rs (\"get_up_side_right\", \"getup.side_right\"),",
-    "src/build.rs (\"get_up_supine\", \"getup.supine\"),",
-    "src/build.rs (\"turn_left_180\", \"loco.turn.left.180\"),",
-    "src/build.rs (\"turn_left_90\", \"loco.turn.left.90\"),",
-    "src/build.rs (\"turn_right_180\", \"loco.turn.right.180\"),",
-    "src/build.rs (\"turn_right_90\", \"loco.turn.right.90\"),",
-    "src/build.rs slot.starts_with(\"loco.\") && (slot.rsplit('.').next() == Some(\"cycle\") || TURNS.iter().any(|(_, s)| *s == slot))",
-    "src/build.rs slot_clips.extend(source_slots.into_iter().filter(|s| !s.starts_with(\"loco.\")));",
+    "src/names.rs (\"get_up_prone\", \"getup.prone\"),",
+    "src/names.rs (\"get_up_side_right\", \"getup.side_right\"),",
+    "src/names.rs (\"get_up_supine\", \"getup.supine\"),",
+    "src/names.rs (\"turn_left_180\", \"loco.turn.left.180\"),",
+    "src/names.rs (\"turn_left_90\", \"loco.turn.left.90\"),",
+    "src/names.rs (\"turn_right_180\", \"loco.turn.right.180\"),",
+    "src/names.rs (\"turn_right_90\", \"loco.turn.right.90\"),",
     "src/sources.rs sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with(\"loco.\")).collect() }"
-   ],
-   "blend": [
-    "src/build.rs blend: inert(0.25),",
-    "src/build.rs go(&[states::JUMP, states::FALL], states::LAND, vec![not(p::SWIMMING), is(p::ON_GROUND)], inert(0.1));",
-    "src/build.rs go(&[states::KNOCKOUT], name, when, inert(0.1));",
-    "src/build.rs go(&[states::KNOCKOUT], states::KNOCKOUT_END, vec![not(p::KNOCKED_OUT)], inert(0.1));",
-    "src/build.rs go(&[states::LAND], m.state, [&[C::Finished][..], &m.when].concat(), inert(0.2));",
-    "src/build.rs go(&[states::LAND], run.state, run.when.clone(), inert(0.2));",
-    "src/build.rs go(&[states::LAND], states::FALL, when_of(states::FALL), inert(0.1));",
-    "src/build.rs go(&[states::LAND], states::JUMP, airborne.clone(), inert(0.1));",
-    "src/build.rs go(&[states::LAND], states::JUMP, when_of(states::JUMP), inert(0.1));",
-    "src/build.rs go(&death_names, m.state, [&[not(p::DEAD)][..], &m.when].concat(), inert(0.3));",
-    "src/build.rs go(&knock_loop, m.state, [&[not(p::KNOCKED_OUT)][..], &m.when].concat(), inert(0.25));",
-    "src/build.rs go(&living, \"death1\", vec![is(p::DEAD), not(p::SWIMMING)], inert(0.15));",
-    "src/build.rs go(&living, name, [&[is(p::DEAD), not(p::SWIMMING)][..], &range(p::DEATH_VARIANT, *v)].concat(), inert(0.15));",
-    "src/build.rs go(&living, states::SWIM_DEATH, vec![is(p::DEAD), is(p::SWIMMING)], inert(0.15));",
-    "src/build.rs go(&once, m.state, [&[C::Finished][..], &m.when].concat(), inert(0.25));",
-    "src/build.rs go(&standing, name, [&range(p::HIT_VARIANT, *v)[..], &[C::Trigger(p::HIT.into())]].concat(), inert(0.1));",
-    "src/build.rs go(&standing, states::KNOCKDOWN, vec![C::Trigger(p::KNOCKDOWN.into()), not(p::SWIMMING)], inert(0.15));",
-    "src/build.rs go(&standing, states::SWIM_KNOCKDOWN, vec![C::Trigger(p::KNOCKDOWN.into()), is(p::SWIMMING)], inert(0.15));",
-    "src/build.rs go(&up, states::KNOCKOUT, vec![is(p::KNOCKED_OUT), not(p::SWIMMING)], inert(0.2));",
-    "src/build.rs go(&up, states::SWIM_KNOCKOUT, vec![is(p::KNOCKED_OUT), is(p::SWIMMING)], inert(0.2));"
-   ],
-   "field": [
-    "src/build.rs (Rig(\\\"head\\\"), 1.0, {})], forward: (0.1175, 0.0, -0.9931), total_limit: {}, halflife: 0.15, \\",
-    "src/build.rs grade: (up: 0.3, down: 0.075, max: 0.15, rise_from: 0.2, rise_to: 1.2), halflife: 0.3, gate: Some(\\\"lean\\\"))\","
-   ],
-   "ron": [
-    "src/build.rs ron::from_str(\"FootPlacement(pelvis: Rig(\\\"hips\\\"), body: Fit, roll: 0.5, gate: Some(\\\"on_ground\\\"))\").expect(\"FootPlacement defaults\"),",
-    "src/build.rs self.a.procedural.push(ron::from_str(\"StrideWarp(pelvis: Rig(\\\"hips\\\"), max: 1.2, grade: (up: 0.45, down: 0.25), gate: Some(\\\"stride_warp\\\")"
    ]
   },
   "mw_interaction": {

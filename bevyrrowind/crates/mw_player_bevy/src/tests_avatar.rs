@@ -336,8 +336,8 @@ fn air_run(at: Option<Vec3>, stick: Vec2, jump: bool, secs: f32) -> Vec<AirFrame
         let get = |name: &str| a.instance.params.get(a.param(name).expect("param"))[0] > 0.5;
         AirFrame {
             grounded: body.loco.grounded.is_some(),
-            on_ground: get(mw_graphs::build::params::ON_GROUND),
-            jumping: get(mw_graphs::build::params::JUMPING),
+            on_ground: get(mw_graphs::names::params::ON_GROUND),
+            jumping: get(mw_graphs::names::params::JUMPING),
             feet: WorldPos::ORIGIN.delta_f32(body.loco.position),
         }
     };
@@ -416,7 +416,7 @@ fn the_graph_swims_with_the_body() {
     }
     let swimming = |app: &App| {
         let a = app.world().get::<Animator>(animator).unwrap();
-        a.instance.params.get(a.param(mw_graphs::build::params::SWIMMING).expect("param"))[0] > 0.5
+        a.instance.params.get(a.param(mw_graphs::names::params::SWIMMING).expect("param"))[0] > 0.5
     };
     let set_mode = |app: &mut App, mode: MoverMode| app.world_mut().get_mut::<ActionBody>(player).unwrap().loco.mode = mode;
     assert!(!swimming(&app), "dry on land");

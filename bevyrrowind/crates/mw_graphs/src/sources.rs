@@ -4,7 +4,7 @@
 //!
 //! The manifest is ours (GPL) and ships in `bevyrrowind/base/animation/sources.ron`;
 //! of the libraries, only the CC0 Quaternius packs ship (Git LFS,
-//! `bevyrrowind/assets/animation/quaternius`); the others are the user's. The graph builder turns every slot into a chain
+//! `bevyrrowind/assets/animation/quaternius`); the others are the user's. The bake turns every slot into a chain
 //! of optional graph clips (`slot` → `slot.alt1` → … → the slot's
 //! fallback), each sourced by a candidate reference `source:clip` (see
 //! [`Candidate::reference`]); `mw_bake` resolves those references to
@@ -439,20 +439,10 @@ impl SourcesManifest {
         Ok(out)
     }
 
-    /// The slot of locomotion part `part` (`cycle`, later `start`, `stop`, ...) of gait
-    /// `gait` (`walk`, `jog`, `sprint`) for graph `graph` in style `style` (ROADMAP 3.4d:
-    /// `loco.<style>.<gait>.<part>`), falling back to the base set's `loco.<gait>.<part>`;
-    /// `None` when neither is in the manifest with a candidate.
-    pub fn gait_slot(&self, graph: &str, style: Option<&str>, gait: &str, part: &str) -> Option<String> {
-        let has = |name: &String| self.slots.get(name).is_some_and(|s| s.graph == graph && !s.candidates.is_empty());
-        style.map(|s| format!("loco.{s}.{gait}.{part}")).into_iter().chain([format!("loco.{gait}.{part}")]).find(has)
-    }
-
     /// Graph `graph`'s slot chains as data clips for the graph compile (MQ21,
     /// `sf_anim_graph::steps::GraphRules::data_clips`): every slot of the manifest plays by name
     /// with no edit of the graph file, and the manifest, not the file, says which clip it is.
-    /// Locomotion loops (`loco.*`) are not slot clips (they play in the movement states), as
-    /// the builder has it.
+    /// Locomotion loops (`loco.*`) are not slot clips (they play in the movement states).
     pub fn data_clips(&self, graph: &str) -> sf_anim_graph::steps::DataClips {
         let (clips, slots) = self.graph_clips(graph);
         sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with("loco.")).collect() }

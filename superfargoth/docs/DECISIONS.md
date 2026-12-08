@@ -2253,3 +2253,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   Working method (agent proposal, not yet discussed): a few clips per new kind of move or method, the rest seen in the game scenes.
 - 2026-12-08 (build; owner): one checkout, one build folder, one building agent at a time; the pool of 3 worktree slots is gone. Long work goes on
   a branch in the main checkout. All Scrib builds were deleted for a fresh start. CONTRIBUTING.md "Parallel sessions" 2.
+- 2026-12-08 (animation; owner: the graph is the important part): graph files are written by hand, with groups of states, entry conditions
+  and "the closer rule wins" written out by the compiler; no generator in Rust, no crate swap. A Classic graph will be a file of its own.

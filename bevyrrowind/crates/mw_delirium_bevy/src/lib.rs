@@ -104,10 +104,10 @@ pub const KNOCKED_OUT: &str = "knocked_out";
 /// The get-up clip (`mw_graphs` `knockout_end`) when the graph has none of [`GET_UP_SLOTS`].
 pub const GET_UP_CLIP: &str = "Knockout@tail";
 
-/// The graph's get-up choice (`mw_graphs::build::params::GET_UP`): 0 `Knockout@tail`, `i + 1` [`GET_UP_SLOTS`]`[i]`.
+/// The graph's get-up choice (`mw_graphs::names::params::GET_UP`): 0 `Knockout@tail`, `i + 1` [`GET_UP_SLOTS`]`[i]`.
 pub const GET_UP_PARAM: &str = "get_up";
 
-/// The get-up clip slots by how the body lies (`mw_graphs::build::GET_UPS`, sources.ron `getup.*`: LAFAN1 takes).
+/// The get-up clip slots by how the body lies (`mw_graphs::names::GET_UPS`, sources.ron `getup.*`: LAFAN1 takes).
 pub const GET_UP_SLOTS: [&str; 4] = ["getup.supine", "getup.prone", "getup.side_left", "getup.side_right"];
 
 /// Hand-back inertialization, s (timeouts, blow-ups, the get-up).

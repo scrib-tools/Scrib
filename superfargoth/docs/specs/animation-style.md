@@ -23,6 +23,8 @@ detail up close (modifiers). Classes keep coming in data batches (owner: "a LOT"
 
 ## Today (verified 2026-11-26)
 
+- **2026-12-08:** `gait_slot` and `gaits::STYLE` are gone with the graph generator (only it called them, always with no
+  style); the graph file names the base slots, and classes remap them (`compile_styled`). As it was:
 - Style seam: `SourcesManifest::gait_slot` looks up `loco.<style>.<gait>.<part>`, then `loco.<gait>.<part>`
   (`bevyrrowind/crates/mw_graphs/src/sources.rs:316`; the wiki's `:294` drifted), called with `gaits::STYLE =
   None` (`mw_graphs/src/build.rs:177`, `:824`): base set only. Base slots: `sources.ron:156-183`.

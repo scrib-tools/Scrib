@@ -1,9 +1,8 @@
 //! Morrowind animation graphs for `sf_anim_graph` (Bevy-free).
 //!
-//! - [`build`]: the templates ([`Template`]: humanoid, first person,
-//!   creature) built in code and shipped as RON in the base folder
-//!   (`bevyrrowind/base/`, VFS paths as `mw_actors::ActorConfig` names them), so mods replace or
-//!   patch them like any graph asset.
+//! - The graphs ([`Template`]: humanoid, first person, creature) are files of the base folder
+//!   (`bevyrrowind/base/animation/graphs/`, VFS paths as `mw_actors::ActorConfig` names them), written by hand; a mod
+//!   replaces one like any graph asset. [`names`]: the parameters, slots and states the code uses of them.
 //! - [`AnimSet`]: one skeleton with its KF/NIF animation groups, the
 //!   `CompileSource` that resolves the templates' clip references
 //!   (`Group`, `Group@section`, `Group@head`, `Group@tail`) and cooks them.
@@ -13,11 +12,11 @@
 //!   events), for tests and tools.
 //! - [`script`]: `PlayGroup` / `LoopGroup` → montage slot requests.
 //! - [`sources`]: the animation-sources manifest (third-party libraries the
-//!   user brings, per clip slot); the builder adds its slots to the graphs.
+//!   user brings, per clip slot); the bake adds its slots to the graphs.
 //!
 //! Spec: `docs/specs/actors-adapter.md` "Graph assets as built".
 
-pub mod build;
+pub mod names;
 pub mod poses;
 pub mod script;
 pub mod sim;
@@ -26,7 +25,7 @@ mod source;
 
 use std::fmt::Write as _;
 
-pub use build::{Stance, Template, asset, to_ron};
+pub use names::{Stance, Template, asset};
 use sf_anim_graph::CompiledGraph;
 pub use source::{ATTACK_SUBPARTS, AnimSet, ClipPart, HUMANOID_SETS, HumanoidSet, attack_part, creature_animations};
 
@@ -75,7 +74,7 @@ pub struct Validation {
 
 /// Compiles the shipped template for `set` and reports clip resolutions.
 pub fn validate(set: &mut AnimSet, t: Template) -> Result<Validation, String> {
-    let asset = sf_anim_graph::asset::parse_graph(&builtin(t))?;
+    let asset = asset(t);
     let graph = set.compile(&format!("{}:{}", set.name, t.path()), &asset)?;
     let mut fell_back = Vec::new();
     let mut dropped = Vec::new();
@@ -85,7 +84,7 @@ pub fn validate(set: &mut AnimSet, t: Template) -> Result<Validation, String> {
             None => dropped.push(r.name.clone()),
         }
     }
-    let states = graph.node(build::LOCOMOTION).map(|n| graph.state_names(n).into_iter().map(str::to_owned).collect()).unwrap_or_default();
+    let states = graph.node(names::LOCOMOTION).map(|n| graph.state_names(n).into_iter().map(str::to_owned).collect()).unwrap_or_default();
     Ok(Validation { graph, fell_back, dropped, states })
 }
 

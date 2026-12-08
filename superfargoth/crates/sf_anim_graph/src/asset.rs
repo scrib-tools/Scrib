@@ -30,7 +30,7 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
 /// A whole graph asset.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct GraphAsset {
     /// The blackboard: typed parameters written by gameplay, AI and scripts.
     pub params: Vec<ParamSpec>,
@@ -40,6 +40,10 @@ pub struct GraphAsset {
     /// string is required; `(source: .., optional: true, fallback: ..)`
     /// may be missing ([`ClipRef`]).
     pub clips: BTreeMap<String, ClipRef>,
+    /// Optional clips whose name is their reference, with the clip that stands in for each when it is missing (`None`:
+    /// dropped). Short for a [`Self::clips`] entry, which wins ([`crate::expand`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub optional_clips: BTreeMap<String, Option<String>>,
     /// Weighted per-joint masks (UE blend profiles), by name.
     pub masks: BTreeMap<String, MaskSpec>,
     /// The kinds of join its transitions name ([`BlendMode::Join`]), and how each blends ([`crate::join`]).
@@ -74,7 +78,7 @@ pub struct ParamSpec {
 }
 
 /// A parameter type and its default.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ParamKind {
     Float(f32),
     Bool(bool),
@@ -83,6 +87,9 @@ pub enum ParamKind {
     /// Set by gameplay, cleared when a transition consumes it or at the end
     /// of the update.
     Trigger,
+    /// One of these names: a float holding the name's place in the list, from 0 (the default). For `Switch` nodes
+    /// ([`crate::expand`]).
+    Names(Vec<String>),
 }
 
 /// A clip reference (animation.md "Optional clips"). In RON, either a
@@ -209,6 +216,11 @@ pub struct MaskRule {
     pub subtree: bool,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_yes(v: &bool) -> bool {
+    *v
+}
+
 fn yes() -> bool {
     true
 }
@@ -223,6 +235,7 @@ pub enum LayerMode {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LayerSpec {
     pub node: String,
     #[serde(default)]
@@ -311,6 +324,7 @@ fn crossfade_default() -> BlendMode {
 /// A node definition. A node may be referenced from several places: each
 /// reference is its own instance (own clock, own state).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum NodeSpec {
     /// Plays one clip.
     Clip {
@@ -401,9 +415,22 @@ pub enum NodeSpec {
         #[serde(default)]
         initial: Option<String>,
         states: Vec<StateSpec>,
+        /// Names for several states (or groups) at once, which a transition's `from` and `to` may use
+        /// ([`crate::expand`]).
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        groups: BTreeMap<String, Vec<String>>,
         /// In priority order: the first whose conditions hold fires.
         #[serde(default)]
         transitions: Vec<TransitionSpec>,
+    },
+    /// The node of the name a [`ParamKind::Names`] parameter holds: short for a machine with a state per case
+    /// ([`crate::expand`]).
+    Switch {
+        on: String,
+        #[serde(default = "crossfade_default")]
+        blend: BlendMode,
+        /// Name → node. A name without a case leaves the node as it was.
+        cases: BTreeMap<String, String>,
     },
     /// Scales the playback rate of everything below.
     RateScale { input: String, rate: ValueSpec },
@@ -434,12 +461,16 @@ pub enum NodeSpec {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StateSpec {
     pub name: String,
     pub node: String,
     /// Root-motion mode for the players under this state that set none.
     #[serde(default)]
     pub root_motion: Option<RootMotionMode>,
+    /// Conditions every transition into this state adds to its own ([`crate::expand`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enter: Vec<ConditionSpec>,
 }
 
 /// How a transition moves from one state to the next.
@@ -457,9 +488,11 @@ pub enum BlendMode {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TransitionSpec {
-    /// A state name, or `"*"` for any state (but `to`).
+    /// A state or group name, or `"*"` for any state (but `to`).
     pub from: String,
+    /// A state or group name.
     pub to: String,
     /// All must hold. Empty: always (an automatic transition).
     #[serde(default)]
@@ -469,6 +502,12 @@ pub struct TransitionSpec {
     /// Whether other transitions may fire while this one is fading in.
     #[serde(default = "yes")]
     pub interruptible: bool,
+    /// Whether the target state's `enter` conditions apply.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub enter: bool,
+    /// Whether a group's rule also takes a state to itself, from its start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restart: bool,
 }
 
 /// A transition condition. Phase and time conditions read the source
@@ -477,6 +516,8 @@ pub struct TransitionSpec {
 pub enum ConditionSpec {
     IsTrue(String),
     IsFalse(String),
+    /// Within half of this whole number ([`crate::expand`]).
+    Equals(String, f32),
     Greater(String, f32),
     Less(String, f32),
     /// A trigger parameter is set (and is consumed by the transition).
@@ -866,6 +907,7 @@ fn lod2() -> u8 {
 
 /// A procedural op. `max_lod` is the last animation LOD it runs at.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum OpSpec {
     /// Playback rate of `Match` players: the speed ratio (actual speed /
     /// clip speed) raised to `rate_share`, clamped to `min..=max`; stride

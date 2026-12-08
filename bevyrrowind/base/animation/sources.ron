@@ -261,7 +261,7 @@
   slots: {
     // The modern gait set (animation-sources.md "Gait set", ROADMAP 3.4c A3): free
     // movement's synced 1D blend over speed, walk / jog / sprint at the gait speeds
-    // 1.6 / 4.5 / 7.0 m/s (`mw_graphs::build::gaits`). Kimodo loco1 takes, cut into
+    // 1.6 / 4.5 / 7.0 m/s (`walk.none.gait` in the humanoid graph). Kimodo loco1 takes, cut into
     // seamless loops at the cook (`loop_cut`, defaults: 1-2 strides between same-foot
     // touchdowns); capsule-driven (`Match`: the take's heading drift per loop is not
     // applied). Measured cut loops (`mw_bake/tests/loop_cut.rs`): walk take 05 1.47 m/s,
@@ -304,7 +304,7 @@
     ),
     // The standing idle (BG-192): on the stand.idle hub at both ends, so every standing action (life.*, furniture
     // enters and exits) joins it with no stance change. In place: the sway stays in the pose, the feet where the take
-    // has them. Replaces Morrowind's Idle and its fidgets in the modern preset (`mw_graphs::build::gaits::IDLE`).
+    // has them. Replaces Morrowind's Idle and its fidgets (`idle.none` in the humanoid graph).
     "loco.stand.cycle": (
       graph: "humanoid",
       candidates: [

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use mw_anim::Animation;
 use mw_anim::rig;
-use mw_graphs::build::params as p;
+use mw_graphs::names::params as p;
 use mw_graphs::sim::Sim;
 use mw_graphs::{AnimSet, HUMANOID_SETS, Template};
 use mw_install::MorrowindInstall;
@@ -64,13 +64,11 @@ fn add_gait_clips(set: &mut AnimSet) -> Vec<String> {
 /// `(slot, reference, clip)` per gait candidate present in the library.
 fn cook_gait_clips(skeleton: &sf_anim::Skeleton) -> Vec<(String, String, Arc<sf_anim::Clip>)> {
     use mw_bake::sources::AnimSources;
-    use mw_graphs::build::gaits;
     let manifest = mw_graphs::sources::SourcesManifest::builtin();
     let library = AnimSources::local();
     let target = mw_bake::anim::HumanoidTarget::new(skeleton.clone()).expect("humanoid retarget target");
     let mut cooked = Vec::new();
-    for (gait, _) in gaits::SET {
-        let Some(name) = manifest.gait_slot("humanoid", gaits::STYLE, gait, "cycle") else { continue };
+    for (name, _) in mw_graphs::names::gait_lanes() {
         let slot = &manifest.slots[&name];
         for c in &slot.candidates {
             let file = c.file.clone().or_else(|| manifest.sources[&c.source].files.first().map(|f| f.name.clone())).expect("a file");
@@ -119,7 +117,7 @@ fn humanoid_sim_with(index: usize, gait: bool) -> Option<Sim> {
         // Measurement sweeps: the shipped graph with another turn unplant angle (P-IK5;
         // degrees, 1000 = off, the drift limit alone) or plant speed (AN1d; leg reaches/s,
         // 0 = off, the curves alone).
-        let mut asset = sf_anim_graph::asset::parse_graph(&mw_graphs::builtin(Template::Humanoid)).unwrap();
+        let mut asset = mw_graphs::asset(Template::Humanoid);
         for op in &mut asset.procedural {
             if let sf_anim_graph::asset::OpSpec::FootPlacement { guards, .. } = op {
                 guards.unplant_angle = unplant_angle.map_or(guards.unplant_angle, f32::to_radians);
@@ -407,7 +405,7 @@ fn walk_at(sim: &mut Sim, world: &World, (start, velocity, facing): (Vec3, Vec3,
                 body.z,
                 flat.length(),
                 u8::from(moving),
-                sim.state(mw_graphs::build::LOCOMOTION).unwrap_or("?"),
+                sim.state(mw_graphs::names::LOCOMOTION).unwrap_or("?"),
                 feet.join(" "),
                 sim.out.feet
             );
@@ -657,8 +655,8 @@ fn overlays_keep_the_walk_contacts() {
         return;
     }
     let flat = World::new();
-    let spell = mw_graphs::build::Stance::Spell.value();
-    let crossbow = mw_graphs::build::Stance::Crossbow.value();
+    let spell = mw_graphs::names::Stance::Spell.value();
+    let crossbow = mw_graphs::names::Stance::Crossbow.value();
     for (name, param, value) in [("torch", p::TORCH, 1.0), ("spell stance", p::STANCE, spell), ("crossbow stance", p::STANCE, crossbow)] {
         let mut sim = humanoid_sim().unwrap();
         sim.set(param, value);
@@ -700,7 +698,7 @@ fn gaits_plant_their_feet_on_flat_ground() {
         if trace {
             eprintln!("{gait}: playing {:?}, {:?}", sim.playing(), r.stats);
         }
-        let state = sim.state(mw_graphs::build::LOCOMOTION).unwrap_or("?").to_owned();
+        let state = sim.state(mw_graphs::names::LOCOMOTION).unwrap_or("?").to_owned();
         let legs: Vec<String> = r
             .feet
             .iter()
@@ -1037,7 +1035,7 @@ fn walkers_shorten_their_steps_uphill_and_lean_into_the_slope() {
 /// positive, degrees) on the lab ramps at 0/10/20/30° up and down, walk (2.1 m/s) and run
 /// (4.5 m/s), relative to the gait's own flat pitch and absolute (from vertical). Rows:
 /// "before" (the 2026-10-22 values: chest 0.7 + neck 0.3, up 0.4 / down 0.12 / max 0.21),
-/// "shipped" (the builder's) and candidates. Sanity only: finite, within the op's cap.
+/// "shipped" (the graph file's) and candidates. Sanity only: finite, within the op's cap.
 #[test]
 #[ignore = "measurement: slope lean table"]
 fn slope_lean_table() {
@@ -1201,7 +1199,7 @@ fn slope_lean_head_and_hands() {
 /// 2.2 and 3.2 m/s; NPCs walk at about 2.2. Per gait and op data: the state, top
 /// clip, playback rate, cadence, the stride ratio left to `StrideWarp` (after its
 /// clamp), its largest pelvis drop, and the feet's slide and lock drift. Data rows:
-/// "shipped" (the builder's) and candidate overrides of the `StrideWarp` max,
+/// "shipped" (the graph file's) and candidate overrides of the `StrideWarp` max,
 /// the `SpeedMatch` rate share and rate max.
 #[test]
 #[ignore = "measurement: gait bands"]
@@ -1252,7 +1250,7 @@ fn gait_bands() {
             }
             sim.set(p::RUNNING, if running { 1.0 } else { 0.0 });
             let r = walk_at(&mut sim, &flat, (Vec3::new(-4.0, 0.0, 0.0), Vec3::X * speed, Some(FRAC_PI_2 + offset)), 5.0, (-99.0, 999.0), false);
-            let state = sim.state(mw_graphs::build::LOCOMOTION).unwrap_or("?").to_owned();
+            let state = sim.state(mw_graphs::names::LOCOMOTION).unwrap_or("?").to_owned();
             let mut rates: Vec<f32> = r.rates.iter().map(|(_, x)| *x).collect();
             rates.sort_by(f32::total_cmp);
             let rate = rates.get(rates.len() / 2).copied().unwrap_or(0.0);
@@ -1666,7 +1664,7 @@ fn ik_walk_with(world: &World, (start, velocity, gait, seconds): (Vec3, Vec3, sf
             unplanted_turn: sim.out.feet.unplanted_turn,
             weight: sim.out.feet.weight_max,
             t,
-            state: sim.state(mw_graphs::build::LOCOMOTION).unwrap_or("?").to_owned(),
+            state: sim.state(mw_graphs::names::LOCOMOTION).unwrap_or("?").to_owned(),
             anim_feet: legs.iter().map(|&(e, _)| n.translation(e)).collect(),
             world_feet: legs.iter().map(|&(e, _)| WorldPos::ORIGIN.delta_f32(f.to_world(m.translation(e)))).collect(),
             pelvis_abs: m.translation(pelvis).y,
@@ -2056,7 +2054,7 @@ fn gait_drive(script: &dyn Fn(f32) -> LocomotionIntent, seconds: f32, fps: f32, 
                 fed: Vec2::new(feed.measured.x, feed.measured.z).length(),
                 off,
                 yaw: loco.motion.yaw,
-                state: sim.state(mw_graphs::build::LOCOMOTION).unwrap_or("?").to_owned(),
+                state: sim.state(mw_graphs::names::LOCOMOTION).unwrap_or("?").to_owned(),
                 lanes,
                 dirs,
                 contacts: contacts.iter().map(|&c| sim.out.curves[c]).collect(),

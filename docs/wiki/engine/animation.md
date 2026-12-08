@@ -30,17 +30,17 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `LookAt` (humanoid since AN8, after `Lean`, A0 only) aims chest/upperChest/neck/head at `AnimDrive.look_target`
   (limits 8/10/30/60°, total 80°); it lets go past `release` 120° from the animated aim and rejoins under 105°, so a
   target behind never flips sides. Nothing in the game sets a target yet (AN8b).
-- **Humanoid graph** (`bevyrrowind/crates/mw_graphs/src/build.rs`, shipped as
-  `bevyrrowind/base/animation/graphs/mw_humanoid.animgraph.ron`, ~209 KB): base `locomotion` state
-  machine (idle, walk, run, turn left/right, sneak, jump, swim, reactions) picked by parameter conditions
-  (`:386-391`); nested stance machines (`hh`, `1h`, `2c`, `2w`); lock-on `strafe_walk`/`strafe_run` 8-way blends only
-  if the manifest has `loco.*` slots (it has none, `:14-24`); `upper` and `full` slots; torch arm layer; above both slots, 24 attack accent `Additive` nodes (`upper` mask, one-frame `<G>@<s>.antic|.over` key poses, params `accent.<group>.<section>.*`, default 0; AN34b, driven by `mw_player_bevy` from the playing Morrowind section clip).
-  Op stack order: `SpeedMatch` (0.5-2.2, `rate_share` 0.5, `gate speed_match`) `:941`, `StrideWarp` (max 1.2, `gate
-  stride_warp`) `:968`, `FootPlacement` (unplant 20 deg, `gate on_ground`) `:977`, `Lean` (grade up 0.3, max 0.15 rad, rise with speed 0.2-1.2 m/s (none standing); trunk chest .45, upperChest .4, neck
-  .15, then `counter` head .9 and upper arms .85 turned back toward their pre-lean pose, `GRAPH_FORMAT` 12 then, 16 today (`compiled.rs:626`); `gate lean`) `:995`, `LookAt`, `FullBodyIk` (hands onto `hand_l`/`hand_r`, weights
+- **Humanoid graph** (`bevyrrowind/base/animation/graphs/mw_humanoid.animgraph.ron`, written by hand since 2026-12-08; words:
+  spec animation.md "Short notation", `sf_anim_graph/src/expand.rs`): base `locomotion` state
+  machine (idle, walk, run, turn left/right, sneak, jump, swim, reactions), each state with its conditions (`enter`),
+  about 24 transitions between groups of states; a `Switch` on the weapon stance (`hh`, `1h`, `2c`, `2w`) per movement;
+  the code's side (parameters, slots, states it looks at) is `mw_graphs/src/names.rs`; `upper` and `full` slots; torch arm layer; above both slots, 24 attack accent `Additive` nodes (`upper` mask, one-frame `<G>@<s>.antic|.over` key poses, params `accent.<group>.<section>.*`, default 0; AN34b, driven by `mw_player_bevy` from the playing Morrowind section clip).
+  Op stack order: `SpeedMatch` (0.5-2.2, `rate_share` 0.5, `gate speed_match`), `StrideWarp` (max 1.2, `gate
+  stride_warp`), `FootPlacement` (unplant 20 deg, `gate on_ground`), `Lean` (grade up 0.3, max 0.15 rad, rise with speed 0.2-1.2 m/s (none standing); trunk chest .45, upperChest .4, neck
+  .15, then `counter` head .9 and upper arms .85 turned back toward their pre-lean pose, `GRAPH_FORMAT` 12 then, 16 today (`compiled.rs:626`); `gate lean`), `LookAt`, `FullBodyIk` (hands onto `hand_l`/`hand_r`, weights
   `hand_body_l`/`_r`, feet pinned, A0; an object use's host raises them past the arm's reach, 2026-12-07), `HandIk` x2,
   then `HitReact` and `SpringBones` (not in first person).
-- **Gait set** (A3, 2026-11-12; `mw_graphs/src/build.rs:156-190` `Preset`, `gaits`; `:703-725`): humanoid free
+- **Gait set** (A3, 2026-11-12; nodes `walk.none.gait`... of the graph file): humanoid free
   movement in `walk` and `run` (sheathed and spell stances) is one `BlendSpace1D` over `speed` (`params::SPEED`, fed by
   `mw_player_bevy/src/avatar.rs:281` and walkers' `AnimParamNames.speed`, `mw_walkers_bevy/src/walkers.rs:738`) of the
   slots `loco.walk|jog|sprint.cycle` at 1.6 / 4.5 / 7.0 m/s (`sources.ron:120`, Kimodo loco1 takes, `loop_cut` at defaults,
@@ -48,16 +48,13 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `rate_clamp` 0.8-1.25 (`sf_anim_graph/src/asset.rs:320`, `instance.rs:1560`) replaces `SpeedMatch`'s 0.5-2.2 on its
   lanes. A `Blend` on `strafing` fades to the Morrowind directional set while locked on (`walk.none.directional`).
   Without the library the slots drop and the Morrowind sets play; weapon stances, sneak and swim keep them.
-  `Preset::Classic` (`asset_for`, `:1133`) builds the pre-A3 graph (digest pinned in `mw_graphs/src/tests.rs`); nothing
-  selects it yet. Style seam: `SourcesManifest::gait_slot` (`sources.rs:316`) looks up `loco.<style>.<gait>.<part>`,
-  then the base set. Tests: `mw_graphs/tests/it/gait_set.rs`; A1 tables `slope_walk player_gaits` (`A1_CLASSIC=1`: Morrowind).
-- **Hub idle** (BG-192, 2026-12-03; `mw_graphs/src/build.rs` `idle`, `gaits::IDLE`, `gaits::fidget_slot`): in the
-  modern preset the humanoid's unarmed idle plays `loco.stand.cycle` (a Kimodo loop on the `stand.idle` hub, cooked
+  Classic (Morrowind's walk and run, not shipped or selectable): a copy of the file whose `walk` and `run` cases `none` and
+  `spell` play the `directional` nodes, and whose idle plays `Idle` and `Idle<n>`. Tests: `mw_graphs/tests/it/gait_set.rs`; A1 tables `slope_walk player_gaits` (`A1_CLASSIC=1`: Morrowind).
+- **Hub idle** (BG-192, 2026-12-03; node `idle.none` of the graph file): the humanoid's unarmed idle plays `loco.stand.cycle` (a Kimodo loop on the `stand.idle` hub, cooked
   `in_place`), and fidget n (`idle_variant` + `fidget`, fired by greetings, and by the AI wander under Classic, on a body without `life.*` clips or with a torch in the hand: `interaction.md` "Everyday gestures") plays slot `idle.fidget.<n>`,
   a generated action on the same hub, so every standing action joins the idle with no stance change. Free-standing
   `life.*` actions cook `in_place` too (their sway stays in the pose). Fallbacks without the library and Classic:
-  Morrowind's `Idle` / `Idle<n>`. Weapon stances keep their Morrowind idles. Test
-  `the_unarmed_idle_is_the_hub_loop_and_its_fidgets_are_hub_actions`; measure `level::life_joins_measure_tests`.
+  Morrowind's `Idle`. Weapon stances keep their Morrowind idles. Measure `level::life_joins_measure_tests`.
 - **Turns in place** (2026-12-08; locomotion.md "Turns, starts, stops and pivots"): humanoid states `turn_left_90`,
   `turn_right_90`, `turn_left_180`, `turn_right_180` (`mw_graphs` `gaits::TURNS`, slots `loco.turn.<side>.<deg>`, `yaw_only: true`: the
   root track is the heading alone) play once while the param `turn_clip` asks (place + 1). `sf_controller_bevy` sets it for walkers
@@ -76,7 +73,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   mid-turn resets the param (`end_turn`) and the fighter's body settles from the drawn yaw (`ActionBody::drawn_at`).
   Test on the real clips: `mw_walkers_bevy` `turn_clips_real_tests`; scene `level-turns` (ANIM-22, awaiting owner).
 - **Joins** (BG-257; spec "Joins"; `sf_anim_graph/src/join.rs`): transitions name a kind of the graph's `joins` table
-  (`mw_graphs` `build.rs` `joins()`, shipped in each `*.animgraph.ron`: `gait` 0.15 s, `stand` 0.15 s, `air` 0.2 s, `fidget` 0.3 s).
+  (in each `*.animgraph.ron`: `gait` 0.15 s, `stand` 0.15 s, `air` 0.2 s, `fidget` 0.3 s).
   `stand` (turn clip to idle), `fidget` and the walkers' uses, seats and gestures (`SlotRequest::settle_in`, `settle_out`) *settle*: the
   further apart the poses, the longer the blend, up to `anim.join.settle_max_s`, so no joint goes much over `anim.join.settle_mps`;
   shorter when the body is cut in mid-move (`JoinTuning::settle`). Only on a body whose `Mover::settles` is set (`walkers.rs`) and with
@@ -95,7 +92,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   pelvis drop and no grade. NPCs: `sf_controller_bevy::FootProbes` via `feed_animators` (which resolves its five parameter names once per graph and writes a dormant mover's constant feed once per animator, not every frame: perf pass 2026-12-06); player:
   `bevyrrowind/crates/mw_player_bevy/src/avatar.rs:213-289` (drawn root frame, dropped under Warp/Clip moves and with
   `ControllerSettings::foot_probes` off, key K). Creatures (MQ25, 2026-12-03): the creature graph runs it too
-  (`mw_graphs/src/build.rs` creature branch: legs from the creature's rig profile, `Rig("hips")` = the first girdle
+  (`mw_creature.animgraph.ron`: legs from the creature's rig profile, `Rig("hips")` = the first girdle
   with support legs, mapped in `mw_bake/src/anim.rs` `add_skeleton`, `body: Fit`); a body with no support legs
   compiles the op to nothing (`sf_anim_graph/src/compile.rs` `ops`). A `Held` body keeps its samples only with
   `HeldGrounded` (test-level `feet: true`).
@@ -210,7 +207,7 @@ inertialization, ops or LOD budget). See [characters](characters.md).
 `AnimStats.feet` guard counts. Key K: foot probes off. Perf `--off walkers` / `actors`.
 Walk A/B ladder (WALK-0, player only, live): console `off speed_match` (clips at rate 1), `off stride_warp`,
 `off foot_placement` (= K, walkers too), `off lean`, `off side_lanes` (free movement feeds `move` = forward,
-`mw_graphs::build::lane_direction`); `on <name>` restores. `mw_game_core::player::LocoAb` -> avatar feed -> the humanoid
+`mw_graphs::names::lane_direction`); `on <name>` restores. `mw_game_core::player::LocoAb` -> avatar feed -> the humanoid
 graph's gate params `speed_match`/`stride_warp`/`lean` (default 1; `SpeedMatch` raises its rate factor to the gate, `Lean`
 scales its goals, `StrideWarp` its weight).
 

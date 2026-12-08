@@ -393,7 +393,7 @@ fn graph_run(set: &mut mw_graphs::AnimSet, asset: &sf_anim_graph::asset::GraphAs
         let b = Binding { graph: &sim.graph, skeleton: &sim.skeleton, clips: &sim.clips };
         sim.instance.set_variety(&b, Variety::default());
         let req = SlotRequest { blend_in: 0.0, priority: 9, ..SlotRequest::new(MontageClip::Late(Arc::clone(&late))) };
-        sim.play_slot(mw_graphs::build::slots::FULL, req).map(|_| ()).map_err(|e| format!("{e:?}"))
+        sim.play_slot(mw_graphs::names::slots::FULL, req).map(|_| ()).map_err(|e| format!("{e:?}"))
     };
     sim.run(1.0, DT);
     if replay {

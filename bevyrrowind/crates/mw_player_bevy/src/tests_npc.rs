@@ -122,7 +122,7 @@ fn seat_asset() -> Arc<sf_anim_bevy::AnimAsset> {
     let clip = sf_anim::cook_clip(&skeleton, &src, &sf_anim::ClipRules::default(), &sf_anim::CookSettings::default()).unwrap();
     let ron = format!(
         r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["seat.chair.b48.loop"])"#,
-        mw_graphs::build::slots::FULL
+        mw_graphs::names::slots::FULL
     );
     let graph = sf_anim_graph::compile_str("npc", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();
     let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();

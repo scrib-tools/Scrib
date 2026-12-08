@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use glam::{Vec2, Vec3};
 use mw_anim::Animation;
 use mw_anim::rig::{self, CreatureMover};
-use mw_graphs::build::{params as p, slots, states};
+use mw_graphs::names::{params as p, slots, states};
 use mw_graphs::script::{GroupRequest, SCRIPT_SLOT};
 use mw_graphs::sim::Sim;
 use mw_graphs::{AnimSet, Coverage, HUMANOID_SETS, Stance, Template};
@@ -83,7 +83,7 @@ fn palm_axes_on_every_humanoid_skeleton() {
 /// ends there with the palm into the wall; a target out of reach stays finite. Sanity only.
 #[test]
 fn hand_ik_lays_the_palm_on_a_wall() {
-    use mw_graphs::build::{ik, params as p};
+    use mw_graphs::names::{ik, params as p};
     let Some((_, vfs)) = install() else { return };
     let mut set = humanoid(&vfs, &HUMANOID_SETS[0]);
     let [Some((f, palm)), _] = mw_graphs::palm_axes(&set.skeleton) else { panic!("no palm axes") };
@@ -147,7 +147,7 @@ fn templates_compile_on_every_humanoid_skeleton() {
 /// Runs `seconds` and returns the `locomotion` state.
 fn settle(s: &mut Sim, seconds: f32) -> String {
     s.run(seconds, DT);
-    s.state(mw_graphs::build::LOCOMOTION).unwrap_or("?").to_owned()
+    s.state(mw_graphs::names::LOCOMOTION).unwrap_or("?").to_owned()
 }
 
 fn expect(s: &mut Sim, seconds: f32, state: &str, clip: &str) {
@@ -585,7 +585,7 @@ fn jump_holds_in_the_air_and_lands_on_touchdown() {
         let y = |j: usize| s.out.model.mats[j].translation.y;
         f32::midpoint(y(feet[0]), y(feet[1])) - y(pelvis)
     };
-    let loco = |s: &Sim| s.state(mw_graphs::build::LOCOMOTION).unwrap_or("?").to_owned();
+    let loco = |s: &Sim| s.state(mw_graphs::names::LOCOMOTION).unwrap_or("?").to_owned();
     settle(&mut s, 0.5);
     let mut curve = vec![lift(&s)];
     s.set(p::JUMPING, 1.0);
@@ -666,7 +666,7 @@ fn jump_holds_in_the_air_and_lands_on_touchdown() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn attack_accents_are_key_poses_over_the_upper_body() {
-    use mw_graphs::build::{ACCENTS, accent_param, accent_sections};
+    use mw_graphs::names::{ACCENTS, accent_param, accent_sections};
     use sf_anim::{LocalPose, apply_additive};
     let Some((_, vfs)) = install() else { return };
     for hs in [&HUMANOID_SETS[0], &HUMANOID_SETS[3]] {

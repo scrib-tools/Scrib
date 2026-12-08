@@ -302,7 +302,7 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   +2.3, head -2.6. Round 2 (owner: "much better", but the lean showed standing, not walking: the first cut faded out
   at 2.5-6.5 m/s): now none standing, whole from 1.2 m/s; 30 deg up walk trunk +5.8, jog +4.6, head level. Look for: a
   slight lean into the slope while walking and jogging, none standing still, the head ahead, arms hanging naturally.
-- Tune: `mw_graphs/src/build.rs` humanoid `Lean` (up 0.3, max 0.15 rad, rise 0.2-1.2 m/s, counter head 0.9, upper arms 0.85).
+- Tune: `Lean` in `bevyrrowind/base/animation/graphs/mw_humanoid.animgraph.ron` (up 0.3, max 0.15 rad, rise 0.2-1.2 m/s, counter head 0.9, upper arms 0.85).
   Not changed: the Kimodo walk's own backward arm swing on flat ground (clip style, separate issue).
 - Status: confirmed 2026-11-25 round 2 ("slope thing is all good"; round 1: "much better", lean only showed standing). Source: gameplay-roadmaps lean-fix (`docs/research/gameplay-2026-11-25/anim-diagnosis.md` §1).
 

@@ -832,7 +832,7 @@ pub fn play_stance(
                 }
                 let name = if to == Readiness::Drawn { mw_combat::SWORD_1H_DRAW } else { mw_combat::SWORD_1H_SHEATHE };
                 let graph = &asset.graph;
-                let (Some(slot), Some(clip)) = (graph.slot(mw_graphs::build::slots::UPPER), graph.slot_clip(name)) else {
+                let (Some(slot), Some(clip)) = (graph.slot(mw_graphs::names::slots::UPPER), graph.slot_clip(name)) else {
                     bevy_log::warn_once!("player avatar: the graph has no upper slot or no clip for {name}");
                     play.0 = None;
                     continue;

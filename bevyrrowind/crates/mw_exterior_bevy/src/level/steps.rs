@@ -364,7 +364,7 @@ fn play(
             let pose = a.output.posed.then(|| largest_rotation(&a.output.pose, &first)).flatten();
             let jump = here.pos.delta_f32(anchor.pos).length();
             info!("{}", join_line(&script.actor, &script.last, &clip, pose.map(|(d, j)| (d, skeleton.name(j))), jump, anchor.yaw - here.yaw));
-            let Some(slot) = a.asset.graph.slot(mw_graphs::build::slots::FULL) else {
+            let Some(slot) = a.asset.graph.slot(mw_graphs::names::slots::FULL) else {
                 warn!("life steps: {}: the graph has no full-body slot", script.actor);
                 script.phase = Phase::Stand(hold.unwrap_or(0.0));
                 break 'step;

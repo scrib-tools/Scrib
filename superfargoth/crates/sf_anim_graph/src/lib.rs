@@ -25,6 +25,8 @@ mod blendspace;
 mod compile;
 mod compiled;
 mod distance;
+#[cfg(feature = "bake")]
+pub mod expand;
 mod inertial;
 mod instance;
 pub mod join;

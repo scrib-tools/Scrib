@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use mw_graphs::build::params as gp;
+use mw_graphs::names::params as gp;
 use mw_walkers_bevy::walkers::{Scripted, Walker};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::FidgetPicker;

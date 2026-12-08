@@ -10,7 +10,7 @@ section names that are not in this file are sections of [combat-adapter.md](comb
 
 Every combat slot ends with a Morrowind clip fallback (`ClipFallback::Clip`) unless the content has none (rolls, dodges):
 - Attacks: `WeaponOneHand@chop|slash|thrust`, `WeaponTwoHand@...`, `WeaponTwoWide@...`, `HandToHand@...` (graph clip names,
-  `mw_graphs::build::WEAPON_SECTIONS`). Reactions: `Hit1`-`Hit5`, `Knockdown`, `Knockout@tail` (get-up), `Death1`-`Death5`.
+  `slot_clips` of the graph files). Reactions: `Hit1`-`Hit5`, `Knockdown`, `Knockout@tail` (get-up), `Death1`-`Death5`.
   Guard: `Shield@block`.
 - **Windows** come from the clips' text keys (`mw_combat::windows`, a new module; kinds parsed in `mw_anim/src/text_keys.rs:32-53`):
   "Morrowind attack clips" below. One hit per attack (the original honours one hit key); the sheet's row numbers apply.
@@ -139,7 +139,7 @@ converts the cooked clip-time windows through `sf_action::TimeWarp`. Tests (`mw_
 **As built (AN34b accents, 2026-12-01).** `<G>@<s>.antic` / `.over` (`mw_graphs::attack_part`, the bake's `GroupInfo.attack_parts`,
 `mw.anim.groups` v3) cook one frame additive over `AdditiveBase::Time` (now sampled outside the range too). The humanoid and
 first-person graphs carry 24 `Additive` nodes above both slots, `upper` mask, weight `accent.<group>.<section>.antic|over`
-(`mw_graphs::build::accent_param`, default 0); `mw_combat::accent::accent_weights` (smoothstep ramps, 3 `Presentation` tunables)
+(`mw_graphs::names::accent_param`, default 0); `mw_combat::accent::accent_weights` (smoothstep ramps, 3 `Presentation` tunables)
 is driven by `mw_player_bevy` from the playing clip's `attack.charge` end and `attack.hit` keys (library clips have none).
 
 **As built (C4 clip pass, 2026-12-01).** The sword sheet plays Morrowind's swings only: slots `attack.sword_1h.<chop|slash|

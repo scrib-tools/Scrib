@@ -11,7 +11,7 @@ use bevy_math::{DVec3, Quat, Vec3};
 use bevy_transform::components::Transform;
 use mw_ai::placed::PlacedActors;
 use mw_game_core::player::PlayerBody;
-use mw_graphs::build::params as gp;
+use mw_graphs::names::params as gp;
 use sf_action_bevy::ActionBody;
 use sf_ai::ActorKey;
 use sf_ai::alloc::Pin;

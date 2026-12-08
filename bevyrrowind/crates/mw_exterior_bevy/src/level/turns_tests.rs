@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mw_graphs::build::{LOCOMOTION, gaits};
+use mw_graphs::names::{LOCOMOTION, gaits};
 use sf_anim_bevy::Animator;
 use sf_controller::wrap_angle;
 use sf_controller_bevy::Mover;

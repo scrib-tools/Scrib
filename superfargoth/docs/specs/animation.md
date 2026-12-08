@@ -207,6 +207,35 @@ That's about 5 KB for a 60-joint skeleton.
   with a LOD cut-off): `SpeedMatch`, `StrideWarp`, `OrientationWarp`,
   `FootPlacement`, `LookAt`, `HandIk`, `AimOffset`, `SpringBones` (later).
 
+**Short notation** (2026-12-08). A graph is a file a person writes, so the file has words the compiled graph has not;
+`sf_anim_graph::expand` writes them out first, and the compiled form and the runtime are the same either way.
+- `groups` of a `StateMachine`: names for several states or groups; a transition's `from` and `to` may be one, and it
+  then stands for one transition per pair of states (Unreal's state alias). `restart: true` also takes a state to itself.
+- `enter` of a state: conditions that every transition into it adds to its own (`enter: false` on the transition leaves
+  them out). "When does a body walk" is written once.
+- **The closer rule wins.** Same two states, same conditions: the transition whose `from` names fewer states stands,
+  wherever it is written (Esoterica's explicit over global transition). Equally close and blending differently: an error.
+  Between different conditions the order of the file decides, as before.
+- `Switch(on, blend, cases)`: the node of the name that a parameter of kind `Names([..])` holds (a weapon stance).
+- `Equals(param, number)`; `optional_clips: { "clip": "stand-in" }` for clips whose name is their reference.
+- A field the format doesn't have is an error.
+
+```ron
+"locomotion": StateMachine(
+  states: [
+    (name: "idle", node: "idle", enter: [IsFalse("moving")]),
+    (name: "walk", node: "walk", enter: [IsTrue("moving")]),
+    (name: "turn", node: "turn", enter: [Trigger("turn")]),
+  ],
+  groups: { "moves": ["idle", "walk", "turn"] },
+  transitions: [
+    (from: "moves", to: "moves", blend: Join("gait")),
+    (from: "turn", to: "idle", blend: Join("stand")), // the exception
+  ])
+```
+
+Why not a crate, and what other engines do: `docs/research/anim-graph-text-and-hot-reload-2026-12-08.md`.
+
 **As implemented in `sf_anim_graph` (2026-10-11).** Authoring types live in
 `asset` (RON, parsed with `IMPLICIT_SOME`, so optional fields need no
 `Some(..)`; numbers or parameter names are interchangeable wherever a value

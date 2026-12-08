@@ -156,7 +156,7 @@ fn run(real: &Real, name: &str, def: &Arc<InteractableDef>, (lift, yaw_deg): (f3
     let off = (mover.loco.position.to_f64().as_vec3() - world.translation).length();
     let yaw_off = (mover.loco.motion.yaw - yaw_of(world.rotation) + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
     let a = app.world().get::<Animator>(body).expect("animator");
-    let montage = a.asset.graph.slot(mw_graphs::build::slots::FULL).and_then(|full| a.instance.montage(full)).is_some();
+    let montage = a.asset.graph.slot(mw_graphs::names::slots::FULL).and_then(|full| a.instance.montage(full)).is_some();
     let claimed = held(&app, KEY);
     let _ = write!(line, " slot {} posed {:.1} cm / {:.1} deg off, montage {montage}, claim {claimed};", s.slot, off * 100.0, yaw_off.to_degrees());
     // Leave: the lab's next press cancels the `UseNear`.
@@ -172,7 +172,7 @@ fn run(real: &Real, name: &str, def: &Arc<InteractableDef>, (lift, yaw_deg): (f3
     let gone = app.world().get::<WalkerSlotUse>(e).is_none();
     let released = app.world().resource::<InteractionClaims>().0.hold(UserKey::Actor(ActorKey(KEY))).is_none();
     let a = app.world().get::<Animator>(body).expect("animator");
-    let still = a.asset.graph.slot(mw_graphs::build::slots::FULL).and_then(|full| a.instance.montage(full)).is_some();
+    let still = a.asset.graph.slot(mw_graphs::names::slots::FULL).and_then(|full| a.instance.montage(full)).is_some();
     let _ = write!(line, " left {gone}, claim released {released}, montage after {still}");
     let pass = off <= POS_TOL_M && yaw_off.to_degrees().abs() <= YAW_TOL_DEG && montage && claimed && looped.is_some() && gone && released && !still;
     (line, pass)

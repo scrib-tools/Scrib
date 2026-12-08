@@ -95,7 +95,7 @@ use bevy_time::Time;
 use mw_ai::settings::{GreetGmst, GreetInput, HelloTimer, greet_geometry, greeting_step, normalize_angle};
 pub use mw_ai::settings::{GreetAction, GreetState, GreetingState};
 use mw_game_core::player::{PlayerBody, PlayerCharacter};
-use mw_graphs::build::params as gp;
+use mw_graphs::names::params as gp;
 use sf_action_bevy::ActionBody;
 use sf_ai::DirectiveKind;
 use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiPerceptClock, AiPerceptionSettings};

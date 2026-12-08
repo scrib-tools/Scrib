@@ -46,7 +46,7 @@ use mw_ai::{
     CellKey, PathGrids, Wander, WanderDriver, WanderPlanner, WanderTuning, WanderVocabulary,
     gmst_float, walk_speed,
 };
-use mw_graphs::build::params as gp;
+use mw_graphs::names::params as gp;
 use sf_ai::{
     ExecConfig, ExecContext, NavCommand, NavMoveState, Tier, TraceEntry,
 };
@@ -1226,7 +1226,7 @@ fn gizmos(
 
 /// The humanoid graph's turns in place, as the controller's feed names them.
 pub fn turn_clip_names() -> sf_controller_bevy::TurnClipNames {
-    use mw_graphs::build::{LOCOMOTION, Stance, gaits, states};
+    use mw_graphs::names::{LOCOMOTION, Stance, gaits, states};
     sf_controller_bevy::TurnClipNames {
         param: gp::TURN_CLIP.into(),
         machine: LOCOMOTION.into(),
@@ -1928,7 +1928,7 @@ fn stride_monitor(
             if let (Some(why), true) = (why, stats.trace) {
                 let g = &a.asset.graph;
                 let locomotion = g
-                    .node(mw_graphs::build::LOCOMOTION)
+                    .node(mw_graphs::names::LOCOMOTION)
                     .and_then(|n| Some((n, a.instance.current_state(n)?)))
                     .and_then(|(n, i)| g.state_names(n).get(i).map(|s| (*s).to_owned()));
                 let ground: Vec<String> = a

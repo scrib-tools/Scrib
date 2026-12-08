@@ -12,7 +12,7 @@ use sf_vfs::{Vfs, VfsPath};
 
 const DT: f32 = 1.0 / 60.0;
 
-/// The chain as shipped (`build.rs` "Look-at"): joint, limit in degrees.
+/// The chain as shipped (the graph file's `LookAt`): joint, limit in degrees.
 const CHAIN: [(&str, f32); 4] = [("Bip01 Spine1", 8.0), ("Bip01 Spine2", 10.0), ("Bip01 Neck", 30.0), ("Bip01 Head", 60.0)];
 
 /// The shipped humanoid graph on `base_anim` with the Morrowind clips only (the gait set's

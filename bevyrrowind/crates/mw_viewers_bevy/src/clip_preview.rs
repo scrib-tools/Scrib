@@ -572,7 +572,7 @@ fn play_full(animator: &mut Animator, transform: &mut Transform, root: Option<Mu
     }
     let asset = Arc::clone(&animator.asset);
     animator.instance.set_variety(&asset.binding(), Variety::default());
-    let slot = asset.graph.slot(mw_graphs::build::slots::FULL).ok_or_else(|| format!("the actor's graph has no {:?} slot", mw_graphs::build::slots::FULL))?;
+    let slot = asset.graph.slot(mw_graphs::names::slots::FULL).ok_or_else(|| format!("the actor's graph has no {:?} slot", mw_graphs::names::slots::FULL))?;
     let req = SlotRequest { blend_in, priority: 9, loops, ..SlotRequest::new(MontageClip::Late(late)) };
     animator.instance.play_slot(&asset.binding(), slot, req).map(|_| ()).map_err(|e| format!("the slot refused the clip ({e:?})"))
 }

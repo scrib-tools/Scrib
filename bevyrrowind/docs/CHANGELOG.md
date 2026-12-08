@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-08 (content as data, the graphs): the three animation graphs are files a person writes: a state, when it applies and a blend time are one line each in `bevyrrowind/base/animation/graphs/`. The Rust that generated them is gone, and so is its unused Classic variant; the graphs themselves are the same.
 - 2026-12-08 (content as data, step 2, animation): the animation graphs, the poses and the clip list are read from `bevyrrowind/base/animation/`: editing one compiles nothing (it rebuilt 19 crates), and a running dev build re-bakes on a changed graph or pose too, not only on the clip list.
 - 2026-12-08 (content as data, step 2, records): records, dialogue, AI and weather files live in `bevyrrowind/base/` and `superfargoth/base/` and are read at run time, so editing one compiles nothing, and a new record file is picked up without a line of Rust.
 - 2026-12-08 (content as data, step 1): new rule that routines, clips, blend times and kinds of object are text files, a map of which file holds what (`docs/wiki/engine/content-as-data.md`), and a CI check that fails when a crate gains content written in Rust (`tools/content-census.mjs`, 204 places today). The base content as a folder is designed (`bevyrrowind/docs/specs/base-content.md`), not built. Nothing in the game changes.

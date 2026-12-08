@@ -11,7 +11,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::Transform;
-use mw_graphs::build::{LOCOMOTION, Stance, gaits, params as gp, slots};
+use mw_graphs::names::{LOCOMOTION, Stance, gaits, params as gp, slots};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_anim_graph::{MontageClip, SlotRequest};
 use sf_controller::{GroundHit, ProbeQuery, wrap_angle};

@@ -67,12 +67,12 @@ use mw_game_core::player::{LocoAb, PlayerAvatar, PlayerBody};
 use crate::dummy::{DummyAvatar, TrainingDummy};
 use crate::npc_fighters::NpcFighter;
 use mw_combat::accent::{AccentKeys, AccentParams, accent_weights};
-use mw_graphs::build::params as gp;
+use mw_graphs::names::params as gp;
 
 /// The montage slot traversal clips play in.
-const TRAVERSAL_SLOT: &str = mw_graphs::build::slots::FULL;
+const TRAVERSAL_SLOT: &str = mw_graphs::names::slots::FULL;
 /// The montage slot a `layer: Upper` move plays in (masked to the upper body, over locomotion).
-const UPPER_SLOT: &str = mw_graphs::build::slots::UPPER;
+const UPPER_SLOT: &str = mw_graphs::names::slots::UPPER;
 /// Inertialization into a traversal clip and back to locomotion, seconds.
 pub(crate) const TRAVERSAL_BLEND_IN: f32 = 0.12;
 pub(crate) const TRAVERSAL_BLEND_OUT: f32 = 0.25;
@@ -139,7 +139,7 @@ pub struct PlayerFeed {
 struct AccentRun {
     rule: RuleKey,
     since: Tick,
-    /// `antic`, `over` params (`mw_graphs::build::accent_param`).
+    /// `antic`, `over` params (`mw_graphs::names::accent_param`).
     params: [String; 2],
     keys: AccentKeys,
 }
@@ -154,9 +154,9 @@ pub fn accent_of(clip: &sf_anim::Clip) -> Option<([String; 2], AccentKeys)> {
     let hit = clip.events.iter().find(|e| e.name == ATTACK_HIT && e.payload == charge.payload)?;
     let group = clip.name.split_once('@').map_or(clip.name.as_str(), |(g, _)| g);
     let section = charge.payload.as_str();
-    mw_graphs::build::accent_sections().find(|(g, s)| g.eq_ignore_ascii_case(group) && s.eq_ignore_ascii_case(section))?;
-    let [antic, over] = mw_graphs::build::ACCENTS;
-    let params = [mw_graphs::build::accent_param(group, section, antic), mw_graphs::build::accent_param(group, section, over)];
+    mw_graphs::names::accent_sections().find(|(g, s)| g.eq_ignore_ascii_case(group) && s.eq_ignore_ascii_case(section))?;
+    let [antic, over] = mw_graphs::names::ACCENTS;
+    let params = [mw_graphs::names::accent_param(group, section, antic), mw_graphs::names::accent_param(group, section, over)];
     Some((params, AccentKeys { max_attack: charge.end?, hit: hit.time }))
 }
 
@@ -352,7 +352,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         a.set_bool(gp::MOVING, v.moving);
         // WALK-0 "forward lane only": free movement feeds straight ahead (locked on keeps it).
         let forward_only = !ab.side_lanes && intent.desired_facing.is_none();
-        a.set_vec2(gp::MOVE, mw_graphs::build::lane_direction(v.direction, forward_only));
+        a.set_vec2(gp::MOVE, mw_graphs::names::lane_direction(v.direction, forward_only));
         // WALK-0 op gates (1: on, the graph's default).
         for (gate, on) in [(gp::SPEED_MATCH, ab.speed_match), (gp::STRIDE_WARP, ab.stride_warp), (gp::LEAN, ab.lean)] {
             a.set_float(gate, if on { 1.0 } else { 0.0 });

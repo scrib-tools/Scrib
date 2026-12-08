@@ -26,7 +26,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/base/framework/records/` |
 | The clip behind a slot | none (a table) | `bevyrrowind/base/animation/sources.ron` |
 | A posed move | none (a file each) | `bevyrrowind/base/animation/poses/` |
-| Join times between animations | the `joins` table of a graph | `bevyrrowind/base/animation/graphs/*.animgraph.ron`, generated: see below |
+| States, when each applies, blends between them, body corrections (lean, look, feet) | none (a file each) | `bevyrrowind/base/animation/graphs/*.animgraph.ron` (words: `animation.md` "Short notation") |
 | Dialogue replies, checks, chat; lamp rounds | none (a file each) | `bevyrrowind/base/{dialogue,ai}/` |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 
@@ -59,8 +59,8 @@ Code vocabulary or a file format opts out: `// content: code (reason)` on the li
 
 ## Known limits
 
-- The game's graphs are written by `mw_graphs/src/build.rs`; a test compares the files with its output
-  (`mw_graphs/src/tests.rs:12`). Until that is turned round, edit the builder and bless.
+- A new state needs a file, but what the game *tells* a graph (a new parameter) is code: `mw_graphs/src/names.rs`.
+- The turn clips and the get-ups are listed in the graph and in `names.rs`; a test compares them.
 - The sword moveset (`mw_combat/data/movesets/`) and the action rules (`sf_action/src/*_rules.ron`) are text, but
   compiled in and read outside the mod system: no live edit, no patch by a mod.
 

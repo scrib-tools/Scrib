@@ -3,7 +3,7 @@
 //! pose over its `Start` pose: it rises to [`ACCENT_ANTIC`] by `Max Attack` (held there while a charge holds the
 //! playhead) and falls to 0 at `Hit`. `over` is the `Hit` pose over the `Max Attack` pose: it rises from `Max Attack`
 //! to [`ACCENT_OVER`] at `Hit` and falls to 0 over [`ACCENT_OVER_S`] of clip time after it. Presentation only: the
-//! weights are graph parameters (`mw_graphs::build::accent_param`) and never feed gameplay.
+//! weights are graph parameters (`mw_graphs::names::accent_param`) and never feed gameplay.
 //!
 //! Times are clip seconds from the section's `Start` (the strike slot's clock, carried on through the follow slot).
 

@@ -272,9 +272,8 @@ play rate clamped 0.8-1.25. Gaits 1.6 / 4.5 / 7.0 m/s. Dance card: `superfargoth
   take 04, `loco.sprint.cycle` = `loco.sprint.cycle.1` take 05 (owner "maybe"; next slice: A/B a retimed
   `sprint.cycle.free` take 05 at a lower sprint speed), each `loop_cut: Some(())`, `root: Match`, fallback `Drop`. UAL
   candidates not added (the gait card's last fallback; their loops would need a loop-cut opt-out).
-- **Graph** (`mw_graphs::build::gaits`, `Preset`): walk and run of the base-set stances blend the gait set over `speed`
-  with the Morrowind directional set by `strafing` (locked on keeps backpedals/sidesteps); `Preset::Classic` builds the
-  pre-A3 graph. Style seam (3.4d): `SourcesManifest::gait_slot` looks up `loco.<style>.<gait>.<part>`, then the base set.
+- **Graph** (`bevyrrowind/base/animation/graphs/mw_humanoid.animgraph.ron`, `walk.none.gait`): walk and run of the base-set stances blend the gait set over `speed`
+  with the Morrowind directional set by `strafing` (locked on keeps backpedals/sidesteps).
 - **Measured** (`mw_graphs/tests/it/slope_walk.rs player_gaits`, retargeted onto `base_anim`): natural speeds walk 1.61,
   jog 5.32, sprint 7.85 m/s; rates walk 1.00, jog 0.92, sprint 0.94, walk stick 0.3 0.80 (clamp; stride 0.62); walk<->run
   switch +0.02/+0.03 cycle (one frame) at all 5 points. Heading drift per loop is not applied (`Match`: capsule-driven).

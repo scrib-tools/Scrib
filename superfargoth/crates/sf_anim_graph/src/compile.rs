@@ -121,7 +121,7 @@ pub fn compile_styled(
         skeleton,
         source,
         out: CompiledGraph::new(name.to_owned(), skeleton.id(), joints, root_joint),
-        scopes: vec![Scope { asset: asset.clone(), label: String::new() }],
+        scopes: vec![Scope { asset: crate::expand::expand(asset).map_err(err)?, label: String::new() }],
         subgraph_scopes: HashMap::new(),
         clip_slots: HashMap::new(),
         product_slots: HashMap::new(),
@@ -194,10 +194,12 @@ impl Compiler<'_> {
 
     fn merge_params(&mut self, params: &[crate::asset::ParamSpec]) -> R<()> {
         for p in params {
-            let (ty, default) = match p.kind {
-                ParamKind::Float(v) => (ParamType::Float, [v, 0.0]),
-                ParamKind::Bool(b) => (ParamType::Bool, [if b { 1.0 } else { 0.0 }, 0.0]),
-                ParamKind::Vec2(x, y) => (ParamType::Vec2, [x, y]),
+            let (ty, default) = match &p.kind {
+                // `Names` is a float by now (`expand`).
+                ParamKind::Names(_) => (ParamType::Float, [0.0, 0.0]),
+                &ParamKind::Float(v) => (ParamType::Float, [v, 0.0]),
+                &ParamKind::Bool(b) => (ParamType::Bool, [if b { 1.0 } else { 0.0 }, 0.0]),
+                &ParamKind::Vec2(x, y) => (ParamType::Vec2, [x, y]),
                 ParamKind::Trigger => (ParamType::Trigger, [0.0, 0.0]),
             };
             match self.out.params.iter().find(|q| q.name == p.name) {
@@ -657,7 +659,8 @@ impl Compiler<'_> {
                 }
                 None => None,
             },
-            NodeSpec::StateMachine { initial, states, transitions } => 'machine: {
+            NodeSpec::Switch { .. } => return Err(at("a Switch is written out before the compile (expand)".into())),
+            NodeSpec::StateMachine { initial, states, transitions, groups: _ } => 'machine: {
                 if states.is_empty() {
                     return Err(at("a state machine needs states".into()));
                 }
@@ -769,7 +772,7 @@ impl Compiler<'_> {
         if self.scopes.len() > 64 {
             return Err("subgraphs nest too deep".into());
         }
-        let asset = self.source.subgraph(path).map_err(|e| format!("subgraph {path:?}: {e}"))?;
+        let asset = self.source.subgraph(path).and_then(|a| crate::expand::expand(&a)).map_err(|e| format!("subgraph {path:?}: {e}"))?;
         self.merge_params(&asset.params)?;
         self.scopes.push(Scope { asset, label: path.to_owned() });
         let s = self.scopes.len() - 1;
@@ -846,6 +849,7 @@ impl Compiler<'_> {
             ConditionSpec::IsFalse(p) => Condition::IsFalse(self.value(&ValueSpec::Param(p.clone()))?),
             ConditionSpec::Greater(p, x) => Condition::Greater(self.value(&ValueSpec::Param(p.clone()))?, *x),
             ConditionSpec::Less(p, x) => Condition::Less(self.value(&ValueSpec::Param(p.clone()))?, *x),
+            ConditionSpec::Equals(p, _) => return Err(format!("Equals({p:?}) is written out before the compile (expand)")),
             ConditionSpec::Trigger(p) => Condition::Trigger(self.param_of_type(p, &[ParamType::Trigger])?),
             ConditionSpec::Event(e) => {
                 self.referenced_events.push(e.clone());

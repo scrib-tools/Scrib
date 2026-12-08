@@ -615,7 +615,7 @@ impl Browse {
                 animator.time_scale = scale;
                 if seat_of(roots, parent.parent()).is_some_and(|s| s > 0) {
                     let asset = Arc::clone(&animator.asset);
-                    if let Some(slot) = asset.graph.slot(mw_graphs::build::slots::FULL) {
+                    if let Some(slot) = asset.graph.slot(mw_graphs::names::slots::FULL) {
                         animator.instance.stop_slot(&asset.binding(), slot, 0.0);
                     }
                 }
@@ -842,7 +842,7 @@ pub(super) fn browse_step(
             }
             Err(e) => {
                 // Back to the graph's own idle, so a failed clip doesn't look like the last one.
-                if let Some(slot) = asset.graph.slot(mw_graphs::build::slots::FULL) {
+                if let Some(slot) = asset.graph.slot(mw_graphs::names::slots::FULL) {
                     animator.instance.stop_slot(&asset.binding(), slot, 0.0);
                 }
                 b.playing = None;

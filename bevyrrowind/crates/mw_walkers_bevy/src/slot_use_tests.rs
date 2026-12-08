@@ -78,7 +78,7 @@ pub(super) fn asset(seat_loop: &str) -> Arc<AnimAsset> {
     let clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
     let ron = format!(
         r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["{seat_loop}"])"#,
-        mw_graphs::build::slots::FULL
+        mw_graphs::names::slots::FULL
     );
     let graph = compile_str("npc", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();
     let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
@@ -228,7 +228,7 @@ fn off_frame(app: &App, e: Entity, s: SlotRef) -> f32 {
 fn loop_plays(app: &App, e: Entity) -> bool {
     let body = app.world().get::<Mover>(e).unwrap().animator.unwrap();
     let a = app.world().get::<Animator>(body).unwrap();
-    let Some(full) = a.asset.graph.slot(mw_graphs::build::slots::FULL) else { return false };
+    let Some(full) = a.asset.graph.slot(mw_graphs::names::slots::FULL) else { return false };
     a.instance.montage(full).is_some()
 }
 

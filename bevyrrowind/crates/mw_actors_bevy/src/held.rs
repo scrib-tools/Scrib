@@ -397,9 +397,9 @@ fn feed_stance(
             .and_then(|p| db.get::<Weapon>(&p.item.item))
             .map(|w| w.data.weapon_type);
         if let Ok(mut animator) = animators.get_mut(body.body) {
-            animator.set_float(mw_graphs::build::params::STANCE, Stance::of_weapon(readiness, weapon).value());
+            animator.set_float(mw_graphs::names::params::STANCE, Stance::of_weapon(readiness, weapon).value());
             let torch = props.is_some_and(|p| p.props.iter().any(|p| p.item.shows_off_hand_light(readiness)));
-            animator.set_float(mw_graphs::build::params::TORCH, if torch { 1.0 } else { 0.0 });
+            animator.set_float(mw_graphs::names::params::TORCH, if torch { 1.0 } else { 0.0 });
         }
     }
 }

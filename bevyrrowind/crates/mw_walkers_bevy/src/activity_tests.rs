@@ -637,7 +637,7 @@ fn round(asset: &Arc<AnimAsset>, on: bool, from: From) -> Round {
         assert_eq!(turn.clip().is_some() && turn.offset().abs() > 1.0, on && from == From::MidTurn, "{from:?}: {turn:?}");
         app.insert_resource(Face(None));
     }
-    let (animator, full) = (app.world().get::<Mover>(npc).unwrap().animator.unwrap(), asset.graph.slot(mw_graphs::build::slots::FULL).unwrap());
+    let (animator, full) = (app.world().get::<Mover>(npc).unwrap().animator.unwrap(), asset.graph.slot(mw_graphs::names::slots::FULL).unwrap());
     push_from(&mut app, NPC, DirectiveKind::Custom(RecordId::new(ROUND)), DirectiveSource::Schedule);
     let mut r = Round::default();
     let (mut playing, mut drawn, mut began) = (None, None::<f32>, false);

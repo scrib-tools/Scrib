@@ -41,7 +41,7 @@ pub fn add(app: &mut App) {
 pub fn play_move(a: &mut Animator, name: &str) -> Result<SlotId, String> {
     let asset = a.asset.clone();
     let graph = &asset.graph;
-    let slot = graph.slot(mw_graphs::build::slots::FULL).ok_or("the graph has no full-body slot")?;
+    let slot = graph.slot(mw_graphs::names::slots::FULL).ok_or("the graph has no full-body slot")?;
     let clip = graph.slot_clip(name).ok_or_else(|| format!("the graph has no clip for {name}"))?;
     let req = SlotRequest {
         root_motion: RootMotionMode::Ignore,

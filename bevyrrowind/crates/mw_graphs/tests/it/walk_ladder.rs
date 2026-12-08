@@ -8,7 +8,7 @@
 use glam::{Vec2, Vec3, Vec4};
 use mw_anim::Animation;
 use mw_anim::rig;
-use mw_graphs::build::{lane_direction, params as p};
+use mw_graphs::names::{lane_direction, params as p};
 use mw_graphs::sim::Sim;
 use mw_graphs::{AnimSet, HUMANOID_SETS, Template};
 use mw_install::MorrowindInstall;

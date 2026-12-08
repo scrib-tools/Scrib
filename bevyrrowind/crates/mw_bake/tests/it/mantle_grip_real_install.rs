@@ -12,7 +12,7 @@ use glam::{Affine3A, Vec2, Vec3};
 use mw_bake::VfsInputs;
 use mw_bake::anim::{self, ActorAnimSet, ActorSets};
 use mw_bake::sources::AnimSources;
-use mw_graphs::build::{ik, params as p, slots};
+use mw_graphs::names::{ik, params as p, slots};
 use mw_graphs::{HUMANOID_SETS, Template};
 use mw_install::MorrowindInstall;
 use sf_action::{

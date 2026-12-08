@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::math::DVec3;
-use mw_graphs::build::params as gp;
+use mw_graphs::names::params as gp;
 use mw_walkers_bevy::mannerism::{Falling, MannerismRun};
 use sf_anim_bevy::Animator;
 use sf_controller_bevy::Mover;

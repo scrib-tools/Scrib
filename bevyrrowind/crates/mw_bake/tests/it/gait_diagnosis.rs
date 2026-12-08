@@ -457,8 +457,7 @@ fn graph_sim(lib: &Lib) -> Option<(AnimSet, mw_graphs::sim::Sim)> {
     let manifest = SourcesManifest::builtin();
     let library = AnimSources::local();
     let target = HumanoidTarget::new(set.skeleton.clone()).unwrap();
-    for (gait, _) in mw_graphs::build::gaits::SET {
-        let name = manifest.gait_slot("humanoid", mw_graphs::build::gaits::STYLE, gait, "cycle").expect("shipped gait slot");
+    for (name, _) in mw_graphs::names::gait_lanes() {
         let slot = &manifest.slots[&name];
         let c = &slot.candidates[0];
         let file = c.file.clone().expect("generated takes name their file");
@@ -479,7 +478,7 @@ fn graph_sim(lib: &Lib) -> Option<(AnimSet, mw_graphs::sim::Sim)> {
 /// The graph straight ahead at `speed` on flat ground: 3 s settle, 4 s measured. `off`: op
 /// gate params set to 0, and `"probes"` = no ground samples (foot placement off).
 fn graph_row(label: String, base: &mw_graphs::sim::Sim, body: &Body, torso: Option<&Torso>, (speed, running, strafing): (f32, bool, bool), off: &[&str]) -> Row {
-    use mw_graphs::build::params as p;
+    use mw_graphs::names::params as p;
     let mut sim = mw_graphs::sim::Sim::new(base.graph.clone(), base.skeleton.clone(), base.clips.clone()).unwrap();
     sim.set(p::MOVING, 1.0);
     sim.set(p::RUNNING, if running { 1.0 } else { 0.0 });
@@ -601,12 +600,12 @@ fn measure_gait_diagnosis() {
             assert!(f.trunk.is_finite() && f.swing.iter().all(|s| s.is_finite()), "{gait}: not finite");
         }
         if let Some((_, base)) = &graph {
-            let speed = mw_graphs::build::gaits::SET.iter().find(|(g, _)| *g == gait).unwrap().1;
+            let speed = mw_graphs::names::gait_lanes().iter().find(|(slot, _)| slot.split('.').nth(1) == Some(gait)).unwrap().1;
             for v in [lo, speed, hi] {
                 graph_row(format!("(c) graph {v:.1}"), base, &tb, torso.as_ref(), (v, running, false), &[]).print(&tb);
             }
             // Ablation at the upper band edge (two lanes blend): which op moves the numbers.
-            for off in [mw_graphs::build::params::STRIDE_WARP, mw_graphs::build::params::SPEED_MATCH, mw_graphs::build::params::LEAN, "probes"] {
+            for off in [mw_graphs::names::params::STRIDE_WARP, mw_graphs::names::params::SPEED_MATCH, mw_graphs::names::params::LEAN, "probes"] {
                 graph_row(format!("    {hi:.1} {off} off"), base, &tb, torso.as_ref(), (hi, running, false), &[off]).print(&tb);
             }
         }
@@ -699,7 +698,7 @@ fn an1b_onsets(clip: &Clip, curves: [Option<usize>; 2]) -> ([f32; 2], [f32; 2], 
 /// 3 s settle, 4 s traced. Returns the frames and the lane header line.
 #[allow(clippy::too_many_lines, clippy::needless_range_loop, clippy::format_push_string)]
 fn an1b_trace(base: &mw_graphs::sim::Sim, speed: f32) -> (Vec<An1bFrame>, String) {
-    use mw_graphs::build::params as p;
+    use mw_graphs::names::params as p;
     let mk = || {
         let mut sim = mw_graphs::sim::Sim::new(base.graph.clone(), base.skeleton.clone(), base.clips.clone()).unwrap();
         sim.set(p::MOVING, 1.0);

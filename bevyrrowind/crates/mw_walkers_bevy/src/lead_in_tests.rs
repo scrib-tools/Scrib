@@ -95,7 +95,7 @@ fn asset_marked(uses: &[&str], marked: bool) -> Arc<AnimAsset> {
     let names: Vec<String> = std::iter::once(LOOP).chain(uses.iter().copied()).map(|n| format!("{n:?}")).collect();
     let ron = format!(
         r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: [{}])"#,
-        mw_graphs::build::slots::FULL,
+        mw_graphs::names::slots::FULL,
         names.join(", ")
     );
     let mut source = Clips(walk, marked);

@@ -94,8 +94,8 @@ pub const NPC_USER_TAG: &str = "npc";
 /// the Morrowind bed def's lie slot (`mw_interaction::defs`; a data name, not a tunable).
 pub const SLEEP_FAMILY: &str = "bed.lie";
 
-/// The humanoid graph's full-body montage slot (`mw_graphs::build::slots::FULL`).
-const POSE_SLOT: &str = mw_graphs::build::slots::FULL;
+/// The humanoid graph's full-body montage slot (`mw_graphs::names::slots::FULL`).
+const POSE_SLOT: &str = mw_graphs::names::slots::FULL;
 
 /// A walker's slot use under its serving `UseNear` (module docs). Not saved.
 #[derive(Component, Debug)]

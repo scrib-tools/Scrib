@@ -20,7 +20,7 @@ use mw_delirium::{Body, HandBack, Options, Outcome, Rules, Takeover, authoring_f
 use mw_bake::VfsInputs;
 use mw_bake::anim::{ActorAnimSet, ActorSets};
 use mw_bake::sources::AnimSources;
-use mw_graphs::build::GET_UPS;
+use mw_graphs::names::GET_UPS;
 use mw_graphs::{HUMANOID_SETS, Template};
 use mw_install::MorrowindInstall;
 use sf_anim::steps::{ANIM_RETARGET, anim_subject, retarget_subject};

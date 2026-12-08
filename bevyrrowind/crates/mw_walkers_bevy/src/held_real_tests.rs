@@ -424,7 +424,7 @@ fn drawn_hand(app: &App, walker: Entity, side: usize) -> Option<WorldTransform> 
 fn trunk_weight(app: &App, walker: Entity) -> f32 {
     let w = app.world();
     let Some(animator) = w.get::<HeldDrawn>(walker).and_then(|d| w.get::<Animator>(d.animator)) else { return 0.0 };
-    animator.param(mw_graphs::build::params::HAND_BODY_R).map_or(0.0, |id| animator.instance.params.get(id)[0])
+    animator.param(mw_graphs::names::params::HAND_BODY_R).map_or(0.0, |id| animator.instance.params.get(id)[0])
 }
 
 /// Picks up a cup from a table top `top` m high, carries it and puts it down where it was, on a walker of body
@@ -714,7 +714,7 @@ fn first_decision(app: &mut App, walker: Entity, animator: Entity, cup: Entity, 
         let asset = a.asset.clone();
         let clip = use_clip(&a, "use.pick_up.cup").expect("the pick-up clip");
         let at = clip.timeline.time_of(MARK_ATTACH).expect("an attach mark");
-        let slot = asset.graph.slot(mw_graphs::build::slots::FULL).expect("a full-body slot");
+        let slot = asset.graph.slot(mw_graphs::names::slots::FULL).expect("a full-body slot");
         let req = SlotRequest { root_motion: RootMotionMode::Progress, blend_in: 0.0, blend_out: 0.0, priority: 1, ..SlotRequest::new(MontageClip::Bound(clip.clip)) };
         a.instance.play_slot(&asset.binding(), slot, req).expect("the clip plays");
         (slot, at)

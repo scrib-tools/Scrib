@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use mw_anim::{Animation, rig};
 use mw_bake::sources::AnimSources;
-use mw_graphs::build::{gaits, params as p};
+use mw_graphs::names::params as p;
 use mw_graphs::sim::Sim;
 use mw_graphs::sources::SourcesManifest;
 use mw_graphs::{AnimSet, HUMANOID_SETS, Template};
@@ -55,8 +55,7 @@ fn cook_gait_set(skeleton: &sf_anim::Skeleton) -> Cooked {
     let library = AnimSources::local();
     let target = mw_bake::anim::HumanoidTarget::new(skeleton.clone()).unwrap();
     let mut out = Vec::new();
-    for (gait, _) in gaits::SET {
-        let name = manifest.gait_slot("humanoid", gaits::STYLE, gait, "cycle").expect("shipped gait slot");
+    for (name, _) in mw_graphs::names::gait_lanes() {
         let slot = &manifest.slots[&name];
         let c = &slot.candidates[0];
         let file = c.file.clone().expect("generated takes name their file");
@@ -199,5 +198,5 @@ fn the_speed_match_gate_reaches_the_gait_lanes() {
     let on = rate(&mut sim, 1.0);
     eprintln!("jog rate at 4.5 m/s: gate off {off:.3}, on {on:.3}");
     assert!((off - 1.0).abs() < 1e-3, "gate off: {off}");
-    assert!(on > gaits::RATE_CLAMP.0 && on < 0.99, "gate on: {on}");
+    assert!(on > 0.5 && on < 0.99, "gate on: {on}");
 }

@@ -11,7 +11,7 @@
 
 use bevy_ecs::prelude::*;
 use bevy_log::info;
-use mw_graphs::build::params;
+use mw_graphs::names::params;
 use sf_ai_bevy::AiLogicalBody;
 use sf_anim_bevy::Animator;
 use sf_controller_bevy::{Held, Mover};

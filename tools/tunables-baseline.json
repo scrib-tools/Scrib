@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 3423,
-    "T": 1206,
+    "rows": 3416,
+    "T": 1200,
     "C": 1705,
-    "?": 512
+    "?": 511
   },
   "crates": {
     "bevyrrowind": {
@@ -278,16 +278,10 @@
       ]
     },
     "mw_graphs": {
-      "T": 7,
-      "?": 1,
+      "T": 1,
+      "?": 0,
       "C": 0,
       "tunables": [
-        "src/build.rs DIRECTION_SMOOTHING",
-        "src/build.rs LOCK_BLEND",
-        "src/build.rs RATE_CLAMP",
-        "src/build.rs SPEED_SMOOTHING",
-        "src/build.rs TURN_THRESHOLD",
-        "src/build.rs UNPLANT_ANGLE_DEG",
         "src/script.rs SCRIPT_PRIORITY"
       ]
     },
