@@ -809,11 +809,12 @@ fn turn_body(m: &mut Mover, pose: &TickPose, settings: &ControllerSettings, grap
 }
 
 /// A mover taken off a body in the middle of a turn (a fight's action body takes over): nobody feeds the turn parameter from
-/// here on, so it goes back to none, and the feet let go.
+/// here on, so it goes back to none, and the feet let go. Its joins are the new host's to time.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn end_turn(removed: On<Remove<Mover>>, settings: Res<ControllerSettings>, movers: Query<&Mover>, mut animators: Query<&mut Animator>) {
-    let Some(names) = &settings.params.turn_clips else { return };
     let Some(mut a) = movers.get(removed.entity).ok().and_then(|m| m.animator).and_then(|e| animators.get_mut(e).ok()) else { return };
+    a.drive.settles = false;
+    let Some(names) = &settings.params.turn_clips else { return };
     if a.set_float(&names.param, 0.0) {
         a.drive.clip_yaw = 0.0;
         a.drive.hold_feet = false;
@@ -1145,6 +1146,8 @@ fn feed_animators<G: GroundProbe + Resource>(
         a.drive.clip_yaw += m.turn.clip_yaw();
         a.drive.hold_feet |= m.turn.holds_feet();
         a.drive.release_feet |= m.turn.gave_up();
+        // Nobody steers a mover's body: its joins take the time they need.
+        a.drive.settles = true;
         let params = &mut a.instance.params;
         if let Some(id) = ids.moving {
             params.set_bool(id, v.moving);

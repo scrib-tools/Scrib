@@ -469,6 +469,7 @@ pub fn drive_clip(settings: Res<InteractionSettings>, mut bodies: Query<(&HeldDr
                     root_motion: RootMotionMode::Progress,
                     blend_in: blend,
                     blend_out: blend,
+                    settle: true,
                     priority: 1,
                     ..SlotRequest::new(MontageClip::Bound(clip))
                 };

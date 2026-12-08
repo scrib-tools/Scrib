@@ -44,6 +44,7 @@
 use std::collections::BTreeMap;
 
 use sf_anim::RootMotionMode;
+use sf_anim_graph::join::{self, JoinSpec};
 use sf_anim_graph::asset::{
     BlendMode, ClipFallback, ClipRef, ConditionSpec as C, EffectorSpec, GraphAsset, JointRef, LayerMode, LayerSpec, MaskRule, MaskSpec, NodeSpec, OpSpec,
     ParamKind, ParamSpec, Sample1D, Sample2D, StateSpec, SyncRole, SyncSpec, TransitionSpec, ValueSpec,
@@ -476,10 +477,32 @@ fn with_suffix(base: &str, suffix: &str) -> String {
     base.split_once('@').map_or_else(|| format!("{base}{suffix}"), |(g, part)| format!("{g}{suffix}@{part}"))
 }
 
-/// Inertialization between ground and swim gaits (idle, walk, run, turns, sneak), seconds.
-/// Short so the body keeps up with a responsive mover (the player: locomotion.md
-/// "Player feel"); not under ~0.12 s, where idle-to-run starts pop at the feet.
-const GAIT_BLEND: f32 = 0.15;
+/// An idle fidget, in and out: this graph's own kind of join.
+const FIDGET_JOIN: &str = "fidget";
+
+/// The graph's kinds of join (`sf_anim_graph::join`). The shared ones start at their tunables' defaults (`anim.join.*`),
+/// which go over them live.
+fn joins() -> BTreeMap<String, JoinSpec> {
+    use sf_anim_graph::join::{JOIN_AIR_S, JOIN_GAIT_S, JOIN_STAND_S};
+    let settles = |time| JoinSpec { time, settle: true };
+    [
+        (join::GAIT, JoinSpec::exact(JOIN_GAIT_S.default_value())),
+        (join::STAND, settles(JOIN_STAND_S.default_value())),
+        (join::AIR, JoinSpec::exact(JOIN_AIR_S.default_value())),
+        (FIDGET_JOIN, settles(0.3)),
+    ]
+    .map(|(name, spec)| (name.to_owned(), spec))
+    .into()
+}
+
+fn join_as(name: &str) -> BlendMode {
+    BlendMode::Join(name.into())
+}
+
+/// A state that begins and ends standing: the idle, and the turn clips. The turn loops step, as a gait does.
+fn stands(state: &str) -> bool {
+    state == states::IDLE || gaits::TURNS.iter().any(|(t, _)| *t == state)
+}
 
 /// Smoothing of the directional blend spaces' move direction, seconds.
 const DIRECTION_SMOOTHING: f32 = 0.05;
@@ -718,8 +741,8 @@ impl Builder {
                 let state = format!("idle{n}");
                 st.push(StateSpec { name: state.clone(), node, root_motion: None });
                 let when = [&range(params::IDLE_VARIANT, f32::from(n))[..], &[C::Trigger(params::FIDGET.into())]].concat();
-                tr.push(TransitionSpec { from: "base".into(), to: state.clone(), when, blend: inert(0.3), interruptible: true });
-                tr.push(TransitionSpec { from: state, to: "base".into(), when: vec![C::Finished], blend: inert(0.3), interruptible: true });
+                tr.push(TransitionSpec { from: "base".into(), to: state.clone(), when, blend: join_as(FIDGET_JOIN), interruptible: true });
+                tr.push(TransitionSpec { from: state, to: "base".into(), when: vec![C::Finished], blend: join_as(FIDGET_JOIN), interruptible: true });
             }
             b.node(name, NodeSpec::StateMachine { initial: Some("base".into()), states: st, transitions: tr })
         })
@@ -1037,7 +1060,7 @@ impl Builder {
             // A hit re-hits itself (restarts); other states never self-transition.
             let restart = to.starts_with("hit");
             for f in from.iter().filter(|f| restart || **f != to) {
-                tr.push(TransitionSpec { from: (*f).into(), to: to.into(), when: when.clone(), blend, interruptible: true });
+                tr.push(TransitionSpec { from: (*f).into(), to: to.into(), when: when.clone(), blend: blend.clone(), interruptible: true });
             }
         };
         let is = |x: &str| C::IsTrue(x.into());
@@ -1086,8 +1109,15 @@ impl Builder {
                 states::FALL => move_names.iter().copied().filter(|&f| f != states::JUMP).collect(),
                 _ => move_names.clone(),
             };
-            let blend = if matches!(m.state, states::JUMP | states::FALL) { 0.2 } else { GAIT_BLEND };
-            go(&from, m.state, m.when.clone(), inert(blend));
+            let kind = |f: &str| match m.state {
+                states::JUMP | states::FALL => join::AIR,
+                // Coming to rest; a turn clip is entered on time, for its first step.
+                states::IDLE if stands(f) => join::STAND,
+                _ => join::GAIT,
+            };
+            for f in from {
+                go(&[f], m.state, m.when.clone(), join_as(kind(f)));
+            }
             let once: Vec<&str> = [&hit_names[..], &knock_once].concat();
             go(&once, m.state, [&[C::Finished][..], &m.when].concat(), inert(0.25));
             // Knockout's exit when it has no `Knockout@tail` (a dropped
@@ -1098,7 +1128,7 @@ impl Builder {
         }
         // FALL's stand-in where it dropped, below its own entry (never fires beside it).
         let grounded: Vec<&str> = move_names.iter().copied().filter(|&f| f != states::FALL).collect();
-        go(&grounded, states::JUMP, airborne, inert(0.2));
+        go(&grounded, states::JUMP, airborne, join_as(join::AIR));
         self.a.nodes.insert(LOCOMOTION.into(), NodeSpec::StateMachine { initial: Some(states::IDLE.into()), states: st, transitions: tr });
 
         // Slots: upper (masked) then full body, as UE's slot order.
@@ -1333,7 +1363,7 @@ pub fn asset(t: Template) -> GraphAsset {
 
 /// Builds a template's graph asset for a locomotion preset.
 pub fn asset_for(t: Template, preset: Preset) -> GraphAsset {
-    Builder { t, preset, a: GraphAsset { clips: BTreeMap::new(), ..GraphAsset::default() }, gait: Vec::new(), idle_hub: None }.build()
+    Builder { t, preset, a: GraphAsset { joins: joins(), ..GraphAsset::default() }, gait: Vec::new(), idle_hub: None }.build()
 }
 
 /// The asset as RON, as shipped in `data/`. Written with `unwrap_variant_newtypes`, which

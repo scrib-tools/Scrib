@@ -705,9 +705,10 @@ impl Compiler<'_> {
                     let from = if t.from == "*" { None } else { Some(state_index(&t.from)?) };
                     let to = state_index(&t.to)?;
                     let when = t.when.iter().map(|c| self.condition(c)).collect::<R<Vec<_>>>().map_err(at)?;
-                    let blend = match t.blend {
+                    let blend = match &t.blend {
                         BlendMode::Inertialize(d) => Blend::Inertialize(d.max(0.0)),
                         BlendMode::Crossfade(d) => Blend::Crossfade(d.max(0.0)),
+                        BlendMode::Join(name) => Blend::Join(self.join(scope, name).map_err(at)?),
                         BlendMode::Cut => Blend::Cut,
                     };
                     ts.push(Transition { from, to, when, blend, interruptible: t.interruptible });
@@ -1021,6 +1022,19 @@ impl Compiler<'_> {
             out.push(GirdleSeg { joint: if k == 0 { pelvis } else { g }, spine, legs: legs_here });
         }
         Ok(out)
+    }
+
+    /// The join `name` of `scope`'s graph, else of the graph that takes it in, which wins over a subgraph's own.
+    fn join(&mut self, scope: usize, name: &str) -> R<u16> {
+        if let Some(i) = self.out.joins.iter().position(|j| j.0 == name) {
+            return u16_of(i, "joins");
+        }
+        let spec = [0, scope].iter().find_map(|&s| self.scopes[s].asset.joins.get(name)).ok_or_else(|| format!("unknown join {name:?}"))?;
+        if !spec.time.is_finite() || spec.time < 0.0 {
+            return Err(format!("join {name:?} has a time of {} s", spec.time));
+        }
+        self.out.joins.push((name.to_owned(), *spec));
+        u16_of(self.out.joins.len() - 1, "joins")
     }
 
     fn ik_target(&mut self, name: &str) -> R<u16> {

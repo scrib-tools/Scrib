@@ -310,7 +310,8 @@ fn classic_keeps_the_morrowind_graph() {
 /// `counter.bar.*`, `lean.wall.*`; interaction.md "Using a slot" 6).
 /// 2026-12-07: the digest leaves the manifest's clips out, so the clip batches above no longer change it.
 /// 2026-12-08: `FootGuards` gained `hold` and `hold_angle` (used only in and after a turn clip, which Classic has not).
-const CLASSIC_DIGEST: u64 = 0xd237_0ec4_0919_f85a;
+/// BG-257: movement and fidget transitions name a join of the graph's `joins` (the same times as before).
+const CLASSIC_DIGEST: u64 = 0xe463_e130_d7ab_1ef0;
 
 /// AN37: every shipped key-pose move parses, starts at 0 with time-sorted keys, and is the clip of exactly the
 /// humanoid slots that name it; every `pose:` reference the manifest makes has a shipped move and its VFS file.

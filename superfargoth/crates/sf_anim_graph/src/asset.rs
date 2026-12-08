@@ -42,6 +42,8 @@ pub struct GraphAsset {
     pub clips: BTreeMap<String, ClipRef>,
     /// Weighted per-joint masks (UE blend profiles), by name.
     pub masks: BTreeMap<String, MaskSpec>,
+    /// The kinds of join its transitions name ([`BlendMode::Join`]), and how each blends ([`crate::join`]).
+    pub joins: BTreeMap<String, crate::join::JoinSpec>,
     pub nodes: BTreeMap<String, NodeSpec>,
     /// Evaluated bottom-up: the first layer is the base.
     pub layers: Vec<LayerSpec>,
@@ -441,13 +443,15 @@ pub struct StateSpec {
 }
 
 /// How a transition moves from one state to the next.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum BlendMode {
     /// Switch at once and decay the pose offset over this many seconds
     /// (Bollo 2018). Only the new state is evaluated.
     Inertialize(f32),
     /// Evaluate both and fade over this many seconds (smoothstep weights).
     Crossfade(f32),
+    /// `Inertialize` as the graph's join of this name says ([`GraphAsset::joins`]).
+    Join(String),
     /// Switch at once.
     Cut,
 }

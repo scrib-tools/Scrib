@@ -59,6 +59,7 @@ use sf_diag_bevy::DiagCounters;
 pub use lod::{AnimBudget, AnimLod, AnimLodSettings, AnimTier};
 pub use pose_override::{JointOverride, PoseOverride};
 pub use sf_anim_graph::asset::{FOOT_TUNABLES, FootTuning};
+pub use sf_anim_graph::join::{JOIN_TUNABLES, JoinTuning};
 /// A hit for the graph's `HitReact` op (`Animator::instance.hit`).
 pub use sf_anim_graph::{CLOTH_LEG_FOLLOW, ClothBinding, ClothRun, Hit};
 
@@ -82,6 +83,7 @@ impl Plugin for SfAnimPlugin {
             .init_resource::<AnimStats>()
             .init_resource::<AnimFrame>()
             .init_resource::<FootPlacementTuning>()
+            .init_resource::<AnimJoins>()
             .configure_sets(
                 PostUpdate,
                 (
@@ -173,6 +175,10 @@ impl AnimAsset {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct FootPlacementTuning(pub FootTuning);
 
+/// The joins' tunables (`anim.join.*`) as set now, for every animated character (the host binds them).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AnimJoins(pub JoinTuning);
+
 /// Per-update inputs from gameplay and the Probe stage, character space.
 #[derive(Clone, Debug, Default)]
 pub struct AnimDrive {
@@ -192,6 +198,8 @@ pub struct AnimDrive {
     pub hold_feet: bool,
     /// [`UpdateInputs::release_feet`], for the next update (consumed with it).
     pub release_feet: bool,
+    /// [`UpdateInputs::settles`]: kept until the host changes it.
+    pub settles: bool,
     /// The hips' raise over the clip's, feet kept ([`UpdateInputs::body_lift`]).
     pub body_lift: f32,
     /// Per probe (each leg, then each leg toe): ground under it, probed at last output's `probe_origins`.
@@ -294,11 +302,11 @@ impl Animator {
 
     /// One graph update (what Evaluate runs per character, with [`FootPlacementTuning`]).
     pub fn update(&mut self, dt: f32, tier: AnimTier) {
-        self.update_tuned(dt, tier, FootTuning::default());
+        self.update_tuned(dt, tier, FootTuning::default(), JoinTuning::default());
     }
 
-    /// [`Self::update`] with foot placement tunables over the graph's own.
-    fn update_tuned(&mut self, dt: f32, tier: AnimTier, foot: FootTuning) {
+    /// [`Self::update`] with the foot placement and join tunables over the graph's own.
+    fn update_tuned(&mut self, dt: f32, tier: AnimTier, foot: FootTuning, joins: JoinTuning) {
         let Self {
             asset,
             instance,
@@ -314,6 +322,8 @@ impl Animator {
             hold_feet: drive.hold_feet,
             release_feet: drive.release_feet,
             foot,
+            settles: drive.settles,
+            joins,
             body_lift: drive.body_lift,
             ground: &drive.ground,
             look_target: drive.look_target,
@@ -609,11 +619,11 @@ fn evaluate(
     mut chars: Query<(&mut Animator, &mut AnimLod, Option<&PhysicsPose>)>,
     mut stats: ResMut<AnimStats>,
     mut budget: ResMut<AnimBudget>,
-    foot: Res<FootPlacementTuning>,
+    (foot, joins): (Res<FootPlacementTuning>, Res<AnimJoins>),
     counters: Option<Res<DiagCounters>>,
 ) {
     let start = Instant::now();
-    let foot = foot.0;
+    let (foot, joins) = (foot.0, joins.0);
     let ns: [AtomicU64; 4] = Default::default();
     let count: [AtomicU64; 4] = Default::default();
     chars.par_iter_mut().for_each(|(mut animator, mut lod, physics)| {
@@ -632,7 +642,7 @@ fn evaluate(
         }
         let t0 = Instant::now();
         let dt = std::mem::take(&mut lod.pending);
-        animator.update_tuned(dt, lod.tier, foot);
+        animator.update_tuned(dt, lod.tier, foot, joins);
         // Consumed: the motion from here on is the next update's input.
         animator.drive.moved = RootDelta::default();
         animator.drive.clip_yaw = 0.0;

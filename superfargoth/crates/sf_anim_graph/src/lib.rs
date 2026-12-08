@@ -27,6 +27,7 @@ mod compiled;
 mod distance;
 mod inertial;
 mod instance;
+pub mod join;
 use sf_anim::mirror;
 mod procedural;
 mod secondary;

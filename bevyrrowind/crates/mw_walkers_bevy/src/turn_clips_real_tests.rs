@@ -20,7 +20,7 @@ use sf_coords::WorldPos;
 
 use crate::held_host::joint_world;
 use crate::walkers::held_real_tests::{SKELETON, current_body};
-use crate::walkers::{add_foot_tunables, add_turn_tunables, anim_params};
+use crate::walkers::{add_foot_tunables, add_join_tunables, add_turn_tunables, anim_params};
 
 /// How far a planted ankle may travel over one stance, through the joins with the idle too, meters. The owner accepted up
 /// to 4.5 cm at the joins of standing actions (BG-192); measured here at most 1.2 (`measure_turn_slides`).
@@ -372,6 +372,46 @@ fn the_foot_tunables_reach_the_feet() {
     let (held, free) = (slid(sf_anim_bevy::FootTuning::default()), slid(set));
     println!("measurement: feet off the idle's stance after a turn: {held:.3} m held, {free:.3} m with `hold` 0");
     assert!(held > free + 0.01, "held {held} m, free {free} m");
+}
+
+/// `anim.join.*`, set as a player or a mod sets them: the time of a turn's join with the idle follows.
+#[test]
+fn the_join_tunables_reach_the_joins() {
+    use sf_anim_bevy::{AnimJoins, JoinTuning};
+    use sf_anim_graph::join::{JOIN_AIR_S, JOIN_GAIT_S, JOIN_SETTLE_MAX_S, JOIN_SETTLE_MPS, JOIN_STAND_S};
+    use sf_tunables_bevy::sf_tunables::Value;
+    use sf_tunables_bevy::{Tunables, TunablesPlugin};
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin);
+    add_join_tunables(&mut app);
+    app.update();
+    let tuning = |app: &App| app.world().resource::<AnimJoins>().0;
+    assert_eq!(tuning(&app), JoinTuning::default(), "at the defaults every graph keeps its own times");
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    for (def, to) in [(&JOIN_GAIT_S, 0.4), (&JOIN_STAND_S, 0.25), (&JOIN_AIR_S, 0.3), (&JOIN_SETTLE_MPS, 0.0), (&JOIN_SETTLE_MAX_S, 0.5)] {
+        let id = t.0.id_of(def).expect("registered").untyped();
+        t.0.set(id, Value::Float(to)).expect("in range");
+    }
+    app.update();
+    let set = tuning(&app);
+    assert_eq!(set, JoinTuning { gait: Some(0.4), stand: Some(0.25), air: Some(0.3), speed: 0.0, max: 0.5 });
+
+    let Some(asset) = turning_body(SKELETON) else { return };
+    let last_join = |tuning| {
+        let mut r = Rig::new(&asset, true);
+        r.app.insert_resource(AnimJoins(tuning));
+        r.intent(LocomotionIntent { desired_facing: Some(90f32.to_radians()), ..LocomotionIntent::IDLE });
+        let mut last = None;
+        for _ in 0..210 {
+            r.app.update();
+            last = r.anim().instance.switched().or(last);
+        }
+        assert_eq!(r.state(), "idle");
+        last.expect("a join")
+    };
+    let (settled, fixed) = (last_join(JoinTuning::default()), last_join(set));
+    assert!((fixed - 0.25).abs() < 1e-6, "`stand_s` with no settling: {fixed} s");
+    assert!(settled > 0.15 && settled <= JoinTuning::default().max, "settled in {settled} s");
 }
 
 #[test]

@@ -31,6 +31,7 @@ use crate::compiled::{
 };
 use crate::distance;
 use crate::inertial::Inertializer;
+use crate::join::{JoinSpec, JoinTuning};
 use crate::procedural::{OpState, ProceduralCx, ground_grade, run_ops};
 use crate::secondary::{ClothBinding, ClothRun, Hit};
 use crate::slot::{
@@ -168,6 +169,10 @@ pub struct UpdateInputs<'a> {
     pub release_feet: bool,
     /// The foot placement tunables set over the graph's own guards.
     pub foot: crate::asset::FootTuning,
+    /// The character takes its time between standing animations ([`crate::join`]): nobody steers it.
+    pub settles: bool,
+    /// The joins' tunables.
+    pub joins: JoinTuning,
     /// How far the hips sit above the clip's own (`FootPlacement`, meters, character space): the feet stay where
     /// they are put and only the legs take it, as far as they reach. A sitter on a seat higher than its clip's.
     pub body_lift: f32,
@@ -474,7 +479,14 @@ pub struct GraphInstance {
     /// Per sync group, the leader of the last update in which a member played
     /// (`None` after an update with no member), for a member joining alone.
     group_leaders: Vec<Option<u32>>,
-    request: Option<f32>,
+    /// The join this update's switches ask for, and the time it was given.
+    request: Option<JoinSpec>,
+    join_s: f32,
+    joins: JoinTuning,
+    /// The previous update played a gait.
+    strode: bool,
+    /// The pose a settling join starts from, in model space.
+    join_from: ModelPose,
     inertial: Inertializer,
     prev: LocalPose,
     prev2: LocalPose,
@@ -583,6 +595,10 @@ impl GraphInstance {
             groups: vec![Vec::new(); g.sync_groups.len()],
             group_leaders: vec![None; g.sync_groups.len()],
             request: None,
+            join_s: 0.0,
+            joins: JoinTuning::default(),
+            strode: false,
+            join_from: ModelPose::new(0),
             inertial: Inertializer::default(),
             prev: LocalPose::new(n),
             prev2: LocalPose::new(n),
@@ -749,7 +765,7 @@ impl GraphInstance {
 
     /// The blend time of the switch the last update made, seconds; `None`: it made none.
     pub fn switched(&self) -> Option<f32> {
-        self.request
+        self.request.map(|_| self.join_s)
     }
 
     /// The last update's pose before the procedural ops, for measurements: as its clips have it, and with the running
@@ -917,7 +933,7 @@ impl GraphInstance {
                     }
                 }
             }
-            st.blend = Some(blend);
+            st.blend = Some(JoinSpec { time: blend, settle: m.req.settle });
         }
         for (id, _) in st.queue.drain(..) {
             st.notices.push(SlotNotice { slot, montage: id, kind: NoticeKind::Ended { interrupted: true } });
@@ -936,7 +952,7 @@ impl GraphInstance {
         }
         let slot = SlotId(u16::try_from(s).unwrap_or(u16::MAX));
         let st = &mut self.slots[s];
-        st.blend = Some(req.blend_in);
+        st.blend = Some(JoinSpec { time: req.blend_in, settle: req.settle });
         st.notices.push(SlotNotice { slot, montage: id, kind: NoticeKind::Started });
         let m = Montage::new(id, req.clone(), clip_of(b.clips, &req.clip));
         st.playing = Some(m);
@@ -1024,6 +1040,8 @@ impl GraphInstance {
         }
         self.ticks.clear();
         self.request = None;
+        self.joins = inputs.joins;
+        self.strode = self.stride.1 > EPS;
         // Ground grade along the travel, filtered (AN-21); no samples (airborne,
         // a LOD without probes) eases it back to flat.
         let goal = ground_grade(inputs.ground, inputs.velocity).unwrap_or(0.0);
@@ -1063,18 +1081,19 @@ impl GraphInstance {
             if let Some(d) = st.blend.take()
                 && st.weight > EPS
             {
-                self.request = Some(self.request.map_or(d, |r| r.min(d)));
+                self.request = Some(self.request.map_or(d, |r| r.and(d)));
             }
         }
         // A style switch on a playing lane (`set_style`) inertializes the same way.
         if let Some(d) = self.style_blend.take() {
-            self.request = Some(self.request.map_or(d, |r| r.min(d)));
+            let d = JoinSpec::exact(d);
+            self.request = Some(self.request.map_or(d, |r| r.and(d)));
         }
         // The hand-back owns the blend: a state switch on the same update (the
         // host clearing its knocked-out flag) starts from the same pose, and
         // its shorter blend snapped the lying pose onto the clip (AN-5).
         if let Some(d) = self.handback.take() {
-            self.request = Some(d);
+            self.request = Some(JoinSpec::exact(d));
         }
         self.collect_events(g, &map, out);
         self.clip_map = map;
@@ -1123,12 +1142,25 @@ impl GraphInstance {
             if self.request.is_some() { g.legs.iter().map(|l| joint_in_model(b.skeleton, &out.pose, l.effector())).collect() } else { Vec::new() };
         // Inertialization: a switch this update starts a new blend.
         self.inertial.advance(dt);
-        if let Some(duration) = self.request {
+        if let Some(join) = self.request {
+            // Two standing poses join at a speed, not in a time (`crate::join`).
+            self.join_s = if join.settle && inputs.settles && !self.strode && self.stride.1 <= EPS && self.history > 0 {
+                let n = self.prev.len();
+                if self.join_from.mats.len() != n {
+                    self.join_from = ModelPose::new(n);
+                }
+                local_to_model(b.skeleton, &self.prev, &mut self.join_from, &Affine3A::IDENTITY);
+                local_to_model(b.skeleton, &out.pose, &mut out.model, &Affine3A::IDENTITY);
+                let apart = (0..n).map(|j| self.join_from.translation(j).distance(out.model.translation(j))).fold(0.0, f32::max);
+                self.joins.settle(join.time, apart)
+            } else {
+                join.time
+            };
             if self.history >= 2 && dt > 0.0 {
                 let ahead = EvalCx { shift: dt, ..ecx };
                 eval(&ahead, &mut self.scratch, g.root, 0);
                 self.lookahead.copy_from(&self.scratch.frames[0].pose);
-                self.inertial.start(&self.prev, &self.prev2, self.prev_dt, &out.pose, &self.lookahead, dt, duration);
+                self.inertial.start(&self.prev, &self.prev2, self.prev_dt, &out.pose, &self.lookahead, dt, self.join_s);
             } else {
                 self.inertial.cancel();
             }
@@ -1596,6 +1628,12 @@ impl GraphInstance {
                 Blend::Crossfade(d) if t.to == current => Blend::Inertialize(d),
                 other => other,
             };
+            let join = match blend {
+                Blend::Inertialize(d) => Some(JoinSpec::exact(d)),
+                Blend::Join(j) => cx.g.joins.get(usize::from(j)).map(|(name, spec)| self.joins.tuned(name, *spec)),
+                _ => None,
+            };
+            let NodeState::Machine(ms) = &mut self.nodes[n] else { unreachable!() };
             match blend {
                 Blend::Crossfade(d) if d > 0.0 => {
                     ms.fading = snapshot;
@@ -1603,16 +1641,13 @@ impl GraphInstance {
                     ms.alpha = 0.0;
                     ms.duration = d;
                 }
-                Blend::Inertialize(d) => {
-                    ms.fading.clear();
-                    ms.alpha = 1.0;
-                    ms.target_start = 1.0;
-                    self.request = Some(self.request.map_or(d, |r| r.min(d)));
-                }
                 _ => {
                     ms.fading.clear();
                     ms.alpha = 1.0;
                     ms.target_start = 1.0;
+                    if let Some(d) = join {
+                        self.request = Some(self.request.map_or(d, |r| r.and(d)));
+                    }
                 }
             }
         } else if ms_alpha(&self.nodes[n]) < 1.0 {

@@ -158,6 +158,8 @@ pub struct Layer {
 pub enum Blend {
     Inertialize(f32),
     Crossfade(f32),
+    /// Inertialized as [`CompiledGraph::joins`] says.
+    Join(u16),
     Cut,
 }
 
@@ -622,6 +624,8 @@ pub struct CompiledGraph {
     /// The root (a `Layers` node made from the top-level layers).
     pub root: u32,
     pub sync_groups: Vec<String>,
+    /// The kinds of join its transitions name.
+    pub joins: Vec<(String, crate::join::JoinSpec)>,
     /// Graph-wide event names, and per clip slot, its events' ids.
     pub events: Vec<String>,
     pub clip_events: Vec<Vec<u16>>,
@@ -660,7 +664,7 @@ pub const LEAN_COUNTER_MAX: usize = 8;
 
 const MAGIC: &[u8; 4] = b"SFAG";
 /// Version of the compiled graph format.
-pub const GRAPH_FORMAT: u32 = 18;
+pub const GRAPH_FORMAT: u32 = 19;
 
 impl CompiledGraph {
     #[cfg(feature = "bake")]
@@ -677,6 +681,7 @@ impl CompiledGraph {
             nodes: Vec::new(),
             root: 0,
             sync_groups: Vec::new(),
+            joins: Vec::new(),
             events: Vec::new(),
             clip_events: Vec::new(),
             curves: Vec::new(),

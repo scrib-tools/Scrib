@@ -73,6 +73,13 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   No clip plays while the walker is at an object (`Mover::turns_at_once`); uses and seats wait for `!Mover::turning`. A `Mover` removed
   mid-turn resets the param (`end_turn`) and the fighter's body settles from the drawn yaw (`ActionBody::drawn_at`).
   Test on the real clips: `mw_walkers_bevy` `turn_clips_real_tests`; scene `level-turns` (ANIM-22, awaiting owner).
+- **Joins** (BG-257; spec "Joins"; `sf_anim_graph/src/join.rs`): transitions name a kind of the graph's `joins` table
+  (`mw_graphs` `build.rs` `joins()`, shipped in each `*.animgraph.ron`: `gait` 0.15 s, `stand` 0.15 s, `air` 0.2 s, `fidget` 0.3 s).
+  `stand` (turn clip to idle), `fidget` and the walkers' uses, seats and gestures (`SlotRequest::settle`) *settle*: the further apart
+  the poses, the longer the blend, up to `anim.join.settle_max_s`, so no joint goes much over `anim.join.settle_mps`. Only on a body
+  with a `Mover` (`AnimDrive::settles`, set by `sf_controller_bevy`) and with no gait on either side; the player's times are exact.
+  Tunables `anim.join.*` (`AnimJoins`, bound by `walkers::add_join_tunables`). Other transitions (hits, deaths, landings, stances) still
+  carry their own `Inertialize(t)`. Measure: `joins_measure_tests` (ignored).
 - **Sync groups across states** (`instance.rs:1489-1503`, `join` `:1611`): a member entering alone (an inertialized
   switch stops the old state at once) joins the last update's leader by markers or phase (UE sync groups keep their
   position across updates); with no member for an update the group forgets.

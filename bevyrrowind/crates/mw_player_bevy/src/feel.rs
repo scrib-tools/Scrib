@@ -6,7 +6,7 @@
 //! facing so a reversal turns at speed. NPCs keep `MoverParams::default()` (0.27 s springs).
 //!
 //! Elsewhere, shared with NPCs: the gait blends of the humanoid graph
-//! (`mw_graphs::build` `GAIT_BLEND` 0.15 s, `DIRECTION_SMOOTHING` 0.05 s; re-bless the RONs
+//! (`anim.join.gait_s` 0.15 s, `DIRECTION_SMOOTHING` 0.05 s; re-bless the RONs
 //! after a change, `MW_GRAPHS_BLESS=1 cargo test -p mw_graphs`). Speeds per gait:
 //! `sf_action::GaitTable` (walk 1.6, run 4.5, sprint 7.0 m/s).
 //!

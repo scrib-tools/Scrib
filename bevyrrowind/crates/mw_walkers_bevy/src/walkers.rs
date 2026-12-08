@@ -1276,6 +1276,26 @@ pub fn add_foot_tunables(app: &mut App) {
     bind(&FOOT_HOLD_ANGLE, |f| &mut f.hold_angle);
 }
 
+/// The tunables of [`add_join_tunables`].
+pub const JOIN_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::JOIN_TUNABLES;
+
+/// Binds the joins' tunables (`anim.join.*`) to every animated character's graph updates (the player's too): a blend time at
+/// its default leaves each graph its own.
+pub fn add_join_tunables(app: &mut App) {
+    use sf_anim_bevy::{AnimJoins, JoinTuning};
+    use sf_anim_graph::join::{JOIN_AIR_S, JOIN_GAIT_S, JOIN_SETTLE_MAX_S, JOIN_SETTLE_MPS, JOIN_STAND_S};
+    use sf_tunables_bevy::sf_tunables::Def;
+    app.init_resource::<AnimJoins>();
+    let mut bind = |def: &'static Def<f32>, set: fn(&mut JoinTuning) -> &mut Option<f32>| {
+        let _ = app.add_tunable(def).bind_resource(move |j: &mut AnimJoins, v: f32| *set(&mut j.0) = (v.to_bits() != def.default_value().to_bits()).then_some(v));
+    };
+    bind(&JOIN_GAIT_S, |j| &mut j.gait);
+    bind(&JOIN_STAND_S, |j| &mut j.stand);
+    bind(&JOIN_AIR_S, |j| &mut j.air);
+    let _ = app.add_tunable(&JOIN_SETTLE_MPS).bind_resource(|j: &mut AnimJoins, v| j.0.speed = v);
+    let _ = app.add_tunable(&JOIN_SETTLE_MAX_S).bind_resource(|j: &mut AnimJoins, v| j.0.max = v);
+}
+
 /// Binds the turn clips' tunables (`anim.turn.*`) to the controller's settings.
 pub fn add_turn_tunables(app: &mut App) {
     use sf_controller::{TURN_CLIPS_ON, TURN_JOIN_S, TURN_MAX_STRETCH, TURN_MIN_DEG, TURN_SETTLE_HALFLIFE_S, TURN_SLACK_DEG};
@@ -1329,6 +1349,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);
     add_turn_tunables(app);
     add_foot_tunables(app);
+    add_join_tunables(app);
     app.insert_resource(GroundOnPhysics(physics))
         .insert_resource(ControllerSettings {
             params,

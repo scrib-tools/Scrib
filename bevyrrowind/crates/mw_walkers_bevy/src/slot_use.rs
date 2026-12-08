@@ -598,7 +598,7 @@ fn pin(mover: &mut Mover, intent: &mut MoveIntent, at: Vec3, yaw: f32) {
 fn play(animator: &mut Animator, clip: u16, loops: u32, blend: f32) {
     let asset = animator.asset.clone();
     let Some(slot) = asset.graph.slot(POSE_SLOT) else { return };
-    let req = SlotRequest { loops, blend_in: blend, blend_out: blend, ..SlotRequest::new(MontageClip::Bound(clip)) };
+    let req = SlotRequest { loops, blend_in: blend, blend_out: blend, settle: true, ..SlotRequest::new(MontageClip::Bound(clip)) };
     if let Err(e) = animator.instance.play_slot(&asset.binding(), slot, req) {
         bevy_log::warn_once!("slot use: a pose clip did not start ({e})");
     }

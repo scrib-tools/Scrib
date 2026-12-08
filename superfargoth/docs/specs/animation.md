@@ -248,6 +248,25 @@ change the sketch above:
   extrapolated by its velocity, so there is no one-frame stall, and an
   interruption restarts from the last two outputs. Dead blending (Holden
   2023, in UE 5.3+) is the alternative if large offsets look floaty.
+- **Joins** (`sf_anim_graph::join`, BG-257): how a switch blends is data by its
+  kind. A graph's `joins` table names the kinds (`time`, `settle`) and a
+  transition refers to one (`Join("stand")`); a subgraph may use its host's.
+  The kinds every game has (`gait`, `stand`, `air`) also have live tunables
+  (`anim.join.*_s`): one off its default goes over every graph's own time.
+  A join that *settles* takes `1.875 d / v` seconds, `d` the largest
+  model-space distance between a joint of the last pose and of the next, `v`
+  `anim.join.settle_mps`, never under its own time nor over
+  `anim.join.settle_max_s`: the offset decays along a minimum-jerk curve, whose
+  top speed is 1.875 times its mean, so a fixed time gets faster the further
+  apart the poses are. Blend lengths from the distance between the poses: Wang
+  and Bodenheimer 2008, as reported by arXiv 2609.37167 (too short a blend gives
+  "abrupt changes in velocity", too long smooths detail away); Holden's dead
+  blending node also derives its times from the pose difference, within limits.
+  It is for a body coming to rest: only where the host says nobody steers it
+  (`UpdateInputs::settles`, walkers), never with a gait on either side, and a
+  clip that steps is entered on time (an entry that settled slid a planted foot
+  2.8 cm). Several switches in one update: the shortest time, and it settles only
+  if all do. Montages ask with `SlotRequest::settle`.
 - **State machines**: one transition per update, first match in list
   order, `"*"` for any state. `Crossfade(t)` uses smoothstep weights and
   freezes the current weights when interrupted; re-entering the current
