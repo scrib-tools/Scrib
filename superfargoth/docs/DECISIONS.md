@@ -2255,3 +2255,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   a branch in the main checkout. All Scrib builds were deleted for a fresh start. CONTRIBUTING.md "Parallel sessions" 2.
 - 2026-12-08 (animation; owner: the graph is the important part): graph files are written by hand, with groups of states, entry conditions
   and "the closer rule wins" written out by the compiler; no generator in Rust, no crate swap. A Classic graph will be a file of its own.
+- 2026-12-09 (owner): the playable game comes first, one player-facing system at a time (no open play test: inventory, combat, barter are
+  not finished enough). Outdoor GI lands before that. Worldgen, NPC life, clip generation and other new rendering wait. Grass blades and
+  the new clouds are on in the real game; walk and run are Morrowind's clips.

@@ -47,4 +47,12 @@
     value: "0.35",
     source: "measured: 2026-12-08, Balmora at noon: Overcast 1.4 stops under Clear on screen (owner 2026-11-26: about 1.5); 1.2 at the framework's 0.5",
   )),
+  define(kind: "sf.tunable", id: "groundcover.blades.enabled", value: (
+    value: "true",
+    source: "owner: 2026-12-09: what is built is on in the real game (GC-3: carpet good, trampling nice; framework default off)",
+  )),
+  define(kind: "sf.tunable", id: "sky.clouds.noise.v2", value: (
+    value: "true",
+    source: "owner: 2026-12-09: the new clouds are on in the real game, judged there (WE-20 open; framework default off)",
+  )),
 ]

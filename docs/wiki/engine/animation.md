@@ -48,8 +48,8 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   `rate_clamp` 0.8-1.25 (`sf_anim_graph/src/asset.rs:320`, `instance.rs:1560`) replaces `SpeedMatch`'s 0.5-2.2 on its
   lanes. A `Blend` on `strafing` fades to the Morrowind directional set while locked on (`walk.none.directional`).
   Without the library the slots drop and the Morrowind sets play; weapon stances, sneak and swim keep them.
-  Classic (Morrowind's walk and run, not shipped or selectable): a copy of the file whose `walk` and `run` cases `none` and
-  `spell` play the `directional` nodes, and whose idle plays `Idle` and `Idle<n>`. Tests: `mw_graphs/tests/it/gait_set.rs`; A1 tables `slope_walk player_gaits` (`A1_CLASSIC=1`: Morrowind).
+  **Since 2026-12-09 (owner) the shipped graph plays Morrowind's walk and run there too**: the cases `none` and `spell` name the
+  `directional` nodes, so the `.gait` nodes above are in the file but unused. The idle and turns in place stay generated. Tests: `mw_graphs/tests/it/gait_set.rs`; A1 tables `slope_walk player_gaits` (`A1_CLASSIC=1`: Morrowind).
 - **Hub idle** (BG-192, 2026-12-03; node `idle.none` of the graph file): the humanoid's unarmed idle plays `loco.stand.cycle` (a Kimodo loop on the `stand.idle` hub, cooked
   `in_place`), and fidget n (`idle_variant` + `fidget`, fired by greetings, and by the AI wander under Classic, on a body without `life.*` clips or with a torch in the hand: `interaction.md` "Everyday gestures") plays slot `idle.fidget.<n>`,
   a generated action on the same hub, so every standing action joins the idle with no stance change. Free-standing

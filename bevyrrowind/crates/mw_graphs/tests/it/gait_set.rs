@@ -87,6 +87,7 @@ fn feed(sim: &mut Sim, speed: f32, running: bool) {
 /// Lane weights of the walk state's gait set at speeds across the bands: one lane at each
 /// gait speed (and beyond the ends), two in between, linear in speed.
 #[test]
+#[ignore = "the shipped graph plays Morrowind's walk and run (owner 2026-12-09); for the generated gait nodes when they return"]
 fn the_lane_follows_the_speed_band() {
     let Some(mut sim) = gait_sim() else { return };
     let set = node(&sim, "walk.none.gait");
@@ -138,6 +139,7 @@ fn top(sim: &Sim, set: u32) -> (u16, f32) {
 /// way: the entering state's gait set joins the leaving one's foot phase (jump ~0, was
 /// -0.46..+0.49 in A1), printed as A1's switch table.
 #[test]
+#[ignore = "the shipped graph plays Morrowind's walk and run (owner 2026-12-09); for the generated gait nodes when they return"]
 fn a_gait_switch_keeps_the_foot_phase() {
     let Some(probe) = gait_sim() else { return };
     let (walk, run) = (node(&probe, "walk.none.gait"), node(&probe, "run.none.gait"));
@@ -182,6 +184,7 @@ fn a_gait_switch_keeps_the_foot_phase() {
 /// The A0 ladder's `speed_match` gate (WALK-0) works on the gait lanes: 0 plays the jog at
 /// its own rate, 1 at the matched rate (4.5 m/s on the ~5.3 m/s jog: ~0.92, inside the clamp).
 #[test]
+#[ignore = "the shipped graph plays Morrowind's walk and run (owner 2026-12-09); for the generated gait nodes when they return"]
 fn the_speed_match_gate_reaches_the_gait_lanes() {
     let Some(mut sim) = gait_sim() else { return };
     let set = node(&sim, "run.none.gait");
