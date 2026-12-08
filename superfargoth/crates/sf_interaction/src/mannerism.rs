@@ -50,7 +50,7 @@ pub enum ChannelData {
 }
 
 impl ChannelData {
-    const fn channel(self) -> Channel {
+    pub(crate) const fn channel(self) -> Channel {
         match self {
             Self::Pose => Channel::Pose,
             Self::HandL => Channel::HandL,

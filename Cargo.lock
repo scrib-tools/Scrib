@@ -8777,6 +8777,7 @@ dependencies = [
  "serde",
  "sf_ids",
  "sf_records",
+ "sf_rpg",
  "sf_world",
  "smallvec",
 ]

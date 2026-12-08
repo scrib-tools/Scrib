@@ -18,6 +18,8 @@ sf_ids.workspace = true
 sf_records.workspace = true
 # `PlacementId`: what a slot and a hand claim belong to (`SlotRef`).
 sf_world.workspace = true
+# `Condition`: the one condition language of every `when` and goal (activity model 2, `life`).
+sf_rpg.workspace = true
 
 [dev-dependencies]
 ron.workspace = true

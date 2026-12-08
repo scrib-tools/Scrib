@@ -33,6 +33,7 @@
 //! - [`data`]: interactions as data (`sf.interact.def` / `.bind` / `.verb` records): `compile` (names to tags,
 //!   validation into `DataIssue`s), `overlay` onto the code default, `slot_keys`, `Bindings::resolve`.
 //! - [`cook`]: `interact.cook`, the one-time def bake (stub).
+//! - [`life`]: activity model 2: bases, riders, goals, weighted moves, state on things, the runner (`Wanted` / `Report`).
 //! - [`params`]: the core's tunables as plain fields (`interact.*`, bound by `sf_interaction_bevy`).
 //!
 //! Never names a game, `sf_ai` or `sf_crime`.
@@ -50,6 +51,7 @@ pub mod fire;
 pub mod gesture;
 pub mod impact;
 pub mod index;
+pub mod life;
 pub mod light;
 pub mod mannerism;
 pub mod noise;
@@ -129,6 +131,8 @@ mod tests_fire;
 mod tests_gesture;
 #[cfg(test)]
 mod tests_impact;
+#[cfg(test)]
+mod tests_life;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]

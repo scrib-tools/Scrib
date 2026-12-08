@@ -233,9 +233,10 @@ impl Approach {
     }
 }
 
-/// `sf.interact.use`: one use of one class, record id `<class>.<use>`.
+/// `sf.interact.use`: one use of one class, record id `<class>.<use>`. It is also a move of activity model 2
+/// ([`crate::life`]); the move fields at the end are optional, and a use without them is a move whose loop is `clips`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct UseData {
     pub hands: Hands,
     /// `main` for one hand (`right`, `left`, `either`); `left` + `right` for `both`.
@@ -266,6 +267,18 @@ pub struct UseData {
     pub track_rate: f32,
     /// Which of the clip's joins settle.
     pub settle: ClipSettle,
+    /// Move: its parts (`loop` required; enter, exit, fast exit, variations, reaction); none: `clips` is the loop.
+    pub parts: Option<crate::life::PartsData>,
+    /// Move: the channels it moves; empty: the hands of `hands` (`either`: the right), and the pose on a `full` layer.
+    pub channels: Vec<crate::mannerism::ChannelData>,
+    /// Move: the thing must be in the hand first (the runner takes it).
+    pub held: bool,
+    /// Move: the stand-in's length, s (none: the clip's).
+    pub length_s: Option<f32>,
+    /// Move: named moments, s from its start.
+    pub marks: BTreeMap<String, crate::life::MarkData>,
+    /// Move: what it does to the world at a mark. Its undo is `on_leave`.
+    pub effects: Vec<crate::life::EffectData>,
 }
 
 /// One skeleton family's version of a hand pose: a one-frame clip, or joint rotations.

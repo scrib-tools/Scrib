@@ -30,12 +30,30 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<ActivityData>(ACTIVITY_KIND)
 }
 
-/// An activity in a file.
+/// An activity in a file: the `steps` form (this module's runner), or the moves form ([`crate::life`]: `bases`,
+/// `start`, `goal`, `moves`; no `steps`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ActivityData {
     pub roles: BTreeMap<String, RoleData>,
     pub steps: Vec<StepData>,
+    /// Moves form: the bases (pose families, or their kinds) it rides on; empty: any, or none.
+    pub bases: Vec<String>,
+    /// Moves form: role -> quantity -> the value a thing bound to it starts with when it has none.
+    pub start: BTreeMap<String, BTreeMap<String, f32>>,
+    /// Moves form: done when these criteria hold (all of them); empty: until the brain withdraws it.
+    pub goal: Vec<String>,
+    /// Moves form: what it does, one at a time, by weight.
+    pub moves: Vec<crate::life::MoveEntryData>,
+}
+
+impl ActivityData {
+    /// Whether it is in the moves form ([`crate::life`]): it has a field of that form (one with `steps` as well is
+    /// refused there). A record with neither is the steps form's, refused there for having no steps.
+    #[must_use]
+    pub fn moves_form(&self) -> bool {
+        !(self.bases.is_empty() && self.start.is_empty() && self.goal.is_empty() && self.moves.is_empty())
+    }
 }
 
 /// What fills a role.
@@ -46,6 +64,8 @@ pub enum RoleData {
     Slot { all: Vec<String> },
     /// A resting prop of one of these classes, within `within_m` of the slot of role `near`.
     Prop { any: Vec<String>, near: String, within_m: f32 },
+    /// Moves form: a thing of one of these classes the actor carries.
+    Own { any: Vec<String> },
 }
 
 /// A step in a file; `role` names one of the activity's roles.
@@ -107,7 +127,7 @@ impl ActivityTable {
     #[must_use]
     pub fn from_db(db: &RecordDb, uses: &ObjectUseTable) -> (Self, Vec<DataIssue>) {
         let (mut table, mut issues) = (Self::default(), Vec::new());
-        for (id, data) in db.iter::<ActivityData>() {
+        for (id, data) in db.iter::<ActivityData>().filter(|(_, d)| !d.moves_form()) {
             let mut check = Check { uses, inside: false, roles: Vec::new(), problems: Vec::new() };
             let activity = check.activity(id, data);
             if check.problems.is_empty() {
@@ -165,6 +185,10 @@ impl Check<'_> {
                         self.bad(&field, format!("near {near:?} is no slot role"));
                     }
                     Role::Prop { any, near: slot.unwrap_or(0), within_m: *within_m }
+                }
+                RoleData::Own { .. } => {
+                    self.bad(&field, "an own role is of the moves form".into());
+                    continue;
                 }
             };
             self.roles.push((name.clone(), role));

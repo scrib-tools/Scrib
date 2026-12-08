@@ -43,6 +43,12 @@ impl Channels {
         Self(self.0 | other.0)
     }
 
+    /// The channels in both sets.
+    #[must_use]
+    pub const fn common(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
     /// `self` when `on`, else none.
     #[must_use]
     pub const fn when(self, on: bool) -> Self {

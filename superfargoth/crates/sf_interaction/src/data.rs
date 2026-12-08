@@ -230,26 +230,28 @@ impl Default for PoseSettle {
 
 /// `sf.interact.clip_family`: how the clips of a pose family play; record id = the family (`seat.chair`), or its kind
 /// ([`clip_kind`]: `seat`) for every family of that kind without a record of its own.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClipFamilyData {
     pub settle: PoseSettle,
+    /// The family as a base of activity model 2 ([`crate::life`]): where the body is, what it holds, its parts.
+    pub base: Option<crate::life::BaseData>,
 }
 
 /// The [`ClipFamilyData`] records.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PoseFamilies(BTreeMap<RecordId, ClipFamilyData>);
 
 impl PoseFamilies {
     #[must_use]
     pub fn from_db(db: &RecordDb) -> Self {
-        Self(db.iter::<ClipFamilyData>().map(|(id, d)| (id.clone(), *d)).collect())
+        Self(db.iter::<ClipFamilyData>().map(|(id, d)| (id.clone(), d.clone())).collect())
     }
 
     /// `family`'s own record, else its kind's, else the defaults.
     #[must_use]
     pub fn get(&self, family: &str) -> ClipFamilyData {
-        [family, clip_kind(family)].iter().find_map(|id| self.0.get(&RecordId::new(id))).copied().unwrap_or_default()
+        [family, clip_kind(family)].iter().find_map(|id| self.0.get(&RecordId::new(id))).cloned().unwrap_or_default()
     }
 }
 
