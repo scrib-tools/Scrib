@@ -2005,7 +2005,7 @@ fn forward_delirium_hand_back(
 }
 
 /// The sun receives the cloud shadow map.
-fn cloud_shadow_light(mut commands: Commands, suns: Query<Entity, (With<SunLight>, Without<sf_atmos_bevy::CloudShadowLight>)>) {
+pub(crate) fn cloud_shadow_light(mut commands: Commands, suns: Query<Entity, (With<SunLight>, Without<sf_atmos_bevy::CloudShadowLight>)>) {
     for sun in &suns {
         commands.entity(sun).insert(sf_atmos_bevy::CloudShadowLight);
     }
