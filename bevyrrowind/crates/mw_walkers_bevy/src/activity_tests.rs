@@ -88,6 +88,11 @@ const CHAIR_B: SlotRef = SlotRef { placement: PlacementId(2), slot: 0 };
 const TABLE: Vec3 = Vec3::new(2.0, 0.4, 1.25);
 const TABLE_HALF: Vec3 = Vec3::new(0.5, 0.4, 0.35);
 pub(super) const CUP_AT: Vec3 = Vec3::new(1.55, 0.8 + CUP_HALF.y + 0.002, 1.05);
+/// The seated layout: a seated body sits where its chair is pulled out to (0.8 m before the chair's place, on -Z), and a
+/// seated arm reaches a little under a metre from there, so the table comes up to the chair (as the lab's does) and the cup
+/// stands 0.51 m in front of the seat point. The standing round keeps [`TABLE`] and [`CUP_AT`].
+const SEATED_TABLE: Vec3 = Vec3::new(2.0, 0.4, -0.1);
+const SEATED_CUP_AT: Vec3 = Vec3::new(1.9, 0.8 + CUP_HALF.y + 0.002, -0.3);
 
 #[derive(Resource, Default)]
 struct Over(Vec<ActivityOver>);
@@ -495,12 +500,23 @@ pub(super) fn tavern(more: &str) -> Option<(App, BodyId, Entity, Entity)> {
 }
 
 pub(super) fn tavern_with(more: &str, asset: Arc<AnimAsset>, at: Vec3) -> (App, BodyId, Entity, Entity) {
+    tavern_laid(more, asset, at, false)
+}
+
+/// [`tavern`] with the seated layout ([`SEATED_TABLE`]): the cup within a seated arm's reach of the chair.
+pub(super) fn tavern_seated(more: &str) -> Option<(App, BodyId, Entity, Entity)> {
+    Some(tavern_laid(more, humanoid()?, Vec3::new(-0.5, 0.0, 1.5), true))
+}
+
+/// [`tavern_with`], its table and cup laid out for a seated round (`seated`) or a standing one.
+pub(super) fn tavern_laid(more: &str, asset: Arc<AnimAsset>, at: Vec3, seated: bool) -> (App, BodyId, Entity, Entity) {
+    let (table, cup_at) = if seated { (SEATED_TABLE, SEATED_CUP_AT) } else { (TABLE, CUP_AT) };
     let (mut app, chair) = room(more);
     app.add_plugins(SfAnimPlugin);
     let origin = home().to_f64().as_vec3();
     spawn_table(&mut app, &nav_ws(), origin + Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0));
-    spawn_table(&mut app, &nav_ws(), origin + TABLE, TABLE_HALF);
-    let cup = spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(CUP_AT), CUP_HALF);
+    spawn_table(&mut app, &nav_ws(), origin + table, TABLE_HALF);
+    let cup = spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(cup_at), CUP_HALF);
     let npc = spawn_npc(&mut app, NPC, at, asset);
     app.update();
     (app, chair, npc, cup)
@@ -754,10 +770,10 @@ pub(super) fn demote(app: &mut App, npc: Entity, animator: Entity) {
 /// The directive is still on the stack after a fight: once the body is the walker's again the whole round runs, and the
 /// chair and the cup end where they belong, whatever the fight left.
 #[test]
-#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
+#[ignore = "LF-2 C1 left: the seated put-back by a stand-in lands the cup 0.5 m from its home on the table (0.48 m further from the seat), not on it"]
 fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
     for seated in [true, false] {
-        let Some((mut app, chair, npc, cup)) = tavern("") else { return };
+        let Some((mut app, chair, npc, cup)) = tavern_seated("") else { return };
         let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
         let chair_off = |app: &App| chair_at(app, chair).pos.delta_f32(chair_was.pos).length();
         let cup_off = |app: &App| pose_of(app, cup).pos.delta_f32(cup_was.pos).length();
@@ -765,7 +781,7 @@ fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
         let id = run_activity(&mut app, NPC, SHIPPED);
         let there = until(&mut app, 90, |app| {
             let in_seat = activity(app, npc).is_some_and(WalkerActivity::in_slot);
-            if seated { in_seat } else { doing(app, npc).as_deref() == Some("use drink drink") }
+            if seated { in_seat && chair_off(app) > 0.5 } else { doing(app, npc).as_deref() == Some("use drink drink") }
         });
         assert!(there, "seated {seated}: never there");
         until(&mut app, 1, |_| false);
@@ -784,7 +800,7 @@ fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
         assert!(over, "seated {seated}: the round never ended: {:?}", doing(&app, npc));
         assert_eq!(results(&app)[1], Ok(Outcome::Done), "seated {seated}");
         app.update();
-        println!("measurement: seated {seated}: chair {:.3} m, cup {:.3} m from home", chair_off(&app), cup_off(&app));
+        println!("measurement: seated {seated}: chair {:.3} m, cup {:.3} m from home, by {:?}", chair_off(&app), cup_off(&app), cup_was.pos.delta_f32(pose_of(&app, cup).pos));
         assert!(chair_off(&app) < 0.02, "seated {seated}: the chair is home");
         let height = cup_was.pos.delta_f32(pose_of(&app, cup).pos).y;
         assert!(height.abs() < 0.02 && cup_off(&app) < 0.3, "seated {seated}: the cup is on its table, {height} m");
@@ -1029,14 +1045,13 @@ fn set_stand_ins(app: &mut App, on: bool) {
 /// `perform.stand_ins` off the seated take is not playable: the round fails with the reason and never touches the cup.
 /// Either way the seat is left as at any end.
 #[test]
-#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
 fn a_seated_take_is_a_stand_in_and_the_switch_turns_it_off() {
     let record = r#"[define(kind: "sf.interact.activity", id: "t.seated", value: (
         roles: {"seat": slot(all: ["seat"]), "cup": prop(any: ["tankard"], near: "seat", within_m: 1.5)},
         bases: ["seat"], start: {"cup": {"sips": 1.0}}, goal: ["prop.cup.sips <= 0"], moves: [(use: "drink", role: "cup")],
     ))]"#;
     for on in [true, false] {
-        let Some((mut app, _, npc, _)) = tavern(record) else { return };
+        let Some((mut app, _, npc, _)) = tavern_seated(record) else { return };
         set_stand_ins(&mut app, on);
         run_activity(&mut app, NPC, "t.seated");
         let (mut held, mut stood_in, mut asks) = (false, Vec::new(), Vec::new());
@@ -1099,10 +1114,9 @@ fn a_move_with_no_clip_is_a_stand_in_that_fires_its_mark() {
 
 /// Someone takes the cup while the NPC walks to it: what is left unwinds; once it sits, a cup that goes changes nothing.
 #[test]
-#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
 fn a_cup_that_goes_ends_the_round_only_while_it_is_needed() {
     for (at, over) in [("take drink", true), ("leave seat", false)] {
-        let Some((mut app, _, npc, cup)) = tavern("") else { return };
+        let Some((mut app, _, npc, cup)) = tavern_seated("") else { return };
         run_activity(&mut app, NPC, SHIPPED);
         assert!(until(&mut app, 90, |app| doing(app, npc).as_deref() == Some(at)), "never at {at}");
         app.world_mut().entity_mut(cup).despawn();

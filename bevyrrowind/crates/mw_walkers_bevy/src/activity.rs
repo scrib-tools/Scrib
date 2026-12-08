@@ -882,21 +882,39 @@ impl Host<'_, '_, '_, '_> {
         true
     }
 
-    /// Why `target` (world) is out of the arm's reach from where the body is in its base (the slot's frame: the mover
-    /// may stand where the way in began), for the use `name` of `class` (module docs, "Stand-ins"); `None`: within it.
+    /// Why `target` (world) is out of the arm's reach from where the body is in its base (seated: its shoulder over the
+    /// slot's seat point), for the use `name` of `class` (module docs, "Stand-ins"); `None`: within it.
     fn out_of_reach(&self, w: &WalkerActivity, target: Vec3, class: &RecordId, name: &str) -> Option<String> {
         let table = self.world.uses.as_deref().map(|u| u.table().clone());
         let side = table.as_ref().and_then(|t| t.use_of(class, name).map(|u| carrying_side(u, true))).unwrap_or(RIGHT);
         let animator = self.body.mover.animator.and_then(|a| self.world.animators.get(a).ok());
-        let Some(r) = animator.and_then(|a| reach_body(a, side == RIGHT, self.body.mover.body_scale, self.rules.params.use_trunk_reach_m)) else {
+        let Some(r) = animator.and_then(|anim| reach_body(anim, side == RIGHT, self.body.mover.body_scale, self.rules.params.use_trunk_reach_m)) else {
             return Some("this body has no arm to reach with".to_owned());
         };
-        let frame = w.slot.and_then(|s| self.world.index.as_deref()?.0.get(s.slot)).map(|s| {
-            let ahead = s.world.rotation * Vec3::Z;
-            (s.world.translation, ahead.x.atan2(ahead.z))
-        });
-        let (feet, yaw) = frame.unwrap_or((self.body.feet(), self.body.mover.loco.motion.yaw));
-        let shoulder = r.shoulder_at(feet, yaw);
+        let slot = w.slot.and_then(|s| self.world.index.as_deref()?.0.get(s.slot));
+        let shoulder = match (slot, animator) {
+            // Seated: the hips are at the slot's seat point (its frame, the top at its band), the shoulder where the
+            // rest pose has it from the hips; the way the slot faces. (The live joint is not read: the graph's arm
+            // names no shoulder tag, and a headless body has no evaluated pose.)
+            (Some(seat), Some(anim)) => {
+                let ahead = seat.world.rotation * Vec3::Z;
+                let yaw = ahead.x.atan2(ahead.z);
+                let skeleton = &anim.asset.skeleton;
+                let hips = skeleton.joints_with_tag(sf_anim::tag::HIPS).next().and_then(|j| skeleton.rest_model().get(j).map(|m| Vec3::from(m.translation)));
+                match hips {
+                    Some(hips) => {
+                        let at = seat.world.translation.with_y(seat.world.translation.y + seat.band);
+                        at + bevy_math::Quat::from_rotation_y(yaw) * (r.shoulder - hips * self.body.mover.body_scale)
+                    }
+                    None => r.shoulder_at(seat.world.translation, yaw),
+                }
+            }
+            (Some(seat), None) => {
+                let ahead = seat.world.rotation * Vec3::Z;
+                r.shoulder_at(seat.world.translation, ahead.x.atan2(ahead.z))
+            }
+            (None, _) => r.shoulder_at(self.body.feet(), self.body.mover.loco.motion.yaw),
+        };
         let off = (target - shoulder).with_y(0.0).length();
         let reach = r.reach(1.0);
         (off > reach).then(|| format!("out of reach from its base: {off:.2} m from the shoulder, the arm reaches {reach:.2} m"))

@@ -21,7 +21,7 @@ use sf_interaction_bevy::USE_CLIP_BLEND_S;
 use sf_physics_bevy::Physics;
 use sf_records::RecordId;
 
-use super::activity_tests::{NPC, ROUND, SHIPPED, doing, push_from, results, tavern_with, until};
+use super::activity_tests::{NPC, ROUND, SHIPPED, doing, push_from, results, tavern_laid, until};
 use super::drive_tests::nav_ws;
 use super::held_real_tests::SKELETON;
 use super::lead_in_tests::chair_at;
@@ -277,7 +277,7 @@ fn round(asset: Arc<AnimAsset>, records: &str) -> (Trace, Vec<(usize, String)>) 
 
 /// [`round`] of the activity `id`.
 fn round_of(id: &str, asset: Arc<AnimAsset>, records: &str) -> (Trace, Vec<(usize, String)>) {
-    let (mut app, chair, npc, _) = tavern_with(records, asset, Vec3::new(-0.5, 0.0, 1.5));
+    let (mut app, chair, npc, _) = tavern_laid(records, asset, Vec3::new(-0.5, 0.0, 1.5), id == SHIPPED);
     // The harness's chair is sunk to its middle: its back would be 0.42 m high.
     let at = chair_at(&app, chair);
     app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).expect("the room").set_pose(chair, WorldTransform { pos: at.pos.offset(Vec3::Y * 0.5), ..at });
@@ -323,7 +323,6 @@ fn measure_round_joins() {
 /// The pick-up's clip plays in the standing round; the seat's joins come from the shipped seated one (whose take, from
 /// the seat, is a stand-in with no clip).
 #[test]
-#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
 fn a_mods_patch_changes_how_a_use_and_a_seat_join() {
     let Some(asset) = turning_body(SKELETON) else { return };
     let (blend, pose) = (USE_CLIP_BLEND_S.default_value(), SLOTS_POSE_BLEND_S.default_value());
