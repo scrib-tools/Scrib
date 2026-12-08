@@ -22,7 +22,7 @@ const FILE: &str = "Fixture.esm";
 const WANDER_UNITS: u16 = 512;
 
 fn window(from: u32, to: u32, anchor: &str, act: WindowAct) -> WindowDef {
-    WindowDef { days: None, from: DayMinute::hm(from, 0), to: DayMinute::hm(to, 0), place: PlaceRef::Anchor(anchor.into()), act }
+    WindowDef { days: None, from: DayMinute::hm(from, 0), to: DayMinute::hm(to, 0), place: PlaceRef::Anchor(anchor.into()), occasion: None, act }
 }
 
 fn pattern(post_from: u32, post_to: u32, cap_m: f32) -> ScheduleDef {

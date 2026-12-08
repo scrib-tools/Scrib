@@ -6,12 +6,15 @@
 //! - [`record`]: the forms, in the existing record kinds (a base is an `sf.interact.clip_family` with `base`, a move an
 //!   `sf.interact.use`, an activity an `sf.interact.activity`), compiled into a [`LifeTable`].
 //! - [`props`]: [`Props`], the quantities of things.
+//! - [`can`]: what a body can play and a place can fill, asked before an activity is chosen.
 //! - [`run`]: [`Runner`], the brain's [`Wanted`] made into the host's [`Job`]s and [`Report`]s.
 
+pub mod can;
 pub mod props;
 pub mod record;
 pub mod run;
 
+pub use can::{ClipAsk, Count, NoClip, OfferTable, Playable, Stock, fillable, playable};
 pub use props::{Bound, Props, Thing};
 /// The facts a host answers (`LifeTable::facts` names their keys).
 pub use sf_rpg::rules::{FactKey, FactValue};

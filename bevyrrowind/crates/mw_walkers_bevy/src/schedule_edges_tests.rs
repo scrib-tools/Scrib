@@ -43,6 +43,7 @@ fn work() -> AiSchedules {
         from: DayMinute::hm(8, 0),
         to: DayMinute::hm(20, 0),
         place: PlaceRef::At(Location::new(nav_ws(), home().offset(TRAVEL))),
+        occasion: None,
         act: WindowAct::Stay { radius_m: 3.0 },
     };
     let def = ScheduleDef { windows: vec![window] };

@@ -117,6 +117,8 @@ pub use world_change::{
 #[cfg(test)]
 mod tests_bash;
 #[cfg(test)]
+mod tests_can;
+#[cfg(test)]
 mod tests_claims;
 #[cfg(test)]
 mod tests_data;

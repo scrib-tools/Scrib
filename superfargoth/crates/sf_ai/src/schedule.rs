@@ -42,12 +42,14 @@ use crate::logical::{LogicalEnv, RouteRef};
 /// `sf_records` kind of schedules.
 pub const SCHEDULE_KIND: &str = "sf.ai.schedule";
 
-/// Registers [`SCHEDULE_KIND`]. Call once before loading mods.
+/// Registers [`SCHEDULE_KIND`] and what a `Do` window resolves through ([`crate::place`]'s kinds). Call once before
+/// loading mods.
 ///
 /// # Errors
 /// The kind already registered with another type.
 pub fn register_schedule_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<ScheduleDef>(SCHEDULE_KIND)
+    db.register_serde::<ScheduleDef>(SCHEDULE_KIND)?;
+    crate::place::register_kinds(db)
 }
 
 // tunables: const (maths: minutes per hour)
@@ -123,6 +125,13 @@ pub enum WindowAct {
     /// (AI14, `docs/specs/ai-slots.md`: a chair, a counter); the window's directive is a
     /// [`DirectiveKind::UseNear`], a stay where no slot can be used.
     Use { radius_m: f32, tags: Vec<String> },
+    /// Do something the places within `radius_m` metres offer for the window's `occasion` (LF-3, [`crate::place`]);
+    /// nothing fits: a stay. `what` narrows it to a kind of thing: an activity, or the first words of its dotted name.
+    Do {
+        radius_m: f32,
+        #[serde(default)]
+        what: Option<String>,
+    },
 }
 
 impl WindowAct {
@@ -130,7 +139,7 @@ impl WindowAct {
     #[must_use]
     pub fn radius_m(&self) -> f32 {
         match self {
-            Self::Stay { radius_m } | Self::Use { radius_m, .. } => *radius_m,
+            Self::Stay { radius_m } | Self::Use { radius_m, .. } | Self::Do { radius_m, .. } => *radius_m,
         }
     }
 
@@ -138,7 +147,7 @@ impl WindowAct {
     #[must_use]
     pub fn directive(&self, place: Location) -> DirectiveKind {
         match self {
-            Self::Stay { radius_m } => DirectiveKind::StayNear { home: place, radius: *radius_m },
+            Self::Stay { radius_m } | Self::Do { radius_m, .. } => DirectiveKind::StayNear { home: place, radius: *radius_m },
             Self::Use { radius_m, tags } => {
                 DirectiveKind::UseNear { place, radius: *radius_m, want: SlotWant { all: tags.clone() } }
             }
@@ -156,6 +165,8 @@ pub struct WindowDef {
     /// `to < from`: crosses midnight.
     pub to: DayMinute,
     pub place: PlaceRef,
+    /// What kind of time it is: a tag of content (a word the places' offers are `for`), needed by a `Do`.
+    pub occasion: Option<String>,
     pub act: WindowAct,
 }
 
@@ -167,6 +178,8 @@ struct WindowRaw {
     from: DayMinute,
     to: DayMinute,
     place: PlaceRef,
+    #[serde(default)]
+    occasion: Option<String>,
     act: WindowAct,
 }
 
@@ -189,7 +202,10 @@ impl TryFrom<WindowRaw> for WindowDef {
         {
             return Err(ScheduleError::NoUseTags);
         }
-        Ok(Self { days: r.days, from: r.from, to: r.to, place: r.place, act: r.act })
+        if matches!(r.act, WindowAct::Do { .. }) && r.occasion.as_ref().is_none_or(String::is_empty) {
+            return Err(ScheduleError::NoOccasion);
+        }
+        Ok(Self { days: r.days, from: r.from, to: r.to, place: r.place, occasion: r.occasion, act: r.act })
     }
 }
 
@@ -212,6 +228,8 @@ pub enum ScheduleError {
     BadRadius(f32),
     #[error("a `Use` window names no slot tag (or an empty one)")]
     NoUseTags,
+    #[error("a `Do` window names no occasion")]
+    NoOccasion,
     #[error("window {window}: no weekday \"{name}\" in the calendar")]
     UnknownWeekday { window: usize, name: String },
     #[error("window {window} names weekdays, but the calendar has no weeks")]
@@ -230,6 +248,8 @@ pub struct ResolvedWindow {
     pub from: DayMinute,
     pub to: DayMinute,
     pub place: Location,
+    /// [`WindowDef::occasion`].
+    pub occasion: Option<String>,
     pub act: WindowAct,
 }
 
@@ -284,7 +304,7 @@ pub fn resolve(
     let mut windows = Vec::with_capacity(def.windows.len());
     for (w, days) in def.windows.iter().zip(days) {
         let Some(place) = place(&w.place) else { return Ok(None) };
-        windows.push(ResolvedWindow { days, from: w.from, to: w.to, place, act: w.act.clone() });
+        windows.push(ResolvedWindow { days, from: w.from, to: w.to, place, occasion: w.occasion.clone(), act: w.act.clone() });
     }
     Ok(Some(ResolvedSchedule { id, windows }))
 }
@@ -457,6 +477,7 @@ impl ResolvedSchedule {
                     // `to` stays in 1..=day: an end landing on midnight is the day's end, not its start.
                     to: DayMinute(((to + shift - 1).rem_euclid(day) + 1) as u32),
                     place: w.place.clone(),
+                    occasion: w.occasion.clone(),
                     act: w.act.clone(),
                 }
             })

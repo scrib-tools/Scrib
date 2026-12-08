@@ -451,6 +451,7 @@ fn work_window(db: &RecordDb, actor: sf_ai::ActorKey, work: &Location) -> sf_ai_
         from: DayMinute::hm(8, 0),
         to: DayMinute::hm(20, 0),
         place: PlaceRef::At(work.clone()),
+        occasion: None,
         act: WindowAct::Stay { radius_m: 4.0 },
     };
     let place = |p: &PlaceRef| match p {

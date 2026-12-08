@@ -277,7 +277,7 @@ fn work_for_11() -> sf_ai_bevy::AiSchedules {
     let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
     let at = Location::new(exterior(), mw_world::convert::world_pos([10.0, 0.0, 0.0]));
     let window =
-        WindowDef { days: None, from: DayMinute::hm(8, 0), to: DayMinute::hm(20, 0), place: PlaceRef::At(at), act: WindowAct::Stay { radius_m: 3.0 } };
+        WindowDef { days: None, from: DayMinute::hm(8, 0), to: DayMinute::hm(20, 0), place: PlaceRef::At(at), occasion: None, act: WindowAct::Stay { radius_m: 3.0 } };
     let place = |p: &PlaceRef| match p {
         PlaceRef::At(l) => Some(l.clone()),
         PlaceRef::Anchor(_) => None,

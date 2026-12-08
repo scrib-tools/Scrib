@@ -75,6 +75,7 @@ pub mod light;
 pub mod logical;
 pub mod notice;
 pub mod perception;
+pub mod place;
 pub mod profile;
 pub mod promote;
 pub mod react;
@@ -140,6 +141,10 @@ pub use perception::{
     Awareness, AwarenessBand, AwarenessConfig, AwarenessMeter, Distraction, HeardNoise, LastSeen, Notify,
     NotifyDelivered, PendingNotify, PerceptClock, PerceptTarget, PlayerDetection, Stimulus, StimulusOutcome,
     player_detection,
+};
+pub use place::{
+    Area, Areas, Choice, Crowd, GroupSwitches, Here, No, OFFER_GROUP_KIND, Offer, OfferData, OfferGroupData, OfferWorld, PLACE_KIND,
+    PlaceIssue, PlaceKindData, PlaceKinds, Rest, Surveyed, Want, choose, survey,
 };
 pub use profile::{
     EffectivePerception, OutOfRange, PERCEPTION_PROFILE_KIND, PERCEPTION_STATE_KIND, PERCEPTION_STATES_CAPACITY,
@@ -222,6 +227,8 @@ mod tests_notify;
 mod tests_notice;
 #[cfg(test)]
 mod tests_perception;
+#[cfg(test)]
+mod tests_place;
 #[cfg(test)]
 mod tests_profile;
 #[cfg(test)]

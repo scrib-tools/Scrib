@@ -741,6 +741,7 @@ fn tier_zero_pushes_the_window_pair_at_its_edge_through_ai_schedules() {
             from: DayMinute::hm(1, 5),
             to: DayMinute::hm(2, 0),
             place: PlaceRef::At(loc(40.0, 0.0)),
+            occasion: None,
             act: WindowAct::Stay { radius_m: 3.0 },
         }],
     };

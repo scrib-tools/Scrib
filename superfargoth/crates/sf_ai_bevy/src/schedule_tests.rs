@@ -66,6 +66,7 @@ fn rules(cal: &CalendarView) -> Only {
         from,
         to,
         place: PlaceRef::At(at(x)),
+        occasion: None,
         act: WindowAct::Stay { radius_m: 3.0 },
     };
     let def = ScheduleDef {

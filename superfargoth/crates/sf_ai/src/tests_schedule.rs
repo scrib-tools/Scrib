@@ -31,6 +31,7 @@ fn window(days: Option<&[&str]>, from: (u32, u32), to: (u32, u32)) -> WindowDef 
         from: DayMinute::hm(from.0, from.1),
         to: DayMinute::hm(to.0, to.1),
         place: PlaceRef::Anchor("work".to_owned()),
+        occasion: None,
         act: WindowAct::Stay { radius_m: 4.0 },
     }
 }
@@ -541,4 +542,43 @@ fn a_shift_moves_every_edge_and_wraps_round_the_day() {
     // A whole day has no edge to move.
     let all_day = resolved(&cal, vec![window(None, (0, 0), (24, 0))]);
     assert_eq!(all_day.shifted(20, &cal), all_day);
+}
+
+// --- LF-3: occasions and `Do` ----------------------------------------------------------------
+
+#[test]
+fn a_do_window_names_its_occasion_and_old_files_load_unchanged() {
+    let file = |windows: &str| {
+        let mut db = RecordDb::new();
+        register_schedule_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        let text = format!("[define(kind: \"sf.ai.schedule\", id: \"d\", value: (windows: [{windows}]))]");
+        let outcome = sf_records::apply_record_file(&mut db, src, &text, sf_records::RecordFormat::Ron).unwrap();
+        match outcome.errors.first() {
+            Some(e) => Err(e.to_string()),
+            None => Ok(db.get::<ScheduleDef>(&RecordId::new("d")).unwrap().windows.clone()),
+        }
+    };
+    let w = file(r#"
+        (from: "06:00", to: "12:00", place: Anchor("loft"), occasion: "toil", act: Do(radius_m: 12.0)),
+        (from: "12:00", to: "13:00", place: Anchor("loft"), occasion: "feast", act: Do(radius_m: 6.0, what: "gulp")),
+        (from: "13:00", to: "14:00", place: Anchor("loft"), act: Stay(radius_m: 4.0)),
+        (from: "14:00", to: "15:00", place: Anchor("loft"), occasion: "doze", act: Use(radius_m: 3.0, tags: ["perch"])),
+    "#)
+    .unwrap();
+    assert_eq!(w[0].act, WindowAct::Do { radius_m: 12.0, what: None });
+    assert_eq!(w[1].act, WindowAct::Do { radius_m: 6.0, what: Some("gulp".to_owned()) });
+    let occasions: Vec<Option<&str>> = w.iter().map(|w| w.occasion.as_deref()).collect();
+    assert_eq!(occasions, [Some("toil"), Some("feast"), None, Some("doze")]);
+    assert_eq!(w[2], window_at((13, 0), (14, 0), "loft"), "a file from before occasions");
+    let e = file(r#"(from: "06:00", to: "12:00", place: Anchor("loft"), act: Do(radius_m: 12.0))"#).unwrap_err();
+    assert!(e.contains("a `Do` window names no occasion"), "{e}");
+    // It survives resolving and the stagger.
+    let cal = view(&Calendar::default());
+    let s = resolved(&cal, w);
+    assert_eq!(s.shifted(7, &cal).windows[0].occasion.as_deref(), Some("toil"));
+}
+
+fn window_at(from: (u32, u32), to: (u32, u32), anchor: &str) -> WindowDef {
+    WindowDef { place: PlaceRef::Anchor(anchor.to_owned()), ..window(None, from, to) }
 }
