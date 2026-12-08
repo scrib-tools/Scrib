@@ -97,6 +97,26 @@ pub struct BaseData {
     /// [`SLOT_CLIPS`] (`"{slot}"`); a clip family resolves to its set at the slot's band and side (the clip naming
     /// contract), any other text is one clip.
     pub parts: PartsData,
+    /// How the body settles in once it is in the slot (a chair drawn up to the table with its sitter in it), and how it
+    /// unsettles before the exit (the chair pushed back out as far): alternatives, each a use of the slot's own object.
+    /// Not the record's `settle` (which joins of the clips take their time).
+    #[serde(default)]
+    pub settle_in: Vec<SettleData>,
+    #[serde(default)]
+    pub settle_out: Vec<SettleData>,
+}
+
+/// One alternative of a base's `settle_in` or `settle_out`: a use of the slot's own object by its name after the object's
+/// class (`scoot_in` of `chair.scoot_in`), picked among those whose `when` holds and the host can run, by weight.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettleData {
+    #[serde(rename = "use")]
+    pub use_: String,
+    #[serde(default)]
+    pub when: Vec<String>,
+    #[serde(default = "one")]
+    pub weight: f32,
 }
 
 /// The word in a slot base's part that stands for the slot's own clip family ([`BaseData::parts`]).
@@ -242,6 +262,45 @@ pub struct Base {
     /// [`BaseData::hips_on_top`].
     pub hips_on_top: bool,
     pub parts: Parts,
+    /// [`BaseData::settle_in`], [`BaseData::settle_out`].
+    pub settle_in: Vec<SettleAlt>,
+    pub settle_out: Vec<SettleAlt>,
+}
+
+/// A settle alternative, compiled: `use_name` is the use's name after the object's class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SettleAlt {
+    pub use_name: String,
+    pub when: Condition,
+    pub weight: f32,
+}
+
+/// Which way a base settles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settle {
+    /// Once the body is in.
+    In,
+    /// Before it leaves.
+    Out,
+}
+
+impl Base {
+    /// Whether the base has a way of settling in (and so of unsettling).
+    #[must_use]
+    pub fn settles(&self) -> bool {
+        !self.settle_in.is_empty()
+    }
+
+    /// One use name of `way` among the alternatives whose `when` holds and `usable` accepts (a host: those the slot's
+    /// object has and the body can run), by weight; `roll` in `0..1`.
+    pub fn settle(&self, way: Settle, read: &mut dyn FnMut(FactKey) -> FactValue, roll: f64, usable: &mut dyn FnMut(&str) -> bool) -> Option<&str> {
+        let list = match way {
+            Settle::In => &self.settle_in,
+            Settle::Out => &self.settle_out,
+        };
+        let open: Vec<&SettleAlt> = list.iter().filter(|a| a.when.holds(read) && usable(&a.use_name)).collect();
+        weighted(&open, |a| a.weight, roll).map(|a| a.use_name.as_str())
+    }
 }
 
 /// A mark, compiled.
@@ -428,8 +487,14 @@ impl LifeTable {
             let mut p = Problems { kind: CLIP_FAMILY_KIND, list: Vec::new() };
             let parts = table.parts(&mut p, "base.parts", &base.parts, &PropScope::None);
             let holds = channels(&base.holds);
+            let settle_in = table.settles(&mut p, "base.settle_in", &base.settle_in);
+            let settle_out = table.settles(&mut p, "base.settle_out", &base.settle_out);
+            if !settle_out.is_empty() && settle_in.is_empty() {
+                p.bad("base.settle_out", "a base that unsettles settles in first: give it a settle_in".into());
+            }
             if p.flush::<ClipFamilyData>(db, id, &mut issues) {
-                table.bases.insert(id.clone(), Arc::new(Base { id: id.clone(), at: base.at, holds, sleeps: base.sleeps, hips_on_top: base.hips_on_top, parts }));
+                let base = Base { id: id.clone(), at: base.at, holds, sleeps: base.sleeps, hips_on_top: base.hips_on_top, parts, settle_in, settle_out };
+                table.bases.insert(id.clone(), Arc::new(base));
             }
         }
         for (id, data) in db.iter::<UseData>() {
@@ -498,6 +563,19 @@ impl LifeTable {
             }
             let when = self.condition(p, &format!("{field}.when"), &a.when, scope);
             out.push(Alt { clip: a.clip.clone(), when, weight: a.weight });
+        }
+        out
+    }
+
+    fn settles(&mut self, p: &mut Problems, field: &str, alts: &[SettleData]) -> Vec<SettleAlt> {
+        let mut out = Vec::with_capacity(alts.len());
+        for (i, a) in alts.iter().enumerate() {
+            let field = format!("{field}[{i}]");
+            if a.use_.is_empty() || a.use_.contains('.') || !(a.weight.is_finite() && a.weight > 0.0) {
+                p.bad(&field, "an alternative needs a use name (after the object's class, no dot) and a weight above 0".into());
+            }
+            let when = self.condition(p, &format!("{field}.when"), &a.when, &PropScope::None);
+            out.push(SettleAlt { use_name: a.use_.clone(), when, weight: a.weight });
         }
         out
     }

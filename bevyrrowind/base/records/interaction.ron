@@ -27,12 +27,16 @@
   // Each kind is also a base of activity model 2 (`docs/roadmaps/life.md` section 3): what a body is in. Its parts are what
   // the slot use plays, each a list of alternatives; "{slot}" is the slot's own clip family (`seat.chair`), resolved to
   // its set at the slot's band and side (`<family>.b<band>.{enter.<side>, loop, exit.<side>}`), any other text one clip.
-  // `hips_on_top`: the hips rest on the slot's top (seats); `sleeps`: the body falls asleep once in (beds).
+  // `hips_on_top`: the hips rest on the slot's top (seats); `sleeps`: the body falls asleep once in (beds). `settle_in` /
+  // `settle_out`: once in, the body settles (a use of the slot's own object, by its name after the object's class: a chair
+  // drawn up to the table with its sitter in it), and unsettles before the exit; an object whose class has no such use
+  // does not settle (a bench, a stool).
   // `measured`: the furniture shapes the census measuring tells apart -> the clip family a slot of that shape plays
   // (`mw_interaction::defs`; a shape no record names gets no slot). Changing one needs a `bevyrrowind bake`.
   define(kind: "sf.interact.clip_family", id: "seat", value: (
     settle: (enter: false, hold: true, exit: true, leave: true),
-    base: (at: slot, hips_on_top: true, parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")])),
+    base: (at: slot, hips_on_top: true, parts: (enter: [(clip: "{slot}")], loop: [(clip: "{slot}")], exit: [(clip: "{slot}")]),
+      settle_in: [(use: "scoot_in")], settle_out: [(use: "scoot_out")]),
     measured: {"Floor": "seat.floor", "Bench": "seat.bench", "Chair": "seat.chair", "Stool": "seat.stool", "BedEdge": "seat.bed_edge"},
   )),
   define(kind: "sf.interact.clip_family", id: "counter", value: (

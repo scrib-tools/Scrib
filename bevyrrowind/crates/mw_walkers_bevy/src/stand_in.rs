@@ -10,6 +10,9 @@
 //!   IK rises to the grip by the grasp moment, the prop goes onto the hand at `attach` (a take) or onto its destination
 //!   by `release` (a put-back), and the hand eases off. A held move (a drink) keeps the prop in the hand; its marks fire
 //!   on the record's `at_s` and it ends at the record's `length_s`.
+//! - **A base's settle** (`crate::slot_use` "Settle"): a use that moves the slot's own piece (a chair drawn up with its
+//!   sitter in it) runs on a [`Reach::Track`] timeline: the hands reach the grips by their contact at `reach_s`, the
+//!   runtime slides the piece from there to the end (`length_s` of the record).
 //! - **In place** ([`InPlace`]): in a base the body does not leave it: no stand pose, no align
 //!   (`npc_hold::link`). Whether the thing is within the arm's reach is the activity host's to decide before it asks
 //!   (out of reach: the job fails with the numbers, the brain picks something else).
@@ -24,7 +27,7 @@ use std::sync::Arc;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use sf_interaction_bevy::sf_interaction::life::Mark;
-use sf_interaction_bevy::sf_interaction::use_run::{ClipMark, MARK_ATTACH, MARK_RELEASE, UseTimeline};
+use sf_interaction_bevy::sf_interaction::use_run::{ClipMark, MARK_ATTACH, MARK_CONTACT, MARK_RELEASE, UseTimeline, contact_mark};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
@@ -77,6 +80,9 @@ pub enum Reach {
     Place,
     /// Keeps the thing in the hand (a move on it).
     Hold,
+    /// Moves the thing along its use's track (a chair slid with its sitter in it, [`crate::slot_use`] "Settle"): the hands
+    /// reach its grips by the contact, the thing moves from there to the end.
+    Track,
 }
 
 /// A stand-in's timeline: the record's marks at their `at_s`; a take's `attach` or a put-back's `release` (unless the
@@ -89,9 +95,17 @@ pub fn timeline(reach: Reach, reach_s: f32, length_s: Option<f32>, marks: &[Mark
     let contact = match reach {
         Reach::Take => Some(MARK_ATTACH),
         Reach::Place => Some(MARK_RELEASE),
-        Reach::Hold => None,
+        Reach::Hold | Reach::Track => None,
     };
     let mut least = 0.0_f32;
+    if reach == Reach::Track {
+        let at = out.iter().filter(|m| m.name.starts_with(MARK_CONTACT)).map(|m| m.time).reduce(f32::min);
+        let at = at.unwrap_or_else(|| {
+            out.extend([true, false].map(|left| ClipMark { name: contact_mark(left).to_owned(), time: reach_s, end: None }));
+            reach_s
+        });
+        least = at + reach_s;
+    }
     if let Some(name) = contact {
         let at = out.iter().find(|m| m.name == name).map_or(reach_s, |m| m.time);
         if !out.iter().any(|m| m.name == name) {
@@ -140,6 +154,15 @@ mod tests {
         assert_eq!((t.time_of("swallow"), t.time_of(MARK_ATTACH), t.duration), (Some(1.6), None, 3.0));
         let late = timeline(Reach::Hold, 0.8, Some(1.0), &[mark("t.late", 2.5)]);
         assert!((late.duration - 2.5).abs() < 1e-6, "never shorter than its last mark");
+    }
+
+    #[test]
+    fn a_track_grips_first_then_moves_to_the_end() {
+        let t = timeline(Reach::Track, 0.5, Some(1.2), &[]);
+        assert_eq!((t.first_contact(), t.time_of(MARK_ATTACH), t.time_of(MARK_RELEASE)), (Some(0.5), None, None));
+        assert!((t.duration - 1.2).abs() < 1e-6, "{}", t.duration);
+        let short = timeline(Reach::Track, 0.5, Some(0.2), &[]);
+        assert!((short.duration - 1.0).abs() < 1e-6, "it moves for a reach at least: {}", short.duration);
     }
 
     #[test]

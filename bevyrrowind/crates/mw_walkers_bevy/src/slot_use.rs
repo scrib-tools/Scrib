@@ -38,6 +38,17 @@
 //!   up, and when the use is removed. Woken by a stimulus it stays awake in the bed until the use
 //!   ends or a reaction pre-empts it; it does not fall asleep again in the same use.
 //!
+//! - **Settle** (LF-2 C2b; the chair scoot, superfargoth `interaction-activities.md` "The chair scoot"). A base record may
+//!   say how the body settles once in and unsettles before it leaves (`settle_in`, `settle_out`: uses of the slot's own
+//!   object by name, `scoot_in` → `chair.scoot_in`). Once the enter is over, the first alternative the piece's class has
+//!   and the body runs (its clip, else a stand-in while `perform.stand_ins` is on: [`crate::stand_in`], `Reach::Track`)
+//!   runs on the piece through the lead-in's path ([`LeadIns::run`]) as far as the piece's home (`home::travel`, at most
+//!   the record's slide); the body rides it, pinned to the seat frame carried by what the piece moved, and the slot
+//!   reports the body in only once the piece rested, the seat frame re-read where it is (so the activity's reach is
+//!   measured from there). Before the exit the way out runs back by what the way in moved; then the exit and the lead-in's
+//!   undo as before. No alternative runs (no such use, no clip and stand-ins off, no home, already home): no settle. An
+//!   urgent exit, a removal or a body lost stops it where it is (`cut_settle`); the home rule brings the piece back later.
+//!
 //! **An activity** ([`crate::activity`]) on the actor says the one slot to use and when to leave it ([`ActivitySlot`]);
 //! the directives then don't.
 //!
@@ -65,7 +76,7 @@ use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::data::PoseSettle;
 use sf_interaction_bevy::sf_interaction::data::clip_kind;
-use sf_interaction_bevy::sf_interaction::life::{Base, FactValue, LifeTable, Part as BasePart, slot_clip};
+use sf_interaction_bevy::sf_interaction::life::{Base, FactValue, LifeTable, Part as BasePart, Settle, slot_clip};
 use sf_interaction_bevy::sf_interaction::npc::{PickOp, PickQuery, pick_slot};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{
@@ -86,6 +97,7 @@ use sf_world::{Location, PlacementId};
 use crate::activity::WalkerActivity;
 use crate::lead_in::{Lead, LeadIns, LeadPlan};
 use crate::performer::{Part as BodyPart, WalkerBody, displace};
+use crate::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// The user tag of every NPC slot user: the slots' `users` filters (Morrowind's swing doors) test
@@ -138,6 +150,18 @@ pub struct WalkerSlotUse {
     lead_intent: Option<LocomotionIntent>,
     /// Why it last had to look for a slot again.
     failed: Option<SlotFail>,
+    /// The base's settle under way (its run in `lead`), and how far the settle-in moved the slot's piece, m: the way out
+    /// goes back by it (module docs, "Settle").
+    settling: Option<Settling>,
+    settled_by: Option<f32>,
+}
+
+/// A base's settle under way ([`WalkerSlotUse::settling`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Settling {
+    way: Settle,
+    /// A stand-in runs it: its [`StandIn`] goes with it.
+    stand_in: bool,
 }
 
 /// The slot an activity wants used, and its way out once asked for.
@@ -246,7 +270,14 @@ impl WalkerSlotUse {
             lead_feet: None,
             lead_intent: None,
             failed: None,
+            settling: None,
+            settled_by: None,
         }
+    }
+
+    /// Whether its base settles in or out now (the piece moves with the body in it).
+    pub(crate) fn settling(&self) -> bool {
+        self.settling.is_some()
     }
 
     /// Why it last had to look for a slot again: for an activity, whose one slot it is, the end of it.
@@ -690,7 +721,7 @@ pub(crate) fn drive_slot_uses(
     time: Res<Time>,
     (clock, percept): (Option<Res<GameClock>>, Option<Res<AiPerceptClock>>),
     store: Res<AiDirectives>,
-    (slots, exec): (Option<Res<AiSlotSettings>>, Option<Res<AiExecSettings>>),
+    (slots, exec, stand_ins): (Option<Res<AiSlotSettings>>, Option<Res<AiExecSettings>>, Option<Res<StandInSettings>>),
     (interact, claims, index, defs, frames): (
         Res<InteractionSettings>,
         Res<InteractionClaims>,
@@ -726,6 +757,7 @@ pub(crate) fn drive_slot_uses(
     let answers = claim_answers(&mut answered);
     let life = leads.life();
     let shell = Shell { claims: &claims, index: &index, defs: &defs, frames: &frames, meshes: meshes.as_deref(), life: life.as_deref() };
+    let settle_cx = SettleCx { stand_ins: stand_ins.map_or_else(|| StandInSettings::default().on, |s| s.on), reach_s: params.use_reach_s, life: life.as_deref() };
     for ((entity, actor, space, mut mover, mut intent), (mut nav, use_, user, mut walker, body), (logical, dormant, mut awareness, activity)) in
         &mut actors
     {
@@ -1004,6 +1036,13 @@ pub(crate) fn drive_slot_uses(
                     info!("slot use: {entity} enters the pose from {feet:.2} to {:.2}: clip {}, {len:.2} s, root motion {}, seat top and clip hips {:.3?}", world.translation, clip.is_some(), pose.warp.is_some(), pose.seat);
                     u.pose = Some(pose);
                 }
+                if u.pose.as_ref().is_some_and(|p| p.part == Part::Hold) {
+                    // In: the base settles before the slot reports the body in (module docs, "Settle").
+                    if ride(u, &mut leads, &mut commands, entity, &refused, &shell, (&mut mover, &mut intent), anim.as_deref_mut(), slots.seat_hips_m) {
+                        u.event = BodyEvent::Entered;
+                    }
+                    continue;
+                }
                 let pose = u.pose.as_mut().expect("set above");
                 pose.t += dt;
                 let k = (pose.t / pose.len.max(f32::EPSILON)).min(1.0);
@@ -1023,7 +1062,12 @@ pub(crate) fn drive_slot_uses(
                     {
                         play(a, clip, LOOP_FOREVER, slots.pose_blend_s, (pose.settle.hold, pose.settle.hold));
                     }
-                    u.event = BodyEvent::Entered;
+                    let seat = pose.frame.rotation;
+                    let base = base_of(shell.life, &def.clips.0);
+                    let settles = base.is_some_and(|b| start_settle(u, &mut leads, &mut commands, entity, anim.as_deref(), &settle_cx, (Settle::In, b, seat, None)));
+                    if !settles {
+                        u.event = BodyEvent::Entered;
+                    }
                 }
             }
             SlotGoal::Hold(_) => {
@@ -1043,6 +1087,25 @@ pub(crate) fn drive_slot_uses(
                 if urgent {
                     u.undo = None;
                     u.undoing = false;
+                }
+                if u.pose.as_ref().is_some_and(|p| p.part == Part::Hold) {
+                    if urgent {
+                        // Out at once: a settle under way stops where it is; the piece goes home by the home rule later.
+                        cut_settle(u, &mut leads, &mut commands, entity);
+                    } else {
+                        // A settle-in under way runs out, then the base unsettles by what it moved (module docs, "Settle").
+                        if u.settling.is_none()
+                            && let Some(by) = u.settled_by.take()
+                            && let Some(base) = shell.def_slot(slot).and_then(|d| base_of(shell.life, &d.clips.0))
+                        {
+                            let seat = u.pose.as_ref().map_or(Quat::IDENTITY, |p| p.frame.rotation);
+                            start_settle(u, &mut leads, &mut commands, entity, anim.as_deref(), &settle_cx, (Settle::Out, base, seat, Some(by)));
+                        }
+                        if u.settling.is_some() {
+                            ride(u, &mut leads, &mut commands, entity, &refused, &shell, (&mut mover, &mut intent), anim.as_deref_mut(), slots.seat_hips_m);
+                            continue;
+                        }
+                    }
                 }
                 let Some(pose) = u.pose.as_mut() else {
                     // `IN9b`: the lead-in's undo (the chair pushed back) before the exit is reported; `IN9b2`: from
@@ -1164,6 +1227,107 @@ pub(crate) fn drive_slot_uses(
     }
 }
 
+/// What a settle's start reads: the stand-ins' switch, the runtime's reach time and the moves' records.
+struct SettleCx<'a> {
+    stand_ins: bool,
+    reach_s: f32,
+    life: Option<&'a LifeTable>,
+}
+
+/// Starts `base`'s settle `way` on the posed slot's own piece (module docs, "Settle"): an alternative the piece's class has
+/// and the body runs (its clip, else a stand-in while they are on), as far as `by` (m), else toward the piece's home; the
+/// slot frame faces `seat`. False: no settle (none of it runs here, the piece has no home, or is where it would bring it).
+fn start_settle(
+    u: &mut WalkerSlotUse,
+    leads: &mut LeadIns,
+    commands: &mut Commands,
+    entity: Entity,
+    anim: Option<&Animator>,
+    cx: &SettleCx,
+    (way, base, seat, by): (Settle, &Base, Quat, Option<f32>),
+) -> bool {
+    let Some(slot) = u.pose.as_ref().map(|p| p.slot) else { return false };
+    let mut usable = |name: &str| leads.piece_use(slot.placement, name).is_some_and(|id| cx.stand_ins || leads.has_clip(anim, &id));
+    let Some(name) = base.settle(way, &mut |_| FactValue::Missing, roll_of(entity, slot), &mut usable).map(str::to_owned) else { return false };
+    let Some(use_id) = leads.piece_use(slot.placement, &name) else { return false };
+    let Some(by) = by.or_else(|| leads.home_travel(slot.placement, &use_id, seat)).filter(|m| *m > leads.near_m()) else { return false };
+    let stand_in = !leads.has_clip(anim, &use_id);
+    if stand_in {
+        let m = cx.life.and_then(|l| l.moves.get(&use_id));
+        let t = stand_in_timeline(Reach::Track, cx.reach_s, m.and_then(|m| m.length_s), m.map_or(&[][..], |m| &m.marks));
+        info!("slot use: {entity}: a stand-in plays {} ({:.2} s, {by:.2} m)", use_id.as_str(), t.duration);
+        commands.entity(entity).insert(StandIn { use_id: use_id.clone(), label: name, timeline: std::sync::Arc::new(t) });
+    }
+    let Some(lead) = leads.run(commands, entity, slot.placement, use_id, seat, Some(by)) else {
+        if stand_in {
+            commands.entity(entity).remove::<StandIn>();
+        }
+        return false;
+    };
+    u.lead = Some(lead);
+    u.settling = Some(Settling { way, stand_in });
+    true
+}
+
+/// One tick of the settle under way: the body rides its piece (the seat frame carried by what the piece moved). True
+/// once over (or none runs): the seat frame is then re-read where the piece rested, and the settle-in's distance kept.
+#[allow(clippy::too_many_arguments)]
+fn ride(
+    u: &mut WalkerSlotUse,
+    leads: &mut LeadIns,
+    commands: &mut Commands,
+    entity: Entity,
+    refused: &[Entity],
+    shell: &Shell,
+    (mover, intent): (&mut Mover, &mut MoveIntent),
+    anim: Option<&mut Animator>,
+    hips_m: f32,
+) -> bool {
+    let (Some(s), Some(lead), Some(pose)) = (u.settling, u.lead.as_mut(), u.pose.as_mut()) else {
+        u.settling = None;
+        return true;
+    };
+    let over = leads.poll(commands, entity, lead, refused, shell.frames);
+    let went = leads.moved(lead);
+    if !over {
+        pin(mover, intent, pose.frame.translation + went, yaw_of(pose.frame.rotation));
+        pose.sit(anim, hips_m, mover.body_scale.y, 1.0);
+        return false;
+    }
+    let by = went.length();
+    match shell.index.0.get(pose.slot) {
+        Some(e) => pose.frame = e.world,
+        None => pose.frame.translation += went,
+    }
+    pin(mover, intent, pose.frame.translation, yaw_of(pose.frame.rotation));
+    pose.sit(anim, hips_m, mover.body_scale.y, 1.0);
+    if s.stand_in {
+        commands.entity(entity).remove::<StandIn>();
+    }
+    let what = if s.way == Settle::In { "settles in" } else { "unsettles" };
+    info!("slot use: {entity} {what}: {} moved its piece {by:.2} m; the seat is at {:.2}", lead.use_id().as_str(), pose.frame.translation);
+    u.settled_by = (s.way == Settle::In && by > leads.near_m()).then_some(by);
+    u.settling = None;
+    u.lead = None;
+    true
+}
+
+/// Stops the settle under way where it is (an urgent exit): the seat frame goes where the piece got to.
+fn cut_settle(u: &mut WalkerSlotUse, leads: &mut LeadIns, commands: &mut Commands, entity: Entity) {
+    u.settled_by = None;
+    let Some(s) = u.settling.take() else { return };
+    if let Some(lead) = u.lead.take() {
+        let moved = leads.moved(&lead);
+        leads.stop(commands, entity, &lead);
+        if let Some(p) = u.pose.as_mut() {
+            p.frame.translation += moved;
+        }
+    }
+    if s.stand_in {
+        commands.entity(entity).remove::<StandIn>();
+    }
+}
+
 /// A removed use (its end, a demotion, a body lost, a despawn) leaves nothing behind: its user awake, the body out of
 /// the pose, the lead under way stopped (the piece rests where it is), its claim released.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
@@ -1187,6 +1351,9 @@ pub(crate) fn release_on_remove(
         } else if u.pose.is_some() {
             stop(&mut a, slots.map_or_else(AiSlotSettings::default, |s| *s).pose_blend_s);
         }
+    }
+    if u.settling.take().is_some_and(|s| s.stand_in) {
+        commands.entity(removed.entity).try_remove::<StandIn>();
     }
     if let Some(lead) = u.lead.take() {
         if let (Some(mut stops), true) = (stops, active.is_some_and(|a| a.prop == lead.prop())) {

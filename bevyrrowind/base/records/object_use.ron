@@ -198,6 +198,32 @@
     on_interrupt: keep,
     clips: "use.push_in.chair",
   )),
+  // The chair scoot (`seat` base's `settle_in` / `settle_out`, interaction.ron): the sitter, seated, draws the chair it sits
+  // in up to the table and pushes it back out before it stands. `slide` is the most it goes: the way in stops at the chair's
+  // home, the way out goes back by what the way in moved. Hands on the seat's sides (Guess: no clip yet, a stand-in plays
+  // it; `length_s` is the stand-in's length, Guess).
+  define(kind: "sf.interact.use", id: "chair.scoot_in", value: (
+    hands: both,
+    grips: {
+      "left": (at: "seat", palm: (t: (0.2, -0.03, 0.05), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "seat", palm: (t: (-0.2, -0.03, 0.05), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+    },
+    prop_motion: slide(axis: "z", distance: 0.8),
+    on_interrupt: keep,
+    clips: "use.scoot_in.chair",
+    length_s: 1.2,
+  )),
+  define(kind: "sf.interact.use", id: "chair.scoot_out", value: (
+    hands: both,
+    grips: {
+      "left": (at: "seat", palm: (t: (0.2, -0.03, 0.05), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+      "right": (at: "seat", palm: (t: (-0.2, -0.03, 0.05), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8),
+    },
+    prop_motion: slide(axis: "-z", distance: 0.8),
+    on_interrupt: keep,
+    clips: "use.scoot_out.chair",
+    length_s: 1.2,
+  )),
   define(kind: "sf.interact.use", id: "stool.carry", value: (
     hands: both,
     grips: {

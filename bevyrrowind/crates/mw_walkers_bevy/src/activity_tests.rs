@@ -88,11 +88,11 @@ const CHAIR_B: SlotRef = SlotRef { placement: PlacementId(2), slot: 0 };
 const TABLE: Vec3 = Vec3::new(2.0, 0.4, 1.25);
 const TABLE_HALF: Vec3 = Vec3::new(0.5, 0.4, 0.35);
 pub(super) const CUP_AT: Vec3 = Vec3::new(1.55, 0.8 + CUP_HALF.y + 0.002, 1.05);
-/// The seated layout: a seated body sits where its chair is pulled out to (0.8 m before the chair's place, on -Z), and a
-/// seated arm reaches a little under a metre from there, so the table comes up to the chair (as the lab's does) and the cup
-/// stands 0.51 m in front of the seat point. The standing round keeps [`TABLE`] and [`CUP_AT`].
-const SEATED_TABLE: Vec3 = Vec3::new(2.0, 0.4, -0.1);
-const SEATED_CUP_AT: Vec3 = Vec3::new(1.9, 0.8 + CUP_HALF.y + 0.002, -0.3);
+/// The seated layout, as the lab's: the table's near edge 0.3 m ahead of the chair's place, so the chair pulled out 0.8 m
+/// leaves the cup out of a seated arm's reach (1.2 m ahead of the seat point) until the seat base draws the chair back up
+/// (then 0.4 m ahead). The standing round keeps [`TABLE`] and [`CUP_AT`].
+const SEATED_TABLE: Vec3 = Vec3::new(2.0, 0.4, 0.65);
+const SEATED_CUP_AT: Vec3 = Vec3::new(1.9, 0.8 + CUP_HALF.y + 0.002, 0.4);
 
 #[derive(Resource, Default)]
 struct Over(Vec<ActivityOver>);
@@ -444,8 +444,14 @@ fn it_sits_on_the_slot_it_picked_and_leaves_it_as_it_was() {
     let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
     let before = chair_at(&app, chair);
     let id = run_activity(&mut app, NPC, "t.sit");
-    assert!(until(&mut app, 30, |app| doing(app, npc).as_deref() == Some("wait")), "never sat: {:?}", doing(&app, npc));
-    assert!(chair_at(&app, chair).pos.delta_f32(before.pos).length() > 0.1, "the chair is pulled out");
+    let mut most_out = 0.0_f32;
+    let sat = until(&mut app, 30, |app| {
+        most_out = most_out.max(chair_at(app, chair).pos.delta_f32(before.pos).length());
+        doing(app, npc).as_deref() == Some("wait")
+    });
+    assert!(sat, "never sat: {:?}", doing(&app, npc));
+    // Pulled out, then drawn back up with its sitter in it (the seat base's settle).
+    assert!(most_out > 0.1, "the chair is pulled out");
     // Sitting has no goal of its own: its directive's end is the end.
     until(&mut app, 2, |_| false);
     cancel(&mut app, NPC, id);
@@ -780,7 +786,6 @@ fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
 
 /// [`a_round_cut_short_by_a_fight_runs_whole_after_it`] with the fight while it drinks: the cup falls to the floor.
 #[test]
-#[ignore = "LF-2 C2a: the harness walker walks through the table to the pulled-out chair's front entrance (0.6 m ahead of the seat, under the table) and knocks the cup to the floor before the take, so its home is stored on the floor; docs/ledger/interaction.md, LF-2 pass C2a"]
 fn a_round_cut_short_while_it_drinks_runs_whole_after_it() {
     round_cut_short(false);
 }
@@ -805,7 +810,8 @@ fn round_cut_short(seated: bool) {
     if seated {
         assert!(chair_off(&app) > 0.5, "the chair is out");
     } else {
-        assert!(cup_was.pos.delta_f32(pose_of(&app, cup).pos).y < -0.5, "the cup is on the floor");
+        // Dropped from the hand: on the table the chair was drawn up to, or on the floor.
+        assert!(app.world().get::<Holder>(npc).is_none_or(|h| h.carrier.held().is_none()) && cup_off(&app) > 0.1, "the cup is dropped");
     }
     assert_eq!((results(&app), on_stack(&app, NPC, id)), (vec![Ok(Outcome::Preempted)], true));
 
@@ -1100,15 +1106,132 @@ fn a_seated_take_is_a_stand_in_and_the_switch_turns_it_off() {
         println!("on {on}: asks {asks:?}, stand-ins {stood_in:?}, {:?}", results(&app));
         if on {
             assert_eq!(results(&app), [Ok(Outcome::Done)]);
-            assert_eq!(stood_in, ["take cup", "put back cup"]);
+            assert_eq!(stood_in, ["scoot_in", "take cup", "put back cup", "scoot_out"], "the chair drawn up and out again around the cup");
             assert!(held, "it took the cup");
         } else {
+            // No stand-ins: the chair stays where it was pulled out to, the cup out of reach and its take not playable.
             assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(why))] if why.contains("NoMove")), "{:?}", results(&app));
             assert!(!held && stood_in.is_empty(), "it never touched the cup");
         }
         app.update();
         assert_eq!(left(&app, npc, NPC), [""; 0]);
         assert!(!app.world().entity(npc).contains::<StandIn>() && !app.world().entity(npc).contains::<InPlace>());
+    }
+}
+
+/// The shipped seated round (`tavern.drink_and_sit`) whole: the chair pulled out, sat on, drawn back up to the table with its
+/// sitter in it (the seat base's settle; no clip, so a stand-in), which brings the cup within the seated arm's reach (out of
+/// it from where the chair was pulled out to); after the put-back the chair goes out again by as much, the body gets up and
+/// pushes it home. Printed: how far the chair went and where it was at the take.
+#[test]
+fn the_shipped_seated_round_settles_in_drinks_and_settles_out() {
+    let Some((mut app, chair, npc, cup)) = tavern_seated("") else { return };
+    let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
+    let chair_off = |app: &App| chair_at(app, chair).pos.delta_f32(chair_was.pos).length();
+    run_activity(&mut app, NPC, SHIPPED);
+    let (mut stood_in, mut most_out, mut at_take, mut asks) = (Vec::new(), 0.0_f32, None, Vec::new());
+    let over = until(&mut app, 150, |app| {
+        most_out = most_out.max(chair_off(app));
+        if let Some(s) = app.world().get::<StandIn>(npc).filter(|s| stood_in.last() != Some(&s.label)) {
+            stood_in.push(s.label.clone());
+            if s.label == "take drink" {
+                at_take = Some(chair_off(app));
+            }
+        }
+        if let Some(a) = doing(app, npc).filter(|a| asks.last() != Some(a)) {
+            asks.push(a);
+        }
+        !results(app).is_empty()
+    });
+    println!("asks {asks:?}; stand-ins {stood_in:?}; the chair went {most_out:.2} m out, {at_take:?} m at the take; {:?}", results(&app));
+    assert!(over, "never over, at {asks:?}");
+    assert_eq!(results(&app), [Ok(Outcome::Done)]);
+    assert_eq!(stood_in, ["scoot_in", "take drink", "put back drink", "scoot_out"]);
+    assert!(most_out > 0.7, "pulled out first: {most_out}");
+    assert!(at_take.is_some_and(|m| m < 0.05), "drawn up to its home before the take: {at_take:?}");
+    app.update();
+    assert!(chair_off(&app) < 0.02, "pushed home: {}", chair_off(&app));
+    let cup_off = pose_of(&app, cup).pos.delta_f32(cup_was.pos).length();
+    assert!(cup_off < 0.03, "the cup back where it stood: {cup_off}");
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
+}
+
+/// An interruption while the chair settles in or out (a reaction, a fight, a death, a despawn) leaves at once as from any
+/// seat: the settle stops where it is, nothing is left held, claimed or stood in for, and the chair rests where it got to.
+#[test]
+fn an_interruption_while_the_chair_settles_leaves_at_once() {
+    for end in [End::Reaction, End::Fight, End::Death, End::Despawn] {
+        for at in ["scoot_in", "scoot_out"] {
+            let Some((mut app, chair, npc, _)) = tavern_seated("") else { return };
+            if end == End::Death {
+                mortal(&mut app, npc);
+            }
+            run_activity(&mut app, NPC, SHIPPED);
+            let there = until(&mut app, 150, |app| app.world().get::<StandIn>(npc).is_some_and(|s| s.label == at));
+            assert!(there, "{end:?}: never at {at}");
+            until(&mut app, 1, |_| false);
+            match end {
+                End::Reaction => raise(&mut app, npc, AwarenessBand::Suspicious),
+                End::Fight => promote(&mut app, npc),
+                End::Death => slay(&mut app, npc),
+                _ => app.world_mut().entity_mut(npc).despawn(),
+            }
+            let mut clean = None;
+            let over = until(&mut app, 3, |app| {
+                let stood_in = app.world().get_entity(npc).is_ok_and(|e| e.contains::<StandIn>());
+                clean = Some(left(app, npc, NPC));
+                clean.as_ref().is_some_and(Vec::is_empty) && !stood_in
+            });
+            assert!(over, "{end:?} at {at}: still has {clean:?}");
+            let rests = chair_at(&app, chair).pos;
+            until(&mut app, 1, |_| false);
+            assert!(chair_at(&app, chair).pos.delta_f32(rests).length() < 1e-3, "{end:?} at {at}: the chair rests");
+        }
+    }
+}
+
+/// The settle is the base record's: under made-up use names the chair is drawn up by them; a seat base with no settle
+/// leaves the chair where it was pulled out to and the cup out of the seated arm's reach: the round fails, the cup untouched.
+#[test]
+fn a_seat_settles_by_whatever_its_base_record_names() {
+    const GRIPS: &str = r#"hands: both, grips: {
+        "left": (at: "seat", palm: (t: (0.2, 0.0, 0.0), r: (0.0, 0.0, 90.0)), pose: "hook_handle", curl: 0.8),
+        "right": (at: "seat", palm: (t: (-0.2, 0.0, 0.0), r: (0.0, 0.0, -90.0)), pose: "hook_handle", curl: 0.8)}"#;
+    let base = |settle: &str| {
+        format!(
+            r#"[define(kind: "sf.interact.clip_family", id: "seat", value: (
+                settle: (enter: false, hold: true, exit: true, leave: true),
+                base: (at: slot, hips_on_top: true, parts: (enter: [(clip: "{{slot}}")], loop: [(clip: "{{slot}}")], exit: [(clip: "{{slot}}")]){settle}),
+                measured: {{"Chair": "seat.chair"}},
+            )),
+            define(kind: "sf.interact.use", id: "chair.t_hunker", value: ({GRIPS}, prop_motion: slide(axis: "z", distance: 0.8), clips: "t.no_such_clip", length_s: 1.0)),
+            define(kind: "sf.interact.use", id: "chair.t_unhunker", value: ({GRIPS}, prop_motion: slide(axis: "-z", distance: 0.8), clips: "t.no_such_clip", length_s: 1.0)),
+            ]"#
+        )
+    };
+    for (settle, done) in [(r#", settle_in: [(use: "t_hunker")], settle_out: [(use: "t_unhunker")]"#, true), ("", false)] {
+        let Some((mut app, chair, npc, _)) = tavern_seated(&base(settle)) else { return };
+        let chair_was = chair_at(&app, chair);
+        run_activity(&mut app, NPC, SHIPPED);
+        let (mut stood_in, mut held) = (Vec::new(), false);
+        assert!(until(&mut app, 150, |app| {
+            held |= app.world().get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some());
+            if let Some(s) = app.world().get::<StandIn>(npc).filter(|s| stood_in.last() != Some(&s.label)) {
+                stood_in.push(s.label.clone());
+            }
+            !results(app).is_empty()
+        }), "done {done}: never over");
+        println!("done {done}: stand-ins {stood_in:?}, {:?}", results(&app));
+        if done {
+            assert_eq!(results(&app), [Ok(Outcome::Done)]);
+            assert_eq!(stood_in, ["t_hunker", "take drink", "put back drink", "t_unhunker"]);
+        } else {
+            assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(_))]), "{:?}", results(&app));
+            assert!(!held && stood_in.is_empty(), "out of reach: never touched the cup, {stood_in:?}");
+        }
+        until(&mut app, 10, |_| false);
+        assert!(chair_at(&app, chair).pos.delta_f32(chair_was.pos).length() < 0.02, "done {done}: the chair is home");
+        assert_eq!(left(&app, npc, NPC), [""; 0]);
     }
 }
 

@@ -1221,8 +1221,8 @@ pub(crate) fn drive_activities(
             });
         }
         w.jobs = jobs;
-        if host.body.stood_in && !w.jobs.iter().any(|r| r.work.stand_in) {
-            // The job that ran a stand-in or stayed in its base is over.
+        if host.body.stood_in && !w.jobs.iter().any(|r| r.work.stand_in) && !host.body.slot_use.is_some_and(WalkerSlotUse::settling) {
+            // The job that ran a stand-in or stayed in its base is over (the base's own settle keeps its stand-in).
             commands.entity(entity).remove::<(StandIn, InPlace)>();
         }
         let wanted = w.wanted();

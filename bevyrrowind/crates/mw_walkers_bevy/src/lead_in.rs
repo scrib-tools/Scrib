@@ -194,12 +194,19 @@ impl LeadIns<'_, '_> {
     /// piece is where it would bring it.
     pub fn start(&mut self, commands: &mut Commands, walker: Entity, animator: Option<&Animator>, placement: PlacementId, use_id: RecordId, seat: Quat) -> Option<Lead> {
         self.playable(animator, &use_id)?;
+        self.run(commands, walker, placement, use_id, seat, None)
+    }
+
+    /// [`Self::start`] without its clip check (a stand-in runs the use, or the caller checked the clip); `by`: how far it
+    /// slides the piece, m (else as far as the record and the piece's home say, [`travel`]).
+    pub fn run(&mut self, commands: &mut Commands, walker: Entity, placement: PlacementId, use_id: RecordId, seat: Quat, by: Option<f32>) -> Option<Lead> {
         let piece = self.furniture.as_deref()?.get(placement)?;
         let body = self.streaming.as_deref()?.body(&piece.worldspace, placement)?;
         let world = self.physics.as_deref()?.world(&piece.worldspace)?;
         let (Some(pose), Some((min, max))) = (world.pose(body), world.local_bounds(body)) else { return None };
         let used = self.data.as_deref()?.table().get(&use_id)?;
-        let (travel, step_with) = (travel(used, seat, &pose, self.homes.stored(placement).as_ref()), used.step_with);
+        let travel = by.or_else(|| travel(used, seat, &pose, self.homes.stored(placement).as_ref()));
+        let step_with = used.step_with;
         if travel.is_some_and(|m| m <= self.homes.near_m()) {
             return None;
         }
@@ -214,6 +221,41 @@ impl LeadIns<'_, '_> {
         }
         self.starts.write(StartUse { holder: walker, prop, use_id: use_id.clone(), prop_world: start, bounds: bounds_in(min, max, pose.rotation, seat), place: None, travel });
         Some(Lead { placement, use_id, on_leave: None, prop, stage: Stage::Asked, ran: false, from: pose.pos.to_f64().as_vec3(), step_with })
+    }
+
+    /// The use named `name` (after the class) of the listed piece `placement`, when it has one.
+    #[must_use]
+    pub fn piece_use(&self, placement: PlacementId, name: &str) -> Option<RecordId> {
+        let piece = self.furniture.as_deref()?.get(placement)?;
+        Some(self.data.as_deref()?.table().use_of(&piece.class, name)?.id.clone())
+    }
+
+    /// Whether a body drawn by `animator` has a clip of `use_id`'s family (no warning).
+    #[must_use]
+    pub fn has_clip(&self, animator: Option<&Animator>, use_id: &RecordId) -> bool {
+        let family = self.data.as_deref().and_then(|d| d.table().get(use_id)).map(|u| u.clips.0.as_str());
+        family.zip(animator).is_some_and(|(f, a)| use_clip(a, f).is_some())
+    }
+
+    /// How far `use_id` would slide the piece `placement` now (prop frame turned to `seat`) toward its home, m; `None`: it
+    /// has no known home or the use is no slide.
+    #[must_use]
+    pub fn home_travel(&self, placement: PlacementId, use_id: &RecordId, seat: Quat) -> Option<f32> {
+        let piece = self.furniture.as_deref()?.get(placement)?;
+        let used = self.data.as_deref()?.table().get(use_id)?;
+        travel(used, seat, &piece.placement.transform, Some(&self.homes.stored(placement)?))
+    }
+
+    /// Under this a piece counts as where it should be, m (`Homes::near_m`).
+    #[must_use]
+    pub fn near_m(&self) -> f32 {
+        self.homes.near_m()
+    }
+
+    /// How far `lead`'s piece has moved since its use started, on the ground.
+    #[must_use]
+    pub fn moved(&self, lead: &Lead) -> Vec3 {
+        self.body_at(lead.placement).map_or(Vec3::ZERO, |(at, ..)| (at - lead.from).with_y(0.0))
     }
 
     /// How far `lead`'s user has stepped along with the piece since the use started (`step_with` of its move).

@@ -378,6 +378,11 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`StartUse::travel`). Roles are near from home to home (`activity.rs` `fill`); `put_back` goes to the prop's home, or where it was taken
   when that is occupied, without a surface, out of reach by foot or out of an arm's reach (`not_home`). Furniture moved in a save from
   before homes were kept gets its authored pose as home when activated (`home::adopt`, from `sf_world_bevy` `AuthoredPoses`).
+- **A base settles** (the chair scoot, LF-2 C2b; `mw_walkers_bevy/src/slot_use.rs` "Settle"; not seen in the game). A base record's
+  `settle_in` / `settle_out` name uses of the slot's own object (`seat`: `scoot_in`, `scoot_out` → `chair.scoot_in`/`scoot_out` in
+  `object_use.ron`). After the enter the sitter rides its chair back toward the chair's home (at most the slide's distance), and the slot
+  reports the body in only then, so the seated reach is measured from the moved seat; before the exit the chair goes out by as much.
+  No clip exists: a stand-in plays it (`perform.stand_ins`); off, no settle. An urgent exit stops it where it is.
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
 
 ### The performer (who has an NPC's body)
@@ -419,7 +424,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`sf_interaction_bevy/src/lib.rs:188` `TUNABLES`) and `mw.interact.*` (measure, furniture) follow the
   console live.
 - Log lines: `interact: indexed N furniture placements in <worldspace> (x, y, z)`, `interact: N swing doors indexed ...`,
-  `activity: <npc> <id> starts with ...`, `...: <ask>`, `...: <ask> failed: <why>`, `...: its directive is over | pre-empted (<by>), during <ask>`, `... is over: <outcome>`, `... waits to start: <why>`, `... does not start: <why>`, `... is over: pre-empted (<what took the body>)`, `slot use: <npc> is over (<what took the body>)`, `seat: ...` per `SeatReport`, `interact: rest requested <placement>`.
+  `activity: <npc> <id> starts with ...`, `...: <ask>`, `...: <ask> failed: <why>`, `...: its directive is over | pre-empted (<by>), during <ask>`, `... is over: <outcome>`, `... waits to start: <why>`, `... does not start: <why>`, `... is over: pre-empted (<what took the body>)`, `slot use: <npc> is over (<what took the body>)`, `slot use: <npc> settles in | unsettles: <use> moved its piece <m> m; the seat is at <pos>`, `seat: ...` per `SeatReport`, `interact: rest requested <placement>`.
 
 ## Known limits
 

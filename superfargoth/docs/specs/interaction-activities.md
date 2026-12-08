@@ -217,6 +217,14 @@ the game. A chair or a prop has a home: where it belongs, whatever an interrupte
   `interact.seat.scoot_min_m`. A chair facing no table does not scoot.
 - **The undo goes back by what the scoot did** (the measured distance, not the data's). The pull-out's push-in: to the chair's home
   ("Home poses", built).
+- **As built (LF-2 C2b, 2026-12-08; not seen in the game).** The scoot is the base's: `settle_in` / `settle_out` on the base record
+  (`sf.interact.clip_family` `base`, alternatives naming a use of the slot's own object after its class; the seat's are `chair.scoot_in`
+  / `chair.scoot_out`), so a base that settles is a record and a class without such a use does not settle. The sitter rides the live seat
+  frame (pinned to the frame carried by the piece's move, the frame re-read when it rests); the slot reports the body in only after the
+  settle, so the reach is checked from the moved seat. Differs from the design above: no `rides` field (a base's settle always carries
+  its sitter), and the distance is not measured from the table edge (`table_gap_m`, `scoot_min_m` not built): the way in goes to the
+  chair's home, at most the slide's `distance` (`home::travel`), and is skipped under `Homes::near_m`; the way out goes back by what the
+  way in moved. With no clip a stand-in plays it (`perform.stand_ins`), else no settle.
 
 ## Check against the code (2026-12-07)
 

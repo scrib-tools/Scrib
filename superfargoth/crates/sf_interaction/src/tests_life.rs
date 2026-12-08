@@ -515,3 +515,27 @@ fn a_base_record_says_what_the_body_is_in() {
     assert_eq!(base.parts.pick(crate::life::Part::Loop, &mut missing, 0.99), Some("perch.wobble"), "unfiltered, by weight");
     assert_eq!(base.parts.pick_where(crate::life::Part::Exit, &mut missing, 0.0, &mut |_| true), None, "no exit part");
 }
+
+/// A base that settles, under made-up names: its ways in and out are uses of the slot's own object by name, picked among
+/// those the host can run; a way out with no way in is refused.
+#[test]
+fn a_base_settles_in_and_out_by_uses_of_its_object() {
+    let (table, issues, errors) = compile(
+        r#"[define(kind: "sf.interact.clip_family", id: "roost", value: (base: (at: slot, parts: (loop: [(clip: "{slot}")]),
+            settle_in: [(use: "hunker"), (use: "fluff", weight: 9.0)], settle_out: [(use: "unhunker")])))]"#,
+    );
+    assert!(issues.is_empty() && errors.is_empty(), "{issues:?} {errors:?}");
+    let base = &table.bases[&RecordId::new("roost")];
+    assert!(base.settles());
+    let mut missing = |_| FactValue::Missing;
+    let way_in = |roll, usable: &mut dyn FnMut(&str) -> bool| base.settle(crate::life::Settle::In, &mut |_| FactValue::Missing, roll, usable).map(str::to_owned);
+    assert_eq!(way_in(0.99, &mut |_| true).as_deref(), Some("fluff"), "by weight");
+    assert_eq!(way_in(0.99, &mut |u| u == "hunker").as_deref(), Some("hunker"), "only what the object has");
+    assert_eq!(way_in(0.5, &mut |_| false), None, "nothing to run: no settle");
+    assert_eq!(base.settle(crate::life::Settle::Out, &mut missing, 0.0, &mut |_| true), Some("unhunker"));
+    let (table, issues, _) = compile(
+        r#"[define(kind: "sf.interact.clip_family", id: "roost", value: (base: (at: slot, parts: (loop: [(clip: "{slot}")]),
+            settle_out: [(use: "unhunker")])))]"#,
+    );
+    assert!(!table.bases.contains_key(&RecordId::new("roost")) && issues.iter().any(|i| i.field == "base.settle_out"), "{issues:?}");
+}
