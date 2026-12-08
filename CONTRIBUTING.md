@@ -396,9 +396,17 @@ notes, only `docs/specs/`. Don't mix the two in one session.
   engineer with that report, never retries the builder. **Builders on Sonnet are a trial (2026-12-06):** if a
   Sonnet-built slice fails an owner check where an Opus one would likely not have, log it in
   `docs/ledger/build.md` and move that kind of work to `engineer`.
-- **Review before merge (owner 2026-12-06).** A branch or a multi-slice change gets one review by
-  `lean-routing:reviewer` before it merges into main (or, in the main tree, before its last commit): the brief or
-  spec, the diff (`git diff main...HEAD`), and the tests that prove it. The author fixes blockers, or writes in the
-  commit why one is not a bug. One review per branch, not per slice, and none for a few-line fix or a docs change.
+- **Look first, then one review, then one wide test run (owner 2026-12-08; replaces "Review before merge" of 2026-12-06 and
+  "all checks before the owner's scene" of 2026-11-23).** In the night before, 6 reviews took ~25 min and the fix rounds after them
+  ~3.5 h, and the owner saw within minutes what the checks had missed.
+  1. *Look.* Anything the owner can see (animation, NPC behaviour, rendering, UI) goes to them as soon as it runs in its
+     test scene, rough, with the slice's own tests green. No review, polish or wide test run before that look.
+     Exception: saves, and any data a bug could destroy, are tested and reviewed first.
+  2. *One review, one fix round* per session or branch, at the end, over everything in it, before it merges into main:
+     `lean-routing:reviewer` gets the brief or spec, the diff (`git diff main...HEAD`) and the tests that prove it. Fixed in
+     that round: what a player would notice, crashes, lost data, hardcoded content. The rest gets a line in `docs/bugs.md`.
+     No second review of the fixes, and none for a few-line fix or a docs change.
+  3. *Narrow tests while working:* only the crates you changed, at most 3 per command. Their dependents and the whole
+     workspace run once, on CI, after the push.
 - Windows: don't round-trip text files through PowerShell 5.1 `Get-Content`/`Set-Content` (it reads UTF-8
   as ANSI and writes BOMs). Use your editor or `sed`; `grep -rlE "Â|â€"` finds the damage.
