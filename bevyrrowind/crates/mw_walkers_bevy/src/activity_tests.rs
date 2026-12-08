@@ -768,44 +768,76 @@ pub(super) fn demote(app: &mut App, npc: Entity, animator: Entity) {
 }
 
 /// The directive is still on the stack after a fight: once the body is the walker's again the whole round runs, and the
-/// chair and the cup end where they belong, whatever the fight left.
+/// chair and the cup end where they belong, whatever the fight left: the cup on its home (stored when it was taken), on the
+/// table. Printed: how far the hand (and so the cup in it) was from that home the frame before it let go (the stand-in's
+/// reach: the arm, and the trunk the full-body IK bends past `interact.use.body_reach_share` of it), and how far the cup
+/// lies from where it was laid out at the end (the body's capsule may shove it on the table on its way into or out of the
+/// seat: not the put-back's).
 #[test]
-#[ignore = "LF-2 C1 left: the seated put-back by a stand-in lands the cup 0.5 m from its home on the table (0.48 m further from the seat), not on it"]
 fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
-    for seated in [true, false] {
-        let Some((mut app, chair, npc, cup)) = tavern_seated("") else { return };
-        let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
-        let chair_off = |app: &App| chair_at(app, chair).pos.delta_f32(chair_was.pos).length();
-        let cup_off = |app: &App| pose_of(app, cup).pos.delta_f32(cup_was.pos).length();
-        let animator = app.world().get::<Mover>(npc).unwrap().animator.unwrap();
-        let id = run_activity(&mut app, NPC, SHIPPED);
-        let there = until(&mut app, 90, |app| {
-            let in_seat = activity(app, npc).is_some_and(WalkerActivity::in_slot);
-            if seated { in_seat && chair_off(app) > 0.5 } else { doing(app, npc).as_deref() == Some("use drink drink") }
-        });
-        assert!(there, "seated {seated}: never there");
-        until(&mut app, 1, |_| false);
-        promote(&mut app, npc);
-        until(&mut app, 3, |_| false);
-        println!("seated {seated}: the fight left the chair {:.2} m, the cup {:.2} m off", chair_off(&app), cup_off(&app));
-        if seated {
-            assert!(chair_off(&app) > 0.5, "the chair is out");
-        } else {
-            assert!(cup_was.pos.delta_f32(pose_of(&app, cup).pos).y < -0.5, "the cup is on the floor");
-        }
-        assert_eq!((results(&app), on_stack(&app, NPC, id)), (vec![Ok(Outcome::Preempted)], true));
+    round_cut_short(true);
+}
 
-        demote(&mut app, npc, animator);
-        let over = until(&mut app, 120, |app| results(app).len() == 2);
-        assert!(over, "seated {seated}: the round never ended: {:?}", doing(&app, npc));
-        assert_eq!(results(&app)[1], Ok(Outcome::Done), "seated {seated}");
-        app.update();
-        println!("measurement: seated {seated}: chair {:.3} m, cup {:.3} m from home, by {:?}", chair_off(&app), cup_off(&app), cup_was.pos.delta_f32(pose_of(&app, cup).pos));
-        assert!(chair_off(&app) < 0.02, "seated {seated}: the chair is home");
-        let height = cup_was.pos.delta_f32(pose_of(&app, cup).pos).y;
-        assert!(height.abs() < 0.02 && cup_off(&app) < 0.3, "seated {seated}: the cup is on its table, {height} m");
-        assert_eq!(left(&app, npc, NPC), [""; 0]);
+/// [`a_round_cut_short_by_a_fight_runs_whole_after_it`] with the fight while it drinks: the cup falls to the floor.
+#[test]
+#[ignore = "LF-2 C2a: the harness walker walks through the table to the pulled-out chair's front entrance (0.6 m ahead of the seat, under the table) and knocks the cup to the floor before the take, so its home is stored on the floor; docs/ledger/interaction.md, LF-2 pass C2a"]
+fn a_round_cut_short_while_it_drinks_runs_whole_after_it() {
+    round_cut_short(false);
+}
+
+/// The round, cut short by a fight once seated (`seated`) or once drinking, then run whole.
+fn round_cut_short(seated: bool) {
+    let Some((mut app, chair, npc, cup)) = tavern_seated("") else { return };
+    let (chair_was, cup_was) = (chair_at(&app, chair), pose_of(&app, cup));
+    let chair_off = |app: &App| chair_at(app, chair).pos.delta_f32(chair_was.pos).length();
+    let cup_off = |app: &App| pose_of(app, cup).pos.delta_f32(cup_was.pos).length();
+    let animator = app.world().get::<Mover>(npc).unwrap().animator.unwrap();
+    let id = run_activity(&mut app, NPC, SHIPPED);
+    let there = until(&mut app, 90, |app| {
+        let in_seat = activity(app, npc).is_some_and(WalkerActivity::in_slot);
+        if seated { in_seat && chair_off(app) > 0.5 } else { doing(app, npc).as_deref() == Some("use drink drink") }
+    });
+    assert!(there, "seated {seated}: never there");
+    until(&mut app, 1, |_| false);
+    promote(&mut app, npc);
+    until(&mut app, 3, |_| false);
+    println!("seated {seated}: the fight left the chair {:.2} m, the cup {:.2} m off", chair_off(&app), cup_off(&app));
+    if seated {
+        assert!(chair_off(&app) > 0.5, "the chair is out");
+    } else {
+        assert!(cup_was.pos.delta_f32(pose_of(&app, cup).pos).y < -0.5, "the cup is on the floor");
     }
+    assert_eq!((results(&app), on_stack(&app, NPC, id)), (vec![Ok(Outcome::Preempted)], true));
+
+    demote(&mut app, npc, animator);
+    // The put-back: the cup in the hand the frame before it lets go, and where it rests until the body gets up.
+    let (mut in_hand, mut put) = (None, None);
+    let over = until(&mut app, 120, |app| {
+        let held = app.world().get::<ActiveUse>(npc).is_some_and(|a| a.use_id.as_str().ends_with("put_down"));
+        if held {
+            in_hand = Some(pose_of(app, cup));
+        } else if in_hand.is_some() && doing(app, npc).is_some_and(|d| !d.starts_with("leave")) {
+            // Where it rests once let go, before the body gets up.
+            put = Some(pose_of(app, cup));
+        }
+        results(app).len() == 2
+    });
+    assert!(over, "seated {seated}: the round never ended: {:?}", doing(&app, npc));
+    assert_eq!(results(&app)[1], Ok(Outcome::Done), "seated {seated}");
+    app.update();
+    let (in_hand, put) = (in_hand.expect("put back by hand"), put.expect("let go"));
+    let belongs = homes::stored(app.world().resource::<WorldOverlay>(), PlacementId(0x77)).expect("stored when it was taken");
+    let (gap, on_home) = (in_hand.pos.delta_f32(belongs.pos).length(), put.pos.delta_f32(belongs.pos).length());
+    println!(
+        "measurement: seated {seated}: the hand let go {gap:.3} m from the cup's home; the cup {on_home:.3} m from it; at the end chair {:.3} m, cup {:.3} m from where they were laid out",
+        chair_off(&app),
+        cup_off(&app)
+    );
+    assert!(chair_off(&app) < 0.02, "seated {seated}: the chair is home");
+    assert!(on_home < 0.02, "seated {seated}: the cup is put on its home, {on_home} m off");
+    let height = cup_was.pos.delta_f32(pose_of(&app, cup).pos).y;
+    assert!(height.abs() < 0.02, "seated {seated}: the cup is on its table, {height} m");
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
 }
 
 /// Another thing stands where the cup belongs: it goes back where it was taken, and its home stays what it was.
