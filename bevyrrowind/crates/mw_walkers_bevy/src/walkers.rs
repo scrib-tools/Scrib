@@ -1299,12 +1299,13 @@ pub fn add_join_tunables(app: &mut App) {
 
 /// Binds the turn clips' tunables (`anim.turn.*`) to the controller's settings.
 pub fn add_turn_tunables(app: &mut App) {
-    use sf_controller::{TURN_CLIPS_ON, TURN_JOIN_S, TURN_MAX_STRETCH, TURN_MIN_DEG, TURN_SETTLE_HALFLIFE_S, TURN_SLACK_DEG};
+    use sf_controller::{TURN_CLIPS_ON, TURN_JOIN_S, TURN_MAX_STRETCH, TURN_MIN_DEG, TURN_SETTLE_HALFLIFE_S, TURN_SLACK_DEG, TURN_STEP_DEG};
     app.init_resource::<ControllerSettings>();
     let _ = app.add_tunable(&TURN_CLIPS_ON).bind_resource(|s: &mut ControllerSettings, v| s.turns.on = v);
     let _ = app.add_tunable(&TURN_MIN_DEG).bind_resource(|s: &mut ControllerSettings, v: f32| s.turns.min_angle = v.to_radians());
     let _ = app.add_tunable(&TURN_MAX_STRETCH).bind_resource(|s: &mut ControllerSettings, v| s.turns.max_stretch = v);
     let _ = app.add_tunable(&TURN_SLACK_DEG).bind_resource(|s: &mut ControllerSettings, v: f32| s.turns.slack = v.to_radians());
+    let _ = app.add_tunable(&TURN_STEP_DEG).bind_resource(|s: &mut ControllerSettings, v: f32| s.turns.step_angle = v.to_radians());
     let _ = app.add_tunable(&TURN_SETTLE_HALFLIFE_S).bind_resource(|s: &mut ControllerSettings, v| s.turns.settle_halflife = v);
     let _ = app.add_tunable(&TURN_JOIN_S).bind_resource(|s: &mut ControllerSettings, v| s.turns.join = v);
 }

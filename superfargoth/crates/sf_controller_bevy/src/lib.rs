@@ -65,7 +65,7 @@ use sf_anim_bevy::{AnimSystems, Animator};
 use sf_anim_graph::{CompiledGraph, GroundSample, NodeKind, ParamId, SlotId};
 use sf_controller::{
     AvoidAgent, Avoidance, CharacterFrame, Gait, GroundHit, KinematicMover, MoveInput, ProbeQuery,
-    RootDelta, TurnClip, TurnInput,
+    RootDelta, TurnClip, TurnInput, TurnSteps,
 };
 pub use sf_controller::{
     AvoidParams, AvoidRole, BodyTurn, BodyTurnParams, GroundProbe, Locomotion, LocomotionIntent, MoverMode, MoverParams,
@@ -188,6 +188,8 @@ pub struct Mover {
     drawn_moved: RootDelta,
     /// The drawn body's lag behind the yaw while a turn clip plays (in `drawn`, never in the tick state).
     turn: BodyTurn,
+    /// Whether a turn without a clip steps round.
+    steps: TurnSteps,
     /// The graph parameter's value for the turn clip asked for, 0 none.
     turn_value: f32,
     /// [`Mover::carry`] moved it since the last tick.
@@ -231,6 +233,7 @@ impl Mover {
             drawn: None,
             drawn_moved: RootDelta::ZERO,
             turn: BodyTurn::default(),
+            steps: TurnSteps::default(),
             turn_value: 0.0,
             carried: false,
             fed_dormant: None,
@@ -252,6 +255,7 @@ impl Mover {
         self.drawn = None;
         self.drawn_moved = RootDelta::ZERO;
         self.turn = BodyTurn::default();
+        self.steps = TurnSteps::default();
         self.turn_value = 0.0;
     }
 
@@ -1129,6 +1133,10 @@ fn feed_animators<G: GroundProbe + Resource>(
         if m.turn.clip().is_some() {
             v.turn = 0.0;
         }
+        // Nor for what is left of one as the body stops or sets off (the rate still bends the spine).
+        let (yaw, goal) = (Mover::yaw_of(m.drawn().rotation), m.loco.motion.facing_goal);
+        let stands = !v.moving && m.applied.desired_velocity.length_squared() < 1e-6;
+        let steps = m.steps.step(yaw, goal, stands, &settings.turns);
         m.gait = v.gait();
         // Mover space -> the body's unscaled skeleton space.
         let inv = m.body_scale.recip();
@@ -1162,7 +1170,7 @@ fn feed_animators<G: GroundProbe + Resource>(
             params.set_bool(id, v.running);
         }
         if let Some(id) = ids.turn {
-            params.set_float(id, v.turn);
+            params.set_float(id, if v.moving || steps { v.turn } else { 0.0 });
         }
         if let Some(id) = ids.turn_clip {
             params.set_float(id, m.turn_value);

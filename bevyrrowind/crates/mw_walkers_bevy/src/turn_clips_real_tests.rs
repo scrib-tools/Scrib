@@ -463,9 +463,12 @@ fn the_turn_tunables_reach_the_controller() {
     let (on, min) = (t.0.id_of(&sf_controller::TURN_CLIPS_ON).expect("registered").untyped(), t.0.id_of(&sf_controller::TURN_MIN_DEG).expect("registered").untyped());
     t.0.set(on, Value::Bool(false)).expect("a bool");
     t.0.set(min, Value::Float(90.0)).expect("in range");
+    let step = t.0.id_of(&sf_controller::TURN_STEP_DEG).expect("registered").untyped();
+    t.0.set(step, Value::Float(45.0)).expect("in range");
     app.update();
     let turns = app.world().resource::<ControllerSettings>().turns;
     assert!(!turns.on && (turns.min_angle - 90f32.to_radians()).abs() < 1e-5, "{turns:?}");
+    assert!((turns.step_angle - 45f32.to_radians()).abs() < 1e-5, "{turns:?}");
 }
 
 /// The largest move of a planted foot: its ankle and its toe, meters, and its swivel about the up axis, radians.

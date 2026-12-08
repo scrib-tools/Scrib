@@ -12,7 +12,7 @@ use bevy_math::{Affine3A, Vec3};
 use mw_graphs::build::{LOCOMOTION, ik, params, slots};
 use sf_ai::{DirectiveKind, DirectiveSource};
 use sf_ai_bevy::slots::SLOTS_POSE_BLEND_S;
-use sf_anim::{LocalPose, ModelPose, local_to_model};
+use sf_anim::{LocalPose, ModelPose, Skeleton, local_to_model};
 use sf_anim_bevy::{AnimAsset, Animator};
 use sf_anim_graph::MontageClip;
 use sf_controller_bevy::{ControllerSettings, LocomotionIntent, Mover};
@@ -60,7 +60,7 @@ struct Frame {
     local: [LocalPose; 3],
     switched: Option<f32>,
     plays: String,
-    /// What the ops were fed: hand and trunk IK weights, hand targets, foot locks let go.
+    /// Facing and its goal (degrees), the turn fed and the speed; what the ops were fed: hand and trunk IK weights, hand targets, foot locks let go.
     ops: String,
 }
 
@@ -97,7 +97,11 @@ impl Trace {
         let target = |n: &str| g.ik_target(n).and_then(|k| a.drive.ik_targets.get(k).copied().flatten()).map_or_else(|| "-".to_owned(), |t| format!("{:.2}", t.position));
         let f = &a.output.feet;
         let ops = format!(
-            "hands L {:.2} R {:.2}, trunk L {:.2} R {:.2}, targets L {} R {}, feet w {:.2} unplanted {} drift {:.2}",
+            "yaw {:.1} goal {:.1} turn {:.2} speed {:.2}, hands L {:.2} R {:.2}, trunk L {:.2} R {:.2}, targets L {} R {}, feet w {:.2} unplanted {} drift {:.2}",
+            Mover::yaw_of(m.drawn().rotation).to_degrees(),
+            m.loco.motion.facing_goal.to_degrees(),
+            param(params::TURN),
+            m.measured.length(),
             param(params::HAND_IK_L),
             param(params::HAND_IK_R),
             param(params::HAND_BODY_L),
@@ -189,6 +193,27 @@ impl Trace {
             println!("measurement: {at:+3} blended {} | drawn {} {:.2}", cell(1), cell(2), self.0[g].at[2][LEFT_KNEE] - self.0[g].at[2][LEFT_FOOT]);
         }
     }
+
+    /// Each leg per frame around frame `f`, at each stage: how far it is stretched (1: straight), which way its knee points
+    /// (degrees about the leg's line, 0 the body's front, 180 a knee bent backwards) and the ankle in the body's space, cm.
+    fn legs(&self, skeleton: &Skeleton, f: usize) {
+        for side in ["L", "R"] {
+            let joints = ["Thigh", "Calf", "Foot"].map(|n| skeleton.find(&format!("Bip01 {side} {n}")).expect("a leg"));
+            for (g, frame) in self.0.iter().enumerate().take(f + 24).skip(f.saturating_sub(12)) {
+                let stages = frame.local.each_ref().map(|pose| {
+                    let mut m = ModelPose::new(pose.len());
+                    local_to_model(skeleton, pose, &mut m, &Affine3A::IDENTITY);
+                    let [hip, knee, ankle] = joints.map(|j| m.translation(j));
+                    let line = (ankle - hip).normalize();
+                    let front = line.cross(Vec3::X).normalize() * -line.y.signum();
+                    let stretch = hip.distance(ankle) / (hip.distance(knee) + knee.distance(ankle));
+                    let off = knee - hip;
+                    format!("{stretch:.3} {:4.0} deg {:.0}", off.dot(line.cross(front)).atan2(off.dot(front)).to_degrees(), ankle * 100.0)
+                });
+                println!("measurement: {side} {:.2} s {}: {}; {}", g as f32 * DT, frame.plays, stages.join(" | "), frame.ops);
+            }
+        }
+    }
 }
 
 fn turn(asset: &Arc<AnimAsset>, deg: f32) -> Trace {
@@ -246,7 +271,7 @@ fn round(asset: Arc<AnimAsset>, records: &str) -> (Trace, Vec<(usize, String)>) 
 fn measure_round_joins() {
     let Some(asset) = turning_body(SKELETON) else { return };
     // `JOINS_RECORDS=<file text>`: records over the base mod's, e.g. another `settle`.
-    let (t, asks) = round(asset, &std::env::var("JOINS_RECORDS").unwrap_or_default());
+    let (t, asks) = round(Arc::clone(&asset), &std::env::var("JOINS_RECORDS").unwrap_or_default());
     for (f, a) in asks {
         println!("measurement: {:6.2} s asks {a}", f as f32 * DT);
     }
@@ -255,7 +280,9 @@ fn measure_round_joins() {
     // `JOINS_AT=<s>`: the frames around that time.
     if let Some(at) = std::env::var("JOINS_AT").ok().and_then(|v| v.parse::<f32>().ok()) {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        t.table((at / DT) as usize, &(0..JOINTS.len()).collect::<Vec<_>>());
+        let f = (at / DT) as usize;
+        t.table(f, &(0..JOINTS.len()).collect::<Vec<_>>());
+        t.legs(&asset.skeleton, f);
     }
 }
 

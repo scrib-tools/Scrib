@@ -65,6 +65,8 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   60 degrees or more; else, and on a body without the clip, the `TurnLeft` / `TurnRight` loops as before. The player never sets the param.
   One turn is one order (`BodyTurn`'s `Order`, from the frame its goal is given): its own clip once, or none if the body is already
   `anim.turn.slack_deg` into it or the clip was given up; never a smaller clip for the rest (BG-254).
+  A turn without a clip steps (the turn loop) only when the body stands and the whole turn is `anim.turn.step_deg` (20) or more
+  (`sf_controller` `TurnSteps`, BG-263); a body that stops or sets off turns over its feet. For every `Mover`; the player has none.
   Tunables `anim.turn.*`. In-between angles stretch or shrink the clip nearest by ratio (`anim.turn.max_stretch`).
   Planted feet stay put, also through the switches with the idle: the controller feeds `clip_yaw` and `hold_feet` to `FootPlacement`
   (guards `hold`, `hold_angle`), which holds a lock's place and heading until the next step, a gait, a montage without
@@ -84,6 +86,8 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   Seats without a clip and urgent exits are always on time. The movement machine a full-body montage hid catches up unseen (`unseen`).
   Tunables `anim.join.*` (`AnimJoins`, bound by `walkers::add_join_tunables`). Other transitions (hits, deaths, landings, stances) still
   carry their own `Inertialize(t)`. Measure: `joins_measure_tests` (ignored).
+  A switch that cuts a blend short (`inertial.rs` `Channel::carry`) lets the old blend's speed come to rest in the time that one had
+  left, for every body with a graph (the player too); only the rest of the motion takes the new time.
 - **Sync groups across states** (`instance.rs:1489-1503`, `join` `:1611`): a member entering alone (an inertialized
   switch stops the old state at once) joins the last update's leader by markers or phase (UE sync groups keep their
   position across updates); with no member for an update the group forgets.

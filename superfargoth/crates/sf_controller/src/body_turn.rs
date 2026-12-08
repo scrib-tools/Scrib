@@ -66,8 +66,19 @@ pub const TURN_JOIN_S: Def<f32> = def!(float "anim.turn.join_s" = 0.25)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
-/// The turn clips' live tunables (`anim.turn.*`).
-pub const BODY_TURN_TUNABLES: &[&dyn AnyDef] = &[&TURN_CLIPS_ON, &TURN_MIN_DEG, &TURN_MAX_STRETCH, &TURN_SLACK_DEG, &TURN_SETTLE_HALFLIFE_S, &TURN_JOIN_S];
+/// `anim.turn.step_deg`: [`BodyTurnParams::step_angle`].
+pub const TURN_STEP_DEG: Def<f32> = def!(float "anim.turn.step_deg" = 20.0)
+    .range(0.0, 90.0)
+    .unit(Unit::Degrees)
+    .help("Smallest turn in place without a clip that the feet step round for (the turn loop); a smaller one turns the standing body over its feet")
+    .source(Source::Reference("FootGuards::unplant_angle of the humanoid graph: a planted foot stays down under this much turn"))
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The turns' live tunables (`anim.turn.*`).
+pub const BODY_TURN_TUNABLES: &[&dyn AnyDef] =
+    &[&TURN_CLIPS_ON, &TURN_MIN_DEG, &TURN_MAX_STRETCH, &TURN_SLACK_DEG, &TURN_SETTLE_HALFLIFE_S, &TURN_JOIN_S, &TURN_STEP_DEG];
 
 /// Under this an offset is none, radians (0.06 degrees: under a millimeter at the feet).
 const OFFSET_EPS: f32 = 1e-3;
@@ -81,6 +92,8 @@ pub struct BodyTurnParams {
     pub slack: f32,
     pub settle_halflife: f32,
     pub join: f32,
+    /// [`TurnSteps`].
+    pub step_angle: f32,
 }
 
 impl Default for BodyTurnParams {
@@ -92,6 +105,7 @@ impl Default for BodyTurnParams {
             slack: TURN_SLACK_DEG.default_value().to_radians(),
             settle_halflife: TURN_SETTLE_HALFLIFE_S.default_value(),
             join: TURN_JOIN_S.default_value(),
+            step_angle: TURN_STEP_DEG.default_value().to_radians(),
         }
     }
 }
@@ -288,6 +302,35 @@ impl BodyTurn {
             // It turns without one to the end, never into a clip halfway.
             order.refused = true;
         }
+    }
+}
+
+/// Whether a turn no clip plays is one the feet step round for: the whole turn, from where the body last stood still, not
+/// how fast it goes now. Unreal's Lyra counts the same angle (its root yaw offset) before it turns in place. A body that
+/// comes to a stop a few degrees off its goal, or sets off, turns without a step of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TurnSteps {
+    /// The yaw it stood at before it began to turn; `None`: it walks.
+    from: Option<f32>,
+    steps: bool,
+}
+
+impl TurnSteps {
+    /// One frame of a body drawn at `yaw` that turns to `goal`; `stands`: it neither goes anywhere nor means to. Whether its
+    /// feet step.
+    pub fn step(&mut self, yaw: f32, goal: f32, stands: bool, p: &BodyTurnParams) -> bool {
+        if !stands {
+            *self = Self::default();
+            return false;
+        }
+        let from = *self.from.get_or_insert(yaw);
+        if wrap_angle(goal - yaw).abs() < OFFSET_EPS {
+            // There: the next turn begins here.
+            *self = Self { from: Some(yaw), steps: false };
+        } else {
+            self.steps |= wrap_angle(goal - from).abs() >= p.step_angle;
+        }
+        self.steps
     }
 }
 
@@ -527,5 +570,24 @@ mod tests {
             assert_eq!(clips, [2], "given up at frame {at}");
             assert!(!r.turn.turning() && wrap_angle(r.drawn() - r.goal).abs() < 2e-3);
         }
+    }
+
+    #[test]
+    fn the_feet_step_for_a_whole_turn_not_for_its_rest() {
+        let p = BodyTurnParams { step_angle: 20f32.to_radians(), ..BodyTurnParams::default() };
+        let deg = f32::to_radians;
+        // It stops 12 degrees off its goal, after a long bend in its walk.
+        let mut t = TurnSteps::default();
+        assert!((0..100u8).all(|y| !t.step(deg(f32::from(y)), deg(112.0), false, &p)), "a walk turns by itself");
+        assert!((100..112u8).all(|y| !t.step(deg(f32::from(y)), deg(112.0), true, &p)));
+        // A turn of 30 steps until it is over, its last degrees too.
+        assert!(!t.step(deg(112.0), deg(112.0), true, &p));
+        assert!((112..142u8).all(|y| t.step(deg(f32::from(y)), deg(142.0), true, &p)));
+        assert!(!t.step(deg(142.0), deg(142.0), true, &p));
+        // Somebody faced who walks round it: the body never lags far behind, and turns all the same.
+        let steps: Vec<bool> = (0..60u8).map(|y| t.step(deg(142.0 + f32::from(y)), deg(145.0 + f32::from(y)), true, &p)).collect();
+        assert!(!steps[0] && steps[18..].iter().all(|s| *s), "{steps:?}");
+        // It sets off: the walk has the feet.
+        assert!(!t.step(deg(202.0), deg(250.0), false, &p));
     }
 }

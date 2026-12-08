@@ -246,7 +246,15 @@ change the sketch above:
   offset direction (blend shortened to `-5·x0/v0`, initial acceleration
   never toward zero). The switch frame outputs the previous output
   extrapolated by its velocity, so there is no one-frame stall, and an
-  interruption restarts from the last two outputs. Dead blending (Holden
+  interruption restarts from the last two outputs. What it cuts short is known
+  beyond them: the old offset is taken at its value and speed now, only the
+  clips' part is extrapolated, and the old offset's speed comes to rest in the
+  time the old blend had left (a second quintic per channel); the rest of the
+  motion takes the new time. One quintic for both carried a 0.15 s blend's speed
+  on for 0.35 s and swung a foot 30 cm past both poses (BG-263). Holden's spring
+  inertializer adds the old offset and its velocity to the new ones, which
+  decay on at the same rate (`inertialize_transition`,
+  theorangeduck.com/page/spring-roll-call, read 2026-12-08). Dead blending (Holden
   2023, in UE 5.3+) is the alternative if large offsets look floaty.
 - **Joins** (`sf_anim_graph::join`, BG-257): how a switch blends is data by its
   kind. A graph's `joins` table names the kinds (`time`, `settle`) and a

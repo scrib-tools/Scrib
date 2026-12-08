@@ -764,6 +764,8 @@ impl GraphInstance {
         self.prev_dt = dt;
         self.history = 2;
         self.handback = Some(duration);
+        // The poses are the physics', not a running blend's: nothing of one goes on.
+        self.inertial.cancel();
     }
 
     /// The blend time of the switch the last update made, seconds; `None`: it made none.

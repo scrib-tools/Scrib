@@ -342,6 +342,10 @@ root, not on the body child: a ragdoll hand-back restores the child's transform,
 *One turn, one clip.* A turn counts from the frame its goal is given, also while no clip may play. If the body is at most `anim.turn.slack_deg`
 into it when one may, the whole turn's clip plays; further on, or after its clip was given up, it turns without one to the end. What is
 left of a half turn is never a 90 (BG-254). A goal that moves by more than the slack is a new turn.
+*A turn without a clip* (`TurnSteps`): the graph is fed a turn rate, which starts its turn loop, only while the body stands (it does not
+move and is not told to) and the whole turn, from where it last stood still to its goal, is `anim.turn.step_deg` or more: the 20 degrees a planted
+foot of the humanoid graph stays down for (`unplant_angle`). Lyra counts an angle too, its Root Yaw Offset [1], not a rate. On the rate
+alone every stop a few degrees off its goal and every start of a walk played 0.1-0.2 s of the loop (BG-263). `drive.turn_rate` is as before.
 *A mover that goes mid-turn* (a fight takes the body): an observer on its removal (`end_turn`) puts the graph's parameter back to 0, which
 nobody else writes, and lets the feet go; the action body is drawn on from the same yaw (`ActionBody::drawn_at`) and settles by its `RenderCorrection`.
 *At objects no turn clip plays* (`Mover::turns_at_once`, set by the walkers' `npc_hold::turn_at_once` during an activity, an errand, a slot use

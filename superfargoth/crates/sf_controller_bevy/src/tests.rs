@@ -595,6 +595,47 @@ fn measure_feed_animators_crowd() {
     println!("feed_animators: median {:.1} us, p90 {:.1} us per frame", runs[100], runs[180]);
 }
 
+/// BG-263: a walker that stops a few degrees off the facing it is to have is fed no turn (a turn loop of 0.1 s, cut by what
+/// it does next), nor is one that sets off; one that stands and turns is. `step_angle` decides.
+#[test]
+fn a_walker_that_stops_or_sets_off_is_fed_no_turn_in_place() {
+    use sf_anim_bevy::{AnimLod, AnimTier, Animator};
+    use sf_controller::LocomotionIntent;
+    // The largest turn fed while it did not move: as it stopped 15 degrees off, in a turn of 60, as it set off at 90 degrees.
+    let fed = |step_deg: f32| {
+        let mut app = app();
+        app.add_plugins(sf_anim_bevy::SfAnimPlugin);
+        {
+            let mut s = app.world_mut().resource_mut::<ControllerSettings>();
+            s.params = game_names();
+            s.turns.step_angle = step_deg.to_radians();
+        }
+        let e = walker(&mut app, 0.0, Vec3::Z * 1.4);
+        let anim = app.world_mut().spawn((Animator::new(walk_asset_with(&humanoid_params())), AnimLod::forced(AnimTier::A0))).id();
+        app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
+        let mut run = |velocity: Vec3, facing: Option<f32>| {
+            app.world_mut().get_mut::<MoveIntent>(e).unwrap().0 =
+                LocomotionIntent { desired_velocity: velocity, desired_facing: facing.map(f32::to_radians), ..LocomotionIntent::IDLE };
+            (0..120).fold(0.0f32, |top, _| {
+                app.update();
+                let a = app.world().get::<Animator>(anim).unwrap();
+                let get = |name: &str| a.instance.params.get(a.param(name).unwrap())[0];
+                if get("moving") > 0.5 { top } else { top.max(get("turn").abs()) }
+            })
+        };
+        run(Vec3::Z * 1.4, None);
+        let stop = run(Vec3::ZERO, Some(15.0));
+        let turn = run(Vec3::ZERO, Some(75.0));
+        let start = run(Vec3::NEG_X * 1.4, None);
+        [stop, turn, start]
+    };
+    let [stop, turn, start] = fed(20.0);
+    assert!(stop < 1e-6 && start < 1e-6, "{stop} {start}");
+    assert!(turn > 0.5, "{turn}");
+    let [stop, ..] = fed(0.0);
+    assert!(stop > 0.1, "every turn steps: {stop}");
+}
+
 /// The fed values land on the graph's parameters by name, and a graph without one of the names
 /// (a creature graph has no `speed`) takes the others.
 #[test]
