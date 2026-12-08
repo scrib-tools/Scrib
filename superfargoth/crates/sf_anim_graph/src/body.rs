@@ -22,18 +22,18 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use crate::compiled::Op;
 use crate::procedural::{ProceduralCx, ROOT, Spring, countered, gate_value, horizontal, legs_physics, reach, shift_probes, solve_leg, translate_joint};
 
-/// `anim.body.hips`: [`BodyTuning::hips`]. Off by default: walking uphill the body bobs a few mm more per step with
-/// it (measured, locomotion.md "Hips, lean and spring").
-pub const BODY_HIPS: Def<bool> = def!(bool "anim.body.hips" = false)
+/// `anim.body.hips`: [`BodyTuning::hips`]. On since the owner's check of 2026-12-08; walking uphill the body bobs a few mm
+/// more per step with it (measured, locomotion.md "Hips, lean and spring").
+pub const BODY_HIPS: Def<bool> = def!(bool "anim.body.hips" = true)
     .help("On uneven ground the hips go where the legs keep their animated length (off: down to the lowest foot)")
     .source(Source::Reference("Overgrowth 245fe48 DoHipIK; locomotion.md \"Hips, lean and spring\""))
     .scope(Scope::Dev)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
-/// `anim.body.lean`: [`BodyTuning::lean`]. Off by default: at a sprint start the hips jolt a little more with it, and a few
-/// knees bend faster (measured, locomotion.md "Hips, lean and spring").
-pub const BODY_LEAN: Def<bool> = def!(bool "anim.body.lean" = false)
+/// `anim.body.lean`: [`BodyTuning::lean`]. On since the owner's check of 2026-12-08; at a sprint start the hips jolt a little
+/// more with it, and a few knees bend faster (measured, locomotion.md "Hips, lean and spring").
+pub const BODY_LEAN: Def<bool> = def!(bool "anim.body.lean" = true)
     .help("The body leans into its starts, stops and turns, over the feet")
     .source(Source::Reference("Overgrowth 245fe48 HandleAccelTilt; locomotion.md \"Hips, lean and spring\""))
     .scope(Scope::Dev)

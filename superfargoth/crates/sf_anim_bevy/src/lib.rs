@@ -209,7 +209,7 @@ pub struct AnimDrive {
     /// The hips' raise over the clip's, feet kept ([`UpdateInputs::body_lift`]).
     pub body_lift: f32,
     /// How much (0-1) of the graph's `BodySway` shows on this character, 1 by default: 0 where it would come into a camera
-    /// that sits in the body (first person). Kept until the host changes it.
+    /// that sits in the body (first person), and off the feet (`sf_controller_bevy`'s movers). Kept until the host changes it.
     pub sway: f32,
     /// Per probe (each leg, then each leg toe): ground under it, probed at last output's `probe_origins`.
     pub ground: Vec<Option<GroundSample>>,

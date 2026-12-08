@@ -264,11 +264,11 @@ yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on 
 - **PASS (owner 2026-12-08, fa46c915, window of 15:46):** "yeah good. there's still like a microstutter at the very end of the clip - when starting the idle, but it's slim and it will do for now"; last steps "yep good"; feet stay put "yeah". A window at 15:03 had no working animations (stale graph format) and does not count.
 
 ### ANIM-23: the hips on slopes and stairs, the lean into starts, stops and turns (`owner_launch.sh scene level-body-lab`)
-- Kind: test scene `level-body-lab` (dev build, after a `bevyrrowind bake`), noon, you in third person. Kit key (`levels/body-lab.kit.ron`): `Alt+5` hips follow the feet, `Alt+6` lean into starts, stops and turns, each on / off (both start off); the toast names the arm. Panel (Ctrl+Backspace): `Lean strength`, 0-2.
-- Built: going uphill or upstairs the hips no longer sink to the lower foot but stay up as far as the standing legs allow. Off by default: at a walk uphill the body bobs a few mm more per step.
-  The lean: the body tips 2-4 degrees toward where it speeds up, back as it brakes and inward in a bend, the head level and the standing feet in place. Off by default: a sprint start jolts the hips 2.6 mm more. None in first person.
+- Kind: test scene `level-body-lab` (dev build, after a `bevyrrowind bake`), noon, you in third person. Kit key (`levels/body-lab.kit.ron`): `Alt+5` hips follow the feet, `Alt+6` lean into starts, stops and turns, each on / off (both start on since the PASS; off before); the toast names the arm. Panel (Ctrl+Backspace): `Lean strength`, 0-2.
+- Built: going uphill or upstairs the hips no longer sink to the lower foot but stay up as far as the standing legs allow. At a walk uphill the body bobs a few mm more per step.
+  The lean: the body tips 2-4 degrees toward where it speeds up, back as it brakes and inward in a bend, the head level and the standing feet in place. A sprint start jolts the hips 2.6 mm more. None in first person.
 - Do: walk, jog and sprint up the yellow ramp (left) and the blue stairs beside it, and down again; `Alt+5`; the same again. Downhill hardly differs.
   Then on the flat, `Alt+5` off: start, stop and turn at a walk, a jog and a sprint; `Alt+6`; the same again.
 - Reachable (headless): `mw_player_bevy` `tests_body_lab`. Measured: `mw_graphs` `slope_walk::hips_over_the_feet`, `slope_walk::sway`.
 - Ask (yes/no): (1) Up and down the ramp and stairs: with `Alt+5` on, does the walk look less crouched, with the feet still on the ground? (2) Does the body bob more than you like at a walk uphill? (3) Start, stop and turn at a jog: with `Alt+6` on, does the body lean into it without looking drunk or stiff? (4) Do the controls feel exactly the same on and off?
-- Status: awaiting owner (2026-12-08). Not seen in the game.
+- **PASS (owner 2026-12-08), hips and lean:** "I think it's alright for both. The hips is not very noticeable but I think it works." Both are on by default since. Seen on the player only, not yet on NPCs.

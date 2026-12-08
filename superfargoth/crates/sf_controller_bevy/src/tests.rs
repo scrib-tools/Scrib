@@ -689,6 +689,33 @@ fn feed_sets_the_named_parameters_of_each_graph() {
     check(&app, &pairs);
 }
 
+/// A mover leans over its feet only (`AnimDrive::sway`): not in the water, the air, or a fall.
+#[test]
+#[allow(clippy::float_cmp)] // the feed writes exact constants (0, 1)
+fn a_body_off_its_feet_does_not_lean() {
+    use sf_anim_bevy::{AnimLod, AnimTier, Animator};
+    use sf_controller::MoverMode;
+
+    let mut app = app();
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin);
+    let e = walker(&mut app, 0.0, Vec3::Z * 1.4);
+    let anim = app.world_mut().spawn((Animator::new(walk_asset_with(&humanoid_params())), AnimLod::forced(AnimTier::A0))).id();
+    app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(anim);
+    let sway = |app: &mut App, mode: MoverMode, up: f32| {
+        let mut m = app.world_mut().get_mut::<Mover>(e).unwrap();
+        m.loco.mode = mode;
+        m.loco.position = m.loco.position.offset(Vec3::Y * up);
+        for _ in 0..5 {
+            app.update();
+        }
+        app.world().get::<Animator>(anim).unwrap().drive.sway
+    };
+    assert_eq!(sway(&mut app, MoverMode::Ground, 0.0), 1.0, "walking");
+    assert_eq!(sway(&mut app, MoverMode::Swim { surface: 1.0 }, 0.0), 0.0, "swimming");
+    assert_eq!(sway(&mut app, MoverMode::Fly { hover: None }, 0.0), 0.0, "flying");
+    assert_eq!(sway(&mut app, MoverMode::Ground, 50.0), 0.0, "falling");
+}
+
 /// Perf pass 2026-12-06: a dormant mover's feed (no motion, idle parameters, no ground samples) is
 /// written once per animator, then left alone; a new animator or a settings change writes it
 /// again, and waking resumes the feed every frame.

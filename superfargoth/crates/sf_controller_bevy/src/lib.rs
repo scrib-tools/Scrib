@@ -1085,6 +1085,11 @@ impl FeedParamIds {
     }
 }
 
+/// Whether a mover stands or walks: a body leans over its feet (`AnimDrive::sway`), not while it falls, swims or flies.
+fn on_feet(m: &Mover) -> bool {
+    m.loco.mode == MoverMode::Ground && (m.loco.grounded.is_some() || m.loco.traversing)
+}
+
 #[allow(clippy::needless_pass_by_value)]
 fn feed_animators<G: GroundProbe + Resource>(
     settings: Res<ControllerSettings>,
@@ -1159,6 +1164,7 @@ fn feed_animators<G: GroundProbe + Resource>(
         a.drive.hold_feet |= m.turn.holds_feet();
         a.drive.release_feet |= m.turn.gave_up();
         a.drive.settles = m.settles;
+        a.drive.sway = f32::from(on_feet(&m));
         let params = &mut a.instance.params;
         if let Some(id) = ids.moving {
             params.set_bool(id, v.moving);

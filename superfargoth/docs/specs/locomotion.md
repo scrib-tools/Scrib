@@ -426,7 +426,7 @@ Sources (opened 2026-12-07): [1] https://dev.epicgames.com/documentation/en-us/u
 [3] https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine ;
 [4] Overgrowth (Apache-2.0) commit 245fe48, `Data/Scripts/aschar.as` `HandleFootStance` (11746), `HandleAccelTilt` (7921).
 
-## Hips, lean and spring (Overgrowth pass) (2026-12-08; slices 1, hips, and 2, lean, built, both off by default; 3-5 not built)
+## Hips, lean and spring (Overgrowth pass) (2026-12-08; slices 1, hips, and 2, lean, built, both on by default; 3-5 not built)
 
 Three ideas from Overgrowth (`docs/research/overgrowth-2026-12-08.md`; commit 245fe48, Apache-2.0), checked against our ops. All of it
 runs on the drawn pose, after the graph: no capsule, intent, speed, camera or hit shape changes. Read in the code unless marked *guess*
@@ -450,7 +450,7 @@ and the upper one folds for both. Measured before the gait set (`ik-feel-diagnos
 **Theirs** (`mo.cpp:2726-2801`): hip height = mean over both legs of "where this leg has its animated length", x and z kept, 113 ms
 smoothing; a hip tilt of at most 0.2 rad that is gone at 1 m/s, with the chest kept upright.
 
-**As built** (2026-12-08, `sf_anim_graph/src/body.rs`, `procedural.rs` `foot_placement`): the design below, behind `anim.body.hips`, **off by default**, with three changes the measurements forced.
+**As built** (2026-12-08, `sf_anim_graph/src/body.rs`, `procedural.rs` `foot_placement`): the design below, behind `anim.body.hips` (**on** since the owner's check, ANIM-23, 2026-12-08), with three changes the measurements forced.
 - `land` (leg lengths, default 0.15, humanoid 0.3): a cap from the planted legs only made the hips jump 13-26 cm in the frame a foot landed downhill. A swinging leg's limit now
   comes back over the last `land` of its way down (the contact curve and the plant still count it in full).
 - `rise_halflife` (s, default 0 = `pelvis_halflife`, humanoid 0.3): the mean of the legs moves with every step, so the hips rise slowly and drop as fast as before.
@@ -469,7 +469,7 @@ smoothing; a hip tilt of at most 0.2 rad that is gone at 1 m/s, with the chest k
 
 Foot slide, unplants and knee flips (0) are the same in every row, the flat too. The stance knee is straighter uphill (walk up 20: 64.7 -> 57.4 degrees), the fastest knee up to 4.4 degrees a frame
 faster (jog up 30). So it helps uphill and hardly downhill, where the long trailing leg is what holds the hips down. The clip's own bob is 1.2-1.3: walking uphill (and sprinting up 10 degrees) the body bobs more
-than now, by 2.5-4.5 mm, so the condition of slice 1 is **not met** and the switch stays off until the owner's look. Less `rise_halflife` raises the hips more and bobs more (0.0: -5.7 and 2.46 at a walk up 20);
+than now, by 2.5-4.5 mm, so the condition of slice 1 was **not met** and the switch stayed off until the owner's look: passed on 2026-12-08, on since. Less `rise_halflife` raises the hips more and bobs more (0.0: -5.7 and 2.46 at a walk up 20);
 0.6 bobs like the clip (1.23) and gains 0.7 cm.
 
 **Design.** Two fields on `FootPlacement`, both defaulting to today's behaviour:
@@ -489,7 +489,8 @@ counter for a biped, and its 0.6 rad limit is a literal (`:1047`) that becomes a
 
 ### 2. Lean
 
-**As built** (2026-12-08, `sf_anim_graph/src/body.rs` `body_sway`, `AnimDrive::sway` in `sf_anim_bevy`): the design below, behind `anim.body.lean`, **off by default**, strength `anim.body.lean_scale`. Changes:
+**As built** (2026-12-08, `sf_anim_graph/src/body.rs` `body_sway`, `AnimDrive::sway` in `sf_anim_bevy`): the design below, behind `anim.body.lean` (**on** since the owner's check, ANIM-23, 2026-12-08), strength `anim.body.lean_scale`. Changes:
+- An NPC's graph is never told `on_ground`, so its mover takes the lean away (`AnimDrive::sway` 0) while it falls, swims or flies.
 - Only **standing** feet are kept. A foot in mid-swing goes with the body and comes back to its place over the last `land` (share of the leg, default 0.15) of its way down, or by its contact curve:
   keeping all of them pulled the hips down 4.0 / 6.9 cm at a jog / sprint start (now 0.7 / 0.5).
 - `max` and `accel_halflife` have no default in the code: a graph that leans has to say them.
@@ -511,7 +512,7 @@ counter for a biped, and its 0.6 rad limit is a literal (`:1047`) that becomes a
 Steady speeds: no lean, nothing changes. The head keeps at most 0.4 degrees; knee flips (0) and unplants are the same. "Off" is bit for bit the graph without the op (tested).
 The sprint start: the jolt is one frame (0.23 s), as the trailing foot leaves the ground with the hips further forward. It is not the op's own drop (with `max_drop: 0` it is 1.17).
 At the next step (0.62 s) the foot locks one frame *earlier* with the lean, so it stands up to 59 mm from where it stands without: it slides less, not more.
-Not found: a setting without the jolt. "On only if nothing gets worse" is not met, so it stays off until the owner's look. The cost (`anim/evaluate_cpu/ms`) is not measured.
+Not found: a setting without the jolt. "On only if nothing gets worse" was not met, so it stayed off until the owner's look: passed on 2026-12-08, on since. The cost (`anim/evaluate_cpu/ms`) is not measured.
 
 **Today** (`procedural.rs:608-621`). `Lean` rolls chest, upper chest and neck by side acceleration (`gain`) and pitches them by the slope. Nothing
 looks at forward or back acceleration. The gain went to 0 with the slope lean: the builder says "No turn roll (gain 0)" with no test behind it
@@ -578,7 +579,7 @@ procedural: [ SpeedMatch(..), StrideWarp(..),
 | A crouch, bow or flinch on a spring | a `springs` entry and a node or op that names it |
 
 New fields have serde defaults that leave other graphs as they are; `springs` defaults to empty. The compiled format number goes up, so one bake. Live switches for the
-scene, over every graph, as `FootPlacementTuning` does: `anim.body.hips` (bool, off: see "As built"), `.lean`, `.dip` (bool; lean is off too, see "As built"; dip not built) and `.lean_scale`, `.dip_scale` (0-2, default 1); `Dev`, `Presentation`, in the
+scene, over every graph, as `FootPlacementTuning` does: `anim.body.hips`, `.lean` (bool, on), `.dip` (bool, not built) and `.lean_scale`, `.dip_scale` (0-2, default 1); `Dev`, `Presentation`, in the
 catalogue, registered beside `add_foot_tunables`. No content name in Rust.
 
 **What the graph's notation must be able to say** (crouch only; the rest is ops and one table): no new state, two transitions that win over the general
@@ -586,10 +587,10 @@ ones, with the same conditions: from `idle`, `turn_left`, `turn_right` to `sneak
 
 ### Slices (each a commit with its test; one builder, one context)
 
-1. **Hips (built 2026-12-08, off by default):** `keep_length`, `stretch`, switch, humanoid numbers, and the level, kit and scene below. Tests: defaults bit-identical; never below today's hips, never over the
+1. **Hips (built 2026-12-08, on by default):** `keep_length`, `stretch`, switch, humanoid numbers, and the level, kit and scene below. Tests: defaults bit-identical; never below today's hips, never over the
    planted legs' limit. Measured with `slope_walk player_ik_vs_walkers`, off / on. It ships on only if the hips come up on slopes or stairs without more foot
    slide, knee flips or bob per step; else it stays behind its switch, with a ledger line.
-2. **Lean (built 2026-12-08, off by default):** `BodySway` with `lean`, `AnimDrive::sway`, switch. Tests: toward the acceleration on all four sides, 0 at steady speed, same at 30, 60 and 150 fps, standing feet (contact over 0.99) kept to
+2. **Lean (built 2026-12-08, on by default):** `BodySway` with `lean`, `AnimDrive::sway`, switch. Tests: toward the acceleration on all four sides, 0 at steady speed, same at 30, 60 and 150 fps, standing feet (contact over 0.99) kept to
    1 mm on the flat, 0 under a full-body montage, the mover's state identical on and off.
 3. **Landing (not built; a later session, owner 2026-12-08):** `springs`, `AnimDrive::impact`, `drop`, switch. Tests: the dip grows with the impact, one kick per touchdown at any frame rate, none under `over`, in water or on stairs;
    a made-up spring name drives a blend space.

@@ -232,12 +232,12 @@ owner's kept clips (superfargoth `locomotion.md` "Turns, starts, stops and pivot
 - Reachability: `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off` through the game's plugins
   (`level/live.rs`, the headless run shared with the street) over the last bake: run `bevyrrowind bake` first.
 
-## Body lab (2026-12-08; awaiting owner, ANIM-23)
+## Body lab (2026-12-08; ANIM-23, PASS)
 
 `levels/body-lab.ron` + `.kit.ron`, scene `level-body-lab`, owner check ANIM-23: how the player's body sits over its feet (superfargoth `locomotion.md` "Hips, lean
 and spring"). The player only, noon, clear; the scene names no camera, so it starts as the player in third person. A 40 m floor, a 20 degree ramp and
 stairs of 0.15 / 0.30 m with landings, a stair tower with platforms 1, 2 and 4 m up, open to the sides.
-- Keys: Alt+5 is the tunable `anim.body.hips`, Alt+6 `anim.body.lean` (both default off); a slider for `anim.body.lean_scale`. The landing gets its own (Alt+7, slider) with its slice.
+- Keys: Alt+5 is the tunable `anim.body.hips`, Alt+6 `anim.body.lean` (both default on); a slider for `anim.body.lean_scale`. The landing gets its own (Alt+7, slider) with its slice.
 - Reachability: `mw_player_bevy` `tests_body_lab` (the player's bindings, rules and feed on the level's colliders): onto every landing and platform and off it, and
   each switch of the kit changes the drawn hips and not the player's path.
 

@@ -1,5 +1,5 @@
 // The body lab's controls (scene `level-body-lab`; test-scene-kit.md, test-levels.md "Body lab"): the quick keys work with the
-// panel closed, Ctrl+Backspace (pad L3+R3) opens it. Off is the body as it was, and how the scene starts.
+// panel closed, Ctrl+Backspace (pad L3+R3) opens it. Both are on, as in the game; off is the body as it was before them.
 Kit(
   title: "Body lab",
   sections: [
@@ -10,7 +10,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "ANIM-23", look_for: "walk, jog and sprint up and down the yellow ramp and the blue stairs, then press Alt+5 (it starts off) and go again; on the flat start, stop and turn at a walk, a jog and a sprint, then press Alt+6 (it starts off) and do it again", questions: [
+    ( id: "ANIM-23", look_for: "walk, jog and sprint up and down the yellow ramp and the blue stairs, then press Alt+5 (it starts on) and go again; on the flat start, stop and turn at a walk, a jog and a sprint, then press Alt+6 (it starts on) and do it again", questions: [
       "Up and down the ramp and stairs: with Alt+5 on, does the walk look less crouched, with the feet still on the ground?",
       "Walking uphill with Alt+5 on, does the body bob too much?",
       "Start, stop and turn at a jog: with Alt+6 on, does the body lean into it without looking drunk or stiff?",
