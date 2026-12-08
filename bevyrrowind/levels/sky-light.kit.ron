@@ -6,15 +6,17 @@ Kit(
   sections: [
     ( name: "Sky light", rows: [
       Ab( id: "sky", label: "Sky light", key: "Alt+5", tunable: "gi.sky.enabled", a: ( value: "true", label: "on" ), b: ( value: "false", label: "off" ) ),
+      Ab( id: "eye", label: "Eye adaptation", key: "Alt+6", tunable: "exposure.mode", a: ( value: "auto", label: "on" ), b: ( value: "schedule", label: "off" ) ),
       Slider( id: "strength", label: "Strength", tunable: "gi.sky.strength", min: 0, max: 1, step: 0.05 ),
       Slider( id: "floor", label: "Floor (the darkest it may get)", tunable: "gi.sky.floor", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "adapt", label: "How far the eye opens in deep dark", tunable: "exposure.adapt.dark_far", min: 0, max: 0.95, step: 0.05 ),
     ]),
   ],
   checks: [
-    ( id: "GI-sky-1", look_for: "stand in the open, then walk into the alley, under the eave, under the bridge and into the stall, pressing Alt+5 in each place (it starts on)", questions: [
-      "Does open ground look the same with it on and off?",
-      "Are the alley and the space under the bridge believably darker with it on, without looking black?",
-      "Does the stall look open rather than like a closed room?",
+    ( id: "GI-sky-1", look_for: "from the start turn left and walk to the back of the long hall, wait 5 seconds, turn round and walk out; again with Alt+6 (eye adaptation off) and Alt+5 (sky light off); both start on", questions: [
+      "From outside in the sun, is the inside of the hall dark enough?",
+      "At the back of the hall, do your eyes open up enough?",
+      "From the back of the hall, is the daylight outside blown out the way you wanted?",
       "Any flicker, halo or sudden change while walking?",
     ]),
   ],

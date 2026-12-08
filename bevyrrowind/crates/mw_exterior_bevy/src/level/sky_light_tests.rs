@@ -1,6 +1,6 @@
 //! What the owner's GI-sky-1 check asks is there to see (CONTRIBUTING "A check is proven reachable first"): the level loads
-//! with its five spots near the start, every spot's roofs and walls draw into the shelter maps and the ground does not,
-//! the camera is one the sky visibility reaches, and the kit's key flips `gi.sky.enabled`. No window, no GPU, no install.
+//! with its six spots near the start, every spot's roofs and walls draw into the shelter maps and the ground does not,
+//! the camera is one the sky visibility reaches, and the kit's keys flip `gi.sky.enabled` and `exposure.mode`. No window, no GPU, no install.
 
 use std::sync::Arc;
 
@@ -24,17 +24,18 @@ fn level() -> Level {
 }
 
 /// The spots, as the level names their parts.
-const SPOTS: [(&str, &[&str]); 4] = [
+const SPOTS: [(&str, &[&str]); 5] = [
+    ("hall", &["hall-north", "hall-south", "hall-end", "hall-roof"]),
     ("alley", &["alley-west", "alley-east"]),
     ("eave", &["house-wall", "eave"]),
     ("bridge", &["bridge-deck", "bridge-pier-west", "bridge-pier-east"]),
     ("stall", &["stall-roof", "stall-post-nw", "stall-post-ne", "stall-post-sw", "stall-post-se"]),
 ];
 
-/// The five spots (open ground is the ground itself) are within 35 m of the start camera, the roofs, eave and deck are
+/// The six spots (open ground is the ground itself) are within 35 m of the start camera, the roofs, eave and deck are
 /// boxes with a thickness (a face that looks down), and the stall has no counter under its roof.
 #[test]
-fn the_five_spots_are_near_the_start_and_roofs_are_boxes() {
+fn the_six_spots_are_near_the_start_and_roofs_are_boxes() {
     let level = level();
     let eye = level.cameras[0].eye;
     for (spot, parts) in SPOTS {
@@ -45,7 +46,7 @@ fn the_five_spots_are_near_the_start_and_roofs_are_boxes() {
             assert!(matches!(o.shape, Shape::Box { .. }), "{part} is a box");
         }
     }
-    for roof in ["eave", "bridge-deck", "stall-roof"] {
+    for roof in ["eave", "bridge-deck", "stall-roof", "hall-roof"] {
         let o = level.objects.iter().find(|o| o.name.as_deref() == Some(roof)).unwrap();
         let Shape::Box { size } = o.shape else { unreachable!() };
         assert!(size.y >= 0.2 && o.at.y > 2.0, "{roof}: a slab with a down-facing side, off the ground");
@@ -126,15 +127,17 @@ fn a_level_that_asks_gets_the_surface_layer_on_its_camera() {
 fn the_kit_key_flips_the_sky_light_tunable() {
     let kit = super::kit::find(NAME).expect("the kit parses").expect("the level has a kit");
     let keys = kit.quick_keys();
-    assert_eq!(keys.len(), 1);
+    assert_eq!(keys.len(), 2);
+    assert_eq!((keys[1].0.label().as_str(), keys[1].1.id()), ("Alt+6", "eye"));
     let (key, row) = &keys[0];
     assert_eq!((key.label().as_str(), row.id()), ("Alt+5", "sky"));
     assert!(matches!(row, Row::Ab { tunable, .. } if tunable == "gi.sky.enabled"));
-    assert_eq!(kit.tunables().collect::<Vec<_>>(), ["gi.sky.enabled", "gi.sky.strength", "gi.sky.floor"]);
+    assert_eq!(kit.tunables().collect::<Vec<_>>(), ["gi.sky.enabled", "exposure.mode", "gi.sky.strength", "gi.sky.floor", "exposure.adapt.dark_far"]);
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
     app.register_tunables(sf_surface_bevy::TUNABLES);
+    app.register_tunables(sf_sky_bevy::sf_sky::exposure::TUNABLES);
     app.insert_resource(ActiveKit { scene: "level-sky-light".into(), kit: Kit::parse(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../levels/sky-light.kit.ron")).unwrap()).unwrap() });
     app.add_plugins(ScenekitPlugin);
     app.update();
@@ -149,15 +152,16 @@ fn the_kit_key_flips_the_sky_light_tunable() {
     assert_eq!(on(&app), "off");
     assert_eq!(press(app.world_mut(), "sky", None).as_deref(), Ok("Sky light: off -> on"));
     assert_eq!(on(&app), "on");
+    assert_eq!(press(app.world_mut(), "eye", None).as_deref(), Ok("Eye adaptation: on -> off"));
 }
 
-/// The scene's flags: noon, clear, exposure fixed, the sky light on at the start.
+/// The scene's flags: noon, clear, the eye adapting, the sky light on at the start.
 #[test]
 fn the_scene_holds_its_conditions() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes.ron")).unwrap();
     let at = text.find("name: \"level-sky-light\"").expect("the scene is registered");
     let scene = &text[at..text[at..].find("        ),").map_or(text.len(), |e| at + e)];
-    for want in ["level: \"sky-light\"", "hour: 12.0", "\"--weather\", \"clear\"", "exposure.mode=schedule", "gi.sky.enabled=true", "GI-sky-1"] {
+    for want in ["level: \"sky-light\"", "hour: 12.0", "\"--weather\", \"clear\"", "exposure.mode=auto", "gi.sky.enabled=true", "GI-sky-1"] {
         assert!(scene.contains(want), "the scene lacks {want}");
     }
 }

@@ -1,18 +1,19 @@
 // Synthetic test level (docs/specs/test-levels.md, "Sky light"): the outdoor sky visibility check (GI-sky-1, gi.md O1).
-// Five spots on plain grey ground, at clear noon, nothing else: open ground, an alley between two tall walls 3 m apart,
+// Six spots on plain grey ground, at clear noon, nothing else: a deep hall open at one end (eye adaptation), open ground, an alley between two tall walls 3 m apart,
 // a house wall under an eave, a bridge to walk under, an open-sided stall (a roof on four posts). Roofs, eaves and the deck
 // are boxes (a face that looks down); the ground is left out of the shelter maps (`no_shelter`), else it would shelter all.
 // `surface_weather: true`: the camera gets the surface layer, which the sky visibility lives in. The kit switches it live.
 // Meters, y up, x east, z south; `at` = footprint center at the bottom.
 (
     name: "sky-light",
-    description: "grey ground with an alley, a wall under an eave, a bridge and an open stall, clear noon (sky visibility check)",
+    description: "grey ground with a deep dark hall, an alley, a wall under an eave, a bridge and a roof on four posts, clear noon (sky visibility check)",
     cameras: [
         (name: "overview", eye: (0.0, 1.7, 14.0), target: (0.0, 2.0, -8.0)),
         (name: "alley", eye: (-12.0, 1.7, 2.0), target: (-12.0, 2.5, -10.0)),
         (name: "eave", eye: (0.0, 1.7, -6.0), target: (0.0, 2.5, -14.0)),
         (name: "bridge", eye: (14.0, 1.7, 2.0), target: (14.0, 1.5, -8.0)),
         (name: "stall", eye: (26.0, 1.7, 4.0), target: (26.0, 1.5, -4.0)),
+        (name: "hall", eye: (-31.0, 1.7, 14.0), target: (0.0, 1.7, 14.0)),
     ],
     spawns: [(name: "start", at: (0.0, 0.0, 14.0))],
     objects: [
@@ -37,6 +38,12 @@
         (name: "stall-post-ne", shape: Box(size: (0.2, 2.6, 0.2)), at: (27.9, 0.0, -5.9), material: Grey),
         (name: "stall-post-sw", shape: Box(size: (0.2, 2.6, 0.2)), at: (24.1, 0.0, -2.1), material: Grey),
         (name: "stall-post-se", shape: Box(size: (0.2, 2.6, 0.2)), at: (27.9, 0.0, -2.1), material: Grey),
+
+        // 6. A hall 24 m deep, 6 m wide and 4 m high inside, open only at its east end: big enough to fill the view with dark.
+        (name: "hall-north", shape: Box(size: (24.0, 4.0, 0.5)), at: (-22.0, 0.0, 10.75), material: Grey),
+        (name: "hall-south", shape: Box(size: (24.0, 4.0, 0.5)), at: (-22.0, 0.0, 17.25), material: Grey),
+        (name: "hall-end", shape: Box(size: (0.5, 4.0, 7.0)), at: (-34.25, 0.0, 14.0), material: Grey),
+        (name: "hall-roof", shape: Box(size: (24.5, 0.4, 7.0)), at: (-22.25, 4.0, 14.0), material: Grey),
     ],
     surface_weather: true,
 )

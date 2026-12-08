@@ -31,12 +31,14 @@
 
 ### GI-sky-1: outdoor sky light blocked in enclosed places (gi.md O1, with the undersides)
 - Kind: test scene, dev build. Run: `bash bevyrrowind/tools/owner_launch.sh scene level-sky-light` (brief first: `--brief scene level-sky-light`).
-  Grey ground at clear noon, clock stopped, exposure fixed (`exposure.mode schedule`), no NPCs. Five spots within 35 m of the start: open ground,
-  an alley between two 8 m walls 3 m apart, a house wall under an eave, a bridge to walk under, an open stall (a roof on four posts, no counter).
-- Keys: Alt+5 flips the sky light on / off (starts on; the scene line names the live side); Ctrl+Backspace opens the panel with strength and floor.
-- Do: walk from open ground (west of the alley) into the alley, under the eave, under the bridge and into the stall; press Alt+5 in each place.
-- Questions: Does open ground look the same with it on and off? Are the alley and the space under the bridge believably darker, without looking
-  black? Does the stall look open rather than like a closed room? Any flicker, halo or sudden change while walking?
+  Grey ground at clear noon, clock stopped, no NPCs. Second look: a hall 24 m deep, open at one end, on the left of the start; eye adaptation on
+  (`exposure.mode auto`, `exposure.expected.day` 2.4 for open ground), `gi.sky.floor` 0.1 (default 0.25). Also an alley, an eave, a bridge, a roof on four posts.
+- Keys: Alt+5 sky light, Alt+6 eye adaptation (both start on); Ctrl+Backspace opens the panel: strength, floor, how far the eye opens.
+- Do: walk to the back of the hall, wait 5 s, turn round, walk out; again with each key off.
+- Questions: From the sun, is the inside of the hall dark enough? At the back, do your eyes open up enough? Is the daylight outside blown out the way you
+  wanted? Any flicker, halo or sudden change while walking?
+- First look (owner 2026-12-09, e8af9da9, exposure fixed, floor 0.25, no hall): "still not where I wanted it to be. I expected blown out light and dark
+  patches, to have a significant eye adaption in dark areas (maybe these areas are not big enough to be very dark)"; "not sure what the stall is".
 - Reachable (headless, `level/sky_light_tests.rs`): the level loads, its parts are shelter casters and the ground is not, the camera is a surface
-  weather camera, the key flips `gi.sky.enabled`. Not proven: the look; the GPU pass on a level (the alley test with a GPU is `the_alley_is_darker_than_open_ground`).
-- Status: awaiting owner.
+  weather camera, the keys flip `gi.sky.enabled` and `exposure.mode`. Not proven: the look; the GPU pass on a level (the alley test with a GPU is `the_alley_is_darker_than_open_ground`).
+- Status: awaiting owner (second look).

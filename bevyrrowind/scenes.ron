@@ -1342,9 +1342,9 @@
             level: "sky-light",
             camera: "overview",
             hour: 12.0,
-            description: "Sky light: grey ground at clear noon with an alley between two tall walls, a house wall under an eave, a bridge to walk under and an open stall (a roof on four posts); the outdoor sky visibility starts on, one key flips it; nothing else on screen, exposure fixed",
-            look_for: "walk from open ground into the alley, under the eave, under the bridge and into the stall, and flip the key in each place: open ground the same on and off, the enclosed places darker with it on, never black, the stall still open",
-            flags: ["--weather", "clear", "--set", "exposure.mode=schedule", "--set", "gi.sky.enabled=true"],
+            description: "Sky light: grey ground at clear noon with a deep dark hall on the left, an alley, a house wall under an eave, a bridge and a roof on four posts; blocked sky light and eye adaptation both start on, a key each",
+            look_for: "from the sun the hall is a dark patch; inside, the eye opens up over a few seconds and the daylight at its mouth blows out; walking out is too bright for a moment, then settles",
+            flags: ["--weather", "clear", "--set", "exposure.mode=auto", "--set", "exposure.expected.day=2.4", "--set", "gi.sky.enabled=true", "--set", "gi.sky.floor=0.1"],
             checks: ["GI-sky-1"],
         ),
         // ---- Street life (levels/street-life.ron; controls levels/street-life.kit.ron) ----
