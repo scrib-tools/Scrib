@@ -48,7 +48,7 @@ use sf_anim::steps::{
     ANIM_COOK, ANIM_RETARGET, AnimBake, AnimImporters, AnimRules, ClipSpec, RIG_PROFILE, SKELETON_COOK, anim_subject, parse_anim_subject,
     retarget_subject,
 };
-use sf_anim::{Clip, ClipRules, CookSettings, Looping, RetargetRig, RigHints, RigProfile, RootMotionRules, Skeleton, SkeletonRules};
+use sf_anim::{Clip, ClipEnd, ClipRules, CookSettings, Looping, MatchPoses, RetargetRig, RigHints, RigProfile, RootMotionRules, Skeleton, SkeletonRules};
 use sf_anim_graph::{CompiledGraph, Provenance};
 use sf_anim_graph::steps::{ANIMGRAPH_COMPILE, AnimGraphCompileStep, DataClips, GraphRig, GraphRules, graph_subject};
 use sf_bake::{BakeError, Baker, Digest, Manifest, PlanCx, ProductKey, RunCx, Step, Store};
@@ -211,12 +211,32 @@ pub fn cook_library_clip_report(
     let (cooked, mut report) = sf_anim::cook_clip_report(&skeleton, Some(&profile), src, &cook_rules, &settings).map_err(|e| e.to_string())?;
     // anim.retarget: fit and mirror on the target, contacts, distance curve.
     let retargeter = sf_anim::Retargeter::new(&skeleton, &source_rig, &target.skeleton, &target.rig).map_err(|e| e.to_string())?;
+    let poses = match &rules.pose_match {
+        Some(m) => MatchPoses { start: library_pose(m, ClipEnd::Start, target), end: library_pose(m, ClipEnd::End, target) },
+        None => MatchPoses::default(),
+    };
     let (mut out, post) =
-        sf_anim::steps::retarget_product(&retargeter, &cooked, retarget_root.as_ref(), &target.skeleton, &target.profile, rules, &settings)?;
+        sf_anim::steps::retarget_product(&retargeter, &cooked, retarget_root.as_ref(), &target.profile, rules, &poses, &settings)?;
     report.pelvis_fit = post.pelvis_fit;
     report.foot_lock = post.foot_lock;
+    report.pose_match = post.pose_match;
     out.name.clone_from(&src.name);
     Ok((out, report))
+}
+
+/// The pose a shipped slot's clip gives a clip joined to it ([`sf_anim::PoseMatch`]), cooked in process from the local
+/// library: its first candidate that cooks on `target`. A slot that only its game clip can fill gives none here (the bake
+/// matches to that clip: [`MwAnimRules`] `pose_products`).
+fn library_pose(rule: &sf_anim::PoseMatch, end: ClipEnd, target: &HumanoidTarget) -> Option<Vec<sf_anim::Trs>> {
+    let manifest = mw_graphs::sources::SourcesManifest::builtin();
+    let slot = manifest.slots.get(rule.name(end)?)?;
+    let sources = AnimSources::local();
+    slot.candidates.iter().find_map(|c| {
+        let file = c.file.as_deref().or_else(|| manifest.sources.get(&c.source)?.files.first().map(|f| f.name.as_str()))?;
+        let path = sources.real_path(&AnimSources::virtual_path(&c.source, file))?;
+        let clip = cook_library_clip(&c.source, &path, Some(&c.clip), &manifest.candidate_rules(slot, c), target).ok()?;
+        Some(sf_anim::reference_pose(&clip, end))
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -749,6 +769,11 @@ impl AnimRules for MwAnimRules {
     /// Library references retarget onto the actor's skeleton, except native ones (cooked on it).
     fn retargeted(&self, file: &str, clip: &str, _skeleton: &str) -> bool {
         self.library.get(clip).is_some_and(|r| r.file == file && r.native.is_none())
+    }
+    /// The manifest slot `name`'s clips on `skeleton`, in the order the graph compile tries them.
+    fn pose_products(&self, name: &str, skeleton: &str) -> Vec<ProductKey> {
+        let present = |r: &String| self.library.get(r).is_none_or(|l| l.usable == Some(true));
+        self.manifest().chain(name).iter().filter(|r| present(r)).filter_map(|r| self.clip_product("", skeleton, r)).collect()
     }
 }
 

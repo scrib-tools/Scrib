@@ -11,12 +11,12 @@ use crate::*;
 
 const RATE: f32 = 30.0;
 /// Planted foot joint height (the floor is 0).
-const ANKLE: f32 = 0.06;
+pub(crate) const ANKLE: f32 = 0.06;
 const SIDES: [(&str, f32); 2] = [("l", 0.1), ("r", -0.1)];
 
-type Root = fn(f32) -> (Vec3, f32);
+pub(crate) type Root = fn(f32) -> (Vec3, f32);
 
-fn still_root(_: f32) -> (Vec3, f32) {
+pub(crate) fn still_root(_: f32) -> (Vec3, f32) {
     (Vec3::ZERO, 0.0)
 }
 
@@ -32,7 +32,7 @@ fn root_affine(r: (Vec3, f32)) -> Affine3A {
 /// `seconds` of the fixture biped, hips 0.85 m over its root (knees bent: every foot below in reach), each foot
 /// solved onto `feet(side, t)` (clip space: through `root`), feet flat. With
 /// `looped`, the last frame repeats the first (`Looping::Whole`).
-fn clip(seconds: f32, looped: bool, root: Root, feet: impl Fn(usize, f32) -> Vec3) -> FrameClip {
+pub(crate) fn clip(seconds: f32, looped: bool, root: Root, feet: impl Fn(usize, f32) -> Vec3) -> FrameClip {
     clip_at(RATE, seconds, looped, root, feet)
 }
 
@@ -78,7 +78,7 @@ fn clip_at(rate: f32, seconds: f32, looped: bool, root: Root, feet: impl Fn(usiz
 }
 
 /// Each foot's clip-space position per frame.
-fn feet_of(clip: &FrameClip) -> Vec<[Vec3; 2]> {
+pub(crate) fn feet_of(clip: &FrameClip) -> Vec<[Vec3; 2]> {
     let s = biped();
     let j = s.len();
     let ids = SIDES.map(|(side, _)| s.find(&format!("foot_{side}")).unwrap());

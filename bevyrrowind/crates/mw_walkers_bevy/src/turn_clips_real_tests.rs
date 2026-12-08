@@ -277,14 +277,13 @@ fn a_half_turn_never_plays_a_quarter_for_its_rest() {
     }
 }
 
-/// The other third-person skeletons: on the female and the beast one every turn plays a clip; a biped creature whose bake refuses
-/// right 180 (`skeleton.nif`; `dremora.nif` and `liche_king.nif` are the same) turns that angle as before the clips. Neither leaves anything running.
+/// The other third-person skeletons, a biped creature's too: every turn plays its clip and leaves nothing running.
 #[test]
-fn the_other_bodies_turn_with_the_clips_they_have() {
-    for (name, refused) in [("meshes/base_anim_female.nif", None), ("meshes/base_animkna.nif", None), ("meshes/r/skeleton.nif", Some("turn_right_180"))] {
+fn the_other_bodies_turn_with_the_clips() {
+    for name in ["meshes/base_anim_female.nif", "meshes/base_animkna.nif", "meshes/r/skeleton.nif"] {
         let Some(asset) = turning_body(name) else { return };
         let has = turns_of(&asset);
-        assert_eq!(has, gaits::TURNS.iter().map(|t| t.0).filter(|t| Some(*t) != refused).map(String::from).collect(), "{name}: the turns of its graph");
+        assert_eq!(has, gaits::TURNS.iter().map(|t| t.0.to_owned()).collect(), "{name}: the turns of its graph");
         let mut r = Rig::new(&asset, true);
         let (mut goal, mut seen) = (0.0f32, BTreeSet::new());
         for deg in [90.0f32, -90.0, 175.0, -175.0, 100.0, -100.0] {
@@ -304,7 +303,7 @@ fn the_other_bodies_turn_with_the_clips_they_have() {
             assert!(wrap_angle(Mover::yaw_of(r.mover().drawn().rotation) - goal).abs() < 0.02, "{name} {deg}: the drawn body faces the goal");
             assert!(!gaits::TURNS.iter().any(|(t, _)| *t == r.state()), "{name} {deg}: stuck in {}", r.state());
             assert!(r.anim().instance.params.get(asset.graph.param(gp::TURN_CLIP).expect("the parameter"))[0].abs() < 1e-6, "{name} {deg}");
-            assert_eq!(played.is_none(), refused.is_some() && deg < -170.0, "{name} {deg}: {played:?}");
+            assert!(played.is_some(), "{name} {deg}: no clip");
             seen.extend(played);
         }
         assert_eq!(seen, has, "{name}: every clip it has plays");
@@ -398,8 +397,8 @@ fn the_join_tunables_reach_the_joins() {
     assert_eq!(set, JoinTuning { gait: Some(0.4), stand: Some(0.25), air: Some(0.3), speed: 0.0, max: 0.5 });
 
     let Some(asset) = turning_body(SKELETON) else { return };
-    let last_join = |tuning| {
-        let mut r = Rig::new(&asset, true);
+    let last_join = |asset: &Arc<AnimAsset>, tuning| {
+        let mut r = Rig::new(asset, true);
         r.app.insert_resource(AnimJoins(tuning));
         r.intent(LocomotionIntent { desired_facing: Some(90f32.to_radians()), ..LocomotionIntent::IDLE });
         let mut last = None;
@@ -410,9 +409,18 @@ fn the_join_tunables_reach_the_joins() {
         assert_eq!(r.state(), "idle");
         last.expect("a join")
     };
-    let (settled, fixed) = (last_join(JoinTuning::default()), last_join(set));
+    let fixed = last_join(&asset, set);
     assert!((fixed - 0.25).abs() < 1e-6, "`stand_s` with no settling: {fixed} s");
-    assert!(settled > 0.15 && settled <= JoinTuning::default().max, "settled in {settled} s");
+    // A turn ends in the idle's pose (its slot names it), so it has nothing to settle. Over an idle that stands otherwise, it has.
+    let clip = |slot: &str| {
+        let found = asset.graph.resolutions.iter().find(|r| r.name == slot).and_then(|r| r.slot);
+        usize::from(found.unwrap_or_else(|| panic!("{slot} plays a clip")))
+    };
+    let mut clips = asset.clips.clone();
+    clips[clip("loco.stand.cycle")] = clips[clip("use.carry.cup")].clone();
+    let apart = Arc::new(AnimAsset::new(asset.skeleton.clone(), asset.graph.clone(), clips).expect("an asset"));
+    let (matched, settled) = (last_join(&asset, JoinTuning::default()), last_join(&apart, JoinTuning::default()));
+    assert!(matched < settled && settled <= JoinTuning::default().max, "matched {matched} s, over another idle {settled} s");
 }
 
 #[test]

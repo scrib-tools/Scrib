@@ -83,6 +83,9 @@ fn slot(file: &str) -> Slot {
         foot_lock: true,
         max_drop_m: None,
         yaw_only: false,
+        starts_from: String::new(),
+        ends_on: String::new(),
+        max_gap_m: None,
         events: Vec::new(),
         fallback: ClipFallback::Drop,
     }

@@ -193,6 +193,13 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   cycles). `max_drop_m` (off by default) lets the body sink smoothly where a locked foot is out of the leg's
   reach; starts and stops need it, and a slot asks with `max_drop_m`. Survey: `mw_bake/tests/it/foot_lock_survey.rs` (all
   skeletons; `FOOT_LOCK_SURVEY_OUT` / `_BASE` compare two revisions bit for bit).
+- **Pose matching** (BG-265, `sf_anim/src/pose_match.rs`, rule `ClipRules::pose_match`, tunables `anim.cook.pose_match.*`): last in
+  `anim.retarget`, after the mirror. A slot of `sources.ron` names the slot it starts from and the one it ends on (`starts_from`,
+  `ends_on`, own limit `max_gap_m`); `MwAnimRules::pose_products` gives what that slot plays on the body (candidates, then its
+  fallback), the first that builds is the reference. The difference fades inwards with the body's own movement (25 % of its speed), a
+  planted foot gets one offset per stance, changed in the swing. Refused (`REJECTED`, next candidate, then fallback): gap over
+  15 cm, more than 1 cm left, a body that moves too little. A loop is entered at its first frame and left from its loop start, a one-shot is
+  left at its last frame. Users: `loco.turn.*`. Survey: `mw_bake/tests/it/clip_match_survey.rs`.
 - **Physics tint** (`specs/physics-tint.md`, AN40a/b): a short physics-shaped give over the clip. `sf_anim::tint` (envelope,
   gate, cap, `TintBook`, tunables `anim.tint.*`) and `sf_anim_bevy::tint::TintPlugin` (FixedUpdate Admit / Provider /
   Advance). The root is the `Animator` entity; `TintTarget` = `GraphOutput::animated` (the pose before the physics stage,

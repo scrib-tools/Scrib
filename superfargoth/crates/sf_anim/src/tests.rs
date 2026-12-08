@@ -1294,10 +1294,49 @@ fn retarget_pins_no_foot_when_the_clip_has_no_contacts() {
     };
     let r = Retargeter::new(&s, &rig_s, &t, &biped_rig("T_", false, true)).unwrap();
     let pinned = r.frames(&still).unwrap().frames[t.len()..].to_vec();
-    let free = r.frames_pinned(&still, false).unwrap().frames[t.len()..].to_vec();
+    let free = r.frames_pinned(&still, false, false).unwrap().frames[t.len()..].to_vec();
     let at = |p: &[Trs]| Vec3::from(model_trs(&t, p)[foot].translation);
     assert!(at(&pinned).distance(at(&fk)) > 0.02, "no curve: the foot is pinned");
     assert!(at(&free).distance(at(&fk)) < 1e-5, "contacts off: the leg keeps FK");
+}
+
+/// A body that stands wider than the take's own, turned by a quarter: its feet are under it as they were, with the stance that
+/// turns (`frames_pinned(_, _, true)`, a pose-matched clip); without, the wider part stays where the take began.
+#[test]
+fn the_targets_own_stance_turns_with_the_body() {
+    let s = biped();
+    let rig_s = biped_rig("", true, false);
+    let mut joints = reframed(&s, &rig_s, "T_", 1.0, |_| Quat::IDENTITY);
+    for (name, x) in [("T_thigh_l", 0.05), ("T_thigh_r", -0.05)] {
+        joints.iter_mut().find(|j| j.name == name).unwrap().rest.translation.x += x;
+    }
+    let t = Skeleton::new(&joints).unwrap().0;
+    let mut turned = s.rest().to_vec();
+    turned[idx(&s, "hips")].rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * turned[idx(&s, "hips")].rotation;
+    let take = FrameClip {
+        name: "turn".into(),
+        rate: 1.0,
+        duration: 1.0,
+        frame_count: 2,
+        frames: [s.rest().to_vec(), turned].concat(),
+        root_motion: None,
+        curves: Vec::new(),
+        events: Vec::new(),
+        markers: Vec::new(),
+        loop_range: None,
+        meta: ClipMeta::default(),
+    };
+    let r = Retargeter::new(&s, &rig_s, &t, &biped_rig("T_", false, true)).unwrap();
+    let off = |turning: bool| {
+        let out = r.frames_pinned(&take, true, turning).unwrap().frames;
+        let foot = |f: usize| {
+            let m = model_trs(&t, &out[f * t.len()..(f + 1) * t.len()]);
+            m[idx(&t, "T_hips")].inverse().transform_point3(m[idx(&t, "T_foot_l")].translation.into())
+        };
+        foot(0).distance(foot(1))
+    };
+    assert!(off(true) < 1e-3, "{}", off(true));
+    assert!(off(false) > 0.03, "{}", off(false));
 }
 
 #[test]

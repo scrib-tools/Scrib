@@ -49,7 +49,7 @@ fn bake() -> Option<Baked> {
     let store = Store::open(dir.path().join("store")).unwrap();
     let inputs = Arc::new(VfsInputs::new(vfs, &install, dir.path().join("filehash.memo")));
     let mut baker = Baker::new(store, inputs);
-    let report = anim::bake_animation(&mut baker, &sets, &AnimSources::none());
+    let report = anim::bake_animation(&mut baker, &sets, &AnimSources::new(SourcesManifest::builtin().clone(), ""));
     for (key, e) in &report.failures {
         eprintln!("failed: {key}: {e}");
     }

@@ -115,14 +115,18 @@ impl HotAnimBake {
         let mut slots = BTreeSet::new();
         for (graph, skeleton) in sets.graph_pairs() {
             let key = ProductKey::new(ANIMGRAPH_COMPILE, graph_subject(graph, skeleton));
-            let (old, new) = (self.last.products.get(&key), fresh.products.get(&key));
-            let Some(new) = new.filter(|n| Some(*n) != old) else { continue };
-            graphs.push((graph.to_owned(), skeleton.to_owned()));
+            let Some(new) = fresh.products.get(&key) else { continue };
+            let old = self.last.products.get(&key);
             let decode = |d: &sf_bake::Digest| self.setup.store.get(d).ok().and_then(|b| CompiledGraph::from_bytes(&b).ok());
-            let (before, after) = (old.and_then(decode), decode(new));
-            if let Some(after) = after {
-                slots.extend(changed_slots(before.as_ref(), &after));
+            let Some(after) = decode(new) else { continue };
+            // A graph names its clips by product: one cooked differently (a rule of its slot, a clip it joins) leaves the graph as it
+            // was, and the running game still has to take it.
+            let recooked = |p: &ProductKey| self.last.products.get(p) != fresh.products.get(p);
+            if Some(new) == old && !after.clips.iter().any(|c| recooked(&c.product)) {
+                continue;
             }
+            graphs.push((graph.to_owned(), skeleton.to_owned()));
+            slots.extend(changed_slots(old.and_then(decode).as_ref(), &after, recooked));
         }
         let built = |step: &str| stats.get(step).map_or((0, 0), |s| (s.built, s.hits));
         let (retargets_built, retargets_hit) = built(ANIM_RETARGET);
@@ -146,13 +150,16 @@ impl HotAnimBake {
     }
 }
 
-/// Slot clips of `after` whose product differs from `before`'s (or that `before` lacks).
-pub fn changed_slots(before: Option<&CompiledGraph>, after: &CompiledGraph) -> Vec<String> {
+/// Slot clips of `after` whose product differs from `before`'s (or that `before` lacks), or that was cooked anew (`recooked`).
+pub fn changed_slots(before: Option<&CompiledGraph>, after: &CompiledGraph, recooked: impl Fn(&ProductKey) -> bool) -> Vec<String> {
     let product = |g: &CompiledGraph, name: &str| g.slot_clip(name).and_then(|c| g.clips.get(usize::from(c))).map(|c| c.product.clone());
     after
         .slot_clips
         .iter()
-        .filter(|(name, _)| before.is_none_or(|b| product(b, name) != product(after, name)))
+        .filter(|(name, _)| {
+            let now = product(after, name);
+            before.is_none_or(|b| product(b, name) != now) || now.as_ref().is_some_and(&recooked)
+        })
         .map(|(name, _)| name.clone())
         .collect()
 }

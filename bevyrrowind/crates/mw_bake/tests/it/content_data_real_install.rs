@@ -181,3 +181,58 @@ fn a_hot_rebake_of_one_changed_slot_rebakes_only_that_slot() {
     assert_eq!(swapped.slots, [WAIST]);
     assert_eq!(reference(&graph(&store, &swapped.manifest), WAIST), Some(format!("quaternius_ual2:{fresh}")));
 }
+
+/// A line that names the clip a slot starts from cooks the same product anew: the graph is the same file, and the running game
+/// still gets it (the graph and its slot are listed).
+#[test]
+fn a_hot_rebake_swaps_a_clip_whose_cook_rule_changed() {
+    let Some(install) = setup() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let setup = HotBakeSetup { store: Store::open(dir.path().join("store")).unwrap(), profile: "test".into(), install: install.clone() };
+    let mut hot = HotAnimBake::new(setup, None).with_sets(sets());
+    let plain = manifest("ClimbUp_1m", true);
+    let first = hot.rebake(&vfs(&install, &plain)).unwrap();
+    assert!(first.failures.is_empty(), "{:?}", first.failures);
+
+    let mut joined = plain.clone();
+    NEW_SLOT.clone_into(&mut joined.slots.get_mut(WAIST).unwrap().starts_from);
+    let edited = hot.rebake(&vfs(&install, &joined)).unwrap();
+    assert!(edited.failures.is_empty(), "{:?}", edited.failures);
+    let human = (Template::Humanoid.path().to_owned(), HUMANOID_SETS[0].skeleton.to_owned());
+    let before = graph(hot.store(), &first.manifest);
+    let after = graph(hot.store(), &edited.manifest);
+    assert_eq!(reference(&before, WAIST), reference(&after, WAIST), "the same take plays");
+    assert_eq!((edited.retargets_built, edited.graphs.as_slice()), (1, [human].as_slice()));
+    assert_eq!(edited.slots, [WAIST]);
+    let back = hot.rebake(&vfs(&install, &plain)).unwrap();
+    assert_eq!(back.slots, [WAIST], "and back");
+}
+
+/// A slot under a made-up name whose first take starts too far from the clip it joins plays its second, which goes on from
+/// there (the rest of the same take: a one-shot is left at its last frame); without the line it plays the first.
+#[test]
+fn a_take_too_far_from_the_clip_it_joins_gives_way_to_the_next() {
+    let Some(install) = setup() else { return };
+    let bake = |joins: &str| {
+        let mut layer = manifest("ClimbUp_1m", true);
+        let mut slot = layer.slots[NEW_SLOT].clone();
+        let take = slot.candidates[0].clone();
+        let cut = |clip: &str, from: f32, to: f32| mw_graphs::sources::Candidate { clip: clip.into(), range: Some((from, to)), ..take.clone() };
+        layer.slots.get_mut(NEW_SLOT).unwrap().candidates = vec![cut("ClimbUp_2m", 0.0, 0.1)];
+        slot.candidates = vec![cut("SafetyVault", 0.0, 0.9), cut("ClimbUp_2m", 0.1, 0.9)];
+        slot.max_gap_m = Some(0.02);
+        joins.clone_into(&mut slot.starts_from);
+        layer.slots.insert("test.join".into(), slot);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let vfs = vfs(&install, &layer);
+        let sources = Arc::new(AnimSources::local_from_vfs(&vfs).unwrap());
+        let inputs = Arc::new(VfsInputs::new(vfs, &install, dir.path().join("filehash.memo")).with_anim_sources(sources.clone()));
+        let mut baker = Baker::new(store.clone(), inputs);
+        let report = anim::bake_animation(&mut baker, &sets(), &sources);
+        assert!(report.failures.is_empty(), "a refusal is not a failure: {:?}", report.failures);
+        reference(&graph(&store, &baker.manifest()), "test.join").unwrap_or_else(|| panic!("joins {joins:?}: no clip plays: {:?}", report.rejected))
+    };
+    assert_eq!(bake(""), "quaternius_ual2:SafetyVault@0-0.9");
+    assert_eq!(bake(NEW_SLOT), "quaternius_ual2:ClimbUp_2m@0.1-0.9");
+}

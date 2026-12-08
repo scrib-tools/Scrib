@@ -47,7 +47,7 @@ const LOW_M: f32 = 0.03;
 const WORSE_CM: f32 = 0.5;
 
 /// Every skeleton the humanoid graph plays on, as the bake sees them.
-fn targets() -> Option<Vec<(String, HumanoidTarget)>> {
+pub fn targets() -> Option<Vec<(String, HumanoidTarget)>> {
     let Ok((install, _)) = MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return None;
@@ -68,7 +68,7 @@ fn targets() -> Option<Vec<(String, HumanoidTarget)>> {
 }
 
 /// Each foot's clip-space positions per frame (root track times the model pose).
-fn feet(skeleton: &Skeleton, clip: &Clip, ids: [usize; 2]) -> Vec<[Vec3; 2]> {
+pub fn feet(skeleton: &Skeleton, clip: &Clip, ids: [usize; 2]) -> Vec<[Vec3; 2]> {
     let n = clip.frame_count as usize;
     let mut lp = LocalPose::rest(skeleton);
     let mut mp = ModelPose::new(skeleton.len());
@@ -85,7 +85,7 @@ fn feet(skeleton: &Skeleton, clip: &Clip, ids: [usize; 2]) -> Vec<[Vec3; 2]> {
 }
 
 /// Per foot, its ground travel while low (cm).
-fn skate(feet: &[[Vec3; 2]]) -> [f32; 2] {
+pub fn skate(feet: &[[Vec3; 2]]) -> [f32; 2] {
     let mut out = [0.0; 2];
     for (k, o) in out.iter_mut().enumerate() {
         let low = feet.iter().map(|f| f[k].y).fold(f32::INFINITY, f32::min);
@@ -101,7 +101,7 @@ fn skate(feet: &[[Vec3; 2]]) -> [f32; 2] {
 
 /// One slot per `.bvh` under `generated/<dir>` (sorted), shaped like the life-action furniture rows; `drop` is the
 /// slots' [`Slot::max_drop_m`].
-fn batch_slots(generated: &Path, dir: &str, drop: Option<f32>) -> BTreeMap<String, Slot> {
+pub fn batch_slots(generated: &Path, dir: &str, drop: Option<f32>) -> BTreeMap<String, Slot> {
     let mut files = Vec::new();
     let mut stack = vec![generated.join(dir)];
     while let Some(d) = stack.pop() {
@@ -132,6 +132,9 @@ fn batch_slots(generated: &Path, dir: &str, drop: Option<f32>) -> BTreeMap<Strin
                 foot_lock: true,
                 max_drop_m: drop,
                 yaw_only: false,
+                starts_from: String::new(),
+                ends_on: String::new(),
+                max_gap_m: None,
                 events: Vec::new(),
                 fallback: ClipFallback::Drop,
             };

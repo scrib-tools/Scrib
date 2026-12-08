@@ -12,12 +12,12 @@
 //! A slot with no candidates and a `Clip` fallback is a game-clip slot (C4: the sword's Morrowind swings):
 //! its one graph clip is that reference (`WeaponOneHand@slash.strike`), optional, dropped when the set lacks it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use sf_anim::{ClipRules, ContactRules, Event, FootLock, LoopCutRules, Looping, MirrorRules, PelvisFit, RootMotionMode, RootMotionRules};
+use sf_anim::{ClipRules, ContactRules, Event, FootLock, LoopCutRules, Looping, MirrorRules, PelvisFit, PoseMatch, RootMotionMode, RootMotionRules};
 use sf_anim_graph::asset::{ClipFallback, ClipRef};
 use sf_character::PoseOffset;
 
@@ -266,6 +266,17 @@ pub struct Slot {
     /// the source's value. Nothing without a foot lock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_drop_m: Option<f32>,
+    /// The slot whose clip it follows and the slot whose clip follows it: the bake makes its candidates start and end in
+    /// those poses, as the body they are baked for has them (a fallback included), and refuses one too far from them
+    /// (`sf_anim` `pose_match.rs`). Empty: that end is left as the take has it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub starts_from: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ends_on: String,
+    /// The largest gap to those poses the bake closes for this slot, meters ([`PoseMatch::max_gap_m`]). `None`: the
+    /// tunable's value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_gap_m: Option<f32>,
     /// Marks added to every candidate's own events (`ClipRules::events`), in the source clip's seconds: a generated
     /// take carries none, so a use clip's `attach`, `contact.<hand>`, `release` and windows (`tilt`, `sweep`) are
     /// authored here (superfargoth interaction-object-use.md "Model": clips carry timing as events).
@@ -307,8 +318,17 @@ impl Slot {
             mirror: candidate.mirror,
             contacts: ContactRules { enabled: self.contacts, ..ContactRules::default() },
             events: self.events.clone(),
+            pose_match: self.pose_match(),
             ..ClipRules::default()
         }
+    }
+
+    /// Its [`Self::starts_from`] and [`Self::ends_on`] as a cook rule.
+    fn pose_match(&self) -> Option<PoseMatch> {
+        let name = |n: &String| (!n.is_empty()).then(|| n.clone());
+        let (start, end) = (name(&self.starts_from), name(&self.ends_on));
+        let rule = PoseMatch { start, end, ..PoseMatch::default() };
+        (rule.start.is_some() || rule.end.is_some()).then(|| PoseMatch { max_gap_m: self.max_gap_m.unwrap_or(rule.max_gap_m), ..rule })
     }
 
     /// Graph clip name of candidate `i`: the slot name, then `slot.alt<i>`.
@@ -348,7 +368,7 @@ pub struct SourcesManifest {
 
 impl SourcesManifest {
     /// The key-pose moves ([`crate::poses`]) the slots play, each once.
-    pub fn poses(&self) -> std::collections::BTreeSet<&str> {
+    pub fn poses(&self) -> BTreeSet<&str> {
         let played = self.slots.values().filter_map(|s| match &s.fallback {
             ClipFallback::Clip(reference) => crate::poses::pose_name(reference),
             ClipFallback::Drop => None,
@@ -361,7 +381,62 @@ impl SourcesManifest {
     pub fn parse(text: &str) -> Result<Self, String> {
         let manifest: Self = ron::from_str(text).map_err(|e| format!("{SOURCES_PATH}: {e}"))?;
         manifest.references()?;
+        manifest.check_poses()?;
         Ok(manifest)
+    }
+
+    /// Every [`Slot::starts_from`] and [`Slot::ends_on`] names a slot of the same graph, on a slot that has takes to match
+    /// (retargeted ones), and none leads back to its own slot: its pose would depend on itself.
+    fn check_poses(&self) -> Result<(), String> {
+        for (name, slot) in &self.slots {
+            let poses = [("starts_from", &slot.starts_from), ("ends_on", &slot.ends_on)];
+            for (field, pose) in poses.into_iter().filter(|(_, p)| !p.is_empty()) {
+                let to = self.slots.get(pose).ok_or_else(|| format!("slot {name}: {field} names no slot: {pose:?}"))?;
+                if to.graph != slot.graph {
+                    return Err(format!("slot {name}: {field} {pose:?} is a slot of another graph ({})", to.graph));
+                }
+                if slot.candidates.is_empty() || slot.candidates.iter().any(|c| self.sources.get(&c.source).is_some_and(|s| s.rig == SourceRig::Native)) {
+                    return Err(format!("slot {name}: {field} needs candidates of a humanoid source"));
+                }
+                if self.reaches(pose, name, &mut BTreeSet::new()) {
+                    return Err(format!("slot {name}: {field} {pose:?} leads back to {name}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the clip of slot `from` can depend on slot `to`'s: through the poses it names or its fallback.
+    fn reaches<'a>(&'a self, from: &'a str, to: &str, seen: &mut BTreeSet<&'a str>) -> bool {
+        let Some(slot) = self.slots.get(from) else { return false };
+        if from == to || !seen.insert(from) {
+            return from == to;
+        }
+        let fallback = match &slot.fallback {
+            ClipFallback::Clip(c) => c.as_str(),
+            ClipFallback::Drop => "",
+        };
+        [slot.starts_from.as_str(), slot.ends_on.as_str(), fallback].into_iter().any(|n| self.reaches(n, to, seen))
+    }
+
+    /// The clip references slot `name` plays, best first: its candidates, then its fallback's (a slot's own, or a game
+    /// clip by its reference).
+    pub fn chain(&self, name: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut at = name;
+        while let Some(slot) = self.slots.get(at).filter(|_| seen.insert(at)) {
+            out.extend(slot.candidates.iter().map(Candidate::reference));
+            match &slot.fallback {
+                ClipFallback::Clip(next) if self.slots.contains_key(next) => at = next,
+                ClipFallback::Clip(game) => {
+                    out.push(game.clone());
+                    break;
+                }
+                ClipFallback::Drop => break,
+            }
+        }
+        out
     }
 
     /// The manifest the content serves at [`SOURCES_PATH`] (MQ21): the shipped one is the bottom
@@ -612,6 +687,29 @@ mod tests {
         let r = m.references().unwrap();
         let wave = r.iter().find(|x| x.reference == m.slots["life.wave"].candidates[0].reference()).unwrap();
         assert!(wave.rules.foot_lock.is_some());
+    }
+
+    #[test]
+    fn a_slot_names_the_clips_it_joins() {
+        let text = r#"(
+          sources: { "g": (license: CC0, page: "", files: [(name: "a.bvh", sha256: ""), (name: "b.bvh", sha256: ""), (name: "c.bvh", sha256: "")]),
+                     "own": (license: CC0, page: "", rig: Native, files: [(name: "n.glb", sha256: "", skeleton: Some("x.nif"))]) },
+          slots: { "perch": (graph: "humanoid", candidates: [(source: "g", file: Some("a.bvh"), clip: "a")], looping: Whole, fallback: Clip("Roost")),
+                   "nest": (graph: "humanoid", candidates: [(source: "g", file: Some("c.bvh"), clip: "c")], fallback: Clip("perch")),
+                   "hop": (graph: "humanoid", candidates: [(source: "g", file: Some("b.bvh"), clip: "b")], starts_from: "perch", ends_on: "nest", max_gap_m: Some(0.2)) },
+        )"#;
+        let m = SourcesManifest::parse(text).unwrap();
+        let rule = |slot: &str| m.slots[slot].rules(&m.slots[slot].candidates[0]).pose_match;
+        assert_eq!(rule("hop"), Some(PoseMatch { start: Some("perch".into()), end: Some("nest".into()), max_gap_m: 0.2, ..PoseMatch::default() }));
+        assert_eq!(rule("perch"), None, "no line, no rule");
+        assert_eq!(m.chain("nest"), ["g:c.bvh:c", "g:a.bvh:a", "Roost"], "the fallback's own chain, then its game clip");
+        assert_eq!(SourcesManifest::parse(&m.to_ron()).unwrap(), m);
+
+        let fails = |from: &str, to: &str| SourcesManifest::parse(&text.replace(from, to)).unwrap_err();
+        assert!(fails("ends_on: \"nest\"", "ends_on: \"nets\"").contains("names no slot"));
+        assert!(fails("looping: Whole,", "looping: Whole, starts_from: \"hop\",").contains("leads back"));
+        assert!(fails("fallback: Clip(\"Roost\")", "fallback: Clip(\"hop\")").contains("leads back"), "through a fallback too");
+        assert!(fails("(source: \"g\", file: Some(\"b.bvh\"), clip: \"b\")", "(source: \"own\", clip: \"b\")").contains("humanoid source"));
     }
 
     #[test]

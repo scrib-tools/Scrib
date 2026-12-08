@@ -139,6 +139,28 @@ Morrowind KF). The compiled graph's `resolutions` table is the data of
 form above is a proposal for `mw_bake` (the framework treats references
 as opaque strings).
 
+### Clips that join (2026-12-08)
+
+A slot of `bevyrrowind/base/animation/sources.ron` may name the slot it starts from and the slot it ends on:
+
+```ron
+"loco.turn.left.90": (starts_from: "loco.stand.cycle", ends_on: "loco.stand.cycle", graph: "humanoid", candidates: [..]),
+```
+
+Either may be left out. `max_gap_m` raises or lowers this slot's limit. The bake then closes the gap on each body or
+refuses the take (framework: `superfargoth/docs/specs/animation.md` "Pose matching").
+
+- A name is a slot of the same graph. On a body it is the clip that slot would play there: its candidates in order,
+  then its fallback (another slot or a Morrowind clip). On a body whose idle is Morrowind's, a take is matched to that one, or
+  refused if it is too far, and the slot falls back as for any refused take.
+- The manifest is refused when a name is not a slot, is on another graph, has no candidates, or leads back to itself.
+- Editing the line in a running dev build re-bakes the slot and swaps it in, although the graph file it plays from is
+  unchanged (`mw_bake/src/anim_hot.rs`).
+- Users: the four turns in place (BG-265). A clip whose hands hold something (chair pull and push, cup) does not name a
+  pose yet: the match moves the trunk and checks the feet, not what the hands touch.
+- Report: `mw_bake` `clip_match_survey::measure_pose_matches` (ignored), gap before and after, slide, speed and verdict
+  per body, for the slots that name a pose, or for any slots or folder of takes with a pose given on the command line.
+
 ## As built (2026-10-26)
 
 - Manifest: `bevyrrowind/base/animation/sources.ron` (next to the graphs; types `mw_graphs::sources`). Candidates are

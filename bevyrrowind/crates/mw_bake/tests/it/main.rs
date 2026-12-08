@@ -10,6 +10,7 @@ mod anim_sources_real_install;
 mod attack_clips_survey;
 mod attack_windows_real_install;
 mod census_real_install;
+mod clip_match_survey;
 mod collision_real_install;
 mod content_data_real_install;
 mod creature_lab_real_install;

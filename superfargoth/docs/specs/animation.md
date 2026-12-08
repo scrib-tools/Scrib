@@ -806,6 +806,39 @@ Animation window do it in-editor, never as a runtime format: we cook at bake lik
 1e-3 rad / 0.1 mm at a key, a `Clip` base and the five errors. Content: AN37's nine combat moves, cooked per skeleton by the
 game's bake (`bevyrrowind/docs/specs/combat-clips.md` "Missing moves").
 
+### Pose matching (`ClipRules::pose_match`, 2026-12-08)
+
+A clip made on its own ends a few centimetres from the clip that follows. A cross-fade then carries a body at rest over
+that gap, and the eye sees it however smooth the fade is. The bake closes the gap inside the clip instead. Code:
+`sf_anim/src/pose_match.rs` (the steps are in its module docs), last step of `anim.retarget`.
+
+- **Reference.** A rule names the clip before and the clip after. `AnimRules::pose_products(name, skeleton)` lists the
+  products the name may be on that skeleton, best first, and the first that builds is used. None builds: that end stays
+  as it is. A reference is itself a finished clip on the same body, so it may be another clip on another body.
+- **Which frame.** A loop is entered at its first frame and left from where its loop starts. A one-shot is entered at
+  its first frame and left at its last. Both poses are compared in the character's frame, root motion taken out.
+- **Key.** The rule, the list of reference products and the digest of each one tried (`RunCx::product_builds` records
+  a product that fails as well), so a reference that changes, appears or goes re-bakes the clips that join it.
+- **Spread.** The difference at each end fades inwards with the body's own movement, not with time: at most `share`
+  (0.25) of the mean joint speed, so a resting body is not moved. A clip that moves too little uses all the movement it
+  has, up to `max_share` (0.6), then it is refused.
+- **Feet.** One offset per stance, changed in the swing, then leg IK. A foot that never lifts may slide by
+  `max_slide_m` (5 mm) and keeps the rest of its gap.
+- **Limits** (`anim.cook.pose_match.*`, all `Guess`, set from a survey of one game's clips): gap 15 cm, 1 cm left, IK miss
+  1 cm. The gap is the largest distance over girdles, spine, neck, head and limbs down to hands and feet, not fingers.
+  Over a limit the product fails with `REJECTED`, and the graph takes the slot's next candidate, then its fallback.
+- **Stance that turns.** The part of a foot's place that comes from the target rig's own stance (about 3 cm) stayed in
+  the take's space while the body turned, so a take that turns by 180 degrees ended about 6 cm off at the feet. It now
+  turns with the body, only for clips that name a pose: for every clip it would change most cooks (bug list).
+
+**Sources read.** Witkin and Popovic 1995, "Motion warping" (abstract, https://www.ri.cmu.edu/publications/motion-warping):
+keyframe-like constraints give a smooth deformation that keeps the fine structure of the motion. Daniel Holden, "Creating
+Looping Animations from Motion Capture" (https://theorangeduck.com/page/creating-looping-animations-motion-capture): the
+offset between the two ends, faded near them; a linear fade over the whole clip can add foot sliding. Kovar, Gleicher and
+Pighin 2002, "Motion Graphs" (https://perso.liris.cnrs.fr/alexandre.meyer/teaching/master_charanim/papers_pdf/motion_graph.pdf):
+a transition is allowed only under a distance threshold found by trial and different per kind of motion, and foot
+constraints are enforced afterwards. None gives a limit in centimetres. The fade over the body's movement is our choice.
+
 ## Motion matching: later, not in M3 (WISHLIST §8 kept)
 
 Motion matching (Clavet, *Motion Matching and The Road to Next-Gen

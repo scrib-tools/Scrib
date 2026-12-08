@@ -51,6 +51,7 @@ use crate::cook::{ancestors, extract_root_motion, model_of, root_meta};
 use crate::ik::{LimbGoal, LimbSolver, bend_weight, solve_limb};
 use crate::math::{affine_rotation, nlerp, twist_angle};
 use crate::mirror::{MirrorError, mirror_frame_clip};
+use crate::pose_match::{MatchPoses, PoseMatchError, PoseMatchStats, match_frame_clip};
 use crate::{
     Clip, ClipRules, CookError, CookSettings, FrameClip, LocalPose, ModelPose, PelvisFitError, PelvisFitStats, RigProfile, RootMotionRules, Skeleton, Trs,
     cook_frames,
@@ -113,6 +114,9 @@ pub struct PostReport {
     /// [`crate::ClipRules::foot_lock`]: what it did (its verdict:
     /// [`crate::FootLockStats::rejection`]), or why it could not apply.
     pub foot_lock: Option<Result<crate::FootLockStats, crate::FootLockError>>,
+    /// [`crate::ClipRules::pose_match`]: the gaps before and after (its
+    /// verdict: [`crate::PoseMatchStats::rejection`]).
+    pub pose_match: Option<Result<PoseMatchStats, PoseMatchError>>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -149,6 +153,18 @@ struct IkChain {
     source_limb: (usize, Option<(usize, usize)>),
     /// Target over source chain length (vertical goal offsets).
     limb_scale: f32,
+    /// How far the target's end stands from the hips, on the ground, beyond the source's scaled (both retarget poses):
+    /// the target's own stance, in its heading's frame.
+    stance: Vec3,
+}
+
+impl IkChain {
+    /// [`Self::stance`], from the two retarget poses (model space) and their hips.
+    fn own_stance(&self, source: &[Affine3A], target: &[Affine3A], hips: (Vec3, Vec3), scale: f32) -> Vec3 {
+        let end = *self.target.last().expect("IK chains have joints");
+        let (s, t) = (Vec3::from(source[self.source_end].translation), Vec3::from(target[end].translation));
+        ((t - hips.1) - (s - hips.0) * scale).with_y(0.0)
+    }
 }
 
 /// The source limb's bend-plane normal in model space (shared by both
@@ -283,6 +299,7 @@ impl Retargeter {
                     source_end: s_end,
                     source_limb: (s_joints[0], (s_joints.len() >= 3).then(|| (s_joints[1], s_joints[2]))),
                     limb_scale: if ls > 1e-4 { lt / ls } else { 1.0 },
+                    stance: Vec3::ZERO,
                 });
             }
             renames.push((source.name(s_end).to_owned(), target.name(t_end).to_owned()));
@@ -326,6 +343,11 @@ impl Retargeter {
             Some((_, _, ps, pt)) if ps.y.abs() > 1e-4 && pt.y.abs() > 1e-4 => pt.y / ps.y,
             _ => 1.0,
         };
+        if let Some((_, _, ps, pt)) = hips {
+            for c in &mut ik {
+                c.stance = c.own_stance(&source_model, &target_model, (ps, pt), scale);
+            }
+        }
         Ok(Self {
             source: source.clone(),
             target: target.clone(),
@@ -368,6 +390,12 @@ impl Retargeter {
     /// Retargets one local pose of the source skeleton. `ik_weights` holds
     /// one weight per IK chain (missing entries count as 1).
     pub fn pose(&self, source_local: &[Trs], ik_weights: &[f32], out: &mut [Trs]) {
+        self.pose_heading(source_local, ik_weights, &[], out);
+    }
+
+    /// [`Self::pose`] of a source that has turned by `headings` (one per IK chain, radians about +Y; missing entries
+    /// count as 0): the part of each end's place that is the target's own stance turns with it ([`Self::end_headings`]).
+    fn pose_heading(&self, source_local: &[Trs], ik_weights: &[f32], headings: &[f32], out: &mut [Trs]) {
         let (n_s, n_t) = (self.source.len(), self.target.len());
         assert!(source_local.len() == n_s && out.len() == n_t, "pose of a different skeleton");
         let mut s_model = Vec::with_capacity(n_s);
@@ -405,7 +433,8 @@ impl Retargeter {
             let c = *chain.target.last().expect("IK chains have joints");
             let s = chain.source_end;
             let d = Vec3::from(s_model[s].translation) - Vec3::from(self.source_model[s].translation);
-            let goal = Vec3::from(self.target_model[c].translation) + Vec3::new(d.x * self.scale, d.y * chain.limb_scale, d.z * self.scale);
+            let goal = Vec3::from(self.target_model[c].translation) + Vec3::new(d.x * self.scale, d.y * chain.limb_scale, d.z * self.scale)
+                + headings.get(i).filter(|h| **h != 0.0).map_or(Vec3::ZERO, |h| Quat::from_rotation_y(*h) * chain.stance - chain.stance);
             let span = chain.solver.span(chain.target.len());
             // Knee pole from the source's own bend plane (AN-22: the target's
             // FK knee offset vanishes on a straight leg and its plane flipped):
@@ -430,17 +459,43 @@ impl Retargeter {
         }
     }
 
+    /// Per frame and IK chain, the heading its stance is in: the hips' at the first frame, then turned as the end itself
+    /// turns, so it stands still while the end is planted, however the hips sway over it.
+    fn end_headings(&self, clip: &FrameClip) -> Vec<Vec<f32>> {
+        let n_s = self.source.len();
+        let Some((hips, ..)) = self.hips else { return Vec::new() };
+        let mut model = Vec::with_capacity(n_s);
+        let mut out: Vec<Vec<f32>> = Vec::with_capacity(clip.frame_count);
+        let mut last: Vec<f32> = Vec::new();
+        for pose in clip.frames.chunks_exact(n_s) {
+            model_of(&self.source, pose, &mut model);
+            let yaw = |j: usize| twist_angle((affine_rotation(&model[j]) * self.source_inv[j]).normalize(), Vec3::Y);
+            let now: Vec<f32> = self.ik.iter().map(|c| yaw(c.source_end)).collect();
+            out.push(match out.last() {
+                None => vec![yaw(hips); now.len()],
+                Some(h) => h.iter().zip(now.iter().zip(&last)).map(|(h, (a, b))| h + crate::math::wrap_angle(a - b)).collect(),
+            });
+            last = now;
+        }
+        out
+    }
+
     /// Retargets uniformly sampled frames: poses, root motion (scaled),
     /// curves and markers (contact names follow the joints), events, meta.
     pub fn frames(&self, clip: &FrameClip) -> Result<FrameClip, RetargetError> {
-        self.frames_pinned(clip, true)
+        self.frames_pinned(clip, true, false)
     }
 
     /// [`Self::frames`]; `pin` off skips the IK fix-up (module docs, step 3):
     /// a clip cooked with its contacts off declares feet that rest on nothing
     /// to pin (a body lying on furniture), so the legs keep their FK pose.
-    /// With `pin` on, a clip with no contact curve pins every frame.
-    pub(crate) fn frames_pinned(&self, clip: &FrameClip, pin: bool) -> Result<FrameClip, RetargetError> {
+    /// With `pin` on, a clip with no contact curve pins every frame. `turning`:
+    /// the target's own stance (its feet's place beyond the source's scaled
+    /// one) turns with the body ([`Self::end_headings`]); off, it stays in the
+    /// take's space, so a take that turns ends on other feet than the source
+    /// does (5 cm on a 90 degree turn of a humanoid). On for a pose-matched
+    /// clip only: every other clip was tuned without it.
+    pub(crate) fn frames_pinned(&self, clip: &FrameClip, pin: bool, turning: bool) -> Result<FrameClip, RetargetError> {
         let (n_s, n_t) = (self.source.len(), self.target.len());
         if clip.frames.len() != clip.frame_count * n_s {
             return Err(RetargetError::BadFrames);
@@ -461,13 +516,14 @@ impl Retargeter {
                 Some(eased_weights(&values, clip.rate))
             })
             .collect();
+        let headings = if turning { self.end_headings(clip) } else { Vec::new() };
         let mut frames = vec![Trs::IDENTITY; clip.frame_count * n_t];
         let mut weights = vec![if pin { 1.0 } else { 0.0 }; self.ik.len()];
         for f in 0..clip.frame_count {
             for (w, c) in weights.iter_mut().zip(&contact).filter(|_| pin) {
                 *w = c.as_ref().map_or(1.0, |c| c[f]);
             }
-            self.pose(&clip.frames[f * n_s..(f + 1) * n_s], &weights, &mut frames[f * n_t..(f + 1) * n_t]);
+            self.pose_heading(&clip.frames[f * n_s..(f + 1) * n_s], &weights, headings.get(f).map_or(&[], Vec::as_slice), &mut frames[f * n_t..(f + 1) * n_t]);
         }
         let s = self.scale;
         let mut out = FrameClip {
@@ -518,17 +574,17 @@ impl Retargeter {
     /// in the pose, in the take's space. With `rules.extract` off (or no
     /// axis kept) the clip is only re-based.
     pub fn frames_with_root(&self, clip: &FrameClip, rules: &RootMotionRules) -> Result<FrameClip, RetargetError> {
-        self.frames_with_root_pinned(clip, rules, true)
+        self.frames_with_root_pinned(clip, rules, true, false)
     }
 
-    fn frames_with_root_pinned(&self, clip: &FrameClip, rules: &RootMotionRules, pin: bool) -> Result<FrameClip, RetargetError> {
+    fn frames_with_root_pinned(&self, clip: &FrameClip, rules: &RootMotionRules, pin: bool, turning: bool) -> Result<FrameClip, RetargetError> {
         let Some((_, ht, _, pt)) = self.hips else {
             return Err(RetargetError::NoHips);
         };
         if clip.root_motion.is_some() {
             return Err(RetargetError::SourceRootMotion);
         }
-        let mut out = self.frames_pinned(clip, pin)?;
+        let mut out = self.frames_pinned(clip, pin, turning)?;
         let (n_t, n) = (self.target.len(), out.frame_count);
         out.meta.root_motion_mode = rules.mode;
         if n == 0 {
@@ -593,7 +649,8 @@ impl Retargeter {
     /// `pelvis_fit.rs`), then [`crate::ClipRules::mirror`] (poses, root track,
     /// side names; `mirror.rs`), then the cook. Only `rules.pelvis_fit`,
     /// [`crate::ClipRules::foot_lock`] (after the fit; `foot_lock.rs`) and
-    /// `rules.mirror` are read (and `rules.contacts.enabled`: off, the legs
+    /// `rules.mirror`, and then [`crate::ClipRules::pose_match`] onto `poses`
+    /// (`pose_match.rs`), are read (and `rules.contacts.enabled`: off, the legs
     /// get no IK fix-up, [`Self::frames`]); callers cook the source without them. A rule
     /// that can't apply (no profile, an additive clip for the mirror) is
     /// reported and the clip cooked without it; an additive clip is never
@@ -604,6 +661,7 @@ impl Retargeter {
         root: Option<&RootMotionRules>,
         profile: Option<&RigProfile>,
         rules: &ClipRules,
+        poses: &MatchPoses,
         settings: &CookSettings,
     ) -> Result<(Clip, PostReport), RetargetError> {
         if clip.skeleton != self.source.id() {
@@ -611,9 +669,10 @@ impl Retargeter {
         }
         let source = FrameClip::from_clip(clip);
         let pin = rules.contacts.enabled;
+        let turning = rules.pose_match.is_some();
         let mut frames = match root {
-            Some(root) => self.frames_with_root_pinned(&source, root, pin)?,
-            None => self.frames_pinned(&source, pin)?,
+            Some(root) => self.frames_with_root_pinned(&source, root, pin, turning)?,
+            None => self.frames_pinned(&source, pin, turning)?,
         };
         let pelvis_fit = rules.pelvis_fit.as_ref().filter(|_| !frames.meta.additive).map(|fit| {
             profile.ok_or(PelvisFitError::NoLegs).and_then(|p| crate::fit_frame_clip(&self.target, p, &mut frames, fit))
@@ -623,11 +682,15 @@ impl Retargeter {
         });
         let mirror =
             rules.mirror.as_ref().map(|m| profile.ok_or(MirrorError::NoProfile).and_then(|p| mirror_frame_clip(&self.target, p, m, &mut frames)));
+        let pose_match = rules.pose_match.as_ref().filter(|_| !frames.meta.additive).map(|m| {
+            let contacts = rules.foot_lock.clone().unwrap_or_default();
+            profile.ok_or(PoseMatchError::NoLegs).and_then(|p| match_frame_clip(&self.target, p, &mut frames, m, poses, &contacts))
+        });
         let mut out = cook_frames(&self.target, &frames, settings)?;
         if root.is_some() && out.root_motion.is_some() {
             root_meta(&mut out);
         }
-        Ok((out, PostReport { pelvis_fit, mirror, foot_lock }))
+        Ok((out, PostReport { pelvis_fit, mirror, foot_lock, pose_match }))
     }
 }
 

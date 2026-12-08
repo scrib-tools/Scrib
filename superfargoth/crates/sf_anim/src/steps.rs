@@ -22,9 +22,9 @@ use serde::{Deserialize, Serialize};
 use sf_bake::{BakeError, Baker, Digest, PlanCx, ProductKey, RunCx, Step};
 
 use crate::{
-    AnimImporter, AnimSource, CLIP_FORMAT, Clip, ClipRules, CookSettings, RIG_PROFILE_FORMAT, RetargetRig, Retargeter, RigHints,
-    PostReport, RigProfile, RootMotionRules, SKELETON_FORMAT, Skeleton, SkeletonRules, apply_distance, cook_clip_for, detect_profile,
-    transfer_contacts,
+    AnimImporter, AnimSource, CLIP_FORMAT, Clip, ClipEnd, ClipRules, MatchPoses, CookSettings, RIG_PROFILE_FORMAT, RetargetRig, Retargeter, RigHints,
+    PostReport, RigProfile, RootMotionRules, SKELETON_FORMAT, Skeleton, SkeletonRules, Trs, apply_distance, cook_clip_for, detect_profile,
+    reference_pose, transfer_contacts,
 };
 
 pub const SKELETON_COOK: &str = "skeleton.cook";
@@ -32,7 +32,7 @@ pub const ANIM_COOK: &str = "anim.cook";
 pub const ANIM_RETARGET: &str = "anim.retarget";
 
 /// Opens the error of an `anim.retarget` product the cook rejected on its
-/// verdict (a foot lock that can't hide the slide): not a bake failure, the
+/// verdict (a foot lock that can't hide the slide, a pose too far from the clip it joins): not a bake failure, the
 /// slot plays its next candidate or its fallback. Hosts sort those apart by it.
 pub const REJECTED: &str = "rejected by the cook";
 pub const RIG_PROFILE: &str = "rig.profile";
@@ -142,14 +142,23 @@ pub trait AnimRules: Send + Sync {
     fn retargeted(&self, file: &str, clip: &str, skeleton: &str) -> bool {
         self.retarget_root(file, clip, skeleton).is_some()
     }
+    /// The products `name` (a [`crate::PoseMatch::start`] or `end`) may be on
+    /// the skeleton from `skeleton`, best first: the first that builds is the
+    /// one the game plays there, and its pose is matched. None builds: that
+    /// end of the clip stays as it is. Names must not lead back to the clip
+    /// that gives them (a cycle fails the product). Both the list and the
+    /// products' contents are in the bake key.
+    fn pose_products(&self, _name: &str, _skeleton: &str) -> Vec<ProductKey> {
+        Vec::new()
+    }
 }
 
 /// `rules` without the target-rig rules ([`ClipRules::pelvis_fit`],
-/// [`ClipRules::mirror`], [`ClipRules::foot_lock`]): the source cook of a retargeted clip
+/// [`ClipRules::mirror`], [`ClipRules::foot_lock`], [`ClipRules::pose_match`]): the source cook of a retargeted clip
 /// ([`AnimRules::retargeted`]), which [`retarget_product`] fits and mirrors
 /// on the target.
 pub fn source_rules(rules: &ClipRules) -> ClipRules {
-    ClipRules { pelvis_fit: None, mirror: None, foot_lock: None, ..rules.clone() }
+    ClipRules { pelvis_fit: None, mirror: None, foot_lock: None, pose_match: None, ..rules.clone() }
 }
 
 /// The `anim.retarget` product of `clip` (an `anim.cook` product on the
@@ -161,19 +170,21 @@ pub fn source_rules(rules: &ClipRules) -> ClipRules {
 /// [`crate::mirror::mirror_side`]), then [`ClipRules::distance`] measured on
 /// the target's root track. A target-rig rule that can't apply fails the
 /// clip, and so does a foot lock that rejects it
-/// ([`crate::FootLockStats::rejection`]): the graph compile then takes the
+/// ([`crate::FootLockStats::rejection`]) or a pose match onto `poses` that
+/// does ([`crate::PoseMatchStats::rejection`]): the graph compile then takes the
 /// slot's next candidate or its fallback (`sf_anim_graph` steps). The bake step and review tools
 /// that cook in process share it.
 pub fn retarget_product(
     retargeter: &Retargeter,
     clip: &Clip,
     root: Option<&RootMotionRules>,
-    target: &Skeleton,
     profile: &RigProfile,
     rules: &ClipRules,
+    poses: &MatchPoses,
     settings: &CookSettings,
 ) -> Result<(Clip, PostReport), String> {
-    let (mut out, report) = retargeter.clip_post(clip, root, Some(profile), rules, settings).map_err(|e| e.to_string())?;
+    let target = retargeter.target();
+    let (mut out, report) = retargeter.clip_post(clip, root, Some(profile), rules, poses, settings).map_err(|e| e.to_string())?;
     if let Some(Err(e)) = &report.pelvis_fit {
         return Err(format!("pelvis fit: {e}"));
     }
@@ -185,6 +196,15 @@ pub fn retarget_product(
         (Some(Ok(stats)), Some(rule)) => {
             if let Some(why) = stats.rejection(rule) {
                 return Err(format!("{REJECTED}: foot lock: {why} ({stats})"));
+            }
+        }
+        _ => {}
+    }
+    match (&report.pose_match, &rules.pose_match) {
+        (Some(Err(e)), _) => return Err(format!("pose match: {e}")),
+        (Some(Ok(stats)), Some(rule)) => {
+            if let Some(why) = stats.rejection(rule) {
+                return Err(format!("{REJECTED}: pose match: {why} ({stats})"));
             }
         }
         _ => {}
@@ -458,6 +478,19 @@ impl AnimRetargetStep {
         self.0.rules.rig(path).ok_or_else(|| BakeError::step(key, format!("skeleton {path:?} has no retarget rig")))
     }
 
+    /// The pose of the clip [`ClipRules::pose_match`] names at `end`, on the target. Which product it is depends on which
+    /// of them build: each asked for is a dependency, failed ones included.
+    fn pose(&self, key: &ProductKey, rules: &ClipRules, end: ClipEnd, target: &str, cx: &mut RunCx<'_>) -> Result<Option<Vec<Trs>>, BakeError> {
+        let Some(name) = rules.pose_match.as_ref().and_then(|m| m.name(end)) else { return Ok(None) };
+        for p in self.0.rules.pose_products(name, target) {
+            if cx.product_builds(&p.step, &p.subject)? {
+                let clip = Clip::from_bytes(&cx.product(&p.step, &p.subject)?).map_err(|e| BakeError::step(key, format!("{name:?}: {e}")))?;
+                return Ok(Some(reference_pose(&clip, end)));
+            }
+        }
+        Ok(None)
+    }
+
     /// [`AnimRules::retarget_root`] of the `anim.cook` subject `anim`.
     fn root(&self, anim: &str) -> Option<RootMotionRules> {
         let (skeleton, file, clip) = parse_anim_subject(anim)?;
@@ -495,6 +528,7 @@ impl Step for AnimRetargetStep {
         // 9: the fit measures the pelvis height on that top joint too (the hips, not a biped's `Spine`).
         // 10: target-rig rule `ClipRules::foot_lock` (`foot_lock.rs`; keyed when set): a rejected clip fails.
         // 11: the foot lock's contacts are low and slow (BG-200: a travelling clip's swing foot is free).
+        // Unchanged for `ClipRules::pose_match` (`pose_match.rs`; keyed when set): clips without it cook as before.
         11
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
@@ -522,6 +556,11 @@ impl Step for AnimRetargetStep {
         if let Some(lock) = &rules.foot_lock {
             cx.param("foot_lock", bytes_of(lock));
         }
+        if let Some(m) = &rules.pose_match {
+            cx.param("pose_match", bytes_of(m));
+            let names = [ClipEnd::Start, ClipEnd::End].map(|end| m.name(end).map(|n| self.0.rules.pose_products(n, target)));
+            cx.param("pose_match.products", bytes_of(&names.map(|p| p.map(|p| p.into_iter().map(|k| (k.step, k.subject)).collect::<Vec<_>>()))));
+        }
         cx.param("settings", self.0.settings.key_bytes());
         cx.param("format", CLIP_FORMAT.to_le_bytes().to_vec());
         Ok(())
@@ -537,7 +576,9 @@ impl Step for AnimRetargetStep {
         let retargeter = Retargeter::new(&source, &source_rig, &target, &target_rig).map_err(|e| BakeError::step(&key, e))?;
         let profile = read_profile(&key, target_path, cx)?;
         let root = self.root(anim);
-        let (cooked, _) = retarget_product(&retargeter, &clip, root.as_ref(), &target, &profile, &self.rules(anim), &self.0.settings)
+        let rules = self.rules(anim);
+        let poses = MatchPoses { start: self.pose(&key, &rules, ClipEnd::Start, target_path, cx)?, end: self.pose(&key, &rules, ClipEnd::End, target_path, cx)? };
+        let (cooked, _) = retarget_product(&retargeter, &clip, root.as_ref(), &profile, &rules, &poses, &self.0.settings)
             .map_err(|e| BakeError::step(&key, e))?;
         Ok(cooked.to_bytes())
     }

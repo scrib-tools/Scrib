@@ -260,6 +260,7 @@ yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on 
 - Status: awaiting owner (2026-12-08). Not seen in the game.
 - **PASS with a defect (owner 2026-12-08, 82ea55fe):** "it's good but they have this little 'jolt' at the end when their animation will blend suddenly with their idle pose" (BG-257). **Jolt fixed, PASS (owner 2026-12-08, f029d276 on `wt/joins`):** the jolt at the end of a turn is gone ("yes, well done"), the end looks natural, not slow or floaty ("yeah good"), the feet stay put ("yes").
 - **Seen again (owner 2026-12-08, 19daf5c6, graphs as files):** stand and turn as before: yes; a live graph edit arrives and goes back without a restart: yes. But "some jumps and jolts still", "very noticeable" from the turn to the idle on 2 of the 5 (BG-265, open).
+- **Awaiting owner again (2026-12-08, BG-265; run `bevyrrowind bake` first):** each turn now starts and ends in the idle's own pose, closed at the bake while the feet step. Ask: (1) Is the move from the turn to the idle gone on all five, most of all the right turns? (2) Do the last steps of a turn look natural, not reaching or hurried? (3) Do the feet still stay put while they stand?
 
 ### ANIM-23: the hips on slopes and stairs (`owner_launch.sh scene level-body-lab`)
 - Kind: test scene `level-body-lab` (dev build, after a `bevyrrowind bake`), noon, you in third person. Kit key (`levels/body-lab.kit.ron`): `Alt+5` hips follow the feet on / off (starts off); the toast names the arm (`Hips follow the feet: ...`).

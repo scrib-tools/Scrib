@@ -166,7 +166,7 @@ fn the_root_track_turns_and_drifts_the_other_way() {
     // The same on the target-rig path: cooked, retargeted with the rule.
     let settings = CookSettings::default();
     let source = cook_frames(&biped(), &turning_take(), &settings).unwrap();
-    let (out, report) = identity().clip_post(&source, None, Some(&profile()), &mirror_rules(), &settings).unwrap();
+    let (out, report) = identity().clip_post(&source, None, Some(&profile()), &mirror_rules(), &MatchPoses::default(), &settings).unwrap();
     assert_eq!(report.mirror, Some(Ok(())));
     let (at, yaw) = out.root_at(out.duration);
     assert!(at.distance(Vec3::new(-0.4, 0.0, 1.0)) < 1e-3 && (yaw + 30f32.to_radians()).abs() < 1e-3, "{at} {yaw}");
@@ -242,10 +242,10 @@ fn without_the_rule_keys_and_clips_do_not_change() {
     let r = identity();
     let settings = CookSettings::default();
     let reference = r.clip(&source, &settings).unwrap().to_bytes();
-    let (none, report) = r.clip_post(&source, None, Some(&profile()), &plain, &settings).unwrap();
+    let (none, report) = r.clip_post(&source, None, Some(&profile()), &plain, &MatchPoses::default(), &settings).unwrap();
     assert_eq!(report, PostReport::default());
     assert_eq!(none.to_bytes(), reference);
-    let (refused, report) = r.clip_post(&source, None, None, &mirror_rules(), &settings).unwrap();
+    let (refused, report) = r.clip_post(&source, None, None, &mirror_rules(), &MatchPoses::default(), &settings).unwrap();
     assert_eq!(report.mirror, Some(Err(MirrorError::NoProfile)));
     assert_eq!(refused.to_bytes(), reference);
 }
@@ -272,8 +272,8 @@ fn the_mirror_keeps_the_fitted_seat_height() {
     let fit = ClipRules { pelvis_fit: Some(PelvisFit::new(0.6, HubEnd::Last)), ..ClipRules::default() };
     let both = ClipRules { mirror: Some(MirrorRules::default()), ..fit.clone() };
     let r = identity();
-    let (fitted, fr) = r.clip_post(&source, None, Some(&profile()), &fit, &settings).unwrap();
-    let (mirrored, mr) = r.clip_post(&source, None, Some(&profile()), &both, &settings).unwrap();
+    let (fitted, fr) = r.clip_post(&source, None, Some(&profile()), &fit, &MatchPoses::default(), &settings).unwrap();
+    let (mirrored, mr) = r.clip_post(&source, None, Some(&profile()), &both, &MatchPoses::default(), &settings).unwrap();
     assert!(matches!(fr.pelvis_fit, Some(Ok(_))) && fr.mirror.is_none(), "{fr:?}");
     assert_eq!((mr.pelvis_fit, mr.mirror), (fr.pelvis_fit, Some(Ok(()))));
     let s = biped();

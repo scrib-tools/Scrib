@@ -300,7 +300,7 @@ pub enum FootLockError {
     NoLegs,
 }
 
-fn smoothstep(x: f32) -> f32 {
+pub(crate) fn smoothstep(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
@@ -350,7 +350,7 @@ fn smooth_rotations(clip: &mut FrameClip, joints: usize, looped: bool, sigma_fra
 }
 
 /// The root transform of frame `f` (identity without a root track).
-fn root_of(clip: &FrameClip, f: usize) -> Affine3A {
+pub(crate) fn root_of(clip: &FrameClip, f: usize) -> Affine3A {
     clip.root_motion.as_ref().and_then(|r| r.frames.get(f)).map_or(Affine3A::IDENTITY, |&[x, y, z, yaw]| {
         Affine3A::from_rotation_translation(Quat::from_rotation_y(yaw), Vec3::new(x, y, z))
     })
@@ -358,9 +358,9 @@ fn root_of(clip: &FrameClip, f: usize) -> Affine3A {
 
 /// A planted run on the frame cycle: `len` frames from `start` (wrapping on a loop).
 #[derive(Clone, Copy, Debug)]
-struct Run {
-    start: usize,
-    len: usize,
+pub(crate) struct Run {
+    pub(crate) start: usize,
+    pub(crate) len: usize,
 }
 
 /// Ground speed per cycle frame, m/s, of a point at `points` (clip space): central differences, one-sided at a
@@ -566,6 +566,23 @@ fn runs_of(heights: &[f32], speeds: &Speeds, looped: bool, min_len: usize) -> Ve
     runs
 }
 
+/// Step 2 for every foot of a clip: `feet` each foot's clip-space positions per cycle frame, `roots` the root track, `lap`
+/// as [`plan_leg`]'s.
+pub(crate) fn planted_runs(clip: &FrameClip, feet: &[Vec<Vec3>], roots: &[Affine3A], looped: bool, lap: Affine3A, rule: &FootLock) -> Vec<Vec<Run>> {
+    let min_len = (rule.min_run_s * clip.rate).round().max(1.0) as usize;
+    let period = feet.first().map_or(0, Vec::len);
+    let body: Vec<Vec3> = roots[..period].iter().map(|r| r.translation.into()).collect();
+    let body_speed = ground_speeds(&body, looped, lap, clip.rate);
+    feet.iter()
+        .map(|leg_feet| {
+            let heights: Vec<f32> = leg_feet.iter().map(|p| p.y).collect();
+            let foot_speed = ground_speeds(leg_feet, looped, lap, clip.rate);
+            let speeds = Speeds { foot: &foot_speed, body: &body_speed, rule, keep: (-rule.swing_brake / clip.rate).exp() };
+            runs_of(&heights, &speeds, looped, min_len)
+        })
+        .collect()
+}
+
 /// One leg's lock plan: per frame of the cycle, the goal's ground position
 /// (clip space, the frame's own lap); `None`: FK.
 type Goals = Vec<Option<Vec2>>;
@@ -695,21 +712,11 @@ pub fn lock_frame_clip(skeleton: &Skeleton, profile: &RigProfile, clip: &mut Fra
         }
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (min_len, ramp) = ((rule.min_run_s * clip.rate).round().max(1.0) as usize, (rule.blend_s * clip.rate).round().max(0.0) as usize);
-    let body: Vec<Vec3> = roots[..period].iter().map(|r| r.translation.into()).collect();
-    let body_speed = ground_speeds(&body, looped, lap, clip.rate);
-    let mut feet_planted = Vec::with_capacity(feet.len());
-    let goals: Vec<Goals> = feet
-        .iter()
-        .map(|leg_feet| {
-            let heights: Vec<f32> = leg_feet.iter().map(|p| p.y).collect();
-            let foot_speed = ground_speeds(leg_feet, looped, lap, clip.rate);
-            let speeds = Speeds { foot: &foot_speed, body: &body_speed, rule, keep: (-rule.swing_brake / clip.rate).exp() };
-            let runs = runs_of(&heights, &speeds, looped, min_len);
-            feet_planted.push(runs.len());
-            plan_leg(leg_feet, &runs, looped, lap, ramp, rule.end_move_m, &mut stats)
-        })
-        .collect();
+    let ramp = (rule.blend_s * clip.rate).round().max(0.0) as usize;
+    let runs = planted_runs(clip, &feet, &roots, looped, lap, rule);
+    let feet_planted: Vec<usize> = runs.iter().map(Vec::len).collect();
+    let goals: Vec<Goals> =
+        feet.iter().zip(&runs).map(|(leg_feet, runs)| plan_leg(leg_feet, runs, looped, lap, ramp, rule.end_move_m, &mut stats)).collect();
     if looped && xz(lap.translation.into()).length() * clip.rate / period as f32 >= rule.swing_speed {
         stats.unplanted = feet_planted.iter().map(|&n| u32::from(n == 0)).sum();
     }
