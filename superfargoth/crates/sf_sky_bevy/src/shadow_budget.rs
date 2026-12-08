@@ -586,7 +586,7 @@ fn gate_reference(
         let c = crate::ambient_color(sky, o).to_linear();
         sf_sky::luminance(bevy_math::Vec3::new(c.red, c.green, c.blue))
     });
-    Some(sky_reference_lux(sky, sky.ambient * ambient))
+    Some(sky_reference_lux(sky, sky.flat_ambient() * ambient))
 }
 
 /// Initial interior fill stagger under 2D shadow atlas mode.

@@ -7,6 +7,7 @@ use crate::atmosphere::{AtmosphereModel, visible_disk_fraction};
 use crate::celestial::{Celestial, Orbit};
 use crate::clock::{Calendar, SkyClock};
 use crate::curve::KeyCurve;
+use crate::fill::{CloudAmbient, TwilightHold};
 use crate::night::{MAX_MOONS, Moon, MoonPath, MoonState, Moonlight, NightGlow, NightSky, StarField, SunDiskLook};
 use crate::weather::Weather;
 
@@ -51,6 +52,10 @@ pub struct SkySettings {
     /// degrees. Physically based sky light comes from the atmosphere's
     /// environment map; this is a small artistic floor for night readability.
     pub ambient: KeyCurve,
+    /// Keeps that floor's on-screen value between night and day ([`Self::ambient_floor`]).
+    pub twilight: TwilightHold,
+    /// The cloud deck's own flat light by day ([`Self::cloud_ambient`]).
+    pub cloud_ambient: CloudAmbient,
     /// The night sky's own glow, tied to [`Self::ambient`] (sky-lighting.md "Night sky glow").
     pub night_glow: NightGlow,
     /// Below this sun elevation (degrees) the moon takes over shadows.
@@ -85,7 +90,9 @@ impl Default for SkySettings {
                 (45.0, 14.0),
             ]),
             exposure_range: ExposureRange::default(),
-            ambient: KeyCurve::new(vec![(-12.0, 0.03), (-4.0, 0.0)]),
+            ambient: KeyCurve::new(vec![(crate::fill::NIGHT_DEG, 0.03), (-4.0, 0.0)]),
+            twilight: TwilightHold::default(),
+            cloud_ambient: CloudAmbient::default(),
             night_glow: NightGlow::default(),
             sun_shadow_min_elevation_deg: -1.0,
             moon_shadow_min_elevation_deg: 3.0,
@@ -207,8 +214,10 @@ pub struct SkyState {
     pub moon: SkyLight,
     /// Camera EV100.
     pub ev100: f32,
-    /// Ambient floor, nits.
+    /// Ambient floor, nits (the night sky's glow follows it).
     pub ambient: f32,
+    /// The cloud deck's own flat light, nits, in the floor's colour: zero at night and without cover.
+    pub cloud_ambient: f32,
     /// Tint of the ambient floor from the weather ([`Weather::ambient_tint`]).
     pub ambient_tint: Option<Vec3>,
     /// Hue of the night sky's glow from the weather ([`Weather::night_sky_tint`]).
@@ -217,8 +226,15 @@ pub struct SkyState {
     pub night: NightSky,
 }
 
+impl SkyState {
+    /// The whole flat ambient on the scene, nits: the floor and the cloud deck's light.
+    pub fn flat_ambient(&self) -> f32 {
+        self.ambient + self.cloud_ambient
+    }
+}
+
 /// Quadrature steps for the CPU transmittance (error < 0.5% at the horizon).
-const TRANSMITTANCE_SAMPLES: u32 = 48;
+pub(crate) const TRANSMITTANCE_SAMPLES: u32 = 48;
 
 /// Share of the light the atmosphere scatters that heads down to the ground
 /// ([`SkySettings::sky_fill`]): Rayleigh scattering is symmetric (half down); forward-peaked
@@ -265,8 +281,9 @@ impl SkySettings {
             celestial,
             sun,
             moon,
-            ev100: self.exposure_range.clamp(self.exposure.sample(sun_deg)),
-            ambient: self.ambient.sample(sun_deg),
+            ev100: self.schedule_ev100(sun_deg),
+            ambient: self.ambient_floor(sun_deg),
+            cloud_ambient: self.cloud_ambient(celestial.sun.elevation, weather),
             ambient_tint: weather.ambient_tint,
             night_sky_tint: weather.night_sky_tint,
             night,

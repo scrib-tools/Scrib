@@ -160,6 +160,9 @@ pub struct SkyTerms {
     /// relative to the renderer's default tint (1 = same brightness). Any
     /// curve empty: this preset has no say (the renderer's default tint).
     pub ambient_tint_by_hour: [KeyCurve; 3],
+    /// Brightness of the cloud deck's own light over the hour of day, relative to a reference
+    /// overcast (`sf_sky::Weather::cloud_ambient`; empty: 1).
+    pub cloud_ambient_by_hour: KeyCurve,
     /// Hue of the night sky's glow over the hour of day (`sf_sky::Weather::night_sky_tint`):
     /// linear R, G and B curves, only the hue counts. Any curve empty: no say (the floor's
     /// colour).
@@ -205,6 +208,7 @@ impl Default for SkyTerms {
             sun_glare: w.sun_glare,
             haze_by_hour: KeyCurve::default(),
             ambient_tint_by_hour: Default::default(),
+            cloud_ambient_by_hour: KeyCurve::default(),
             night_sky_tint_by_hour: Default::default(),
             moonlight_tint_by_hour: Default::default(),
         }

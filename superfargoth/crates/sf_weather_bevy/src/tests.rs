@@ -176,6 +176,7 @@ fn sky_book() -> WeatherBook {
         },
         sky: SkyTerms {
             overcast_dimming: 0.7,
+            cloud_ambient_by_hour: sf_sky_bevy::sf_sky::KeyCurve::constant(0.6),
             ..SkyTerms::default()
         },
         fog: FogTerms {
@@ -249,6 +250,7 @@ fn frame_drives_clouds_and_fog() {
     let sky = &w.resource::<sf_sky_bevy::WeatherState>().0;
     assert!((sky.cloud_cover - clouds.mean_cover()).abs() < 1e-6);
     assert!((sky.overcast_dimming - 0.7).abs() < 1e-6);
+    assert!((sky.cloud_ambient - 0.6).abs() < 1e-6);
 
     // A pinned genus keeps the weather's wind.
     let pin = CloudWeather::preset(sf_atmos_bevy::sf_atmos::CloudPreset::Cirrus);

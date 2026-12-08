@@ -13,5 +13,7 @@ pub mod water;
 pub mod weather;
 pub mod worldgen_water;
 #[cfg(test)]
+mod light_budget_tests;
+#[cfg(test)]
 #[path = "tunables_tests.rs"]
 mod tunables_tests;

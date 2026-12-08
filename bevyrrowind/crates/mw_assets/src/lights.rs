@@ -143,10 +143,11 @@ impl LightCalibration {
     }
 
     /// The exterior sky under this calibration: the exposure floor (the range's top stays), the
-    /// night ambient floor (fading out by -4° as the sky's own light takes over) and the moonlight.
+    /// night ambient floor and the moonlight. The floor's own curve fades out by -4°; the
+    /// framework's dusk hold (`exposure.twilight.*`) keeps it on screen until the sky takes over.
     pub fn apply_sky(&self, sky: &mut sf_sky_bevy::sf_sky::SkySettings) {
         sky.exposure_range.min_ev100 = self.exposure_floor_ev100;
-        sky.ambient = sf_sky_bevy::sf_sky::KeyCurve::new(vec![(-12.0, self.night_ambient_nits), (-4.0, 0.0)]);
+        sky.ambient = sf_sky_bevy::sf_sky::KeyCurve::new(vec![(sf_sky_bevy::sf_sky::fill::NIGHT_DEG, self.night_ambient_nits), (-4.0, 0.0)]);
         sky.moonlight = sf_sky_bevy::sf_sky::Moonlight { full_lux: self.full_moonlight_lux(), artistic: true };
     }
 

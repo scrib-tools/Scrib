@@ -22,9 +22,15 @@ get shadow maps (see [shadows](shadows.md)). Night readability comes from an amb
 - **Clustering.** Bevy 0.20 GPU clustering is the default on desktop; we set no `ClusterConfig` (grep finds none).
   Extraction re-runs every frame for animated lights; per [lights spec](../../../superfargoth/docs/specs/lights.md) neither
   that nor `prepare_lights` showed up above 0.4 ms. No light budget or draw distance exists beyond the shadow budget.
-- **Night brightness and ambient.** The exterior ambient floor is `night_ambient_nits` 4 (sun below -12 deg, fading
-  out by -4 deg; `LightCalibration::apply_sky` `lights.rs:93`); the exposure floor is EV100 4.5 (owner EX-1, 2026-11-17; was 3.5).
-  Both, the moon ratio and the sky glow ratio are live tunables (`exposure.min_ev100`, `sky.night.ambient_nits`,
+- **Night brightness and ambient.** The exterior ambient floor is `night_ambient_nits` 4 (sun below -12 deg;
+  `LightCalibration::apply_sky` in `mw_assets/src/lights.rs`). Through twilight it rises with the exposure *schedule*, so it keeps its
+  on-screen value until the sun is at 0 deg, and is gone at 4 deg (dusk hold: `exposure.twilight.strength`, `.hold_deg`, `.end_deg`;
+  strength 0 = its own fade to 0 by -4 deg). By day the cloud deck adds its own flat light, by cover, sun height and the weather's ini
+  brightness over Overcast's (`sky.cloud.ambient_nits` 5000, `sky.cloud.weather_brightness`; 0 at night). Both in
+  `superfargoth/crates/sf_sky/src/fill.rs`, bound by `SkyPlugin`; `SkyState::flat_ambient` is their sum, which the camera's
+  `AmbientLight` and the shadow gates read, while the night glow follows the floor only. No weather is darker than night on the CPU
+  model (`mw_environment_bevy/src/light_budget_tests.rs`; table in [exposure-tonemap](../../../superfargoth/docs/specs/exposure-tonemap.md)).
+  The exposure floor is EV100 4.5 (owner EX-1, 2026-11-17; was 3.5). The two floors, the moon ratio and the sky glow ratio are live tunables (`exposure.min_ev100`, `sky.night.ambient_nits`,
   `sky.moon.light_floor_ratio`, `sky.night.glow_ratio`; `mw_assets::lights::add_night_tunables`, exterior only);
   the moon scatters `sky.moon.sky_scatter` (0.15) of its light into the sky (vendored per-light scale, E1b); interior cell
   ambient is 300 nits x cell colour (`ambient` `:106`). The flat ambient lights diffuse only

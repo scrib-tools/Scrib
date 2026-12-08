@@ -24,8 +24,8 @@ Not in this feature: HDR display output (upstream unfinished: bevy #26357, #2635
 - Exteriors: EV100 = schedule of sun elevation, clamped (`sf_sky/src/sky.rs` `evaluate`), written to `Exposure` at
   `sf_sky_bevy/src/lib.rs:830` and `:991`. Interiors: fixed `SCENE_EV100` 7 (`mw_doors_bevy/src/lib.rs:390`, saved and restored there).
 - Night: `exposure.min_ev100` 4.5, `sky.night.ambient_nits` 4 (`mw_assets/src/lights.rs`); E1/E1b await the owner (EX-1).
-- Overcast reads as dark as night, and dusk (sun -6..-3 deg) darker: calculated in
-  [research 2026-11-26](../research/exposure-overcast-2026-11-26.md) §2, not measured.
+- Overcast read as dark as night and dusk darker (calculated in
+  [research 2026-11-26](../research/exposure-overcast-2026-11-26.md) §2): measured, and fixed as lighting, in slice 2a below.
 - No `AutoExposure` inserted, no tonemap or grade tunable; Bevy's default `TonyMcMapface`. Bloom on from Medium up
   (`graphics_presets.ron:145-149`).
 - DLSS gets `DlssSuperResolutionExposure::Automatic` (`bevy_anti_alias-0.20.1/src/dlss/node.rs:49`): it estimates exposure itself.
@@ -85,9 +85,14 @@ In `auto`: metered scene EV -> compensation curve -> speeds -> clamp -> rendered
 
 ### Light that was missing (lighting, not exposure: applies in every mode)
 
-- **Dusk hold:** the night ambient floor keeps its on-screen value until the sky takes over. Formula and tunables: X1 in the
-  2026-11-26 spec, "Twilight hold". In `auto` its input is still the schedule's EV, never the adapted one (no feedback loop).
-- **Cloud ambient:** the deck's own diffuse light by day, from the weather's data brightness. X3 in the same spec.
+Both in `sf_sky/src/fill.rs`, from X1 and X3 of the 2026-11-26 spec; what changed against it is in "Slice 2a as built".
+
+- **Dusk hold:** the night ambient floor keeps its on-screen value until the sky takes over: above -12 deg of sun, floor(e) =
+  floor(-12) x 2^(schedule EV(e) - schedule EV(-12)) x w(e), w = 1 up to `exposure.twilight.hold_deg`, linear to 0 at `.end_deg`, never
+  under the floor's own curve. In `auto` its input is still the schedule's EV, never the adapted one (no feedback loop).
+- **Cloud ambient:** the deck's own diffuse light by day, `sky.cloud.ambient_nits` x cover x sin(e) x the sun's transmittance in clean
+  air x (the weather's data brightness)^`sky.cloud.weather_brightness`. It joins the camera's `AmbientLight` (so fog and water see it)
+  and the shadow gates' fill, never the night glow.
 
 ### Local exposure
 
@@ -117,6 +122,7 @@ Target: meter + adaptation + local exposure <= 0.4 ms GPU on High (a budget, not
    Tests: shaders link and validate; history ratio exact on the CPU twin or uniform; a headless app gives `AutoExposureState`.
    **Built 2026-12-08**, see "Slice 1 as built".
 2. **Exposure control and missing light.** Light-budget measurement (X0), dusk hold, cloud ambient, modes, curve, clamps, cut resets, interiors.
+   **2a (measurement, dusk hold, cloud ambient) built 2026-12-08**, see "Slice 2a as built"; 2b is the rest.
    Decide the metering source from what the frame holds (albedo available or not) and write it here.
    Tests: dusk never darker than deep night on the CPU model; curve hits its targets; reset on each cut; an override changes behaviour.
 3. **Local exposure + GT7 + grade tunables.** Tests: neutral settings are an identity; GT7 matches the reference code's values.
@@ -147,6 +153,69 @@ Target: meter + adaptation + local exposure <= 0.4 ms GPU on High (a budget, not
 - **DLSS:** texture, scale and pre-exposure already pass through the plugin's ABI: no ABI change, no plugin rebuild. A camera without
   `AutoExposure` keeps DLSS's automatic exposure; adding or removing the component recreates the DLSS feature once. The guide
   (§3.9) says only presets J and K take an exposure and L always estimates it.
+
+### Slice 2a as built (2026-12-08): dusk hold, cloud ambient, light budget
+
+No research: the spec covered it. Tunables, live, bound by `SkyPlugin`:
+
+| Tunable | Default | Today's look before 2a |
+|---|---|---|
+| `exposure.twilight.strength` | 1 | **0** (the floor's own curve, to the bit) |
+| `exposure.twilight.hold_deg`, `.end_deg` | 0, 4 | any |
+| `sky.cloud.ambient_nits` | 5000 | **0** |
+| `sky.cloud.weather_brightness` | 1 | any |
+
+- **Against the 2026-11-26 text.** The floor's scale starts at the schedule's EV at -12 deg, not at `min_ev100` (a sky without a floor would
+  scale by 2^12). A strength tunable, because the window alone can't give the old fade back. Window 0..4, not -2..2: that left half
+  the night's value at 0 deg. 5000 nits, not 1500: a covered sky at 10 deg of sun was still up to 0.16 stops under night (4000 just
+  missed in fog). The weather's brightness travels in its preset as a plain ratio over Overcast (`SkyTerms::cloud_ambient_by_hour`)
+  and the exponent is applied live in the sky, so it is a framework tunable. The sky fill **is** dimmed by cover: the
+  atmosphere is lit by the dimmed sun.
+- **Guarantee** (`mw_environment_bevy/src/light_budget_tests.rs`): every weather, every 0.5 deg from -12 to 45, open level ground is never
+  darker on screen than in deep night; at -12 and below the sky state is equal to the bit with and without both terms.
+
+**Light budget (measured on the CPU model).** `test -p mw_environment_bevy --lib light_budget -- --include-ignored --nocapture`. The game's
+calibration and weather presets, evening of day 172, no moon. *d* = cover's factor on the sun and on the sky it lights; *c* = the cloud
+shadow map's mean, on the direct sun only. Sun and fill in lux on level ground, after both. Floor and cloud in nits on a white surface (the
+tunables x the ambient colour's luminance, 0.65). Scene value = ground luminance / (1.2 x 2^EV), 1 = white, ground albedo 0.3. Meter EV100 =
+log2((ground + sky) / 2) + 3, sky = fill / pi + cloud: half the frame each, K = 12.5 as the vendored meter. Pairs are before / after 2a; the other columns after.
+
+| Weather (d, c) | Sun deg | Sun lx | Fill lx | Floor + cloud nits | EV100 | Scene value | Stops vs Clear | Meter EV100 |
+|---|---|---|---|---|---|---|---|---|
+| Clear (0.99, 0.99) | 45 | 53625 | 16254 | 0 + 72 | 14.00 | 0.3394 / 0.3405 | 0 / 0 | 15.53 / 15.54 |
+| Clear (0.99, 0.99) | 30 | 30798 | 14700 | 0 + 45 | 13.62 | 0.2866 / 0.2875 | 0 / 0 | 15.14 / 15.15 |
+| Clear (0.99, 0.99) | 15 | 8417 | 11003 | 0 + 11 | 12.83 | 0.2117 / 0.2121 | 0 / 0 | 14.39 / 14.39 |
+| Clear (0.99, 0.99) | 8 | 1602 | 7254 | 0 + 3 | 12.00 | 0.1720 / 0.1722 | 0 / 0 | 13.62 / 13.62 |
+| Overcast (0.20, 0.46) | 45 | 4437 | 4006 | 0 + 1732 | 14.00 | 0.0410 / 0.0674 | -3.05 / -2.34 | 13.02 / 14.08 |
+| Overcast (0.20, 0.46) | 30 | 2400 | 3547 | 0 + 1094 | 13.62 | 0.0375 / 0.0591 | -2.94 / -2.28 | 12.73 / 13.61 |
+| Overcast (0.20, 0.46) | 15 | 542 | 2516 | 0 + 404 | 12.83 | 0.0333 / 0.0472 | -2.67 / -2.17 | 12.09 / 12.66 |
+| Overcast (0.20, 0.46) | 8 | 73 | 1567 | 0 + 132 | 12.00 | 0.0319 / 0.0399 | -2.43 / -2.11 | 11.36 / 11.69 |
+| Thunderstorm (0.48, 0.65) | 45 | 12292 | 11355 | 0 + 982 | 14.00 | 0.1149 / 0.1298 | -1.56 / -1.39 | 14.52 / 14.80 |
+| Thunderstorm (0.48, 0.65) | 30 | 6140 | 9786 | 0 + 620 | 13.62 | 0.1003 / 0.1126 | -1.51 / -1.35 | 14.18 / 14.41 |
+| Thunderstorm (0.48, 0.65) | 15 | 1074 | 6517 | 0 + 175 | 12.83 | 0.0828 / 0.0888 | -1.36 / -1.26 | 13.45 / 13.56 |
+| Thunderstorm (0.48, 0.65) | 8 | 93 | 3845 | 0 + 46 | 12.00 | 0.0765 / 0.0793 | -1.17 / -1.12 | 12.64 / 12.70 |
+| Ashstorm (0.33, 0.55) | 45 | 3495 | 10275 | 0 + 475 | 14.00 | 0.0669 / 0.0741 | -2.34 / -2.20 | 14.16 / 14.35 |
+| Ashstorm (0.33, 0.55) | 30 | 1293 | 8170 | 0 + 300 | 13.62 | 0.0596 / 0.0655 | -2.27 / -2.13 | 13.77 / 13.93 |
+| Ashstorm (0.33, 0.55) | 15 | 87 | 4677 | 0 + 104 | 12.83 | 0.0519 / 0.0555 | -2.03 / -1.93 | 12.92 / 13.02 |
+| Ashstorm (0.33, 0.55) | 8 | 1 | 2551 | 0 + 32 | 12.00 | 0.0496 / 0.0516 | -1.79 / -1.74 | 12.04 / 12.10 |
+| Every weather | 0 | 0 | 40 | 83.7 + 0 | 9.50 | 0 / 0.0332 | 0 / 0 | none / 7.37 |
+| Every weather | -4 | 0 | 7 | 14.8 + 0 | 7.00 | 0 / 0.0332 | 0 / 0 | none / 4.87 |
+| Every weather | -8 | 0 | 1 | 2.6 + 0 | 4.50 | 0.0166 / 0.0332 | 0 / 0 | 1.37 / 2.37 |
+| Every weather | -12 | 0 | 1 | 2.6 + 0 | 4.50 | 0.0332 / 0.0332 | 0 / 0 | 2.37 / 2.37 |
+
+- **Overcast was as dark as night** (0.032-0.041 by day against 0.033) and 1 stop darker with the sun at 1 deg; now 0.1 to 1 stop over it.
+  Dusk had no light at all in the model between -4 and 0 deg.
+- **The model has no twilight sky:** at 0 deg and below its sky gives only the night glow, so the real meter reads higher there.
+  Not modelled either: multiple scattering, the lit look of the drawn clouds, fog, buildings.
+
+**For slice 2b:**
+
+- The compensation that gives a wanted EV is `meter EV - 3.26 - wanted EV`. Today's clear day needs -1.7 (sun 45 to 8 deg), the night -5.4.
+- **A curve over metered EV alone can't meet both targets.** Overcast at 30 deg and Clear at 8 deg both meter 13.6: today's clear needs -1.6
+  there, Overcast at 1.5 stops under Clear needs -2.5. With the clear's value Overcast lands ~0.65 stops under Clear at the same sun.
+- **Thunderstorm is brighter than Overcast** (-1.4 stops against -2.3): its preset has less cover (0.65 against 1), so less dimming. Exposure
+  keeps that order; "storms darker still" (owner 2026-11-26) needs the weather's data (`SkyTerms::overcast_dimming` per weather).
+- At the schedule's exposure, Overcast 1.5 stops under Clear by cloud light alone would take `sky.cloud.ambient_nits` ~15 000.
 
 ## Risks
 

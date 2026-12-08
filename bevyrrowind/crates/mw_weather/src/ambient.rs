@@ -4,7 +4,8 @@
 //! from `Sky Sunrise/Day/Sunset/Night Color` with the `Sky` fades, as
 //! `SkyTerms::night_sky_tint_by_hour` ([`Setting`]); and (N3) the moonlight's hue from
 //! `Sun Sunrise/Day/Sunset/Night Color` with the `Sun` fades, as
-//! `SkyTerms::moonlight_tint_by_hour`.
+//! `SkyTerms::moonlight_tint_by_hour`; and the cloud deck's brightness by day from the `Ambient`
+//! colours' relative luminance, as `SkyTerms::cloud_ambient_by_hour` ([`cloud_ambient_curve`]).
 //!
 //! Port of `OpenMW` `apps/openmw/mwworld/weather.cpp` (github.com/OpenMW/openmw,
 //! commit `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`):
@@ -155,14 +156,14 @@ pub fn chroma(c: Vec3) -> Vec3 {
 }
 
 /// The ambient tint at `hour` (linear, luminance 1 times the relative
-/// brightness `(luminance / Clear's luminance) ^ brightness`).
-pub fn tint_at(colors: &TimeOfDay, clear: &TimeOfDay, hour: f32, t: &DayTimes, f: &Fades, brightness: f32) -> Vec3 {
+/// brightness `(luminance / the reference's luminance) ^ brightness`).
+pub fn tint_at(colors: &TimeOfDay, reference: &TimeOfDay, hour: f32, t: &DayTimes, f: &Fades, brightness: f32) -> Vec3 {
     let c = decode(colors.value(hour, t, f));
     let tint = chroma(c);
     if brightness <= 0.0 {
         return tint;
     }
-    let ratio = luminance(c) / luminance(decode(clear.value(hour, t, f)));
+    let ratio = luminance(c) / luminance(decode(reference.value(hour, t, f)));
     if ratio > 0.0 && ratio.is_finite() { tint * ratio.powf(brightness) } else { tint }
 }
 
@@ -242,6 +243,18 @@ pub(crate) fn tint_curves_with(ty: WeatherType, w: &mut WeatherIni<'_>, brightne
     curves(ty, w, Setting::Ambient, brightness)
 }
 
+/// How bright `ty`'s cloud deck is over the hour of day (`SkyTerms::cloud_ambient_by_hour`): the
+/// luminance of its `Ambient` colour over Overcast's at the same hour. Overcast is the reference,
+/// since Clear has no deck; the framework applies the exponent (`sky.cloud.weather_brightness`).
+/// Empty (1 all day) when the ini has no colours for it.
+pub(crate) fn cloud_ambient_curve(ty: WeatherType, w: &mut WeatherIni<'_>) -> KeyCurve {
+    let (times, fades) = day_times_for(w, Setting::Ambient);
+    let (Some(own), Some(overcast)) = (colors_for(ty, w, Setting::Ambient), colors_for(WeatherType::Overcast, w, Setting::Ambient)) else {
+        return KeyCurve::default();
+    };
+    hour_curve_at(|h| luminance(tint_at(&own, &overcast, h, &times, &fades, 1.0)), &fade_hours(&times, &fades))
+}
+
 /// `ty`'s night sky hue over the hour of day (N2, `SkyTerms::night_sky_tint_by_hour`): its
 /// `Sky Sunrise/Day/Sunset/Night Color` through the same interpolator with the `Sky` fades
 /// (`OpenMW` `addSetting("Sky")`, same commit), decoded and normalised to luminance 1. Only
@@ -264,8 +277,13 @@ fn curves(ty: WeatherType, w: &mut WeatherIni<'_>, setting: Setting, brightness:
     let (Some(own), Some(clear)) = (colors_for(ty, w, setting), colors_for(WeatherType::Clear, w, setting)) else {
         return Default::default();
     };
-    // The fades' corners and peaks, so the curves hit them exactly, and a
-    // denser grid inside them (the luminance normalisation bends the lerp).
+    let extra = fade_hours(&times, &fades);
+    [0, 1, 2].map(|i| hour_curve_at(|h| tint_at(&own, &clear, h, &times, &fades, brightness)[i], &extra))
+}
+
+/// The fades' corners and peaks, so a curve hits them exactly, and a denser grid inside them (the
+/// decode and the luminance normalisation bend the lerp).
+fn fade_hours(times: &DayTimes, fades: &Fades) -> Vec<f32> {
     let mut extra = Vec::new();
     for (from, to) in [
         (times.night_end - fades.pre_sunrise, times.day_start + fades.post_sunrise),
@@ -274,7 +292,7 @@ fn curves(ty: WeatherType, w: &mut WeatherIni<'_>, setting: Setting, brightness:
         extra.extend([from, from + (to - from) / 2.0, to]);
         extra.extend((1..FADE_STEPS).map(|i| from + (to - from) * f32::from(i) / f32::from(FADE_STEPS)));
     }
-    [0, 1, 2].map(|i| hour_curve_at(|h| tint_at(&own, &clear, h, &times, &fades, brightness)[i], &extra))
+    extra
 }
 
 #[cfg(test)]
@@ -401,6 +419,27 @@ mod tests {
         let ratio = luminance(decode(o.night)) / luminance(decode(clear.night));
         assert!((luminance(sample(&overcast, 0.0)) - ratio).abs() < 1e-3, "{ratio}");
         assert!(ratio > 2.0, "vanilla overcast nights are brighter: {ratio}");
+    }
+
+    /// The deck's brightness is the `Ambient` colours' luminance ratio over Overcast's, through the day.
+    #[test]
+    fn cloud_ambient_is_the_ini_ratio_over_overcast() {
+        let mut w = WeatherIni::new(None);
+        let overcast = colors(WeatherType::Overcast, &mut w).unwrap();
+        for ty in WeatherType::ALL {
+            let own = colors(ty, &mut w).unwrap();
+            let curve = cloud_ambient_curve(ty, &mut w);
+            for (h, own, reference) in [(7.75, own.sunrise, overcast.sunrise), (12.0, own.day, overcast.day), (19.125, own.sunset, overcast.sunset)] {
+                let want = luminance(decode(own)) / luminance(decode(reference));
+                assert!((curve.sample(h) - want).abs() < 1e-3, "{ty:?} {h} h: {} for {want}", curve.sample(h));
+            }
+        }
+        // A modded ini moves it.
+        let ini = MorrowindIni::parse(b"[Weather Thunderstorm]
+Ambient Day Color=093,096,105
+");
+        let storm = cloud_ambient_curve(WeatherType::Thunderstorm, &mut WeatherIni::new(Some(&ini)));
+        assert!((storm.sample(12.0) - 1.0).abs() < 1e-4, "as bright as Overcast: {}", storm.sample(12.0));
     }
 
     #[test]

@@ -83,6 +83,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The exterior's light calibration (`light_budget_tests`).
+mw_assets.workspace = true
 # The floating-corpse test (BY-7): the fixture biped, a compiled walk graph, its rig, as sf_physics_bevy's R0 test.
 sf_anim.workspace = true
 sf_anim_bevy.workspace = true

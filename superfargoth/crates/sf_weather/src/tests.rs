@@ -565,6 +565,22 @@ fn ambient_tint_follows_the_hour_and_the_sky_channel() {
     assert_eq!(evaluate(&b, &s, &input(&snowy, 37.0)).sky.ambient_tint, None);
 }
 
+/// The cloud deck's brightness follows the hour and blends on the sky channel; no curve counts as 1.
+#[test]
+fn cloud_ambient_follows_the_hour_and_the_sky_channel() {
+    use sf_sky::KeyCurve;
+    let mut p = presets();
+    p[0].1.sky.cloud_ambient_by_hour = KeyCurve::new(vec![(12.0, 2.0), (14.0, 4.0)]);
+    let b = WeatherBook::new(p, climates(), precip());
+    let (s, c) = forced(&b, "sunny", "rain", 6.0);
+    let climates = [(c, 1.0)];
+    let at = |t: f64, h: f32| evaluate(&b, &s, &WeatherInput { hour_of_day: h, ..input(&climates, t) }).sky.cloud_ambient;
+    assert_eq!((at(5.0, 5.0), at(5.0, 13.0), at(5.0, 20.0)), (2.0, 3.0, 4.0), "clear before the change");
+    assert_eq!(at(13.0, 13.0), 1.0, "rain after it: no curve");
+    let mid = at(10.6, 10.6);
+    assert!(mid > 1.0 && mid < 2.0, "{mid}");
+}
+
 /// The night sky's hue rides the same sky channel as the ambient tint, independently of it.
 #[test]
 fn night_sky_tint_follows_the_hour_and_the_sky_channel() {

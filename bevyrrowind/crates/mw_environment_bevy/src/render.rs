@@ -472,7 +472,7 @@ mod tests {
             let cookie = sf_atmos_bevy::mean_cloud_shadow(cover, strength);
             for hour in [8.0, 10.0, 12.0, 16.0, 17.5, 0.0] {
                 let k = settings.evaluate(&SkyClock::at(80.0, hour, &settings.calendar), &weather);
-                let ambient = std::f32::consts::PI * k.ambient;
+                let ambient = std::f32::consts::PI * k.flat_ambient();
                 let (sun, moon) = contrasts(&k, cookie, ambient);
                 let fill = k.sun.sky_fill + k.moon.sky_fill + ambient;
                 println!(
@@ -494,7 +494,7 @@ mod tests {
         let cookie = sf_atmos_bevy::mean_cloud_shadow(cover, strength);
         for minutes in (15 * 60..19 * 60).step_by(10) {
             let k = settings.evaluate(&SkyClock::at(80.0, f64::from(minutes) / 60.0, &settings.calendar), &clear);
-            let (sun, _) = contrasts(&k, cookie, std::f32::consts::PI * k.ambient);
+            let (sun, _) = contrasts(&k, cookie, std::f32::consts::PI * k.flat_ambient());
             if k.sun.casts_shadows && sun < gate.contrast_full {
                 println!("clear: below full strength from {:02}:{:02} (sun {:.1} deg, c {sun:.3})", minutes / 60, minutes % 60, k.sun.elevation.to_degrees());
                 break;

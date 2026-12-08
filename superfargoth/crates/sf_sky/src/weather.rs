@@ -38,6 +38,9 @@ pub struct Weather {
     /// keeps the floor's brightness and changes only its colour. `None`: the
     /// renderer's default tint (no weather feeds one).
     pub ambient_tint: Option<Vec3>,
+    /// How bright this weather's cloud deck is below, relative to a reference overcast (1): scales
+    /// the deck's own light ([`crate::CloudAmbient`]).
+    pub cloud_ambient: f32,
     /// Linear RGB hue of the night sky's glow ([`crate::NightGlow`]); only the hue is used
     /// (the brightness follows the ambient floor). `None`: the floor's colour.
     pub night_sky_tint: Option<Vec3>,
@@ -57,6 +60,7 @@ impl Default for Weather {
             dust_tint: Vec3::ONE,
             sun_glare: 1.0,
             ambient_tint: None,
+            cloud_ambient: 1.0,
             night_sky_tint: None,
             moonlight_tint: None,
             wind: Wind::default(),
@@ -83,6 +87,7 @@ impl Weather {
                 (Some(a), Some(b)) => Some(a.lerp(b, t)),
                 (a, b) => b.or(a),
             },
+            cloud_ambient: mix(self.cloud_ambient, to.cloud_ambient),
             night_sky_tint: match (self.night_sky_tint, to.night_sky_tint) {
                 (Some(a), Some(b)) => Some(a.lerp(b, t)),
                 (a, b) => b.or(a),

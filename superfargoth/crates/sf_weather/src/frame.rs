@@ -254,6 +254,7 @@ struct Acc {
     /// Ambient tint of the presets that have one, and their sky weight.
     ambient_tint: glam::Vec3,
     w_ambient: f32,
+    cloud_ambient: f32,
     /// Night sky hue of the presets that have one, and their sky weight.
     night_sky_tint: glam::Vec3,
     w_night_sky: f32,
@@ -336,6 +337,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             acc.dust_tint += rec.sky.dust_tint * w[SKY];
             acc.dimming += rec.sky.overcast_dimming * w[SKY];
             acc.glare += rec.sky.sun_glare * w[SKY];
+            acc.cloud_ambient += by_hour(&rec.sky.cloud_ambient_by_hour, input.hour_of_day) * w[SKY];
             if let Some(tint) = rec.sky.ambient_tint(input.hour_of_day) {
                 acc.ambient_tint += tint * w[SKY];
                 acc.w_ambient += w[SKY];
@@ -423,6 +425,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
         dust_tint: acc.dust_tint * ns,
         sun_glare: if acc.w_sky > 0.0 { acc.glare * ns } else { 1.0 },
         ambient_tint: (acc.w_ambient > 0.0).then(|| acc.ambient_tint / acc.w_ambient),
+        cloud_ambient: if acc.w_sky > 0.0 { acc.cloud_ambient * ns } else { 1.0 },
         night_sky_tint: (acc.w_night_sky > 0.0).then(|| acc.night_sky_tint / acc.w_night_sky),
         moonlight_tint: (acc.w_moonlight > 0.0).then(|| acc.moonlight_tint / acc.w_moonlight),
         wind,

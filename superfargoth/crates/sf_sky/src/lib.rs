@@ -15,6 +15,8 @@
 //! - [`Weather`] and [`Wind`]: the M6 hook, and the shared wind.
 //! - [`RenderPath`] and [`sphere_light_luminance`]: the raster/ray-traced
 //!   switch and the emissive-proxy conversion for punctual lights.
+//! - [`fill`]: the flat light the physical sky leaves out (the night floor held through twilight,
+//!   the cloud deck's own light).
 //! - [`cascade_hold`]: the far sun-cascade hold (decision and padded fit).
 //! - [`sun_gate`]: sun/moon cascades by the direct light's visible contribution (CW-8).
 //! - [`sun_step`]: the sun and moon light directions turn in discrete steps (stable shadow maps, BG-2).
@@ -30,6 +32,7 @@ pub mod cascade_hold;
 mod celestial;
 mod clock;
 mod curve;
+pub mod fill;
 pub mod lamp_cache;
 pub mod local_shadows;
 mod night;
@@ -49,6 +52,7 @@ pub use atmosphere::{AtmosphereModel, Falloff, MediumScales, MediumTerm, Phase, 
 pub use celestial::{Celestial, Orbit, SkyPosition};
 pub use clock::{Calendar, SkyClock};
 pub use curve::KeyCurve;
+pub use fill::{CloudAmbient, TwilightHold};
 pub use night::{
     MAX_MOONS, MOON_GLOW, MOON_GLOW_SIZE, MOON_GLOW_TUNABLES, Moon, MoonDrive, MoonDriver, MoonGlow, MoonPath, MoonState, Moonlight, NIGHT_GLOW_RATIO, NIGHT_SKY_GLOW_RATIO, NIGHT_SKY_HORIZON_RATIO, NightGlow, NightSky, StarField, SunDiskLook, phase_light,
 };

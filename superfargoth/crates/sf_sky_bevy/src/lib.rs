@@ -62,6 +62,8 @@ mod sun_gate_tests;
 #[cfg(test)]
 mod quality_tests;
 #[cfg(test)]
+mod fill_tests;
+#[cfg(test)]
 mod moon_scatter_tests;
 // Pre-exposure (vendored bevy_post_process and bevy_anti_alias, exposure-tonemap.md slice 1).
 #[cfg(test)]
@@ -282,7 +284,8 @@ impl Default for SunShadow {
 pub struct SkyCamera {
     /// Drive `Exposure` from [`SkySettings::exposure`].
     pub exposure: bool,
-    /// Drive `AmbientLight` from [`SkySettings::ambient`].
+    /// Drive `AmbientLight` from `SkyState::flat_ambient` ([`SkySettings::ambient_floor`] plus
+    /// [`SkySettings::cloud_ambient`]).
     pub ambient: bool,
     /// Light the scene from the sky (`AtmosphereEnvironmentMapLight`).
     pub environment_light: bool,
@@ -418,6 +421,12 @@ impl Plugin for SkyPlugin {
         let _bound = app
             .add_tunable(&MOON_SKY_SCATTER)
             .bind_component::<bevy_pbr::DirectionalLightAtmosphereScatter, With<MoonLight>>(|scatter, ratio| scatter.0 = ratio);
+        // The dusk hold and the cloud deck's light (exposure-tonemap.md "Light that was missing").
+        let _bound = app.add_tunable(&sf_sky::fill::TWILIGHT_STRENGTH).bind_resource(|c: &mut SkyConfig, v| c.0.twilight.strength = v);
+        let _bound = app.add_tunable(&sf_sky::fill::TWILIGHT_HOLD).bind_resource(|c: &mut SkyConfig, v| c.0.twilight.hold_deg = v);
+        let _bound = app.add_tunable(&sf_sky::fill::TWILIGHT_END).bind_resource(|c: &mut SkyConfig, v| c.0.twilight.end_deg = v);
+        let _bound = app.add_tunable(&sf_sky::fill::CLOUD_AMBIENT).bind_resource(|c: &mut SkyConfig, v| c.0.cloud_ambient.nits = v);
+        let _bound = app.add_tunable(&sf_sky::fill::CLOUD_WEATHER_BRIGHTNESS).bind_resource(|c: &mut SkyConfig, v| c.0.cloud_ambient.weather_brightness = v);
         if !app.is_plugin_added::<PointShadowPlugin>() {
             app.add_plugins(PointShadowPlugin);
         }
@@ -936,7 +945,7 @@ fn apply_lights(
     let (sun_contrast, moon_contrast) = if gate.enabled {
         let floor = ambient_color(&sky.0, &options).to_linear();
         let floor = sf_sky::luminance(Vec3::new(floor.red, floor.green, floor.blue));
-        sf_sky::sun_gate::contrasts(&sky.0, occlusion.0, std::f32::consts::PI * sky.0.ambient * floor)
+        sf_sky::sun_gate::contrasts(&sky.0, occlusion.0, std::f32::consts::PI * sky.0.flat_ambient() * floor)
     } else {
         (0.0, 0.0)
     };
@@ -994,7 +1003,7 @@ fn apply_cameras(
             exposure.ev100 = sky.0.ev100;
         }
         if sky_camera.ambient {
-            let brightness = sky.0.ambient;
+            let brightness = sky.0.flat_ambient();
             let color = ambient_color(&sky.0, &options);
             match ambient {
                 Some(mut ambient) => {
