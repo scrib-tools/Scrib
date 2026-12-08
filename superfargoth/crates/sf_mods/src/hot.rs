@@ -3,6 +3,7 @@
 
 use sf_vfs::{VfsChange, VfsPath};
 
+use crate::adapter::record_folder;
 use crate::{LoadedProfile, ModId};
 
 /// Script file extensions (`scripts/<mod>/...`).
@@ -31,7 +32,10 @@ impl HotReloadPlan {
 }
 
 impl LoadedProfile {
-    /// Routes winning changes to their consumers.
+    /// Routes winning changes to their consumers. A file in a mod's record folder is a record file
+    /// even if it was not there when the profile loaded. Several mods may have the same folder: the
+    /// change belongs to the one that had the file, else (a new file) to the last of them; the
+    /// record step re-runs for every mod either way.
     pub fn route(&self, changes: &[VfsChange]) -> HotReloadPlan {
         let declared = |pick: fn(&crate::ModManifest) -> &Vec<String>, path: &VfsPath| {
             self.mods.iter().find_map(|m| {
@@ -41,7 +45,7 @@ impl LoadedProfile {
         let mut plan = HotReloadPlan::default();
         for change in changes {
             let path = &change.path;
-            if let Some(owner) = declared(|m| &m.content.records, path) {
+            if let Some(owner) = declared(|m| &m.content.records, path).or_else(|| self.record_folder_owner(path)) {
                 plan.records.push((owner, path.clone()));
             } else if let Some(owner) = declared(|m| &m.ui.styles, path) {
                 plan.styles.push((owner, path.clone()));
@@ -54,5 +58,13 @@ impl LoadedProfile {
             }
         }
         plan
+    }
+
+    /// The mod a file in a record folder belongs to ([`Self::route`]).
+    fn record_folder_owner(&self, path: &VfsPath) -> Option<ModId> {
+        let in_folder = |entry: &String| record_folder(entry).is_some_and(|folder| path.as_str().starts_with(&folder));
+        let owners: Vec<_> = self.mods.iter().filter(|m| m.manifest.content.records.iter().any(in_folder)).collect();
+        let had = |m: &&&crate::LoadedMod| self.vfs.providers(path).iter().any(|s| m.layers.contains(&s.0));
+        owners.iter().rev().find(had).or(owners.last()).map(|m| m.id().clone())
     }
 }

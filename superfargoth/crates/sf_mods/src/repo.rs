@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use sf_vfs::{DirSource, VfsPath, VfsSource};
 
+use crate::adapter::record_folder;
 use crate::{ContentAdapter, IssueKind, MANIFEST_FILE, ManifestError, ModId, ModIssue, ModManifest};
 
 /// Installed mods: folder mods from the mods directories plus the adapters'
@@ -146,6 +147,14 @@ impl ModRepository {
             issues.push(IssueKind::MissingDescription);
         }
         for (path, kind) in declared_files(manifest) {
+            if kind == FileKind::Record
+                && let Some(folder) = record_folder(path)
+            {
+                if folder_mod && !present.iter().any(|p| p.as_str().starts_with(&folder)) {
+                    issues.push(IssueKind::EmptyRecordFolder { path: path.clone() });
+                }
+                continue;
+            }
             match VfsPath::new(path) {
                 Err(e) => issues.push(IssueKind::InvalidPath { path: path.clone(), message: e.to_string() }),
                 Ok(vpath) => {

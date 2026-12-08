@@ -69,6 +69,8 @@ pub enum IssueKind {
     UnreadableAssetRoot { root: PathBuf, message: String },
     EmptyAssetRoot { root: PathBuf },
     MissingRecordFile { path: String },
+    /// A folder entry of `content.records` with no file in it.
+    EmptyRecordFolder { path: String },
     MissingEntryPoint { path: String },
     /// An entry point outside `scripts/<mod id>/`.
     EntryPointOutsideNamespace { path: String },
@@ -105,6 +107,7 @@ impl IssueKind {
             | Self::SettingsForDisabledMod
             | Self::DuplicateInProfile
             | Self::EmptyAssetRoot { .. }
+            | Self::EmptyRecordFolder { .. }
             | Self::RecordWarning { .. }
             | Self::RecordConflict { .. }
             | Self::ShadowedModern { .. }
@@ -134,6 +137,7 @@ impl IssueKind {
             | Self::UnreadableAssetRoot { .. }
             | Self::EmptyAssetRoot { .. }
             | Self::MissingRecordFile { .. }
+            | Self::EmptyRecordFolder { .. }
             | Self::MissingEntryPoint { .. }
             | Self::EntryPointOutsideNamespace { .. }
             | Self::MissingStyle { .. }
@@ -189,6 +193,7 @@ impl fmt::Display for IssueKind {
             }
             Self::EmptyAssetRoot { root } => write!(f, "asset root {} is empty", root.display()),
             Self::MissingRecordFile { path } => write!(f, "record file {path} not found in the mod's assets"),
+            Self::EmptyRecordFolder { path } => write!(f, "record folder {path} has no files in the mod's assets"),
             Self::MissingEntryPoint { path } => write!(f, "script entry point {path} not found in the mod's assets"),
             Self::EntryPointOutsideNamespace { path } => {
                 write!(f, "script entry point {path} must be under scripts/<mod id>/")

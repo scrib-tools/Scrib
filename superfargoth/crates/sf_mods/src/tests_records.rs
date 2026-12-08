@@ -61,7 +61,10 @@ fn write_mod(dir: &Path, mod_id: &str, file: &str, text: &str) {
          [dependencies]\nbase = \"*\"\n[content]\nassets = [\"data\"]\nrecords = [\"records/{file}\"]\n"
     );
     std::fs::write(root.join(MANIFEST_FILE), manifest).unwrap();
-    std::fs::write(root.join("data/records").join(file), text).unwrap();
+    // An empty name: `records/` itself, the whole folder.
+    if !file.is_empty() {
+        std::fs::write(root.join("data/records").join(file), text).unwrap();
+    }
 }
 
 fn set(record: &str, field: &str, value: &str) -> String {
@@ -177,4 +180,59 @@ fn record_patch_hot_reload_reapplies() {
     let issues: Vec<IssueKind> = loaded.report.issues_for(Some(&id("a"))).map(|i| i.kind.clone()).collect();
     assert!(matches!(&issues[..], [IssueKind::RecordFile { line: Some(2), .. }]), "{issues:?}");
     assert_eq!(radius(&loaded), 4.0, "the define from base, unpatched");
+}
+
+/// A folder entry: every record file in it applies by path, an explicitly listed one first, other files
+/// are ignored, and a file added or removed while the profile is loaded is routed and applied.
+#[test]
+fn record_folders_find_new_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mods = tmp.path().join("mods");
+    write_mod(&mods, "a", "", "");
+    let manifest = std::fs::read_to_string(mods.join("a").join(MANIFEST_FILE)).unwrap();
+    let listed = manifest.replace("[\"records/\"]", "[\"records/z.ron\", \"records/\"]");
+    assert_ne!(listed, manifest);
+    std::fs::write(mods.join("a").join(MANIFEST_FILE), listed).unwrap();
+    let records = mods.join("a/data/records");
+    std::fs::create_dir_all(records.join("deep")).unwrap();
+    std::fs::write(records.join("z.ron"), set("lantern_01", "radius", "1.0")).unwrap();
+    std::fs::write(records.join("b.ron"), set("lantern_01", "radius", "6.0")).unwrap();
+    std::fs::write(records.join("deep/c.ron"), set("lantern_02", "radius", "7.0")).unwrap();
+    std::fs::write(records.join("readme.txt"), "not a record").unwrap();
+
+    let pack = Pack;
+    let adapters: [&dyn ContentAdapter; 2] = [&pack, &NativeRecords];
+    let repo = ModRepository::scan(std::slice::from_ref(&mods), &adapters);
+    let mut loaded = load_profile(&repo, &Profile::new("p", ["base", "a"].map(id)), &adapters, &API);
+    let radius = |l: &LoadedProfile, r: &str| l.records.get::<Light>(&RecordId::new(r)).unwrap().radius;
+    assert_eq!(radius(&loaded, "lantern_01"), 6.0, "the listed file first, then the folder; it is not applied twice");
+    assert_eq!(radius(&loaded, "lantern_02"), 7.0, "folders inside count");
+    assert!(loaded.report.issues_for(Some(&id("a"))).all(|i| i.severity() != Severity::Error), "the readme is ignored");
+
+    // A file nobody listed, added while the profile is loaded.
+    std::fs::write(records.join("new.ron"), set("lantern_02", "radius", "9.0")).unwrap();
+    let (next, changes) = loaded.vfs.rebuild(&|_| true).unwrap();
+    assert_eq!(loaded.route(&changes).records, [(id("a"), VfsPath::new("records/new.ron").unwrap())]);
+    loaded.reload_records(Arc::new(next), &adapters);
+    assert_eq!(radius(&loaded, "lantern_02"), 9.0, "the new file applied");
+
+    std::fs::remove_file(records.join("new.ron")).unwrap();
+    let (next, changes) = loaded.vfs.rebuild(&|_| true).unwrap();
+    assert_eq!(loaded.route(&changes).records.len(), 1, "a removed file re-runs the records too");
+    loaded.reload_records(Arc::new(next), &adapters);
+    assert_eq!(radius(&loaded, "lantern_02"), 7.0);
+}
+
+#[test]
+fn an_empty_record_folder_is_a_warning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mods = tmp.path().join("mods");
+    write_mod(&mods, "a", "", "");
+    std::fs::write(mods.join("a/data/other.txt"), "x").unwrap();
+    let pack = Pack;
+    let adapters: [&dyn ContentAdapter; 2] = [&pack, &NativeRecords];
+    let repo = ModRepository::scan(std::slice::from_ref(&mods), &adapters);
+    let found: Vec<_> = repo.issues.iter().filter(|i| i.mod_id == Some(id("a"))).map(|i| i.kind.clone()).collect();
+    assert_eq!(found, [IssueKind::EmptyRecordFolder { path: "records/".into() }]);
+    assert!(repo.is_valid(&id("a")), "the mod still loads");
 }

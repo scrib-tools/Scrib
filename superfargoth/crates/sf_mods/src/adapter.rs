@@ -1,7 +1,7 @@
 //! The content-pack side of the pipeline: synthesized mods, archive layers,
 //! and record formats (mods.md "Interfaces").
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::io;
 use std::ops::Range;
@@ -135,10 +135,52 @@ impl ModFiles<'_> {
         }
     }
 
+    /// The record files `entries` (`content.records`) name, in the order they apply. Folder entries
+    /// are looked up in the mod's own layers now, so a file added since the last call is found.
+    /// A listed file is returned whether it exists or not.
+    pub(crate) fn record_files(&self, entries: &[String]) -> Vec<RecordFile> {
+        let mut seen: HashSet<VfsPath> = HashSet::new();
+        let mut out = Vec::new();
+        for entry in entries {
+            if let Some(folder) = record_folder(entry) {
+                let mut found: BTreeSet<VfsPath> = BTreeSet::new();
+                for layer in self.layers.clone() {
+                    self.vfs.source(SourceIndex(layer)).visit_files(&mut |p| {
+                        if p.as_str().starts_with(&folder) {
+                            found.insert(p);
+                        }
+                    });
+                }
+                let new = found.into_iter().filter(|p| seen.insert(p.clone()));
+                out.extend(new.map(|path| RecordFile { name: path.to_string(), path, listed: false }));
+            } else if let Ok(path) = VfsPath::new(entry)
+                && seen.insert(path.clone())
+            {
+                out.push(RecordFile { path, name: entry.clone(), listed: true });
+            }
+        }
+        out
+    }
+
     /// The file on disk, for loaders that map or stream large files.
     pub fn real_path(&self, path: &VfsPath) -> Option<PathBuf> {
         self.find(path).and_then(|source| self.vfs.source(source).real_path(path))
     }
+}
+
+/// One record file of a mod ([`ModFiles::record_files`]).
+pub(crate) struct RecordFile {
+    pub path: VfsPath,
+    /// As the manifest spells it, for reports.
+    pub name: String,
+    /// Named by the manifest itself, not found in a folder entry.
+    pub listed: bool,
+}
+
+/// The path prefix (`records/`) of a `content.records` entry that is a folder.
+pub(crate) fn record_folder(entry: &str) -> Option<String> {
+    let folder = entry.ends_with(['/', '\\']).then(|| VfsPath::new(entry).ok()).flatten()?;
+    Some(format!("{folder}/"))
 }
 
 /// What a record loader gets for one mod.

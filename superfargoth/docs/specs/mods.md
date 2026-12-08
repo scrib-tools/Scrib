@@ -202,7 +202,7 @@ that serves just that table's paths from their source folder (`mw_mods::MwAdapte
 `mw_mods/src/disk.rs`): it reports a watch root, so the watcher above covers it like any loose folder,
 and a missing folder or file falls back to the embedded copy (release never mounts it).
 
-## Base content folders (designed 2026-12-08, not built)
+## Base content folders (2026-12-08: record folders built, the rest designed)
 
 Replaces "a game's embedded files" above. A game's own content, and the framework's defaults, are folders on disk that
 its builtin mod mounts like any other mod's; nothing is compiled in.

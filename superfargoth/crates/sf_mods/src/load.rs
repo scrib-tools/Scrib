@@ -10,7 +10,8 @@ use semver::{Version, VersionReq};
 use sf_records::{RecordDb, SourceId};
 use sf_vfs::{FileStat, SourceIndex, Vfs, VfsBuilder, VfsPath, VfsSource};
 
-use crate::repo::{declared_files, is_folder_mod, origin};
+use crate::adapter::{RecordFile, record_folder};
+use crate::repo::{FileKind, declared_files, is_folder_mod, origin};
 use crate::{
     Area, ContentAdapter, IssueKind, LoadOrderError, ModFiles, ModId, ModIssue, ModManifest, ModReport, ModRepository,
     ModSummary, Profile, RecordCx, ScriptLimits, resolve_load_order,
@@ -252,21 +253,21 @@ fn record_step(
         if check_files && !is_folder_mod(manifest) {
             check_mounted_files(manifest, files, issues);
         }
-        for path in &manifest.content.records {
-            let Ok(file) = VfsPath::new(path) else { continue };
+        for RecordFile { path: file, name: path, listed } in files.record_files(&manifest.content.records) {
             if !files.contains(&file) {
                 continue; // reported by validation
             }
             let ext = file.extension().unwrap_or_default();
             let Some(adapter) = adapters.iter().find(|a| a.record_extensions().contains(&ext)) else {
-                let kind = IssueKind::UnknownRecordFormat { path: path.clone() };
-                issues.push(ModIssue::new(Some(&manifest.id), kind));
+                // A folder entry may hold other files (a readme).
+                if listed {
+                    issues.push(ModIssue::new(Some(&manifest.id), IssueKind::UnknownRecordFormat { path }));
+                }
                 continue;
             };
             let mut cx = RecordCx { manifest, source, db: &mut records, files, sources: &sources, issues };
             if let Err(e) = adapter.apply_records(&mut cx, &file) {
-                let kind =
-                    IssueKind::RecordFile { path: path.clone(), line: e.line, column: e.column, message: e.message };
+                let kind = IssueKind::RecordFile { path, line: e.line, column: e.column, message: e.message };
                 issues.push(ModIssue::new(Some(&manifest.id), kind));
             }
         }
@@ -451,6 +452,12 @@ fn mount(
 /// File checks for synthesized mods, whose layers exist only after mounting.
 fn check_mounted_files(manifest: &ModManifest, files: ModFiles<'_>, issues: &mut Vec<ModIssue>) {
     for (path, kind) in declared_files(manifest) {
+        if kind == FileKind::Record && record_folder(path).is_some() {
+            if files.record_files(std::slice::from_ref(path)).is_empty() {
+                issues.push(ModIssue::new(Some(&manifest.id), IssueKind::EmptyRecordFolder { path: path.clone() }));
+            }
+            continue;
+        }
         // Invalid paths were reported by validation.
         if VfsPath::new(path).is_ok_and(|p| !files.contains(&p)) {
             issues.push(ModIssue::new(Some(&manifest.id), kind.missing(path)));
@@ -478,7 +485,7 @@ fn summarize(vfs: &Vfs, mods: &[LoadedMod]) -> Vec<ModSummary> {
                 unique: 0,
                 overrides: BTreeMap::new(),
                 overridden_by: BTreeMap::new(),
-                record_files: manifest.content.records.len(),
+                record_files: m.files(vfs).record_files(&manifest.content.records).len(),
                 script_entry_points: manifest.content.scripts.len(),
                 styles: manifest.ui.styles.len(),
             }

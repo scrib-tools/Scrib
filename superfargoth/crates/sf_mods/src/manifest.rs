@@ -105,7 +105,10 @@ pub struct Content {
     /// Asset roots mounted into the VFS in order (later wins within the mod).
     #[serde(default)]
     pub assets: Vec<PathBuf>,
-    /// Record files (native patches or adapter formats, by extension), applied in order.
+    /// Record files (native patches or adapter formats, by extension), applied in order. An entry
+    /// that ends in `/` is a folder: every record file below it, by path; files of other types in it
+    /// are ignored. A file an earlier entry already named is not applied again, so
+    /// `["records/first.ron", "records/"]` puts one file before the rest.
     #[serde(default)]
     pub records: Vec<String>,
     /// Script entry points, run in order at context start. Must live under
