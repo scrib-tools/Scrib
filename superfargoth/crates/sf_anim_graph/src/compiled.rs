@@ -681,7 +681,7 @@ pub struct CompiledGraph {
 pub const LEAN_COUNTER_MAX: usize = 8;
 
 const MAGIC: &[u8; 4] = b"SFAG";
-/// Version of the compiled graph format.
+/// Version of the compiled graph format: raised with every change of a type in it (`format_tests.rs` fails otherwise).
 pub const GRAPH_FORMAT: u32 = 22;
 
 impl CompiledGraph {

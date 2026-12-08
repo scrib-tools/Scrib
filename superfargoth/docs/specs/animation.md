@@ -210,7 +210,7 @@ That's about 5 KB for a 60-joint skeleton.
 **Short notation** (2026-12-08). A graph is a file a person writes, so the file has words the compiled graph has not;
 `sf_anim_graph::expand` writes them out first, and the compiled form and the runtime are the same either way.
 - `groups` of a `StateMachine`: names for several states or groups; a transition's `from` and `to` may be one, and it
-  then stands for one transition per pair of states (Unreal's state alias). `restart: true` also takes a state to itself.
+  then stands for one transition per pair of states (Unreal's state alias). `restart: true` also takes a state to itself, from `"*"` too.
 - `enter` of a state: conditions that every transition into it adds to its own (`enter: false` on the transition leaves
   them out). "When does a body walk" is written once.
 - **The closer rule wins.** Same two states, same conditions: the transition whose `from` names fewer states stands,
@@ -824,7 +824,7 @@ that gap, and the eye sees it however smooth the fade is. The bake closes the ga
   has, up to `max_share` (0.6), then it is refused.
 - **Feet.** One offset per stance, changed in the swing, then leg IK. A foot that never lifts may slide by
   `max_slide_m` (5 mm) and keeps the rest of its gap.
-- **Limits** (`anim.cook.pose_match.*`, all `Guess`, set from a survey of one game's clips): gap 15 cm, 1 cm left, IK miss
+- **Limits** (`PoseLimits`, bake rules in the game's clip data and part of the key; guesses, set from a survey of one game's clips): gap 15 cm, 1 cm left, IK miss
   1 cm. The gap is the largest distance over girdles, spine, neck, head and limbs down to hands and feet, not fingers.
   Over a limit the product fails with `REJECTED`, and the graph takes the slot's next candidate, then its fallback.
 - **Stance that turns.** The part of a foot's place that comes from the target rig's own stance (about 3 cm) stayed in

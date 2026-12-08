@@ -280,6 +280,7 @@ impl GraphRules for DataRules {
         DataClips {
             clips: slots.iter().map(|(n, r)| (n.clone(), asset::ClipRef { source: r.clone(), optional: true, fallback: Some(asset::ClipFallback::Drop) })).collect(),
             slot_clips: slots.iter().map(|(n, _)| n.clone()).collect(),
+            names: Vec::new(),
         }
     }
 }

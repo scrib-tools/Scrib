@@ -505,7 +505,7 @@ pub struct TransitionSpec {
     /// Whether the target state's `enter` conditions apply.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub enter: bool,
-    /// Whether a group's rule also takes a state to itself, from its start.
+    /// Whether a group's rule, or one from any state (`"*"`), also takes a state to itself, from its start.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restart: bool,
 }

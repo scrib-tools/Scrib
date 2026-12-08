@@ -45,13 +45,14 @@ fn movement_conditions_are_exclusive_and_complete() {
     }
 }
 
-/// The names the code has for a graph's values are the file's: the stances in their order, and the turn clips' numbers.
+/// The names the code has for a graph's values are the file's: every stance, and the numbers the file gives the turn clips
+/// and the get-ups.
 #[test]
 fn the_codes_names_are_the_files() {
     for t in [Template::Humanoid, Template::FirstPerson] {
-        let a = names::asset(t);
-        let stance = a.params.iter().find(|q| q.name == p::STANCE).unwrap();
-        assert_eq!(stance.kind, ParamKind::Names(crate::Stance::ALL.map(|s| s.name().to_owned()).to_vec()), "{t:?}");
+        let a = parse_graph(&crate::builtin(t)).unwrap();
+        let ParamKind::Names(file) = &a.params.iter().find(|q| q.name == p::STANCE).unwrap().kind else { panic!("{t:?}: names") };
+        assert!(crate::Stance::ALL.iter().all(|s| file.iter().any(|n| n == s.name())), "{t:?}: {file:?}");
     }
     let a = names::asset(Template::Humanoid);
     let NodeSpec::StateMachine { states, .. } = &a.nodes[names::LOCOMOTION] else { panic!("a state machine") };
@@ -63,6 +64,35 @@ fn the_codes_names_are_the_files() {
     for (i, (name, _)) in names::GET_UPS.iter().enumerate() {
         let Some(s) = states.iter().find(|s| s.name == *name) else { continue };
         assert!(s.enter.contains(&ConditionSpec::Equals(p::GET_UP.into(), (i + 1) as f32)), "{name}");
+    }
+}
+
+/// A graph that lists its stances in another order, with one of its own between them, still plays the one the code means.
+#[test]
+fn a_graph_may_list_its_stances_in_any_order() {
+    let mut a = parse_graph(&crate::builtin(Template::Humanoid)).unwrap();
+    let ParamKind::Names(file) = &mut a.params.iter_mut().find(|q| q.name == p::STANCE).unwrap().kind else { panic!("names") };
+    file.reverse();
+    file.insert(2, "made_up".into());
+    crate::sources::SourcesManifest::builtin().data_clips(Template::Humanoid.sources_name()).apply(&mut a);
+    let a = sf_anim_graph::expand::expand(&a).unwrap();
+    let NodeSpec::StateMachine { transitions, .. } = &a.nodes["idle"] else { panic!("a switch") };
+    for s in crate::Stance::ALL {
+        let t = transitions.iter().find(|t| t.to == s.name()).unwrap();
+        assert!(t.when.iter().all(|c| holds(c, &[(p::STANCE, s.value())].into())), "{s:?}: {:?}", t.when);
+    }
+}
+
+/// The player's gait speeds (`sf_action::GaitTable`; the game sets no other table) lie where a gait clip of the graph can follow
+/// them: no further from a lane than its `rate_clamp` plays it faster or slower, else the feet slide at that gait's steady speed.
+#[test]
+fn a_gait_clip_can_follow_each_of_the_players_speeds() {
+    let a = names::asset(Template::Humanoid);
+    let Some(NodeSpec::BlendSpace1D { rate_clamp: Some((slow, fast)), .. }) = a.nodes.get("walk.none.gait") else { panic!("a gait blend with a rate clamp") };
+    let lanes = names::gait_lanes();
+    let g = sf_action::GaitTable::default();
+    for (gait, speed) in [("walk", g.walk.forward), ("run", g.run.forward), ("sprint", g.sprint.forward)] {
+        assert!(lanes.iter().any(|(_, at)| (at * slow..=at * fast).contains(&speed)), "{gait} at {speed} m/s: {lanes:?}");
     }
 }
 

@@ -9,19 +9,19 @@
 //!    product a name is on this skeleton (`AnimRules::pose_products`). [`reference_pose`]: a loop is entered at its
 //!    first frame and left from where its loop starts, a one-shot is entered at its first frame and left at its last.
 //! 2. **Gap.** The largest distance between a joint of the clip's end frame and the reference's, both in the
-//!    character's frame (root motion taken out). Over [`PoseMatch::max_gap_m`] the take is refused.
+//!    character's frame (root motion taken out). Over [`PoseLimits::max_gap_m`] the take is refused.
 //! 3. **Body.** At each end every joint's difference (rotation, and translation where it has one) is added to the clip,
 //!    whole at the end frame and fading inwards (motion warping, Witkin and Popovic 1995). It fades over the body's own
-//!    movement, not over time: never faster than [`PoseMatch::share`] of the mean joint speed, so a still body is not
+//!    movement, not over time: never faster than [`PoseLimits::share`] of the mean joint speed, so a still body is not
 //!    moved. A clip that moves too little for that spreads it over all the movement it has.
 //! 4. **Feet.** A planted foot is moved by one offset for its whole stance, so it slides no more than before: the end's
 //!    difference for the stance the clip starts or ends on, what the body has at that moment for one in between. The
 //!    change from one to the next is made in the swing, along the foot's own path. Leg IK then puts each foot there. A
 //!    foot that never lifts has no step to hide a change in: it goes from one end's place to the other's by at most
-//!    [`PoseMatch::max_slide_m`], the rest of its gap stays.
+//!    [`PoseLimits::max_slide_m`], the rest of its gap stays.
 //! 5. **Verdict** ([`PoseMatchStats::rejection`]): a gap over the limit, one that could not be closed (more than
-//!    [`PoseMatch::max_left_m`] left), a body that moves too little to hide it ([`PoseMatch::max_share`]), or a planted
-//!    foot out of the leg's reach ([`PoseMatch::max_residual_m`]). A refused clip fails its `anim.retarget` product: the
+//!    [`PoseLimits::max_left_m`] left), a body that moves too little to hide it ([`PoseLimits::max_share`]), or a planted
+//!    foot out of the leg's reach ([`PoseLimits::max_residual_m`]). A refused clip fails its `anim.retarget` product: the
 //!    slot plays its next candidate, then its fallback.
 //!
 //! The retarget of a matched clip also turns each foot's place with the body (`Retargeter::frames`, "stance"): without
@@ -37,7 +37,6 @@ use std::collections::BTreeSet;
 
 use glam::{Affine3A, Quat, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::foot_lock::{Run, planted_runs, root_of, smoothstep};
 use crate::ik::{LimbGoal, limb_pole, solve_limb};
@@ -45,45 +44,27 @@ use crate::math::affine_rotation;
 use crate::pelvis_fit::{FitRig, body_joint};
 use crate::{Clip, FootLock, FrameClip, LocalPose, ModelPose, RigProfile, Skeleton, Trs, local_to_model};
 
-macro_rules! bake_def {
-    ($id:literal = $v:expr, $lo:expr, $hi:expr, $unit:expr, $help:literal) => {
-        def!(float $id = $v)
-            .range($lo, $hi)
-            .unit($unit)
-            .help($help)
-            .source(Source::Guess)
-            .scope(Scope::Dev)
-            .net(Net::Presentation)
-            .lifetime(Lifetime::Bake)
-    };
+/// How much of a gap to the clips it joins a clip may close, and how (module docs). Bake rules, so they are the game's
+/// clip data and part of the product's key, not run-time tunables: the values are in the game's file, none is here.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoseLimits {
+    /// Largest distance of a joint, m, between a clip's end and the clip it joins that the bake closes; more refuses the take.
+    pub max_gap_m: f32,
+    /// Largest distance of a joint, m, still left afterwards (a foot that never steps); more refuses the take.
+    pub max_left_m: f32,
+    /// How far a foot that never lifts may slide, m, from the place it starts on to the one it ends on.
+    pub max_slide_m: f32,
+    /// Largest leg IK miss, m, of a planted foot; more refuses the take (the foot is out of the leg's reach).
+    pub max_residual_m: f32,
+    /// Speed of the correction, at most, as a share of the body's own mean joint speed at that moment.
+    pub share: f32,
+    /// The same share in a clip that moves too little for it, at most; more refuses the take (the correction would show
+    /// as a drift).
+    pub max_share: f32,
 }
 
-pub const MAX_GAP_M: Def<f32> = bake_def!("anim.cook.pose_match.max_gap_m" = 0.15, 0.0, 1.0, Unit::Meters,
-    "Largest distance of a joint, m, between a clip's end and the clip it joins that the bake closes; more refuses the take");
-pub const MAX_LEFT_M: Def<f32> = bake_def!("anim.cook.pose_match.max_left_m" = 0.01, 0.0, 0.5, Unit::Meters,
-    "Largest distance of a joint, m, still left after a pose match (a foot that never steps); more refuses the take");
-pub const MAX_SLIDE_M: Def<f32> = bake_def!("anim.cook.pose_match.max_slide_m" = 0.005, 0.0, 0.1, Unit::Meters,
-    "How far a pose match may slide a foot that never lifts, m, from the place it starts on to the one it ends on");
-pub const MAX_RESIDUAL_M: Def<f32> = bake_def!("anim.cook.pose_match.max_residual_m" = 0.01, 0.0, 0.2, Unit::Meters,
-    "Largest leg IK miss, m, of a planted foot in a pose match; more refuses the take (the foot is out of the leg's reach)");
-pub const SHARE: Def<f32> = bake_def!("anim.cook.pose_match.share" = 0.25, 0.01, 1.0, Unit::Ratio,
-    "Speed of a pose match's correction, at most, as a share of the body's own mean joint speed at that moment");
-pub const MAX_SHARE: Def<f32> = bake_def!("anim.cook.pose_match.max_share" = 0.6, 0.01, 10.0, Unit::Ratio,
-    "The same share in a clip that moves too little for it, at most; more refuses the take (the correction would show as a drift)");
-
-/// The pose match's tunables (a game's catalogue lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&MAX_GAP_M, &MAX_LEFT_M, &MAX_SLIDE_M, &MAX_RESIDUAL_M, &SHARE, &MAX_SHARE];
-
-macro_rules! defaults {
-    ($($f:ident => $d:ident),* $(,)?) => {
-        $(fn $f() -> f32 { $d.default_value() })*
-    };
-}
-
-defaults!(d_gap => MAX_GAP_M, d_left => MAX_LEFT_M, d_slide => MAX_SLIDE_M, d_residual => MAX_RESIDUAL_M, d_share => SHARE, d_max_share => MAX_SHARE);
-
-/// The clips a clip joins, and how much of a gap to them is closed (module docs). Every limit defaults to its tunable; a
-/// game's clip data may override one.
+/// The clips a clip joins, and how much of a gap to them is closed (module docs).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PoseMatch {
     /// The clip it starts from, by the adapter's name.
@@ -92,33 +73,7 @@ pub struct PoseMatch {
     /// The clip it ends on.
     #[serde(default)]
     pub end: Option<String>,
-    #[serde(default = "d_gap")]
-    pub max_gap_m: f32,
-    #[serde(default = "d_left")]
-    pub max_left_m: f32,
-    #[serde(default = "d_slide")]
-    pub max_slide_m: f32,
-    #[serde(default = "d_residual")]
-    pub max_residual_m: f32,
-    #[serde(default = "d_share")]
-    pub share: f32,
-    #[serde(default = "d_max_share")]
-    pub max_share: f32,
-}
-
-impl Default for PoseMatch {
-    fn default() -> Self {
-        Self {
-            start: None,
-            end: None,
-            max_gap_m: d_gap(),
-            max_left_m: d_left(),
-            max_slide_m: d_slide(),
-            max_residual_m: d_residual(),
-            share: d_share(),
-            max_share: d_max_share(),
-        }
-    }
+    pub limits: PoseLimits,
 }
 
 impl PoseMatch {
@@ -133,7 +88,8 @@ impl PoseMatch {
     /// The same match with no refusal (measurement: the stats of a clip the limits would refuse).
     #[must_use]
     pub fn unlimited(&self) -> Self {
-        Self { max_gap_m: f32::INFINITY, max_left_m: f32::INFINITY, max_residual_m: f32::INFINITY, max_share: f32::INFINITY, ..self.clone() }
+        let limits = PoseLimits { max_gap_m: f32::INFINITY, max_left_m: f32::INFINITY, max_residual_m: f32::INFINITY, max_share: f32::INFINITY, ..self.limits };
+        Self { limits, ..self.clone() }
     }
 }
 
@@ -169,7 +125,7 @@ pub struct PoseMatchStats {
     /// Largest joint distance to the reference before and after, meters, at the start and the end (`None`: no reference).
     pub start: Option<(f32, f32)>,
     pub end: Option<(f32, f32)>,
-    /// Largest speed of the correction, as a share of the body's own ([`PoseMatch::share`] when the clip moves enough).
+    /// Largest speed of the correction, as a share of the body's own ([`PoseLimits::share`] when the clip moves enough).
     pub share: f32,
     /// Largest slide given to a foot that never lifts, meters.
     pub max_slide_m: f32,
@@ -184,24 +140,24 @@ impl PoseMatchStats {
         let ends = [("starts", &rule.start, self.start), ("ends", &rule.end, self.end)];
         for (does, name, gap) in &ends {
             let (Some(name), Some((before, _))) = (name, gap) else { continue };
-            if *before > rule.max_gap_m {
-                return Some(format!("it {does} {:.1} cm from {name:?} (limit {:.1})", cm(*before), cm(rule.max_gap_m)));
+            if *before > rule.limits.max_gap_m {
+                return Some(format!("it {does} {:.1} cm from {name:?} (limit {:.1})", cm(*before), cm(rule.limits.max_gap_m)));
             }
         }
         for (does, name, gap) in &ends {
             let (Some(name), Some((before, after))) = (name, gap) else { continue };
-            if *after > rule.max_left_m {
-                return Some(format!("it {does} {:.1} cm from {name:?} and {:.1} cm can't be closed (limit {:.1}): a foot never steps", cm(*before), cm(*after), cm(rule.max_left_m)));
+            if *after > rule.limits.max_left_m {
+                return Some(format!("it {does} {:.1} cm from {name:?} and {:.1} cm can't be closed (limit {:.1}): a foot never steps", cm(*before), cm(*after), cm(rule.limits.max_left_m)));
             }
         }
-        if self.share > rule.max_share {
+        if self.share > rule.limits.max_share {
             return Some(format!(
                 "the body moves too little to hide the way to the clips it joins: {:.2} of its own speed (limit {:.2})",
-                self.share, rule.max_share
+                self.share, rule.limits.max_share
             ));
         }
-        (self.max_residual_m > rule.max_residual_m)
-            .then(|| format!("a planted foot is {:.1} cm out of the leg's reach (limit {:.1})", cm(self.max_residual_m), cm(rule.max_residual_m)))
+        (self.max_residual_m > rule.limits.max_residual_m)
+            .then(|| format!("a planted foot is {:.1} cm out of the leg's reach (limit {:.1})", cm(self.max_residual_m), cm(rule.limits.max_residual_m)))
     }
 }
 
@@ -425,8 +381,8 @@ pub fn match_frame_clip(
         .collect();
     let step = |f: usize| places[f].iter().zip(&places[f - 1]).map(|(a, b)| a.distance(*b)).sum::<f32>() / joints as f32;
     let from_start = path_of(n, step);
-    let (ws, share_start) = weights(&from_start, start.gap, rule.share);
-    let (mut we, share_end) = weights(&path_of(n, |f| step(n - f)), end.gap, rule.share);
+    let (ws, share_start) = weights(&from_start, start.gap, rule.limits.share);
+    let (mut we, share_end) = weights(&path_of(n, |f| step(n - f)), end.gap, rule.limits.share);
     we.reverse();
     stats.share = share_start.max(share_end);
     let body: Vec<(f32, f32)> = ws.into_iter().zip(we).collect();
@@ -435,7 +391,7 @@ pub fn match_frame_clip(
     let runs = planted_runs(clip, &feet, &roots, false, Affine3A::IDENTITY, contacts);
     let mut shifts = Vec::with_capacity(feet.len());
     for (k, (foot, runs)) in feet.iter().zip(&runs).enumerate() {
-        let (shift, slide) = plan_foot(foot, runs, start.feet[k], end.feet[k], &body, &from_start, rule.max_slide_m);
+        let (shift, slide) = plan_foot(foot, runs, start.feet[k], end.feet[k], &body, &from_start, rule.limits.max_slide_m);
         stats.max_slide_m = stats.max_slide_m.max(slide);
         shifts.push(shift);
     }

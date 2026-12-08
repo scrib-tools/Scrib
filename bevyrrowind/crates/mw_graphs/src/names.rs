@@ -63,7 +63,7 @@ pub mod params {
     /// Humanoids with turn clips ([`super::gaits::TURNS`]), Float: the turn in place to play (its place in the list + 1),
     /// 0 none. The host that sets it draws the turn ([`sf_controller_bevy`](../../sf_controller_bevy) `TurnClipNames`).
     pub const TURN_CLIP: &str = "turn_clip";
-    /// [`super::Stance`] as a number.
+    /// [`super::Stance`] as a number ([`super::sent`]).
     pub const STANCE: &str = "stance";
     /// Trigger: play idle variant `idle_variant` (2–9) once.
     pub const FIDGET: &str = "fidget";
@@ -276,6 +276,13 @@ impl Stance {
             Self::Spell => "spell",
         }
     }
+}
+
+/// The names the code sends for a graph's parameters, in the order of the numbers it sends ([`Stance::value`]): the bake
+/// numbers a graph's names by it, whatever order its file lists them in.
+#[must_use]
+pub fn sent() -> Vec<(String, Vec<String>)> {
+    vec![(params::STANCE.to_owned(), Stance::ALL.map(|s| s.name().to_owned()).to_vec())]
 }
 
 /// The get-ups by how a fallen body lies: `(state, clip slot)`, the

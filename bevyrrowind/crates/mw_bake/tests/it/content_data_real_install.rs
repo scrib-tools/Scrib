@@ -204,6 +204,11 @@ fn a_hot_rebake_swaps_a_clip_whose_cook_rule_changed() {
     assert_eq!(reference(&before, WAIST), reference(&after, WAIST), "the same take plays");
     assert_eq!((edited.retargets_built, edited.graphs.as_slice()), (1, [human].as_slice()));
     assert_eq!(edited.slots, [WAIST]);
+    // So does a limit of the manifest's `pose_match` (a smaller share spreads the way to that clip over more of the take).
+    joined.pose_match.as_mut().unwrap().share /= 4.0;
+    let limited = hot.rebake(&vfs(&install, &joined)).unwrap();
+    assert!(limited.failures.is_empty(), "{:?}", limited.failures);
+    assert_eq!((limited.retargets_built, limited.slots.as_slice()), (1, [WAIST.to_owned()].as_slice()));
     let back = hot.rebake(&vfs(&install, &plain)).unwrap();
     assert_eq!(back.slots, [WAIST], "and back");
 }

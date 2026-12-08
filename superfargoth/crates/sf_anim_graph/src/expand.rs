@@ -8,7 +8,8 @@
 //! - **`enter`** of a state: conditions every transition into it adds to its own (`enter: false` leaves them out).
 //! - **The closer rule wins.** Two transitions between the same states on the same conditions: the one whose `from`
 //!   names fewer states is kept, wherever it is written (Esoterica's global transitions give way to an explicit one).
-//!   Equally close and blending differently is an error. Between different conditions the order of the file decides.
+//!   Equally close and blending differently is an error. Conditions are the same in any order. Between different
+//!   conditions the order of the file decides.
 //! - **`Switch`**: one state per name of a [`ParamKind::Names`] parameter.
 //! - **`Equals`** and **`optional_clips`**.
 
@@ -122,12 +123,14 @@ fn rules(states: &[StateSpec], groups: &BTreeMap<String, Vec<String>>, transitio
     let mut out: Vec<(usize, TransitionSpec)> = Vec::new();
     for t in transitions {
         let (from, reach) = if t.from == ANY { (vec![ANY.to_owned()], usize::MAX) } else { resolve(&t.from).map(|f| (f.clone(), f.len()))? };
-        // A state named outright may go to itself; a group's rule does so only when it says `restart`.
+        // A state named outright may go to itself; a group's rule, or one from any state, does so only when it says `restart`.
         let itself = t.restart || (!groups.contains_key(&t.from) && !groups.contains_key(&t.to));
         for to in resolve(&t.to)? {
             let enter = states.iter().find(|s| s.name == to).filter(|_| t.enter).map_or(&[][..], |s| &s.enter);
             let when = written_out(&[&t.when[..], enter].concat());
-            for f in from.iter().filter(|f| itself || **f != to) {
+            // The any-state rule never takes a state to itself, so that pair is a rule of its own.
+            let again = (t.from == ANY && t.restart).then_some(&to);
+            for f in from.iter().filter(|f| itself || **f != to).chain(again) {
                 let new = TransitionSpec { from: f.clone(), to: to.clone(), when: when.clone(), enter: true, restart: false, ..t.clone() };
                 add(&mut out, reach, new)?;
             }
@@ -136,9 +139,14 @@ fn rules(states: &[StateSpec], groups: &BTreeMap<String, Vec<String>>, transitio
     Ok(out.into_iter().map(|(_, t)| t).collect())
 }
 
+/// Whether two transitions ask for the same, in whatever order.
+fn same_conditions(a: &[ConditionSpec], b: &[ConditionSpec]) -> bool {
+    a.iter().all(|c| b.contains(c)) && b.iter().all(|c| a.contains(c))
+}
+
 /// Adds `new`, or lets the closer of it and the one it repeats stand.
 fn add(out: &mut Vec<(usize, TransitionSpec)>, reach: usize, new: TransitionSpec) -> Result<(), String> {
-    let repeats = |t: &TransitionSpec, from: &str| t.from == from && t.to == new.to && t.when == new.when;
+    let repeats = |t: &TransitionSpec, from: &str| t.from == from && t.to == new.to && same_conditions(&t.when, &new.when);
     if let Some((r, old)) = out.iter_mut().find(|(_, t)| repeats(t, &new.from)) {
         if reach == *r && (old.blend != new.blend || old.interruptible != new.interruptible) {
             return Err(format!("two transitions {:?} -> {:?} on the same conditions blend differently", new.from, new.to));

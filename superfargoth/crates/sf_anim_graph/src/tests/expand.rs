@@ -39,6 +39,12 @@ fn enter_can_be_left_out_and_restart_takes_a_state_to_itself() {
     .unwrap();
     assert_eq!(lines(&ts), ["rest -> rest 0.1", "hop -> rest 0.1", "rest -> hop 0.1", "hop -> hop 0.1"]);
     assert!(ts.iter().all(|t| t.when == [C::Trigger("t".into())]));
+    // From any state too: the target's own line, beside the one for all the others.
+    for (restart, want) in [("true", &["hop -> hop 0.1", "* -> hop 0.1"][..]), ("false", &["* -> hop 0.1"][..])] {
+        let ts = machine(&format!(r#"{STATES}, transitions: [(from: "*", to: "hop", when: [Trigger("t")], blend: Inertialize(0.1), restart: {restart})]"#)).unwrap();
+        assert_eq!(lines(&ts), want);
+        assert!(ts.iter().all(|t| t.when == [C::Trigger("t".into()), C::IsTrue("go".into())]));
+    }
 }
 
 /// The exception wins before and after the general rule, over a group and over any state.
@@ -55,6 +61,17 @@ fn the_closer_rule_wins_wherever_it_is_written() {
     }
     let twice = machine(&format!(r#"{STATES}, transitions: [{close}, (from: "spin", to: "rest", blend: Inertialize(0.1))]"#));
     assert!(twice.unwrap_err().contains("blend differently"));
+}
+
+/// The same conditions in another order are the same conditions, for the exception and for the mistake.
+#[test]
+fn the_order_of_the_conditions_does_not_matter() {
+    let rule = |from: &str, when: &str, s: f32| format!(r#"(from: "{from}", to: "spin", when: [{when}], blend: Inertialize({s}))"#);
+    let both = |a: String, b: String| machine(&format!("{STATES}, transitions: [{a}, {b}]"));
+    let (ab, ba) = (r#"Finished, IsTrue("go")"#, r#"IsTrue("go"), Finished"#);
+    assert_eq!(lines(&both(rule("*", ab, 0.1), rule("hop", ba, 0.5)).unwrap()), ["hop -> spin 0.5", "* -> spin 0.1"]);
+    assert!(both(rule("hop", ab, 0.1), rule("hop", ba, 0.5)).unwrap_err().contains("blend differently"));
+    assert_eq!(both(rule("hop", ab, 0.1), rule("hop", "Finished", 0.5)).unwrap().len(), 2, "fewer conditions are others");
 }
 
 #[test]

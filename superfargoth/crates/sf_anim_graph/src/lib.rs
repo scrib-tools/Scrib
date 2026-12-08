@@ -64,6 +64,8 @@ pub use slot::{LateClip, MontageClip, MontageId, MontageStatus, NoticeKind, Slot
 #[cfg(all(test, feature = "bake"))]
 mod creature_tests;
 #[cfg(all(test, feature = "bake"))]
+mod format_tests;
+#[cfg(all(test, feature = "bake"))]
 mod style_tests;
 #[cfg(all(test, feature = "bake"))]
 mod style_compile_tests;

@@ -147,7 +147,7 @@ A slot of `bevyrrowind/base/animation/sources.ron` may name the slot it starts f
 "loco.turn.left.90": (starts_from: "loco.stand.cycle", ends_on: "loco.stand.cycle", graph: "humanoid", candidates: [..]),
 ```
 
-Either may be left out. `max_gap_m` raises or lowers this slot's limit. The bake then closes the gap on each body or
+Either may be left out. The limits are the file's `pose_match` block (needed once a slot joins a clip, every field; Rust has no values of its own); `max_gap_m` raises or lowers this slot's. The bake then closes the gap on each body or
 refuses the take (framework: `superfargoth/docs/specs/animation.md` "Pose matching").
 
 - A name is a slot of the same graph. On a body it is the clip that slot would play there: its candidates in order,

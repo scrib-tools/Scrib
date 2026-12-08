@@ -25,7 +25,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | How people react, and who has which temper | `sf.ai.concern_kind`, `.concern_rule`; `sf.ai.temperament_of` | `reactions.ron`, `temperaments.ron` |
 | Framework defaults of reactions and drives | `sf.ai.concern_feed`, `.temperament`; `.drive`, `.consideration` | `superfargoth/base/framework/records/` |
 | The clip behind a slot | none (a table) | `bevyrrowind/base/animation/sources.ron` |
-| The clip a clip starts from or ends on | `starts_from`, `ends_on` of its slot | the same file |
+| The clip a clip starts from or ends on | `starts_from`, `ends_on` of its slot; how much gap the bake closes: the `pose_match` block | the same file |
 | A posed move | none (a file each) | `bevyrrowind/base/animation/poses/` |
 | States, when each applies, blends between them, body corrections (lean, look, feet) | none (a file each) | `bevyrrowind/base/animation/graphs/*.animgraph.ron` (words: `animation.md` "Short notation") |
 | Dialogue replies, checks, chat; lamp rounds | none (a file each) | `bevyrrowind/base/{dialogue,ai}/` |

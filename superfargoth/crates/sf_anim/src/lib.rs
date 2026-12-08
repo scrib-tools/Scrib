@@ -81,7 +81,7 @@ pub use pose::{
     BlendLayer, JointWeights, LocalPose, ModelPose, SoaTrs, apply_additive, blend, blend_in_place, blend_layers, local_to_model, make_additive,
     update_subtree,
 };
-pub use pose_match::{ClipEnd, MatchPoses, PoseMatch, PoseMatchError, PoseMatchStats, match_frame_clip, pose_gap, reference_pose};
+pub use pose_match::{ClipEnd, MatchPoses, PoseLimits, PoseMatch, PoseMatchError, PoseMatchStats, match_frame_clip, pose_gap, reference_pose};
 pub use pose_seq::{Ease, KeyPose, PoseBase, PoseKey, PoseSeq, PoseSeqError, RootKey, SeqEvent};
 pub use retarget::{PostReport, RetargetChain, RetargetError, RetargetPair, RetargetRig, Retargeter, retarget_clip};
 pub use rig::{

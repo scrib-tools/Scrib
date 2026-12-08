@@ -15,6 +15,8 @@ use crate::foot_lock_tests::{ANKLE, Root, clip, feet_of, still_root};
 use crate::steps::{self, AnimBake, AnimImporters, AnimRules, ClipSpec, REJECTED};
 use crate::*;
 
+// tunables: const (test fixture)
+const LIMITS: PoseLimits = PoseLimits { max_gap_m: 0.15, max_left_m: 0.01, max_slide_m: 0.005, max_residual_m: 0.01, share: 0.25, max_share: 0.6 };
 const STAND: [Vec3; 2] = [Vec3::new(0.1, ANKLE, 0.0), Vec3::new(-0.1, ANKLE, 0.0)];
 
 fn profile() -> RigProfile {
@@ -72,7 +74,7 @@ fn a_clip_starts_and_ends_in_the_poses_it_joins_and_no_planted_foot_slides() {
         let before = steps_of(root);
         let mut c = before.clone();
         let poses = MatchPoses { start: Some(stance(Vec3::new(0.01, 0.0, -0.02))), end: Some(stance(Vec3::new(-0.05, 0.0, 0.03))) };
-        let stats = run(&mut c, &PoseMatch { start: Some("perch".into()), end: Some("nest".into()), max_share: 10.0, ..PoseMatch::default() }, &poses);
+        let stats = run(&mut c, &PoseMatch { start: Some("perch".into()), end: Some("nest".into()), limits: PoseLimits { max_share: 10.0, ..LIMITS } }, &poses);
         let last = c.frame_count - 1;
         let (start, end) = (stats.start.unwrap(), stats.end.unwrap());
         assert!(start.0 > 0.02 && end.0 > 0.055, "{stats}");
@@ -101,7 +103,7 @@ fn the_body_is_moved_while_it_moves_and_not_while_it_rests() {
     let mut c = clip(3.0, false, root, feet);
     let hips = biped().find("hips").unwrap();
     let poses = MatchPoses { start: None, end: Some(stance(Vec3::new(0.03, 0.0, 0.0))) };
-    run(&mut c, &PoseMatch { end: Some("nest".into()), ..PoseMatch::default() }, &poses);
+    run(&mut c, &PoseMatch { start: None, end: Some("nest".into()), limits: LIMITS }, &poses);
     let at = |f: usize| frame(&c, f)[hips].translation;
     assert!(at(0).distance(at(28)) < 1e-3, "the rest before: {}", at(0).distance(at(28)));
     assert!(at(62).distance(at(90)) < 1e-3, "the rest after: {}", at(62).distance(at(90)));
@@ -110,16 +112,16 @@ fn the_body_is_moved_while_it_moves_and_not_while_it_rests() {
 
 #[test]
 fn a_take_too_far_from_the_clip_it_joins_is_refused() {
-    let rule = PoseMatch { start: Some("perch".into()), end: Some("nest".into()), max_share: 10.0, ..PoseMatch::default() };
+    let rule = PoseMatch { start: Some("perch".into()), end: Some("nest".into()), limits: PoseLimits { max_share: 10.0, ..LIMITS } };
     let verdict = |c: &FrameClip, by: Vec3, rule: &PoseMatch| run(&mut c.clone(), rule, &MatchPoses { start: None, end: Some(stance(by)) }).rejection(rule);
     let c = steps_of(quarter);
     assert_eq!(verdict(&c, Vec3::X * 0.05, &rule), None);
     let why = verdict(&c, Vec3::X * 0.2, &rule).expect("refused");
     assert!(why.contains("ends") && why.contains("nest"), "{why}");
-    assert_eq!(verdict(&c, Vec3::X * 0.2, &PoseMatch { max_gap_m: 0.3, max_residual_m: 1.0, ..rule.clone() }), None, "the limit is data");
+    assert_eq!(verdict(&c, Vec3::X * 0.2, &PoseMatch { limits: PoseLimits { max_gap_m: 0.3, max_residual_m: 1.0, ..rule.limits }, ..rule.clone() }), None, "the limit is data");
     // A body that hardly moves has nothing to hide 5 cm in.
     let still = clip(2.0, false, still_root, |side, _| STAND[side]);
-    let why = verdict(&still, Vec3::X * 0.05, &PoseMatch { max_share: 0.6, max_left_m: 1.0, ..rule }).expect("refused");
+    let why = verdict(&still, Vec3::X * 0.05, &PoseMatch { limits: PoseLimits { max_share: 0.6, max_left_m: 1.0, ..rule.limits }, ..rule }).expect("refused");
     assert!(why.contains("moves too little"), "{why}");
 }
 
@@ -127,13 +129,13 @@ fn a_take_too_far_from_the_clip_it_joins_is_refused() {
 fn a_foot_that_never_steps_slides_no_further_than_allowed() {
     let mut c = clip(2.0, false, still_root, |side, _| STAND[side]);
     let there = clip(0.1, false, still_root, |side, _| STAND[side] + Vec3::X * 0.04).frames[..biped().len()].to_vec();
-    let rule = PoseMatch { end: Some("nest".into()), max_share: f32::INFINITY, ..PoseMatch::default() };
+    let rule = PoseMatch { end: Some("nest".into()), limits: PoseLimits { max_share: f32::INFINITY, ..LIMITS }, start: None };
     let before = feet_of(&c);
     let stats = run(&mut c, &rule, &MatchPoses { start: None, end: Some(there) });
     let after = feet_of(&c);
     for side in 0..2 {
         let slid = after[60][side].distance(after[0][side]) - before[60][side].distance(before[0][side]);
-        assert!(slid < rule.max_slide_m + 1e-4, "{slid}");
+        assert!(slid < rule.limits.max_slide_m + 1e-4, "{slid}");
     }
     let why = stats.rejection(&rule).expect("4 cm of foot can't be closed");
     assert!(why.contains("never steps"), "{why}");
@@ -143,10 +145,11 @@ fn a_foot_that_never_steps_slides_no_further_than_allowed() {
 fn a_clip_that_joins_nothing_is_left_alone() {
     let before = steps_of(quarter);
     let mut c = before.clone();
-    let stats = run(&mut c, &PoseMatch { start: Some("gone".into()), ..PoseMatch::default() }, &MatchPoses::default());
+    let rule = PoseMatch { start: Some("gone".into()), end: None, limits: LIMITS };
+    let stats = run(&mut c, &rule, &MatchPoses::default());
     assert_eq!(c, before, "bit for bit");
     assert_eq!(stats, PoseMatchStats::default());
-    assert_eq!(stats.rejection(&PoseMatch::default()), None);
+    assert_eq!(stats.rejection(&rule), None);
 }
 
 // --- The bake path -------------------------------------------------------------------
@@ -205,7 +208,7 @@ impl AnimRules for PerchRules {
         SkeletonRules { root_motion_joint: Some("root".into()), ..SkeletonRules::default() }
     }
     fn clip(&self, _file: &str, clip: &str, _skeleton: &str) -> ClipSpec {
-        let joins = |name: &str| ClipRules { pose_match: Some(PoseMatch { start: Some(name.into()), end: Some(name.into()), ..PoseMatch::default() }), ..ClipRules::default() };
+        let joins = |name: &str| ClipRules { pose_match: Some(PoseMatch { start: Some(name.into()), end: Some(name.into()), limits: LIMITS }), ..ClipRules::default() };
         match clip {
             "hop" => ClipSpec { source: "sway".into(), rules: joins("perch") },
             "lost" => ClipSpec { source: "sway".into(), rules: joins("nowhere") },

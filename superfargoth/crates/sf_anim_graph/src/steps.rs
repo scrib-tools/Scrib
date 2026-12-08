@@ -16,7 +16,8 @@
 //! So do the adapter's data clips ([`GraphRules::data_clips`]): clips and
 //! slot clips the adapter declares in its own content (a clip-slot manifest),
 //! merged into the graph before it compiles, so a new slot needs no edit of
-//! the graph file and changing one recompiles only the graphs it names.
+//! the graph file and changing one recompiles only the graphs it names. The names the host sends for a parameter's
+//! values ([`DataClips::names`]) come the same way.
 
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ use sf_anim::Clip;
 use sf_anim::steps::{ANIM_COOK, RIG_PROFILE, SKELETON_COOK, anim_subject};
 use sf_bake::{BakeError, Baker, PlanCx, ProductKey, RunCx, Step};
 
-use crate::asset::{ClipRef, GraphAsset, parse_graph};
+use crate::asset::{ClipRef, GraphAsset, ParamKind, parse_graph};
 use crate::compile::{CompileSource, compile};
 use crate::compiled::{GRAPH_FORMAT, Provenance};
 
@@ -56,11 +57,14 @@ pub struct DataClips {
     pub clips: Vec<(String, ClipRef)>,
     /// Names gameplay may play in slots (appended to the graph's `slot_clips` when absent).
     pub slot_clips: Vec<String>,
+    /// Per [`ParamKind::Names`] parameter the host sets, the names it sends, in the order it numbers them.
+    pub names: Vec<(String, Vec<String>)>,
 }
 
 impl DataClips {
     /// Merges into `asset`: the data's clips replace the file's of the same name (the data is the
-    /// newer truth for its own names), its slot clips join the file's.
+    /// newer truth for its own names), its slot clips join the file's, and a parameter's names take the host's numbers,
+    /// the file's own after them: the order a graph lists its names in, and one it adds, change nothing the host sends.
     pub fn apply(&self, asset: &mut GraphAsset) {
         for (name, clip) in &self.clips {
             asset.clips.insert(name.clone(), clip.clone());
@@ -68,6 +72,12 @@ impl DataClips {
         for name in &self.slot_clips {
             if !asset.slot_clips.contains(name) {
                 asset.slot_clips.push(name.clone());
+            }
+        }
+        for p in &mut asset.params {
+            if let (ParamKind::Names(file), Some((_, host))) = (&mut p.kind, self.names.iter().find(|(n, _)| *n == p.name)) {
+                let own = file.drain(..).filter(|n| !host.contains(n));
+                *file = host.iter().cloned().chain(own.collect::<Vec<_>>()).collect();
             }
         }
     }

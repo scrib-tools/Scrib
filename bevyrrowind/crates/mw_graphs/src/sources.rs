@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use sf_anim::{ClipRules, ContactRules, Event, FootLock, LoopCutRules, Looping, MirrorRules, PelvisFit, PoseMatch, RootMotionMode, RootMotionRules};
+use sf_anim::{ClipRules, ContactRules, Event, FootLock, LoopCutRules, Looping, MirrorRules, PelvisFit, PoseLimits, PoseMatch, RootMotionMode, RootMotionRules};
 use sf_anim_graph::asset::{ClipFallback, ClipRef};
 use sf_character::PoseOffset;
 
@@ -273,8 +273,8 @@ pub struct Slot {
     pub starts_from: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ends_on: String,
-    /// The largest gap to those poses the bake closes for this slot, meters ([`PoseMatch::max_gap_m`]). `None`: the
-    /// tunable's value.
+    /// The largest gap to those poses the bake closes for this slot, meters ([`PoseLimits::max_gap_m`]). `None`: the
+    /// manifest's ([`SourcesManifest::pose_match`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_gap_m: Option<f32>,
     /// Marks added to every candidate's own events (`ClipRules::events`), in the source clip's seconds: a generated
@@ -300,7 +300,7 @@ fn drop() -> ClipFallback {
 }
 
 impl Slot {
-    /// The cook rules of one of its candidates.
+    /// The cook rules of one of its candidates, as far as the slot says them ([`SourcesManifest::candidate_rules`]: all).
     pub fn rules(&self, candidate: &Candidate) -> ClipRules {
         ClipRules {
             range: candidate.range,
@@ -318,17 +318,16 @@ impl Slot {
             mirror: candidate.mirror,
             contacts: ContactRules { enabled: self.contacts, ..ContactRules::default() },
             events: self.events.clone(),
-            pose_match: self.pose_match(),
             ..ClipRules::default()
         }
     }
 
-    /// Its [`Self::starts_from`] and [`Self::ends_on`] as a cook rule.
-    fn pose_match(&self) -> Option<PoseMatch> {
+    /// Its [`Self::starts_from`] and [`Self::ends_on`] as a cook rule, within `limits` but for its own [`Self::max_gap_m`].
+    fn pose_match(&self, limits: PoseLimits) -> Option<PoseMatch> {
         let name = |n: &String| (!n.is_empty()).then(|| n.clone());
         let (start, end) = (name(&self.starts_from), name(&self.ends_on));
-        let rule = PoseMatch { start, end, ..PoseMatch::default() };
-        (rule.start.is_some() || rule.end.is_some()).then(|| PoseMatch { max_gap_m: self.max_gap_m.unwrap_or(rule.max_gap_m), ..rule })
+        let limits = PoseLimits { max_gap_m: self.max_gap_m.unwrap_or(limits.max_gap_m), ..limits };
+        (start.is_some() || end.is_some()).then_some(PoseMatch { start, end, limits })
     }
 
     /// Graph clip name of candidate `i`: the slot name, then `slot.alt<i>`.
@@ -364,6 +363,10 @@ pub struct SourcesManifest {
     /// posture lands. Empty: the auto-aligned pose.
     #[serde(default)]
     pub target_pose_offsets: Vec<PoseOffset>,
+    /// What the bake may do to a take so that it joins the clips its slot names ([`Slot::starts_from`], [`Slot::ends_on`]).
+    /// Needed once a slot names one.
+    #[serde(default)]
+    pub pose_match: Option<PoseLimits>,
 }
 
 impl SourcesManifest {
@@ -391,6 +394,9 @@ impl SourcesManifest {
         for (name, slot) in &self.slots {
             let poses = [("starts_from", &slot.starts_from), ("ends_on", &slot.ends_on)];
             for (field, pose) in poses.into_iter().filter(|(_, p)| !p.is_empty()) {
+                if self.pose_match.is_none() {
+                    return Err(format!("slot {name}: {field} needs the file's `pose_match: Some((..))` block, the limits of a joined take"));
+                }
                 let to = self.slots.get(pose).ok_or_else(|| format!("slot {name}: {field} names no slot: {pose:?}"))?;
                 if to.graph != slot.graph {
                     return Err(format!("slot {name}: {field} {pose:?} is a slot of another graph ({})", to.graph));
@@ -447,7 +453,7 @@ impl SourcesManifest {
         let path = sf_vfs::VfsPath::new(SOURCES_PATH).map_err(|e| format!("{SOURCES_PATH}: {e}"))?;
         match vfs.read(&path) {
             Ok(bytes) => Self::parse(std::str::from_utf8(&bytes).map_err(|e| format!("{SOURCES_PATH}: {e}"))?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::builtin().clone()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::shipped().cloned(),
             Err(e) => Err(format!("{SOURCES_PATH}: {e}")),
         }
     }
@@ -457,18 +463,32 @@ impl SourcesManifest {
         ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).expect("the manifest serializes")
     }
 
-    /// The shipped manifest.
+    /// The shipped manifest, read once per process.
+    ///
+    /// # Errors
+    /// The file in the base folder is missing or does not parse.
+    pub fn shipped() -> Result<&'static Self, String> {
+        static SHIPPED: OnceLock<Result<SourcesManifest, String>> = OnceLock::new();
+        let read = || mw_base::GAME.read(SOURCES_PATH).map_err(|e| e.to_string()).and_then(|text| Self::parse(&text).map_err(|e| format!("base content {SOURCES_PATH}: {e}")));
+        SHIPPED.get_or_init(read).as_ref().map_err(Clone::clone)
+    }
+
+    /// [`Self::shipped`] for tests, viewers and tools; the game and the bake read [`Self::from_vfs`].
+    ///
+    /// # Panics
+    /// The shipped file is missing or does not parse.
     pub fn builtin() -> &'static Self {
-        static BUILTIN: OnceLock<SourcesManifest> = OnceLock::new();
-        BUILTIN.get_or_init(|| Self::parse(&mw_base::GAME.text(SOURCES_PATH)).expect("the shipped sources manifest is valid"))
+        Self::shipped().unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// The cook rules of a slot's candidate: [`Slot::rules`] and its
     /// source's [`Source::foot_lock`] (off for `contacts: false` slots, slots
     /// with `foot_lock: false` and native sources) with the slot's
-    /// [`Slot::max_drop_m`]. An unknown source gives the slot's rules alone.
+    /// [`Slot::max_drop_m`], and the manifest's [`Self::pose_match`] limits with the slot's [`Slot::max_gap_m`]. An
+    /// unknown source has no foot lock.
     pub fn candidate_rules(&self, slot: &Slot, candidate: &Candidate) -> ClipRules {
         let mut rules = slot.rules(candidate);
+        rules.pose_match = self.pose_match.and_then(|limits| slot.pose_match(limits));
         if let Some(source) = self.sources.get(&candidate.source).filter(|s| s.rig == SourceRig::Humanoid && slot.contacts && slot.foot_lock) {
             rules.foot_lock.clone_from(&source.foot_lock);
             if let (Some(lock), Some(drop)) = (&mut rules.foot_lock, slot.max_drop_m) {
@@ -520,7 +540,7 @@ impl SourcesManifest {
     /// Locomotion loops (`loco.*`) are not slot clips (they play in the movement states).
     pub fn data_clips(&self, graph: &str) -> sf_anim_graph::steps::DataClips {
         let (clips, slots) = self.graph_clips(graph);
-        sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with("loco.")).collect() }
+        sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with("loco.")).collect(), names: crate::names::sent() }
     }
 
     /// The optional clips a graph template gets: `(clip name, clip ref)`
@@ -694,19 +714,27 @@ mod tests {
         let text = r#"(
           sources: { "g": (license: CC0, page: "", files: [(name: "a.bvh", sha256: ""), (name: "b.bvh", sha256: ""), (name: "c.bvh", sha256: "")]),
                      "own": (license: CC0, page: "", rig: Native, files: [(name: "n.glb", sha256: "", skeleton: Some("x.nif"))]) },
+          pose_match: Some((max_gap_m: 0.1, max_left_m: 0.02, max_slide_m: 0.01, max_residual_m: 0.03, share: 0.5, max_share: 0.7)),
           slots: { "perch": (graph: "humanoid", candidates: [(source: "g", file: Some("a.bvh"), clip: "a")], looping: Whole, fallback: Clip("Roost")),
                    "nest": (graph: "humanoid", candidates: [(source: "g", file: Some("c.bvh"), clip: "c")], fallback: Clip("perch")),
                    "hop": (graph: "humanoid", candidates: [(source: "g", file: Some("b.bvh"), clip: "b")], starts_from: "perch", ends_on: "nest", max_gap_m: Some(0.2)) },
         )"#;
         let m = SourcesManifest::parse(text).unwrap();
-        let rule = |slot: &str| m.slots[slot].rules(&m.slots[slot].candidates[0]).pose_match;
-        assert_eq!(rule("hop"), Some(PoseMatch { start: Some("perch".into()), end: Some("nest".into()), max_gap_m: 0.2, ..PoseMatch::default() }));
-        assert_eq!(rule("perch"), None, "no line, no rule");
+        let rule = |m: &SourcesManifest, slot: &str| m.candidate_rules(&m.slots[slot], &m.slots[slot].candidates[0]).pose_match;
+        let joins = |limits| Some(PoseMatch { start: Some("perch".into()), end: Some("nest".into()), limits });
+        // The manifest's limits are every slot's, but for the gap a slot sets itself.
+        let limits = PoseLimits { max_gap_m: 0.1, max_left_m: 0.02, max_slide_m: 0.01, max_residual_m: 0.03, share: 0.5, max_share: 0.7 };
+        assert_eq!(rule(&m, "hop"), joins(PoseLimits { max_gap_m: 0.2, ..limits }));
+        assert_eq!(rule(&SourcesManifest::parse(&text.replace(", max_gap_m: Some(0.2)", "")).unwrap(), "hop"), joins(limits));
+        assert_eq!(rule(&m, "perch"), None, "no line, no rule");
         assert_eq!(m.chain("nest"), ["g:c.bvh:c", "g:a.bvh:a", "Roost"], "the fallback's own chain, then its game clip");
         assert_eq!(SourcesManifest::parse(&m.to_ron()).unwrap(), m);
 
         let fails = |from: &str, to: &str| SourcesManifest::parse(&text.replace(from, to)).unwrap_err();
         assert!(fails("ends_on: \"nest\"", "ends_on: \"nets\"").contains("names no slot"));
+        assert!(fails("max_gap_m: 0.1", "max_gap: 0.1").contains("max_gap"), "a typo is no limit");
+        assert!(fails("share: 0.5, ", "").contains("share"), "nor is a limit left out");
+        assert!(fails("pose_match: Some(", "target_pose_offsets: [], // ").contains("pose_match"), "a joined take needs the limits");
         assert!(fails("looping: Whole,", "looping: Whole, starts_from: \"hop\",").contains("leads back"));
         assert!(fails("fallback: Clip(\"Roost\")", "fallback: Clip(\"hop\")").contains("leads back"), "through a fallback too");
         assert!(fails("(source: \"g\", file: Some(\"b.bvh\"), clip: \"b\")", "(source: \"own\", clip: \"b\")").contains("humanoid source"));
