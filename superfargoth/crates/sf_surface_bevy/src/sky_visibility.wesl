@@ -1,0 +1,266 @@
+// Sky visibility (gi.md "Outdoors" O1; `sky_visibility.rs`): how much of the sky each point sees,
+// from top-down height maps (Far Cry 4 sky occlusion, CryEngine height map AO). `march` runs at
+// reduced resolution: from the depth prepass's point it walks the height field in a few directions,
+// keeps the highest horizon of each, and weights the open sky above it by the surface normal.
+// Neighbouring pixels rotate the directions and shift the steps (a 4x4 pattern), `blur` averages the
+// pattern away without crossing depth edges. The lit materials read the result at their own depth
+// (`view.wesl` `surface_sky_visibility`).
+
+import bevy_render::view::View;
+
+struct SkyParams {
+    /// The near and far exposure packs (`exposure.rs`): render space to their clip.
+    near_clip: mat4x4<f32>,
+    far_clip: mat4x4<f32>,
+    /// x: 1 when the pack holds a map; y: depth range (m); z: depth below the map centre (m);
+    /// w: texel (m).
+    near: vec4<f32>,
+    far: vec4<f32>,
+    /// x: directions; y: steps; z: first step (m); w: reach (m).
+    march: vec4<f32>,
+    /// x: share of the sky light leaves let through; y: pixels per texel of the result.
+    look: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<uniform> sky: SkyParams;
+@group(0) @binding(2) var depth_texture: texture_depth_2d;
+@group(0) @binding(3) var near_pack: texture_2d<f32>;
+@group(0) @binding(4) var far_pack: texture_2d<f32>;
+// The terrain's height clipmap and its parameters (`sf_terrain_bevy` `shaders/common.wesl`; a test
+// checks the slots below against it). `P_VALID` 0: no terrain.
+@group(0) @binding(5) var terrain_heights: texture_2d_array<f32>;
+@group(0) @binding(6) var<storage, read> terrain_params: array<vec4<u32>>;
+// x: visibility 0..1; y: view depth (m).
+@group(0) @binding(7) var result: texture_storage_2d<rg32float, write>;
+// `blur` reads what `march` wrote here.
+@group(0) @binding(8) var marched: texture_2d<f32>;
+
+const P_CAMERA: u32 = 0u;
+const P_ORIGIN: u32 = 1u;
+const P_VALID: u32 = 3u;
+const P_HEIGHT: u32 = 16u;
+const HEIGHT_LEVELS: u32 = 10u;
+const SIZE: i32 = 512;
+
+const HALF_PI: f32 = 1.5707963;
+const TAU: f32 = 6.2831853;
+/// No height: below everything.
+const NONE: f32 = -1.0e6;
+/// The view depth stored for the sky.
+const SKY_Z: f32 = 1.0e6;
+/// The near map hands over to the far one at this share of its half width.
+const NEAR_EDGE: f32 = 0.95;
+/// The terrain blocks from this far on (m): closer, its own relief is the receiver's.
+const TERRAIN_FIRST_M: f32 = 1.0;
+/// The receiver leaves its surface by this many map texels, and casters rise by as much before they
+/// block: a map cannot tell a surface from itself within a texel.
+const LIFT_TEXELS: f32 = 1.5;
+/// Depth tolerance of the blur, share of the view depth.
+const BLUR_TOLERANCE: f32 = 0.02;
+
+/// The terrain's render-space height at `xz`, from the finest resident clipmap level whose spacing
+/// is at least about `footprint_m`.
+fn terrain_height(xz: vec2<f32>, footprint_m: f32) -> f32 {
+    let resident = terrain_params[P_VALID].x;
+    if resident == 0u {
+        return NONE;
+    }
+    let origin = bitcast<vec4<i32>>(terrain_params[P_ORIGIN]);
+    let fraction = bitcast<vec4<f32>>(terrain_params[P_ORIGIN]).xy;
+    // Level l has samples 0.5 m x 2^l apart.
+    let first = u32(clamp(log2(max(footprint_m, 0.5) * 2.0), 0.0, 9.0));
+    for (var l = first; l < HEIGHT_LEVELS; l += 1u) {
+        if ((resident >> l) & 1u) == 0u {
+            continue;
+        }
+        let mask = (1 << l) - 1;
+        let low = vec2<f32>(f32(origin.z & mask), f32(origin.w & mask));
+        let c = (low + fraction + 2.0 * xz) / f32(1u << l);
+        let i0 = vec2<i32>(floor(c));
+        let window = bitcast<vec4<i32>>(terrain_params[P_HEIGHT + l]);
+        let rel = i0 - window.zw;
+        if any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(SIZE - 1)) {
+            continue;
+        }
+        let f = c - floor(c);
+        let t = window.xy + i0;
+        let wrap = vec2<i32>(SIZE - 1);
+        let h00 = textureLoad(terrain_heights, t & wrap, i32(l), 0).r;
+        let h10 = textureLoad(terrain_heights, (t + vec2(1, 0)) & wrap, i32(l), 0).r;
+        let h01 = textureLoad(terrain_heights, (t + vec2(0, 1)) & wrap, i32(l), 0).r;
+        let h11 = textureLoad(terrain_heights, (t + vec2(1, 1)) & wrap, i32(l), 0).r;
+        let h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+        return h - bitcast<f32>(terrain_params[P_CAMERA].w);
+    }
+    return NONE;
+}
+
+/// The antiderivative of `max(0, n.w)`'s integrand over elevation `e` in one azimuth, where the
+/// normal has `a` along the azimuth and `b` up: (a cos e + b sin e) cos e.
+fn cosine_part(a: f32, b: f32, e: f32) -> f32 {
+    let s = sin(e);
+    return a * (0.5 * e + 0.25 * sin(2.0 * e)) + 0.5 * b * s * s;
+}
+
+/// The normal-weighted sky between elevations `from_e` and `to_e` (0 the horizon, pi/2 straight up) in one
+/// azimuth. Surfaces that face down see no sky with their cosine: they take the bare solid angle as
+/// they turn over.
+fn sky_between(a: f32, b: f32, from_e: f32, to_e: f32) -> f32 {
+    if to_e <= from_e {
+        return 0.0;
+    }
+    var lo = 0.0;
+    var hi = HALF_PI;
+    if a < 0.0 {
+        lo = select(HALF_PI, atan2(-a, b), b > 0.0);
+    }
+    if b < 0.0 {
+        hi = select(0.0, atan2(a, -b), a > 0.0);
+    }
+    lo = max(lo, from_e);
+    hi = min(hi, to_e);
+    var sum = 0.0;
+    if hi > lo {
+        sum = cosine_part(a, b, hi) - cosine_part(a, b, lo);
+    }
+    return sum + max(-b, 0.0) * (sin(to_e) - sin(from_e));
+}
+
+fn depth_at(p: vec2<i32>) -> f32 {
+    let top = vec2<i32>(view.main_pass_viewport.xy);
+    let last = vec2<i32>(view.main_pass_viewport.zw) - 1;
+    return textureLoad(depth_texture, top + clamp(p, vec2<i32>(0), last), 0);
+}
+
+fn world_at(p: vec2<i32>, depth: f32) -> vec3<f32> {
+    let uv = (vec2<f32>(p) + 0.5) / view.main_pass_viewport.zw;
+    let w = view.world_from_clip * vec4(uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0), depth, 1.0);
+    return w.xyz / w.w;
+}
+
+/// The offset to the neighbour on the same surface along `axis`: the one nearer in depth.
+fn surface_step(p: vec2<i32>, here: vec3<f32>, depth: f32, axis: vec2<i32>) -> vec3<f32> {
+    let d1 = depth_at(p + axis);
+    let d0 = depth_at(p - axis);
+    if abs(d1 - depth) <= abs(d0 - depth) {
+        return world_at(p + axis, d1) - here;
+    }
+    return here - world_at(p - axis, d0);
+}
+
+fn view_depth(depth: f32) -> f32 {
+    return view.clip_from_view[3][2] / depth;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn march(@builtin(global_invocation_id) id: vec3<u32>) {
+    let cell = vec2<i32>(id.xy);
+    let divisor = i32(sky.look.y);
+    let pixel = cell * divisor + divisor / 2;
+    let depth = depth_at(pixel);
+    if depth <= 0.0 {
+        textureStore(result, cell, vec4(1.0, SKY_Z, 0.0, 0.0));
+        return;
+    }
+    let here = world_at(pixel, depth);
+    let z = view_depth(depth);
+    var n = cross(surface_step(pixel, here, depth, vec2(0, 1)), surface_step(pixel, here, depth, vec2(1, 0)));
+    let len = length(n);
+    let to_eye = view.world_position - here;
+    n = select(vec3(0.0, 1.0, 0.0), n / len, len > 0.0);
+    if dot(n, to_eye) < 0.0 {
+        n = -n;
+    }
+
+    let near_c = sky.near_clip * vec4(here, 1.0);
+    let near_on = sky.near.x > 0.0 && max(abs(near_c.x), abs(near_c.y)) < NEAR_EDGE;
+    let texel = select(sky.far.w, sky.near.w, near_on);
+    // Far pixels see coarse LODs, off the maps' heights by a little more.
+    let lift = LIFT_TEXELS * texel + 0.001 * z;
+    let q = here + n * lift;
+    let near_q = sky.near_clip * vec4(q, 1.0);
+    let far_q = sky.far_clip * vec4(q, 1.0);
+    // The receiver's height over each map's centre, as the packs hold the casters'.
+    let near_h = near_q.z * sky.near.y - sky.near.z;
+    let far_h = far_q.z * sky.far.y - sky.far.z;
+    let near_size = vec2<f32>(textureDimensions(near_pack));
+    let far_size = vec2<f32>(textureDimensions(far_pack));
+
+    let directions = u32(sky.march.x);
+    let steps = u32(sky.march.y);
+    let ratio = pow(sky.march.w / sky.march.z, 1.0 / f32(steps));
+    let turn = (f32((((cell.x + cell.y) & 3) << 2u) + (cell.x & 3)) + 0.5) / 16.0;
+    let shift = (f32((cell.y - cell.x) & 3) + 0.5) / 4.0;
+    var seen = 0.0;
+    var whole = 0.0;
+    for (var d = 0u; d < directions; d += 1u) {
+        let azimuth = TAU * (f32(d) + turn) / f32(directions);
+        let dir = vec2(cos(azimuth), sin(azimuth));
+        let near_step = sky.near_clip[0].xy * dir.x + sky.near_clip[2].xy * dir.y;
+        let far_step = sky.far_clip[0].xy * dir.x + sky.far_clip[2].xy * dir.y;
+        // Slopes (rise over run) of the horizon: solid casters and terrain, then leaves on top.
+        var solid = 0.0;
+        var leaves = 0.0;
+        var t = sky.march.z * pow(ratio, shift);
+        for (var i = 0u; i < steps; i += 1u) {
+            let nc = near_q.xy + near_step * t;
+            let fc = far_q.xy + far_step * t;
+            // x: solid casters' height over the receiver, y: leaves'.
+            var over = vec2(NONE);
+            if sky.near.x > 0.0 && max(abs(nc.x), abs(nc.y)) < NEAR_EDGE {
+                let uv = nc * vec2(0.5, -0.5) + 0.5;
+                over = textureLoad(near_pack, vec2<i32>(uv * near_size), 0).xy - near_h - lift;
+            } else if sky.far.x > 0.0 && max(abs(fc.x), abs(fc.y)) < 1.0 {
+                let uv = fc * vec2(0.5, -0.5) + 0.5;
+                over = textureLoad(far_pack, vec2<i32>(uv * far_size), 0).xy - far_h - LIFT_TEXELS * sky.far.w;
+            }
+            var ground = NONE;
+            if t >= TERRAIN_FIRST_M {
+                ground = terrain_height(q.xz + dir * t, 0.125 * t) - q.y;
+            }
+            solid = max(solid, max(over.x, ground) / t);
+            leaves = max(leaves, over.y / t);
+            t *= ratio;
+        }
+        let a = dot(n.xz, dir);
+        let open = sky_between(a, n.y, atan(solid), HALF_PI);
+        let under_leaves = sky_between(a, n.y, atan(max(solid, leaves)), HALF_PI);
+        seen += mix(under_leaves, open, sky.look.x);
+        whole += sky_between(a, n.y, 0.0, HALF_PI);
+    }
+    let visibility = select(1.0, clamp(seen / whole, 0.0, 1.0), whole > 1.0e-4);
+    textureStore(result, cell, vec4(visibility, z, 0.0, 0.0));
+}
+
+/// The 4x4 box over the pattern, each neighbour weighted by how close it lies to the plane through
+/// this pixel (view depth and its slope).
+@compute @workgroup_size(8, 8, 1)
+fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
+    let cell = vec2<i32>(id.xy);
+    let divisor = sky.look.y;
+    let last = vec2<i32>(ceil(view.main_pass_viewport.zw / divisor)) - 1;
+    let c = textureLoad(marched, cell, 0).xy;
+    if c.y >= SKY_Z {
+        textureStore(result, cell, vec4(c, 0.0, 0.0));
+        return;
+    }
+    let x1 = textureLoad(marched, min(cell + vec2(1, 0), last), 0).y - c.y;
+    let x0 = c.y - textureLoad(marched, max(cell - vec2(1, 0), vec2(0)), 0).y;
+    let y1 = textureLoad(marched, min(cell + vec2(0, 1), last), 0).y - c.y;
+    let y0 = c.y - textureLoad(marched, max(cell - vec2(0, 1), vec2(0)), 0).y;
+    let slope = vec2(select(x0, x1, abs(x1) < abs(x0)), select(y0, y1, abs(y1) < abs(y0)));
+    var sum = 0.0;
+    var weight = 0.0;
+    for (var y = -2; y < 2; y++) {
+        for (var x = -2; x < 2; x++) {
+            let at = clamp(cell + vec2(x, y), vec2(0), last);
+            let s = textureLoad(marched, at, 0).xy;
+            let plane = c.y + dot(slope, vec2<f32>(at - cell));
+            let w = exp(-abs(s.y - plane) / (BLUR_TOLERANCE * c.y));
+            sum += s.x * w;
+            weight += w;
+        }
+    }
+    textureStore(result, cell, vec4(sum / max(weight, 1.0e-4), c.y, 0.0, 0.0));
+}

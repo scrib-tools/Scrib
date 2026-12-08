@@ -47,6 +47,8 @@ sf_sky_bevy.workspace = true
 sf_surface.workspace = true
 # Def: the far shelter level's tunables (SW-5e; already in the closure through sf_sky_bevy).
 sf_tunables.workspace = true
+# The sky visibility's live tunables and switch (in the closure through sf_sky_bevy).
+sf_tunables_bevy.workspace = true
 # `mip_chain` (the terrain layer arrays' filter) packs the cover layer array (W5a).
 sf_terrain = { workspace = true, features = ["bake"] }
 # WorldSurface (the state), WorldWeatherMap (raster), WeatherSite, SurfaceDebug.
@@ -57,6 +59,8 @@ workspace-hack.workspace = true
 workspace = true
 
 [dev-dependencies]
+# The GPU sanity test of the sky visibility renders a small scene (ignored: needs an adapter).
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 sf_wind_bevy.workspace = true
 # Shader compile checks (no GPU, no picture): wesl links the real modules (vendored bevy_pbr with
 # patch SW, terrain, far proxies, ours) per def set, as Bevy's shader cache does; naga validates.

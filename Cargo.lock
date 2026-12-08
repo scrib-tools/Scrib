@@ -9472,6 +9472,7 @@ dependencies = [
 name = "sf_surface_bevy"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_camera",
@@ -9498,6 +9499,7 @@ dependencies = [
  "sf_surface",
  "sf_terrain",
  "sf_tunables",
+ "sf_tunables_bevy",
  "sf_weather_bevy",
  "sf_wind_bevy",
  "wesl",

@@ -271,7 +271,7 @@ Slices 1, 1b and 1c as built, with checks 1-3 and the slice 1c root causes: [gi-
 | Enlighten 4 (Silicon Studio, read 2026-12-07: [techinfo](https://www.siliconstudio.co.jp/middleware/enlighten/en/techinfo), [FAQ](https://www.siliconstudio.co.jp/middleware/enlighten/en/faq/)) | precomputed visibility between static surfaces, radiosity solved on the CPU at run time into lightmaps, probes, cubemaps | full (vendor), static geometry only in the precompute | not found | not usable: commercial, no public source or licence terms; needs a precompute (ours: no bake). Idea only, for hardware without ray tracing |
 | Bevy Solari | ReSTIR DI/GI path tracing | directional + emissive only (0.20) | needs DLSS RR | Ultra tier |
 
-## Outdoors (owner go 2026-12-09; O0 built, O1 next)
+## Outdoors (owner go 2026-12-09; O0 built, O1 half built: no test level, no underside capture)
 
 Two separate parts. This replaces "ray-query cascades first" for exteriors: near statics are GPU instance batches Solari
 cannot read, BLAS builds have no per-frame budget (`vendor/bevy_solari/src/scene/blas.rs:83`), and `balmora_walk` has no
@@ -305,6 +305,13 @@ tests that failed before, the drawing by a GPU readback (`sf_sky_bevy/src/sun_vi
   Views without a prepass go without it at first. Leaves block partially, as for rain.
 - *Tunables:* strength, floor (the owner wants a lit look), directions, steps, reach, resolution.
 - *Budget:* <= 0.3 ms on High plus the redraw cost; over it, fewer directions or a lower resolution.
+- *As built (2026-12-09, `sf_surface_bevy/src/sky_visibility.{rs,wesl}`):* half-resolution march (4 directions, 10 steps, turned in a 4x4
+  pattern) + depth-aware blur; normals come from the depth prepass. The result is mesh-view binding 54 of the surface weather views, so
+  there is no new view key, and the vendored `apply_pbr_lighting` upsamples it: every material lit through it reads it, not only statics and
+  terrain. Smooth surfaces under screen-space reflections keep their sky specular. Live `gi.sky.*`; `gi.sky.enabled` is off until the look.
+  Not built: the underside capture (eaves, stalls and bridges read as solid to the ground, so walls under an eave are too dark) and the level.
+- *First capture:* a map drawn before its casters' pipelines are ready stays empty until something redraws it (seen in the GPU test). A
+  static level must redraw after loading.
 - *Owner look:* a lab level with an alley, an eave, a bridge, an open-sided stall and open ground, clear noon, fixed
   exposure (`exposure.mode schedule`), one key for on/off.
 

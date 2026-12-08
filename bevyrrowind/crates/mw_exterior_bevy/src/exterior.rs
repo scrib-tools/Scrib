@@ -1826,7 +1826,8 @@ pub(crate) fn weather_site(
 }
 
 /// Surface weather's glue: its floating origin (the terrain's, set by [`sync_origin`]) and its
-/// camera, the exterior camera (the one with `TerrainCamera`, which doors move and take away).
+/// camera, the exterior camera (the one with `TerrainCamera`, which doors move and take away), and the
+/// terrain heights its sky visibility marches.
 #[allow(clippy::type_complexity)]
 fn surface_glue(
     mut commands: Commands,
@@ -1834,7 +1835,16 @@ fn surface_glue(
     mut surface: ResMut<sf_surface_bevy::SurfaceOrigin>,
     add: Query<Entity, (With<TerrainCamera>, Without<sf_surface_bevy::SurfaceWeatherCamera>)>,
     remove: Query<Entity, (With<sf_surface_bevy::SurfaceWeatherCamera>, Without<TerrainCamera>)>,
+    heights: Option<Res<sf_terrain_bevy::TerrainHeightsGpu>>,
+    sky: Option<Res<sf_surface_bevy::SkyTerrain>>,
 ) {
+    let now = heights.map(|h| sf_surface_bevy::SkyTerrain { heights: h.heights.clone(), params: h.params.clone() });
+    if now.as_ref() != sky.as_deref() {
+        match now {
+            Some(t) => commands.insert_resource(t),
+            None => commands.remove_resource::<sf_surface_bevy::SkyTerrain>(),
+        }
+    }
     if surface.0 != origin.0 {
         surface.0 = origin.0;
     }

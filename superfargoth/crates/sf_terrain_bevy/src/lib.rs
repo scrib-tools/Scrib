@@ -756,6 +756,14 @@ enum Slot {
     Absent,
 }
 
+/// The active terrain's height clipmap (`R32Float` array) and its parameter buffer (`shaders/common.wesl`
+/// `P_*`), for passes outside the terrain material. Absent without a terrain.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct TerrainHeightsGpu {
+    pub heights: Handle<Image>,
+    pub params: Handle<ShaderBuffer>,
+}
+
 /// GPU-side state of the active terrain.
 #[derive(Resource)]
 struct TerrainState {
@@ -967,6 +975,7 @@ fn setup_terrain(
         if let Some(state) = state {
             retire(&mut commands, &state);
             commands.remove_resource::<TerrainState>();
+            commands.remove_resource::<TerrainHeightsGpu>();
             commands.remove_resource::<gpu_fill::GpuFillMain>();
         }
         return;
@@ -1062,6 +1071,7 @@ fn setup_terrain(
     if gpu.is_none() {
         commands.remove_resource::<gpu_fill::GpuFillMain>();
     }
+    commands.insert_resource(TerrainHeightsGpu { heights: heights.clone(), params: params.clone() });
     commands.insert_resource(TerrainState {
         ws: tiles.worldspace().clone(),
         src: tiles.clone(),

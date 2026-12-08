@@ -28,8 +28,8 @@
 //! floating-origin shift; steady frames cost nothing. Only while a layer is on or a debug view
 //! shows. Skinned meshes (characters) and [`NoSurfaceShelter`] entities (the game tags terrain
 //! patches: a heightfield shelters nothing from straight above) are not casters.
-//! `SurfaceSettings::shelter` off (Low preset, `--off shelter`): no maps, exposure 1
-//! everywhere.
+//! `SurfaceSettings::shelter` off (Low preset, `--off shelter`): exposure 1 everywhere. The maps run
+//! while the layer shows something or the sky visibility wants them (`crate::sky_visibility`).
 //!
 //! A redraw's casters are made visible ([`mark_casters_visible`], in Bevy's `CheckVisibility`):
 //! Bevy extracts a mesh only while some view sees it (`ViewVisibility`), so a roof behind the
@@ -91,7 +91,7 @@ use sf_surface::view::{
 use crate::cells::camera_position;
 use crate::exposure::ExposureFrame;
 use crate::{
-    ShelterFarSettings, ShelterReach, SurfaceGpu, SurfaceOrigin, SurfaceSettings, SurfaceStats, SurfaceUniform,
+    ShelterFarSettings, ShelterReach, SkyVisibilityWanted, SurfaceGpu, SurfaceOrigin, SurfaceSettings, SurfaceStats, SurfaceUniform,
     SurfaceWeatherCamera,
 };
 
@@ -397,7 +397,7 @@ pub(crate) fn update_shelter(
     gpu: Res<SurfaceGpu>,
     anchor: Res<ShelterAnchor>,
     origin: Res<SurfaceOrigin>,
-    settings: (Res<SurfaceSettings>, Res<ShelterFarSettings>),
+    settings: (Res<SurfaceSettings>, Res<ShelterFarSettings>, Res<SkyVisibilityWanted>),
     cameras: Query<(&Camera, &GlobalTransform), With<SurfaceWeatherCamera>>,
     camera_entities: Query<(Entity, &Camera, Option<&RenderLayers>), With<SurfaceWeatherCamera>>,
     casters: Query<Caster, CasterFilter>,
@@ -417,7 +417,7 @@ pub(crate) fn update_shelter(
     counters: Option<Res<DiagCounters>>,
 ) {
     let (frame, canopy, far_frame, far_canopy, pending) = (&mut frames.0, &mut frames.1, &mut frames.2, &mut frames.3, &mut frames.4);
-    let (settings, far_settings) = (&*settings.0, &*settings.1);
+    let (settings, far_settings, sky) = (&*settings.0, &*settings.1, settings.2.0);
     frame.0 = None;
     canopy.0 = None;
     far_frame.0 = None;
@@ -427,7 +427,8 @@ pub(crate) fn update_shelter(
     if *reach != now_reach {
         *reach = now_reach;
     }
-    let active = settings.shelter && (uniform.flags != 0 || uniform.debug != DebugView::Off);
+    // The sky visibility marches these heights in any weather (gi.md O1).
+    let active = sky || (settings.shelter && (uniform.flags != 0 || uniform.debug != DebugView::Off));
     let cam = camera_position(&cameras).filter(|_| active);
     let far_cam = cam.filter(|_| far_settings.on);
     let camera = camera_entities

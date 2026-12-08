@@ -28,6 +28,8 @@ import bevy_render::view::apply_hdr_ceiling; // superfargoth patch (bevyengine/b
 
 @if(IRRADIANCE_VOLUME) import package::light_probe::irradiance_volume;
 // superfargoth patch (own, GI)
+@if(SURFACE_WEATHER) import sf_surface_bevy::view::surface_sky_visibility; // superfargoth patch (own, SW)
+
 @if(GI_PROBES) import package::render::gi_probes;
 
 @if(MESHLET_MESH_MATERIAL_PASS) import package::meshlet::visibility_buffer_resolve::VertexOutput;
@@ -800,6 +802,17 @@ fn apply_pbr_lighting(
     }
 }
 
+    // superfargoth patch (own, SW): the share of the sky's light that reaches this point (sky
+    // visibility, gi.md O1). It scales the environment map and the flat ambient, never direct
+    // lights, probes or volumes. From `frag_coord`: materials may move `world_position`.
+    var sky_visibility = 1.0;
+    @if(SURFACE_WEATHER)
+    sky_visibility = surface_sky_visibility(
+        in.frag_coord.xy,
+        view_bindings::view.main_pass_viewport,
+        view_bindings::view.clip_from_view[3][2] / in.frag_coord.z,
+    );
+
     @if(STANDARD_MATERIAL_DIFFUSE_TRANSMISSION)
     // NOTE: We use the diffuse transmissive color, the second Lambertian lobe's calculated
     // world position, inverted normal and view vectors, and the following simplified
@@ -809,7 +822,7 @@ fn apply_pbr_lighting(
     // NdotV = 1.0;
     // F0 = vec3<f32>(0.0)
     // diffuse_occlusion = vec3<f32>(1.0)
-    transmitted_light += ambient::ambient_light(diffuse_transmissive_lobe_world_position, -in.N, -in.V, 1.0, diffuse_transmissive_color, vec3<f32>(0.0), 1.0, vec3<f32>(1.0));
+    transmitted_light += ambient::ambient_light(diffuse_transmissive_lobe_world_position, -in.N, -in.V, 1.0, diffuse_transmissive_color, vec3<f32>(0.0), 1.0, vec3<f32>(1.0)) * sky_visibility;
 
     // Diffuse indirect lighting can come from a variety of sources. The
     // priority goes like this:
@@ -882,9 +895,9 @@ fn apply_pbr_lighting(
         found_diffuse_indirect,
     );
 
-    indirect_light += environment_light.diffuse * diffuse_occlusion;
+    indirect_light += environment_light.diffuse * diffuse_occlusion * sky_visibility;
     if (!use_ssr) {
-        indirect_light += environment_light.specular * specular_occlusion;
+        indirect_light += environment_light.specular * specular_occlusion * sky_visibility;
     }
 }
 
@@ -897,7 +910,7 @@ fn apply_pbr_lighting(
     let enable_ambient = true;
     if (enable_ambient) {
         indirect_light += ambient::ambient_light(in.world_position, in.N, in.V, NdotV, diffuse_color, F0, perceptual_roughness, diffuse_occlusion)
-            * ambient_scale;
+            * ambient_scale * sky_visibility;
     }
 
     // we'll use the specular component of the transmitted environment
@@ -955,9 +968,9 @@ fn apply_pbr_lighting(
     );
 
     @if(STANDARD_MATERIAL_DIFFUSE_TRANSMISSION)
-    transmitted_light += transmitted_environment_light.diffuse * diffuse_transmissive_color;
+    transmitted_light += transmitted_environment_light.diffuse * diffuse_transmissive_color * sky_visibility;
     @if(STANDARD_MATERIAL_SPECULAR_TRANSMISSION)
-    specular_transmitted_environment_light = transmitted_environment_light.specular * specular_transmissive_color;
+    specular_transmitted_environment_light = transmitted_environment_light.specular * specular_transmissive_color * sky_visibility;
 
 }
 

@@ -46,6 +46,7 @@ mod probe;
 pub mod kickup;
 mod render;
 mod shelter;
+pub mod sky_visibility;
 pub mod trail;
 mod uniform;
 
@@ -59,6 +60,8 @@ mod deform_tests;
 mod shelter_offset_tests;
 #[cfg(test)]
 mod probe_tests;
+#[cfg(test)]
+mod sky_visibility_tests;
 
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_asset::{Assets, Handle, RenderAssetUsages};
@@ -82,6 +85,7 @@ pub use cells::{CellWrite, CellWrites};
 pub use cover::{CoverLayers, CoverSource};
 pub use deform::{DEFORM_SUBVIEW, DeformGap, DeformGaps, DeformGround, DeformSettings, Deformer, NoDeform};
 pub use kickup::{KickupSettings, KickupStats};
+pub use sky_visibility::{SkyTerrain, SkyVisibilitySettings, SkyVisibilityWanted};
 pub use shelter::{CANOPY_SUBVIEW, FAR_CANOPY_SUBVIEW, FAR_SHELTER_SUBVIEW, NoSurfaceShelter, SHELTER_SUBVIEW, ShelterFoliage};
 pub use sf_surface;
 pub use trail::{TrailDemand, TrailFrame, TrailPassSystems, TrailPlacement, TrailPressSettings, TrailStamp, TrailViews};
@@ -150,6 +154,15 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &trail::PRESS_RADIUS_M,
     &trail::PRESS_HEIGHT_M,
     &trail::PRESS_SPREAD_M,
+    &sky_visibility::SKY_ENABLED,
+    &sky_visibility::SKY_STRENGTH,
+    &sky_visibility::SKY_FLOOR,
+    &sky_visibility::SKY_LEAF_PASS,
+    &sky_visibility::SKY_DIRECTIONS,
+    &sky_visibility::SKY_STEPS,
+    &sky_visibility::SKY_FIRST_STEP_M,
+    &sky_visibility::SKY_REACH_M,
+    &sky_visibility::SKY_DIVISOR,
 ];
 
 /// The far shelter level (SW-5e; `sf_surface::view::ShelterLevel::far`): a second capture of
@@ -368,6 +381,7 @@ impl Plugin for SurfaceWeatherPlugin {
             );
         kickup::build(app);
         exposure::build(app);
+        sky_visibility::build(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::ShelterFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::CanopyFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::FarShelterFrame>(app);
@@ -381,7 +395,7 @@ impl Plugin for SurfaceWeatherPlugin {
         let render_app = app.sub_app_mut(RenderApp);
         render_app
             .init_resource::<cells::PendingCellWrites>()
-            .add_systems(ExtractSchedule, (cells::extract_writes, deform::extract_lod_distance, (trail::extract, trail::publish_views, exposure::extract, render::extract_view).chain()));
+            .add_systems(ExtractSchedule, (cells::extract_writes, deform::extract_lod_distance, (trail::extract, trail::publish_views, exposure::extract, sky_visibility::extract, render::extract_view).chain()));
         render::build(render_app);
         trail::build(app);
     }

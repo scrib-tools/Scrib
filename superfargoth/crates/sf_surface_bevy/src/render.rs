@@ -1,5 +1,5 @@
 //! Render world: the uniform buffer, the samplers, and the view component of the vendored
-//! `bevy_pbr` patch "SW" (`bevy_pbr::SurfaceWeatherView`, mesh-view bindings 43-53). Each frame
+//! `bevy_pbr` patch "SW" (`bevy_pbr::SurfaceWeatherView`, mesh-view bindings 43-54). Each frame
 //! the cameras marked [`SurfaceWeatherCamera`] get the component on their render-world view
 //! (once the textures are on the GPU); views that lost the mark lose it, and with it the
 //! `SURFACE_WEATHER` shader def (interiors pay nothing). Same shape as `sf_gi_bevy`'s
@@ -22,8 +22,9 @@ use bevy_render::texture::GpuImage;
 use bevy_render::{Extract, Render, RenderSystems};
 
 use crate::exposure::ExposureGpu;
-use crate::uniform::{U_CANOPY, U_FAR_CANOPY, U_FAR_SHELTER, U_SHELTER};
-use crate::{SurfaceGpu, SurfaceUniform, SurfaceWeatherCamera, U_SLOTS, cells, trail::TrailGpu};
+use crate::sky_visibility::SkyGpu;
+use crate::uniform::{U_CANOPY, U_FAR_CANOPY, U_FAR_SHELTER, U_SHELTER, U_SKY};
+use crate::{SurfaceGpu, SurfaceSettings, SurfaceUniform, SurfaceWeatherCamera, U_SLOTS, cells, trail::TrailGpu};
 
 pub(crate) fn build(render_app: &mut SubApp) {
     render_app.add_systems(
@@ -99,32 +100,37 @@ pub(crate) fn extract_view(
     cameras: Extract<Query<&RenderEntity, With<SurfaceWeatherCamera>>>,
     gpu: Extract<Option<Res<SurfaceGpu>>>,
     uniform: Extract<Res<SurfaceUniform>>,
+    settings: Extract<Res<SurfaceSettings>>,
     images: Res<RenderAssets<GpuImage>>,
     trail: Option<Res<TrailGpu>>,
-    exposure: Option<Res<ExposureGpu>>,
+    (exposure, sky): (Option<Res<ExposureGpu>>, Option<Res<SkyGpu>>),
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     mut state: Local<Option<ViewState>>,
 ) {
     let state = state.get_or_insert_with(|| ViewState::new(&device));
     let mut slots = uniform.slots();
-    if !exposure.as_deref().is_some_and(ExposureGpu::valid) {
+    // `shelter` off: the maps may still run for the sky visibility, the weather layer ignores them.
+    if !settings.shelter || !exposure.as_deref().is_some_and(ExposureGpu::valid) {
         // The bound pack holds no map yet (or its pass did not run): open sky, as with the map
         // off, never a stale or empty pack.
         slots[U_SHELTER][0] = 0.0_f32.to_bits();
         slots[U_CANOPY][0] = 0.0_f32.to_bits();
     }
-    if !exposure.as_deref().is_some_and(ExposureGpu::far_valid) {
+    if !settings.shelter || !exposure.as_deref().is_some_and(ExposureGpu::far_valid) {
         // The far pack likewise (SW-5e): no far level, open sky past the near one.
         slots[U_FAR_SHELTER][0] = 0.0_f32.to_bits();
         slots[U_FAR_CANOPY][0] = 0.0_f32.to_bits();
+    }
+    if !sky.as_deref().is_some_and(SkyGpu::active) {
+        slots[U_SKY] = [0; 4];
     }
     if state.written != Some(slots) {
         let bytes: Vec<u8> = slots.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
         queue.write_buffer(&state.uniform, 0, &bytes);
         state.written = Some(slots);
     }
-    let bindings = gpu.as_deref().zip(trail.as_deref()).zip(exposure.as_deref()).and_then(|((gpu, trail), exposure)| {
+    let bindings = gpu.as_deref().zip(trail.as_deref()).zip(exposure.as_deref().zip(sky.as_deref())).and_then(|((gpu, trail), (exposure, sky))| {
         Some(SurfaceWeatherBindings {
             uniform: state.uniform.clone(),
             cells: view_of(&images, &gpu.cells)?,
@@ -137,6 +143,7 @@ pub(crate) fn extract_view(
             cover_sampler: state.cover_sampler.clone(),
             trail: trail.current_view().clone(),
             trail_previous: trail.previous_view().clone(),
+            sky: sky.view().clone(),
         })
     });
     let now: Vec<Entity> = match bindings {

@@ -74,6 +74,9 @@ struct SurfaceUniform {
     far_clip_from_world: mat4x4<f32>,
     far_shelter: vec4<f32>,
     far_canopy: vec4<f32>,
+    /// Sky visibility (gi.md O1, `view.wesl` `surface_sky_visibility`): x strength (0: off), y floor,
+    /// z screen pixels per result pixel.
+    sky: vec4<f32>,
 }
 
 const FLAG_WET: u32 = 1u;

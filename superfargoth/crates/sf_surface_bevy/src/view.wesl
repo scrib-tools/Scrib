@@ -1,5 +1,5 @@
 // Surface weather on the view (`sf_surface_bevy::view`; surface-weather.md "Shader
-// integration"): the mesh-view bindings 43-53 that the vendored bevy_pbr patch "SW" adds to
+// integration"): the mesh-view bindings 43-54 that the vendored bevy_pbr patch "SW" adds to
 // views with a `bevy_pbr::SurfaceWeatherView` (render/surface_weather.rs; numbers checked by a
 // test), and the entry points every lit material calls under `@if(SURFACE_WEATHER)`:
 // `apply_surface_weather_standard` from bevy_pbr's `render/pbr.wesl`, `apply_surface_weather`
@@ -38,6 +38,35 @@ import sf_surface_bevy::layer::{
 @group(0) @binding(52) var surface_trail: texture_2d<f32>;
 // Last frame's ring (W6b: motion vectors of the raised cover; the same ring when no pass ran).
 @group(0) @binding(53) var surface_trail_previous: texture_2d<f32>;
+// Sky visibility at reduced resolution (gi.md O1; `sky_visibility.wesl`): R 0..1, G view depth (m).
+@group(0) @binding(54) var surface_sky: texture_2d<f32>;
+
+/// The share of the sky's light that reaches the fragment at `frag_coord`, for `apply_pbr_lighting`:
+/// the sky it sees (four texels of the reduced map, weighted by how close their view depth is to the
+/// fragment's `view_z`, m) to the strength's power, over the floor. `viewport`: the main pass's. 1 while off.
+fn surface_sky_visibility(frag_coord: vec2<f32>, viewport: vec4<f32>, view_z: f32) -> f32 {
+    let sky = surface_uniform.sky;
+    if sky.x <= 0.0 {
+        return 1.0;
+    }
+    let last = vec2<i32>(ceil(viewport.zw / sky.z)) - 1;
+    // Texel i holds pixel i * divisor + divisor / 2.
+    let c = (frag_coord - viewport.xy - floor(0.5 * sky.z) - 0.5) / sky.z;
+    let i0 = floor(c);
+    let f = c - i0;
+    var sum = 0.0;
+    var weight = 0.0;
+    for (var y = 0; y < 2; y++) {
+        for (var x = 0; x < 2; x++) {
+            let s = textureLoad(surface_sky, clamp(vec2<i32>(i0) + vec2(x, y), vec2<i32>(0), last), 0).xy;
+            let b = select(1.0 - f.x, f.x, x == 1) * select(1.0 - f.y, f.y, y == 1);
+            let w = (b + 0.01) / (0.005 + abs(s.y - view_z) / view_z);
+            sum += s.x * w;
+            weight += w;
+        }
+    }
+    return mix(sky.y, 1.0, pow(clamp(sum / weight, 1.0e-4, 1.0), sky.x));
+}
 
 /// The raise's filter width (m; SW-6 `surface_raise_filter_m`) for this view's covers: their
 /// depths summed (each channel with a look, whether or not it lies anywhere now, so the width holds

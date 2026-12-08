@@ -230,6 +230,28 @@ fn view_module_declares_every_binding() {
     }
 }
 
+/// The sky visibility passes link, and their terrain slots are the terrain's own (`common.wesl`). Every
+/// lit material of a view with surface weather reads the result.
+#[test]
+fn sky_visibility_links_and_matches_the_terrain() {
+    compile_with("sf_surface_bevy::sky_visibility", &[], false).unwrap_or_else(|e| panic!("{e}"));
+    let terrain = include_str!("../../sf_terrain_bevy/src/shaders/common.wesl");
+    let ours = include_str!("sky_visibility.wesl");
+    let value = |src: &str, name: &str| {
+        let line = src.lines().find(|l| l.starts_with(&format!("const {name}:"))).unwrap_or_else(|| panic!("{name}"));
+        line.split('=').nth(1).unwrap().split(';').next().unwrap().trim().to_string()
+    };
+    for name in ["P_CAMERA", "P_ORIGIN", "P_VALID", "P_HEIGHT", "HEIGHT_LEVELS", "SIZE"] {
+        assert_eq!(value(ours, name), value(terrain, name), "{name}");
+    }
+    for module in ["bevy_pbr::render::pbr", "sf_terrain_bevy::shaders::terrain", "sf_lod_bevy::shaders::proxy"] {
+        for sw in [false, true] {
+            let wgsl = compile(module, &with(HIGH, if sw { &["SURFACE_WEATHER"] } else { &[] })).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(wgsl.contains("surface_sky_visibility"), sw, "{module}");
+        }
+    }
+}
+
 /// `view.wesl`'s bindings are the ones the `bevy_pbr` patch puts in the mesh view layout.
 #[test]
 fn view_bindings_match_the_bevy_pbr_patch() {
@@ -254,6 +276,7 @@ fn view_bindings_match_the_bevy_pbr_patch() {
             binding("surface_cover_sampler"),
             binding("surface_trail"),
             binding("surface_trail_previous"),
+            binding("surface_sky"),
         ],
         [
             bevy_pbr::SURFACE_WEATHER_UNIFORM_BINDING,
@@ -267,6 +290,7 @@ fn view_bindings_match_the_bevy_pbr_patch() {
             bevy_pbr::SURFACE_WEATHER_COVER_SAMPLER_BINDING,
             bevy_pbr::SURFACE_WEATHER_TRAIL_BINDING,
             bevy_pbr::SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING,
+            bevy_pbr::SURFACE_WEATHER_SKY_BINDING,
         ]
     );
 }
@@ -526,7 +550,7 @@ fn trail_pass_runs_before_every_camera() {
     assert!(trail.contains("RenderGraph,trail_pass.in_set(TrailPassSystems).in_set(RenderGraphSystems::Render).before(camera_driver),"));
     assert!(!trail.contains("Core3d"), "the ring pass no longer runs inside a camera's graph");
     let lib = squash(&std::fs::read_to_string(PathBuf::from(CRATE).join("src/lib.rs")).expect("lib.rs"));
-    assert!(lib.contains("(trail::extract,trail::publish_views,exposure::extract,render::extract_view).chain()"));
+    assert!(lib.contains("(trail::extract,trail::publish_views,exposure::extract,sky_visibility::extract,render::extract_view).chain()"));
 }
 
 /// WT-4a (`water-translucents.md`): the kick-up draw links `view_fog` (the water's fog while the
