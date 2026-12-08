@@ -241,6 +241,34 @@ fn measure_turn_joins() {
     }
 }
 
+/// Scene `level-turns`: every angle its people turn by, both ways, on both bodies; a line per join of what the eye gets: how
+/// fast the body was as the clip ended, how far the idle is, where, and the top speed and the length of the way there.
+#[test]
+#[ignore = "measurement: BG-257 the joins with the idle of every turn in level-turns"]
+fn measure_scene_turn_joins() {
+    for skeleton in [SKELETON, "meshes/base_anim_female.nif"] {
+        let Some(asset) = turning_body(skeleton) else { return };
+        for deg in [90.0f32, -90.0, 175.0, -175.0, 120.0, -120.0, 140.0, -140.0, 70.0, -70.0] {
+            let t = turn(&asset, deg);
+            println!("measurement: {skeleton} {deg:+}");
+            for f in (BEFORE + 2..t.0.len().saturating_sub(AFTER + 14)).filter(|f| t.0[*f].switched.is_some()) {
+                let dur = t.0[f].switched.expect("filtered");
+                let (gap, j, _) = Trace::top(f..f + 1, |j, f| t.0[f].at[0][j].distance(t.0[f - 1].at[1][j]));
+                let (before, _, _) = Trace::top(f - 6..f, |j, f| t.vel(2, j, f).length());
+                let still = (f - 6..f + AFTER).filter(|g| (0..JOINTS.len()).all(|j| t.vel(2, j, *g).length() < 0.06)).count();
+                let (peak, pj, pf) = Trace::top(f + 1..f + AFTER + 12, |j, f| t.vel(2, j, f).length());
+                let (acc, aj, af) = Trace::top(f - 1..f + AFTER + 12, |j, f| t.acc(2, j, f));
+                let part = |j: usize| t.0[f].at[0][j] - t.0[f - 1].at[1][j];
+                let cm = |v: Vec3| format!("{:.1}/{:.1}/{:.1}", v.x * 100.0, v.y * 100.0, v.z * 100.0);
+                println!(
+                    "measurement:    {} -> {} at {:.2} s, {dur:.2} s: {:.1} cm ({}), pelvis {}, head {}, feet {} {}; {:.0} cm/s before, {still} frames still, then {:.0} cm/s ({} +{}), accel {acc:.1} ({} +{})",
+                    t.0[f - 1].plays, t.0[f].plays, f as f32 * DT, gap * 100.0, JOINTS[j], cm(part(0)), cm(part(2)), cm(part(LEFT_FOOT)), cm(part(RIGHT_FOOT)), before * 100.0, peak * 100.0, JOINTS[pj], pf - f, JOINTS[aj], (af + 1).saturating_sub(f)
+                );
+            }
+        }
+    }
+}
+
 /// The cup and chair round of a body of `asset`, with `records` (a record file) over the base mod's: its frames, and when it
 /// was asked what.
 fn round(asset: Arc<AnimAsset>, records: &str) -> (Trace, Vec<(usize, String)>) {
