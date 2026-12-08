@@ -24,7 +24,12 @@
   // enter clip, the loop, the exit clip, and back to standing. One family's own record (`seat.chair`) wins over its kind's.
   // A seat's exit settles: measured on the chair, it starts softer (19 against 28 m/s2) and its feet slide no further. The
   // other kinds' exits are on time until somebody measured them.
-  define(kind: "sf.interact.clip_family", id: "seat", value: (settle: (enter: false, hold: true, exit: true, leave: true))),
+  // A seat is also a base of activity model 2 (`docs/roadmaps/life.md` section 3): the slot use plays the slot's own clip
+  // set (`seat.<family>.b<band>.*`); the loop named here is the base's until the bases move to records of their own.
+  define(kind: "sf.interact.clip_family", id: "seat", value: (
+    settle: (enter: false, hold: true, exit: true, leave: true),
+    base: (at: slot, parts: (loop: [(clip: "seat.loop")])),
+  )),
   define(kind: "sf.interact.clip_family", id: "counter", value: (settle: (enter: false, hold: true, exit: false, leave: true))),
   define(kind: "sf.interact.clip_family", id: "bed", value: (settle: (enter: false, hold: true, exit: false, leave: true))),
   define(kind: "sf.interact.clip_family", id: "lean", value: (settle: (enter: false, hold: true, exit: false, leave: true))),

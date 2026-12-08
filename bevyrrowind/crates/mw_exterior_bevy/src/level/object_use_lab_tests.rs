@@ -1,7 +1,7 @@
 //! `OU5`: the object-use lab's kit, round and reachability (CONTRIBUTING "A check is proven reachable first"), what the
 //! owner's IN-OU check asks:
 //! - the kit loads, its rows are the lab's actions on Alt+5 and Alt+6 (free in the game's bindings), each press answers;
-//! - the lab pushes the activity once, again when it is over, and its toasts name each ask;
+//! - the lab pushes the activity once, again when it is over, and its toasts name each job;
 //! - over the real install, the base mod's `object_use.ron` and `activities.ron` and the last bake: the activity
 //!   validates, the cup fills its prop role near the chair, its uses play clips of the humanoid graph with the marks they need (`attach`, the put-down's `release`), the table top is
 //!   at the clips' 0.80 m, the cup stands on it; the chair is a `chair` that leads in through `chair.pull_out` from its
@@ -11,7 +11,7 @@
 //!
 //! The uses on a drawn body (the cup on the hand grip through pick-up, carry, drink and put-down; the chair pulled out,
 //! sat on, pushed back in on the baked clips) are `mw_walkers_bevy`'s tests on the game's schedule:
-//! `activity_tests::the_shipped_round_runs_every_step_and_puts_everything_back`,
+//! `activity_tests::a_standing_round_runs_every_job_and_puts_everything_back`,
 //! `held_real_tests::an_npc_picks_up_carries_drinks_and_puts_down_a_cup_on_the_baked_clips` and
 //! `lead_in_tests::on_the_baked_clips_an_npc_pulls_out_sits_stands_and_pushes_in`.
 
@@ -20,7 +20,7 @@ use mw_interaction_bevy::data::rebuild;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::sf_interaction::data::{ObjectFacts, register_kinds};
 use sf_interaction_bevy::sf_interaction::Frame;
-use sf_interaction_bevy::sf_interaction::activity::{Activity, Role, Step};
+use sf_interaction_bevy::sf_interaction::life::{Activity, Do, Find, RoleKind};
 use sf_interaction_bevy::{CARRY_USE, InteractionData, InteractionDataChanged, ObjectUseData, PICK_UP_USE, PUT_DOWN_USE};
 use sf_level::Level;
 use sf_nav::{Goal, NavBackend, PathQuery, PathStatus, QueryFilter};
@@ -35,6 +35,8 @@ use super::*;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 static ACTIVITIES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/activities.ron"));
+/// The pose families (the activity's base, a seat, is one).
+static INTERACTION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
 /// The stock third-person skeleton the humanoid graph is baked on.
 const SKELETON: &str = "meshes/base_anim.nif";
 
@@ -106,43 +108,39 @@ fn the_lab_starts_a_round_once_and_again_when_it_is_over() {
     assert_ne!(world.resource::<ObjectUseLab>().round, Some(first));
 }
 
-/// The toasts over a round's asks, each change once.
+/// The toasts over a round's jobs (the host's words), each change once.
 #[test]
 fn the_toasts_name_what_the_npc_does() {
     let mut lab = ObjectUseLab::default();
-    let use_drink = Ask::Use { role: 0, name: "drink".into() };
     let mut said = Vec::new();
-    for (ask, busy, seated) in [
-        (&Ask::Take(0), false, false),
-        (&Ask::Take(0), true, false),
-        (&Ask::Take(0), true, false),
-        (&Ask::Wait, true, false),
-        (&use_drink, true, false),
-        (&Ask::Wait, true, false),
-        (&Ask::PutBack(0), true, false),
-        (&Ask::Enter(1), false, false),
-        (&Ask::Wait, false, true),
-        (&Ask::Leave(1), false, true),
+    for (doing, busy, seated) in [
+        ("enter seat", false, false),
+        ("wait", false, true),
+        ("take drink", false, true),
+        ("take drink", true, true),
+        ("use drink drink", true, true),
+        ("wait", true, true),
+        ("put back drink", true, true),
+        ("wait", false, true),
+        ("leave seat", false, true),
     ] {
         let before = lab.said.clone();
-        say(&mut lab, None, 0.0, words(ask, busy, seated));
+        say(&mut lab, None, 0.0, words(doing, busy, seated));
         if lab.said != before {
             said.push(lab.said.clone());
         }
     }
-    let want = ["walks to the table", "picks up the cup", "carries the cup", "drinks", "carries the cup", "puts the cup down", "pulls the chair out and sits", "sits", "stands up and pushes the chair in"];
+    let want = ["pulls the chair out and sits", "sits", "picks up the cup", "drinks", "sits", "puts the cup down", "sits", "stands up and pushes the chair in"];
     assert_eq!(said, want);
 }
 
-/// The activity's uses of the prop in role `role`, in its steps' order.
-fn uses_of(steps: &[Step], role: usize, out: &mut Vec<String>) {
-    for step in steps {
-        match step {
-            Step::Take(r) if *r == role => out.extend([PICK_UP_USE.to_owned(), CARRY_USE.to_owned()]),
-            Step::PutBack(r) if *r == role => out.push(PUT_DOWN_USE.to_owned()),
-            Step::Use { role: r, name } if *r == role => out.push(name.clone()),
-            Step::In { steps, .. } | Step::Repeat { steps, .. } => uses_of(steps, role, out),
-            _ => {}
+/// The activity's uses of the prop in role `role`: for each held move, the take (pick-up, carry), the move, the return.
+fn uses_of(activity: &Activity, role: usize, out: &mut Vec<String>) {
+    for entry in &activity.entries {
+        if let Do::Use { role: r, name } = &entry.what
+            && *r == role
+        {
+            out.extend([PICK_UP_USE.to_owned(), CARRY_USE.to_owned(), name.clone(), PUT_DOWN_USE.to_owned()]);
         }
     }
 }
@@ -150,7 +148,7 @@ fn uses_of(steps: &[Step], role: usize, out: &mut Vec<String>) {
 /// The base mod's object uses and activities over `db`, as the game loads them.
 fn object_uses(db: &mut RecordDb) -> App {
     register_kinds(db).expect("kinds");
-    for (name, text) in [("mw-object-use", &OBJECT_USE), ("mw-activities", &ACTIVITIES)] {
+    for (name, text) in [("mw-object-use", &OBJECT_USE), ("mw-interaction", &INTERACTION), ("mw-activities", &ACTIVITIES)] {
         let src = db.add_source(name, &[]);
         assert!(apply_record_file(db, src, text, RecordFormat::Ron).unwrap().errors.is_empty(), "{name}");
     }
@@ -193,13 +191,13 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
     let class = class_of(&cup.id, "misc").expect("the cup is a prop class's");
     // The activity validates against the shipped uses, and the cup fills its prop role.
     assert!(uses.issues().is_empty(), "{:?}", uses.issues());
-    let activity: &Activity = uses.activities().get(&RecordId::new(ACTIVITY)).expect("the lab's activity is shipped");
+    let activity: &Activity = uses.life().activities.get(&RecordId::new(ACTIVITY)).expect("the lab's activity is shipped");
     let (role, within_m) = activity
         .roles
         .iter()
         .enumerate()
-        .find_map(|(i, (_, r))| match r {
-            Role::Prop { any, within_m, .. } if any.contains(&class) => Some((i, *within_m)),
+        .find_map(|(i, r)| match r.find {
+            Find::Near { within_m, .. } if r.kind == RoleKind::Prop && r.classes.contains(&class) => Some((i, within_m)),
             _ => None,
         })
         .expect("a prop role the cup's class fills");
@@ -220,7 +218,7 @@ fn the_lab_cup_and_chair_resolve_their_uses_clips_and_marks_on_the_real_content(
         anim.clips[usize::from(clip)].events.iter().map(|e| e.name.clone()).collect()
     };
     let mut names = Vec::new();
-    uses_of(&activity.steps, role, &mut names);
+    uses_of(activity, role, &mut names);
     assert!(names.len() > 3, "the round takes the cup, uses it and puts it back: {names:?}");
     let of_cup = names.iter().map(|n| (uses.table().use_of(&class, n).unwrap_or_else(|| panic!("{class} has no {n}")).id.as_str().to_owned(), if n == PUT_DOWN_USE { "release" } else { "attach" }));
     for (use_id, need) in of_cup.chain([("chair.pull_out".to_owned(), "release"), ("chair.push_in".to_owned(), "release")]) {

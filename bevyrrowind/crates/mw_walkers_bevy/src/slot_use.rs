@@ -450,6 +450,22 @@ impl BodySeats {
     }
 }
 
+/// The seat lists of the bodies' graphs, built once per animation asset (not per actor and tick).
+#[derive(Default)]
+pub(crate) struct SeatLists(Vec<(std::sync::Weak<sf_anim_bevy::AnimAsset>, std::sync::Arc<BodySeats>)>);
+
+impl SeatLists {
+    pub(crate) fn of(&mut self, animator: &Animator) -> std::sync::Arc<BodySeats> {
+        self.0.retain(|(w, _)| w.strong_count() > 0);
+        if let Some((_, seats)) = self.0.iter().find(|(w, _)| w.upgrade().is_some_and(|a| std::sync::Arc::ptr_eq(&a, &animator.asset))) {
+            return seats.clone();
+        }
+        let seats = std::sync::Arc::new(BodySeats::of(animator));
+        self.0.push((std::sync::Arc::downgrade(&animator.asset), seats.clone()));
+        seats
+    }
+}
+
 /// No family carries this name: `resolve` answers from the slot's own family only.
 const NO_FALLBACK: &str = "";
 
@@ -648,6 +664,7 @@ pub(crate) fn drive_slot_uses(
     )>,
     mut animators: Query<&mut Animator>,
     mut leads: LeadIns,
+    mut seat_lists: Local<SeatLists>,
 ) {
     let refused = leads.refused();
     let tick = percept.map_or(0, |c| c.tick);
@@ -715,16 +732,16 @@ pub(crate) fn drive_slot_uses(
         };
         let held = claims.0.hold(key).is_some();
         let mut answer = answers.get(&key).copied();
-        if answer.is_none()
-            && let SlotPhase::Queued { slot, .. } = u.state.phase()
+        if let SlotPhase::Queued { slot, .. } | SlotPhase::Claiming { slot, .. } = u.state.phase()
             && claims.0.hold(key) == Some(Hold::Claim(slot))
         {
-            // A ticket promoted to the claim (the queue's head when the holder left).
+            // A ticket promoted to the claim (the queue's head when the holder left), or the claim an activity took when
+            // it chose the slot (then the request's own refusal, the user already holding it, is not the answer).
             answer = Some(ClaimAnswer::Claimed);
         }
         let input = SlotInput { now_s, stop: stop_now, answer, held, body: std::mem::take(&mut u.event) };
         let animator = mover.animator;
-        let seats = animator.and_then(|a| animators.get(a).ok()).map(BodySeats::of);
+        let seats = animator.and_then(|a| animators.get(a).ok()).map(|a| seat_lists.of(a));
         let priority = u.priority;
         let pick = || {
             let (_, seek, _) = serving.as_ref()?;
@@ -734,7 +751,9 @@ pub(crate) fn drive_slot_uses(
                 Seek::This(slot) => {
                     let terms = shell.def_slot(*slot).filter(|d| seats.plays(d)).and_then(|_| shell.terms(*slot))?;
                     let tags: Vec<TagId> = npc_tags().collect();
-                    return shell.claims.0.would_claim(*slot, &terms, key, &tags, priority).is_ok().then_some(SlotPick { slot: *slot, kind: PickKind::Claim });
+                    let ours = shell.claims.0.hold(key) == Some(Hold::Claim(*slot));
+                    let free = ours || shell.claims.0.would_claim(*slot, &terms, key, &tags, priority).is_ok();
+                    return free.then_some(SlotPick { slot: *slot, kind: PickKind::Claim });
                 }
             };
             let filter = TagFilter { all: want.all.iter().map(|t| TagId::of(t)).collect(), ..TagFilter::default() };

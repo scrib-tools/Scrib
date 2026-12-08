@@ -91,7 +91,7 @@ pub struct WantBase {
     pub slot: Option<Bound>,
 }
 
-/// A rider the brain wants: an activity in the moves form, its roles bound.
+/// A rider the brain wants: an activity, its roles bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WantRider {
     pub activity: RecordId,
@@ -601,7 +601,11 @@ impl Runner {
                 self.base = Some(BaseRun { want: w.clone(), base, state: BaseState::Entering(id), since: now, leave: None });
             }
             Some(b) => {
-                if b.leave.is_some() && matches!(b.state, BaseState::In) && !busy {
+                if b.leave.is_some() && matches!(b.state, BaseState::In | BaseState::Entering(_)) && !busy {
+                    // Still on the way in: that job stops, the way out starts from wherever the body is.
+                    if let BaseState::Entering(j) = b.state {
+                        out.stops.push(j);
+                    }
                     let exit = b.base.parts.pick(Part::Exit, host, roll(self.seed, now, &b.base.id, 3)).map(str::to_owned);
                     let (base, slot) = (b.base.id.clone(), b.want.slot.clone());
                     self.next += 1;
@@ -682,12 +686,14 @@ impl Runner {
         let seed = self.seed;
         let r = &mut self.riders[i];
         let mut open = Vec::new();
-        let mut usable = false;
+        // Rests alone do not keep a rider with uses going: its goal could never come.
+        let uses = r.act.entries.iter().any(|e| matches!(e.what, Do::Use { .. }));
+        let mut usable = !uses;
         for (e, entry) in r.act.entries.iter().enumerate() {
             if r.failed[e] {
                 continue;
             }
-            usable = true;
+            usable |= matches!(entry.what, Do::Use { .. });
             let fits = match &entry.what {
                 Do::Rest(_) => true,
                 Do::Use { .. } => r.moves[e].as_ref().is_some_and(|m| !m.channels.meets(busy)),

@@ -1,6 +1,6 @@
 //! Object use as data, shell (interaction-object-use.md "Runtime", OU1): [`ObjectUseData`] holds the
-//! validated [`ObjectUseTable`] (prop classes, uses, hand poses, hand frames) and the [`ActivityTable`] over it (chains
-//! of uses, interaction-activities.md), rebuilt from the record db at load and on every dev record reload; [`rebuild_object_use_data`] sends one [`ObjectUseChanged`] when a rebuild
+//! validated [`ObjectUseTable`] (prop classes, uses, hand poses, hand frames) and the [`LifeTable`] over it (bases,
+//! moves and activities, `docs/roadmaps/life.md` section 3), rebuilt from the record db at load and on every dev record reload; [`rebuild_object_use_data`] sends one [`ObjectUseChanged`] when a rebuild
 //! changed anything. Running uses look their use up by id every tick, so an edited grip or `keep` rule applies
 //! on the next tick without restarting the use; a removed use is gone from the table (the runtime ends its runs
 //! with the use's `on_interrupt`).
@@ -30,7 +30,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_time::Time;
 use glam::{Quat, Vec3};
-use sf_interaction::activity::ActivityTable;
+use sf_interaction::activity::ActivityData;
+use sf_interaction::life::LifeTable;
 use sf_interaction::data::{DataIssue, Vocabulary};
 use sf_interaction::data::PoseFamilies;
 use sf_interaction::mannerism::MannerismTable;
@@ -60,7 +61,9 @@ pub struct ObjectUseChanged {
 #[derive(Resource, Debug, Default)]
 pub struct ObjectUseData {
     table: Arc<ObjectUseTable>,
-    activities: Arc<ActivityTable>,
+    life: Arc<LifeTable>,
+    /// The activity records the life table was built from (it has no equality of its own).
+    activity_records: Vec<(RecordId, ActivityData)>,
     mannerisms: Arc<MannerismTable>,
     poses: PoseFamilies,
     issues: Vec<DataIssue>,
@@ -72,18 +75,20 @@ impl ObjectUseData {
     /// generation moves on). The issues are replaced either way.
     pub fn rebuild(&mut self, db: &RecordDb, vocab: &Vocabulary) -> bool {
         let (table, mut issues) = ObjectUseTable::from_db(db, vocab);
-        let (activities, more) = ActivityTable::from_db(db, &table);
+        let (life, more) = LifeTable::from_db(db, &table);
         issues.extend(more);
+        let activity_records: Vec<_> = db.iter::<ActivityData>().map(|(id, d)| (id.clone(), d.clone())).collect();
         let (mannerisms, more) = MannerismTable::from_db(db);
         issues.extend(more);
         self.issues = issues;
         let poses = PoseFamilies::from_db(db);
-        if *self.table == table && *self.activities == activities && *self.mannerisms == mannerisms && self.poses == poses {
+        if *self.table == table && self.activity_records == activity_records && *self.mannerisms == mannerisms && self.poses == poses {
             return false;
         }
         self.poses = poses;
         self.table = Arc::new(table);
-        self.activities = Arc::new(activities);
+        self.life = Arc::new(life);
+        self.activity_records = activity_records;
         self.mannerisms = Arc::new(mannerisms);
         self.generation += 1;
         true
@@ -95,10 +100,10 @@ impl ObjectUseData {
         &self.table
     }
 
-    /// The activities; a running one keeps the record it started with.
+    /// The bases, moves and activities (activity model 2); a running activity keeps the table it started with.
     #[must_use]
-    pub fn activities(&self) -> &Arc<ActivityTable> {
-        &self.activities
+    pub fn life(&self) -> &Arc<LifeTable> {
+        &self.life
     }
 
     /// The everyday gestures and the landmarks they ask for.

@@ -1,37 +1,40 @@
-//! An NPC runs an activity (superfargoth `interaction-activities.md`, ACT2): the walker host of the activity [`Runner`]
-//! under a serving `DirectiveKind::Custom(id)` whose `id` is an `sf.interact.activity` record. The runner says what is
-//! wanted next ([`Ask`]); this host gets it done through the paths every other use takes and reports back.
+//! An NPC runs an activity (activity model 2, `docs/roadmaps/life.md` section 3; superfargoth
+//! `interaction-activities.md`): the walker host of the life [`Runner`] under a serving `DirectiveKind::Custom(id)` whose
+//! `id` is an `sf.interact.activity` record. Until the brain states its own wants (LF-3), the directive is the brain: it
+//! wants the activity's base (the slot of its slot role, as the base record of that slot's pose family or its kind) and
+//! the activity as one `must` rider over it, every role bound. The runner gives jobs; this host carries each out through
+//! the paths every other use takes and reports back ([`JobEvent`]).
 //!
 //! - **Roles** are found once, when it starts ([`fill`]): the slot by `pick_slot` around the actor
 //!   (`interact.activity.find_m`), only one this body can play, free to claim, not another activity's, and with every
 //!   prop the activity wants near it; a prop by class, nearest to the slot, at rest, held by nobody, not another
-//!   activity's or errand's. Near is from home to home (a chair left out, a cup on the floor: still that table's), and the
-//!   prop lies within `find_m` of the actor. A role nobody fills (a prop still loading or settling): the actor goes on with its routine and
-//!   looks again every `interact.activity.find_every_s` ([`ActivitySearch`]); after `interact.activity.find_wait_s` it does
-//!   not start, and its directive is cancelled.
-//! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, the activity holds the
-//!   pose (no new walk begins) and waits, at most `interact.activity.step_timeout_s`; then it does not start either. It never
-//!   waits for what only borrows a hand.
-//! - **Claims.** The claim table gives a body one slot at a time, when it goes there: `Enter` claims. Until then, and for
-//!   props, a role is reserved among activities only (the component); whoever else takes it first makes the step fail.
-//! - **`Enter` / `Leave`**: the slot use ([`crate::slot_use`]), told the one slot and when to leave it ([`ActivitySlot`]).
-//! - **`Take`**: the walk to the pick-up's stand pose (`npc_hold::stand_feet`, as an errand's), all the way, and the turn to
-//!   its facing; then [`HoldProp`]. A prop no stand pose reaches is walked to and taken from `ai.errand.reach_m`.
-//! - **`PutBack`**: the class's put-down where the prop belongs (`sf_interaction_bevy::home`), walked to first when that is
-//!   farther than a body aligns (`interact.use.stand_max_m`); no clip for it: set there at once ([`LetGo`]). Its home taken
-//!   by another prop, without a surface, with no way there or out of an arm's reach from anywhere: where
-//!   it was taken ([`TakenFrom`]); its home stays what it was.
-//! - **`Use`**: [`UseHeld`] with the class's use of that name, done when the carry takes over again.
-//! - **Not hosted**, answered `Failed` with the reason: a prop in the hand while in a slot, a use of the slot itself, an undo.
-//! - **Ends.** The directive gone from the stack (its `until`, a cancel) ends it the normal way; one pushed above it, a
-//!   reaction that owns the actor or tier 0 pre-empt it: [`Ask::Abort`] empties the hands ([`EmptyHands`]: the running use's
-//!   `on_interrupt`, then what is still held) and leaves the slot at once. It is over once nothing is held, no use runs and no claim is
-//!   left; then the directive is finished. A pre-empted one's directive is still wanted: it stays on the stack and starts
-//!   afresh when it serves again, as a `UseNear` does. Ended while it still walks to a slot or a prop, it stops there. A body
-//!   that leaves the walker's hands (a fight, a death, a knockdown) pre-empts it at once ([`crate::body_lost`]).
+//!   activity's or errand's. Near is from home to home, and the prop lies within `find_m` of the actor. A role nobody
+//!   fills: the actor goes on with its routine and looks again every `interact.activity.find_every_s`
+//!   ([`ActivitySearch`]); after `interact.activity.find_wait_s` it does not start, and its directive is cancelled. An
+//!   `own` role (a thing the actor carries) is not hosted yet: such an activity does not start.
+//! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, it holds the pose
+//!   and waits, at most `interact.activity.step_timeout_s`; then it does not start either.
+//! - **Claims.** The slot is claimed the moment it is chosen (the slot use then adopts that claim); props are reserved
+//!   among activities only (the component).
+//! - **Jobs.** [`Job::Enter`] / [`Job::Leave`] of a slot base: the slot use ([`crate::slot_use`], told the one slot and
+//!   when to leave it, [`ActivitySlot`]); a base with no slot holds where the body stands. [`Job::Take`]: the walk to
+//!   the pick-up's stand pose (`npc_hold::stand_feet`), the turn, then [`HoldProp`]. [`Job::Return`]: the class's
+//!   put-down where the prop belongs, else where it was taken ([`TakenFrom`]). [`Job::Play`]: [`UseHeld`] of the move;
+//!   its marks fire on the record's timing from the moment the use runs, those left at its end. [`Job::Drop`]: the
+//!   hands emptied ([`EmptyHands`]). [`Job::Abort`]: the hands emptied and the slot left at once.
+//! - **Not hosted**, answered `Failed` with the reason: a take, put-back or held move while in a slot (no seated variant
+//!   and no stand-in yet), a move on a thing not in the hand, an `own` take, a move with no clip for this body.
+//! - **Props** (the quantities of things) are the host's: kept in [`LifeProps`] and saved with each placement in the
+//!   world overlay (state blob [`PROPS_STATE_OWNER`]).
+//! - **Ends.** The rider done: its things returned, the base left, the directive finished. The rider or the base failed
+//!   (a timeout too): the same way out, the directive cancelled and [`Outcome::Failed`] reported. The directive gone (its
+//!   `until`, a cancel): the polite way out. One pushed above it, a reaction or tier 0: an abort (one job), and the
+//!   directive stays on the stack and starts afresh when it serves again. It is over once nothing is held, no use runs
+//!   and no claim is left. A body that leaves the walker's hands pre-empts it at once ([`crate::body_lost`]).
 //!
-//! The actor stays the host's ([`DirectiveDrive`]) until it is over, the way out included. Log: one info line per ask as it
-//! starts and one for the outcome (`activity: ...`), which is also an [`ActivityOver`]. Not saved, as slot uses are not.
+//! Log: one info line per job as it starts and one for the outcome (`activity: ...`), which is also an [`ActivityOver`].
+
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use bevy_log::info;
@@ -44,17 +47,24 @@ use sf_ai_bevy::{AiActor, AiDirectives, AiErrandSettings, AiExecSettings, AiLogi
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldTransform;
-use sf_interaction_bevy::sf_interaction::activity::{Activity, Ask, Event, Outcome, Role, Runner, Seen, Stop};
+use sf_interaction_bevy::sf_interaction::life::{
+    Activity, Bound, FactValue, Find, Job, JobEvent, JobId, Leave, LifeTable, Need, Props, Report, RoleKind, Runner, Seen, Thing,
+    WantBase, WantRider, Wanted,
+};
 use sf_interaction_bevy::sf_interaction::npc::{PickQuery, pick_slot};
 use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channel, Channels, Strength};
-use sf_interaction_bevy::sf_interaction::{InteractParams, SlotRef, SlotUser, TagFilter, TagId, UserKey};
+use sf_interaction_bevy::sf_interaction::{
+    InteractParams, Op, Request, SlotRef, SlotUser, TagFilter, TagId, UserKey, data::clip_kind,
+};
 use sf_interaction_bevy::{
-    ActiveUse, HeldProp, Homes, InteractionDefs, InteractionFrames, InteractionSettings, PICK_UP_USE, PUT_DOWN_USE,
+    ActiveUse, ClaimRequest, HeldProp, Homes, InteractionDefs, InteractionFrames, InteractionSettings, PICK_UP_USE, PUT_DOWN_USE,
 };
 use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_physics_bevy::Holder;
 use sf_records::RecordId;
 use sf_sky_bevy::GameClock;
+use sf_world::PlacementId;
+use sf_world_bevy::WorldOverlay;
 
 use crate::body_lost::EmptyHands;
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
@@ -71,6 +81,9 @@ use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 // tunables: const (solver noise on a settled body, not a feel value)
 const REST_MPS: f32 = 0.05;
 
+/// The world overlay's state blob of a placement's quantities ([`LifeProps`]).
+pub const PROPS_STATE_OWNER: &str = "props";
+
 /// What fills a role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filled {
@@ -79,22 +92,129 @@ pub enum Filled {
     Prop(Entity),
 }
 
+/// How an activity ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Its goal holds.
+    Done,
+    /// Its directive is over (its `until`, a cancel).
+    Ended,
+    /// Something came first (a directive above it, a reaction, tier 0, the body taken).
+    Preempted,
+    /// The rider or the base failed (a move, a job's timeout, the way in), and why.
+    Failed(String),
+}
+
+/// The quantities of things (activity model 2's state on things), saved with each placement ([`PROPS_STATE_OWNER`]).
+#[derive(Resource, Debug, Default)]
+pub struct LifeProps {
+    pub props: Props,
+    /// The placement of each thing, once loaded from the overlay.
+    placements: Vec<(Thing, PlacementId)>,
+}
+
+/// A thing's id for a placement.
+#[must_use]
+pub fn thing_of(id: PlacementId) -> Thing {
+    #[expect(clippy::cast_possible_truncation, reason = "the two halves folded into one id")]
+    let t = (id.0 as u64) ^ ((id.0 >> 64) as u64).rotate_left(1);
+    Thing(t)
+}
+
+fn slot_thing(slot: SlotRef) -> Thing {
+    Thing(thing_of(slot.placement).0 ^ (u64::from(slot.slot) + 1).rotate_left(56))
+}
+
+fn encode(props: &Props, thing: Thing) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (q, v) in props.of(thing) {
+        let name = q.as_bytes();
+        out.push(u8::try_from(name.len()).unwrap_or(u8::MAX));
+        out.extend_from_slice(&name[..name.len().min(usize::from(u8::MAX))]);
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+fn decode(bytes: &[u8]) -> Vec<(String, f32)> {
+    let (mut out, mut at) = (Vec::new(), 0);
+    while let Some(&len) = bytes.get(at) {
+        let (start, end) = (at + 1, at + 1 + usize::from(len));
+        let (Some(name), Some(v)) = (bytes.get(start..end), bytes.get(end..end + 4)) else { break };
+        let v = f32::from_le_bytes(v.try_into().unwrap_or_default());
+        out.push((String::from_utf8_lossy(name).into_owned(), v));
+        at = end + 4;
+    }
+    out
+}
+
+impl LifeProps {
+    /// Binds `thing` to its placement and reads its saved quantities, once.
+    fn load(&mut self, overlay: Option<&WorldOverlay>, thing: Thing, id: PlacementId) {
+        if self.placements.iter().any(|(t, _)| *t == thing) {
+            return;
+        }
+        self.placements.push((thing, id));
+        let Some(overlay) = overlay else { return };
+        let o = overlay.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (q, v) in o.state(id, PROPS_STATE_OWNER).map(decode).unwrap_or_default() {
+            self.props.set(thing, &q, v);
+        }
+    }
+
+    /// Writes `thing`'s quantities to its placement's blob.
+    fn save(&self, overlay: Option<&WorldOverlay>, thing: Thing) {
+        let (Some(overlay), Some((_, id))) = (overlay, self.placements.iter().find(|(t, _)| *t == thing)) else { return };
+        overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).set_state(*id, PROPS_STATE_OWNER, encode(&self.props, thing));
+    }
+
+    /// The placement's quantities are gone (a prop refilled, replaced): the next start gives it its start values.
+    pub fn forget(&mut self, overlay: Option<&WorldOverlay>, id: PlacementId) {
+        let thing = thing_of(id);
+        self.props.forget(thing);
+        if let Some(overlay) = overlay {
+            overlay.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).clear_state(id, PROPS_STATE_OWNER);
+        }
+    }
+}
+
+/// A job the host carries out.
+#[derive(Debug)]
+struct Running {
+    id: JobId,
+    job: Job,
+    label: String,
+    work: Work,
+}
+
 /// The activity an actor runs (module docs).
 #[derive(Component, Debug)]
 pub struct WalkerActivity {
     directive: DirectiveId,
     source: DirectiveSource,
+    activity: Arc<Activity>,
+    /// The table it started with (a reload applies to the next start).
+    lib: Arc<LifeTable>,
     runner: Runner,
     /// By role.
     filled: Vec<Filled>,
+    /// By role: what the runner knows it as.
+    things: Vec<Bound>,
+    base: Option<WantBase>,
     /// The slot it has the body in, or on its way in or out.
     slot: Option<ActivitySlot>,
-    work: Work,
+    jobs: Vec<Running>,
+    events: Vec<(JobId, JobEvent)>,
+    /// Why it ends, once it does.
+    end: Option<Outcome>,
+    /// The abort was asked for.
+    aborted: bool,
     /// The frame it last wrote a message in ([`FramesDone`]): the links read it before the next one.
     sent: Option<u64>,
-    /// The step it was at when its end was asked for.
+    /// What it was doing when its end was asked for.
     stopped_at: Option<String>,
-    rng: u64,
+    /// The base holds the body (or none is wanted): between jobs it waits there.
+    ready: bool,
 }
 
 /// An activity that has not started yet (module docs, "Roles" and "What it did before").
@@ -117,9 +237,9 @@ pub struct ActivityOver {
     pub result: Result<Outcome, String>,
 }
 
-/// How far the ask under way is.
+/// How far a job is.
 #[derive(Debug, Default)]
-#[allow(clippy::struct_excessive_bools, reason = "one latch per part of an ask")]
+#[allow(clippy::struct_excessive_bools, reason = "one latch per part of a job")]
 struct Work {
     stand: Option<Stand>,
     /// The corridor goal of its walk.
@@ -133,9 +253,12 @@ struct Work {
     started: bool,
     /// A put-back that found no way to the prop's home.
     not_home: bool,
+    /// A move: seconds since its use runs, and how many of its marks fired.
+    t: f32,
+    marks: usize,
 }
 
-/// Where to stand for an ask, chosen once while its target stays where it is.
+/// Where to stand for a job, chosen once while its target stays where it is.
 #[derive(Clone, Copy, Debug)]
 struct Stand {
     target: Vec3,
@@ -147,9 +270,10 @@ struct Stand {
 }
 
 impl WalkerActivity {
+    /// The activity record it runs.
     #[must_use]
-    pub fn runner(&self) -> &Runner {
-        &self.runner
+    pub fn activity(&self) -> &Arc<Activity> {
+        &self.activity
     }
 
     /// What fills each role, in the record's order.
@@ -163,6 +287,20 @@ impl WalkerActivity {
         self.directive
     }
 
+    /// What it does now, in the record's words (`enter seat`, `take drink`, `use drink drink`, `put back drink`,
+    /// `leave seat`, `abort`), `wait` between jobs in its base, `seek` before.
+    #[must_use]
+    pub fn doing(&self) -> String {
+        let between = if self.ready { "wait" } else { "seek" };
+        self.jobs.last().map_or_else(|| between.to_owned(), |j| j.label.clone())
+    }
+
+    /// Whether it has the body in its slot, or on the way in or out.
+    #[must_use]
+    pub fn in_slot(&self) -> bool {
+        self.slot.is_some_and(|s| s.stop.is_none())
+    }
+
     pub(crate) fn source(&self) -> DirectiveSource {
         self.source
     }
@@ -173,12 +311,17 @@ impl WalkerActivity {
 
     /// Its turn before a use, restored after the corridor's idle reset.
     pub(crate) fn intent(&self) -> Option<LocomotionIntent> {
-        self.work.turn.map(|yaw| LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE })
+        let yaw = self.jobs.iter().find_map(|j| j.work.turn)?;
+        Some(LocomotionIntent { desired_facing: Some(yaw), ..LocomotionIntent::IDLE })
     }
 
     /// Whether `nav` walks where this activity sent it.
     pub(crate) fn walks(&self, nav: &NavCorridor) -> bool {
-        goes_to(nav, self.work.walk)
+        self.jobs.iter().any(|j| goes_to(nav, j.work.walk))
+    }
+
+    fn role_of(&self, thing: &Bound) -> Option<usize> {
+        self.things.iter().position(|b| b.thing == thing.thing)
     }
 
     fn prop(&self, role: usize) -> Option<Entity> {
@@ -199,55 +342,41 @@ impl WalkerActivity {
     fn answered(&self, frames: u64) -> bool {
         self.sent.is_none_or(|f| frames > f)
     }
-}
 
-/// A number in 0..1 (`SplitMix64`).
-fn chance(rng: &mut u64) -> f32 {
-    *rng = rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let z = (*rng ^ (*rng >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    #[allow(clippy::cast_precision_loss, reason = "16 bits")]
-    let x = ((z ^ (z >> 31)) >> 48) as f32 / 65536.0;
-    x
-}
-
-fn role_name(activity: &Activity, role: usize) -> &str {
-    activity.roles.get(role).map_or("?", |(n, _)| n.as_str())
-}
-
-/// `ask` in the record's words, for the log.
-#[must_use]
-pub fn label(activity: &Activity, ask: &Ask) -> String {
-    let role = |r: &usize| role_name(activity, *r);
-    match ask {
-        Ask::Enter(r) => format!("enter {}", role(r)),
-        Ask::Leave(r) => format!("leave {}", role(r)),
-        Ask::Take(r) => format!("take {}", role(r)),
-        Ask::PutBack(r) => format!("put back {}", role(r)),
-        Ask::Use { role: r, name } => format!("use {} {name}", role(r)),
-        Ask::Undo { role: r, use_id } => format!("undo {} {}", role(r), use_id.as_str()),
-        Ask::Wait => "wait".to_owned(),
-        Ask::Abort => "abort".to_owned(),
+    fn role_name(&self, thing: &Bound) -> &str {
+        self.role_of(thing).and_then(|r| self.activity.roles.get(r)).map_or("?", |r| r.name.as_str())
     }
-}
 
-fn outcome_text(activity: &Activity, outcome: &Outcome) -> String {
-    match outcome {
-        Outcome::Done => "done".to_owned(),
-        Outcome::Ended => "ended".to_owned(),
-        Outcome::Preempted => "pre-empted".to_owned(),
-        Outcome::Lost(r) => format!("lost {}", role_name(activity, *r)),
-        Outcome::Failed(ask, why) => format!("failed at {}: {why}", label(activity, ask)),
-        Outcome::TimedOut(ask) => format!("no progress at {}", label(activity, ask)),
+    /// `job` in the record's words.
+    fn label(&self, job: &Job) -> String {
+        let slot = |s: &Option<Bound>| s.as_ref().map_or_else(|| "base".to_owned(), |b| self.role_name(b).to_owned());
+        match job {
+            Job::Enter { slot: s, .. } => format!("enter {}", slot(s)),
+            Job::Leave { slot: s, .. } => format!("leave {}", slot(s)),
+            Job::Take { thing, .. } => format!("take {}", self.role_name(thing)),
+            Job::Return { thing, .. } => format!("put back {}", self.role_name(thing)),
+            Job::Play { use_id, thing, .. } => {
+                let name = use_id.as_str().strip_prefix(thing.class.as_str()).map_or(use_id.as_str(), |n| n.trim_start_matches('.'));
+                format!("use {} {name}", self.role_name(thing))
+            }
+            Job::Drop { thing } => format!("drop {}", self.role_name(thing)),
+            Job::Abort { .. } => "abort".to_owned(),
+        }
     }
-}
 
-/// Frames whose `Update` is over.
-#[derive(Resource, Default)]
-pub(crate) struct FramesDone(u64);
-
-pub(crate) fn count_frames(mut frames: ResMut<FramesDone>) {
-    frames.0 += 1;
+    /// What the brain wants of the runner now (module docs).
+    fn wanted(&self) -> Wanted {
+        if let Some(end) = &self.end {
+            let leave = if *end == Outcome::Preempted { Leave::Urgent } else { Leave::Polite };
+            return Wanted { base: None, riders: Vec::new(), leave };
+        }
+        let roles = self.activity.roles.iter().zip(&self.things).map(|(r, b)| (r.name.clone(), b.clone())).collect();
+        Wanted {
+            base: self.base.clone(),
+            riders: vec![WantRider { activity: self.activity.id.clone(), need: Need::Must, roles }],
+            leave: Leave::Polite,
+        }
+    }
 }
 
 /// A free prop at rest.
@@ -257,6 +386,14 @@ struct Loose {
     at: Vec3,
     /// Where it belongs.
     home: Vec3,
+}
+
+/// Frames whose `Update` is over.
+#[derive(Resource, Default)]
+pub(crate) struct FramesDone(u64);
+
+pub(crate) fn count_frames(mut frames: ResMut<FramesDone>) {
+    frames.0 += 1;
 }
 
 /// Fills `activity`'s roles for the body at `feet` (module docs); `homes`: the pieces'. `Err`: the role nobody fills.
@@ -270,8 +407,11 @@ fn fill(
 ) -> Result<Vec<Filled>, String> {
     let mut filled: Vec<Option<Filled>> = vec![None; activity.roles.len()];
     let tags: Vec<TagId> = npc_tags().collect();
-    for (i, (name, role)) in activity.roles.iter().enumerate() {
-        let Role::Slot { all } = role else { continue };
+    if let Some(own) = activity.roles.iter().find(|r| r.kind == RoleKind::Own) {
+        return Err(format!("the role {:?} is a thing the actor carries: not hosted yet", own.name));
+    }
+    for (i, role) in activity.roles.iter().enumerate() {
+        let Find::Slot { all } = &role.find else { continue };
         // The props the activity wants near `slot`, each the nearest one left.
         let near = |slot: SlotRef| -> Option<Vec<(usize, Entity)>> {
             let mut at = shell.index.0.get(slot)?.world.translation;
@@ -279,14 +419,14 @@ fn fill(
                 at = home.pos.to_f64().as_vec3() + home.rotation * now.rotation.inverse() * (at - now.translation);
             }
             let mut got: Vec<(usize, Entity)> = Vec::new();
-            for (j, (_, role)) in activity.roles.iter().enumerate() {
-                let Role::Prop { any, near, within_m } = role else { continue };
-                if *near != i {
+            for (j, role) in activity.roles.iter().enumerate() {
+                let Find::Near { role: near, within_m } = role.find else { continue };
+                if near != i || role.kind != RoleKind::Prop {
                     continue;
                 }
                 let best = props
                     .iter()
-                    .filter(|p| any.contains(&p.class) && p.home.distance(at) <= *within_m && p.at.distance(feet) <= find_m)
+                    .filter(|p| role.classes.contains(&p.class) && p.home.distance(at) <= within_m && p.at.distance(feet) <= find_m)
                     .filter(|p| !got.iter().any(|g| g.1 == p.entity) && !filled.contains(&Some(Filled::Prop(p.entity))))
                     .min_by(|a, b| a.home.distance(at).total_cmp(&b.home.distance(at)))?;
                 got.push((j, best.entity));
@@ -306,7 +446,7 @@ fn fill(
         let q = PickQuery { near: feet, radius: find_m, want: &want, user: SlotUser { tags: &tags, need: None }, key, priority };
         let picked = pick_slot(&shell.index.0, &shell.claims.0, &q, terms, |_| true);
         let Some((slot, props)) = picked.and_then(|p| Some((p.slot, near(p.slot)?))) else {
-            return Err(format!("no free slot for {name:?} (with what goes near it) within {find_m} m"));
+            return Err(format!("no free slot for {:?} (with what goes near it) within {find_m} m", role.name));
         };
         filled[i] = Some(Filled::Slot(slot));
         for (j, e) in props {
@@ -322,6 +462,7 @@ pub(crate) struct Asks<'w> {
     hold: MessageWriter<'w, HoldProp>,
     use_held: MessageWriter<'w, UseHeld>,
     let_go: MessageWriter<'w, LetGo>,
+    claim: MessageWriter<'w, ClaimRequest>,
 }
 
 /// What the host reads of one actor.
@@ -363,11 +504,12 @@ struct Rules<'a> {
     exec: &'a ExecConfig,
     reach_m: f32,
     frames: u64,
+    dt: f32,
 }
 
-const IN_A_SLOT: &str = "no host handles a prop while the body is in a slot";
+const IN_A_SLOT: &str = "no seated take, put-back or held move for this body yet (no seated clip, no stand-in)";
 
-/// One actor's ask, over this tick's world.
+/// One actor's jobs, over this tick's world.
 struct Host<'a, 'w, 's, 'm> {
     world: &'a mut ErrandWorld<'w, 's>,
     asks: &'a mut Asks<'m>,
@@ -375,6 +517,21 @@ struct Host<'a, 'w, 's, 'm> {
     queries: Option<&'a mut NavQueries>,
     body: Body<'a>,
     rules: Rules<'a>,
+}
+
+/// What one tick of a job gives.
+enum Step {
+    /// Still at it.
+    On,
+    Events(Vec<JobEvent>),
+}
+
+fn one(e: JobEvent) -> Step {
+    Step::Events(vec![e])
+}
+
+fn failed(why: impl Into<String>) -> Step {
+    one(JobEvent::Failed(why.into()))
 }
 
 impl Host<'_, '_, '_, '_> {
@@ -390,22 +547,22 @@ impl Host<'_, '_, '_, '_> {
     }
 
     /// Walks to `stand`, then turns to its facing. `None`: there.
-    fn go(&mut self, work: &mut Work, stand: &Stand) -> Option<Event> {
+    fn go(&mut self, work: &mut Work, stand: &Stand) -> Option<Step> {
         if stand.near {
             return None;
         }
         if !work.arrived {
-            let Some(n) = self.nav.as_deref() else { return Some(Event::Failed("this body has no way to walk".to_owned())) };
+            let Some(n) = self.nav.as_deref() else { return Some(failed("this body has no way to walk")) };
             let goal = self.world.floor(n, self.body.space, stand.feet).unwrap_or(stand.feet);
             let off = (goal - self.body.feet()).with_y(0.0).length();
             if self.body.greets {
                 // It faces the player for now: the walk goes on after.
                 self.stand_still(work);
-                return Some(Event::Progressed);
+                return Some(one(JobEvent::Progressed));
             }
             if work.walk.is_some() && n.failed.is_some() {
                 self.stand_still(work);
-                return Some(Event::Failed(format!("no path to where it is reached from ({:.2}, {off:.2} m away)", stand.feet)));
+                return Some(failed(format!("no path to where it is reached from ({:.2}, {off:.2} m away)", stand.feet)));
             }
             let within = if stand.yaw.is_some() { self.rules.exec.arrive_dist_m } else { self.rules.reach_m };
             if off > within && !(work.walk.is_some() && n.is_arrived()) {
@@ -421,72 +578,88 @@ impl Host<'_, '_, '_, '_> {
         let yaw = stand.yaw?;
         let turned = wrap(yaw - self.body.mover.loco.motion.yaw).abs() <= self.rules.params.use_stand_turn_deg.to_radians();
         work.turn = (!turned).then_some(yaw);
-        (!turned).then_some(Event::Running)
+        (!turned).then_some(Step::On)
     }
 
-    /// Carries out `ask`, one tick on.
-    fn step(&mut self, commands: &mut Commands, w: &mut WalkerActivity, ask: &Ask) -> Event {
-        let mut work = std::mem::take(&mut w.work);
-        let event = match ask {
-            Ask::Enter(r) => self.enter(w, &mut work, *r),
-            Ask::Leave(_) => self.leave(w),
-            Ask::Use { role, .. } if w.slot_of(*role).is_some() => Event::Failed("no host runs a use of the slot itself".to_owned()),
-            Ask::Take(_) | Ask::PutBack(_) | Ask::Use { .. } if w.runner.slot().is_some() => Event::Failed(IN_A_SLOT.to_owned()),
-            Ask::Take(r) => self.take(w, &mut work, *r),
-            Ask::PutBack(r) => self.put_back(commands, w, &mut work, *r),
-            Ask::Use { role, name } => self.run_use(w, &mut work, *role, name),
-            Ask::Undo { use_id, .. } => Event::Failed(format!("no host runs {} as an undo", use_id.as_str())),
-            Ask::Wait => Event::Running,
-            Ask::Abort => self.abort(commands, w, &mut work),
-        };
-        w.work = work;
-        event
+    /// Carries out `job`, one tick on.
+    fn step(&mut self, commands: &mut Commands, w: &mut WalkerActivity, job: &Job, work: &mut Work) -> Step {
+        let seated = !self.body.out_of_slots() || w.in_slot();
+        match job {
+            Job::Enter { slot: None, .. } | Job::Leave { slot: None, .. } => one(JobEvent::Done),
+            Job::Enter { slot: Some(b), .. } => match w.role_of(b).and_then(|r| w.slot_of(r)) {
+                Some(slot) => self.enter(w, work, slot),
+                None => failed("no slot fills the role"),
+            },
+            Job::Leave { .. } => self.leave(w),
+            Job::Take { own: true, .. } | Job::Return { own: true, .. } => failed("a thing the actor carries is not hosted yet"),
+            Job::Take { .. } | Job::Return { .. } | Job::Play { .. } if seated => failed(IN_A_SLOT),
+            Job::Take { thing, .. } => match w.role_of(thing).and_then(|r| w.prop(r)) {
+                Some(prop) => self.take(w, work, prop),
+                None => failed("no prop fills the role"),
+            },
+            Job::Return { thing, .. } => match w.role_of(thing).and_then(|r| w.prop(r)) {
+                Some(prop) => self.put_back(commands, w, work, prop),
+                None => failed("no prop fills the role"),
+            },
+            Job::Play { use_id, thing, .. } => self.play(w, work, use_id, thing),
+            Job::Drop { .. } => self.empty_hands(commands, work, false),
+            Job::Abort { .. } => {
+                if let Some(s) = w.slot.as_mut() {
+                    s.stop = Some(SlotStop::Preempted);
+                }
+                self.empty_hands(commands, work, true)
+            }
+        }
     }
 
-    fn enter(&mut self, w: &mut WalkerActivity, work: &mut Work, role: usize) -> Event {
-        let Some(slot) = w.slot_of(role) else { return Event::Failed("no slot fills the role".to_owned()) };
+    fn enter(&mut self, w: &mut WalkerActivity, work: &mut Work, slot: SlotRef) -> Step {
         if !work.asked {
             // The way out of an earlier one first.
-            if self.body.out_of_slots() {
+            if self.body.slot_use.is_none() {
                 w.slot = Some(ActivitySlot { slot, stop: None });
                 work.asked = true;
             }
-            return Event::Running;
+            return Step::On;
         }
-        let Some(u) = self.body.slot_use else { return Event::Running };
+        let Some(u) = self.body.slot_use else { return Step::On };
         if u.phase() == SlotPhase::Using(slot) {
-            return Event::Done { undo: None };
+            return one(JobEvent::Done);
         }
         if let Some(why) = u.failed() {
-            return Event::Failed(format!("the slot use gave up ({why:?})"));
+            return failed(format!("the slot use gave up ({why:?})"));
         }
         let off = self.world.index.as_deref().and_then(|i| i.0.get(slot)).map(|s| (s.world.translation - self.body.feet()).with_y(0.0).length());
-        off.map_or(Event::Running, |off| progress(work, off, self.rules.exec.progress_min_m))
+        match off {
+            Some(off) => progress(work, off, self.rules.exec.progress_min_m),
+            None => failed("the slot is gone"),
+        }
     }
 
-    fn leave(&mut self, w: &mut WalkerActivity) -> Event {
+    fn leave(&mut self, w: &mut WalkerActivity) -> Step {
         if let Some(s) = w.slot.as_mut() {
             s.stop.get_or_insert(SlotStop::Ended);
         }
-        if self.body.out_of_slots() && self.body.active.is_none() { Event::Done { undo: None } } else { Event::Running }
+        if self.body.out_of_slots() && self.body.active.is_none() { one(JobEvent::Done) } else { Step::On }
     }
 
-    fn take(&mut self, w: &mut WalkerActivity, work: &mut Work, role: usize) -> Event {
-        let Some(prop) = w.prop(role) else { return Event::Failed("no prop fills the role".to_owned()) };
+    fn take(&mut self, w: &mut WalkerActivity, work: &mut Work, prop: Entity) -> Step {
         if !self.body.walker {
-            return Event::Failed("this body has no routine, so nothing holds a prop for it".to_owned());
+            return failed("this body has no routine, so nothing holds a prop for it");
+        }
+        let pose = self.world.prop_pose(prop);
+        if matches!(self.world.prop_state(self.body.entity, pose.map(|(b, _)| b)), PropState::Gone | PropState::HeldByOther) {
+            return failed("the prop is gone");
         }
         if work.asked {
             return if self.body.holds {
-                if self.world.carrying(self.body.held, self.body.active) { Event::Done { undo: None } } else { Event::Running }
+                if self.world.carrying(self.body.held, self.body.active) { one(JobEvent::Done) } else { Step::On }
             } else if w.answered(self.rules.frames) && self.body.refused.is_some_and(|r| r.prop == prop) {
-                Event::Failed("the pick-up was refused".to_owned())
+                failed("the pick-up was refused")
             } else {
-                Event::Running
+                Step::On
             };
         }
-        // A prop that is gone is `lost`'s.
-        let (true, Some((body, at))) = (self.body.out_of_slots(), self.world.prop_pose(prop)) else { return Event::Running };
+        let Some((body, at)) = pose else { return Step::On };
         let target = at.pos.to_f64().as_vec3();
         let known = work.stand.filter(|s| s.target.distance(target) <= self.rules.params.use_stand_within_m);
         let stand = if let Some(s) = known {
@@ -505,19 +678,19 @@ impl Host<'_, '_, '_, '_> {
         self.asks.hold.write(HoldProp { holder: self.body.entity, prop });
         w.sent = Some(self.rules.frames);
         work.asked = true;
-        Event::Progressed
+        one(JobEvent::Progressed)
     }
 
-    fn put_back(&mut self, commands: &mut Commands, w: &mut WalkerActivity, work: &mut Work, role: usize) -> Event {
+    fn put_back(&mut self, commands: &mut Commands, w: &mut WalkerActivity, work: &mut Work, prop: Entity) -> Step {
         if work.asked {
             let over = w.answered(self.rules.frames) && !self.body.holds && self.body.active.is_none();
-            return if over { Event::Done { undo: None } } else { Event::Running };
+            return if over { one(JobEvent::Done) } else { Step::On };
         }
-        let (Some(prop), Some(held), true) = (w.prop(role), self.body.held, self.body.out_of_slots()) else { return Event::Running };
-        let Some((body, _)) = self.world.prop_pose(prop) else { return Event::Running };
+        let Some(held) = self.body.held else { return one(JobEvent::Done) };
+        let Some((body, _)) = self.world.prop_pose(prop) else { return Step::On };
         let home = self.world.home(prop).filter(|h| !work.not_home && self.world.can_lie(body, h));
         let Some(place) = home.or(self.body.taken.map(|t| t.0)) else {
-            return Event::Failed("where it was taken from is not known".to_owned());
+            return failed("where it was taken from is not known");
         };
         let target = place.pos.to_f64().as_vec3();
         let stand = if let Some(s) = work.stand.filter(|s| s.target == target) {
@@ -536,7 +709,10 @@ impl Host<'_, '_, '_, '_> {
             *work.stand.insert(Stand { target, feet, yaw: at.map(|s| s.1), near })
         };
         match self.go(work, &stand) {
-            Some(Event::Failed(why)) if home.is_some() => return self.not_home(work, prop, &why),
+            Some(Step::Events(e)) if home.is_some() && matches!(e.as_slice(), [JobEvent::Failed(_)]) => {
+                let JobEvent::Failed(why) = &e[0] else { unreachable!() };
+                return self.not_home(work, prop, &why.clone());
+            }
             Some(e) => return e,
             None => {}
         }
@@ -554,96 +730,93 @@ impl Host<'_, '_, '_, '_> {
         }
         w.sent = Some(self.rules.frames);
         work.asked = true;
-        Event::Progressed
+        one(JobEvent::Progressed)
     }
 
-    /// `prop` cannot be put on its home: back where it was taken, else the step fails (it is let go of where the body stands).
-    fn not_home(&mut self, work: &mut Work, prop: Entity, why: &str) -> Event {
+    /// `prop` cannot be put on its home: back where it was taken, else the job fails (it is let go of where the body stands).
+    fn not_home(&mut self, work: &mut Work, prop: Entity, why: &str) -> Step {
         if self.body.taken.is_none() {
-            return Event::Failed(format!("{why}, and where it was taken from is not known"));
+            return failed(format!("{why}, and where it was taken from is not known"));
         }
         info!("activity: {} cannot bring {prop} home ({why}): back where it was taken", self.body.entity);
         self.stand_still(work);
         *work = Work { not_home: true, ..Work::default() };
-        Event::Running
+        Step::On
     }
 
-    fn run_use(&mut self, w: &mut WalkerActivity, work: &mut Work, role: usize, name: &str) -> Event {
-        let Some(held) = self.body.held.filter(|_| w.runner.held() == Some(role)) else { return Event::Failed("it is not in the hand".to_owned()) };
-        let Some(use_id) = self.playable(held, name) else {
-            return Event::Failed(format!("this body has no clip for {name:?} of {:?}", held.class.as_ref().map(RecordId::as_str)));
+    /// A move on the thing in the hand: its use, its marks on the record's timing (module docs, "Jobs").
+    fn play(&mut self, w: &mut WalkerActivity, work: &mut Work, use_id: &RecordId, thing: &Bound) -> Step {
+        let prop = w.role_of(thing).and_then(|r| w.prop(r));
+        let in_hand = prop.and_then(|p| self.world.prop_pose(p)).is_some_and(|(b, _)| self.world.prop_state(self.body.entity, Some(b)) == PropState::Held);
+        let Some(held) = self.body.held.filter(|_| in_hand) else { return failed("it is not in the hand (a move on a thing where it lies is not hosted yet)") };
+        let name = use_id.as_str().strip_prefix(thing.class.as_str()).map_or("", |n| n.trim_start_matches('.'));
+        let Some(clip_use) = self.playable(held, name) else {
+            return failed(format!("this body has no clip for {:?} (no stand-in yet)", use_id.as_str()));
         };
         if !work.asked {
-            self.asks.use_held.write(UseHeld { holder: self.body.entity, use_id });
+            self.asks.use_held.write(UseHeld { holder: self.body.entity, use_id: clip_use });
             w.sent = Some(self.rules.frames);
             work.asked = true;
-            return Event::Running;
+            return Step::On;
         }
-        work.started |= self.body.active.is_some_and(|a| a.use_id == use_id);
-        if work.started && self.world.carrying(Some(held), self.body.active) {
-            let undo = self.world.uses.as_deref().and_then(|u| u.get(&use_id)).and_then(|u| u.on_leave.clone());
-            return Event::Done { undo };
+        let marks = w.lib.moves.get(use_id).map(|m| m.marks.clone()).unwrap_or_default();
+        work.started |= self.body.active.is_some_and(|a| a.use_id == clip_use);
+        let mut events = Vec::new();
+        if work.started {
+            work.t += self.rules.dt;
+            let over = self.world.carrying(Some(held), self.body.active);
+            while let Some(m) = marks.get(work.marks).filter(|m| over || m.at_s <= work.t) {
+                events.push(JobEvent::Mark(m.name.clone()));
+                work.marks += 1;
+            }
+            if over {
+                events.push(JobEvent::Done);
+            }
         }
-        Event::Running
+        if events.is_empty() { Step::On } else { Step::Events(events) }
     }
 
-    /// Everything dropped now: done once nothing is held, runs or is claimed (module docs, "Ends").
-    fn abort(&mut self, commands: &mut Commands, w: &mut WalkerActivity, work: &mut Work) -> Event {
-        if let Some(s) = w.slot.as_mut() {
-            s.stop = Some(SlotStop::Preempted);
-        }
+    /// The hands emptied (the running use's `on_interrupt`, then what is still held); `abort`: and no slot left.
+    fn empty_hands(&mut self, commands: &mut Commands, work: &mut Work, abort: bool) -> Step {
         let e = self.body.entity;
         if !work.asked {
             commands.entity(e).insert(EmptyHands::default());
             work.asked = true;
-            return Event::Running;
+            return Step::On;
         }
         if self.body.emptying || self.body.holds {
-            return Event::Running;
+            return Step::On;
         }
         commands.entity(e).remove::<TakenFrom>();
-        let over = !self.body.pending_hold && self.body.out_of_slots() && self.body.active.is_none();
-        if over { Event::Done { undo: None } } else { Event::Running }
+        let over = !self.body.pending_hold && (!abort || self.body.out_of_slots()) && self.body.active.is_none();
+        if over { one(JobEvent::Done) } else { Step::On }
     }
 
     fn playable(&self, held: &HeldProp, name: &str) -> Option<RecordId> {
         let animator = self.world.animators.get(self.body.mover.animator?).ok()?;
         playable(self.world.uses.as_deref()?.table(), held.class.as_ref()?, name, animator)
     }
-
-    /// A role whose object is gone while it is needed: the prop in the hand or being taken, the slot the body is in or
-    /// goes to. One that goes while nothing needs it is found missing when a step does.
-    fn lost(&self, w: &WalkerActivity) -> Option<usize> {
-        let ask = w.runner.doing()?;
-        let state = |role: usize| w.prop(role).map(|p| self.world.prop_state(self.body.entity, self.world.prop_pose(p).map(|(b, _)| b)));
-        let in_hand = || w.runner.held().filter(|r| state(*r) != Some(PropState::Held));
-        let in_slot = || w.runner.slot().filter(|r| w.slot_of(*r).is_none_or(|s| self.body.slot_use.map(WalkerSlotUse::phase) != Some(SlotPhase::Using(s))));
-        match ask {
-            Ask::Abort => None,
-            Ask::Take(r) => matches!(state(*r), Some(PropState::Gone | PropState::HeldByOther)).then_some(*r),
-            Ask::PutBack(_) if w.work.asked => None,
-            Ask::Enter(r) => {
-                let indexed = w.slot_of(*r).is_some_and(|s| self.world.index.as_deref().is_some_and(|i| i.0.get(s).is_some()));
-                if indexed { in_hand() } else { Some(*r) }
-            }
-            Ask::Leave(_) => in_hand(),
-            _ => in_hand().or_else(in_slot),
-        }
-    }
 }
 
 /// Whether `off` m from the goal is nearer than it got by `least`.
-fn progress(work: &mut Work, off: f32, least: f32) -> Event {
+fn progress(work: &mut Work, off: f32, least: f32) -> Step {
     if work.nearest.is_none_or(|n| off + least <= n) {
         work.nearest = Some(off);
-        Event::Progressed
+        one(JobEvent::Progressed)
     } else {
-        Event::Running
+        Step::On
     }
 }
 
 /// What a running activity has of the body: the pose and the hands, for its length.
 const RUNNING: BodyAsk = displace(Channels::POSE.and(Channels::HANDS), Channels::HANDS);
+
+/// The base the brain wants for a slot: the base record of its pose family, else of the family's kind.
+fn base_of(lib: &LifeTable, shell: &Shell<'_>, slot: SlotRef, bound: Bound) -> Option<WantBase> {
+    let family = shell.def_slot(slot)?.clips.0.clone();
+    let id = [family.as_str(), clip_kind(&family)].into_iter().map(RecordId::new).find(|id| lib.bases.contains_key(id))?;
+    Some(WantBase { base: id, slot: Some(bound) })
+}
 
 type ActivityBody<'a> = (
     (Entity, &'a AiActor, &'a ActorSpace, &'a Mover, &'a mut DirectiveDrive, Option<&'a mut AiPackageExtras>),
@@ -652,8 +825,8 @@ type ActivityBody<'a> = (
     (&'a mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActivitySearch>),
 );
 
-/// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, steps and ends the activities
-/// (module docs).
+/// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, runs and ends the
+/// activities (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 pub(crate) fn drive_activities(
     time: Res<Time>,
@@ -661,6 +834,7 @@ pub(crate) fn drive_activities(
     (mut store, runs): (ResMut<AiDirectives>, Option<ResMut<AiRuns>>),
     (exec, errand, interact): (Option<Res<AiExecSettings>>, Option<Res<AiErrandSettings>>, Res<InteractionSettings>),
     (defs, slot_frames): (Res<InteractionDefs>, Res<InteractionFrames>),
+    (mut life, overlay): (ResMut<LifeProps>, Option<Res<WorldOverlay>>),
     mut world: ErrandWorld,
     mut queries: Option<ResMut<NavQueries>>,
     mut commands: Commands,
@@ -673,7 +847,8 @@ pub(crate) fn drive_activities(
     let exec = exec.map_or_else(ExecConfig::default, |e| e.config);
     let reach_m = errand.map_or_else(|| AiErrandSettings::default().reach_m, |s| s.reach_m);
     let params = interact.0;
-    let Some(activities) = world.uses.as_deref().map(|u| u.activities().clone()) else { return };
+    let overlay = overlay.as_deref();
+    let Some(lib) = world.uses.as_deref().map(|u| u.life().clone()) else { return };
     let mut reserved: Vec<Filled> = errands.iter().map(|e| Filled::Prop(e.prop())).collect();
     reserved.extend(actors.iter().filter_map(|(_, (w, ..), ..)| w).flat_map(|w| w.filled.iter().copied()));
     let policy = Renewing::default();
@@ -708,7 +883,7 @@ pub(crate) fn drive_activities(
         let Some(mut w) = w else {
             parts.set(Part::Activity, None);
             let serving = stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
-                DirectiveKind::Custom(id) => Some((d.id, d.spec.source, activities.get(id)?.clone())),
+                DirectiveKind::Custom(id) => Some((d.id, d.spec.source, lib.activities.get(id)?.clone())),
                 _ => None,
             });
             let serving = serving.filter(|_| !logical && !dormant && !body.reacts);
@@ -726,6 +901,7 @@ pub(crate) fn drive_activities(
             } else {
                 Some("it is still in the slot it was in before")
             };
+            let priority = priority_of(source, &interact);
             let found = if let Some(why) = busy {
                 if search.busy < params.activity_step_timeout_s {
                     // What it did before is on its way out.
@@ -748,12 +924,46 @@ pub(crate) fn drive_activities(
                     }
                     search.since = 0.0;
                 }
-                let priority = priority_of(source, &interact);
                 find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), params.activity_find_m, &reserved)
             };
             let name = activity.id.as_str().to_owned();
             match found {
                 Ok(filled) => {
+                    let (Some(claims), Some(index)) = (world.claims.as_deref(), world.index.as_deref()) else { continue };
+                    let shell = Shell { claims, index, defs: &defs, frames: &slot_frames, meshes: None };
+                    let mut things = Vec::with_capacity(filled.len());
+                    let mut base = None;
+                    for (role, f) in activity.roles.iter().zip(&filled) {
+                        let (thing, class) = match *f {
+                            Filled::Slot(s) => (slot_thing(s), RecordId::new(&shell.def_slot(s).map(|d| d.clips.0.clone()).unwrap_or_default())),
+                            Filled::Prop(e) => {
+                                let id = world.pivots.get(e).map(|(_, p)| p.id).ok();
+                                let thing = id.map_or(Thing(e.to_bits()), thing_of);
+                                if let Some(id) = id {
+                                    life.load(overlay, thing, id);
+                                }
+                                (thing, world.class(e).unwrap_or_else(|| role.classes[0].clone()))
+                            }
+                        };
+                        let bound = Bound { thing, class };
+                        if let Filled::Slot(s) = *f
+                            && base.is_none()
+                            && !activity.bases.is_empty()
+                        {
+                            base = base_of(&lib, &shell, s, bound.clone());
+                            // The base's slot is claimed the moment it is chosen; the slot use adopts the claim.
+                            if base.is_some()
+                                && let Some(terms) = shell.terms(s)
+                            {
+                                let op = Op::Claim { slot: s, terms, tags: npc_tags().collect() };
+                                asks.claim.write(ClaimRequest(Request { user: key, priority, op }));
+                            }
+                        }
+                        things.push(bound);
+                    }
+                    if base.is_none() && !activity.bases.is_empty() {
+                        info!("activity: {entity} {name}: no base record for its slot's pose family (the rider will fail)");
+                    }
                     info!("activity: {entity} {name} starts with {filled:?}");
                     if let Some(w) = walker.as_deref_mut() {
                         w.release_held_intent();
@@ -763,13 +973,20 @@ pub(crate) fn drive_activities(
                     commands.entity(entity).remove::<ActivitySearch>().insert(WalkerActivity {
                         directive: id,
                         source,
-                        runner: Runner::new(activity),
+                        activity,
+                        lib: lib.clone(),
+                        runner: Runner::new(entity.to_bits() ^ frames.0, params.activity_step_timeout_s),
                         filled,
+                        things,
+                        base,
                         slot: None,
-                        work: Work::default(),
+                        jobs: Vec::new(),
+                        events: Vec::new(),
+                        end: None,
+                        aborted: false,
                         sent: None,
                         stopped_at: None,
-                        rng: entity.to_bits() ^ frames.0,
+                        ready: false,
                     });
                 }
                 Err(why) if busy.is_none() && search.looked.unwrap_or(0.0) < params.activity_find_wait_s => {
@@ -800,80 +1017,138 @@ pub(crate) fn drive_activities(
         if let Some(walker) = walker.as_deref_mut() {
             walker.release_held_intent();
         }
-        let host_reacts = body.reacts;
-        let stop = match stack {
-            _ if logical || host_reacts => Some(Stop::Preempt),
-            Some(s) if s.serving().is_some_and(|d| d.id == w.directive) => None,
-            Some(s) if s.get(w.directive).is_some() => Some(Stop::Preempt),
-            _ => Some(Stop::End),
-        };
-        let activity = w.runner.activity().clone();
-        let name = activity.id.as_str();
-        if stop.is_some() && w.stopped_at.is_none() {
-            let at = w.runner.doing().map_or_else(|| "its start".to_owned(), |a| label(&activity, a));
-            let why = match stop {
-                Some(Stop::Preempt) if logical => "pre-empted (out of range)",
-                Some(Stop::Preempt) if host_reacts => "pre-empted (a reaction)",
-                Some(Stop::Preempt) => "pre-empted (a directive above it)",
-                _ => "its directive is over",
+        let preempt = logical
+            || body.reacts
+            || stack.is_some_and(|s| s.serving().is_none_or(|d| d.id != w.directive) && s.get(w.directive).is_some());
+        let ended = !preempt && stack.is_none_or(|s| s.get(w.directive).is_none());
+        let name = w.activity.id.as_str().to_owned();
+        let mut cut = None;
+        if (preempt || ended) && w.stopped_at.is_none() {
+            let why = match () {
+                () if logical => "pre-empted (out of range)",
+                () if body.reacts => "pre-empted (a reaction)",
+                () if preempt => "pre-empted (a directive above it)",
+                () => "its directive is over",
             };
-            info!("activity: {entity} {name}: {why}, during {at}");
-            w.stopped_at = Some(at);
+            info!("activity: {entity} {name}: {why}, during {}", w.doing());
+            w.stopped_at = Some(w.doing());
         }
-        let rules = Rules { params: &params, exec: &exec, reach_m, frames: frames.0 };
+        if preempt && !w.aborted {
+            w.aborted = true;
+            w.end = Some(Outcome::Preempted);
+            cut = Some((Strength::Abort, Channels::POSE.and(Channels::HANDS)));
+        } else if ended && w.end.is_none() {
+            w.end = Some(Outcome::Ended);
+        }
+        let rules = Rules { params: &params, exec: &exec, reach_m, frames: frames.0, dt: time.delta_secs() };
         let mut host = Host { world: &mut world, asks: &mut asks, nav: nav.as_deref_mut(), queries: queries.as_deref_mut(), body, rules };
         if host.body.out_of_slots() {
             w.slot.take_if(|s| s.stop.is_some());
         }
-        let lost = host.lost(w);
-        let doing = w.runner.doing().cloned();
-        let event = match &doing {
-            // Nothing new is begun on the tick that pre-empts it.
-            Some(ask) if *ask == Ask::Abort || stop != Some(Stop::Preempt) => host.step(&mut commands, w, ask),
-            _ => Event::Running,
-        };
-        if let (Some(ask), Event::Failed(why)) = (&doing, &event) {
-            info!("activity: {entity} {name}: {} failed: {why}", label(&activity, ask));
+        // The jobs, one tick on (nothing new is done on the tick that pre-empts it).
+        let mut jobs = std::mem::take(&mut w.jobs);
+        if cut.is_none() {
+            jobs.retain_mut(|r| match host.step(&mut commands, w, &r.job, &mut r.work) {
+                Step::On => true,
+                Step::Events(list) => {
+                    let end = list.iter().any(|e| matches!(e, JobEvent::Done | JobEvent::Failed(_)));
+                    for e in &list {
+                        if let JobEvent::Failed(why) = e {
+                            info!("activity: {entity} {name}: {} failed: {why}", r.label);
+                        }
+                    }
+                    w.events.extend(list.into_iter().map(|e| (r.id, e)));
+                    if end {
+                        host.stand_still(&mut r.work);
+                    }
+                    !end
+                }
+            });
         }
-        let approaching = match &doing {
-            Some(Ask::Enter(_)) => slot_use.is_none_or(|u| !u.has_body()),
-            Some(Ask::Take(_)) => !w.work.asked,
-            _ => false,
-        };
-        let rng = &mut w.rng;
-        let ask = w.runner.step(&Seen { event, stop, lost, approaching }, time.delta_secs(), params.activity_step_timeout_s, &mut || chance(rng));
-        // A slot it gave up on, lost or no longer goes to is left without the runner asking.
-        if w.runner.slot().is_none()
-            && !matches!(w.runner.doing(), Some(Ask::Enter(_) | Ask::Leave(_) | Ask::Abort))
+        w.jobs = jobs;
+        let wanted = w.wanted();
+        let job_events = std::mem::take(&mut w.events);
+        // The body's own time (timeouts and rests are seconds of play, not of the game clock).
+        let now_ms = u64::try_from(time.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let seen = Seen { now_ms, events: &job_events, cut };
+        let out = w.runner.tick(&w.lib, &wanted, &seen, &mut life.props, &mut |_| FactValue::Missing);
+        for id in &out.stops {
+            if let Some(i) = w.jobs.iter().position(|r| r.id == *id) {
+                let mut r = w.jobs.remove(i);
+                host.stand_still(&mut r.work);
+            }
+        }
+        for f in &out.fired {
+            life.save(overlay, f.thing.thing);
+            if let sf_interaction_bevy::sf_interaction::life::Effect::Host { name: effect, .. } = &f.effect {
+                info!("activity: {entity} {name}: host effect {effect:?} is not hosted yet");
+            }
+        }
+        for (id, job) in out.jobs {
+            if matches!(job, Job::Abort { .. }) {
+                // One job ends everything.
+                for mut r in w.jobs.drain(..) {
+                    host.stand_still(&mut r.work);
+                }
+            }
+            if matches!(job, Job::Take { .. }) {
+                commands.entity(entity).remove::<(HoldRefused, ReachRefused, PendingHeldUse)>();
+            }
+            let label = w.label(&job);
+            info!("activity: {entity} {name}: {label}");
+            w.jobs.push(Running { id, job, label, work: Work::default() });
+        }
+        w.ready = w.end.is_none() && (w.base.is_none() || out.base == Some(Report::Running));
+        if w.end.is_none() {
+            let rider = out.riders.iter().find(|(a, _)| *a == w.activity.id).map(|(_, r)| r);
+            w.end = match (&out.base, rider) {
+                (_, Some(Report::Done)) => Some(Outcome::Done),
+                (_, Some(Report::Failed(why))) => Some(Outcome::Failed(format!("{why:?}"))),
+                (Some(Report::Failed(why)), _) => Some(Outcome::Failed(format!("the base: {why:?}"))),
+                _ => None,
+            };
+        }
+        // A slot it no longer goes to or is in is left without the runner asking.
+        let base_busy = w.jobs.iter().any(|r| matches!(r.job, Job::Enter { .. } | Job::Leave { .. } | Job::Abort { .. }));
+        if matches!(out.base, None | Some(Report::Failed(_) | Report::Unwound)) && !base_busy
             && let Some(s) = w.slot.as_mut()
         {
             s.stop.get_or_insert(SlotStop::Ended);
         }
-        if w.runner.doing() != doing.as_ref() || ask.is_some() {
-            let mut work = std::mem::take(&mut w.work);
-            host.stand_still(&mut work);
+        let idle = w.jobs.is_empty() && out.base.is_none() && out.riders.is_empty();
+        if w.end.is_some() && idle && host.body.slot_use.is_none() && host.body.claims_slot {
+            // The claim taken at the choice, never used by a slot use.
+            host.asks.claim.write(ClaimRequest(Request { user: key, priority: priority_of(w.source, &interact), op: Op::Release }));
         }
-        if let Some(ask) = &ask {
-            if matches!(ask, Ask::Take(_)) {
-                commands.entity(entity).remove::<(HoldRefused, ReachRefused, PendingHeldUse)>();
-            }
-            info!("activity: {entity} {name}: {}", label(&activity, ask));
-        }
-        let Some(outcome) = w.runner.outcome().filter(|_| host.body.out_of_slots()) else { continue };
+        let clean = host.body.out_of_slots()
+            && host.body.active.is_none()
+            && !host.body.holds
+            && !host.body.emptying
+            && !parts.below(Part::Activity, Channels::HANDS);
+        let Some(outcome) = w.end.clone().filter(|_| idle && clean) else { continue };
         let at = w.stopped_at.as_ref().map_or_else(String::new, |s| format!(" at {s}"));
-        info!("activity: {entity} {name} is over: {}{at}", outcome_text(&activity, outcome));
-        over.write(ActivityOver { actor: entity, directive: w.directive, activity: activity.id.clone(), result: Ok(outcome.clone()) });
+        info!("activity: {entity} {name} is over: {outcome:?}{at}");
+        over.write(ActivityOver { actor: entity, directive: w.directive, activity: w.activity.id.clone(), result: Ok(outcome.clone()) });
         if let Some(walker) = walker.as_deref_mut() {
             walker.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
         }
         parts.set(Part::Activity, None);
         commands.entity(entity).remove::<WalkerActivity>();
-        if *outcome != Outcome::Preempted
-            && let Some(stack) = store.get_mut(actor.0)
+        if let Some(stack) = store.get_mut(actor.0)
             && stack.get(w.directive).is_some()
         {
-            ran.push((actor.0, Served::of(stack)));
-            stack.finish(w.directive, now, &policy, &mut events);
+            match outcome {
+                Outcome::Preempted => continue,
+                Outcome::Failed(_) => {
+                    ran.push((actor.0, Served::of(stack)));
+                    let id = w.directive;
+                    stack.cancel_where(now, &policy, &mut events, |d| d.id == id);
+                }
+                Outcome::Done | Outcome::Ended => {
+                    ran.push((actor.0, Served::of(stack)));
+                    stack.finish(w.directive, now, &policy, &mut events);
+                }
+            }
             follow_renewals(&policy, Some(&mut drive), extras.as_mut(), stack);
         }
     }

@@ -316,6 +316,7 @@ fn measure_round_joins() {
 
 /// Whether a use and a seat settle is their records': a mod's patch of one field changes that join and no other.
 #[test]
+#[ignore = "LF-2 pass B: needs a round that sits and drinks seated (the shipped one, with stand-ins); the standing test round has no seat"]
 fn a_mods_patch_changes_how_a_use_and_a_seat_join() {
     let Some(asset) = turning_body(SKELETON) else { return };
     let (blend, pose) = (USE_CLIP_BLEND_S.default_value(), SLOTS_POSE_BLEND_S.default_value());

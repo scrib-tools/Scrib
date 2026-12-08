@@ -92,6 +92,10 @@
     grips: { "main": (at: "body", palm: (t: (0.0, 0.0, -0.045), r: (0.0, 0.0, 90.0)), pose: "wrap_cyl", curl: 1.0, pivot: "body", twist: 180.0) },
     keep: [(axis: "up", toward: "world_up", within: 15.0, during: "carry"), (keypoint: "opening", toward: "bone:mouth", within: 20.0, during: "tilt")],
     clips: "use.drink.cup",
+    // As a move: in the hand first; a sip at the swallow (the stand-in's timing; a clip's own marks win).
+    channels: [hand_r, mouth], held: true, length_s: 3.0,
+    marks: { "swallow": (at_s: 1.6, safe: true) },
+    effects: [add(at: "swallow", quantity: "sips", by: -1.0)],
   )),
   // OU5: a walker's sequence on one held cup (`npc_hold::UseHeld`): the pick-up rests the cup on the table until its
   // clip's `attach`, then ends at the clip's end (the carry takes over); the put-down's `release` lets go at rest
@@ -123,6 +127,10 @@
     grips: { "main": (at: "body", palm: (t: (0.087, 0.0, -0.055), r: (0.0, -60.0, 90.0)), pose: "wrap_cyl", curl: 1.0) },
     keep: [(axis: "up", toward: "world_up", within: 15.0, during: "carry"), (keypoint: "opening", toward: "bone:mouth", within: 20.0, during: "tilt")],
     clips: "use.drink.cup",
+    // As a move: in the hand first; a sip at the swallow (the stand-in's timing; a clip's own marks win).
+    channels: [hand_r, mouth], held: true, length_s: 3.0,
+    marks: { "swallow": (at_s: 1.6, safe: true) },
+    effects: [add(at: "swallow", quantity: "sips", by: -1.0)],
   )),
   define(kind: "sf.interact.use", id: "tankard.pick_up", value: (
     grips: { "main": (at: "body", palm: (t: (0.087, 0.0, -0.055), r: (0.0, -60.0, 90.0)), pose: "wrap_cyl", curl: 0.9) },

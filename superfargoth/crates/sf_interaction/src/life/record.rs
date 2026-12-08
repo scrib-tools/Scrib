@@ -3,7 +3,7 @@
 //! - a **base** is an `sf.interact.clip_family` record with a `base` (the pose family is where the body is);
 //! - a **move** is an `sf.interact.use` record: its move fields are optional, and a use without them is a move whose
 //!   loop is its `clips`, taking the hands it grips with (and the pose for a full-body layer);
-//! - an **activity** in the moves form is an `sf.interact.activity` record without `steps`.
+//! - an **activity** is an `sf.interact.activity` record.
 //!
 //! Every `when` and `goal` is a [`Condition`] over facts in the dialogue's form. The core answers
 //! `prop.<role>.<quantity>` (a move's parts say `prop.target.<quantity>` for the thing it acts on) from [`super::Props`];
@@ -18,6 +18,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::rules::{Condition, FactKey, FactResolver, FactTable, FactValue};
 
 use crate::activity::{ACTIVITY_KIND, ActivityData, RoleData};
+use crate::def::TagId;
 use crate::data::{CLIP_FAMILY_KIND, ClipFamilyData, DataIssue, Problem, clip_kind, last_source};
 use crate::mannerism::ChannelData;
 use crate::object_use::{Hands, ObjectUseTable, USE_KIND, UseData, UseLayer};
@@ -259,11 +260,23 @@ pub enum RoleKind {
     Own,
 }
 
+/// Where the host looks for a role's thing (the record's search hints).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Find {
+    /// A slot with all these tags, around the actor.
+    Slot { all: Vec<TagId> },
+    /// A thing at rest within `within_m` of the thing of role `role` (from home to home).
+    Near { role: usize, within_m: f32 },
+    /// In the actor's belongings.
+    Own,
+}
+
 /// A role, compiled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Role {
     pub name: String,
     pub kind: RoleKind,
+    pub find: Find,
     /// The classes a prop or own role takes (none for a slot).
     pub classes: Vec<RecordId>,
     /// Quantities a thing bound to the role starts with, when it has none yet.
@@ -287,7 +300,7 @@ pub struct Entry {
     pub when: Condition,
 }
 
-/// An activity in the moves form, compiled.
+/// An activity, compiled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Activity {
     pub id: RecordId,
@@ -392,9 +405,6 @@ impl LifeTable {
             }
         }
         for (id, data) in db.iter::<ActivityData>() {
-            if !data.moves_form() {
-                continue;
-            }
             let mut p = Problems { kind: ACTIVITY_KIND, list: Vec::new() };
             let a = table.activity(&mut p, id, data);
             if p.flush::<ActivityData>(db, id, &mut issues) {
@@ -520,22 +530,26 @@ impl LifeTable {
     }
 
     fn activity(&mut self, p: &mut Problems, id: &RecordId, d: &ActivityData) -> Activity {
-        if !d.steps.is_empty() {
-            p.bad("steps", "steps are the old form: the moves form has moves".into());
-        }
         let mut roles: Vec<Role> = d
             .roles
             .iter()
             .map(|(name, r)| {
-                let (kind, classes) = match r {
-                    RoleData::Slot { .. } => (RoleKind::Slot, Vec::new()),
-                    RoleData::Prop { any, .. } => (RoleKind::Prop, any.iter().map(|c| RecordId::new(c)).collect()),
-                    RoleData::Own { any } => (RoleKind::Own, any.iter().map(|c| RecordId::new(c)).collect()),
+                let near = |n: &str| d.roles.keys().position(|k| k == n);
+                let (kind, classes, find) = match r {
+                    RoleData::Slot { all } => (RoleKind::Slot, Vec::new(), Find::Slot { all: all.iter().map(|t| TagId::of(t)).collect() }),
+                    RoleData::Prop { any, near: n, within_m } => {
+                        if !(within_m.is_finite() && *within_m > 0.0) || near(n).is_none() {
+                            p.bad(&format!("roles.{name}"), format!("near {n:?} within {within_m} m: a role and a distance above 0"));
+                        }
+                        let find = Find::Near { role: near(n).unwrap_or(0), within_m: *within_m };
+                        (RoleKind::Prop, any.iter().map(|c| RecordId::new(c)).collect(), find)
+                    }
+                    RoleData::Own { any } => (RoleKind::Own, any.iter().map(|c| RecordId::new(c)).collect(), Find::Own),
                 };
                 if kind != RoleKind::Slot && classes.is_empty() {
                     p.bad(&format!("roles.{name}"), "a prop or own role needs a class".into());
                 }
-                Role { name: name.clone(), kind, classes, start: Vec::new() }
+                Role { name: name.clone(), kind, find, classes, start: Vec::new() }
             })
             .collect();
         for (role, quantities) in &d.start {

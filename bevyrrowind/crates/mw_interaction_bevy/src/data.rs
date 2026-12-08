@@ -178,7 +178,7 @@ pub fn rebuild(world: &mut World, db: &RecordDb) -> bool {
             t.uses.len(),
             t.poses.len(),
             t.frames.len(),
-            data.activities().0.len(),
+            data.life().activities.len(),
             data.mannerisms().rows().len(),
             data.issues().len()
         );

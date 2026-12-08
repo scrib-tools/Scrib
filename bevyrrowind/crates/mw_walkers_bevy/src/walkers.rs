@@ -519,6 +519,7 @@ pub fn add_slot_uses(app: &mut App) {
 fn add_activities(app: &mut App) {
     crate::performer::add(app);
     app.init_resource::<crate::activity::FramesDone>()
+        .init_resource::<crate::activity::LifeProps>()
         .add_message::<crate::npc_hold::HoldProp>()
         .add_message::<crate::npc_hold::UseHeld>()
         .add_message::<crate::npc_hold::LetGo>()

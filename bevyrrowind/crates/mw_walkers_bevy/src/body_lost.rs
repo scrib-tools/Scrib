@@ -15,12 +15,11 @@ use mw_graphs::names::params;
 use sf_ai_bevy::AiLogicalBody;
 use sf_anim_bevy::Animator;
 use sf_controller_bevy::{Held, Mover};
-use sf_interaction_bevy::sf_interaction::activity::Outcome;
 use sf_interaction_bevy::{ActiveUse, InterruptCause, InterruptUse};
 use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_physics_bevy::{CarryInput, Holder};
 
-use crate::activity::{ActivityOver, WalkerActivity};
+use crate::activity::{ActivityOver, Outcome, WalkerActivity};
 use crate::errand::WalkerErrand;
 use crate::held_host::{HeldDrawn, HeldHost};
 use crate::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
@@ -64,7 +63,7 @@ impl Lost<'_, '_> {
             nav.follower.speed = walker.map_or(nav.follower.speed, |w| w.driver.walk_speed);
         }
         if let Some(a) = activity {
-            let id = a.runner().activity().id.clone();
+            let id = a.activity().id.clone();
             info!("activity: {body} {} is over: pre-empted ({why})", id.as_str());
             self.over.write(ActivityOver { actor: body, directive: a.directive(), activity: id, result: Ok(Outcome::Preempted) });
             e.try_remove::<WalkerActivity>();

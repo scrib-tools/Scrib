@@ -114,7 +114,6 @@ pub use world_change::{
 };
 
 #[cfg(test)]
-mod tests_activity;
 #[cfg(test)]
 mod tests_bash;
 #[cfg(test)]

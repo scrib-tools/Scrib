@@ -1,23 +1,21 @@
 // Bevyrrowind's activities (builtin mod `mw`; superfargoth interaction-activities.md): what an NPC does with its
-// surroundings, as a chain of object uses. Roles are found around the actor when it starts (a slot by its tags, a resting
-// prop by its class near that slot); a step names what it wants, the game finds the way there and back. Dev builds mount
+// surroundings, in activity model 2 (`docs/roadmaps/life.md` section 3): the bases it rides on, roles, a goal read off the things,
+// weighted moves. Roles are found around the actor when it starts (a slot by its tags, a resting prop by its class near
+// that slot); a move names what it wants, the game finds the way there and back. Dev builds mount
 // this file from disk: a save applies to the next start. A mod adds its own or patches one
 // (`patch(kind: "sf.interact.activity", id: "tavern.drink_and_sit", set: { ... })`).
 [
-  // Standing at the table: take the tankard, drink, put it back; then sit a while.
+  // At the table: sit, take the tankard in front of the seat, drink until it is empty, put it back; then stand up. A
+  // base (the seat) with one rider; a seated take or drink with no clip for this body is not played (no stand-in yet).
   define(kind: "sf.interact.activity", id: "tavern.drink_and_sit", value: (
+    bases: ["seat"],
     roles: {
       "seat": slot(all: ["seat"]),
       // From the seat's frame on the floor: what stands on the table in front of it.
       "drink": prop(any: ["tankard", "cup"], near: "seat", within_m: 1.5),
     },
-    steps: [
-      take(role: "drink"),
-      wait(s: (0.6, 0.6)),
-      use(role: "drink", name: "drink"),
-      wait(s: (0.6, 0.6)),
-      put_back(role: "drink"),
-      in(role: "seat", steps: [wait(s: (8.0, 8.0))]),
-    ],
+    start: { "drink": { "sips": 3.0 } },
+    goal: ["prop.drink.sips <= 0"],
+    moves: [(use: "drink", role: "drink", weight: 2.0), (rest: (1.0, 3.0))],
   )),
 ]

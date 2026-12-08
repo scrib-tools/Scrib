@@ -1,16 +1,16 @@
 //! The object-use lab (`view level:object-use`, scene `level-object-use`; `docs/specs/test-levels.md` "Object-use
 //! lab", `OU5`, owner check IN-OU): one NPC at a table runs the base mod's activity [`ACTIVITY`]
-//! (`bevyrrowind/base/records/activities.ron`: the tankard, then the chair) and starts again. Everything it does is the
+//! (`bevyrrowind/base/records/activities.ron`: the chair, the tankard drunk from while seated) and starts again. Everything it does is the
 //! game's own code (`mw_walkers_bevy::activity`): the lab gives it the directive and says what it does.
 //!
 //! **The round** ([`drive`]): once the NPC is free (no activity, nothing held, no use, no slot) the lab puts the cup back
 //! where the level placed it if it is not there (BG-215: the put-down can drop it off the table; [`reset_cup`]), places it
 //! again as a new placement if it is gone from the world (BG-218: taken by the player; [`recover_cup`]), and pushes the
-//! activity's directive. One that did not finish shows why, and the next round starts [`RETRY_S`] later. The cup is a
+//! activity's directive, the cup refilled (its quantities forgotten). One that did not finish shows why, and the next round starts [`RETRY_S`] later. The cup is a
 //! pewter tankard, no breakable class (`interaction-destruction.md` "Impacts"), so no drop breaks it.
 //!
 //! Controls: the scene kit (`levels/object-use.kit.ron`, Ctrl+Backspace; quick keys Alt+5 and Alt+6, free in the
-//! game's bindings). The toast names every step the NPC starts (its runner's ask), and:
+//! game's bindings). The toast names every job the NPC starts (its runner's job), and:
 //! - **Restart** (`restart`, Alt+5): ends the activity the normal way (the cup put back, the chair pushed in), then the
 //!   round from the start.
 //! - **Reload** (`reload`, Alt+6): what the last object-use rebuild loaded; every rebuild (a dev build reloads the base
@@ -18,7 +18,7 @@
 
 use bevy::prelude::*;
 use mw_ai::MorrowindPolicy;
-use mw_walkers_bevy::activity::{ActivityOver, WalkerActivity};
+use mw_walkers_bevy::activity::{ActivityOver, LifeProps, Outcome, WalkerActivity};
 use mw_walkers_bevy::npc_hold::LetGo;
 use mw_walkers_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::Walker;
@@ -26,7 +26,6 @@ use sf_ai::{ActorKey, DirectiveId, DirectiveKind, DirectiveSource, DirectiveSpec
 use sf_ai_bevy::{AiActor, AiDirectives, AiLogical};
 use sf_coords::WorldTransform;
 use sf_interaction_bevy::sf_interaction::UserKey;
-use sf_interaction_bevy::sf_interaction::activity::{Ask, Outcome};
 use sf_interaction_bevy::{ActiveUse, InteractionClaims, ObjectUseChanged};
 use sf_physics_bevy::sf_physics::BodyId;
 use sf_physics_bevy::{Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming};
@@ -119,20 +118,22 @@ fn free(world: &World, npc: Entity, key: ActorKey) -> bool {
     world.get::<WalkerActivity>(npc).is_none() && world.get::<ActiveUse>(npc).is_none() && !holds(world, npc) && !in_slot && !claimed
 }
 
-/// The toast's words for `ask`: `busy`: its hand is on the prop (a use runs, or it holds it); `seated`: it sits.
-fn words(ask: &Ask, busy: bool, seated: bool) -> &'static str {
-    match ask {
-        Ask::Take(_) if !busy => "walks to the table",
-        Ask::Take(_) => "picks up the cup",
-        Ask::Use { .. } => "drinks",
-        Ask::PutBack(_) => "puts the cup down",
-        Ask::Enter(_) => "pulls the chair out and sits",
-        Ask::Wait if seated => "sits",
-        Ask::Wait if busy => "carries the cup",
-        Ask::Wait => "stands",
-        Ask::Leave(_) => "stands up and pushes the chair in",
-        Ask::Undo { .. } => "puts things back",
-        Ask::Abort => "lets go of everything",
+/// The toast's words for the job `doing` (the host's words: `enter seat`, `take drink`, ...): `busy`: its hand is on the
+/// prop (a use runs, or it holds it); `seated`: it sits.
+fn words(doing: &str, busy: bool, seated: bool) -> &'static str {
+    let verb = doing.split(' ').next().unwrap_or_default();
+    match verb {
+        "take" if !busy && !seated => "walks to the table",
+        "take" => "picks up the cup",
+        "use" => "drinks",
+        "put" => "puts the cup down",
+        "enter" => "pulls the chair out and sits",
+        "leave" => "stands up and pushes the chair in",
+        "drop" => "lets go of the cup",
+        "abort" => "lets go of everything",
+        _ if seated => "sits",
+        _ if busy => "carries the cup",
+        _ => "stands",
     }
 }
 
@@ -154,9 +155,7 @@ fn over(mut over: MessageReader<ActivityOver>, time: Res<Time<Real>>, mut lab: R
     for o in over.read().filter(|o| Some(o.directive) == round) {
         let why = match &o.result {
             Ok(Outcome::Done | Outcome::Ended) => continue,
-            Ok(Outcome::Failed(_, why)) | Err(why) => why.clone(),
-            Ok(Outcome::TimedOut(_)) => "it got stuck".to_owned(),
-            Ok(Outcome::Lost(_)) => "something it uses is gone".to_owned(),
+            Ok(Outcome::Failed(why)) | Err(why) => why.clone(),
             Ok(Outcome::Preempted) => "something came first".to_owned(),
         };
         lab.wait_s = RETRY_S;
@@ -175,7 +174,7 @@ fn drive(world: &mut World) {
     }
     let busy = holds(world, npc) || world.get::<ActiveUse>(npc).is_some();
     let seated = world.get::<WalkerSlotUse>(npc).is_some_and(|u| matches!(u.phase(), sf_ai::slot_use::SlotPhase::Using(_)));
-    let doing = world.get::<WalkerActivity>(npc).and_then(|a| a.runner().doing()).map(|ask| words(ask, busy, seated));
+    let doing = world.get::<WalkerActivity>(npc).map(|a| words(&a.doing(), busy, seated));
     if let Some(text) = doing {
         let now = world.resource::<Time<Real>>().elapsed_secs();
         world.resource_scope(|world, mut lab: Mut<ObjectUseLab>| {
@@ -205,6 +204,7 @@ fn next_round(world: &mut World, npc: Entity, key: ActorKey) {
         return;
     }
     reset_cup(world);
+    refill_cup(world);
     let id = push(world, key, DirectiveKind::Custom(RecordId::new(ACTIVITY)));
     world.resource_mut::<ObjectUseLab>().round = id;
 }
@@ -277,6 +277,12 @@ fn reset_cup(world: &mut World) {
         // Also after the player put it elsewhere: the lab's cup belongs on its table.
         sf_interaction_bevy::home::store(overlay, id, &rest);
     }
+}
+
+/// The cup is full again at a round's start: its quantities (sips left) are forgotten, so the activity starts them anew.
+fn refill_cup(world: &mut World) {
+    let Some((id, _)) = cup_body(world) else { return };
+    world.resource_scope(|world, mut life: Mut<LifeProps>| life.forget(world.get_resource::<WorldOverlay>(), id));
 }
 
 /// The game clock's now, as the directive stacks count it.

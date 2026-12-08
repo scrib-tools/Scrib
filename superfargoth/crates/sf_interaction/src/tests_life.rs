@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_rpg::rules::FactValue;
 
-use crate::activity::ActivityTable;
 use crate::data::{DataIssue, Vocabulary, register_kinds};
 use crate::life::{
     Bound, Cause, Effect, Fired, Job, JobEvent, JobId, Leave, LifeTable, Need, Out, Props, Report, Runner, Seen, Thing,
@@ -79,8 +78,6 @@ fn compile(text: &str) -> (LifeTable, Vec<DataIssue>, Vec<sf_records::FileError>
     let outcome = apply_record_file(&mut db, src, text, RecordFormat::Ron).unwrap();
     let (uses, issues) = ObjectUseTable::from_db(&db, &Vocabulary::default());
     assert!(issues.is_empty(), "{issues:?}");
-    let (old, old_issues) = ActivityTable::from_db(&db, &uses);
-    assert!(old.0.is_empty() && old_issues.is_empty(), "the steps runner leaves the moves form alone: {old_issues:?}");
     let (table, issues) = LifeTable::from_db(&db, &uses);
     (table, issues, outcome.errors)
 }
@@ -366,6 +363,20 @@ fn a_failed_move_is_left_out_and_the_activity_goes_on() {
     assert_eq!(props.get(Thing(LOOM), "tangle"), Some(0.0), "a set effect");
     assert!(sim.fired.iter().any(|f| matches!(f.effect, Effect::Set { .. })));
     assert!(!sim.log.iter().any(|j| matches!(j, Job::Take { .. })), "a move without `held` plays on the thing where it is");
+}
+
+#[test]
+fn a_rider_whose_uses_all_failed_fails_though_it_could_rest() {
+    let lib = lib();
+    let (mut sim, mut runner, mut props) = (Sim::default(), Runner::new(7, 30.0), Props::default());
+    sim.fail.extend(["pipe.tap", "pipe.twirl"]);
+    let want = wanted(None, vec![rider("fiddle", Need::Must, &[("pipe", own(PIPE, "pipe"))])]);
+    let out = run(&mut sim, &mut runner, &lib, &want, &mut props, "fiddle", 300);
+    assert_eq!(report(&out, "fiddle"), Some(Report::Failed(Why::NoMove)), "its goal could never come by resting");
+    let ponder = wanted(Some(("perch", None)), vec![rider("await", Need::Must, &[])]);
+    let (mut sim, mut runner) = (Sim::default(), Runner::new(7, 30.0));
+    let out = run(&mut sim, &mut runner, &lib, &ponder, &mut props, "await", 40);
+    assert_eq!(report(&out, "await"), Some(Report::Running), "an activity of rests alone goes on");
 }
 
 #[test]
