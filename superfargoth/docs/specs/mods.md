@@ -202,6 +202,20 @@ that serves just that table's paths from their source folder (`mw_mods::MwAdapte
 `mw_mods/src/disk.rs`): it reports a watch root, so the watcher above covers it like any loose folder,
 and a missing folder or file falls back to the embedded copy (release never mounts it).
 
+## Base content folders (designed 2026-12-08, not built)
+
+Replaces "a game's embedded files" above. A game's own content, and the framework's defaults, are folders on disk that
+its builtin mod mounts like any other mod's; nothing is compiled in.
+
+- **Found at run time** (`sf_base`, no dependencies): `base/<name>` beside the exe, then the checkout path the crate was
+  compiled from. Neither: an error naming both, before a window opens. No compiled-in fallback.
+- **Record folders.** A `content.records` entry that ends in `/` means every record file below it, in path order. It is
+  resolved against the mod's own layers at each record step and when a change is routed, so a file added while a dev
+  build runs is applied. Any mod may use it. A folder with no record file is a warning, like an empty asset root.
+- **Order between folders** is the order of the entries: framework defaults first, then the game's.
+
+First user and build plan: `bevyrrowind/docs/specs/base-content.md`.
+
 ## Bake cache interaction
 
 The bake (bake.md) already keys every product on input fingerprints and keeps one manifest per

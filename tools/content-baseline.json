@@ -1,0 +1,377 @@
+{
+ "about": "Ratchet of tools/content-census.mjs --check: a crate's hits of a rule may only go down. Rewrite with --update-baseline.",
+ "crates": {
+  "bevyrrowind": {
+   "embed": [
+    "src/scenes.rs const BUILT_IN: &str = include_str!(\"../../../scenes.ron\");"
+   ]
+  },
+  "mw_ai": {
+   "embed": [
+    "src/lab.rs pub const BUILTIN: &str = include_str!(\"../../../data/ai/labs/ai-lab.ron\");",
+    "src/lamp_rounds.rs pub const BUILTIN: &str = include_str!(\"../../../data/ai/lamp_rounds.ron\");"
+   ],
+   "names": [
+    "src/ambient.rs pub const PUBLIC_FACTIONS: &[&str] = &[\"Temple\", \"Imperial Cult\", \"Mages Guild\", \"Fighters Guild\"];",
+    "src/schedules.rs pub const POSITION_FUNCTIONS: &[&str] ="
+   ]
+  },
+  "mw_anim": {
+   "names": [
+    "src/effects.rs const RGB: [[&str; 3]; 2] = [[\"diffuse.r\", \"diffuse.g\", \"diffuse.b\"], [\"emissive.r\", \"emissive.g\", \"emissive.b\"]];",
+    "src/lib.rs pub const GET_UP_GROUPS: [&str; 2] = [\"Knockout\", \"SwimKnockout\"];",
+    "src/text_keys.rs const ACTIONS: &[&str] = &[\"chop\", \"slash\", \"thrust\", \"shoot\", \"equip\", \"unequip\", \"self\", \"touch\", \"target\", \"block\"];",
+    "src/text_keys.rs const ATTACKS: &[&str] = &[\"chop\", \"slash\", \"thrust\", \"shoot\"];",
+    "src/text_keys.rs const LOOPING: &[&str] = &[\"idle\", \"walk\", \"run\", \"sneak\", \"turn\", \"swimwalk\", \"swimrun\", \"swimturn\"];"
+   ]
+  },
+  "mw_bake": {
+   "embed": [
+    "src/lamps.rs pub const OVERRIDES_BUILTIN: &str = include_str!(\"../data/lamp_emitters.ron\");",
+    "src/texture_profiles.rs ron::from_str(include_str!(\"../data/texture_profiles.ron\"))"
+   ]
+  },
+  "mw_boot_bevy": {
+   "embed": [
+    "src/ui_theme.rs let sheet = String::from(FRAMES_IMPORT) + &tokens(ini) + include_str!(\"../ui/morrowind/theme.css\");"
+   ]
+  },
+  "mw_combat": {
+   "embed": [
+    "src/lib.rs pub const SPARRING: &str = include_str!(\"../data/sparring.ron\");",
+    "src/lib.rs pub const SWORD_1H: &str = include_str!(\"../data/movesets/sword_1h.ron\");"
+   ],
+   "names": [
+    "src/lib.rs pub const WEAPON_BONES: [&str; 2] = [\"Weapon Bone\", \"Bip01 R Hand\"];"
+   ]
+  },
+  "mw_controls_bevy": {
+   "embed": [
+    "src/lib.rs text: include_str!(\"../l10n/en/bevyrrowind.ftl\").into(),"
+   ]
+  },
+  "mw_crime": {
+   "names": [
+    "src/jurisdiction.rs const VANILLA_SETTLEMENTS: &[(&str, &str)] = &[",
+    "src/law.rs pub const NAMES: [&'static str; 5] ="
+   ]
+  },
+  "mw_delirium": {
+   "names": [
+    "src/body.rs pub const JOINTS: [&str; 20] = [",
+    "src/body.rs pub const NAMES: [&str; 21] = ["
+   ]
+  },
+  "mw_delirium_bevy": {
+   "names": [
+    "src/lib.rs pub const GET_UP_SLOTS: [&str; 4] = [\"getup.supine\", \"getup.prone\", \"getup.side_left\", \"getup.side_right\"];",
+    "src/lib.rs pub const HUMAN_SKELETONS: [&str; 2] = [\"meshes/base_anim.nif\", \"meshes/base_anim_female.nif\"];"
+   ],
+   "nametest": [
+    "src/lib.rs pub const GET_UP_SLOTS: [&str; 4] = [\"getup.supine\", \"getup.prone\", \"getup.side_left\", \"getup.side_right\"];"
+   ]
+  },
+  "mw_exterior_bevy": {
+   "embed": [
+    "src/level.rs (\"ai-lab\", include_str!(\"../../../levels/ai-lab.ron\")),",
+    "src/level.rs (\"anim-lab\", include_str!(\"../../../levels/anim-lab.ron\")),",
+    "src/level.rs (\"arena\", include_str!(\"../../../levels/arena.ron\")),",
+    "src/level.rs (\"cloud-lab\", include_str!(\"../../../levels/cloud-lab.ron\")),",
+    "src/level.rs (\"creature-lab\", include_str!(\"../../../levels/creature-lab.ron\")),",
+    "src/level.rs (\"flat-slopes\", include_str!(\"../../../levels/flat-slopes.ron\")),",
+    "src/level.rs (\"grip-lab\", include_str!(\"../../../levels/grip-lab.ron\")),",
+    "src/level.rs (\"ledges\", include_str!(\"../../../levels/ledges.ron\")),",
+    "src/level.rs (\"life-actions\", include_str!(\"../../../levels/life-actions.ron\")),",
+    "src/level.rs (\"life-lab\", include_str!(\"../../../levels/life-lab.ron\")),",
+    "src/level.rs (\"light-lab\", include_str!(\"../../../levels/light-lab.ron\")),",
+    "src/level.rs (\"object-use\", include_str!(\"../../../levels/object-use.ron\")),",
+    "src/level.rs (\"perception-lab\", include_str!(\"../../../levels/perception-lab.ron\")),",
+    "src/level.rs (\"pose-lab\", include_str!(\"../../../levels/pose-lab.ron\")),",
+    "src/level.rs (\"robe-walk\", include_str!(\"../../../levels/robe-walk.ron\")),",
+    "src/level.rs (\"rock-lab\", include_str!(\"../../../levels/rock-lab.ron\")),",
+    "src/level.rs (\"shadow-lab\", include_str!(\"../../../levels/shadow-lab.ron\")),",
+    "src/level.rs (\"shapes-bench\", include_str!(\"../../../levels/shapes-bench.ron\")),",
+    "src/level.rs (\"sparring\", include_str!(\"../../../levels/sparring.ron\")),",
+    "src/level.rs (\"street-life\", include_str!(\"../../../levels/street-life.ron\")),",
+    "src/level.rs (\"talk-lab\", include_str!(\"../../../levels/talk-lab.ron\")),",
+    "src/level.rs (\"texture-lab\", include_str!(\"../../../levels/texture-lab.ron\")),",
+    "src/level.rs (\"texture-stream-lab\", include_str!(\"../../../levels/texture-stream-lab.ron\")),",
+    "src/level.rs (\"turns\", include_str!(\"../../../levels/turns.ron\")),",
+    "src/level.rs (\"water-lab\", include_str!(\"../../../levels/water-lab.ron\")),",
+    "src/rock_materials.rs pub const SHIPPED_ROCK_TEXTURES: &str = include_str!(\"../../../worldgen/rock_textures.toml\");"
+   ]
+  },
+  "mw_graphs": {
+   "embed": [
+    "src/lib.rs (\"animation/graphs/mw_creature.animgraph.ron\", include_str!(\"../data/animation/graphs/mw_creature.animgraph.ron\")),",
+    "src/lib.rs (\"animation/graphs/mw_first_person.animgraph.ron\", include_str!(\"../data/animation/graphs/mw_first_person.animgraph.ron\")),",
+    "src/lib.rs (\"animation/graphs/mw_humanoid.animgraph.ron\", include_str!(\"../data/animation/graphs/mw_humanoid.animgraph.ron\")),",
+    "src/poses.rs (\"backstep\", include_str!(\"../data/animation/poses/backstep.pose.ron\")),",
+    "src/poses.rs (\"drink\", include_str!(\"../data/animation/poses/drink.pose.ron\")),",
+    "src/poses.rs (\"guard_1h\", include_str!(\"../data/animation/poses/guard_1h.pose.ron\")),",
+    "src/poses.rs (\"guard_2h\", include_str!(\"../data/animation/poses/guard_2h.pose.ron\")),",
+    "src/poses.rs (\"guard_shield\", include_str!(\"../data/animation/poses/guard_shield.pose.ron\")),",
+    "src/poses.rs (\"jump_attack_1h\", include_str!(\"../data/animation/poses/jump_attack_1h.pose.ron\")),",
+    "src/poses.rs (\"kick\", include_str!(\"../data/animation/poses/kick.pose.ron\")),",
+    "src/poses.rs (\"parried\", include_str!(\"../data/animation/poses/parried.pose.ron\")),",
+    "src/poses.rs (\"parry_1h\", include_str!(\"../data/animation/poses/parry_1h.pose.ron\")),",
+    "src/poses.rs (\"riposte_1h\", include_str!(\"../data/animation/poses/riposte_1h.pose.ron\")),",
+    "src/sources.rs pub const SOURCES: &str = include_str!(\"../data/animation/sources.ron\");"
+   ],
+   "names": [
+    "src/build.rs const DIRECTIONS: [(&str, (f32, f32)); 4] =[(\"Forward\", (0.0, 1.0)), (\"Back\", (0.0, -1.0)), (\"Left\", (-1.0, 0.0)), (\"Right\", (1.0, 0.0))];",
+    "src/build.rs const STRAFE_DIRECTIONS: [(&str, (f32, f32)); 8] = [",
+    "src/build.rs pub const ACCENTS: [&str; 2] = [\"antic\", \"over\"];",
+    "src/build.rs pub const GET_UPS: [(&str, &str); 4] = [",
+    "src/build.rs pub const SET: [(&str, f32); 3] = [(\"walk\", 1.6), (\"jog\", 4.5), (\"sprint\", 7.0)];",
+    "src/build.rs pub const TURNS: [(&str, &str); 4] = [",
+    "src/build.rs pub const WEAPON_SECTIONS: &[(&str, &[&str])] = &[",
+    "src/source.rs pub const ATTACK_SUBPARTS: [&str; 6] = [\"strike\", \"small\", \"medium\", \"large\", \"antic\", \"over\"];"
+   ],
+   "nametest": [
+    "src/build.rs (\"get_up_prone\", \"getup.prone\"),",
+    "src/build.rs (\"get_up_side_right\", \"getup.side_right\"),",
+    "src/build.rs (\"get_up_supine\", \"getup.supine\"),",
+    "src/build.rs (\"turn_left_180\", \"loco.turn.left.180\"),",
+    "src/build.rs (\"turn_left_90\", \"loco.turn.left.90\"),",
+    "src/build.rs (\"turn_right_180\", \"loco.turn.right.180\"),",
+    "src/build.rs (\"turn_right_90\", \"loco.turn.right.90\"),",
+    "src/build.rs slot.starts_with(\"loco.\") && (slot.rsplit('.').next() == Some(\"cycle\") || TURNS.iter().any(|(_, s)| *s == slot))",
+    "src/build.rs slot_clips.extend(source_slots.into_iter().filter(|s| !s.starts_with(\"loco.\")));",
+    "src/sources.rs sf_anim_graph::steps::DataClips { clips, slot_clips: slots.into_iter().filter(|s| !s.starts_with(\"loco.\")).collect() }"
+   ],
+   "blend": [
+    "src/build.rs blend: inert(0.25),",
+    "src/build.rs go(&[states::JUMP, states::FALL], states::LAND, vec![not(p::SWIMMING), is(p::ON_GROUND)], inert(0.1));",
+    "src/build.rs go(&[states::KNOCKOUT], name, when, inert(0.1));",
+    "src/build.rs go(&[states::KNOCKOUT], states::KNOCKOUT_END, vec![not(p::KNOCKED_OUT)], inert(0.1));",
+    "src/build.rs go(&[states::LAND], m.state, [&[C::Finished][..], &m.when].concat(), inert(0.2));",
+    "src/build.rs go(&[states::LAND], run.state, run.when.clone(), inert(0.2));",
+    "src/build.rs go(&[states::LAND], states::FALL, when_of(states::FALL), inert(0.1));",
+    "src/build.rs go(&[states::LAND], states::JUMP, airborne.clone(), inert(0.1));",
+    "src/build.rs go(&[states::LAND], states::JUMP, when_of(states::JUMP), inert(0.1));",
+    "src/build.rs go(&death_names, m.state, [&[not(p::DEAD)][..], &m.when].concat(), inert(0.3));",
+    "src/build.rs go(&knock_loop, m.state, [&[not(p::KNOCKED_OUT)][..], &m.when].concat(), inert(0.25));",
+    "src/build.rs go(&living, \"death1\", vec![is(p::DEAD), not(p::SWIMMING)], inert(0.15));",
+    "src/build.rs go(&living, name, [&[is(p::DEAD), not(p::SWIMMING)][..], &range(p::DEATH_VARIANT, *v)].concat(), inert(0.15));",
+    "src/build.rs go(&living, states::SWIM_DEATH, vec![is(p::DEAD), is(p::SWIMMING)], inert(0.15));",
+    "src/build.rs go(&once, m.state, [&[C::Finished][..], &m.when].concat(), inert(0.25));",
+    "src/build.rs go(&standing, name, [&range(p::HIT_VARIANT, *v)[..], &[C::Trigger(p::HIT.into())]].concat(), inert(0.1));",
+    "src/build.rs go(&standing, states::KNOCKDOWN, vec![C::Trigger(p::KNOCKDOWN.into()), not(p::SWIMMING)], inert(0.15));",
+    "src/build.rs go(&standing, states::SWIM_KNOCKDOWN, vec![C::Trigger(p::KNOCKDOWN.into()), is(p::SWIMMING)], inert(0.15));",
+    "src/build.rs go(&up, states::KNOCKOUT, vec![is(p::KNOCKED_OUT), not(p::SWIMMING)], inert(0.2));",
+    "src/build.rs go(&up, states::SWIM_KNOCKOUT, vec![is(p::KNOCKED_OUT), is(p::SWIMMING)], inert(0.2));"
+   ],
+   "field": [
+    "src/build.rs (Rig(\\\"head\\\"), 1.0, {})], forward: (0.1175, 0.0, -0.9931), total_limit: {}, halflife: 0.15, \\",
+    "src/build.rs grade: (up: 0.3, down: 0.075, max: 0.15, rise_from: 0.2, rise_to: 1.2), halflife: 0.3, gate: Some(\\\"lean\\\"))\","
+   ],
+   "ron": [
+    "src/build.rs ron::from_str(\"FootPlacement(pelvis: Rig(\\\"hips\\\"), body: Fit, roll: 0.5, gate: Some(\\\"on_ground\\\"))\").expect(\"FootPlacement defaults\"),",
+    "src/build.rs self.a.procedural.push(ron::from_str(\"StrideWarp(pelvis: Rig(\\\"hips\\\"), max: 1.2, grade: (up: 0.45, down: 0.25), gate: Some(\\\"stride_warp\\\")"
+   ]
+  },
+  "mw_interaction": {
+   "names": [
+    "src/breakable.rs const CLAY_TOKENS: &[&str] = &[\"redware\", \"pottery\", \"pot\", \"urn\", \"vase\", \"jug\", \"pitcher\", \"bowl\", \"cup\", \"plate\"];",
+    "src/breakable.rs const CONTAINER_MODELS: &[(&str, BreakClass)] = &[",
+    "src/breakable.rs const GLASS_TOKENS: &[&str] = &[\"glass\", \"bottle\", \"flask\"];",
+    "src/breakable.rs const HARD_TOKENS: &[&str] = &[",
+    "src/data.rs pub const CLIP_FAMILIES: [&str; 8] =",
+    "src/data.rs pub const FAMILIES: [&str; 4] = [\"seat\", \"bed\", \"counter\", \"lean\"];",
+    "src/data.rs pub const TAGS: [&str; 7] = [\"lit\", \"locked\", \"burning\", \"wet\", \"charred\", \"door.open\", crate::defs::USER_NPC];",
+    "src/material.rs const CLOTH_TOKENS: &[&str] = &[\"rug\", \"carpet\", \"tapestry\", \"banner\", \"curtain\", \"bedroll\", \"hammock\", \"pillow\", \"sack\"];",
+    "src/material.rs const METAL_TOKENS: &[&str] = &[\"metal\", \"iron\", \"steel\", \"silver\", \"gold\", \"brass\", \"dwrv\", \"dwemer\"];",
+    "src/material.rs const STONE_TOKENS: &[&str] = &[\"stone\", \"rock\"];",
+    "src/material.rs const STRAW_TOKENS: &[&str] = &[\"hay\", \"straw\", \"basket\"];",
+    "src/material.rs const UNMAPPED_TOKENS: &[&str] = &[\"bone\", \"ebony\", \"daedric\"];"
+   ],
+   "nametest": [
+    "src/data.rs [\"seat.floor\", \"seat.bench\", \"seat.chair\", \"seat.stool\", \"seat.bed_edge\", \"bed.lie\", \"counter.table\", \"counter.bar\"];",
+    "src/defs.rs \"seat.bench\"",
+    "src/defs.rs \"seat.chair\"",
+    "src/defs.rs \"seat.floor\"",
+    "src/defs.rs \"seat.stool\"",
+    "src/defs.rs Kind::Counter => station_slots(&b, m.top, p, \"counter.bar\", &[b.front, -b.front]),",
+    "src/defs.rs let mut edge = pose(\"seat\", \"seat.bed_edge\", verb::SIT, facing(root, side), top);",
+    "src/defs.rs let mut lie = pose(\"bed\", \"bed.lie\", verb::LIE, facing(b.center, b.front), top);"
+   ]
+  },
+  "mw_interaction_bevy": {
+   "names": [
+    "src/breakable.rs pub const ACTIVATION_BLOCKS: &[&str] = &[\"onactivate\", \"ondeath\", \"onmurder\", \"onknockout\", \"onpchitme\"];",
+    "src/noise.rs pub const KIND_NAMES: [&str; 3] = [\"noise.door\", \"noise.break\", \"noise.object\"];"
+   ]
+  },
+  "mw_mods": {
+   "embed": [
+    "src/lib.rs (\"ai/lamp_rounds.ron\", include_str!(\"../../../data/ai/lamp_rounds.ron\")),",
+    "src/lib.rs (\"dialogue/chat.ron\", include_str!(\"../../../data/dialogue/chat.ron\")),",
+    "src/lib.rs (\"dialogue/checks.ron\", include_str!(\"../../../data/dialogue/checks.ron\")),",
+    "src/lib.rs (\"dialogue/replies.ron\", include_str!(\"../../../data/dialogue/replies.ron\")),",
+    "src/lib.rs (\"records/activities.ron\", include_str!(\"../data/records/activities.ron\")),",
+    "src/lib.rs (\"records/calendar.ron\", include_str!(\"../data/records/calendar.ron\")),",
+    "src/lib.rs (\"records/graphics_presets.ron\", include_str!(\"../data/records/graphics_presets.ron\")),",
+    "src/lib.rs (\"records/interaction.ron\", include_str!(\"../data/records/interaction.ron\")),",
+    "src/lib.rs (\"records/mannerisms.ron\", include_str!(\"../data/records/mannerisms.ron\")),",
+    "src/lib.rs (\"records/object_use.ron\", include_str!(\"../data/records/object_use.ron\")),",
+    "src/lib.rs (\"records/reactions.ron\", include_str!(\"../data/records/reactions.ron\")),",
+    "src/lib.rs (\"records/schedules.ron\", include_str!(\"../data/records/schedules.ron\")),",
+    "src/lib.rs (\"records/temperaments.ron\", include_str!(\"../data/records/temperaments.ron\")),",
+    "src/lib.rs (\"records/tunables.ron\", include_str!(\"../data/records/tunables.ron\")),",
+    "src/lib.rs const EXTRA_PRESETS_RON: &str = include_str!(\"../data/weather/extra-presets.ron\");"
+   ]
+  },
+  "mw_physics": {
+   "names": [
+    "src/lib.rs const DEATH_CLIP_ONLY: [&str; 4] = [\"ghost\", \"spect\", \"wraith\", \"wisp\"];",
+    "src/lib.rs pub const CREATURE_MASSES: [(&str, f32); 52] = ["
+   ],
+   "field": [
+    "src/cloth.rs ClothKind::Robe => GridSpec { rows: 5, cols: 10, ring: true, mass: 1.5, max_distance_scale: 0.6 },",
+    "src/cloth.rs ClothKind::Skirt => GridSpec { rows: 3, cols: 8, ring: true, mass: 0.6, max_distance_scale: 0.6 },",
+    "src/lib.rs carry_mass: 5.0 + 0.2 * s,",
+    "src/lib.rs drag_mass: 40.0 + 1.6 * s,"
+   ]
+  },
+  "mw_player_bevy": {
+   "names": [
+    "src/combat_noise.rs pub const KIND_NAMES: [&str; 2] = [\"noise.hit\", \"noise.clash\"];",
+    "src/hud.rs pub const BARS: [(&str, Role); 3] = [(\"health\", Role::Health), (\"magicka\", Role::Mana), (\"fatigue\", Role::Stamina)];",
+    "src/lib.rs pub const TRAVERSAL_SLOTS: &[&str] = &[\"traverse.mantle.waist\", \"traverse.mantle.high\", \"traverse.vault\"];",
+    "src/move_preview.rs pub const POSE_MOVES: [&str; 9] = ["
+   ],
+   "nametest": [
+    "src/lib.rs pub const TRAVERSAL_SLOTS: &[&str] = &[\"traverse.mantle.waist\", \"traverse.mantle.high\", \"traverse.vault\"];",
+    "src/move_preview.rs \"attack.sword_1h.jump\",",
+    "src/move_preview.rs \"dodge.backstep\",",
+    "src/move_preview.rs \"guard.shield.hold\",",
+    "src/move_preview.rs \"guard.sword_1h.hold\",",
+    "src/move_preview.rs \"guard.sword_2h.hold\",",
+    "src/move_preview.rs \"kick.front\",",
+    "src/move_preview.rs \"parry.sword_1h\",",
+    "src/move_preview.rs \"react.parried\",",
+    "src/move_preview.rs \"riposte.sword_1h\","
+   ]
+  },
+  "mw_rpg": {
+   "embed": [
+    "src/checks.rs pub const BUILTIN: &str = include_str!(\"../../../data/dialogue/checks.ron\");",
+    "src/checks.rs pub const BUILTIN_CHAT: &str = include_str!(\"../../../data/dialogue/chat.ron\");",
+    "src/replies.rs pub const BUILTIN: &str = include_str!(\"../../../data/dialogue/replies.ron\");"
+   ]
+  },
+  "mw_script": {
+   "embed": [
+    "src/emit.rs pub const RUNTIME: &str = include_str!(\"../luau/mw.luau\");"
+   ]
+  },
+  "mw_walkers_bevy": {
+   "names": [
+    "src/noise_emitters.rs pub const KIND_NAMES: [&str; 5] = [\"step.sneak\", \"step.walk\", \"step.run\", \"step.sprint\", \"land\"];"
+   ],
+   "nametest": [
+    "src/slot_use.rs const SEAT_FAMILY: &str = \"seat.\";",
+    "src/slot_use.rs pub const SLEEP_FAMILY: &str = \"bed.lie\";"
+   ],
+   "field": [
+    "src/walkers.rs idle_speed: 0.25,",
+    "src/walkers.rs moving_speed: 0.5,",
+    "src/walkers.rs radius: 0.4 * s,",
+    "src/walkers.rs radius: 0.4,",
+    "src/walkers.rs run_speed: 2.9,",
+    "src/walkers.rs stop_speed: 0.45,"
+   ]
+  },
+  "mw_world": {
+   "embed": [
+    "src/groundcover.rs pub const BUILTIN: &str = include_str!(\"../../../data/groundcover.ron\");"
+   ]
+  },
+  "mw_worldgen": {
+   "embed": [
+    "src/flora.rs pub const SHIPPED_SPECIES: &str = include_str!(\"../../../worldgen/scatter_species.toml\");",
+    "src/flora_rocks.rs pub const SHIPPED_GEOLOGY: &str = include_str!(\"../../../worldgen/geology.toml\");",
+    "src/kit.rs pub const BUILTIN: &str = include_str!(\"../../../data/worldgen-kit.toml\");",
+    "src/site.rs pub const BUILTIN: &str = include_str!(\"../../../data/worldgen-site.toml\");"
+   ]
+  },
+  "sf_action": {
+   "embed": [
+    "src/lib.rs pub const BASE_RULES: &str = include_str!(\"base_rules.ron\");",
+    "src/lib.rs pub const SEAT_RULES: &str = include_str!(\"seat_rules.ron\");",
+    "src/lib.rs pub const TRAVERSAL_RULES: &str = include_str!(\"traversal_rules.ron\");"
+   ]
+  },
+  "sf_ai": {
+   "embed": [
+    "src/concern_feed.rs pub const DEFAULT_CONCERNS: &str = include_str!(\"../data/concerns.ron\");",
+    "src/notice.rs pub const DEFAULT_DRIVES: &str = include_str!(\"../data/drives.ron\");"
+   ]
+  },
+  "sf_ai_bevy": {
+   "names": [
+    "src/alloc.rs pub const CPU_TIER_CHOICES: &[&str] = &[\"auto\", \"floor\", \"medium\", \"high\", \"ultra\", \"dedicated\"];"
+   ]
+  },
+  "sf_anim": {
+   "field": [
+    "src/import.rs Self { unit_scale: 0.01, ..Self::default() }"
+   ]
+  },
+  "sf_anim_graph": {
+   "blend": [
+    "src/asset.rs BlendMode::Inertialize(0.2)"
+   ],
+   "field": [
+    "src/slot.rs blend_in: 0.2,",
+    "src/slot.rs blend_out: 0.2,"
+   ]
+  },
+  "sf_character": {
+   "names": [
+    "src/names.rs const NOISE: &[&str] ="
+   ]
+  },
+  "sf_character_bevy": {
+   "names": [
+    "src/crowd.rs const BAND_GAUGES: [[&str; 3]; 3] = ["
+   ]
+  },
+  "sf_combat": {
+   "embed": [
+    "src/difficulty.rs const BUILTIN: &str = include_str!(\"../data/difficulty.ron\");"
+   ]
+  },
+  "sf_controller": {
+   "field": [
+    "src/context.rs climb_max: 2.5 * h,",
+    "src/context.rs mantle_max: 1.5 * h,",
+    "src/context.rs vault_max: 0.7 * h,",
+    "src/path.rs arrival_radius: 0.5,",
+    "src/path.rs stop_radius: 0.15,"
+   ]
+  },
+  "sf_ragdoll": {
+   "embed": [
+    "src/react.rs pub const DEFAULT_RON: &str = include_str!(\"../data/reactions.ron\");"
+   ]
+  },
+  "sf_rockgen": {
+   "embed": [
+    "src/classes.rs const BUILTIN_TOML: &str = include_str!(\"classes.toml\");"
+   ]
+  },
+  "sf_script": {
+   "ron": [
+    "src/handle.rs Ok(format!(\"Handle({:032x})\", h.0))"
+   ]
+  },
+  "sf_worldgen": {
+   "embed": [
+    "src/climate_classes.rs Self::parse_toml(include_str!(\"climate_classes.toml\"))",
+    "src/scatter_species.rs SpeciesFile::parse_toml(include_str!(\"rock_regimes.toml\"))"
+   ]
+  }
+ }
+}

@@ -187,7 +187,7 @@ jobs:
             target
           key: clippy-v1-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
 
-  # No compiling: licences/advisories, the workspace-hack, the tunables census.
+  # No compiling: licences/advisories, the workspace-hack, the tunables and content censuses.
   policy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -205,3 +205,7 @@ jobs:
       - name: tunables census
         if: always()
         run: node tools/tunables-census.mjs --check
+      # Content written in Rust (clip lists, blend times, embedded files): a crate's count may only go down.
+      - name: content census
+        if: always()
+        run: node tools/content-census.mjs --self-test && node tools/content-census.mjs --check

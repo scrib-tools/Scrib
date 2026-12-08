@@ -44,6 +44,7 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [Animation](engine/animation.md): graph runtime, ops, humanoid graph, LOD tiers A0-A3, foot IK, clip sources and bake
 [Locomotion, action, camera](engine/locomotion-and-action.md): fixed tick, mover, action chooser, player feel, camera, first-person eye
 [Content pipeline](engine/content-pipeline.md): VFS, records, mods, Morrowind ESM/BSA/NIF adapters, the bake steps and store
+[Content as data](engine/content-as-data.md): what is a text file and what is Rust, which file to edit for a routine, gesture, object use, schedule or clip, the census
 [Terrain and water](engine/terrain-and-water.md): baked tiles, clipmaps, CDLOD, far shadow map; FFT ocean, wave twin, shore, pools
 [Textures](engine/textures.md): BCn KTX2 cook, de-light, normal-map companions, tangents, runtime layer
 [Physics](engine/physics.md): rapier world, collision from NIF, item bodies, carry, Rapier ragdolls, Delirium takeovers

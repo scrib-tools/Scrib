@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data or code: animation, interaction and AI audit, 2026-12-08</title>
+<style>
+:root{--bg:#fbfaf7;--ink:#23211d;--dim:#6a655b;--line:#ddd8cc;--soft:#f1eee6;--ok:#2f6b3c;--mid:#8a5a00;--bad:#a3302a;--link:#245a8c}
+@media (prefers-color-scheme:dark){:root{--bg:#191816;--ink:#e9e5dc;--dim:#a49d8f;--line:#3a3731;--soft:#24221f;--ok:#7fc28c;--mid:#e0ac55;--bad:#ee8a82;--link:#8dbbe6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:1.8rem;line-height:1.2;margin:0 0 6px;text-wrap:balance}
+h2{font-size:1.3rem;margin:44px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:1.05rem;margin:26px 0 6px}
+p,li{max-width:74ch}
+.dim{color:var(--dim);font-size:.92rem}
+a{color:var(--link)}
+code{font:.87em/1.4 Consolas,monospace;background:var(--soft);padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:14px;overflow-x:auto}
+pre code{background:none;padding:0;overflow-wrap:normal}
+.wrap{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:.93rem;min-width:640px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;background:var(--soft)}
+.ok,.mid,.bad{font-weight:600;white-space:nowrap}
+.ok{color:var(--ok)}.mid{color:var(--mid)}.bad{color:var(--bad)}
+.box{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:6px 18px;margin:18px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Data or code: animation, interaction and AI</h1>
+<p class="dim">Audit, 2026-12-08, branch <code>wt/joins</code> at e2d70eba. Read only: nothing was built, run or changed. "Checked" below means read in the code; nothing here was tried in a running game.</p>
+
+<div class="box">
+<h3>Short answer</h3>
+<ul>
+<li><b>The design is the right one, and half of it is built.</b> Object uses, grips, gestures, schedules and activities are text records that reload in a running dev game. That is the shape the industry uses.</li>
+<li><b>An inn meal cannot be written as a text file yet.</b> The routine format lacks the words for it (eating while seated, "until eaten", choosing between moves), and no schedule can start a routine. The one that ships is started only by a test level.</li>
+<li><b>The movement graph is the main thing still hardcoded.</b> Its states, its blend times and its turn clips are written in Rust. The text file beside it is generated from that Rust.</li>
+<li><b>Our data files are compiled into the game.</b> A running dev game ignores that and reloads them. But after any edit, the next test or build recompiles up to 19 other crates. No earlier document flagged this.</li>
+<li><b>The guidelines have the right idea and real holes.</b> The "content is data" rule dates from 2026-12-01. A fixed list of turn clips went into Rust last night anyway, and no check could have caught it.</li>
+<li><b>The existing survey is trustworthy</b> for what it read. It did not cover the AI side or the recompile problem.</li>
+</ul>
+</div>
+
+<h2>1. What is data today, and what is not</h2>
+<div class="wrap"><table>
+<tr><th>Part</th><th>Where it lives</th><th>Change one without Rust?</th><th>Add one without Rust?</th><th>Verdict</th></tr>
+<tr><td>Object uses, grips, finger poses</td><td><code>records/object_use.ron</code></td><td>Yes, live</td><td>Yes</td><td class="ok">Right</td></tr>
+<tr><td>Everyday gestures</td><td><code>records/mannerisms.ron</code>, with conditions and weights</td><td>Yes, live</td><td>Yes (standing only)</td><td class="ok">Right, the model to copy</td></tr>
+<tr><td>Which clip plays for a slot</td><td><code>animation/sources.ron</code></td><td>Yes, live re-bake</td><td>Yes, but a mod must replace the whole 78 KB file</td><td class="mid">Partly</td></tr>
+<tr><td>Routines (activities)</td><td><code>records/activities.ron</code>, one record</td><td>Yes, at its next start</td><td>Only within six step words</td><td class="mid">Partly</td></tr>
+<tr><td>Who does what, when</td><td><code>records/schedules.ron</code></td><td>Yes, live</td><td>Only "stay near" or "use a slot", at the post, the bed or a fixed spot</td><td class="mid">Partly</td></tr>
+<tr><td>Reactions to events</td><td>Who reacts: records. What they do: Rust</td><td>Who, yes</td><td>No</td><td class="mid">Partly, several still stand-ins</td></tr>
+<tr><td>Furniture</td><td>Slots measured from the mesh (good). Which names are a chair: 21 words in Rust</td><td>Yes, by binding a record</td><td>A new pose kind (kneeling) needs Rust</td><td class="mid">Partly</td></tr>
+<tr><td>Movement graph: states, transitions, blend times, lean, look-at</td><td><code>mw_graphs/src/build.rs</code>, 1,380 lines</td><td>No, apart from a few live tunables</td><td>No</td><td class="bad">Wrong</td></tr>
+<tr><td>Turn clips, get-up clips, gait speeds</td><td>Fixed lists in Rust</td><td>The clip yes, the list no</td><td>No</td><td class="bad">Wrong</td></tr>
+<tr><td>Lamplighter's round</td><td>Lamps in data, the routine in Rust, no clip</td><td>Which lamps</td><td>No</td><td class="bad">Wrong</td></tr>
+<tr><td>Sword moveset, player action rules</td><td>Text files, but compiled in and read directly</td><td>No</td><td>No</td><td class="bad">Wrong</td></tr>
+</table></div>
+
+<h2>2. Your example: eating in an inn</h2>
+<p>An activity record has six step words: <code>in</code>, <code>take</code>, <code>put_back</code>, <code>use</code>, <code>wait</code> and <code>repeat</code>. Here is the meal against them.</p>
+<div class="wrap"><table>
+<tr><th>Step of the meal</th><th>Today</th></tr>
+<tr><td>Go to the inn at 19:00</td><td class="bad">Missing: a schedule has no "nearest inn", and cannot start an activity</td></tr>
+<tr><td>Find a free seat with a cup near it</td><td class="ok">Works</td></tr>
+<tr><td>Pull the chair out, sit, stand, push it in</td><td class="ok">Works, from data</td></tr>
+<tr><td>Food is served or appears</td><td class="bad">Missing</td></tr>
+<tr><td>Eat and drink while seated</td><td class="bad">Refused by the code that runs activities</td></tr>
+<tr><td>Vary between a bite, a sip and a look around</td><td class="bad">Missing: fixed order only</td></tr>
+<tr><td>Until the plate is empty</td><td class="bad">Missing: only a number of times, or seconds</td></tr>
+<tr><td>Talk to a neighbour</td><td class="bad">Missing: one person per activity</td></tr>
+<tr><td>Interrupted, then go on</td><td class="mid">Starts again from the first step</td></tr>
+</table></div>
+<p>Most of this is already designed in <code>docs/research/ai-animated-life-2026-12-07.md</code> (goals, weighted moves, plates that remember what is left, scenes for two), and you gave the go for its order. That design is sound. It should stay the <b>only</b> format for routines: the AI also has a planner with its own record kinds, unused by the game, and filling both would give us two ways to write one routine.</p>
+
+<h2>3. Do we recompile each time we change one animation?</h2>
+<div class="wrap"><table>
+<tr><th>Change</th><th>In a running dev game</th><th>Next test or build</th></tr>
+<tr><td>A grip, gesture, schedule, activity, clip choice, or the clip file itself</td><td class="ok">Reloads</td><td class="bad">Recompiles, except for the clip file</td></tr>
+<tr><td>A new record file beside the others</td><td class="bad">Invisible until it is added to a list in Rust</td><td class="bad">Recompiles</td></tr>
+<tr><td>A blend time or a new state in the movement graph</td><td class="bad">Rust edit, except the shared join times</td><td class="bad">Recompiles, then re-bake</td></tr>
+<tr><td>A sword move or an action rule</td><td class="bad">Rebuild</td><td class="bad">Recompiles</td></tr>
+</table></div>
+<p><b>Cause of the right-hand column:</b> the base data is pulled into the program with <code>include_str!</code>. To the compiler, a text edit is then a code edit. One line in <code>sources.ron</code> marks <code>mw_graphs</code> and the 19 crates above it as changed; one line in a record file marks <code>mw_mods</code> and 13 others. I counted the crates and did not time a rebuild.</p>
+<p><b>Standard fix:</b> make our base content a normal folder mod, read from disk at start by the game, the tests and the bake, and shipped beside the exe. Then a text edit compiles nothing, and a new file is found without a list.</p>
+
+<h2>4. Findings, by what they block</h2>
+<div class="wrap"><table>
+<tr><th>#</th><th>Finding</th><th>Evidence</th><th>Fix</th></tr>
+<tr><td>1</td><td><b>Base data is compiled in</b>, and new files need a Rust list</td><td><code>mw_mods/src/lib.rs:89-128</code>, <code>mw_graphs/src/lib.rs:34</code>, <code>mw_mods/src/disk.rs:35</code></td><td>Base content as a folder mod (section 3)</td></tr>
+<tr><td>2</td><td><b>Nothing in the world can start a routine</b></td><td><code>sf_ai/src/schedule.rs:119</code> knows <code>Stay</code> and <code>Use</code>; the only starter is <code>level/object_use_lab.rs:208</code></td><td>A schedule act <code>Do(activity)</code>, and places by kind (nearest inn, home, work)</td></tr>
+<tr><td>3</td><td><b>The routine vocabulary is too small</b></td><td><code>sf_interaction/src/activity.rs:54-67</code>; seated uses refused at <code>mw_walkers_bevy/src/activity.rs:434</code></td><td>Already planned: goals and weighted moves (L2), seated uses (L6)</td></tr>
+<tr><td>4</td><td><b>The movement graph is Rust.</b> A test fails if the text file differs from what the Rust generates. "Joins are data" (f029d276) is only partly true: the table of join kinds is still a Rust function, and 885 transitions in the humanoid file carry their own number</td><td><code>mw_graphs/src/build.rs:485</code>, <code>mw_graphs/src/tests.rs:12</code></td><td>A short authored file (states, groups, named joins, op settings) that generic code expands. Nobody should hand-edit the 300 KB result</td></tr>
+<tr><td>5</td><td><b>Turns, get-ups and gaits are fixed lists.</b> The get-up list exists twice and must be kept in the same order by hand</td><td><code>build.rs:205, 221, 436</code>; <code>mw_delirium_bevy/src/lib.rs:111</code></td><td>One record per move (<code>sf.anim.move</code>, the survey's S4, S5, S7)</td></tr>
+<tr><td>6</td><td><b>A mod cannot ship a clip</b>, and two clip mods erase each other</td><td><code>mw_bake/src/sources.rs:128</code>, <code>mw_graphs/src/sources.rs:365</code></td><td>The clip list as records, clip files found in mods (S2, S3)</td></tr>
+<tr><td>7</td><td><b>One-case code where a routine belongs:</b> the lamplighter; errands, a second step machine that only a lab starts; the greeting gesture, always "fidget 2"</td><td><code>lamp_round.rs:175-197</code>, <code>errand.rs:60</code>, <code>greeting.rs:460</code> in <code>mw_walkers_bevy/src</code></td><td>Each becomes an activity or a gesture record</td></tr>
+<tr><td>8</td><td><b>Behaviour hangs on a content name.</b> Only clips named <code>bed.lie</code> put someone to sleep; only <code>seat.</code> clips get the hip fit</td><td><code>mw_walkers_bevy/src/slot_use.rs:95, 345, 947</code></td><td>Two fields on the clip family record</td></tr>
+<tr><td>9</td><td><b>Closed lists of kinds:</b> 4 pose families, 7 tags, 21 furniture words, and which classes and factions count as guard, publican or public</td><td><code>mw_interaction/src/data.rs:25-29</code>, <code>furniture.rs:54-98</code>, <code>mw_ai/src/ambient.rs:33-51</code></td><td>Records, plus one shared "who" condition for schedules, shelter and rounds</td></tr>
+<tr><td>10</td><td><b>Sword moveset and action rules skip the mod system</b></td><td><code>mw_combat/src/lib.rs:46</code>, <code>mw_player_bevy/src/lib.rs:322</code></td><td>Read them like every other record</td></tr>
+<tr><td>11</td><td><b>A typo in a routine is silent.</b> A misspelt seat tag is accepted and the NPC just never finds a seat</td><td><code>sf_interaction/src/activity.rs:149-154</code></td><td>Check tags at load and report them. This matters more as more is written in text</td></tr>
+<tr><td>12</td><td><b>NPC movement and impact numbers</b> not declared as tunables</td><td><code>walkers.rs:1362-1367</code>, <code>physics.rs:311-319</code> in <code>mw_walkers_bevy/src</code></td><td>The survey's S10</td></tr>
+</table></div>
+<p><b>Unbuilt, not hardcoded:</b> fleeing (the request is sent and nothing reads it), guards confronting, NPCs reporting a crime, and fight tactics in the game.</p>
+<p><b>Looks hardcoded, is right:</b> the step words themselves, slots measured from meshes, the undo of an interrupted routine, who owns which body part, search and path solving, the wander and greeting rules ported from OpenMW, and Morrowind's own file names.</p>
+
+<h2>5. Against the industry</h2>
+<p>Code holds the verbs, solvers and kinds of condition. Data holds which verb, in what order, under which condition, with which clip and blend.</p>
+<div class="wrap"><table>
+<tr><th>Question</th><th>Elsewhere</th><th>Scrib</th></tr>
+<tr><td>Is a routine data?</td><td>Unreal: a StateTree asset of states, tasks and transitions <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-state-tree-in-unreal-engine">[1]</a>. Bethesda: a package record, a tree of procedures with conditions <a href="https://ck.uesp.net/wiki/Package_Template">[2]</a>*</td><td class="mid">Same shape, too few words</td></tr>
+<tr><td>"Until it is done"</td><td>Unreal: a state usually ends when its task completes <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/overview-of-state-tree-in-unreal-engine">[1]</a></td><td class="bad">Missing, designed (L2)</td></tr>
+<tr><td>What an object offers</td><td>Unreal: a Smart Object definition with slots and tags, and no execution logic <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview">[3]</a></td><td class="mid">Same, but the kinds are in Rust</td></tr>
+<tr><td>Clips at a spot</td><td>Cyberpunk: workspot files with sequences of clips <a href="https://wiki.redmodding.org/cyberpunk-2077-modding/modding-guides/animations/abusing-workspots">[4]</a>*</td><td class="ok">Match</td></tr>
+<tr><td>Variants by condition</td><td>RDR2: conditional animation files <a href="https://github.com/femga/rdr3_discoveries/blob/master/animations/scenarios/README.md">[5]</a>*. Unreal: Chooser tables <a href="https://dev.epicgames.com/documentation/unreal-engine/dynamic-asset-selection-in-unreal-engine?lang=en-US">[6]</a></td><td class="mid">Gestures yes, routines no</td></tr>
+<tr><td>Blend times</td><td>On the transition, in the asset: Unreal <a href="https://dev.epicgames.com/documentation/unreal-engine/transition-rules-in-unreal-engine">[7]</a>, Godot <a href="https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html">[8]</a></td><td class="bad">In Rust</td></tr>
+<tr><td>Animation states</td><td>Naughty Dog: written in their own script language, which compiles to loadable data <a href="https://www.slideshare.net/slideshow/statebased-scripting-in-uncharted-2-among-thieves/7093984">[9]</a></td><td class="bad">In Rust</td></tr>
+<tr><td>Checking the data</td><td>Unreal: a validation command made for automated checks <a href="https://dev.epicgames.com/documentation/unreal-engine/data-validation-in-unreal-engine">[10]</a></td><td class="mid">At load, with gaps (finding 11)</td></tr>
+</table></div>
+<p class="dim">* Weaker source: community documentation, or for Bethesda only search extracts (the page refused to open). No source describes the exact inn meal. Nothing solid was found on The Sims, Kingdom Come 2 or how Decima authors its plans.</p>
+
+<h2>6. Do agents have the guidelines they need?</h2>
+<p><b>Not yet.</b> <code>CONTRIBUTING.md</code> says content is data and everything is a mod. Agents still got it wrong, for reasons we can fix:</p>
+<div class="wrap"><table>
+<tr><th>Hole</th><th>What it let through</th></tr>
+<tr><td>The examples are "tables, movesets, poses, dialogue packs, settings rows". Routines, clip lists, transitions and "who does what" are not named</td><td>The turn list (c041d151, 2026-12-08), a week after the rule</td></tr>
+<tr><td>It allows <code>include_str!</code> as the bottom layer</td><td>Every base file is compiled in</td></tr>
+<tr><td>It does not say that a file generated from Rust is not data</td><td>The movement graph</td></tr>
+<tr><td>It gives no simple test for an agent to apply</td><td>Agents call something "data" when only part of it is</td></tr>
+<tr><td>No page says which file a thing goes in. There are about 25 record kinds for AI, animation and interaction, spread over specs</td><td>Writing Rust is easier than finding the right file</td></tr>
+<tr><td>The automatic check only reads named constants and default values. Not name lists, not numbers inside expressions</td><td>It passes today, with all of the above in place</td></tr>
+</table></div>
+
+<h3>Proposed text for CONTRIBUTING "Design constraints"</h3>
+<p class="dim">Not applied. The <code>include_str!</code> line takes effect once step 2 below is done.</p>
+<pre><code>- **Content is a text file, never Rust (owner 2026-12-08).** The test: can the owner change it, *and add one more*,
+  by saving a file while a dev build runs? If not, the slice is not done.
+  - **Rust:** verbs (walk, sit, take, use), solvers, kinds of condition, the runners, file formats.
+  - **Files:** which clip, in what order, until when, who, where, how often, blend times, marks, kinds of object and
+    which objects are of that kind. A routine (a meal, a shift, a lamp round) is an activity record.
+  - **Never in Rust:** a list of clip, state, slot, record, class or faction names; a state machine for one routine;
+    behaviour that tests a content name (`== "bed.lie"`: add a field to its record); a blend time at a transition.
+  - A file generated from Rust is not data: the Rust is the source. `include_str!` is for shaders and test
+    fixtures, never for content.
+  - A word is missing from the format? Add a generic one, with a test that uses it under a made-up name. Never a
+    host for one case.
+  - Which file: `docs/wiki/engine/content-as-data.md`. The commit says "one more needs: a file" or why not. A
+    reviewer treats a breach as a blocker.</code></pre>
+<p>With it: that one-page map of files, and the survey's second pass of the automatic check (name lists, blend numbers, feel numbers, RON inside Rust), plus <code>include_str!</code> of content. Each count may only go down, as today.</p>
+
+<h2>7. Can you trust the hardcoding survey?</h2>
+<p><b>Yes, as a work list.</b> Every finding we re-checked was real, though some line numbers have moved, and it says openly what it did not read. Corrections:</p>
+<ul>
+<li><b>Missed:</b> the compiled-in data (finding 1), the closed lists of kinds (9), the <code>seat.</code> name test (8), silent typos (11), and that the routine vocabulary is too small for a meal (3).</li>
+<li><b>Not covered:</b> most of the AI side. This audit read much of it, not all.</li>
+<li><b>Partly overtaken:</b> four kinds of join now have names, and which clips settle is record data. Its step S9 is smaller than written.</li>
+<li><b>Order:</b> it puts schedules starting activities late (S8). For your goal that belongs much earlier.</li>
+</ul>
+
+<h2>8. Recommended order</h2>
+<p>The fix on <code>wt/joins</code> touches the same files and is still being edited, so it finishes first.</p>
+<div class="wrap"><table>
+<tr><th>Step</th><th>What</th><th>Done when</th></tr>
+<tr><td>1</td><td><b>Guidelines and check:</b> the text above, the file map, the wider automatic check (S1). No Rust</td><td>A planted clip list and a planted blend number both fail the check</td></tr>
+<tr><td>2</td><td><b>Base content as a folder</b> (findings 1 and 10)</td><td>Editing a text file, then testing, compiles nothing; a new file is found by itself</td></tr>
+<tr><td>3</td><td><b>Clips and moves as records</b> (S2 to S5, S7), before walk starts and stops are built, or they will add more lists</td><td>A test mod adds a 45 degree turn with its own clip, no Rust</td></tr>
+<tr><td>4</td><td><b>Routines that run in the world:</b> schedules start activities, places by kind, then goals and weighted moves (L2, L3). Lamplighter and errands move onto it</td><td>A made-up routine, written only in a test mod's text file, starts from a schedule and ends on its goal</td></tr>
+<tr><td>5</td><td><b>The movement graph as a short authored file</b> (S9)</td><td>The expanded graph equals today's; changing one blend is one line</td></tr>
+<tr><td>6</td><td><b>Open the closed lists</b> (findings 8 and 9) and declare the leftover numbers (S10)</td><td>A kneeling spot, and a bed with its own clips that people sleep in, from a text file</td></tr>
+</table></div>
+<p>Steps 1, 2, 3 and 5 should not change how the game looks or plays. Step 4 is where you see a difference.</p>
+
+<h3>Decided after this report (owner, 2026-12-08)</h3>
+<p>Fix the mechanism, never one case: the inn meal is an example in this report, not a target. Step 4 adds generic words to the routine format, each tested under a made-up name. Steps 1 and 2 go first.</p>
+<p>Step 5 keeps our own graph runtime: no crate does this better. The sources are in <code>docs/research/anim-graph-text-and-hot-reload-2026-12-08.md</code>.</p>
+
+<h2>What was not checked</h2>
+<ul>
+<li>Nothing was run. The reload behaviour is read from the code and its documentation.</li>
+<li>Not read: creatures, most of the crime code, perception details, script-driven AI, most of <code>walkers.rs</code>.</li>
+<li>"Only a lab starts it" and "nothing reads it" come from searching the non-test code.</li>
+<li>The wiki page <code>nav-and-ai.md</code> is out of date in two places: line 89 (publicans do have a schedule) and line 134 (schedules do send NPCs to use beds).</li>
+</ul>
+</main>
+</body>
+</html>

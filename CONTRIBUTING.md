@@ -151,11 +151,23 @@ Read in this order, and only what your task needs:
   (`mw_devtools_bevy/src/perf/tunables.rs` `CATALOG`) and registered by the system's own plugin, never only by a test
   level; the values a system reads are rebuilt from the `Tunables` store, with a headless test that an override changes
   the behaviour. A game's value for a framework tunable is its base mod's override, never a parallel `mw.` copy. UI
-  look values (sizes, colours, margins) come from `ui.theme` tokens. Content (tables, movesets, poses, dialogue packs,
-  settings rows) is data read through `sf_vfs` / `sf_mods`, patchable by a mod; an embedded `include_str!` is at most
-  the bottom layer. Player-facing text is Fluent (`l10n/`), never an English literal. `// tunables: const (<reason>)`
+  look values (sizes, colours, margins) come from `ui.theme` tokens. Content is data (next rule). Player-facing text is Fluent (`l10n/`), never an English literal. `// tunables: const (<reason>)`
   only for the const cases above. This is also what keeps a later scripting layer (Luau) cheap: scripts and mods tune
   and extend through the same tunables and data, not through Rust edits.
+- **Content is a text file, never Rust (owner 2026-12-08).** The test: can the owner change it, *and add one more*, by
+  saving a file while a dev build runs? If not, the slice is not done. Which file: `docs/wiki/engine/content-as-data.md`.
+  - **Rust:** verbs (walk, sit, take, use), solvers, kinds of condition, the runners, file formats.
+  - **Files**, read through `sf_vfs` / `sf_mods` and patchable by a mod: which clip, in what order, until when, who,
+    where, how often, blend times, marks, kinds of object and which objects are of that kind, movesets, poses, dialogue
+    packs, settings rows. A routine (a meal, a shift, a lamp round) is an activity record.
+  - **Never in Rust:** a list of clip, state, slot, record, class or faction names; a state machine for one routine;
+    behaviour that tests a content name (`== "bed.lie"`: add a field to its record); a blend time at a transition.
+  - **Build the mechanism, never the case.** A word is missing from a format? Add a generic one, with a test that uses
+    it under a made-up name. Never a host for one routine.
+  - A file generated from Rust is not data: the Rust is the source. No new `include_str!` of content; the ones left are
+    counted and go when the base content becomes a folder.
+  - `node tools/content-census.mjs --check` must pass (CI; a crate's count may only go down). The commit says "one more
+    needs: a file" or why not. A reviewer treats a breach as a blocker.
 - **Framework/game split, one-way:** `superfargoth/` never depends on `bevyrrowind/` and never names Morrowind
   (or any game's) formats, IDs, units or conventions; add an adapter hook instead. Morrowind-specific ports live
   in `bevyrrowind/`.
