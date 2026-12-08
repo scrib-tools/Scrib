@@ -173,7 +173,10 @@ fn real_install_a_balmora_shopkeeper_keeps_hours_unless_the_switch_is_off() {
 /// The family of a bed's lying slot (`mw_interaction` bed defs).
 const BED_LIE: &str = "bed.lie";
 
-/// `MA8e` reachability for the owner's Balmora day check (AI-4): every Balmora NPC the game schedules
+/// The patterns of who owns no bed (`schedules.ron`).
+const NO_BED: [&str; 2] = ["mw.shop_no_bed", "mw.commoner_no_bed"];
+
+/// `MA8e` reachability for the owner's Balmora day check (AI-4): every Balmora NPC the game schedules with a bed
 /// (no vanilla publican is, `MA8c`) gets a route from its post to its bed on the real door graph, and,
 /// with a bake, its bed's def has a `bed.lie` slot. Vanilla house doors are locked (the commoners'
 /// own, `lock 30`, no key), so the route reads the doors as this NPC does (`DoorOpeners`, `MA8g1`: a
@@ -225,7 +228,10 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
     let scheduled = balmora_scheduled(db, &rules);
     for s in &scheduled {
         let sched = &rules.index().schedules[&s.key];
-        let bed = &sched.windows.iter().find(|w| matches!(w.act, sf_ai::WindowAct::Use { .. })).expect("a bed window").place;
+        let bed = sched.windows.iter().find(|w| matches!(w.act, sf_ai::WindowAct::Use { .. })).map(|w| &w.place);
+        // Who owns no bed in town stays by its post at night; every other pattern has a bed.
+        assert_eq!(bed.is_none(), NO_BED.contains(&s.pattern.as_str()), "{} ({}): bed window {bed:?}", s.npc, s.pattern);
+        let Some(bed) = bed else { continue };
         let never = |_: LinkId| false;
         let today = graph.route(&s.post, bed, &|id| states.state(id), &RouteRules { speed_mps: 1.5, traverse: TraverseTimes::default(), unlock: &never });
         let opener = Opener::of_npc(db.get::<Npc>(&s.npc).expect("the NPC record"));
