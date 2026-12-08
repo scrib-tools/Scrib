@@ -107,13 +107,14 @@ pub struct ShopKeeper {
     pub level: i32,
 }
 
-/// Registers [`SCHEDULE_RULE_KIND`] and the framework's `sf.ai.schedule` it points at. Call once before loading
+/// Registers [`SCHEDULE_RULE_KIND`], the place rules ([`crate::places`]) and the framework's kinds they point at. Call once before loading
 /// mods (registering again is a no-op).
 ///
 /// # Errors
 /// A kind already registered with another type.
 pub fn register_schedule_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     sf_ai::register_schedule_kinds(db)?;
+    crate::places::register_kind(db)?;
     db.register_serde::<ScheduleRule>(SCHEDULE_RULE_KIND)
 }
 
@@ -137,7 +138,7 @@ pub fn town_of(cell: &Cell) -> &str {
 }
 
 impl Who {
-    fn picks(&self, npc: &Npc, cell: &Cell) -> bool {
+    pub(crate) fn picks(&self, npc: &Npc, cell: &Cell) -> bool {
         match self {
             Self::Serves => !npc.ai_data.services.is_empty(),
             Self::Class(class) => same(&npc.class, class),
@@ -512,12 +513,12 @@ fn with_post_radius(mut sched: ResolvedSchedule, def: &ScheduleDef, wander_m: f3
     sched
 }
 
-/// Bed placements with an owner, by the owner's lowercase id.
-fn owned_beds(db: &RecordDb) -> HashMap<String, Vec<Bed>> {
-    let mut bed_ids = HashSet::new();
+/// The kind of every piece of furniture, by its lowercase record id.
+pub(crate) fn furniture_kinds(db: &RecordDb) -> HashMap<String, Kind> {
+    let mut kinds = HashMap::new();
     let mut add = |id: &RecordId, mesh: &str| {
-        if classify(id.as_str(), mw_world::model_path(mesh).as_deref()) == Some(Kind::Bed) {
-            bed_ids.insert(id.as_str().to_ascii_lowercase());
+        if let Some(kind) = classify(id.as_str(), mw_world::model_path(mesh).as_deref()) {
+            kinds.insert(id.as_str().to_ascii_lowercase(), kind);
         }
     };
     for (id, r) in db.iter::<Static>() {
@@ -529,12 +530,18 @@ fn owned_beds(db: &RecordDb) -> HashMap<String, Vec<Bed>> {
     for (id, r) in db.iter::<Container>() {
         add(id, &r.mesh);
     }
+    kinds
+}
+
+/// Bed placements with an owner, by the owner's lowercase id.
+fn owned_beds(db: &RecordDb) -> HashMap<String, Vec<Bed>> {
+    let furniture = furniture_kinds(db);
     let mut beds: HashMap<String, Vec<Bed>> = HashMap::new();
     for (cell_id, cell) in db.iter::<Cell>() {
         let town = if cell.is_interior() { town_of(cell) } else { "" };
         for (&(source, refr_index), reference) in &cell.references {
             let Some(owner) = reference.owner.as_deref().map(str::trim).filter(|o| !o.is_empty()) else { continue };
-            if reference.deleted == Some(true) || !bed_ids.contains(&reference.id.to_ascii_lowercase()) {
+            if reference.deleted == Some(true) || furniture.get(&reference.id.to_ascii_lowercase()) != Some(&Kind::Bed) {
                 continue;
             }
             beds.entry(owner.to_ascii_lowercase()).or_default().push(Bed {

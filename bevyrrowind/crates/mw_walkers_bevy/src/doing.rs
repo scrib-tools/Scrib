@@ -139,6 +139,12 @@ fn has_clip(uses: &ObjectUseTable, animator: &Animator, ask: ClipAsk<'_>) -> boo
     }
 }
 
+/// How the body drawn by `animator` plays `activity` (a row of the offer table).
+#[cfg(test)]
+pub(crate) fn plays(uses: &ObjectUseTable, lib: &LifeTable, activity: &Activity, stand_ins: bool, animator: &Animator) -> sf_interaction_bevy::sf_interaction::life::Playable {
+    sf_interaction_bevy::sf_interaction::life::playable(lib, activity, &[PICK_UP_USE, PUT_DOWN_USE], stand_ins, &mut |ask| has_clip(uses, animator, ask))
+}
+
 /// The name of an offer table's one body.
 const BODY: &str = "body";
 

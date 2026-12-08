@@ -239,6 +239,18 @@
     carry_class: "pole",
     clips: "use.carry.broom",
   )),
+  define(kind: "sf.interact.use", id: "broom.pick_up", value: (
+    grips: { "main": (at: "handle_mid", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 0.9, pivot: "handle_mid", twist: 180.0) },
+    carry_class: "pole",
+    layer: full,
+    clips: "use.pick_up.broom",
+  )),
+  define(kind: "sf.interact.use", id: "broom.put_down", value: (
+    grips: { "main": (at: "handle_mid", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 0.9, pivot: "handle_mid", twist: 180.0) },
+    carry_class: "pole",
+    layer: full,
+    clips: "use.put_down.broom",
+  )),
   define(kind: "sf.interact.use", id: "broom.sweep", value: (
     hands: both,
     grips: {
@@ -247,11 +259,24 @@
     },
     keep: [(axis: "down", toward: "world_down", within: 40.0, during: "sweep")],
     clips: "use.sweep.broom",
+    channels: [hand_l, hand_r], held: true, length_s: 2.0,
   )),
   define(kind: "sf.interact.use", id: "book.carry", value: (
     grips: { "main": (at: "spine", palm: (t: (-0.01, 0.0, 0.0), r: (0.0, 90.0, 0.0)), pose: "flat_support", curl: 0.7, pivot: "body", twist: 180.0) },
     carry_class: "one_hand",
     clips: "use.carry.book",
+  )),
+  define(kind: "sf.interact.use", id: "book.pick_up", value: (
+    grips: { "main": (at: "spine", palm: (t: (-0.01, 0.0, 0.0), r: (0.0, 90.0, 0.0)), pose: "flat_support", curl: 0.7, pivot: "body", twist: 180.0) },
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.pick_up.book",
+  )),
+  define(kind: "sf.interact.use", id: "book.put_down", value: (
+    grips: { "main": (at: "spine", palm: (t: (-0.01, 0.0, 0.0), r: (0.0, 90.0, 0.0)), pose: "flat_support", curl: 0.7, pivot: "body", twist: 180.0) },
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.put_down.book",
   )),
   define(kind: "sf.interact.use", id: "book.read", value: (
     hands: both,
@@ -261,15 +286,29 @@
     },
     keep: [(axis: "up", toward: "bone:mouth", within: 30.0, during: "read")],
     clips: "use.read.book",
+    channels: [hand_l, hand_r, gaze], held: true, length_s: 8.0,
   )),
   define(kind: "sf.interact.use", id: "hammer.carry", value: (
     grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0, pivot: "handle", twist: 180.0) },
     carry_class: "one_hand",
     clips: "use.carry.hammer",
   )),
+  define(kind: "sf.interact.use", id: "hammer.pick_up", value: (
+    grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0, pivot: "handle", twist: 180.0) },
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.pick_up.hammer",
+  )),
+  define(kind: "sf.interact.use", id: "hammer.put_down", value: (
+    grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0, pivot: "handle", twist: 180.0) },
+    carry_class: "one_hand",
+    layer: full,
+    clips: "use.put_down.hammer",
+  )),
   define(kind: "sf.interact.use", id: "hammer.strike", value: (
     grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0) },
     clips: "use.strike.hammer",
+    channels: [hand_r], held: true, length_s: 1.2,
   )),
   define(kind: "sf.interact.use", id: "bucket.carry", value: (
     grips: { "main": (at: "bail", palm: (t: (0.0, 0.03, 0.0), r: (90.0, 0.0, 0.0)), pose: "hook_handle", curl: 1.0, pivot: "bail", twist: 180.0) },

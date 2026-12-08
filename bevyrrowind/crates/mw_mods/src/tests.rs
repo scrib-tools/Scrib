@@ -285,10 +285,19 @@ fn the_builtin_schedules_tile_the_day_and_their_rules_are_ordered() {
     let day_start = (cal.start_instant().0 / day_ms + 10) * day_ms;
     for (id, def) in db.iter::<ScheduleDef>() {
         let r = sf_ai::schedule::resolve(id.clone(), def, &cal, anchors).unwrap().unwrap_or_else(|| panic!("{id} resolves"));
-        assert_eq!(r.windows.len(), 2, "{id}");
-        let (post, bed) = (&r.windows[0], &r.windows[1]);
-        assert_eq!((post.place.worldspace.0.to_string(), post.to), ("t.post".to_owned(), bed.from), "{id}");
-        assert!(matches!(post.act, WindowAct::Stay { .. }), "{id}");
+        // The waking windows (place and occasion), each an activity of its place, then the bed.
+        let want: &[(&str, &str)] = match id.as_str() {
+            "mw.shop" => &[("t.post", "work"), ("t.bed", "evening")],
+            "mw.tavern" => &[("t.post", "work")],
+            "mw.commoner" => &[("t.post", "work"), ("t.post", "evening")],
+            other => panic!("{other}"),
+        };
+        let (bed, awake) = r.windows.split_last().unwrap();
+        let got: Vec<_> = awake.iter().map(|w| (w.place.worldspace.0.to_string(), w.occasion.clone().unwrap_or_default())).collect();
+        assert_eq!(got, want.iter().map(|(p, o)| ((*p).to_owned(), (*o).to_owned())).collect::<Vec<_>>(), "{id}");
+        assert!(awake.iter().all(|w| matches!(w.act, WindowAct::Do { .. })), "{id}");
+        assert!(r.windows.windows(2).all(|w| w[0].to == w[1].from), "{id}: each window ends where the next starts");
+        let post = &r.windows[0];
         assert_eq!(bed.place.worldspace.0.to_string(), "t.bed", "{id}");
         assert_eq!(bed.act, WindowAct::Use { radius_m: 3.0, tags: vec!["bed.lie".into()] }, "{id}");
         assert_eq!(bed.to, post.from, "{id}: the bed window ends where the post window starts");

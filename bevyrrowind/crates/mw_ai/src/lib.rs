@@ -29,6 +29,7 @@ pub mod night_locks;
 pub mod packages;
 pub mod pathgrid;
 pub mod placed;
+pub mod places;
 pub mod policy;
 pub mod relations;
 pub mod schedules;
@@ -65,6 +66,8 @@ mod tests_packages;
 mod tests_policy;
 #[cfg(test)]
 mod tests_relations;
+#[cfg(test)]
+mod tests_places;
 #[cfg(test)]
 mod tests_schedules;
 #[cfg(test)]

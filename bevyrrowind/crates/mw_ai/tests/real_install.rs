@@ -536,3 +536,58 @@ fn every_real_npc_class_has_a_temperament() {
     assert!(missing.is_empty(), "classes without a temperament row: {missing:?}");
     assert_eq!(spread.len(), 5, "every shipped temperament is used");
 }
+
+/// LF-3: every `Do` window of Balmora's and Seyda Neen's scheduled NPCs lies in a place of the shipped rules that offers at
+/// least two things for its occasion; printed: who is in which, and what it holds.
+#[test]
+fn scheduled_npcs_have_places_that_offer_something() {
+    use std::collections::BTreeMap;
+
+    use mw_ai::schedules::{ScheduleIndex, register_schedule_kinds, town_of};
+    use sf_ai::place::{Areas, PlaceKinds};
+    use sf_ai::{ActorKey, WindowAct};
+    use sf_records::{RecordFormat, SourceId, apply_record_file};
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return;
+    };
+    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
+    let mut content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let db = &mut content.db;
+    register_schedule_kinds(db).unwrap();
+    let builtin = db.add_source("mw", &[]);
+    for file in ["records/schedules.ron", "records/places.ron"] {
+        let outcome = apply_record_file(db, builtin, &mw_base::GAME.text(file), RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
+    let db = &content.db;
+    let (kinds, issues) = PlaceKinds::from_db(db);
+    assert!(issues.is_empty(), "{issues:?}");
+    let (found, bad) = mw_ai::places::areas(db);
+    assert!(bad.is_empty(), "{bad:?}");
+    let (mut areas, mut of) = (Areas::default(), BTreeMap::<String, usize>::new());
+    for a in found {
+        *of.entry(a.kind.to_string()).or_default() += 1;
+        areas.insert(a);
+    }
+    eprintln!("areas: {of:?}");
+    let cal = sf_calendar::CalendarView::new(&sf_calendar::Calendar::default()).unwrap();
+    let index = ScheduleIndex::build(db, &cal);
+    let mut seen = 0;
+    for (_, cell) in db.iter::<Cell>().filter(|(_, c)| ["Balmora", "Seyda Neen"].iter().any(|t| town_of(c).eq_ignore_ascii_case(t))) {
+        for (&(source, refr_index), reference) in &cell.references {
+            let key = ActorKey(mw_world::ids::placement_id(&db.source(SourceId(source)).name, refr_index).0);
+            let Some(sched) = index.schedules.get(&key) else { continue };
+            for (i, w) in sched.windows.iter().enumerate() {
+                let (WindowAct::Do { radius_m, .. }, Some(occasion)) = (&w.act, &w.occasion) else { continue };
+                let here: Vec<_> = areas.in_range(&w.place, *radius_m).collect();
+                let offers = here.iter().flat_map(|a| kinds.offers(&a.kind).unwrap().values()).filter(|o| o.occasions.contains(occasion)).count();
+                let names: Vec<String> = here.iter().map(|a| format!("{} ({}, {:.0} m)", a.kind, a.id, a.reach_m)).collect();
+                eprintln!("{} in {:?}, {} window {i} {occasion}: {offers} offers of {names:?}", reference.id, cell.name, sched.id);
+                assert!(offers >= 2, "{} has nothing to do for {occasion}", reference.id);
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 10, "{seen} windows");
+}

@@ -86,7 +86,12 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (`mw_walkers_bevy/src/schedule_edges.rs`, before the drive, `MorrowindPolicy`: the pair sits above the record
   packages and keeps them), a fresh stack on seed. In play the rules are Morrowind's day patterns (MA8,
   `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
-  08-20, commoners 07-21, then home to an owned bed; publicans, guards and quest NPCs stay vanilla.
+  08-20, commoners 07-21, then home to an owned bed (a shopkeeper has an evening there, 20-22, before it lies down);
+  publicans, guards and quest NPCs stay vanilla. Those hours are `Do` windows (LF-3): the NPC does one thing after another that
+  its place offers for the window's occasion (`work`, `evening`), or stays when nothing fits (`mw_walkers_bevy/src/doing.rs`
+  chooses, `activity.rs` performs). Places and offers are `places.ron`: `mw.ai.place_rule` gives an interior its kind by who is
+  placed in it, its furniture and its town, and a street around posts (`mw_ai/src/places.rs`, loaded by
+  `mw_exterior_bevy/src/ai_places.rs`); log lines start with `life:`. Nothing refills an emptied cup, so drinks run out.
   `mw.rules.ai.schedules` (on; Classic off) inserts or removes `AiSchedules` live. Each NPC's hours move by its own
   seeded offset within `ai.schedule.offset_max_s` (20 game min either way; `sf_ai::stagger_minutes`,
   `MorrowindSchedules::staggered`, rebuilt live), so a town's shops don't all switch on one minute; a rule by NPC or

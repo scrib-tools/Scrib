@@ -211,6 +211,10 @@ define(kind: "sf.ai.offer_group", id: "regatta", value: (on: false)),   // no re
   `self.faction`, `self.rank`, `world.hour`. A thing that already meets the goal (an empty tankard) is not counted.
   A `Do` ranks as its window does: free time (shelter, lamp rounds), reactions, scripts and quests come first, then the same
   choice starts afresh. The group switches are not saved yet.
+- **An activity with no base and no role** wants nothing of the body: while it is the choice, the window's stay and its gestures
+  go on (the host starts nothing), so a place can offer "nothing in particular" with a weight and a length like the rest.
+- **Which areas there are** is the game's: it fills `LifePlaces.areas` from its own rules and keeps those a level named
+  (the showcase: `mw.ai.place_rule`, `bevyrrowind/crates/mw_ai/src/places.rs`, rules and offers in its `places.ron`).
 
 ## Saves, net, debug
 

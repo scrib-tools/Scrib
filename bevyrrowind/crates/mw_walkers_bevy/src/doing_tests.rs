@@ -234,3 +234,79 @@ fn an_actor_has_the_facts_of_its_record() {
     assert_eq!(facts.get("self.mood", 9.5), FactValue::Missing);
     assert_eq!(ActorFacts::of_npc(&Npc::default()).get("self.rank", 0.0), FactValue::Missing, "no faction, no rank");
 }
+
+/// One that wants nothing of the body leaves it to its routine: it is at it (and counted), and walks about as before.
+#[test]
+fn an_offer_that_wants_nothing_of_the_body_leaves_it_to_its_routine() {
+    let (mut app, _) = room(r#"[define(kind: "sf.interact.activity", id: "t.about", value: (moves: [(rest: (9.0, 9.0))]))]"#);
+    let npc = sitter(&mut app, 1, Vec3::new(1.0, 0.0, 1.0));
+    toil(&mut app, 3.0, r#""about": (activity: "t.about", for: ["toil"], stay_min: (10.0, 10.0))"#);
+    set_clock(&mut app, at(9, 0));
+    let from = app.world().get::<Mover>(npc).unwrap().loco.position;
+    let mut far = 0.0f32;
+    until(&mut app, 30, |app| {
+        far = far.max(app.world().get::<Mover>(npc).unwrap().loco.position.delta_f32(from).length());
+        assert!(activity(app, npc).is_none() && app.world().get::<WalkerBody>(npc).is_some_and(|b| b.asked(Part::Activity).is_none()));
+        false
+    });
+    assert_eq!(offer(&app, 1).as_deref(), Some("about"));
+    assert!(far > 0.5, "it wanders: {far} m");
+    assert!(results(&app).is_empty(), "nothing failed");
+}
+
+/// The shipped places: every offer names a loaded activity this body can play, every fact it asks is answered; the work on
+/// stand-ins is in the one group that takes it out.
+#[test]
+fn the_shipped_offers_can_be_played() {
+    let (app, _) = room("");
+    let mut db = RecordDb::new();
+    mw_ai::schedules::register_schedule_kinds(&mut db).unwrap();
+    let src = db.add_source("mw", &[]);
+    for file in ["records/places.ron", "records/schedules.ron"] {
+        let outcome = apply_record_file(&mut db, src, &mw_base::GAME.text(file), RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
+    let (kinds, issues) = PlaceKinds::from_db(&db);
+    assert!(issues.is_empty(), "{issues:?}");
+    let uses = app.world().resource::<ObjectUseData>();
+    let animator = humanoid().map(Animator::new);
+    for (place, offers) in kinds.iter() {
+        for (name, o) in offers {
+            let record = uses.life().activities.get(&o.activity).unwrap_or_else(|| panic!("{place}/{name}: no {}", o.activity));
+            let Some(animator) = &animator else { continue };
+            let row = |stand_ins| crate::doing::plays(uses.table(), uses.life(), record, stand_ins, animator);
+            assert!(row(true).playable, "{place}/{name}");
+            println!("{place}/{name}: {}, without a clip {:?}", o.activity, row(true).missing);
+        }
+    }
+}
+
+/// The shipped work on stand-ins, through a window: taken, used, and put back when the window ends.
+#[test]
+fn the_shipped_stand_in_work_runs_and_ends_clean() {
+    // The hammer on the table beside the cup, the broom upright on the floor.
+    for (id, item, half, at_m) in [
+        ("work.sweep", "misc_com_broom_01", Vec3::new(0.1, 0.7, 0.1), Vec3::new(-1.5, 0.0, -1.0)),
+        ("work.hammer", "hammer_repair", Vec3::new(0.04, 0.12, 0.04), Vec3::new(1.55, 0.8, 1.3)),
+    ] {
+        let Some(asset) = humanoid() else { return };
+        let (mut app, _, npc, _) = tavern_with("", asset, Vec3::new(-0.5, 0.0, 1.5));
+        spawn_item(&mut app, &nav_ws(), 0x78, item, home().offset(at_m + Vec3::Y * (half.y + 0.002)), half);
+        until(&mut app, 1, |_| false);
+        toil(&mut app, 3.0, &format!(r#""x": (activity: "{id}", for: ["toil"])"#));
+        set_clock(&mut app, at(9, 0));
+        let mut uses = BTreeSet::new();
+        until(&mut app, 25, |app| {
+            uses.extend(app.world().get::<ActiveUse>(npc).map(|a| a.use_id.as_str().to_owned()));
+            false
+        });
+        println!("{id}: {uses:?}, at {:?}, now {:?}, {:?}", choice(&app, NPC).map(|c| c.activity), doing(&app, npc), results(&app));
+        assert!(uses.contains("hammer.strike") || uses.contains("broom.sweep"), "{id}: {uses:?} {:?}", results(&app));
+        assert!(results(&app).is_empty(), "{id}: {:?}", results(&app));
+        set_clock(&mut app, at(20, 0));
+        assert!(until(&mut app, 20, |app| !results(app).is_empty()), "{id}: {:?}", doing(&app, npc));
+        assert_eq!(results(&app), [Ok(Outcome::Ended)], "{id}");
+        app.update();
+        assert_eq!(left(&app, npc, NPC), [""; 0], "{id}");
+    }
+}

@@ -89,9 +89,9 @@ fn sync(app: &mut App) -> bool {
 
 /// Over the real install with the builtin schedule records: the first resolved Balmora shopkeeper
 /// (lowest placement), seeded at 07:59, has the bed pair (`go_to` + `use_near`) above its record packages (the
-/// shop's night window is 20-08); the edges push the post pair (`go_to` + `stay_near` at its placement) at
-/// 08:00 and the bed pair again at 20:00. The switch on by default inserts `AiSchedules`; off removes it, and the
-/// same NPC's stack then stays its record packages at all three times. Skips without an install.
+/// shop's night window is 22-08); the edges push the post pair (`go_to` + `do` at its placement) at
+/// 08:00, the evening's at its bed at 20:00 and the bed pair again at 22:00. The switch on by default inserts `AiSchedules`; off removes it, and the
+/// same NPC's stack then stays its record packages at all four times. Skips without an install.
 #[test]
 fn real_install_a_balmora_shopkeeper_keeps_hours_unless_the_switch_is_off() {
     let Some((_, mut db)) = real_db() else { return };
@@ -129,7 +129,7 @@ fn real_install_a_balmora_shopkeeper_keeps_hours_unless_the_switch_is_off() {
         directives.insert(seeded(t(7, 59), schedules));
         let (mut edges, mut store, policy, mut events) = (AiScheduleEdges::default(), AiLogical::default(), Renewing::default(), Vec::new());
         let mut out = Vec::new();
-        for now in [t(7, 59), t(8, 0), t(20, 0)] {
+        for now in [t(7, 59), t(8, 0), t(20, 0), t(22, 0)] {
             apply_schedule_edges(&mut edges, &mut directives, &mut store, schedules, false, now, &policy, &mut events);
             let s = directives.get(key).unwrap();
             let goal = match &s.top().unwrap().spec.kind {
@@ -144,15 +144,19 @@ fn real_install_a_balmora_shopkeeper_keeps_hours_unless_the_switch_is_off() {
     let on = run(Some(&schedules));
     eprintln!("on: {:?}", on.iter().map(|(s, _)| s).collect::<Vec<_>>());
     let bed_pair = [("go_to", DirectiveSource::Schedule), ("use_near", DirectiveSource::Schedule)];
-    assert_eq!(on[0].0[..2], bed_pair, "07:59: still the night's bed window (20-08), from seed");
+    assert_eq!(on[0].0[..2], bed_pair, "07:59: still the night's bed window (22-08), from seed");
     assert_eq!(on[0].0[2..], record_only[..]);
     assert_eq!(on[0].1.as_ref(), Some(&bed), "07:59: to the bed");
-    assert_eq!(on[1].0[..2], [("go_to", DirectiveSource::Schedule), ("stay_near", DirectiveSource::Schedule)]);
+    let do_pair = [("go_to", DirectiveSource::Schedule), ("do", DirectiveSource::Schedule)];
+    assert_eq!(on[1].0[..2], do_pair);
     assert_eq!(on[1].0[2..], record_only[..], "08:00: the post pair above the record packages");
     assert_eq!(on[1].1.as_ref(), Some(&home), "08:00: to the post");
-    assert_eq!(on[2].0[..2], bed_pair);
-    assert_eq!(on[2].0[2..], record_only[..], "20:00: the bed pair replaces the post pair");
-    assert_eq!(on[2].1.as_ref(), Some(&bed), "20:00: to the bed");
+    assert_eq!(on[2].0[..2], do_pair);
+    assert_eq!(on[2].0[2..], record_only[..], "20:00: the evening's pair replaces the post pair");
+    assert_eq!(on[2].1.as_ref(), Some(&bed), "20:00: home, where the bed is");
+    assert_eq!(on[3].0[..2], bed_pair);
+    assert_eq!(on[3].0[2..], record_only[..], "22:00: the bed pair replaces the evening's");
+    assert_eq!(on[3].1.as_ref(), Some(&bed), "22:00: to the bed");
 
     // Off: the resource goes, the stacks stay the record packages.
     app.insert_resource(schedules);
@@ -311,7 +315,8 @@ fn a_record_reload_moves_a_pattern_s_hours_live_and_a_broken_one_keeps_the_old()
     let text = &mw_base::GAME.text("records/schedules.ron");
     let edited = text
         .replace(r#"(from: "08:00", to: "20:00", place: Anchor("post")"#, r#"(from: "08:00", to: "22:00", place: Anchor("post")"#)
-        .replace(r#"(from: "20:00", to: "08:00", place: Anchor("bed")"#, r#"(from: "22:00", to: "08:00", place: Anchor("bed")"#);
+        .replace(r#"(from: "20:00", to: "22:00", place: Anchor("bed")"#, r#"(from: "22:00", to: "23:00", place: Anchor("bed")"#)
+        .replace(r#"(from: "22:00", to: "08:00", place: Anchor("bed")"#, r#"(from: "23:00", to: "08:00", place: Anchor("bed")"#);
     assert_ne!(&edited, text, "the fixture edit applies");
     let db_of = |text: &str| {
         let mut db = RecordDb::new();

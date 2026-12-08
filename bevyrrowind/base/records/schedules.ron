@@ -1,7 +1,8 @@
 // Vanilla NPCs' day patterns (builtin mod `mw`; ai-adapter.md "Schedules for vanilla NPCs", MA8). Modern rules
 // only: the Classic preset turns schedules off (`mw.rules.ai.schedules`), as vanilla has none.
 //
-// `sf.ai.schedule` patterns: windows tile the 24 h day. `post` = the NPC's placement (a `Stay` there takes the
+// `Do` = something the place offers for the occasion (`places.ron`), one thing after another; nothing to do = a `Stay`.
+// `sf.ai.schedule` patterns: windows tile the 24 h day. `post` = the NPC's placement (a `Stay` or `Do` there takes the
 // record's wander distance, capped by `radius_m`); `bed` = a bed the NPC owns in its cell or its town (no bed:
 // the pattern does not apply). Times are Guess from Skyrim's stores ~08:00-20:00 (UESP Skyrim:Stores), tune by
 // play. Radii are Guess: the post caps keep a day's wander inside a shop or a street; 3 m finds the bed's slot
@@ -12,21 +13,23 @@
 [
   define(kind: "sf.ai.schedule", id: "mw.shop", value: (
     windows: [
-      (from: "08:00", to: "20:00", place: Anchor("post"), act: Stay(radius_m: 16.0)),
-      (from: "20:00", to: "08:00", place: Anchor("bed"), act: Use(radius_m: 3.0, tags: ["bed.lie"])),
+      (from: "08:00", to: "20:00", place: Anchor("post"), occasion: "work", act: Do(radius_m: 16.0)),
+      (from: "20:00", to: "22:00", place: Anchor("bed"), occasion: "evening", act: Do(radius_m: 3.0)),
+      (from: "22:00", to: "08:00", place: Anchor("bed"), act: Use(radius_m: 3.0, tags: ["bed.lie"])),
     ],
   )),
   // Taverns are the late trade (owner Q3: night trades work at night).
   define(kind: "sf.ai.schedule", id: "mw.tavern", value: (
     windows: [
-      (from: "10:00", to: "02:00", place: Anchor("post"), act: Stay(radius_m: 16.0)),
+      (from: "10:00", to: "02:00", place: Anchor("post"), occasion: "work", act: Do(radius_m: 16.0)),
       (from: "02:00", to: "10:00", place: Anchor("bed"), act: Use(radius_m: 3.0, tags: ["bed.lie"])),
     ],
   )),
   // Out after dawn (06:00), in after dusk (19:00).
   define(kind: "sf.ai.schedule", id: "mw.commoner", value: (
     windows: [
-      (from: "07:00", to: "21:00", place: Anchor("post"), act: Stay(radius_m: 32.0)),
+      (from: "07:00", to: "18:00", place: Anchor("post"), occasion: "work", act: Do(radius_m: 32.0)),
+      (from: "18:00", to: "21:00", place: Anchor("post"), occasion: "evening", act: Do(radius_m: 32.0)),
       (from: "21:00", to: "07:00", place: Anchor("bed"), act: Use(radius_m: 3.0, tags: ["bed.lie"])),
     ],
   )),

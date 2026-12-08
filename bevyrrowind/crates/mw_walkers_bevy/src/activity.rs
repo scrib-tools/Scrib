@@ -16,7 +16,8 @@
 //!   role may only say where the table is).
 //! - **The choice of a `Do`** is looked for in its area instead of around the actor, without things that are used up, and
 //!   once: what nobody fills does not start and the brain picks again. Its end never ends the directive
-//!   ([`ActivityOver::choice`] is the report); it is left politely when the brain chose something else.
+//!   ([`ActivityOver::choice`] is the report); it is left politely when the brain chose something else. One with neither
+//!   bases nor roles wants nothing of the body: the window's stay and its gestures go on until the brain's stay is over.
 //! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, it holds the pose
 //!   and waits, at most `interact.activity.step_timeout_s`; then it does not start either.
 //! - **Claims.** The slot is claimed the moment it is chosen (the slot use then adopts that claim); props are reserved
@@ -1231,7 +1232,10 @@ pub(crate) fn drive_activities(
                 // LF-3: what its brain chose ([`crate::doing`]).
                 DirectiveKind::Do(x) => {
                     let choice = x.doing.as_ref()?;
-                    Some((d.id, d.spec.source, lib.activities.get(&choice.activity)?.clone(), Some(choice.clone())))
+                    let activity = lib.activities.get(&choice.activity)?;
+                    // One that wants nothing of the body leaves it to the routine (module docs).
+                    let wants = !activity.bases.is_empty() || !activity.roles.is_empty();
+                    wants.then(|| (d.id, d.spec.source, activity.clone(), Some(choice.clone())))
                 }
                 _ => None,
             });

@@ -34,4 +34,29 @@
     goal: ["prop.drink.sips <= 0"],
     moves: [(use: "drink", role: "drink", weight: 2.0), (rest: (1.0, 2.0))],
   )),
+  // Nothing in particular: no base and no role, so the body stays with its routine (the wander or the post, the gestures).
+  define(kind: "sf.interact.activity", id: "life.about", value: (moves: [(rest: (10.0, 30.0))])),
+  // Sitting, leaning: a base and nothing else, as long as the place's offer says.
+  define(kind: "sf.interact.activity", id: "rest.sit", value: (bases: ["seat"], roles: { "seat": slot(all: ["seat"]) }, moves: [(rest: (10.0, 30.0))])),
+  // At a bar, a counter or a table's edge.
+  define(kind: "sf.interact.activity", id: "rest.counter", value: (bases: ["counter"], roles: { "counter": slot(all: ["counter"]) }, moves: [(rest: (10.0, 30.0))])),
+  // Against what there is: a wall (a level places these spots; Morrowind's records have none), a counter, a table's edge.
+  define(kind: "sf.interact.activity", id: "rest.lean", value: (bases: ["lean", "counter"], roles: { "at": slot(all: ["lean"]) }, moves: [(rest: (10.0, 30.0))])),
+
+  // On stand-ins (no clip of the use yet): offered in the group `stand_in_work` (`places.ron`), which takes them all out.
+  define(kind: "sf.interact.activity", id: "rest.read", value: (
+    bases: ["seat"],
+    roles: { "seat": slot(all: ["seat"]), "book": prop(any: ["book"], near: "seat", within_m: 1.5) },
+    moves: [(use: "read", role: "book", weight: 4.0), (rest: (1.0, 3.0))],
+  )),
+  define(kind: "sf.interact.activity", id: "work.sweep", value: (
+    bases: ["stand"], spot: (before: "broom"),
+    roles: { "broom": prop(any: ["broom"], within_m: 10.0) },
+    moves: [(use: "sweep", role: "broom", weight: 5.0), (rest: (1.0, 3.0))],
+  )),
+  define(kind: "sf.interact.activity", id: "work.hammer", value: (
+    bases: ["stand"], spot: (before: "hammer", off_m: 0.65),
+    roles: { "hammer": prop(any: ["hammer"], within_m: 10.0) },
+    moves: [(use: "strike", role: "hammer", weight: 6.0), (rest: (1.0, 3.0))],
+  )),
 ]

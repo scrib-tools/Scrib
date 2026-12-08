@@ -1,0 +1,63 @@
+// Places and what there is to do in them (builtin mod `mw`; superfargoth ai-schedules.md "Doing something at a place").
+// A schedule window with `act: Do(...)` says the occasion (`schedules.ron`: "work", "evening"); the place the NPC is in offers
+// what it does. Dev builds mount this file from disk: a save applies to the next choice.
+//
+// `mw.ai.place_rule`: which of Morrowind's places are of which kind. An interior takes the first rule by `order` that fits it:
+// `who` is placed in it (as in `mw.ai.schedule_rule`), the furniture it `holds` (seat, table, counter, bed, shelf), whether it
+// belongs to a `town`. `Around` is the street around the posts of the NPCs it picks, `reach_m` from the first of them.
+//
+// `sf.ai.place`: the offers of a kind of place, by name: the activity (`activities.ron`), `for` which occasions, and optionally
+// `when` (`self.class`, `self.faction`, `self.rank`, `world.hour`), `weight`, `at_once` (NPCs per place), `hours`, `stay_min` (game
+// minutes, a range), `group`. An offer nobody can play or the place has no furniture or thing for is not picked. `about` keeps
+// the NPC at what it did before places offered anything: near its post, with its gestures.
+// Weights and stays are Guess, tune by play (30 game minutes are 1 minute at the default clock).
+[
+  define(kind: "mw.ai.place_rule", id: "mw.tavern", value: (place: "tavern", order: 10, at: Interior(who: Some(Class("Publican"))))),
+  define(kind: "mw.ai.place_rule", id: "mw.smithy", value: (place: "smithy", order: 20, at: Interior(who: Some(Class("Smith"))))),
+  define(kind: "mw.ai.place_rule", id: "mw.shop", value: (place: "shop", order: 30, at: Interior(who: Some(Serves), town: true))),
+  define(kind: "mw.ai.place_rule", id: "mw.home", value: (place: "home", order: 40, at: Interior(holds: ["bed"], town: true))),
+  define(kind: "mw.ai.place_rule", id: "mw.street", value: (place: "street", order: 50, at: Around(who: Wanderer, reach_m: 25.0))),
+
+  // Work without a clip yet (sweep, hammer, read): stand-ins play it. One edit takes all of it out: `on: false`.
+  define(kind: "sf.ai.offer_group", id: "stand_in_work", value: (on: true)),
+
+  define(kind: "sf.ai.place", id: "tavern", value: (offers: {
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 3.0, stay_min: (15.0, 45.0)),
+    "bar": (activity: "rest.counter", for: ["work", "evening"], weight: 3.0, stay_min: (20.0, 60.0)),
+    "sit": (activity: "rest.sit", for: ["evening"], weight: 2.0, stay_min: (30.0, 90.0)),
+    "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 4.0),
+    "drink_standing": (activity: "tavern.drink_standing", for: ["evening"], weight: 2.0),
+    "sweep": (activity: "work.sweep", for: ["work"], at_once: 1, stay_min: (10.0, 25.0), group: Some("stand_in_work")),
+  })),
+  define(kind: "sf.ai.place", id: "shop", value: (offers: {
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 4.0, stay_min: (20.0, 60.0)),
+    "counter": (activity: "rest.counter", for: ["work"], weight: 3.0, stay_min: (20.0, 60.0)),
+    "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 1.0, stay_min: (15.0, 40.0)),
+    "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 2.0),
+    "drink_standing": (activity: "tavern.drink_standing", for: ["evening"], weight: 1.0),
+    "read": (activity: "rest.read", for: ["work", "evening"], weight: 1.0, at_once: 1, stay_min: (15.0, 40.0), group: Some("stand_in_work")),
+    "sweep": (activity: "work.sweep", for: ["work"], weight: 1.0, at_once: 1, stay_min: (10.0, 25.0), group: Some("stand_in_work")),
+  })),
+  define(kind: "sf.ai.place", id: "smithy", value: (offers: {
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 3.0, stay_min: (20.0, 60.0)),
+    "counter": (activity: "rest.counter", for: ["work"], weight: 2.0, stay_min: (15.0, 40.0)),
+    "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 1.0, stay_min: (10.0, 30.0)),
+    "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 2.0),
+    "hammer": (activity: "work.hammer", for: ["work"], when: ["self.class is smith"], weight: 4.0, at_once: 1, stay_min: (20.0, 45.0), group: Some("stand_in_work")),
+  })),
+  define(kind: "sf.ai.place", id: "home", value: (offers: {
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 2.0, stay_min: (10.0, 30.0)),
+    "sit": (activity: "rest.sit", for: ["evening"], weight: 3.0, stay_min: (20.0, 60.0)),
+    "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 3.0),
+    "drink_standing": (activity: "tavern.drink_standing", for: ["evening"], weight: 1.0),
+    "read": (activity: "rest.read", for: ["evening"], weight: 2.0, at_once: 1, stay_min: (20.0, 60.0), group: Some("stand_in_work")),
+    "sweep": (activity: "work.sweep", for: ["work"], weight: 1.0, at_once: 1, stay_min: (10.0, 25.0), group: Some("stand_in_work")),
+  })),
+  define(kind: "sf.ai.place", id: "street", value: (offers: {
+    "about": (activity: "life.about", for: ["work", "evening"], weight: 6.0, stay_min: (20.0, 60.0)),
+    "sit": (activity: "rest.sit", for: ["work", "evening"], weight: 2.0, stay_min: (15.0, 45.0)),
+    "lean": (activity: "rest.lean", for: ["work", "evening"], weight: 2.0, stay_min: (10.0, 30.0)),
+    "drink": (activity: "tavern.drink_and_sit", for: ["evening"], weight: 2.0),
+    "sweep": (activity: "work.sweep", for: ["work"], weight: 1.0, at_once: 1, stay_min: (10.0, 25.0), group: Some("stand_in_work")),
+  })),
+]
