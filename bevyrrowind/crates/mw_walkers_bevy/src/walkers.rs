@@ -432,6 +432,8 @@ pub fn add_held(app: &mut App) {
     use sf_interaction_bevy::{ObjectUseData, ObjectUseSystems};
     use sf_physics_bevy::PhysicsSystems;
     crate::held_host::add(app);
+    // LF-2: stand-ins for moves with no clip (`perform.stand_ins`).
+    crate::stand_in::add(app);
     app.add_message::<crate::npc_hold::HoldProp>()
         .add_message::<crate::npc_hold::LetGo>()
         .add_message::<crate::npc_hold::GiveProp>()

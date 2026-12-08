@@ -10,7 +10,8 @@
 //! - **Object:** the slot word of the placement's first indexed slot (a lamp of the round:
 //!   `lamp`), else the framework's hex.
 //! - **Activity:** a walker holding a slot says what its body does there ([`activity_text`]:
-//!   `going to seat`, `sitting on seat`, `lying in bed`, ...).
+//!   `going to seat`, `sitting on seat`, `lying in bed`, ...); a move performed by a stand-in adds `stand-in <move>` (the
+//!   activity's words: `stand-in take drink`; `crate::stand_in`).
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
@@ -25,6 +26,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, PlacementId};
 
 use crate::slot_use::{WalkerSlotUse, npc_tags};
+use crate::stand_in::StandIn;
 
 /// The prefix of the game's own record ids (schedule patterns `mw.shop`), dropped in labels.
 const GAME_PREFIX: &str = "mw.";
@@ -158,10 +160,18 @@ impl LabelNames for MwLabelNames {
     }
 
     fn activity(&self, world: &World, entity: Entity) -> Option<String> {
-        let phase = world.get::<WalkerSlotUse>(entity)?.phase();
-        let held = phase_slot(&phase)?;
-        let noun = world.get_resource::<InteractionIndex>().and_then(|i| i.0.get(held)).map_or_else(|| "slot".to_owned(), |s| slot_word(s, life(world)));
-        activity_text(&phase, &noun)
+        let slot = || {
+            let phase = world.get::<WalkerSlotUse>(entity)?.phase();
+            let held = phase_slot(&phase)?;
+            let noun = world.get_resource::<InteractionIndex>().and_then(|i| i.0.get(held)).map_or_else(|| "slot".to_owned(), |s| slot_word(s, life(world)));
+            activity_text(&phase, &noun)
+        };
+        // A move performed by a stand-in (dev text): its name.
+        let stand_in = world.get::<StandIn>(entity).map(|s| format!("stand-in {}", s.label));
+        match (slot(), stand_in) {
+            (Some(a), Some(b)) => Some(format!("{a}, {b}")),
+            (a, b) => a.or(b),
+        }
     }
 }
 

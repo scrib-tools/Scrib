@@ -74,8 +74,10 @@ fn the_object_use_lab_kit_answers_each_press() {
         assert!(actions.has(id), "{id}");
     }
     let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
-    assert_eq!(keys, [5, 6]);
+    assert_eq!(keys, [5, 6, 7, 8]);
     assert_eq!(press(app.world_mut(), "restart", None), Ok("no lab NPC".to_owned()));
+    assert_eq!(press(app.world_mut(), "standing", None), Ok("no lab NPC".to_owned()));
+    assert_eq!(app.world().resource::<ObjectUseLab>().activity, Some(ROUNDS[0].1), "the round is chosen even before the NPC is there");
     assert_eq!(press(app.world_mut(), "reload", None), Ok("object_use.ron: not loaded".to_owned()));
 }
 

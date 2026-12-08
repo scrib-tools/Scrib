@@ -22,8 +22,14 @@
 //!   put-down where the prop belongs, else where it was taken ([`TakenFrom`]). [`Job::Play`]: [`UseHeld`] of the move;
 //!   its marks fire on the record's timing from the moment the use runs, those left at its end. [`Job::Drop`]: the
 //!   hands emptied ([`EmptyHands`]). [`Job::Abort`]: the hands emptied and the slot left at once.
-//! - **Not hosted**, answered `Failed` with the reason: a take, put-back or held move while in a slot (no seated variant
-//!   and no stand-in yet), a move on a thing not in the hand, an `own` take, a move with no clip for this body.
+//! - **Stand-ins** ([`crate::stand_in`], `perform.stand_ins`): a move with no clip for this body, and a take or put-back
+//!   with none, run on a stand-in (the runtime's reach on the record's timing, no clip). **In a base** (a slot) a take, a
+//!   put-back or a held move does not leave it ([`InPlace`]): when the thing (or where it goes) lies within the arm's reach
+//!   (the arm and the trunk's give, `interact.use.trunk_reach_m`, horizontally from the shoulder over where the body is:
+//!   its height there is the base's, not the rest pose's), the clip plays if the body has one that plays over the base (an
+//!   upper-body one), else the stand-in; out of reach the job fails with the numbers. Stand-ins off: a move with no clip,
+//!   and any hand use in a base without an upper-body clip, is not playable (`Failed`).
+//! - **Not hosted**, answered `Failed` with the reason: a move on a thing not in the hand, an `own` take.
 //! - **Props** (the quantities of things) are the host's: kept in [`LifeProps`] and saved with each placement in the
 //!   world overlay (state blob [`PROPS_STATE_OWNER`]).
 //! - **Ends.** The rider done: its things returned, the base left, the directive finished. The rider or the base failed
@@ -32,7 +38,8 @@
 //!   directive stays on the stack and starts afresh when it serves again. It is over once nothing is held, no use runs
 //!   and no claim is left. A body that leaves the walker's hands pre-empts it at once ([`crate::body_lost`]).
 //!
-//! Log: one info line per job as it starts and one for the outcome (`activity: ...`), which is also an [`ActivityOver`].
+//! Log: one info line per job as it starts, one per stand-in (`...: a stand-in plays <use> (<s> s, marks [...])`), one per
+//! mark (`...: mark <name> at <s> s`) and one for the outcome (`activity: ...`), which is also an [`ActivityOver`].
 
 use std::sync::Arc;
 
@@ -56,11 +63,14 @@ use sf_interaction_bevy::sf_interaction::performer::{Ask as BodyAsk, Channel, Ch
 use sf_interaction_bevy::sf_interaction::{
     InteractParams, Op, Request, SlotRef, SlotUser, TagFilter, TagId, UserKey, data::clip_kind,
 };
+use sf_interaction_bevy::object_use::RIGHT;
+use sf_interaction_bevy::sf_interaction::object_use::UseLayer;
 use sf_interaction_bevy::{
     ActiveUse, ClaimRequest, HeldProp, Homes, InteractionDefs, InteractionFrames, InteractionSettings, PICK_UP_USE, PUT_DOWN_USE,
 };
 use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_physics_bevy::Holder;
+use sf_physics_bevy::sf_physics::BodyId;
 use sf_records::RecordId;
 use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
@@ -74,7 +84,9 @@ use crate::lead_in::wrap;
 use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
 use crate::performer::{Part, WalkerBody, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
+use crate::held_host::{carrying_side, reach_body};
 use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
+use crate::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// A prop slower than this rests, m/s.
@@ -256,6 +268,10 @@ struct Work {
     /// A move: seconds since its use runs, and how many of its marks fired.
     t: f32,
     marks: usize,
+    /// The held use it asked for (a move's, a take's or a put-back's).
+    use_id: Option<RecordId>,
+    /// It runs a stand-in or a hand use in place ([`StandIn`], [`InPlace`]): removed when no job does.
+    stand_in: bool,
 }
 
 /// Where to stand for a job, chosen once while its target stays where it is.
@@ -485,6 +501,8 @@ struct Body<'a> {
     taken: Option<&'a TakenFrom>,
     greets: bool,
     reacts: bool,
+    /// Has a [`StandIn`] or [`InPlace`] of its jobs.
+    stood_in: bool,
 }
 
 impl Body<'_> {
@@ -505,9 +523,15 @@ struct Rules<'a> {
     reach_m: f32,
     frames: u64,
     dt: f32,
+    /// `perform.stand_ins`.
+    stand_ins: bool,
 }
 
-const IN_A_SLOT: &str = "no seated take, put-back or held move for this body yet (no seated clip, no stand-in)";
+/// Why a use is not played with stand-ins off.
+fn not_playable(use_id: &str, seated: bool) -> String {
+    let clip = if seated { "no clip that plays over its base" } else { "no clip" };
+    format!("not playable: this body has {clip} for {use_id:?} and stand-ins are off (perform.stand_ins)")
+}
 
 /// One actor's jobs, over this tick's world.
 struct Host<'a, 'w, 's, 'm> {
@@ -592,16 +616,15 @@ impl Host<'_, '_, '_, '_> {
             },
             Job::Leave { .. } => self.leave(w),
             Job::Take { own: true, .. } | Job::Return { own: true, .. } => failed("a thing the actor carries is not hosted yet"),
-            Job::Take { .. } | Job::Return { .. } | Job::Play { .. } if seated => failed(IN_A_SLOT),
             Job::Take { thing, .. } => match w.role_of(thing).and_then(|r| w.prop(r)) {
-                Some(prop) => self.take(w, work, prop),
+                Some(prop) => self.take(commands, (w, job), work, prop, seated),
                 None => failed("no prop fills the role"),
             },
             Job::Return { thing, .. } => match w.role_of(thing).and_then(|r| w.prop(r)) {
-                Some(prop) => self.put_back(commands, w, work, prop),
+                Some(prop) => self.put_back(commands, (w, job), work, prop, seated),
                 None => failed("no prop fills the role"),
             },
-            Job::Play { use_id, thing, .. } => self.play(w, work, use_id, thing),
+            Job::Play { use_id, thing, .. } => self.play(commands, (w, job), work, (use_id, thing), seated),
             Job::Drop { .. } => self.empty_hands(commands, work, false),
             Job::Abort { .. } => {
                 if let Some(s) = w.slot.as_mut() {
@@ -642,7 +665,7 @@ impl Host<'_, '_, '_, '_> {
         if self.body.out_of_slots() && self.body.active.is_none() { one(JobEvent::Done) } else { Step::On }
     }
 
-    fn take(&mut self, w: &mut WalkerActivity, work: &mut Work, prop: Entity) -> Step {
+    fn take(&mut self, commands: &mut Commands, (w, job): (&mut WalkerActivity, &Job), work: &mut Work, prop: Entity, seated: bool) -> Step {
         if !self.body.walker {
             return failed("this body has no routine, so nothing holds a prop for it");
         }
@@ -661,6 +684,24 @@ impl Host<'_, '_, '_, '_> {
         }
         let Some((body, at)) = pose else { return Step::On };
         let target = at.pos.to_f64().as_vec3();
+        let class = self.world.class(prop);
+        if seated {
+            // In its base: the same reach, without leaving it (module docs, "Stand-ins").
+            let Some(class) = class else { return failed("the prop has no class") };
+            if let Some(why) = self.out_of_reach(w, target, &class, PICK_UP_USE) {
+                return failed(why);
+            }
+            if self.clip_here(&class, PICK_UP_USE, true).is_none() && !self.stand_in(commands, (&*w, job), work, &class, PICK_UP_USE, Reach::Take) {
+                return failed(not_playable(PICK_UP_USE, true));
+            }
+            commands.entity(self.body.entity).insert(InPlace);
+            work.stand_in = true;
+            info!("activity: {} reaches for {prop} from its base", self.body.entity);
+            self.asks.hold.write(HoldProp { holder: self.body.entity, prop });
+            w.sent = Some(self.rules.frames);
+            work.asked = true;
+            return one(JobEvent::Progressed);
+        }
         let known = work.stand.filter(|s| s.target.distance(target) <= self.rules.params.use_stand_within_m);
         let stand = if let Some(s) = known {
             s
@@ -674,6 +715,10 @@ impl Host<'_, '_, '_, '_> {
             return e;
         }
         let off = (stand.feet - self.body.feet()).with_y(0.0).length();
+        if let Some(class) = class.filter(|c| self.clip_here(c, PICK_UP_USE, false).is_none()) {
+            // No pick-up clip: a stand-in reaches (else, stand-ins off, the carry takes it at once).
+            self.stand_in(commands, (&*w, job), work, &class, PICK_UP_USE, Reach::Take);
+        }
         info!("activity: {} stands {off:.2} m from the pick-up's place and reaches for {prop}", self.body.entity);
         self.asks.hold.write(HoldProp { holder: self.body.entity, prop });
         w.sent = Some(self.rules.frames);
@@ -681,13 +726,16 @@ impl Host<'_, '_, '_, '_> {
         one(JobEvent::Progressed)
     }
 
-    fn put_back(&mut self, commands: &mut Commands, w: &mut WalkerActivity, work: &mut Work, prop: Entity) -> Step {
+    fn put_back(&mut self, commands: &mut Commands, (w, job): (&mut WalkerActivity, &Job), work: &mut Work, prop: Entity, seated: bool) -> Step {
         if work.asked {
             let over = w.answered(self.rules.frames) && !self.body.holds && self.body.active.is_none();
             return if over { one(JobEvent::Done) } else { Step::On };
         }
         let Some(held) = self.body.held else { return one(JobEvent::Done) };
         let Some((body, _)) = self.world.prop_pose(prop) else { return Step::On };
+        if seated {
+            return self.put_back_in_place(commands, (w, job), work, prop, body);
+        }
         let home = self.world.home(prop).filter(|h| !work.not_home && self.world.can_lie(body, h));
         let Some(place) = home.or(self.body.taken.map(|t| t.0)) else {
             return failed("where it was taken from is not known");
@@ -719,7 +767,15 @@ impl Host<'_, '_, '_, '_> {
         let holder = self.body.entity;
         // The link puts it down where it was taken from: here.
         commands.entity(holder).insert(TakenFrom(place));
-        if let Some(use_id) = self.playable(held, PUT_DOWN_USE) {
+        let class = held.class.clone();
+        let mut use_id = class.as_ref().and_then(|c| self.clip_here(c, PUT_DOWN_USE, false));
+        if use_id.is_none()
+            && let Some(c) = class.as_ref()
+            && self.stand_in(commands, (&*w, job), work, c, PUT_DOWN_USE, Reach::Place)
+        {
+            use_id.clone_from(&work.use_id);
+        }
+        if let Some(use_id) = use_id {
             self.asks.use_held.write(UseHeld { holder, use_id });
         } else {
             // A spot is where the prop's bottom goes.
@@ -745,20 +801,25 @@ impl Host<'_, '_, '_, '_> {
     }
 
     /// A move on the thing in the hand: its use, its marks on the record's timing (module docs, "Jobs").
-    fn play(&mut self, w: &mut WalkerActivity, work: &mut Work, use_id: &RecordId, thing: &Bound) -> Step {
+    fn play(&mut self, commands: &mut Commands, (w, job): (&mut WalkerActivity, &Job), work: &mut Work, (use_id, thing): (&RecordId, &Bound), seated: bool) -> Step {
         let prop = w.role_of(thing).and_then(|r| w.prop(r));
         let in_hand = prop.and_then(|p| self.world.prop_pose(p)).is_some_and(|(b, _)| self.world.prop_state(self.body.entity, Some(b)) == PropState::Held);
         let Some(held) = self.body.held.filter(|_| in_hand) else { return failed("it is not in the hand (a move on a thing where it lies is not hosted yet)") };
-        let name = use_id.as_str().strip_prefix(thing.class.as_str()).map_or("", |n| n.trim_start_matches('.'));
-        let Some(clip_use) = self.playable(held, name) else {
-            return failed(format!("this body has no clip for {:?} (no stand-in yet)", use_id.as_str()));
-        };
         if !work.asked {
+            let name = use_id.as_str().strip_prefix(thing.class.as_str()).map_or("", |n| n.trim_start_matches('.'));
+            let Some(class) = held.class.clone() else { return failed("the held thing has no class") };
+            let clip_use = match self.clip_here(&class, name, seated) {
+                Some(id) => id,
+                None if self.stand_in(commands, (&*w, job), work, &class, name, Reach::Hold) => work.use_id.clone().unwrap_or_else(|| use_id.clone()),
+                None => return failed(not_playable(use_id.as_str(), seated)),
+            };
+            work.use_id = Some(clip_use.clone());
             self.asks.use_held.write(UseHeld { holder: self.body.entity, use_id: clip_use });
             w.sent = Some(self.rules.frames);
             work.asked = true;
             return Step::On;
         }
+        let Some(clip_use) = work.use_id.clone() else { return failed("no use was asked") };
         let marks = w.lib.moves.get(use_id).map(|m| m.marks.clone()).unwrap_or_default();
         work.started |= self.body.active.is_some_and(|a| a.use_id == clip_use);
         let mut events = Vec::new();
@@ -766,6 +827,7 @@ impl Host<'_, '_, '_, '_> {
             work.t += self.rules.dt;
             let over = self.world.carrying(Some(held), self.body.active);
             while let Some(m) = marks.get(work.marks).filter(|m| over || m.at_s <= work.t) {
+                info!("activity: {}: {}: mark {} at {:.2} s", self.body.entity, use_id.as_str(), m.name, work.t);
                 events.push(JobEvent::Mark(m.name.clone()));
                 work.marks += 1;
             }
@@ -792,9 +854,80 @@ impl Host<'_, '_, '_, '_> {
         if over { one(JobEvent::Done) } else { Step::On }
     }
 
-    fn playable(&self, held: &HeldProp, name: &str) -> Option<RecordId> {
+    /// The use `name` of `class` when this body plays its clip here: in a base (`in_place`) only an upper-body clip,
+    /// which plays on the hands over the base's loop.
+    fn clip_here(&self, class: &RecordId, name: &str, in_place: bool) -> Option<RecordId> {
         let animator = self.world.animators.get(self.body.mover.animator?).ok()?;
-        playable(self.world.uses.as_deref()?.table(), held.class.as_ref()?, name, animator)
+        let table = self.world.uses.as_deref()?.table();
+        let id = playable(table, class, name, animator)?;
+        (!in_place || table.get(&id).is_some_and(|u| matches!(u.layer, UseLayer::Upper))).then_some(id)
+    }
+
+    /// Starts a stand-in for the use `name` of `class` (module docs, "Stand-ins"): its timeline from the move's record
+    /// (when the use is one), the [`StandIn`] on the body, `work.use_id` the use. False when stand-ins are off or the
+    /// class has no such use.
+    fn stand_in(&mut self, commands: &mut Commands, (w, job): (&WalkerActivity, &Job), work: &mut Work, class: &RecordId, name: &str, reach: Reach) -> bool {
+        if !self.rules.stand_ins {
+            return false;
+        }
+        let Some(use_id) = self.world.uses.as_deref().and_then(|u| u.table().use_of(class, name)).map(|u| u.id.clone()) else { return false };
+        let m = w.lib.moves.get(&use_id);
+        let t = stand_in_timeline(reach, self.rules.params.use_reach_s, m.and_then(|m| m.length_s), m.map_or(&[][..], |m| &m.marks));
+        let label = w.label(job);
+        let marks: Vec<_> = t.marks.iter().map(|m| format!("{} {:.2}", m.name, m.time)).collect();
+        info!("activity: {} {}: {label}: a stand-in plays {} ({:.2} s, marks {marks:?})", self.body.entity, w.activity.id.as_str(), use_id.as_str(), t.duration);
+        commands.entity(self.body.entity).insert(StandIn { use_id: use_id.clone(), label, timeline: Arc::new(t) });
+        work.use_id = Some(use_id);
+        work.stand_in = true;
+        true
+    }
+
+    /// Why `target` (world) is out of the arm's reach from where the body is in its base (the slot's frame: the mover
+    /// may stand where the way in began), for the use `name` of `class` (module docs, "Stand-ins"); `None`: within it.
+    fn out_of_reach(&self, w: &WalkerActivity, target: Vec3, class: &RecordId, name: &str) -> Option<String> {
+        let table = self.world.uses.as_deref().map(|u| u.table().clone());
+        let side = table.as_ref().and_then(|t| t.use_of(class, name).map(|u| carrying_side(u, true))).unwrap_or(RIGHT);
+        let animator = self.body.mover.animator.and_then(|a| self.world.animators.get(a).ok());
+        let Some(r) = animator.and_then(|a| reach_body(a, side == RIGHT, self.body.mover.body_scale, self.rules.params.use_trunk_reach_m)) else {
+            return Some("this body has no arm to reach with".to_owned());
+        };
+        let frame = w.slot.and_then(|s| self.world.index.as_deref()?.0.get(s.slot)).map(|s| {
+            let ahead = s.world.rotation * Vec3::Z;
+            (s.world.translation, ahead.x.atan2(ahead.z))
+        });
+        let (feet, yaw) = frame.unwrap_or((self.body.feet(), self.body.mover.loco.motion.yaw));
+        let shoulder = r.shoulder_at(feet, yaw);
+        let off = (target - shoulder).with_y(0.0).length();
+        let reach = r.reach(1.0);
+        (off > reach).then(|| format!("out of reach from its base: {off:.2} m from the shoulder, the arm reaches {reach:.2} m"))
+    }
+
+    /// A put-back from the base (module docs, "Stand-ins"): onto its home when it may lie there, else where it was taken.
+    fn put_back_in_place(&mut self, commands: &mut Commands, (w, job): (&mut WalkerActivity, &Job), work: &mut Work, prop: Entity, body: BodyId) -> Step {
+        let Some(class) = self.body.held.and_then(|h| h.class.clone()) else { return failed("the held thing has no class") };
+        let home = self.world.home(prop).filter(|h| self.world.can_lie(body, h));
+        let Some(place) = home.or(self.body.taken.map(|t| t.0)) else {
+            return failed("where it was taken from is not known");
+        };
+        if let Some(why) = self.out_of_reach(w, place.pos.to_f64().as_vec3(), &class, PUT_DOWN_USE) {
+            return failed(why);
+        }
+        let mut use_id = self.clip_here(&class, PUT_DOWN_USE, true);
+        if use_id.is_none() {
+            if !self.stand_in(commands, (&*w, job), work, &class, PUT_DOWN_USE, Reach::Place) {
+                return failed(not_playable(PUT_DOWN_USE, true));
+            }
+            use_id.clone_from(&work.use_id);
+        }
+        let Some(use_id) = use_id else { return failed("no put-down use") };
+        let holder = self.body.entity;
+        commands.entity(holder).insert((TakenFrom(place), InPlace));
+        work.stand_in = true;
+        info!("activity: {holder} puts {prop} back from its base");
+        self.asks.use_held.write(UseHeld { holder, use_id });
+        w.sent = Some(self.rules.frames);
+        work.asked = true;
+        one(JobEvent::Progressed)
     }
 }
 
@@ -823,6 +956,7 @@ type ActivityBody<'a> = (
     (Option<&'a mut WalkerActivity>, Option<&'a mut NavCorridor>, Option<&'a mut Walker>, Option<&'a WalkerSlotUse>),
     (Option<&'a HeldProp>, Option<&'a Holder>, Option<&'a ActiveUse>, (Has<PendingHold>, Has<EmptyHands>), Option<&'a HoldRefused>, Option<&'a TakenFrom>),
     (&'a mut WalkerBody, Has<AiLogicalBody>, Has<Dormant>, Option<&'a ActivitySearch>),
+    (Has<StandIn>, Has<InPlace>),
 );
 
 /// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, runs and ends the
@@ -833,7 +967,7 @@ pub(crate) fn drive_activities(
     (clock, frames): (Option<Res<GameClock>>, Res<FramesDone>),
     (mut store, runs): (ResMut<AiDirectives>, Option<ResMut<AiRuns>>),
     (exec, errand, interact): (Option<Res<AiExecSettings>>, Option<Res<AiErrandSettings>>, Res<InteractionSettings>),
-    (defs, slot_frames): (Res<InteractionDefs>, Res<InteractionFrames>),
+    (defs, slot_frames, stand_ins): (Res<InteractionDefs>, Res<InteractionFrames>, Option<Res<StandInSettings>>),
     (mut life, overlay): (ResMut<LifeProps>, Option<Res<WorldOverlay>>),
     mut world: ErrandWorld,
     mut queries: Option<ResMut<NavQueries>>,
@@ -858,6 +992,7 @@ pub(crate) fn drive_activities(
         (w, mut nav, mut walker, slot_use),
         (held, holder, active, (pending_hold, emptying), refused, taken),
         (mut parts, logical, dormant, search),
+        (stood_in, in_place),
     ) in &mut actors
     {
         let key = UserKey::Actor(actor.0);
@@ -878,6 +1013,7 @@ pub(crate) fn drive_activities(
             taken,
             greets: parts.taken(Part::Activity, Channel::Pose) == Some(Strength::Borrow),
             reacts: parts.aborts(Part::Activity),
+            stood_in: stood_in || in_place,
         };
         let stack = store.get(actor.0);
         let Some(mut w) = w else {
@@ -1040,7 +1176,8 @@ pub(crate) fn drive_activities(
         } else if ended && w.end.is_none() {
             w.end = Some(Outcome::Ended);
         }
-        let rules = Rules { params: &params, exec: &exec, reach_m, frames: frames.0, dt: time.delta_secs() };
+        let stand_ins = stand_ins.as_deref().map_or_else(|| StandInSettings::default().on, |s| s.on);
+        let rules = Rules { params: &params, exec: &exec, reach_m, frames: frames.0, dt: time.delta_secs(), stand_ins };
         let mut host = Host { world: &mut world, asks: &mut asks, nav: nav.as_deref_mut(), queries: queries.as_deref_mut(), body, rules };
         if host.body.out_of_slots() {
             w.slot.take_if(|s| s.stop.is_some());
@@ -1066,6 +1203,10 @@ pub(crate) fn drive_activities(
             });
         }
         w.jobs = jobs;
+        if host.body.stood_in && !w.jobs.iter().any(|r| r.work.stand_in) {
+            // The job that ran a stand-in or stayed in its base is over.
+            commands.entity(entity).remove::<(StandIn, InPlace)>();
+        }
         let wanted = w.wanted();
         let job_events = std::mem::take(&mut w.events);
         // The body's own time (timeouts and rests are seconds of play, not of the game clock).
@@ -1133,7 +1274,7 @@ pub(crate) fn drive_activities(
             walker.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
         }
         parts.set(Part::Activity, None);
-        commands.entity(entity).remove::<WalkerActivity>();
+        commands.entity(entity).remove::<(WalkerActivity, StandIn, InPlace)>();
         if let Some(stack) = store.get_mut(actor.0)
             && stack.get(w.directive).is_some()
         {

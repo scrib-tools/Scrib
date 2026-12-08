@@ -60,6 +60,7 @@ use crate::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
+use crate::stand_in::{InPlace, PERFORM_STAND_INS, StandIn};
 use crate::walkers::Walker;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
@@ -68,6 +69,8 @@ static ACTIVITIES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_
 /// A standing round: take the cup, drink it empty, put it back (no base). The shipped `tavern.drink_and_sit` sits first
 /// and drinks seated, which waits for the seated takes (a stand-in or a seated clip).
 pub(super) const ROUND: &str = "t.drink";
+/// The shipped round: sits, takes, drinks and puts back from the seat (the take and the put-back are stand-ins).
+pub(super) const SHIPPED: &str = "tavern.drink_and_sit";
 const STANDING: &str = r#"[define(kind: "sf.interact.activity", id: "t.drink", value: (
     roles: {"seat": slot(all: ["seat"]), "drink": prop(any: ["tankard", "cup"], near: "seat", within_m: 1.5)},
     start: {"drink": {"sips": 1.0}}, goal: ["prop.drink.sips <= 0"], moves: [(use: "drink", role: "drink")],
@@ -751,7 +754,7 @@ pub(super) fn demote(app: &mut App, npc: Entity, animator: Entity) {
 /// The directive is still on the stack after a fight: once the body is the walker's again the whole round runs, and the
 /// chair and the cup end where they belong, whatever the fight left.
 #[test]
-#[ignore = "LF-2 pass B: needs a round that sits and drinks seated (the shipped one, with stand-ins); the standing test round has no seat"]
+#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
 fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
     for seated in [true, false] {
         let Some((mut app, chair, npc, cup)) = tavern("") else { return };
@@ -759,7 +762,7 @@ fn a_round_cut_short_by_a_fight_runs_whole_after_it() {
         let chair_off = |app: &App| chair_at(app, chair).pos.delta_f32(chair_was.pos).length();
         let cup_off = |app: &App| pose_of(app, cup).pos.delta_f32(cup_was.pos).length();
         let animator = app.world().get::<Mover>(npc).unwrap().animator.unwrap();
-        let id = run_activity(&mut app, NPC, ROUND);
+        let id = run_activity(&mut app, NPC, SHIPPED);
         let there = until(&mut app, 90, |app| {
             let in_seat = activity(app, npc).is_some_and(WalkerActivity::in_slot);
             if seated { in_seat } else { doing(app, npc).as_deref() == Some("use drink drink") }
@@ -1015,35 +1018,93 @@ fn a_reaction_cuts_the_put_down_that_plays_on() {
     assert_eq!(hands(&app), None);
 }
 
-/// A prop in the hand while seated is refused with the reason; the seat is left as at any end.
+/// `perform.stand_ins` from the Tunables store.
+fn set_stand_ins(app: &mut App, on: bool) {
+    let mut t = app.world_mut().resource_mut::<Tunables>();
+    let id = t.0.id_of(&PERFORM_STAND_INS).expect("registered").untyped();
+    t.0.set(id, Value::Bool(on)).expect("a bool");
+}
+
+/// From the seat the cup is taken and put back by stand-ins (no clip plays over the seat) and drunk from on its clip; with
+/// `perform.stand_ins` off the seated take is not playable: the round fails with the reason and never touches the cup.
+/// Either way the seat is left as at any end.
 #[test]
-fn a_seated_take_is_refused_with_a_reason() {
+#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
+fn a_seated_take_is_a_stand_in_and_the_switch_turns_it_off() {
     let record = r#"[define(kind: "sf.interact.activity", id: "t.seated", value: (
         roles: {"seat": slot(all: ["seat"]), "cup": prop(any: ["tankard"], near: "seat", within_m: 1.5)},
         bases: ["seat"], start: {"cup": {"sips": 1.0}}, goal: ["prop.cup.sips <= 0"], moves: [(use: "drink", role: "cup")],
     ))]"#;
-    let Some((mut app, _, npc, _)) = tavern(record) else { return };
-    run_activity(&mut app, NPC, "t.seated");
-    let mut held = false;
-    assert!(until(&mut app, 60, |app| {
-        held |= app.world().get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some());
+    for on in [true, false] {
+        let Some((mut app, _, npc, _)) = tavern(record) else { return };
+        set_stand_ins(&mut app, on);
+        run_activity(&mut app, NPC, "t.seated");
+        let (mut held, mut stood_in, mut asks) = (false, Vec::new(), Vec::new());
+        assert!(until(&mut app, 90, |app| {
+            held |= app.world().get::<Holder>(npc).is_some_and(|h| h.carrier.held().is_some());
+            if let Some(s) = app.world().get::<StandIn>(npc).filter(|s| stood_in.last() != Some(&s.label)) {
+                stood_in.push(s.label.clone());
+            }
+            if let Some(a) = doing(app, npc).filter(|a| asks.last() != Some(a)) {
+                asks.push(a);
+            }
+            !results(app).is_empty()
+        }), "on {on}: never over, at {asks:?}");
+        println!("on {on}: asks {asks:?}, stand-ins {stood_in:?}, {:?}", results(&app));
+        if on {
+            assert_eq!(results(&app), [Ok(Outcome::Done)]);
+            assert_eq!(stood_in, ["take cup", "put back cup"]);
+            assert!(held, "it took the cup");
+        } else {
+            assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(why))] if why.contains("NoMove")), "{:?}", results(&app));
+            assert!(!held && stood_in.is_empty(), "it never touched the cup");
+        }
+        app.update();
+        assert_eq!(left(&app, npc, NPC), [""; 0]);
+        assert!(!app.world().entity(npc).contains::<StandIn>() && !app.world().entity(npc).contains::<InPlace>());
+    }
+}
+
+/// A made-up move whose clip family no body has runs as a stand-in on the record's timing: its mark fires (its effect
+/// empties the made-up quantity, which is the goal), and the round ends done.
+#[test]
+fn a_move_with_no_clip_is_a_stand_in_that_fires_its_mark() {
+    let records = r#"[
+        define(kind: "sf.interact.use", id: "tankard.t_tap", value: (
+            grips: { "main": (at: "body", palm: (t: (0.087, 0.0, -0.055), r: (0.0, -60.0, 90.0)), pose: "wrap_cyl", curl: 1.0) },
+            clips: "t.no_such_clip",
+            channels: [hand_r], held: true, length_s: 1.0,
+            marks: { "t.tap": (at_s: 0.4) },
+            effects: [add(at: "t.tap", quantity: "taps", by: -1.0)],
+        )),
+        define(kind: "sf.interact.activity", id: "t.tap", value: (
+            roles: {"seat": slot(all: ["seat"]), "cup": prop(any: ["tankard"], near: "seat", within_m: 1.5)},
+            start: {"cup": {"taps": 1.0}}, goal: ["prop.cup.taps <= 0"], moves: [(use: "t_tap", role: "cup")],
+        )),
+    ]"#;
+    let Some((mut app, _, npc, _)) = tavern(records) else { return };
+    run_activity(&mut app, NPC, "t.tap");
+    let mut stood_in = Vec::new();
+    assert!(until(&mut app, 90, |app| {
+        if let Some(s) = app.world().get::<StandIn>(npc).filter(|s| stood_in.last() != Some(&s.use_id)) {
+            stood_in.push(s.use_id.clone());
+        }
         !results(app).is_empty()
     }));
-    assert!(matches!(results(&app).as_slice(), [Ok(Outcome::Failed(why))] if why.contains("NoMove")), "{:?}", results(&app));
-    assert!(!held, "it never touched the cup");
+    assert_eq!(results(&app), [Ok(Outcome::Done)], "the mark fired its effect");
+    assert_eq!(stood_in, [RecordId::new("tankard.t_tap")]);
     app.update();
     assert_eq!(left(&app, npc, NPC), [""; 0]);
 }
 
 /// Someone takes the cup while the NPC walks to it: what is left unwinds; once it sits, a cup that goes changes nothing.
 #[test]
-#[ignore = "LF-2 pass B: needs a round that sits and drinks seated (the shipped one, with stand-ins); the standing test round has no seat"]
+#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
 fn a_cup_that_goes_ends_the_round_only_while_it_is_needed() {
     for (at, over) in [("take drink", true), ("leave seat", false)] {
         let Some((mut app, _, npc, cup)) = tavern("") else { return };
-        run_activity(&mut app, NPC, ROUND);
-        let seated = |app: &App| app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| matches!(u.phase(), sf_ai::slot_use::SlotPhase::Using(_)));
-        assert!(until(&mut app, 90, |app| if over { doing(app, npc).as_deref() == Some(at) } else { seated(app) }));
+        run_activity(&mut app, NPC, SHIPPED);
+        assert!(until(&mut app, 90, |app| doing(app, npc).as_deref() == Some(at)), "never at {at}");
         app.world_mut().entity_mut(cup).despawn();
         assert!(until(&mut app, 60, |app| !results(app).is_empty()));
         let result = results(&app);

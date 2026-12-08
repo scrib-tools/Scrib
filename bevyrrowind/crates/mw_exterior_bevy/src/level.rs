@@ -161,6 +161,15 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
 }
 
 /// The first `levels/<file>` in the current folder, next to the exe, or in the checkout this was built from.
+/// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `mw_walkers_bevy::stand_in`): on
+/// at the preset layer, so a command line or the console still turns it off.
+fn stand_ins_on(tunables: Option<ResMut<sf_tunables_bevy::Tunables>>) {
+    let Some(mut t) = tunables else { return };
+    if let Ok(id) = t.0.id_of(&mw_walkers_bevy::stand_in::PERFORM_STAND_INS) {
+        let _ = t.0.write(id, true, sf_tunables_bevy::sf_tunables::SetBy::Preset);
+    }
+}
+
 fn file_text(file: &str) -> Option<(PathBuf, String)> {
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let checkout = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../levels"));
@@ -286,6 +295,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))
         .add_systems(PreStartup, interior_environment)
+        .add_systems(Startup, stand_ins_on)
         // After the viewer's `setup` (its commands applied): it creates the worldspace root.
         .add_systems(OnEnter(WorldAlive), (spawn, spawn_lights).chain().after(crate::exterior::WorldSetup))
         .add_systems(Update, (orbit_lights, equip_player))

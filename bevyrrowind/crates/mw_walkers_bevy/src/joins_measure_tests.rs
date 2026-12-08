@@ -21,7 +21,7 @@ use sf_interaction_bevy::USE_CLIP_BLEND_S;
 use sf_physics_bevy::Physics;
 use sf_records::RecordId;
 
-use super::activity_tests::{NPC, ROUND, doing, push_from, results, tavern_with, until};
+use super::activity_tests::{NPC, ROUND, SHIPPED, doing, push_from, results, tavern_with, until};
 use super::drive_tests::nav_ws;
 use super::held_real_tests::SKELETON;
 use super::lead_in_tests::chair_at;
@@ -272,13 +272,18 @@ fn measure_scene_turn_joins() {
 /// The cup and chair round of a body of `asset`, with `records` (a record file) over the base mod's: its frames, and when it
 /// was asked what.
 fn round(asset: Arc<AnimAsset>, records: &str) -> (Trace, Vec<(usize, String)>) {
+    round_of(ROUND, asset, records)
+}
+
+/// [`round`] of the activity `id`.
+fn round_of(id: &str, asset: Arc<AnimAsset>, records: &str) -> (Trace, Vec<(usize, String)>) {
     let (mut app, chair, npc, _) = tavern_with(records, asset, Vec3::new(-0.5, 0.0, 1.5));
     // The harness's chair is sunk to its middle: its back would be 0.42 m high.
     let at = chair_at(&app, chair);
     app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).expect("the room").set_pose(chair, WorldTransform { pos: at.pos.offset(Vec3::Y * 0.5), ..at });
     app.world_mut().resource_mut::<ControllerSettings>().params = crate::walkers::anim_params();
     until(&mut app, 2, |_| false);
-    push_from(&mut app, NPC, DirectiveKind::Custom(RecordId::new(ROUND)), DirectiveSource::Schedule);
+    push_from(&mut app, NPC, DirectiveKind::Custom(RecordId::new(id)), DirectiveSource::Schedule);
     let (mut t, mut asks) = (Trace::default(), Vec::new());
     until(&mut app, 120, |app| {
         t.sample(app, npc);
@@ -315,27 +320,29 @@ fn measure_round_joins() {
 }
 
 /// Whether a use and a seat settle is their records': a mod's patch of one field changes that join and no other.
+/// The pick-up's clip plays in the standing round; the seat's joins come from the shipped seated one (whose take, from
+/// the seat, is a stand-in with no clip).
 #[test]
-#[ignore = "LF-2 pass B: needs a round that sits and drinks seated (the shipped one, with stand-ins); the standing test round has no seat"]
+#[ignore = "LF-2 C1 left: the seated reach is measured from the slot frame (where the mover stands, 1.84 m from the harness cup), not from the seated body; needs the seated shoulder"]
 fn a_mods_patch_changes_how_a_use_and_a_seat_join() {
     let Some(asset) = turning_body(SKELETON) else { return };
     let (blend, pose) = (USE_CLIP_BLEND_S.default_value(), SLOTS_POSE_BLEND_S.default_value());
     let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
-    let shipped = round(Arc::clone(&asset), "").0;
-    assert!(shipped.join("use.pick_up", "idle") > blend + 0.1, "{}", shipped.join("use.pick_up", "idle"));
-    assert!(shipped.join(".loop", ".exit") > pose + 0.05, "{}", shipped.join(".loop", ".exit"));
+    let (standing, seated) = (round(Arc::clone(&asset), "").0, round_of(SHIPPED, Arc::clone(&asset), "").0);
+    assert!(standing.join("use.pick_up", "idle") > blend + 0.1, "{}", standing.join("use.pick_up", "idle"));
+    assert!(seated.join(".loop", ".exit") > pose + 0.05, "{}", seated.join(".loop", ".exit"));
     let patch = r#"[patch(kind: "sf.interact.use", id: "tankard.pick_up", set: { "settle.leave": false }),
         patch(kind: "sf.interact.clip_family", id: "seat", set: { "settle.exit": false })]"#;
-    let patched = round(Arc::clone(&asset), patch).0;
-    let got = (patched.join("use.pick_up", "idle"), patched.join(".loop", ".exit"));
+    let (patched_standing, patched) = (round(Arc::clone(&asset), patch).0, round_of(SHIPPED, Arc::clone(&asset), patch).0);
+    let got = (patched_standing.join("use.pick_up", "idle"), patched.join(".loop", ".exit"));
     assert!(near(got.0, blend) && near(got.1, pose), "{got:?}, not {blend} and {pose}");
-    assert!(near(patched.join(".enter", ".loop"), shipped.join(".enter", ".loop")), "not patched");
+    assert!(near(patched.join(".enter", ".loop"), seated.join(".enter", ".loop")), "not patched");
 
     // A seat left without a clip: the body is moved over the blend, so the pose is on time whatever the record says.
     let mut graph = Arc::clone(&asset.graph);
     Arc::make_mut(&mut graph).slot_clips.retain(|(n, _)| !n.contains(".exit"));
     let bare = Arc::new(AnimAsset::new(asset.skeleton.clone(), graph, asset.clips.clone()).expect("an asset"));
-    let t = round(bare, "").0;
+    let t = round_of(SHIPPED, bare, "").0;
     assert!(near(t.join(".loop", ""), pose), "{}", t.join(".loop", ""));
 }
 

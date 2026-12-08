@@ -1,7 +1,9 @@
 //! The object-use lab (`view level:object-use`, scene `level-object-use`; `docs/specs/test-levels.md` "Object-use
-//! lab", `OU5`, owner check IN-OU): one NPC at a table runs the base mod's activity [`ACTIVITY`]
-//! (`bevyrrowind/base/records/activities.ron`: the chair, the tankard drunk from while seated) and starts again. Everything it does is the
-//! game's own code (`mw_walkers_bevy::activity`): the lab gives it the directive and says what it does.
+//! lab", `OU5`, owner check IN-OU): one NPC at a table runs one of the base mod's activities in [`ROUNDS`]
+//! (`bevyrrowind/base/records/activities.ron`) and starts again: the standing drink (the walk to the cup and every use on
+//! its real clips) or, by default ([`ACTIVITY`]), the seated one (the chair, the tankard taken, drunk from and put back
+//! from the seat: the take and the put-back are stand-ins, `mw_walkers_bevy::stand_in`). Everything it does is the game's
+//! own code (`mw_walkers_bevy::activity`): the lab gives it the directive and says what it does.
 //!
 //! **The round** ([`drive`]): once the NPC is free (no activity, nothing held, no use, no slot) the lab puts the cup back
 //! where the level placed it if it is not there (BG-215: the put-down can drop it off the table; [`reset_cup`]), places it
@@ -13,6 +15,7 @@
 //! game's bindings). The toast names every job the NPC starts (its runner's job), and:
 //! - **Restart** (`restart`, Alt+5): ends the activity the normal way (the cup put back, the chair pushed in), then the
 //!   round from the start.
+//! - **Standing** / **Seated** (`standing`, `seated`; Alt+7, Alt+8): that round from now on, started as Restart does.
 //! - **Reload** (`reload`, Alt+6): what the last object-use rebuild loaded; every rebuild (a dev build reloads the base
 //!   mod's record files on save) shows `object_use.ron reloaded: N uses, K issues` (the grip lab's toast).
 
@@ -41,13 +44,15 @@ use crate::level::actors::LevelActor;
 pub const LEVEL: &str = "object-use";
 /// The record of the level's cup: a metal one (the base mod binds tankards to the `tankard` class), so no drop breaks it.
 pub const CUP: &str = "misc_com_tankard_01";
-/// The activity the NPC runs (`activities.ron`).
+/// The activity the NPC runs until a round is chosen (`activities.ron`).
 pub const ACTIVITY: &str = "tavern.drink_and_sit";
+/// The kit's rounds: its action id, the activity it runs and what the toast calls it.
+pub const ROUNDS: [(&str, &str, &str); 2] = [("standing", "tavern.drink_standing", "the standing drink"), ("seated", ACTIVITY, "the seated drink")];
 /// How far off its placed pose the cup may be at a round's start before it is put back there, m.
 // tunables: const (lab fixture: "the cup is still where the level placed it", not a quality or feel value)
 const RESET_TOLERANCE_M: f32 = 0.05;
 /// The kit's action ids.
-pub const ACTIONS: [&str; 2] = ["restart", "reload"];
+pub const ACTIONS: [&str; 4] = ["restart", "reload", "standing", "seated"];
 
 /// How long after a round that did not finish the next one starts, s.
 // tunables: const (lab fixture: long enough to read why, not a quality or feel value)
@@ -62,6 +67,8 @@ pub struct ObjectUseLab {
     wait_s: f32,
     /// What the toast last said the NPC does.
     said: String,
+    /// The activity of the rounds (`None`: [`ACTIVITY`]).
+    activity: Option<&'static str>,
     /// The cup's body pose as the level placed it (taken the first frame the driver sees it).
     cup_rest: Option<WorldTransform>,
     /// The level's cup placement and its worldspace: what [`recover_cup`] places again.
@@ -85,6 +92,13 @@ pub fn add(app: &mut App, cup: Option<(WorldspaceId, Placement)>) {
         .add_systems(Update, ((over, drive).chain(), crate::level::grip_lab::reloaded));
     app.kit_action("restart", |world, _| restart(world));
     app.kit_action("reload", |world, _| crate::level::grip_lab::summary(world));
+    for (action, activity, name) in ROUNDS {
+        app.kit_action(action, move |world, _| {
+            world.resource_mut::<ObjectUseLab>().activity = Some(activity);
+            let restarted = restart(world);
+            if restarted.starts_with("no ") { restarted } else { format!("Round: {name} (starts once the NPC is free)") }
+        });
+    }
 }
 
 /// `restart`: the round from the start.
@@ -205,7 +219,9 @@ fn next_round(world: &mut World, npc: Entity, key: ActorKey) {
     }
     reset_cup(world);
     refill_cup(world);
-    let id = push(world, key, DirectiveKind::Custom(RecordId::new(ACTIVITY)));
+    let activity = world.resource::<ObjectUseLab>().activity.unwrap_or(ACTIVITY);
+    info!("object-use lab: a round of {activity} starts");
+    let id = push(world, key, DirectiveKind::Custom(RecordId::new(activity)));
     world.resource_mut::<ObjectUseLab>().round = id;
 }
 

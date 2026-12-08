@@ -1,12 +1,16 @@
 // The object-use lab's controls (scene `level-object-use`; test-scene-kit.md, test-levels.md "Object-use lab"). Open
-// the panel with Ctrl+Backspace (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (free in
-// the game's bindings). The toast names each step the NPC starts. Actions: level/object_use_lab.rs.
+// the panel with Ctrl+Backspace (pad L3+R3); Alt+5 to Alt+8 press the quick buttons with the panel closed (free in
+// the game's bindings). Two rounds: standing (every use on its clips) and seated (the take and the put-back from the
+// chair are stand-ins: the hand reaches by IK, no clip). The toast names each step the NPC starts and confirms each
+// press. Actions: level/object_use_lab.rs.
 Kit(
   title: "Object-use lab",
   sections: [
     ( name: "Round", rows: [
       Button( id: "restart", label: "Start the NPC's round again", action: "restart", key: "Alt+5" ),
       Button( id: "reload", label: "Object-use data loaded", action: "reload", key: "Alt+6" ),
+      Button( id: "standing", label: "Standing round", action: "standing", key: "Alt+7" ),
+      Button( id: "seated", label: "Seated round", action: "seated", key: "Alt+8" ),
     ]),
   ],
   checks: [

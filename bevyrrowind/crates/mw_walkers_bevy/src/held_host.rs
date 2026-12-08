@@ -16,7 +16,8 @@
 //!   graph evaluated, so the drawn prop and the drawn hand agree to the frame); a resting or tracked prop is
 //!   placed at its use-space pose.
 //! - **Clock** ([`use_clip`]): the use's clip family is a clip of the body's graph (`slot_clips`, by name); its
-//!   events are the marks. No clip: the runtime warns once and attaches at once (never a silent fallback).
+//!   events are the marks. No clip: the runtime warns once and attaches at once (never a silent fallback), unless a
+//!   [`StandIn`] runs the use: its timeline is the clock and no clip plays ([`crate::stand_in`]).
 //! - **Hands** ([`walker_hands`], walkers; the player body's feed is `mw_player_bevy::grip`): each hand's
 //!   `UseHands` target into the graph's `hand_l`/`hand_r` IK slots and `hand_ik_*` weights, turned into character
 //!   space with the frame drawn now when the target is fixed in the world (a grip on a resting or tracked prop, a
@@ -88,6 +89,8 @@ use sf_anim::Trs;
 use sf_interaction_bevy::sf_interaction::object_use::{GripHand, HandFrame, Hands, ObjectUse, ObjectUseTable, PropMotion};
 use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, ReachBody, UseTimeline, contact_mark};
 use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
+
+use crate::stand_in::StandIn;
 
 /// The skeleton family of the pack's humanoid bodies (`sf.anim.hand_frame` record id in the base mod's
 /// `object_use.ron`): a data name, as [`crate::slot_use::NPC_USER_TAG`].
@@ -299,6 +302,8 @@ pub struct HeldHost {
     /// The use the clock runs for.
     use_id: Option<RecordId>,
     clip: Option<UseClip>,
+    /// The stand-in's timeline when a [`StandIn`] runs the use in place of a clip ([`crate::stand_in`]).
+    stand_in: Option<Arc<UseTimeline>>,
     layer: UseLayer,
     /// Seconds since the use started.
     now: f32,
@@ -380,13 +385,13 @@ type SampleBody<'a> = (
 pub fn sample(
     time: Res<Time>,
     data: Res<ObjectUseData>,
-    mut bodies: Query<(Entity, SampleBody)>,
+    mut bodies: Query<(Entity, SampleBody, Option<&StandIn>)>,
     animators: Query<&Animator>,
     mut stops: MessageWriter<StopUse>,
     mut rest: Local<RestArms>,
 ) {
     let table = data.table();
-    for (holder, (drawn, user, mut space, mut bones, mut clock, mut host, active)) in &mut bodies {
+    for (holder, (drawn, user, mut space, mut bones, mut clock, mut host, active), stand_in) in &mut bodies {
         let Ok(a) = animators.get(drawn.animator) else { continue };
         // No run: nothing is sampled. A run's first step waits for its bones, and they come with its clock below
         // (BG-219: a body that had hosted before got bones the frame a lead-in asked for its use, from
@@ -401,6 +406,7 @@ pub fn sample(
             }
             if host.use_id.take().is_some() {
                 host.clip = None;
+                host.stand_in = None;
                 host.now = 0.0;
                 *clock = UseClock::default();
             }
@@ -420,7 +426,9 @@ pub fn sample(
         } else {
             let u = table.get(&active.use_id);
             host.use_id = Some(active.use_id.clone());
-            host.clip = u.and_then(|u| use_clip(a, &u.clips.0));
+            // A stand-in plays no clip: the body keeps its base's loop, the runtime reaches on its timeline.
+            host.stand_in = stand_in.filter(|s| s.use_id == active.use_id).map(|s| Arc::clone(&s.timeline));
+            host.clip = u.filter(|_| host.stand_in.is_none()).and_then(|u| use_clip(a, &u.clips.0));
             host.layer = u.map_or(UseLayer::Upper, |u| u.layer);
             host.now = 0.0;
             host.stopped_at_end = false;
@@ -430,11 +438,19 @@ pub fn sample(
                 let hand = rest.grasp(a, hands, u, side)?;
                 Some(drawn.frame.rotation() * hand.rotation * hands.palm[side].rotation * Vec3::NEG_Z)
             });
-            clock.timeline = host.clip.as_ref().map(|c| c.timeline.clone());
+            clock.timeline = host.clip.as_ref().map(|c| c.timeline.clone()).or_else(|| host.stand_in.clone());
         }
         // From the sample that passes `release` on, so the clip is not stopped the frame the use ends.
         host.following = host.plays_on(table);
         clock.now = host.clip.as_ref().map_or(host.now, |c| c.time(host.now));
+        if let Some(t) = host.stand_in.clone() {
+            // Like a one-shot clip with no `release`: over at its end (a put-back's ends at its `release`).
+            if t.time_of(MARK_RELEASE).is_none() && host.now >= t.duration && !host.stopped_at_end {
+                host.stopped_at_end = true;
+                stops.write(StopUse { holder });
+            }
+            clock.now = host.now.min(t.duration);
+        }
         if let Some(c) = host.clip.as_ref().filter(|c| c.loop_range.is_none() && c.timeline.time_of(MARK_RELEASE).is_none())
             && host.now >= c.timeline.duration
             && !host.stopped_at_end

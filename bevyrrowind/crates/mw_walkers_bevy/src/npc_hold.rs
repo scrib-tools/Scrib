@@ -781,6 +781,7 @@ type LinkBody<'a> = (
     Option<&'a PendingHeldUse>,
     Option<&'a TakenFrom>,
     (Option<&'a Mover>, Option<&'a UseAlign>, Has<ReachRefused>),
+    (Option<&'a crate::stand_in::StandIn>, Has<crate::stand_in::InPlace>),
 );
 
 /// What the link reads to reach: the interaction settings, the walkers' animators (their clips; their arms in the
@@ -814,8 +815,9 @@ pub(crate) fn link(
     let (settings, animators, errands, mut rest) = reach;
     let p = &settings.0;
     let errand_reach = errands.map_or_else(|| AiErrandSettings::default().reach_m, |s| s.reach_m);
-    for (e, holder, held, present, (in_use, user, releasing), pending, taken, (mover, align, refused)) in &bodies {
+    for (e, holder, held, present, (in_use, user, releasing), pending, taken, (mover, align, refused), (stand_in, in_place)) in &bodies {
         let first = held.is_none();
+        // A stand-in in a base: the body stays where it is (no stand pose, no align; its reach was decided by the asker).
         let (aligning, aligned) = (align.is_some_and(|a| !a.done), align.is_some_and(|a| a.done));
         let animator = mover.and_then(|m| animators.get(m.animator?).ok());
         // The body's reach is tick state: its mover and its skeleton's rest pose, never the drawn pose.
@@ -845,7 +847,7 @@ pub(crate) fn link(
                 // where the walker reaches (or at once for a use that reaches for nothing; a refusal is the start's).
                 let Some(w) = physics.worlds.active_world() else { continue };
                 let next = pending.map(|p| &p.0).filter(|id| is_put_down(table, id)).and_then(|id| table.get(id)).filter(|u| h.class.as_ref() == Some(&u.class));
-                let check = next.zip(reacher).and_then(|(u, r)| {
+                let check = next.zip(reacher).filter(|_| !in_place).and_then(|(u, r)| {
                     let at = put_down_place(w, body, pending, taken)?;
                     let clip = animator.and_then(|a| ClipReach::of(&mut rest, a, table, u, r.2, r.0.body_scale, set_any_way(pending, taken)));
                     reach_check(w, body, &at, table, u, r, p, errand_reach, clip)
@@ -893,8 +895,10 @@ pub(crate) fn link(
                 let place = if put_down { put_down_place(w, body, pending, taken) } else { None };
                 // The one pick-up path: a plain hold of a resting prop (no use asked, taken from where it rested) runs
                 // the class's pick-up when the body has its clip, else the carry takes it at once.
+                // A stand-in for the class's pick-up runs it with no clip (`crate::stand_in`).
+                let stood_in = |c: &RecordId| stand_in.map(|s| &s.use_id).filter(|id| table.use_of(c, PICK_UP_USE).is_some_and(|u| &u.id == *id)).cloned();
                 let pick_up = (first && pending.is_none() && taken.is_some())
-                    .then(|| held.as_ref().and_then(|h| h.class.as_ref()).zip(animator).and_then(|(c, a)| playable(table, c, PICK_UP_USE, a)))
+                    .then(|| held.as_ref().and_then(|h| h.class.as_ref()).and_then(|c| stood_in(c).or_else(|| playable(table, c, PICK_UP_USE, animator?))))
                     .flatten();
                 let carry_id = held.as_ref().and_then(|h| carry_use(table, h));
                 let use_id = asked.cloned().or_else(|| pick_up.clone()).or_else(|| carry_id.clone());
@@ -912,7 +916,7 @@ pub(crate) fn link(
                 // Stand pose (module docs): a use that reaches for a resting prop (the first asked, or the pick-up) or
                 // sets one down first brings the body where the hand reaches it with the elbow bent, or refuses.
                 let reach_to = place.or_else(|| (first && (asked.is_some() || pick_up.is_some())).then(|| taken.map(|t| t.0).or_else(|| w.pose(body))).flatten());
-                let check = reach_to.zip(reacher).zip(table.get(&use_id)).and_then(|((at, r), u)| {
+                let check = reach_to.zip(reacher).zip(table.get(&use_id)).filter(|_| !in_place).and_then(|((at, r), u)| {
                     let clip = animator.and_then(|a| ClipReach::of(&mut rest, a, table, u, r.2, r.0.body_scale, put_down && set_any_way(pending, taken)));
                     Some((at, reach_check(w, body, &at, table, u, r, p, errand_reach, clip)?))
                 });

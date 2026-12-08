@@ -6,7 +6,8 @@
 // (`patch(kind: "sf.interact.activity", id: "tavern.drink_and_sit", set: { ... })`).
 [
   // At the table: sit, take the tankard in front of the seat, drink until it is empty, put it back; then stand up. A
-  // base (the seat) with one rider; a seated take or drink with no clip for this body is not played (no stand-in yet).
+  // base (the seat) with one rider; the take and the put-back reach from the seat (a stand-in while no seated clip
+  // exists), the drink plays its upper-body clip over the seat's loop.
   define(kind: "sf.interact.activity", id: "tavern.drink_and_sit", value: (
     bases: ["seat"],
     roles: {
@@ -17,5 +18,16 @@
     start: { "drink": { "sips": 3.0 } },
     goal: ["prop.drink.sips <= 0"],
     moves: [(use: "drink", role: "drink", weight: 2.0), (rest: (1.0, 3.0))],
+  )),
+  // Standing at the table: walk to the tankard in front of a seat, take it, drink until it is empty, put it back. No
+  // base: the body stays on its own feet; the seat is only where the table is (never claimed).
+  define(kind: "sf.interact.activity", id: "tavern.drink_standing", value: (
+    roles: {
+      "place": slot(all: ["seat"]),
+      "drink": prop(any: ["tankard", "cup"], near: "place", within_m: 1.5),
+    },
+    start: { "drink": { "sips": 2.0 } },
+    goal: ["prop.drink.sips <= 0"],
+    moves: [(use: "drink", role: "drink", weight: 2.0), (rest: (1.0, 2.0))],
   )),
 ]
