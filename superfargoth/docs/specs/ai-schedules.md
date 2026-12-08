@@ -202,6 +202,15 @@ define(kind: "sf.ai.offer_group", id: "regatta", value: (on: false)),   // no re
   the end of its stay or closed, and chooses again. A failure rests that activity in that area for `ai.slots.repick_s`; so
   does one done sooner than that after it was chosen. Nothing fits: the stay, looked at again after `repick_s`.
 - **Out of view** it is its stay and keeps its choice (LF-12 gives it progress: `LogicalTransitions::transition`, `Do` arm).
+- **As built in a game** (pass B1, `mw_walkers_bevy/src/doing.rs`). `decide` runs on the fixed tick after the schedule edges and
+  before the directives serve, only for drawn bodies in view whose `Do` has something to decide. The crowd is read off the
+  stacks, the offer table is built once per animation asset (again on a records reload or a change of `perform.stand_ins`),
+  an area's slots and things are counted when somebody asks. The activity host (`activity.rs`) performs the choice as it does a
+  `Custom` directive, with two differences: its roles are looked for in the chosen area, and what it cannot bind does not start
+  at once, so the brain picks again. `ActivityOver::choice` carries the report back. Facts an offer may read: `self.class`,
+  `self.faction`, `self.rank`, `world.hour`. A thing that already meets the goal (an empty tankard) is not counted.
+  A `Do` ranks as its window does: free time (shelter, lamp rounds), reactions, scripts and quests come first, then the same
+  choice starts afresh. The group switches are not saved yet.
 
 ## Saves, net, debug
 

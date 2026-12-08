@@ -7,6 +7,7 @@
 pub mod ai_ambient;
 pub mod anim_hot;
 pub mod ai_concerns;
+pub mod ai_places;
 pub mod ai_schedules;
 mod catalog_warm;
 pub mod exterior;

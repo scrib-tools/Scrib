@@ -1,6 +1,6 @@
 //! An NPC's post (`AI_W` distance 0: shopkeepers, guards): which place and yaw it is, and when the NPC may turn back to it.
 //!
-//! - **Which place.** A `StayNear` of radius 0 from the schedule, or from the record before any package that goes somewhere
+//! - **Which place.** A `StayNear` of radius 0 from the schedule (or a `Do` with nothing to do), or from the record before any package that goes somewhere
 //!   ([`PackageExtra::Post`]), is kept at its saved `home`, which the far tier uses too ([`kept`]); its yaw is the
 //!   placement's when the home is the placement ([`Spot`]). Any other (a script's, an `AI_W` reached after an `AI_T`) is
 //!   kept where the actor stands when it is first served ([`crate::directive_drive`]).
@@ -61,13 +61,14 @@ impl Spot {
 
 /// The fixed place the served `d` keeps an actor in `space` at (module docs); `None`: where it first serves.
 pub(crate) fn kept<'a>(d: &'a Directive, extras: Option<&AiPackageExtras>, space: &WorldspaceId) -> Option<&'a Location> {
-    let DirectiveKind::StayNear { home, radius } = &d.spec.kind else { return None };
+    let (DirectiveKind::StayNear { .. } | DirectiveKind::Do(_)) = &d.spec.kind else { return None };
+    let (home, radius) = d.spec.kind.stay_near()?;
     let fixed = match d.spec.source {
         DirectiveSource::Schedule => true,
         DirectiveSource::Record => matches!(extras.and_then(|e| e.get(d.id)), Some(PackageExtra::Post(_))),
         _ => false,
     };
-    (fixed && *radius <= 0.0 && home.worldspace == *space).then_some(home)
+    (fixed && radius <= 0.0 && home.worldspace == *space).then_some(home)
 }
 
 /// Before the wander: who on post does not turn back to its yaw yet (module docs). The look is the head tracking's own rule

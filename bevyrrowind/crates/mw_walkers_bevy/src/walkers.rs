@@ -522,6 +522,7 @@ fn add_activities(app: &mut App) {
     crate::performer::add(app);
     app.init_resource::<crate::activity::FramesDone>()
         .init_resource::<crate::activity::LifeProps>()
+        .init_resource::<crate::doing::LifePlaces>()
         .add_message::<crate::npc_hold::HoldProp>()
         .add_message::<crate::npc_hold::UseHeld>()
         .add_message::<crate::npc_hold::LetGo>()
@@ -534,6 +535,16 @@ fn add_activities(app: &mut App) {
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
                 .in_set(HostSystems::Activity),
+        )
+        .add_systems(
+            FixedUpdate,
+            // LF-3: what a `Do` window's actors are at, before the directives serve it.
+            crate::doing::decide
+                .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
+                .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
+                .run_if(resource_exists::<sf_sky_bevy::GameClock>)
+                .after(sf_ai_bevy::AiScheduleSystems::Edges)
+                .before(crate::directive_drive::drive_directives),
         );
 }
 

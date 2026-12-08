@@ -1,7 +1,6 @@
 //! An NPC runs an activity (activity model 2, `docs/roadmaps/life.md` section 3; superfargoth
 //! `interaction-activities.md`): the walker host of the life [`Runner`] under a serving `DirectiveKind::Custom(id)` whose
-//! `id` is an `sf.interact.activity` record. Until the brain states its own wants (LF-3), the directive is the brain: it
-//! wants the activity's base (the slot of its slot role, as the base record of that slot's pose family or its kind) and
+//! `id` is an `sf.interact.activity` record, or a `DirectiveKind::Do` whose brain chose one ([`crate::doing`]). It wants the activity's base (the slot of its slot role, as the base record of that slot's pose family or its kind) and
 //! the activity as one `must` rider over it, every role bound. The runner gives jobs; this host carries each out through
 //! the paths every other use takes and reports back ([`JobEvent`]).
 //!
@@ -15,6 +14,9 @@
 //!   looked for around the actor, or near another prop.
 //! - **The base.** The slot's, when the activity rides on it; else the first of its `bases` that stands at a spot (so a slot
 //!   role may only say where the table is).
+//! - **The choice of a `Do`** is looked for in its area instead of around the actor, without things that are used up, and
+//!   once: what nobody fills does not start and the brain picks again. Its end never ends the directive
+//!   ([`ActivityOver::choice`] is the report); it is left politely when the brain chose something else.
 //! - **What it did before** comes first: while the actor is still in a slot or its hands are at work, it holds the pose
 //!   and waits, at most `interact.activity.step_timeout_s`; then it does not start either.
 //! - **Claims.** The slot is claimed the moment it is chosen (the slot use then adopts that claim); props are reserved
@@ -61,7 +63,7 @@ use bevy_math::Vec3;
 use bevy_time::prelude::*;
 use sf_ai::errand::PropState;
 use sf_ai::slot_use::{SlotPhase, SlotStop};
-use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget, GameTime};
+use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, Doing, ExecConfig, FaceTarget, GameTime};
 use sf_ai_bevy::{AiActor, AiDirectives, AiErrandSettings, AiExecSettings, AiLogicalBody};
 use sf_controller::LocomotionIntent;
 use sf_controller_bevy::{Dormant, Mover};
@@ -91,6 +93,7 @@ use sf_world_bevy::WorldOverlay;
 use crate::body_lost::EmptyHands;
 use crate::directive_drive::{DirectiveDrive, follow_renewals};
 use crate::directives::{AiPackageExtras, Renewing};
+use crate::doing::{LifePlaces, middle, used_up};
 use crate::errand::{ErrandWorld, WalkerErrand, walk};
 use crate::lead_in::wrap;
 use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold, ReachRefused, TakenFrom, UseHeld, playable};
@@ -174,7 +177,7 @@ fn decode(bytes: &[u8]) -> Vec<(String, f32)> {
 
 impl LifeProps {
     /// Binds `thing` to its placement and reads its saved quantities, once.
-    fn load(&mut self, overlay: Option<&WorldOverlay>, thing: Thing, id: PlacementId) {
+    pub(crate) fn load(&mut self, overlay: Option<&WorldOverlay>, thing: Thing, id: PlacementId) {
         if self.placements.iter().any(|(t, _)| *t == thing) {
             return;
         }
@@ -216,6 +219,8 @@ struct Running {
 pub struct WalkerActivity {
     directive: DirectiveId,
     source: DirectiveSource,
+    /// What a `Do` directive chose (`None`: the directive names the activity itself).
+    choice: Option<Doing>,
     activity: Arc<Activity>,
     /// The table it started with (a reload applies to the next start).
     lib: Arc<LifeTable>,
@@ -246,9 +251,10 @@ pub struct WalkerActivity {
 }
 
 /// An activity that has not started yet (module docs, "Roles" and "What it did before").
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct ActivitySearch {
     directive: DirectiveId,
+    choice: Option<Doing>,
     /// Seconds it waited for what the actor did before.
     busy: f32,
     /// Seconds it looked for its roles (`None`: not yet), and since the last look.
@@ -262,6 +268,8 @@ pub struct ActivityOver {
     pub actor: Entity,
     pub directive: DirectiveId,
     pub activity: RecordId,
+    /// What a `Do` directive had chosen ([`crate::doing`]).
+    pub choice: Option<Doing>,
     pub result: Result<Outcome, String>,
 }
 
@@ -317,6 +325,12 @@ impl WalkerActivity {
     #[must_use]
     pub fn directive(&self) -> DirectiveId {
         self.directive
+    }
+
+    /// The choice of the `Do` directive it performs, if it is one's.
+    #[must_use]
+    pub fn choice(&self) -> Option<&Doing> {
+        self.choice.as_ref()
     }
 
     /// What it does now, in the record's words (`enter seat`, `take drink`, `use drink drink`, `put back drink`,
@@ -418,12 +432,36 @@ impl WalkerActivity {
 }
 
 /// A free prop at rest.
-struct Loose {
-    entity: Entity,
-    class: RecordId,
-    at: Vec3,
+pub(crate) struct Loose {
+    pub(crate) entity: Entity,
+    /// Its quantities' key.
+    pub(crate) thing: Thing,
+    pub(crate) class: RecordId,
+    pub(crate) at: Vec3,
     /// Where it belongs.
     home: Vec3,
+}
+
+/// Where the roles are looked for.
+#[derive(Clone, Copy)]
+struct Look {
+    feet: Vec3,
+    /// Around the actor, `interact.activity.find_m`.
+    find_m: f32,
+    /// A `Do`'s choice: in its area instead (its middle and reach).
+    area: Option<(Vec3, f32)>,
+}
+
+impl Look {
+    fn covers(&self, p: Vec3) -> bool {
+        let (at, m) = self.area.unwrap_or((self.feet, self.find_m));
+        p.distance(at) <= m
+    }
+
+    /// How far round the actor that reaches.
+    fn radius(&self) -> f32 {
+        self.area.map_or(self.find_m, |(at, m)| at.distance(self.feet) + m)
+    }
 }
 
 /// Frames whose `Update` is over.
@@ -434,15 +472,16 @@ pub(crate) fn count_frames(mut frames: ResMut<FramesDone>) {
     frames.0 += 1;
 }
 
-/// Fills `activity`'s roles for the body at `feet` (module docs); `homes`: the pieces'. `Err`: the role nobody fills.
+/// Fills `activity`'s roles for the body at `look.feet` (module docs); `homes`: the pieces'. `Err`: the role nobody fills.
 fn fill(
     activity: &Activity,
-    (feet, key, priority, seats): (Vec3, UserKey, u8, &BodySeats),
+    (look, key, priority, seats): (Look, UserKey, u8, &BodySeats),
     shell: &Shell<'_>,
-    (find_m, stand_ins): (f32, bool),
+    stand_ins: bool,
     (props, homes): (&[Loose], &Homes<'_>),
     reserved: &[Filled],
 ) -> Result<Vec<Filled>, String> {
+    let feet = look.feet;
     let mut filled: Vec<Option<Filled>> = vec![None; activity.roles.len()];
     let tags: Vec<TagId> = npc_tags().collect();
     if let Some(own) = activity.roles.iter().find(|r| r.kind == RoleKind::Own) {
@@ -464,7 +503,7 @@ fn fill(
                 }
                 let best = props
                     .iter()
-                    .filter(|p| role.classes.contains(&p.class) && p.home.distance(at) <= within_m && p.at.distance(feet) <= find_m)
+                    .filter(|p| role.classes.contains(&p.class) && p.home.distance(at) <= within_m && look.covers(p.at))
                     .filter(|p| !got.iter().any(|g| g.1 == p.entity) && !filled.contains(&Some(Filled::Prop(p.entity))))
                     .min_by(|a, b| a.home.distance(at).total_cmp(&b.home.distance(at)))?;
                 got.push((j, best.entity));
@@ -475,7 +514,8 @@ fn fill(
         let unplayable = std::cell::RefCell::new(None);
         let terms = |slot: SlotRef, stand_ins: bool| {
             let this = Filled::Slot(slot);
-            if reserved.contains(&this) || filled.contains(&Some(this)) {
+            let covered = shell.index.0.get(slot).is_some_and(|s| look.covers(s.world.translation));
+            if !covered || reserved.contains(&this) || filled.contains(&Some(this)) {
                 return None;
             }
             let def = shell.def_slot(slot)?;
@@ -488,7 +528,7 @@ fn fill(
             near(slot).map(|_| terms)
         };
         let want = TagFilter { all: all.iter().copied().collect(), ..TagFilter::default() };
-        let q = PickQuery { near: feet, radius: find_m, want: &want, user: SlotUser { tags: &tags, need: None }, key, priority };
+        let q = PickQuery { near: feet, radius: look.radius(), want: &want, user: SlotUser { tags: &tags, need: None }, key, priority };
         // One it has the clips for first, then one a stand-in holds it in.
         let pick = |stand_ins: bool| pick_slot(&shell.index.0, &shell.claims.0, &q, |s| terms(s, stand_ins), |_| true);
         let picked = pick(false).or_else(|| stand_ins.then(|| pick(true)).flatten());
@@ -497,7 +537,7 @@ fn fill(
                 let off = if stand_ins { "no base record for it" } else { "stand-ins are off (perform.stand_ins)" };
                 format!("; not playable: this body has no loop clip for {family:?} and {off}")
             });
-            return Err(format!("no free slot for {:?} (with what goes near it) within {find_m} m{why}", role.name));
+            return Err(format!("no free slot for {:?} (with what goes near it) within {} m{why}", role.name, look.radius()));
         };
         filled[i] = Some(Filled::Slot(slot));
         for (j, e) in props {
@@ -506,7 +546,11 @@ fn fill(
     }
     // The props near no slot: around the actor, or near a prop already found.
     while let Some((j, at, within_m)) = activity.roles.iter().enumerate().find_map(|(j, role)| {
-        let Find::Near { role: near, within_m } = role.find else { return None };
+        let Find::Near { role: near, mut within_m } = role.find else { return None };
+        if near.is_none() && look.area.is_some() {
+            // Around the actor is the whole chosen area, the nearest first.
+            within_m = look.radius();
+        }
         let at = match near.map(|r| filled[r]) {
             None => feet,
             Some(Some(Filled::Prop(e))) => props.iter().find(|p| p.entity == e)?.home,
@@ -518,7 +562,7 @@ fn fill(
         let off = |p: &Loose| if at == feet { p.at.distance(at) } else { p.home.distance(at) };
         let best = props
             .iter()
-            .filter(|p| role.classes.contains(&p.class) && off(p) <= within_m && p.at.distance(feet) <= find_m)
+            .filter(|p| role.classes.contains(&p.class) && off(p) <= within_m && look.covers(p.at))
             .filter(|p| !filled.contains(&Some(Filled::Prop(p.entity))))
             .min_by(|a, b| off(a).total_cmp(&off(b)));
         let Some(best) = best else { return Err(format!("no free thing for {:?} within {within_m} m", role.name)) };
@@ -1131,7 +1175,7 @@ pub(crate) fn drive_activities(
     (mut store, runs): (ResMut<AiDirectives>, Option<ResMut<AiRuns>>),
     (exec, errand, interact): (Option<Res<AiExecSettings>>, Option<Res<AiErrandSettings>>, Res<InteractionSettings>),
     (defs, slot_frames, stand_ins): (Res<InteractionDefs>, Res<InteractionFrames>, Option<Res<StandInSettings>>),
-    (mut life, overlay): (ResMut<LifeProps>, Option<Res<WorldOverlay>>),
+    (mut life, overlay, places): (ResMut<LifeProps>, Option<Res<WorldOverlay>>, Option<Res<LifePlaces>>),
     mut world: ErrandWorld,
     mut queries: Option<ResMut<NavQueries>>,
     mut commands: Commands,
@@ -1183,19 +1227,25 @@ pub(crate) fn drive_activities(
         let Some(mut w) = w else {
             parts.set(Part::Activity, None);
             let serving = stack.and_then(|s| s.serving()).and_then(|d| match &d.spec.kind {
-                DirectiveKind::Custom(id) => Some((d.id, d.spec.source, lib.activities.get(id)?.clone())),
+                DirectiveKind::Custom(id) => Some((d.id, d.spec.source, lib.activities.get(id)?.clone(), None)),
+                // LF-3: what its brain chose ([`crate::doing`]).
+                DirectiveKind::Do(x) => {
+                    let choice = x.doing.as_ref()?;
+                    Some((d.id, d.spec.source, lib.activities.get(&choice.activity)?.clone(), Some(choice.clone())))
+                }
                 _ => None,
             });
             let serving = serving.filter(|_| !logical && !dormant && !body.reacts);
             let search = search.filter(|s| {
-                let on = serving.as_ref().is_some_and(|(id, ..)| *id == s.directive);
+                let on = serving.as_ref().is_some_and(|(id, _, _, choice)| *id == s.directive && *choice == s.choice);
                 if !on {
                     commands.entity(entity).remove::<ActivitySearch>();
                 }
                 on
             });
-            let Some((id, source, activity)) = serving else { continue };
-            let mut search = search.copied().unwrap_or(ActivitySearch { directive: id, busy: 0.0, looked: None, since: 0.0 });
+            let Some((id, source, activity, choice)) = serving else { continue };
+            let mut search =
+                search.cloned().unwrap_or_else(|| ActivitySearch { directive: id, choice: choice.clone(), busy: 0.0, looked: None, since: 0.0 });
             let busy = if body.out_of_slots() {
                 parts.below(Part::Activity, Channels::HANDS).then_some("its hands are still at what they did before")
             } else {
@@ -1224,7 +1274,9 @@ pub(crate) fn drive_activities(
                     }
                     search.since = 0.0;
                 }
-                find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), (params.activity_find_m, stand_ins), &reserved)
+                let area = choice.as_ref().and_then(|c| places.as_deref()?.areas.get(&c.area));
+                let look = Look { feet: body.feet(), find_m: params.activity_find_m, area: area.map(|a| (middle(a), a.reach_m)) };
+                find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), (look, stand_ins), (&lib, &life.props), &reserved)
             };
             let name = activity.id.as_str().to_owned();
             match found {
@@ -1277,6 +1329,7 @@ pub(crate) fn drive_activities(
                     commands.entity(entity).remove::<ActivitySearch>().insert(WalkerActivity {
                         directive: id,
                         source,
+                        choice,
                         activity,
                         lib: lib.clone(),
                         runner: Runner::new(entity.to_bits() ^ frames.0, params.activity_step_timeout_s),
@@ -1295,7 +1348,8 @@ pub(crate) fn drive_activities(
                         ready: false,
                     });
                 }
-                Err(why) if busy.is_none() && search.looked.unwrap_or(0.0) < params.activity_find_wait_s => {
+                // (A brain that chose it picks something else instead of waiting.)
+                Err(why) if busy.is_none() && choice.is_none() && search.looked.unwrap_or(0.0) < params.activity_find_wait_s => {
                     if search.looked.is_none() {
                         info!("activity: {entity} {name} waits to start: {why}");
                         search.looked = Some(0.0);
@@ -1305,8 +1359,9 @@ pub(crate) fn drive_activities(
                 Err(why) => {
                     info!("activity: {entity} {name} does not start: {why}");
                     commands.entity(entity).remove::<ActivitySearch>();
-                    over.write(ActivityOver { actor: entity, directive: id, activity: activity.id.clone(), result: Err(why) });
-                    if let Some(stack) = store.get_mut(actor.0) {
+                    over.write(ActivityOver { actor: entity, directive: id, activity: activity.id.clone(), choice: choice.clone(), result: Err(why) });
+                    // A `Do` goes on: its brain picks again.
+                    if let Some(stack) = store.get_mut(actor.0).filter(|_| choice.is_none()) {
                         ran.push((actor.0, Served::of(stack)));
                         stack.cancel_where(now, &policy, &mut events, |d| d.id == id);
                         follow_renewals(&policy, Some(&mut drive), extras.as_mut(), stack);
@@ -1326,7 +1381,12 @@ pub(crate) fn drive_activities(
         let preempt = logical
             || body.reacts
             || stack.is_some_and(|s| s.serving().is_none_or(|d| d.id != w.directive) && s.get(w.directive).is_some());
-        let ended = !preempt && stack.is_none_or(|s| s.get(w.directive).is_none());
+        // Its directive is gone, or a `Do`'s brain chose something else.
+        let goes_on = |d: &sf_ai::Directive| match &d.spec.kind {
+            DirectiveKind::Do(x) => same_choice(x.doing.as_ref(), w.choice.as_ref()),
+            _ => true,
+        };
+        let ended = !preempt && !stack.and_then(|s| s.get(w.directive)).is_some_and(goes_on);
         let name = w.activity.id.as_str().to_owned();
         let mut cut = None;
         if (preempt || ended) && w.stopped_at.is_none() {
@@ -1438,7 +1498,7 @@ pub(crate) fn drive_activities(
         let Some(outcome) = w.end.clone().filter(|_| idle && clean) else { continue };
         let at = w.stopped_at.as_ref().map_or_else(String::new, |s| format!(" at {s}"));
         info!("activity: {entity} {name} is over: {outcome:?}{at}");
-        over.write(ActivityOver { actor: entity, directive: w.directive, activity: w.activity.id.clone(), result: Ok(outcome.clone()) });
+        over.write(ActivityOver { actor: entity, directive: w.directive, activity: w.activity.id.clone(), choice: w.choice.clone(), result: Ok(outcome.clone()) });
         if let Some(walker) = walker.as_deref_mut() {
             walker.driver.face(FaceTarget::Yaw(mover.loco.motion.yaw), 0.0);
         }
@@ -1446,6 +1506,7 @@ pub(crate) fn drive_activities(
         commands.entity(entity).remove::<(WalkerActivity, StandIn, InPlace)>();
         if let Some(stack) = store.get_mut(actor.0)
             && stack.get(w.directive).is_some()
+            && w.choice.is_none()
         {
             match outcome {
                 Outcome::Preempted => continue,
@@ -1469,14 +1530,41 @@ pub(crate) fn drive_activities(
     }
 }
 
-/// The roles of `activity` for `body`, from what is around it ([`fill`]).
+/// Whether a `Do`'s choice `now` is the one of `then` (its stay may have been made longer).
+pub(crate) fn same_choice(now: Option<&Doing>, then: Option<&Doing>) -> bool {
+    now.zip(then).is_some_and(|(a, b)| a.since == b.since && a.area == b.area && a.offer == b.offer && a.activity == b.activity)
+}
+
+/// The free props at rest in `space`, but `reserved`.
+pub(crate) fn loose_props(world: &ErrandWorld<'_, '_>, space: &ActorSpace, reserved: &[Filled]) -> Vec<Loose> {
+    let Some(physics) = world.physics.as_deref().and_then(|ph| ph.worlds.get(&space.0)) else { return Vec::new() };
+    let held: Vec<BodyId> = world.holders.iter().filter_map(|(_, h)| h.carrier.held()).collect();
+    world
+        .pivots
+        .iter()
+        .filter(|(e, p)| p.worldspace == space.0 && !reserved.contains(&Filled::Prop(*e)))
+        .filter_map(|(e, p)| {
+            let class = world.class(e)?;
+            let (b, pose) = world.prop_pose(e)?;
+            let rests = physics.velocity(b).is_none_or(|(v, _)| v.length() <= REST_MPS);
+            let at = pose.pos.to_f64().as_vec3();
+            let home = || world.home(e).map_or(at, |h| h.pos.to_f64().as_vec3());
+            (rests && !held.contains(&b)).then(|| Loose { entity: e, thing: thing_of(p.id), class, at, home: home() })
+        })
+        .collect()
+}
+
+/// The roles of `activity` for `body`, from what is around it or in the area of its choice ([`fill`]), there without the
+/// things that have nothing left to do ([`used_up`]).
+#[allow(clippy::too_many_arguments)] // the activity, the body, the world and what is taken
 fn find_roles(
     activity: &Activity,
     body: &Body<'_>,
     (key, priority): (UserKey, u8),
     world: &ErrandWorld<'_, '_>,
     (defs, frames): (&InteractionDefs, &InteractionFrames),
-    find: (f32, bool),
+    (look, stand_ins): (Look, bool),
+    (lib, quantities): (&LifeTable, &Props),
     reserved: &[Filled],
 ) -> Result<Vec<Filled>, String> {
     if body.holds {
@@ -1484,20 +1572,10 @@ fn find_roles(
     }
     let (Some(claims), Some(index)) = (world.claims.as_deref(), world.index.as_deref()) else { return Err("no slots here".to_owned()) };
     let Some(animator) = body.mover.animator.and_then(|a| world.animators.get(a).ok()) else { return Err("the body has no animations".to_owned()) };
-    let physics = world.physics.as_deref().and_then(|ph| ph.worlds.get(&body.space.0));
-    let props: Vec<Loose> = world
-        .pivots
-        .iter()
-        .filter(|(e, p)| p.worldspace == body.space.0 && !reserved.contains(&Filled::Prop(*e)))
-        .filter_map(|(e, _)| {
-            let (b, pose) = world.prop_pose(e)?;
-            let rests = physics?.velocity(b).is_none_or(|(v, _)| v.length() <= REST_MPS);
-            let free = rests && !world.holders.iter().any(|(_, h)| h.carrier.held() == Some(b));
-            let class = world.class(e).filter(|_| free)?;
-            let at = pose.pos.to_f64().as_vec3();
-            Some(Loose { entity: e, class, at, home: world.home(e).map_or(at, |h| h.pos.to_f64().as_vec3()) })
-        })
-        .collect();
+    let mut props = loose_props(world, body.space, reserved);
+    if look.area.is_some() {
+        props.retain(|p| !used_up(lib, activity, quantities, (p.thing, &p.class)));
+    }
     let shell = Shell { claims, index, defs, frames, meshes: None, life: world.uses.as_deref().map(|u| &**u.life()) };
-    fill(activity, (body.feet(), key, priority, &BodySeats::of(animator)), &shell, find, (&props, &world.homes), reserved)
+    fill(activity, (look, key, priority, &BodySeats::of(animator)), &shell, stand_ins, (&props, &world.homes), reserved)
 }

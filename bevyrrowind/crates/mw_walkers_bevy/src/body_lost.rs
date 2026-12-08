@@ -65,7 +65,7 @@ impl Lost<'_, '_> {
         if let Some(a) = activity {
             let id = a.activity().id.clone();
             info!("activity: {body} {} is over: pre-empted ({why})", id.as_str());
-            self.over.write(ActivityOver { actor: body, directive: a.directive(), activity: id, result: Ok(Outcome::Preempted) });
+            self.over.write(ActivityOver { actor: body, directive: a.directive(), activity: id, choice: a.choice().cloned(), result: Ok(Outcome::Preempted) });
             e.try_remove::<WalkerActivity>();
             if let Some(mut parts) = parts {
                 parts.set(Part::Activity, None);

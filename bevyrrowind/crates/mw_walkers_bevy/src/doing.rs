@@ -1,0 +1,392 @@
+//! A schedule starts activities (LF-3, ai-schedules.md "Doing something at a place"): the brain's part of a `Do` window in
+//! the game. What there is to do and choosing among it is the framework's ([`sf_ai::step_do`], [`sf_ai::place`]); what the
+//! body does is the activity host's ([`crate::activity`], which performs the served directive's `doing`). This module
+//! joins them.
+//!
+//! - **[`LifePlaces`]**: the kinds of place (records), the areas the game named and gave a kind, the group switches (no save
+//!   section holds them yet). Filled by the game at load and on a records reload.
+//! - **[`decide`]**, `FixedUpdate` after the schedule edges and before the directives serve: every actor with a dressed body
+//!   whose served `Do` has something to decide ([`wants`]), in key order. Out of view (tier 0) nothing is decided. Who is at
+//!   which offer ([`Crowd`]) is read off the stacks each time somebody decides: a load, an end or a despawn needs no
+//!   bookkeeping.
+//! - **Playable**: the offer table, one per animation asset, built when the first body of it decides and again when the
+//!   records reload or `perform.stand_ins` changes.
+//! - **Fillable**: the [`Stock`] of an area, counted when somebody asks: its slots this body can play (free: it could claim
+//!   one, its own included), and its things at rest that nobody holds and nobody else's activity has. The things of the worldspace are gathered at most
+//!   every `interact.activity.find_every_s`. A thing whose quantities already meet the activity's goal (an empty
+//!   tankard) is not there for it ([`used_up`]).
+//! - **Facts** of an offer's `when` ([`FACTS`]): the actor's class, faction and rank from its record, and the hour.
+//! - **Reports**: [`ActivityOver`] of the activity an actor is at: its goal reached, or it failed or did not start. Cut short
+//!   or withdrawn is no report.
+//!
+//! Log, one info line each: `life: <hh:mm> <who> picks <offer> ...`, `... is done with <offer> ...` (and why), and once per
+//! window `... finds nothing to do ...` with the reason of every offer for its occasion. The activity's own lines
+//! (`activity: ... starts with`, `is over`) come from its host.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Weak};
+
+use bevy_ecs::prelude::*;
+use bevy_log::info;
+use bevy_math::Vec3;
+use bevy_time::prelude::*;
+use sf_ai::place::{Area, Areas, Crowd, GroupSwitches, Here, No, OfferWorld, PlaceKinds, Want, survey};
+use sf_ai::{DirectiveId, DirectiveKind, DirectiveStack, DoReport, Doing, doing_of, step_do};
+use sf_ai_bevy::{AiActor, AiDirectives, AiLogicalBody, AiSchedules, AiSlotSettings};
+use sf_anim_bevy::{AnimAsset, Animator};
+use sf_character_bevy::Character;
+use sf_controller_bevy::{Dormant, Mover};
+use sf_ids::clock::MS_PER_HOUR;
+use sf_ids::{ActorKey, GameInstant};
+use sf_interaction_bevy::sf_interaction::life::{
+    Activity, BaseAt, ClipAsk, FactKey, FactValue, LifeTable, OfferTable, Props, SLOT_CLIPS, Stock, Thing, fillable,
+};
+use sf_interaction_bevy::sf_interaction::object_use::{ObjectUseTable, UseLayer};
+use sf_interaction_bevy::sf_interaction::{SlotUser, TagFilter, TagId, UserKey};
+use sf_interaction_bevy::{InteractionDefs, InteractionFrames, InteractionSettings, PICK_UP_USE, PUT_DOWN_USE};
+use sf_records::{RecordDb, RecordId};
+use sf_sky_bevy::GameClock;
+use sf_world_bevy::WorldOverlay;
+use tes3::esp::Npc;
+
+use crate::activity::{ActivityOver, Filled, LifeProps, Loose, Outcome, WalkerActivity, loose_props, same_choice};
+use crate::errand::{ErrandWorld, WalkerErrand};
+use crate::held_host::use_clip;
+use crate::slot_use::{BodySeats, SeatLists, Shell, npc_tags, priority_of};
+use crate::stand_in::StandInSettings;
+use crate::walkers::{ActorSpace, WalkerContent};
+
+/// The places of the world and what they offer (module docs).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct LifePlaces {
+    pub kinds: PlaceKinds,
+    pub areas: Areas,
+    pub switches: GroupSwitches,
+}
+
+/// The facts an offer's `when` may read. Any other is missing.
+// content: code (the fact names of the condition language)
+pub const FACTS: [&str; 4] = ["self.class", "self.faction", "self.rank", "world.hour"];
+
+/// What an actor's record says about it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActorFacts {
+    class: Option<RecordId>,
+    faction: Option<RecordId>,
+    rank: Option<i64>,
+}
+
+impl ActorFacts {
+    /// Of an NPC record (of the one a levelled list shows); anything else has none.
+    #[must_use]
+    pub fn of(db: &RecordDb, character: &Character) -> Self {
+        let Character::Record { id, .. } = character else { return Self::default() };
+        let picked = mw_actors::leveled_pick(db, id).map(|(_, picked)| picked);
+        db.get::<Npc>(picked.as_ref().unwrap_or(id)).map(Self::of_npc).unwrap_or_default()
+    }
+
+    /// Of `npc`.
+    #[must_use]
+    pub fn of_npc(npc: &Npc) -> Self {
+        let id = |s: &str| (!s.trim().is_empty()).then(|| RecordId::new(s.trim()));
+        let faction = id(&npc.faction);
+        let rank = faction.as_ref().map(|_| i64::from(npc.data.rank));
+        Self { class: id(&npc.class), faction, rank }
+    }
+
+    /// The fact `key` (one of [`FACTS`]) for this actor at `hour`.
+    #[must_use]
+    pub fn get(&self, key: &str, hour: f32) -> FactValue {
+        let id = |v: &Option<RecordId>| v.clone().map_or(FactValue::Missing, FactValue::Id);
+        let [class, faction, rank, at] = FACTS;
+        match key {
+            k if k == class => id(&self.class),
+            k if k == faction => id(&self.faction),
+            k if k == rank => self.rank.map_or(FactValue::Missing, FactValue::Int),
+            k if k == at => FactValue::Float(hour),
+            _ => FactValue::Missing,
+        }
+    }
+}
+
+/// Whether `thing` (of `class`) already is as `activity`'s goal wants the thing of one of its roles (an empty tankard):
+/// nothing to do with it. A thing without quantities is fresh.
+pub(crate) fn used_up(lib: &LifeTable, activity: &Activity, props: &Props, (thing, class): (Thing, &RecordId)) -> bool {
+    let Some(goal) = activity.goal.as_ref().filter(|_| props.of(thing).next().is_some()) else { return false };
+    activity.roles.iter().filter(|r| r.classes.contains(class)).any(|role| {
+        goal.holds(&mut |key| match lib.prop_keys.get(&key) {
+            Some((r, q)) if *r == role.name => props.get(thing, q).map_or(FactValue::Missing, FactValue::Float),
+            _ => FactValue::Missing,
+        })
+    })
+}
+
+/// Whether the body drawn by `animator` has the clip `ask` asks for, as the activity host plays it: a move by its use's
+/// clip, over a slot base only an upper-body one; a slot base's loop by any clip of its family.
+fn has_clip(uses: &ObjectUseTable, animator: &Animator, ask: ClipAsk<'_>) -> bool {
+    let in_slot = ask.base.is_some_and(|b| b.at == BaseAt::Slot);
+    match (ask.mv, ask.base) {
+        (Some(m), _) => {
+            uses.get(&m.id).is_some_and(|u| use_clip(animator, &u.clips.0).is_some() && (!in_slot || matches!(u.layer, UseLayer::Upper)))
+        }
+        (None, Some(base)) if in_slot => {
+            let family = ask.clip.replace(SLOT_CLIPS, base.id.as_str());
+            let of = |name: &str| name.strip_prefix(family.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+            animator.asset.graph.slot_clips.iter().any(|(name, _)| of(name.as_str()))
+        }
+        // The clips of a base at a spot are not hosted yet.
+        _ => false,
+    }
+}
+
+/// The name of an offer table's one body.
+const BODY: &str = "body";
+
+/// The offer tables of the bodies seen (module docs, "Playable").
+#[derive(Default)]
+struct Offers {
+    of: Vec<(Weak<AnimAsset>, Arc<OfferTable>)>,
+    /// What they were built from: the records and `perform.stand_ins`.
+    from: Option<(Arc<LifeTable>, bool)>,
+}
+
+impl Offers {
+    fn get(&mut self, lib: &Arc<LifeTable>, stand_ins: bool, uses: &ObjectUseTable, animator: &Animator) -> Arc<OfferTable> {
+        if !self.from.as_ref().is_some_and(|(l, s)| Arc::ptr_eq(l, lib) && *s == stand_ins) {
+            self.of.clear();
+            self.from = Some((lib.clone(), stand_ins));
+        }
+        self.of.retain(|(w, _)| w.strong_count() > 0);
+        if let Some((_, t)) = self.of.iter().find(|(w, _)| std::ptr::eq(w.as_ptr(), Arc::as_ptr(&animator.asset))) {
+            return t.clone();
+        }
+        let table = OfferTable::build(lib, &[BODY], &[PICK_UP_USE, PUT_DOWN_USE], stand_ins, &mut |_, ask| has_clip(uses, animator, ask));
+        let (playable, all) = (table.iter().filter(|(_, _, row)| row.playable).count(), table.iter().count());
+        let held: Vec<&str> = table.iter().filter(|(_, _, row)| row.playable && !row.missing.is_empty()).map(|(_, id, _)| id.as_str()).collect();
+        info!("life: a body of {} bones can play {playable} of {all} activities, with stand-ins in {held:?}", animator.asset.skeleton.len());
+        let table = Arc::new(table);
+        self.of.push((Arc::downgrade(&animator.asset), table.clone()));
+        table
+    }
+}
+
+/// What [`decide`] keeps between its ticks.
+#[derive(Default)]
+pub(crate) struct Kept {
+    offers: Offers,
+    seats: SeatLists,
+    /// The things of a worldspace at rest, and when they were gathered (seconds of play).
+    things: Option<(f32, ActorSpace, Vec<Loose>)>,
+    /// The `Do`s whose "nothing to do" was said.
+    said: BTreeSet<(ActorKey, DirectiveId)>,
+}
+
+/// What one actor's choice asks ([`OfferWorld`]).
+struct Asker<'a, 'w, 's> {
+    facts: &'a ActorFacts,
+    hour: f32,
+    kinds: &'a PlaceKinds,
+    lib: &'a LifeTable,
+    table: &'a OfferTable,
+    world: &'a ErrandWorld<'w, 's>,
+    defs: &'a InteractionDefs,
+    frames: &'a InteractionFrames,
+    seats: &'a BodySeats,
+    key: UserKey,
+    priority: u8,
+    stand_ins: bool,
+    things: &'a [Loose],
+    props: &'a Props,
+    reserved: &'a [Filled],
+    /// The slots of the areas asked about.
+    slots: BTreeMap<RecordId, Stock>,
+}
+
+/// An area's middle.
+pub(crate) fn middle(area: &Area) -> Vec3 {
+    area.at.pos.to_f64().as_vec3()
+}
+
+impl Asker<'_, '_, '_> {
+    /// The slots of `area` for this body.
+    fn slots_of(&self, area: &Area) -> Stock {
+        let mut out = Stock::default();
+        let (Some(index), Some(claims)) = (self.world.index.as_deref(), self.world.claims.as_deref()) else { return out };
+        let shell = Shell { claims, index, defs: self.defs, frames: self.frames, meshes: None, life: Some(self.lib) };
+        let tags: Vec<TagId> = npc_tags().collect();
+        let user = SlotUser { tags: &tags, need: None };
+        for (slot, _) in index.0.find_slots(middle(area), area.reach_m, &TagFilter::default(), user, |_| 1.0) {
+            let Some(entry) = index.0.get(slot) else { continue };
+            if !shell.def_slot(slot).is_some_and(|def| shell.performs(self.seats, def, self.stand_ins)) {
+                continue;
+            }
+            // In a slot it leaves that one first: what others have is taken, its own is free.
+            let free = if claims.0.hold(self.key).is_some() {
+                claims.0.claim_on(slot).is_none_or(|c| c.user == self.key)
+            } else {
+                shell.terms(slot).is_some_and(|t| claims.0.would_claim(slot, &t, self.key, &tags, self.priority).is_ok())
+            };
+            let free = free && !self.reserved.contains(&Filled::Slot(slot));
+            out.add_slot(&entry.tags, free);
+        }
+        out
+    }
+}
+
+impl OfferWorld for Asker<'_, '_, '_> {
+    fn fact(&mut self, _: &Area, key: FactKey) -> FactValue {
+        self.facts.get(self.kinds.facts.text(key), self.hour)
+    }
+
+    fn can(&mut self, area: &Area, activity: &RecordId) -> Result<(), No> {
+        let (Some(record), Some(row)) = (self.lib.activities.get(activity), self.table.get(BODY, activity)) else { return Err(No::NotPlayable) };
+        if !row.playable {
+            return Err(No::NotPlayable);
+        }
+        if !self.slots.contains_key(&area.id) {
+            let slots = self.slots_of(area);
+            self.slots.insert(area.id.clone(), slots);
+        }
+        let mut stock = self.slots.get(&area.id).cloned().unwrap_or_default();
+        for t in self.things.iter().filter(|t| t.at.distance(middle(area)) <= area.reach_m) {
+            let free = !self.reserved.contains(&Filled::Prop(t.entity)) && !used_up(self.lib, record, self.props, (t.thing, &t.class));
+            stock.add_thing(&t.class, free);
+        }
+        fillable(record, row, &stock, &Stock::default()).map_err(|_| No::NotFillable)
+    }
+}
+
+/// Whether the actor of `stack` has something to decide at `now`.
+fn wants(stack: &DirectiveStack, now: GameInstant) -> bool {
+    stack.serving().is_some_and(|d| match &d.spec.kind {
+        DirectiveKind::Do(d) => d.doing.as_ref().map_or(now >= d.look_at, |x| x.until.is_some_and(|u| u <= now)),
+        _ => false,
+    })
+}
+
+/// What the body says about the activity it was at (module docs, "Reports").
+fn report(over: &ActivityOver) -> Option<(DoReport, Doing)> {
+    let choice = over.choice.clone()?;
+    let failed = match &over.result {
+        Ok(Outcome::Done) => false,
+        Ok(Outcome::Failed(_)) | Err(_) => true,
+        Ok(Outcome::Ended | Outcome::Preempted) => return None,
+    };
+    Some((DoReport { directive: over.directive, activity: over.activity.clone(), failed }, choice))
+}
+
+/// `hh:mm` of `t`.
+fn hh_mm(t: GameInstant, day_ms: u64) -> String {
+    // tunables: const (maths: minutes per hour)
+    const MIN: u64 = 60;
+    let min = (t.0 % day_ms) / (MS_PER_HOUR / MIN);
+    format!("{:02}:{:02}", min / MIN, min % MIN)
+}
+
+type Deciding<'a> = (Entity, &'a AiActor, &'a ActorSpace, &'a Mover, Option<&'a Character>, Has<AiLogicalBody>, Has<Dormant>);
+
+/// `FixedUpdate`, after the schedule edges and before the directives serve: what each actor of a `Do` window is at (module
+/// docs).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
+pub(crate) fn decide(
+    (time, clock, schedules): (Res<Time>, Res<GameClock>, Option<Res<AiSchedules>>),
+    places: Res<LifePlaces>,
+    mut store: ResMut<AiDirectives>,
+    (slots, interact, stand_ins): (Option<Res<AiSlotSettings>>, Res<InteractionSettings>, Option<Res<StandInSettings>>),
+    (defs, frames, content): (Res<InteractionDefs>, Res<InteractionFrames>, Option<Res<WalkerContent>>),
+    (mut life, overlay): (ResMut<LifeProps>, Option<Res<WorldOverlay>>),
+    world: ErrandWorld,
+    (errands, running): (Query<&WalkerErrand>, Query<(Entity, &WalkerActivity)>),
+    actors: Query<Deciding>,
+    mut over: MessageReader<ActivityOver>,
+    mut kept: Local<Kept>,
+) {
+    let mut reports: BTreeMap<Entity, (DoReport, Doing)> = over.read().filter_map(|o| Some((o.actor, report(o)?))).collect();
+    let (Some(schedules), Some(uses)) = (schedules, world.uses.as_deref()) else { return };
+    let (now, cal, lib) = (clock.now, schedules.calendar(), uses.life().clone());
+    let changed = places.is_changed();
+    // Who decides: a body in view that is drawn (it is asked what it can play).
+    let mut who: Vec<_> = actors
+        .iter()
+        .filter(|(_, _, _, _, _, logical, dormant)| !logical && !dormant)
+        .filter(|(e, actor, ..)| store.get(actor.0).is_some_and(|s| reports.contains_key(e) || wants(s, now) || (changed && doing_of(s).is_some())))
+        .filter_map(|(e, actor, space, mover, character, ..)| Some((e, actor.0, space, world.animators.get(mover.animator?).ok()?, character)))
+        .collect();
+    if who.is_empty() {
+        return;
+    }
+    who.sort_by_key(|w| w.1);
+    let stand_ins = stand_ins.as_deref().map_or_else(|| StandInSettings::default().on, |s| s.on);
+    let repick_s = slots.as_deref().map_or_else(|| AiSlotSettings::default().repick_s, |s| s.repick_s);
+    let on_errands: Vec<Filled> = errands.iter().map(|e| Filled::Prop(e.prop())).collect();
+    let mut crowd = Crowd::of_stacks(store.iter());
+    let here = Here { kinds: &places.kinds, areas: &places.areas, switches: &places.switches, cal };
+    #[expect(clippy::cast_precision_loss, reason = "the milliseconds of a day")]
+    let hour = (now.0 % cal.day_ms()) as f32 / MS_PER_HOUR as f32;
+    let Kept { offers, seats, things, said } = &mut *kept;
+    said.retain(|(actor, id)| store.get(*actor).is_some_and(|s| s.get(*id).is_some()));
+    for (entity, key, space, animator, character) in who {
+        let Some(stack) = store.get_mut(key) else { continue };
+        // Of a choice that was changed meanwhile there is nothing to report.
+        let mine = reports.remove(&entity).filter(|(_, choice)| same_choice(doing_of(stack), Some(choice))).map(|r| r.0);
+        let source = stack.serving().map(|d| d.spec.source);
+        if things.as_ref().is_none_or(|(when, at, _)| at.0 != space.0 || time.elapsed_secs() - when > interact.0.activity_find_every_s) {
+            let list = loose_props(&world, space, &[]);
+            for t in &list {
+                if let Ok((_, p)) = world.pivots.get(t.entity) {
+                    life.load(overlay.as_deref(), t.thing, p.id);
+                }
+            }
+            *things = Some((time.elapsed_secs(), space.clone(), list));
+        }
+        // What the others' activities have (its own it may go on with).
+        let others = running.iter().filter(|(e, _)| *e != entity).flat_map(|(_, w)| w.filled().iter().copied());
+        let reserved: Vec<Filled> = on_errands.iter().copied().chain(others).collect();
+        let table = offers.get(&lib, stand_ins, uses.table(), animator);
+        let body_seats = seats.of(animator);
+        let facts = content.as_deref().zip(character).map(|(c, ch)| ActorFacts::of(&c.db, ch)).unwrap_or_default();
+        let mut asker = Asker {
+            facts: &facts,
+            hour,
+            kinds: &places.kinds,
+            lib: &lib,
+            table: &table,
+            world: &world,
+            defs: &defs,
+            frames: &frames,
+            seats: &body_seats,
+            key: UserKey::Actor(key),
+            priority: source.map_or(0, |s| priority_of(s, &interact)),
+            stand_ins,
+            things: things.as_ref().map_or(&[][..], |t| &t.2),
+            props: &life.props,
+            reserved: &reserved,
+            slots: BTreeMap::new(),
+        };
+        let step = step_do(stack, here, &mut crowd, &mut asker, now, repick_s, mine.as_ref());
+        let who = match character {
+            Some(Character::Record { id, .. }) => format!("{entity} {}", id.as_str()),
+            _ => entity.to_string(),
+        };
+        let who = format!("{} {who}", hh_mm(now, cal.day_ms()));
+        if let Some((d, why)) = &step.ended {
+            info!("life: {who} is done with {:?} ({}) at {}: {why:?}", d.offer, d.activity.as_str(), d.area.as_str());
+        }
+        let Some((id, d)) = stack.serving().and_then(|d| if let DirectiveKind::Do(x) = &d.spec.kind { Some((d.id, x)) } else { None }) else {
+            continue;
+        };
+        if let Some(b) = &step.began {
+            said.remove(&(key, id));
+            let until = b.until.map_or_else(String::new, |u| format!(" until {}", hh_mm(u, cal.day_ms())));
+            info!("life: {who} picks {:?} ({}) at {}{until}, for {:?}", b.offer, b.activity.as_str(), b.area.as_str(), d.occasion);
+        } else if d.doing.is_none() && said.insert((key, id)) {
+            let want = Want { actor: key, place: &d.place, radius_m: d.radius, occasion: &d.occasion, what: d.what.as_deref(), now, resting: &d.resting };
+            let shut: Vec<String> = survey(here, &crowd, &want, &mut asker)
+                .iter()
+                .filter_map(|s| s.open.err().filter(|no| *no != No::Occasion).map(|no| format!("{}/{}: {no:?}", s.area.id.as_str(), s.name)))
+                .collect();
+            let why = if shut.is_empty() { "no place here offers any".to_owned() } else { shut.join(", ") };
+            info!("life: {who} finds nothing to do for {:?} and stays: {why}", d.occasion);
+        }
+    }
+}

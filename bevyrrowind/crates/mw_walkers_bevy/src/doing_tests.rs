@@ -1,0 +1,236 @@
+//! A schedule's `Do` window on the walker host ([`crate::doing`]), made-up names: the game's own schedule edges push the
+//! directive, the NPC picks an offer of the area around it, performs it and picks again. The room of [`super`]: chair A 2 m
+//! east of home, chair B 4 m west.
+
+use sf_ai::place::{Area, PlaceKinds};
+use sf_ai::schedule::resolve;
+use sf_ai::{DoNear, Doing, PlaceRef, ResolvedSchedule, ScheduleDef, ScheduleRules, doing_of};
+use sf_ai_bevy::AiSchedules;
+use sf_calendar::{Calendar, CalendarView};
+use sf_interaction_bevy::sf_interaction::life::FactValue;
+use tes3::esp::Npc;
+
+use super::*;
+use crate::doing::{ActorFacts, LifePlaces};
+
+/// Sitting, standing about, and sitting by a cup (which this room has no cup near enough a chair for).
+const THINGS: &str = r#"[
+    define(kind: "sf.interact.clip_family", id: "loiter", value: (base: (at: spot))),
+    define(kind: "sf.interact.activity", id: "t.perch", value: (bases: ["seat"], roles: {"seat": slot(all: ["seat"])}, moves: [(rest: (60.0, 60.0))])),
+    define(kind: "sf.interact.activity", id: "t.loiter", value: (bases: ["loiter"], moves: [(rest: (60.0, 60.0))])),
+    define(kind: "sf.interact.activity", id: "t.by_a_cup", value: (
+        roles: {"seat": slot(all: ["seat"]), "cup": prop(any: ["tankard"], near: "seat", within_m: 0.5)},
+        bases: ["seat"], moves: [(rest: (60.0, 60.0))],
+    )),
+]"#;
+
+fn at(h: u64, m: u64) -> GameInstant {
+    GameInstant::from_minutes(h * 60 + m)
+}
+
+fn set_clock(app: &mut App, now: GameInstant) {
+    app.world_mut().resource_mut::<GameClock>().now = now;
+}
+
+/// The same day for everybody.
+struct Everybody(ResolvedSchedule);
+
+impl ScheduleRules for Everybody {
+    fn schedule_of(&self, _: ActorKey) -> Option<&ResolvedSchedule> {
+        Some(&self.0)
+    }
+}
+
+/// Toil at home from 09:00 to 20:00 with `offers` (a `sf.ai.place`'s) 6 m around it, at 08:59.
+fn toil(app: &mut App, radius_m: f32, offers: &str) {
+    let records = format!(
+        r#"[define(kind: "sf.ai.schedule", id: "t.day", value: (windows: [(from: "09:00", to: "20:00", place: Anchor("loft"), occasion: "toil", act: Do(radius_m: {radius_m:.1}))])),
+            define(kind: "sf.ai.place", id: "net_loft", value: (offers: {{{offers}}}))]"#
+    );
+    let mut db = RecordDb::new();
+    sf_ai::register_schedule_kinds(&mut db).unwrap();
+    let src = db.add_source("t", &[]);
+    let outcome = apply_record_file(&mut db, src, &records, RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let cal = CalendarView::new(&Calendar::default()).unwrap();
+    let here = Location::new(nav_ws(), home());
+    let day = RecordId::new("t.day");
+    let def = db.get::<ScheduleDef>(&day).unwrap();
+    let sched = resolve(day.clone(), def, &cal, |_: &PlaceRef| Some(here.clone())).unwrap().unwrap();
+    let (kinds, issues) = PlaceKinds::from_db(&db);
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut places = app.world_mut().resource_mut::<LifePlaces>();
+    places.kinds = kinds;
+    places.areas.insert(Area { id: RecordId::new("t.loft"), kind: RecordId::new("net_loft"), at: here, reach_m: 6.0 });
+    // Scale 0: the clock moves by hand.
+    app.insert_resource(GameClock::new(at(8, 59), 0.0)).insert_resource(AiSchedules::new(Everybody(sched), cal));
+    app.update();
+}
+
+fn stack(app: &App, key: u128) -> &DirectiveStack {
+    app.world().resource::<AiDirectives>().get(ActorKey(key)).unwrap()
+}
+
+/// What `key`'s brain is at.
+fn choice(app: &App, key: u128) -> Option<Doing> {
+    doing_of(stack(app, key)).cloned()
+}
+
+fn offer(app: &App, key: u128) -> Option<String> {
+    choice(app, key).map(|d| d.offer)
+}
+
+/// What the body of `e` performs, once its base holds it.
+fn performs(app: &App, e: Entity) -> Option<String> {
+    activity(app, e).filter(|a| a.doing() == "wait").map(|a| a.activity().id.as_str().to_owned())
+}
+
+const PERCH: &str = r#""perch": (activity: "t.perch", for: ["toil"], weight: 100000.0, at_once: 1, stay_min: (10.0, 10.0))"#;
+const LOITER: &str = r#""loiter": (activity: "t.loiter", for: ["toil"], weight: 0.001)"#;
+
+#[test]
+fn a_window_starts_activities_one_at_once_and_its_end_is_polite() {
+    let (mut app, _) = room(THINGS);
+    let npcs = [1, 2].map(|key| sitter(&mut app, key, Vec3::new(1.0, 0.0, f32::from(u8::try_from(key).unwrap()))));
+    toil(&mut app, 3.0, &format!(r#"{PERCH}, {LOITER}, "rite": (activity: "t.loiter", for: ["vigil"], weight: 100000.0)"#));
+    assert!(choice(&app, 1).is_none() && activity(&app, npcs[0]).is_none(), "08:59: nothing yet");
+
+    set_clock(&mut app, at(9, 0));
+    assert!(until(&mut app, 20, |app| npcs.iter().all(|e| performs(app, *e).is_some())), "{:?}", [1, 2].map(|k| choice(&app, k)));
+    let does = npcs.map(|e| performs(&app, e).unwrap());
+    let mut sorted = does.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["t.loiter", "t.perch"], "one perch at once, though there are two chairs; nobody does what is for another occasion");
+    let sits = usize::from(does[0] != "t.perch");
+    assert_eq!(activity(&app, npcs[sits]).unwrap().filled(), [Filled::Slot(CHAIR_A)], "the nearest chair");
+    let key = |i: usize| i as u128 + 1;
+
+    // Its stay over with nothing better: it goes on, and never leaves the chair.
+    let first = choice(&app, key(sits)).unwrap();
+    assert!(first.until.is_some_and(|u| u >= at(9, 10) && u < at(9, 12)), "{first:?}");
+    set_clock(&mut app, at(9, 15));
+    until(&mut app, 2, |_| false);
+    let on = choice(&app, key(sits)).unwrap();
+    assert!(on.since == first.since && on.until > first.until && performs(&app, npcs[sits]).as_deref() == Some("t.perch"), "{on:?}");
+    assert!(results(&app).is_empty());
+
+    // The window's end: both leave politely and the routine goes on.
+    set_clock(&mut app, at(20, 0));
+    assert!(until(&mut app, 20, |app| results(app).len() == 2), "{:?}", results(&app));
+    assert!(results(&app).iter().all(|r| *r == Ok(Outcome::Ended)), "{:?}", results(&app));
+    app.update();
+    for (i, e) in npcs.iter().enumerate() {
+        assert_eq!(left(&app, *e, key(i)), [""; 0]);
+        assert_eq!(stack(&app, key(i)).iter().map(|d| d.spec.source).collect::<Vec<_>>(), [DirectiveSource::Record]);
+    }
+}
+
+/// The stay of one ends and the other, who looks again, finds room: an offer is taken over.
+#[test]
+fn it_changes_to_another_offer_when_its_stay_is_over() {
+    let (mut app, _) = room(THINGS);
+    let npc = sitter(&mut app, 1, Vec3::new(1.0, 0.0, 1.0));
+    // The perch closes at 10:00.
+    toil(&mut app, 3.0, &format!(r#""perch": (activity: "t.perch", for: ["toil"], weight: 100000.0, hours: [("09:00", "10:00")]), {LOITER}"#));
+    set_clock(&mut app, at(9, 0));
+    assert!(until(&mut app, 20, |app| performs(app, npc).as_deref() == Some("t.perch")));
+    let directive = stack(&app, 1).serving().unwrap().id;
+    set_clock(&mut app, at(10, 0));
+    assert!(until(&mut app, 20, |app| performs(app, npc).as_deref() == Some("t.loiter")), "{:?}", choice(&app, 1));
+    assert_eq!(results(&app), [Ok(Outcome::Ended)], "the chair was left politely first");
+    assert_eq!(stack(&app, 1).serving().unwrap().id, directive, "one directive for the whole window");
+    assert!(app.world().resource::<InteractionClaims>().0.claim_on(CHAIR_A).is_none());
+}
+
+/// What the counts say is there and the host cannot bind (a cup, but near no chair) does not start; the brain picks
+/// something else at once and leaves it for `ai.slots.repick_s`.
+#[test]
+fn what_does_not_start_is_not_picked_again_for_now() {
+    let (mut app, _) = room(THINGS);
+    spawn_item(&mut app, &nav_ws(), 0x77, CUP, home().offset(Vec3::new(0.0, CUP_HALF.y, 3.0)), CUP_HALF);
+    let npc = sitter(&mut app, 1, Vec3::new(1.0, 0.0, 1.0));
+    until(&mut app, 1, |_| false);
+    toil(&mut app, 3.0, &format!(r#""cup": (activity: "t.by_a_cup", for: ["toil"], weight: 100000.0), {LOITER}"#));
+    set_clock(&mut app, at(9, 0));
+    assert!(until(&mut app, 20, |app| performs(app, npc).as_deref() == Some("t.loiter")), "{:?} {:?}", choice(&app, 1), results(&app));
+    assert!(matches!(results(&app).as_slice(), [Err(why)] if why.contains("seat")), "tried once: {:?}", results(&app));
+}
+
+/// A shelter from the weather or a lamp round (`Ambient`), a talk or a fight (reactions and what takes the body: the ends of
+/// `every_end_at_every_step_leaves_nothing_held_or_claimed`) come first; then the same choice starts afresh.
+#[test]
+fn what_ranks_above_a_window_comes_first_and_the_choice_waits() {
+    let (mut app, _) = room(THINGS);
+    let npc = sitter(&mut app, 1, Vec3::new(1.0, 0.0, 1.0));
+    toil(&mut app, 3.0, PERCH);
+    set_clock(&mut app, at(9, 0));
+    assert!(until(&mut app, 20, |app| performs(app, npc).is_some()));
+    let was = choice(&app, 1).unwrap();
+    let shelter = DirectiveKind::StayNear { home: Location::new(nav_ws(), home()), radius: 1.0 };
+    let id = push_from(&mut app, 1, shelter, DirectiveSource::Ambient);
+    assert!(until(&mut app, 10, |app| activity(app, npc).is_none()), "{:?}", doing(&app, npc));
+    assert_eq!(results(&app), [Ok(Outcome::Preempted)]);
+    assert_eq!((stack(&app, 1).serving().unwrap().id, choice(&app, 1)), (id, Some(was.clone())), "the choice waits under it");
+    cancel(&mut app, 1, id);
+    assert!(until(&mut app, 20, |app| performs(app, npc).as_deref() == Some("t.perch")));
+    assert_eq!(choice(&app, 1), Some(was));
+}
+
+/// Nothing is offered, or nothing it can do: the window is the stay it was before, a post of radius 0 at its own place.
+#[test]
+fn a_place_with_nothing_to_do_is_a_plain_stay() {
+    for (radius, offers) in [(3.0, ""), (0.0, r#""cup": (activity: "t.by_a_cup", for: ["toil"])"#), (0.0, r#""x": (activity: "t.perch", for: ["toil"], when: ["self.class is netmaker"])"#)] {
+        let (mut app, _) = room(THINGS);
+        let npc = sitter(&mut app, 1, Vec3::new(1.5, 0.0, 1.5));
+        toil(&mut app, radius, offers);
+        set_clock(&mut app, at(9, 0));
+        assert!(!until(&mut app, 12, |app| activity(app, npc).is_some()), "{offers}");
+        assert!(results(&app).is_empty());
+        let serving = stack(&app, 1).serving().unwrap();
+        assert!(matches!(&serving.spec.kind, DirectiveKind::Do(d) if matches!(&**d, DoNear { doing: None, .. })), "{:?}", serving.spec.kind);
+        let off = app.world().get::<Mover>(npc).unwrap().loco.position.delta_f32(home()).with_y(0.0).length();
+        assert!(off <= radius + 0.6, "{off} m from its place");
+        if radius == 0.0 {
+            assert!(app.world().get::<Walker>(npc).unwrap().driver.planner.keeps_post());
+        }
+    }
+}
+
+/// A goal reached: it picks again, and the cup it emptied is not there for the next round.
+#[test]
+fn a_drink_is_done_and_the_next_thing_is_picked() {
+    let Some(asset) = humanoid() else { return };
+    let (mut app, _, npc, _) = tavern_with(THINGS, asset, Vec3::new(-0.5, 0.0, 1.5));
+    toil(&mut app, 3.0, &format!(r#""drink": (activity: "{ROUND}", for: ["toil"], weight: 100000.0), {LOITER}"#));
+    set_clock(&mut app, at(9, 0));
+    let mut picked = Vec::new();
+    let over = until(&mut app, 90, |app| {
+        let o = offer(app, NPC);
+        if picked.last() != Some(&o) {
+            picked.push(o);
+        }
+        performs(app, npc).as_deref() == Some("t.loiter")
+    });
+    assert!(over, "{picked:?} {:?}", results(&app));
+    assert_eq!(results(&app), [Ok(Outcome::Done)]);
+    let picks: Vec<&str> = picked.iter().flatten().map(String::as_str).collect();
+    assert_eq!(picks, ["drink", "loiter"]);
+    // Much later, with the drink no longer resting: the cup is still empty.
+    set_clock(&mut app, at(12, 0));
+    app.world_mut().resource_mut::<LifePlaces>().switches.set("t", true);
+    until(&mut app, 2, |_| false);
+    assert_eq!(offer(&app, NPC).as_deref(), Some("loiter"));
+}
+
+#[test]
+fn an_actor_has_the_facts_of_its_record() {
+    let npc = Npc { class: "Net Maker".into(), faction: "Guild".into(), data: tes3::esp::NpcData { rank: 3, ..Default::default() }, ..Default::default() };
+    let facts = ActorFacts::of_npc(&npc);
+    let id = |s: &str| FactValue::Id(RecordId::new(s));
+    assert_eq!(facts.get("self.class", 9.5), id("net maker"));
+    assert_eq!(facts.get("self.faction", 9.5), id("guild"));
+    assert_eq!(facts.get("self.rank", 9.5), FactValue::Int(3));
+    assert_eq!(facts.get("world.hour", 9.5), FactValue::Float(9.5));
+    assert_eq!(facts.get("self.mood", 9.5), FactValue::Missing);
+    assert_eq!(ActorFacts::of_npc(&Npc::default()).get("self.rank", 0.0), FactValue::Missing, "no faction, no rank");
+}

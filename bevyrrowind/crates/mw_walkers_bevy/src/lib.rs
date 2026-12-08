@@ -10,6 +10,7 @@
 //! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
 //! `activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
+//! `doing`: a schedule's `Do` window starts activities (LF-3).
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
 //! `ambient`: free time, the shelter seam over the worldspace graph and the ambient edges (`AI27d2a`).
 //! `head_track`: NPCs turn their heads to the player, `OpenMW`'s head tracking (`AN8b`).
@@ -33,6 +34,7 @@ pub mod concerns;
 pub mod crossing;
 pub mod directive_drive;
 pub mod directives;
+pub mod doing;
 pub mod door_openers;
 pub mod door_pass;
 pub mod errand;

@@ -7,7 +7,7 @@
 //!   rule by [`ScheduleRule::order`] (ties by id) whose [`Who`] matches the NPC and whose anchors resolve.
 //!   [`ordered_rules`] lists them in that order. Any mod may add, patch or delete rules and patterns.
 //! - `MA8b`: [`ScheduleIndex::build`] resolves every placed NPC once at load, [`MorrowindSchedules`] answers the
-//!   framework's [`ScheduleRules`] from it. Anchors: [`ANCHOR_POST`] = the placement (a `Stay` there takes the
+//!   framework's [`ScheduleRules`] from it. Anchors: [`ANCHOR_POST`] = the placement (a `Stay` or a `Do` there takes the
 //!   record wander distance, capped by the window's radius, so a day wanders as vanilla); [`ANCHOR_BED`] = the
 //!   lowest placement of a bed (`mw_interaction::classify` gives [`Kind::Bed`]) whose owner is the NPC, in the
 //!   NPC's own cell or an interior of its town ([`town_of`]). Vetoed first ([`QuestSafety::veto`], `MA8c`):
@@ -499,10 +499,11 @@ fn anchor_place(p: &PlaceRef, post: &Location, bed: Option<&Location>) -> Option
     }
 }
 
-/// A `Stay` at [`ANCHOR_POST`] keeps the record wander distance, capped by the window's radius.
+/// A `Stay` at [`ANCHOR_POST`] keeps the record wander distance, capped by the window's radius; so does a `Do` (what it
+/// does with nothing to do is that stay; it looks in the areas its post is in or that reach this near).
 fn with_post_radius(mut sched: ResolvedSchedule, def: &ScheduleDef, wander_m: f32) -> ResolvedSchedule {
     for (window, w) in sched.windows.iter_mut().zip(&def.windows) {
-        if let (PlaceRef::Anchor(a), WindowAct::Stay { radius_m }) = (&w.place, &mut window.act)
+        if let (PlaceRef::Anchor(a), WindowAct::Stay { radius_m } | WindowAct::Do { radius_m, .. }) = (&w.place, &mut window.act)
             && same(a, ANCHOR_POST)
         {
             *radius_m = radius_m.min(wander_m);

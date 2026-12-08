@@ -440,3 +440,25 @@ fn shop_entrances_lock_while_no_keeper_is_at_its_post() {
     assert_eq!(locked(7, 59), both, "07:59: still shut");
     assert_eq!(locked(9, 0), BTreeMap::new(), "the smith opens at 08:00, before the late keeper");
 }
+
+/// LF-3: with nothing to do, a `Do` at the post is the `Stay` it replaces: the record's wander distance, capped.
+#[test]
+fn a_do_at_the_post_keeps_the_record_wander_distance() {
+    for (wander, cap_m) in [(0, 16.0), (WANDER_UNITS, 16.0), (WANDER_UNITS, 2.0)] {
+        let radii = [WindowAct::Stay { radius_m: cap_m }, WindowAct::Do { radius_m: cap_m, what: None }].map(|act| {
+            let mut f = Fixture::new();
+            let mut day = pattern(8, 20, cap_m);
+            day.windows[0].act = act;
+            day.windows[0].occasion = Some("toil".into());
+            f.define("t.day", day);
+            f.define("t.rule", ScheduleRule { schedule: RecordId::new("t.day"), who: Who::Class("Netmaker".into()), order: 1, night_lock: None });
+            f.npcs(vec![npc("netmaker", "Netmaker", ServiceFlags::empty(), wander)]);
+            f.cell("Loft", true, vec![reference(1, "netmaker", None, [0.0; 3]), reference(2, "furn_de_bed_01", Some("netmaker"), [100.0, 0.0, 0.0])]);
+            let cal = CalendarView::new(&Calendar::default()).unwrap();
+            let rules = MorrowindSchedules::new(ScheduleIndex::build(&f.db, &cal));
+            rules.schedule_of(key(1)).unwrap().windows[0].act.radius_m()
+        });
+        assert!((radii[0] - radii[1]).abs() < 1e-6 && radii[0] <= cap_m, "{radii:?}");
+        assert_eq!(radii[0] > 0.0, wander > 0);
+    }
+}

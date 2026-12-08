@@ -1298,3 +1298,6 @@ fn an_unknown_custom_directive_is_not_ours() {
 
 #[path = "activity_base_tests.rs"]
 mod bases;
+
+#[path = "doing_tests.rs"]
+mod windows;
