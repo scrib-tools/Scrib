@@ -127,8 +127,8 @@ Target: meter + adaptation + local exposure <= 0.4 ms GPU on High (a budget, not
    Tests: shaders link and validate; history ratio exact on the CPU twin or uniform; a headless app gives `AutoExposureState`.
    **Built 2026-12-08**, see "Slice 1 as built".
 2. **Exposure control and missing light.** Light-budget measurement (X0), dusk hold, cloud ambient, modes, curve, clamps, cut resets, interiors.
-   **2a (measurement, dusk hold, cloud ambient) built 2026-12-08**, see "Slice 2a as built". **2b: the framework half
-   and the storm data are built, the game still runs the schedule**, see "Slice 2b, as built so far".
+   **2a (measurement, dusk hold, cloud ambient) built 2026-12-08**, see "Slice 2a as built". **2b (framework half,
+   storm data) built 2026-12-08, 2c in part: the game adapts, outdoors and indoors**, see "Slice 2b, as built so far" and what is left there.
    Decide the metering source from what the frame holds (albedo available or not) and write it here.
    Tests: dusk never darker than deep night on the CPU model; curve hits its targets; reset on each cut; an override changes behaviour.
 3. **Local exposure + GT7 + grade tunables.** Tests: neutral settings are an identity; GT7 matches the reference code's values.
@@ -225,8 +225,8 @@ log2((ground + sky) / 2) + 3, sky = fill / pi + cloud: half the frame each, K = 
 
 ### Slice 2b, as built so far (2026-12-08)
 
-**The game does not adapt yet.** The exposure owner, the modes, the anchored adaptation and the cuts are in the framework; no app adds
-`AutoExposurePlugin`, and without it `auto` runs as `schedule`. Left: see the end of this section.
+**The game adapts since 2c (066870fd), proven by headless tests only:** it has not been launched with adaptation on, and DLSS has never run
+with a changing exposure. An app without `AutoExposurePlugin` runs `auto` as `schedule`. Left: see the end of this section.
 
 - **One owner** (`sf_sky_bevy/src/exposure.rs`, settings and maths in `sf_sky/src/exposure.rs`). The camera's `Exposure` is always the
   reference EV (or the fixed one). `CameraPlace` states where the camera is: `Sky`, or `Indoors` with that place's data. In `auto` the
@@ -270,9 +270,16 @@ log2((ground + sky) / 2) + 3, sky = fill / pi + cloud: half the frame each, K = 
 - **Anchored, on the CPU model** (Clear's own reading as the expected one): Overcast -1.60, -1.51, -1.30 stops under Clear at 45, 30, 15
   degrees; storms 0.07-0.44 under Overcast and 1.2-1.6 over night. The gap between storms and Overcast shrinks, because the eye follows half.
 
-**Left in 2b** (files and plan: `.sessions/exposure.md`): `AutoExposurePlugin` in the game; `schedule` forced for perf and screenshot runs; the
-doors code stating `CameraPlace` instead of writing `Exposure`, with door tests per mode; the `sf.exposure.place` records registered and
-read; a cut on entering the game; the `exposure` console command; the check of colours written without `view.exposure`.
+**2c, in the game** (`mw_exterior_bevy/src/exposure.rs`, tests beside it):
+- The game adds `AutoExposurePlugin`. Benchmark and `--screenshot` runs set `exposure.mode` to `schedule` on the command-line layer, over mods,
+  presets and the player's settings; the run's own `--set` comes later on that layer and still wins, to measure what adapting costs.
+- Doors state `CameraPlace` and never touch `Exposure`. All interiors use the indoor tunables; no place has its own values yet.
+- Entering the game and a successful load of a save are cuts.
+- The viewers (character, clip preview, `view.rs`) spawn their own fixed `Exposure` without `SkyCamera` or `CameraPlace`, so nothing drives it.
+
+**Left in slice 2** (files and plan: `.sessions/exposure.md`): the `sf.exposure.place` records registered and read; the `exposure` console command
+and a live readout; colours written without `view.exposure` (rain, snow and ash, and the interior clear colour, do not follow the eye); live reload of the
+storm values; the first real run.
 
 ## Risks
 
