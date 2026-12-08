@@ -45,6 +45,15 @@ pub struct AutoExposureUniform {
     pub(super) camera_ev100: f32,
     /// Real time since the previous frame, in seconds.
     pub(super) delta_time: f32,
+    // superfargoth patch (own: anchored adaptation)
+    /// Nonzero when the adaptation is anchored; the fields after it are the anchor's.
+    pub(super) anchored: u32,
+    pub(super) expected_ev100: f32,
+    pub(super) dark_near: f32,
+    pub(super) dark_far: f32,
+    pub(super) bright_near: f32,
+    pub(super) bright_far: f32,
+    pub(super) knee_stops: f32,
     /// Nonzero when no pipeline is waiting to compile, or auto exposure has run longer than the
     /// startup timeout. Must stay the last field: the auto exposure pass overwrites it in place.
     pub(super) pipelines_ready: u32,
@@ -58,6 +67,9 @@ pub struct GpuAutoExposureState {
     /// Zero until the first fully drawn frame with luminance above the bottom of the metering
     /// range sets `ev100` to its target.
     pub(super) initialized: u32,
+    // superfargoth patch (own: anchored adaptation)
+    /// The metered average of the last frame, in EV100.
+    pub(super) metered_ev100: f32,
 }
 
 #[derive(PartialEq, Eq, Hash, Clone)]

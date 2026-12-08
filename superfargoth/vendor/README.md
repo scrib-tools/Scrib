@@ -228,8 +228,8 @@ A camera with `AutoExposure` renders at its adapted exposure: `auto_exposure/` m
 adapted value back (1-3 frames old) and `apply_pre_exposure` writes it to `ExtractedCamera::exposure` in
 `RenderSystems::CreateViews`, from where `view.exposure` takes it. TAA rescales its history, DLSS SR is handed the exposure.
 `auto_exposure/` is the PR head's folder whole (it also needs the `correction_range` work merged before it); the other
-hunks are ported by hand. Nothing in the repo inserts `AutoExposure` or adds `AutoExposurePlugin` yet, and without them
-every path renders as before. What differs from the PR:
+hunks are ported by hand. `sf_sky_bevy::exposure` inserts `AutoExposure` where the app adds `AutoExposurePlugin`
+(no app does yet); without them every path renders as before. What differs from the PR:
 
 - `(own: HDR ceiling one stop higher)`, `bevy_render` `view.wesl`: `HDR_CEILING` 32768, not 16384. The PR caps every
   exposed write, auto exposure or not, and 16384 is under our low sun's disk (calculated: ~22 700 at 1 deg with a 2 deg disk).
@@ -237,6 +237,9 @@ every path renders as before. What differs from the PR:
   `AdaptedExposureView` (`bevy_core_pipeline::tonemapping`, set at extraction for every `AutoExposure` camera) is created
   without the `AutoExposure` flag and gets texture, scale 1 and pre-exposure; every other view keeps DLSS's own estimate.
   The node picks by the flags the feature was created with, so the two can't disagree.
+- `(own: anchored adaptation)`, `auto_exposure/`: `AutoExposure::anchor` (`None`: the PR's compensation curve) replaces the curve by
+  `camera EV100 + f(metered - expected)`, a share of the departure per side, with a knee; `AutoExposureState` also reads back
+  `metered_ev100`. Plain uniform data, so a moving reference rebuilds no asset.
 - `(own: no stale exposure after a reset)`, `buffers.rs`: a reset removes `ViewExposureTexture` until the next readback; the
   PR left the pre-cut value there for DLSS to read.
 - `(own: finite exposure only)`, `readback.rs`: a non-finite EV100 is never applied to the view.

@@ -34,8 +34,9 @@ struct Copies {
     made: u64,
     /// The first copy made since the latest reset.
     first_valid: u64,
-    /// The newest valid copy and its adapted exposure in EV100.
-    latest: Option<(u64, f32)>,
+    // superfargoth patch (own: anchored adaptation): and the metered average.
+    /// The newest valid copy, its adapted exposure and its metered average in EV100.
+    latest: Option<(u64, f32, f32)>,
 }
 
 impl Copies {
@@ -52,7 +53,7 @@ impl Copies {
     /// Keeps `state` if its copy was made since the latest reset, holds an adapted exposure, and
     /// is newer than the one kept.
     fn complete(&mut self, copy: u64, state: Option<GpuAutoExposureState>) {
-        if copy < self.first_valid || self.latest.is_some_and(|(newest, _)| newest > copy) {
+        if copy < self.first_valid || self.latest.is_some_and(|(newest, ..)| newest > copy) {
             return;
         }
         if let Some(state) = state
@@ -60,7 +61,7 @@ impl Copies {
             // that reads `view.exposure`, and every history it writes.
             .filter(|state| state.initialized != 0 && state.ev100.is_finite())
         {
-            self.latest = Some((copy, state.ev100));
+            self.latest = Some((copy, state.ev100, state.metered_ev100));
         }
     }
 }
@@ -89,7 +90,13 @@ impl StateReadback {
 
     /// The adapted exposure, in EV100, from the newest copy made since the latest reset.
     pub(super) fn ev100(&self) -> Option<f32> {
-        lock(&self.0).copies.latest.map(|(_, ev100)| ev100)
+        lock(&self.0).copies.latest.map(|(_, ev100, _)| ev100)
+    }
+
+    // superfargoth patch (own: anchored adaptation)
+    /// The metered average, in EV100, of the same copy as [`Self::ev100`].
+    pub(super) fn metered_ev100(&self) -> Option<f32> {
+        lock(&self.0).copies.latest.map(|(_, _, metered)| metered)
     }
 
     /// Forgets the read-back exposure and ignores the copies made so far.
@@ -139,6 +146,7 @@ mod tests {
         Some(GpuAutoExposureState {
             ev100,
             initialized: 1,
+            metered_ev100: ev100,
         })
     }
 
@@ -154,6 +162,6 @@ mod tests {
         assert_eq!(copies.latest, None);
         let after = copies.next();
         copies.complete(after, state(3.0));
-        assert_eq!(copies.latest, Some((2, 3.0)));
+        assert_eq!(copies.latest, Some((2, 3.0, 3.0)));
     }
 }

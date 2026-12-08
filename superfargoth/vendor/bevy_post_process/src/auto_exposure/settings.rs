@@ -146,6 +146,12 @@ pub struct AutoExposure {
     /// The default value is `f32::MIN..=f32::MAX`, which does not limit the correction.
     pub correction_range: RangeInclusive<f32>,
 
+    // superfargoth patch (own: anchored adaptation)
+    /// Adapt around the camera's [`Exposure`](bevy_camera::Exposure) instead of toward the metered
+    /// average: see [`AutoExposureAnchor`]. Replaces
+    /// [`compensation_curve`](Self::compensation_curve).
+    pub anchor: Option<AutoExposureAnchor>,
+
     /// Whether the view renders with the adapted exposure instead of the camera's
     /// [`Exposure`](bevy_camera::Exposure). See [pre-exposure](Self#pre-exposure).
     ///
@@ -162,6 +168,24 @@ pub struct AutoExposure {
     pub reset: bool,
 }
 
+// superfargoth patch (own: anchored adaptation)
+/// Adaptation around a reference: the camera's [`Exposure`](bevy_camera::Exposure) is right for a
+/// scene that meters [`expected_ev100`](Self::expected_ev100), and the target follows a part of
+/// the departure from it: the first share for the first [`knee_stops`](Self::knee_stops) stops,
+/// the second for the rest. Uniform data: it may change every frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(Default, Clone, Debug, PartialEq)]
+pub struct AutoExposureAnchor {
+    /// The metered average at which the camera's exposure is the target, in EV100.
+    pub expected_ev100: f32,
+    /// The near and far shares followed when the scene meters darker than expected.
+    pub dark: [f32; 2],
+    /// The near and far shares followed when the scene meters brighter than expected.
+    pub bright: [f32; 2],
+    /// The departure, in stops, up to which the near share applies.
+    pub knee_stops: f32,
+}
+
 /// The adapted exposure of a camera with [`AutoExposure`], read back from the GPU.
 ///
 /// Auto exposure writes this; changes made to it are overwritten. The value is a few frames old,
@@ -172,6 +196,9 @@ pub struct AutoExposureState {
     /// The adapted exposure, in EV100: the exposure the image is displayed with. `None` until a
     /// readback arrives, and again from a [`reset`](AutoExposure::reset) until the next one.
     pub ev100: Option<f32>,
+    // superfargoth patch (own: anchored adaptation)
+    /// The metered average the exposure adapts by, in EV100, from the same readback.
+    pub metered_ev100: Option<f32>,
 }
 
 impl Default for AutoExposure {
@@ -185,6 +212,7 @@ impl Default for AutoExposure {
             metering_mask: default(),
             compensation_curve: default(),
             correction_range: f32::MIN..=f32::MAX,
+            anchor: None,
             pre_exposure: true,
             reset: false,
         }

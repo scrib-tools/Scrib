@@ -28,6 +28,7 @@ mod cascade_hold;
 mod caster_grid;
 mod cascades;
 mod env_refresh;
+pub mod exposure;
 mod gpu_culled_casters;
 pub mod lamp_cache;
 pub mod local_shadows;
@@ -65,6 +66,8 @@ mod quality_tests;
 mod fill_tests;
 #[cfg(test)]
 mod moon_scatter_tests;
+#[cfg(test)]
+mod exposure_tests;
 // Pre-exposure (vendored bevy_post_process and bevy_anti_alias, exposure-tonemap.md slice 1).
 #[cfg(test)]
 mod auto_exposure_tests;
@@ -108,6 +111,7 @@ pub use shadow_budget::{
 };
 pub use upscale::{ActiveUpscaling, TemporalHistory, UpscalingSetting, UpscalingSupport};
 pub use env_refresh::EnvMapRefresh;
+pub use exposure::{AutoExposureSupport, CameraExposureConfig, CameraPlace, ExposureCut, ExposureReadout};
 pub use quality::{ShadowQualityPlugin, SunShadowQuality, ViewPrepassBase, ViewQuality, ViewQualityCamera, ViewQualityParam};
 pub use shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats};
 pub use sun_gate::{ShadowGateState, SunLightOcclusion, SunShadowGateStats, SunShadowGating};
@@ -276,13 +280,13 @@ impl Default for SunShadow {
 /// Put this on the 3D camera(s) that see the sky. The plugin adds Bevy's
 /// `AtmosphereSettings` (sky and aerial perspective), optionally an
 /// `AtmosphereEnvironmentMapLight` (sky ambient and reflections), and
-/// drives `Exposure` and `AmbientLight`. Remove it (e.g. in interiors) and
+/// drives `Exposure` ([`exposure`]) and `AmbientLight`. Remove it (e.g. in interiors) and
 /// the atmosphere components go away; the sun and moon go dark once no
 /// sky camera is left.
 #[derive(Component, Clone, Copy, Debug)]
-#[require(Camera3d, RenderPathCamera)]
+#[require(Camera3d, RenderPathCamera, Exposure, ExposureReadout)]
 pub struct SkyCamera {
-    /// Drive `Exposure` from [`SkySettings::exposure`].
+    /// Drive `Exposure` ([`exposure`]). A camera that states its [`CameraPlace`] is driven either way.
     pub exposure: bool,
     /// Drive `AmbientLight` from `SkyState::flat_ambient` ([`SkySettings::ambient_floor`] plus
     /// [`SkySettings::cloud_ambient`]).
@@ -463,6 +467,7 @@ impl Plugin for SkyPlugin {
         sun_step::build(app);
         night::build(app);
         env_refresh::build(app);
+        exposure::build(app);
         path::build(app);
         proxy::build(app);
         upscale::build(app);
@@ -470,6 +475,7 @@ impl Plugin for SkyPlugin {
 
     fn finish(&self, app: &mut App) {
         cascade_hold::finish(app);
+        exposure::finish(app);
         night::finish(app);
         path::finish(app);
         upscale::finish(app);
@@ -803,7 +809,6 @@ fn collect_sky_environment(
 /// ([`SkyEnvironmentStash`]) for the camera's return.
 fn setup_sky_cameras(
     mut commands: Commands,
-    sky: Res<CurrentSky>,
     added: Query<AddedSkyItem, Added<SkyCamera>>,
     mut removed: RemovedComponents<SkyCamera>,
     cameras: Query<Has<SkyCamera>, With<Camera3d>>,
@@ -825,10 +830,6 @@ fn setup_sky_cameras(
     }
     for (entity, sky_camera, stash, has_map) in &added {
         let mut e = commands.entity(entity);
-        // The scheduled exposure right away: `apply_cameras` runs before
-        // these commands apply, and a default `Exposure` (EV100 9.7) would
-        // show for one frame (a flash at noon when a camera becomes a sky
-        // camera, e.g. walking out of an interior).
         // 32 sky-view samples (Bevy: 16): with dust and haze the sky-view
         // LUT's coarse march and the aerial-view LUT disagreed at the sea
         // horizon (a thin purple/white band at noon, m6-f1). Cost: the LUT is
@@ -838,11 +839,6 @@ fn setup_sky_cameras(
             aerial_view_lut_samples: 6,
             ..AtmosphereSettings::default()
         });
-        if sky_camera.exposure {
-            e.insert(Exposure { ev100: sky.0.ev100 });
-        } else {
-            e.insert_if_new(Exposure::default());
-        }
         if !sky_camera.environment_light && stash.is_some() {
             // Back without sky light: nothing will use the kept map.
             e.remove::<SkyEnvironmentStash>();
@@ -978,7 +974,7 @@ fn apply_lights(
 }
 
 /// A sky camera and what [`apply_cameras`] drives on it.
-type CameraItem = (&'static SkyCamera, Option<&'static mut Exposure>, Option<&'static mut AmbientLight>, Option<&'static mut AtmosphereSettings>, Entity);
+type CameraItem = (&'static SkyCamera, Option<&'static mut AmbientLight>, Option<&'static mut AtmosphereSettings>, Entity);
 
 #[expect(clippy::float_cmp, reason = "exact: only skips redundant writes")]
 fn apply_cameras(
@@ -990,17 +986,12 @@ fn apply_cameras(
 ) {
     let glow = night_sky_radiance(&sky.0, &config.0, &options);
     let horizon = config.0.night_glow.horizon;
-    for (sky_camera, exposure, ambient, atmosphere, entity) in &mut cameras {
+    for (sky_camera, ambient, atmosphere, entity) in &mut cameras {
         if let Some(mut atmosphere) = atmosphere
             && (atmosphere.airglow != glow || atmosphere.airglow_horizon != horizon)
         {
             atmosphere.airglow = glow;
             atmosphere.airglow_horizon = horizon;
-        }
-        if sky_camera.exposure
-            && let Some(mut exposure) = exposure
-        {
-            exposure.ev100 = sky.0.ev100;
         }
         if sky_camera.ambient {
             let brightness = sky.0.flat_ambient();

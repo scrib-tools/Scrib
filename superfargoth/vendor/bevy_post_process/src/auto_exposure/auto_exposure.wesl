@@ -54,6 +54,15 @@ struct AutoExposure {
     camera_ev100: f32,
     /// Real time since the previous frame, in seconds.
     delta_time: f32,
+    // superfargoth patch (own: anchored adaptation)
+    /// Nonzero when the adaptation is anchored; the fields after it are the anchor's.
+    anchored: u32,
+    expected_ev100: f32,
+    dark_near: f32,
+    dark_far: f32,
+    bright_near: f32,
+    bright_far: f32,
+    knee_stops: f32,
     /// Nonzero when no pipeline is waiting to compile, or the startup timeout has passed.
     pipelines_ready: u32,
 }
@@ -72,6 +81,9 @@ struct AutoExposureState {
     /// Zero until the first fully drawn frame with luminance above the bottom of the metering
     /// range sets `ev100` to its target.
     initialized: u32,
+    // superfargoth patch (own: anchored adaptation)
+    /// The metered average of the last frame, in EV100.
+    metered_ev100: f32,
 }
 
 @group(0) @binding(0) var<uniform> settings: AutoExposure;
@@ -130,6 +142,19 @@ fn metering_weight(coords: vec2<f32>) -> u32 {
     let pos = vec2<i32>(coords * vec2<f32>(textureDimensions(tex_mask)));
     let mask = textureLoad(tex_mask, pos, 0).r;
     return u32(mask * 16.0);
+}
+
+// superfargoth patch (own: anchored adaptation)
+/// The target around the camera's exposure: it follows a part of the departure of the metered
+/// average from the expected one, the near share up to the knee and the far share beyond it.
+fn anchored_ev100(metered_ev100: f32) -> f32 {
+    let departure = metered_ev100 - settings.expected_ev100;
+    let brighter = departure > 0.0;
+    let near = select(settings.dark_near, settings.bright_near, brighter);
+    let far = select(settings.dark_far, settings.bright_far, brighter);
+    let stops = abs(departure);
+    let knee = min(stops, settings.knee_stops);
+    return settings.camera_ev100 + sign(departure) * (near * knee + far * (stops - knee));
 }
 
 @compute @workgroup_size(16, 16, 1)
@@ -225,7 +250,11 @@ fn compute_average() {
 
     // The target exposure stores the average luminance at 2^compensation:
     // log2(L) - ev100 - log2(1.2) = compensation.
-    let target_ev100 = avg_ev100 - EV100_OF_LOG2_LUMINANCE - LOG2_EXPOSURE_SCALE - compensation;
+    var target_ev100 = avg_ev100 - EV100_OF_LOG2_LUMINANCE - LOG2_EXPOSURE_SCALE - compensation;
+    // superfargoth patch (own: anchored adaptation)
+    if settings.anchored != 0u {
+        target_ev100 = anchored_ev100(avg_ev100);
+    }
 
     var ev100 = target_ev100;
     if state.initialized != 0u {
@@ -246,6 +275,8 @@ fn compute_average() {
         settings.camera_ev100 - settings.correction_min,
     );
     state.ev100 = ev100;
+    // superfargoth patch (own: anchored adaptation)
+    state.metered_ev100 = avg_ev100;
     if metered && settings.pipelines_ready != 0u {
         state.initialized = 1u;
     }

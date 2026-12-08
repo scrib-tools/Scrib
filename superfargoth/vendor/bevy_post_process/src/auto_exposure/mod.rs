@@ -32,7 +32,7 @@ pub use compensation_curve::{AutoExposureCompensationCurve, AutoExposureCompensa
 use pipeline::{
     AutoExposurePass, AutoExposurePipeline, AutoExposureUniform, ViewAutoExposurePipeline,
 };
-pub use settings::{AutoExposure, AutoExposureState};
+pub use settings::{AutoExposure, AutoExposureAnchor, AutoExposureState};
 
 use crate::auto_exposure::{
     compensation_curve::GpuAutoExposureCompensationCurve, pipeline::init_auto_exposure_pipeline,

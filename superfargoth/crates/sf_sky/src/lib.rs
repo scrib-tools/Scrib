@@ -32,6 +32,7 @@ pub mod cascade_hold;
 mod celestial;
 mod clock;
 mod curve;
+pub mod exposure;
 pub mod fill;
 pub mod lamp_cache;
 pub mod local_shadows;
@@ -52,6 +53,7 @@ pub use atmosphere::{AtmosphereModel, Falloff, MediumScales, MediumTerm, Phase, 
 pub use celestial::{Celestial, Orbit, SkyPosition};
 pub use clock::{Calendar, SkyClock};
 pub use curve::KeyCurve;
+pub use exposure::{ExposureMode, ExposurePlace, ExposureSettings};
 pub use fill::{CloudAmbient, TwilightHold};
 pub use night::{
     MAX_MOONS, MOON_GLOW, MOON_GLOW_SIZE, MOON_GLOW_TUNABLES, Moon, MoonDrive, MoonDriver, MoonGlow, MoonPath, MoonState, Moonlight, NIGHT_GLOW_RATIO, NIGHT_SKY_GLOW_RATIO, NIGHT_SKY_HORIZON_RATIO, NightGlow, NightSky, StarField, SunDiskLook, phase_light,

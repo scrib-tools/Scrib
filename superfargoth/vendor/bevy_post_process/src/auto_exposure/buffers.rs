@@ -115,7 +115,12 @@ pub(super) fn extract_auto_exposure(
             readback.reset();
         }
         let ev100 = readback.and_then(StateReadback::ev100);
-        state.set_if_neq(AutoExposureState { ev100 });
+        // superfargoth patch (own: anchored adaptation): the metered average.
+        let metered_ev100 = readback.and_then(StateReadback::metered_ev100);
+        state.set_if_neq(AutoExposureState {
+            ev100,
+            metered_ev100,
+        });
 
         // superfargoth patch (own: DLSS exposure opt-in): from the first frame, before DLSS creates its
         // feature in `PrepareViews`.
@@ -135,6 +140,8 @@ pub(super) fn extract_auto_exposure(
 fn uniform(settings: &AutoExposure, camera_ev100: f32, delta_time: f32) -> AutoExposureUniform {
     let (correction_min, correction_max) = correction_bounds(settings);
     let (min_ev100, max_ev100) = (*settings.range.start(), *settings.range.end());
+    // superfargoth patch (own: anchored adaptation)
+    let anchor = settings.anchor.unwrap_or_default();
     AutoExposureUniform {
         min_ev100,
         inv_ev100_range: 1.0 / (max_ev100 - min_ev100),
@@ -148,6 +155,14 @@ fn uniform(settings: &AutoExposure, camera_ev100: f32, delta_time: f32) -> AutoE
         correction_max,
         camera_ev100,
         delta_time,
+        // superfargoth patch (own: anchored adaptation)
+        anchored: u32::from(settings.anchor.is_some()),
+        expected_ev100: anchor.expected_ev100,
+        dark_near: anchor.dark[0],
+        dark_far: anchor.dark[1],
+        bright_near: anchor.bright[0],
+        bright_far: anchor.bright[1],
+        knee_stops: anchor.knee_stops,
         // Set by the auto exposure pass.
         pipelines_ready: 0,
     }
