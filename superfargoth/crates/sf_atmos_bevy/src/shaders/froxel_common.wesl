@@ -60,6 +60,8 @@ struct Froxels {
     far_vis: vec4<f32>,
     // Where the far shadow starts fading to lit (fraction of the map's half extent).
     far_fade: f32,
+    // This frame's exposure over the one the history volume was stored at (`sf_atmos::StoredExposure`).
+    history_exposure: f32,
     fog: Fog,
     lights: array<FogLight, MAX_FOG_LIGHTS>,
 };

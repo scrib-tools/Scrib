@@ -116,7 +116,8 @@ fn inject(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id)
             let puv = clip.xy / clip.w * vec2(0.5, -0.5) + 0.5;
             let pd = length(pp - fx.prev_camera);
             if all(puv >= vec2(0.0)) && all(puv <= vec2(1.0)) && pd < fx.far {
-                var prev = textureSampleLevel(history, linear_sampler, vec3(puv, slice_coord(fx, pd)), 0.0);
+                // Its light (not the extinction in w) rescaled from last frame's exposure to this one's.
+                var prev = textureSampleLevel(history, linear_sampler, vec3(puv, slice_coord(fx, pd)), 0.0) * vec4(vec3(fx.history_exposure), 1.0);
                 // FOG-CLAMP: history the neighbourhood's samples don't allow
                 // (a moved shadow, a light gone, a disocclusion) is clipped
                 // to their box (UE4 TAA, Karis 2014), so stale light can't

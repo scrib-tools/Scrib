@@ -1,8 +1,7 @@
 # Vendored third-party crates
 
-Patched copies of crates.io crates, wired with `[patch.crates-io]` in **both**
-`superfargoth/Cargo.toml` and `bevyrrowind/Cargo.toml`, excluded from the superfargoth
-workspace (not ours to lint or test). Every changed hunk carries a `superfargoth patch`
+Patched copies of crates.io crates, wired with `[patch.crates-io]` in the root `Cargo.toml`
+(one workspace for both parts), excluded from it (not ours to lint or test). Every changed hunk carries a `superfargoth patch`
 comment; `grep -rn "superfargoth patch" vendor/<crate>` lists them.
 
 | Crate(s) | Base | Patch | Drop when |
@@ -26,6 +25,7 @@ comment; `grep -rn "superfargoth patch" vendor/<crate>` lists them.
 | `bevy_pbr` (own) | same | `superfargoth patch (own, RO-11)` + `(own, SH-14 / Bend SSS contact shadows)`: DLSS-correct contact shadows/SSR (`ssr/raymarch.wesl`, `ssr.wesl`, `render/pbr_functions.wesl`: depth march in `main_pass_viewport` pixel space, viewport UV mapped into the target-sized depth/color textures and clamped to the rendered rect), single-fetch screen-space-clamped contact shadow marcher (`pbr_functions.wesl`: 1 nearest fetch/step, screen-space ray clamp `min(length, max(0.03, view_dist * 0.05))`, distance-aware thickness, normal start bias, sub-pixel + 28 m/60 m early-outs, smooth ray-end/thickness/edge feathering), and sun PCF receiver-plane fix (`render/shadow_sampling.wesl`: full slope + half-texel margin on every filter tap, slope exact to N·L 0.125). No diff file; grep the marker | upstream contact shadows/SSR honour `MainPassResolutionOverride` and screen-space contact length/feathering (raymarch half); with H2 (shadow half) |
 | `bevy_pbr` (own) | same | `superfargoth patch (own, shadow fix F6 / BG-77)`, ROADMAP 1.38 F6: DLSS-stable shadow kernels (`render/shadow_sampling.wesl`: `anchored_rotation_matrix` = IGN of the receiver's world-anchored shadow-map texel, no frame term; `directional_kernel_rotation` for the sun PCSS filter and far path; unrotated blocker search outside Temporal. `render/shadows.wesl`: the atlas PCF rotates by the tile texel outside Temporal). Temporal keeps the stock per-frame IGN (the A/B arm, `shadow.filter.stable` off). Test `sf_sky_bevy` `shader_tests::stable_shadow_kernels_link_in_both_filter_variants`. No diff file; grep the marker | upstream gets a world-anchored (non-temporal) PCF rotation |
 | `bevy_pbr` (own) | same | `superfargoth patch (own, shadow fix F8)`, ROADMAP 1.38 F8 (BG-79): lamp shadow bias in tile texels. `render/point_shadow_atlas.rs`: `PointShadowAtlasConfig` and `GpuShadowAtlasTile` (16 -> 32-byte stride) carry `depth_bias_texels`, `slope_bias`, `slope_bias_max_texels`, written into every non-empty tile record each frame (live, no recompile). `render/mesh_view_types.wesl` mirrors the record. `render/shadows.wesl` atlas branch of `fetch_point_shadow`: depth offset = the light's own `shadow_depth_bias` (m) + (constant + min(slope x tan(angle to light) x (0.5 + tile PCF radius), cap)) x the tile texel's world size at the receiver (`2 x guard tan x distance / tile_px`). All `0` = the stock meter bias (the `shadow.lamp.bias.texel` off arm). | never upstream (atlas is ours) |
+| `bevy_post_process`, `bevy_anti_alias` (new here 2026-12-08), `bevy_core_pipeline`, `bevy_pbr`, `bevy_render`, `bevy_solari` | 0.20.1 (crates.io) | bevyengine/bevy [#26210](https://github.com/bevyengine/bevy/pull/26210) (merged after 0.20.1) + [#26211](https://github.com/bevyengine/bevy/pull/26211) (**open, unreviewed**, head `e69d2bd7`), marker `superfargoth patch (bevyengine/bevy#26211)`, `patches/bevy-26210-26211-pre-exposure.diff` (everything below included); `docs/specs/exposure-tonemap.md` slice 1; see "Pre-exposure" below | upstream Bevy release with both |
 | `bevy_solari` (own) | 0.20.1 (crates.io) | `superfargoth patch`: `prepare_raytracing_scene_bind_group` builds the scene bind group whenever the TLAS has instances, lights or not (probe GI, `sf_gi_bevy`, traces lightless interiors: emissive + bounce only); `realtime/node.rs` and `pathtracer/node.rs` read `lit_bind_group()` so Solari's own lighting still skips lightless scenes as before; `RaytracingSceneBindings::{instance_count, light_count}` (read-only, GI status log). 3 files, ~25 lines | upstream builds the scene bind group without lights and exposes scene counts |
 | `bevy_solari` (own) | same | `superfargoth patch (own, BG-230: lazy Solari pipelines)` (`realtime/mod.rs`): `init_solari_lighting_pipelines` runs in `Render` (`PrepareResources`) the first frame a view has `SolariLighting` and no `SolariLightingPipelines` exist, instead of at `RenderStartup`; an app that adds `SolariPlugins` for a later switch to ray tracing compiles none of its 11 lighting pipelines while it rasterises (owner run 2026-12-06: 1.3 s + 2.7 s of driver time at a raster start). `solari_lighting` already skips a view while the resource is absent or its pipelines compile. Test: `sf_sky_bevy` `solari_lazy_tests` | upstream makes Solari's pipelines lazy, or we stop adding the plugin on raster |
 | `bevy_pbr` (own) | same | `superfargoth patch (own)`: `AtmosphereStaticLutCache` (`atmosphere/{mod.rs,resources.rs,node.rs}`: caches static `transmittance_lut` and `multiscattering_lut` per GPU texture pair when planet/medium are unchanged) | upstream caches static atmosphere LUTs |
@@ -219,6 +219,32 @@ solving the same problem by some other means. Nothing in `docs/specs/static-scen
 - **#26095** (GPU preprocessing unpacking job clear): clears `SceneUnpackingBuffers` unpacking jobs and
   `BinUnpackingBindGroups` / `UniformAllocationBindGroups` every frame so that stale metadata from prior frames
   or dead views does not cause dangling compute dispatches.
+
+- **#26210 + #26211** (pre-exposure): see the next section.
+
+## Pre-exposure (#26210, #26211)
+
+A camera with `AutoExposure` renders at its adapted exposure: `auto_exposure/` meters absolute EV100 on the GPU, reads the
+adapted value back (1-3 frames old) and `apply_pre_exposure` writes it to `ExtractedCamera::exposure` in
+`RenderSystems::CreateViews`, from where `view.exposure` takes it. TAA rescales its history, DLSS SR is handed the exposure.
+`auto_exposure/` is the PR head's folder whole (it also needs the `correction_range` work merged before it); the other
+hunks are ported by hand. Nothing in the repo inserts `AutoExposure` or adds `AutoExposurePlugin` yet, and without them
+every path renders as before. What differs from the PR:
+
+- `(own: HDR ceiling one stop higher)`, `bevy_render` `view.wesl`: `HDR_CEILING` 32768, not 16384. The PR caps every
+  exposed write, auto exposure or not, and 16384 is under our low sun's disk (calculated: ~22 700 at 1 deg with a 2 deg disk).
+- `(own: DLSS exposure opt-in)`: the PR switches every DLSS view to manual exposure. Here only a view marked
+  `AdaptedExposureView` (`bevy_core_pipeline::tonemapping`, set at extraction for every `AutoExposure` camera) is created
+  without the `AutoExposure` flag and gets texture, scale 1 and pre-exposure; every other view keeps DLSS's own estimate.
+  The node picks by the flags the feature was created with, so the two can't disagree.
+- `(own: no stale exposure after a reset)`, `buffers.rs`: a reset removes `ViewExposureTexture` until the next readback; the
+  PR left the pre-cut value there for DLSS to read.
+- `(own: finite exposure only)`, `readback.rs`: a non-finite EV100 is never applied to the view.
+- `(own: test hook)`: `auto_exposure::superfargoth_test`, and `TaaUniform`'s field is `pub`
+  (`sf_sky_bevy` `auto_exposure_tests.rs`, `shader_tests.rs`).
+- Left out: the Solari world-cache hunk (`world_cache_update.wesl`, the blend's luminance floor divided by the exposure). The
+  cache is absolute, so no history needs it, and it changes how fast the ray-traced path reacts today.
+- Not covered by the PR either: DLSS Ray Reconstruction gets no pre-exposure.
 
 ## Our own Bevy patches
 

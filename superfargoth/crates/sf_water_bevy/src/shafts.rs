@@ -36,7 +36,7 @@ use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, Re
 use bevy_shader::Shader;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit};
 use sf_water::caustics::{flat_refracted, key_light};
-use sf_water::shafts::{frame_jitter, history_valid, inject_groups, FroxelJitter, FroxelSettings, ShaftsRun, ShaftsSettings};
+use sf_water::shafts::{frame_jitter, history_valid, inject_groups, FroxelJitter, FroxelSettings, ShaftsRun, ShaftsSettings, StoredExposure};
 use sf_water::underwater::sun_term;
 
 use crate::caustics::{light_pairs, LightItem};
@@ -186,6 +186,8 @@ pub struct ShaftsHistory {
     pub prev_clip_from_world: Mat4,
     pub camera: Vec3,
     pub origin_cell: IVec3,
+    /// The exposure last run's volume was stored at.
+    pub exposure: StoredExposure,
     /// The render frame and grid it last ran at (`None`: never).
     pub last: Option<ShaftsRun>,
     /// Runs so far: the jitter's frame and which inject texture is written.
@@ -201,6 +203,8 @@ pub struct ShaftsStep {
     pub prev_camera: Vec3,
     /// Render-space shift of the floating origin since the last run (added to reproject).
     pub origin_shift: Vec3,
+    /// This run's exposure over the one last run's volume was stored at.
+    pub history_exposure: f32,
     /// This run writes inject texture A (and reads B), else the reverse.
     pub write_a: bool,
     /// The jitter's frame index.
@@ -209,21 +213,24 @@ pub struct ShaftsStep {
 
 impl ShaftsHistory {
     /// Records a run at render frame `frame`, grid `grid`, with this frame's unjittered
-    /// `clip_from_world`, eye and origin cell, and returns what it reads of the previous one: the
+    /// `clip_from_world`, eye, origin cell and exposure, and returns what it reads of the previous one: the
     /// history only if that ran on the previous render frame at the same grid (`history_valid`: an
     /// `Above` frame runs nothing, so the next run starts fresh).
     #[must_use]
-    pub fn step(&mut self, frame: u32, grid: [u32; 3], clip_from_world: Mat4, camera: Vec3, origin_cell: IVec3) -> ShaftsStep {
+    pub fn step(&mut self, frame: u32, grid: [u32; 3], clip_from_world: Mat4, camera: Vec3, origin_cell: IVec3, exposure: f32) -> ShaftsStep {
+        let mut stored = self.exposure;
+        let history_exposure = stored.step(exposure);
         let valid = history_valid(self.last, frame, grid);
         let step = ShaftsStep {
             valid,
             prev_clip_from_world: if valid { self.prev_clip_from_world } else { clip_from_world },
             prev_camera: if valid { self.camera } else { camera },
             origin_shift: if valid { (origin_cell - self.origin_cell).as_vec3() * sf_coords::GRID_CELL } else { Vec3::ZERO },
+            history_exposure: if valid { history_exposure } else { 1.0 },
             write_a: self.runs.is_multiple_of(2),
             jitter_frame: self.runs,
         };
-        *self = Self { prev_clip_from_world: clip_from_world, camera, origin_cell, last: Some(ShaftsRun { frame, grid }), runs: self.runs.wrapping_add(1) };
+        *self = Self { prev_clip_from_world: clip_from_world, camera, origin_cell, exposure: stored, last: Some(ShaftsRun { frame, grid }), runs: self.runs.wrapping_add(1) };
         step
     }
 }
@@ -260,7 +267,7 @@ pub struct ShaftsUniform {
     pub cookie: u32,
     pub kd: Vec3,
     pub caustics_k: f32,
-    /// (the body's swell scale, froxel footprint per metre of distance, 0, 0).
+    /// (the body's swell scale, froxel footprint per metre of distance, [`ShaftsStep::history_exposure`], 0).
     pub misc: Vec4,
 }
 
@@ -307,7 +314,7 @@ impl ShaftsUniform {
             cookie: u32::from(cookie.x > 0.0) | (u32::from(cookie.y > 0.0) << 1),
             kd: sigma_t * optics.kd_scale.max(0.0),
             caustics_k: frame.strength * b.x.max(0.0),
-            misc: Vec4::new(b.z.max(0.0), 2.0 / (clip_from_view.y_axis.y.abs().max(1e-6) * f.size[1].max(1) as f32), 0.0, 0.0),
+            misc: Vec4::new(b.z.max(0.0), 2.0 / (clip_from_view.y_axis.y.abs().max(1e-6) * f.size[1].max(1) as f32), step.history_exposure, 0.0),
         }
     }
 }
@@ -573,7 +580,7 @@ pub(crate) fn prepare(
             let volume = volume.as_ref()?;
             let world_from_view = view.world_from_view.to_matrix();
             let clip_from_world = view.clip_from_view * world_from_view.inverse();
-            let step = history.step(frame.frame, size, clip_from_world, view.world_from_view.translation(), frame.origin_cell);
+            let step = history.step(frame.frame, size, clip_from_world, view.world_from_view.translation(), frame.origin_cell, camera.exposure);
             let uniform = ShaftsUniform::new(frame, &step, (world_from_view, view.clip_from_view, camera.exposure), under, body, band.map_or(0.0, |b| b.band));
             let mut buffer = UniformBuffer::from(uniform);
             buffer.write_buffer(&device, &queue);

@@ -66,4 +66,4 @@ pub use scroll::{CloudScroll, TileOffsets2};
 pub use settings::{CloudLook, CloudPreset, CloudQuality, CloudSettings, CloudWeather};
 pub use shadow::{ShadowRows, ShadowSlicer};
 pub use storm::StormShape;
-pub use temporal::CloudTemporal;
+pub use temporal::{CloudTemporal, StoredExposure};

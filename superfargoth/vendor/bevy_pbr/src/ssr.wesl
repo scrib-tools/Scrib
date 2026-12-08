@@ -38,7 +38,7 @@ import package::{
     },
 };
 import bevy_render::{
-    view::View,
+    view::{View, apply_hdr_ceiling},
     maths::orthonormalize,
 };
 
@@ -323,6 +323,6 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     indirect_light += (view.exposure * environment_light.specular * specular_occlusion) * (1.0 - (1.0 - ssr_specular.a) * fade);
 }
 
-    // Write the results.
-    return vec4(fragment.rgb + indirect_light, fragment.a);
+    // Write the results (superfargoth patch (bevyengine/bevy#26211): HDR ceiling).
+    return vec4(apply_hdr_ceiling(fragment.rgb + indirect_light), fragment.a);
 }

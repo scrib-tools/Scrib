@@ -140,6 +140,8 @@ struct Clouds {
     sun_scale: f32,
     march_steps: u32,
     light_lod: u32,
+    // This frame's exposure over the one the colour history was stored at (`sf_atmos::StoredExposure`).
+    history_exposure: f32,
 };
 
 const PI: f32 = 3.14159265;

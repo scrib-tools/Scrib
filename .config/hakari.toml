@@ -133,7 +133,7 @@ third-party = [
     { name = "esp", git = "https://github.com/Greatness7/tes3", rev = "e61ad140b51d889ae5aa30914ba2a20fd51bf2e0" },
     { name = "esp_macros", git = "https://github.com/Greatness7/tes3", rev = "e61ad140b51d889ae5aa30914ba2a20fd51bf2e0" },
     { name = "nif", git = "https://github.com/Greatness7/tes3", rev = "e61ad140b51d889ae5aa30914ba2a20fd51bf2e0" },
-    { name = "bevy_anti_alias" },
+    { name = "bevy_anti_alias", path = "superfargoth/vendor/bevy_anti_alias" },
     { name = "bevy_solari", path = "superfargoth/vendor/bevy_solari" },
     { name = "mlua" },
     { name = "mlua-sys" },

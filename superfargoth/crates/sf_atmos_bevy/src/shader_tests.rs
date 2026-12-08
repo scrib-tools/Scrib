@@ -205,6 +205,16 @@ fn fog_bank_edges_compile_and_keep_the_layout() {
     assert_eq!(span_with("glows"), Some(crate::render::CloudUniform::min_size().get()), "Clouds layout");
 }
 
+/// Pre-exposure (exposure-tonemap.md slice 1): the cloud and froxel histories store exposed light, so
+/// each reader multiplies what it reads by `history_exposure` (`sf_atmos::StoredExposure`).
+#[test]
+fn histories_rescale_to_this_frames_exposure() {
+    for (module, read) in [("cloud_resolve", "clouds.history_exposure"), ("froxel_inject", "fx.history_exposure")] {
+        let wgsl = compile(&format!("sf_atmos_bevy::shaders::{module}"), &[]).expect("compiles");
+        assert!(wgsl.contains(read), "{module} never reads {read}");
+    }
+}
+
 /// The froxel history clip (FOG-CLAMP): the inject compiles and reads `flags`, its workgroup is
 /// `sf_atmos::froxel::INJECT_GROUP` square (the dispatch's tile math), and the WGSL `Froxels`
 /// keeps the size of its Rust mirror (`FroxelUniform`).

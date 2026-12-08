@@ -306,6 +306,23 @@ pub fn init_tonemapping_pipeline(
     });
 }
 
+// superfargoth patch (bevyengine/bevy#26211)
+/// A view's 1x1 `R32Float` texture holding the factor from absolute scene luminance to the
+/// tonemapping input: the view's exposure times the color grading exposure.
+///
+/// Passes that set the exposure on the GPU write it. Passes that run before them read the previous
+/// frame's value.
+#[derive(Component)]
+pub struct ViewExposureTexture(pub TextureView);
+
+// superfargoth patch (own: DLSS exposure opt-in)
+/// Marks a view whose exposure a GPU pass adapts (`AutoExposure`), from its first frame on.
+///
+/// [`ViewExposureTexture`] only exists once such a pass has run, too late to create a DLSS feature
+/// from: DLSS picks manual or automatic exposure by this marker, so it never switches mid-way.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct AdaptedExposureView;
+
 #[derive(Component)]
 pub struct ViewTonemappingPipeline(CachedRenderPipelineId);
 

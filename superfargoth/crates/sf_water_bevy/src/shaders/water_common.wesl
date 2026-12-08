@@ -659,7 +659,8 @@ struct Shafts {
     // σ_t × Kd (the light's falloff per metre of depth); the caustics' share in M (0: M = 1).
     kd: vec3<f32>,
     caustics_k: f32,
-    // (the body's swell scale, froxel footprint per metre of distance, 0, 0).
+    // (the body's swell scale, froxel footprint per metre of distance, this frame's exposure over the
+    // one the history was stored at, 0).
     misc: vec4<f32>,
 }
 

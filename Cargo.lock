@@ -565,8 +565,6 @@ dependencies = [
 [[package]]
 name = "bevy_anti_alias"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46de632f23bf64b033fdd6b34a64eac37c039fcd8e424b6f56e3d877a8600ed7"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1682,8 +1680,6 @@ dependencies = [
 [[package]]
 name = "bevy_post_process"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16a897d6318ed562de228d026b4c4f384c7430fff027c2b4d35367bdad0151ec"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1700,6 +1696,7 @@ dependencies = [
  "bevy_reflect",
  "bevy_render",
  "bevy_shader",
+ "bevy_time",
  "bevy_utils",
  "smallvec",
  "thiserror 2.0.21",

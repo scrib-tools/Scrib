@@ -1,0 +1,2341 @@
+diff --git a/crates/bevy_anti_alias/src/dlss/extract.rs b/crates/bevy_anti_alias/src/dlss/extract.rs
+index 4bc796c..23ddf96 100644
+--- a/crates/bevy_anti_alias/src/dlss/extract.rs
++++ b/crates/bevy_anti_alias/src/dlss/extract.rs
+@@ -1,4 +1,7 @@
+-use super::{prepare::DlssRenderContext, Dlss, DlssFeature};
++use super::{
++    prepare::{DlssExposure, DlssRenderContext},
++    Dlss, DlssFeature,
++};
+ use bevy_camera::{Camera, Hdr, MainPassResolutionOverride, Projection};
+ use bevy_ecs::{
+     query::{Has, With},
+@@ -22,7 +25,13 @@ pub fn extract_dlss<F: DlssFeature>(
+             entity_commands.insert(dlss.as_deref().unwrap().clone());
+             dlss.as_mut().unwrap().reset = false;
+         } else if cleanup_query.get(entity) == Ok(true) {
+-            entity_commands.remove::<(Dlss<F>, DlssRenderContext<F>, MainPassResolutionOverride)>();
++            // superfargoth patch (bevyengine/bevy#26211): `DlssExposure`.
++            entity_commands.remove::<(
++                Dlss<F>,
++                DlssRenderContext<F>,
++                MainPassResolutionOverride,
++                DlssExposure,
++            )>();
+         }
+     }
+ }
+diff --git a/crates/bevy_anti_alias/src/dlss/mod.rs b/crates/bevy_anti_alias/src/dlss/mod.rs
+index d1d9f81..e69c200 100644
+--- a/crates/bevy_anti_alias/src/dlss/mod.rs
++++ b/crates/bevy_anti_alias/src/dlss/mod.rs
+@@ -182,11 +182,15 @@ impl Plugin for DlssPlugin {
+             .add_systems(
+                 Render,
+                 (
+-                    prepare::prepare_dlss::<DlssSuperResolutionFeature>,
+-                    prepare::prepare_dlss::<DlssRayReconstructionFeature>,
++                    (
++                        prepare::prepare_dlss::<DlssSuperResolutionFeature>,
++                        prepare::prepare_dlss::<DlssRayReconstructionFeature>,
++                    )
++                        .before(prepare_view_targets),
++                    // superfargoth patch (bevyengine/bevy#26211)
++                    prepare::prepare_dlss_exposure,
+                 )
+-                    .in_set(RenderSystems::PrepareViews)
+-                    .before(prepare_view_targets),
++                    .in_set(RenderSystems::PrepareViews),
+             );
+ 
+         app.sub_app_mut(RenderApp).add_systems(
+@@ -199,6 +203,11 @@ impl Plugin for DlssPlugin {
+ }
+ 
+ /// Camera component to enable DLSS.
++///
++/// Super Resolution's history follows changes to the view's exposure (`view.exposure` in
++/// shaders) on a view with an [`AdaptedExposureView`](bevy_core_pipeline::tonemapping::AdaptedExposureView);
++/// on others DLSS estimates the exposure itself, as before. Ray Reconstruction isn't given the view's exposure; set [`reset`](Self::reset) only at
++/// camera cuts, not when the exposure changes.
+ #[derive(Component, Reflect, Clone)]
+ #[reflect(Component)]
+ #[require(TemporalJitter, MipBias, DepthPrepass, MotionVectorPrepass, Hdr)]
+@@ -345,7 +354,8 @@ impl DlssFeature for DlssRayReconstructionFeature {
+         DlssRayReconstruction::new(
+             upscaled_resolution.to_array(),
+             perf_quality_mode,
+-            // Not supported by ray reconstruction
++            // Not supported by ray reconstruction (superfargoth patch (own: DLSS exposure opt-in): kept, upstream
++            // no longer sets the flag at all)
+             feature_flags - dlss_wgpu::DlssFeatureFlags::AutoExposure,
+             DlssRayReconstructionRoughnessMode::Packed,
+             DlssRayReconstructionDepthMode::Hardware,
+diff --git a/crates/bevy_anti_alias/src/dlss/node.rs b/crates/bevy_anti_alias/src/dlss/node.rs
+index 877025f..8db99ad 100644
+--- a/crates/bevy_anti_alias/src/dlss/node.rs
++++ b/crates/bevy_anti_alias/src/dlss/node.rs
+@@ -1,12 +1,13 @@
+ use super::{
+-    prepare::DlssRenderContext, Dlss, DlssRayReconstructionFeature, DlssSuperResolutionFeature,
++    prepare::{DlssExposure, DlssRenderContext},
++    Dlss, DlssRayReconstructionFeature, DlssSuperResolutionFeature,
+     ViewDlssRayReconstructionTextures,
+ };
+ use bevy_camera::MainPassResolutionOverride;
+-use bevy_core_pipeline::prepass::ViewPrepassTextures;
++use bevy_core_pipeline::{prepass::ViewPrepassTextures, tonemapping::ViewExposureTexture};
+ use bevy_ecs::system::Res;
+ use bevy_render::{
+-    camera::TemporalJitter,
++    camera::{ExtractedCamera, TemporalJitter},
+     diagnostic::RecordDiagnostics,
+     renderer::{RenderAdapter, RenderContext, ViewQuery},
+     view::ViewTarget,
+@@ -16,12 +17,16 @@ use dlss_wgpu::{
+         DlssRayReconstructionRenderParameters, DlssRayReconstructionSpecularGuide,
+     },
+     super_resolution::{DlssSuperResolutionExposure, DlssSuperResolutionRenderParameters},
++    DlssFeatureFlags,
+ };
+ 
+ pub fn dlss_super_resolution(
+     view: ViewQuery<(
+         &Dlss<DlssSuperResolutionFeature>,
+         &DlssRenderContext<DlssSuperResolutionFeature>,
++        Option<&DlssExposure>,
++        Option<&ViewExposureTexture>,
++        &ExtractedCamera,
+         &MainPassResolutionOverride,
+         &TemporalJitter,
+         &ViewTarget,
+@@ -30,8 +35,17 @@ pub fn dlss_super_resolution(
+     adapter: Res<RenderAdapter>,
+     mut ctx: RenderContext,
+ ) {
+-    let (dlss, dlss_context, resolution_override, temporal_jitter, view_target, prepass_textures) =
+-        view.into_inner();
++    let (
++        dlss,
++        dlss_context,
++        exposure,
++        view_exposure,
++        camera,
++        resolution_override,
++        temporal_jitter,
++        view_target,
++        prepass_textures,
++    ) = view.into_inner();
+ 
+     let (Some(prepass_depth_texture), Some(prepass_motion_vectors_texture)) =
+         (&prepass_textures.depth, &prepass_textures.motion_vectors)
+@@ -42,12 +56,30 @@ pub fn dlss_super_resolution(
+     let view_target = view_target.post_process_write();
+ 
+     let render_resolution = resolution_override.0;
++    // superfargoth patch (bevyengine/bevy#26211), superfargoth patch (own: DLSS exposure opt-in):
++    // manual exposure exactly when the feature was created without DLSS's own auto exposure
++    // (`prepare::exposure_flag`).
++    let exposure_texture = view_exposure
++        .map(|view_exposure| &view_exposure.0)
++        .or(exposure.map(|exposure| &exposure.texture_view));
++    let automatic = dlss_context
++        .feature_flags
++        .contains(DlssFeatureFlags::AutoExposure);
++    let dlss_exposure = match exposure_texture {
++        Some(exposure) if !automatic => DlssSuperResolutionExposure::Manual {
++            exposure,
++            exposure_scale: None,
++            pre_exposure: Some(camera.exposure),
++        },
++        _ => DlssSuperResolutionExposure::Automatic,
++    };
++
+     let render_parameters = DlssSuperResolutionRenderParameters {
+         color: &view_target.source,
+         depth: &prepass_depth_texture.texture.default_view,
+         motion_vectors: &prepass_motion_vectors_texture.texture.default_view,
+-        exposure: DlssSuperResolutionExposure::Automatic, // TODO
+-        bias: None,                                       // TODO
++        exposure: dlss_exposure,
++        bias: None, // TODO
+         dlss_output: &view_target.destination,
+         reset: dlss.reset,
+         jitter_offset: (-temporal_jitter.offset).to_array(),
+diff --git a/crates/bevy_anti_alias/src/dlss/prepare.rs b/crates/bevy_anti_alias/src/dlss/prepare.rs
+index a8e88f5..3831fb3 100644
+--- a/crates/bevy_anti_alias/src/dlss/prepare.rs
++++ b/crates/bevy_anti_alias/src/dlss/prepare.rs
+@@ -1,17 +1,23 @@
+-use super::{Dlss, DlssFeature, DlssSdk};
++use super::{Dlss, DlssFeature, DlssSdk, DlssSuperResolutionFeature};
+ use bevy_camera::{Camera3d, CameraMainTextureUsages, MainPassResolutionOverride};
+-use bevy_core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass};
++use bevy_core_pipeline::{
++    prepass::{DepthPrepass, MotionVectorPrepass},
++    tonemapping::AdaptedExposureView,
++};
+ use bevy_diagnostic::FrameCount;
+ use bevy_ecs::{
+     component::Component,
+     entity::Entity,
+-    query::With,
++    query::{Has, With},
+     system::{Commands, Query, Res},
+ };
+-use bevy_math::Vec4Swizzles;
++use bevy_math::{ops, Vec4Swizzles};
+ use bevy_render::{
+-    camera::{MipBias, TemporalJitter},
+-    render_resource::TextureUsages,
++    camera::{ExtractedCamera, MipBias, TemporalJitter},
++    render_resource::{
++        Extent3d, TexelCopyBufferLayout, Texture, TextureDescriptor, TextureDimension,
++        TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
++    },
+     renderer::{RenderDevice, RenderQueue},
+     view::ExtractedView,
+ };
+@@ -36,6 +42,8 @@ pub fn prepare_dlss<F: DlssFeature>(
+             &mut TemporalJitter,
+             &mut MipBias,
+             Option<&mut DlssRenderContext<F>>,
++            // superfargoth patch (own: DLSS exposure opt-in)
++            Has<AdaptedExposureView>,
+         ),
+         (
+             With<Camera3d>,
+@@ -59,6 +67,7 @@ pub fn prepare_dlss<F: DlssFeature>(
+         mut temporal_jitter,
+         mut mip_bias,
+         mut dlss_context,
++        adapted_exposure,
+     ) in &mut query
+     {
+         camera_main_texture_usages.0 |= TextureUsages::STORAGE_BINDING;
+@@ -72,7 +81,8 @@ pub fn prepare_dlss<F: DlssFeature>(
+         let dlss_feature_flags = DlssFeatureFlags::LowResolutionMotionVectors
+             | DlssFeatureFlags::InvertedDepth
+             | DlssFeatureFlags::HighDynamicRange
+-            | DlssFeatureFlags::AutoExposure; // TODO
++            // superfargoth patch (own: DLSS exposure opt-in): upstream drops the flag for every view.
++            | exposure_flag(adapted_exposure);
+ 
+         match dlss_context.as_deref_mut() {
+             Some(dlss_context)
+@@ -114,3 +124,84 @@ pub fn prepare_dlss<F: DlssFeature>(
+         }
+     }
+ }
++
++// superfargoth patch (own: DLSS exposure opt-in)
++/// DLSS's own exposure estimate stays on for a view with a fixed or scripted exposure, as before
++/// #26211. On a view with an adapted exposure it would fight the pre-exposure changes, so the
++/// renderer hands DLSS the exposure (`dlss_super_resolution`).
++fn exposure_flag(adapted_exposure: bool) -> DlssFeatureFlags {
++    if adapted_exposure {
++        DlssFeatureFlags::empty()
++    } else {
++        DlssFeatureFlags::AutoExposure
++    }
++}
++
++// superfargoth patch (bevyengine/bevy#26211)
++/// The exposure DLSS Super Resolution is given for a view without a
++/// [`ViewExposureTexture`](bevy_core_pipeline::tonemapping::ViewExposureTexture): the view's
++/// exposure times the color grading exposure.
++#[derive(Component)]
++pub struct DlssExposure {
++    texture: Texture,
++    pub texture_view: TextureView,
++}
++
++impl DlssExposure {
++    fn new(render_device: &RenderDevice) -> Self {
++        let texture = render_device.create_texture(&TextureDescriptor {
++            label: Some("dlss_exposure"),
++            size: Extent3d::default(),
++            mip_level_count: 1,
++            sample_count: 1,
++            dimension: TextureDimension::D2,
++            format: TextureFormat::R32Float,
++            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
++            view_formats: &[],
++        });
++        Self {
++            texture_view: texture.create_view(&TextureViewDescriptor::default()),
++            texture,
++        }
++    }
++
++    fn write(&self, render_queue: &RenderQueue, exposure: f32) {
++        render_queue.write_texture(
++            self.texture.as_image_copy(),
++            &exposure.to_le_bytes(),
++            TexelCopyBufferLayout::default(),
++            Extent3d::default(),
++        );
++    }
++}
++
++pub fn prepare_dlss_exposure(
++    views: Query<
++        (
++            Entity,
++            &ExtractedCamera,
++            &ExtractedView,
++            Option<&DlssExposure>,
++        ),
++        (
++            With<Dlss<DlssSuperResolutionFeature>>,
++            // superfargoth patch (own: DLSS exposure opt-in)
++            With<AdaptedExposureView>,
++        ),
++    >,
++    render_device: Res<RenderDevice>,
++    render_queue: Res<RenderQueue>,
++    mut commands: Commands,
++) {
++    for (entity, camera, view, dlss_exposure) in &views {
++        let exposure = camera.exposure * ops::exp2(view.color_grading.global.exposure);
++        match dlss_exposure {
++            Some(dlss_exposure) => dlss_exposure.write(&render_queue, exposure),
++            None => {
++                let dlss_exposure = DlssExposure::new(&render_device);
++                dlss_exposure.write(&render_queue, exposure);
++                commands.entity(entity).insert(dlss_exposure);
++            }
++        }
++    }
++}
+diff --git a/crates/bevy_anti_alias/src/taa/mod.rs b/crates/bevy_anti_alias/src/taa/mod.rs
+index dec0bdb..e79fb3e 100644
+--- a/crates/bevy_anti_alias/src/taa/mod.rs
++++ b/crates/bevy_anti_alias/src/taa/mod.rs
+@@ -21,13 +21,14 @@ use bevy_reflect::{std_traits::ReflectDefault, Reflect};
+ use bevy_render::{
+     camera::{ExtractedCamera, MipBias, TemporalJitter},
+     diagnostic::RecordDiagnostics,
++    extract_component::{ComponentUniforms, DynamicUniformIndex, UniformComponentPlugin},
+     render_resource::{
+-        binding_types::{sampler, texture_2d, texture_depth_2d},
++        binding_types::{sampler, texture_2d, texture_depth_2d, uniform_buffer},
+         BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
+         CachedRenderPipelineId, Canonical, ColorTargetState, ColorWrites, FilterMode,
+         FragmentState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor,
+         RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
+-        ShaderStages, Specializer, SpecializerKey, TextureDescriptor, TextureDimension,
++        ShaderStages, ShaderType, Specializer, SpecializerKey, TextureDescriptor, TextureDimension,
+         TextureFormat, TextureSampleType, TextureUsages, Variants,
+     },
+     renderer::{RenderContext, RenderDevice, ViewQuery},
+@@ -50,7 +51,10 @@ impl Plugin for TemporalAntiAliasPlugin {
+     fn build(&self, app: &mut App) {
+         embedded_asset!(app, "taa.wesl");
+ 
+-        app.add_plugins(SyncComponentPlugin::<TemporalAntiAliasing>::default());
++        app.add_plugins((
++            SyncComponentPlugin::<TemporalAntiAliasing>::default(),
++            UniformComponentPlugin::<TaaUniform>::default(),
++        ));
+ 
+         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+             return;
+@@ -63,7 +67,10 @@ impl Plugin for TemporalAntiAliasPlugin {
+                 (
+                     prepare_taa_jitter.in_set(RenderSystems::PrepareViews),
+                     prepare_taa_pipelines.in_set(RenderSystems::Prepare),
+-                    prepare_taa_history_textures.in_set(RenderSystems::PrepareResources),
++                    // Inserts each view's `TaaUniform` before the uniforms upload.
++                    prepare_taa_history_textures
++                        .in_set(RenderSystems::Prepare)
++                        .before(RenderSystems::PrepareResources),
+                 ),
+             );
+ 
+@@ -108,6 +115,9 @@ impl Plugin for TemporalAntiAliasPlugin {
+ ///
+ /// 1. Write particle motion vectors to the motion vectors prepass texture
+ /// 2. Render particles after TAA
++///
++/// The history follows changes to the view's exposure (`view.exposure` in shaders), so an exposure
++/// change doesn't fade in over several frames.
+ #[derive(Component, Reflect, Clone)]
+ #[reflect(Component, Default, Clone)]
+ #[require(TemporalJitter, MipBias, DepthPrepass, MotionVectorPrepass)]
+@@ -140,14 +150,23 @@ pub fn temporal_anti_alias(
+         &TemporalAntiAliasHistoryTextures,
+         &ViewPrepassTextures,
+         &TemporalAntiAliasPipelineId,
++        &DynamicUniformIndex<TaaUniform>,
+         &Msaa,
+     )>,
+     pipelines: Option<Res<TaaPipeline>>,
++    uniforms: Res<ComponentUniforms<TaaUniform>>,
+     pipeline_cache: Res<PipelineCache>,
+     mut ctx: RenderContext,
+ ) {
+-    let (camera, view_target, taa_history_textures, prepass_textures, taa_pipeline_id, msaa) =
+-        view.into_inner();
++    let (
++        camera,
++        view_target,
++        taa_history_textures,
++        prepass_textures,
++        taa_pipeline_id,
++        uniform_offset,
++        msaa,
++    ) = view.into_inner();
+ 
+     if *msaa != Msaa::Off {
+         warn!("Temporal anti-aliasing requires MSAA to be disabled");
+@@ -157,11 +176,18 @@ pub fn temporal_anti_alias(
+     let Some(pipelines) = pipelines else {
+         return;
+     };
+-    let (Some(taa_pipeline), Some(prepass_motion_vectors_texture), Some(prepass_depth_texture)) = (
++    let (
++        Some(taa_pipeline),
++        Some(prepass_motion_vectors_texture),
++        Some(prepass_depth_texture),
++        Some(uniforms),
++    ) = (
+         pipeline_cache.get_render_pipeline(taa_pipeline_id.0),
+         &prepass_textures.motion_vectors,
+         &prepass_textures.depth,
+-    ) else {
++        uniforms.binding(),
++    )
++    else {
+         return;
+     };
+ 
+@@ -177,6 +203,7 @@ pub fn temporal_anti_alias(
+             &prepass_depth_texture.texture.default_view,
+             &pipelines.nearest_sampler,
+             &pipelines.linear_sampler,
++            uniforms,
+         )),
+     );
+ 
+@@ -207,7 +234,7 @@ pub fn temporal_anti_alias(
+     let pass_span = diagnostics.pass_span(&mut taa_pass, "taa");
+ 
+     taa_pass.set_render_pipeline(taa_pipeline);
+-    taa_pass.set_bind_group(0, &taa_bind_group, &[]);
++    taa_pass.set_bind_group(0, &taa_bind_group, &[uniform_offset.index()]);
+     if let Some(viewport) = camera.viewport.as_ref() {
+         taa_pass.set_camera_viewport(viewport);
+     }
+@@ -260,6 +287,8 @@ fn init_taa_pipeline(
+                 sampler(SamplerBindingType::NonFiltering),
+                 // Linear sampler
+                 sampler(SamplerBindingType::Filtering),
++                // Uniforms
++                uniform_buffer::<TaaUniform>(true),
+             ),
+         ),
+     );
+@@ -386,6 +415,27 @@ fn prepare_taa_jitter(
+ pub struct TemporalAntiAliasHistoryTextures {
+     write: CachedTexture,
+     read: CachedTexture,
++    // superfargoth patch (bevyengine/bevy#26211), with `TaaUniform` and its upload.
++    /// The exposure the view renders with this frame, which `write` stores the history at.
++    exposure: f32,
++}
++
++/// The per-view TAA settings the shader reads.
++#[derive(Component, Clone, Copy, ShaderType)]
++pub struct TaaUniform {
++    /// The view's exposure divided by the exposure the history was stored at, which rescales the
++    /// history to this frame's exposure.
++    // superfargoth patch (own: `pub`, for `sf_sky_bevy`'s `auto_exposure_tests.rs`)
++    pub history_exposure_correction: f32,
++}
++
++/// The factor that rescales history stored at `history_exposure` to `exposure`, or 1 when there
++/// is no history exposure or the factor isn't positive and finite.
++fn history_exposure_correction(exposure: f32, history_exposure: Option<f32>) -> f32 {
++    history_exposure
++        .map(|history_exposure| exposure / history_exposure)
++        .filter(|correction| correction.is_finite() && *correction > 0.0)
++        .unwrap_or(1.0)
+ }
+ 
+ fn prepare_taa_history_textures(
+@@ -393,9 +443,17 @@ fn prepare_taa_history_textures(
+     mut texture_cache: ResMut<TextureCache>,
+     render_device: Res<RenderDevice>,
+     frame_count: Res<FrameCount>,
+-    cameras: Query<(Entity, &ExtractedView, &ExtractedCamera), With<TemporalAntiAliasing>>,
++    cameras: Query<
++        (
++            Entity,
++            &ExtractedView,
++            &ExtractedCamera,
++            Option<&TemporalAntiAliasHistoryTextures>,
++        ),
++        With<TemporalAntiAliasing>,
++    >,
+ ) {
+-    for (entity, view, camera) in &cameras {
++    for (entity, view, camera, history) in &cameras {
+         if let Some(physical_target_size) = camera.physical_target_size {
+             let mut texture_descriptor = TextureDescriptor {
+                 label: None,
+@@ -414,19 +472,29 @@ fn prepare_taa_history_textures(
+             texture_descriptor.label = Some("taa_history_2_texture");
+             let history_2_texture = texture_cache.get(&render_device, texture_descriptor);
+ 
+-            let textures = if frame_count.0.is_multiple_of(2) {
+-                TemporalAntiAliasHistoryTextures {
+-                    write: history_1_texture,
+-                    read: history_2_texture,
+-                }
++            let (write, read) = if frame_count.0.is_multiple_of(2) {
++                (history_1_texture, history_2_texture)
+             } else {
+-                TemporalAntiAliasHistoryTextures {
+-                    write: history_2_texture,
+-                    read: history_1_texture,
+-                }
++                (history_2_texture, history_1_texture)
+             };
+ 
+-            commands.entity(entity).insert(textures);
++            // Last frame's `write` texture is this frame's `read` texture, so last frame's exposure
++            // is the history's.
++            let uniform = TaaUniform {
++                history_exposure_correction: history_exposure_correction(
++                    camera.exposure,
++                    history.map(|history| history.exposure),
++                ),
++            };
++
++            commands.entity(entity).insert((
++                TemporalAntiAliasHistoryTextures {
++                    write,
++                    read,
++                    exposure: camera.exposure,
++                },
++                uniform,
++            ));
+         }
+     }
+ }
+diff --git a/crates/bevy_anti_alias/src/taa/taa.wesl b/crates/bevy_anti_alias/src/taa/taa.wesl
+index 8eb0758..ac54965 100644
+--- a/crates/bevy_anti_alias/src/taa/taa.wesl
++++ b/crates/bevy_anti_alias/src/taa/taa.wesl
+@@ -16,6 +16,12 @@ const MIN_HISTORY_BLEND_RATE: f32 = 0.015; // Minimum blend rate allowed, to ens
+ @group(0) @binding(3) var depth: texture_depth_2d;
+ @group(0) @binding(4) var nearest_sampler: sampler;
+ @group(0) @binding(5) var linear_sampler: sampler;
++@group(0) @binding(6) var<uniform> uniforms: TaaUniforms;
++
++struct TaaUniforms {
++    /// The view's exposure divided by the exposure the history was stored at.
++    history_exposure_correction: f32,
++}
+ 
+ struct Output {
+     @location(0) view_target: vec4<f32>,
+@@ -31,6 +37,11 @@ fn rcp(x: f32) -> f32 { return 1.0 / x; }
+ fn max3(x: vec3<f32>) -> f32 { return max(x.r, max(x.g, x.b)); }
+ fn tonemap(color: vec3<f32>) -> vec3<f32> { return color * rcp(max3(color) + 1.0); }
+ fn reverse_tonemap(color: vec3<f32>) -> vec3<f32> { return color * rcp(1.0 - max3(color)); }
++// `tonemap(reverse_tonemap(color) * scale)` without the reverse tonemap's division by zero. The
++// saturate keeps filtered values that overshoot 1 finite.
++fn scale_tonemapped(color: vec3<f32>, scale: f32) -> vec3<f32> {
++    return color * scale * rcp(1.0 + (scale - 1.0) * saturate(max3(color)));
++}
+ 
+ // The following 3 functions are from Playdead (MIT-licensed)
+ // https://github.com/playdeadgames/temporal/blob/master/Assets/Shaders/TemporalReprojection.shader
+@@ -139,6 +150,13 @@ fn taa(@location(0) uv: vec2<f32>) -> Output {
+     history_color += sample_history(texel_position_3.x, texel_position_12.y) * w3.x * w12.y;
+     history_color += sample_history(texel_position_12.x, texel_position_3.y) * w12.x * w3.y;
+ 
++    // superfargoth patch (bevyengine/bevy#26211):
++    // Rescale the history to this frame's exposure before clipping it to the current
++    // neighborhood. Without `TONEMAP`, TAA's input is already tonemapped and has no exposure to
++    // correct.
++@if(TONEMAP)
++    history_color = scale_tonemapped(history_color, uniforms.history_exposure_correction);
++
+     // Constrain past sample with 3x3 YCoCg variance clipping (reduces ghosting)
+     // YCoCg: https://advances.realtimerendering.com/s2014/index.html#_HIGH-QUALITY_TEMPORAL_SUPERSAMPLING, slide 33
+     // Variance clipping: https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf
+diff --git a/crates/bevy_core_pipeline/src/skybox/mod.rs b/crates/bevy_core_pipeline/src/skybox/mod.rs
+index 123b743..98118d5 100644
+--- a/crates/bevy_core_pipeline/src/skybox/mod.rs
++++ b/crates/bevy_core_pipeline/src/skybox/mod.rs
+@@ -1,6 +1,5 @@
+ use bevy_app::{App, Plugin};
+ use bevy_asset::{embedded_asset, load_embedded_asset, AssetServer, Handle};
+-use bevy_camera::Exposure;
+ use bevy_ecs::{
+     prelude::{Component, Entity},
+     query::With,
+@@ -68,15 +67,14 @@ impl SyncComponent<RenderApp, SkyboxPlugin> for Skybox {
+ pub fn extract_skybox(
+     mut commands: Commands,
+     mut previous_len: Local<usize>,
+-    query: Extract<Query<(RenderEntity, &Skybox, Option<&Exposure>)>>,
++    query: Extract<Query<(RenderEntity, &Skybox)>>,
+ ) {
+     let mut values = Vec::with_capacity(*previous_len);
+-    for (entity, skybox, exposure) in &query {
+-        let exposure = exposure
+-            .map(Exposure::exposure)
+-            .unwrap_or_else(|| Exposure::default().exposure());
++    for (entity, skybox) in &query {
+         let uniforms = SkyboxUniforms {
+-            brightness: skybox.brightness * exposure,
++            // superfargoth patch (bevyengine/bevy#26211): `skybox.wesl` multiplies by `view.exposure`, which
++            // follows pre-exposure.
++            brightness: skybox.brightness,
+             transform: Transform::from_rotation(skybox.rotation.inverse()).to_matrix(),
+             #[cfg(all(feature = "webgl", target_arch = "wasm32", not(feature = "webgpu")))]
+             _webgl2_padding_8b: 0,
+diff --git a/crates/bevy_core_pipeline/src/skybox/skybox.wesl b/crates/bevy_core_pipeline/src/skybox/skybox.wesl
+index 363ab5c..ab360cf 100644
+--- a/crates/bevy_core_pipeline/src/skybox/skybox.wesl
++++ b/crates/bevy_core_pipeline/src/skybox/skybox.wesl
+@@ -1,4 +1,4 @@
+-import bevy_render::view::View;
++import bevy_render::view::{View, apply_hdr_ceiling};
+ import bevy_pbr::render::utils::coords_to_viewport_uv;
+ 
+ struct SkyboxUniforms {
+@@ -78,5 +78,6 @@ fn skybox_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+ 
+     // Cube maps are left-handed so we negate the z coordinate.
+     let out = textureSample(skybox, skybox_sampler, ray_direction * vec3(1.0, 1.0, -1.0));
+-    return vec4(out.rgb * uniforms.brightness, out.a);
++    // superfargoth patch (bevyengine/bevy#26211): exposed here, not on the CPU.
++    return vec4(apply_hdr_ceiling(out.rgb * uniforms.brightness * view.exposure), out.a);
+ }
+diff --git a/crates/bevy_core_pipeline/src/tonemapping/mod.rs b/crates/bevy_core_pipeline/src/tonemapping/mod.rs
+index c34ab68..35912b0 100644
+--- a/crates/bevy_core_pipeline/src/tonemapping/mod.rs
++++ b/crates/bevy_core_pipeline/src/tonemapping/mod.rs
+@@ -306,6 +306,23 @@ pub fn init_tonemapping_pipeline(
+     });
+ }
+ 
++// superfargoth patch (bevyengine/bevy#26211)
++/// A view's 1x1 `R32Float` texture holding the factor from absolute scene luminance to the
++/// tonemapping input: the view's exposure times the color grading exposure.
++///
++/// Passes that set the exposure on the GPU write it. Passes that run before them read the previous
++/// frame's value.
++#[derive(Component)]
++pub struct ViewExposureTexture(pub TextureView);
++
++// superfargoth patch (own: DLSS exposure opt-in)
++/// Marks a view whose exposure a GPU pass adapts (`AutoExposure`), from its first frame on.
++///
++/// [`ViewExposureTexture`] only exists once such a pass has run, too late to create a DLSS feature
++/// from: DLSS picks manual or automatic exposure by this marker, so it never switches mid-way.
++#[derive(Component, Clone, Copy, Debug, Default)]
++pub struct AdaptedExposureView;
++
+ #[derive(Component)]
+ pub struct ViewTonemappingPipeline(CachedRenderPipelineId);
+ 
+diff --git a/crates/bevy_pbr/src/atmosphere/render_sky.wesl b/crates/bevy_pbr/src/atmosphere/render_sky.wesl
+index 744e6d4..aed0967 100644
+--- a/crates/bevy_pbr/src/atmosphere/render_sky.wesl
++++ b/crates/bevy_pbr/src/atmosphere/render_sky.wesl
+@@ -11,6 +11,7 @@ import package::atmosphere::{
+ };
+ 
+ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
++import bevy_render::view::apply_hdr_ceiling;
+ 
+ @if(DUAL_SOURCE_BLENDING)
+ enable dual_source_blending;
+@@ -139,8 +140,9 @@ fn main(in: FullscreenVertexOutput) -> RenderSkyOutput {
+     }
+ 
+     // exposure compensation
+-    inscattering *= view.exposure;
+-    
++    // superfargoth patch (bevyengine/bevy#26211): HDR ceiling.
++    inscattering = apply_hdr_ceiling(inscattering * view.exposure);
++
+     @if(DUAL_SOURCE_BLENDING)
+     return RenderSkyOutput(vec4(inscattering, 0.0), vec4(transmittance, 1.0));
+     @if(!DUAL_SOURCE_BLENDING)
+diff --git a/crates/bevy_pbr/src/render/pbr_functions.wesl b/crates/bevy_pbr/src/render/pbr_functions.wesl
+index 31a0b99..48c6300 100644
+--- a/crates/bevy_pbr/src/render/pbr_functions.wesl
++++ b/crates/bevy_pbr/src/render/pbr_functions.wesl
+@@ -22,6 +22,7 @@ import package::{
+ import package::render::mesh_view_bindings::globals;
+ import package::render::view_transformations::{position_world_to_ndc};
+ import bevy_render::maths::{E, powsafe};
++import bevy_render::view::apply_hdr_ceiling; // superfargoth patch (bevyengine/bevy#26211)
+ 
+ @if(STANDARD_MATERIAL_SPECULAR_TRANSMISSION) import package::transmission;
+ 
+@@ -962,7 +963,12 @@ fn apply_pbr_lighting(
+ 
+ }
+ 
+-    var emissive_light = emissive.rgb * output_color.a;
++    // superfargoth patch (bevyengine/bevy#26211): HDR ceiling, here and on the total below.
++    // Emission is capped before alpha scales it, so a premultiplied layer stays under the ceiling
++    // when alpha-blended over others.
++    var emissive_light =
++        apply_hdr_ceiling(emissive.rgb * mix(1.0, view_bindings::view.exposure, emissive.a))
++        * output_color.a;
+ 
+     // "The clearcoat layer is on top of emission in the layering stack.
+     // Consequently, the emission is darkened by the Fresnel term."
+@@ -973,8 +979,6 @@ fn apply_pbr_lighting(
+     emissive_light = emissive_light * (1.0 - clearcoat * clearcoat_fresnel);
+     }
+ 
+-    emissive_light = emissive_light * mix(1.0, view_bindings::view.exposure, emissive.a);
+-
+ @if(STANDARD_MATERIAL_SPECULAR_TRANSMISSION) {
+     transmitted_light += transmission::specular_transmissive_light(in.world_position, in.frag_coord.xyz, view_z, in.N, in.V, F0, ior, thickness, perceptual_roughness, specular_transmissive_color, specular_transmitted_environment_light).rgb;
+ 
+@@ -991,7 +995,9 @@ fn apply_pbr_lighting(
+ 
+     // Total light
+     output_color = vec4<f32>(
+-        (view_bindings::view.exposure * (transmitted_light + direct_light + indirect_light)) + emissive_light,
++        apply_hdr_ceiling(
++            (view_bindings::view.exposure * (transmitted_light + direct_light + indirect_light)) + emissive_light
++        ),
+         output_color.a
+     );
+ 
+@@ -1135,6 +1141,9 @@ fn main_pass_post_lighting_processing(
+             view_bindings::view.world_position.xyz,
+             pbr_input.frag_coord.xy,
+         );
++        // superfargoth patch (bevyengine/bevy#26211)
++        // Fog adds exposed light scattered from directional lights.
++        output_color = vec4(apply_hdr_ceiling(output_color.rgb), output_color.a);
+     }
+ 
+ @if(TONEMAP_IN_SHADER) {
+diff --git a/crates/bevy_pbr/src/ssr.wesl b/crates/bevy_pbr/src/ssr.wesl
+index b502fcf..6927bc6 100644
+--- a/crates/bevy_pbr/src/ssr.wesl
++++ b/crates/bevy_pbr/src/ssr.wesl
+@@ -38,7 +38,7 @@ import package::{
+     },
+ };
+ import bevy_render::{
+-    view::View,
++    view::{View, apply_hdr_ceiling},
+     maths::orthonormalize,
+ };
+ 
+@@ -323,6 +323,6 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+     indirect_light += (view.exposure * environment_light.specular * specular_occlusion) * (1.0 - (1.0 - ssr_specular.a) * fade);
+ }
+ 
+-    // Write the results.
+-    return vec4(fragment.rgb + indirect_light, fragment.a);
++    // Write the results (superfargoth patch (bevyengine/bevy#26211): HDR ceiling).
++    return vec4(apply_hdr_ceiling(fragment.rgb + indirect_light), fragment.a);
+ }
+diff --git a/crates/bevy_pbr/src/volumetric_fog/volumetric_fog.wesl b/crates/bevy_pbr/src/volumetric_fog/volumetric_fog.wesl
+index 9598399..3c13239 100644
+--- a/crates/bevy_pbr/src/volumetric_fog/volumetric_fog.wesl
++++ b/crates/bevy_pbr/src/volumetric_fog/volumetric_fog.wesl
+@@ -46,6 +46,7 @@ import package::render::view_transformations::{
+     position_view_to_world
+ };
+ import bevy_render::maths::orthonormalize;
++import bevy_render::view::apply_hdr_ceiling;
+ import package::render::clustered_forward as clustering;
+ import package::render::pbr_lighting::getDistanceAttenuation;
+ 
+@@ -433,7 +434,8 @@ fn fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+ 
+     // We're done! Return the color with alpha so it can be blended onto the
+     // render target.
+-    return vec4(accumulated_color, 1.0 - background_alpha);
++    // superfargoth patch (bevyengine/bevy#26211): HDR ceiling.
++    return vec4(apply_hdr_ceiling(accumulated_color), 1.0 - background_alpha);
+ }
+ 
+ fn fetch_point_shadow_without_normal(light_id: u32, frag_position: vec4<f32>, frag_coord_xy: vec2<f32>) -> f32 {
+diff --git a/crates/bevy_post_process/Cargo.toml b/crates/bevy_post_process/Cargo.toml
+index 384d2ad..6dd23bc 100644
+--- a/crates/bevy_post_process/Cargo.toml
++++ b/crates/bevy_post_process/Cargo.toml
+@@ -106,6 +106,10 @@ version = "0.20.1"
+ [dependencies.bevy_shader]
+ version = "0.20.1"
+ 
++# superfargoth patch (bevyengine/bevy#26210): adaptation runs on real time.
++[dependencies.bevy_time]
++version = "0.20.1"
++
+ [dependencies.bevy_utils]
+ version = "0.20.1"
+ 
+diff --git a/crates/bevy_post_process/src/auto_exposure/auto_exposure.wesl b/crates/bevy_post_process/src/auto_exposure/auto_exposure.wesl
+index 00900a8..ceffe71 100644
+--- a/crates/bevy_post_process/src/auto_exposure/auto_exposure.wesl
++++ b/crates/bevy_post_process/src/auto_exposure/auto_exposure.wesl
+@@ -1,10 +1,14 @@
++// superfargoth patch (bevyengine/bevy#26211): the file as of the PR head `e69d2bd7`
++// (with #26210 and the `correction_range` work merged before it); own hunks are marked `(own: ...)`.
++
+ //! Auto exposure
+ //!
+-//! This shader computes an auto exposure value for the current frame,
+-//! which is then used as an exposure correction in the tone mapping shader.
++//! This shader meters the scene's absolute luminance and moves an adapted exposure gradually
++//! toward it. Tonemapping applies the difference between the adapted exposure and the exposure the
++//! view was rendered with.
+ //!
+-//! The auto exposure value is computed in two passes:
+-//! * The compute_histogram pass calculates a histogram of the luminance values in the scene,
++//! The adapted exposure is computed in two passes:
++//! * The compute_histogram pass calculates a histogram of the scene luminance in EV100,
+ //! taking into account the metering mask texture. The metering mask is a grayscale texture
+ //! that defines the areas of the screen that should be given more weight when calculating
+ //! the average luminance value. For example, the middle area of the screen might be more important
+@@ -15,67 +19,106 @@
+ //! is useful to avoid overexposure when you have a lot of shadows, or underexposure when you
+ //! have a lot of bright specular reflections.
+ //!
+-//! The final target_exposure is finally used to smoothly adjust the exposure value over time.
++//! The target exposure displays that average at the compensated level, and the adapted exposure
++//! moves toward it over real time.
+ 
+ import bevy_render::view::View;
+-import bevy_render::globals::Globals;
+ 
+ /// Constant to convert RGB to luminance, taken from Real Time Rendering, Vol 4 pg. 278, 4th edition
+ const RGB_TO_LUM = vec3<f32>(0.2125, 0.7154, 0.0721);
+ 
++/// The number of histogram bins; matches `HISTOGRAM_BIN_COUNT`. The first and last bins hold the
++/// luminance below and above the metering range, the others split the range evenly.
++const BIN_COUNT = 128u;
++
++/// `log2(1.2)`. A camera at `ev100` stores luminance `L` as `L * 2^-ev100 / 1.2`
++/// (`Exposure::exposure`).
++const LOG2_EXPOSURE_SCALE = 0.26303441;
++
++/// The EV100 of luminance `L` (cd/m²) is `log2(L) + 3`: a reflected-light meter at ISO 100 with
++/// calibration constant K = 12.5, `log2(L * 100 / 12.5)`.
++const EV100_OF_LOG2_LUMINANCE = 3.0;
++
+ struct AutoExposure {
+-    min_log_lum: f32,
+-    inv_log_lum_range: f32,
+-    log_lum_range: f32,
++    min_ev100: f32,
++    inv_ev100_range: f32,
++    ev100_range: f32,
+     low_percent: f32,
+     high_percent: f32,
+-    speed_up: f32,
+-    speed_down: f32,
++    speed_brighten: f32,
++    speed_darken: f32,
+     exponential_transition_distance: f32,
++    correction_min: f32,
++    correction_max: f32,
++    /// The camera's `Exposure`, in EV100, which the correction range is relative to.
++    camera_ev100: f32,
++    /// Real time since the previous frame, in seconds.
++    delta_time: f32,
++    /// Nonzero when no pipeline is waiting to compile, or the startup timeout has passed.
++    pipelines_ready: u32,
+ }
+ 
+ struct CompensationCurve {
+-    min_log_lum: f32,
+-    inv_log_lum_range: f32,
++    min_ev100: f32,
++    inv_ev100_range: f32,
+     min_compensation: f32,
+     compensation_range: f32,
+ }
+ 
+-@group(0) @binding(0) var<uniform> globals: Globals;
++/// The adapted exposure, persistent across frames.
++struct AutoExposureState {
++    /// The adapted exposure, in EV100.
++    ev100: f32,
++    /// Zero until the first fully drawn frame with luminance above the bottom of the metering
++    /// range sets `ev100` to its target.
++    initialized: u32,
++}
++
++@group(0) @binding(0) var<uniform> settings: AutoExposure;
+ 
+-@group(0) @binding(1) var<uniform> settings: AutoExposure;
++@group(0) @binding(1) var tex_color: texture_2d<f32>;
+ 
+-@group(0) @binding(2) var tex_color: texture_2d<f32>;
++@group(0) @binding(2) var tex_mask: texture_2d<f32>;
+ 
+-@group(0) @binding(3) var tex_mask: texture_2d<f32>;
++@group(0) @binding(3) var tex_compensation: texture_1d<f32>;
+ 
+-@group(0) @binding(4) var tex_compensation: texture_1d<f32>;
++@group(0) @binding(4) var<uniform> compensation_curve: CompensationCurve;
+ 
+-@group(0) @binding(5) var<uniform> compensation_curve: CompensationCurve;
++@group(0) @binding(5) var<storage, read_write> histogram: array<atomic<u32>, BIN_COUNT>;
+ 
+-@group(0) @binding(6) var<storage, read_write> histogram: array<atomic<u32>, 64>;
++@group(0) @binding(6) var<storage, read_write> state: AutoExposureState;
+ 
+-@group(0) @binding(7) var<storage, read_write> exposure: f32;
++@group(0) @binding(7) var<storage, read_write> view: View;
+ 
+-@group(0) @binding(8) var<storage, read_write> view: View;
++/// The view's `ViewExposureTexture`: the factor from scene luminance to the tonemapping input.
++@group(0) @binding(8) var exposure_texture: texture_storage_2d<r32float, write>;
+ 
+-var<workgroup> histogram_shared: array<atomic<u32>, 64>;
++var<workgroup> histogram_shared: array<atomic<u32>, BIN_COUNT>;
+ 
+-/// For a given color, return the histogram bin index
+-fn color_to_bin(hdr: vec3<f32>) -> u32 {
++/// For a given stored color, return the histogram bin index of its scene luminance.
++fn color_to_bin(hdr: vec3<f32>, log2_exposure: f32) -> u32 {
+     // Convert color to luminance
+     let lum = dot(hdr, RGB_TO_LUM);
+ 
+-    if lum < exp2(settings.min_log_lum) {
++    // Zero, negative and NaN luminance have no logarithm; count them in the lowest bin.
++    if !(lum > 0.0) {
+         return 0u;
+     }
+ 
+-    // Calculate the log_2 luminance and express it as a value in [0.0, 1.0]
+-    // where 0.0 represents the minimum luminance, and 1.0 represents the max.
+-    let log_lum = saturate((log2(lum) - settings.min_log_lum) * settings.inv_log_lum_range);
++    // Undo the view's exposure to get the scene luminance in EV100, and express it as a
++    // position where [0.0, 1.0] spans the metering range.
++    let ev100 = log2(lum) - log2_exposure + EV100_OF_LOG2_LUMINANCE;
++    let position = (ev100 - settings.min_ev100) * settings.inv_ev100_range;
++
++    // Map [0, 1) to [1, BIN_COUNT - 2], below the range to the first bin, and the top of the range
++    // and above to the last bin.
++    return u32(clamp(position * f32(BIN_COUNT - 2u) + 1.0, 0.0, f32(BIN_COUNT - 1u)));
++}
+ 
+-    // Map [0, 1] to [1, 63]. The zeroth bin is handled by the epsilon check above.
+-    return u32(log_lum * 62.0 + 1.0);
++/// The position of a histogram bin within the metering range, from 0.0 at the minimum to 1.0 at
++/// the maximum. The first and last bins sit at the ends, the others at their centers.
++fn bin_position(index: u32) -> f32 {
++    return saturate((f32(index) - 0.5) / f32(BIN_COUNT - 2u));
+ }
+ 
+ /// Read the metering mask at the given UV coordinates, returning a weight for the histogram.
+@@ -95,8 +138,8 @@ fn compute_histogram(
+     @builtin(local_invocation_index) local_invocation_index: u32
+ ) {
+     // Clear the workgroup shared histogram
+-    if local_invocation_index < 64 {
+-        histogram_shared[local_invocation_index] = 0u;
++    if local_invocation_index < BIN_COUNT {
++        atomicStore(&histogram_shared[local_invocation_index], 0u);
+     }
+ 
+     // Wait for all workgroup threads to clear the shared histogram
+@@ -107,7 +150,7 @@ fn compute_histogram(
+ 
+     if global_invocation_id.x < dim.x && global_invocation_id.y < dim.y {
+         let col = textureLoad(tex_color, vec2<i32>(global_invocation_id.xy), 0).rgb;
+-        let index = color_to_bin(col);
++        let index = color_to_bin(col, log2(view.exposure));
+         let weight = metering_weight(uv);
+ 
+         // Increment the shared histogram bin by the weight obtained from the metering mask
+@@ -117,78 +160,103 @@ fn compute_histogram(
+     // Wait for all workgroup threads to finish updating the workgroup histogram
+     workgroupBarrier();
+ 
+-    // Accumulate the workgroup histogram into the global histogram.
++    // Accumulate the workgroup histogram into the global histogram, one bin per invocation.
+     // Note that the global histogram was not cleared at the beginning,
+     // as it will be cleared in compute_average.
+-    var histogram_value = atomicLoad(&histogram_shared[local_invocation_index]);
+-    atomicAdd(&histogram[local_invocation_index], histogram_value);
++    if local_invocation_index < BIN_COUNT {
++        let histogram_value = atomicLoad(&histogram_shared[local_invocation_index]);
++        if histogram_value != 0u {
++            atomicAdd(&histogram[local_invocation_index], histogram_value);
++        }
++    }
+ }
+ 
+ @compute @workgroup_size(1, 1, 1)
+-fn compute_average(@builtin(local_invocation_index) local_index: u32) {
++fn compute_average() {
++    // The cumulative histogram is accumulated on the fly in the averaging loop rather than stored
++    // in a function-local array: NVIDIA's shader compiler (driver 621.01) asserts on that array.
+     var histogram_sum = 0u;
+-
+-    // Calculate the cumulative histogram and clear the histogram bins.
+-    // Each bin in the cumulative histogram contains the sum of all bins up to that point.
+-    // This way we can quickly exclude the portion of lowest and highest samples as required by
+-    // the low_percent and high_percent settings.
+-    for (var i=0u; i<64u; i+=1u) {
++    for (var i=0u; i<BIN_COUNT; i+=1u) {
+         histogram_sum += atomicLoad(&histogram[i]);
+-        histogram_shared[i] = histogram_sum;
+-
+-        // Clear the histogram bin for the next frame
+-        histogram[i] = 0u;
+     }
+ 
++    // A frame with every pixel in the lowest bin, such as a black frame before the scene has
++    // loaded, doesn't start adaptation.
++    let metered = atomicLoad(&histogram[0]) < histogram_sum;
++
+     let first_index = u32(f32(histogram_sum) * settings.low_percent);
+     let last_index = u32(f32(histogram_sum) * settings.high_percent);
+ 
+     var count = 0u;
+     var sum = 0.0;
+-    for (var i=1u; i<64u; i+=1u) {
++    // Include the lowest bin at the minimum luminance when averaging.
++    // The cumulative histogram before this bin is zero, clamped to first_index.
++    var previous = first_index;
++    // The sum of all bins up to and including bin i.
++    var running_sum = 0u;
++    for (var i=0u; i<BIN_COUNT; i+=1u) {
++        running_sum += atomicLoad(&histogram[i]);
++
++        // Clear the histogram bin for the next frame
++        atomicStore(&histogram[i], 0u);
++
+         // The number of pixels in the bin. The histogram values are clamped to
+         // first_index and last_index to exclude the lowest and highest samples.
+-        let bin_count =
+-            clamp(atomicLoad(&histogram_shared[i]), first_index, last_index) -
+-            clamp(atomicLoad(&histogram_shared[i - 1u]), first_index, last_index);
++        let cumulative = clamp(running_sum, first_index, last_index);
++        let bin_count = cumulative - previous;
++        previous = cumulative;
+ 
+-        sum += f32(bin_count) * f32(i);
++        sum += f32(bin_count) * bin_position(i);
+         count += bin_count;
+     }
+ 
+-    var avg_lum = settings.min_log_lum;
++    // The average scene luminance of the included histogram samples, in EV100.
++    var avg_ev100 = settings.min_ev100;
+ 
+     if count > 0u {
+-        // The average luminance of the included histogram samples.
+-        avg_lum = sum / (f32(count) * 63.0)
+-            * settings.log_lum_range
+-            + settings.min_log_lum;
++        avg_ev100 = sum / f32(count) * settings.ev100_range + settings.min_ev100;
+     }
+ 
+-    // The position in the compensation curve texture to sample for avg_lum.
+-    let u = (avg_lum - compensation_curve.min_log_lum) * compensation_curve.inv_log_lum_range;
+-
+-    // The target exposure is the negative of the average log luminance.
+-    // The compensation value is added to the target exposure to adjust the exposure for
+-    // artistic purposes.
+-    let target_exposure = textureLoad(tex_compensation, i32(saturate(u) * 255.0), 0).r
++    // The position in the compensation curve texture to sample for avg_ev100.
++    let u = (avg_ev100 - compensation_curve.min_ev100) * compensation_curve.inv_ev100_range;
++    let compensation = textureLoad(tex_compensation, i32(saturate(u) * 255.0), 0).r
+         * compensation_curve.compensation_range
+-        + compensation_curve.min_compensation
+-        - avg_lum;
+-
+-    // Smoothly adjust the `exposure` towards the `target_exposure`
+-    let delta = target_exposure - exposure;
+-    if target_exposure > exposure {
+-        let speed_down = settings.speed_down * globals.delta_time;
+-        let exp_down = speed_down / settings.exponential_transition_distance;
+-        exposure = exposure + min(speed_down, delta * exp_down);
+-    } else {
+-        let speed_up = settings.speed_up * globals.delta_time;
+-        let exp_up = speed_up / settings.exponential_transition_distance;
+-        exposure = exposure + max(-speed_up, delta * exp_up);
++        + compensation_curve.min_compensation;
++
++    // The target exposure stores the average luminance at 2^compensation:
++    // log2(L) - ev100 - log2(1.2) = compensation.
++    let target_ev100 = avg_ev100 - EV100_OF_LOG2_LUMINANCE - LOG2_EXPOSURE_SCALE - compensation;
++
++    var ev100 = target_ev100;
++    if state.initialized != 0u {
++        // Smoothly adjust the adapted exposure towards the target. A brighter scene raises the
++        // exposure value.
++        let delta = target_ev100 - state.ev100;
++        let speed = select(settings.speed_darken, settings.speed_brighten, delta > 0.0)
++            * settings.delta_time;
++        let exponential = min(speed / settings.exponential_transition_distance, 1.0);
++        ev100 = state.ev100 + clamp(delta * exponential, -speed, speed);
++    }
++
++    // Keep the correction relative to the camera's `Exposure` within the configured range, and
++    // store the clamped exposure so adaptation continues from what is displayed.
++    ev100 = clamp(
++        ev100,
++        settings.camera_ev100 - settings.correction_max,
++        settings.camera_ev100 - settings.correction_min,
++    );
++    state.ev100 = ev100;
++    if metered && settings.pipelines_ready != 0u {
++        state.initialized = 1u;
+     }
+ 
+-    // Apply the exposure to the color grading settings, from where it will be used for the color
+-    // grading pass.
+-    view.color_grading.exposure += exposure;
++    // The view was rendered with the camera's `Exposure` or, with pre-exposure, an earlier adapted
++    // exposure. Apply the difference through the color grading exposure, which tonemapping reads.
++    let view_ev100 = -log2(view.exposure) - LOG2_EXPOSURE_SCALE;
++    view.color_grading.exposure += view_ev100 - ev100;
++    textureStore(
++        exposure_texture,
++        vec2(0),
++        vec4(view.exposure * exp2(view.color_grading.exposure), 0.0, 0.0, 0.0),
++    );
+ }
+diff --git a/crates/bevy_post_process/src/auto_exposure/buffers.rs b/crates/bevy_post_process/src/auto_exposure/buffers.rs
+index ee0d795..b7e39b5 100644
+--- a/crates/bevy_post_process/src/auto_exposure/buffers.rs
++++ b/crates/bevy_post_process/src/auto_exposure/buffers.rs
+@@ -1,13 +1,42 @@
+-use bevy_ecs::{entity::EntityHashMap, prelude::*};
+-use bevy_platform::collections::hash_map::Entry;
++// superfargoth patch (bevyengine/bevy#26211): the file as of the PR head `e69d2bd7`
++// (with #26210 and the `correction_range` work merged before it); own hunks are marked `(own: ...)`.
++
++use bevy_camera::Exposure;
++use bevy_core_pipeline::tonemapping::{AdaptedExposureView, ViewExposureTexture};
++use bevy_ecs::{entity::EntityHashMap, prelude::*, query::QueryState};
++use bevy_platform::time::Instant;
+ use bevy_render::{
+-    render_resource::{StorageBuffer, UniformBuffer},
++    camera::ExtractedCamera,
++    render_resource::{
++        BufferUsages, Extent3d, StorageBuffer, TextureDescriptor, TextureDimension, TextureFormat,
++        TextureUsages, TextureView, TextureViewDescriptor, UniformBuffer,
++    },
+     renderer::{RenderDevice, RenderQueue},
+     sync_world::RenderEntity,
+-    Extract,
++    MainWorld,
++};
++use bevy_time::{Real, Time};
++use bevy_utils::once;
++use tracing::warn;
++
++use super::{
++    pipeline::{AutoExposureUniform, GpuAutoExposureState},
++    readback::StateReadback,
++    AutoExposure, AutoExposureState,
+ };
+ 
+-use super::{pipeline::AutoExposureUniform, AutoExposure};
++/// Returns the correction limits, or the defaults if either value is invalid.
++fn correction_bounds(settings: &AutoExposure) -> (f32, f32) {
++    let (min, max) = settings.correction_range.clone().into_inner();
++    if min <= max && min.is_finite() && max.is_finite() {
++        (min, max)
++    } else {
++        once!(warn!(
++            "AutoExposure::correction_range must not contain NaN or infinity, and the minimum must not be greater than the maximum; using the default range"
++        ));
++        (f32::MIN, f32::MAX)
++    }
++}
+ 
+ #[derive(Resource, Default)]
+ pub(super) struct AutoExposureBuffers {
+@@ -15,73 +44,237 @@ pub(super) struct AutoExposureBuffers {
+ }
+ 
+ pub(super) struct AutoExposureBuffer {
+-    pub(super) state: StorageBuffer<f32>,
++    pub(super) state: StorageBuffer<GpuAutoExposureState>,
+     pub(super) settings: UniformBuffer<AutoExposureUniform>,
++    pub(super) readback: StateReadback,
++    /// The view's [`ViewExposureTexture`], which the shader writes.
++    pub(super) exposure: TextureView,
++    /// When auto exposure started on the view, or was last reset.
++    pub(super) started: Instant,
+ }
+ 
+-#[derive(Resource)]
+-pub(super) struct ExtractedStateBuffers {
+-    changed: Vec<(Entity, AutoExposure)>,
+-    removed: Vec<Entity>,
++/// The views with auto exposure this frame, extracted from every camera with [`AutoExposure`].
++#[derive(Resource, Default)]
++pub(super) struct ExtractedAutoExposure {
++    views: Vec<ExtractedAutoExposureView>,
++}
++
++pub(super) struct ExtractedAutoExposureView {
++    /// The render entity.
++    entity: Entity,
++    settings: AutoExposureUniform,
++    /// The exposure the view renders with, in EV100, if pre-exposure sets it this frame.
++    pre_exposure_ev100: Option<f32>,
++    /// Whether the adapted exposure restarts at this frame's target.
++    reset: bool,
++    // superfargoth patch (own: test hook)
++    pre_exposure: bool,
++}
++
++// superfargoth patch (own: test hook)
++impl ExtractedAutoExposure {
++    /// As `extract_auto_exposure` sets it from a readback; a view with `pre_exposure` off ignores it.
++    pub(super) fn set_read_back(&mut self, ev100: Option<f32>) {
++        for view in &mut self.views {
++            view.pre_exposure_ev100 = ev100.filter(|_| view.pre_exposure);
++        }
++    }
+ }
+ 
+-pub(super) fn extract_buffers(
++type AutoExposureCameras = QueryState<(
++    RenderEntity,
++    &'static mut AutoExposure,
++    Option<&'static Exposure>,
++    &'static mut AutoExposureState,
++)>;
++
++/// Extracts every camera with auto exposure, clears its [`AutoExposure::reset`], and sets its
++/// [`AutoExposureState`] from the readback.
++pub(super) fn extract_auto_exposure(
++    // superfargoth patch (own: DLSS exposure opt-in)
+     mut commands: Commands,
+-    changed: Extract<Query<(RenderEntity, &AutoExposure), Changed<AutoExposure>>>,
+-    mut removed: Extract<RemovedComponents<AutoExposure>>,
++    mut main_world: ResMut<MainWorld>,
++    mut extracted: ResMut<ExtractedAutoExposure>,
++    buffers: Res<AutoExposureBuffers>,
++    mut cameras: Local<Option<AutoExposureCameras>>,
+ ) {
+-    commands.insert_resource(ExtractedStateBuffers {
+-        changed: changed
+-            .iter()
+-            .map(|(entity, settings)| (entity, settings.clone()))
+-            .collect(),
+-        removed: removed.read().collect(),
+-    });
++    let delta_time = main_world
++        .get_resource::<Time<Real>>()
++        .map_or(0.0, Time::delta_secs);
++    let cameras = cameras.get_or_insert_with(|| main_world.query());
++
++    extracted.views.clear();
++    for (entity, mut auto_exposure, exposure, mut state) in cameras.iter_mut(&mut main_world) {
++        let reset = auto_exposure.reset;
++        if reset {
++            auto_exposure.bypass_change_detection().reset = false;
++        }
++
++        let readback = buffers.buffers.get(&entity).map(|buffer| &buffer.readback);
++        if reset && let Some(readback) = readback {
++            readback.reset();
++        }
++        let ev100 = readback.and_then(StateReadback::ev100);
++        state.set_if_neq(AutoExposureState { ev100 });
++
++        // superfargoth patch (own: DLSS exposure opt-in): from the first frame, before DLSS creates its
++        // feature in `PrepareViews`.
++        commands.entity(entity).insert(AdaptedExposureView);
++
++        let camera_ev100 = exposure.copied().unwrap_or_default().ev100;
++        extracted.views.push(ExtractedAutoExposureView {
++            entity,
++            settings: uniform(&auto_exposure, camera_ev100, delta_time),
++            pre_exposure_ev100: ev100.filter(|_| auto_exposure.pre_exposure),
++            reset,
++            pre_exposure: auto_exposure.pre_exposure,
++        });
++    }
++}
++
++fn uniform(settings: &AutoExposure, camera_ev100: f32, delta_time: f32) -> AutoExposureUniform {
++    let (correction_min, correction_max) = correction_bounds(settings);
++    let (min_ev100, max_ev100) = (*settings.range.start(), *settings.range.end());
++    AutoExposureUniform {
++        min_ev100,
++        inv_ev100_range: 1.0 / (max_ev100 - min_ev100),
++        ev100_range: max_ev100 - min_ev100,
++        low_percent: *settings.filter.start(),
++        high_percent: *settings.filter.end(),
++        speed_brighten: settings.speed_brighten,
++        speed_darken: settings.speed_darken,
++        exponential_transition_distance: settings.exponential_transition_distance,
++        correction_min,
++        correction_max,
++        camera_ev100,
++        delta_time,
++        // Set by the auto exposure pass.
++        pipelines_ready: 0,
++    }
++}
++
++/// Sets the [`ExtractedCamera`] exposure of each pre-exposed view to its read-back adapted
++/// exposure, before the view uniform reads it.
++pub(super) fn apply_pre_exposure(
++    extracted: Res<ExtractedAutoExposure>,
++    mut cameras: Query<&mut ExtractedCamera>,
++) {
++    for view in &extracted.views {
++        if let (Some(ev100), Ok(mut camera)) =
++            (view.pre_exposure_ev100, cameras.get_mut(view.entity))
++        {
++            camera.exposure = Exposure { ev100 }.exposure();
++        }
++    }
+ }
+ 
+ pub(super) fn prepare_buffers(
++    mut commands: Commands,
+     device: Res<RenderDevice>,
+     queue: Res<RenderQueue>,
+-    mut extracted: ResMut<ExtractedStateBuffers>,
++    extracted: Res<ExtractedAutoExposure>,
+     mut buffers: ResMut<AutoExposureBuffers>,
+ ) {
+-    for (entity, settings) in extracted.changed.drain(..) {
+-        let (min_log_lum, max_log_lum) = settings.range.into_inner();
+-        let (low_percent, high_percent) = settings.filter.into_inner();
+-        let initial_state = 0.0f32.clamp(min_log_lum, max_log_lum);
+-
+-        let settings = AutoExposureUniform {
+-            min_log_lum,
+-            inv_log_lum_range: 1.0 / (max_log_lum - min_log_lum),
+-            log_lum_range: max_log_lum - min_log_lum,
+-            low_percent,
+-            high_percent,
+-            speed_up: settings.speed_brighten,
+-            speed_down: settings.speed_darken,
+-            exponential_transition_distance: settings.exponential_transition_distance,
+-        };
+-
+-        match buffers.buffers.entry(entity) {
+-            Entry::Occupied(mut entry) => {
+-                // Update the settings buffer, but skip updating the state buffer.
+-                // The state buffer is skipped so that the animation stays continuous.
+-                let value = entry.get_mut();
+-                value.settings.set(settings);
+-                value.settings.write_buffer(&device, &queue);
+-            }
+-            Entry::Vacant(entry) => {
+-                let value = entry.insert(AutoExposureBuffer {
+-                    state: StorageBuffer::from(initial_state),
+-                    settings: UniformBuffer::from(settings),
+-                });
+-
+-                value.state.write_buffer(&device, &queue);
+-                value.settings.write_buffer(&device, &queue);
++    buffers.buffers.retain(|entity, _| {
++        let kept = extracted.views.iter().any(|view| view.entity == *entity);
++        if !kept && let Ok(mut view) = commands.get_entity(*entity) {
++            // superfargoth patch (own: DLSS exposure opt-in): the marker.
++            view.try_remove::<(ViewExposureTexture, AdaptedExposureView)>();
++        }
++        kept
++    });
++
++    for view in &extracted.views {
++        let buffer = buffers.buffers.entry(view.entity).or_insert_with(|| {
++            let mut state = StorageBuffer::from(GpuAutoExposureState::default());
++            state.add_usages(BufferUsages::COPY_SRC);
++            state.write_buffer(&device, &queue);
++            AutoExposureBuffer {
++                state,
++                settings: UniformBuffer::from(view.settings),
++                readback: StateReadback::new(&device),
++                exposure: exposure_texture(&device),
++                started: Instant::now(),
+             }
++        });
++        // The settings carry the frame's delta time, so they upload every frame.
++        buffer.settings.set(view.settings);
++        buffer.settings.write_buffer(&device, &queue);
++        if view.reset {
++            // The shader sets an uninitialized state on the next fully drawn frame.
++            buffer.state.set(GpuAutoExposureState::default());
++            buffer.state.write_buffer(&device, &queue);
++            buffer.started = Instant::now();
++        }
++        // A readback is copied after the pass that writes the exposure texture, so the texture
++        // holds an exposure once one arrives.
++        if buffer.readback.ev100().is_some() {
++            commands
++                .entity(view.entity)
++                .insert(ViewExposureTexture(buffer.exposure.clone()));
++        } else if view.reset {
++            // superfargoth patch (own: no stale exposure after a reset): the texture still holds the
++            // exposure from before the reset, and passes that run before metering (DLSS) read it.
++            commands
++                .entity(view.entity)
++                .try_remove::<ViewExposureTexture>();
++        }
++    }
++}
++
++fn exposure_texture(device: &RenderDevice) -> TextureView {
++    device
++        .create_texture(&TextureDescriptor {
++            label: Some("auto_exposure_exposure"),
++            size: Extent3d::default(),
++            mip_level_count: 1,
++            sample_count: 1,
++            dimension: TextureDimension::D2,
++            format: TextureFormat::R32Float,
++            usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
++            view_formats: &[],
++        })
++        .create_view(&TextureViewDescriptor::default())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn valid_correction_ranges_are_preserved() {
++        for (min, max) in [
++            (f32::MIN, f32::MAX),
++            (-2.0, 2.0),
++            (0.0, 0.0),
++            (10.0, 20.0),
++            (-20.0, -10.0),
++        ] {
++            let settings = AutoExposure {
++                correction_range: min..=max,
++                ..Default::default()
++            };
++            assert_eq!(correction_bounds(&settings), (min, max));
+         }
+     }
+ 
+-    for entity in extracted.removed.drain(..) {
+-        buffers.buffers.remove(&entity);
++    #[test]
++    fn invalid_correction_ranges_use_default_bounds() {
++        let default_bounds = correction_bounds(&AutoExposure::default());
++        for (min, max) in [
++            (2.0, -2.0),
++            (f32::NAN, 0.0),
++            (0.0, f32::NAN),
++            (f32::NEG_INFINITY, 0.0),
++            (0.0, f32::INFINITY),
++            (f32::INFINITY, f32::INFINITY),
++            (f32::NEG_INFINITY, f32::NEG_INFINITY),
++        ] {
++            let settings = AutoExposure {
++                correction_range: min..=max,
++                ..Default::default()
++            };
++            assert_eq!(correction_bounds(&settings), default_bounds);
++        }
+     }
+ }
+diff --git a/crates/bevy_post_process/src/auto_exposure/compensation_curve.rs b/crates/bevy_post_process/src/auto_exposure/compensation_curve.rs
+index d294640..a96e555 100644
+--- a/crates/bevy_post_process/src/auto_exposure/compensation_curve.rs
++++ b/crates/bevy_post_process/src/auto_exposure/compensation_curve.rs
+@@ -1,3 +1,6 @@
++// superfargoth patch (bevyengine/bevy#26211): the file as of the PR head `e69d2bd7`
++// (with #26210 and the `correction_range` work merged before it); own hunks are marked `(own: ...)`.
++
+ use bevy_asset::{prelude::*, RenderAssetUsages};
+ use bevy_curve::cubic_splines::CubicGenerator;
+ use bevy_ecs::system::{lifetimeless::SRes, SystemParamItem};
+@@ -16,15 +19,15 @@ use thiserror::Error;
+ const LUT_SIZE: usize = 256;
+ 
+ /// An auto exposure compensation curve.
+-/// This curve is used to map the average log luminance of a scene to an
++/// This curve is used to map the average luminance of a scene, in EV100, to an
+ /// exposure compensation value, to allow for fine control over the final exposure.
+ #[derive(Asset, Reflect, Debug, Clone)]
+ #[reflect(Default, Clone)]
+ pub struct AutoExposureCompensationCurve {
+-    /// The minimum log luminance value in the curve. (the x-axis)
+-    min_log_lum: f32,
+-    /// The maximum log luminance value in the curve. (the x-axis)
+-    max_log_lum: f32,
++    /// The minimum scene luminance in the curve, in EV100. (the x-axis)
++    min_ev100: f32,
++    /// The maximum scene luminance in the curve, in EV100. (the x-axis)
++    max_ev100: f32,
+     /// The minimum exposure compensation value in the curve. (the y-axis)
+     min_compensation: f32,
+     /// The maximum exposure compensation value in the curve. (the y-axis)
+@@ -34,9 +37,9 @@ pub struct AutoExposureCompensationCurve {
+     /// * `0` maps to `min_compensation`
+     /// * `255` maps to `max_compensation`
+     ///
+-    /// The position in the LUT corresponds to the normalized log luminance value.
+-    /// * `0` maps to `min_log_lum`
+-    /// * `LUT_SIZE - 1` maps to `max_log_lum`
++    /// The position in the LUT corresponds to the normalized scene luminance.
++    /// * `0` maps to `min_ev100`
++    /// * `LUT_SIZE - 1` maps to `max_ev100`
+     lut: [u8; LUT_SIZE],
+ }
+ 
+@@ -57,8 +60,8 @@ pub enum AutoExposureCompensationCurveError {
+ impl Default for AutoExposureCompensationCurve {
+     fn default() -> Self {
+         Self {
+-            min_log_lum: 0.0,
+-            max_log_lum: 0.0,
++            min_ev100: 0.0,
++            max_ev100: 0.0,
+             min_compensation: 0.0,
+             max_compensation: 0.0,
+             lut: [0; LUT_SIZE],
+@@ -70,8 +73,10 @@ impl AutoExposureCompensationCurve {
+     const SAMPLES_PER_SEGMENT: usize = 64;
+ 
+     /// Build an [`AutoExposureCompensationCurve`] from a [`CubicGenerator<Vec2>`], where:
+-    /// - x represents the average log luminance of the scene in EV-100;
+-    /// - y represents the exposure compensation value in F-stops.
++    /// - x represents the average luminance of the scene in EV100 (see
++    ///   [`AutoExposure::range`](super::AutoExposure::range));
++    /// - y represents the exposure compensation value in F-stops (see
++    ///   [`AutoExposure::compensation_curve`](super::AutoExposure::compensation_curve)).
+     ///
+     /// # Errors
+     ///
+@@ -91,10 +96,10 @@ impl AutoExposureCompensationCurve {
+     /// # let mut compensation_curves = Assets::<AutoExposureCompensationCurve>::default();
+     /// let curve: Handle<AutoExposureCompensationCurve> = compensation_curves.add(
+     ///     AutoExposureCompensationCurve::from_curve(LinearSpline::new([
+-    ///         vec2(-4.0, -2.0),
+-    ///         vec2(0.0, 0.0),
+-    ///         vec2(2.0, 0.0),
+-    ///         vec2(4.0, 2.0),
++    ///         vec2(9.0, -2.0),
++    ///         vec2(13.0, 0.0),
++    ///         vec2(15.0, 0.0),
++    ///         vec2(17.0, 2.0),
+     ///     ]))
+     ///     .unwrap()
+     /// );
+@@ -107,9 +112,9 @@ impl AutoExposureCompensationCurve {
+             return Err(AutoExposureCompensationCurveError::InvalidCurve);
+         };
+ 
+-        let min_log_lum = curve.position(0.0).x;
+-        let max_log_lum = curve.position(curve.segments().len() as f32).x;
+-        let log_lum_range = max_log_lum - min_log_lum;
++        let min_ev100 = curve.position(0.0).x;
++        let max_ev100 = curve.position(curve.segments().len() as f32).x;
++        let ev100_range = max_ev100 - min_ev100;
+ 
+         let mut lut = [0.0; LUT_SIZE];
+ 
+@@ -131,8 +136,8 @@ impl AutoExposureCompensationCurve {
+ 
+                 // Find the range of LUT entries that this line segment covers.
+                 let (lut_begin, lut_end) = (
+-                    ((previous.x - min_log_lum) / log_lum_range) * (LUT_SIZE - 1) as f32,
+-                    ((current.x - min_log_lum) / log_lum_range) * (LUT_SIZE - 1) as f32,
++                    ((previous.x - min_ev100) / ev100_range) * (LUT_SIZE - 1) as f32,
++                    ((current.x - min_ev100) / ev100_range) * (LUT_SIZE - 1) as f32,
+                 );
+                 let lut_inv_range = 1.0 / (lut_end - lut_begin);
+ 
+@@ -155,8 +160,8 @@ impl AutoExposureCompensationCurve {
+         let compensation_range = max_compensation - min_compensation;
+ 
+         Ok(Self {
+-            min_log_lum,
+-            max_log_lum,
++            min_ev100,
++            max_ev100,
+             min_compensation,
+             max_compensation,
+             lut: if compensation_range > 0.0 {
+@@ -179,8 +184,8 @@ pub struct GpuAutoExposureCompensationCurve {
+ 
+ #[derive(ShaderType, Clone, Copy)]
+ pub(super) struct AutoExposureCompensationCurveUniform {
+-    min_log_lum: f32,
+-    inv_log_lum_range: f32,
++    min_ev100: f32,
++    inv_ev100_range: f32,
+     min_compensation: f32,
+     compensation_range: f32,
+ }
+@@ -229,8 +234,8 @@ impl RenderAsset for GpuAutoExposureCompensationCurve {
+         let texture_view = texture.create_view(&Default::default());
+ 
+         let mut extents = UniformBuffer::from(AutoExposureCompensationCurveUniform {
+-            min_log_lum: source.min_log_lum,
+-            inv_log_lum_range: 1.0 / (source.max_log_lum - source.min_log_lum),
++            min_ev100: source.min_ev100,
++            inv_ev100_range: 1.0 / (source.max_ev100 - source.min_ev100),
+             min_compensation: source.min_compensation,
+             compensation_range: source.max_compensation - source.min_compensation,
+         });
+diff --git a/crates/bevy_post_process/src/auto_exposure/mod.rs b/crates/bevy_post_process/src/auto_exposure/mod.rs
+index 7566f48..07aee70 100644
+--- a/crates/bevy_post_process/src/auto_exposure/mod.rs
++++ b/crates/bevy_post_process/src/auto_exposure/mod.rs
+@@ -1,16 +1,18 @@
++// superfargoth patch (bevyengine/bevy#26211): the file as of the PR head `e69d2bd7`
++// (with #26210 and the `correction_range` work merged before it); own hunks are marked `(own: ...)`.
++
+ use bevy_app::prelude::*;
+ use bevy_asset::{embedded_asset, AssetApp, Assets, Handle};
+ use bevy_ecs::prelude::*;
+ use bevy_render::{
+     diagnostic::RecordDiagnostics,
+     extract_component::ExtractComponentPlugin,
+-    globals::GlobalsBuffer,
+     render_asset::{RenderAssetPlugin, RenderAssets},
+     render_resource::{
+         BindGroupEntries, Buffer, BufferBinding, BufferDescriptor, BufferUsages,
+         ComputePassDescriptor, PipelineCache, ShaderType, SpecializedComputePipelines,
+     },
+-    renderer::{RenderContext, RenderDevice, ViewQuery},
++    renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery},
+     texture::{FallbackImage, GpuImage},
+     view::{ExtractedView, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms},
+     ExtractSchedule, GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSystems,
+@@ -19,12 +21,18 @@ use bevy_render::{
+ mod buffers;
+ mod compensation_curve;
+ mod pipeline;
++mod readback;
+ mod settings;
+ 
+-use buffers::{extract_buffers, prepare_buffers, AutoExposureBuffers};
++use buffers::{
++    apply_pre_exposure, extract_auto_exposure, prepare_buffers, AutoExposureBuffers,
++    ExtractedAutoExposure,
++};
+ pub use compensation_curve::{AutoExposureCompensationCurve, AutoExposureCompensationCurveError};
+-use pipeline::{AutoExposurePass, AutoExposurePipeline, ViewAutoExposurePipeline};
+-pub use settings::AutoExposure;
++use pipeline::{
++    AutoExposurePass, AutoExposurePipeline, AutoExposureUniform, ViewAutoExposurePipeline,
++};
++pub use settings::{AutoExposure, AutoExposureState};
+ 
+ use crate::auto_exposure::{
+     compensation_curve::GpuAutoExposureCompensationCurve, pipeline::init_auto_exposure_pipeline,
+@@ -65,14 +73,16 @@ impl Plugin for AutoExposurePlugin {
+         render_app
+             .init_gpu_resource::<SpecializedComputePipelines<AutoExposurePipeline>>()
+             .init_resource::<AutoExposureBuffers>()
++            .init_resource::<ExtractedAutoExposure>()
+             .add_systems(
+                 RenderStartup,
+                 (init_auto_exposure_pipeline, init_auto_exposure_resources),
+             )
+-            .add_systems(ExtractSchedule, extract_buffers)
++            .add_systems(ExtractSchedule, extract_auto_exposure)
+             .add_systems(
+                 Render,
+                 (
++                    apply_pre_exposure.in_set(RenderSystems::CreateViews),
+                     prepare_buffers.in_set(RenderSystems::Prepare),
+                     queue_view_auto_exposure_pipelines.in_set(RenderSystems::Queue),
+                 ),
+@@ -119,6 +129,9 @@ fn queue_view_auto_exposure_pipelines(
+     }
+ }
+ 
++/// Real time after which auto exposure starts adapting even if pipelines are still compiling.
++const STARTUP_TIMEOUT_SECS: f32 = 2.0;
++
+ fn auto_exposure(
+     view: ViewQuery<(
+         &ViewUniformOffset,
+@@ -130,8 +143,8 @@ fn auto_exposure(
+     pipeline: Res<AutoExposurePipeline>,
+     resources: Res<AutoExposureResources>,
+     view_uniforms: Res<ViewUniforms>,
+-    globals_buffer: Res<GlobalsBuffer>,
+     auto_exposure_buffers: Res<AutoExposureBuffers>,
++    render_queue: Res<RenderQueue>,
+     fallback: Res<FallbackImage>,
+     gpu_images: Res<RenderAssets<GpuImage>>,
+     compensation_curves: Res<RenderAssets<GpuAutoExposureCompensationCurve>>,
+@@ -152,6 +165,17 @@ fn auto_exposure(
+         return;
+     };
+ 
++    // Draws whose pipelines are still compiling are skipped, so a frame rendered while any are
++    // waiting doesn't start adaptation. The pipeline queue is processed just before rendering, so
++    // this is current. Overwrites `pipelines_ready`, the last field of the uniform uploaded in
++    // `prepare_buffers`.
++    let pipelines_ready = pipeline_cache.waiting_pipelines().next().is_none()
++        || auto_exposure_buffer.started.elapsed().as_secs_f32() > STARTUP_TIMEOUT_SECS;
++    if let Some(settings) = auto_exposure_buffer.settings.buffer() {
++        let offset = AutoExposureUniform::min_size().get() - 4;
++        render_queue.write_buffer(settings, offset, &u32::from(pipelines_ready).to_le_bytes());
++    }
++
+     let view_uniforms_buffer = view_uniforms.uniforms.buffer().unwrap();
+     let source = view_target.main_texture_view();
+ 
+@@ -170,7 +194,6 @@ fn auto_exposure(
+         None,
+         &pipeline_cache.get_bind_group_layout(&pipeline.histogram_layout),
+         &BindGroupEntries::sequential((
+-            &globals_buffer.buffer,
+             &auto_exposure_buffer.settings,
+             source,
+             mask,
+@@ -183,6 +206,7 @@ fn auto_exposure(
+                 size: Some(ViewUniform::min_size()),
+                 offset: 0,
+             },
++            &auto_exposure_buffer.exposure,
+         )),
+     );
+ 
+@@ -210,4 +234,34 @@ fn auto_exposure(
+     }
+ 
+     time_span.end(ctx.command_encoder());
++
++    if let Some(state) = auto_exposure_buffer.state.buffer() {
++        auto_exposure_buffer
++            .readback
++            .copy(ctx.command_encoder(), state);
++    }
++}
++
++// superfargoth patch (own: test hook), used by `sf_sky_bevy`'s `auto_exposure_tests.rs` (cargo can't
++// run a patched dependency's own tests).
++#[doc(hidden)]
++pub mod superfargoth_test {
++    use super::*;
++    use bevy_ecs::system::RunSystemOnce;
++    use bevy_render::MainWorld;
++
++    /// Runs this plugin's extraction and its `RenderSystems::CreateViews` override without a GPU.
++    /// `read_back` stands in for the adapted EV100 a GPU readback would have delivered.
++    pub fn pre_expose(main: &mut World, render: &mut World, read_back: Option<f32>) {
++        render.init_resource::<AutoExposureBuffers>();
++        render.init_resource::<ExtractedAutoExposure>();
++        render.init_resource::<MainWorld>();
++        core::mem::swap(main, &mut **render.resource_mut::<MainWorld>());
++        render.run_system_once(extract_auto_exposure).unwrap();
++        core::mem::swap(main, &mut **render.resource_mut::<MainWorld>());
++        render
++            .resource_mut::<ExtractedAutoExposure>()
++            .set_read_back(read_back);
++        render.run_system_once(apply_pre_exposure).unwrap();
++    }
+ }
+diff --git a/crates/bevy_post_process/src/auto_exposure/pipeline.rs b/crates/bevy_post_process/src/auto_exposure/pipeline.rs
+index bda9f55..ce3f288 100644
+--- a/crates/bevy_post_process/src/auto_exposure/pipeline.rs
++++ b/crates/bevy_post_process/src/auto_exposure/pipeline.rs
+@@ -1,3 +1,6 @@
++// superfargoth patch (bevyengine/bevy#26211): the file as of the PR head `e69d2bd7`
++// (with #26210 and the `correction_range` work merged before it); own hunks are marked `(own: ...)`.
++
+ use super::compensation_curve::{
+     AutoExposureCompensationCurve, AutoExposureCompensationCurveUniform,
+ };
+@@ -5,7 +8,6 @@ use bevy_asset::{load_embedded_asset, prelude::*};
+ use bevy_ecs::prelude::*;
+ use bevy_image::Image;
+ use bevy_render::{
+-    globals::GlobalsUniform,
+     render_resource::{binding_types::*, *},
+     view::ViewUniform,
+ };
+@@ -29,14 +31,33 @@ pub struct ViewAutoExposurePipeline {
+ 
+ #[derive(ShaderType, Clone, Copy)]
+ pub struct AutoExposureUniform {
+-    pub(super) min_log_lum: f32,
+-    pub(super) inv_log_lum_range: f32,
+-    pub(super) log_lum_range: f32,
++    pub(super) min_ev100: f32,
++    pub(super) inv_ev100_range: f32,
++    pub(super) ev100_range: f32,
+     pub(super) low_percent: f32,
+     pub(super) high_percent: f32,
+-    pub(super) speed_up: f32,
+-    pub(super) speed_down: f32,
++    pub(super) speed_brighten: f32,
++    pub(super) speed_darken: f32,
+     pub(super) exponential_transition_distance: f32,
++    pub(super) correction_min: f32,
++    pub(super) correction_max: f32,
++    /// The camera's `Exposure`, in EV100, which the correction range is relative to.
++    pub(super) camera_ev100: f32,
++    /// Real time since the previous frame, in seconds.
++    pub(super) delta_time: f32,
++    /// Nonzero when no pipeline is waiting to compile, or auto exposure has run longer than the
++    /// startup timeout. Must stay the last field: the auto exposure pass overwrites it in place.
++    pub(super) pipelines_ready: u32,
++}
++
++/// The adapted exposure the shader keeps between frames.
++#[derive(ShaderType, Clone, Copy, Default)]
++pub struct GpuAutoExposureState {
++    /// The adapted exposure, in EV100.
++    pub(super) ev100: f32,
++    /// Zero until the first fully drawn frame with luminance above the bottom of the metering
++    /// range sets `ev100` to its target.
++    pub(super) initialized: u32,
+ }
+ 
+ #[derive(PartialEq, Eq, Hash, Clone)]
+@@ -45,7 +66,8 @@ pub enum AutoExposurePass {
+     Average,
+ }
+ 
+-pub const HISTOGRAM_BIN_COUNT: u64 = 64;
++/// The number of histogram bins; matches `BIN_COUNT` in `auto_exposure.wesl`.
++pub const HISTOGRAM_BIN_COUNT: u64 = 128;
+ 
+ pub fn init_auto_exposure_pipeline(mut commands: Commands, asset_server: Res<AssetServer>) {
+     commands.insert_resource(AutoExposurePipeline {
+@@ -54,15 +76,15 @@ pub fn init_auto_exposure_pipeline(mut commands: Commands, asset_server: Res<Ass
+             &BindGroupLayoutEntries::sequential(
+                 ShaderStages::COMPUTE,
+                 (
+-                    uniform_buffer::<GlobalsUniform>(false),
+                     uniform_buffer::<AutoExposureUniform>(false),
+                     texture_2d(TextureSampleType::Float { filterable: false }),
+                     texture_2d(TextureSampleType::Float { filterable: false }),
+                     texture_1d(TextureSampleType::Float { filterable: false }),
+                     uniform_buffer::<AutoExposureCompensationCurveUniform>(false),
+                     storage_buffer_sized(false, NonZero::<u64>::new(HISTOGRAM_BIN_COUNT * 4)),
+-                    storage_buffer_sized(false, NonZero::<u64>::new(4)),
++                    storage_buffer::<GpuAutoExposureState>(false),
+                     storage_buffer::<ViewUniform>(true),
++                    texture_storage_2d(TextureFormat::R32Float, StorageTextureAccess::WriteOnly),
+                 ),
+             ),
+         ),
+@@ -87,3 +109,57 @@ impl SpecializedComputePipeline for AutoExposurePipeline {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::{AutoExposureUniform, GpuAutoExposureState};
++    use bevy_render::render_resource::{encase, ShaderType};
++
++    #[test]
++    fn uniform_serialization_layout() {
++        // The shader's AutoExposure struct contains thirteen 4-byte scalars.
++        assert_eq!(AutoExposureUniform::min_size().get(), 52);
++
++        let uniform = AutoExposureUniform {
++            min_ev100: -8.0,
++            inv_ev100_range: 1.0 / 28.0,
++            ev100_range: 28.0,
++            low_percent: 0.1,
++            high_percent: 0.9,
++            speed_brighten: 3.0,
++            speed_darken: 1.0,
++            exponential_transition_distance: 1.5,
++            correction_min: -2.0,
++            correction_max: 3.0,
++            camera_ev100: 9.7,
++            delta_time: 0.25,
++            pipelines_ready: 1,
++        };
++        let mut buffer = encase::UniformBuffer::new(Vec::<u8>::new());
++        buffer.write(&uniform).unwrap();
++        let bytes = buffer.into_inner();
++        assert_eq!(bytes.len(), 52);
++        assert_eq!(&bytes[32..36], &(-2.0f32).to_le_bytes());
++        assert_eq!(&bytes[36..40], &3.0f32.to_le_bytes());
++        assert_eq!(&bytes[40..44], &9.7f32.to_le_bytes());
++        assert_eq!(&bytes[44..48], &0.25f32.to_le_bytes());
++        assert_eq!(&bytes[48..52], &1u32.to_le_bytes());
++    }
++
++    #[test]
++    fn state_serialization_layout() {
++        // The shader's GpuAutoExposureState is an f32 exposure then a u32 flag.
++        assert_eq!(GpuAutoExposureState::min_size().get(), 8);
++
++        let mut buffer = encase::StorageBuffer::new(Vec::<u8>::new());
++        buffer
++            .write(&GpuAutoExposureState {
++                ev100: 9.5,
++                initialized: 1,
++            })
++            .unwrap();
++        let bytes = buffer.into_inner();
++        assert_eq!(&bytes[0..4], &9.5f32.to_le_bytes());
++        assert_eq!(&bytes[4..8], &1u32.to_le_bytes());
++    }
++}
+diff --git a/crates/bevy_post_process/src/auto_exposure/readback.rs b/crates/bevy_post_process/src/auto_exposure/readback.rs
+new file mode 100644
+index 0000000..08626f4
+--- /dev/null
++++ b/crates/bevy_post_process/src/auto_exposure/readback.rs
+@@ -0,0 +1,159 @@
++// superfargoth patch (bevyengine/bevy#26211): the file as of the PR head `e69d2bd7`
++// (with #26210 and the `correction_range` work merged before it); own hunks are marked `(own: ...)`.
++
++use bevy_platform::sync::{Arc, Mutex, MutexGuard, PoisonError};
++use bevy_render::{
++    render_resource::{
++        encase, Buffer, BufferDescriptor, BufferUsages, CommandEncoder, MapMode, ShaderType,
++    },
++    renderer::RenderDevice,
++};
++
++use super::pipeline::GpuAutoExposureState;
++
++/// Staging buffers per view. A copy is made every frame while one is free; its map usually
++/// completes one to three frames later.
++const STAGING_BUFFERS: usize = 3;
++
++/// Reads a view's adapted exposure back to the CPU without waiting on the GPU.
++///
++/// Each frame the auto exposure pass copies its state buffer into a free staging buffer, which is
++/// mapped once the frame's commands are submitted. The newest completed copy is the read-back
++/// exposure.
++pub(super) struct StateReadback(Arc<Mutex<Readback>>);
++
++struct Readback {
++    free: Vec<Buffer>,
++    copies: Copies,
++}
++
++/// Numbers copies and keeps the newest one made since the latest reset.
++#[derive(Default)]
++struct Copies {
++    /// The number of copies made, which numbers the next one.
++    made: u64,
++    /// The first copy made since the latest reset.
++    first_valid: u64,
++    /// The newest valid copy and its adapted exposure in EV100.
++    latest: Option<(u64, f32)>,
++}
++
++impl Copies {
++    fn next(&mut self) -> u64 {
++        self.made += 1;
++        self.made - 1
++    }
++
++    fn reset(&mut self) {
++        self.first_valid = self.made;
++        self.latest = None;
++    }
++
++    /// Keeps `state` if its copy was made since the latest reset, holds an adapted exposure, and
++    /// is newer than the one kept.
++    fn complete(&mut self, copy: u64, state: Option<GpuAutoExposureState>) {
++        if copy < self.first_valid || self.latest.is_some_and(|(newest, _)| newest > copy) {
++            return;
++        }
++        if let Some(state) = state
++            // superfargoth patch (own: finite exposure only): a NaN here would poison every shader
++            // that reads `view.exposure`, and every history it writes.
++            .filter(|state| state.initialized != 0 && state.ev100.is_finite())
++        {
++            self.latest = Some((copy, state.ev100));
++        }
++    }
++}
++
++fn lock(readback: &Mutex<Readback>) -> MutexGuard<'_, Readback> {
++    readback.lock().unwrap_or_else(PoisonError::into_inner)
++}
++
++impl StateReadback {
++    pub(super) fn new(device: &RenderDevice) -> Self {
++        let free = (0..STAGING_BUFFERS)
++            .map(|_| {
++                device.create_buffer(&BufferDescriptor {
++                    label: Some("auto_exposure_state_readback"),
++                    size: GpuAutoExposureState::min_size().get(),
++                    usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
++                    mapped_at_creation: false,
++                })
++            })
++            .collect();
++        Self(Arc::new(Mutex::new(Readback {
++            free,
++            copies: Copies::default(),
++        })))
++    }
++
++    /// The adapted exposure, in EV100, from the newest copy made since the latest reset.
++    pub(super) fn ev100(&self) -> Option<f32> {
++        lock(&self.0).copies.latest.map(|(_, ev100)| ev100)
++    }
++
++    /// Forgets the read-back exposure and ignores the copies made so far.
++    pub(super) fn reset(&self) {
++        lock(&self.0).copies.reset();
++    }
++
++    /// Copies `state` into a free staging buffer, if one is free, and maps it once `encoder` is
++    /// submitted.
++    pub(super) fn copy(&self, encoder: &mut CommandEncoder, state: &Buffer) {
++        let (staging, copy) = {
++            let mut readback = lock(&self.0);
++            let Some(staging) = readback.free.pop() else {
++                return;
++            };
++            (staging, readback.copies.next())
++        };
++        encoder.copy_buffer_to_buffer(state, 0, &staging, 0, staging.size());
++        let readback = self.0.clone();
++        let mapped = staging.clone();
++        encoder.map_buffer_on_submit(&staging, MapMode::Read, .., move |result| {
++            let state = result.ok().and_then(|()| {
++                let state = mapped
++                    .slice(..)
++                    .get_mapped_range()
++                    .ok()
++                    .and_then(|data| decode(&data));
++                mapped.unmap();
++                state
++            });
++            let mut readback = lock(&readback);
++            readback.copies.complete(copy, state);
++            readback.free.push(mapped);
++        });
++    }
++}
++
++fn decode(bytes: &[u8]) -> Option<GpuAutoExposureState> {
++    encase::StorageBuffer::new(bytes).create().ok()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{Copies, GpuAutoExposureState};
++
++    fn state(ev100: f32) -> Option<GpuAutoExposureState> {
++        Some(GpuAutoExposureState {
++            ev100,
++            initialized: 1,
++        })
++    }
++
++    #[test]
++    fn ignores_copies_made_before_a_reset() {
++        let mut copies = Copies::default();
++        let before = copies.next();
++        copies.complete(before, state(1.0));
++        let in_flight = copies.next();
++        copies.reset();
++        assert_eq!(copies.latest, None);
++        copies.complete(in_flight, state(2.0));
++        assert_eq!(copies.latest, None);
++        let after = copies.next();
++        copies.complete(after, state(3.0));
++        assert_eq!(copies.latest, Some((2, 3.0)));
++    }
++}
+diff --git a/crates/bevy_post_process/src/auto_exposure/settings.rs b/crates/bevy_post_process/src/auto_exposure/settings.rs
+index 6169031..341c227 100644
+--- a/crates/bevy_post_process/src/auto_exposure/settings.rs
++++ b/crates/bevy_post_process/src/auto_exposure/settings.rs
+@@ -1,3 +1,6 @@
++// superfargoth patch (bevyengine/bevy#26211): the file as of the PR head `e69d2bd7`
++// (with #26210 and the `correction_range` work merged before it); own hunks are marked `(own: ...)`.
++
+ use core::ops::RangeInclusive;
+ 
+ use super::compensation_curve::AutoExposureCompensationCurve;
+@@ -14,26 +17,57 @@ use bevy_utils::default;
+ /// Auto exposure adjusts the exposure of the camera automatically to
+ /// simulate the human eye's ability to adapt to different lighting conditions.
+ ///
+-/// Bevy's implementation builds a 64 bin histogram of the scene's luminance,
++/// Bevy's implementation builds a 128 bin histogram of the scene's luminance,
+ /// and then adjusts the exposure so that the average brightness of the final
+ /// render will be middle gray. Because it's using a histogram, some details can
+ /// be selectively ignored or emphasized. Outliers like shadows and specular
+ /// highlights can be ignored, and certain areas can be given more (or less)
+ /// weight based on a mask.
+ ///
++/// Metering uses absolute scene luminance in [EV100], with the exposure the
++/// view was rendered with divided out. The adapted exposure moves gradually
++/// toward the metered target over real time ([`Time<Real>`](bevy_time::Real)),
++/// so it keeps adapting while virtual time is paused, and a newly added camera
++/// starts at its first metered target. Tonemapping applies the difference
++/// between the adapted exposure and the exposure the view was rendered with.
++///
++/// # Pre-exposure
++///
++/// With [`pre_exposure`](Self::pre_exposure) on (the default), the view renders
++/// with the adapted exposure, so its HDR main texture keeps its precision for
++/// scenes within the metering [`range`](Self::range). The adapted exposure is read back from the GPU, so it
++/// is a few frames old, usually one to three. Until
++/// the first readback arrives, and after a [`reset`](Self::reset) until the
++/// next one, the view renders with the camera's [`Exposure`].
++///
++/// Auto exposure never writes the camera's [`Exposure`]. It is the reference
++/// for [`correction_range`](Self::correction_range), and the exposure the view
++/// renders with when pre-exposure is off.
++///
++/// [`AutoExposureState`] holds the adapted exposure in the main world. In the
++/// render world, auto exposure writes the displayed exposure to the view's
++/// [`ViewExposureTexture`](bevy_core_pipeline::tonemapping::ViewExposureTexture).
++///
++/// [EV100]: https://en.wikipedia.org/wiki/Exposure_value
++/// [`Exposure`]: bevy_camera::Exposure
++///
+ /// # Usage Notes
+ ///
+ /// **Auto Exposure requires compute shaders and is not compatible with WebGL2.**
+ #[derive(Component, Clone, Reflect, ExtractComponent)]
+ #[reflect(Component, Default, Clone)]
+-#[require(Hdr)]
++#[require(Hdr, AutoExposureState)]
+ #[extract_app(RenderApp)]
+ pub struct AutoExposure {
+-    /// The range of exposure values for the histogram.
++    /// The range of scene luminance the histogram covers, in EV100.
++    ///
++    /// A luminance of `L` cd/m² is `log2(L) + 3` EV100. A mid-gray surface is about 15 EV100 in
++    /// direct sunlight, 8 in an office and -3 under a full moon.
+     ///
+-    /// Pixel values below this range will be ignored, and pixel values above this range will be
+-    /// clamped in the sense that they will count towards the highest bin in the histogram.
+-    /// The default value is `-8.0..=8.0`.
++    /// Pixel values below this range count towards the lowest bin and are metered at the minimum
++    /// luminance. Pixel values above this range count towards the highest bin and are metered at
++    /// the maximum luminance.
++    /// The default value is `-8.0..=20.0`.
+     pub range: RangeInclusive<f32>,
+ 
+     /// The portion of the histogram to consider when metering.
+@@ -42,10 +76,12 @@ pub struct AutoExposure {
+     /// so the default value is `0.10..=0.90`.
+     pub filter: RangeInclusive<f32>,
+ 
+-    /// The speed at which the exposure adapts from dark to bright scenes, in F-stops per second.
++    /// The speed at which the exposure adapts from dark to bright scenes, in F-stops per second
++    /// of real time.
+     pub speed_brighten: f32,
+ 
+-    /// The speed at which the exposure adapts from bright to dark scenes, in F-stops per second.
++    /// The speed at which the exposure adapts from bright to dark scenes, in F-stops per second
++    /// of real time.
+     pub speed_darken: f32,
+ 
+     /// The distance in F-stops from the target exposure from where to transition from animating
+@@ -86,21 +122,71 @@ pub struct AutoExposure {
+     pub metering_mask: Handle<Image>,
+ 
+     /// Exposure compensation curve to apply after metering.
++    /// A compensation of `0.0` exposes the metered average to 1.0 before color grading and
++    /// tonemapping; each stop of compensation doubles that.
+     /// The default value is a flat line at 0.0.
+     /// For more information, see [`AutoExposureCompensationCurve`].
+     pub compensation_curve: Handle<AutoExposureCompensationCurve>,
++
++    /// The minimum and maximum exposure adjustments that auto exposure can apply relative to the
++    /// camera's [`Exposure`](bevy_camera::Exposure), in stops.
++    ///
++    /// A correction of `1.0` brightens the image by one stop, and `-1.0` darkens it by one stop.
++    /// This limits the automatic correction independently of the luminance [`range`](Self::range)
++    /// used for the histogram. Setting this to `0.0..=0.0` displays the camera's exposure.
++    ///
++    /// The applied correction, including compensation from
++    /// [`compensation_curve`](Self::compensation_curve), always stays within this range, and the
++    /// adapted exposure is clamped to it around the camera's exposure. The correction is applied
++    /// in addition to the color grading settings.
++    ///
++    /// Neither limit can be NaN or infinite, and the minimum must not be greater than the maximum.
++    /// Invalid ranges are ignored with a one-time warning.
++    ///
++    /// The default value is `f32::MIN..=f32::MAX`, which does not limit the correction.
++    pub correction_range: RangeInclusive<f32>,
++
++    /// Whether the view renders with the adapted exposure instead of the camera's
++    /// [`Exposure`](bevy_camera::Exposure). See [pre-exposure](Self#pre-exposure).
++    ///
++    /// Turn this off when the app sets the camera's exposure itself to keep the main texture in
++    /// range.
++    ///
++    /// The default value is `true`.
++    pub pre_exposure: bool,
++
++    /// Set to true to jump the adapted exposure to the metered target this frame instead of
++    /// adapting toward it, such as at a camera cut.
++    ///
++    /// It is set back to false when the camera is extracted.
++    pub reset: bool,
++}
++
++/// The adapted exposure of a camera with [`AutoExposure`], read back from the GPU.
++///
++/// Auto exposure writes this; changes made to it are overwritten. The value is a few frames old,
++/// usually one to three, and holds its last value while the camera is inactive.
++#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Reflect)]
++#[reflect(Component, Default, Clone, Debug, PartialEq)]
++pub struct AutoExposureState {
++    /// The adapted exposure, in EV100: the exposure the image is displayed with. `None` until a
++    /// readback arrives, and again from a [`reset`](AutoExposure::reset) until the next one.
++    pub ev100: Option<f32>,
+ }
+ 
+ impl Default for AutoExposure {
+     fn default() -> Self {
+         Self {
+-            range: -8.0..=8.0,
++            range: -8.0..=20.0,
+             filter: 0.10..=0.90,
+             speed_brighten: 3.0,
+             speed_darken: 1.0,
+             exponential_transition_distance: 1.5,
+             metering_mask: default(),
+             compensation_curve: default(),
++            correction_range: f32::MIN..=f32::MAX,
++            pre_exposure: true,
++            reset: false,
+         }
+     }
+ }
+diff --git a/crates/bevy_render/src/view.wesl b/crates/bevy_render/src/view.wesl
+index d6f3edc..fa6c4e6 100644
+--- a/crates/bevy_render/src/view.wesl
++++ b/crates/bevy_render/src/view.wesl
+@@ -105,6 +105,26 @@ struct View {
+     lod_fixed_distance: f32,
+ };
+ 
++// superfargoth patch (bevyengine/bevy#26211)
++/// The largest exposed value shaders write to a view's HDR main texture.
++///
++/// One stop under the largest finite `Rgba16Float` value (65504), leaving headroom for light that
++/// later passes add on top. Light many stops brighter than the view's exposure reaches it.
++// superfargoth patch (own: HDR ceiling one stop higher): upstream's 16384 is under our low sun's
++// disk (~22 700 at 1 deg elevation with `SunDiskLook`'s 2 deg disk, ~15 900 with the game's 2.5),
++// so it would dim the disk and its bloom at sunset without any auto exposure.
++const HDR_CEILING: f32 = 32768.0;
++
++/// Scales `color` down so that no channel exceeds [`HDR_CEILING`], keeping its hue for bloom.
++///
++/// Infinite channels count as the largest finite value; the result for NaN channels is
++/// implementation-defined.
++fn apply_hdr_ceiling(color: vec3<f32>) -> vec3<f32> {
++    let finite = min(color, vec3(3.40282347e+38));
++    let peak = max(finite.r, max(finite.g, finite.b));
++    return select(finite, finite * (HDR_CEILING / peak), peak > HDR_CEILING);
++}
++
+ // -----------------
+ // TO WORLD --------
+ // -----------------
+diff --git a/crates/bevy_solari/src/pathtracer/pathtracer.wesl b/crates/bevy_solari/src/pathtracer/pathtracer.wesl
+index c41d6ef..846402e 100644
+--- a/crates/bevy_solari/src/pathtracer/pathtracer.wesl
++++ b/crates/bevy_solari/src/pathtracer/pathtracer.wesl
+@@ -1,6 +1,6 @@
+ import bevy_core_pipeline::tonemapping::tonemapping_luminance as luminance;
+ import bevy_pbr::render::utils::{rand_f, rand_vec2f};
+-import bevy_render::view::View;
++import bevy_render::view::{View, apply_hdr_ceiling};
+ import package::scene::brdf::{evaluate_brdf, evaluate_and_sample_brdf, brdf_pdf, F_AB};
+ import package::scene::sampling::{sample_random_light, random_emissive_light_pdf, power_heuristic, sample_environment_map_light};
+ import package::scene::bindings::{trace_ray, resolve_ray_hit_full, RAY_T_MIN, RAY_T_MAX, MIRROR_ROUGHNESS_THRESHOLD};
+@@ -90,11 +90,10 @@ fn pathtrace(@builtin(global_invocation_id) global_id: vec3<u32>) {
+         }
+     }
+ 
+-    // Camera exposure
+-    radiance *= view.exposure;
+-
+-    // Accumulation over time via running average
++    // superfargoth patch (bevyengine/bevy#26211): the history no longer stores exposed values.
++    // Accumulation over time via running average, in absolute radiance so it doesn't depend on
++    // the exposure of earlier frames
+     let new_color = mix(old_color.rgb, radiance, 1.0 / (old_color.a + 1.0));
+     textureStore(accumulation_texture, global_id.xy, vec4(new_color, old_color.a + 1.0));
+-    textureStore(view_output, global_id.xy, vec4(new_color, 1.0));
++    textureStore(view_output, global_id.xy, vec4(apply_hdr_ceiling(new_color * view.exposure), 1.0));
+ }
+diff --git a/crates/bevy_solari/src/realtime/no_restir.wesl b/crates/bevy_solari/src/realtime/no_restir.wesl
+index f15fcd0..0fc9617 100644
+--- a/crates/bevy_solari/src/realtime/no_restir.wesl
++++ b/crates/bevy_solari/src/realtime/no_restir.wesl
+@@ -1,3 +1,4 @@
++import bevy_render::view::apply_hdr_ceiling; // superfargoth patch (bevyengine/bevy#26211)
+ import package::realtime::gbuffer_utils::gpixel_resolve;
+ import package::realtime::initial_path::generate_initial_path;
+ import package::realtime::bindings::{constants, depth_buffer, gbuffer, view, view_output};
+@@ -23,8 +24,9 @@ fn initial_and_shade(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(gl
+     var pixel_color = path.radiance;
+     pixel_color += surface.material.emissive;
+     pixel_color *= view.exposure;
+-    textureStore(view_output, global_id.xy, vec4(pixel_color, 1.0));
++    // superfargoth patch (bevyengine/bevy#26211): HDR ceiling.
++    textureStore(view_output, global_id.xy, vec4(apply_hdr_ceiling(pixel_color), 1.0));
+ 
+     @if(VISUALIZE_WORLD_CACHE)
+-    textureStore(view_output, global_id.xy, vec4(query_world_cache(surface.world_position, surface.world_normal, view.world_position, RAY_T_MAX, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure, 1.0));
++    textureStore(view_output, global_id.xy, vec4(apply_hdr_ceiling(query_world_cache(surface.world_position, surface.world_normal, view.world_position, RAY_T_MAX, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure), 1.0));
+ }
+diff --git a/crates/bevy_solari/src/realtime/restir.wesl b/crates/bevy_solari/src/realtime/restir.wesl
+index 8211b29..7db2dfb 100644
+--- a/crates/bevy_solari/src/realtime/restir.wesl
++++ b/crates/bevy_solari/src/realtime/restir.wesl
+@@ -3,6 +3,7 @@
+ import bevy_core_pipeline::tonemapping::tonemapping_luminance as luminance;
+ import bevy_pbr::render::utils::{rand_f, rand_u, sample_disk};
+ import bevy_render::utils::octahedral_decode;
++import bevy_render::view::apply_hdr_ceiling; // superfargoth patch (bevyengine/bevy#26211)
+ import package::scene::brdf::{brdf_pdf, evaluate_brdf, F_AB};
+ import package::realtime::gbuffer_utils::{gpixel_resolve, permute_pixel, pixel_dissimilar};
+ import package::realtime::initial_path::{generate_initial_path, InitialSamplingResult};
+@@ -30,7 +31,8 @@ fn initial_and_temporal(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin
+     let surface = gpixel_resolve(textureLoad(gbuffer, global_id.xy, 0), depth, global_id.xy, view.main_pass_viewport.zw, view.world_from_clip);
+ 
+     let initial = generate_initial_path(surface.world_position, surface.world_normal, surface.material, workgroup_id.xy, global_id.xy, &rng);
+-    textureStore(view_output, global_id.xy, vec4(initial.radiance, 0.0));
++    // superfargoth patch (bevyengine/bevy#26211): pre-exposed like the rest of the output; `spatial_and_shade` adds it.
++    textureStore(view_output, global_id.xy, vec4(apply_hdr_ceiling(initial.radiance * view.exposure), 0.0));
+ 
+     let temporal = load_temporal_reservoir(global_id.xy, depth, surface.world_position, surface.world_normal);
+     let previous_camera_homogeneous = previous_view.world_from_clip * (previous_view.clip_from_view * vec4(0.0, 0.0, 0.0, 1.0));
+@@ -64,12 +66,13 @@ fn spatial_and_shade(@builtin(global_invocation_id) global_id: vec3<u32>) {
+ 
+     var pixel_color = merge_result.selected_sample_brdf_radiance * merge_result.merged_reservoir.unbiased_contribution_weight;
+     pixel_color += surface.material.emissive;
+-    pixel_color += textureLoad(view_output, global_id.xy).rgb;
++    // superfargoth patch (bevyengine/bevy#26211): `view_output` holds the initial radiance already exposed.
+     pixel_color *= view.exposure;
+-    textureStore(view_output, global_id.xy, vec4(pixel_color, 1.0));
++    pixel_color += textureLoad(view_output, global_id.xy).rgb;
++    textureStore(view_output, global_id.xy, vec4(apply_hdr_ceiling(pixel_color), 1.0));
+ 
+     @if(VISUALIZE_WORLD_CACHE)
+-    textureStore(view_output, global_id.xy, vec4(query_world_cache(surface.world_position, surface.world_normal, view.world_position, RAY_T_MAX, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure, 1.0));
++    textureStore(view_output, global_id.xy, vec4(apply_hdr_ceiling(query_world_cache(surface.world_position, surface.world_normal, view.world_position, RAY_T_MAX, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure), 1.0));
+ }
+ 
+ fn load_temporal_reservoir(pixel_id: vec2<u32>, depth: f32, world_position: vec3<f32>, world_normal: vec3<f32>) -> NeighborInfo {

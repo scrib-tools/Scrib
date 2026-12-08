@@ -81,6 +81,24 @@ pub fn accumulate(history: f32, current: f32, weight: f32) -> f32 {
     history + (current - history) * weight
 }
 
+/// The exposure a temporal history was stored at. The cloud, froxel fog and water shaft histories
+/// keep light already multiplied by the view's exposure (absolute sunlit cloud radiance would overflow
+/// `Rgba16Float`), so when the exposure adapts, last frame's values are rescaled to this frame's
+/// before they are clipped and blended (`Clouds::history_exposure`, `Froxels::history_exposure`,
+/// `Shafts::misc.z`); without it every exposure change would show as a lag.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StoredExposure(Option<f32>);
+
+impl StoredExposure {
+    /// Records that this frame stores its history at `exposure`; returns the factor for the light
+    /// read back from the last one (exposure now / exposure when stored). 1 without a previous frame,
+    /// or if either exposure is unusable.
+    #[must_use]
+    pub fn step(&mut self, exposure: f32) -> f32 {
+        self.0.replace(exposure).map(|stored| exposure / stored).filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0)
+    }
+}
+
 /// The checkerboard sub-pixel a block traces on `frame` (`cloud_common.wesl` `sub_pixel`):
 /// (0,0), (1,1), (1,0), (0,1), one of the block's 2x2 half-resolution texels per frame.
 #[must_use]
@@ -292,5 +310,34 @@ mod tests {
         assert!((CloudTemporal::ACCUMULATE.residual_noise() - (0.06f32 / 1.94).sqrt()).abs() < 1e-6);
         assert_eq!(accumulate(1.0, 3.0, 0.25), 1.5);
         assert_eq!(accumulate(1.0, 3.0, 1.0), 3.0);
+    }
+
+    /// The stored light is exposed, so it is rescaled by (exposure now / exposure when stored): a still
+    /// scene whose exposure steps by whole stops reads the same absolute light every frame, with no lag.
+    #[test]
+    fn exposed_history_follows_the_exposure_exactly() {
+        let mut stored = StoredExposure::default();
+        assert_eq!(stored.step(0.25), 1.0, "nothing stored yet");
+        assert_eq!(stored.step(0.5), 2.0);
+        assert_eq!(stored.step(0.5), 1.0, "a steady exposure leaves the history as it was");
+        assert_eq!(stored.step(0.0625), 0.125);
+
+        let (radiance, weight) = (3.0, 0.06);
+        let mut stored = StoredExposure::default();
+        let mut history = radiance * 0.25;
+        let _ = stored.step(0.25);
+        for exposure in [0.25, 0.5, 4.0, 0.125, 0.125, 1.0] {
+            history = accumulate(history * stored.step(exposure), radiance * exposure, weight);
+            assert_eq!(history, radiance * exposure);
+        }
+    }
+
+    /// An unusable exposure never reaches the history as a factor.
+    #[test]
+    fn unusable_exposures_leave_the_history_as_it_is() {
+        let mut stored = StoredExposure::default();
+        for exposure in [1.0, 0.0, 1.0, f32::NAN, 1.0, f32::INFINITY, 1.0] {
+            assert_eq!(stored.step(exposure), 1.0, "{exposure}");
+        }
     }
 }

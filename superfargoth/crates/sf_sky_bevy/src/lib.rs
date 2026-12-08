@@ -63,6 +63,9 @@ mod sun_gate_tests;
 mod quality_tests;
 #[cfg(test)]
 mod moon_scatter_tests;
+// Pre-exposure (vendored bevy_post_process and bevy_anti_alias, exposure-tonemap.md slice 1).
+#[cfg(test)]
+mod auto_exposure_tests;
 // BG-230: Solari's lighting pipelines wait for a ray-traced view (vendored bevy_solari patch).
 #[cfg(all(test, feature = "solari"))]
 mod solari_lazy_tests;

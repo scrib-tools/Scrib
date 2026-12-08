@@ -221,6 +221,8 @@ pub(crate) struct CloudUniform {
     sun_scale: f32,
     march_steps: u32,
     light_lod: u32,
+    /// This frame's exposure over the one the colour history was stored at (`StoredExposure`).
+    history_exposure: f32,
 }
 
 /// GPU layout of `Fog` in `fog.wesl` (weather.md "Fog", F2).
@@ -330,6 +332,9 @@ pub(crate) struct FroxelUniform {
     far_vis: Vec4,
     /// Where the far shadow fades to lit (fraction of the map's half extent).
     far_fade: f32,
+    /// This frame's `exposure` over the one the history volume was stored at (`StoredExposure`). Fills
+    /// `far_fade`'s padding: the layout doesn't grow.
+    history_exposure: f32,
     fog: FogUniform,
     lights: [FogLightGpu; sf_atmos::MAX_FOG_LIGHTS],
 }
@@ -651,6 +656,8 @@ struct History {
     /// Last frame's camera position and froxel grid (none: no froxel history).
     camera: Vec3,
     froxels: Option<[u32; 3]>,
+    /// The exposure last frame's histories (the cloud colour, the froxel light) were stored at.
+    exposure: sf_atmos::StoredExposure,
 }
 
 #[derive(Resource, Default)]
@@ -722,6 +729,8 @@ struct FroxelFrame {
     planet_center: Vec3,
     inner_radius: f32,
     frame: u32,
+    /// This frame's exposure over the one last frame's volume was stored at.
+    history_exposure: f32,
     /// The far shadow map's image is bound (not a stand-in).
     far_map: bool,
 }
@@ -778,6 +787,7 @@ fn froxel_uniform(frame: &CloudFrame, view: &ExtractedView, exposure: f32, setti
         // `sky.far_shadow.*` (shared with the aerial view LUT's height shadow).
         far_vis: frame.far_shape.froxel_vec(),
         far_fade: frame.far_shape.fade_start,
+        history_exposure: f.history_exposure,
         fog: FogUniform::new(frame.fog.as_ref(), &frame.fog_offsets, frame.fog_ambient, FOG_STEPS, frame.fog_bank_edges),
         lights,
     }
@@ -914,11 +924,13 @@ fn prepare_views(
             jitter.jitter_projection(&mut clip_from_view, full.as_vec2());
         }
         let clip_from_world = clip_from_view * view.world_from_view.to_matrix().inverse();
-        let h = history.0.entry(entity).or_insert(History { prev_clip_from_world: clip_from_world, origin: frame.origin, frame: 0, size: UVec2::ZERO, camera: Vec3::ZERO, froxels: None });
+        let h = history.0.entry(entity).or_insert(History { prev_clip_from_world: clip_from_world, origin: frame.origin, frame: 0, size: UVec2::ZERO, camera: Vec3::ZERO, froxels: None, exposure: sf_atmos::StoredExposure::default() });
         let valid = h.size == half && h.frame > 0;
         #[allow(clippy::cast_possible_truncation)]
         let origin_shift = (frame.origin - h.origin).as_vec3();
         let frame_index = h.frame;
+        // `camera.exposure` is final here (`AutoExposure` overwrites it in `RenderSystems::CreateViews`).
+        let history_exposure = h.exposure.step(camera.exposure);
         let prev = (h.prev_clip_from_world, h.camera, h.froxels);
         let planet_center = atmosphere.world_to_atmosphere.inverse().transform_point3(Vec3::ZERO);
         let shadow = frame.shadow;
@@ -1045,6 +1057,7 @@ fn prepare_views(
             sun_scale: look2.sun_scale,
             march_steps: look2.march_steps.max(1),
             light_lod: u32::from(look2.light_lod),
+            history_exposure,
         };
         h.prev_clip_from_world = clip_from_world;
         h.origin = frame.origin;
@@ -1117,6 +1130,7 @@ fn prepare_views(
             planet_center,
             inner_radius: atmosphere.inner_radius,
             frame: frame_index,
+            history_exposure,
             far_map: frame.far_map.as_ref().is_some_and(|(image, _)| images.get(image).is_some()),
         });
         h.froxels = settings.map(|f| f.size);

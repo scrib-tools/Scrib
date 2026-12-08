@@ -105,6 +105,26 @@ struct View {
     lod_fixed_distance: f32,
 };
 
+// superfargoth patch (bevyengine/bevy#26211)
+/// The largest exposed value shaders write to a view's HDR main texture.
+///
+/// One stop under the largest finite `Rgba16Float` value (65504), leaving headroom for light that
+/// later passes add on top. Light many stops brighter than the view's exposure reaches it.
+// superfargoth patch (own: HDR ceiling one stop higher): upstream's 16384 is under our low sun's
+// disk (~22 700 at 1 deg elevation with `SunDiskLook`'s 2 deg disk, ~15 900 with the game's 2.5),
+// so it would dim the disk and its bloom at sunset without any auto exposure.
+const HDR_CEILING: f32 = 32768.0;
+
+/// Scales `color` down so that no channel exceeds [`HDR_CEILING`], keeping its hue for bloom.
+///
+/// Infinite channels count as the largest finite value; the result for NaN channels is
+/// implementation-defined.
+fn apply_hdr_ceiling(color: vec3<f32>) -> vec3<f32> {
+    let finite = min(color, vec3(3.40282347e+38));
+    let peak = max(finite.r, max(finite.g, finite.b));
+    return select(finite, finite * (HDR_CEILING / peak), peak > HDR_CEILING);
+}
+
 // -----------------
 // TO WORLD --------
 // -----------------

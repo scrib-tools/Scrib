@@ -217,7 +217,8 @@ fn inject(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id)
             let puv = clip.xy / clip.w * vec2(0.5, -0.5) + 0.5;
             let pd = length(pp - shafts.prev_camera);
             if all(puv >= vec2(0.0)) && all(puv <= vec2(1.0)) && pd < shafts.far {
-                var prev = textureSampleLevel(history, linear_sampler, vec3(puv, slice_coord(pd)), 0.0);
+                // Its light rescaled from last frame's exposure to this one's.
+                var prev = textureSampleLevel(history, linear_sampler, vec3(puv, slice_coord(pd)), 0.0) * vec4(vec3(shafts.misc.z), 1.0);
                 if (shafts.flags & FLAG_CLAMP) != 0u {
                     var lo = value;
                     var hi = value;

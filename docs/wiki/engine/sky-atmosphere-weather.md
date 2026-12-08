@@ -104,6 +104,11 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   (`mw_exterior_bevy/src/shelter_casters.rs`) are out. Read a capture back as numbers with console `surface probe` (dev tools page).
 - **Exposure and night.** Exposure range floor EV100 3.5 and the night ambient floor come from the game
   (`bevyrrowind/crates/mw_assets/src/lights.rs:93`); see [lights](lights.md).
+- **Pre-exposure (built, unused).** With Bevy's `AutoExposure` (+ `AutoExposurePlugin`, not added by the game yet) the view renders
+  at the adapted exposure: the vendored `bevy_post_process` overwrites `ExtractedCamera::exposure` in `RenderSystems::CreateViews`.
+  Read the exposure in the render world after that set, or `view.exposure` in a shader; never the main world's `Exposure`. A
+  temporal history that stores exposed light multiplies what it reads by `sf_atmos::StoredExposure::step` (clouds, froxels and
+  water shafts do). Details: `superfargoth/vendor/README.md` "Pre-exposure".
 
 ## Bevy features used
 

@@ -57,19 +57,21 @@ fn history_invalid_after_an_above_frame() {
     let grid = [160, 90, 48];
     let (a, b) = (Mat4::from_scale(Vec3::splat(2.0)), Mat4::from_scale(Vec3::splat(3.0)));
     let mut h = ShaftsHistory::default();
-    let s1 = h.step(10, grid, a, Vec3::X, IVec3::ZERO);
+    let s1 = h.step(10, grid, a, Vec3::X, IVec3::ZERO, 0.5);
     assert!(!s1.valid && s1.write_a);
     assert_eq!((s1.prev_clip_from_world, s1.origin_shift), (a, Vec3::ZERO), "a fresh run reprojects onto itself");
-    let s2 = h.step(11, grid, b, Vec3::Y, IVec3::new(1, 0, 0));
+    let s2 = h.step(11, grid, b, Vec3::Y, IVec3::new(1, 0, 0), 0.125);
     assert!(s2.valid && !s2.write_a);
     assert_eq!((s2.prev_clip_from_world, s2.prev_camera), (a, Vec3::X));
     assert_eq!(s2.origin_shift, Vec3::new(sf_coords::GRID_CELL, 0.0, 0.0));
+    assert_eq!((s1.history_exposure, s2.history_exposure), (1.0, 0.25), "exposure now / exposure when stored");
     // Frame 12 is above the water: nothing runs, so frame 13's history is two frames old.
-    let s3 = h.step(13, grid, a, Vec3::Z, IVec3::new(1, 0, 0));
+    let s3 = h.step(13, grid, a, Vec3::Z, IVec3::new(1, 0, 0), 0.5);
     assert!(!s3.valid, "a history from before an Above frame");
-    let s4 = h.step(14, [160, 90, 64], a, Vec3::Z, IVec3::new(1, 0, 0));
+    assert_eq!(s3.history_exposure, 1.0);
+    let s4 = h.step(14, [160, 90, 64], a, Vec3::Z, IVec3::new(1, 0, 0), 0.5);
     assert!(!s4.valid, "a new grid");
-    assert!(h.step(15, [160, 90, 64], a, Vec3::Z, IVec3::new(1, 0, 0)).valid);
+    assert!(h.step(15, [160, 90, 64], a, Vec3::Z, IVec3::new(1, 0, 0), 0.5).valid);
     assert_eq!(h.runs, 5);
 }
 
@@ -89,7 +91,8 @@ fn uniform_follows_the_view_medium_and_body() {
     };
     let body = UnderwaterCaustics::new(CausticsBody { caustics: 0.5, level: -1.5, swell: 0.7, chop: 2.0 }, None);
     let mut h = ShaftsHistory::default();
-    let step = h.step(3, frame.froxels.size, Mat4::IDENTITY, Vec3::ZERO, IVec3::ZERO);
+    let _ = h.step(2, frame.froxels.size, Mat4::IDENTITY, Vec3::ZERO, IVec3::ZERO, 0.125);
+    let step = h.step(3, frame.froxels.size, Mat4::IDENTITY, Vec3::ZERO, IVec3::ZERO, 0.25);
     let world_from_view = Mat4::from_translation(Vec3::new(1.0, -4.0, 2.0));
     let clip_from_view = Mat4::from_diagonal(Vec4::new(1.0, 1.8, 0.5, 1.0));
     let u = ShaftsUniform::new(&frame, &step, (world_from_view, clip_from_view, 0.25), &under, &body, 0.6);
@@ -97,11 +100,11 @@ fn uniform_follows_the_view_medium_and_body() {
     assert_eq!(u.world_from_clip, world_from_view * clip_from_view.inverse());
     assert_eq!((u.camera, u.forward, u.exposure), (Vec3::new(1.0, -4.0, 2.0), Vec3::NEG_Z, 0.25));
     assert_eq!((u.near, u.far, u.size), (settings.core.near_m, settings.core.far_m, Vec3::new(160.0, 90.0, 48.0)));
-    assert_eq!((u.history, u.history_valid, u.flags), (settings.history, 0, 3));
+    assert_eq!((u.history, u.history_valid, u.flags), (settings.history, 1, 3));
     assert_eq!((u.sigma_t, u.sigma_s, u.kd), (optics.extinction(), optics.scattering, optics.extinction() * 1.2));
     assert_eq!((u.level, u.band, u.iterations), (-1.5, 0.6, 3));
     assert_eq!(u.caustics_k, settings.core.strength * 0.5 * 2.0, "strength × the body's caustics × its chop, no s_dir");
-    assert_eq!((u.cookie, u.misc.x), (0, 0.7));
+    assert_eq!((u.cookie, u.misc.x, u.misc.z), (0, 0.7, 2.0));
     assert!((u.misc.y - 2.0 / (clip_from_view.y_axis.y * 90.0)).abs() < 1e-7, "one froxel's width per metre");
     assert_eq!((u.e_key, u.t0, u.to_light), (frame.e_key, frame.t0, frame.to_light));
     assert_eq!(u.g, 0.6, "U6c: the camera body's phase_g (the post's params.z)");

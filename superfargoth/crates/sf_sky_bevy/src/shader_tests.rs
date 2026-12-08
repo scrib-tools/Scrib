@@ -30,6 +30,7 @@ const SORTED_FRAGMENT_MAX_COUNT = 8;
 const SCREEN_SPACE_SPECULAR_TRANSMISSION_BLUR_TAPS = 8;
 const TONEMAPPING_LUT_TEXTURE_BINDING_INDEX = 20;
 const TONEMAPPING_LUT_SAMPLER_BINDING_INDEX = 21;
+const WORLD_CACHE_SIZE = 1048576;
 ";
 
 fn vendor(package: &str) -> PathBuf {
@@ -53,7 +54,7 @@ impl wesl::Resolver for Files {
         // This crate's own shaders (embedded assets at run time).
         let mut file = if package == "sf_sky_bevy" {
             PathBuf::from(CRATE).join("src/shaders")
-        } else if matches!(package, "bevy_pbr" | "bevy_render" | "bevy_core_pipeline") {
+        } else if matches!(package, "bevy_pbr" | "bevy_render" | "bevy_core_pipeline" | "bevy_anti_alias" | "bevy_post_process" | "bevy_solari") {
             vendor(package)
         } else {
             return Err(missing("unknown package"));
@@ -100,6 +101,51 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
         .validate(&parsed)
         .map_err(|e| format!("{module} {defs:?}: validate: {}", e.emit_to_string(&wgsl)))?;
     Ok(wgsl)
+}
+
+/// The shaders of the vendored pre-exposure patch (bevyengine/bevy#26210 + #26211, exposure-tonemap.md
+/// slice 1) link and validate: the meter, TAA's rescaled history, and every pass that applies the HDR
+/// ceiling (the lit and sky shaders have their own tests below).
+#[test]
+fn pre_exposure_shaders_compile() {
+    let jobs: [(&str, &[&str], &str); 10] = [
+        ("bevy_post_process::auto_exposure::auto_exposure", &[], "exposure_texture"),
+        ("bevy_anti_alias::taa::taa", &["TONEMAP"], "uniforms.history_exposure_correction"),
+        ("bevy_anti_alias::taa::taa", &["TONEMAP", "RESET"], "fn taa"),
+        ("bevy_core_pipeline::skybox::skybox", &[], "HDR_CEILING"),
+        ("bevy_pbr::ssr", &["DEPTH_PREPASS", "DEFERRED_PREPASS", "SCREEN_SPACE_REFLECTIONS", "USE_DEPTH_SAMPLERS", "ENVIRONMENT_MAP"], "HDR_CEILING"),
+        ("bevy_pbr::volumetric_fog::volumetric_fog", &[], "HDR_CEILING"),
+        ("bevy_solari::pathtracer::pathtracer", &[], "HDR_CEILING"),
+        ("bevy_solari::realtime::no_restir", &[], "HDR_CEILING"),
+        ("bevy_solari::realtime::restir", &["RESTIR"], "HDR_CEILING"),
+        ("bevy_solari::realtime::restir", &["RESTIR", "VISUALIZE_WORLD_CACHE"], "HDR_CEILING"),
+    ];
+    let failures: Vec<String> = jobs
+        .iter()
+        .filter_map(|(module, defs, reads)| match compile(module, defs) {
+            Ok(wgsl) if !wgsl.contains(reads) => Some(format!("{module} {defs:?}: no {reads}")),
+            Ok(_) => None,
+            Err(e) => Some(e),
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// `taa.wesl` `scale_tonemapped` (CPU twin): TAA keeps its history tonemapped (`c / (max3 + 1)`), and
+/// rescaling it must equal tonemapping the rescaled linear colour.
+#[test]
+fn taa_rescales_its_tonemapped_history_by_the_exposure_ratio() {
+    let max3 = |c: [f32; 3]| c[0].max(c[1]).max(c[2]);
+    let tonemap = |c: [f32; 3]| c.map(|v| v / (max3(c) + 1.0));
+    let scale_tonemapped = |c: [f32; 3], s: f32| c.map(|v| v * s / (1.0 + (s - 1.0) * max3(c).clamp(0.0, 1.0)));
+    for c in [[0.0, 0.0, 0.0], [0.02, 0.3, 0.1], [4.0, 1.0, 0.5], [900.0, 700.0, 10.0]] {
+        for s in [0.125, 0.97, 1.0, 1.03, 8.0] {
+            let (got, want) = (scale_tonemapped(tonemap(c), s), tonemap(c.map(|v| v * s)));
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() <= 1e-3 * w.abs(), "{c:?} x {s}: {got:?} vs {want:?}");
+            }
+        }
+    }
 }
 
 const BASE: &[&str] = &["VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_TANGENTS", "VERTEX_OUTPUT_INSTANCE_INDEX"];

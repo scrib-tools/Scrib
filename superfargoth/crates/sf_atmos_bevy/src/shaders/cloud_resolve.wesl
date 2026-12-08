@@ -228,7 +228,9 @@ fn resolve(in: FullscreenVertexOutput) -> ResolveOutput {
 
     var out: ResolveOutput;
     if valid {
-        var history = to_clip_space(history_sum / history_w);
+        // The history's light is exposed as of last frame: rescaled to this frame's exposure before
+        // the clip (alpha is the transmittance, no light).
+        var history = to_clip_space(history_sum / history_w * vec4(vec3(clouds.history_exposure), 1.0));
         var history_bank = history_bank_sum / history_w;
         if clouds.clip_gamma > 0.0 {
             history = clip_toward_center(history, lo, hi);
