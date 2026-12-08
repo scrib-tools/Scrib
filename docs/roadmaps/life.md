@@ -91,9 +91,9 @@ Each row: mechanism in the framework, a made-up-name test for every new word of 
 | Row | What | Agent |
 |---|---|---|
 | LF-1 | **Done 2026-12-08 (ab87e318, 470e6121; `sf_interaction/src/life/`, `sf_rpg::rules::Condition`; a base is a `clip_family` with `base`, a move a `use` with new optional fields, no new record kind).** Activity model 2 in the core: base + riders (`Wanted` / `Report`), goal, weighted moves, prop state, own props, criteria as the condition language. Old records migrated. (was L2, ACT2b) | engineer |
-| LF-2 | **In work (A e8e93ab0, B d20f5214, C1 fae5db2a, C2a f9c737ae, settle of a base 5c497321 done; left: a base with no loop, a standing base, own props drawn and stowed, host facts).** The walker host on that contract: sitting, lying, leaning, standing at a counter are **base** records (no family names in Rust); hand uses are riders; stand-ins (rule 7). (ACT3 follow-up, ACT5) | engineer |
-| LF-3 | The chain closed: schedule occasion kind and `Do`; place records with offers; `can_perform` and the offer table; the wanted list (rule 8). `level-village`. (was L3) | engineer |
-| LF-4 | Breadth as data, against stand-ins: about 40 activities and their moves across the families of section 1, schedules by class, place offers for the Morrowind towns. | builder |
+| LF-2 | **Stopped 2026-12-09 (A e8e93ab0, B d20f5214, C1 fae5db2a, C2a f9c737ae, settle of a base 5c497321, standing base dd500de5, clipless base a04fbdea done; left: own props drawn and stowed, host facts, moving bases).** The walker host on that contract: sitting, lying, leaning, standing at a counter are **base** records (no family names in Rust); hand uses are riders; stand-ins (rule 7). (ACT3 follow-up, ACT5) | engineer |
+| LF-3 | **Built, `level-village` (01de2d96) awaits the owner's look; left: the wanted list.** The chain closed: schedule occasion kind and `Do`; place records with offers; `can_perform` and the offer table; the wanted list (rule 8). `level-village`. (was L3) | engineer |
+| LF-4 | **Parked (owner 2026-12-09: the towns lack the props the catalogue assumes; check the game data first).** Breadth as data, against stand-ins: about 40 activities and their moves across the families of section 1, schedules by class, place offers for the Morrowind towns. | builder |
 **Seen:** a village day on fast-forward: a dozen kinds of work, meals, an evening, beds. Balmora the same.
 
 ### Stage 2: one path for effects, special hosts become records
