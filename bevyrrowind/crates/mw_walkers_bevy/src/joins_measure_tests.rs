@@ -1,0 +1,260 @@
+//! BG-257, what steps where one animation joins the next: over this build's humanoid and clips, every inertialized switch of a
+//! scenario (a turn in place, the cup and chair round), and how the drawn joints move around it, at each stage of the pose:
+//! the clips alone, with the inertialization's offset, and drawn (with foot placement and the other ops). Positions are the
+//! world's, so the root's own step shows too. Prints only; skips without an install or the clip library.
+#![allow(clippy::cast_precision_loss)]
+
+use std::sync::Arc;
+
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use bevy_math::{Affine3A, Vec3};
+use mw_graphs::build::{LOCOMOTION, ik, params, slots};
+use sf_ai::{DirectiveKind, DirectiveSource};
+use sf_anim::{LocalPose, ModelPose, local_to_model};
+use sf_anim_bevy::{AnimAsset, Animator};
+use sf_anim_graph::MontageClip;
+use sf_controller_bevy::{ControllerSettings, LocomotionIntent, Mover};
+use sf_coords::{WorldPos, WorldTransform};
+use sf_physics_bevy::Physics;
+use sf_records::RecordId;
+
+use super::activity_tests::{NPC, ROUND, doing, push_from, results, tavern_with, until};
+use super::drive_tests::nav_ws;
+use super::held_real_tests::SKELETON;
+use super::lead_in_tests::chair_at;
+use super::turn_clips_real_tests::{Rig, turning_body};
+
+const DT: f32 = 1.0 / 60.0;
+/// Frames looked at before and after a switch.
+const BEFORE: usize = 12;
+const AFTER: usize = 36;
+/// An acceleration the ops add that counts as a step, m/s2 (5 cm/s more from one frame to the next is 3).
+const OP_STEP: f32 = 60.0;
+const STAGES: [&str; 3] = ["clips", "blended", "drawn"];
+const JOINTS: [&str; 10] = [
+    "Bip01 Pelvis",
+    "Bip01 Spine2",
+    "Bip01 Head",
+    "Bip01 L Hand",
+    "Bip01 R Hand",
+    "Bip01 L Forearm",
+    "Bip01 R Forearm",
+    "Bip01 L Calf",
+    "Bip01 L Foot",
+    "Bip01 R Foot",
+];
+
+const LEFT_KNEE: usize = 7;
+const LEFT_FOOT: usize = 8;
+
+struct Frame {
+    /// Per stage, per [`JOINTS`] entry: world position.
+    at: [Vec<Vec3>; 3],
+    /// Per stage, every joint's local pose.
+    local: [LocalPose; 3],
+    switched: Option<f32>,
+    plays: String,
+    /// What the ops were fed: hand and trunk IK weights, hand targets, foot locks let go.
+    ops: String,
+}
+
+#[derive(Default)]
+struct Trace(Vec<Frame>);
+
+/// What the graph plays: the whole body's montage, the upper body's, else the movement state.
+fn plays(a: &Animator) -> String {
+    let g = &a.asset.graph;
+    let montage = |slot: &str| match a.instance.montage_clip(g.slot(slot)?)? {
+        MontageClip::Bound(c) => Some(g.slot_clips.iter().find(|s| s.1 == *c).map_or_else(|| g.clips[usize::from(*c)].reference.clone(), |s| s.0.clone())),
+        MontageClip::Late(_) => Some("a late clip".to_owned()),
+    };
+    let node = g.node(LOCOMOTION).expect("the machine");
+    let state = || a.instance.current_state(node).map_or_else(String::new, |s| g.state_names(node)[s].to_owned());
+    montage(slots::FULL).or_else(|| montage(slots::UPPER).map(|m| format!("{m}+{}", state()))).unwrap_or_else(state)
+}
+
+impl Trace {
+    fn sample(&mut self, app: &App, walker: Entity) {
+        let m = app.world().get::<Mover>(walker).expect("a mover");
+        let a = app.world().get::<Animator>(m.animator.expect("drawn")).expect("an animator");
+        let Some((clips, blended)) = a.instance.stages() else { return };
+        let (frame, skeleton) = (m.drawn_frame(), &a.asset.skeleton);
+        let local = [clips, blended.clone(), a.output.pose.clone()];
+        let at = local.each_ref().map(|pose| {
+            let mut model = ModelPose::new(pose.len());
+            local_to_model(skeleton, pose, &mut model, &Affine3A::IDENTITY);
+            let world = |j: usize| WorldPos::ORIGIN.delta_f32(frame.to_world(model.translation(j) * m.body_scale));
+            JOINTS.iter().map(|n| world(skeleton.find(n).expect(n))).collect()
+        });
+        let g = &a.asset.graph;
+        let param = |n: &str| g.param(n).map_or(0.0, |p| a.instance.params.get(p)[0]);
+        let target = |n: &str| g.ik_target(n).and_then(|k| a.drive.ik_targets.get(k).copied().flatten()).map_or_else(|| "-".to_owned(), |t| format!("{:.2}", t.position));
+        let f = &a.output.feet;
+        let ops = format!(
+            "hands L {:.2} R {:.2}, trunk L {:.2} R {:.2}, targets L {} R {}, feet w {:.2} unplanted {} drift {:.2}",
+            param(params::HAND_IK_L),
+            param(params::HAND_IK_R),
+            param(params::HAND_BODY_L),
+            param(params::HAND_BODY_R),
+            target(ik::HAND_L),
+            target(ik::HAND_R),
+            f.weight_max,
+            f.unplanted,
+            f.drift_max
+        );
+        self.0.push(Frame { at, local, switched: a.instance.switched(), plays: plays(a), ops });
+    }
+
+    /// Speed of joint `j` over the frame that ends at `f`, m/s.
+    fn vel(&self, s: usize, j: usize, f: usize) -> Vec3 {
+        (self.0[f].at[s][j] - self.0[f - 1].at[s][j]) / DT
+    }
+
+    fn acc(&self, s: usize, j: usize, f: usize) -> f32 {
+        (self.vel(s, j, f + 1) - self.vel(s, j, f)).length() / DT
+    }
+
+    /// The largest over `range` of `of(joint, frame)`: (value, joint, frame).
+    fn top(range: std::ops::Range<usize>, of: impl Fn(usize, usize) -> f32) -> (f32, usize, usize) {
+        range.flat_map(|f| (0..JOINTS.len()).map(move |j| (j, f))).map(|(j, f)| (of(j, f), j, f)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0.0, 0, 0))
+    }
+
+    fn report(&self, what: &str) {
+        let n = self.0.len();
+        for f in (BEFORE + 2..n.saturating_sub(AFTER + 2)).filter(|f| self.0[*f].switched.is_some()) {
+            let dur = self.0[f].switched.expect("filtered");
+            // The pose the clips jump by: joints in the world, and each joint's own rotation.
+            let (gap, gj, _) = Self::top(f..f + 1, |j, f| self.0[f].at[0][j].distance(self.0[f - 1].at[1][j]));
+            let (a, b) = (&self.0[f - 1].local[1], &self.0[f].local[0]);
+            let turned = (0..a.len()).map(|j| a.get(j).rotation.angle_between(b.get(j).rotation)).fold(0.0f32, f32::max);
+            let next = (f + 1..f + AFTER).find(|g| self.0[*g].switched.is_some()).unwrap_or(f + AFTER);
+            println!("measurement: {what} {:6.2} s {} -> {} blend {dur:.2} s: clips {:.1} cm apart at {}, {:.0} deg", f as f32 * DT, self.0[f - 1].plays, self.0[f].plays, gap * 100.0, JOINTS[gj], turned.to_degrees());
+            for (s, stage) in STAGES.iter().enumerate() {
+                let (before, _, _) = Self::top(f - BEFORE..f, |j, f| self.vel(s, j, f).length());
+                let (peak, pj, pf) = Self::top(f..next, |j, f| self.vel(s, j, f).length());
+                let (calm, _, _) = Self::top(f - BEFORE..f - 1, |j, f| self.acc(s, j, f));
+                let (acc, aj, af) = Self::top(f - 1..next, |j, f| self.acc(s, j, f));
+                println!(
+                    "measurement:    {stage:8} speed {:4.0} -> {:4.0} cm/s ({} +{}), accel {calm:5.1} -> {acc:6.1} m/s2 ({} +{})",
+                    before * 100.0,
+                    peak * 100.0,
+                    JOINTS[pj],
+                    pf - f,
+                    JOINTS[aj],
+                    (af + 1).saturating_sub(f)
+                );
+            }
+        }
+    }
+
+    /// The frames a drawn joint jerks at and the blended pose does not: the ops' own steps.
+    fn op_steps(&self, what: &str) {
+        for f in 2..self.0.len().saturating_sub(1) {
+            let (acc, j, _) = Self::top(f..f + 1, |j, f| self.acc(2, j, f) - self.acc(1, j, f));
+            if acc > OP_STEP {
+                let moved = |s: usize| self.vel(s, j, f + 1).length() * DT * 100.0;
+                println!("measurement: {what} {:6.2} s {} {}: {:.1} cm this frame, {:.1} without the ops; {}", (f + 1) as f32 * DT, self.0[f + 1].plays, JOINTS[j], moved(2), moved(1), self.0[f + 1].ops);
+            }
+        }
+    }
+
+    /// Speed of each joint per frame around frame `f`, drawn and blended.
+    fn table(&self, f: usize, joints: &[usize]) {
+        for g in f - 6..(f + 30).min(self.0.len() - 1) {
+            let cell = |s: usize| joints.iter().map(|j| format!("{:5.1}", self.vel(s, *j, g).length() * 100.0)).collect::<Vec<_>>().join(" ");
+            #[allow(clippy::cast_possible_wrap)]
+            let at = g as isize - f as isize;
+            println!("measurement: {at:+3} blended {} | drawn {} {:.2}", cell(1), cell(2), self.0[g].at[2][LEFT_KNEE] - self.0[g].at[2][LEFT_FOOT]);
+        }
+    }
+}
+
+fn turn(asset: &Arc<AnimAsset>, deg: f32) -> Trace {
+    let mut r = Rig::new(asset, true);
+    r.intent(LocomotionIntent { desired_facing: Some(deg.to_radians()), ..LocomotionIntent::IDLE });
+    let mut t = Trace::default();
+    for _ in 0..260 {
+        r.app.update();
+        t.sample(&r.app, r.walker);
+    }
+    t
+}
+
+#[test]
+#[ignore = "measurement: BG-257 what steps where a turn in place joins the idle"]
+fn measure_turn_joins() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    for deg in [90.0f32, -90.0, 178.0, -178.0, 120.0] {
+        let t = turn(&asset, deg);
+        t.report(&format!("turn {deg:+}"));
+        if let Some(f) = (1..t.0.len()).rev().find(|f| t.0[*f].switched.is_some()).filter(|_| deg > 0.0 && deg < 100.0) {
+            println!("measurement: cm/s per frame: {JOINTS:?}");
+            t.table(f, &(0..JOINTS.len()).collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
+#[ignore = "measurement: BG-257 what steps at every join of the cup and chair round"]
+fn measure_round_joins() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    let (mut app, chair, npc, _) = tavern_with("", asset, Vec3::new(-0.5, 0.0, 1.5));
+    // The harness's chair is sunk to its middle: its back would be 0.42 m high.
+    let at = chair_at(&app, chair);
+    app.world_mut().resource_mut::<Physics>().world_mut(&nav_ws()).expect("the room").set_pose(chair, WorldTransform { pos: at.pos.offset(Vec3::Y * 0.5), ..at });
+    app.world_mut().resource_mut::<ControllerSettings>().params = crate::walkers::anim_params();
+    until(&mut app, 2, |_| false);
+    push_from(&mut app, NPC, DirectiveKind::Custom(RecordId::new(ROUND)), DirectiveSource::Schedule);
+    let (mut t, mut asks) = (Trace::default(), Vec::new());
+    until(&mut app, 120, |app| {
+        t.sample(app, npc);
+        if let Some(d) = doing(app, npc).filter(|d| asks.last().is_none_or(|(_, l)| l != d)) {
+            asks.push((t.0.len(), d));
+        }
+        !results(app).is_empty()
+    });
+    for _ in 0..60 {
+        app.update();
+        t.sample(&app, npc);
+    }
+    for (f, a) in asks {
+        println!("measurement: {:6.2} s asks {a}", f as f32 * DT);
+    }
+    t.report("round");
+    t.op_steps("round");
+    // `JOINS_AT=<s>`: the frames around that time.
+    if let Some(at) = std::env::var("JOINS_AT").ok().and_then(|v| v.parse::<f32>().ok()) {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        t.table((at / DT) as usize, &(0..JOINTS.len()).collect::<Vec<_>>());
+    }
+}
+
+/// How near the idle gets to each turn's end pose at any phase of its loop, against its first frame, where it is entered.
+#[test]
+#[ignore = "measurement: BG-257 what an entry phase nearest the turn's end would save"]
+fn measure_idle_entry() {
+    let Some(asset) = turning_body(SKELETON) else { return };
+    let g = &asset.graph;
+    let clip = |name: &str| g.clips.iter().position(|c| c.reference.contains(name)).map(|i| asset.clips[i].clone());
+    println!("measurement: {:?}", g.clips.iter().map(|c| &c.reference).filter(|r| r.contains("stand") || r.contains("turn")).collect::<Vec<_>>());
+    let model = |pose: &LocalPose| {
+        let mut m = ModelPose::new(pose.len());
+        local_to_model(&asset.skeleton, pose, &mut m, &Affine3A::IDENTITY);
+        JOINTS.map(|n| m.translation(asset.skeleton.find(n).expect(n)))
+    };
+    let Some(idle) = clip("stand-idle").or_else(|| clip("stand.idle")).or_else(|| clip("stand")) else { return };
+    let at = |t: f32| {
+        let mut p = LocalPose::rest(&asset.skeleton);
+        idle.sample(t, &mut p, None);
+        model(&p)
+    };
+    let gap = |a: &[Vec3; 10], b: &[Vec3; 10]| a.iter().zip(b).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max) * 100.0;
+    for deg in [90.0f32, -90.0, 178.0, -178.0] {
+        let t = turn(&asset, deg);
+        let Some(f) = (1..t.0.len()).rev().find(|f| t.0[*f].switched.is_some()) else { continue };
+        let end = model(&t.0[f - 1].local[1]);
+        let best = (0..100u8).map(|k| f32::from(k) * 0.01 * idle.duration).map(|s| (gap(&at(s), &end), s)).min_by(|a, b| a.0.total_cmp(&b.0)).expect("samples");
+        println!("measurement: turn {deg:+}: {:.1} cm from the idle's start, at best {:.1} cm at {:.2} of {:.2} s", gap(&at(0.0), &end), best.0, best.1, idle.duration);
+    }
+}

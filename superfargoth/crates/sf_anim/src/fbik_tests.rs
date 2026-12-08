@@ -199,6 +199,27 @@ fn reachable_goals_land_within_a_centimeter_and_no_goal_changes_nothing() {
     }
 }
 
+/// Standing legs are straighter than the comfortable reach: a goal that fades in starts at the animation (BG-257: the
+/// free hand stepped 9 cm the frame a reach began or ended).
+#[test]
+fn a_goal_fades_in_from_the_animation() {
+    let f = Fixture::new(biped());
+    let goal = f.pos("hand_l") + Vec3::new(-0.2, -0.1, 0.6);
+    let moved = |weight: f32| {
+        let mut effectors: Vec<Effector> = FEET
+            .iter()
+            .map(|n| Effector { joint: f.j(n), position: f.pos(n), rotation: Some(f.model.rotation(f.j(n))), weight: 1.0, pull: 0.0 })
+            .collect();
+        effectors.push(Effector { joint: f.j("hand_l"), position: goal, rotation: None, weight, pull: 1.0 });
+        let (mut local, mut model) = (f.local.clone(), f.model.clone());
+        f.body.solve(&f.s, &mut local, &mut model, &Affine3A::IDENTITY, &effectors, 10, &mut FullBodyScratch::default());
+        (0..f.s.len()).map(|j| model.translation(j).distance(f.model.translation(j))).fold(0.0f32, f32::max)
+    };
+    assert!(moved(1.0) > 0.1, "the goal moves the body");
+    // The fixture's legs are dead straight: the solver's 0.1 % short of full reach alone shows as 7 mm at the knee.
+    assert!(moved(0.001) < 0.01, "{} m at weight 0.001", moved(0.001));
+}
+
 #[test]
 fn unreachable_goals_clamp_without_flips_and_hold_limits() {
     let b = Fixture::new(biped());

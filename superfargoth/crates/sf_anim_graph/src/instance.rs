@@ -747,6 +747,21 @@ impl GraphInstance {
         self.handback = Some(duration);
     }
 
+    /// The blend time of the switch the last update made, seconds; `None`: it made none.
+    pub fn switched(&self) -> Option<f32> {
+        self.request
+    }
+
+    /// The last update's pose before the procedural ops, for measurements: as its clips have it, and with the running
+    /// inertialization's offset. `None` without a pose (LOD 3).
+    pub fn stages(&self) -> Option<(LocalPose, &LocalPose)> {
+        (self.history > 0).then(|| {
+            let mut clips = self.prev.clone();
+            self.inertial.remove(&mut clips);
+            (clips, &self.prev)
+        })
+    }
+
     /// Whether an inertialization blend is running.
     pub fn inertializing(&self) -> bool {
         self.inertial.is_active()
@@ -849,6 +864,11 @@ impl GraphInstance {
         if usize::from(slot.0) < self.slots.len() {
             self.end_slot(b.graph, b.clips, usize::from(slot.0), blend_out);
         }
+    }
+
+    /// What `slot` plays; `None`: nothing.
+    pub fn montage_clip(&self, slot: SlotId) -> Option<&MontageClip> {
+        self.slots.get(usize::from(slot.0))?.playing.as_ref().map(|m| &m.req.clip)
     }
 
     /// What plays in a slot.

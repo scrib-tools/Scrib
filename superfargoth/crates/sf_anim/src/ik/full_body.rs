@@ -164,7 +164,10 @@ pub struct FullBodySettings {
     /// XPBD compliance of the root's anchor to its animated position.
     pub root_compliance: f32,
     /// Comfortable reach of a limb as a fraction of its full reach: past it
-    /// the body moves instead of the limb locking straight.
+    /// the body moves instead of the limb locking straight. A planted limb
+    /// the animation already has straighter (a standing leg) keeps that
+    /// length, a reaching one until its goal has full weight, so a solve
+    /// fades in from the animation.
     pub reach: f32,
 }
 
@@ -220,6 +223,9 @@ pub struct FullBodyScratch {
     links: Vec<Link>,
     targets: Vec<(u16, Vec3A, f32)>,
     spheres: Vec<(u16, Vec3A, f32, bool)>,
+    /// Per target, its weight, and how far its limb's root may be from it (0: not a limb).
+    weight: Vec<f32>,
+    radius: Vec<f32>,
 }
 
 fn idx(j: u16) -> usize {
@@ -494,6 +500,7 @@ impl FullBody {
         sc.goal.clear();
         sc.goal.resize(n, None);
         sc.targets.clear();
+        sc.weight.clear();
         for e in effectors {
             let w = e.weight.clamp(0.0, 1.0);
             let Some(i) = self.particle(e.joint).filter(|_| w > 0.0) else {
@@ -501,6 +508,7 @@ impl FullBody {
             };
             let target = sc.anim[i].lerp(Vec3A::from(e.position), w);
             sc.targets.push((u16_of(i), target, e.pull.max(0.0)));
+            sc.weight.push(w);
             if let Some(q) = e.rotation {
                 sc.goal[i] = Some((q, w));
             }
@@ -542,7 +550,9 @@ impl FullBody {
         // reach around the goal (the limb pass then solves the limb exactly);
         // other effectors (a head) are pinned hard.
         sc.spheres.clear();
-        for &(i, target, share) in &sc.targets {
+        sc.radius.clear();
+        sc.radius.resize(sc.targets.len(), 0.0);
+        for (k, &(i, target, share)) in sc.targets.iter().enumerate() {
             let l = self.limb_of[idx(i)];
             if l == NO_JOINT {
                 sc.pos[idx(i)] = target;
@@ -554,7 +564,13 @@ impl FullBody {
             let Some(r) = span.first().and_then(|&j| self.particle(j)) else {
                 continue;
             };
-            let radius = limb_reach(model, span, limb.solver) * self.settings.reach.clamp(0.0, 1.0);
+            let comfortable =
+                limb_reach(model, span, limb.solver) * self.settings.reach.clamp(0.0, 1.0);
+            // What the animation has past it stays with a planted limb; a
+            // reaching one gives it up as its goal takes over.
+            let past = (sc.anim[r].distance(sc.anim[idx(i)]) - comfortable).max(0.0);
+            let radius = comfortable + if share > 0.0 { past * (1.0 - sc.weight[k]) } else { past };
+            sc.radius[k] = radius;
             sc.spheres.push((u16_of(r), target, radius, share <= 0.0));
         }
         // Reaching limbs first, planted ones last (they win a conflict).
@@ -723,7 +739,8 @@ impl FullBody {
         // Limited CCD up each effector's chain to the root's child, removing
         // what the recovery left: a head to its goal, a reaching limb's root
         // to within comfortable reach of its goal (limbs land exactly below).
-        for &(i, target, share) in &sc.targets {
+        for k in 0..sc.targets.len() {
+            let (i, target, share) = sc.targets[k];
             let l = self.limb_of[idx(i)];
             if l == NO_JOINT {
                 self.polish_chain(skeleton, local, model, root, sc, idx(i), target, 0.0);
@@ -733,8 +750,7 @@ impl FullBody {
                 let Some(r) = span.first().and_then(|&j| self.particle(j)) else {
                     continue;
                 };
-                let radius =
-                    limb_reach(model, span, limb.solver) * self.settings.reach.clamp(0.0, 1.0);
+                let radius = sc.radius[k];
                 self.polish_chain(skeleton, local, model, root, sc, r, target, radius);
             }
         }

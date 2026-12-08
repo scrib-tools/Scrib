@@ -60,14 +60,14 @@ fn turns_of(asset: &AnimAsset) -> BTreeSet<String> {
     gaits::TURNS.iter().filter(|(t, _)| names.contains(t)).map(|(t, _)| (*t).to_owned()).collect()
 }
 
-struct Rig {
-    app: App,
-    walker: Entity,
-    animator: Entity,
+pub(super) struct Rig {
+    pub(super) app: App,
+    pub(super) walker: Entity,
+    pub(super) animator: Entity,
 }
 
 impl Rig {
-    fn new(asset: &Arc<AnimAsset>, on: bool) -> Self {
+    pub(super) fn new(asset: &Arc<AnimAsset>, on: bool) -> Self {
         let frame = Duration::from_secs_f64(1.0 / 60.0);
         let mut app = App::new();
         app.add_plugins((TimePlugin, SfAnimPlugin, SfControllerPlugin::<Flat>::default()))
@@ -97,7 +97,7 @@ impl Rig {
         self.app.world().get::<Animator>(self.animator).expect("an animator")
     }
 
-    fn intent(&mut self, intent: LocomotionIntent) {
+    pub(super) fn intent(&mut self, intent: LocomotionIntent) {
         self.app.world_mut().get_mut::<MoveIntent>(self.walker).expect("an intent").0 = intent;
     }
 

@@ -65,7 +65,7 @@ use crate::walkers::Walker;
 const OBJECT_USE: &str = include_str!("../../mw_mods/data/records/object_use.ron");
 const ACTIVITIES: &str = include_str!("../../mw_mods/data/records/activities.ron");
 /// The shipped round.
-const ROUND: &str = "tavern.drink_and_sit";
+pub(super) const ROUND: &str = "tavern.drink_and_sit";
 const CUP: &str = "misc_com_tankard_01";
 const CUP_HALF: Vec3 = Vec3::new(0.04, 0.05, 0.04);
 pub(super) const NPC: u128 = 1;
@@ -158,12 +158,12 @@ fn activity(app: &App, e: Entity) -> Option<&WalkerActivity> {
     app.world().get::<WalkerActivity>(e)
 }
 
-fn doing(app: &App, e: Entity) -> Option<String> {
+pub(super) fn doing(app: &App, e: Entity) -> Option<String> {
     let runner = activity(app, e)?.runner();
     runner.doing().map(|a| label(runner.activity(), a))
 }
 
-fn results(app: &App) -> Vec<Result<Outcome, String>> {
+pub(super) fn results(app: &App) -> Vec<Result<Outcome, String>> {
     app.world().resource::<Over>().0.iter().map(|o| o.result.clone()).collect()
 }
 
@@ -482,7 +482,7 @@ pub(super) fn tavern(more: &str) -> Option<(App, BodyId, Entity, Entity)> {
     Some(tavern_with(more, humanoid()?, Vec3::new(-0.5, 0.0, 1.5)))
 }
 
-fn tavern_with(more: &str, asset: Arc<AnimAsset>, at: Vec3) -> (App, BodyId, Entity, Entity) {
+pub(super) fn tavern_with(more: &str, asset: Arc<AnimAsset>, at: Vec3) -> (App, BodyId, Entity, Entity) {
     let (mut app, chair) = room(more);
     app.add_plugins(SfAnimPlugin);
     let origin = home().to_f64().as_vec3();

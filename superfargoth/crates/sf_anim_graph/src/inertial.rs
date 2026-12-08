@@ -170,6 +170,21 @@ impl Inertializer {
         }
     }
 
+    /// Takes the current offset back out of `pose` (what [`Self::apply`] added).
+    pub fn remove(&self, pose: &mut LocalPose) {
+        if !self.active {
+            return;
+        }
+        let t = self.elapsed;
+        for (j, o) in self.joints.iter().enumerate().take(pose.len()) {
+            let mut p = pose.get(j);
+            p.translation -= o.translation.at(t);
+            p.rotation = (Quat::from_scaled_axis(-o.rotation.at(t)) * p.rotation).normalize();
+            p.scale -= o.scale.at(t);
+            pose.set(j, p);
+        }
+    }
+
     pub fn cancel(&mut self) {
         self.active = false;
     }

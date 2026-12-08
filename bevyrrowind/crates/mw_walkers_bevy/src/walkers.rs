@@ -2148,6 +2148,10 @@ mod post_tests;
 pub(crate) mod turn_clips_real_tests;
 
 #[cfg(test)]
+#[path = "joins_measure_tests.rs"]
+mod joins_measure_tests;
+
+#[cfg(test)]
 #[path = "held_real_tests.rs"]
 pub(crate) mod held_real_tests;
 
