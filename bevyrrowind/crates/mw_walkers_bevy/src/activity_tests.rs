@@ -1301,3 +1301,6 @@ mod bases;
 
 #[path = "doing_tests.rs"]
 mod windows;
+
+#[path = "seat_at_table_tests.rs"]
+mod at_table;

@@ -17,7 +17,7 @@ use sf_controller::{GroundHit, GroundProbe, HeightSurface, ProbeQuery, TerrainPr
 use sf_controller_bevy::{Avoider, MoveIntent, Mover, MoverParams, SfControllerPlugin};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
-use sf_nav::{GridBackend, GridCell, GridConfig, PolyFlags, QueryFilter};
+use sf_nav::{GridBackend, GridCell, GridConfig, NavBackend, PolyFlags, QueryFilter};
 use sf_nav_bevy::{NavCorridor, NavCorridorPlugin, NavMeshes, NavPlugin, NavQueryPlugin};
 use sf_world::WorldspaceId;
 
@@ -82,22 +82,30 @@ pub(super) fn app_with(extra: impl FnOnce(&mut App)) -> App {
             (c == '.').then_some(GridCell::new(0.0, mw_bake::nav::GROUND, PolyFlags::WALK))
         })
         .unwrap();
+    app_over::<Floor>(Box::new(backend), false, |app| {
+        app.insert_resource(Floor(TerrainProbe(FlatFloor)));
+        extra(app);
+    })
+}
+
+/// The wander drive over the navmesh `nav`, its movers on the ground `G` (the game's: `sf_physics_bevy::Physics`, then
+/// `physics`); `extra` inserts `G` and adds plugins or resources before the first update.
+pub(super) fn app_over<G: GroundProbe + Resource>(nav: Box<dyn NavBackend>, physics: bool, extra: impl FnOnce(&mut App)) -> App {
     let mut app = App::new();
     app.add_plugins((
         TaskPoolPlugin::default(),
         TimePlugin,
-        SfControllerPlugin::<Floor>::default(),
+        SfControllerPlugin::<G>::default(),
         NavPlugin,
         NavQueryPlugin,
         NavCorridorPlugin,
     ))
     .insert_resource(Time::<Fixed>::from_hz(60.0))
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
-    .insert_resource(Floor(TerrainProbe(FlatFloor)))
-    .insert_resource(NavMeshes(Box::new(backend)))
+    .insert_resource(NavMeshes(nav))
     .insert_resource(Pathgrids(std::sync::Arc::new(PathGrids::default())))
     .init_resource::<MwGround>()
-    .insert_resource(GroundOnPhysics(false));
+    .insert_resource(GroundOnPhysics(physics));
     add_drive(&mut app, mw_ai::wander_library());
     extra(&mut app);
     app.update();

@@ -178,6 +178,13 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   pose (the exit pose seen from the slot frame), the root eases onto the frame over `blend_s` while the loop clip
   blends in, and eases back out on the exit (`WarpOutput::blend`; the avatar keeps foot IK on meanwhile). A baked clip
   still wins. The same rules serve every pose verb: sit, lean and lie only pick the slot and its clip family.
+  **Where an NPC stands beside a slot** (`mw_walkers_bevy/src/footing.rs`, 2026-12-08; spec "Using a slot" 1 and 4, the
+  walkers' `EndPoseFree`): an entrance or exit is used only when the mover's capsule fits there over a floor; else the
+  nearest free place to it, no farther from the slot, not behind a wall, with a way on to the next spot. The navmesh alone
+  cannot say: it is baked with the chairs at home, and a chair drawn out from its table has its Front entrance in the
+  table. The walk round a piece takes the side whose every stretch sweeps clear; the last steps to a place off the navmesh
+  are walked on checked points from a place on it. No room or no way to the push-in's stand spot: the chair stays out
+  (log `leaves the piece out`), the next NPC still sits on it.
   **Names and offers** (2026-12-07): the defs' clip families are the contract and the bake names its slots after them
   (`seat.bed_edge.b52.*`, `counter.bar.*`, `lean.wall.*`); a fallback family serves its own kind only
   (`SeatClipSets::with_fallbacks`: tables lean with `counter.bar`), set per kind by `sf.interact.clip_fallback` records

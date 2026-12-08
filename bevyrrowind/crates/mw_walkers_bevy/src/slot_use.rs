@@ -17,8 +17,9 @@
 //!   family: a bed is never "used" with chair clips; `AI14c` counts them on the real content). The
 //!   check sits in the `terms` lookup, which sees the slot's reference: the index entry the
 //!   `playable` predicate sees carries no clip family.
-//! - **Walk.** The entrance nearest the feet whose approach point is on the navmesh, as a
-//!   [`NavCorridor`] goal; progress renews the claim's lease; arrival asks `Occupy`. No entrance or
+//! - **Walk.** The entrance nearest the feet the body can stand at (on the navmesh and free of colliders; else the free
+//!   place nearest to one: [`crate::footing`]), as a [`NavCorridor`] goal; the last steps to a place off the navmesh, or to a
+//!   piece that is out, on checked points; progress renews the claim's lease; arrival asks `Occupy`. No entrance or
 //!   no path: the use releases and seeks again after `ai.slots.repick_s`.
 //! - **Pose.** Enter: the feet move from the approach point onto the slot frame over the enter
 //!   clip (else `ai.slots.pose_blend_s`, the `PoseBlend` fallback), facing the slot; then the loop
@@ -26,7 +27,8 @@
 //!   pinned there (no walk, no avoidance steering) and [`BodyPart::Slot`] has the pose, so the
 //!   wander stays paused; the NPC keeps its senses (not `Held`: that would make it `Dormant`).
 //!   Exit: the exit clip (none when pre-empted), then the feet move to the exit entrance (the
-//!   entry side first, `pick_exit`), and the claim is released.
+//!   entry side first, `pick_exit`) or the free place nearest to it ([`crate::footing`]: never into the table), and the
+//!   claim is released.
 //! - **End.** The directive's `until`, a schedule edge or its removal ends the use; a reaction
 //!   owning the actor or a directive pushed above it pre-empts it (out at once, its lead-in not
 //!   undone: a chair stays out). Demotion to tier 0 drops the use, and so does a body that leaves
@@ -76,7 +78,7 @@ use sf_anim_bevy::Animator;
 use sf_anim_graph::join::JoinSpec;
 use sf_anim_graph::slot::LOOP_FOREVER;
 use sf_anim_graph::{MontageClip, SlotRequest};
-use sf_controller::{LocomotionIntent, PathFollower, PathMode, PathNode};
+use sf_controller::{LocomotionIntent, MoverParams, PathFollower, PathMode, PathNode};
 use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::data::PoseSettle;
@@ -100,6 +102,7 @@ use sf_records::RecordId;
 use sf_world::{Location, PlacementId};
 
 use crate::activity::WalkerActivity;
+use crate::footing::{Footing, ring};
 use crate::lead_in::{Lead, LeadIns, LeadPlan};
 use crate::performer::{Part as BodyPart, WalkerBody, displace};
 use crate::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
@@ -122,8 +125,11 @@ pub struct WalkerSlotUse {
     state: SlotUse<SlotRef>,
     /// What the body reports at the next step.
     event: BodyEvent,
-    /// The entrance it walks to, then entered by.
+    /// The entrance it walks to, then entered by, and where the body stands for it ([`crate::footing`]).
     entry: Option<Entrance>,
+    place: Option<Vec3>,
+    /// Where the corridor ends and the checked steps to that place begin ([`Beside::gate`]).
+    gate: Option<Vec3>,
     /// Where the last lease renewal stood (approach progress).
     renewed_at: Option<WorldPos>,
     pose: Option<Pose>,
@@ -209,6 +215,11 @@ struct Round {
 // tunables: const (clears the piece's corner: the points lie a body and its margin outside it)
 const CORNER_M: f32 = 0.05;
 
+/// How near a point of a walk round a piece counts as reached, m.
+fn passed_m(body: &MoverParams, arrive_m: f32) -> f32 {
+    arrive_m.max(body.radius + CORNER_M)
+}
+
 impl Round {
     fn new(points: &[Vec3], facing: f32, speed: f32, mover: &Mover, arrive_m: f32) -> Self {
         let mut nodes: Vec<PathNode> = points.iter().map(|p| PathNode::at(world_pos(*p))).collect();
@@ -217,7 +228,7 @@ impl Round {
         }
         let mut follower = PathFollower::new(nodes, PathMode::Once, speed).for_mover(&mover.params);
         // A corner is passed, not reached: a walker turns wider than it stops.
-        follower.arrival_radius = arrive_m.max(mover.params.radius + CORNER_M);
+        follower.arrival_radius = passed_m(&mover.params, arrive_m);
         Self { follower, intent: LocomotionIntent::IDLE, facing, at: mover.loco.position.to_f64().as_vec3(), still_s: 0.0 }
     }
 
@@ -257,6 +268,8 @@ impl WalkerSlotUse {
             state: SlotUse::new(now_s),
             event: BodyEvent::None,
             entry: None,
+            place: None,
+            gate: None,
             renewed_at: None,
             pose: None,
             asleep: false,
@@ -667,6 +680,90 @@ impl Shell<'_> {
     }
 }
 
+/// A slot and the body beside it: what finding a way in or out of it reads ([`crate::footing`]).
+struct Beside<'a, 'w, 's> {
+    shell: &'a Shell<'a>,
+    leads: &'a LeadIns<'w, 's>,
+    space: &'a ActorSpace,
+    nav: Option<&'a NavCorridor>,
+    body: &'a MoverParams,
+    arrive_m: f32,
+    slot: SlotRef,
+    def: &'a SlotDef,
+    /// The object and the slot on it, where they are now (world).
+    object: &'a Frame,
+    seat: &'a Frame,
+}
+
+impl<'a> Beside<'a, '_, '_> {
+    fn footing(&self) -> Footing<'a, impl Fn(Vec3) -> bool + 'a> {
+        let (shell, space, nav, slack) = (self.shell, self.space, self.nav, self.arrive_m);
+        let (physics, world) = self.leads.physics(&space.0);
+        Footing::new(physics, world, self.body, move |p| nav.is_some_and(|n| shell.standable(n, space, p, slack)))
+    }
+
+    /// Whether the navmesh takes the body to `p`.
+    fn meshed(&self, p: Vec3) -> bool {
+        self.nav.is_some_and(|n| self.shell.standable(n, self.space, p, self.arrive_m))
+    }
+
+    /// The way round the slot's piece from `from` to `to`, and whether the body walks all of it. No points: the piece is not
+    /// between them, and the corridor goes there.
+    fn round(&self, from: Vec3, to: Vec3) -> (Vec<Vec3>, bool) {
+        let footing = self.footing();
+        let clear = |a, b| footing.walks(a, b) && (b == to || footing.free(b));
+        let (way, all) = self.leads.round(self.slot.placement, self.seat.rotation, from, to, (self.body.radius, self.arrive_m), clear);
+        if !way.is_empty() || (self.meshed(from) && self.meshed(to)) {
+            return (way, all);
+        }
+        if footing.walks(from, to) { (vec![to], true) } else { (way, false) }
+    }
+
+    /// Where the corridor goes for the last steps to `place` (module docs of [`crate::footing`]): the nearest place round
+    /// the slot with a clear way on. `None`: the corridor goes all the way (`place` is on the navmesh, its piece not `out`),
+    /// or there is none.
+    fn gate(&self, place: Vec3, feet: Vec3, out: bool) -> Option<Vec3> {
+        if !out && self.meshed(place) {
+            return None;
+        }
+        let footing = self.footing();
+        ring(self.seat.translation, place, self.body.radius, feet).into_iter().find(|p| self.meshed(*p) && footing.free(*p) && self.round(*p, place).1)
+    }
+
+    /// Where the body stands for the entrance `e`, on its way from or to `other`; `None`: nowhere near it.
+    fn stand(&self, e: &Entrance, other: Option<Vec3>) -> Option<Vec3> {
+        let piece = self.leads.piece(&self.space.0, self.slot.placement);
+        let way = |p| other.is_none_or(|o| self.round(p, o).1);
+        self.footing().beside(self.seat.translation, point_in(self.object, e.approach), piece, way)
+    }
+
+    fn on_navmesh(&self, e: &Entrance) -> bool {
+        self.shell.on_navmesh(self.nav, self.space, point_in(self.object, e.approach))
+    }
+
+    fn free(&self, e: &Entrance) -> bool {
+        self.on_navmesh(e) && self.footing().free(point_in(self.object, e.approach))
+    }
+
+    /// The entrance to go in by from `feet` and where to stand for it: one the body can stand at first.
+    fn way_in(&self, feet: Vec3, other: Option<Vec3>) -> Option<(Entrance, Vec3)> {
+        let from = to_local(self.object, feet);
+        let e = pick_entrance(self.def, from, |e| self.free(e)).or_else(|| pick_entrance(self.def, from, |e| self.on_navmesh(e)))?;
+        Some((e, self.stand(&e, other).unwrap_or_else(|| point_in(self.object, e.approach))))
+    }
+
+    /// Where to get out to, entered by `side` from `came`, to go on to `other`: beside a free entrance (the entry side first),
+    /// beside any, where it came in from, the nearest navmesh.
+    fn way_out(&self, side: Side, came: Vec3, other: Option<Vec3>) -> Option<Vec3> {
+        let e = pick_exit(self.def, side, |e| self.free(e)).or_else(|| pick_exit(self.def, side, |e| self.on_navmesh(e)));
+        e.and_then(|e| self.stand(&e, other)).or_else(|| self.footing().free(came).then_some(came)).or_else(|| {
+            let (meshes, nav) = (self.shell.meshes?, self.nav?);
+            let at = Location::new(self.space.0.clone(), world_pos(self.seat.translation));
+            Some(meshes.0.nearest(&at, nav.class, DEFAULT_EXTENT, &nav.filter)?.loc.pos.to_f64().as_vec3())
+        })
+    }
+}
+
 /// Whether `nav`'s goal is `to`.
 pub(crate) fn goes_to(nav: &NavCorridor, to: Option<Vec3>) -> bool {
     nav.goal.as_ref().zip(to).is_some_and(|(g, to)| g.pos == world_pos(to))
@@ -902,6 +999,7 @@ pub(crate) fn drive_slot_uses(
         match outs.goal {
             SlotGoal::Routine => {
                 u.entry = None;
+                u.place = None;
                 u.renewed_at = None;
                 u.approach = None;
             }
@@ -909,31 +1007,34 @@ pub(crate) fn drive_slot_uses(
                 if let Some(w) = walker.as_deref_mut() {
                     w.release_held_intent();
                 }
+                let seat = shell.index.0.get(slot).map(|r| r.world);
                 let (Some(def), Some(object), Some(nav)) = (shell.def_slot(slot), shell.object(slot), nav.as_deref_mut()) else {
                     u.event = BodyEvent::NoEntrance;
                     continue;
                 };
                 if u.entry.is_none() {
-                    let valid = |e: &Entrance| shell.on_navmesh(Some(nav), space, point_in(object, e.approach));
-                    u.entry = pick_entrance(def, to_local(object, feet), valid);
-                    let Some(e) = u.entry else {
+                    let at = seat.unwrap_or(*object);
+                    let beside = Beside { shell: &shell, leads: &leads, space, nav: Some(nav), body: &mover.params, arrive_m, slot, def, object, seat: &at };
+                    let Some((e, place)) = beside.way_in(feet, None) else {
                         u.event = BodyEvent::NoEntrance;
                         continue;
                     };
+                    (u.entry, u.place) = (Some(e), Some(place));
                     // `IN9b2`: a lead-in with a stand spot (on the navmesh) is walked to instead of the entrance.
-                    let seat = shell.index.0.get(slot).map(|r| r.world);
                     u.plan = seat.and_then(|s| leads.plan(anim.as_deref(), slot, def.verb.verb, s.rotation));
                     u.lead_checked = false;
                     u.stand = u.plan.as_ref().filter(|p| !p.out).and_then(|p| p.approach).zip(seat).map(|(a, s)| a.in_frame(&s)).filter(|(p, _)| shell.on_navmesh(Some(nav), space, *p));
-                    let to = u.stand.map_or_else(|| point_in(object, e.approach), |(p, _)| p);
+                    u.gate = if u.stand.is_none() { beside.gate(place, feet, u.plan.as_ref().is_some_and(|p| p.out)) } else { None };
+                    let to = u.stand.map(|(p, _)| p).or(u.gate).unwrap_or(place);
                     nav.set_goal(Location::new(space.0.clone(), world_pos(to)));
                     u.approach = Some(to);
                     u.renewed_at = Some(mover.loco.position);
                 }
-                let target = u.stand.map_or_else(|| point_in(object, u.entry.expect("set above").approach), |(p, _)| p);
+                let target = u.stand.map(|(p, _)| p).or(u.gate).or(u.place).expect("set with the entry");
                 if nav.failed.is_some() {
                     clear_corridor_goal(nav, queries.as_deref_mut());
                     u.entry = None;
+                    u.place = None;
                     u.event = BodyEvent::NoEntrance;
                 } else if nav.is_arrived() || (target - feet).with_y(0.0).length() <= arrive_m {
                     clear_corridor_goal(nav, queries.as_deref_mut());
@@ -961,6 +1062,7 @@ pub(crate) fn drive_slot_uses(
                             continue;
                         }
                         u.lead_checked = true;
+                        u.place = None;
                         let plan = u.plan.take().or_else(|| leads.plan(anim.as_deref(), slot, def.verb.verb, world.rotation));
                         u.undo = plan.as_ref().filter(|p| p.out).and_then(|p| Some((slot.placement, p.on_leave.clone()?)));
                         if u.undo.is_some() {
@@ -971,8 +1073,9 @@ pub(crate) fn drive_slot_uses(
                             lead.on_leave = p.on_leave;
                             Some(lead)
                         });
-                        // Walked to the stand spot: back to the (moved) entrance after the lead, whatever it did.
-                        u.reapproach = u.stand.take().is_some();
+                        // Walked to the stand spot: back to the (moved) entrance after the lead, whatever it did; to the gate:
+                        // on to the entrance.
+                        u.reapproach = u.stand.take().is_some() | u.gate.take().is_some();
                         u.lead_step = Vec3::ZERO;
                         if let Some(l) = &u.lead {
                             info!("slot use: {entity} runs {} at {feet:.2}", l.use_id().as_str());
@@ -1008,17 +1111,17 @@ pub(crate) fn drive_slot_uses(
                             u.reapproach = false;
                             continue;
                         };
-                        if u.walk.is_none() {
-                            let valid = |e: &Entrance| shell.on_navmesh(Some(n), space, point_in(&object, e.approach));
-                            let Some(e) = pick_entrance(def, to_local(&object, feet), valid) else {
+                        let beside = Beside { shell: &shell, leads: &leads, space, nav: Some(n), body: &mover.params, arrive_m, slot, def, object: &object, seat: &world };
+                        if u.place.is_none() {
+                            let Some((e, to)) = beside.way_in(feet, Some(feet)) else {
                                 u.reapproach = false;
                                 continue;
                             };
-                            u.entry = Some(e);
+                            (u.entry, u.place) = (Some(e), Some(to));
                         }
-                        let to = point_in(&object, u.entry.expect("set above").approach);
+                        let to = u.place.expect("set above");
                         if u.round.is_none() && u.walk.is_none() {
-                            let way = leads.round(slot.placement, world.rotation, feet, to, (mover.params.radius, arrive_m), |p| shell.standable(n, space, p, arrive_m));
+                            let (way, _) = beside.round(feet, to);
                             if !way.is_empty() {
                                 info!("slot use: {entity} walks round the piece from {feet:.2} by {way:.2?}");
                                 u.round = Some(Round::new(&way, yaw_of(world.rotation), n.follower.speed.min(params.use_round_mps), &mover, arrive_m));
@@ -1137,11 +1240,16 @@ pub(crate) fn drive_slot_uses(
                     // its stand spot in the moved seat's frame, walked to first (off the navmesh, no path: from here).
                     if let Some((placement, undo)) = u.undo.clone() {
                         let seat = shell.index.0.get(slot).map(|e| e.world);
-                        let spot = seat.zip(leads.approach(&undo)).map(|(w, a)| a.in_frame(&w)).filter(|(p, _)| shell.on_navmesh(nav.as_deref(), space, *p));
+                        let stand = leads.approach(&undo);
+                        let spot = seat.zip(stand).map(|(w, a)| a.in_frame(&w)).filter(|(p, _)| shell.on_navmesh(nav.as_deref(), space, *p));
+                        // A use with no stand spot runs from where the body is.
+                        let mut there = stand.is_none();
                         if let (Some((to, yaw)), Some(n)) = (spot, nav.as_deref_mut()) {
                             if u.round.is_none() && u.walk.is_none() {
-                                let seat = seat.map_or(Quat::IDENTITY, |w| w.rotation);
-                                let way = leads.round(placement, seat, feet, to, (mover.params.radius, arrive_m), |p| shell.standable(n, space, p, arrive_m));
+                                let found = shell.def_slot(slot).zip(shell.object(slot)).zip(seat.as_ref());
+                                let way = found.map_or_else(Vec::new, |((def, object), seat)| {
+                                    Beside { shell: &shell, leads: &leads, space, nav: Some(n), body: &mover.params, arrive_m, slot, def, object, seat }.round(feet, to).0
+                                });
                                 if !way.is_empty() {
                                     info!("slot use: {entity} walks round the piece from {feet:.2} by {way:.2?}");
                                     u.round = Some(Round::new(&way, yaw, n.follower.speed.min(params.use_round_mps), &mover, arrive_m));
@@ -1154,12 +1262,20 @@ pub(crate) fn drive_slot_uses(
                             if state == Walking::On {
                                 continue;
                             }
-                            info!("slot use: {entity} at the stand spot for {}, {state:?}: {:.2} m off it", undo.as_str(), (to - feet).with_y(0.0).length());
+                            let off = (to - feet).with_y(0.0).length();
+                            info!("slot use: {entity} at the stand spot for {}, {state:?}: {off:.2} m off it", undo.as_str());
+                            there = state == Walking::Arrived || off <= passed_m(&mover.params, arrive_m);
                         }
                         u.round = None;
                         u.undo = None;
-                        let rotation = seat.map_or(Quat::IDENTITY, |w| w.rotation);
-                        u.lead = leads.start(&mut commands, entity, anim.as_deref(), placement, undo, rotation);
+                        if there {
+                            let rotation = seat.map_or(Quat::IDENTITY, |w| w.rotation);
+                            u.lead = leads.start(&mut commands, entity, anim.as_deref(), placement, undo, rotation);
+                        } else {
+                            // From anywhere else the piece would go through the body: it stays out (the next user, or the home
+                            // rule, brings it back).
+                            info!("slot use: {entity} leaves the piece out: no way to the stand spot for {}", undo.as_str());
+                        }
                         u.undoing = u.lead.is_some();
                         u.lead_step = Vec3::ZERO;
                         u.stand = spot;
@@ -1198,8 +1314,11 @@ pub(crate) fn drive_slot_uses(
                 if pose.part != Part::Exit {
                     let def = shell.def_slot(slot);
                     let object = shell.object(slot).copied();
-                    let valid = |e: &Entrance| object.is_some_and(|o| shell.on_navmesh(nav.as_deref(), space, point_in(&o, e.approach)));
-                    let exit = def.zip(object).and_then(|(d, o)| pick_exit(d, pose.side, valid).map(|e| point_in(&o, e.approach)));
+                    // On to the spot its piece is pushed back from.
+                    let next = u.undo.as_ref().and_then(|(_, id)| leads.approach(id)).map(|a| a.in_frame(&pose.frame).0);
+                    let exit = def.zip(object.as_ref()).and_then(|(def, object)| {
+                        Beside { shell: &shell, leads: &leads, space, nav: nav.as_deref(), body: &mover.params, arrive_m, slot, def, object, seat: &pose.frame }.way_out(pose.side, pose.from, next)
+                    });
                     let clip = if urgent { None } else { pose.clips.exit };
                     if let Some(a) = anim.as_deref_mut() {
                         match clip {
@@ -1229,6 +1348,7 @@ pub(crate) fn drive_slot_uses(
                     }
                     u.pose = None;
                     u.entry = None;
+                    u.place = None;
                     u.lead_checked = false;
                     // `IN9b`: the lead-in's undo (the chair pushed back) runs before the exit is reported (above).
                     if u.undo.is_some() {

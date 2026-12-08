@@ -20,8 +20,9 @@
 //! - **Stand spot** (`IN9b2`): a use with an `approach` (stand point + yaw in the seat frame, data: the chair's is
 //!   0.85 m behind the seat, facing +Z, so the pull is toward the body) is started from there. The walker walks
 //!   there on its corridor instead of to an entrance, runs the use, then walks to the moved chair's entrance and
-//!   sits; after the exit it walks back to the spot (of the moved seat) for the undo. A spot off the navmesh, or
-//!   no path: the use runs from where the walker stands. The clips are authored in place (no root motion).
+//!   sits; after the exit it walks back to the spot (of the moved seat) for the undo. A spot off the navmesh: the lead-in
+//!   runs from where the walker stands; the undo is left out (as when the spot is not free, or there is no way to it), the
+//!   piece staying out: from elsewhere it would be pushed through the body. The clips are authored in place (no root motion).
 //! - **Home** (`sf_interaction_bevy::home`): a piece an earlier user left out is not pulled further ([`LeadPlan::out`]; one
 //!   left half-way only the rest), and the undo slides it home, not back by what this user pulled.
 //!
@@ -55,9 +56,10 @@ use sf_interaction_bevy::sf_interaction::Frame;
 use sf_interaction_bevy::sf_interaction::data::PoseSettle;
 use sf_interaction_bevy::sf_interaction::object_use::Approach;
 use sf_interaction_bevy::{InteractionIndex, InteractionSettings};
+use sf_physics::{BodyId, PhysicsWorld};
 use sf_physics_bevy::{HeldAttach, Physics, PhysicsStreaming};
 use sf_records::RecordId;
-use sf_world::PlacementId;
+use sf_world::{PlacementId, WorldspaceId};
 
 use crate::held_host::{HUMANOID_FAMILY, HeldHost, UseSpace, use_clip};
 
@@ -272,10 +274,21 @@ impl LeadIns<'_, '_> {
         Some((pose.pos.to_f64().as_vec3(), pose.rotation, min, max))
     }
 
-    /// The points to walk from `from` to `to` round the piece ([`round`]) for a body of `radius`; empty when the
-    /// straight line misses it (or it has no body).
-    pub fn round(&self, placement: PlacementId, seat: Quat, from: Vec3, to: Vec3, (radius, margin): (f32, f32), clear: impl Fn(Vec3) -> bool) -> Vec<Vec3> {
-        let Some((at, turn, min, max)) = self.body_at(placement) else { return Vec::new() };
+    /// The physics the pieces are in, for a body's footing beside one ([`crate::footing`]): all of it, and `ws`'s.
+    pub(crate) fn physics(&self, ws: &WorldspaceId) -> (Option<&Physics>, Option<&PhysicsWorld>) {
+        let physics = self.physics.as_deref();
+        (physics, physics.and_then(|p| p.world(ws)))
+    }
+
+    /// The body of the object `placement`.
+    pub(crate) fn piece(&self, ws: &WorldspaceId, placement: PlacementId) -> Option<BodyId> {
+        self.streaming.as_deref()?.body(ws, placement)
+    }
+
+    /// The points to walk from `from` to `to` round the piece ([`round`]) for a body of `radius`, and whether each stretch
+    /// is `clear`; no points when the straight line misses it (or it has no body).
+    pub fn round(&self, placement: PlacementId, seat: Quat, from: Vec3, to: Vec3, (radius, margin): (f32, f32), clear: impl Fn(Vec3, Vec3) -> bool) -> (Vec<Vec3>, bool) {
+        let Some((at, turn, min, max)) = self.body_at(placement) else { return (Vec::new(), true) };
         let b = bounds_in(min, max, turn, seat);
         let frame = Frame { translation: at, rotation: seat };
         round((b.min, b.max), &frame, from, to, (radius, margin), clear)
@@ -316,8 +329,8 @@ impl LeadIns<'_, '_> {
 }
 
 /// The way from `from` to `to` round a box (`min`, `max` in `frame`, upright) for a body of `radius`: past one of its
-/// sides, `margin` clear of it, then `to`. The side whose two corners are `clear` and whose way is shorter; empty when
-/// the straight line misses the box. A moved piece of furniture is not in the navmesh (nor its old place carved back),
+/// sides, `margin` clear of it, then `to`, and whether all of it is clear. The side whose every stretch is `clear` (from a
+/// point to the next), else the shorter one; no points when the straight line misses the box. A moved piece of furniture is not in the navmesh (nor its old place carved back),
 /// so the last metres round it are walked on these points, not on a corridor.
 pub(crate) fn round(
     (min, max): (Vec3, Vec3),
@@ -325,8 +338,8 @@ pub(crate) fn round(
     from: Vec3,
     to: Vec3,
     (radius, margin): (f32, f32),
-    clear: impl Fn(Vec3) -> bool,
-) -> Vec<Vec3> {
+    clear: impl Fn(Vec3, Vec3) -> bool,
+) -> (Vec<Vec3>, bool) {
     let local = |p: Vec3| frame.rotation.inverse() * (p - frame.translation);
     let (a, b) = (local(from), local(to));
     // The straight line against the box grown by the radius (slabs in x and z).
@@ -334,7 +347,7 @@ pub(crate) fn round(
     for (p, d, lo, hi) in [(a.x, b.x - a.x, min.x - radius, max.x + radius), (a.z, b.z - a.z, min.z - radius, max.z + radius)] {
         if d.abs() < 1e-5 {
             if p <= lo || p >= hi {
-                return Vec::new();
+                return (Vec::new(), true);
             }
             continue;
         }
@@ -343,17 +356,17 @@ pub(crate) fn round(
         leave = leave.min(t0.max(t1));
     }
     if enter >= leave {
-        return Vec::new();
+        return (Vec::new(), true);
     }
     let world = |x: f32, z: f32| (frame.translation + frame.rotation * Vec3::new(x, 0.0, z)).with_y(from.y);
     let way = |x: f32| [world(x, a.z), world(x, b.z), to];
     let cost = |w: &[Vec3; 3]| {
         let len = from.distance(w[0]) + w[0].distance(w[1]) + w[1].distance(w[2]);
-        (!(clear(w[0]) && clear(w[1])), len)
+        (!(clear(from, w[0]) && clear(w[0], w[1]) && clear(w[1], w[2])), len)
     };
     let (l, r) = (way(min.x - radius - margin), way(max.x + radius + margin));
     let (cl, cr) = (cost(&l), cost(&r));
-    if cl.0.cmp(&cr.0).then(cl.1.total_cmp(&cr.1)).is_le() { l.to_vec() } else { r.to_vec() }
+    if cl.0.cmp(&cr.0).then(cl.1.total_cmp(&cr.1)).is_le() { (l.to_vec(), !cl.0) } else { (r.to_vec(), !cr.0) }
 }
 
 /// A body that runs seat lead-ins ([`SeatLead`]) through the held host: the animator that draws it (module docs,

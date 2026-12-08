@@ -38,6 +38,7 @@ pub mod doing;
 pub mod door_openers;
 pub mod door_pass;
 pub mod errand;
+mod footing;
 pub mod greeting;
 pub mod held_host;
 pub mod lead_in;

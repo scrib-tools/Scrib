@@ -202,7 +202,7 @@ pub enum Stand {
 pub fn stand(w: &PhysicsWorld, at: sf_coords::WorldPos, yaw_now: f32, m: &MoverParams, reach: &ReachBody, target: bevy_math::Vec3, exclude: BodyId, p: &InteractParams) -> Stand {
     let feet = at.to_f64().as_vec3();
     let (want, yaw) = stand_for(target, feet, reach, p.use_stand_share);
-    let to = swept(w, at, want, m, exclude);
+    let to = swept(w, at, want, m, Some(exclude));
     let (gap, most) = (reach.shoulder_at(to, yaw).distance(target), reach.reach(p.use_stand_share));
     if gap > most + 1e-3 {
         return Stand::Out(format!(
@@ -229,7 +229,7 @@ pub fn stand(w: &PhysicsWorld, at: sf_coords::WorldPos, yaw_now: f32, m: &MoverP
 /// The feet a body of capsule `m` at `at` reaches moving straight toward `want` (horizontally): as far as its capsule
 /// sweeps clear above its step (the static world, terrain and props; `exclude`: the prop itself). The link's
 /// [`stand`] and the errand's approach ([`stand_feet`]) share it.
-fn swept(w: &PhysicsWorld, at: sf_coords::WorldPos, want: bevy_math::Vec3, m: &MoverParams, exclude: BodyId) -> bevy_math::Vec3 {
+pub(crate) fn swept(w: &PhysicsWorld, at: sf_coords::WorldPos, want: bevy_math::Vec3, m: &MoverParams, exclude: Option<BodyId>) -> bevy_math::Vec3 {
     let feet = at.to_f64().as_vec3();
     let off = (want - feet).with_y(0.0);
     let lift = m.step_up + m.skin;
@@ -238,19 +238,25 @@ fn swept(w: &PhysicsWorld, at: sf_coords::WorldPos, want: bevy_math::Vec3, m: &M
         Some(dir) => {
             let origin = at.offset(bevy_math::Vec3::Y * (lift + half + m.radius));
             let q = ProbeQuery::capsule(origin, dir, off.length(), m.radius, half);
-            w.probe(GROUND_LAYERS).excluding(exclude).cast(&q).map_or(off.length(), |(_, hit)| (hit.distance - m.skin).max(0.0))
+            probe_without(w, exclude).cast(&q).map_or(off.length(), |(_, hit)| (hit.distance - m.skin).max(0.0))
         }
         None => 0.0,
     };
     feet + off.normalize_or_zero() * free
 }
 
+/// What a mover's casts see, without `exclude`.
+fn probe_without(w: &PhysicsWorld, exclude: Option<BodyId>) -> sf_physics::PhysicsProbe<'_> {
+    let probe = w.probe(GROUND_LAYERS);
+    exclude.map_or(probe, |b| probe.excluding(b))
+}
+
 /// Whether the capsule of `m` stands free at `feet` above its step.
-fn stands_free(w: &PhysicsWorld, feet: bevy_math::Vec3, m: &MoverParams, exclude: BodyId) -> bool {
+pub(crate) fn stands_free(w: &PhysicsWorld, feet: bevy_math::Vec3, m: &MoverParams, exclude: Option<BodyId>) -> bool {
     let lift = m.step_up + m.skin;
     let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
     let centre = sf_coords::WorldPos::ORIGIN.offset(feet + bevy_math::Vec3::Y * (lift + half + m.radius));
-    !w.probe(GROUND_LAYERS).excluding(exclude).capsule_overlaps(centre, m.radius, half)
+    !probe_without(w, exclude).capsule_overlaps(centre, m.radius, half)
 }
 
 /// A use whose clip does the reach: the clip decides where the body stands (module docs, "Stand pose").
@@ -306,8 +312,8 @@ impl ClipReach {
             .find(|s| {
                 r.shoulder_at(s.feet, s.yaw).distance(goal(s.yaw).translation) <= r.reach(p.use_stand_share)
                     && (walks || (s.feet - from).length() <= p.use_stand_max_m)
-                    && stands_free(w, s.feet, &mover.params, body)
-                    && (walks || swept(w, mover.loco.position, s.feet, &mover.params, body).distance(s.feet) <= p.use_stand_within_m)
+                    && stands_free(w, s.feet, &mover.params, Some(body))
+                    && (walks || swept(w, mover.loco.position, s.feet, &mover.params, Some(body)).distance(s.feet) <= p.use_stand_within_m)
             })
             .map(|s| (s.feet, s.yaw))
     }
@@ -483,7 +489,7 @@ pub(crate) fn stand_feet(w: &PhysicsWorld, body: BodyId, at: &WorldTransform, ta
     let (want, yaw) = stand_for(target, now, &r, p.use_stand_share);
     let back = (want - now).with_y(0.0);
     let from = want.with_y(now.y) - back.normalize_or_zero() * back.length().min(p.use_stand_max_m);
-    let feet = swept(w, sf_coords::WorldPos::ORIGIN.offset(from), want, &mover.params, body);
+    let feet = swept(w, sf_coords::WorldPos::ORIGIN.offset(from), want, &mover.params, Some(body));
     (r.shoulder_at(feet, yaw).distance(target) <= r.reach(p.use_stand_share) + 1e-3).then_some((feet, yaw))
 }
 
