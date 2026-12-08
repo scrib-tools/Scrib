@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-08 (NPC life, seats at tables): an NPC that gets up from a chair at a table stands where its body fits and walks on, instead of staying stuck in the table; a chair with no room behind it stays pulled out and can still be used. Tested headless on the real Balmora table; not seen in the game yet.
 - 2026-12-08 (exposure, slice 2c, first part): the eye adapts in the game, outdoors and indoors (`exposure.mode` auto; `schedule` is the old behaviour), with a cut on entering the game and loading a save; benchmarks and screenshots stay on the schedule. Tested headless only, not run or looked at yet. Slice 2 is not finished (spec "Left in slice 2").
 - 2026-12-08 (exposure, slice 2b, first part): by day, thunderstorms, ash storms, blight and blizzards are darker than an overcast sky, never darker than night (`sky.deck_light` in `base/weather/extra-presets.ron`; 1, 1 is the old look). Eye adaptation is built in the framework but not switched on in the game yet. Not looked at yet.
 - 2026-12-08 (exposure, slice 2a): dusk is no longer darker than night, and covered skies give their own light by day, so overcast, rain and fog no longer read as dark as night; the night itself is unchanged. Not looked at yet. Back to the old look live: `exposure.twilight.strength` 0 and `sky.cloud.ambient_nits` 0.
