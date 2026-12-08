@@ -138,6 +138,42 @@ sub=""
 for a in "$@"; do case "$a" in -*|+*) ;; *) sub="$a"; break ;; esac; done
 for a in "$@"; do case "$a" in --) break ;; -q|--quiet) quiet=1 ;; esac; done
 
+# Wide test gate (owner 2026-12-08, CONTRIBUTING "Look first, then one review, then one wide test run"): while working,
+# a test command names at most SCRIB_TEST_MAX_CRATES crates (default 3); dependents and the workspace run on CI. A real
+# exception gives its reason, SCRIB_WIDE_TEST="<why>", which is logged in `.sessions/wide-tests.log`.
+if [ "$sub" = test ]; then
+    crates=" "; wide=0; next=0
+    for a in "$@"; do
+        if [ $next = 1 ]; then p="$a"; next=0
+        else
+            case "$a" in
+                --) break ;;
+                -p|--package) next=1; continue ;;
+                --package=*) p="${a#--package=}" ;;
+                -p?*) p="${a#-p}"; p="${p#=}" ;;
+                --workspace|--all) wide=1; continue ;;
+                *) continue ;;
+            esac
+        fi
+        case "$p" in *[*?[]*) wide=1 ;; esac
+        case "$crates" in *" $p "*) ;; *) crates="$crates$p " ;; esac
+    done
+    n=$(set -f; set -- $crates; echo $#); max="${SCRIB_TEST_MAX_CRATES:-3}"
+    # No crate named means every crate, except inside a crate's own folder.
+    [ "$n" = 0 ] && ! grep -qs '^\[package\]' Cargo.toml && wide=1
+    [ "$n" -gt "$max" ] && wide=1
+    if [ $wide = 1 ]; then
+        if [ "${#SCRIB_WIDE_TEST}" -lt 15 ]; then
+            echo "cargo_turn: refused, a test run while working names at most $max crates: only the ones you changed." >&2
+            echo "  Their dependents and the workspace run on CI: push, or bash bevyrrowind/tools/ci_push.sh <name> <your paths>." >&2
+            echo "  Real exception (CI is down, saves): SCRIB_WIDE_TEST=\"<reason>\" before the command; it is logged for the owner." >&2
+            exit 2
+        fi
+        printf '%s	%s	%s
+' "$queued_at" "$SCRIB_WIDE_TEST" "$all_args" >> "$root/.sessions/wide-tests.log"
+    fi
+fi
+
 # Check lane (idle-1 L2, 2026-11-26): `clippy` and `check` build check-mode units (rmeta only), which share nothing
 # with test/build units but took the same target-dir lock, so a 5 s clippy waited for a test build. They now build
 # in `<target>-check` (beside the checkout's target junction, e.g. C:\cargo-target\scrib-check) and queue in lane
