@@ -1277,6 +1277,17 @@ pub fn add_foot_tunables(app: &mut App) {
     bind(&FOOT_HOLD_ANGLE, |f| &mut f.hold_angle);
 }
 
+/// The tunables of [`add_body_tunables`].
+pub const BODY_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::BODY_TUNABLES;
+
+/// Binds the body's tunables (`anim.body.*`: hips over the feet) to every animated character's graph updates (the player's too).
+pub fn add_body_tunables(app: &mut App) {
+    use sf_anim_bevy::AnimBody;
+    use sf_anim_graph::body::BODY_HIPS;
+    app.init_resource::<AnimBody>();
+    let _ = app.add_tunable(&BODY_HIPS).bind_resource(|b: &mut AnimBody, v| b.0.hips = v);
+}
+
 /// The tunables of [`add_join_tunables`].
 pub const JOIN_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::JOIN_TUNABLES;
 
@@ -1351,6 +1362,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     let idle_mult = gmst_float(&db, "fIdleChanceMultiplier", mw_ai::wander::IDLE_CHANCE_MULTIPLIER);
     add_turn_tunables(app);
     add_foot_tunables(app);
+    add_body_tunables(app);
     add_join_tunables(app);
     app.insert_resource(GroundOnPhysics(physics))
         .insert_resource(ControllerSettings {

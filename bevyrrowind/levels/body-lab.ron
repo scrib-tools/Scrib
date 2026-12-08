@@ -1,0 +1,38 @@
+// The player's body over its feet (docs/specs/test-levels.md "Body lab", visual-checks anim.md ANIM-23; superfargoth
+// locomotion.md "Hips, lean and spring"): a flat floor to start, stop and turn on, a 20 degree ramp, comfortable stairs, and a
+// stair tower with platforms 1, 2 and 4 m up, open to the sides, to jump from. Meters, y up, x east, z south; `at` = footprint
+// center at the bottom; ramps and stairs climb north (-z). The scene names no camera, so it starts as the player, third person.
+// Controls: body-lab.kit.ron. Reachability: `mw_player_bevy` `tests_body_lab.rs`.
+(
+    name: "body-lab",
+    description: "The player's body: a 40 m floor, a 20 degree ramp, comfortable stairs, platforms 1, 2 and 4 m up to jump from",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "start", eye: (0.0, 2.0, 16.0), target: (0.0, 1.2, 12.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 12.0), yaw: 0.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (40.0, 40.0))),
+
+        // 2 m up over 5.495 m, onto a landing.
+        (name: "ramp-20", shape: Ramp(width: 4.0, rise: 2.0, angle: 20.0), at: (-12.0, 0.0, -2.253), material: Yellow),
+        (name: "ramp-landing", shape: Box(size: (4.0, 2.0, 4.0)), at: (-12.0, 0.0, -7.0), material: Grey),
+
+        // 12 steps of 0.15 / 0.30, onto a landing.
+        (name: "stairs", shape: Stairs(width: 3.0, steps: 12, rise: 0.15, run: 0.30), at: (-5.0, 0.0, -3.2), material: Blue),
+        (name: "stairs-landing", shape: Box(size: (3.0, 1.8, 3.0)), at: (-5.0, 0.0, -6.5), material: Grey),
+
+        // The tower, going north: stairs, 1 m, stairs, 2 m, stairs, 4 m.
+        (name: "up-to-1", shape: Stairs(width: 3.0, steps: 5, rise: 0.2, run: 0.3), at: (7.0, 0.0, 4.25), material: White),
+        (name: "platform-1m", shape: Box(size: (3.0, 1.0, 3.0)), at: (7.0, 0.0, 2.0), material: Green),
+        (name: "under-2", shape: Box(size: (3.0, 1.0, 1.5)), at: (7.0, 0.0, -0.25), material: Grey),
+        (name: "up-to-2", shape: Stairs(width: 3.0, steps: 5, rise: 0.2, run: 0.3), at: (7.0, 1.0, -0.25), material: White),
+        (name: "platform-2m", shape: Box(size: (3.0, 2.0, 3.0)), at: (7.0, 0.0, -2.5), material: Orange),
+        (name: "under-4", shape: Box(size: (3.0, 2.0, 3.0)), at: (7.0, 0.0, -5.5), material: Grey),
+        (name: "up-to-4", shape: Stairs(width: 3.0, steps: 10, rise: 0.2, run: 0.3), at: (7.0, 2.0, -5.5), material: White),
+        (name: "platform-4m", shape: Box(size: (3.0, 4.0, 3.0)), at: (7.0, 0.0, -8.5), material: Red),
+    ],
+)

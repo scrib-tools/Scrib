@@ -23,7 +23,9 @@
 //!   one offset per girdle (critical springs): `Lower` drops each
 //!   girdle by its legs' largest need; `Fit` follows their mean ground
 //!   offset capped by reach, then the body pitches between girdles and
-//!   rolls by `roll` (the "pelvis plus chest" extension of Johansen 2009).
+//!   rolls by `roll` (the "pelvis plus chest" extension of Johansen 2009);
+//!   `keep_length` raises either toward the mean at which the legs have
+//!   their animated length ([`crate::body`]).
 //! - `LookAt`: aim chain toward a smoothed target with a smoothed weight;
 //!   lets go of a target past `release` behind the head (hysteresis `rejoin`).
 //! - `SpineBend` / `Lean`: yaw into turns spread over the spine; roll by
@@ -39,6 +41,7 @@ use sf_anim::spring::{critical_spring, damper};
 use sf_anim::{LocalPose, ModelPose, Skeleton, update_subtree};
 
 use crate::asset::{BodyFit, FootGuards};
+use crate::body::{LegLengths, landing_share, rise_to_length};
 use crate::compiled::{CompiledGraph, GirdleSeg, Leg, Op};
 use crate::instance::{FootStats, GroundSample, Params, UpdateInputs};
 use crate::secondary::{Hit, HitState, SpringState, hit_react, spring_bones};
@@ -149,10 +152,11 @@ pub(crate) enum OpState {
     Angle(f32),
     /// Roll and pitch (`Lean`).
     Angles(f32, f32),
-    /// Per girdle: height offset and roll; per leg its lock; the op's
-    /// weight (`None` until the first update sets it without blending).
+    /// Per girdle: height offset, roll and the height `keep_length` raises
+    /// it to; per leg its lock; the op's weight (`None` until the first
+    /// update sets it without blending).
     Feet {
-        girdles: Vec<(Spring, Spring)>,
+        girdles: Vec<[Spring; 3]>,
         legs: Vec<LegState>,
         weight: Option<Spring>,
     },
@@ -188,7 +192,7 @@ impl OpState {
             Op::Lean { .. } => Self::Angles(0.0, 0.0),
             Op::FootPlacement { legs, girdles, .. } => {
                 Self::Feet {
-                    girdles: vec![(Spring::default(), Spring::default()); girdles.len()],
+                    girdles: vec![[Spring::default(); 3]; girdles.len()],
                     legs: vec![LegState::default(); legs.len()],
                     weight: None,
                 }
@@ -380,10 +384,7 @@ fn reach(model: &ModelPose, leg: &Leg) -> f32 {
 /// Highest rise of a limb's root joint (`hip`) that still lets the limb
 /// reach `target`.
 fn rise_cap(model: &ModelPose, leg: &Leg, target: Vec3) -> f32 {
-    let hip = model.translation(usize::from(leg.solved()[0]));
-    let r = reach(model, leg);
-    let d = horizontal(target - hip).length();
-    target.y - hip.y + if d < r { (r * r - d * d).sqrt() } else { 0.0 }
+    rise_to_length(model.translation(usize::from(leg.solved()[0])), target, reach(model, leg))
 }
 
 /// Moves the body so girdle `k` rises by `offsets[k]` and rolls by
@@ -443,7 +444,7 @@ pub(crate) fn run_ops(cx: &mut ProceduralCx<'_>, states: &mut [OpState], local: 
                     // Back in range (or handed back from physics), the op
                     // blends in from the animated pose with no stale lock.
                     legs.fill(LegState::default());
-                    girdles.fill((Spring::default(), Spring::default()));
+                    girdles.fill([Spring::default(); 3]);
                     *weight = Some(Spring::default());
                 }
                 OpState::Stride { drops, weight, ratio, .. } => {
@@ -699,12 +700,13 @@ type FootTarget<'a> = (&'a Leg, usize, Vec3, Option<Vec3>, Quat);
 fn foot_placement(
     cx: &mut ProceduralCx<'_>,
     op: &Op,
-    (springs, ls, weight): (&mut [(Spring, Spring)], &mut [LegState], &mut Option<Spring>),
+    (springs, ls, weight): (&mut [[Spring; 3]], &mut [LegState], &mut Option<Spring>),
     fading: bool,
     local: &mut LocalPose,
     model: &mut ModelPose,
 ) {
-    let Op::FootPlacement { legs, girdles, max_foot_angle, release, pelvis_halflife, body, roll, guards, gate } = op else { return };
+    let Op::FootPlacement { legs, girdles, max_foot_angle, release, pelvis_halflife, body, keep_length, stretch, land, rise_halflife, roll, guards, gate } = op else { return };
+    let keep_length = if cx.inputs.body.hips { *keep_length } else { 0.0 };
     let guards = &guards.tuned(&cx.inputs.foot);
     let (g, s, dt) = (cx.graph, cx.skeleton, cx.dt);
     if legs.is_empty() {
@@ -736,7 +738,7 @@ fn foot_placement(
     cx.feet.weight_max = cx.feet.weight_max.max(w);
     if w < 1e-3 {
         ls.fill(LegState::default());
-        springs.fill((Spring::default(), Spring::default()));
+        springs.fill([Spring::default(); 3]);
         return;
     }
 
@@ -776,6 +778,9 @@ fn foot_placement(
     };
     let unmove = Quat::from_rotation_y(-moved.yaw);
     let mut targets: Vec<FootTarget<'_>> = Vec::with_capacity(legs.len());
+    // Per leg: how much it carries the body, by its contact curve or its lock (a leg without a curve always does), else by
+    // how near the foot is to the ground.
+    let mut carries = Vec::with_capacity(legs.len());
     for (k, &li) in legs.iter().enumerate() {
         let leg = &g.legs[usize::from(li)];
         let st = &mut ls[k];
@@ -984,6 +989,8 @@ fn foot_placement(
                 target += st.offset;
             }
         }
+        let stands = leg.contact.is_none() || contact > 0.5 || planted.is_some();
+        carries.push(if stands { 1.0 } else { landing_share(f.y - clearance(leg.sole, leg_reach), land * leg_reach) });
         // The next update's probe for this leg goes where its foot is
         // targeted: a lock carried one more update by this update's root
         // delta (the controller casts after the mover moved), else the
@@ -1009,6 +1016,7 @@ fn foot_placement(
     cx.feet.locks += u32::try_from(ls.iter().filter(|st| st.lock.is_some()).count()).unwrap_or(u32::MAX);
     for (gi, gs) in girdles.iter().enumerate() {
         let mut lowest = 0.0f32;
+        let mut lengths = LegLengths::default();
         let (mut sum, mut cap, mut girdle_reach) = (0.0f32, f32::INFINITY, f32::INFINITY);
         let (mut left, mut right) = ((0.0f32, 0.0f32, 0u32), (0.0f32, 0.0f32, 0u32));
         for &k in &gs.legs {
@@ -1018,6 +1026,9 @@ fn foot_placement(
             lowest = lowest.min(delta);
             sum += delta;
             cap = cap.min(rise_cap(model, leg, target));
+            if keep_length > 0.0 {
+                lengths.add(model.translation(usize::from(leg.solved()[0])), f, target, reaches[i], (carries[i], guards.max_drop * reaches[i]), *stretch);
+            }
             girdle_reach = girdle_reach.min(reaches[i]);
             let side = f.x - model.translation(usize::from(leg.girdle)).x;
             if side > 1e-3 {
@@ -1048,7 +1059,7 @@ fn foot_placement(
         } else {
             0.0
         };
-        let (o, r) = &mut springs[gi];
+        let [o, r, up] = &mut springs[gi];
         // One owner of the girdle: reach is in the goal, the spring smooths
         // it, the drop and rise limits bound it (UE Foot Placement's pelvis
         // spring and max offset). Reach also bounds the spring itself: a
@@ -1059,6 +1070,21 @@ fn foot_placement(
             cx.feet.cap_bound += 1;
             *o = Spring { value: cap.max(lo), velocity: 0.0 };
             sprung = cap;
+        }
+        // Over that, the height at which the legs keep their length: on its
+        // own spring, so the girdle is never under what `body` alone gives.
+        if keep_length > 0.0 {
+            let (goal, bound) = lengths.fit(keep_length, goal, cap);
+            let goal = goal.clamp(lo, hi);
+            let rising = *rise_halflife > 0.0 && goal > up.value;
+            let mut raised = up.update(goal, if rising { *rise_halflife } else { *pelvis_halflife }, dt);
+            if raised > bound + 1e-4 {
+                *up = Spring { value: bound.max(lo), velocity: 0.0 };
+                raised = bound;
+            }
+            sprung = sprung.max(raised);
+        } else {
+            *up = *o;
         }
         // The host's own raise (a seat) is eased by the host and bounded by reach alone.
         let raise = if gi == 0 && cx.inputs.body_lift.is_finite() { cx.inputs.body_lift * w } else { 0.0 };
@@ -1071,7 +1097,7 @@ fn foot_placement(
     if !finite {
         cx.feet.non_finite += 1;
         ls.fill(LegState::default());
-        springs.fill((Spring::default(), Spring::default()));
+        springs.fill([Spring::default(); 3]);
         *weight = Some(Spring::default());
         return;
     }

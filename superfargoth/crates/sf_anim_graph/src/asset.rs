@@ -893,6 +893,11 @@ impl GradeLean {
     }
 }
 
+/// `FootPlacement`'s `land`: about 13 cm on a person.
+fn foot_land() -> f32 {
+    0.15
+}
+
 fn lod1() -> u8 {
     1
 }
@@ -1001,6 +1006,26 @@ pub enum OpSpec {
         pelvis_halflife: f32,
         #[serde(default)]
         body: BodyFit,
+        /// How far (0-1) the girdles go from `body`'s offset to the one at
+        /// which the legs have their animated length on average, as far as
+        /// the planted legs reach; never under `body`'s. 0: `body`'s alone.
+        #[serde(default)]
+        keep_length: f32,
+        /// The share (0-1) of what a planted leg has left to straight that
+        /// `keep_length` may use: less keeps the knee from snapping straight
+        /// as the foot pushes off.
+        #[serde(default = "one")]
+        stretch: f32,
+        /// How high over its stand (leg reaches) a foot starts to limit
+        /// `keep_length` as a planted one does: the hips come down with a
+        /// landing foot, not in the frame it lands.
+        #[serde(default = "foot_land")]
+        land: f32,
+        /// Half-life of the girdles' way up under `keep_length`, seconds
+        /// (down is `pelvis_halflife`): slow keeps them low from one landing
+        /// to the next instead of bobbing with each step. 0: as down.
+        #[serde(default)]
+        rise_halflife: f32,
         /// Share of the girdles' fitted side-slope roll the body takes (0–1).
         #[serde(default)]
         roll: f32,

@@ -426,6 +426,171 @@ Sources (opened 2026-12-07): [1] https://dev.epicgames.com/documentation/en-us/u
 [3] https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine ;
 [4] Overgrowth (Apache-2.0) commit 245fe48, `Data/Scripts/aschar.as` `HandleFootStance` (11746), `HandleAccelTilt` (7921).
 
+## Hips, lean and spring (Overgrowth pass) (2026-12-08; slice 1, hips, built, off by default; 2-5 design only)
+
+Three ideas from Overgrowth (`docs/research/overgrowth-2026-12-08.md`; commit 245fe48, Apache-2.0), checked against our ops. All of it
+runs on the drawn pose, after the graph: no capsule, intent, speed, camera or hit shape changes. Read in the code unless marked *guess*
+or *computed* (arithmetic on the springs, not run in the game). Files: `procedural.rs`, `instance.rs` = `sf_anim_graph/src/`.
+
+| Idea | Verdict | Why |
+|---|---|---|
+| Hips follow the feet | **adapt**: a share on `FootPlacement` | ours drops the hips to the lowest foot, all the way; theirs keeps each leg's length, with no limit on reach |
+| Lean with acceleration | **adopt, adapted**: new op `BodySway` | we have only a side roll of the trunk, at gain 0; theirs turns the whole body, feet included, and would pull planted feet off their locks |
+| Lean with speed | **reject** | the walk, jog and sprint clips already carry the posture of their speed; more of it feeds the "hunched" complaint (ledger 2026-11-12, BG-256) |
+| Spring for landing | **adopt, adapted**: a spring in the graph, kicked by the impact | a landing looks the same from any height, and a run cuts it at once |
+| Spring for crouching | **reject the mechanism, take the timing** | our joins already keep speed and can be cut at any moment; only their time (0.15 s) is short |
+| Spring for standing up | **reject** | seats, knockdowns and get-ups have clips; the settling joins fixed their ends (BG-257) |
+
+### 1. Hips
+
+**Today** (`procedural.rs:1005-1069`, humanoid `body: Lower`). Each leg's need is how far the ground moves its foot. The hips take the *lowest*
+need, never rise, and are capped so every leg reaches, swinging ones too; a 0.08 s critical spring smooths it. So the lower leg keeps its length
+and the upper one folds for both. Measured before the gait set (`ik-feel-diagnosis-2026-11-11.md` §7): hips 12 cm down walking up 20 degrees, 16 at 30,
+28-31 running down stairs. The owner saw that as "legs spreading" (PL-7). `body: Fit` (creatures) already takes the mean.
+**Theirs** (`mo.cpp:2726-2801`): hip height = mean over both legs of "where this leg has its animated length", x and z kept, 113 ms
+smoothing; a hip tilt of at most 0.2 rad that is gone at 1 m/s, with the chest kept upright.
+
+**As built** (2026-12-08, `sf_anim_graph/src/body.rs`, `procedural.rs` `foot_placement`): the design below, behind `anim.body.hips`, **off by default**, with three changes the measurements forced.
+- `land` (leg lengths, default 0.15, humanoid 0.3): a cap from the planted legs only made the hips jump 13-26 cm in the frame a foot landed downhill. A swinging leg's limit now
+  comes back over the last `land` of its way down (the contact curve and the plant still count it in full).
+- `rise_halflife` (s, default 0 = `pelvis_halflife`, humanoid 0.3): the mean of the legs moves with every step, so the hips rise slowly and drop as fast as before.
+- Two springs per girdle: today's runs unchanged, the raised one beside it, and the hips take the higher of the two. One slow spring sat *lower* than today downhill.
+
+*Measured* (`mw_graphs` `slope_walk::hips_over_the_feet`, player mover, gait clips, 60 fps; mean hip offset from the clip and bob of the body, cm, off -> on):
+
+| | hips walk | bob walk | hips jog | bob jog | hips sprint | bob sprint |
+|---|---|---|---|---|---|---|
+| up 10 | -5.4 -> -4.0 | 0.96 -> **1.41** | -7.4 -> -5.1 | 1.34 -> 1.33 | -7.4 -> -3.6 | 1.17 -> **1.62** |
+| up 20 | -9.8 -> -7.6 | 1.14 -> **1.51** | -14.8 -> -10.4 | 2.60 -> 1.78 | -14.8 -> -8.8 | 2.27 -> 2.28 |
+| up 30 | -13.5 -> -10.5 | 1.34 -> **1.59** | -23.3 -> -16.4 | 4.21 -> 2.46 | -22.8 -> -14.7 | 3.84 -> 2.54 |
+| down 20 | -7.9 -> -7.7 | 5.39 -> 5.26 | -7.6 -> -7.5 | 5.62 -> 5.53 | -10.2 -> -10.0 | 4.13 -> 3.99 |
+| stairs up | -4.8 -> -2.6 | 2.05 -> **2.19** | -0.5 -> -0.3 | 1.14 -> 1.21 | 0 -> 0 | 0.90 -> 0.90 |
+| stairs down | -21.8 -> -21.6 | 8.98 -> 8.89 | -30.3 -> -30.1 | 8.08 -> 8.16 | -31.5 -> -30.9 | 0.89 -> 0.84 |
+
+Foot slide, unplants and knee flips (0) are the same in every row, the flat too. The stance knee is straighter uphill (walk up 20: 64.7 -> 57.4 degrees), the fastest knee up to 4.4 degrees a frame
+faster (jog up 30). So it helps uphill and hardly downhill, where the long trailing leg is what holds the hips down. The clip's own bob is 1.2-1.3: walking uphill (and sprinting up 10 degrees) the body bobs more
+than now, by 2.5-4.5 mm, so the condition of slice 1 is **not met** and the switch stays off until the owner's look. Less `rise_halflife` raises the hips more and bobs more (0.0: -5.7 and 2.46 at a walk up 20);
+0.6 bobs like the clip (1.23) and gains 0.7 cm.
+
+**Design.** Two fields on `FootPlacement`, both defaulting to today's behaviour:
+- `keep_length` (0-1, default 0): how far the hips go from today's goal to the new one. New goal = the mean height at which each leg has its
+  animated length, under a cap from the **planted** legs only (a swinging foot that is too far is pulled in by the clamp at `:1098`).
+- `stretch` (0-1, default 1, full reach): the share of what a planted leg has left to straight that it may use. Without it the knee
+  snaps straight at each push-off. Same meaning as `guards.extension`, for the stance leg.
+
+The new goal is never below today's (`max` of the two), so the hips can only come up from where they are now. The humanoid sets
+`max_rise: 0.0`: hips never above the clip's, so a sitter whose feet rest on something is not lifted off the seat, and flat ground stays
+as now but for a lock that pulls a leg to its full length. *Where it will show:* slopes, stairs, sneaking, any bent-knee pose. *Where it won't:* a person standing straight
+with one foot on a lower step, whose long leg has nothing left to give.
+**Foot locks** are untouched (hips are fitted after the targets are chosen). **Trunk IK** runs later and pins the placed feet, so it starts
+from better hips; BG-262 is neither helped nor hurt on flat ground. Straighter legs come closer to BG-264's knee flip: the slice counts flips.
+**Hip tilt** is its own later slice (`tilt: (share, max, fade_from, fade_to, counter)`): the existing `roll` turns the trunk along and has no
+counter for a biped, and its 0.6 rad limit is a literal (`:1047`) that becomes a field then.
+
+### 2. Lean
+
+**Today** (`procedural.rs:608-621`). `Lean` rolls chest, upper chest and neck by side acceleration (`gain`) and pitches them by the slope. Nothing
+looks at forward or back acceleration. The gain went to 0 with the slope lean: the builder says "No turn roll (gain 0)" with no test behind it
+(`mw_graphs/src/build.rs:1239` before 19daf5c6; now `gain: 0.0` in `mw_humanoid.animgraph.ron:570`), and no ledger line says it was tried and refused. What was refused is the *slope* pitch, too strong and with the head hanging
+(PL-7), now small and confirmed (PL-10): it stays as it is. The op runs after the feet and may not turn the hips, as the thighs hang off them.
+
+**A clean acceleration.** Both hosts feed the mover's spring state (`avatar.rs:347`, `sf_controller_bevy/src/lib.rs:1146`): a value per tick, with
+peaks over 30 m/s² at a jog start (*computed*), read once per frame, so part of a push is missed at 30 fps. The op ignores it and uses
+the drawn velocity it already gets: `a = k (v - v_slow)`, with `v_slow` a low-pass of `v` at rate `k`, turned by `moved.yaw` each update. That is exactly
+the low-passed acceleration Overgrowth computes, without a difference of two frames, the same at any frame rate, and the same for
+player, NPC and creature. A steady speed, also of a ship underfoot, gives 0.
+
+**Design: op `BodySway`, after `StrideWarp`, before `FootPlacement`.** It moves and turns the root girdle, then solves the legs back to where the
+feet were, so the locks and the ground see unchanged feet. Feet stay and the body leans over them, which next to the feet is the same
+picture as their turn about the centre of mass. `pivot` says where: 0 the ground, 1 the hips (trunk only). The angle saturates softly (`max · tanh(gain · a / max)`), so a
+hard start never hits a wall. Hips that move forward ask more of the trailing leg: the drop goes through `StrideWarp`'s held need (no bob per step).
+The head is turned back like `Lean`'s `counter`.
+The goal is 0 in the air (`gate`), and while a montage plays in an **unmasked** slot (attack, roll, seat, chair, use): that clip owns the body. A drink in the
+upper slot keeps the lean. In first person the host feeds `AnimDrive::sway` 0: the eye is fixed, and a leaning chest would come into it.
+*Computed* with the numbers below: jog start 3.8 degrees, peak after 0.3 s; walk start 1.8; jog stop 3.9 back; jogging round a bend at 60 / 120 degrees a second
+2.1 / 3.5; an NPC starting or stopping a walk about 1. Overgrowth's own numbers would give 11 at our jog start, since our player speeds up faster.
+
+### 3. Spring
+
+**Landing today.** `jump` / `fall` go to `land` (Morrowind's `Jump@tail`) over 0.1 s on any touchdown, a run leaves it at once and other states when it ends
+(`mw_humanoid.animgraph.ron:475-480`). The rules have impact bands (`sf_action/src/base_rules.ron:38-55`) but no look per band. So a 1 m hop and a 4 m drop
+look the same, and a running landing shows nothing. Overgrowth snaps to a full crouch whatever the fall; ALS keeps the fall speed "for the landing strength" [5].
+**Design.** A `springs` table in the graph, next to `params` and `joins`: one damped value each, with a `goal` (number or parameter), `frequency`, `damping` and an
+optional `impact` kick. Its value reads like a Float parameter of that name anywhere a `ValueSpec` goes (a blend space, a layer weight, an op). `BodySway` takes
+one as `drop`: hips down by that share of the leg, feet kept, plus `bend` radians of trunk per unit. It works over any clip, the run included, so
+it adds to the landing clip instead of replacing it. Below 0 (the rebound) the hips rise only as far as the legs reach.
+The impact is a new one-shot input, `AnimDrive::impact` (m/s, kept until an update takes it). The player's feed sets it when its debounced `on_ground` comes back, from
+`ActionState::body.air_vspeed` (`sf_action/src/state.rs:75`): no second landing rule, none in water, none for a step-down miss. Fighters promoted from NPCs share that feed. Plain
+walkers never leave the ground in their graph (nobody feeds them `on_ground`), so they have no landing to soften.
+*Computed*, 0.88 m leg: drop from 1 m (6 m/s) 7 cm, at 9 m/s 12, at 12 m/s 14, deepest after 0.10 s, gone in about half a second.
+
+**Crouch today** is a state switch, `idle` to `sneak_idle`, by the `gait` join of 0.15 s. Driving it by the spring as a blend coordinate would play both poses' clips all the
+time and split the sneak from the state machine that owns stances, for a 7 % overshoot. A `crouch` join of 0.3 s gives the ease (*guess*; their spring
+first reaches the crouch after about 0.27 s, *computed*). The game's crouch itself stays instant. A crouch pose on a spring stays possible in data: `goal: "sneaking"`.
+
+### Data
+
+Everything is in the body's graph file (`bevyrrowind/base/animation/graphs/mw_humanoid.animgraph.ron`); a dev build reloads it on save (the animation restarts), a mod
+replaces the file. All numbers are *guesses* for the owner to judge, except frequency (Overgrowth's 1.74 Hz).
+
+```ron
+springs: { "land_dip": (goal: 0.0, frequency: 1.74, damping: 0.8, impact: Some((over: 2.0, gain: 0.5, max: 4.0))) },
+joins: { ..., "crouch": (time: 0.3, settle: false) },
+procedural: [ SpeedMatch(..), StrideWarp(..),
+  BodySway(pelvis: Rig("hips"),
+    lean: Some((forward: 0.0087, back: 0.0087, side: 0.0087,  // rad per m/s2 (0.5 degrees)
+                max: 0.087, pivot: 0.0, accel_halflife: 0.113, halflife: 0.06,
+                by_speed: [(0.0, 1.0)])),                     // (m/s, share): a stronger or weaker lean per gait
+    drop: Some((value: "land_dip", max: 0.25, bend: 0.6)),
+    counter: [(Rig("head"), 0.9)], gate: Some("on_ground"), max_lod: 1),
+  FootPlacement(.., keep_length: 1.0, stretch: 0.5, land: 0.3, rise_halflife: 0.3, guards: (.., max_rise: 0.0)), Lean(..), .. ]
+```
+
+| To change or add | Edit, no compile |
+|---|---|
+| Strength, limit, time of any of the three | the line above in the graph file |
+| More lean in the sprint than in the walk | `by_speed` |
+| Lean or landing dip for creatures | a `BodySway` line in `mw_creature.animgraph.ron` (`side` only for four legs); `hips` and legs come from the rig. Every creature shares that graph: one species alone needs its own graph |
+| A crouch, bow or flinch on a spring | a `springs` entry and a node or op that names it |
+
+New fields have serde defaults that leave other graphs as they are; `springs` defaults to empty. The compiled format number goes up, so one bake. Live switches for the
+scene, over every graph, as `FootPlacementTuning` does: `anim.body.hips` (bool, off: see "As built"), `.lean`, `.dip` (bool, on) and `.lean_scale`, `.dip_scale` (0-2, default 1); `Dev`, `Presentation`, in the
+catalogue, registered beside `add_foot_tunables`. No content name in Rust.
+
+**What the graph's notation must be able to say** (crouch only; the rest is ops and one table): no new state, two transitions that win over the general
+ones, with the same conditions: from `idle`, `turn_left`, `turn_right` to `sneak_idle`, and back, with `blend: Join("crouch")`. Plus the top-level `springs` map.
+
+### Slices (each a commit with its test; one builder, one context)
+
+1. **Hips (built 2026-12-08, off by default):** `keep_length`, `stretch`, switch, humanoid numbers, and the level, kit and scene below. Tests: defaults bit-identical; never below today's hips, never over the
+   planted legs' limit. Measured with `slope_walk player_ik_vs_walkers`, off / on. It ships on only if the hips come up on slopes or stairs without more foot
+   slide, knee flips or bob per step; else it stays behind its switch, with a ledger line.
+2. **Lean:** `BodySway` with `lean`, `AnimDrive::sway`, switch. Tests: toward the acceleration on all four sides, 0 at steady speed, same at 30, 60 and 144 fps, feet kept to
+   1 mm on the flat, 0 under a full-body montage, the mover's state identical on and off.
+3. **Landing:** `springs`, `AnimDrive::impact`, `drop`, switch. Tests: the dip grows with the impact, one kick per touchdown at any frame rate, none under `over`, in water or on stairs;
+   a made-up spring name drives a blend space.
+   → **owner's look** at 1-3, rough.
+4. **Crouch join:** data only, once transitions are written by hand in the graph file.
+5. *After the look, if 1 passed:* hip tilt for standing on uneven ground; then creatures (one data line and a look).
+
+Cost: one more two-bone solve per leg while the sway is not 0, none standing still; unmeasured, read from `anim/evaluate_cpu/ms` in slice 2.
+
+### The owner's check: scene `level-body-lab`
+
+Built with slice 1: the level, Alt+5 and question 1 (ANIM-23). Alt+6, Alt+7, the sliders and questions 2-4 come with slices 2 and 3.
+
+Level `body-lab.ron`, the player only, noon, clear, no scene camera, so it starts as the player in third person: a flat 40 m floor, a 20 degree ramp, comfortable stairs (0.15 / 0.30), platforms of 1, 2 and 4 m
+to jump from. Kit `body-lab.kit.ron`, keys already free in other kits (TK-6 tests them): **Alt+5** hips, **Alt+6** lean, **Alt+7** landing; sliders for lean and landing strength in the
+panel. One line on screen names what is on. A headless test proves that each switch changes the drawn pose and that the player gets up and off the platforms. Questions:
+1. Up and down the ramp and stairs: with Alt+5 on, does the walk look less crouched, with the feet still on the ground?
+2. Start, stop and turn at a jog: with Alt+6 on, does the body lean into it without looking drunk or stiff?
+3. Jump down from 1, 2 and 4 m, standing and running: with Alt+7 on, does the landing carry weight, and more from higher up?
+4. Do the controls feel exactly the same with everything on and off?
+
+**Not settled:** whether the dip doubles the landing clip's own bend (look at question 3 from a standstill); sway on a moving ship (the player's velocity is of the drawn root, base included);
+Unreal's pelvis modes (all legs, planted legs, front leg uphill) are known from a search excerpt of Epic's `EPelvisHeightMode` page only, whose text did not load.
+Source: [5] ALS-Community (`main`, opened 2026-12-08) `ALSCharacterAnimInstance.cpp:668`; its sister ALS-Refactored b754d6f `AlsAnimationInstance.cpp:829-917` leans by acceleration over its maximum, forward and side, clamped and damped, with no speed term on the ground.
+
 ## Industry comparison
 
 J9 (industry-audit.md), 2026-10-12, docs research only (`.sessions/j9m3.md`).

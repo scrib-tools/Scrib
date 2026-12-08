@@ -1174,7 +1174,7 @@ fn slope_lean_head_and_hands() {
                     }
                     let (w, top) = if deg == 0.0 { (World::new(), Vec2::new(12.0, 0.0)) } else { World::ramp(deg, 12.0) };
                     let (start, dir) = if up { (Vec3::new(-3.0, 0.0, 0.0), Vec3::X) } else { (Vec3::new(top.x + 3.0, top.y, 0.0), -Vec3::X) };
-                    let frames = ik_walk_with(&w, (start, dir * speed, gait, 1.0 + 16.0 / speed), true, None, edit);
+                    let frames = ik_walk_with(&|| humanoid_sim().unwrap(), &w, (start, dir * speed, gait, 1.0 + 16.0 / speed), true, None, edit);
                     let on: Vec<&IkFrame> = frames.iter().filter(|f| f.root.x >= 1.0 && f.root.x <= top.x - 1.0).collect();
                     assert!(!on.is_empty() && on.iter().all(|f| f.head.is_finite() && f.lean.is_finite() && f.hands.is_finite()), "{label} {g} {deg}: finite");
                     let n = on.len() as f32;
@@ -1561,6 +1561,11 @@ struct IkFrame {
     /// The hands' mean fore-aft offset from the pelvis (character +Z forward, m): placed and the twin's.
     hands: f32,
     twin_hands: f32,
+    /// Per leg: how far the knee stands in front of the hip-ankle line (m, along the leg's own forward), and how far from
+    /// straight it is (rad); the foot's contact curve.
+    knee_front: Vec<f32>,
+    knee_bend: Vec<f32>,
+    contact: Vec<f32>,
 }
 
 /// Walks the humanoid graph with the player's (`player`) or the walkers' mover and feed on
@@ -1568,14 +1573,13 @@ struct IkFrame {
 /// ground (the animated pose: no foot placement, no lean, no stride-warp grade term).
 /// `turn`: after that many seconds the intent velocity becomes the second value.
 fn ik_walk(world: &World, start: Vec3, velocity: Vec3, gait: sf_controller::Gait, seconds: f32, player: bool, turn: Option<(f32, Vec3)>) -> Vec<IkFrame> {
-    ik_walk_with(world, (start, velocity, gait, seconds), player, turn, &|_| {})
+    ik_walk_with(&|| humanoid_sim().unwrap(), world, (start, velocity, gait, seconds), player, turn, &|_| {})
 }
 
 /// [`ik_walk`] with `edit` applied to both graphs first (op data overrides).
 #[allow(clippy::many_single_char_names, clippy::too_many_lines, reason = "pose math")]
-fn ik_walk_with(world: &World, (start, velocity, gait, seconds): (Vec3, Vec3, sf_controller::Gait, f32), player: bool, turn: Option<(f32, Vec3)>, edit: &dyn Fn(&mut Sim)) -> Vec<IkFrame> {
-    let mut sim = humanoid_sim().unwrap();
-    let mut twin = humanoid_sim().unwrap();
+fn ik_walk_with(make: &dyn Fn() -> Sim, world: &World, (start, velocity, gait, seconds): (Vec3, Vec3, sf_controller::Gait, f32), player: bool, turn: Option<(f32, Vec3)>, edit: &dyn Fn(&mut Sim)) -> Vec<IkFrame> {
+    let (mut sim, mut twin) = (make(), make());
     edit(&mut sim);
     edit(&mut twin);
     let running = velocity.length() > 3.0;
@@ -1671,9 +1675,20 @@ fn ik_walk_with(world: &World, (start, velocity, gait, seconds): (Vec3, Vec3, sf
             twin_pelvis_abs: n.translation(pelvis).y,
             hands: hands.iter().map(|&h| m.translation(h).z - m.translation(pelvis).z).sum::<f32>() / 2.0,
             twin_hands: hands.iter().map(|&h| n.translation(h).z - n.translation(pelvis).z).sum::<f32>() / 2.0,
+            knee_front: sim.graph.legs.iter().map(|l| knee(m, l).0).collect(),
+            knee_bend: sim.graph.legs.iter().map(|l| knee(m, l).1).collect(),
+            contact: sim.graph.legs.iter().map(|l| l.contact.map_or(0.0, |c| sim.out.curves[usize::from(c)])).collect(),
         });
     }
     out
+}
+
+/// How far a leg's knee stands in front of its hip-ankle line, m (its girdle's rest forward is +Z), and its bend, rad.
+fn knee(m: &sf_anim::ModelPose, leg: &sf_anim_graph::Leg) -> (f32, f32) {
+    let [hip, knee, foot] = [0, 1, 2].map(|i| m.translation(usize::from(leg.joints[i])));
+    let axis = (foot - hip).normalize();
+    let off = (knee - hip) - axis * (knee - hip).dot(axis);
+    (off.z, (knee - hip).angle_between(foot - knee))
 }
 
 fn ik_row(label: &str, frames: &[&IkFrame]) -> String {
@@ -2320,4 +2335,106 @@ fn player_gaits() {
     turn_table();
     switch_table(&sim);
     jitter_table();
+}
+
+// --- Hips over the feet (locomotion.md "Hips, lean and spring", slice 1) -------------------------
+
+/// What [`hips_over_the_feet`] prints of one walk.
+fn hips_row(label: &str, frames: &[&IkFrame]) -> String {
+    let n = frames.len().max(1) as f32;
+    let legs = frames.first().map_or(0, |f| f.contact.len());
+    let offsets: Vec<f32> = frames.iter().map(|f| f.pelvis).collect();
+    let mean = offsets.iter().sum::<f32>() / n;
+    // The op's own up and down around its mean, and its largest change in one frame and change of that (a jolt).
+    let spread = |of: &dyn Fn(&IkFrame) -> f32| {
+        let m = frames.iter().map(|f| of(f)).sum::<f32>() / n;
+        (frames.iter().map(|f| (of(f) - m).powi(2)).sum::<f32>() / n).sqrt()
+    };
+    let bob = spread(&|f| f.pelvis);
+    let step = offsets.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+    let jolt = offsets.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f32::max);
+    let (mut slide, mut stance, mut flips, mut snap, mut bend, mut gap) = (0.0f32, 0.0f32, 0u32, 0.0f32, 0.0f32, 0.0f32);
+    for k in 0..legs {
+        for w in frames.windows(2) {
+            let down = w[0].contact[k] > 0.5 && w[1].contact[k] > 0.5;
+            if down {
+                let d = w[1].world_feet[k] - w[0].world_feet[k];
+                slide += Vec2::new(d.x, d.z).length();
+                stance += DT;
+                bend += w[1].knee_bend[k] * DT;
+            }
+            // A knee in front one frame and behind the next.
+            flips += u32::from(w[0].knee_front[k] * w[1].knee_front[k] < 0.0 && (w[0].knee_front[k] - w[1].knee_front[k]).abs() > 0.02);
+            snap = snap.max((w[1].knee_bend[k] - w[0].knee_bend[k]).abs());
+        }
+        gap = gap.max(frames.iter().filter(|f| f.contact[k] > 0.5).map(|f| f.foot[k].y.abs()).fold(0.0, f32::max));
+    }
+    format!(
+        "{label:34} hips {:+5.1} cm lowest {:+5.1} | body bob {:4.2} (clip {:4.2}) bob {:4.2} cm step {:4.2} jolt {:4.2} | slide {:4.1} cm/s | stance knee {:4.1} deg, fastest {:4.1} deg/frame, flips {flips} | unplants {:2} | foot moved up to {:4.1} cm",
+        mean * 100.0,
+        offsets.iter().copied().fold(f32::INFINITY, f32::min) * 100.0,
+        spread(&|f| f.pelvis_abs) * 100.0,
+        spread(&|f| f.twin_pelvis_abs) * 100.0,
+        bob * 100.0,
+        step * 100.0,
+        jolt * 100.0,
+        100.0 * slide / stance.max(1e-3),
+        (bend / stance.max(1e-3)).to_degrees(),
+        snap.to_degrees(),
+        frames.iter().map(|f| f.unplanted).sum::<u32>(),
+        gap * 100.0,
+    )
+}
+
+/// The shipped humanoid graph with its gait clips, the player's mover, the hips as before (`anim.body.hips` off) and over
+/// their feet (on), on the flat, ramps and stairs, up and down, at each gait. Against a twin without ground. Sanity only: finite.
+#[test]
+#[ignore = "measurement: hips over the feet, off and on"]
+fn hips_over_the_feet() {
+    use sf_controller::Gait;
+    let Some(base) = humanoid_sim_gait() else { return };
+    let sim = || Sim::new(base.graph.clone(), base.skeleton.clone(), base.clips.clone()).unwrap();
+    // The graph's numbers, then those of HIPS_ARMS="stretch,land,rise_halflife;..." on fewer walks.
+    let mut arms = vec![("off", None::<(f32, f32, f32)>), ("on", None)];
+    let sweep = std::env::var("HIPS_ARMS").unwrap_or_default();
+    for a in sweep.split(';').filter(|a| !a.is_empty()) {
+        let v: Vec<f32> = a.split(',').map(|x| x.parse().unwrap()).collect();
+        arms.push(("on", Some((v[0], v[1], v[2]))));
+    }
+    let mut walks: Vec<Walk> = vec![("flat".into(), World::new(), Vec3::new(-4.0, 0.0, 0.0), Vec3::X, (-99.0, 99.0))];
+    for deg in [10.0, 20.0, 30.0] {
+        let (w, top) = World::ramp(deg, 12.0);
+        walks.push((format!("up {deg}"), w, Vec3::new(-3.0, 0.0, 0.0), Vec3::X, (1.0, top.x - 1.0)));
+        let (w, top) = World::ramp(deg, 12.0);
+        walks.push((format!("down {deg}"), w, Vec3::new(top.x + 3.0, top.y, 0.0), -Vec3::X, (1.0, top.x - 1.0)));
+    }
+    let (w, top) = World::stairs(16, 0.15, 0.30);
+    walks.push(("stairs up".into(), w, Vec3::new(-3.0, 0.0, 0.0), Vec3::X, (0.5, top.x - 0.5)));
+    let (w, top) = World::stairs(16, 0.15, 0.30);
+    walks.push(("stairs down".into(), w, Vec3::new(top.x + 3.0, top.y, 0.0), -Vec3::X, (0.5, top.x - 0.5)));
+    if !sweep.is_empty() {
+        walks.retain(|w| ["up 20", "down 20", "stairs up", "stairs down"].contains(&w.0.as_str()));
+    }
+    for (speed, gait, label) in [(1.6f32, Gait::Walk, "walk 1.6"), (4.5, Gait::Run, "jog 4.5"), (7.0, Gait::Sprint, "sprint 7")] {
+        if !sweep.is_empty() && gait == Gait::Sprint {
+            continue;
+        }
+        eprintln!("--- {label} m/s");
+        for (name, world, start, dir, window) in &walks {
+            for (arm, over) in &arms {
+                let set = |s: &mut Sim| {
+                    s.body.hips = *arm != "off";
+                    for o in &mut s.graph.ops {
+                        if let (sf_anim_graph::Op::FootPlacement { stretch, land, rise_halflife, .. }, Some(v)) = (&mut o.op, over) {
+                            (*stretch, *land, *rise_halflife) = *v;
+                        }
+                    }
+                };
+                let frames = ik_walk_with(&sim, world, (*start, *dir * speed, gait, 1.0 + 16.0 / speed), true, None, &set);
+                assert!(frames.iter().all(|f| f.pelvis.is_finite() && f.foot.iter().all(|d| d.is_finite())), "finite");
+                let inside: Vec<&IkFrame> = frames.iter().filter(|f| f.root.x >= window.0 && f.root.x <= window.1).collect();
+                eprintln!("{}", hips_row(&format!("{name} {arm} {}", over.map_or(String::new(), |v| format!("{v:?}"))), &inside));
+            }
+        }
+    }
 }

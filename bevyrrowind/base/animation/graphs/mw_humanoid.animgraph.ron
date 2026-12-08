@@ -562,7 +562,11 @@
     // NPC run strafes skate. Uphill shorter (26 % at 30 degrees), downhill longer (14 %).
     StrideWarp(pelvis: Rig("hips"), max: 1.2, grade: (up: 0.45, down: 0.25), gate: "stride_warp"),
     // Feet on the ground, off in the air. A planted foot lets go once the body has turned 20 degrees past it.
-    FootPlacement(pelvis: Rig("hips"), guards: (unplant_angle: 0.34906584), gate: "on_ground"),
+    // The hips go where the legs keep their animated length, not down to the lowest foot (keep_length 0..1: none .. all the
+    // way); a standing leg gives at most half of what it has left to straight (stretch 0..1). Never over the clip's own
+    // height (max_rise 0): a sitter with its feet on something stays in its seat. They rise over rise_halflife seconds (less:
+    // higher hips, more bob per step) and a foot counts again over the last land of its way down (leg lengths). Only with anim.body.hips on.
+    FootPlacement(pelvis: Rig("hips"), keep_length: 1.0, stretch: 0.5, land: 0.3, rise_halflife: 0.3, guards: (unplant_angle: 0.34906584, max_rise: 0.0), gate: "on_ground"),
     // A few degrees into the slope, over the upper spine, never the lowest spine joint (the legs hang off it); the head
     // and the arms keep their animated pose. Owner 2026-11-25: "far too strong" at up 0.8, max 0.45. None while standing,
     // all of it from a slow walk on. up 0..1 rad per unit of grade, down 0..0.3, max 0..0.3 (0.15 = 8.6 degrees).

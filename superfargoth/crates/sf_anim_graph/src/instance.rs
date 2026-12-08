@@ -169,6 +169,8 @@ pub struct UpdateInputs<'a> {
     pub release_feet: bool,
     /// The foot placement tunables set over the graph's own guards.
     pub foot: crate::asset::FootTuning,
+    /// The body's tunables (hips over the feet).
+    pub body: crate::body::BodyTuning,
     /// The character takes its time between standing animations ([`crate::join`]): nobody steers it.
     pub settles: bool,
     /// The joins' tunables.

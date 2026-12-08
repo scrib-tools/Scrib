@@ -19,6 +19,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("ai-lab", include_str!("../../../../levels/ai-lab.kit.ron")),
     ("street-life", include_str!("../../../../levels/street-life.kit.ron")),
     ("turns", include_str!("../../../../levels/turns.kit.ron")),
+    ("body-lab", include_str!("../../../../levels/body-lab.kit.ron")),
 ];
 
 /// Every level name with a built-in kit.

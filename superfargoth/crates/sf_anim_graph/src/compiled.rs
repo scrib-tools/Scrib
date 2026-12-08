@@ -465,6 +465,10 @@ pub enum Op {
         release: f32,
         pelvis_halflife: f32,
         body: BodyFit,
+        keep_length: f32,
+        stretch: f32,
+        land: f32,
+        rise_halflife: f32,
         roll: f32,
         guards: FootGuards,
         /// The weight gate parameter (`Bool` or `Float`).
@@ -664,7 +668,7 @@ pub const LEAN_COUNTER_MAX: usize = 8;
 
 const MAGIC: &[u8; 4] = b"SFAG";
 /// Version of the compiled graph format.
-pub const GRAPH_FORMAT: u32 = 19;
+pub const GRAPH_FORMAT: u32 = 20;
 
 impl CompiledGraph {
     #[cfg(feature = "bake")]

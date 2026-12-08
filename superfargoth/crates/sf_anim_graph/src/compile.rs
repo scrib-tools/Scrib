@@ -1079,7 +1079,7 @@ impl Compiler<'_> {
                     let spine = weights(self, spine)?;
                     (Op::OrientationWarp { pelvis: self.joint(pelvis)?, spine, max_angle: *max_angle, halflife: *halflife }, *max_lod)
                 }
-                OpSpec::FootPlacement { pelvis, legs, max_foot_angle, release, pelvis_halflife, body, roll, guards, gate, max_lod } => {
+                OpSpec::FootPlacement { pelvis, legs, max_foot_angle, release, pelvis_halflife, body, keep_length, stretch, land, rise_halflife, roll, guards, gate, max_lod } => {
                     let (pelvis, legs) = (self.joint(pelvis)?, self.leg_list(legs)?);
                     let gate = gate.as_deref().map(|n| self.param_of_type(n, &[ParamType::Bool, ParamType::Float])).transpose()?;
                     (
@@ -1090,6 +1090,10 @@ impl Compiler<'_> {
                             release: *release,
                             pelvis_halflife: *pelvis_halflife,
                             body: *body,
+                            keep_length: keep_length.clamp(0.0, 1.0),
+                            stretch: stretch.clamp(0.0, 1.0),
+                            land: land.max(0.0),
+                            rise_halflife: rise_halflife.max(0.0),
                             roll: roll.clamp(0.0, 1.0),
                             guards: *guards,
                             gate,

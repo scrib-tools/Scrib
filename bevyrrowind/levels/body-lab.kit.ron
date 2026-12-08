@@ -1,0 +1,17 @@
+// The body lab's controls (scene `level-body-lab`; test-scene-kit.md, test-levels.md "Body lab"): the quick keys work with the
+// panel closed, Ctrl+Backspace (pad L3+R3) opens it. Off is the body as it was, and how the scene starts.
+Kit(
+  title: "Body lab",
+  sections: [
+    ( name: "Body", rows: [
+      Toggle( id: "hips", label: "Hips follow the feet", tunable: "anim.body.hips", key: "Alt+5" ),
+    ]),
+  ],
+  checks: [
+    ( id: "ANIM-23", look_for: "walk, jog and sprint up and down the yellow ramp and the blue stairs, then press Alt+5 (it starts off) and go again", questions: [
+      "Up and down the ramp and stairs: with Alt+5 on, does the walk look less crouched, with the feet still on the ground?",
+      "Walking uphill with Alt+5 on, does the body bob too much?",
+      "Do the controls feel exactly the same on and off?",
+    ]),
+  ],
+)

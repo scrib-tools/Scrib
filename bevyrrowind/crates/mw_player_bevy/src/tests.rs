@@ -56,12 +56,16 @@ fn app_with(fps: u32, keymap: &sf_ui::Keymap) -> (App, Entity) {
 
 /// [`app_with`], `setup` adding plugins before the app finishes.
 pub(crate) fn app_setup(fps: u32, keymap: &sf_ui::Keymap, setup: impl FnOnce(&mut App)) -> (App, Entity) {
-    let level = Level::parse(LEVEL).expect("flat-slopes parses");
+    app_on(&Level::parse(LEVEL).expect("flat-slopes parses"), fps, keymap, setup)
+}
+
+/// [`app_setup`] on `level`.
+pub(crate) fn app_on(level: &Level, fps: u32, keymap: &sf_ui::Keymap, setup: impl FnOnce(&mut App)) -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins((TaskPoolPlugin::default(), bevy_time::TimePlugin, bevy_input::InputPlugin, EnhancedInputPlugin))
         .add_plugins((SfActionPlugin::<Statics>::default(), ActionInputPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(fps))))
-        .insert_resource(statics(&level))
+        .insert_resource(statics(level))
         .insert_resource(rules(&[], None));
     setup(&mut app);
     // `EnhancedInputPlugin` creates its context registry in `finish` (`App::run` calls it).
@@ -93,7 +97,7 @@ fn unmock(app: &mut App, e: Entity) {
 }
 
 /// The drawn root.
-fn root(app: &App, player: Entity) -> Vec3 {
+pub(crate) fn root(app: &App, player: Entity) -> Vec3 {
     let body = app.world().get::<ActionBody>(player).unwrap();
     let t = app.world().get::<Transform>(player).unwrap();
     WorldPos::ORIGIN.delta_f32(body.frame_origin.offset(t.translation))

@@ -1155,6 +1155,8 @@ mod tests;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]
+mod tests_body_lab;
+#[cfg(test)]
 mod tests_pose_families;
 #[cfg(test)]
 mod tests_feel;

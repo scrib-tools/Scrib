@@ -1358,6 +1358,16 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-22"],
         ),
+        // ---- Body lab (levels/body-lab.ron; controls levels/body-lab.kit.ron) ----
+        (
+            name: "level-body-lab",
+            level: "body-lab",
+            hour: 12.0,
+            description: "Body lab: you, in third person, on a flat floor with a 20 degree ramp, comfortable stairs and platforms 1, 2 and 4 m up",
+            look_for: "ramp and stairs, up and down: the hips stay up and the feet stay on the ground",
+            flags: ["--weather", "clear"],
+            checks: ["ANIM-23"],
+        ),
         // ---- AI lab (levels/ai-lab.ron, AIL-2b1; controls levels/ai-lab.kit.ron) ----
         (
             name: "level-ai",

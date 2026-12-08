@@ -21,6 +21,7 @@
 
 pub mod asset;
 mod blendspace;
+pub mod body;
 #[cfg(feature = "bake")]
 mod compile;
 mod compiled;

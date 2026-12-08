@@ -358,3 +358,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Overgrowth
+
+- Source: https://github.com/WolfireGames/overgrowth, commit `245fe4828631c84c0023d29d1525f5716ccb6106`,
+  `Source/Objects/movementobject.cpp` (`DoHipIK`).
+- Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0). Copyright 2022 Wolfire Games LLC. No `NOTICE` file.
+- Adapted into: `crates/sf_anim_graph/src/body.rs` (the hips go to the mean height at which each leg keeps its animated
+  length), rewritten in Rust with the changes its module docs list.

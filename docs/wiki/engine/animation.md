@@ -36,8 +36,8 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   about 24 transitions between groups of states; a `Switch` on the weapon stance (`hh`, `1h`, `2c`, `2w`) per movement;
   the code's side (parameters, slots, states it looks at) is `mw_graphs/src/names.rs`; `upper` and `full` slots; torch arm layer; above both slots, 24 attack accent `Additive` nodes (`upper` mask, one-frame `<G>@<s>.antic|.over` key poses, params `accent.<group>.<section>.*`, default 0; AN34b, driven by `mw_player_bevy` from the playing Morrowind section clip).
   Op stack order: `SpeedMatch` (0.5-2.2, `rate_share` 0.5, `gate speed_match`), `StrideWarp` (max 1.2, `gate
-  stride_warp`), `FootPlacement` (unplant 20 deg, `gate on_ground`), `Lean` (grade up 0.3, max 0.15 rad, rise with speed 0.2-1.2 m/s (none standing); trunk chest .45, upperChest .4, neck
-  .15, then `counter` head .9 and upper arms .85 turned back toward their pre-lean pose, `GRAPH_FORMAT` 12 then, 16 today (`compiled.rs:626`); `gate lean`), `LookAt`, `FullBodyIk` (hands onto `hand_l`/`hand_r`, weights
+  stride_warp`), `FootPlacement` (unplant 20 deg, `gate on_ground`; `keep_length` 1, `stretch` 0.5, `land` 0.3, `rise_halflife` 0.3 count only with `anim.body.hips` on, default **off**), `Lean` (grade up 0.3, max 0.15 rad, rise with speed 0.2-1.2 m/s (none standing); trunk chest .45, upperChest .4, neck
+  .15, then `counter` head .9 and upper arms .85 turned back toward their pre-lean pose, `GRAPH_FORMAT` 12 then, 20 today (`compiled.rs`); `gate lean`), `LookAt`, `FullBodyIk` (hands onto `hand_l`/`hand_r`, weights
   `hand_body_l`/`_r`, feet pinned, A0; an object use's host raises them past the arm's reach, 2026-12-07), `HandIk` x2,
   then `HitReact` and `SpringBones` (not in first person).
 - **Gait set** (A3, 2026-11-12; nodes `walk.none.gait`... of the graph file): humanoid free
@@ -88,6 +88,9 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
 - **Sync groups across states** (`instance.rs:1489-1503`, `join` `:1611`): a member entering alone (an inertialized
   switch stops the old state at once) joins the last update's leader by markers or phase (UE sync groups keep their
   position across updates); with no member for an update the group forgets.
+- **Hips over the feet** (`keep_length` > 0 and `anim.body.hips`; `sf_anim_graph/src/body.rs`, 2026-12-08): off, the hips go down to the lowest foot's need. On,
+  a second spring goes to the mean height at which each leg keeps its animated length, capped by the legs that carry the body, and the hips take the higher of the two. Live resource `AnimBody`
+  (`sf_anim_bevy`), bound by `walkers::add_body_tunables`. Numbers and why it is off: spec locomotion.md "Hips, lean and spring". Scene `level-body-lab`.
 - **Foot IK** (`FootPlacement`, `procedural.rs`): needs ground samples; without them its weight is 0, so no lock, no
   pelvis drop and no grade. NPCs: `sf_controller_bevy::FootProbes` via `feed_animators` (which resolves its five parameter names once per graph and writes a dormant mover's constant feed once per animator, not every frame: perf pass 2026-12-06); player:
   `bevyrrowind/crates/mw_player_bevy/src/avatar.rs:213-289` (drawn root frame, dropped under Warp/Clip moves and with

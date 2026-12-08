@@ -103,9 +103,9 @@ const GRAPH: &str = r#"(
 const SPEED: &str = "SpeedMatch(min: 0.5, max: 2.2, rate_share: 0.3)";
 const STRIDE: &str = r#"StrideWarp(pelvis: Joint("hips"), legs: ["l", "r"], min: 0.6, max: 1.6)"#;
 const FEET: &str = r#"FootPlacement(pelvis: Joint("hips"), legs: ["l", "r"], body: Lower)"#;
-const NATURAL: f32 = 1.2;
+pub(super) const NATURAL: f32 = 1.2;
 
-fn rig(clip: &str, ops: &str) -> Rig {
+pub(super) fn rig(clip: &str, ops: &str) -> Rig {
     let skeleton = biped();
     let mut src = source(&skeleton);
     for c in [swing_walk(&skeleton), planted_walk(&skeleton, "planted", 0.0), planted_walk(&skeleton, "heeloff", 0.02)] {

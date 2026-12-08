@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use sf_anim::{Clip, EventEdge, RootDelta, Skeleton};
+use sf_anim_graph::body::BodyTuning;
 use sf_anim_graph::slot::LATE_CLIP;
 use sf_anim_graph::{
     BindError, Binding, CompiledGraph, GraphInstance, GraphOutput, GroundSample, IkTarget, MontageClip, MontageId, NodeKind, ParamType, Params,
@@ -53,6 +54,8 @@ pub struct Sim {
     pub ground: Vec<Option<GroundSample>>,
     /// The look-at target (character space), as `AnimDrive::look_target`; `None`: no look.
     pub look_target: Option<Vec3>,
+    /// The body's tunables, as `AnimBody` (default: the game's).
+    pub body: BodyTuning,
     ik: Vec<Option<IkTarget>>,
     warp: Vec<Option<WarpTarget>>,
 }
@@ -62,7 +65,7 @@ impl Sim {
         let instance = GraphInstance::new(&Binding::new(&graph, &skeleton, &clips)?);
         let out = GraphOutput::new(&graph);
         let (ground, ik, warp) = (vec![None; graph.probe_count()], vec![None; graph.ik_targets.len()], vec![None; graph.warp_targets.len()]);
-        Ok(Self { graph, skeleton, clips, instance, out, time: 0.0, events: Vec::new(), notices: Vec::new(), velocity: Vec3::ZERO, moved: RootDelta::ZERO, turn_rate: 0.0, lod: 0, ground, look_target: None, ik, warp })
+        Ok(Self { graph, skeleton, clips, instance, out, time: 0.0, events: Vec::new(), notices: Vec::new(), velocity: Vec3::ZERO, moved: RootDelta::ZERO, turn_rate: 0.0, lod: 0, ground, look_target: None, body: BodyTuning::default(), ik, warp })
     }
 
     fn binding(&self) -> Binding<'_> {
@@ -103,6 +106,7 @@ impl Sim {
                 turn_rate: self.turn_rate,
                 ground: &self.ground,
                 look_target: self.look_target,
+                body: self.body,
                 ik_targets: &self.ik,
                 warp_targets: &self.warp,
                 ..UpdateInputs::default()

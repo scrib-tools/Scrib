@@ -260,3 +260,11 @@ yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on 
 - Status: awaiting owner (2026-12-08). Not seen in the game.
 - **PASS with a defect (owner 2026-12-08, 82ea55fe):** "it's good but they have this little 'jolt' at the end when their animation will blend suddenly with their idle pose" (BG-257). **Jolt fixed, PASS (owner 2026-12-08, f029d276 on `wt/joins`):** the jolt at the end of a turn is gone ("yes, well done"), the end looks natural, not slow or floaty ("yeah good"), the feet stay put ("yes").
 - **Seen again (owner 2026-12-08, 19daf5c6, graphs as files):** stand and turn as before: yes; a live graph edit arrives and goes back without a restart: yes. But "some jumps and jolts still", "very noticeable" from the turn to the idle on 2 of the 5 (BG-265, open).
+
+### ANIM-23: the hips on slopes and stairs (`owner_launch.sh scene level-body-lab`)
+- Kind: test scene `level-body-lab` (dev build, after a `bevyrrowind bake`), noon, you in third person. Kit key (`levels/body-lab.kit.ron`): `Alt+5` hips follow the feet on / off (starts off); the toast names the arm (`Hips follow the feet: ...`).
+- Built: going uphill or upstairs the hips no longer sink to the lower foot but stay up as far as the standing legs allow. Off by default: at a walk uphill the body bobs a few mm more per step.
+- Do: walk, jog and sprint up the yellow ramp (left) and the blue stairs beside it, and down again; `Alt+5`; the same again. Downhill hardly differs.
+- Reachable (headless): `mw_player_bevy` `tests_body_lab`. Measured: `mw_graphs` `slope_walk::hips_over_the_feet`.
+- Ask (yes/no): (1) Up and down the ramp and stairs: with `Alt+5` on, does the walk look less crouched, with the feet still on the ground? (2) Does the body bob more than you like at a walk uphill? (3) Do the controls feel exactly the same on and off?
+- Status: awaiting owner (2026-12-08). Not seen in the game.

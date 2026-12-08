@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
 use sf_action::{SlotKey, Tick, WarpOutput};
-use sf_anim::fixtures::{biped, gait};
+use sf_anim::fixtures::{biped, gait, sampled};
 use sf_anim::{ClipRules, CookSettings, Looping, RootPose, cook_clip};
 use sf_anim_bevy::{AnimAsset, AnimTier, Animator};
 use sf_anim_graph::{CompileSource, compile_str};
@@ -623,11 +623,21 @@ fn avatar_view_per_camera_view_and_fade() {
 
 /// [`asset`]'s walk with two legs and a `FootPlacement` op (pelvis drop, foot lock).
 fn ik_asset() -> Arc<AnimAsset> {
+    ik_asset_with(r#"FootPlacement(pelvis: Joint("hips"), legs: ["l", "r"])"#, 0.0)
+}
+
+/// [`ik_asset`] with `op` as its one procedural op, the knees bent by `knee` radians all the way.
+pub(crate) fn ik_asset_with(op: &str, knee: f32) -> Arc<AnimAsset> {
     let skeleton = biped();
-    let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+    let mut src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+    for shin in ["shin_l", "shin_r"].into_iter().filter(|_| knee > 0.0) {
+        let bent = skeleton.rest()[skeleton.find(shin).unwrap()].rotation * Quat::from_rotation_x(knee);
+        src.tracks.push(sf_anim::SourceTrack { joint: shin.into(), rotation: Some(sampled(1.0, move |_| bent)), ..Default::default() });
+    }
     let rules = ClipRules { looping: Looping::Whole, ..ClipRules::default() };
     let clip = cook_clip(&skeleton, &src, &rules, &CookSettings::default()).unwrap();
     let ron = r#"(
+        params: [(name: "on_ground", kind: Bool(true))],
         clips: {"walk": (source: "walk")},
         nodes: {"walk": Clip(clip: "walk")},
         layers: [(node: "walk")],
@@ -635,9 +645,10 @@ fn ik_asset() -> Arc<AnimAsset> {
             (name: "l", hip: Joint("thigh_l"), knee: Joint("shin_l"), foot: Joint("foot_l")),
             (name: "r", hip: Joint("thigh_r"), knee: Joint("shin_r"), foot: Joint("foot_r")),
         ],
-        procedural: [FootPlacement(pelvis: Joint("hips"), legs: ["l", "r"])],
-    )"#;
-    let graph = compile_str("avatar-ik", ron, &skeleton, &mut Clips(clip.clone())).unwrap();
+        procedural: [OP],
+    )"#
+    .replace("OP", op);
+    let graph = compile_str("avatar-ik", &ron, &skeleton, &mut Clips(clip.clone())).unwrap();
     let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
     Arc::new(AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
 }
