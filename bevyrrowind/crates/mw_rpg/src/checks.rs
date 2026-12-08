@@ -47,13 +47,13 @@ impl PackTexts {
     }
 
     /// Each file by its VFS path through `read` (the mounted profile, so a mod's file wins), the
-    /// shipped file where `read` has none. Returns the paths that fell back.
+    /// shipped file where `read` has none, an empty one where that is gone too. Returns the paths `read` lacks.
     pub fn read(read: &dyn Fn(&str) -> Option<String>) -> (Self, Vec<&'static str>) {
         let mut missing = Vec::new();
         let mut file = |path: &'static str| {
             read(path).unwrap_or_else(|| {
                 missing.push(path);
-                mw_base::GAME.text(path)
+                shipped_or_empty(path)
             })
         };
         let texts = Self {
@@ -72,6 +72,11 @@ impl PackTexts {
         pack.extend(DialoguePack::parse(&self.chat).map_err(|e| format!("{CHAT_PATH}: {e}"))?);
         Ok((replies, pack))
     }
+}
+
+/// The shipped file at `path`, or a pack file that says nothing: its lines are gone, the rest of the dialogue stays.
+pub(crate) fn shipped_or_empty(path: &str) -> String {
+    mw_base::GAME.read(path).unwrap_or_else(|_| "()".to_owned())
 }
 
 /// The fact key prefix of the player's attributes and skills.

@@ -50,9 +50,10 @@ pub const NOTICE_DRIVE: &str = "notice";
 /// Applies [`DEFAULT_DRIVES`] into `source` (drive kinds registered first, [`crate::register_drive_kinds`]).
 ///
 /// # Errors
-/// The file does not parse (a shipped-file bug: tests parse it).
+/// The file is missing or does not parse.
 pub fn apply_default_drives(db: &mut RecordDb, source: SourceId) -> Result<FileOutcome, FileError> {
-    apply_record_file(db, source, &sf_base::FRAMEWORK.text(DEFAULT_DRIVES), RecordFormat::Ron)
+    let text = sf_base::FRAMEWORK.read(DEFAULT_DRIVES).map_err(|e| FileError { message: e.to_string(), line: 0, column: 0 })?;
+    apply_record_file(db, source, &text, RecordFormat::Ron)
 }
 
 /// Notice tunables (`ai.notice.*`, bound in `sf_ai_bevy`).

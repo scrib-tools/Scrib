@@ -14,11 +14,14 @@ use crate::avatar::PlayerFeed;
 use crate::tests::{Statics, action, app_on, mock, root};
 use crate::tests_avatar::ik_asset_with;
 
-const LEVEL: &str = include_str!("../../../levels/body-lab.ron");
-const KIT: &str = include_str!("../../../levels/body-lab.kit.ron");
+/// `levels/<file>` of the checkout.
+fn file(file: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../levels").join(file);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
 
 fn level() -> Level {
-    Level::parse(LEVEL).expect("body-lab parses")
+    Level::parse(&file("body-lab.ron")).expect("body-lab parses")
 }
 
 /// The top centre of the level's box `name`.
@@ -133,7 +136,8 @@ fn apart(a: &[Vec3], b: &[Vec3]) -> f32 {
 
 #[test]
 fn each_switch_of_the_kit_changes_the_pose_and_not_the_path() {
-    let switches: Vec<&str> = KIT.split("Toggle(").skip(1).filter_map(|r| r.split("tunable: \"").nth(1)?.split('"').next()).collect();
+    let kit = file("body-lab.kit.ron");
+    let switches: Vec<&str> = kit.split("Toggle(").skip(1).filter_map(|r| r.split("tunable: \"").nth(1)?.split('"').next()).collect();
     assert!(switches.contains(&"anim.body.hips") && switches.contains(&"anim.body.lean"), "{switches:?}");
     let off: Vec<(&str, Value)> = switches.iter().map(|s| (*s, Value::Bool(false))).collect();
     let (path, still) = tour(&off);

@@ -5,10 +5,11 @@
 //! checkout the exe was built from. There is no compiled-in copy: it would go stale and hide a broken package.
 //!
 //! **Game code reads these files through the VFS**, where the folder is a layer and a mod wins. [`BaseFolder::text`] is
-//! for tests, viewers and the few defaults that exist before a VFS does.
+//! for tests and viewers; a fallback in the game takes [`BaseFolder::read`]: a file can be gone while it runs.
 
 use std::fmt;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -69,12 +70,20 @@ impl BaseFolder {
 
     /// The text of one file, `/`-separated below the folder, without a byte order mark.
     ///
+    /// # Errors
+    /// The folder or the file is missing or not UTF-8; the message names the file.
+    pub fn read(&self, path: &str) -> io::Result<String> {
+        let file = self.dir().map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?.join(path);
+        let text = fs::read_to_string(&file).map_err(|e| io::Error::new(e.kind(), format!("base content {}: {e}", file.display())))?;
+        Ok(text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text))
+    }
+
+    /// [`Self::read`] for tests and viewers.
+    ///
     /// # Panics
-    /// The folder or the file is missing or not UTF-8: a broken package, or a wrong path in a test.
+    /// Where [`Self::read`] gives an error: a broken package, or a wrong path in a test.
     pub fn text(&self, path: &str) -> String {
-        let file = self.dir().unwrap_or_else(|e| panic!("{e}")).join(path);
-        let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("base content {}: {e}", file.display()));
-        text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text)
+        self.read(path).unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// Every file below the subfolder `prefix` whose name ends in `.<extension>`, as `/`-separated paths below this
@@ -127,6 +136,7 @@ mod tests {
         let gone = BaseFolder::new("gone", "no/such/folder");
         let error = gone.dir().unwrap_err();
         assert_eq!(error.tried.len(), 2);
+        assert_eq!(gone.read("a.ron").unwrap_err().kind(), io::ErrorKind::NotFound);
         let text = error.to_string();
         assert!(text.contains("`gone`") && text.contains("no/such/folder") && text.contains(" and "), "{text}");
     }
@@ -139,5 +149,7 @@ mod tests {
             assert!(file.starts_with("framework/records/"), "{file}");
             assert!(!FRAMEWORK.text(&file).is_empty(), "{file}");
         }
+        let missing = FRAMEWORK.read("framework/no_such.ron").unwrap_err();
+        assert!(missing.kind() == io::ErrorKind::NotFound && missing.to_string().contains("no_such.ron"), "{missing}");
     }
 }

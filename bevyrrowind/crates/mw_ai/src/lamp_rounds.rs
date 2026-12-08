@@ -46,10 +46,14 @@ pub struct LampRoundsData {
     pub towns: Vec<TownRound>,
 }
 
-/// The data file does not parse.
+/// The data file does not read or parse.
 #[derive(Debug, thiserror::Error)]
-#[error("lamp rounds: {0}")]
-pub struct LampRoundsError(#[from] ron::error::SpannedError);
+pub enum LampRoundsError {
+    #[error("lamp rounds: {0}")]
+    Read(#[from] std::io::Error),
+    #[error("lamp rounds: {0}")]
+    Parse(#[from] ron::error::SpannedError),
+}
 
 /// Why a town gets no round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +94,7 @@ impl LampRoundsData {
 
     /// The shipped data (no VFS: tests, viewers).
     pub fn builtin() -> Result<Self, LampRoundsError> {
-        Self::parse(&mw_base::GAME.text(PATH))
+        Self::parse(&mw_base::GAME.read(PATH)?)
     }
 
     /// Each town against `db` (module docs).

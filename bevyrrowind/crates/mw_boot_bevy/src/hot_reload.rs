@@ -107,7 +107,7 @@ mod dev {
 
     /// A watcher on the animation library folder (module docs); `None` without the folder.
     fn watch_library(tx: Sender<Vec<String>>) -> Option<VfsWatcher> {
-        let dir = mw_bake::sources::AnimSources::local().dir;
+        let (dir, _) = mw_bake::sources::local_dir();
         if !dir.is_dir() {
             return None;
         }

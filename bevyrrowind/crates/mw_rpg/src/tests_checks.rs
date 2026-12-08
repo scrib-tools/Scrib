@@ -124,4 +124,8 @@ fn pack_texts_read_by_path_and_fall_back_per_file() {
     assert!(pack.checks.is_empty(), "the replaced file's checks are gone");
     let (_, shipped) = PackTexts::builtin().pack().expect("the shipped files compile");
     assert!(!shipped.checks.is_empty());
+    // A file that is nowhere says nothing, and the others still load.
+    assert_eq!(crate::checks::shipped_or_empty("dialogue/no_such.ron"), "()");
+    let gone = PackTexts { replies: "()".into(), chat: "()".into(), ..PackTexts::builtin() };
+    assert_eq!(gone.pack().expect("compiles").1.checks, shipped.checks);
 }

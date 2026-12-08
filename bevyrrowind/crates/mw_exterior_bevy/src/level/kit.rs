@@ -1,15 +1,13 @@
 //! A level's scene kit (`levels/<name>.kit.ron` beside the level; `superfargoth/docs/specs/test-scene-kit.md`):
-//! the controls the scene's panel offers. Found as the level is (the current folder's `levels/`, then next to
-//! the exe, then built in), parsed and validated on load; its rows' actions are registered by the lab's module
+//! the controls the scene's panel offers. Found as the level is ([`super::file_text`], then built in), so a new kit is
+//! a new file and nothing here; parsed and validated on load; its rows' actions are registered by the lab's module
 //! and its bindings checked once the plugins are in (`sf_scenekit_bevy`).
-
-use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use sf_scenekit_bevy::sf_scenekit::Kit;
 use sf_scenekit_bevy::{ActiveKit, VerdictFile};
 
-/// Kits built into the exe (the repo's `levels/`), used when no file is found.
+/// Kits built into the exe, used when no file is found. No new ones: a kit is found as a file.
 const BUILT_IN: &[(&str, &str)] = &[
     ("sparring", include_str!("../../../../levels/sparring.kit.ron")),
     ("talk-lab", include_str!("../../../../levels/talk-lab.kit.ron")),
@@ -19,22 +17,13 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("ai-lab", include_str!("../../../../levels/ai-lab.kit.ron")),
     ("street-life", include_str!("../../../../levels/street-life.kit.ron")),
     ("turns", include_str!("../../../../levels/turns.kit.ron")),
-    ("body-lab", include_str!("../../../../levels/body-lab.kit.ron")),
 ];
-
-/// Every level name with a built-in kit.
-pub fn built_in() -> impl Iterator<Item = &'static str> {
-    BUILT_IN.iter().map(|(n, _)| *n)
-}
 
 /// The kit of level `name`, if it has one; a kit that does not parse is an error.
 pub fn find(name: &str) -> Result<Option<Kit>, String> {
     let file = format!("{name}.kit.ron");
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    for path in std::iter::once(PathBuf::from("levels").join(&file)).chain(exe_dir.map(|d| d.join("levels").join(&file))) {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            return Kit::parse(&text).map(Some).map_err(|e| format!("{}: {e}", path.display()));
-        }
+    if let Some((path, text)) = super::file_text(&file) {
+        return Kit::parse(&text).map(Some).map_err(|e| format!("{}: {e}", path.display()));
     }
     BUILT_IN
         .iter()
@@ -91,7 +80,7 @@ mod tests {
 
     /// TK-6: no kit's quick key (`Alt+N`: Alt or the digit N) and not the open chord's key is bound by the game or
     /// read as a dev key, so a scene control never fires a game action (fails when someone binds Alt+3 or 3).
-    /// Every `levels/*.kit.ron` is built in, so the shipped exe has it too.
+    /// Every `levels/*.kit.ron` is found by its level's name.
     #[test]
     fn quick_keys_and_the_open_chord_collide_with_no_game_or_dev_key() {
         let game = game_bindings();
@@ -112,7 +101,7 @@ mod tests {
         let kits = kits();
         assert!(kits.len() >= 2);
         for (level, kit) in &kits {
-            assert!(super::BUILT_IN.iter().any(|(n, _)| n == level), "{level}.kit.ron is not built in");
+            assert!(super::find(level).is_ok_and(|k| k.is_some()), "{level}.kit.ron is not found");
             for (key, row) in kit.quick_keys() {
                 let digit = format!("key:Digit{}", key.digit());
                 assert!(!taken(&digit), "{level}: {} ({}) collides with a game or dev binding of {digit}", key.label(), row.id());

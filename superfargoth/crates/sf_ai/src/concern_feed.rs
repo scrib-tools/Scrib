@@ -93,9 +93,10 @@ pub fn register_concern_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
 /// Applies [`DEFAULT_CONCERNS`] into `source` (kinds registered first).
 ///
 /// # Errors
-/// The file does not parse (a shipped-file bug: tests parse it).
+/// The file is missing or does not parse.
 pub fn apply_default_concerns(db: &mut RecordDb, source: SourceId) -> Result<FileOutcome, FileError> {
-    apply_record_file(db, source, &sf_base::FRAMEWORK.text(DEFAULT_CONCERNS), RecordFormat::Ron)
+    let text = sf_base::FRAMEWORK.read(DEFAULT_CONCERNS).map_err(|e| FileError { message: e.to_string(), line: 0, column: 0 })?;
+    apply_record_file(db, source, &text, RecordFormat::Ron)
 }
 
 /// A raise of one feed.

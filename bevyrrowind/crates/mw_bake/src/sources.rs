@@ -47,6 +47,14 @@ pub enum DirOrigin {
     Explicit,
 }
 
+/// The local library folder: [`LIBRARY_ENV`], else [`default_dir`].
+pub fn local_dir() -> (PathBuf, DirOrigin) {
+    match std::env::var_os(LIBRARY_ENV) {
+        Some(dir) => (PathBuf::from(dir), DirOrigin::Env),
+        None => (default_dir(), DirOrigin::Default),
+    }
+}
+
 /// The manifest and the folder holding the user's library files.
 #[derive(Clone, Debug)]
 pub struct AnimSources {
@@ -58,20 +66,23 @@ pub struct AnimSources {
 }
 
 impl AnimSources {
-    /// The shipped manifest over the local folder ([`LIBRARY_ENV`], else
-    /// [`default_dir`]), then the bundled one.
+    /// The shipped manifest over the local folder ([`local_dir`]), then the bundled one (tests, viewers, tools).
+    ///
+    /// # Panics
+    /// The shipped manifest is missing or does not parse ([`SourcesManifest::builtin`]).
     pub fn local() -> Self {
-        let (dir, origin) = match std::env::var_os(LIBRARY_ENV) {
-            Some(dir) => (PathBuf::from(dir), DirOrigin::Env),
-            None => (default_dir(), DirOrigin::Default),
-        };
-        Self { manifest: SourcesManifest::builtin().clone(), dir, origin, bundled: Some(bundled_dir()) }
+        Self::over_local(SourcesManifest::builtin().clone())
+    }
+
+    fn over_local(manifest: SourcesManifest) -> Self {
+        let (dir, origin) = local_dir();
+        Self { manifest, dir, origin, bundled: Some(bundled_dir()) }
     }
 
     /// [`Self::local`] with the manifest the content serves at `animation/sources.ron` (MQ21,
     /// [`SourcesManifest::from_vfs`]): the shipped one unless a mod or loose file replaces it.
     pub fn local_from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
-        Ok(Self { manifest: SourcesManifest::from_vfs(vfs)?, ..Self::local() })
+        SourcesManifest::from_vfs(vfs).map(Self::over_local)
     }
 
     /// BG-178: refuses a bake that would silently drop the library clips the last bake used

@@ -160,23 +160,26 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
     named.unwrap_or(&level.cameras[0])
 }
 
-/// A level by name (`levels/<name>.ron` in the current folder, then next to
-/// the exe, then in the checkout this was built from, then built in) or by `.ron` path; parsed and validated.
+/// The first `levels/<file>` in the current folder, next to the exe, or in the checkout this was built from.
+fn file_text(file: &str) -> Option<(PathBuf, String)> {
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let checkout = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../levels"));
+    [Some(PathBuf::from("levels")), exe_dir.map(|d| d.join("levels")), Some(checkout)].into_iter().flatten().find_map(|dir| {
+        let path = dir.join(file);
+        std::fs::read_to_string(&path).ok().map(|text| (path, text))
+    })
+}
+
+/// A level by name ([`file_text`] of `<name>.ron`, then built in) or by `.ron` path; parsed and validated.
 pub fn find(name: &str) -> Result<(String, Level), Box<dyn std::error::Error>> {
     let parse = |text: &str, source: &str| Level::parse(text).map_err(|e| format!("{source}: {e}"));
     if Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("ron")) {
         let text = std::fs::read_to_string(name).map_err(|e| format!("{name}: {e}"))?;
         return Ok((name.to_owned(), parse(&text, name)?));
     }
-    let file = format!("{name}.ron");
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let checkout = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../levels"));
-    for dir in [Some(PathBuf::from("levels")), exe_dir.map(|d| d.join("levels")), Some(checkout)].into_iter().flatten() {
-        let path = dir.join(&file);
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            let source = path.display().to_string();
-            return Ok((source.clone(), parse(&text, &source)?));
-        }
+    if let Some((path, text)) = file_text(&format!("{name}.ron")) {
+        let source = path.display().to_string();
+        return Ok((source.clone(), parse(&text, &source)?));
     }
     let (_, text) = BUILT_IN
         .iter()

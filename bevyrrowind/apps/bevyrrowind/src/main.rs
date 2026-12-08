@@ -1022,7 +1022,7 @@ fn run(cli: Cli) -> Result {
             let (vfs, content) = load(&install, false)?;
             let census = mw_bake::census::run(&content.db, &vfs);
             print!("{census}");
-            let path = json.unwrap_or_else(|| mw_bake::sources::AnimSources::local().dir.join("generated").join("bands.json"));
+            let path = json.unwrap_or_else(|| mw_bake::sources::local_dir().0.join("generated").join("bands.json"));
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }

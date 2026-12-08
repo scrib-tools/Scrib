@@ -1226,8 +1226,8 @@ pub(crate) fn register_tunables(app: &mut App) {
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
 }
 
-/// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the embedded
-/// copies without one. A VFS missing one (the builtin mod not mounted) is warned about.
+/// The pack's dialogue files from `vfs` (a mod's file at the same path wins), the base folder's
+/// without one. A VFS missing one (the builtin mod not mounted, a deleted file) is warned about.
 pub fn pack_texts(vfs: Option<&sf_vfs::Vfs>) -> PackTexts {
     let Some(vfs) = vfs else { return PackTexts::builtin() };
     let read = |path: &str| {
@@ -1236,7 +1236,7 @@ pub fn pack_texts(vfs: Option<&sf_vfs::Vfs>) -> PackTexts {
     };
     let (texts, missing) = PackTexts::read(&read);
     if !missing.is_empty() {
-        warn!("dialogue: {missing:?} not in the VFS; the embedded copies stand");
+        warn!("dialogue: {missing:?} not in the VFS; taken from the base folder, without their lines if they are gone there too");
     }
     texts
 }

@@ -92,10 +92,14 @@ pub struct AiLabData {
     pub owners: Vec<LabOwner>,
 }
 
-/// The lab data does not parse.
+/// The lab data does not read or parse.
 #[derive(Debug, thiserror::Error)]
-#[error("ai lab data: {0}")]
-pub struct AiLabDataError(#[from] ron::error::SpannedError);
+pub enum AiLabDataError {
+    #[error("ai lab data: {0}")]
+    Read(#[from] std::io::Error),
+    #[error("ai lab data: {0}")]
+    Parse(#[from] ron::error::SpannedError),
+}
 
 impl AiLabData {
     /// Parses `text` (unknown fields are errors).
@@ -105,7 +109,7 @@ impl AiLabData {
 
     /// The shipped data (no VFS: tests, viewers).
     pub fn builtin() -> Result<Self, AiLabDataError> {
-        Self::parse(&mw_base::GAME.text(VFS_PATH))
+        Self::parse(&mw_base::GAME.read(VFS_PATH)?)
     }
 }
 
