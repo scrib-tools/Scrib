@@ -24,6 +24,7 @@
 //! - [`local_shadows`]: the one-rule lamp shadow policy over the atlas (local-shadows v2,
 //!   `shadow.lamp.v2`, off by default; replaces `lamp_cache` in L4).
 
+mod background;
 mod cascade_hold;
 mod caster_grid;
 mod cascades;
@@ -111,6 +112,7 @@ pub use shadow_budget::{
 };
 pub use upscale::{ActiveUpscaling, TemporalHistory, UpscalingSetting, UpscalingSupport};
 pub use env_refresh::EnvMapRefresh;
+pub use background::ExposedBackground;
 pub use exposure::{AutoExposureSupport, CameraExposureConfig, CameraPlace, ExposureCut, ExposureReadout};
 pub use quality::{ShadowQualityPlugin, SunShadowQuality, ViewPrepassBase, ViewQuality, ViewQualityCamera, ViewQualityParam};
 pub use shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats};
@@ -468,6 +470,7 @@ impl Plugin for SkyPlugin {
         night::build(app);
         env_refresh::build(app);
         exposure::build(app);
+        background::build(app);
         path::build(app);
         proxy::build(app);
         upscale::build(app);

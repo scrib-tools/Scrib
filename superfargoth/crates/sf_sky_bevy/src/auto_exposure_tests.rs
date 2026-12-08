@@ -67,6 +67,41 @@ fn adapted_exposure_overrides_the_extracted_camera() {
     assert_eq!(main.get::<Exposure>(e).expect("exposure").ev100, 7.0);
 }
 
+/// A flat background is its colour, to the bit, at its EV100 and scales by the exposure the view is drawn with;
+/// a view that isn't pre-exposed (the ray-traced path: corrected at tonemapping) keeps the reference's. A frame
+/// that extracts no new camera doesn't scale twice, and a camera without one keeps its own clear colour.
+#[test]
+fn a_background_is_exposed_like_the_view() {
+    use crate::ExposedBackground;
+    use bevy::ecs::system::RunSystemOnce;
+    let (mut main, mut render) = (World::new(), World::new());
+    let room = Exposure { ev100: 7.0 };
+    let color = LinearRgba::new(0.05, 0.1, 0.2, 1.0);
+    let background = ExposedBackground { color, ev100: 7.0 };
+    let [auto, traced, plain] = [(); 3].map(|()| render.spawn(extracted_camera(room.exposure())).id());
+    for view in [auto, traced] {
+        render.entity_mut(view).insert(background);
+    }
+    main.spawn((AutoExposure::default(), room, RenderEntity::from(auto)));
+    main.spawn((AutoExposure { pre_exposure: false, ..default() }, room, RenderEntity::from(traced)));
+    let mut clears = |read_back: Option<f32>| {
+        pre_expose(&mut main, &mut render, read_back);
+        for _ in 0..2 {
+            render.run_system_once(crate::background::expose_backgrounds).expect("runs");
+        }
+        [auto, traced, plain].map(|v| match render.get::<ExtractedCamera>(v).expect("camera").clear_color {
+            ClearColorConfig::Custom(c) => Some(c.to_linear()),
+            _ => None,
+        })
+    };
+    assert_eq!(clears(None), [Some(color), Some(color), None], "no reading yet: the reference");
+    assert_eq!(clears(Some(7.0)), [Some(color), Some(color), None], "adapted to the reference");
+    let brighter = LinearRgba::new(0.2, 0.4, 0.8, 1.0);
+    assert_eq!(clears(Some(5.0)), [Some(brighter), Some(color), None], "two stops open");
+    let darker = LinearRgba::new(0.025, 0.05, 0.1, 1.0);
+    assert_eq!(clears(Some(8.0)), [Some(darker), Some(color), None], "a stop closed");
+}
+
 struct Lab {
     app: App,
     camera: Entity,
@@ -85,7 +120,8 @@ impl Lab {
     }
 
     /// Runs frames until `done`, checking on each that the view renders at the read-back exposure and
-    /// that TAA gets exactly this frame's exposure over the last one's. Returns the last EV100.
+    /// that TAA gets exactly this frame's exposure over the last one's, and that the background is exposed
+    /// with this frame's too. Returns the last EV100.
     fn run(&mut self, what: &str, mut done: impl FnMut(Option<f32>) -> bool) -> Option<f32> {
         let camera = self.app.world().get::<Exposure>(self.camera).copied().expect("exposure");
         let mut last = self.frame();
@@ -96,6 +132,11 @@ impl Lab {
             let now = self.frame();
             assert_eq!(now.1, now.0.map_or(camera.exposure(), |ev100| Exposure { ev100 }.exposure()), "{what}: the view's exposure");
             assert_eq!(now.2, now.1 / last.1, "{what}: TAA's history factor");
+            let background = self.app.world().get::<crate::ExposedBackground>(self.camera).expect("background").at(now.1);
+            let ClearColorConfig::Custom(clear) = self.app.sub_app(RenderApp).world().get::<ExtractedCamera>(self.view).expect("camera").clear_color else {
+                panic!("{what}: no background");
+            };
+            assert_eq!(clear.to_linear(), background, "{what}: the background");
             last = now;
         }
         last.0
@@ -117,6 +158,7 @@ fn a_gpu_meters_and_pre_exposes_the_view() {
             .disable::<PipelinedRenderingPlugin>(),
     )
     .add_plugins(AutoExposurePlugin);
+    crate::background::build(&mut app);
     let mut images = app.world_mut().resource_mut::<Assets<Image>>();
     let target = images.add(Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None));
     let mut white = Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 6 }, TextureDimension::D2, vec![255; 24], TextureFormat::Rgba8Unorm, RenderAssetUsages::all());
@@ -132,6 +174,7 @@ fn a_gpu_meters_and_pre_exposes_the_view() {
             TemporalAntiAliasing::default(),
             Skybox { image: Some(sky), brightness: 4000.0, ..default() },
             AutoExposure::default(),
+            crate::ExposedBackground { color: LinearRgba::rgb(0.1, 0.2, 0.3), ev100: 9.7 },
         ))
         .id();
     app.finish();
@@ -199,6 +242,10 @@ fn a_gpu_meters_and_pre_exposes_the_view() {
     let render = lab.app.sub_app(RenderApp).world();
     assert_eq!(render.get::<ExtractedCamera>(view).expect("camera").exposure, Exposure { ev100: 9.7 }.exposure());
     assert!(render.get::<ViewExposureTexture>(view).is_none() && render.get::<AdaptedExposureView>(view).is_none());
+    lab.app.world_mut().entity_mut(camera).remove::<crate::ExposedBackground>();
+    lab.app.update();
+    let clear = lab.app.sub_app(RenderApp).world().get::<ExtractedCamera>(view).expect("camera").clear_color;
+    assert!(matches!(clear, ClearColorConfig::Default), "the camera's own clear colour is back");
 }
 
 /// What the meter really reads on open ground under the rendered clear sky (no clouds), over the

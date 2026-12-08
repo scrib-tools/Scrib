@@ -12,7 +12,6 @@ use std::collections::{BTreeMap, HashMap};
 
 use bevy_app::{App, PostUpdate, Update};
 use bevy_camera::visibility::RenderLayers;
-use bevy_camera::{Camera, ClearColorConfig};
 use bevy_camera_controller::free_camera::FreeCameraState;
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
@@ -28,7 +27,7 @@ use mw_interaction::{DefaultAction, runs_default};
 use mw_world::CellEnvironment;
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
 use sf_sky_bevy::sf_sky::ExposurePlace;
-use sf_sky_bevy::{CameraPlace, SkyCamera};
+use sf_sky_bevy::{CameraPlace, ExposedBackground, SkyCamera};
 use sf_terrain_bevy::{TerrainCamera, TerrainPatch};
 use sf_world::{DoorLink, LinkEnd, Location, Worldspace, WorldspaceId};
 use sf_world_bevy::{
@@ -100,9 +99,10 @@ pub fn placed_door_link(
 pub struct Environments(pub HashMap<WorldspaceId, CellEnvironment>);
 
 /// An interior's look (no sky in its cell flags): the cell's ambient light
-/// as a camera override and the fog color it clears to. `None`: the
+/// as a camera override and the fog color it clears to, as it shows at
+/// [`mw_assets::SCENE_EV100`] like the cell's other colors. `None`: the
 /// worldspace shows the sky (the exterior, or a cell that behaves like one).
-pub fn interior_look(env: Option<&CellEnvironment>, calibration: &LightCalibration) -> Option<(AmbientLight, Color)> {
+pub fn interior_look(env: Option<&CellEnvironment>, calibration: &LightCalibration) -> Option<(AmbientLight, ExposedBackground)> {
     let env = env.filter(|e| !e.sky)?;
     let (amb, fog) = env.atmosphere.map_or(([0.3; 3], [0.0; 3]), |a| (a.ambient, a.fog_color));
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=255")]
@@ -113,7 +113,8 @@ pub fn interior_look(env: Option<&CellEnvironment>, calibration: &LightCalibrati
         brightness: global.brightness,
         affects_lightmapped_meshes: global.affects_lightmapped_meshes,
     };
-    Some((ambient, Color::srgb(fog[0], fog[1], fog[2])))
+    let color = Color::srgb(fog[0], fog[1], fog[2]).to_linear();
+    Some((ambient, ExposedBackground { color, ev100: mw_assets::SCENE_EV100 }))
 }
 
 /// `--use-door`: cross the nearest door once the start has settled.
@@ -354,12 +355,12 @@ pub fn worldspace_look(
     off: Res<Off>,
     mut ambient: ResMut<GlobalAmbientLight>,
     outdoors: Option<ResMut<sf_audio_bevy::ListenerOutdoors>>,
-    mut cams: Query<(Entity, &mut Camera, Has<SkyCamera>, Has<TerrainCamera>), With<DoorUser>>,
+    cams: Query<(Entity, Has<SkyCamera>, Has<TerrainCamera>), With<DoorUser>>,
     mut seen: Local<Option<(Entity, WorldspaceId)>>,
     mut saved: Local<ExteriorLook>,
 ) {
     let Some(ws) = active.0.clone() else { return };
-    let Ok((cam, mut camera, has_sky, has_terrain)) = cams.single_mut() else { return };
+    let Ok((cam, has_sky, has_terrain)) = cams.single() else { return };
     // The camera too: a world built again (main menu, a load) has a new one, maybe in the same place.
     if seen.as_ref().is_some_and(|(c, s)| *c == cam && *s == ws) || registry.get(&ws).is_none() {
         return;
@@ -375,24 +376,22 @@ pub fn worldspace_look(
     // (`exterior::light_layers`; on an interior's layer they lit the office with
     // the noon sun for the frame of a portal crossing, the white flash, portals.md).
     let mut e = commands.entity(cam);
-    if let Some((amb, clear)) = interior_look(env, &calibration) {
+    if let Some((amb, background)) = interior_look(env, &calibration) {
         if saved.ambient.is_none() {
             saved.ambient = Some(ambient.clone());
         }
         *ambient = GlobalAmbientLight { color: amb.color, brightness: amb.brightness, ..GlobalAmbientLight::default() };
         // The sky camera left its `AmbientLight` override on the camera,
         // which wins over the global resource: the cell's replaces it.
-        e.remove::<(SkyCamera, TerrainCamera, sf_atmos_bevy::CloudCamera)>().insert(amb);
-        camera.clear_color = ClearColorConfig::Custom(clear);
+        e.remove::<(SkyCamera, TerrainCamera, sf_atmos_bevy::CloudCamera)>().insert((amb, background));
         info!("worldspace look: interior {}", ws.as_str());
         return;
     }
     // Under the sky again: `SkyCamera` brings its own override back.
-    e.remove::<AmbientLight>();
+    e.remove::<(AmbientLight, ExposedBackground)>();
     if let Some(a) = saved.ambient.take() {
         *ambient = a;
     }
-    camera.clear_color = ClearColorConfig::Default;
     if sky && !has_sky && !off.has(Part::Sky) {
         e.insert(SkyCamera { environment_light: !off.has(Part::Envmap), ..SkyCamera::default() });
         if !off.has(Part::Clouds) || !off.has(Part::Fog) {
@@ -497,6 +496,37 @@ mod tests {
         // One-way links only leave from `a`.
         let inn = Location::new(WorldspaceId::new("inn"), WorldPos::from_f64(glam::DVec3::ZERO));
         assert!(pick(&links, &inn, Some(Vec3::NEG_Z), REACH_M).is_none());
+    }
+
+    /// The camera clears to the room's fog colour as it showed before the eye adapted, at the exposure the room's
+    /// light is calibrated for, and to nothing of it back under the sky.
+    #[test]
+    fn a_rooms_background_is_its_fog_colour_at_the_scenes_exposure() {
+        let room = WorldspaceId::new("a room");
+        let atmosphere = mw_world::worldspaces::Atmosphere { ambient: [0.2; 3], sunlight: [0.0; 3], fog_color: [0.1, 0.25, 0.5], fog_density: 1.0 };
+        let env = CellEnvironment { atmosphere: Some(atmosphere), sky: false, water_level: None };
+        let mut app = App::new();
+        app.insert_resource(Environments(HashMap::from([(room.clone(), env)])))
+            .init_resource::<LightCalibration>()
+            .init_resource::<Off>()
+            .init_resource::<WorldspaceRegistry>()
+            .init_resource::<GlobalAmbientLight>()
+            .insert_resource(ActiveWorldspace(None));
+        let cam = app.world_mut().spawn(DoorUser).id();
+        app.add_systems(Update, worldspace_look);
+        let mut enter = |ws: &WorldspaceId| {
+            WorldspaceRegistry::ensure_in(app.world_mut(), ws);
+            app.insert_resource(ActiveWorldspace(Some(ws.clone())));
+            app.update();
+            app.world().get::<ExposedBackground>(cam).copied()
+        };
+        let fog = Color::srgb(0.1, 0.25, 0.5).to_linear();
+        for _ in 0..2 {
+            let background = enter(&room).expect("a room's background");
+            assert_eq!(background, ExposedBackground { color: fog, ev100: 7.0 });
+            assert_eq!(background.at(bevy_camera::Exposure { ev100: 7.0 }.exposure()), fog, "as before");
+            assert_eq!(enter(&mw_world::ids::exterior()), None, "the sky's");
+        }
     }
 
     /// AIL-2a: a placed door's link leaves from the door, lands where asked, and leads back nowhere.
