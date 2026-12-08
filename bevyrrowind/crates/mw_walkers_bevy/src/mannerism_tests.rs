@@ -40,7 +40,6 @@ use crate::physics::Dead;
 
 const HZ: usize = 60;
 static SHIPPED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/mannerisms.ron"));
-static GRAPH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("animation/graphs/mw_humanoid.animgraph.ron"));
 
 fn db(text: &str) -> RecordDb {
     let mut db = RecordDb::new();
@@ -130,8 +129,9 @@ fn the_shipped_rows_are_valid_and_their_clips_are_in_the_humanoid_graph() {
     let (table, issues) = MannerismTable::from_db(&db(&SHIPPED));
     assert!(issues.is_empty(), "{issues:?}");
     assert!(!table.rows().is_empty() && table.landmark_count() > 0);
+    let graph = mw_graphs::asset(mw_graphs::Template::Humanoid);
     for m in table.rows() {
-        assert!(GRAPH.contains(&format!("\"{}\": (source:", m.clip)), "{}: no clip {}", m.id.as_str(), m.clip);
+        assert!(graph.clips.contains_key(&m.clip), "{}: no clip {}", m.id.as_str(), m.clip);
         assert!(m.when.near.as_ref().is_none_or(|n| n.landmark == "fire"), "{}: no landmark is that", m.id.as_str());
     }
 }
