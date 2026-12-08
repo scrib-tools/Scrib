@@ -561,6 +561,7 @@ pub(crate) fn update_deform(
         view_from_world,
         clip_from_world,
         casters,
+        serial: stats.deform_captures,
     });
     memory.last = Some((capture, origin));
 }

@@ -29,6 +29,8 @@ use sf_surface::view::{
 };
 
 use crate::ShelterFarSettings;
+use sf_sky_bevy::sun_view::Capture;
+
 use crate::shelter::{LevelState, LevelUniform, level_frame};
 
 const N: i32 = SHELTER_SIZE.cast_signed();
@@ -243,7 +245,7 @@ fn frame(near: &mut Level, far: &mut Level, tree: &Tree, origin: WorldPos, cam: 
     let around = Vec3::new((f64::from(tree.world.x) - o.x) as f32, -o.y as f32, (f64::from(tree.world.y) - o.z) as f32);
     let run = |l: &mut Level| {
         let u = LevelUniform { clip: &mut l.clip, shelter: &mut l.shelter, canopy: &mut l.canopy };
-        level_frame(&mut l.state, &l.level, l.test, origin, Some(cam), true, dt, false, u)
+        level_frame(&mut l.state, &l.level, l.test, origin, Some(cam), true, dt, false, Capture::Drawn, u)
     };
     let (far_pass, far_redraw) = run(far);
     let (near_pass, near_redraw) = run(near);
@@ -322,4 +324,25 @@ fn tree_shelter_stays_under_the_tree_through_recentres() {
     }
     assert!(shifted && checked > 5000);
     assert!(failures.is_empty(), "{} of {checked} reads wrong, first: {:#?}", failures.len(), &failures[..failures.len().min(12)]);
+}
+
+/// A redraw whose meshes were skipped (their shadow pipelines still building) is not a map: nothing
+/// is taken in, nothing is redrawn while it would be empty again, and the map comes in with the
+/// redraw that was drawn (gi.md O1: the first capture stayed empty for a still camera).
+#[test]
+fn a_redraw_counts_once_it_was_drawn() {
+    let mut l = Level::new(NEAR_LEVEL, 0.0);
+    let mut run = |capture| {
+        let u = LevelUniform { clip: &mut l.clip, shelter: &mut l.shelter, canopy: &mut l.canopy };
+        let (pass, redraw) = level_frame(&mut l.state, &NEAR_LEVEL, 0.0, WorldPos::default(), Some(Vec3::Y), true, 0.1, false, capture, u);
+        (pass.is_some(), redraw.is_some(), l.shelter.x > 0.0)
+    };
+    assert_eq!(run(Capture::Waiting), (false, true, false), "asked for");
+    for _ in 0..100 {
+        assert_eq!(run(Capture::Waiting), (false, false, false), "no map, and no redraw that would be empty too");
+    }
+    assert_eq!(run(Capture::Redraw), (false, true, false), "it can be drawn now: asked for again");
+    assert_eq!(run(Capture::Waiting), (false, false, false));
+    assert_eq!(run(Capture::Drawn), (true, false, true), "drawn: the pack and the uniform take it in");
+    assert_eq!(run(Capture::Drawn), (false, false, true), "once");
 }

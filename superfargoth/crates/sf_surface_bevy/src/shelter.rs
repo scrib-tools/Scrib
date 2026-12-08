@@ -51,8 +51,10 @@
 //! redraws.) The centre snaps to the world texel grid (`shelter_center_world`) and what the
 //! maps say is eased in over ~2.4 s by the exposure pack (`crate::exposure`), so the remaining
 //! changes (a caster streaming in, the edge fade moving) fade instead of popping. The uniform
-//! switches to a redraw's clip the frame after its request, when the pack takes the drawn maps
-//! in (`ExposureClock`).
+//! switches to a redraw's clip when the pack takes the drawn maps in (`ExposureClock`): once the
+//! render world says both maps were drawn (`SunViewReport`, the frame after the request or the next
+//! one). A redraw whose meshes were skipped (the first one, while their shadow pipelines build) is
+//! not taken in: it is asked for again when it can be drawn, and until then the last map holds.
 //!
 //! Far level (SW-5e, owner 2026-11-16: snow under trees still sank as the camera neared): the
 //! raised cover stands out to the near-field handoff, but the near maps know shelter only within
@@ -73,9 +75,10 @@ use bevy_camera::visibility::{
     InheritedVisibility, RenderLayers, SetViewVisibility, ViewVisibility, VisibilityRange,
 };
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_image::{Image, ImageSampler};
 use bevy_light::NotShadowCaster;
-use bevy_math::{Mat4, Vec3, Vec4};
+use bevy_math::{IVec2, Mat4, Vec3, Vec4};
 use bevy_mesh::Mesh3d;
 use bevy_mesh::skinning::SkinnedMesh;
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
@@ -83,7 +86,7 @@ use bevy_render::sync_world::{MainEntity, RenderEntity};
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::DiagCounters;
-use sf_sky_bevy::sun_view::{IndexedCasterBatch, StaticCastersChanged, SunViewRequest, SunViewSource};
+use sf_sky_bevy::sun_view::{Capture, IndexedCasterBatch, StaticCastersChanged, SunViewReport, SunViewRequest, SunViewSource};
 use sf_surface::view::{
     DebugView, ExposureClock, ExposureMode, ExposurePass, NEAR_LEVEL, SHELTER_LEAF_PASS, SHELTER_SIZE, ShelterLevel,
     ShelterTrigger, outer_uv_map,
@@ -184,8 +187,11 @@ pub(crate) struct LevelState {
     origin: Option<sf_coords::WorldPos>,
     /// Which exposure pass runs (`crate::exposure`), and the held map's world texel.
     clock: ExposureClock,
-    /// The clip of the redraw requested last frame: the uniform takes it with its pass.
-    pending_clip: Option<Mat4>,
+    /// The requested redraw's world texel and clip, until it was drawn and the pack and the
+    /// uniform took it in.
+    pending: Option<(IVec2, Mat4)>,
+    /// The last request's number (`SunViewRequest::serial`), the same for both maps.
+    serial: u64,
 }
 
 /// Both levels' state across frames.
@@ -326,8 +332,9 @@ fn change_meets(change: &StaticCastersChanged, camera: Vec3, level: &ShelterLeve
 
 /// One level's frame (both levels run the same steps): off (`camera` `None`) resets it and clears
 /// its uniform; a floating-origin shift keeps the held map where it is in the world; this frame's
-/// exposure pass takes in last frame's redraw (the uniform switches to its clip with it); then,
-/// with a camera entity to draw for (`drawable`), a redraw when the trigger says so, as its
+/// exposure pass takes in the requested redraw if it was drawn (`capture`; the uniform switches to
+/// its clip with it); then, with a camera entity to draw for (`drawable`), a redraw when the trigger
+/// says so or when the requested one was not drawn and now can be, as its
 /// `(view_from_world, clip_from_world)`. `test` is the layer's test for the level (`canopy.w`:
 /// 0 the near tent, 1 the far bilinear).
 #[allow(clippy::too_many_arguments)]
@@ -340,13 +347,14 @@ pub(crate) fn level_frame(
     drawable: bool,
     dt: f32,
     streamed: bool,
+    capture: Capture,
     mut uniform: LevelUniform,
 ) -> (Option<ExposurePass>, Option<(Mat4, Mat4)>) {
     let Some(cam) = camera else {
         uniform.off();
         state.trigger.reset();
         state.clock.reset();
-        state.pending_clip = None;
+        state.pending = None;
         return (None, None);
     };
     if state.origin != Some(origin) {
@@ -356,46 +364,68 @@ pub(crate) fn level_frame(
         if let Some(old) = state.origin {
             let shift = Mat4::from_translation(old.delta_f32(origin));
             *uniform.clip *= shift;
-            if let Some(clip) = state.pending_clip.as_mut() {
+            if let Some((_, clip)) = state.pending.as_mut() {
                 *clip *= shift;
             }
         }
         state.origin = Some(origin);
         state.trigger.reset();
     }
-    // Last frame's redraw was drawn by last frame's render: this frame's pass takes it in, and
-    // the uniform switches to its clip with it (every pass of a frame reads one map).
+    // The requested redraw was drawn: this frame's pass takes it in, and the uniform switches to
+    // its clip with it (every pass of a frame reads one map).
+    if let (Some((texel, _)), Capture::Drawn) = (state.pending, capture) {
+        state.clock.redraw(texel);
+    }
     let pass = state.clock.frame(dt);
     if let Some(p) = pass
         && p.mode != ExposureMode::Ease
-        && let Some(clip) = state.pending_clip.take()
+        && let Some((_, clip)) = state.pending.take()
     {
         *uniform.clip = clip;
         *uniform.shelter = Vec4::new(1.0, level.depth_m(), level.texel_m(), level.half_m);
         // z: depth below the centre (the pack's heights are over the centre, `exposure.wgsl`).
         *uniform.canopy = Vec4::new(1.0, SHELTER_LEAF_PASS, level.down_m, test);
     }
-    if !drawable || state.trigger.frame_level(level, origin.to_f64(), cam, streamed).is_none() {
+    let again = state.pending.is_some() && capture == Capture::Redraw;
+    if !drawable || (state.trigger.frame_level(level, origin.to_f64(), cam, streamed).is_none() && !again) {
         return (pass, None);
     }
     let center = state.trigger.center().expect("set by a redraw");
     let texel = state.trigger.center_texel().expect("set by a redraw");
     let (view_from_world, clip_from_world) = level.view(center);
-    state.clock.redraw(texel);
-    state.pending_clip = Some(clip_from_world);
+    state.serial += 1;
+    state.pending = Some((texel, clip_from_world));
     (pass, Some((view_from_world, clip_from_world)))
+}
+
+/// What the render world says of one level's two maps.
+#[derive(SystemParam)]
+pub(crate) struct LevelReport<'w, S: SunViewSource, C: SunViewSource> {
+    solid: Res<'w, SunViewReport<S>>,
+    leaves: Res<'w, SunViewReport<C>>,
+}
+
+impl<S: SunViewSource, C: SunViewSource> LevelReport<'_, S, C> {
+    fn capture(&self, state: &LevelState) -> Capture {
+        self.solid.capture(state.serial).and(self.leaves.capture(state.serial))
+    }
+
+    /// A caster the last redraw left out because it was loading is there now.
+    fn take_arrived(&self) -> bool {
+        self.solid.take_arrived() | self.leaves.take_arrived()
+    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity, clippy::too_many_lines)]
 pub(crate) fn update_shelter(
     mut frames: (ResMut<ShelterFrame>, ResMut<CanopyFrame>, ResMut<FarShelterFrame>, ResMut<FarCanopyFrame>, ResMut<ShelterPending>),
+    (near_report, far_report): (LevelReport<ShelterFrame, CanopyFrame>, LevelReport<FarShelterFrame, FarCanopyFrame>),
     mut exposure: ResMut<ExposureFrame>,
     mut reach: ResMut<ShelterReach>,
     time: Option<Res<Time<Real>>>,
     mut uniform: ResMut<SurfaceUniform>,
     mut stats: ResMut<SurfaceStats>,
-    gpu: Res<SurfaceGpu>,
-    anchor: Res<ShelterAnchor>,
+    (gpu, anchor): (Res<SurfaceGpu>, Res<ShelterAnchor>),
     origin: Res<SurfaceOrigin>,
     settings: (Res<SurfaceSettings>, Res<ShelterFarSettings>, Res<SkyVisibilityWanted>),
     cameras: Query<(&Camera, &GlobalTransform), With<SurfaceWeatherCamera>>,
@@ -440,13 +470,14 @@ pub(crate) fn update_shelter(
     let near_level = NEAR_LEVEL;
     let far_level = far_settings.level();
     let added = !added.is_empty();
-    let (mut streamed, mut far_streamed) = (added, added);
+    let (mut streamed, mut far_streamed) = (added | near_report.take_arrived(), added | far_report.take_arrived());
     for change in changed.read() {
         streamed |= cam.is_some_and(|c| change_meets(change, c, &near_level));
         far_streamed |= far_cam.is_some_and(|c| change_meets(change, c, &far_level));
     }
     // The far level first: the near pass reads the far pack as this frame holds it.
     let u = &mut *uniform;
+    let (near_capture, far_capture) = (near_report.capture(&shelter.near), far_report.capture(&shelter.far));
     let (far_pass, far_redraw) = level_frame(
         &mut shelter.far,
         &far_level,
@@ -456,6 +487,7 @@ pub(crate) fn update_shelter(
         camera.is_some(),
         dt,
         far_streamed,
+        far_capture,
         LevelUniform { clip: &mut u.far_clip_from_world, shelter: &mut u.far_shelter, canopy: &mut u.far_canopy },
     );
     let (pass, near_redraw) = level_frame(
@@ -467,14 +499,16 @@ pub(crate) fn update_shelter(
         camera.is_some(),
         dt,
         streamed,
+        near_capture,
         LevelUniform { clip: &mut u.shelter_clip_from_world, shelter: &mut u.shelter, canopy: &mut u.canopy },
     );
-    let now_pending = ShelterPending { near: shelter.near.pending_clip.is_some(), far: shelter.far.pending_clip.is_some() };
+    let now_pending = ShelterPending { near: shelter.near.pending.is_some(), far: shelter.far.pending.is_some() };
     if **pending != now_pending {
         **pending = now_pending;
     }
     exposure.pass = pass;
     exposure.far_pass = far_pass;
+    exposure.pending = now_pending;
     exposure.far = far_settings.on.then_some(far_level);
     exposure.far_lod_distance = far_settings.lod_distance_m;
     // Only a carry reads the far pack (what the band and the newly covered texels showed).
@@ -484,7 +518,7 @@ pub(crate) fn update_shelter(
     let Some((camera, camera_layers)) = camera else {
         return;
     };
-    let request = |subview, image: &Handle<Image>, view: (Mat4, Mat4), casters| SunViewRequest {
+    let request = |subview, image: &Handle<Image>, view: (Mat4, Mat4), casters, serial| SunViewRequest {
         light: anchor.0,
         camera,
         subview,
@@ -493,6 +527,7 @@ pub(crate) fn update_shelter(
         view_from_world: view.0,
         clip_from_world: view.1,
         casters,
+        serial,
     };
     if let Some(view) = far_redraw {
         let (solid, leaves) = split_casters(casters.iter(), view.0, far_settings.lod_distance_m, &camera_layers, &far_level);
@@ -502,8 +537,8 @@ pub(crate) fn update_shelter(
         if let Some(c) = counters.as_deref() {
             c.add_named("surface/shelter_far_redraws", "count", 1.0);
         }
-        far_frame.0 = Some(request(FAR_SHELTER_SUBVIEW, &gpu.far_shelter, view, solid));
-        far_canopy.0 = Some(request(FAR_CANOPY_SUBVIEW, &gpu.far_canopy, view, leaves));
+        far_frame.0 = Some(request(FAR_SHELTER_SUBVIEW, &gpu.far_shelter, view, solid, shelter.far.serial));
+        far_canopy.0 = Some(request(FAR_CANOPY_SUBVIEW, &gpu.far_canopy, view, leaves, shelter.far.serial));
     }
     if let Some(view) = near_redraw {
         let (solid, leaves) = split_casters(casters.iter(), view.0, SHELTER_LOD_DISTANCE_M, &camera_layers, &near_level);
@@ -513,8 +548,8 @@ pub(crate) fn update_shelter(
         if let Some(c) = counters.as_deref() {
             c.add_named("surface/shelter_redraws", "count", 1.0);
         }
-        frame.0 = Some(request(SHELTER_SUBVIEW, &gpu.shelter, view, solid));
-        canopy.0 = Some(request(CANOPY_SUBVIEW, &gpu.canopy, view, leaves));
+        frame.0 = Some(request(SHELTER_SUBVIEW, &gpu.shelter, view, solid, shelter.near.serial));
+        canopy.0 = Some(request(CANOPY_SUBVIEW, &gpu.canopy, view, leaves, shelter.near.serial));
     }
 }
 

@@ -1938,7 +1938,9 @@ pub(crate) fn run_build_indirect_parameters(
 impl PreprocessPipelines {
     /// Returns true if the preprocessing and indirect parameters pipelines have
     /// been loaded or false otherwise.
-    pub(crate) fn pipelines_are_loaded(
+    // superfargoth patch (own, SH-44: truthful shadow completeness): `pub`, for a host that draws
+    // its own shadow views (`sf_sky_bevy::sun_view`)
+    pub fn pipelines_are_loaded(
         &self,
         pipeline_cache: &PipelineCache,
         preprocessing_support: &GpuPreprocessingSupport,

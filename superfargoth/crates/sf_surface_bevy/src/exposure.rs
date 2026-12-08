@@ -57,7 +57,7 @@ use bevy_shader::Shader;
 use sf_diag_bevy::texview::{DebugTexture, DebugTextureAppExt, DebugTextures};
 use sf_surface::view::{ExposureMode, ExposurePass, NEAR_LEVEL, SHELTER_LEAF_PASS, SHELTER_SIZE, ShelterLevel};
 
-use crate::shelter::{CanopyFrame, FarCanopyFrame, FarShelterFrame, ShelterFrame};
+use crate::shelter::{CanopyFrame, FarCanopyFrame, FarShelterFrame, ShelterFrame, ShelterPending};
 use crate::{SurfaceGpu, SurfaceUniform};
 
 const EXPOSURE_SHADER: Handle<Shader> = uuid_handle!("8b3e4f27-6c1d-4a95-b0e2-7d5f3a9c1e64");
@@ -72,6 +72,8 @@ pub(crate) struct ExposureFrame {
     pub pass: Option<ExposurePass>,
     /// The far pack's (SW-5e), run before the near one.
     pub far_pass: Option<ExposurePass>,
+    /// Levels whose maps a requested redraw may have cleared: no pack is rebuilt from them.
+    pub pending: ShelterPending,
     /// The far level's geometry while it is on.
     pub far: Option<ShelterLevel>,
     /// The far views' LOD distance (`RenderViewLodDistances`).
@@ -141,8 +143,9 @@ impl Pack {
     }
 
     /// Decides this frame's pass (module docs of `extract`) and flips the packs; `None` when
-    /// none runs. `held`: the uniform names a map for this level.
-    fn decide(&mut self, held: bool, pass: Option<ExposurePass>, maps: Option<(TextureView, TextureView)>, pipeline_ready: bool) -> Option<ExposurePass> {
+    /// none runs. `held`: the uniform names a map for this level; `pending`: a redraw is asked for and
+    /// not taken in, so the maps may hold it, or nothing, instead of the map the uniform names.
+    fn decide(&mut self, held: bool, pending: bool, pass: Option<ExposurePass>, maps: Option<(TextureView, TextureView)>, pipeline_ready: bool) -> Option<ExposurePass> {
         if self.pending.take().is_some() || self.ready.take().is_some() {
             // Last frame's pass never ran: the bound pack holds nothing valid.
             self.valid = false;
@@ -150,6 +153,10 @@ impl Pack {
         if !held {
             // No map: the next one starts fresh.
             self.valid = false;
+            return None;
+        }
+        if !self.valid && pending && pass.is_none_or(|p| p.mode == ExposureMode::Ease) {
+            // The redraw's own pass fills the pack.
             return None;
         }
         let mut pass = match (pass, self.valid) {
@@ -344,7 +351,7 @@ pub(crate) fn extract(
     };
     let far_maps = maps(|s| &s.far_shelter, |s| &s.far_canopy);
     let far_held = uniform.far_shelter.x > 0.0;
-    if let Some(pass) = gpu.far.decide(far_held, frame.far_pass, far_maps, ready)
+    if let Some(pass) = gpu.far.decide(far_held, frame.pending.far, frame.far_pass, far_maps, ready)
         && let Some(level) = frame.far
         && let Some(p) = gpu.far.pending.as_mut()
     {
@@ -353,7 +360,7 @@ pub(crate) fn extract(
     let near_maps = maps(|s| &s.shelter, |s| &s.canopy);
     // The near pack reads the far pack only while the far pack holds a map.
     let outer = frame.outer.filter(|_| gpu.far.valid);
-    if let Some(pass) = gpu.near.decide(uniform.shelter.x > 0.0, frame.pass, near_maps, ready)
+    if let Some(pass) = gpu.near.decide(uniform.shelter.x > 0.0, frame.pending.near, frame.pass, near_maps, ready)
         && let Some(p) = gpu.near.pending.as_mut()
     {
         p.0 = params(pass, &NEAR_LEVEL, false, outer);

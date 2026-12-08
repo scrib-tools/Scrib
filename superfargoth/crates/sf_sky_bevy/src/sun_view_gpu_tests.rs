@@ -94,6 +94,7 @@ fn an_anchor_view_draws_a_gpu_instance_batch() {
             view_from_world: view,
             clip_from_world: clip,
             casters: vec![(Entity::PLACEHOLDER, MainEntity::from(roof))],
+            serial: 0,
         });
         app.update();
         if texel(&depths.lock().unwrap(), SIZE / 2, SIZE / 2) > 0.0 {

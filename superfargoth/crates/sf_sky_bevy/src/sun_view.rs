@@ -24,6 +24,17 @@
 //! the camera's [`ViewLightEntities`], drawing the light's render layers (an
 //! anchor's view: the camera's). Between redraws no view exists.
 //!
+//! A request is not a capture. Bevy builds a mesh's shadow pipeline in the background the first
+//! time a view needs it, and its pass skips, without a word, a mesh whose pipeline, GPU
+//! preprocessing or data is not there yet: the target is cleared and holds nothing. A cascade is
+//! drawn again next frame; a view that lives one frame is not, so a host that took its request for
+//! a capture kept an empty map until something else redrew it. [`report_view`] therefore tells the
+//! host what became of each request ([`SunViewReport`]): drawn, or worth asking again, said once
+//! what was missing is there and not before (no redraw that would be empty too). Casters whose mesh
+//! or material is still loading don't hold a capture back (the map is right for what is loaded);
+//! the report says when one of them has arrived, which is a caster streaming in. The vendored lamp
+//! shadow cache confirms its faces by the same conditions (`point_shadow_cache.rs`, SH-44).
+//!
 //! Invariant (`bevy_pbr`'s shadow queue panics with "Failed to get directional
 //! light visible entities" otherwise): a view tagged
 //! `LightEntity::Directional { light_entity }` may sit in a camera's
@@ -38,28 +49,40 @@
 //! capture is a bug and logs a warning.
 
 use core::any::TypeId;
+use core::marker::PhantomData;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy_app::App;
-use bevy_asset::AssetId;
+use bevy_asset::{AssetId, UntypedAssetId};
 use bevy_camera::primitives::Frustum;
 use bevy_camera::visibility::RenderLayers;
+use bevy_core_pipeline::schedule::camera_driver;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemChangeTick;
+use bevy_ecs::system::{SystemChangeTick, SystemParam};
 use bevy_image::Image;
 use bevy_math::{Mat4, UVec4};
-use bevy_mesh::Mesh3d;
-use bevy_pbr::{prepare_lights, ExtractedDirectionalLight, LightEntity, Shadow, ShadowView, ViewLightEntities};
+use bevy_mesh::{Mesh, Mesh3d};
+use bevy_pbr::{
+    prepare_lights, ExtractedDirectionalLight, LightEntity, PendingShadowQueues, PreparedMaterial, PreprocessBindGroups,
+    PreprocessPipelines, RenderMaterialInstances, RenderMeshDraws, Shadow, ShadowView, ViewLightEntities,
+};
 use bevy_render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport};
+use bevy_render::erased_render_asset::ErasedRenderAssets;
+use bevy_render::mesh::allocator::MeshAllocator;
+use bevy_render::mesh::RenderMesh;
 use bevy_render::render_asset::RenderAssets;
-use bevy_render::render_phase::ViewBinnedRenderPhases;
+use bevy_render::render_phase::{BinnedRenderPhase, ViewBinnedRenderPhases};
+use bevy_render::render_resource::{CachedPipelineState, CachedRenderPipelineId, PipelineCache};
+use bevy_render::renderer::{RenderGraph, RenderGraphSystems};
 use bevy_render::sync_world::{MainEntity, RenderEntity, SyncToRenderWorld};
 use bevy_render::texture::{DepthStencilViewAttachment, DepthStencilViews, GpuImage};
 use bevy_render::view::{
     collect_visible_cpu_culled_entities, ExtractedView, NoIndirectDrawing, RenderExtractedShadowMapVisibleEntities,
     RenderExtractedVisibleEntities, RenderExtractedVisibleEntitiesClass, RenderShadowMapVisibleEntities,
-    RenderVisibleEntities, RetainedViewEntity,
+    RenderVisibleEntities, RetainedViewEntity, SkipRootViewRendering,
 };
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
+use bevy_shader::ShaderCacheError;
 use bevy_shape::{HalfSpace, ViewFrustum};
 use bevy_transform::components::GlobalTransform;
 /// The static scene's batches and where their instances changed, for hosts that list casters:
@@ -93,6 +116,8 @@ pub struct SunViewRequest {
     pub clip_from_world: Mat4,
     /// Casters as `(render entity, main entity)`.
     pub casters: Vec<(Entity, MainEntity)>,
+    /// The host's number for this request, a new one each time: [`SunViewReport`] answers by it.
+    pub serial: u64,
 }
 
 impl SunViewRequest {
@@ -109,10 +134,97 @@ pub trait SunViewSource: Resource + Clone + Default {
     fn request(&self) -> Option<&SunViewRequest>;
 }
 
-/// Installs the render side for `S` (and `S` in both worlds).
+/// What became of a request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Capture {
+    /// Not drawn: the render world has not run it yet, or what it misses (pipelines, its light or
+    /// camera) is not there. Asking again now would draw nothing either.
+    #[default]
+    Waiting,
+    /// It was not drawn, and now it can be: ask again.
+    Redraw,
+    /// Every caster whose mesh and material are on the GPU is in the map.
+    Drawn,
+}
+
+impl Capture {
+    /// Of two maps drawn together: drawn when both are; waits while either waits.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Drawn, Self::Drawn) => Self::Drawn,
+            (Self::Waiting, _) | (_, Self::Waiting) => Self::Waiting,
+            _ => Self::Redraw,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Report {
+    serial: u64,
+    capture: Capture,
+    arrived: bool,
+}
+
+/// What became of `S`'s requests (module docs), shared by both worlds. Without a renderer every
+/// request counts as drawn.
+#[derive(Resource)]
+pub struct SunViewReport<S> {
+    slot: Option<Arc<Mutex<Report>>>,
+    source: PhantomData<fn() -> S>,
+}
+
+impl<S> Clone for SunViewReport<S> {
+    fn clone(&self) -> Self {
+        Self { slot: self.slot.clone(), source: PhantomData }
+    }
+}
+
+impl<S> SunViewReport<S> {
+    /// With a renderer that answers, or without one. [`add_sun_view`] makes the app's.
+    pub fn new(renderer: bool) -> Self {
+        Self { slot: renderer.then(Arc::default), source: PhantomData }
+    }
+
+    fn lock(&self) -> Option<MutexGuard<'_, Report>> {
+        Some(self.slot.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// What became of request `serial`.
+    pub fn capture(&self, serial: u64) -> Capture {
+        self.lock().map_or(Capture::Drawn, |r| if r.serial == serial { r.capture } else { Capture::Waiting })
+    }
+
+    /// Whether a caster the last drawn capture had to leave out (its mesh or material was still
+    /// loading) can be drawn since: for the host, a caster that streamed in. Said once.
+    pub fn take_arrived(&self) -> bool {
+        self.lock().is_some_and(|mut r| core::mem::take(&mut r.arrived))
+    }
+
+    /// The render world's answer (and a headless test's).
+    pub fn tell(&self, serial: u64, capture: Capture) {
+        if let Some(mut r) = self.lock() {
+            r.serial = serial;
+            r.capture = capture;
+        }
+    }
+
+    fn tell_arrived(&self) {
+        if let Some(mut r) = self.lock() {
+            r.arrived = true;
+        }
+    }
+}
+
+/// Installs the render side for `S` (and `S` and its [`SunViewReport`] in both worlds).
 pub fn add_sun_view<S: SunViewSource>(app: &mut App) {
-    app.init_resource::<S>();
+    let report = SunViewReport::<S>::new(app.get_sub_app(RenderApp).is_some());
+    app.init_resource::<S>().insert_resource(report.clone());
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
+    // Late in the frame: its preprocess bind groups exist and the pipelines built by now are in.
+    render_app
+        .insert_resource(report)
+        .add_systems(RenderGraph, report_view::<S>.in_set(RenderGraphSystems::Render).before(camera_driver));
     if !render_app.world().contains_resource::<AnchorsExtracted>() {
         render_app.init_resource::<AnchorsExtracted>().add_systems(ExtractSchedule, extract_anchors.after(bevy_pbr::extract_lights));
     }
@@ -121,7 +233,6 @@ pub fn add_sun_view<S: SunViewSource>(app: &mut App) {
         (
             inject_casters::<S>.in_set(RenderSystems::PrepareAssets).before(collect_visible_cpu_culled_entities),
             spawn_view::<S>.in_set(RenderSystems::CreateViews).after(prepare_lights),
-            report_view::<S>.in_set(RenderSystems::PhaseSort),
         ),
     );
 }
@@ -293,33 +404,153 @@ fn spawn_view<S: SunViewSource>(
     *spawned = Some(entity.id());
 }
 
-/// After the shadow queue: says when this frame's view will not be drawn (not in the camera's
-/// list, flagged skipped, or without a phase). A capture that silently draws nothing leaves
-/// the host with last capture's texels under this capture's matrices; `debug` logs each
-/// capture's caster and bin counts (`RUST_LOG=sf_sky_bevy::sun_view=debug`).
+/// A caster a capture had to leave out, with its mesh and material as far as the render world knows
+/// them.
+#[derive(Clone, Copy, Debug)]
+struct Owed {
+    caster: MainEntity,
+    mesh: Option<AssetId<Mesh>>,
+    material: Option<UntypedAssetId>,
+}
+
+/// What the last request still waits for.
+#[derive(Debug, Default)]
+enum Missing {
+    #[default]
+    Nothing,
+    /// No view was spawned: its target, light or camera was not there.
+    View { image: AssetId<Image>, light: Entity, camera: Entity },
+    /// The target was cleared and not every mesh drawn: GPU preprocessing or these pipelines.
+    Pipelines(Vec<CachedRenderPipelineId>),
+    /// Drawn, without these casters.
+    Casters(Vec<Owed>),
+}
+
+/// A light or an anchor.
+type Owner = (&'static MainEntity, Option<&'static ExtractedDirectionalLight>, Has<DepthViewAnchor>);
+
+/// The tables Bevy's shadow queue and draw read to decide whether a mesh is drawn.
+#[derive(SystemParam)]
+struct Drawable<'w, 's> {
+    cache: Res<'w, PipelineCache>,
+    preprocess: Option<Res<'w, PreprocessPipelines>>,
+    support: Res<'w, GpuPreprocessingSupport>,
+    pending: Res<'w, PendingShadowQueues>,
+    draws: RenderMeshDraws<'w>,
+    meshes: Res<'w, RenderAssets<RenderMesh>>,
+    allocator: Res<'w, MeshAllocator>,
+    material_instances: Res<'w, RenderMaterialInstances>,
+    materials: Res<'w, ErasedRenderAssets<PreparedMaterial>>,
+    images: Res<'w, RenderAssets<GpuImage>>,
+    owners: Query<'w, 's, Owner, With<RenderShadowMapVisibleEntities>>,
+    cameras: Query<'w, 's, (&'static MainEntity, &'static ViewLightEntities)>,
+}
+
+impl Drawable<'_, '_> {
+    fn settled(&self, id: CachedRenderPipelineId) -> bool {
+        pipeline_settled(self.cache.get_render_pipeline_state(id))
+    }
+
+    /// Bevy's `DrawMesh` skips every mesh until GPU preprocessing can run.
+    fn preprocess_loaded(&self) -> bool {
+        self.preprocess.as_deref().is_none_or(|p| p.pipelines_are_loaded(&self.cache, &self.support))
+    }
+
+    /// A caster off screen has its instance only on a capture's frame, so `known` stays known.
+    fn owed(&self, caster: MainEntity, known: Option<Owed>) -> Owed {
+        let mesh = known.and_then(|k| k.mesh).or_else(|| self.draws.mesh_asset_id(caster));
+        let material = known.and_then(|k| k.material).or_else(|| self.material_instances.instances.get(&caster).map(|i| i.asset_id));
+        Owed { caster, mesh, material }
+    }
+
+    fn loaded(&self, owed: Owed) -> bool {
+        let owed = self.owed(owed.caster, Some(owed));
+        owed.mesh.is_some_and(|m| self.meshes.get(m).is_some() && self.allocator.mesh_slabs(&m).is_some())
+            && owed.material.is_some_and(|m| self.materials.get(m).is_some())
+    }
+
+    /// Whether what was missing is there.
+    fn arrived(&self, missing: &Missing) -> bool {
+        match missing {
+            Missing::Nothing => false,
+            Missing::View { image, light, camera } => {
+                self.images.get(*image).is_some()
+                    && self.owners.iter().any(|(m, l, anchor)| m.id() == *light && owner_enabled(l, anchor))
+                    && self.cameras.iter().any(|(m, _)| m.id() == *camera)
+            }
+            Missing::Pipelines(ids) => self.preprocess_loaded() && ids.iter().all(|id| self.settled(*id)),
+            Missing::Casters(casters) => casters.iter().any(|c| self.loaded(*c)),
+        }
+    }
+}
+
+/// Built, or never going to be (Bevy logs a broken shader; it must not hold a map back).
+fn pipeline_settled(state: &CachedPipelineState) -> bool {
+    match state {
+        CachedPipelineState::Ok(_) => true,
+        CachedPipelineState::Err(e) => !matches!(e, ShaderCacheError::ShaderNotLoaded(_) | ShaderCacheError::ShaderImportNotYetAvailable),
+        CachedPipelineState::Queued | CachedPipelineState::Creating(_) => false,
+    }
+}
+
+/// The pipelines a phase draws with.
+fn phase_pipelines(phase: &BinnedRenderPhase<Shadow>) -> impl Iterator<Item = CachedRenderPipelineId> + '_ {
+    let multidraw = phase.multidrawable_meshes.keys().map(|key| key.pipeline);
+    let single = phase.batchable_meshes.keys().chain(phase.unbatchable_meshes.keys()).map(|(key, _)| key.pipeline);
+    multidraw.chain(single).chain(phase.instance_batches.keys().map(|(key, _)| key.pipeline))
+}
+
+/// Just before this frame's shadow pass: tells the host what becomes of its request (module docs),
+/// and on the frames after one that was not drawn, or not whole, when asking again is worth it.
+/// `RUST_LOG=sf_sky_bevy::sun_view=debug` logs each capture.
 #[allow(clippy::type_complexity)]
 fn report_view<S: SunViewSource>(
     source: Res<S>,
-    views: Query<(Entity, &ExtractedView, Has<bevy_render::view::SkipRootViewRendering>), With<ShadowView>>,
-    cameras: Query<(&MainEntity, &ViewLightEntities)>,
+    report: Res<SunViewReport<S>>,
+    views: Query<(Entity, &ExtractedView, Has<SkipRootViewRendering>, Has<PreprocessBindGroups>), With<ShadowView>>,
     phases: Res<ViewBinnedRenderPhases<Shadow>>,
+    drawable: Drawable,
+    mut last: Local<(u64, Missing)>,
 ) {
-    let Some(req) = source.request() else { return };
+    let Some(req) = source.request() else {
+        let (serial, missing) = &mut *last;
+        if drawable.arrived(missing) {
+            log::debug!("sun view {}: capture {serial}: something it missed is there", S::PASS_NAME);
+            match core::mem::take(missing) {
+                Missing::Casters(_) => report.tell_arrived(),
+                _ => report.tell(*serial, Capture::Redraw),
+            }
+        }
+        return;
+    };
     let key = req.retained();
-    // No view: `spawn_view` dropped the request and said why.
-    let Some((entity, _, skipped)) = views.iter().find(|(_, v, _)| v.retained_view_entity == key) else { return };
-    let listed = cameras.iter().any(|(m, l)| m.id() == req.camera && l.lights.contains(&entity));
-    let bins = phases.get(&key).map(|p| (p.multidrawable_meshes.len(), p.batchable_meshes.len(), p.unbatchable_meshes.len()));
-    if !listed || skipped || bins.is_none() {
-        log::warn!(
-            "sun view {}: capture not drawn: casters {}, in camera list {listed}, skip flag {skipped}, phase {}",
-            S::PASS_NAME,
-            req.casters.len(),
-            if bins.is_some() { "present" } else { "missing" }
-        );
-    } else {
-        log::debug!("sun view {}: casters {}, phase bins {bins:?}", S::PASS_NAME, req.casters.len());
-    }
+    let view = views.iter().find(|(_, v, ..)| v.retained_view_entity == key);
+    let listed = view.is_some_and(|(e, ..)| drawable.cameras.iter().any(|(m, l)| m.id() == req.camera && l.lights.contains(&e)));
+    let (Some((_, _, false, bind_groups)), true, Some(phase)) = (view, listed, phases.get(&key)) else {
+        // No view: `spawn_view` dropped the request and said why. One that Bevy skips is a bug.
+        if let Some((_, _, skipped, _)) = view {
+            log::warn!("sun view {}: capture not drawn: in camera list {listed}, skip flag {skipped}", S::PASS_NAME);
+        }
+        report.tell(req.serial, Capture::Waiting);
+        *last = (req.serial, Missing::View { image: req.image, light: req.light, camera: req.camera });
+        return;
+    };
+    let building: Vec<_> = phase_pipelines(phase).filter(|id| !drawable.settled(*id)).collect();
+    // A view without meshes has nothing to preprocess, and no bind groups.
+    let preprocessed = phase_pipelines(phase).next().is_none() || (bind_groups && drawable.preprocess_loaded());
+    let queue = drawable.pending.get(&key);
+    let owed: Vec<_> = queue.into_iter().flat_map(|q| &q.current_frame).map(|(_, caster)| drawable.owed(*caster, None)).collect();
+    log::debug!(
+        "sun view {}: capture {}: casters {}, still loading {}, pipelines not built {}, preprocessing ready {preprocessed}",
+        S::PASS_NAME,
+        req.serial,
+        req.casters.len(),
+        owed.len(),
+        building.len()
+    );
+    let drawn = preprocessed && building.is_empty();
+    report.tell(req.serial, if drawn { Capture::Drawn } else { Capture::Waiting });
+    *last = (req.serial, if drawn { Missing::Casters(owed) } else { Missing::Pipelines(building) });
 }
 
 #[cfg(test)]
@@ -328,6 +559,32 @@ mod tests {
 
     fn key(subview: u32) -> RetainedViewEntity {
         RetainedViewEntity::new(MainEntity::from(Entity::from_raw_u32(7).unwrap()), None, subview)
+    }
+
+    #[test]
+    fn a_report_answers_its_own_request() {
+        let report = SunViewReport::<()>::new(true);
+        assert_eq!(report.capture(1), Capture::Waiting, "not run yet");
+        report.tell(1, Capture::Drawn);
+        assert_eq!((report.capture(1), report.capture(2)), (Capture::Drawn, Capture::Waiting), "an old answer is not request 2's");
+        report.clone().tell_arrived();
+        assert!(report.take_arrived() && !report.take_arrived(), "said once, to the other world's copy");
+        assert_eq!(SunViewReport::<()>::new(false).capture(1), Capture::Drawn, "no renderer");
+    }
+
+    #[test]
+    fn maps_drawn_together_wait_for_each_other() {
+        assert_eq!(Capture::Drawn.and(Capture::Drawn), Capture::Drawn);
+        assert_eq!(Capture::Drawn.and(Capture::Redraw), Capture::Redraw);
+        assert_eq!(Capture::Redraw.and(Capture::Waiting), Capture::Waiting);
+    }
+
+    #[test]
+    fn a_pipeline_still_building_is_not_settled() {
+        assert!(!pipeline_settled(&CachedPipelineState::Queued));
+        assert!(!pipeline_settled(&CachedPipelineState::Err(ShaderCacheError::ShaderImportNotYetAvailable)));
+        // A broken shader never builds: waiting for it would keep the map off for good.
+        assert!(pipeline_settled(&CachedPipelineState::Err(ShaderCacheError::CreateShaderModule(String::new()))));
     }
 
     #[test]

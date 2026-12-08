@@ -4,6 +4,7 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 
 ## Recent (last ~10 entries; older ones drop into the archive)
 - 2026-12-09 (real game): walk and run play Morrowind's clips again for everyone, unarmed and with a spell ready (the generated ones stay in the graph file, unused); the grass blades and the new clouds are on by default. Baked, graph tests green; not yet seen in the game.
+- 2026-12-09 (outdoor GI, first capture): the sky, snow and rain shelter maps no longer stay empty when the first one is drawn before its shadow pipelines are built; not yet seen in the game.
 - 2026-12-09 (outdoor GI, O0): roofs and trees of the static scene shelter from rain and snow again (BG-276), and the maps redraw when a cell streams in or out; not yet seen in the game.
 - 2026-12-09 (NPC life, the village): test scene `level-village`, 18 people who live their day by themselves at an inn, a fire and a yard, with keys for the hour and the day's speed; furniture placed in a test level is now cut out of its navmesh. Not yet seen in the game (IN-VILLAGE).
 - 2026-12-09 (NPC life, what is chosen is done): townspeople who go a few steps off choose a place they can walk to, how long they stay is counted from when they are there, and sweeping, hammering and reading (no clips yet) are no longer offered. Headless only, not seen in the game.

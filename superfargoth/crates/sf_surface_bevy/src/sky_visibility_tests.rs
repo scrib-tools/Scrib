@@ -11,7 +11,6 @@ use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
-use sf_sky_bevy::sun_view::StaticCastersChanged;
 use sf_tunables::{AnyDef, SetBy, Value};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 
@@ -90,11 +89,7 @@ fn the_alley_is_darker_than_open_ground() {
     app.cleanup();
     let run = |app: &mut App, on: bool| {
         set(app, &SKY_ENABLED, Value::Bool(on));
-        for frame in 0..400 {
-            if frame == 200 {
-                // The first capture may have drawn before the casters' pipelines were ready.
-                app.world_mut().write_message(StaticCastersChanged { min: Vec3::splat(-20.0), max: Vec3::splat(20.0) });
-            }
+        for _ in 0..400 {
             app.update();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

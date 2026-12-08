@@ -310,8 +310,11 @@ tests that failed before, the drawing by a GPU readback (`sf_sky_bevy/src/sun_vi
   there is no new view key, and the vendored `apply_pbr_lighting` upsamples it: every material lit through it reads it, not only statics and
   terrain. Smooth surfaces under screen-space reflections keep their sky specular. Live `gi.sky.*`; `gi.sky.enabled` is off until the look.
   Not built: the underside capture (eaves, stalls and bridges read as solid to the ground, so walls under an eave are too dark) and the level.
-- *First capture:* a map drawn before its casters' pipelines are ready stays empty until something redraws it (seen in the GPU test). A
-  static level must redraw after loading.
+- *First capture (fixed 2026-12-09):* a still camera kept an empty map. Cause: Bevy builds a mesh's shadow pipeline in the background
+  when a view first needs it and its pass skips the mesh meanwhile; our view lives one frame and the host took the request for a capture.
+  Now the render world reports each request (`sf_sky_bevy` `sun_view.rs` `SunViewReport`): the pack and the uniform take a redraw in once it
+  was drawn, and one that drew nothing is asked for again when its pipelines, GPU preprocessing, light and camera are there (no timer). Casters
+  still loading don't hold a map back; their arrival is a streaming redraw. The rain map had the same fault and is redrawn the same way.
 - *Owner look:* a lab level with an alley, an eave, a bridge, an open-sided stall and open ground, clear noon, fixed
   exposure (`exposure.mode schedule`), one key for on/off.
 

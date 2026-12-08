@@ -91,7 +91,7 @@ fn uniform_matches_the_wgsl_struct() {
             U_FAR_CLIP,
             U_FAR_SHELTER,
             U_FAR_CANOPY,
-            crate::uniform::U_SKY,
+            U_SKY,
             U_SLOTS
         ],
         [0, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24]

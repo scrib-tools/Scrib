@@ -12,8 +12,9 @@
 //! directional light, with our own view matrix, so Bevy's shadow pass draws
 //! the casters (alpha mask included). Redrawn when the camera moved
 //! [`RECENTER_M`] horizontally, [`RECENTER_Y_M`] vertically, the travel
-//! direction turned [`REDIRECT_DEG`], or casters streamed in; steady frames
-//! cost nothing. Far proxies carry [`NoPrecipOcclusion`] (hosts add it);
+//! direction turned [`REDIRECT_DEG`], casters streamed in, or the last redraw
+//! came out empty and can be drawn now (`SunViewReport`); steady frames cost
+//! nothing. Far proxies carry [`NoPrecipOcclusion`] (hosts add it);
 //! terrain must stay in (hills shelter their lee from a storm).
 //!
 //! Camera-independent (SW-5/SW-6, twin of `sf_surface_bevy::shelter`; no crate both depend on
@@ -47,7 +48,7 @@ use bevy_render::view::RenderViewLodDistances;
 use bevy_render::{Extract, ExtractSchedule, RenderApp};
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::texview::{DebugTexture, DebugTextures};
-use sf_sky_bevy::sun_view::{add_sun_view, IndexedCasterBatch, StaticCastersChanged, SunViewRequest, SunViewSource};
+use sf_sky_bevy::sun_view::{add_sun_view, Capture, IndexedCasterBatch, StaticCastersChanged, SunViewReport, SunViewRequest, SunViewSource};
 
 use crate::{velocity, Precip};
 
@@ -242,7 +243,7 @@ pub(crate) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, m
 fn update(
     config: Res<PrecipOcclusionConfig>,
     precip: Res<Precip>,
-    mut frame: ResMut<Frame>,
+    (mut frame, report): (ResMut<Frame>, Res<SunViewReport<Frame>>),
     mut stats: ResMut<PrecipOcclusionStats>,
     out: Option<ResMut<PrecipOcclusion>>,
     lights: Query<(Entity, &DirectionalLight)>,
@@ -258,7 +259,7 @@ fn update(
     mut last_dir: Local<Option<Vec3>>,
 ) {
     frame.0 = None;
-    since.0 |= !added.is_empty();
+    since.0 |= !added.is_empty() | report.take_arrived();
     // A static scene cell committed or streamed out near the held map (BG-276).
     for change in changed.read() {
         let size = change.max - change.min;
@@ -289,7 +290,9 @@ fn update(
     let moved = last.is_none_or(|l| (l - pos).with_y(0.0).length() > RECENTER_M || (l.y - pos.y).abs() > RECENTER_Y_M);
     let streamed = since.0 && since.1 >= REFRESH_FRAMES;
     let turned = since.1 >= REDIRECT_FRAMES && last_dir.is_none_or(|l| l.dot(dir) < REDIRECT_DEG.to_radians().cos());
-    if !moved && !streamed && !turned {
+    // Cleared and not drawn (its casters' pipelines were building): the map says open sky.
+    let again = last.is_some() && report.capture(stats.redraws) == Capture::Redraw;
+    if !moved && !streamed && !turned && !again {
         return;
     }
     *since = (false, 0);
@@ -329,6 +332,7 @@ fn update(
         view_from_world,
         clip_from_world,
         casters: found,
+        serial: stats.redraws,
     });
 }
 

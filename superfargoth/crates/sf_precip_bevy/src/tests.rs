@@ -341,3 +341,34 @@ fn shader_fogs_through_the_view_medium() {
     let lib = include_str!("lib.rs");
     assert!(lib.contains("#[texture(7, sample_type = \"float\", filterable = false)]\n    pub fog_medium:"));
 }
+
+/// A rain map whose casters were skipped (their shadow pipelines still building) is drawn again when
+/// it can be, though the camera stands still; a drawn one is left alone (gi.md O1 "First capture").
+#[test]
+fn an_empty_redraw_is_asked_for_again() {
+    use bevy_camera::{Camera, Camera3d};
+    use bevy_light::DirectionalLight;
+    use bevy_transform::components::GlobalTransform;
+    use sf_sky_bevy::sun_view::{Capture, SunViewReport};
+    let mut app = App::new();
+    app.insert_resource(Assets::<bevy_image::Image>::default());
+    let rain = PrecipSlot { intensity: 0.5, wind_follow: 0.0, ..PrecipSlot::default() };
+    app.insert_resource(Precip { slots: [Some(rain), None], ..Precip::default() });
+    occlusion::build(&mut app);
+    let report = SunViewReport::<occlusion::Frame>::new(true);
+    app.insert_resource(report.clone());
+    app.world_mut().spawn(DirectionalLight { shadow_maps_enabled: true, ..Default::default() });
+    app.world_mut().spawn((Camera::default(), Camera3d::default(), GlobalTransform::default()));
+    let mut redraws = || {
+        app.update();
+        app.update();
+        app.world().resource::<PrecipOcclusionStats>().redraws
+    };
+    assert_eq!(redraws(), 1);
+    report.tell(1, Capture::Waiting);
+    assert_eq!(redraws(), 1, "it would be empty again");
+    report.tell(1, Capture::Redraw);
+    assert_eq!(redraws(), 2, "once: the second request is another one");
+    report.tell(2, Capture::Drawn);
+    assert_eq!(redraws(), 2);
+}
