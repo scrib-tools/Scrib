@@ -14,6 +14,7 @@ crime, interaction, travel) plus `ecswind.md` (the owner's earlier sim, ideas on
 | Animation for gameplay | [anim.md](anim.md) | animation-plan, locomotion, action, animation-sources |
 | Combat | [combat.md](combat.md) | combat, combat-adapter, ai.md "Combat AI" |
 | NPC AI | [ai.md](ai.md) | ai, ai-adapter, world-reactions |
+| NPC life (schedules, activities, scenes, reactions; 2026-12-08, takes over rows of ai.md Stages 2-4, 7 and interaction.md Stage 4) | [life.md](life.md), content list [life-catalogue.md](life-catalogue.md) | interaction-activities, ai-schedules, ai, world-reactions |
 | Navigation | [nav.md](nav.md) | nav, orca |
 | Dialogue and quests | [dialogue-quests.md](dialogue-quests.md) | rpg, journal-ui, rpg-adapter, scripting-adapter |
 | Crime and stealth | [crime.md](crime.md) | crime, crime-adapter, world-reactions |

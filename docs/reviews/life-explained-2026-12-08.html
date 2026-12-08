@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NPC life, explained simply</title>
+<style>
+  :root { --ink:#1d2126; --mute:#5c6670; --line:#d9dee3; --bg:#f6f7f8; --card:#fff;
+    --c1:#2456a6; --c2:#7a4fb5; --c3:#0f8a7e; --c4:#c2681a; --c5:#b23a48; --c6:#5c6670;
+    --ok:#1f7a4d; --okbg:#e4f4ea; --todo:#9a6a00; --todobg:#fdf2d6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:1000px; margin:0 auto; padding:36px 22px 90px; }
+  h1 { font-size:32px; margin:0 0 4px; } .sub { color:var(--mute); margin:0 0 26px; }
+  h2 { font-size:22px; margin:52px 0 6px; } h2 span { color:var(--mute); font-weight:400; font-size:16px; margin-left:8px; }
+  p { margin:8px 0; } .lead { font-size:19px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin:12px 0; }
+  .tag { display:inline-block; padding:1px 9px; border-radius:10px; font-size:12.5px; font-weight:600; white-space:nowrap; }
+  .ok { background:var(--okbg); color:var(--ok); } .todo { background:var(--todobg); color:var(--todo); }
+  .small { font-size:14px; color:var(--mute); }
+
+  /* ladder */
+  .ladder { display:grid; gap:0; margin:16px 0; }
+  .rung { display:grid; grid-template-columns:170px 1fr 1fr; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .rung > div { padding:13px 15px; } .rung .who { color:#fff; font-weight:700; font-size:17px; }
+  .rung .who small { display:block; font-weight:400; opacity:.9; font-size:13px; }
+  .rung .says { border-right:1px dashed var(--line); } .rung .says b { display:block; font-size:13px; color:var(--mute); font-weight:600; }
+  .rung .file { font-size:14.5px; } .rung .file b { display:block; font-size:13px; color:var(--mute); font-weight:600; }
+  .down { text-align:center; color:var(--mute); font-size:20px; line-height:26px; }
+  .quote { font-style:italic; }
+
+  /* channel grid */
+  table { border-collapse:collapse; width:100%; background:var(--card); font-size:15px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:center; }
+  th:first-child, td:first-child { text-align:left; } th { background:#eef1f4; font-weight:600; }
+  .on { background:var(--c3); color:#fff; font-weight:700; } .turn { background:#bfe3df; }
+  .two { display:grid; grid-template-columns:300px 1fr; gap:18px; align-items:start; }
+  .three { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .three .card { margin:0; } .three h3 { margin:0 0 4px; font-size:17px; }
+
+  /* bars */
+  .bar { height:22px; border-radius:11px; background:#e6e9ec; overflow:hidden; margin:6px 0 2px; }
+  .bar i { display:block; height:100%; background:var(--c4); }
+  .flow { display:grid; grid-template-columns:1fr 34px 1fr 34px 1fr; align-items:center; gap:6px; }
+  .flow .arr { text-align:center; font-size:22px; color:var(--mute); }
+
+  /* day chart */
+  .day { display:grid; grid-template-columns:110px 1fr; gap:6px 10px; align-items:center; margin:12px 0; }
+  .track { display:grid; grid-template-columns:repeat(48,1fr); height:30px; border-radius:6px; overflow:hidden; background:#e6e9ec; }
+  .track span { font-size:11.5px; color:#fff; display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; }
+  .work{background:var(--c1)} .meal{background:var(--c4)} .lei{background:var(--c2)} .err{background:var(--c3)} .sleep{background:#8a939c} .duty{background:var(--c5)}
+  .hours { display:grid; grid-template-columns:repeat(8,1fr); font-size:12px; color:var(--mute); }
+  .legend span { display:inline-block; margin-right:14px; font-size:13.5px; } .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+
+  .stages { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; }
+  .stage { background:var(--card); border:1px solid var(--line); border-top:5px solid var(--c1); border-radius:8px; padding:10px 11px; font-size:14px; }
+  .stage b { display:block; font-size:15px; margin-bottom:3px; }
+  @media (max-width:800px) { .rung, .two, .three, .flow, .stages { grid-template-columns:1fr; } .flow .arr { transform:rotate(90deg); } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>NPC life, explained simply</h1>
+<p class="sub">How the system will work once the rows of <code>docs/roadmaps/life.md</code> are built. Examples are only examples: the same parts serve any job, any place, any person.</p>
+
+<p class="lead">Every NPC keeps asking one question: <b>"what should I be doing right now?"</b><br>
+Five helpers answer it, each one more precise than the one above. Each helper only reads text files.</p>
+
+<h2>1. The ladder <span>one question, five answers, top to bottom</span></h2>
+<p class="small">Followed here for a baker at 08:00. Swap the files and it is a smith, a guard, a beggar, a priest.</p>
+
+<div class="ladder">
+  <div class="rung"><div class="who" style="background:var(--c1)">The diary<small>schedule</small></div>
+    <div class="says"><b>It says</b><span class="quote">"08:00 to 12:00 is work time, at your post."</span></div>
+    <div class="file"><b>You write</b>the hours of a day, per class or per person <span class="tag ok">runs today</span><br><span class="small">today it only knows "stand there" and "go to bed"</span></div></div>
+  <div class="down">&#8595;</div>
+  <div class="rung"><div class="who" style="background:var(--c2)">The chooser<small>tasks and methods</small></div>
+    <div class="says"><b>It says</b><span class="quote">"Work means: your job here. If that cannot be done, tidy up. If not that either, wait outside."</span></div>
+    <div class="file"><b>You write</b>ordered ways to do a thing, with fallbacks <span class="tag todo">engine built, no content</span></div></div>
+  <div class="down">&#8595;</div>
+  <div class="rung"><div class="who" style="background:var(--c3)">The place<small>offers</small></div>
+    <div class="says"><b>It says</b><span class="quote">"In this bakery you can knead, stoke the oven, stock the shelf. The kneading table is free."</span></div>
+    <div class="file"><b>You write</b>what each kind of place offers, to whom, how many at once, at which hours <span class="tag todo">to build</span></div></div>
+  <div class="down">&#8595;</div>
+  <div class="rung"><div class="who" style="background:var(--c4)">The to-do<small>activity</small></div>
+    <div class="says"><b>It says</b><span class="quote">"Knead until the dough is worked."</span> Then it picks one small move at a time: push, fold, add flour, wipe your brow, rest a moment.</div>
+    <div class="file"><b>You write</b>a finish line and a bag of moves with weights <span class="tag todo">half built</span><br><span class="small">today: a fixed list of steps, one activity exists</span></div></div>
+  <div class="down">&#8595;</div>
+  <div class="rung"><div class="who" style="background:var(--c5)">The body<small>performer</small></div>
+    <div class="says"><b>It says</b><span class="quote">"Both hands are on the dough. The eyes are free, so they may follow the player walking in."</span></div>
+    <div class="file"><b>You write</b>nothing: it works out by itself what fits together <span class="tag ok">built</span></div></div>
+  <div class="down">&#8595;</div>
+  <div class="rung"><div class="who" style="background:var(--c6)">The clip<small>or a stand-in</small></div>
+    <div class="says"><b>It plays</b>the animation file for "push the dough". No file yet? A simple stand-in: the hands reach the dough and hold, with a label.</div>
+    <div class="file"><b>You add</b>a clip file later. It replaces the stand-in by itself <span class="tag todo">to build</span></div></div>
+</div>
+<div class="card"><b>The one rule:</b> a helper never decides for the one above it. When the dough is done, the to-do does not choose what comes next. It reports "done" upward, and the chooser picks: bake it, serve a customer, take a break.</div>
+
+<h2>2. The body has five parts <span>this is how two things happen at once</span></h2>
+<div class="two">
+<svg viewBox="0 0 300 330" role="img" aria-label="A figure with five labelled parts">
+  <circle cx="150" cy="52" r="30" fill="#f1d9c4" stroke="#1d2126" stroke-width="2"/>
+  <circle cx="139" cy="46" r="4.5" fill="#2456a6"/><circle cx="161" cy="46" r="4.5" fill="#2456a6"/>
+  <path d="M138 64 Q150 73 162 64" fill="none" stroke="#b23a48" stroke-width="4" stroke-linecap="round"/>
+  <path d="M150 82 L150 190" stroke="#c2681a" stroke-width="16" stroke-linecap="round"/>
+  <path d="M150 105 L92 150" stroke="#0f8a7e" stroke-width="11" stroke-linecap="round"/>
+  <path d="M150 105 L208 150" stroke="#7a4fb5" stroke-width="11" stroke-linecap="round"/>
+  <path d="M150 190 L118 290 M150 190 L182 290" stroke="#c2681a" stroke-width="13" stroke-linecap="round"/>
+  <g font-family="Segoe UI, sans-serif" font-size="14" font-weight="600">
+    <text x="196" y="42" fill="#2456a6">eyes</text><text x="196" y="72" fill="#b23a48">mouth</text>
+    <text x="20" y="150" fill="#0f8a7e">left hand</text><text x="218" y="150" fill="#7a4fb5">right hand</text>
+    <text x="196" y="250" fill="#c2681a">posture, legs</text>
+  </g>
+</svg>
+<div>
+<table>
+<tr><th>Doing</th><th>posture</th><th>left hand</th><th>right hand</th><th>mouth</th><th>eyes</th></tr>
+<tr><td>Knead dough</td><td class="on">x</td><td class="on">x</td><td class="on">x</td><td></td><td></td></tr>
+<tr><td>Glance at who walks in</td><td></td><td></td><td></td><td></td><td class="on">x</td></tr>
+<tr><td>Chat</td><td></td><td></td><td></td><td class="on">x</td><td class="on">x</td></tr>
+<tr><td>Drink</td><td></td><td></td><td class="on">x</td><td class="on">x</td><td></td></tr>
+<tr><td>Walk</td><td class="on">x</td><td></td><td></td><td></td><td></td></tr>
+<tr><td>Carry a sack</td><td></td><td class="on">x</td><td class="on">x</td><td></td><td></td></tr>
+</table>
+<p><b>Two rows that do not share a column can run together.</b> Knead and glance. Walk, carry and chat. Sit, drink and listen.</p>
+<p><b>Two rows that share a column take turns.</b> Drink and chat both need the mouth: sip when the sentence ends.</p>
+<p class="small">Nobody writes a rule or a clip for "drinking while chatting". It falls out of the table.</p>
+</div>
+</div>
+
+<h2>3. The finish line is in the world <span>this is why they can stop and come back</span></h2>
+<div class="card">
+<div class="flow">
+  <div><b>The dough remembers</b><div class="bar"><i style="width:40%"></i></div><span class="small">worked: 40%. Each push adds a little.</span></div>
+  <div class="arr">&#8594;</div>
+  <div><b>A customer walks in</b><div class="bar"><i style="width:40%"></i></div><span class="small">the baker serves. The dough stays at 40%.</span></div>
+  <div class="arr">&#8594;</div>
+  <div><b>Back to the table</b><div class="bar"><i style="width:100%"></i></div><span class="small">carries on from 40%. At 100% it reports "done".</span></div>
+</div>
+</div>
+<p>The same goes for a tankard (how much is left), a lamp (lit or not), a floor (how much is swept). The NPC keeps no private counter, so nothing is lost when it is interrupted, chased off, or when you walk far away and come back.</p>
+
+<h2>4. Three ways to be interrupted <span>one mechanism for everything</span></h2>
+<div class="three">
+  <div class="card" style="border-top:5px solid var(--c3)"><h3>A tap on the shoulder</h3>
+    <p>A greeting, a glance, a short remark.</p><p><b>The body lends</b> its eyes and mouth, and the hands carry on.</p></div>
+  <div class="card" style="border-top:5px solid var(--c4)"><h3>Something more important</h3>
+    <p>The shift ends, the shop closes, a guard asks them to move.</p><p><b>The body unwinds politely:</b> puts the cup down, stands up, pushes the chair in.</p></div>
+  <div class="card" style="border-top:5px solid var(--c5)"><h3>An alarm</h3>
+    <p>A drawn sword, a fire, a blow.</p><p><b>The body leaves at once:</b> drops what it holds, jumps up, with a fast exit.</p></div>
+</div>
+<p>Which of the three happens, for which kind of person, at what distance, is a table in a file. A coward flees a drawn sword; a guard walks over; a drunk keeps drinking.</p>
+
+<h2>5. Doing things together <span>the place is the matchmaker</span></h2>
+<div class="two" style="grid-template-columns:340px 1fr">
+<svg viewBox="0 0 340 210" role="img" aria-label="A place proposes a scene to two people">
+  <rect x="100" y="8" width="140" height="44" rx="8" fill="#0f8a7e"/><text x="170" y="36" text-anchor="middle" fill="#fff" font-family="Segoe UI" font-size="15" font-weight="700">The market</text>
+  <path d="M135 52 L70 110 M205 52 L270 110" stroke="#5c6670" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="170" y="84" text-anchor="middle" fill="#5c6670" font-family="Segoe UI" font-size="13">"you two: a chat?"</text>
+  <circle cx="70" cy="135" r="24" fill="#2456a6"/><text x="70" y="140" text-anchor="middle" fill="#fff" font-family="Segoe UI" font-size="14" font-weight="700">A</text>
+  <circle cx="270" cy="135" r="24" fill="#7a4fb5"/><text x="270" y="140" text-anchor="middle" fill="#fff" font-family="Segoe UI" font-size="14" font-weight="700">B</text>
+  <path d="M98 135 L242 135" stroke="#c2681a" stroke-width="3" marker-end="url(#a)"/>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#c2681a"/></marker></defs>
+  <text x="170" y="126" text-anchor="middle" fill="#c2681a" font-family="Segoe UI" font-size="13" font-weight="600">A speaks, then B answers</text>
+  <text x="170" y="190" text-anchor="middle" fill="#5c6670" font-family="Segoe UI" font-size="13">one leaves: it ends for both</text>
+</svg>
+<div>
+<p>NPCs never negotiate with each other. <b>The place looks at who is present and free</b>, and proposes a small scene: a chat, a deal across a counter, a hand-over, a greeting in passing.</p>
+<p>A scene is a short shared script with roles and shared beats: B's hand opens when A's hand arrives. To each body it is just one more thing to do, so a smith can chat while hammering (mouth and eyes are free) but will not walk off to watch a fight.</p>
+<p class="small">The same shape handles a pair walking and talking, a server and a guest, a ring of onlookers.</p>
+</div>
+</div>
+
+<h2>6. Reactions spread in rings <span>knock a stack of crates over</span></h2>
+<div class="two" style="grid-template-columns:340px 1fr">
+<svg viewBox="0 0 340 250" role="img" aria-label="Three rings around an incident">
+  <circle cx="170" cy="125" r="118" fill="#eef1f4" stroke="#d9dee3"/><circle cx="170" cy="125" r="78" fill="#fbe9d2" stroke="#d9dee3"/>
+  <circle cx="170" cy="125" r="38" fill="#f6c9cd" stroke="#d9dee3"/><text x="170" y="131" text-anchor="middle" font-size="22">&#128165;</text>
+  <g font-family="Segoe UI" font-size="13" font-weight="600" text-anchor="middle">
+    <text x="170" y="78" fill="#b23a48">flinch, step back</text><text x="170" y="38" fill="#c2681a">stop working, turn the head</text><text x="170" y="236" fill="#5c6670">come and look, or leave</text>
+  </g>
+</svg>
+<div>
+<p>An event has a size, a sound range, a sight range and a lifetime. Each person who notices looks up <b>their own answer</b> in a table: by distance, by who caused it, by what kind of person they are.</p>
+<p>The answer is something to perform (flinch, watch, gather, flee, call a guard, comment) plus how to leave what they were doing (lend the eyes, unwind, or drop everything).</p>
+<p>When it is over, they go back. The dough is still at 40%.</p>
+<p><span class="tag ok">noticing runs today</span> <span class="tag todo">answers as performances: to build</span></p>
+</div>
+</div>
+
+<h2>7. Where animation comes in <span>last, and without code</span></h2>
+<div class="card">
+<div class="flow">
+  <div><b>Today's lane</b><br>Every move is declared in a file. With no clip, the body shows a stand-in: it goes to the right spot, the hands reach the right thing, the effect happens on time.</div>
+  <div class="arr">&#8594;</div>
+  <div><b>The wanted list</b><br>The engine prints every move that has no clip and what the clip must be: start pose, end pose, length, when the hand touches, which prop, what height.</div>
+  <div class="arr">&#8594;</div>
+  <div><b>Drop a file in</b><br>Generate from the list. A clip with its small note file lands in the folder and replaces the stand-in. A weak take can be swapped the same way.</div>
+</div>
+</div>
+<p class="small">Only the loop of a move is required. Enter, exit, variations and the fast exit are optional extras; a missing one is a blend.</p>
+
+<h2>8. A day, as a chart <span>each coloured bar is one line in a file</span></h2>
+<div class="day">
+  <div></div><div class="hours"><span>00</span><span>03</span><span>06</span><span>09</span><span>12</span><span>15</span><span>18</span><span>21</span></div>
+  <div>Baker</div><div class="track"><span class="sleep" style="grid-column:span 8">sleep</span><span class="work" style="grid-column:span 16">bake</span><span class="meal" style="grid-column:span 2">eat</span><span class="work" style="grid-column:span 8">sell</span><span class="err" style="grid-column:span 4">deliver</span><span class="lei" style="grid-column:span 4">inn</span><span class="sleep" style="grid-column:span 6">sleep</span></div>
+  <div>Smith</div><div class="track"><span class="sleep" style="grid-column:span 13">sleep</span><span class="work" style="grid-column:span 11">forge</span><span class="meal" style="grid-column:span 2">eat</span><span class="work" style="grid-column:span 10">forge</span><span class="lei" style="grid-column:span 8">dice, drink</span><span class="sleep" style="grid-column:span 4">sleep</span></div>
+  <div>Guard</div><div class="track"><span class="duty" style="grid-column:span 12">night patrol</span><span class="meal" style="grid-column:span 2">eat</span><span class="sleep" style="grid-column:span 16">sleep</span><span class="lei" style="grid-column:span 6">barracks</span><span class="duty" style="grid-column:span 12">gate post, patrol</span></div>
+  <div>Commoner</div><div class="track"><span class="sleep" style="grid-column:span 14">sleep</span><span class="work" style="grid-column:span 4">sweep</span><span class="err" style="grid-column:span 4">market</span><span class="meal" style="grid-column:span 2">eat</span><span class="lei" style="grid-column:span 8">bench, chat</span><span class="work" style="grid-column:span 6">garden</span><span class="lei" style="grid-column:span 6">visit</span><span class="sleep" style="grid-column:span 4">sleep</span></div>
+</div>
+<p class="legend"><span><i class="work"></i>work</span><span><i class="duty"></i>duty</span><span><i class="meal"></i>meal</span><span><i class="err"></i>errand</span><span><i class="lei"></i>leisure</span><span><i class="sleep" style="background:#8a939c"></i>sleep</span></p>
+<p>Inside each bar the ladder of section 1 runs: the place offers, the to-do picks moves, the body fits things together. Far from the player the bars still advance, so a town you enter at 20:00 is already in its evening.</p>
+
+<h2>9. In what order it gets built</h2>
+<div class="stages">
+  <div class="stage"><b>1. The spine</b>Diary, place, to-do and body connected. About 40 activities as files, on stand-ins.</div>
+  <div class="stage" style="border-top-color:var(--c2)"><b>2. One path</b>Lamp round, errands, doors become ordinary records. Nothing changes without a move.</div>
+  <div class="stage" style="border-top-color:var(--c3)"><b>3. Interrupt</b>Tap, unwind, alarm. Answers to the player as performances.</div>
+  <div class="stage" style="border-top-color:var(--c4)"><b>4. Together</b>Scenes for two and more. Walking in pairs. Following.</div>
+  <div class="stage" style="border-top-color:var(--c5)"><b>5. Always busy</b>Life goes on far away. 200 people measured.</div>
+  <div class="stage" style="border-top-color:var(--c6)"><b>6. Spread, plan</b>Reactions in rings. Days with fallbacks, deliveries, appointments.</div>
+</div>
+<p class="small">Clips are not in this list on purpose: they come after, from the wanted list.</p>
+
+</main>
+</body>
+</html>

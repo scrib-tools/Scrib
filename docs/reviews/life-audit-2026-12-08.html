@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NPC life: audit and way forward (2026-12-08)</title>
+<style>
+  :root { --ink:#1d2126; --mute:#5c6670; --line:#d9dee3; --bg:#f7f8f9; --card:#fff;
+          --ok:#1f7a4d; --okbg:#e4f4ea; --lab:#9a6a00; --labbg:#fdf2d6; --no:#a8322a; --nobg:#fbe6e3; --acc:#2456a6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-size:30px; margin:0 0 6px; }
+  h2 { font-size:21px; margin:44px 0 12px; padding-top:18px; border-top:1px solid var(--line); }
+  h3 { font-size:16px; margin:22px 0 6px; }
+  p { margin:8px 0; } .sub { color:var(--mute); margin:0 0 24px; }
+  ul, ol { margin:6px 0; padding-left:22px; } li { margin:4px 0; }
+  table { width:100%; border-collapse:collapse; margin:12px 0; background:var(--card); font-size:14.5px; }
+  th, td { text-align:left; vertical-align:top; padding:8px 10px; border:1px solid var(--line); }
+  th { background:#eef1f4; font-weight:600; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12.5px; font-weight:600; white-space:nowrap; }
+  .ok { background:var(--okbg); color:var(--ok); } .lab { background:var(--labbg); color:var(--lab); } .no { background:var(--nobg); color:var(--no); }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 18px; margin:12px 0; }
+  .key { border-left:4px solid var(--acc); }
+  .layers { display:grid; gap:8px; margin:14px 0; }
+  .layer { display:grid; grid-template-columns:150px 1fr 210px; gap:14px; align-items:center; background:var(--card);
+           border:1px solid var(--line); border-radius:8px; padding:12px 16px; }
+  .layer b { font-size:15.5px; } .layer small { color:var(--mute); display:block; }
+  .arrow { text-align:center; color:var(--mute); font-size:13px; }
+  .cut { text-align:center; color:var(--no); font-weight:600; font-size:13.5px; }
+  code { background:#eceff2; padding:1px 5px; border-radius:4px; font-size:13.5px; }
+  .step { display:grid; grid-template-columns:54px 1fr; gap:14px; background:var(--card); border:1px solid var(--line);
+          border-radius:8px; padding:14px 16px; margin:10px 0; }
+  .step .n { font-size:22px; font-weight:700; color:var(--acc); }
+  .see { color:var(--ok); } .small { font-size:13.5px; color:var(--mute); }
+  @media (max-width:720px) { .layer { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>NPC life: audit and way forward</h1>
+<p class="sub">2026-12-08. Four read-only audits of the code, the data and the record (clips, performing actions, deciding,
+and what was seen in the game). Nothing was built or run for this report.</p>
+
+<div class="box"><b>Update, same day:</b> after reading this you asked for a lane that is code and data only, complete
+before its clips exist, with GTA-level breadth. The plan that came out of that, with its rows, is
+<code>docs/roadmaps/life.md</code>. It replaces the step list of section 4 below; the audit findings stand.</div>
+
+<div class="box key">
+<b>In short</b>
+<ol>
+  <li><b>The design is sound and already agreed</b> (2026-12-07): an occasion says why and until, a choice picks a way, a
+      performance makes it visible. It does not need another redesign.</li>
+  <li><b>The chain is cut at the top.</b> Everything built for animated actions runs only in a test level. In a real town
+      nothing ever asks an NPC to perform an activity: the day has two states, "near my post" and "in bed".</li>
+  <li><b>Clips are data, but every clip is hand-fitted.</b> Trims, marks and pose offsets are written by hand in one table,
+      and a take that fails the one automatic check is dropped, not repaired. That is where the endless small fixes come from.</li>
+  <li><b>About a quarter of the work since 2026-11-25 went to one clip, one object or one routine at a time.</b> Half of the
+      animation work is still "built, not looked at".</li>
+  <li><b>Way forward:</b> close the chain in a town first, rough, with the clips that exist. Put clips behind a contract so a
+      bad take falls back and gets listed, and nobody fixes a named clip again. Then widen: goals, interruptions, scenes for
+      two, reactions that spread.</li>
+</ol>
+</div>
+
+<h2>1. What the system is, and how much of it runs</h2>
+<p>One direction, top to bottom. Nothing below decides what comes next.</p>
+
+<div class="layers">
+  <div class="layer"><div><b>Occasion</b><small>why, where, until, with whom</small></div>
+    <div>A schedule window, an appointment, a quest order, an event. Saved, and it keeps running when the player is far.</div>
+    <div><span class="tag ok">runs in towns</span><small>but a window can only say "stay" or "use a bed"</small></div></div>
+  <div class="arrow">picks one way to honour it</div>
+  <div class="layer"><div><b>Choice</b><small>which way, which fallback</small></div>
+    <div>A planner with ordered alternatives: a table, else the bar, else home. Chains across places: buy bread, carry it home.</div>
+    <div><span class="tag lab">planner built, no content</span><small>three wander methods written in code, no method file</small></div></div>
+  <div class="cut">cut here: in a town, nothing below this line is ever asked for</div>
+  <div class="layer"><div><b>Place</b><small>what can be done here, who is here</small></div>
+    <div>An area lists the activities and scenes it offers and proposes scenes to the people present. NPCs never negotiate.</div>
+    <div><span class="tag no">not built</span></div></div>
+  <div class="layer"><div><b>Performance</b><small>how, visibly</small></div>
+    <div>One performer per body. It owns five channels (pose, each hand, mouth, gaze) and runs activities that fit together:
+      drink while listening, glance while sweeping. Scenes do the same for several actors with shared timing marks.</div>
+    <div><span class="tag lab">performer built, test level only</span><small>scenes for several actors: <span class="tag no">not built</span></small></div></div>
+  <div class="arrow">plays moves through</div>
+  <div class="layer"><div><b>Moves and clips</b><small>one move, one prop</small></div>
+    <div>A move record names a clip, a grip and marks. Hands reach props by IK, feet are planted, joins are blended.</div>
+    <div><span class="tag ok">built</span><small>19 moves, 20 gestures; several moves have no clip wired</small></div></div>
+</div>
+
+<h3>What an ordinary NPC does in a town today</h3>
+<table>
+<tr><th style="width:22%">Hours</th><th>Today</th><th>The agreed design</th></tr>
+<tr><td>07:00 to about 20:00</td><td>Wanders near the post or stands on it. Small gestures (yawn, shiver, look at the sky), greets
+  the player, head follows the player.</td><td>Works: one of many jobs at the post, until the batch or the shift is done. Eats. Meets someone.</td></tr>
+<tr><td>Evening</td><td>Nothing different.</td><td>Inn, bar or home, chosen by what is free. Drinks until the tankard is empty. Talks.</td></tr>
+<tr><td>Night</td><td>Walks to an owned bed and lies down. Shop doors lock.</td><td>Same.</td></tr>
+<tr><td>Storm</td><td>Runs to shelter.</td><td>Same.</td></tr>
+</table>
+<p class="small">One NPC in the whole game does a task: the lamplighter of Seyda Neen, through code written for that one round,
+and he relights lamps with no arm movement.</p>
+
+<h2>2. Findings by layer</h2>
+
+<h3>Clips: loaded as data, fitted by hand</h3>
+<table>
+<tr><th style="width:30%">Question</th><th>Answer</th></tr>
+<tr><td>Add one more clip</td><td><span class="tag ok">a file</span> Put the take in the library, add a row to the clip table
+  (<code>base/animation/sources.ron</code>, 136 slots). A dev build re-bakes and swaps it while the game runs. No code edit,
+  except turns and get-ups, which are still named in code.</td></tr>
+<tr><td>Add an action that uses it</td><td><span class="tag ok">a file</span> A move record names the clip by its slot name.</td></tr>
+<tr><td>What is automatic</td><td>Retargeting, foot contacts, foot lock, root motion, the loop seam (opt-in), foot IK at
+  runtime, stride and speed matching for gaits, a pose-distance blend at joins (NPCs only), hands pinned to a prop.</td></tr>
+<tr><td>What is by hand, per clip</td><td>Trim ranges, every mark (grab, release, contact), which takes to try, pose offsets,
+  pelvis height, flags to switch a check off. Generated takes arrive with no marks at all, although the generator knows
+  the key poses and their times.</td></tr>
+<tr><td>A take that fails</td><td><span class="tag no">dropped</span> The only quality gate is the foot lock. A failing take is
+  treated as missing. One bake refused 52 clips, and every chair, bed and floor-seat piece lost its clip.</td></tr>
+<tr><td>A take that ends off-pose</td><td><span class="tag no">visible jolt</span> Turn clips end 7 to 12 cm away from the
+  idle. The other session is building the general fix now (clips made to start and end in the pose they join).</td></tr>
+<tr><td>Records with no clip</td><td>Sweeping has a move record and no clip slot. The three kneading clips exist on disk and
+  are wired nowhere. Nothing reports this.</td></tr>
+<tr><td>Built but unused</td><td>Orientation warping, distance matching, look-at with no target feed.</td></tr>
+</table>
+
+<h3>Performance: a good core, a very small vocabulary</h3>
+<ul>
+  <li><b>Built and merged:</b> the activity runner, the performer with its five channels and three interruption strengths
+      (borrow, displace, abort), the 20 everyday gestures. You passed the street gestures and the tankard and chair round.</li>
+  <li><b>One activity exists as data:</b> drink at the tavern, then sit. It is started only by the test level.</li>
+  <li><b>The format has five usable words:</b> go into a slot, take, put back, use, wait. No goal ("until the tankard is
+      empty"), no choice between moves, no state on the prop, no move without a hand-held prop (kneading on a counter is refused).</li>
+  <li><b>Interruption is a reset:</b> the prop drops with no animation, the body stands up at once, and the activity later
+      restarts from its first step. These are the three failures you saw on the last look.</li>
+  <li><b>Still one routine written in code:</b> sitting and lying (enter, hold, exit) with the names "seat." and "bed.lie"
+      tested in code. A new pose family means a code edit.</li>
+  <li><b>Several actors:</b> only a hand-over between two holders, tried in a test level with the player as receiver.</li>
+</ul>
+
+<h3>Deciding: much more is wired than the wiki says, with almost no content</h3>
+<ul>
+  <li><b>Running in towns:</b> schedules, the planner (wander only), perception (sight, hearing, light), a concern table
+      (98 rows of data), greetings, gaze, shelter, crime reports and arrest, and simulation of far-away NPCs.</li>
+  <li><b>Schedules:</b> 3 files' worth: shop, tavern, commoner. Adding one is a file. Adding a kind of thing to do in a
+      window is code.</li>
+  <li><b>Reactions to you:</b> drawn weapon, crowding, tailing, trespass and loitering are detected and feed the concern
+      table. What comes out is thin: a look, a walk over, a bark. On your run a guard did not respond to a drawn sword and
+      an intruder got no call-out. Confront, report and tidy up are placeholders.</li>
+  <li><b>NPC to NPC:</b> nothing in the game. No talk, no meeting, no group.</li>
+  <li><b>Far from the player:</b> schedules and travel are simulated. An activity is not: it just holds, so nobody is
+      "already mid-drink" when you open the inn door.</li>
+</ul>
+
+<h2>3. Why it has been slow</h2>
+<table>
+<tr><th style="width:36%">Cause</th><th>Evidence from the record</th></tr>
+<tr><td>Work was done bottom-up, in a test level</td><td>The moves, grips, chair and tankard were polished while nothing in a
+  town could ask for them. So no amount of it produced "life".</td></tr>
+<tr><td>The unit of work was the clip</td><td>About 25% of 442 ledger lines and 70 of 338 commits since 2026-11-25 concern one
+  clip, object or routine. Another 7% is clip generation. The same defects come back under new numbers (jolts at joins:
+  three bug entries in two days).</td></tr>
+<tr><td>Proof was not the game</td><td>Headless tests written by the agent that wrote the code: 8 of 8 in the test, 1 of 8 in
+  the game. In the animation ledger 50 of 89 lines are still "built, awaiting or open".</td></tr>
+<tr><td>Width before one working chain</td><td>Two branches, seven fix passes on code never run in the game, scope added
+  while the first chain failed (post-mortem of 2026-12-07).</td></tr>
+<tr><td>Builds</td><td>Queue waits were about a third of build time; caches were wiped before every build until today.</td></tr>
+</table>
+<p class="small">Counts are keyword classifications by an audit agent, good to about 10%.</p>
+
+<h2>4. The way forward</h2>
+
+<div class="box key">
+<b>Two rules that change how the work is done</b>
+<p><b>Rule 1: the chain first.</b> A step is done when it is seen in a town or in the one village test scene, through the
+real path: schedule, choice, activity, clips. Rough is fine. No link is polished while a link above it is missing.</p>
+<p><b>Rule 2: clips are replaceable parts behind a contract.</b> Nobody fixes a named clip. A defect is either a class of
+defect, fixed once for all clips in the bake, or a bad take, which falls back and is put on a list. The list is how takes
+get replaced later, by you or by a generation batch, with no code.</p>
+</div>
+
+<h3>The clip contract</h3>
+<table>
+<tr><th style="width:26%">Part</th><th>What it does</th><th style="width:20%">State</th></tr>
+<tr><td>A sidecar per clip, written by the tool that made it</td><td>Start and end pose family, loop or not, marks (the
+  generator already knows when the hand reaches the cup), body parts needed. A folder is scanned; no central row by hand.</td>
+  <td><span class="tag no">to build</span></td></tr>
+<tr><td>Conform at the bake, for every clip</td><td>Retarget, bring both ends onto the pose they join, feet contacts and
+  lock, loop seam. The same steps for every take from any source.</td><td><span class="tag lab">ends: in progress</span></td></tr>
+<tr><td>Repair, then grade, never drop</td><td>A take that fails a check is repaired or played with the runtime corrections
+  and gets a lower grade. "Missing" only when nothing can play.</td><td><span class="tag no">to build</span></td></tr>
+<tr><td>The runtime never trusts a clip</td><td>Hands reach the prop by IK at the mark, the body is placed by the slot, joins
+  blend by pose distance, effects happen at the mark.</td><td><span class="tag ok">mostly built</span></td></tr>
+<tr><td>A fallback ladder, in data</td><td>Another take, then the generic move of the same family ("work with both hands at
+  waist height"), then a held pose with reach, then the action is not offered to the AI.</td><td><span class="tag no">to build</span></td></tr>
+<tr><td>One grade report</td><td>End gap, foot slide, jerk per clip, worst first, and every record that names a clip that
+  does not exist.</td><td><span class="tag no">to build</span></td></tr>
+</table>
+<p><b>What the contract cannot do:</b> make a stiff take expressive. It makes any take join, stay planted and hit its mark.
+Expressiveness comes from the source, and the contract is what lets a source be swapped without touching code. Walking,
+running and turning stay outside the generator, as you decided.</p>
+
+<h3>Steps, in order</h3>
+<p class="small">This reorders the list you approved on 2026-12-07 (L0 to L8): its third row, work at the posts, comes
+first in a minimal form, because it is the missing link. Nothing is dropped.</p>
+
+<div class="step"><div class="n">1</div><div><b>Close the chain in a town.</b> A schedule window can say "do" with a kind of
+activity at a place. The place lists what it offers. The AI is offered only what the body can play. Wire the clips that
+exist and are not wired (kneading at three heights, reading, hammering). Mostly data, a little code.
+<div class="see">You see: the village scene, then Balmora by day. People at their posts doing five or six kinds of work,
+at the inn in the evening, in bed at night. Rough joins allowed.</div></div></div>
+
+<div class="step"><div class="n">2</div><div><b>Clips behind the contract.</b> Repair and grade, the fallback ladder, the
+report. The end-pose work of the other session lands here.
+<div class="see">You see: chairs, beds and stools have their clips back; a missing clip shows a generic move, never a
+frozen NPC; one list of the worst takes.</div></div></div>
+
+<div class="step"><div class="n">3</div><div><b>Goals and state in the world.</b> "Until" a goal read off the prop (tankard
+empty, dough worked), weighted choice between moves, the pose separated from what is done in it, moves without a held prop.
+Sitting and lying become data.
+<div class="see">You see: two drinkers who differ; a baker who kneads until the batch is done and then stops; a tankard that
+stays half drunk.</div></div></div>
+
+<div class="step"><div class="n">4</div><div><b>Pause, resume, interrupt, as one mechanism.</b> A glance or greeting borrows
+gaze and mouth and the action goes on. A stronger reason unwinds politely (put the cup down, stand up). Danger aborts with
+an animated drop. Reactions to you become activities the performer plays: this covers the three interruption failures as a class.
+<div class="see">You see: draw a sword in the inn; walk past a sweeper; take someone's tankard and give it back.</div></div></div>
+
+<div class="step"><div class="n">5</div><div><b>Scenes for two, proposed by the place.</b> Chat standing and seated, a
+greeting in passing between NPCs, a hand-over with shared marks, a trade across a counter.
+<div class="see">You see: two people talking with their hands; a porter handing a sack to a trader.</div></div></div>
+
+<div class="step"><div class="n">6</div><div><b>Arriving mid-life, and a scale run.</b> Activities advance when the player is
+far and start part-way when the NPC gets a body. One measured run with 200 performers.
+<div class="see">You see: open the inn door at 20:00, people already seated and drinking; frame time per preset.</div></div></div>
+
+<div class="step"><div class="n">7</div><div><b>Reactions that spread.</b> An incident makes the nearest flinch, heads turn
+farther out, some gather, some leave, and they talk about it later.
+<div class="see">You see: knock a stack of crates over in the market.</div></div></div>
+
+<div class="step"><div class="n">8</div><div><b>Choices across places.</b> Method files: a table, else the bar, else home.
+Errand chains, appointments, a server bringing food, doors and locks by hand.
+<div class="see">You see: a full inn sending people to the bar; a delivery you only walk past.</div></div></div>
+
+<h2>5. Situations this allows, step by step</h2>
+<table>
+<tr><th style="width:16%">After step</th><th>You can author, by saving files</th></tr>
+<tr><td>1</td><td>A day for a class or a person: where they work, what kind of work, where they spend the evening. A new job is
+  a move record, an activity record and a line in a place's offers.</td></tr>
+<tr><td>3</td><td>Anything that lasts until its purpose is met: a meal, a batch of bread, a shift of sweeping, a book read to
+  the end, a lamp round. People who do the same thing differently.</td></tr>
+<tr><td>4</td><td>What each kind of person does when you draw a weapon, stand too close, stare, pass by, take their things:
+  ignore, glance, step back, stop working, leave, call out. They resume when it is over.</td></tr>
+<tr><td>5</td><td>Two-person moments anywhere: a chat, a deal, a hand-over, a greeting, a server and a guest.</td></tr>
+<tr><td>6</td><td>A whole town that is already busy when you arrive, at any hour.</td></tr>
+<tr><td>7</td><td>Crowd moments: onlookers around a fight, a market that empties, gossip afterwards.</td></tr>
+<tr><td>8</td><td>Days with plans in them: fetch, deliver, meet at noon, change the plan when the inn is full.</td></tr>
+</table>
+<p><b>Stays out, by your earlier decisions:</b> simulated hunger and other needs; generated walks, runs and jumps; new clip
+batches until you ask for them.</p>
+
+<h2>6. How to run it</h2>
+<ul>
+  <li><b>One builder carries the chain</b>, one step after the other in one context, on the strong model. Records and data
+      go to a lighter builder. This session writes the briefs, keeps this map current and refuses work on a named clip.</li>
+  <li><b>One village test scene</b> for every step: about ten NPCs, an inn, a counter, a workshop, a key that speeds the day.
+      Balmora is the check in context after each step.</li>
+  <li><b>You look at the end of each step</b>, the same sitting it first runs. Review and wide tests come after your look.</li>
+  <li><b>The build is taken right now</b> by the session doing hips, lean and clip ends. Step 1 starts when it frees the build.</li>
+  <li><b>The roadmap has no rows for this work.</b> The steps above should become its rows once you agree to the order.</li>
+</ul>
+
+</main>
+</body>
+</html>

@@ -1,6 +1,13 @@
 # Cross-lane order (all lane roadmaps)
 
-One order over the eight lane files in this folder: anim, combat, ai, nav, interaction, crime, dialogue-quests, travel.
+One order over the lane files in this folder: anim, combat, ai, nav, interaction, crime, dialogue-quests, travel, and since
+2026-12-08 life.
+
+> **2026-12-08: the life lane goes first** ([life.md](life.md), owner: "push forward until we have life in the game"). It is the
+> only building lane while it runs (one building agent at a time, CONTRIBUTING "Parallel sessions" 2), so the "three build
+> lanes" of sections 1, 4 and 5 no longer apply. It replaces what is left of chain A and wave 1's NPC side, and the NPC parts of
+> wave 3 (reactions) and wave 4 (errands). The rows it takes are marked in `ai.md` and `interaction.md` with "-> LF-n".
+> The tables below are the plan of 2026-11-26; the rest of their order stands after the life lane.
 Slice IDs are each lane's own; this file only sequences them, says which lanes may build at the same time, and names the
 cross-lane chains. Lane files stay the source of each slice's deliverable, crates and checks. Revised when a wave ends.
 

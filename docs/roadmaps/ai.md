@@ -79,6 +79,10 @@ both presets** (owner 2026-11-25): Classic keeps Morrowind's bounty sums, not th
 
 ## 4. Stages
 
+**Reconciled with the life lane 2026-12-08 ([life.md](life.md)).** In Stages 2, 3, 4, 7, 8 and 9, "-> LF-n" means that life
+row builds it now: don't build it from here. "Open here" stays this lane's work. Unmarked done rows (allocator, tier 0, doors,
+time skips) are the base the life lane runs on. Stages 5 and 6 are unrelated to it.
+
 Stages 1-3 in order; 4-9 start as their other-lane needs land (cross-lane: `order.md`). Owner checks `AI-n` go in
 `bevyrrowind/docs/visual-checks/ai.md` (AI-1, AI-2 exist). New IDs: AI26+, MA11+; spec slices AI0b-AI0f.
 
@@ -185,12 +189,12 @@ Ends with: Balmora runs dawn to night and through a 3 h wait; lamps lit at dusk;
 | AI10c3c2b | A bodiless tier-0 actor whose spot stands in a loaded cell gets its body at once (`Streaming::spawn_into`, at the unseen spot the promotion rules pick), then is re-marked and promoted like any stored body | `mw_walkers_bevy` (`sf_ai_bevy` only if the queue needs it) | AI10c3c1, AI10c3c2a | **b1 done 2026-11-27** (3 headless tests on a real `Streaming`: one body on the tick it enters an Active cell, at its snapped unseen spot, no twin after a reload; a seen spot waits and retries; an unloaded cell spawns nothing); **b2 done 2026-11-27** (proof line `ai.tier0: N bodies spawned into loaded cells, M kept placements moved` + `ai.stats`; owner scene AI-17 awaiting owner) |
 | MA22 | `sf/ai` save section registered in the game (`sf_save_bevy::sections::ai` exists; `mw_saves_bevy/src/lib.rs:201-256` registers none, so directive stacks are not saved), with tier-0 states once AI10c1 lands | `mw_saves_bevy`, `sf_ai` | AI10c1 | save + load round trip keeps stacks and states; **MA22a done 2026-11-27** (stacks saved, `mw_saves_bevy` round-trip test); **MA22b done 2026-11-27** (tier-0 states, section v2) |
 | AI12 | Doors: `Traverse`, fade-only unseen rule | `sf_ai`, `sf_ai_bevy`, `sf_world_bevy`, `mw_exterior_bevy`, `mw_walkers_bevy` | NV11, AI6, MA21, AI10c3c2b1 | a GoTo traveller through a load door, both arrival states (followers: AI38/MA9; seamless walking after M9a). **AI12-S spec 2026-11-27** (ai.md "Traverse (AI12)", ai-adapter "Doors and followers"): rows AI12a (core operator) · AI12b (shell) · AI12c (admission at load) · AI12d (cross-worldspace GoTo, holds at the door) · AI12e1 (`Streaming::despawn_from`) · AI12e2 (crossing host, demote at arrival) · AI12f (door approaches for promotion) · AI12g (proof line + counters) · AI12h (owner verb + scene); reviewed AI12-R 2026-11-27; AI12a-g built 2026-11-27, AI12h (`ai.sendto` owner verb) built 2026-11-29, owner **AI-18** |
-| AI14 | `UseSlot` + fragments (= interaction IN8), claim priority | `sf_ai`, `sf_interaction` | IN0, IN2, IN3 | deterministic claims; IN-8 |
-| AI11 | Schedules, `ScheduleRules`, quest-safety validator | `sf_ai` | AI10, AI12 | exact pushes at window edges; **AI11a-f done 2026-11-29** (`ai-schedules.md`: kind + window maths, `reconcile`, tier-0 hooks, tier 1-2 edges, Morrowind push rules, game wiring + seed; real Balmora NPC gets its 08:00 pair, route through one door). Patterns, anchors and the validator report are MA8 |
-| AI27 | Free-time picker (time, role, 2-3 considerations), ambient keys, shelter and dusk-lamp methods | `sf_ai` | AI14, IN19 | exact picks on a synthetic day |
+| AI14 | `UseSlot` + fragments (= interaction IN8), claim priority | `sf_ai`, `sf_interaction` | IN0, IN2, IN3 | deterministic claims; IN-8; **2026-12-08: built; its sit / lie / lean host is replaced by base records -> LF-2** |
+| AI11 | Schedules, `ScheduleRules`, quest-safety validator | `sf_ai` | AI10, AI12 | exact pushes at window edges; **AI11a-f done 2026-11-29** (`ai-schedules.md`: kind + window maths, `reconcile`, tier-0 hooks, tier 1-2 edges, Morrowind push rules, game wiring + seed; real Balmora NPC gets its 08:00 pair, route through one door). Patterns, anchors and the validator report are MA8; **2026-12-08: kept; gains occasion kinds and `Do` -> LF-3** |
+| AI27 | Free-time picker (time, role, 2-3 considerations), ambient keys, shelter and dusk-lamp methods | `sf_ai` | AI14, IN19 | exact picks on a synthetic day; **2026-12-08: built (a-g, `ai-freetime.md`); shelter stays here, the lamp round host becomes a record -> LF-6** |
 | MA7a | [x] `fastForward` rules: `MorrowindFastForward` + `allowed_positions` (2026-11-26). Gap: `WanderPlanner`'s allowed set differs from OpenMW's (no connectivity test, no closest removal, no single-node extension) | `mw_ai` | AI10 | exact placement |
 | MA7b | [x] The game fast-forwards on a time skip: after `GameClock::skip` every simulated actor that is not unconscious or paralysed is demoted, `fast_forward` with `MorrowindFastForward`, placed while the screen is dark (promotion ignores views for that tick); occupancy from the store + bodies | `sf_ai_bevy`, `mw_walkers_bevy`, `mw_rpg_bevy` | AI10c2, MA7a | headless: skip 8 h, wanderers stand on allowed positions. **Done 2026-11-27** (`AiTimeSkips`, `fast_forward_logical`, `promote_dark`) |
-| MA8 | Schedule pack (3 patterns, guards on post), anchors, `ai.schedules` | `mw_ai`, data | AI11, AI27 | validator report; owner **AI-4** (Balmora day, wait, storm) |
+| MA8 | Schedule pack (3 patterns, guards on post), anchors, `ai.schedules` | `mw_ai`, data | AI11, AI27 | validator report; owner **AI-4** (Balmora day, wait, storm); **2026-12-08: pack built; its breadth, and the Balmora day check AI-4, -> LF-3, LF-4** |
 | AIM | Cap sweeps Floor/High, AI + mover + animation ms | measurement | AI9, MA8 | one run; provisional rows filled; **done 2026-11-29** (headless tier-2 sweep: High 128 measured at 0.75-0.80 ms, three runs; animation, tier 1, Floor hardware not measured) |
 
 ### AI test lab (owner 2026-12-01: every AI owner check runs here; specs `ai-debug.md`, game `test-levels.md` "AI lab")
@@ -199,8 +203,8 @@ Ends with: Balmora runs dawn to night and through a 3 h wait; lamps lit at dusk;
 |---|---|---|---|---|
 | AIL-S | [x] Spec: labels over every NPC (doing what -> where / why, tier colour, path), pick without the console; the lab level, cast, keys (2026-12-01) | docs | AIL-R | review AIL-REV |
 | AIL-1 | [x] Labels + `pick_actor` + `ai.labels.*` tunables; Morrowind `LabelNames` (2026-12-01) | `sf_ai_bevy`, `mw_walkers_bevy` | AIL-S | exact label text per source and kind; nothing drawn headless |
-| AIL-2a | Level format + feeds: `Actor.ai`, `Placed.name`, lab data (schedules, lamp round, doors) into the game's indexes | `sf_level`, `mw_exterior_bevy`, `mw_ai`, `mw_doors_bevy`, data | AIL-S | headless: a lab actor keeps its walker; each feed lands in its index |
-| AIL-2b | `levels/ai-lab.ron` + `scenes.ron` `level-ai` + the lab keys and one key line | `mw_exterior_bevy`, levels | AIL-1, AIL-2a | reachability: every station reached in a fast-forwarded day; keys bound by nothing else |
+| AIL-2a | Level format + feeds: `Actor.ai`, `Placed.name`, lab data (schedules, lamp round, doors) into the game's indexes | `sf_level`, `mw_exterior_bevy`, `mw_ai`, `mw_doors_bevy`, data | AIL-S | headless: a lab actor keeps its walker; each feed lands in its index; **2026-12-08: built (30873335, 41aa581c)** |
+| AIL-2b | `levels/ai-lab.ron` + `scenes.ron` `level-ai` + the lab keys and one key line | `mw_exterior_bevy`, levels | AIL-1, AIL-2a | reachability: every station reached in a fast-forwarded day; keys bound by nothing else; **2026-12-08: built (2f395c54, 9089266d)** |
 | AIL-3 | Owner check AI-21 in `level-ai` (labels, sit, bed window as a stay until AN30c, doors, shelter, lamps) | docs | AIL-2b | owner |
 | AIL-4 | Re-home AI-18 (load door) and AI-20 (sit) into `level-ai` | docs | AIL-2b | owner |
 
@@ -211,17 +215,17 @@ off; a snuffed lamp is relit; the clerk barks.
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI19 | `ConcernBoard` | `sf_ai` | AI8a, IN14 | exact merge, eviction |
-| AI20 | `Notice` drive, `ConcernRules`, Glance/Bark rungs | `sf_ai` | AI7, AI19 | exact scores, rate limit |
-| AI28 | Kinds `WeaponDrawn`, `Trespass`, `Sneaking`, `Loitering`, `Darkened`, `Nuisance`, `Fire` + emitters | `sf_ai` | AI20, IN18, IN19 | one concern per trigger |
-| AI21 | Discovery by tier | `sf_ai` | AI10, AI11, AI19 | tier invariance |
-| AI22 | `Investigate`/`Confront`/`Report` walking reporter on crime `ReportState`; stoppable | `sf_ai` | AI20, LW2b, LW9 | stopped reporter files nothing |
-| AI29 | Guard heat: Warn, Pursue to LKP, Search, cool-down | `sf_ai`, `mw_ai` | AI8f, AI22, LW5 | pursuit ends, bounty kept |
-| AI23 | Suspicion, `Suspects` fact | `sf_ai` | AI13, AI19 | exact; no bounty |
-| AI30 | `BarkCue` from rungs, greetings, combat, flee | `sf_ai` | AI20, DQ-23 | exact cue order |
-| MWR1 | Morrowind reaction rows, vandalism offence, Classic | `mw_ai` | AI19-AI23 | exact rows; owner **AI-5** (shop theft, relight) |
-| AI49 | `Temperament` per individual (flee, freeze, confront, fight, test) as data + role defaults, feeding AI20 response choice and AI37 (owner 2026-11-25, gta6.md GX2) | `sf_ai`, `mw_ai` | AI20, AI0g | exact picks per temperament and role; Classic = Fight/Flee |
-| AI50 | Personal-space and tailing concerns: crowd or follow an NPC and it turns and speaks, then leaves or escalates by temperament (gta6.md GX3) | `sf_ai` | AI20, AI49 | exact ladder per temperament |
+| AI19 | `ConcernBoard` | `sf_ai` | AI8a, IN14 | exact merge, eviction; **2026-12-08: built, kept; LF-8 reads it** |
+| AI20 | `Notice` drive, `ConcernRules`, Glance/Bark rungs | `sf_ai` | AI7, AI19 | exact scores, rate limit; **2026-12-08: Notice, Glance and Bark built; the heavier rungs only stand in as Investigate -> LF-8** |
+| AI28 | Kinds `WeaponDrawn`, `Trespass`, `Sneaking`, `Loitering`, `Darkened`, `Nuisance`, `Fire` + emitters | `sf_ai` | AI20, IN18, IN19 | one concern per trigger; **2026-12-08: built (a-c), kept; LF-8 reads its kinds** |
+| AI21 | Discovery by tier | `sf_ai` | AI10, AI11, AI19 | tier invariance; **2026-12-08: built, kept** |
+| AI22 | `Investigate`/`Confront`/`Report` walking reporter on crime `ReportState`; stoppable | `sf_ai` | AI20, LW2b, LW9 | stopped reporter files nothing; **2026-12-08: not built (crime side LW9a/b is) -> LF-8b** |
+| AI29 | Guard heat: Warn, Pursue to LKP, Search, cool-down | `sf_ai`, `mw_ai` | AI8f, AI22, LW5 | pursuit ends, bounty kept; **2026-12-08: open here: guards warn and arrest (LW14a), no pursuit, search or cool-down found; its visible side uses LF-8 responses** |
+| AI23 | Suspicion, `Suspects` fact | `sf_ai` | AI13, AI19 | exact; no bounty; **2026-12-08: open here (needs AI13)** |
+| AI30 | `BarkCue` from rungs, greetings, combat, flee | `sf_ai` | AI20, DQ-23 | exact cue order; **2026-12-08: built, kept** |
+| MWR1 | Morrowind reaction rows, vandalism offence, Classic | `mw_ai` | AI19-AI23 | exact rows; owner **AI-5** (shop theft, relight); **2026-12-08: a and c built; vandalism offence open here; its reaction rows become responses -> LF-8** |
+| AI49 | `Temperament` per individual (flee, freeze, confront, fight, test) as data + role defaults, feeding AI20 response choice and AI37 (owner 2026-11-25, gta6.md GX2) | `sf_ai`, `mw_ai` | AI20, AI0g | exact picks per temperament and role; Classic = Fight/Flee; **2026-12-08: built, kept; one of the traits of LF-15** |
+| AI50 | Personal-space and tailing concerns: crowd or follow an NPC and it turns and speaks, then leaves or escalates by temperament (gta6.md GX3) | `sf_ai` | AI20, AI49 | exact ladder per temperament; **2026-12-08: built, kept; its ladder is performed through LF-8** |
 | AIM2 | Concern-check ms per tier | measurement | AI21 | measurement test; **done 2026-12-01** (tier 2 x128 0.064 ms/tick, tier 1 x400 0.022 ms; tier 0 4.4 us per edge, a 512-edge burst 2.3 ms: BG-143) |
 
 ### Stage 4: carrying and errands
@@ -230,10 +234,10 @@ Ends with: a trader carries a crate from the dock to his shop at dawn; your knoc
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI31 | `Pick`/`Place`/`Give` over `HeldProp` (one thing, slower) | `sf_ai` | IN9, AI14 | headless plan; prop in hands; **done 2026-12-03** (`sf_ai::errand` stages + walker host `mw_walkers_bevy::errand`; Give's hand-over is IN45) |
-| AI32 | `Errand` directive (fetch, carry, deliver) from schedules, quests, scripts | `sf_ai` | AI31, AI11 | tier-0 outcome = tier-2 |
-| AI24 | `Tidy` / replace over `Relocate` | `sf_ai` | IN9, AI21 | tier invariance |
-| MA11 | Restock and porter patterns as data | `mw_ai`, data | AI32 | owner **AI-6** (Balmora market dawn) |
+| AI31 | `Pick`/`Place`/`Give` over `HeldProp` (one thing, slower) | `sf_ai` | IN9, AI14 | headless plan; prop in hands; **done 2026-12-03** (`sf_ai::errand` stages + walker host `mw_walkers_bevy::errand`; Give's hand-over is IN45); **2026-12-08: its walker host becomes activities -> LF-6** |
+| AI32 | `Errand` directive (fetch, carry, deliver) from schedules, quests, scripts | `sf_ai` | AI31, AI11 | tier-0 outcome = tier-2; **2026-12-08: not built as a directive from schedules, quests and scripts -> LF-6, far away -> LF-12** |
+| AI24 | `Tidy` / replace over `Relocate` | `sf_ai` | IN9, AI21 | tier invariance; **2026-12-08: not built -> LF-8b, on IN9c `Relocate`** |
+| MA11 | Restock and porter patterns as data | `mw_ai`, data | AI32 | owner **AI-6** (Balmora market dawn); **2026-12-08: not built -> LF-15 (deliveries); owner check AI-6 goes with it** |
 
 ### Stage 5: traversal and 3D movers
 
@@ -263,12 +267,12 @@ Ends with: a companion walks beside you through a door, waits on command, holds 
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI38 | `Follow`/`Escort`: slots, personal space, unseen catch-up | `sf_ai` | AI0d, AI12 | never blocks the leader; catch-up unseen |
-| AI39 | Companion commands as host commands | `sf_ai` | AI38 | exact mapping |
-| AI40 | Command wheel | `sf_rpg_ui` | AI39 | with AI-9 |
-| AI41 | Stealth and combat rules, downed flag | `sf_ai` | AI38, AI8b, C2c | downed not killed |
-| AI42 | Companion remarks, paired-slot chatter cues | `sf_ai` | AI30, AI14 | exact cooldown |
-| MA9 | Follow/escort/pursue through doors, fallback | `mw_ai` | AI38, AI12 | Census door; owner **AI-9** |
+| AI38 | `Follow`/`Escort`: slots, personal space, unseen catch-up | `sf_ai` | AI0d, AI12 | never blocks the leader; catch-up unseen; **2026-12-08: kinds exist, the game walks them as `GoTo`; walking together, slots, follow and escort -> LF-11; unseen catch-up open here** |
+| AI39 | Companion commands as host commands | `sf_ai` | AI38 | exact mapping; **2026-12-08: open here** |
+| AI40 | Command wheel | `sf_rpg_ui` | AI39 | with AI-9; **2026-12-08: open here** |
+| AI41 | Stealth and combat rules, downed flag | `sf_ai` | AI38, AI8b, C2c | downed not killed; **2026-12-08: open here** |
+| AI42 | Companion remarks, paired-slot chatter cues | `sf_ai` | AI30, AI14 | exact cooldown; **2026-12-08: paired chatter -> LF-10; companion remarks open here** |
+| MA9 | Follow/escort/pursue through doors, fallback | `mw_ai` | AI38, AI12 | Census door; owner **AI-9**; **2026-12-08: open here, on LF-11** |
 
 ### Stage 8: memory, gossip, reputation
 
@@ -276,17 +280,17 @@ Ends with: rob a Balmora house; two days later a Caldera guard greets you coldly
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI13 | Fact store, relations, decay, vendettas, `sf/aimemory` | `sf_ai` | AI5 | exact decay, round trip |
-| AI43 | Gossip swaps (hops, confidence, tier-0 edges) | `sf_ai` | AI13, AI27 | exact spread; tier invariance |
-| AI44 | Reputation per faction and settlement | `sf_ai` | AI43 | exact thresholds |
-| AI25 | `ConsequenceRules` | `sf_ai` | AI13, AI20 | exact; save bounded |
-| MA13 | Fact kinds, reputation to disposition, Classic = fame | `mw_ai`, `mw_rpg` | AI44 | owner **AI-10** |
+| AI13 | Fact store, relations, decay, vendettas, `sf/aimemory` | `sf_ai` | AI5 | exact decay, round trip; **2026-12-08: open here** |
+| AI43 | Gossip swaps (hops, confidence, tier-0 edges) | `sf_ai` | AI13, AI27 | exact spread; tier invariance; **2026-12-08: open here; the swap happens at a mark of an LF-10 chat scene** |
+| AI44 | Reputation per faction and settlement | `sf_ai` | AI43 | exact thresholds; **2026-12-08: open here** |
+| AI25 | `ConsequenceRules` | `sf_ai` | AI13, AI20 | exact; save bounded; **2026-12-08: open here** |
+| MA13 | Fact kinds, reputation to disposition, Classic = fame | `mw_ai`, `mw_rpg` | AI44 | owner **AI-10**; **2026-12-08: open here** |
 
 ### Stage 9: operators and road travellers
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI45 | `Operate`: wait at stop or aboard, ride, alight, defend or flee | `sf_ai` | AI14, TV1, TV4 | absent operator closes the stop |
+| AI45 | `Operate`: wait at stop or aboard, ride, alight, defend or flee | `sf_ai` | AI14, TV1, TV4 | absent operator closes the stop; **2026-12-08: open here, as a base and activities of the life model** |
 | AI46 | Long `GoTo` on NV12: tier-0 time, materialize on the road unseen | `sf_ai` | AI10, NV12 | invariance; owner **AI-11** (Balmora-Caldera road) |
 
 **Later:** AI16 net (after N2), AI17 Luau, AI18 advisor + cosmetic chatter + intent-to-action (research §6),
