@@ -977,6 +977,45 @@ pub enum OpSpec {
         #[serde(default = "lod1")]
         max_lod: u8,
     },
+    /// Leans the body over its feet into its starts, stops and turns
+    /// ([`LeanSpec`](crate::body::LeanSpec)): `pelvis` and all that hangs from
+    /// it move and turn, then the legs are solved back to where the feet
+    /// stand (one in mid-swing goes with the body). Goes after `StrideWarp` and before `FootPlacement`, which see
+    /// planted feet where they were. Nothing while a montage plays in a slot without a
+    /// mask. `legs` empty: every support limb (none: the body alone turns).
+    BodySway {
+        pelvis: JointRef,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        legs: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lean: Option<crate::body::LeanSpec>,
+        /// Joints turned back, as `Lean`'s `counter` (the head stays level).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        counter: Vec<(JointRef, f32)>,
+        /// How high over its stand (leg reaches) a foot goes wholly with the
+        /// body; from there down more and more of it stays.
+        #[serde(default = "foot_land")]
+        land: f32,
+        /// The hips' drop that lets the legs reach from where the lean puts
+        /// them: half-lives of its spring and of the need it holds, seconds,
+        /// and its limit, a share of the shortest leg's reach.
+        #[serde(default = "pelvis_halflife")]
+        pelvis_halflife: f32,
+        #[serde(default = "sway_hold")]
+        hold: f32,
+        #[serde(default = "stride_max_drop")]
+        max_drop: f32,
+        /// Half-life of the op's weight, seconds (a montage, physics and the
+        /// LOD cut-off ease it out).
+        #[serde(default = "tenth")]
+        blend_halflife: f32,
+        /// A `Bool` or `Float` graph parameter scaling the lean's goal
+        /// (clamped 0-1): off in the air. `None`: always on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gate: Option<String>,
+        #[serde(default = "lod1")]
+        max_lod: u8,
+    },
     /// Turns the lower body toward the velocity and the spine back.
     OrientationWarp {
         pelvis: JointRef,
@@ -1235,6 +1274,10 @@ fn stride_min() -> f32 {
 }
 fn stride_hold() -> f32 {
     1.0
+}
+/// `BodySway`'s: about a step.
+fn sway_hold() -> f32 {
+    0.3
 }
 fn stride_max_drop() -> f32 {
     0.1

@@ -1280,12 +1280,14 @@ pub fn add_foot_tunables(app: &mut App) {
 /// The tunables of [`add_body_tunables`].
 pub const BODY_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::BODY_TUNABLES;
 
-/// Binds the body's tunables (`anim.body.*`: hips over the feet) to every animated character's graph updates (the player's too).
+/// Binds the body's tunables (`anim.body.*`: hips over the feet, lean) to every animated character's graph updates (the player's too).
 pub fn add_body_tunables(app: &mut App) {
     use sf_anim_bevy::AnimBody;
-    use sf_anim_graph::body::BODY_HIPS;
+    use sf_anim_graph::body::{BODY_HIPS, BODY_LEAN, BODY_LEAN_SCALE};
     app.init_resource::<AnimBody>();
     let _ = app.add_tunable(&BODY_HIPS).bind_resource(|b: &mut AnimBody, v| b.0.hips = v);
+    let _ = app.add_tunable(&BODY_LEAN).bind_resource(|b: &mut AnimBody, v| b.0.lean = v);
+    let _ = app.add_tunable(&BODY_LEAN_SCALE).bind_resource(|b: &mut AnimBody, v| b.0.lean_scale = v);
 }
 
 /// The tunables of [`add_join_tunables`].

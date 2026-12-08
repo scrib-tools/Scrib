@@ -106,12 +106,17 @@ const FEET: &str = r#"FootPlacement(pelvis: Joint("hips"), legs: ["l", "r"], bod
 pub(super) const NATURAL: f32 = 1.2;
 
 pub(super) fn rig(clip: &str, ops: &str) -> Rig {
+    rig_of(&GRAPH.replace("CLIP", clip).replace("OPS", ops))
+}
+
+/// The fixture clips and these walks under the graph `text`.
+pub(super) fn rig_of(text: &str) -> Rig {
     let skeleton = biped();
     let mut src = source(&skeleton);
     for c in [swing_walk(&skeleton), planted_walk(&skeleton, "planted", 0.0), planted_walk(&skeleton, "heeloff", 0.02)] {
         src.clips.insert(c.name.clone(), c);
     }
-    let graph = compile_str("pelvis", &GRAPH.replace("CLIP", clip).replace("OPS", ops), &skeleton, &mut src).unwrap();
+    let graph = compile_str("pelvis", text, &skeleton, &mut src).unwrap();
     let clips = graph.clips.iter().map(|c| Arc::new(src.clips[&c.reference].clone())).collect();
     Rig { skeleton, graph, clips }
 }

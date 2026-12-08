@@ -11,6 +11,8 @@
 //!   girdle, girdles lowered so legs reach: a goal per girdle, spring-smoothed
 //!   and limited (UE Stride Warping's pelvis adjustment, per girdle); the
 //!   ratio spring-followed and applied at a weight (UE's alpha).
+//! - `BodySway`: the body leaned over its feet by its acceleration
+//!   ([`crate::body`]).
 //! - `OrientationWarp`: pelvis turned toward the velocity, spine
 //!   counter-rotated so the torso keeps its heading (UE Orientation Warping).
 //! - `FootPlacement`: foot height and tilt from ground samples, ground-plane
@@ -41,7 +43,7 @@ use sf_anim::spring::{critical_spring, damper};
 use sf_anim::{LocalPose, ModelPose, Skeleton, update_subtree};
 
 use crate::asset::{BodyFit, FootGuards};
-use crate::body::{LegLengths, landing_share, rise_to_length};
+use crate::body::{LegLengths, SwayState, body_sway, landing_share, rise_to_length};
 use crate::compiled::{CompiledGraph, GirdleSeg, Leg, Op};
 use crate::instance::{FootStats, GroundSample, Params, UpdateInputs};
 use crate::secondary::{Hit, HitState, SpringState, hit_react, spring_bones};
@@ -135,12 +137,12 @@ impl LegState {
 /// A critically damped value.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Spring {
-    value: f32,
-    velocity: f32,
+    pub(crate) value: f32,
+    pub(crate) velocity: f32,
 }
 
 impl Spring {
-    fn update(&mut self, goal: f32, halflife: f32, dt: f32) -> f32 {
+    pub(crate) fn update(&mut self, goal: f32, halflife: f32, dt: f32) -> f32 {
         critical_spring(&mut self.value, &mut self.velocity, goal, halflife, dt);
         self.value
     }
@@ -170,6 +172,7 @@ pub(crate) enum OpState {
         ratio: Spring,
         dir: Vec3,
     },
+    Sway(SwayState),
     Look {
         target: Vec3,
         velocity: Vec3,
@@ -200,6 +203,7 @@ impl OpState {
             Op::StrideWarp { girdles, .. } => {
                 Self::Stride { drops: vec![(Spring::default(), 0.0); girdles.len()], weight: None, ratio: Spring { value: 1.0, velocity: 0.0 }, dir: Vec3::ZERO }
             }
+            Op::BodySway { .. } => Self::Sway(SwayState::default()),
             Op::FullBodyIk { .. } => Self::Body(Box::default()),
             Op::HitReact(op) => Self::Hit(HitState::new(op)),
             Op::SpringBones(_) => Self::Springs(SpringState::default()),
@@ -212,11 +216,13 @@ impl OpState {
     fn fade_weight(&self) -> f32 {
         match self {
             Self::Feet { weight: Some(w), .. } | Self::Stride { weight: Some(w), .. } => w.value,
+            Self::Sway(s) => s.shown(),
             _ => 0.0,
         }
     }
 }
 
+#[allow(clippy::struct_excessive_bools, reason = "independent facts of one update, not a state")]
 pub(crate) struct ProceduralCx<'a> {
     pub graph: &'a CompiledGraph,
     pub skeleton: &'a Skeleton,
@@ -245,6 +251,8 @@ pub(crate) struct ProceduralCx<'a> {
     /// No lock outlives a switch now, and those that did let go: the host gave its turn clip up, a gait plays, or a montage
     /// that does not keep the feet ([`SlotRequest::keep_feet`](crate::SlotRequest::keep_feet)).
     pub lets_go: bool,
+    /// A montage plays in a slot of the whole body: its clip has the body, weight shifts included.
+    pub hidden: bool,
     /// Per graph leg the effector in the state just switched to, before the
     /// blend (empty: no switch this update).
     pub landing: &'a [(Vec3, Quat)],
@@ -259,7 +267,7 @@ pub(crate) struct ProceduralCx<'a> {
 }
 
 /// Moves a leg's probe origin and its toe's by `d`.
-fn shift_probes(probes: &mut [Vec3], leg: &Leg, li: u16, d: Vec3) {
+pub(crate) fn shift_probes(probes: &mut [Vec3], leg: &Leg, li: u16, d: Vec3) {
     if let Some(o) = probes.get_mut(usize::from(li)) {
         *o += d;
     }
@@ -271,7 +279,7 @@ fn shift_probes(probes: &mut [Vec3], leg: &Leg, li: u16, d: Vec3) {
 }
 
 /// The largest physics weight over the op's legs (chains and girdles), 0-1.
-fn legs_physics(cx: &ProceduralCx<'_>, legs: &[u16]) -> f32 {
+pub(crate) fn legs_physics(cx: &ProceduralCx<'_>, legs: &[u16]) -> f32 {
     if cx.physics.is_empty() {
         return 0.0;
     }
@@ -284,7 +292,7 @@ fn legs_physics(cx: &ProceduralCx<'_>, legs: &[u16]) -> f32 {
 }
 
 /// A gate parameter's value, 0-1 (non-finite: 0; no gate: 1).
-fn gate_value(cx: &ProceduralCx<'_>, gate: Option<u16>) -> f32 {
+pub(crate) fn gate_value(cx: &ProceduralCx<'_>, gate: Option<u16>) -> f32 {
     cx.params.gate(gate)
 }
 
@@ -294,10 +302,10 @@ fn gate_value(cx: &ProceduralCx<'_>, gate: Option<u16>) -> f32 {
 /// never a one-update jump.
 const FADE_CUT: f32 = 5e-3;
 
-const ROOT: Affine3A = Affine3A::IDENTITY;
+pub(crate) const ROOT: Affine3A = Affine3A::IDENTITY;
 
 /// Moves `joint` by a model-space offset.
-fn translate_joint(skeleton: &Skeleton, local: &mut LocalPose, model: &mut ModelPose, joint: usize, delta: Vec3) {
+pub(crate) fn translate_joint(skeleton: &Skeleton, local: &mut LocalPose, model: &mut ModelPose, joint: usize, delta: Vec3) {
     let linear = skeleton.parent(joint).map_or(ROOT.matrix3, |p| model.mats[p].matrix3);
     let d = linear.inverse() * delta;
     let t = local.get(joint).translation;
@@ -305,7 +313,7 @@ fn translate_joint(skeleton: &Skeleton, local: &mut LocalPose, model: &mut Model
     update_subtree(skeleton, local, model, &ROOT, joint);
 }
 
-fn horizontal(v: Vec3) -> Vec3 {
+pub(crate) fn horizontal(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z)
 }
 
@@ -358,7 +366,7 @@ fn pole_of(model: &ModelPose, leg: &Leg) -> Vec3 {
 }
 
 /// Solves a limb to `target`, the effector ending at model rotation `rot`.
-fn solve_leg(skeleton: &Skeleton, local: &mut LocalPose, model: &mut ModelPose, leg: &Leg, target: Vec3, rot: Option<Quat>, weight: f32) -> f32 {
+pub(crate) fn solve_leg(skeleton: &Skeleton, local: &mut LocalPose, model: &mut ModelPose, leg: &Leg, target: Vec3, rot: Option<Quat>, weight: f32) -> f32 {
     let joints: Vec<usize> = leg.joints.iter().map(|&j| usize::from(j)).collect();
     let goal = LimbGoal { position: target, rotation: rot, pole: pole_of(model, leg), weight };
     solve_limb(skeleton, local, model, &ROOT, &joints, leg.solver, &goal)
@@ -377,7 +385,7 @@ fn limb_length(model: &ModelPose, leg: &Leg) -> f32 {
 }
 
 /// Reach of a limb's solved span: slightly short of straight.
-fn reach(model: &ModelPose, leg: &Leg) -> f32 {
+pub(crate) fn reach(model: &ModelPose, leg: &Leg) -> f32 {
     limb_length(model, leg) * 0.999
 }
 
@@ -433,7 +441,7 @@ pub(crate) fn run_ops(cx: &mut ProceduralCx<'_>, states: &mut [OpState], local: 
     let s = cx.skeleton;
     for (entry, state) in g.ops.iter().zip(states.iter_mut()) {
         let owned = match &entry.op {
-            Op::FootPlacement { legs, .. } | Op::StrideWarp { legs, .. } => legs_physics(cx, legs) >= 1.0,
+            Op::FootPlacement { legs, .. } | Op::StrideWarp { legs, .. } | Op::BodySway { legs, .. } => legs_physics(cx, legs) >= 1.0,
             _ => false,
         };
         let beyond = cx.lod > usize::from(entry.max_lod);
@@ -452,6 +460,7 @@ pub(crate) fn run_ops(cx: &mut ProceduralCx<'_>, states: &mut [OpState], local: 
                     *weight = Some(Spring::default());
                     *ratio = Spring { value: 1.0, velocity: 0.0 };
                 }
+                OpState::Sway(st) => *st = SwayState::default(),
                 OpState::Hit(h) => h.clear(),
                 OpState::Springs(sp) => sp.reset(),
                 _ => {}
@@ -546,6 +555,7 @@ pub(crate) fn run_ops(cx: &mut ProceduralCx<'_>, states: &mut [OpState], local: 
                     }
                 }
             }
+            (Op::BodySway { .. }, OpState::Sway(st)) => body_sway(cx, &entry.op, st, fading, local, model),
             (Op::OrientationWarp { pelvis, spine, max_angle, halflife }, OpState::Angle(angle)) => {
                 let (v, a) = (horizontal(cx.inputs.velocity), horizontal(cx.anim_velocity));
                 let goal = if v.length() > 0.1 && a.length() > 0.1 { a.cross(v).y.atan2(a.dot(v)).clamp(-*max_angle, *max_angle) } else { 0.0 };
@@ -1136,18 +1146,25 @@ fn foot_placement(
 
 /// `Lean`'s pose edit: each of `joints` rolls by `-roll` (about +Z) and
 /// pitches by `pitch` (about +X) times its share, in model space with its
-/// subtree; then each of `counter` turns back by its share of the way to its
-/// model rotation before the lean (in list order, so a parent's counter is
-/// already in its child's), keeping its position.
+/// subtree; `counter` as [`countered`] has it.
 fn lean_pose(s: &Skeleton, local: &mut LocalPose, model: &mut ModelPose, joints: &[(u16, f32)], counter: &[(u16, f32)], (roll, pitch): (f32, f32)) {
+    countered(s, local, model, counter, |local, model| {
+        for &(j, w) in joints {
+            rotate_joint(s, local, model, &ROOT, usize::from(j), Quat::from_rotation_z(-roll * w) * Quat::from_rotation_x(pitch * w));
+        }
+    });
+}
+
+/// `edit`s the pose, then turns each of `counter` back by its share of the
+/// way to its model rotation before (in list order, so a parent's counter is
+/// already in its child's), keeping its position.
+pub(crate) fn countered(s: &Skeleton, local: &mut LocalPose, model: &mut ModelPose, counter: &[(u16, f32)], edit: impl FnOnce(&mut LocalPose, &mut ModelPose)) {
     // At most a few counter joints (head, arms): no allocation for them.
     let mut before = [Quat::IDENTITY; crate::compiled::LEAN_COUNTER_MAX];
     for (b, &(j, _)) in before.iter_mut().zip(counter) {
         *b = model.rotation(usize::from(j));
     }
-    for &(j, w) in joints {
-        rotate_joint(s, local, model, &ROOT, usize::from(j), Quat::from_rotation_z(-roll * w) * Quat::from_rotation_x(pitch * w));
-    }
+    edit(local, model);
     for (&b, &(j, w)) in before.iter().zip(counter) {
         let j = usize::from(j);
         let back = (b * model.rotation(j).inverse()).normalize();

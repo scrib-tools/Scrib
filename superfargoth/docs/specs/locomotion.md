@@ -426,7 +426,7 @@ Sources (opened 2026-12-07): [1] https://dev.epicgames.com/documentation/en-us/u
 [3] https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine ;
 [4] Overgrowth (Apache-2.0) commit 245fe48, `Data/Scripts/aschar.as` `HandleFootStance` (11746), `HandleAccelTilt` (7921).
 
-## Hips, lean and spring (Overgrowth pass) (2026-12-08; slice 1, hips, built, off by default; 2-5 design only)
+## Hips, lean and spring (Overgrowth pass) (2026-12-08; slices 1, hips, and 2, lean, built, both off by default; 3-5 not built)
 
 Three ideas from Overgrowth (`docs/research/overgrowth-2026-12-08.md`; commit 245fe48, Apache-2.0), checked against our ops. All of it
 runs on the drawn pose, after the graph: no capsule, intent, speed, camera or hit shape changes. Read in the code unless marked *guess*
@@ -488,6 +488,30 @@ from better hips; BG-262 is neither helped nor hurt on flat ground. Straighter l
 counter for a biped, and its 0.6 rad limit is a literal (`:1047`) that becomes a field then.
 
 ### 2. Lean
+
+**As built** (2026-12-08, `sf_anim_graph/src/body.rs` `body_sway`, `AnimDrive::sway` in `sf_anim_bevy`): the design below, behind `anim.body.lean`, **off by default**, strength `anim.body.lean_scale`. Changes:
+- Only **standing** feet are kept. A foot in mid-swing goes with the body and comes back to its place over the last `land` (share of the leg, default 0.15) of its way down, or by its contact curve:
+  keeping all of them pulled the hips down 4.0 / 6.9 cm at a jog / sprint start (now 0.7 / 0.5).
+- `max` and `accel_halflife` have no default in the code: a graph that leans has to say them.
+- In a steady bend the lean points a little forward of inward, because its two filters lag behind the turning body (28 degrees at a turn of 115 degrees a second).
+
+*Measured* (`mw_graphs` `slope_walk::sway::lean_into_starts_stops_and_turns`, player mover, gait clips, flat, 60 fps; peak lean in degrees, the rest off -> on):
+
+| | lean | hip jolt, cm | fastest knee, degrees a frame | slide, cm/s |
+|---|---|---|---|---|
+| walk start | 1.8 forward | 0.25 -> 0.25 | 13.9 -> **14.7** | 19.0 -> 19.0 |
+| walk stop | 1.9 back | 0.29 -> 0.29 | 15.9 -> 15.9 | 18.6 -> 18.6 |
+| jog start | 3.8 forward | 0.63 -> 0.63 | 14.5 -> **15.8** | 51.9 -> 51.9 |
+| jog stop | 3.9 back | 0.75 -> 0.74 | 14.1 -> 14.0 | 19.6 -> 19.6 |
+| jog, bend of 60 / 120 degrees a second | 2.1 / 3.0 inward | 0.71 / 0.70, same | 10.1, same | 14.3 -> 14.3 / 40.1 -> 39.7 |
+| jog, straight back | 4.3 | 0.65 -> 0.65 | 10.1 -> 10.1 | 61.5 -> **62.4** |
+| sprint start | 4.4 forward | 0.90 -> **1.16** | 20.1 -> 20.0 | 95.5 -> 83.6 |
+| sprint stop | 4.4 back | 0.46 -> 0.48 | 11.3 -> **12.0** | 25.4 -> 25.4 |
+
+Steady speeds: no lean, nothing changes. The head keeps at most 0.4 degrees; knee flips (0) and unplants are the same. "Off" is bit for bit the graph without the op (tested).
+The sprint start: the jolt is one frame (0.23 s), as the trailing foot leaves the ground with the hips further forward. It is not the op's own drop (with `max_drop: 0` it is 1.17).
+At the next step (0.62 s) the foot locks one frame *earlier* with the lean, so it stands up to 59 mm from where it stands without: it slides less, not more.
+Not found: a setting without the jolt. "On only if nothing gets worse" is not met, so it stays off until the owner's look. The cost (`anim/evaluate_cpu/ms`) is not measured.
 
 **Today** (`procedural.rs:608-621`). `Lean` rolls chest, upper chest and neck by side acceleration (`gain`) and pitches them by the slope. Nothing
 looks at forward or back acceleration. The gain went to 0 with the slope lean: the builder says "No turn roll (gain 0)" with no test behind it
@@ -554,7 +578,7 @@ procedural: [ SpeedMatch(..), StrideWarp(..),
 | A crouch, bow or flinch on a spring | a `springs` entry and a node or op that names it |
 
 New fields have serde defaults that leave other graphs as they are; `springs` defaults to empty. The compiled format number goes up, so one bake. Live switches for the
-scene, over every graph, as `FootPlacementTuning` does: `anim.body.hips` (bool, off: see "As built"), `.lean`, `.dip` (bool, on) and `.lean_scale`, `.dip_scale` (0-2, default 1); `Dev`, `Presentation`, in the
+scene, over every graph, as `FootPlacementTuning` does: `anim.body.hips` (bool, off: see "As built"), `.lean`, `.dip` (bool; lean is off too, see "As built"; dip not built) and `.lean_scale`, `.dip_scale` (0-2, default 1); `Dev`, `Presentation`, in the
 catalogue, registered beside `add_foot_tunables`. No content name in Rust.
 
 **What the graph's notation must be able to say** (crouch only; the rest is ops and one table): no new state, two transitions that win over the general
@@ -565,19 +589,19 @@ ones, with the same conditions: from `idle`, `turn_left`, `turn_right` to `sneak
 1. **Hips (built 2026-12-08, off by default):** `keep_length`, `stretch`, switch, humanoid numbers, and the level, kit and scene below. Tests: defaults bit-identical; never below today's hips, never over the
    planted legs' limit. Measured with `slope_walk player_ik_vs_walkers`, off / on. It ships on only if the hips come up on slopes or stairs without more foot
    slide, knee flips or bob per step; else it stays behind its switch, with a ledger line.
-2. **Lean:** `BodySway` with `lean`, `AnimDrive::sway`, switch. Tests: toward the acceleration on all four sides, 0 at steady speed, same at 30, 60 and 144 fps, feet kept to
+2. **Lean (built 2026-12-08, off by default):** `BodySway` with `lean`, `AnimDrive::sway`, switch. Tests: toward the acceleration on all four sides, 0 at steady speed, same at 30, 60 and 150 fps, standing feet (contact over 0.99) kept to
    1 mm on the flat, 0 under a full-body montage, the mover's state identical on and off.
-3. **Landing:** `springs`, `AnimDrive::impact`, `drop`, switch. Tests: the dip grows with the impact, one kick per touchdown at any frame rate, none under `over`, in water or on stairs;
+3. **Landing (not built; a later session, owner 2026-12-08):** `springs`, `AnimDrive::impact`, `drop`, switch. Tests: the dip grows with the impact, one kick per touchdown at any frame rate, none under `over`, in water or on stairs;
    a made-up spring name drives a blend space.
-   → **owner's look** at 1-3, rough.
-4. **Crouch join:** data only, once transitions are written by hand in the graph file.
+   → **owner's look** at 1 and 2 comes first, rough; then at 3.
+4. **Crouch join (not built; same session as 3):** data only, once transitions are written by hand in the graph file.
 5. *After the look, if 1 passed:* hip tilt for standing on uneven ground; then creatures (one data line and a look).
 
-Cost: one more two-bone solve per leg while the sway is not 0, none standing still; unmeasured, read from `anim/evaluate_cpu/ms` in slice 2.
+Cost: one more two-bone solve per leg while the sway is not 0, none standing still; still unmeasured (`anim/evaluate_cpu/ms`).
 
 ### The owner's check: scene `level-body-lab`
 
-Built with slice 1: the level, Alt+5 and question 1 (ANIM-23). Alt+6, Alt+7, the sliders and questions 2-4 come with slices 2 and 3.
+Built with slices 1 and 2: the level, Alt+5, Alt+6, the lean's slider and questions 1, 2 and 4 (ANIM-23). Alt+7, its slider and question 3 come with slice 3.
 
 Level `body-lab.ron`, the player only, noon, clear, no scene camera, so it starts as the player in third person: a flat 40 m floor, a 20 degree ramp, comfortable stairs (0.15 / 0.30), platforms of 1, 2 and 4 m
 to jump from. Kit `body-lab.kit.ron`, keys already free in other kits (TK-6 tests them): **Alt+5** hips, **Alt+6** lean, **Alt+7** landing; sliders for lean and landing strength in the

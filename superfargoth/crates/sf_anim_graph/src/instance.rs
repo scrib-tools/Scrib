@@ -169,7 +169,7 @@ pub struct UpdateInputs<'a> {
     pub release_feet: bool,
     /// The foot placement tunables set over the graph's own guards.
     pub foot: crate::asset::FootTuning,
-    /// The body's tunables (hips over the feet).
+    /// The body's tunables (hips over the feet, lean).
     pub body: crate::body::BodyTuning,
     /// The character takes its time between standing animations ([`crate::join`]): nobody steers it.
     pub settles: bool,
@@ -1227,6 +1227,7 @@ impl GraphInstance {
             physics: self.physics.as_ref().map_or(&[], |p| &p.weights),
             switched,
             lets_go,
+            hidden: self.slots.iter().any(|s| s.hides),
             landing: &landing,
             inertializing,
             probes: &mut out.probe_origins,

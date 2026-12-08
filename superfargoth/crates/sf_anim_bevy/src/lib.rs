@@ -186,7 +186,7 @@ pub struct AnimJoins(pub JoinTuning);
 pub struct AnimBody(pub BodyTuning);
 
 /// Per-update inputs from gameplay and the Probe stage, character space.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct AnimDrive {
     pub velocity: Vec3,
     pub acceleration: Vec3,
@@ -208,10 +208,34 @@ pub struct AnimDrive {
     pub settles: bool,
     /// The hips' raise over the clip's, feet kept ([`UpdateInputs::body_lift`]).
     pub body_lift: f32,
+    /// How much (0-1) of the graph's `BodySway` shows on this character, 1 by default: 0 where it would come into a camera
+    /// that sits in the body (first person). Kept until the host changes it.
+    pub sway: f32,
     /// Per probe (each leg, then each leg toe): ground under it, probed at last output's `probe_origins`.
     pub ground: Vec<Option<GroundSample>>,
     pub ik_targets: Vec<Option<IkTarget>>,
     pub warp_targets: Vec<Option<WarpTarget>>,
+}
+
+impl Default for AnimDrive {
+    fn default() -> Self {
+        Self {
+            velocity: Vec3::ZERO,
+            acceleration: Vec3::ZERO,
+            turn_rate: 0.0, // tunables: const (an input at rest, not a setting)
+            look_target: None,
+            moved: RootDelta::default(),
+            clip_yaw: 0.0,
+            hold_feet: false,
+            release_feet: false,
+            settles: false, // tunables: const (an input at rest, not a setting)
+            body_lift: 0.0,
+            sway: 1.0,
+            ground: Vec::new(),
+            ik_targets: Vec::new(),
+            warp_targets: Vec::new(),
+        }
+    }
 }
 
 /// The character's graph: shared asset, own instance (parameters inside)
@@ -328,7 +352,7 @@ impl Animator {
             hold_feet: drive.hold_feet,
             release_feet: drive.release_feet,
             foot,
-            body,
+            body: body.swaying(drive.sway),
             settles: drive.settles,
             joins,
             body_lift: drive.body_lift,

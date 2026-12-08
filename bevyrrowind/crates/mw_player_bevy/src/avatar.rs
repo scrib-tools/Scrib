@@ -293,14 +293,16 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     ground: Option<Res<G>>,
     mut probes: Local<FootProbes>,
     mut players: Query<
-        (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed),
+        (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed, Has<PlayerBody>),
         Or<(With<PlayerBody>, With<TrainingDummy>, With<NpcFighter>)>,
     >,
     slots: Option<Res<AvatarSlots>>,
     builtin: Local<AvatarSlots>,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
     rules: Option<Res<sf_action_bevy::ActionRules>>,
+    cams: Query<&PlayerCamera>,
 ) {
+    let inside = cams.iter().find_map(PlayerCamera::pose).is_some_and(|p| p.view == ViewChoice::FirstPerson);
     let slots = slots.as_deref().unwrap_or(&builtin);
     // Where each move plays (C32: an upper-body drink).
     let layer = |c: &ActionCharacter| rules.as_deref().and_then(|r| r.rules.get(c.state.mov)).map_or(Layer::Full, |r| r.rule.layer);
@@ -310,7 +312,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     let dt = time.delta_secs();
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     probes.clear();
-    for (body, character, aliases, transform, mut feed) in &mut players {
+    for (body, character, aliases, transform, mut feed, is_player) in &mut players {
         let feed = &mut *feed;
         let Some((entity, (mut animator, body_transform))) = feed.animator.and_then(|e| animators.get_mut(e).ok().map(|a| (e, a))) else {
             feed.last = None;
@@ -346,6 +348,8 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         a.drive.velocity = v.velocity * inv;
         a.drive.acceleration = drawn.dir_to_local(body.loco.motion.acceleration) * inv;
         a.drive.turn_rate = v.turn;
+        // In first person the eye is fixed: a leaning chest would come into it.
+        a.drive.sway = if is_player && inside { 0.0 } else { 1.0 };
         let mut moved = moved;
         moved.translation *= inv;
         a.drive.moved = a.drive.moved.then(moved);

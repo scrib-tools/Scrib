@@ -452,6 +452,20 @@ pub enum Op {
         /// The weight gate parameter (`Bool` or `Float`).
         gate: Option<u16>,
     },
+    BodySway {
+        pelvis: u16,
+        legs: Vec<u16>,
+        lean: Option<crate::body::LeanSpec>,
+        /// Joints turned back toward their model rotation before the sway, by share.
+        counter: Vec<(u16, f32)>,
+        land: f32,
+        pelvis_halflife: f32,
+        hold: f32,
+        max_drop: f32,
+        blend_halflife: f32,
+        /// The gate parameter (`Bool` or `Float`) scaling the lean's goal.
+        gate: Option<u16>,
+    },
     OrientationWarp {
         pelvis: u16,
         spine: Vec<(u16, f32)>,
@@ -662,13 +676,13 @@ pub struct CompiledGraph {
     curve_joints: OnceLock<Vec<Option<u16>>>,
 }
 
-/// Most `counter` joints a `Lean` op takes (its scratch is on the stack).
+/// Most `counter` joints a `Lean` or `BodySway` op takes (its scratch is on the stack).
 // tunables: const (capacity of a stack scratch array)
 pub const LEAN_COUNTER_MAX: usize = 8;
 
 const MAGIC: &[u8; 4] = b"SFAG";
 /// Version of the compiled graph format.
-pub const GRAPH_FORMAT: u32 = 20;
+pub const GRAPH_FORMAT: u32 = 22;
 
 impl CompiledGraph {
     #[cfg(feature = "bake")]

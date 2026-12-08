@@ -561,6 +561,13 @@
     // The steps take the rest, 20 % longer at most: more needs a pelvis drop (26 mm at 1.3, a crouch at 1.6), less lets
     // NPC run strafes skate. Uphill shorter (26 % at 30 degrees), downhill longer (14 %).
     StrideWarp(pelvis: Rig("hips"), max: 1.2, grade: (up: 0.45, down: 0.25), gate: "stride_warp"),
+    // The body leans into its starts, stops and turns, over feet that stay; the head stays level. forward, back, side: radians per
+    // m/s2 of acceleration (0.0087 = half a degree; 0..0.02). It eases into max (0.087 = 5 degrees). pivot 0: about the
+    // ground, 1: the trunk alone. Seconds: accel_halflife smooths the push, halflife how fast the body follows. by_speed:
+    // (m/s, share), a stronger or weaker lean per gait. None in the air, nor under a clip of the whole body (attack, roll, seat).
+    BodySway(pelvis: Rig("hips"),
+      lean: (forward: 0.0087, back: 0.0087, side: 0.0087, max: 0.087, pivot: 0.0, accel_halflife: 0.113, halflife: 0.06, by_speed: [(0.0, 1.0)]),
+      counter: [(Rig("head"), 0.9)], gate: "on_ground"),
     // Feet on the ground, off in the air. A planted foot lets go once the body has turned 20 degrees past it.
     // The hips go where the legs keep their animated length, not down to the lowest foot (keep_length 0..1: none .. all the
     // way); a standing leg gives at most half of what it has left to straight (stretch 0..1). Never over the clip's own

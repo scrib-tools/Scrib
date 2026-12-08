@@ -5,12 +5,15 @@ Kit(
   sections: [
     ( name: "Body", rows: [
       Toggle( id: "hips", label: "Hips follow the feet", tunable: "anim.body.hips", key: "Alt+5" ),
+      Toggle( id: "lean", label: "Lean into starts, stops and turns", tunable: "anim.body.lean", key: "Alt+6" ),
+      Slider( id: "lean_scale", label: "Lean strength", tunable: "anim.body.lean_scale", min: 0, max: 2, step: 0.25 ),
     ]),
   ],
   checks: [
-    ( id: "ANIM-23", look_for: "walk, jog and sprint up and down the yellow ramp and the blue stairs, then press Alt+5 (it starts off) and go again", questions: [
+    ( id: "ANIM-23", look_for: "walk, jog and sprint up and down the yellow ramp and the blue stairs, then press Alt+5 (it starts off) and go again; on the flat start, stop and turn at a walk, a jog and a sprint, then press Alt+6 (it starts off) and do it again", questions: [
       "Up and down the ramp and stairs: with Alt+5 on, does the walk look less crouched, with the feet still on the ground?",
       "Walking uphill with Alt+5 on, does the body bob too much?",
+      "Start, stop and turn at a jog: with Alt+6 on, does the body lean into it without looking drunk or stiff?",
       "Do the controls feel exactly the same on and off?",
     ]),
   ],

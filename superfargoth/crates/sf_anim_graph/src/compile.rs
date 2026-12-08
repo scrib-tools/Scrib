@@ -1051,6 +1051,10 @@ impl Compiler<'_> {
     fn ops(&mut self) -> R<()> {
         let specs = self.scopes[0].asset.procedural.clone();
         let weights = |c: &Self, v: &[(JointRef, f32)]| v.iter().map(|(j, w)| Ok((c.joint(j)?, *w))).collect::<R<Vec<_>>>();
+        let counters = |list: Vec<(u16, f32)>, op: &str| {
+            let most = crate::compiled::LEAN_COUNTER_MAX;
+            if list.len() > most { Err(format!("{op} takes at most {most} counter joints")) } else { Ok(list) }
+        };
         for spec in &specs {
             // Feet to place on every support leg of a body with none (a fish, a flyer), or whose legs hang from
             // girdles that are not on one chain (sibling thighs read as two girdles): nothing a girdle fit can
@@ -1074,6 +1078,24 @@ impl Compiler<'_> {
                     let gate = gate.as_deref().map(|n| self.param_of_type(n, &[ParamType::Bool, ParamType::Float])).transpose()?;
                     let blend_halflife = blend_halflife.max(0.0);
                     (Op::StrideWarp { pelvis, girdles, legs, min: *min, max: *max, grade: *grade, pelvis_halflife, hold, max_drop, blend_halflife, gate }, *max_lod)
+                }
+                OpSpec::BodySway { pelvis, legs, lean, counter, land, pelvis_halflife, hold, max_drop, blend_halflife, gate, max_lod } => {
+                    if let Some(lean) = lean {
+                        lean.check()?;
+                    }
+                    let op = Op::BodySway {
+                        pelvis: self.joint(pelvis)?,
+                        legs: self.leg_list(legs)?,
+                        lean: lean.clone(),
+                        counter: counters(weights(self, counter)?, "BodySway")?,
+                        land: land.max(0.0),
+                        pelvis_halflife: pelvis_halflife.max(0.0),
+                        hold: hold.max(0.0),
+                        max_drop: max_drop.max(0.0),
+                        blend_halflife: blend_halflife.max(0.0),
+                        gate: gate.as_deref().map(|n| self.param_of_type(n, &[ParamType::Bool, ParamType::Float])).transpose()?,
+                    };
+                    (op, *max_lod)
                 }
                 OpSpec::OrientationWarp { pelvis, spine, max_angle, halflife, max_lod } => {
                     let spine = weights(self, spine)?;
@@ -1117,10 +1139,7 @@ impl Compiler<'_> {
                 }
                 OpSpec::Lean { joints, counter, gain, max_angle, grade, halflife, gate, max_lod } => {
                     let gate = gate.as_deref().map(|n| self.param_of_type(n, &[ParamType::Bool, ParamType::Float])).transpose()?;
-                    let (joints, counter) = (weights(self, joints)?, weights(self, counter)?);
-                    if counter.len() > crate::compiled::LEAN_COUNTER_MAX {
-                        return Err(format!("Lean takes at most {} counter joints", crate::compiled::LEAN_COUNTER_MAX));
-                    }
+                    let (joints, counter) = (weights(self, joints)?, counters(weights(self, counter)?, "Lean")?);
                     (Op::Lean { joints, counter, gain: *gain, max_angle: *max_angle, grade: *grade, halflife: *halflife, gate }, *max_lod)
                 }
                 OpSpec::LimbIk { limb, target, weight, rotation, max_lod } => {
