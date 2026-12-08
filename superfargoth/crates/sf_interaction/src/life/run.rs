@@ -590,7 +590,7 @@ impl Runner {
                 }
                 let Some(base) = lib.bases.get(&w.base).cloned() else {
                     // tunables: const (no record: a base that ends at once)
-                    let none = Arc::new(Base { id: w.base.clone(), at: super::record::BaseAt::Spot, holds: Channels::NONE, sleeps: false, hips_on_top: false, parts: super::record::Parts::default(), settle_in: Vec::new(), settle_out: Vec::new() });
+                    let none = Arc::new(Base { id: w.base.clone(), at: super::record::BaseAt::Spot, holds: Channels::NONE, sleeps: false, hips_on_top: false, parts: super::record::Parts::default(), blend_s: None, settle_in: Vec::new(), settle_out: Vec::new() });
                     self.base = Some(BaseRun { want: w.clone(), base: none, state: BaseState::Over(Report::Failed(Why::Unknown)), since: now, leave: None });
                     return;
                 };

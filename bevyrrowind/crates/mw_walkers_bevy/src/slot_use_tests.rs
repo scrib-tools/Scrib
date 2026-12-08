@@ -107,7 +107,7 @@ fn bed_app() -> App {
 }
 
 /// One pose slot at the object's origin facing +Z, with one entrance.
-fn pose_def(id: &str, family: &str, verb: &str, clips: &str, band: f32, entrance: Entrance) -> Arc<InteractableDef> {
+pub(super) fn pose_def(id: &str, family: &str, verb: &str, clips: &str, band: f32, entrance: Entrance) -> Arc<InteractableDef> {
     let slot = SlotDef {
         kind: SlotKind::Pose { family: TagId::of(family) },
         local: Frame { translation: Vec3::ZERO, rotation: Quat::IDENTITY },

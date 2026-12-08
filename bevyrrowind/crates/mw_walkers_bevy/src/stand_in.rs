@@ -13,6 +13,8 @@
 //! - **A base's settle** (`crate::slot_use` "Settle"): a use that moves the slot's own piece (a chair drawn up with its
 //!   sitter in it) runs on a [`Reach::Track`] timeline: the hands reach the grips by their contact at `reach_s`, the
 //!   runtime slides the piece from there to the end (`length_s` of the record).
+//! - **A base** with no loop clip for this body: no part of this module, the body stands on its own feet on the slot's
+//!   frame, or at its spot (`crate::slot_use`, `crate::activity`), and the moves over it are the ones above.
 //! - **In place** ([`InPlace`]): in a base the body does not leave it: no stand pose, no align
 //!   (`npc_hold::link`). Whether the thing is within the arm's reach is the activity host's to decide before it asks
 //!   (out of reach: the job fails with the numbers, the brain picks something else).
@@ -20,7 +22,8 @@
 //!   move (the hand stays where the base's loop has it), nothing for a move with no hand but its timing and its label.
 //! - **Switch**: `perform.stand_ins` ([`PERFORM_STAND_INS`]): on in dev builds (debug assertions) and test levels
 //!   (`mw_exterior_bevy::level`), off otherwise, where a move with no clip is not playable (`Failed`).
-//! - **Label**: the AI debug label of a body running one says `stand-in <move>` (`crate::labels`).
+//! - **Label**: the AI debug label of a body running one says `stand-in <move>`, in a base held by one `stand-in base <base>`
+//!   (`crate::labels`).
 
 use std::sync::Arc;
 
@@ -34,7 +37,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, d
 
 /// `perform.stand_ins`: [`StandInSettings::on`].
 pub const PERFORM_STAND_INS: Def<bool> = def!(bool "perform.stand_ins" = cfg!(debug_assertions))
-    .help("A move with no clip for this body is performed by a stand-in (the hand reaches by IK, the marks fire on the record's timing); off: such a move is not playable. On in dev builds and test levels")
+    .help("A move with no clip for this body is performed by a stand-in (the hand reaches by IK, the marks fire on the record's timing), a base with no loop clip by standing in its place; off: neither is playable. On in dev builds and test levels")
     .source(Source::Reference("docs/roadmaps/life.md section 3 rule 7 (stand-ins)"))
     .scope(Scope::Dev)
     .net(Net::Gameplay)

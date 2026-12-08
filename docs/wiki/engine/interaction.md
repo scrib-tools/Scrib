@@ -383,6 +383,12 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `object_use.ron`). After the enter the sitter rides its chair back toward the chair's home (at most the slide's distance), and the slot
   reports the body in only then, so the seated reach is measured from the moved seat; before the exit the chair goes out by as much.
   No clip exists: a stand-in plays it (`perform.stand_ins`); off, no settle. An urgent exit stops it where it is.
+- **Bases without furniture or clip** (LF-2 C2a; spec `interaction-activities.md` "Bases without furniture, bases without a clip"; not
+  seen in the game). A base `at: spot` (`stand` in `interaction.ron`) has the body walk to the activity's `spot` (before a role's
+  thing, else where it is), face it and stand there on its own feet, nothing claimed (`activity.rs` `Host::stand_at`, `Host::spot`).
+  A slot whose family has a base record but no loop clip on this body is held by a stand-in on the slot's frame, for activities only
+  (`slot_use.rs` `Shell::performs`); `perform.stand_ins` off: not offered. A missing enter or exit clip takes the base's `blend_s`, else
+  `ai.slots.pose_blend_s`. The clips a base at a spot names are not played yet.
 - **Not yet:** a prop in the hand while seated (ACT5) and uses of the seat itself (ACT4) are refused with a reason.
 
 ### The performer (who has an NPC's body)

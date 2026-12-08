@@ -25,6 +25,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, U
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, PlacementId};
 
+use crate::activity::WalkerActivity;
 use crate::slot_use::{WalkerSlotUse, npc_tags};
 use crate::stand_in::StandIn;
 
@@ -166,8 +167,11 @@ impl LabelNames for MwLabelNames {
             let noun = world.get_resource::<InteractionIndex>().and_then(|i| i.0.get(held)).map_or_else(|| "slot".to_owned(), |s| slot_word(s, life(world)));
             activity_text(&phase, &noun)
         };
-        // A move performed by a stand-in (dev text): its name.
+        // A base held, and a move performed, by a stand-in (dev text): their names.
+        let base = world.get::<WalkerSlotUse>(entity).and_then(WalkerSlotUse::stand_in);
+        let base = base.or_else(|| world.get::<WalkerActivity>(entity).and_then(WalkerActivity::stand_in)).map(|b| format!("stand-in base {}", b.as_str()));
         let stand_in = world.get::<StandIn>(entity).map(|s| format!("stand-in {}", s.label));
+        let stand_in = base.into_iter().chain(stand_in).reduce(|a, b| format!("{a}, {b}"));
         match (slot(), stand_in) {
             (Some(a), Some(b)) => Some(format!("{a}, {b}")),
             (a, b) => a.or(b),

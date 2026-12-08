@@ -31,6 +31,7 @@
   // `settle_out`: once in, the body settles (a use of the slot's own object, by its name after the object's class: a chair
   // drawn up to the table with its sitter in it), and unsettles before the exit; an object whose class has no such use
   // does not settle (a bench, a stool).
+  // `blend_s`: seconds in and out where a part has no clip (left out: `ai.slots.pose_blend_s`).
   // `measured`: the furniture shapes the census measuring tells apart -> the clip family a slot of that shape plays
   // (`mw_interaction::defs`; a shape no record names gets no slot). Changing one needs a `bevyrrowind bake`.
   define(kind: "sf.interact.clip_family", id: "seat", value: (

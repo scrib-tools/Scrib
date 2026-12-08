@@ -100,6 +100,10 @@ pub struct BaseData {
     /// standing and walking is the loop.
     #[serde(default)]
     pub parts: PartsData,
+    /// Seconds the body takes into a base with no enter clip, and out of one with no exit clip (a blend); left out: the
+    /// host's.
+    #[serde(default)]
+    pub blend_s: Option<f32>,
     /// How the body settles in once it is in the slot (a chair drawn up to the table with its sitter in it), and how it
     /// unsettles before the exit (the chair pushed back out as far): alternatives, each a use of the slot's own object.
     /// Not the record's `settle` (which joins of the clips take their time).
@@ -277,6 +281,8 @@ pub struct Base {
     /// [`BaseData::hips_on_top`].
     pub hips_on_top: bool,
     pub parts: Parts,
+    /// [`BaseData::blend_s`].
+    pub blend_s: Option<f32>,
     /// [`BaseData::settle_in`], [`BaseData::settle_out`].
     pub settle_in: Vec<SettleAlt>,
     pub settle_out: Vec<SettleAlt>,
@@ -513,11 +519,14 @@ impl LifeTable {
             let holds = channels(&base.holds);
             let settle_in = table.settles(&mut p, "base.settle_in", &base.settle_in);
             let settle_out = table.settles(&mut p, "base.settle_out", &base.settle_out);
+            if let Some(s) = base.blend_s.filter(|s| !(s.is_finite() && *s >= 0.0)) {
+                p.bad("base.blend_s", format!("{s} is no time"));
+            }
             if !settle_out.is_empty() && settle_in.is_empty() {
                 p.bad("base.settle_out", "a base that unsettles settles in first: give it a settle_in".into());
             }
             if p.flush::<ClipFamilyData>(db, id, &mut issues) {
-                let base = Base { id: id.clone(), at: base.at, holds, sleeps: base.sleeps, hips_on_top: base.hips_on_top, parts, settle_in, settle_out };
+                let base = Base { id: id.clone(), at: base.at, holds, sleeps: base.sleeps, hips_on_top: base.hips_on_top, parts, blend_s: base.blend_s, settle_in, settle_out };
                 table.bases.insert(id.clone(), Arc::new(base));
             }
         }

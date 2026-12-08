@@ -52,6 +52,11 @@
 //! **An activity** ([`crate::activity`]) on the actor says the one slot to use and when to leave it ([`ActivitySlot`]);
 //! the directives then don't.
 //!
+//! **A base with no loop clip for this body** is held by a stand-in for an activity ([`crate::stand_in`], while
+//! `perform.stand_ins` is on and the slot's family has a base record): the body goes onto the slot's frame and stands there
+//! on its own feet; off, the slot is not offered. The directives' own picks never take such a slot. A missing enter or exit
+//! clip is a blend, as long as the base record's `blend_s` says (else `ai.slots.pose_blend_s`).
+//!
 //! Not saved: claims are not, and the directive re-picks on its first serve after a load.
 //! Not built here: the chair's collider is not a contact exception for the seated capsule
 //! (physics); in the game a seat's collision may push a seated NPC off its frame.
@@ -76,7 +81,7 @@ use sf_controller_bevy::{Dormant, MoveIntent, Mover};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::data::PoseSettle;
 use sf_interaction_bevy::sf_interaction::data::clip_kind;
-use sf_interaction_bevy::sf_interaction::life::{Base, FactValue, LifeTable, Part as BasePart, Settle, slot_clip};
+use sf_interaction_bevy::sf_interaction::life::{Base, BaseAt, FactValue, LifeTable, Part as BasePart, Settle, slot_clip};
 use sf_interaction_bevy::sf_interaction::npc::{PickOp, PickQuery, pick_slot};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
 use sf_interaction_bevy::sf_interaction::{
@@ -275,6 +280,12 @@ impl WalkerSlotUse {
         }
     }
 
+    /// The base a stand-in holds the body in, with no clip for it (dev label).
+    #[must_use]
+    pub fn stand_in(&self) -> Option<&RecordId> {
+        self.pose.as_ref()?.stand_in.as_ref()
+    }
+
     /// Whether its base settles in or out now (the piece moves with the body in it).
     pub(crate) fn settling(&self) -> bool {
         self.settling.is_some()
@@ -370,6 +381,10 @@ struct Pose {
     settle: PoseSettle,
     /// The base sleeps (its record's `sleeps`).
     sleeps: bool,
+    /// How long a part with no clip takes, s (the base record's `blend_s`).
+    blend: f32,
+    /// This body has no loop clip for the base of this name: it stands in for it (module docs).
+    stand_in: Option<RecordId>,
 }
 
 /// The hip joint's height above the feet at the start of `clip` (character space, unscaled): the skeleton's joint
@@ -616,6 +631,11 @@ impl Shell<'_> {
         seats.plays(def, base_of(self.life, &def.clips.0).map(|b| &**b))
     }
 
+    /// [`Self::plays`], or (`stand_ins`) the slot's family has a base record: a stand-in holds the body in it.
+    pub(crate) fn performs(&self, seats: &BodySeats, def: &SlotDef, stand_ins: bool) -> bool {
+        self.plays(seats, def) || (stand_ins && base_of(self.life, &def.clips.0).is_some_and(|b| b.at == BaseAt::Slot))
+    }
+
     pub(crate) fn def_slot(&self, slot: SlotRef) -> Option<&SlotDef> {
         self.defs.get(slot.placement)?.slots.get(usize::from(slot.slot))
     }
@@ -828,7 +848,7 @@ pub(crate) fn drive_slot_uses(
             let (place, radius, want) = match seek {
                 Seek::Near(place, radius, want) => (place, radius, want),
                 Seek::This(slot) => {
-                    let terms = shell.def_slot(*slot).filter(|d| shell.plays(seats, d)).and_then(|_| shell.terms(*slot))?;
+                    let terms = shell.def_slot(*slot).filter(|d| shell.performs(seats, d, settle_cx.stand_ins)).and_then(|_| shell.terms(*slot))?;
                     let tags: Vec<TagId> = npc_tags().collect();
                     let ours = shell.claims.0.hold(key) == Some(Hold::Claim(*slot));
                     let free = ours || shell.claims.0.would_claim(*slot, &terms, key, &tags, priority).is_ok();
@@ -1018,18 +1038,23 @@ pub(crate) fn drive_slot_uses(
                     let Some(entry) = u.entry.filter(|_| !mover.turning()) else { continue };
                     let base = base_of(shell.life, &def.clips.0);
                     let clips = seats.as_ref().and_then(|s| s.pose(def, entry.side, base.map(|b| &**b), roll_of(entity, slot))).unwrap_or_default();
-                    let len = clips.enter.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s));
+                    let blend = base.and_then(|b| b.blend_s).unwrap_or(slots.pose_blend_s);
+                    let len = clips.enter.map_or(blend, |(_, len)| len.max(slots.pose_blend_s));
+                    let stand_in = base.filter(|_| clips.seated.is_none()).map(|b| b.id.clone());
+                    if let Some(base) = &stand_in {
+                        info!("slot use: {entity}: a stand-in holds the base {} ({}, no loop clip): in over {blend:.2} s", base.as_str(), def.clips.0);
+                    }
                     let settle = leads.settle(&def.clips.0);
                     if let Some(a) = anim.as_deref_mut() {
                         match (clips.enter, clips.seated) {
                             (Some((clip, _)), _) => play(a, clip, 0, slots.pose_blend_s, (settle.enter, settle.hold)),
                             // The feet go to the seat over this blend: the pose comes with them.
-                            (None, Some(clip)) => play(a, clip, LOOP_FOREVER, slots.pose_blend_s, (false, settle.hold)),
+                            (None, Some(clip)) => play(a, clip, LOOP_FOREVER, blend, (false, settle.hold)),
                             (None, None) => {}
                         }
                     }
                     let sleeps = base.as_ref().is_some_and(|b| b.sleeps);
-                    let mut pose = Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter, warp: None, seat: None, settle, sleeps };
+                    let mut pose = Pose { slot, frame: world, side: entry.side, clips, from: feet, to: None, t: 0.0, len, part: Part::Enter, warp: None, seat: None, settle, sleeps, blend, stand_in };
                     pose.seat = clips.seated.filter(|_| base.as_ref().is_some_and(|b| b.hips_on_top)).and_then(|c| Some((def.band, hips_height(anim.as_deref()?, c)? * mover.body_scale.y)));
                     let clip = clips.enter.map(|(c, _)| c);
                     pose.plan(anim.as_deref(), clip, RootPose::new(feet, mover.loco.motion.yaw), RootPose::new(world.translation, yaw_of(world.rotation)));
@@ -1180,14 +1205,14 @@ pub(crate) fn drive_slot_uses(
                         match clip {
                             Some((clip, _)) => play(a, clip, 0, slots.pose_blend_s, (pose.settle.exit, pose.settle.leave)),
                             // The feet leave over this blend, or at once: on time.
-                            None => stop(a, slots.pose_blend_s),
+                            None => stop(a, if urgent { slots.pose_blend_s } else { pose.blend }),
                         }
                     }
                     pose.part = Part::Exit;
                     pose.from = pose.frame.translation;
                     pose.to = Some(exit.unwrap_or(pose.frame.translation));
                     pose.t = 0.0;
-                    pose.len = if urgent { 0.0 } else { clip.map_or(slots.pose_blend_s, |(_, len)| len.max(slots.pose_blend_s)) };
+                    pose.len = if urgent { 0.0 } else { clip.map_or(pose.blend, |(_, len)| len.max(slots.pose_blend_s)) };
                     let yaw = yaw_of(pose.frame.rotation);
                     let end = RootPose::new(pose.to.unwrap_or(pose.from), yaw);
                     pose.plan(anim.as_deref(), clip.map(|(c, _)| c), RootPose::new(pose.from, yaw), end);

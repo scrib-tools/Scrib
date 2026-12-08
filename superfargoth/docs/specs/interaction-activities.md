@@ -72,6 +72,35 @@ define(kind: "sf.interact.activity", id: "table.drink", value: (
 - **Undo is a stack, not a script.** A use with `on_leave` pushes that use when it ran. Leaving an `in` runs the undos pushed inside it,
   newest first, then the exit, then the undo of the way in. Scoot-out, stand, push-in follow without being written.
 
+### Bases without furniture, bases without a clip
+
+**As built (LF-2 C2a parts 2 and 3, 2026-12-08; not seen in the game).** A base is an `sf.interact.clip_family` record with a `base`.
+
+```ron
+// On its own feet, no furniture slot: no parts needed, the body's own standing is the loop.
+define(kind: "sf.interact.clip_family", id: "stand", value: (base: (at: spot))),
+define(kind: "sf.interact.activity", id: "t.toast", value: (
+  bases: ["stand"],
+  spot: (before: "mug", off_m: 0.7),            // no off_m: where the mug's pick-up reaches it from; no spot: where the body is
+  roles: {"mug": prop(any: ["tankard"], within_m: 5.0)},   // no near: around the actor
+  ...)),
+// A kind of slot nobody has a clip for yet: 1.6 s in, 1.6 s out.
+define(kind: "sf.interact.clip_family", id: "roost", value: (base: (at: slot, blend_s: 1.6, parts: (loop: [(clip: "{slot}")])))),
+```
+
+- **At a spot.** The walker walks there (the side it comes from first, then round the thing, on the navmesh), faces the thing and is in;
+  nothing is claimed. An activity rides on its slot role's base when its `bases` name it, else on the first of them that stands at a
+  spot, so a slot role may only say where the table is (`tavern.drink_standing`). Hand uses there are the standing ones (their
+  clips, their align) while their stand pose is within `interact.use.stand_max_m` of the spot; further off the thing is reached from
+  where the body stands, as in a slot, or the move fails with the numbers.
+- **No loop clip for this body.** With `perform.stand_ins` on, an activity may use a slot whose family has a base record: the body goes
+  onto the slot's frame over `blend_s` (left out: `ai.slots.pose_blend_s`; also the time of any missing enter or exit clip), stands
+  there on its own feet, its riders run, it leaves over the same time; the label says `stand-in base <base>`. A slot it has the clips
+  for is picked first. Off: the slot is not offered, and the activity's reason for not starting names the clip family and the
+  switch. `UseNear` directives and the player's Use verb never take such a slot.
+- **Open.** The clips a base at a spot names are not played (a kneel, a crouch): such a base is always a stand-in, and fails with the
+  switch off. A base on the move holds where the body is. Nothing puts a body shoved off its spot back.
+
 ### The performer: one owner of the body
 
 **As built 2026-12-07 (row L1 of [animated life](../../../docs/research/ai-animated-life-2026-12-07.md), ACT3 widened).** A body has five

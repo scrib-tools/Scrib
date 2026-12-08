@@ -37,6 +37,10 @@
 //!   its height there is the base's, not the rest pose's), the clip plays if the body has one that plays over the base (an
 //!   upper-body one), else the stand-in; out of reach the job fails with the numbers. Stand-ins off: a move with no clip,
 //!   and any hand use in a base without an upper-body clip, is not playable (`Failed`).
+//!   **A base** with no loop clip for this body is held by a stand-in too, while the slot's family has a base record: the
+//!   body stands on the slot's frame ([`crate::slot_use`]), its riders run over it, and a slot it has the clips for is
+//!   picked first. A base at a spot that names clips of its own is always a stand-in (its clips are not hosted yet). Off:
+//!   such a slot is not offered (the activity does not start, with the reason), such a spot fails.
 //! - **Not hosted**, answered `Failed` with the reason: a move on a thing not in the hand, an `own` take.
 //! - **Props** (the quantities of things) are the host's: kept in [`LifeProps`] and saved with each placement in the
 //!   world overlay (state blob [`PROPS_STATE_OWNER`]).
@@ -225,6 +229,8 @@ pub struct WalkerActivity {
     slot: Option<ActivitySlot>,
     /// Where a base at a spot has the body stand (its feet).
     spot: Option<Vec3>,
+    /// That base names clips: a stand-in for it.
+    spot_stand_in: bool,
     jobs: Vec<Running>,
     events: Vec<(JobId, JobEvent)>,
     /// Why it ends, once it does.
@@ -327,6 +333,12 @@ impl WalkerActivity {
         self.slot.is_some_and(|s| s.stop.is_none())
     }
 
+    /// The base at a spot a stand-in holds the body in (dev label).
+    #[must_use]
+    pub fn stand_in(&self) -> Option<&RecordId> {
+        self.base.as_ref().filter(|_| self.spot.is_some() && self.spot_stand_in).map(|b| &b.base)
+    }
+
     pub(crate) fn source(&self) -> DirectiveSource {
         self.source
     }
@@ -427,7 +439,7 @@ fn fill(
     activity: &Activity,
     (feet, key, priority, seats): (Vec3, UserKey, u8, &BodySeats),
     shell: &Shell<'_>,
-    find_m: f32,
+    (find_m, stand_ins): (f32, bool),
     (props, homes): (&[Loose], &Homes<'_>),
     reserved: &[Filled],
 ) -> Result<Vec<Filled>, String> {
@@ -459,20 +471,33 @@ fn fill(
             }
             Some(got)
         };
-        let terms = |slot: SlotRef| {
+        // A slot this body has no clips for, and no stand-in: why none is found.
+        let unplayable = std::cell::RefCell::new(None);
+        let terms = |slot: SlotRef, stand_ins: bool| {
             let this = Filled::Slot(slot);
             if reserved.contains(&this) || filled.contains(&Some(this)) {
                 return None;
             }
-            let terms = shell.def_slot(slot).filter(|d| shell.plays(seats, d)).and_then(|_| shell.terms(slot))?;
+            let def = shell.def_slot(slot)?;
+            if !shell.performs(seats, def, stand_ins) {
+                unplayable.borrow_mut().get_or_insert_with(|| def.clips.0.clone());
+                return None;
+            }
+            let terms = shell.terms(slot)?;
             shell.claims.0.would_claim(slot, &terms, key, &tags, priority).ok()?;
             near(slot).map(|_| terms)
         };
         let want = TagFilter { all: all.iter().copied().collect(), ..TagFilter::default() };
         let q = PickQuery { near: feet, radius: find_m, want: &want, user: SlotUser { tags: &tags, need: None }, key, priority };
-        let picked = pick_slot(&shell.index.0, &shell.claims.0, &q, terms, |_| true);
+        // One it has the clips for first, then one a stand-in holds it in.
+        let pick = |stand_ins: bool| pick_slot(&shell.index.0, &shell.claims.0, &q, |s| terms(s, stand_ins), |_| true);
+        let picked = pick(false).or_else(|| stand_ins.then(|| pick(true)).flatten());
         let Some((slot, props)) = picked.and_then(|p| Some((p.slot, near(p.slot)?))) else {
-            return Err(format!("no free slot for {:?} (with what goes near it) within {find_m} m", role.name));
+            let why = unplayable.into_inner().map_or_else(String::new, |family| {
+                let off = if stand_ins { "no base record for it" } else { "stand-ins are off (perform.stand_ins)" };
+                format!("; not playable: this body has no loop clip for {family:?} and {off}")
+            });
+            return Err(format!("no free slot for {:?} (with what goes near it) within {find_m} m{why}", role.name));
         };
         filled[i] = Some(Filled::Slot(slot));
         for (j, e) in props {
@@ -639,7 +664,7 @@ impl Host<'_, '_, '_, '_> {
     fn step(&mut self, commands: &mut Commands, w: &mut WalkerActivity, job: &Job, work: &mut Work) -> Step {
         let seated = !self.body.out_of_slots() || w.in_slot();
         match job {
-            Job::Enter { base, slot: None, .. } if w.lib.bases.get(base).is_some_and(|b| b.at == BaseAt::Spot) => self.stand_at(w, work),
+            Job::Enter { base, slot: None, .. } if w.lib.bases.get(base).is_some_and(|b| b.at == BaseAt::Spot) => self.stand_at(w, work, base),
             Job::Enter { slot: None, .. } => one(JobEvent::Done),
             Job::Leave { slot: None, .. } => {
                 w.spot = None;
@@ -672,7 +697,11 @@ impl Host<'_, '_, '_, '_> {
     }
 
     /// Into a base at a spot: the walk there, the turn, then the body stands on its own feet (module docs, "Jobs").
-    fn stand_at(&mut self, w: &mut WalkerActivity, work: &mut Work) -> Step {
+    fn stand_at(&mut self, w: &mut WalkerActivity, work: &mut Work, base: &RecordId) -> Step {
+        w.spot_stand_in = w.lib.bases.get(base).is_some_and(|b| !b.parts.loop_.is_empty());
+        if w.spot_stand_in && !self.rules.stand_ins {
+            return failed(format!("not playable: the clips of a base at a spot ({:?}) are not hosted yet and stand-ins are off (perform.stand_ins)", base.as_str()));
+        }
         let stand = match (work.stand, w.activity.spot) {
             (Some(s), _) => s,
             (None, None) => {
@@ -690,6 +719,9 @@ impl Host<'_, '_, '_, '_> {
         }
         let off = (stand.feet - self.body.feet()).with_y(0.0).length();
         info!("activity: {} stands at its spot {:.2} ({off:.2} m off)", self.body.entity, stand.feet);
+        if w.spot_stand_in {
+            info!("activity: {}: a stand-in holds the base {}", self.body.entity, base.as_str());
+        }
         w.spot = Some(stand.feet);
         one(JobEvent::Done)
     }
@@ -1112,6 +1144,7 @@ pub(crate) fn drive_activities(
     let exec = exec.map_or_else(ExecConfig::default, |e| e.config);
     let reach_m = errand.map_or_else(|| AiErrandSettings::default().reach_m, |s| s.reach_m);
     let params = interact.0;
+    let stand_ins = stand_ins.as_deref().map_or_else(|| StandInSettings::default().on, |s| s.on);
     let overlay = overlay.as_deref();
     let Some(lib) = world.uses.as_deref().map(|u| u.life().clone()) else { return };
     let mut reserved: Vec<Filled> = errands.iter().map(|e| Filled::Prop(e.prop())).collect();
@@ -1191,7 +1224,7 @@ pub(crate) fn drive_activities(
                     }
                     search.since = 0.0;
                 }
-                find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), params.activity_find_m, &reserved)
+                find_roles(&activity, &body, (key, priority), &world, (&defs, &slot_frames), (params.activity_find_m, stand_ins), &reserved)
             };
             let name = activity.id.as_str().to_owned();
             match found {
@@ -1252,6 +1285,7 @@ pub(crate) fn drive_activities(
                         base,
                         slot: None,
                         spot: None,
+                        spot_stand_in: false,
                         jobs: Vec::new(),
                         events: Vec::new(),
                         end: None,
@@ -1312,7 +1346,6 @@ pub(crate) fn drive_activities(
         } else if ended && w.end.is_none() {
             w.end = Some(Outcome::Ended);
         }
-        let stand_ins = stand_ins.as_deref().map_or_else(|| StandInSettings::default().on, |s| s.on);
         let rules = Rules { params: &params, exec: &exec, reach_m, frames: frames.0, dt: time.delta_secs(), stand_ins };
         let mut host = Host { world: &mut world, asks: &mut asks, nav: nav.as_deref_mut(), queries: queries.as_deref_mut(), body, rules };
         if host.body.out_of_slots() {
@@ -1443,7 +1476,7 @@ fn find_roles(
     (key, priority): (UserKey, u8),
     world: &ErrandWorld<'_, '_>,
     (defs, frames): (&InteractionDefs, &InteractionFrames),
-    find_m: f32,
+    find: (f32, bool),
     reserved: &[Filled],
 ) -> Result<Vec<Filled>, String> {
     if body.holds {
@@ -1466,5 +1499,5 @@ fn find_roles(
         })
         .collect();
     let shell = Shell { claims, index, defs, frames, meshes: None, life: world.uses.as_deref().map(|u| &**u.life()) };
-    fill(activity, (body.feet(), key, priority, &BodySeats::of(animator)), &shell, find_m, (&props, &world.homes), reserved)
+    fill(activity, (body.feet(), key, priority, &BodySeats::of(animator)), &shell, find, (&props, &world.homes), reserved)
 }
