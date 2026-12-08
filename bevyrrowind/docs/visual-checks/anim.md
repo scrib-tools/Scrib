@@ -258,3 +258,4 @@ yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on 
 - Reachable (headless, real install and bake): `mw_exterior_bevy` `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off`. Feet measured: `mw_walkers_bevy` `turn_clips_real_tests`.
 - Ask (yes/no): (1) With the clips on, do the feet step and stay put while they stand, without sliding? (2) Do the turns join the standing without a pop at the start and the end? (3) Do the in-between angles (the middle NPC and the one to its right) look as natural as the 90 and the half turn?
 - Status: awaiting owner (2026-12-08). Not seen in the game.
+- **PASS with a defect (owner 2026-12-08, 82ea55fe):** "it's good but they have this little 'jolt' at the end when their animation will blend suddenly with their idle pose" (BG-257).
