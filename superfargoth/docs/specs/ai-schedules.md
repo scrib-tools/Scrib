@@ -45,7 +45,8 @@ pub struct WindowDef {
     pub from: DayMinute,                 // "08:00": minute of the calendar day
     pub to: DayMinute,                   // "20:00"; to < from crosses midnight; "24:00" allowed
     pub place: PlaceRef,                 // Anchor(String) ("home", "work", a slot tag) | At(Location)
-    pub act: WindowAct,                  // Stay { radius_m }  (AI14 adds UseSlot { tag })
+    pub occasion: Option<String>,        // a tag of content ("work", "meal"); needed by `Do`
+    pub act: WindowAct,                  // Stay { radius_m } | Use { radius_m, tags } | Do { radius_m, what } (LF-3)
 }
 ```
 
@@ -175,6 +176,33 @@ only when no stack exists yet (`directives.rs` 378-436), so the seed call happen
   record `home`. So Morrowind's patterns (MA8) tile 24 h (Gothic's rule, research finding 1) and the gap lint is an
   error for them; the framework keeps gaps legal for packs whose record directives are place-free.
 
+## Doing something at a place (LF-3)
+
+A `Do` window says the occasion, the place says what can be done there (`docs/roadmaps/life.md` section 3). Made-up names:
+
+```ron
+define(kind: "sf.ai.schedule", id: "netmaker", value: (windows: [
+  (from: "06:00", to: "18:00", place: Anchor("loft"), occasion: "toil", act: Do(radius_m: 12.0)),   // what: "mend" narrows it
+])),
+define(kind: "sf.ai.place", id: "net_loft", value: (offers: {
+  "mend": (activity: "mend.net", for: ["toil"], weight: 3.0, hours: [("06:00", "12:00"), ("14:00", "18:00")]),
+  "tar":  (activity: "mend.hull", for: ["toil"], when: ["self.rank >= 3"], at_once: 1, stay_min: (20.0, 40.0), group: "regatta"),
+})),
+define(kind: "sf.ai.offer_group", id: "regatta", value: (on: false)),   // no record: on
+```
+
+- **Where the types live.** Places, offers and the choice are the brain's: `sf_ai::place`. Whether a body can play an
+  activity and a place can fill its roles is the interaction core's: `sf_interaction::life::can`. Neither crate knows the
+  other; activities cross as record ids and the host joins them in one trait, `OfferWorld { fact, can }`.
+- **Choosing** (`survey`, `choose`): of every area within the window's radius, each offer is checked for occasion, kind of
+  thing, rest after a failure, group, hours, room (`Crowd`), `when`, then playable and fillable; one open offer is picked by
+  weight, seeded by actor and minute.
+- **The directive** (`DirectiveKind::Do`, `sf_ai::doing`) is pushed like any window's and carries the choice (`Doing`), so
+  `reconcile` is unchanged and a save holds it. `step_do`, on the host's decide tick, drops a choice that is done, failed, at
+  the end of its stay or closed, and chooses again. A failure rests that activity in that area for `ai.slots.repick_s`; so
+  does one done sooner than that after it was chosen. Nothing fits: the stay, looked at again after `repick_s`.
+- **Out of view** it is its stay and keeps its choice (LF-12 gives it progress: `LogicalTransitions::transition`, `Do` arm).
+
 ## Saves, net, debug
 
 - **No new saved state.** The pair lives in the saved stack (ai.md "Saves"); pushes happened in the tick they were
@@ -266,3 +294,7 @@ Sources: research is search summaries only (U); no claim here rests on more than
   `MorrowindSchedules::staggered(index, max, cal)` keeps the index on the patterns' minutes and answers the shifted
   copies; `ai_schedules::add` registers `ai.schedule.offset_max_s` and builds staggered, `sync_stagger` rebuilds on a new
   value (before the switch's sync) and replaces `AiSchedules`. Mw rules gain `Who::Npc(id)` and `Who::Cell(name)`.
+- **LF-3 pass A** (`sf_ai/src/place.rs`, `doing.rs`, `schedule.rs`, `directive.rs`; `sf_interaction/src/life/can.rs`): "Doing
+  something at a place" as written above. `register_schedule_kinds` registers the two new kinds too. `sf/ai` is v7 (`Do`
+  appended; v6 frozen). Offers name activities only: scenes come with LF-9. Nobody switches or saves `GroupSwitches`,
+  names areas, keeps `Stock` or calls `step_do` in the game yet (pass B): there a `Do` wanders as its stay.

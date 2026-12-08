@@ -158,14 +158,14 @@ fn hostilities_are_stored_per_actor_and_a_v5_section_migrates_with_none() {
     assert_eq!(save.actors.len(), 1, "an empty list is not stored");
     assert_eq!(save.combat().collect::<Vec<_>>(), [(ActorKey(2), &h)]);
     let back = postcard::from_bytes::<AiSave>(&postcard::to_stdvec(&save).unwrap()).unwrap();
-    assert_eq!(back, save, "v6 bytes round-trip");
+    assert_eq!(back, save, "bytes round-trip");
     assert!(save.check().is_ok());
     assert!(save.clone().into_stacks().unwrap().is_empty(), "hostilities alone build no stack");
 
     let v5 = legacy::v5::AiSave {
         actors: [(ActorKey(2), legacy::v5::ActorSave { directives: None, logical: None })].into_iter().collect(),
     };
-    let migrated = v5.migrate();
+    let migrated = v5.migrate().migrate();
     assert_eq!(migrated.combat().count(), 0);
     assert!(migrated.actors[&ActorKey(2)].directives.is_none());
 }

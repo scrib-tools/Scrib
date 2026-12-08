@@ -153,15 +153,10 @@ impl LogicalTransitions {
     pub fn transition(&self, input: &TransitionInput<'_>) -> Transition {
         match input.kind {
             // Tier 0 holds no claims: a `UseNear` stays near its place (ai-slots.md "Tiers").
-            DirectiveKind::StayNear { home, radius } | DirectiveKind::UseNear { place: home, radius, .. } => {
-                let near = input.pos.worldspace == home.worldspace
-                    && input.pos.pos.delta(home.pos).length() <= f64::from(*radius);
-                if near {
-                    Transition::Activity(ActivityRef::Wait)
-                } else {
-                    Transition::Travel { to: home.clone(), arrive: Arrival::Activity(ActivityRef::Wait) }
-                }
-            }
+            DirectiveKind::StayNear { home, radius } | DirectiveKind::UseNear { place: home, radius, .. } => stay(input.pos, home, *radius),
+            // LF-12's seam: what the actor is at (`d.doing`) neither progresses nor changes out of view yet; it stays near
+            // the place and keeps its choice until a body takes it up or the window ends.
+            DirectiveKind::Do(d) => stay(input.pos, &d.place, d.radius),
             DirectiveKind::GoTo(to) | DirectiveKind::Escort { to, .. } => {
                 Transition::Travel { to: to.clone(), arrive: Arrival::Finish }
             }
@@ -180,6 +175,16 @@ impl LogicalTransitions {
             // `validate` at load keeps this branch from meeting an unregistered kind.
             DirectiveKind::Custom(id) => self.custom.get(id).map_or(Transition::Hold, |f| f(input)),
         }
+    }
+}
+
+/// Wait within `radius` metres of `home`, walking there first from further off.
+fn stay(pos: &Location, home: &Location, radius: f32) -> Transition {
+    let near = pos.worldspace == home.worldspace && pos.pos.delta(home.pos).length() <= f64::from(radius);
+    if near {
+        Transition::Activity(ActivityRef::Wait)
+    } else {
+        Transition::Travel { to: home.clone(), arrive: Arrival::Activity(ActivityRef::Wait) }
     }
 }
 

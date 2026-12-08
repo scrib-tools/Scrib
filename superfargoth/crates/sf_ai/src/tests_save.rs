@@ -69,7 +69,7 @@ fn world() -> Vec<DirectiveStack> {
 #[test]
 fn the_section_key_and_version() {
     assert_eq!(AI_SECTION, "sf/ai");
-    assert_eq!(AI_VERSION, 6);
+    assert_eq!(AI_VERSION, 7);
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn a_v1_section_migrates_with_its_stacks_and_no_states() {
     let live = world();
     let old = v1::AiSave { actors: live.iter().map(|s| (s.actor(), v1::ActorSave { directives: frozen(&s.to_saved()) })).collect() };
     let v1_bytes = postcard::to_stdvec(&old).unwrap();
-    let new = postcard::from_bytes::<v1::AiSave>(&v1_bytes).unwrap().migrate().migrate().migrate().migrate().migrate();
+    let new = postcard::from_bytes::<v1::AiSave>(&v1_bytes).unwrap().migrate().migrate().migrate().migrate().migrate().migrate();
     assert_eq!(new, AiSave::from_stacks(&live));
     assert!(new.actors.values().all(|a| a.logical.is_none() && a.directives.is_some()));
 }
@@ -202,9 +202,14 @@ fn v5_bytes(s: &AiSave) -> Vec<u8> {
     let actors = s
         .actors
         .iter()
-        .map(|(k, a)| (*k, v5::ActorSave { directives: a.directives.clone(), logical: a.logical.clone() }))
+        .map(|(k, a)| (*k, v5::ActorSave { directives: a.directives.as_ref().map(frozen_v6), logical: a.logical.clone() }))
         .collect();
     postcard::to_stdvec(&v5::AiSave { actors }).unwrap()
+}
+
+/// A live stack (no `Do`) read back as v6's frozen form: the same bytes.
+fn frozen_v6(s: &SavedStack) -> save::legacy::v6::SavedStack {
+    postcard::from_bytes(&postcard::to_stdvec(s).unwrap()).unwrap()
 }
 
 fn frozen(s: &SavedStack) -> save::legacy::v2::SavedStack {
@@ -221,7 +226,7 @@ fn a_v2_section_migrates_unchanged_and_its_bytes_are_v3s() {
     let bytes = v5_bytes(&current);
     let old = postcard::from_bytes::<v2::AiSave>(&bytes).unwrap();
     assert_eq!(postcard::to_stdvec(&old).unwrap(), bytes);
-    assert_eq!(old.migrate().migrate().migrate().migrate(), current);
+    assert_eq!(old.migrate().migrate().migrate().migrate().migrate(), current);
     // A v3 stack with a `UseNear` is not v2 data.
     let want = SlotWant { all: vec!["sit".to_owned()] };
     let mut stack = live[0].clone();
@@ -242,14 +247,14 @@ fn a_v3_section_migrates_unchanged_and_its_bytes_are_v4s() {
     let bytes = v5_bytes(&current);
     let old = postcard::from_bytes::<v3::AiSave>(&bytes).unwrap();
     assert_eq!(postcard::to_stdvec(&old).unwrap(), bytes);
-    assert_eq!(old.migrate().migrate().migrate(), current);
+    assert_eq!(old.migrate().migrate().migrate().migrate(), current);
     let mut stack = live[0].clone();
     let at = stack.clock();
     let porch = Location::new(WorldspaceId::new("test.porch"), WorldPos::ORIGIN);
     stack.push(DirectiveSpec::new(DirectiveKind::StayNear { home: porch, radius: 1.5 }, DirectiveSource::Ambient), at, &ModernPolicy, &mut Vec::new());
     let v4 = v5_bytes(&AiSave::from_stacks(std::slice::from_ref(&stack)));
     assert!(postcard::from_bytes::<v3::AiSave>(&v4).is_err());
-    let back = postcard::from_bytes::<save::legacy::v5::AiSave>(&v4).unwrap().migrate();
+    let back = postcard::from_bytes::<save::legacy::v5::AiSave>(&v4).unwrap().migrate().migrate();
     assert_eq!(back.into_stacks().unwrap(), [stack]);
 }
 
@@ -263,7 +268,7 @@ fn a_v4_section_migrates_unchanged_and_its_bytes_are_v5s() {
     let bytes = v5_bytes(&current);
     let old = postcard::from_bytes::<v4::AiSave>(&bytes).unwrap();
     assert_eq!(postcard::to_stdvec(&old).unwrap(), bytes);
-    assert_eq!(old.migrate().migrate(), current);
+    assert_eq!(old.migrate().migrate().migrate(), current);
     for (kind, source) in [
         (DirectiveKind::Investigate(Location::new(WorldspaceId::new("test.yard"), WorldPos::ORIGIN)), DirectiveSource::Schedule),
         (DirectiveKind::Custom(RecordId::new("look")), DirectiveSource::Reaction),
@@ -273,9 +278,34 @@ fn a_v4_section_migrates_unchanged_and_its_bytes_are_v5s() {
         stack.push(DirectiveSpec::new(kind, source), at, &ModernPolicy, &mut Vec::new());
         let v5 = v5_bytes(&AiSave::from_stacks(std::slice::from_ref(&stack)));
         assert!(postcard::from_bytes::<v4::AiSave>(&v5).is_err());
-        let back = postcard::from_bytes::<save::legacy::v5::AiSave>(&v5).unwrap().migrate();
+        let back = postcard::from_bytes::<save::legacy::v5::AiSave>(&v5).unwrap().migrate().migrate();
         assert_eq!(back.into_stacks().unwrap(), [stack]);
     }
+}
+
+/// LF-3: `Do` is appended, so a v6 section's bytes are a v7 section's bytes for the same stacks; the typed step keeps
+/// everything, and a v7 `Do` is not v6 data but comes back with what it is at.
+#[test]
+fn a_v6_section_migrates_unchanged_and_v7_keeps_what_an_actor_is_at() {
+    use crate::save::legacy::v6;
+    use sf_ids::GameInstant;
+    let live = world();
+    let current = AiSave::from_parts(&live, states());
+    let bytes = postcard::to_stdvec(&current).unwrap();
+    let old = postcard::from_bytes::<v6::AiSave>(&bytes).unwrap();
+    assert_eq!(postcard::to_stdvec(&old).unwrap(), bytes);
+    assert_eq!(old.migrate(), current);
+
+    let mut d = DoNear::new(place("reef"), 8.0, "toil", Some("mend"));
+    d.doing = Some(Doing { area: "loft".into(), offer: "tar".into(), activity: "mend.hull".into(), since: GameInstant(7), until: Some(GameInstant(99)) });
+    d.resting = vec![Rest { area: "loft".into(), activity: "mend.net".into(), until: GameInstant(50) }];
+    d.look_at = GameInstant(3);
+    let mut stack = live[0].clone();
+    let at = stack.clock();
+    stack.push(DirectiveSpec::new(DirectiveKind::Do(Box::new(d)), DirectiveSource::Schedule), at, &ModernPolicy, &mut Vec::new());
+    let v7 = postcard::to_stdvec(&AiSave::from_stacks(std::slice::from_ref(&stack))).unwrap();
+    assert!(postcard::from_bytes::<v6::AiSave>(&v7).is_err());
+    assert_eq!(postcard::from_bytes::<AiSave>(&v7).unwrap().into_stacks().unwrap(), [stack]);
 }
 
 /// clock.md / ai-as-built "AI5 Clock": the tick's `now` is the saved world clock rounded down,

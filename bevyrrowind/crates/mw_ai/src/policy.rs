@@ -90,7 +90,7 @@ pub fn options(kind: &DirectiveKind) -> Options {
     match kind {
         // AiWander (aiwander.hpp:96-101).
         // AI14: a `UseNear` is a wander wherever it uses no slot (ai-slots.md section 1).
-        DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } => Options { use_variable_speed: true, ..d },
+        DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } | DirectiveKind::Do(_) => Options { use_variable_speed: true, ..d },
         // AiTravel (aitravel.hpp:40-46).
         DirectiveKind::GoTo(_) => Options { use_variable_speed: true, always_active: true, ..d },
         // AiEscort (aiescort.hpp:37-43).
@@ -120,6 +120,7 @@ pub fn is_actual_package(kind: &DirectiveKind) -> bool {
         kind,
         DirectiveKind::StayNear { .. }
             | DirectiveKind::UseNear { .. }
+            | DirectiveKind::Do(_)
             | DirectiveKind::GoTo(_)
             | DirectiveKind::Escort { .. }
             | DirectiveKind::Follow(_)

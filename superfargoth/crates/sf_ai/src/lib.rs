@@ -54,6 +54,9 @@
 //! - `AI15a` (combat core): [`combat`], the [`Hostilities`] an actor holds (who it fights and why,
 //!   saved), the answer to being hit ([`answer_attack`]) and target choice ([`choose_target`]).
 //!
+//! - LF-3 (a day that does things): [`place`], kinds of place and their offers, and the choice among them; [`doing`], the
+//!   directive of a `Do` window, which carries the choice and chooses again when it is over.
+//!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
 
@@ -65,6 +68,7 @@ pub mod concern_feed;
 pub mod concern_rules;
 pub mod directive;
 pub mod discover;
+pub mod doing;
 pub mod drive;
 pub mod errand;
 pub mod exec;
@@ -115,6 +119,7 @@ pub use directive::{
     Directive, DirectiveDone, DirectiveEnd, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, DirectiveStatus,
     Limit, MAX_REACTIONS, ModernPolicy, SavedStack, Serving, SlotWant, StackEdit, StackError, StackPolicy, format_directives,
 };
+pub use doing::{DoNear, DoReport, DoStep, DoStop, Doing, doing_of, step_do};
 pub use drive::{
     ArbiterState, Arbitration, CONSIDERATION_KIND, Consideration, ConsiderationDef, Curve, DRIVE_KIND, Drive, DriveDef,
     DriveLoadError, DriveLoadReport, Drives, Inputs, SavedArbiter, Scored, arbitrate, register_drive_kinds, serving_for,
@@ -207,6 +212,8 @@ mod tests_temperament;
 mod tests_directive;
 #[cfg(test)]
 mod tests_discover;
+#[cfg(test)]
+mod tests_doing;
 #[cfg(test)]
 mod tests_drive;
 #[cfg(test)]

@@ -199,6 +199,7 @@ fn frozen(s: sf_ai::SavedStack) -> sf_ai::save::legacy::v2::SavedStack {
         DirectiveKind::Custom(id) => v2::DirectiveKind::Custom(id),
         DirectiveKind::UseNear { .. } => panic!("no UseNear in v2"),
         DirectiveKind::Investigate(_) => panic!("no Investigate in v2"),
+        DirectiveKind::Do(_) => panic!("no Do in v2"),
     };
     let entries = s
         .entries
@@ -327,6 +328,7 @@ fn frozen_kind_v4(k: DirectiveKind) -> sf_ai::save::legacy::v4::DirectiveKind {
         DirectiveKind::Custom(id) => V4::Custom(id),
         DirectiveKind::UseNear { place, radius, want } => V4::UseNear { place, radius, want },
         DirectiveKind::Investigate(_) => panic!("no Investigate in v4"),
+        DirectiveKind::Do(_) => panic!("no Do in v4"),
     }
 }
 
@@ -407,7 +409,7 @@ fn a_v5_sf_ai_loads_unchanged_through_the_step_and_v6_keeps_hostilities() {
     let key = sections::key(sections::AI);
     let live = stacks();
     let old = v5::AiSave {
-        actors: live.iter().map(|s| (s.actor(), v5::ActorSave { directives: Some(s.to_saved()), logical: None })).collect(),
+        actors: live.iter().map(|s| (s.actor(), v5::ActorSave { directives: Some(frozen_v4(s.to_saved()).into()), logical: None })).collect(),
     };
     let path = with_extra(&base.path, &[(key.clone(), 5, SectionFlags::NONE, sf_save::encode(&old))]);
     let (mut b, _) = new_game(dir.path());
@@ -431,4 +433,45 @@ fn a_v5_sf_ai_loads_unchanged_through_the_step_and_v6_keeps_hostilities() {
     let back = c.world().resource::<Ai>().0.clone();
     assert_eq!(back.combat().collect::<Vec<_>>(), [(GUARD, &h)]);
     assert_eq!(back.into_stacks().unwrap(), original);
+}
+
+/// LF-3: a v6 `sf/ai` (before `Do`) loads every stack as it was; the re-save writes v7, and a `Do` with what its actor is
+/// at survives a save and load.
+#[test]
+fn a_v6_sf_ai_loads_unchanged_through_the_step_and_v7_keeps_what_an_actor_is_at() {
+    use sf_ai::save::legacy::v6;
+    use sf_ai::{DoNear, Doing};
+    use sf_ids::GameInstant;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, _) = new_game(dir.path());
+    let base = save(&mut a, SaveRequest::quick());
+    let key = sections::key(sections::AI);
+    let live = stacks();
+    let old = v6::AiSave {
+        actors: live
+            .iter()
+            .map(|s| (s.actor(), v6::ActorSave { directives: Some(frozen_v4(s.to_saved()).into()), logical: None, combat: None }))
+            .collect(),
+    };
+    let path = with_extra(&base.path, &[(key.clone(), 6, SectionFlags::NONE, sf_save::encode(&old))]);
+    let (mut b, _) = new_game(dir.path());
+    let report = load(&mut b, LoadRequest::path(&path)).unwrap();
+    assert_eq!(report.migrated, [(key.clone(), 6, sections::AI_VERSION)]);
+    let mut original = live;
+    original.sort_by_key(DirectiveStack::actor);
+    let mut got = b.world().resource::<Ai>().0.clone().into_stacks().unwrap();
+    assert_eq!(got, original);
+
+    let mut d = DoNear::new(at("reef"), 8.0, "toil", None);
+    d.doing = Some(Doing { area: "loft".into(), offer: "tar".into(), activity: "mend.hull".into(), since: GameInstant(1), until: Some(GameInstant(9)) });
+    let toil = DirectiveSpec::new(DirectiveKind::Do(Box::new(d)), DirectiveSource::Schedule).limit(Limit::Until(t(900)));
+    got[0].push(toil.clone(), t(700), &ModernPolicy, &mut Vec::new());
+    b.world_mut().resource_mut::<Ai>().0 = AiSave::from_stacks(&got);
+    let again = save(&mut b, SaveRequest::quick());
+    let (mut c, _) = new_game(dir.path());
+    let report = load(&mut c, LoadRequest::path(&again.path)).unwrap();
+    assert!(report.migrated.is_empty(), "{:?}", report.migrated);
+    let back = c.world().resource::<Ai>().0.clone().into_stacks().unwrap();
+    assert_eq!(back, got);
+    assert!(back[0].iter().any(|d| d.spec == toil), "{:?}", back[0]);
 }

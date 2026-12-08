@@ -482,7 +482,7 @@ fn a_use_window_pushes_use_near_and_its_tags_are_checked() {
     let kind = &s.iter().nth(1).unwrap().spec.kind;
     assert_eq!(kind, &DirectiveKind::UseNear { place: shop(), radius: 6.0, want });
     assert_eq!(kind.stay_near(), Some((&shop(), 6.0)), "its fallback stay");
-    assert_eq!(act.directive(home()), DirectiveKind::UseNear { place: home(), radius: 6.0, want: SlotWant { all: vec!["sit".to_owned(), "seat.chair".to_owned()] } });
+    assert_eq!(act.directive(home(), None), DirectiveKind::UseNear { place: home(), radius: 6.0, want: SlotWant { all: vec!["sit".to_owned(), "seat.chair".to_owned()] } });
 
     let w = |act: serde_json::Value| json!({ "from": "18:00", "to": "22:00", "place": { "Anchor": "tavern" }, "act": act });
     let load = |v: serde_json::Value| serde_json::from_value::<WindowDef>(v).map(|d| d.act).map_err(|e| e.to_string());

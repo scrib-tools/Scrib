@@ -37,6 +37,7 @@ use sf_world::{Location, PlacementId};
 use crate::directive::{
     DirectiveDone, DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, Limit, SlotWant, StackPolicy,
 };
+use crate::doing::DoNear;
 use crate::logical::{LogicalEnv, RouteRef};
 
 /// `sf_records` kind of schedules.
@@ -143,11 +144,14 @@ impl WindowAct {
         }
     }
 
-    /// The directive the act gives at `place`.
+    /// The directive the act gives at `place` (a `Do`: for `occasion`).
     #[must_use]
-    pub fn directive(&self, place: Location) -> DirectiveKind {
+    pub fn directive(&self, place: Location, occasion: Option<&str>) -> DirectiveKind {
         match self {
-            Self::Stay { radius_m } | Self::Do { radius_m, .. } => DirectiveKind::StayNear { home: place, radius: *radius_m },
+            Self::Stay { radius_m } => DirectiveKind::StayNear { home: place, radius: *radius_m },
+            Self::Do { radius_m, what } => {
+                DirectiveKind::Do(Box::new(DoNear::new(place, *radius_m, occasion.unwrap_or_default(), what.as_deref())))
+            }
             Self::Use { radius_m, tags } => {
                 DirectiveKind::UseNear { place, radius: *radius_m, want: SlotWant { all: tags.clone() } }
             }
@@ -533,7 +537,7 @@ pub struct Reconciled {
 /// 1. cancels every [`DirectiveSource::Schedule`] directive whose origin is not `sched`'s id
 ///    (`sched` = `None` cancels them all) or whose `Limit::Until` is not the active window's end;
 /// 2. pushes the active window's pair if the stack holds no directive of it: the act's
-///    directive (`StayNear { place, radius }`, or `UseNear` for a `Use` act), then `GoTo(place)` (served first under a newest-first policy), both
+///    directive (`StayNear { place, radius }`, `UseNear` for a `Use` act, `Do` for a `Do`), then `GoTo(place)` (served first under a newest-first policy), both
 ///    `Schedule`, origin the schedule id, `Limit::Until(end)`.
 ///
 /// Calling it again at the same `t` changes nothing. Directives of other sources are never
@@ -560,7 +564,7 @@ pub fn reconcile<P: StackPolicy + ?Sized>(
     {
         let w = &s.windows[span.index];
         let spec = |kind| DirectiveSpec::new(kind, DirectiveSource::Schedule).limit(*until).origin(s.id.clone());
-        stack.push(spec(w.act.directive(w.place.clone())), now, policy, events);
+        stack.push(spec(w.act.directive(w.place.clone(), w.occasion.as_deref())), now, policy, events);
         stack.push(spec(DirectiveKind::GoTo(w.place.clone())), now, policy, events);
         pushed = true;
     }

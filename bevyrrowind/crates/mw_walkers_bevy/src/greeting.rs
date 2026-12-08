@@ -385,7 +385,7 @@ fn decide(
             in_combat: matches!(serving, Some(DirectiveKind::Fight(_))),
             swimming: matches!(mover.loco.mode, MoverMode::Swim { .. }),
             package_allows: !body.aborts(Part::Greeting)
-                && matches!(serving, None | Some(DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } | DirectiveKind::GoTo(_))),
+                && matches!(serving, None | Some(DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } | DirectiveKind::Do(_) | DirectiveKind::GoTo(_))),
             player_dead: p.dead,
             paralyzed: stat(paralyze_idx) > 0.0,
             player_hidden: p.hidden,

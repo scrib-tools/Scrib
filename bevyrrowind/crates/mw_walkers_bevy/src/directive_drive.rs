@@ -664,27 +664,28 @@ fn serve_routine(
     logged: &mut BTreeSet<&'static str>,
 ) -> Option<Wander> {
     match r.kind {
-        // AI14: a `UseNear` runs its fallback wander here (the slot use is its own host's).
-        DirectiveKind::StayNear { radius, .. } | DirectiveKind::UseNear { radius, .. } => {
+        // AI14: a `UseNear` runs its fallback wander here (the slot use is its own host's), and so does a `Do` (LF-3).
+        DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } | DirectiveKind::Do(_) => {
+            let (_, radius) = r.kind.stay_near()?;
             let home = r.home?;
             let package = match r.extras.and_then(|e| e.get(r.id)) {
                 Some(PackageExtra::Wander(wander) | PackageExtra::Post(wander)) => Some(*wander),
                 _ => None,
             };
             if let Some(w) = walker {
-                if retarget(w, home, *radius, package.map(|p| p.idle_chances), r.yaw) {
+                if retarget(w, home, radius, package.map(|p| p.idle_chances), r.yaw) {
                     stats.wander_retargets += 1;
                 }
             } else {
                 // The stack's `Limit` counts the duration; the walker keeps none.
                 let wander = package.unwrap_or(Wander {
-                    distance: *radius,
+                    distance: radius,
                     duration_hours: 0.0,
                     game_hour: 0,
                     idle_chances: [0; 8],
                     repeat: false,
                 });
-                return Some(Wander { distance: *radius, ..wander });
+                return Some(Wander { distance: radius, ..wander });
             }
         }
         _ if logged.insert(r.kind.name()) => {

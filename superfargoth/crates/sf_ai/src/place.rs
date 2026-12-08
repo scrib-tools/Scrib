@@ -289,6 +289,11 @@ impl Crowd {
         self.at.entry(area.clone()).or_default().insert(actor, (offer.to_owned(), until));
     }
 
+    /// Whether [`Self::join`] would change nothing.
+    pub(crate) fn is_at(&self, actor: ActorKey, area: &RecordId, offer: &str, until: Option<GameInstant>) -> bool {
+        self.at.get(area).and_then(|h| h.get(&actor)).is_some_and(|(o, u)| o == offer && *u == until)
+    }
+
     /// `actor` is at no offer.
     pub fn leave(&mut self, actor: ActorKey) {
         if let Some(area) = self.of.remove(&actor)

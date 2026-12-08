@@ -99,7 +99,7 @@ impl AiRuns {
 pub fn package_kind(kind: &DirectiveKind) -> Option<AiPackageKind> {
     match kind {
         // AI14: scripts see a slot use as the wander it falls back to.
-        DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } => Some(AiPackageKind::Wander),
+        DirectiveKind::StayNear { .. } | DirectiveKind::UseNear { .. } | DirectiveKind::Do(_) => Some(AiPackageKind::Wander),
         DirectiveKind::GoTo(_) => Some(AiPackageKind::Travel),
         DirectiveKind::Escort { .. } => Some(AiPackageKind::Escort),
         DirectiveKind::Follow(_) => Some(AiPackageKind::Follow),

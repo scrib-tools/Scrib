@@ -307,7 +307,7 @@ pub fn characters(
 /// `sf/ai`: every actor's AI state by stable key (ai.md "Saves"; the game wires
 /// `sf_ai_bevy::ai_save` / `ai_load`). `get` returns `None` when no actor has AI state, so such a
 /// world writes no section and a save without one (from before AI5) loads as no AI state; a v1
-/// section loads with its stacks and no tier-0 states; a v2 one (before `UseNear`) a v3 one (before the `ambient` source) a v4 one (before the `reaction` source and `Investigate`) and a v5 one (before hostilities, `AI15a`) as it was. The check refuses a stack that breaks its
+/// section loads with its stacks and no tier-0 states; a v2 one (before `UseNear`) a v3 one (before the `ambient` source) a v4 one (before the `reaction` source and `Investigate`) a v5 one (before hostilities, `AI15a`) and a v6 one (before `Do`) as it was. The check refuses a stack that breaks its
 /// invariants, naming the actor, before anything applies.
 pub fn ai(
     get: impl Fn(&World) -> Option<AiSave> + Send + Sync + 'static,
@@ -320,6 +320,7 @@ pub fn ai(
         .typed_step(3, sf_ai::save::legacy::v3::AiSave::migrate)
         .typed_step(4, sf_ai::save::legacy::v4::AiSave::migrate)
         .typed_step(5, sf_ai::save::legacy::v5::AiSave::migrate)
+        .typed_step(6, sf_ai::save::legacy::v6::AiSave::migrate)
         .order(order::AI)
 }
 

@@ -232,7 +232,7 @@ fn legacy_shapes_match_their_goldens() {
         &shape::<sf_ai::save::legacy::v5::AiSave>(
             None,
             &[
-                &traced::<sf_ai::DirectiveKind>,
+                &traced::<sf_ai::save::legacy::v6::DirectiveKind>,
                 &traced::<sf_ai::DirectiveSource>,
                 &traced::<sf_ai::Limit>,
                 &traced::<sf_ai::Serving>,
@@ -260,6 +260,26 @@ fn legacy_shapes_match_their_goldens() {
         &shape::<sections::character::legacy::v3::CharacterSave>(
             None,
             &[&traced::<sf_rpg::AttrValue>, &traced::<sf_controller::MoverMode>, &traced::<sf_action::Mode>],
+        ),
+    );
+}
+
+#[test]
+fn the_ai_shape_before_do_matches_its_golden() {
+    check_golden(
+        &format!("sf.{}.v6", sections::AI),
+        &shape::<sf_ai::save::legacy::v6::AiSave>(
+            None,
+            &[
+                &traced::<sf_ai::save::legacy::v6::DirectiveKind>,
+                &traced::<sf_ai::DirectiveSource>,
+                &traced::<sf_ai::Limit>,
+                &traced::<sf_ai::Serving>,
+                &traced::<sf_ai::ActivityRef>,
+                &traced::<sf_ai::Arrival>,
+                &traced::<sf_ai::PerceptTarget>,
+                &traced::<sf_ai::HostileReason>,
+            ],
         ),
     );
 }

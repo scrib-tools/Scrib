@@ -38,6 +38,7 @@ use sf_records::RecordId;
 use sf_rpg::GameTime;
 use sf_world::{Location, PlacementId};
 
+use crate::doing::DoNear;
 use crate::ids::DirectiveId;
 
 /// Policy reactions one stack operation may cause (an `on_end` that cancels, whose cancellation
@@ -72,6 +73,10 @@ pub enum DirectiveKind {
     /// to a concern, world-reactions.md "Pipeline" 5, `AI20b`). Appended last: older saved kinds keep their
     /// encodings.
     Investigate(Location),
+    /// Do something the places around offer for an occasion, one thing after another (LF-3, [`crate::doing`]); what it is
+    /// at is carried in it. With nothing to do, and wherever nothing is performed (tier 0), it is a
+    /// [`StayNear`](Self::StayNear) over its place and radius. Appended last: older saved kinds keep their encodings.
+    Do(Box<DoNear>),
 }
 
 /// The slot tags a [`DirectiveKind::UseNear`] wants, all of them (a verb, a family). Saved as
@@ -94,16 +99,18 @@ impl DirectiveKind {
             Self::Custom(_) => "custom",
             Self::UseNear { .. } => "use_near",
             Self::Investigate(_) => "investigate",
+            Self::Do(_) => "do",
         }
     }
 
     /// The `StayNear` this kind behaves as where it does not act on its own: `StayNear`'s home and
-    /// radius, and `UseNear`'s place and radius (its fallback routine); `None` for other kinds.
+    /// radius, and `UseNear`'s and `Do`'s place and radius (their fallback routine); `None` for other kinds.
     #[must_use]
     pub fn stay_near(&self) -> Option<(&Location, f32)> {
         match self {
             Self::StayNear { home, radius } => Some((home, *radius)),
             Self::UseNear { place, radius, .. } => Some((place, *radius)),
+            Self::Do(d) => Some((&d.place, d.radius)),
             _ => None,
         }
     }
@@ -532,6 +539,14 @@ impl DirectiveStack {
         self.entries.iter().find(|d| d.id == id)
     }
 
+    /// The `Do` of directive `id`, to change what it is at ([`crate::step_do`]).
+    pub(crate) fn do_mut(&mut self, id: DirectiveId) -> Option<&mut DoNear> {
+        match &mut self.entries.iter_mut().find(|d| d.id == id)?.spec.kind {
+            DirectiveKind::Do(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// The last clock reading the stack was advanced to.
     pub fn clock(&self) -> GameTime {
         self.clock
@@ -776,6 +791,12 @@ pub fn format_directives(stack: &DirectiveStack) -> String {
         let _ = write!(out, "{} {source} p{} {}", d.id, s.priority, s.kind.name());
         if let DirectiveKind::Custom(id) = &s.kind {
             let _ = write!(out, " {id}");
+        }
+        if let DirectiveKind::Do(d) = &s.kind {
+            let _ = match &d.doing {
+                Some(x) => write!(out, " {}: {} ({} of {})", d.occasion, x.activity, x.offer, x.area),
+                None => write!(out, " {}: nothing", d.occasion),
+            };
         }
         match s.limit {
             Some(Limit::Until(t)) => {
