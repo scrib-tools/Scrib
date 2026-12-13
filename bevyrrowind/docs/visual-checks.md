@@ -83,8 +83,9 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (146)
+### Awaiting owner (147)
 
+EM-1 | awaiting owner (E1 built 2026-12-14) | [rendering](visual-checks/rendering.md) | Emitter classes: `scene emitters-balmora-night`, then `emitters-census-fire`; Alt+5 classic/classes, glow sliders; do lanterns and windows glow at night and stay lit by day
 LOOK-1 | switches work, taste later (owner 2026-12-13: ACES liked for contrast, lacks colour, crushes blacks a bit) | [rendering](visual-checks/rendering.md) | The high-contrast look by eye: tonemapper (Alt+7), bloom (Alt+8), exposure, contrast, saturation in the Look tab; `scene level-sky-light`, then `balmora-sky-light` (2026-12-13)
 WA-25 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics drawn on half their planes a frame (U5-P): `scene wa-caustics`, docks at noon, from above then 1 m under; live toggle Ctrl+F3 Water "Caustics: every plane every frame" (2026-12-06)
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)

@@ -95,3 +95,90 @@ fn the_look_rows_change_the_view() {
     assert_eq!(read(&app, "gi.sky.enabled"), "on");
     assert_eq!(pressed(&mut app, "eye", Some(KitValue::Index(1))), "Eye adaptation: on -> off");
 }
+
+// ---- EM-1: the emitter look scenes (emitters.md E1) ----
+
+/// Both emitter scenes carry the emitters kit and start on `classic`; the Balmora one is at night.
+#[test]
+fn the_emitter_scenes_carry_the_kit_and_start_classic() {
+    for (name, cell) in [("emitters-balmora-night", "cell: \"Balmora\""), ("emitters-census-fire", "cell: \"Seyda Neen, Census and Excise Office\"")] {
+        let s = scene(name);
+        for want in [cell, "kit: \"emitters\"", "render.emitters=classic", "\"EM-1\"", "camera:"] {
+            assert!(s.contains(want), "{name} lacks {want}");
+        }
+    }
+    assert!(scene("emitters-balmora-night").contains("hour: 21.5"));
+}
+
+/// The kit's rows bind tunables (the catalog's, or the glow class's live ones), the switch is on Alt+5, and pressing it
+/// flips `render.emitters` and a loaded glow material's emissive (classic -> the class's terms, and back).
+#[test]
+fn the_emitter_switch_changes_a_glow_material() {
+    use bevy_asset::{AssetApp, AssetPlugin, Assets};
+    use bevy_color::LinearRgba;
+    use bevy_pbr::StandardMaterial;
+    use mw_assets::emitters::{self, EmitterClasses, Tag};
+
+    let kit = Kit::parse(&mw_base::GAME.text("levels/emitters.kit.ron")).expect("the emitters kit parses");
+    let catalog = crate::perf::tunables::catalog_store().expect("the catalog");
+    let live = ["render.emitter.glow.nits", "render.emitter.glow.floor"];
+    for name in kit.tunables() {
+        assert!(live.contains(&name) || catalog.id(name).is_some(), "{name} is neither in the catalog nor a class slider");
+    }
+    let keys: Vec<(String, &str)> = kit.quick_keys().iter().map(|(k, r)| (k.label(), r.id())).collect();
+    assert_eq!(keys, [("Alt+5", "emitters"), ("Alt+7", "tonemap"), ("Alt+8", "bloom")].map(|(k, r)| (k.to_owned(), r)));
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["EM-1"]);
+
+    let mut app = App::new();
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin, AssetPlugin::default(), TunablesPlugin))
+        .init_resource::<bevy_input::ButtonInput<bevy_input::keyboard::KeyCode>>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<bevy_image::Image>();
+    emitters::add(&mut app);
+    // The base mod's own class file, as the game loads it.
+    app.add_plugins(mw_environment_bevy::emitters::EmitterRecords(None));
+    app.insert_resource(ActiveKit { scene: "emitters-balmora-night".into(), kit });
+    app.add_plugins(ScenekitPlugin);
+    app.update();
+    assert!(app.world().resource::<EmitterClasses>().0.get("glow").is_some(), "the base mod has the glow class");
+
+    // A glow surface as the loaders make it: classic terms, tagged.
+    let tag = Tag { source: emitters::SOURCE_GLOW_MAP, colour: LinearRgba::WHITE, texture: Some("textures/tx_made_up_glow.dds".into()) };
+    let texture = app.world_mut().resource_mut::<Assets<bevy_image::Image>>().add(bevy_image::Image::default());
+    let classic = emitters::terms(tag.source, None);
+    let mut material = StandardMaterial { emissive_texture: Some(texture), ..Default::default() };
+    emitters::apply(&mut material, &tag);
+    emitters::note(&material, tag);
+    let handle = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(material);
+    app.update();
+    let emissive = |app: &App| app.world().resource::<Assets<StandardMaterial>>().get(&handle).map(|m| (m.emissive.red, m.emissive_exposure_weight)).unwrap();
+    let read = |app: &App, name: &str| {
+        let t = app.world().resource::<Tunables>();
+        t.get(t.id(name).unwrap()).to_string()
+    };
+    assert_eq!(read(&app, "render.emitters"), "classic");
+    let before = emissive(&app);
+    assert_eq!(before, (classic.scale, 1.0), "classic: fully lit at the interior exposure");
+
+    let out = press(app.world_mut(), "emitters", None).expect("Alt+5 presses");
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(out, "Emitter classes: classic -> classes");
+    assert_eq!(read(&app, "render.emitters"), "classes");
+    let after = emissive(&app);
+    assert_ne!(after, before, "the glow material's emissive follows the switch");
+    assert!(after.1 < 1.0, "a class weights the exposure by nits/(nits+floor): {after:?}");
+
+    // A class slider moves it live; the switch back restores classic exactly.
+    press(app.world_mut(), "glow-nits", Some(KitValue::Float(500.0))).expect("slider");
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_ne!(emissive(&app), after, "the nits slider moves the class");
+    press(app.world_mut(), "emitters", Some(KitValue::Index(0))).expect("back to classic");
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(emissive(&app), before);
+}

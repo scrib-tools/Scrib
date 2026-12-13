@@ -128,7 +128,8 @@ pub struct EmitterSwitch {
 #[derive(Resource, Default)]
 struct ClassTunables(Vec<(String, TunableId, TunableId)>);
 
-pub(crate) fn add(app: &mut App) {
+/// Adds the switch, the registry and their systems (`MwAssetsPlugin` does; tests of the switch do it alone).
+pub fn add(app: &mut App) {
     app.init_resource::<EmitterSwitch>()
         .init_resource::<EmitterRegistry>()
         .init_resource::<EmitterClasses>()

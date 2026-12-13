@@ -1,0 +1,35 @@
+// The emitter check's controls (scenes `emitters-balmora-night`, `emitters-census-fire`; emitters.md E1, visual check EM-1).
+// Alt+5 flips `render.emitters` (classic = glowing surfaces fully lit at the interior exposure, black by day as before;
+// classes = each takes its class's brightness); the scene line names the live arm. The two sliders move every surface of
+// the `glow` class live (nits: physical brightness, follows the eye; floor: what it never goes under, 1 = its texture).
+// The Look tab is the sky light kit's (LOOK-1): Alt+7 tonemapper, Alt+8 bloom, exposure and grade as sliders.
+Kit(
+  title: "Emitters",
+  sections: [
+    ( name: "Emitters", rows: [
+      Ab( id: "emitters", label: "Emitter classes", key: "Alt+5", tunable: "render.emitters", a: ( value: "classic", label: "classic" ), b: ( value: "classes", label: "classes" ) ),
+      Slider( id: "glow-nits", label: "Glow class: nits (follows the exposure)", tunable: "render.emitter.glow.nits", min: 0, max: 1000, step: 10 ),
+      Slider( id: "glow-floor", label: "Glow class: floor (the least it shows, 1 = its texture)", tunable: "render.emitter.glow.floor", min: 0, max: 3, step: 0.05 ),
+    ]),
+    ( name: "Look", rows: [
+      Choice( id: "tonemap", label: "Tonemapper", key: "Alt+7", tunable: "render.tonemap", options: ["tony_mcmapface", "aces_fitted", "agx", "blender_filmic", "khronos_pbr_neutral", "somewhat_boring_display_transform", "reinhard_luminance"] ),
+      Toggle( id: "bloom", label: "Bloom", key: "Alt+8", tunable: "render.bloom" ),
+      Slider( id: "bloom-amount", label: "Bloom amount", tunable: "render.bloom.intensity", min: 0, max: 0.6, step: 0.05 ),
+      Slider( id: "exposure", label: "Exposure (stops brighter)", tunable: "exposure.compensation_stops", min: -3, max: 3, step: 0.25, unit: "stops" ),
+      Slider( id: "contrast-bright", label: "Contrast of the brights", tunable: "render.grade.contrast.highlights", min: 0.5, max: 2, step: 0.05 ),
+      Slider( id: "contrast-shade", label: "Contrast of the shade", tunable: "render.grade.contrast.shadows", min: 0.5, max: 2, step: 0.05 ),
+      Slider( id: "saturation", label: "Saturation", tunable: "render.grade.saturation", min: 0, max: 2, step: 0.05 ),
+      Slider( id: "warmth", label: "Warmth", tunable: "render.grade.temperature", min: -0.05, max: 0.05, step: 0.005 ),
+      Slider( id: "gain", label: "Gain", tunable: "render.grade.gain", min: 0.5, max: 2, step: 0.05 ),
+      Slider( id: "lift", label: "Lift (below 0 crushes the shade)", tunable: "render.grade.lift", min: -0.1, max: 0.1, step: 0.01 ),
+      Slider( id: "sharpen", label: "Sharpening (0: off)", tunable: "render.sharpen", min: 0, max: 1, step: 0.05 ),
+    ]),
+  ],
+  checks: [
+    ( id: "EM-1", look_for: "at night: Alt+5 between classic and classes and back; then move the hour toward day and again; raise and lower the two glow sliders", questions: [
+      "At night with classes, do the lanterns, street lights and windows read hot and glow?",
+      "In the day (move the hour), do they stay visibly lit with classes (not black)?",
+      "Is anything blown out that should not be?",
+    ]),
+  ],
+)

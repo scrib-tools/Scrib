@@ -402,6 +402,14 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   and the numbers: which features cost the most (the FPS drop).
 - Status: confirmed 2026-11-23 (owner: "seems to be working fine"; which feature costs most not yet reported). Source: feature-toggles (FS-1a..FS-L3).
 
+### EM-1: emitter classes, do lit things glow? (emitters.md E1, 2026-12-14)
+- Kind: test scene, dev build. `scene emitters-balmora-night` (street lights and lanterns, 21:30), then `scene emitters-census-fire` (fireplace and wall torches). Brief: `owner_launch.sh --brief scene <name> EM-1`. Both start on `classic` (today's look).
+- Keys: Alt+5 flips `render.emitters` classic / classes (the line names the live arm); Ctrl+Backspace panel: Glow class nits (follows the exposure) and floor (the least it shows) sliders, Look tab as LOOK-1 (Alt+7 tonemapper, Alt+8 bloom, exposure). Move the hour (dev time keys) to check day.
+- Questions: (1) with classes at night, do lanterns and windows read hot and glow? (2) by day (move the hour), do they stay visibly lit, not black? (3) is anything blown out that should not be?
+- Not changed on purpose: carried torches (self-lit point lights, E3) and flame meshes / particles (unlit, E2) look the same on both arms until E2/E3; only NIF emissive colours and glow maps move.
+- Reachable (headless): `mw_devtools_bevy` `look_reach_tests` (both scenes carry the kit, Alt+5 flips the switch and a glow material's emissive); real data `mw_assets` `tests/emitters_install.rs` (24 glow surfaces within 60 m of the Balmora camera; the Census Office torches and fire). Not proven: the look.
+- Status: awaiting owner.
+
 ### LOOK-1: the high-contrast look, chosen by eye (exposure-tonemap.md "Look", owner 2026-12-13)
 - Kind: test scene, dev build. `scene level-sky-light` first, then `scene balmora-sky-light` (brief: `owner_launch.sh --brief scene <name> LOOK-1`).
 - Keys: Alt+7 cycles the tonemapper (the line names the live one), Alt+8 bloom; Ctrl+Backspace, tab Look: exposure (stops), contrast
