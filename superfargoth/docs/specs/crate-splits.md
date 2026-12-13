@@ -200,7 +200,7 @@ every slice:** (a) edit-then-test seconds before and after with the build-speed 
 | # | Slice | Saves (est.) | Notes |
 |---|---|---:|---|
 | S1 | `mw_testkit` + exterior's loaders on it + `street_life`, `turns` and `object_use_lab` split | ~135 | proof: `--report-time` suite wall and slowest test before/after. **Built 2026-12-13:** suite 179.0 s -> 158-167 s (3 runs), slowest test 153 s -> 146-155 s (the split tests are each 10 s alone but the suite is CPU-bound by its 20 `LiveLevel` tests: 11 street tests together 65 s). The ~70 s estimate needs less work per watch (the optional early end above), not only more tests; loader-bound tests dropped 24-45 s -> under 1 s. |
-| S2 | walkers' loaders on `mw_testkit` (`body`, `balmora`, `vanilla`) | ~55 | test code only; before S3 so that less code moves |
+| S2 | walkers' loaders on `mw_testkit` (`body`, `balmora`, `vanilla`) | ~55 | test code only; before S3 so that less code moves. **Built 2026-12-13:** `mw_testkit::body(skeleton)` (one warm bake per skeleton, per process) and `last_humanoid()`; `balmora`, `post`, `slot_use_real` on `bake()`/`vanilla()`/`with_graphs()`. Suite 57.0 s -> 35.5 / 36.1 s (341 passed, 13 ignored both); the ~14 s per-test bakes of `turn_clips_real` / `held_real` tests now 0.3-3.8 s. |
 | S3a | walkers decoupling **inside the crate**: the cuts in §1's table and per-group `add` and `testkit`; no manifest | 0 | proof: no `crate::` use from a lower group into a higher one (a grep script in the commit message); suite unchanged by name |
 | S3b | `mw_expression_bevy` | ~10 | smallest: proves the pattern |
 | S3c | `mw_held_bevy` (player switched) | ~5 | `mw_player_bevy` no longer depends on activities |

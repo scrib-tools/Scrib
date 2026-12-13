@@ -504,9 +504,7 @@ fn a_scripted_body_is_given_no_walker() {
 #[test]
 fn a_shopkeeper_of_the_install_makes_gestures_and_classic_rolls_his_idles() {
     let Some(body) = baked_humanoid() else { return };
-    let (install, _) = mw_install::MorrowindInstall::detect(None).expect("found for the bake");
-    let vfs = Arc::new(mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs);
-    let db = Arc::new(mw_records::load(&vfs, &install.game_files()).expect("its records").db);
+    let db = mw_testkit::vanilla().expect("found for the bake").db.clone();
     let mut app = app(db);
     let e = place(&mut app, "arrille", 10, body);
     let animator = app.world().get::<Mover>(e).unwrap().animator.unwrap();

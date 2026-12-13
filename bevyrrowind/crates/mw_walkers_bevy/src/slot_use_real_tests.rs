@@ -61,15 +61,12 @@ struct Real {
 }
 
 fn load() -> Option<Real> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
-    let vfs = Arc::new(mw_vfs::mount_install(&install, sf_vfs::Vfs::builder().mount(mw_graphs::builtin_source())).ok()?.vfs);
-    let content = mw_records::load(&vfs, &install.game_files()).ok()?;
+    let install = mw_testkit::install()?;
+    let content = mw_testkit::with_graphs()?;
+    let vfs = content.vfs.clone();
     let records: Vec<&str> = PIECES.iter().map(|p| p.1).collect();
     let dir = std::env::temp_dir().join("scrib-proof-bake").join("pose-lab-npc");
-    let bake = mw_bake::proof::humanoid_and_defs(&dir, &install, vfs, &content.db, &records).unwrap_or_else(|e| panic!("the proof bake: {e}"));
+    let bake = mw_bake::proof::humanoid_and_defs(&dir, install, vfs, &content.db, &records).unwrap_or_else(|e| panic!("the proof bake: {e}"));
     let a = bake.library.load(mw_graphs::HUMANOID_SETS[0].skeleton, mw_graphs::Template::Humanoid.path()).expect("the humanoid graph");
     let asset = Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset"));
     let sets = SeatClipSets::from_names(asset.graph.slot_clips.iter().map(|(n, _)| n.as_str()), "");

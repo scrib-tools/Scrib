@@ -44,11 +44,11 @@ fn balmora() -> Option<Place> {
     const TABLE_AT: Vec3 = Vec3::new(-305.6, 11.89, 236.42);
     const AROUND: f32 = 14.0;
     let body = humanoid()?;
-    let (install, _) = mw_install::MorrowindInstall::detect(None).ok()?;
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).ok()?.vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).ok()?;
-    let store = sf_bake::Store::open(mw_bake::default_cache_root()?).ok()?;
-    let manifest = store.load_manifest(&mw_bake::profile_name(&install)).ok()?;
+    let (store, manifest) = {
+        let b = mw_testkit::bake()?;
+        (&b.store, &b.manifest)
+    };
+    let content = mw_testkit::vanilla()?;
     let baked = |step: &str, subject: &str| store.get(&manifest.get(step, subject)?).ok();
     let ws = mw_world::ids::exterior();
     let source = mw_world::source::MwWorldSource::build(&content.db, &mw_world::source::SourceOptions::default());

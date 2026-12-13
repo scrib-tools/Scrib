@@ -17,6 +17,7 @@ mw_graphs.workspace = true
 mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
+sf_anim_bevy.workspace = true
 sf_bake.workspace = true
 sf_records.workspace = true
 sf_script_bevy.workspace = true
