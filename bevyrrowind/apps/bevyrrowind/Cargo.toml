@@ -10,12 +10,13 @@ publish = false
 # Fast iteration: Bevy as a shared library, so relinking after a change
 # skips Bevy entirely, plus Bevy's dev tools and asset hot reloading.
 # `cargo dev ...` (alias in .cargo/config.toml) turns it on. Never ship it.
+# `bevy/embedded_watcher`: shaders registered with `embedded_asset!` hot reload (Bevy's `embedded_asset!` docs; `bevy/dev` lacks it).
 # It builds its own full Bevy, beside the one `cargo test -p <any>` and `build -p bevyrrowind` share (both stay
 # cached: switching rebuilds nothing). Not unifiable without changing shipped builds: `remote` sets
 # `bevy_tasks`/`bevy_platform` `async-io` (Bevy's executor then blocks on async-io's reactor) at Bevy's root,
 # `bevy/dynamic_linking` also sets `bevy_diagnostic/dynamic_linking` (no sysinfo), `bevy/dev` sets `file_watcher`
 # and `debug`. superfargoth/docs/build-perf.md "Feature unification" (build-speed BS1b, 2026-11-11).
-dev = ["bevy/dynamic_linking", "bevy/dev", "mw_viewers_bevy/clip_preview", "mw_game_core/dev", "mw_player_bevy/debug", "sf_ai_bevy/debug", "mw_boot_bevy/dev", "mw_audio_bevy/dev", "mw_interaction_bevy/dev", "sf_vfs/watch", "remote"]
+dev = ["bevy/dynamic_linking", "bevy/dev", "mw_viewers_bevy/clip_preview", "mw_game_core/dev", "mw_player_bevy/debug", "sf_ai_bevy/debug", "mw_boot_bevy/dev", "mw_audio_bevy/dev", "mw_interaction_bevy/dev", "sf_vfs/watch", "remote", "bevy/embedded_watcher"]
 # Delirium on by default again (2026-11-19): the no-game fork's own stand-in engine numbers replace the GTA IV program
 # it read from 2026-11-10 to 2026-11-19 (`mw_delirium::sim::install`). `--no-default-features` builds without it.
 default = ["delirium"]
