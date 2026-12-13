@@ -90,9 +90,9 @@ fn the_look_rows_change_the_view() {
     pressed(&mut app, "exposure", Some(KitValue::Float(1.5)));
     pressed(&mut app, "sharpen", Some(KitValue::Float(0.4)));
     assert_eq!((read(&app, "exposure.compensation_stops"), read(&app, "render.sharpen")), ("1.5".to_owned(), "0.4".to_owned()));
-    assert_eq!(read(&app, "gi.sky.enabled"), "off");
-    pressed(&mut app, "sky", Some(KitValue::Index(0)));
     assert_eq!(read(&app, "gi.sky.enabled"), "on");
+    pressed(&mut app, "sky", Some(KitValue::Index(1)));
+    assert_eq!(read(&app, "gi.sky.enabled"), "off");
     assert_eq!(pressed(&mut app, "eye", Some(KitValue::Index(1))), "Eye adaptation: on -> off");
 }
 

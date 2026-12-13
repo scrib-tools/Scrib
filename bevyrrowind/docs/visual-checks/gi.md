@@ -48,4 +48,4 @@
 - Balmora look (owner 2026-12-13, 5e8bb2d8): "sky occlusion is very nice but it's messing up the water big time (especially under the
   bridges)" (BG-279). Diagonal bands on a house wall seen in the same run (BG-280; owner: not gone with Alt+5, so not the sky occlusion).
 - Water fix 10ba7a3f (owner 2026-12-13): "yes it's fixed".
-- Status: confirmed in a real town; next: `gi.sky.enabled` on by default, cost per preset.
+- Status: confirmed in a real town; `gi.sky.enabled` on by default 2026-12-14 (owner); next: cost per preset (`perf ab`).

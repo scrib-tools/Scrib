@@ -56,10 +56,10 @@ use sf_tunables_bevy::TunablesAppExt;
 use crate::exposure::ExposureGpu;
 use crate::{SurfaceSystems, SurfaceUniform, SurfaceWeatherCamera};
 
-/// `gi.sky.enabled`: [`SkyVisibilitySettings::on`]. Off until the owner has seen it.
-pub const SKY_ENABLED: Def<bool> = def!(bool "gi.sky.enabled" = false)
+/// `gi.sky.enabled`: [`SkyVisibilitySettings::on`]. On by default since the owner saw it in Balmora (2026-12-14).
+pub const SKY_ENABLED: Def<bool> = def!(bool "gi.sky.enabled" = true)
     .help("Outdoors, the sky lights a point only as far as it sees the sky: alleys, eaves and bridges are darker than open ground")
-    .source(Source::Owner("2026-12-09"));
+    .source(Source::Owner("2026-12-14"));
 
 /// The live switch of [`SKY_ENABLED`].
 pub const SKY_SWITCH: FeatureSwitch = FeatureSwitch::new(&SKY_ENABLED)
