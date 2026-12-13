@@ -124,12 +124,8 @@ fn the_pose_lab_stops_and_the_lean_spot_are_in_the_level() {
 #[test]
 fn the_pose_lab_furniture_stands_on_the_floor() {
     let level = level();
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).expect("the records load");
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let vfs = &content.vfs;
     let mut wrong = Vec::new();
     for (p, def) in crate::level::actors::resolve_placed(&level, &content.db).iter().zip(&level.placed) {
         let model = mw_nif::load(&vfs.read(p.model.as_ref().expect("a mesh")).expect("reads")).expect("parses");
@@ -155,16 +151,13 @@ struct Real {
 
 /// The pieces' records, defs (baked by this checkout) and the player's clips; `None` without an install.
 fn load() -> Option<Real> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
+    let install = mw_testkit::install()?;
     let level = level();
-    let vfs = Arc::new(mw_vfs::mount_install(&install, sf_vfs::Vfs::builder().mount(mw_graphs::builtin_source())).ok()?.vfs);
-    let content = mw_records::load(&vfs, &install.game_files()).ok()?;
+    let content = mw_testkit::with_graphs()?;
+    let vfs = content.vfs.clone();
     let records: Vec<&str> = level.placed.iter().map(|p| p.id.as_str()).collect();
     let dir = std::env::temp_dir().join("scrib-proof-bake").join("pose-lab-player");
-    let bake = mw_bake::proof::humanoid_and_defs(&dir, &install, vfs, &content.db, &records).unwrap_or_else(|e| panic!("the proof bake: {e}"));
+    let bake = mw_bake::proof::humanoid_and_defs(&dir, install, vfs, &content.db, &records).unwrap_or_else(|e| panic!("the proof bake: {e}"));
     let clips = player_clips(&bake.library);
     let sets = mw_player_bevy::pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()), &clips.families);
     let mut pieces = Vec::new();
@@ -469,17 +462,11 @@ fn the_level_navmesh_routes_round_the_lab_chair() {
     use sf_world::Location;
     let level = level();
     let ws = crate::level::worldspace(&level.name);
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let baked = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok());
-    let Some((store, manifest)) = baked.and_then(|s| s.load_manifest(&mw_bake::profile_name(&install)).ok().map(|m| (s, m))) else {
-        eprintln!("no bake for this install (run `bevyrrowind bake`); skipping");
-        return;
-    };
-    let (_, db) = crate::level::live::content(&install);
-    let solids = crate::level::nav::solids(&crate::level::actors::resolve_placed(&level, &db), &store, &manifest);
+    let Some(baked) = mw_testkit::bake() else { return };
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
+    let Some(game) = mw_testkit::game() else { return };
+    let db = &game.db;
+    let solids = crate::level::nav::solids(&crate::level::actors::resolve_placed(&level, db), &store, &manifest);
     assert_eq!(solids.len(), level.placed.len(), "every piece is solid");
     let dir = tempfile::tempdir().unwrap();
     let nav = crate::level::nav::build(&level, &solids, &ws, sf_bake::Store::open(dir.path()).unwrap()).unwrap();

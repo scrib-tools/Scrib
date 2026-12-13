@@ -136,12 +136,8 @@ fn the_lab_translucents_resolve_on_the_install() {
     let ids: Vec<&str> = level.placed.iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["active_bubbles00", "active_bubbles00", "light_tikitorch00"]);
     let water = level.water.as_ref().expect("the lab has water").level;
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).expect("the records load");
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let vfs = &content.vfs;
     let placed = crate::level::actors::resolve_placed(&level, &content.db);
     assert_eq!(placed.len(), 3, "every placed id resolves");
     for (p, def) in placed.iter().zip(&level.placed) {

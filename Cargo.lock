@@ -5577,6 +5577,7 @@ dependencies = [
  "mw_rpg_bevy",
  "mw_saves_bevy",
  "mw_scripts_bevy",
+ "mw_testkit",
  "mw_vfs",
  "mw_walkers_bevy",
  "mw_weather",
@@ -6108,6 +6109,23 @@ dependencies = [
  "smallvec",
  "tes3",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mw_testkit"
+version = "0.1.0"
+dependencies = [
+ "mw_bake",
+ "mw_boot_bevy",
+ "mw_graphs",
+ "mw_install",
+ "mw_records",
+ "mw_vfs",
+ "sf_bake",
+ "sf_records",
+ "sf_script_bevy",
+ "sf_vfs",
+ "workspace-hack",
 ]
 
 [[package]]

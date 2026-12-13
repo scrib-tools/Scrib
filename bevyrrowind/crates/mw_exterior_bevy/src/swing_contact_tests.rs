@@ -76,22 +76,8 @@ struct Real {
 }
 
 fn load() -> Option<Real> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
-    let Some(root) = mw_bake::default_cache_root() else {
-        eprintln!("no bake cache root; skipping");
-        return None;
-    };
-    let Ok(store) = sf_bake::Store::open(root) else {
-        eprintln!("bake cache does not open; skipping");
-        return None;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
-        return None;
-    };
+    let baked = mw_testkit::bake()?;
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
     let clips = crate::exterior::player_clips(&store, &manifest, None, &Arc::default());
     let Some(skeleton) = clips.skeleton.clone() else {
         eprintln!("no baked humanoid skeleton; skipping");
@@ -618,12 +604,11 @@ fn every_in_window_overlap_lands_both_ways() {
 /// The one-handed swords the sword sheet carries, each with its blade refitted to its mesh (BG-136); `None` (skip)
 /// without the install's records.
 fn one_handed_blades(real: &Real) -> Option<Vec<(&'static str, sf_combat::WeaponShape)>> {
-    let (install, _) = mw_install::MorrowindInstall::detect(None).ok()?;
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).ok()?.vfs;
-    let db = mw_records::load(&vfs, &install.game_files()).ok()?.db;
+    let content = mw_testkit::vanilla()?;
+    let (vfs, db) = (&content.vfs, &content.db);
     let out: Vec<_> = ["iron shortsword", "iron saber", "iron longsword", "iron broadsword"]
         .into_iter()
-        .filter_map(|id| sword_blade(&vfs, &db, id, real.sheet.weapon).map(|(_, b)| (id, b)))
+        .filter_map(|id| sword_blade(vfs, db, id, real.sheet.weapon).map(|(_, b)| (id, b)))
         .collect();
     (out.len() == 4).then_some(out)
 }
@@ -744,12 +729,8 @@ fn trajectories(real: &Real) {
 #[ignore = "measurement: BG-124 the sword mesh's blade axis (prints)"]
 fn bg124_the_sword_mesh_against_the_sheet_segment() {
     use sf_records::RecordId;
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-    let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let (vfs, db) = (&content.vfs, &content.db);
     let weapon = db.get::<tes3::esp::Weapon>(&RecordId::new("iron longsword")).expect("the sparring sword");
     let path = sf_vfs::VfsPath::new(&format!("meshes\\{}", weapon.mesh)).unwrap();
     let model = mw_nif::load(&vfs.read(&path).expect("the mesh reads")).expect("the mesh parses");
@@ -806,17 +787,13 @@ fn sword_blade(vfs: &sf_vfs::Vfs, db: &sf_records::RecordDb, id: &str, sheet: sf
 /// claymore 1.27 m).
 #[test]
 fn held_swords_fit_their_own_blades() {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-    let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let (vfs, db) = (&content.vfs, &content.db);
     let sheet = mw_combat::parse_sheet(&mw_combat::SWORD_1H).expect("sword sheet").weapon;
     let sheet = sf_combat::WeaponShape { a: Vec3::from(sheet.segment.0), b: Vec3::from(sheet.segment.1), radius: sheet.radius };
     let mut tips = Vec::new();
     for id in ["iron shortsword", "iron saber", "iron longsword", "iron broadsword", "iron claymore"] {
-        let (item, blade) = sword_blade(&vfs, &db, id, sheet).unwrap_or_else(|| panic!("{id}: no blade fit"));
+        let (item, blade) = sword_blade(vfs, db, id, sheet).unwrap_or_else(|| panic!("{id}: no blade fit"));
         println!("BG-136 {id} ({}): a {:?} b {:?} tip {:.3} m", item.model, blade.a, blade.b, blade.tip());
         assert_eq!((blade.a, blade.radius), (sheet.a, sheet.radius), "{id}: near end and radius stay the sheet's");
         assert!(blade.b.x.abs() < 1e-4 && blade.b.y.abs() < 1e-4 && blade.b.z < 0.0, "{id}: along -Z");

@@ -145,29 +145,12 @@ pub(super) fn furniture(level: &Level, name: &str) -> (Vec3, f32, (f32, f32)) {
 #[allow(clippy::too_many_lines)]
 fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
     let level = level();
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder())
-        .unwrap()
-        .vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
-    let Some(root) = mw_bake::default_cache_root() else {
-        eprintln!("no bake cache root; skipping");
-        return;
-    };
-    let Ok(store) = sf_bake::Store::open(root) else {
-        eprintln!("bake cache does not open; skipping");
-        return;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
-        return;
-    };
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let Some(baked) = mw_testkit::bake() else { return };
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
 
     for chain in &CHAINS {
-        check_chain(&level, chain, &content, &store, &manifest);
+        check_chain(&level, chain, content, &store, &manifest);
     }
 }
 
@@ -176,7 +159,7 @@ fn life_lab_steps_resolve_and_the_bed_chain_lands_on_the_bed() {
 fn check_chain(
     level: &Level,
     chain: &Chain,
-    content: &mw_records::LoadedContent,
+    content: &mw_testkit::Vanilla,
     store: &sf_bake::Store,
     manifest: &sf_bake::Manifest,
 ) {

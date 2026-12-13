@@ -9,7 +9,6 @@ use sf_ai_bevy::{AiDirectives, AiLogical, AiScheduleEdges, AiSchedules, apply_sc
 use sf_records::{RecordFormat, RecordId, SourceId, apply_record_file};
 use sf_sky_bevy::GameInstant;
 use sf_tunables_bevy::Value;
-use sf_vfs::Vfs;
 use sf_world::Location;
 use tes3::esp::{Cell, Npc};
 
@@ -36,14 +35,9 @@ fn switch_app(rules: MorrowindSchedules, cal: CalendarView) -> App {
 }
 
 /// The installed game's record db, or `None` (printed) without an install.
-fn real_db() -> Option<(mw_install::MorrowindInstall, RecordDb)> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
-    Some((install, content.db))
+fn real_db() -> Option<(&'static mw_install::MorrowindInstall, RecordDb)> {
+    // A private load of the records (the tests register kinds and apply files on them) over the shared files.
+    Some((mw_testkit::install()?, mw_testkit::fresh_records()?))
 }
 
 /// `db` with the builtin mod's schedule records applied (`bevyrrowind/base/records/schedules.ron`).
@@ -196,7 +190,7 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
 
     use crate::nav_links::{ApproachCounts, DOOR_APPROACH_M, door_openers, door_states, link_rules, refused_doors};
 
-    let Some((install, mut db)) = real_db() else { return };
+    let Some((_, mut db)) = real_db() else { return };
     let db = db_with_schedules(&mut db);
     let cal = crate::ai_ambient::ai_calendar(db).unwrap();
     let rules = build(db, &cal);
@@ -209,10 +203,7 @@ fn real_install_balmora_scheduled_npcs_reach_a_bed_they_can_lie_in() {
     eprintln!("{} locked links open for their owners or key holders", openers.0.len());
 
     // The baked defs (the bed's slot half), when there is a bake.
-    let defs = mw_bake::default_cache_root()
-        .and_then(|root| sf_bake::Store::open(root).ok())
-        .and_then(|store| store.load_manifest(&mw_bake::profile_name(&install)).ok().map(|m| mw_interaction_bevy::load_defs(&store, &m)))
-        .filter(|defs| !defs.0.is_empty());
+    let defs = mw_testkit::bake().map(|b| mw_interaction_bevy::load_defs(&b.store, &b.manifest)).filter(|defs| !defs.0.is_empty());
     if defs.is_none() {
         eprintln!("no bake for this install: the bed.lie half is skipped");
     }

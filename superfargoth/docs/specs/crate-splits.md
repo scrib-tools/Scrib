@@ -199,7 +199,7 @@ every slice:** (a) edit-then-test seconds before and after with the build-speed 
 
 | # | Slice | Saves (est.) | Notes |
 |---|---|---:|---|
-| S1 | `mw_testkit` + exterior's loaders on it + `street_life`, `turns` and `object_use_lab` split | ~135 | proof: `--report-time` suite wall and slowest test before/after |
+| S1 | `mw_testkit` + exterior's loaders on it + `street_life`, `turns` and `object_use_lab` split | ~135 | proof: `--report-time` suite wall and slowest test before/after. **Built 2026-12-13:** suite 179.0 s -> 158-167 s (3 runs), slowest test 153 s -> 146-155 s (the split tests are each 10 s alone but the suite is CPU-bound by its 20 `LiveLevel` tests: 11 street tests together 65 s). The ~70 s estimate needs less work per watch (the optional early end above), not only more tests; loader-bound tests dropped 24-45 s -> under 1 s. |
 | S2 | walkers' loaders on `mw_testkit` (`body`, `balmora`, `vanilla`) | ~55 | test code only; before S3 so that less code moves |
 | S3a | walkers decoupling **inside the crate**: the cuts in §1's table and per-group `add` and `testkit`; no manifest | 0 | proof: no `crate::` use from a lower group into a higher one (a grep script in the commit message); suite unchanged by name |
 | S3b | `mw_expression_bevy` | ~10 | smallest: proves the pattern |

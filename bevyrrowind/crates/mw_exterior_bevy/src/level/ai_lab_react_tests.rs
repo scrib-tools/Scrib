@@ -93,15 +93,8 @@ fn the_shopkeeper_owns_its_bed_in_the_wired_lab() {
     let owners = app.world().resource::<ChangeOwners>();
     assert_eq!(owners.get(bed).owner, Some(ChangeOwner::Actor(key_of(&lab, "clagius clanler"))));
     // The loitering clock finds owned places among the indexed interactables: the bed is one (with a bake).
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else { return };
-    let Some(store) = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok()) else {
-        eprintln!("no bake cache; the bed's slots unchecked");
-        return;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest (run `bevyrrowind bake`); the bed's slots unchecked");
-        return;
-    };
+    let Some(baked) = mw_testkit::bake() else { return };
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
     let defs = mw_interaction_bevy::load_defs(&store, &manifest);
     let id = &lab.level.placed[i].id;
     let def = defs.get(&RecordId::new(id)).unwrap_or_else(|| panic!("{id}: no baked def"));

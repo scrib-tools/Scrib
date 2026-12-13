@@ -1,0 +1,27 @@
+[package]
+name = "mw_testkit"
+description = "Dev-only: the install, bake, VFS and records loaded once per test process and shared (crate-splits.md section 3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+mw_bake.workspace = true
+# `game()`: the game's mods through the boot layer (`mods::open`).
+mw_boot_bevy.workspace = true
+mw_graphs.workspace = true
+mw_install.workspace = true
+mw_records.workspace = true
+mw_vfs.workspace = true
+sf_bake.workspace = true
+sf_records.workspace = true
+sf_script_bevy.workspace = true
+sf_vfs.workspace = true
+workspace-hack.workspace = true
+
+[lints]
+workspace = true

@@ -161,20 +161,11 @@ fn object_uses(db: &mut RecordDb) -> App {
     app
 }
 
-/// The real install's records and the last bake (skips without either; run `bevyrrowind bake`).
+/// The real install's records, a private load for a test that patches them (`object_uses`), and the last bake (skips without
+/// either; run `bevyrrowind bake`). The files, the bake and the shared records are loaded once per test process (`mw_testkit`).
 fn real() -> Option<(RecordDb, sf_bake::Store, sf_bake::Manifest)> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-    let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
-    let store = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok())?;
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake for this install (run `bevyrrowind bake`); skipping");
-        return None;
-    };
-    Some((db, store, manifest))
+    let baked = mw_testkit::bake()?;
+    Some((mw_testkit::fresh_records()?, baked.store.clone(), baked.manifest.clone()))
 }
 
 /// `OU5` reachability over the real install and the last bake (module docs).
@@ -305,12 +296,8 @@ fn the_lab_npc_walks_are_on_the_level_navmesh() {
 #[test]
 fn the_lab_chair_stands_on_the_floor() {
     let level = level();
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).expect("the records load");
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let vfs = &content.vfs;
     for (p, def) in crate::level::actors::resolve_placed(&level, &content.db).iter().zip(&level.placed) {
         if def.name.as_deref() != Some("chair") {
             continue;
@@ -327,9 +314,13 @@ fn the_lab_chair_stands_on_the_floor() {
 fn cup_on_table() -> Option<(Physics, WorldspaceId, BodyId, WorldTransform, f32)> {
     use sf_physics::{BodyDesc, BodyShape, Layer, ShapeRef};
     let level = level();
-    let (db, store, manifest) = real()?;
+    let (store, manifest) = {
+        let baked = mw_testkit::bake()?;
+        (baked.store.clone(), baked.manifest.clone())
+    };
+    let db = &mw_testkit::vanilla()?.db;
     let ws = crate::level::worldspace(&level.name);
-    let placed = crate::level::actors::resolve_placed(&level, &db);
+    let placed = crate::level::actors::resolve_placed(&level, db);
     let cup = placed.iter().zip(&level.placed).find(|(_, d)| d.name.as_deref() == Some("cup")).map(|(p, _)| p).expect("the cup resolves");
     let model = cup.model.as_ref().expect("a mesh");
     let digest = manifest.get(sf_physics::steps::BODY_COOK, model.as_str()).expect("the cup's body shape is baked (re-bake?)");
@@ -423,9 +414,9 @@ fn the_focus_ray_reaches_the_lab_cup_from_every_open_side() {
 /// The activity walks the NPC to where the pick-up's clip has it stand (`npc_hold::walk_stand`), with no spawn of the level's
 /// in between: from its spawn (the first round) and from behind the chair (every later one) there is such a place beside the
 /// table and the pushed-in chair, on the navmesh, and the put-down back on the same spot has one from there too. Over the
-/// real install and the last bake: the cup's own body, the table, the chair as a box, the walkers' capsule.
-#[test]
-fn the_lab_npc_finds_where_to_stand_for_the_cup_from_every_round() {
+/// real install and the last bake: the cup's own body, the table, the chair as a box, the walkers' capsule. One test per round
+/// (`from_spawn`: the first; else a later one, from behind the chair).
+fn the_lab_npc_finds_where_to_stand_for_the_cup(from_spawn: bool) {
     use mw_walkers_bevy::held_host::RestArms;
     use mw_walkers_bevy::npc_hold::walk_stand;
     use sf_controller_bevy::Mover;
@@ -455,10 +446,23 @@ fn the_lab_npc_finds_where_to_stand_for_the_cup_from_every_round() {
         at.unwrap_or_else(|| panic!("{name}: nowhere to stand from {from}")).0
     };
     let (spawn, behind) = (npc_spawn(&level), behind_chair(&level));
-    let (first, later) = (stand(spawn, PICK_UP_USE), stand(behind, PICK_UP_USE));
-    for feet in [first, later] {
-        let back = stand(feet, PUT_DOWN_USE).distance(feet);
-        assert!(back <= p.use_stand_max_m, "the put-down starts {back} m from where the cup was taken: no walk");
+    let (from, name) = if from_spawn { (spawn, "spawn -> cup") } else { (behind, "behind the chair -> cup") };
+    let feet = stand(from, PICK_UP_USE);
+    let back = stand(feet, PUT_DOWN_USE).distance(feet);
+    assert!(back <= p.use_stand_max_m, "the put-down starts {back} m from where the cup was taken: no walk");
+    if from_spawn {
+        assert_walks(&level, &[(name, spawn, feet), ("cup -> behind the chair", feet, behind)]);
+    } else {
+        assert_walks(&level, &[(name, behind, feet)]);
     }
-    assert_walks(&level, &[("spawn -> cup", spawn, first), ("behind the chair -> cup", behind, later), ("cup -> behind the chair", first, behind)]);
+}
+
+#[test]
+fn the_lab_npc_finds_where_to_stand_for_the_cup_in_the_first_round() {
+    the_lab_npc_finds_where_to_stand_for_the_cup(true);
+}
+
+#[test]
+fn the_lab_npc_finds_where_to_stand_for_the_cup_in_every_later_round() {
+    the_lab_npc_finds_where_to_stand_for_the_cup(false);
 }

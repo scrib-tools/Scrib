@@ -404,14 +404,9 @@ mod tests {
     #[test]
     fn real_install_the_player_armour_sets_are_reachable() {
         use mw_player_bevy::poise::{PlayerArmour, set_outfit_and_weight};
-        use sf_vfs::Vfs;
-        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-            eprintln!("no Morrowind install detected; skipping");
-            return;
-        };
-        let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-        let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
-        let rules = mw_actors::equip::EquipRules::from_db(&db);
+        let Some(content) = mw_testkit::vanilla() else { return };
+        let db = &content.db;
+        let rules = mw_actors::equip::EquipRules::from_db(db);
         let tuning = CombatTuning::default();
         // Strength 50 × fEncumbranceStrMult 5 (vanilla GMST): carry capacity 250.
         let capacity = 250.0;
@@ -422,7 +417,7 @@ mod tests {
             (PlayerArmour::Daedric, 309.0, LoadClass::Over),
         ] {
             let ids = set.ids().unwrap();
-            let (pieces, worn) = set_outfit_and_weight(&db, &rules, ids);
+            let (pieces, worn) = set_outfit_and_weight(db, &rules, ids);
             assert_eq!(pieces.len(), ids.len(), "{}: every id is an armour record", set.label());
             let ratio = tuning.load.ratio(worn, capacity, 0.0);
             eprintln!("{}: {worn} wt, ratio {ratio:.2}, pieces {pieces:?}", set.label());
@@ -440,7 +435,6 @@ mod tests {
     fn real_install_the_sparring_gate_is_reachable() {
         use mw_player_bevy::dummy::{DUMMY_RECORD, DummyKind};
         use sf_records::RecordId;
-        use sf_vfs::Vfs;
         let (_, level) = crate::level::find(LEVEL).expect("the sparring level loads");
         assert_eq!(level.name, LEVEL, "the scene's level runs this lab");
         let start = level.spawn("start").expect("a start").at;
@@ -456,28 +450,24 @@ mod tests {
         let partner = mw_combat::sparring(&mw_combat::SPARRING).expect("sparring.ron").reach;
         assert!(partner <= 1.5, "the partner swings only from where its light1 lands (1.50 m): {partner}");
 
-        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-            eprintln!("no Morrowind install detected; skipping");
-            return;
-        };
-        let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-        let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+        let Some(content) = mw_testkit::vanilla() else { return };
+        let db = &content.db;
         for sound in ["Light Armor Hit", "Medium Armor Hit", "Heavy Armor Hit", "Health Damage"] {
             assert!(db.get::<tes3::esp::Sound>(&RecordId::new(sound)).is_some(), "sound record {sound}");
         }
         let held = &level.player_held[0];
         assert!(db.get::<tes3::esp::Weapon>(&RecordId::new(held)).is_some(), "weapon record {held}");
-        let rules = mw_actors::equip::EquipRules::from_db(&db);
-        let materials = mw_player_bevy::hit_feel::npc_materials(&db, &rules, &RecordId::new(DUMMY_RECORD));
+        let rules = mw_actors::equip::EquipRules::from_db(db);
+        let materials = mw_player_bevy::hit_feel::npc_materials(db, &rules, &RecordId::new(DUMMY_RECORD));
         assert_eq!(materials.len(), mw_player_bevy::hit_feel::ARMOUR_SLOTS.len(), "{DUMMY_RECORD} dresses a material per slot");
         // C3a-mw: the dummy's worn outfit gives its poise pool (its sheet's attributes add on top in play).
-        let outfit = mw_player_bevy::poise::npc_outfit(&db, &rules, &RecordId::new(DUMMY_RECORD));
+        let outfit = mw_player_bevy::poise::npc_outfit(db, &rules, &RecordId::new(DUMMY_RECORD));
         let pool = mw_player_bevy::poise::params::PoiseParams::default().pool_max(&outfit, 0.0, 0.0);
         eprintln!("{DUMMY_RECORD}: outfit {outfit:?}, poise pool before attributes {pool}");
         assert!(pool >= mw_player_bevy::poise::params::BASE.default_value(), "{pool}");
         // C27: the dummy's worn weight (its equip load), and the full sets the load share is calibrated on
         // (combat-adapter.md "Roll by load", UESP) weigh what the records say.
-        let (_, worn) = mw_player_bevy::poise::npc_outfit_and_weight(&db, &rules, &RecordId::new(DUMMY_RECORD));
+        let (_, worn) = mw_player_bevy::poise::npc_outfit_and_weight(db, &rules, &RecordId::new(DUMMY_RECORD));
         eprintln!("{DUMMY_RECORD}: worn armour weight {worn}");
         let set = |ids: &[&str]| -> f32 { ids.iter().map(|id| db.get::<tes3::esp::Armor>(&RecordId::new(id)).unwrap_or_else(|| panic!("armour {id}")).data.weight).sum() };
         let glass = set(&["glass_helm", "glass_cuirass", "glass_pauldron_left", "glass_pauldron_right", "glass_greaves", "glass_boots", "glass_bracer_left", "glass_bracer_right"]);
@@ -498,7 +488,7 @@ mod tests {
         assert!((stats.weight - d.weight).abs() < 1e-6);
         assert_eq!(stats.normal, d.flags.is_empty() && weapon.enchanting.is_empty());
         eprintln!("{held}: {stats:?}");
-        let worn = mw_player_bevy::defense::npc_armour(&db, &rules, &RecordId::new(DUMMY_RECORD));
+        let worn = mw_player_bevy::defense::npc_armour(db, &rules, &RecordId::new(DUMMY_RECORD));
         assert_eq!(worn.iter().map(|p| p.part).collect::<Vec<_>>(), outfit.iter().map(|(p, _)| *p).collect::<Vec<_>>());
     }
 
@@ -509,7 +499,6 @@ mod tests {
     #[test]
     fn real_install_the_townspeople_to_strike_are_reachable() {
         use sf_records::RecordId;
-        use sf_vfs::Vfs;
         let (_, level) = crate::level::find(LEVEL).expect("the sparring level loads");
         let start = level.spawn("start").expect("a start").at;
         let npc = CombatTuning::default().npc;
@@ -519,21 +508,17 @@ mod tests {
             assert!(npc.promotes(at.distance(start)), "{} {:.1} m from the start", a.id, at.distance(start));
             assert!(a.path.is_none() && a.action.is_none(), "{} stands still", a.id);
         }
-        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-            eprintln!("no Morrowind install detected; skipping");
-            return;
-        };
-        let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-        let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
-        let actors = crate::level::actors::resolve(&level, &db);
+        let Some(content) = mw_testkit::vanilla() else { return };
+        let db = &content.db;
+        let actors = crate::level::actors::resolve(&level, db);
         assert_eq!(actors.len(), 2, "both records resolve");
-        let rules = mw_actors::equip::EquipRules::from_db(&db);
+        let rules = mw_actors::equip::EquipRules::from_db(db);
         for a in &actors {
             assert_eq!(a.kind, mw_actors::NPC_KIND, "{} is an NPC", a.def.id);
             let id = RecordId::new(&a.def.id);
-            let materials = mw_player_bevy::hit_feel::npc_materials(&db, &rules, &id);
+            let materials = mw_player_bevy::hit_feel::npc_materials(db, &rules, &id);
             assert_eq!(materials.len(), mw_player_bevy::hit_feel::ARMOUR_SLOTS.len(), "{} dresses a material per slot", a.def.id);
-            let outfit = mw_player_bevy::poise::npc_outfit(&db, &rules, &id);
+            let outfit = mw_player_bevy::poise::npc_outfit(db, &rules, &id);
             let level_of = db.get::<tes3::esp::Npc>(&id).map(|n| n.data.level);
             eprintln!("{}: level {level_of:?}, outfit {outfit:?}", a.def.id);
         }

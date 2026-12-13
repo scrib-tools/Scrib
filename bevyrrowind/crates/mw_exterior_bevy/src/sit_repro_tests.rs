@@ -123,24 +123,9 @@ struct Real {
 
 /// The install, bake, defs, clips and the three seats; `None` (with a message) when one is missing.
 fn load() -> Option<Real> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).ok()?.vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).ok()?;
-    let Some(root) = mw_bake::default_cache_root() else {
-        eprintln!("no bake cache root; skipping");
-        return None;
-    };
-    let Ok(store) = sf_bake::Store::open(root) else {
-        eprintln!("bake cache does not open; skipping");
-        return None;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
-        return None;
-    };
+    let content = mw_testkit::vanilla()?;
+    let baked = mw_testkit::bake()?;
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
     let defs = mw_interaction_bevy::load_defs(&store, &manifest);
     let clips = player_clips(&store, &manifest);
     let clip_sets = mw_player_bevy::pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()), &clips.families);

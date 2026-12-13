@@ -103,26 +103,9 @@ fn depth_in(p: Vec3, (centre, top, half): (Vec3, f32, (f32, f32))) -> f32 {
 #[allow(clippy::too_many_lines)]
 fn life_actions_steps_resolve_and_the_furniture_pieces_land_on_their_boxes() {
     let level = level();
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder())
-        .unwrap()
-        .vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
-    let Some(root) = mw_bake::default_cache_root() else {
-        eprintln!("no bake cache root; skipping");
-        return;
-    };
-    let Ok(store) = sf_bake::Store::open(root) else {
-        eprintln!("bake cache does not open; skipping");
-        return;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
-        return;
-    };
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let Some(baked) = mw_testkit::bake() else { return };
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
     let library = AnimLibrary::new(store.clone(), manifest.clone());
     // The content's placement turn (`mw_anim::rig::FACING_TURN`), as the life lab's test.
     let turn = Quat::from_xyzw(0.0, 1.0, 0.0, 0.0);

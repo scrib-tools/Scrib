@@ -55,28 +55,16 @@ pub struct LiveLevel {
     pub spots: Vec<String>,
 }
 
-/// The game's files and records, its mods too. Not `mw_boot_bevy::load`: that keeps this machine's profile for the whole
-/// process, and the menu tests beside this one would run on its key bindings.
-pub fn content(install: &mw_install::MorrowindInstall) -> (Arc<sf_vfs::Vfs>, Arc<sf_records::RecordDb>) {
-    let loaded = mw_boot_bevy::mods::open(install, true).expect("the game's mods").load(&sf_script_bevy::sf_script::API_VERSION);
-    (loaded.vfs, Arc::new(loaded.records))
-}
-
 impl LiveLevel {
     /// Opens built-in level `name` seen from `camera`, with `tunables` set as a scene's `--set` does, and runs it until every NPC
     /// moves. `None`: no install or no bake.
     #[allow(clippy::too_many_lines)] // one linear app setup, as the game's
     pub fn open(name: &str, camera: &str, tunables: &[(&str, &str)]) -> Option<Self> {
-        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-            eprintln!("no Morrowind install detected; skipping");
-            return None;
-        };
-        let store = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok())?;
-        let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-            eprintln!("no bake for this install (run `bevyrrowind bake`); skipping");
-            return None;
-        };
-        let (vfs, db) = content(&install);
+        // The install, bake, files and records are loaded once per test process (`mw_testkit`); the app below is this test's own.
+        let baked = mw_testkit::bake()?;
+        let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
+        let game = mw_testkit::game()?;
+        let (vfs, db) = (game.vfs.clone(), game.db.clone());
         let (_, level) = crate::level::find(name).expect("the level");
         let ws = crate::level::worldspace(name);
         let eye = level.cameras[0].eye.as_dvec3();

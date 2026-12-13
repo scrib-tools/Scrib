@@ -92,15 +92,10 @@ mod tests {
     /// item and `PlayerItemUse`: `mw_player_bevy` `a_ready_quick_item_drinks_and_sends_one_item_use`.
     #[test]
     fn real_install_the_sparring_potion_is_a_restore_health_drink() {
-        use sf_vfs::Vfs;
         let (_, level) = crate::level::find(super::super::sparring_lab::LEVEL).expect("the sparring level loads");
         assert_eq!(level.name, super::super::sparring_lab::LEVEL);
-        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-            eprintln!("no Morrowind install detected; skipping");
-            return;
-        };
-        let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-        let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+        let Some(content) = mw_testkit::vanilla() else { return };
+        let db = &content.db;
         let potion = db.get::<tes3::esp::Alchemy>(&RecordId::new(POTION)).expect("the potion is an ALCH record");
         let effects: Vec<_> = potion.effects.iter().map(|e| e.magic_effect).collect();
         eprintln!("{POTION}: {effects:?}");

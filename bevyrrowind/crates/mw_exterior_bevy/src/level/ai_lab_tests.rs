@@ -18,12 +18,8 @@ use crate::level::actors::{self, placed_id};
 
 /// The installed game's records with the builtin mod's schedule patterns, or `None` without an install.
 pub(super) fn real_db() -> Option<RecordDb> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let mut db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
+    // A private load of the records over the shared files: kinds are registered and a file applied on them.
+    let mut db = mw_testkit::fresh_records()?;
     register_schedule_kinds(&mut db).unwrap();
     let builtin = db.add_source("mw", &[]);
     let text = &mw_base::GAME.text("records/schedules.ron");

@@ -41,63 +41,99 @@ fn round(level: &mut LiveLevel) -> BTreeMap<String, (BTreeSet<String>, f32)> {
     watch(level, ROUND_S * HZ)
 }
 
-/// Every NPC plays the clips of its own angles, both ways; every wired clip plays; with the toggle off they turn as far and
-/// none plays; on again they do.
-#[test]
-fn every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off() {
-    let Some(mut level) = LiveLevel::open(LEVEL, "row", &[]) else { return };
+/// What one round of the scene must show: every NPC asked for its own angle and, with the clips on, playing the clips of its
+/// own angles both ways (every wired clip plays); with the toggle off, turning as far and playing none.
+fn assert_round(level: &mut LiveLevel, clips: bool) {
     let set = |names: &[&str]| names.iter().map(|s| (*s).to_owned()).collect::<BTreeSet<_>>();
     let (quarter, half) = (set(&["turn_left_90", "turn_right_90"]), set(&["turn_left_180", "turn_right_180"]));
     let on = [("quarter", &quarter, 90.0), ("half", &half, 175.0), ("third", &quarter, 120.0), ("wide", &half, 140.0), ("small", &quarter, 70.0)];
-    // The first steps start wherever the bodies came in.
-    round(&mut level);
-    for clips in [true, false, true] {
-        let seen = round(&mut level);
-        println!("turn clips {clips}: {seen:?}");
-        for (who, expect, deg) in on {
-            let (played, asked) = &seen[who];
-            assert!((asked - deg).abs() < 12.0, "{who} is asked for {deg} degrees: {asked}");
-            if clips {
-                assert_eq!(played, expect, "{who}");
-            } else {
-                assert!(played.is_empty(), "{who} plays {played:?} with the clips off");
-            }
+    let seen = round(level);
+    println!("turn clips {clips}: {seen:?}");
+    for (who, expect, deg) in on {
+        let (played, asked) = &seen[who];
+        assert!((asked - deg).abs() < 12.0, "{who} is asked for {deg} degrees: {asked}");
+        if clips {
+            assert_eq!(played, expect, "{who}");
+        } else {
+            assert!(played.is_empty(), "{who} plays {played:?} with the clips off");
         }
-        let said = level.press("clips");
-        assert!(said.contains(if clips { "ON -> OFF" } else { "OFF -> ON" }), "the toast names the arm: {said}");
     }
 }
 
-/// BG-254: the key pressed in the middle of a half turn. What is left of it plays no 90; how far a turn is when the key comes
-/// depends on how long the level took to load, so the test above met it only on a busy machine.
+/// The key flips the clips; the toast names the arm it left.
+fn press_clips(level: &mut LiveLevel, clips: bool) {
+    let said = level.press("clips");
+    assert!(said.contains(if clips { "ON -> OFF" } else { "OFF -> ON" }), "the toast names the arm: {said}");
+}
+
+/// Every NPC plays the clips of its own angles, both ways; every wired clip plays. (One test per arm: each opens the level and
+/// lets the first steps, which start wherever the bodies came in, go by.)
 #[test]
-fn the_clips_switched_on_in_the_middle_of_a_half_turn_play_no_quarter() {
+fn every_turn_clip_plays_in_the_scene() {
     let Some(mut level) = LiveLevel::open(LEVEL, "row", &[]) else { return };
     round(&mut level);
-    for who in ["half", "wide"] {
-        for frames in (0..24).step_by(4) {
-            assert!(level.press("clips").contains("ON -> OFF"));
-            let npc = level.awake()[who];
-            let left = |level: &LiveLevel| {
-                let motion = &level.app.world().get::<Mover>(npc).expect("a mover").loco.motion;
-                wrap_angle(motion.facing_goal - motion.yaw).abs()
-            };
-            // To the end of a turn under way, then to the next one's first frame.
-            while left(&level) > 0.01 {
-                level.app.update();
-            }
-            let waited = (0..10 * HZ).take_while(|_| {
-                level.app.update();
-                left(&level) < 1.0
-            });
-            assert!(waited.count() < 10 * HZ as usize, "{who} turns again");
-            watch(&mut level, frames);
-            let said = sf_scenekit_bevy::press(level.app.world_mut(), "clips", None).expect("the toggle");
-            assert!(said.contains("OFF -> ON"), "{said}");
-            let (played, _) = &watch(&mut level, 2 * HZ)[who];
-            assert!(played.iter().all(|s| s.ends_with("_180")), "{who}, {frames} frames into its turn: {played:?}");
+    assert_round(&mut level, true);
+    press_clips(&mut level, true);
+}
+
+/// With the toggle off they turn as far and none plays.
+#[test]
+fn no_turn_clip_plays_with_the_toggle_off() {
+    let Some(mut level) = LiveLevel::open(LEVEL, "row", &[]) else { return };
+    round(&mut level);
+    press_clips(&mut level, true);
+    assert_round(&mut level, false);
+    press_clips(&mut level, false);
+}
+
+/// On again they do.
+#[test]
+fn every_turn_clip_plays_again_with_the_toggle_back_on() {
+    let Some(mut level) = LiveLevel::open(LEVEL, "row", &[]) else { return };
+    round(&mut level);
+    press_clips(&mut level, true);
+    press_clips(&mut level, false);
+    assert_round(&mut level, true);
+    press_clips(&mut level, true);
+}
+
+/// BG-254: the key pressed in the middle of `who`'s half turn. What is left of it plays no 90; how far a turn is when the key
+/// comes depends on how long the level took to load, so the tests above met it only on a busy machine.
+fn the_clips_switched_on_in_the_middle_of_a_half_turn_play_no_quarter(who: &str) {
+    let Some(mut level) = LiveLevel::open(LEVEL, "row", &[]) else { return };
+    round(&mut level);
+    for frames in (0..24).step_by(4) {
+        assert!(level.press("clips").contains("ON -> OFF"));
+        let npc = level.awake()[who];
+        let left = |level: &LiveLevel| {
+            let motion = &level.app.world().get::<Mover>(npc).expect("a mover").loco.motion;
+            wrap_angle(motion.facing_goal - motion.yaw).abs()
+        };
+        // To the end of a turn under way, then to the next one's first frame.
+        while left(&level) > 0.01 {
+            level.app.update();
         }
+        let waited = (0..10 * HZ).take_while(|_| {
+            level.app.update();
+            left(&level) < 1.0
+        });
+        assert!(waited.count() < 10 * HZ as usize, "{who} turns again");
+        watch(&mut level, frames);
+        let said = sf_scenekit_bevy::press(level.app.world_mut(), "clips", None).expect("the toggle");
+        assert!(said.contains("OFF -> ON"), "{said}");
+        let (played, _) = &watch(&mut level, 2 * HZ)[who];
+        assert!(played.iter().all(|s| s.ends_with("_180")), "{who}, {frames} frames into its turn: {played:?}");
     }
+}
+
+#[test]
+fn the_clips_switched_on_in_the_middle_of_the_half_npcs_turn_play_no_quarter() {
+    the_clips_switched_on_in_the_middle_of_a_half_turn_play_no_quarter("half");
+}
+
+#[test]
+fn the_clips_switched_on_in_the_middle_of_the_wide_npcs_turn_play_no_quarter() {
+    the_clips_switched_on_in_the_middle_of_a_half_turn_play_no_quarter("wide");
 }
 
 /// One control, on Alt+5: the clips' own switch.

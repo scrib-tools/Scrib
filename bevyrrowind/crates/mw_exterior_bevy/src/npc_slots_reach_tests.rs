@@ -77,24 +77,9 @@ pub(crate) fn bodies(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> Ve
 
 #[test]
 fn real_install_eight_plates_has_slots_npc_bodies_can_play() {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
-    let Some(root) = mw_bake::default_cache_root() else {
-        eprintln!("no bake cache root; skipping");
-        return;
-    };
-    let Ok(store) = sf_bake::Store::open(root) else {
-        eprintln!("bake cache does not open; skipping");
-        return;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
-        return;
-    };
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let Some(baked) = mw_testkit::bake() else { return };
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
     let defs = mw_interaction_bevy::load_defs(&store, &manifest);
     let cell = mw_world::find_cell(&content.db, CELL).expect("the tavern cell");
 

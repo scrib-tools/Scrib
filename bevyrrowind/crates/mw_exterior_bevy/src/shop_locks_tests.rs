@@ -147,12 +147,8 @@ fn the_night_lock_switch_and_classic_schedules_keep_shops_open() {
 /// 08:30 every one is open again. Counts printed.
 #[test]
 fn real_install_balmora_shops_lock_at_night_and_their_keepers_pass() {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let db = with_schedules(mw_records::load(&vfs, &install.game_files()).unwrap().db);
+    // A private load of the records over the shared files: the schedules' kinds and file are applied on it.
+    let Some(db) = mw_testkit::fresh_records().map(with_schedules) else { return };
     let (mut app, _) = game(&db, true);
     at(&mut app, 20, 30);
     let world = app.world();

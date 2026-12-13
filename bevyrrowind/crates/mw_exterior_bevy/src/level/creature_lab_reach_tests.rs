@@ -23,24 +23,9 @@ fn level() -> Level {
 fn creature_lab_steps_resolve_on_each_creatures_own_body_with_its_feet_placed() {
     let level = level();
     assert!(level.actors.iter().all(|a| a.feet && a.steps.is_some()), "every twin runs a step list with its feet on");
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
-    let Some(root) = mw_bake::default_cache_root() else {
-        eprintln!("no bake cache root; skipping");
-        return;
-    };
-    let Ok(store) = sf_bake::Store::open(root) else {
-        eprintln!("bake cache does not open; skipping");
-        return;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
-        return;
-    };
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let Some(baked) = mw_testkit::bake() else { return };
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
     let library = AnimLibrary::new(store.clone(), manifest.clone());
 
     let mut missing = Vec::new();

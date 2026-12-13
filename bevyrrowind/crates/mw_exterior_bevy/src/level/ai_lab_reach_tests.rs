@@ -298,18 +298,8 @@ fn the_ai_lab_load_door_links_to_the_eight_plates() {
 fn the_ai_lab_seats_offer_slots_every_cast_body_can_play() {
     use sf_interaction_bevy::sf_interaction::SlotKind;
 
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let Some(store) = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok()) else {
-        eprintln!("no bake cache; skipping");
-        return;
-    };
-    let Ok(manifest) = store.load_manifest(&mw_bake::profile_name(&install)) else {
-        eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
-        return;
-    };
+    let Some(baked) = mw_testkit::bake() else { return };
+    let (store, manifest) = (baked.store.clone(), baked.manifest.clone());
     let defs = mw_interaction_bevy::load_defs(&store, &manifest);
     let bodies = crate::npc_slots_reach_tests::bodies(&store, &manifest);
     assert_eq!(bodies.len(), 3, "a humanoid graph per NPC body (male, female, beast)");

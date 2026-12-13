@@ -134,6 +134,13 @@ A level writes the `Preset` layer, so console/`--set`/`--off` values stay above 
 <name>` goes back. Not live: `texture.max_size_px`, `far.handoff_scale`, `render.gi.probes` (`Restart`: stored, the
 note says "applies on restart"). F3 shows the level.
 
+## Tests over the real install: `mw_testkit`
+A test that needs the Morrowind install, its bake or its records asks `mw_testkit` (dev-dependency, `bevyrrowind/crates/mw_testkit`),
+never loads its own: `bake()` (store + manifest), `vanilla()` / `with_graphs()` / `game()` (an `Arc<Vfs>` and `Arc<RecordDb>`; `game()` is
+the mods' load that `LiveLevel::open` uses), `install()`. Each is loaded once per test process (`LazyLock`) and is `None`, printed, without
+an install or a bake: the test returns. `RecordDb` is not `Clone`: a test that registers kinds or applies record files takes
+`fresh_records()` (a private load over the shared files). The `App`/`World`, streaming and spawned NPCs stay per test.
+
 ## Known limits
 Live A/B, console and BRP exist only in interactive `view`/`scene` runs, not screenshot or bench runs. Agents judge no
 visuals; `--screenshot` is for the owner. Re-run `bevyrrowind bake` after animation slot changes.

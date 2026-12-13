@@ -15,7 +15,7 @@ use sf_weather_bevy::{CurrentWeather, WorldWeatherMap};
 use sf_world_bevy::{ActiveWorldspace, StreamingAnchor, to_grid};
 
 use super::*;
-use crate::level::live::{HZ, LiveLevel, content};
+use crate::level::live::{HZ, LiveLevel};
 
 /// How long each state is watched, as the owner is asked to: who makes which gesture when is chance, so a state's own comes
 /// within this long, most often within 20 s.
@@ -76,57 +76,103 @@ impl LiveLevel {
     }
 }
 
-/// The fire burns in the light list and the two at it warm their hands; every state the keys offer starts its own gestures
-/// within [`WATCH_S`] and none of another state's; nobody is given an idle of Morrowind's meanwhile, and with the gestures off they are.
-#[test]
-fn every_state_of_the_street_shows_its_gestures() {
-    let Some(mut street) = street() else { return };
+/// The street opened for a state test: the fire burns in the light list, and nobody keeps a Morrowind idle from here on.
+fn street_with_fire() -> Option<LiveLevel> {
+    let mut street = street()?;
     let world = street.app.world();
     let data = world.resource::<ObjectUseData>();
     let fires = world.resource::<Lights>().iter().filter(|(_, l)| l.state.lit && data.mannerisms().landmark(&l.def.id) == Some("fire")).count();
     assert_eq!(fires, 1, "the placed fire burns, and the records call it one");
     street.idles(true);
+    Some(street)
+}
 
-    let mut states = BTreeSet::new();
-    for _ in HOURS {
-        for _ in WEATHERS {
-            let state = *street.app.world().resource::<StreetLife>();
-            let (weather, hour) = (WEATHERS[state.weather].0, HOURS[state.hour].0);
-            states.insert((weather, hour));
-            let seen = street.watch(WATCH_S);
-            println!("{weather}, {hour}: {:?}", street.app.world().resource::<Falling>());
-            for ((who, row), s) in &seen {
-                println!("  {s:2} s {who}: {row}");
-            }
-            let made = |place: &str, rows: &[&str]| seen.keys().any(|(who, row)| who.starts_with(place) && rows.contains(&row.as_str()));
-            assert!(street.app.world().resource::<Precip>().enabled, "what falls is drawn");
-            assert!(made("fire", &["warm_hands"]), "hands are warmed at the fire");
-            assert!(!made("open", &["warm_hands"]) && !made("roof", &["warm_hands"]), "and only there");
-            match weather {
-                "Rain" => {
-                    assert!(made("open", &["shiver.rain", "look_sky.falling"]), "the rain is felt in the open");
-                    assert!(made("", &["shiver.rain"]), "somebody shivers");
-                    assert!(!made("roof", &["shiver.rain", "look_sky.falling"]), "the roof keeps it off");
-                }
-                "Snow" => assert!(made("", &["shiver.snow"]), "somebody shivers"),
-                _ => {
-                    assert!(street.app.world().resource::<CurrentWeather>().frame.precip.is_empty(), "a dry street stays dry");
-                    assert!(!made("", &["shiver.rain", "shiver.snow", "look_sky.falling"]), "nothing falls");
-                }
-            }
-            let of_the_hour: &[&str] = match (weather, state.hour) {
-                ("Dry", 0) => &["stretch.morning"],
-                ("Dry", 1) => &["wipe_brow.noon", "look_sky.day"],
-                ("Dry", _) => &["yawn.late", "nod_off.night"],
-                _ => &[],
-            };
-            assert!(of_the_hour.is_empty() || made("", of_the_hour), "one of {of_the_hour:?}");
-            street.press("weather");
-        }
+/// Every state the keys offer starts its own gestures within [`WATCH_S`] and none of another state's; the two at the fire warm
+/// their hands; nobody is given an idle of Morrowind's meanwhile. One test per (hour, weather): each opens its own street (the
+/// files and records are shared, `mw_testkit`) and presses its way from the scene's own state to its.
+fn the_street_shows_its_gestures_in(hour: usize, weather: usize) {
+    let Some(mut street) = street_with_fire() else { return };
+    let start = *street.app.world().resource::<StreetLife>();
+    for _ in 0..(hour + HOURS.len() - start.hour) % HOURS.len() {
         street.press("hour");
     }
-    assert_eq!(states.len(), WEATHERS.len() * HOURS.len(), "{states:?}");
+    for _ in 0..(weather + WEATHERS.len() - start.weather) % WEATHERS.len() {
+        street.press("weather");
+    }
+    let state = *street.app.world().resource::<StreetLife>();
+    assert_eq!((state.hour, state.weather), (hour, weather), "the keys reach the state");
+    let (weather, hour) = (WEATHERS[state.weather].0, HOURS[state.hour].0);
+    let seen = street.watch(WATCH_S);
+    println!("{weather}, {hour}: {:?}", street.app.world().resource::<Falling>());
+    for ((who, row), s) in &seen {
+        println!("  {s:2} s {who}: {row}");
+    }
+    let made = |place: &str, rows: &[&str]| seen.keys().any(|(who, row)| who.starts_with(place) && rows.contains(&row.as_str()));
+    assert!(street.app.world().resource::<Precip>().enabled, "what falls is drawn");
+    assert!(made("fire", &["warm_hands"]), "hands are warmed at the fire");
+    assert!(!made("open", &["warm_hands"]) && !made("roof", &["warm_hands"]), "and only there");
+    match weather {
+        "Rain" => {
+            assert!(made("open", &["shiver.rain", "look_sky.falling"]), "the rain is felt in the open");
+            assert!(made("", &["shiver.rain"]), "somebody shivers");
+            assert!(!made("roof", &["shiver.rain", "look_sky.falling"]), "the roof keeps it off");
+        }
+        "Snow" => assert!(made("", &["shiver.snow"]), "somebody shivers"),
+        _ => {
+            assert!(street.app.world().resource::<CurrentWeather>().frame.precip.is_empty(), "a dry street stays dry");
+            assert!(!made("", &["shiver.rain", "shiver.snow", "look_sky.falling"]), "nothing falls");
+        }
+    }
+    let of_the_hour: &[&str] = match (weather, state.hour) {
+        ("Dry", 0) => &["stretch.morning"],
+        ("Dry", 1) => &["wipe_brow.noon", "look_sky.day"],
+        ("Dry", _) => &["yawn.late", "nod_off.night"],
+        _ => &[],
+    };
+    assert!(of_the_hour.is_empty() || made("", of_the_hour), "one of {of_the_hour:?}");
+    let idles = street.idles(false);
+    assert!(idles.iter().all(|v| v.to_bits() == NO_IDLE.to_bits()), "gestures on: none of Morrowind's idles ({idles:?})");
+}
 
+/// The states of [`the_street_shows_its_gestures_in`], as (hour, weather) indices: one test each, named by the state.
+macro_rules! state_tests {
+    ($($name:ident: ($hour:expr, $weather:expr)),+ $(,)?) => {
+        const STATES: &[(usize, usize)] = &[$(($hour, $weather)),+];
+        $(
+            #[test]
+            fn $name() {
+                the_street_shows_its_gestures_in($hour, $weather);
+            }
+        )+
+    };
+}
+
+state_tests! {
+    the_street_shows_its_gestures_morning_dry: (0, 0),
+    the_street_shows_its_gestures_morning_rain: (0, 1),
+    the_street_shows_its_gestures_morning_snow: (0, 2),
+    the_street_shows_its_gestures_noon_dry: (1, 0),
+    the_street_shows_its_gestures_noon_rain: (1, 1),
+    the_street_shows_its_gestures_noon_snow: (1, 2),
+    the_street_shows_its_gestures_late_dry: (2, 0),
+    the_street_shows_its_gestures_late_rain: (2, 1),
+    the_street_shows_its_gestures_late_snow: (2, 2),
+}
+
+/// The state tests above reach every hour and weather the kit offers, each once.
+#[test]
+fn the_state_tests_cover_every_hour_and_weather() {
+    let states: BTreeSet<(usize, usize)> = STATES.iter().copied().collect();
+    assert_eq!(states.len(), STATES.len(), "no state twice");
+    assert_eq!(states.len(), WEATHERS.len() * HOURS.len(), "{states:?}");
+    assert!(states.iter().all(|(h, w)| *h < HOURS.len() && *w < WEATHERS.len()));
+}
+
+/// With the gestures on nobody keeps a Morrowind idle; off they are given one and none is made; on again they are made.
+#[test]
+fn the_gestures_switch_turns_them_off_and_on() {
+    let Some(mut street) = street_with_fire() else { return };
+    let _ = street.watch(WATCH_S);
     let idles = street.idles(false);
     assert!(idles.iter().all(|v| v.to_bits() == NO_IDLE.to_bits()), "gestures on: none of Morrowind's idles ({idles:?})");
     street.press("gestures");
@@ -135,8 +181,12 @@ fn every_state_of_the_street_shows_its_gestures() {
     assert!(idles.iter().any(|v| (2.0..=9.0).contains(v)), "gestures off: Morrowind's idles ({idles:?})");
     street.press("gestures");
     assert!(!street.watch(WATCH_S).is_empty(), "gestures on again");
+}
 
-    // The free camera flies to any corner of the street: the six stay awake (BG-250).
+/// The free camera flies to any corner of the street: the six stay awake (BG-250).
+#[test]
+fn the_six_stay_awake_with_the_camera_in_any_corner_of_the_street() {
+    let Some(mut street) = street() else { return };
     for at in [DVec3::new(-15.0, 3.0, -15.0), DVec3::new(15.0, 3.0, 15.0), DVec3::new(0.0, 20.0, 25.0)] {
         let world = street.app.world_mut();
         let anchors: Vec<Entity> = world.query_filtered::<Entity, With<StreamingAnchor>>().iter(world).collect();
@@ -152,9 +202,8 @@ fn every_state_of_the_street_shows_its_gestures() {
 #[test]
 fn rain_falls_in_no_other_level() {
     let raster = || {
-        let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else { return None };
-        let (_, db) = content(&install);
-        mw_environment_bevy::weather::WeatherSetup::build(&db, DVec3::ZERO, 36.0, None, 7).raster()
+        let game = mw_testkit::game()?;
+        mw_environment_bevy::weather::WeatherSetup::build(&game.db, DVec3::ZERO, 36.0, None, 7).raster()
     };
     let Some(raster) = raster() else {
         eprintln!("no Morrowind install detected; skipping");

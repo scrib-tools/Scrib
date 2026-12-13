@@ -316,12 +316,7 @@ fn the_door_graph_shares_the_walkers_pathgrids() {
 #[allow(clippy::cast_precision_loss)]
 fn real_install_door_approaches_and_seyda_neen_route() {
     use sf_nav::RouteRules;
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let Some(content) = mw_testkit::vanilla() else { return };
     let db = &content.db;
     let links = mw_doors_bevy::WorldLinks::build(db).links;
 
@@ -383,12 +378,7 @@ fn real_install_send_to_routes_a_balmora_npc_through_a_balmora_door() {
     use sf_nav::TraverseTimes;
     use tes3::esp::Npc;
     const TAVERN: &str = "Balmora, Eight Plates";
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let Some(content) = mw_testkit::vanilla() else { return };
     let db = &content.db;
     let links = mw_doors_bevy::WorldLinks::build(db).links;
     let grids = Arc::new(PathGrids::build(db));
@@ -480,12 +470,7 @@ fn real_install_a_balmora_npc_gets_its_work_window_at_eight_and_on_seed() {
     use tes3::esp::{AiPackage, Npc};
     const TAVERN: &str = "Balmora, Eight Plates";
     const KEY: ActorKey = ActorKey(0xB41);
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let Some(content) = mw_testkit::vanilla() else { return };
     let db = &content.db;
     let links = mw_doors_bevy::WorldLinks::build(db).links;
     let grids = Arc::new(PathGrids::build(db));
@@ -555,12 +540,7 @@ fn real_install_a_balmora_npc_gets_its_work_window_at_eight_and_on_seed() {
 /// the set, a plain one (unlocked, untrapped, unscripted) is not. Skips without an install.
 #[test]
 fn real_install_balmora_and_seyda_neen_swing_doors_npcs_refuse() {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, Vfs::builder()).unwrap().vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).unwrap();
+    let Some(content) = mw_testkit::vanilla() else { return };
     let db = &content.db;
     let start = std::time::Instant::now();
     let refused = refused_swing_doors(db);

@@ -30,12 +30,8 @@ static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_
 const TABLE: [(&str, &str); 6] = [("cup", "cup"), ("bottle", "bottle"), ("book", "book"), ("hammer", "hammer"), ("bucket", "bucket"), ("broom", "broom")];
 /// The real install's records (skip without one).
 fn real_db() -> Option<RecordDb> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return None;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
-    Some(mw_records::load(&vfs, &install.game_files()).unwrap().db)
+    // A private load over the shared files: the tests register kinds and apply files on it.
+    mw_testkit::fresh_records()
 }
 
 fn level() -> sf_level::Level {
@@ -155,12 +151,8 @@ fn the_grip_lab_npc_reaches_the_bucket_and_the_player() {
 #[test]
 fn the_grip_lab_furniture_stands_on_the_floor() {
     let level = level();
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        eprintln!("no Morrowind install detected; skipping");
-        return;
-    };
-    let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).expect("the install mounts").vfs;
-    let content = mw_records::load(&vfs, &install.game_files()).expect("the records load");
+    let Some(content) = mw_testkit::vanilla() else { return };
+    let vfs = &content.vfs;
     for (p, def) in crate::level::actors::resolve_placed(&level, &content.db).iter().zip(&level.placed) {
         let Some(name @ ("chair" | "stool")) = def.name.as_deref() else { continue };
         let model = mw_nif::load(&vfs.read(p.model.as_ref().expect("a mesh")).expect("reads")).expect("parses");
