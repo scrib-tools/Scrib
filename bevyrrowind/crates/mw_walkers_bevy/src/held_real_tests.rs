@@ -34,22 +34,11 @@ use crate::walkers::test_harness::spawn_wanderer;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));
 /// The stock third-person skeleton the humanoid graph is baked on.
-pub(crate) const SKELETON: &str = "meshes/base_anim.nif";
+pub(crate) const SKELETON: &str = mw_testkit::HUMANOID_SKELETON;
 
 /// The last bake's humanoid graph on the stock skeleton, with every clip (`None`: no install or no bake).
 pub(crate) fn baked_humanoid() -> Option<Arc<AnimAsset>> {
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        println!("SKIPPED: no Morrowind install detected");
-        return None;
-    };
-    let store = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok());
-    let Some(manifest) = store.as_ref().and_then(|s| s.load_manifest(&mw_bake::profile_name(&install)).ok()) else {
-        println!("SKIPPED: no bake for this install (run `bevyrrowind bake`)");
-        return None;
-    };
-    let library = mw_bake::anim::AnimLibrary::new(store.expect("opened"), manifest);
-    let a = library.load(SKELETON, mw_graphs::Template::Humanoid.path()).expect("the humanoid graph is baked");
-    Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
+    mw_testkit::last_humanoid()
 }
 
 /// The game's held-prop schedule over `ws` with the base mod's object uses.
@@ -313,46 +302,7 @@ pub(crate) fn current_humanoid() -> Option<Arc<AnimAsset>> {
 
 /// [`current_humanoid`] on another skeleton: one of `HUMANOID_SETS`, or a biped creature's model.
 pub(crate) fn current_body(skeleton: &str) -> Option<Arc<AnimAsset>> {
-    use mw_bake::anim::{ActorAnimSet, ActorSets, AnimLibrary, bake_animation};
-    use mw_bake::sources::AnimSources;
-    use mw_graphs::{HUMANOID_SETS, Template};
-    let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
-        println!("SKIPPED: no Morrowind install detected");
-        return None;
-    };
-    let Some(store) = mw_bake::default_cache_root().and_then(|root| sf_bake::Store::open(root).ok()) else {
-        println!("SKIPPED: no bake store (mw_bake::default_cache_root)");
-        return None;
-    };
-    let sources = Arc::new(AnimSources::local());
-    // No library folder (a worktree without its `animation packs`; point `BEVYRROWIND_ANIM_SOURCES` at one): the use
-    // clips would bake as missing and every use run untimed, so skip rather than prove nothing.
-    if !sources.dir.is_dir() {
-        println!("SKIPPED: no animation library at {} (set {})", sources.dir.display(), mw_bake::sources::LIBRARY_ENV);
-        return None;
-    }
-    let vfs = Arc::new(mw_vfs::mount_install(&install, sf_vfs::Vfs::builder().mount(mw_graphs::builtin_source())).ok()?.vfs);
-    let files = match HUMANOID_SETS.iter().find(|s| s.skeleton == skeleton) {
-        Some(set) => set.animations.iter().map(|f| (*f).to_owned()).collect(),
-        None => mw_graphs::creature_animations(skeleton.trim_start_matches("meshes/"), true, |p| sf_vfs::VfsPath::new(p).is_ok_and(|p| vfs.contains(&p))).1,
-    };
-    let mut sets = ActorSets::default();
-    let s = ActorAnimSet {
-        skeleton: skeleton.to_owned(),
-        files,
-        humanoid: true,
-        graphs: std::collections::BTreeSet::from([Template::Humanoid.path().to_owned()]),
-        actors: 1,
-        ..ActorAnimSet::default()
-    };
-    sets.sets.insert(s.skeleton.clone(), s);
-    let memo = std::env::temp_dir().join("scrib-held-real-filehash.memo");
-    let inputs = Arc::new(mw_bake::VfsInputs::new(vfs, &install, memo).with_anim_sources(sources.clone()));
-    let mut baker = sf_bake::Baker::new(store.clone(), inputs);
-    let report = bake_animation(&mut baker, &sets, &sources);
-    assert!(report.failures.is_empty(), "{:?}", report.failures);
-    let a = AnimLibrary::new(store, baker.manifest()).load(skeleton, Template::Humanoid.path()).expect("the humanoid graph is baked");
-    Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
+    mw_testkit::body(skeleton)
 }
 
 /// The clip library the real-install tests bake from loads whenever `BEVYRROWIND_ANIM_SOURCES` names it (always runs,

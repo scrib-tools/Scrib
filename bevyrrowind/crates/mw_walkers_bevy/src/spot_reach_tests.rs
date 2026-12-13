@@ -70,9 +70,7 @@ fn a_walk_that_cannot_arrive_fails_at_once() {
 
 /// The baked navmesh of real Balmora, `tiles` tiles round `at`. `None` without an install or a bake.
 fn balmora(at: Vec3, tiles: i32) -> Option<RecastBackend> {
-    let (install, _) = mw_install::MorrowindInstall::detect(None).ok()?;
-    let store = sf_bake::Store::open(mw_bake::default_cache_root()?).ok()?;
-    let manifest = store.load_manifest(&mw_bake::profile_name(&install)).ok()?;
+    let mw_testkit::Baked { store, manifest } = mw_testkit::bake()?;
     let mut nav = RecastBackend::new(RecastConfig::new(mw_bake::nav::classes())).expect("a navmesh");
     let size = mw_bake::nav::classes()[0].tile_size();
     #[allow(clippy::cast_possible_truncation, reason = "tile numbers")]

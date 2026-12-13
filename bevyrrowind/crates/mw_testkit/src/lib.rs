@@ -7,9 +7,11 @@
 //! Not shared: an `App` and its `World`, streaming results, spawned NPCs. [`RecordDb`] is not `Clone`, so a test that
 //! patches the records takes a private load with [`fresh_records`]; one that patches the bake's inputs keeps its own bake.
 
-use std::sync::{Arc, LazyLock};
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use mw_install::MorrowindInstall;
+use sf_anim_bevy::AnimAsset;
 use sf_bake::{Manifest, Store};
 use sf_records::RecordDb;
 use sf_vfs::Vfs;
@@ -93,4 +95,72 @@ pub fn game() -> Option<&'static Vanilla> {
 pub fn fresh_records() -> Option<RecordDb> {
     let v = vanilla()?;
     Some(mw_records::load(&v.vfs, &install()?.game_files()).expect("the records load").db)
+}
+
+/// The stock third-person skeleton the humanoid graph is baked on.
+pub const HUMANOID_SKELETON: &str = "meshes/base_anim.nif";
+
+static LAST_HUMANOID: LazyLock<Option<Arc<AnimAsset>>> = LazyLock::new(|| {
+    let baked = bake()?;
+    let library = mw_bake::anim::AnimLibrary::new(baked.store.clone(), baked.manifest.clone());
+    let a = library.load(HUMANOID_SKELETON, mw_graphs::Template::Humanoid.path()).expect("the humanoid graph is baked");
+    Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
+});
+
+/// The last bake's humanoid graph on the stock skeleton with every clip (`None`, printed: no install or no bake).
+pub fn last_humanoid() -> Option<Arc<AnimAsset>> {
+    bake()?;
+    LAST_HUMANOID.clone()
+}
+
+type BodySlot = Arc<OnceLock<Option<Arc<AnimAsset>>>>;
+static BODIES: LazyLock<Mutex<BTreeMap<String, BodySlot>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+/// This build's humanoid graph on `skeleton` (one of `HUMANOID_SETS`, or a biped creature's model) with every clip, baked
+/// warm (`mw_bake::anim::bake_animation`) into the shared bake store once per test process: products are content-addressed,
+/// so only what this build changed cooks, and no profile manifest is saved. `None` (printed) without an install, the bake
+/// store or the clip library.
+pub fn body(skeleton: &str) -> Option<Arc<AnimAsset>> {
+    let slot = BODIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(skeleton.to_owned()).or_default().clone();
+    slot.get_or_init(|| bake_body(skeleton)).clone()
+}
+
+fn bake_body(skeleton: &str) -> Option<Arc<AnimAsset>> {
+    use mw_bake::anim::{ActorAnimSet, ActorSets, AnimLibrary, bake_animation};
+    use mw_bake::sources::AnimSources;
+    use mw_graphs::{HUMANOID_SETS, Template};
+    let install = install()?;
+    let Some(store) = mw_bake::default_cache_root().and_then(|root| Store::open(root).ok()) else {
+        println!("SKIPPED: no bake store (mw_bake::default_cache_root)");
+        return None;
+    };
+    let sources = Arc::new(AnimSources::local());
+    // No library folder (a worktree without its `animation packs`; point `BEVYRROWIND_ANIM_SOURCES` at one): the use
+    // clips would bake as missing and every use run untimed, so skip rather than prove nothing.
+    if !sources.dir.is_dir() {
+        println!("SKIPPED: no animation library at {} (set {})", sources.dir.display(), mw_bake::sources::LIBRARY_ENV);
+        return None;
+    }
+    let vfs = with_graphs()?.vfs.clone();
+    let files = match HUMANOID_SETS.iter().find(|s| s.skeleton == skeleton) {
+        Some(set) => set.animations.iter().map(|f| (*f).to_owned()).collect(),
+        None => mw_graphs::creature_animations(skeleton.trim_start_matches("meshes/"), true, |p| sf_vfs::VfsPath::new(p).is_ok_and(|p| vfs.contains(&p))).1,
+    };
+    let mut sets = ActorSets::default();
+    let s = ActorAnimSet {
+        skeleton: skeleton.to_owned(),
+        files,
+        humanoid: true,
+        graphs: std::collections::BTreeSet::from([Template::Humanoid.path().to_owned()]),
+        actors: 1,
+        ..ActorAnimSet::default()
+    };
+    sets.sets.insert(s.skeleton.clone(), s);
+    let memo = std::env::temp_dir().join("scrib-held-real-filehash.memo");
+    let inputs = Arc::new(mw_bake::VfsInputs::new(vfs, install, memo).with_anim_sources(sources.clone()));
+    let mut baker = sf_bake::Baker::new(store.clone(), inputs);
+    let report = bake_animation(&mut baker, &sets, &sources);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let a = AnimLibrary::new(store, baker.manifest()).load(skeleton, Template::Humanoid.path()).expect("the humanoid graph is baked");
+    Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset")))
 }
