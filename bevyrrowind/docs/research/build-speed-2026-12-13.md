@@ -105,15 +105,10 @@ Bevy-free cores, the `mw_bake` reader/writer split, then thin-edge cuts. Splitti
 the 8 s gate for core crates (simulated depth 6-8): the spec proposes separate gates for plugin and core crates
 once its first phase is measured.
 
-### 3. Dev Drive and Defender (owner, ~1 hour)
+### 3. Dev Drive and Defender: skipped (owner 2026-12-13)
 
-`build-perf.md` "Machine setup" already recommends both; neither is done (C: and D: are NTFS, 2026-12-13;
-Defender exclusions unread, need admin). The build folder is `C:\cargo-target\scrib` (junctions from the repo),
-so the Dev Drive must hold that folder and the cargo/rustup homes, not only the repos. Performance mode needs
-real-time protection on and a trusted Dev Drive; Microsoft says it protects better than folder exclusions
-(learn.microsoft.com, Dev Drive and performance mode pages). Gain: a search excerpt of Microsoft's 2023 blog gives 14 % (28 % with
-copy-on-write) on a C# repo (the post itself was not read); the "up to 30 %" figure was not found on the pages read, and no independent Rust
-benchmark was found. Measure it with the gates.
+The owner does not want a drive made for build speed, nor a Defender exclusion test. Gain was unmeasured for Rust
+(Microsoft: 14-28 % on a C# repo). `build-perf.md` "Machine setup" still describes both for other machines.
 
 ### 4. Embedded shaders hot reload
 
