@@ -444,7 +444,9 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
   (cloudscape's demo opens at 07:16, now the lab's start); slider panel (right) = cloudscape's cloud controls, same
   labels, ranges and defaults, Wind included (25x its number, as the demo); H hides it, 0 resets.
 - Verdicts: 2026-11-29 run 1: "a bit better but not there yet" (blobs, cotton balls, super vertical,
-  artificial): coverage field, sun:ambient, light LOD and step rule fixed (clouds.md "Owner check 1"); run 2 awaiting. If clouds read too big for Morrowind: `set
+  artificial): coverage field, sun:ambient, light LOD and step rule fixed (clouds.md "Owner check 1"). 2026-12-14 (owner, from the real game): "the clouds were alright, but just not
+  perfectly tuned": v2 stays on in the game. Same day in the lab: "the new clouds look really good"; next = per-weather
+  cloud shapes and weathers like RDR2 (tuning, CL-7 genus presets). No light shafts between the clouds (cloud-shafts session). If clouds read too big for Morrowind: `set
   sky.clouds.noise.shape_tile_m 1024`.
 - In context later (not this check): `view "Balmora"`, then tower heights after CL-7. Status: awaiting owner.
 
