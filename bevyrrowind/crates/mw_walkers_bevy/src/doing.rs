@@ -53,8 +53,7 @@ use tes3::esp::Npc;
 use crate::activity::{ActivityInPlace, ActivityOver, Filled, LifeProps, Loose, Outcome, WalkerActivity, loose_props, same_choice};
 use crate::errand::{ErrandWorld, WalkerErrand};
 use crate::held_host::use_clip;
-use crate::slot_use::{BodySeats, SeatLists, Shell};
-use crate::tags::{npc_tags, priority_of};
+use crate::slot_use::{BodySeats, SeatLists, Shell, npc_tags, priority_of};
 use crate::stand_in::StandInSettings;
 use crate::walkers::{ActorSpace, WalkerContent};
 
@@ -138,7 +137,7 @@ fn has_clip(uses: &ObjectUseTable, animator: &Animator, ask: ClipAsk<'_>) -> boo
             animator.asset.graph.slot_clips.iter().any(|(name, _)| of(name.as_str()))
         }
         // Standing at a spot: the base's loop, or a clip played over it.
-        (None, Some(base)) if base.at == BaseAt::Spot => crate::full_body::has(animator, ask.clip),
+        (None, Some(base)) if base.at == BaseAt::Spot => crate::standing::has(animator, ask.clip),
         _ => false,
     }
 }

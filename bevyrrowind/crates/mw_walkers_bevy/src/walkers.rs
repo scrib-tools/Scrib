@@ -68,7 +68,7 @@ use sf_controller_bevy::{
 };
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::ActorKey;
-use sf_interaction_bevy::sf_interaction::performer::{Channel, Channels};
+use sf_interaction_bevy::sf_interaction::performer::Channel;
 use sf_nav::{DEFAULT_EXTENT, QueryFilter};
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries, NavSystems};
 use sf_records::{RecordDb, RecordId};
@@ -402,7 +402,7 @@ pub struct WanderVocab(pub Arc<WanderVocabulary>);
 /// A wandering character's HTN wander driver (`mw_ai`, `MA3`), a routine: the perception-reaction
 /// layer ([`crate::reaction::Reaction`], `AI8i`: the search, `AI8f2`) pauses it while it owns the actor.
 #[derive(Component)]
-#[require(Reaction, OwnedIntent)]
+#[require(Reaction)]
 pub struct Walker {
     pub driver: WanderDriver,
     variant: Option<u8>,
@@ -422,22 +422,6 @@ impl Walker {
         self.held_intent = None;
     }
 }
-
-/// Whether a walker's everyday gestures stand in for Morrowind's Idle2-9 while its hands are free (the gestures' host keeps it
-/// up to date with their habits; without it the idles play): [`drive`] reads it.
-#[derive(Component, Clone, Copy, Debug, Default)]
-pub struct IdlesReplaced(pub bool);
-
-/// The move intent a host of this walker owns while it walks or turns with no corridor goal (a slot use round its furniture,
-/// an activity's turn before a use): written by that host after [`NavSystems::Corridor`], restored over the corridor's
-/// idle reset by [`apply_held_intent`] unless a reaction aborts.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub struct OwnedIntent(pub Option<LocomotionIntent>);
-
-/// Where a posed body stands beside the slot it is in (where it got in from, or gets out to), kept by the slot use while
-/// it poses: a fight that takes the body starts it there.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub struct BesideSlot(pub Option<WorldPos>);
 
 /// The worldspace a mover lives in (NPCs never change worldspace in M3).
 #[derive(Component, Clone, Debug)]
@@ -521,18 +505,11 @@ pub fn add_slot_uses(app: &mut App) {
     app.add_message::<crate::activity::ActivityOver>()
         .add_message::<crate::activity::ActivityInPlace>()
         .add_observer(crate::slot_use::release_on_remove)
-        .add_observer(crate::body_lost::on_body_lost)
-        // The intent a slot use or an activity owns, for `apply_held_intent` (crate-splits S3a: `OwnedIntent`).
+        .add_observer(crate::body_lost::on_mover_gone)
+        .add_observer(crate::body_lost::on_held)
         .add_systems(
             FixedUpdate,
-            crate::activity::own_intents.in_set(ControllerSystems::Drive).after(NavSystems::Corridor).before(apply_held_intent),
-        )
-        // The hands' asks (`HandsAsk`): on the tick and on the frame.
-        .add_systems(FixedUpdate, crate::npc_hold::ask_hands.in_set(crate::performer::HandsAsk))
-        .add_systems(PostUpdate, crate::npc_hold::ask_hands.in_set(crate::performer::HandsAsk))
-        .add_systems(
-            FixedUpdate,
-            (crate::slot_use::drive_slot_uses, crate::slot_use::ask_slots)
+            (crate::slot_use::drive_slot_uses, crate::performer::ask_slots)
                 .chain()
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
@@ -982,7 +959,7 @@ fn drive(
             Option<&mut NavCorridor>,
             &WalkerBody,
             Option<&crate::directive_drive::DirectiveDrive>,
-            (Option<&AiTier>, Has<AiLogicalBody>, Option<&IdlesReplaced>),
+            (Option<&AiTier>, Has<AiLogicalBody>, Option<&crate::mannerism::Mannerisms>),
         ),
         Without<Dormant>,
     >,
@@ -1008,7 +985,7 @@ fn drive(
         mut corridor,
         body,
         directive,
-        (tier, logical, idles),
+        (tier, logical, mannerisms),
     ) in &mut walkers
     {
         let walker = &mut *walker;
@@ -1166,7 +1143,7 @@ fn drive(
         // AI_W idles: a new IdleN (2..=9) plays once as a fidget. Under the Modern rules the roll only says how long the
         // actor stands; what it does meanwhile is `crate::mannerism`. Once the gestures no longer stand in for it (a torch
         // drawn while it stands), the roll under way plays.
-        let replaced = idles.is_some_and(|i| i.0) && body.lends(Channels::HANDS);
+        let replaced = mannerisms.is_some_and(|m| m.replace_idles(body));
         let variant = (!walking).then_some(idle_variant.filter(|_| !replaced).unwrap_or(0));
         if variant != walker.variant {
             walker.variant = variant;
@@ -1182,11 +1159,17 @@ fn drive(
 /// [`NavCorridor`] had no active goal: pathgrid fallback walks, and navmesh stands holding the
 /// executor's facing.
 #[allow(clippy::type_complexity)]
-pub fn apply_held_intent(mut walkers: Query<(&Walker, &mut MoveIntent, &OwnedIntent, &WalkerBody), (Without<Dormant>, Without<Held>)>) {
-    for (walker, mut intent, own, body) in &mut walkers {
-        // What a host owns ([`OwnedIntent`]: a slot use round its furniture, an activity's turn before a use) has no
-        // corridor goal either; a reaction that owns the body wins over it.
-        let own = own.0.filter(|_| !body.aborted());
+fn apply_held_intent(
+    mut walkers: Query<
+        (&Walker, &mut MoveIntent, Option<&crate::slot_use::WalkerSlotUse>, Option<&crate::activity::WalkerActivity>, &WalkerBody),
+        (Without<Dormant>, Without<Held>),
+    >,
+) {
+    for (walker, mut intent, slot, activity, body) in &mut walkers {
+        // A slot use walking round its furniture ([`crate::slot_use`]) and an activity's turn before a use
+        // ([`crate::activity`]) have no corridor goal either; a reaction that owns the body wins over both.
+        let own = slot.and_then(crate::slot_use::WalkerSlotUse::round_intent).or_else(|| activity.and_then(crate::activity::WalkerActivity::intent));
+        let own = own.filter(|_| !body.aborted());
         if let Some(fb) = own.or(walker.held_intent) {
             intent.0 = fb;
         }
@@ -2316,6 +2299,3 @@ mod lamp_round_tests;
 #[cfg(test)]
 #[path = "performer_tests.rs"]
 mod performer_tests;
-#[cfg(test)]
-#[path = "schedule_order_tests.rs"]
-mod schedule_order_tests;

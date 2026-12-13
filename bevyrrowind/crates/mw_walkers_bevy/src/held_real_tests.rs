@@ -449,7 +449,7 @@ fn reach_and_place(asset: &Arc<AnimAsset>, top: f32, scale: f32, from: Vec3, set
         }
         drawn_before = drawn;
         if let (Some(space), Some((target, _))) =
-            (w.get::<crate::use_space::UseSpace>(walker), w.get::<UseHands>(walker).and_then(|h| h.ik[sf_interaction_bevy::object_use::RIGHT]))
+            (w.get::<crate::held_host::UseSpace>(walker), w.get::<UseHands>(walker).and_then(|h| h.ik[sf_interaction_bevy::object_use::RIGHT]))
         {
             grip = Some(space.to_world(&target));
         }
@@ -787,7 +787,7 @@ fn a_put_down_keeps_the_cup_in_the_hand_while_the_walker_aligns() {
 /// the shelf's edge, so the shoulder's side shows) with the uses patched by `patches`: the feet when the cup attached, the
 /// hand that took it (the runtime's carrying side) and that hand joint's distance from its grip target then, m.
 fn pick_up_with(asset: &Arc<AnimAsset>, patches: &str) -> (Vec3, usize, f32) {
-    use crate::use_space::UseSpace;
+    use crate::held_host::UseSpace;
     use crate::npc_hold::UseHeld;
     use sf_interaction_bevy::UseHands;
     let (mut app, _, walker, animator, cup) = table_cup(asset, patches, AnimTier::A0, (-0.18, 1.2));

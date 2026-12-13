@@ -61,8 +61,7 @@ use sf_physics_bevy::{HeldAttach, Physics, PhysicsStreaming};
 use sf_records::RecordId;
 use sf_world::{PlacementId, WorldspaceId};
 
-use crate::held_host::{HUMANOID_FAMILY, HeldHost, use_clip};
-use crate::use_space::UseSpace;
+use crate::held_host::{HUMANOID_FAMILY, HeldHost, UseSpace, use_clip};
 
 /// A lead-in (or its undo) under way on a walker's slot use.
 #[derive(Clone, Debug)]

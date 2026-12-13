@@ -87,7 +87,7 @@ use sf_world_bevy::ActiveWorldspace;
 use crate::directive_drive::DirectiveDrive;
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::door_openers::{DoorOpeners, Opener};
-use crate::sight::PARALYZE;
+use crate::greeting::PARALYZE;
 use crate::in_view::{AiViewer, InViewSettings, View, ViewRules, actor_sphere, sees};
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, Served, record_runs};

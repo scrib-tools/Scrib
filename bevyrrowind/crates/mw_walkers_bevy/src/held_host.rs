@@ -81,9 +81,7 @@ use sf_physics_bevy::sf_physics::{BodyId, PhysicsWorld};
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, PhysicsSystems};
 use sf_records::RecordId;
 use sf_controller::CharacterFrame;
-use sf_coords::WorldTransform;
-
-use crate::use_space::UseSpace;
+use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::object_use::{LEFT, RIGHT};
 use sf_interaction_bevy::sf_interaction::Frame;
 use sf_anim::{SocketTrack, sample_socket_track};
@@ -92,30 +90,53 @@ use sf_interaction_bevy::sf_interaction::object_use::{GripHand, HandFrame, Hands
 use sf_interaction_bevy::sf_interaction::use_run::{MARK_ATTACH, MARK_RELEASE, ReachBody, UseTimeline, contact_mark};
 use sf_interaction_bevy::{HandPoseMiss, HolderBones, PropPlacement, UseHands, UseProp, hand_pose_rotations, use_timeline};
 
+use crate::stand_in::StandIn;
 
 /// The skeleton family of the pack's humanoid bodies (`sf.anim.hand_frame` record id in the base mod's
-/// `object_use.ron`): a data name, as [`crate::tags::NPC_USER_TAG`].
+/// `object_use.ron`): a data name, as [`crate::slot_use::NPC_USER_TAG`].
 pub const HUMANOID_FAMILY: &str = "humanoid";
 
-/// A held use run by a stand-in on this body (`stand_in`'s module docs); the activity host inserts it before it asks for the use and
-/// removes it when the job ends.
-#[derive(Component, Clone, Debug, PartialEq)]
-pub struct StandIn {
-    /// The held use it stands in for.
-    pub use_id: RecordId,
-    /// The move, in the activity's words (the dev label).
-    pub label: String,
-    pub timeline: Arc<UseTimeline>,
+/// Where a holder's use frames are anchored and the frame its bones were last sampled in (module docs).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct UseSpace {
+    pub origin: WorldPos,
+    /// The body's drawn frame and scale at the last [`sample_bones`].
+    pub sampled: Option<(CharacterFrame, Vec3)>,
 }
 
-/// A let-go with the body's destination pose (exact, at rest), waiting for the release (the carrier lets go in
-/// `PhysicsSystems::Carry`).
-#[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct PendingPlace {
-    pub(crate) body: BodyId,
-    pub(crate) at: WorldTransform,
-}
+impl UseSpace {
+    #[must_use]
+    pub fn new(origin: WorldPos) -> Self {
+        Self { origin, sampled: None }
+    }
 
+    /// A use-space frame in the world.
+    #[must_use]
+    pub fn to_world(&self, f: &Frame) -> WorldTransform {
+        WorldTransform { pos: self.origin.offset(f.translation), rotation: f.rotation, scale: Vec3::ONE }
+    }
+
+    /// A world pose in use space.
+    #[must_use]
+    pub fn from_world(&self, w: &WorldTransform) -> Frame {
+        Frame { translation: self.origin.delta(w.pos).as_vec3(), rotation: w.rotation }
+    }
+
+    /// A use-space IK target in the character space it was sampled in (metres, before the feed divides by the
+    /// body's scale as for its other targets; rotation in model space).
+    #[must_use]
+    pub fn to_character(&self, f: &Frame) -> Option<(Vec3, Quat)> {
+        let (frame, _) = self.sampled?;
+        Some(self.to_character_at(&frame, f))
+    }
+
+    /// A use-space target in the character space of `frame` (a target fixed in the world: the frame drawn now).
+    #[must_use]
+    pub fn to_character_at(&self, frame: &CharacterFrame, f: &Frame) -> (Vec3, Quat) {
+        let local = frame.to_local(self.origin.offset(f.translation));
+        (local, (frame.rotation().inverse() * f.rotation).normalize())
+    }
+}
 
 /// A joint of the animator's model pose drawn at `frame` (`scale`: the body's), in world.
 #[must_use]
@@ -974,7 +995,7 @@ pub fn ends(
             // Set exactly on the destination once let go (`npc_hold::place_released`).
             UseOutcome::Placed => {
                 if let (Some(body), Some(space)) = (holder.carrier.held(), space) {
-                    commands.entity(end.holder).insert(PendingPlace { body, at: space.to_world(&end.prop_world) });
+                    commands.entity(end.holder).insert(crate::npc_hold::PendingPlace { body, at: space.to_world(&end.prop_world) });
                 }
                 Vec3::ZERO
             }

@@ -52,7 +52,7 @@ use crate::held_host::{RestArms, held_prop};
 use crate::npc_hold::{GiveProp, HoldProp, HoldRefused, LetGo, can_carry, destination, playable, walk_stand, walker_limits};
 use crate::performer::{Part, WalkerBody, displace};
 use crate::reaction::{Phase, Reaction};
-use crate::tags::npc_tags;
+use crate::slot_use::npc_tags;
 use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
 
 /// Where an errand takes its prop.

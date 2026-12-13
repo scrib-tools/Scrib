@@ -46,10 +46,10 @@ use sf_world_bevy::coords::WorldPosOf;
 use crate::ambient::{AmbientShelters, roof_query};
 use crate::head_track::{HeadCandidate, HeadTrackSettings, engaged_with_player, host_hidden_magnitudes, notices, seen_player, sight_window};
 use crate::in_view::AiViewer;
-use crate::performer::{BodyLost, HostSystems, Part, WalkerBody};
+use crate::performer::{HostSystems, Part, WalkerBody};
 use crate::physics::Dead;
-use crate::full_body::{self, How, OwnPace};
-use crate::walkers::{ActorSpace, Ground, IdlesReplaced, Walker};
+use crate::standing::{self, How};
+use crate::walkers::{ActorSpace, Ground, Walker};
 
 pub const MANNERISMS: Def<bool> = def!(bool "mw.rules.ai.mannerisms" = true)
     .help("NPCs that stand about make everyday gestures that fit the moment (shiver in the rain, yawn late, warm their hands at a fire); off = vanilla, the random idles of their AI package")
@@ -77,7 +77,7 @@ pub struct Falling(pub Vec<(RecordId, f32)>);
 
 /// An NPC's habits and what it has noticed (module docs).
 #[derive(Component, Clone, Debug)]
-#[require(WalkerBody, IdlesReplaced(true))]
+#[require(WalkerBody)]
 pub struct Mannerisms {
     person: Person,
     /// The next look at it.
@@ -94,6 +94,11 @@ pub struct Mannerisms {
 impl Mannerisms {
     fn new(key: u128, at: u64) -> Self {
         Self { person: Person::new(key, at), check_s: 0.0, able: None, busy_since_s: None, worked_s: None, glance_after_s: 0.0 }
+    }
+
+    /// How fast this person plays a clip, 1 = as recorded.
+    pub(crate) fn pace(&self, set: &MannerismSettings) -> f32 {
+        self.person.pace(&set.habits)
     }
 
     /// Whether its gestures stand in for Morrowind's Idle2-9 (module docs), on its `body` as it is now.
@@ -253,7 +258,7 @@ impl About<'_, '_> {
 type Body = (
     (Entity, &'static AiActor, &'static ActorSpace, &'static Mover, &'static Walker),
     (&'static mut WalkerBody, &'static mut Mannerisms, Option<&'static mut MannerismRun>, Option<&'static AiAwareness>),
-    (Has<AiLogicalBody>, Has<Dormant>, Has<Held>, Has<AiPin>, &'static mut IdlesReplaced),
+    (Has<AiLogicalBody>, Has<Dormant>, Has<Held>, Has<AiPin>),
 );
 
 /// Every AI actor with a walker has its habits.
@@ -261,7 +266,7 @@ type Body = (
 fn attach(mut commands: Commands, clock: Option<Res<GameClock>>, fresh: Query<(Entity, &AiActor), (With<Mover>, With<Walker>, Without<Mannerisms>)>) {
     let at = clock.map_or(0, |c| c.now.0);
     for (e, actor) in &fresh {
-        commands.entity(e).try_insert((Mannerisms::new(actor.0.0, at), OwnPace(Person::new(actor.0.0, at))));
+        commands.entity(e).try_insert(Mannerisms::new(actor.0.0, at));
     }
 }
 
@@ -286,7 +291,7 @@ pub(crate) fn drive_mannerisms(
     let window = sight_window(about.percept.as_deref(), about.perception.as_deref());
     let stands_mps = about.controller.as_ref().map_or_else(|| ControllerSettings::default().idle_speed, |c| c.idle_speed);
     let (eyes, reach, asks_roof) = (about.eyes(), table.glance_reach_m(), table.asks_roof());
-    for ((entity, actor, space, mover, walker), (mut body, mut habits, run, awareness), (logical, dormant, held, pinned, mut idles)) in &mut bodies {
+    for ((entity, actor, space, mover, walker), (mut body, mut habits, run, awareness), (logical, dormant, held, pinned)) in &mut bodies {
         let feet = mover.loco.position;
         let away = logical || dormant || held || pinned || !matches!(mover.loco.mode, MoverMode::Ground);
         let mut animator = mover.animator.and_then(|a| animators.get_mut(a).ok());
@@ -306,9 +311,7 @@ pub(crate) fn drive_mannerisms(
         let stagger = if habits.able.is_none() { (actor.0.0 & 0xff) as f64 / 256.0 } else { 1.0 };
         habits.check_s = now + f64::from(set.check_s) * stagger;
         let Some(animator) = animator.as_deref_mut() else { continue };
-        habits.able = Some(rule.0 && table.rows().iter().any(|m| full_body::has(animator, &m.clip)));
-        // The wander's idles read it (`walkers::IdlesReplaced`): kept as `able` is.
-        idles.0 = habits.able != Some(false);
+        habits.able = Some(rule.0 && table.rows().iter().any(|m| standing::has(animator, &m.clip)));
         if habits.able != Some(true) || away {
             continue;
         }
@@ -356,8 +359,8 @@ pub(crate) fn drive_mannerisms(
             ..about.facts(&set, asks_roof, space, mover)
         };
         let copies = |m: &Mannerism| begun.iter().any(|(_, at, clip)| *clip == m.clip && at.delta_f32(feet).length() <= set.apart_m);
-        let free = full_body::free(animator);
-        let can = |m: &Mannerism| free && lent(&body, channels_of(m)) && full_body::has(animator, &m.clip) && !copies(m);
+        let free = standing::free(animator);
+        let can = |m: &Mannerism| free && lent(&body, channels_of(m)) && standing::has(animator, &m.clip) && !copies(m);
         let Some(m) = habits.person.choose(table, &facts, can, &set.habits) else {
             habits.person.rest(now, &set.habits);
             continue;
@@ -387,7 +390,7 @@ pub(crate) fn drive_mannerisms(
 fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, person: &Person, set: &MannerismSettings, now: f64) -> bool {
     let Some(animator) = animator else { return false };
     let until = match run.montage {
-        Ok(id) => return full_body::plays(animator, id),
+        Ok(id) => return standing::plays(animator, id),
         Err(until) => until,
     };
     if off_by(mover.loco.motion.yaw, run.yaw) > set.turn_deg.to_radians() {
@@ -398,7 +401,7 @@ fn step(run: &mut MannerismRun, mover: &Mover, animator: Option<&mut Animator>, 
         return true;
     }
     let how = How { rate: person.pace(&set.habits), blend_s: set.blend_s, settle: run.settle, loops: false };
-    match full_body::play(animator, &run.clip, how) {
+    match standing::play(animator, &run.clip, how) {
         Ok(id) => run.montage = Ok(id),
         Err(e) => {
             bevy_log::warn_once!("mannerism: {} did not start ({e})", run.clip);
@@ -427,14 +430,7 @@ fn release_on_remove(removed: On<Remove<MannerismRun>>, mut runs: Query<(&Manner
         body.set(Part::Gesture, None);
     }
     let (Ok(id), Ok(mut animator)) = (run.montage, animators.get_mut(run.animator)) else { return };
-    full_body::stop(&mut animator, id, run.blend_s, run.settle);
-}
-
-/// A lost body's gesture ends with it (the performer's [`BodyLost`]); tier 0 ends its own.
-fn end_on_body_lost(lost: On<BodyLost>, mut commands: Commands, logical: Query<Has<AiLogicalBody>>) {
-    if logical.get(lost.entity).is_ok_and(|tier0| !tier0) {
-        commands.entity(lost.entity).try_remove::<MannerismRun>();
-    }
+    standing::stop(&mut animator, id, run.blend_s, run.settle);
 }
 
 /// Installs the switch, the numbers and the host (called by the walkers' drive setup). It runs once the records are there.
@@ -451,6 +447,5 @@ pub(crate) fn add(app: &mut App) {
                 .before(crate::greeting::GreetSystems::Hold),
         ),
     )
-    .add_observer(release_on_remove)
-    .add_observer(end_on_body_lost);
+    .add_observer(release_on_remove);
 }

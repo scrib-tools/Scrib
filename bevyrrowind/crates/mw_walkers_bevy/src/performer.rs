@@ -5,25 +5,34 @@
 //! - **The order** is [`Part`]'s: a perception reaction or a fight aborts what runs below it, a greeting borrows, a
 //!   directive's walk or activity displaces. The wander and the level paths have no part: they run while the pose is free
 //!   (a level path: while nothing aborts).
-//! - **On the tick** the asks follow the schedule: reaction, the hands ([`HandsAsk`]), greeting, directive, then the hosts in
-//!   the order of [`HostSystems`]: activity, slot use, lamp round, errand, everyday gestures, then the wander.
-//! - **A lost body** (a fight's promotion, physics) is told with [`BodyLost`]; each host ends its own part (the activities'
-//!   in `body_lost`); a removed slot use releases its channels with its claim.
+//! - **On the tick** the asks follow the schedule: reaction, the hands ([`ask_hands`]), greeting, directive, then the hosts in
+//!   the order of [`HostSystems`]: activity, slot use ([`ask_slots`]), lamp round, errand, everyday gestures, then the wander.
+//! - **A lost body** (a fight's promotion, physics) ends its parts in [`crate::body_lost`]; a removed slot use releases its
+//!   channels with its claim.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::world::DeferredWorld;
 use sf_anim_bevy::AnimSystems;
-use sf_controller_bevy::{ControllerSystems, Held, Mover};
+use sf_character::Readiness;
+use sf_character_bevy::{CharacterReadiness, HeldProps};
+use sf_controller_bevy::ControllerSystems;
+use sf_interaction_bevy::sf_interaction::object_use::{Hands, PropMotion};
 use sf_interaction_bevy::sf_interaction::performer::{Ask, Channel, Channels, Performer, Strength};
+use sf_interaction_bevy::{ActiveUse, CARRY_USE, ObjectUseData, ObjectUser};
 use sf_nav_bevy::NavSystems;
+use sf_physics_bevy::Holder;
+use sf_records::RecordId;
+
+use crate::held_host::HeldHost;
+use crate::npc_hold::UseAlign;
+use crate::slot_use::WalkerSlotUse;
 
 /// What may move a walker's body, the least important first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
     /// An everyday gesture of somebody who stands about ([`crate::mannerism`]).
     Gesture,
-    /// A light shown in the off hand (a torch at night, in [`HandsAsk`]): it moves nothing and keeps that hand.
+    /// A light shown in the off hand (a torch at night, [`ask_hands`]): it moves nothing and keeps that hand.
     Light,
     /// Fetch, carry, place or give ([`crate::errand`]).
     Errand,
@@ -49,7 +58,7 @@ pub enum Part {
 pub enum HostSystems {
     /// [`crate::activity`]: it directs the slot use and the hands.
     Activity,
-    /// [`crate::slot_use`], then its ask.
+    /// [`crate::slot_use`], then [`ask_slots`].
     Slot,
     /// [`crate::lamp_round`].
     Lamp,
@@ -129,33 +138,107 @@ pub(crate) const fn displace(needs: Channels, keeps: Channels) -> Ask {
     Ask { strength: Strength::Displace, needs, keeps }
 }
 
-/// Where the hands' asks ([`Part::Hands`], [`Part::Light`]) are written: on the tick after the reactions and before the
-/// greeting and the directives, and on the frame in the animation probe before the heads turn. The NPC hands host puts its
-/// asks in it; what reads them orders itself after it.
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct HandsAsk;
-
-/// A walker's body left the walker's hands (`crate::body_lost`'s module docs): a fight took it (its [`Mover`] went), it
-/// despawns, or physics holds it ([`Held`]: a death, a knockdown). Triggered at once, while the body's parts are still on
-/// it; each host that runs a part of it observes it and ends that part.
-#[derive(EntityEvent, Clone, Copy, Debug)]
-pub struct BodyLost {
-    pub entity: Entity,
-    /// Why, for the log.
-    pub why: &'static str,
+/// How far the use is that a body's hands run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UseStage {
+    /// The plain carry of what is held.
+    Carry,
+    /// Any other use.
+    Works,
+    /// It ended and let go; its clip plays on, the hand on its way back (`held_host`, "Follow-through").
+    PlaysOn,
 }
 
-/// A fight took the body, or it despawns.
-fn on_mover_gone(removed: On<Remove<Mover>>, mut world: DeferredWorld) {
-    world.trigger(BodyLost { entity: removed.entity, why: "its body is no walker's any more" });
+/// What a body's hands are at.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct HandsAt {
+    pub run: Option<UseStage>,
+    /// Of the use's record: its hands, and whether the prop rides in the hand (else a piece is moved along).
+    pub record: Option<(Hands, bool)>,
+    /// The body moves onto the next use's stand pose.
+    pub aligning: bool,
+    pub holds: bool,
+    pub left_handed: bool,
 }
 
-/// A death, a knockdown or another physics layer holds the body.
-fn on_held(added: On<Add<Held>>, mut world: DeferredWorld) {
-    world.trigger(BodyLost { entity: added.entity, why: "physics has its body" });
+/// What they ask for. The body stays where it is under a reaching hand, so a use keeps the pose without moving it, until
+/// its clip is over; a plain carry leaves both the pose and the head free.
+pub(crate) fn hands_ask(at: HandsAt) -> Option<Ask> {
+    if at.run.is_none() && !at.aligning && !at.holds {
+        return None;
+    }
+    let one = |left: bool| if left { Channels::HAND_L } else { Channels::HAND_R };
+    let hands = match at.record.map(|(hands, _)| hands) {
+        Some(Hands::Both) => Channels::HANDS,
+        Some(Hands::Left) => one(true),
+        Some(Hands::Right) => one(false),
+        Some(Hands::Either) | None => one(at.left_handed),
+    };
+    let moves = matches!(at.run, Some(UseStage::Works | UseStage::PlaysOn));
+    // A clip that lifts a prop to the face has the head too; a piece pushed along is only looked at. A hand on its way back
+    // from what it put down needs no look.
+    let looks = Channels::GAZE.when(at.run == Some(UseStage::Works) && at.record.is_some());
+    let in_hand = at.record.is_some_and(|(_, in_hand)| in_hand);
+    Some(displace(
+        hands.when(moves || (at.run.is_some() && !at.holds)).and(looks),
+        hands.and(Channels::POSE.when(moves || at.aligning)).and(looks.when(in_hand)),
+    ))
 }
 
-/// Orders the hosts ([`HostSystems`]) and the hands' asks ([`HandsAsk`]), and tells a lost body ([`BodyLost`]).
+type HandsBody = (
+    &'static mut WalkerBody,
+    Option<&'static ActiveUse>,
+    Option<&'static HeldHost>,
+    Has<UseAlign>,
+    Option<&'static Holder>,
+    Option<&'static ObjectUser>,
+    (Option<&'static HeldProps>, Option<&'static CharacterReadiness>),
+);
+
+/// What a light in the off hand asks for (the left: the graph's `torch` arm layer).
+const LIGHT: Ask = displace(Channels::NONE, Channels::HAND_L);
+
+/// What the hands do now ([`Part::Hands`]) and whether one holds a light up ([`Part::Light`]): before the
+/// tick's hosts, and before the heads are turned.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn ask_hands(data: Option<Res<ObjectUseData>>, mut bodies: Query<HandsBody>) {
+    let is_carry = |id: &RecordId| id.as_str().rsplit_once('.').is_some_and(|(_, name)| name == CARRY_USE);
+    for (mut body, active, host, aligning, holder, user, (props, readiness)) in &mut bodies {
+        let readiness = readiness.map_or_else(Readiness::default, |r| r.0);
+        let light = props.is_some_and(|h| h.props.iter().any(|p| p.item.shows_off_hand_light(readiness))).then_some(LIGHT);
+        if body.asked(Part::Light) != light {
+            body.set(Part::Light, light);
+        }
+        let run = match active {
+            Some(a) if is_carry(&a.use_id) => Some((UseStage::Carry, &a.use_id)),
+            Some(a) => Some((UseStage::Works, &a.use_id)),
+            None => host.and_then(HeldHost::plays_on_for).map(|id| (UseStage::PlaysOn, id)),
+        };
+        let record = run.and_then(|(_, id)| data.as_deref()?.get(id));
+        let ask = hands_ask(HandsAt {
+            run: run.map(|(stage, _)| stage),
+            record: record.map(|u| (u.hands, matches!(u.prop_motion, PropMotion::FollowHand))),
+            aligning,
+            holds: holder.is_some_and(|h| h.carrier.held().is_some()),
+            left_handed: user.is_some_and(|u| !u.right_handed),
+        });
+        if body.asked(Part::Hands) != ask {
+            body.set(Part::Hands, ask);
+        }
+    }
+}
+
+/// What each slot use has of the body ([`Part::Slot`]), right after the uses stepped.
+pub(crate) fn ask_slots(mut uses: Query<(&WalkerSlotUse, &mut WalkerBody)>) {
+    for (u, mut body) in &mut uses {
+        let ask = u.ask();
+        if body.asked(Part::Slot) != ask {
+            body.set(Part::Slot, ask);
+        }
+    }
+}
+
+/// Orders the hosts ([`HostSystems`]) and adds [`ask_hands`] where its readers run.
 pub(crate) struct PerformerPlugin;
 
 impl Plugin for PerformerPlugin {
@@ -168,16 +251,18 @@ impl Plugin for PerformerPlugin {
                 .after(crate::directive_drive::drive_directives)
                 .before(NavSystems::Corridor),
         )
-        .configure_sets(
+        .add_systems(
             FixedUpdate,
-            HandsAsk
+            ask_hands
                 .in_set(ControllerSystems::Drive)
                 .after(crate::reaction::ReactionSystems::React)
+                .before(crate::greeting::GreetSystems::Decide)
                 .before(crate::directive_drive::drive_directives),
         )
-        .configure_sets(PostUpdate, HandsAsk.in_set(AnimSystems::Probe).after(ControllerSystems::Feed))
-        .add_observer(on_mover_gone)
-        .add_observer(on_held);
+        .add_systems(
+            PostUpdate,
+            ask_hands.in_set(AnimSystems::Probe).after(ControllerSystems::Feed).before(crate::head_track::track_heads),
+        );
     }
 }
 

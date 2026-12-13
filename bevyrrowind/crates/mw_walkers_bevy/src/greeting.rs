@@ -110,10 +110,12 @@ use crate::head_track::{HeadTrackRules, HeadTrackSettings, host_hidden_magnitude
 use crate::performer::{Part, WalkerBody};
 use crate::physics::{Dead, KnockedDown};
 use crate::reaction::ReactionSystems;
-use crate::sight::PARALYZE;
 
 /// The stat table key of the actor's AI Hello (`mw_stats::table::AI_SETTINGS[0]`).
 pub const HELLO: &str = "hello";
+/// The stat table key of Paralyze's magnitude (the MGEF effect's name, as
+/// [`crate::head_track::INVISIBILITY`]; absent until the effects adapter adds magnitude stats).
+pub const PARALYZE: &str = "paralyze";
 /// `OpenMW`'s smooth movement setting as our controller has it.
 pub const SMOOTH_MOVEMENT: bool = true; // tunables: const (a fact of our controller: it always turns smoothly)
 /// The reach proof line's floor between two lines, s.
@@ -293,7 +295,7 @@ pub(crate) fn add(app: &mut App) {
     app.configure_sets(
         FixedUpdate,
         (
-            GreetSystems::Decide.in_set(ControllerSystems::Drive).after(ReactionSystems::React).after(crate::performer::HandsAsk),
+            GreetSystems::Decide.in_set(ControllerSystems::Drive).after(ReactionSystems::React),
             GreetSystems::Apply
                 .in_set(ControllerSystems::Drive)
                 .after(GreetSystems::Decide)

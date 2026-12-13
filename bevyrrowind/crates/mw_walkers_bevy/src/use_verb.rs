@@ -33,8 +33,7 @@ use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def
 use sf_world::Location;
 
 use crate::send_to::chosen_actor;
-use crate::slot_use::BodySeats;
-use crate::tags::npc_tags;
+use crate::slot_use::{BodySeats, npc_tags};
 use crate::walkers::ActorSpace;
 
 /// The console verb.

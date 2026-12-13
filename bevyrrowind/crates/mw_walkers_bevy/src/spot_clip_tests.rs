@@ -5,7 +5,7 @@ use sf_interaction_bevy::ACTIVITY_APART_M;
 
 use super::super::mannerism_tests::light;
 use super::*;
-use crate::full_body;
+use crate::standing;
 
 /// A base with a loop of its own (`crouch`) and one without (`loiter`), clips over them, and a kind of light that is a `glow`.
 const PEER: &str = r#"[
@@ -86,7 +86,7 @@ fn a_spot_plays_its_loop_and_the_clips_over_it() {
     cancel(&mut app, NPC, id);
     assert!(until(&mut app, 2, |app| !results(app).is_empty()));
     assert_eq!(results(&app), [Ok(Outcome::Ended)]);
-    assert!(until(&mut app, 1, |app| full_body::free(animator(app, npc))), "nothing plays on");
+    assert!(until(&mut app, 1, |app| standing::free(animator(app, npc))), "nothing plays on");
     assert_eq!(left(&app, npc, NPC), [""; 0]);
 }
 
@@ -134,7 +134,7 @@ fn a_greeting_a_light_and_a_death_end_the_clip() {
             }
         }
     };
-    app.add_systems(FixedUpdate, asks.after(crate::npc_hold::ask_hands).after(crate::directive_drive::drive_directives).before(crate::performer::HostSystems::Activity));
+    app.add_systems(FixedUpdate, asks.after(crate::performer::ask_hands).after(crate::directive_drive::drive_directives).before(crate::performer::HostSystems::Activity));
     run_activity(&mut app, NPC, "t.peer");
     assert!(until(&mut app, 15, |app| clip(app, npc).is_some_and(|c| c.1)), "{:?}", results(&app));
     let greet = BodyAsk { strength: Strength::Borrow, needs: Channels::POSE, keeps: Channels::NONE };
@@ -142,7 +142,7 @@ fn a_greeting_a_light_and_a_death_end_the_clip() {
     for (part, ask) in [(Part::Greeting, greet), (Part::Light, torch)] {
         app.insert_resource(Asks(part, Some(ask)));
         until(&mut app, 3, |_| false);
-        assert!(clip(&app, npc).is_none() && full_body::free(animator(&app, npc)), "{part:?}: {:?} {:?}", clip(&app, npc), app.world().get::<WalkerBody>(npc));
+        assert!(clip(&app, npc).is_none() && standing::free(animator(&app, npc)), "{part:?}: {:?} {:?}", clip(&app, npc), app.world().get::<WalkerBody>(npc));
         assert!(activity(&app, npc).is_some());
         app.insert_resource(Asks(part, None));
         assert!(until(&mut app, 8, |app| clip(app, npc).is_some_and(|c| c.1)), "{part:?}: then it goes on: {:?}", results(&app));
@@ -151,7 +151,7 @@ fn a_greeting_a_light_and_a_death_end_the_clip() {
     for _ in 0..HZ {
         app.update();
     }
-    assert!(activity(&app, npc).is_none() && full_body::free(animator(&app, npc)), "a dead body plays nothing");
+    assert!(activity(&app, npc).is_none() && standing::free(animator(&app, npc)), "a dead body plays nothing");
 }
 
 /// At a landmark: its record says what it is, the bodies stand round it as far off as the activity says, apart from each
