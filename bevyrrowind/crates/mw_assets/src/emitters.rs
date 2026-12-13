@@ -8,6 +8,7 @@
 //!   across models).
 //! - Each class gets two live tunables, `render.emitter.<class>.nits` and `.floor`, registered from the records (their
 //!   defaults; a records reload writes the new values at the `Mod` layer), so a slider moves every surface of the class.
+//!   The start's classes register in `PreStartup`, before a scene kit binds its rows in `PostStartup`.
 //! - Materials are made with the terms live when they load (the loaders read [`ACTIVE`]); a switch or slider change
 //!   rewrites the ones already loaded ([`EmitterRegistry`]). Materials made at run time by game code
 //!   ([`crate::set_emissive`] on a clone: actor effects) take the live terms when they are set, and keep them until set
@@ -135,6 +136,9 @@ pub fn add(app: &mut App) {
         .init_resource::<EmitterClasses>()
         .init_resource::<ClassTunables>();
     let _ = app.add_tunable(&EMITTERS).bind_resource(|s: &mut EmitterSwitch, v| s.classes = v == "classes").id();
+    // The classes the app starts with (inserted while plugins build) get their tunables before `PostStartup`, where a
+    // scene kit checks its rows' bindings; later classes (a records reload) in `PreUpdate`.
+    app.add_systems(PreStartup, register_class_tunables);
     app.add_systems(PreUpdate, (register_added, register_class_tunables, sync).chain().after(TunableSystems::Bind));
 }
 

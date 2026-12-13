@@ -141,6 +141,12 @@ fn the_emitter_switch_changes_a_glow_material() {
     app.add_plugins(ScenekitPlugin);
     app.update();
     assert!(app.world().resource::<EmitterClasses>().0.get("glow").is_some(), "the base mod has the glow class");
+    // The game's order: the kit checks its rows in `PostStartup`, before the first `PreUpdate`; the class sliders must
+    // already exist then (owner run 2026-12-14: "kit error: row glow-nits: no tunable").
+    // The kit names its first unbound row; this app has no Look tunables (the game's catalog has), so after the fix
+    // that is a Look row, never one of the Emitters section above it.
+    let toast = app.world().resource::<sf_scenekit_bevy::KitToast>().text.clone();
+    assert!(!toast.contains("render.emitter."), "{toast}");
 
     // A glow surface as the loaders make it: classic terms, tagged.
     let tag = Tag { source: emitters::SOURCE_GLOW_MAP, colour: LinearRgba::WHITE, texture: Some("textures/tx_made_up_glow.dds".into()) };
@@ -175,10 +181,24 @@ fn the_emitter_switch_changes_a_glow_material() {
     for _ in 0..2 {
         app.update();
     }
-    assert_ne!(emissive(&app), after, "the nits slider moves the class");
+    let moved = emissive(&app);
+    assert_ne!(moved, after, "the nits slider moves the class");
     press(app.world_mut(), "emitters", Some(KitValue::Index(0))).expect("back to classic");
     for _ in 0..2 {
         app.update();
     }
     assert_eq!(emissive(&app), before);
+
+    // A slider moved while classic is live changes nothing on screen, and applies on the switch to classes.
+    press(app.world_mut(), "glow-nits", Some(KitValue::Float(900.0))).expect("slider");
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(emissive(&app), before, "classic ignores the class sliders");
+    press(app.world_mut(), "emitters", Some(KitValue::Index(1))).expect("to classes");
+    for _ in 0..2 {
+        app.update();
+    }
+    let at_900 = emissive(&app);
+    assert!(at_900.0 > moved.0 && at_900.1 > moved.1, "the value set on classic is live: {at_900:?} vs 500 nits {moved:?}");
 }

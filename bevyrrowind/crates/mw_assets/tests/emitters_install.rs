@@ -68,3 +68,93 @@ fn emitter_scene_cameras_see_surfaces_the_classes_take() {
     eprintln!("census office: {} emitting surfaces; {:?}", inside.len(), &inside[..inside.len().min(12)]);
     assert!(inside.iter().any(|e| e.2 == "glow"), "a glowing surface in the office");
 }
+
+/// What kind of emitting content a NIF material is, as the asset layer draws it (`mw_assets` `standard_material` and the
+/// particle path): `None` for a plain lit surface.
+fn form(model: &mw_nif::Model, i: usize) -> Option<String> {
+    let m = &model.materials[i];
+    let particles = model.particles.iter().any(|p| p.material == i);
+    let unlit = m.vertex_colors == mw_nif::VertexColorMode::Emissive && (m.unlit_lighting || m.diffuse.iter().all(|c| *c == 0.0));
+    let additive = matches!(m.alpha_mode, mw_nif::AlphaMode::Blend { additive: true });
+    let glow = m.glow_texture.is_some();
+    let emissive = m.emissive.iter().sum::<f32>() > 0.0;
+    if !(particles || unlit || additive || glow || emissive) {
+        return None;
+    }
+    let flags = [(particles, "particles"), (unlit, "unlit"), (additive, "additive"), (glow, "glow-map"), (emissive, "emissive")];
+    Some(flags.iter().filter(|f| f.0).map(|f| f.1).collect::<Vec<_>>().join("+"))
+}
+
+/// Emitting content in front of a camera (`at` looking at `to`, within `radius` m and `half_angle` degrees of the view
+/// direction): one line per placement and form.
+fn in_view<'a>(game: &mw_testkit::Vanilla, cells: impl Iterator<Item = &'a Cell>, at: [f32; 3], to: [f32; 3], radius: f32, half_angle: f32) -> Vec<String> {
+    let dir: Vec<f32> = to.iter().zip(at).map(|(t, a)| t - a).collect();
+    let len = dir.iter().map(|d| d * d).sum::<f32>().sqrt();
+    let mut out = Vec::new();
+    for cell in cells {
+        let (placements, _) = mw_world::cell_placements(&game.db, cell);
+        for p in placements {
+            let Some(path) = &p.model else { continue };
+            let offset: Vec<f32> = p.transform.translation.iter().zip(at).map(|(a, b)| a - b).collect();
+            let dist = offset.iter().map(|x| x * x).sum::<f32>().sqrt();
+            let angle = (offset.iter().zip(&dir).map(|(a, b)| a * b).sum::<f32>() / (dist * len).max(1e-6)).clamp(-1.0, 1.0).acos().to_degrees();
+            if dist > radius || angle > half_angle {
+                continue;
+            }
+            let Ok(vpath) = sf_vfs::VfsPath::new(path) else { continue };
+            let Ok(bytes) = game.vfs.read(&vpath) else { continue };
+            let Ok(model) = mw_nif::load(&bytes) else { continue };
+            let mut forms: Vec<String> = (0..model.materials.len())
+                .filter_map(|i| {
+                    let f = form(&model, i)?;
+                    let m = &model.materials[i];
+                    Some(format!("{f}[e={:.2},{:.2},{:.2} tex={}]", m.emissive[0], m.emissive[1], m.emissive[2], m.glow_texture.as_deref().or(m.base_texture.as_deref()).unwrap_or("-")))
+                })
+                .collect();
+            forms.dedup();
+            if !forms.is_empty() {
+                out.push(format!("{dist:5.1} m {angle:4.0} deg {} ({path}): {}", p.base_id, forms.join(" ")));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The emitting content each look scene's camera sees, by form (emitters.md E1/E2): which forms a class must take for
+/// a slider to move what the owner looks at.
+#[test]
+#[ignore = "measurement: prints the emitting content in view of the emitter scenes' cameras"]
+fn emitter_forms_in_view_of_the_scene_cameras() {
+    let Some(game) = mw_testkit::game() else { return };
+    let balmora = game.db.iter::<Cell>().map(|(_, c)| c).filter(|c| !c.data.flags.contains(CellFlags::IS_INTERIOR) && c.name == "Balmora");
+    for line in in_view(game, balmora, [-283.0, 5.0, 198.0], [-293.0, 0.5, 185.0], 150.0, 60.0) {
+        eprintln!("balmora {line}");
+    }
+    let office = mw_world::find_cell(&game.db, "Seyda Neen, Census and Excise Office").expect("the office");
+    for line in in_view(game, std::iter::once(office), [-0.57, 4.6, 2.0], [-0.57, 2.6, 6.74], 30.0, 70.0) {
+        eprintln!("census {line}");
+    }
+    // Carried lights the scenes' walkers hold (not placements).
+    for path in ["meshes/l/light_com_torch_01.nif", "meshes/l/light_com_lantern_01.nif", "meshes/l/light_de_lantern_14.nif"] {
+        let Some(bytes) = sf_vfs::VfsPath::new(path).ok().and_then(|p| game.vfs.read(&p).ok()) else { continue };
+        let Ok(model) = mw_nif::load(&bytes) else { continue };
+        let forms: Vec<String> = (0..model.materials.len()).filter_map(|i| form(&model, i)).collect();
+        eprintln!("carried {path}: {}", forms.join(" "));
+    }
+    // Every light record's model, by form.
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    let mut models = std::collections::BTreeSet::new();
+    for (_, light) in game.db.iter::<tes3::esp::Light>() {
+        let Some(path) = mw_world::model_path(&light.mesh) else { continue };
+        if !models.insert(path.clone()) {
+            continue;
+        }
+        let Some(bytes) = sf_vfs::VfsPath::new(&path).ok().and_then(|p| game.vfs.read(&p).ok()) else { continue };
+        let Ok(model) = mw_nif::load(&bytes) else { continue };
+        for f in (0..model.materials.len()).filter_map(|i| form(&model, i)) {
+            *counts.entry(f).or_default() += 1;
+        }
+    }
+    eprintln!("light models {}: {counts:?}", models.len());
+}

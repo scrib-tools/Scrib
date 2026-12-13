@@ -408,6 +408,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Questions: (1) with classes at night, do lanterns and windows read hot and glow? (2) by day (move the hour), do they stay visibly lit, not black? (3) is anything blown out that should not be?
 - Not changed on purpose: carried torches (self-lit point lights, E3) and flame meshes / particles (unlit, E2) look the same on both arms until E2/E3; only NIF emissive colours and glow maps move.
 - Reachable (headless): `mw_devtools_bevy` `look_reach_tests` (both scenes carry the kit, Alt+5 flips the switch and a glow material's emissive); real data `mw_assets` `tests/emitters_install.rs` (24 glow surfaces within 60 m of the Balmora camera; the Census Office torches and fire). Not proven: the look.
+- 2026-12-14 run: the start line said "kit error: row glow-nits" (class sliders registered after the kit checked its rows; fixed, they register before). The slider was live (33 glow materials rewritten per step, log), but the only glow surfaces this camera sees are the paper street lanterns at 25-50 m, already past white at night (EV 4.5: classic 5.7x the texture, 115 nits 4.5x, 1000 nits 37x): raising it mostly adds bloom. Drag it to 0 to see it act; if 0 changes nothing either, the draw path is at fault (not provable headless).
 - Status: awaiting owner.
 
 ### LOOK-1: the high-contrast look, chosen by eye (exposure-tonemap.md "Look", owner 2026-12-13)
