@@ -409,7 +409,9 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - What moves: flames and sparks (additive or emissive particles) lose the "fully lit" cap on classes and glow at floor + nits x exposure; smoke and ash keep it. At EV 7 a candle flame reads as on classic; the fire and torch flames read down to half of classic there (classic adds their NIF emissive on top of the saturated lit value, 2x the original's clamp). Not changed: carried torch handles (self-lit, E3).
 - Reachable (headless): `mw_devtools_bevy` `look_reach_tests` (both scenes carry the kit; Alt+5 flips the switch, a glow material's emissive and a flame particle's `emit`, the flame slider moves it, ash stays capped); real data `mw_assets` `tests/emitters_install.rs` (Census fire: flame additive+emissive, sparks additive, ash blended; candles additive; all white, no colour keys). Not proven: the look.
 - 2026-12-14 run (E1): the start line said "kit error: row glow-nits" (fixed). The glow slider was live (33 materials per step), but the Balmora camera sees only paper lanterns at 25-50 m, already past white at night: raising it mostly adds bloom. Drag it to 0 to see it act.
-- Status: awaiting owner.
+- Look (owner 2026-12-14, dfcaf00a, `emitters-census-fire`): "1-2 no visual difference (perceptible); 3 yeah they become white;
+  4 nope all good". Balmora night (E1 only): same, lanterns already past white at night.
+- Status: switches and sliders confirmed; values chosen in the fine-tuning sitting (Look panel + Save).
 
 ### LOOK-1: the high-contrast look, chosen by eye (exposure-tonemap.md "Look", owner 2026-12-13)
 - Kind: test scene, dev build. `scene level-sky-light` first, then `scene balmora-sky-light` (brief: `owner_launch.sh --brief scene <name> LOOK-1`).
