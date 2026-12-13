@@ -63,9 +63,8 @@ the repo (bundled folder, "As built"); the rest stays BYO.
 
 ## Motion-matching database (research 2026-12-12)
 
-Copied 2026-12-13 from the frozen `lihogloglo/bevyrrowind` (2c6fdc33, written on its October snapshot). Conflict to
-settle before the first slice: the table above rejects 100STYLE (owner 2026-11-25, "cartoony"), and this section's first
-slice uses a raw 100STYLE walk.
+Copied 2026-12-13 from the frozen `lihogloglo/bevyrrowind` (2c6fdc33, written on its October snapshot). 100STYLE stays
+out (owner 2026-12-13: "100STYLE is out, terrible animations all around"), so it is removed from this section.
 
 Owner 2026-12-12: generated clips (Kimodo, MotionBricks) plus heavy filtering and IK still look robotic. Direction:
 a **data-driven** pipeline, no hand authoring and no recording: hours of real mocap imported automatically, a
@@ -83,7 +82,7 @@ Pipeline (all bake-time, BYO as above):
 Dataset fit: SEED covers by far the most (daily life, interactions, combat, falls), but its licence limits use to
 research and education, so even BYO local use in a game is unclear. **Open: the owner asks Bones Studio
 (licensing@bones.studio) for permission as a free fan project.** Without it: LaFAN1 (BYO, private) + Bandai Namco 1/2
-+ 100STYLE + CMU cover most humanoid verbs. Creatures stay on KF (no usable animal mocap, as above). The SEED licence
++ CMU cover most humanoid verbs. Creatures stay on KF (no usable animal mocap, as above). The SEED licence
 was read through search excerpts of `LICENSE.md` (huggingface.co and bones.studio are outside the research
 session's network); read the full text before relying on it.
 
@@ -91,9 +90,9 @@ Rejected 2026-12-12: an LLM keyframing a Blender rig from video references (esti
 render-and-compare loop, and pose-to-pose keys read as robotic); video-to-mocap of our own recordings (manual, does
 not scale to thousands of motions).
 
-First slice (owner: next week): before importing anything, play one untouched mocap clip (raw 100STYLE walk) through
-the runtime; if it already looks robotic, the problem is our filtering/IK layer, not the source. Then LaFAN1 +
-100STYLE into a pose-search locomotion test in `anim-lab`, side by side with the current graph. This moves motion
+First slice (owner: next week): before importing anything, play one untouched mocap clip (a raw LaFAN1 walk) through
+the runtime; if it already looks robotic, the problem is our filtering/IK layer, not the source. Then LaFAN1 (+ Bandai Namco
+locomotion) into a pose-search locomotion test in `anim-lab`, side by side with the current graph. This moves motion
 matching ahead of the "after M4" non-goal above.
 
 ## Import profile
