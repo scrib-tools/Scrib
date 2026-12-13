@@ -107,6 +107,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
 - **Blocked sky light (off by default, `gi.sky.enabled`).** `sf_surface_bevy` sky_visibility.rs/.wesl marches those heights, and the near
   columns' undersides from a capture from below (shelter.rs `UndersideFrame`, only while it is on), and dims the sky's light where
   little sky is seen. Limits (one interval per column, near map only): `superfargoth/docs/specs/gi.md` "Outdoors" O1.
+  Water is in no depth prepass, so it reads a second layer marched where the pixel's ray crosses a water body's rest level
+  (`sf_render_order_bevy::RefractivePlanes`, filled by the water), not the bed's; its SSPR takes out the same sky term (BG-279).
 - **Exposure and night.** Exposure range floor EV100 3.5 and the night ambient floor come from the game
   (`bevyrrowind/crates/mw_assets/src/lights.rs:93`); see [lights](lights.md).
 - **Pre-exposure (built, unused).** With Bevy's `AutoExposure` (+ `AutoExposurePlugin`, not added by the game yet) the view renders

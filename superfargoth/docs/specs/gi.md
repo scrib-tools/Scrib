@@ -321,6 +321,11 @@ tests that failed before, the drawing by a GPU readback (`sf_sky_bevy/src/sun_vi
   - *Limit, one interval per column:* lowest underside to highest top, so the gap between two layers reads solid: a counter or table
     under a stall's roof, a lower eave under a higher one, and all of a stall or bridge over a floor that is itself a caster (a paved square or
     dock that is a mesh, not terrain). The reverse: a house without a floor but with a ceiling facing down reads open under that ceiling.
+  - *Water (BG-279, 2026-12-13):* refractive draws are in no depth prepass, so the map held the bed's visibility at a water
+    pixel. The march keeps a second layer (result `Rgba32Float`, z/w) at the ray's first crossing of a shown water body's rest
+    plane (`sf_render_order_bevy::RefractivePlanes`, at most 8, rectangles; normal up; waves don't move it), blurred alike; pipelines
+    with `REFRACTIVE_DEF` read it (`view.wesl`). The water's SSPR composite removes env x specular occlusion x that term (Bevy
+    `ssr.wesl`: the fallback is occluded, a hit is not). Sloped rivers use their box's mid level. Cost of the second march: not measured.
   - *Near map only:* at the far map's 1 m texels an eave is about a texel, and it would be one more draw of the whole 1 km square with the
     batches' finest level. Beyond the near map (about 45-60 m from the camera) eaves and bridges are solid to the ground, so the light under
     a far bridge can change as the camera nears it. Heights are not eased. Draw it for the far map too if the owner sees that.
