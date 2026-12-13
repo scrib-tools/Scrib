@@ -247,7 +247,7 @@ write_log() {
     fi
     if [ -n "$errlog" ] && [ -f "$errlog" ] && [ $quiet = 0 ]; then
         units=$(sed 's/\x1b\[[0-9;]*[mK]//g' "$errlog" | grep -cE '^ *(Compiling|Checking|Documenting) ')
-        bevy=$(sed 's/\x1b\[[0-9;]*[mK]//g' "$errlog" | grep -cE '^ *(Compiling|Checking) bevy')
+        bevy=$(sed 's/\x1b\[[0-9;]*[mK]//g' "$errlog" | grep -cE '^ *(Compiling|Checking) bevy([_-][a-z0-9_-]+)? v[0-9]')
     fi
     [ -f "$log" ] || printf 'queued\twho\tcmd\twait_s\tqueue_s\tbusy_s\tfreeze_s\trun_s\texit\tunits\tbevy\tjobs_capped\targs\n' > "$log"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$queued_at" "${SCRIB_SESSION:--}" "${sub:--}" \
