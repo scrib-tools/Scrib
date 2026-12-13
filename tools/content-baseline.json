@@ -1,11 +1,6 @@
 {
  "about": "Ratchet of tools/content-census.mjs --check: a crate's hits of a rule may only go down. Rewrite with --update-baseline.",
  "crates": {
-  "bevyrrowind": {
-   "embed": [
-    "src/scenes.rs const BUILT_IN: &str = include_str!(\"../../../scenes.ron\");"
-   ]
-  },
   "mw_ai": {
    "names": [
     "src/ambient.rs pub const PUBLIC_FACTIONS: &[&str] = &[\"Temple\", \"Imperial Cult\", \"Mages Guild\", \"Fighters Guild\"];",
@@ -69,31 +64,6 @@
   },
   "mw_exterior_bevy": {
    "embed": [
-    "src/level.rs (\"ai-lab\", include_str!(\"../../../levels/ai-lab.ron\")),",
-    "src/level.rs (\"anim-lab\", include_str!(\"../../../levels/anim-lab.ron\")),",
-    "src/level.rs (\"arena\", include_str!(\"../../../levels/arena.ron\")),",
-    "src/level.rs (\"cloud-lab\", include_str!(\"../../../levels/cloud-lab.ron\")),",
-    "src/level.rs (\"creature-lab\", include_str!(\"../../../levels/creature-lab.ron\")),",
-    "src/level.rs (\"flat-slopes\", include_str!(\"../../../levels/flat-slopes.ron\")),",
-    "src/level.rs (\"grip-lab\", include_str!(\"../../../levels/grip-lab.ron\")),",
-    "src/level.rs (\"ledges\", include_str!(\"../../../levels/ledges.ron\")),",
-    "src/level.rs (\"life-actions\", include_str!(\"../../../levels/life-actions.ron\")),",
-    "src/level.rs (\"life-lab\", include_str!(\"../../../levels/life-lab.ron\")),",
-    "src/level.rs (\"light-lab\", include_str!(\"../../../levels/light-lab.ron\")),",
-    "src/level.rs (\"object-use\", include_str!(\"../../../levels/object-use.ron\")),",
-    "src/level.rs (\"perception-lab\", include_str!(\"../../../levels/perception-lab.ron\")),",
-    "src/level.rs (\"pose-lab\", include_str!(\"../../../levels/pose-lab.ron\")),",
-    "src/level.rs (\"robe-walk\", include_str!(\"../../../levels/robe-walk.ron\")),",
-    "src/level.rs (\"rock-lab\", include_str!(\"../../../levels/rock-lab.ron\")),",
-    "src/level.rs (\"shadow-lab\", include_str!(\"../../../levels/shadow-lab.ron\")),",
-    "src/level.rs (\"shapes-bench\", include_str!(\"../../../levels/shapes-bench.ron\")),",
-    "src/level.rs (\"sparring\", include_str!(\"../../../levels/sparring.ron\")),",
-    "src/level.rs (\"street-life\", include_str!(\"../../../levels/street-life.ron\")),",
-    "src/level.rs (\"talk-lab\", include_str!(\"../../../levels/talk-lab.ron\")),",
-    "src/level.rs (\"texture-lab\", include_str!(\"../../../levels/texture-lab.ron\")),",
-    "src/level.rs (\"texture-stream-lab\", include_str!(\"../../../levels/texture-stream-lab.ron\")),",
-    "src/level.rs (\"turns\", include_str!(\"../../../levels/turns.ron\")),",
-    "src/level.rs (\"water-lab\", include_str!(\"../../../levels/water-lab.ron\")),",
     "src/rock_materials.rs pub const SHIPPED_ROCK_TEXTURES: &str = include_str!(\"../../../worldgen/rock_textures.toml\");"
    ]
   },

@@ -203,7 +203,7 @@ Several sessions may work in the same working tree.
   checks (shader errors, counts, timings) are automated. `--screenshot` is for the owner. Rendering work ends with the build
   ready, a test scene registered in `bevyrrowind/docs/visual-checks/<system>.md` plus its line in `visual-checks.md` ("awaiting
   owner": camera, time, flags, what to look for), and a question to the owner, who signs off in batches.
-- **A test scene is a dedicated, minimal synthetic level that shows one feature** (`bevyrrowind/levels/<name>.ron` + a `level:`
+- **A test scene is a dedicated, minimal synthetic level that shows one feature** (`bevyrrowind/base/levels/<name>.ron` + a `level:`
   entry in `scenes.ron`, specs `test-levels.md` in both parts): fixed conditions, nothing else on screen. A real location (`view`)
   is the later in-context check.
 - **A sitting goes brief, launch, watch.** `owner_launch.sh --brief scene <name>` prints the brief; the owner reads it in the chat

@@ -169,7 +169,7 @@ fn wa_interior_swim_scene_reaches_deep_water() {
     assert!(!found.is_empty(), "some flooded interior is reachable from its door");
 
     // The scene: registered, names the check, its camera on an arrival of a candidate.
-    let scenes = super::parse(super::BUILT_IN, "built-in").expect("scenes.ron parses");
+    let scenes = super::parse(&mw_base::GAME.text("scenes.ron"), "built-in").expect("scenes.ron parses");
     let scene = scenes.iter().find(|s| s.name == SCENE).expect("the scene is registered");
     assert!(scene.checks.iter().any(|c| c == CHECK), "{SCENE} names {CHECK}");
     let cell = scene.cell.as_deref().expect("the scene names its cell");

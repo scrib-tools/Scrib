@@ -1,6 +1,6 @@
 # Base content as a folder
 
-> **Agent summary (2026-12-08).** Status: slices 1 to 3 built (2026-12-08); 4 and 5 wait (owner 2026-12-08: the animation graph first, combat later). Owner go 2026-12-08
+> **Agent summary (2026-12-08).** Status: slices 1 to 3 built (2026-12-08), 5 built (2026-12-13); 4 waits (owner 2026-12-08: the animation graph first, combat later). Owner go 2026-12-08
 > (audit `docs/reviews/data-vs-code-audit-2026-12-08.html`, step 2). Framework side: `superfargoth/docs/specs/mods.md`
 > "Base content folders". No new research: that spec and the audit hold the sources.
 
@@ -26,7 +26,7 @@ manifest, kinds of object stay closed lists (later steps of the audit).
 | sword moveset, sparring schedule | `mw_combat/src/lib.rs:46-49` | no: `mw_player_bevy/src/combat.rs:444`, `lib.rs:156`, `dummy.rs:142` |
 | action rules | `sf_action/src/lib.rs:93-102` | no: `mw_player_bevy/src/lib.rs:322` |
 | weather extra presets | `mw_mods/src/lib.rs:67` | yes |
-| levels, their kits, the scene list | `mw_exterior_bevy/src/level.rs:74`, `level/kit.rs:14`, `apps/bevyrrowind/src/scenes.rs:21` | no; a file on disk wins over the copy |
+| levels, their kits, the scene list | nothing since slice 5 (2026-12-13): `bevyrrowind/base/levels/*.ron`, `*.kit.ron`, `base/scenes.ron`, read through `mw_base::GAME` | not the VFS: `level::find` / `names` and `scenes::load` read the folder directly (no mod layer yet) |
 
 About 35 test files also `include_str!` the same files, so a text edit rebuilds those test binaries too.
 
@@ -44,6 +44,7 @@ bevyrrowind/base/animation/            graphs/, poses/, sources.ron
 bevyrrowind/base/dialogue/  ai/        replies, checks, chat; lamp_rounds
 bevyrrowind/base/combat/               movesets/sword_1h.ron, sparring.ron
 bevyrrowind/base/weather/              extra-presets.ron
+bevyrrowind/base/levels/ scenes.ron    test levels, kits (<name>.kit.ron), the scene list (slice 5)
 ```
 
 VFS paths stay as they are, so mods that replace a file keep working. Exception: the two `sf_ai` files move from
@@ -72,7 +73,7 @@ the poses its manifest's slots play (`SourcesManifest::poses`), so a mod's pose 
 | 2 | `sf_base`, `mw_base`; move the records, dialogue, AI and weather files; mount the folders; tests read `text()` | `RecordDb` holds the same records before and after (dump compared once); a new file in `records/` is applied |
 | 3 | `mw_graphs` files move; poses taken from the manifest's slots; the bake takes its manifest from the VFS it was given everywhere | bake product keys unchanged; a mod's pose file under a made-up name is baked |
 | 4 | moveset, sparring and action rules read through the VFS | a mod layer that changes one attack's field changes the compiled sheet, and one rule the rule set |
-| 5 | levels, kits and scenes listed from their folders | a level file dropped in `levels/` is listed and opens by name |
+| 5 (built 2026-12-13) | levels, kits and scenes listed from their folders. Moved to `bevyrrowind/base/levels/` and `base/scenes.ron`; `level::names()` lists the folder, `level::find` / `kit::find` read it, `scenes::load` reads `--file` else the folder (the cwd and exe-folder copies and the built-in lists are gone); tests read `mw_base::GAME.text(..)` | `level::tests::a_level_file_dropped_into_levels_is_listed_and_opens_by_name` (a made-up folder and level name) |
 
 After slices 2, 3 and 4: edit one moved file, run `cargo_turn.sh test -p <crate that reads it> --no-run`, expect no
 "Compiling" line. `node tools/content-census.mjs --update-baseline` locks in the lower `embed` count.

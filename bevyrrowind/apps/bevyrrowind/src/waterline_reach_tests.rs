@@ -47,7 +47,7 @@ const LENS_OFFSET_M: f64 = 1.5;
 /// The scene, its eye and view rotation ("+h" resolved on the installed terrain or the sea as
 /// `view` does), after checking it names `check` and floats over open water.
 fn scene_camera(db: &sf_records::RecordDb, check: &str) -> (DVec3, Quat) {
-    let scenes = super::parse(super::BUILT_IN, "built-in").expect("scenes.ron parses");
+    let scenes = super::parse(&mw_base::GAME.text("scenes.ron"), "built-in").expect("scenes.ron parses");
     let scene = scenes.iter().find(|s| s.name == SCENE).expect("the scene is registered");
     assert!(scene.checks.iter().any(|c| c == check), "{SCENE} names {check}");
     let raw = scene.camera.as_deref().expect("the scene fixes its camera");

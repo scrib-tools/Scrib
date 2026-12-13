@@ -344,7 +344,7 @@ enum Command {
         /// List the scenes.
         #[arg(long)]
         list: bool,
-        /// Scene registry to read instead of `scenes.ron` (cwd, then next to the exe, then built in).
+        /// Scene registry to read instead of `scenes.ron` (else the base folder's).
         #[arg(long)]
         file: Option<PathBuf>,
         /// More `view` flags after the scene's own, e.g. `--off farfield`, `--dlss quality`.

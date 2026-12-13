@@ -25,7 +25,7 @@ const NO_IDLE: f32 = -1.0;
 
 /// The tunables the scene sets (`--set` in `scenes.ron`).
 fn scene_tunables() -> Vec<(&'static str, &'static str)> {
-    let text = include_str!("../../../../scenes.ron");
+    let text: &'static str = Box::leak(mw_base::GAME.text("scenes.ron").into_boxed_str());
     let scene = text.split("name: \"level-street-life\"").nth(1).expect("the scene").split("checks:").next().unwrap_or_default();
     scene.split('"').filter(|s| s.starts_with("interact.")).filter_map(|s| s.split_once('=')).collect()
 }
@@ -177,7 +177,8 @@ fn rain_falls_in_no_other_level() {
     };
     for rainy in [false, true] {
         assert!(falls(&mw_world::ids::exterior(), rainy));
-        for &(name, _) in crate::level::BUILT_IN {
+        for name in crate::level::names() {
+            let name = name.as_str();
             assert_eq!(falls(&crate::level::worldspace(name), rainy), rainy && name == LEVEL, "{name}");
         }
     }

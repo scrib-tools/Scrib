@@ -7,9 +7,8 @@
 //! `view` path unchanged, so scenes need no rendering code of their own.
 //! Runtime A/B keys come from [`mw_devtools_bevy::live_ab`].
 //!
-//! The registry is read from, in order: `--file`, `scenes.ron` in the
-//! current folder, `scenes.ron` next to the exe, and the copy built into
-//! the exe (`bevyrrowind/scenes.ron` at build time).
+//! The registry is read from `--file`, else `scenes.ron` of the game's base folder (`mw_base::GAME`:
+//! `bevyrrowind/base/` in a checkout, `base/game` beside the exe). Nothing is compiled in.
 
 use std::path::{Path, PathBuf};
 
@@ -17,8 +16,7 @@ use clap::Parser;
 use mw_game_core::scenes::SceneDef;
 use serde::Deserialize;
 
-/// The registry built into the exe.
-const BUILT_IN: &str = include_str!("../../../scenes.ron");
+/// `scenes.ron` of the base folder.
 const FILE_NAME: &str = "scenes.ron";
 
 /// `scenes.ron`.
@@ -102,21 +100,13 @@ fn find<'a>(scenes: &'a [SceneDef], name: &str) -> crate::Result<&'a SceneDef> {
 
 /// The registry and where it came from.
 fn load(file: Option<&Path>) -> crate::Result<(String, Vec<SceneDef>)> {
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let candidates = file
-        .map(Path::to_path_buf)
-        .into_iter()
-        .chain(std::iter::once(PathBuf::from(FILE_NAME)))
-        .chain(exe_dir.map(|d| d.join(FILE_NAME)));
-    for (i, path) in candidates.enumerate() {
-        match std::fs::read_to_string(&path) {
-            Ok(text) => return Ok((path.display().to_string(), parse(&text, &path.display().to_string())?)),
-            // An explicit `--file` must exist.
-            Err(e) if i == 0 && file.is_some() => return Err(format!("{}: {e}", path.display()).into()),
-            Err(_) => {}
-        }
+    if let Some(path) = file {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        return Ok((path.display().to_string(), parse(&text, &path.display().to_string())?));
     }
-    Ok(("built-in".to_owned(), parse(BUILT_IN, "built-in scenes.ron")?))
+    let text = mw_base::GAME.read(FILE_NAME)?;
+    let source = mw_base::GAME.dir()?.join(FILE_NAME).display().to_string();
+    Ok((source.clone(), parse(&text, &source)?))
 }
 
 fn parse(text: &str, source: &str) -> crate::Result<Vec<SceneDef>> {
@@ -187,7 +177,7 @@ mod tests {
 
     #[test]
     fn built_in_registry_parses() {
-        let scenes = parse(BUILT_IN, "built-in").expect("scenes.ron parses");
+        let scenes = parse(&mw_base::GAME.text(FILE_NAME), "built-in").expect("scenes.ron parses");
         assert!(!scenes.is_empty());
         for s in &scenes {
             let args = view_args(s, vec![]);
@@ -202,7 +192,7 @@ mod tests {
     /// it fixes an hour (an exterior), so only the arm differs (CONTRIBUTING "Tests and visual checks").
     #[test]
     fn look_comparisons_fix_everything_but_the_arm() {
-        let scenes = parse(BUILT_IN, "built-in").expect("scenes.ron parses");
+        let scenes = parse(&mw_base::GAME.text(FILE_NAME), "built-in").expect("scenes.ron parses");
         let compared: Vec<_> = scenes.iter().filter(|s| s.ab.is_some()).collect();
         assert!(!compared.is_empty(), "the registry has a scene with `ab`");
         for s in compared {
@@ -230,7 +220,7 @@ mod tests {
     /// camera (the level's first) and names the Water Walking check.
     #[test]
     fn the_water_lab_scene_is_registered() {
-        let scenes = parse(BUILT_IN, "built-in").expect("scenes.ron parses");
+        let scenes = parse(&mw_base::GAME.text(FILE_NAME), "built-in").expect("scenes.ron parses");
         let scene = find(&scenes, "level-water").expect("scene");
         assert_eq!(scene.level.as_deref(), Some(mw_exterior_bevy::level::water_lab::LEVEL));
         assert_eq!(scene.hour, Some(12.0));
@@ -256,7 +246,7 @@ mod tests {
     /// Flags after the scene name win, also over flags the scene sets itself.
     #[test]
     fn extra_flags_override_the_scene() {
-        let scenes = parse(BUILT_IN, "built-in").expect("scenes.ron parses");
+        let scenes = parse(&mw_base::GAME.text(FILE_NAME), "built-in").expect("scenes.ron parses");
         let camera_of = |s: &SceneDef, extra: &[&str]| {
             let args = view_args(s, extra.iter().map(|&a| a.to_owned()).collect());
             match crate::Cli::try_parse_from(std::iter::once("bevyrrowind".to_owned()).chain(args)).expect("parses").command {
@@ -273,7 +263,7 @@ mod tests {
     /// A scene that places its camera keeps it (no player mode at the start).
     #[test]
     fn fixed_camera_scenes() {
-        let scenes = parse(BUILT_IN, "built-in").expect("scenes.ron parses");
+        let scenes = parse(&mw_base::GAME.text(FILE_NAME), "built-in").expect("scenes.ron parses");
         assert!(scenes.iter().find(|s| s.camera.is_some()).expect("a scene with its own camera").fixed_camera());
         let mut free = scenes[0].clone();
         free.camera = None;
@@ -285,7 +275,7 @@ mod tests {
 
     #[test]
     fn prefix_lookup() {
-        let scenes = parse(BUILT_IN, "built-in").expect("scenes.ron parses");
+        let scenes = parse(&mw_base::GAME.text(FILE_NAME), "built-in").expect("scenes.ron parses");
         let first = &scenes[0];
         assert_eq!(find(&scenes, &first.name.to_ascii_uppercase()).expect("exact").name, first.name);
         assert!(find(&scenes, "no-such-scene-xyz").is_err());

@@ -80,9 +80,8 @@ const BACKREST_SINK_M: f32 = 0.05;
 const PELVIS_ABOVE_TOP_M: (f32, f32) = (0.02, 0.20);
 
 fn level() -> Level {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../levels/{LEVEL}.ron"));
-    Level::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
+    let text = mw_base::GAME.text(&format!("levels/{LEVEL}.ron"));
+    Level::parse(&text).unwrap()
 }
 
 pub(super) fn model_of(skeleton: &Skeleton, local: &LocalPose) -> Vec<Affine3A> {

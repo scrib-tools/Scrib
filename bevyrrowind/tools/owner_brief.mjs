@@ -7,7 +7,7 @@
 //   node bevyrrowind/tools/owner_brief.mjs level-sparring --all       # every check the scene or its kit names
 //   node bevyrrowind/tools/owner_brief.mjs --lint                     # every scene: only keys that point at game keys
 //
-// Reads: `scenes.ron` (the scene: level, hour, camera, flags, description, look_for, checks), `levels/<level>.kit.ron`
+// Reads: `base/scenes.ron` (the scene: level, hour, camera, flags, description, look_for, checks), `base/levels/<level>.kit.ron`
 // (the kit's keys and its check questions), `docs/visual-checks.md` (status per check) and `docs/visual-checks/*.md`
 // (the entry, when the kit has no questions for it), and the game's default bindings (`mw_controls_bevy`) to name what
 // every key quoted in a check or in the scene's description does in the game. Prints plain text for the session to
@@ -34,7 +34,7 @@ if (!sceneArg && !lint) {
 }
 
 // ---- shared: scenes, check status and entries, game bindings ----
-const scenes = read("scenes.ron").split("\n");
+const scenes = read("base/scenes.ron").split("\n");
 const index = read("docs/visual-checks.md").split("\n");
 const status = (id) => {
     const l = index.find((x) => x.startsWith(`${id} | `));
@@ -80,7 +80,7 @@ function brief(scene, wanted, every) {
     }
 
     // ---- the kit ----
-    const kitPath = entry.level && `levels/${entry.level}.kit.ron`;
+    const kitPath = entry.level && `base/levels/${entry.level}.kit.ron`;
     const kit = kitPath && existsSync(join(GAME, kitPath)) ? read(kitPath) : null;
     const kitKeys = []; // [key, label]
     const kitChecks = new Map(); // id -> {look_for, questions}

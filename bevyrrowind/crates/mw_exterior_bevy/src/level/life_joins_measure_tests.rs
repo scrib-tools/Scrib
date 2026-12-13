@@ -46,8 +46,8 @@ fn feet_local(skeleton: &Skeleton, clip: &Clip, feet: [usize; 2], t: f32) -> [Ve
 #[ignore = "measurement: BG-192/193 stance and skate of the life-actions pieces"]
 #[allow(clippy::too_many_lines, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 fn life_actions_stance_and_skate() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../levels/{LEVEL}.ron"));
-    let level = Level::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let text = mw_base::GAME.text(&format!("levels/{LEVEL}.ron"));
+    let level = Level::parse(&text).unwrap();
     let Ok((install, _)) = mw_install::MorrowindInstall::detect(None) else {
         eprintln!("no Morrowind install detected; skipping");
         return;

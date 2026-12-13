@@ -163,7 +163,7 @@ fn wa_shafts_scene_reaches_the_shafts() {
     let db = &content.db;
 
     // The scene: registered, names the check, clear weather, its camera 3-5 m under over the bed.
-    let scenes = super::parse(super::BUILT_IN, "built-in").expect("scenes.ron parses");
+    let scenes = super::parse(&mw_base::GAME.text("scenes.ron"), "built-in").expect("scenes.ron parses");
     let scene = scenes.iter().find(|s| s.name == SCENE).expect("the scene is registered");
     assert!(scene.checks.iter().any(|c| c == CHECK), "{SCENE} names {CHECK}");
     assert!(scene.flags.windows(2).any(|w| w[0] == "--weather" && w[1] == "clear"), "{SCENE} fixes a clear sky");

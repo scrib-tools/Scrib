@@ -12,7 +12,7 @@ use sf_level::Level;
 
 use super::*;
 
-const LEVEL: &str = include_str!("../../../levels/flat-slopes.ron");
+static LEVEL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("levels/flat-slopes.ron"));
 
 #[derive(Resource)]
 pub(crate) struct Statics(StaticWorld);
@@ -56,7 +56,7 @@ fn app_with(fps: u32, keymap: &sf_ui::Keymap) -> (App, Entity) {
 
 /// [`app_with`], `setup` adding plugins before the app finishes.
 pub(crate) fn app_setup(fps: u32, keymap: &sf_ui::Keymap, setup: impl FnOnce(&mut App)) -> (App, Entity) {
-    app_on(&Level::parse(LEVEL).expect("flat-slopes parses"), fps, keymap, setup)
+    app_on(&Level::parse(&LEVEL).expect("flat-slopes parses"), fps, keymap, setup)
 }
 
 /// [`app_setup`] on `level`.
@@ -438,7 +438,7 @@ fn arrival_waits_for_the_floor_cell_then_lands() {
     use sf_world_bevy::{Streaming, StreamingConfig};
 
     let ws = WorldspaceId::new("test");
-    let level = Level::parse(LEVEL).expect("flat-slopes parses");
+    let level = Level::parse(&LEVEL).expect("flat-slopes parses");
     let floor_y = 0.0;
     let (mut app, player) = app(60);
     let above = pos(level.spawn("start").unwrap().at + Vec3::Y * 1.5);
@@ -538,7 +538,7 @@ fn feet_y(app: &App, player: Entity) -> f32 {
 /// put on its top (two-stage ground find) and seeds `last_ground`. Sanity only.
 #[test]
 fn release_places_the_feet_on_the_floor_and_seeds_last_ground() {
-    let start = pos(Level::parse(LEVEL).unwrap().spawn("start").unwrap().at);
+    let start = pos(Level::parse(&LEVEL).unwrap().spawn("start").unwrap().at);
     for dy in [0.4, -0.3] {
         let (mut app, player) = gated(Physics::default());
         app.world_mut().get_mut::<ActionBody>(player).unwrap().teleport(start.offset(Vec3::Y * dy), 0.0);
@@ -558,7 +558,7 @@ fn release_places_the_feet_on_the_floor_and_seeds_last_ground() {
 /// Sanity only: returned, no NaN, on the floor.
 #[test]
 fn fall_into_the_interior_void_returns_to_the_arrival_spot() {
-    let start = pos(Level::parse(LEVEL).unwrap().spawn("start").unwrap().at);
+    let start = pos(Level::parse(&LEVEL).unwrap().spawn("start").unwrap().at);
     // The 80 m floor's bounds: the lowest fixed body is its bottom, y -0.5.
     let (physics, _) = boxes(&[(Vec3::new(0.0, -0.25, 0.0), Vec3::new(40.0, 0.25, 40.0), Layer::STATIC)]);
     let (mut app, player) = gated(physics);

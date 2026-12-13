@@ -2318,6 +2318,7 @@ dependencies = [
  "mw_assets",
  "mw_audio_bevy",
  "mw_bake",
+ "mw_base",
  "mw_boot_bevy",
  "mw_devtools_bevy",
  "mw_doors_bevy",

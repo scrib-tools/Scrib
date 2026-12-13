@@ -219,7 +219,8 @@ fn a_seyda_neen_guards_greeting_offers_the_guard_replies() {
 
 /// The talk lab's cast (`levels/talk-lab.ron`, owner check DJ-15), read from the level file.
 fn talk_lab_cast() -> Vec<String> {
-    include_str!("../../../../levels/talk-lab.ron")
+    mw_base::GAME
+        .text("levels/talk-lab.ron")
         .lines()
         .filter_map(|l| l.trim().strip_prefix("(id: \"")?.split('"').next().map(str::to_owned))
         .collect()

@@ -57,7 +57,7 @@ variant (`--off ...`, `--dlss ...`) itself; the owner never types commands or re
    `confirmed` or `rejected: <what you saw>`, optionally with a camera from
    F9 or a screenshot from F12. A rejected entry becomes a line in `docs/bugs.md`; agents pick bugs up there.
 
-Scenes live in `bevyrrowind/scenes.ron` (name, cell, camera, hour, flags,
+Scenes live in `bevyrrowind/base/scenes.ron` (name, cell, camera, hour, flags,
 what to look for). The exe reads `scenes.ron` from the current folder first,
 then next to the exe, then its built-in copy, so a scene can be tweaked in
 `play\scenes.ron` without a rebuild. From the repo: `cargo dev scene <name>`

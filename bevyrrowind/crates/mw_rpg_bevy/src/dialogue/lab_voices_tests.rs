@@ -32,7 +32,7 @@ const HZ: f64 = 60.0;
 const RANDOM100: f32 = 50.0;
 
 /// The level file's actors and spawns.
-const TALK_LAB: &str = include_str!("../../../../levels/talk-lab.ron");
+static TALK_LAB: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("levels/talk-lab.ron"));
 
 #[derive(Resource, Default)]
 struct Heard(Vec<BarkLine>);

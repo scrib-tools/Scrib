@@ -153,7 +153,7 @@ const HAGGLE_FAIL: &str = "Friend? We met a minute ago.";
 #[test]
 fn the_talk_lab_trader_offers_checks_and_gated_options() {
     let Some(db) = real_db() else { return };
-    assert!(include_str!("../../../../levels/talk-lab.ron").contains("(id: \"arrille\""), "Arrille is in the talk lab");
+    assert!(mw_base::GAME.text("levels/talk-lab.ron").contains("(id: \"arrille\""), "Arrille is in the talk lab");
     assert!(db.get::<Npc>(&id("arrille")).is_some(), "an NPC record");
     let names = mw_rpg::checks::stat_names(&db);
     let (merc_name, speech_name) = (&names[&id("mercantile")], &names[&id("speechcraft")]);

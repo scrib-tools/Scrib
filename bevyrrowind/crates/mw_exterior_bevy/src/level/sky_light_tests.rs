@@ -138,7 +138,7 @@ fn the_kit_key_flips_the_sky_light_tunable() {
     app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
     app.register_tunables(sf_surface_bevy::TUNABLES);
     app.register_tunables(sf_sky_bevy::sf_sky::exposure::TUNABLES);
-    app.insert_resource(ActiveKit { scene: "level-sky-light".into(), kit: Kit::parse(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../levels/sky-light.kit.ron")).unwrap()).unwrap() });
+    app.insert_resource(ActiveKit { scene: "level-sky-light".into(), kit: Kit::parse(&mw_base::GAME.text("levels/sky-light.kit.ron")).unwrap() });
     app.add_plugins(ScenekitPlugin);
     app.update();
     let on = |app: &App| {
@@ -158,7 +158,7 @@ fn the_kit_key_flips_the_sky_light_tunable() {
 /// The scene's flags: noon, clear, the eye adapting, the sky light on at the start.
 #[test]
 fn the_scene_holds_its_conditions() {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes.ron")).unwrap();
+    let text = mw_base::GAME.text("scenes.ron");
     let at = text.find("name: \"level-sky-light\"").expect("the scene is registered");
     let scene = &text[at..text[at..].find("        ),").map_or(text.len(), |e| at + e)];
     for want in ["level: \"sky-light\"", "hour: 12.0", "\"--weather\", \"clear\"", "exposure.mode=auto", "gi.sky.enabled=true", "GI-sky-1"] {

@@ -14,10 +14,9 @@ use crate::avatar::PlayerFeed;
 use crate::tests::{Statics, action, app_on, mock, root};
 use crate::tests_avatar::ik_asset_with;
 
-/// `levels/<file>` of the checkout.
+/// `levels/<file>` of the game's base folder.
 fn file(file: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../levels").join(file);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    mw_base::GAME.text(&format!("levels/{file}"))
 }
 
 fn level() -> Level {

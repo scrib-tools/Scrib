@@ -125,11 +125,11 @@ sf_worldgen.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 # `rock_materials.rs` (RG-P4): the adapter's `worldgen/rock_textures.toml`.
 toml.workspace = true
+# Levels, kits and scenes are read from the game's base folder (base content slice 5).
+mw_base.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
-# The shipped records, for tests.
-mw_base.workspace = true
 # `level/water_lab` tests: the game's effect table.
 mw_effects.workspace = true
 # `level/water_lab` tests (WT-5a): the placed props' meshes (emitters, bounds) on the real install.

@@ -74,35 +74,6 @@ pub mod water_lab;
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
 
-/// Levels built into the exe (the repo's `levels/`), used when no file is found.
-const BUILT_IN: &[(&str, &str)] = &[
-    ("flat-slopes", include_str!("../../../levels/flat-slopes.ron")),
-    ("ledges", include_str!("../../../levels/ledges.ron")),
-    ("robe-walk", include_str!("../../../levels/robe-walk.ron")),
-    ("light-lab", include_str!("../../../levels/light-lab.ron")),
-    ("anim-lab", include_str!("../../../levels/anim-lab.ron")),
-    ("arena", include_str!("../../../levels/arena.ron")),
-    ("sparring", include_str!("../../../levels/sparring.ron")),
-    ("shapes-bench", include_str!("../../../levels/shapes-bench.ron")),
-    ("texture-lab", include_str!("../../../levels/texture-lab.ron")),
-    ("rock-lab", include_str!("../../../levels/rock-lab.ron")),
-    ("cloud-lab", include_str!("../../../levels/cloud-lab.ron")),
-    ("shadow-lab", include_str!("../../../levels/shadow-lab.ron")),
-    ("perception-lab", include_str!("../../../levels/perception-lab.ron")),
-    ("water-lab", include_str!("../../../levels/water-lab.ron")),
-    ("texture-stream-lab", include_str!("../../../levels/texture-stream-lab.ron")),
-    ("talk-lab", include_str!("../../../levels/talk-lab.ron")),
-    ("ai-lab", include_str!("../../../levels/ai-lab.ron")),
-    ("life-lab", include_str!("../../../levels/life-lab.ron")),
-    ("life-actions", include_str!("../../../levels/life-actions.ron")),
-    ("creature-lab", include_str!("../../../levels/creature-lab.ron")),
-    ("grip-lab", include_str!("../../../levels/grip-lab.ron")),
-    ("object-use", include_str!("../../../levels/object-use.ron")),
-    ("pose-lab", include_str!("../../../levels/pose-lab.ron")),
-    ("street-life", include_str!("../../../levels/street-life.ron")),
-    ("turns", include_str!("../../../levels/turns.ron")),
-];
-
 /// When `view level:` started: the load time is measured from here.
 pub static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -167,7 +138,6 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
     named.unwrap_or(&level.cameras[0])
 }
 
-/// The first `levels/<file>` in the current folder, next to the exe, or in the checkout this was built from.
 /// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `mw_walkers_bevy::stand_in`): on
 /// at the preset layer, so a command line or the console still turns it off.
 fn stand_ins_on(tunables: Option<ResMut<sf_tunables_bevy::Tunables>>) {
@@ -177,31 +147,51 @@ fn stand_ins_on(tunables: Option<ResMut<sf_tunables_bevy::Tunables>>) {
     }
 }
 
-fn file_text(file: &str) -> Option<(PathBuf, String)> {
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let checkout = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../levels"));
-    [Some(PathBuf::from("levels")), exe_dir.map(|d| d.join("levels")), Some(checkout)].into_iter().flatten().find_map(|dir| {
-        let path = dir.join(file);
-        std::fs::read_to_string(&path).ok().map(|text| (path, text))
-    })
+/// `levels/<file>` of a base folder: the file and its path. Read at run time, so a level edited or dropped in while a
+/// dev build runs is found.
+fn file_text_in(base: &mw_base::BaseFolder, file: &str) -> Option<(PathBuf, String)> {
+    let path = format!("levels/{file}");
+    let text = base.read(&path).ok()?;
+    Some((base.dir().ok()?.join(path), text))
 }
 
-/// A level by name ([`file_text`] of `<name>.ron`, then built in) or by `.ron` path; parsed and validated.
+/// [`file_text_in`] the game's base folder (`mw_base::GAME`: `bevyrrowind/base/` in a checkout, `base/game` beside the exe).
+fn file_text(file: &str) -> Option<(PathBuf, String)> {
+    file_text_in(&mw_base::GAME, file)
+}
+
+/// The names of the levels in `levels/` of a base folder (every `<name>.ron` that is not a kit), sorted.
+pub fn names_in(base: &mw_base::BaseFolder) -> Vec<String> {
+    base.files("levels", "ron")
+        .iter()
+        .filter_map(|f| f.strip_prefix("levels/")?.strip_suffix(".ron"))
+        .filter(|n| !Path::new(n).extension().is_some_and(|e| e.eq_ignore_ascii_case("kit")))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The names of the game's levels, from its folder: there is no list in Rust.
+pub fn names() -> Vec<String> {
+    names_in(&mw_base::GAME)
+}
+
+/// A level by name (`levels/<name>.ron` of the game's base folder) or by `.ron` path; parsed and validated.
 pub fn find(name: &str) -> Result<(String, Level), Box<dyn std::error::Error>> {
+    find_in(&mw_base::GAME, name)
+}
+
+/// [`find`] in a given base folder.
+pub fn find_in(base: &mw_base::BaseFolder, name: &str) -> Result<(String, Level), Box<dyn std::error::Error>> {
     let parse = |text: &str, source: &str| Level::parse(text).map_err(|e| format!("{source}: {e}"));
     if Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("ron")) {
         let text = std::fs::read_to_string(name).map_err(|e| format!("{name}: {e}"))?;
         return Ok((name.to_owned(), parse(&text, name)?));
     }
-    if let Some((path, text)) = file_text(&format!("{name}.ron")) {
-        let source = path.display().to_string();
-        return Ok((source.clone(), parse(&text, &source)?));
-    }
-    let (_, text) = BUILT_IN
-        .iter()
-        .find(|(n, _)| n.eq_ignore_ascii_case(name))
-        .ok_or_else(|| format!("no level {name:?} (levels/<name>.ron; built in: {})", BUILT_IN.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ")))?;
-    Ok(("built-in".to_owned(), parse(text, &format!("built-in {name}"))?))
+    let Some((path, text)) = file_text_in(base, &format!("{name}.ron")) else {
+        return Err(format!("no level {name:?} (levels/<name>.ron of the base folder; there: {})", names_in(base).join(", ")).into());
+    };
+    let source = path.display().to_string();
+    Ok((source.clone(), parse(&text, &source)?))
 }
 
 /// The level's streaming index (its actors and coverage markers:
@@ -641,20 +631,38 @@ mod tests {
         assert!(needs_nav(&lab("arena"), &[]), "the arena's dummies");
     }
 
+    /// Base content slice 5: a level file dropped into `levels/` is listed and opens by name, with no line of Rust
+    /// (a made-up folder and name; its kit is not a level).
     #[test]
-    fn built_in_levels_parse() {
-        for (name, _) in BUILT_IN {
+    fn a_level_file_dropped_into_levels_is_listed_and_opens_by_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root: &'static str = Box::leak(tmp.path().to_str().unwrap().to_owned().into_boxed_str());
+        let base = mw_base::BaseFolder::new("made-up", root);
+        std::fs::create_dir_all(tmp.path().join("levels")).unwrap();
+        assert!(names_in(&base).is_empty() && find_in(&base, "zz-dropped").is_err());
+        let level = mw_base::GAME.text("levels/flat-slopes.ron").replace("name: \"flat-slopes\"", "name: \"zz-dropped\"");
+        std::fs::write(tmp.path().join("levels/zz-dropped.ron"), level).unwrap();
+        std::fs::write(tmp.path().join("levels/zz-dropped.kit.ron"), "not a level").unwrap();
+        assert_eq!(names_in(&base), ["zz-dropped"]);
+        assert_eq!(find_in(&base, "zz-dropped").expect("opens by name").1.name, "zz-dropped");
+    }
+
+    #[test]
+    fn every_level_file_parses() {
+        let names = names();
+        assert!(names.len() >= 25, "the levels folder is read: {names:?}");
+        for name in &names {
             let (_, level) = find(name).expect("level parses");
-            assert_eq!(level.name, *name, "file name and level name agree");
+            assert_eq!(&level.name, name, "file name and level name agree");
         }
     }
 
     /// The framework's headless course tests run on a copy of `ledges`.
     #[test]
     fn framework_copy_of_ledges_agrees() {
-        let framework = include_str!("../../../../superfargoth/crates/sf_level/tests/levels/ledges.ron");
-        let ours = BUILT_IN.iter().find(|(n, _)| *n == "ledges").map(|(_, t)| *t).unwrap_or_default();
-        assert_eq!(framework.replace("\r\n", "\n"), ours.replace("\r\n", "\n"), "copy levels/ledges.ron to superfargoth's sf_level/tests/levels/");
+        let framework = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../superfargoth/crates/sf_level/tests/levels/ledges.ron")).unwrap();
+        let ours = mw_base::GAME.text("levels/ledges.ron");
+        assert_eq!(framework.replace("\r\n", "\n"), ours.replace("\r\n", "\n"), "copy base/levels/ledges.ron to superfargoth's sf_level/tests/levels/");
     }
 
     /// Placements: every actor plus markers

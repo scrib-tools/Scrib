@@ -522,8 +522,7 @@ mod tests {
         assert!(app.world().get::<sf_ai_bevy::AiWatchful>(guard).is_some());
         assert!(app.world().get::<sf_ai_bevy::AiWatchful>(villager).is_none());
 
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../levels");
-        let read = |name: &str| Level::parse(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap();
+        let read = |name: &str| Level::parse(&mw_base::GAME.text(&format!("levels/{name}"))).unwrap();
         let guards = read("perception-lab.ron").actors;
         assert_eq!(guards.len(), 6);
         assert!(guards.iter().all(|a| a.watchful), "every perception lab guard is on watch");

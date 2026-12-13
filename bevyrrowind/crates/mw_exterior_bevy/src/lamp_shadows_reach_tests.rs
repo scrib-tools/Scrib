@@ -145,7 +145,7 @@ fn v2_real_world_scenes_have_lamps_npcs_and_statics_near_their_cameras() {
     let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
     let content = mw_records::load(&vfs, &install.game_files()).unwrap();
     let db = &content.db;
-    let registry = include_str!("../../../scenes.ron");
+    let registry = mw_base::GAME.text("scenes.ron");
     let scene = |name: &str| {
         let start = registry.find(&format!("name: \"{name}\"")).unwrap_or_else(|| panic!("scene {name}"));
         let entry = &registry[start..start + registry[start..].find("

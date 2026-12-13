@@ -77,6 +77,8 @@ mw_physics = { path = "../../crates/mw_physics" }
 mw_player_bevy.workspace = true
 # The `view` and `character` viewers (app-split.md slice 12).
 mw_viewers_bevy.workspace = true
+# `scenes.ron` is read from the game's base folder (base content slice 5).
+mw_base.workspace = true
 mw_mods.workspace = true
 mw_records.workspace = true
 mw_weather.workspace = true

@@ -225,7 +225,7 @@ mod tests {
     /// `scenes` tests), and the tunable reaches the sky's light step.
     #[test]
     fn scene_switches_the_sun_step_live() {
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab\"").expect("scene level-shadow-lab");
         let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
         for needle in [
@@ -276,7 +276,7 @@ mod tests {
         }
         assert!(level.cameras.iter().any(|c| c.name == "lantern"), "camera lantern");
 
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-lantern\"").expect("scene level-shadow-lab-lantern");
         let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
         for needle in [
@@ -304,7 +304,7 @@ mod tests {
     /// tunable reaches the v2 host live (local-shadows v2 L3).
     #[test]
     fn the_lantern_corner_switches_the_v2_lamp_shadows_live() {
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-lantern-v2\"").expect("scene level-shadow-lab-lantern-v2");
         let entry = &registry[start..start + registry[start..].find("
         ),").expect("entry end")];
@@ -368,7 +368,7 @@ mod tests {
         }
         assert!(level.cameras.iter().any(|c| c.name == "cage"), "camera cage");
 
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-cage\"").expect("scene level-shadow-lab-cage");
         let entry = &registry[start..start + registry[start..].find("
         ),").expect("entry end")];
@@ -396,7 +396,7 @@ mod tests {
         assert!((close.eye - Vec3::new(-3.0, 1.5, -6.0)).length() < 3.0, "within 3 m of the 5 m post");
         assert!((close.eye - Vec3::new(-2.5, 0.9, -5.0)).length() < 2.1, "about 2 m from the figure");
 
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-sun-near\"").expect("scene level-shadow-lab-sun-near");
         let entry = &registry[start..start + registry[start..].find("
         ),").expect("entry end")];
@@ -418,7 +418,7 @@ mod tests {
         let picket = level.objects.iter().find(|o| o.name.as_deref() == Some("near-picket-4")).expect("picket").at;
         assert!((kernel.eye - lattice).length() < 6.5 && (kernel.eye - picket).length() < 6.5, "within the first sun cascade (10.9 m)");
 
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         for (scene, camera, hour, check) in [("level-shadow-lab-kernel", "kernel", "15.5", "SH-40"), ("level-shadow-lab-cage-kernel", "cage", "22.0", "SH-41")] {
             let start = registry.find(&format!("name: \"{scene}\"")).unwrap_or_else(|| panic!("scene {scene}"));
             let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
@@ -463,7 +463,7 @@ mod tests {
             assert!((12.0..24.0).contains(&d), "{name} at {d} m: in the second cascade");
             assert!(!object.collide, "{name}: no static collider under a mover");
         }
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-movers\"").expect("scene level-shadow-lab-movers");
         let entry = &registry[start..start + registry[start..].find("\n        ),").expect("entry end")];
         for needle in ["level: \"shadow-lab\"", "camera: \"movers\"", "hour: 15.5", "\"--weather\", \"clear\"", "set: \"shadow.sun.hold.movers\"", "\"SH-42\""] {
@@ -512,7 +512,7 @@ mod tests {
         let camera = level.cameras.iter().find(|c| c.name == "contact").expect("camera contact");
         assert!((camera.eye - object("contact-table").at).length() < 3.0, "the camera within 3 m of the table");
 
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-contact\"").expect("scene level-shadow-lab-contact");
         let entry = &registry[start..start + registry[start..].find("
         ),").expect("entry end")];
@@ -562,7 +562,7 @@ mod tests {
         let camera = level.cameras.iter().find(|c| c.name == "contact-wide").expect("camera contact-wide");
         assert!(camera.target.x > 0.0 && camera.target.x < street.x, "the camera aims between the table and the street light");
 
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-bg79\"").expect("scene level-shadow-lab-bg79");
         let entry = &registry[start..start + registry[start..].find("
         ),").expect("entry end")];
@@ -588,7 +588,7 @@ mod tests {
         let camera = level.cameras.iter().find(|c| c.name == "attach").expect("camera attach");
         assert!(camera.eye.z > street.z && camera.target.z < street.z && camera.target.z > wall.at.z, "the camera looks past the lamp at the wall");
 
-        let registry = include_str!("../../../../scenes.ron");
+        let registry = mw_base::GAME.text("scenes.ron");
         let start = registry.find("name: \"level-shadow-lab-attach\"").expect("scene level-shadow-lab-attach");
         let entry = &registry[start..start + registry[start..].find("
         ),").expect("entry end")];

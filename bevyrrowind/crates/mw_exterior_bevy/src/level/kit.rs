@@ -1,23 +1,11 @@
-//! A level's scene kit (`levels/<name>.kit.ron` beside the level; `superfargoth/docs/specs/test-scene-kit.md`):
-//! the controls the scene's panel offers. Found as the level is ([`super::file_text`], then built in), so a new kit is
-//! a new file and nothing here; parsed and validated on load; its rows' actions are registered by the lab's module
+//! A level's scene kit (`levels/<name>.kit.ron` of the base folder, beside the level; `superfargoth/docs/specs/test-scene-kit.md`):
+//! the controls the scene's panel offers. Found as the level is ([`super::file_text`]), so a new kit is a new file and
+//! nothing here; parsed and validated on load; its rows' actions are registered by the lab's module
 //! and its bindings checked once the plugins are in (`sf_scenekit_bevy`).
 
 use bevy::prelude::*;
 use sf_scenekit_bevy::sf_scenekit::Kit;
 use sf_scenekit_bevy::{ActiveKit, VerdictFile};
-
-/// Kits built into the exe, used when no file is found. No new ones: a kit is found as a file.
-const BUILT_IN: &[(&str, &str)] = &[
-    ("sparring", include_str!("../../../../levels/sparring.kit.ron")),
-    ("talk-lab", include_str!("../../../../levels/talk-lab.kit.ron")),
-    ("grip-lab", include_str!("../../../../levels/grip-lab.kit.ron")),
-    ("object-use", include_str!("../../../../levels/object-use.kit.ron")),
-    ("pose-lab", include_str!("../../../../levels/pose-lab.kit.ron")),
-    ("ai-lab", include_str!("../../../../levels/ai-lab.kit.ron")),
-    ("street-life", include_str!("../../../../levels/street-life.kit.ron")),
-    ("turns", include_str!("../../../../levels/turns.kit.ron")),
-];
 
 /// The kit of level `name`, if it has one; a kit that does not parse is an error.
 pub fn find(name: &str) -> Result<Option<Kit>, String> {
@@ -25,11 +13,7 @@ pub fn find(name: &str) -> Result<Option<Kit>, String> {
     if let Some((path, text)) = super::file_text(&file) {
         return Kit::parse(&text).map(Some).map_err(|e| format!("{}: {e}", path.display()));
     }
-    BUILT_IN
-        .iter()
-        .find(|(n, _)| n.eq_ignore_ascii_case(name))
-        .map(|(_, text)| Kit::parse(text).map_err(|e| format!("built-in {file}: {e}")))
-        .transpose()
+    Ok(None)
 }
 
 /// Inserts the level's kit for the panel (and the verdict file in the user data folder), if it has one.
@@ -63,15 +47,12 @@ mod tests {
         keymap.actions().flat_map(|a| a.defaults.iter().cloned()).collect()
     }
 
-    /// Every kit: the built-in ones and every `levels/*.kit.ron` file.
+    /// Every `levels/*.kit.ron` file.
     fn kits() -> Vec<(String, Kit)> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../levels");
-        let mut kits: Vec<(String, Kit)> = super::BUILT_IN.iter().map(|(n, t)| ((*n).to_owned(), Kit::parse(t).unwrap_or_else(|e| panic!("{n}: {e}")))).collect();
-        for entry in std::fs::read_dir(&dir).expect("levels/") {
-            let path = entry.unwrap().path();
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if let Some(level) = name.strip_suffix(".kit.ron") {
-                let kit = Kit::parse(&std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut kits = Vec::new();
+        for file in mw_base::GAME.files("levels", "ron") {
+            if let Some(level) = file.strip_prefix("levels/").and_then(|f| f.strip_suffix(".kit.ron")) {
+                let kit = Kit::parse(&mw_base::GAME.text(&file)).unwrap_or_else(|e| panic!("{file}: {e}"));
                 kits.push((level.to_owned(), kit));
             }
         }
