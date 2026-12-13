@@ -225,6 +225,15 @@ timed one-line edit of the measuring agent, reverted.
 
 ## Risks
 
+- **S3a tried 2026-12-13, reverted, parked** (owner: "if we have time"). Part 1 dd8e98d3 made the spec's cuts plus
+  one more (`standing` read the mannerism pace: a core `OwnPace`); upward uses 42 -> 15 (`walkers_groups.mjs` in 56f7ce71).
+  Bug found: `BodyLost` fired from inside the `Remove<Mover>`/`Add<Held>` observers is queued
+  (`DeferredWorld::trigger`, bevy_ecs 0.20.1 `world/deferred_world.rs:796-798`), so on a despawn the cleanup ran after
+  the entity was gone. Redo: no `BodyLost`; `body_lost` keeps its own two observers, `mannerism` adds its own two.
+  Order: Bevy's `conflicting_systems` gave 163 unordered conflicting pairs before, 164 after (new: `cross_bodies` vs
+  `own_intents`), and 32 already-ambiguous pairs swapped; pin them after per-group registration, against the parent.
+  Owner look before S3d: scene `level-village`, camera `green`, Alt+7 evening, `kill` a seated drinker; do people
+  still sit, drink and move on; are the killed sitter's chair and cup let go, nobody stuck; do gestures still play?
 - **S3a is the real work.** About 12 cuts, two of them behaviour-shaped (`BodyLost` observers in place of one cleanup system,
   the performer's asks written by hosts). Their order inside a frame must stay the same: the suite by name, plus one owner
   look at a busy street scene before S3d merges.
