@@ -134,6 +134,10 @@ A level writes the `Preset` layer, so console/`--set`/`--off` values stay above 
 <name>` goes back. Not live: `texture.max_size_px`, `far.handoff_scale`, `render.gi.probes` (`Restart`: stored, the
 note says "applies on restart"). F3 shows the level.
 
+Shaders in a dev build: the framework's WGSL files are embedded (`embedded_asset!` / `load_shader_library!`) and the app's
+`dev` feature turns on `bevy/embedded_watcher`, so saving a `.wgsl` file should reload it without a rebuild (added
+2026-12-13, not yet tried in a live game: the first shader session confirms it here).
+
 ## Tests over the real install: `mw_testkit`
 A test that needs the Morrowind install, its bake or its records asks `mw_testkit` (dev-dependency, `bevyrrowind/crates/mw_testkit`),
 never loads its own: `bake()` (store + manifest), `vanilla()` / `with_graphs()` / `game()` (an `Arc<Vfs>` and `Arc<RecordDb>`; `game()` is
