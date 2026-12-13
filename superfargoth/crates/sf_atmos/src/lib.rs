@@ -47,6 +47,8 @@ mod light2_tests;
 #[cfg(test)]
 mod noise2_tests;
 #[cfg(test)]
+mod sky_shafts_tests;
+#[cfg(test)]
 mod tests;
 
 pub use density::{

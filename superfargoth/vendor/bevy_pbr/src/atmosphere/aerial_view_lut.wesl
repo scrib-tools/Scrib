@@ -77,6 +77,8 @@ struct AtmosphereLightShafts {
     light_dir: vec3<f32>,
     darkness: f32,
     lobe_g: f32,
+    // Sky shafts (`render_sky` only).
+    sky_distance: f32,
 }
 
 @if(ATMOSPHERE_KEY_SINGLE)

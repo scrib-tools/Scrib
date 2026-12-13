@@ -19,8 +19,8 @@
 // deck from above behind the low fog under it.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import bevy_pbr::atmosphere::bindings::view;
-import bevy_pbr::atmosphere::functions::{uv_to_ndc, ndc_to_camera_dist, uv_to_ray_direction};
+import bevy_pbr::atmosphere::bindings::{view, settings, atmosphere_lut_sampler};
+import bevy_pbr::atmosphere::functions::{uv_to_ndc, ndc_to_camera_dist, uv_to_ray_direction, sample_aerial_view_lut};
 import super::cloud_common::Clouds;
 import super::fog::{fog_depths, fog_phase};
 import super::froxel_common::{Froxels, froxel_fog};
@@ -52,6 +52,21 @@ import super::sun_vis_common::SunVisUse;
 // with `enabled` 0 while it is off.
 @group(1) @binding(9) var<uniform> sun_vis: SunVisUse;
 @group(1) @binding(10) var sun_vis_texture: texture_2d<f32>;
+// Sky shafts on cloud pixels (aerial-shadow.md "Sky shafts", round 2): the aerial view LUT's key
+// twin (the key light's single scattering only; vendored `aerial_view_lut.wesl`), or a 1×1×1
+// stand-in holding no light while it doesn't exist.
+@group(1) @binding(11) var aerial_key_lut: texture_3d<f32>;
+
+// The vendored `render_sky.wesl` `sample_aerial_view_key_lut` on this pass's binding: same uvw,
+// first-slice fade and `exp` as `sample_aerial_view_lut`.
+fn sample_aerial_key(uv: vec2<f32>, t: f32) -> vec3<f32> {
+    let t_max = settings.aerial_view_lut_max_distance;
+    let num_slices = f32(settings.aerial_view_lut_size.z);
+    let uvw = vec3(uv, saturate(t / t_max - 0.5 / num_slices));
+    let sample = textureSampleLevel(aerial_key_lut, atmosphere_lut_sampler, uvw, 0.0);
+    let fade = saturate(t / (t_max / num_slices));
+    return exp(sample.rgb) * fade;
+}
 
 // The fog from the camera to `dist` along this pixel's ray: (in-scatter,
 // pre-exposed; transmittance). Near: the froxels; the analytic layers from
@@ -148,6 +163,19 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if edges {
         bank = edge_bank;
         bank_w = max(edge_w, 1e-12);
+    }
+
+    // Sky shafts on cloud pixels: the cloud's colour carries the haze in front of it unmasked
+    // (`cloud_trace.wesl`: `aerial(dist).inscatter × opacity`), while `render_sky` masks the open
+    // sky's; mask that haze's key-light single scattering with the pixel's sky-ray `V_atmo`, to the
+    // cloud's depth (`sf_atmos::sun_visibility::mask_cloud_front`, the twin). Before the fog, which
+    // lies in front of the masked colour.
+    let opacity = 1.0 - acc.a;
+    if sun_vis.enabled != 0u && sun_vis.sky != 0u && opacity > 1e-4 && op_sets[pick] > 1e-4 {
+        let v_atmo = saturate(textureSampleLevel(sun_vis_texture, froxel_sampler, in.uv, 0.0).r);
+        let t = min(dist_sets[pick] / op_sets[pick], settings.aerial_view_lut_max_distance);
+        let key = min(sample_aerial_key(in.uv, t), sample_aerial_view_lut(in.uv, t));
+        acc = vec4(max(acc.rgb - opacity * (1.0 - v_atmo) * key * view.exposure, vec3(0.0)), acc.a);
     }
 
     let fog = clouds.fog;

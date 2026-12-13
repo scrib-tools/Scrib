@@ -77,7 +77,7 @@ pub use shape2::{
     SHARPNESS,
 };
 pub use noise2::{CloudNoise2, Noise2Images, Noise2State, NOISE_DETAIL_KIND, NOISE_SHAPE_KIND, NOISE_V2};
-pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibility, SUN_VIS, SUN_VIS_ADAPTIVE, SUN_VIS_ENABLED, SUN_VIS_HISTORY, SUN_VIS_MAX_DISTANCE, SUN_VIS_SAMPLES};
+pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibility, SUN_VIS, SUN_VIS_ADAPTIVE, SUN_VIS_ENABLED, SUN_VIS_HISTORY, SUN_VIS_MAX_DISTANCE, SUN_VIS_SAMPLES, SUN_VIS_SKY, SUN_VIS_SKY_DISTANCE};
 
 /// This crate's tunables (`sky.aerial.*`, `sky.far_shadow.*`, `sky.froxels.*`, `sky.shafts.*`, `sky.sun_vis.*`), for the game's
 /// catalogue (`bevyrrowind tunables --md`).
@@ -141,6 +141,8 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &light2::FWD_WEIGHT,
     &SUN_VIS_MAX_DISTANCE,
     &SUN_VIS_HISTORY,
+    &SUN_VIS_SKY,
+    &SUN_VIS_SKY_DISTANCE,
     &FROXELS_ENABLED,
 ];
 pub use transparent::{FroxelFogExt, FroxelFogMaterial, FroxelVolume};

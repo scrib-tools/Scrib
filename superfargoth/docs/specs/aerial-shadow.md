@@ -167,8 +167,9 @@ Owner: everything FG-12 built on the atmosphere except the god rays is "maybe"; 
 3. **Froxels** (to 256-512 m): our fog only; the sun shadowed per froxel by the cascades, the terrain far map and the
    cloud shadow map (`froxel_inject.wesl` `csm_visibility`, `far_visibility`, `cloud_visibility`).
 
-Sky pixels: the sky-view LUT (unshadowed, which is right: a sky ray's light comes from 100+ km) plus our fog to
-`fog.sky_distance`.
+Sky pixels: the sky-view LUT plus our fog to `fog.sky_distance`. (Corrected 2026-12-14: the sky-view LUT is
+unshadowed, which is wrong under a cloud deck: toward a low sun 58-96 % of a sky pixel's sun single scattering lies in
+the haze below the cloud base, seen from 300 m. "Sky shafts" below masks it.)
 
 **Verdict on the three media:** keep them. The split is the industry one (UE: Sky Atmosphere + Exponential Height Fog +
 Volumetric Fog, composed in the same order). The fog can't move into Bevy's medium: its density LUT spreads 256
@@ -266,6 +267,35 @@ far, height layer only, banks left out). Beyond `max_distance_m`: one lit closed
 V_fog. Hook: `AtmosphereLightShafts` (light_dir sun, darkness 1, lobe_g 0); composite fog sun term × V_fog.
 Tunables `sky.sun_vis.{enabled true, samples 16, max_distance_m 5000, history 0.9}` (Guess but `enabled`), `--off sunvis`;
 `sky.shafts.enabled` now false (LSO = A/B arm). With A3, V_atmo masks only the key light's single scattering.
+
+**Sky shafts as built (2026-12-14, owner: rays between the clouds toward a low sun):** sky pixels get the A2/A3
+treatment over the near haze. The march sends a sky ray to `sky_reach` (`sky.sun_vis.sky_distance_m`, 32 km, clamped
+to the view's `aerial_view_lut_max_distance`) with no lit atmosphere remainder (`sf_atmos::sun_visibility::ray_span`;
+the fog keeps its lit remainder to `fog.sky_distance`), and the vendored `render_sky` masks the key light's single
+scattering of those meters, `key LUT(sky_distance)`, before the sun disc (`GpuAtmosphereLightShafts::sky_distance`,
+patch "own, LSO, sky shafts"). The cloud term knows the layer (`cloud_term`): lit above the envelope shell's top
+(`render::cloud_shell`, the trace's and shadow map's), linear through the layer, the shadow map's mean
+(`mean_cloud_shadow`) at and past its edge (the repeating map would return another column). Geometry rays keep their
+values except samples above the cloud base or past the map. Cirrus shadow above the low layer's top is dropped (thin).
+Tunables `sky.sun_vis.sky` (true, live: off = `sky_distance` 0, the stock sky) and `sky.sun_vis.sky_distance_m`;
+the cloud lab's K flips the first (FG-13). Tests: `sf_atmos` `sun_visibility::` (span, cloud term), `sf_atmos_bevy`
+`the_sky_shafts_switch_flips_the_sky_live`, `sun_visibility_passes_compile_and_keep_the_layout`. Risk: the sky away
+from the sun dims evenly where the haze under the deck is shadowed; cost of 32 km sky rays not measured yet.
+
+**Sky shafts round 2 as built (2026-12-14, owner after run 1: "no rays, a general change"):** cloud pixels were never
+masked. A cloud's colour carries the haze in front of it unmasked (`cloud_trace.wesl` `aerial(dist).inscatter ×
+opacity`) and hides the masked sky behind it, so in an overcast deck the gaps' sky dimmed alone and the haze under the
+deck stayed lit (CPU instrument `sf_atmos` `sky_shaft_profiles`: one gap, shaft contrast 0.000 vs exact 0.12-0.43;
+cumulus error vs exact 7-52 %). Fix: the composite, before the fog, masks that haze as `render_sky` masks a sky ray's:
+`acc.rgb −= (1 − acc.a) · (1 − V_atmo) · min(key(t), aerial(t)) · exposure`, `t = min(tc, LUT max)` (`tc` the cloud's
+opacity-weighted depth, `V_atmo` the pass's red channel = the sky ray's own visibility, `key` the vendored key aerial
+LUT, bound as composite binding 11; a 1×1×1 stand-in holding `ln` ≈ −30 while the view has none). Gate:
+`SunVisUseUniform::sky` (1 when the pass runs and `sky_reach` > 0), so `sky.sun_vis.sky` / K flips both halves. CPU
+twin `sf_atmos::sun_visibility::mask_cloud_front`; the instrument's fix arms call it. Measured (twin): one gap, rows over the
+deck 0.139-0.244 contrast (exact 0.123-0.430), cumulus error 1.3-9.3 % (built 7-52 %). No march change, no new pass. Tests: `sf_atmos`
+`the_cloud_front_mask_takes_only_the_shadowed_key_haze`, `sky_shafts_tests::the_cloud_front_mask_draws_the_gap_shaft`;
+`sf_atmos_bevy` `composite_reads_the_sun_visibility`, `the_stand_in_key_lut_holds_no_light`. Not covered: the cloud's
+lit underside itself (the deck's own shading is the trace's), geometry pixels use their own V (to the scene).
 
 ## Open questions
 

@@ -31,6 +31,9 @@ struct AtmosphereLightShafts {
     light_dir: vec3<f32>,
     darkness: f32,
     lobe_g: f32,
+    // Sky shafts: sky pixels mask the key light's single scattering of their first `sky_distance`
+    // meters too; 0 = the sky is stock.
+    sky_distance: f32,
 }
 
 @if(ATMOSPHERE_LIGHT_SHAFTS)
@@ -116,6 +119,16 @@ fn main(in: FullscreenVertexOutput) -> RenderSkyOutput {
             inscattering = result.inscattering + airglow(r, mu);
             transmittance = result.transmittance;
         }
+        // superfargoth patch (own, LSO, sky shafts): a sky ray's key-light single scattering of
+        // its first `sky_distance` meters (the haze under the clouds) is masked as the geometry's
+        // is, so cloud shadows draw crepuscular rays in the sky. Before the sun disc.
+        @if(ATMOSPHERE_LIGHT_SHAFTS)
+        {
+            if !should_raymarch && light_shafts.sky_distance > 0.0 {
+                let key_single = sample_aerial_view_key_lut(in.uv, light_shafts.sky_distance);
+                inscattering = mask_key_single(inscattering, key_single, light_shaft_occlusion(in.uv, ray_dir_ws));
+            }
+        }
         inscattering += sun_radiance * transmittance;
     } else {
         let t = ndc_to_camera_dist(vec3(uv_to_ndc(in.uv), depth));
@@ -127,8 +140,8 @@ fn main(in: FullscreenVertexOutput) -> RenderSkyOutput {
             transmittance = result.transmittance;
         }
         // superfargoth patch (own, LSO: light shaft occlusion, A3 key split): only the key
-        // light's single scattering is masked where the scene hides that light (geometry pixels
-        // only; the sky is unchanged). The raymarched path (`rendering_method` 1, unused here)
+        // light's single scattering is masked where the scene hides that light (sky pixels: above,
+        // with `sky_distance`). The raymarched path (`rendering_method` 1, unused here)
         // has no key split and stays unmasked.
         @if(ATMOSPHERE_LIGHT_SHAFTS)
         {

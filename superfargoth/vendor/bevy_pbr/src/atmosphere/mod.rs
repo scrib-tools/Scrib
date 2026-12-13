@@ -329,6 +329,10 @@ pub struct GpuAtmosphereLightShafts {
     pub darkness: f32,
     /// The lobe's Henyey-Greenstein asymmetry (the haze's Mie asymmetry).
     pub lobe_g: f32,
+    /// superfargoth patch (own, LSO, sky shafts): sky pixels mask the key light's single
+    /// scattering of the first `sky_distance` meters of their ray too (the key LUT at that
+    /// distance); 0 = the sky is stock (geometry pixels only).
+    pub sky_distance: f32,
 }
 
 /// superfargoth patch (own, LSO: light shaft occlusion): the shader def of `render_sky` with the

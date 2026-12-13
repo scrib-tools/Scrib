@@ -39,7 +39,7 @@ use bevy_core_pipeline::FullscreenShader;
 use bevy_ecs::prelude::*;
 use bevy_math::{DVec3, Mat4, UVec2, Vec2, Vec3, Vec4};
 use bevy_pbr::resources::AtmosphereTextures;
-use bevy_pbr::{main_transmissive_pass_3d, AtmosphereLightShafts, AtmosphereSettings, ExtractedAtmosphere, GpuAtmosphereLightShafts, RenderSkyInputs, ShadowSamplers, ViewShadowBindings};
+use bevy_pbr::{main_transmissive_pass_3d, AtmosphereLightShafts, AtmosphereSettings, ExtractedAtmosphere, GpuAtmosphereLightShafts, GpuAtmosphereSettings, RenderSkyInputs, ShadowSamplers, ViewShadowBindings};
 use bevy_render::camera::TemporalJitter;
 use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::render_asset::RenderAssets;
@@ -110,6 +110,23 @@ pub const SUN_VIS_HISTORY: Def<f32> = def!(float "sky.sun_vis.history" = 0.9)
     .source(Source::Guess)
     .group(Group::Sky);
 
+/// `sky.sun_vis.sky`: sky shafts. Sky pixels march too, to [`SUN_VIS_SKY_DISTANCE`], and
+/// `render_sky` masks the sun's single scattering of those meters, so cloud shadows on the haze
+/// under the deck draw rays in the sky. Off: the sky is stock (sky pixels unmasked). Live.
+pub const SUN_VIS_SKY: Def<bool> = def!(bool "sky.sun_vis.sky" = true)
+    .help("Sky shafts: cloud and terrain shadows on the haze also darken the sky's sun haze along each sky ray, so rays show between the clouds toward a low sun; off = the sky is unshadowed")
+    .source(Source::Industry("UE Sky Atmosphere 'Cast Cloud Shadows' / 'Cast Shadows on Atmosphere'; Hillaire 2020 volumetric shadows in the aerial perspective"))
+    .group(Group::Sky);
+
+/// `sky.sun_vis.sky_distance_m`: how far along a sky ray the sky shafts march and mask (clamped
+/// to the view's aerial view LUT depth, whose slice `render_sky` reads there).
+pub const SUN_VIS_SKY_DISTANCE: Def<f32> = def!(float "sky.sun_vis.sky_distance_m" = 32_000.0)
+    .range(1_000.0, 32_000.0)
+    .unit(Unit::Meters)
+    .help("Sky shafts: how far along a sky ray the sun's visibility is marched and masked (at most the aerial perspective's depth)")
+    .source(Source::BevyDefault("bevy_pbr::AtmosphereSettings::aerial_view_lut_max_distance"))
+    .group(Group::Sky);
+
 /// The sun-visibility pass's settings (bound from the `sky.sun_vis.*` tunables).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct SunVisibility {
@@ -121,6 +138,10 @@ pub struct SunVisibility {
     pub max_distance_m: f32,
     /// History weight, `0..1`.
     pub history: f32,
+    /// Sky shafts ([`SUN_VIS_SKY`]).
+    pub sky: bool,
+    /// Their reach along a sky ray, meters ([`SUN_VIS_SKY_DISTANCE`]).
+    pub sky_distance_m: f32,
 }
 
 impl Default for SunVisibility {
@@ -131,6 +152,8 @@ impl Default for SunVisibility {
             adaptive: SUN_VIS_ADAPTIVE.default_value(),
             max_distance_m: SUN_VIS_MAX_DISTANCE.default_value(),
             history: SUN_VIS_HISTORY.default_value(),
+            sky: SUN_VIS_SKY.default_value(),
+            sky_distance_m: SUN_VIS_SKY_DISTANCE.default_value(),
         }
     }
 }
@@ -152,6 +175,8 @@ pub(crate) fn build(app: &mut App) {
     let _bound = app.add_tunable(&SUN_VIS_ADAPTIVE).bind_resource(|s: &mut SunVisibility, v| s.adaptive = v);
     let _bound = app.add_tunable(&SUN_VIS_MAX_DISTANCE).bind_resource(|s: &mut SunVisibility, v| s.max_distance_m = v);
     let _bound = app.add_tunable(&SUN_VIS_HISTORY).bind_resource(|s: &mut SunVisibility, v| s.history = v);
+    let _bound = app.add_tunable(&SUN_VIS_SKY).bind_resource(|s: &mut SunVisibility, v| s.sky = v);
+    let _bound = app.add_tunable(&SUN_VIS_SKY_DISTANCE).bind_resource(|s: &mut SunVisibility, v| s.sky_distance_m = v);
 
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
@@ -223,6 +248,13 @@ pub(crate) struct SunVisUniform {
     pub far_fade: f32,
     pub sky_end: f32,
     pub adaptive: u32,
+    /// Sky shafts' reach along a sky ray (0: off; `SunVisViewParams::sky_reach_in`).
+    pub sky_reach: f32,
+    /// The cloud layer's base and top (render space altitude, `render::cloud_shell`) and the
+    /// shadow map's mean past its edge (`mean_cloud_shadow`): `sf_atmos::sun_visibility::cloud_term`.
+    pub cloud_base: f32,
+    pub cloud_top: f32,
+    pub cloud_mean: f32,
     pub fog: FogUniform,
 }
 
@@ -233,6 +265,9 @@ pub(crate) struct SunVisUseUniform {
     pub light_dir: Vec3,
     /// 1: the pass runs this frame (the fog's sun term takes `V_fog`).
     pub enabled: u32,
+    /// 1: sky shafts (`sky_reach` > 0, the pass running): the composite masks the haze in front of
+    /// a cloud with `V_atmo` (`sf_atmos::sun_visibility::mask_cloud_front`).
+    pub sky: u32,
 }
 
 /// The values the passes take this frame for one view (CPU side, testable without a GPU).
@@ -250,6 +285,8 @@ pub struct SunVisViewParams {
     pub fog_start: f32,
     /// History weight.
     pub history: f32,
+    /// Sky shafts' reach along a sky ray before the view's clamp (0: off; [`Self::sky_reach_in`]).
+    pub sky_reach: f32,
 }
 
 impl SunVisViewParams {
@@ -265,16 +302,26 @@ impl SunVisViewParams {
             sky_end: fog_sky_distance.unwrap_or(0.0).max(max_distance),
             fog_start: froxels_far.unwrap_or(0.0).max(0.0),
             history: settings.history.clamp(0.0, 1.0),
+            sky_reach: if settings.sky { settings.sky_distance_m.max(0.0) } else { 0.0 },
         }
+    }
+
+    /// The sky shafts' reach for a view whose aerial view LUT ends at `lut_max` meters: a sky ray
+    /// masks no farther than `render_sky` can read the key light's scattering (0: off).
+    #[must_use]
+    pub fn sky_reach_in(&self, lut_max: f32) -> f32 {
+        self.sky_reach.min(lut_max.max(0.0))
     }
 }
 
 /// The vendored aerial-perspective hook's uniform for the pass's result: the sun, no lobe
 /// (`lobe_g` 0 makes `render_sky`'s lobe exactly 1), full darkness once the pass writes its
-/// texture (`ready`), none before (an unwritten target would darken the haze).
+/// texture (`ready`), none before (an unwritten target would darken the haze). Sky pixels mask
+/// their first `sky_reach` meters (the march's sky rays; 0 = the sky is stock).
 #[must_use]
-pub fn aerial_hook(sun: Vec3, ready: bool) -> GpuAtmosphereLightShafts {
-    GpuAtmosphereLightShafts { light_dir: sun, darkness: if ready { 1.0 } else { 0.0 }, lobe_g: 0.0 }
+pub fn aerial_hook(sun: Vec3, ready: bool, sky_reach: f32) -> GpuAtmosphereLightShafts {
+    let sky_distance = if ready { sky_reach.max(0.0) } else { 0.0 };
+    GpuAtmosphereLightShafts { light_dir: sun, darkness: if ready { 1.0 } else { 0.0 }, lobe_g: 0.0, sky_distance }
 }
 
 /// A view's targets and uniforms (prepared in `PrepareResources`).
@@ -306,8 +353,10 @@ impl SunVisView {
     fn disable(&mut self, device: &RenderDevice, queue: &RenderQueue) {
         self.ready = false;
         self.use_uniform.get_mut().enabled = 0;
+        self.use_uniform.get_mut().sky = 0;
         self.use_uniform.write_buffer(device, queue);
         self.occlusion.get_mut().darkness = 0.0;
+        self.occlusion.get_mut().sky_distance = 0.0;
         self.occlusion.write_buffer(device, queue);
     }
 }
@@ -503,6 +552,7 @@ type ViewItem = (
     Option<&'static MainPassResolutionOverride>,
     Option<&'static TemporalJitter>,
     &'static ExtractedAtmosphere,
+    Option<&'static GpuAtmosphereSettings>,
     Has<bevy_pbr::SkyOccluded>,
 );
 
@@ -511,7 +561,7 @@ fn prepare_views(
     mut commands: Commands,
     views: Query<ViewItem, With<SunVisCamera>>,
     frame: Res<SunVisFrame>,
-    cloud: Res<CloudFrame>,
+    (cloud, map): (Res<CloudFrame>, Option<Res<crate::weather_map::WeatherMapGpu>>),
     images: Res<RenderAssets<GpuImage>>,
     (device, queue): (Res<RenderDevice>, Res<RenderQueue>),
     mut textures: ResMut<TextureCache>,
@@ -524,7 +574,9 @@ fn prepare_views(
     let params = SunVisViewParams::new(&settings, fog.map(|f| f.sky_distance), froxels_far);
     let far_map = cloud.far_map.as_ref().filter(|(image, _)| images.get(image).is_some()).map_or(Vec4::ZERO, |m| m.1);
     let shadow = cloud.shadow.filter(|_| cloud.clouds);
-    for (entity, view, msaa, resolution, jitter, atmosphere, occluded) in &views {
+    let (cloud_base, cloud_top, _) = crate::render::cloud_shell(&cloud.settings.weather, map.as_ref().and_then(|m| m.active.as_ref()));
+    let cloud_mean = crate::mean_cloud_shadow(cloud.mean_cover, cloud.settings.look.shadow_strength);
+    for (entity, view, msaa, resolution, jitter, atmosphere, gpu_settings, occluded) in &views {
         // Rebuilt in `PrepareBindGroups` this frame, or the result is unused (`SunVisView::disable`).
         commands.entity(entity).remove::<SunVisBindGroups>();
         let full = resolution.map_or(UVec2::new(view.viewport.z, view.viewport.w), |r| r.0).max(UVec2::ONE);
@@ -543,6 +595,7 @@ fn prepare_views(
         #[allow(clippy::cast_possible_truncation, reason = "a frame's origin shift is small")]
         let origin_shift = (cloud.origin - h.origin).as_vec3();
         let planet_center = atmosphere.world_to_atmosphere.inverse().transform_point3(Vec3::ZERO);
+        let sky_reach = gpu_settings.map_or(0.0, |g| params.sky_reach_in(g.aerial_view_lut_max_distance));
         let uniform = SunVisUniform {
             prev_clip_from_world: h.prev_clip_from_world,
             camera: view.world_from_view.translation(),
@@ -568,6 +621,10 @@ fn prepare_views(
             far_fade: cloud.far_shape.fade_start,
             sky_end: params.sky_end,
             adaptive: u32::from(params.adaptive),
+            sky_reach,
+            cloud_base,
+            cloud_top,
+            cloud_mean,
             fog: FogUniform::new(fog, &cloud.fog_offsets, cloud.fog_ambient, crate::render::FOG_STEPS, cloud.fog_bank_edges),
         };
         let even = h.frame.is_multiple_of(2);
@@ -578,9 +635,9 @@ fn prepare_views(
 
         let mut uniform = UniformBuffer::from(uniform);
         uniform.write_buffer(&device, &queue);
-        let mut use_uniform = UniformBuffer::from(SunVisUseUniform { light_dir: sun, enabled: u32::from(ready) });
+        let mut use_uniform = UniformBuffer::from(SunVisUseUniform { light_dir: sun, enabled: u32::from(ready), sky: u32::from(ready && sky_reach > 0.0) });
         use_uniform.write_buffer(&device, &queue);
-        let mut occlusion = UniformBuffer::from(aerial_hook(sun, ready));
+        let mut occlusion = UniformBuffer::from(aerial_hook(sun, ready, sky_reach));
         occlusion.write_buffer(&device, &queue);
         let raw = crate::render::cached(&mut textures, &device, "sun_vis_raw", half, RAW);
         let a = crate::render::cached(&mut textures, &device, "sun_vis_a", half, OUTPUT);

@@ -46,6 +46,14 @@ struct SunVisPass {
     sky_end: f32,
     // 1: a ray shorter than `max_distance` takes fewer samples (`sample_count`).
     adaptive: u32,
+    // Sky shafts: a sky ray marches to here and `V_atmo` covers exactly that span (no lit
+    // remainder; `render_sky` masks the same meters); 0: off, sky rays as before.
+    sky_reach: f32,
+    // The cloud layer's base and top (altitude, m: the envelope shell) and the cloud shadow map's
+    // mean past its edge (`sf_atmos::sun_visibility::cloud_term`).
+    cloud_base: f32,
+    cloud_top: f32,
+    cloud_mean: f32,
     fog: Fog,
 };
 
@@ -55,6 +63,8 @@ struct SunVisUse {
     light_dir: vec3<f32>,
     // 1: the pass ran this frame; the fog's sun term takes its green channel (V_fog).
     enabled: u32,
+    // 1: sky shafts; the haze in front of a cloud is masked with its red channel (V_atmo).
+    sky: u32,
 };
 
 // Below this total weight a mean counts as no weight (lit): `sf_atmos::sun_visibility::MIN_WEIGHT`.
@@ -80,6 +90,32 @@ fn sample_count(samples: u32, reach: f32, max_distance: f32) -> u32 {
         return n;
     }
     return clamp(u32(ceil(f32(n) * sqrt(max(reach, 0.0) / max_distance))), 1u, n);
+}
+
+// Where one pixel's march stops: (reach, end, 1 = `V_atmo` counts the lit remainder `reach..end`).
+// `geometry` false: a sky pixel; with `sky_reach` > 0 it reaches `sky_reach` and has no lit
+// atmosphere remainder (`sf_atmos::sun_visibility::ray_span`).
+fn ray_span(geometry: bool, scene: f32, max_distance: f32, sky_reach: f32, sky_end: f32) -> vec3<f32> {
+    if geometry {
+        return vec3(min(scene, max_distance), scene, 1.0);
+    }
+    if sky_reach > 0.0 {
+        return vec3(sky_reach, max(sky_end, sky_reach), 0.0);
+    }
+    return vec3(max_distance, max(sky_end, max_distance), 1.0);
+}
+
+// The cloud shadow's share of the sun at a sample: `map` the shadow map there, `edge` the sample's
+// light-plane offset from the camera in the map's half extents (at 1 and past it the repeating map
+// holds other columns: its mean), `height` the sample's altitude; above the layer's top the sun is
+// unshadowed, through the layer the shadow fades linearly (`sf_atmos::sun_visibility::cloud_term`).
+fn cloud_term(map: f32, edge: f32, height: f32, base: f32, top: f32, mean: f32) -> f32 {
+    let v = clamp(select(map, mean, edge >= 1.0), 0.0, 1.0);
+    var above = select(0.0, 1.0, height >= base);
+    if top > base {
+        above = clamp((height - base) / (top - base), 0.0, 1.0);
+    }
+    return v + (1.0 - v) * above;
 }
 
 // This frame's jitter of half-resolution pixel `px` in [0, 1): R2 over the pixel, R1 over the

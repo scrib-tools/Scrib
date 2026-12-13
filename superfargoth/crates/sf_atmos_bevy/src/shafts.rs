@@ -723,7 +723,7 @@ fn prepare_views(
             offsets.push(passes.push(&ShaftsPassUniform { step: core::pass_step(k, params.passes, params.taps, settings.length), ..base }));
         }
         passes.write_buffer(&device, &queue);
-        let mut occlusion = UniformBuffer::from(GpuAtmosphereLightShafts { light_dir: sun, darkness: params.darkness, lobe_g: settings.lobe_g });
+        let mut occlusion = UniformBuffer::from(GpuAtmosphereLightShafts { light_dir: sun, darkness: params.darkness, lobe_g: settings.lobe_g, sky_distance: 0.0 });
         occlusion.write_buffer(&device, &queue);
         let a = crate::render::cached(&mut textures, &device, "shafts_a", half, MASK);
         let b = crate::render::cached(&mut textures, &device, "shafts_b", half, MASK);

@@ -1,6 +1,6 @@
 // Sun-visibility march (aerial-shadow.md "Architecture review", FG-12 A2; `sun_visibility.rs`): at
 // half the view's internal resolution, each pixel marches its view ray from the camera to
-// min(scene depth, `max_distance`) (sky: to `max_distance`), `samples` jittered samples placed at
+// min(scene depth, `max_distance`) (sky: to `max_distance`, or to `sky_reach` with sky shafts), `samples` jittered samples placed at
 // `reach · x²` (denser near the camera; with `adaptive`, a ray that ends early takes
 // `sample_count` of them: the full ray's spacing), each reading the shared `sun_visibility(p)`
 // (`sun_visibility.wesl`: cascades, far map, cloud shadow). One march, two weighted means:
@@ -12,7 +12,8 @@
 //   cloud trace's, per traced pixel).
 //
 // Past the reach the ray counts as lit: one closed-form segment to the scene (sky: `sky_end`), the
-// medium at its midpoint. No weight = 1. B: the scene distance the resolve reprojects from (0: sky).
+// medium at its midpoint; a sky ray with sky shafts has no atmosphere remainder (`render_sky` masks
+// exactly its `sky_reach` meters), its fog keeps one. The cloud term knows the layer (`cloud_term`). No weight = 1. B: the scene distance the resolve reprojects from (0: sky).
 // CPU twin: `sf_atmos::sun_visibility::march`.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
@@ -20,7 +21,7 @@ import bevy_pbr::atmosphere::bindings::{atmosphere, view, lights};
 import bevy_pbr::atmosphere::functions::{uv_to_ndc, uv_to_ray_direction, sample_density_lut};
 import super::fog::fog_depths;
 import super::sun_visibility::{SunShadowMaps, csm_visibility, far_visibility, cloud_visibility, sun_visibility};
-import super::sun_vis_common::{SunVisPass, MIN_WEIGHT, MIN_EXTINCTION, MAX_STORED_DISTANCE, sample_count, sample_distance, sun_vis_jitter};
+import super::sun_vis_common::{SunVisPass, MIN_WEIGHT, MIN_EXTINCTION, MAX_STORED_DISTANCE, sample_count, sample_distance, sun_vis_jitter, ray_span, cloud_term};
 
 @if(MULTISAMPLED)
 @group(0) @binding(13) var depth_texture: texture_depth_multisampled_2d;
@@ -79,6 +80,19 @@ fn fog_tau(h_cam: f32, mu: f32, t0: f32, t1: f32) -> f32 {
     return fog_depths(sv.fog, h_cam + mu * t0, mu, t1 - t0).x;
 }
 
+// The cloud term at `p`: the shadow map's column under the layer, its mean past the map's edge,
+// lit above the layer (`cloud_term`).
+fn cloud_at(maps: SunShadowMaps, p: vec3<f32>) -> f32 {
+    if maps.cloud_shadow == 0u {
+        return 1.0;
+    }
+    let o = p - sv.camera;
+    let local = vec2(dot(o, maps.shadow_x) / dot(maps.shadow_x, maps.shadow_x), dot(o, maps.shadow_y) / dot(maps.shadow_y, maps.shadow_y));
+    let edge = max(abs(local.x), abs(local.y));
+    let height = length(p - sv.planet_center) - sv.inner_radius;
+    return cloud_term(cloud_visibility(maps, cloud_shadow, repeat_sampler, p), edge, height, sv.cloud_base, sv.cloud_top, sv.cloud_mean);
+}
+
 @fragment
 fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let px = vec2<u32>(floor(in.position.xy));
@@ -104,8 +118,10 @@ fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let vp = view.view_from_clip * vec4(uv_to_ndc(uv), depth, 1.0);
         scene = length(vp.xyz / vp.w);
     }
-    let reach = select(sv.max_distance, min(scene, sv.max_distance), geometry);
-    let end = select(max(sv.sky_end, reach), scene, geometry);
+    let span = ray_span(geometry, scene, sv.max_distance, sv.sky_reach, sv.sky_end);
+    let reach = span.x;
+    let end = span.y;
+    let atmo_remainder = span.z > 0.5;
 
     // The atmosphere in its own space (Bevy's `world_to_atmosphere`; t stays in meters).
     let cam_a = (atmosphere.world_to_atmosphere * vec4(sv.camera, 1.0)).xyz;
@@ -141,7 +157,7 @@ fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         if li != 0xffffffffu {
             csm = csm_visibility(lights.directional_lights[li], shadow_maps, shadow_sampler, p, sv.sun_dir, dot(p - sv.camera, sv.forward));
         }
-        let v = clamp(sun_visibility(csm, far_visibility(maps, far_map, linear_sampler, p), cloud_visibility(maps, cloud_shadow, repeat_sampler, p)), 0.0, 1.0);
+        let v = clamp(sun_visibility(csm, far_visibility(maps, far_map, linear_sampler, p), cloud_at(maps, p)), 0.0, 1.0);
         let seg = atmo_segment(ta, medium_at(cam_a, rd_a, t), (t1 - t0) * atmo_scale);
         wa += seg.x;
         sa += seg.x * v;
@@ -158,9 +174,11 @@ fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     }
     // The lit remainder past the reach.
     if end > reach {
-        let seg = atmo_segment(ta, medium_at(cam_a, rd_a, 0.5 * (reach + end)), (end - reach) * atmo_scale);
-        wa += seg.x;
-        sa += seg.x;
+        if atmo_remainder {
+            let seg = atmo_segment(ta, medium_at(cam_a, rd_a, 0.5 * (reach + end)), (end - reach) * atmo_scale);
+            wa += seg.x;
+            sa += seg.x;
+        }
         let a0 = clamp(sv.fog_start, reach, end);
         let front = fog_tau(h_cam, mu, reach, a0);
         let back = fog_tau(h_cam, mu, a0, end);

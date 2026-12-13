@@ -371,7 +371,7 @@ fn composite_reads_the_light_shaft_occlusion() {
         let wgsl = compile("sf_atmos_bevy::shaders::cloud_composite", defs).unwrap_or_else(|e| panic!("{e}"));
         assert!(wgsl.contains("shaft_occlusion") && wgsl.contains("light_shafts_occlusion"), "{defs:?}: the sun term is masked");
         let (names, size) = struct_layout(&wgsl, "LightShafts");
-        assert_eq!(names, ["light_dir", "darkness", "lobe_g"], "field order = GpuAtmosphereLightShafts");
+        assert_eq!(names, ["light_dir", "darkness", "lobe_g", "sky_distance"], "field order = GpuAtmosphereLightShafts");
         assert_eq!(size, bevy_pbr::GpuAtmosphereLightShafts::min_size().get(), "WGSL vs Rust size");
     }
 }
@@ -397,7 +397,7 @@ fn render_sky_compiles_with_and_without_the_light_shaft_occlusion() {
                     failures.push(format!("{defs:?}: no occlusion"));
                 }
                 let (names, size) = struct_layout(&wgsl, "AtmosphereLightShafts");
-                if names != ["light_dir", "darkness", "lobe_g"] || size != bevy_pbr::GpuAtmosphereLightShafts::min_size().get() {
+                if names != ["light_dir", "darkness", "lobe_g", "sky_distance"] || size != bevy_pbr::GpuAtmosphereLightShafts::min_size().get() {
                     failures.push(format!("{defs:?}: layout {names:?} {size}"));
                 }
             }
@@ -424,7 +424,8 @@ fn froxel_inject_imports_the_shared_sun_visibility() {
 }
 
 /// A2: the sun-visibility march (with and without MSAA depth) and resolve link and validate,
-/// their entry points exist, the march reads the shared visibility and Bevy's density LUT, and the
+/// their entry points exist, the march reads the shared visibility and Bevy's density LUT, uses the
+/// twin's `ray_span` and `cloud_term` (sky shafts), and the
 /// WGSL `SunVisPass` matches `SunVisUniform` (fields and size).
 #[test]
 fn sun_visibility_passes_compile_and_keep_the_layout() {
@@ -432,12 +433,12 @@ fn sun_visibility_passes_compile_and_keep_the_layout() {
     let fields = [
         "prev_clip_from_world", "camera", "max_distance", "forward", "samples", "sun_dir", "frame", "origin_shift", "history", "shadow_center",
         "cloud_shadow", "shadow_x", "history_valid", "shadow_y", "fog_start", "planet_center", "inner_radius", "far_map", "far_vis", "half_size",
-        "full_size", "far_fade", "sky_end", "adaptive", "fog",
+        "full_size", "far_fade", "sky_end", "adaptive", "sky_reach", "cloud_base", "cloud_top", "cloud_mean", "fog",
     ];
     let rust_size = crate::sun_visibility::SunVisUniform::min_size().get();
     let mut failures = Vec::new();
     for (module, defs, needs) in [
-        ("sf_atmos_bevy::shaders::sun_vis_march", &[][..], &["fn march", "sun_visibility(", "sample_density_lut", "fog_depths", "sample_count(", "sv.adaptive"][..]),
+        ("sf_atmos_bevy::shaders::sun_vis_march", &[][..], &["fn march", "sun_visibility(", "sample_density_lut", "fog_depths", "sample_count(", "sv.adaptive", "ray_span(", "cloud_term(", "sv.sky_reach", "sv.cloud_mean"][..]),
         ("sf_atmos_bevy::shaders::sun_vis_march", &["MULTISAMPLED"][..], &["fn march", "texture_depth_multisampled_2d"][..]),
         ("sf_atmos_bevy::shaders::sun_vis_resolve", &[][..], &["fn resolve", "clip_history2"][..]),
     ] {
@@ -460,7 +461,8 @@ fn sun_visibility_passes_compile_and_keep_the_layout() {
 
 /// A2: the composite (with and without MSAA) still links and validates, reads `V_fog` (the
 /// pass's result) behind its switch, keeps the LSO arm, and its `SunVisUse` matches
-/// `SunVisUseUniform`.
+/// `SunVisUseUniform`. Sky shafts round 2: it masks the haze in front of a cloud with the key
+/// aerial LUT behind `sun_vis.sky`.
 #[test]
 fn composite_reads_the_sun_visibility() {
     use bevy_render::render_resource::ShaderType;
@@ -468,8 +470,11 @@ fn composite_reads_the_sun_visibility() {
         let wgsl = compile("sf_atmos_bevy::shaders::cloud_composite", defs).unwrap_or_else(|e| panic!("{e}"));
         assert!(wgsl.contains("sun_vis_texture"), "{defs:?}: the fog's sun term reads the pass");
         assert!(wgsl.contains("shaft_occlusion"), "{defs:?}: the LSO arm stays");
+        for name in ["aerial_key_lut", "sample_aerial_key(", "sample_aerial_view_lut(", "sun_vis.sky"] {
+            assert!(wgsl.contains(name), "{defs:?}: the cloud-front mask uses {name}");
+        }
         let (names, size) = struct_layout(&wgsl, "SunVisUse");
-        assert_eq!(names, ["light_dir", "enabled"], "field order = SunVisUseUniform");
+        assert_eq!(names, ["light_dir", "enabled", "sky"], "field order = SunVisUseUniform");
         assert_eq!(size, crate::sun_visibility::SunVisUseUniform::min_size().get(), "WGSL vs Rust size");
     }
 }

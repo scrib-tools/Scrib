@@ -69,6 +69,8 @@ struct LightShafts {
     // 0 = nothing masked (off, or the sun off screen).
     darkness: f32,
     lobe_g: f32,
+    // `render_sky`'s sky shafts (`bevy_pbr::GpuAtmosphereLightShafts::sky_distance`); unread here.
+    sky_distance: f32,
 };
 
 // The multiplier on the in-scattering of the light toward `light_dir` seen along `ray_dir`:

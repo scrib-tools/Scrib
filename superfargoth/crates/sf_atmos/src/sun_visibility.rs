@@ -28,6 +28,14 @@
 //! samples, the far map's 24 m texels the sparse ones. Quadratic rather than exponential: it
 //! starts at the camera with no near-plane constant and needs no tuning.
 //!
+//! **Sky pixels** (aerial-shadow.md "Sky shafts", [`ray_span`]): with `sky_reach` > 0 a sky ray
+//! marches to `sky_reach` (the aerial LUT's depth, 32 km) and `V_atmo` covers only that span (no lit
+//! remainder): `render_sky` masks the key light's single scattering of those same meters, so cloud
+//! shadows on the haze under the deck draw crepuscular rays in the sky (UE "Cast Cloud Shadows" on
+//! the Sky Atmosphere; Hillaire 2020: volumetric shadows in the sky-view/aerial LUTs or per pixel).
+//! The cloud term ([`cloud_term`]) knows the layer: lit above its top, the shadow map's mean past
+//! the map (the toroidal map would return another column).
+//!
 //! **Temporal** ([`resolve`]): last frame's value reprojected through the pixel's world position
 //! (sky: direction only), clipped to this frame's 3×3 min/max (the froxels' Karis 2014 rule,
 //! [`clip_history`]), blended with the history weight; off screen = this frame alone.
@@ -159,6 +167,47 @@ pub struct March {
     pub jitter: f32,
     /// Atmosphere units per meter along the ray (the atmosphere's `world_to_atmosphere` scale).
     pub atmo_scale: f32,
+    /// `V_atmo` counts the lit remainder `reach..end` (false: a sky ray with sky shafts, whose
+    /// `V_atmo` covers exactly the masked `0..reach`). The fog's always does.
+    pub atmo_remainder: bool,
+}
+
+/// Where one pixel's march stops: `(reach, end, atmo_remainder)` ([`March`]). `scene`: the
+/// geometry's distance (`None`: a sky pixel); `sky_reach` 0: sky pixels as geometry-less rays of
+/// `max_distance` with the lit remainder to `sky_end` (sky shafts off).
+#[must_use]
+pub fn ray_span(scene: Option<f32>, max_distance: f32, sky_reach: f32, sky_end: f32) -> (f32, f32, bool) {
+    match scene {
+        Some(scene) => (scene.min(max_distance), scene, true),
+        None if sky_reach > 0.0 => (sky_reach, sky_end.max(sky_reach), false),
+        None => (max_distance, sky_end.max(max_distance), true),
+    }
+}
+
+/// The cloud shadow's share of the sun at a sample: `map` the shadow map's value there (the whole
+/// column's transmission from the ground up), `edge` the sample's light-plane offset from the
+/// camera in the map's half extents (`max(|x|, |y|)`; at 1 and past it the map holds other
+/// columns: the map's own `mean`), `height` the sample's altitude, `base`/`top` the cloud layer's
+/// (above the top the sun is unshadowed, through the layer the shadow fades linearly).
+#[must_use]
+pub fn cloud_term(map: f32, edge: f32, height: f32, base: f32, top: f32, mean: f32) -> f32 {
+    let v = if edge >= 1.0 { mean } else { map }.clamp(0.0, 1.0);
+    let above = if top > base { ((height - base) / (top - base)).clamp(0.0, 1.0) } else if height >= base { 1.0 } else { 0.0 };
+    v + (1.0 - v) * above
+}
+
+/// Sky shafts on cloud pixels (aerial-shadow.md "Sky shafts", round 2; `cloud_composite.wesl`): a
+/// cloud's colour carries the haze in front of it unmasked (`cloud_trace.wesl`: `aerial(dist) ·
+/// opacity`), so the composite masks that haze's key-light single scattering as `render_sky` masks
+/// a sky ray's: `color − opacity · (1 − v_atmo) · min(key, front)`. `color` the cloud pixel's
+/// colour (premultiplied by its opacity), `opacity` = 1 − the cloud's transmittance, `v_atmo` the
+/// pixel's sky-ray visibility (the sun-visibility pass's `V_atmo`), `key` the key light's single
+/// scattering to the cloud (the aerial key LUT), `front` the whole in-scattering to it (the aerial
+/// view LUT), so no more than that haze is ever taken. Per channel; never below 0.
+#[must_use]
+pub fn mask_cloud_front(color: f32, opacity: f32, v_atmo: f32, key: f32, front: f32) -> f32 {
+    let lost = opacity.clamp(0.0, 1.0) * (1.0 - v_atmo.clamp(0.0, 1.0)) * key.min(front).max(0.0);
+    (color - lost).max(0.0)
 }
 
 /// The march: `vis(t)` the sun's visibility at distance `t`, `atmo(t)` the atmosphere medium there,
@@ -190,8 +239,10 @@ pub fn march(march: &March, vis: impl Fn(f32) -> f32, atmo: impl Fn(f32) -> Medi
     }
     // The lit remainder: one closed-form segment, the medium at its midpoint.
     if march.end > march.reach {
-        let (w, _) = atmo_segment(ta, atmo(f32::midpoint(march.reach, march.end)), (march.end - march.reach) * march.atmo_scale);
-        va.add(w, 1.0);
+        if march.atmo_remainder {
+            let (w, _) = atmo_segment(ta, atmo(f32::midpoint(march.reach, march.end)), (march.end - march.reach) * march.atmo_scale);
+            va.add(w, 1.0);
+        }
         fog_segment(march.reach, march.end, 1.0, &mut tau, &mut vf);
     }
     (va.value(), vf.value())
@@ -223,7 +274,7 @@ mod tests {
     const AIR: Medium = Medium { scattering: 1.2e-5, absorption: 0.3e-5 };
 
     fn base() -> March {
-        March { samples: 16, reach: 5000.0, end: 5000.0, fog_start: 0.0, jitter: 0.37, atmo_scale: 1.0 }
+        March { samples: 16, reach: 5000.0, end: 5000.0, fog_start: 0.0, jitter: 0.37, atmo_scale: 1.0, atmo_remainder: true }
     }
 
     /// A uniform fog of extinction `k` per meter: τ over `[t0, t1]`.
@@ -348,6 +399,55 @@ mod tests {
         assert!((va - exact).abs() < 1e-5, "{va} vs {exact}");
         assert!((vf - fog_exact).abs() < 1e-5, "{vf} vs {fog_exact}");
         assert!(va > 0.0 && va < 1.0);
+    }
+
+    #[test]
+    fn a_sky_ray_with_sky_shafts_has_no_lit_atmosphere_remainder() {
+        // Sky shafts on: the sky ray marches to `sky_reach`; V_atmo covers exactly that span
+        // (render_sky masks the same meters), the fog keeps its lit remainder.
+        let (reach, end, rem) = ray_span(None, 5000.0, 32_000.0, 40_000.0);
+        assert_eq!((reach, end, rem), (32_000.0, 40_000.0, false));
+        let m = March { reach, end, atmo_remainder: rem, ..base() };
+        let k = 2e-4;
+        let fog = uniform_fog(k);
+        let (va, vf) = march(&m, |_| 0.0, |_| AIR, Some(&fog));
+        assert_eq!(va, 0.0, "all shadowed, no lit remainder");
+        let fog_exact = (-k * reach).exp() * (1.0 - (-k * (end - reach)).exp()) / (1.0 - (-k * end).exp());
+        assert!((vf - fog_exact).abs() < 1e-5, "{vf} vs {fog_exact}");
+        // Off (sky_reach 0): the old sky ray, max_distance with the lit remainder to sky_end.
+        assert_eq!(ray_span(None, 5000.0, 0.0, 40_000.0), (5000.0, 40_000.0, true));
+        // Geometry is unchanged by the sky reach.
+        assert_eq!(ray_span(Some(800.0), 5000.0, 32_000.0, 40_000.0), (800.0, 800.0, true));
+        assert_eq!(ray_span(Some(9000.0), 5000.0, 32_000.0, 40_000.0), (5000.0, 9000.0, true));
+    }
+
+    #[test]
+    fn the_cloud_term_knows_the_layer_and_the_map_edge() {
+        let (base, top, mean) = (1500.0, 4400.0, 0.7);
+        // Under the base: the map's column.
+        assert_eq!(cloud_term(0.2, 0.5, 300.0, base, top, mean), 0.2);
+        // Above the top: lit; halfway through the layer: halfway to lit.
+        assert_eq!(cloud_term(0.2, 0.5, 5000.0, base, top, mean), 1.0);
+        assert!((cloud_term(0.2, 0.5, 2950.0, base, top, mean) - 0.6).abs() < 1e-6);
+        // At and past the map's edge: its mean, never another column of the repeat.
+        assert_eq!(cloud_term(0.2, 1.0, 300.0, base, top, mean), mean);
+        assert_eq!(cloud_term(0.9, 1.6, 300.0, base, top, mean), mean);
+        // A zero-thickness layer: a step at the base.
+        assert_eq!(cloud_term(0.2, 0.0, 1499.0, base, base, mean), 0.2);
+        assert_eq!(cloud_term(0.2, 0.0, 1500.0, base, base, mean), 1.0);
+    }
+
+    #[test]
+    fn the_cloud_front_mask_takes_only_the_shadowed_key_haze() {
+        // An opaque cloud of colour 10 behind haze 4 (key 3 of it), half its sky ray shadowed.
+        assert!((mask_cloud_front(10.0, 1.0, 0.5, 3.0, 4.0) - 8.5).abs() < 1e-6);
+        // Lit, or no cloud (transmittance 1): unchanged.
+        assert_eq!(mask_cloud_front(10.0, 1.0, 1.0, 3.0, 4.0), 10.0);
+        assert_eq!(mask_cloud_front(10.0, 0.0, 0.0, 3.0, 4.0), 10.0);
+        // A thin cloud masks its share; never more than the haze in front, never below 0.
+        assert!((mask_cloud_front(10.0, 0.25, 0.0, 3.0, 4.0) - 9.25).abs() < 1e-6);
+        assert!((mask_cloud_front(10.0, 1.0, 0.0, 6.0, 4.0) - 6.0).abs() < 1e-6);
+        assert_eq!(mask_cloud_front(1.0, 1.0, 0.0, 3.0, 4.0), 0.0);
     }
 
     #[test]

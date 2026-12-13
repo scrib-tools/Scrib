@@ -37,6 +37,9 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `total - (1 - V_atmo) key`, so the sky fill, multiple scattering and moon stay; the composite's fog sun term x `V_fog`.
   `--off sunvis` = stock. The older AS (LUT x far map, blocky) and LSO (screen-space mask, dark disc) are off, A/B arms
   (`sky.aerial.shadow`, `sky.shafts.enabled`). Spec: aerial-shadow.md "Architecture review".
+  Sky shafts (FG-13, `sky.sun_vis.sky`, cloud lab K): sky rays march to 32 km and `render_sky` masks their key light;
+  the clouds composite masks the haze in front of a cloud the same way (`cloud_composite.wesl`, key LUT at the cloud's
+  depth, twin `sf_atmos::sun_visibility::mask_cloud_front`). Spec: aerial-shadow.md "Sky shafts".
 - **Env map.** Bevy refilters the sky env map every frame (~0.7 ms a run); `EnvMapRefresh` keeps the result for N = 8
   frames (`sf_sky_bevy/src/env_refresh.rs:24`), so it costs ~0.09 ms a frame. Bevy timings appear only on frames a pass
   runs: the perf report shows `GPU ms/run` and `runs/frame` and sums the per-frame share (`sf_diag` `PassTiming`).

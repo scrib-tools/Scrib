@@ -234,6 +234,29 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Owner 2026-11-23 (A1-A3, x10s 18.09 h): "It works, well done"; asks whether it costs FPS (cost A/B running).
 - Status: confirmed (look); cost pending.
 
+### FG-13: Sky shafts, rays between the clouds toward a low sun (aerial-shadow.md "Sky shafts")
+- Scene: `scene level-cloud-lab` (07:16, low sun, cloudscape deck; camera `tower`, 300 m up), then turn the view toward
+  the sun so the deck's gaps sit between the camera and it. `[` `]` move the hour if the sun is too high or hidden.
+- Key: K flips sky shafts (`sky.sun_vis.sky`, live); the bottom line says `sky shafts: ON` / `OFF`.
+- Look for: rays radiating from the sun through the cloud gaps in the sky (ON), none (OFF). Risk: the whole sky away
+  from the sun dims evenly instead of showing rays.
+- Questions (yes/no): 1. with ON, do you see rays from the sun between the clouds? 2. does the sky away from the sun
+  keep its brightness (no even dimming)? 3. any flicker, crawl or blocky steps in the rays while the camera turns?
+- Reach: headless `the_sky_shafts_switch_flips_the_sky_live` (the switch reaches the sky's mask), cloud lab
+  `k_flips_the_sky_shafts_from_their_current_state`. Status: not passed.
+- Owner 2026-12-14 (run 1): "I don't see rays. The sun shaft does change the look but it's very general and doesn't give the
+  'a ray is traversing the cloud and make a curtain of light' look. Maybe a scale issue? I do see the shadows of the clouds on
+  the ground." Diagnosis round 2 started.
+- Run 2 (2026-12-14): the clouds themselves were never shafted (the haze in front of a cloud stayed fully lit, so only the
+  gaps' sky dimmed). Now, with K on, the haze in front of the clouds is shadowed too where the deck hides the sun. Same
+  scene, camera and key. Look for (K on): lit curtains in the haze below the gaps toward the sun, standing out against
+  the darker cloud undersides around them; the gaps' sky no longer dims on its own. K off: as before.
+  Questions (yes/no): 1. with K on, do you see curtains of light below the gaps, against darker clouds? 2. does the sky
+  in the gaps keep its brightness next to the clouds? 3. any flicker, crawl or blocky steps while the camera turns?
+  Reach: headless `composite_reads_the_sun_visibility`, CPU `the_cloud_front_mask_draws_the_gap_shaft`. Status: partly.
+- Owner 2026-12-14 (run 2, shafts on, base slider 1.15-2.9 km): "I see some shafts of light but they are very wide, not like...
+  precise." Next: why the curtains are wide and soft (round 3).
+
 ### SW-7: Kick-up puffs in snow and ash (surface-weather.md W7)
 - Kind: game location. `powershell -File bevyrrowind/tools/run_dev.ps1 view "Skaal Village" --hour 12 --weather snow`, console
   `surface set snow 1`; walk, then run, then sprint over open snow (third person), look at the feet. Ash: `view "Ghostgate"

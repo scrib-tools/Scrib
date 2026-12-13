@@ -367,6 +367,35 @@ struct CloudPipelines {
     froxel_shaders: [Handle<Shader>; 2],
     noise_sampler: Sampler,
     linear_sampler: Sampler,
+    /// The composite's key aerial LUT while the view has none ([`aerial_key_none`]).
+    aerial_key_none: bevy_render::render_resource::TextureView,
+}
+
+/// f16 bits of −30.0: the aerial LUTs store `ln(light)`, so this texel reads as `e^−30` ≈ 0.
+// tunables: const (format: an f16 bit pattern)
+pub(crate) const LN_NO_LIGHT_F16: u16 = 0xCF80;
+
+/// A 1×1×1 key aerial LUT that holds no light, bound by the composite when the view has no key LUT
+/// (`AtmosphereTextures::aerial_view_key_lut` is `None` while the vendored light shafts are off):
+/// the cloud-front mask then takes nothing even if its switch is on.
+fn aerial_key_none(device: &RenderDevice, queue: &RenderQueue) -> bevy_render::render_resource::TextureView {
+    let texel = [LN_NO_LIGHT_F16, LN_NO_LIGHT_F16, LN_NO_LIGHT_F16, 0].map(u16::to_le_bytes).concat();
+    let texture = device.create_texture_with_data(
+        queue,
+        &TextureDescriptor {
+            label: Some("clouds_aerial_key_none"),
+            size: bevy_render::render_resource::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D3,
+            format: TextureFormat::Rgba16Float,
+            usage: TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        bevy_render::render_resource::TextureDataOrder::LayerMajor,
+        &texel,
+    );
+    texture.create_view(&bevy_render::render_resource::TextureViewDescriptor::default())
 }
 
 pub(crate) fn atmosphere_layout(label: &'static str, msaa: bool) -> BindGroupLayoutDescriptor {
@@ -416,6 +445,7 @@ impl FromWorld for CloudPipelines {
             ..linear(bevy_render::render_resource::AddressMode::Repeat)
         });
         let linear_sampler = device.create_sampler(&linear(bevy_render::render_resource::AddressMode::ClampToEdge));
+        let aerial_key_none = aerial_key_none(device, world.resource::<RenderQueue>());
         Self {
             atmosphere: atmosphere_layout("clouds_atmosphere", false),
             atmosphere_msaa: atmosphere_layout("clouds_atmosphere_msaa", true),
@@ -474,6 +504,8 @@ impl FromWorld for CloudPipelines {
                         // The sun-visibility pass (`sun_visibility.rs`): its switch and result.
                         uniform_buffer::<crate::sun_visibility::SunVisUseUniform>(false),
                         texture_2d(TextureSampleType::default()),
+                        // Sky shafts on cloud pixels: the key aerial LUT (vendored LSO) or a stand-in.
+                        texture_3d(TextureSampleType::default()),
                     ),
                 ),
             ),
@@ -520,6 +552,7 @@ impl FromWorld for CloudPipelines {
             ],
             noise_sampler,
             linear_sampler,
+            aerial_key_none,
         }
     }
 }
@@ -796,6 +829,14 @@ fn froxel_uniform(frame: &CloudFrame, view: &ExtractedView, exposure: f32, setti
 /// Group 0 of a pass that reads Bevy's atmosphere as `render_sky` does ([`atmosphere_layout`]): the
 /// five dynamic uniforms (atmosphere, settings, transforms, view, lights), the view's LUTs and
 /// samplers, the depth.
+/// The envelope shell the trace and the shadow map march (WE4b): the uniform layer's base and top
+/// (at least 1 m thick), grown to the weather map's lowest base and highest top, and the most cirrus.
+/// The sun-visibility march's cloud layer is the same shell.
+pub(crate) fn cloud_shell(weather: &sf_atmos::CloudWeather, map: Option<&crate::weather_map::MapView>) -> (f32, f32, f32) {
+    let shell = (weather.base, weather.base + weather.thickness.max(1.0), weather.cirrus);
+    map.map_or(shell, |v| (shell.0.min(v.envelope[0]), shell.1.max(v.envelope[1]), shell.2.max(v.envelope[2])))
+}
+
 pub(crate) fn atmosphere_group(
     device: &RenderDevice,
     cache: &PipelineCache,
@@ -900,12 +941,11 @@ fn prepare_views(
         }
         None => (0, 1.0, 0.0, Vec2::ZERO, Vec2::ZERO),
     };
-    let mut shell = (s.weather.base, s.weather.base + s.weather.thickness.max(1.0), s.weather.cirrus);
+    let shell = cloud_shell(&s.weather, map.active.as_ref());
     let mut far_weather = 0;
     let band_m = map.active.map_or(sf_weather::BORDER_BAND_M, |v| v.band_m);
     let storm = frame.storm_shape.fitted(band_m);
     if let Some(v) = map.active {
-        shell = (shell.0.min(v.envelope[0]), shell.1.max(v.envelope[1]), shell.2.max(v.envelope[2]));
         far_weather = u32::from(map_on == 1 && s.quality.far_weather && v.envelope[3] > 0.5);
     }
     for (entity, view, atmosphere, luts, depth, msaa, resolution, camera, shadow_maps, jitter, shafts, sun_vis) in &views {
@@ -1210,6 +1250,7 @@ fn prepare_views(
                 shafts_view,
                 sun_vis_binding,
                 sun_vis_view,
+                luts.aerial_view_key_lut.as_ref().map_or(&pipelines.aerial_key_none, |t| &t.default_view),
             )),
         );
         let irradiance = v2_on.then(|| {
