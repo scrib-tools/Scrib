@@ -29,6 +29,7 @@ import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, calculate_F0_dielec
 import bevy_pbr::render::pbr_lighting::{F_AB, LAYER_BASE, LayerLightingInput, LightingInput, perceptualRoughnessToRoughness};
 import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack_clusterable_object_index_ranges};
 @if(ENVIRONMENT_MAP) import bevy_pbr::light_probe::environment_map;
+@if(SURFACE_WEATHER) import sf_surface_bevy::view::surface_sky_visibility;
 @if(WATER_MESH) import bevy_pbr::render::mesh_functions::get_world_from_local;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> water: WaterParams;
@@ -244,7 +245,9 @@ fn caustics_from_above(r: vec3<f32>, surface_y: f32, camera: vec3<f32>, look_cau
 }
 
 // The environment-map specular `apply_pbr_lighting` added for `pbr` (pre-exposure), recomputed as
-// Bevy's SSR pass does (`bevy_pbr` `ssr.wesl`), so the SSPR can take its place where it hits.
+// Bevy's SSR pass does (`bevy_pbr` `ssr.wesl`), so the SSPR can take its place where it hits. With the
+// same sky visibility (gi.md O1, the water's own layer) as the vendored `apply_pbr_lighting`: taking out
+// more than it added darkened the reflections the SSPR found wherever the sky is blocked (BG-279).
 fn environment_specular(pbr: PbrInput) -> vec3<f32> {
     var out = vec3(0.0);
     @if(ENVIRONMENT_MAP) {
@@ -264,7 +267,10 @@ fn environment_specular(pbr: PbrInput) -> vec3<f32> {
         input.F_ab = F_AB(pbr.material.perceptual_roughness, NdotV);
         let view_z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), pbr.world_position);
         var ranges = unpack_clusterable_object_index_ranges(view_fragment_cluster_index(pbr.frag_coord.xy, view_z, false));
-        out = environment_map::environment_map_light(&input, &ranges, true).specular * pbr.specular_occlusion;
+        var sky = 1.0;
+        @if(SURFACE_WEATHER)
+        sky = surface_sky_visibility(pbr.frag_coord.xy, view.main_pass_viewport, view.clip_from_view[3][2] / pbr.frag_coord.z);
+        out = environment_map::environment_map_light(&input, &ranges, true).specular * pbr.specular_occlusion * sky;
     }
     return out;
 }

@@ -9,6 +9,9 @@
 // Neighbouring pixels rotate the directions and shift the steps (a 4x4 pattern), `blur` averages the
 // pattern away without crossing depth edges. The lit materials read the result at their own depth
 // (`view.wesl` `surface_sky_visibility`).
+// Refractive surfaces (water) are in no depth prepass, so their pixels hold the scene behind them. A
+// second layer (z, w) holds the visibility where the pixel's ray first crosses one of their planes in
+// front of that scene, facing up (BG-279); pipelines of refractive draws read it.
 
 import bevy_render::view::View;
 
@@ -31,6 +34,10 @@ struct SkyParams {
     /// blur, share of the view depth; z: under a roof, walls are looked for this often between two steps
     /// (m); w: at most this many times a step.
     tolerance: vec4<f32>,
+    /// x: how many of `planes` hold a refractive surface.
+    plane_count: vec4<f32>,
+    /// Per plane: its render-space XZ rectangle (min x, min z, max x, max z), then (level, 0, 0, 0).
+    planes: array<vec4<f32>, 16>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -42,8 +49,8 @@ struct SkyParams {
 // checks the slots below against it). `P_VALID` 0: no terrain.
 @group(0) @binding(5) var terrain_heights: texture_2d_array<f32>;
 @group(0) @binding(6) var<storage, read> terrain_params: array<vec4<u32>>;
-// x: visibility 0..1; y: view depth (m).
-@group(0) @binding(7) var result: texture_storage_2d<rg32float, write>;
+// x: visibility 0..1; y: view depth (m); z, w: the same of the refractive layer (the first where none).
+@group(0) @binding(7) var result: texture_storage_2d<rgba32float, write>;
 // `blur` reads what `march` wrote here.
 @group(0) @binding(8) var marched: texture_2d<f32>;
 // The near columns' lowest undersides over the map centre (m), in `near_pack`'s texels; the bottom plane
@@ -194,26 +201,62 @@ fn view_depth(depth: f32) -> f32 {
     return view.clip_from_view[3][2] / depth;
 }
 
+/// The distance along `dir` (unit) from the eye to the nearest refractive plane it crosses within the
+/// plane's rectangle, before `limit` (m); 0 when it crosses none.
+fn plane_crossing(dir: vec3<f32>, limit: f32) -> f32 {
+    let eye = view.world_position;
+    var best = 0.0;
+    for (var i = 0u; i < min(u32(sky.plane_count.x), 8u); i += 1u) {
+        let bounds = sky.planes[2u * i];
+        let level = sky.planes[2u * i + 1u].x;
+        if abs(dir.y) < 1.0e-6 {
+            continue;
+        }
+        let t = (level - eye.y) / dir.y;
+        let at = eye.xz + dir.xz * t;
+        if t > 0.0 && t < limit && (best == 0.0 || t < best) && all(at >= bounds.xy) && all(at <= bounds.zw) {
+            best = t;
+        }
+    }
+    return best;
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn march(@builtin(global_invocation_id) id: vec3<u32>) {
     let cell = vec2<i32>(id.xy);
     let divisor = i32(sky.look.y);
     let pixel = cell * divisor + divisor / 2;
     let depth = depth_at(pixel);
-    if depth <= 0.0 {
-        textureStore(result, cell, vec4(1.0, SKY_Z, 0.0, 0.0));
-        return;
+    var first = vec2(1.0, SKY_Z);
+    var limit = SKY_Z;
+    if depth > 0.0 {
+        let here = world_at(pixel, depth);
+        var n = cross(surface_step(pixel, here, depth, vec2(0, 1)), surface_step(pixel, here, depth, vec2(1, 0)));
+        let len = length(n);
+        n = select(vec3(0.0, 1.0, 0.0), n / len, len > 0.0);
+        if dot(n, view.world_position - here) < 0.0 {
+            n = -n;
+        }
+        first = vec2(visibility(here, n, view_depth(depth), cell), view_depth(depth));
+        limit = distance(here, view.world_position);
     }
-    let here = world_at(pixel, depth);
-    let z = view_depth(depth);
-    var n = cross(surface_step(pixel, here, depth, vec2(0, 1)), surface_step(pixel, here, depth, vec2(1, 0)));
-    let len = length(n);
-    let to_eye = view.world_position - here;
-    n = select(vec3(0.0, 1.0, 0.0), n / len, len > 0.0);
-    if dot(n, to_eye) < 0.0 {
-        n = -n;
+    // The refractive layer: the ray's first crossing of a water plane in front of that point, facing the
+    // eye's side (reverse Z: depth 1 is the near plane).
+    var second = first;
+    let dir = normalize(world_at(pixel, 1.0) - view.world_position);
+    let t = plane_crossing(dir, limit);
+    if t > 0.0 {
+        let p = view.world_position + dir * t;
+        let up = select(-1.0, 1.0, view.world_position.y >= p.y);
+        let z = t * dot(dir, -view.world_from_view[2].xyz);
+        second = vec2(visibility(p, vec3(0.0, up, 0.0), z, cell), z);
     }
+    textureStore(result, cell, vec4(first, second));
+}
 
+/// The share of the sky `here` sees (normal `n` toward the eye, view depth `z` m), marched in the
+/// directions of `cell`'s place in the 4x4 pattern.
+fn visibility(here: vec3<f32>, n: vec3<f32>, z: f32, cell: vec2<i32>) -> f32 {
     let near_c = sky.near_clip * vec4(here, 1.0);
     let near_on = sky.near.x > 0.0 && max(abs(near_c.x), abs(near_c.y)) < sky.look.z;
     let texel = select(sky.far.w, sky.near.w, near_on);
@@ -326,38 +369,46 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
         seen += mix(under_leaves, open, sky.look.x);
         whole += sky_between(a, n.y, 0.0, HALF_PI);
     }
-    let visibility = select(1.0, clamp(seen / whole, 0.0, 1.0), whole > 1.0e-4);
-    textureStore(result, cell, vec4(visibility, z, 0.0, 0.0));
+    return select(1.0, clamp(seen / whole, 0.0, 1.0), whole > 1.0e-4);
 }
 
-/// The 4x4 box over the pattern, each neighbour weighted by how close it lies to the plane through
-/// this pixel (view depth and its slope).
-@compute @workgroup_size(8, 8, 1)
-fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
-    let cell = vec2<i32>(id.xy);
-    let divisor = sky.look.y;
-    let last = vec2<i32>(ceil(view.main_pass_viewport.zw / divisor)) - 1;
-    let c = textureLoad(marched, cell, 0).xy;
+/// Layer `l` (0 the prepass's points, 1 the refractive one) of the march at `at`: visibility, view depth.
+fn marched_at(at: vec2<i32>, l: u32) -> vec2<f32> {
+    let s = textureLoad(marched, at, 0);
+    return select(s.xy, s.zw, l == 1u);
+}
+
+/// The 4x4 box over the pattern of layer `l`, each neighbour weighted by how close it lies to the plane
+/// through this pixel (view depth and its slope).
+fn blurred(cell: vec2<i32>, last: vec2<i32>, l: u32) -> vec2<f32> {
+    let c = marched_at(cell, l);
     if c.y >= SKY_Z {
-        textureStore(result, cell, vec4(c, 0.0, 0.0));
-        return;
+        return c;
     }
-    let x1 = textureLoad(marched, min(cell + vec2(1, 0), last), 0).y - c.y;
-    let x0 = c.y - textureLoad(marched, max(cell - vec2(1, 0), vec2(0)), 0).y;
-    let y1 = textureLoad(marched, min(cell + vec2(0, 1), last), 0).y - c.y;
-    let y0 = c.y - textureLoad(marched, max(cell - vec2(0, 1), vec2(0)), 0).y;
+    let x1 = marched_at(min(cell + vec2(1, 0), last), l).y - c.y;
+    let x0 = c.y - marched_at(max(cell - vec2(1, 0), vec2(0)), l).y;
+    let y1 = marched_at(min(cell + vec2(0, 1), last), l).y - c.y;
+    let y0 = c.y - marched_at(max(cell - vec2(0, 1), vec2(0)), l).y;
     let slope = vec2(select(x0, x1, abs(x1) < abs(x0)), select(y0, y1, abs(y1) < abs(y0)));
     var sum = 0.0;
     var weight = 0.0;
     for (var y = -2; y < 2; y++) {
         for (var x = -2; x < 2; x++) {
             let at = clamp(cell + vec2(x, y), vec2(0), last);
-            let s = textureLoad(marched, at, 0).xy;
+            let s = marched_at(at, l);
             let plane = c.y + dot(slope, vec2<f32>(at - cell));
             let w = exp(-abs(s.y - plane) / (sky.tolerance.y * c.y));
             sum += s.x * w;
             weight += w;
         }
     }
-    textureStore(result, cell, vec4(sum / max(weight, 1.0e-4), c.y, 0.0, 0.0));
+    return vec2(sum / max(weight, 1.0e-4), c.y);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn blur(@builtin(global_invocation_id) id: vec3<u32>) {
+    let cell = vec2<i32>(id.xy);
+    let divisor = sky.look.y;
+    let last = vec2<i32>(ceil(view.main_pass_viewport.zw / divisor)) - 1;
+    textureStore(result, cell, vec4(blurred(cell, last, 0u), blurred(cell, last, 1u)));
 }

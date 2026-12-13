@@ -63,7 +63,7 @@ use bevy_light::NotShadowCaster;
 use bevy_material::AlphaMode;
 use bevy_math::{DVec2, IVec3, UVec2, Vec2, Vec3, Vec4};
 use bevy_mesh::{Mesh, Mesh3d};
-use sf_render_order_bevy::{DrawBand, RenderOrderPlugin};
+use sf_render_order_bevy::{DrawBand, RefractivePlane, RefractivePlanes, RenderOrderPlugin};
 use bevy_pbr::{MaterialPlugin, MeshMaterial3d, ScreenSpaceTransmission, StandardMaterial};
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor, TextureViewDimension};
 use bevy_shader::load_shader_library;
@@ -1228,6 +1228,7 @@ fn drive(
     mut clock: Local<(u64, [Option<f64>; MAX_CASCADES])>,
     (mut last_time, mut shore_waves, mut fft_clock): (Local<Option<f64>>, Local<Option<(OceanSpectrum, ShoreSettings, [ShoreWaves; 2])>>, Local<gate::FftClock>),
     mut height: ResMut<WaterWaveHeight>,
+    mut planes: ResMut<RefractivePlanes>,
 ) {
     let Some(images) = images else { return };
     let cascades = spectrum.cascades.len().min(MAX_CASCADES).min(quality.cascades());
@@ -1242,6 +1243,9 @@ fn drive(
         })
         .collect();
     let plane = cameras.iter().next().and_then(|(c, _)| reflection_plane(c.translation(), &candidates));
+    // The same shown bodies are the points the sky visibility gives the water (BG-279).
+    let shown: Vec<RefractivePlane> = candidates.iter().map(|c| RefractivePlane { level: c.level, bounds: c.bounds }).collect();
+    planes.set_if_neq(RefractivePlanes(shown));
     // The shore waves follow the sea state, blended through a transition as the FFT is (W-WIND).
     let weight = spectrum.weight(frame.time);
     let sw = shore.field.as_ref().map(|f| shore_waves_now(&spectrum, f.settings, weight, &mut shore_waves));

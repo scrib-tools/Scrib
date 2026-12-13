@@ -13,6 +13,11 @@
 //!   vendored `apply_pbr_lighting` reads it (`view.wesl` `surface_sky_visibility`, four texels weighted by
 //!   depth) for every material lit through it in a view with surface weather. No new shader def or
 //!   view key: off is a uniform value (1 everywhere) and runs no pass.
+//! - **Refractive surfaces** (water, BG-279) are in no depth prepass: their pixels hold the scene behind
+//!   them (a river's bed). The march keeps a second layer for them: where the pixel's ray crosses one of
+//!   the [`RefractivePlanes`] in front of the prepass point, the visibility of that crossing (normal up,
+//!   the rest level, so waves don't move it). Pipelines with `sf_render_order_bevy::REFRACTIVE_DEF` read
+//!   that layer; elsewhere it holds the first one.
 //! - A camera without a single-sampled depth prepass goes without it.
 
 use std::num::NonZeroU64;
@@ -44,6 +49,7 @@ use bevy_render::storage::{GpuShaderBuffer, ShaderBuffer};
 use bevy_render::texture::GpuImage;
 use bevy_render::view::{Msaa, ViewUniform, ViewUniformOffset, ViewUniforms};
 use bevy_render::{Extract, Render, RenderApp, RenderStartup, RenderSystems};
+use sf_render_order_bevy::{RefractivePlane, RefractivePlanes};
 use sf_tunables::{Cost, Def, Effect, FeatureSwitch, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -236,9 +242,14 @@ pub(crate) fn update(
     }
 }
 
-const FORMAT: TextureFormat = TextureFormat::Rg32Float;
-/// `SkyParams` in `sky_visibility.wesl`: two matrices and five `vec4`.
-pub(crate) const PARAM_SLOTS: usize = 13; // tunables: const (layout: uniform size)
+/// x, y: visibility and view depth (m) of the prepass's point; z, w: of the refractive layer's.
+const FORMAT: TextureFormat = TextureFormat::Rgba32Float;
+/// The refractive planes the march crosses (`SkyParams::planes`); more are left out.
+pub(crate) const MAX_PLANES: usize = 8; // tunables: const (capacity: uniform array)
+/// `SkyParams` in `sky_visibility.wesl`: two matrices, six `vec4` and two per plane.
+pub(crate) const PARAM_SLOTS: usize = 14 + 2 * MAX_PLANES; // tunables: const (layout: uniform size)
+/// A plane without bounds: this far each way (m).
+const UNBOUNDED: f32 = 1.0e30; // tunables: const (sentinel: no bounds)
 /// The terrain parameter slots the march reads (through `P_HEIGHT`'s ten levels).
 const TERRAIN_SLOTS: usize = 26; // tunables: const (layout: buffer size)
 
@@ -361,9 +372,9 @@ impl FromWorld for SkyGpu {
 }
 
 /// `SkyParams` of `sky_visibility.wesl`. `far`: whether the far pack holds a map (the near one does, or
-/// nothing runs).
+/// nothing runs). `planes`: the refractive surfaces' levels, the first [`MAX_PLANES`].
 #[allow(clippy::cast_precision_loss)]
-pub(crate) fn params(s: &SkyVisibilitySettings, u: &SurfaceUniform, far: bool) -> Vec<u8> {
+pub(crate) fn params(s: &SkyVisibilitySettings, u: &SurfaceUniform, far: bool, planes: &[RefractivePlane]) -> Vec<u8> {
     let level = |on: bool, shelter: Vec4, canopy: Vec4| [if on { 1.0 } else { 0.0 }, shelter.y, canopy.z, shelter.z];
     let first = s.first_step_m.max(0.01);
     let rows = [
@@ -373,8 +384,23 @@ pub(crate) fn params(s: &SkyVisibilitySettings, u: &SurfaceUniform, far: bool) -
         [s.leaf_pass, s.divisor.max(1) as f32, s.near_share, s.terrain_first_m],
         [s.lift_texels, s.blur_tolerance, s.wall_step_m.max(0.01), s.wall_samples as f32],
     ];
+    let shown = &planes[..planes.len().min(MAX_PLANES)];
+    let mut plane_rows = vec![[shown.len() as f32, 0.0, 0.0, 0.0]];
+    for i in 0..MAX_PLANES {
+        let (level, [lo, hi]) = shown.get(i).map_or((0.0, [bevy_math::Vec2::ZERO; 2]), |p| {
+            (p.level, p.bounds.unwrap_or([bevy_math::Vec2::splat(-UNBOUNDED), bevy_math::Vec2::splat(UNBOUNDED)]))
+        });
+        plane_rows.push([lo.x, lo.y, hi.x, hi.y]);
+        plane_rows.push([level, 0.0, 0.0, 0.0]);
+    }
     let clips = [u.shelter_clip_from_world, u.far_clip_from_world];
-    clips.iter().flat_map(Mat4::to_cols_array).chain(rows.into_iter().flatten()).flat_map(f32::to_le_bytes).collect()
+    clips
+        .iter()
+        .flat_map(Mat4::to_cols_array)
+        .chain(rows.into_iter().flatten())
+        .chain(plane_rows.into_iter().flatten())
+        .flat_map(f32::to_le_bytes)
+        .collect()
 }
 
 /// Decides this frame's pass (before `render::extract_view` binds its result): wanted, the near pack
@@ -385,6 +411,7 @@ pub(crate) fn extract(
     settings: Extract<Res<SkyVisibilitySettings>>,
     terrain: Extract<Option<Res<SkyTerrain>>>,
     uniform: Extract<Res<SurfaceUniform>>,
+    planes: Extract<Option<Res<RefractivePlanes>>>,
     cameras: Extract<Query<&Camera, (With<SurfaceWeatherCamera>, With<DepthPrepass>)>>,
     exposure: Option<Res<ExposureGpu>>,
     gpu: Option<ResMut<SkyGpu>>,
@@ -414,7 +441,8 @@ pub(crate) fn extract(
     }
     gpu.terrain = terrain.as_deref().cloned();
     let far = exposure.far_valid() && uniform.far_shelter.x > 0.0;
-    queue.write_buffer(&gpu.params, 0, &params(&settings, &uniform, far));
+    let planes = planes.as_deref().map_or(&[][..], |p| p.0.as_slice());
+    queue.write_buffer(&gpu.params, 0, &params(&settings, &uniform, far, planes));
 }
 
 #[allow(clippy::too_many_arguments)]

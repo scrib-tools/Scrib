@@ -29,7 +29,7 @@
 use bevy_app::{App, Plugin};
 use bevy_core_pipeline::core_3d::{Transparent3d, TransparentSortingInfo3d};
 use bevy_ecs::prelude::*;
-use bevy_math::Vec3;
+use bevy_math::{Vec2, Vec3};
 use bevy_render::render_phase::{ViewSortedRenderPhases, sort_phase_system};
 use bevy_render::sync_world::{MainEntity, MainEntityHashMap};
 use bevy_render::view::ExtractedView;
@@ -60,6 +60,26 @@ pub enum DrawBand {
     },
 }
 
+/// A level surface of a [`DrawBand::Refractive`] draw: its rest level (render-space Y) and, if it
+/// has one, its render-space XZ rectangle (min, max).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RefractivePlane {
+    pub level: f32,
+    pub bounds: Option<[Vec2; 2]>,
+}
+
+/// The level surfaces of the refractive draws shown this frame (water bodies), render space. They are
+/// drawn after the opaque pass and are in no depth prepass, so a pass that works from the prepass depth
+/// (sky visibility, gi.md O1) finds their points by crossing these planes. The crate that draws them
+/// writes it every frame (`sf_water_bevy`); readers never assume it is complete beyond the shown bodies.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct RefractivePlanes(pub Vec<RefractivePlane>);
+
+/// The fragment shader def of a refractive draw's pipelines: view-level maps that keep a layer for
+/// the [`RefractivePlanes`] (sky visibility, `sf_surface_bevy::view`) give such a draw that layer, not
+/// the one of the opaque scene behind it.
+pub const REFRACTIVE_DEF: &str = "REFRACTIVE_LAYER";
+
 /// Overlay sort distances start here: past any real view depth (m).
 pub const OVERLAY_BASE: f32 = 1.0e6;
 
@@ -87,6 +107,7 @@ impl Plugin for RenderOrderPlugin {
     fn build(&self, app: &mut App) {
         fog::init(app);
         medium::init(app);
+        app.init_resource::<RefractivePlanes>();
         // The rain rings module the surface layer and the water import (headless apps have no
         // embedded registry, as `fog::init`).
         if app.world().contains_resource::<bevy_asset::io::embedded::EmbeddedAssetRegistry>() {

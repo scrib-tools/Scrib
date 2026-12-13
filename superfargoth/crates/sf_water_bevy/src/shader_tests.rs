@@ -37,6 +37,7 @@ impl Files {
             "sf_water_bevy" => Some(PathBuf::from(CRATE).join("src")),
             // The shared rain rings (R1).
             "sf_render_order_bevy" => Some(crates.join("sf_render_order_bevy").join("src")),
+            "sf_surface_bevy" => Some(crates.join("sf_surface_bevy").join("src")),
             _ => None,
         }
     }
@@ -106,7 +107,7 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 33] = [
+    let jobs: [(&str, &[&str]); 34] = [
         ("sf_water_bevy::shaders::water_shafts", &[]),
         ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
@@ -126,6 +127,8 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "ENVIRONMENT_MAP"]),
         ("sf_water_bevy::shaders::water_material", &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"]),
+        // A view with surface weather (sky visibility, BG-279): the water reads its own layer.
+        ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),
         ("sf_water_bevy::shaders::water_underwater", &[]),
         ("sf_water_bevy::shaders::water_underwater", &["MULTISAMPLED"]),
         ("sf_water_bevy::shaders::water_underwater", &["DUAL_SOURCE_BLENDING"]),
@@ -1284,4 +1287,19 @@ fn velocity_depth_test_is_a_superset_of_the_shader_test() {
         assert!(bias_at(z) >= keep, "z {z}: bias {} under the shader's tolerance {keep}", bias_at(z));
         z *= 0.93;
     }
+}
+
+/// BG-279: where the SSPR hits, the water takes out the environment specular `apply_pbr_lighting` added,
+/// sky visibility included (taking out more darkened the reflections under bridges), and its pipelines
+/// read the sky visibility of their own surface (`REFRACTIVE_DEF`), not of the bed behind it.
+#[test]
+fn sspr_takes_out_the_sky_term_apply_added() {
+    let src = include_str!("shaders/water_material.wesl");
+    let env = src.split("fn environment_specular(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(env.contains("sky = surface_sky_visibility(pbr.frag_coord.xy, view.main_pass_viewport, view.clip_from_view[3][2] / pbr.frag_coord.z);"));
+    assert!(env.contains(".specular * pbr.specular_occlusion * sky;"));
+    let vendored = include_str!("../../../vendor/bevy_pbr/src/render/pbr_functions.wesl");
+    assert!(vendored.contains("view_bindings::view.clip_from_view[3][2] / in.frag_coord.z,"), "the same view depth as apply_pbr_lighting");
+    let material = include_str!("material.rs");
+    assert!(material.contains("fragment.shader_defs.push(sf_render_order_bevy::REFRACTIVE_DEF.into());"));
 }

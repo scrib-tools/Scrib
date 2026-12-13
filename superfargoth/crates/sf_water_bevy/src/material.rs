@@ -270,6 +270,11 @@ pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout
             fragment.shader_defs.push(def.into());
         }
     }
+    // The water is in no depth prepass: view maps built from it (sky visibility) give it the layer of
+    // its own surface (`sf_render_order_bevy::RefractivePlanes`, filled by `drive`), BG-279.
+    if let Some(fragment) = descriptor.fragment.as_mut() {
+        fragment.shader_defs.push(sf_render_order_bevy::REFRACTIVE_DEF.into());
+    }
     // Waves show their back faces at grazing angles (and from below, W5).
     descriptor.primitive.cull_mode = None;
     // Depth-writing in the transmissive phase: the sky, clouds and fog after it read the
