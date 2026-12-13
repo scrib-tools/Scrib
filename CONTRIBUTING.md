@@ -28,7 +28,7 @@ No script can check the first four. Reread them before you write a plan or a bri
 | `tools/work_gate.mjs` (hook) | an agent brief or message that orders such test runs | a line `WORK-GATE: <reason>` |
 | `tools/work_gate.mjs` (hook) | an agent past 260k tokens of context, except to commit, hand off and report (told from 200k) | none |
 | `tools/review_gate.mjs` (hook) | a review before the owner's look, or a second one per branch or session | a line `REVIEW-GATE: <reason>` |
-| `tools/tunables-census.mjs --check`, `tools/content-census.mjs --check` (CI) | more hardcoded tunables or content than before | none |
+| `tools/{tunables,content}-census.mjs --check`, `tools/crate-graph.mjs size --check` (CI) | more hardcoded tunables or content; growth of a crate over 12k lines | none |
 | `bevyrrowind/tools/worktree.sh` | worktrees | none |
 
 ## The repo
@@ -151,8 +151,8 @@ Cargo compiles another Bevy (minutes) whenever a command resolves different feat
   `dev`) is a second by design; clippy keeps its own.
 - **Never `--all-features`** (an unshared Bevy, and it links GPL-3.0-only Delirium code). Opt-ins (`solari`, `dlss`, `trace`, `tracy`,
   `delirium`) only when the task needs one. No dev-dependency asks for an opt-in Bevy feature; pass it on the command line.
-- **Integration tests: one binary per crate.** With more than two files they live in `tests/it/<file>.rs`, a `mod` line each in
-  `tests/it/main.rs` (`mw_bake`, `mw_graphs`, `mw_anim`, `mw_actors`); run `test -p <crate> --test it <file>::`.
+- **Integration tests: one binary per crate.** Over two files: `tests/it/<file>.rs`, a `mod` line each in `tests/it/main.rs`;
+  run `test -p <crate> --test it <file>::`.
 - **During a slice:** `check -p <your crates>` until clean, then the tests of what you changed, by name, and `clippy -p <your
   crates and dependents> --all-targets -- -D warnings` in the background (`cargo tree -i <crate> -e normal --depth 1`).
   Manifest changed: also `cargo deny check`, `cargo hakari generate --diff`. Output filtered to errors and warnings. Then
@@ -198,7 +198,8 @@ Several sessions may work in the same working tree.
 ## Tests and visual checks
 
 - Logic and data (saves, quests, scripts, parsers): exact assertions. Look and feel: sanity only (no NaN, nothing through the
-  floor, comes to rest, no crash); tuned numbers are printed by `#[ignore = "measurement: ..."]` tests, never limits.
+  floor, comes to rest, no crash); tuned numbers are printed by `#[ignore = "measurement: ..."]` tests, never limits. Real
+  install, bake, records, bodies: from `mw_testkit` (loaded once per test process), never loaded per test.
 - **No automated visual checks.** Agents never judge rendering from screenshots, pixel diffs or image comparisons; only log-line
   checks (shader errors, counts, timings) are automated. `--screenshot` is for the owner. Rendering work ends with the build
   ready, a test scene registered in `bevyrrowind/docs/visual-checks/<system>.md` plus its line in `visual-checks.md` ("awaiting
@@ -298,4 +299,4 @@ never opens decompiled output or analysis notes, only `docs/specs/`. Never both 
 - **Verdicts.** No win is "inconclusive": it never deletes, freezes or disables code; the change stays behind an opt-in switch and
   its ledger line says what is left. A win with no look awaiting the owner becomes the default, its off value the A/B arm. Dead code
   something else replaced is deleted, tagged.
-- Windows: no text files through PowerShell 5.1 `Get-Content`/`Set-Content` (ANSI, BOMs). `grep -rlE "Â|â€"` finds the damage.
+- Windows: no text files through PowerShell 5.1 `Get-/Set-Content` (ANSI, BOMs). `grep -rlE "Â|â€"` finds the damage.
