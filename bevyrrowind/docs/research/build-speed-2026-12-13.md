@@ -36,9 +36,9 @@ time, 618 min waiting (537 behind other sessions' tickets).
 Three causes, in order:
 
 1. **Deep graph.** A changed crate rebuilds every crate that depends on it, even for a private edit (its crate
-   hash changes; the compiler fix is "Relink Don't Rebuild", watch list). `sf_model` has 81 workspace crates above it today
-   (`cargo tree -i sf_model -e normal`; 86 with dev-dependencies; touching it took 29.4 s on 2026-11-11 against the 8 s gate). ROADMAP 1.14's open R1-R3 "core
-   splits" (`sf_vfs`/`sf_ids` `bevy` features, core `bake` features) are this item.
+   hash changes; the compiler fix is "Relink Don't Rebuild", watch list), and the cost grows with the chain's depth
+   (1.1-1.7 s per level, `crate-graph.md`). Touching `sf_model` took 29.4 s on 2026-11-11 against the 8 s gate.
+   ROADMAP 1.14's open R1-R3 "core splits" (`sf_vfs`/`sf_ids` `bevy` features, core `bake` features) are part of it.
 2. **Content compiled in.** The 2026-12-08 audit (`docs/reviews/data-vs-code-audit-2026-12-08.html` section 3)
    found that base data pulled in with `include_str!` made a one-line edit in `sources.ron` rebuild `mw_graphs` and 19
    crates above it. Base content slices 1-3 (`specs/base-content.md`, built the same day) moved records, dialogue,
@@ -92,11 +92,18 @@ listed from their folders) then slice 4 (moveset, sparring and action rules read
 `cargo_turn.sh test -p <crate that reads it> --no-run` prints no "Compiling" line, and the census baseline is
 updated to the lower `embed` count.
 
-### 2. Split the bottom of the graph (owner go 2026-12-13)
+### 2. Crate graph (owner go 2026-12-13)
 
-Cause 1 above: ROADMAP 1.14 R1-R3, `sf_model` first (81 crates above it). Split by change frequency (rule 5 in
-`build-perf.md`): the stable types low, the code that changes high. Done when touching each split crate meets
-the hot-crate gate (≤ 8 s). Spec first: which crates, which items move, measured dependents before and after.
+Cause 1 above, specified in `superfargoth/docs/specs/crate-graph.md` (2026-12-13, graph analysis, nothing built).
+Its findings correct this plan's first draft: `sf_model` is cold (last source change 2026-11-16) and sits under 81
+crates only because core `bake` features put it under `sf_world`, `sf_terrain`, `sf_controller`, `sf_physics` and
+`sf_scene`; the 29.4 s of 2026-11-11 comes from depth (1.1-1.7 s per level), not from `sf_model`. The costly crates
+rank by crates above x changes: `sf_world_bevy`, `sf_interaction`, `sf_world`, `sf_ai`, `sf_sky_bevy`. R1-R3 still
+exist and grew: per-selection feature sets build up to 50 crates a second time (`-p mw_walkers_bevy`). Order: a
+graph report tool, then features on the root entries (manifests only), `sf_vfs_bevy`, a Bevy bridge for the
+Bevy-free cores, the `mw_bake` reader/writer split, then thin-edge cuts. Splitting the bottom alone cannot meet
+the 8 s gate for core crates (simulated depth 6-8): the spec proposes separate gates for plugin and core crates
+once its first phase is measured.
 
 ### 3. Dev Drive and Defender (owner, ~1 hour)
 
