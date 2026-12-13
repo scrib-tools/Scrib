@@ -8,6 +8,7 @@
 //   node tools/crate-graph.mjs edges [--max-uses N] [--zero]
 //   node tools/crate-graph.mjs variants [-p <crate>...]
 //   node tools/crate-graph.mjs simulate (--plan <file.json | inline json> | --preset d3-bake | --thin N) [--hot a,b] [--chain a,b]
+//   node tools/crate-graph.mjs size [--check] [--update-baseline [--allow-growth <crate> "<reason>"]]
 //   node tools/crate-graph.mjs --help
 //
 // Graph: workspace crates of `cargo metadata --filter-platform x86_64-pc-windows-msvc`, normal and build edges as the
@@ -15,7 +16,7 @@
 // adds one `git log` per crate and `edges` one `git grep` per crate (both a few seconds).
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,6 +67,10 @@ the crate to the app crate '${APP}'; above = workspace crates that depend on it 
         {"op":"flat","keep":["x_bevy", ...]}          drop every *_bevy -> *_bevy edge except to 'keep' crates
       --preset d3-bake is the spec's D3 plus thin-edge cuts of one line (mw_baked redirect and the six <core>_bake crates).
       Edge use counts come from the same git grep as 'edges'.
+
+  size [--check] [--update-baseline]
+      Lines of .rs under each workspace crate's src/ (tests included), sorted. --check fails when a crate is over 12000 lines
+      and over its entry in tools/crate-size-baseline.json (grandfathered crates may shrink, not grow).
 
 All commands run in under ~60 s. Exit 0; errors name what is missing.`;
 
@@ -366,10 +371,72 @@ function cmdSimulate(argv) {
   }
 }
 
+// ---------- size gate
+
+// tunables: const (policy limit, owner 2026-12-13). Measured in bevyrrowind/docs/research/build-speed-2026-12-13.md:
+// edit-then-test time scales with crate size, 5.5 s at 2.1k lines, 25-27 s at 27.7k, 41-52 s at 38.6k.
+const MAX_CRATE_LINES = 12000;
+const SIZE_BASELINE = "tools/crate-size-baseline.json";
+
+function rsLines(dir) {
+  let n = 0;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = resolve(dir, e.name);
+    if (e.isDirectory()) n += rsLines(p);
+    else if (e.name.endsWith(".rs")) n += readFileSync(p, "utf8").split("\n").length - (readFileSync(p, "utf8").endsWith("\n") ? 1 : 0);
+  }
+  return n;
+}
+
+function cmdSize(argv) {
+  const check = argv.includes("--check"), update = argv.includes("--update-baseline");
+  const meta = JSON.parse(run("cargo", ["metadata", "--format-version", "1", "--no-deps"]));
+  const sizes = [];
+  for (const p of meta.packages) {
+    const dir = dirname(p.manifest_path);
+    const rel = relative(ROOT, dir).replace(/\\/g, "/");
+    if (p.name === "workspace-hack" || /(^|\/)(vendor|plugins)\//.test(rel + "/") || !existsSync(resolve(dir, "src"))) continue;
+    sizes.push([p.name, rsLines(resolve(dir, "src"))]);
+  }
+  sizes.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const path = resolve(ROOT, SIZE_BASELINE);
+  const base = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : { crates: {} };
+  const cur = new Map(sizes);
+  if (!check && !update) {
+    for (const [n, l] of sizes) console.log(`${pad(n, 28)}${lpad(l, 7)}${l > MAX_CRATE_LINES ? `  over ${MAX_CRATE_LINES}` + (base.crates[n] ? ` (baseline ${base.crates[n].lines})` : "") : ""}`);
+    return;
+  }
+  const allow = argv.indexOf("--allow-growth");
+  const allowCrate = allow >= 0 ? argv[allow + 1] : null, allowWhy = allow >= 0 ? argv[allow + 2] : null;
+  if (allow >= 0 && (!allowCrate || !allowWhy)) throw new Error('--allow-growth needs <crate> "<reason>"');
+  if (check) {
+    const bad = [];
+    for (const [n, l] of sizes) {
+      const b = base.crates[n]?.lines ?? MAX_CRATE_LINES;
+      if (l > MAX_CRATE_LINES && l > b) bad.push(`${n}: ${l} lines, over the ${MAX_CRATE_LINES} limit${base.crates[n] ? ` and over its baseline ${b}` : ""}. Split it (superfargoth/docs/specs/crate-splits.md), or shrink it back.`);
+    }
+    if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
+    const fell = sizes.some(([n, l]) => l > MAX_CRATE_LINES && l < (base.crates[n]?.lines ?? Infinity)) || Object.keys(base.crates).some((n) => (cur.get(n) ?? 0) <= MAX_CRATE_LINES);
+    console.log(`crate size ok: ${sizes.filter(([, l]) => l > MAX_CRATE_LINES).length} grandfathered crates over ${MAX_CRATE_LINES} lines.` + (fell ? " Sizes went down: run node tools/crate-graph.mjs size --update-baseline and commit it." : ""));
+    return;
+  }
+  const out = { about: `Ratchet of 'node tools/crate-graph.mjs size --check': a crate over ${MAX_CRATE_LINES} lines of src/*.rs may only shrink. Rewrite with --update-baseline (lowers entries, drops crates under the limit; --allow-growth <crate> "<reason>" raises one).`, crates: {} };
+  for (const [n, l] of sizes) {
+    if (l <= MAX_CRATE_LINES) continue;
+    const old = base.crates[n];
+    if (!old) out.crates[n] = { lines: l };
+    else if (l > old.lines && n !== allowCrate) { out.crates[n] = old; console.log(`${n}: ${l} > baseline ${old.lines}, kept (needs --allow-growth ${n} "<reason>")`); }
+    else out.crates[n] = n === allowCrate && l > old.lines ? { lines: l, reason: allowWhy } : { ...old, lines: l };
+  }
+  if (allowCrate && !out.crates[allowCrate]) console.log(`${allowCrate}: not over the limit, nothing to allow`);
+  writeFileSync(path, JSON.stringify(out, null, 1) + "\n");
+  console.log(`wrote ${SIZE_BASELINE}: ${Object.keys(out.crates).length} crates`);
+}
+
 // ---------- main
 
 const [cmd, ...rest] = process.argv.slice(2);
-const cmds = { rank: cmdRank, chain: cmdChain, edges: cmdEdges, variants: cmdVariants, simulate: cmdSimulate };
+const cmds = { rank: cmdRank, chain: cmdChain, edges: cmdEdges, variants: cmdVariants, simulate: cmdSimulate, size: cmdSize };
 if (!cmd || cmd === "--help" || cmd === "-h" || rest.includes("--help")) {
   console.log(HELP);
 } else if (!cmds[cmd]) {

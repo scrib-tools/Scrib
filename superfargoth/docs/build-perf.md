@@ -55,6 +55,8 @@ Game plugin crates (`bevyrrowind/crates`, app split 2026-10-26; the binary `apps
 
 **Measuring the graph:** `node tools/crate-graph.mjs` (no compile, ~10 s per command) prints the numbers behind these rules: `rank` (above x commits), `chain <crate>` (longest path to the app with use lines per edge), `edges`, `variants` (crates that resolve with other features under a `-p` selection than in the app build), `simulate` (a manifest plan before it is made). Spec: `specs/crate-graph.md`; `--help` says how each is computed.
 
+**Crate size gate (owner 2026-12-13):** edit-then-test time scales with crate size (5.5 s at 2.1k lines, 25-27 s at 27.7k, 41-52 s at 38.6k; `bevyrrowind/docs/research/build-speed-2026-12-13.md`), so a crate may not grow past 12000 lines of `.rs` under its `src/` (tests included). `node tools/crate-graph.mjs size --check` (CI `policy` job) fails a crate that is over the limit and over its entry in `tools/crate-size-baseline.json`; the crates already over are grandfathered and may only shrink (`size --update-baseline` lowers entries and drops crates now under the limit; `--allow-growth <crate> "<reason>"` records an exception). When a crate nears the limit, split it along the cuts of `superfargoth/docs/specs/crate-splits.md` before adding to it.
+
 ### Settings (repo root: one Cargo workspace for framework and game)
 
 | Setting | Where | Why |

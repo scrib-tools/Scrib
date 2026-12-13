@@ -209,3 +209,7 @@ jobs:
       - name: content census
         if: always()
         run: node tools/content-census.mjs --self-test && node tools/content-census.mjs --check
+      # Crate size (2026-12-13): over 12000 lines of src/ may only shrink (tools/crate-size-baseline.json).
+      - name: crate size
+        if: always()
+        run: node tools/crate-graph.mjs size --check

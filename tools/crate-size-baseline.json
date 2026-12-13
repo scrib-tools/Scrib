@@ -1,0 +1,56 @@
+{
+ "about": "Ratchet of 'node tools/crate-graph.mjs size --check': a crate over 12000 lines of src/*.rs may only shrink. Rewrite with --update-baseline (lowers entries, drops crates under the limit; --allow-growth <crate> \"<reason>\" raises one).",
+ "crates": {
+  "sf_worldgen": {
+   "lines": 46930
+  },
+  "mw_walkers_bevy": {
+   "lines": 38781
+  },
+  "mw_exterior_bevy": {
+   "lines": 27566
+  },
+  "sf_ai": {
+   "lines": 24416
+  },
+  "sf_anim": {
+   "lines": 20313
+  },
+  "sf_ui_screens": {
+   "lines": 18977
+  },
+  "mw_rpg_bevy": {
+   "lines": 17663
+  },
+  "sf_anim_graph": {
+   "lines": 17131
+  },
+  "sf_interaction": {
+   "lines": 16316
+  },
+  "mw_bake": {
+   "lines": 16134
+  },
+  "sf_sky_bevy": {
+   "lines": 15648
+  },
+  "sf_world_bevy": {
+   "lines": 15634
+  },
+  "sf_interaction_bevy": {
+   "lines": 15387
+  },
+  "sf_ai_bevy": {
+   "lines": 15289
+  },
+  "sf_rpg": {
+   "lines": 14675
+  },
+  "mw_worldgen": {
+   "lines": 13356
+  },
+  "mw_rpg": {
+   "lines": 12427
+  }
+ }
+}
