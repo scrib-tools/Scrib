@@ -35,3 +35,53 @@ fn print_the_walkers_schedule_order() {
         }
     }
 }
+
+/// Bevy's ambiguity detection over the same composition (`ScheduleGraph::conflicting_systems`, the list that
+/// `ScheduleBuildSettings::ambiguity_detection` reports): every pair of systems with conflicting access and no order
+/// between them, as `first -> second` in the executor's order (the order they run in when both are ready), with what they
+/// conflict on. Sorted, so two builds diff line by line. The names need Bevy's `debug`: run it with
+/// `--features bevy_ecs/debug` (another Bevy build), else every name prints as the feature-disabled placeholder.
+#[test]
+#[ignore = "measurement: prints every unordered conflicting pair of the walkers' game composition (needs the install's bake)"]
+fn print_the_walkers_ambiguities() {
+    let (Some(baked), Some(vanilla)) = (mw_testkit::bake(), mw_testkit::vanilla()) else {
+        return;
+    };
+    let mut app = App::new();
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, NavPlugin, NavQueryPlugin, NavCorridorPlugin));
+    crate::walkers::add(&mut app, vanilla.db.clone(), baked.store.clone(), baked.manifest.clone(), true);
+    let world = app.world_mut();
+    let mut schedules = world.remove_resource::<Schedules>().expect("the app's schedules");
+    let mut lines: Vec<String> = Vec::new();
+    for (label, schedule) in schedules.iter_mut() {
+        let mut settings = schedule.get_build_settings();
+        settings.use_shortnames = false;
+        settings.report_sets = false;
+        schedule.set_build_settings(settings);
+        schedule.initialize(world).expect("the schedule builds");
+        // After the build the systems live in the executor's list, not in the graph: names and places come from it.
+        let at: std::collections::HashMap<_, (usize, String)> = schedule
+            .systems()
+            .expect("initialized")
+            .enumerate()
+            .map(|(i, (key, system))| (key, (i, system.name().to_string())))
+            .collect();
+        let components = world.components();
+        for (a, b, on) in schedule.graph().conflicting_systems().iter() {
+            let (Some(a), Some(b)) = (at.get(a), at.get(b)) else {
+                lines.push(format!("{label:?} | a system not in the executor's list"));
+                continue;
+            };
+            let (first, second) = if a.0 <= b.0 { (&a.1, &b.1) } else { (&b.1, &a.1) };
+            let mut on: Vec<String> = on.iter().map(|id| components.get_name(*id).map_or_else(|| format!("{id:?}"), |n| n.to_string())).collect();
+            on.sort();
+            lines.push(format!("{label:?} | {first} -> {second} | {}", on.join(", ")));
+        }
+    }
+    world.insert_resource(schedules);
+    lines.sort();
+    println!("== ambiguities ({})", lines.len());
+    for l in lines {
+        println!("{l}");
+    }
+}
