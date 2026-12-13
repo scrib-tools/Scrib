@@ -72,7 +72,7 @@ use sf_stats_bevy::{StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
-use crate::held_host::UseSpace;
+use crate::use_space::UseSpace;
 use crate::light_inputs::LightRecords;
 use crate::performer::{Part, WalkerBody};
 use crate::physics::{Dead, KnockedDown};
@@ -289,7 +289,7 @@ pub fn add(app: &mut App, db: &Arc<RecordDb>) {
         .add_tunable(&CHAMELEON_HIDES)
         .bind_resource(|s: &mut HeadTrackSettings, v| s.rules.chameleon_hides = v);
     crate::performer::add(app);
-    app.add_systems(PostUpdate, track_heads.in_set(AnimSystems::Probe).after(ControllerSystems::Feed));
+    app.add_systems(PostUpdate, track_heads.in_set(AnimSystems::Probe).after(ControllerSystems::Feed).after(crate::performer::HandsAsk));
 }
 
 // --- The player facts NPCs read (shared with `crate::greeting`) -------------------------------

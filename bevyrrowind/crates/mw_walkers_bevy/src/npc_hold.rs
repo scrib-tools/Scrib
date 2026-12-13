@@ -90,12 +90,18 @@ use sf_coords::WorldTransform;
 use sf_records::RecordId;
 use sf_physics_bevy::sf_physics::{BodyId, GrabMode};
 use sf_ai_bevy::AiErrandSettings;
+use sf_character::Readiness;
+use sf_character_bevy::{CharacterReadiness, HeldProps};
+use sf_interaction_bevy::sf_interaction::object_use::{Hands, PropMotion};
+use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels};
+use sf_interaction_bevy::CARRY_USE;
 use sf_controller_bevy::Mover;
 use sf_physics_bevy::sf_physics::HolderLimits;
 use sf_physics_bevy::{CarryInput, HeldAttach, Holder, ItemBase, ItemPivot, Physics, PhysicsStreaming, TickView};
 
-use crate::held_host::{HeldPresent, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_of, start_use};
-use crate::performer::{Part, WalkerBody};
+use crate::footing::{stands_free, swept};
+use crate::held_host::{HeldHost, HeldPresent, PendingPlace, Releasing, RestArms, carry_use, carrying_side, class_prop, grip_point, held_prop, reach_of, start_use};
+use crate::performer::{Part, WalkerBody, displace};
 use crate::walkers::Walker;
 
 /// Gap left under a placed prop, m.
@@ -151,14 +157,6 @@ pub(crate) struct PendingGive {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HoldRefused {
     pub prop: Entity,
-}
-
-/// A let-go with the body's destination pose (exact, at rest), waiting for the release (the carrier lets go in
-/// `PhysicsSystems::Carry`).
-#[derive(Component, Clone, Copy, Debug)]
-pub(crate) struct PendingPlace {
-    pub(crate) body: BodyId,
-    pub(crate) at: WorldTransform,
 }
 
 /// A walker aligning onto a held use's stand pose before the use starts (module docs, "Stand pose"): its feet
@@ -226,39 +224,6 @@ pub fn stand(w: &PhysicsWorld, at: sf_coords::WorldPos, yaw_now: f32, m: &MoverP
     }
 }
 
-/// The feet a body of capsule `m` at `at` reaches moving straight toward `want` (horizontally): as far as its capsule
-/// sweeps clear above its step (the static world, terrain and props; `exclude`: the prop itself). The link's
-/// [`stand`] and the errand's approach ([`stand_feet`]) share it.
-pub(crate) fn swept(w: &PhysicsWorld, at: sf_coords::WorldPos, want: bevy_math::Vec3, m: &MoverParams, exclude: Option<BodyId>) -> bevy_math::Vec3 {
-    let feet = at.to_f64().as_vec3();
-    let off = (want - feet).with_y(0.0);
-    let lift = m.step_up + m.skin;
-    let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
-    let free = match off.try_normalize() {
-        Some(dir) => {
-            let origin = at.offset(bevy_math::Vec3::Y * (lift + half + m.radius));
-            let q = ProbeQuery::capsule(origin, dir, off.length(), m.radius, half);
-            probe_without(w, exclude).cast(&q).map_or(off.length(), |(_, hit)| (hit.distance - m.skin).max(0.0))
-        }
-        None => 0.0,
-    };
-    feet + off.normalize_or_zero() * free
-}
-
-/// What a mover's casts see, without `exclude`.
-fn probe_without(w: &PhysicsWorld, exclude: Option<BodyId>) -> sf_physics::PhysicsProbe<'_> {
-    let probe = w.probe(GROUND_LAYERS);
-    exclude.map_or(probe, |b| probe.excluding(b))
-}
-
-/// Whether the capsule of `m` stands free at `feet` above its step.
-pub(crate) fn stands_free(w: &PhysicsWorld, feet: bevy_math::Vec3, m: &MoverParams, exclude: Option<BodyId>) -> bool {
-    let lift = m.step_up + m.skin;
-    let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
-    let centre = sf_coords::WorldPos::ORIGIN.offset(feet + bevy_math::Vec3::Y * (lift + half + m.radius));
-    !probe_without(w, exclude).capsule_overlaps(centre, m.radius, half)
-}
-
 /// A use whose clip does the reach: the clip decides where the body stands (module docs, "Stand pose").
 pub(crate) struct ClipReach {
     /// The clip's hand bone at its grasp, in the body's frame, m ([`RestArms::grasp`], scaled).
@@ -324,7 +289,7 @@ impl ClipReach {
 #[allow(clippy::type_complexity)]
 pub(crate) fn follow_through(
     mut walkers: Query<
-        (&mut crate::held_host::HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent, &WalkerBody, Has<ActiveUse>),
+        (&mut HeldHost, &Mover, &mut sf_controller_bevy::MoveIntent, &WalkerBody, Has<ActiveUse>),
         With<Walker>,
     >,
 ) {
@@ -787,7 +752,7 @@ type LinkBody<'a> = (
     Option<&'a PendingHeldUse>,
     Option<&'a TakenFrom>,
     (Option<&'a Mover>, Option<&'a UseAlign>, Has<ReachRefused>),
-    (Option<&'a crate::stand_in::StandIn>, Has<crate::stand_in::InPlace>),
+    (Option<&'a crate::held_host::StandIn>, Has<crate::stand_in::InPlace>),
 );
 
 /// What the link reads to reach: the interaction settings, the walkers' animators (their clips; their arms in the
@@ -998,6 +963,96 @@ pub(crate) fn link(
                     commands.entity(e).insert(held);
                 }
             }
+        }
+    }
+}
+
+/// How far the use is that a body's hands run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UseStage {
+    /// The plain carry of what is held.
+    Carry,
+    /// Any other use.
+    Works,
+    /// It ended and let go; its clip plays on, the hand on its way back (`held_host`, "Follow-through").
+    PlaysOn,
+}
+
+/// What a body's hands are at.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct HandsAt {
+    pub run: Option<UseStage>,
+    /// Of the use's record: its hands, and whether the prop rides in the hand (else a piece is moved along).
+    pub record: Option<(Hands, bool)>,
+    /// The body moves onto the next use's stand pose.
+    pub aligning: bool,
+    pub holds: bool,
+    pub left_handed: bool,
+}
+
+/// What they ask for. The body stays where it is under a reaching hand, so a use keeps the pose without moving it, until
+/// its clip is over; a plain carry leaves both the pose and the head free.
+pub(crate) fn hands_ask(at: HandsAt) -> Option<Ask> {
+    if at.run.is_none() && !at.aligning && !at.holds {
+        return None;
+    }
+    let one = |left: bool| if left { Channels::HAND_L } else { Channels::HAND_R };
+    let hands = match at.record.map(|(hands, _)| hands) {
+        Some(Hands::Both) => Channels::HANDS,
+        Some(Hands::Left) => one(true),
+        Some(Hands::Right) => one(false),
+        Some(Hands::Either) | None => one(at.left_handed),
+    };
+    let moves = matches!(at.run, Some(UseStage::Works | UseStage::PlaysOn));
+    // A clip that lifts a prop to the face has the head too; a piece pushed along is only looked at. A hand on its way back
+    // from what it put down needs no look.
+    let looks = Channels::GAZE.when(at.run == Some(UseStage::Works) && at.record.is_some());
+    let in_hand = at.record.is_some_and(|(_, in_hand)| in_hand);
+    Some(displace(
+        hands.when(moves || (at.run.is_some() && !at.holds)).and(looks),
+        hands.and(Channels::POSE.when(moves || at.aligning)).and(looks.when(in_hand)),
+    ))
+}
+
+type HandsBody = (
+    &'static mut WalkerBody,
+    Option<&'static ActiveUse>,
+    Option<&'static HeldHost>,
+    Has<UseAlign>,
+    Option<&'static Holder>,
+    Option<&'static ObjectUser>,
+    (Option<&'static HeldProps>, Option<&'static CharacterReadiness>),
+);
+
+/// What a light in the off hand asks for (the left: the graph's `torch` arm layer).
+const LIGHT: Ask = displace(Channels::NONE, Channels::HAND_L);
+
+/// What the hands do now ([`Part::Hands`]) and whether one holds a light up ([`Part::Light`]), in [`crate::performer::HandsAsk`]: before
+/// the tick's hosts, and before the heads are turned.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn ask_hands(data: Option<Res<ObjectUseData>>, mut bodies: Query<HandsBody>) {
+    let is_carry = |id: &RecordId| id.as_str().rsplit_once('.').is_some_and(|(_, name)| name == CARRY_USE);
+    for (mut body, active, host, aligning, holder, user, (props, readiness)) in &mut bodies {
+        let readiness = readiness.map_or_else(Readiness::default, |r| r.0);
+        let light = props.is_some_and(|h| h.props.iter().any(|p| p.item.shows_off_hand_light(readiness))).then_some(LIGHT);
+        if body.asked(Part::Light) != light {
+            body.set(Part::Light, light);
+        }
+        let run = match active {
+            Some(a) if is_carry(&a.use_id) => Some((UseStage::Carry, &a.use_id)),
+            Some(a) => Some((UseStage::Works, &a.use_id)),
+            None => host.and_then(HeldHost::plays_on_for).map(|id| (UseStage::PlaysOn, id)),
+        };
+        let record = run.and_then(|(_, id)| data.as_deref()?.get(id));
+        let ask = hands_ask(HandsAt {
+            run: run.map(|(stage, _)| stage),
+            record: record.map(|u| (u.hands, matches!(u.prop_motion, PropMotion::FollowHand))),
+            aligning,
+            holds: holder.is_some_and(|h| h.carrier.held().is_some()),
+            left_handed: user.is_some_and(|u| !u.right_handed),
+        });
+        if body.asked(Part::Hands) != ask {
+            body.set(Part::Hands, ask);
         }
     }
 }

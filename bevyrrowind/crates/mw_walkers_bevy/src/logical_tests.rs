@@ -579,7 +579,7 @@ mod game {
             ApplyCtx, Cause, CauseKind, Inputs, Settle, Sheet, StatDef, StatIdx, StatKind, StatOp, StatOwner, StatTable, TestModel,
         };
         let def = StatDef {
-            key: crate::greeting::PARALYZE.into(),
+            key: crate::sight::PARALYZE.into(),
             kind: StatKind::Value { min: 0.0, cap: None },
             group: "effects".into(),
             public: false,

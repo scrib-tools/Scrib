@@ -60,7 +60,8 @@ use crate::performer::{Part, WalkerBody};
 use crate::physics::{KNOCKDOWN_IMPULSE, Kill, kills, knockdown};
 use crate::reaction::Reaction;
 use crate::slot_use::WalkerSlotUse;
-use crate::stand_in::{InPlace, PERFORM_STAND_INS, StandIn};
+use crate::held_host::StandIn;
+use crate::stand_in::{InPlace, PERFORM_STAND_INS};
 use crate::walkers::Walker;
 
 static OBJECT_USE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/object_use.ron"));

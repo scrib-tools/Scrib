@@ -31,7 +31,7 @@ use bevy_math::prelude::*;
 use bevy_time::prelude::*;
 use mw_actors::NPC_KIND;
 use mw_walkers_bevy::physics::{Dead, Kill};
-use mw_walkers_bevy::slot_use::WalkerSlotUse;
+use mw_walkers_bevy::walkers::BesideSlot;
 use mw_walkers_bevy::walkers::ActionDriven;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
@@ -124,7 +124,7 @@ fn nearest(at: WorldPos, weapons: &[WorldPos]) -> f32 {
 }
 
 /// Walkers [`promote`] reads.
-type Walkers = (Entity, &'static Character, &'static CharacterBody, &'static Mover, &'static Stats, Option<&'static CharacterPlacement>, Option<&'static WalkerSlotUse>);
+type Walkers = (Entity, &'static Character, &'static CharacterBody, &'static Mover, &'static Stats, Option<&'static CharacterPlacement>, Option<&'static BesideSlot>);
 
 /// Promotes walkers near a drawn weapon (module docs, "Promotion").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
@@ -165,7 +165,7 @@ fn promote(
         let mut feed = PlayerFeed::default();
         feed.animator = Some(body.body);
         let mut loco = mover.loco.clone();
-        if let Some(beside) = slot.and_then(WalkerSlotUse::beside) {
+        if let Some(beside) = slot.and_then(|b| b.0) {
             loco.position = beside;
         }
         let mut action = ActionBody::new(loco, p, mover.frame_origin);

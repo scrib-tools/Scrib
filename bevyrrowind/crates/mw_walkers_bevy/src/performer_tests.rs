@@ -26,7 +26,9 @@ use super::greeting_tests::{hello_sheet, hello_table_and_voice};
 use super::slot_use_tests::{HZ, using};
 use crate::greeting::{GreetSystems, Greeting};
 use crate::npc_hold::{HoldProp, UseHeld};
-use crate::performer::{HandsAt, HostSystems, Part, UseStage, WalkerBody, ask_hands, ask_slots, displace, hands_ask};
+use crate::npc_hold::{HandsAt, UseStage, ask_hands, hands_ask};
+use crate::performer::{HostSystems, Part, WalkerBody, displace};
+use crate::slot_use::ask_slots;
 use crate::reaction::ReactionSystems;
 
 /// The player beside or behind the NPC, within its Hello's reach and past the 60 degrees that make a free body turn.

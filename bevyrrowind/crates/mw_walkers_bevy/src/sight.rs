@@ -28,6 +28,11 @@ use sf_ai::PerceptTarget;
 use sf_ai_bevy::{AiObserver, AiPerceptionSystems, AiSightPlugin, Perceivable, PerceivablePose};
 use sf_controller::GroundProbe;
 
+/// The stat table key of Paralyze's magnitude (the MGEF effect's name, as
+/// `head_track::INVISIBILITY`; absent until the effects adapter adds magnitude stats): a paralysed actor neither greets
+/// nor is promoted from tier 0.
+pub const PARALYZE: &str = "paralyze";
+
 /// Eye height over standing height (Drillis and Contini 1966 segment ratios, 0.936 H).
 // tunables: const (anthropometry: a body proportion, not a trade-off; the body sets the height)
 pub const EYE_RATIO: f32 = 0.936;

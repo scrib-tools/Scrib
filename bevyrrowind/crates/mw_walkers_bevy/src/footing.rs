@@ -23,7 +23,6 @@ use sf_coords::WorldPos;
 use sf_physics::{BodyId, PhysicsWorld};
 use sf_physics_bevy::{GROUND_LAYERS, Physics};
 
-use crate::npc_hold::{stands_free, swept};
 
 /// The search's spacing, m.
 // tunables: const (resolution of a search: finer finds the same place some centimetres nearer)
@@ -123,4 +122,37 @@ fn around(seat: Vec3, approach: Vec3) -> Vec<Vec3> {
         .collect();
     places.sort_by(|a, b| a.0.total_cmp(&b.0));
     places.into_iter().map(|(_, p)| p).collect()
+}
+
+/// The feet a body of capsule `m` at `at` reaches moving straight toward `want` (horizontally): as far as its capsule
+/// sweeps clear above its step (the static world, terrain and props; `exclude`: the prop itself). The link's
+/// `stand` and the errand's approach (`npc_hold::stand_feet`) share it.
+pub(crate) fn swept(w: &PhysicsWorld, at: WorldPos, want: Vec3, m: &MoverParams, exclude: Option<BodyId>) -> Vec3 {
+    let feet = at.to_f64().as_vec3();
+    let off = (want - feet).with_y(0.0);
+    let lift = m.step_up + m.skin;
+    let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
+    let free = match off.try_normalize() {
+        Some(dir) => {
+            let origin = at.offset(Vec3::Y * (lift + half + m.radius));
+            let q = ProbeQuery::capsule(origin, dir, off.length(), m.radius, half);
+            probe_without(w, exclude).cast(&q).map_or(off.length(), |(_, hit)| (hit.distance - m.skin).max(0.0))
+        }
+        None => 0.0,
+    };
+    feet + off.normalize_or_zero() * free
+}
+
+/// What a mover's casts see, without `exclude`.
+fn probe_without(w: &PhysicsWorld, exclude: Option<BodyId>) -> sf_physics::PhysicsProbe<'_> {
+    let probe = w.probe(GROUND_LAYERS);
+    exclude.map_or(probe, |b| probe.excluding(b))
+}
+
+/// Whether the capsule of `m` stands free at `feet` above its step.
+pub(crate) fn stands_free(w: &PhysicsWorld, feet: Vec3, m: &MoverParams, exclude: Option<BodyId>) -> bool {
+    let lift = m.step_up + m.skin;
+    let half = ((m.height - lift) / 2.0 - m.radius).max(0.0);
+    let centre = WorldPos::ORIGIN.offset(feet + Vec3::Y * (lift + half + m.radius));
+    !probe_without(w, exclude).capsule_overlaps(centre, m.radius, half)
 }

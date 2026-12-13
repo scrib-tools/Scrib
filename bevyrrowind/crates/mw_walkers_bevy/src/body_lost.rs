@@ -1,6 +1,7 @@
 //! What an NPC's uses leave behind when its body leaves the walker's hands (superfargoth `interaction-activities.md`,
 //! "Ending"): a fight promotes it to an action character (its [`Mover`] goes), a death, a knockdown or another physics
-//! layer holds it ([`Held`]), it despawns. The hosts of the uses no longer step it then, so the ends are here, at once:
+//! layer holds it ([`Held`](sf_controller_bevy::Held)), it despawns. The hosts of the uses no longer step it then, so the ends are here, at once, on
+//! the performer's [`BodyLost`] (an everyday gesture ends on it in its own host):
 //!
 //! - **The activity** ends `Preempted`: its directive stays on the stack and starts afresh when the walker is back.
 //! - **The slot use** (an activity's or a `UseNear`'s) is removed: `slot_use::release_on_remove` releases the claim, stops
@@ -14,7 +15,7 @@ use bevy_log::info;
 use mw_graphs::names::params;
 use sf_ai_bevy::AiLogicalBody;
 use sf_anim_bevy::Animator;
-use sf_controller_bevy::{Held, Mover};
+use sf_controller_bevy::Mover;
 use sf_interaction_bevy::{ActiveUse, InterruptCause, InterruptUse};
 use sf_nav_bevy::{NavCorridor, NavQueries};
 use sf_physics_bevy::{CarryInput, Holder};
@@ -23,7 +24,7 @@ use crate::activity::{ActivityOver, Outcome, WalkerActivity};
 use crate::errand::WalkerErrand;
 use crate::held_host::{HeldDrawn, HeldHost};
 use crate::npc_hold::{PendingGive, PendingHeldUse, PendingHold, UseAlign};
-use crate::performer::{Part, WalkerBody};
+use crate::performer::{BodyLost, Part, WalkerBody};
 use crate::slot_use::WalkerSlotUse;
 use crate::walkers::{Walker, clear_corridor_goal};
 
@@ -71,7 +72,6 @@ impl Lost<'_, '_> {
                 parts.set(Part::Activity, None);
             }
         }
-        e.try_remove::<crate::mannerism::MannerismRun>();
         if slot.is_some() {
             info!("slot use: {body} is over ({why})");
             e.try_remove::<WalkerSlotUse>();
@@ -79,14 +79,9 @@ impl Lost<'_, '_> {
     }
 }
 
-/// A fight took the body, or it despawns.
-pub(crate) fn on_mover_gone(removed: On<Remove<Mover>>, mut lost: Lost) {
-    lost.end(removed.entity, "its body is no walker's any more");
-}
-
-/// A death, a knockdown or another physics layer holds the body.
-pub(crate) fn on_held(added: On<Add<Held>>, mut lost: Lost) {
-    lost.end(added.entity, "physics has its body");
+/// A fight, a death, a knockdown or a despawn took the body: its activity, slot use and hands end.
+pub(crate) fn on_body_lost(lost_body: On<BodyLost>, mut lost: Lost) {
+    lost.end(lost_body.entity, lost_body.why);
 }
 
 /// A body that lets go of everything ([`empty_hands`]); removed once nothing was held or asked for a few frames.

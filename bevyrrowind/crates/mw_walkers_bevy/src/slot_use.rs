@@ -10,8 +10,8 @@
 //! the behaviour, release on end or abort), the walker's body as the behaviour.
 //!
 //! - **User.** Each walker serving a `UseNear` gets an `InteractionUser` (`UserKey::Actor`, its
-//!   script handle, the NPC user tag [`NPC_USER_TAG`]); its claim priority follows the serving
-//!   directive's source ([`ClaimTier::of`]: record ambient, schedule, script and quest).
+//!   script handle, the NPC user tag [`crate::tags::NPC_USER_TAG`]); its claim priority follows the serving
+//!   directive's source ([`sf_ai_bevy::ClaimTier::of`]: record ambient, schedule, script and quest).
 //! - **Pick.** `sf_interaction::npc::pick_slot` around the directive's place and radius, only
 //!   slots whose **own** clip family the body's graph can loop (`SeatClipSets` with no fallback
 //!   family: a bed is never "used" with chair clips; `AI14c` counts them on the real content). The
@@ -71,8 +71,8 @@ use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use sf_action::SlotKey;
 use sf_ai::slot_use::{BodyEvent, ClaimAnswer, ClaimAsk, PickKind, SlotFail, SlotGoal, SlotInput, SlotPhase, SlotPick, SlotStop, SlotUse};
-use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, ExecConfig, FaceTarget, SlotWant};
-use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings, ClaimTier};
+use sf_ai::{DirectiveId, DirectiveKind, ExecConfig, FaceTarget, SlotWant};
+use sf_ai_bevy::{AiActor, AiAwareness, AiDirectives, AiExecSettings, AiLogicalBody, AiPerceptClock, AiSlotSettings};
 use sf_anim::{RootPose, WarpPlan, WarpProfile};
 use sf_anim_bevy::Animator;
 use sf_anim_graph::join::JoinSpec;
@@ -105,18 +105,18 @@ use crate::activity::WalkerActivity;
 use crate::footing::{Footing, ring};
 use crate::lead_in::{Lead, LeadIns, LeadPlan};
 use crate::performer::{Part as BodyPart, WalkerBody, displace};
-use crate::stand_in::{Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
-use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
+use crate::held_host::StandIn;
+use crate::stand_in::{Reach, StandInSettings, timeline as stand_in_timeline};
+use crate::tags::{npc_tags, point_in, priority_of};
+use crate::walkers::{ActorSpace, BesideSlot, Walker, clear_corridor_goal};
 
-/// The user tag of every NPC slot user: the slots' `users` filters (Morrowind's swing doors) test
-/// it. The same string as `mw_interaction::defs::USER_NPC` (a data name, not a tunable).
-pub const NPC_USER_TAG: &str = "npc";
 
 /// The humanoid graph's full-body montage slot (`mw_graphs::names::slots::FULL`).
 const POSE_SLOT: &str = mw_graphs::names::slots::FULL;
 
 /// A walker's slot use under its serving `UseNear` (module docs). Not saved.
 #[derive(Component, Debug)]
+#[require(BesideSlot)]
 #[allow(clippy::struct_excessive_bools, reason = "independent flags of one use's steps (sleep, lead-in, undo, re-approach)")]
 pub struct WalkerSlotUse {
     directive: DirectiveId,
@@ -583,24 +583,6 @@ fn yaw_of(rotation: Quat) -> f32 {
 
 fn world_pos(p: Vec3) -> WorldPos {
     WorldPos::from_f64(p.as_dvec3())
-}
-
-pub(crate) fn point_in(object: &Frame, local: Vec3) -> Vec3 {
-    object.translation + object.rotation * local
-}
-
-/// The claim priority of a directive from `source`.
-pub(crate) fn priority_of(source: DirectiveSource, settings: &InteractionSettings) -> u8 {
-    let p = &settings.0;
-    match ClaimTier::of(source) {
-        ClaimTier::Ambient => p.priority_ambient,
-        ClaimTier::Schedule => p.priority_schedule,
-        ClaimTier::Quest => p.priority_quest,
-    }
-}
-
-pub(crate) fn npc_tags() -> impl Iterator<Item = TagId> {
-    std::iter::once(TagId::of(NPC_USER_TAG))
 }
 
 /// The answers to this tick's `Claim` / `Enqueue` requests, by user.
@@ -1479,15 +1461,18 @@ fn cut_settle(u: &mut WalkerSlotUse, leads: &mut LeadIns, commands: &mut Command
 pub(crate) fn release_on_remove(
     removed: On<Remove<WalkerSlotUse>>,
     mut commands: Commands,
-    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&ActiveUse>, Option<&mut WalkerBody>, Has<AiLogicalBody>)>,
+    mut uses: Query<(&mut WalkerSlotUse, Option<&mut AiAwareness>, Option<&ActiveUse>, Option<&mut WalkerBody>, Has<AiLogicalBody>, Option<&mut BesideSlot>)>,
     mut animators: Query<&mut Animator>,
     (percept, slots): (Option<Res<AiPerceptClock>>, Option<Res<AiSlotSettings>>),
     messages: Option<ResMut<Messages<ClaimRequest>>>,
     stops: Option<ResMut<Messages<StopUse>>>,
 ) {
-    let Ok((mut u, awareness, active, body, logical)) = uses.get_mut(removed.entity) else { return };
+    let Ok((mut u, awareness, active, body, logical, beside)) = uses.get_mut(removed.entity) else { return };
     if let Some(mut body) = body {
         body.set(BodyPart::Slot, None);
+    }
+    if let Some(mut beside) = beside {
+        beside.0 = None;
     }
     if let Some(mut a) = u.animator.and_then(|e| animators.get_mut(e).ok()) {
         a.drive.body_lift = 0.0;
@@ -1526,4 +1511,19 @@ pub(crate) fn test_bases(text: &str) -> sf_interaction_bevy::ObjectUseData {
     data.rebuild(&db, &sf_interaction_bevy::sf_interaction::data::Vocabulary::default());
     assert!(data.issues().is_empty(), "{:?}", data.issues());
     data
+}
+
+/// What each slot use has of the body ([`BodyPart::Slot`]), right after the uses stepped, and where a posed body stands
+/// beside its slot ([`BesideSlot`]).
+pub(crate) fn ask_slots(mut uses: Query<(&WalkerSlotUse, &mut WalkerBody, &mut BesideSlot)>) {
+    for (u, mut body, mut beside) in &mut uses {
+        let ask = u.ask();
+        if body.asked(BodyPart::Slot) != ask {
+            body.set(BodyPart::Slot, ask);
+        }
+        let at = u.beside();
+        if beside.0 != at {
+            beside.0 = at;
+        }
+    }
 }

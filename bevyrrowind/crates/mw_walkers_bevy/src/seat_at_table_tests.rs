@@ -197,7 +197,7 @@ impl Scene {
     /// Whether a body can stand at `feet`.
     fn free(&self, feet: Vec3) -> bool {
         let m = self.app.world().get::<Mover>(self.npc).unwrap();
-        crate::npc_hold::stands_free(self.app.world().resource::<Physics>().world(&self.ws).unwrap(), feet, &m.params, None)
+        crate::footing::stands_free(self.app.world().resource::<Physics>().world(&self.ws).unwrap(), feet, &m.params, None)
     }
 
     /// Whether there is room to push `chair` in from where its use says.

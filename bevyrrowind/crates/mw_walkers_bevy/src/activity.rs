@@ -79,7 +79,7 @@ use sf_ai::slot_use::{SlotPhase, SlotStop};
 use sf_ai::{DirectiveId, DirectiveKind, DirectiveSource, Doing, ExecConfig, FaceTarget, GameTime};
 use sf_ai_bevy::{AiActor, AiDirectives, AiErrandSettings, AiExecSettings, AiLogicalBody};
 use sf_controller::LocomotionIntent;
-use sf_controller_bevy::{Dormant, Mover};
+use sf_controller_bevy::{Dormant, Held, Mover};
 use sf_coords::WorldTransform;
 use sf_ids::GameInstant;
 use sf_interaction_bevy::sf_interaction::life::{
@@ -114,10 +114,12 @@ use crate::npc_hold::{HoldProp, HoldRefused, LetGo, PendingHeldUse, PendingHold,
 use crate::performer::{Part, WalkerBody, displace};
 use crate::script_ai::{AiRuns, Served, record_runs};
 use crate::held_host::{carrying_side, reach_body};
-use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to, npc_tags, priority_of};
+use crate::slot_use::{ActivitySlot, BodySeats, Shell, WalkerSlotUse, goes_to};
+use crate::tags::{npc_tags, priority_of};
 use crate::standing::{Once, SpotClips};
-use crate::stand_in::{InPlace, Reach, StandIn, StandInSettings, timeline as stand_in_timeline};
-use crate::walkers::{ActorSpace, Walker, clear_corridor_goal};
+use crate::held_host::StandIn;
+use crate::stand_in::{InPlace, Reach, StandInSettings, timeline as stand_in_timeline};
+use crate::walkers::{ActorSpace, OwnedIntent, Walker, clear_corridor_goal};
 
 /// A prop slower than this rests, m/s.
 // tunables: const (solver noise on a settled body, not a feel value)
@@ -917,7 +919,7 @@ impl Host<'_, '_, '_, '_> {
     }
 
     fn has_clip(&self, clip: &str) -> bool {
-        self.body.mover.animator.and_then(|a| self.world.animators.get(a).ok()).is_some_and(|a| crate::standing::has(a, clip))
+        self.body.mover.animator.and_then(|a| self.world.animators.get(a).ok()).is_some_and(|a| crate::full_body::has(a, clip))
     }
 
     /// The body's own draw number `n`, in `0..1`: the same on the same frame.
@@ -1822,4 +1824,16 @@ fn find_roles(
     }
     let shell = Shell { claims, index, defs, frames, meshes: None, life: world.uses.as_deref().map(|u| &**u.life()) };
     fill(activity, (look, key, priority, &BodySeats::of(animator)), &shell, stand_ins, (&props, &world.homes), &|is| world.landmarks(is).collect(), reserved)
+}
+
+/// `FixedUpdate`, after the corridor and right before [`crate::walkers::apply_held_intent`]: the intent a slot use walking round
+/// its furniture ([`crate::slot_use`]) or an activity's turn before a use owns ([`OwnedIntent`]), the slot use's first.
+#[allow(clippy::type_complexity)]
+pub(crate) fn own_intents(mut walkers: Query<(&mut OwnedIntent, Option<&WalkerSlotUse>, Option<&WalkerActivity>), (Without<Dormant>, Without<Held>)>) {
+    for (mut owned, slot, activity) in &mut walkers {
+        let own = slot.and_then(WalkerSlotUse::round_intent).or_else(|| activity.and_then(WalkerActivity::intent));
+        if owned.0 != own {
+            owned.0 = own;
+        }
+    }
 }

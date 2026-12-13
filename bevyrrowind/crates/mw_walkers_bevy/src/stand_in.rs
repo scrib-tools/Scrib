@@ -25,13 +25,11 @@
 //! - **Label**: the AI debug label of a body running one says `stand-in <move>`, in a base held by one `stand-in base <base>`
 //!   (`crate::labels`).
 
-use std::sync::Arc;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use sf_interaction_bevy::sf_interaction::life::Mark;
 use sf_interaction_bevy::sf_interaction::use_run::{ClipMark, MARK_ATTACH, MARK_CONTACT, MARK_RELEASE, UseTimeline, contact_mark};
-use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
@@ -56,17 +54,6 @@ impl Default for StandInSettings {
     fn default() -> Self {
         Self { on: PERFORM_STAND_INS.default_value() }
     }
-}
-
-/// A held use run by a stand-in on this body (module docs); the activity host inserts it before it asks for the use and
-/// removes it when the job ends.
-#[derive(Component, Clone, Debug, PartialEq)]
-pub struct StandIn {
-    /// The held use it stands in for.
-    pub use_id: RecordId,
-    /// The move, in the activity's words (the dev label).
-    pub label: String,
-    pub timeline: Arc<UseTimeline>,
 }
 
 /// The body's hand uses stay in its base (a seated take, put-back or held move): the hold link computes no stand pose and

@@ -26,8 +26,9 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, PlacementId};
 
 use crate::activity::WalkerActivity;
-use crate::slot_use::{WalkerSlotUse, npc_tags};
-use crate::stand_in::StandIn;
+use crate::slot_use::WalkerSlotUse;
+use crate::tags::npc_tags;
+use crate::held_host::StandIn;
 
 /// The prefix of the game's own record ids (schedule patterns `mw.shop`), dropped in labels.
 const GAME_PREFIX: &str = "mw.";
