@@ -42,13 +42,20 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
 use sf_action::CharacterId;
 use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, SheetDef, SheetError, SparSchedule, Tier, Vitals};
 
-/// The one-handed sword sheet (combat.md "C1b" first sheet values).
-pub const SWORD_1H: &str = include_str!("../data/movesets/sword_1h.ron");
+/// The VFS path of the one-handed sword sheet (`bevyrrowind/base/combat/movesets/sword_1h.ron`; combat.md "C1b" first
+/// sheet values). The game reads it through the VFS, so a mod's layer wins.
+pub const SWORD_1H_PATH: &str = "combat/movesets/sword_1h.ron";
 
-/// The sparring dummy's strike schedule (combat.md "C2a"; it fights with [`SWORD_1H`]).
-pub const SPARRING: &str = include_str!("../data/sparring.ron");
+/// The VFS path of the sparring dummy's strike schedule (combat.md "C2a"; it fights with the sword sheet).
+pub const SPARRING_PATH: &str = "combat/sparring.ron";
 
-/// [`SPARRING`] parsed and checked.
+/// The shipped sword sheet, for tests and viewers (read from the base folder at run time: `mw_base::GAME`).
+pub static SWORD_1H: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SWORD_1H_PATH));
+
+/// The shipped sparring schedule, for tests and viewers.
+pub static SPARRING: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SPARRING_PATH));
+
+/// A sparring schedule's text ([`SPARRING_PATH`]) parsed and checked.
 ///
 /// # Errors
 /// The RON doesn't parse or a number is out of range ([`SparSchedule::valid`]).
@@ -173,7 +180,7 @@ mod tests {
 
     #[test]
     fn the_sword_sheet_compiles_with_every_move_and_reaction() {
-        let sheet = sf_combat::load(SWORD_1H, &first_candidates).expect("sword_1h compiles");
+        let sheet = sf_combat::load(&SWORD_1H, &first_candidates).expect("sword_1h compiles");
         for mov in ["light1", "light2", "light3", "heavy1", "heavy2", "roll", "roll_mid", "roll_heavy", "guard"] {
             assert!(sheet.moves.moves.contains_key(&sheet.rule_key(mov)), "move {mov}");
         }
@@ -191,7 +198,7 @@ mod tests {
         assert!((g.arc_cos - 80f32.to_radians().cos()).abs() < 1e-6);
         assert_eq!(sheet.reactions.guard_break, Some(sheet.rule_key("guard.break")));
         assert_eq!(sheet.reactions.guard_hit, None, "no guard-hit clip: the guard holds");
-        let slots = sheet_slots(SWORD_1H).unwrap();
+        let slots = sheet_slots(&SWORD_1H).unwrap();
         // C2c2: + the backstep, the knockdown and its get-up; C32: + the drink; C27: + the medium and heavy rolls.
         assert_eq!(slots.len(), 24, "{slots:?}");
         assert!(["dodge.backstep", "react.knockdown", "react.knockdown.get_up", "use.drink"].iter().all(|s| slots.iter().any(|x| x == s)), "{slots:?}");
@@ -211,7 +218,7 @@ mod tests {
         use sf_action::ActionClass;
         use sf_combat::WindowDef;
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
+        let def: SheetDef = ron.from_str(&SWORD_1H).unwrap();
         let hit = |n: &str| def.moves[n].hits[0].clone();
         let lights = ["light1", "light2", "light3"].map(hit);
         for (name, next) in [("heavy1", "heavy2"), ("heavy2", "heavy1")] {
@@ -229,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_sheet_without_roll_clips_still_loads_its_attacks() {
-        let sheet = sf_combat::load(SWORD_1H, &|s| if s.starts_with("dodge.") { None } else { first_candidates(s) }).expect("loads");
+        let sheet = sf_combat::load(&SWORD_1H, &|s| if s.starts_with("dodge.") { None } else { first_candidates(s) }).expect("loads");
         assert!(sheet.moves.moves.contains_key(&sheet.rule_key("light1")));
         assert!(!sheet.moves.moves.contains_key(&sheet.rule_key("roll")));
     }
@@ -240,7 +247,7 @@ mod tests {
     #[test]
     fn reactions_by_tier_and_side_fall_back_to_front_then_the_next_lower_tier() {
         use sf_combat::Side;
-        let sheet = sf_combat::load(SWORD_1H, &first_candidates).unwrap();
+        let sheet = sf_combat::load(&SWORD_1H, &first_candidates).unwrap();
         let key = |slot: &str| sheet.rule_key(slot);
         for side in [Side::Front, Side::Back, Side::Left, Side::Right] {
             let small = format!("react.small.{side:?}").to_lowercase();
@@ -260,7 +267,7 @@ mod tests {
 
     #[test]
     fn the_sparring_schedule_parses_and_strikes_light() {
-        let s = sparring(SPARRING).expect("sparring.ron");
+        let s = sparring(&SPARRING).expect("sparring.ron");
         assert_eq!(s, SparSchedule { class: sf_action::ActionClass::Light, first: 1.5, period: 2.5, reach: 1.4 });
         assert!(sparring("(class: Light, first: 0.0, period: 0.0, reach: 2.0)").is_err());
         assert!(sparring("(class: Light, first: 0.0, period: 1.0)").is_err(), "reach is required");
@@ -274,7 +281,7 @@ mod tests {
     fn the_sword_guard_breaks_after_eight_lights_or_five_heavies() {
         use sf_action::ActionClass;
         use sf_combat::{CombatRules, Contact, DefenderState, StandardRules, WindowDef};
-        let sheet = sf_combat::load(SWORD_1H, &first_candidates).unwrap();
+        let sheet = sf_combat::load(&SWORD_1H, &first_candidates).unwrap();
         let rules = StandardRules::default();
         let blocks = |mov: &str| {
             let row = sheet.moves.moves[&sheet.rule_key(mov)].hits[0];
@@ -313,7 +320,7 @@ mod tests {
         };
         assert_eq!(blocks("light1"), 8);
         assert_eq!(blocks("heavy1"), 5);
-        let def: SheetDef = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(SWORD_1H).unwrap();
+        let def: SheetDef = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(&SWORD_1H).unwrap();
         for (name, m) in def.moves.iter().filter(|(n, _)| n.starts_with("light") || n.starts_with("heavy")) {
             let accepts = m.windows.iter().any(|w| matches!(w, WindowDef::Accept(c, _, _) if c.contains(&ActionClass::Guard)));
             let rises = m.windows.iter().any(|w| matches!(w, WindowDef::Cancel(c, _, _) if c.contains(&ActionClass::Guard) && c.contains(&ActionClass::Dodge)));
@@ -323,7 +330,7 @@ mod tests {
 
     #[test]
     fn stamina_is_half_the_record_fatigue() {
-        let sheet = sf_combat::load(SWORD_1H, &first_candidates).unwrap();
+        let sheet = sf_combat::load(&SWORD_1H, &first_candidates).unwrap();
         let f = fighter(CharacterId(1), &sheet, 50.0, 200.0, (0.3, 1.8), true);
         assert!((f.vitals.stamina.max - 100.0).abs() < 1e-6 && (f.vitals.health.cur - 50.0).abs() < 1e-6);
     }

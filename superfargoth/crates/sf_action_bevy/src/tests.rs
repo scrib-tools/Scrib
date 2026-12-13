@@ -45,7 +45,7 @@ fn rules() -> ActionRules {
         .with("air.jump", SlotInfo::once(0.3))
         .with("air.land.normal", SlotInfo::once(0.25))
         .with("air.land.hard", SlotInfo::once(0.5));
-    ActionRules { rules: RuleSet::from_ron(BASE_RULES).expect("base rules"), slots: Box::new(slots) }
+    ActionRules { rules: RuleSet::from_ron(&BASE_RULES).expect("base rules"), slots: Box::new(slots) }
 }
 
 fn app(fps: u32) -> App {
@@ -406,7 +406,7 @@ fn a_seat_aim_sits_with_no_press() {
         .with("interact.sit.exit", SlotInfo::once(0.5))
         .with_root("interact.sit.enter", std::sync::Arc::new(SitDown));
     let mut b = sf_action::RuleSetBuilder::new();
-    b.add_ron(&sf_action::Origin::Framework, BASE_RULES).add_ron(&sf_action::Origin::Framework, sf_action::SEAT_RULES);
+    b.add_ron(&sf_action::Origin::Framework, &BASE_RULES).add_ron(&sf_action::Origin::Framework, &sf_action::SEAT_RULES);
     let rules = ActionRules { rules: b.build().expect("base and seat rules"), slots: Box::new(slots) };
     let mut app = app(60);
     app.insert_resource(rules)
@@ -459,7 +459,7 @@ fn sit_through_aliases(aliases: Option<ActionAliases>) -> (SeatEvents, Vec<Optio
         .with("seat.chair.b48.exit.front", SlotInfo::once(0.5))
         .with_root("seat.chair.b48.enter.front", std::sync::Arc::new(SitDown));
     let mut b = sf_action::RuleSetBuilder::new();
-    b.add_ron(&sf_action::Origin::Framework, BASE_RULES).add_ron(&sf_action::Origin::Framework, sf_action::SEAT_RULES);
+    b.add_ron(&sf_action::Origin::Framework, &BASE_RULES).add_ron(&sf_action::Origin::Framework, &sf_action::SEAT_RULES);
     let rules = ActionRules { rules: b.build().expect("base and seat rules"), slots: Box::new(slots) };
     let mut app = app(60);
     app.insert_resource(rules)

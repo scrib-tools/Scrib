@@ -92,7 +92,7 @@ fn load() -> Option<Real> {
         eprintln!("no bake manifest for this install (run `bevyrrowind bake`); skipping");
         return None;
     };
-    let clips = crate::exterior::player_clips(&store, &manifest, None);
+    let clips = crate::exterior::player_clips(&store, &manifest, None, &Arc::default());
     let Some(skeleton) = clips.skeleton.clone() else {
         eprintln!("no baked humanoid skeleton; skipping");
         return None;
@@ -569,7 +569,7 @@ fn scenarios(real: &Real, blade: &str) {
 #[test]
 fn every_in_window_overlap_lands_both_ways() {
     let Some(mut real) = load() else { return };
-    let reach = mw_combat::sparring(mw_combat::SPARRING).expect("sparring.ron").reach;
+    let reach = mw_combat::sparring(&mw_combat::SPARRING).expect("sparring.ron").reach;
     let Some(blades) = one_handed_blades(&real) else { return };
     let mut bad = Vec::new();
     for (sword, blade) in blades {
@@ -772,7 +772,7 @@ fn bg124_the_sword_mesh_against_the_sheet_segment() {
         mw_nif::visible_bounds(&model),
         tip.0,
         tip.1,
-        mw_combat::parse_sheet(mw_combat::SWORD_1H).map(|d| d.weapon).ok()
+        mw_combat::parse_sheet(&mw_combat::SWORD_1H).map(|d| d.weapon).ok()
     );
 }
 
@@ -812,7 +812,7 @@ fn held_swords_fit_their_own_blades() {
     };
     let vfs = mw_vfs::mount_install(&install, sf_vfs::Vfs::builder()).unwrap().vfs;
     let db = mw_records::load(&vfs, &install.game_files()).unwrap().db;
-    let sheet = mw_combat::parse_sheet(mw_combat::SWORD_1H).expect("sword sheet").weapon;
+    let sheet = mw_combat::parse_sheet(&mw_combat::SWORD_1H).expect("sword sheet").weapon;
     let sheet = sf_combat::WeaponShape { a: Vec3::from(sheet.segment.0), b: Vec3::from(sheet.segment.1), radius: sheet.radius };
     let mut tips = Vec::new();
     for id in ["iron shortsword", "iron saber", "iron longsword", "iron broadsword", "iron claymore"] {

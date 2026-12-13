@@ -127,7 +127,7 @@ fn slot_table(sheet: &CompiledSheet, roll_root: bool) -> SlotTable {
 
 fn rule_set(sheet: &CompiledSheet) -> RuleSet {
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES);
     sheet.add_rules(&mut b, &Origin::Mod("test".into()));
     b.build().expect("rules build")
 }

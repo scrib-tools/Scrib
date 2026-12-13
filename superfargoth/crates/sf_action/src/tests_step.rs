@@ -33,7 +33,7 @@ enum Aim {
 /// Runs one move from its press to its end; returns the attacker's final planar position (it starts at
 /// the origin facing +Z) and its yaw. `face_view`: first person, with the view at `view_yaw`.
 fn run(press: ActionClass, aim: Aim, view: Option<f32>, held_at: Option<u32>) -> (Vec2, f32) {
-    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), RULES).build().unwrap();
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), RULES).build().unwrap();
     let slots = slots();
     let params = CharacterParams::default();
     let ctx = StepCtx { rules: &rules, slots: &slots, params: &params, source: CharacterId(7) };

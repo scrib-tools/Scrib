@@ -192,7 +192,7 @@ struct Sheet(CompiledSheet);
 pub(crate) fn app() -> App {
     let sheet = sf_combat::load(SHEET, &clip_len).expect("sheet loads");
     let mut rules = RuleSetBuilder::new();
-    rules.add_ron(&Origin::Framework, BASE_RULES);
+    rules.add_ron(&Origin::Framework, &BASE_RULES);
     sheet.add_rules(&mut rules, &Origin::Mod("test".into()));
     let base = SlotTable::new()
         .with("loco.move", SlotInfo::looping())

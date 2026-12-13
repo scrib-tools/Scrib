@@ -425,7 +425,7 @@ mod tests {
     const D: CharacterId = CharacterId(2);
 
     fn fighters() -> (Fighter, Fighter) {
-        let sheet = sf_combat::load(crate::SWORD_1H, &crate::tests::first_candidates).expect("sword_1h compiles");
+        let sheet = sf_combat::load(&crate::SWORD_1H, &crate::tests::first_candidates).expect("sword_1h compiles");
         (crate::fighter(A, &sheet, 100.0, 200.0, (0.3, 1.8), true), crate::fighter(D, &sheet, 100.0, 200.0, (0.3, 1.8), true))
     }
 

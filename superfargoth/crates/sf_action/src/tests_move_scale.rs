@@ -15,7 +15,7 @@ const RULES: &str = r#"[
 /// The intent on the tick after `class` started the move (the move still plays), with `stick`
 /// held from the press and `mode_class` (Sprint / Sneak) held throughout.
 fn intent_in(class: ActionClass, stick: Vec2, mode_class: Option<ActionClass>) -> (RuleKey, sf_controller::LocomotionIntent) {
-    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), RULES).build().unwrap();
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), RULES).build().unwrap();
     let slots = SlotTable::new().with("loco.move", SlotInfo::looping()).with("air.fall", SlotInfo::looping()).with("drink", SlotInfo::once(1.4));
     let params = CharacterParams::default();
     let ctx = StepCtx { rules: &rules, slots: &slots, params: &params, source: CharacterId(7) };
@@ -69,6 +69,6 @@ fn a_zero_scale_roots_and_a_bad_scale_is_refused() {
     assert_eq!(mov, RuleKey::of("rooted"));
     assert_eq!(it.desired_velocity, Vec3::ZERO);
     let bad = r#"[(id: "bad", kind: Combat, category: Interact, slots: ["drink"], entry: (classes: [Item]), move_scale: 1.5)]"#;
-    let err = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), bad).build().unwrap_err();
+    let err = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), bad).build().unwrap_err();
     assert!(err.iter().any(|e| e.message.contains("move_scale")), "{err:?}");
 }

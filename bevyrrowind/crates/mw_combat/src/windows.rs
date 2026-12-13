@@ -662,7 +662,7 @@ mod tests {
     #[test]
     fn apply_writes_the_windows_and_the_one_hit_row() {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let def: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let def: SheetDef = ron.from_str(&crate::SWORD_1H).unwrap();
         let mut mv = def.moves["light1"].clone();
         let c = cook_attack(&AttackKeys::parse("slash", one_hand_slash()).unwrap(), FollowSize::Small, def.defaults.turn, &WindowParams::default());
         apply(&c, &mut mv);
@@ -703,7 +703,7 @@ mod tests {
     #[test]
     fn a_cooked_move_compiles_its_clip_times_to_move_time_through_its_phases() {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let mut def: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let mut def: SheetDef = ron.from_str(&crate::SWORD_1H).unwrap();
         let p = WindowParams::default();
         let c = cook_attack(&AttackKeys::parse("slash", one_hand_slash()).unwrap(), FollowSize::Small, def.defaults.turn, &p);
         apply(&c, def.moves.get_mut("light1").unwrap());
@@ -776,7 +776,7 @@ mod tests {
     #[test]
     fn the_cooked_sheet_shares_each_strike_slot_with_one_timing() {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let mut def: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let mut def: SheetDef = ron.from_str(&crate::SWORD_1H).unwrap();
         cook_sheet(&mut def, &strike_section, &WindowParams::default());
         let lens = |slot: &str| {
             if let Some(k) = strike_section(slot) {
@@ -805,7 +805,7 @@ mod tests {
     #[test]
     fn authored_windows_are_the_male_keys_cook() {
         let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let authored: SheetDef = ron.from_str(crate::SWORD_1H).unwrap();
+        let authored: SheetDef = ron.from_str(&crate::SWORD_1H).unwrap();
         let mut def = authored.clone();
         let cooked = cook_sheet(&mut def, &strike_section, &WindowParams::default());
         assert_eq!(cooked, ["heavy1", "heavy2", "light1", "light2", "light3"]);

@@ -231,7 +231,7 @@ fn the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys() {
     let mut set = l.set(male.name, male.skeleton, &files).expect("male set loads");
     let (refs, _) = mw_graphs::sources::SourcesManifest::builtin().graph_clips("humanoid");
     let mut clips: Vec<(String, Arc<sf_anim::Clip>)> = Vec::new();
-    for slot in mw_combat::sheet_slots(mw_combat::SWORD_1H).unwrap().into_iter().filter(|s| s.starts_with("attack.")) {
+    for slot in mw_combat::sheet_slots(&mw_combat::SWORD_1H).unwrap().into_iter().filter(|s| s.starts_with("attack.")) {
         let r = &refs.iter().find(|(n, _)| *n == slot).unwrap_or_else(|| panic!("{slot}: not a graph clip")).1;
         assert!(r.source.starts_with("WeaponOneHand@"), "{slot}: plays {} (a Morrowind swing only)", r.source);
         let clip = set.cooked(&r.source).unwrap_or_else(|e| panic!("{slot} ({}): {e}", r.source));
@@ -247,7 +247,7 @@ fn the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys() {
         let lens = FollowSize::ALL.map(|size| clip(&windows::follow_slot(slot, size)).map(|c| c.duration));
         AttackKeys::from_strike(charge.time, charge.end?, at(ATTACK_MIN_HIT), at(ATTACK_HIT).unwrap_or(strike.duration), lens).ok()
     };
-    let authored = mw_combat::parse_sheet(mw_combat::SWORD_1H).unwrap();
+    let authored = mw_combat::parse_sheet(&mw_combat::SWORD_1H).unwrap();
     let mut def = authored.clone();
     let cooked = windows::cook_sheet(&mut def, &keys_of, &WindowParams::default());
     assert_eq!(cooked, ["heavy1", "heavy2", "light1", "light2", "light3"], "every attack cooks from its clip's keys");

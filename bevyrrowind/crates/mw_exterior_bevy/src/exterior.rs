@@ -851,7 +851,12 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     // ROADMAP 2.1: the player character, orbit camera and activation focus (`player.rs`).
     // A test scene with its own camera keeps it (F11 still turns the player on).
     let scene_camera = mw_game_core::scenes::active().is_some_and(mw_game_core::scenes::SceneDef::fixed_camera);
-    let clips = player_clips(&options.store, &manifest, options.actors.as_deref());
+    // The sword sheet, sparring schedule and move rules, through the VFS (a mod's layer wins; base content slice 4).
+    let files = Arc::new(mw_player_bevy::PlayerFiles::from_vfs(&vfs).unwrap_or_else(|e| {
+        error!("player files: {e}; the shipped base files are used");
+        mw_player_bevy::PlayerFiles::from_base()
+    }));
+    let clips = player_clips(&options.store, &manifest, options.actors.as_deref(), &files);
     mw_player_bevy::add(&mut app, options.actors.clone(), !bench && options.screenshot.is_none() && !scene_camera, player_start, clips);
     // BG-136: each combatant's blade from the weapon model it holds (read once per model, at equip).
     let blade_vfs = vfs.clone();
@@ -2039,20 +2044,20 @@ pub(crate) fn cloud_shadow_light(mut commands: Commands, suns: Query<Entity, (Wi
 /// Slots whose clip isn't baked (no clip-sources library) are left out, and their moves refuse
 /// (the mantle falls back to a plain jump; the sheet drops attacks and rolls). The pose clips are those of the
 /// families the loaded defs in `db` name (`mw_player_bevy::pose_clip_families`; no db: the code defs' only).
-pub(crate) fn player_clips(store: &Store, manifest: &Manifest, db: Option<&sf_records::RecordDb>) -> mw_player_bevy::PlayerClips {
+pub(crate) fn player_clips(store: &Store, manifest: &Manifest, db: Option<&sf_records::RecordDb>, files: &Arc<mw_player_bevy::PlayerFiles>) -> mw_player_bevy::PlayerClips {
     let library = mw_bake::anim::AnimLibrary::new(store.clone(), manifest.clone());
     let skeleton_name = mw_graphs::HUMANOID_SETS[0].skeleton;
     let graph = match library.graph(mw_graphs::Template::Humanoid.path(), skeleton_name) {
         Ok(graph) => graph,
         Err(e) => {
             warn!("player clips: no humanoid graph ({e}); traversals and combat moves refuse");
-            return mw_player_bevy::PlayerClips::default();
+            return mw_player_bevy::PlayerClips { files: files.clone(), ..mw_player_bevy::PlayerClips::default() };
         }
     };
     // The player's own slots, then every baked pose clip of a family the defs name (AN26c2: the seat rules play sit,
     // lie and lean through the character's `interact.sit.*` aliases); one warning for pose clips of no known family.
     let families = mw_player_bevy::pose_clip_families(db.unwrap_or(&sf_records::RecordDb::new()));
-    let mut wanted = mw_player_bevy::player_slots();
+    let mut wanted = mw_player_bevy::player_slots_with(&files.sword_1h);
     let (pose, _) = mw_player_bevy::pose_clips_to_load(graph.slot_clips.iter().map(|(name, _)| name.as_str()), &families);
     for name in pose {
         if !wanted.iter().any(|w| w == name) {
@@ -2076,7 +2081,7 @@ pub(crate) fn player_clips(store: &Store, manifest: &Manifest, db: Option<&sf_re
         .and_then(|b| sf_physics_bevy::sf_ragdoll::RagdollDef::from_bytes(&b).inspect_err(|e| warn!("player clips: ragdoll {skeleton_name}: {e}")).ok())
         .map(Arc::new);
     let rest = library.group_clip(skeleton_name, "idle1h").inspect_err(|e| warn!("player clips: no Idle1h for the hurt shapes' rest pose: {e}")).ok().map(Arc::new);
-    mw_player_bevy::PlayerClips { slots, families, skeleton, ragdoll, rest }
+    mw_player_bevy::PlayerClips { slots, files: files.clone(), families, skeleton, ragdoll, rest }
 }
 
 /// The worldspaces with a baked far field (the exterior): prefetched

@@ -49,7 +49,7 @@ impl RootPath for HighLine {
 
 fn rules() -> RuleSet {
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, TRAVERSAL_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &TRAVERSAL_RULES);
     b.build().expect("base and traversal rules load")
 }
 

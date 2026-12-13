@@ -1,6 +1,6 @@
 # Base content as a folder
 
-> **Agent summary (2026-12-08).** Status: slices 1 to 3 built (2026-12-08), 5 built (2026-12-13); 4 waits (owner 2026-12-08: the animation graph first, combat later). Owner go 2026-12-08
+> **Agent summary (2026-12-08).** Status: slices 1 to 5 built (1 to 3: 2026-12-08, 4 and 5: 2026-12-13). Owner go 2026-12-08
 > (audit `docs/reviews/data-vs-code-audit-2026-12-08.html`, step 2). Framework side: `superfargoth/docs/specs/mods.md`
 > "Base content folders". No new research: that spec and the audit hold the sources.
 
@@ -23,8 +23,8 @@ manifest, kinds of object stay closed lists (later steps of the audit).
 | `sf_ai` concerns and drives | `sf_ai/src/concern_feed.rs:32`, `notice.rs:39`, listed in `BASE_RECORDS` | yes, but the disk copies are elsewhere, so no live edit |
 | replies, checks, chat, lamp rounds | `mw_mods/src/lib.rs:123` `BUILTIN_DATA`, and a second copy in `mw_rpg`, `mw_ai` | yes |
 | 3 graphs, 10 poses, the clip manifest | `mw_graphs/src/{lib.rs:34, poses.rs:17, sources.rs:28}` | yes; but `SourcesManifest::builtin()` and `POSES` are also read directly by the bake (`mw_bake/src/anim.rs:73, 103, 120, 181, 896`), past any mod |
-| sword moveset, sparring schedule | `mw_combat/src/lib.rs:46-49` | no: `mw_player_bevy/src/combat.rs:444`, `lib.rs:156`, `dummy.rs:142` |
-| action rules | `sf_action/src/lib.rs:93-102` | no: `mw_player_bevy/src/lib.rs:322` |
+| sword moveset, sparring schedule | nothing since slice 4 (2026-12-13): `bevyrrowind/base/combat/movesets/sword_1h.ron`, `base/combat/sparring.ron` | yes: `mw_player_bevy::PlayerFiles::from_vfs` (`combat.rs`, `lib.rs`, `dummy.rs` read it); tests and viewers use `mw_combat::SWORD_1H` / `SPARRING` (read from `mw_base::GAME`) |
+| action rules | nothing since slice 4: `superfargoth/base/framework/rules/{base,traversal,seat}.ron` | yes: `PlayerFiles::from_vfs` -> `rules_with`; `sf_action` names only its paths (`BASE_RULES_PATH` ...), tests use `sf_action::BASE_RULES` (read from `sf_base::FRAMEWORK`) |
 | weather extra presets | `mw_mods/src/lib.rs:67` | yes |
 | levels, their kits, the scene list | nothing since slice 5 (2026-12-13): `bevyrrowind/base/levels/*.ron`, `*.kit.ron`, `base/scenes.ron`, read through `mw_base::GAME` | not the VFS: `level::find` / `names` and `scenes::load` read the folder directly (no mod layer yet) |
 
@@ -42,7 +42,7 @@ superfargoth/base/framework/rules/     base, traversal, seat (sf_action)
 bevyrrowind/base/records/              activities, calendar, ... tunables, reactions
 bevyrrowind/base/animation/            graphs/, poses/, sources.ron
 bevyrrowind/base/dialogue/  ai/        replies, checks, chat; lamp_rounds
-bevyrrowind/base/combat/               movesets/sword_1h.ron, sparring.ron
+bevyrrowind/base/combat/               movesets/sword_1h.ron, sparring.ron   (built, slice 4)
 bevyrrowind/base/weather/              extra-presets.ron
 bevyrrowind/base/levels/ scenes.ron    test levels, kits (<name>.kit.ron), the scene list (slice 5)
 ```
@@ -72,7 +72,7 @@ the poses its manifest's slots play (`SourcesManifest::poses`), so a mod's pose 
 | 1 | `sf_mods`: a `content.records` entry ending in `/` means every record file below it, by path order, resolved again at each record step and in `LoadedProfile::route` | a made-up mod gains a second record file after loading; the route calls it a record and the reload applies it |
 | 2 | `sf_base`, `mw_base`; move the records, dialogue, AI and weather files; mount the folders; tests read `text()` | `RecordDb` holds the same records before and after (dump compared once); a new file in `records/` is applied |
 | 3 | `mw_graphs` files move; poses taken from the manifest's slots; the bake takes its manifest from the VFS it was given everywhere | bake product keys unchanged; a mod's pose file under a made-up name is baked |
-| 4 | moveset, sparring and action rules read through the VFS | a mod layer that changes one attack's field changes the compiled sheet, and one rule the rule set |
+| 4 (built 2026-12-13) | moveset, sparring and action rules read through the VFS: files moved, `include_str!` gone, `PlayerFiles` (in `PlayerClips`) carries them from the VFS to the sheet, the sparring resource and the rule set | `mw_player_bevy` `tests_files`: a made-up mod layer changes one attack's `stamina` (the loaded sheet), the sparring reach, and one rule's slots in the `RuleSet` |
 | 5 (built 2026-12-13) | levels, kits and scenes listed from their folders. Moved to `bevyrrowind/base/levels/` and `base/scenes.ron`; `level::names()` lists the folder, `level::find` / `kit::find` read it, `scenes::load` reads `--file` else the folder (the cwd and exe-folder copies and the built-in lists are gone); tests read `mw_base::GAME.text(..)` | `level::tests::a_level_file_dropped_into_levels_is_listed_and_opens_by_name` (a made-up folder and level name) |
 
 After slices 2, 3 and 4: edit one moved file, run `cargo_turn.sh test -p <crate that reads it> --no-run`, expect no

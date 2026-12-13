@@ -60,7 +60,7 @@ fn chair() -> WorldSeat {
 
 pub(crate) fn rules() -> RuleSet {
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, SEAT_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &SEAT_RULES);
     b.build().expect("base and seat rules load")
 }
 
@@ -380,13 +380,13 @@ fn an_airborne_offer_is_refused_once_then_a_new_offer_sits() {
 #[test]
 fn offered_takes_no_request_classes() {
     let bad = r#"[(id: "x", kind: Interaction, category: Interact, entry: (classes: [Interact], offered: true))]"#;
-    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
+    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
     assert!(errors.iter().any(|e| e.message.contains("offered")), "{errors:?}");
 }
 
 #[test]
 fn stand_exit_needs_a_seated_owner() {
     let bad = r#"[(id: "x", kind: Interaction, category: Interact, entry: (classes: [Interact]), exits: [(on: Stand, to: Loco)])]"#;
-    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
+    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
     assert!(errors.iter().any(|e| e.message.contains("Stand")), "{errors:?}");
 }

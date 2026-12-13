@@ -114,7 +114,7 @@ fn rules() -> ActionRules {
         .with_root(ENTER, Arc::new(SitDown))
         .with_root(EXIT, Arc::new(StandUp));
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, SEAT_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &SEAT_RULES);
     ActionRules { rules: b.build().expect("base and seat rules"), slots: Box::new(slots) }
 }
 
@@ -658,7 +658,7 @@ fn aliased_rules() -> ActionRules {
         .with_root(CHAIR_EXIT, Arc::new(StandUp))
         .with_root(CHAIR_EXIT_LEFT, Arc::new(StandUp));
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, SEAT_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &SEAT_RULES);
     ActionRules { rules: b.build().expect("base and seat rules"), slots: Box::new(slots) }
 }
 

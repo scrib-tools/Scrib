@@ -213,9 +213,9 @@ fn losing_the_seat_mid_approach_goes_back_to_locomotion_quietly() {
 #[test]
 fn arrived_needs_an_approach_owner_and_an_approach_needs_arrived() {
     let bad = r#"[(id: "x", kind: Interaction, category: Interact, slots: ["loco.move"], entry: (offered: true), exits: [(on: Arrived, to: Loco)])]"#;
-    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
+    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
     assert!(errors.iter().any(|e| e.message.contains("Arrived")), "{errors:?}");
     let bad = r#"[(id: "x", kind: Interaction, category: Interact, slots: ["loco.move"], owner: Approach(arrive_m: 0.05, arrive_rad: 0.09, timeout_s: 3.0, max_m: 2.5), entry: (offered: true))]"#;
-    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
+    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, bad).build().expect_err("refused");
     assert!(errors.iter().any(|e| e.message.contains("Approach")), "{errors:?}");
 }

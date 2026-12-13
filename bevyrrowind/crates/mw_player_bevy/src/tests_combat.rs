@@ -29,7 +29,7 @@ pub(crate) fn slot_len(slot: &str) -> Option<f32> {
 
 /// [`armed`], `extra` adding plugins before the app finishes.
 pub(crate) fn armed_with(extra: impl FnOnce(&mut App)) -> (App, Entity) {
-    let sheet = sf_combat::load(mw_combat::SWORD_1H, &slot_len).expect("sheet compiles");
+    let sheet = sf_combat::load(&mw_combat::SWORD_1H, &slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         combat::add(app, Some(sheet), &PlayerClips::default());
         extra(app);
@@ -355,7 +355,7 @@ fn the_draw_and_sheathe_clips_move_the_weapon_at_their_keys_and_gate_the_attacks
         skeleton: None,
         ..PlayerClips::default()
     };
-    let sheet = sf_combat::load(mw_combat::SWORD_1H, &slot_len).expect("sheet compiles");
+    let sheet = sf_combat::load(&mw_combat::SWORD_1H, &slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         combat::add(app, Some(sheet.clone()), &clips);
     });
@@ -630,7 +630,7 @@ fn turn_through_tail(view: sf_camera::ViewChoice, start: impl FnOnce(&mut App, E
 /// its per-phase warp (cooked Morrowind swings author clip seconds).
 fn window_secs(rule: &str, turn: bool) -> f32 {
     use sf_combat::{At, WindowDef};
-    let def = mw_combat::parse_sheet(mw_combat::SWORD_1H).unwrap();
+    let def = mw_combat::parse_sheet(&mw_combat::SWORD_1H).unwrap();
     let m = &def.moves[rule];
     let warp = sf_action::TimeWarp::from_phases(&m.phases, m.rate).unwrap();
     let t = m
@@ -751,7 +751,7 @@ fn the_sheet_cooks_its_swings_from_the_clips_keys() {
     assert!(combat::strike_keys(&clips, "attack.sword_1h.chop").is_none(), "a library swing has no keys");
     // Lengths for the slots the fixture lacks; the slots it has use their clips.
     let len = |s: &str| clips.slots.iter().find(|c| c.slot == s).map_or_else(|| slot_len(s), |c| Some(c.clip.duration));
-    let mut def = mw_combat::parse_sheet(mw_combat::SWORD_1H).unwrap();
+    let mut def = mw_combat::parse_sheet(&mw_combat::SWORD_1H).unwrap();
     let authored = def.clone();
     let p = mw_combat::windows::WindowParams::default();
     let cooked = mw_combat::windows::cook_sheet(&mut def, &|s| combat::strike_keys(&clips, s), &p);

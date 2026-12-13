@@ -30,6 +30,8 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | A posed move | none (a file each) | `bevyrrowind/base/animation/poses/` |
 | States, when each applies, blends between them, body corrections (lean, look, feet) | none (a file each) | `bevyrrowind/base/animation/graphs/*.animgraph.ron` (words: `animation.md` "Short notation") |
 | Dialogue replies, checks, chat; lamp rounds | none (a file each) | `bevyrrowind/base/{dialogue,ai}/` |
+| The sword moveset (attacks, windows, costs), the sparring dummy's schedule | none (a file each) | `bevyrrowind/base/combat/movesets/sword_1h.ron`, `base/combat/sparring.ron` |
+| The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
 | A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
 

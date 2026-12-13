@@ -132,8 +132,8 @@ fn plan(clip: &Arc<Clip>, slot: &str, dist: f32, height: f32) -> Option<WarpStat
 /// The warp `sf_action` plans for a jump forward at `obstacle` with the baked clip of `slot`.
 fn plan_with(clip: &Arc<Clip>, slot: &str, obstacle: Obstacle) -> Option<WarpState> {
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES)
-        .add_ron(&Origin::Framework, TRAVERSAL_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES)
+        .add_ron(&Origin::Framework, &TRAVERSAL_RULES);
     let rules = b.build().expect("rules load");
     let table = SlotTable::new()
         .with("loco.move", SlotInfo::looping())

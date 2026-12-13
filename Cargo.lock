@@ -5186,6 +5186,7 @@ name = "mw_combat"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
+ "mw_base",
  "ron",
  "sf_action",
  "sf_combat",
@@ -5856,6 +5857,7 @@ dependencies = [
  "sf_anim_graph",
  "sf_audio_bevy",
  "sf_bake",
+ "sf_base",
  "sf_camera",
  "sf_camera_bevy",
  "sf_character",
@@ -8053,6 +8055,7 @@ dependencies = [
  "ron",
  "serde",
  "sf_anim",
+ "sf_base",
  "sf_controller",
  "sf_coords",
  "sf_ids",

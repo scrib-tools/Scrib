@@ -84,7 +84,7 @@ fn rules() -> ActionRules {
         .with("traverse.mantle.waist", SlotInfo::once(Climb.duration()))
         .with_root("traverse.mantle.waist", Arc::new(Climb));
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, TRAVERSAL_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &TRAVERSAL_RULES);
     ActionRules { rules: b.build().expect("base + traversal rules"), slots: Box::new(slots) }
 }
 

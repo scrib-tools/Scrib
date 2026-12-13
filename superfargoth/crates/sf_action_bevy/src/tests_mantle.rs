@@ -148,7 +148,7 @@ fn rules() -> ActionRules {
         .with("traverse.vault", SlotInfo::once(SafetyVault::LENGTH))
         .with_root("traverse.vault", Arc::new(SafetyVault::new()));
     let mut b = RuleSetBuilder::new();
-    b.add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, TRAVERSAL_RULES);
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &TRAVERSAL_RULES);
     ActionRules { rules: b.build().expect("base + traversal rules"), slots: Box::new(slots) }
 }
 

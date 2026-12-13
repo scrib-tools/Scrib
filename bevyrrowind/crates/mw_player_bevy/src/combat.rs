@@ -302,7 +302,7 @@ pub fn retune_sheet(
         return;
     };
     info!("combat: sheet {} re-cooked ({})", sheet.id, tuning.source.label());
-    *rules = crate::rules(&clips.0.slots, Some(&sheet));
+    *rules = crate::rules_with(&clips.0.files, &clips.0.slots, Some(&sheet));
     data.movesets.insert(sheet.clone());
     player.sheet = Some(sheet);
 }
@@ -441,7 +441,7 @@ pub fn load_sheet(clips: &PlayerClips) -> Option<CompiledSheet> {
 /// [`load_sheet`] with the cook's params `p` (the live tunables, [`CombatTuning::cook_params`]).
 pub fn load_sheet_with(clips: &PlayerClips, p: &mw_combat::windows::WindowParams) -> Option<CompiledSheet> {
     let len = |slot: &str| clips.slots.iter().find(|c| c.slot == slot).map(|c| c.clip.duration);
-    let mut def = match mw_combat::parse_sheet(mw_combat::SWORD_1H) {
+    let mut def = match mw_combat::parse_sheet(&clips.files.sword_1h) {
         Ok(def) => def,
         Err(e) => {
             warn!("combat sheet {}: {}; the player has no combat", e.sheet, e.message);

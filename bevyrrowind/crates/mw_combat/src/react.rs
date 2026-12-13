@@ -181,7 +181,7 @@ mod tests {
     /// synthetic round lengths so the ticks are exact).
     #[test]
     fn sword_rows_per_tier_and_side() {
-        let mut def = crate::parse_sheet(crate::SWORD_1H).expect("sword sheet");
+        let mut def = crate::parse_sheet(&crate::SWORD_1H).expect("sword sheet");
         cook_reactions(&mut def, &ReactParams::default());
         let row = |t, s| def.reactions.get(&(t, s)).map(|r: &ReactionDef| (r.slot.as_str(), r.rate, r.free));
         assert_eq!(row(Tier::Small, Side::Front), Some(("react.small.front", 1.6, Some(0.4))));
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(p.of(Tier::Small), Some((1.0, Some(0.4))));
         assert_eq!(p.of(Tier::Large), Some((1.0, None)));
         assert_eq!(p.of(Tier::Knockdown), None);
-        let mut def = crate::parse_sheet(crate::SWORD_1H).expect("sword sheet");
+        let mut def = crate::parse_sheet(&crate::SWORD_1H).expect("sword sheet");
         def.guard_hit = Some(ReactionDef::slot("Shield@block"));
         cook_reactions(&mut def, &ReactParams::default());
         assert_eq!(def.guard_hit.map(|r| r.rate), Some(1.5));

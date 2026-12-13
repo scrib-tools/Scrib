@@ -83,8 +83,8 @@ use bevy_transform::prelude::*;
 use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use bevy_enhanced_input::prelude::*;
 use sf_action::{
-    ActionClass, ActionState, BASE_RULES, CharacterId, CharacterParams, Origin, RootPath, RuleKey, RuleSetBuilder, SEAT_RULES, SlotInfo,
-    SlotTable, TRAVERSAL_RULES,
+    ActionClass, ActionState, CharacterId, CharacterParams, Origin, RootPath, RuleKey, RuleSetBuilder, SlotInfo,
+    SlotTable,
 };
 use sf_action_bevy::{
     ActionBody, ActionCharacter, ActionInputPlugin, ActionRules, ActionSystems, AwaitingGround, PlayerAction, PlayerControls, PlayerId,
@@ -153,7 +153,13 @@ pub const TRAVERSAL_SLOTS: &[&str] = &["traverse.mantle.waist", "traverse.mantle
 /// [`combat::Stance`]). The host loads their clips from the baked humanoid graph.
 #[must_use]
 pub fn player_slots() -> Vec<String> {
-    let combat = mw_combat::sheet_slots(mw_combat::SWORD_1H).unwrap_or_default();
+    player_slots_with(&mw_combat::SWORD_1H)
+}
+
+/// [`player_slots`] for the sword sheet text `sword_1h` ([`PlayerFiles::sword_1h`]).
+#[must_use]
+pub fn player_slots_with(sword_1h: &str) -> Vec<String> {
+    let combat = mw_combat::sheet_slots(sword_1h).unwrap_or_default();
     let draw = [mw_combat::SWORD_1H_DRAW, mw_combat::SWORD_1H_SHEATHE];
     TRAVERSAL_SLOTS.iter().chain(&draw).map(|s| (*s).to_owned()).chain(combat).collect()
 }
@@ -207,11 +213,63 @@ pub struct SlotClip {
     pub clip: Arc<Clip>,
 }
 
+/// The data files the player's combat and rules are built from, read through the VFS so a mod's layer wins
+/// (`bevyrrowind/docs/specs/base-content.md` slice 4): the sword sheet, the sparring schedule and the framework's
+/// base, traversal and seat move rules.
+#[derive(Clone, Debug)]
+pub struct PlayerFiles {
+    /// [`mw_combat::SWORD_1H_PATH`].
+    pub sword_1h: String,
+    /// [`mw_combat::SPARRING_PATH`].
+    pub sparring: String,
+    /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
+    /// [`sf_action::SEAT_RULES_PATH`].
+    pub rules: [String; 3],
+}
+
+impl PlayerFiles {
+    /// The files as the VFS (a mod's layers over the base folders) serves them.
+    ///
+    /// # Errors
+    /// A file is missing or not UTF-8 (a broken package).
+    pub fn from_vfs(vfs: &sf_vfs::Vfs) -> Result<Self, String> {
+        let text = |path: &str| -> Result<String, String> {
+            let p = sf_vfs::VfsPath::new(path).map_err(|e| format!("{path}: {e}"))?;
+            let bytes = vfs.read(&p).map_err(|e| format!("{path}: {e}"))?;
+            String::from_utf8(bytes).map(|t| t.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(t)).map_err(|e| format!("{path}: {e}"))
+        };
+        Ok(Self {
+            sword_1h: text(mw_combat::SWORD_1H_PATH)?,
+            sparring: text(mw_combat::SPARRING_PATH)?,
+            rules: [text(sf_action::BASE_RULES_PATH)?, text(sf_action::TRAVERSAL_RULES_PATH)?, text(sf_action::SEAT_RULES_PATH)?],
+        })
+    }
+
+    /// The shipped files straight from the base folders (`mw_base::GAME`, `sf_base::FRAMEWORK`), for tests and viewers
+    /// that have no VFS.
+    #[must_use]
+    pub fn from_base() -> Self {
+        Self {
+            sword_1h: mw_combat::SWORD_1H.clone(),
+            sparring: mw_combat::SPARRING.clone(),
+            rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
+        }
+    }
+}
+
+impl Default for PlayerFiles {
+    fn default() -> Self {
+        Self::from_base()
+    }
+}
+
 /// The clips of [`player_slots`] and the pose clips ([`is_pose_clip`]) the host could load, and
 /// the skeleton they were cooked for (the weapon socket tracks are sampled on it).
 #[derive(Clone, Default)]
 pub struct PlayerClips {
     pub slots: Vec<SlotClip>,
+    /// The sword sheet, sparring schedule and move rules ([`PlayerFiles`]); the host sets them from its VFS.
+    pub files: Arc<PlayerFiles>,
     /// The pose clip families of the loaded defs ([`pose_clip_families`]): which of `slots` are pose clips, and each
     /// kind's fallback.
     pub families: ClipFamilies,
@@ -237,13 +295,13 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     defense::add(app, db.clone());
     let sheet = combat::load_sheet(&clips);
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_pose_clip(s, &clips.families)).cloned();
-    let avatar_slots = avatar::AvatarSlots::new(player_slots().into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
+    let avatar_slots = avatar::AvatarSlots::new(player_slots_with(&clips.files.sword_1h).into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))
         .with_accents(clips.slots.iter().map(|c| (c.slot.as_str(), &*c.clip)));
     bevy_log::info!("player: {} attack slot clips carry accents (Morrowind sections)", avatar_slots.accent_count());
     let seat_sets = pose_clip_sets(clips.slots.iter().map(|c| c.slot.as_str()), &clips.families);
     mw_controls_bevy::add(app);
     app.add_plugins((SfActionPlugin::<Physics>::default(), ActionInputPlugin, SfCameraPlugin::<Physics>::default()))
-        .insert_resource(rules(&clips.slots, sheet.as_ref()))
+        .insert_resource(rules_with(&clips.files, &clips.slots, sheet.as_ref()))
         .insert_resource(avatar_slots)
         .insert_resource(seat_sets)
         .insert_resource(PlayerMode { on: start_on, paused: false, body: None, last_ground: None })
@@ -271,6 +329,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     avatar::add_first_person(app);
     hud::add(app);
     combat::add(app, sheet, &clips);
+    app.insert_resource(dummy::SparringRules::parse(&clips.files.sparring));
     dummy::add(app);
 }
 
@@ -290,9 +349,18 @@ fn activate_reach_m(db: Option<&RecordDb>) -> f32 {
 /// `sheet`'s slots its timings, and every baked slot its root track.
 ///
 /// # Panics
-/// If the framework rule files do not parse (a build-time fixture).
+/// If the framework rule files do not parse.
 #[must_use]
 pub fn rules(clips: &[SlotClip], sheet: Option<&CompiledSheet>) -> ActionRules {
+    rules_with(&PlayerFiles::default(), clips, sheet)
+}
+
+/// [`rules`] with the move rules of `files` (the VFS's, [`PlayerFiles::from_vfs`]).
+///
+/// # Panics
+/// If the framework rule files do not parse.
+#[must_use]
+pub fn rules_with(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&CompiledSheet>) -> ActionRules {
     let mut slots = SlotTable::new()
         .with("loco.move", SlotInfo::looping())
         .with("air.fall", SlotInfo::looping())
@@ -304,7 +372,7 @@ pub fn rules(clips: &[SlotClip], sheet: Option<&CompiledSheet>) -> ActionRules {
     }
     // The loader took only the pose clips of known families ([`pose_clips_to_load`]): any other clip named by the
     // pose contract is one of the player's own slots.
-    let own = player_slots();
+    let own = player_slots_with(&files.sword_1h);
     for c in clips {
         if TRAVERSAL_SLOTS.contains(&c.slot.as_str()) {
             slots = slots.with(&c.slot, SlotInfo::once(c.clip.duration));
@@ -319,7 +387,9 @@ pub fn rules(clips: &[SlotClip], sheet: Option<&CompiledSheet>) -> ActionRules {
     }
     let mut rules = RuleSetBuilder::new();
     // `IN32c1`: sit and stand on a claimed slot (the interaction shell offers it, `mw_interaction_bevy`).
-    rules.add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Framework, TRAVERSAL_RULES).add_ron(&Origin::Framework, SEAT_RULES);
+    for text in &files.rules {
+        rules.add_ron(&Origin::Framework, text);
+    }
     if let Some(sheet) = sheet {
         sheet.add_rules(&mut rules, &Origin::Mod("bevyrrowind".into()));
     }
@@ -1160,6 +1230,8 @@ mod tests_body_lab;
 mod tests_pose_families;
 #[cfg(test)]
 mod tests_feel;
+#[cfg(test)]
+mod tests_files;
 #[cfg(test)]
 mod tests_combat;
 #[cfg(test)]

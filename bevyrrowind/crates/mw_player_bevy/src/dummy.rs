@@ -137,9 +137,18 @@ pub struct KnockdownPrimed(pub Tier);
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct SparringRules(pub Option<SparSchedule>);
 
+impl SparringRules {
+    /// The schedule of a file's text ([`mw_combat::SPARRING_PATH`]); one that doesn't parse is logged and the dummies stand.
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        Self(mw_combat::sparring(text).inspect_err(|e| warn!("sparring dummy: {e}; it stands still")).ok())
+    }
+}
+
 impl Default for SparringRules {
+    /// The shipped file, for tests: the game inserts the VFS's ([`PlayerFiles`](crate::PlayerFiles)).
     fn default() -> Self {
-        Self(mw_combat::sparring(mw_combat::SPARRING).inspect_err(|e| warn!("sparring dummy: {e}; it stands still")).ok())
+        Self::parse(&mw_combat::SPARRING)
     }
 }
 

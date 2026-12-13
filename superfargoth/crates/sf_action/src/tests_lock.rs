@@ -50,7 +50,7 @@ impl Sim {
         let mut mover_params = MoverParams::default();
         mover_params.springs.turn = Some(TurnRates::uniform(TURN));
         let mut sim = Self {
-            rules: RuleSet::from_ron(BASE_RULES).expect("base rules load"),
+            rules: RuleSet::from_ron(&BASE_RULES).expect("base rules load"),
             slots,
             params: CharacterParams::default(),
             mover_params,

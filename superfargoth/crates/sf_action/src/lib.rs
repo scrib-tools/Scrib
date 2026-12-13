@@ -88,15 +88,25 @@ pub use sf_anim::RootPath;
 pub use time_warp::{MAX_PHASES, TimeWarp};
 pub use windows::{Gates, HitMask, Located, SlotInfo, SlotSource, SlotTable, Window, WindowKind, buffering, gates, locate, open_windows};
 
-/// The framework's base move rules (A1: locomotion, air, landing bands, activation), loaded as
-/// [`Origin::Framework`] before content packs.
-pub const BASE_RULES: &str = include_str!("base_rules.ron");
+/// The VFS path of the framework's base move rules (A1: locomotion, air, landing bands, activation), loaded as
+/// [`Origin::Framework`] before content packs. The file is `superfargoth/base/framework/rules/base.ron`; a host reads it
+/// through its VFS, so a mod's layer wins.
+pub const BASE_RULES_PATH: &str = "framework/rules/base.ron";
 
-/// The framework's traversal rules (B2: the waist and high mantles), added after [`BASE_RULES`] by hosts
+/// The VFS path of the framework's traversal rules (B2: the waist and high mantles), added after the base rules by hosts
 /// whose slot source has the traversal slots and whose shell senses obstacles ([`Sense::obstacle`]).
-pub const TRAVERSAL_RULES: &str = include_str!("traversal_rules.ron");
+pub const TRAVERSAL_RULES_PATH: &str = "framework/rules/traversal.ron";
 
-/// The framework's seat rules (`IN2a`: sit enter, seated loop, stand up), added after [`BASE_RULES`] by
-/// hosts whose interaction shell senses claimed slots ([`Sense::seat`]); a missing clip's root path
-/// refuses the enter ([`Refused::NoRootPath`]), so the press falls through to plain activation.
-pub const SEAT_RULES: &str = include_str!("seat_rules.ron");
+/// The VFS path of the framework's seat rules (`IN2a`: sit enter, seated loop, stand up), added after the base rules by
+/// hosts whose interaction shell senses claimed slots ([`Sense::seat`]); a missing clip's root path refuses the enter
+/// ([`Refused::NoRootPath`]), so the press falls through to plain activation.
+pub const SEAT_RULES_PATH: &str = "framework/rules/seat.ron";
+
+/// [`BASE_RULES_PATH`]'s shipped text, for tests and viewers (read from the framework's base folder at run time).
+pub static BASE_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(BASE_RULES_PATH));
+
+/// [`TRAVERSAL_RULES_PATH`]'s shipped text, for tests and viewers.
+pub static TRAVERSAL_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(TRAVERSAL_RULES_PATH));
+
+/// [`SEAT_RULES_PATH`]'s shipped text, for tests and viewers.
+pub static SEAT_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(SEAT_RULES_PATH));

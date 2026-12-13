@@ -16,7 +16,7 @@ fn slots() -> SlotTable {
 }
 
 fn base() -> RuleSet {
-    RuleSet::from_ron(BASE_RULES).expect("base rules load")
+    RuleSet::from_ron(&BASE_RULES).expect("base rules load")
 }
 
 /// A ballistic stand-in for the kinematic mover (A1 tests the decisions, not the mover): flat
@@ -156,7 +156,7 @@ fn load_errors_name_the_mod_and_rule() {
         (id: "my.auto", kind: Air, category: Passover, slots: ["x"], entry: (auto_in: [FreeRun])),
         (id: "my.move", kind: Air, category: Jump, slots: ["x"], entry: (classes: [Move])),
     ]"#;
-    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("Parkour+".into()), bad).build().unwrap_err();
+    let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("Parkour+".into()), bad).build().unwrap_err();
     let text: Vec<String> = errors.iter().map(ToString::to_string).collect();
     assert_eq!(errors.len(), 5, "{text:#?}");
     assert!(text[0].starts_with("mod 'Parkour+', rule 'my.land': category Landing is framework-only"), "{text:#?}");
@@ -172,7 +172,7 @@ fn load_errors_name_the_mod_and_rule() {
 #[test]
 fn a_later_rule_with_the_same_id_replaces_the_earlier() {
     let patch = r#"[(id: "air.jump", kind: Air, category: Jump, slots: ["air.jump"], entry: (classes: [Jump], states: [Grounded]), launch: Some(Speed(2.0)))]"#;
-    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("Moon".into()), patch).build().unwrap();
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("Moon".into()), patch).build().unwrap();
     assert_eq!(rules.len(), 7);
     let mut sim = Sim::new(rules, Body::at(0.0));
     assert_eq!(sim.press(ActionClass::Jump).launch, Some(2.0));
@@ -296,7 +296,7 @@ const COMBAT: &str = r#"[
 ]"#;
 
 fn combat() -> Sim {
-    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("Combat".into()), COMBAT).build().unwrap();
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("Combat".into()), COMBAT).build().unwrap();
     let mut sim = Sim::new(rules, Body::at(0.0));
     let light = SlotInfo::once(0.8)
         .with(Window::secs(WindowKind::Accept(ClassSet::LATCHABLE), 0.2, 0.8))
@@ -481,7 +481,7 @@ fn a_hold_moves_looping_slot_wraps_its_progress() {
         (id: "swing", kind: Combat, category: Attack, slots: ["raise"], entry: (classes: [Light]),
          owner: Clip(root_scale: 1.0, square_up: Keep)),
     ]"#;
-    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), text).build().unwrap();
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), text).build().unwrap();
     let mut sim = Sim::new(rules, Body::at(0.0));
     sim.slots = std::mem::take(&mut sim.slots)
         .with("raise", SlotInfo::once(0.2))
@@ -891,7 +891,7 @@ fn look_limits_hold_until_cancel_move_and_only_with_look() {
         (id: "loop", kind: Combat, category: Guard, slots: ["loop"], entry: (classes: [Guard]), windows: Unrestricted,
          look: Some((yaw: 45.0, pitch: (-45.0, 20.0)))),
     ]"#;
-    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), text).build().unwrap();
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), text).build().unwrap();
     let atk = SlotInfo::once(0.8)
         .with(Window::secs(WindowKind::Cancel(ClassSet::of(&[ActionClass::Light])), 0.3, 0.8))
         .with(Window::secs(WindowKind::Cancel(ClassSet::of(&[ActionClass::Move])), 0.5, 0.8));
@@ -909,7 +909,7 @@ fn look_limits_hold_until_cancel_move_and_only_with_look() {
 
     for bad in ["(yaw: 0.0, pitch: (-10.0, 10.0))", "(yaw: 200.0, pitch: (-10.0, 10.0))", "(yaw: 45.0, pitch: (10.0, -10.0))", "(yaw: 45.0, pitch: (-95.0, 0.0))", "(yaw: 45.0, pitch: (0.0, 0.0), ease: -1.0)"] {
         let r = format!(r#"[(id: "x", kind: Combat, category: Attack, slots: ["atk"], entry: (classes: [Light]), look: Some({bad}))]"#);
-        let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), &r).build().unwrap_err();
+        let errors = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), &r).build().unwrap_err();
         assert!(errors.iter().any(|e| e.message.starts_with("look:")), "{bad}: {errors:?}");
     }
 }
@@ -1088,7 +1088,7 @@ fn on_land_the_swim_keys_and_the_pitch_do_nothing() {
 
 #[test]
 fn a_physics_owner_needs_a_hand_back_exit_and_only_it_takes_one() {
-    let load = |r: &str| RuleSetBuilder::new().add_ron(&Origin::Framework, BASE_RULES).add_ron(&Origin::Mod("C".into()), r).build();
+    let load = |r: &str| RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), r).build();
     let up = r#"(id: "up", kind: Forced, category: Forced, slots: ["up"])"#;
     let good = format!(r#"[(id: "down", kind: Forced, category: Forced, slots: ["down"], owner: Physics, exits: [(on: HandBack, to: Rule("up"))]), {up}]"#);
     assert!(load(&good).is_ok(), "{:?}", load(&good).err());

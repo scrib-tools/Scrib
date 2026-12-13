@@ -29,9 +29,9 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        let sheet = sf_combat::load(SWORD_1H, &first_candidates).expect("sword_1h compiles");
+        let sheet = sf_combat::load(&SWORD_1H, &first_candidates).expect("sword_1h compiles");
         let mut b = RuleSetBuilder::new();
-        b.add_ron(&Origin::Framework, BASE_RULES);
+        b.add_ron(&Origin::Framework, &BASE_RULES);
         sheet.add_rules(&mut b, &Origin::Mod("mw".into()));
         let rules = b.build().expect("rules build");
         let base = SlotTable::new()
@@ -78,7 +78,7 @@ impl Rig {
 /// `phases` (a cooked Morrowind swing, AN34) authors clip seconds: its warp maps them to move time.
 fn opens(mov: &str, class: ActionClass, cancel: bool) -> u32 {
     let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-    let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
+    let def: SheetDef = ron.from_str(&SWORD_1H).unwrap();
     let m = &def.moves[mov];
     let to_move = |s: f32| if m.phases.is_empty() { s } else { sf_action::TimeWarp::from_phases(&m.phases, m.rate).unwrap().move_at(s) };
     let start = m
@@ -218,7 +218,7 @@ fn the_sword_rolls_by_load_class() {
     }
     // Heavier rolls travel less and recover later (the variants' data).
     let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-    let def: SheetDef = ron.from_str(SWORD_1H).unwrap();
+    let def: SheetDef = ron.from_str(&SWORD_1H).unwrap();
     let scale = |m: &str| def.moves[m].root_scale;
     assert!(scale("roll") > scale("roll_mid") && scale("roll_mid") > scale("roll_heavy"));
     assert!(opens("roll", ActionClass::Dodge, true) < opens("roll_mid", ActionClass::Dodge, true));

@@ -16,6 +16,8 @@ glam = { workspace = true, features = ["serde"] }
 ron.workspace = true
 serde.workspace = true
 sf_anim.workspace = true
+# The shipped rule files, for tests and viewers (`BASE_RULES`); a host reads them through its VFS.
+sf_base.workspace = true
 sf_controller.workspace = true
 # `PlayerId` (shared with `sf_rpg`).
 sf_ids.workspace = true

@@ -28,10 +28,6 @@
    ]
   },
   "mw_combat": {
-   "embed": [
-    "src/lib.rs pub const SPARRING: &str = include_str!(\"../data/sparring.ron\");",
-    "src/lib.rs pub const SWORD_1H: &str = include_str!(\"../data/movesets/sword_1h.ron\");"
-   ],
    "names": [
     "src/lib.rs pub const WEAPON_BONES: [&str; 2] = [\"Weapon Bone\", \"Bip01 R Hand\"];"
    ]
@@ -166,13 +162,6 @@
     "src/flora_rocks.rs pub const SHIPPED_GEOLOGY: &str = include_str!(\"../../../worldgen/geology.toml\");",
     "src/kit.rs pub const BUILTIN: &str = include_str!(\"../../../data/worldgen-kit.toml\");",
     "src/site.rs pub const BUILTIN: &str = include_str!(\"../../../data/worldgen-site.toml\");"
-   ]
-  },
-  "sf_action": {
-   "embed": [
-    "src/lib.rs pub const BASE_RULES: &str = include_str!(\"base_rules.ron\");",
-    "src/lib.rs pub const SEAT_RULES: &str = include_str!(\"seat_rules.ron\");",
-    "src/lib.rs pub const TRAVERSAL_RULES: &str = include_str!(\"traversal_rules.ron\");"
    ]
   },
   "sf_ai_bevy": {

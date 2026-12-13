@@ -176,7 +176,7 @@ fn load() -> Option<Real> {
 
 /// The game's player clips (`exterior.rs` `player_clips`) over the builtin mod's interaction records.
 fn player_clips(store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> PlayerClips {
-    crate::exterior::player_clips(store, manifest, Some(&base_db()))
+    crate::exterior::player_clips(store, manifest, Some(&base_db()), &Default::default())
 }
 
 /// The builtin mod's interaction records (`bevyrrowind/base/records/interaction.ron`): the defs' clip families and
@@ -332,7 +332,7 @@ fn terminal(step: &SeatStep) -> bool {
 
 /// `interact.sit.enter`'s `refuse_ratio` from the framework's seat rules text.
 fn rule_refuse_ratio() -> Option<f32> {
-    let rules = sf_action::SEAT_RULES;
+    let rules = &sf_action::SEAT_RULES;
     let rest = &rules[rules.find(&format!("id: \"{ENTER}\""))?..];
     let tail = &rest[rest.find("refuse_ratio:")? + "refuse_ratio:".len()..];
     tail.trim_start().split(|c: char| !(c.is_ascii_digit() || c == '.')).next()?.parse().ok()

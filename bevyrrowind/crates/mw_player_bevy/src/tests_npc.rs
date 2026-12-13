@@ -57,7 +57,7 @@ fn armed() -> (App, Entity) {
 
 /// [`armed`], with `more` in the app.
 fn armed_with(more: impl FnOnce(&mut App)) -> (App, Entity) {
-    let sheet_def = sf_combat::load(mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
+    let sheet_def = sf_combat::load(&mw_combat::SWORD_1H, &tests_combat::slot_len).expect("sheet compiles");
     let (mut app, player) = app_setup(60, &mw_controls_bevy::keymap(), |app| {
         add_stats(app);
         combat::add(app, Some(sheet_def.clone()), &PlayerClips::default());

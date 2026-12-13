@@ -197,11 +197,11 @@ fn the_sword_knockdown_and_backstep_play_baked_clips() {
     let (down, up) = (len("react.knockdown").unwrap(), len("react.knockdown.get_up").unwrap());
     eprintln!("Knockdown {down:.3} s, Knockout@tail {up:.3} s");
     assert!((down - 2.667).abs() < 0.01, "Knockdown {down} s");
-    let slots = mw_combat::sheet_slots(mw_combat::SWORD_1H).unwrap();
+    let slots = mw_combat::sheet_slots(&mw_combat::SWORD_1H).unwrap();
     for s in ["react.knockdown", "react.knockdown.get_up", "dodge.backstep"] {
         assert!(slots.iter().any(|x| x == s), "{s} is not a player slot: {slots:?}");
     }
-    let sheet = sf_combat::load(mw_combat::SWORD_1H, &len).expect("the sword sheet compiles on the baked clips");
+    let sheet = sf_combat::load(&mw_combat::SWORD_1H, &len).expect("the sword sheet compiles on the baked clips");
     assert!(sheet.warnings.iter().all(|w| !w.contains("knockdown") && !w.contains("backstep")), "{:?}", sheet.warnings);
     let down_key = sheet.reactions.lookup(sf_combat::Tier::Knockdown, sf_combat::Side::Front).expect("a knockdown");
     assert_eq!(down_key, sheet.rule_key("react.knockdown.front"));
