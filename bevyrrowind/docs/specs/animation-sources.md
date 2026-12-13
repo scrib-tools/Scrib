@@ -2,7 +2,7 @@
 
 Status: first slice built (2026-10-26): manifest, library folder, retarget
 bake, slots `traverse.mantle.waist` (LAFAN1 mocap, then UAL2) and `traverse.climb.up` (UAL1); see "As built".
-Licenses checked 2026-10-11
+Licenses checked 2026-10-11 (BONES-SEED 2026-12-12)
 Crates: `mw_bake` (source manifest, clip selection, `GraphRules`), on top of
 superfargoth `sf_anim` (importers, `anim.cook`, `anim.retarget`,
 `rig.profile`), `sf_character` (rig auto-map), `sf_anim_graph` (optional
@@ -52,6 +52,7 @@ before M4 (the pose-search database uses the same sources later).
 | Bandai Namco Research Motiondataset 1 and 2 | 1: 17 contents × 15 styles (daily, combat, dance); 2: locomotion and hand actions × 7 styles | BVH | CC BY-NC 4.0 (both datasets' `LICENSE` files) | yes | non-commercially with attribution | BYO; styled locomotion and combat |
 | UE Game Animation Sample (Epic) | 500+ AAA clips | uasset | Fab/UE content license: Unreal-only | **no** | no | excluded |
 | NVIDIA MotionBricks | generated motion | model | code Apache-2.0, weights NVIDIA Open Model License; Unitree G1 robot checkpoints | n/a | n/a | watch item (animation.md) |
+| BONES-SEED (Bones Studio) | 142,220 optical (Vicon) sequences, 21 categories, natural-language descriptions and temporal segmentation | BVH (SOMA skeleton), Unitree G1 | BONES-SEED License (HF `LICENSE.md`, bones.studio/info/seed-license): "strictly limited to non-commercial scientific research, evaluation, and educational purposes"; commercial use needs a paid licence (licensing@bones.studio); attribution "Motion Data by Bones Studio". NVIDIA's SEED-Timeline-Annotations are CC BY 4.0 (labels only) | **unclear** (a game is not research) | no | best fit for a motion-matching database; blocked on permission (see below) |
 | Generated (Kimodo / MotionBricks, `generated` source, MG3 2026-10-28) | clips made by our [scrib-motiongen](https://github.com/scrib-tools/scrib-motiongen) tool from NVIDIA models | SOMA-77 BVH (cm, +Y up, standard T-pose rest) | outputs unclaimed by NVIDIA (Open Model Agreement); training-data terms unverified | yes | not yet: local only until the licence check (`private_only`) | ambient life (`motion-generation.md`) |
 
 The project is non-commercial, so the NC sources are usable for the
@@ -59,6 +60,41 @@ user's own bake. Whether the project ever ships CC0/CC BY-derived cooked
 clips (allowed by their licenses, with an attribution file) is an owner
 decision; until then everything is BYO for one uniform flow. Owner 2026-10-27: the CC0 Quaternius packs ship in
 the repo (bundled folder, "As built"); the rest stays BYO.
+
+## Motion-matching database (research 2026-12-12)
+
+Copied 2026-12-13 from the frozen `lihogloglo/bevyrrowind` (2c6fdc33, written on its October snapshot). Conflict to
+settle before the first slice: the table above rejects 100STYLE (owner 2026-11-25, "cartoony"), and this section's first
+slice uses a raw 100STYLE walk.
+
+Owner 2026-12-12: generated clips (Kimodo, MotionBricks) plus heavy filtering and IK still look robotic. Direction:
+a **data-driven** pipeline, no hand authoring and no recording: hours of real mocap imported automatically, a
+motion-matching runtime (pose search: For Honor, The Last of Us Part II, UE5 Pose Search) for locomotion, idles and
+transitions, a few clips per interaction verb fitted by motion warping and IK, ragdoll blending for reactions, and
+generation only for verbs no dataset covers. Motion matching is what gives the fluid look, not the clip count.
+
+Pipeline (all bake-time, BYO as above):
+1. Import and retarget each dataset (the flow below; a skeleton map per source).
+2. Auto-tag from the datasets' own text labels: a text-only LLM pass maps descriptions onto our verbs
+   (estimate: ~15M tokens for SEED's 142k descriptions, about $2 on a small model, once).
+3. Deterministic cleanup in `anim.cook` (contacts, loops, root motion, footskate).
+4. Pose-search database over the cleaned takes; clip slots for interactions.
+
+Dataset fit: SEED covers by far the most (daily life, interactions, combat, falls), but its licence limits use to
+research and education, so even BYO local use in a game is unclear. **Open: the owner asks Bones Studio
+(licensing@bones.studio) for permission as a free fan project.** Without it: LaFAN1 (BYO, private) + Bandai Namco 1/2
++ 100STYLE + CMU cover most humanoid verbs. Creatures stay on KF (no usable animal mocap, as above). The SEED licence
+was read through search excerpts of `LICENSE.md` (huggingface.co and bones.studio are outside the research
+session's network); read the full text before relying on it.
+
+Rejected 2026-12-12: an LLM keyframing a Blender rig from video references (estimate ~$2.5-3.5 per 3 s clip with a
+render-and-compare loop, and pose-to-pose keys read as robotic); video-to-mocap of our own recordings (manual, does
+not scale to thousands of motions).
+
+First slice (owner: next week): before importing anything, play one untouched mocap clip (raw 100STYLE walk) through
+the runtime; if it already looks robotic, the problem is our filtering/IK layer, not the source. Then LaFAN1 +
+100STYLE into a pose-search locomotion test in `anim-lab`, side by side with the current graph. This moves motion
+matching ahead of the "after M4" non-goal above.
 
 ## Import profile
 

@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-13 (build speed, docs): three documents written in the frozen old repo copied in: the build-speed plan (`research/build-speed-2026-12-13.md`, corrected against Scrib's code, build log and sources), the rendering gap audit (`research/render-gap-audit-2026-12.md`, as written) and the motion-matching dataset section of `specs/animation-sources.md`; owner go for content as a folder mod, then splitting the crates at the bottom of the graph.
 - 2026-12-09 (real game): walk and run play Morrowind's clips again for everyone, unarmed and with a spell ready (the generated ones stay in the graph file, unused); the grass blades and the new clouds are on by default. Baked, graph tests green; not yet seen in the game.
 - 2026-12-09 (outdoor GI, owner look): `level-sky-light` has a deep dark hall and live eye adaptation ("okay now it works inside the tunnel"); fixed a crash at start on High (view binding 54 used twice since cb679afa). `gi.sky.enabled` stays off until Balmora is seen.
 - 2026-12-09 (outdoor GI, test scene): `level-sky-light`, grey ground with an alley, a wall under an eave, a bridge and an open stall at clear noon, one key flips the blocked sky light; awaiting the owner.
