@@ -2258,3 +2258,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-09 (owner): the playable game comes first, one player-facing system at a time (no open play test: inventory, combat, barter are
   not finished enough). Outdoor GI lands before that. Worldgen, NPC life, clip generation and other new rendering wait. Grass blades and
   the new clouds are on in the real game; walk and run are Morrowind's clips.
+- 2026-12-13 (owner): test profile without debug info: `[profile.test] debug = 0`; the game dev build keeps line tables. An inserted line
+  shifts line tables and doubled edit-then-test time; measured 35 -> 29 s (walkers); game and test builds still share every unit.
