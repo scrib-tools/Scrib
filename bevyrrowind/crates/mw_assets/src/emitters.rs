@@ -3,7 +3,8 @@
 //! the classic "fully lit at the interior exposure" ([`crate::emissive_nits`], weight 1).
 //!
 //! - `render.emitters` ([`EMITTERS`]): `classic` = the materials exactly as before; `classes` = the class terms.
-//! - Source kinds this adapter names for the classes' `sources`: [`SOURCE_EMISSIVE`], [`SOURCE_GLOW_MAP`]. A class's
+//! - Source kinds this adapter names for the classes' `sources`: [`SOURCE_EMISSIVE`], [`SOURCE_GLOW_MAP`],
+//!   [`SOURCE_FLAME`] (E2: emitting particle systems, drawn by `particles.wesl` from [`class_terms`]). A class's
 //!   `matches` claim surfaces by their emissive texture's path (models: not yet, the cooked path shares a material
 //!   across models).
 //! - Each class gets two live tunables, `render.emitter.<class>.nits` and `.floor`, registered from the records (their
@@ -12,9 +13,10 @@
 //! - Materials are made with the terms live when they load (the loaders read [`ACTIVE`]); a switch or slider change
 //!   rewrites the ones already loaded ([`EmitterRegistry`]). Materials made at run time by game code
 //!   ([`crate::set_emissive`] on a clone: actor effects) take the live terms when they are set, and keep them until set
-//!   again.
+//!   again. Particle materials follow [`generation`] (`crate::particles::sync_flames`, chained after [`sync`]).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError, RwLock};
 
 use bevy::prelude::*;
@@ -26,6 +28,10 @@ use sf_tunables_bevy::{SetBy, TunableSystems, Tunables, TunablesAppExt};
 pub const SOURCE_EMISSIVE: &str = "nif.emissive";
 /// Source kind of a NIF glow map.
 pub const SOURCE_GLOW_MAP: &str = "nif.glow_map";
+
+/// Source kind of an emitting NIF particle system (additive, or with a NIF emissive colour): fire, candle and torch
+/// flames, sparks. Smoke and dust (blended, no emissive) are not emitters and keep the particles' "fully lit" cap.
+pub const SOURCE_FLAME: &str = "nif.flame";
 
 /// The two sides of [`EMITTERS`].
 pub const EMITTER_MODES: &[&str] = &["classic", "classes"];
@@ -63,6 +69,30 @@ struct Active {
 
 static ACTIVE: LazyLock<RwLock<Active>> = LazyLock::new(Default::default);
 
+/// Bumped each time [`ACTIVE`] changes (switch, classes, a slider): materials that read [`class_terms`] re-read them.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// How many times the live terms changed; a system holding materials made from [`class_terms`] compares it.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Acquire)
+}
+
+/// The terms of the class that takes a surface of `source` with `texture`, or `None` with `render.emitters` on
+/// `classic` or when no class takes it (the caller keeps its classic path).
+pub fn class_terms(source: &str, texture: Option<&str>) -> Option<Terms> {
+    class_terms_in(&ACTIVE.read().unwrap_or_else(PoisonError::into_inner), source, texture)
+}
+
+fn class_terms_in(active: &Active, source: &str, texture: Option<&str>) -> Option<Terms> {
+    if !active.on {
+        return None;
+    }
+    let name = active.classes.resolve(source, texture, "")?;
+    let class = active.classes.get(name)?;
+    let (nits, floor) = active.live.get(name).copied().unwrap_or((class.nits, class.min_on_screen));
+    Some(class.terms_with(nits, floor))
+}
+
 /// The terms a surface of `source` with `texture` takes now: classic `(emissive_nits, 1)`, or its class's.
 pub fn terms(source: &str, texture: Option<&str>) -> Terms {
     let active = ACTIVE.read().unwrap_or_else(PoisonError::into_inner);
@@ -70,14 +100,7 @@ pub fn terms(source: &str, texture: Option<&str>) -> Terms {
 }
 
 fn terms_in(active: &Active, source: &str, texture: Option<&str>) -> Terms {
-    let classic = Terms { scale: crate::emissive_nits(), weight: 1.0 };
-    if !active.on {
-        return classic;
-    }
-    let Some(name) = active.classes.resolve(source, texture, "") else { return classic };
-    let Some(class) = active.classes.get(name) else { return classic };
-    let (nits, floor) = active.live.get(name).copied().unwrap_or((class.nits, class.min_on_screen));
-    class.terms_with(nits, floor)
+    class_terms_in(active, source, texture).unwrap_or(Terms { scale: crate::emissive_nits(), weight: 1.0 })
 }
 
 /// Sets `material`'s emissive from `tag` with the live terms.
@@ -139,7 +162,9 @@ pub fn add(app: &mut App) {
     // The classes the app starts with (inserted while plugins build) get their tunables before `PostStartup`, where a
     // scene kit checks its rows' bindings; later classes (a records reload) in `PreUpdate`.
     app.add_systems(PreStartup, register_class_tunables);
-    app.add_systems(PreUpdate, (register_added, register_class_tunables, sync).chain().after(TunableSystems::Bind));
+    // Particle materials exist where the particle material is (the game; not the switch's own tests).
+    let flames = crate::particles::sync_flames.run_if(resource_exists::<Assets<crate::ParticleMaterial>>);
+    app.add_systems(PreUpdate, (register_added, register_class_tunables, sync, flames).chain().after(TunableSystems::Bind));
 }
 
 /// Registers `render.emitter.<class>.nits` / `.floor` for new classes; writes a changed record's values at `Mod`.
@@ -186,6 +211,7 @@ fn sync(
             return;
         }
         *active = next;
+        GENERATION.fetch_add(1, Ordering::AcqRel);
     }
     for (id, tag) in &registry.tagged {
         if let Some(mut m) = materials.get_mut(*id) {

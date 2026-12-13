@@ -61,8 +61,8 @@ Not found, so not claimed: published luminance values for flames, windows, lava 
    so the material gets `emissive = colour × (nits + floor)` and `w = nits / (nits + floor)`: on screen
    `texture × (floor + nits × exposure)`, brighter at night, floored by day. No `exposure_weight` column. The framework reads the file and applies it to materials tagged with a class; it names no game.
 2. **The adapter tags classes** from what the content says: NIF emissive colour or glow map → `glow` (both model paths,
-   `Surface::to_material`, `mw_assets/src/lib.rs:586-600`); emitting particle systems, additive meshes and the unlit flame and halo
-   meshes (no emission today, `lib.rs:342-376`) → `flame`; animated emissive (`animation.rs:308-317`) and actor effects
+   `Surface::to_material`, `mw_assets/src/lib.rs:586-600`); emitting particle systems (additive or emissive) → `flame` (E2; additive and unlit flame
+   meshes: none in the light content, see E2); animated emissive (`animation.rs:308-317`) and actor effects
    (`actor_fx.rs:259`) scale the class value instead of overwriting it; spell VFX → `magic`; a mod may add classes (e.g. `window`, `lava`) and map them by texture or model
    pattern in the same file. Smoke and dust (non-emitting particles) keep the "fully lit" cap.
 3. **Exposure:** follows from point 1; starting values `Guess`, chosen so `classes` equals `classic` at the interior EV 7.
@@ -80,9 +80,20 @@ Not found, so not claimed: published luminance values for flames, windows, lava 
   (both model paths via `Surface::to_material`; `set_emissive` for animated emissive and actor effects), registry of loaded
   surfaces rewritten on a switch or slider change, live tunables `render.emitter.<class>.nits` / `.floor` per class record.
   Records and their hot reload: `mw_environment_bevy::emitters::EmitterRecords`. Not yet: model patterns (cooked materials
-  are shared across models: texture patterns only), unlit vertex-emissive flame meshes (Bevy's unlit path has no exposure
-  term, `pbr_fragment.wesl:234`: needs the shader slice with E2), LOD far materials.
-- **E2** Particles: the cap lifted for emitting classes, kept for the rest.
+  are shared across models: texture patterns only), LOD far materials; unlit flame meshes: dropped with E2.
+- **E2** Particles: the cap lifted for emitting classes, kept for the rest. *As built (2026-12-14):* source kind
+  `nif.flame` = a particle system whose material is additive or carries a NIF emissive colour (`mw_assets` `Flame::of`);
+  base class `flame` (115.2 nits + 0.25 floor, `Guess`), live sliders `render.emitter.flame.nits` / `.floor`.
+  `ParticleExt` binds `emit = (scale, weight, on, 0)` at 115 (`emitters::class_terms`, zero on `classic` or with no
+  class); `particles.wesl` draws an emitting system as `texture × colour × scale × mix(1, exposure, weight)`, unlit and
+  uncapped, every other system (and all on `classic`) through the lit, capped path unchanged. Live: `emitters::sync`
+  bumps a generation, `particles::sync_flames` (chained after it) rewrites the uniforms. The particle colour is kept
+  (fades of an emitting particle stay); the real flames are all white with no colour keys, so the start equals the lit
+  path's saturated "fully lit" at EV 7. The NIF emissive of fire and torch flames is not added on top: `classic` adds it
+  past the saturated value (up to 2x the original's clamp `min(emissive + light, 1)`), the class takes the clamp.
+  *Dropped:* unlit vertex-emissive and additive flame *meshes*: the real-data check (`tests/emitters_install.rs`,
+  2026-12-14) found none in the 138 light models (their flames are all particles: 81 additive, 26 additive+emissive,
+  17 emissive; 26 plain = smoke and ash), so no vendored unlit exposure term is built; a mod with such meshes reopens it.
 - **E3** Vendored `bevy_pbr` distance clamp at the source radius; `self_lit` off behind the same switch.
 - **Look** One scene, Balmora at night with lanterns and a carried torch (and an interior with a fireplace), the kit's
   emitter switch and per-class strength sliders. Owner picks; values go into the base mod's file.

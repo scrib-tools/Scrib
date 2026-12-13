@@ -110,8 +110,9 @@ fn the_emitter_scenes_carry_the_kit_and_start_classic() {
     assert!(scene("emitters-balmora-night").contains("hour: 21.5"));
 }
 
-/// The kit's rows bind tunables (the catalog's, or the glow class's live ones), the switch is on Alt+5, and pressing it
-/// flips `render.emitters` and a loaded glow material's emissive (classic -> the class's terms, and back).
+/// The kit's rows bind tunables (the catalog's, or the glow and flame classes' live ones), the switch is on Alt+5, and
+/// pressing it flips `render.emitters`, a loaded glow material's emissive (classic -> the class's terms, and back) and an
+/// emitting particle system's `emit` uniform (E2: the flame class lifts the "fully lit" cap; smoke keeps it).
 #[test]
 fn the_emitter_switch_changes_a_glow_material() {
     use bevy_asset::{AssetApp, AssetPlugin, Assets};
@@ -121,7 +122,7 @@ fn the_emitter_switch_changes_a_glow_material() {
 
     let kit = Kit::parse(&mw_base::GAME.text("levels/emitters.kit.ron")).expect("the emitters kit parses");
     let catalog = crate::perf::tunables::catalog_store().expect("the catalog");
-    let live = ["render.emitter.glow.nits", "render.emitter.glow.floor"];
+    let live = ["render.emitter.glow.nits", "render.emitter.glow.floor", "render.emitter.flame.nits", "render.emitter.flame.floor"];
     for name in kit.tunables() {
         assert!(live.contains(&name) || catalog.id(name).is_some(), "{name} is neither in the catalog nor a class slider");
     }
@@ -133,6 +134,7 @@ fn the_emitter_switch_changes_a_glow_material() {
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin, AssetPlugin::default(), TunablesPlugin))
         .init_resource::<bevy_input::ButtonInput<bevy_input::keyboard::KeyCode>>()
         .init_asset::<StandardMaterial>()
+        .init_asset::<mw_assets::ParticleMaterial>()
         .init_asset::<bevy_image::Image>();
     emitters::add(&mut app);
     // The base mod's own class file, as the game loads it.
@@ -140,6 +142,7 @@ fn the_emitter_switch_changes_a_glow_material() {
     app.insert_resource(ActiveKit { scene: "emitters-balmora-night".into(), kit });
     app.add_plugins(ScenekitPlugin);
     app.update();
+    let flame_class = app.world().resource::<EmitterClasses>().0.get("flame").cloned().expect("the base mod has the flame class");
     assert!(app.world().resource::<EmitterClasses>().0.get("glow").is_some(), "the base mod has the glow class");
     // The game's order: the kit checks its rows in `PostStartup`, before the first `PreUpdate`; the class sliders must
     // already exist then (owner run 2026-12-14: "kit error: row glow-nits: no tunable").
@@ -166,6 +169,23 @@ fn the_emitter_switch_changes_a_glow_material() {
     let before = emissive(&app);
     assert_eq!(before, (classic.scale, 1.0), "classic: fully lit at the interior exposure");
 
+    // Particle systems as the particle path makes them (the fire's flame: a NIF emissive colour, so an emissive texture;
+    // its ash: plain).
+    let particles = |app: &mut App, emissive_texture| {
+        let source = StandardMaterial { emissive_texture, ..Default::default() };
+        let extension = mw_assets::ParticleExt::for_source(&source, Some("textures/tx_made_up_fire.dds".into()));
+        app.world_mut().resource_mut::<Assets<mw_assets::ParticleMaterial>>().add(mw_assets::ParticleMaterial { base: source, extension })
+    };
+    let fire_texture = app.world_mut().resource_mut::<Assets<bevy_image::Image>>().add(bevy_image::Image::default());
+    let flame = particles(&mut app, Some(fire_texture));
+    let ash = particles(&mut app, None);
+    let emit = |app: &App, h: &bevy_asset::Handle<mw_assets::ParticleMaterial>| {
+        let e = app.world().resource::<Assets<mw_assets::ParticleMaterial>>().get(h).unwrap().extension.emit();
+        [e.x, e.y, e.z]
+    };
+    let same = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+    assert!(same(emit(&app, &flame), [0.0; 3]) && same(emit(&app, &ash), [0.0; 3]), "classic: every particle system lit and capped");
+
     let out = press(app.world_mut(), "emitters", None).expect("Alt+5 presses");
     for _ in 0..2 {
         app.update();
@@ -175,6 +195,15 @@ fn the_emitter_switch_changes_a_glow_material() {
     let after = emissive(&app);
     assert_ne!(after, before, "the glow material's emissive follows the switch");
     assert!(after.1 < 1.0, "a class weights the exposure by nits/(nits+floor): {after:?}");
+    let start = flame_class.terms_with(flame_class.nits, flame_class.min_on_screen);
+    assert!(same(emit(&app, &flame), [start.scale, start.weight, 1.0]), "the flame takes the flame class: {:?}", emit(&app, &flame));
+    assert!(same(emit(&app, &ash), [0.0; 3]), "ash keeps the cap");
+    press(app.world_mut(), "flame-nits", Some(KitValue::Float(400.0))).expect("flame slider");
+    for _ in 0..2 {
+        app.update();
+    }
+    let hotter = emit(&app, &flame);
+    assert!(hotter[0] > start.scale && hotter[2] > 0.0, "the flame slider moves the flame: {hotter:?}");
 
     // A class slider moves it live; the switch back restores classic exactly.
     press(app.world_mut(), "glow-nits", Some(KitValue::Float(500.0))).expect("slider");
@@ -188,6 +217,7 @@ fn the_emitter_switch_changes_a_glow_material() {
         app.update();
     }
     assert_eq!(emissive(&app), before);
+    assert!(same(emit(&app, &flame), [0.0; 3]), "classic again: the flame lit and capped as before");
 
     // A slider moved while classic is live changes nothing on screen, and applies on the switch to classes.
     press(app.world_mut(), "glow-nits", Some(KitValue::Float(900.0))).expect("slider");

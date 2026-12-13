@@ -142,6 +142,33 @@ fn emitter_forms_in_view_of_the_scene_cameras() {
         let forms: Vec<String> = (0..model.materials.len()).filter_map(|i| form(&model, i)).collect();
         eprintln!("carried {path}: {}", forms.join(" "));
     }
+    // E2: what an emitting particle system's colour is made of (material terms and colour keys over its life).
+    let mut flames: Vec<String> = ["meshes/l/light_com_torch_01.nif".to_owned()].into();
+    let (placements, _) = mw_world::cell_placements(&game.db, office);
+    flames.extend(placements.into_iter().filter_map(|p| p.model).filter(|m| m.to_ascii_lowercase().contains("light")));
+    flames.sort();
+    flames.dedup();
+    for path in &flames {
+        let Some(bytes) = sf_vfs::VfsPath::new(path).ok().and_then(|p| game.vfs.read(&p).ok()) else { continue };
+        let Ok(model) = mw_nif::load(&bytes) else { continue };
+        for p in &model.particles {
+            let m = &model.materials[p.material];
+            let keys: Vec<String> = p
+                .modifiers
+                .iter()
+                .filter_map(|md| match md {
+                    mw_nif::particles::Modifier::Color(c) => Some(
+                        [0.0, 0.25, 0.5, 0.75, 1.0].iter().map(|t| c.sample(*t).map_or("-".into(), |v| format!("{:.2},{:.2},{:.2},{:.2}", v.x, v.y, v.z, v.w))).collect::<Vec<_>>().join(" | "),
+                    ),
+                    _ => None,
+                })
+                .collect();
+            eprintln!(
+                "flame {path}: tex={:?} alpha={:?} vc={:?} unlit={} diffuse={:?} ambient={:?} emissive={:?} a={} init={:?} keys=[{}]",
+                m.base_texture, m.alpha_mode, m.vertex_colors, m.unlit_lighting, m.diffuse, m.ambient, m.emissive, m.alpha, p.initial_color, keys.join("; ")
+            );
+        }
+    }
     // Every light record's model, by form.
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
     let mut models = std::collections::BTreeSet::new();

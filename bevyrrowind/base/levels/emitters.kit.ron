@@ -1,7 +1,8 @@
 // The emitter check's controls (scenes `emitters-balmora-night`, `emitters-census-fire`; emitters.md E1, visual check EM-1).
 // Alt+5 flips `render.emitters` (classic = glowing surfaces fully lit at the interior exposure, black by day as before;
 // classes = each takes its class's brightness); the scene line names the live arm. The two sliders move every surface of
-// the `glow` class live (nits: physical brightness, follows the eye; floor: what it never goes under, 1 = its texture).
+// the `glow` class live (nits: physical brightness, follows the eye; floor: what it never goes under, 1 = its texture);
+// the flame sliders the same for the `flame` class (fire, candle and torch flames, sparks: particles, emitters.md E2).
 // The Look tab is the sky light kit's (LOOK-1): Alt+7 tonemapper, Alt+8 bloom, exposure and grade as sliders.
 Kit(
   title: "Emitters",
@@ -10,6 +11,8 @@ Kit(
       Ab( id: "emitters", label: "Emitter classes", key: "Alt+5", tunable: "render.emitters", a: ( value: "classic", label: "classic" ), b: ( value: "classes", label: "classes" ) ),
       Slider( id: "glow-nits", label: "Glow class: nits (follows the exposure)", tunable: "render.emitter.glow.nits", min: 0, max: 1000, step: 10 ),
       Slider( id: "glow-floor", label: "Glow class: floor (the least it shows, 1 = its texture)", tunable: "render.emitter.glow.floor", min: 0, max: 3, step: 0.05 ),
+      Slider( id: "flame-nits", label: "Flames: nits (follows the exposure)", tunable: "render.emitter.flame.nits", min: 0, max: 1000, step: 10 ),
+      Slider( id: "flame-floor", label: "Flames: floor (the least they show, 1 = their texture)", tunable: "render.emitter.flame.floor", min: 0, max: 3, step: 0.05 ),
     ]),
     ( name: "Look", rows: [
       Choice( id: "tonemap", label: "Tonemapper", key: "Alt+7", tunable: "render.tonemap", options: ["tony_mcmapface", "aces_fitted", "agx", "blender_filmic", "khronos_pbr_neutral", "somewhat_boring_display_transform", "reinhard_luminance"] ),
@@ -26,9 +29,10 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "EM-1", look_for: "at night: Alt+5 between classic and classes and back; then move the hour toward day and again; raise and lower the two glow sliders", questions: [
-      "At night with classes, do the lanterns, street lights and windows read hot and glow?",
-      "In the day (move the hour), do they stay visibly lit with classes (not black)?",
+    ( id: "EM-1", look_for: "in the Census fireplace: Alt+5 between classic and classes and back; with classes drag the two flame sliders, then the two glow ones (in Balmora at night only the walkers' torches carry flames)", questions: [
+      "With classes, do the fire, the candle flames and the sparks read hot and glow?",
+      "Do the ash and smoke above them stay as with classic (not glowing)?",
+      "Do the flame sliders visibly change the flames?",
       "Is anything blown out that should not be?",
     ]),
   ],

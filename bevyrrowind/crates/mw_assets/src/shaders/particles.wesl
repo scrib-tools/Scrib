@@ -65,6 +65,8 @@ struct Particle {
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var<storage, read> particles: array<Particle>;
 // `TranslucentMedium`: the medium the view is in (water-translucents.md WT-4b; NONE = the froxel fog).
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var fog_medium: texture_2d<f32>;
+// An emitting system's class terms (emitters.md E2, `particles.rs` `ParticleExt::emit`): (scale, weight, on, 0).
+@group(constants::MATERIAL_BIND_GROUP) @binding(115) var<uniform> emit: vec4<f32>;
 
 const UP: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
 
@@ -230,6 +232,13 @@ fn volume_lighting(pbr: PbrInput, tint: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(view.exposure * light + emissive_light, base.a);
 }
 
+// An emitting system (a flame) as a light source of its emitter class (emitters.md E2): its texture × colour
+// glows at `scale × mix(1, exposure, weight)` = `floor + nits × exposure` exposed units, unlit and uncapped. The
+// class's starting terms give 1 at EV 7: the lit path's saturated "fully lit" for a white particle.
+fn flame_emission(base: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(base.rgb * emit.x * mix(1.0, view.exposure, emit.y), base.a);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
 @if(VISIBILITY_RANGE_DITHER) {
@@ -243,7 +252,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 @if(VERTEX_COLORS) {
         tint = in.color.rgb;
 }
-        out.color = volume_lighting(pbr, tint);
+        if emit.z > 0.0 {
+            out.color = flame_emission(pbr.material.base_color);
+        } else {
+            out.color = volume_lighting(pbr, tint);
+        }
     } else {
         out.color = pbr.material.base_color;
     }

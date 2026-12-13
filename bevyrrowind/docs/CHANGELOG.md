@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-14 (emitters E2): with `render.emitters` on `classes`, fire, candle and torch flames and sparks glow as light sources of the `flame` class (sliders in the emitters kit) instead of stopping at "fully lit"; smoke and ash look as before, `classic` is unchanged. Main look: `scene emitters-census-fire` (EM-1).
 - 2026-12-14 (emitters, EM-1 fix): the emitter scenes no longer open with "kit error: row glow-nits"; the glow class sliders exist before the kit checks its rows.
 - 2026-12-14 (emitters, look scenes): `emitters-balmora-night` and `emitters-census-fire` with a kit (Alt+5 classic/classes, sliders for the glow class, Look tab); awaiting the owner (EM-1).
 - 2026-12-14 (emitters E1): lamps, glow maps and other glowing surfaces can take their brightness from emitter classes in a data file (`render.emitters` = `classes`, live sliders per class); `classic` stays the default, unchanged. Headless: Balmora's street lights and lanterns and the Census Office fire are taken by the `glow` class. Look scene not built yet.

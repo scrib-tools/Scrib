@@ -17,6 +17,7 @@ fn classes(window_nits: f32) -> EmitterClasses {
     EmitterClasses(Classes::new([
         ("made_up_glow".to_owned(), class(50.0, 0.5, &[SOURCE_EMISSIVE, SOURCE_GLOW_MAP], &[])),
         ("made_up_window".to_owned(), class(window_nits, 2.0, &[], &["textures/made_up_window*"])),
+        ("made_up_flame".to_owned(), class(80.0, 0.5, &[SOURCE_FLAME], &[])),
     ]))
 }
 
@@ -60,11 +61,14 @@ fn close(got: (f32, f32), want: (f32, f32)) -> bool {
 /// E1: `classic` is today's material exactly; `classes` gives each surface its class's terms (by source kind, or a
 /// texture pattern); the switch, each class's live `nits` and `floor`, and a records change rewrite loaded materials.
 /// One test: [`ACTIVE`] is process-wide, so the steps run in order and end on `classic`.
+/// E2: particle systems too; an emitting one (additive) takes the flame class's terms in its `emit` uniform, smoke
+/// (blended, no emissive) never does, and `classic` zeroes them (the shader's lit, capped path exactly).
 #[test]
 fn switch_sliders_and_records_rewrite_loaded_emitters() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), sf_tunables_bevy::TunablesPlugin))
         .init_asset::<StandardMaterial>()
+        .init_asset::<crate::ParticleMaterial>()
         .init_asset::<Image>();
     add(&mut app);
     app.insert_resource(classes(10.0));
@@ -75,10 +79,24 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
     assert_eq!(app.world().resource::<EmitterRegistry>().tagged.len(), 2, "the two emitting surfaces are tagged");
     assert!(!app.world().resource::<EmitterRegistry>().tagged.contains_key(&plain.id()));
 
+    let particles = |app: &mut App, alpha_mode| {
+        let source = StandardMaterial { alpha_mode, ..Default::default() };
+        let extension = crate::ParticleExt::for_source(&source, Some("textures/made_up_fire.dds".into()));
+        app.world_mut().resource_mut::<Assets<crate::ParticleMaterial>>().add(crate::ParticleMaterial { base: source, extension })
+    };
+    let (flame, smoke) = (particles(&mut app, AlphaMode::Add), particles(&mut app, AlphaMode::Blend));
+    let emit = |app: &App, h: &Handle<crate::ParticleMaterial>| app.world().resource::<Assets<crate::ParticleMaterial>>().get(h).unwrap().extension.emit();
+    let flame_terms = |nits: f32, floor: f32| Vec4::new(nits + floor, nits / (nits + floor), 1.0, 0.0);
+    let near = |a: Vec4, b: Vec4| (a - b).abs().max_element() < 1e-4;
     let classic = (crate::emissive_nits(), 1.0);
     assert!(close(terms_of(&app, &lamp, 0.5), classic) && close(terms_of(&app, &window, 1.0), classic), "classic by default");
+    assert_eq!((emit(&app, &flame), emit(&app, &smoke)), (Vec4::ZERO, Vec4::ZERO), "classic: every system lit and capped");
 
     set(&mut app, "render.emitters", "classes");
+    assert!(near(emit(&app, &flame), flame_terms(80.0, 0.5)), "the flame class: {}", emit(&app, &flame));
+    assert_eq!(emit(&app, &smoke), Vec4::ZERO, "smoke keeps the cap");
+    set(&mut app, "render.emitter.made_up_flame.nits", "300");
+    assert!(near(emit(&app, &flame), flame_terms(300.0, 0.5)), "the flame slider: {}", emit(&app, &flame));
     assert!(close(terms_of(&app, &lamp, 0.5), (50.5, 50.0 / 50.5)), "{:?}", terms_of(&app, &lamp, 0.5));
     assert!(close(terms_of(&app, &window, 1.0), (12.0, 10.0 / 12.0)), "the pattern claims the glow map");
 
@@ -101,4 +119,5 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
         assert!(close(terms_of(&app, h, if *h == lamp { 0.5 } else { 1.0 }), classic), "classic again, exactly");
     }
     assert!(close(terms_of(&app, &window, 1.0), classic));
+    assert_eq!(emit(&app, &flame), Vec4::ZERO, "classic again: the lit, capped path");
 }

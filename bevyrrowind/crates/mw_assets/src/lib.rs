@@ -43,7 +43,7 @@ pub use lights::{AttachLight, LightCalibration};
 pub use map_ab::{
     MaterialMaps, PARALLAX_DEPTH_SCALE, PARALLAX_LAYERS, PARALLAX_RELIEF_STEPS, Parallax, add_parallax_tunables, parallax, set_material_maps, set_parallax,
 };
-pub use particles::{ActorEmitter, LiveEmitter, LiveNode, LiveSystem, NifNode, ParticleEmitter, ParticleExt, ParticleMaterial, ParticleRange};
+pub use particles::{ActorEmitter, Flame, LiveEmitter, LiveNode, LiveSystem, NifNode, ParticleEmitter, ParticleExt, ParticleMaterial, ParticleRange};
 
 /// Extensions that may replace a texture reference, in preference order
 /// (defined beside the bake, which resolves textures the same way).

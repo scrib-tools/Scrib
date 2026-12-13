@@ -45,8 +45,8 @@ const SHADER: &str = "embedded://mw_assets/shaders/particles.wesl";
 /// fogged like `sf_atmos_bevy::FroxelFogMaterial` (render-order.md rule 1).
 pub type ParticleMaterial = ExtendedMaterial<StandardMaterial, ParticleExt>;
 
-/// The particle buffer, fog and light bindings of [`ParticleMaterial`]
-/// (bindings 110-114 of the material group; 110-112 as `FroxelFogExt`).
+/// The particle buffer, fog, light and emitter bindings of [`ParticleMaterial`]
+/// (bindings 110-115 of the material group; 110-112 as `FroxelFogExt`).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
 pub struct ParticleExt {
     /// [`TranslucentFog::params`]; kept current by [`sync_materials`].
@@ -62,6 +62,55 @@ pub struct ParticleExt {
     /// (water-translucents.md, WT-4b); a fixed handle, set when the material is made.
     #[texture(114, sample_type = "float", filterable = false)]
     fog_medium: Handle<Image>,
+    /// An emitting system's class terms (emitters.md E2), `(scale, weight, on, 0)`: with `on` the shader draws
+    /// `texture × colour × scale × mix(1, exposure, weight)` in place of the lit path and its "fully lit" cap. Zero
+    /// for smoke and dust, and for every system with `render.emitters` on `classic` (the lit path exactly as before).
+    /// Kept current by [`sync_flames`].
+    #[uniform(115)]
+    emit: Vec4,
+    /// What the emitter class is resolved from; `None`: not an emitter (no binding).
+    flame: Option<Flame>,
+}
+
+/// An emitting particle system's content, as the emitter classes read it ([`crate::emitters::SOURCE_FLAME`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Flame {
+    /// The base texture's asset path, for the classes' `matches`.
+    pub texture: Option<String>,
+}
+
+impl Flame {
+    /// A particle system drawing `source` emits when it is additive or carries a NIF emissive colour (`Surface::
+    /// to_material` gives such a material an emissive texture); blended ones without (smoke, dust, ash) do not.
+    pub fn of(source: &StandardMaterial, texture: Option<String>) -> Option<Self> {
+        (matches!(source.alpha_mode, AlphaMode::Add) || source.emissive_texture.is_some()).then_some(Self { texture })
+    }
+
+    /// The `emit` uniform for the live terms: zero when no class takes it (or on `classic`).
+    fn emit(flame: Option<&Self>) -> Vec4 {
+        flame
+            .and_then(|f| crate::emitters::class_terms(crate::emitters::SOURCE_FLAME, f.texture.as_deref()))
+            .map_or(Vec4::ZERO, |t| Vec4::new(t.scale, t.weight, 1.0, 0.0))
+    }
+}
+
+impl ParticleExt {
+    /// The extension of a system drawing `source` (its base texture's asset path in `texture`), with the live emitter
+    /// terms; the buffer and fog bindings are filled when the material is made.
+    pub fn for_source(source: &StandardMaterial, texture: Option<String>) -> Self {
+        let flame = Flame::of(source, texture);
+        Self { emit: Flame::emit(flame.as_ref()), flame, ..Default::default() }
+    }
+
+    /// The `emit` uniform: `(scale, weight, on, 0)`.
+    pub fn emit(&self) -> Vec4 {
+        self.emit
+    }
+
+    /// Whether this system is an emitter ([`Flame::of`]).
+    pub fn is_flame(&self) -> bool {
+        self.flame.is_some()
+    }
 }
 
 /// Morrowind's light saturation on a particle (CPU twin of `saturated_light`
@@ -239,22 +288,26 @@ impl ParticleBuffers {
     fn material(
         &mut self,
         source: &Handle<StandardMaterial>,
-        standard: &Assets<StandardMaterial>,
+        (standard, assets): (&Assets<StandardMaterial>, &AssetServer),
         (fog, medium): (&TranslucentFog, &TranslucentMedium),
         materials: &mut Assets<ParticleMaterial>,
     ) -> Option<Handle<ParticleMaterial>> {
-        if let Some(handle) = self.materials.get(&source.id()) {
+        let source_id = source.id();
+        if let Some(handle) = self.materials.get(&source_id) {
             return Some(handle.clone());
         }
-        let base = particle_base(standard.get(source)?);
+        let source = standard.get(source)?;
+        let texture = source.base_color_texture.as_ref().and_then(|t| assets.get_path(t.id())).map(|p| p.path().to_string_lossy().into_owned());
+        let base = particle_base(source);
         let extension = ParticleExt {
             fog_params: fog.params,
             fog_volume: fog.volume.clone(),
             particles: self.buffer.clone(),
             fog_medium: medium.texels.clone(),
+            ..ParticleExt::for_source(source, texture)
         };
         let handle = materials.add(ParticleMaterial { base, extension });
-        self.materials.insert(source.id(), handle.clone());
+        self.materials.insert(source_id, handle.clone());
         Some(handle)
     }
 }
@@ -391,6 +444,26 @@ pub(crate) fn sync_materials(
     }
 }
 
+/// Brings every emitting system's `emit` to the live emitter terms when they changed (the `render.emitters` switch, a
+/// class record or slider: [`crate::emitters::generation`]). Chained after the emitter terms' own sync.
+pub fn sync_flames(mut seen: Local<u64>, mut materials: ResMut<Assets<ParticleMaterial>>) {
+    let generation = crate::emitters::generation();
+    if *seen == generation {
+        return;
+    }
+    *seen = generation;
+    let stale: Vec<_> = materials
+        .iter()
+        .filter(|(_, m)| m.extension.flame.is_some() && m.extension.emit != Flame::emit(m.extension.flame.as_ref()))
+        .map(|(id, _)| id)
+        .collect();
+    for id in stale {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.extension.emit = Flame::emit(m.extension.flame.as_ref());
+        }
+    }
+}
+
 /// Frees a despawned emitter instance's slot.
 pub(crate) fn release_slot(remove: On<Remove<ParticleInstance>>, instances: Query<&ParticleInstance>, mut buffers: ResMut<ParticleBuffers>) {
     if let Ok(instance) = instances.get(remove.entity) {
@@ -523,7 +596,7 @@ pub(crate) fn start_particles(
     children: Query<&Children>,
     nodes: Query<&NifNode>,
     animations: Res<Assets<NifAnimation>>,
-    standard: Res<Assets<StandardMaterial>>,
+    (standard, assets): (Res<Assets<StandardMaterial>>, Res<AssetServer>),
     (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>),
     mut buffers: ResMut<ParticleBuffers>,
     mut materials: ResMut<Assets<ParticleMaterial>>,
@@ -553,7 +626,7 @@ pub(crate) fn start_particles(
             if (!system.auto_play && !actor) || system.max_particles == 0 {
                 continue; // driven by gameplay (spell effects): not yet
             }
-            let Some(material) = animation.materials.get(system.material).and_then(|m| buffers.material(m, &standard, (&fog, &medium), &mut materials))
+            let Some(material) = animation.materials.get(system.material).and_then(|m| buffers.material(m, (&standard, &assets), (&fog, &medium), &mut materials))
             else {
                 continue;
             };

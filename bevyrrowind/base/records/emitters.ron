@@ -3,8 +3,10 @@
 // `min_on_screen + nits × exposure` (exposure = 1 / (1.2 × 2^EV100)): the nits are physical and follow the eye, the
 // floor keeps a light visible by day. Each class gets live sliders `render.emitter.<class>.nits` / `.floor`.
 // `sources` are the kinds of surface the game tags (`nif.emissive`: a NIF emissive colour glowing through its base
-// texture; `nif.glow_map`: a NIF glow map). A mod adds a class (a `window`, `lava`) with its own file and claims
-// surfaces by emissive texture path in `matches` (`*` and `?` wildcards), e.g. `matches: ["textures/tx_window_*.dds"]`.
+// texture; `nif.glow_map`: a NIF glow map; `nif.flame`: an emitting particle system, additive or with an emissive
+// colour: fire, candle and torch flames, sparks; smoke and ash are not emitters and stay lit). A mod adds a class (a
+// `window`, `lava`) with its own file and claims surfaces by emissive texture path in `matches` (`*` and `?`
+// wildcards), e.g. `matches: ["textures/tx_window_*.dds"]`.
 // Starting values are guesses (no engine publishes flame or lamp luminances, emitters.md "Industry comparison"),
 // chosen so `classes` equals `classic` at the interior exposure EV 7 (0.25 + 115.2 / 153.6 = 1): the floor keeps
 // lamps lit by day, night reads as before; the owner tunes them in the emitter scene.
@@ -14,5 +16,13 @@
     min_on_screen: 0.25,
     max_nits: 10000.0,
     sources: ["nif.emissive", "nif.glow_map"],
+  )),
+  // Flames (emitters.md E2): their texture × colour glows at `min_on_screen + nits × exposure`, unlit and past the
+  // particles' "fully lit" cap. Same guesses: at EV 7 a flame reads its plain texture, the lit path's saturated value.
+  define(kind: "sf.render.emitter_class", id: "flame", value: (
+    nits: 115.2,
+    min_on_screen: 0.25,
+    max_nits: 10000.0,
+    sources: ["nif.flame"],
   )),
 ]

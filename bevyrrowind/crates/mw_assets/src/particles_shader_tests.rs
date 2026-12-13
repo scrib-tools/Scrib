@@ -156,6 +156,7 @@ fn particle_shader_compiles_per_preset() {
             // No surface lighting: the volume path replaces `apply_pbr_lighting`.
             Ok(wgsl) if wgsl.contains("apply_pbr_lighting") => failures.push(format!("[{preset}] surface lighting linked")),
             Ok(wgsl) if !wgsl.contains("saturated_light") => failures.push(format!("[{preset}] no light saturation")),
+            Ok(wgsl) if !wgsl.contains("flame_emission") => failures.push(format!("[{preset}] no flame emission (emitters E2)")),
             // WT-4b: fogged through the view medium (the water's fog under water), linked and validated.
             Ok(wgsl) if !wgsl.contains("view_medium_length") || !wgsl.contains("fog_medium") => {
                 failures.push(format!("[{preset}] the view medium is not linked"));
@@ -190,4 +191,20 @@ fn particle_shader_saturation_matches_the_cpu_twin() {
     assert!(src.contains("tint = in.color.rgb;"), "the vertex colour sets the saturation");
     assert!(!src.contains("smoothstep(0.5, 1.0, peak)"), "no per-lamp whitening ramp");
     assert!(src.contains("let full = 1.0 / view.exposure;"), "fully lit in exposed units: the plain texture at any exposure");
+}
+
+/// Emitters E2: an emitting system (`emit.z` on: the flame class with `render.emitters` on `classes`) draws its texture ×
+/// colour at the class's `scale × mix(1, exposure, weight)`, unlit and uncapped; every other system, and all of them
+/// on `classic` (`emit` zero), takes the lit, capped path unchanged.
+#[test]
+fn particle_shader_flames_skip_the_cap_only_when_a_class_emits() {
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/particles.wesl")).unwrap();
+    assert!(src.contains("@binding(115) var<uniform> emit: vec4<f32>;"), "the class terms at binding 115");
+    assert!(src.contains("return vec4<f32>(base.rgb * emit.x * mix(1.0, view.exposure, emit.y), base.a);"), "floor + nits × exposure");
+    assert!(
+        src.contains("if emit.z > 0.0 {\n            out.color = flame_emission(pbr.material.base_color);\n        } else {\n            out.color = volume_lighting(pbr, tint);"),
+        "the lit path stays the else branch"
+    );
+    let rust = std::fs::read_to_string(PathBuf::from(CRATE).join("src/particles.rs")).unwrap();
+    assert!(rust.contains("#[uniform(115)]\n    emit: Vec4,"), "ParticleExt binds emit at 115");
 }
