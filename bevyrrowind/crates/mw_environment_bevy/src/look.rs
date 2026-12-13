@@ -4,7 +4,7 @@
 //! and writes the views when one changes or a view appears, as `render.bloom` does ([`crate::quality_tunables`]).
 //!
 //! They name no game: they belong beside the views in `sf_sky_bevy`, which is over the crate size limit and may not grow
-//! (`tools/crate-graph.mjs size`); they move there with its split. Every default is Bevy's own (TonyMcMapface, an identity
+//! (`tools/crate-graph.mjs size`); they move there with its split. Every default is Bevy's own (`TonyMcMapface`, an identity
 //! grade, no sharpening): nothing changes until a value is set.
 
 use bevy_anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
@@ -15,7 +15,7 @@ use sf_sky_bevy::ViewQualityCamera;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Source, Unit, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 
-/// [`TONEMAP`]'s choices: all ten of Bevy 0.20 (the game's Bevy has `tonemapping_luts`, so AgX, TonyMcMapface and
+/// [`TONEMAP`]'s choices: all ten of Bevy 0.20 (the game's Bevy has `tonemapping_luts`, so `AgX`, `TonyMcMapface` and
 /// Blender Filmic are there), in [`TONEMAPPERS`]' order.
 pub const TONEMAP_NAMES: &[&str] = &[
     "none",
@@ -137,9 +137,13 @@ struct LookIds {
 
 impl LookIds {
     fn generations(&self, t: &Tunables) -> [u64; 8] {
-        let g = |id: sf_tunables_bevy::sf_tunables::TunableId| t.var(id).generation();
-        let [a, b, c, d, e, f] = self.grade.map(|id| g(id.untyped()));
-        [g(self.tonemap.untyped()), a, b, c, d, e, f, g(self.sharpen.untyped())]
+        let generation = |id: sf_tunables_bevy::sf_tunables::TunableId| t.var(id).generation();
+        let mut all = [generation(self.tonemap.untyped()); 8];
+        for (slot, id) in all[1..7].iter_mut().zip(self.grade) {
+            *slot = generation(id.untyped());
+        }
+        all[7] = generation(self.sharpen.untyped());
+        all
     }
 
     /// `grading` with this module's fields set from the tunables; the others (midtones contrast, gamma, hue...) kept.
@@ -218,7 +222,7 @@ mod tests {
         (app, view)
     }
 
-    /// The defaults are Bevy's own: TonyMcMapface, `ColorGrading::default()` exactly (an identity grade), no sharpening.
+    /// The defaults are Bevy's own: `TonyMcMapface`, `ColorGrading::default()` exactly (an identity grade), no sharpening.
     #[test]
     fn neutral_defaults_are_bevys_identity() {
         let (app, view) = lab();
