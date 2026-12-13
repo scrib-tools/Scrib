@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contrast and GI: why our image is flat, and the plan (2026-12-13)</title>
+<style>
+  :root { --bg:#16181c; --panel:#1e2127; --ink:#e4e4e0; --dim:#9a9c9f; --line:#2e323a;
+          --stale:#d98c5f; --true:#7fbf8a; --part:#d6c46a; --link:#7fa8e0; }
+  body { background:var(--bg); color:var(--ink); font:15px/1.55 system-ui, "Segoe UI", sans-serif; margin:0; }
+  main { max-width:1050px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:24px; margin:0 0 4px; } h2 { font-size:19px; margin:38px 0 10px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+  h3 { font-size:16px; margin:22px 0 6px; }
+  a { color:var(--link); }
+  .sub { color:var(--dim); margin:0 0 20px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:left; vertical-align:top; padding:7px 9px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:600; }
+  td.n { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  code { font:12.5px Consolas, monospace; color:#c9d1d9; background:#262a31; padding:1px 4px; border-radius:3px; }
+  .tag { font-size:12px; font-weight:700; padding:2px 7px; border-radius:10px; white-space:nowrap; }
+  .stale { background:#3a2a20; color:var(--stale); } .true { background:#20342a; color:var(--true); } .part { background:#36321c; color:var(--part); }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 18px; margin:14px 0; }
+  ol li, ul li { margin:5px 0; }
+  .step { background:var(--panel); border-left:3px solid #5f8fd9; padding:10px 16px; margin:12px 0; border-radius:0 6px 6px 0; }
+  .step b.t { font-size:15px; }
+  .meta { color:var(--dim); font-size:13px; }
+  .inf { color:var(--part); font-size:12px; font-weight:700; }
+</style>
+</head>
+<body><main>
+
+<h1>Contrast and GI: why our image is flat, and the plan</h1>
+<p class="sub">2026-12-13. Our code on <code>main</code> (2ca197f2), read but not run; web research in the same session.
+This replaces the first version of this page and supersedes the old audit
+<code>bevyrrowind/docs/research/render-gap-audit-2026-12.md</code>, which described the October code.</p>
+
+<div class="box">
+<b>Your question: is Crimson Desert's look (blown-out lights, dark shade) tonemapping, exposure or outdoor GI?</b><br>
+All three, and in our game all three are set to flatten. Contrast is three things in a row: how dark the shade really is
+(the scene), where the exposure puts the bright end, and the shape of the tone curve. Today:
+<ol>
+<li><b>The shade isn't dark.</b> Nothing blocks the sky light past GTAO's 0.73 m. The floor under an arch gets the same light
+as open shade. Our sky occlusion is built but switched off.</li>
+<li><b>Nothing reaches white.</b> Exposure puts sunlit surfaces at about 0.3 and sunlit white at about 0.8, so at noon no
+lit surface goes over 1.0. Flames, glow maps and carried torches are clamped to their texture value at every hour. Bloom
+has nothing to bloom.</li>
+<li><b>The curve is the neutral one.</b> Bevy's default tonemapper is documented as "intentionally boring": it adds no
+contrast or saturation. No grade is set.</li>
+</ol>
+None of these needs ray tracing. Crimson Desert itself uses ray-traced GI on all platforms, but non-RT games known for
+the same contrast (Ghost of Tsushima, RDR2) get dark shade from <b>occluded sky light</b>, which is what our sky occlusion
+does. The fastest way to find your look is one test scene where you flip tonemapper, exposure and sky occlusion live.
+</div>
+
+<h2>1. What Crimson Desert and others do (sourced)</h2>
+<table>
+<tr><th>Who</th><th>What the sources say</th></tr>
+<tr><td>Crimson Desert</td><td>Ray-traced diffuse GI, per pixel, on every platform; the PC "Lighting Quality" setting drives it
+(<a href="https://www.pcgamesn.com/crimson-desert/pc-ray-tracing-upgrade">PCGamesN</a>,
+<a href="https://www.digitaltrends.com/gaming/crimson-desert-delivers-native-4k-ray-tracing-without-upscaling/">Digital Trends</a>,
+both reporting Digital Foundry). The engine showcase lists atmospheric scattering, froxel fog, dynamic weather
+(<a href="https://80.lv/articles/pearl-abyss-demonstrated-crimson-desert-s-blackspace-engine-tech-advancements">80.lv</a>).
+<b>Nothing published on its tonemapper, exposure or bloom</b>, and no non-RT fallback is described.</td></tr>
+<tr><td>Ghost of Tsushima (raster)</td><td>Indirect light from SH probes on a grid; bounced sky approximated from <b>sky
+visibility</b>, interior mask against leaks; exposure driven by illuminance, luminance only for hot highlights; per-channel
+Reinhard plus a local tonemapper (<a href="https://advances.realtimerendering.com/s2021/jpatry_advances2021/index.html">Patry,
+SIGGRAPH 2021</a>).</td></tr>
+<tr><td>RDR2 (raster)</td><td>A baked large-scale AO cubemap "helps to darken patios and interiors", SSAO for small scale, a baked
+top-down world lightmap; bloom without threshold, more glow in fog
+(<a href="https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2">frame study</a>).</td></tr>
+<tr><td>Unreal</td><td>Exposure metering percentiles: a lower percentile favours mids and darks "but may burn out bright areas".
+Local exposure keeps detail in both ends, which <i>reduces</i> contrast
+(<a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-in-unreal-engine">UE docs</a>).</td></tr>
+<tr><td>Bevy tonemappers</td><td>TonyMcMapface (our default): neutral, "intentionally boring". AcesFitted: "significant contrast",
+hue shifts. AgX: neutral, somewhat desaturated. KhronosPbrNeutral: high contrast, crushes greys. BlenderFilmic: neutral
+(<a href="https://docs.rs/bevy/latest/bevy/core_pipeline/tonemapping/enum.Tonemapping.html">Bevy docs</a>,
+<code>vendor/bevy_render/src/view/mod.rs:303</code>).</td></tr>
+</table>
+<p class="meta"><span class="inf">INFERENCE</span> The ranking for Crimson Desert (shade occlusion first, then exposure,
+then curve, then bloom) comes from these engine sources, not from Pearl Abyss. Not found: the GT7 tonemapping paper (blocked),
+methods of Horizon, Elden Ring, KCD2, Death Stranding, a Digital Foundry RT-on/off contrast comparison.</p>
+
+<h2>2. Why our image is flat: the numbers</h2>
+<p>A grey wall (albedo 0.3) at clear noon, sun at 45°, values after exposure, before the tonemapper.</p>
+<table>
+<tr><th>Where</th><th>Value</th><th>Source</th></tr>
+<tr><td>Sunlit ground</td><td class="n">0.34</td><td>sun 53.6 klx + sky 16.3 klx at EV 14 (exposure spec, slice 2a table)</td></tr>
+<tr><td>Open shade</td><td class="n">0.079</td><td>4.3 : 1 against sunlit, 2.1 stops</td></tr>
+<tr><td>Under an arch, sky occlusion off (today)</td><td class="n">0.079</td><td>the same: only GTAO (0.73 m) occludes the sky</td></tr>
+<tr><td>Under an arch, sky occlusion on</td><td class="n">0.020</td><td>4.1 stops; capped by <code>gi.sky.floor</code> 0.25
+(<code>sf_surface_bevy/src/sky_visibility.rs:72</code>)</td></tr>
+<tr><td>Sunlit white (0.8)</td><td class="n">≈ 0.8</td><td>EV schedule 14 at 45° (<code>sf_sky/src/sky.rs:82</code>): nothing lit passes 1.0</td></tr>
+<tr><td>Flames, glow maps, carried torches</td><td class="n">≤ texture</td><td>clamped to "fully lit" (<code>mw_assets/src/lib.rs:76-96</code>,
+<code>particles.wesl:144</code>): set after you found torch handles "very very lit" at night (2026-11-15)</td></tr>
+<tr><td>Overcast noon shade</td><td class="n">flat</td><td>cloud ambient 1732 nits as a flat <code>AmbientLight</code> with no direction
+outweighs the sky map, so overcast shade is uniform</td></tr>
+<tr><td>Lamps at night and indoors</td><td class="n">&gt; 1</td><td>lamps do blow out near them: the one place we already have the look</td></tr>
+</table>
+<p class="meta">Other contributors, smaller: vanilla materials at roughness 0.85 and F0 0.014 (standard dielectric is 0.04,
+<code>map_ab.rs:37-39</code>) kill glints; de-lighting the textures at 0.5 removes painted contrast; contact shadows are
+sun-only and 0.3 m. Bloom is energy-conserving with no threshold (<code>Bloom::NATURAL</code>, 0.1 from Medium up), as RDR2
+does; it is not the problem, it just has no hot spots to work with. Estimates from the code audit, not measured in a run:
+the CPU sky estimate "errs low", so real shade may be brighter still.</p>
+
+<h2>3. The old audit's other claims</h2>
+<table>
+<tr><th>Claim</th><th>Verdict</th><th>Now</th></tr>
+<tr><td>No outdoor GI</td><td><span class="tag part">partly stale</span></td><td>Sky occlusion built, off until your Balmora look.
+Sun bounce designed (gi.md O2), not started. Interior probe GI exists, too weak to see (GI-1).</td></tr>
+<tr><td>Bloom not on</td><td><span class="tag stale">stale</span></td><td>On from Medium up.</td></tr>
+<tr><td>Default tonemapper, no grade</td><td><span class="tag true">true</span></td><td>Designed (exposure spec "Look", slice 3), parked until outdoor GI.</td></tr>
+<tr><td>All matte, NIF specular dropped</td><td><span class="tag true">true for vanilla</span></td><td>Packs' ORM maps fix it; nothing for vanilla.</td></tr>
+<tr><td>Mod normal / specular maps not loaded</td><td><span class="tag stale">stale</span></td><td>Built, with live switches.</td></tr>
+<tr><td>Foliage transmission unused</td><td><span class="tag stale">stale</span></td><td>Built.</td></tr>
+<tr><td>Light shafts too weak</td><td><span class="tag part">changed</span></td><td>Reworked, off until your look (FG-12).</td></tr>
+<tr><td>Water reflects only the sky</td><td><span class="tag stale">stale</span></td><td>Water screen-space reflections built; puddles from Medium.</td></tr>
+<tr><td>No sharpening, decals, DoF, rect lights, vignette</td><td><span class="tag true">true</span></td><td>None used.</td></tr>
+<tr><td>Bevy SSR needs deferred</td><td><span class="tag true">true</span></td><td>Matters only for wet ground and metals.</td></tr>
+</table>
+
+<h2>4. What we can reuse</h2>
+<ul>
+<li><b>Tonemappers:</b> Bevy 0.20's nine are there today (AcesFitted, KhronosPbrNeutral, AgX...), plus <code>ColorGrading</code>
+with shadow, midtone and highlight contrast and saturation. A contrasted look needs no new code to try.</li>
+<li><b>Custom LUT:</b> open Bevy PR <a href="https://github.com/bevyengine/bevy/pull/26881">#26881</a> (updated 2026-12-11) adds
+<code>Tonemapping::CustomLut</code>: a film or graded look from a LUT file, as a vendored patch plus a small loader.</li>
+<li><b>Local exposure:</b> nothing in Bevy or crates; our own work, as already specced.</li>
+<li><b>Outdoor bounce without RT:</b> nothing ready on Bevy. <a href="https://github.com/bevyengine/bevy/pull/26567">#26567</a>
+(open, no reviews), which O2 needs, is a vendored patch. <code>bevy-baked-gi</code> (MIT/Apache, last push 2024-10) is stale;
+only its probe format is of use. Screen-space bounce (Therrien 2023) has no Bevy port.</li>
+</ul>
+
+<h2>5. The plan</h2>
+
+<div class="step"><b class="t">Step 1. Your looks at what is built</b>
+<ol>
+<li>Sky occlusion in Balmora (noon, broken clouds): if yes, it goes on by default. Try a lower floor (<code>gi.sky.floor</code>
+0.25 → 0.1) in the same sitting: that is how dark an arch can go.</li>
+<li>Light shafts (FG-12) at sunrise and sunset.</li>
+<li>Lamp bodies in interior GI (awaiting since November).</li>
+</ol>
+<p class="meta">This session launches them; no code.</p></div>
+
+<div class="step"><b class="t">Step 2. A contrast test scene, pulled forward from the exposure spec</b>
+<p>The <code>exposure-lab</code> level of the exposure spec (slice 4), built before local exposure and GT7 so you choose the look
+first. Live switches: tonemapper (Bevy's nine), exposure compensation in stops, grade contrast and saturation, sky occlusion
+and its floor, sharpening. Open ground, a dark alley, an arch, a lit doorway, at noon and dusk. Your picks become the
+defaults. Cost ~0 (all run in the tonemap pass).</p>
+<p class="meta">Who: one engineer agent, a small slice (tonemap and grade tunables, compensation, the level). Spec change:
+local exposure is tuned to keep the shade dark, since by Unreal's own docs it lifts shadows.</p></div>
+
+<div class="step"><b class="t">Step 3. Highlights that blow out</b>
+<p>Flames, glow maps, lit windows and magic in physical units so they pass white and bloom, instead of the "fully lit" clamp.
+The clamp came from your torch-handle complaint at night: the fix separates the handle (a lit surface) from the flame
+(a light source), so handles stay normal. Spec first (which surfaces emit, how bright, per hour), then a toggle in the step 2 scene.</p>
+<p class="meta">Who: engineer. Content as data: emissive strength per material class in a file.</p></div>
+
+<div class="step"><b class="t">Step 4. Materials for vanilla assets</b>
+<p>A material-class file (texture or model name patterns to roughness, reflectance, metallic), the NIF specular colour as a
+hint, and the standard dielectric F0 0.04. Packs still win. Spec with the reuse check first, then one builder; a row of
+armour, glass, pottery, wet rock, cloth in the step 2 scene.</p></div>
+
+<div class="step"><b class="t">Step 5. Overcast shade with direction</b>
+<p>The overcast cloud ambient goes through the sky light (occluded, directional) instead of the flat ambient term. Small
+addition to the exposure spec, after step 1.</p></div>
+
+<div class="step"><b class="t">Step 6. Outdoor sun bounce (gi.md O2)</b>
+<p>Warm shaded walls across a sunlit street. As designed, with #26567 vendored. The expensive step, on a branch, with its cost
+from the first prototype. Ghost of Tsushima's sky-visibility probes are the closest shipped model.</p></div>
+
+<div class="step"><b class="t">Later, on your go</b>
+<p>GT7 tonemapper or a custom LUT (#26881) if the step 2 picks are not enough; depth of field for dialogue and the inventory
+preview; interior GI strength; decals, rect lights, vignette; reflections on wet ground and metals.</p></div>
+
+<h2>6. Before starting</h2>
+<ul>
+<li><b>Priority.</b> You picked inventory as the next player-facing system (2026-12-10). Step 1 is a sitting and can run
+beside it; steps 2 to 6 need the one building slot.</li>
+<li><b>Budget.</b> The Balmora walk was 12.47 ms median on 2026-12-06 against 11.1 ms. Steps 2 to 5 cost almost nothing on
+the GPU; sky occlusion, shafts and bounce do, and each gets its cost per preset.</li>
+<li><b>Open:</b> whether Crimson Desert keeps its contrast with RT off could be checked with your own captures; no source answers it.</li>
+</ul>
+
+</main></body>
+</html>

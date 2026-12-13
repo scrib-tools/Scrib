@@ -409,4 +409,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Questions: a tonemapper where sunlit walls, sky and lights blow out while the shade stays dark? Bloom glows without going milky? Values
   you would keep (note them)? Colours natural with the tonemapper you prefer?
 - Reachable (headless): `mw_devtools_bevy` `look_reach_tests` (rows bind catalog tunables, presses change the view). Not proven: the look.
-- Status: awaiting owner.
+- Look (owner 2026-12-13, 5e8bb2d8): level "the settings work, but I can't take any taste decision in a test scene with grey blocks";
+  Balmora: "different tonemappings had advantages and inconvenients, I liked ACES as it brings contrast but it lacks color a bit (and tends
+  to crush a bit the blacks). I guess finetuning will be for later." Look sliders not used.
+- Status: switches confirmed; defaults unchanged until the fine-tuning sitting (in a real place, never the grey level).

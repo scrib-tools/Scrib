@@ -45,3 +45,7 @@
 - Status: works in the test level (owner 2026-12-09); open: a real town (Balmora, noon, broken clouds), then the default can go on.
 - Real town (2026-12-13): `scene balmora-sky-light`, Balmora noon `--weather cloudy`, eye height by the Odai bridge (ph-balmora-colliders'
   camera lowered; canal and stairs in view, arches not checked), same flags and kit as the level. Reachable: `mw_devtools_bevy` `look_reach_tests`.
+- Balmora look (owner 2026-12-13, 5e8bb2d8): "sky occlusion is very nice but it's messing up the water big time (especially under the
+  bridges)" (BG-279). Diagonal bands on a house wall seen in the same run (BG-280; owner: not gone with Alt+5, so not the sky occlusion).
+- Water fix 10ba7a3f (owner 2026-12-13): "yes it's fixed".
+- Status: confirmed in a real town; next: `gi.sky.enabled` on by default, cost per preset.

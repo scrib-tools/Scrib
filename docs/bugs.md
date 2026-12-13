@@ -70,6 +70,8 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-22 | open | No visible god rays at sunrise in fog (2026-11-02). | visual-checks/weather-sky.md FG-10 | FG-10
 - BG-23 | open | Not sure foliage moves in the wind; it should (owner 2026-11-27). Check first whether wind animation exists (groundcover, trees). | - | owner-bugs #16
 - BG-276 | fixed 2026-12-09, not seen in a run (check: `surface probe` under a roof in rain) | Roofs drawn by the static scene (default since 2026-11-17) are missing from the rain and snow shelter maps: both list `With<Mesh3d>` casters, batches are `GpuBatchedMesh3d`. Proven by a headless test, then fixed | superfargoth/docs/specs/gi.md "Outdoors" O0 | -
+- BG-281 | open | Alpha-blended materials other than water (glass, blended statics) take the sky occlusion value of what lies behind them: they are not in the depth prepass the sky visibility pass reads (`vendor/bevy_pbr/src/prepass/mod.rs:1293`); water got its own plane term in 10ba7a3f. Found while fixing BG-279, not seen in game yet. | superfargoth/docs/specs/gi.md O1 "Water" | GI-sky-1
+- BG-280 | open | Diagonal dark bands across a Balmora house wall (regular stripes, sun side), owner 2026-12-13 in `balmora-sky-light` (noon, cloudy, sky light on, ACES/Tony cycling; ShareX `bevyrrowind_PvazpaPNqz.jpg`). Owner: they did not go away with Alt+5 (sky light off), so not the sky occlusion; candidates: sun shadow acne or contact shadows. | visual-checks/gi.md GI-sky-1 | GI-sky-1
 
 ## Water
 
@@ -77,6 +79,8 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 - BG-25 | open | Generated rivers rejected as a whole: hard cut, z-fighting, constant width, floating, no groove, no flow (owner 2026-11-26 evening). Fix = the parked rivers refactor (ROADMAP Phase 4 World generation). | visual-checks/terrain-water.md WA-13; `docs/reviews/owner-sitting-2026-11-26-evening.md` | WA-13
 
 - BG-81 | fix built 2026-11-29 (`sf_water_bevy` lib.rs registers it; guard test `every_shader_is_registered`), owner WA-19 | Water caustics shader never loads: `ERROR bevy_asset::server: Path not found: sf_water_bevy\shaders/water_caustics.wesl` at every launch (seen in level-cloud-lab, 2026-11-29); `caustics.rs:438` calls `load_embedded_asset!` but no `embedded_asset!` registers that file (grep). | owner launch log bw-owner-2026-11-29-180641/last.log:272 | -
+- BG-279 | fixed 10ba7a3f, confirmed by owner 2026-12-13 ("yes it's fixed") | Sky occlusion "messing up the water big time (especially under the bridges)", owner 2026-12-13 in `balmora-sky-light` (5e8bb2d8). Sky visibility multiplies the water's sky light/specular or samples the bridge as a roof over it: to diagnose. | visual-checks/gi.md GI-sky-1 | GI-sky-1
+
 ## Swimming
 
 Buoyancy loop (`wt/buoyancy`), spec `swimming.md`.

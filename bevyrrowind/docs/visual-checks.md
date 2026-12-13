@@ -85,7 +85,7 @@ One line per open ID: `ID | status | file | title`. Entries live in [`visual-che
 
 ### Awaiting owner (146)
 
-LOOK-1 | awaiting owner | [rendering](visual-checks/rendering.md) | The high-contrast look by eye: tonemapper (Alt+7), bloom (Alt+8), exposure, contrast, saturation in the Look tab; `scene level-sky-light`, then `balmora-sky-light` (2026-12-13)
+LOOK-1 | switches work, taste later (owner 2026-12-13: ACES liked for contrast, lacks colour, crushes blacks a bit) | [rendering](visual-checks/rendering.md) | The high-contrast look by eye: tonemapper (Alt+7), bloom (Alt+8), exposure, contrast, saturation in the Look tab; `scene level-sky-light`, then `balmora-sky-light` (2026-12-13)
 WA-25 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics drawn on half their planes a frame (U5-P): `scene wa-caustics`, docks at noon, from above then 1 m under; live toggle Ctrl+F3 Water "Caustics: every plane every frame" (2026-12-06)
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)
 UI-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Inventory: icons at once, equip/take off by click, equipped frame, F draws the equipped dagger; `view "Seyda Neen" --open-ui inventory` (2026-11-29)
@@ -181,7 +181,7 @@ SH-44 | owner PASS 2026-11-30 (re-run 3, after the GPU-preprocessing completenes
 GI-1 | partial (2026-11-02: runs clean, but `flip gi` barely changes the room) | [gi](visual-checks/gi.md) | Dynamic probe GI in the Census office (`--off gi` A/B)
 GI-2 | partial (2026-11-02: no artifacts seen; effect too weak to judge leaks) | [gi](visual-checks/gi.md) | DDGI visibility-weighted probe sampling: no leaks through the office floor/walls, bounce in corners (`--off gi` A/B)
 GI-lampbody | awaiting owner | [gi](visual-checks/gi.md) | Lamp bodies don't light twice at GI hits (less hot bounce right around lamps, room fill kept) and interior ambient floor 0.1 (corners not pitch black) (`flip gi` A/B)
-GI-sky-1 | works in the level (owner 2026-12-09), Balmora scene `balmora-sky-light` awaiting owner | [gi](visual-checks/gi.md) | Blocked sky light and eye adaptation at clear noon: a deep dark hall, an alley, an eave, a bridge (`level-sky-light`, Alt+5 sky light, Alt+6 eye adaptation)
+GI-sky-1 | "very nice" in Balmora (owner 2026-12-13), water under bridges fixed (BG-279, confirmed 2026-12-13): the default can go on | [gi](visual-checks/gi.md) | Blocked sky light and eye adaptation at clear noon: a deep dark hall, an alley, an eave, a bridge (`level-sky-light`, Alt+5 sky light, Alt+6 eye adaptation)
 PH-16 | confirmed for console kill (2026-11-05); hit deaths unseen until C6 | [physics](visual-checks/physics.md) | A killed human NPC falls and stays dead under Delirium (console `kill`); beasts and creatures keep the clip + limp ragdoll
 LT-reach | rejected 2026-11-05 (default back to 4 x) | [lights](visual-checks/lights.md) | Lamp reach follows shadow state: no light through walls, no ring or pop at pool edges, GI visible next to lamps (`flip gi` A/B; old reach `--range-unshadowed 4`)
 FF-7 | PASS 2026-11-26 evening (no difference between A and B, no holes) | [rendering](visual-checks/rendering.md) | Far impostor trees look the same with the alpha test in the prepass only: `scene impostor-depth-ab`, Tab switches A (new) / B (stock) live; no holes, missing trees or flicker (BW-2c, 2026-11-26; first run: no fault in A, same-look not judged across two launches)
