@@ -189,7 +189,7 @@ median of 3), logged in `docs/ledger/build.md`.
 
 | # | Slice | Proof | Main risk |
 |---|---|---|---|
-| 0 | `tools/crate-graph.mjs` (`rank`, `chain`, `edges`, `variants`, `simulate`) | reprints this spec's tables | none (no compile) |
+| 0 | `tools/crate-graph.mjs` (`rank`, `chain`, `edges`, `variants`, `simulate`) **[built 2026-12-13]** | reprints this spec's tables | none (no compile) |
 | 1 | Root-entry features (D2 first bullet) and the zero-use edges. Manifests only | `variants`: no non-Bevy feature differs in the 6 selections; `hakari generate --diff`, `deny`, `bevy_variants.sh` clean; `--stats` units of `test -p mw_bake --no-run` after a dev build | Bevy-free selections now compile the bake deps of `sf_world` etc. (one shared variant, once) |
 | 2 | `sf_vfs_bevy` | `variants -p mw_walkers_bevy`: 0 differ; `sf_vfs` has no Bevy in `cargo tree -p sf_vfs` | docs naming the feature: `build-perf.md` rule 2 example, `mods.md` |
 | 3 | `sf_ecs_bridge` + `sf_ids`/`sf_calendar`/`sf_rpg` lose `bevy` | `variants` 0 for all six selections; hakari `final-excludes` comment updated | call-site churn in 11 crates; `clock.md` C2 text |

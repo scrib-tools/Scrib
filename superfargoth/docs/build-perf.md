@@ -53,6 +53,8 @@ Game plugin crates (`bevyrrowind/crates`, app split 2026-10-26; the binary `apps
 | `mw_viewers_bevy` | view, anim_view, skinned_view, character_view |
 | `mw_exterior_bevy` | Exterior, level (+ level/actors), pause_menu |
 
+**Measuring the graph:** `node tools/crate-graph.mjs` (no compile, ~10 s per command) prints the numbers behind these rules: `rank` (above x commits), `chain <crate>` (longest path to the app with use lines per edge), `edges`, `variants` (crates that resolve with other features under a `-p` selection than in the app build), `simulate` (a manifest plan before it is made). Spec: `specs/crate-graph.md`; `--help` says how each is computed.
+
 ### Settings (repo root: one Cargo workspace for framework and game)
 
 | Setting | Where | Why |
