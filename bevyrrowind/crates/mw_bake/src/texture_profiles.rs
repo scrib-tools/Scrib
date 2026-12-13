@@ -1,5 +1,5 @@
 //! Texture pack profiles for Morrowind content (textures-adapter.md §7, §8): the conventions
-//! packs follow, as data in `data/texture_profiles.ron`, read into `sf_texture::PackProfile`s. The
+//! packs follow, as data in `bevyrrowind/base/bake/texture_profiles.ron`, read into `sf_texture::PackProfile`s. The
 //! framework converts by profile and names no pack; which source follows which profile is data:
 //! a mod's `mod.toml` `[texture]` section (`profile`, `normal_y`, renamed `suffixes`), or for the
 //! synthesized mods (loose Data Files, the archives) the user's `textures.toml` (`mw_mods`).
@@ -17,15 +17,17 @@ use sf_vfs::SourceIndex;
 /// The profile of a pack that names none: `OpenMW`'s vanilla conventions.
 pub const DEFAULT_PROFILE: &str = "openmw";
 
+/// The profile file below the game's base folder (`bevyrrowind/base/`), read once at run time.
+pub const PROFILES_PATH: &str = "bake/texture_profiles.ron";
+
 static PROFILES: LazyLock<Vec<PackProfile>> = LazyLock::new(|| {
-    ron::from_str(include_str!("../data/texture_profiles.ron"))
-        .unwrap_or_else(|error| panic!("data/texture_profiles.ron: {error}"))
+    ron::from_str(&mw_base::GAME.text(PROFILES_PATH)).unwrap_or_else(|error| panic!("{PROFILES_PATH}: {error}"))
 });
 
 /// Every known profile, in file order.
 ///
 /// # Panics
-/// If the embedded `data/texture_profiles.ron` doesn't parse (pinned by a test).
+/// If the shipped `bake/texture_profiles.ron` is missing or doesn't parse (pinned by a test).
 pub fn profiles() -> &'static [PackProfile] {
     &PROFILES
 }
@@ -40,7 +42,7 @@ pub fn profile(name: &str) -> Option<&'static PackProfile> {
 /// # Panics
 /// If the embedded file lacks it (pinned by a test).
 pub fn default_profile() -> &'static PackProfile {
-    profile(DEFAULT_PROFILE).expect("data/texture_profiles.ron has the default profile")
+    profile(DEFAULT_PROFILE).expect("bake/texture_profiles.ron has the default profile")
 }
 
 /// Whether `rule` is a normal-map companion.

@@ -28,7 +28,7 @@ fn every_lamp_without_attach_lights_from_inside_its_glowing_geometry() {
             .and_then(|b| mw_nif::load(&b).map_err(|e| e.to_string()));
         models.insert(path, model);
     }
-    let overrides = lamps::parse_overrides(lamps::OVERRIDES_BUILTIN).expect("builtin overrides parse");
+    let overrides = lamps::parse_overrides(&lamps::OVERRIDES_BUILTIN).expect("builtin overrides parse");
     let out = lamps::lamp_emitters(&models, &overrides);
     eprintln!(
         "lamp models: {} ({} authored, {} glow, {} override, {} no glow), {} failed",

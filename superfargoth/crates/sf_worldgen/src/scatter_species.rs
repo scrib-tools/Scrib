@@ -1007,11 +1007,16 @@ fn regime_names(map: &BTreeMap<String, String>, classes: &BTreeMap<String, Entry
     Ok(names)
 }
 
+/// [`default_rock_regimes`]'s file in the framework's base folder (`superfargoth/base/`).
+pub const ROCK_REGIMES_PATH: &str = "framework/worldgen/rock_regimes.toml";
+/// Its text, read at run time.
+pub static ROCK_REGIMES_TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(ROCK_REGIMES_PATH));
+
 /// The framework's weathering regimes of its own climate class table (`rock_regimes.toml`; `rockgen.md` "(e)
 /// Typology": frost, arid, semi-arid, temperate, wet), regime name per class name.
 #[must_use]
 pub fn default_rock_regimes() -> BTreeMap<String, String> {
-    SpeciesFile::parse_toml(include_str!("rock_regimes.toml"))
+    SpeciesFile::parse_toml(&ROCK_REGIMES_TEXT)
         .unwrap_or_else(|e| unreachable!("shipped rock_regimes.toml: {e}"))
         .rock_regimes
 }

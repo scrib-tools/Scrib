@@ -1,6 +1,6 @@
 # Base content as a folder
 
-> **Agent summary (2026-12-08).** Status: slices 1 to 5 built (1 to 3: 2026-12-08, 4 and 5: 2026-12-13). Owner go 2026-12-08
+> **Agent summary (2026-12-08).** Status: slices 1 to 6 built (1 to 3: 2026-12-08, 4 to 6: 2026-12-13). Owner go 2026-12-08
 > (audit `docs/reviews/data-vs-code-audit-2026-12-08.html`, step 2). Framework side: `superfargoth/docs/specs/mods.md`
 > "Base content folders". No new research: that spec and the audit hold the sources.
 
@@ -27,6 +27,8 @@ manifest, kinds of object stay closed lists (later steps of the audit).
 | action rules | nothing since slice 4: `superfargoth/base/framework/rules/{base,traversal,seat}.ron` | yes: `PlayerFiles::from_vfs` -> `rules_with`; `sf_action` names only its paths (`BASE_RULES_PATH` ...), tests use `sf_action::BASE_RULES` (read from `sf_base::FRAMEWORK`) |
 | weather extra presets | `mw_mods/src/lib.rs:67` | yes |
 | levels, their kits, the scene list | nothing since slice 5 (2026-12-13): `bevyrrowind/base/levels/*.ron`, `*.kit.ron`, `base/scenes.ron`, read through `mw_base::GAME` | not the VFS: `level::find` / `names` and `scenes::load` read the folder directly (no mod layer yet) |
+
+| the rest: lamp overrides, texture profiles, the theme rules, the English strings, groundcover, worldgen tables, difficulty, reactions, rock and climate classes | nothing since slice 6 (2026-12-13): `bevyrrowind/base/{bake,ui,l10n,data,worldgen}/`, `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` | the lamp overrides yes (the bake reads `bake/lamp_emitters.ron` as a VFS file); the others no: read at run time through `mw_base::GAME` / `sf_base::FRAMEWORK` by the crate that needs them (`LazyLock` text and a `*_PATH` constant) |
 
 About 35 test files also `include_str!` the same files, so a text edit rebuilds those test binaries too.
 
@@ -75,7 +77,9 @@ the poses its manifest's slots play (`SourcesManifest::poses`), so a mod's pose 
 | 4 (built 2026-12-13) | moveset, sparring and action rules read through the VFS: files moved, `include_str!` gone, `PlayerFiles` (in `PlayerClips`) carries them from the VFS to the sheet, the sparring resource and the rule set | `mw_player_bevy` `tests_files`: a made-up mod layer changes one attack's `stamina` (the loaded sheet), the sparring reach, and one rule's slots in the `RuleSet` |
 | 5 (built 2026-12-13) | levels, kits and scenes listed from their folders. Moved to `bevyrrowind/base/levels/` and `base/scenes.ron`; `level::names()` lists the folder, `level::find` / `kit::find` read it, `scenes::load` reads `--file` else the folder (the cwd and exe-folder copies and the built-in lists are gone); tests read `mw_base::GAME.text(..)` | `level::tests::a_level_file_dropped_into_levels_is_listed_and_opens_by_name` (a made-up folder and level name) |
 
-After slices 2, 3 and 4: edit one moved file, run `cargo_turn.sh test -p <crate that reads it> --no-run`, expect no
+| 6 (built 2026-12-13) | the 15 content files the earlier slices left (the Luau runtime library is code and stays, opted out of the census) moved to the base folders and read at run time | `content-census --list embed` is 0; per reader, its lib tests; edit a moved file, `test -p <reader> --no-run`: no "Compiling" line |
+
+After slices 2, 3, 4 and 6: edit one moved file, run `cargo_turn.sh test -p <crate that reads it> --no-run`, expect no
 "Compiling" line. `node tools/content-census.mjs --update-baseline` locks in the lower `embed` count.
 
 ## Risks
@@ -93,5 +97,7 @@ After slices 2, 3 and 4: edit one moved file, run `cargo_turn.sh test -p <crate 
 
 ## Not moved here
 
-Player text (`.ftl`), the UI theme, texture and lamp profiles of the bake, worldgen tables, combat difficulty and ragdoll
-reactions: same mechanism, no animation or AI content, left to the sessions that own those systems. The census keeps counting them.
+Nothing is left (slice 6, 2026-12-13). Open: the slice 6 files are read at run time by the crate that needs them, not through
+the VFS (no mod layer replaces them yet, except `bake/lamp_emitters.ron`); moving each reader behind its host's VFS is a later
+step per system. `mw_script/luau/mw.luau` stays compiled in: it is the Luau runtime library the emitted scripts call, code
+(census opt-out).

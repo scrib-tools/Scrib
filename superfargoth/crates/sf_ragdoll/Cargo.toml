@@ -20,6 +20,8 @@ sf_bake = { workspace = true, optional = true }
 sf_coords.workspace = true
 sf_physics.workspace = true
 thiserror.workspace = true
+# The default reaction set (`superfargoth/base/framework/ragdoll/`), read at run time.
+sf_base.workspace = true
 
 [dev-dependencies]
 sf_anim.workspace = true

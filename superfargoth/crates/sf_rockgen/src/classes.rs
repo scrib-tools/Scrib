@@ -14,9 +14,11 @@ use sf_tunables::Def;
 use crate::BoulderParams;
 use crate::boulder::tunables as t;
 
-/// The built-in class rows.
+/// The built-in class rows' path in the framework's base folder (`superfargoth/base/`).
+pub const BUILTIN_PATH: &str = "framework/rockgen/classes.toml";
+/// The built-in class rows, read at run time.
 // tunables: const (fixture: the shipped data file; its values are declared per row against the boulder tunables)
-const BUILTIN_TOML: &str = include_str!("classes.toml");
+static BUILTIN_TOML: LazyLock<String> = LazyLock::new(|| sf_base::FRAMEWORK.text(BUILTIN_PATH));
 
 /// Prefix of the boulder tunables; a row's parameter key is the tunable's name without it.
 // tunables: const (format: the tunable namespace)
@@ -68,7 +70,7 @@ impl ClassTable {
     /// The built-in rows (`classes.toml`: the eroded family first, RG-3's order, then the sharp family, RG-4).
     pub fn builtin() -> &'static ClassTable {
         static BUILTIN: LazyLock<ClassTable> =
-            LazyLock::new(|| ClassTable::parse_toml(BUILTIN_TOML).expect("built-in classes.toml parses (tested)"));
+            LazyLock::new(|| ClassTable::parse_toml(&BUILTIN_TOML).expect("built-in classes.toml parses (tested)"));
         &BUILTIN
     }
 

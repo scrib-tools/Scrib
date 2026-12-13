@@ -42,7 +42,7 @@ use sf_anim::{LimbKind, RigProfile, SkeletonId};
 pub use cook::{BodyOverride, CORE_REGION, CookParams, JointRanges, RagdollError, RagdollPolicy, Swing, cook};
 pub use instance::{RagdollInstance, RagdollSettings, SpawnPose};
 pub use shapes::{BoneShape, ShapeSet};
-pub use react::{Curve, DEFAULT_RON as DEFAULT_REACTIONS_RON, ReactionClass, ReactionController, ReactionEvent, ReactionOutput, ReactionRequest, ReactionSet, ReactionState, Region, RegionCurves, Sensed, Timeline};
+pub use react::{Curve, DEFAULT_PATH as DEFAULT_REACTIONS_PATH, DEFAULT_RON as DEFAULT_REACTIONS_RON, ReactionClass, ReactionController, ReactionEvent, ReactionOutput, ReactionRequest, ReactionSet, ReactionState, Region, RegionCurves, Sensed, Timeline};
 pub use powered::{Balance, Dip, Drive, DriveParams, DriveTarget, HitImpulse, StrengthProfile, balance, get_up_root, region_gain, yaw_of};
 
 /// A capsule along the body frame's Y axis (a sphere when `half` is 0).

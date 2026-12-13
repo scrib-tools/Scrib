@@ -22,6 +22,8 @@ sf_records.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true
 sf_ui_screens.workspace = true
+# The builtin mod's English strings (`bevyrrowind/base/l10n/en/bevyrrowind.ftl`), read at run time.
+mw_base.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

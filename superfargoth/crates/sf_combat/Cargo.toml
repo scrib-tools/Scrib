@@ -23,6 +23,8 @@ sf_ids.workspace = true
 sf_tunables.workspace = true
 smallvec = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
+# The shipped difficulty table (`superfargoth/base/framework/combat/`), read at run time.
+sf_base.workspace = true
 
 [dev-dependencies]
 postcard.workspace = true

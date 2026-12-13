@@ -1,5 +1,5 @@
 //! Rock materials from adapter data (rockgen.md "(f) Placement in the game" step 7, slice RG-P4): the texture of
-//! each rock class (`bevyrrowind/worldgen/rock_textures.toml`, [`RockTextureTable`]) built into one
+//! each rock class (`bevyrrowind/base/worldgen/rock_textures.toml`, [`RockTextureTable`]) built into one
 //! [`RockMaterial`] per class and LOD ([`material_set`], the [`RockMaterialSet`] `sf_rockgen_bevy::RockSpawner`
 //! draws library rocks with). One builder for the game and the rock lab (`level/rock_lab.rs`): a texture goes
 //! through the statics' material path ([`rock_textures`]: `cooked_material_with` over the bake's companions) at the
@@ -13,8 +13,10 @@ use serde::Deserialize;
 use sf_rockgen_bevy::{ClassTable, RockMaterial, RockMaterialSet, RockMaterialSettings, RockTextures, rock_material};
 use sf_vfs::Vfs;
 
-/// The shipped table.
-pub const SHIPPED_ROCK_TEXTURES: &str = include_str!("../../../worldgen/rock_textures.toml");
+/// The shipped table's path in the game's base folder (`bevyrrowind/base/worldgen/rock_textures.toml`).
+pub const SHIPPED_ROCK_TEXTURES_PATH: &str = "worldgen/rock_textures.toml";
+/// The shipped table's text, read at run time.
+pub static SHIPPED_ROCK_TEXTURES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SHIPPED_ROCK_TEXTURES_PATH));
 
 /// Which texture each rock class is drawn with (VFS paths, normalized as `--rock-textures`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +58,7 @@ impl RockTextureTable {
     /// If the shipped file does not parse (a test checks it does).
     #[must_use]
     pub fn shipped() -> Self {
-        Self::parse(SHIPPED_ROCK_TEXTURES).expect("the shipped rock_textures.toml parses")
+        Self::parse(&SHIPPED_ROCK_TEXTURES).expect("the shipped rock_textures.toml parses")
     }
 
     /// The texture of `class`: its row, else `default`.

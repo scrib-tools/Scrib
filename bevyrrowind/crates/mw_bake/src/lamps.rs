@@ -17,8 +17,8 @@
 //! 2026-11-30, DECISIONS): a hanging lantern's root is its hook. A model with no glowing mesh keeps
 //! the root and its whole model as the enclosure (the arm before BG-119).
 //!
-//! **Overrides** (data, as the detection can miss): [`OVERRIDES_BUILTIN`] (shipped,
-//! `data/lamp_emitters.ron`) under the mod-provided VFS file [`OVERRIDES_PATH`] (same format; a mod's
+//! **Overrides** (data, as the detection can miss): [`OVERRIDES_BUILTIN_PATH`] (shipped,
+//! `bevyrrowind/base/bake/lamp_emitters.ron`, a VFS file a mod can replace) under the mod-provided VFS file [`OVERRIDES_PATH`] (same format; a mod's
 //! entry replaces the builtin one for its model). An entry names the emitter node (its subtree is
 //! the enclosure, the light at its meshes' middle, or its origin without meshes) and/or an offset
 //! added to the light position. Both files are plan inputs: editing one re-bakes.
@@ -40,8 +40,10 @@ pub const LAMP_EMITTERS: &str = "mw.lamp.emitters";
 pub const SUBJECT: &str = "all";
 /// The mod override file in the VFS ([`Overrides`] in RON).
 pub const OVERRIDES_PATH: &str = "scrib/lamp_emitters.ron";
-/// The shipped overrides.
-pub const OVERRIDES_BUILTIN: &str = include_str!("../data/lamp_emitters.ron");
+/// The shipped overrides in the VFS (`bevyrrowind/base/bake/lamp_emitters.ron`; a mod's layer of the same path replaces it).
+pub const OVERRIDES_BUILTIN_PATH: &str = "bake/lamp_emitters.ron";
+/// [`OVERRIDES_BUILTIN_PATH`]'s shipped text, for tests and viewers (read from the game's base folder at run time).
+pub static OVERRIDES_BUILTIN: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(OVERRIDES_BUILTIN_PATH));
 
 /// How a lamp's emitter was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -271,13 +273,14 @@ impl Step for LampEmittersStep {
 
     fn plan(&self, _subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         let list = self.models.iter().fold(String::new(), |out, m| out + m + "\n");
-        cx.param("mw.lamp.models", list.into_bytes()).param("mw.lamp.overrides.builtin", OVERRIDES_BUILTIN.as_bytes().to_vec());
+        cx.param("mw.lamp.models", list.into_bytes()).file(OVERRIDES_BUILTIN_PATH);
         Ok(())
     }
 
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let key = ProductKey::new(LAMP_EMITTERS, subject);
-        let mut overrides = parse_overrides(OVERRIDES_BUILTIN).map_err(|e| BakeError::step(&key, e))?;
+        let builtin = cx.read_file(OVERRIDES_BUILTIN_PATH)?;
+        let mut overrides = parse_overrides(&String::from_utf8_lossy(&builtin)).map_err(|e| BakeError::step(&key, e))?;
         if cx.file_exists(OVERRIDES_PATH)? {
             let text = cx.read_file(OVERRIDES_PATH)?;
             overrides.extend(parse_overrides(&String::from_utf8_lossy(&text)).map_err(|e| BakeError::step(&key, e))?);

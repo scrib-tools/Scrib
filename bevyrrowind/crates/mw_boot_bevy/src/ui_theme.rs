@@ -100,10 +100,21 @@ pub fn tokens(ini: Option<&MorrowindIni>) -> String {
 /// mounted at start; the builtin mod serves an empty sheet under it so the import always resolves).
 const FRAMES_IMPORT: &str = "@import url(\"sf_ui_content://ui/themes/morrowind/frames.css\");\n";
 
+/// The shipped rules below the token block, `bevyrrowind/base/ui/morrowind/theme.css` (read when the layer is built at start).
+pub const RULES_PATH: &str = "ui/morrowind/theme.css";
+
+/// [`RULES_PATH`]'s text.
+///
+/// # Panics
+/// The game's base folder or the file is missing.
+pub fn shipped_rules() -> String {
+    mw_base::GAME.text(RULES_PATH)
+}
+
 /// The builtin mod's theme layer: the stylesheet (the frames import, tokens from `ini`, then the
 /// shipped rules), an empty frames sheet, the font and its licence.
 pub fn source(ini: Option<&MorrowindIni>) -> MemSource {
-    let sheet = String::from(FRAMES_IMPORT) + &tokens(ini) + include_str!("../ui/morrowind/theme.css");
+    let sheet = String::from(FRAMES_IMPORT) + &tokens(ini) + &shipped_rules();
     MemSource::new("builtin:mw_ui_theme")
         .with(STYLESHEET, sheet)
         .with(crate::ui_frames::FRAMES_CSS, "/* Menu frames: generated at start (mw_boot_bevy::ui_frames). */\n")
@@ -156,7 +167,7 @@ mod tests {
     /// frames.css); the bronze CSS borders they replaced are gone.
     #[test]
     fn sheet_styles_roles_not_bronze_borders() {
-        let sheet = include_str!("../ui/morrowind/theme.css");
+        let sheet = &shipped_rules();
         for role in [".sf-window {", ".sf-box {", ".sf-framed,"] {
             assert!(sheet.contains(role), "no {role} rule");
         }

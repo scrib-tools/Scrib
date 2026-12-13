@@ -16,25 +16,9 @@
     "src/text_keys.rs const LOOPING: &[&str] = &[\"idle\", \"walk\", \"run\", \"sneak\", \"turn\", \"swimwalk\", \"swimrun\", \"swimturn\"];"
    ]
   },
-  "mw_bake": {
-   "embed": [
-    "src/lamps.rs pub const OVERRIDES_BUILTIN: &str = include_str!(\"../data/lamp_emitters.ron\");",
-    "src/texture_profiles.rs ron::from_str(include_str!(\"../data/texture_profiles.ron\"))"
-   ]
-  },
-  "mw_boot_bevy": {
-   "embed": [
-    "src/ui_theme.rs let sheet = String::from(FRAMES_IMPORT) + &tokens(ini) + include_str!(\"../ui/morrowind/theme.css\");"
-   ]
-  },
   "mw_combat": {
    "names": [
     "src/lib.rs pub const WEAPON_BONES: [&str; 2] = [\"Weapon Bone\", \"Bip01 R Hand\"];"
-   ]
-  },
-  "mw_controls_bevy": {
-   "embed": [
-    "src/lib.rs text: include_str!(\"../l10n/en/bevyrrowind.ftl\").into(),"
    ]
   },
   "mw_crime": {
@@ -56,11 +40,6 @@
    ],
    "nametest": [
     "src/lib.rs pub const GET_UP_SLOTS: [&str; 4] = [\"getup.supine\", \"getup.prone\", \"getup.side_left\", \"getup.side_right\"];"
-   ]
-  },
-  "mw_exterior_bevy": {
-   "embed": [
-    "src/rock_materials.rs pub const SHIPPED_ROCK_TEXTURES: &str = include_str!(\"../../../worldgen/rock_textures.toml\");"
    ]
   },
   "mw_graphs": {
@@ -133,11 +112,6 @@
     "src/move_preview.rs \"riposte.sword_1h\","
    ]
   },
-  "mw_script": {
-   "embed": [
-    "src/emit.rs pub const RUNTIME: &str = include_str!(\"../luau/mw.luau\");"
-   ]
-  },
   "mw_walkers_bevy": {
    "names": [
     "src/noise_emitters.rs pub const KIND_NAMES: [&str; 5] = [\"step.sneak\", \"step.walk\", \"step.run\", \"step.sprint\", \"land\"];"
@@ -149,19 +123,6 @@
     "src/walkers.rs radius: 0.4,",
     "src/walkers.rs run_speed: 2.9,",
     "src/walkers.rs stop_speed: 0.45,"
-   ]
-  },
-  "mw_world": {
-   "embed": [
-    "src/groundcover.rs pub const BUILTIN: &str = include_str!(\"../../../data/groundcover.ron\");"
-   ]
-  },
-  "mw_worldgen": {
-   "embed": [
-    "src/flora.rs pub const SHIPPED_SPECIES: &str = include_str!(\"../../../worldgen/scatter_species.toml\");",
-    "src/flora_rocks.rs pub const SHIPPED_GEOLOGY: &str = include_str!(\"../../../worldgen/geology.toml\");",
-    "src/kit.rs pub const BUILTIN: &str = include_str!(\"../../../data/worldgen-kit.toml\");",
-    "src/site.rs pub const BUILTIN: &str = include_str!(\"../../../data/worldgen-site.toml\");"
    ]
   },
   "sf_ai_bevy": {
@@ -193,11 +154,6 @@
     "src/crowd.rs const BAND_GAUGES: [[&str; 3]; 3] = ["
    ]
   },
-  "sf_combat": {
-   "embed": [
-    "src/difficulty.rs const BUILTIN: &str = include_str!(\"../data/difficulty.ron\");"
-   ]
-  },
   "sf_controller": {
    "field": [
     "src/context.rs climb_max: 2.5 * h,",
@@ -207,25 +163,9 @@
     "src/path.rs stop_radius: 0.15,"
    ]
   },
-  "sf_ragdoll": {
-   "embed": [
-    "src/react.rs pub const DEFAULT_RON: &str = include_str!(\"../data/reactions.ron\");"
-   ]
-  },
-  "sf_rockgen": {
-   "embed": [
-    "src/classes.rs const BUILTIN_TOML: &str = include_str!(\"classes.toml\");"
-   ]
-  },
   "sf_script": {
    "ron": [
     "src/handle.rs Ok(format!(\"Handle({:032x})\", h.0))"
-   ]
-  },
-  "sf_worldgen": {
-   "embed": [
-    "src/climate_classes.rs Self::parse_toml(include_str!(\"climate_classes.toml\"))",
-    "src/scatter_species.rs SpeciesFile::parse_toml(include_str!(\"rock_regimes.toml\"))"
    ]
   }
  }

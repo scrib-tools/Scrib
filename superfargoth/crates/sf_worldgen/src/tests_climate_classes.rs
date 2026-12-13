@@ -1,6 +1,6 @@
 use super::*;
 
-const SHIPPED: &str = include_str!("climate_classes.toml");
+use crate::climate_classes::SHIPPED_TEXT as SHIPPED;
 
 fn name(t: &ClassTable, t_c: f64, p_mm: f64) -> &str {
     &t.names()[usize::from(t.classify(t_c, p_mm))]
@@ -66,7 +66,7 @@ fn rejects_bad_tables() {
         ("empty name", SHIPPED.replace("[\"desert\", \"savanna\"", "[\"\", \"savanna\"")),
     ];
     for (what, text) in &cases {
-        assert_ne!(text, SHIPPED, "{what}: the replace did not apply");
+        assert_ne!(text.as_str(), SHIPPED.as_str(), "{what}: the replace did not apply");
         assert!(ClassTable::parse_toml(text).is_err(), "{what}: accepted");
     }
 

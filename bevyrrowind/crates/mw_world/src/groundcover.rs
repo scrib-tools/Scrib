@@ -1,5 +1,5 @@
 //! Morrowind groundcover data (slice GC-2b2; spec `bevyrrowind/docs/specs/groundcover-adapter.md` "First species
-//! set"): the species, rule table and LTEX → rule channel table in `bevyrrowind/data/groundcover.ron`, and their
+//! set"): the species, rule table and LTEX → rule channel table in `bevyrrowind/base/data/groundcover.ron`, and their
 //! resolution against a baked [`LayerTable`]. Bevy-free; the wiring slice wraps [`ChannelMap::pairs`] into the
 //! renderer's layer → channel remap and loads [`GroundcoverData::model_keys`].
 //!
@@ -15,8 +15,10 @@ use thiserror::Error;
 
 use crate::model_path;
 
-/// The shipped data file.
-pub const BUILTIN: &str = include_str!("../../../data/groundcover.ron");
+/// The shipped data file's path in the game's base folder (`bevyrrowind/base/data/groundcover.ron`).
+pub const BUILTIN_PATH: &str = "data/groundcover.ron";
+/// Its text, read at run time.
+pub static BUILTIN: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(BUILTIN_PATH));
 
 /// One rule channel and the land textures (LTEX record ids) that feed it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -204,9 +206,9 @@ impl GroundcoverData {
         Ok(data)
     }
 
-    /// The shipped `bevyrrowind/data/groundcover.ron`.
+    /// The shipped `bevyrrowind/base/data/groundcover.ron`.
     pub fn builtin() -> Result<Self, GroundcoverDataError> {
-        Self::parse(BUILTIN)
+        Self::parse(&BUILTIN)
     }
 
     fn check(&self) -> Result<(), GroundcoverDataError> {

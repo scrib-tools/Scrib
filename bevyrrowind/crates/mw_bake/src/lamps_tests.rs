@@ -89,7 +89,7 @@ fn an_override_names_the_emitter_node_and_offsets_the_light() {
 fn overrides_parse_with_normalised_keys_and_the_builtin_file_parses() {
     let o = parse_overrides(r#"{ "Meshes\\L\\Lamp.NIF": (node: Some("Flame")) }"#).expect("parses");
     assert_eq!(o.get("meshes/l/lamp.nif").and_then(|e| e.node.as_deref()), Some("Flame"));
-    parse_overrides(OVERRIDES_BUILTIN).expect("the shipped overrides parse");
+    parse_overrides(&OVERRIDES_BUILTIN).expect("the shipped overrides parse");
 }
 
 #[test]

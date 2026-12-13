@@ -8,7 +8,7 @@
 //!   cell (0,0)) is that vertex's position plus half a cell west and north.
 //! - `water.u8`: 1 where the ground is below the exterior water level ([`anchor::SEA_LEVEL_M`]).
 //! - `roads.u8`: 1 where the vertex's `VTEX` texel ([`crate::layers::source_texels`]) is a road or path `LTEX`,
-//!   as listed in `bevyrrowind/data/worldgen-site.toml` ([`SiteTable`]).
+//!   as listed in `bevyrrowind/base/data/worldgen-site.toml` ([`SiteTable`]).
 //! - `site.json`: the header, `centre_m` = the anchor's centre ([`anchor::centre`]), and the claim: one polygon per
 //!   human-made member of the anchor, the convex hull (counter-clockwise) of its model's visible vertices,
 //!   world-transformed and projected on the ground; a member without vertices gets the square of its anchor disc.
@@ -77,8 +77,10 @@ pub const HEIGHTS_FILE: &str = "heights.f32";
 pub const WATER_FILE: &str = "water.u8";
 pub const ROADS_FILE: &str = "roads.u8";
 
-/// The shipped road table, `bevyrrowind/data/worldgen-site.toml`.
-pub const BUILTIN: &str = include_str!("../../../data/worldgen-site.toml");
+/// The shipped road table's path in the game's base folder (`bevyrrowind/base/data/worldgen-site.toml`).
+pub const BUILTIN_PATH: &str = "data/worldgen-site.toml";
+/// Its text, read at run time.
+pub static BUILTIN: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(BUILTIN_PATH));
 
 /// Model visible vertices lookup: model VFS path → model-space points at unit scale (engine axes, metres).
 pub type Points<'a> = &'a dyn Fn(&str) -> Option<Vec<[f32; 3]>>;
@@ -204,7 +206,7 @@ impl SiteTable {
 
     /// The shipped table ([`BUILTIN`]).
     pub fn builtin() -> Result<Self, DumpError> {
-        Self::from_toml(BUILTIN)
+        Self::from_toml(&BUILTIN)
     }
 }
 

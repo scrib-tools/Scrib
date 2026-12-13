@@ -516,6 +516,9 @@ fn sync_list_context(
     }
 }
 
+/// The builtin mod's English strings below the game's base folder (`bevyrrowind/base/l10n/en/bevyrrowind.ftl`), read at start.
+pub const STRINGS_PATH: &str = "l10n/en/bevyrrowind.ftl";
+
 /// The builtin mod's UI strings (`l10n/en/bevyrrowind.ftl`: keybind labels
 /// `keybind-<context>-<action>`). TODO(l10n): from every mod's `l10n/<locale>/<mod>.ftl` through
 /// `sf_ui_bevy::insert_from_profile` once the app builds its UI state from the loaded profile.
@@ -525,7 +528,7 @@ pub fn strings() -> UiLocalizer {
         mod_id: "bevyrrowind".into(),
         locale: en.clone(),
         path: "l10n/en/bevyrrowind.ftl".into(),
-        text: include_str!("../l10n/en/bevyrrowind.ftl").into(),
+        text: mw_base::GAME.text(STRINGS_PATH),
     };
     let (localizer, issues) = Localizer::build(&[en], &[source], false);
     for issue in issues {

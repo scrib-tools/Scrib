@@ -26,6 +26,8 @@ sf_worldgen.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 # LF-A1 `geology`: the adapter half of `geology.toml` (`[layer_names]`); already in sf_worldgen's graph.
 toml.workspace = true
+# The shipped species, geology, kind and road tables (`bevyrrowind/base/`), read at run time.
+mw_base.workspace = true
 
 [dev-dependencies]
 # WG-E2m measurement on x10s: the player's install, its archives, model bounds (all Bevy-free, in the graph).

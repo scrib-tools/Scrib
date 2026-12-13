@@ -3,7 +3,7 @@
 //!
 //! - **Profile**: token counts as offsets on the Normal counts (`combat.npc.tokens.*`), a skill
 //!   scale, the rate NPC windups run at, and damage to and by player characters. No rubber-banding
-//!   and no health scale. The shipped table (`data/difficulty.ron`: story, normal, hard) is data.
+//!   and no health scale. The shipped table (`superfargoth/base/framework/combat/difficulty.ron`: story, normal, hard) is data.
 //! - **Assists** (per player): slower windups of NPC moves aimed at that player, wider parry and
 //!   perfect-dodge windows, presses latched a little before an `accept` window opens. Their
 //!   strengths are the `combat.assist.*` tunables.
@@ -41,8 +41,10 @@ pub const BUFFER_EARLY_S: Def<f32> = def!(float "combat.assist.buffer_early_s" =
 /// The assist tunables.
 pub const TUNABLES: [&Def<f32>; 4] = [&WINDUP_RATE, &PARRY_SCALE, &PERFECT_DODGE_SCALE, &BUFFER_EARLY_S];
 
-/// The shipped table.
-const BUILTIN: &str = include_str!("../data/difficulty.ron");
+/// The shipped table's path in the framework's base folder (`superfargoth/base/`).
+pub const BUILTIN_PATH: &str = "framework/combat/difficulty.ron";
+/// The shipped table's text, read at run time.
+static BUILTIN: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(BUILTIN_PATH));
 
 /// One difficulty profile (host-wide).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -102,7 +104,7 @@ impl DifficultyTable {
     /// Never: the shipped file is checked by the tests.
     #[must_use]
     pub fn builtin() -> Self {
-        Self::from_ron(BUILTIN).expect("the shipped difficulty table is valid")
+        Self::from_ron(&BUILTIN).expect("the shipped difficulty table is valid")
     }
 
     /// The row `id`, else the default row.

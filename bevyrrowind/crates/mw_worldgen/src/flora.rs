@@ -92,8 +92,10 @@ pub const BUDGET_GROUPS: [&str; 4] = ["rocks", "canopy", "understorey", "ground"
 // tunables: const (file name)
 pub const SPECIES_FILE: &str = "scatter_species.toml";
 
-/// The shipped species file (`bevyrrowind/worldgen/scatter_species.toml`).
-pub const SHIPPED_SPECIES: &str = include_str!("../../../worldgen/scatter_species.toml");
+/// [`SPECIES_FILE`] in the game's base folder (`bevyrrowind/base/worldgen/scatter_species.toml`).
+pub const SHIPPED_SPECIES_PATH: &str = "worldgen/scatter_species.toml";
+/// The shipped species file's text, read from the base folder at run time (a guide folder's own copy wins).
+pub static SHIPPED_SPECIES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SHIPPED_SPECIES_PATH));
 
 /// Size of a model without bounds, metres.
 // tunables: const (fallback: every Morrowind flora mesh has bounds)
@@ -687,7 +689,7 @@ pub fn species_file(dir: &Path) -> Result<SpeciesFile, DumpError> {
     let (text, what) = if own.exists() {
         (std::fs::read_to_string(&own)?, own.display().to_string())
     } else {
-        (SHIPPED_SPECIES.to_owned(), format!("shipped {SPECIES_FILE}"))
+        (SHIPPED_SPECIES.clone(), format!("shipped {SPECIES_FILE}"))
     };
     SpeciesFile::parse_toml(&text).map_err(|e| DumpError::Invalid(format!("{what}: {e}")))
 }

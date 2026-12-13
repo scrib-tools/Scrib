@@ -24,6 +24,8 @@ thiserror.workspace = true
 # GeoTIFF elevation tiles for `import-dem` (MIT, image-rs); DEFLATE (Copernicus COGs) and LZW only.
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw"] }
 toml.workspace = true
+# The shipped climate classes and rock regimes (`superfargoth/base/framework/worldgen/`), read at run time.
+sf_base.workspace = true
 
 [dev-dependencies]
 # GPU twin of the runtime tiles (tests/gpu_twin.rs): naga validates the composed fill shader, a headless wgpu

@@ -54,9 +54,10 @@ use sf_worldgen::scatter_species::{RockEntry, SpeciesFile};
 use super::{FloraRun, Grid, Learned, World};
 use crate::{DumpError, RegionMap};
 
-/// The shipped geology table (`bevyrrowind/worldgen/geology.toml`); a guide folder's own copy wins
-/// ([`RockSource::read`]).
-pub const SHIPPED_GEOLOGY: &str = include_str!("../../../worldgen/geology.toml");
+/// The shipped geology table's path in the game's base folder (`bevyrrowind/base/worldgen/geology.toml`).
+pub const SHIPPED_GEOLOGY_PATH: &str = "worldgen/geology.toml";
+/// Its text, read at run time; a guide folder's own copy wins ([`RockSource::read`]).
+pub static SHIPPED_GEOLOGY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SHIPPED_GEOLOGY_PATH));
 
 /// Namespace of the scattered rocks' placement ids (never a content key).
 // tunables: const (format: an id namespace)
@@ -247,7 +248,7 @@ impl RockSource {
         let (text, what) = if own.exists() {
             (std::fs::read_to_string(&own)?, own.display().to_string())
         } else {
-            (SHIPPED_GEOLOGY.to_owned(), format!("shipped {}", crate::geology::TABLE_FILE))
+            (SHIPPED_GEOLOGY.clone(), format!("shipped {}", crate::geology::TABLE_FILE))
         };
         let table =
             crate::geology::AdapterGeology::from_toml(&text).map_err(|e| DumpError::Invalid(format!("{what}: {e}")))?.table;

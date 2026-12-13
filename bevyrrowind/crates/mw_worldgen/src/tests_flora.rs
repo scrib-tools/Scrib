@@ -104,7 +104,7 @@ fn tiles(m: &Mosaic) -> GuideTiles {
 
 
 fn shipped() -> SpeciesFile {
-    SpeciesFile::parse_toml(flora::SHIPPED_SPECIES).unwrap()
+    SpeciesFile::parse_toml(&flora::SHIPPED_SPECIES).unwrap()
 }
 
 fn learned(m: &Mosaic) -> Learned {
@@ -146,7 +146,7 @@ fn learning_fills_the_rows_models_sizes_pose_and_slope() {
 }
 
 fn geology_table() -> sf_worldgen::geology::GeologyTable {
-    crate::geology::AdapterGeology::from_toml(include_str!("../../../worldgen/geology.toml")).unwrap().table
+    crate::geology::AdapterGeology::from_toml(&mw_base::GAME.text("worldgen/geology.toml")).unwrap().table
 }
 
 /// WG-E3f.1: the shipped rock units are geology.toml's units, name only built library classes, and have an outcrop
@@ -712,7 +712,7 @@ fn shipped_species_file_parses_and_names_only_table_classes() {
     use sf_worldgen::climate_classes::ClassTable;
     use sf_worldgen::scatter_species::{Layer, SpeciesFile};
     assert_eq!(flora::SPECIES_FILE, "scatter_species.toml");
-    let f = SpeciesFile::parse_toml(include_str!("../../../worldgen/scatter_species.toml")).unwrap();
+    let f = SpeciesFile::parse_toml(&mw_base::GAME.text("worldgen/scatter_species.toml")).unwrap();
     let layer = |l: Layer| f.species.iter().filter(|s| s.layer == l).count();
     assert_eq!(layer(Layer::Canopy), 1, "one canopy tree species (owner 2026-11-18)");
     assert!(layer(Layer::Understorey) >= 1 && layer(Layer::Ground) >= 1);

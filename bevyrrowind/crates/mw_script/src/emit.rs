@@ -435,6 +435,7 @@ fn number(f: f64) -> String {
 
 /// The Luau half of the runtime skeleton (`luau/mw.luau`): `Runtime.new(host, functions)`.
 /// A3 mounts it in the builtin mod as `scripts/mw/runtime.luau`.
+// content: code (Luau runtime library the emitted scripts call)
 pub const RUNTIME: &str = include_str!("../luau/mw.luau");
 
 /// The function table as a Luau module for the runtime: `name = { status, neutral, ref }`,

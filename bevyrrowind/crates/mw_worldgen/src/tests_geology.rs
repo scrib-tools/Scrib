@@ -7,7 +7,7 @@ use sf_worldgen::guide::{Guide, RegionMap};
 
 use crate::geology::{AdapterGeology, TABLE_FILE, coverage_report, uncovered};
 
-const TABLE: &str = include_str!("../../../worldgen/geology.toml");
+use crate::flora::rocks::SHIPPED_GEOLOGY as TABLE;
 
 /// Legend names of the island's regions (`regions.json` `name` of the Morrowind + Tribunal + Bloodmoon REGNs).
 const ISLAND_REGIONS: [&str; 15] = [
@@ -37,7 +37,7 @@ fn all_layer_names(g: &AdapterGeology) -> Vec<String> {
 
 #[test]
 fn vvardenfell_table_parses_and_names_every_region() {
-    let g = AdapterGeology::from_toml(TABLE).expect("geology.toml parses");
+    let g = AdapterGeology::from_toml(&TABLE).expect("geology.toml parses");
     let units: Vec<&str> = g.table.units.iter().map(|u| u.name.as_str()).collect();
     assert_eq!(
         units,
@@ -57,7 +57,7 @@ fn vvardenfell_table_parses_and_names_every_region() {
 
 #[test]
 fn layer_names_resolve_against_a_palette_case_insensitively() {
-    let g = AdapterGeology::from_toml(TABLE).unwrap();
+    let g = AdapterGeology::from_toml(&TABLE).unwrap();
     let mut palette = vec!["@default".to_string()];
     palette.extend(all_layer_names(&g).into_iter().map(|n| n.to_ascii_uppercase()));
     let t = g.resolve_layers(&palette).expect("every name resolves");
@@ -75,7 +75,7 @@ fn layer_names_resolve_against_a_palette_case_insensitively() {
 
 #[test]
 fn resolved_toml_round_trips_through_the_framework() {
-    let g = AdapterGeology::from_toml(TABLE).unwrap();
+    let g = AdapterGeology::from_toml(&TABLE).unwrap();
     let mut palette = vec!["@default".to_string()];
     palette.extend(all_layer_names(&g));
     let text = g.resolved_toml(&palette).unwrap();
@@ -92,7 +92,7 @@ fn adapter_checks_unit_layer_names() {
 
 #[test]
 fn region_coverage_counts_land_per_region() {
-    let g = AdapterGeology::from_toml(TABLE).unwrap();
+    let g = AdapterGeology::from_toml(&TABLE).unwrap();
     // 4 x 2 samples at 10 m, two 20 m region pixels per row: west = Red Mountain, east = a region without a row.
     let mut names = vec![String::new(); 256];
     names[1] = "Red Mountain Region".into();

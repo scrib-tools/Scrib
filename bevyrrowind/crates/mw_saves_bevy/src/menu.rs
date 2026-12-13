@@ -458,7 +458,7 @@ mod tests {
             mod_id: "bevyrrowind".into(),
             locale: en.clone(),
             path: "l10n/en/bevyrrowind.ftl".into(),
-            text: include_str!("../../mw_controls_bevy/l10n/en/bevyrrowind.ftl").into(),
+            text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl"),
         };
         let (l, issues) = Localizer::build(&[en], &[source], false);
         assert!(issues.is_empty(), "{issues:?}");

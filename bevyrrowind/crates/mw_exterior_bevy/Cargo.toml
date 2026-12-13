@@ -123,7 +123,7 @@ sf_world_bevy.workspace = true
 # Road ribbons of a generated world (`worldgen_roads.rs`, GR-1b): `roads.json` and the draped ribbon builder.
 sf_worldgen.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
-# `rock_materials.rs` (RG-P4): the adapter's `worldgen/rock_textures.toml`.
+# `rock_materials.rs` (RG-P4): the adapter's `base/worldgen/rock_textures.toml`.
 toml.workspace = true
 # Levels, kits and scenes are read from the game's base folder (base content slice 5).
 mw_base.workspace = true

@@ -22,6 +22,7 @@ mw_graphs.workspace = true
 mw_interaction.workspace = true
 # `nav`: pathgrid nodes for door approach points.
 mw_ai.workspace = true
+mw_base.workspace = true
 mw_install.workspace = true
 mw_nif.workspace = true
 # Item rules and mass (`body.cook` report, `items.check` rules).
@@ -33,7 +34,7 @@ mw_world.workspace = true
 # `mw.anim.groups` products.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon.workspace = true
-# `texture_profiles`: pack profiles as data (`data/texture_profiles.ron`).
+# `texture_profiles`: pack profiles as data (`bevyrrowind/base/bake/texture_profiles.ron`).
 ron.workspace = true
 serde = { version = "1", features = ["derive"] }
 # `census`: `bands.json` for the motion-generation planner (MG4).

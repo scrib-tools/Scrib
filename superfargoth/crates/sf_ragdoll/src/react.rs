@@ -220,8 +220,10 @@ pub struct ReactionSet {
     pub settle_timeout: f32,
 }
 
-/// The default [`ReactionSet`] (`data/reactions.ron`).
-pub const DEFAULT_RON: &str = include_str!("../data/reactions.ron");
+/// The default [`ReactionSet`]'s path in the framework's base folder (`superfargoth/base/framework/ragdoll/reactions.ron`).
+pub const DEFAULT_PATH: &str = "framework/ragdoll/reactions.ron";
+/// The default [`ReactionSet`]'s text, read at run time.
+pub static DEFAULT_RON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(DEFAULT_PATH));
 
 fn default_settle_timeout() -> f32 {
     6.0
@@ -229,7 +231,7 @@ fn default_settle_timeout() -> f32 {
 
 impl Default for ReactionSet {
     fn default() -> Self {
-        Self::from_ron(DEFAULT_RON).expect("the bundled reaction set parses")
+        Self::from_ron(&DEFAULT_RON).expect("the bundled reaction set parses")
     }
 }
 
