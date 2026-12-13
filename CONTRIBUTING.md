@@ -153,10 +153,10 @@ Cargo compiles another Bevy (minutes) whenever a command resolves different feat
   `delirium`) only when the task needs one. No dev-dependency asks for an opt-in Bevy feature; pass it on the command line.
 - **Integration tests: one binary per crate.** With more than two files they live in `tests/it/<file>.rs`, a `mod` line each in
   `tests/it/main.rs` (`mw_bake`, `mw_graphs`, `mw_anim`, `mw_actors`); run `test -p <crate> --test it <file>::`.
-- **During a slice:** the tests of what you changed, by name, and `clippy -p <your crates and their dependents> --all-targets --
-  -D warnings`, started together in the background (`cargo tree -i <crate> -e normal --depth 1` lists dependents). Manifest
-  changed: also `cargo deny check` and `cargo hakari generate --diff`. Output filtered to errors and warnings. Then commit and
-  push. Spec-only sessions don't build.
+- **During a slice:** `check -p <your crates>` until clean, then the tests of what you changed, by name, and `clippy -p <your
+  crates and dependents> --all-targets -- -D warnings` in the background (`cargo tree -i <crate> -e normal --depth 1`).
+  Manifest changed: also `cargo deny check`, `cargo hakari generate --diff`. Output filtered to errors and warnings. Then
+  commit, push. Spec-only sessions don't build.
 - **CI is the backstop:** every push to main runs the full gate below; nobody waits for it, and a red main is fixed before
   anything else. Before a risky slice (manifests, cross-crate refactors) or an owner launch:
   `bash bevyrrowind/tools/ci_push.sh <name> <your paths>` runs it on branch `ci/<name>` (`--done <name>` after). Follow with
