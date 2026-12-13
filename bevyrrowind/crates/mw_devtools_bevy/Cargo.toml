@@ -95,7 +95,7 @@ sf_texview_bevy.workspace = true
 # console.rs `render.gi_intensity` / `render.gi_ambient`: they write `GiVolume`.
 sf_gi_bevy.workspace = true
 sf_lod_bevy.workspace = true
-sf_physics_bevy = { workspace = true, features = ["debug"] }
+sf_physics_bevy = { workspace = true }
 sf_records.workspace = true
 # perf/tunables.rs CATALOG: the rockgen boulder, material and LOD lists.
 sf_rockgen.workspace = true

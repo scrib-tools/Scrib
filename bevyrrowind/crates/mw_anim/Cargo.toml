@@ -17,7 +17,7 @@ mw_install.workspace = true
 mw_vfs.workspace = true
 sf_vfs.workspace = true
 # The CC0 Quaternius fixture (glTF) for the retarget round trip; CREA records for creature tests.
-sf_anim = { workspace = true, features = ["gltf"] }
+sf_anim = { workspace = true }
 tes3 = { workspace = true, features = ["esp"] }
 
 [lints]

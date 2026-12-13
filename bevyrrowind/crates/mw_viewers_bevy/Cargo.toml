@@ -32,7 +32,7 @@ mw_world.workspace = true
 mw_worldgen.workspace = true
 serde_json = { workspace = true, optional = true }
 sf_anim = { workspace = true, optional = true }
-sf_anim_bevy = { workspace = true, features = ["debug"] }
+sf_anim_bevy = { workspace = true }
 sf_anim_graph = { workspace = true, optional = true }
 sf_bake.workspace = true
 sf_character.workspace = true

@@ -40,15 +40,15 @@ serde = { version = "1", features = ["derive"] }
 # `census`: `bands.json` for the motion-generation planner (MG4).
 serde_json.workspace = true
 # `gltf`: the user's clip libraries (GLB) in the animation bake (`sources`).
-sf_anim = { workspace = true, features = ["gltf", "bvh"] }
-sf_anim_graph = { workspace = true, features = ["bake"] }
+sf_anim = { workspace = true }
+sf_anim_graph = { workspace = true }
 sf_bake.workspace = true
 sf_character.workspace = true
 # `collision.cook`: static collision for `StaticProbe` (actors-adapter.md).
-sf_controller = { workspace = true, features = ["bake"] }
+sf_controller = { workspace = true }
 # `nav`: region-local positions.
 sf_coords.workspace = true
-sf_lod = { workspace = true, features = ["bake"] }
+sf_lod = { workspace = true }
 sf_model.workspace = true
 # `texture_profiles`: a mod manifest's `[texture]` section picks its pack profile.
 sf_mods.workspace = true
@@ -59,19 +59,19 @@ sf_nav_recast.workspace = true
 # `nav::routes`: `mw.nav.route.join_m` (Bevy-free, already in the closure).
 sf_tunables.workspace = true
 # `body.cook` and `items.check` (physics-adapter.md "Items").
-sf_physics = { workspace = true, features = ["bake"] }
+sf_physics = { workspace = true }
 # `ragdoll.cook` (physics-adapter.md "Ragdolls").
-sf_ragdoll = { workspace = true, features = ["bake"] }
+sf_ragdoll = { workspace = true }
 sf_records.workspace = true
 # `scene.cells`: per-cell static scene tables (static-scene.md S1b).
-sf_scene = { workspace = true, features = ["bake"] }
+sf_scene = { workspace = true }
 # Luau `Compiler` for translated scripts (re-exported mlua).
 sf_script.workspace = true
-sf_terrain = { workspace = true, features = ["bake"] }
+sf_terrain = { workspace = true }
 # `texture.delight`: de-lighting, mips and BC7 KTX2 (bake.md "De-lighting").
 sf_texture.workspace = true
 sf_vfs.workspace = true
-sf_world = { workspace = true, features = ["bake"] }
+sf_world = { workspace = true }
 tes3 = { workspace = true, features = ["esp"] }
 
 [dev-dependencies]

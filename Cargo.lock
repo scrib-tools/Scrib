@@ -5160,7 +5160,6 @@ dependencies = [
  "bevy_log",
  "mw_bake",
  "mw_base",
- "mw_graphs",
  "mw_install",
  "mw_mods",
  "mw_records",

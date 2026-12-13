@@ -33,7 +33,7 @@ mw_vfs.workspace = true
 mw_bake.workspace = true
 sf_model.workspace = true
 # examples/smooth_body.rs: the smooth-body step.
-sf_character = { workspace = true, features = ["smooth"] }
+sf_character = { workspace = true }
 # tests/held_install.rs: weapon type → graph stance counts.
 mw_graphs.workspace = true
 # examples/cloth_census.rs: cloth rules, ragdoll colliders, `cloth.cook`.

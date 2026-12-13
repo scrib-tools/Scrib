@@ -30,7 +30,7 @@ bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 # `TerrainProbe` over the active worldspace's heights (the walkers' ground).
-sf_controller = { workspace = true, features = ["terrain"] }
+sf_controller = { workspace = true }
 sf_controller_bevy = { workspace = true, optional = true }
 sf_anim = { workspace = true, optional = true }
 sf_anim_bevy = { workspace = true, optional = true }
@@ -52,7 +52,7 @@ sf_action.workspace = true
 sf_action_bevy.workspace = true
 # The R0 write-back test: fixture biped, a compiled walk graph.
 sf_anim.workspace = true
-sf_anim_graph = { workspace = true, features = ["bake"] }
+sf_anim_graph = { workspace = true }
 sf_bake.workspace = true
 # Item placements in the persistence test.
 sf_vfs.workspace = true

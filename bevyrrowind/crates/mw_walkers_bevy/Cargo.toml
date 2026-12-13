@@ -51,8 +51,8 @@ sf_combat_bevy.workspace = true
 # `light_inputs` (MA16): `Readiness`, whether a held torch shows.
 sf_character.workspace = true
 sf_character_bevy = { workspace = true, features = ["world"] }
-sf_controller = { workspace = true, features = ["bake", "terrain"] }
-sf_controller_bevy = { workspace = true, features = ["debug"] }
+sf_controller = { workspace = true }
+sf_controller_bevy = { workspace = true }
 sf_coords.workspace = true
 # `send_to` (AI12h): the `ai.sendto` console verb.
 sf_console_bevy.workspace = true
@@ -63,10 +63,10 @@ sf_interaction_bevy.workspace = true
 # `nav` (nav.md NV4c): the navmesh resource, its baked ring, `nav.stats` and `nav.draw` gizmos.
 sf_nav.workspace = true
 sf_nav_bake.workspace = true
-sf_nav_bevy = { workspace = true, features = ["debug"] }
+sf_nav_bevy = { workspace = true }
 sf_nav_recast.workspace = true
-sf_physics = { workspace = true, features = ["bake"] }
-sf_physics_bevy = { workspace = true, features = ["debug", "controller", "ragdoll"] }
+sf_physics = { workspace = true }
+sf_physics_bevy = { workspace = true, features = ["controller", "ragdoll"] }
 sf_ragdoll.workspace = true
 sf_records.workspace = true
 # `slot_use` (AI14d): an NPC's `InteractionUser` names it by its script handle.
@@ -96,7 +96,7 @@ mw_records.workspace = true
 mw_vfs.workspace = true
 sf_vfs.workspace = true
 # The knockdown routing test: an animator on the fixture biped (a compiled one-clip graph).
-sf_anim_graph = { workspace = true, features = ["bake"] }
+sf_anim_graph = { workspace = true }
 # AI11e: the schedule tests resolve a window against a calendar.
 sf_calendar.workspace = true
 # MA15b: the hurt tests build a `HitLanded` (its guard, side, tier and damage types).

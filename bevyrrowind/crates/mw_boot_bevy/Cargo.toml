@@ -18,7 +18,6 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_image.workspace = true
 bevy_log.workspace = true
 mw_bake.workspace = true
-mw_graphs.workspace = true
 mw_install.workspace = true
 mw_mods.workspace = true
 mw_records.workspace = true
@@ -30,7 +29,7 @@ sf_mods.workspace = true
 sf_ragdoll.workspace = true
 sf_records.workspace = true
 # Rock variant libraries (`rockgen.library`, rockgen.md RG-2b), with their collision hulls.
-sf_rockgen = { workspace = true, features = ["bake", "collision"] }
+sf_rockgen = { workspace = true }
 sf_script.workspace = true
 sf_script_bevy.workspace = true
 sf_ui.workspace = true
