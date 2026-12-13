@@ -57,6 +57,7 @@ pub const MATCTRL_GATE: Def<bool> = def!(bool "mw.matctrl.gate" = true)
 /// calibration's (`lights::NIGHT_TUNABLES`, with the framework's `sky.night.glow_ratio` it binds).
 pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] = &[
     &MATCTRL_GATE,
+    &crate::emitters::EMITTERS,
     &crate::map_ab::PARALLAX_LAYERS,
     &crate::map_ab::PARALLAX_RELIEF_STEPS,
     &crate::lights::EXPOSURE_FLOOR,
@@ -307,11 +308,12 @@ fn apply_material_controller(controller: &Controller, handle: &Handle<StandardMa
                 }
                 ColorSlot::Emissive => {
                     let linear = Color::srgb(c.x, c.y, c.z).to_linear();
-                    let target = linear * crate::emissive_nits();
+                    let terms = crate::emitters::terms(crate::emitters::SOURCE_EMISSIVE, None);
+                    let target = linear * terms.scale;
                     let dirty = (cur.emissive.red - target.red).abs() > 1e-2
                         || (cur.emissive.green - target.green).abs() > 1e-2
                         || (cur.emissive.blue - target.blue).abs() > 1e-2
-                        || (cur.emissive_exposure_weight - 1.0).abs() > 1e-4;
+                        || (cur.emissive_exposure_weight - terms.weight).abs() > 1e-4;
                     if dirty && let Some(mut m) = materials.get_mut(handle) {
                         crate::set_emissive(&mut m, linear);
                     }

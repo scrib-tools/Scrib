@@ -16,6 +16,7 @@
 pub mod animation;
 pub mod billboard;
 pub mod cooked;
+pub mod emitters;
 pub mod lights;
 pub mod map_ab;
 pub mod particles;
@@ -62,9 +63,9 @@ pub fn emissive_nits() -> f32 {
 /// nits ([`emissive_nits`]) and *exposed* like lit surfaces. Bevy 0.20's
 /// `emissive_exposure_weight` defaults to 0, which adds emissive nits to
 /// the exposed image unscaled: 1 became ~150x white (torchfix 2026-10-12).
+/// With `render.emitters` on `classes`, the terms of the class of [`emitters::SOURCE_EMISSIVE`] instead.
 pub fn set_emissive(material: &mut StandardMaterial, color: LinearRgba) {
-    material.emissive = color * emissive_nits();
-    material.emissive_exposure_weight = 1.0;
+    emitters::apply(material, &emitters::Tag { source: emitters::SOURCE_EMISSIVE, colour: color, texture: None });
 }
 
 /// A surface inside its own light's saturation radius, as a light model's
@@ -153,6 +154,7 @@ impl Plugin for MwAssetsPlugin {
         // it on from code (tests, A/B tools).
         animation::add_live_gate(app);
         lights::add_emitter_attach(app);
+        emitters::add(app);
         app
             // `--off normalmaps` / `--off orm` and their live flips (TX-lab).
             .add_systems(PostUpdate, map_ab::apply_material_maps.before(bevy::asset::AssetEventSystems));
@@ -589,14 +591,22 @@ impl Surface<'_> {
         // ([`set_emissive`]), so the base texture becomes the emissive texture
         // and the color is scaled to read as "fully lit" at the scene
         // exposure. A glow map replaces both. Unlit surfaces bypass PBR lighting.
+        // The terms come from the surface's emitter class with `render.emitters` on `classes` ([`emitters`]).
         if !self.unlit {
             let emissive = self.emissive;
-            if let Some(glow) = self.glow_texture.and_then(|p| texture(p, [false, false], true)) {
+            let tag = |source, colour, texture: Option<&str>| emitters::Tag { source, colour, texture: texture.map(str::to_owned) };
+            let tag = if let Some(glow) = self.glow_texture.and_then(|p| texture(p, [false, false], true)) {
                 material.emissive_texture = Some(glow);
-                set_emissive(&mut material, LinearRgba::WHITE);
+                Some(tag(emitters::SOURCE_GLOW_MAP, LinearRgba::WHITE, self.glow_texture))
             } else if emissive.red + emissive.green + emissive.blue > 0.0 {
                 material.emissive_texture.clone_from(&material.base_color_texture);
-                set_emissive(&mut material, emissive);
+                Some(tag(emitters::SOURCE_EMISSIVE, emissive, self.base_texture))
+            } else {
+                None
+            };
+            if let Some(tag) = tag {
+                emitters::apply(&mut material, &tag);
+                emitters::note(&material, tag);
             }
         }
         material

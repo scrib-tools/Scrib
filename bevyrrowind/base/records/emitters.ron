@@ -1,0 +1,18 @@
+// Emitter classes (`sf.render.emitter_class`, superfargoth/docs/specs/emitters.md): how bright the surfaces that are
+// light sources read on screen with `render.emitters` on `classes`. On screen a class's texture reads
+// `min_on_screen + nits × exposure` (exposure = 1 / (1.2 × 2^EV100)): the nits are physical and follow the eye, the
+// floor keeps a light visible by day. Each class gets live sliders `render.emitter.<class>.nits` / `.floor`.
+// `sources` are the kinds of surface the game tags (`nif.emissive`: a NIF emissive colour glowing through its base
+// texture; `nif.glow_map`: a NIF glow map). A mod adds a class (a `window`, `lava`) with its own file and claims
+// surfaces by emissive texture path in `matches` (`*` and `?` wildcards), e.g. `matches: ["textures/tx_window_*.dds"]`.
+// Starting values are guesses (no engine publishes flame or lamp luminances, emitters.md "Industry comparison"),
+// chosen so `classes` equals `classic` at the interior exposure EV 7 (0.25 + 115.2 / 153.6 = 1): the floor keeps
+// lamps lit by day, night reads as before; the owner tunes them in the emitter scene.
+[
+  define(kind: "sf.render.emitter_class", id: "glow", value: (
+    nits: 115.2,
+    min_on_screen: 0.25,
+    max_nits: 10000.0,
+    sources: ["nif.emissive", "nif.glow_map"],
+  )),
+]

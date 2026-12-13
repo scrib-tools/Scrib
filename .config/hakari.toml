@@ -43,6 +43,7 @@ workspace-members = [
     "sf_base",
     "sf_bigworld",
     "sf_calendar",
+    "sf_emitters",
     "sf_camera",
     "sf_character",
     "sf_combat",

@@ -2,7 +2,7 @@
 
 Owner 2026-12-13: a high-contrast look where lights blow out to white and bloom, before the inventory (plan:
 `bevyrrowind/docs/research/render-gap-audit-check-2026-12-13.html`, step 3). Exposure and tone curve: `exposure-tonemap.md`.
-Local lights (culling, units): `lights.md`. Status: spec, nothing built.
+Local lights (culling, units): `lights.md`. Status: E1 built (2026-12-14, `classic` default), look scene next.
 
 ## Goal
 
@@ -28,8 +28,11 @@ do not emit (a torch handle, a lantern frame) are lit like any surface. Every va
 - **Bevy `StandardMaterial::emissive`** is luminance in nits; **`emissive_exposure_weight`** (`vendor/bevy_pbr/src/pbr_material.rs:108-113`):
   0 = not affected by the camera exposure (constant on screen), 1 = multiplied by the exposure (physical). One float per
   material, no new pass. The per-class weight below is this field.
-- **Bevy `PointLight::radius`**: the emitter's size (spherical light). The canonical fix for the near blow-out (UE "Source
-  Radius"), to be read in `bevy_light` / `bevy_pbr` before slice E3: what it does to irradiance at `d < radius`.
+- **Bevy `PointLight::radius` does not help** (read 2026-12-13): it only widens the specular lobe; diffuse falls off as
+  `1/max(d², 1e-4)` from the centre (`vendor/bevy_pbr/src/render/pbr_lighting.wesl:128-130`, `bevy_light` `point_light.rs:60-68`
+  "does not affect diffuse"). Held lights already get a 0.12 m radius (`mw_actors_bevy/src/held.rs:97-121`). Fix: a vendored
+  `bevy_pbr` hunk clamping the distance at the source size, `1/max(d², r²)` (Frostbite's rule for lights with a size, as
+  `held.rs` notes); upstreamable, carried like the other `vendor/` patches.
 - No crate found for emitter classes; this is data plus the two fields above.
 
 ## Industry comparison (sources read 2026-12-13)
@@ -52,24 +55,35 @@ Not found, so not claimed: published luminance values for flames, windows, lava 
 
 ## Design
 
-1. **Emitter classes are data** (framework format, a file in the base mod, patchable): `class`, `nits`, `exposure_weight`,
-   `min_on_screen` (floor, as a fraction of the texture value, so a lit window never goes black by day), `max_nits` (well under fp16
-   overflow). The framework reads the file and applies it to materials tagged with a class; it names no game.
-2. **The adapter tags classes** from what the content says: NIF emissive colour or glow map → `glow`; emitting particle systems and
-   flame meshes → `flame`; spell VFX → `magic`; a mod may add classes (e.g. `window`, `lava`) and map them by texture or model
+1. **Emitter classes are data** (framework format, a file in the base mod, patchable): `class`, `nits` (physical brightness of
+   texture value 1), `min_on_screen` (floor in exposed units, so a lit window never goes black by day), `max_nits` (well under fp16
+   overflow). Bevy blends linearly, on screen = `emissive × mix(1, exposure, w)` (`pbr_functions.wesl:982-983`, `particles.wesl:229`),
+   so the material gets `emissive = colour × (nits + floor)` and `w = nits / (nits + floor)`: on screen
+   `texture × (floor + nits × exposure)`, brighter at night, floored by day. No `exposure_weight` column. The framework reads the file and applies it to materials tagged with a class; it names no game.
+2. **The adapter tags classes** from what the content says: NIF emissive colour or glow map → `glow` (both model paths,
+   `Surface::to_material`, `mw_assets/src/lib.rs:586-600`); emitting particle systems, additive meshes and the unlit flame and halo
+   meshes (no emission today, `lib.rs:342-376`) → `flame`; animated emissive (`animation.rs:308-317`) and actor effects
+   (`actor_fx.rs:259`) scale the class value instead of overwriting it; spell VFX → `magic`; a mod may add classes (e.g. `window`, `lava`) and map them by texture or model
    pattern in the same file. Smoke and dust (non-emitting particles) keep the "fully lit" cap.
-3. **Exposure:** each class has its own `exposure_weight` (Bevy's field). A partial weight makes an emitter brighter than its texture
-   at night (where exposure is high) and dimmer, floored by `min_on_screen`, by day. Starting guesses: flame 0.6, magic 0.6, glow 0.5.
-4. **Lights' own geometry:** E3 sets each light's source radius from its model (flame size) so surfaces centimetres away are lit,
-   not blown out; then held torches and lanterns lose `self_lit` and are ordinary lit surfaces. `self_lit` is deleted once the owner
+3. **Exposure:** follows from point 1; starting values `Guess`, chosen so `classes` equals `classic` at the interior EV 7.
+4. **Lights' own geometry:** E3 is the vendored distance clamp at the source radius (Reuse check), radius from the model's flame
+   size, so surfaces centimetres away are lit, not blown out; then held torches and lanterns lose `self_lit` and are ordinary lit surfaces. `self_lit` is deleted once the owner
    has seen E3.
 5. **Switch:** `render.emitters` (`classes` / `classic`): `classic` = today's behaviour exactly, for the look A/B.
 
 ## Slices
 
 - **E1** Class file + framework reader + weights on glow-map materials + `render.emitters` switch, with an override test per field.
+  *As built (2026-12-14):* format and maths in `sf_emitters` (`EmitterClass`: `nits`, `min_on_screen`, `max_nits`,
+  `sources`, `matches`; `Classes::resolve`, `terms_with`); base file `bevyrrowind/base/records/emitters.ron` (class `glow`,
+  115.2 nits + 0.25 floor = classic at EV 7). Adapter `mw_assets::emitters`: source kinds `nif.emissive`, `nif.glow_map`
+  (both model paths via `Surface::to_material`; `set_emissive` for animated emissive and actor effects), registry of loaded
+  surfaces rewritten on a switch or slider change, live tunables `render.emitter.<class>.nits` / `.floor` per class record.
+  Records and their hot reload: `mw_environment_bevy::emitters::EmitterRecords`. Not yet: model patterns (cooked materials
+  are shared across models: texture patterns only), unlit vertex-emissive flame meshes (Bevy's unlit path has no exposure
+  term, `pbr_fragment.wesl:234`: needs the shader slice with E2), LOD far materials.
 - **E2** Particles: the cap lifted for emitting classes, kept for the rest.
-- **E3** Light source radius from the model; `self_lit` off behind the same switch.
+- **E3** Vendored `bevy_pbr` distance clamp at the source radius; `self_lit` off behind the same switch.
 - **Look** One scene, Balmora at night with lanterns and a carried torch (and an interior with a fireplace), the kit's
   emitter switch and per-class strength sliders. Owner picks; values go into the base mod's file.
 - **E4** (after the look, if fire reads as white blobs) blackbody colour ramp per flame class.

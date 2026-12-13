@@ -19,12 +19,16 @@ sf_model_bevy.workspace = true
 sf_sky_bevy.workspace = true
 # `mw.matctrl.gate` (CW-6) as a live tunable.
 sf_tunables_bevy.workspace = true
+sf_emitters.workspace = true
 sf_render_order_bevy.workspace = true
 mw_world.workspace = true
 thiserror.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# tests/emitters_install.rs: the emitter scene's reachability over the real install (EM-1).
+mw_testkit.workspace = true
+tes3 = { workspace = true, features = ["esp"] }
 # Shader compile checks (no GPU, no picture): wesl links particles.wesl against the vendored
 # bevy_pbr per def set, as Bevy's shader cache does; naga validates (as sf_surface_bevy's).
 naga = { workspace = true, features = ["wgsl-in"] }

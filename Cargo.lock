@@ -5018,14 +5018,17 @@ dependencies = [
  "bevy",
  "mw_bake",
  "mw_nif",
+ "mw_testkit",
  "mw_world",
  "naga",
+ "sf_emitters",
  "sf_model",
  "sf_model_bevy",
  "sf_render_order_bevy",
  "sf_sky_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
+ "tes3",
  "thiserror 2.0.21",
  "wesl",
  "workspace-hack",
@@ -5523,6 +5526,7 @@ dependencies = [
  "sf_controller_bevy",
  "sf_coords",
  "sf_effects_bevy",
+ "sf_emitters",
  "sf_physics_bevy",
  "sf_records",
  "sf_sky_bevy",
@@ -5787,6 +5791,7 @@ dependencies = [
  "sf_ai",
  "sf_base",
  "sf_calendar",
+ "sf_emitters",
  "sf_interaction",
  "sf_mods",
  "sf_records",
@@ -8700,6 +8705,14 @@ dependencies = [
  "sf_effects",
  "sf_stats_bevy",
  "workspace-hack",
+]
+
+[[package]]
+name = "sf_emitters"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "sf_records",
 ]
 
 [[package]]

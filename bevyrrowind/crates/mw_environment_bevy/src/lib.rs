@@ -3,6 +3,7 @@
 //! (`night_sky`), and the view's render settings (`render`: ray tracing, upscaling, shadows).
 
 pub mod breath;
+pub mod emitters;
 pub mod float;
 pub mod look;
 pub mod night_sky;

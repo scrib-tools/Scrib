@@ -101,6 +101,7 @@ pub fn base_record_db() -> RecordDb {
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
+    sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -492,6 +493,8 @@ impl ContentAdapter for MwAdapter {
         sf_ai::register_drive_kinds(db).expect("drive kinds register once");
         // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
         sf_interaction::data::register_kinds(db).expect("interaction kinds register once");
+        // How bright light sources read on screen (`sf.render.emitter_class`; any mod may add classes, emitters.md).
+        sf_emitters::register_kinds(db).expect("emitter class kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

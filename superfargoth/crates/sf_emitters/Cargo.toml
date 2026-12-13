@@ -1,0 +1,18 @@
+[package]
+name = "sf_emitters"
+description = "Bevy-free emitter classes for superfargoth: how bright light sources (glow maps, flames, windows) read on screen, as data per class (emitters.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+sf_records.workspace = true
+
+[lints]
+workspace = true
