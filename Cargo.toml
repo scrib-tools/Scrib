@@ -438,7 +438,7 @@ opt-level = 1
 debug = "line-tables-only"
 
 # test: `cargo test` builds test targets with this profile. No debug info: an inserted line then
-# shifts no line table, so edit-then-test relinks about twice as fast (docs/ledger/build.md
+# shifts no line table: an inserted line in mw_walkers_bevy, edit-then-test 35 s -> 29 s (docs/ledger/build.md
 # 2026-12-13). A failed assertion's file:line is `Location::caller()`, not debug info. Opt-levels
 # and package overrides as dev.
 [profile.test]
