@@ -50,6 +50,104 @@ Three causes, in order:
 The frontend (parse, expansion, type check) is serial per crate on stable; codegen is parallel and incremental;
 linking uses `rust-lld`.
 
+## Where test time goes (measured 2026-12-13)
+
+Method: warm `test` target, nothing else building (Chrome and idle tools open), every command through
+`cargo_turn.sh`. An edit is one `std::hint::black_box(1u32);` line inserted as the first statement of a function, timed
+with `--timings`, then reverted and timed again (the two numbers below). Link time from lld's own `-time` report
+(`cargo rustc -p <crate> --lib --profile test -- -C link-arg=-time -W linker-messages`, a separate unit). Per-test times:
+the test exe run directly with `RUSTC_BOOTSTRAP=1 <exe> -Z unstable-options --report-time`, default 16 threads.
+**Never set `RUSTC_BOOTSTRAP` or `CARGO_INCREMENTAL` for a cargo command:** either one rebuilt every crate of the
+selection (108-162 units, 2-9 min, measured by accident here). Build-log counts are 2026-12-06..13.
+
+**The log double-counts.** The per-crate minutes in the brief add up every multi-crate command once per crate named.
+Fair share (a command's time split over its crates): `mw_walkers_bevy` 229 of 396 min, `mw_exterior_bevy` 197 of 353,
+`mw_graphs` 46 of 116, `sf_interaction(_bevy)` 45 + 45 of 157 + 167 (only 28 commands name them alone).
+
+### One edit, then `test -p <crate> --no-run` (seconds, wall)
+
+| crate (lines) | body edit, whole | body edit, `--lib` | same-line body edit, `--lib` | edit in a test module |
+|---|---:|---:|---:|---:|
+| `mw_walkers_bevy` (38.6k) | 44.4 / 45.9 | 38.8 / 38.4 | 21.6 / 21.8 | 49.2 / 55.9 / 44.4 |
+| `mw_exterior_bevy` (27.7k) | 45.2 (52.3 with 8 dependents of walkers) | 31.6 / 30.4 | - | 30.3 / 28.6 |
+| `mw_graphs` (2.1k) | 23.6 / 22.6 | 19.3 / 18.7 | - | lib 8.0 / 7.9, `tests/it` 6.8 / 7.0 |
+
+Units inside those runs (`--timings`):
+
+- **The test unit is the cost, and it is codegen.** `mw_walkers_bevy` lib-test unit 35-52 s; the plain lib beside it
+  36 s = frontend 3.3-4.7 + codegen 32. `mw_exterior_bevy` test unit 25-41 s, plain lib 23-26 (frontend 4.6-4.8).
+  Cost grows with crate size: test unit after a test edit 5.5 s (2.1k lines), 25-27 s (27.7k), 41-52 s (38.6k).
+- **Incremental helps little on an edit.** `mw_walkers_bevy` test unit: from scratch (`CARGO_INCREMENTAL=0`) 62.2 s;
+  one inserted line 35-43 s; nothing changed in the crate (its dependencies relinked) 8.8 s.
+- **Shifted lines cost half the edit.** The same edit without a new line (appended to the `{` line): 18.8 s instead
+  of 35.5. Every line number below the edit changes, and line tables (`debug = "line-tables-only"`) and panic
+  locations carry them, so the functions below it are compiled again. With `-C debuginfo=0` the inserted-line edit
+  took 32.1 / 26.0 s (from 35.5): panic locations still carry lines.
+- **A whole `test -p` also builds the plain lib** in parallel (needed only by doctests; neither crate has a doc
+  example): +7 s for walkers, +14 s for exterior against `--lib`, and every whole run then runs rustdoc over the
+  crate (`--doc` with 0 doc tests: 5.1 s and 4.0 s wall).
+- **`mw_graphs`: a dev-dependency cycle.** Its dev-dependency `mw_bake` depends on `mw_graphs`, so the lib test waits
+  for the `mw_graphs` lib (8-10 s) and `mw_bake` (7-9 s) before compiling (10 s): 21 s where 11 would do. Its other
+  dev-dependencies (`mw_actors`, `mw_nif`, `mw_bake`, `sf_controller`, `sf_action`) widen what rebuilds under it: alone
+  commands compiled 6.9 units on average. 40 of its 83 commands are multi-crate, which is most of its 116 min.
+- **Link is small.** lld: 3.9 s for walkers (exe 109 MB, PDB 252 MB; input reading 1.7, PDB 0.9, GC 0.3, ICF 0.3),
+  6.7 s for exterior (exe 224 MB; input 2.5, PDB 2.1, GC 0.6, ICF 0.6): 8-20 % of an edit.
+
+### Running the suites
+
+| crate | tests | wall | sum of test times | slowest | whole-suite runs per week |
+|---|---:|---:|---:|---:|---:|
+| `mw_walkers_bevy` | 341 (+13 ignored) | 63.3 s | 813 s | 32.6 s | 144 |
+| `mw_exterior_bevy` | 240 (+18 ignored) | 179.8 s | 1569 s | 156.9 s | 75 |
+
+Whole-suite runs are 319 of the 358 run-minutes of these two crates in the week (filtered runs 40). Slowest, with
+what they do (read from the code):
+
+| s | `mw_exterior_bevy` test | cost |
+|---:|---|---|
+| 156.9 | `level::street_life::every_state_of_the_street_shows_its_gestures` | one `LiveLevel::open`, then every hour x weather state watched for `WATCH_S` = 60 s of frames |
+| 102.7 | `level::turns_tests::the_clips_switched_on_in_the_middle_of_a_half_turn_play_no_quarter` | one level, 2 x 6 cases each waiting a whole turn |
+| 101.3 | `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off` | one level, 4 rounds of 20 s of frames |
+| 91.4 | `level::object_use_lab::the_lab_npc_finds_where_to_stand_for_the_cup_from_every_round` | per-round setup on the real content |
+| 84.4 | `level::village_tests::the_village_loads_and_its_people_choose` | `LiveLevel::open` (polls up to 10,000 frames with a 2 ms sleep until streaming is idle) |
+| 60.2, 40.0 | `swing_contact_tests` (2) | own install load each |
+| 51.7 | `npc_slots_reach_tests::real_install_eight_plates_...` | install + bake manifest |
+| 43.9 | `shop_locks::real_install_balmora_shops_lock_at_night_...` | own install load |
+| 31.8-37.2 | 11 more (`sparring_lab` x3, `pose_lab` x2, `object_use_lab` x3, `water_lab`, `steps_reach`, `sparring_drinks`, `nav_links`) | each `mount_install` + `mw_records::load` (+ NIF parse or a navmesh build into a temp dir); no process-wide cache: 11+ copies load at once |
+
+| s | `mw_walkers_bevy` test | cost |
+|---:|---|---|
+| 32.6 | `joins_measure_tests::a_mods_patch_changes_how_a_use_and_a_seat_join` | `current_body` (a warm bake, uncached) per call, 2 rounds of `0..260` frames |
+| 29.3, 28.3, 27.4, 25.2 | `activity_tests` (windows, interruption, turn clips, every end at every step) | real records per App; 5-30+ fresh Apps per test (9 ends x every step); `humanoid()` is the only cached clip set |
+| 27.7, 18.6 | `activity_tests::at_table` (2) | `balmora()` mounts install, VFS, records and bake per call, uncached |
+| 23.9, 23.1, 20.4, 15.1, 15.1, 14.6 | `turn_clips_real_tests` (6) | `turning_body` (warm bake) uncached per test; 6-40 Rigs of 90-260 frames |
+| 22.6 | `mannerism_tests::a_gesture_ends_with_...` | 5 fresh rooms, `0..30 * HZ` frames each |
+| 19.3, 18.1, 17.5, 17.4, 16.6 | `held_real_tests` (5) | `MorrowindInstall::detect` + uncached `baked_humanoid`/`current_humanoid` per test; up to 9 cases, `0..900` frames |
+| 17.0 | `post_tests::a_shopkeeper_of_the_install_...` | detect + mount + records + bake per call, 3 x 60 s of frames |
+
+Common pattern: the real install, its records and the warm bake are loaded per test, never once per process;
+then 60-900 frames per case, with fresh Apps per case.
+
+### Fixes ranked by expected minutes saved per week
+
+Counts from the week's log x the per-command saving measured above; "est." marks a saving not measured directly.
+
+| # | fix | per command | per week | effort |
+|---|---|---|---:|---|
+| 1 | Exterior slow tests: one process-wide install + records fixture (`OnceLock`), `street_life` per state as its own test or a shorter watch, `turns` rounds split | suite 180 s -> ~70 s (est.: tail 157 s and 11 parallel install loads) | ~135 (75 runs) | a test slice per lab, no manifest |
+| 2 | Split `mw_walkers_bevy` by subsystem: activities (`activity`, `slot_use`, `lead_in`, `held_host`, `npc_hold`, `errand` + tests: 12.5k lines, ~150 file-commits since 2026-11-15), expression (`greeting`, `mannerism`, `reaction`, `head_track`, `ambient`, `sight`, `search`: 5.9k), the walker core (`walkers.rs` 70 commits, `physics`, `logical`, `directive_drive`: ~20k) | an edit in a 13k-line crate ~15 s instead of 36-45 (est. from the size row); its suite runs a third | ~70-140 | high: lane scopes, module coupling unchecked |
+| 3 | Split `mw_exterior_bevy`: `level/` (10.7k lines, 7.0k non-test, holds the 5 slowest tests) and the menus (`main_menu`, `pause_menu`, pages, `quality_presets`, `intro`: 4.4k) out of the core (`exterior.rs` 74 commits) | edit 30-45 s -> ~12-15 s (est.); core suite without the level tests | ~60-120 (overlaps 1) | high |
+| 4 | Walkers slow tests: cache `current_body`/`turning_body`/`baked_humanoid` and `balmora()` per process | suite 63 s -> ~40 s (est.: 25 tests re-bake) | ~55 (144 runs) | low, test code only |
+| 5 | `doctest = false` on crates with no doc example (both; check the rest) | body edit -7 s (walkers) / -14 s (exterior); rustdoc pass -2.5 s per whole run | ~28 | two manifest lines; check cargo then skips the plain lib (`--lib` measured that state) |
+| 6 | `debug = 0` for our crates in `[profile.dev]` | inserted-line edit -3…-10 s | ~25 (walkers + exterior only) | one line, but the game's dev build loses line numbers in backtraces and profilers: owner's call. A test-only profile would build every crate twice |
+| 7 | Bevy `dynamic_linking` for tests | link 3.9 / 6.7 s, Bevy's share of it at most ~2-4 s (est.) | ≤ 15-30 | a second Bevy variant for tests and the DLL on every test exe's path; low |
+| 8 | `mw_graphs`: move the `mw_bake`-needing tests (`slope_walk` player gaits) to `mw_bake` or a test crate, ending the cycle | body edit 21-23 s -> ~11 s (est.) | ~5-10 | low |
+| - | Move in-src tests to `tests/` alone | a test edit compiles only the test crate, but a body edit then compiles the lib and the test crate in series (today one unit) | negative for body edits | do it only inside a split |
+| - | Crate-graph slices 2-6 | not measured here (no low-crate edit) | bound: 225 | the week's alone commands that compiled more than 3 units (edits below these crates): walkers 93 min, exterior 113, graphs 19; the spec's `simulate` gives the share |
+
+Side finding: `target/debug/incremental` holds 34 `mw_walkers_bevy-*` folders of 350-630 MB each (one per build
+variant seen), most stale; disk only, not time.
+
 ## What we already do (keep)
 
 - `bevy/dynamic_linking` in the app's `dev` feature (`cargo dev`): Bevy is a DLL in dev builds.
