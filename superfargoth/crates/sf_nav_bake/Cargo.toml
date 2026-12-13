@@ -9,6 +9,9 @@ license.workspace = true
 # Bevy-free bake-side crate (build-perf.md rule 1): in hakari's final-excludes. Backend-agnostic: the
 # host passes a `NavBackend` (sf_nav_recast in the game), so the runtime core `sf_nav` never links
 # the bake and the bake never names a backend.
+[lib]
+doctest = false
+
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 postcard.workspace = true

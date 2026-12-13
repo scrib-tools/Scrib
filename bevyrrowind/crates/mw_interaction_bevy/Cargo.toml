@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [features]
 # The dev break key (`breakable::dev_break`); the app's `dev` turns it on.
 dev = []

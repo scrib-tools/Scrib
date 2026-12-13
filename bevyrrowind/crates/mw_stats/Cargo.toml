@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 
 # Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
 [dependencies]
 sf_records.workspace = true
 sf_stats.workspace = true

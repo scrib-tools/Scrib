@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 serde.workspace = true

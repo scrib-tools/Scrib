@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 
 # Bevy-free (ARCHITECTURE section 8b rule 6): records in, sf_audio data out. The app's audio.rs is the glue.
+[lib]
+doctest = false
+
 [dependencies]
 # Voice lines: INFO filters and the dialogue tables (`voice`).
 mw_rpg.workspace = true

@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 default = []
 # The world index as sf_bake steps (`world.region/layout/page/dir`) and the

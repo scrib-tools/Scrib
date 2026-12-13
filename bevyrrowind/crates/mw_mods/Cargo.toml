@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 # The base content folders the builtin mod mounts.
 mw_base.workspace = true

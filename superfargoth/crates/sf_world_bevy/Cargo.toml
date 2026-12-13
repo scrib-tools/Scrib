@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 default = ["debug"]
 # Ring overlay (gizmos): stream cells colored by level and state.

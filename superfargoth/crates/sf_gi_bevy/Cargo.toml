@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE section 8b rule 6).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true

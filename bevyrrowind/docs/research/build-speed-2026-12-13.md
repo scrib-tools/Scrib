@@ -148,6 +148,8 @@ Counts from the week's log x the per-command saving measured above; "est." marks
 Side finding: `target/debug/incremental` holds 34 `mw_walkers_bevy-*` folders of 350-630 MB each (one per build
 variant seen), most stale; disk only, not time.
 
+Done 2026-12-13: `[lib] doctest = false` set in 143 crates with no runnable doc example (kept in sf_groundcover, sf_groundcover_bevy, sf_tunables); see `docs/ledger/build.md`.
+
 ## What we already do (keep)
 
 - `bevy/dynamic_linking` in the app's `dev` feature (`cargo dev`): Bevy is a DLL in dev builds.

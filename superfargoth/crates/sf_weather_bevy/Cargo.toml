@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # Thin (ARCHITECTURE §8b rule 6): the weather logic is Bevy-free (sf_weather).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }

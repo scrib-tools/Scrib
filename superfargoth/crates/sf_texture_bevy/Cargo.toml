@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6). The level selection is Bevy-free (`sf_texture::level_cap`).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 # AssetLoader, Reader, VecReader.

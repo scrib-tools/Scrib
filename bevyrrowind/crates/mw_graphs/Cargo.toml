@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 # The shipped graphs, moves and clip slots.
 mw_base.workspace = true

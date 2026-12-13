@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 default = []
 # Writes the comfort FOV into the camera's `Projection` (pulls bevy_camera: assets, meshes, images).

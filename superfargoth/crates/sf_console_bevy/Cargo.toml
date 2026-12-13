@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # The in-game front end (bevy_ui): input line, scrollback, completion popup, click-select with a
 # selection box, inspector panel, commands on the selection. Plugins that only register variables

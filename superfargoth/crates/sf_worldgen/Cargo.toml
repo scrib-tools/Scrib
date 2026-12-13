@@ -9,6 +9,9 @@ license.workspace = true
 # Bevy-free core (ARCHITECTURE §8b rule 1; worldgen.md "Crates and tool"): the macro stage runs on the CPU,
 # deterministic (worldgen.md "Constraints"). `rayon` only maps pure per-sample functions, so results don't
 # depend on the thread count.
+[lib]
+doctest = false
+
 [dependencies]
 blake3.workspace = true
 clap.workspace = true

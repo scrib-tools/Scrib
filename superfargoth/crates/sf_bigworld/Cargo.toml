@@ -8,6 +8,9 @@ license.workspace = true
 
 # Bevy-free core (ARCHITECTURE §8b rule 1; spec `docs/specs/big-world-rendering.md`): pure functions of (tile, seed,
 # view), so every peer and the GPU producer's CPU twin agree. Listed in `.config/hakari.toml` final-excludes.
+[lib]
+doctest = false
+
 [dependencies]
 sf_tunables.workspace = true
 

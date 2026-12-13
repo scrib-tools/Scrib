@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Bevy-free RPG primitives: inventory stacks, equipment, quests, journal, dialogue sessions"
 
+[lib]
+doctest = false
+
 [features]
 default = []
 # `BarkCue` / `BarkLine` as Bevy `Message`s, `BarkQueue`, `DialogueMemory`, `DialogueTick` as

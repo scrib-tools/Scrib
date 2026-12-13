@@ -7,6 +7,9 @@ license.workspace = true
 description = "Where base content lives on disk: a folder beside the exe, else the checkout it was built from (mods.md \"Base content folders\")"
 
 # No dependencies: every core that ships default content may use it.
+[lib]
+doctest = false
+
 [dependencies]
 
 [dev-dependencies]

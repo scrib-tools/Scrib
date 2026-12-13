@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 default = []
 # Bake steps on sf_bake (terrain.tile, terrain.pyramid, ...) and the store reader.

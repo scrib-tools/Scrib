@@ -7,6 +7,9 @@ license.workspace = true
 
 # Thin (ARCHITECTURE §8b rule 6): two state types and a plugin. The app gates world plugins'
 # public system sets with them; no framework crate needs to know the phase.
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }

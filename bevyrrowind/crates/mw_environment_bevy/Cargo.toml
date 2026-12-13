@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [features]
 # `bevyrrowind/status` weather (`weather::LiveWeather`, `live_weather`); the app's `remote` turns it on.
 remote = ["dep:serde", "dep:schemars"]

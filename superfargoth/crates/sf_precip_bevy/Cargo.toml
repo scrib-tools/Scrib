@@ -7,6 +7,9 @@ license.workspace = true
 
 # Thin (ARCHITECTURE §8b rule 6): no simulation, no CPU per-drop work. The
 # weather (sf_weather_bevy) writes `Precip`; this crate only draws it.
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true

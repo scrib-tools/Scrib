@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 description = "Morrowind RPG adapter: DIAL/INFO filtering, topic linking, journal, inventory and quest rules, result scripts"
 
+[lib]
+doctest = false
+
 [dependencies]
 mw_base.workspace = true
 serde = { version = "1", features = ["derive"] }

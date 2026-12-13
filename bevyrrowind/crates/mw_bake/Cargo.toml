@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 # DDS and KTX2 container parsing for CPU texture decodes (`textures`; both already in the tree via bevy_image).
 ddsfile = "0.6"

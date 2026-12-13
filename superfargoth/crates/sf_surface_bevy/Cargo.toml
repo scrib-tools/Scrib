@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # Thin (build-perf.md rule 6): the window, shelter and noise logic is Bevy-free (sf_surface::view).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true

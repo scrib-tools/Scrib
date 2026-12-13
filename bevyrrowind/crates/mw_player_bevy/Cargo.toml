@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [features]
 # Combat gizmos (hurt capsules, blade segments; O toggles them, `combat.rs`); the app's `dev` turns it on.
 debug = ["sf_combat_bevy/debug", "bevy_input/keyboard"]

@@ -9,6 +9,9 @@ description = "Bevy-free shared ids for superfargoth: the session PlayerId, Play
 # The one home of ids that several Bevy-free cores share (`sf_action` commands, `sf_rpg`
 # contexts), so neither depends on the other. Kept to serde (+ `bevy_ecs` behind `bevy`): `sf_net`
 # (N2) re-exports from here.
+[lib]
+doctest = false
+
 [features]
 default = []
 # `GameClock` as a Bevy `Resource` (clock.md C2; the `sf_vfs` precedent: Bevy only behind a feature).

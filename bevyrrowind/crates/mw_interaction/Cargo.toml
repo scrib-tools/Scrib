@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 
 # Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
 [dependencies]
 # Slot frames and approach points in the object's frame.
 glam.workspace = true

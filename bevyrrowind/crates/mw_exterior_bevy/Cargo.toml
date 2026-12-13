@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 # The umbrella crate: `exterior::run` builds the game `App` with `DefaultPlugins` (as the binary did);
 # `audio` puts `AudioPlugin` in it. Asked for here, not in the app, so the hack carries it

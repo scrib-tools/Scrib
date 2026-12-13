@@ -8,6 +8,9 @@ license.workspace = true
 
 # Bevy-free core (build-perf.md rule 1): in hakari's final-excludes. navmesh-rs is pinned and
 # vendored at the workspace root (`superfargoth/vendor/navmesh-rs`, own patch: `DetachedQuery`).
+[lib]
+doctest = false
+
 [dependencies]
 glam.workspace = true
 navmesh-rs.workspace = true

@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [dependencies]
 serde.workspace = true
 # `PlayerLaw`, `CrimeLedger`, `BountyCause`: the crime record (LW17). Bevy-free.

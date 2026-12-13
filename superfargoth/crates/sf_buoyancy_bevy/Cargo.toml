@@ -7,6 +7,9 @@ license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6): the maths are Bevy-free (`sf_water::buoyancy`), the pontoons
 # and the impulse path are `sf_physics`; this crate only schedules them.
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }

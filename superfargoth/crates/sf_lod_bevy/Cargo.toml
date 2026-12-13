@@ -7,6 +7,9 @@ license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6). The far-field logic (node tree,
 # lead bands, residency rule, formats) is Bevy-free in sf_lod.
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 # Loaders for .sfnode / .sffar / .sfimp, embedded shaders.

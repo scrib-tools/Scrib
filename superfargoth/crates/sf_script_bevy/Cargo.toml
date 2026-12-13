@@ -7,6 +7,9 @@ license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6): no rendering, no input crate. The
 # Luau runtime is `sf_script` (Bevy-free); this crate only schedules it.
+[lib]
+doctest = false
+
 [dependencies]
 # App, Plugin, schedules (PreUpdate, Update, PostUpdate).
 bevy_app = { workspace = true, features = ["std"] }

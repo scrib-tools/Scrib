@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 default = ["send"]
 # `mlua/send`: contexts are `Send + Sync`, so the runtime is an ordinary Bevy resource (scripting.md R2;

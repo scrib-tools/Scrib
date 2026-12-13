@@ -8,6 +8,9 @@ license.workspace = true
 
 # Thin Bevy crate over the Bevy-free `sf_rockgen` (ARCHITECTURE §8b rules 1 and 6, minimal Bevy features;
 # spec `docs/specs/rockgen.md` RG-3).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 # Embedded shader, Handle.

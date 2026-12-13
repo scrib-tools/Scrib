@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6). A dev plugin: the app adds it with the console.
+[lib]
+doctest = false
+
 [dependencies]
 # App, Plugin, Update.
 bevy_app = { workspace = true, features = ["std"] }

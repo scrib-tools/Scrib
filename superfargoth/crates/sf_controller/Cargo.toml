@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 default = []
 # The `collision.cook` bake step (reads `mesh.cook` products through sf_model).

@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [features]
 # The app's `dev` build: `shipped_errors` keeps Bevy's panicking error handler.
 dev = []

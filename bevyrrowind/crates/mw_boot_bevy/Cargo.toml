@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [features]
 # The app's `dev` build: watched, swappable VFS snapshot and record hot reload (`hot_reload.rs`).
 dev = ["sf_vfs/watch"]

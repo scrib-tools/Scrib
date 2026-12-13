@@ -11,6 +11,9 @@ license.workspace = true
 # Only what B1-B4a use: later slices add bevy_camera, bevy_platform,
 # bevy_transform with the code that needs them (all of them are
 # already in the unified feature set, so adding them later is free).
+[lib]
+doctest = false
+
 [dependencies]
 # App, Plugin, schedules.
 bevy_app = { workspace = true, features = ["std"] }

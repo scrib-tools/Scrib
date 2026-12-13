@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 description = "Bevy-free camera rig math: third-person orbit, collision push-in, lock-on, first-person look limits, comfort"
 
+[lib]
+doctest = false
+
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 serde.workspace = true

@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 
 # Minimal Bevy (build-perf.md): the logic lives in `sf_stats`; this crate schedules it.
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }

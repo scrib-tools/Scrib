@@ -8,6 +8,9 @@ description = "Bevy-free melee combat core: moveset sheets, fighters and vitals,
 
 # A leaf off `sf_action` (combat.md "Crates"): combat edits rebuild only this crate, its shell and
 # the game crates that fight. Bevy-free, in hakari's `final-excludes`.
+[lib]
+doctest = false
+
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 ron.workspace = true

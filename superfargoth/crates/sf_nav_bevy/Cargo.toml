@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # Debug draw (nav.md "Debug draw"): tile polygons and recorded paths as immediate-mode gizmos,
 # off until `nav.draw` turns a layer on. Needs the app's gizmo plugin; dev builds only.

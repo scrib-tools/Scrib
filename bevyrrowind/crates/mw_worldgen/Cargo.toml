@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 blake3.workspace = true
 # WG-X5 flora placements (`flora`): poses and `sf_world::Placement`s; all already in mw_world's graph.

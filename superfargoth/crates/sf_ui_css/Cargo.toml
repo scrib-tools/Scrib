@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # The only crate that links bevy_flair and its MPL-2.0 Servo dependencies (ui.md R2b).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true

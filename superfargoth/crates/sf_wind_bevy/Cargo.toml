@@ -7,6 +7,9 @@ license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6). No sf_world_bevy: the app writes the
 # floating origin into `WindOrigin` (like sf_atmos_bevy's `CloudsOrigin`).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 # Assets<ShaderBuffer>, Assets<Shader>, uuid handles.

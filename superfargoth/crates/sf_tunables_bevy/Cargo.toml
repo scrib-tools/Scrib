@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # BRP methods `sf.tunables/list|get|set|reset` (registered into Bevy Remote's `RemoteMethods` in
 # `Plugin::finish`, so the app's own `RemotePlugin` keeps its methods). The JSON handlers themselves

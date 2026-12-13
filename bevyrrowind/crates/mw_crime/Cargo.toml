@@ -8,6 +8,9 @@ publish = false
 
 # Bevy-free core (build-perf.md rule 1): in hakari's final-excludes. No `sf_ai` dependency of its own
 # (crime-adapter.md "Who owns what": the awareness port is `mw_ai`'s).
+[lib]
+doctest = false
+
 [dependencies]
 # `placement_id`: a CELL ref's placement key.
 mw_world.workspace = true

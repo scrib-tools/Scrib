@@ -8,6 +8,9 @@ description = "Bevy-free generic game calendar for superfargoth: a data-driven `
 
 # clock.md "Calendar (C3)": strings and records, so not in `sf_ids` (ids + the integer clock).
 # Bevy-free and in hakari `final-excludes`: builds cold in seconds.
+[lib]
+doctest = false
+
 [features]
 default = []
 # `CalendarView` as a Bevy `Resource` (clock.md "Where"; the `sf_ids` pattern: Bevy only behind a feature).

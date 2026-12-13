@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 
 # Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
 [dependencies]
 serde.workspace = true
 # `VisibilityFactors`, `Stance`, `StatId`: the sight inputs crime turns into concealment (crime.md decision 6).

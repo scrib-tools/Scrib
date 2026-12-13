@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 # `GridSpec`, `ClothParams` for `cloth.cook` (the adapter's cloth rules).
 sf_anim.workspace = true

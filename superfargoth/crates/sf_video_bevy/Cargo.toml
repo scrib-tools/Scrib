@@ -8,6 +8,9 @@ license.workspace = true
 # Thin (ARCHITECTURE §8b rule 6): the decoders and the YUV conversion live in Bevy-free `sf_video`; this crate
 # only runs the decode thread, the clock and the image swap. `wgpu-types` names the image's size and format
 # (bevy_image doesn't re-export them; same version it uses, no new crate in the tree).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true

@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # BRP method `sf.scenekit/press` (registered into Bevy Remote's `RemoteMethods` in `Plugin::finish`).
 remote = ["dep:bevy_remote"]

@@ -7,6 +7,9 @@ license.workspace = true
 
 # Thin (ARCHITECTURE section 8b rule 6): the logic is Bevy-free (sf_audio). Codecs (wav, mp3) are
 # Bevy features the app turns on. bevy_math/bevy_transform are already in bevy_audio's graph.
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true

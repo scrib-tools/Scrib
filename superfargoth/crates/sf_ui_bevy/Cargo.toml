@@ -7,6 +7,9 @@ license.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6). `bevy_enhanced_input` itself pulls the `bevy` umbrella with only
 # its input features (mouse, keyboard, gamepad, touch, bevy_scene, bevy_log).
+[lib]
+doctest = false
+
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true

@@ -11,6 +11,9 @@ description = "Bevy-free action layer: commands, move rules, chooser, input buff
 # (B2a; already in the build through `sf_controller`). Slot lengths, windows and root paths come
 # in through the `SlotSource` trait, so `sf_anim_graph` never joins; the `MoveRule` type is plain
 # serde, so the shell registers it as an `sf_records` kind without a dependency here.
+[lib]
+doctest = false
+
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 ron.workspace = true

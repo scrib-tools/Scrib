@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [features]
 # `character` interactive runs serve BRP (`mw_devtools_bevy::remote`); the app's `remote` turns it on.
 remote = ["mw_devtools_bevy/remote"]

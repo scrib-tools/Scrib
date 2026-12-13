@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 bevy = { workspace = true, features = ["bevy_pbr", "bevy_world_serialization", "bevy_log", "dds", "tga", "bmp"] }
 sf_vfs = { workspace = true, features = ["bevy"] }

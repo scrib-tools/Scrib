@@ -9,6 +9,9 @@ license.workspace = true
 # Thin renderer over the Bevy-free core `sf_bigworld` (spec `docs/specs/big-world-rendering.md`). BW-2 ships no
 # plugin: the library is empty and the one target is the ceiling bench `forest_ceiling`. The renderer's own
 # dependencies arrive with the GPU producer (BW-3).
+[lib]
+doctest = false
+
 [dependencies]
 workspace-hack.workspace = true
 

@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # In-game debugger: the selected actor's plan text and outcome as gizmos, click-select through the
 # console overlay (`ai.select` with no id), an inspector row. Needs the app's gizmo plugin; dev

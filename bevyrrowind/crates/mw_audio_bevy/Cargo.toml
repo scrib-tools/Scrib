@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+doctest = false
+
 [features]
 # NPC voices, boots-weighted footsteps: dev builds until the owner hears
 # them (visual-checks AU-3..AU-5); the app's `dev` turns it on.
