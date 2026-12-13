@@ -209,10 +209,11 @@ Each slice: its test under a made-up mod (`Vfs::with_top_layer(MemSource)`, `sf_
 | V8 | texture profiles from `loaded.vfs` | a profile added by a mod resolves for a mod's `[texture] profile` |
 | V9 | worldgen tables, bake manifest helpers, `AnimSet` poses | replacing the site table changes `road_textures` |
 | V10 | scenes from the VFS; census guard: direct base reads outside tests and viewers baselined at 0 | `scenes/zz-mod.ron` adds `zz-scene`; `content-census --check` fails on a new `GAME.text` in game code |
-| V11 | level reload in place (dev): streaming index, actors, nav solids rebuilt; camera and clock kept | editing the open level's object list respawns it in a headless `level::live` app |
+| V11 | level reload in place (dev): streaming index, actors, nav solids rebuilt behind the loading screen and its progress bar; camera and clock kept | editing the open level's object list respawns it in a headless `level::live` app |
 
 Order: what the owner and players see first (levels, theme, strings), then live swaps, then bake inputs, which carry the
-most risk. V11 waits for the owner's go: it is new behaviour, not plumbing.
+most risk. V11: owner go 2026-12-13, on one condition: while the level rebuilds, the player sees that something is
+loading (the game's loading screen with its progress bar, reused, never a frozen frame).
 
 ### Risks
 
