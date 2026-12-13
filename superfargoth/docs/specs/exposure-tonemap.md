@@ -111,6 +111,14 @@ patches may still burn. Off on the lowest presets.
 `render.tonemap`: Bevy's ten + `gt7`. `render.grade.*`: saturation, temperature, highlights and shadows contrast, gain, lift (Bevy
 `ColorGrading`). `render.bloom*` as today. Default stays `tony_mcmapface` until the owner picks.
 
+**As built (contrast lab, 2026-12-13):** `mw_environment_bevy::look` (`LookPlugin`, beside `render.bloom`; `sf_sky_bevy` is at its crate
+size ratchet): `render.tonemap` (Bevy's ten, all available: our Bevy has `tonemapping_luts`), `render.grade.saturation` (every section),
+`.temperature` (global), `.contrast.highlights`, `.contrast.shadows`, `.gain`, `.lift` (every section), `render.sharpen` (CAS, 0 removes
+it). Defaults are Bevy's own; `neutral_defaults_are_bevys_identity` holds the identity. `exposure.compensation_stops` (`sf_sky`): stops
+brighter in auto, schedule and fixed; it moves the reference, not the expected reading (`exposure.expected.day` was no such knob: it
+acts only in auto and only through the eye's share). Kit rows: `levels/sky-light.kit.ron` "Look" tab, scenes `level-sky-light` and
+`balmora-sky-light` (check LOOK-1).
+
 ### Content as data
 
 Curve points, per-place reference EV and look defaults are records or tunable overrides in the base mod. The Image options page is a
@@ -131,6 +139,10 @@ Target: meter + adaptation + local exposure <= 0.4 ms GPU on High (a budget, not
    storm data) built 2026-12-08, 2c in part: the game adapts, outdoors and indoors**, see "Slice 2b, as built so far" and what is left there.
    Decide the metering source from what the frame holds (albedo available or not) and write it here.
    Tests: dusk never darker than deep night on the CPU model; curve hits its targets; reset on each cut; an override changes behaviour.
+0. **The look choice first (owner 2026-12-13):** a high-contrast look (lit areas and lights blowing out to white with bloom, the shade
+   really dark) is chosen by eye in LOOK-1 before local exposure and GT7. Local exposure must then be tuned not to lift the shade: it
+   reduces contrast by design (UE "Local Exposure" docs), so its shadow contrast stays near 1 unless the owner asks otherwise.
+   The grade tunables and `render.tonemap` of slice 3 are built (Look, "As built").
 3. **Local exposure + GT7 + grade tunables.** Tests: neutral settings are an identity; GT7 matches the reference code's values.
 4. **Test level `exposure-lab`** with generic kit rows for hour, weather and tunables: open ground with bright and dark surfaces, a shaded alley, a
    lamp-lit room with a door-sized opening, a dark tunnel. Live arms: old/new exposure, local on/off, tonemapper.

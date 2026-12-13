@@ -20,5 +20,7 @@ pub mod ready;
 pub mod scene_ab;
 pub mod switch_probe;
 pub mod switch_probe_model;
+#[cfg(test)]
+mod look_reach_tests;
 #[cfg(feature = "remote")]
 pub mod remote;

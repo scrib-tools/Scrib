@@ -450,8 +450,9 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     let wet_level = options.level.as_ref().and_then(crate::level::water_worldspace);
     // AIL-2b1: the AI lab's share of the AI indexes, wired once they all exist (after the doors, below).
     let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
-    if let Some(level) = options.level {
-        crate::level::add(&mut app, level, &options.store);
+    match options.level {
+        Some(level) => crate::level::add(&mut app, level, &options.store),
+        None => crate::level::kit::add(&mut app, None), // a cell scene's `kit:`
     }
     if let Some(w) = &options.worldgen {
         crate::worldgen::add(&mut app, &ext, w, &options.store, &manifest);

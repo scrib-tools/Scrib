@@ -247,7 +247,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     placements.extend(setup.placed.iter().cloned());
     actors::add(app, Arc::clone(&setup.actors));
     steps::add(app, &setup.level);
-    kit::add(app, &setup.level.name);
+    kit::add(app, Some(&setup.level.name));
     if let Some(content) = setup.texture_lab.clone() {
         texture_lab::add(app, content);
     }

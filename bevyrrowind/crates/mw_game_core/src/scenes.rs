@@ -41,6 +41,10 @@ pub struct SceneDef {
     /// (CONTRIBUTING "A look comparison is one scene with a live toggle").
     #[serde(default)]
     pub ab: Option<SceneAb>,
+    /// The scene's kit (`levels/<kit>.kit.ron`, any kit file): controls for a cell scene, or another kit for a level
+    /// (a level scene without one takes `levels/<level>.kit.ron`).
+    #[serde(default)]
+    pub kit: Option<String>,
 }
 
 /// A scene's live A/B: the two arms of one tunable. The scene starts on arm A, Tab switches, and

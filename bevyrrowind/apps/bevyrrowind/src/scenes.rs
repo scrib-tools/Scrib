@@ -119,6 +119,12 @@ fn parse(text: &str, source: &str) -> crate::Result<Vec<SceneDef>> {
         if s.cell.is_some() == s.level.is_some() {
             return Err(format!("{source}: scene {:?} needs exactly one of `cell` and `level`", s.name).into());
         }
+        // A scene's `kit:` names a kit file that exists and parses (any scene, a cell scene's too).
+        if let Some(kit) = &s.kit
+            && !matches!(mw_exterior_bevy::level::kit::find(kit), Ok(Some(_)))
+        {
+            return Err(format!("{source}: scene {:?}: kit {kit:?} is not a kit (levels/{kit}.kit.ron)", s.name).into());
+        }
     }
     // A look comparison names a tunable of this build and two values it takes (checked here,
     // before any window; the run checks again against what its plugins registered).
@@ -199,6 +205,16 @@ mod tests {
             assert!(s.fixed_camera(), "scene {}: `ab` needs a camera", s.name);
             assert!(s.hour.is_none() || s.flags.iter().any(|f| f == "--weather"), "scene {}: `ab` at an hour needs --weather", s.name);
         }
+    }
+
+    /// `kit:` gives any scene a kit file by name: a cell scene with a kit that exists loads, one naming no kit fails the load.
+    #[test]
+    fn a_scene_kit_names_a_kit_file() {
+        let scene = |kit: &str| format!(r#"#![enable(implicit_some)] (scenes: [(name: "made-up-town", cell: "Made Up Town", kit: "{kit}", description: "x")])"#);
+        let ok = parse(&scene("sky-light"), "test").expect("a real kit loads");
+        assert_eq!(ok[0].kit.as_deref(), Some("sky-light"));
+        let err = parse(&scene("made-up-kit"), "test").expect_err("no such kit").to_string();
+        assert!(err.contains("made-up-kit"), "{err}");
     }
 
     /// An `ab` on a tunable this build does not have, or with a value it refuses, fails the load.

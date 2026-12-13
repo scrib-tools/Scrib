@@ -308,7 +308,7 @@ pub fn bind_live(app: &mut App) {
         .add_feature_switch(&mw_environment_bevy::quality_tunables::SHELTER_SWITCH);
     mw_assets::add_parallax_tunables(app);
     if !app.is_plugin_added::<mw_environment_bevy::quality_tunables::BloomPlugin>() {
-        app.add_plugins(mw_environment_bevy::quality_tunables::BloomPlugin);
+        app.add_plugins((mw_environment_bevy::quality_tunables::BloomPlugin, mw_environment_bevy::look::LookPlugin));
     }
 }
 

@@ -1,13 +1,13 @@
-//! A level's scene kit (`levels/<name>.kit.ron` of the base folder, beside the level; `superfargoth/docs/specs/test-scene-kit.md`):
-//! the controls the scene's panel offers. Found as the level is ([`super::file_text`]), so a new kit is a new file and
-//! nothing here; parsed and validated on load; its rows' actions are registered by the lab's module
-//! and its bindings checked once the plugins are in (`sf_scenekit_bevy`).
+//! A scene's kit (`levels/<name>.kit.ron` of the base folder; `superfargoth/docs/specs/test-scene-kit.md`): the controls its
+//! panel offers, a level's own (beside the level) or any kit a scene names (`kit:` in `scenes.ron`, a cell scene's too). Found
+//! as levels are ([`super::file_text`]): a new kit is a new file. Its rows' actions are registered by the lab's module and its
+//! bindings checked once the plugins are in (`sf_scenekit_bevy`).
 
 use bevy::prelude::*;
 use sf_scenekit_bevy::sf_scenekit::Kit;
 use sf_scenekit_bevy::{ActiveKit, VerdictFile};
 
-/// The kit of level `name`, if it has one; a kit that does not parse is an error.
+/// The kit `name` (`levels/<name>.kit.ron`), if there is one; a kit that does not parse is an error.
 pub fn find(name: &str) -> Result<Option<Kit>, String> {
     let file = format!("{name}.kit.ron");
     if let Some((path, text)) = super::file_text(&file) {
@@ -16,17 +16,18 @@ pub fn find(name: &str) -> Result<Option<Kit>, String> {
     Ok(None)
 }
 
-/// Inserts the level's kit for the panel (and the verdict file in the user data folder), if it has one.
-pub fn add(app: &mut App, level: &str) {
-    match find(level) {
+/// Inserts the run's kit for the panel (and the verdict file in the user data folder): the scene's `kit:`, else `level`'s own.
+pub fn add(app: &mut App, level: Option<&str>) {
+    let scene = mw_game_core::scenes::active();
+    let Some(name) = scene.and_then(|s| s.kit.as_deref()).or(level) else { return };
+    match find(name) {
         Ok(Some(kit)) => {
-            let scene = mw_game_core::scenes::active().map_or_else(|| format!("level-{level}"), |s| s.name.clone());
-            info!("level {level}: scene kit {:?}, {} rows", kit.title, kit.rows().count());
-            app.insert_resource(ActiveKit { scene, kit });
+            info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());
+            app.insert_resource(ActiveKit { scene: scene.map_or_else(|| format!("level-{name}"), |s| s.name.clone()), kit });
             app.world_mut().get_resource_or_init::<VerdictFile>().path = mw_boot_bevy::mods::user_data().map(|d| d.join("scene-verdicts.toml"));
         }
         Ok(None) => {}
-        Err(e) => error!("level {level}: scene kit: {e}"),
+        Err(e) => error!("scene kit {name}: {e}"),
     }
 }
 

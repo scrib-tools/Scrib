@@ -401,3 +401,12 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   volumetric fog `sky.froxels.enabled`, sun visibility, far shadows, clouds, fog); badges honest (`startup only`, `hides`);
   and the numbers: which features cost the most (the FPS drop).
 - Status: confirmed 2026-11-23 (owner: "seems to be working fine"; which feature costs most not yet reported). Source: feature-toggles (FS-1a..FS-L3).
+
+### LOOK-1: the high-contrast look, chosen by eye (exposure-tonemap.md "Look", owner 2026-12-13)
+- Kind: test scene, dev build. `scene level-sky-light` first, then `scene balmora-sky-light` (brief: `owner_launch.sh --brief scene <name> LOOK-1`).
+- Keys: Alt+7 cycles the tonemapper (the line names the live one), Alt+8 bloom; Ctrl+Backspace, tab Look: exposure (stops), contrast
+  of the brights and of the shade, saturation, warmth, gain, lift, sharpening, bloom amount. Starts on today's look (TonyMcMapface, no grade).
+- Questions: a tonemapper where sunlit walls, sky and lights blow out while the shade stays dark? Bloom glows without going milky? Values
+  you would keep (note them)? Colours natural with the tonemapper you prefer?
+- Reachable (headless): `mw_devtools_bevy` `look_reach_tests` (rows bind catalog tunables, presses change the view). Not proven: the look.
+- Status: awaiting owner.

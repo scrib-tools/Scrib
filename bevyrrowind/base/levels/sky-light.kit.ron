@@ -1,6 +1,8 @@
 // The sky light check's controls (scene `level-sky-light`; test-scene-kit.md, test-levels.md "Sky light"). Alt+5 flips
 // `gi.sky.enabled` with the panel closed (free in the game's bindings); the scene line names the live side. Ctrl+Backspace
-// (pad L3+R3) opens the panel, where strength and floor are sliders.
+// (pad L3+R3) opens the panel, where strength and floor are sliders. The Look tab (LOOK-1, exposure-tonemap.md "Look"): Alt+7
+// cycles the tonemapper (the toast names the live one), Alt+8 bloom; exposure, the grade and sharpening are sliders. Scenes
+// `level-sky-light` and `balmora-sky-light` (its `kit:`) both carry this kit.
 Kit(
   title: "Sky light",
   sections: [
@@ -11,6 +13,19 @@ Kit(
       Slider( id: "floor", label: "Floor (the darkest it may get)", tunable: "gi.sky.floor", min: 0, max: 1, step: 0.05 ),
       Slider( id: "adapt", label: "How far the eye opens in deep dark", tunable: "exposure.adapt.dark_far", min: 0, max: 0.95, step: 0.05 ),
     ]),
+    ( name: "Look", rows: [
+      Choice( id: "tonemap", label: "Tonemapper", key: "Alt+7", tunable: "render.tonemap", options: ["tony_mcmapface", "aces_fitted", "agx", "blender_filmic", "khronos_pbr_neutral", "somewhat_boring_display_transform", "reinhard_luminance"] ),
+      Toggle( id: "bloom", label: "Bloom", key: "Alt+8", tunable: "render.bloom" ),
+      Slider( id: "bloom-amount", label: "Bloom amount", tunable: "render.bloom.intensity", min: 0, max: 0.6, step: 0.05 ),
+      Slider( id: "exposure", label: "Exposure (stops brighter)", tunable: "exposure.compensation_stops", min: -3, max: 3, step: 0.25, unit: "stops" ),
+      Slider( id: "contrast-bright", label: "Contrast of the brights", tunable: "render.grade.contrast.highlights", min: 0.5, max: 2, step: 0.05 ),
+      Slider( id: "contrast-shade", label: "Contrast of the shade", tunable: "render.grade.contrast.shadows", min: 0.5, max: 2, step: 0.05 ),
+      Slider( id: "saturation", label: "Saturation", tunable: "render.grade.saturation", min: 0, max: 2, step: 0.05 ),
+      Slider( id: "warmth", label: "Warmth", tunable: "render.grade.temperature", min: -0.05, max: 0.05, step: 0.005 ),
+      Slider( id: "gain", label: "Gain", tunable: "render.grade.gain", min: 0.5, max: 2, step: 0.05 ),
+      Slider( id: "lift", label: "Lift (below 0 crushes the shade)", tunable: "render.grade.lift", min: -0.1, max: 0.1, step: 0.01 ),
+      Slider( id: "sharpen", label: "Sharpening (0: off)", tunable: "render.sharpen", min: 0, max: 1, step: 0.05 ),
+    ]),
   ],
   checks: [
     ( id: "GI-sky-1", look_for: "from the start turn left and walk to the back of the long hall, wait 5 seconds, turn round and walk out; again with Alt+6 (eye adaptation off) and Alt+5 (sky light off); both start on", questions: [
@@ -18,6 +33,12 @@ Kit(
       "At the back of the hall, do your eyes open up enough?",
       "From the back of the hall, is the daylight outside blown out the way you wanted?",
       "Any flicker, halo or sudden change while walking?",
+    ]),
+    ( id: "LOOK-1", look_for: "in the sun, then in the hall or an alley: Alt+7 through the tonemappers, Alt+8 bloom on and off; then the panel's Look tab: exposure, the two contrasts and saturation until it is the high-contrast picture you want (note the values)", questions: [
+      "Is there a tonemapper where sunlit walls, sky and lights blow out to white while the shade stays dark?",
+      "With bloom on, do the brightest parts glow without the whole picture going milky?",
+      "Did you find exposure, contrast and saturation values you would keep as the game's look?",
+      "With the tonemapper you prefer, do colours stay natural (no orange skin, no neon blue)?",
     ]),
   ],
 )

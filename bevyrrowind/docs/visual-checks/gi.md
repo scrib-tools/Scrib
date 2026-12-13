@@ -43,3 +43,5 @@
   weather camera, the keys flip `gi.sky.enabled` and `exposure.mode`. Not proven: the look; the GPU pass on a level (the alley test with a GPU is `the_alley_is_darker_than_open_ground`).
 - Second look (owner 2026-12-09, 70b9b7d2): "okay now it works inside the tunnel". The four questions were not answered one by one.
 - Status: works in the test level (owner 2026-12-09); open: a real town (Balmora, noon, broken clouds), then the default can go on.
+- Real town (2026-12-13): `scene balmora-sky-light`, Balmora noon `--weather cloudy`, eye height by the Odai bridge (ph-balmora-colliders'
+  camera lowered; canal and stairs in view, arches not checked), same flags and kit as the level. Reachable: `mw_devtools_bevy` `look_reach_tests`.

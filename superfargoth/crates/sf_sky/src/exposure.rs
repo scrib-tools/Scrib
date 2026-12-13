@@ -185,6 +185,14 @@ pub const INDOOR_EXPECTED: Def<f32> = post(
         .source(Source::Guess),
 );
 
+/// `exposure.compensation_stops`: [`ExposureSettings::compensation_stops`], the photographer's exposure compensation.
+pub const COMPENSATION: Def<f32> = post(
+    def!(float "exposure.compensation_stops" = 0.0)
+        .range(-6.0, 6.0)
+        .help("Exposure compensation, stops: positive brighter, negative darker, in every mode (auto, schedule, fixed)")
+        .source(Source::Industry("UE `Exposure Compensation` (PostProcessSettings::AutoExposureBias), a camera's EV compensation dial")),
+);
+
 /// This module's tunables; `sf_sky_bevy`'s `SkyPlugin` binds them.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &MODE,
@@ -207,6 +215,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &EXPECTED_DAY,
     &INDOOR,
     &INDOOR_EXPECTED,
+    &COMPENSATION,
 ];
 
 /// Who decides the camera's exposure.
@@ -356,6 +365,9 @@ pub struct ExposureSettings {
     /// Indoors where the place says nothing: reference EV100 and expected offset.
     pub indoor_ev100: f32,
     pub indoor_expected: f32,
+    /// Stops brighter (negative: darker) than the reference everywhere, in every mode: the reference and the fixed value
+    /// move, the expected reading does not, so the eye adapts around the moved reference.
+    pub compensation_stops: f32,
 }
 
 impl Default for ExposureSettings {
@@ -371,6 +383,7 @@ impl Default for ExposureSettings {
             expected: ExpectedOffset::default(),
             indoor_ev100: INDOOR.default_value(),
             indoor_expected: INDOOR_EXPECTED.default_value(),
+            compensation_stops: COMPENSATION.default_value(),
         }
     }
 }
@@ -385,13 +398,20 @@ pub struct Anchor {
 impl ExposureSettings {
     /// Under the sky: `schedule_ev100` is [`crate::SkyState::ev100`].
     pub fn outdoors(&self, schedule_ev100: f32, sun_deg: f32) -> Anchor {
-        Anchor { reference_ev100: schedule_ev100, expected_ev100: schedule_ev100 + self.expected.at(sun_deg) }
+        let expected_ev100 = schedule_ev100 + self.expected.at(sun_deg);
+        Anchor { reference_ev100: schedule_ev100 - self.compensation_stops, expected_ev100 }
     }
 
     /// Inside `place`, the reference kept within `range`.
     pub fn indoors(&self, place: &ExposurePlace, range: &crate::ExposureRange) -> Anchor {
         let reference_ev100 = range.clamp(place.ev100.unwrap_or(self.indoor_ev100));
-        Anchor { reference_ev100, expected_ev100: reference_ev100 + place.expected.unwrap_or(self.indoor_expected) }
+        let expected_ev100 = reference_ev100 + place.expected.unwrap_or(self.indoor_expected);
+        Anchor { reference_ev100: reference_ev100 - self.compensation_stops, expected_ev100 }
+    }
+
+    /// The camera's EV100 in [`ExposureMode::Fixed`]: the fixed value, compensated.
+    pub fn fixed(&self) -> f32 {
+        self.fixed_ev100 - self.compensation_stops
     }
 
     /// Where the eye settles for a scene that meters `metered_ev100`.
@@ -466,6 +486,21 @@ mod tests {
         assert!((s.settled(&room, &range, -8.0) - 4.5).abs() < 1e-6 && (s.settled(&room, &range, 40.0) - 16.0).abs() < 1e-6);
         assert!((s.expected.at(-30.0) - s.expected.night).abs() < 1e-6 && (s.expected.at(60.0) - s.expected.day).abs() < 1e-6);
         assert!((s.expected.at(0.0) - s.expected.horizon).abs() < 1e-6);
+    }
+
+    /// Compensation moves where the eye settles by exactly its stops, outdoors and indoors, and the fixed value; the
+    /// expected reading stays, so the eye's departure is the same.
+    #[test]
+    fn compensation_moves_the_result_by_its_stops() {
+        let range = ExposureRange { min_ev100: 4.5, max_ev100: 16.0 };
+        let (plain, bright) = (ExposureSettings::default(), ExposureSettings { compensation_stops: 1.5, ..ExposureSettings::default() });
+        for (a, b) in [(plain.outdoors(13.0, 45.0), bright.outdoors(13.0, 45.0)), (plain.indoors(&ExposurePlace::default(), &range), bright.indoors(&ExposurePlace::default(), &range))] {
+            assert!((a.reference_ev100 - b.reference_ev100 - 1.5).abs() < 1e-6 && (a.expected_ev100 - b.expected_ev100).abs() < 1e-6, "{a:?} {b:?}");
+            let metered = a.expected_ev100 + 0.7;
+            assert!((plain.settled(&a, &range, metered) - bright.settled(&b, &range, metered) - 1.5).abs() < 1e-5, "auto: 1.5 stops brighter");
+        }
+        assert!((plain.fixed() - bright.fixed() - 1.5).abs() < 1e-6, "fixed");
+        assert!((plain.outdoors(13.0, 45.0).reference_ev100 - 13.0).abs() < 1e-6, "0 is no change");
     }
 
     #[test]

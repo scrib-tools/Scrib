@@ -4,6 +4,7 @@
 
 pub mod breath;
 pub mod float;
+pub mod look;
 pub mod night_sky;
 pub mod quality_tunables;
 pub mod render;

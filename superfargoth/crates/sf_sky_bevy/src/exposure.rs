@@ -114,12 +114,12 @@ pub(crate) fn build(app: &mut App) {
     let _b = app.add_tunable(&exposure::EXPECTED_DAY).bind_resource(|c: &mut Config, v| c.0.expected.day = v);
     let _b = app.add_tunable(&exposure::INDOOR).bind_resource(|c: &mut Config, v| c.0.indoor_ev100 = v);
     let _b = app.add_tunable(&exposure::INDOOR_EXPECTED).bind_resource(|c: &mut Config, v| c.0.indoor_expected = v);
+    let _b = app.add_tunable(&exposure::COMPENSATION).bind_resource(|c: &mut Config, v| c.0.compensation_stops = v);
     app.add_systems(Update, drive.after(crate::evaluate_sky).in_set(SkySystems::Apply));
 }
 
 pub(crate) fn finish(app: &mut App) {
-    let on = app.is_plugin_added::<AutoExposurePlugin>();
-    app.insert_resource(AutoExposureSupport(on));
+    app.insert_resource(AutoExposureSupport(app.is_plugin_added::<AutoExposurePlugin>()));
 }
 
 /// Width and height of the metering mask, texels (the shader reads the nearest one).
@@ -211,7 +211,7 @@ fn drive(
             CameraPlace::Sky => s.outdoors(sky.0.ev100, sky.0.celestial.sun.elevation_deg()),
             CameraPlace::Indoors(p) => s.indoors(p, range),
         };
-        let wanted = if mode == ExposureMode::Fixed { s.fixed_ev100 } else { anchor.reference_ev100 };
+        let wanted = if mode == ExposureMode::Fixed { s.fixed() } else { anchor.reference_ev100 };
         if exposure.ev100 != wanted {
             exposure.ev100 = wanted;
         }

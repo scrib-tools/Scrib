@@ -80,7 +80,7 @@ function brief(scene, wanted, every) {
     }
 
     // ---- the kit ----
-    const kitPath = entry.level && `base/levels/${entry.level}.kit.ron`;
+    const kitPath = (entry.kit || entry.level) && `base/levels/${entry.kit || entry.level}.kit.ron`;
     const kit = kitPath && existsSync(join(GAME, kitPath)) ? read(kitPath) : null;
     const kitKeys = []; // [key, label]
     const kitChecks = new Map(); // id -> {look_for, questions}

@@ -15,11 +15,12 @@ remote = ["dep:serde", "dep:schemars"]
 # `render.rs` warns when `--rt` runs without it; the app's `solari` turns it on.
 solari = []
 # DLSS: the project id before `DefaultPlugins` (`RenderSettings::init`); the app's `dlss` turns it on.
-dlss = ["dep:bevy_anti_alias", "bevy_anti_alias/dlss"]
+dlss = ["bevy_anti_alias/dlss"]
 
 [dependencies]
 # Sub-crates, as the framework's plugin crates take them (superfargoth ARCHITECTURE §8b rule 6).
-bevy_anti_alias = { workspace = true, optional = true }
+# Contrast adaptive sharpening (`look`, `render.sharpen`); DLSS with the `dlss` feature.
+bevy_anti_alias.workspace = true
 bevy_app = { workspace = true, features = ["std"] }
 # The generated world's lake and river meshes (`worldgen_water`); the `dlss` feature's project id too.
 bevy_asset.workspace = true

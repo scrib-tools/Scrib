@@ -1,6 +1,6 @@
 //! What the owner's GI-sky-1 check asks is there to see (CONTRIBUTING "A check is proven reachable first"): the level loads
 //! with its six spots near the start, every spot's roofs and walls draw into the shelter maps and the ground does not,
-//! the camera is one the sky visibility reaches, and the kit's keys flip `gi.sky.enabled` and `exposure.mode`. No window, no GPU, no install.
+//! the camera is one the sky visibility reaches (its kit: `mw_devtools_bevy`'s `look_reach_tests`). No window, no GPU, no install.
 
 use std::sync::Arc;
 
@@ -9,10 +9,7 @@ use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use mw_game_core::exterior::ExteriorCamera;
 use sf_level::{Level, Shape};
-use sf_scenekit_bevy::sf_scenekit::{Kit, KitValue, Row};
-use sf_scenekit_bevy::{ActiveKit, ScenekitPlugin, press};
 use sf_surface_bevy::{NoSurfaceShelter, SurfaceWeatherCamera};
-use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_world_bevy::WorldspaceRegistry;
 
 use super::{ActiveLevel, LevelSetup};
@@ -121,39 +118,7 @@ fn a_level_that_asks_gets_the_surface_layer_on_its_camera() {
     assert!(!run(false), "a level without it leaves the camera alone");
 }
 
-/// The kit finds its tunables, its key is an Alt+digit on the A/B row, and pressing it flips `gi.sky.enabled` and the scene
-/// line's live arm; the sliders bind `gi.sky.strength` and `gi.sky.floor`.
-#[test]
-fn the_kit_key_flips_the_sky_light_tunable() {
-    let kit = super::kit::find(NAME).expect("the kit parses").expect("the level has a kit");
-    let keys = kit.quick_keys();
-    assert_eq!(keys.len(), 2);
-    assert_eq!((keys[1].0.label().as_str(), keys[1].1.id()), ("Alt+6", "eye"));
-    let (key, row) = &keys[0];
-    assert_eq!((key.label().as_str(), row.id()), ("Alt+5", "sky"));
-    assert!(matches!(row, Row::Ab { tunable, .. } if tunable == "gi.sky.enabled"));
-    assert_eq!(kit.tunables().collect::<Vec<_>>(), ["gi.sky.enabled", "exposure.mode", "gi.sky.strength", "gi.sky.floor", "exposure.adapt.dark_far"]);
-
-    let mut app = App::new();
-    app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
-    app.register_tunables(sf_surface_bevy::TUNABLES);
-    app.register_tunables(sf_sky_bevy::sf_sky::exposure::TUNABLES);
-    app.insert_resource(ActiveKit { scene: "level-sky-light".into(), kit: Kit::parse(&mw_base::GAME.text("levels/sky-light.kit.ron")).unwrap() });
-    app.add_plugins(ScenekitPlugin);
-    app.update();
-    let on = |app: &App| {
-        let t = app.world().resource::<Tunables>();
-        t.get(t.id("gi.sky.enabled").unwrap()).to_string()
-    };
-    assert_eq!(on(&app), "off", "off by default in the game; the scene's flag turns it on");
-    press(app.world_mut(), "sky", Some(KitValue::Index(0))).expect("arm A");
-    assert_eq!(on(&app), "on");
-    assert_eq!(press(app.world_mut(), "sky", None).as_deref(), Ok("Sky light: on -> off"));
-    assert_eq!(on(&app), "off");
-    assert_eq!(press(app.world_mut(), "sky", None).as_deref(), Ok("Sky light: off -> on"));
-    assert_eq!(on(&app), "on");
-    assert_eq!(press(app.world_mut(), "eye", None).as_deref(), Ok("Eye adaptation: on -> off"));
-}
+// The kit (shared with `balmora-sky-light`): `mw_devtools_bevy`'s `look_reach_tests`.
 
 /// The scene's flags: noon, clear, the eye adapting, the sky light on at the start.
 #[test]
