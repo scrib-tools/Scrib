@@ -242,6 +242,15 @@ in the running game within 2 s on Windows.
 - Adopt only if the gates get at least 30 % faster and a week of use shows no lost panics or miscompiles; it
   needs its own target folder.
 
+## Stopping point (owner 2026-12-13)
+
+Done this session: base content read at run time (0 embeds), root-entry features (crate-graph slice 1), `doctest = false`
+in 143 crates, `[profile.test] debug = 0`, `mw_testkit` (S1, S2), the check-first rule, a crate size gate in CI.
+Parked to save usage, in order of minutes saved per week: the walkers split S3b-d (~100, after S3a), the exterior split
+S4a/b (~45), the next big crates (`mw_bake`, `sf_interaction(_bevy)`, `sf_sky_bevy`, `mw_player_bevy`), crate-graph
+slices 2-6, an early end for "eventually" watch tests. Specs: `superfargoth/docs/specs/crate-splits.md`, `crate-graph.md`.
+Mod support (base content V1-V11, `specs/base-content.md`) is designed and approved, not build speed.
+
 ## Watch list (not usable yet)
 
 | what | why it matters to us | status (checked 2026-12-13) |
