@@ -212,6 +212,7 @@ the floor; kit rows Alt+1 adds 1,000 items, Alt+2 moves the player into a tight 
 | INV8 | Quick wheel (owner: RDR2 hold-open): assign, hold to open, pick, use in play, combat's quick item fed (scaffold removed) | assign potions, drink in `level-sparring` |
 | INV9 | Tight-room framings with the sphere cast | Alt+2, open the inventory |
 | INV10 | Container on the shared screen | loot the crate in the scene |
+| INV10b | Crosshair loot (QuickLootIE, owner go 2026-12-14): a short list beside the crosshair when looking at a container or body, take / take all / open the full screen, without pausing; designed with the interaction prompt rework (interaction.md "Prompt rework") | look at the crate, take one item, take all |
 | INV11 | Barter on the shared screen | a trader added to the scene |
 | INV12 | Big inventories: new markers, pad search, list/grid switch | Alt+1, find one item with each device |
 
@@ -234,7 +235,7 @@ Taken into the slices (each builder reads the research file's block for its mod)
   stored flags; item counter by the header, wrap-around focus, the count dialog only for stacks over a tunable (6).
 - Already matched: OpenMW's pad map (A use, X drop, B close, X take all in a container), Ctrl one / Shift stack, one
   list model for inventory, container and barter, the capacity bar.
-- Not taken without the owner: looting from a crosshair list without opening a screen (QuickLootIE), a new slice.
+- Looting from a crosshair list without opening a screen (QuickLootIE): slice INV10b (owner go 2026-12-14).
 
 ## Owner decisions (2026-12-14)
 
