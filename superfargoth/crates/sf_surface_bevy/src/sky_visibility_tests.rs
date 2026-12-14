@@ -91,6 +91,8 @@ fn the_undersides_are_drawn_and_taken_in_with_the_shelter_map() {
     app.world_mut().spawn((Camera::default(), SurfaceWeatherCamera, GlobalTransform::default(), DepthPrepass, Msaa::Off));
     app.world_mut().spawn((Mesh3d::default(), GlobalTransform::from_xyz(3.0, 4.0, 0.0), InheritedVisibility::VISIBLE));
     app.finish();
+    // The switch starts off (on by default since e1d6921c): the debug view alone, then the switch turning on.
+    set(&mut app, &SKY_ENABLED, Value::Bool(false));
     // A debug view alone asks for the maps, without undersides.
     app.world_mut().resource_mut::<SurfaceDebug>().0 = sf_surface::view::DebugView::Exposure;
     app.update();
