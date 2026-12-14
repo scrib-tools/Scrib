@@ -52,6 +52,8 @@ pub struct SurfaceUniform {
     /// `FLAG_*`.
     pub flags: u32,
     pub debug: DebugView,
+    /// The puddle water level's cap (`misc.z`; `surface.puddle.level_cap`, `crate::puddle`).
+    pub puddle_level_cap: f32,
     /// x: animation seconds (wrapped at `sf_surface::layer::RIPPLE_TIME_WRAP_S`, still while no
     /// rings show), y: rain at the camera (0..1; puddle rings, W4).
     pub time: Vec4,
@@ -92,6 +94,7 @@ impl Default for SurfaceUniform {
             shelter: Vec4::ZERO,
             flags: 0,
             debug: DebugView::Off,
+            puddle_level_cap: sf_surface::layer::PUDDLE_LEVEL_CAP,
             time: Vec4::ZERO,
             canopy: Vec4::ZERO,
             cover: [Vec4::ZERO; 2],
@@ -129,7 +132,7 @@ impl SurfaceUniform {
         s[U_WINDOW] = f(self.window);
         s[U_CELLS] = self.cells.to_array().map(|v| v as u32);
         s[U_SHELTER] = f(self.shelter);
-        s[U_MISC] = [self.flags, self.debug as u32, 0, 0];
+        s[U_MISC] = [self.flags, self.debug as u32, self.puddle_level_cap.to_bits(), 0];
         s[U_TIME] = f(self.time);
         s[U_CANOPY] = f(self.canopy);
         s[U_COVER] = f(self.cover[0]);

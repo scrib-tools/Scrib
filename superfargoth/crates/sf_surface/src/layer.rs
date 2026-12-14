@@ -18,6 +18,9 @@
 //!   turns to water (mirror gloss, F0 0.02, flat normal). The level comes from the puddle state
 //!   and a pool site score (noise, plus terrain concavity), in the form of Clockwork's
 //!   `surfaceWater` height branch (`1 + (pool - 1 + reach) / PUDDLE_DEPTH` against the height);
+//!   its level is capped under the tops (`PUDDLE_LEVEL_CAP`, live as `surface.puddle.level_cap`; a
+//!   terrain hollow lifts the cap by `BASIN_FLOOD`), so on open ground grout fills first and tops
+//!   stay dry (Lagarde's accumulated water; owner 2026-12-15, Caldera cobbles drowned);
 //!   only level faces hold water (≤ 2° full, none from 4°, on the true surface: a mesh's face
 //!   normal, the terrain's height field; Clockwork's 0.94..0.99 ramp let ~15° slopes flood).
 //! - Rain rings (W4): the ring profile of `files/shaders/lib/water/rain_ripples.glsl` (`blip`,
@@ -56,6 +59,12 @@ pub const PUDDLE_FLAT_LOW: f32 = 0.994_522;
 pub const PUDDLE_FLAT_HIGH: f32 = 0.998_630;
 pub const BASIN_FULL_M: f32 = 0.1;
 pub const BASIN_POOL: f32 = 0.35;
+/// How far a full terrain hollow lifts the water level's cap (height units): past 1 − `level cap`
+/// the water floods over the tops of the surface's relief.
+pub const BASIN_FLOOD: f32 = 1.0;
+/// Default of the live tunable `surface.puddle.level_cap`: the water level's cap on open ground,
+/// in height units (0..1 is the surface's relief from its lowest point to its tops).
+pub const PUDDLE_LEVEL_CAP: f32 = 0.6;
 pub const PUDDLE_ROUGHNESS: f32 = 0.06;
 pub const POOL_TILE_M: f32 = 64.0;
 /// Object height from albedo luminance: dark grout and cracks fill first (Clockwork).
@@ -115,7 +124,7 @@ pub const ORIGIN_GRID_M: f32 = 256.0;
 
 /// The named shader constants, as `layer.wesl` or the shared `rain_rings.wesl` declares them
 /// (`const NAME: f32 = v;`).
-pub const SHADER_CONSTANTS: [(&str, f32); 48] = [
+pub const SHADER_CONSTANTS: [(&str, f32); 49] = [
     ("POROSITY_ROUGH_LOW", POROSITY_ROUGH_LOW),
     ("POROSITY_ROUGH_SPAN", POROSITY_ROUGH_SPAN),
     ("WET_DARK_POROUS", WET_DARK_POROUS),
@@ -132,6 +141,7 @@ pub const SHADER_CONSTANTS: [(&str, f32); 48] = [
     ("PUDDLE_FLAT_HIGH", PUDDLE_FLAT_HIGH),
     ("BASIN_FULL_M", BASIN_FULL_M),
     ("BASIN_POOL", BASIN_POOL),
+    ("BASIN_FLOOD", BASIN_FLOOD),
     ("PUDDLE_ROUGHNESS", PUDDLE_ROUGHNESS),
     ("POOL_TILE_M", POOL_TILE_M),
     ("HEIGHT_FROM_LUMA", HEIGHT_FROM_LUMA),
@@ -266,15 +276,24 @@ pub fn height_of(luma: f32) -> f32 {
     (HEIGHT_FROM_LUMA * luma).clamp(0.0, 1.0)
 }
 
-/// Water depth over the height map, in height units (`surface_puddle`): the water level
-/// `(pool - 1 + reach) / PUDDLE_DEPTH` minus the height; `p` the puddle state (0..1, sheltered).
-pub fn puddle_depth(p: f32, pool: f32, height: f32) -> f32 {
-    (pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH - height
+/// The water level against the height map (`surface_puddle`), in height units: the state and the
+/// pool score raise it, `(pool - 1 + reach·p) / PUDDLE_DEPTH` (Clockwork's `surfaceWater`), but
+/// never past `level_cap` plus the terrain hollow's flood (`basin` meters, [`BASIN_FLOOD`] at
+/// full). On open ground the cap sits under the tops (Lagarde's accumulated water: grout and
+/// cracks fill first, tops stay dry); a real hollow lifts it over them.
+pub fn puddle_level(p: f32, pool: f32, basin: f32, level_cap: f32) -> f32 {
+    let cap = level_cap + BASIN_FLOOD * (basin / BASIN_FULL_M).clamp(0.0, 1.0);
+    ((pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH).min(cap)
+}
+
+/// Water depth over the height map, in height units: the level minus the height.
+pub fn puddle_depth(p: f32, pool: f32, basin: f32, height: f32, level_cap: f32) -> f32 {
+    puddle_level(p, pool, basin, level_cap) - height
 }
 
 /// Standing water (0..1) on a face: level x the soft shoreline over the depth.
-pub fn puddle(p: f32, pool: f32, height: f32, up: f32) -> f32 {
-    puddle_flat(up) * smoothstep(0.0, PUDDLE_EDGE, puddle_depth(p, pool, height))
+pub fn puddle(p: f32, pool: f32, basin: f32, height: f32, up: f32, level_cap: f32) -> f32 {
+    puddle_flat(up) * smoothstep(0.0, PUDDLE_EDGE, puddle_depth(p, pool, basin, height, level_cap))
 }
 
 /// The surface under standing water (`surface_puddle_material`): water's roughness and F0 on a
@@ -574,21 +593,21 @@ mod tests {
     #[test]
     fn puddles_fill_from_the_lows_and_dry_back() {
         // No puddle state, no water, whatever the site.
-        assert_eq!(puddle(0.0, 1.0, 0.0, 1.0), 0.0);
+        assert_eq!(puddle(0.0, 1.0, 0.0, 0.0, 1.0, PUDDLE_LEVEL_CAP), 0.0);
         // Full state: the reach submerges pools past 1 - reach (+ depth over the height map).
         let line = 1.0 - PUDDLE_REACH;
-        assert_eq!(puddle(1.0, line, 0.0, 1.0), 0.0);
-        assert!(puddle_depth(1.0, line + 0.05, 0.5).abs() < 1e-5);
-        assert_eq!(puddle(1.0, line + 0.07, 0.5, 1.0), 1.0);
+        assert_eq!(puddle(1.0, line, 0.0, 0.0, 1.0, PUDDLE_LEVEL_CAP), 0.0);
+        assert!(puddle_depth(1.0, line + 0.05, 0.0, 0.5, PUDDLE_LEVEL_CAP).abs() < 1e-5);
+        assert_eq!(puddle(1.0, line + 0.07, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP), 1.0);
         // Shoreline: half way through the edge, smoothstep's half.
         let half = line + PUDDLE_DEPTH * (0.5 + 0.5 * PUDDLE_EDGE);
-        assert!((puddle(1.0, half, 0.5, 1.0) - 0.5).abs() < 1e-3);
+        assert!((puddle(1.0, half, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP) - 0.5).abs() < 1e-3);
         // Lows (cracks, dark grout) fill first; a smaller state reaches fewer sites.
-        assert!(puddle(1.0, line + 0.04, 0.2, 1.0) > puddle(1.0, line + 0.04, 0.6, 1.0));
-        assert!(puddle(0.5, line + 0.07, 0.5, 1.0) < puddle(1.0, line + 0.07, 0.5, 1.0));
+        assert!(puddle(1.0, line + 0.04, 0.0, 0.2, 1.0, PUDDLE_LEVEL_CAP) > puddle(1.0, line + 0.04, 0.0, 0.6, 1.0, PUDDLE_LEVEL_CAP));
+        assert!(puddle(0.5, line + 0.07, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP) < puddle(1.0, line + 0.07, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP));
         // Only level faces: none on a 30 degree slope or a wall (more in `no_puddles_on_slopes`).
-        assert_eq!(puddle(1.0, 1.0, 0.0, 0.85), 0.0);
-        assert_eq!(puddle(1.0, 1.0, 0.0, 0.0), 0.0);
+        assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, 0.85, PUDDLE_LEVEL_CAP), 0.0);
+        assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, 0.0, PUDDLE_LEVEL_CAP), 0.0);
         assert_eq!(puddle_flat(PUDDLE_FLAT_HIGH), 1.0);
         // Terrain concavity raises the pool score, capped at BASIN_FULL_M; bumps (negative) don't.
         assert_eq!(pool(0.5, 0.0), 0.5);
@@ -598,6 +617,22 @@ mod tests {
         assert_eq!(pool(0.9, 1.0), 1.0);
         assert_eq!(height_of(0.25), 0.5);
         assert_eq!(height_of(0.9), 1.0);
+    }
+
+    #[test]
+    fn the_level_cap_keeps_tops_dry_until_a_hollow_floods_them() {
+        // Full puddle state, pool 1: the uncapped level is 3 height units, over every top.
+        let w = |height: f32, basin: f32, cap: f32| puddle(1.0, 1.0, basin, height, 1.0, cap);
+        assert_eq!(puddle_level(1.0, 1.0, 0.0, PUDDLE_LEVEL_CAP), PUDDLE_LEVEL_CAP);
+        // Default cap: a top at 0.9 is dry, a gap at 0.1 is wet.
+        assert_eq!(w(0.9, 0.0, PUDDLE_LEVEL_CAP), 0.0);
+        assert_eq!(w(0.1, 0.0, PUDDLE_LEVEL_CAP), 1.0);
+        // Cap 1.5: everything floods (the old look).
+        assert_eq!(w(0.9, 0.0, 1.5), 1.0);
+        // A full hollow lifts the default cap over the tops.
+        assert_eq!(w(0.9, BASIN_FULL_M, PUDDLE_LEVEL_CAP), 1.0);
+        // Under the cap the level is the old one: a small state still reaches few sites.
+        assert!((puddle_level(0.5, 0.8, 0.0, 1.5) - (0.8 - 1.0 + 0.15) / PUDDLE_DEPTH).abs() < 1e-5);
     }
 
     #[test]
@@ -615,19 +650,19 @@ mod tests {
                     let (g, basin) = ground([h(r, 0.0), h(-r, 0.0), h(0.0, r), h(0.0, -r)], 0.0, r);
                     let up = up_of_gradient(g);
                     assert!((up - deg.to_radians().cos()).abs() < 1e-5, "{deg}: up {up}");
-                    assert_eq!(puddle(1.0, pool(1.0, basin), 0.0, up), 0.0, "terrain at {deg} degrees");
+                    assert_eq!(puddle(1.0, pool(1.0, basin), basin, 0.0, up, PUDDLE_LEVEL_CAP), 0.0, "terrain at {deg} degrees");
                 }
             }
             // Objects: the triangle's face normal.
-            assert_eq!(puddle(1.0, 1.0, 0.0, deg.to_radians().cos()), 0.0, "face at {deg} degrees");
+            assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, deg.to_radians().cos(), PUDDLE_LEVEL_CAP), 0.0, "face at {deg} degrees");
         }
         // Level ground with a hollow: the basin lifts the pool score into a full puddle where
         // the same ground without one stays dry.
         let (g, basin) = ground([0.1; 4], 0.0, r);
         assert!(g == [0.0, 0.0] && (basin - 0.1).abs() < 1e-6);
         assert_eq!(up_of_gradient(g), 1.0);
-        assert_eq!(puddle(1.0, pool(0.5, basin), 0.2, up_of_gradient(g)), 1.0);
-        assert_eq!(puddle(1.0, pool(0.5, 0.0), 0.2, 1.0), 0.0);
+        assert_eq!(puddle(1.0, pool(0.5, basin), basin, 0.2, up_of_gradient(g), PUDDLE_LEVEL_CAP), 1.0);
+        assert_eq!(puddle(1.0, pool(0.5, 0.0), 0.0, 0.2, 1.0, PUDDLE_LEVEL_CAP), 0.0);
         // A bump is no basin.
         assert_eq!(ground([-0.1; 4], 0.0, r).1, 0.0);
         // Up to 2.5 degrees counts as level; the ramp ends at 6 (cos 6°, rounded).

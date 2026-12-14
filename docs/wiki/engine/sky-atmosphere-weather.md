@@ -135,6 +135,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
 Tunables (T5a, quality level at `Preset`): `sky.clouds.map_per_sample` (live, into `Clouds.settings.quality`), `surface.puddles`
 and `surface.shelter` (live, `SurfaceSettings`; `--off puddles|shelter` at `CommandLine`), declared in
 `mw_environment_bevy/src/quality_tunables.rs`, bound by `quality_presets::bind_live`.
+Puddle water level is capped under the height signal's tops: `surface.puddle.level_cap` (0.6, `sf_surface_bevy/src/puddle.rs`,
+uniform `misc.z`), lifted by terrain hollows (`layer.wesl` `surface_puddle`); twin `sf_surface::layer::puddle_level`.
 
 ## Known limits
 

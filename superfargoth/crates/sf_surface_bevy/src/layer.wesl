@@ -45,7 +45,8 @@ struct SurfaceUniform {
     cells: vec4<i32>,
     /// x: 1 when the shelter map is valid; y: its depth range (m); z: texel (m); w: half extent (m).
     shelter: vec4<f32>,
-    /// x: layer flags (FLAG_*); y: debug view (DEBUG_*).
+    /// x: layer flags (FLAG_*); y: debug view (DEBUG_*); z: the puddle level cap (f32 bits,
+    /// `surface.puddle.level_cap`).
     misc: vec4<u32>,
     /// x: animation seconds (wrapped at RIPPLE_TIME_WRAP_S; still while dry), y: rain at the
     /// camera (0..1; the puddles' rings, W4).
@@ -144,6 +145,7 @@ const PUDDLE_FLAT_LOW: f32 = 0.994522;
 const PUDDLE_FLAT_HIGH: f32 = 0.998630;
 const BASIN_FULL_M: f32 = 0.1;
 const BASIN_POOL: f32 = 0.35;
+const BASIN_FLOOD: f32 = 1.0;
 const PUDDLE_ROUGHNESS: f32 = 0.06;
 const POOL_TILE_M: f32 = 64.0;
 const HEIGHT_FROM_LUMA: f32 = 2.0;
@@ -433,11 +435,15 @@ fn surface_height_of(albedo: vec3<f32>) -> f32 {
     return saturate(HEIGHT_FROM_LUMA * dot(albedo, LUMA));
 }
 
-/// Standing water (0..1) from the puddle state `p` (sheltered), the pool score and the height:
-/// Lagarde's water level against the height map (Clockwork's `surfaceWater` height branch),
-/// soft over `PUDDLE_EDGE` of depth.
-fn surface_puddle(p: f32, pool: f32, height: f32) -> f32 {
-    return smoothstep(0.0, PUDDLE_EDGE, (pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH - height);
+/// Standing water (0..1) from the puddle state `p` (sheltered), the pool score, the terrain's
+/// concavity `basin` (m) and the height: Lagarde's water level against the height map
+/// (Clockwork's `surfaceWater` height branch), soft over `PUDDLE_EDGE` of depth. The level is
+/// capped at `level_cap` (under the tops: grout and cracks fill first), lifted by a terrain
+/// hollow so a real basin floods the tops.
+fn surface_puddle(p: f32, pool: f32, basin: f32, height: f32, level_cap: f32) -> f32 {
+    let cap = level_cap + BASIN_FLOOD * saturate(basin / BASIN_FULL_M);
+    let level = min((pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH, cap);
+    return smoothstep(0.0, PUDDLE_EDGE, level - height);
 }
 
 /// Under standing water the surface is water: mirror gloss, F0 0.02, a dielectric top (Lagarde).
@@ -997,7 +1003,7 @@ fn apply_surface_layer(
         }
         if p > 0.0 {
             let n = textureSampleLevel(noise, samp, s.world_pos.xz / POOL_TILE_M + vec2(0.31, 0.57), 0.0).g;
-            puddle = flat * surface_puddle(p, surface_pool_of(n, s.basin), s.height);
+            puddle = flat * surface_puddle(p, surface_pool_of(n, s.basin), s.basin, s.height, bitcast<f32>(u.misc.z));
         }
     }
     if wet <= 0.0 && puddle <= 0.0 && snow <= 0.0 && ash <= 0.0 {

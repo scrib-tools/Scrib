@@ -43,6 +43,7 @@ pub mod deform;
 pub mod cover;
 mod exposure;
 mod probe;
+pub mod puddle;
 pub mod kickup;
 mod render;
 mod shelter;
@@ -154,6 +155,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &trail::PRESS_RADIUS_M,
     &trail::PRESS_HEIGHT_M,
     &trail::PRESS_SPREAD_M,
+    &puddle::PUDDLE_LEVEL_CAP,
     &sky_visibility::SKY_ENABLED,
     &sky_visibility::SKY_STRENGTH,
     &sky_visibility::SKY_FLOOR,
@@ -390,6 +392,7 @@ impl Plugin for SurfaceWeatherPlugin {
         kickup::build(app);
         exposure::build(app);
         sky_visibility::build(app);
+        puddle::build(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::ShelterFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::CanopyFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::UndersideFrame>(app);

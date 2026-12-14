@@ -257,6 +257,7 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Owner 2026-12-14 (run 2, shafts on, base slider 1.15-2.9 km): "I see some shafts of light but they are very wide, not like...
   precise." Next: why the curtains are wide and soft (round 3).
 
+
 ### SW-7: Kick-up puffs in snow and ash (surface-weather.md W7)
 - Kind: game location. `powershell -File bevyrrowind/tools/run_dev.ps1 view "Skaal Village" --hour 12 --weather snow`, console
   `surface set snow 1`; walk, then run, then sprint over open snow (third person), look at the feet. Ash: `view "Ghostgate"
@@ -595,3 +596,9 @@ shimmer? (4) Toggling "Rain fog stays where it rains" off, is the old storm clea
 Run 2 owner verdict (2026-12-14): (1) not at the default, only after lowering Weather fog to 0.20 (BG-286); (2) no rain in the
 lab (BG-287); (3) yes, sharper; (4) "yeah kinda". Owner saved Thunderstorm cirrus 0.35 -> 0 from the panel. Next (owner): tune each
 weather against RDR2 references by live tuning.
+
+## SW-PUD1: puddle level under the stone tops (owner 2026-12-15; `.sessions/puddle-level.md`)
+
+- Kind: game location (Caldera's streets are terrain: layers `WG_cobblestones` and `WG_mainroad_01`, both with a pack `_nh`; re-bake first so the layers carry the `_nh` height, TR-REL1). Run: `bash bevyrrowind/tools/owner_launch.sh view "Caldera" --hour 15 --weather rain`, console `surface set puddle 1` if the street is dry, stand on the cobbles at eye height and look down the street; the kit panel (Insert) of scene `tx2-west-gash` also carries the slider "Puddle level" (`surface.puddle.level_cap`), or set it in the console.
+- What was built: the water level is capped under the tops (default 0.6 of the relief); terrain hollows lift the cap and flood the tops; slider 0..1.5 (1.5 = the old look).
+- Status: awaiting owner. Questions: (1) In rain on Caldera's cobbles, do the stone tops stand out of the water with the gaps shining? (2) Does a hollow in the road (a dip) still read as a puddle that covers the stones? (3) With the slider at 1.5 do the cobbles drown as before (proves the control)? (4) Is the default level about right, or which slider value do you want?

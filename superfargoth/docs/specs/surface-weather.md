@@ -212,6 +212,14 @@ enters the map; a far shelter estimate (cascade or edge fade) is a separate slic
 - **Terrain:** `terrain.wesl` calls the hook on the same view bindings (before AO and specular occlusion so
   the new roughness feeds specular occlusion), with `TerrainSurface.height` (the blended layer height) and, while
   puddles are on, `basin` from the height clipmap (`h_avg(±2 m) − h`, ≥ 0; the layer saturates it at 0.1 m).
+- **Puddle level cap (owner 2026-12-15, Caldera cobbles drowned once `_nh` heights reached terrain):** the level
+  `(pool − 1 + 0.3 p) / 0.1` spans −10..3 height units, so a full puddle state with a high pool score sat over every
+  stone top and the height only mattered in the rim where the level crosses 0..1. Now
+  `level = min((pool − 1 + 0.3 p) / 0.1, cap + BASIN_FLOOD · saturate(basin / 0.1))`, depth = level − height, soft over
+  `PUDDLE_EDGE`. `cap` = live tunable `surface.puddle.level_cap` (0..1.5, default 0.6, Guess within Lagarde's model: his
+  accumulated water fills a height map from its lows, so gaps and grout fill first and tops stay dry); `BASIN_FLOOD` 1.0
+  (const) lifts it over the tops in a real hollow (flooded). Uniform: `misc.z` (f32 bits); CPU twin
+  `sf_surface::layer::{puddle_level, puddle_depth, puddle}`. Objects (albedo luma height) take the same cap.
 - **Proxies/impostors (`sf_lod_bevy` `proxy.wesl`, `impostor.wesl`):** class FAR, wetness darkening only
   (puddles are sub-pixel at that range).
 - **Excluded:** water (`sf_water_bevy`), particles, precipitation, sky.

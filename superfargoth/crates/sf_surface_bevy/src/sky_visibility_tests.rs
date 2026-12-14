@@ -337,3 +337,17 @@ fn water_takes_the_sky_of_its_own_surface() {
     assert!(on[1].abs_diff(off[1]) <= 12 && on[3].abs_diff(off[3]) <= 12, "open water sees the sky");
     assert!(f32::from(on[2]) < 0.9 * f32::from(on[3]), "the deck blocks the water's sky");
 }
+
+/// `surface.puddle.level_cap` reaches the uniform slot the shader reads (`misc.z`).
+#[test]
+fn puddle_level_cap_override_reaches_the_uniform() {
+    let mut app = crate::tests::app();
+    app.add_plugins(TunablesPlugin);
+    app.finish();
+    app.update();
+    let cap = |app: &App| f32::from_bits(app.world().resource::<SurfaceUniform>().slots()[crate::uniform::U_MISC][2]);
+    assert!((cap(&app) - sf_surface::layer::PUDDLE_LEVEL_CAP).abs() < 1e-6, "default");
+    set(&mut app, &crate::puddle::PUDDLE_LEVEL_CAP, Value::Float(1.5));
+    app.update();
+    assert!((cap(&app) - 1.5).abs() < 1e-6, "the override reaches the shader");
+}
