@@ -2260,3 +2260,8 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   the new clouds are on in the real game; walk and run are Morrowind's clips.
 - 2026-12-13 (owner): test profile without debug info: `[profile.test] debug = 0`; the game dev build keeps line tables. An inserted line
   shifts line tables and doubled edit-then-test time; measured 35 -> 29 s (walkers); game and test builds still share every unit.
+- 2026-12-14 (owner): Community Shaders (github.com/community-shaders/skyrim-community-shaders) is an approved reference and
+  code source for graphics work. Licence: GPL-3.0 with a Modding and a linking exception (EXCEPTIONS.md): ported files cite
+  file + commit, keep its notice, get a THIRD_PARTY_NOTICES entry. Not a mandate. Research: `docs/research/cloud-shafts-2026-12-14.md`.
+- 2026-12-14 (owner): look plan steps 4-6 (vanilla materials, overcast shade, sun bounce) parked until the owner has seen an
+  upcoming Clockwork renderer release. Next: per-weather cloud shapes (CL-7), then the inventory.
