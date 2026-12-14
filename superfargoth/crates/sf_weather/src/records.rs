@@ -169,11 +169,13 @@ pub struct CloudGenus {
     pub top_narrow: f32,
     /// Multiplier on the type jitter of the weather field (cell variety).
     pub variety: f32,
+    /// How far the top spreads into an anvil, 0..1 (Nubis anvil bias; a cumulonimbus): 0 none.
+    pub anvil: f32,
 }
 
 impl Default for CloudGenus {
     fn default() -> Self {
-        Self { position: 1.0, profile: sf_atmos::density2::PROFILE_CUMULUS, sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0 }
+        Self { position: 1.0, profile: sf_atmos::density2::PROFILE_CUMULUS, sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0, anvil: 0.0 }
     }
 }
 
@@ -190,6 +192,7 @@ impl CloudGenus {
             erosion: self.erosion.max(0.0),
             top_narrow: self.top_narrow.max(0.0),
             variety: self.variety.max(0.0),
+            anvil: self.anvil.clamp(0.0, 1.0),
         }
     }
 }

@@ -810,3 +810,63 @@ fn cover_layers_pick_land_textures() {
     let [s, a] = active_layers().resolve(&db, &ws);
     assert_eq!((s.is_none(), a.map(|l| l.albedo_height.as_str())), (true, Some("textures/my_ash_a.dds")));
 }
+
+// -- CL-7: the weather mod's cloud decks and genera (base/weather/clouds.ron) ---------------------
+
+/// The book after the weather mod's files (`extra-presets.ron`, `clouds.ron`), read from `base/` by
+/// path the way `mw_mods` pushes them.
+fn shipped_cloud_book() -> WeatherBook {
+    let mut db = content_db(None);
+    let source = MwWeather::build(&db, None).define_into(&mut db, &[SourceId(0)]).unwrap();
+    for file in [EXTRA_PRESET_RECORDS, CLOUD_RECORDS] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../base").join(file);
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let applied = sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap();
+        assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
+    }
+    WeatherBook::from_db(&db)
+}
+
+/// WE-22 diagnosis instrument: every weather's deck as the uniform gets it (coverage, type, base,
+/// thickness, density, storm gate, cirrus, cloud wind) and the genus the v2 density reads at its type,
+/// with the height band the profile fills (m above the deck base).
+#[test]
+#[ignore = "measurement: per-weather cloud decks and genera (WE-22)"]
+fn print_cloud_decks() {
+    let book = shipped_cloud_book();
+    let table = book.genus_table();
+    println!("weather        genus                     cov  type   base  thick  dens  storm cirrus wind | profile (m)              sharp wisp  eros  top   var   anvil");
+    for (id, genus) in book.preset_genera() {
+        let c = &book.preset_record(book.preset(&id).unwrap()).clouds;
+        let g = table.at(c.cloud_type);
+        let band: Vec<String> = g.profile.iter().map(|k| format!("{:5.0}", k * c.thickness)).collect();
+        println!(
+            "{:<14} {:<25} {:.2} {:.3} {:6.0} {:6.0} {:5.2} {:5.2} {:5.2} {:5.1} | {} {:5.2} {:5.2} {:5.2} {:5.2} {:5.2} {:5.2}",
+            id.as_str().trim_start_matches("mw_weather/"),
+            genus.as_ref().map_or("-", |g| g.as_str()).trim_start_matches("mw_weather/"),
+            c.coverage, c.cloud_type, c.base, c.thickness, c.density, c.storm, c.cirrus, c.speed,
+            band.join(" "), g.sharpness, g.wispiness, g.erosion, g.top_narrow, g.variety, g.anvil,
+        );
+    }
+}
+
+/// WE-22: every weather names a genus that resolves; the thunderstorm's deck is drawn by the v2
+/// density (no storm-cell gate) with an anvil genus; the low decks of weather-adapter.md "Cloud decks"
+/// sit under Red Mountain's summit (271 m), so a summit stands in or above them.
+#[test]
+fn every_weather_has_its_cloud_deck_and_the_storm_an_anvil() {
+    let book = shipped_cloud_book();
+    assert!(book.warnings.iter().all(|w| !w.contains("genus")), "{:?}", book.warnings);
+    let deck = |name: &str| &book.preset_record(book.preset(&preset_id_of(name)).unwrap()).clouds;
+    for (id, genus) in book.preset_genera() {
+        assert!(genus.is_some(), "{id} names a genus");
+    }
+    let storm = deck("thunderstorm");
+    assert!(storm.storm <= 0.0, "the v2 density draws the storm");
+    assert!(book.genus_table().at(storm.cloud_type).anvil > 0.9, "the storm's genus spreads an anvil");
+    assert!(storm.thickness >= 3_000.0, "towers");
+    assert!(book.genus_table().at(deck("cloudy").cloud_type).anvil < 0.01, "cumulus has no anvil");
+    for low in ["foggy", "overcast", "rain", "snow", "blizzard", "ashstorm", "blight"] {
+        assert!(deck(low).base < 271.0, "{low} deck under the summit");
+    }
+}

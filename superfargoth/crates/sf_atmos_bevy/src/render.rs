@@ -1107,7 +1107,7 @@ fn prepare_views(
             history_exposure,
             genus_profile: v2.genus.entries.map(|e| Vec4::from(e.profile)),
             genus_mult: v2.genus.entries.map(|e| Vec4::new(e.sharpness, e.wispiness, e.erosion, e.top_narrow)),
-            genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, 0.0, 0.0, 0.0)),
+            genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, e.anvil, 0.0, 0.0)),
         };
         h.prev_clip_from_world = clip_from_world;
         h.origin = frame.origin;

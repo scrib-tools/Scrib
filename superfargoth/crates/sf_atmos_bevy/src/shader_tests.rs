@@ -486,7 +486,7 @@ fn composite_reads_the_sun_visibility() {
 fn cloud_density_v2_compiles_and_keeps_the_twin() {
     let mut failures = Vec::new();
     let jobs: [(&str, &[&str], &[&str]); 3] = [
-        ("sf_atmos_bevy::shaders::cloud_trace", &[], &[".noise_v2", "cloud_base", "erode_octave", "sharpen", "curl_texture", ".octave_weights", ".lod_base", ".lod_offsets"]),
+        ("sf_atmos_bevy::shaders::cloud_trace", &[], &[".noise_v2", "cloud_base", "anvil_exponent", ".genus_extra", "erode_octave", "sharpen", "curl_texture", ".octave_weights", ".lod_base", ".lod_offsets"]),
         ("sf_atmos_bevy::shaders::cloud_trace", &["MULTISAMPLED"], &[".noise_v2", "sharpen"]),
         ("sf_atmos_bevy::shaders::cloud_shadow", &[], &[".noise_v2", ".shadow_softness", ".shadow2_steps", "cloud_base"]),
     ];
@@ -509,6 +509,8 @@ fn cloud_density_v2_compiles_and_keeps_the_twin() {
     }
     let density = include_str!("shaders/cloud_density.wesl");
     assert!(density.contains(&format!("bm <= {:?}", sf_atmos::density2::FINE_SKIP)), "FINE_SKIP twin");
+    let [lo, _] = sf_atmos::density2::ANVIL_BAND;
+    assert!(common.contains(&format!("(h - {lo:?}) / 0.1")), "ANVIL_BAND twin (CL-7 anvil)");
 }
 
 /// CL-4/5: the v2 lighting links into the trace (both MSAA variants) and reads its knobs, the

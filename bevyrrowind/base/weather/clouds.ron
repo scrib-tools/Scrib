@@ -1,42 +1,98 @@
-// The weather mod's cloud shapes (weather/clouds.md Design 7 "Per-weather shapes", CL-7; RDR2's cloud height LUT as data).
-// A genus (`weather.cloud_genus`) is a place on the type axis (0 flat stratus .. 1 piled cumulus), four height-profile
+// The weather mod's clouds (weather/clouds.md Design 7 "Per-weather shapes", CL-7; RDR2's cloud height LUT as data):
+// the cloud genera, then each weather's deck. Saving this file while a dev build runs applies it (cloud lab: pick a
+// weather in the panel). All values are guesses the owner tunes in the cloud lab.
+//
+// A genus (`weather.cloud_genus`) is a place on the type axis (0 flat stratus .. 1 cumulonimbus), four height-profile
 // knots (bottom in/out, top in/out, as fractions of the deck's thickness) and multipliers on the global cloud look:
-// `sharpness` (edge), `wispiness` (curl), `erosion` (detail), `top_narrow` (domes), `variety` (how much the type
-// varies from cell to cell). Each weather names its genus with `clouds.genus`; the book sets the weather's cloud type
-// to the genus's `position`, and the shape between genera blends along the axis. A mod adds a genus with one more
-// `define` and points a weather at it; saving this file while a dev build runs applies it (cloud lab, Alt+7 steps the weathers).
-// Positions are best at multiples of 1/32 (the table's resolution). All values are guesses; the owner tunes them in the cloud lab.
-// Storm cells (Thunderstorm, Ashstorm, Blight, `clouds.storm` > 0) keep the storm shape; their genus shapes the cloud around them.
+// `sharpness` (edge), `wispiness` (curl), `erosion` (detail), `top_narrow` (domes), `variety` (how much the type varies
+// from cell to cell), plus `anvil` (0..1, how far the top spreads flat: Nubis's anvil bias). The book sets a weather's
+// cloud type to its genus's `position`; between genera the shape blends along the axis, so a genus with much variety
+// borrows from its neighbours. Positions are best at multiples of 1/32 (the table's resolution). A mod adds a genus
+// with one more `define` and points a weather at it.
+//
+// The deck (WE-22, 2026-12-14): the genus shapes the cloud inside the deck; the deck's base and thickness (m above sea
+// level) set how tall it is, so every weather names both (weather-adapter.md "Cloud decks"; the generated decks were
+// Morrowind's halved, capped heights: a 500 m Cloudy, a 350 m Overcast, all four rain decks alike). Profiles fill most
+// of their deck. `coverage` 0..1, `density` x the cloud extinction, `wetness` darkens the base, `cirrus` the 8 km
+// streaks, `storm` the old storm-cell shape (0: the cloudscape density draws the deck, thunderstorm included).
+// Coverage also sets how much the deck dims the sky (`mean_cover`): a storm's 0.6 keeps the dimming its storm cells gave.
 [
-  // Thin flat sheets: fog and haze decks.
+  // Thin flat sheets: fog decks, a sea of cloud from above.
   define(kind: "weather.cloud_genus", id: "mw_weather/stratus", value: (
-    position: 0.0, profile: (0.0, 0.07, 0.12, 0.25), sharpness: 0.6, wispiness: 1.5, erosion: 1.0, top_narrow: 2.0, variety: 0.3,
+    position: 0.0, profile: (0.0, 0.15, 0.6, 1.0), sharpness: 0.6, wispiness: 1.5, erosion: 1.0, top_narrow: 2.0, variety: 0.3,
   )),
-  // Thick grey rain deck: fills most of its depth, soft edges, even.
+  // Thick grey rain deck: fills its depth, soft ragged base, even.
   define(kind: "weather.cloud_genus", id: "mw_weather/nimbostratus", value: (
-    position: 0.1875, profile: (0.0, 0.04, 0.75, 1.0), sharpness: 0.4, wispiness: 1.0, erosion: 1.0, top_narrow: 2.0, variety: 0.2,
+    position: 0.1875, profile: (0.0, 0.04, 0.75, 1.0), sharpness: 0.4, wispiness: 1.5, erosion: 1.2, top_narrow: 2.0, variety: 0.2,
   )),
-  // Cloudscape's own anchors: a lumpy layer, and full piled cumulus.
+  // A lumpy layer of rolls with breaks: overcast and ash decks.
   define(kind: "weather.cloud_genus", id: "mw_weather/stratocumulus", value: (
-    position: 0.5, profile: (0.0, 0.12, 0.35, 0.55), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0,
+    position: 0.375, profile: (0.0, 0.15, 0.55, 0.9), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.5, variety: 0.8,
   )),
-  // Small fair-weather heaps: low, flat-topped.
+  // Small fair-weather heaps: low, flat-based, wider than tall.
   define(kind: "weather.cloud_genus", id: "mw_weather/cumulus_humilis", value: (
-    position: 0.75, profile: (0.0, 0.1, 0.35, 0.6), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 0.6,
+    position: 0.5625, profile: (0.0, 0.1, 0.35, 0.6), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 0.6,
   )),
+  // Piled cumulus (cloudscape's own cumulus).
   define(kind: "weather.cloud_genus", id: "mw_weather/cumulus", value: (
-    position: 1.0, profile: (0.0, 0.1, 0.55, 1.0), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0,
+    position: 0.75, profile: (0.0, 0.1, 0.55, 1.0), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 0.6,
+  )),
+  // Towering cumulus: taller columns, no anvil yet; keeps the anvil to the storm end of the axis.
+  define(kind: "weather.cloud_genus", id: "mw_weather/cumulus_congestus", value: (
+    position: 0.875, profile: (0.0, 0.08, 0.7, 1.0), sharpness: 1.0, wispiness: 0.9, erosion: 0.9, top_narrow: 1.5, variety: 0.5,
+  )),
+  // Cumulonimbus: dense towers through the whole deck, a flat top spreading into an anvil (Nubis anvil bias).
+  define(kind: "weather.cloud_genus", id: "mw_weather/cumulonimbus", value: (
+    position: 1.0, profile: (0.0, 0.04, 0.88, 1.0), sharpness: 1.0, wispiness: 0.8, erosion: 0.8, top_narrow: 2.0, variety: 0.4, anvil: 1.0,
   )),
 
-  patch(kind: "weather.preset", id: "mw_weather/clear", set: { "clouds.genus": "mw_weather/cumulus_humilis" }),
-  patch(kind: "weather.preset", id: "mw_weather/cloudy", set: { "clouds.genus": "mw_weather/cumulus" }),
-  patch(kind: "weather.preset", id: "mw_weather/windy", set: { "clouds.genus": "mw_weather/cumulus" }),
-  patch(kind: "weather.preset", id: "mw_weather/foggy", set: { "clouds.genus": "mw_weather/stratus" }),
-  patch(kind: "weather.preset", id: "mw_weather/overcast", set: { "clouds.genus": "mw_weather/nimbostratus" }),
-  patch(kind: "weather.preset", id: "mw_weather/rain", set: { "clouds.genus": "mw_weather/nimbostratus" }),
-  patch(kind: "weather.preset", id: "mw_weather/snow", set: { "clouds.genus": "mw_weather/nimbostratus" }),
-  patch(kind: "weather.preset", id: "mw_weather/blizzard", set: { "clouds.genus": "mw_weather/nimbostratus" }),
-  patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: { "clouds.genus": "mw_weather/cumulus" }),
-  patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: { "clouds.genus": "mw_weather/stratocumulus" }),
-  patch(kind: "weather.preset", id: "mw_weather/blight", set: { "clouds.genus": "mw_weather/stratocumulus" }),
+  // Each weather's deck.
+  patch(kind: "weather.preset", id: "mw_weather/clear", set: {
+    "clouds.genus": "mw_weather/cumulus_humilis", "clouds.coverage": 0.15, "clouds.base": 600.0, "clouds.thickness": 800.0,
+    "clouds.density": 1.0, "clouds.wetness": 0.0, "clouds.storm": 0.0, "clouds.cirrus": 0.18,
+  }),
+  patch(kind: "weather.preset", id: "mw_weather/cloudy", set: {
+    "clouds.genus": "mw_weather/cumulus", "clouds.coverage": 0.36, "clouds.base": 600.0, "clouds.thickness": 2000.0,
+    "clouds.density": 1.1, "clouds.wetness": 0.1, "clouds.storm": 0.0, "clouds.cirrus": 0.1,
+  }),
+  // A dry gale: torn, wind-sheared cumulus, flatter than Cloudy's; its wind (60 m/s at cloud height) is extra-presets.ron's.
+  patch(kind: "weather.preset", id: "mw_weather/windy", set: {
+    "clouds.genus": "mw_weather/cumulus", "clouds.coverage": 0.36, "clouds.base": 700.0, "clouds.thickness": 1200.0,
+    "clouds.density": 0.9, "clouds.wetness": 0.0, "clouds.storm": 0.0, "clouds.cirrus": 0.25,
+  }),
+  // Sea of cloud: a low sheet the hills stand in and the summits rise above.
+  patch(kind: "weather.preset", id: "mw_weather/foggy", set: {
+    "clouds.genus": "mw_weather/stratus", "clouds.coverage": 0.95, "clouds.base": 40.0, "clouds.thickness": 160.0,
+    "clouds.density": 0.8, "clouds.wetness": 0.1, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+  }),
+  patch(kind: "weather.preset", id: "mw_weather/overcast", set: {
+    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.95, "clouds.base": 220.0, "clouds.thickness": 700.0,
+    "clouds.density": 1.2, "clouds.wetness": 0.3, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+  }),
+  patch(kind: "weather.preset", id: "mw_weather/rain", set: {
+    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.97, "clouds.base": 200.0, "clouds.thickness": 900.0,
+    "clouds.density": 1.5, "clouds.wetness": 0.7, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+  }),
+  patch(kind: "weather.preset", id: "mw_weather/snow", set: {
+    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.95, "clouds.base": 250.0, "clouds.thickness": 900.0,
+    "clouds.density": 1.2, "clouds.wetness": 0.35, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+  }),
+  patch(kind: "weather.preset", id: "mw_weather/blizzard", set: {
+    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 1.0, "clouds.base": 120.0, "clouds.thickness": 600.0,
+    "clouds.density": 1.6, "clouds.wetness": 0.5, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+  }),
+  // Towers 4 km tall with flat anvil tops, dark wet bases; lightning and wind are the preset's own.
+  patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: {
+    "clouds.genus": "mw_weather/cumulonimbus", "clouds.coverage": 0.6, "clouds.base": 300.0, "clouds.thickness": 4000.0,
+    "clouds.density": 1.6, "clouds.wetness": 0.8, "clouds.storm": 0.0, "clouds.cirrus": 0.35,
+  }),
+  // Low ragged decks the ash blows under.
+  patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: {
+    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.74, "clouds.base": 150.0, "clouds.thickness": 250.0,
+    "clouds.density": 0.9, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+  }),
+  patch(kind: "weather.preset", id: "mw_weather/blight", set: {
+    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.74, "clouds.base": 150.0, "clouds.thickness": 250.0,
+    "clouds.density": 0.9, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+  }),
 ]

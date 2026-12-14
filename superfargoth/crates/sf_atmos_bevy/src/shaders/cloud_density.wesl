@@ -130,11 +130,12 @@ fn weather_sample_a(p: vec3<f32>, a: vec4<f32>) -> WeatherSample {
 }
 
 // The resampled genus at `kind` (`sf_atmos::GenusTable::at`, CL-7): profile knots, multipliers
-// (sharpness, wispiness, erosion, top narrowing) and (variety).
+// (sharpness, wispiness, erosion, top narrowing), (variety) and (anvil).
 struct Genus {
     profile: vec4<f32>,
     mult: vec4<f32>,
     variety: f32,
+    anvil: f32,
 };
 
 fn genus_at(kind: f32) -> Genus {
@@ -145,6 +146,7 @@ fn genus_at(kind: f32) -> Genus {
         mix(clouds.genus_profile[i], clouds.genus_profile[i + 1u], t),
         mix(clouds.genus_mult[i], clouds.genus_mult[i + 1u], t),
         mix(clouds.genus_extra[i].x, clouds.genus_extra[i + 1u].x, t),
+        mix(clouds.genus_extra[i].y, clouds.genus_extra[i + 1u].y, t),
     );
 }
 
@@ -237,7 +239,7 @@ fn v2_base(p: vec3<f32>, alt: f32, h: f32, w: WeatherSample, lod: f32) -> f32 {
     let q = p.xz + clouds.wind_dir * (saturate(h) * clouds.lean_m);
     let suv = vec3(q.x / clouds.shape2_tile + clouds.shape2_off.x, alt / clouds.shape2_tile + clouds.rise, q.y / clouds.shape2_tile + clouds.shape2_off.y);
     let g = genus_at(w.kind);
-    return cloud_base(textureSampleLevel(shape_texture, noise_sampler, suv, lod), h, g.profile, w.coverage, clouds.top_narrow * g.mult.w);
+    return cloud_base(textureSampleLevel(shape_texture, noise_sampler, suv, lod), h, g.profile, w.coverage, clouds.top_narrow * g.mult.w, g.anvil);
 }
 
 // The mid erosion octave of `base` at the (curl-displaced) world point `c` = (x, altitude, z).

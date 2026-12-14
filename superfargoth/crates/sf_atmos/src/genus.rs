@@ -30,13 +30,15 @@ pub struct GenusEntry {
     pub top_narrow: f32,
     /// Multiplier on the type jitter of the weather field (cell variety).
     pub variety: f32,
+    /// How far the top spreads into an anvil, 0..1 (Nubis anvil bias, [`crate::density2::anvil_exponent`]): 0 none.
+    pub anvil: f32,
 }
 
 impl GenusEntry {
     /// The cloudscape profile at `kind`, every multiplier 1.
     #[must_use]
     pub fn cloudscape(kind: f32) -> Self {
-        Self { profile: cloud_profile(kind), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0 }
+        Self { profile: cloud_profile(kind), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0, anvil: 0.0 }
     }
 
     fn lerp(a: &Self, b: &Self, t: f32) -> Self {
@@ -48,6 +50,7 @@ impl GenusEntry {
             erosion: m(a.erosion, b.erosion),
             top_narrow: m(a.top_narrow, b.top_narrow),
             variety: m(a.variety, b.variety),
+            anvil: m(a.anvil, b.anvil),
         }
     }
 }

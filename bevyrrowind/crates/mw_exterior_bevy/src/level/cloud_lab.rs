@@ -346,10 +346,10 @@ mod tests {
         assert!(applied.errors.is_empty(), "{:?}", applied.errors);
         let changed = WeatherBook::from_db(&db);
         assert_ne!(changed.genus_table(), book.genus_table());
-        assert!((changed.genus_table().at(1.0).erosion - 2.0).abs() < 1e-6);
+        assert!((changed.genus_table().at(0.75).erosion - 2.0).abs() < 1e-6);
         // A reload swaps the book only for the same records.
         let mut live = sf_weather_bevy::WeatherRecords(std::sync::Arc::new(book));
         assert!(crate::weather_reload::swap(&mut live, changed));
-        assert!((live.0.genus_table().at(1.0).erosion - 2.0).abs() < 1e-6);
+        assert!((live.0.genus_table().at(0.75).erosion - 2.0).abs() < 1e-6);
     }
 }

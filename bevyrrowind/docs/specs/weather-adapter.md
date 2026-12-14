@@ -224,7 +224,11 @@ exist (M8). Underwater cells and the "has water" interiors keep their water fog 
 - **Wind and trees**: `wind_profile` marks `meshes/f/flora_*` (the same rule as `mw_bake::far::is_flora`)
   as foliage. Kelp and bushes get leaf-level flutter only. Emperor parasols are stiff (trunk bend only).
 
-### Cloud decks (CL-7, planned; framework weather/clouds.md "Nubis look and decks below the peaks")
+### Cloud decks (CL-7; framework weather/clouds.md "Nubis look and decks below the peaks")
+
+As built 2026-12-14: every weather's deck (genus, coverage, base, thickness, density, wetness, storm, cirrus) is data in
+`base/weather/clouds.ron`, patched over the generated presets; the values there supersede the table below and the
+`mw.cloud.*` tunables it planned (never built). Thunderstorm is a v2 cumulonimbus (300 m base, 4 km, anvil), not S3.
 
 Owner 2026-11-26: towering 2-4 km cumulus; some decks below the peaks, so a summit stands inside or above a deck.
 Fixed-altitude decks per weather (Nubis), not terrain-anchored; the world weather map gives each region its own.

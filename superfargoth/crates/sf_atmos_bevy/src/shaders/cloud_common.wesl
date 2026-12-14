@@ -249,16 +249,23 @@ fn profile_gradient(h: f32, g: vec4<f32>) -> f32 {
     return ramp(g.x, g.y, h) * (1.0 - ramp(g.z, g.w, h));
 }
 
-// `sf_atmos::cloud_base`: the shape texel `n` (R Perlin-cell, GBA cell FBMs), the genus profile and
-// coverage narrowing to the top (domes, not extruded slabs).
-fn cloud_base(n: vec4<f32>, h: f32, g: vec4<f32>, coverage: f32, top_narrow: f32) -> f32 {
+// `sf_atmos::density2::anvil_exponent`: the coverage exponent of a genus `anvil` (Nubis 2017: 1 below
+// h 0.7, 1 - 0.5 anvil above 0.8).
+fn anvil_exponent(h: f32, anvil: f32) -> f32 {
+    return mix(1.0, 1.0 - 0.5 * saturate(anvil), saturate((h - 0.7) / 0.1));
+}
+
+// `sf_atmos::cloud_base_profile`: the shape texel `n` (R Perlin-cell, GBA cell FBMs), the genus profile,
+// coverage narrowing to the top (domes, not extruded slabs) and spreading into an anvil (`anvil`).
+fn cloud_base(n: vec4<f32>, h: f32, g: vec4<f32>, coverage: f32, top_narrow: f32, anvil: f32) -> f32 {
     if coverage <= 0.001 || h < 0.0 || h > 1.0 {
         return 0.0;
     }
     let fbm = dot(n.yzw, vec3(0.625, 0.25, 0.125));
     let base = remap(n.x, fbm - 1.0, 1.0, 0.0, 1.0) * profile_gradient(h, g);
     let hn = saturate((h - g.y) / max(g.w - g.y, 1e-3));
-    let cov = coverage * mix(1.0, top_narrow, hn * hn);
+    // pow(0, y) is undefined in WGSL: the floor stands in for 0.
+    let cov = pow(max(coverage * mix(1.0, top_narrow, hn * hn), 1e-6), anvil_exponent(h, anvil));
     return saturate(remap(base, 1.0 - cov, 1.0, 0.0, 1.0) * cov);
 }
 

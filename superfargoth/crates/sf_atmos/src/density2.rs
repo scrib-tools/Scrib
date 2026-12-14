@@ -117,19 +117,33 @@ pub fn profile_gradient(h: f32, g: [f32; 4]) -> f32 {
 /// shape, the genus profile, coverage narrowing to the top (`top_narrow` at the top knot).
 #[must_use]
 pub fn cloud_base(n: [f32; 4], h: f32, kind: f32, coverage: f32, top_narrow: f32) -> f32 {
-    cloud_base_profile(n, h, cloud_profile(kind), coverage, top_narrow)
+    cloud_base_profile(n, h, cloud_profile(kind), coverage, top_narrow, 0.0)
+}
+
+/// Height band (fractions of the deck) over which the anvil's coverage exponent falls from 1 to its
+/// floor: Nubis (Schneider, SIGGRAPH 2017 "Nubis: Authoring Real-Time Volumetric Cloudscapes",
+/// `pow(coverage, remap(h, 0.7, 0.8, 1, lerp(1, 0.5, anvil_bias)))`).
+// tunables: const (Nubis anvil formula; how much anvil is the genus's `anvil`, data)
+pub const ANVIL_BAND: [f32; 2] = [0.7, 0.8];
+
+/// The coverage exponent at height fraction `h` for a genus `anvil` 0..1 (Nubis): 1 below the band,
+/// `1 - 0.5 anvil` above it, so the top spreads into a flat anvil; 0 is no anvil at any height.
+#[must_use]
+pub fn anvil_exponent(h: f32, anvil: f32) -> f32 {
+    let t = ((h - ANVIL_BAND[0]) / (ANVIL_BAND[1] - ANVIL_BAND[0])).clamp(0.0, 1.0);
+    mix(1.0, 1.0 - 0.5 * anvil.clamp(0.0, 1.0), t)
 }
 
 /// [`cloud_base`] with the profile knots `g` given (a genus from the [`GenusTable`], CL-7).
 #[must_use]
-pub fn cloud_base_profile(n: [f32; 4], h: f32, g: [f32; 4], coverage: f32, top_narrow: f32) -> f32 {
+pub fn cloud_base_profile(n: [f32; 4], h: f32, g: [f32; 4], coverage: f32, top_narrow: f32, anvil: f32) -> f32 {
     if coverage <= 0.001 || !(0.0..=1.0).contains(&h) {
         return 0.0;
     }
     let fbm = n[1] * 0.625 + n[2] * 0.25 + n[3] * 0.125;
     let base = remap(n[0], fbm - 1.0, 1.0, 0.0, 1.0) * profile_gradient(h, g);
     let hn = ((h - g[1]) / (g[3] - g[1]).max(1e-3)).clamp(0.0, 1.0);
-    let cov = coverage * mix(1.0, top_narrow, hn * hn);
+    let cov = (coverage * mix(1.0, top_narrow, hn * hn)).max(0.0).powf(anvil_exponent(h, anvil));
     (remap(base, 1.0 - cov, 1.0, 0.0, 1.0) * cov).clamp(0.0, 1.0)
 }
 
@@ -199,7 +213,7 @@ pub struct Texels {
 pub fn density_unit(v2: Option<&Shape2>, t: &Texels, h: f32, w: &WeatherSample, erosion_v1: f32, detailed: bool) -> f32 {
     if let Some(s) = v2.filter(|_| w.storm <= 0.0 && w.anvil <= 0.0) {
         let g: GenusEntry = s.genus.at(w.kind);
-        let base = cloud_base_profile(t.shape, h, g.profile, w.coverage, s.top_narrow * g.top_narrow);
+        let base = cloud_base_profile(t.shape, h, g.profile, w.coverage, s.top_narrow * g.top_narrow, g.anvil);
         if base <= 0.0 || !detailed {
             return base;
         }

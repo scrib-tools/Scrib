@@ -3,7 +3,7 @@ use crate::density::WeatherSample;
 use crate::genus::{GenusEntry, GenusTable, GENUS_STEPS};
 
 fn entry(profile: [f32; 4], mult: f32) -> GenusEntry {
-    GenusEntry { profile, sharpness: mult, wispiness: mult, erosion: mult, top_narrow: mult, variety: mult }
+    GenusEntry { profile, sharpness: mult, wispiness: mult, erosion: mult, top_narrow: mult, variety: mult, anvil: 0.0 }
 }
 
 #[test]
@@ -43,4 +43,24 @@ fn a_genus_changes_the_density_and_the_jitter() {
     let still = weather_v2_genus(0.5, 0.5, [0.5, 1.0], 0.0).1;
     assert!((still - 0.5).abs() < 1e-6, "variety 0: no type jitter");
     assert_eq!(weather_v2(0.5, 0.5, [0.5, 1.0]), weather_v2_genus(0.5, 0.5, [0.5, 1.0], 1.0));
+}
+
+/// CL-7 cumulonimbus: the genus `anvil` spreads only the top of the deck (Nubis band 0.7-0.8), so a tower
+/// widens into a flat anvil; 0 leaves the base exactly as before.
+#[test]
+fn the_anvil_widens_only_the_top() {
+    use crate::density2::{anvil_exponent, cloud_base_profile};
+    assert!((anvil_exponent(0.5, 1.0) - 1.0).abs() < 1e-6, "below the band: no change");
+    assert!((anvil_exponent(0.9, 1.0) - 0.5).abs() < 1e-6, "above it: Nubis's floor 0.5");
+    assert!((anvil_exponent(0.95, 0.0) - 1.0).abs() < 1e-6, "no anvil");
+    let g = [0.0, 0.05, 0.9, 1.0];
+    let n = [0.7, 0.6, 0.5, 0.4];
+    for h in [0.2, 0.5, 0.65] {
+        assert!((cloud_base_profile(n, h, g, 0.4, 1.0, 1.0) - cloud_base_profile(n, h, g, 0.4, 1.0, 0.0)).abs() < 1e-6, "h {h}");
+    }
+    let (top, plain) = (cloud_base_profile(n, 0.85, g, 0.4, 1.0, 1.0), cloud_base_profile(n, 0.85, g, 0.4, 1.0, 0.0));
+    assert!(top > plain, "the anvil spreads the top: {top} vs {plain}");
+    let entry = GenusEntry { anvil: 1.0, ..GenusEntry::cloudscape(1.0) };
+    let t = GenusTable::resample(&[(0.5, GenusEntry::cloudscape(0.5)), (1.0, entry)]);
+    assert!((t.at(0.75).anvil - 0.5).abs() < 1e-6, "blends along the type axis");
 }
