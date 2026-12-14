@@ -416,8 +416,9 @@ pub fn reset_section(world: &mut World, section: usize) -> String {
 
 /// Opens or closes the panel. Opening pauses the player's controls ([`ControlsPause`]), frees the
 /// cursor and, for a `pause_world` kit, stops virtual time; closing restores each as it was.
+/// A run without the panel (`--screenshot`, benchmarks) ignores the call.
 pub fn set_open(world: &mut World, open: bool) {
-    if world.resource::<KitPanel>().open == open {
+    if world.get_resource::<KitPanel>().is_none_or(|p| p.open == open) {
         return;
     }
     let hook = world.get_resource::<ControlsPause>().copied();

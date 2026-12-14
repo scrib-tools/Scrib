@@ -281,13 +281,19 @@ fn save_edits(world: &mut World) -> Result<String, String> {
     Ok(format!("saved {} into {}", names.join(", "), mw_weather::CLOUD_RECORDS))
 }
 
-/// The lab's start: Cloudy forced once the weather exists, and the panel open.
+/// The lab's start: the launch's forced weather (`--weather`), else Cloudy, once the weather exists; the panel open.
 fn start(world: &mut World) {
     if world.resource::<CloudLab>().started || world.get_resource::<WorldWeatherMap>().is_none() || world.get_resource::<WeatherRecords>().is_none() {
         return;
     }
     world.resource_mut::<CloudLab>().started = true;
-    let id = START.preset_id();
+    let launched = world.get_resource::<sf_weather_bevy::WorldWeather>().and_then(|w| {
+        w.0.overrides.iter().find_map(|o| match o {
+            sf_weather_bevy::sf_weather::Override::Force { preset, .. } => Some(preset.clone()),
+            sf_weather_bevy::sf_weather::Override::Weights { .. } => None,
+        })
+    });
+    let id = launched.unwrap_or_else(|| START.preset_id());
     if let Some(i) = presets(world).iter().position(|(p, _)| *p == id) {
         info!("cloud-lab: {}", pick(world, i));
     } else {

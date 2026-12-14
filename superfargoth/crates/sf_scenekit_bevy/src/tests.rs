@@ -304,3 +304,11 @@ fn a_choice_takes_its_options_from_the_scene() {
     app.update();
     assert_eq!(labels(&mut app), 4, "a longer list rebuilds the panel");
 }
+
+/// A run without the panel (`--screenshot`, benchmarks) can still ask a scene's start to open it.
+#[test]
+fn opening_the_panel_without_one_does_nothing() {
+    let mut world = World::new();
+    set_open(&mut world, true);
+    assert!(world.get_resource::<KitPanel>().is_none());
+}
