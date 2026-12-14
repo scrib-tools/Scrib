@@ -695,9 +695,10 @@ impl Streaming {
         self.scheduler.in_burst()
     }
 
-    /// Nothing pending: no request, no directory load.
+    /// Nothing pending: the scheduler is settled ([`Scheduler::settled`]: no request, no reload, no
+    /// cell between two levels of a climb) and no directory is loading.
     pub fn is_idle(&self) -> bool {
-        self.scheduler.requests().next().is_none() && self.directories.is_empty() && !self.scheduler.reloading()
+        self.scheduler.settled() && self.directories.is_empty()
     }
 
     pub fn stats(&self) -> StreamStats {

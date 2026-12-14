@@ -474,6 +474,9 @@ pub struct Scheduler {
     /// Bumped whenever the gather/decide inputs other than the anchors change (a cell finished a move,
     /// a worldspace came or went, links, a reload): the selection gate's input key.
     revision: u64,
+    /// [`Self::revision`] as of the last gather/decide: behind it, a finished move has not been decided
+    /// on yet (a climbing cell's next level is not requested yet), so the scheduler is not settled.
+    decided: u64,
     gate: SelectGate<(u64, Vec<GateAnchorKey>)>,
     /// Grid products ([`crate::products`]), planned from the same anchors each tick.
     products: BTreeMap<ProductId, GridProduct>,
@@ -508,6 +511,7 @@ impl Scheduler {
             tick: 0,
             now: 0.0,
             revision: 0,
+            decided: 0,
             gate: SelectGate::default(),
             products: BTreeMap::new(),
             frame_used: [0.0; Stage::ALL.len()],
@@ -709,6 +713,13 @@ impl Scheduler {
         self.revision += 1;
     }
 
+    /// Nothing left to do: no request pending, no reload, and the last tick decided on every finished
+    /// move. A cell climbs one level per request and its next request is made by the next tick, so
+    /// between two levels of a climb there is no request yet the cell is short of its target.
+    pub fn settled(&self) -> bool {
+        self.requests.is_empty() && !self.reloading() && self.decided == self.revision
+    }
+
     /// A reload ([`Self::reload_resident`]) is still unloading cells.
     pub fn reloading(&self) -> bool {
         self.worlds.values().any(|w| !w.stale.is_empty())
@@ -846,6 +857,7 @@ impl Scheduler {
         for (ws, w) in &mut self.worlds {
             decide(ws, w, self.tick, input.now, &mut self.requests, &mut self.next_request, &mut report);
         }
+        self.decided = self.revision;
 
         self.start_async(input.now, &mut report);
         self.end_burst(&mut report);

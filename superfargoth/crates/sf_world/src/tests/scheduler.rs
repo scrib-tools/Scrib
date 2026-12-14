@@ -654,3 +654,31 @@ fn select_gate_skips_still_ticks_and_ends_on_the_ungated_residency() {
     assert!(!sim.s.reloading());
     assert!(sim.s.level(&ws("w"), cell(3, 1)) == Level::Active, "a reload streams the rings back");
 }
+
+/// A cell climbs one level per request, and the next request is made by the next tick: between two
+/// levels there is no request, yet the cell is short of its target. `settled` is false there (a ready
+/// check or a save load's settle reading only the requests ended before the cells were Active), and true
+/// once the cell is at its target with nothing pending.
+#[test]
+fn not_settled_between_two_levels_of_a_climb() {
+    let mut sim = Sim::new(SchedulerConfig::default(), vec![grid_world("w", 1, 1, 0)]);
+    let player = [anchor(0, AnchorRole::Gameplay, "w", DVec3::new(64.0, 1.0, 64.0))];
+    let mut gaps = 0;
+    for _ in 0..400 {
+        sim.frame(&player);
+        let level = sim.s.level(&ws("w"), cell(0, 0));
+        if sim.s.requests().count() == 0 && level < Level::Active {
+            gaps += 1;
+            assert!(!sim.s.settled(), "settled at {level:?}, short of Active");
+        }
+        if sim.s.settled() {
+            assert_eq!(level, Level::Active);
+        }
+    }
+    assert!(gaps > 0, "the climb has a gap between levels");
+    assert!(sim.s.settled());
+    sim.s.reload_resident();
+    assert!(!sim.s.settled(), "a reload is not settled");
+    sim.run(400, &player);
+    assert!(sim.s.settled() && sim.s.level(&ws("w"), cell(0, 0)) == Level::Active);
+}
