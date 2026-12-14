@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Performance regression audit, 2026-12-14</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1c1c1c; --bg: #fbfaf7; --mute: #6a6a6a; --line: #d9d6cf; --bad: #a33a2a; --good: #2e6b3c; --bar: #c9a24a; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e8e6e1; --bg: #171615; --mute: #9a968e; --line: #3a3835; --bad: #e08a78; --good: #86c796; --bar: #b9933f; } }
+  body { font: 16px/1.55 system-ui, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); max-width: 860px; margin: 2.5rem auto; padding: 0 1.2rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.15rem; margin-top: 2.2rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+  .sub { color: var(--mute); margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: .95rem; }
+  th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bad { color: var(--bad); } .good { color: var(--good); }
+  .bar { display: inline-block; height: .6rem; background: var(--bar); border-radius: 2px; vertical-align: middle; }
+  .box { border: 1px solid var(--line); border-radius: 6px; padding: .7rem 1rem; margin: 1rem 0; }
+  code { font-size: .9em; }
+  small { color: var(--mute); }
+</style>
+</head>
+<body>
+<h1>Performance regression audit</h1>
+<p class="sub">2026-12-14. Standing Balmora view, High preset, 2560x1440 with DLSS Quality, RTX 4060 laptop. Target: 11.1 ms.</p>
+
+<div class="box">
+<strong>In short.</strong> The frame went from 9.6 ms to 17.6 ms in four weeks, and all of it is GPU time. About 2 ms is a correction, not a regression: until Nov 30 "DLSS Quality" rendered at 1280x720 by mistake, now at the true 1707x960. The rest is the new look features, each adding 0.5 to 1 ms, and a terrain shader that became 2.5 ms of the main pass. One defect is fixed (0.64 ms). No other single defect is left: getting back to 11.1 ms needs choices on the features below, which change the look and are yours to judge.
+</div>
+
+<h2>What happened</h2>
+<table>
+<tr><th>Date</th><th class="n">Frame</th><th class="n">GPU</th><th class="n">Main pass</th><th>What changed</th></tr>
+<tr><td>Nov 17</td><td class="n">9.6 ms</td><td class="n">8.4</td><td class="n">2.8</td><td>After the optimization pass. Rendering at 1280x720 (bug).</td></tr>
+<tr><td>Nov 23</td><td class="n">12.7</td><td class="n">11.0</td><td class="n">3.2</td><td>Sun visibility (0.8), terrain anti-tiling and cliff rock, grass on the GPU.</td></tr>
+<tr><td>Dec 7</td><td class="n">14.1</td><td class="n">12.6</td><td class="n">4.4</td><td>DLSS fixed to 1707x960 (1.8x the pixels), water caustics (0.7).</td></tr>
+<tr><td>Dec 14, afternoon</td><td class="n bad">17.6</td><td class="n">15.8</td><td class="n">5.1</td><td>Sky light in alleys (0.9 + 0.1), new cloud lighting (0.7 + 0.2).</td></tr>
+<tr><td>Dec 14, after the fix</td><td class="n">15.7</td><td class="n">14.1</td><td class="n">4.7</td><td>Cloud ambient pass fixed. Part of the drop is the machine running about 6 % faster this evening.</td></tr>
+</table>
+<p>The CPU did not move: main thread 7.1 to 7.8 ms, render thread 7.0 to 8.4 ms. The optimization pass of early December still holds. The frame is now bound by the GPU alone.</p>
+<p>Medium runs at 16.3 ms against its 8.3 ms target: the presets scale almost none of the new features.</p>
+
+<h2>Where the 14.1 ms of GPU goes now</h2>
+<table>
+<tr><th>Part</th><th class="n">ms</th><th></th></tr>
+<tr><td>Main pass, terrain pixels</td><td class="n">2.5</td><td><span class="bar" style="width:125px"></span> <small>anti-tiling 0.86, cliff rock 0.67</small></td></tr>
+<tr><td>Main pass, everything else</td><td class="n">2.2</td><td><span class="bar" style="width:110px"></span> <small>sky reflection 0.66, PBR maps 0.40, wet surfaces 0.37, sun shadows 0.35</small></td></tr>
+<tr><td>DLSS</td><td class="n">2.1</td><td><span class="bar" style="width:105px"></span> <small>fixed cost</small></td></tr>
+<tr><td>Water (caustics, motion, reflection, waves)</td><td class="n">1.5</td><td><span class="bar" style="width:75px"></span> <small>caustics alone 0.7</small></td></tr>
+<tr><td>Clouds, fog, atmosphere</td><td class="n">1.9</td><td><span class="bar" style="width:95px"></span></td></tr>
+<tr><td>Sky light in alleys</td><td class="n">0.9</td><td><span class="bar" style="width:45px"></span></td></tr>
+<tr><td>Depth prepass</td><td class="n">0.8</td><td><span class="bar" style="width:40px"></span></td></tr>
+<tr><td>Transmissive pass (what it draws was not looked at)</td><td class="n">0.6</td><td><span class="bar" style="width:30px"></span></td></tr>
+<tr><td>Sun visibility (soft far shadows, rays)</td><td class="n">0.5</td><td><span class="bar" style="width:25px"></span></td></tr>
+<tr><td>Ambient occlusion, bloom</td><td class="n">0.7</td><td><span class="bar" style="width:35px"></span></td></tr>
+<tr><td>About 30 small passes</td><td class="n">0.4</td><td><span class="bar" style="width:20px"></span></td></tr>
+</table>
+<p><small>Measured by switching one feature off per run, 1 run each (differences under 0.1 ms are noise). The main pass is 80 % per pixel: a quarter of the pixels brings it from 4.7 to 1.9 ms.</small></p>
+
+<h2>Done</h2>
+<table>
+<tr><th>Change</th><th class="n">Before</th><th class="n">After</th><th>Status</th></tr>
+<tr><td>Cloud ambient light: the pass computed 1,536 steps one after the other in two pixels. Now one sky direction per pixel, then a sum. Same result.</td><td class="n">0.66 ms</td><td class="n good">0.02 ms</td><td>Kept. Test green. Not committed.</td></tr>
+<tr><td>Terrain: three savings on texture reads that do not change the picture.</td><td class="n">4.71 ms</td><td class="n">4.70 ms</td><td>No gain. Reverted.</td></tr>
+</table>
+<p>The terrain attempt showed where its cost is not: it is not the number of texture reads. About 0.6 ms of the anti-tiling is arithmetic done twice per layer, and the cliff cost is the rock texture on gentle slopes (28 to 45 degrees), which cover a large share of this view.</p>
+
+<h2>Options that change the look (measured, yours to judge)</h2>
+<table>
+<tr><th>Option</th><th class="n">Saves</th><th>What you might see</th></tr>
+<tr><td>Sky light computed at a third of the resolution (now half)</td><td class="n">0.45 ms</td><td>Softer edge of the dark under eaves</td></tr>
+<tr><td>Sky light at a quarter of the resolution</td><td class="n">0.60</td><td>Softer still</td></tr>
+<tr><td>Caustics redrawn on half their depth planes per frame</td><td class="n">0.38</td><td>One-frame lag in the pattern (a check was already waiting)</td></tr>
+<tr><td>Water quality Medium</td><td class="n">0.71</td><td>Coarser waves and caustics</td></tr>
+<tr><td>Sky light with 6 steps (now 10)</td><td class="n">0.23</td><td>Shorter reach of the darkening</td></tr>
+<tr><td>Sun visibility with 8 samples (now 16)</td><td class="n">0.14</td><td>Noisier far shadows</td></tr>
+<tr><td>Clouds with 64 march steps (now 120)</td><td class="n">0.14</td><td>Banding in thick clouds</td></tr>
+</table>
+<p>All of them together give about 1.5 to 2 ms. That brings High to about 13.5 ms, not to 11.1.</p>
+
+<h2>The gap to 11.1 ms</h2>
+<p>At the true DLSS Quality resolution this frame has never been at 11.1 ms. The 9.6 ms of November was the DLSS Performance resolution, without sky light, caustics, sun visibility or the new terrain. From the quarter-resolution run, about 9.4 ms of the GPU work scales with the pixel count and 4.6 ms does not. That gives these estimates (not measured):</p>
+<table>
+<tr><th>Internal resolution</th><th class="n">Frame today</th><th class="n">With the options above</th></tr>
+<tr><td>DLSS Quality, 1707x960 (now)</td><td class="n">15.7 ms</td><td class="n">about 13.5</td></tr>
+<tr><td>DLSS Balanced, 1485x835</td><td class="n">about 13.4</td><td class="n">about 11.8</td></tr>
+<tr><td>DLSS Performance, 1280x720</td><td class="n">about 11.6</td><td class="n">about 10.3</td></tr>
+</table>
+<p>And the look you are still after (bright exposed patches, atmospheric rays) will add passes on top.</p>
+
+<h2>Recommended next steps</h2>
+<ol>
+<li><strong>Your look on the two largest options</strong> in one scene with a live switch each: sky light at a third resolution, caustics on half the planes. About 0.8 ms if both pass.</li>
+<li><strong>Terrain shader, two engineering slices</strong> with no intended look change: do the anti-tiling arithmetic once per layer instead of twice, and a cheaper rock projection on gentle slopes. Up to about 1 ms, to be measured.</li>
+<li><strong>Decide what High means on this laptop</strong>: DLSS Quality at about 13 ms, or DLSS Balanced near the target. This is the only lever worth more than 2 ms.</li>
+<li><strong>Give every new pass a preset level</strong>, so Medium and Low get cheaper again (today Medium is 1.2 ms from High).</li>
+<li><strong>A budget per pass</strong> before the next look feature lands, so its cost is known the day it is built.</li>
+</ol>
+
+<p><small>Method: saved bench reports from Nov 10 to Dec 14, then about 50 runs of 15 s on one fresh build, one setting changed per run. Details and numbers per run: the performance ledger, entries of 2026-12-14.</small></p>
+</body>
+</html>

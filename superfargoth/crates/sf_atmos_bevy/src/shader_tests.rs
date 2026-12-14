@@ -518,7 +518,7 @@ fn cloud_density_v2_compiles_and_keeps_the_twin() {
 #[test]
 fn cloud_lighting_v2_compiles_and_keeps_the_twin() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str], &[&str]); 3] = [
+    let jobs: [(&str, &[&str], &[&str]); 4] = [
         (
             "sf_atmos_bevy::shaders::cloud_trace",
             &[],
@@ -526,6 +526,7 @@ fn cloud_lighting_v2_compiles_and_keeps_the_twin() {
         ),
         ("sf_atmos_bevy::shaders::cloud_trace", &["MULTISAMPLED"], &["cloud_irradiance", "beer3"]),
         ("sf_atmos_bevy::shaders::cloud_irradiance", &[], &["fn irradiance", "raymarch_atmosphere", "airglow"]),
+        ("sf_atmos_bevy::shaders::cloud_irradiance_sum", &[], &["fn irradiance_sum", "textureLoad"]),
     ];
     for (module, defs, reads) in jobs {
         match compile(module, defs) {

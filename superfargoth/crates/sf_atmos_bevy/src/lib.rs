@@ -489,6 +489,7 @@ impl Plugin for CloudsPlugin {
         embedded_asset!(app, "shaders/cloud_shadow.wesl");
         embedded_asset!(app, "shaders/fog_light.wesl");
         embedded_asset!(app, "shaders/cloud_irradiance.wesl");
+        embedded_asset!(app, "shaders/cloud_irradiance_sum.wesl");
         embedded_asset!(app, "shaders/froxel_inject.wesl");
         embedded_asset!(app, "shaders/froxel_integrate.wesl");
 

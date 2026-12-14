@@ -362,8 +362,10 @@ enum Pass {
     Resolve,
     Composite,
     FogLight,
-    /// The v2 clouds' ambient irradiance (CL-4, `cloud_irradiance.wesl`).
+    /// The v2 clouds' ambient irradiance (CL-4, `cloud_irradiance.wesl`): one sky direction per texel.
     Irradiance,
+    /// Its sum into the 2×1 texture the trace reads (`cloud_irradiance_sum.wesl`).
+    IrradianceSum,
 }
 
 #[derive(Resource)]
@@ -374,8 +376,9 @@ struct CloudPipelines {
     resolve: BindGroupLayoutDescriptor,
     composite: BindGroupLayoutDescriptor,
     fog_light: BindGroupLayoutDescriptor,
+    irradiance_sum: BindGroupLayoutDescriptor,
     fullscreen: FullscreenShader,
-    shaders: [Handle<Shader>; 6],
+    shaders: [Handle<Shader>; 7],
     froxel_inject: BindGroupLayoutDescriptor,
     froxel_integrate: BindGroupLayoutDescriptor,
     froxel_shaders: [Handle<Shader>; 2],
@@ -527,6 +530,10 @@ impl FromWorld for CloudPipelines {
                 "clouds_fog_light",
                 &BindGroupLayoutEntries::single(ShaderStages::FRAGMENT, uniform_buffer::<CloudUniform>(false)),
             ),
+            irradiance_sum: BindGroupLayoutDescriptor::new(
+                "clouds_irradiance_sum",
+                &BindGroupLayoutEntries::single(ShaderStages::FRAGMENT, texture_2d(unfiltered)),
+            ),
             froxel_inject: BindGroupLayoutDescriptor::new(
                 "atmos_froxel_inject",
                 &BindGroupLayoutEntries::sequential(
@@ -563,6 +570,7 @@ impl FromWorld for CloudPipelines {
                 load_embedded_asset!(world, "shaders/cloud_composite.wesl"),
                 load_embedded_asset!(world, "shaders/fog_light.wesl"),
                 load_embedded_asset!(world, "shaders/cloud_irradiance.wesl"),
+                load_embedded_asset!(world, "shaders/cloud_irradiance_sum.wesl"),
             ],
             noise_sampler,
             linear_sampler,
@@ -600,6 +608,7 @@ impl CloudPipelines {
             Pass::Resolve => (vec![atmosphere, self.resolve.clone()], "resolve", vec![target(HDR), target(DIST)], 1, &self.shaders[2]),
             Pass::FogLight => (vec![atmosphere, self.fog_light.clone()], "fog_light", vec![target(FOG_LIGHT)], 1, &self.shaders[4]),
             Pass::Irradiance => (vec![atmosphere, self.fog_light.clone()], "irradiance", vec![target(FOG_LIGHT)], 1, &self.shaders[5]),
+            Pass::IrradianceSum => (vec![atmosphere, self.irradiance_sum.clone()], "irradiance_sum", vec![target(FOG_LIGHT)], 1, &self.shaders[6]),
             Pass::Composite => (
                 vec![atmosphere, self.composite.clone()],
                 "composite",
@@ -678,7 +687,7 @@ fn queue_pipelines(
         ));
     }
     for samples in views.iter().map(Msaa::samples).chain(planned.iter().copied()) {
-        for pass in [Pass::Shadow, Pass::Trace, Pass::Resolve, Pass::Composite, Pass::FogLight, Pass::Irradiance] {
+        for pass in [Pass::Shadow, Pass::Trace, Pass::Resolve, Pass::Composite, Pass::FogLight, Pass::Irradiance, Pass::IrradianceSum] {
             let id = *ids.0.entry((pass, samples)).or_insert_with(|| cache.queue_render_pipeline(pipelines.descriptor(pass, samples)));
             if planned.contains(&samples)
                 && let Some(plan) = plan.as_deref_mut()
@@ -715,8 +724,9 @@ struct CloudView {
     trace: (CachedTexture, CachedTexture),
     /// The fog light texture and its bind group, when fog draws.
     fog_light: Option<(CachedTexture, BindGroup)>,
-    /// The v2 ambient irradiance texture and its bind group, while v2 runs (CL-4).
-    irradiance: Option<(CachedTexture, BindGroup)>,
+    /// The v2 ambient irradiance while v2 runs (CL-4): the directions texture and its bind group, then
+    /// the 2×1 texture the trace reads and the group that sums the directions into it.
+    irradiance: Option<[(CachedTexture, BindGroup); 2]>,
     history: (CachedTexture, CachedTexture),
     atmosphere: BindGroup,
     density: BindGroup,
@@ -1149,7 +1159,10 @@ fn prepare_views(
             (&medium_sampler, &atmosphere_sampler),
             depth_view,
         );
-        // The v2 ambient irradiance (CL-4): 2 texels, written by `Pass::Irradiance` while v2 runs.
+        // The v2 ambient irradiance (CL-4) while v2 runs: one texel per sky direction and altitude
+        // (`Pass::Irradiance`), summed into 2 texels (`Pass::IrradianceSum`).
+        let irradiance_directions =
+            cached(&mut textures, &device, "clouds_irradiance_directions", UVec2::new(sf_atmos::light2::IRRADIANCE_DIRECTIONS, 2), FOG_LIGHT);
         let irradiance_texture = cached(&mut textures, &device, "clouds_irradiance", UVec2::new(2, 1), FOG_LIGHT);
         let density = device.create_bind_group(
             "clouds_density",
@@ -1277,7 +1290,12 @@ fn prepare_views(
                 &cache.get_bind_group_layout(&pipelines.fog_light),
                 &BindGroupEntries::single(uniform_binding.clone()),
             );
-            (irradiance_texture.clone(), group)
+            let sum = device.create_bind_group(
+                "clouds_irradiance_sum",
+                &cache.get_bind_group_layout(&pipelines.irradiance_sum),
+                &BindGroupEntries::single(&irradiance_directions.default_view),
+            );
+            [(irradiance_directions.clone(), group), (irradiance_texture.clone(), sum)]
         });
         let fog_light = frame.fog.is_some().then(|| {
             let group = device.create_bind_group(
@@ -1398,9 +1416,11 @@ fn trace_pass(
     let get = |pass| ids.0.get(&(pass, cloud.samples)).and_then(|id| cache.get_render_pipeline(*id));
     let (Some(trace), Some(resolve)) = (get(Pass::Trace), get(Pass::Resolve)) else { return };
     let offsets = offsets(offs);
-    // The v2 clouds' ambient (CL-4): 2 texels, before the trace reads them.
-    if let (Some((texture, group)), Some(pipeline)) = (cloud.irradiance.as_ref(), get(Pass::Irradiance)) {
-        fullscreen(&mut ctx, "clouds_irradiance", &[attachment(&texture.default_view)], pipeline, [(&cloud.atmosphere, &offsets), (group, &[])], None);
+    // The v2 clouds' ambient (CL-4), before the trace reads its 2 texels: the sky per direction, then the sum.
+    if let (Some(targets), Some(directions), Some(sum)) = (cloud.irradiance.as_ref(), get(Pass::Irradiance), get(Pass::IrradianceSum)) {
+        for ((texture, group), (label, pipeline)) in targets.iter().zip([("clouds_irradiance", directions), ("clouds_irradiance_sum", sum)]) {
+            fullscreen(&mut ctx, label, &[attachment(&texture.default_view)], pipeline, [(&cloud.atmosphere, &offsets), (group, &[])], None);
+        }
     }
     // The fog's per-frame lighting (66 texels) for the composite.
     if let (Some((texture, group)), Some(pipeline)) = (cloud.fog_light.as_ref(), get(Pass::FogLight)) {
