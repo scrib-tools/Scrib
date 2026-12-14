@@ -548,5 +548,6 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
   overcast, small heaps for clear, piled towers for cloudy)? 2. does a thunderstorm still look like the storm you knew?
   3. are rain, snow and blizzard decks dark and soft rather than lumpy? 4. is any weather worse than before (holes, hard
   edges, a flat grey slab)?
-- Status: awaiting owner. Guesses: all genus values (clouds.md CL-7); Cloudy and Windy moved from type 0.8 to 1.0, Overcast
+- Owner 2026-12-14: FAILED. "The scene is a mess" (Alt+digits and digits, sliders do not follow presets: must be a preset panel, not keys). Clouds barely changed: Clear high stripes; Cloudy the same plus a few small far clouds; Foggy fog + high clouds; Overcast a grey blanket; Rain = Overcast; storms "elongated potato, very bad"; Windy has no wind. "Something is fucky." Status: failed, diagnosis next.
+- Before: Guesses: all genus values (clouds.md CL-7); Cloudy and Windy moved from type 0.8 to 1.0, Overcast
   and the rain decks from 0.1 to 0.1875, Clear stays 0.75.
