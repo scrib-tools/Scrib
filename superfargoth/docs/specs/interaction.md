@@ -501,124 +501,162 @@ IN27-IN30 and TV0b are stage 0). IN5 is folded into IN9 (owner 2026-11-11). The 
 Visual checks go in `bevyrrowind/docs/visual-checks/interaction.md` (prefix IN-) with camera, time, flags and what to
 look for; agents never judge them from screenshots.
 
-## As built (IN0a, 2026-11-25)
+The slices' as-built notes (IN0a to IN33b2c) moved to [archive/interaction-history.md](archive/interaction-history.md)
+on 2026-12-14.
 
-`superfargoth/crates/sf_interaction` (`def.rs`, `claims.rs`, `params.rs`, `tests_claims.rs`; 26 exact tests). Departures
-from the text above, all kept: exclusion groups are **bit masks** (a plain id could not express a bench whose ends
-both exclude the middle but not each other); `TagId` is local with `sf_action`'s FNV-1a hash (values match),
-`TagFilter { all, any, none }`, `Tick` a local `u64`. **Invalidation by scope**: owner/slot reasons (`OwnerDestroyed`,
-`OwnerMoved`, `OwnerUnloaded`, `SlotDisabled`) also end that slot's tickets and promote nobody; user reasons and lease
-expiry promote the queue head the same tick. Queue edges: a preempted user facing a full queue gets
-`Invalidated(Preempted)`; `enqueue` = claim else ticket (so it can preempt); a claim on a free slot whose queue head
-ranks equal or higher is `Taken`. Extra refusals `NoQueue` (also for players), `NotHolder`, `NotOccupied`,
-`OutOfReach`, `HandsFull`, `NoHold`. Hand claims emit no events; `Exited` is the shell's. `SlotTerms::of(def, params)`
-fills default queue capacities; the shell (IN31) binds `InteractParams` from `interact.*` and `tick_hz` from the
-fixed step.
+## Prompt rework (PR, designed 2026-12-14)
 
-## As built (IN0b, 2026-11-26)
+The owner (2026-12-14): "the same action can be bound on Q or E depending on the object, grabbing an object is not always
+present when we expect it, and the list of actions that develops after holding kind of conflicts with the grab
+intuitively. Maybe that can be tied neatly with the quick loot too." This section replaces the key model of
+[interaction-actions.md](interaction-actions.md) "The model" (rules 1, 4, 6) and "Bindings", and the Carry key rule of
+[interaction-carry.md](interaction-carry.md) "Keys", slice by slice (PR1-PR5 below). Rules R4, R5, R7 and Rb of IN47
+(stable order, a list not a radial, invalid verbs hidden, state tags) stay.
 
-`index.rs`, `verbs.rs`, `entrance.rs`, `cook.rs`, `tests_queries.rs` (13 exact tests; crate total 39). Departures, kept:
-**one `PointIndex<O>` for all loaded cells** (border queries need no merge; the shell removes a cell's placements on
-unload), owner handle `O` and focus key `T` generic (Bevy-free); `find_slots` falloff is a caller function of metres,
-scores ≤ 0 dropped, an unadvertised need scores 0, no need scores 1; `rank_verbs(def, placement, state_tags,
-would_claim)` (the closure carries user, tags and priority; built from the new `Claims::would_claim`, same checks as
-`claim`); `pick_entrance`/`pick_exit` take the user position in the object frame (`to_local`). `FocusStabilizer`: hold
-freezes only an existing target; with none (or it vanished) the best is taken at once; a challenger must beat
-current × (1 + `focus_switch_margin`) for `focus_switch_s`. `cook` is identity for now.
+### Diagnosis (code read 2026-12-14, no build run)
 
-## As built (IN31a, 2026-11-26)
+- **D1. The same action moves between E and Q.** A verb's key comes from its rank and its commit rule, never from its
+  kind: `prompt_slots` (`sf_interaction/src/prompt.rs:84-97`) puts the first verb needing no commit on E and the first
+  commit verb (else the next other verb) on Q; a def-less target takes `class_slots`
+  (`sf_interaction_bevy/src/focus.rs:296`), which swaps the two when the first must commit. Real content: in Arrille's
+  Tradehouse an unowned candle shows `E Take  Q Snuff`, an owned one `E Snuff  Q hold Take`
+  (`mw_interaction_bevy/src/tests_reach.rs:149-151`, over the install); a loose item `E Take  Q Carry`, owned
+  `E Carry  Q hold Take` (`tests_carry.rs:100,115`). So Q means Snuff, Carry, Bash (locked chest or door,
+  `mw_interaction/src/activation.rs:243,250`) or a held Take, and E means Take on one item and Carry on the next.
+- **D2. Grab is missing where the player expects it.** Carry exists only as the *second class verb of a def-less
+  target* whose class verb is take or read (`mw_interaction_bevy/src/carry.rs:21-22`), and the shell drops it as soon
+  as the target has a def (`focus.rs:183-184`, `filter(|_| self.verbs.is_empty())`). A carryable candle or lantern has
+  a def (`mw_interaction/src/light.rs:40`), so it never offers Carry; Carry is never a row of the hold list
+  (`class_slots` sets `list: false`); the player's furniture carry and drag are not built
+  ([interaction-carry.md](interaction-carry.md) IN6a, IN6b "Not built"); a crate or a body has no grab.
+- **D3. Hold E opens a list, where other games grab.** Holding E past `interact.focus.hold_s` (0.35 s) opens the verb
+  list on a target with two or more verbs (`sf_interaction/src/gesture.rs:171`); on a one-verb target the same hold,
+  released, runs the primary (`gesture.rs:188`): holding E on a loose item *takes it into the inventory*. Skyrim,
+  Fallout 4, Starfield and Dragon's Dogma 2 all grab on that hold (sources below).
+- **D4. Q's tap and hold mean unrelated things.** A tap of Q runs Carry, Snuff or Bash; on an owned target a 1 s hold
+  of Q steals (`gesture.rs:237-257`, `secondary_commit`). One key, two kinds of act, chosen by ownership.
+- **D5. The offers are Rust.** Which verbs each record class offers, in which order, is the const `ROWS`
+  (`activation.rs:227`) and Carry's eligibility a Rust filter (`carry.rs:22`): the owner cannot add or reorder an
+  action by saving a file (CONTRIBUTING "Content is a text file").
 
-`superfargoth/crates/sf_interaction_bevy` (`lib.rs`, `tests.rs`; 6 headless tests). `InteractionPlugin`; resources
-`InteractionSettings`, `InteractionClaims`, `InteractionIndex` (`PointIndex<Entity>`), `InteractionTick`; messages in
-`ClaimRequest(Request)`, `InvalidateClaims`, `IndexChange::{Insert, Move, Remove}`; out `ClaimChanged(InteractionEvent)`
-and `ClaimAnswered` (callers need refusals back: the AI picks another slot on `QueueFull`). One `FixedUpdate` run in
-`InteractionSystems::Apply`: tick + 1, index changes (sorted by placement), invalidations (sorted), one `apply_batch`,
-lease `tick`, answers and events out; send order never matters. `tick_hz` from `Time<Fixed>`; 13 `interact.*`
-tunables live. A claim on a slot not in the index is refused `Disabled` in the shell. **IN31a-fix (2026-11-26):** `InteractionFrames`
-keeps each object's current frame and, while any slot is held, its **anchor** (the frame when first held); `Move`
-measures from the anchor (small drifts add up) and calls `Claims::owner_moved`; a re-insert first ends holds on slots
-it disables or no longer has (`SlotDisabled`), then treats a new frame as a move. Anchors reconcile once per tick from
-the core's events (`Claims::held_slots`). Hosts write requests `.before(Apply)`, read
-events `.after(Apply)`.
+Real-world cases checked from tests over the install or the built rows (not re-run here: no cargo this session):
+candles (Arrille's Tradehouse, above), owned books (`tests_reach.rs:201`), locked dock crates with Bash
+(ledger IN37c2, CHECK IN-38b3), NPCs (Talk only, `activation.rs:237`; Search waits on the dead-bodies lane), benches
+(one Sit row, IN47g), grip-lab props (Carry, `mw_exterior_bevy/src/level/grip_lab_tests.rs:79-105`).
 
-## As built (IN31b1, 2026-11-26)
+### Industry comparison (sources read 2026-12-14; earlier pass: `docs/research/interaction-prompts-2026-11-29.md`)
 
-`sf_interaction_bevy/src/activate.rs` (+ `tests_activate.rs`, 6 headless tests): the activation contract above.
-`ActivateCommand { user, actor, target, verb, slot, priority, tags }` (tags: the user's, for slot `users` filters)
-validated in `InteractionSystems::Activate` (after `Apply`): a target with a def (`InteractionDefs`, kept from
-`Insert`) needs an offered verb (`rank_verbs` over `would_claim`; a slot the user already holds counts as offered,
-so `UseSlot` can claim, approach, then activate); `verb: None` there takes the best offered verb; a def-less target
-passes only with `verb: None, slot: None`. Refused commands write nothing. `Activated` (`sf_script_bevy`) gained
-`verb: Option<u32>` (script payload `verb`, nil = primary use). In `Update` after the script slot,
-`ActivationSystems::{Collect, Gates, Default}`: unhandled `ActivationOutcome`s from any writer plus `ScriptActivate`
-(step 7, never reaches scripts) fill `PendingUses`; gates mark refusals (first wins); `Default` writes `UseApproved`
-or `UseRefused { reason }`. A refusal never substitutes another verb (ai.md "No escalation ladder").
-`InteractionStateTags` holds per-placement state tags (empty until IN19/IN33). Open: `UseApproved` carries no slot
-yet (pose/door defaults need it: IN2/IN33); reach is the host's check.
+| Game | Grab (move without taking) | Several actions on one target | Loot without a screen |
+|---|---|---|---|
+| Starfield | Hold E / hold A, "a little over a second" ([Shacknews](https://www.shacknews.com/article/136877/starfield-pc-keybindings-controls), [GGRecon](https://ggrecon.com/guides/starfield-pick-up-move-throw-items/)) | | Quick container: Take Item E / A, transfer R / X (Shacknews) |
+| Fallout 4 | Hold E / X / Square; a second tap puts down ([Gameranx](https://gameranx.com/features/id/31594/article/fallout-4-guide-how-to-move-bodies-and-objects/)) | | Scroll the contents, Take; Transfer separate (Fallout wiki, search excerpt only) |
+| Skyrim | Tap E takes, hold E grabs, same binding (UESP controls and forums, search excerpts only: weak) | DAK / Do The Thing mods add a second route (2026-11-29 pass) | QuickLootIE: Take E, Take All R, Search (open) Q; corpses and combat on by default ([settings.md](https://raw.githubusercontent.com/AtomCrafty/QuickLootIE/master/doc/settings.md)) |
+| Dragon's Dogma 2 | Hold E ~1.5 s, a quick press grabs nothing; E releases, RMB throws ([allthings.how](https://allthings.how/dragon-s-dogma-2-how-to-grab-and-carry-bodies-animals-and-objects-on-pc/)) | | |
+| Elden Ring | | "Switch Action" when near two or more action events: D-pad left / right ([wiki.gg](https://eldenring.wiki.gg/wiki/Controls)) | |
+| RDR2 | Its own Take / Carry key (StrategyWiki, search excerpt) | A tap picks a weapon up, a hold of the same button opens the wheel: the clash players report ([howtovideogame](https://howtovideogame.com/red-dead-redemption-2-pick-up-weapons-how/)) | |
+| Cyberpunk 2077 | | Secondary Interaction and Previous / Next item keys (keybinds.io, fan site, 2026-11-29 pass) | |
+| KCD2, TLOU2 | | Hold to rob (KCD2); per-action hold or toggle (TLOU2), both 2026-11-29 pass | |
 
-## As built (IN31b2, 2026-11-26)
+Accessibility: avoid required holds or give a toggle or press alternative, with a setting
+([Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/avoid-provide-alternatives-to-requiring-buttons-to-be-held-down/)).
+Not found this run: RDR2's prompt layout, Cyberpunk's list layout and confirm key, the grab keys of TLOU2, KCD2 and
+Oblivion Remastered, QuickLootIE's scroll keys and whether it pauses (an overlay; unsourced).
 
-`sf_interaction_bevy/src/focus.rs` (+ `tests_focus.rs`, 6 headless tests): per-player focus. The host's ray/cone query
-writes `FocusCandidates { player, candidates: (PlacementId, score), held, priority, tags }` each fixed tick;
-`InteractionSystems::Focus` (fixed order `Apply` → `Focus` → `Activate`, so a host input system between the last two
-is validated the same tick) keeps `PlayerFocus` (`BTreeMap<UserKey, FocusState>`, one `FocusStabilizer` each).
-`FocusState { target, verbs, list_open }`: verbs come from `offered_verbs` (shared with activation validation, so
-the prompt offers exactly what is accepted); while held on an unchanged target the verb list is frozen too; a player
-with no message keeps its state, an empty list clears focus. `FocusState::command(player, actor, choice)` builds the
-`ActivateCommand` (best verb + slot, a hold-list choice, or a def-less primary use). Game wiring: IN32.
+**Canonical technique:** tap interact = use or take, hold interact = grab (Bethesda, Capcom); an explicit cycle control
+when a target offers several actions (Elden Ring, Cyberpunk); a loot preview with one key per verb (QuickLootIE,
+Starfield). Our IN47 model put the list on the hold, the one gesture the industry gives to grab: that is D3's cause.
 
-## As built (IN2a, 2026-11-26)
+### The rules (what the player learns)
 
-Sit and stand in `sf_action` (`tests_seat.rs`, 7 exact tests via `step`). `Sense::seat: Option<SeatSense { target,
-slot, enter, exit }>` (poses from the feet, world axes; the shell fills it only while this user holds the claim, and
-on the same tick as the Interact press). `WarpTarget::Slot` lands on `enter` (no seat: `Refused::Slot`; over
-`refuse_ratio`: `MaxCorrection`); `Owner::Seated` + `ExitOn::Stand` hold the body (root pinned via the warp output,
-mover off) until the stick passes `deadzone`, Jump or Interact, or the seat sense is gone or changed (forced
-stand-up); `WarpTarget::SlotExit` lands on the sensed exit, else the pose recorded at entry, and is never refused (a
-seated body can't get stuck). `EventKind::SeatEntered(slot)` / `SeatExited(slot)` once each (target in the event):
-IN2b turns them into `occupy` / `release`. Rules are data in `seat_rules.ron` (`SEAT_RULES`: `interact.sit.enter`,
-`.loop`, `.exit`; not in `BASE_RULES`). `ActionState::seat` is `serde(skip)`: a save made while seated loads standing
-(the spec's `seated: Option<SlotRef>` in `CharacterSave` is still to do, with IN2b).
-**IN2b1:** the activation press is gone by the time the claim lands, so the claimed seat itself is the request: rule
-entry flag `offered: true` (no request classes) starts `interact.sit.enter` on the tick `Sense::seat` turns up new
-(none last tick, or another target/slot; `ActionState::seat_sensed`); if no offered rule starts that tick,
-`EventKind::SeatRefused(slot)` once (not grounded, `MaxCorrection`, wrong previous move), no retry until a new
-offer: the shell releases the claim. `sf_action_bevy::SeatAim(Option<SeatSense>)` is the shell's write (before
-`ActionSystems::Step`).
+1. **E (pad West), tap: do the highlighted action.** Every target with an action shows its actions as rows beside the
+   crosshair (one row: just the prompt). The highlight starts on the first row, the object's main action (order is
+   data). A tap acts on release.
+2. **Hold E: grab.** On everything that can be carried, and only there; the prompt always shows `Hold E Grab` with a
+   fill ring on such a target, `Too heavy` (dimmed) where the holder's limits refuse, `Drag` where the class drags.
+   Released before `interact.focus.hold_s` it is the tap; held to it, the grab; a target with nothing to grab has no
+   hold meaning, so its release always taps. While
+   carrying: E puts down, attack throws (as built, `carry.rs`). Hold or toggle is a player setting per action (GAG).
+3. **Q (pad D-pad right / left): next / previous action.** Moves the highlight; never acts by itself, so a tap is safe.
+   Arrow keys do the same; the mouse wheel moves it only in a loot list (below), so camera zoom keeps the wheel
+   elsewhere. Elden Ring's Switch Action is the model, its d-pad pair the pad binding.
+4. **A crime is never the first row and never one press.** Steal (any take of an owned thing), Bash on a locked
+   door or chest, Pickpocket: red rows, kept in data order but the highlight skips them at start; doing one takes Q
+   then E. This replaces the 1 s commit ring (R2), which needs a hold E now gives to grab. Moving an owned thing is
+   not theft: grab stays on hold E (owner, IN-CARRY-KEYS).
+5. **Stable rows (R4, R7, Rb kept):** invalid actions hidden, rows never reorder, state tags (`lit`, `locked`,
+   `owned`) on the prompt.
 
-## As built (IN2b2, 2026-11-26)
+| Target | Rows (highlight on the first non-red) | Hold E |
+|---|---|---|
+| Loose dagger | Take | Grab |
+| Owned plate on a shop shelf | Steal (red; nothing highlighted: E does nothing until Q) | Grab |
+| Lit candle, unowned / owned | Take, Snuff / Snuff, Steal (red) | Grab |
+| Locked chest | Open, Bash (red) | Grab if its class carries (a small crate), else nothing |
+| Swing door, locked | Open, Bash (red) | nothing |
+| Bench | Sit (one row for its seats, IN47g) | Grab or Drag once IN6 is built |
+| NPC | Talk (Pickpocket red, sneaking, crime lane) | nothing |
 
-`sf_interaction_bevy/src/seat.rs` (+ `tests_seat.rs`, 5 headless tests with `SfActionPlugin`): the default for
-`SlotKind::Pose`. Host component `InteractionUser { user, actor, priority, tags }` (requires `SeatAim`). `UseApproved`
-(and `PendingUse`) carry `slot: Option<u8>` from validation; a slotless approval (script `Activate`) takes the best
-offered pose slot. Phases `SeatUses`: Asked → Granted (claim) → Offered (`SeatAim` = slot frame and `pick_exit` exit,
-from the feet; seat `TargetId` = placement id's low 64 bits) → Seated (`SeatEntered` → `Occupy`) → Leaving
-(`SeatExited`/`SeatRefused` → `Release`, aim cleared). A lost claim (invalidation, lease, preemption) is read from the
-claim table each tick and clears the aim at once (no Release after it, so hand claims aren't touched). Exit faces the
-slot; no entrance or none free → where the feet were at the grant (entrances all blocked → claim released).
-`EndPoseFree` is the host's capsule seam (accepts all by default). Latency at one fixed tick per frame: command N →
-enter N+1; entered M → Occupied M+1; exited K → released K+1. Open: `interact.sit.exit` has no `stand`, so the
-stand-up carries ~7 cm past the exit pose (action-layer rule data).
+### Crosshair loot (inventory.md INV10b, built here as PR4)
 
-**IN32c0 (2026-11-26):** from the offer to the end of the use the seat default puts `SeatClips { family, band_cm, enter, exit }` on the user (no entrance or no free exit: `Front`; `exit` follows `pick_exit`; kept through a lost-claim stand-up until `SeatExited`), inserted and removed rather than a required component, for the animation side to resolve its clip set.
+An unlocked container or a searchable body in focus shows its items as the rows, in the same prompt: name, count,
+value and weight; up to `interact.loot.rows` (QuickLootIE's default 7), scrolled by Q, the arrows, the wheel or the
+pad's d-pad; the owner line in the header; `Empty` when empty. No pause, no screen.
 
-## As built (IN2c1, 2026-11-26): the seat use reports every step and exit
+| Act | KBM | Pad | Note |
+|---|---|---|---|
+| Take the highlighted stack | E | West | rule 1; a red row (owned) only after Q, rule 4 |
+| Take all | R | D-pad down | QuickLootIE's R; not offered in an owned container (one press never commits many crimes) |
+| Open the full screen | I (the inventory key) | North (the inventory button) | the inventory key aimed at a container opens it on the shared screen (INV10); before INV10, today's window |
+| Grab the container | hold E | hold West | rule 2, carryable containers only |
 
-Why: owner check ANIM-11 failed (E on "Sit" did nothing on any seat) and nothing said where the use stopped: the seat
-default had no signal on its exits, for the log, the prompt or an AI operator. `sf_interaction_bevy/src/seat.rs` now
-writes one `SeatReport { user, entity, slot, step }` per transition, never per tick (module docs "Reports"):
-`Asked` / `Held` (claim requested / already the user's), `Busy(phase)` (an approval ignored: the user is already in a
-seat use; names the running use), `ClaimRefused(refusal)`, `UserGone`, `Lost(SeatLoss::{Claim, Def, Frame, IndexRow})`
-(which part went missing, checked in that order; once when the use is dropped or when a seated user turns `Leaving`),
-`NoEntrance`, `Offered { entry, feet_to_seat_m, yaw_off }` (on the `Granted -> Offered` tick: horizontal metres from the
-feet to the slot, slot yaw minus the body's yaw), `Entered`, `Exited`, `EnterRefused(refusals)` (the action layer's
-`SeatRefused` with that tick's `ActionOutput::refusals`: rule + reason). An approval that is not a seat use (no def,
-no pose slot for the verb, no `InteractionUser` for the actor) reports nothing; the busy check now runs after that
-lookup. The framework crate has no log dependency: the game logs the reports (IN2c3). Tests: the six existing seat
-tests assert their exact step sequences, plus `Busy`, `Held`, `Lost(Frame | IndexRow | Def)` and "not a seat use
-reports nothing" (shell 59). Not tested: `UserGone`, `NoEntrance`. Known, not fixed: a use dropped for a missing def,
-frame or index row while its claim is still held writes no `Release` (today `IndexChange::Remove` also invalidates the
-claim, so `Lost(Claim)` comes first and hides it).
+While the loot rows show, their keys outrank combat's (R heavy attack, the wheel's zoom), so the rows do not show
+with a weapon drawn unless `interact.loot.in_combat` is on (default off: QuickLootIE's on-by-default has no attack on
+its R). A locked container shows its verb rows (Open, red Bash), never its items. Bodies use the same rows once the
+dead-bodies lane offers Search.
+
+### Input as commands (net rule 2)
+
+`InteractInput` keeps `use_btn` and `scroll`, adds `take_all` and `open` buttons; `secondary_btn` becomes the
+previous / next pair. The gesture machine returns at most one of `Row(i)`, `Grab`, `TakeAll`, `Open`, `Cancelled` per
+tick and the grab progress for the ring. A loot take is a command (`LootTake { holder, container, item, count }` or
+`LootAll`), validated by the host (reach, owner, crime witness, capacity); the client's rows only show the host's
+replicated inventory. Grab stays `CarryInput::Grab`.
+
+### Data (content as files, CONTRIBUTING "Content is a text file")
+
+- **Offers:** a new record kind `sf.interact.offer` (framework schema: a match on the adapter's record class name and
+  condition name, then the verbs in row order) replaces `ROWS`; the pack's rows move to
+  `bevyrrowind/base/interaction/offers.ron`, read through `sf_mods`, hot reloaded. Conditions (`locked`, `lit`,
+  `owned`...) and default actions stay Rust: they are kinds of condition and verbs.
+- **Verbs:** `sf.interact.verb` gains `binding` (`row` default, `grab` = hold E, `key: "<control>"` for a verb with a
+  dedicated control, like Take all) and `crime: bool`. Grab is offered where the target's offer or def lists the
+  `grab` verb (an item class, a carryable light, a furniture class with a carry def, a crate class): no Rust filter.
+- **Keys:** rows of the player keymap (`sf_ui` profile), rebindable; the loot rows' context outranks gameplay only
+  while they show (IN47c's pattern).
+- One more needs: a file. A slice's test adds a made-up verb to a made-up class by file and sees its row.
+
+### Tunables
+
+| Name | Unit | Default | Range | Source | Scope |
+|---|---|---|---|---|---|
+| `interact.focus.hold_s` (now the grab hold) | s | 0.5 | 0.2-2.0 | Guess, shorter than Starfield (~1 s) and DD2 (~1.5 s) because a tap here never grabs | Player |
+| `interact.loot.rows` | count | 7 | 1-25 | QuickLootIE default and range (settings.md) | Player |
+| `interact.loot.in_combat` | bool | false | | Guess (above) | Player |
+
+`interact.focus.commit_hold_s` retires with the ring (PR5); `list_warn_rows` and the pointer tunables stay.
+
+### Slices (each: one visible deliverable plus its tests; reachability first over the real content)
+
+| Slice | Deliverable | Test scene and check |
+|---|---|---|
+| **PR1** | Rough look: rules 1-5 on today's verbs behind a live switch (old prompt = the A/B arm): rows always shown, E on the highlight, hold E grabs every loose item and carryable light (def'd ones too), Q / arrows / d-pad move, red crime rows, no ring | New `level-prompt-lab` (greybox room: a loose dagger, an owned plate, an unowned and an owned lit candle, a locked chest, a locked swing door, a bench), kit rows: Alt+1 old / new prompt, Alt+2 owner on the plate. Owner: does each key mean one thing? Is grab where you expect it? |
+| PR2 | Offers and verb bindings as data (`sf.interact.offer`, `binding`, `crime`); `ROWS` and `carry.rs`'s filter removed | Headless: a made-up verb and class added by file; in the lab, a row added by saving the file while it runs |
+| PR3a | Grab on carryable containers (a crate class) and the `Too heavy` / `Drag` lines | Lab: a small crate grabs, an anvil says too heavy |
+| PR3b | The player's furniture carry and drag (the rest of IN6) | Lab: carry the stool, drag the bench |
+| PR4 = INV10b | Crosshair loot: item rows, take, take all, open the full screen, owned rows red, no pause | Lab chest and `level-inventory` crate: take one, take all, open |
+| PR5 | Old paths deleted after the owner's verdict: commit ring, `class_second` / `class_slots`, list on hold, the switch; interaction-actions.md's model to its archive | Narrow tests of the changed crates |
+
+PR1 first, rough, so the owner looks before PR2's data move. Ledger: `docs/ledger/interaction.md` 2026-12-14.
 
 ## The approach before the enter (IN2c4, designed 2026-11-26; meta-7 approved)
 
@@ -848,83 +886,6 @@ a points generator (`Points: Circle` / `Grid`), filter tests (pathfinding, dista
 Sims' surface "slots" on tables and shelves where a carried object goes (community docs, U). Ours matches UE's
 find-then-claim split; it departs from EQS by trying points in fixed order with one validity test instead of scoring,
 so tier 0 needs no physics or trace, only `floor`.
-
-## As built (IN46b, 2026-11-27)
-
-`sf_interaction::spot` (`spot.rs`): `SpotAnchor`, `SpotBlockers`, `SpotQuery`, `Spot`, `spot_candidates`, `pick_spot`,
-and `spiral_point` (public so callers and tests share the spiral). Unanchored searches reuse `find_slots` (falloff 1,
-need `None`); an anchored one walks `placement_slots` (now `pub(crate)`). "Within clearance" is strictly closer than
-`place_clearance_m`, for slot frames and floor points alike. `InteractParams::{place_clearance_m, place_spread_m,
-place_floor_tries}` bound from `interact.place.*` in `sf_interaction_bevy`. Tests: `tests_spot.rs` (6).
-
-## As built (IN46a, 2026-11-27)
-
-`SlotKind::Surface { family }` (`def.rs`) and `KindTag::Surface { family }` (`index.rs`): the family is pushed into
-`IndexedSlot::tags` after the verb, like a pose family, so `find_slots` finds a surface by `place` or `place.shelf`.
-`rank_verbs` skips Surface slots (`verbs.rs`), so the prompt and activation never see them. Test:
-`surface_slot_is_indexed_with_its_family_and_never_offered` (`tests_queries.rs`). `spot.rs` is IN46b.
-
-## As built (IN3a, 2026-11-27)
-
-`sf_interaction::VERB_SLEEP` (`rest.rs`); `sf_interaction_bevy::rest`: `RestRequested { tick, user, actor, placement,
-slot }`, `rest_default` in `RestSystems` (`Update`, after `ActivationSystems::Default`), matching `verb == Some(VERB_SLEEP)`
-and the approval's `InteractionUser` by actor. Adapter: the bed `sleep` row is Offered and first in the bed's focus order
-(Classic `RestMenu`, `Switch::Sit`); `mw_interaction::bed_verb(kind, class)` pushed by the bake on static beds
-(`InteractDefsStep::VERSION` 3, so the next bake rebuilds `mw.interact.defs`); the game logs `interact: rest requested
-<placement> by <user>`, and a static bed's prompt is "Sleep" through the existing furniture-prompt path. Tests:
-`tests_rest.rs` (whole pipeline: one press -> one request, handled / gated / `lie` / no user -> none),
-`static_beds_get_sleep_above_their_pose_verbs`, `static_beds_sleep_and_scripted_beds_keep_use`, `tests_activation` rows.
-
-## As built (IN33a, 2026-11-26)
-
-`sf_interaction/src/door.rs` (+ `tests_door.rs`, 8 exact tests): the design of "Slot kinds" Door as pure functions.
-`DoorState::{resting, toggle, stepped, step, is_moving, angle_rad, leaf, released, poll}`, `swing_sign`, `DoorChanged`,
-`DOOR_OPEN` (`door.open`), `InteractableDef::door()` (first `Door` slot), `InteractParams::{door_swing_s,
-door_close_behind_s, door_close_behind_ticks}` (the two tunables are bound by the shell in IN33b2a). `t` lands exactly
-on 0 / 1 (a step that leaves under 0.1 % of itself arrives). The opener is recorded only at a flip from fully closed:
-a user that reopens a closing door mid-swing gets no close-behind. A zero or non-finite axis leaves the leaf at the
-object frame. Door saves must not go through ron (`UserKey`, `PlacementId` are u128).
-
-## As built (IN33b2a, 2026-11-26)
-
-`sf_interaction_bevy/src/door.rs` (+ `tests_door.rs`, 10 headless tests). `Doors` (resource: per resident door its def,
-world frame, doorway and `DoorState`) follows `IndexChange` in `InteractionSystems::Apply`, after the claim step: an
-`Insert` of a def with a `Door` slot registers it closed (a re-insert keeps its state), a `Move` refreshes its frame, a
-`Remove` or a re-insert without a door slot drops it and its `door.open` tag. The default (`DoorSystems::Default`, `Update`,
-after `ActivationSystems::Default`) toggles a registered door on a `UseApproved`: `open` (`VERB_OPEN`) only when its
-target is closed, `close` (`VERB_CLOSE`) only when open, no verb always, any other verb never; the user is the
-`InteractionUser` of the activation's actor, its feet in the object's frame (no body: the doorway; no such user, a script:
-no user). Each toggle writes one `DoorChanged` message and sets or clears `door.open` in `InteractionStateTags` (its first
-writer). The game inserts only swing doors, so the default needs no class test. `interact.door.swing_s` and
-`interact.door.close_behind_s` are bound live. Nothing moves yet (IN33b2b).
-
-## As built (IN33b2b, 2026-11-26)
-
-The swing, in `FixedUpdate`, `(DoorSystems::Plan, DoorSystems::Commit)` chained after `InteractionSystems::Apply` (the host
-orders both against its physics step and puts its blocked test between them). **Plan:** a `ClaimChanged` `Released` or
-`Invalidated` on a registered door's door slot arms close-behind for that user (`DoorState::released`; the core ignores
-anyone but the opener); the per-tick `poll` fires a due close (one `DoorChanged { open: false, user: None }`, tag cleared);
-then `DoorSweeps` is rebuilt: for each moving door, the leaf's world frame after one step, `blocked: false`. **Commit:**
-each unblocked sweep steps its door and writes `DoorMoved { placement, leaf }` (one per door per moving tick, the arriving
-tick included; none at rest, none while blocked: a blocked door keeps `t` and its target). `dt` is one fixed tick
-(`1 / tick_hz`), the swing takes `interact.door.swing_s`. The shell does not depend on physics and never sends
-`IndexChange::Move` for a leaf. The player never claims the doorway, so close-behind is for NPC users (AI12 / AI14).
-
-## As built (IN33b2c, 2026-11-26)
-
-**Persistence (decided here, replaces the planned `sf/interaction` save section):** a door's state is a per-placement
-state blob in the placement overlay (`sf_world::PlacementOverlay::set_state(id, DOOR_STATE_OWNER, bytes)`, owner
-`door`), the path per-placement state already takes (save.md "One path for unload and save"; physics item state). So a
-door keeps its state across a cell unload without a save, the `sf/overlay` section saves it with no new section and no
-`sf_save_bevy` dependency in this crate (framework sections take the game's accessors), and the reset rules (IN15)
-can expire it like any overlay entry. Core: `DoorState::rest_bytes() -> [u8; 3]` = `[DOOR_REST_VERSION (1), open, sign
-(1 or 0xFF)]` (the target: a swinging door saves where it is going) and `from_rest_bytes` (anything else: `None`).
-Shell: the host sends `DoorRest { placement, open, sign }` when a door with a blob streams in; `register` applies it
-after the tick's index changes (either send order): the door is at rest in that state, `door.open` follows, one
-`DoorMoved { snap: true }` (the host sets the pose without a sweep; a swing step has `snap: false`), no `DoorChanged`.
-`Door::leaf()` gives the leaf's world frame for a body that appears after its door registered. The host writes the blob
-at each `DoorChanged` (the only time the rest state changes), so nothing is flushed at save or unload (IN33c2). The
-opener and the close-behind schedule are not saved.
 
 ## Owner questions
 

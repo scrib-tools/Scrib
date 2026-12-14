@@ -1,5 +1,8 @@
 # Interaction: contextual actions on one object (IN47)
 
+**Superseded in part (2026-12-14):** the key model ("The model" rules 1, 4, 6, "Bindings") is replaced slice by slice by
+[interaction.md](interaction.md) "Prompt rework" (hold E = grab, Q = next row, crimes red, no commit ring).
+
 Part of [interaction.md](interaction.md) ("Point index and focus"). Fixes BG-41 (a carryable candle offers Take, so
 Snuff is unreachable). Decisions come from `superfargoth/docs/research/interaction-prompts-2026-11-29.md` section 5
 (sourced, owner-accepted model: `E` = top verb, a second key on the prompt, hold `E` = verb list with a hold ring,
