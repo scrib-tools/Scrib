@@ -597,3 +597,30 @@ already compare toolkits and player lessons; this table gives verdicts per techn
    0.27**: its input contexts with priority and input consumption are CommonUI's router rule. Device
    glyphs and last-used-device detection stay ours. Full comparison in the archive.
    **U6 (2026-10-22): bypass.** Bindings live in `Profile::bindings` through `sf_ui::Keymap` (As built U6).
+
+## Full-screen inventory (design, 2026-12-09, not built)
+
+Superseded by [inventory.md](../inventory.md) (2026-12-14: sourced industry comparison, verbs, belts, data kinds, build plan).
+
+Owner 2026-12-09: no movable Morrowind windows; full-screen UI, or UI in the world (Firewatch, Metro). Proposed to the owner, first look pending:
+- Opening it pauses the world and the game camera moves to frame the player's own character, where it stands, on the left. Items and a
+  detail panel (stats, compared with what is worn) on the right. No separate preview scene. Mouse and gamepad.
+- The player's body shows what is worn, in the screen and in play.
+- Tight rooms: a list of framings (data), each tested with a sphere cast, the first that fits wins, a close shot last.
+- Container and barter use the same list and detail panel. Done when: equip, drop, drink, eat, read, weight limit, all with a pad.
+- Later, on their own: map, journal and books held in the world.
+
+**Reuse check** (2026-12-09; crates.io, GitHub and GitLab read that day):
+- *Bevy:* scrolling, drag and drop, directional navigation, `FixedNode` for popups; "Render UI to Texture" for the later in-world UI.
+- *Crates:* no inventory UI crate on 0.20 (`bevy_inventory` is data only). Keep `bevy_flair` and `bevy_enhanced_input`. `bevy_tweening`
+  0.17 (Bevy 0.20, MIT/Apache) only if flair's transitions fall short. Not taken: `bevy_gooey`, `haalka` (other toolkits),
+  `bevy_input_prompts` (Bevy 0.16). `bevy_diegetic` (MIT/Apache, text and panels in 3D) is 0.0.1 on Bevy 0.18, last commit 2026-04-21:
+  look again for the held map.
+- *Close projects:* OpenMW (GPL-3.0) `apps/openmw/mwgui/itemmodel.hpp` and its container / trade / sort-filter models: one list, a
+  different source per screen. Daggerfall Unity (MIT, 3d85a283) `Assets/Scripts/Game/UserInterfaceWindows/`: `DaggerfallTradeWindow` extends
+  `DaggerfallInventoryWindow`; carry limit and transfer in `CanCarryAmount`, `DoTransferItem`. Veloren (GPL-3.0-or-later, Rust, conrod)
+  `voxygen/src/hud/bag.rs`: gear beside the bag, sort orders. Behaviour to adapt; their UI code sits on other toolkits. SkyUI has no
+  licence in its repo: a design to look at, no code.
+- *Ours:* the stock screens of `sf_ui_screens` (grid, container, trade) reworked, the detail panel, the camera framing.
+
+**Open:** no source found on how shipped games frame the live character or handle tight rooms, so the first rough look decides.

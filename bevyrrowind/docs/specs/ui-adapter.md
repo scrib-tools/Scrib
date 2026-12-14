@@ -276,6 +276,40 @@ icons and enemy health; **U-P9 in-world talk UI readable and pad-complete** (own
 contrast, backing and placement from the theme (Modern), with gamepad glyphs and D-pad/face-button picks on every one
 (ui.md "Gamepad-complete everywhere"). Then search/sort row, Dispose of Corpse, count shortcuts, classic hover colours.
 
+## Inventory (Morrowind)
+
+Framework design: superfargoth [inventory.md](../../../superfargoth/docs/specs/inventory.md) (2026-12-14, not built). It
+supersedes the Parity audit's build order for the inventory (U-P3, the inventory part of U-P5); the classic look
+"OpenMW exactly" is not the aim (owner 2026-12-09: full screen or in the world). OpenMW rules read at `4fd7f014`
+(paths under `apps/openmw/`).
+
+**Data files** (`bevyrrowind/base/records/inventory.ron`, labels from GMSTs where they exist, else Fluent):
+- `inv.category` + a game mapping `mw.item_class` (record type, optional subtype -> category). Defaults follow OpenMW's
+  filter (`mwgui/sortfilteritemmodel.cpp:200-232`: armour and clothing = apparel, potions and ingredients = magic,
+  enchanted items also magic, misc/repair/lockpick/light/apparatus/book/probe = misc) and its type order for sorting
+  (`:25-60`: weapon, armour, clothing, potion, ingredient, apparatus, book, light, misc, lockpick, repair, probe; then
+  name, enchantment, condition, value, weight, `:75-171`). Replaces `inventory_ui.rs:151-211` (`item_info`'s type
+  list and `tabs`).
+- `inv.slot_layout` for the 19 slots (`mwworld/inventorystore.hpp:33-53`), and `mw.equip_kind` rows (armour, clothing,
+  weapon type -> candidate slots, whole stack or not), from `mwclass/armor.cpp:84-110`, `clothing.cpp:65-100`,
+  `weapon.cpp:84-107`, `light.cpp:112-120`. Replaces `mw_rpg/src/equip.rs:41` `SLOT_NAMES` and `:89`
+  `MwEquipKind::slots`; the rules (first free slot, rings rotate `mwworld/actionequip.cpp:20-120`, no shield with a
+  two-hander `armor.cpp:380-392`) stay Rust.
+- `inv.stat`: weapon damage (chop/slash/thrust), armour rating, condition, enchant charge, value, weight; the screen
+  records leave the Rust string `inventory_ui.rs:55-65` for the same file.
+- `inv.belt`: modern default per inventory.md; classic arm = one 10-slot belt on keys 1-0 (`mwgui/quickkeysmenu.cpp:41`,
+  `mwinput/bindingsmanager.cpp:223-225`), item, magic item or spell per slot.
+
+**Rules (adapter, Rust):** `Use` = potion `ActionApply` (built), ingredient `ActionEat` with sound `Swallow`
+(`mwclass/ingredient.cpp:72-81`), book/scroll `ActionRead` (`actionread.cpp:25-55`: refused in combat, first read
+teaches its skill once); stacks merge as OpenMW's `stacks` (`mwworld/containerstore.cpp:366-399`: same id, full charge,
+same soul, full condition, no script). Capacity = Strength x `fEncumbranceStrMult` (`mwclass/npc.cpp:998-1006`);
+load = carried weight - Feather + Burden (`mwclass/actor.cpp:50-58`). Over capacity: modern arm graded (inventory.md
+"Weight"); classic arm no movement and message `sNotifyMessage59` (`npc.cpp:873-880`, `windowmanagerimp.cpp:1085`).
+Drop: a loose placement through the spill path (`mw_interaction/src/breakable.rs:391` `LooseItem`, `mw_rpg_bevy`
+`breakable.rs`), taken back by the normal take (`inventory.rs`). Natural recharge and soul-gem recharge
+(`mwmechanics/recharge.cpp:23-80`) show as the charge bar; recharging is not part of the inventory slices.
+
 ## Industry comparison
 
 J9 (superfargoth `industry-audit.md`), 2026-10-12, docs only (`.sessions/j9rest.md`).
