@@ -779,3 +779,17 @@ fn grid_chunks_windows_and_moves_focus_in_two_dimensions() {
     assert_eq!(grid.index_at(5.0, 5.0, 20.0, frame.len), Some(0));
     assert_eq!(grid.index_at(25.0, 5.0, 20.0, frame.len), None);
 }
+
+/// The framework's shipped `inv.framing` rows parse, in order, ending on the close shot (inventory.md "Data").
+#[test]
+fn the_shipped_framings_load_in_order() {
+    let mut db = sf_records::RecordDb::new();
+    crate::register_kinds(&mut db).unwrap();
+    let source = db.add_source("framework", &[]);
+    let text = include_str!("../../../base/framework/records/inventory.ron");
+    let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let all = crate::framings(&db);
+    assert_eq!(all.len(), 3);
+    assert!(all.windows(2).all(|w| w[0].offset[2] > w[1].offset[2]), "wide first, close last");
+}

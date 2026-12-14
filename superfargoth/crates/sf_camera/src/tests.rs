@@ -553,3 +553,35 @@ fn view_kick_returns_on_its_curve_and_obeys_the_shake_switch() {
     k.add(1.0, 0.2);
     assert_eq!(k.update(&off, 0.05), Quat::IDENTITY);
 }
+mod framing_tests {
+    use glam::Vec3;
+    use sf_coords::WorldPos;
+
+    use super::world_with_box;
+    use crate::framing::{Shot, frame, to_world};
+
+    fn shot(z: f32) -> Shot {
+        Shot { offset: Vec3::new(0.0, 1.4, z), aim: Vec3::new(-0.8, 1.0, 0.0), fov_deg: 40.0 }
+    }
+
+    #[test]
+    fn body_space_follows_the_yaw() {
+        let v = to_world(0.0, Vec3::new(1.0, 2.0, 3.0));
+        assert!((v - Vec3::new(-1.0, 2.0, 3.0)).length() < 1e-5, "{v:?}");
+        let turned = to_world(std::f32::consts::FRAC_PI_2, Vec3::new(0.0, 0.0, 1.0));
+        assert!((turned - Vec3::X).length() < 1e-5, "{turned:?}");
+    }
+
+    #[test]
+    fn the_first_shot_that_fits_wins_and_the_last_always_does() {
+        let shots = [shot(3.0), shot(1.0)];
+        let open = world_with_box(Vec3::new(50.0, 0.0, 50.0), Vec3::new(51.0, 1.0, 51.0));
+        let found = frame(&open, &shots, WorldPos::ORIGIN, 0.0, 0.2).unwrap();
+        assert_eq!((found.shot, found.clear), (0, true));
+        // A wall 2 m ahead of the body: the wide shot's eye (3 m ahead) is behind it.
+        let wall = world_with_box(Vec3::new(-5.0, 0.0, 2.0), Vec3::new(5.0, 4.0, 2.5));
+        let tight = frame(&wall, &shots, WorldPos::ORIGIN, 0.0, 0.2).unwrap();
+        assert_eq!(tight.shot, 1, "the wide shot is blocked");
+        assert!(frame(&open, &[], WorldPos::ORIGIN, 0.0, 0.2).is_none());
+    }
+}

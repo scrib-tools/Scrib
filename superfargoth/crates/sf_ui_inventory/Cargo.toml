@@ -9,6 +9,8 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+serde.workspace = true
+sf_records.workspace = true
 sf_rpg.workspace = true
 sf_ui.workspace = true
 

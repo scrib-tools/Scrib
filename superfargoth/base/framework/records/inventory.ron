@@ -1,0 +1,11 @@
+// The framework's default inventory records (inventory.md "Data"). `inv.framing`: the character screen's camera shots
+// of the player's body, in body space (x to its right, y up, z ahead of it; metres from its root). The camera blends to
+// the first shot (lowest `order`) whose eye a sphere cast of `ui.inventory.framing_clearance_m` finds clear; the last is
+// the close shot that always fits. `aim` is the point it looks at: a point to the body's left (negative x) puts the body
+// on the left of the screen, where the character screen leaves room, the list taking the right. A game or a mod patches
+// or adds rows in its own `records/inventory.ron`.
+[
+  define(kind: "inv.framing", id: "wide", value: (offset: (0.0, 1.5, 3.2), aim: (-0.9, 0.95, 0.0), fov_deg: 40.0, order: 0)),
+  define(kind: "inv.framing", id: "near", value: (offset: (0.0, 1.45, 2.3), aim: (-0.7, 0.95, 0.0), fov_deg: 40.0, order: 1)),
+  define(kind: "inv.framing", id: "close", value: (offset: (0.0, 1.35, 1.4), aim: (-0.45, 1.0, 0.0), fov_deg: 40.0, order: 2)),
+]

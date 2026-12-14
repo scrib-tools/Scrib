@@ -5797,6 +5797,7 @@ dependencies = [
  "sf_mods",
  "sf_records",
  "sf_tunables",
+ "sf_ui_inventory",
  "sf_vfs",
  "sf_world",
  "tempfile",
@@ -9756,6 +9757,8 @@ dependencies = [
 name = "sf_ui_inventory"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "sf_records",
  "sf_rpg",
  "sf_ui",
 ]

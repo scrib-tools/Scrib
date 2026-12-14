@@ -23,6 +23,7 @@ mod catalog;
 mod command;
 mod compare;
 mod grid;
+mod records;
 mod row;
 mod view;
 
@@ -33,5 +34,6 @@ pub use catalog::{Better, InventoryTab, ItemCatalog, ItemInfo, StatDef};
 pub use command::{QuantityPicker, StackActions};
 pub use compare::{Comparison, StatDelta, Verdict};
 pub use grid::{GridFrame, GridRow, GridRowBinding, InventoryGrid};
+pub use records::{FRAMING_KIND, FramingDef, framings, register_kinds};
 pub use row::{ItemRow, ROW_FIELDS, STAT_PREFIX};
 pub use view::{Encumbrance, INVENTORY_LIST, InventorySort, InventoryView, SyncReport, Totals};

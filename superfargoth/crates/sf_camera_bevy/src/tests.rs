@@ -519,3 +519,34 @@ fn the_rig_runs_in_post_update_before_propagation() {
     );
     run(&mut app, 3);
 }
+
+/// The character screen's framing: the eye blends to a shot in front of the body in `blend_s` of real time, the body
+/// is fully drawn, the view comes back (first person included) once the blend is out.
+#[test]
+fn a_framing_blends_in_to_a_shot_in_front_of_the_body_and_back_out() {
+    use sf_camera::Shot;
+    let mut app = app(60);
+    let (player, cam) = spawn_at(&mut app, "open");
+    camera_mut(&mut app, cam).set_view(ViewChoice::FirstPerson);
+    run(&mut app, 3);
+    let shot = Shot { offset: Vec3::new(0.0, 1.4, 2.5), aim: Vec3::new(-0.8, 1.0, 0.0), fov_deg: 40.0 };
+    camera_mut(&mut app, cam).begin_framing(FramingRequest { shots: vec![shot], clearance: 0.2, blend_s: 0.5 });
+    assert_eq!(camera(&app, cam).view(), ViewChoice::ThirdPerson, "the body must be drawn");
+    run(&mut app, 4);
+    let early = camera(&app, cam).framing_weight();
+    assert!(early > 0.0 && early < 1.0, "blending: {early}");
+    run(&mut app, 60);
+    let c = camera(&app, cam);
+    assert!((c.framing_weight() - 1.0).abs() < 1e-5);
+    let p = pose(&app, cam);
+    assert!(p.fade.abs() < 1e-5, "the body is fully drawn: {}", p.fade);
+    assert!((c.framing_fov.unwrap() - 40.0).abs() < 1e-3);
+    let yaw = app.world().get::<ActionBody>(player).unwrap().loco.motion.yaw;
+    let want = root(&app, player) + sf_camera::framing::to_world(yaw, shot.offset);
+    assert!((at(p.eye) - want).length() < 1e-3, "eye {} want {want}", at(p.eye));
+    camera_mut(&mut app, cam).end_framing();
+    run(&mut app, 60);
+    let c = camera(&app, cam);
+    assert!(!c.is_framing() && c.framing_fov.is_none());
+    assert_eq!(c.view(), ViewChoice::FirstPerson, "the view returns");
+}
