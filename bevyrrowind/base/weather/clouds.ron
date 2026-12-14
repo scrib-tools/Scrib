@@ -52,7 +52,7 @@
     "clouds.density": 1.0, "clouds.wetness": 0.0, "clouds.storm": 0.0, "clouds.cirrus": 0.18,
   }),
   patch(kind: "weather.preset", id: "mw_weather/cloudy", set: {
-    "clouds.genus": "mw_weather/cumulus", "clouds.coverage": 0.36, "clouds.base": 600.0, "clouds.thickness": 2000.0,
+    "clouds.genus": "mw_weather/cumulus", "clouds.coverage": 0.5, "clouds.base": 600.0, "clouds.thickness": 2000.0,
     "clouds.density": 1.1, "clouds.wetness": 0.1, "clouds.storm": 0.0, "clouds.cirrus": 0.1,
   }),
   // A dry gale: torn, wind-sheared cumulus, flatter than Cloudy's; its wind (60 m/s at cloud height) is extra-presets.ron's.
