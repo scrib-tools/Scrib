@@ -170,8 +170,13 @@ part of resolution. The first-person view resolves the same way from the
   Z up still lines up). **Retargeted clips therefore face +Z** (the
   framework convention, locomotion.md); an adapter whose native clips face
   elsewhere turns its skeleton at import. (2) Swing-only, parents first:
-  hips/spine/neck → +Y, upper/lower legs → −Y, feet keep their rest
-  direction to the toes (flat), upper/lower arms and hands → ±X,
+  hips/spine/neck → +Y, upper/lower legs → −Y, feet keep the pitch of
+  their rest direction to the toes (flat) but turn about up to the rest
+  pelvis forward (as built 2026-12-15: a reference stance that toed out,
+  Bandai 16°/22°, turned the target's feet in by as much; UE5's retarget
+  pose has both rigs' feet forward; test
+  `a_toed_out_reference_stance_keeps_the_motions_toe_out`; a rig with no
+  toes bone keeps its bind foot), upper/lower arms and hands → ±X,
   non-thumb finger segments → ±X; shoulders, thumbs, head keep theirs.
   Twist is left alone. Measured on the Quaternius UAL1 rig against its own
   `A_TPose` clip: arms within 1°, legs 0.4–4.6°, spine 7° (we straighten

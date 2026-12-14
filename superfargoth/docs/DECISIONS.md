@@ -2282,3 +2282,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   layer types), and triplanar side projections sample plain. The layer sampler's anisotropy is a tunable.
 - 2026-12-14 (owner): performance work does not invent techniques ("do NOT reinvent the wheel"): a costly pass is first
   compared with how a shipped engine does it (caustics: Unity HDRP's one plane + mips, `caustics-industry-2026-12-14.md`).
+- 2026-12-14 (owner): motion matching is tried on bring-your-own mocap (LaFAN1, Bandai Namco), baked locally, never shipped;
+  it supersedes "fix the generated base, no mocap". Bones SEED only with Bones Studio's permission. First: a raw LaFAN1 walk
+  through the runtime, then pose-search locomotion in anim-lab (lane roadmap anim.md decision 11).

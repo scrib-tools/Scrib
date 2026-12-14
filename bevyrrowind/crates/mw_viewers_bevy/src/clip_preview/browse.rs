@@ -141,6 +141,16 @@ impl Transport {
         SPEED_LADDER[self.speed]
     }
 
+    /// The playing speed's place in [`SPEED_LADDER`].
+    pub fn speed_index(&self) -> usize {
+        self.speed
+    }
+
+    /// The panel's speed buttons: the ladder place `index` (past the end: the fastest).
+    pub fn set_speed_index(&mut self, index: usize) {
+        self.speed = index.min(SPEED_LADDER.len() - 1);
+    }
+
     pub fn toggle_pause(&mut self) {
         self.paused = !self.paused;
         self.step = false;

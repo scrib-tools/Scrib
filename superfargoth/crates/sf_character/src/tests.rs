@@ -819,6 +819,62 @@ fn auto_align_points_a_collinear_foot_forward() {
     }
 }
 
+/// Toe-out of `foot` (foot to toes on the ground plane) against the pelvis
+/// forward (left minus right upper leg, crossed with up), degrees, out positive.
+fn toe_out(skeleton: &Skeleton, map: &RigMap, model: &[glam::Affine3A], side: Side) -> f32 {
+    let at = |b: B| Vec3::from(model[skeleton.find(map.joint(b).unwrap()).unwrap()].translation);
+    let (foot, toes) = (HumanoidBone::limb(side, Limb::Foot).unwrap(), HumanoidBone::limb(side, Limb::Toes).unwrap());
+    let forward = (at(B::LeftUpperLeg) - at(B::RightUpperLeg)).with_y(0.0).cross(Vec3::Y).normalize();
+    let toe = (at(toes) - at(foot)).with_y(0.0).normalize();
+    forward.cross(toe).y.atan2(forward.dot(toe)).to_degrees() * side.sign()
+}
+
+#[test]
+fn a_toed_out_reference_stance_keeps_the_motions_toe_out() {
+    // A source whose reference stance toes out, unevenly (8° left, 20° right),
+    // onto a target whose bind feet point straight ahead (A-pose, facing −Z,
+    // scrambled axes). The retarget pose points both rigs' feet forward, so
+    // the target foot turns as the source foot does: it toes out 8° / 20° at
+    // the source's reference, and follows a foot turned in from there.
+    let toe_outs = [(Side::Left, 8.0f32), (Side::Right, 20.0)];
+    let mut spec = vrm_names();
+    for (side, deg) in toe_outs {
+        let name = |x: &str| format!("{side:?}{x}");
+        let foot = spec.joints.iter().find(|j| j.0 == name("Foot")).unwrap().2;
+        let toe = &mut spec.joints.iter_mut().find(|j| j.0 == name("Toes")).unwrap().2;
+        *toe = foot + Quat::from_rotation_y(side.sign() * deg.to_radians()) * (*toe - foot);
+    }
+    let (s, t) = (spec.build(false, false), biped().build(true, true));
+    let (mut sm, _) = auto_map(&s);
+    let (mut tm, _) = auto_map(&t);
+    let report = sm.auto_align(&s);
+    assert!(report.max_residual_deg < 0.05, "{report:?}");
+    tm.auto_align(&t);
+    let s_rest = model_of(&s, s.rest());
+    for (side, deg) in toe_outs {
+        // The fixture really toes out, and its retarget pose points the foot forward, pitch kept.
+        assert!((toe_out(&s, &sm, &s_rest, side) - deg).abs() < 0.01);
+        assert!(toe_out(&s, &sm, &sm.retarget_pose_model(&s), side).abs() < 0.05, "{side:?}");
+    }
+    let options = RetargetOptions { ik_legs: false };
+    let r = Retargeter::new(&s, &sm.retarget_rig(&s, options).unwrap(), &t, &tm.retarget_rig(&t, options).unwrap()).unwrap();
+    let mut out = vec![Trs::IDENTITY; t.len()];
+    for turn_in in [0.0f32, 12.0] {
+        // The source's reference stance, its right foot turned in by `turn_in` (about up, model space).
+        let mut pose = s.rest().to_vec();
+        let foot = s.find(sm.joint(B::RightFoot).unwrap()).unwrap();
+        let parent = model_of(&s, &pose)[s.parent(foot).unwrap()].to_scale_rotation_translation().1;
+        let turn = Quat::from_rotation_y(turn_in.to_radians());
+        pose[foot].rotation = (parent.inverse() * turn * parent * pose[foot].rotation).normalize();
+        r.pose(&pose, &[], &mut out);
+        let (src, dst) = (model_of(&s, &pose), model_of(&t, &out));
+        for (side, _) in toe_outs {
+            let (want, got) = (toe_out(&s, &sm, &src, side), toe_out(&t, &tm, &dst, side));
+            assert!((got - want).abs() < 0.5, "{side:?} turned in {turn_in}°: target toe-out {got}°, source {want}°");
+        }
+    }
+}
+
 #[test]
 fn auto_align_reaches_the_canonical_t_pose() {
     // A-pose, facing −Z, scrambled joint axes.

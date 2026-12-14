@@ -56,7 +56,7 @@ pub use annotate::{
     transfer_contacts,
 };
 #[cfg(feature = "bvh")]
-pub use bvh_import::BvhAnimImporter;
+pub use bvh_import::{BvhAnimImporter, RestReference};
 pub use clip::{
     Advance, CLIP_FORMAT, Clip, ClipMeta, CurveTrack, Event, EventEdge, FiredEvent, RootDelta, RootMotionMode, RootMotionTrack, SyncMarker,
     attitude_rotation,

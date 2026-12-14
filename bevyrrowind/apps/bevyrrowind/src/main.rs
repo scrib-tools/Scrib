@@ -423,6 +423,10 @@ struct ClipPreviewArgs {
     /// Clips cook with `--source` (default `generated`).
     #[arg(long, conflicts_with_all = ["clip", "batch"])]
     browse: Option<PathBuf>,
+    /// With `--browse`: the rating review (Y/N/M verdicts into `verdicts.toml`, reason tags, groups, filters, Tab). Without it
+    /// the window only watches takes, driven from a button panel.
+    #[arg(long, requires = "browse")]
+    rate: bool,
     /// NPC_ record id.
     #[arg(long, default_value = mw_viewers_bevy::clip_preview::DEFAULT_NPC)]
     npc: String,
@@ -1315,8 +1319,8 @@ fn repo_root() -> Result<PathBuf> {
 #[cfg(feature = "dev")]
 fn clip_preview(install: &MorrowindInstall, args: ClipPreviewArgs) -> Result {
     use mw_viewers_bevy::clip_preview::{BrowseOptions, ClipPreviewOptions, cook::ClipJob};
-    let ClipPreviewArgs { clip, name, source, batch, browse, npc, camera, out, fps, size, ffmpeg, keep_frames, furniture, at, prop, prop_offset, cache } = args;
-    let browse = browse.map(|dir| BrowseOptions { dir, source: source.clone().unwrap_or_else(|| "generated".into()) });
+    let ClipPreviewArgs { clip, name, source, batch, browse, rate, npc, camera, out, fps, size, ffmpeg, keep_frames, furniture, at, prop, prop_offset, cache } = args;
+    let browse = browse.map(|dir| BrowseOptions { dir, source: source.clone().unwrap_or_else(|| "generated".into()), rate });
     let defaults = ClipJob { file: clip.clone().unwrap_or_default(), name, source };
     let mut jobs = Vec::new();
     if clip.is_some() {

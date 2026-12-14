@@ -37,7 +37,7 @@ fast spammable roll [5]. Rare strong states (stagger, stumble, collapse) react p
 
 ## 3. Decisions
 
-1. **Fix the generated base, never swap in a pack** (owner 2026-11-25: 100STYLE rejected, no mocap or paid packs, no
+1. **Superseded 2026-12-14 by 11** (owner: "we can try"). Was: **fix the generated base, never swap in a pack** (owner 2026-11-25: 100STYLE rejected, no mocap or paid packs, no
    Bones SEED). Locomotion and interaction = Kimodo (MotionBricks for links and style presets); combat = Morrowind.
    Every "100STYLE base" and "Kimodo = seeds only" line in the research is superseded.
 2. **Generate free, retime at bake** (R19 §4-5): no forced speed on cycles, dense per-frame root keys where a path is
@@ -64,7 +64,10 @@ fast spammable roll [5]. Rare strong states (stagger, stumble, collapse) react p
 10. **Physics tint on Delirium, rare and capped** (DECISIONS 2026-11-19; anim-style §3 cost verdict): stagger, drunk or
     wounded stumble, exhausted collapse, medium and large hits (combat.md §4); A0/A1 only, concurrent cap (tunable), additive
     fallback over the cap and in Classic. Baseline limp is never physics. Framework seam `PhysicsTint`; Delirium fills it.
-11. **Motion matching stays parked** (anim.md §2): no shippable dataset.
+11. **Motion matching, tried on bring-your-own mocap** (owner 2026-12-14): LaFAN1 + Bandai Namco 1/2, baked on the user's
+    machine, never shipped; Bones SEED only with Bones Studio's permission (its licence covers research and small startups
+    only). First slice: one raw LaFAN1 walk through the runtime, then a pose-search locomotion test in `anim-lab`. Port base:
+    JLPM22/MotionMatching (MIT); refs Holden Motion-Matching (MIT), O3DE gem (Apache/MIT). Plan: `animation-sources.md`.
 
 ## 4. Stages
 

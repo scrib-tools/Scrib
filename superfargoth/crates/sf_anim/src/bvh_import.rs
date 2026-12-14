@@ -46,7 +46,14 @@ pub struct BvhAnimImporter {
     /// `(path prefix, frame)`: files whose skeleton rest is that frame's
     /// pose (longest prefix wins; a frame past the end keeps the zero pose).
     pub rest_frames: Vec<(String, usize)>,
+    /// `(path prefix, reference)`: files whose skeleton rest is another file's
+    /// pose ([`Self::with_rest_reference`]); wins over `rest_frames`.
+    pub rest_references: Vec<(String, RestReference)>,
 }
+
+/// One reference pose for every take of a source: the rest joints of a reference file
+/// ([`BvhAnimImporter::reference_pose`]), or why it could not be read (reported by each import).
+pub type RestReference = Result<std::sync::Arc<Vec<SourceJoint>>, String>;
 
 impl Default for BvhAnimImporter {
     fn default() -> Self {
@@ -56,7 +63,7 @@ impl Default for BvhAnimImporter {
 
 impl BvhAnimImporter {
     pub fn new(space: SourceSpace) -> Self {
-        Self { space, overrides: Vec::new(), rest_frames: Vec::new() }
+        Self { space, overrides: Vec::new(), rest_frames: Vec::new(), rest_references: Vec::new() }
     }
 
     /// Per-prefix reference frame: the skeleton's rest is that frame's pose
@@ -65,6 +72,31 @@ impl BvhAnimImporter {
     pub fn with_rest_frame(mut self, prefix: impl Into<String>, frame: usize) -> Self {
         self.rest_frames.push((prefix.into(), frame));
         self
+    }
+
+    /// Per-prefix reference pose: every file under `prefix` takes `reference` (from
+    /// [`Self::reference_pose`]) as its skeleton's rest, so all takes of a source share one
+    /// retarget reference (UE retarget pose, `MotionBuilder` characterization). A take whose
+    /// skeleton (joint names, order, parents) differs fails to import.
+    #[must_use]
+    pub fn with_rest_reference(mut self, prefix: impl Into<String>, reference: RestReference) -> Self {
+        self.rest_references.push((prefix.into(), reference));
+        self
+    }
+
+    /// The rest joints of the BVH `text`, posed as its `frame` (the value for [`Self::with_rest_reference`]).
+    pub fn reference_pose(text: &str, space: SourceSpace, frame: usize) -> RestReference {
+        let source = parse(text, "reference", space, None, None)?;
+        let frames = source.clips.first().map_or(0, |c| c.tracks.iter().map(|t| t.rotation.as_ref().map_or(0, |r| r.times.len())).max().unwrap_or(0));
+        if frame >= frames {
+            return Err(format!("reference frame {frame} is past the file's {frames} frames"));
+        }
+        let posed = parse(text, "reference", space, Some(frame), None)?;
+        Ok(std::sync::Arc::new(posed.skeleton.unwrap_or_default()))
+    }
+
+    fn rest_reference_for(&self, path: &str) -> Option<&RestReference> {
+        self.rest_references.iter().filter(|(p, _)| path.starts_with(p.as_str())).max_by_key(|(p, _)| p.len()).map(|(_, r)| r)
     }
 
     /// The reference frame of `path`, if any.
@@ -96,9 +128,10 @@ impl AnimImporter for BvhAnimImporter {
 
     fn settings_key(&self, path: &str) -> Vec<u8> {
         // Files without a reference frame keep their key.
-        match self.rest_frame_for(path) {
-            None => postcard::to_allocvec(&self.space_for(path)),
-            Some(f) => postcard::to_allocvec(&(self.space_for(path), f as u64)),
+        match (self.rest_reference_for(path), self.rest_frame_for(path)) {
+            (Some(r), _) => postcard::to_allocvec(&(self.space_for(path), r.as_ref().map(|j| j.as_slice()).map_err(String::as_str))),
+            (None, None) => postcard::to_allocvec(&self.space_for(path)),
+            (None, Some(f)) => postcard::to_allocvec(&(self.space_for(path), f as u64)),
         }
         .expect("a space serializes")
     }
@@ -108,7 +141,7 @@ impl AnimImporter for BvhAnimImporter {
         let text = std::str::from_utf8(bytes).map_err(|e| err(format!("not UTF-8 text: {e}")))?;
         let stem = path.rsplit(['/', '\\']).next().unwrap_or(path);
         let name = stem.rsplit_once('.').map_or(stem, |(s, _)| s);
-        parse(text, name, self.space_for(path), self.rest_frame_for(path)).map_err(err)
+        parse(text, name, self.space_for(path), self.rest_frame_for(path), self.rest_reference_for(path)).map_err(err)
     }
 }
 
@@ -161,7 +194,7 @@ fn tokens(hierarchy: &str) -> Vec<&str> {
     out
 }
 
-fn parse(text: &str, clip_name: &str, space: SourceSpace, rest_frame: Option<usize>) -> Result<AnimSource, String> {
+fn parse(text: &str, clip_name: &str, space: SourceSpace, rest_frame: Option<usize>, reference: Option<&RestReference>) -> Result<AnimSource, String> {
     let conv = space.converter().ok_or("the source space's up and forward axes are parallel")?;
     let motion_at = text.find("MOTION").ok_or("no MOTION section")?;
     let (hierarchy, motion) = text.split_at(motion_at);
@@ -229,6 +262,21 @@ fn parse(text: &str, clip_name: &str, space: SourceSpace, rest_frame: Option<usi
         }
         let duration = times.last().copied().unwrap_or(0.0);
         clips.push(SourceClip { name: clip_name.to_owned(), duration, tracks, ..SourceClip::default() });
+    }
+    if let Some(reference) = reference {
+        let reference = reference.as_ref().map_err(|e| format!("rest reference: {e}"))?;
+        let same = reference.len() == skeleton.len()
+            && reference.iter().zip(&skeleton).all(|(r, j)| r.name == j.name && r.parent == j.parent);
+        if !same {
+            return Err(format!(
+                "the skeleton differs from the rest reference's ({} joints against {}, or other names, order or parents)",
+                skeleton.len(),
+                reference.len()
+            ));
+        }
+        for (joint, r) in skeleton.iter_mut().zip(reference.iter()) {
+            joint.rest = r.rest;
+        }
     }
     let root_motion = detect_root_motion_joint(&skeleton, &clips).map(|j| skeleton[j].name.clone());
     Ok(AnimSource { skeleton: Some(skeleton), clips, root_motion })

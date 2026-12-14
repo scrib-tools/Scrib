@@ -157,6 +157,28 @@ Frame Time: 0.00833333
     }
 
     #[test]
+    fn bvh_rest_reference_gives_every_take_one_rest_pose_and_refuses_another_skeleton() {
+        // A second take of the same skeleton whose frame 0 is a different pose (Spine bent).
+        let other = BVH.replace("0 90 0   0 0 0   0 0 0", "0 90 0   0 0 45   0 0 0");
+        assert_ne!(other, BVH);
+        let space = SourceSpace::centimeters();
+        let reference = BvhAnimImporter::reference_pose(BVH, space, 1).unwrap();
+        let importer = BvhAnimImporter::default().with_rest_frame("lib/", 0).with_rest_reference("lib/", Ok(reference));
+        let want = Quat::from_rotation_z(90f32.to_radians()) * Quat::from_rotation_x(90f32.to_radians());
+        for text in [BVH, other.as_str()] {
+            let src = importer.import("lib/take.bvh", text.as_bytes()).unwrap();
+            let joints = src.skeleton.as_ref().unwrap();
+            assert!(joints[1].rest.rotation.dot(want).abs() > 1.0 - 1e-6, "the reference's frame 1 is the rest of every take");
+        }
+        let own = BvhAnimImporter::default().with_rest_frame("lib/", 0).import("lib/take.bvh", other.as_bytes()).unwrap();
+        assert!(own.skeleton.as_ref().unwrap()[1].rest.rotation.dot(want).abs() < 0.99, "without it each take uses its own frame 0");
+        assert!(BvhAnimImporter::reference_pose(BVH, space, 9).is_err(), "a frame past the end");
+        let renamed = BVH.replace("LeftUpLeg", "RightUpLeg");
+        let err = importer.import("lib/take.bvh", renamed.as_bytes()).unwrap_err();
+        assert!(err.message.contains("differs from the rest reference"), "{err:?}");
+    }
+
+    #[test]
     fn bvh_spaces_convert_model_positions_and_follow_path_overrides() {
         let zup = SourceSpace { unit_scale: 0.0254, up: Axis::PosZ, forward: Axis::NegY, right_handed: true };
         let importer = BvhAnimImporter::default()

@@ -100,6 +100,14 @@ pub enum SourceRig {
     Native,
 }
 
+/// A reference pose: `frame` of the library file `file`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestFrom {
+    /// Path under the clip-library folder (`bandai-look/d1-actions/x.bvh`).
+    pub file: String,
+    pub frame: u32,
+}
+
 /// One clip library.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Source {
@@ -133,6 +141,13 @@ pub struct Source {
     /// actor's T-pose: frame 0). `None`: the zero pose.
     #[serde(default)]
     pub rest_frame: Option<u32>,
+    /// One reference pose for every take of the source (UE retarget pose,
+    /// `MotionBuilder` characterization): this frame of this library file is
+    /// each take's rest, whatever pose the take itself opens on (Bandai Namco:
+    /// takes open mid-stride, knees bent). The file's skeleton must match the
+    /// takes' (joint names, order). Wins over `rest_frame`.
+    #[serde(default)]
+    pub rest_from: Option<RestFrom>,
     /// Retarget-pose edits of the source rig after auto-align
     /// (`sf_character::PoseOffset`; UE5 "Edit Retarget Pose"): the relaxed
     /// posture its motion is measured from, where it differs from its rest

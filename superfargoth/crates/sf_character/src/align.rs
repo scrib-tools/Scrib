@@ -18,11 +18,15 @@
 //!    not standing in its rest) points up (+Y) instead.
 //! 3. **Swing alignment** of the limbs, whose rests really differ (T against
 //!    A pose), parents first, by the shortest rotation that points the bone
-//!    at its child: upper and lower legs down (−Y); feet keep their original
-//!    (facing corrected) direction to the toes, so they stay flat, unless
-//!    that direction is degenerate (within 30° of the bone above's line, as
-//!    in a mocap zero pose with every bone in one line), when they point
-//!    forward (+Z, flat) instead; upper arms, lower arms and hands along ±X;
+//!    at its child: upper and lower legs down (−Y); feet keep the pitch of
+//!    their original (facing corrected) direction to the toes, so they stay
+//!    flat, but are turned about up to point along the pelvis forward (the
+//!    rest's hips, left minus right, crossed with up): toe-out is the
+//!    motion's, never the reference stance's, as UE5's retarget pose has
+//!    both rigs' feet pointing forward. A foot whose rest direction is
+//!    degenerate (within 30° of the bone above's line, as in a mocap zero
+//!    pose with every bone in one line) points forward (+Z, flat) instead;
+//!    upper arms, lower arms and hands along ±X;
 //!    non-thumb finger segments along ±X.
 //!    Shoulders, thumbs, head, eyes and jaw keep their rest rotation.
 //!
@@ -67,9 +71,10 @@ struct Target {
 
 enum Dir {
     Fixed(Vec3),
-    /// Keep the facing-corrected rest direction, or this one when the rest
+    /// A foot: the facing-corrected rest direction turned about up to point
+    /// along the pelvis forward (its pitch kept), or +Z when the rest
     /// direction is degenerate (collinear with the parent bone, either way).
-    Rest(Vec3),
+    Forward,
     /// A trunk bone: keep the facing-corrected rest direction (the matched
     /// retarget pose), or +Y when it lies more than 45° from up.
     Trunk,
@@ -142,6 +147,11 @@ pub fn auto_align(skeleton: &Skeleton, map: &RigMap) -> (Vec<(JointName, Quat)>,
         }
     }
     let rest_model = model.clone();
+    // The pelvis forward of the (facing-corrected) rest, on the ground plane.
+    let pelvis_forward = match (joint(HumanoidBone::LeftUpperLeg), joint(HumanoidBone::RightUpperLeg)) {
+        (Some(l), Some(r)) => (pos(&rest_model, l) - pos(&rest_model, r)).with_y(0.0).cross(Vec3::Y).normalize_or(Vec3::Z),
+        _ => Vec3::Z,
+    };
 
     // 2. Targets, in joint order (parents first).
     let mut targets = Vec::new();
@@ -192,7 +202,7 @@ pub fn auto_align(skeleton: &Skeleton, map: &RigMap) -> (Vec<(JointName, Quat)>,
         let out = Vec3::X * s.sign();
         push(limb(Limb::UpperLeg), limb(Limb::LowerLeg), Dir::Fixed(Vec3::NEG_Y));
         push(limb(Limb::LowerLeg), limb(Limb::Foot), Dir::Fixed(Vec3::NEG_Y));
-        push(limb(Limb::Foot), limb(Limb::Toes), Dir::Rest(Vec3::Z));
+        push(limb(Limb::Foot), limb(Limb::Toes), Dir::Forward);
         push(limb(Limb::UpperArm), limb(Limb::LowerArm), Dir::Fixed(out));
         push(limb(Limb::LowerArm), limb(Limb::Hand), Dir::Fixed(out));
         let finger = |f: Finger, k: usize| HumanoidBone::finger(s, f, k).and_then(joint);
@@ -213,14 +223,21 @@ pub fn auto_align(skeleton: &Skeleton, map: &RigMap) -> (Vec<(JointName, Quat)>,
     targets.sort_by_key(|t| t.joint);
     targets.dedup_by_key(|t| t.joint);
 
+    // A foot's rest direction and the turn about up that points it along the
+    // pelvis forward, or `None` when the rest direction is degenerate.
+    let foot_rest = |t: &Target| {
+        let d = (pos(&rest_model, t.child) - pos(&rest_model, t.joint)).normalize_or_zero();
+        let above = skeleton.parent(t.joint).map_or(Vec3::ZERO, |p| (pos(&rest_model, t.joint) - pos(&rest_model, p)).normalize_or_zero());
+        if d == Vec3::ZERO || d.dot(above).abs() > DEGENERATE_COS {
+            return None;
+        }
+        let flat = d.with_y(0.0);
+        let yaw = if flat.length() < 1e-4 { Quat::IDENTITY } else { Quat::from_rotation_arc(flat.normalize(), pelvis_forward) };
+        Some((d, yaw))
+    };
     let goal_of = |t: &Target| match t.dir {
         Dir::Fixed(v) => v,
-        Dir::Rest(fallback) => {
-            let d = (pos(&rest_model, t.child) - pos(&rest_model, t.joint)).normalize_or_zero();
-            let above =
-                skeleton.parent(t.joint).map_or(Vec3::ZERO, |p| (pos(&rest_model, t.joint) - pos(&rest_model, p)).normalize_or_zero());
-            if d.dot(above).abs() > DEGENERATE_COS { fallback } else { d }
-        }
+        Dir::Forward => foot_rest(t).map_or(Vec3::Z, |(d, yaw)| yaw * d),
         Dir::Trunk => {
             let d = (pos(&rest_model, t.child) - pos(&rest_model, t.joint)).normalize_or_zero();
             if d.dot(Vec3::Y) >= UPRIGHT_COS { d } else { Vec3::Y }
@@ -232,7 +249,12 @@ pub fn auto_align(skeleton: &Skeleton, map: &RigMap) -> (Vec<(JointName, Quat)>,
         if d == Vec3::ZERO || goal == Vec3::ZERO {
             continue;
         }
-        let r = Quat::from_rotation_arc(d, goal);
+        // A foot first gets its rest direction back (undoing the leg's
+        // swing), then turns about up only, so its sole keeps its roll.
+        let r = match (&t.dir, foot_rest(t)) {
+            (Dir::Forward, Some((rest, yaw))) => yaw * Quat::from_rotation_arc(d, rest),
+            _ => Quat::from_rotation_arc(d, goal),
+        };
         if r.angle_between(Quat::IDENTITY) < 1e-5 {
             continue;
         }

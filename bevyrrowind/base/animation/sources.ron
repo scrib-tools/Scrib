@@ -80,6 +80,27 @@
       // take opens on the actor's T-pose, so frame 0 is the retarget rest.
       rest_frame: Some(0),
     ),
+    // Bandai Namco Research Motiondataset 1 and 2 (BVH, 30 fps, 3 actors, styled locomotion
+    // and gestures). Private use only: CC BY-NC 4.0. Downloaded from the GitHub repo's
+    // `dataset/*/data/` folders into `<library>/`. No files picked for slots yet (owner look
+    // 2026-12-15, motion-matching trial, anim.md decision 11).
+    "bandai_namco": (
+      title: "Bandai Namco Research Motiondataset 1 and 2",
+      license: CC_BY_NC_4_0,
+      page: "https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset",
+      attribution: Some("Bandai Namco Research Motiondataset (Kobayashi et al., 2023), CC BY-NC 4.0"),
+      private_only: true,
+      files: [],
+      // BVH: centimeters, +Y up. `joint_Root` stays at the origin; the hips wander, so root
+      // motion comes from the target pelvis. The zero pose has every bone along +X (no twist
+      // reference, as LAFAN1) and takes open mid-stride (walk f0: knee bent 72 deg), so each
+      // take's own frame 0 twists the retargeted legs. One reference for all takes instead
+      // (UE retarget pose): bow_normal_001 frame 0 stands straight (knees 2-5 deg).
+      unit_scale: 0.01,
+      up: Y,
+      root_from_pelvis: true,
+      rest_from: Some((file: "bandai-look/d1-actions/dataset-1_bow_normal_001.bvh", frame: 0)),
+    ),
     // Clips we generate offline (motion-generation.md, MG): NVIDIA Kimodo
     // (text + constraints) and MotionBricks (links), SOMA-77 BVH written to
     // `<library>/generated/<activity>/<phase>/<id>.bvh` with a `.prov.json`

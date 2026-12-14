@@ -86,12 +86,38 @@ pub fn anim_importers_for(manifest: &mw_graphs::sources::SourcesManifest) -> Ani
         if let Some(frame) = source.rest_frame {
             bvh = bvh.with_rest_frame(AnimSources::virtual_path(name, ""), frame as usize);
         }
+        if let Some(from) = &source.rest_from {
+            bvh = bvh.with_rest_reference(AnimSources::virtual_path(name, ""), rest_reference(from, space));
+        }
     }
     AnimImporters::new()
         .with(Arc::new(KfAnimImporter))
         .with(Arc::new(NifAnimImporter))
         .with(Arc::new(sf_anim::GltfAnimImporter))
         .with(Arc::new(bvh))
+}
+
+/// The reference pose of a source's `rest_from`, read from the local clip library (`file` under its folder). Cached per
+/// file, frame and space, so a browse of many takes reads it once; a failure is returned to every import, never cached.
+fn rest_reference(from: &mw_graphs::sources::RestFrom, space: sf_anim::SourceSpace) -> sf_anim::RestReference {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, sf_anim::RestReference>>> = OnceLock::new();
+    let path = AnimSources::local().dir.join(&from.file);
+    let key = format!("{}|{}|{space:?}", path.display(), from.frame);
+    let cache = CACHE.get_or_init(Mutex::default);
+    if let Some(hit) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return hit;
+    }
+    let reference = std::fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))
+        .and_then(|text| sf_anim::BvhAnimImporter::reference_pose(&text, space, from.frame as usize).map_err(|e| format!("{}: {e}", path.display())));
+    if reference.is_ok()
+        && let Ok(mut c) = cache.lock()
+    {
+        c.insert(key, reference.clone());
+    }
+    reference
 }
 
 /// The retarget source rig of a library file's cooked skeleton: auto-mapped,

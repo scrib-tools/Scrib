@@ -94,8 +94,14 @@ const BROWSE_BLEND_IN: f32 = 0.15;
 const BROWSE_REPLAY_LEAD: f32 = 0.05;
 
 /// The browser's state, inside [`Preview`].
+#[allow(clippy::struct_excessive_bools)] // independent switches: cut loop, details page, `--rate`, a pending cook
 pub(super) struct Browse {
-    list: BrowseList,
+    pub(super) list: BrowseList,
+    /// `--rate`: the rating review (verdict, tag, filter and group keys, the verdicts file, the three-line overlay). Off, the
+    /// browser only watches takes: those keys do nothing and no `verdicts.toml` is read or written ([`super::panel`]).
+    pub(super) rate: bool,
+    /// A seek the panel asked for, clip seconds; the next update restarts the take there.
+    pub(super) seek: Option<f32>,
     /// The browsed folder's `verdicts.toml`, or why it can't be used (then keys don't rate).
     verdicts: Result<Verdicts, String>,
     /// `sources.ron` id the clips cook with (unit, up, rest frame, root rules).
@@ -103,13 +109,13 @@ pub(super) struct Browse {
     /// The dressed actor's skeleton, set once it has loaded.
     pub(super) target: Option<HumanoidTarget>,
     /// Cook and start the cursor's clip on the next update.
-    pending: bool,
+    pub(super) pending: bool,
     /// The last cook's status line, and the last verdict key's message.
     status: String,
-    message: String,
+    pub(super) message: String,
     /// The playing clip and its clip seconds played since it last started (the transport's scaled
     /// time); `None` once it loops in the slot (a cut loop, never replayed).
-    playing: Option<(Arc<LateClip>, Option<f32>)>,
+    pub(super) playing: Option<(Arc<LateClip>, Option<f32>)>,
     /// Cut cycle takes into loops (L toggles; the raw take otherwise).
     loop_cut: bool,
     /// The last cook's loop line ([`cook::cut_text`]); empty for a clip that isn't a cycle.
@@ -117,7 +123,7 @@ pub(super) struct Browse {
     /// Group review (AN10).
     group: GroupPlay,
     /// Pause / frame step / speed, both review modes.
-    transport: Transport,
+    pub(super) transport: Transport,
     /// The overlay shows the details page ([`super::browse::HELP_KEY`] toggles; off at start).
     details: bool,
     /// A notice to show on the next update ([`Browse::show_notice`]).
@@ -127,19 +133,26 @@ pub(super) struct Browse {
 }
 
 impl Browse {
-    pub(super) fn new(mut list: BrowseList, source: String) -> Self {
-        list.set_grades(Grades::load(&list.root));
-        match list.grades.counts() {
-            (0, _) => println!("browse grades: no grades.json"),
-            (graded, gated) => println!("browse grades: {graded} clips graded, {gated} gated"),
-        }
-        println!("browse mirror: key {MIRROR_KEY}, {} mirror candidates", list.grades.mirror_candidates());
-        let verdicts = Verdicts::load(&list.root);
-        if let Err(e) = &verdicts {
-            eprintln!("error: verdicts off: {e}");
-        }
+    pub(super) fn new(mut list: BrowseList, source: String, rate: bool) -> Self {
+        let verdicts = if rate {
+            list.set_grades(Grades::load(&list.root));
+            match list.grades.counts() {
+                (0, _) => println!("browse grades: no grades.json"),
+                (graded, gated) => println!("browse grades: {graded} clips graded, {gated} gated"),
+            }
+            println!("browse mirror: key {MIRROR_KEY}, {} mirror candidates", list.grades.mirror_candidates());
+            let verdicts = Verdicts::load(&list.root);
+            if let Err(e) = &verdicts {
+                eprintln!("error: verdicts off: {e}");
+            }
+            verdicts
+        } else {
+            Err("rating is off (--rate)".to_owned())
+        };
         Self {
             list,
+            rate,
+            seek: None,
             verdicts,
             source,
             target: None,
@@ -177,6 +190,9 @@ impl Browse {
 
     /// Y / N / M / Backspace / U / Z; `true` if the overlay needs a refresh.
     fn verdict_keys(&mut self, keys: &ButtonInput<KeyCode>) -> bool {
+        if !self.rate {
+            return false;
+        }
         let pressed = [(KeyCode::KeyY, Some(Verdict::Keep)), (KeyCode::KeyN, Some(Verdict::Reject)), (KeyCode::KeyM, Some(Verdict::Maybe)), (KeyCode::Backspace, None)]
             .into_iter()
             .find(|(k, _)| keys.just_pressed(*k));
@@ -221,6 +237,9 @@ impl Browse {
     /// in both review modes; `true` if the overlay needs a refresh. Never replays nor resumes:
     /// the owner tags while paused on the bad frame.
     fn tag_keys(&mut self, keys: &ButtonInput<KeyCode>) -> bool {
+        if !self.rate {
+            return false;
+        }
         let Some(reason) = [KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8].into_iter().zip(REASONS).find(|(k, _)| keys.just_pressed(*k)).map(|(_, r)| r) else {
             return false;
         };
@@ -262,6 +281,9 @@ impl Browse {
 
     /// C (candidates only) / V (view); `true` if the overlay needs a refresh.
     fn filter_keys(&mut self, keys: &ButtonInput<KeyCode>) -> bool {
+        if !self.rate {
+            return false;
+        }
         let candidates = keys.just_pressed(KeyCode::KeyC);
         let view = keys.just_pressed(KeyCode::KeyV);
         if !candidates && !view {
@@ -293,6 +315,9 @@ impl Browse {
     /// three-line text is logged once (`browse overlay: ...`, the proof line of an owner check).
     fn overlay_text(&self) -> String {
         static LOGGED: std::sync::Once = std::sync::Once::new();
+        if !self.rate {
+            return super::panel::plain_line(self);
+        }
         let verdicts = self.verdicts.as_ref().map_err(String::as_str);
         let transport = self.transport.label();
         if !self.details {
@@ -396,7 +421,8 @@ pub(super) fn spawn_overlay(mut commands: Commands) {
         ));
     }
     // The overlay across the top, the notice centred right under it (whatever the overlay's height).
-    commands.spawn(Node { position_type: PositionType::Absolute, top: Val::Px(6.0), left: Val::Px(6.0), right: Val::Px(6.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..Node::default() }).with_children(|top| {
+    // The full-width holder is see-through: a drag starting on it orbits ([`orbit`]), only its text boxes are UI.
+    commands.spawn((Node { position_type: PositionType::Absolute, top: Val::Px(6.0), left: Val::Px(6.0), right: Val::Px(6.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..Node::default() }, Pickable::IGNORE)).with_children(|top| {
         top.spawn((
             Overlay,
             Text::new("loading the NPC..."),
@@ -738,11 +764,11 @@ pub(super) fn browse_step(
     let Some(b) = preview.browse.as_mut() else { return };
     // Last update's notice (a verdict action), or the one on screen timing out.
     b.show_notice(&mut notices);
-    if let Some(key) = keys.get_just_pressed().copied().find(|k| !bound(*k, b.list.group.is_some())) {
+    if b.rate && let Some(key) = keys.get_just_pressed().copied().find(|k| !bound(*k, b.list.group.is_some())) {
         println!("browse key: {key:?} ignored");
         b.notice = Some(Notice::unbound(&format!("{key:?}")));
     }
-    if keys.just_pressed(KeyCode::Tab) {
+    if b.rate && keys.just_pressed(KeyCode::Tab) {
         b.details = !b.details;
         let text = b.overlay_text();
         for mut t in &mut overlay {
@@ -752,7 +778,7 @@ pub(super) fn browse_step(
     let dt = time.delta_secs();
     let transport_refresh = b.transport_keys(&keys);
     let group_refresh = if b.list.group.is_none() {
-        let entering = keys.just_pressed(KeyCode::KeyG);
+        let entering = b.rate && keys.just_pressed(KeyCode::KeyG);
         if entering {
             b.enter_group(&mut commands, &roots, &rigs, &globals);
         }
@@ -864,6 +890,18 @@ pub(super) fn browse_step(
         }
         return;
     }
+    // A seek from the panel: the take restarts at that clip time (a hard cut, no blend), paused or playing as it was. A cut
+    // loop walks on in the slot and has no clock to seek.
+    if let Some(at) = b.seek.take()
+        && let Some((late, played @ Some(_))) = b.playing.as_mut()
+    {
+        let at = super::panel::clamp_seek(at, late.clip.duration);
+        if let Err(e) = super::play_full_from(&mut animator, &mut transform, root, Arc::clone(late), 0.0, 0, at) {
+            eprintln!("error: {e}");
+        }
+        *played = Some(at);
+        return;
+    }
     // The loop: replay from the mark just before the clip ends, inertialized from its last pose (a raw take has no
     // loop range; replaying after the end would first blend out to the idle, then cut to frame 0).
     let Some((late, played)) = b.playing.as_mut() else { return };
@@ -885,12 +923,18 @@ pub(super) struct OrbitCam {
     yaw: f32,
     pitch: f32,
     distance: f32,
+    /// The camera follows the actor (the panel's switch); off, it keeps looking where it looked.
+    pub(super) follow: bool,
+    /// Where the camera looks: the actor's place while following, the last one after.
+    anchor: Vec3,
+    /// A drag that began on the stage (a click on the panel never orbits).
+    grab: bool,
 }
 
 impl Default for OrbitCam {
     /// The capture's `front` view: in front of the actor, slightly above its chest.
     fn default() -> Self {
-        Self { yaw: 0.0, pitch: 0.1, distance: 3.6 }
+        Self { yaw: 0.0, pitch: 0.1, distance: 3.6, follow: true, anchor: Vec3::ZERO, grab: false }
     }
 }
 
@@ -899,17 +943,30 @@ const ORBIT_SPEED: f32 = 0.006;
 /// Distance factor per wheel line.
 const ZOOM_STEP: f32 = 0.9;
 
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(super) fn orbit(
     mut cam: ResMut<OrbitCam>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
+    hover: Res<bevy::picking::hover::HoverMap>,
+    ui_nodes: Query<(), With<Node>>,
     actors: Bodies,
     roots: SeatRoots,
     mut cameras: Query<&mut Transform, OrbitCamera>,
 ) {
-    if buttons.any_pressed([MouseButton::Left, MouseButton::Right, MouseButton::Middle]) {
+    let any = [MouseButton::Left, MouseButton::Right, MouseButton::Middle];
+    // Over UI = a UI node under the pointer. Not any hit: Bevy's window picking backend hovers the
+    // window entity itself whenever the pointer is on it (behind every other hit), so "any hit" never
+    // let a drag orbit.
+    let on_ui = hover.values().any(|hits| hits.keys().any(|e| ui_nodes.contains(*e)));
+    if buttons.any_just_pressed(any) {
+        cam.grab = !on_ui;
+    }
+    if !buttons.any_pressed(any) {
+        cam.grab = false;
+    }
+    if cam.grab {
         cam.yaw -= motion.delta.x * ORBIT_SPEED;
         cam.pitch = (cam.pitch + motion.delta.y * ORBIT_SPEED).clamp(-1.2, 1.45);
     }
@@ -917,10 +974,13 @@ pub(super) fn orbit(
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / 100.0,
     };
-    if lines != 0.0 {
+    if lines != 0.0 && !on_ui {
         cam.distance = (cam.distance * ZOOM_STEP.powf(lines)).clamp(0.5, 25.0);
     }
-    let Some(at) = focus(&actors, &roots) else { return };
+    if cam.follow && let Some(at) = focus(&actors, &roots) {
+        cam.anchor = at;
+    }
+    let at = cam.anchor;
     let target = Vec3::new(at.x, 0.95, at.z);
     let (sy, cy) = cam.yaw.sin_cos();
     let (sp, cp) = cam.pitch.sin_cos();
@@ -965,5 +1025,78 @@ pub(super) fn seat_labels(
             node.left = left;
             node.top = top;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("clip_browse_{name}_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("walk")).expect("temp folder");
+        dir
+    }
+
+    fn pressed(key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        keys
+    }
+
+    /// Without `--rate` the verdict, tag and filter keys do nothing: no verdicts file is read or written, the cursor stays.
+    #[test]
+    fn rating_keys_do_nothing_without_rate_and_write_no_verdicts_file() {
+        let dir = folder("norate");
+        let clip = dir.join("walk").join("walk1.bvh");
+        std::fs::write(&clip, "x").expect("clip file");
+        let list = BrowseList::from_paths(&dir, [clip]).expect("a list");
+        let mut b = Browse::new(list, "lafan1".into(), false);
+        assert!(b.verdicts.is_err(), "no verdicts without --rate");
+        for key in [KeyCode::KeyY, KeyCode::KeyN, KeyCode::KeyM, KeyCode::Backspace, KeyCode::KeyU, KeyCode::KeyZ, KeyCode::Digit5, KeyCode::KeyC, KeyCode::KeyV] {
+            let keys = pressed(key);
+            assert!(!b.verdict_keys(&keys) && !b.tag_keys(&keys) && !b.filter_keys(&keys), "{key:?} must not act");
+        }
+        assert!(b.notice.is_none() && !b.list.candidates_only);
+        assert!(!dir.join("verdicts.toml").exists(), "nothing written");
+        assert!(b.overlay_text().starts_with("walk1  "), "one plain line: {}", b.overlay_text());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// One frame of [`orbit`] with the left button just pressed, a 100 px drag and the pointer over `hovered`
+    /// (as the picking hover map holds them); the camera's yaw after it.
+    fn yaw_after_drag(hovered: impl FnOnce(&mut World) -> Vec<Entity>) -> f32 {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::picking::backend::HitData;
+        use bevy::picking::hover::HoverMap;
+        use bevy::picking::pointer::PointerId;
+        let mut world = World::new();
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        world.insert_resource(buttons);
+        world.insert_resource(AccumulatedMouseMotion { delta: Vec2::new(100.0, 0.0) });
+        world.insert_resource(AccumulatedMouseScroll::default());
+        world.init_resource::<OrbitCam>();
+        let camera = world.spawn_empty().id();
+        let hits = hovered(&mut world).into_iter().map(|e| (e, HitData::new(camera, 0.0, None, None))).collect();
+        let mut map = HoverMap::default();
+        map.insert(PointerId::Mouse, hits);
+        world.insert_resource(map);
+        world.run_system_once(orbit).expect("orbit runs");
+        world.resource::<OrbitCam>().yaw
+    }
+
+    /// A drag over the empty stage orbits, though Bevy's window picking hovers the window entity there; a drag that
+    /// starts on a UI node (the panel, the overlay) never does.
+    #[test]
+    fn drag_over_the_stage_orbits_and_a_drag_on_ui_does_not() {
+        let stage = yaw_after_drag(|w| vec![w.spawn(Window::default()).id()]);
+        assert!(stage.abs() > 0.1, "a drag over the stage (window hit only) turns the camera: yaw {stage}");
+        let empty = yaw_after_drag(|_| Vec::new());
+        assert!(empty.abs() > 0.1, "a drag with nothing hovered turns the camera: yaw {empty}");
+        let panel = yaw_after_drag(|w| vec![w.spawn(Window::default()).id(), w.spawn(Node::default()).id()]);
+        assert!(panel.abs() < 1e-6, "a drag that starts on a UI node never orbits: yaw {panel}");
     }
 }

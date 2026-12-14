@@ -86,6 +86,11 @@ research and education, so even BYO local use in a game is unclear. **Open: the 
 was read through search excerpts of `LICENSE.md` (huggingface.co and bones.studio are outside the research
 session's network); read the full text before relying on it.
 
+Owner looks 2026-12-15 (clip-preview, raw retarget): LaFAN1 walks "very played" (nonchalant, limping, hurried), feet
+fine, "better than Kimodo by miles": base for motion matching. Bandai Namco: mostly "very very stylized"; usable styles
+are walk normal, masculine, active, tired, run normal, masculine; walk old / elderly for some characters. All Bandai
+takes share one retarget reference (`rest_from`, the bow take's frame 0); its takes do not open on a T-pose.
+
 Rejected 2026-12-12: an LLM keyframing a Blender rig from video references (estimate ~$2.5-3.5 per 3 s clip with a
 render-and-compare loop, and pose-to-pose keys read as robotic); video-to-mocap of our own recordings (manual, does
 not scale to thousands of motions).

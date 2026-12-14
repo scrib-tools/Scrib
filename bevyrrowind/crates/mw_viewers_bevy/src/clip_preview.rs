@@ -18,6 +18,7 @@
 pub mod browse;
 pub mod cook;
 mod live;
+mod panel;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -99,6 +100,8 @@ pub struct ClipPreviewOptions {
 pub struct BrowseOptions {
     pub dir: PathBuf,
     pub source: String,
+    /// `--rate`: the rating review (verdict keys, `verdicts.toml`). Off, the browser only watches the takes, from a button panel.
+    pub rate: bool,
 }
 
 /// Bones tried for a prop with no `@<bone>`: the game's right-hand attach bone (held weapons,
@@ -191,7 +194,7 @@ pub fn run(vfs: Arc<Vfs>, db: Arc<RecordDb>, store: sf_bake::Store, manifest: sf
             }
         }
     }
-    let browse = match options.browse.as_ref().map(|b| browse::BrowseList::scan(&b.dir).map(|list| live::Browse::new(list, b.source.clone()))).transpose() {
+    let browse = match options.browse.as_ref().map(|b| browse::BrowseList::scan(&b.dir).map(|list| live::Browse::new(list, b.source.clone(), b.rate))).transpose() {
         Ok(b) => b,
         Err(e) => {
             eprintln!("error: {e}");
@@ -233,6 +236,7 @@ pub fn run(vfs: Arc<Vfs>, db: Arc<RecordDb>, store: sf_bake::Store, manifest: sf
     mw_environment_bevy::render::RenderSettings::init(&mut app);
     mw_game_core::shipped_errors(&mut app);
     let browsing = browse.is_some();
+    let panel = browse.as_ref().map(|b| (panel::kit(&b.list), b.rate));
     app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window(options.size, browsing)), ..default() }))
     .add_plugins((MwAssetsPlugin { vfs }, sf_anim_bevy::SfAnimPlugin))
     .insert_resource(mw_assets::LightCalibration::default().ambient([150, 150, 160]))
@@ -269,6 +273,9 @@ pub fn run(vfs: Arc<Vfs>, db: Arc<RecordDb>, store: sf_bake::Store, manifest: sf
     )
     .add_systems(Update, drive);
     add_mode(&mut app, browsing, step);
+    if let Some((kit, rate)) = panel {
+        panel::add(&mut app, kit, rate);
+    }
     mw_actors_bevy::actors::add_content(&mut app, content);
     app.insert_resource(mw_actors_bevy::held::HeldDarkness::forced(Some(false)));
     // Faces blink but never fake-talk: the scaffold talk key is Y, browse's keep (pose-diag 2026-11-12).
@@ -565,6 +572,11 @@ fn drive(
 /// `blend_in`: inertialization time into the clip, seconds (0: a hard cut, for frame-exact captures).
 /// `loops`: times the clip's loop range repeats ([`SlotRequest::loops`]; 0 for a raw take).
 fn play_full(animator: &mut Animator, transform: &mut Transform, root: Option<Mut<AnimRootMotion>>, late: Arc<LateClip>, blend_in: f32, loops: u32) -> Result<(), String> {
+    play_full_from(animator, transform, root, late, blend_in, loops, 0.0)
+}
+
+/// [`play_full`] starting at clip time `from` seconds (the browser's seek; the actor stands on the mark whatever the time).
+fn play_full_from(animator: &mut Animator, transform: &mut Transform, root: Option<Mut<AnimRootMotion>>, late: Arc<LateClip>, blend_in: f32, loops: u32, from: f32) -> Result<(), String> {
     transform.translation = Vec3::ZERO;
     transform.rotation = Quat::IDENTITY;
     if let Some(mut root) = root {
@@ -573,7 +585,7 @@ fn play_full(animator: &mut Animator, transform: &mut Transform, root: Option<Mu
     let asset = Arc::clone(&animator.asset);
     animator.instance.set_variety(&asset.binding(), Variety::default());
     let slot = asset.graph.slot(mw_graphs::names::slots::FULL).ok_or_else(|| format!("the actor's graph has no {:?} slot", mw_graphs::names::slots::FULL))?;
-    let req = SlotRequest { blend_in, priority: 9, loops, ..SlotRequest::new(MontageClip::Late(late)) };
+    let req = SlotRequest { blend_in, priority: 9, loops, from, ..SlotRequest::new(MontageClip::Late(late)) };
     animator.instance.play_slot(&asset.binding(), slot, req).map(|_| ()).map_err(|e| format!("the slot refused the clip ({e:?})"))
 }
 
