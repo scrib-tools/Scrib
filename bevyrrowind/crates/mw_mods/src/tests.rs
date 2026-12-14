@@ -98,7 +98,8 @@ fn default_profile_loads_like_the_install() {
     assert!(windy.wind.speed[0] > 15.0 && windy.wind.speed[1] > windy.wind.speed[0], "gale: {:?}", windy.wind.speed);
     assert!(windy.wind.gustiness > cloudy.wind.gustiness && windy.clouds.speed > cloudy.clouds.speed);
     assert!(windy.precipitation.is_empty());
-    assert_eq!((&windy.sky, &windy.fog, windy.clouds.coverage), (&cloudy.sky, &cloudy.fog, cloudy.clouds.coverage));
+    // Its clouds are its own since CL-7 (07450107: weather/clouds.ron, Windy owner-tuned in 48bf30d1).
+    assert_eq!((&windy.sky, &windy.fog), (&cloudy.sky, &cloudy.fog));
 
     // Records: Tribunal's rock wins; content files are reported in load order.
     let rock = loaded.records.get::<Static>(&RecordId::new("rock")).unwrap();
