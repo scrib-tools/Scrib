@@ -1,133 +1,234 @@
-//! The cloud lab (`levels/cloud-lab.ron`, test-levels.md "Cloud lab"; weather/clouds.md CL-1..CL-5, visual
-//! check WE-20): an 8 km plate with marker towers under the live clouds, and the keys of the owner's
-//! old / new comparison.
+//! The cloud lab (`levels/cloud-lab.ron`, test-levels.md "Cloud lab"; weather/clouds.md CL-1..CL-7, visual checks WE-20
+//! and WE-22): an 8 km plate with marker towers under the live clouds, and one panel (`levels/cloud-lab.kit.ron`), no lab
+//! keys (CONTRIBUTING: test scenes are driven from a panel).
 //!
-//! - **N** flips `sky.clouds.noise.v2` (old clouds / the cloudscape port) at the `Console` layer, the same
-//!   path as the console's `toggle`.
-//! - **1-5** pin a cloud type over the weather (`WeatherOverrides::clouds`, the `--clouds` flag's path):
-//!   overcast, stratocumulus, cumulus, fair (small heaps), storm (Morrowind's decks, halved heights);
-//!   **6** cloudscape's own default deck at real scale (base 1 500 m, 2 900 m thick, coverage 0.51,
-//!   cumulus), the lab's start: the like-for-like comparison with the web demo.
-//! - **K** flips `sky.sun_vis.sky` (sky shafts: rays between the clouds toward a low sun; aerial-shadow.md
-//!   "Sky shafts") at the `Console` layer, live; K is no game key (`mw_controls_bevy` defaults).
-//! - **The slider panel** ([`panel`]): cloudscape's own cloud controls, its wind among them; H hides
-//!   it, 0 resets it.
-//! - **Alt+7 / Alt+8** (the kit's buttons, `levels/cloud-lab.kit.ron`) step to the next / previous weather of the
-//!   weather book (forced on every climate, the pin released): each weather's own deck and cloud genus
-//!   (`weather/clouds.ron`, CL-7). The line names the live weather and its genus; a digit pins a deck again.
-//! - One line on screen says which clouds are live and which type is pinned, and confirms every key
-//!   (owner 2026-11-26: minimal overlay, visible confirmation).
+//! - **Weather** is a choice row whose options come from the loaded weather book ([`KitAppExt::kit_options`], so a new weather
+//!   is a new button): picking one forces it on every climate at once, releases the deck pin and the wind pin (the weather
+//!   brings its own deck and wind), and the Deck sliders then show that live deck. The last button is cloudscape's own deck at
+//!   real scale (the web demo's, no wind), the only pinned preset.
+//! - **An edit** of a Deck slider pins a copy of the live deck with that one value changed
+//!   ([`WeatherOverrides::clouds`], [`WeatherOverrides::cloud_wind_mps`]); "Back to the preset" releases both and peels the
+//!   Look sliders (`sky.clouds.*` at the `Console` layer, never saved).
+//! - **Switches** are rows: old / new clouds (`sky.clouds.noise.v2`), sky shafts (`sky.sun_vis.sky`), the hour.
+//! - One line on screen says which clouds and which weather and genus are live, and whether a value is edited.
+//! - Rain and snow: no precipitation shows in this lab; the level sets no surface weather, so only the clouds are tested.
 
 use bevy::prelude::*;
 use sf_atmos_bevy::sf_atmos::{CloudPreset, CloudWeather};
+use sf_atmos_bevy::{v2_bound, CloudImages, CloudNoise2, Noise2State, SunVisibility};
 use sf_records::RecordId;
-use sf_scenekit_bevy::KitAppExt;
+use sf_scenekit_bevy::sf_scenekit::KitValue;
+use sf_scenekit_bevy::{ActiveKit, KitAppExt};
+use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
 use sf_sky_bevy::GameClock;
-use sf_atmos_bevy::{v2_bound, CloudImages, CloudNoise2, Noise2State, SunVisibility, NOISE_V2, SUN_VIS_SKY};
-use sf_tunables_bevy::{SetBy, SetTunable};
-use sf_weather_bevy::{WeatherOverrides, WeatherRecords, WorldWeather, WorldWeatherMap};
-
-mod panel;
+use sf_weather_bevy::{CurrentWeather, WeatherOverrides, WeatherRecords, WorldWeather, WorldWeatherMap};
 
 /// The level this module drives.
 pub const LEVEL: &str = "cloud-lab";
 
-/// Flips the sky shafts (`sky.sun_vis.sky`).
-const SKY_SHAFTS_KEY: KeyCode = KeyCode::KeyK;
+/// The lab opens on this weather.
+const START: mw_weather::WeatherType = mw_weather::WeatherType::Cloudy;
 
-/// The types on keys 1-5, in key order.
-const TYPES: [(KeyCode, CloudPreset); 5] = [
-    (KeyCode::Digit1, CloudPreset::Overcast),
-    (KeyCode::Digit2, CloudPreset::Stratocumulus),
-    (KeyCode::Digit3, CloudPreset::Cumulus),
-    (KeyCode::Digit4, CloudPreset::Fair),
-    (KeyCode::Digit5, CloudPreset::Storm),
-];
+/// The kit's weather choice and its option provider.
+const WEATHER: &str = "lab-weather";
+const WEATHERS: &str = "lab-weathers";
 
-/// Key 6: cloudscape's default deck (index.html SCHEMA: coverage 0.51, type 1 = cumulus, base 1.5 km,
-/// thickness 2.9 km; its density 0.19 is `sky.clouds.extinction_per_m`), unscaled.
+/// cloudscape's default deck (index.html SCHEMA: coverage 0.51, type 1 = cumulus, base 1.5 km, thickness 2.9 km; its density
+/// 0.19 is `sky.clouds.extinction_per_m`), unscaled: the web demo's like-for-like comparison.
 fn cloudscape_deck() -> CloudWeather {
     CloudWeather { coverage: 0.51, cloud_type: 1.0, density: 1.0, wetness: 0.0, base: 1_500.0, thickness: 2_900.0, ..CloudWeather::preset(CloudPreset::Cumulus) }
 }
 
-/// What a key pins.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Deck {
-    Morrowind(CloudPreset),
+/// What the lab shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pick {
+    /// Nothing picked yet.
+    None,
+    /// A weather of the book (its preset record).
+    Weather(RecordId),
+    /// cloudscape's own deck, pinned.
     Cloudscape,
 }
 
-impl Deck {
-    fn weather(self) -> CloudWeather {
-        match self {
-            Self::Morrowind(genus) => mw_game_core::exterior::pinned_clouds(genus),
-            Self::Cloudscape => cloudscape_deck(),
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Morrowind(genus) => genus.name(),
-            Self::Cloudscape => "cloudscape deck",
-        }
-    }
+/// One Deck slider: its action, and how it reads and writes the deck.
+struct DeckRow {
+    action: &'static str,
+    get: fn(&CloudWeather) -> f32,
+    set: fn(&mut CloudWeather, f32),
 }
 
-/// The kit's actions: the next and the previous weather of the book.
-pub const ACTIONS: [&str; 2] = ["weather-next", "weather-prev"];
+/// The Deck section's rows (the wind is separate: it is not part of the deck).
+const DECK: [DeckRow; 4] = [
+    DeckRow { action: "lab-coverage", get: |d| d.coverage, set: |d, v| d.coverage = v },
+    DeckRow { action: "lab-type", get: |d| d.cloud_type, set: |d, v| d.cloud_type = v },
+    DeckRow { action: "lab-base", get: |d| d.base, set: |d, v| d.base = v },
+    DeckRow { action: "lab-thickness", get: |d| d.thickness, set: |d, v| d.thickness = v },
+];
 
-/// The lab's start (applied once the weather overrides exist).
-const START: Deck = Deck::Cloudscape;
+/// Every action the kit names (the lab's test checks the kit binds exactly these).
+pub const ACTIONS: [&str; 9] =
+    [WEATHER, "lab-restore", "lab-live", "lab-hour", "lab-coverage", "lab-type", "lab-base", "lab-thickness", "lab-wind"];
 
 #[derive(Component)]
 struct LabLine;
 
-/// The pinned type, and the noise state the line last showed.
+/// What is picked, and what the line last showed.
 #[derive(Resource)]
 struct CloudLab {
-    pinned: Deck,
+    pick: Pick,
     started: bool,
-    /// The weather the Alt+7 / Alt+8 steps forced (its preset record id), until a digit pins a deck.
-    weather: Option<RecordId>,
     shown: Option<(bool, bool, String, bool)>,
 }
 
 pub fn add(app: &mut App) {
-    app.insert_resource(CloudLab { pinned: START, started: false, weather: None, shown: None })
+    app.insert_resource(CloudLab { pick: Pick::None, started: false, shown: None })
         .add_systems(Startup, spawn_line)
-        .add_systems(Update, (keys, line).chain());
-    app.kit_action(ACTIONS[0], |world, _| step(world, true));
-    app.kit_action(ACTIONS[1], |world, _| step(world, false));
-    panel::add(app);
+        .add_systems(Update, (start, line).chain());
+    register(app);
 }
 
-/// The preset after (or before) the live one in the book's order, forced on every climate now (no transition) with
-/// the pin released: the weather's own deck and genus show. Returns the toast.
-fn step(world: &mut World, forward: bool) -> String {
-    let Some(records) = world.get_resource::<WeatherRecords>().map(|r| r.0.clone()) else { return "no weather in this run".to_owned() };
-    let presets = records.preset_genera();
-    if presets.is_empty() {
-        return "the weather book has no presets".to_owned();
+/// The kit's actions and its option provider.
+fn register(app: &mut App) {
+    app.kit_options(WEATHERS, weather_options)
+        .kit_value(WEATHER, |world| {
+            let n = presets(world).len();
+            match &world.get_resource::<CloudLab>()?.pick {
+                Pick::Weather(id) => presets(world).iter().position(|(p, _)| p == id).map(KitValue::Index),
+                Pick::Cloudscape => Some(KitValue::Index(n)),
+                Pick::None => None,
+            }
+        })
+        .kit_action(WEATHER, |world, value| match value {
+            Some(KitValue::Index(i)) => pick(world, i),
+            _ => "pick a weather".to_owned(),
+        })
+        .kit_action("lab-restore", |world, _| restore(world))
+        .kit_value("lab-live", |world| Some(KitValue::Text(live_text(world))))
+        .kit_action("lab-hour", |world, value| {
+            let Some(KitValue::Float(h)) = value else { return String::new() };
+            let Some(mut clock) = world.get_resource_mut::<GameClock>() else { return "no clock in this run".to_owned() };
+            let day = 24 * MS_PER_HOUR;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+            let at = (h.clamp(0.0, 24.0) * MS_PER_HOUR as f64) as u64;
+            clock.now.0 = clock.now.0 / day * day + at;
+            format!("hour {h:.2}")
+        })
+        .kit_value("lab-hour", |world| Some(KitValue::Float(world.get_resource::<GameClock>()?.now.hours().rem_euclid(24.0))));
+    for row in DECK {
+        app.kit_value(row.action, move |world| Some(KitValue::Float(f64::from((row.get)(&live_deck(world)?)))))
+            .kit_action(row.action, move |world, value| {
+                let Some(KitValue::Float(v)) = value else { return String::new() };
+                let Some(mut deck) = live_deck(world) else { return "no weather in this run".to_owned() };
+                #[allow(clippy::cast_possible_truncation)]
+                (row.set)(&mut deck, v as f32);
+                if let Some(mut o) = world.get_resource_mut::<WeatherOverrides>() {
+                    o.clouds = Some(deck);
+                }
+                String::new()
+            });
     }
-    let n = presets.len();
-    let now = world.resource::<CloudLab>().weather.as_ref().and_then(|id| presets.iter().position(|(p, _)| p == id));
-    let next = match (now, forward) {
-        (None, true) => 0,
-        (None, false) => n - 1,
-        (Some(i), true) => (i + 1) % n,
-        (Some(i), false) => (i + n - 1) % n,
-    };
-    let (id, genus) = presets[next].clone();
-    let (Some(clock), Some(climates)) = (world.get_resource::<GameClock>().map(|c| c.now.hours()), world.get_resource::<WorldWeatherMap>().map(|m| m.climates().to_vec())) else {
-        return "no weather in this run".to_owned();
-    };
-    let Some(mut weather) = world.get_resource_mut::<WorldWeather>() else { return "no weather in this run".to_owned() };
-    mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(&id), clock, Some(0.0));
+    app.kit_value("lab-wind", |world| {
+        let o = world.get_resource::<WeatherOverrides>()?;
+        let live = world.get_resource::<CurrentWeather>().map_or(0.0, |c| c.frame.clouds.wind.length());
+        Some(KitValue::Float(f64::from(o.cloud_wind_mps.unwrap_or(live))))
+    })
+    .kit_action("lab-wind", |world, value| {
+        let Some(KitValue::Float(v)) = value else { return String::new() };
+        #[allow(clippy::cast_possible_truncation)]
+        if let Some(mut o) = world.get_resource_mut::<WeatherOverrides>() {
+            o.cloud_wind_mps = Some(v as f32);
+        }
+        String::new()
+    });
+}
+
+/// The deck now: the pinned one, else the live weather's.
+fn live_deck(world: &World) -> Option<CloudWeather> {
+    let pinned = world.get_resource::<WeatherOverrides>()?.clouds;
+    pinned.or_else(|| world.get_resource::<CurrentWeather>().filter(|c| c.valid).map(|c| c.frame.clouds))
+}
+
+/// The book's weathers with their genus, in book order.
+fn presets(world: &World) -> Vec<(RecordId, Option<RecordId>)> {
+    world.get_resource::<WeatherRecords>().map(|r| r.0.preset_genera()).unwrap_or_default()
+}
+
+/// One option per weather of the book, then cloudscape's deck.
+fn weather_options(world: &World) -> Vec<String> {
+    let mut options: Vec<String> = presets(world).iter().map(|(id, _)| weather_name(id)).collect();
+    if !options.is_empty() {
+        options.push("cloudscape's deck".to_owned());
+    }
+    options
+}
+
+/// Option `i` of [`weather_options`]: that weather forced on every climate now (no transition), the pins released so its own
+/// deck and wind show; the last: cloudscape's deck. Returns the toast.
+fn pick(world: &mut World, i: usize) -> String {
+    let presets = presets(world);
+    if i == presets.len() {
+        let Some(mut o) = world.get_resource_mut::<WeatherOverrides>() else { return "no weather in this run".to_owned() };
+        o.clouds = Some(cloudscape_deck());
+        o.cloud_wind_mps = Some(0.0);
+        world.resource_mut::<CloudLab>().pick = Pick::Cloudscape;
+        return "cloudscape's own deck (no wind)".to_owned();
+    }
+    let Some((id, genus)) = presets.get(i).cloned() else { return "no such weather".to_owned() };
+    match force(world, &id) {
+        Ok(()) => {
+            world.resource_mut::<CloudLab>().pick = Pick::Weather(id.clone());
+            format!("{} ({}/{}): {}", weather_name(&id), i + 1, presets.len(), genus_name(genus.as_ref()))
+        }
+        Err(why) => why.to_owned(),
+    }
+}
+
+/// `id` on every climate at once, the cloud and wind pins released.
+fn force(world: &mut World, id: &RecordId) -> Result<(), &'static str> {
+    let records = world.get_resource::<WeatherRecords>().map(|r| r.0.clone()).ok_or("no weather in this run")?;
+    let clock = world.get_resource::<GameClock>().map(|c| c.now.hours()).ok_or("no clock in this run")?;
+    let climates = world.get_resource::<WorldWeatherMap>().map(|m| m.climates().to_vec()).ok_or("no weather in this run")?;
+    let mut weather = world.get_resource_mut::<WorldWeather>().ok_or("no weather in this run")?;
+    mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(id), clock, Some(0.0));
     if let Some(mut o) = world.get_resource_mut::<WeatherOverrides>() {
         o.clouds = None;
+        o.cloud_wind_mps = None;
     }
-    world.resource_mut::<CloudLab>().weather = Some(id.clone());
-    format!("{} ({}/{}): {}", weather_name(&id), next + 1, n, genus_name(genus.as_ref()))
+    Ok(())
+}
+
+/// "Back to the preset": the picked weather's own deck and wind (or cloudscape's), the Look sliders peeled.
+fn restore(world: &mut World) -> String {
+    let again = world.resource::<CloudLab>().pick.clone();
+    let look = world.get_resource::<ActiveKit>().and_then(|k| k.kit.sections.iter().position(|s| s.name == "Look"));
+    if let Some(section) = look {
+        sf_scenekit_bevy::reset_section(world, section);
+    }
+    match again {
+        Pick::Weather(id) => {
+            if let Err(why) = force(world, &id) {
+                return why.to_owned();
+            }
+            format!("{}: back to its preset", weather_name(&id))
+        }
+        Pick::Cloudscape => pick(world, presets(world).len()),
+        Pick::None => "nothing picked yet".to_owned(),
+    }
+}
+
+/// The lab's start: Cloudy forced once the weather exists, and the panel open.
+fn start(world: &mut World) {
+    if world.resource::<CloudLab>().started || world.get_resource::<WorldWeatherMap>().is_none() || world.get_resource::<WeatherRecords>().is_none() {
+        return;
+    }
+    world.resource_mut::<CloudLab>().started = true;
+    let id = START.preset_id();
+    if let Some(i) = presets(world).iter().position(|(p, _)| *p == id) {
+        info!("cloud-lab: {}", pick(world, i));
+    } else {
+        warn!("cloud-lab: the book has no {id}");
+    }
+    sf_scenekit_bevy::set_open(world, true);
 }
 
 fn weather_name(id: &RecordId) -> String {
@@ -136,6 +237,20 @@ fn weather_name(id: &RecordId) -> String {
 
 fn genus_name(genus: Option<&RecordId>) -> String {
     genus.map_or_else(|| "no genus (cloud type as generated)".to_owned(), |g| format!("genus {g}"))
+}
+
+/// Which weather and genus are live, and whether a value is edited.
+fn live_text(world: &World) -> String {
+    let (Some(lab), Some(records)) = (world.get_resource::<CloudLab>(), world.get_resource::<WeatherRecords>()) else { return "-".to_owned() };
+    match &lab.pick {
+        Pick::Weather(id) => {
+            let genus = records.0.preset_genera().into_iter().find(|(p, _)| p == id).and_then(|(_, g)| g);
+            let edited = world.get_resource::<WeatherOverrides>().is_some_and(|o| o.clouds.is_some() || o.cloud_wind_mps.is_some());
+            format!("weather {} | {}{}", weather_name(id), genus_name(genus.as_ref()), if edited { " | EDITED" } else { "" })
+        }
+        Pick::Cloudscape => "cloudscape's own deck".to_owned(),
+        Pick::None => "no weather picked".to_owned(),
+    }
 }
 
 fn spawn_line(mut commands: Commands) {
@@ -149,197 +264,153 @@ fn spawn_line(mut commands: Commands) {
     ));
 }
 
-fn keys(
-    input: Res<ButtonInput<KeyCode>>,
-    noise: Option<Res<CloudNoise2>>,
-    sun_vis: Option<Res<SunVisibility>>,
-    mut lab: ResMut<CloudLab>,
-    overrides: Option<ResMut<WeatherOverrides>>,
-    mut set: MessageWriter<SetTunable>,
-) {
-    if input.just_pressed(SKY_SHAFTS_KEY) {
-        let on = !sun_vis.is_some_and(|s| s.sky);
-        set.write(SetTunable::new(SUN_VIS_SKY.name(), if on { "true" } else { "false" }, SetBy::Console).note("cloud lab K"));
-        info!("cloud-lab: K -> sky shafts {}", if on { "on" } else { "off" });
-    }
-    if input.just_pressed(KeyCode::KeyN) {
-        let on = !noise.is_some_and(|n| n.enabled);
-        set.write(SetTunable::new(NOISE_V2.name(), if on { "true" } else { "false" }, SetBy::Console).note("cloud lab N"));
-        info!("cloud-lab: N -> {} clouds", if on { "new" } else { "old" });
-    }
-    let pressed = TYPES.iter().find(|(k, _)| input.just_pressed(*k)).map(|(_, g)| Deck::Morrowind(*g));
-    let pressed = pressed.or_else(|| input.just_pressed(KeyCode::Digit6).then_some(Deck::Cloudscape));
-    if pressed.is_some() {
-        lab.weather = None;
-    }
-    let Some(mut o) = overrides else { return };
-    let deck = match pressed {
-        Some(d) => d,
-        None if !lab.started => START,
-        None => return,
-    };
-    if !lab.started {
-        // cloudscape's start: no wind (its `wind` default 0; the panel's Wind row).
-        o.cloud_wind_mps = Some(0.0);
-    }
-    lab.started = true;
-    lab.pinned = deck;
-    o.clouds = Some(deck.weather());
-    info!("cloud-lab: clouds pinned {}", deck.name());
-}
-
 /// "new" only once the v2 textures are bound (the first switch-on generates them, ~1 s).
-fn line(
-    noise: Option<Res<CloudNoise2>>,
-    state: Option<Res<Noise2State>>,
-    images: Option<Res<CloudImages>>,
-    sun_vis: Option<Res<SunVisibility>>,
-    records: Option<Res<WeatherRecords>>,
-    mut lab: ResMut<CloudLab>,
-    mut text: Query<&mut Text, With<LabLine>>,
-) {
-    let wanted = noise.as_ref().is_some_and(|n| n.enabled);
-    let bound = match (noise, state, images) {
-        (Some(n), Some(s), Some(i)) => v2_bound(*n, &s, &i),
+fn line(world: &mut World) {
+    let wanted = world.get_resource::<CloudNoise2>().is_some_and(|n| n.enabled);
+    let bound = match (world.get_resource::<CloudNoise2>(), world.get_resource::<Noise2State>(), world.get_resource::<CloudImages>()) {
+        (Some(n), Some(s), Some(i)) => v2_bound(*n, s, i),
         _ => false,
     };
-    let sky = sun_vis.is_some_and(|s| s.enabled && s.sky);
-    // What is live: the stepped weather and its genus (read from the book, so a reload shows), else the pinned deck.
-    let what = match (&lab.weather, &records) {
-        (Some(id), Some(r)) => {
-            let genus = r.0.preset_genera().into_iter().find(|(p, _)| p == id).and_then(|(_, g)| g);
-            format!("weather {} | {}", weather_name(id), genus_name(genus.as_ref()))
-        }
-        _ => lab.pinned.name().to_owned(),
-    };
+    let sky = world.get_resource::<SunVisibility>().is_some_and(|s| s.enabled && s.sky);
+    let what = live_text(world);
     let state = (wanted, bound, what.clone(), sky);
-    if lab.shown.as_ref() == Some(&state) {
+    if world.resource::<CloudLab>().shown.as_ref() == Some(&state) {
         return;
     }
-    lab.shown = Some(state);
+    world.resource_mut::<CloudLab>().shown = Some(state);
     let clouds = match (wanted, bound) {
         (false, _) => "OLD clouds",
         (true, true) => "NEW clouds (cloudscape)",
         (true, false) => "NEW clouds: generating...",
     };
-    for mut t in &mut text {
-        let shafts = if sky { "sky shafts: ON" } else { "sky shafts: OFF" };
-        t.0 = format!("{clouds} | {what} | {shafts} | N old/new  1-6 decks  Alt+7/8 weather  K sky shafts  H panel");
+    let shafts = if sky { "sky shafts: ON" } else { "sky shafts: OFF" };
+    let mut q = world.query_filtered::<&mut Text, With<LabLine>>();
+    for mut t in q.iter_mut(world) {
+        t.0 = format!("{clouds} | {what} | {shafts}");
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::message::Messages;
+    use std::sync::Arc;
+
     use bevy::prelude::*;
-    use sf_atmos_bevy::sf_atmos::CloudPreset;
-    use sf_atmos_bevy::{CloudNoise2, SunVisibility, NOISE_V2, SUN_VIS_SKY};
+    use sf_atmos_bevy::sf_atmos::{CloudWeather, GenusTable};
+    use sf_records::{apply_record_file, RecordDb, RecordFormat, RecordId};
+    use sf_scenekit_bevy::sf_scenekit::{Kit, KitValue};
+    use sf_scenekit_bevy::{press, ActiveKit, KitActions, KitToast};
+    use sf_sky_bevy::GameClock;
+    use sf_weather_bevy::sf_weather::WeatherBook;
+    use sf_weather_bevy::{CurrentWeather, WeatherOverrides, WeatherRecords, WorldWeather, WorldWeatherMap};
 
-    use super::{cloudscape_deck, Deck};
-    use sf_tunables_bevy::SetTunable;
-    use sf_weather_bevy::WeatherOverrides;
+    use super::{cloudscape_deck, pick, register, restore, weather_options, CloudLab, Pick, ACTIONS, WEATHERS};
 
-    use super::{keys, CloudLab, SKY_SHAFTS_KEY, START};
-
-    fn app() -> App {
-        let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<CloudNoise2>()
-            .init_resource::<SunVisibility>()
-            .init_resource::<WeatherOverrides>()
-            .add_message::<SetTunable>()
-            .insert_resource(CloudLab { pinned: START, started: false, weather: None, shown: None })
-            .add_systems(Update, keys);
-        app
-    }
-
-    fn press(app: &mut App, key: KeyCode) {
-        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        input.release_all();
-        input.clear();
-        input.press(key);
-        app.update();
-    }
-
-    #[test]
-    fn n_flips_the_noise_tunable_from_its_current_state() {
-        let mut app = app();
-        press(&mut app, KeyCode::KeyN);
-        let sent: Vec<_> = app.world_mut().resource_mut::<Messages<SetTunable>>().drain().collect();
-        assert_eq!(sent.len(), 1);
-        assert_eq!((sent[0].name.as_str(), sent[0].value.as_str()), (NOISE_V2.name(), "true"), "off by default: N asks for new");
-        app.world_mut().resource_mut::<CloudNoise2>().enabled = true;
-        press(&mut app, KeyCode::KeyN);
-        let sent: Vec<_> = app.world_mut().resource_mut::<Messages<SetTunable>>().drain().collect();
-        assert_eq!(sent.last().map(|m| m.value.as_str()), Some("false"), "on: N asks for old");
-    }
-
-    #[test]
-    fn k_flips_the_sky_shafts_from_their_current_state() {
-        let mut app = app();
-        press(&mut app, SKY_SHAFTS_KEY);
-        let sent: Vec<_> = app.world_mut().resource_mut::<Messages<SetTunable>>().drain().collect();
-        assert_eq!(sent.len(), 1);
-        assert_eq!((sent[0].name.as_str(), sent[0].value.as_str()), (SUN_VIS_SKY.name(), "false"), "on by default: K asks for off");
-        app.world_mut().resource_mut::<SunVisibility>().sky = false;
-        press(&mut app, SKY_SHAFTS_KEY);
-        let sent: Vec<_> = app.world_mut().resource_mut::<Messages<SetTunable>>().drain().collect();
-        assert_eq!(sent.last().map(|m| m.value.as_str()), Some("true"), "off: K asks for on");
-    }
-
-    #[test]
-    fn digits_pin_the_cloud_type() {
-        let mut app = app();
-        app.update();
-        assert_eq!(app.world().resource::<CloudLab>().pinned, Deck::Cloudscape, "starts on cloudscape's deck");
-        assert_eq!(app.world().resource::<WeatherOverrides>().clouds, Some(cloudscape_deck()));
-        press(&mut app, KeyCode::Digit2);
-        assert_eq!(app.world().resource::<CloudLab>().pinned, Deck::Morrowind(CloudPreset::Stratocumulus));
-        assert_eq!(
-            app.world().resource::<WeatherOverrides>().clouds,
-            Some(mw_game_core::exterior::pinned_clouds(CloudPreset::Stratocumulus))
-        );
-        press(&mut app, KeyCode::Digit5);
-        assert_eq!(app.world().resource::<CloudLab>().pinned, Deck::Morrowind(CloudPreset::Storm));
-        press(&mut app, KeyCode::Digit6);
-        assert_eq!(app.world().resource::<CloudLab>().pinned, Deck::Cloudscape);
-    }
-
-    /// WE-22 reach: on the real content the kit's keys are bound to actions, every weather of the shipped book names a genus
-    /// that resolves from `weather/clouds.ron`, and overriding a genus changes the table the density reads.
-    #[test]
-    fn the_weather_steps_are_bound_and_every_weather_has_a_genus_from_the_data() {
-        use sf_atmos_bevy::sf_atmos::GenusTable;
-        use sf_records::{RecordDb, RecordId, RecordFormat, apply_record_file};
-        use sf_scenekit_bevy::sf_scenekit::Kit;
-        use sf_weather_bevy::sf_weather::WeatherBook;
-
-        let kit = Kit::parse(&mw_base::GAME.text("levels/cloud-lab.kit.ron")).expect("the lab's kit parses");
-        for (action, quick) in [("weather-next", 7u8), ("weather-prev", 8)] {
-            kit.check_bindings(|_| false, |a| super::ACTIONS.contains(&a)).expect("every row is an action");
-            assert!(kit.quick_keys().iter().any(|(k, row)| k.digit() == quick && row.id() == action), "{action} on Alt+{quick}");
-        }
+    /// The shipped weather records (the book's presets and `weather/clouds.ron`) over one test region.
+    fn db() -> RecordDb {
         let mut db = RecordDb::new();
         db.register::<tes3::esp::Region>("REGN").unwrap();
         db.register::<tes3::esp::Cell>("CELL").unwrap();
         mw_weather::register_kinds(&mut db).unwrap();
         let esm = db.add_source("Test.esm", &[]);
         db.define(esm, RecordId::new("Test Region"), tes3::esp::Region { id: "Test Region".into(), name: "Test Region".into(), ..Default::default() }).unwrap();
+        let cell = tes3::esp::Cell { region: Some("Test Region".into()), data: tes3::esp::CellData { grid: (0, 0), ..Default::default() }, ..Default::default() };
+        db.define(esm, RecordId::new("Test Cell"), cell).unwrap();
         let source = mw_weather::MwWeather::build(&db, None).define_into(&mut db, &[esm]).unwrap();
         for file in [mw_weather::EXTRA_PRESET_RECORDS, mw_weather::CLOUD_RECORDS] {
             let applied = apply_record_file(&mut db, source, &mw_base::GAME.text(file), RecordFormat::Ron).unwrap();
             assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
         }
-        let book = WeatherBook::from_db(&db);
-        assert!(book.warnings.iter().all(|w| !w.contains("genus")), "{:?}", book.warnings);
+        db
+    }
+
+    /// The lab's world: the real book, a world weather, a clock, the pins as an owner's edit leaves them, the real kit.
+    fn app(db: &RecordDb) -> App {
+        let setup = mw_environment_bevy::weather::WeatherSetup::build(db, bevy::math::DVec3::ZERO, 12.0, None, 7);
+        let map = WorldWeatherMap::new(setup.raster().expect("a climate raster"));
+        let live = CloudWeather { coverage: 0.42, base: 1_234.0, thickness: 777.0, wind: Vec2::new(6.0, 0.0), ..cloudscape_deck() };
+        let mut app = App::new();
+        app.insert_resource(GameClock::default())
+            .insert_resource(WeatherRecords(setup.book.clone()))
+            .insert_resource(WorldWeather(setup.state.clone()))
+            .insert_resource(map)
+            .insert_resource(WeatherOverrides { clouds: Some(cloudscape_deck()), cloud_wind_mps: Some(0.0), ..WeatherOverrides::default() })
+            .insert_resource(CurrentWeather { valid: true, frame: sf_weather_bevy::sf_weather::WeatherFrame { clouds: live, ..Default::default() }, ..Default::default() })
+            .insert_resource(CloudLab { pick: Pick::None, started: false, shown: None })
+            .init_resource::<KitToast>()
+            .insert_resource(ActiveKit { scene: "level-cloud-lab".into(), kit: Kit::parse(&mw_base::GAME.text("levels/cloud-lab.kit.ron")).expect("the lab's kit parses") });
+        register(&mut app);
+        app
+    }
+
+    /// WE-22 reach: the kit binds only what the lab registers (no key is left on it), the panel lists every weather of the
+    /// shipped book plus cloudscape's deck, picking one forces it and releases both pins, a Deck slider edits only its own
+    /// value of the live deck and "Back to the preset" releases the edit; every weather names a genus from `clouds.ron`.
+    #[test]
+    fn the_panel_lists_every_weather_and_a_pick_releases_the_pins() {
+        let db = db();
+        let mut app = app(&db);
+        let kit = app.world().resource::<ActiveKit>().kit.clone();
+        let known: Vec<&str> = sf_atmos_bevy::TUNABLES.iter().map(|d| d.name()).collect();
+        let actions = app.world().resource::<KitActions>().clone();
+        kit.check_bindings(|n| known.contains(&n), |a| actions.has(a)).expect("every row binds something that exists");
+        kit.check_options(|o| actions.has_options(o)).expect("the weather choice has its provider");
+        assert!(kit.quick_keys().is_empty(), "no quick key: the lab is driven from the panel");
+        for a in ACTIONS {
+            assert!(kit.rows().any(|r| matches!(r.bind(), Ok(sf_scenekit_bevy::sf_scenekit::Bind::Action(x)) if x == a)), "{a} is on a row");
+        }
+        assert!(kit.rows().any(|r| matches!(r, sf_scenekit_bevy::sf_scenekit::Row::Choice { options_from: Some(o), .. } if o == WEATHERS)));
+
+        let book = app.world().resource::<WeatherRecords>().0.clone();
         let presets = book.preset_genera();
-        assert!(presets.len() >= 10, "the lab steps through the book's weathers");
+        assert!(presets.len() >= 10, "the lab offers the book's weathers");
+        let options = weather_options(app.world());
+        assert_eq!(options.len(), presets.len() + 1, "one button per weather, then cloudscape's deck");
         for (id, genus) in &presets {
             assert!(genus.is_some(), "{id} names a genus in clouds.ron");
+            assert!(options.contains(&super::weather_name(id)), "{id} has a button");
         }
-        let default = GenusTable::default();
-        assert_ne!(*book.genus_table(), default, "the shipped genera shape the table");
-        // Overriding a genus changes the table (the data path a hot reload takes).
+
+        // Picking Cloudy (through the kit's press, as a click) releases the deck pin and the wind pin.
+        let cloudy = presets.iter().position(|(id, _)| *id == mw_weather::WeatherType::Cloudy.preset_id()).expect("Cloudy in the book");
+        press(app.world_mut(), "weather", Some(KitValue::Index(cloudy))).expect("the pick goes through");
+        let o = *app.world().resource::<WeatherOverrides>();
+        assert_eq!((o.clouds, o.cloud_wind_mps), (None, None), "a weather brings its own deck and its own wind");
+        assert_eq!(app.world().resource::<CloudLab>().pick, Pick::Weather(presets[cloudy].0.clone()));
+
+        // The sliders show the live deck; an edit pins a copy with one value changed; wind has its own pin.
+        let deck = app.world().resource::<CurrentWeather>().frame.clouds;
+        let read = |app: &mut App, row: &str| {
+            let r = app.world().resource::<ActiveKit>().kit.row(row).cloned().unwrap();
+            sf_scenekit_bevy::current(app.world(), &r)
+        };
+        assert_eq!(read(&mut app, "coverage"), Some(KitValue::Float(0.42_f32.into())));
+        assert_eq!(read(&mut app, "wind"), Some(KitValue::Float(6.0)), "the weather's own wind");
+        press(app.world_mut(), "base", Some(KitValue::Float(2_000.0))).unwrap();
+        let edited = app.world().resource::<WeatherOverrides>().clouds.expect("an edit pins the deck");
+        assert_eq!((edited.base, edited.coverage, edited.thickness), (2_000.0, deck.coverage, deck.thickness), "only the edited value changed");
+        assert_eq!(app.world().resource::<WeatherOverrides>().cloud_wind_mps, None, "wind untouched");
+        press(app.world_mut(), "wind", Some(KitValue::Float(20.0))).unwrap();
+        assert_eq!(app.world().resource::<WeatherOverrides>().cloud_wind_mps, Some(20.0));
+        assert!(super::live_text(app.world()).contains("EDITED"));
+        press(app.world_mut(), "restore", None).unwrap();
+        let o = *app.world().resource::<WeatherOverrides>();
+        assert_eq!((o.clouds, o.cloud_wind_mps), (None, None), "back to the preset releases the edits");
+
+        // cloudscape's deck is the one pinned preset.
+        let n = presets.len();
+        assert!(pick(app.world_mut(), n).contains("cloudscape"));
+        assert_eq!(app.world().resource::<WeatherOverrides>().clouds, Some(cloudscape_deck()));
+        let _ = restore(app.world_mut());
+        assert_eq!(app.world().resource::<WeatherOverrides>().cloud_wind_mps, Some(0.0));
+    }
+
+    /// The shipped genera shape the table, and a changed genus record reaches it through a reload.
+    #[test]
+    fn genus_records_reach_the_table_and_a_reload_swaps_the_book() {
+        let mut db = db();
+        let book = WeatherBook::from_db(&db);
+        assert!(book.warnings.iter().all(|w| !w.contains("genus")), "{:?}", book.warnings);
+        assert_ne!(*book.genus_table(), GenusTable::default(), "the shipped genera shape the table");
         let source = db.add_source("owner", &[]);
         let file = "[patch(kind: \"weather.cloud_genus\", id: \"mw_weather/cumulus\", set: { \"erosion\": 2.0 })]";
         let applied = apply_record_file(&mut db, source, file, RecordFormat::Ron).unwrap();
@@ -347,8 +418,7 @@ mod tests {
         let changed = WeatherBook::from_db(&db);
         assert_ne!(changed.genus_table(), book.genus_table());
         assert!((changed.genus_table().at(0.75).erosion - 2.0).abs() < 1e-6);
-        // A reload swaps the book only for the same records.
-        let mut live = sf_weather_bevy::WeatherRecords(std::sync::Arc::new(book));
+        let mut live = WeatherRecords(Arc::new(book));
         assert!(crate::weather_reload::swap(&mut live, changed));
         assert!((live.0.genus_table().at(0.75).erosion - 2.0).abs() < 1e-6);
     }

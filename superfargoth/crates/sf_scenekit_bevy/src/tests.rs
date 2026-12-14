@@ -248,3 +248,42 @@ fn answering_a_check_writes_one_verdict_row() {
     assert!(file.contains("[[note]]") && file.contains("note = \"left side slow\""), "{file}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A choice whose options come from the scene (`options_from`): the panel lists what the provider gives, a press carries the
+/// index into that list, and a list that changes rebuilds the panel.
+#[test]
+fn a_choice_takes_its_options_from_the_scene() {
+    #[derive(Resource)]
+    struct Fruit(Vec<String>, usize);
+    let kit = r#"Kit(title: "Fruit lab", sections: [( name: "Main", rows: [
+      Choice( id: "pick", label: "Fruit", action: "fruit", options_from: "fruits" ),
+    ])])"#;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>();
+    app.insert_resource(Fruit(vec!["plum".into(), "fig".into(), "quince".into()], 0));
+    app.insert_resource(ActiveKit { scene: "level-fruit".into(), kit: Kit::parse(kit).unwrap() });
+    app.add_plugins(ScenekitPlugin);
+    app.kit_options("fruits", |w| w.resource::<Fruit>().0.clone())
+        .kit_value("fruit", |w| Some(KitValue::Index(w.resource::<Fruit>().1)))
+        .kit_action("fruit", |w, v| {
+            let Some(KitValue::Index(i)) = v else { return "no index".into() };
+            w.resource_mut::<Fruit>().1 = i;
+            format!("picked {}", w.resource::<Fruit>().0[i])
+        });
+    app.world_mut().spawn((Window::default(), PrimaryWindow, CursorOptions::default()));
+    app.update();
+    assert!(app.world().resource::<ActiveKit>().kit.check_options(|o| app.world().resource::<KitActions>().has_options(o)).is_ok());
+    set_open(app.world_mut(), true);
+    app.update();
+    let labels = |app: &mut App| {
+        let mut q = app.world_mut().query::<&KitButton>();
+        q.iter(app.world()).filter(|b| matches!(b, KitButton::Row { .. })).count()
+    };
+    assert_eq!(labels(&mut app), 3, "one button per provided option");
+    assert_eq!(press(app.world_mut(), "pick", Some(KitValue::Index(2))).unwrap(), "picked quince");
+    assert_eq!(app.world().resource::<Fruit>().1, 2);
+    app.world_mut().resource_mut::<Fruit>().0.push("pear".into());
+    app.update();
+    app.update();
+    assert_eq!(labels(&mut app), 4, "a longer list rebuilds the panel");
+}

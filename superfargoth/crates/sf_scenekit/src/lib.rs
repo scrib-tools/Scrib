@@ -115,7 +115,12 @@ pub enum Row {
         tunable: Option<String>,
         #[serde(default)]
         action: Option<String>,
+        #[serde(default)]
         options: Vec<String>,
+        /// An option list the scene's code provides at run time (`KitAppExt::kit_options`: one option per weather of the
+        /// loaded book, say), so the file never lists data. Replaces `options`.
+        #[serde(default)]
+        options_from: Option<String>,
         #[serde(default)]
         key: Option<String>,
     },
@@ -361,7 +366,7 @@ impl Kit {
                 row.bind()?;
                 match row {
                     Row::Slider { min, max, step, .. } if !(min < max && *step > 0.0) => return Err(KitError::BadRange(id.to_owned())),
-                    Row::Choice { options, .. } if options.len() < 2 => return Err(KitError::NoOptions(id.to_owned())),
+                    Row::Choice { options, options_from: None, .. } if options.len() < 2 => return Err(KitError::NoOptions(id.to_owned())),
                     _ => {}
                 }
                 if let Some(text) = row.key() {
@@ -390,6 +395,18 @@ impl Kit {
                 Bind::Tunable(name) if !tunable(name) => return Err(KitError::UnknownTunable { row: row.id().to_owned(), name: name.to_owned() }),
                 Bind::Action(name) if !action(name) => return Err(KitError::UnknownAction { row: row.id().to_owned(), name: name.to_owned() }),
                 _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Every option provider a choice row names exists (`provider(id)`: the app's).
+    pub fn check_options(&self, provider: impl Fn(&str) -> bool) -> Result<(), KitError> {
+        for row in self.rows() {
+            if let Row::Choice { options_from: Some(name), .. } = row
+                && !provider(name)
+            {
+                return Err(KitError::UnknownAction { row: row.id().to_owned(), name: name.clone() });
             }
         }
         Ok(())

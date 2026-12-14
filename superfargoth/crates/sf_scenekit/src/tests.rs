@@ -117,3 +117,11 @@ fn answers_and_notes_append_as_toml_tables() {
     assert!(file.contains("\n\n[[note]]\n") && file.contains("note = \"left side\\nslow\""), "{file}");
     assert_eq!(Answer::ALL.map(Answer::word), ["yes", "no", "skip"]);
 }
+
+#[test]
+fn a_choice_may_take_its_options_from_the_scene() {
+    let ok = with_row("Choice( id: \"c\", label: \"C\", action: \"a\", options_from: \"o\" )");
+    let kit = Kit::parse(&ok).expect("a provided choice needs no listed options");
+    assert!(kit.check_options(|o| o == "o").is_ok());
+    assert!(kit.check_options(|_| false).is_err(), "an unregistered provider is reported");
+}

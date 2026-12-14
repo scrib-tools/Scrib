@@ -551,3 +551,16 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Owner 2026-12-14: FAILED. "The scene is a mess" (Alt+digits and digits, sliders do not follow presets: must be a preset panel, not keys). Clouds barely changed: Clear high stripes; Cloudy the same plus a few small far clouds; Foggy fog + high clouds; Overcast a grey blanket; Rain = Overcast; storms "elongated potato, very bad"; Windy has no wind. "Something is fucky." Status: failed, diagnosis next.
 - Before: Guesses: all genus values (clouds.md CL-7); Cloudy and Windy moved from type 0.8 to 1.0, Overcast
   and the rain decks from 0.1 to 0.1875, Clear stays 0.75.
+- **Run 2 (awaiting owner).** Changed since the failed run: (1) every weather has its own cloud deck in `weather/clouds.ron`
+  (no longer Morrowind's halved decks; Overcast, Rain, Snow, Foggy, Clear, Cloudy, Windy each differ), a new genus `anvil`
+  and Thunderstorm as piled towers with an anvil (it no longer runs the old storm shape); (2) the lab is one panel, no keys
+  at all, and Windy gets its wind (the lab used to pin it to 0).
+  Scene: `scene level-cloud-lab` (camera `ground` or `horizon`; the panel is open at the start, on Cloudy). Panel, tab
+  Weather: click each weather button in turn and look up for a few seconds; the bottom line names the weather and its genus;
+  the Deck tab's sliders move to that weather's own deck and wind; drag one and the line says EDITED, "Back to the preset"
+  undoes it. Also on that tab: old / new clouds, sky shafts, the hour. No rain or snow is drawn in this lab, only clouds.
+  Questions (yes/no): 1. does each weather button give its own cloud shape (thin flat sheet for Foggy, thick even deck for
+  Overcast and Rain, small heaps for Clear, piled towers for Cloudy)? 2. does Thunderstorm show towers with an anvil, and
+  does Windy move its clouds visibly faster than Clear? 3. are Rain, Snow and Blizzard decks dark and soft rather than
+  lumpy? 4. do the Deck sliders follow the weather you pick (and is any weather worse than before: holes, hard edges, a flat
+  grey slab)?

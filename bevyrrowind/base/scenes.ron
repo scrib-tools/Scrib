@@ -1457,10 +1457,9 @@
             level: "cloud-lab",
             camera: "tower",
             hour: 7.27,
-            flags: ["--clouds", "cumulus"],
-            description: "Cloud lab: an 8 km flat plate with a 50 m white tower every km, nothing else, under the live clouds at 07:16 like cloudscape's opening (cameras tower, ground, horizon, top). N old / new clouds (cloudscape port, sky.clouds.noise.v2); 1 overcast, 2 stratocumulus, 3 cumulus, 4 fair, 5 storm, 6 cloudscape deck; slider panel = cloudscape's cloud controls incl. wind (H hide, 0 reset); K sky shafts on/off (rays between the clouds toward the sun, sky.sun_vis.sky)",
-            look_for: "new vs old: domed, leaning, crisp-edged billows with dark creases and bright rims, a silver lining toward the sun; each type reads as itself; every shadow lies on the plate along the sun line from its cloud (towers for scale); no shimmer on edges; undersides dark but readable",
-            checks: ["WE-20", "FG-13"],
+            description: "Cloud lab: an 8 km flat plate with a 50 m white tower every km, nothing else, under the live clouds at 07:16 (cameras tower, ground, horizon, top). One panel, no lab keys: a button per weather of the book (starts on Cloudy), Deck and Look sliders that follow the picked weather, back-to-the-preset, old / new clouds, sky shafts, hour",
+            look_for: "each weather button shows its own cloud shape and genus (bottom line), Windy moves faster than Clear; new vs old: domed, crisp-edged billows with dark creases; every shadow lies on the plate along the sun line from its cloud; no shimmer on edges",
+            checks: ["WE-20", "FG-13", "WE-22"],
         ),
         // ---- perception lab (levels/perception-lab.ron, AI47) ----
         (

@@ -92,6 +92,7 @@ Kit(
   sections: [
     ( name: "Fighters", rows: [
       Choice( id: "armour", label: "Dummy armour", tunable: "combat.lab.dummy_armour", options: ["none","light","medium","heavy"] ),
+      // A choice may take its options from the scene at run time: Choice( id: "weather", label: "Weather", action: "lab-weather", options_from: "lab-weathers" ), the scene registers the list with `kit_options` (one button per record of the loaded data, never a list in the file).
       Toggle( id: "knock",  label: "Knockdown blow", action: "knockdown_arm" ),
       Slider( id: "poise",  label: "Poise", tunable: "combat.poise.max", min: 0, max: 400, step: 10 ),
       Button( id: "boss",   label: "Mark boss bar", action: "boss_mark" ),

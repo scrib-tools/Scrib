@@ -340,19 +340,21 @@ the game's (`mw_exterior_bevy/src/level/texture_lab.rs`), so the level file stay
 
 ## Cloud lab (built, clouds CL-1..CL-5, 2026-11-29)
 
-The clouds' test scene (`weather/clouds.md` CL-1..CL-5, visual check WE-20): `levels/cloud-lab.ron`, an 8 km flat
+The clouds' test scene (`weather/clouds.md` CL-1..CL-7, visual checks WE-20, WE-22): `levels/cloud-lab.ron`, an 8 km flat
 plate with a 7 x 7 grid of 50 m white towers (one per km: scale, and markers for where each cloud shadow falls),
-nothing else; 07:16 like cloudscape's opening (clock paused, as every scene), weather cloudy, scene `level-cloud-lab` pins cumulus
-(`--clouds cumulus`). Cameras `tower` (300 m up at a corner, clouds and shadows in one view), `ground`, `horizon`,
-`top`. Keys (`mw_exterior_bevy/src/level/cloud_lab.rs`): N old / new clouds (`sky.clouds.noise.v2` at the Console
-layer), 1 overcast, 2 stratocumulus, 3 cumulus, 4 fair, 5 storm (Morrowind decks, halved heights), 6 cloudscape's own
-deck at real scale (base 1 500 m, 2 900 m thick, coverage 0.51; the start) (`WeatherOverrides::clouds`); one line on screen
-says which clouds are live ("generating..." until the v2 textures land) and the pinned type. A slider panel
-(`cloud_lab/panel.rs`, open at the start, cursor free, right mouse looks) carries cloudscape's own cloud controls with its
-labels, ranges and defaults (`index.html` SCHEMA :80-102): coverage, type, base, thickness edit the pinned deck; Wind sets
-`WeatherOverrides::cloud_wind_mps` at 25x its number, as cloudscape moves its clouds (:1961; starts at its 0); density,
-detail, sharpness, turbulence, ambient, crease, sunlight, shape/mid/fine sizes and amounts, roughness set their
-`sky.clouds.*` tunables at the Console layer. H hides it, 0 resets every row to cloudscape's defaults.
+nothing else; 07:16 like cloudscape's opening (clock paused, as every scene). Cameras `tower` (300 m up at a corner, clouds
+and shadows in one view), `ground`, `horizon`, `top`. **One panel, no lab keys** (`levels/cloud-lab.kit.ron`, open at the
+start, Ctrl+Backspace toggles; `mw_exterior_bevy/src/level/cloud_lab.rs`), three tabs. *Weather*: one button per weather of
+the loaded book (a Choice row with `options_from`, so a new weather is a new button) plus cloudscape's own deck (base
+1 500 m, 2 900 m thick, coverage 0.51, no wind; the web demo's like-for-like); a pick forces that weather on every climate at
+once and releases the deck pin and the wind pin, so its own deck and wind show; "Back to the preset"; a Live readout (weather,
+genus, EDITED); old / new clouds (`sky.clouds.noise.v2`); sky shafts (`sky.sun_vis.sky`); the hour. *Deck*: coverage, type,
+base, thickness (they show the live weather's deck; an edit pins a copy with that one value changed) and wind (m/s, the
+weather's own until edited). *Look*: cloudscape's own cloud controls as `sky.clouds.*` tunables at the Console layer
+(density, detail, sharpness, turbulence, ambient, crease, sunlight, shape / mid / fine sizes and amounts, roughness; the tab's
+reset button peels them). Starts on Cloudy. One line on screen names the clouds (old / new, "generating..." until the v2
+textures land), the weather and its genus, and sky shafts. Rain and snow: the lab sets no surface weather and shows no
+precipitation; only the clouds are tested.
 
 ## Rock lab (built, rockgen RG-3, 2026-11-22)
 

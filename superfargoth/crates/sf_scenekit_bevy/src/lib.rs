@@ -42,7 +42,7 @@ use sf_scenekit::{Bind, Kit, KitValue, Row, format_change, scene_line};
 use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
 
 pub use checks::{KitNoteText, VerdictFile, answer, save_note};
-pub use panel::{KitButton, KitPanelRoot, KitRowNode, KitSlider, KitValueText};
+pub use panel::{KitOptionsLine, KitButton, KitPanelRoot, KitRowNode, KitSlider, KitValueText};
 pub use input::{chord, key_code};
 pub use sf_scenekit;
 
@@ -58,18 +58,26 @@ pub struct ActiveKit {
 pub type ApplyFn = Arc<dyn Fn(&mut World, Option<KitValue>) -> String + Send + Sync>;
 /// What a row bound to an action shows now.
 pub type ReadFn = Arc<dyn Fn(&World) -> Option<KitValue> + Send + Sync>;
+/// The options a choice row takes from the scene at run time (`options_from`).
+pub type OptionsFn = Arc<dyn Fn(&World) -> Vec<String> + Send + Sync>;
 
 /// The actions the scene's code registered, by id.
 #[derive(Resource, Default, Clone)]
 pub struct KitActions {
     apply: HashMap<String, ApplyFn>,
     read: HashMap<String, ReadFn>,
+    options: HashMap<String, OptionsFn>,
 }
 
 impl KitActions {
     /// An action or a value of this id exists.
     pub fn has(&self, id: &str) -> bool {
         self.apply.contains_key(id) || self.read.contains_key(id)
+    }
+
+    /// An option provider of this id exists.
+    pub fn has_options(&self, id: &str) -> bool {
+        self.options.contains_key(id)
     }
 }
 
@@ -81,6 +89,9 @@ pub trait KitAppExt {
     fn kit_action(&mut self, id: &str, apply: impl Fn(&mut World, Option<KitValue>) -> String + Send + Sync + 'static) -> &mut Self;
     /// What the rows bound to `id` show (a readout's text, a switch's state).
     fn kit_value(&mut self, id: &str, read: impl Fn(&World) -> Option<KitValue> + Send + Sync + 'static) -> &mut Self;
+    /// The options of the choice rows whose `options_from` is `id`, read while the panel is open (a list that changes
+    /// rebuilds it); a press carries the index into this list.
+    fn kit_options(&mut self, id: &str, options: impl Fn(&World) -> Vec<String> + Send + Sync + 'static) -> &mut Self;
 }
 
 impl KitAppExt for App {
@@ -91,6 +102,11 @@ impl KitAppExt for App {
 
     fn kit_value(&mut self, id: &str, read: impl Fn(&World) -> Option<KitValue> + Send + Sync + 'static) -> &mut Self {
         self.world_mut().get_resource_or_init::<KitActions>().read.insert(id.to_owned(), Arc::new(read));
+        self
+    }
+
+    fn kit_options(&mut self, id: &str, options: impl Fn(&World) -> Vec<String> + Send + Sync + 'static) -> &mut Self {
+        self.world_mut().get_resource_or_init::<KitActions>().options.insert(id.to_owned(), Arc::new(options));
         self
     }
 }
@@ -264,15 +280,31 @@ fn report_bindings(world: &mut World) {
     let Some(kit) = world.get_resource::<ActiveKit>() else { return };
     let tunables = world.get_resource::<Tunables>();
     let actions = world.get_resource::<KitActions>();
-    if let Err(e) = kit.kit.check_bindings(|n| tunables.is_some_and(|t| t.id(n).is_some()), |a| actions.is_some_and(|x| x.has(a))) {
+    let checked = kit.kit.check_bindings(|n| tunables.is_some_and(|t| t.id(n).is_some()), |a| actions.is_some_and(|x| x.has(a))).and_then(|()| kit.kit.check_options(|o| actions.is_some_and(|x| x.has_options(o))));
+    if let Err(e) = checked {
         let now = world.resource::<Time<Real>>().elapsed_secs();
         world.resource_mut::<KitToast>().show(format!("kit error: {e}"), now);
     }
 }
 
+/// The row with a choice's provided options filled in (`options_from`); any other row as it is.
+pub fn resolved(world: &World, row: &Row) -> Row {
+    if let Row::Choice { options_from: Some(from), .. } = row
+        && let Some(provide) = world.get_resource::<KitActions>().and_then(|a| a.options.get(from).cloned())
+    {
+        let mut row = row.clone();
+        if let Row::Choice { options, .. } = &mut row {
+            *options = provide(world);
+        }
+        return row;
+    }
+    row.clone()
+}
+
 /// The value a row shows now: its tunable's (as the row's kind reads it) or its action's.
 #[allow(clippy::cast_precision_loss)] // a slider on an int tunable
 pub fn current(world: &World, row: &Row) -> Option<KitValue> {
+    let row = &resolved(world, row);
     match row.bind().ok()? {
         Bind::Tunable(name) => {
             let t = world.get_resource::<Tunables>()?;
@@ -309,6 +341,7 @@ fn next_value(row: &Row, now: Option<&KitValue>) -> Option<KitValue> {
 /// and returns the confirmation.
 pub fn press(world: &mut World, row_id: &str, value: Option<KitValue>) -> Result<String, String> {
     let row = world.get_resource::<ActiveKit>().ok_or("no scene kit")?.kit.row(row_id).cloned().ok_or_else(|| format!("no row {row_id:?}"))?;
+    let row = resolved(world, &row);
     let old = current(world, &row);
     let value = value.or_else(|| next_value(&row, old.as_ref()));
     let message = match row.bind().map_err(|e| e.to_string())? {

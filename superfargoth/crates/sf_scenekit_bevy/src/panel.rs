@@ -53,6 +53,13 @@ pub struct KitSlider {
 #[derive(Component, Clone, Debug)]
 pub struct KitValueText(pub String);
 
+/// The options line of a choice row with provided options, and the list it was built from (a changed list rebuilds the panel).
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct KitOptionsLine {
+    pub row: String,
+    pub built: Vec<String>,
+}
+
 const THUMB_W: f32 = 10.0;
 
 fn text(world: &mut World, parent: Entity, s: impl Into<String>, font: f32, color: bevy_color::Color) -> Entity {
@@ -87,6 +94,8 @@ fn thumb_left(range: SliderRange, v: f32) -> Val {
 }
 
 fn spawn_row(world: &mut World, body: Entity, row: &Row, look: &Look) {
+    let provided = matches!(row, Row::Choice { options_from: Some(_), .. });
+    let row = &crate::resolved(world, row);
     let node = world
         .spawn((KitRowNode(row.id().to_owned()), Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..Node::default() }, ChildOf(body)))
         .id();
@@ -138,6 +147,9 @@ fn spawn_row(world: &mut World, body: Entity, row: &Row, look: &Look) {
         }
         Row::Choice { options, .. } => {
             let opts = line(world, node);
+            if provided {
+                world.entity_mut(opts).insert(KitOptionsLine { row: id.clone(), built: options.clone() });
+            }
             for (i, o) in options.iter().enumerate() {
                 button(world, opts, o, KitButton::Row { row: id.clone(), value: Some(KitValue::Index(i)) }, look);
             }
@@ -245,6 +257,13 @@ pub(crate) fn sync(world: &mut World) {
     }
     let Some(kit) = world.get_resource::<ActiveKit>().cloned() else { return };
     let look = Look::read(world);
+    // A provided option list that changed (a weather added by a reload): rebuild the panel.
+    let mut lines = world.query::<&KitOptionsLine>();
+    let stale = lines.iter(world).any(|l| kit.kit.row(&l.row).is_some_and(|r| matches!(crate::resolved(world, r), Row::Choice { options, .. } if options != l.built)));
+    if stale {
+        world.resource_mut::<KitPanel>().generation += 1;
+        return;
+    }
     let mut rows = world.query::<&KitRowNode>();
     let shown: Vec<String> = rows.iter(world).map(|r| r.0.clone()).collect();
     let values: Vec<(String, Option<KitValue>)> = shown.iter().filter_map(|id| kit.kit.row(id)).map(|r| (r.id().to_owned(), current(world, r))).collect();
