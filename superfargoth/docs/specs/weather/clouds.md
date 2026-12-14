@@ -166,6 +166,34 @@ Every ported file cites it in its header and `superfargoth/THIRD_PARTY_NOTICES.m
    the owner scales live in WE-20 through the per-weather `mw.cloud.<weather>.thickness_m` tunables, never asked; the game's
    thickness cap becomes `mw.cloud.max_thickness_m`); per-weather Morrowind values in `weather-adapter.md` "Cloud
    decks". A second simultaneous layer (stratus under cumulus) is not planned.
+
+   **Per-weather shapes (CL-7, decided 2026-12-14; owner: "per-weather shapes like RDR2").** *Industry:* RDR2
+   (Bauer, SIGGRAPH 2019 Advances, `s2019/slides_public_release.pptx` slides 14-18) keeps a 2-layer cloud map and a
+   *cloud height LUT*: 1x128 RGBA8 slices copied from an atlas, "slice determined by weather parameters", the LUT
+   offsetting the density smoothstep per altitude; cirrus is a 2-D layer at 8 km (slide 64). HZD (Schneider 2015)
+   blends 3 height-gradient presets by the map's type channel (R coverage, G precipitation, B type); Nubis 2017: type
+   0 / .5 / 1 = stratus / stratocumulus / cumulus shifting the gradient's remap points, stratus knots 0/.1/.2/.3; anvil
+   `pow(cov, remap(h,.7,.8,1,lerp(1,.5,bias)))` (ours: S3). No source gives a per-weather table or per-genus
+   thicknesses: those are ours to author. *Design (RDR2's LUT, data-driven):* (1) a framework record kind
+   `weather.cloud_genus` (`sf_weather`): `position` on the type axis 0..1 (stratiform → cumuliform, the v1/S3 sense
+   of `kind` kept), `profile` [k0..k3], and multipliers on the global look tunables `sharpness`, `wispiness`
+   (`curl_m`), `erosion` (`noise.erosion`), `top_narrow`, plus `variety` (x cloudscape's ±0.35 field type jitter);
+   (2) `CloudTerms.genus` (record id) on each weather preset: the book resolves it to `cloud_type = position` (unknown
+   id: warning, `cloud_type` kept); (3) the genus records, sorted by position, resampled on the CPU into a 33-entry
+   table (x3 vec4, 1.6 KB, in the `Clouds` uniform; entry i at i/32 so the default table reproduces cloudscape's
+   st/sc/cu kinks exactly); empty = today's three cloudscape anchors, all multipliers 1 (twin equal to today);
+   (4) the v2 density looks the table up at the sample's jittered `kind` (map layer A.y): profile in `cloud_base`,
+   top x, erosion x in both octaves, curl x, sharpness x in the trace; zero extra texture fetches (uniform reads),
+   so per region and per transition it blends with A.y as today. Storm cells keep v1/S3 (`storm > 0`), unchanged.
+   *Rejected:* a fifth map layer with explicit knots per region (+1 fetch per primary and per light sample,
+   ~+0.05-0.15 ms, and the map's CPU/GPU twin to widen) and camera-weather uniforms (wrong shape on far regions).
+   Cost: 0 ms by construction; shape-driven only (towers more samples, below). *Data:* the Morrowind genera and
+   every weather's deck (`clouds.genus`, coverage, base, thickness, density, wetness, cirrus) live in
+   `bevyrrowind/base/weather/clouds.ron` (weather mod, after the generated records, like `extra-presets.ron`);
+   hot reload rebuilds the `WeatherBook` on `RecordsChanged` when the preset and climate ids are unchanged. Lab:
+   kit `levels/cloud-lab.kit.ron`, a key that steps through every preset in the book (forced live, the C key's
+   path, pin released) and one line naming the live weather and genus. Status: designed, not built
+   (cloud-shapes session stopped at its context limit, `.sessions/cloud-shapes.md`).
 8. *Camera inside or above a deck (CL-8).* As built already: `shell_segment` (`cloud_common.wesl:267-293`) starts
    the march at the eye inside the envelope shell and at the top hit above it, ending at the base; the local deck
    comes per sample from the map, so density is integrated from the eye, never from the layer bottom; the march ends
