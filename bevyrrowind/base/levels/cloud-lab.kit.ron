@@ -49,6 +49,9 @@ Kit(
       Slider( id: "fog", label: "Weather fog (x weather)", tunable: "sky.fog.scale", min: 0, max: 2, step: 0.05 ),
       Toggle( id: "checker", label: "Clouds: quarter of the pixels per frame", tunable: "sky.clouds.checkerboard" ),
       Toggle( id: "history", label: "Clouds: smoothed over many frames", tunable: "sky.clouds.history.enabled" ),
+      Toggle( id: "cubic", label: "Clouds: sharper edges over time", tunable: "sky.clouds.history.cubic" ),
+      Toggle( id: "rainfog", label: "Rain fog stays where it rains", tunable: "sky.fog.precip_local" ),
+      Slider( id: "rainreach", label: "Rain fog around you", tunable: "sky.fog.precip_reach_m", min: 100, max: 10000, step: 100, unit: "m" ),
     ]),
   ],
   checks: [

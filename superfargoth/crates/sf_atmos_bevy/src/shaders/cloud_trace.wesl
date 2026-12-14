@@ -19,7 +19,7 @@ import bevy_pbr::atmosphere::{
     bruneton_functions::sample_transmittance_lut_segment,
 };
 import super::cloud_common::{PI, WeatherSample, ramp, weather_at, evolve_field, multi_scatter, powder, shell_segment, sub_pixel, ign, henyey_greenstein, ray_sphere, sharpen, in_scatter, powder_v2, beer3};
-import super::fog::fog_phase;
+import super::fog::{fog_phase, local_weight};
 import super::cloud_density::{clouds, genus_at, weather_texture, noise_sampler, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cloud_density_at, cloud_density_unit, cloud_light_v2, footprint_lods, calm_v2, cirrus_hit, bank_mask};
 import super::key_light::{key_light, planet_lit_at};
 import super::bank_edges::{bank_encode, bank_near_share};
@@ -398,7 +398,12 @@ fn storm_point(ro: vec3<f32>, rd: vec3<f32>, t: f32, span: f32, cam_c: vec4<f32>
     var grey = 0.0;
     // Up to the highest visible base (kind 1); the curtain profile cuts at this cloud's own.
     if alt < visible_base(b.x, b.y, 1.0) && d.x > 0.0 {
-        let dp = max(storm_precip(p, d.x, rd, t, span) - cam_d.x, 0.0) * 1e-3;
+        // The camera's own precipitation is drawn near it by the near effects and the height fog's
+        // precipitation share; with that share local (WE-23, `local_weight`), the camera's rain shows here as
+        // curtains under its cells past the share's reach (RDR2's rain fog under the rain clouds).
+        let cam_mu = dot(rd, normalize(ro - clouds.planet_center));
+        let s = t * sqrt(max(1.0 - cam_mu * cam_mu, 0.0));
+        let dp = max(storm_precip(p, d.x, rd, t, span) - cam_d.x * local_weight(f, s), 0.0) * 1e-3;
         if dp > 0.0 {
             // The rain at `p` left the base upwind (slanted curtains), under the cell above it.
             let q = p + vec3(shear.x, 0.0, shear.y) * max(b.x - alt, 0.0);

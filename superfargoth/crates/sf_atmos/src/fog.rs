@@ -80,6 +80,30 @@ impl FogLayer {
         self.density * (e0 - e1) / (k * mu)
     }
 
+    /// Optical depth of the layer weighted by `e^(−s / reach)`, `s` the horizontal distance from the
+    /// camera (`s = t·√(1 − μ²)`, planar), over the ray's `[t0, t0 + d]` from the camera: the
+    /// exponential stays an exponential in `t`, so the closed form is [`Self::optical_depth`]'s with
+    /// the rate `k·μ + σ / reach` ([`FogLocal`]; the GPU twin is `layer_depth_local` in `fog.wesl`).
+    /// `inv_reach` 0: [`Self::optical_depth`].
+    pub fn optical_depth_local(&self, h0: f32, mu: f32, t0: f32, d: f32, inv_reach: f32) -> f32 {
+        if inv_reach <= 0.0 {
+            return self.optical_depth(h0, mu, d);
+        }
+        if self.density <= 0.0 || d <= 0.0 {
+            return 0.0;
+        }
+        let k = 1.0 / self.falloff.max(1e-3);
+        let sigma = (1.0 - mu * mu).max(0.0).sqrt() * inv_reach;
+        let e0 = (-(h0 - self.base) * k).min(MAX_EXPONENT).exp() * (-sigma * t0).exp();
+        let a = k * mu + sigma;
+        let x = a * d;
+        if x.abs() < 1e-3 {
+            return self.density * d * e0 * (1.0 - 0.5 * x);
+        }
+        let e1 = ((-(h0 + mu * d - self.base) * k).min(MAX_EXPONENT) - sigma * (t0 + d)).exp();
+        self.density * (e0 - e1) / a
+    }
+
     /// Altitude above which the layer is under 1/400 of its base density.
     pub fn top(&self) -> f32 {
         self.base + 6.0 * self.falloff
@@ -160,6 +184,35 @@ pub struct FogSettings {
     pub sky_distance: f32,
     /// Ground wind the banks drift with (world X, Z), m/s.
     pub wind: Vec2,
+    /// The height layer's precipitation share, local to the camera ([`FogLocal`]).
+    pub local: FogLocal,
+}
+
+/// The camera's precipitation fog (WE-23; weather/fog.md "Precipitation fog is local"): `share` of the
+/// height layer is the rain's own fog, around the camera where it rains on the player and fading as
+/// `e^(−s / reach)` with the horizontal distance `s`; past it the rain fog lives under the rain cells
+/// (the far weather's curtains, `cloud_trace.wesl` `storm_point`), so distant storms are seen through
+/// the dry share only. `reach` 0: one sky-wide layer (the old fog, the A/B).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FogLocal {
+    /// Share of the height layer that is the precipitation's, 0..1.
+    pub share: f32,
+    /// Horizontal e-folding distance of that share, meters (0: not local).
+    pub reach: f32,
+}
+
+impl FogLocal {
+    /// `(share, 1 / reach)` as the shaders take them: `(0, 0)` when not local.
+    pub fn gpu(&self) -> (f32, f32) {
+        if self.share > 0.0 && self.reach > 0.0 { (self.share.min(1.0), 1.0 / self.reach) } else { (0.0, 0.0) }
+    }
+
+    /// The weight of the camera's precipitation at horizontal distance `s` (1 at the camera; 1 everywhere
+    /// when not local): the height layer's factor is `1 − share + share × weight`.
+    pub fn weight(&self, s: f32) -> f32 {
+        let (_, inv) = self.gpu();
+        (-s.max(0.0) * inv).exp()
+    }
 }
 
 impl Default for FogSettings {
@@ -173,6 +226,7 @@ impl Default for FogSettings {
             far: 6_000.0,
             sky_distance: 20_000.0,
             wind: Vec2::new(2.0, 0.5),
+            local: FogLocal::default(),
         }
     }
 }
@@ -188,10 +242,22 @@ impl FogSettings {
         self.height.density_at(h) + self.banks.layer.density_at(h) * bank_mask
     }
 
-    /// Transmittance along a ray (see [`FogLayer::optical_depth`]) with the
-    /// banks modulated by `bank_modulation` (what the march stores).
+    /// The height layer's optical depth over the ray's `[t0, t0 + d]` from the camera at altitude `h_cam`
+    /// (`fog_depths(..).x` in `fog.wesl`): the dry share everywhere, the precipitation share ([`FogLocal`])
+    /// fading with the horizontal distance from the camera.
+    pub fn height_depth(&self, h_cam: f32, mu: f32, t0: f32, d: f32) -> f32 {
+        let h0 = h_cam + mu * t0;
+        let (share, inv) = self.local.gpu();
+        if inv <= 0.0 {
+            return self.height.optical_depth(h0, mu, d);
+        }
+        (1.0 - share) * self.height.optical_depth(h0, mu, d) + share * self.height.optical_depth_local(h0, mu, t0, d, inv)
+    }
+
+    /// Transmittance along a ray from the camera (see [`FogLayer::optical_depth`], [`Self::height_depth`])
+    /// with the banks modulated by `bank_modulation` (what the march stores).
     pub fn transmittance(&self, h0: f32, mu: f32, d: f32, bank_modulation: f32) -> f32 {
-        let tau = self.height.optical_depth(h0, mu, d) + self.banks.layer.optical_depth(h0, mu, d) * bank_modulation;
+        let tau = self.height_depth(h0, mu, 0.0, d) + self.banks.layer.optical_depth(h0, mu, d) * bank_modulation;
         (-tau).exp()
     }
 
@@ -373,6 +439,37 @@ mod tests {
         let layer = FogLayer { density: 0.03, falloff: 15.0, base: 0.0 };
         let tau = layer.optical_depth(2_500.0, -0.9, 2_700.0);
         assert!(tau.is_finite() && tau > 0.0, "{tau}");
+    }
+
+    /// The precipitation share's closed form (WE-23) matches a numeric integral of `density × e^(−s / reach)`
+    /// along rays that start away from the camera, and two pieces of a ray add up to the whole.
+    #[test]
+    fn local_precipitation_fog_matches_numeric() {
+        let layer = FogLayer { density: 2e-3, falloff: 250.0, base: 0.0 };
+        let inv = 1.0 / 1_000.0;
+        for (h_cam, mu, t0, d) in [(2.0_f32, 0.0_f32, 0.0_f32, 5_000.0_f32), (2.0, 0.06, 300.0, 5_000.0), (300.0, -0.05, 50.0, 4_000.0), (40.0, 0.5, 0.0, 3_000.0)] {
+            let n = 20_000;
+            let ds = d / n as f32;
+            let sigma = (1.0 - mu * mu).sqrt();
+            let b: f32 = (0..n)
+                .map(|i| {
+                    let t = t0 + (i as f32 + 0.5) * ds;
+                    layer.density_at(h_cam + mu * t) * (-sigma * t * inv).exp() * ds
+                })
+                .sum();
+            let a = layer.optical_depth_local(h_cam + mu * t0, mu, t0, d, inv);
+            assert!((a - b).abs() <= 2e-3 * b.max(1e-3), "h {h_cam} mu {mu} t0 {t0} d {d}: {a} vs {b}");
+        }
+        let fog = FogSettings { height: layer, local: FogLocal { share: 0.75, reach: 1_000.0 }, ..FogSettings::default() };
+        let whole = fog.height_depth(2.0, 0.05, 0.0, 6_000.0);
+        let parts = fog.height_depth(2.0, 0.05, 0.0, 700.0) + fog.height_depth(2.0, 0.05, 700.0, 5_300.0);
+        assert!((whole - parts).abs() < 1e-4 * whole, "{whole} vs {parts}");
+        // Not local: the old sky-wide layer exactly; local: the dry share past the reach.
+        let off = FogSettings { local: FogLocal { share: 0.75, reach: 0.0 }, ..fog };
+        assert_eq!(off.height_depth(2.0, 0.05, 0.0, 6_000.0), layer.optical_depth(2.0, 0.05, 6_000.0));
+        assert!(whole < 0.5 * layer.optical_depth(2.0, 0.05, 6_000.0), "{whole}");
+        // At the camera the player stands in the whole layer.
+        assert!((fog.local.weight(0.0) - 1.0).abs() < 1e-6 && off.local.weight(5_000.0) == 1.0);
     }
 
     #[test]

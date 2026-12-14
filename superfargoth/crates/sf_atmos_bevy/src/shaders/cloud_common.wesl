@@ -147,6 +147,9 @@ struct Clouds {
     genus_profile: array<vec4<f32>, 33>,
     genus_mult: array<vec4<f32>, 33>,
     genus_extra: array<vec4<f32>, 33>,
+    // 1: the colour history is fetched with a Catmull-Rom filter where all 16 taps hold this texel's
+    // population (`sf_atmos::CloudTemporal::cubic_history`, WE-23); 0: bilinear only.
+    history_cubic: u32,
 };
 
 const PI: f32 = 3.14159265;

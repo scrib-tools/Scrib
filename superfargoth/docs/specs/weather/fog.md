@@ -236,3 +236,19 @@ Revisit `FogVolume` only for small local volumes in interiors (M9 environment vo
   weather's reorder re-converges the history in ~16 frames; FOG-BANK and the froxel history are untouched.
   Cost: one extra froxel tap + one analytic evaluation per pixel with cloud in front, +0.02-0.05 ms at 1440p
   (inferred, not measured). Visual check WE-12.
+
+### Precipitation fog is local (WE-23 run 2, 2026-12-14)
+
+Why: one sky-wide weather layer (Thunderstorm 2 km visibility) erased every distant storm (a tower at 5 km kept 1-8 % of its
+contrast, ledger sky-weather 2026-12-14). RDR2 renders rain fog under the rain clouds (Bauer, SIGGRAPH 2019 Advances); our far
+weather already marches rain curtains under the clouds' rain cores (distant-weather.md CW-1) but subtracted the camera's own
+precipitation, so a storm region drew none of them. As built:
+- Data: `FogTerms::precip_share` (0..1, default 0) is the share of a weather's height fog that is the rain's; blended weighted by each
+  weather's fog. Morrowind: Rain 0.625, Thunderstorm 0.75 (their dry share = Overcast's 8 km), `weather/extra-presets.ron`.
+- `sf_atmos::FogLocal { share, reach }`: the share fades as `e^(-s / reach)`, `s` the horizontal distance from the camera, in closed
+  form (`FogLayer::optical_depth_local`, WGSL `layer_depth_local`, rate `k mu + sqrt(1 - mu^2) / reach`) in the composite, the sun
+  visibility and the froxels (per point). At the camera the player stands in the whole layer; gameplay `visibility_m` unchanged.
+- Far curtains (`storm_point`): the camera's precipitation is subtracted times the same weight, so past the reach the camera's
+  own rain draws under its cells. Reach `sky.fog.precip_reach_m` (1 km, Guess), switch `sky.fog.precip_local` (off: the old layer).
+- Left: the reach is camera-centred, not the near rain's cell shape; the dry share and the haze still flatten storms past ~10 km.
+

@@ -583,3 +583,11 @@ short history, sharper, more shimmer). Why each: ledger sky-weather 2026-12-14 "
 ~3 km; Tony 30 % flatter than ACES in the mids; edges 8-12 px at 1440p). Reach: `cloud_lab` test
 `the_panel_lists_every_weather_and_binds_only_what_exists`. Questions: the kit's WE-23 (fog at 0 shows storm outlines? ACES contrast
 wanted? toggles off sharper and shimmer acceptable? half haze crisper?).
+
+Run 2 (2026-12-14): two fixes built and on by default, **fixed without a look; owner to confirm** (no screenshots taken: the
+session ran out of context before the game build). New Image-tab rows: "Clouds: sharper edges over time" (Catmull-Rom history,
+`sky.clouds.history.cubic`), "Rain fog stays where it rains" (`sky.fog.precip_local`; Rain and Thunderstorm keep Overcast's fog
+beyond ~1 km, their rain fog lives under the rain cells) and "Rain fog around you" (reach). Questions: (1) In Thunderstorm, do
+the far towers and the clear air between storm cells show, with dark rain curtains under the cells? (2) Standing in the rain,
+is the fog around you as thick as before? (3) With "sharper edges over time" on, are the cloud edges crisper without new
+shimmer? (4) Toggling "Rain fog stays where it rains" off, is the old storm clearly worse?

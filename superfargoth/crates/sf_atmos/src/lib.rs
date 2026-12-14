@@ -61,7 +61,7 @@ pub use density::{
     storm_gradient, weather_at, weather_at_shaped, WeatherSample,
 };
 pub use fog::{
-    compose_fog_in_front, compose_fog_split, fog_fill, sky_fill, sky_fill_direction, FogBanks, FogDrift, FogLayer, FogOffsets, FogSegment, FogSettings,
+    compose_fog_in_front, compose_fog_split, fog_fill, sky_fill, sky_fill_direction, FogBanks, FogDrift, FogLayer, FogLocal, FogOffsets, FogSegment, FogSettings,
     SKY_FILL_SAMPLES, VIEW_AMBIENT_IN_FOG,
 };
 pub use froxel::{FroxelJitter, FroxelSettings, MAX_FOG_LIGHTS};

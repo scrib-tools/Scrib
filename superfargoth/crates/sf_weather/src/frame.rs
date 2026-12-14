@@ -362,6 +362,8 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             let bf = by_hour(&f.banks_by_hour, input.hour_of_day);
             acc.fog.height_density += f.height_density * hf * w[FOG];
             acc.fog.bank_density += f.bank_density * bf * w[FOG];
+            // The precipitation share blends by the fog each weather brings (a share of a density).
+            acc.fog.precip_share += f.precip_share.clamp(0.0, 1.0) * f.height_density * hf * w[FOG];
             add_scaled!(acc.fog, f, w[FOG]; height_falloff, height_base, bank_falloff, bank_coverage, albedo, phase_g, ambient);
             acc.w_fog += w[FOG];
             acc.wind += preset_wind(state, climate.key, bp, input.hours) * w[WIND];
@@ -422,6 +424,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     frame.clouds = clouds.to_weather(direction);
     let mut fog = acc.fog;
     scale!(fog, nf; height_density, bank_density, height_falloff, height_base, bank_falloff, bank_coverage, albedo, phase_g, ambient);
+    fog.precip_share = if fog.height_density > 0.0 { (fog.precip_share * nf / fog.height_density).clamp(0.0, 1.0) } else { 0.0 };
     frame.fog = fog.to_settings(wind.velocity);
     frame.sky = Weather {
         cloud_cover: frame.clouds.mean_cover(),

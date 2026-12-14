@@ -70,6 +70,16 @@ fn clip_toward_center(h: vec4<f32>, lo: vec4<f32>, hi: vec4<f32>) -> vec4<f32> {
     return select(h, c + v / reach, reach > 1.0);
 }
 
+// Catmull-Rom weights of the taps at -1, 0, 1, 2 for the fraction `f` (`sf_atmos::temporal::catmull_rom_weights`).
+fn catmull_rom(f: f32) -> vec4<f32> {
+    return vec4(
+        f * (-0.5 + f * (1.0 - 0.5 * f)),
+        1.0 + f * f * (-2.5 + 1.5 * f),
+        f * (0.5 + f * (2.0 - 1.5 * f)),
+        f * f * (-0.5 + 0.5 * f),
+    );
+}
+
 // The far bank as stored: a pair at this frame's far distance (FOG-BANK), or the plain value.
 fn store_bank(t: f32, bank: f32, edges: bool) -> f32 {
     return select(bank, bank_encode(t, bank), edges);
@@ -214,6 +224,30 @@ fn resolve(in: FullscreenVertexOutput) -> ResolveOutput {
         history_bank_sum += d.y * w;
         history_w += w;
     }
+    // The colour history: Catmull-Rom over the 4x4 texels around `prev_uv` when all of them held this
+    // texel's population (the history filter of TAA, Jimenez 2016 / Karis 2014: a bilinear refetch
+    // every frame, a jitter difference away, blurs a sharp edge to 2.68 half-res texels; Catmull-Rom
+    // 2.11, `sf_atmos` `print_cloud_edge_width`), else the renormalized bilinear above. Its ringing is
+    // clipped to the neighbourhood below; the distance and bank stay bilinear.
+    var history_rgba = history_sum / max(history_w, 1e-6);
+    if clouds.history_cubic != 0u && history_w > 0.999 {
+        var wx = catmull_rom(hf.x);
+        var wy = catmull_rom(hf.y);
+        var cubic = vec4(0.0);
+        var same = true;
+        for (var j = 0; j < 16; j += 1) {
+            let o = vec2(j & 3, j >> 2u);
+            let q = clamp(vec2<i32>(hbase) + o - 1, vec2(0), hmax);
+            if !same_population(textureLoad(history_dist, q, 0).z, cut) {
+                same = false;
+                break;
+            }
+            cubic += textureLoad(history_color, q, 0) * (wx[o.x] * wy[o.y]);
+        }
+        if same {
+            history_rgba = vec4(max(cubic.rgb, vec3(0.0)), clamp(cubic.a, 0.0, 1.0));
+        }
+    }
     let reprojected = clouds.history_valid != 0u && clip.w > 0.0
         && all(prev_uv >= vec2(0.0)) && all(prev_uv <= vec2(1.0));
     let valid = reprojected && history_w > 1e-3;
@@ -230,7 +264,7 @@ fn resolve(in: FullscreenVertexOutput) -> ResolveOutput {
     if valid {
         // The history's light is exposed as of last frame: rescaled to this frame's exposure before
         // the clip (alpha is the transmittance, no light).
-        var history = to_clip_space(history_sum / history_w * vec4(vec3(clouds.history_exposure), 1.0));
+        var history = to_clip_space(history_rgba * vec4(vec3(clouds.history_exposure), 1.0));
         var history_bank = history_bank_sum / history_w;
         if clouds.clip_gamma > 0.0 {
             history = clip_toward_center(history, lo, hi);

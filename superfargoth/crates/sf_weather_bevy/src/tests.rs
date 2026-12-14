@@ -295,6 +295,27 @@ fn look_scales_multiply_haze_and_fog() {
     assert!(TUNABLES.iter().any(|d| d.name() == "sky.haze.scale") && TUNABLES.iter().any(|d| d.name() == "sky.fog.scale"));
 }
 
+/// `sky.fog.precip_local` and `sky.fog.precip_reach_m` (WE-23) set the fog's locality reach the renderer
+/// draws with: on by default at the declared reach, off gives one sky-wide layer (reach 0).
+#[test]
+fn precipitation_fog_reach_follows_its_tunables() {
+    let mut app = sky_app();
+    app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+    app.world_mut().resource_mut::<WorldWeather>().0.force(&id("land"), &id("overcast"), -100.0, Some(0.0), Some(1e4));
+    set_hours(&mut app, 10.0);
+    let reach = |app: &App| app.world().resource::<sf_atmos_bevy::Fog>().settings.local.reach;
+    assert_eq!(reach(&app), FOG_PRECIP_REACH.default_value());
+    let mut hours = 10.0;
+    for (name, value, want) in [("sky.fog.precip_local", "false", 0.0), ("sky.fog.precip_local", "true", 1_000.0), ("sky.fog.precip_reach_m", "2500", 2_500.0)] {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, sf_tunables_bevy::SetBy::Console));
+        app.update();
+        hours += 0.01;
+        set_hours(&mut app, hours);
+        assert_eq!(reach(&app), want, "{name} = {value}");
+    }
+    assert!(TUNABLES.iter().any(|d| d.name() == "sky.fog.precip_local") && TUNABLES.iter().any(|d| d.name() == "sky.fog.precip_reach_m"));
+}
+
 /// A forced change clear -> overcast over 2 h glides (no step larger than a
 /// smooth ramp's) and the clouds lead the fog (weather.md "Transitions").
 #[test]

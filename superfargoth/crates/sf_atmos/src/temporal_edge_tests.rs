@@ -16,7 +16,7 @@
     clippy::needless_range_loop
 )] // a small 1-D measurement twin: indices are tiny
 
-use crate::temporal::{accumulate, clip_box, clip_toward_center, sub_pixel};
+use crate::temporal::{accumulate, catmull_rom_weights, clip_box, clip_toward_center, sub_pixel};
 
 #[derive(Clone, Copy)]
 struct Arm {
@@ -29,7 +29,7 @@ struct Arm {
     wind: f32,
     /// Standard deviation of a trace sample's march noise.
     noise: f32,
-    /// Catmull-Rom history fetch instead of bilinear (UE's TAA history filter; not built in the resolve).
+    /// Catmull-Rom history fetch instead of bilinear (`CloudTemporal::cubic_history`, the resolve's default since WE-23).
     cubic: bool,
 }
 
@@ -101,12 +101,7 @@ fn edge_width(a: Arm) -> f32 {
             let f = k - k0;
             let at = |q: f32| hist[(q as i32).clamp(0, N as i32 - 1) as usize];
             let h = if a.cubic {
-                let w = [
-                    f * (-0.5 + f * (1.0 - 0.5 * f)),
-                    1.0 + f * f * (-2.5 + 1.5 * f),
-                    f * (0.5 + f * (2.0 - 1.5 * f)),
-                    f * f * (-0.5 + 0.5 * f),
-                ];
+                let w = catmull_rom_weights(f);
                 (0..4).map(|j| w[j] * at(k0 - 1.0 + j as f32)).sum()
             } else {
                 at(k0) * (1.0 - f) + at(k0 + 1.0) * f
@@ -151,7 +146,7 @@ fn edge_width(a: Arm) -> f32 {
 #[test]
 #[ignore = "measurement: prints the cloud edge width the reconstruction adds, per arm"]
 fn print_cloud_edge_width() {
-    let shipped = Arm { name: "shipped (checker, w 0.06, clip 1.5, DLSS jitter)", checker: true, weight: 0.06, gamma: 1.5, jitter: true, wind: 0.0, noise: 0.0, cubic: false };
+    let shipped = Arm { name: "bilinear history (checker, w 0.06, clip 1.5, DLSS jitter; the off arm)", checker: true, weight: 0.06, gamma: 1.5, jitter: true, wind: 0.0, noise: 0.0, cubic: false };
     let arms = [
         shipped,
         Arm { name: "  + march noise 0.1", noise: 0.1, ..shipped },
@@ -159,7 +154,7 @@ fn print_cloud_edge_width() {
         Arm { name: "  + noise + wind", noise: 0.1, wind: 0.03, ..shipped },
         Arm { name: "no jitter (still camera, no TAA/DLSS)", jitter: false, ..shipped },
         Arm { name: "  no jitter, camera turning 0.1 texel/frame", jitter: false, wind: 0.1, ..shipped },
-        Arm { name: "Catmull-Rom history (not built)", cubic: true, ..shipped },
+        Arm { name: "Catmull-Rom history (built, default)", cubic: true, ..shipped },
         Arm { name: "  + noise + wind", cubic: true, noise: 0.1, wind: 0.03, ..shipped },
         Arm { name: "Catmull-Rom + no jitter + noise + wind", cubic: true, jitter: false, noise: 0.1, wind: 0.03, ..shipped },
         Arm { name: "full trace (no checker)", checker: false, ..shipped },

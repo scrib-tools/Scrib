@@ -227,6 +227,8 @@ pub(crate) struct CloudUniform {
     genus_profile: [Vec4; GENUS_ENTRIES],
     genus_mult: [Vec4; GENUS_ENTRIES],
     genus_extra: [Vec4; GENUS_ENTRIES],
+    /// 1: Catmull-Rom colour history where the 4x4 taps share the population (`CloudTemporal::cubic_history`).
+    history_cubic: u32,
 }
 
 /// Entries of the genus table.
@@ -264,6 +266,9 @@ pub(crate) struct FogUniform {
     /// (distance, bank) pairs at the window's furthest and nearest depth (`sf_atmos::bank_edges`).
     /// Fills `view_ambient`'s padding: the layout doesn't grow.
     bank_edges: u32,
+    /// The height layer's precipitation share and 1 / its reach (1/m), local to the camera (`sf_atmos::FogLocal`, WE-23).
+    local_share: f32,
+    local_reach_inv: f32,
 }
 
 impl FogUniform {
@@ -294,6 +299,8 @@ impl FogUniform {
             enabled: 1,
             view_ambient,
             bank_edges: u32::from(bank_edges),
+            local_share: f.local.gpu().0,
+            local_reach_inv: f.local.gpu().1,
         }
     }
 }
@@ -1055,6 +1062,7 @@ fn prepare_views(
             history_weight: frame.temporal.fresh_weight.clamp(0.01, 1.0),
             clip_gamma: frame.temporal.clip_gamma.max(0.0),
             blue_noise: u32::from(frame.temporal.blue_noise),
+            history_cubic: u32::from(frame.temporal.cubic_history),
             stable_edges: u32::from(frame.cloud_edge_stable),
             cloud_fog: u32::from(frame.fog_cloud_split),
             storm_shape: u32::from(storm.enabled),

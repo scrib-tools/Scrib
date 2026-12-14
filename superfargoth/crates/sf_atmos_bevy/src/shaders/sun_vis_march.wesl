@@ -77,7 +77,7 @@ fn fog_tau(h_cam: f32, mu: f32, t0: f32, t1: f32) -> f32 {
     if sv.fog.enabled == 0u || t1 <= t0 {
         return 0.0;
     }
-    return fog_depths(sv.fog, h_cam + mu * t0, mu, t1 - t0).x;
+    return fog_depths(sv.fog, h_cam, mu, t0, t1 - t0).x;
 }
 
 // The cloud term at `p`: the shadow map's column under the layer, its mean past the map's edge,

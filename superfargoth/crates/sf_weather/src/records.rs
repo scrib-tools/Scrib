@@ -293,6 +293,10 @@ pub struct FogTerms {
     pub albedo: Vec3,
     pub phase_g: f32,
     pub ambient: f32,
+    /// Share of the height fog that is the precipitation's own (rain fog), 0..1: it surrounds the player
+    /// where it rains and lives under the rain cells farther out, so distant storms show through the rest
+    /// (`sf_atmos::FogLocal`, WE-23). 0: all of it is the weather's sky-wide fog.
+    pub precip_share: f32,
     /// Multiplier on the height fog over the hour of day (empty: 1).
     pub height_by_hour: KeyCurve,
     /// Multiplier on the banks over the hour of day (empty: 1), e.g. dawn banks.
@@ -312,6 +316,7 @@ impl Default for FogTerms {
             albedo: f.albedo,
             phase_g: f.phase_g,
             ambient: f.ambient,
+            precip_share: 0.0,
             height_by_hour: KeyCurve::default(),
             banks_by_hour: KeyCurve::default(),
         }
@@ -334,6 +339,8 @@ impl FogTerms {
             phase_g: self.phase_g,
             ambient: self.ambient,
             wind,
+            // The reach is the renderer's (`sky.fog.precip_reach_m`); the weather gives the share.
+            local: sf_atmos::FogLocal { share: self.precip_share, reach: 0.0 },
             ..d
         }
     }

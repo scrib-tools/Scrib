@@ -241,6 +241,24 @@ fn cloud_checkerboard_tunable_reaches_the_frame() {
     }
 }
 
+/// `sky.clouds.history.cubic` (WE-23): on by default, the console's value reaches the render frame's
+/// temporal settings (the resolve's `history_cubic`).
+#[test]
+fn cloud_history_cubic_tunable_reaches_the_frame() {
+    let mut app = switch_app();
+    assert!(TUNABLES.iter().any(|d| d.name() == "sky.clouds.history.cubic"), "in the catalogue");
+    app.update();
+    app.world_mut().run_system_once(drive).unwrap();
+    assert!(app.world().resource::<CloudFrame>().temporal.cubic_history, "default: Catmull-Rom");
+    for on in [false, true] {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("sky.clouds.history.cubic", if on { "true" } else { "false" }, sf_tunables_bevy::SetBy::Console));
+        app.update();
+        app.world_mut().run_system_once(drive).unwrap();
+        assert_eq!(app.world().resource::<Clouds>().temporal.cubic_history, on);
+        assert_eq!(app.world().resource::<CloudFrame>().temporal.cubic_history, on, "the render frame follows");
+    }
+}
+
 /// FS-L2: the render world records the grid each frame (`History::froxels`, `None` while the switch
 /// is off), so the first frame back blends no stale history; the next one does.
 #[test]

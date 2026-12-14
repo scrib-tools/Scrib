@@ -17,15 +17,20 @@ pub struct CloudTemporal {
     pub clip_gamma: f32,
     /// March jitter from spatio-temporal blue noise (STBN) instead of interleaved gradient noise.
     pub blue_noise: bool,
+    /// The colour history fetched with a Catmull-Rom filter (the 4x4 taps, Jimenez 2016 / Karis 2014 TAA history
+    /// resampling) where every tap holds the texel's population; bilinear otherwise. A bilinear refetch every
+    /// frame a jitter difference away blurs a sharp edge to 2.68 half-res texels, Catmull-Rom to 2.11
+    /// (`temporal_edge_tests`); the variance clip removes its ringing.
+    pub cubic_history: bool,
 }
 
 impl CloudTemporal {
     /// Accumulate about 16 fresh samples (≈ 64 frames with the checkerboard), clip at 1.5σ, STBN.
     /// Tuned on `scene we3-ridge` (WE-10): a far-weather step is often opaque, so one sample is a
     /// coin toss and the frame-to-frame change scales with the weight; the clip keeps it responsive.
-    pub const ACCUMULATE: Self = Self { fresh_weight: 0.06, clip_gamma: 1.5, blue_noise: true };
+    pub const ACCUMULATE: Self = Self { fresh_weight: 0.06, clip_gamma: 1.5, blue_noise: true, cubic_history: true };
     /// The resolve before WE-10: half history, min/max clamp, gradient noise (the A/B "off").
-    pub const LEGACY: Self = Self { fresh_weight: 0.5, clip_gamma: 0.0, blue_noise: false };
+    pub const LEGACY: Self = Self { fresh_weight: 0.5, clip_gamma: 0.0, blue_noise: false, cubic_history: false };
 
     /// The share of one sample's noise (standard deviation) left in the converged history:
     /// an exponential average of independent samples has variance `w / (2 − w)` of one sample.
@@ -34,6 +39,18 @@ impl CloudTemporal {
         let w = self.fresh_weight.clamp(0.0, 1.0);
         (w / (2.0 - w)).sqrt()
     }
+}
+
+/// Catmull-Rom weights of the taps at -1, 0, 1, 2 for the fraction `f` in [0, 1) (`catmull_rom` in
+/// `cloud_resolve.wesl`): the cubic history fetch ([`CloudTemporal::cubic_history`]). They sum to 1.
+#[must_use]
+pub fn catmull_rom_weights(f: f32) -> [f32; 4] {
+    [
+        f * (-0.5 + f * (1.0 - 0.5 * f)),
+        1.0 + f * f * (-2.5 + 1.5 * f),
+        f * (0.5 + f * (2.0 - 1.5 * f)),
+        f * f * (-0.5 + 0.5 * f),
+    ]
 }
 
 impl Default for CloudTemporal {
@@ -197,6 +214,20 @@ mod tests {
             let base = (2 * f - 1).div_euclid(4);
             base == t || base + 1 == t
         }).collect()
+    }
+
+    /// The cubic history fetch keeps a flat history flat (weights sum to 1), lands on the texel at f = 0 and
+    /// reproduces a linear ramp exactly (Catmull-Rom interpolates).
+    #[test]
+    fn catmull_rom_weights_interpolate() {
+        for i in 0u8..=16 {
+            let f = f32::from(i) / 16.0;
+            let w = catmull_rom_weights(f);
+            assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6, "{f}");
+            let ramp: f32 = w.iter().zip([-1.0, 0.0, 1.0, 2.0]).map(|(w, x)| w * x).sum();
+            assert!((ramp - f).abs() < 1e-5, "{f}: {ramp}");
+        }
+        assert_eq!(catmull_rom_weights(0.0), [0.0, 1.0, 0.0, 0.0]);
     }
 
     #[test]

@@ -78,19 +78,47 @@ pub const FOG_SCALE: Def<f32> = def!(float "sky.fog.scale" = 1.0)
     .group(Group::Sky)
     .lifetime(Lifetime::Live);
 
-/// This crate's tunables (the game catalog lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&HAZE_SCALE, &FOG_SCALE];
+/// `sky.fog.precip_local` (WE-23, weather/fog.md "Precipitation fog is local"): the weather's precipitation
+/// share of its height fog (`FogTerms::precip_share`) surrounds the camera and fades over
+/// [`FOG_PRECIP_REACH`]; farther out the rain fog lives under the rain cells (the far curtains), so distant
+/// storms are seen through the dry share only. Off: one fog layer over the whole sky (the A/B).
+pub const FOG_PRECIP_LOCAL: Def<bool> = def!(bool "sky.fog.precip_local" = true)
+    .help("Rain fog stays where it rains: distant storms and the clear air between rain cells show; off: one fog over the whole sky")
+    .source(Source::Industry("RDR2 rain fog under the rain clouds (Bauer, SIGGRAPH 2019 Advances)"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
 
-/// [`HAZE_SCALE`] and [`FOG_SCALE`] as the apply systems read them.
+/// `sky.fog.precip_reach_m`: the horizontal distance over which the camera's precipitation fog falls to 1/e
+/// ([`FOG_PRECIP_LOCAL`]). Past the near effects' reach (64 m boxes, the far curtains' 128-256 m hand-off),
+/// short of a rain core's width (km), so the player stands in the whole fog and the far rain is the cells'.
+pub const FOG_PRECIP_REACH: Def<f32> = def!(float "sky.fog.precip_reach_m" = 1_000.0)
+    .range(100.0, 10_000.0)
+    .unit(Unit::Meters)
+    .help("How far around you the rain fog you stand in reaches before the clear air between rain cells")
+    .source(Source::Guess)
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// This crate's tunables (the game catalog lists them).
+pub const TUNABLES: &[&dyn AnyDef] = &[&HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH];
+
+/// [`HAZE_SCALE`], [`FOG_SCALE`], [`FOG_PRECIP_LOCAL`] and [`FOG_PRECIP_REACH`] as the apply systems read them.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WeatherLookScale {
     pub haze: f32,
     pub fog: f32,
+    pub precip_local: bool,
+    pub precip_reach_m: f32,
 }
 
 impl Default for WeatherLookScale {
     fn default() -> Self {
-        Self { haze: HAZE_SCALE.default_value(), fog: FOG_SCALE.default_value() }
+        Self {
+            haze: HAZE_SCALE.default_value(),
+            fog: FOG_SCALE.default_value(),
+            precip_local: FOG_PRECIP_LOCAL.default_value(),
+            precip_reach_m: FOG_PRECIP_REACH.default_value(),
+        }
     }
 }
 
@@ -264,6 +292,8 @@ impl Plugin for WeatherPlugin {
         surface::register_console(app);
         let _bound = app.add_tunable(&HAZE_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.haze = v);
         let _bound = app.add_tunable(&FOG_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.fog = v);
+        let _bound = app.add_tunable(&FOG_PRECIP_LOCAL).bind_resource(|s: &mut WeatherLookScale, v| s.precip_local = v);
+        let _bound = app.add_tunable(&FOG_PRECIP_REACH).bind_resource(|s: &mut WeatherLookScale, v| s.precip_reach_m = v);
     }
 }
 
@@ -468,6 +498,7 @@ fn apply_fog(
     if let Some(sky) = sky {
         settings.ambient *= current.frame.sky.fog_light_factor(sky.0.celestial.sun.elevation);
     }
+    settings.local.reach = if scale.precip_local { scale.precip_reach_m.max(0.0) } else { 0.0 };
     if fog.settings != settings {
         fog.settings = settings;
     }
@@ -495,6 +526,7 @@ pub fn fog_settings(frame: &FogSettings, scale: f32, look: &FogSettings) -> FogS
         phase_g: frame.phase_g,
         ambient: frame.ambient,
         wind: frame.wind,
+        local: frame.local,
         ..*look
     }
 }

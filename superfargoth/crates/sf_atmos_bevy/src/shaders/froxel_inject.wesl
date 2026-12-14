@@ -9,7 +9,7 @@
 // 3×3 neighbourhood (FOG-CLAMP; Karis 2014).
 
 import bevy_pbr::render::mesh_view_types::Lights;
-import super::fog::{MAX_EXPONENT, fog_phase};
+import super::fog::{MAX_EXPONENT, fog_phase, local_weight};
 import super::fog_bank::fog_bank_mask;
 import super::froxel_common::{Froxels, slice_distance, slice_coord, froxel_ray};
 import super::sun_visibility::{SunShadowMaps, csm_visibility, far_visibility, cloud_visibility, sun_visibility};
@@ -160,6 +160,12 @@ fn sample_froxel(id: vec3<u32>) -> vec4<f32> {
 
     let f = fx.fog;
     var sigma = f.height_density * exp(min(-(h - f.height_base) / f.height_falloff, MAX_EXPONENT));
+    if f.local_reach_inv > 0.0 {
+        // The precipitation share fades with the horizontal distance from the camera (WE-23, `fog_depths`).
+        let up = normalize(fx.camera - fx.planet_center);
+        let rel = p - fx.camera;
+        sigma *= 1.0 - f.local_share + f.local_share * local_weight(f, length(rel - up * dot(rel, up)));
+    }
     let bank = f.bank_density * exp(min(-(h - f.bank_base) / f.bank_falloff, MAX_EXPONENT));
     if bank > 1e-6 {
         sigma += bank * fog_bank_mask(f, weather_texture, noise_sampler, p);

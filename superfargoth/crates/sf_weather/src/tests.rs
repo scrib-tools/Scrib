@@ -695,3 +695,27 @@ fn a_book_edit_changes_one_preset_and_not_the_original() {
     assert_eq!(edited.clouds(other), original.clouds(other), "no other preset changed");
     assert_eq!(edited.genera(), &[(id("test/heap"), 0.5)]);
 }
+
+/// WE-23: a weather's precipitation share of its fog reaches the frame's fog, blended by the fog each weather
+/// brings (a transition from a fogless sky keeps the rain's share while its fog grows), and the gameplay
+/// visibility still counts all of the fog at the player.
+#[test]
+fn precipitation_fog_share_blends_by_fog() {
+    let mut list = presets();
+    for (k, p) in &mut list {
+        if k.as_str() == "rain" {
+            p.fog.precip_share = 0.6;
+        }
+    }
+    let b = WeatherBook::new(list, climates(), precip());
+    let (s, c) = forced(&b, "sunny", "rain", 6.0);
+    let climates = [(c, 1.0)];
+    let settled = evaluate(&b, &s, &input(&climates, 14.0));
+    assert!((settled.fog.local.share - 0.6).abs() < 1e-5, "{}", settled.fog.local.share);
+    assert!((settled.visibility_m - 3.912 / 3e-3).abs() < 1.0, "{}", settled.visibility_m);
+    let mid = evaluate(&b, &s, &input(&climates, 11.2));
+    assert!(mid.fog.height.density > 0.0 && mid.fog.height.density < 0.99e-3, "{}", mid.fog.height.density);
+    assert!((mid.fog.local.share - 0.6).abs() < 1e-5, "{}", mid.fog.local.share);
+    let before = evaluate(&b, &s, &input(&climates, 9.0));
+    assert_eq!(before.fog.local.share, 0.0);
+}

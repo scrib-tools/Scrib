@@ -80,7 +80,7 @@ fn fog_to(uv: vec2<f32>, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, dist: 
         start = min(dist, froxels.far);
         front = froxel_fog(froxels, froxel_volume, froxel_sampler, uv, start);
     }
-    let tau = fog_depths(clouds.fog, h_cam + mu * start, mu, dist - start);
+    let tau = fog_depths(clouds.fog, h_cam, mu, start, dist - start);
     let t = exp(-(tau.x + tau.y * ratio));
     let far_light = select(vec3(0.0), src * (1.0 - t), t < 0.9999);
     return vec4(front.rgb + front.a * far_light, front.a * t);

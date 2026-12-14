@@ -145,6 +145,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &SUN_VIS_SKY_DISTANCE,
     &FROXELS_ENABLED,
     &CLOUD_CHECKERBOARD,
+    &CLOUD_HISTORY_CUBIC,
 ];
 pub use transparent::{FroxelFogExt, FroxelFogMaterial, FroxelVolume};
 pub use weather_map::CloudWeatherMap;
@@ -562,6 +563,15 @@ pub const CLOUD_CHECKERBOARD: sf_tunables::Def<bool> = sf_tunables::def!(bool "s
     .group(sf_tunables::Group::Sky)
     .lifetime(sf_tunables::Lifetime::Live);
 
+/// `sky.clouds.history.cubic` ([`CloudTemporal::cubic_history`], WE-23): the resolve fetches the colour
+/// history with a Catmull-Rom filter (4x4 taps) where they all hold the texel's population, bilinear
+/// elsewhere. Off: bilinear everywhere (the edge width 2.68 half-res texels instead of 2.11, the A/B).
+pub const CLOUD_HISTORY_CUBIC: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.clouds.history.cubic" = true)
+    .help("Clouds keep sharper edges over time (a finer filter on last frame's clouds); off: the softer filter")
+    .source(sf_tunables::Source::Industry("TAA history resampled with Catmull-Rom (Jimenez 2016 Filmic SMAA); edge 2.68 -> 2.11 half-res texels, sf_atmos print_cloud_edge_width"))
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
 /// FS-L2 (feature-switches.md "Live in Bevy"): [`FroxelsEnabled`] and its tunable [`FROXELS_ENABLED`].
 fn add_froxel_switch(app: &mut App) {
     app.init_resource::<FroxelsEnabled>();
@@ -569,6 +579,8 @@ fn add_froxel_switch(app: &mut App) {
     sf_tunables_bevy::TunablesAppExt::add_feature_switch(app, &FROXELS);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_CHECKERBOARD)
         .bind_resource(|c: &mut Clouds, on| c.settings.quality.checkerboard = on);
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_HISTORY_CUBIC)
+        .bind_resource(|c: &mut Clouds, on| c.temporal.cubic_history = on);
 }
 
 fn create_shadow_image(mut images: ResMut<Assets<Image>>, mut cloud_images: ResMut<CloudImages>, clouds: Res<Clouds>) {
