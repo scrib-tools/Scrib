@@ -614,6 +614,9 @@ with a weapon drawn unless `interact.loot.in_combat` is on (default off: QuickLo
 its R). A locked container shows its verb rows (Open, red Bash), never its items. Bodies use the same rows once the
 dead-bodies lane offers Search.
 
+**Owner 2026-12-14: the rules above approved.** Stealing (and other crimes) = pick it with Q, then press E (no hold
+ring; hold E is grab). Take all is refused in an owned container.
+
 ### Input as commands (net rule 2)
 
 `InteractInput` keeps `use_btn` and `scroll`, adds `take_all` and `open` buttons; `secondary_btn` becomes the

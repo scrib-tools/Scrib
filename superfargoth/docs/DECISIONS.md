@@ -2267,3 +2267,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   upcoming Clockwork renderer release. Next: per-weather cloud shapes (CL-7), then the inventory.
 - 2026-12-14 (owner, inventory spec): the world pauses while the inventory is open; quick access in a fight is an RDR2-style
   hold-to-open wheel, not Elden Ring belts; worn armour and clothes show on the player's body in this pass (INV6b).
+- 2026-12-14 (owner, interaction prompt rework PR): rules approved: tap E does the highlighted verb, hold E always grabs,
+  Q (pad d-pad) only moves the highlight; crimes are red and taken with Q then E (no hold ring); take all is refused in
+  an owned container. Spec `interaction.md` "Prompt rework".
