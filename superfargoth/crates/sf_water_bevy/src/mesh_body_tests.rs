@@ -74,6 +74,8 @@ fn world() -> (World, Schedule) {
     world.init_resource::<ClipmapSettings>();
     world.init_resource::<gate::WetTilesCache>();
     world.init_resource::<render::WaterRender>();
+    // `RenderOrderPlugin`'s: `drive` writes the shown bodies' planes for the sky visibility (BG-279).
+    world.init_resource::<sf_render_order_bevy::RefractivePlanes>();
     world.insert_resource(WaterGateSettings { enabled: true, ..WaterGateSettings::default() });
     // No ocean this frame (an inland view): only the bodies.
     world.insert_resource(WaterFrame { enabled: false, ..WaterFrame::default() });

@@ -147,7 +147,8 @@ fn flow_attribute_only_on_the_mesh_path() {
     specialize_water(&mut clipmap, &with, false);
     assert_eq!(clipmap.vertex.buffers, before, "the clipmap's layout changed");
     let (v, f) = defs(&clipmap);
-    assert!(v.is_empty() && f.is_empty(), "{v:?} {f:?}");
+    // The clipmap gets only the refractive layer of every water draw (BG-279, 10ba7a3f), no mesh-body def.
+    assert!(v.is_empty() && f == [ShaderDefVal::from(sf_render_order_bevy::REFRACTIVE_DEF)], "{v:?} {f:?}");
     // Both paths keep the water's double-sided, depth-writing draw.
     assert!(river.primitive.cull_mode.is_none() && clipmap.primitive.cull_mode.is_none());
 }
@@ -196,5 +197,5 @@ fn riverness_attribute_only_on_meshes_that_carry_it() {
     specialize_water(&mut clipmap, &both, false);
     assert_eq!(clipmap.vertex.buffers, before, "the clipmap's layout changed");
     let (v, f) = defs(&clipmap);
-    assert!(v.is_empty() && f.is_empty(), "{v:?} {f:?}");
+    assert!(v.is_empty() && f == [ShaderDefVal::from(sf_render_order_bevy::REFRACTIVE_DEF)], "{v:?} {f:?}");
 }
