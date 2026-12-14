@@ -232,7 +232,10 @@ pub(crate) fn rebuild(world: &mut World, mut built: Local<Option<(usize, u64)>>)
                 for row in &section.rows {
                     spawn_row(world, body, row, &look);
                 }
-                button(world, body, "Reset this tab", KitButton::Reset(*i), &look);
+                // Only a tab with tunable rows has something to peel; a tab of scene actions has its own buttons.
+                if section.rows.iter().any(|r| matches!(r.bind(), Ok(sf_scenekit::Bind::Tunable(_)))) {
+                    button(world, body, "Reset this tab", KitButton::Reset(*i), &look);
+                }
             }
         }
         Some(Tab::Checks) => {

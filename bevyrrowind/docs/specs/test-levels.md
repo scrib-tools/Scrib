@@ -344,16 +344,16 @@ The clouds' test scene (`weather/clouds.md` CL-1..CL-7, visual checks WE-20, WE-
 plate with a 7 x 7 grid of 50 m white towers (one per km: scale, and markers for where each cloud shadow falls),
 nothing else; 07:16 like cloudscape's opening (clock paused, as every scene). Cameras `tower` (300 m up at a corner, clouds
 and shadows in one view), `ground`, `horizon`, `top`. **One panel, no lab keys** (`levels/cloud-lab.kit.ron`, open at the
-start, Ctrl+Backspace toggles; `mw_exterior_bevy/src/level/cloud_lab.rs`), three tabs. *Weather*: one button per weather of
-the loaded book (a Choice row with `options_from`, so a new weather is a new button) plus cloudscape's own deck (base
-1 500 m, 2 900 m thick, coverage 0.51, no wind; the web demo's like-for-like); a pick forces that weather on every climate at
-once and releases the deck pin and the wind pin, so its own deck and wind show; "Back to the preset"; a Live readout (weather,
-genus, EDITED); old / new clouds (`sky.clouds.noise.v2`); sky shafts (`sky.sun_vis.sky`); the hour. *Deck*: coverage, type,
-base, thickness (they show the live weather's deck; an edit pins a copy with that one value changed) and wind (m/s, the
-weather's own until edited). *Look*: cloudscape's own cloud controls as `sky.clouds.*` tunables at the Console layer
-(density, detail, sharpness, turbulence, ambient, crease, sunlight, shape / mid / fine sizes and amounts, roughness; the tab's
-reset button peels them). Starts on Cloudy. One line on screen names the clouds (old / new, "generating..." until the v2
-textures land), the weather and its genus, and sky shafts. Rain and snow: the lab sets no surface weather and shows no
+start, Ctrl+Backspace toggles; `mw_exterior_bevy/src/level/cloud_lab.rs`), three tabs, **one source of truth: the weather
+book**. *Weather*: one button per weather of the loaded book (a Choice row with `options_from`, so a new weather is a new
+button; a pick forces it on every climate at once), a Showing line (weather, genus, "edited"), the genus (a Choice over the
+genus records) and sliders that ARE that weather's own values from `weather/clouds.ron` (coverage, base, thickness, density,
+wetness, cirrus, cloud wind): a move edits the weather in the live book (`WeatherBook::set_clouds` / `set_genus`, copy on
+write; no pin or override), its button then reads "(edited)", edits stay per weather; "Reset this weather" restores the file's
+values; "Save to clouds.ron" writes each edited weather's changed keys into its patch row (`level/cloud_lab/save.rs`, text
+edit that keeps comments), after which the hot reload sees no change. *All weathers*: the `sky.clouds.*` look tunables
+every weather shares (Console layer, never saved; the tab's reset peels them). *Scene*: sky shafts, the hour. Starts on
+Cloudy. One line on screen: weather, genus, "edited". Rain and snow: the lab sets no surface weather and shows no
 precipitation; only the clouds are tested.
 
 ## Rock lab (built, rockgen RG-3, 2026-11-22)

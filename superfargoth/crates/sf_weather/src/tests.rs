@@ -677,3 +677,21 @@ fn cloud_genera_resolve_into_the_table_and_each_weathers_cloud_type() {
     book.set_genera([]);
     assert_eq!(*book.genus_table(), sf_atmos::GenusTable::default());
 }
+
+#[test]
+fn a_book_edit_changes_one_preset_and_not_the_original() {
+    let mut original = book();
+    original.set_genera([(id("test/heap"), CloudGenus { position: 0.5, ..Default::default() })]);
+    let (p, other) = (original.preset(&id("clear")).unwrap(), original.preset(&id("rain")).unwrap());
+    let mut edited = original.clone();
+    let mut clouds = edited.clouds(p).clone();
+    clouds.coverage = 0.77;
+    edited.set_clouds(p, clouds);
+    assert!(edited.set_genus(p, &id("test/heap")));
+    assert!(!edited.set_genus(p, &id("test/unknown")), "an unknown genus changes nothing");
+    assert_eq!((edited.clouds(p).coverage, edited.clouds(p).cloud_type), (0.77, 0.5));
+    assert_eq!(edited.clouds(p).genus, Some(id("test/heap")));
+    assert_ne!(edited.clouds(p).coverage, original.clouds(p).coverage, "the original is untouched");
+    assert_eq!(edited.clouds(other), original.clouds(other), "no other preset changed");
+    assert_eq!(edited.genera(), &[(id("test/heap"), 0.5)]);
+}

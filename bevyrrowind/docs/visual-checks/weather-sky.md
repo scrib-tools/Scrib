@@ -555,12 +555,14 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
   (no longer Morrowind's halved decks; Overcast, Rain, Snow, Foggy, Clear, Cloudy, Windy each differ), a new genus `anvil`
   and Thunderstorm as piled towers with an anvil (it no longer runs the old storm shape); (2) the lab is one panel, no keys
   at all, and Windy gets its wind (the lab used to pin it to 0).
-  Scene: `scene level-cloud-lab` (camera `ground` or `horizon`; the panel is open at the start, on Cloudy). Panel, tab
-  Weather: click each weather button in turn and look up for a few seconds; the bottom line names the weather and its genus;
-  the Deck tab's sliders move to that weather's own deck and wind; drag one and the line says EDITED, "Back to the preset"
-  undoes it. Also on that tab: old / new clouds, sky shafts, the hour. No rain or snow is drawn in this lab, only clouds.
+  Scene: `scene level-cloud-lab` (camera `ground` or `horizon`; the panel is open at the start, on Cloudy). One source of
+  truth: the weather book. Tab Weather: a button per weather; everything on screen is that weather exactly as the game shows
+  it; the sliders (coverage, base, thickness, density, wetness, cirrus, cloud wind) and the genus are that weather's own values
+  from `weather/clouds.ron`. Drag one: that weather is edited in the live book, its button says "(edited)" and the bottom line
+  (weather, genus) says "edited". Edits stay per weather (switch away and back). "Reset this weather" restores the file's
+  values; "Save to clouds.ron" writes the edited weathers into the file (comments kept; the reload then changes nothing).
+  Tab All weathers: the 13 cloud look sliders every weather shares. Tab Scene: sky shafts, hour. No rain or snow is drawn here.
   Questions (yes/no): 1. does each weather button give its own cloud shape (thin flat sheet for Foggy, thick even deck for
   Overcast and Rain, small heaps for Clear, piled towers for Cloudy)? 2. does Thunderstorm show towers with an anvil, and
   does Windy move its clouds visibly faster than Clear? 3. are Rain, Snow and Blizzard decks dark and soft rather than
-  lumpy? 4. do the Deck sliders follow the weather you pick (and is any weather worse than before: holes, hard edges, a flat
-  grey slab)?
+  lumpy? 4. does a slider change only the picked weather, and does Reset bring it back (and is the panel now clear)?

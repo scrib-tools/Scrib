@@ -1,8 +1,8 @@
 // Synthetic test level (docs/specs/test-levels.md, "Cloud lab"; weather/clouds.md CL-1..CL-5, visual check WE-20):
 // the cloud lab. Nothing but an 8 km flat grey plate and a 7 x 7 grid of 50 m white towers, one per km, as scale
 // and as markers to read where each cloud shadow falls. 15:00 (the afternoon sun throws shadows sideways), cloudy;
-// the scene pins cumulus. Keys (mw_exterior_bevy level/cloud_lab.rs): N old / new clouds (sky.clouds.noise.v2),
-// 1 overcast, 2 stratocumulus, 3 cumulus, 4 fair (small heaps), 5 storm. Meters, y up, x east, z south.
+// the live weather's clouds. No keys: the panel (levels/cloud-lab.kit.ron, mw_exterior_bevy level/cloud_lab.rs) picks the
+// weather and edits its values. Meters, y up, x east, z south.
 (
     name: "cloud-lab",
     description: "cloud lab: an 8 km flat plate with a 50 m marker tower every km, nothing else (clouds CL-1..CL-5, WE-20)",

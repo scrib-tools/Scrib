@@ -1,29 +1,28 @@
 // The cloud lab's one panel (level `cloud-lab`; test-scene-kit.md, test-levels.md "Cloud lab"; weather/clouds.md CL-7).
-// No lab keys: every control is here (open it with Ctrl+Backspace; the camera keys are the game's). The weather buttons come
-// from the loaded weather book (`options_from`, level/cloud_lab.rs), so a new weather is a new button without a code change.
-// Picking a weather shows its own deck and wind; the Deck sliders then show that deck, and an edit overrides only that value
-// until "Back to the preset". The Look sliders are cloudscape's cloud controls (sky.clouds.* tunables).
-// Edit `weather/clouds.ron` while a dev build runs: the change shows at once, and a new genus is one more `define`.
+// No lab keys: every control is here (open it with Ctrl+Backspace; the camera keys are the game's).
+// One source of truth: the weather book. Weather tab: a button per weather of the loaded book (`options_from`, level/cloud_lab.rs,
+// so a new weather is a new button), then that weather's own values from `weather/clouds.ron`; a slider edits the weather in the
+// live book (its button says "(edited)"), "Reset this weather" restores the file's values, "Save to clouds.ron" writes the edits
+// into the file. All weathers tab: the cloud look every weather shares (sky.clouds.* tunables). Scene tab: sky shafts and the hour.
 Kit(
   title: "Cloud lab",
   sections: [
     ( name: "Weather", rows: [
       Choice( id: "weather", label: "Weather", action: "lab-weather", options_from: "lab-weathers" ),
-      Button( id: "restore", label: "Back to the preset", action: "lab-restore" ),
-      Readout( id: "live", label: "Live", action: "lab-live" ),
-      Toggle( id: "new-clouds", label: "New clouds (off: old)", tunable: "sky.clouds.noise.v2" ),
-      Toggle( id: "shafts", label: "Sky shafts", tunable: "sky.sun_vis.sky" ),
-      Slider( id: "hour", label: "Hour", action: "lab-hour", min: 0, max: 24, step: 0.25, unit: "h" ),
-    ]),
-    ( name: "Deck", rows: [
+      Readout( id: "live", label: "Showing", action: "lab-live" ),
+      Choice( id: "genus", label: "Cloud genus", action: "lab-genus", options_from: "lab-genera" ),
       Slider( id: "coverage", label: "Coverage", action: "lab-coverage", min: 0, max: 1, step: 0.01 ),
-      Slider( id: "type", label: "Type (0 stratus, 1 cumulus)", action: "lab-type", min: 0, max: 1, step: 0.01 ),
-      Slider( id: "base", label: "Base altitude", action: "lab-base", min: 300, max: 4000, step: 50, unit: "m" ),
+      Slider( id: "base", label: "Base altitude", action: "lab-base", min: 0, max: 4000, step: 10, unit: "m" ),
       Slider( id: "thickness", label: "Thickness", action: "lab-thickness", min: 100, max: 6000, step: 50, unit: "m" ),
-      Slider( id: "wind", label: "Wind", action: "lab-wind", min: 0, max: 60, step: 1, unit: "m/s" ),
+      Slider( id: "density", label: "Density (x)", action: "lab-density", min: 0, max: 3, step: 0.05 ),
+      Slider( id: "wetness", label: "Wetness (dark base)", action: "lab-wetness", min: 0, max: 1, step: 0.01 ),
+      Slider( id: "cirrus", label: "Cirrus", action: "lab-cirrus", min: 0, max: 1, step: 0.01 ),
+      Slider( id: "wind", label: "Cloud wind", action: "lab-wind", min: 0, max: 80, step: 1, unit: "m/s" ),
+      Button( id: "reset", label: "Reset this weather", action: "lab-reset" ),
+      Button( id: "save", label: "Save to clouds.ron", action: "lab-save" ),
     ]),
-    ( name: "Look", rows: [
-      Slider( id: "density", label: "Density", tunable: "sky.clouds.extinction_per_m", min: 0.001, max: 0.135, step: 0.001 ),
+    ( name: "All weathers", rows: [
+      Slider( id: "look-density", label: "Cloud density", tunable: "sky.clouds.extinction_per_m", min: 0.001, max: 0.135, step: 0.001 ),
       Slider( id: "detail", label: "Detail", tunable: "sky.clouds.noise.erosion", min: 0, max: 1, step: 0.01 ),
       Slider( id: "sharpness", label: "Sharpness", tunable: "sky.clouds.shape.sharpness", min: 0, max: 1, step: 0.01 ),
       Slider( id: "turbulence", label: "Turbulence", tunable: "sky.clouds.noise.curl_m", min: 0, max: 400, step: 5, unit: "m" ),
@@ -37,13 +36,17 @@ Kit(
       Slider( id: "fine-amount", label: "Fine amount", tunable: "sky.clouds.noise.fine_amount", min: 0, max: 1, step: 0.01 ),
       Slider( id: "roughness", label: "Roughness", tunable: "sky.clouds.noise.roughness", min: 0, max: 1, step: 0.01 ),
     ]),
+    ( name: "Scene", rows: [
+      Toggle( id: "shafts", label: "Sky shafts (scene)", tunable: "sky.sun_vis.sky" ),
+      Slider( id: "hour", label: "Hour (scene)", action: "lab-hour", min: 0, max: 24, step: 0.25, unit: "h" ),
+    ]),
   ],
   checks: [
-    ( id: "WE-22", look_for: "the panel opens at the start on Cloudy: pick each weather button in turn and look up for a few seconds; the bottom line names the weather and its genus; the Deck sliders move to the weather's own deck", questions: [
+    ( id: "WE-22", look_for: "the panel opens on Cloudy: pick each weather button in turn and look up for a few seconds; the bottom line names the weather and its genus; the sliders show that weather's own values. Drag one: the line says edited", questions: [
       "Does each weather have its own cloud shape (thin flat sheet for fog, thick even deck for rain and overcast, small heaps for clear, piled towers for cloudy)?",
       "Does Thunderstorm show towers with an anvil, and Windy move its clouds visibly faster than Clear?",
       "Are the clouds of the heavy-rain weathers (rain, snow, blizzard) dark and soft rather than lumpy?",
-      "Is any weather worse than before (holes, hard edges, a flat grey slab)?",
+      "Does a slider change only the picked weather, and does Reset bring it back?",
     ]),
   ],
 )

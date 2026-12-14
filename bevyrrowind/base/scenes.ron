@@ -1457,8 +1457,8 @@
             level: "cloud-lab",
             camera: "tower",
             hour: 7.27,
-            description: "Cloud lab: an 8 km flat plate with a 50 m white tower every km, nothing else, under the live clouds at 07:16 (cameras tower, ground, horizon, top). One panel, no lab keys: a button per weather of the book (starts on Cloudy), Deck and Look sliders that follow the picked weather, back-to-the-preset, old / new clouds, sky shafts, hour",
-            look_for: "each weather button shows its own cloud shape and genus (bottom line), Windy moves faster than Clear; new vs old: domed, crisp-edged billows with dark creases; every shadow lies on the plate along the sun line from its cloud; no shimmer on edges",
+            description: "Cloud lab: an 8 km flat plate with a 50 m white tower every km, nothing else, under the live clouds at 07:16 (cameras tower, ground, horizon, top). One panel, no lab keys: tab Weather (a button per weather of the book, starts on Cloudy; sliders are that weather's own clouds.ron values, an edit changes only that weather, Reset, Save to clouds.ron), tab All weathers (the shared cloud look), tab Scene (sky shafts, hour)",
+            look_for: "each weather button shows its own cloud shape and genus (bottom line), Windy moves faster than Clear; a slider edits only the picked weather (line says edited), Reset restores it; domed, crisp-edged billows with dark creases; every shadow lies on the plate along the sun line from its cloud; no shimmer on edges",
             checks: ["WE-20", "FG-13", "WE-22"],
         ),
         // ---- perception lab (levels/perception-lab.ron, AI47) ----
