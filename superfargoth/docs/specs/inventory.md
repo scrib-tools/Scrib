@@ -219,6 +219,23 @@ Each slice is proven reachable first (the kit gives the items, the verb is offer
 in the scene) and registered in `bevyrrowind/docs/visual-checks/player-ui.md`. INV2 before any slice that adds
 content.
 
+## From the UI mods (2026-12-14, `docs/research/inventory-ui-mods-2026-12-14.md`; sources and licences there)
+
+Taken into the slices (each builder reads the research file's block for its mod):
+- **INV2 sorts:** a sort is a player-editable chain kept per tab and never reset by an action (SkyUI states,
+  QuickLootIE rules; SkyUI Community #197). Sort keys add recently acquired, armour slot, value per weight. Columns per
+  category (weapons damage, armour rating, potions magnitude).
+- **INV2/INV12 search and filters:** live search that also matches enchantment effect names; filters are multi-select
+  toggles; context filters only where they apply (tradable in barter).
+- **INV8 wheel:** Wheeler's timing as tunable defaults: hold to open, release uses the hovered entry; a tap under
+  0.25 s latches it open; time 0.1x, movement live, stick deadzone 0.1; powers and special items trigger, not only
+  equip (Wheeler #12, #18). Edit the wheel from the inventory: focus an item, press assign, pick a sector.
+- **INV12 markers:** computed lookups (known enchantment = a check against the player's known set, moreHUD), never
+  stored flags; item counter by the header, wrap-around focus, the count dialog only for stacks over a tunable (6).
+- Already matched: OpenMW's pad map (A use, X drop, B close, X take all in a container), Ctrl one / Shift stack, one
+  list model for inventory, container and barter, the capacity bar.
+- Not taken without the owner: looting from a crosshair list without opening a screen (QuickLootIE), a new slice.
+
 ## Owner decisions (2026-12-14)
 
 1. The world stops while the full inventory is open (as today).
