@@ -16,6 +16,8 @@ use sf_wind::{Wind, WindSource};
 pub const PRESET_KIND: &str = "weather.preset";
 pub const CLIMATE_KIND: &str = "weather.climate";
 pub const PRECIP_KIND: &str = "weather.precip";
+/// The record kind of a cloud genus (CL-7).
+pub const GENUS_KIND: &str = "weather.cloud_genus";
 
 /// A part of a transition, as fractions `[start, end]` of its duration;
 /// the channel's progress is a smoothstep across it (lead/lag).
@@ -81,9 +83,13 @@ impl Default for TransitionTiming {
 
 /// The volumetric cloud layer and the high layer (`sf_atmos::CloudWeather`
 /// as data; the direction comes from the wind).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CloudTerms {
+    /// The cloud genus record (`weather.cloud_genus`) that shapes this weather's clouds (CL-7): the
+    /// book sets `cloud_type` to its position on the type axis, and the density reads its profile
+    /// and multipliers there. `None`, or an unknown id (a warning): `cloud_type` stands.
+    pub genus: Option<RecordId>,
     pub coverage: f32,
     /// 0 flat stratus, 1 piled cumulus.
     pub cloud_type: f32,
@@ -104,6 +110,7 @@ impl CloudTerms {
     /// From a cloud weather (e.g. an `sf_atmos::CloudPreset` genus).
     pub fn from_weather(w: &CloudWeather) -> Self {
         Self {
+            genus: None,
             coverage: w.coverage,
             cloud_type: w.cloud_type,
             density: w.density,
@@ -139,6 +146,51 @@ impl CloudTerms {
 impl Default for CloudTerms {
     fn default() -> Self {
         Self::from_weather(&CloudWeather::default())
+    }
+}
+
+/// A cloud genus (CL-7, RDR2's cloud height LUT as data): a position on the type axis, the
+/// height-profile knots and multipliers on the global cloud look. Weathers name one in
+/// [`CloudTerms::genus`]; the book resamples all of them into [`sf_atmos::GenusTable`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CloudGenus {
+    /// Where on the type axis, 0 stratiform .. 1 cumuliform (the `cloud_type` sense).
+    pub position: f32,
+    /// Height fractions of the profile: bottom in/out, top in/out.
+    pub profile: [f32; 4],
+    /// Multiplier on the global edge sharpness.
+    pub sharpness: f32,
+    /// Multiplier on the curl displacement (wispiness).
+    pub wispiness: f32,
+    /// Multiplier on the detail erosion.
+    pub erosion: f32,
+    /// Multiplier on the global top narrowing.
+    pub top_narrow: f32,
+    /// Multiplier on the type jitter of the weather field (cell variety).
+    pub variety: f32,
+}
+
+impl Default for CloudGenus {
+    fn default() -> Self {
+        Self { position: 1.0, profile: sf_atmos::density2::PROFILE_CUMULUS, sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0 }
+    }
+}
+
+impl CloudGenus {
+    /// The table entry of this genus.
+    pub fn entry(&self) -> sf_atmos::GenusEntry {
+        let [a, b, c, d] = self.profile;
+        // Knots stay ordered inside 0..1 so the profile never inverts.
+        let (a, b, c, d) = (a.clamp(0.0, 1.0), b.clamp(a.clamp(0.0, 1.0), 1.0), c.clamp(0.0, 1.0), d.clamp(c.clamp(0.0, 1.0), 1.0));
+        sf_atmos::GenusEntry {
+            profile: [a, b, c, d],
+            sharpness: self.sharpness.max(0.0),
+            wispiness: self.wispiness.max(0.0),
+            erosion: self.erosion.max(0.0),
+            top_narrow: self.top_narrow.max(0.0),
+            variety: self.variety.max(0.0),
+        }
     }
 }
 

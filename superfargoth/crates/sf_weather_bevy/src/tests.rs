@@ -554,3 +554,18 @@ fn cloud_wind_speed_keeps_the_weather_direction() {
     assert_eq!(cloud_wind(Vec2::ZERO, 5.0), Vec2::new(5.0, 0.0), "calm weather: +X");
     assert_eq!(cloud_wind(Vec2::new(1.0, 0.0), -2.0), Vec2::ZERO, "no negative speed");
 }
+
+#[test]
+fn the_books_genus_table_reaches_the_cloud_shape_and_follows_a_new_book() {
+    use sf_atmos_bevy::sf_atmos::{GenusEntry, GenusTable};
+    let mut app = sky_app();
+    app.init_resource::<sf_atmos_bevy::CloudShape2>();
+    app.update();
+    assert_eq!(app.world().resource::<sf_atmos_bevy::CloudShape2>().0.genus, GenusTable::default(), "no genera: cloudscape's table");
+    let mut book = sky_book();
+    let entry = GenusEntry { erosion: 2.5, ..GenusEntry::cloudscape(0.5) };
+    book.set_genera([(id("lumpy"), sf_weather::CloudGenus { position: 0.5, profile: entry.profile, erosion: 2.5, ..Default::default() })]);
+    app.insert_resource(WeatherRecords(Arc::new(book)));
+    app.update();
+    assert_eq!(app.world().resource::<sf_atmos_bevy::CloudShape2>().0.genus.at(0.2).erosion, 2.5);
+}

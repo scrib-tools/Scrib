@@ -124,9 +124,28 @@ fn weather_sample_a(p: vec3<f32>, a: vec4<f32>) -> WeatherSample {
         let f = textureSampleLevel(field_texture, noise_sampler, p.xz / clouds.field_tile + clouds.field_off, 0.0);
         let thr = 1.0 - saturate(a.x) * 1.3;
         w.coverage = smoothstep(thr, thr + 0.45, f.r);
-        w.kind = saturate(a.y + (f.g - 0.5) * 0.7);
+        w.kind = saturate(a.y + (f.g - 0.5) * 0.7 * genus_at(a.y).variety);
     }
     return w;
+}
+
+// The resampled genus at `kind` (`sf_atmos::GenusTable::at`, CL-7): profile knots, multipliers
+// (sharpness, wispiness, erosion, top narrowing) and (variety).
+struct Genus {
+    profile: vec4<f32>,
+    mult: vec4<f32>,
+    variety: f32,
+};
+
+fn genus_at(kind: f32) -> Genus {
+    let x = saturate(kind) * 32.0;
+    let i = min(u32(floor(x)), 31u);
+    let t = x - f32(i);
+    return Genus(
+        mix(clouds.genus_profile[i], clouds.genus_profile[i + 1u], t),
+        mix(clouds.genus_mult[i], clouds.genus_mult[i + 1u], t),
+        mix(clouds.genus_extra[i].x, clouds.genus_extra[i + 1u].x, t),
+    );
 }
 
 // Height fraction at `p` through the local layer `b` (map layer B: base,
@@ -195,16 +214,17 @@ fn cloud_density_v2(p: vec3<f32>, h: f32, w: WeatherSample, detailed: bool, lod:
     if base <= 0.0 || !detailed {
         return base;
     }
+    let g = genus_at(w.kind);
     let curl = textureSampleLevel(curl_texture, noise_sampler, p.xz / clouds.curl_tile + clouds.curl_off, 0.0).xyz;
-    let c = vec3(p.x, alt, p.z) + curl * curl_scale(clouds.curl_m, h);
-    let bm = v2_mid(c, h, base, lod.y);
+    let c = vec3(p.x, alt, p.z) + curl * curl_scale(clouds.curl_m * g.mult.y, h);
+    let bm = v2_mid(c, h, base, lod.y, g.mult.z);
     // `sf_atmos::density2::FINE_SKIP`: the mid stage ate it, skip the fine fetch.
     if bm <= 0.003 {
         return 0.0;
     }
     let fuv = vec3(c.x / clouds.fine_tile + clouds.fine_off.x, c.y / clouds.fine_tile + clouds.rise * 3.0, c.z / clouds.fine_tile + clouds.fine_off.y);
     let fine = textureSampleLevel(detail_texture, noise_sampler, fuv, lod.z).rgb;
-    return erode_octave(bm, fine, clouds.octave_weights, h, clouds.detail_erosion, clouds.fine_amount);
+    return erode_octave(bm, fine, clouds.octave_weights, h, clouds.detail_erosion * g.mult.z, clouds.fine_amount);
 }
 
 // Altitude of `p` above the planet's surface (m).
@@ -216,14 +236,15 @@ fn altitude(p: vec3<f32>) -> f32 {
 fn v2_base(p: vec3<f32>, alt: f32, h: f32, w: WeatherSample, lod: f32) -> f32 {
     let q = p.xz + clouds.wind_dir * (saturate(h) * clouds.lean_m);
     let suv = vec3(q.x / clouds.shape2_tile + clouds.shape2_off.x, alt / clouds.shape2_tile + clouds.rise, q.y / clouds.shape2_tile + clouds.shape2_off.y);
-    return cloud_base(textureSampleLevel(shape_texture, noise_sampler, suv, lod), h, w.kind, w.coverage, clouds.top_narrow);
+    let g = genus_at(w.kind);
+    return cloud_base(textureSampleLevel(shape_texture, noise_sampler, suv, lod), h, g.profile, w.coverage, clouds.top_narrow * g.mult.w);
 }
 
 // The mid erosion octave of `base` at the (curl-displaced) world point `c` = (x, altitude, z).
-fn v2_mid(c: vec3<f32>, h: f32, base: f32, lod: f32) -> f32 {
+fn v2_mid(c: vec3<f32>, h: f32, base: f32, lod: f32, erosion_mult: f32) -> f32 {
     let muv = vec3(c.x / clouds.mid_tile + clouds.mid_off.x, c.y / clouds.mid_tile + clouds.mid_off_y + clouds.rise * 3.0, c.z / clouds.mid_tile + clouds.mid_off.y);
     let mid = textureSampleLevel(detail_texture, noise_sampler, muv, lod).rgb;
-    return erode_octave(base, mid, clouds.octave_weights, h, clouds.detail_erosion, clouds.mid_amount);
+    return erode_octave(base, mid, clouds.octave_weights, h, clouds.detail_erosion * erosion_mult, clouds.mid_amount);
 }
 
 // One v2 light-march sample (CL-4, cloudscape `lightOD`, `sf_atmos::light2::light_sample`): the
@@ -238,7 +259,7 @@ fn cloud_light_v2(p: vec3<f32>, h: f32, w: WeatherSample, eroded: bool) -> f32 {
     if !eroded {
         return base * 0.8;
     }
-    return v2_mid(vec3(p.x, alt, p.z), h, base, 0.0);
+    return v2_mid(vec3(p.x, alt, p.z), h, base, 0.0, genus_at(w.kind).mult.z);
 }
 
 // The high (cirrus) layer: a thin 2-D sheet on the sphere at

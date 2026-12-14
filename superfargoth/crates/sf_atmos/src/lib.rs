@@ -27,6 +27,7 @@
 pub mod bank_edges;
 pub mod density;
 pub mod density2;
+pub mod genus;
 pub mod fog;
 pub mod froxel;
 pub mod light2;
@@ -42,6 +43,8 @@ pub mod temporal;
 
 #[cfg(test)]
 mod density2_tests;
+#[cfg(test)]
+mod genus_tests;
 #[cfg(test)]
 mod light2_tests;
 #[cfg(test)]
@@ -63,6 +66,7 @@ pub use froxel::{FroxelJitter, FroxelSettings, MAX_FOG_LIGHTS};
 pub use noise::{NoiseVolumes, DETAIL_SIZE, SHAPE_SIZE, WEATHER_SIZE};
 pub use noise2::{DetailKind, NoiseVolumes2, ShapeKind, CURL_SIZE, DETAIL2_SIZE, SHAPE2_SIZE, WEATHER2_SIZE};
 pub use density2::Shape2;
+pub use genus::{GenusEntry, GenusTable, GENUS_STEPS};
 pub use light2::Light2;
 pub use scroll::{CloudScroll, TileOffsets2};
 pub use settings::{CloudLook, CloudPreset, CloudQuality, CloudSettings, CloudWeather};

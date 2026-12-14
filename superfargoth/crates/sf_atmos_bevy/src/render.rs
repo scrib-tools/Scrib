@@ -78,7 +78,7 @@ pub(crate) fn finish(app: &mut App) {
 // -- uniform -------------------------------------------------------------------
 
 /// GPU layout of `Clouds` in `cloud_common.wesl` (field order is the layout).
-#[derive(Clone, Copy, Default, ShaderType)]
+#[derive(Clone, Copy, ShaderType)]
 pub(crate) struct CloudUniform {
     planet_center: Vec3,
     inner_radius: f32,
@@ -223,7 +223,14 @@ pub(crate) struct CloudUniform {
     light_lod: u32,
     /// This frame's exposure over the one the colour history was stored at (`StoredExposure`).
     history_exposure: f32,
+    /// The genus table (CL-7, `sf_atmos::GenusTable`): profile knots; sharpness, wispiness, erosion, top narrowing; variety.
+    genus_profile: [Vec4; GENUS_ENTRIES],
+    genus_mult: [Vec4; GENUS_ENTRIES],
+    genus_extra: [Vec4; GENUS_ENTRIES],
 }
+
+/// Entries of the genus table.
+const GENUS_ENTRIES: usize = sf_atmos::GENUS_STEPS + 1;
 
 /// GPU layout of `Fog` in `fog.wesl` (weather.md "Fog", F2).
 #[derive(Clone, Copy, Default, ShaderType)]
@@ -1098,6 +1105,9 @@ fn prepare_views(
             march_steps: look2.march_steps.max(1),
             light_lod: u32::from(look2.light_lod),
             history_exposure,
+            genus_profile: v2.genus.entries.map(|e| Vec4::from(e.profile)),
+            genus_mult: v2.genus.entries.map(|e| Vec4::new(e.sharpness, e.wispiness, e.erosion, e.top_narrow)),
+            genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, 0.0, 0.0, 0.0)),
         };
         h.prev_clip_from_world = clip_from_world;
         h.origin = frame.origin;

@@ -20,7 +20,7 @@ import bevy_pbr::atmosphere::{
 };
 import super::cloud_common::{PI, WeatherSample, ramp, weather_at, evolve_field, multi_scatter, powder, shell_segment, sub_pixel, ign, henyey_greenstein, ray_sphere, sharpen, in_scatter, powder_v2, beer3};
 import super::fog::fog_phase;
-import super::cloud_density::{clouds, weather_texture, noise_sampler, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cloud_density_at, cloud_density_unit, cloud_light_v2, footprint_lods, calm_v2, cirrus_hit, bank_mask};
+import super::cloud_density::{clouds, genus_at, weather_texture, noise_sampler, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cloud_density_at, cloud_density_unit, cloud_light_v2, footprint_lods, calm_v2, cirrus_hit, bank_mask};
 import super::key_light::{key_light, planet_lit_at};
 import super::bank_edges::{bank_encode, bank_near_share};
 
@@ -680,7 +680,7 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
         // Cloudscape's edge sharpness on the primary sample (v2, `sharpen`); `d0` stays the
         // unsharpened density (0..1, before the map's `b.z`).
         let d0 = cloud_density_unit(p, h, w, b, true, lod);
-        let density = select(d0, sharpen(d0, clouds.sharpness), calm_v2(w)) * b.z * reach;
+        let density = select(d0, sharpen(d0, saturate(clouds.sharpness * genus_at(w.kind).mult.x)), calm_v2(w)) * b.z * reach;
         if density <= 0.0 {
             empty_run += 1u;
             coarse = empty_run >= 4u;

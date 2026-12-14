@@ -534,3 +534,19 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Seen: the whole view drops very dark when a cloud shadow passes over the camera, and in rain. Not diagnosed: suspects
   are the exposure (eye adaptation reacting to the shadowed foreground) and the sky/ambient fill under overcast being
   too low next to the shadowed sun. Lit look beats physical darkening (owner 2026-11-05). Status: known bug.
+
+### WE-22: Per-weather cloud shapes (CL-7)
+- Scene: `scene level-cloud-lab` (the WE-20 lab: 8 km plate, marker towers, 07:16; its kit `levels/cloud-lab.kit.ron`).
+  Cameras `ground` (looking up) and `horizon` (far decks). Dev build: Alt+7 / Alt+8 step through every weather of the book
+  (forced on every climate, the deck pin released); the line at the bottom names the live weather and its cloud genus; a
+  digit (1-6) pins a deck again.
+- What was built: each weather names a cloud genus (`weather/clouds.ron`: stratus, nimbostratus, stratocumulus, cumulus
+  humilis, cumulus) with its own height profile and multipliers on sharpness, wispiness, erosion, top narrowing and cell
+  variety; the density reads them at each sample's cloud type. Storm cells keep the old shape. Edit `clouds.ron` while the
+  dev build runs and the clouds change on save; one more `define` adds a genus.
+- Questions (yes/no): 1. does each weather have its own cloud shape (thin sheet for fog, thick even deck for rain and
+  overcast, small heaps for clear, piled towers for cloudy)? 2. does a thunderstorm still look like the storm you knew?
+  3. are rain, snow and blizzard decks dark and soft rather than lumpy? 4. is any weather worse than before (holes, hard
+  edges, a flat grey slab)?
+- Status: awaiting owner. Guesses: all genus values (clouds.md CL-7); Cloudy and Windy moved from type 0.8 to 1.0, Overcast
+  and the rain decks from 0.1 to 0.1875, Clear stays 0.75.

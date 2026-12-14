@@ -149,6 +149,10 @@ pub const EXTRA_PRESETS: [(&str, WeatherType); 1] = [
 /// records, in the same source; `mw_mods` mounts it).
 pub const EXTRA_PRESET_RECORDS: &str = "weather/extra-presets.ron";
 
+/// VFS path of the weather mod's cloud shapes (CL-7): the cloud genera and each weather's genus
+/// (`clouds.genus`), applied after the presets are generated and patched.
+pub const CLOUD_RECORDS: &str = "weather/clouds.ron";
+
 /// The preset record id of a preset name, `mw_weather/<name>` (lowercase), Morrowind's or an extra.
 pub fn preset_id_of(name: &str) -> RecordId {
     RecordId::new(&format!("mw_weather/{name}"))

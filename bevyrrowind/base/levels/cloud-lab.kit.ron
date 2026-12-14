@@ -1,0 +1,22 @@
+// The cloud lab's controls (level `cloud-lab`; test-scene-kit.md, test-levels.md "Cloud lab"; weather/clouds.md CL-7).
+// The lab's own keys stay plain: N old / new clouds, 1-6 pin a deck, K sky shafts, H the slider panel (level/cloud_lab.rs).
+// Alt+7 / Alt+8 step through every weather of the book (released from the pinned deck, forced live on every climate);
+// the line at the bottom names the live weather and its cloud genus. Edit `weather/clouds.ron` while a dev build runs:
+// the change shows at once, and a new genus is one more `define`.
+Kit(
+  title: "Cloud lab",
+  sections: [
+    ( name: "Weather", rows: [
+      Button( id: "weather-next", label: "Next weather", action: "weather-next", key: "Alt+7" ),
+      Button( id: "weather-prev", label: "Previous weather", action: "weather-prev", key: "Alt+8" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WE-22", look_for: "from the start (hour and camera as the scene sets them), step with Alt+7 through every weather and look up at each deck for a few seconds; the line names the weather and its genus", questions: [
+      "Does each weather have its own cloud shape (thin flat sheet for fog, thick even deck for rain and overcast, small heaps for clear, piled towers for cloudy)?",
+      "Does a thunderstorm still look like the storm you knew, with its anvil?",
+      "Are the clouds of the heavy-rain weathers (rain, snow, blizzard) dark and soft rather than lumpy?",
+      "Is any weather worse than before (holes, hard edges, a flat grey slab)?",
+    ]),
+  ],
+)

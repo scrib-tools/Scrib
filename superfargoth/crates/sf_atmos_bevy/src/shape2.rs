@@ -179,6 +179,7 @@ impl Default for CloudShape2 {
             shadow_softness: SHADOW_SOFTNESS.default_value(),
             shadow_steps: SHADOW_STEPS.default_value(),
             mip_bias: MIP_BIAS.default_value(),
+            genus: sf_atmos::GenusTable::default(),
         })
     }
 }

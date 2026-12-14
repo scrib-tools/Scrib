@@ -368,7 +368,16 @@ fn apply_clouds(
     current: Res<CurrentWeather>,
     overrides: Res<WeatherOverrides>,
     clouds: Option<ResMut<sf_atmos_bevy::Clouds>>,
+    records: Res<WeatherRecords>,
+    shape: Option<ResMut<sf_atmos_bevy::CloudShape2>>,
 ) {
+    // The genus table (CL-7) follows the book, which a records reload swaps.
+    if let Some(mut shape) = shape {
+        let table = records.0.genus_table();
+        if shape.0.genus != *table {
+            shape.0.genus = *table;
+        }
+    }
     let Some(mut clouds) = clouds else { return };
     if !current.valid {
         return;

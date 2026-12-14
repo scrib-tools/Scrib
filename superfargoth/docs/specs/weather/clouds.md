@@ -192,7 +192,7 @@ Every ported file cites it in its header and `superfargoth/THIRD_PARTY_NOTICES.m
    `bevyrrowind/base/weather/clouds.ron` (weather mod, after the generated records, like `extra-presets.ron`);
    hot reload rebuilds the `WeatherBook` on `RecordsChanged` when the preset and climate ids are unchanged. Lab:
    kit `levels/cloud-lab.kit.ron`, a key that steps through every preset in the book (forced live, the C key's
-   path, pin released) and one line naming the live weather and genus. Status: designed, not built
+   path, pin released) and one line naming the live weather and genus. Status: built 2026-12-14 (`sf_atmos::genus`, `weather.cloud_genus`, `clouds.genus`, `bevyrrowind/base/weather/clouds.ron`; WE-22 awaiting owner)
    (cloud-shapes session stopped at its context limit, `.sessions/cloud-shapes.md`).
 8. *Camera inside or above a deck (CL-8).* As built already: `shell_segment` (`cloud_common.wesl:267-293`) starts
    the march at the eye inside the envelope shell and at the top hit above it, ending at the base; the local deck

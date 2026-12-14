@@ -443,6 +443,7 @@ impl ContentAdapter for MwAdapter {
         if self.apply {
             // The extra presets' patches (`mw_weather::EXTRA_PRESETS`, a base content file) need the generated records.
             weather.content.records.push(mw_weather::EXTRA_PRESET_RECORDS.into());
+            weather.content.records.push(mw_weather::CLOUD_RECORDS.into());
         }
         let mut mods: Vec<ModManifest> = std::iter::once(builtin).chain(plugins).chain([data, weather]).collect();
         for manifest in &mut mods {

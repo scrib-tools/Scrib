@@ -457,6 +457,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
 
 fn zero_clouds() -> CloudTerms {
     CloudTerms {
+        genus: None,
         coverage: 0.0,
         cloud_type: 0.0,
         density: 0.0,

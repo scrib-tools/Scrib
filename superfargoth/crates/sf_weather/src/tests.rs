@@ -639,3 +639,41 @@ fn world_strikes_are_deterministic_and_placed_in_stormy_cells() {
         assert!(st.thunder.is_some());
     }
 }
+
+#[test]
+fn cloud_genera_resolve_into_the_table_and_each_weathers_cloud_type() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let base = db.add_source("base", &[]);
+    for (rid, p) in presets() {
+        db.define_value(base, PRESET_KIND, rid, &Value::from_serialize(&p).unwrap()).unwrap();
+    }
+    for (rid, k) in precip() {
+        db.define(base, rid, k).unwrap();
+    }
+    let flat = CloudGenus { position: 0.0, profile: [0.0, 0.1, 0.2, 0.3], erosion: 0.5, ..CloudGenus::default() };
+    let piled = CloudGenus { position: 1.0, ..CloudGenus::default() };
+    db.define(base, id("flat"), flat).unwrap();
+    db.define(base, id("piled"), piled).unwrap();
+    let m = db.add_source("clouds mod", &[base]);
+    let rain = id("rain");
+    db.patch::<WeatherPreset>(m, &rain, |p| p.clouds.genus = Some(id("flat"))).unwrap();
+    let book = WeatherBook::from_db(&db);
+    assert!(book.warnings.is_empty(), "{:?}", book.warnings);
+    let ix = book.preset(&rain).unwrap();
+    assert_eq!(book.preset_record(ix).clouds.cloud_type, 0.0, "the genus's position becomes the cloud type");
+    let table = book.genus_table();
+    assert_eq!(table.at(0.0).erosion, 0.5);
+    assert!((table.at(0.5).erosion - 0.75).abs() < 1e-5, "blended along the axis");
+    assert_eq!(table.at(1.0).profile, sf_atmos::density2::PROFILE_CUMULUS);
+    // A mod overrides a genus by patching it: the table follows.
+    db.patch::<CloudGenus>(m, &id("flat"), |g| g.erosion = 3.0).unwrap();
+    assert_eq!(WeatherBook::from_db(&db).genus_table().at(0.0).erosion, 3.0);
+    // An unknown genus warns and keeps the cloud type; no genera: the default table.
+    let other = db.add_source("typo", &[base]);
+    db.patch::<WeatherPreset>(other, &rain, |p| p.clouds.genus = Some(id("nope"))).unwrap();
+    let mut book = WeatherBook::from_db(&db);
+    assert!(book.warnings.iter().any(|w| w.contains("unknown cloud genus")), "{:?}", book.warnings);
+    book.set_genera([]);
+    assert_eq!(*book.genus_table(), sf_atmos::GenusTable::default());
+}

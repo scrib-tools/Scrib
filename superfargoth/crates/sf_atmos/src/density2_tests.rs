@@ -16,7 +16,7 @@ fn close(a: f32, b: f64, what: &str) {
 }
 
 /// The cloudscape defaults (SCHEMA :83-102, km x 1000), as the tunables declare them.
-fn defaults() -> Shape2 {
+pub(crate) fn defaults() -> Shape2 {
     Shape2 {
         shape_tile_m: 2_048.0,
         mid_tile_m: 1_820.0,
@@ -35,6 +35,7 @@ fn defaults() -> Shape2 {
         shadow_softness: 0.35,
         shadow_steps: 20,
         mip_bias: 0.0,
+        genus: crate::GenusTable::default(),
     }
 }
 

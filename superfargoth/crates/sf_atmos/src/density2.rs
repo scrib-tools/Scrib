@@ -7,6 +7,7 @@
 //! `profile_gradient`, `cloud_base`, `erode_octave`, `sharpen`): change both together. The
 //! texture fetches stay on the GPU; these take the fetched texels.
 
+use crate::genus::{GenusEntry, GenusTable};
 use crate::density::{combine_density_shaped, erode_density_shaped, ramp, remap, WeatherSample};
 
 /// cloudscape `cloudProfile` genus knots (bottom in/out, top in/out as height fractions).
@@ -65,6 +66,8 @@ pub struct Shape2 {
     pub shadow_steps: u32,
     /// Mip levels added to the footprint LOD of the shape and detail (CL-3).
     pub mip_bias: f32,
+    /// The per-weather genus table (CL-7); the default is cloudscape's three anchors.
+    pub genus: GenusTable,
 }
 
 impl Shape2 {
@@ -114,11 +117,16 @@ pub fn profile_gradient(h: f32, g: [f32; 4]) -> f32 {
 /// shape, the genus profile, coverage narrowing to the top (`top_narrow` at the top knot).
 #[must_use]
 pub fn cloud_base(n: [f32; 4], h: f32, kind: f32, coverage: f32, top_narrow: f32) -> f32 {
+    cloud_base_profile(n, h, cloud_profile(kind), coverage, top_narrow)
+}
+
+/// [`cloud_base`] with the profile knots `g` given (a genus from the [`GenusTable`], CL-7).
+#[must_use]
+pub fn cloud_base_profile(n: [f32; 4], h: f32, g: [f32; 4], coverage: f32, top_narrow: f32) -> f32 {
     if coverage <= 0.001 || !(0.0..=1.0).contains(&h) {
         return 0.0;
     }
     let fbm = n[1] * 0.625 + n[2] * 0.25 + n[3] * 0.125;
-    let g = cloud_profile(kind);
     let base = remap(n[0], fbm - 1.0, 1.0, 0.0, 1.0) * profile_gradient(h, g);
     let hn = ((h - g[1]) / (g[3] - g[1]).max(1e-3)).clamp(0.0, 1.0);
     let cov = coverage * mix(1.0, top_narrow, hn * hn);
@@ -145,12 +153,19 @@ pub fn erode_octave(b: f32, rgb: [f32; 3], weights: [f32; 3], h: f32, erosion: f
 /// [`FINE_SKIP`]) the fine one; `fine` fetches the fine texel only when needed.
 #[must_use]
 pub fn cloud_detail(base: f32, mid: [f32; 3], fine: impl FnOnce() -> [f32; 3], h: f32, s: &Shape2) -> f32 {
+    cloud_detail_genus(base, mid, fine, h, s, 1.0)
+}
+
+/// [`cloud_detail`] with the genus's erosion multiplier (CL-7).
+#[must_use]
+pub fn cloud_detail_genus(base: f32, mid: [f32; 3], fine: impl FnOnce() -> [f32; 3], h: f32, s: &Shape2, erosion_mult: f32) -> f32 {
     let w = octave_weights(s.roughness);
-    let b = erode_octave(base, mid, w, h, s.erosion, s.mid_amount);
+    let erosion = s.erosion * erosion_mult;
+    let b = erode_octave(base, mid, w, h, erosion, s.mid_amount);
     if b <= FINE_SKIP {
         return 0.0;
     }
-    erode_octave(b, fine(), w, h, s.erosion, s.fine_amount)
+    erode_octave(b, fine(), w, h, erosion, s.fine_amount)
 }
 
 /// The march's edge sharpness (cloudscape `marchClouds`): cuts the faint fringe and reaches full
@@ -183,11 +198,12 @@ pub struct Texels {
 #[must_use]
 pub fn density_unit(v2: Option<&Shape2>, t: &Texels, h: f32, w: &WeatherSample, erosion_v1: f32, detailed: bool) -> f32 {
     if let Some(s) = v2.filter(|_| w.storm <= 0.0 && w.anvil <= 0.0) {
-        let base = cloud_base(t.shape, h, w.kind, w.coverage, s.top_narrow);
+        let g: GenusEntry = s.genus.at(w.kind);
+        let base = cloud_base_profile(t.shape, h, g.profile, w.coverage, s.top_narrow * g.top_narrow);
         if base <= 0.0 || !detailed {
             return base;
         }
-        return cloud_detail(base, t.mid, || t.fine, h, s);
+        return cloud_detail_genus(base, t.mid, || t.fine, h, s, g.erosion);
     }
     if (w.coverage <= 0.0 && w.anvil <= 0.0) || !(0.0..=1.0).contains(&h) {
         return 0.0;
@@ -230,9 +246,15 @@ pub fn footprint_lods(t: f32, base: f32, offsets: [f32; 3]) -> [f32; 3] {
 /// field): the local (coverage, type) from the weather's coverage and type scalars (our map's layer A, the
 /// regional weather), so clouds form in broad soft areas and the 3-D shape carves them.
 pub fn weather_v2(coverage: f32, cloud_type: f32, field: [f32; 2]) -> (f32, f32) {
+    weather_v2_genus(coverage, cloud_type, field, 1.0)
+}
+
+/// [`weather_v2`] with the genus's cell variety `variety` (CL-7): the type jitter's amplitude
+/// multiplier, `GenusTable::at(cloud_type).variety`.
+pub fn weather_v2_genus(coverage: f32, cloud_type: f32, field: [f32; 2], variety: f32) -> (f32, f32) {
     let thr = 1.0 - coverage * 1.3;
     let cov = smoothstep(thr, thr + 0.45, field[0]);
-    let kind = (cloud_type + (field[1] - 0.5) * 0.7).clamp(0.0, 1.0);
+    let kind = (cloud_type + (field[1] - 0.5) * 0.7 * variety).clamp(0.0, 1.0);
     (cov, kind)
 }
 

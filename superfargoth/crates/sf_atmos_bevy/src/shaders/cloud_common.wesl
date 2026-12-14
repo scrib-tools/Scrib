@@ -142,6 +142,11 @@ struct Clouds {
     light_lod: u32,
     // This frame's exposure over the one the colour history was stored at (`sf_atmos::StoredExposure`).
     history_exposure: f32,
+    // The genus table (CL-7, `sf_atmos::GenusTable`): 33 entries at type i/32: profile knots; (sharpness, wispiness,
+    // erosion, top narrowing) multipliers; (variety, 0, 0, 0).
+    genus_profile: array<vec4<f32>, 33>,
+    genus_mult: array<vec4<f32>, 33>,
+    genus_extra: array<vec4<f32>, 33>,
 };
 
 const PI: f32 = 3.14159265;
@@ -246,12 +251,11 @@ fn profile_gradient(h: f32, g: vec4<f32>) -> f32 {
 
 // `sf_atmos::cloud_base`: the shape texel `n` (R Perlin-cell, GBA cell FBMs), the genus profile and
 // coverage narrowing to the top (domes, not extruded slabs).
-fn cloud_base(n: vec4<f32>, h: f32, kind: f32, coverage: f32, top_narrow: f32) -> f32 {
+fn cloud_base(n: vec4<f32>, h: f32, g: vec4<f32>, coverage: f32, top_narrow: f32) -> f32 {
     if coverage <= 0.001 || h < 0.0 || h > 1.0 {
         return 0.0;
     }
     let fbm = dot(n.yzw, vec3(0.625, 0.25, 0.125));
-    let g = cloud_profile(kind);
     let base = remap(n.x, fbm - 1.0, 1.0, 0.0, 1.0) * profile_gradient(h, g);
     let hn = saturate((h - g.y) / max(g.w - g.y, 1e-3));
     let cov = coverage * mix(1.0, top_narrow, hn * hn);

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use sf_records::{RecordDb, RecordId};
 
 use crate::hash;
-use crate::records::{Climate, PrecipKind, WeatherPreset};
+use crate::records::{Climate, CloudGenus, PrecipKind, WeatherPreset};
 
 /// Index of a preset in a [`WeatherBook`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -49,6 +49,8 @@ pub struct WeatherBook {
     pub(crate) presets: Vec<BookPreset>,
     pub(crate) climates: Vec<BookClimate>,
     pub(crate) precip: Vec<(RecordId, PrecipKind)>,
+    /// The genus table, resampled from the genus records ([`WeatherBook::set_genera`]); default: cloudscape's.
+    genus_table: sf_atmos::GenusTable,
     preset_index: HashMap<RecordId, PresetIx>,
     climate_index: HashMap<RecordId, ClimateIx>,
     /// Unresolved references and bad values, for the mod report.
@@ -63,11 +65,51 @@ impl WeatherBook {
     /// Resolves the live weather records of a database (kinds registered by
     /// [`crate::register_kinds`]).
     pub fn from_db(db: &RecordDb) -> Self {
-        Self::new(
+        let mut book = Self::new(
             db.iter::<WeatherPreset>().map(|(id, p)| (id.clone(), p.clone())),
             db.iter::<Climate>().map(|(id, c)| (id.clone(), c.clone())),
             db.iter::<PrecipKind>().map(|(id, k)| (id.clone(), k.clone())),
-        )
+        );
+        book.set_genera(db.iter::<CloudGenus>().map(|(id, g)| (id.clone(), g.clone())));
+        book
+    }
+
+    /// Resolves the cloud genera (CL-7): the table the density reads, and each preset's
+    /// `clouds.genus` into its `cloud_type` (the genus's position on the type axis). An unknown
+    /// genus id is a warning and leaves the preset's `cloud_type`. No genus records: the default
+    /// (cloudscape) table.
+    pub fn set_genera(&mut self, genera: impl IntoIterator<Item = (RecordId, CloudGenus)>) {
+        let genera: Vec<(RecordId, CloudGenus)> = genera.into_iter().collect();
+        let entries: Vec<(f32, sf_atmos::GenusEntry)> = genera.iter().map(|(_, g)| (g.position, g.entry())).collect();
+        self.genus_table = sf_atmos::GenusTable::resample(&entries);
+        let mut warnings = Vec::new();
+        for preset in &mut self.presets {
+            let Some(id) = preset.record.clouds.genus.clone() else { continue };
+            match genera.iter().find(|(gid, _)| *gid == id) {
+                Some((_, g)) => preset.record.clouds.cloud_type = g.position.clamp(0.0, 1.0),
+                None => warnings.push(format!("preset {}: unknown cloud genus {id}", preset.id)),
+            }
+        }
+        self.warnings.extend(warnings);
+    }
+
+    /// The genus table (CL-7), resampled from the genus records.
+    pub fn genus_table(&self) -> &sf_atmos::GenusTable {
+        &self.genus_table
+    }
+
+    /// Whether `other` has the same presets and climates in the same order, so indices into either
+    /// book mean the same record (a records hot reload may swap the book only then).
+    pub fn same_records_as(&self, other: &Self) -> bool {
+        self.presets.len() == other.presets.len()
+            && self.presets.iter().zip(&other.presets).all(|(a, b)| a.id == b.id)
+            && self.climates.len() == other.climates.len()
+            && self.climates.iter().zip(&other.climates).all(|(a, b)| a.id == b.id)
+    }
+
+    /// The genus record each preset names (`clouds.genus`), by preset, in book order.
+    pub fn preset_genera(&self) -> Vec<(RecordId, Option<RecordId>)> {
+        self.presets.iter().map(|p| (p.id.clone(), p.record.clouds.genus.clone())).collect()
     }
 
     /// Resolves records given directly (tests, tools).
