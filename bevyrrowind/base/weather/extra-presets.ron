@@ -32,8 +32,12 @@
   // times as bright as a street in their shade, made storms brighter than Overcast. The night keeps all of it. Measured by
   // `print_fog_light` and `print_storm_fog` (mw_exterior_bevy); `a_storm_is_darker_than_overcast_through_its_fog` holds
   // the first three. Blizzard stays brighter than Overcast: as dark as that, its white-out would be darker than by night.
-  patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: { "sky.deck_light": (0.53, 0.3), "sky.fog_light": 0.25, "fog.precip_share": 0.75 }),
+  patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: { "sky.deck_light": (0.35, 0.2), "sky.fog_light": 0.25, "fog.precip_share": 0.75,
+    // RDR2 tuning pass 1 (2026-12-14, ledger sky-weather): thinner haze, ~4 km blue-grey fog, a darker deck.
+    "sky.haze": 16.0, "fog.height_density": 0.001, "fog.albedo": (0.82, 0.9, 1.0) }),
   patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: { "sky.deck_light": (0.85, 0.5), "sky.fog_light": 0.25 }),
   patch(kind: "weather.preset", id: "mw_weather/blight", set: { "sky.deck_light": (0.87, 0.5), "sky.fog_light": 0.25 }),
   patch(kind: "weather.preset", id: "mw_weather/blizzard", set: { "sky.deck_light": (1.0, 0.55), "sky.fog_light": 0.45 }),
+  // RDR2 tuning (2026-12-14): rain reads as thin faint streaks, not bright rods.
+  patch(kind: "weather.precip", id: "mw_precip/rain", set: { "tint": (0.55, 0.6, 0.65, 0.14), "size": (0.001, 0.002) }),
 ]

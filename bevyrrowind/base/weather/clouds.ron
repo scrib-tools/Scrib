@@ -83,8 +83,8 @@
   }),
   // Towers 4 km tall with flat anvil tops, dark wet bases; lightning and wind are the preset's own.
   patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: {
-    "clouds.genus": "mw_weather/cumulonimbus", "clouds.coverage": 0.6, "clouds.base": 300.0, "clouds.thickness": 4000.0,
-    "clouds.density": 1.6, "clouds.wetness": 0.8, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/cumulonimbus", "clouds.coverage": 0.55, "clouds.base": 300.0, "clouds.thickness": 4000.0,
+    "clouds.density": 2.2, "clouds.wetness": 1.0, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   // Low ragged decks the ash blows under.
   patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: {

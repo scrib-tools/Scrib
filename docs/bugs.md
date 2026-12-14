@@ -61,6 +61,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 
 ## Weather: clouds, fog, wind, precipitation
 
+- BG-288 | open, owner takes it to a new session | Storm lighting is the main gap to the RDR2 references (owner 2026-12-14 after Thunderstorm pass 1): no sunlit patches on the ground and no bright breaks in the deck (RDR2's main contrast), eye adaptation lifts the storm to mid grey; values alone do not reach it. | `shots/rdr2-tune/thunderstorm/t06-best.png` vs `shots/rdr2-weather/thunderstorm/`; ledger sky-weather 2026-12-14 "RDR2 reference tuning" | -
 - BG-286 | open | Thunderstorm's weather fog is too thick by default: in the cloud lab the far towers only showed after the owner lowered "Weather fog (x weather)" to 0.20 (owner 2026-12-14, WE-23 run 2: "the original shot, not so much. I had to reduce the weather fog to see further"; ShareX `bevyrrowind_ykuJ0RKtAi.jpg`). | `%TEMP%/bw-owner-2026-12-14-174733/last.log` | WE-23
 - BG-287 | open | The cloud lab shows no rain, so the rain-fog levers of WE-23 (fog around you, curtains under the cells) cannot be judged there (owner 2026-12-14: "there's no rain in this scene?"; cloud-shapes handoff: precipitation not built in the lab). | `%TEMP%/bw-owner-2026-12-14-174733/last.log` | WE-23
 - BG-16 | open | No fog at distance on the Ghostfence, a sail and ground foliage; the rest is fogged (owner 2026-11-26, exe 1c699df9). | scenes `ghostfence-far`, Seyda Neen; `%TEMP%/bw-owner-2026-11-26-1955`, `-2011` | ROADMAP 1.31
