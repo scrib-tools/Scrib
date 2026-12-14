@@ -1,0 +1,22 @@
+// The caustics check's controls (scene `wa-caustics`, its `kit:`; test-scene-kit.md; water-caustics.md "Depth modes").
+// No keys: Insert (pad L3+R3) opens the panel. The first row is the A/B (the scene line names the live side): today's
+// depth planes or Unity HDRP's form, one plane and its mips. The sliders are the one-plane mode's two values.
+Kit(
+  title: "Caustics",
+  sections: [
+    ( name: "Caustics", rows: [
+      Ab( id: "depth", label: "Caustics depth", tunable: "water.caustics.depth_mode", a: ( value: "planes", label: "planes (today)" ), b: ( value: "mip", label: "one plane + mips" ) ),
+      Slider( id: "plane", label: "One plane: its depth", tunable: "water.caustics.mip.plane_m", min: 0.5, max: 30, step: 0.5, unit: "m" ),
+      Slider( id: "blend", label: "One plane: blur near the surface over", tunable: "water.caustics.mip.blend_m", min: 0.05, max: 10, step: 0.05, unit: "m" ),
+      Toggle( id: "on", label: "Caustics", tunable: "water.caustics" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-26", look_for: "from the start view watch the bed for ~10 s on planes, switch the first row to one plane + mips and watch again; then Ctrl down ~1 m under and repeat", questions: [
+      "On one plane + mips, does the bed still show bright moving light lines that follow the waves?",
+      "Are they as sharp and as bright as on planes, on the shallow shelf and on the deeper bed?",
+      "From under the surface, the same answers?",
+      "No blotchy, blocky or shimmering patches with one plane + mips?",
+    ]),
+  ],
+)

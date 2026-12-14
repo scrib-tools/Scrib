@@ -9,7 +9,7 @@ import super::common::{
     P_DETAIL, P_VALID, P_MACRO, P_HEX, P_CLIFF, P_HEIGHT, P_SHADE, HEIGHT_LEVELS, DEBUG_RAW_LAYERS, debug_flags,
     ShadeLevels, normal_at_level,
     pf, pi, params, level_coord, in_window, window_edge_dist, layer_edge_fade, height_level, height_bilinear,
-    splat_at, layer_tiling, layer_triplanar, layer_mean,
+    splat_at, layer_tiling, layer_triplanar, layer_hex, layer_hex_sides, layer_mean,
     macro_clipmap, macro_sampler, albedo_height_array, normal_array, ao_roughness_array, layer_sampler,
 };
 
@@ -95,13 +95,12 @@ struct LayerSample {
     surface: vec2<f32>,
 }
 
-/// Integer floor division `floor(n / d)` for `d > 0`.
+/// Integer floor division `floor(n / d)` for `d > 0`, in float: `(n + ½) / d` lies at least `½/d`
+/// from any integer, so `floor` of it is exact while `|n| < 2^20` (f32 division's 2.5 ULP stays
+/// under that distance; lattice vertices here are under ~10^5). A variable integer division is a
+/// long emulated sequence on GPUs; this is one reciprocal.
 fn floor_div_i(n: i32, d: i32) -> i32 {
-    var q = n / d;
-    if (n % d != 0) && (n < 0) {
-        q -= 1;
-    }
-    return q;
+    return i32(floor((f32(n) + 0.5) / f32(d)));
 }
 
 /// Wrap a hex-lattice vertex `(q, r)` onto the 1024 m floating-origin torus (`pq` along q, even
@@ -223,14 +222,14 @@ fn sample_projection_raw(id: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>)
     return s;
 }
 
-/// One projection of a layer, using Mikkelsen (2022) hex-tiling when `P_HEX.x > 0` (live A/B
-/// tunable `terrain.hex_tiling`). Tangent-space normal XY is rotated back by `R(-theta)` so bump
-/// lighting stays aligned with the rotated texture features.
-fn sample_projection(id: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> LayerSample {
-    let hex = pf(P_HEX);
-    if hex.x <= 0.0 {
+/// One projection of a layer, using Mikkelsen (2022) hex-tiling when `hex_on` ([`layer_hex`] for a top
+/// projection, [`layer_hex_sides`] for a side one), else one plain tap. Tangent-space normal XY is rotated
+/// back by `R(-theta)` so bump lighting stays aligned with the rotated texture features.
+fn sample_projection(id: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>, hex_on: bool) -> LayerSample {
+    if !hex_on {
         return sample_projection_raw(id, uv, ddx, ddy);
     }
+    let hex = pf(P_HEX);
     let g = hex_grid(uv, layer_tiling(id), hex.z, hex.w);
     var verts = array<vec2<i32>, 3>(g.v0, g.v1, g.v2);
     var ah = vec4<f32>(0.0);
@@ -258,36 +257,19 @@ fn sample_projection(id: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> 
     return out;
 }
 
-/// The top-down height of a layer (the height blend's first pass), using the same hex-tiling grid
-/// as [`sample_projection`] so height-blend transitions follow the rotated/offset texture features.
-fn layer_height(id: u32, wpos: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> f32 {
-    let tiling = layer_tiling(id);
-    let inv = 1.0 / tiling;
-    let uv = wpos.xz * inv;
-    let ddx = dpx.xz * inv;
-    let ddy = dpy.xz * inv;
-    let hex = pf(P_HEX);
-    if hex.x <= 0.0 {
-        return textureSampleGrad(albedo_height_array, layer_sampler, uv, i32(id), ddx, ddy).a;
-    }
-    let g = hex_grid(uv, tiling, hex.z, hex.w);
-    var verts = array<vec2<i32>, 3>(g.v0, g.v1, g.v2);
-    var h = 0.0;
-    for (var k = 0u; k < 3u; k += 1u) {
-        let wk = g.w[k];
-        if wk > 0.0 {
-            let t = hex_tap(uv, ddx, ddy, verts[k], g, id, hex.y);
-            h += wk * textureSampleGrad(albedo_height_array, layer_sampler, t.uv, i32(id), t.ddx, t.ddy).a;
-        }
-    }
-    return h;
+/// The top-down projection of a layer (the height blend's first pass reads its height, the
+/// shading pass the whole sample): one hex grid and its taps per layer and pixel, kept between the
+/// passes instead of rebuilt.
+fn layer_top(id: u32, wpos: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> LayerSample {
+    let inv = 1.0 / layer_tiling(id);
+    return sample_projection(id, wpos.xz * inv, dpx.xz * inv, dpy.xz * inv, layer_hex(id));
 }
 
-/// A layer at a point, with a world-space normal: top-down projection, plus
-/// triplanar side projections where the slope needs them (whiteout normal
-/// blending, Golus 2017).
+/// A layer at a point, with a world-space normal: its top-down projection `top` ([`layer_top`]),
+/// plus triplanar side projections where the slope needs them (whiteout normal blending, Golus 2017).
 fn sample_layer(
     id: u32,
+    top_sample: LayerSample,
     wpos: vec3<f32>,
     dpx: vec3<f32>,
     dpy: vec3<f32>,
@@ -295,7 +277,7 @@ fn sample_layer(
     steep: f32,
 ) -> LayerSample {
     let inv = 1.0 / layer_tiling(id);
-    var top = sample_projection(id, wpos.xz * inv, dpx.xz * inv, dpy.xz * inv);
+    var top = top_sample;
     let ty = vec3<f32>(top.normal.xy + n.xz, abs(top.normal.z) * n.y);
     top.normal = ty.xzy;
     if steep <= 0.0 || !layer_triplanar(id) {
@@ -303,8 +285,9 @@ fn sample_layer(
     }
     var blend = pow(abs(n), vec3<f32>(4.0));
     blend = blend / (blend.x + blend.y + blend.z);
-    let sx = sample_projection(id, wpos.zy * inv, dpx.zy * inv, dpy.zy * inv);
-    let sz = sample_projection(id, wpos.xy * inv, dpx.xy * inv, dpy.xy * inv);
+    let sides_hex = layer_hex_sides(id);
+    let sx = sample_projection(id, wpos.zy * inv, dpx.zy * inv, dpy.zy * inv, sides_hex);
+    let sz = sample_projection(id, wpos.xy * inv, dpx.xy * inv, dpy.xy * inv, sides_hex);
     let nx = vec3<f32>(sx.normal.xy + n.zy, abs(sx.normal.z) * n.x);
     let nz = vec3<f32>(sz.normal.xy + n.xy, abs(sz.normal.z) * n.z);
     var out: LayerSample;
@@ -318,8 +301,9 @@ fn sample_layer(
     return out;
 }
 
-/// Full X/Y/Z triplanar projection of a rock layer (with hex-tiling and whiteout normal blending),
-/// pruning axes with negligible weight (< 0.01) so steep faces facing one axis skip invisible sides.
+/// Full X/Y/Z triplanar projection of a rock layer (whiteout normal blending), pruning axes with
+/// negligible weight (< 0.01) so steep faces facing one axis skip invisible sides. The top projection
+/// follows the layer's anti-tiling ([`layer_hex`]), the sides [`layer_hex_sides`].
 fn sample_layer_triplanar(
     id: u32,
     wpos: vec3<f32>,
@@ -332,26 +316,27 @@ fn sample_layer_triplanar(
     blend /= max(blend.x + blend.y + blend.z, 1e-6);
     blend = select(vec3<f32>(0.0), blend, blend > vec3<f32>(0.01));
     blend /= max(blend.x + blend.y + blend.z, 1e-6);
+    let sides_hex = layer_hex_sides(id);
 
     var ah = vec4<f32>(0.0);
     var surf = vec2<f32>(0.0);
     var nw = vec3<f32>(0.0);
     if blend.x > 0.0 {
-        let sx = sample_projection(id, wpos.zy * inv, dpx.zy * inv, dpy.zy * inv);
+        let sx = sample_projection(id, wpos.zy * inv, dpx.zy * inv, dpy.zy * inv, sides_hex);
         let nx = vec3<f32>(sx.normal.xy + n.zy, abs(sx.normal.z) * n.x);
         ah += sx.albedo_height * blend.x;
         surf += sx.surface * blend.x;
         nw += nx.zyx * blend.x;
     }
     if blend.y > 0.0 {
-        let sy = sample_projection(id, wpos.xz * inv, dpx.xz * inv, dpy.xz * inv);
+        let sy = sample_projection(id, wpos.xz * inv, dpx.xz * inv, dpy.xz * inv, layer_hex(id));
         let ny = vec3<f32>(sy.normal.xy + n.xz, abs(sy.normal.z) * n.y);
         ah += sy.albedo_height * blend.y;
         surf += sy.surface * blend.y;
         nw += ny.xzy * blend.y;
     }
     if blend.z > 0.0 {
-        let sz = sample_projection(id, wpos.xy * inv, dpx.xy * inv, dpy.xy * inv);
+        let sz = sample_projection(id, wpos.xy * inv, dpx.xy * inv, dpy.xy * inv, sides_hex);
         let nz = vec3<f32>(sz.normal.xy + n.xy, abs(sz.normal.z) * n.z);
         ah += sz.albedo_height * blend.z;
         surf += sz.surface * blend.z;
@@ -511,10 +496,13 @@ fn terrain_surface(
             // layers that survive the blend are shaded.
             var hw = vec4<f32>(-1e9);
             var mean = vec3<f32>(0.0);
+            // Each layer's top-down sample, made once (its hex grid and taps) for both passes.
+            var tops: array<LayerSample, 4>;
             for (var k = 0; k < 4; k += 1) {
                 let w = s.weights[k];
                 if w > 0.0 {
-                    hw[k] = layer_height(s.ids[k], wpos, dpx, dpy) + w;
+                    tops[k] = layer_top(s.ids[k], wpos, dpx, dpy);
+                    hw[k] = tops[k].albedo_height.a + w;
                     mean += w * layer_mean(s.ids[k]).rgb;
                 }
             }
@@ -527,7 +515,7 @@ fn terrain_surface(
             var h = 0.0;
             for (var k = 0; k < 4; k += 1) {
                 if bw[k] > 0.0 {
-                    let l = sample_layer(s.ids[k], wpos, dpx, dpy, n_geo, steep);
+                    let l = sample_layer(s.ids[k], tops[k], wpos, dpx, dpy, n_geo, steep);
                     a += bw[k] * l.albedo_height.rgb;
                     surface += bw[k] * l.surface;
                     nb += bw[k] * l.normal;

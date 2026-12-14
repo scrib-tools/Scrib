@@ -103,6 +103,7 @@ pub fn base_record_db() -> RecordDb {
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
+    sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -499,6 +500,8 @@ impl ContentAdapter for MwAdapter {
         sf_emitters::register_kinds(db).expect("emitter class kind registers once");
         // The character screen's camera shots (`inv.framing`; any mod may add them, inventory.md "Data").
         sf_ui_inventory::register_kinds(db).expect("inventory kinds register once");
+        // How each terrain layer hides its repeat (`sf.terrain.layer_shading`; any mod may patch them, terrain.md).
+        sf_terrain::shading::register_kinds(db).expect("terrain shading kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

@@ -37,12 +37,15 @@ const P_HEIGHT: u32 = 16u;      // 10 levels: xy texel of the origin's sample, z
 const P_LAYER: u32 = 26u;       // 3 levels
 const P_MACRO: u32 = 29u;       // 10 levels
 const P_DETAIL: u32 = 39u;      // x: splat range (m), y: height-blend depth, z: ground reflectance (Bevy scale), w: max terrain height (world m)
-const P_LAYERS: u32 = 40u;      // 2 slots per layer: (tiling, displacement, triplanar, -), (mean rgb, mean height)
+const P_LAYERS: u32 = 40u;      // 2 slots per layer: (tiling, displacement, flags LAYER_*, p90 height), (mean rgb, mean height)
 const P_FAR: u32 = 552u;       // far shadow map: (min x, min z, 1 / extent, base height), render space
 const P_RAISE: u32 = 553u;     // raised cover (SW-6, SW-5e): x tan(repose), y the filter's minimum width (m), z w the fade (m)
 const P_HEX: u32 = 554u;       // anti-tiling hex grid (WG-X7a, Mikkelsen 2022): x enabled (0/1), y rot_strength, z contrast, w scale
 const P_CLIFF: u32 = 555u;     // slope cliff rock + crevices (WG-X7b): x cos(start), y cos(full), z crevice_strength, w rock layer id (0xffffffff = off)
 const P_SHADE: u32 = 556u;     // shading level selection (WG-LOD): x decoupled (0/1), y cover texels, z blend texels, w curvature scale (m)
+const P_HEX_SIDES: u32 = 557u; // x: hex-tiling on the side projections of triplanar layers and the cliff rock (0/1)
+const LAYER_TRIPLANAR: u32 = 1u; // a layer's flag bits (P_LAYERS + 2 id, z)
+const LAYER_PLAIN: u32 = 2u;     // the layer samples plain, no hex-tiling (sf_terrain::AntiTiling::None)
 
 const MIN_LOD: i32 = -2;
 const HEIGHT_LEVELS: u32 = 10u;
@@ -302,7 +305,19 @@ fn layer_displacement(id: u32) -> f32 {
 }
 
 fn layer_triplanar(id: u32) -> bool {
-    return params[P_LAYERS + 2u * id].z != 0u;
+    return (params[P_LAYERS + 2u * id].z & LAYER_TRIPLANAR) != 0u;
+}
+
+/// The layer's top-down projection is hex-tiled: hex-tiling is on (`P_HEX.x`) and the layer's anti-tiling is not
+/// `none` (`LAYER_PLAIN`).
+fn layer_hex(id: u32) -> bool {
+    return pf(P_HEX).x > 0.0 && (params[P_LAYERS + 2u * id].z & LAYER_PLAIN) == 0u;
+}
+
+/// The layer's side projections (triplanar layers, the cliff rock) are hex-tiled: [`layer_hex`] and
+/// `P_HEX_SIDES.x` (tunable `terrain.hex_tiling.sides`).
+fn layer_hex_sides(id: u32) -> bool {
+    return layer_hex(id) && params[P_HEX_SIDES].x != 0u;
 }
 
 fn layer_mean(id: u32) -> vec4<f32> {

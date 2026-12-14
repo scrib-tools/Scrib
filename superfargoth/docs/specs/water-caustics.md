@@ -192,6 +192,31 @@ Same rules as the parent's [Tunables](water-underwater.md#tunables): declared wi
 | `water.caustics.view_fade_end_m` | m | 20-400 | 100 | Industry (Abyssal Garden `shaders.js`) | U5a |
 | `water.caustics.land_once` | bool | - | on | Guess (perf switch; off = the per-corner raster) | U5-P |
 | `water.caustics.every_plane` | bool | - | on | Guess (perf switch; off = half the planes a frame, opt-in until WA-25) | U5-P |
+| `water.caustics.depth_mode` | choice | planes, mip | planes | Owner 2026-12-14 (HDRP's form beside the planes; default until WA-26) | U5-P2 |
+| `water.caustics.mip.plane_m` | m | 0.5-30 | 5 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `virtualPlaneDistance`) | U5-P2 |
+| `water.caustics.mip.blend_m` | m | 0.05-10 | 1 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `causticsPlaneBlendDistance`) | U5-P2 |
+
+### Depth modes (U5-P2, 2026-12-14)
+
+The raster's cost is its fill: each landed triangle blends `|A|/h²` fragments, and the deep planes spread the 4 m
+cascade's light wide. Counted on the twin (`sf_water` `measure_raster_fill_per_plane`, default sea, High 256², sun 49 deg):
+0.10 / 0.45 / 3.36 / 27.4 M fragments on the 0.5 / 1.44 / 4.16 / 12 m planes (31.3 M; Medium's 2 planes 0.04 M).
+
+`water.caustics.depth_mode = mip` is the form of Unity HDRP's Water System (the one production system found that derives
+caustics from the live waves; research `caustics-industry-2026-12-14.md`; read as a technique reference only, Unity
+Companion License, no code or tables copied: HDRP 17.7.0, Unity-Technologies/Graphics `09e812d2`,
+`Runtime/Water/Shaders/WaterCaustics.shader`, `HDRenderPipeline.WaterSystem.Simulation.cs` `EvaluateWaterCaustics`,
+`Shaders/UnderWaterUtilities.hlsl` `EvaluateSimulationCaustics`, `HDRenderPipeline.WaterSystem.Utilities.cs`). The same
+raster and resolve draw ONE plane at `mip.plane_m` (array of 1 layer); Bevy's mip generation
+(`bevy_core_pipeline::mip_generation`, `MipGenerationJobs`, single-pass downsampling; the image is a storage texture, the
+adapter's `R16Float` storage support checked at startup, else one mip) builds mips `0..=log2(N) − 6` (HDRP's MaxLOD: 2 on
+256², 1 on 128²) every frame after the resolve. Each receiver (from above, from below, the shafts: all through
+`caustics_at`) at depth `d` takes `w = saturate(d / mip.blend_m)`, reads the plane at mip `(1 − w)·max_lod`
+(trilinear) and applies `1 + w (c − 1)` (twin `sf_water::caustics::MipBlend`): shallow receivers get a blurred, faint
+pattern, deep ones the sharp plane. The slots carry the mode as `caustics5.zw` = (blend, max LOD), 0 with planes. The
+depth fades, the sun offset and the swell term are unchanged. Twin fill at the default 5 m: 4.82 M fragments, 131 k
+triangles (one plane). Differs from the planes: one focus depth for every bed (HDRP's choice); the look is the owner's (WA-26).
+A sun-disc coarse raster tried first the same day was removed (own invention; ledger `perf.md`).
 
 ## Performance
 

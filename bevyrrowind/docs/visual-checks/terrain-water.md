@@ -394,3 +394,25 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `mw_environment_bevy` `caustics_switch_and_tunables_live` (registered, live, reaches the extracted frame);
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
+
+### WA-26: Caustics on one plane and its mips, Unity HDRP's form (U5-P2; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md` "Depth modes")
+
+Status: BLOCKED by BG-289 (device lost on the second switch to one plane + mips, 2026-12-14): not ready for the owner. Then: Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's view: Seyda Neen docks, noon,
+clear). Panel: Insert opens "Caustics" (`levels/caustics.kit.ron`); first row "Caustics depth": planes (today, the default) or
+one plane + mips (the cheaper form, expected ~0.15 of 0.7 ms); two sliders for the one plane's depth and its blur near the surface.
+Do: watch the bed ~10 s on planes, switch to one plane + mips, watch again; then Ctrl ~1 m under and repeat.
+Yes/no: the 4 questions in the kit (pattern still there and moving; as sharp and bright on the shelf and deeper; same from under;
+no blotchy, blocky or shimmering patches). Reachable: `mw_environment_bevy` `the_caustics_kit_binds_registered_tunables`,
+`caustics_switch_and_tunables_live` (the mode reaches the extracted frame: 1 plane, 3 mips); WA-19's `scenes::caustics_reach_tests`.
+Bench arm: `perf ab ab_caustics_mip balmora --ab water.caustics.depth_mode=planes,mip`.
+
+### TR-AT1: Terrain anti-tiling per layer and on cliff sides (`scene tx2-west-gash`, kit `terrain-tiling`)
+
+Status: awaiting owner (built 2026-12-14, perf-gpu-1214; not measured). Each ground layer says in
+`bevyrrowind/base/records/terrain_layers.ron` whether it is hex-tiled or plain (empty: all hex, today's picture); the side
+projections of cliff rock have their own switch. Do: stand still at the start view; flip panel row 1 (all plain) and look
+near (~10 m) and far (~100 m); flip row 2 (cliff sides plain) and look at the steepest rock. Yes/no: the 4 questions in the
+kit. Reachable: `mw_environment_bevy` `terrain_shading::tests::builtin_terrain_layer_shading_reaches_the_terrain` (the file
+parses, the kind is registered, the terrain gets it); `mw_exterior_bevy` `the_hex_sides_switch_binds_live`. Not proven: that
+the start view holds a face steeper than `terrain.cliff.slope_start_deg` (28 deg). Bench arms: `--ab terrain.hex_tiling.sides=true,false`;
+all layers `none` = `--ab terrain.hex_tiling=true,false`.

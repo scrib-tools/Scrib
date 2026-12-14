@@ -383,9 +383,15 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
         set(&mut tunables, SELECT_GATE.name(), Value::Bool(false), SetBy::CommandLine, "--off selectgate".to_owned());
     }
     let _terrain = app.add_tunable(&SELECT_GATE).bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.select_gate.enabled = on);
+    let _aniso = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_LAYER_ANISOTROPY)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.layer_anisotropy = v);
     let _hex_on = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_TILING)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.hex_tiling.enabled = on);
+    let _hex_sides = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_SIDES)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.hex_tiling.sides = on);
     let _hex_rot = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_ROT_STRENGTH)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.hex_tiling.rot_strength = v);
@@ -961,5 +967,14 @@ mod tests {
         assert!(running(&app, "surface.puddles"));
         console(&mut app, "surface.puddles", "off");
         assert!(!running(&app, "surface.puddles"), "off at the console layer");
+    }
+
+    /// `terrain.hex_tiling.sides` is bound live into the terrain settings (the terrain-tiling kit's row 2).
+    #[test]
+    fn the_hex_sides_switch_binds_live() {
+        let mut app = app(Quality::High, &Off::default(), &[]);
+        assert!(app.world().resource::<sf_terrain_bevy::TerrainSettings>().hex_tiling.sides, "default: hex sides");
+        console(&mut app, "terrain.hex_tiling.sides", "false");
+        assert!(!app.world().resource::<sf_terrain_bevy::TerrainSettings>().hex_tiling.sides);
     }
 }

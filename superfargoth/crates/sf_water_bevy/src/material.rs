@@ -117,7 +117,7 @@ pub struct WaterParams {
     pub caustics3: Vec4,
     /// (fade in m, fade start m, depth max m; 0).
     pub caustics4: Vec4,
-    /// (view fade start m, view fade end m; 0, 0).
+    /// (view fade start m, view fade end m; the one-plane mode's blend depth m (0 = planes), its coarsest mip).
     pub caustics5: Vec4,
     /// Plane depths, m (plane `k` = `caustics_depths[k/4][k%4]`).
     pub caustics_depths: [Vec4; 2],

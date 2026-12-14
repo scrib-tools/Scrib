@@ -153,7 +153,7 @@ fn caustics_m(p: vec3<f32>, z: f32, t: f32) -> f32 {
         return 1.0;
     }
     let f = u32(water.misc.x) - 1u;
-    let c = caustics_at(caustics_array, caustics_sampler, p.xz, z, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, long_slopes(p.xz, f, t * shafts.misc.y), water.caustics_depths[0], water.caustics_depths[1], planes);
+    let c = caustics_at(caustics_array, caustics_sampler, p.xz, z, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, long_slopes(p.xz, f, t * shafts.misc.y), water.caustics_depths[0], water.caustics_depths[1], planes, water.caustics5.zw);
     return max(0.0, 1.0 + k * c);
 }
 

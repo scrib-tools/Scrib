@@ -10,15 +10,25 @@
 //! `fft_pass`, so a [`CausticsGuard`] keeps the frame's tick of its last run and a second water view
 //! skips it. Skipped with the switch [`WATER_CAUSTICS`] off, on [`WaterQuality::Low`], with the key
 //! light at or below the horizon, or while the FFT idles (`WaterRender::fft_run`). GPU-timed as
-//! `water_caustics` (raster + resolve).
+//! `water_caustics` (raster + resolve, and the mips in the one-plane mode).
+//!
+//! Depth modes ([`WATER_CAUSTICS_DEPTH_MODE`], spec "Depth modes"): `planes` draws `P` planes and the
+//! receivers blend the two around their depth; `mip` draws one plane at `water.caustics.mip.plane_m`,
+//! then Bevy's mip generation (`bevy_core_pipeline::mip_generation`, single-pass downsampling) builds
+//! its mip chain, and each receiver reads the mip its depth picks (`sf_water::caustics::MipBlend`).
 //!
 //! Industry: Evan Wallace's WebGL water (2011), research
-//! `superfargoth/docs/research/underwater-caustics-2026-11-28.md`.
+//! `superfargoth/docs/research/underwater-caustics-2026-11-28.md`. The one-plane mode is Unity HDRP's
+//! Water System form (one virtual plane, `GenerateMips`, LOD by depth), read as a technique reference
+//! only (Unity Companion License: no code or tables copied): HDRP 17.7.0, Unity-Technologies/Graphics
+//! `09e812d2`, `Runtime/Water/HDRenderPipeline.WaterSystem.Simulation.cs` (`EvaluateWaterCaustics`),
+//! `Runtime/Water/Shaders/UnderWaterUtilities.hlsl`; research `caustics-industry-2026-12-14.md`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_app::App;
 use bevy_asset::{load_embedded_asset, Assets, Handle, RenderAssetUsages};
+use bevy_core_pipeline::mip_generation::{generate_mips_for_phase, MipGenerationJobs, MipGenerationPhaseId, MipGenerationPipelines};
 use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_core_pipeline::FullscreenShader;
 use bevy_ecs::prelude::*;
@@ -34,13 +44,13 @@ use bevy_render::render_resource::{
     RenderPassDescriptor, RenderPipelineDescriptor, Sampler, ShaderStages, ShaderType, StoreOp, TextureDescriptor, TextureDimension, TextureFormat,
     TextureId, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension, UniformBuffer, VertexState,
 };
-use bevy_render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
+use bevy_render::renderer::{RenderAdapter, RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy_render::texture::GpuImage;
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
 use bevy_transform::components::GlobalTransform;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit};
-use sf_water::caustics::{flat_refracted, key_light, plane_depths, sun_share, CausticsSettings, MIN_DESCENT};
+use sf_water::caustics::{flat_refracted, key_light, mip_max_lod, plane_depths, sun_share, CausticsSettings, MIN_DESCENT};
 use sf_water::underwater::WATER_IOR;
 
 use crate::medium::{surface_sun, view_ambient};
@@ -124,8 +134,17 @@ pub const CAUSTICS_EVERY_PLANE: FeatureSwitch = FeatureSwitch::new(&WATER_CAUSTI
     .cost(&[Cost::Gpu("water_caustics")])
     .at(file!(), line!());
 
+/// `water.caustics.depth_mode`: [`WaterCausticsSettings::depth_mode`].
+pub const WATER_CAUSTICS_DEPTH_MODE: Def<&'static str> = def!(choice "water.caustics.depth_mode" = "planes")
+    .choices(&["planes", "mip"])
+    .help("Caustics: how the pattern follows depth. planes = drawn on several depth planes, blended between them; mip = drawn on one plane, its mip chain blurs it for shallow receivers (Unity HDRP's form, a fraction of the fill)")
+    .source(Source::Owner("2026-12-14: HDRP's one-plane form beside the planes; planes stay the default until the owner's look"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
 /// This module's tunables (the host registers and binds them, U5b2), with
-/// `sf_water::caustics::TUNABLES` (depths and fades).
+/// `sf_water::caustics::TUNABLES` (depths, fades and the one-plane mode's plane and blend).
 pub const CAUSTICS_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_CAUSTICS,
     &WATER_CAUSTICS_PLANES,
@@ -134,7 +153,33 @@ pub const CAUSTICS_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_CAUSTICS_STRENGTH,
     &WATER_CAUSTICS_LAND_ONCE,
     &WATER_CAUSTICS_EVERY_PLANE,
+    &WATER_CAUSTICS_DEPTH_MODE,
 ];
+
+/// How the pattern follows the receiver's depth ([`WATER_CAUSTICS_DEPTH_MODE`], spec "Depth modes").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CausticsDepthMode {
+    /// `P` planes, the receiver blends the two around it (`sf_water::caustics::PlaneMix`).
+    #[default]
+    Planes,
+    /// One plane and its mips, the receiver's depth picks the mip (`sf_water::caustics::MipBlend`).
+    Mip,
+}
+
+impl CausticsDepthMode {
+    /// The mode a [`WATER_CAUSTICS_DEPTH_MODE`] value names (anything else: planes).
+    #[must_use]
+    pub fn from_name(name: &str) -> Self {
+        if name == "mip" { Self::Mip } else { Self::Planes }
+    }
+}
+
+/// The one-plane mode's blend depth floor, m: a blend depth of 0 in the slots means the planes.
+const MIN_BLEND_M: f32 = 1e-3; // tunables: const (maths: keeps the slot's mode flag positive)
+
+/// The mip generation phase of the one-plane mode (`bevy_core_pipeline::mip_generation`: an
+/// arbitrary id, shared by the job and the pass that runs it).
+pub(crate) const CAUSTICS_MIP_PHASE: MipGenerationPhaseId = MipGenerationPhaseId(0x0057_ca05); // tunables: const (an id)
 
 /// Most planes the uniform carries (`water_caustics.wesl` `depths`: two vec4).
 pub const MAX_CAUSTICS_PLANES: usize = 8; // tunables: const (capacity: the uniform's depth array)
@@ -148,6 +193,7 @@ pub(crate) const LANDING_FORMAT: TextureFormat = TextureFormat::Rgba32Float; // 
 /// The caustics settings (bound live by the host from [`CAUSTICS_TUNABLES`] and
 /// `sf_water::caustics::TUNABLES`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, each its own tunable (and the adapter's capability)
 pub struct WaterCausticsSettings {
     /// The switch ([`WATER_CAUSTICS`]).
     pub enabled: bool,
@@ -163,8 +209,13 @@ pub struct WaterCausticsSettings {
     pub land_once: bool,
     /// Redraw every plane every frame ([`WATER_CAUSTICS_EVERY_PLANE`]; off: half of them).
     pub every_plane: bool,
-    /// Plane depths and fades (`sf_water::caustics`).
+    /// Planes or one plane and its mips ([`WATER_CAUSTICS_DEPTH_MODE`]).
+    pub depth_mode: CausticsDepthMode,
+    /// Plane depths, fades and the one-plane mode's plane and blend (`sf_water::caustics`).
     pub look: CausticsSettings,
+    /// The adapter can write the array's format as a storage texture (Bevy's mip generation needs
+    /// it; [`detect_mip_storage`]). Without it the one-plane mode keeps one sharp mip.
+    pub storage_mips: bool,
 }
 
 impl Default for WaterCausticsSettings {
@@ -177,16 +228,48 @@ impl Default for WaterCausticsSettings {
             strength: WATER_CAUSTICS_STRENGTH.default_value(),
             land_once: WATER_CAUSTICS_LAND_ONCE.default_value(),
             every_plane: WATER_CAUSTICS_EVERY_PLANE.default_value(),
+            depth_mode: CausticsDepthMode::from_name(WATER_CAUSTICS_DEPTH_MODE.default_value()),
             look: CausticsSettings::default(),
+            storage_mips: true,
         }
     }
 }
 
-/// The caustics array's size: `planes` layers of `grid²` texels (one per texel of the finest cascade).
+/// The caustics array's size: `planes` layers of `grid²` texels (one per texel of the finest cascade),
+/// `mips` levels (1 with planes; the one-plane mode's chain down to its coarsest receiver mip).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CausticsDims {
     pub planes: u32,
     pub grid: u32,
+    pub mips: u32,
+}
+
+impl CausticsDims {
+    /// The one-plane mode on these dims' grid: one layer, mips `0..=mip_max_lod(grid)` (one mip
+    /// without `storage_mips`: nothing could write the others).
+    #[must_use]
+    pub fn one_plane(self, storage_mips: bool) -> Self {
+        Self { planes: 1, grid: self.grid, mips: if storage_mips { mip_max_lod(self.grid) + 1 } else { 1 } }
+    }
+
+    /// The coarsest mip a receiver reads (0 with planes).
+    #[must_use]
+    pub fn max_lod(self) -> u32 {
+        self.mips.saturating_sub(1)
+    }
+}
+
+impl WaterCausticsSettings {
+    /// The array on `quality` for these settings: the tier's planes ([`WaterQuality::caustics`]),
+    /// or one plane and its mips in the one-plane mode.
+    #[must_use]
+    pub fn dims(&self, quality: WaterQuality) -> Option<CausticsDims> {
+        let dims = quality.caustics(self.planes)?;
+        Some(match self.depth_mode {
+            CausticsDepthMode::Planes => dims,
+            CausticsDepthMode::Mip => dims.one_plane(self.storage_mips),
+        })
+    }
 }
 
 impl WaterQuality {
@@ -201,7 +284,7 @@ impl WaterQuality {
             Self::Medium => 2,
             Self::High | Self::Ultra => MAX_CAUSTICS_PLANES as u32,
         };
-        Some(CausticsDims { planes: planes.clamp(2, cap), grid: self.resolution() as u32 })
+        Some(CausticsDims { planes: planes.clamp(2, cap), grid: self.resolution() as u32, mips: 1 })
     }
 }
 
@@ -214,6 +297,8 @@ pub struct CausticsFrame {
     /// Its index among the directional lights given to [`CausticsFrame::of`].
     pub key: usize,
     pub dims: CausticsDims,
+    /// Planes, or one plane and its mips ([`WaterCausticsSettings::depth_mode`]).
+    pub mode: CausticsDepthMode,
     /// Plane depths below the mean level, m (the first `dims.planes`).
     pub depths: [f32; MAX_CAUSTICS_PLANES],
     pub max_ratio: f32,
@@ -234,20 +319,25 @@ impl CausticsFrame {
         if !settings.enabled {
             return None;
         }
-        let dims = quality.caustics(settings.planes)?;
+        let dims = settings.dims(quality)?;
         let key = key_light(lights)?;
         let to_sun = lights[key].1.normalize_or_zero();
         if to_sun.y <= 0.0 {
             return None;
         }
         let mut depths = [0.0; MAX_CAUSTICS_PLANES];
-        for (d, z) in depths.iter_mut().zip(plane_depths(dims.planes as usize, settings.look.depth_min_m, settings.look.depth_max_m)) {
+        let planes = match settings.depth_mode {
+            CausticsDepthMode::Planes => plane_depths(dims.planes as usize, settings.look.depth_min_m, settings.look.depth_max_m),
+            CausticsDepthMode::Mip => vec![settings.look.mip_plane_m],
+        };
+        for (d, z) in depths.iter_mut().zip(planes) {
             *d = z;
         }
         Some(Self {
             to_sun,
             key,
             dims,
+            mode: settings.depth_mode,
             depths,
             max_ratio: settings.max_ratio,
             margin_m: settings.margin_m,
@@ -285,7 +375,8 @@ impl WaterCausticsSlots {
     /// The slots for `frame` (`None`: off), `s_dir` the direct share of the light
     /// (`sf_water::caustics::sun_share`): (strength × `s_dir`, the body's look (per body,
     /// [`Self::with_look`]), planes, 0), (toward the key light, 0), (`t0`, 0), (fade in, fade start,
-    /// depth max, 0), (view fade start, end, 0, 0), the plane depths.
+    /// depth max, 0), (view fade start, end, the one-plane mode's blend depth (0 = planes), its
+    /// coarsest mip), the plane depths.
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
     pub fn new(frame: Option<&CausticsFrame>, settings: &WaterCausticsSettings, s_dir: f32) -> Self {
@@ -297,7 +388,11 @@ impl WaterCausticsSlots {
             f.to_sun.extend(0.0),
             flat_refracted(f.to_sun).extend(0.0),
             Vec4::new(l.fade_in_m, l.fade_start_m, l.depth_max_m, 0.0),
-            Vec4::new(l.view_fade_start_m, l.view_fade_end_m, 0.0, 0.0),
+            match f.mode {
+                // `caustics_at` reads a blend depth > 0 as the one-plane mode.
+                CausticsDepthMode::Planes => Vec4::new(l.view_fade_start_m, l.view_fade_end_m, 0.0, 0.0),
+                CausticsDepthMode::Mip => Vec4::new(l.view_fade_start_m, l.view_fade_end_m, l.mip_blend_m.max(MIN_BLEND_M), f.dims.max_lod() as f32),
+            },
             Vec4::new(d[0], d[1], d[2], d[3]),
             Vec4::new(d[4], d[5], d[6], d[7]),
         ])
@@ -314,22 +409,44 @@ impl WaterCausticsSlots {
 
 /// The caustics array image the material binds (U5c) and the raster draws into (U5b1): `dims`
 /// (`None`: a 1×1×1 stand-in), every texel 1 (a flat bed until the raster has run), a
-/// `texture_2d_array` view even with one layer, repeat + linear.
+/// `texture_2d_array` view even with one layer, repeat + linear (trilinear between the mips). With
+/// mips (the one-plane mode) every level is filled and the image is a storage texture, which Bevy's
+/// mip generation writes.
 #[must_use]
 pub fn caustics_image(dims: Option<CausticsDims>) -> Image {
-    let (side, layers) = dims.map_or((1, 1), |d| (d.grid, d.planes));
+    let (side, layers, mips) = dims.map_or((1, 1, 1), |d| (d.grid, d.planes, d.mips.max(1)));
     let one = crate::f16_bits(1.0).to_le_bytes();
     let mut image = Image::new_fill(Extent3d { width: side, height: side, depth_or_array_layers: layers }, TextureDimension::D2, &one, CAUSTICS_FORMAT, RenderAssetUsages::RENDER_WORLD);
     image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
+    if mips > 1 {
+        let texels: usize = (0..mips).map(|m| ((side >> m).max(1) as usize).pow(2)).sum::<usize>() * layers as usize;
+        image.texture_descriptor.mip_level_count = mips;
+        image.texture_descriptor.usage |= TextureUsages::STORAGE_BINDING;
+        image.data = Some(one.repeat(texels));
+    }
     image.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..TextureViewDescriptor::default() });
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
         mag_filter: ImageFilterMode::Linear,
         min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
         ..ImageSamplerDescriptor::default()
     });
     image
+}
+
+/// Startup: whether the adapter writes [`CAUSTICS_FORMAT`] as a storage texture (wgpu: an
+/// adapter-specific feature for `R16Float`), into [`WaterCausticsSettings::storage_mips`]. No adapter
+/// (headless): kept.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn detect_mip_storage(adapter: Option<Res<RenderAdapter>>, mut settings: ResMut<WaterCausticsSettings>) {
+    let Some(adapter) = adapter else { return };
+    let storage = adapter.get_texture_format_features(CAUSTICS_FORMAT).allowed_usages.contains(TextureUsages::STORAGE_BINDING);
+    if !storage {
+        log::warn!("water caustics: the adapter cannot write {CAUSTICS_FORMAT:?} as storage: the one-plane mode keeps one sharp mip");
+    }
+    settings.storage_mips = storage;
 }
 
 /// Keeps [`WaterImages::caustics`] at this tier's [`CausticsDims`] while the switch is on (kept as
@@ -337,7 +454,7 @@ pub fn caustics_image(dims: Option<CausticsDims>) -> Image {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn size_caustics(settings: Res<WaterCausticsSettings>, quality: Res<WaterQuality>, images: Option<ResMut<WaterImages>>, mut assets: ResMut<Assets<Image>>) {
     let Some(mut images) = images else { return };
-    let dims = quality.caustics(settings.planes);
+    let dims = settings.dims(*quality);
     if (settings.enabled || dims.is_none()) && dims != images.caustics_dims {
         images.caustics = assets.add(caustics_image(dims));
         images.caustics_dims = dims;
@@ -446,7 +563,7 @@ impl CausticsUniform {
 }
 
 pub(crate) fn build(app: &mut App) {
-    app.init_resource::<WaterCausticsSettings>().init_resource::<WaterCausticsSlots>();
+    app.init_resource::<WaterCausticsSettings>().init_resource::<WaterCausticsSlots>().add_systems(bevy_app::Startup, detect_mip_storage);
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .init_resource::<CausticsGpu>()
@@ -454,7 +571,7 @@ pub(crate) fn build(app: &mut App) {
         .init_resource::<CausticsPipelineIds>()
         .add_systems(ExtractSchedule, extract)
         .add_systems(RenderStartup, bevy_render::init_gpu_resource::<CausticsPipeline>)
-        .add_systems(Render, (queue.in_set(RenderSystems::Queue), prepare.in_set(RenderSystems::PrepareBindGroups)))
+        .add_systems(Render, (queue.in_set(RenderSystems::Queue), queue_mips.in_set(RenderSystems::Queue), prepare.in_set(RenderSystems::PrepareBindGroups)))
         // After the FFT that writes the cascades it reads, before the main pass that applies it.
         .add_systems(Core3d, caustics_pass.after(crate::render::fft_pass).before(Core3dSystems::MainPass));
 }
@@ -474,6 +591,17 @@ pub(crate) fn extract(
     match CausticsFrame::of(&settings, **quality, &lights, *tick) {
         Some(frame) => commands.insert_resource(frame),
         None => commands.remove_resource::<CausticsFrame>(),
+    }
+}
+
+/// The one-plane mode: asks Bevy's mip generation for the array image's mips this frame (in
+/// `Queue`, before its `PrepareResources` builds the job's pipelines; [`caustics_pass`] runs it after
+/// the resolve). Nothing with planes, off, or while the image has no mips yet.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn queue_mips(frame: Option<Res<CausticsFrame>>, state: Res<WaterRender>, jobs: Option<ResMut<MipGenerationJobs>>) {
+    let (Some(frame), Some(ids), Some(mut jobs)) = (frame, state.images, jobs) else { return };
+    if frame.mode == CausticsDepthMode::Mip && frame.dims.mips > 1 {
+        jobs.add(CAUSTICS_MIP_PHASE, ids.caustics);
     }
 }
 
@@ -673,6 +801,8 @@ impl CausticsGpu {
                     dimension: Some(TextureViewDimension::D2),
                     base_array_layer: k,
                     array_layer_count: Some(1),
+                    // An attachment is one mip: the plane's full grid (the mips are generated after).
+                    mip_level_count: Some(1),
                     ..TextureViewDescriptor::default()
                 })
             })
@@ -707,7 +837,7 @@ pub(crate) fn prepare(
     };
     let (Some(disp), Some(slopes), Some(image)) = (images.get(ids.displacement), images.get(ids.slopes), images.get(ids.caustics)) else { return };
     let size = image.texture_descriptor.size;
-    if size.width != frame.dims.grid || size.depth_or_array_layers != frame.dims.planes {
+    if size.width != frame.dims.grid || size.depth_or_array_layers != frame.dims.planes || image.texture_descriptor.mip_level_count != frame.dims.mips {
         return;
     }
     // The finest drawn cascade: the last layer (`WaterRender::layers`; `fft.count` drops the swell
@@ -750,9 +880,14 @@ pub(crate) fn prepare(
     gpu.draw = Some(CausticsDraw { raster, landing, resolve, vertices: 6 * n * n, planes: frame.planes_drawn(fresh) });
 }
 
+/// What [`caustics_pass`] reads to run the one-plane mode's mip generation (Bevy's, absent without
+/// its plugin).
+type MipInputs<'w> = (Option<Res<'w, MipGenerationJobs>>, Option<Res<'w, MipGenerationPipelines>>, Res<'w, RenderAssets<GpuImage>>);
+
 /// The raster + resolve (once per frame: the [`CausticsGuard`]): on the land-once path first the
 /// landing pass (one refraction per grid point), then per plane drawn this frame: clear the margin
-/// target, draw the landed triangles into it, fold it into the array layer. GPU-timed as
+/// target, draw the landed triangles into it, fold it into the array layer; in the one-plane mode
+/// then the plane's mips (Bevy's single-pass downsampling, [`queue_mips`]). GPU-timed as
 /// `water_caustics`.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn caustics_pass(
@@ -763,6 +898,7 @@ pub(crate) fn caustics_pass(
     guard: Res<CausticsGuard>,
     ids: Res<CausticsPipelineIds>,
     cache: Res<PipelineCache>,
+    mips: MipInputs<'_>,
     mut ctx: RenderContext,
 ) {
     // The visibility gate idles the FFT while no camera sees water (CW-10a): no waves, no caustics.
@@ -827,6 +963,10 @@ pub(crate) fn caustics_pass(
         pass.set_pipeline(resolve_pipeline);
         pass.set_bind_group(0, &draw.resolve, &[]);
         pass.draw(0..3, 0..1);
+    }
+    if let (Some(jobs), Some(pipelines)) = (mips.0.as_deref(), mips.1.as_deref()) {
+        // Empty unless `queue_mips` asked (the one-plane mode); a job whose pipelines still compile is skipped.
+        generate_mips_for_phase(CAUSTICS_MIP_PHASE, jobs, &cache, pipelines, &mips.2, &mut ctx);
     }
     span.end(ctx.command_encoder());
 }

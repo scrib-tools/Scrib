@@ -15,9 +15,19 @@
 //! `(i, j)`; target texel `(i, j)` covers `[i, i+1) × [j, j+1)·h`. A vertex at anchored `u` lands at
 //! target uv `u / L`.
 //!
+//! Two depth modes (spec "Depth modes"): `P` planes blended in `log d` ([`PlaneMix`]), or one plane
+//! with a mip chain, each receiver reading the mip its depth picks ([`MipBlend`]), the form of
+//! Unity HDRP's Water System.
+//!
 //! Industry: Evan Wallace's WebGL water (2011, area ratio through screen-space derivatives), Crest 4
 //! (scrolling caustics texture, no ratio), HDRP water (caustics from a refracted grid); research
-//! `superfargoth/docs/research/underwater-caustics-2026-11-28.md`.
+//! `superfargoth/docs/research/underwater-caustics-2026-11-28.md` and
+//! `caustics-industry-2026-12-14.md`. The one-plane mode is HDRP's technique, read as a reference
+//! only (Unity Companion License, no code or tables copied): HDRP 17.7.0, Unity-Technologies/Graphics
+//! `09e812d2`, `Runtime/Water/WaterSurface/WaterSurface.cs` (`virtualPlaneDistance`,
+//! `causticsPlaneBlendDistance`), `Runtime/Water/Shaders/UnderWaterUtilities.hlsl`
+//! (`EvaluateSimulationCaustics`: weight and LOD), `Runtime/Water/HDRenderPipeline.WaterSystem.Utilities.cs`
+//! (the max LOD per resolution).
 
 use glam::{DVec2, Vec2, Vec3, Vec4};
 use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
@@ -83,10 +93,29 @@ pub const VIEW_FADE_END_M: Def<f32> = look(
         .source(Source::Industry("Abyssal Garden shaders.js: caustics fade 35-100 m")),
 );
 
+/// `water.caustics.mip.plane_m`: [`CausticsSettings::mip_plane_m`].
+pub const MIP_PLANE_M: Def<f32> = look(
+    def!(float "water.caustics.mip.plane_m" = 5.0)
+        .range(0.5, 30.0)
+        .unit(Unit::Meters)
+        .help("Caustics, one-plane mode: depth of the one plane the pattern is drawn on (deeper = sharper, wider-spread light, more fill)")
+        .source(Source::Industry("Unity HDRP 17.7.0 WaterSurface.cs virtualPlaneDistance, default 5 (Graphics 09e812d2)")),
+);
+
+/// `water.caustics.mip.blend_m`: [`CausticsSettings::mip_blend_m`].
+pub const MIP_BLEND_M: Def<f32> = look(
+    def!(float "water.caustics.mip.blend_m" = 1.0)
+        .range(0.05, 10.0)
+        .unit(Unit::Meters)
+        .help("Caustics, one-plane mode: depth over which a receiver goes from the blurriest mip and no pattern at the surface to the sharp plane")
+        .source(Source::Industry("Unity HDRP 17.7.0 WaterSurface.cs causticsPlaneBlendDistance, default 1 (Graphics 09e812d2)")),
+);
+
 /// The caustics tunables of this crate (the host registers and binds them with the caustics pass,
-/// U5b2; strength, planes, clamp, margin and the switch `water.caustics` live in `sf_water_bevy`).
+/// U5b2; strength, planes, clamp, margin, the depth mode and the switch `water.caustics` live in
+/// `sf_water_bevy`).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] =
-    &[&DEPTH_MIN_M, &DEPTH_MAX_M, &FADE_IN_M, &FADE_START_M, &VIEW_FADE_START_M, &VIEW_FADE_END_M];
+    &[&DEPTH_MIN_M, &DEPTH_MAX_M, &FADE_IN_M, &FADE_START_M, &VIEW_FADE_START_M, &VIEW_FADE_END_M, &MIP_PLANE_M, &MIP_BLEND_M];
 
 /// The caustics settings this crate's maths reads (bound live from [`TUNABLES`] by the host).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +132,10 @@ pub struct CausticsSettings {
     pub view_fade_start_m: f32,
     /// View distance where the view fade reaches 0, m ([`VIEW_FADE_END_M`]).
     pub view_fade_end_m: f32,
+    /// One-plane mode: the plane's depth, m ([`MIP_PLANE_M`]).
+    pub mip_plane_m: f32,
+    /// One-plane mode: the receiver's blend depth, m ([`MIP_BLEND_M`]).
+    pub mip_blend_m: f32,
 }
 
 impl Default for CausticsSettings {
@@ -114,6 +147,8 @@ impl Default for CausticsSettings {
             fade_start_m: FADE_START_M.default_value(),
             view_fade_start_m: VIEW_FADE_START_M.default_value(),
             view_fade_end_m: VIEW_FADE_END_M.default_value(),
+            mip_plane_m: MIP_PLANE_M.default_value(),
+            mip_blend_m: MIP_BLEND_M.default_value(),
         }
     }
 }
@@ -353,6 +388,42 @@ impl PlaneMix {
     pub fn apply(self, values: &[f32]) -> f32 {
         let a = self.lo.map_or(1.0, |k| values[k]);
         a + (values[self.hi] - a) * self.t
+    }
+}
+
+/// The one-plane mode's coarsest mip a receiver reads on a `grid`² plane (spec "Depth modes"):
+/// `log2(grid) − 6`, at least 0 (256² → 2, 128² → 1), HDRP's mapping (2, 3, 4 for 256, 512, 1024:
+/// the blurriest mip keeps 64² texels over the tile).
+#[must_use]
+pub fn mip_max_lod(grid: u32) -> u32 {
+    // tunables: const (HDRP's resolution-to-LOD mapping, read in HDRenderPipeline.WaterSystem.Utilities.cs)
+    grid.max(1).ilog2().saturating_sub(6)
+}
+
+/// How a receiver `d` metres deep reads the one-plane mode (spec "Depth modes", HDRP's
+/// `EvaluateSimulationCaustics`): `weight = saturate(d / blend_m)` and the mip `lod = (1 − weight)
+/// · max_lod`, so a shallow receiver reads a blurred mip and little of the pattern, one deeper than
+/// `blend_m` the sharp plane in full.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MipBlend {
+    pub weight: f32,
+    pub lod: f32,
+}
+
+impl MipBlend {
+    /// The blend at depth `d` for a blend depth `blend_m` (> 0) and the plane's `max_lod`.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn at(d: f32, blend_m: f32, max_lod: u32) -> Self {
+        let weight = (d / blend_m.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+        Self { weight, lod: (1.0 - weight) * max_lod as f32 }
+    }
+
+    /// The receiver's ratio from the plane's `value` read at [`Self::lod`]: `1 + weight · (value − 1)`
+    /// (HDRP scales the pattern by the weight; ours is a ratio around 1).
+    #[must_use]
+    pub fn apply(self, value: f32) -> f32 {
+        1.0 + self.weight * (value - 1.0)
     }
 }
 

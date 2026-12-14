@@ -31,6 +31,8 @@ sf_ui_inventory.workspace = true
 sf_interaction.workspace = true
 sf_mods.workspace = true
 sf_records.workspace = true
+# The `sf.terrain.layer_shading` record kind (anti-tiling per terrain layer).
+sf_terrain.workspace = true
 # The `sf.tunable` / `sf.tunable_preset` record kinds (the builtin mod's graphics presets).
 sf_tunables.workspace = true
 sf_vfs.workspace = true

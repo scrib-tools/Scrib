@@ -144,6 +144,9 @@ pub struct TerrainSettings {
     pub gpu_fill: bool,
     /// Which CPU tiles a GPU-filled world generates for height queries.
     pub twin: TwinSettings,
+    /// The layer arrays' anisotropic filtering clamp ([`TERRAIN_LAYER_ANISOTROPY`], 1 = none),
+    /// read when the terrain world's GPU resources are made.
+    pub layer_anisotropy: u32,
     /// Practical Real-Time Hex-Tiling anti-tiling (WG-X7a, Mikkelsen 2022, JCGT).
     pub hex_tiling: HexTilingSettings,
     /// Slope-driven triplanar cliff rock and crevice darkening (WG-X7b).
@@ -214,6 +217,9 @@ pub struct HexTilingSettings {
     pub contrast: f32,
     /// Hex lattice cells per texture tile repeat ([`TERRAIN_HEX_SCALE`]).
     pub scale: f32,
+    /// Hex-tiling on the side projections of triplanar layers and the cliff rock ([`TERRAIN_HEX_SIDES`]); off,
+    /// they sample plain. A top projection follows its layer's anti-tiling ([`TerrainLayerShading`]).
+    pub sides: bool,
 }
 
 impl Default for HexTilingSettings {
@@ -223,6 +229,7 @@ impl Default for HexTilingSettings {
             rot_strength: TERRAIN_HEX_ROT_STRENGTH.default_value(),
             contrast: TERRAIN_HEX_CONTRAST.default_value(),
             scale: TERRAIN_HEX_SCALE.default_value(),
+            sides: TERRAIN_HEX_SIDES.default_value(),
         }
     }
 }
@@ -318,6 +325,14 @@ pub const TERRAIN_HEX_TILING: Def<bool> = def!(bool "terrain.hex_tiling" = true)
     .source(Source::Industry("Mikkelsen 2022, Practical Real-Time Hex-Tiling, JCGT"))
     .lifetime(Lifetime::Live);
 
+/// `terrain.hex_tiling.sides`: [`HexTilingSettings::sides`]. Unity's terrain layers choose their sampling per
+/// layer (Hex 9 samples, Simple 3; research `terrain-relief-industry-2026-12-14.md`); this switch is the side
+/// projections' share of that choice.
+pub const TERRAIN_HEX_SIDES: Def<bool> = def!(bool "terrain.hex_tiling.sides" = true)
+    .help("Hex-tiling also on the side projections of steep triplanar ground and cliff rock (off: one plain tap per side; the top projection keeps its layer's anti-tiling)")
+    .source(Source::Industry("Unity terrain layers: anti-tiling chosen per layer (Hex / Rotation / Procedural / Simple)"))
+    .lifetime(Lifetime::Live);
+
 /// `terrain.hex_tiling.rot_strength`: [`HexTilingSettings::rot_strength`].
 pub const TERRAIN_HEX_ROT_STRENGTH: Def<f32> = def!(float "terrain.hex_tiling.rot_strength" = 1.0)
     .range(0.0, 1.0)
@@ -325,6 +340,14 @@ pub const TERRAIN_HEX_ROT_STRENGTH: Def<f32> = def!(float "terrain.hex_tiling.ro
     .help("Hex-tiling per-cell random rotation strength (0 = offset only, 1 = full +-pi rotation)")
     .source(Source::Industry("Mikkelsen 2022, Practical Real-Time Hex-Tiling, JCGT"))
     .lifetime(Lifetime::Live);
+
+/// `terrain.layer_anisotropy`: [`TerrainSettings::layer_anisotropy`].
+pub const TERRAIN_LAYER_ANISOTROPY: Def<u32> = def!("terrain.layer_anisotropy" = 16_u32)
+    .range(1, 16)
+    .unit(Unit::Count)
+    .help("Terrain layer textures: anisotropic filtering samples at most (1 = trilinear only; sharper ground at grazing angles costs texture bandwidth). Applies when the terrain loads")
+    .source(Source::Industry("16x, the hardware maximum, is the PC default of shipped engines (UE5 r.MaxAnisotropy 8 by default; wgpu clamps at 16)"))
+    .lifetime(Lifetime::Restart);
 
 /// `terrain.hex_tiling.contrast`: [`HexTilingSettings::contrast`]. Mikkelsen 2022 uses `g_exp = 7.0`.
 pub const TERRAIN_HEX_CONTRAST: Def<f32> = def!(float "terrain.hex_tiling.contrast" = 7.0)
@@ -423,7 +446,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_TWIN_NEAR_RADIUS,
     &TERRAIN_TWIN_COARSE_LEVEL,
     &TERRAIN_TWIN_LOADS,
+    &TERRAIN_LAYER_ANISOTROPY,
     &TERRAIN_HEX_TILING,
+    &TERRAIN_HEX_SIDES,
     &TERRAIN_HEX_ROT_STRENGTH,
     &TERRAIN_HEX_CONTRAST,
     &TERRAIN_HEX_SCALE,
@@ -483,6 +508,16 @@ fn hex_params(settings: &TerrainSettings) -> [f32; 4] {
     ]
 }
 
+/// The `P_HEX_SIDES` slot: hex-tiling on the side projections (0/1, then unused).
+fn hex_sides_params(settings: &TerrainSettings) -> [u32; 4] {
+    [u32::from(settings.hex_tiling.sides), 0, 0, 0]
+}
+
+/// Each layer of `table`'s shading ([`TerrainLayerShading`]), in slot order.
+fn layer_shadings(table: &LayerTable, shading: &sf_terrain::LayerShadings) -> Vec<sf_terrain::LayerShading> {
+    table.layers.iter().take(params::MAX_LAYERS).map(|l| shading.of(&l.record)).collect()
+}
+
 /// The `P_RAISE` slot (SW-6, SW-5e): tan of the repose angle, the filter's minimum width (m), the
 /// raise fade's start and end (m; `CdlodSettings::raise_fade_range` at the reach limit).
 fn raise_params(settings: &TerrainSettings) -> [f32; 4] {
@@ -522,6 +557,7 @@ impl Default for TerrainSettings {
             select_gate: Self::select_gate_quanta(sf_world::SELECT_GATE.default_value()),
             gpu_fill: true,
             twin: TwinSettings::default(),
+            layer_anisotropy: TERRAIN_LAYER_ANISOTROPY.default_value(),
             hex_tiling: HexTilingSettings::default(),
             cliff: CliffShadingSettings::default(),
             shade: ShadeSettings::default(),
@@ -652,6 +688,12 @@ pub struct TerrainStats {
     pub gpu_frames: u64,
 }
 
+/// How each terrain layer is shaded (`sf_terrain::LayerShadings`, records `sf.terrain.layer_shading`): the host
+/// sets it from its content and again after a records reload; the shader reads it from the next frame. Empty: every
+/// layer hex-tiled.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct TerrainLayerShading(pub sf_terrain::LayerShadings);
+
 /// Fire after editing a worldspace's `HeightEdits`: GPU clipmap levels
 /// covering the rect are rewritten.
 #[derive(Message, Clone, Copy, Debug)]
@@ -689,6 +731,7 @@ impl Plugin for TerrainPlugin {
             .init_resource::<TerrainHeightsMap>()
             .init_resource::<TerrainLayersMap>()
             .init_resource::<TerrainStats>()
+            .init_resource::<TerrainLayerShading>()
             .init_resource::<ClipmapWrites>()
             .init_resource::<gpu_fill::GpuFillQueue>()
             .add_message::<TerrainEdited>()
@@ -911,9 +954,9 @@ pub const LAYER_ARRAY_FORMATS: [TextureFormat; 3] =
     [TextureFormat::Bc7RgbaUnormSrgb, TextureFormat::Bc5RgUnorm, TextureFormat::Bc5RgUnorm];
 
 /// The three layer array images of baked data (formats [`LAYER_ARRAY_FORMATS`]).
-fn layer_images(size: u32, mips: u32, layers: usize, data: [Vec<u8>; 3]) -> [Image; 3] {
+fn layer_images(size: u32, mips: u32, layers: usize, data: [Vec<u8>; 3], anisotropy: u32) -> [Image; 3] {
     let mut data = data.into_iter();
-    LAYER_ARRAY_FORMATS.map(|f| layer_array(size, mips, layers, f, data.next().expect("three arrays")))
+    LAYER_ARRAY_FORMATS.map(|f| layer_array(size, mips, layers, f, data.next().expect("three arrays"), anisotropy))
 }
 
 /// The load line: `terrain layers: N x S², X MiB (L levels)`.
@@ -924,7 +967,7 @@ fn layer_arrays_line(a: &sf_terrain::LayerArrays) -> String {
 }
 
 /// A layer texture array with its mip chain (bake layout: layer-major).
-fn layer_array(size: u32, mips: u32, layers: usize, format: TextureFormat, data: Vec<u8>) -> Image {
+fn layer_array(size: u32, mips: u32, layers: usize, format: TextureFormat, data: Vec<u8>, anisotropy: u32) -> Image {
     let extent =
         Extent3d { width: size, height: size, depth_or_array_layers: u32::try_from(layers.max(1)).expect("small") };
     let mut image = Image::new_uninit(extent, TextureDimension::D2, format, RenderAssetUsages::RENDER_WORLD);
@@ -937,7 +980,8 @@ fn layer_array(size: u32, mips: u32, layers: usize, format: TextureFormat, data:
         mag_filter: ImageFilterMode::Linear,
         min_filter: ImageFilterMode::Linear,
         mipmap_filter: ImageFilterMode::Linear,
-        anisotropy_clamp: 16,
+        // tunables: const (format: wgpu's anisotropy range is 1..=16)
+        anisotropy_clamp: u16::try_from(anisotropy.clamp(1, 16)).unwrap_or(16),
         ..ImageSamplerDescriptor::default()
     });
     image
@@ -992,7 +1036,7 @@ fn setup_terrain(
     let (table, [albedo, normal, ao_roughness]) = match tiles.layers_capped(settings.layer_array_size, &settings.layer_cap) {
         Some(Ok(a)) if bc => {
             log::info!("{}", layer_arrays_line(&a));
-            let images = layer_images(a.size, a.mips, a.table.layers.len(), [a.albedo_height, a.normal, a.ao_roughness]);
+            let images = layer_images(a.size, a.mips, a.table.layers.len(), [a.albedo_height, a.normal, a.ao_roughness], settings.layer_anisotropy);
             (a.table, images)
         }
         other => {
@@ -1003,7 +1047,7 @@ fn setup_terrain(
                 ),
                 None => {}
             }
-            let one = |c: [u8; 4], f| layer_array(1, 1, 1, f, c.to_vec());
+            let one = |c: [u8; 4], f| layer_array(1, 1, 1, f, c.to_vec(), settings.layer_anisotropy);
             let [a, n, r] = sf_terrain::bake::LAYER_DEFAULTS;
             (
                 default_layer_table(a, tiles.fill_height()),
@@ -1473,8 +1517,13 @@ fn update_terrain(
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut edited: MessageReader<TerrainEdited>,
     camera: Query<&GlobalTransform, With<TerrainCamera>>,
+    (shading, mut shadings): (Res<TerrainLayerShading>, Local<Vec<sf_terrain::LayerShading>>),
 ) {
     let Some(mut state) = state else { return };
+    // A new terrain (its own layer table) or new shading records: each layer's shading, once.
+    if state.is_added() || shading.is_changed() {
+        *shadings = layer_shadings(&state.table, &shading.0);
+    }
     let Some(cam) = camera.iter().next() else { return };
     let started = Instant::now();
     let state = &mut *state;
@@ -1788,8 +1837,9 @@ fn update_terrain(
     p.set_f(params::P_HEX, hex_params(&settings));
     p.0[params::P_CLIFF] = cliff_params(&state.table, &settings);
     p.set_f(params::P_SHADE, shade_params(&settings));
+    p.0[params::P_HEX_SIDES] = hex_sides_params(&settings);
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
-        p.set_layer(n, l);
+        p.set_layer(n, l, shadings.get(n).copied().unwrap_or_default());
     }
     if let Some(far) = &far_map {
         p.set_f(params::P_FAR, far.params.to_array());
@@ -1860,7 +1910,13 @@ mod tests {
     fn layer_arrays_upload_block_compressed() {
         let (size, mips, layers) = (16, 5, 3);
         let len = 3 * sf_terrain::LayerArrays::slice_len(size, mips);
-        let images = layer_images(size, mips, layers, [vec![0; len], vec![0; len], vec![0; len]]);
+        let images = layer_images(size, mips, layers, [vec![0; len], vec![0; len], vec![0; len]], 16);
+        // `terrain.layer_anisotropy` reaches every array's sampler (16 = the old fixed value).
+        let four = layer_images(size, mips, layers, [vec![0; len], vec![0; len], vec![0; len]], 4);
+        for (image, clamp) in images.iter().map(|i| (i, 16)).chain(four.iter().map(|i| (i, 4))) {
+            let ImageSampler::Descriptor(d) = &image.sampler else { panic!("descriptor sampler") };
+            assert_eq!(d.anisotropy_clamp, clamp);
+        }
         let formats: Vec<TextureFormat> = images.iter().map(|i| i.texture_descriptor.format).collect();
         assert_eq!(formats, [TextureFormat::Bc7RgbaUnormSrgb, TextureFormat::Bc5RgUnorm, TextureFormat::Bc5RgUnorm]);
         for image in &images {
@@ -1956,6 +2012,9 @@ mod tests {
         assert_eq!(slot("P_HEX"), params::P_HEX);
         assert_eq!(slot("P_CLIFF"), params::P_CLIFF);
         assert_eq!(slot("P_SHADE"), params::P_SHADE);
+        assert_eq!(slot("P_HEX_SIDES"), params::P_HEX_SIDES);
+        assert_eq!(slot("LAYER_TRIPLANAR"), usize::try_from(params::LAYER_TRIPLANAR).unwrap());
+        assert_eq!(slot("LAYER_PLAIN"), usize::try_from(params::LAYER_PLAIN).unwrap());
         assert_eq!(slot("HEIGHT_LEVELS"), HEIGHT_LEVELS);
         assert_eq!(slot("LAYER_LEVELS"), LAYER_LEVELS);
         assert_eq!(params::P_MORPH + params::MORPH_LODS, params::P_HEIGHT);
@@ -2076,11 +2135,47 @@ mod tests {
             assert!((rotated[1] - expected[1]).abs() < 1e-6);
         }
 
-        // Verify the shader references `P_HEX` and `hex_grid` in both `sample_projection` and `layer_height`.
+        // Verify the shader references `P_HEX` and `hex_grid` (`sample_projection`, which `layer_top` shares between the height and shading passes).
         let surface = include_str!("shaders/surface.wesl");
         assert!(surface.contains("pf(P_HEX)"));
         assert!(surface.contains("hex_grid("));
         assert!(surface.contains("hex_wrap_vertex("));
+    }
+
+    /// Anti-tiling per layer: a `none` record makes its layer's slot plain (by record name, case ignored), unlisted
+    /// layers stay hex; `terrain.hex_tiling.sides` off clears `P_HEX_SIDES`.
+    #[test]
+    fn layer_shading_records_and_the_sides_switch_reach_the_slots() {
+        let info = |name: &str| sf_terrain::LayerInfo {
+            record: name.into(),
+            id: sf_terrain::layer_id(name),
+            tiling_m: 4.0,
+            triplanar: true,
+            displacement_m: 0.0,
+            mean_albedo: [0.2; 3],
+            mean_height: 0.5,
+            p90_height: 0.6,
+            source_edge: 4,
+        };
+        let table = LayerTable { layers: vec![info("Made_Up_Gravel"), info("made_up_moss")], ..LayerTable::default() };
+        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None };
+        let shading = sf_terrain::LayerShadings::new([("made_up_gravel".to_owned(), plain)]);
+        let shadings = layer_shadings(&table, &shading);
+        let mut p = Params::default();
+        for (n, l) in table.layers.iter().enumerate() {
+            p.set_layer(n, l, shadings[n]);
+        }
+        assert_eq!(p.0[params::P_LAYERS][2], params::LAYER_TRIPLANAR | params::LAYER_PLAIN, "gravel: plain");
+        assert_eq!(p.0[params::P_LAYERS + 2][2], params::LAYER_TRIPLANAR, "moss: no record, hex");
+        let none = layer_shadings(&table, &sf_terrain::LayerShadings::default());
+        assert!(none.iter().all(|s| s.anti_tiling == sf_terrain::AntiTiling::Hex), "no records: today's picture");
+
+        let mut s = TerrainSettings::default();
+        assert_eq!(hex_sides_params(&s)[0], 1, "default: sides hex-tiled (today's picture)");
+        s.hex_tiling.sides = false;
+        assert_eq!(hex_sides_params(&s)[0], 0);
+        let surface = include_str!("shaders/surface.wesl");
+        assert!(surface.contains("layer_hex_sides(id)") && surface.contains("layer_hex(id)"));
     }
 
     /// WG-X7b: `P_CLIFF` slot encoding, preference-list vs triplanar fallback, and monotonic cosine bounds.

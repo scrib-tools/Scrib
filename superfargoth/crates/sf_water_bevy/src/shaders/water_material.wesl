@@ -240,7 +240,7 @@ fn caustics_from_above(r: vec3<f32>, surface_y: f32, camera: vec3<f32>, look_cau
         return 1.0;
     }
     let f = u32(water.misc.x) - 1u;
-    let c = caustics_at(caustics_array, caustics_sampler, r.xz, d, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, s_long, water.caustics_depths[0], water.caustics_depths[1], planes);
+    let c = caustics_at(caustics_array, caustics_sampler, r.xz, d, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, s_long, water.caustics_depths[0], water.caustics_depths[1], planes, water.caustics5.zw);
     return max(0.0, 1.0 + k * c);
 }
 

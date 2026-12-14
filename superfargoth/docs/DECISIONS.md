@@ -2275,3 +2275,10 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-14 (owner): weather look is tuned against Red Dead Redemption 2 references by live tuning: an agent may compare its
   screenshots of a running weather with downloaded RDR2 shots (`shots/rdr2-weather/`, untracked) to choose preset values; an
   exception to "no visual verdicts by agents" for this tuning only. The owner still signs each weather off.
+- 2026-12-14 (owner): no parallax occlusion mapping on terrain. Close-up ground relief stays real geometry (the detail
+  displacement rings, checked against Frostbite's constant screen-space triangle width; a finer ring only if cobbles need it).
+  Research: `docs/research/terrain-relief-industry-2026-12-14.md`, `terrain-pom-2026-12-14.md`.
+- 2026-12-14 (owner): terrain anti-tiling is chosen per ground layer in its data (hex tiling or plain sampling, as Unity's
+  layer types), and triplanar side projections sample plain. The layer sampler's anisotropy is a tunable.
+- 2026-12-14 (owner): performance work does not invent techniques ("do NOT reinvent the wheel"): a costly pass is first
+  compared with how a shipped engine does it (caustics: Unity HDRP's one plane + mips, `caustics-industry-2026-12-14.md`).

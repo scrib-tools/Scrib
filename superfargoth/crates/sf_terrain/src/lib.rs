@@ -45,6 +45,7 @@ mod provider;
 mod pyramid;
 mod query;
 mod resample;
+pub mod shading;
 pub mod shadow;
 mod source;
 mod tile;
@@ -61,6 +62,7 @@ pub use layers::{
 pub use pyramid::{BlockBounds, EncodedHeights, MAX_QUANT_STEP, downsample, top_level};
 pub use query::{ResidentTile, TerrainHeights, TerrainHit, WorldRay, WorldRect};
 pub use resample::upsample;
+pub use shading::{AntiTiling, LayerShading, LayerShadings};
 pub use source::{
     Diagonal, SourceLayers, SourceMosaic, SourceTile, SourceTileId, SourceTileInfo, SourceTint, TerrainSource,
     Triangulation,

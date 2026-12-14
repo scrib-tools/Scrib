@@ -5796,6 +5796,7 @@ dependencies = [
  "sf_interaction",
  "sf_mods",
  "sf_records",
+ "sf_terrain",
  "sf_tunables",
  "sf_ui_inventory",
  "sf_vfs",

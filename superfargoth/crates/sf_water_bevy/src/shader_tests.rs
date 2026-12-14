@@ -1017,6 +1017,9 @@ fn caustics_apply_from_above_matches_its_rust_side() {
         "return vec3(f32(hi - 1u), f32(hi), log(d / a) / log(b / a));",
         // `PlaneMix::apply` (1 stands in for the surface), minus 1.
         "return a + (b - a) * pm.z - 1.0;",
+        // `MipBlend` (the one-plane mode): weight from the blend depth, mip (1 − w)·max_lod, pattern × w.
+        "let w = saturate(d / mip.x);",
+        "return w * (textureSampleLevel(tex, s, uv, 0, (1.0 - w) * mip.y).r - 1.0);",
         // `fade`, `view_fade` and the twin's `smoothstep`.
         "return caustics_step(0.0, f.x, d) * (1.0 - caustics_step(f.y, f.z, d));",
         "return 1.0 - caustics_step(f.x, f.y, distance);",

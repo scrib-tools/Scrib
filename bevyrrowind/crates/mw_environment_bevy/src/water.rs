@@ -298,10 +298,10 @@ fn bind_lens(app: &mut App) {
 /// `WaterQuality`, which the pass reads in extract (Low: none; it caps the planes).
 fn bind_caustics(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
+    use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, MIP_BLEND_M, MIP_PLANE_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
     use sf_water_bevy::{
         WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE,
-        WATER_CAUSTICS_STRENGTH,
+        WATER_CAUSTICS_STRENGTH, WATER_CAUSTICS_DEPTH_MODE,
     };
     let _on = app.add_tunable(&WATER_CAUSTICS).bind_resource(|c: &mut C, v| c.enabled = v);
     app.add_feature_switch(&sf_water_bevy::CAUSTICS);
@@ -312,6 +312,9 @@ fn bind_caustics(app: &mut App) {
     let _land = app.add_tunable(&WATER_CAUSTICS_LAND_ONCE).bind_resource(|c: &mut C, v| c.land_once = v);
     let _every = app.add_tunable(&WATER_CAUSTICS_EVERY_PLANE).bind_resource(|c: &mut C, v| c.every_plane = v);
     app.add_feature_switch(&sf_water_bevy::CAUSTICS_EVERY_PLANE);
+    let _mode = app.add_tunable(&WATER_CAUSTICS_DEPTH_MODE).bind_resource(|c: &mut C, v| c.depth_mode = sf_water_bevy::CausticsDepthMode::from_name(v));
+    let _plane = app.add_tunable(&MIP_PLANE_M).bind_resource(|c: &mut C, v| c.look.mip_plane_m = v);
+    let _blend = app.add_tunable(&MIP_BLEND_M).bind_resource(|c: &mut C, v| c.look.mip_blend_m = v);
     let _min = app.add_tunable(&DEPTH_MIN_M).bind_resource(|c: &mut C, v| c.look.depth_min_m = v);
     let _max = app.add_tunable(&DEPTH_MAX_M).bind_resource(|c: &mut C, v| c.look.depth_max_m = v);
     let _in = app.add_tunable(&FADE_IN_M).bind_resource(|c: &mut C, v| c.look.fade_in_m = v);
@@ -1007,6 +1010,24 @@ mod tests {
     /// U5b2: the caustics switch is registered, on by default, and it and every caustics tunable
     /// follow a set live; switched off, the pass's extracted frame is gone (`CausticsFrame::of` is
     /// what the render world's extract inserts or removes), and back on it returns.
+    /// WA-26 reach: every tunable the caustics check's panel (`levels/caustics.kit.ron`, the `kit:` of scene
+    /// `wa-caustics`) binds is registered by the water host, the depth mode's two arms among its choices.
+    #[test]
+    fn the_caustics_kit_binds_registered_tunables() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterCausticsSettings>();
+        super::bind_caustics(&mut app);
+        let text = mw_base::GAME.text("levels/caustics.kit.ron");
+        let tunables = app.world().resource::<Tunables>();
+        let bound: Vec<&str> = text.split("tunable: \"").skip(1).filter_map(|t| t.split('"').next()).collect();
+        assert_eq!(bound, ["water.caustics.depth_mode", "water.caustics.mip.plane_m", "water.caustics.mip.blend_m", "water.caustics"]);
+        for name in bound {
+            assert!(tunables.id(name).is_some(), "{name} not registered");
+        }
+        assert_eq!(sf_water_bevy::WATER_CAUSTICS_DEPTH_MODE.default_value(), "planes", "the panel opens on today's picture");
+        assert!(text.contains("value: \"planes\"") && text.contains("value: \"mip\""));
+    }
+
     #[test]
     #[allow(clippy::float_cmp)] // exact: parsed small decimals
     fn caustics_switch_and_tunables_live() {
@@ -1053,6 +1074,14 @@ mod tests {
         assert_eq!((back.dims.planes, back.max_ratio, back.margin_m), (3, 16.0, 2.0));
         // The A/B arms reach the frame the render world draws: the per-corner raster, 2 of 3 planes a frame.
         assert_eq!((back.land_once, back.every_plane, back.planes_drawn(false).count_ones()), (false, false, 2));
+        // The one-plane mode (HDRP's form) reaches the frame: one plane at plane_m, mips, and the slots' blend depth.
+        for (name, value) in [("water.caustics.depth_mode", "mip"), ("water.caustics.mip.plane_m", "3"), ("water.caustics.mip.blend_m", "2")] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let one = frame(&app).expect("on");
+        assert_eq!((one.mode, one.dims.planes, one.dims.mips, one.depths[0]), (sf_water_bevy::CausticsDepthMode::Mip, 1, 3, 3.0));
+        assert_eq!(app.world().resource::<C>().look.mip_blend_m, 2.0);
         let switches = app.world().resource::<FeatureSwitches>();
         assert_eq!(switches.get("water.caustics.every_plane"), Some(&sf_water_bevy::CAUSTICS_EVERY_PLANE), "registered");
     }

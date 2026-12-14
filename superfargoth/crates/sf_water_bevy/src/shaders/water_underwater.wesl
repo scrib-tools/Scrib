@@ -372,7 +372,7 @@ fn caustics_from_below(uv: vec2<f32>, depth: f32, px: vec2<i32>) -> f32 {
     }
     let f = u32(water.misc.x) - 1u;
     let footprint = distance_m * 2.0 / (view.viewport.w * view.clip_from_view[1][1]);
-    let c = caustics_at(caustics_array, caustics_sampler, r.xz, d, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, long_slopes(r.xz, f, footprint), water.caustics_depths[0], water.caustics_depths[1], planes);
+    let c = caustics_at(caustics_array, caustics_sampler, r.xz, d, cascade_phase(water, f), water.sizes[f], water.caustics3.xyz, long_slopes(r.xz, f, footprint), water.caustics_depths[0], water.caustics_depths[1], planes, water.caustics5.zw);
     return max(0.0, 1.0 + k * c);
 }
 

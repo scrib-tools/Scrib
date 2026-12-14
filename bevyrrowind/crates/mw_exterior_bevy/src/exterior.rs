@@ -411,6 +411,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     }
     app.add_plugins(plugins)
     .add_plugins((MwAssetsPlugin { vfs: vfs.clone() }, mw_environment_bevy::emitters::EmitterRecords(options.actors.clone()), FreeCameraPlugin))
+    .add_plugins(mw_environment_bevy::terrain_shading::TerrainShadingRecords(options.actors.clone()))
     // `.ktx2` loads under the preset's texture size cap (textures.md S1); after DefaultPlugins so it
     // replaces Bevy's loader for that extension. Log line `texture.cap:`.
     // With `texture.stream.enabled` it loads streamable files down to the floor (textures.md S4).

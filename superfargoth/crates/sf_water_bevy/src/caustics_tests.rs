@@ -7,11 +7,11 @@ use bevy_math::{UVec4, Vec3};
 use sf_water::caustics::{flat_refracted, plane_depths};
 
 use crate::caustics::margin_texels;
-use crate::{CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, WaterQuality, MAX_CAUSTICS_PLANES};
+use crate::{CausticsDepthMode, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, WaterQuality, MAX_CAUSTICS_PLANES};
 
 #[allow(clippy::unnecessary_wraps)] // compared with `WaterQuality::caustics`
 const fn dims(planes: u32, grid: u32) -> Option<CausticsDims> {
-    Some(CausticsDims { planes, grid })
+    Some(CausticsDims { planes, grid, mips: 1 })
 }
 
 /// Low none, Medium 2 × 128², High and Ultra 4 × 256² at the default planes; the tier caps what the
@@ -62,7 +62,7 @@ fn caustics_frame_gates_and_keys_on_the_sun() {
     let f = CausticsFrame::of(&s, WaterQuality::High, &sky(0.8), 7).expect("sun up");
     assert_eq!(f.key, 1, "the sun outshines the moon");
     assert!((f.to_sun - Vec3::new(0.6, 0.8, 0.0)).length() < 1e-6, "unit toward the sun");
-    assert_eq!(f.dims, CausticsDims { planes: 4, grid: 256 });
+    assert_eq!(f.dims, CausticsDims { planes: 4, grid: 256, mips: 1 });
     assert_eq!(f.tick, 7);
     let want = plane_depths(4, s.look.depth_min_m, s.look.depth_max_m);
     assert_eq!(&f.depths[..4], want.as_slice());
@@ -142,7 +142,7 @@ fn look_carries_the_optics_caustics() {
 fn caustics_image_follows_its_dims() {
     use bevy_render::render_resource::{TextureUsages, TextureViewDimension};
     let one = crate::f16_bits(1.0).to_le_bytes();
-    for (dims, side, layers) in [(None, 1, 1), (Some(CausticsDims { planes: 4, grid: 256 }), 256, 4)] {
+    for (dims, side, layers) in [(None, 1, 1), (Some(CausticsDims { planes: 4, grid: 256, mips: 1 }), 256, 4)] {
         let image = crate::caustics::caustics_image(dims);
         let size = image.texture_descriptor.size;
         assert_eq!((size.width, size.height, size.depth_or_array_layers), (side, side, layers));
@@ -152,6 +152,42 @@ fn caustics_image_follows_its_dims() {
         assert_eq!(data.len(), 2 * (side * side * layers) as usize);
         assert!(data.chunks(2).all(|t| t == one), "every texel 1");
     }
+}
+
+/// The one-plane mode (spec "Depth modes", HDRP's form): one layer at `water.caustics.mip.plane_m`
+/// with mips down to the tier's coarsest receiver mip (High 256²: 3 levels, Medium 128²: 2), the
+/// slots carry the blend depth and that mip (planes: 0, 0); without storage support one mip. The
+/// image fills every level with 1 and is a storage texture (Bevy's mip generation writes it).
+#[test]
+fn one_plane_mode_draws_one_plane_with_mips() {
+    use bevy_render::render_resource::TextureUsages;
+    use crate::WaterCausticsSlots;
+    let s = WaterCausticsSettings { depth_mode: CausticsDepthMode::Mip, ..WaterCausticsSettings::default() };
+    assert_eq!(s.dims(WaterQuality::High), Some(CausticsDims { planes: 1, grid: 256, mips: 3 }));
+    assert_eq!(s.dims(WaterQuality::Medium), Some(CausticsDims { planes: 1, grid: 128, mips: 2 }));
+    assert_eq!(s.dims(WaterQuality::Low), None);
+    assert_eq!(WaterCausticsSettings { storage_mips: false, ..s }.dims(WaterQuality::High).map(|d| d.mips), Some(1));
+    assert_eq!(WaterCausticsSettings::default().dims(WaterQuality::High), WaterQuality::High.caustics(4), "planes: the tier's");
+
+    let f = CausticsFrame::of(&s, WaterQuality::High, &sky(0.8), 1).expect("sun up");
+    assert_eq!((f.mode, f.dims.planes, f.depths[0]), (CausticsDepthMode::Mip, 1, s.look.mip_plane_m));
+    assert!(f.depths[1..].iter().all(|&d| d == 0.0));
+    assert_eq!(f.planes_drawn(false), 1, "the one plane every frame");
+    let slots = WaterCausticsSlots::new(Some(&f), &s, 0.8);
+    assert_eq!((slots.0[0].z, slots.0[4].z, slots.0[4].w), (1.0, s.look.mip_blend_m, 2.0));
+    let planes = CausticsFrame::of(&WaterCausticsSettings::default(), WaterQuality::High, &sky(0.8), 1).expect("sun up");
+    assert_eq!((slots.0[4].x, slots.0[4].y), (s.look.view_fade_start_m, s.look.view_fade_end_m));
+    let p = WaterCausticsSlots::new(Some(&planes), &WaterCausticsSettings::default(), 0.8);
+    assert_eq!((p.0[4].z, p.0[4].w), (0.0, 0.0), "planes: no mip blend");
+
+    let image = crate::caustics::caustics_image(f.dims.into());
+    assert_eq!((image.texture_descriptor.size.depth_or_array_layers, image.texture_descriptor.mip_level_count), (1, 3));
+    assert!(image.texture_descriptor.usage.contains(TextureUsages::STORAGE_BINDING));
+    assert_eq!(image.data.as_ref().map(Vec::len), Some(2 * (256 * 256 + 128 * 128 + 64 * 64)), "every mip filled");
+    let bevy_image::ImageSampler::Descriptor(sampler) = &image.sampler else { panic!("own sampler") };
+    assert_eq!(sampler.mipmap_filter, bevy_image::ImageFilterMode::Linear, "trilinear between the mips");
+    assert_eq!(CausticsDepthMode::from_name("mip"), CausticsDepthMode::Mip);
+    assert_eq!(CausticsDepthMode::from_name("planes"), CausticsDepthMode::Planes);
 }
 
 /// A light whose +Z (toward it) is `elevation_deg` up, north; and its `DirectionalLight`.

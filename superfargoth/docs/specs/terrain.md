@@ -150,6 +150,17 @@ as GPU compute. **constrain**: under the footprints of
 source's own reference surface over 1.5 m, so objects authored on the old
 surface stay grounded.
 
+### Layer shading (2026-12-14)
+
+How a layer is sampled at run time is a record, not part of the bake: kind `sf.terrain.layer_shading`, one record per
+layer, id = the layer's record id (case ignored), `anti_tiling: hex | none`, default `hex` (`sf_terrain/src/shading.rs`).
+`hex` is Mikkelsen 2022 hex tiling (up to 3 taps per projection), `none` one plain tap. Canonical: anti-tiling chosen per
+terrain layer, as Unity's terrain layer types (Hex 9 samples per layer down to Simple 3;
+`research/terrain-relief-industry-2026-12-14.md`). The flag rides in the layer flag word of the parameter buffer (bit 1), so
+saving the file changes the ground on the next frame and no re-bake is needed. Live switches: `terrain.hex_tiling` (off = no
+layer is hex) and `terrain.hex_tiling.sides` (off = side projections of triplanar layers and of the cliff rock sample plain;
+the top projection keeps its layer's kind). One more needs: a line in the game's layer shading file.
+
 ## Interfaces
 
 ```rust

@@ -1,0 +1,21 @@
+// Terrain anti-tiling check (scene `tx2-west-gash`, its `kit:`; test-scene-kit.md; superfargoth terrain.md "Layer shading").
+// No keys: Insert (pad L3+R3) opens the panel. Row 1: every ground layer plain (one tap) against today's per-layer choice
+// (`bevyrrowind/base/records/terrain_layers.ron`, all hex until the owner lists a layer as `none`). Row 2: the side
+// projections of cliff rock and steep triplanar ground, hex-tiled (today) or plain; their top projection keeps its layer's choice.
+Kit(
+  title: "Terrain tiling",
+  sections: [
+    ( name: "Anti-tiling", rows: [
+      Ab( id: "layers", label: "Ground layers", tunable: "terrain.hex_tiling", a: ( value: "true", label: "per layer (today: hex)" ), b: ( value: "false", label: "all plain" ) ),
+      Ab( id: "sides", label: "Cliff sides", tunable: "terrain.hex_tiling.sides", a: ( value: "true", label: "hex (today)" ), b: ( value: "false", label: "plain" ) ),
+    ]),
+  ],
+  checks: [
+    ( id: "TR-AT1", look_for: "stand still; look at the ground near you (~10 m) and toward the hillside (~100 m) on each side of row 1, then at the steepest rock faces on each side of row 2", questions: [
+      "With ground layers all plain, do you see a repeating grid or stamp pattern at ~10 m?",
+      "And at ~100 m?",
+      "With cliff sides plain, do the rock faces show a visible repeat or a seam?",
+      "Would you keep plain sampling for any layer (name what it looks like) to save cost?",
+    ]),
+  ],
+)

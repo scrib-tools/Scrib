@@ -77,7 +77,7 @@ struct WaterParams {
     caustics3: vec4<f32>,
     // (fade in m, fade start m, depth max m; 0).
     caustics4: vec4<f32>,
-    // (view fade start m, view fade end m; 0, 0).
+    // (view fade start m, view fade end m; the one-plane mode's blend depth m (0 = planes), its coarsest mip).
     caustics5: vec4<f32>,
     // Plane depths, m (plane k = caustics_depths[k / 4][k % 4]).
     caustics_depths: array<vec4<f32>, 2>,
@@ -790,9 +790,16 @@ fn caustics_mix(d: f32, d0: vec4<f32>, d1: vec4<f32>, planes: u32) -> vec3<f32> 
 }
 
 // The caustic ratio minus 1 at render-space `xz`, `d` below the surface (spec "Lookup"): the two
-// planes of `caustics_mix` blended (`PlaneMix::apply`), each read at `caustics_uv`.
-fn caustics_at(tex: texture_2d_array<f32>, s: sampler, xz: vec2<f32>, d: f32, phase: vec2<f32>, size: f32, t0: vec3<f32>, grad_long: vec2<f32>, d0: vec4<f32>, d1: vec4<f32>, planes: u32) -> f32 {
+// planes of `caustics_mix` blended (`PlaneMix::apply`), each read at `caustics_uv`. `mip` = (blend
+// depth m, coarsest mip) of the one-plane mode (spec "Depth modes", HDRP's form; twin
+// `sf_water::caustics::MipBlend`), x 0 with planes: the one plane read at mip `(1 − w)·max_lod`,
+// `w = saturate(d / blend)`, its pattern scaled by `w`.
+fn caustics_at(tex: texture_2d_array<f32>, s: sampler, xz: vec2<f32>, d: f32, phase: vec2<f32>, size: f32, t0: vec3<f32>, grad_long: vec2<f32>, d0: vec4<f32>, d1: vec4<f32>, planes: u32, mip: vec2<f32>) -> f32 {
     let uv = caustics_uv(xz, d, phase, size, t0, grad_long);
+    if mip.x > 0.0 {
+        let w = saturate(d / mip.x);
+        return w * (textureSampleLevel(tex, s, uv, 0, (1.0 - w) * mip.y).r - 1.0);
+    }
     let pm = caustics_mix(d, d0, d1, planes);
     var a = 1.0;
     if pm.x >= 0.0 {

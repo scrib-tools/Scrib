@@ -28,7 +28,16 @@ pub const P_CLIFF: usize = P_HEX + 1;
 /// Shading level selection (WG-LOD, `common.wesl` `shade_levels`): (decoupled 0/1, cover texels, blend
 /// texels, curvature scale m).
 pub const P_SHADE: usize = P_CLIFF + 1;
-pub const SLOTS: usize = P_SHADE + 1;
+/// Hex-tiling on the side projections of triplanar layers and the cliff rock (`terrain.hex_tiling.sides`): (on 0/1,
+/// -, -, -). A top projection follows its layer's own anti-tiling.
+pub const P_HEX_SIDES: usize = P_SHADE + 1;
+pub const SLOTS: usize = P_HEX_SIDES + 1;
+
+/// Bits of a layer's flag word (`P_LAYERS + 2n`, `.z`; `common.wesl` `layer_triplanar`, `layer_plain`).
+/// The layer has triplanar side projections (`LayerInfo::triplanar`).
+pub const LAYER_TRIPLANAR: u32 = 1;
+/// The layer samples plain, without hex-tiling (`sf_terrain::AntiTiling::None`).
+pub const LAYER_PLAIN: u32 = 2;
 
 pub const HEIGHT_LEVELS: usize = 10;
 pub const LAYER_LEVELS: usize = 3;
@@ -105,9 +114,11 @@ impl Params {
 
 impl Params {
     /// Layer `n`'s two slots (`common.wesl` `layer_tiling` .. `layer_top`): (tiling, displacement,
-    /// triplanar, p90 height) and (mean albedo, mean height).
-    pub fn set_layer(&mut self, n: usize, l: &sf_terrain::LayerInfo) {
-        self.0[P_LAYERS + 2 * n] = [f(l.tiling_m), f(l.displacement_m), u32::from(l.triplanar), f(l.p90_height)];
+    /// flags [`LAYER_TRIPLANAR`] | [`LAYER_PLAIN`], p90 height) and (mean albedo, mean height).
+    pub fn set_layer(&mut self, n: usize, l: &sf_terrain::LayerInfo, shading: sf_terrain::LayerShading) {
+        let plain = shading.anti_tiling == sf_terrain::AntiTiling::None;
+        let flags = (u32::from(l.triplanar) * LAYER_TRIPLANAR) | (u32::from(plain) * LAYER_PLAIN);
+        self.0[P_LAYERS + 2 * n] = [f(l.tiling_m), f(l.displacement_m), flags, f(l.p90_height)];
         self.set_f(P_LAYERS + 2 * n + 1, [l.mean_albedo[0], l.mean_albedo[1], l.mean_albedo[2], l.mean_height]);
     }
 }
@@ -131,8 +142,37 @@ mod tests {
             source_edge: 512,
         };
         let mut p = Params::default();
-        p.set_layer(3, &l);
-        assert_eq!(p.0[P_LAYERS + 6], [4.0f32.to_bits(), 0.05f32.to_bits(), 1, 0.8f32.to_bits()]);
+        p.set_layer(3, &l, sf_terrain::LayerShading::default());
+        assert_eq!(p.0[P_LAYERS + 6], [4.0f32.to_bits(), 0.05f32.to_bits(), LAYER_TRIPLANAR, 0.8f32.to_bits()]);
         assert_eq!(p.0[P_LAYERS + 7], [0.1f32, 0.2, 0.3, 0.45].map(f32::to_bits));
+    }
+
+    /// A layer's anti-tiling record rides in its flag word beside the triplanar bit.
+    #[test]
+    fn layer_flags_carry_triplanar_and_plain_sampling() {
+        let l = |triplanar| sf_terrain::LayerInfo {
+            record: "made_up".into(),
+            id: sf_terrain::layer_id("made_up"),
+            tiling_m: 4.0,
+            triplanar,
+            displacement_m: 0.0,
+            mean_albedo: [0.0; 3],
+            mean_height: 0.5,
+            p90_height: 0.5,
+            source_edge: 4,
+        };
+        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None };
+        let mut p = Params::default();
+        for (n, (triplanar, shading, want)) in [
+            (false, sf_terrain::LayerShading::default(), 0),
+            (false, plain, LAYER_PLAIN),
+            (true, plain, LAYER_TRIPLANAR | LAYER_PLAIN),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            p.set_layer(n, &l(triplanar), shading);
+            assert_eq!(p.0[P_LAYERS + 2 * n][2], want, "layer {n}");
+        }
     }
 }
