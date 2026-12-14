@@ -2265,3 +2265,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   file + commit, keep its notice, get a THIRD_PARTY_NOTICES entry. Not a mandate. Research: `docs/research/cloud-shafts-2026-12-14.md`.
 - 2026-12-14 (owner): look plan steps 4-6 (vanilla materials, overcast shade, sun bounce) parked until the owner has seen an
   upcoming Clockwork renderer release. Next: per-weather cloud shapes (CL-7), then the inventory.
+- 2026-12-14 (owner, inventory spec): the world pauses while the inventory is open; quick access in a fight is an RDR2-style
+  hold-to-open wheel, not Elden Ring belts; worn armour and clothes show on the player's body in this pass (INV6b).

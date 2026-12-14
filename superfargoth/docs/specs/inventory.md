@@ -207,8 +207,9 @@ the floor; kit rows Alt+1 adds 1,000 items, Alt+2 moves the player into a tight 
 | INV4 | Drop (count dialog, Shift/Ctrl) to the feet; take it back | drop the potions, pick them up |
 | INV5 | Eat and read from the inventory (book screen opens; refused in a fight) | eat, read |
 | INV6 | Equipment slots around the body: slot picker, equip into a chosen slot, take off from the slot, refusals | put rings on both hands, try the shield with the two-hander |
+| INV6b | Worn armour and clothes on the player's body, live on equip and take-off (owner 2026-12-14: in this pass) | equip the cuirass, then take it off: does the body on screen change? |
 | INV7 | Weight limit: capacity, load bar marks, the after-action load, graded penalty in play | Alt+3, walk and try to sprint |
-| INV8 | Quick belts: assign, HUD strip, cycle/use in play, combat's quick item fed (scaffold removed) | assign potions, drink in `level-sparring` |
+| INV8 | Quick wheel (owner: RDR2 hold-open): assign, hold to open, pick, use in play, combat's quick item fed (scaffold removed) | assign potions, drink in `level-sparring` |
 | INV9 | Tight-room framings with the sphere cast | Alt+2, open the inventory |
 | INV10 | Container on the shared screen | loot the crate in the scene |
 | INV11 | Barter on the shared screen | a trader added to the scene |
@@ -218,12 +219,13 @@ Each slice is proven reachable first (the kit gives the items, the verb is offer
 in the scene) and registered in `bevyrrowind/docs/visual-checks/player-ui.md`. INV2 before any slice that adds
 content.
 
-## Open questions (for the owner)
+## Owner decisions (2026-12-14)
 
-1. Does the world stop while the full inventory is open? Recommended: yes (as today); fights use the quick belts, which
-   never stop it.
-2. Quick access in a fight: Elden Ring style (tap the d-pad to cycle each belt, hold a button plus a direction for four
-   pouch items, number keys on keyboard; this moves the view toggle and the secondary use off the d-pad) or a hold-to-
-   open wheel (RDR2)? Recommended: Elden Ring style.
-3. Armour and clothes shown on your body: in this pass, or right after it as its own piece? Recommended: right after
-   (the held weapon already shows).
+1. The world stops while the full inventory is open (as today).
+2. Quick access in a fight is a **hold-to-open wheel (RDR2)**, not Elden Ring belts: hold a button, the wheel opens
+   (time slows, a tunable), pick with the stick or mouse, release to equip or use. The belt data model stays (a wheel
+   is a belt shown radially: its sectors are belt entries); "Quick belts (in play)" above is rewritten by INV8's
+   builder. Number keys on keyboard still use entries directly.
+3. Armour and clothes the player wears **show on their body in this pass**: slice INV6b. NPCs are already dressed from
+   their armour and clothing body parts at spawn (`mw_actors` `source.rs`, `slots.rs`); INV6b re-dresses the player
+   live on equip and take-off, through the same path, so the framed body on the screen shows the change.
