@@ -156,8 +156,8 @@ fn caustics_image_follows_its_dims() {
 
 /// The one-plane mode (spec "Depth modes", HDRP's form): one layer at `water.caustics.mip.plane_m`
 /// with mips down to the tier's coarsest receiver mip (High 256²: 3 levels, Medium 128²: 2), the
-/// slots carry the blend depth and that mip (planes: 0, 0); without storage support one mip. The
-/// image fills every level with 1 and is a storage texture (Bevy's mip generation writes it).
+/// slots carry the blend depth and that mip (planes: 0, 0). The image fills every level with 1 and
+/// is no storage texture: the downsample chain renders its mips (BG-289), on every adapter.
 #[test]
 fn one_plane_mode_draws_one_plane_with_mips() {
     use bevy_render::render_resource::TextureUsages;
@@ -166,7 +166,10 @@ fn one_plane_mode_draws_one_plane_with_mips() {
     assert_eq!(s.dims(WaterQuality::High), Some(CausticsDims { planes: 1, grid: 256, mips: 3 }));
     assert_eq!(s.dims(WaterQuality::Medium), Some(CausticsDims { planes: 1, grid: 128, mips: 2 }));
     assert_eq!(s.dims(WaterQuality::Low), None);
-    assert_eq!(WaterCausticsSettings { storage_mips: false, ..s }.dims(WaterQuality::High).map(|d| d.mips), Some(1));
+    assert!(s.mip_downsample, "the chain is built by default");
+    let off = WaterCausticsSettings { mip_downsample: false, ..s };
+    assert_eq!(off.dims(WaterQuality::High), s.dims(WaterQuality::High), "the debug arm keeps the mips, unbuilt");
+    assert!(!CausticsFrame::of(&off, WaterQuality::High, &sky(0.8), 1).expect("sun up").mip_downsample, "reaches the frame");
     assert_eq!(WaterCausticsSettings::default().dims(WaterQuality::High), WaterQuality::High.caustics(4), "planes: the tier's");
 
     let f = CausticsFrame::of(&s, WaterQuality::High, &sky(0.8), 1).expect("sun up");
@@ -182,7 +185,8 @@ fn one_plane_mode_draws_one_plane_with_mips() {
 
     let image = crate::caustics::caustics_image(f.dims.into());
     assert_eq!((image.texture_descriptor.size.depth_or_array_layers, image.texture_descriptor.mip_level_count), (1, 3));
-    assert!(image.texture_descriptor.usage.contains(TextureUsages::STORAGE_BINDING));
+    assert!(image.texture_descriptor.usage.contains(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING));
+    assert!(!image.texture_descriptor.usage.contains(TextureUsages::STORAGE_BINDING), "no storage: the chain renders");
     assert_eq!(image.data.as_ref().map(Vec::len), Some(2 * (256 * 256 + 128 * 128 + 64 * 64)), "every mip filled");
     let bevy_image::ImageSampler::Descriptor(sampler) = &image.sampler else { panic!("own sampler") };
     assert_eq!(sampler.mipmap_filter, bevy_image::ImageFilterMode::Linear, "trilinear between the mips");

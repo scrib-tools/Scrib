@@ -18,6 +18,10 @@
 //
 // Resolve (`resolve`, under `RESOLVE`): one array layer, each texel the sum of its aliases in the
 // margin target (modulo N, at most 9 while m ≤ N), clamped at `max_ratio`.
+//
+// Downsample (`downsample`, under `DOWNSAMPLE`; the one-plane mode, `water.caustics.depth_mode = mip`):
+// a fullscreen triangle over mip k of the one layer, each texel the mean of its 2×2 texels in mip
+// k − 1 (the box filter of a mip chain; the levels are even-sized, N ≥ 128).
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 
@@ -40,6 +44,7 @@ struct Caustics {
 @if(!RESOLVE && !LAND_ONCE) @group(0) @binding(2) var slopes: texture_2d_array<f32>;
 @if(RESOLVE) @group(0) @binding(3) var margin: texture_2d<f32>;
 @if(LAND_ONCE) @group(0) @binding(4) var landed: texture_2d<f32>;
+@if(DOWNSAMPLE) @group(0) @binding(5) var above: texture_2d<f32>;
 
 struct Landed {
     @builtin(position) clip: vec4<f32>,
@@ -151,4 +156,12 @@ fn resolve(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         }
     }
     return vec4(min(sum, caustics.tile.w), 0.0, 0.0, 1.0);
+}
+
+@if(DOWNSAMPLE)
+@fragment
+fn downsample(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(in.position.xy) * 2;
+    let sum = textureLoad(above, p, 0).x + textureLoad(above, p + vec2(1, 0), 0).x + textureLoad(above, p + vec2(0, 1), 0).x + textureLoad(above, p + vec2(1, 1), 0).x;
+    return vec4(0.25 * sum, 0.0, 0.0, 1.0);
 }

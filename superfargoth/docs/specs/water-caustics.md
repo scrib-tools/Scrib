@@ -195,6 +195,7 @@ Same rules as the parent's [Tunables](water-underwater.md#tunables): declared wi
 | `water.caustics.depth_mode` | choice | planes, mip | planes | Owner 2026-12-14 (HDRP's form beside the planes; default until WA-26) | U5-P2 |
 | `water.caustics.mip.plane_m` | m | 0.5-30 | 5 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `virtualPlaneDistance`) | U5-P2 |
 | `water.caustics.mip.blend_m` | m | 0.05-10 | 1 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `causticsPlaneBlendDistance`) | U5-P2 |
+| `water.caustics.mip.downsample` | bool | - | on | Industry (HDRP `GenerateMips` every frame); off = a debug arm, the lower mips keep what they hold (BG-289) | U5-P2 |
 
 ### Depth modes (U5-P2, 2026-12-14)
 
@@ -207,10 +208,13 @@ caustics from the live waves; research `caustics-industry-2026-12-14.md`; read a
 Companion License, no code or tables copied: HDRP 17.7.0, Unity-Technologies/Graphics `09e812d2`,
 `Runtime/Water/Shaders/WaterCaustics.shader`, `HDRenderPipeline.WaterSystem.Simulation.cs` `EvaluateWaterCaustics`,
 `Shaders/UnderWaterUtilities.hlsl` `EvaluateSimulationCaustics`, `HDRenderPipeline.WaterSystem.Utilities.cs`). The same
-raster and resolve draw ONE plane at `mip.plane_m` (array of 1 layer); Bevy's mip generation
-(`bevy_core_pipeline::mip_generation`, `MipGenerationJobs`, single-pass downsampling; the image is a storage texture, the
-adapter's `R16Float` storage support checked at startup, else one mip) builds mips `0..=log2(N) − 6` (HDRP's MaxLOD: 2 on
-256², 1 on 128²) every frame after the resolve. Each receiver (from above, from below, the shafts: all through
+raster and resolve draw ONE plane at `mip.plane_m` (array of 1 layer); a downsample chain builds mips `0..=log2(N) − 6`
+(HDRP's MaxLOD: 2 on 256², 1 on 128²) every frame after the resolve: one fullscreen render pass per level, each texel the
+2×2 box of the level above (`water_caustics.wesl` `downsample`; the classic render-pass chain, as Bevy's bloom builds its
+mips; HDRP's `GenerateMips` is the same box). Render attachments only, so every adapter gets the mips (no storage usage).
+Bevy's compute generator (`bevy_core_pipeline::mip_generation`, single-pass downsampling, storage writes) was used first and
+lost the GPU device in live runs (BG-289); `water.caustics.mip.downsample` off skips the chain (the lower mips keep a flat 1)
+to tell a chain fault from a receiver fault. Cost: 128² + 64² fragments of 4 loads, two passes (< 0.01 ms expected). Each receiver (from above, from below, the shafts: all through
 `caustics_at`) at depth `d` takes `w = saturate(d / mip.blend_m)`, reads the plane at mip `(1 − w)·max_lod`
 (trilinear) and applies `1 + w (c − 1)` (twin `sf_water::caustics::MipBlend`): shallow receivers get a blurred, faint
 pattern, deep ones the sharp plane. The slots carry the mode as `caustics5.zw` = (blend, max LOD), 0 with planes. The

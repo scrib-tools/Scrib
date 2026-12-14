@@ -107,11 +107,13 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 34] = [
+    let jobs: [(&str, &[&str]); 35] = [
         ("sf_water_bevy::shaders::water_shafts", &[]),
         ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
         ("sf_water_bevy::shaders::water_caustics", &["RESOLVE"]),
+        // The one-plane mode's mip chain (BG-289).
+        ("sf_water_bevy::shaders::water_caustics", &["DOWNSAMPLE"]),
         ("sf_water_bevy::shaders::water_lens", &[]),
         ("sf_water_bevy::shaders::water_waterline", &[]),
         ("sf_water_bevy::shaders::water_gate", &[]),

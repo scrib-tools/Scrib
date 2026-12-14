@@ -397,7 +397,7 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
 ### WA-26: Caustics on one plane and its mips, Unity HDRP's form (U5-P2; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md` "Depth modes")
 
-Status: BLOCKED by BG-289 (device lost on the second switch to one plane + mips, 2026-12-14): not ready for the owner. Then: Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's view: Seyda Neen docks, noon,
+Status: awaiting owner (BG-289 fixed, live run clean 2026-12-14; measured -0.49 ms GPU on standing Balmora). Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's view: Seyda Neen docks, noon,
 clear). Panel: Insert opens "Caustics" (`levels/caustics.kit.ron`); first row "Caustics depth": planes (today, the default) or
 one plane + mips (the cheaper form, expected ~0.15 of 0.7 ms); two sliders for the one plane's depth and its blur near the surface.
 Do: watch the bed ~10 s on planes, switch to one plane + mips, watch again; then Ctrl ~1 m under and repeat.

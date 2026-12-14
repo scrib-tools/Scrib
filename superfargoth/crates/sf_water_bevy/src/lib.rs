@@ -81,7 +81,8 @@ pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOX
 pub use passes::{main_pass_extent, snapshot_size, MainPassReport, MainPassSize, WaterPassSettings, WATER_TARGETS_RENDER_RESOLUTION, WATER_VELOCITY_DEPTH_TEST};
 pub use caustics::{
     CausticsArray, CausticsDepthMode, CausticsDims, CausticsFrame, CausticsGuard, CausticsUniform, WaterCausticsSettings, CAUSTICS, CAUSTICS_EVERY_PLANE, CAUSTICS_TUNABLES, MAX_CAUSTICS_PLANES, WATER_CAUSTICS, WATER_CAUSTICS_MARGIN_M,
-    WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE, WATER_CAUSTICS_STRENGTH, WATER_CAUSTICS_DEPTH_MODE, WaterCausticsSlots,
+    WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE, WATER_CAUSTICS_STRENGTH, WATER_CAUSTICS_DEPTH_MODE, WATER_CAUSTICS_MIP_DOWNSAMPLE,
+    WaterCausticsSlots,
 };
 pub use caustics_below::{CausticsBody, UnderwaterCaustics, UnderwaterCausticsUniform};
 pub use shafts::{ShaftsBody, ShaftsFrame, ShaftsHistory, ShaftsStep, ShaftsUniform, WaterShaftsSettings, SHAFTS, SHAFTS_TILES, SHAFTS_TUNABLES, ULTRA_SLICES, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
