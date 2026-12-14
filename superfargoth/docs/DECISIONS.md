@@ -2270,3 +2270,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-14 (owner, interaction prompt rework PR): rules approved: tap E does the highlighted verb, hold E always grabs,
   Q (pad d-pad) only moves the highlight; crimes are red and taken with Q then E (no hold ring); take all is refused in
   an owned container. Spec `interaction.md` "Prompt rework".
+- 2026-12-14 (owner): crate size is judgement, not a gate. The CI size step only reports (continue-on-error); agents keep
+  crates reasonable and split an oversized one along `crate-splits.md`, never spend a slice trimming lines to pass a baseline.

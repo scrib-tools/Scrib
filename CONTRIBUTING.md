@@ -28,7 +28,7 @@ No script can check the first four. Reread them before you write a plan or a bri
 | `tools/work_gate.mjs` (hook) | an agent brief or message that orders such test runs | a line `WORK-GATE: <reason>` |
 | `tools/work_gate.mjs` (hook) | an agent past 260k tokens of context, except to commit, hand off and report (told from 200k) | none |
 | `tools/review_gate.mjs` (hook) | a review before the owner's look, or a second one per branch or session | a line `REVIEW-GATE: <reason>` |
-| `tools/{tunables,content}-census.mjs --check`, `tools/crate-graph.mjs size --check` (CI) | more hardcoded tunables or content; growth of a crate over 12k lines | none |
+| `tools/{tunables,content}-census.mjs --check` (CI) | more hardcoded tunables or content | none |
 | `bevyrrowind/tools/worktree.sh` | worktrees | none |
 
 ## The repo
@@ -134,7 +134,8 @@ Read in this order, and only what your task needs:
 - **Framework/game split, one-way:** `superfargoth/` never depends on `bevyrrowind/` and never names any game's formats, IDs, units
   or conventions; add an adapter hook.
 - **Compile time is a constraint:** logic in Bevy-free crates, thin Bevy plugin crates, a wide shallow graph, minimal Bevy
-  features per crate.
+  features per crate. Crate size is judgement, not a gate (owner 2026-12-14): keep crates a reasonable size; one too big
+  for a fast edit-test gets split along its plan (`crate-splits.md`), never trimmed by a few lines to pass a number.
 - **Dependencies:** licence policy in `deny.toml` and `superfargoth/README.md`. Upgrades happen in one batched pass.
 
 ## Building
