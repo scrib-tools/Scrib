@@ -236,6 +236,10 @@ const LIVE_HOLD_HOURS: f32 = 1.0e6;
 /// the forecast: each climate glides to the weather its forecast has at
 /// `now` (a force of that weather, released at the climate's next natural
 /// change). Overrides are the save state, so the change replays.
+///
+/// The call supersedes every force on those climates that starts after `now`: after the
+/// clock was set back (an hour slider, a key), an earlier live force can lie in the future,
+/// and it would take the weather back when the clock reaches it.
 pub fn force_live(
     book: &WeatherBook,
     state: &mut WeatherState,
@@ -244,6 +248,8 @@ pub fn force_live(
     now: f64,
     transition_hours: Option<f32>,
 ) {
+    let ids: Vec<&RecordId> = climates.iter().map(|&c| book.climate_id(c)).collect();
+    state.overrides.retain(|o| !matches!(o, sf_weather::Override::Force { climate, start, .. } if *start > now && ids.contains(&climate)));
     let natural = WeatherState {
         seed: state.seed,
         overrides: state.overrides.iter().filter(|o| !matches!(o, sf_weather::Override::Force { .. })).cloned().collect(),
@@ -316,5 +322,34 @@ mod tests {
         assert_eq!(parse_weather("My_Mod/Heatwave"), Ok(RecordId::new("my_mod/heatwave")));
         let err = parse_weather("gale").unwrap_err();
         assert!(err.contains("windy") && err.contains("blizzard"), "{err}");
+    }
+
+    /// A live force supersedes the forces a set-back clock left in the future: Cloudy forced at
+    /// 20:00, the clock set back to 06:00 and Foggy forced there, every climate shows Foggy past
+    /// 20:00 too (owner 2026-12-14: the cloud lab's pick reverted to Cloudy after a few seconds).
+    #[test]
+    fn a_live_force_supersedes_forces_left_in_the_future() {
+        let mut db = sf_records::RecordDb::new();
+        db.register::<tes3::esp::Region>("REGN").unwrap();
+        db.register::<tes3::esp::Cell>("CELL").unwrap();
+        mw_weather::register_kinds(&mut db).unwrap();
+        let esm = db.add_source("Test.esm", &[]);
+        db.define(esm, RecordId::new("Test Region"), tes3::esp::Region { id: "Test Region".into(), name: "Test Region".into(), ..Default::default() }).unwrap();
+        let cell = tes3::esp::Cell { region: Some("Test Region".into()), data: tes3::esp::CellData { grid: (0, 0), ..Default::default() }, ..Default::default() };
+        db.define(esm, RecordId::new("Test Cell"), cell).unwrap();
+        mw_weather::MwWeather::build(&db, None).define_into(&mut db, &[esm]).unwrap();
+        let setup = super::WeatherSetup::build(&db, glam::DVec3::ZERO, 12.0, None, 7);
+        let (book, mut state) = (setup.book.clone(), setup.state.clone());
+        #[allow(clippy::cast_possible_truncation)]
+        let climates: Vec<_> = (0..book.climate_count()).map(|i| sf_weather::ClimateIx(i as u32)).collect();
+        assert!(!climates.is_empty());
+        let (cloudy, foggy) = (RecordId::new("mw_weather/cloudy"), RecordId::new("mw_weather/foggy"));
+        super::force_live(&book, &mut state, &climates, Some(&cloudy), 20.0, Some(0.0));
+        super::force_live(&book, &mut state, &climates, Some(&foggy), 6.0, Some(0.0));
+        for t in [6.0, 19.9, 20.0, 20.1, 40.0, 500.0] {
+            for &c in &climates {
+                assert_eq!(book.preset_id(state.current(&book, c, t).unwrap()), &foggy, "climate {c:?} at {t} h");
+            }
+        }
     }
 }

@@ -95,7 +95,7 @@ impl CloudLab {
 pub fn add(app: &mut App) {
     app.insert_resource(CloudLab::new(mw_base::GAME.dir().ok().map(|d| d.join(mw_weather::CLOUD_RECORDS))))
         .add_systems(Startup, spawn_line)
-        .add_systems(Update, (track, start, line).chain());
+        .add_systems(Update, (track, start, hold, line).chain());
     register(app);
 }
 
@@ -151,11 +151,7 @@ fn register(app: &mut App) {
             let at = (h.clamp(0.0, 24.0) * MS_PER_HOUR as f64) as u64;
             clock.now.0 = clock.now.0 / day * day + at;
             // A test scene holds the picked weather: the hour moves the sun, never the weather schedule (owner 2026-12-14).
-            if let Some(id) = world.get_resource::<CloudLab>().and_then(|l| l.pick.clone())
-                && let Err(why) = force(world, &id)
-            {
-                return why.to_owned();
-            }
+            hold(world);
             format!("hour {h:.2}")
         })
         .kit_value("lab-hour", |world| Some(KitValue::Float(world.get_resource::<GameClock>()?.now.hours().rem_euclid(24.0))));
@@ -243,6 +239,23 @@ fn force(world: &mut World, id: &RecordId) -> Result<(), &'static str> {
     let mut weather = world.get_resource_mut::<WorldWeather>().ok_or("no weather in this run")?;
     mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(id), clock, Some(0.0));
     Ok(())
+}
+
+/// The test scene holds its pick (owner 2026-12-14): whenever a climate shows another weather at the clock's time (the clock
+/// set back before the pick by the hour slider or a key, a schedule), the pick is forced again there. Runs every frame;
+/// forces only on a difference, so a running clock adds nothing to the save state.
+fn hold(world: &mut World) {
+    let Some(id) = world.get_resource::<CloudLab>().and_then(|l| l.pick.clone()) else { return };
+    let (Some(records), Some(clock), Some(map), Some(weather)) =
+        (world.get_resource::<WeatherRecords>(), world.get_resource::<GameClock>(), world.get_resource::<WorldWeatherMap>(), world.get_resource::<WorldWeather>())
+    else {
+        return;
+    };
+    let (book, now) = (&records.0, clock.now.hours());
+    let held = map.climates().iter().all(|&c| weather.0.current(book, c, now).is_none_or(|p| *book.preset_id(p) == id));
+    if !held && let Err(why) = force(world, &id) {
+        warn!("cloud-lab: cannot hold {}: {why}", weather_name(&id));
+    }
 }
 
 /// "Reset this weather": the file's values for the picked weather.
@@ -357,7 +370,7 @@ mod tests {
     use sf_weather_bevy::sf_weather::WeatherBook;
     use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
 
-    use super::{genus_options, is_edited, live_text, register, track, weather_options, CloudLab, ACTIONS, GENERA, WEATHERS};
+    use super::{genus_options, hold, is_edited, live_text, register, track, weather_options, CloudLab, ACTIONS, GENERA, WEATHERS};
 
     /// The shipped weather records (the book's presets, and the clouds file's text) over one test region.
     fn db_with(clouds: &str) -> RecordDb {
@@ -393,7 +406,7 @@ mod tests {
             .insert_resource(CloudLab::new(Some(file)))
             .init_resource::<KitToast>()
             .insert_resource(ActiveKit { scene: "level-cloud-lab".into(), kit: Kit::parse(&mw_base::GAME.text("levels/cloud-lab.kit.ron")).expect("the lab's kit parses") })
-            .add_systems(Update, track);
+            .add_systems(Update, (track, hold).chain());
         register(&mut app);
         app.update();
         app
@@ -557,6 +570,56 @@ mod tests {
             let p = state.current(&book, c, now).expect("a weather");
             assert_eq!(book.preset_id(p), &id, "climate {c:?} keeps the pick at an earlier hour");
         }
+    }
+
+    /// Every climate shows weather `id` at the clock's time.
+    fn assert_shows(app: &App, id: &RecordId, when: &str) {
+        let book = book(app);
+        let now = app.world().resource::<GameClock>().now.hours();
+        let state = &app.world().resource::<WorldWeather>().0;
+        for &c in app.world().resource::<WorldWeatherMap>().climates() {
+            let p = state.current(&book, c, now).expect("a weather");
+            assert_eq!(book.preset_id(p), id, "climate {c:?} at {now:.2} h, {when}");
+        }
+    }
+
+    /// The owner's run 3 (2026-12-14): Cloudy picked at 20:00, the clock running x120 (T), the hour slider dragged up to 20:00 and
+    /// back to 06:30, Foggy picked, one of its sliders edited (its button relabels). Foggy stays on every climate while
+    /// the clock runs a whole day on; the clock set back past the pick by a key (no lab action) does not bring Cloudy back.
+    #[test]
+    fn the_pick_holds_while_the_clock_runs_after_the_hour_was_dragged() {
+        use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
+        let mut app = app(&db_with(&shipped()), temp_file("hold"));
+        press(app.world_mut(), "hour", Some(KitValue::Float(20.0))).unwrap();
+        let cloudy = pick_weather(&mut app, "mw_weather/cloudy");
+        for h in (29..=80).chain((26..80).rev()) {
+            press(app.world_mut(), "hour", Some(KitValue::Float(f64::from(h) * 0.25))).unwrap();
+            app.update();
+        }
+        assert_shows(&app, &cloudy, "the drag keeps Cloudy");
+        let foggy = pick_weather(&mut app, "mw_weather/foggy");
+        press(app.world_mut(), "density", Some(KitValue::Float(1.5))).unwrap();
+        assert!(weather_options(app.world()).iter().any(|o| o == "Foggy (edited)"));
+        // x120 game time at 60 frames a second: 2 game seconds a frame; steps of 30 game seconds keep the test short.
+        let step = MS_PER_HOUR / 120;
+        for frame in 0..(24 * 120) {
+            app.world_mut().resource_mut::<GameClock>().now.0 += step;
+            app.update();
+            if frame % 60 == 0 {
+                assert_shows(&app, &foggy, &format!("frame {frame}"));
+            }
+        }
+        assert_shows(&app, &foggy, "a day later");
+        let back = app.world().resource::<GameClock>().now.0 - 30 * MS_PER_HOUR;
+        app.world_mut().resource_mut::<GameClock>().now.0 = back;
+        app.update();
+        assert_shows(&app, &foggy, "the clock set back by a key");
+        let forces = app.world().resource::<WorldWeather>().0.overrides.len();
+        for _ in 0..600 {
+            app.world_mut().resource_mut::<GameClock>().now.0 += step;
+            app.update();
+        }
+        assert_eq!(app.world().resource::<WorldWeather>().0.overrides.len(), forces, "a held pick adds nothing while the clock runs");
     }
 
     /// The shipped genera shape the table, and a changed genus record reaches it through a reload.

@@ -566,3 +566,9 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
   Overcast and Rain, small heaps for Clear, piled towers for Cloudy)? 2. does Thunderstorm show towers with an anvil, and
   does Windy move its clouds visibly faster than Clear? 3. are Rain, Snow and Blizzard decks dark and soft rather than
   lumpy? 4. does a slider change only the picked weather, and does Reset bring it back (and is the panel now clear)?
+- Owner run 3, 2026-12-14 (notes, not acted on): "Clear alright; high-altitude clouds need more variety, look artificial
+  (repetitive, clear borders, geometric). Cloudy not cloudy enough: coverage 0.5 at least (done 655daed2). Foggy very foggy,
+  good. Could not test the rest: the weather kept reverting." Cause of the revert: the hour slider re-forced the pick at
+  every hour it passed, so after a drag back a force of the old pick lay ahead of the clock (running after T) and took the
+  weather back when reached. Fixed: a live force supersedes forces left in the future, and the lab holds its pick whatever
+  the clock does; a relabelled weather button ("(edited)") is renamed in place, no panel rebuild. Run 4 awaiting owner.

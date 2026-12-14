@@ -53,7 +53,8 @@ pub struct KitSlider {
 #[derive(Component, Clone, Debug)]
 pub struct KitValueText(pub String);
 
-/// The options line of a choice row with provided options, and the list it was built from (a changed list rebuilds the panel).
+/// The options line of a choice row with provided options, and the list it shows (a list of another length rebuilds the
+/// panel; a relabelled one renames the buttons in place).
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct KitOptionsLine {
     pub row: String,
@@ -252,6 +253,22 @@ pub(crate) fn rebuild(world: &mut World, mut built: Local<Option<(usize, u64)>>)
     }
 }
 
+/// Renames an options line's buttons (in index order) to `options`, and records them as its list.
+fn relabel(world: &mut World, line: Entity, options: &[String]) {
+    let buttons: Vec<Entity> = world.entity(line).get::<Children>().map(|c| c.iter().collect()).unwrap_or_default();
+    for (b, label) in buttons.into_iter().zip(options) {
+        let Some(t) = world.entity(b).get::<Children>().and_then(|c| c.first().copied()) else { continue };
+        if let Some(mut text) = world.get_mut::<Text>(t)
+            && text.0 != *label
+        {
+            text.0.clone_from(label);
+        }
+    }
+    if let Some(mut l) = world.get_mut::<KitOptionsLine>(line) {
+        l.built = options.to_vec();
+    }
+}
+
 /// Moves sliders, value texts and the live options to the values now (a change from the console,
 /// BRP or a key moves the widget; a drag is never pulled back: [`KitSlider::seen`]).
 pub(crate) fn sync(world: &mut World) {
@@ -260,12 +277,23 @@ pub(crate) fn sync(world: &mut World) {
     }
     let Some(kit) = world.get_resource::<ActiveKit>().cloned() else { return };
     let look = Look::read(world);
-    // A provided option list that changed (a weather added by a reload): rebuild the panel.
-    let mut lines = world.query::<&KitOptionsLine>();
-    let stale = lines.iter(world).any(|l| kit.kit.row(&l.row).is_some_and(|r| matches!(crate::resolved(world, r), Row::Choice { options, .. } if options != l.built)));
-    if stale {
+    // A provided option list that changed. Same length (a label that says "(edited)"): the buttons are renamed in place,
+    // so nothing under the cursor is despawned or moves to another index. Another length (a weather added by a reload):
+    // rebuild the panel.
+    let mut lines = world.query::<(Entity, &KitOptionsLine)>();
+    let changed: Vec<(Entity, Vec<String>, bool)> = lines
+        .iter(world)
+        .filter_map(|(e, l)| match crate::resolved(world, kit.kit.row(&l.row)?) {
+            Row::Choice { options, .. } if options != l.built => Some((e, options.clone(), options.len() == l.built.len())),
+            _ => None,
+        })
+        .collect();
+    if changed.iter().any(|(_, _, same_len)| !same_len) {
         world.resource_mut::<KitPanel>().generation += 1;
         return;
+    }
+    for (line, options, _) in changed {
+        relabel(world, line, &options);
     }
     let mut rows = world.query::<&KitRowNode>();
     let shown: Vec<String> = rows.iter(world).map(|r| r.0.clone()).collect();

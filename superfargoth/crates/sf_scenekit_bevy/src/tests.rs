@@ -250,7 +250,8 @@ fn answering_a_check_writes_one_verdict_row() {
 }
 
 /// A choice whose options come from the scene (`options_from`): the panel lists what the provider gives, a press carries the
-/// index into that list, and a list that changes rebuilds the panel.
+/// index into that list, a relabelled list renames the buttons in place (same entities, same index: a click is never
+/// misrouted), and a longer list rebuilds the panel.
 #[test]
 fn a_choice_takes_its_options_from_the_scene() {
     #[derive(Resource)]
@@ -282,6 +283,22 @@ fn a_choice_takes_its_options_from_the_scene() {
     assert_eq!(labels(&mut app), 3, "one button per provided option");
     assert_eq!(press(app.world_mut(), "pick", Some(KitValue::Index(2))).unwrap(), "picked quince");
     assert_eq!(app.world().resource::<Fruit>().1, 2);
+    let buttons = |app: &mut App| {
+        let mut q = app.world_mut().query::<(Entity, &KitButton, &Children)>();
+        let found: Vec<(Entity, KitButton, Entity)> = q.iter(app.world()).filter(|(_, b, _)| matches!(b, KitButton::Row { .. })).map(|(e, b, c)| (e, b.clone(), c[0])).collect();
+        found.into_iter().map(|(e, b, t)| (e, b, app.world().get::<Text>(t).unwrap().0.clone())).collect::<Vec<_>>()
+    };
+    let before = buttons(&mut app);
+    app.world_mut().resource_mut::<Fruit>().0[1] = "fig (edited)".into();
+    app.update();
+    app.update();
+    let after = buttons(&mut app);
+    assert_eq!(after.iter().map(|(e, b, _)| (*e, b.clone())).collect::<Vec<_>>(), before.iter().map(|(e, b, _)| (*e, b.clone())).collect::<Vec<_>>(), "no rebuild: same buttons, same indices");
+    let fig = after.iter().find(|(_, b, _)| *b == KitButton::Row { row: "pick".into(), value: Some(KitValue::Index(1)) }).unwrap();
+    assert_eq!(fig.2, "fig (edited)", "the button is renamed in place");
+    app.world_mut().trigger(Activate { entity: fig.0 });
+    app.update();
+    assert_eq!(app.world().resource::<Fruit>().1, 1, "a click on the renamed button picks its own option");
     app.world_mut().resource_mut::<Fruit>().0.push("pear".into());
     app.update();
     app.update();
