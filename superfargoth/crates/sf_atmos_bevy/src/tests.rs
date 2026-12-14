@@ -223,6 +223,24 @@ fn froxels_switch_off_keeps_the_fog() {
     assert_eq!((volume.size, volume.params.w), (high.size, 1.0));
 }
 
+/// `sky.clouds.checkerboard` off at the console layer makes the render frame trace every half-res pixel
+/// (the trace target follows `quality.checkerboard`, `render.rs` `trace_size`); on brings the checkerboard back.
+#[test]
+fn cloud_checkerboard_tunable_reaches_the_frame() {
+    let mut app = switch_app();
+    assert!(TUNABLES.iter().any(|d| d.name() == "sky.clouds.checkerboard"), "in the catalogue");
+    app.update();
+    app.world_mut().run_system_once(drive).unwrap();
+    assert!(app.world().resource::<CloudFrame>().settings.quality.checkerboard, "default: the checkerboard");
+    for on in [false, true] {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("sky.clouds.checkerboard", if on { "true" } else { "false" }, sf_tunables_bevy::SetBy::Console));
+        app.update();
+        app.world_mut().run_system_once(drive).unwrap();
+        assert_eq!(app.world().resource::<Clouds>().settings.quality.checkerboard, on);
+        assert_eq!(app.world().resource::<CloudFrame>().settings.quality.checkerboard, on, "the render frame follows");
+    }
+}
+
 /// FS-L2: the render world records the grid each frame (`History::froxels`, `None` while the switch
 /// is off), so the first frame back blends no stale history; the next one does.
 #[test]

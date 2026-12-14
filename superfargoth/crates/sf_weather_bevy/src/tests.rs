@@ -273,6 +273,28 @@ fn frame_drives_clouds_and_fog() {
     assert!((clouds.wind.length() - 15.0).abs() < 1e-3);
 }
 
+/// `sky.haze.scale` and `sky.fog.scale` (cloud lab "Image" tab, WE-23) multiply the weather's haze and fog densities.
+#[test]
+fn look_scales_multiply_haze_and_fog() {
+    let mut app = sky_app();
+    app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+    app.world_mut().resource_mut::<WorldWeather>().0.force(&id("land"), &id("overcast"), -100.0, Some(0.0), Some(1e4));
+    set_hours(&mut app, 10.0);
+    let haze = app.world().resource::<sf_sky_bevy::WeatherState>().0.haze;
+    let fog = app.world().resource::<sf_atmos_bevy::Fog>().settings.height.density;
+    assert!(haze > 0.0 && fog > 0.0);
+    for (name, value) in [("sky.haze.scale", "0.5"), ("sky.fog.scale", "0.25")] {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, sf_tunables_bevy::SetBy::Console));
+    }
+    app.update();
+    set_hours(&mut app, 10.01);
+    let w = app.world();
+    let frame = &w.resource::<CurrentWeather>().frame;
+    assert!((w.resource::<sf_sky_bevy::WeatherState>().0.haze - 0.5 * frame.sky.haze).abs() < 1e-4 * haze);
+    assert!((w.resource::<sf_atmos_bevy::Fog>().settings.height.density - 0.25 * frame.fog.height.density).abs() < 1e-4 * fog);
+    assert!(TUNABLES.iter().any(|d| d.name() == "sky.haze.scale") && TUNABLES.iter().any(|d| d.name() == "sky.fog.scale"));
+}
+
 /// A forced change clear -> overcast over 2 h glides (no step larger than a
 /// smooth ramp's) and the clouds lead the fog (weather.md "Transitions").
 #[test]

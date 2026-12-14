@@ -442,7 +442,9 @@ mod tests {
     fn the_panel_lists_every_weather_and_binds_only_what_exists() {
         let app = app(&db_with(&shipped()), temp_file("reach"));
         let kit = app.world().resource::<ActiveKit>().kit.clone();
-        let known: Vec<&str> = sf_atmos_bevy::TUNABLES.iter().map(|d| d.name()).collect();
+        let lists = [sf_atmos_bevy::TUNABLES, sf_weather_bevy::TUNABLES, mw_environment_bevy::look::TUNABLES, sf_sky_bevy::sf_sky::exposure::TUNABLES];
+        let mut known: Vec<&str> = lists.iter().flat_map(|l| l.iter().map(|d| d.name())).collect();
+        known.extend(mw_devtools_bevy::live_switches::LIVE.iter().map(|l| l.def.name()));
         let actions = app.world().resource::<KitActions>().clone();
         kit.check_bindings(|n| known.contains(&n), |a| actions.has(a)).expect("every row binds something that exists");
         kit.check_options(|o| actions.has_options(o)).expect("the choices have their providers");
@@ -454,7 +456,7 @@ mod tests {
             assert!(kit.rows().any(|r| matches!(r, Row::Choice { options_from: Some(f), .. } if f == o)), "{o} feeds a row");
         }
         let names: Vec<&str> = kit.sections.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["Weather", "All weathers", "Scene"]);
+        assert_eq!(names, ["Weather", "All weathers", "Scene", "Image"]);
         assert!(kit.rows().all(|r| !matches!(r.bind(), Ok(Bind::Tunable(t)) if t == "sky.clouds.noise.v2")), "no old / new toggle");
 
         let presets = book(&app).preset_genera();

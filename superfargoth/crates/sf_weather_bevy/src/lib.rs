@@ -47,6 +47,8 @@ use sf_sky_bevy::{GameClock, SkyConfig, SkySystems};
 use sf_weather::{ClimateIx, ClimateRaster, MAP_SIZE, Site, WeatherBook, WeatherFrame, WeatherInput, WeatherMap, WeatherState, evaluate_into};
 use sf_wind_bevy::WindField;
 use sf_wind_bevy::sf_wind::WindSourceId;
+use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
+use sf_tunables_bevy::TunablesAppExt;
 use smallvec::SmallVec;
 
 pub use sf_surface;
@@ -56,6 +58,41 @@ mod fx;
 mod surface;
 #[cfg(test)]
 mod tests;
+
+/// `sky.haze.scale`: x the weather's haze (aerosol density of the sky medium) after its hour curve and any
+/// [`WeatherOverrides::haze`]. A look knob over the records (cloud lab "Image" tab, WE-23): 1 = the weather's own.
+pub const HAZE_SCALE: Def<f32> = def!(float "sky.haze.scale" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("Distance haze: x the weather's haze (1 = the weather's own, 0 = no aerosols, only the air's blue)")
+    .source(Source::Reference("identity: the weather records' haze unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// `sky.fog.scale`: x the weather's fog densities (height fog and banks), on top of [`WeatherOverrides::fog_scale`].
+pub const FOG_SCALE: Def<f32> = def!(float "sky.fog.scale" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("Weather fog: x the weather's height fog and fog banks (1 = the weather's own, 0 = none)")
+    .source(Source::Reference("identity: the weather records' fog unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// This crate's tunables (the game catalog lists them).
+pub const TUNABLES: &[&dyn AnyDef] = &[&HAZE_SCALE, &FOG_SCALE];
+
+/// [`HAZE_SCALE`] and [`FOG_SCALE`] as the apply systems read them.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct WeatherLookScale {
+    pub haze: f32,
+    pub fog: f32,
+}
+
+impl Default for WeatherLookScale {
+    fn default() -> Self {
+        Self { haze: HAZE_SCALE.default_value(), fog: FOG_SCALE.default_value() }
+    }
+}
 
 pub use surface::{ProbeRequest, ProbeStatus, SurfaceDebug, SurfaceProbe, WorldSurface, dump as surface_dump, set as surface_set};
 pub use fx::{
@@ -194,6 +231,7 @@ impl Plugin for WeatherPlugin {
             .init_resource::<WeatherSite>()
             .init_resource::<CurrentWeather>()
             .init_resource::<WeatherOverrides>()
+            .init_resource::<WeatherLookScale>()
             .init_resource::<WeatherStats>()
             .init_resource::<LightningFlash>()
             .init_resource::<PrecipWind>()
@@ -224,6 +262,8 @@ impl Plugin for WeatherPlugin {
             );
         app.add_systems(bevy_app::Last, surface::probe_to_console);
         surface::register_console(app);
+        let _bound = app.add_tunable(&HAZE_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.haze = v);
+        let _bound = app.add_tunable(&FOG_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.fog = v);
     }
 }
 
@@ -328,6 +368,7 @@ fn update_map(
 fn apply_sky(
     current: Res<CurrentWeather>,
     overrides: Res<WeatherOverrides>,
+    scale: Res<WeatherLookScale>,
     sky: Option<ResMut<sf_sky_bevy::WeatherState>>,
 ) {
     let Some(mut sky) = sky else { return };
@@ -335,7 +376,7 @@ fn apply_sky(
         return;
     }
     let f = &current.frame.sky;
-    let haze = overrides.haze.unwrap_or(f.haze);
+    let haze = overrides.haze.unwrap_or(f.haze) * scale.haze.max(0.0);
     let dust = overrides.dust.unwrap_or(f.dust);
     let cover = overrides
         .clouds
@@ -406,11 +447,12 @@ pub fn cloud_wind(wind: Vec2, speed: f32) -> Vec2 {
     wind.try_normalize().unwrap_or(Vec2::X) * speed.max(0.0)
 }
 
-/// The fog: the frame's weather part, densities × `fog_scale`, its sky fill × the deck's share of it by day.
+/// The fog: the frame's weather part, densities × `fog_scale` × `sky.fog.scale`, its sky fill × the deck's share of it by day.
 #[allow(clippy::needless_pass_by_value)]
 fn apply_fog(
     current: Res<CurrentWeather>,
     overrides: Res<WeatherOverrides>,
+    scale: Res<WeatherLookScale>,
     sky: Option<Res<sf_sky_bevy::CurrentSky>>,
     fog: Option<ResMut<sf_atmos_bevy::Fog>>,
 ) {
@@ -420,7 +462,7 @@ fn apply_fog(
     }
     let mut settings = fog_settings(
         &current.frame.fog,
-        overrides.fog_scale.unwrap_or(1.0),
+        overrides.fog_scale.unwrap_or(1.0) * scale.fog,
         &fog.settings,
     );
     if let Some(sky) = sky {

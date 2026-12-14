@@ -9920,6 +9920,8 @@ dependencies = [
  "sf_records",
  "sf_sky_bevy",
  "sf_surface",
+ "sf_tunables",
+ "sf_tunables_bevy",
  "sf_weather",
  "sf_wind_bevy",
  "smallvec",

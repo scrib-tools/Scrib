@@ -40,6 +40,16 @@ Kit(
       Toggle( id: "shafts", label: "Sky shafts (scene)", tunable: "sky.sun_vis.sky" ),
       Slider( id: "hour", label: "Hour (scene)", action: "lab-hour", min: 0, max: 24, step: 0.25, unit: "h" ),
     ]),
+    // Image (WE-23, owner 2026-12-14 "blurry / mushed out"): what flattens or softens the clouds, each live. Defaults = the game.
+    ( name: "Image", rows: [
+      Choice( id: "tonemap", label: "Tonemapper", tunable: "render.tonemap", options: ["tony_mcmapface", "aces_fitted", "agx", "khronos_pbr_neutral"] ),
+      Slider( id: "exposure", label: "Exposure (stops brighter)", tunable: "exposure.compensation_stops", min: -3, max: 3, step: 0.25, unit: "stops" ),
+      Choice( id: "eye", label: "Eye adaptation", tunable: "exposure.mode", options: ["auto", "schedule"] ),
+      Slider( id: "haze", label: "Distance haze (x weather)", tunable: "sky.haze.scale", min: 0, max: 2, step: 0.05 ),
+      Slider( id: "fog", label: "Weather fog (x weather)", tunable: "sky.fog.scale", min: 0, max: 2, step: 0.05 ),
+      Toggle( id: "checker", label: "Clouds: quarter of the pixels per frame", tunable: "sky.clouds.checkerboard" ),
+      Toggle( id: "history", label: "Clouds: smoothed over many frames", tunable: "sky.clouds.history.enabled" ),
+    ]),
   ],
   checks: [
     ( id: "WE-22", look_for: "the panel opens on Cloudy: pick each weather button in turn and look up for a few seconds; the bottom line names the weather and its genus; the sliders show that weather's own values. Drag one: the line says edited", questions: [
@@ -47,6 +57,12 @@ Kit(
       "Does Thunderstorm show towers with an anvil, and Windy move its clouds visibly faster than Clear?",
       "Are the clouds of the heavy-rain weathers (rain, snow, blizzard) dark and soft rather than lumpy?",
       "Does a slider change only the picked weather, and does Reset bring it back?",
+    ]),
+    ( id: "WE-23", look_for: "pick Thunderstorm, then Cloudy; in the Image tab flip one row at a time and look at the cloud edges and the far towers", questions: [
+      "With Weather fog at 0, do the thunderstorm's towers get clear outlines at a distance?",
+      "Does the aces_fitted tonemapper give the clouds the contrast you want (darker undersides, brighter tops)?",
+      "With both cloud toggles off, are the cloud edges sharper, and is any shimmer acceptable?",
+      "Does halving the distance haze make Cloudy's far clouds crisper without the sky looking wrong?",
     ]),
   ],
 )

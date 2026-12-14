@@ -144,6 +144,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &SUN_VIS_SKY,
     &SUN_VIS_SKY_DISTANCE,
     &FROXELS_ENABLED,
+    &CLOUD_CHECKERBOARD,
 ];
 pub use transparent::{FroxelFogExt, FroxelFogMaterial, FroxelVolume};
 pub use weather_map::CloudWeatherMap;
@@ -551,11 +552,23 @@ impl Plugin for CloudsPlugin {
     }
 }
 
+/// `sky.clouds.checkerboard`: the cloud trace runs a quarter of the half-resolution pixels per frame
+/// ([`sf_atmos::CloudQuality::checkerboard`], on in every preset but `ULTRA`). Off traces every half-res
+/// pixel each frame: about 4x the trace pass, edges 2.68 -> 1.80 half-res texels wide (`sf_atmos`
+/// `temporal_edge_tests`, 2026-12-14). Live: the trace target is sized per frame.
+pub const CLOUD_CHECKERBOARD: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.clouds.checkerboard" = true)
+    .help("Clouds trace a quarter of their pixels per frame (cheap, softer edges); off traces them all every frame (sharper, about 4x the trace cost)")
+    .source(sf_tunables::Source::BevyDefault("sf_atmos::CloudQuality::HIGH.checkerboard"))
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
 /// FS-L2 (feature-switches.md "Live in Bevy"): [`FroxelsEnabled`] and its tunable [`FROXELS_ENABLED`].
 fn add_froxel_switch(app: &mut App) {
     app.init_resource::<FroxelsEnabled>();
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &FROXELS_ENABLED).bind_resource(|f: &mut FroxelsEnabled, on| f.0 = on);
     sf_tunables_bevy::TunablesAppExt::add_feature_switch(app, &FROXELS);
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_CHECKERBOARD)
+        .bind_resource(|c: &mut Clouds, on| c.settings.quality.checkerboard = on);
 }
 
 fn create_shadow_image(mut images: ResMut<Assets<Image>>, mut cloud_images: ResMut<CloudImages>, clouds: Res<Clouds>) {

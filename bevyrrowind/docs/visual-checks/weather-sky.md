@@ -573,3 +573,13 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
   weather back when reached. Fixed: a live force supersedes forces left in the future, and the lab holds its pick whatever
   the clock does; a relabelled weather button ("(edited)") is renamed in place, no panel rebuild. Run 4 awaiting owner.
 - Owner 2026-12-14 run 4: PASSED. The pick holds; "the weathers are much better now"; "Thunderstorm looks great". Owner tuned and saved Overcast (coverage 0.75, base 1 980 m, density 3.0, wetness 1.0, cirrus 1.0), Rain and Windy in the lab. Next issue (own check): "blurry / mushed out, lacks contrast, no clear boundaries on the thunderstorms; maybe the fog; probably the same generic issue as the missing light rays".
+
+### WE-23: Cloud contrast levers (Image tab)
+
+Awaiting owner (built 2026-12-14; the fixes are not built, defaults unchanged). `scene level-cloud-lab`, panel (Ctrl+Backspace) "Image" tab,
+each row live: Tonemapper (game: tony_mcmapface), Exposure, Eye adaptation, Distance haze (x the weather's), Weather fog (x the
+weather's), "Clouds: quarter of the pixels per frame" (off: every pixel, ~4x trace cost), "Clouds: smoothed over many frames" (off:
+short history, sharper, more shimmer). Why each: ledger sky-weather 2026-12-14 "Cloud contrast diagnosis" (storm fog erases towers past
+~3 km; Tony 30 % flatter than ACES in the mids; edges 8-12 px at 1440p). Reach: `cloud_lab` test
+`the_panel_lists_every_weather_and_binds_only_what_exists`. Questions: the kit's WE-23 (fog at 0 shows storm outlines? ACES contrast
+wanted? toggles off sharper and shimmer acceptable? half haze crisper?).
