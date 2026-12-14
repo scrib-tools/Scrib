@@ -66,6 +66,7 @@ fn state(gpu: bool) -> TerrainState {
             layers: None,
         }),
         gate: SelectGate::default(),
+        finest_lod: MIN_LOD,
     }
 }
 

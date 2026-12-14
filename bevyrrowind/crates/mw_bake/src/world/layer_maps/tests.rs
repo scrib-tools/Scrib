@@ -119,3 +119,25 @@ fn orm_specular_and_diffusespec_companions_become_ao_roughness() {
     assert_eq!(layer(&layers, "c").arm.as_deref(), Some("textures/tx_c_diffusespec.png"));
     assert_eq!(layers.companion_counts(), (0, 3));
 }
+
+/// A height-normal companion (`_nh` in a PBR pack) is the layer's normal and its height: decoded as
+/// `LayerFile::Height` its alpha is the canonical R; a layer with a plain `_n` or none has no height
+/// source (its albedo alpha stays 255, flat).
+#[test]
+fn a_height_normal_companion_gives_the_layer_a_height() {
+    let names = ["a", "b"];
+    let pack = MemSource::new("pack")
+        .with("textures/tx_a_nh.png", png([128, 128, 255, 77]))
+        .with("textures/tx_b_n.png", png([128, 128, 255, 255]));
+    let vfs = Vfs::builder().mount(data(&names)).mount(pack).build();
+    let pbr = TextureSection { profile: Some("wareya-pbr".into()), ..TextureSection::default() };
+    let sources = TextureSources::from_sections([(1..2, "pack", &pbr)]);
+    let layers = MwLayers::with_sources(&db(&vfs), &vfs, &sources);
+    let a = layer(&layers, "a");
+    assert_eq!((a.normal.as_deref(), a.height.as_deref()), (Some("textures/tx_a_nh.png"), Some("textures/tx_a_nh.png")));
+    assert_eq!(texel(&layers, &vfs, "textures/tx_a_nh.png", LayerFile::Height), [77, 0, 0, 255]);
+    assert_eq!(layer(&layers, "b").height, None, "a plain normal carries no height");
+    // The default profile reads `_nh` the same way (OpenMW's order); the height source is in `{l:?}`, so in the fingerprint.
+    let default = MwLayers::new(&db(&vfs), &vfs);
+    assert_eq!(layer(&default, "a").height.as_deref(), Some("textures/tx_a_nh.png"));
+}

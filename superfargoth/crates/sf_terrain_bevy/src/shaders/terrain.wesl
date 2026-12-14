@@ -3,7 +3,7 @@
 // clustered lights, fog and atmosphere match every other object.
 
 import super::common;
-import super::common::{DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at};
+import super::common::{MIN_LOD, DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at};
 import super::surface::terrain_surface;
 import super::far_shadow::far_shadow_term;
 // Surface weather (surface-weather.md "Shader integration"): the shared layer on the view's
@@ -72,12 +72,13 @@ fn vertex(v: Vertex) -> TerrainVertexOutput {
 }
 
 fn lod_color(lod: f32) -> vec3<f32> {
-    var palette = array<vec3<f32>, 12>(
+    var palette = array<vec3<f32>, 15>(
+        vec3<f32>(0.6, 1.0, 1.0), vec3<f32>(0.8, 1.0, 0.6), vec3<f32>(1.0, 0.85, 0.6),
         vec3<f32>(1.0, 1.0, 1.0), vec3<f32>(1.0, 0.4, 0.8), vec3<f32>(1.0, 0.2, 0.2), vec3<f32>(1.0, 0.6, 0.1),
         vec3<f32>(1.0, 1.0, 0.2), vec3<f32>(0.4, 1.0, 0.2), vec3<f32>(0.1, 0.9, 0.7), vec3<f32>(0.2, 0.6, 1.0),
         vec3<f32>(0.4, 0.3, 1.0), vec3<f32>(0.7, 0.3, 0.9), vec3<f32>(0.5, 0.5, 0.5), vec3<f32>(0.2, 0.2, 0.2),
     );
-    let i = clamp(i32(floor(lod)) + 2, 0, 10);
+    let i = clamp(i32(floor(lod)) - MIN_LOD, 0, 13);
     return mix(palette[i], palette[i + 1], fract(lod));
 }
 

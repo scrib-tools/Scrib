@@ -9,11 +9,11 @@ pub const P_ORIGIN: usize = 1;
 pub const P_MISC: usize = 2;
 pub const P_VALID: usize = 3;
 pub const P_MORPH: usize = 4;
-pub const P_HEIGHT: usize = 16;
-pub const P_LAYER: usize = 26;
-pub const P_MACRO: usize = 29;
-pub const P_DETAIL: usize = 39;
-pub const P_LAYERS: usize = 40;
+pub const P_HEIGHT: usize = P_MORPH + MORPH_LODS;
+pub const P_LAYER: usize = P_HEIGHT + HEIGHT_LEVELS;
+pub const P_MACRO: usize = P_LAYER + LAYER_LEVELS;
+pub const P_DETAIL: usize = P_MACRO + MACRO_LEVELS;
+pub const P_LAYERS: usize = P_DETAIL + 1;
 /// Most layers the buffer holds (texture arrays allow 256 slices).
 pub const MAX_LAYERS: usize = 256;
 /// The far shadow map: (min x, min z, 1 / extent, base height), render
@@ -42,7 +42,9 @@ pub const LAYER_PLAIN: u32 = 2;
 pub const HEIGHT_LEVELS: usize = 10;
 pub const LAYER_LEVELS: usize = 3;
 pub const MACRO_LEVELS: usize = 10;
-pub const MORPH_LODS: usize = 12;
+/// One morph slot per CDLOD LOD, `MIN_LOD..=MAX_LOD`.
+#[allow(clippy::cast_sign_loss)]
+pub const MORPH_LODS: usize = (sf_terrain::cdlod::MAX_LOD - MIN_LOD + 1) as usize;
 
 pub const DEBUG_LOD: u32 = 1;
 pub const DEBUG_WIREFRAME: u32 = 2;
@@ -115,10 +117,11 @@ impl Params {
 impl Params {
     /// Layer `n`'s two slots (`common.wesl` `layer_tiling` .. `layer_top`): (tiling, displacement,
     /// flags [`LAYER_TRIPLANAR`] | [`LAYER_PLAIN`], p90 height) and (mean albedo, mean height).
-    pub fn set_layer(&mut self, n: usize, l: &sf_terrain::LayerInfo, shading: sf_terrain::LayerShading) {
+    /// `displacement_m`: the layer's resolved amplitude ([`crate::layer_displacement_m`]), not the baked one.
+    pub fn set_layer(&mut self, n: usize, l: &sf_terrain::LayerInfo, shading: sf_terrain::LayerShading, displacement_m: f32) {
         let plain = shading.anti_tiling == sf_terrain::AntiTiling::None;
         let flags = (u32::from(l.triplanar) * LAYER_TRIPLANAR) | (u32::from(plain) * LAYER_PLAIN);
-        self.0[P_LAYERS + 2 * n] = [f(l.tiling_m), f(l.displacement_m), flags, f(l.p90_height)];
+        self.0[P_LAYERS + 2 * n] = [f(l.tiling_m), f(displacement_m), flags, f(l.p90_height)];
         self.set_f(P_LAYERS + 2 * n + 1, [l.mean_albedo[0], l.mean_albedo[1], l.mean_albedo[2], l.mean_height]);
     }
 }
@@ -142,7 +145,7 @@ mod tests {
             source_edge: 512,
         };
         let mut p = Params::default();
-        p.set_layer(3, &l, sf_terrain::LayerShading::default());
+        p.set_layer(3, &l, sf_terrain::LayerShading::default(), l.displacement_m);
         assert_eq!(p.0[P_LAYERS + 6], [4.0f32.to_bits(), 0.05f32.to_bits(), LAYER_TRIPLANAR, 0.8f32.to_bits()]);
         assert_eq!(p.0[P_LAYERS + 7], [0.1f32, 0.2, 0.3, 0.45].map(f32::to_bits));
     }
@@ -161,7 +164,7 @@ mod tests {
             p90_height: 0.5,
             source_edge: 4,
         };
-        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None };
+        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None, displacement_m: None };
         let mut p = Params::default();
         for (n, (triplanar, shading, want)) in [
             (false, sf_terrain::LayerShading::default(), 0),
@@ -171,7 +174,7 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            p.set_layer(n, &l(triplanar), shading);
+            p.set_layer(n, &l(triplanar), shading, 0.0);
             assert_eq!(p.0[P_LAYERS + 2 * n][2], want, "layer {n}");
         }
     }

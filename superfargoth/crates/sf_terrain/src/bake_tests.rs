@@ -113,6 +113,7 @@ impl LayerSource for Layers {
             albedo_height: format!("{}.raw", id.as_str()),
             normal: None,
             arm: None,
+            height: (id.as_str() == "grass").then(|| "grass_h.raw".to_owned()),
             tiling_m: 3.0,
             triplanar: id.as_str() == "rock",
             displacement_m: 0.05,
@@ -134,6 +135,9 @@ impl Inputs for Host {
         Ok(Some(Digest::of(&self.read_file(path)?)))
     }
     fn read_file(&self, path: &str) -> Result<Vec<u8>, BakeError> {
+        if path == "grass_h.raw" {
+            return Ok([30, 0, 0, 255].repeat(4));
+        }
         let c = if path.starts_with("grass") { [60, 140, 40, 128] } else { [120, 120, 120, 200] };
         Ok(c.repeat(4))
     }
@@ -290,6 +294,9 @@ fn products_decode_and_agree_on_seams_and_levels() {
     // 2² sources under a 16² subject: never upsampled past the largest source (one block, 4²).
     assert_eq!((arrays.size, arrays.mips), (4, 3));
     assert_eq!(table.layers[0].source_edge, 2);
+    // The height file's R replaces the albedo's alpha (128 shipped); a layer with none keeps its own (200).
+    assert_eq!(table.layers[0].mean_height, 30.0 / 255.0, "grass: from its height file");
+    assert_eq!(table.layers[1].mean_height, 200.0 / 255.0, "rock: no height file, the albedo's alpha");
     // Three levels of one 16-byte block each, two layers, in each of the three arrays.
     for a in [&arrays.albedo_height, &arrays.normal, &arrays.ao_roughness] {
         assert_eq!(a.len(), 3 * 16 * 2);
@@ -609,4 +616,21 @@ fn height_p90_is_the_nearest_rank_percentile() {
     let paving = LayerImage { width: 20, height: 1, rgba };
     assert_eq!(height_percentile(&paving, 0.9), 200.0 / 255.0);
     assert_eq!(height_percentile(&LayerImage { width: 0, height: 0, rgba: Vec::new() }, 0.9), 0.0);
+}
+
+#[test]
+fn a_height_map_becomes_the_albedo_alpha_at_the_albedo_size() {
+    // 2x2 albedo, 4x2 height whose columns are 0, 100, 200, 100 (R): each albedo texel reads the
+    // bilinear height at its centre; colour is untouched.
+    let albedo = LayerImage { width: 2, height: 2, rgba: [[10, 20, 30, 255]; 4].concat() };
+    let row = [0u8, 100, 200, 100];
+    let height = LayerImage { width: 4, height: 2, rgba: (0..2).flat_map(|_| row.iter().flat_map(|&h| [h, 9, 9, 255])).collect() };
+    let out = albedo.clone().with_height(&height);
+    assert_eq!(out.rgba.chunks(4).map(|t| [t[0], t[1], t[2]]).collect::<Vec<_>>(), vec![[10, 20, 30]; 4]);
+    // Albedo texel 0 sits between height texels 0 and 1 (0 and 100): 50; texel 1 between 2 and 3: 150.
+    assert_eq!([out.rgba[3], out.rgba[7], out.rgba[11], out.rgba[15]], [50, 150, 50, 150]);
+    // Same size: exact copy of R.
+    let same = LayerImage { width: 2, height: 2, rgba: vec![7, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0, 10, 0, 0, 0] };
+    let out = albedo.with_height(&same);
+    assert_eq!([out.rgba[3], out.rgba[7], out.rgba[11], out.rgba[15]], [7, 8, 9, 10]);
 }

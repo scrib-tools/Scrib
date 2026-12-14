@@ -214,9 +214,15 @@ pub struct TerrainLayer {
     /// Ambient occlusion (R), perceptual roughness (G), metallic (B, dropped:
     /// terrain is dielectric), as glTF's ORM.
     pub arm: Option<String>,
+    /// A file whose height replaces `albedo_height`'s alpha (resampled to the albedo's size): packs that
+    /// ship height beside the normal map. [`LayerSource::decode`] returns it as [`LayerFile::Height`]
+    /// (height in R). `None`: the albedo's own alpha (255 everywhere = flat).
+    pub height: Option<String>,
     pub tiling_m: f32,
     pub triplanar: bool,
-    /// Detail displacement amplitude in meters (≤ 0.08 by default).
+    /// Detail displacement amplitude the adapter declares, meters (0 = none declared). The run time
+    /// resolves a layer's amplitude as its `sf.terrain.layer_shading` record's `displacement_m`, else
+    /// this when above 0, else the `terrain.detail.displacement_m` tunable (`terrain.md` "Layer shading").
     pub displacement_m: f32,
     /// Surface type record (footsteps, deformation material, grass rule).
     pub surface: Option<RecordId>,
@@ -230,12 +236,48 @@ pub struct LayerImage {
     pub rgba: Vec<u8>,
 }
 
+impl LayerImage {
+    /// This image with `height` (height in R) as its alpha, the height sampled bilinear at this image's texel
+    /// centres over the same wrapped unit square (so a different size lines up). Colour is untouched.
+    #[must_use]
+    pub fn with_height(mut self, height: &LayerImage) -> Self {
+        let (w, h) = (self.width.max(1) as usize, self.height.max(1) as usize);
+        let (hw, hh) = (height.width.max(1) as usize, height.height.max(1) as usize);
+        if height.rgba.len() < hw * hh * 4 || self.rgba.len() < w * h * 4 {
+            return self;
+        }
+        let at = |x: usize, y: usize| f32::from(height.rgba[((y % hh) * hw + (x % hw)) * 4]);
+        for y in 0..h {
+            for x in 0..w {
+                // Texel centre in the height image's texel units, minus half a texel for the bilinear corners.
+                #[allow(clippy::cast_precision_loss)]
+                let (u, v) = (
+                    (x as f32 + 0.5) * hw as f32 / w as f32 - 0.5,
+                    (y as f32 + 0.5) * hh as f32 / h as f32 - 0.5,
+                );
+                let (fu, fv) = (u.floor(), v.floor());
+                let (tx, ty) = (u - fu, v - fv);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+                let (x0, y0) = (fu.rem_euclid(hw as f32) as usize, fv.rem_euclid(hh as f32) as usize);
+                let top = at(x0, y0) * (1.0 - tx) + at(x0 + 1, y0) * tx;
+                let bottom = at(x0, y0 + 1) * (1.0 - tx) + at(x0 + 1, y0 + 1) * tx;
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let value = (top * (1.0 - ty) + bottom * ty).round().clamp(0.0, 255.0) as u8;
+                self.rgba[(y * w + x) * 4 + 3] = value;
+            }
+        }
+        self
+    }
+}
+
 /// Which map of a [`TerrainLayer`] a file is read as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum LayerFile {
     AlbedoHeight,
     Normal,
     Arm,
+    /// A height map ([`TerrainLayer::height`]): the height in R, canonical (0 low, 255 high).
+    Height,
 }
 
 /// The host's terrain layers: records and a texture decoder (adapters
@@ -741,7 +783,8 @@ impl Step for LayerTableStep {
     fn version(&self) -> u32 {
         // 3: `LayerInfo::source_edge` (T6).
         // 4: `LayerInfo::p90_height` (W6b).
-        4
+        // 5: the layer's height map (`TerrainLayer::height`) is the height channel.
+        5
     }
     fn plan(&self, _subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         for id in self.0.layers.layers() {
@@ -757,7 +800,12 @@ impl Step for LayerTableStep {
         for id in src.layers() {
             let layer = read_layer(LAYER_TABLE_STEP, subject, cx, src, &id)?;
             let bytes = cx.read_file(&layer.albedo_height)?;
-            let img = src.decode(&layer.albedo_height, &bytes, LayerFile::AlbedoHeight).map_err(|e| err(LAYER_TABLE_STEP, subject, e))?;
+            let mut img = src.decode(&layer.albedo_height, &bytes, LayerFile::AlbedoHeight).map_err(|e| err(LAYER_TABLE_STEP, subject, e))?;
+            if let Some(path) = &layer.height {
+                let bytes = cx.read_file(path)?;
+                let height = src.decode(path, &bytes, LayerFile::Height).map_err(|e| err(LAYER_TABLE_STEP, subject, format!("{path}: {e}")))?;
+                img = img.with_height(&height);
+            }
             let (mean_albedo, mean_height) = mean_color(&img);
             let p90_height = height_percentile(&img, 0.9);
             let lid = layer_id(id.as_str());
@@ -846,7 +894,8 @@ impl Step for LayersStep {
         // arrays' +V frame, Z rebuilt (T5, textures.md §9).
         // 4: block-compressed (BC7 albedo + height, BC5 normal, BC5 AO + roughness), never
         // upsampled past the largest source (T6).
-        4
+        // 5: the layer's height map is the albedo array's alpha (`TerrainLayer::height`).
+        5
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         subject.parse::<u32>().map_err(|e| err(LAYERS_STEP, subject, e))?;
@@ -867,20 +916,20 @@ impl Step for LayersStep {
         let size = array_size(&table, max);
         let src = &*self.0.layers;
         // Read every file through `cx` (tracked), then decode, resize and encode in parallel.
-        let mut jobs: Vec<[Option<NamedFile>; 3]> = Vec::new();
+        let mut jobs: Vec<[Option<NamedFile>; 4]> = Vec::new();
         for info in &table.layers {
             let layer = read_layer(LAYERS_STEP, subject, cx, src, &RecordId::new(&info.record))?;
             let mut read = |p: &Option<String>| -> Result<Option<NamedFile>, BakeError> {
                 p.as_ref().map(|p| Ok((p.clone(), cx.read_file(p)?))).transpose()
             };
-            jobs.push([read(&Some(layer.albedo_height.clone()))?, read(&layer.normal)?, read(&layer.arm)?]);
+            jobs.push([read(&Some(layer.albedo_height.clone()))?, read(&layer.normal)?, read(&layer.arm)?, read(&layer.height)?]);
         }
-        let roles = [LayerFile::AlbedoHeight, LayerFile::Normal, LayerFile::Arm];
+        let roles = [LayerFile::AlbedoHeight, LayerFile::Normal, LayerFile::Arm, LayerFile::Height];
         let slices: Vec<[Vec<u8>; 3]> = jobs
             .par_iter()
             .map(|files| {
-                let mut maps: [Option<LayerImage>; 3] = Default::default();
-                for m in 0..3 {
+                let mut maps: [Option<LayerImage>; 4] = Default::default();
+                for m in 0..4 {
                     if let Some((path, bytes)) = &files[m] {
                         let mut img = src.decode(path, bytes, roles[m]).map_err(|e| format!("{path}: {e}"))?;
                         if roles[m] == LayerFile::Normal {
@@ -889,7 +938,11 @@ impl Step for LayersStep {
                         maps[m] = Some(img);
                     }
                 }
-                let [a, n, r] = maps;
+                let [a, n, r, height] = maps;
+                let a = match (a, height) {
+                    (Some(a), Some(height)) => Some(a.with_height(&height)),
+                    (a, _) => a,
+                };
                 Ok(encode_layer(a.as_ref(), n.as_ref(), r.as_ref(), size))
             })
             .collect::<Result<_, String>>()

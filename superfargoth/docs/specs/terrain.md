@@ -125,14 +125,51 @@ and draws flat default layers.
 | 4. Detail displacement (M2) | static | none: computed in the vertex shader from the layers' height channels | rendering, grass |
 
 **Detail displacement** is how terrain gets finer than the 0.5 m bake for
-free. Within about 64 m of the camera, CDLOD adds two levels below LOD 0
-(0.25 m and 0.125 m vertex spacing). wgpu has no tessellation shaders, so
+free. Near the camera, CDLOD adds levels below LOD 0, down to LOD -5
+(0.25 m at 24 m, 0.125 m at 12 m, 6.25 cm at 6 m, 3.1 cm at 3 m, 1.6 cm at
+1.5 m: `cdlod::MIN_LOD`, a capacity floor). wgpu has no tessellation shaders, so
 the denser patches are the standard substitute. Their heights are a bicubic
 filter of the base, plus the splat layers' height maps blended by the same
 height blend the material uses. Rocks, cobbles, and ruts appear in
-geometry, not only in normals. Amplitude is per layer (`TerrainLayer`), at
-most 8 cm by default. That is under foot-IK and collision tolerance, so
-CPU consumers ignore it, as they ignore transient deformation.
+geometry, not only in normals. Amplitude is per layer (`TerrainLayer`), tunable
+up to 0.5 m. Feet, collision and every CPU consumer follow the base ground, as
+they ignore transient deformation: above ~8 cm feet visibly sink into or float
+over stones.
+
+*Triangle size (2026-12-15, owner TR-REL1 run 1: "the grid around the camera is
+not fine enough").* The industry rule is a constant on-screen triangle size:
+NVIDIA's tessellation guidance targets edges of about 4 px (PN-patches, 2011,
+p. 9) and calls triangles under 8 px inefficient (GDC 2010 "Tessellation
+Performance", slide 19). CDLOD gives it by construction: each LOD's band is
+`[range(l-1), range(l)]` with spacing / range = 1/96, so its triangles span
+`focal/96 .. focal/48` px (10.7-21 px at 1440p, 70 deg vertical FOV). The
+old floor (LOD -2) stopped the bands at 12 m: inside it triangles grew to
+~25 px at 5 m and ~64 px at 2 m. Now the bands continue to the camera: the
+selection is by 3D distance, so LOD -5 only appears under a camera within
+1.5 m of the ground, LOD -4 within 3 m. `terrain.detail.triangle_px`
+(default 8, NVIDIA's figure) picks each frame's finest LOD from the camera's
+clearance over its LOD 0 node's highest ground, the viewport height and the
+FOV (`cdlod::finest_detail_lod`; the gate re-selects when it changes): the
+coarsest LOD whose spacing at that clearance spans at most the target. A
+target under the band size changes nothing (every level its range reaches is
+drawn); one above it stops early and leaves larger triangles under the camera.
+Triangles finer than the bands need a larger `lod0_range` or 64-quad patches,
+a global 4x vertex cost (not done). Cost, flat ground: 544 patches / 416k
+vertices with the old floor; +66 / +54k (13 %) for a standing camera (1.7 m),
++105 / +90k at 1 m (`cdlod` `measure_detail_level_cost`). Shadow views draw the
+same patches without detail.
+
+The detail weight is 1 on LOD -5..-2 (`DETAIL_FULL_LOD`) and fades across
+LOD -1's morph, as before. The layer height maps' mip follows the morph
+(spacing x (1 + k)), so a fully morphed edge vertex reads what its coarser
+neighbour reads and detail seams stay closed at any amplitude. Strugar's
+crack-free condition with the selection gate's stale camera gets worse with
+finer LODs (slack against a 1.5 m range), so the gate's quantum scales with the
+selection's finest LOD below LOD -2 (`CdlodSettings::gate_quantum`: 0.5 m at
+LOD -2, 0.125 m at -4, 6 cm at -5): the slack's share of every range stays the
+measured one and the morph-start floors (0.777 flat, 0.82 at 30 deg) hold
+unchanged. Walking close over the ground re-selects every few frames
+(terrain select ~0.28 ms main, perf ledger 2026-11-16); standing still skips.
 
 CPU consumers read **base + edits**. Rendering reads all four. When edits
 change, `TerrainChanged { worldspace, rect, revision }` fires, and physics
@@ -160,6 +197,21 @@ terrain layer, as Unity's terrain layer types (Hex 9 samples per layer down to S
 saving the file changes the ground on the next frame and no re-bake is needed. Live switches: `terrain.hex_tiling` (off = no
 layer is hex) and `terrain.hex_tiling.sides` (off = side projections of triplanar layers and of the cliff rock sample plain;
 the top projection keeps its layer's kind). One more needs: a line in the game's layer shading file.
+
+**Ground relief amplitude (2026-12-14).** The same record carries `displacement_m: Some(<m>)` (optional). A layer's
+amplitude, from the next frame and without a re-bake, is resolved by `sf_terrain_bevy::layer_displacement_m`: the record's
+value, else the adapter's baked `TerrainLayer::displacement_m` when it declares one above 0 (the synthetic example's
+0.08 / 0.05 / 0.03), else the tunable `terrain.detail.displacement_m` (default 0.05 m, range 0..0.5, Guess); `terrain.detail.enabled` (default **off**, owner 2026-12-15: opt-in until its GPU cost is benchmarked) off makes every amplitude 0 and caps the finest level at LOD -2 (12.5 cm, the pre-relief floor), so off costs what the terrain cost before. The baked field stays in the product as the adapter's
+default (0 = none declared; Morrowind declares none, so its values are base-mod data). The resolved value is what the shader
+reads (`P_LAYERS` slot, `common.wesl layer_displacement`) and the max over layers sets the finest nodes' bound margin
+(`node_margins`), re-selected on any settings or shading change so a raised amplitude never culls ground.
+
+**Height into the layers (bake).** `TerrainLayer::height: Option<String>` names a file whose height (R after
+`LayerSource::decode(.., LayerFile::Height)`) replaces the albedo's alpha, bilinear-resampled to the albedo's size
+(`LayerImage::with_height`); the layer table's mean and p90 height and the array's alpha both use it. No file: the albedo's
+own alpha (255 = flat). Heights are not recentred at bake: the shader displaces by `(h - layer mean height) * amplitude`,
+so the pack's neutral level is the layer's own mean. Both bake steps were bumped (`terrain.layer_table` 5, `terrain.layers` 5).
+The height blend of the material reads the same channel, so a layer with a baked height also blends by it.
 
 ## Interfaces
 

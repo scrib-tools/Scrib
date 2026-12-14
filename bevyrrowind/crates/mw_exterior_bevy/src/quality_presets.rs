@@ -386,6 +386,15 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
     let _aniso = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_LAYER_ANISOTROPY)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.layer_anisotropy = v);
+    let _detail_on = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_DETAIL_ENABLED)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.detail_enabled = on);
+    let _detail_m = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_DETAIL_DISPLACEMENT_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.detail_displacement_m = v);
+    let _detail_px = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_DETAIL_TRIANGLE_PX)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.detail_triangle_px = v);
     let _hex_on = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_TILING)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.hex_tiling.enabled = on);
@@ -976,5 +985,21 @@ mod tests {
         assert!(app.world().resource::<sf_terrain_bevy::TerrainSettings>().hex_tiling.sides, "default: hex sides");
         console(&mut app, "terrain.hex_tiling.sides", "false");
         assert!(!app.world().resource::<sf_terrain_bevy::TerrainSettings>().hex_tiling.sides);
+    }
+
+    /// `terrain.detail.displacement_m`, `terrain.detail.enabled` and `terrain.detail.triangle_px` are bound live
+    /// into the terrain settings (the terrain-tiling kit's "Ground relief" row).
+    #[test]
+    fn the_ground_relief_tunables_bind_live() {
+        let mut app = app(Quality::High, &Off::default(), &[]);
+        let get = |app: &App| {
+            let t = app.world().resource::<sf_terrain_bevy::TerrainSettings>();
+            (t.detail_enabled, t.detail_displacement_m, t.detail_triangle_px)
+        };
+        assert_eq!(get(&app), (false, 0.05, 8.0), "defaults: relief is opt-in (owner 2026-12-15)");
+        console(&mut app, "terrain.detail.displacement_m", "0.3");
+        console(&mut app, "terrain.detail.enabled", "true");
+        console(&mut app, "terrain.detail.triangle_px", "32");
+        assert_eq!(get(&app), (true, 0.3, 32.0));
     }
 }

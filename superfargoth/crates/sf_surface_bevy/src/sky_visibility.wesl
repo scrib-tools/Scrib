@@ -60,7 +60,7 @@ struct SkyParams {
 const P_CAMERA: u32 = 0u;
 const P_ORIGIN: u32 = 1u;
 const P_VALID: u32 = 3u;
-const P_HEIGHT: u32 = 16u; // tunables: const (layout: the terrain's parameter slots)
+const P_HEIGHT: u32 = 19u; // tunables: const (layout: the terrain's parameter slots)
 const HEIGHT_LEVELS: u32 = 10u; // tunables: const (layout: the terrain's clipmap levels)
 const SIZE: i32 = 512; // tunables: const (layout: the terrain's clipmap size)
 

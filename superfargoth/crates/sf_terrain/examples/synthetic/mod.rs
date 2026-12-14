@@ -337,6 +337,7 @@ impl LayerSource for Layers {
             albedo_height: format!("terrain/{name}_ah.raw"),
             normal: Some(format!("terrain/{name}_n.raw")),
             arm: Some(format!("terrain/{name}_arm.raw")),
+            height: None,
             tiling_m: match name {
                 "rock" => 9.0,
                 "snow" => 7.0,

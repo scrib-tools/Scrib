@@ -32,15 +32,20 @@ pub enum AntiTiling {
 }
 
 /// One layer's shading (record [`KIND`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayerShading {
     #[serde(default)]
     pub anti_tiling: AntiTiling,
+    /// Detail displacement amplitude of the layer, meters (`terrain.md` "Detail displacement": the layer's
+    /// height channel, around its mean, times this). `None`: the adapter's baked amplitude when it declares one,
+    /// else the `terrain.detail.displacement_m` tunable.
+    #[serde(default)]
+    pub displacement_m: Option<f32>,
 }
 
 /// Every layer's shading by layer record id (lowercase); a layer without a record gets the default.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayerShadings(HashMap<String, LayerShading>);
 
 impl LayerShadings {
@@ -83,11 +88,14 @@ mod tests {
             define(kind: "sf.terrain.layer_shading", id: "Made_Up_Gravel", value: (anti_tiling: none)),
             define(kind: "sf.terrain.layer_shading", id: "made_up_moss", value: (anti_tiling: hex)),
             define(kind: "sf.terrain.layer_shading", id: "made_up_sand", value: ()),
+            define(kind: "sf.terrain.layer_shading", id: "made_up_cobbles", value: (displacement_m: Some(0.06))),
         ]"#;
         let out = apply_record_file(&mut db, src, text, RecordFormat::Ron).unwrap();
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         let s = LayerShadings::from_db(&db);
-        assert_eq!(s.len(), 3);
+        assert_eq!(s.len(), 4);
+        assert_eq!(s.of("made_up_cobbles").displacement_m, Some(0.06));
+        assert_eq!(s.of("made_up_sand").displacement_m, None, "no value: the default");
         assert_eq!(s.of("made_up_gravel").anti_tiling, AntiTiling::None, "case ignored");
         assert_eq!(s.of("MADE_UP_MOSS").anti_tiling, AntiTiling::Hex);
         assert_eq!(s.of("made_up_sand").anti_tiling, AntiTiling::Hex, "an empty record keeps the default");

@@ -23,8 +23,21 @@ use glam::{DVec2, DVec3};
 
 /// Quads along a patch edge.
 pub const PATCH_QUADS: u32 = 32;
-/// The finest LOD: two detail-displacement levels below the 0.5 m bake.
-pub const MIN_LOD: i8 = -2;
+/// The finest LOD any selection may reach: five detail-displacement levels below the 0.5 m bake
+/// (1.5625 cm spacing, 1.5 m range). Which of them a frame uses is the host's pixel target
+/// ([`finest_detail_lod`]). Finer than ~2 texels of a 1024² layer height map over ~7 m adds vertices
+/// with nothing left to displace, and its 1.5 m range already reaches the feet of a crouched camera.
+// tunables: const (capacity: the shader's morph slots and patch tags are laid out from it)
+pub const MIN_LOD: i8 = -5;
+/// The coarsest the finest drawn LOD may be (the pre-pixel-target floor, 0.125 m within 12 m): the
+/// detail displacement is full on every LOD up to it and fades across the next coarser one's morph
+/// (`common.wesl` `terrain_vertex`'s `near_w`).
+// tunables: const (structure: the level the detail displacement fades after, the shader's twin)
+pub const DETAIL_FULL_LOD: i8 = -2;
+/// The finest LOD the selection gate's full quantum (`terrain.select.move_m`) is sized for: a selection
+/// reaching finer levels keeps the quantum's share of their range ([`CdlodSettings::gate_quantum`]).
+// tunables: const (structure: the LOD the quantum's documented share of the range refers to)
+pub const GATE_REFERENCE_LOD: i8 = -2;
 /// The coarsest LOD (256 m spacing, 8 km nodes): matches the 10-level height clipmap.
 pub const MAX_LOD: i8 = 9;
 
@@ -81,6 +94,34 @@ pub const RAISE_FADE_END: f32 = 12.0;
 /// past this one's range, beyond the fade's end (SW-5c; was LOD 0 with a 43 m fade).
 pub const RAISE_MAX_LOD: i8 = 4;
 
+/// Focal length in pixels of a perspective view `viewport_height_px` tall with a vertical field of
+/// view of `fov_y_rad`: a length `s` at distance `d` (face-on) spans `focal_px · s / d` pixels.
+pub fn focal_px(viewport_height_px: f32, fov_y_rad: f32) -> f32 {
+    viewport_height_px / (2.0 * (0.5 * fov_y_rad).tan())
+}
+
+/// The finest LOD a selection needs (host tunable `terrain.detail.triangle_px`): the coarsest LOD in
+/// [`MIN_LOD`]..=[`DETAIL_FULL_LOD`] whose vertex spacing, seen at `clearance_m` (the camera's height above
+/// the ground under it, the nearest any ground can be), spans at most `triangle_px` pixels (constant
+/// screen-space triangle size, NVIDIA's terrain tessellation rule). CDLOD then draws each LOD only inside
+/// its range, so near the camera every band's triangles span `focal_px / 96 .. focal_px / 48` pixels
+/// (spacing / range of [`CdlodSettings::default`]); a target under that band changes nothing visible, one
+/// above it stops the bands early and the disc under the camera keeps the coarser level. No clearance
+/// (on or under the ground, or unknown): [`MIN_LOD`].
+pub fn finest_detail_lod(clearance_m: f32, focal_px: f32, triangle_px: f32) -> i8 {
+    if !(clearance_m > 0.0 && focal_px > 0.0 && triangle_px > 0.0) {
+        return MIN_LOD;
+    }
+    // spacing(l) = 0.5 · 2^l <= triangle_px · clearance / focal.
+    let l = (2.0 * triangle_px * clearance_m / focal_px).log2().floor();
+    if !l.is_finite() {
+        return MIN_LOD;
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let l = l.clamp(f32::from(MIN_LOD), f32::from(DETAIL_FULL_LOD)) as i8;
+    l
+}
+
 /// LOD ranges and morph zones.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CdlodSettings {
@@ -112,6 +153,14 @@ impl CdlodSettings {
         1.0 - 0.5 * self.morph_fraction
     }
 
+    /// The selection gate's quantum (and the shader's morph slack) for a selection whose finest drawn LOD
+    /// is `finest`: `move_m` scaled with that LOD's range below [`GATE_REFERENCE_LOD`], so the slack's share
+    /// of every drawn LOD's range is never above its share at the reference (0.5 m of 12 m): Strugar's
+    /// bound ([`Self::crack_free_morph_start`]) and the measured floors stay those of the reference LOD.
+    pub fn gate_quantum(&self, move_m: f32, finest: i8) -> f32 {
+        move_m * (self.range(finest) / self.range(GATE_REFERENCE_LOD)).min(1.0)
+    }
+
     /// These settings morphing from `start` x each LOD's range (clamped to the band's inner edge).
     #[must_use]
     pub fn with_morph_start(self, start: f32) -> Self {
@@ -120,12 +169,14 @@ impl CdlodSettings {
 
     /// The smallest morph start (fraction of the range) that stays crack-free by construction over
     /// ground no steeper than `relief` (m/m) with a selection kept while the camera moves up to
-    /// `slack_m` (the selection gate's quantum). Strugar's condition: where a LOD `l` patch meets an
-    /// `l + 1` one, `l + 1` must not have started morphing. The `l` node's box reaches into `range(l)`,
-    /// so the shared edge lies at most its 3D diagonal (`size·√2·√(1 + relief²)`) beyond, and the
-    /// stale camera adds `slack_m` both to that distance and to the shader's zones (`morph_zone`
-    /// moved closer): `start(l + 1) ≥ range(l) + diagonal + 2·slack`. The worst LOD is the finest
-    /// (the slack weighs most against its range). A bound over worst-case camera placements: the
+    /// `slack_m` (the selection gate's `terrain.select.move_m`, scaled per finest LOD by
+    /// [`Self::gate_quantum`]). Strugar's condition: where a LOD `l` patch meets an `l + 1` one, `l + 1`
+    /// must not have started morphing. The `l` node's box reaches into `range(l)`, so the shared edge
+    /// lies at most its 3D diagonal (`size·√2·√(1 + relief²)`) beyond, and the stale camera adds the
+    /// slack both to that distance and to the shader's zones (`morph_zone` moved closer):
+    /// `start(l + 1) ≥ range(l) + diagonal + 2·slack`. A LOD's worst case is a selection where it is
+    /// the finest (the largest quantum it can see); every LOD at or under [`GATE_REFERENCE_LOD`] then
+    /// gives the reference's value, coarser ones less. A bound over worst-case camera placements: the
     /// measured floor (`sf_terrain_bevy` `measure_morph_start_floor`) sits below it.
     pub fn crack_free_morph_start(&self, relief: f32, slack_m: f32) -> f32 {
         (self.min_lod..self.max_lod)
@@ -133,7 +184,7 @@ impl CdlodSettings {
                 #[allow(clippy::cast_possible_truncation)]
                 let size = (NodeKey::node_samples(lod) * 0.5) as f32;
                 let diagonal = size * std::f32::consts::SQRT_2 * (1.0 + relief * relief).sqrt();
-                (self.range(lod) + diagonal + 2.0 * slack_m) / self.range(lod + 1)
+                (self.range(lod) + diagonal + 2.0 * self.gate_quantum(slack_m, lod)) / self.range(lod + 1)
             })
             .fold(0.5, f32::max)
     }
@@ -316,10 +367,11 @@ mod tests {
     fn selection_covers_the_roots_without_overlap() {
         let settings = CdlodSettings::default();
         let mut out = Vec::new();
-        select(DVec3::new(1000.0, 3.0, -400.0), &settings, &flat, &mut out);
+        // 1 m above the ground: inside the finest LOD's 1.5 m range.
+        select(DVec3::new(1000.0, 1.0, -400.0), &settings, &flat, &mut out);
         // Every root that is in range is covered exactly once.
         let mut roots = Vec::new();
-        select(DVec3::new(1000.0, 3.0, -400.0), &CdlodSettings { min_lod: MAX_LOD, ..settings }, &flat, &mut roots);
+        select(DVec3::new(1000.0, 1.0, -400.0), &CdlodSettings { min_lod: MAX_LOD, ..settings }, &flat, &mut roots);
         assert!((area(&out) - area(&roots)).abs() < 1e-6, "{} vs {}", area(&out), area(&roots));
         assert!(out.iter().any(|n| n.key.lod == MIN_LOD));
         assert!(out.len() < 3000, "{} nodes", out.len());
@@ -336,7 +388,7 @@ mod tests {
         };
         select(DVec3::new(10.0, 120.0, 10.0), &settings, &hills, &mut out);
         // Rasterize the LOD of each drawn area on a coarse grid around the camera and compare neighbors.
-        let cell = NodeKey::node_samples(MIN_LOD) * 0.5;
+        let cell = NodeKey::node_samples(DETAIL_FULL_LOD) * 0.5;
         let lod_at = |p: DVec2| {
             out.iter()
                 .find(|n| {
@@ -351,6 +403,102 @@ mod tests {
                 let p = DVec2::new(f64::from(i) * cell * 3.0 + 0.1, f64::from(j) * cell * 3.0 + 0.1);
                 let (Some(a), Some(b)) = (lod_at(p), lod_at(p + DVec2::new(cell * 3.0, 0.0))) else { continue };
                 assert!((a - b).abs() <= 1, "LOD {a} next to {b} at {p}");
+            }
+        }
+    }
+
+    /// Patches drawn per LOD.
+    fn per_lod(nodes: &[SelectedNode]) -> Vec<(i8, usize)> {
+        let mut v: Vec<(i8, usize)> = Vec::new();
+        for n in nodes {
+            match v.iter_mut().find(|(l, _)| *l == n.key.lod) {
+                Some((_, c)) => *c += 1,
+                None => v.push((n.key.lod, 1)),
+            }
+        }
+        v.sort_unstable();
+        v
+    }
+
+    /// Ground relief: a camera close over the ground draws the finest LOD under it, every detail LOD
+    /// only inside its own range (Strugar's selection, unchanged), and nothing finer than the
+    /// selection's `min_lod` (the host's pixel target).
+    #[test]
+    fn selection_reaches_the_finest_level_near_the_camera_and_none_beyond_its_range() {
+        let settings = CdlodSettings::default();
+        for (y, finest) in [(1.0, MIN_LOD), (1.7, MIN_LOD + 1), (4.0, MIN_LOD + 2), (8.0, DETAIL_FULL_LOD)] {
+            let cam = DVec3::new(37.0, y, -11.0);
+            let mut out = Vec::new();
+            select(cam, &settings, &flat, &mut out);
+            let drawn = out.iter().map(|n| n.key.lod).min().expect("nodes");
+            assert_eq!(drawn, finest, "camera {y} m over the ground");
+            for n in &out {
+                let k = n.key;
+                // A quadrant is drawn by its own (in-range) node: its box is the node's.
+                let d = box_distance_sq(cam, k.lod, k.x, k.z, (n.min_height, n.max_height)).sqrt();
+                assert!(d <= f64::from(settings.range(k.lod)) + 1e-9, "LOD {} at {d} m", k.lod);
+            }
+            for min_lod in MIN_LOD..=DETAIL_FULL_LOD {
+                let mut capped = Vec::new();
+                select(cam, &CdlodSettings { min_lod, ..settings }, &flat, &mut capped);
+                assert_eq!(capped.iter().map(|n| n.key.lod).min(), Some(finest.max(min_lod)), "min LOD {min_lod}, {y} m");
+                assert!((area(&capped) - area(&out)).abs() < 1e-6, "same ground covered");
+            }
+        }
+    }
+
+    /// The pixel target picks the finest LOD from the clearance: 1440p, 70 deg vertical FOV.
+    #[test]
+    fn the_pixel_target_sets_the_finest_level() {
+        let f = focal_px(1440.0, 70f32.to_radians());
+        assert!((f - 1028.2).abs() < 0.5, "{f}");
+        // 1.7 m: 8 px wants 1.3 cm (under the floor), 32 px 5.3 cm, 64 px 10.6 cm, 256 px the old floor.
+        assert_eq!(finest_detail_lod(1.7, f, 8.0), MIN_LOD);
+        assert_eq!(finest_detail_lod(1.7, f, 32.0), -4);
+        assert_eq!(finest_detail_lod(1.7, f, 64.0), -3);
+        assert_eq!(finest_detail_lod(1.7, f, 256.0), DETAIL_FULL_LOD);
+        assert_eq!(finest_detail_lod(1.7, f * 2.0, 64.0), -4, "twice the pixels, one LOD finer");
+        assert_eq!(finest_detail_lod(0.0, f, 32.0), MIN_LOD, "on the ground");
+        assert_eq!(finest_detail_lod(-3.0, f, 32.0), MIN_LOD, "under the ground");
+        assert_eq!(finest_detail_lod(f32::NAN, f, 32.0), MIN_LOD, "unknown");
+        let mut last = MIN_LOD;
+        for i in 1..400u16 {
+            let l = finest_detail_lod(f32::from(i) * 0.05, f, 16.0);
+            assert!(l >= last, "coarser as the camera rises");
+            // The chosen spacing spans at most the target at the clearance, unless clamped at the floor.
+            assert!(l == MIN_LOD || f * NodeKey::spacing(l) / (f32::from(i) * 0.05) <= 16.0 + 1e-3);
+            last = l;
+        }
+    }
+
+    /// The gate's quantum shrinks with the finest drawn LOD so Strugar's bound with it is the reference
+    /// LOD's: the detail levels down to `MIN_LOD` keep the documented floors (0.777 flat, 0.82 at 30 deg).
+    #[test]
+    fn finer_levels_keep_the_crack_free_floor() {
+        let s = CdlodSettings::default();
+        let old = CdlodSettings { min_lod: GATE_REFERENCE_LOD, ..s };
+        for relief in [0.0, 30f32.to_radians().tan(), 1.0] {
+            let (a, b) = (s.crack_free_morph_start(relief, 0.5), old.crack_free_morph_start(relief, 0.5));
+            assert!((a - b).abs() < 1e-5, "relief {relief}: {a} vs {b}");
+        }
+        assert!((s.crack_free_morph_start(0.0, 0.5) - 0.777).abs() < 1e-3);
+        assert!((s.gate_quantum(0.5, -2) - 0.5).abs() < 1e-6);
+        assert!((s.gate_quantum(0.5, 3) - 0.5).abs() < 1e-6, "never above the tunable");
+        assert!((s.gate_quantum(0.5, MIN_LOD) - 0.0625).abs() < 1e-6);
+    }
+
+    /// Measurement: patches and vertices each detail level adds for a camera over flat ground (a
+    /// standing eye at 1.7 m, a crouch at 1 m, a third-person camera at 3 m).
+    #[test]
+    #[ignore = "measurement: detail levels' patch and vertex cost"]
+    fn measure_detail_level_cost() {
+        let verts = |nodes: &[SelectedNode]| -> u32 { nodes.iter().map(|n| (n.key.quads() + 1).pow(2)).sum() };
+        for y in [1.0, 1.7, 3.0] {
+            let cam = DVec3::new(37.0, y, -11.0);
+            for min_lod in (MIN_LOD..=DETAIL_FULL_LOD).rev() {
+                let mut out = Vec::new();
+                select(cam, &CdlodSettings { min_lod, ..CdlodSettings::default() }, &flat, &mut out);
+                println!("camera {y} m, min LOD {min_lod}: {} patches, {} vertices, per LOD {:?}", out.len(), verts(&out), per_lod(&out));
             }
         }
     }
@@ -441,7 +589,7 @@ mod tests {
             let reference = s.vertex_raise(0, 5.0, filter_m, field);
             assert!(reference > 0.0);
             let mut old = Vec::new();
-            for lod in -2..=RAISE_MAX_LOD {
+            for lod in MIN_LOD..=RAISE_MAX_LOD {
                 let spacing = 0.5 * 2f32.powi(i32::from(lod));
                 for d in [5.0, 30.0, 100.0, 300.0] {
                     let r = s.vertex_raise(lod, d, filter_m, field);

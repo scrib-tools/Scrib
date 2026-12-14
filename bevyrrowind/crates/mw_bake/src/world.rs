@@ -77,7 +77,7 @@ impl MwLayers {
                 }
                 let mut layer = layer_of(&def);
                 let found = layer_maps::companions(sources, &layer.albedo_height, &resolve);
-                for (slot, companion) in [(&mut layer.normal, found.normal), (&mut layer.arm, found.arm)] {
+                for (slot, companion) in [(&mut layer.normal, found.normal), (&mut layer.arm, found.arm), (&mut layer.height, found.height)] {
                     if let Some((file, how)) = companion {
                         convert.insert((file.clone(), how.file()), how);
                         *slot = Some(file);
@@ -94,7 +94,12 @@ impl MwLayers {
     pub fn fingerprints(&self) -> impl Iterator<Item = ((String, String), Digest)> + '_ {
         self.layers.iter().map(|(id, l)| {
             let how = |p: &Option<String>, f: LayerFile| p.as_ref().and_then(|p| self.convert.get(&(p.clone(), f)));
-            let text = format!("{l:?} {:?} {:?}", how(&l.normal, LayerFile::Normal), how(&l.arm, LayerFile::Arm));
+            let text = format!(
+                "{l:?} {:?} {:?} {:?}",
+                how(&l.normal, LayerFile::Normal),
+                how(&l.arm, LayerFile::Arm),
+                how(&l.height, LayerFile::Height)
+            );
             ((LAYER_KIND.to_owned(), id.as_str().to_owned()), Digest::of(text.as_bytes()))
         })
     }
@@ -120,6 +125,7 @@ fn layer_of(def: &TerrainLayerDef) -> TerrainLayer {
         albedo_height: def.albedo_height.as_str().to_owned(),
         normal: def.normal.as_ref().map(|p| p.as_str().to_owned()),
         arm: def.arm.as_ref().map(|p| p.as_str().to_owned()),
+        height: None,
         tiling_m: def.tiling_m,
         triplanar: def.triplanar,
         displacement_m: def.displacement_m,

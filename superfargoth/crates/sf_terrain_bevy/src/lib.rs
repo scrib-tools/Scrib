@@ -37,6 +37,7 @@ use std::time::Instant;
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{Assets, Handle, RenderAssetUsages, embedded_asset};
 use bevy_camera::primitives::Aabb;
+use bevy_camera::{Camera, Projection};
 use bevy_camera::visibility::{NoAutoAabb, VisibilitySystems};
 use bevy_ecs::prelude::*;
 use bevy_image::{CompressedImageFormatSupport, CompressedImageFormats, Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -153,6 +154,16 @@ pub struct TerrainSettings {
     pub cliff: CliffShadingSettings,
     /// Which height levels shade the terrain (WG-LOD).
     pub shade: ShadeSettings,
+    /// Detail displacement on (the CDLOD detail levels, LOD < 0, add the layers' height channels,
+    /// [`TERRAIN_DETAIL_ENABLED`]); off, every layer's amplitude is 0.
+    pub detail_enabled: bool,
+    /// Largest on-screen size of the triangles under the camera, pixels ([`TERRAIN_DETAIL_TRIANGLE_PX`]):
+    /// picks each selection's finest LOD from the camera's clearance, viewport and field of view
+    /// (`cdlod::finest_detail_lod`).
+    pub detail_triangle_px: f32,
+    /// The amplitude of a layer with neither a shading record value nor a baked one, meters
+    /// ([`TERRAIN_DETAIL_DISPLACEMENT_M`]).
+    pub detail_displacement_m: f32,
 }
 
 /// Which height clipmap levels shade the terrain (WG-LOD), written to `P_SHADE` each frame: normals,
@@ -292,7 +303,9 @@ pub const TERRAIN_TWIN_LOADS: Def<u32> = def!(count "terrain.twin.max_loads" = 1
     .source(Source::Guess);
 
 /// `terrain.select.move_m`: [`TerrainSettings::select_gate`] location quantum, also the morph slack.
-/// Nobody measured it: 0.5 m is ~4 % of LOD -2's 12 m range and ~8 frames of a 4 m/s walk at 60 fps.
+/// Nobody measured it: 0.5 m is ~4 % of LOD -2's 12 m range and ~8 frames of a 4 m/s walk at 60 fps. A
+/// selection reaching finer detail LODs keeps that share of their range (`CdlodSettings::gate_quantum`:
+/// 0.125 m at LOD -4, a camera ~1.5-3 m over the ground).
 pub const TERRAIN_SELECT_MOVE_M: Def<f32> = def!(float "terrain.select.move_m" = 0.5)
     .range(0.0, 4.0)
     .unit(Unit::Meters)
@@ -339,6 +352,33 @@ pub const TERRAIN_HEX_ROT_STRENGTH: Def<f32> = def!(float "terrain.hex_tiling.ro
     .unit(Unit::Ratio)
     .help("Hex-tiling per-cell random rotation strength (0 = offset only, 1 = full +-pi rotation)")
     .source(Source::Industry("Mikkelsen 2022, Practical Real-Time Hex-Tiling, JCGT"))
+    .lifetime(Lifetime::Live);
+
+/// `terrain.detail.enabled`: [`TerrainSettings::detail_enabled`] (terrain.md "Detail displacement"). Live A/B.
+pub const TERRAIN_DETAIL_ENABLED: Def<bool> = def!(bool "terrain.detail.enabled" = false)
+    .help("Ground relief: the CDLOD detail levels (0.25 m down to 1.6 cm, within ~24 m) displace by the layers' height channels (off: flat ground, every amplitude 0, and no levels finer than cdlod::DETAIL_FULL_LOD, the cost before relief)")
+    .source(Source::Owner("2026-12-15: optional, off by default until the owner benchmarks it; technique: Frostbite relief as geometry at a constant screen-space triangle width (owner 2026-12-14, no terrain POM)"))
+    .lifetime(Lifetime::Live);
+
+/// `terrain.detail.displacement_m`: [`TerrainSettings::detail_displacement_m`]. A layer's own amplitude (its
+/// `sf.terrain.layer_shading` record, else the adapter's baked one) wins over it.
+pub const TERRAIN_DETAIL_DISPLACEMENT_M: Def<f32> = def!(float "terrain.detail.displacement_m" = 0.05)
+    .range(0.0, 0.5)
+    .unit(Unit::Meters)
+    .help("Detail displacement amplitude of a ground layer without its own value, meters (the layer's height channel around its mean times this)")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live);
+
+/// `terrain.detail.triangle_px`: [`TerrainSettings::detail_triangle_px`] (terrain.md "Detail displacement"). The
+/// terrain's detail LODs reach down to `cdlod::MIN_LOD` (1.6 cm); this picks how far a selection goes from the
+/// camera's clearance. CDLOD's bands already hold `focal / 96 .. focal / 48` px triangles (10.7-21 px at 1440p,
+/// 70 deg): a target under that draws every level its range reaches (the default), one above it stops early
+/// and leaves larger triangles under the camera (cheaper). Finer bands need a larger `lod0_range` or patch.
+pub const TERRAIN_DETAIL_TRIANGLE_PX: Def<f32> = def!(float "terrain.detail.triangle_px" = 8.0)
+    .range(2.0, 64.0)
+    .unit(Unit::Pixels)
+    .help("Ground relief: largest on-screen size of the ground triangles under the camera, pixels (smaller = finer ground mesh near the feet, down to 1.6 cm; CDLOD bands stay ~11-21 px at 1440p)")
+    .source(Source::Industry("NVIDIA GDC 2010 Tessellation Performance: triangles under 8 pixels are not efficient; NVIDIA PN-patches 2011: ~4 px edges, constant screen-space size"))
     .lifetime(Lifetime::Live);
 
 /// `terrain.layer_anisotropy`: [`TerrainSettings::layer_anisotropy`].
@@ -447,6 +487,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_TWIN_COARSE_LEVEL,
     &TERRAIN_TWIN_LOADS,
     &TERRAIN_LAYER_ANISOTROPY,
+    &TERRAIN_DETAIL_ENABLED,
+    &TERRAIN_DETAIL_DISPLACEMENT_M,
+    &TERRAIN_DETAIL_TRIANGLE_PX,
     &TERRAIN_HEX_TILING,
     &TERRAIN_HEX_SIDES,
     &TERRAIN_HEX_ROT_STRENGTH,
@@ -518,6 +561,28 @@ fn layer_shadings(table: &LayerTable, shading: &sf_terrain::LayerShadings) -> Ve
     table.layers.iter().take(params::MAX_LAYERS).map(|l| shading.of(&l.record)).collect()
 }
 
+/// A layer's detail displacement amplitude, meters: its shading record's value, else the adapter's baked
+/// one when it declares any (above 0), else [`TerrainSettings::detail_displacement_m`]; 0 when
+/// [`TerrainSettings::detail_enabled`] is off. Never negative.
+pub fn layer_displacement_m(info: &sf_terrain::LayerInfo, shading: sf_terrain::LayerShading, settings: &TerrainSettings) -> f32 {
+    if !settings.detail_enabled {
+        return 0.0;
+    }
+    let baked = (info.displacement_m > 0.0).then_some(info.displacement_m);
+    shading.displacement_m.or(baked).unwrap_or(settings.detail_displacement_m).max(0.0)
+}
+
+/// The largest amplitude over `table`'s layers: the margin the finest nodes' bounds grow by.
+fn max_displacement_m(table: &LayerTable, shadings: &[sf_terrain::LayerShading], settings: &TerrainSettings) -> f32 {
+    table
+        .layers
+        .iter()
+        .take(params::MAX_LAYERS)
+        .enumerate()
+        .map(|(n, l)| layer_displacement_m(l, shadings.get(n).copied().unwrap_or_default(), settings))
+        .fold(0.0f32, f32::max)
+}
+
 /// The `P_RAISE` slot (SW-6, SW-5e): tan of the repose angle, the filter's minimum width (m), the
 /// raise fade's start and end (m; `CdlodSettings::raise_fade_range` at the reach limit).
 fn raise_params(settings: &TerrainSettings) -> [f32; 4] {
@@ -531,9 +596,10 @@ impl TerrainSettings {
         GateQuanta { enabled, move_m: TERRAIN_SELECT_MOVE_M.default_value(), turn_deg: 0.0 }
     }
 
-    /// The shader's morph slack: the gate's quantum while it is on.
-    fn morph_slack(&self) -> f32 {
-        if self.select_gate.enabled { self.select_gate.move_m } else { 0.0 }
+    /// The shader's morph slack for a selection whose finest drawn LOD is `finest`: the gate's quantum
+    /// for it while the gate is on ([`CdlodSettings::gate_quantum`]).
+    fn morph_slack(&self, finest: i8) -> f32 {
+        if self.select_gate.enabled { self.cdlod.gate_quantum(self.select_gate.move_m, finest) } else { 0.0 }
     }
 }
 
@@ -561,6 +627,9 @@ impl Default for TerrainSettings {
             hex_tiling: HexTilingSettings::default(),
             cliff: CliffShadingSettings::default(),
             shade: ShadeSettings::default(),
+            detail_enabled: TERRAIN_DETAIL_ENABLED.default_value(),
+            detail_displacement_m: TERRAIN_DETAIL_DISPLACEMENT_M.default_value(),
+            detail_triangle_px: TERRAIN_DETAIL_TRIANGLE_PX.default_value(),
         }
     }
 }
@@ -691,7 +760,7 @@ pub struct TerrainStats {
 /// How each terrain layer is shaded (`sf_terrain::LayerShadings`, records `sf.terrain.layer_shading`): the host
 /// sets it from its content and again after a records reload; the shader reads it from the next frame. Empty: every
 /// layer hex-tiled.
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct TerrainLayerShading(pub sf_terrain::LayerShadings);
 
 /// Fire after editing a worldspace's `HeightEdits`: GPU clipmap levels
@@ -844,8 +913,10 @@ struct TerrainState {
     select_rev: u64,
     /// The GPU fill of a provider with a GPU field (`None`: the tile path).
     gpu: Option<GpuMode>,
-    /// The selection gate (CW-2), keyed on (`select_rev`, origin).
-    gate: SelectGate<(u64, WorldPos)>,
+    /// The selection gate (CW-2), keyed on (`select_rev`, origin, the pixel target's finest LOD).
+    gate: SelectGate<(u64, WorldPos, i8)>,
+    /// The finest LOD the current selection draws: its gate quantum and morph slack scale with it.
+    finest_lod: i8,
 }
 
 /// The active state's level-0 layer entries ([`TerrainLayersMap`]): a GPU-filled world's near layer maps, else
@@ -1144,6 +1215,7 @@ fn setup_terrain(
         select_rev: 0,
         gpu,
         gate: SelectGate::default(),
+        finest_lod: MIN_LOD,
     });
 }
 
@@ -1496,11 +1568,22 @@ fn node_margins(lod: i8, detail_m: f32, raise_m: f32) -> (f32, f32) {
     (detail + SLACK_M, detail + raise + SLACK_M)
 }
 
+/// The view's focal length in physical pixels (`cdlod::focal_px`): its viewport height over the vertical field
+/// of view. 0 (unknown: no camera, an orthographic view): the selection reaches `cdlod::MIN_LOD`.
+fn view_focal_px(camera: Option<&Camera>, projection: Option<&Projection>) -> f32 {
+    let (Some(camera), Some(Projection::Perspective(p))) = (camera, projection) else { return 0.0 };
+    #[allow(clippy::cast_precision_loss)]
+    camera.physical_viewport_size().map_or(0.0, |size| cdlod::focal_px(size.y as f32, p.fov))
+}
+
 /// The `P_DETAIL` slot: splat range, height-blend depth, ground reflectance (clamped to
 /// Bevy's 0..1), max terrain height.
 fn detail_params(settings: &TerrainSettings, max_height: f32) -> [f32; 4] {
     [settings.splat_range, settings.blend_depth, settings.reflectance.clamp(0.0, 1.0), max_height]
 }
+
+/// The terrain camera's place, and its viewport and projection for the pixel target (both optional).
+type TerrainView = (&'static GlobalTransform, Option<&'static Camera>, Option<&'static Projection>);
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn update_terrain(
@@ -1516,7 +1599,7 @@ fn update_terrain(
     mut gpu_queue: ResMut<gpu_fill::GpuFillQueue>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut edited: MessageReader<TerrainEdited>,
-    camera: Query<&GlobalTransform, With<TerrainCamera>>,
+    camera: Query<TerrainView, With<TerrainCamera>>,
     (shading, mut shadings): (Res<TerrainLayerShading>, Local<Vec<sf_terrain::LayerShading>>),
 ) {
     let Some(mut state) = state else { return };
@@ -1524,11 +1607,11 @@ fn update_terrain(
     if state.is_added() || shading.is_changed() {
         *shadings = layer_shadings(&state.table, &shading.0);
     }
-    let Some(cam) = camera.iter().next() else { return };
+    let Some((cam, cam_view, projection)) = camera.iter().next() else { return };
     let started = Instant::now();
     let state = &mut *state;
     // Selection inputs besides the camera (CW-2 gate key).
-    let mut tiles_changed = settings.is_changed() || debug.is_changed();
+    let mut tiles_changed = settings.is_changed() || debug.is_changed() || shading.is_changed();
     let cam_render = cam.translation();
     let cam_world = origin.0.offset(cam_render);
     let cam_g = global_coords(cam_world);
@@ -1711,18 +1794,38 @@ fn update_terrain(
             commands.entity(e).despawn();
         }
     }
+    // The finest LOD this view needs (`terrain.detail.triangle_px`, constant screen-space triangle size): from
+    // the camera's clearance over the highest ground of its LOD 0 node (detail included), the viewport and FOV.
+    let displacement = max_displacement_m(&state.table, &shadings, &settings);
+    let min_lod = {
+        let node0 = NodeKey::node_samples(0);
+        #[allow(clippy::cast_possible_truncation)]
+        let (nx, nz) = ((cam_g.x / node0).floor() as i64, (cam_g.y / node0).floor() as i64);
+        let top = node_bounds(state, 0, nx, nz).1 + node_margins(-1, displacement, settings.raise_m).1;
+        #[allow(clippy::cast_possible_truncation)]
+        let clearance = (cam_world.to_f64().y - f64::from(top)) as f32;
+        if settings.detail_enabled {
+            cdlod::finest_detail_lod(clearance, view_focal_px(cam_view, projection), settings.detail_triangle_px)
+        } else {
+            // Relief off: the levels it added are not drawn either (the pre-relief floor).
+            cdlod::DETAIL_FULL_LOD
+        }
+    };
+    let cdlod_settings = CdlodSettings { min_lod, ..settings.cdlod };
     // The selection gate (CW-2, `TerrainSettings::select_gate`): skipped while the camera stays within the
-    // quantum of the last selection and nothing in its key changed; the patches stay as they are.
+    // quantum of the last selection (scaled to its finest LOD) and nothing in its key changed; the patches
+    // stay as they are.
+    let quanta = GateQuanta { move_m: settings.morph_slack(state.finest_lod), ..settings.select_gate };
     let select = !debug.freeze
-        && state.gate.check(&settings.select_gate, &[GateSource { pos: cam_world.to_f64(), dir: None }], (state.select_rev, origin.0));
+        && state.gate.check(&quanta, &[GateSource { pos: cam_world.to_f64(), dir: None }], (state.select_rev, origin.0, min_lod));
     if select {
         let mut selected: Vec<SelectedNode> = Vec::with_capacity(1024);
         let camera3 = bevy_math::DVec3::new(cam_g.x, cam_world.to_f64().y, cam_g.y);
         let bounds = |lod: i8, x: i64, z: i64| node_bounds(state, lod, x, z);
-        cdlod::select(camera3, &settings.cdlod, &bounds, &mut selected);
+        cdlod::select(camera3, &cdlod_settings, &bounds, &mut selected);
+        state.finest_lod = selected.iter().map(|n| n.key.lod).min().unwrap_or(min_lod);
         let oy = origin.0.to_f64().y;
         let mut live: HashSet<NodeKey> = HashSet::with_capacity(selected.len());
-        let displacement = state.table.layers.iter().map(|l| l.displacement_m.abs()).fold(0.0f32, f32::max);
         for node in &selected {
             live.insert(node.key);
             let key = node.key;
@@ -1817,7 +1920,7 @@ fn update_terrain(
         mask(&state.macro_windows),
         u32::try_from(state.table.layers.len().min(params::MAX_LAYERS)).expect("small"),
     ];
-    p.set_morph(&settings.cdlod, settings.morph_slack());
+    p.set_morph(&settings.cdlod, settings.morph_slack(state.finest_lod));
     let level_slot = |w: Option<ClipWindow>, shift: u32| -> [i32; 4] {
         let o = [oi_i[0] >> shift, oi_i[1] >> shift];
         let base = |a: usize| i32::try_from(o[a].rem_euclid(CLIPMAP_SIZE)).expect("small");
@@ -1839,7 +1942,8 @@ fn update_terrain(
     p.set_f(params::P_SHADE, shade_params(&settings));
     p.0[params::P_HEX_SIDES] = hex_sides_params(&settings);
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
-        p.set_layer(n, l, shadings.get(n).copied().unwrap_or_default());
+        let shading = shadings.get(n).copied().unwrap_or_default();
+        p.set_layer(n, l, shading, layer_displacement_m(l, shading, &settings));
     }
     if let Some(far) = &far_map {
         p.set_f(params::P_FAR, far.params.to_array());
@@ -2158,12 +2262,12 @@ mod tests {
             source_edge: 4,
         };
         let table = LayerTable { layers: vec![info("Made_Up_Gravel"), info("made_up_moss")], ..LayerTable::default() };
-        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None };
+        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None, displacement_m: None };
         let shading = sf_terrain::LayerShadings::new([("made_up_gravel".to_owned(), plain)]);
         let shadings = layer_shadings(&table, &shading);
         let mut p = Params::default();
         for (n, l) in table.layers.iter().enumerate() {
-            p.set_layer(n, l, shadings[n]);
+            p.set_layer(n, l, shadings[n], layer_displacement_m(l, shadings[n], &TerrainSettings::default()));
         }
         assert_eq!(p.0[params::P_LAYERS][2], params::LAYER_TRIPLANAR | params::LAYER_PLAIN, "gravel: plain");
         assert_eq!(p.0[params::P_LAYERS + 2][2], params::LAYER_TRIPLANAR, "moss: no record, hex");
@@ -2176,6 +2280,49 @@ mod tests {
         assert_eq!(hex_sides_params(&s)[0], 0);
         let surface = include_str!("shaders/surface.wesl");
         assert!(surface.contains("layer_hex_sides(id)") && surface.contains("layer_hex(id)"));
+    }
+
+    /// Detail displacement amplitude per layer: record value > baked value (above 0) > `terrain.detail.displacement_m`;
+    /// `terrain.detail.enabled` off zeroes all; the slot the shader reads and the nodes' bounds margin follow it.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: the resolved value is copied, never computed
+    fn layer_displacement_resolves_and_reaches_the_slot_and_the_bounds() {
+        let info = |name: &str, baked: f32| sf_terrain::LayerInfo {
+            record: name.into(),
+            id: sf_terrain::layer_id(name),
+            tiling_m: 4.0,
+            triplanar: false,
+            displacement_m: baked,
+            mean_albedo: [0.2; 3],
+            mean_height: 0.5,
+            p90_height: 0.6,
+            source_edge: 4,
+        };
+        let table = LayerTable { layers: vec![info("made_up_a", 0.0), info("made_up_b", 0.03), info("made_up_c", 0.0)], ..LayerTable::default() };
+        let rec = sf_terrain::LayerShading { displacement_m: Some(0.07), ..Default::default() };
+        let shading = sf_terrain::LayerShadings::new([("made_up_c".to_owned(), rec)]);
+        let shadings = layer_shadings(&table, &shading);
+        let mut s = TerrainSettings::default();
+        assert!(!s.detail_enabled, "relief is opt-in (owner 2026-12-15)");
+        assert_eq!(max_displacement_m(&table, &shadings, &s), 0.0, "off by default: flat");
+        s.detail_enabled = true;
+        let slot = |s: &TerrainSettings, n: usize| {
+            let mut p = Params::default();
+            let d = layer_displacement_m(&table.layers[n], shadings[n], s);
+            p.set_layer(n, &table.layers[n], shadings[n], d);
+            f32::from_bits(p.0[params::P_LAYERS + 2 * n][1])
+        };
+        assert_eq!(slot(&s, 0), TERRAIN_DETAIL_DISPLACEMENT_M.default_value(), "nothing declared: the tunable");
+        assert_eq!(slot(&s, 1), 0.03, "baked");
+        assert_eq!(slot(&s, 2), 0.07, "record wins");
+        assert_eq!(max_displacement_m(&table, &shadings, &s), 0.07);
+        assert!((node_margins(-2, max_displacement_m(&table, &shadings, &s), 0.0).0 - 0.12).abs() < 1e-6);
+        // An override of the tunable's value changes the unlisted layer and the margin (record layer still max).
+        s.detail_displacement_m = 0.12;
+        assert_eq!(slot(&s, 0), 0.12);
+        assert_eq!(max_displacement_m(&table, &shadings, &s), 0.12, "bounds follow the live max");
+        s.detail_enabled = false;
+        assert_eq!((slot(&s, 0), slot(&s, 2), max_displacement_m(&table, &shadings, &s)), (0.0, 0.0, 0.0));
     }
 
     /// WG-X7b: `P_CLIFF` slot encoding, preference-list vs triplanar fallback, and monotonic cosine bounds.
@@ -2411,16 +2558,25 @@ mod tests {
     /// CW-2: a CDLOD selection kept while the camera moves less than the gate's quantum stays crack-free
     /// with the morph slack: wherever a patch borders a coarser one, its edge vertices have finished
     /// morphing (k = 1) and the coarser patch's haven't started (k = 0). Without the slack, the same
-    /// staleness cracks; a fresh selection without it doesn't (the ungated baseline).
+    /// staleness cracks; a fresh selection without it doesn't (the ungated baseline). Ground relief: at
+    /// 2 m and 1 m the selection reaches LOD -4 and -5, with the quantum scaled to them.
     #[test]
     fn stale_selection_stays_crack_free_with_the_morph_slack() {
+        for y in [2.0, 1.0] {
+            stale_selection_check(y);
+        }
+    }
+
+    fn stale_selection_check(y: f64) {
         use bevy_math::DVec3;
         let cdlod = TerrainSettings::default().cdlod;
-        let q = TERRAIN_SELECT_MOVE_M.default_value();
-        let c0 = DVec3::new(1000.3, 2.0, 2000.7); // meters
+        let c0 = DVec3::new(1000.3, y, 2000.7); // meters
         let flat = |_: f64, _: f64| 0.0;
         let nodes = select_over(&cdlod, c0, &flat);
         assert!(nodes.len() > 100);
+        let finest = nodes.iter().map(|n| n.key.lod).min().expect("nodes");
+        assert!(finest < cdlod::DETAIL_FULL_LOD, "{y} m: the detail levels below LOD -2 are drawn");
+        let q = cdlod.gate_quantum(TERRAIN_SELECT_MOVE_M.default_value(), finest);
         assert!(worst_crack(&cdlod, &nodes, c0, 0.0, &flat) < 1e-3, "fresh selection, no slack");
         let stale: Vec<DVec3> = (0..16)
             .map(|i| {
@@ -2452,12 +2608,13 @@ mod tests {
     }
 
     /// The worst crack over `cams` for ground `h`, each camera's selection also seen from 8 stale
-    /// positions a gate quantum `q` away (the CW-2 slack).
-    fn worst_over(cdlod: &CdlodSettings, cams: &[bevy_math::DVec3], q: f32, h: &dyn Fn(f64, f64) -> f64) -> f32 {
+    /// positions a gate quantum away (the CW-2 slack: `move_m` scaled to the selection's finest LOD).
+    fn worst_over(cdlod: &CdlodSettings, cams: &[bevy_math::DVec3], move_m: f32, h: &dyn Fn(f64, f64) -> f64) -> f32 {
         use bevy_math::DVec3;
         let mut worst = 0.0f32;
         for c in cams {
             let nodes = select_over(cdlod, *c, h);
+            let q = cdlod.gate_quantum(move_m, nodes.iter().map(|n| n.key.lod).min().unwrap_or(MIN_LOD));
             worst = worst.max(worst_crack(cdlod, &nodes, *c, q, h));
             for i in 0..8 {
                 let a = f64::from(i) * std::f64::consts::TAU / 8.0;
@@ -2521,7 +2678,7 @@ mod tests {
         assert_eq!(TerrainSettings::default().select_gate.enabled, on_by_default, "the default follows the tunable");
         let off = TerrainSettings::select_gate_quanta(false);
         let off_settings = TerrainSettings { select_gate: off, ..TerrainSettings::default() };
-        assert!(off_settings.morph_slack() == 0.0, "no slack while off");
+        assert!(off_settings.morph_slack(MIN_LOD) == 0.0, "no slack while off");
         let mut gate = SelectGate::<(u64, WorldPos)>::default();
         let cam = |x: f64| [GateSource { pos: bevy_math::DVec3::new(x, 10.0, 0.0), dir: None }];
         let o = WorldPos::from_f64(bevy_math::DVec3::ZERO);
@@ -2592,6 +2749,7 @@ mod tests {
                 layers: Some(HashMap::new()),
             }),
             gate: SelectGate::default(),
+            finest_lod: MIN_LOD,
         }
     }
 

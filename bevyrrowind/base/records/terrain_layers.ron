@@ -4,5 +4,9 @@
 // A layer without a record keeps `hex`. Nothing is baked: saving this file in a dev build changes the ground on the
 // next frame. A mod patches or adds records with its own file. Example:
 //   define(kind: "sf.terrain.layer_shading", id: "<land texture id>", value: (anti_tiling: none)),
+// `displacement_m: Some(<metres>)`: the layer's ground relief amplitude (the CDLOD rings within ~64 m displace by the
+// layer's height channel, which SaintJ / Tamrielic packs ship in their `_nh`); a layer without it takes the tunable
+// `terrain.detail.displacement_m` (0.05). Needs the layer's height baked in (a re-bake after the height route landed).
+//   define(kind: "sf.terrain.layer_shading", id: "<land texture id>", value: (displacement_m: Some(0.08))),
 [
 ]

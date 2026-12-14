@@ -406,6 +406,24 @@ no blotchy, blocky or shimmering patches). Reachable: `mw_environment_bevy` `the
 `caustics_switch_and_tunables_live` (the mode reaches the extracted frame: 1 plane, 3 mips); WA-19's `scenes::caustics_reach_tests`.
 Bench arm: `perf ab ab_caustics_mip balmora --ab water.caustics.depth_mode=planes,mip`.
 
+### TR-REL1: Ground relief from the pack height maps (`scene tx2-west-gash`, kit `terrain-tiling`)
+
+Status: confirmed with follow-up (owner 2026-12-15, run 3: "yeah it's much better", height "20-30" -> `terrain.detail.displacement_m`
+0.25 in `base/records/tunables.ron`; follow-up: benchmark the GPU cost, then decide; off by default meanwhile, `terrain.detail.enabled`).
+Run history (run 1 2026-12-14: "grid around the camera not fine enough, not pushing vertices enough";
+2026-12-15 the detail levels go down to 3 cm under a standing camera, 1.6 cm under 1.5 m, ~11-21 px triangles to the feet, and
+the slider reaches 0.5 m). Needs a re-bake first (the layer arrays carry the `_nh` heights). The detail rings (0.25 m at 24 m
+down to 3 cm at 3 m) displace by the SaintJ / West Gash layers' height maps; amplitude per layer in `terrain_layers.ron`
+(`displacement_m`), default panel slider 0.05 m. Feet and collision follow the base ground: above ~8 cm feet visibly sink into
+or float over stones. Do: midday, then low sun if possible; F7 wireframe to see the grid; panel "Ground relief": flip off / on,
+drag the slider (0 to 0.5 m), walk toward and past the ~24 m edge, crouch. Look for: stones and ruts rising in geometry close
+up, no cracks between rings, no popping, the grid as fine at your feet as further out.
+Yes/no: the 4 questions in the kit. Reachable: `mw_bake` `layer_maps::tests::a_height_normal_companion_gives_the_layer_a_height`
+(a `_nh` gives a layer height), `sf_terrain_bevy` `layer_displacement_resolves_and_reaches_the_slot_and_the_bounds`,
+`mw_exterior_bevy` `the_ground_relief_tunables_bind_live`, `sf_terrain` `cdlod::tests::selection_reaches_the_finest_level_near_the_camera_and_none_beyond_its_range`. Not proven: that the West Gash ground layers hold a non-flat `_nh`
+height (a real-content bake test needs the install; check the bake line's counts after the re-bake). The material height
+blend reads the same channel, so layer blends may also shift.
+
 ### TR-AT1: Terrain anti-tiling per layer and on cliff sides (`scene tx2-west-gash`, kit `terrain-tiling`)
 
 Status: awaiting owner (built 2026-12-14, perf-gpu-1214; not measured). Each ground layer says in

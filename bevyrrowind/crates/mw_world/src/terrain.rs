@@ -186,6 +186,8 @@ pub struct TerrainLayerDef {
     /// texel (512 units ≈ 7.3 m).
     pub tiling_m: f32,
     pub triplanar: bool,
+    /// The adapter's declared relief amplitude; 0 = none (the layer's `sf.terrain.layer_shading` record or the
+    /// `terrain.detail.displacement_m` tunable decides, terrain.md "Layer shading").
     pub displacement_m: f32,
     pub surface: RecordRef,
 }

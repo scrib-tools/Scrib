@@ -27,6 +27,9 @@ pub enum Convert {
     /// A terrain albedo + roughness file (`_diffusespec` in PBR packs): roughness from its
     /// alpha (after the rule's layout), no occlusion.
     AlbedoRoughness(ChannelMap),
+    /// The height of a height-normal companion (`_nh` in PBR packs, [`PackRole::NormalHeight`]): canonical height
+    /// is the layout's alpha (`OpenMW`'s convention, as the statics' depth cook reads it), moved to R.
+    Height(ChannelMap),
 }
 
 impl Convert {
@@ -34,6 +37,7 @@ impl Convert {
     pub const fn file(self) -> LayerFile {
         match self {
             Self::Normal(_) => LayerFile::Normal,
+            Self::Height(_) => LayerFile::Height,
             Self::Orm(_) | Self::Specular(_) | Self::AlbedoRoughness(_) => LayerFile::Arm,
         }
     }
@@ -48,6 +52,12 @@ impl Convert {
             Self::Specular(map) => {
                 map.apply_rgba(rgba);
                 specular_to_orm(rgba);
+            }
+            Self::Height(map) => {
+                map.apply_rgba(rgba);
+                for t in rgba.as_chunks_mut::<4>().0 {
+                    *t = [t[3], 0, 0, u8::MAX];
+                }
             }
             Self::AlbedoRoughness(map) => {
                 map.apply_rgba(rgba);
@@ -64,6 +74,8 @@ impl Convert {
 pub struct LayerCompanions {
     pub normal: Option<(String, Convert)>,
     pub arm: Option<(String, Convert)>,
+    /// The normal companion's height, when its rule is a height-normal ([`Convert::Height`], the same file).
+    pub height: Option<(String, Convert)>,
 }
 
 /// The companions of layer texture `albedo` (a resolved VFS path). Normal: the cook's
@@ -77,8 +89,12 @@ pub fn companions(
     albedo: &str,
     resolve: impl Fn(&str) -> Option<(String, SourceIndex)>,
 ) -> LayerCompanions {
+    let mut height = None;
     let normal = normal_companion(sources, albedo, &resolve).map(|(file, profile, rule)| {
         let (to_canonical, _) = canonical(Role::Normal { source_y: profile.normal_y });
+        if rule.role == PackRole::NormalHeight {
+            height = Some((file.clone(), Convert::Height(rule.layout)));
+        }
         (file, Convert::Normal(rule.layout.then(to_canonical)))
     });
     let orm = orm_companion(sources, albedo, &resolve).map(|(file, _, rule)| {
@@ -93,7 +109,7 @@ pub fn companions(
             sources.terrain_roughness_rule(source, suffix).map(|(_, rule)| (file, Convert::AlbedoRoughness(rule.layout)))
         })
     });
-    LayerCompanions { normal, arm }
+    LayerCompanions { normal, arm, height }
 }
 
 /// The runtime's texture rule over `vfs` ([`TEXTURE_ALTERNATES`]): a reference to its winning

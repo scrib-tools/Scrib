@@ -289,8 +289,9 @@ GF-1 | partial (2026-11-19 run 2: far fence visible, much darker than the rest f
 CB-3b | partial 2026-11-12 (held guard loop jumps; stamina refills too fast to test the break; regenerate clips) | [combat](visual-checks/combat.md) | Guard (hold right mouse / L1) in third and first person: front hits guarded (no reaction, stamina dip), back hits not, guard break at 0 stamina; body follows the view in first person (scene level-sparring, 2026-11-10)
 PL-7 | partial (owner 2026-11-11 re-test: feet on the ground OK; stop pops a leg back + hip rise, arms point back on slopes, head too tilted; locomotion rethink) | [player-ui](visual-checks/player-ui.md) | Player foot placement on slopes and stairs, K A/B (P-IK1, 2026-11-11)
 
-### Confirmed with follow-up (18)
+### Confirmed with follow-up (19)
 
+TR-REL1 | confirmed by owner 2026-12-15, run 3 ("much better"; height 20-30 cm -> game value 0.25 m; follow-up: GPU cost bench before turning it on, off by default) | [terrain-water](visual-checks/terrain-water.md) | Ground relief from pack height maps: `scene tx2-west-gash`, panel (Insert) "Ground relief": on / off, slider 0-0.5 m; F7 wireframe
 WA-22 | confirmed by owner 2026-11-29 (follow-up BG-86 swimmer too high) | [terrain-water](visual-checks/terrain-water.md) | Water Walking in the water lab (WW-1, WW-2, WL-2): `scene level-water`; F11, N, walk off the deck on the water, N to drop in, N while swimming to be lifted, not under the roof (2026-11-29)
 WA-23 | confirmed by owner 2026-11-29 (follow-up BG-86 swimmer too high) | [terrain-water](visual-checks/terrain-water.md) | Wading slows you down (WD-1a, WD-1b, WL-2): `scene level-water`, Water Walking OFF; F11, run down the ramp into the pool until you swim, then back out: gradual slowdown, no jolt at the swim entry (2026-11-29)
 WA-24 | confirmed by owner 2026-11-29 (follow-up BG-87 waterline wonky) | [terrain-water](visual-checks/terrain-water.md) | Particles under the water take its fog (WT-4b, WT-5): `scene level-water-fog`, camera under the pool, Tab A water fog / B air fog on the bubbles; F11, swim to the waterline: the torch above keeps the air look (2026-11-29)

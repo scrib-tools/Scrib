@@ -32,22 +32,25 @@ const P_CAMERA: u32 = 0u;       // xyz: main camera (render space), w: origin ab
 const P_ORIGIN: u32 = 1u;       // xy: f32 fraction of the origin's level-0 sample coords, zw: i32 integer part mod 1024
 const P_MISC: u32 = 2u;         // xy: f32 origin XZ mod 1024 m, z: f32 fill height, w: u32 debug flags
 const P_VALID: u32 = 3u;        // x: height levels, y: layer levels, z: macro levels (bit masks), w: layer count
-const P_MORPH: u32 = 4u;        // 12 LODs from MIN_LOD: x morph start, y 1/(end-start), z spacing
-const P_HEIGHT: u32 = 16u;      // 10 levels: xy texel of the origin's sample, zw window min relative to it
-const P_LAYER: u32 = 26u;       // 3 levels
-const P_MACRO: u32 = 29u;       // 10 levels
-const P_DETAIL: u32 = 39u;      // x: splat range (m), y: height-blend depth, z: ground reflectance (Bevy scale), w: max terrain height (world m)
-const P_LAYERS: u32 = 40u;      // 2 slots per layer: (tiling, displacement, flags LAYER_*, p90 height), (mean rgb, mean height)
-const P_FAR: u32 = 552u;       // far shadow map: (min x, min z, 1 / extent, base height), render space
-const P_RAISE: u32 = 553u;     // raised cover (SW-6, SW-5e): x tan(repose), y the filter's minimum width (m), z w the fade (m)
-const P_HEX: u32 = 554u;       // anti-tiling hex grid (WG-X7a, Mikkelsen 2022): x enabled (0/1), y rot_strength, z contrast, w scale
-const P_CLIFF: u32 = 555u;     // slope cliff rock + crevices (WG-X7b): x cos(start), y cos(full), z crevice_strength, w rock layer id (0xffffffff = off)
-const P_SHADE: u32 = 556u;     // shading level selection (WG-LOD): x decoupled (0/1), y cover texels, z blend texels, w curvature scale (m)
-const P_HEX_SIDES: u32 = 557u; // x: hex-tiling on the side projections of triplanar layers and the cliff rock (0/1)
+const P_MORPH: u32 = 4u;        // 15 LODs from MIN_LOD: x morph start, y 1/(end-start), z spacing
+const P_HEIGHT: u32 = 19u;      // 10 levels: xy texel of the origin's sample, zw window min relative to it
+const P_LAYER: u32 = 29u;       // 3 levels
+const P_MACRO: u32 = 32u;       // 10 levels
+const P_DETAIL: u32 = 42u;      // x: splat range (m), y: height-blend depth, z: ground reflectance (Bevy scale), w: max terrain height (world m)
+const P_LAYERS: u32 = 43u;      // 2 slots per layer: (tiling, displacement, flags LAYER_*, p90 height), (mean rgb, mean height)
+const P_FAR: u32 = 555u;       // far shadow map: (min x, min z, 1 / extent, base height), render space
+const P_RAISE: u32 = 556u;     // raised cover (SW-6, SW-5e): x tan(repose), y the filter's minimum width (m), z w the fade (m)
+const P_HEX: u32 = 557u;       // anti-tiling hex grid (WG-X7a, Mikkelsen 2022): x enabled (0/1), y rot_strength, z contrast, w scale
+const P_CLIFF: u32 = 558u;     // slope cliff rock + crevices (WG-X7b): x cos(start), y cos(full), z crevice_strength, w rock layer id (0xffffffff = off)
+const P_SHADE: u32 = 559u;     // shading level selection (WG-LOD): x decoupled (0/1), y cover texels, z blend texels, w curvature scale (m)
+const P_HEX_SIDES: u32 = 560u; // x: hex-tiling on the side projections of triplanar layers and the cliff rock (0/1)
 const LAYER_TRIPLANAR: u32 = 1u; // a layer's flag bits (P_LAYERS + 2 id, z)
 const LAYER_PLAIN: u32 = 2u;     // the layer samples plain, no hex-tiling (sf_terrain::AntiTiling::None)
 
-const MIN_LOD: i32 = -2;
+const MIN_LOD: i32 = -5;
+/// The detail displacement is full on LODs up to this one and fades across the next one's morph
+/// (twin `sf_terrain::cdlod::DETAIL_FULL_LOD`).
+const DETAIL_FULL_LOD: i32 = -2;
 const HEIGHT_LEVELS: u32 = 10u;
 const LAYER_LEVELS: u32 = 3u;
 const SIZE: i32 = 512;
@@ -429,8 +432,8 @@ struct TerrainVertex {
     grid: vec2<f32>,
     /// LOD plus morph progress (fractional = morphing toward LOD + 1).
     lod: f32,
-    /// Weight of the detail displacement: 1 at LOD -2, fading out across LOD -1's morph zone, 0
-    /// from LOD 0.
+    /// Weight of the detail displacement: 1 on LOD -5..-2 (`DETAIL_FULL_LOD`), fading out across LOD
+    /// -1's morph zone, 0 from LOD 0.
     near_w: f32,
     /// Weight of the raised cover (W6b, SW-5c `raise_fade`): smooth in world distance, 1 to the
     /// fade start, 0 from its end (at most 576 m, SW-5e; inside `RAISE_MAX_LOD`, 0 on every coarser level).
@@ -465,15 +468,18 @@ fn terrain_vertex(grid: vec2<f32>, instance_index: u32, detail: bool) -> Terrain
     var h: f32;
     if lod < 0 {
         h = height_bicubic(p);
-        // Full detail at LOD -2, fading out across LOD -1's morph zone, so
-        // it is zero where LOD -1 meets LOD 0.
+        // Full detail on every LOD up to DETAIL_FULL_LOD, fading out across
+        // the next one's morph zone, so it is zero where LOD -1 meets LOD 0.
         var w = 1.0 - k;
-        if lod <= MIN_LOD {
+        if lod <= DETAIL_FULL_LOD {
             w = 1.0;
         }
         out.near_w = w;
         if detail && w > 0.0 {
-            h += w * detail_displacement(p, spacing);
+            // The height map's mip follows the morph (spacing doubling as k goes 0 -> 1): a fully
+            // morphed edge vertex reads exactly what the coarser neighbour's (k = 0) reads, so
+            // seams between detail LODs stay closed at any amplitude.
+            h += w * detail_displacement(p, spacing * (1.0 + k));
         }
     } else {
         // Blend toward the coarser level as the vertex morphs: fully morphed

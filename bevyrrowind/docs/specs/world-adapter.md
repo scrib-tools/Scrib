@@ -295,6 +295,10 @@ affects which region's fingerprint changes.
   feature (which doesn't build from this workspace yet: it needs
   `sf_records`' serde feature); the bake host converts field by field until
   `terrain_layers` can return it directly.
+  Height (2026-12-14): a layer whose winning normal companion is a height-normal (`PackRole::NormalHeight`, `_nh` in
+  SaintJ / Tamrielic) also gets `TerrainLayer::height` = that file (`layer_maps::Convert::Height`: the layout's alpha, OpenMW's
+  height convention, moved to R); `MwLayers::fingerprints` include it, so a changed pack re-bakes the arrays. Vanilla `_n` and
+  no companion: flat (alpha 255).
 - **Fingerprint**: blake3 of the produced tile (heights, palette, texels,
   tint), stable per cell; bake inputs are `terrain.source_tile` records
   keyed by tile id.
