@@ -105,6 +105,13 @@ pub trait FarSource: Send + Sync {
     fn precombine_exclude(&self, _placement: &Placement) -> bool {
         false
     }
+    /// The emitter class (`sf_emitters`, emitters.md E1c) of a merged model's blended material: its far proxies
+    /// group by it and keep its name and full-strength colour, so the host gives them the class's live
+    /// brightness. `None`: the classic far emissive. Part of every `lod.*` key through
+    /// [`FarSource::fingerprint`] (which surfaces are in a class is frozen in the bake; their terms are live).
+    fn emitter_class(&self, _model: &str, _material: &sf_model::Material) -> Option<String> {
+        None
+    }
 }
 
 /// No overrides.

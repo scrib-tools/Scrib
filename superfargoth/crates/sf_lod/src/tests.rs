@@ -596,6 +596,79 @@ fn blended_proxies_build_at_l1_carry_to_l2_and_drop_at_l3() {
     assert!(l3_blend.mesh.is_none(), "L3 drops pure-blended geometry");
 }
 
+/// E1c: an adapter's emitter class splits blended groups (same emissive, one classed part, one not), the
+/// classed proxy material keeps the class name and the full-strength colour (the emissive's hue through the
+/// texture average), through the node bytes and into L2; the unclassed one is the plain B5a material.
+#[test]
+fn an_emitter_class_splits_blended_groups_and_survives_the_proxy_material() {
+    use sf_model::AlphaMode;
+
+    use crate::cluster::{BlendEmitter, blend_emitter};
+    use crate::policy::FarSource;
+
+    /// Puts materials named `beam` in the made-up class `beacon`.
+    struct Beacons;
+    impl FarSource for Beacons {
+        fn fingerprint(&self) -> [u8; 32] {
+            [7; 32]
+        }
+        fn emitter_class(&self, _model: &str, material: &Material) -> Option<String> {
+            (material.name == "beam").then(|| "beacon".to_owned())
+        }
+    }
+
+    let sheet = |name: &str| Material {
+        name: name.into(),
+        base_color_texture: Some("textures/sheet.dds".into()),
+        base_color: [1.0, 1.0, 1.0, 0.5],
+        emissive: [0.02, 0.04, 0.08],
+        alpha: AlphaMode::Blend,
+        double_sided: true,
+        ..Material::default()
+    };
+    let (mut a, mut b) = (Node::new("a"), Node::new("b"));
+    a.mesh = Some(0);
+    b.mesh = Some(1);
+    let mut second = wall_mesh(1);
+    for p in &mut second.positions {
+        p[2] += 2.0;
+    }
+    let model = Arc::new(cook_static(&Model { nodes: vec![a, b], meshes: vec![wall_mesh(0), second], materials: vec![sheet("beam"), sheet("plain")] }));
+    let summary = ModelSummary::of(&model);
+    // Texture average (0.5, 0.25, 1.0) under both sheets.
+    let albedo = vec![[0.5, 0.25, 1.0, 1.0]; 2];
+    let cell = IVec3::new(0, 0, 0);
+    let mut p = placement(3, Partition::STREAMING.cell_origin(cell).to_f64() + DVec3::new(40.0, 0.0, 40.0), PlacementClass::Custom(2));
+    p.placement.flags = PlacementFlags::FAR_PROXY;
+    p.radius = 12.0;
+    let lookup = |_: &VfsPath| Some(FarModel { policy: FarPolicy::Merge, summary, cooked: Some(model.clone()), albedo: albedo.clone() });
+    let settings = FarBakeSettings::default();
+    let l1 = build_l1(Partition::STREAMING, cell, std::slice::from_ref(&p), &lookup, &Beacons, &settings).expect("builds L1");
+    let l1 = NodeBlob::from_bytes(&l1.to_bytes()).expect("round-trips");
+    let mesh = l1.mesh.as_ref().expect("L1 mesh");
+    assert_eq!(mesh.lods[0].submeshes.len(), 2, "the class splits the two same-emissive sheets");
+    let classed: Vec<_> = mesh.materials.iter().filter_map(blend_emitter).collect();
+    assert_eq!(classed.len(), 1, "{:?}", mesh.materials);
+    let BlendEmitter { class, colour } = &classed[0];
+    assert_eq!(class, "beacon");
+    let want = [0.25 * 0.5, 0.5 * 0.25, 1.0];
+    assert!(colour.iter().zip(want).all(|(c, w)| (c - w).abs() <= w * 0.005), "full-strength colour {colour:?}, want {want:?}");
+    for m in &mesh.materials {
+        let tinted = [0.02 * 0.5, 0.04 * 0.25, 0.08];
+        assert!(m.emissive.iter().zip(tinted).all(|(e, w)| (e - w).abs() <= w * 0.005), "classic emissive kept {:?}", m.emissive);
+    }
+    // Default source: one group, no class (today's bake).
+    let plain = build_l1(Partition::STREAMING, cell, std::slice::from_ref(&p), &lookup, &DefaultFarSource, &settings).expect("builds");
+    let plain_mesh = plain.mesh.as_ref().expect("mesh");
+    assert_eq!(plain_mesh.lods[0].submeshes.len(), 1);
+    assert!(plain_mesh.materials.iter().all(|m| m.extras.is_empty()));
+    // L2 keeps the split and the class.
+    let l2 = build_parent(NodeKey::of_cell(cell).parent().expect("L2"), Partition::STREAMING, vec![l1], &settings).expect("builds L2");
+    let m2 = l2.mesh.as_ref().expect("L2 mesh");
+    assert_eq!(m2.lods[0].submeshes.len(), 2);
+    assert_eq!(m2.materials.iter().filter_map(blend_emitter).collect::<Vec<_>>(), classed);
+}
+
 /// B5b test 5: near + far fade weights for a `FAR_PROXY` blended placement
 /// cover every point across the L0->L1 and L1->L2 lead bands without holes.
 #[test]

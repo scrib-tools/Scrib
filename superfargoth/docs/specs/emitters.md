@@ -81,6 +81,15 @@ Not found, so not claimed: published luminance values for flames, windows, lava 
   surfaces rewritten on a switch or slider change, live tunables `render.emitter.<class>.nits` / `.floor` per class record.
   Records and their hot reload: `mw_environment_bevy::emitters::EmitterRecords`. Not yet: model patterns (cooked materials
   are shared across models: texture patterns only), LOD far materials; unlit flame meshes: dropped with E2.
+- **E1b** Self-lit classes (2026-12-15, BG-292). A class word `self_lit: true` for surfaces that are only their own light
+  (an energy barrier, a hologram, a sign): `sf_emitters` `EmitterClass::self_lit`, `Terms::self_lit`, `hue`. The adapter
+  (`mw_assets::emitters::apply`) then takes the scene light away (black base colour with its alpha kept, reflectance 0) and
+  sets `emissive = hue(authored colour) × scale`, so the texture reads `floor + nits × exposure` whatever the content's
+  emissive strength; `classic`, or a class without the word, puts the lit look back exactly (`Tag::lit`). Tests under
+  made-up names: `sf_emitters` `a_self_lit_class_reaches_its_terms`, `mw_assets` `switch_sliders_and_records_rewrite_loaded_emitters`.
+  One more needs: a class record with `self_lit: true` and its `matches`. *Not built:* the base mod has no self-lit class
+  (the Ghostfence would be the first, on the owner's word), and far copies (`sf_lod` blend proxies) carry no class: a
+  class on a surface that has a far copy needs the bake to carry it first, or near and far differ.
 - **E2** Particles: the cap lifted for emitting classes, kept for the rest. *As built (2026-12-14):* source kind
   `nif.flame` = a particle system whose material is additive or carries a NIF emissive colour (`mw_assets` `Flame::of`);
   base class `flame` (115.2 nits + 0.25 floor, `Guess`), live sliders `render.emitter.flame.nits` / `.floor`.

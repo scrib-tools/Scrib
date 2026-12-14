@@ -39,6 +39,19 @@ Screenshots: `D:\Gamedev\Bevyrrowind\shots\farfield\` (`balmora_a*`,
 - History: known bug 2026-10-19 (round 2) and 2026-11-15 (owner repeated): field disappeared at distance and popped in at the ring.
 - Source: weather-spec / farfield / nifpop / ghostfence-b5.
 
+### GF-3: Far fog and haze on the Ghostfence and other blended surfaces (BG-16; render-order.md rule 1)
+- Built: blended surfaces (the fence, sails, smoke, glass, blended foliage) now take the far fog and the sky's haze like the
+  terrain behind them, to 32 km; before, only the near volumetric fog reached them (384 m, then a guess).
+- Scene: `scene ghostfence-far` (1.9 km south-west of Ghostgate, 120 m up). Open the Features panel (Ctrl+F3) and flip
+  "Far fog and haze on blended surfaces" (`sky.translucent_fog.far_media`): on = new, off = the near fog only. Try a
+  hazy weather too (`--weather cloudy`, `--weather foggy`).
+- Questions (yes/no): 1. with the switch on, does the fence sink into the haze like the mountain behind it? 2. flying
+  toward it, is there no visible step or band in its fog (around 400 m)? 3. near smoke and glass unchanged? The fence may
+  still look dark: its own glow is BG-292, next.
+- Reach: headless `translucent_fog_tunables_reach_the_volume_and_the_frame` (the switch reaches the pass and the volume
+  every blended material binds); `mw_world` adapter test of the `GhostfenceScript` activators (far copies exist).
+  Status: passed (owner 2026-12-15: "the ghostgate seems fixed now", meaning its fog and draw order; its own glow is GF-4).
+
 ## DLSS (superfargoth `sky-lighting.md`; `.sessions/dlss.md`)
 
 Screenshots: `D:\Gamedev\Bevyrrowind\shots\dlss\`.

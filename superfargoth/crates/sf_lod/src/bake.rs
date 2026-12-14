@@ -359,7 +359,8 @@ impl Step for NodeStep {
         // 5 (B5a): L1 and L2 carry `AlphaMode::Blend` proxy submeshes; L3 drops them.
         // 6: back-to-back blended faces folded (double-sided), bfloat16 emissive key,
         // `NodeHeader::unrepresented` (node format `SFNODE2`). 7: boundless placements count.
-        7
+        // 8 (E1c): blended groups split by emitter class, kept in the proxy material's `extras`.
+        8
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
         let (ws, key) = parse_node(self.level, subject).ok_or_else(|| step_err(self.id(), subject, "malformed subject"))?;

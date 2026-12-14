@@ -133,3 +133,46 @@ fn clip_history2(prev: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> vec2<f32> {
     let m = max(1.0, max(a.x, a.y));
     return c + (prev - c) / m;
 }
+
+// The readers' tap rule (BG-291; `sf_atmos::sun_visibility::tap_weight`): `pixel` and `tap` are
+// scene distances in meters, 0 = sky. A half-resolution texel holds one ray's visibility (the
+// nearest geometry of its 2×2 block), so a sky pixel takes sky texels only and a geometry pixel
+// geometry texels, by a Gaussian in octaves of the distance ratio (`bank_edges.wesl` `DEPTH_SIGMA`
+// 0.25 and its floor 1e-4).
+fn sun_vis_tap_weight(pixel: f32, tap: f32) -> f32 {
+    let sky_pixel = pixel <= 0.0;
+    let sky_tap = tap <= 0.0;
+    if sky_pixel || sky_tap {
+        return select(0.0, 1.0, sky_pixel == sky_tap);
+    }
+    let e = (log2(max(tap, 1.0)) - log2(max(pixel, 1.0))) / 0.25;
+    return exp(-0.5 * e * e) + 1e-4;
+}
+
+// (V_atmo, V_fog) of the resolved result (R, G; B = the texel's scene distance, 0 sky) for the
+// full-resolution pixel at `uv` and scene distance `pixel` (0 = sky): its four bilinear taps
+// weighted by `sun_vis_tap_weight`, plain bilinear when none is of its kind
+// (`sf_atmos::sun_visibility::read`, `READ_MIN_WEIGHT`).
+fn sun_vis_read(result: texture_2d<f32>, uv: vec2<f32>, pixel: f32) -> vec2<f32> {
+    let size = vec2<f32>(textureDimensions(result));
+    let hp = uv * size - 0.5;
+    let base = floor(hp);
+    let f = hp - base;
+    let last = vec2<i32>(size) - 1;
+    var sum = vec2(0.0);
+    var plain = vec2(0.0);
+    var total = 0.0;
+    for (var i = 0; i < 4; i += 1) {
+        let o = vec2<i32>(i & 1, i >> 1u);
+        let s = textureLoad(result, clamp(vec2<i32>(base) + o, vec2(0), last), 0);
+        let b = mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y));
+        let w = b * sun_vis_tap_weight(pixel, s.b);
+        plain += b * s.rg;
+        sum += w * s.rg;
+        total += w;
+    }
+    if total < 1e-6 {
+        return plain;
+    }
+    return sum / total;
+}

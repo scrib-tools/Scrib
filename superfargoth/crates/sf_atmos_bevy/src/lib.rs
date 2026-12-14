@@ -82,6 +82,8 @@ pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibil
 /// This crate's tunables (`sky.aerial.*`, `sky.far_shadow.*`, `sky.froxels.*`, `sky.shafts.*`, `sky.sun_vis.*`), for the game's
 /// catalogue (`bevyrrowind tunables --md`).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
+    &TRANSLUCENT_FOG_REACH,
+    &TRANSLUCENT_FAR_MEDIA,
     &AERIAL_SHADOW,
     &FAR_SHADOW_PENUMBRA_PER_M,
     &FAR_SHADOW_PENUMBRA_MIN,
@@ -251,6 +253,49 @@ pub struct FroxelsEnabled(pub bool);
 impl Default for FroxelsEnabled {
     fn default() -> Self {
         Self(true)
+    }
+}
+
+/// `sky.translucent_fog.reach_m`: how far the translucent media volume reaches ([`FroxelVolume`]: the
+/// froxels' slices continued at the same ratio per slice, `sf_atmos::translucent::TranslucentGrid`).
+/// A blended surface past it takes the last slice's medium.
+pub const TRANSLUCENT_FOG_REACH: sf_tunables::Def<f32> = sf_tunables::def!(float "sky.translucent_fog.reach_m" = 32_000.0)
+    .range(1_000.0, 200_000.0)
+    .unit(sf_tunables::Unit::Meters)
+    .help("How far the fog and haze volume that blended surfaces read reaches; past it they take its last slice")
+    .source(sf_tunables::Source::BevyDefault("bevy_pbr::AtmosphereSettings::aerial_view_lut_max_distance"))
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
+/// `sky.translucent_fog.far_media`: blended surfaces get the analytic fog layers past the froxels
+/// and the aerial perspective, as opaque pixels do from the composite and `render_sky` (BG-16;
+/// Hillaire 2020, EGSR, section 5.4). Off: the froxels' fog alone, held at their far end.
+pub const TRANSLUCENT_FAR_MEDIA: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.translucent_fog.far_media" = true)
+    .help("Blended surfaces (energy fields, glass, sails, smoke) take the far fog and the sky's haze like solid ones; off = only the near volumetric fog reaches them")
+    .source(sf_tunables::Source::Industry("Hillaire 2020 (EGSR) section 5.4; UE Sky Atmosphere aerial perspective volume on transparent meshes"))
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
+/// The feature switch on [`TRANSLUCENT_FAR_MEDIA`]; its cost is the media pass's GPU span.
+pub const TRANSLUCENT_MEDIA: sf_tunables::FeatureSwitch = sf_tunables::FeatureSwitch::new(&TRANSLUCENT_FAR_MEDIA)
+    .label("Far fog and haze on blended surfaces")
+    .category(sf_tunables::Category::Sky)
+    .effect(sf_tunables::Effect::Hides)
+    .cost(&[sf_tunables::Cost::Gpu("atmos_translucent_media")])
+    .at(file!(), line!());
+
+/// The translucent media volume's settings (bound from the `sky.translucent_fog.*` tunables).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct TranslucentMedia {
+    /// [`TRANSLUCENT_FOG_REACH`].
+    pub reach_m: f32,
+    /// [`TRANSLUCENT_FAR_MEDIA`].
+    pub far_media: bool,
+}
+
+impl Default for TranslucentMedia {
+    fn default() -> Self {
+        Self { reach_m: TRANSLUCENT_FOG_REACH.default_value(), far_media: TRANSLUCENT_FAR_MEDIA.default_value() }
     }
 }
 
@@ -449,8 +494,11 @@ pub(crate) struct CloudFrame {
     pub fog_lights: Vec<[Vec4; 2]>,
     /// The terrain's shadow-height map and its params ([`FogShadowHeights`]).
     pub far_map: Option<(Handle<Image>, Vec4)>,
-    /// The image the froxels integrate into ([`FroxelVolume`]: transparent materials read it).
-    pub volume: Option<(Handle<Image>, [u32; 3])>,
+    /// The translucent media volume ([`FroxelVolume`]: transparent materials read it): its image,
+    /// size and lookup params (near, reach, slices, written), written by the media pass.
+    pub volume: Option<(Handle<Image>, [u32; 3], Vec4)>,
+    /// [`TranslucentMedia::far_media`].
+    pub far_media: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -492,6 +540,7 @@ impl Plugin for CloudsPlugin {
         embedded_asset!(app, "shaders/cloud_irradiance_sum.wesl");
         embedded_asset!(app, "shaders/froxel_inject.wesl");
         embedded_asset!(app, "shaders/froxel_integrate.wesl");
+        embedded_asset!(app, "shaders/translucent_media.wesl");
 
         let job = NoiseJob::default();
         let slot = job.0.clone();
@@ -578,6 +627,10 @@ fn add_froxel_switch(app: &mut App) {
     app.init_resource::<FroxelsEnabled>();
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &FROXELS_ENABLED).bind_resource(|f: &mut FroxelsEnabled, on| f.0 = on);
     sf_tunables_bevy::TunablesAppExt::add_feature_switch(app, &FROXELS);
+    app.init_resource::<TranslucentMedia>();
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FOG_REACH).bind_resource(|m: &mut TranslucentMedia, v| m.reach_m = v);
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FAR_MEDIA).bind_resource(|m: &mut TranslucentMedia, on| m.far_media = on);
+    sf_tunables_bevy::TunablesAppExt::add_feature_switch(app, &TRANSLUCENT_MEDIA);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_CHECKERBOARD)
         .bind_resource(|c: &mut Clouds, on| c.settings.quality.checkerboard = on);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_HISTORY_CUBIC)
@@ -672,7 +725,7 @@ fn drive(
     mut lights: Query<ShadowLightItem, ShadowLightFilter>,
     point_lights: FogLightQuery,
     heights: Res<FogShadowHeights>,
-    volume: Res<FroxelVolume>,
+    (volume, media): (Res<FroxelVolume>, Res<TranslucentMedia>),
 ) {
     let s = clouds.settings;
     let dt = time.delta_secs_f64();
@@ -763,7 +816,8 @@ fn drive(
         froxels: fog.running_froxels(*froxels_on),
         fog_lights: camera.zip(fog.running_froxels(*froxels_on)).map(|(cam, f)| fog_lights(cam, &f, &point_lights)).unwrap_or_default(),
         far_map: heights.image.clone().map(|i| (i, heights.params)),
-        volume: Some((volume.image.clone(), volume.size)),
+        volume: Some((volume.image.clone(), volume.size, volume.params)),
+        far_media: media.far_media,
         images: images.clone(),
         shadow,
     };

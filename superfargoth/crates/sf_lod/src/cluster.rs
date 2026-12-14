@@ -241,17 +241,48 @@ pub fn proxy_material() -> Material {
     Material { name: "far.proxy".into(), alpha: AlphaMode::Opaque, ..Material::default() }
 }
 
+/// `extras` key of a blended proxy material's emitter class ([`crate::FarSource::emitter_class`]).
+pub const EXTRA_EMITTER_CLASS: &str = "far.emitter.class";
+/// `extras` key of a blended proxy material's full-strength emitter colour: the authored emissive's hue
+/// (`sf_emitters::hue`) through the texture average, linear RGB as three decimal floats.
+pub const EXTRA_EMITTER_COLOUR: &str = "far.emitter.colour";
+
+/// A blended proxy group's emitter: the adapter's class name and its full-strength colour
+/// ([`EXTRA_EMITTER_COLOUR`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlendEmitter {
+    pub class: String,
+    pub colour: [f32; 3],
+}
+
 /// A blended proxy submesh material (B5a): vertex colors carry linear albedo
-/// and opacity, `emissive` carries the group's quantised linear glow.
-pub fn blend_proxy_material(emissive: [f32; 3], double_sided: bool) -> Material {
+/// and opacity, `emissive` carries the group's quantised linear glow; an
+/// emitter group (E1c) also keeps its class and full-strength colour in `extras`.
+pub fn blend_proxy_material(emissive: [f32; 3], double_sided: bool, emitter: Option<&BlendEmitter>) -> Material {
+    let mut extras = std::collections::BTreeMap::new();
+    if let Some(e) = emitter {
+        extras.insert(EXTRA_EMITTER_CLASS.to_owned(), e.class.clone());
+        extras.insert(EXTRA_EMITTER_COLOUR.to_owned(), e.colour.map(|c| c.to_string()).join(" "));
+    }
     Material {
         name: "far.proxy.blend".into(),
         alpha: AlphaMode::Blend,
         emissive,
         double_sided,
         unlit: false,
+        extras,
         ..Material::default()
     }
+}
+
+/// The emitter a blended proxy material keeps ([`blend_proxy_material`]); `None` without a class or with a
+/// malformed colour.
+pub fn blend_emitter(material: &Material) -> Option<BlendEmitter> {
+    let class = material.extras.get(EXTRA_EMITTER_CLASS)?;
+    let mut parts = material.extras.get(EXTRA_EMITTER_COLOUR)?.split(' ').map(str::parse::<f32>);
+    let mut next = || parts.next()?.ok().filter(|c| c.is_finite());
+    let colour = [next()?, next()?, next()?];
+    Some(BlendEmitter { class: class.clone(), colour })
 }
 
 /// Drops the back face of every back-to-back triangle pair (same three

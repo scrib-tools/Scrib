@@ -2,8 +2,10 @@
 //!
 //! The opaque fog is a composite over the depth buffer, which blended and
 //! additive surfaces don't write; so each translucent material fetches the fog
-//! owner's integrated froxel volume at its own screen position and distance
-//! (UE Volumetric Fog, Frostbite): `translucent_fog.wesl`'s `froxel_fog_lookup`
+//! owner's media volume at its own screen position and distance: the near
+//! volumetric fog, the far fog layers and the aerial perspective to the horizon
+//! (UE Volumetric Fog and Sky Atmosphere's aerial perspective volume; Hillaire
+//! 2020, EGSR, section 5.4): `translucent_fog.wesl`'s `froxel_fog_lookup`
 //! then `froxel_fog_apply` (additive and multiplicative: transmittance only).
 //! The fog owner (`sf_atmos_bevy`) writes [`TranslucentFog`]; a translucent
 //! material binds it (texture, sampler, params) and keeps it current. With no
@@ -16,8 +18,8 @@ use bevy_image::{Image, ImageSampler, ImageSamplerDescriptor};
 use bevy_math::Vec4;
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-/// The integrated fog volume translucents sample (rgb in-scatter, pre-exposed;
-/// a transmittance) and its lookup params (near, far, slices, 1 when written
+/// The media volume translucents sample (rgb in-scatter, pre-exposed;
+/// a transmittance) and its lookup params (near, reach, slices, 1 when written
 /// this frame else 0: a reader must then skip it).
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct TranslucentFog {

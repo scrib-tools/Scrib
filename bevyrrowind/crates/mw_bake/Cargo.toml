@@ -51,6 +51,8 @@ sf_character.workspace = true
 sf_controller = { workspace = true }
 # `nav`: region-local positions.
 sf_coords.workspace = true
+# `far`: emitter classes of blended far proxies (emitters.md E1c).
+sf_emitters.workspace = true
 sf_lod = { workspace = true }
 sf_model.workspace = true
 # `texture_profiles`: a mod manifest's `[texture]` section picks its pack profile.

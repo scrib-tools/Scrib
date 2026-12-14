@@ -10,6 +10,7 @@ fn class(nits: f32, floor: f32, sources: &[&str], matches: &[&str]) -> EmitterCl
         max_nits: sf_emitters::DEFAULT_MAX_NITS,
         sources: sources.iter().map(|s| (*s).to_owned()).collect(),
         matches: matches.iter().map(|s| (*s).to_owned()).collect(),
+        self_lit: false,
     }
 }
 
@@ -18,6 +19,7 @@ fn classes(window_nits: f32) -> EmitterClasses {
         ("made_up_glow".to_owned(), class(50.0, 0.5, &[SOURCE_EMISSIVE, SOURCE_GLOW_MAP], &[])),
         ("made_up_window".to_owned(), class(window_nits, 2.0, &[], &["textures/made_up_window*"])),
         ("made_up_flame".to_owned(), class(80.0, 0.5, &[SOURCE_FLAME], &[])),
+        ("made_up_barrier".to_owned(), EmitterClass { self_lit: true, ..class(40.0, 0.75, &[], &["textures/made_up_barrier*"]) }),
     ]))
 }
 
@@ -61,6 +63,8 @@ fn close(got: (f32, f32), want: (f32, f32)) -> bool {
 /// E1: `classic` is today's material exactly; `classes` gives each surface its class's terms (by source kind, or a
 /// texture pattern); the switch, each class's live `nits` and `floor`, and a records change rewrite loaded materials.
 /// One test: [`ACTIVE`] is process-wide, so the steps run in order and end on `classic`.
+/// BG-292: a surface a self-lit class claims loses its scene light with `classes` (black base, no reflectance, its
+/// texture glowing in the emissive colour's hue at the class's terms) and gets its lit look back exactly on `classic`.
 /// E2: particle systems too; an emitting one (additive) takes the flame class's terms in its `emit` uniform, smoke
 /// (blended, no emissive) never does, and `classic` zeroes them (the shader's lit, capped path exactly).
 #[test]
@@ -76,7 +80,15 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
     let lamp = made(&mut app, "textures/made_up_paper.dds", None, LinearRgba::rgb(0.5, 0.4, 0.3));
     let window = made(&mut app, "textures/made_up_wall.dds", Some("textures/made_up_window_01.dds"), LinearRgba::BLACK);
     let plain = made(&mut app, "textures/made_up_stone.dds", None, LinearRgba::BLACK);
-    assert_eq!(app.world().resource::<EmitterRegistry>().tagged.len(), 2, "the two emitting surfaces are tagged");
+    let barrier = made(&mut app, "textures/made_up_barrier_01.dds", None, LinearRgba::rgb(0.073, 0.073, 0.0365));
+    app.update(); // its `Added` event is read the frame after
+    let look = |app: &App, h: &Handle<StandardMaterial>| {
+        let m = app.world().resource::<Assets<StandardMaterial>>().get(h).unwrap();
+        (m.base_color, m.reflectance, m.emissive, m.emissive_exposure_weight)
+    };
+    let barrier_lit = look(&app, &barrier);
+    assert_eq!((barrier_lit.0, barrier_lit.1), (Color::WHITE, crate::map_ab::PLAIN_REFLECTANCE), "classic: lit as authored");
+    assert_eq!(app.world().resource::<EmitterRegistry>().tagged.len(), 3, "the three emitting surfaces are tagged");
     assert!(!app.world().resource::<EmitterRegistry>().tagged.contains_key(&plain.id()));
 
     let particles = |app: &mut App, alpha_mode| {
@@ -100,6 +112,19 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
     assert!(close(terms_of(&app, &lamp, 0.5), (50.5, 50.0 / 50.5)), "{:?}", terms_of(&app, &lamp, 0.5));
     assert!(close(terms_of(&app, &window, 1.0), (12.0, 10.0 / 12.0)), "the pattern claims the glow map");
 
+    // The self-lit class: no scene light, the hue (1, 1, 0.5) at floor + nits, whatever the authored strength.
+    let (base, reflectance, emissive, weight) = look(&app, &barrier);
+    assert_eq!((base, reflectance), (Color::BLACK, 0.0), "no diffuse, no specular");
+    assert!((emissive.to_vec3() - Vec3::new(40.75, 40.75, 20.375)).abs().max_element() < 1e-3 && (weight - 40.0 / 40.75).abs() < 1e-5, "{emissive:?} {weight}");
+    set(&mut app, "render.emitter.made_up_barrier.floor", "2");
+    assert!((look(&app, &barrier).2.red - 42.0).abs() < 1e-3, "its slider moves it");
+    let late_barrier = made(&mut app, "textures/made_up_barrier_02.dds", None, LinearRgba::rgb(0.2, 0.2, 0.2));
+    assert_eq!(look(&app, &late_barrier).0, Color::BLACK, "one made now is self-lit at once");
+    // E1c: the far field reads every class's live terms (slider included).
+    let far = live_class_terms();
+    assert_eq!(far.get("made_up_barrier"), Some(&Terms { scale: 42.0, weight: 40.0 / 42.0, self_lit: true }), "{far:?}");
+    assert_eq!(far.len(), 4);
+
     set(&mut app, "render.emitter.made_up_glow.nits", "100");
     assert!(close(terms_of(&app, &lamp, 0.5), (100.5, 100.0 / 100.5)), "nits override");
     set(&mut app, "render.emitter.made_up_glow.floor", "0");
@@ -119,5 +144,8 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
         assert!(close(terms_of(&app, h, if *h == lamp { 0.5 } else { 1.0 }), classic), "classic again, exactly");
     }
     assert!(close(terms_of(&app, &window, 1.0), classic));
+    assert_eq!(look(&app, &barrier), barrier_lit, "classic again: the barrier is lit as authored, exactly");
+    assert_eq!(look(&app, &late_barrier).0, Color::WHITE, "and one made self-lit gets its base back");
     assert_eq!(emit(&app, &flame), Vec4::ZERO, "classic again: the lit, capped path");
+    assert!(live_class_terms().is_empty(), "classic again: the far field's classic emissive");
 }

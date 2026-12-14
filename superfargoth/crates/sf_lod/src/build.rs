@@ -14,8 +14,8 @@ use sf_world::{IndexedPlacement, Partition, PlacementClass, PlacementFlags};
 
 use crate::blob::{ImpostorInstance, ImpostorModel, LightPoint, NodeBlob, NodeHeader, PosRepr};
 use crate::cluster::{
-    ClusterBuilder, ClusterMesh, SimplifySettings, blend_proxy_material, fold_back_faces, proxy_material, quantise_emissive,
-    unquantise_emissive,
+    BlendEmitter, ClusterBuilder, ClusterMesh, SimplifySettings, blend_emitter, blend_proxy_material, fold_back_faces, proxy_material,
+    quantise_emissive, unquantise_emissive,
 };
 use crate::impostor::ImpostorSettings;
 use crate::levels::FarLevels;
@@ -102,29 +102,48 @@ pub fn node_center(key: NodeKey, partition: Partition, children: impl Iterator<I
     if lo > hi { center } else { center.offset(Vec3::Y * f32::midpoint(lo, hi)) }
 }
 
-/// A blended proxy batch: quantised emissive ([`quantise_emissive`]) and double-sidedness.
-fn blend_key(emissive: [f32; 3], double_sided: bool) -> ([u16; 3], bool) {
-    (quantise_emissive(emissive), double_sided)
+/// A blended proxy batch: emitter class (E1c), quantised emissive ([`quantise_emissive`]), quantised
+/// full-strength emitter colour (zero without a class) and double-sidedness.
+type BlendKey = (Option<String>, [u16; 3], [u16; 3], bool);
+
+fn blend_key(emissive: [f32; 3], double_sided: bool, emitter: Option<BlendEmitter>) -> BlendKey {
+    match emitter {
+        Some(e) => (Some(e.class), quantise_emissive(emissive), quantise_emissive(e.colour), double_sided),
+        None => (None, quantise_emissive(emissive), [0; 3], double_sided),
+    }
 }
 
-/// A blended part's emissive as the near shader shows it on average: the
-/// material emissive glows through the base texture (`albedo` = base colour ×
-/// texture average, so the texture average is `albedo / base`).
-fn blend_emissive(material: &sf_model::Material, albedo: Option<&[f32; 4]>) -> [f32; 3] {
+/// The base texture's average colour under a blended part (`albedo` = base colour × texture average, so the
+/// texture average is `albedo / base`); white without a texture or an average.
+fn texture_rgb(material: &sf_model::Material, albedo: Option<&[f32; 4]>) -> [f32; 3] {
     match albedo {
         Some(a) if material.base_color_texture.is_some() => [0, 1, 2].map(|c| {
             let b = material.base_color[c];
-            let tex_rgb = if b > 1e-4 { (a[c] / b).clamp(0.0, 1.0) } else { 1.0 };
-            material.emissive[c] * tex_rgb
+            if b > 1e-4 { (a[c] / b).clamp(0.0, 1.0) } else { 1.0 }
         }),
-        _ => material.emissive,
+        _ => [1.0; 3],
     }
+}
+
+/// A blended part's emissive as the near shader shows it on average: the
+/// material emissive glows through the base texture.
+fn blend_emissive(material: &sf_model::Material, albedo: Option<&[f32; 4]>) -> [f32; 3] {
+    let tex = texture_rgb(material, albedo);
+    [0, 1, 2].map(|c| material.emissive[c] * tex[c])
+}
+
+/// A classed blended part's full-strength colour: the authored emissive's hue (`sf_emitters::hue`, what a
+/// self-lit class shows near) through the texture average.
+fn blend_emitter_colour(material: &sf_model::Material, albedo: Option<&[f32; 4]>) -> [f32; 3] {
+    let tex = texture_rgb(material, albedo);
+    let hue = sf_emitters::hue(material.emissive);
+    [0, 1, 2].map(|c| hue[c] * tex[c])
 }
 
 /// Builds the opaque and blended proxy submeshes into one `CookedModel`.
 fn assemble_cluster_mesh(
     opaque: ClusterBuilder,
-    blends: BTreeMap<([u16; 3], bool), ClusterBuilder>,
+    blends: BTreeMap<BlendKey, ClusterBuilder>,
     budget: f32,
     simplify: &SimplifySettings,
 ) -> Result<Option<ClusterMesh>, FormatError> {
@@ -142,14 +161,15 @@ fn assemble_cluster_mesh(
         materials.push(proxy_material());
         submeshes.push(built.submesh);
     }
-    for ((q_emissive, double_sided), builder) in blends {
+    for ((class, q_emissive, q_colour, double_sided), builder) in blends {
         let mat_idx = u32::try_from(materials.len()).map_err(|_| FormatError::TooLarge)?;
         if let Some(built) = builder.build_submesh(mat_idx, budget, simplify)? {
             bounds.grow(built.bounds.min);
             bounds.grow(built.bounds.max);
             error = error.max(built.error);
             triangles = triangles.checked_add(built.triangles).ok_or(FormatError::TooLarge)?;
-            materials.push(blend_proxy_material(unquantise_emissive(q_emissive), double_sided));
+            let emitter = class.map(|class| BlendEmitter { class, colour: unquantise_emissive(q_colour) });
+            materials.push(blend_proxy_material(unquantise_emissive(q_emissive), double_sided, emitter.as_ref()));
             submeshes.push(built.submesh);
         }
     }
@@ -185,7 +205,7 @@ pub fn build_l1(
     let min_radius = levels.min_radius(FIRST_LEVEL, lead);
 
     let mut cluster = ClusterBuilder::new();
-    let mut blends: BTreeMap<([u16; 3], bool), ClusterBuilder> = BTreeMap::new();
+    let mut blends: BTreeMap<BlendKey, ClusterBuilder> = BTreeMap::new();
     let mut impostor_models: Vec<ImpostorModel> = Vec::new();
     let mut impostors = Vec::new();
     let mut lights = Vec::new();
@@ -258,15 +278,18 @@ pub fn build_l1(
                             drawn.insert(path.as_str());
                         }
                         AlphaMode::Blend => {
-                            // B5a: keep alpha-blended parts in a separate proxy submesh
-                            // grouped by quantised emissive and double-sidedness.
+                            // B5a: keep alpha-blended parts in a separate proxy submesh grouped by
+                            // emitter class (E1c), quantised emissive and double-sidedness.
                             let (v, i) = sub.decode().map_err(|e| FormatError::Mesh(e.to_string()))?;
                             let (i, folded) = fold_back_faces(&v, &i);
                             let tex_albedo = model.albedo.get(sub.material as usize);
                             let albedo = tex_albedo
                                 .map_or(material.base_color, |a| [a[0], a[1], a[2], material.base_color[3] * a[3]]);
                             let emissive = blend_emissive(&material, tex_albedo);
-                            let group = blends.entry(blend_key(emissive, material.double_sided || folded > 0)).or_default();
+                            let emitter = source
+                                .emitter_class(path.as_str(), &material)
+                                .map(|class| BlendEmitter { class, colour: blend_emitter_colour(&material, tex_albedo) });
+                            let group = blends.entry(blend_key(emissive, material.double_sided || folded > 0, emitter)).or_default();
                             group.add(&v, &i, to_node, albedo, lod.error * scale);
                             drawn.insert(path.as_str());
                         }
@@ -352,7 +375,7 @@ pub fn build_parent(
     let simplify = settings.simplify;
 
     let mut cluster = ClusterBuilder::new();
-    let mut blends: BTreeMap<([u16; 3], bool), ClusterBuilder> = BTreeMap::new();
+    let mut blends: BTreeMap<BlendKey, ClusterBuilder> = BTreeMap::new();
     let mut models: Vec<ImpostorModel> = Vec::new();
     let mut impostors = Vec::new();
     let mut lights: BTreeMap<[i64; 3], (DVec3, DVec3, f64, f32)> = BTreeMap::new();
@@ -374,7 +397,7 @@ pub fn build_parent(
                     AlphaMode::Blend if keep_blended => {
                         let (v, i) = sub.decode().map_err(|e| FormatError::Mesh(e.to_string()))?;
                         let (emissive, double_sided) = mat.map_or(([0.0; 3], false), |m| (m.emissive, m.double_sided));
-                        let group = blends.entry(blend_key(emissive, double_sided)).or_default();
+                        let group = blends.entry(blend_key(emissive, double_sided, mat.and_then(blend_emitter))).or_default();
                         group.add(&v, &i, Affine3A::from_translation(offset), [1.0; 4], child.header.error);
                     }
                     AlphaMode::Blend | AlphaMode::Mask(_) => {}

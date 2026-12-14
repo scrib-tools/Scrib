@@ -66,16 +66,64 @@ fn mask_key_single(total: vec3<f32>, key_single: vec3<f32>, occlusion: f32) -> v
     return total - (1.0 - clamp(occlusion, 0.0, 1.0)) * min(key_single, total);
 }
 
+// superfargoth patch (own, LSO, BG-291): a texel's weight for a pixel, both as scene distances
+// (0: sky). A sky pixel takes sky texels only, a geometry pixel geometry texels by a Gaussian in
+// octaves of the distance ratio (sigma 0.25, floor 1e-4). CPU twin:
+// `sf_atmos::sun_visibility::tap_weight`.
+@if(ATMOSPHERE_LIGHT_SHAFTS)
+fn light_shaft_tap_weight(pixel: f32, tap: f32) -> f32 {
+    let sky_pixel = pixel <= 0.0;
+    let sky_tap = tap <= 0.0;
+    if sky_pixel || sky_tap {
+        return select(0.0, 1.0, sky_pixel == sky_tap);
+    }
+    let e = (log2(max(tap, 1.0)) - log2(max(pixel, 1.0))) / 0.25;
+    return exp(-0.5 * e * e) + 1e-4;
+}
+
+// superfargoth patch (own, LSO, BG-291): the occlusion texture's red at `uv` from its four
+// bilinear taps weighted by `light_shaft_tap_weight`; plain bilinear when none is of the pixel's
+// kind, which is also what a texture without distances (blue 0) gives a geometry pixel. CPU twin:
+// `sf_atmos::sun_visibility::read`.
+@if(ATMOSPHERE_LIGHT_SHAFTS)
+fn light_shaft_open(uv: vec2<f32>, pixel: f32) -> f32 {
+    let size = vec2<f32>(textureDimensions(light_shafts_occlusion));
+    let hp = uv * size - 0.5;
+    let base = floor(hp);
+    let f = hp - base;
+    let last = vec2<i32>(size) - 1;
+    var sum = 0.0;
+    var plain = 0.0;
+    var total = 0.0;
+    for (var i = 0; i < 4; i += 1) {
+        let o = vec2<i32>(i & 1, i >> 1u);
+        let s = textureLoad(light_shafts_occlusion, clamp(vec2<i32>(base) + o, vec2(0), last), 0);
+        let b = mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y));
+        let w = b * light_shaft_tap_weight(pixel, s.b);
+        plain += b * s.r;
+        sum += w * s.r;
+        total += w;
+    }
+    if total < 1e-6 {
+        return plain;
+    }
+    return sum / total;
+}
+
 // The key light's visibility on the pixel: `1 - darkness * (1 - o) * lobe`, `lobe` a forward lobe
 // toward the light (Henyey-Greenstein normalised to 1 at the light; exactly 1 everywhere at
 // `lobe_g` 0, so a per-pixel visibility texture passes through as `1 - darkness * (1 - o)`).
 // CPU twin: `sf_atmos::shafts::{lobe, occlusion}`.
+//
+// BG-291: `pixel` is the pixel's scene distance (0: sky). The texture may be half resolution with
+// one ray's visibility per texel, the nearest geometry of its 2×2 block, and that texel's scene
+// distance in blue (0: sky): `light_shaft_open` takes the texels of the pixel's own kind.
 @if(ATMOSPHERE_LIGHT_SHAFTS)
-fn light_shaft_occlusion(uv: vec2<f32>, ray_dir_ws: vec3<f32>) -> f32 {
+fn light_shaft_occlusion(uv: vec2<f32>, ray_dir_ws: vec3<f32>, pixel: f32) -> f32 {
     if light_shafts.darkness <= 0.0 {
         return 1.0;
     }
-    let open = textureSampleLevel(light_shafts_occlusion, atmosphere_lut_sampler, uv, 0.0).r;
+    let open = light_shaft_open(uv, pixel);
     let g = clamp(light_shafts.lobe_g, -0.999, 0.999);
     let cos_t = clamp(dot(ray_dir_ws, light_shafts.light_dir), -1.0, 1.0);
     let lobe = min(pow((1.0 - g) * (1.0 - g) / max((1.0 - g) * (1.0 - g) + 2.0 * g * (1.0 - cos_t), 1e-6), 1.5), 1.0);
@@ -126,7 +174,7 @@ fn main(in: FullscreenVertexOutput) -> RenderSkyOutput {
         {
             if !should_raymarch && light_shafts.sky_distance > 0.0 {
                 let key_single = sample_aerial_view_key_lut(in.uv, light_shafts.sky_distance);
-                inscattering = mask_key_single(inscattering, key_single, light_shaft_occlusion(in.uv, ray_dir_ws));
+                inscattering = mask_key_single(inscattering, key_single, light_shaft_occlusion(in.uv, ray_dir_ws, 0.0));
             }
         }
         inscattering += sun_radiance * transmittance;
@@ -147,7 +195,7 @@ fn main(in: FullscreenVertexOutput) -> RenderSkyOutput {
         {
             if !should_raymarch {
                 let key_single = sample_aerial_view_key_lut(in.uv, t);
-                inscattering = mask_key_single(inscattering, key_single, light_shaft_occlusion(in.uv, ray_dir_ws));
+                inscattering = mask_key_single(inscattering, key_single, light_shaft_occlusion(in.uv, ray_dir_ws, t));
             }
         }
     }

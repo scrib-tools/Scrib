@@ -35,6 +35,10 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   sky ray's spacing: `sky.sun_vis.adaptive_samples`, on, `sf_atmos/src/sun_visibility.rs` `sample_count`) gives `V_atmo` (weighted by Bevy's medium) and `V_fog` (our fog past the
   froxels). The vendored aerial LUT writes the sun's single scattering apart (`aerial_view_key_lut`); `render_sky` takes
   `total - (1 - V_atmo) key`, so the sky fill, multiple scattering and moon stay; the composite's fog sun term x `V_fog`.
+  The result is half resolution, one ray per texel (the nearest geometry of its 2x2 block), with the texel's scene distance in
+  blue (0 = sky): `render_sky` (`light_shaft_open`) and the composite (`sun_vis_common.wesl` `sun_vis_read`) take the texels of
+  the pixel's own kind, sky or geometry by depth, and the resolve never blends the two kinds (BG-291, twin
+  `sf_atmos::sun_visibility::{tap_weight, read, resolve_kinds}`).
   `--off sunvis` = stock. The older AS (LUT x far map, blocky) and LSO (screen-space mask, dark disc) are off, A/B arms
   (`sky.aerial.shadow`, `sky.shafts.enabled`). Spec: aerial-shadow.md "Architecture review".
   Sky shafts (FG-13, `sky.sun_vis.sky`, cloud lab K): sky rays march to 32 km and `render_sky` masks their key light;
@@ -88,7 +92,15 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   min/max box of this frame's 3x3 samples in the slice (Karis 2014 TAA clip; 16x16 workgroups write 14x14 tiles,
   the apron is the box) at weight 0.95 (`FroxelSettings::clamp`, `HISTORY_CLAMPED`; FOG-CLAMP, `--off fogclamp` =
   unclipped 0.9).
-  Translucents use `FroxelFogMaterial` (`transparent.rs`, `fog_translucents.rs`).
+  Translucents (drawn after the composite) fog themselves with one fetch of the translucent media volume
+  (`FroxelVolume` / `sf_render_order_bevy::TranslucentFog`; `translucent_fog.wesl` `froxel_fog_lookup`): the froxels' tiles,
+  their slices continued at the same ratio to `sky.translucent_fog.reach_m` (32 km; High 160x90x107,
+  `sf_atmos::translucent::TranslucentGrid`). The compute pass `shaders/translucent_media.wesl` (after the froxel integrate,
+  `render.rs` `trace_pass`) writes per texel what an opaque pixel at that distance gets: the froxel fog, the analytic layers
+  past it (`froxel_common.wesl` `fog_column`, shared with the composite) and Bevy's aerial perspective (aerial view LUT,
+  mean transmittance), froxels on or off (BG-16; Hillaire 2020 EGSR 5.4). Switch `sky.translucent_fog.far_media` (Features
+  panel; off = the froxels alone). Blended `StandardMaterial`s are swapped to `FroxelFogMaterial` (`transparent.rs`,
+  `fog_translucents.rs`).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
   `CurrentWeather` (`:223`), then `apply_sky` (`:318`), `apply_clouds` (`:354`), `apply_fog` (`:379`), `apply_wind` (`:427`),
   precipitation, lightning flash and sound cues (`fx.rs`). Distant weather: a world weather map mirrored to
@@ -140,6 +152,9 @@ uniform `misc.z`), lifted by terrain hollows (`layer.wesl` `surface_puddle`); tw
 
 ## Known limits
 
+- Translucents: no ground-fog bank noise, clouds or rain curtains in front of a blended surface (it shows through a cloud
+  between it and the camera, BG-293); its haze is not shadowed by clouds or terrain (no `V_atmo`); past the reach the last
+  slice holds; the medium is one value per 16 px tile, filtered.
 - `atmosphere_luts` rose 0.36 -> 0.84-0.93 ms with P1 (per-sample term sums); P1b restores stock single fetches, expected
   back near 0.36 ms, not yet measured ([ledger](../../ledger/sky-weather.md)).
 - Local storms seen from outside look like a wall with a shimmering border (WE-10); rain and clouds not drawing over

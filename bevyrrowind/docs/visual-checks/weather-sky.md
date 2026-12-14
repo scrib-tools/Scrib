@@ -257,6 +257,17 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Owner 2026-12-14 (run 2, shafts on, base slider 1.15-2.9 km): "I see some shafts of light but they are very wide, not like...
   precise." Next: why the curtains are wide and soft (round 3).
 
+### FG-14: Outlines of far terrain against hazy sky are smooth again (BG-291; aerial-shadow.md "Sky shafts", readers)
+- Built: the half-res sun visibility keeps each texel's scene distance; the sky pass and the fog composite read the texels
+  of the pixel's own kind (sky, or geometry at its depth), and the history never blends the two kinds.
+- Scene: `scene fg-redmtn-clear` (Balmora hills toward Red Mountain, 10:00), then any view where you saw the blocks
+  (a cloudy or overcast hour shows it most: `--weather cloudy`). No switch: the old read is gone.
+- Questions (yes/no): 1. is the mountain's outline against the sky free of blocky steps? 2. same for near objects
+  against the sky (roofs, trees, poles)? 3. any new flicker along outlines while the camera turns?
+- Reach: headless `the_sky_shafts_switch_flips_the_sky_live` (sky shafts reach the sky's mask, on by default); shader
+  tests `render_sky_compiles_with_and_without_the_light_shaft_occlusion`, `composite_reads_the_sun_visibility`; twin
+  `sf_atmos` `a_pixel_reads_texels_of_its_own_kind`. Status: failed (owner 2026-12-15: "it's not fixed, I think the
+  ground fog is the problem now"; the blocks are tile-sized steps on a bright band along a far ridge: BG-291 reopened).
 
 ### SW-7: Kick-up puffs in snow and ash (surface-weather.md W7)
 - Kind: game location. `powershell -File bevyrrowind/tools/run_dev.ps1 view "Skaal Village" --hour 12 --weather snow`, console

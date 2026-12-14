@@ -21,7 +21,8 @@
 //!    pixels to the fog's sky distance).
 //! 2. `sun_vis_resolve`: last frame's result reprojected (the pixel's world point; sky: its
 //!    direction), clipped to this frame's 3×3 min/max (the froxels' Karis rule), blended with
-//!    [`SUN_VIS_HISTORY`]. Output `Rg16Float`: R = `V_atmo`, G = `V_fog`.
+//!    [`SUN_VIS_HISTORY`]. Output `Rgba16Float`: R = `V_atmo`, G = `V_fog`, B = the texel's scene
+//!    distance (0: sky): readers take texels of their pixel's kind (`sun_vis_read`, BG-291).
 //!
 //! Consumers: Bevy's aerial perspective through the vendored hook `bevy_pbr::AtmosphereLightShafts`
 //! (texture = the output, whose red is `V_atmo`; `light_dir` = the sun, `darkness` 1, `lobe_g` 0:
@@ -163,8 +164,10 @@ impl Default for SunVisibility {
 const MAX_SAMPLES: u32 = 64;
 /// This frame's march: `V_atmo`, `V_fog`, the scene distance (f16 holds it to 60 km), spare.
 const RAW: TextureFormat = TextureFormat::Rgba16Float;
-/// The result and its history: R = `V_atmo` (`render_sky`), G = `V_fog` (the composite).
-pub(crate) const OUTPUT: TextureFormat = TextureFormat::Rg16Float;
+/// The result and its history: R = `V_atmo` (`render_sky`), G = `V_fog` (the composite), B = the
+/// texel's scene distance (0: sky), by which the readers and the resolve tell a sky ray's texel
+/// from a geometry ray's (BG-291).
+pub(crate) const OUTPUT: TextureFormat = TextureFormat::Rgba16Float;
 
 /// Registers the tunables, binds them and adds the render passes.
 pub(crate) fn build(app: &mut App) {

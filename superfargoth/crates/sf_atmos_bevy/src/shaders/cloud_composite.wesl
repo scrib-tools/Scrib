@@ -22,11 +22,11 @@ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_pbr::atmosphere::bindings::{view, settings, atmosphere_lut_sampler};
 import bevy_pbr::atmosphere::functions::{uv_to_ndc, ndc_to_camera_dist, uv_to_ray_direction, sample_aerial_view_lut};
 import super::cloud_common::Clouds;
-import super::fog::{fog_depths, fog_phase};
-import super::froxel_common::{Froxels, froxel_fog};
+import super::fog::fog_phase;
+import super::froxel_common::{Froxels, fog_column};
 import super::bank_edges::{bank_decode, bank_tap};
 import super::shafts_common::{LightShafts, shaft_occlusion};
-import super::sun_vis_common::SunVisUse;
+import super::sun_vis_common::{SunVisUse, sun_vis_read};
 
 @if(MULTISAMPLED)
 @group(0) @binding(13) var depth_texture: texture_depth_multisampled_2d;
@@ -69,21 +69,10 @@ fn sample_aerial_key(uv: vec2<f32>, t: f32) -> vec3<f32> {
 }
 
 // The fog from the camera to `dist` along this pixel's ray: (in-scatter,
-// pre-exposed; transmittance). Near: the froxels; the analytic layers from
-// their end on, so the near fog isn't counted twice. `h_cam` is the camera's
-// altitude over the planet, `ratio` the bank modulation, `src` the analytic
-// layers' source radiance (albedo × lights × exposure).
+// pre-exposed; transmittance). `froxel_common.wesl` `fog_column` on this pass's
+// bindings (the translucent media pass fills its volume with the same column).
 fn fog_to(uv: vec2<f32>, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, dist: f32) -> vec4<f32> {
-    var front = vec4(0.0, 0.0, 0.0, 1.0);
-    var start = 0.0;
-    if froxels.enabled != 0u {
-        start = min(dist, froxels.far);
-        front = froxel_fog(froxels, froxel_volume, froxel_sampler, uv, start);
-    }
-    let tau = fog_depths(clouds.fog, h_cam, mu, start, dist - start);
-    let t = exp(-(tau.x + tau.y * ratio));
-    let far_light = select(vec3(0.0), src * (1.0 - t), t < 0.9999);
-    return vec4(front.rgb + front.a * far_light, front.a * t);
+    return fog_column(froxels, froxel_volume, froxel_sampler, uv, clouds.fog, h_cam, mu, ratio, src, dist);
 }
 
 @fragment
@@ -171,8 +160,14 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // cloud's depth (`sf_atmos::sun_visibility::mask_cloud_front`, the twin). Before the fog, which
     // lies in front of the masked colour.
     let opacity = 1.0 - acc.a;
+    // The sun visibility of this pixel's own kind of ray (sky or geometry at its depth): the
+    // result is half resolution and a silhouette texel holds the geometry's ray (BG-291).
+    var sun_seen = vec2(1.0);
+    if sun_vis.enabled != 0u {
+        sun_seen = saturate(sun_vis_read(sun_vis_texture, in.uv, select(0.0, scene_t, depth > 0.0)));
+    }
     if sun_vis.enabled != 0u && sun_vis.sky != 0u && opacity > 1e-4 && op_sets[pick] > 1e-4 {
-        let v_atmo = saturate(textureSampleLevel(sun_vis_texture, froxel_sampler, in.uv, 0.0).r);
+        let v_atmo = sun_seen.x;
         let t = min(dist_sets[pick] / op_sets[pick], settings.aerial_view_lut_max_distance);
         let key = min(sample_aerial_key(in.uv, t), sample_aerial_view_lut(in.uv, t));
         acc = vec4(max(acc.rgb - opacity * (1.0 - v_atmo) * key * view.exposure, vec3(0.0)), acc.a);
@@ -191,11 +186,11 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         // The sun's share is shadowed where terrain or clouds hide the sun (FG-12), when the key
         // light is that sun; the ambient fill and the froxels (shadowed per froxel) are not. With
         // the sun-visibility pass: V_fog, the lit share of this ray's fog from the froxels' far on
-        // (bilinear, no lobe). Without it: the light shaft occlusion (LSO, the A/B arm).
+        // (`sun_seen`, no lobe). Without it: the light shaft occlusion (LSO, the A/B arm).
         var sun = key_seen * fog_phase(fog.phase_g, dot(rd, key_dir));
         if sun_vis.enabled != 0u {
             if dot(key_dir, sun_vis.light_dir) > 0.99 {
-                sun *= textureSampleLevel(sun_vis_texture, froxel_sampler, in.uv, 0.0).g;
+                sun *= sun_seen.y;
             }
         } else if dot(key_dir, light_shafts.light_dir) > 0.99 {
             sun *= shaft_occlusion(light_shafts, light_shafts_occlusion, froxel_sampler, in.uv, rd);

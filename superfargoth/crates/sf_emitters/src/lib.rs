@@ -41,6 +41,11 @@ pub struct EmitterClass {
     /// `?` one; case and slash direction ignored).
     #[serde(default)]
     pub matches: Vec<String>,
+    /// The surface is only its own light (an energy barrier, a hologram, a sign): scene lights don't shade it and
+    /// its texture glows at the class's brightness, tinted by the authored emissive colour's [`hue`] (the
+    /// colour's strength is the class's, not the content's).
+    #[serde(default)]
+    pub self_lit: bool,
 }
 
 /// Default of [`EmitterClass::max_nits`].
@@ -52,11 +57,21 @@ fn default_max_nits() -> f32 {
 }
 
 /// What a renderer with a per-material exposure weight sets: `emissive = colour × scale`, `weight`
-/// (0: not scaled by the exposure, 1: physical).
+/// (0: not scaled by the exposure, 1: physical). `self_lit`: the colour is its [`hue`] and the surface takes
+/// no scene light ([`EmitterClass::self_lit`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Terms {
     pub scale: f32,
     pub weight: f32,
+    pub self_lit: bool,
+}
+
+/// A colour at full strength: scaled so its largest channel is 1 (white for black or a non-finite colour).
+/// What a self-lit class shows of the authored emissive colour.
+#[must_use]
+pub fn hue(colour: [f32; 3]) -> [f32; 3] {
+    let max = colour.iter().copied().fold(0.0, f32::max);
+    if max > 0.0 && max.is_finite() { colour.map(|c| (c / max).max(0.0)) } else { [1.0; 3] }
 }
 
 impl EmitterClass {
@@ -66,9 +81,9 @@ impl EmitterClass {
         let (nits, floor) = (nits.max(0.0), floor.max(0.0));
         let sum = nits + floor;
         if sum <= 0.0 {
-            return Terms { scale: 0.0, weight: 0.0 };
+            return Terms { scale: 0.0, weight: 0.0, self_lit: self.self_lit };
         }
-        Terms { scale: sum.min(self.max_nits.max(0.0)), weight: nits / sum }
+        Terms { scale: sum.min(self.max_nits.max(0.0)), weight: nits / sum, self_lit: self.self_lit }
     }
 
     /// [`Self::terms_with`] the class's own values.
@@ -163,7 +178,7 @@ mod tests {
     use sf_records::{RecordFormat, apply_record_file};
 
     fn class(nits: f32, floor: f32) -> EmitterClass {
-        EmitterClass { nits, min_on_screen: floor, max_nits: DEFAULT_MAX_NITS, sources: Vec::new(), matches: Vec::new() }
+        EmitterClass { nits, min_on_screen: floor, max_nits: DEFAULT_MAX_NITS, sources: Vec::new(), matches: Vec::new(), self_lit: false }
     }
 
     #[test]
@@ -174,8 +189,8 @@ mod tests {
             let screen = t.scale * (1.0 - t.weight + t.weight * exposure);
             assert!((screen - (0.25 + 115.2 * exposure)).abs() < 1e-4, "{exposure}: {screen}");
         }
-        assert_eq!(class(0.0, 0.0).terms(), Terms { scale: 0.0, weight: 0.0 });
-        assert_eq!(class(0.0, 2.0).terms(), Terms { scale: 2.0, weight: 0.0 }, "floor only: exposure-independent");
+        assert_eq!(class(0.0, 0.0).terms(), Terms { scale: 0.0, weight: 0.0, self_lit: false });
+        assert_eq!(class(0.0, 2.0).terms(), Terms { scale: 2.0, weight: 0.0, self_lit: false }, "floor only: exposure-independent");
         let capped = EmitterClass { max_nits: 100.0, ..class(300.0, 100.0) }.terms();
         assert_eq!((capped.scale, capped.weight), (100.0, 0.75), "the cap keeps the ratio");
     }
@@ -198,6 +213,31 @@ mod tests {
         assert_eq!(classes.resolve("made_up.glow", Some("Textures\\Tx_Window_01.DDS"), "meshes/x.nif"), Some("window"));
         assert_eq!(classes.resolve("made_up.glow", Some("textures/tx_wall.dds"), "meshes/x.nif"), Some("glow"));
         assert_eq!(classes.resolve("made_up.flame", None, "meshes/x.nif"), None, "a source no class lists: no class");
+    }
+
+    /// A made-up self-lit class: the word parses, reaches the terms (zero ones too), and the hue is the
+    /// authored colour at full strength.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: divisions by the largest channel, powers of two
+    fn a_self_lit_class_reaches_its_terms() {
+        let mut db = RecordDb::new();
+        register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        let text = r#"[
+            define(kind: "sf.render.emitter_class", id: "hologram", value: (nits: 30.0, min_on_screen: 0.5, self_lit: true, matches: ["textures/tx_made_up_holo_*"])),
+            define(kind: "sf.render.emitter_class", id: "lamp", value: (nits: 30.0, sources: ["made_up.glow"])),
+        ]"#;
+        let out = apply_record_file(&mut db, src, text, RecordFormat::Ron).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        let (classes, _) = Classes::from_db(&db);
+        let name = classes.resolve("made_up.glow", Some("textures/tx_made_up_holo_02.dds"), "").unwrap();
+        assert_eq!(name, "hologram");
+        let holo = classes.get(name).unwrap();
+        assert!(holo.terms().self_lit && holo.terms_with(0.0, 0.0).self_lit);
+        assert!(!classes.get("lamp").unwrap().terms().self_lit, "off by default");
+        assert_eq!(hue([0.073, 0.073, 0.073]), [1.0; 3]);
+        assert_eq!(hue([0.1, 0.4, 0.2]), [0.25, 1.0, 0.5]);
+        assert_eq!((hue([0.0; 3]), hue([f32::NAN, 0.0, 0.0])), ([1.0; 3], [1.0; 3]));
     }
 
     #[test]

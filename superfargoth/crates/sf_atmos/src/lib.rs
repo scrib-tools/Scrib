@@ -40,6 +40,7 @@ pub mod shafts;
 pub mod storm;
 pub mod sun_visibility;
 pub mod temporal;
+pub mod translucent;
 
 #[cfg(test)]
 mod density2_tests;

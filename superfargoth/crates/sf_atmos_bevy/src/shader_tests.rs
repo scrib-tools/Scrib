@@ -396,6 +396,10 @@ fn render_sky_compiles_with_and_without_the_light_shaft_occlusion() {
                 if !wgsl.contains("light_shaft_occlusion(") || !wgsl.contains("light_shafts_occlusion") {
                     failures.push(format!("{defs:?}: no occlusion"));
                 }
+                // BG-291: the texture is read by the pixel's kind (sky or geometry at its depth), never plain bilinear.
+                if !wgsl.contains("light_shaft_open(") || !wgsl.contains("light_shaft_tap_weight(") || wgsl.contains("textureSampleLevel(light_shafts_occlusion") {
+                    failures.push(format!("{defs:?}: the occlusion is not read by kind"));
+                }
                 let (names, size) = struct_layout(&wgsl, "AtmosphereLightShafts");
                 if names != ["light_dir", "darkness", "lobe_g", "sky_distance"] || size != bevy_pbr::GpuAtmosphereLightShafts::min_size().get() {
                     failures.push(format!("{defs:?}: layout {names:?} {size}"));
@@ -440,7 +444,8 @@ fn sun_visibility_passes_compile_and_keep_the_layout() {
     for (module, defs, needs) in [
         ("sf_atmos_bevy::shaders::sun_vis_march", &[][..], &["fn march", "sun_visibility(", "sample_density_lut", "fog_depths", "sample_count(", "sv.adaptive", "ray_span(", "cloud_term(", "sv.sky_reach", "sv.cloud_mean"][..]),
         ("sf_atmos_bevy::shaders::sun_vis_march", &["MULTISAMPLED"][..], &["fn march", "texture_depth_multisampled_2d"][..]),
-        ("sf_atmos_bevy::shaders::sun_vis_resolve", &[][..], &["fn resolve", "clip_history2"][..]),
+        // BG-291: the resolve keeps the texel's scene distance and tests the history texel's kind.
+        ("sf_atmos_bevy::shaders::sun_vis_resolve", &[][..], &["fn resolve", "clip_history2", "textureLoad(history", "vec4(value, c.z, 1.0)"][..]),
     ] {
         match compile(module, defs) {
             Ok(wgsl) => {
@@ -470,6 +475,9 @@ fn composite_reads_the_sun_visibility() {
         let wgsl = compile("sf_atmos_bevy::shaders::cloud_composite", defs).unwrap_or_else(|e| panic!("{e}"));
         assert!(wgsl.contains("sun_vis_texture"), "{defs:?}: the fog's sun term reads the pass");
         assert!(wgsl.contains("shaft_occlusion"), "{defs:?}: the LSO arm stays");
+        // BG-291: both reads go through the kind-aware taps.
+        assert!(wgsl.contains("sun_vis_read(") && wgsl.contains("sun_vis_tap_weight("), "{defs:?}: read by the pixel's kind");
+        assert!(!wgsl.contains("textureSampleLevel(sun_vis_texture"), "{defs:?}: no plain bilinear read of the half-res result");
         for name in ["aerial_key_lut", "sample_aerial_key(", "sample_aerial_view_lut(", "sun_vis.sky"] {
             assert!(wgsl.contains(name), "{defs:?}: the cloud-front mask uses {name}");
         }
@@ -539,4 +547,22 @@ fn cloud_lighting_v2_compiles_and_keeps_the_twin() {
     let [bottom, top] = sf_atmos::light2::IRRADIANCE_HEIGHTS_M;
     assert!(irr.contains(&format!("select({top:?}, {bottom:?},")), "the pass's altitudes are IRRADIANCE_HEIGHTS_M");
     assert!(irr.contains(&format!("DIRECTIONS: u32 = {}u", sf_atmos::light2::IRRADIANCE_DIRECTIONS)), "IRRADIANCE_DIRECTIONS twin");
+}
+
+/// BG-16: the translucent media pass links and validates, reads the composite's fog column, the
+/// aerial view LUT, the transmittance segment and its A/B switch, and runs one 8×8×1 group per tile
+/// block and slice (`render.rs` `MEDIA_GROUP`); the composite fogs through the same shared column.
+#[test]
+fn translucent_media_compiles_and_shares_the_fog_column() {
+    let wgsl = compile("sf_atmos_bevy::shaders::translucent_media", &[]).unwrap_or_else(|e| panic!("{e}"));
+    for read in ["fog_column(", "froxel_fog(", "sample_aerial_view_lut", "sample_transmittance_lut_segment", "apply_hdr_ceiling", ".far_media", "textureStore"] {
+        assert!(wgsl.contains(read), "translucent_media never reads {read}");
+    }
+    let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    let entry = module.entry_points.iter().find(|e| e.name == "media").expect("media entry point");
+    assert_eq!(entry.workgroup_size, [crate::render::MEDIA_GROUP, crate::render::MEDIA_GROUP, 1], "workgroup vs MEDIA_GROUP");
+    for defs in [&[][..], &["MULTISAMPLED"][..]] {
+        let composite = compile("sf_atmos_bevy::shaders::cloud_composite", defs).unwrap_or_else(|e| panic!("{e}"));
+        assert!(composite.contains("fog_column("), "the composite fogs through the shared column {defs:?}");
+    }
 }

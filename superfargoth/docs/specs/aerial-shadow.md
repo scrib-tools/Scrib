@@ -297,6 +297,17 @@ deck 0.139-0.244 contrast (exact 0.123-0.430), cumulus error 1.3-9.3 % (built 7-
 `sf_atmos_bevy` `composite_reads_the_sun_visibility`, `the_stand_in_key_lut_holds_no_light`. Not covered: the cloud's
 lit underside itself (the deck's own shading is the trace's), geometry pixels use their own V (to the scene).
 
+**Readers by kind (2026-12-15, BG-291; owner: "fog makes distant outlines blocky again"):** once sky pixels read
+`V_atmo`, the march's rule "the nearest of the 2x2 depths wins" (`sun_vis_march.wesl`) put a geometry ray's value
+under the sky pixels of every silhouette texel, and plain bilinear spread it one texel further: up to 32 km of sky
+haze masked with a ridge's visibility, in half-resolution steps. The result now keeps the texel's scene distance
+(Rgba16Float, B, 0 = sky). `render_sky` (`light_shaft_open`) and the composite (`sun_vis_read`) weigh their four
+bilinear taps by kind (a sky pixel takes sky texels, a geometry pixel geometry texels by a Gaussian in octaves of
+depth, the fog bank's sigma) and fall back to bilinear when no tap is of the kind. The resolve builds its clip box
+from same-kind neighbours and replaces history of the other kind by their mean (the kind flips under the upscaler's
+jitter). Twin: `sf_atmos::sun_visibility::{tap_weight, read, resolve_kinds}`. The same rule as the clouds' taps by
+population (`research/clouds-upsampling.md`). Check FG-14.
+
 ## Open questions
 
 None for the owner: the look is judged in FG-12.

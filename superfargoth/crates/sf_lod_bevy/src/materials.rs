@@ -174,33 +174,76 @@ impl MaterialExtension for BlendProxyExt {
     }
 }
 
-/// Builds a [`BlendProxyMaterial`] for one `(level, emissive, double_sided)` batch.
+/// Reflectance of blended proxies that take scene light.
+// tunables: const (material constant of the far blended look since B5a; self-lit classes use 0)
+pub const BLEND_PROXY_REFLECTANCE: f32 = 0.3;
+
+/// What a blended proxy material shows outside the debug tint: base colour (× vertex colour), reflectance,
+/// emissive and exposure weight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlendLook {
+    pub base_color: Color,
+    pub reflectance: f32,
+    pub emissive: LinearRgba,
+    pub emissive_exposure_weight: f32,
+}
+
+/// The look of a blended proxy group with linear `emissive`, and its emitter's full-strength colour with the
+/// class's live terms (emitters.md E1c): a self-lit class takes the scene light away (opaque black base, the vertex
+/// colours keep the opacity; no reflectance) and glows `colour × scale`; another class glows `emissive × scale`;
+/// both at the class's weight. No terms: the classic `emissive × emissive_nits`.
+pub fn blend_proxy_look(emissive: [f32; 3], emitter: Option<([f32; 3], sf_emitters::Terms)>, settings: &crate::FarFieldSettings) -> BlendLook {
+    let rgb = |c: [f32; 3], s: f32| LinearRgba::rgb(c[0] * s, c[1] * s, c[2] * s);
+    match emitter {
+        Some((colour, t)) if t.self_lit => {
+            BlendLook { base_color: Color::BLACK, reflectance: 0.0, emissive: rgb(colour, t.scale), emissive_exposure_weight: t.weight }
+        }
+        Some((_, t)) => {
+            BlendLook { base_color: Color::WHITE, reflectance: BLEND_PROXY_REFLECTANCE, emissive: rgb(emissive, t.scale), emissive_exposure_weight: t.weight }
+        }
+        None => BlendLook {
+            base_color: Color::WHITE,
+            reflectance: BLEND_PROXY_REFLECTANCE,
+            emissive: rgb(emissive, settings.emissive_nits),
+            emissive_exposure_weight: settings.emissive_exposure_weight,
+        },
+    }
+}
+
+/// Builds a [`BlendProxyMaterial`] for one `(level, emissive, double_sided, emitter)` batch; `emitter`: the
+/// group's full-strength colour and its class's live terms ([`blend_proxy_look`]).
+#[allow(clippy::too_many_arguments)]
 pub fn blend_proxy_material(
     level: u8,
     emissive: [f32; 3],
     double_sided: bool,
+    emitter: Option<([f32; 3], sf_emitters::Terms)>,
     debug_tint: bool,
     settings: &crate::FarFieldSettings,
     far_shadow: (Vec4, Handle<Image>),
     (fog, medium): (&sf_render_order_bevy::TranslucentFog, &Handle<Image>),
 ) -> BlendProxyMaterial {
     let [r, g, b] = crate::LEVEL_TINT[usize::from(level.clamp(1, 3) - 1)];
-    let (base_color, mat_emissive, emissive_exposure_weight) = if debug_tint {
-        (Color::from(LinearRgba::rgb(r, g, b)), LinearRgba::rgb(r * 0.22, g * 0.22, b * 0.22), 0.0)
+    let look = if debug_tint {
+        BlendLook {
+            base_color: Color::from(LinearRgba::rgb(r, g, b)),
+            reflectance: BLEND_PROXY_REFLECTANCE,
+            emissive: LinearRgba::rgb(r * 0.22, g * 0.22, b * 0.22),
+            emissive_exposure_weight: 0.0,
+        }
     } else {
-        let s = settings.emissive_nits;
-        (Color::WHITE, LinearRgba::rgb(emissive[0] * s, emissive[1] * s, emissive[2] * s), settings.emissive_exposure_weight)
+        blend_proxy_look(emissive, emitter, settings)
     };
     BlendProxyMaterial {
         base: StandardMaterial {
-            base_color,
-            emissive: mat_emissive,
-            emissive_exposure_weight,
+            base_color: look.base_color,
+            emissive: look.emissive,
+            emissive_exposure_weight: look.emissive_exposure_weight,
             alpha_mode: AlphaMode::Blend,
             double_sided,
             cull_mode: if double_sided { None } else { Some(Face::Back) },
             perceptual_roughness: 0.88,
-            reflectance: 0.3,
+            reflectance: look.reflectance,
             depth_bias: settings.proxy_depth_bias(level),
             opaque_render_method: OpaqueRendererMethod::Forward,
             ..StandardMaterial::default()

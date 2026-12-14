@@ -5,7 +5,7 @@
 // along the view ray (not view z), so a pixel's slice is a function of its
 // own distance.
 
-import super::fog::Fog;
+import super::fog::{Fog, fog_depths};
 
 // A point light lit into the fog (the nearest ones, chosen on the CPU).
 struct FogLight {
@@ -95,4 +95,24 @@ fn froxel_fog(fx: Froxels, volume: texture_3d<f32>, samp: sampler, uv: vec2<f32>
     let v = textureSampleLevel(volume, samp, vec3(uv, max(c - 0.5, 0.5) / n), 0.0);
     // Inside the first slice: from nothing at the camera.
     return mix(vec4(0.0, 0.0, 0.0, 1.0), v, saturate(c));
+}
+
+// The fog from the camera to `dist` along screen `uv`'s ray (rgb in-scatter, pre-exposed; a
+// transmittance). Near: the froxels while they run; the analytic layers of `fog` from their end
+// on, so the near fog isn't counted twice. `h_cam` is the camera's altitude over the planet, `mu`
+// the ray's vertical cosine, `ratio` the bank modulation, `src` the analytic layers' source
+// radiance (albedo × lights × exposure). The composite fogs opaque pixels with it, the translucent
+// media pass (`translucent_media.wesl`) fills its volume with it. CPU twin:
+// `sf_atmos::translucent::fog_column`.
+fn fog_column(fx: Froxels, volume: texture_3d<f32>, samp: sampler, uv: vec2<f32>, fog: Fog, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, dist: f32) -> vec4<f32> {
+    var front = vec4(0.0, 0.0, 0.0, 1.0);
+    var start = 0.0;
+    if fx.enabled != 0u {
+        start = min(dist, fx.far);
+        front = froxel_fog(fx, volume, samp, uv, start);
+    }
+    let tau = fog_depths(fog, h_cam, mu, start, dist - start);
+    let t = exp(-(tau.x + tau.y * ratio));
+    let far_light = select(vec3(0.0), src * (1.0 - t), t < 0.9999);
+    return vec4(front.rgb + front.a * far_light, front.a * t);
 }

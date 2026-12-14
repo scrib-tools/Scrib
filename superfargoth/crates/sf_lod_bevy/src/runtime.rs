@@ -41,9 +41,10 @@ use sf_world_bevy::{CellProxies, ProxySpawnCx, Streaming, WorldspaceRegistry, to
 
 use crate::assets::{FarDirectoryAsset, FarNodeAsset, ImpostorAtlasAsset, ProxySurface};
 use crate::materials::{
-    BlendProxyMaterial, FarShadowExt, ImpostorMaterial, ImpostorParams, LightSpriteMaterial, ProxyMaterial, SpriteParams, blend_proxy_material,
-    impostor_mesh, light_mesh,
+    BlendProxyMaterial, FarShadowExt, ImpostorMaterial, ImpostorParams, LightSpriteMaterial, ProxyMaterial, SpriteParams, blend_proxy_look,
+    blend_proxy_material, impostor_mesh, light_mesh,
 };
+use crate::emitters::{EmitterClassId, FarEmitterTerms};
 use crate::{FarFieldDebug, FarFieldSettings, FarFieldStats};
 
 /// Level tint colors (debug): L1 green, L2 blue, L3 purple.
@@ -56,15 +57,28 @@ pub struct BlendProxyKey {
     /// Quantised linear emissive RGB (`sf_lod::cluster::quantise_emissive`, bfloat16).
     pub emissive: [u16; 3],
     pub double_sided: bool,
+    /// Emitter class and quantised full-strength colour (emitters.md E1c).
+    pub emitter: Option<(EmitterClassId, [u16; 3])>,
 }
 
 impl BlendProxyKey {
     fn of(level: u8, surface: ProxySurface) -> Self {
-        Self { level: level.clamp(1, 3), emissive: sf_lod::cluster::quantise_emissive(surface.emissive), double_sided: surface.double_sided }
+        Self {
+            level: level.clamp(1, 3),
+            emissive: sf_lod::cluster::quantise_emissive(surface.emissive),
+            double_sided: surface.double_sided,
+            emitter: surface.emitter.map(|e| (e.class, sf_lod::cluster::quantise_emissive(e.colour))),
+        }
     }
 
     fn emissive_linear(self) -> [f32; 3] {
         sf_lod::cluster::unquantise_emissive(self.emissive)
+    }
+
+    /// The full-strength colour and the class's live terms, when the host set terms for the class.
+    pub fn emitter_terms(self, terms: &FarEmitterTerms) -> Option<([f32; 3], sf_emitters::Terms)> {
+        let (class, colour) = self.emitter?;
+        Some((sf_lod::cluster::unquantise_emissive(colour), terms.of(class)?))
     }
 }
 
@@ -106,7 +120,8 @@ impl FarMaterials {
             .cloned()
             .unwrap_or_else(|| sf_render_order_bevy::TranslucentFog { volume: Handle::default(), params: Vec4::ZERO });
         let medium = world.get_resource::<sf_render_order_bevy::TranslucentMedium>().map(|m| m.texels.clone()).unwrap_or_default();
-        let mat = blend_proxy_material(key.level, key.emissive_linear(), key.double_sided, debug_tint, settings, far_shadow, (&fog, &medium));
+        let emitter = world.get_resource::<FarEmitterTerms>().and_then(|t| key.emitter_terms(t));
+        let mat = blend_proxy_material(key.level, key.emissive_linear(), key.double_sided, emitter, debug_tint, settings, far_shadow, (&fog, &medium));
         let handle = world.resource_mut::<Assets<BlendProxyMaterial>>().add(mat);
         self.blend.lock().unwrap_or_else(PoisonError::into_inner).entry(key).or_insert(handle).clone()
     }
@@ -830,6 +845,7 @@ pub(crate) fn update_materials(
     mut sprites: ResMut<Assets<LightSpriteMaterial>>,
     night: Res<crate::FarLightsNight>,
     fog: Res<sf_render_order_bevy::TranslucentFog>,
+    emitters: Res<FarEmitterTerms>,
     mut applied: Local<Option<AppliedLook>>,
 ) {
     let Some(far) = far else { return };
@@ -859,7 +875,7 @@ pub(crate) fn update_materials(
         blend_materials: blend_entries.len(),
         impostor_depth_equal: settings.impostor_depth_equal,
     };
-    if *applied == Some(wanted) {
+    if *applied == Some(wanted) && !emitters.is_changed() {
         return;
     }
     *applied = Some(wanted);
@@ -880,11 +896,11 @@ pub(crate) fn update_materials(
                 m.base.emissive = LinearRgba::rgb(r * 0.22, g * 0.22, b * 0.22);
                 m.base.emissive_exposure_weight = 0.0;
             } else {
-                let [er, eg, eb] = key.emissive_linear();
-                let s = settings.emissive_nits;
-                m.base.base_color = Color::WHITE;
-                m.base.emissive = LinearRgba::rgb(er * s, eg * s, eb * s);
-                m.base.emissive_exposure_weight = settings.emissive_exposure_weight;
+                let look = blend_proxy_look(key.emissive_linear(), key.emitter_terms(&emitters), &settings);
+                m.base.base_color = look.base_color;
+                m.base.reflectance = look.reflectance;
+                m.base.emissive = look.emissive;
+                m.base.emissive_exposure_weight = look.emissive_exposure_weight;
             }
         }
     }
@@ -1063,5 +1079,89 @@ mod gate_tests {
         u.set_forced(true);
         u.frame();
         assert!(!u.forced(), "ungated: runs every frame");
+    }
+}
+
+/// E1c (emitters.md): the host's [`FarEmitterTerms`] rewrite a classed blend proxy material; cleared, it is
+/// today's material exactly; an unclassed one never moves.
+#[cfg(test)]
+mod emitter_tests {
+    use super::*;
+    use sf_emitters::Terms;
+
+    fn look(m: &BlendProxyMaterial) -> (Color, f32, LinearRgba, f32) {
+        (m.base.base_color, m.base.reflectance, m.base.emissive, m.base.emissive_exposure_weight)
+    }
+
+    #[test]
+    fn host_emitter_terms_rewrite_the_blend_proxy_material() {
+        let settings = FarFieldSettings { emissive_nits: 115.2, emissive_exposure_weight: 1.0, ..FarFieldSettings::default() };
+        let emissive = [0.01, 0.02, 0.04];
+        let colour = [0.25, 0.5, 1.0];
+        let class = EmitterClassId::intern("made_up_barrier");
+        let surface = |emitter| ProxySurface { blend: true, emissive, double_sided: true, emitter };
+        let classed = BlendProxyKey::of(1, surface(Some(crate::FarEmitter { class, colour })));
+        let plain = BlendProxyKey::of(1, surface(None));
+        let fog = sf_render_order_bevy::TranslucentFog { volume: Handle::default(), params: Vec4::ZERO };
+        let medium = Handle::default();
+        let make = |key: BlendProxyKey| {
+            blend_proxy_material(key.level, key.emissive_linear(), key.double_sided, None, false, &settings, (Vec4::ZERO, Handle::default()), (&fog, &medium))
+        };
+
+        let mut world = World::new();
+        let mut blends = Assets::<BlendProxyMaterial>::default();
+        let (classic_classed, classic_plain) = (make(classed), make(plain));
+        let (h_classed, h_plain) = (blends.add(classic_classed.clone()), blends.add(classic_plain.clone()));
+        world.insert_resource(blends);
+        world.init_resource::<Assets<ProxyMaterial>>();
+        world.init_resource::<Assets<ImpostorMaterial>>();
+        world.init_resource::<Assets<LightSpriteMaterial>>();
+        world.insert_resource(FarMaterials {
+            proxy: [Handle::default(), Handle::default(), Handle::default()],
+            lights: Handle::default(),
+            blend: Arc::new(Mutex::new(HashMap::from([(classed, h_classed.clone()), (plain, h_plain.clone())]))),
+        });
+        world.insert_resource(settings.clone());
+        world.init_resource::<FarFieldDebug>();
+        world.init_resource::<FarShared>();
+        world.init_resource::<crate::FarLightsNight>();
+        world.insert_resource(fog.clone());
+        world.init_resource::<FarEmitterTerms>();
+        let mut schedule = Schedule::default();
+        schedule.add_systems(update_materials);
+        let mut run = |world: &mut World, terms: Option<(&str, Terms)>| {
+            world.resource_mut::<FarEmitterTerms>().0 = terms.into_iter().map(|(n, t)| (n.to_owned(), t)).collect();
+            schedule.run(world);
+            let assets = world.resource::<Assets<BlendProxyMaterial>>();
+            (look(assets.get(&h_classed).expect("classed")), look(assets.get(&h_plain).expect("plain")))
+        };
+
+        // No terms: today's look (white, emissive × the host's nits, its weight).
+        let (c, p) = run(&mut world, None);
+        assert_eq!(c, look(&classic_classed));
+        assert_eq!(p, look(&classic_plain));
+        let [er, eg, eb] = classed.emissive_linear();
+        assert_eq!(c.2, LinearRgba::rgb(er * 115.2, eg * 115.2, eb * 115.2), "B5a emissive × nits");
+
+        // Self-lit: black base (alpha kept), no reflectance, the full-strength colour × scale, the class's weight.
+        let (c, p) = run(&mut world, Some(("made_up_barrier", Terms { scale: 40.0, weight: 0.25, self_lit: true })));
+        assert_eq!(c.0, Color::BLACK, "alpha 1: the vertex colours carry the opacity");
+        assert!(c.1.abs() < f32::EPSILON);
+        assert_eq!(c.2, LinearRgba::rgb(0.25 * 40.0, 0.5 * 40.0, 40.0));
+        assert!((c.3 - 0.25).abs() < 1e-6);
+        assert_eq!(p, look(&classic_plain), "an unclassed group never moves");
+
+        // A class that is not self-lit: lit as before, its emissive × the class's scale and weight.
+        let (c, _) = run(&mut world, Some(("made_up_barrier", Terms { scale: 10.0, weight: 0.5, self_lit: false })));
+        assert_eq!((c.0, c.1), (Color::WHITE, crate::BLEND_PROXY_REFLECTANCE));
+        assert_eq!(c.2, LinearRgba::rgb(er * 10.0, eg * 10.0, eb * 10.0));
+
+        // Another class's terms or cleared terms: today's values exactly.
+        let (c, _) = run(&mut world, Some(("another_class", Terms { scale: 99.0, weight: 1.0, self_lit: true })));
+        assert_eq!(c, look(&classic_classed));
+        run(&mut world, Some(("made_up_barrier", Terms { scale: 40.0, weight: 0.25, self_lit: true })));
+        let (c, p) = run(&mut world, None);
+        assert_eq!(c, look(&classic_classed));
+        assert_eq!(p, look(&classic_plain));
     }
 }

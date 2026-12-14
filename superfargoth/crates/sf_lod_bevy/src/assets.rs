@@ -29,6 +29,8 @@ pub struct ProxySurface {
     pub blend: bool,
     pub emissive: [f32; 3],
     pub double_sided: bool,
+    /// A blended surface's emitter class and full-strength colour (emitters.md E1c).
+    pub emitter: Option<crate::FarEmitter>,
 }
 
 /// A loaded node: its proxy meshes (labeled `mesh<i>`) and batches.
@@ -70,6 +72,8 @@ impl AssetLoader for FarNodeLoader {
                     blend: matches!(m.alpha, sf_model::AlphaMode::Blend),
                     emissive: m.emissive,
                     double_sided: m.double_sided,
+                    emitter: sf_lod::cluster::blend_emitter(m)
+                        .map(|e| crate::FarEmitter { class: crate::EmitterClassId::intern(&e.class), colour: e.colour }),
                 });
                 meshes.push(cx.add_labeled_asset(format!("mesh{i}"), mesh));
                 surfaces.push(surface);

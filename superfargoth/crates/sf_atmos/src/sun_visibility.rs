@@ -266,6 +266,66 @@ pub fn resolve(current: [f32; 2], prev: Option<[f32; 2]>, lo: [f32; 2], hi: [f32
     [current[0] + (p[0] - current[0]) * w, current[1] + (p[1] - current[1]) * w]
 }
 
+/// How much a half-resolution texel counts for a full-resolution pixel that reads the result
+/// (BG-291): `pixel` and `tap` are scene distances in meters, 0 = sky. A texel holds one ray's
+/// visibility, the nearest geometry of its 2×2 block, so at a silhouette its neighbours hold another
+/// kind of ray: a sky pixel takes sky texels only, a geometry pixel geometry texels, weighted by a
+/// Gaussian in octaves of the distance ratio (the fog bank's [`crate::bank_edges::DEPTH_SIGMA`] and
+/// floor). CPU twin of `sun_vis_common.wesl` `sun_vis_tap_weight` and the vendored `render_sky.wesl`
+/// `light_shaft_tap_weight`.
+#[must_use]
+pub fn tap_weight(pixel: f32, tap: f32) -> f32 {
+    let (sky_pixel, sky_tap) = (pixel <= 0.0, tap <= 0.0);
+    if sky_pixel || sky_tap {
+        return if sky_pixel == sky_tap { 1.0 } else { 0.0 };
+    }
+    let e = (tap.max(1.0).log2() - pixel.max(1.0).log2()) / crate::bank_edges::DEPTH_SIGMA;
+    (-0.5 * e * e).exp() + crate::bank_edges::DEPTH_FLOOR
+}
+
+/// What a full-resolution pixel at scene distance `pixel` (0 = sky) reads from its four bilinear
+/// taps `(bilinear weight, [V_atmo, V_fog], the texel's scene distance)`: the taps weighted by
+/// [`tap_weight`]; plain bilinear when none is of the pixel's kind (a sky gap thinner than a texel,
+/// or a result with no distances). CPU twin of `sun_vis_common.wesl` `sun_vis_read`.
+#[must_use]
+pub fn read(pixel: f32, taps: [(f32, [f32; 2], f32); 4]) -> [f32; 2] {
+    let (mut sum, mut total, mut plain) = ([0.0_f32; 2], 0.0_f32, [0.0_f32; 2]);
+    for (bilinear, value, distance) in taps {
+        let w = bilinear * tap_weight(pixel, distance);
+        for c in 0..2 {
+            plain[c] += bilinear * value[c];
+            sum[c] += w * value[c];
+        }
+        total += w;
+    }
+    if total < READ_MIN_WEIGHT { plain } else { [sum[0] / total, sum[1] / total] }
+}
+
+/// Below this total [`tap_weight`] a read has no texel of the pixel's kind and falls back to bilinear.
+// tunables: const (maths: division guard)
+pub const READ_MIN_WEIGHT: f32 = 1e-6;
+
+/// Whether two half-resolution texels hold the same kind of ray (both sky, or both geometry): the
+/// resolve keeps history and builds its clip box from this frame's neighbours of the texel's own
+/// kind only, so a silhouette texel never blends a sky ray's visibility with a geometry ray's.
+#[must_use]
+pub fn same_kind(a: f32, b: f32) -> bool {
+    (a > 0.0) == (b > 0.0)
+}
+
+/// The resolve with kinds (BG-291): `prev` is dropped when the history texel is of the other kind
+/// (`prev_distance` against `distance`; the kind flips at a silhouette under the upscaler's
+/// jitter), and the texel then shows `mean`, this frame's mean over its 3×3 neighbours of its own
+/// kind (the box `lo..hi` is over the same neighbours). CPU twin of `sun_vis_resolve.wesl`.
+#[must_use]
+pub fn resolve_kinds(current: [f32; 2], distance: f32, prev: Option<([f32; 2], f32)>, mean: [f32; 2], lo: [f32; 2], hi: [f32; 2], history: f32) -> [f32; 2] {
+    match prev {
+        None => current,
+        Some((_, prev_distance)) if !same_kind(distance, prev_distance) => mean,
+        Some((prev, _)) => resolve(current, Some(prev), lo, hi, history),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::float_cmp, reason = "exact assertions on exact cases")]
 mod tests {
@@ -484,5 +544,57 @@ mod tests {
         let r = resolve([0.2, 0.4], Some([0.6, 0.8]), lo, hi, 0.9);
         assert!((r[0] - 0.56).abs() < 1e-5 && (r[1] - 0.76).abs() < 1e-5, "{r:?}");
         assert_eq!(resolve([0.2, 0.4], Some([0.6, 0.8]), lo, hi, 0.0), [0.2, 0.4], "history 0");
+    }
+
+    /// BG-291: a reader takes texels of its own kind. A sky pixel beside a ridge ignores the
+    /// ridge's texels whatever their bilinear weight, a ridge pixel ignores the sky's, and among
+    /// geometry the texel at the pixel's distance outweighs one four octaves nearer.
+    #[test]
+    fn a_pixel_reads_texels_of_its_own_kind() {
+        let ridge = (0.75 * 0.75, [0.2, 0.3], 3000.0);
+        let sky = (0.25 * 0.25, [0.9, 0.8], 0.0);
+        let taps = [ridge, (0.75 * 0.25, [0.2, 0.3], 3000.0), (0.25 * 0.75, [0.2, 0.3], 3100.0), sky];
+        assert_eq!(read(0.0, taps), [0.9, 0.8], "sky pixel: the one sky texel");
+        let r = read(3000.0, taps);
+        assert!((r[0] - 0.2).abs() < 1e-6 && (r[1] - 0.3).abs() < 1e-6, "ridge pixel: no sky, {r:?}");
+        // A post at 12 m in front of the ridge: the ridge pixel keeps the ridge's value.
+        let post = [(0.5625, [1.0, 1.0], 12.0), (0.1875, [0.2, 0.3], 3000.0), (0.1875, [0.2, 0.3], 3000.0), (0.0625, [0.2, 0.3], 3000.0)];
+        let r = read(3000.0, post);
+        assert!((r[0] - 0.2).abs() < 1e-3, "the far texels win: {r:?}");
+        let r = read(12.0, post);
+        assert!((r[0] - 1.0).abs() < 1e-3, "the post pixel takes the post's texel: {r:?}");
+    }
+
+    #[test]
+    fn a_read_with_no_texel_of_its_kind_is_bilinear() {
+        // A sky gap thinner than a texel: all four taps are geometry.
+        let taps = [(0.25, [0.2, 0.0], 50.0), (0.25, [0.4, 0.0], 50.0), (0.25, [0.6, 0.0], 50.0), (0.25, [0.8, 1.0], 50.0)];
+        let bilinear = |r: [f32; 2]| (r[0] - 0.5).abs() < 1e-6 && (r[1] - 0.25).abs() < 1e-6;
+        assert!(bilinear(read(0.0, taps)));
+        // A result without distances (an R-only mask): geometry pixels read it bilinearly too.
+        let mask = taps.map(|(w, v, _)| (w, v, 0.0));
+        assert!(bilinear(read(80.0, mask)) && bilinear(read(0.0, mask)));
+        assert_eq!(tap_weight(0.0, 0.0), 1.0);
+        assert_eq!(tap_weight(0.0, 5.0), 0.0);
+        assert_eq!(tap_weight(5.0, 0.0), 0.0);
+        assert!((tap_weight(100.0, 100.0) - 1.0 - crate::bank_edges::DEPTH_FLOOR).abs() < 1e-6);
+        assert!(tap_weight(100.0, 200.0) < 1e-3, "an octave away: 4 sigma");
+    }
+
+    /// BG-291: the kind of a silhouette texel flips under the jitter; the other kind's history is
+    /// dropped for this frame's mean over its own kind, never blended in.
+    #[test]
+    fn the_resolve_drops_history_of_the_other_kind() {
+        let (lo, hi, mean) = ([0.7, 0.7], [0.9, 0.9], [0.8, 0.8]);
+        // Sky now, the ridge last frame.
+        assert_eq!(resolve_kinds([0.9, 0.9], 0.0, Some(([0.1, 0.1], 3000.0)), mean, lo, hi, 0.9), mean);
+        // Geometry now, sky last frame.
+        assert_eq!(resolve_kinds([0.9, 0.9], 3000.0, Some(([0.1, 0.1], 0.0)), mean, lo, hi, 0.9), mean);
+        // Same kind: the plain resolve.
+        assert_eq!(resolve_kinds([0.7, 0.7], 0.0, Some(([0.8, 0.8], 0.0)), mean, lo, hi, 0.5), resolve([0.7, 0.7], Some([0.8, 0.8]), lo, hi, 0.5));
+        assert_eq!(resolve_kinds([0.7, 0.7], 40.0, Some(([0.8, 0.8], 3000.0)), mean, lo, hi, 0.5), resolve([0.7, 0.7], Some([0.8, 0.8]), lo, hi, 0.5));
+        // No history: this frame.
+        assert_eq!(resolve_kinds([0.9, 0.9], 0.0, None, mean, lo, hi, 0.9), [0.9, 0.9]);
+        assert!(same_kind(0.0, 0.0) && same_kind(3.0, 9000.0) && !same_kind(0.0, 3.0));
     }
 }

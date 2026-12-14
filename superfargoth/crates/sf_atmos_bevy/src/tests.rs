@@ -36,6 +36,7 @@ fn app(fog_scale: f32) -> App {
         .init_resource::<FarShadowShape>()
         .init_resource::<FroxelVolume>()
         .init_resource::<FroxelsEnabled>()
+        .init_resource::<TranslucentMedia>()
         .init_resource::<CloudNoise2>()
         .init_resource::<Noise2State>()
         .init_resource::<CloudShape2>()
@@ -204,8 +205,11 @@ fn froxels_switch_off_keeps_the_fog() {
     assert_eq!(frame.froxels, Some(high));
     assert_eq!(frame.fog_lights.len(), 1, "the lamp lit into the volume");
     assert!(frame.fog.is_some());
-    assert_eq!(app.world().resource::<FroxelVolume>().size, high.size);
-    assert_eq!(app.world().resource::<FroxelVolume>().params.w, 1.0, "written");
+    // The shared volume is the translucent media grid: the froxels' tiles, their slices continued to the reach.
+    let grid = sf_atmos::translucent::TranslucentGrid::new(&high, TRANSLUCENT_FOG_REACH.default_value());
+    assert!(grid.size[2] > high.size[2] && grid.size[..2] == high.size[..2], "{:?}", grid.size);
+    assert_eq!(app.world().resource::<FroxelVolume>().size, grid.size);
+    assert_eq!(app.world().resource::<FroxelVolume>().params, Vec4::from_array(grid.params(true)), "written");
 
     set_froxels(&mut app, false);
     assert!(!app.world().resource::<FroxelsEnabled>().0);
@@ -213,14 +217,58 @@ fn froxels_switch_off_keeps_the_fog() {
     assert_eq!(frame.froxels, None, "no froxel passes");
     assert!(frame.fog_lights.is_empty(), "no lamps lit into the volume");
     assert!(frame.fog.is_some(), "the analytic fog keeps drawing");
+    // BG-16: the media volume keeps its grid and stays written (the analytic fog and the aerial
+    // perspective still reach transparents); it used to shrink to an unwritten stand-in.
     let volume = app.world().resource::<FroxelVolume>();
-    assert_eq!((volume.size, volume.params.w), ([1, 1, 1], 0.0), "transparents read the unwritten stand-in");
+    assert_eq!((volume.size, volume.params.w), (grid.size, 1.0), "transparents keep the far media");
     assert_eq!(app.world().resource::<Fog>().froxels, Some(high), "the settings survive the switch");
 
     set_froxels(&mut app, true);
     assert_eq!(app.world().resource::<CloudFrame>().froxels, Some(high));
     let volume = app.world().resource::<FroxelVolume>();
-    assert_eq!((volume.size, volume.params.w), (high.size, 1.0));
+    assert_eq!((volume.size, volume.params.w), (grid.size, 1.0));
+}
+
+/// BG-16: `sky.translucent_fog.reach_m` and `.far_media` set at the console layer change the
+/// shared volume's grid and params and reach the render frame (the media pass's uniform), and
+/// `TranslucentFog` (what every translucent material binds) follows the volume.
+#[test]
+#[allow(clippy::float_cmp)] // exact params
+fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
+    let mut app = switch_app();
+    for name in ["sky.translucent_fog.reach_m", "sky.translucent_fog.far_media"] {
+        assert!(TUNABLES.iter().any(|d| d.name() == name), "{name} in the catalogue");
+        assert!(app.world().resource::<sf_tunables_bevy::Tunables>().0.id(name).is_some(), "{name} registered");
+    }
+    assert_eq!(TRANSLUCENT_MEDIA.name(), "sky.translucent_fog.far_media");
+    app.world_mut().resource_mut::<Fog>().settings.height.density = 0.01;
+    set_froxels(&mut app, true);
+    let high = FroxelSettings::high();
+    let default_grid = sf_atmos::translucent::TranslucentGrid::new(&high, 32_000.0);
+    let frame = app.world().resource::<CloudFrame>();
+    assert!(frame.far_media, "on by default");
+    let (_, size, params) = frame.volume.clone().expect("the frame carries the volume");
+    assert_eq!((size, params), (default_grid.size, Vec4::from_array(default_grid.params(true))));
+    assert!(params.y >= 32_000.0 && params.x == high.near, "near {} reach {}", params.x, params.y);
+
+    let set = |app: &mut App, name: &'static str, value: &'static str| {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, sf_tunables_bevy::SetBy::Console));
+        app.update();
+        app.world_mut().run_system_once(transparent::update_volume).unwrap();
+        app.world_mut().run_system_once(drive).unwrap();
+    };
+    set(&mut app, "sky.translucent_fog.reach_m", "4000");
+    let short = sf_atmos::translucent::TranslucentGrid::new(&high, 4_000.0);
+    assert!(short.size[2] < default_grid.size[2], "fewer slices to 4 km");
+    let volume = app.world().resource::<FroxelVolume>().clone();
+    assert_eq!((volume.size, volume.params), (short.size, Vec4::from_array(short.params(true))));
+    let fog = app.world().resource::<sf_render_order_bevy::TranslucentFog>();
+    assert_eq!((fog.volume.id(), fog.params), (volume.image.id(), volume.params), "the materials' binding follows");
+    assert_eq!(app.world().resource::<CloudFrame>().volume.as_ref().map(|v| (v.1, v.2)), Some((short.size, volume.params)));
+
+    set(&mut app, "sky.translucent_fog.far_media", "false");
+    assert!(!app.world().resource::<CloudFrame>().far_media, "the switch reaches the media pass");
+    assert_eq!(app.world().resource::<FroxelVolume>().size, short.size, "the grid stays: the pass writes the froxels alone");
 }
 
 /// `sky.clouds.checkerboard` off at the console layer makes the render frame trace every half-res pixel

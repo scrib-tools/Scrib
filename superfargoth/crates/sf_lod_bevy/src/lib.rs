@@ -17,6 +17,7 @@
 
 mod assets;
 mod depth_equal;
+mod emitters;
 mod materials;
 mod runtime;
 #[cfg(test)]
@@ -27,9 +28,11 @@ pub use assets::{
     ProxySurface,
 };
 pub use depth_equal::{DEPTH_EQUAL_MAIN_DEF, NO_PREPASS_COUNTER, depth_equal_main_pass};
+pub use emitters::{EmitterClassId, FarEmitter, FarEmitterTerms};
 pub use materials::{
-    ATTRIBUTE_IMPOSTOR, ATTRIBUTE_SPRITE, BlendProxyExt, BlendProxyMaterial, FarShadowExt, ImpostorKey, ImpostorMaterial, ImpostorParams, LightSpriteMaterial,
-    ProxyMaterial, SpriteParams, blend_proxy_material, impostor_mesh, light_mesh,
+    ATTRIBUTE_IMPOSTOR, ATTRIBUTE_SPRITE, BLEND_PROXY_REFLECTANCE, BlendLook, BlendProxyExt, BlendProxyMaterial, FarShadowExt, ImpostorKey,
+    ImpostorMaterial, ImpostorParams, LightSpriteMaterial, ProxyMaterial, SpriteParams, blend_proxy_look, blend_proxy_material, impostor_mesh,
+    light_mesh,
 };
 pub use runtime::{BlendProxyKey, FarMaterials, LEVEL_TINT, node_center};
 
@@ -270,6 +273,7 @@ impl Plugin for FarFieldPlugin {
             .init_resource::<FarWorldspaces>()
             .init_resource::<FarLightsNight>()
             .init_resource::<FarShadowInput>()
+            .init_resource::<FarEmitterTerms>()
             .init_resource::<FarFieldStats>()
             .insert_resource(shared.clone())
             .insert_resource(FarProxies {

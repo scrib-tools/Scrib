@@ -24,14 +24,9 @@ use sf_emitters::{Classes, Terms};
 use sf_tunables_bevy::sf_tunables::{Def, Group, Source, Spec, TunableId, def};
 use sf_tunables_bevy::{SetBy, TunableSystems, Tunables, TunablesAppExt};
 
-/// Source kind of a NIF material's emissive colour, glowing through its base texture.
-pub const SOURCE_EMISSIVE: &str = "nif.emissive";
-/// Source kind of a NIF glow map.
-pub const SOURCE_GLOW_MAP: &str = "nif.glow_map";
-
-/// Source kind of an emitting NIF particle system (additive, or with a NIF emissive colour): fire, candle and torch
-/// flames, sparks. Smoke and dust (blended, no emissive) are not emitters and keep the particles' "fully lit" cap.
-pub const SOURCE_FLAME: &str = "nif.flame";
+/// The source kinds this adapter names (defined beside the far bake's adapter, which resolves the same classes for
+/// blended far proxies, E1c).
+pub use mw_bake::far::{SOURCE_EMISSIVE, SOURCE_FLAME, SOURCE_GLOW_MAP};
 
 /// The two sides of [`EMITTERS`].
 pub const EMITTER_MODES: &[&str] = &["classic", "classes"];
@@ -56,6 +51,10 @@ pub struct Tag {
     pub colour: LinearRgba,
     /// The emissive texture's VFS reference, for the classes' `matches`.
     pub texture: Option<String>,
+    /// The material's lit look (base colour, reflectance): a self-lit class takes it away
+    /// (`sf_emitters::EmitterClass::self_lit`) and any other terms put it back. `None`: a material whose base this
+    /// module leaves alone (run-time emissive on a clone, [`crate::set_emissive`]): it takes a class's brightness only.
+    pub lit: Option<(Color, f32)>,
 }
 
 /// What the loaders and [`crate::set_emissive`] read: the switch, the classes and their live values.
@@ -93,6 +92,23 @@ fn class_terms_in(active: &Active, source: &str, texture: Option<&str>) -> Optio
     Some(class.terms_with(nits, floor))
 }
 
+/// Every class's live terms, by class name; empty with `render.emitters` on `classic` (the far field's
+/// `sf_lod_bevy::FarEmitterTerms`, re-read when [`generation`] changes).
+pub fn live_class_terms() -> HashMap<String, Terms> {
+    let active = ACTIVE.read().unwrap_or_else(PoisonError::into_inner);
+    if !active.on {
+        return HashMap::new();
+    }
+    active
+        .classes
+        .iter()
+        .map(|(name, class)| {
+            let (nits, floor) = active.live.get(name).copied().unwrap_or((class.nits, class.min_on_screen));
+            (name.to_owned(), class.terms_with(nits, floor))
+        })
+        .collect()
+}
+
 /// The terms a surface of `source` with `texture` takes now: classic `(emissive_nits, 1)`, or its class's.
 pub fn terms(source: &str, texture: Option<&str>) -> Terms {
     let active = ACTIVE.read().unwrap_or_else(PoisonError::into_inner);
@@ -100,14 +116,25 @@ pub fn terms(source: &str, texture: Option<&str>) -> Terms {
 }
 
 fn terms_in(active: &Active, source: &str, texture: Option<&str>) -> Terms {
-    class_terms_in(active, source, texture).unwrap_or(Terms { scale: crate::emissive_nits(), weight: 1.0 })
+    class_terms_in(active, source, texture).unwrap_or(Terms { scale: crate::emissive_nits(), weight: 1.0, self_lit: false })
 }
 
-/// Sets `material`'s emissive from `tag` with the live terms.
+/// Sets `material`'s emissive from `tag` with the live terms. A self-lit class also takes the scene light away:
+/// no diffuse (black base colour, its alpha kept) and no specular, the texture glowing in the colour's hue.
 pub fn apply(material: &mut StandardMaterial, tag: &Tag) {
+    let (base_color, reflectance, emissive, weight) = look(tag, material);
+    (material.base_color, material.reflectance, material.emissive, material.emissive_exposure_weight) = (base_color, reflectance, emissive, weight);
+}
+
+/// What [`apply`] sets: base colour, reflectance, emissive and exposure weight.
+fn look(tag: &Tag, material: &StandardMaterial) -> (Color, f32, LinearRgba, f32) {
     let t = terms(tag.source, tag.texture.as_deref());
-    material.emissive = tag.colour * t.scale;
-    material.emissive_exposure_weight = t.weight;
+    let (base, reflectance) = tag.lit.unwrap_or((material.base_color, material.reflectance));
+    if let (true, Some(_)) = (t.self_lit, tag.lit) {
+        let [r, g, b] = sf_emitters::hue([tag.colour.red, tag.colour.green, tag.colour.blue]);
+        return (Color::BLACK.with_alpha(base.alpha()), 0.0, LinearRgba::rgb(r, g, b) * t.scale, t.weight);
+    }
+    (base, reflectance, tag.colour * t.scale, t.weight)
 }
 
 /// A made material's identity until it reaches `Assets` (loaders run off the main world and the streamed statics'
@@ -237,12 +264,10 @@ fn register_added(mut events: MessageReader<AssetEvent<StandardMaterial>>, mut m
                 let Some(k) = materials.get(id).and_then(key) else { continue };
                 let noted = noted.get_or_insert_with(|| NOTED.lock().unwrap_or_else(PoisonError::into_inner));
                 let Some(tag) = noted.get(&k) else { continue };
-                let t = terms(tag.source, tag.texture.as_deref());
-                let live = (tag.colour * t.scale, t.weight);
-                if materials.get(id).is_some_and(|m| (m.emissive, m.emissive_exposure_weight) != live)
+                if materials.get(id).is_some_and(|m| (m.base_color, m.reflectance, m.emissive, m.emissive_exposure_weight) != look(tag, m))
                     && let Some(mut m) = materials.get_mut(id)
                 {
-                    (m.emissive, m.emissive_exposure_weight) = live;
+                    apply(&mut m, tag);
                 }
                 registry.tagged.insert(id, tag.clone());
             }

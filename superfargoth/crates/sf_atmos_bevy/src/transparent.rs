@@ -9,9 +9,12 @@
 //! industry answer (UE Volumetric Fog, Frostbite, Decima) is that each
 //! translucent material fetches the integrated froxel volume at its own
 //! screen position and distance: `sf_render_order_bevy::translucent_fog`'s
-//! `froxel_fog_apply`. Past the froxel range the ray's medium carries on as
-//! the froxels saw it (`froxel_fog_lookup`: `T_far^(d/far)`), a stand-in for
-//! the composite's analytic far layers; W2's water draws its own far fog.
+//! `froxel_fog_apply`. The volume is the translucent media volume (BG-16,
+//! `translucent_media.wesl`, twin `sf_atmos::translucent`): the froxels'
+//! slices continued to `sky.translucent_fog.reach_m`, holding the froxel fog,
+//! the composite's analytic layers past it and Bevy's aerial perspective, so a
+//! blended surface at any distance gets what an opaque pixel gets there
+//! (Hillaire 2020, EGSR, section 5.4). W2's water draws its own far fog.
 
 use bevy_asset::{Asset, Assets, Handle, RenderAssetUsages};
 use bevy_camera::Camera;
@@ -28,14 +31,14 @@ use sf_render_order_bevy::TranslucentFog;
 
 const SHADER: &str = "embedded://sf_atmos_bevy/shaders/transparent_fog.wesl";
 
-/// The froxels' integrated volume (rgb: in-scattered light, pre-exposed; a:
-/// transmittance; texel `s` holds the integral to slice `s`'s far boundary)
-/// and how to look it up. Written by the fog pass every frame for the
+/// The translucent media volume (rgb: in-scattered light, pre-exposed; a:
+/// transmittance; texel `s` holds the medium to slice `s`'s far boundary)
+/// and how to look it up. Written by the media pass every frame for the
 /// exterior camera, before the transparent pass.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct FroxelVolume {
     pub image: Handle<Image>,
-    /// (near, far, slices, 1 when the froxels run else 0): `sf_atmos::FroxelSettings`.
+    /// (near, reach, slices, 1 when written else 0): `sf_atmos::translucent::TranslucentGrid::params`.
     /// `w` is 0 while no active [`crate::CloudCamera`] writes the volume (e.g. in
     /// an interior): the image then holds zeros or another view's stale fog,
     /// and a reader must skip it (zero transmittance would draw it black).
@@ -97,12 +100,13 @@ fn volume_image(size: [u32; 3]) -> Image {
     image
 }
 
-/// Keeps [`FroxelVolume`] matching the fog's froxel settings (a new image when
-/// the grid changes) and every [`FroxelFogMaterial`] pointing at it.
+/// Keeps [`FroxelVolume`] matching the translucent media grid (the froxels' grid continued to
+/// [`crate::TRANSLUCENT_FOG_REACH`]; a new image when it changes) and every [`FroxelFogMaterial`]
+/// pointing at it. The grid does not depend on the froxels running: with them off the media pass
+/// still writes the analytic fog and the aerial perspective (BG-16).
 #[allow(clippy::too_many_arguments)] // a system's parameters
 pub(crate) fn update_volume(
-    fog: Res<Fog>,
-    switch: Res<crate::FroxelsEnabled>,
+    (fog, clouds, media): (Res<Fog>, Res<crate::Clouds>, Res<crate::TranslucentMedia>),
     cameras: Query<&Camera, With<CloudCamera>>,
     noise: Res<CloudImages>,
     mut volume: ResMut<FroxelVolume>,
@@ -111,15 +115,12 @@ pub(crate) fn update_volume(
     mut materials: ResMut<Assets<FroxelFogMaterial>>,
     mut applied: Local<Option<FroxelVolume>>,
 ) {
-    // Off (`sky.froxels.enabled`, FS-L2): the 1×1×1 stand-in, unwritten, like no froxels at all.
-    let settings = fog.froxels.filter(|_| fog.enabled && switch.0);
-    // The fog pass writes the volume only for an active cloud camera once the
-    // noise exists (`drive`'s `active`); the grid (image size) stays as set so
-    // leaving and re-entering an interior doesn't reallocate it.
-    let written = settings.is_some() && noise.noise.is_some() && cameras.iter().any(|c| c.is_active);
-    #[allow(clippy::cast_precision_loss)]
-    let wanted = settings.map(|f| (f.size, Vec4::new(f.near, f.far, f.size[2] as f32, f32::from(u8::from(written)))));
-    let (size, params) = wanted.unwrap_or(([1, 1, 1], Vec4::new(0.5, 1.0, 1.0, 0.0)));
+    let grid = sf_atmos::translucent::TranslucentGrid::new(&fog.froxels.unwrap_or_default(), media.reach_m);
+    // The media pass writes the volume for an active cloud camera once the noise exists, while
+    // the clouds or the fog draw (`drive`'s `active`: the cloud views exist then); else it holds
+    // zeros or another view's stale medium and a reader must skip it.
+    let written = (clouds.enabled || (fog.enabled && fog.settings.any())) && noise.noise.is_some() && cameras.iter().any(|c| c.is_active);
+    let (size, params) = (grid.size, Vec4::from_array(grid.params(written)));
     if volume.size != size || !images.contains(&volume.image) {
         volume.image = images.add(volume_image(size));
         volume.size = size;

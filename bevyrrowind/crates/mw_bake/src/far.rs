@@ -21,6 +21,11 @@
 //!   `mw_interaction::breakable::classify`, interaction-destruction.md
 //!   "Static removal", `IN38c3`) stay out too, whatever the runtime rule
 //!   switch: a break removes one placement, which a merged mesh cannot drop.
+//! - **Emitter classes** (emitters.md E1c). A blended surface with a NIF emissive colour takes the emitter class
+//!   the near materials give it (`mw_assets::emitters`: [`SOURCE_EMISSIVE`], its base texture, the
+//!   `sf.render.emitter_class` records), so its far proxy follows the class's live terms. Glow-mapped surfaces stay
+//!   classic far (the far bake keeps no glow-map average). Which surfaces are in a class is frozen in the bake
+//!   (the classes' `matches` and `sources` are in the fingerprint); brightness, `self_lit` and the switch are live.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -42,8 +47,18 @@ use crate::textures::decode_rgba;
 /// Flora at least this tall (meters) is drawn as an impostor.
 pub const IMPOSTOR_MIN_HEIGHT: f32 = 3.0;
 
+/// Source kind of a NIF material's emissive colour, glowing through its base texture (emitter classes' `sources`,
+/// emitters.md; shared with `mw_assets::emitters`).
+pub const SOURCE_EMISSIVE: &str = "nif.emissive";
+/// Source kind of a NIF glow map.
+pub const SOURCE_GLOW_MAP: &str = "nif.glow_map";
+/// Source kind of an emitting NIF particle system (additive, or with a NIF emissive colour): fire, candle and torch
+/// flames, sparks. Smoke and dust (blended, no emissive) are not emitters and keep the particles' "fully lit" cap.
+pub const SOURCE_FLAME: &str = "nif.flame";
+
 /// Bumped when the rules below change (part of every far bake key).
-const RULES_VERSION: u32 = 4;
+/// 5: emitter classes of blended surfaces (E1c).
+const RULES_VERSION: u32 = 5;
 
 /// [`FarSource`] for Morrowind content.
 pub struct MwFarSource {
@@ -53,6 +68,8 @@ pub struct MwFarSource {
     script_tokens: BTreeSet<String>,
     /// Every breakable `STAT` record id (lowercase, [`breakable_statics`]).
     breakable_statics: BTreeSet<String>,
+    /// The content's emitter classes (`sf.render.emitter_class`).
+    emitters: sf_emitters::Classes,
     fingerprint: [u8; 32],
 }
 
@@ -80,7 +97,18 @@ impl MwFarSource {
                 bytes.extend(f.to_le_bytes());
             }
         }
-        Self { lights, script_tokens: script_tokens_set, breakable_statics, fingerprint: Digest::of(&bytes).0 }
+        // Which surfaces a class takes (its brightness is live, not baked).
+        let (emitters, _refused) = sf_emitters::Classes::from_db(db);
+        bytes.push(0xfe);
+        for (name, class) in emitters.iter() {
+            let words = class.matches.iter().map(String::as_str).chain(std::iter::once("")).chain(class.sources.iter().map(String::as_str));
+            for word in std::iter::once(name).chain(words) {
+                bytes.extend(word.as_bytes());
+                bytes.push(0);
+            }
+            bytes.push(0xfd);
+        }
+        Self { lights, script_tokens: script_tokens_set, breakable_statics, emitters, fingerprint: Digest::of(&bytes).0 }
     }
 
     pub fn light_count(&self) -> usize {
@@ -143,6 +171,21 @@ impl FarSource for MwFarSource {
         let id = placement.base.id.as_str().to_ascii_lowercase();
         self.script_tokens.contains(&id) || self.breakable_statics.contains(&id)
     }
+
+    fn emitter_class(&self, _model: &str, material: &sf_model::Material) -> Option<String> {
+        emitter_class(&self.emitters, material).map(str::to_owned)
+    }
+}
+
+/// The class a cooked material takes as the near materials resolve it (`mw_assets` `standard_material`: a lit
+/// surface with an emissive colour and no glow map is [`SOURCE_EMISSIVE`] with its base texture; claims by model
+/// path are not used near either). Glow-mapped and unlit surfaces: `None`.
+pub fn emitter_class<'a>(classes: &'a sf_emitters::Classes, material: &sf_model::Material) -> Option<&'a str> {
+    let glow = material.extras.contains_key(crate::importer::extras::GLOW_TEXTURE);
+    if material.unlit || glow || material.emissive.iter().sum::<f32>() <= 0.0 {
+        return None;
+    }
+    classes.resolve(SOURCE_EMISSIVE, material.base_color_texture.as_deref(), "")
 }
 
 /// [`TextureDecoder`] for Morrowind textures (DDS, TGA, BMP). Like the

@@ -91,7 +91,12 @@ spec. "Shadow" = casts / receives / alpha test in the shadow pass.
 1. **Every translucent is fogged through the fog path.** A `Blend`/`Premultiplied`/`Add`/`Multiply`
    material binds `sf_render_order_bevy::TranslucentFog` (the fog owner, `sf_atmos_bevy`, writes it;
    without one it is a clear 1³ volume) and its shader imports `sf_render_order_bevy::translucent_fog`
-   (`froxel_fog_lookup` + `froxel_fog_apply`; additive: transmittance only; framework sites bind
+   (`froxel_fog_lookup` + `froxel_fog_apply`; additive: transmittance only; the volume is the translucent media
+   volume, 2026-12-15, BG-16: the froxel fog, the analytic fog layers past it and the aerial perspective to
+   `sky.translucent_fog.reach_m`, written by `sf_atmos_bevy` `translucent_media.wesl`, so a blended surface gets what an
+   opaque pixel at its depth gets from steps 7-8; sources: Hillaire 2020, EGSR, section 5.4,
+   https://sebh.github.io/publications/egsr2020.pdf, and UE's Sky Atmosphere aerial perspective volume "on opaque and
+   transparent meshes"; not in it: clouds, rain and bank noise in front of a translucent; framework sites bind
    `TranslucentMedium` too and call `view_fog` + `view_fog_apply`, the water's fog while the view is
    in it, `water-translucents.md`), or fogs
    itself as documented in its spec, or is a listed violation. The water draws before the fog

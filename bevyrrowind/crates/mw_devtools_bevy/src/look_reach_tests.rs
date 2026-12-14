@@ -152,7 +152,7 @@ fn the_emitter_switch_changes_a_glow_material() {
     assert!(!toast.contains("render.emitter."), "{toast}");
 
     // A glow surface as the loaders make it: classic terms, tagged.
-    let tag = Tag { source: emitters::SOURCE_GLOW_MAP, colour: LinearRgba::WHITE, texture: Some("textures/tx_made_up_glow.dds".into()) };
+    let tag = Tag { source: emitters::SOURCE_GLOW_MAP, colour: LinearRgba::WHITE, texture: Some("textures/tx_made_up_glow.dds".into()), lit: None };
     let texture = app.world_mut().resource_mut::<Assets<bevy_image::Image>>().add(bevy_image::Image::default());
     let classic = emitters::terms(tag.source, None);
     let mut material = StandardMaterial { emissive_texture: Some(texture), ..Default::default() };

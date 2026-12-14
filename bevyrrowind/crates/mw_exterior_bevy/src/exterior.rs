@@ -736,7 +736,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
         app.add_plugins(sf_lod_bevy::FarFieldPlugin { settings: far_settings })
             .insert_resource(sf_lod_bevy::FarFieldDebug { level_tint: options.far_tint })
             .insert_resource(far_worldspaces(&manifest))
-            .add_systems(Update, far_lights_night);
+            .add_systems(Update, (far_lights_night, far_emitter_terms));
         // weather.md tier 2: the terrain's far shadow map shadows proxies and
         // impostors too (`--off farshadows`: neither gets it).
         if !perf.off.has(Part::FarShadows) {
@@ -1656,6 +1656,20 @@ fn far_lights_night(sun: Query<&GlobalTransform, With<SunLight>>, mut night: Res
     let value = (0.3 - elevation * 6.0).clamp(0.0, 1.0);
     if (night.0 - value).abs() > 1e-3 {
         night.0 = value;
+    }
+}
+
+/// The far field's blended proxies follow the emitter classes (emitters.md E1c): their live terms
+/// (`render.emitters`, the class sliders and records) each time [`mw_assets::emitters::generation`] moves.
+pub(crate) fn far_emitter_terms(mut far: ResMut<sf_lod_bevy::FarEmitterTerms>, mut seen: Local<Option<u64>>) {
+    let generation = mw_assets::emitters::generation();
+    if *seen == Some(generation) {
+        return;
+    }
+    *seen = Some(generation);
+    let terms = mw_assets::emitters::live_class_terms();
+    if far.0 != terms {
+        far.0 = terms;
     }
 }
 

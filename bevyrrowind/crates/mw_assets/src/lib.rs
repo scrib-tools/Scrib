@@ -65,7 +65,7 @@ pub fn emissive_nits() -> f32 {
 /// the exposed image unscaled: 1 became ~150x white (torchfix 2026-10-12).
 /// With `render.emitters` on `classes`, the terms of the class of [`emitters::SOURCE_EMISSIVE`] instead.
 pub fn set_emissive(material: &mut StandardMaterial, color: LinearRgba) {
-    emitters::apply(material, &emitters::Tag { source: emitters::SOURCE_EMISSIVE, colour: color, texture: None });
+    emitters::apply(material, &emitters::Tag { source: emitters::SOURCE_EMISSIVE, colour: color, texture: None, lit: None });
 }
 
 /// A surface inside its own light's saturation radius, as a light model's
@@ -594,7 +594,8 @@ impl Surface<'_> {
         // The terms come from the surface's emitter class with `render.emitters` on `classes` ([`emitters`]).
         if !self.unlit {
             let emissive = self.emissive;
-            let tag = |source, colour, texture: Option<&str>| emitters::Tag { source, colour, texture: texture.map(str::to_owned) };
+            let lit = Some((material.base_color, material.reflectance));
+            let tag = |source, colour, texture: Option<&str>| emitters::Tag { source, colour, texture: texture.map(str::to_owned), lit };
             let tag = if let Some(glow) = self.glow_texture.and_then(|p| texture(p, [false, false], true)) {
                 material.emissive_texture = Some(glow);
                 Some(tag(emitters::SOURCE_GLOW_MAP, LinearRgba::WHITE, self.glow_texture))
