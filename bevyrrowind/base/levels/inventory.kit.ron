@@ -1,4 +1,4 @@
-// The inventory lab's controls (scene `level-inventory`; test-scene-kit.md TK-8). Open the panel with Ctrl+Backspace
+// The inventory lab's controls (scene `level-inventory`; test-scene-kit.md TK-8). Open the panel with Insert
 // (pad L3+R3); the inventory itself opens with the game's own key (I, pad Y). Rows run the lab's actions
 // (`mw_exterior_bevy` `level/inventory_lab.rs`); a panel, not keys (owner 2026-12-14).
 Kit(

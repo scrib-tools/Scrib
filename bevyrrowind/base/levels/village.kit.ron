@@ -1,5 +1,5 @@
 // The village's controls (scene `level-village`; test-scene-kit.md, test-levels.md "Village"): Alt+5..9 with the panel closed,
-// Ctrl+Backspace (pad L3+R3) opens it. Each press shows what it did. Hours only go forward. What the hours and speeds are:
+// Insert (pad L3+R3) opens it. Each press shows what it did. Hours only go forward. What the hours and speeds are:
 // base/ai/labs/village.ron `day`. Actions: level/day.rs.
 Kit(
   title: "Village",

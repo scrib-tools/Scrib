@@ -1,5 +1,5 @@
 // The cloud lab's one panel (level `cloud-lab`; test-scene-kit.md, test-levels.md "Cloud lab"; weather/clouds.md CL-7).
-// No lab keys: every control is here (open it with Ctrl+Backspace; the camera keys are the game's).
+// No lab keys: every control is here (open it with Insert; the camera keys are the game's).
 // One source of truth: the weather book. Weather tab: a button per weather of the loaded book (`options_from`, level/cloud_lab.rs,
 // so a new weather is a new button), then that weather's own values from `weather/clouds.ron`; a slider edits the weather in the
 // live book (its button says "(edited)"), "Reset this weather" restores the file's values, "Save to clouds.ron" writes the edits

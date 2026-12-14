@@ -183,7 +183,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 
 ### AI-21: the AI lab: labels tell the truth, NPCs keep their hours, shelter from a storm (AIL-3, 2026-12-01)
 - Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (lab level `ai-lab`, camera `overview`, noon,
-  clear, labels on). Ctrl+Backspace opens the lab panel (NPC / Time / Weather and the Checks tab); every press shows
+  clear, labels on). Insert opens the lab panel (NPC / Time / Weather and the Checks tab); every press shows
   its confirmation. Hours only go forward: relaunch to start over. Lying in bed waits for the lie clips (AN30c): a
   bed window is a stay beside the bed.
 - Do: read the labels over the five NPCs at noon. Select the shopkeeper (clagius clanler: aim at it, Alt+5), press
@@ -195,7 +195,7 @@ Log: `ai: N wanderers on navmesh, M on pathgrid fallback (since start: X navmesh
 - Status: **PARTLY PASS 2026-12-01** (owner, exe main 7406906a, scene level-ai): Q1 yes but hard to read, wants an opaque box (BG-163); Q2 FAIL, the shopkeeper reaches its bed then circles it endlessly (BG-159); Q3 yes, the commoners shelter and come back out.
 
 ### AI-22: street lamps lit at dusk, out at dawn, in the AI lab (AI27e/f + AI27g, 2026-12-01)
-- Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (as AI-21), lab panel (Ctrl+Backspace) Time tab.
+- Kind: game test scene, dev build. `owner_launch.sh scene level-ai` (as AI-21), lab panel (Insert) Time tab.
   Lamps are dark by day in Modern (`mw.rules.ai.lamps_dark_by_day`, on); the lab starts at noon with the lamps out.
 - Do: look at the lamp row (camera `lamps`). Press Dusk 19:00 and watch the lamplighter (eldafire) walk the six lamps,
   then Dawn 06:00 and watch again.

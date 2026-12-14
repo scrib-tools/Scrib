@@ -2,7 +2,7 @@
 // 25 m apart on a 100 x 80 m floor, a reactions yard west of the start (AI-19), and seven NPCs from real Morrowind records that the game's own AI drives
 // (`ai: true`: schedules, free time, seats, doors; nothing scripted). Which NPC keeps which hours, sleeps in which
 // bed, lights which lamps, and where the doors lead is the lab data (`data/ai/labs/ai-lab.ron`), by the placed
-// names below. Controls: the scene kit (`ai-lab.kit.ron`, Ctrl+Backspace). Meters, y up, x east, z south; yaw in
+// names below. Controls: the scene kit (`ai-lab.kit.ron`, Insert). Meters, y up, x east, z south; yaw in
 // degrees, 0 faces -z; `at` = footprint center at the bottom. Open with `bevyrrowind scene level-ai`.
 (
     name: "ai-lab",

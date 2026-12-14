@@ -1,5 +1,5 @@
 // The sky light check's controls (scene `level-sky-light`; test-scene-kit.md, test-levels.md "Sky light"). Alt+5 flips
-// `gi.sky.enabled` with the panel closed (free in the game's bindings); the scene line names the live side. Ctrl+Backspace
+// `gi.sky.enabled` with the panel closed (free in the game's bindings); the scene line names the live side. Insert
 // (pad L3+R3) opens the panel, where strength and floor are sliders. The Look tab (LOOK-1, exposure-tonemap.md "Look"): Alt+7
 // cycles the tonemapper (the toast names the live one), Alt+8 bloom; exposure, the grade and sharpening are sliders. Scenes
 // `level-sky-light` and `balmora-sky-light` (its `kit:`) both carry this kit.

@@ -2272,3 +2272,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   an owned container. Spec `interaction.md` "Prompt rework".
 - 2026-12-14 (owner): crate size is judgement, not a gate. The CI size step only reports (continue-on-error); agents keep
   crates reasonable and split an oversized one along `crate-splits.md`, never spend a slice trimming lines to pass a baseline.
+- 2026-12-14 (owner): weather look is tuned against Red Dead Redemption 2 references by live tuning: an agent may compare its
+  screenshots of a running weather with downloaded RDR2 shots (`shots/rdr2-weather/`, untracked) to choose preset values; an
+  exception to "no visual verdicts by agents" for this tuning only. The owner still signs each weather off.

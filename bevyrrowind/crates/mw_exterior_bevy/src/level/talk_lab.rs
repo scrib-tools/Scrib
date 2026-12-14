@@ -1,6 +1,6 @@
 //! The talk lab (`view level:talk-lab`, scene `level-talk-lab`; `docs/specs/test-levels.md` "Talk lab"):
 //! five NPCs from real records. Its controls are the scene kit's (`levels/talk-lab.kit.ron`, test-scene-kit.md
-//! TK-9): Ctrl+Backspace opens the panel, Alt+5..9 press its buttons with the panel closed, and the kit's toast
+//! TK-9): Insert opens the panel, Alt+5..9 press its buttons with the panel closed, and the kit's toast
 //! confirms each press. This module registers the buttons' actions.
 //!
 //! - Quick replies (DJ-15, DQ-39d): the reply keys are the game's (`quick_replies/reply_1..4`, keys 1-4), and

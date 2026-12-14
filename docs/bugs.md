@@ -61,6 +61,8 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 
 ## Weather: clouds, fog, wind, precipitation
 
+- BG-286 | open | Thunderstorm's weather fog is too thick by default: in the cloud lab the far towers only showed after the owner lowered "Weather fog (x weather)" to 0.20 (owner 2026-12-14, WE-23 run 2: "the original shot, not so much. I had to reduce the weather fog to see further"; ShareX `bevyrrowind_ykuJ0RKtAi.jpg`). | `%TEMP%/bw-owner-2026-12-14-174733/last.log` | WE-23
+- BG-287 | open | The cloud lab shows no rain, so the rain-fog levers of WE-23 (fog around you, curtains under the cells) cannot be judged there (owner 2026-12-14: "there's no rain in this scene?"; cloud-shapes handoff: precipitation not built in the lab). | `%TEMP%/bw-owner-2026-12-14-174733/last.log` | WE-23
 - BG-16 | open | No fog at distance on the Ghostfence, a sail and ground foliage; the rest is fogged (owner 2026-11-26, exe 1c699df9). | scenes `ghostfence-far`, Seyda Neen; `%TEMP%/bw-owner-2026-11-26-1955`, `-2011` | ROADMAP 1.31
 - BG-17 | open | Weather fog vanishes at night (2026-10-30). | visual-checks/weather-sky.md FG-8 | FG-8
 - BG-18 | open | World very dark under a passing cloud shadow and in rain (owner 2026-11-24; exposure or overcast fill). | visual-checks/weather-sky.md WE-17 | WE-17
@@ -225,6 +227,9 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 ## UI, screens, CSS theme
 
+- BG-283 | open | INV1 character screen grid with 1,000 items is "a mess. Text written over the icons, etc. Not a nice UI by any mean" (owner 2026-12-14, `level-inventory`); in normal view "not pretty but it's visible". The run logs `Cannot set property '-bevy-image' / '-bevy-image-mode' / '-bevy-image-visual-box' on 'sf-inventory-cell' to None` each time the screen opens (no baseline style for the cell's image). | `%TEMP%/bw-owner-2026-12-14-173929/last.log` | INV1
+- BG-284 | open | INV1 framing: the body "should be much more on the left"; in the tight corner "impossible to read (we just see the hand because the camera is stuck between wall and hand)": the framing camera does not keep clear of walls or of the body (owner 2026-12-14). Owner on the idea itself: "Not sure about the general idea honestly" (3D body beside the list); open for the owner. | `%TEMP%/bw-owner-2026-12-14-173929/last.log`; `sf_camera` framing, `inv.framing` rows | INV1
+- BG-285 | open | INV1 blend in and out "alright, could be a bit smoother" (owner 2026-12-14). | `%TEMP%/bw-owner-2026-12-14-173929/last.log` | INV1
 - BG-125 | open | Test scenes are unusable (owner 2026-12-01, `level-sparring`): a big overlay at the top repeats global dev info (snow, ash, terrain textures, clouds) in every scene, and the scene keys collide with game bindings (J = journal and ANIM-13's move key). Overhaul: research + spec of a test-scene panel kit | visual-checks/combat.md CB-1r | -
 - BG-45 | fixing (ui-pass): equip/take off built, awaiting owner (UI-2); drop, read, eat, weight limit open (ui-adapter.md Parity audit) | Inventory not finished ("absolutely terrible"): many actions missing (drop items on the ground, etc.) (owner 2026-11-27). | ROADMAP 2.2 (`sf_rpg_ui`) | owner-bugs #9
 - BG-46 | cursor: fix built, awaiting owner (UI-1); gamepad on every screen: open (UI parity audit) | Message boxes show no mouse cursor (cause: `menu_open` saw the Menu layer only, a lone Modal box kept the grab); everything must be gamepad compatible (owner 2026-11-27). | ROADMAP 2.1b, 2.2 | owner-bugs #10

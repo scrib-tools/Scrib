@@ -19,6 +19,11 @@ import { fileURLToPath } from "node:url";
 
 const GAME = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(GAME, p), "utf8").replace(/\r/g, "");
+// The kit panel's key as the game sets it (`scenekit.open_key` in base/records/tunables.ron), e.g. "insert" -> "Insert".
+const PANEL_KEY = (() => {
+    const m = read("base/records/tunables.ron").match(/id: "scenekit\.open_key", value: \(\s*value: "([^"]+)"/);
+    return (m ? m[1] : "ctrl+backspace").split("+").map((w) => w[0].toUpperCase() + w.slice(1)).join("+");
+})();
 const STR = /"((?:[^"\\]|\\.)*)"/g;
 const unq = (s) => s.replace(/\\(.)/g, "$1");
 const isId = (a) => /^[A-Z]+-\d/.test(a);
@@ -85,7 +90,7 @@ function brief(scene, wanted, every) {
     const kitKeys = []; // [key, label]
     const kitChecks = new Map(); // id -> {look_for, questions}
     if (kit) {
-        kitKeys.push(["Ctrl+Backspace", "open the kit panel"]);
+        kitKeys.push([PANEL_KEY, "open the kit panel"]);
         for (const m of kit.matchAll(/\b(?:Button|Toggle|Choice|Slider|Readout|Ab)\(([^)]*)\)/g)) {
             const label = m[1].match(/label: "((?:[^"\\]|\\.)*)"/);
             const key = m[1].match(/key: "((?:[^"\\]|\\.)*)"/);
@@ -114,7 +119,7 @@ function brief(scene, wanted, every) {
     say(`SCENE ${scene}${entry.camera ? `, camera ${entry.camera}` : ""}${entry.hour ? `, ${entry.hour} h` : ""}${entry.flags ? `, ${entry.flags.join(" ")}` : ""}`);
     if (entry.description) say(`On screen: ${entry.description}`);
     if (kit) {
-        say(`Kit (${kitPath}): panel Ctrl+Backspace (pad L3+R3), Esc closes; every change shows a toast.`);
+        say(`Kit (${kitPath}): panel ${PANEL_KEY} (pad L3+R3), Esc closes; every change shows a toast.`);
         if (kitKeys.length) say(`Kit keys: ${kitKeys.map(([k, l]) => `${k} = ${l}`).join("; ")}`);
     }
     if (!ids.length) say("\nNo check of this scene is awaiting the owner (pass ids or --all).");

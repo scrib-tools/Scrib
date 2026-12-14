@@ -404,7 +404,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ### EM-1: emitter classes, do lit things glow? (emitters.md E1 + E2, 2026-12-14)
 - Kind: test scene, dev build. **Main look: `scene emitters-census-fire`** (fireplace: flame, sparks and ash; candles), then `scene emitters-balmora-night` (paper street lanterns, 21:30; the only flames there are the walkers' carried torches). Brief: `owner_launch.sh --brief scene <name> EM-1`. Both start on `classic` (today's look).
-- Keys: Alt+5 flips `render.emitters` classic / classes (the line names the live arm); Ctrl+Backspace panel: Flames nits and floor, Glow class nits and floor sliders, Look tab as LOOK-1 (Alt+7 tonemapper, Alt+8 bloom, exposure). Move the hour (dev time keys) to check day.
+- Keys: Alt+5 flips `render.emitters` classic / classes (the line names the live arm); Insert panel: Flames nits and floor, Glow class nits and floor sliders, Look tab as LOOK-1 (Alt+7 tonemapper, Alt+8 bloom, exposure). Move the hour (dev time keys) to check day.
 - Questions: (1) with classes, do the fire, candle flames and sparks read hot and glow? (2) do the ash and smoke stay as with classic? (3) do the flame sliders visibly change the flames? (4) is anything blown out that should not be? In Balmora: do the lanterns stay lit by day with classes?
 - What moves: flames and sparks (additive or emissive particles) lose the "fully lit" cap on classes and glow at floor + nits x exposure; smoke and ash keep it. At EV 7 a candle flame reads as on classic; the fire and torch flames read down to half of classic there (classic adds their NIF emissive on top of the saturated lit value, 2x the original's clamp). Not changed: carried torch handles (self-lit, E3).
 - Reachable (headless): `mw_devtools_bevy` `look_reach_tests` (both scenes carry the kit; Alt+5 flips the switch, a glow material's emissive and a flame particle's `emit`, the flame slider moves it, ash stays capped); real data `mw_assets` `tests/emitters_install.rs` (Census fire: flame additive+emissive, sparks additive, ash blended; candles additive; all white, no colour keys). Not proven: the look.
@@ -415,7 +415,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ### LOOK-1: the high-contrast look, chosen by eye (exposure-tonemap.md "Look", owner 2026-12-13)
 - Kind: test scene, dev build. `scene level-sky-light` first, then `scene balmora-sky-light` (brief: `owner_launch.sh --brief scene <name> LOOK-1`).
-- Keys: Alt+7 cycles the tonemapper (the line names the live one), Alt+8 bloom; Ctrl+Backspace, tab Look: exposure (stops), contrast
+- Keys: Alt+7 cycles the tonemapper (the line names the live one), Alt+8 bloom; Insert, tab Look: exposure (stops), contrast
   of the brights and of the shade, saturation, warmth, gain, lift, sharpening, bloom amount. Starts on today's look (TonyMcMapface, no grade).
 - Questions: a tonemapper where sunlit walls, sky and lights blow out while the shade stays dark? Bloom glows without going milky? Values
   you would keep (note them)? Colours natural with the tonemapper you prefer?

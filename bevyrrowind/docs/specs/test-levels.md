@@ -344,7 +344,7 @@ The clouds' test scene (`weather/clouds.md` CL-1..CL-7, visual checks WE-20, WE-
 plate with a 7 x 7 grid of 50 m white towers (one per km: scale, and markers for where each cloud shadow falls),
 nothing else; 07:16 like cloudscape's opening (clock paused, as every scene). Cameras `tower` (300 m up at a corner, clouds
 and shadows in one view), `ground`, `horizon`, `top`. **One panel, no lab keys** (`levels/cloud-lab.kit.ron`, open at the
-start, Ctrl+Backspace toggles; `mw_exterior_bevy/src/level/cloud_lab.rs`), three tabs, **one source of truth: the weather
+start, Insert toggles; `mw_exterior_bevy/src/level/cloud_lab.rs`), three tabs, **one source of truth: the weather
 book**. *Weather*: one button per weather of the loaded book (a Choice row with `options_from`, so a new weather is a new
 button; a pick forces it on every climate at once), a Showing line (weather, genus, "edited"), the genus (a Choice over the
 genus records) and sliders that ARE that weather's own values from `weather/clouds.ron` (coverage, base, thickness, density,
@@ -519,7 +519,7 @@ lamplighter `eldafire` (the Seyda Neen round's, refuse rules already pass), one 
 `AI_W` only, the control). Five NPCs: tier 2 all, well under the High cap of 128 (AIM).
 
 **Controls: the scene kit** (`superfargoth/docs/specs/test-scene-kit.md`, merged 2026-12-01; replaces the bare key
-table AIL-S planned): `levels/ai-lab.kit.ron`, Ctrl+Backspace (pad L3+R3) opens the panel, the kit's toast confirms
+table AIL-S planned): `levels/ai-lab.kit.ron`, Insert (pad L3+R3) opens the panel, the kit's toast confirms
 every press with the action's own text, nothing global on screen. Quick keys are `Alt+5`..`Alt+9` only (`Alt+1..4`
 would collide with the reply digits: TK-6's `quick_keys_and_the_open_chord_collide_with_no_game_or_dev_key` checks
 every kit). Sections and buttons (action id, quick key):

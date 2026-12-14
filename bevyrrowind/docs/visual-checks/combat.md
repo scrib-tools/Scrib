@@ -14,7 +14,7 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
 ### CB-1 re-check (CB-1r): the swing feel gate: Morrowind swings, step-in, hit feel, both views (anim C4, combat C4w, C29, C-G)
 - **Verdict 2026-12-01 evening (exe main 7406906a, level-sparring): FAIL on Q2.** Q1 yes (they read as attacks, but Morrowind's swings look poor: replace later); Q2 the step-in is a slide (BG-137, BG-123 not fixed); Q3 yes; Q4 yes. Hits still miss up close (BG-124 reopened).
 - `owner_launch.sh scene level-sparring --sound` (10:00, clear; camera `behind`; F to draw). **Scene kit (TK-8):** the top line is
-  the scene's only text; **Ctrl+Backspace** (pad L3+R3) opens the panel, Esc closes it: tabs Fight (next move, knockdown blow, hit
+  the scene's only text; **Insert** (pad L3+R3) opens the panel, Esc closes it: tabs Fight (next move, knockdown blow, hit
   feel, sword clips, view readout), Armour (dummy armour, poise pools, dummy poise, my armour, my load), Bars (boss, poise meter) and
   Checks (this sitting's questions, Yes / No / Skip + a note, saved to `scene-verdicts.toml`). Quick keys with the panel closed:
   Alt+5 next move, Alt+6 knockdown blow, Alt+7 dummy armour, Alt+8 my armour, Alt+9 poise pools; each change shows a toast.

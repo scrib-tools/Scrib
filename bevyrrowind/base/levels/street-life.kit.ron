@@ -1,5 +1,5 @@
 // The street's controls (scene `level-street-life`; test-scene-kit.md, test-levels.md "Street life"): Alt+5..7 with the panel
-// closed, Ctrl+Backspace (pad L3+R3) opens it. Each press shows the new state. Actions: level/street_life.rs.
+// closed, Insert (pad L3+R3) opens it. Each press shows the new state. Actions: level/street_life.rs.
 Kit(
   title: "Street life",
   sections: [

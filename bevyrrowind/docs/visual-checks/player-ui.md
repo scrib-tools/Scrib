@@ -331,7 +331,7 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 ### DJ-11: Checks and gated options in dialogue (DQ-42b, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear); talk to Arrille, the trader on the
   yellow pad: under his greeting (and "latest rumors") three options: a Mercantile gate, a Speechcraft check with its odds,
-  "Never mind.". Scene kit (TK-9): Ctrl+Backspace (pad L3+R3) opens the panel; its Lab tab has the buttons **Skills +5** (Alt+5)
+  "Never mind.". Scene kit (TK-9): Insert (pad L3+R3) opens the panel; its Lab tab has the buttons **Skills +5** (Alt+5)
   and **Forget checks** (Alt+6); a toast confirms each; its Checks tab asks this entry's questions (Yes / No / Skip + a note).
 - Do: read the rows; pick the check (1-9 keys); ask "latest rumors" again; press Skills +5 a few times and watch the rows; Forget checks
   and retry. Past Speechcraft 25 his greeting is followed by your own Speechcraft thought (once per conversation partner).
@@ -375,7 +375,8 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 ## Inventory (ROADMAP 2.2c, INV1; `superfargoth/docs/specs/inventory.md`)
 
 ### INV1: the character screen (`cargo dev scene level-inventory`, 12:00, default flags)
-- Kind: test scene (`levels/inventory.ron`, kit `inventory.kit.ron`), awaiting owner. Press I (pad Y): the screen opens. Esc or I closes it. Ctrl+Backspace opens the panel: Add 1,000 items, Fill past capacity, Move to a tight corner (then I again), Back to the middle.
+- Kind: test scene (`levels/inventory.ron`, kit `inventory.kit.ron`), awaiting owner. Press I (pad Y): the screen opens. Esc or I closes it. Insert opens the panel: Add 1,000 items, Fill past capacity, Move to a tight corner (then I again), Back to the middle.
 - Look for: the camera blends to the player, who stands on the left; tabs, the grid and the detail panel (the focused item) on the right; footer with load bar, money and the verbs legend with the glyphs of the device last used; the blend back on close.
 - Reach: `mw_exterior_bevy` `level::inventory_lab` tests (the pack's items are real records; the game's content carries the `inv.framing` rows the camera reads); the I / pad North binding is the default `Control::Inventory`.
 - Questions: (1) Does the layout read? (2) Is the body where you expect it, not behind the list? (3) Does the blend in and out feel right? (4) Do the panel buttons work (1,000 items scroll, the corner shows the body close, not inside the wall)?
+- Run 1 (2026-12-14), failed: (1) "visible, not pretty"; (2) body should be much further left, corner shows only the hand (camera between wall and hand), "not sure about the general idea"; (3) "alright, could be a bit smoother"; (4) 1,000 items scroll but "a mess, text over the icons". BG-283, BG-284, BG-285.

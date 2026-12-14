@@ -1,5 +1,5 @@
 // The turns' one control (scene `level-turns`; test-scene-kit.md, test-levels.md "Turns in place"): Alt+5 with the panel
-// closed, Ctrl+Backspace (pad L3+R3) opens it. The press names the arm: the owner's clips, or the turn as it was.
+// closed, Insert (pad L3+R3) opens it. The press names the arm: the owner's clips, or the turn as it was.
 Kit(
   title: "Turns in place",
   sections: [

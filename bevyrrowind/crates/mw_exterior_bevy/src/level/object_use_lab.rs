@@ -11,7 +11,7 @@
 //! activity's directive, the cup refilled (its quantities forgotten). One that did not finish shows why, and the next round starts [`RETRY_S`] later. The cup is a
 //! pewter tankard, no breakable class (`interaction-destruction.md` "Impacts"), so no drop breaks it.
 //!
-//! Controls: the scene kit (`levels/object-use.kit.ron`, Ctrl+Backspace; quick keys Alt+5 and Alt+6, free in the
+//! Controls: the scene kit (`levels/object-use.kit.ron`, Insert; quick keys Alt+5 and Alt+6, free in the
 //! game's bindings). The toast names every job the NPC starts (its runner's job), and:
 //! - **Restart** (`restart`, Alt+5): ends the activity the normal way (the cup put back, the chair pushed in), then the
 //!   round from the start.

@@ -576,7 +576,7 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 
 ### WE-23: Cloud contrast levers (Image tab)
 
-Awaiting owner (built 2026-12-14; the fixes are not built, defaults unchanged). `scene level-cloud-lab`, panel (Ctrl+Backspace) "Image" tab,
+Awaiting owner (built 2026-12-14; the fixes are not built, defaults unchanged). `scene level-cloud-lab`, panel (Insert) "Image" tab,
 each row live: Tonemapper (game: tony_mcmapface), Exposure, Eye adaptation, Distance haze (x the weather's), Weather fog (x the
 weather's), "Clouds: quarter of the pixels per frame" (off: every pixel, ~4x trace cost), "Clouds: smoothed over many frames" (off:
 short history, sharper, more shimmer). Why each: ledger sky-weather 2026-12-14 "Cloud contrast diagnosis" (storm fog erases towers past
@@ -591,3 +591,7 @@ beyond ~1 km, their rain fog lives under the rain cells) and "Rain fog around yo
 the far towers and the clear air between storm cells show, with dark rain curtains under the cells? (2) Standing in the rain,
 is the fog around you as thick as before? (3) With "sharper edges over time" on, are the cloud edges crisper without new
 shimmer? (4) Toggling "Rain fog stays where it rains" off, is the old storm clearly worse?
+
+Run 2 owner verdict (2026-12-14): (1) not at the default, only after lowering Weather fog to 0.20 (BG-286); (2) no rain in the
+lab (BG-287); (3) yes, sharper; (4) "yeah kinda". Owner saved Thunderstorm cirrus 0.35 -> 0 from the panel. Next (owner): tune each
+weather against RDR2 references by live tuning.

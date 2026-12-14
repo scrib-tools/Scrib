@@ -1,5 +1,5 @@
 // The grip lab's controls (scene `level-grip-lab`; test-scene-kit.md, test-levels.md "Grip lab"). Open the panel
-// with Ctrl+Backspace (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (Alt+1..4 would
+// with Insert (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (Alt+1..4 would
 // also pick a dialogue reply). Grab a prop with the game's Carry (Q on a loose item). Actions: level/grip_lab.rs.
 Kit(
   title: "Grip lab",

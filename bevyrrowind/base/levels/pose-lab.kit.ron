@@ -1,5 +1,5 @@
 // The pose lab's controls (scene `level-pose-lab`; test-scene-kit.md, test-levels.md "Pose lab"). Open the panel with
-// Ctrl+Backspace (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (free in the game's
+// Insert (pad L3+R3); Alt+5 and Alt+6 press the quick buttons with the panel closed (free in the game's
 // bindings). The toast names the piece the NPC goes to and how its use ends. Actions: level/pose_lab.rs.
 Kit(
   title: "Pose lab",

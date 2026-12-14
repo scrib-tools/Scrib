@@ -4,7 +4,7 @@
 //! NPC visits the pieces in turn through the path NPCs use today, the walker host's `UseNear`
 //! (`mw_walkers_bevy::slot_use`), one stop per press.
 //!
-//! Controls: the scene kit (`levels/pose-lab.kit.ron`, Ctrl+Backspace; quick keys Alt+5 and Alt+6, free in the
+//! Controls: the scene kit (`levels/pose-lab.kit.ron`, Insert; quick keys Alt+5 and Alt+6, free in the
 //! game's bindings). The kit's toast confirms every press and says when the NPC's use starts and ends:
 //! - **Next** (`next`, Alt+5): the NPC leaves the piece it uses and goes to the next stop ([`STOPS`], round the row).
 //! - **Stand** (`stand`, Alt+6): the NPC gets up and waits.

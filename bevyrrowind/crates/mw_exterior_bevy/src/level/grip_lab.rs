@@ -4,7 +4,7 @@
 //! (Carry, the `IN35` `HeldProp` path: it rides the hand on its guessed grip), and the owner tunes the grips by
 //! editing `bevyrrowind/base/records/object_use.ron` while the lab runs.
 //!
-//! Controls: the scene kit (`levels/grip-lab.kit.ron`, Ctrl+Backspace; quick keys Alt+5 and Alt+6, free in the
+//! Controls: the scene kit (`levels/grip-lab.kit.ron`, Insert; quick keys Alt+5 and Alt+6, free in the
 //! game's bindings). The kit's toast confirms every press and two things the lab does on its own:
 //! - **Fetch** (`fetch`, Alt+5): the lab's NPC fetches the bucket and gives it to the player (`AI31` errand
 //!   `ErrandTarget::Give`, `IN45`'s one-link hand-over); its end shows as `bucket errand: <result>`.

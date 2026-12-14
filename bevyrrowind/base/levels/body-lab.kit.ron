@@ -1,5 +1,5 @@
 // The body lab's controls (scene `level-body-lab`; test-scene-kit.md, test-levels.md "Body lab"): the quick keys work with the
-// panel closed, Ctrl+Backspace (pad L3+R3) opens it. Both are on, as in the game; off is the body as it was before them.
+// panel closed, Insert (pad L3+R3) opens it. Both are on, as in the game; off is the body as it was before them.
 Kit(
   title: "Body lab",
   sections: [

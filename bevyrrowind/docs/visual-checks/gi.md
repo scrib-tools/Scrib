@@ -33,7 +33,7 @@
 - Kind: test scene, dev build. Run: `bash bevyrrowind/tools/owner_launch.sh scene level-sky-light` (brief first: `--brief scene level-sky-light`).
   Grey ground at clear noon, clock stopped, no NPCs. Second look: a hall 24 m deep, open at one end, on the left of the start; eye adaptation on
   (`exposure.mode auto`, `exposure.expected.day` 2.4 for open ground), `gi.sky.floor` 0.1 (default 0.25). Also an alley, an eave, a bridge, a roof on four posts.
-- Keys: Alt+5 sky light, Alt+6 eye adaptation (both start on); Ctrl+Backspace opens the panel: strength, floor, how far the eye opens.
+- Keys: Alt+5 sky light, Alt+6 eye adaptation (both start on); Insert opens the panel: strength, floor, how far the eye opens.
 - Do: walk to the back of the hall, wait 5 s, turn round, walk out; again with each key off.
 - Questions: From the sun, is the inside of the hall dark enough? At the back, do your eyes open up enough? Is the daylight outside blown out the way you
   wanted? Any flicker, halo or sudden change while walking?

@@ -218,7 +218,8 @@ Several sessions may work in the same working tree.
 - **A look comparison is one scene with a live toggle:** the switch on the scene's panel, fixed weather, hour and camera,
   one line saying which arm is live. Never two launches; a second arm that is only `--set x=false` is not ready.
 - **Test scenes are driven from a panel, not keys** (owner 2026-12-14): presets and switches are buttons, sliders follow the
-  live preset. Keys only for the game's own controls and the camera; quote them from the scene's kit file.
+  live preset. Keys only for the game's own controls and the camera; quote them from the scene's kit file. **A new key or
+  chord** (dev, kit, viewer) is first checked free in `mw_controls_bevy`, `live_ab.rs` and every kit, modifiers too (Ctrl crouches).
 - **No wall of text on screen:** a minimal overlay, one line of keys, a visible confirmation of every action.
 - **A check brief** says what was built, what to do, then 2-4 yes/no questions.
 - **A check is proven reachable first:** a small headless test over the real content shows that the player can reach what it asks

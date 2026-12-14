@@ -1,5 +1,5 @@
 // The sparring lab's controls (scene `level-sparring`; test-scene-kit.md). Open the panel with
-// Ctrl+Backspace (pad L3+R3). Rows run the lab's actions (`mw_exterior_bevy` `level/sparring_lab.rs`);
+// Insert (pad L3+R3). Rows run the lab's actions (`mw_exterior_bevy` `level/sparring_lab.rs`);
 // quick keys Alt+5..9 (Alt+1..4 would also pick a dialogue reply). Tab (the game's view key) still
 // switches third / first person. Combat tunables (`mw.combat.clips.*`) stay in the console `set`.
 Kit(

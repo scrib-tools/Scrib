@@ -1,5 +1,5 @@
 //! The swing feel gate (scene `level-sparring`; combat.md row C-G, owner check CB-1r): the sparring level's
-//! controls are its scene kit (`levels/sparring.kit.ron`, test-scene-kit.md TK-8): Ctrl+Backspace opens the
+//! controls are its scene kit (`levels/sparring.kit.ron`, test-scene-kit.md TK-8): Insert opens the
 //! panel, quick keys Alt+5..9 run the most used rows with it closed, and each change is confirmed by the kit's
 //! toast. This module registers the rows' actions; what each one switches is unchanged from the old key table:
 //!
