@@ -339,14 +339,77 @@ cheap GPU copy), or we patch aqua to sample the clipmap. Its queries are GPU
 readback (about one frame of latency, 256 probes per frame). That doesn't
 affect terrain, but it is not the CPU water query we decided on (§10).
 
-## Object-terrain blending (removed, 2026-10-20)
+## Object-terrain blending (redo, owner go 2026-12-15; design, not built yet)
 
-Built 2026-10-12 (`sf_terrain_bevy::ground_blend`: a `StandardMaterial` extension sampling the clipmaps, per-model
-band from an adapter rule) and removed 2026-10-20: the owner saw only a darkened base (TB-1..3 rejected), and its
-non-batched per-part materials cost 10-13 ms of render thread on the Balmora walk (bevyrrowind perf.md "Feature
-ladder"). Precombine buckets no longer split by band (`lod.near` v3). The design (UE RVT mesh blend family) is in
-git history before that date; a redo is eye candy, WISHLIST §13: batched (bindless or one material per bucket), and
-look for a Bevy crate first.
+Every exterior static blends into the ground where it meets it (houses, walls, ruins, rocks, cliffs, trunks, roots); not
+groundcover (its own shader), not characters. Optional, live, cheap. Research: `research/terrain-blending-2026-12-14.md`
+"Plan" and its `-industry-` / `-code-` siblings.
+
+**First attempt (2026-10-12, removed 2026-10-20, DECISIONS):** a `StandardMaterial` extension that lerped the macro albedo
+only, one non-batched material per part. Owner saw a darkened base (TB-1..3 rejected); +10-13 ms render thread on the
+Balmora walk. Both faults are designed out below: the full ground material (layers, normal, roughness, AO) and one shared
+pipeline with no extra material or batch.
+
+**Industry comparison** (sources in the research docs):
+
+| Family | Who | Real ground shown | Needs TAA | Here |
+|---|---|---|---|---|
+| (a) mesh resolves the ground material under it, lerps PBR inputs before lighting | UE RVT blend (Blend Material Attributes), bad3p/TerrainBlending (MIT), Spartan | yes | no | **chosen**: our clipmaps already hold heights and layer weights, no virtual texture |
+| (b) depth/height band, terrain shows through | Community Shaders `DepthBlend.hlsl` (deferred G-buffer alpha), CryEngine soft depth | yes (CS) / edge only | yes for dither | later, optional edge only |
+| (c) screen-space seam softener | WickedEngine, meshblend | no, mirrors colour | yes | no |
+| (d) decal / triplanar terrain material on the mesh | HDRP projection decals | yes | no | needs a decal pass |
+| (e) mesh merged into terrain | CryEngine "Integrate into Terrain" | n/a | no | authoring cost |
+
+**Reuse check.** No Bevy crate or repo does mesh-terrain blending (research doc §3). Design ported from bad3p/TerrainBlending
+(MIT; height band, ground resolve, lerp before lighting); Spartan read for the fillet idea only (read-only licence, no code).
+
+### Design
+
+- **Where:** the vendored `bevy_pbr` `render/pbr.wesl` fragment, after `apply_decals` and before surface weather and lighting,
+  behind the shader def `TERRAIN_BLEND`: `sf_terrain_bevy::blend::apply_terrain_blend_standard(&pbr_input)`. Same shape as the
+  surface-weather patch "SW" (`vendor/bevy_pbr/src/render/surface_weather.rs`): a vendored patch "TB" owns the binding
+  plumbing, `sf_terrain_bevy` owns the WESL and the resources. Forward main pass only (no prepass, no deferred G-buffer).
+- **Bindings once per view:** render-world component `bevy_pbr::TerrainBlendView(TerrainBlendBindings)` on the camera's
+  view entity sets `MeshPipelineViewLayoutKey::TERRAIN_BLEND` (and `MeshPipelineKey::TERRAIN_BLEND`, def `TERRAIN_BLEND`);
+  the mesh view bind group (group 0) then holds the terrain material's own resources at the **same binding numbers as
+  `common.wesl` (100-110, 113)**: params, height, layer id, layer weight, macro + sampler, albedo-height + layer sampler,
+  normal array, normal clipmap + sampler, AO-roughness. `common.wesl` declares each binding twice, `@if(TERRAIN_BLEND)`
+  group 0 and `@else` the material group, so the static path calls the terrain's own functions. The terrain material's
+  `specialize` strips `TERRAIN_BLEND` from its own pipelines (they keep reading group 3). Fed from the active
+  `TerrainState` handles by an extract system, as `sf_surface_bevy::render::extract_view` does for SW.
+- **Per static: an instance flag, no material change.** `MeshFlags::TERRAIN_BLEND` (bit 26, free) set from a marker
+  component `bevy_pbr::TerrainBlendReceiver` (entity path) and, for the static scene's GPU batches, per geometry range:
+  `GpuBatchedMeshRange` gains `flags`, copied into the reserved `GpuBatchGeometryRange::flags` that
+  `materialize.wesl` already ORs into each instance. The shader reads `pbr_input.flags`. Materials, pipeline keys, bins and
+  batches are identical with the switch on or off; the view key changes once for every mesh of the view.
+- **Shader:** world height `d = y_abs - H(xz)` from the height clipmap (`height_level` + `height_bilinear`, 1-4 loads);
+  skip when the flag is clear, the material is unlit or blended, the clipmap window misses xz, or past `max_distance_m`.
+  Only when `d < max(band, normal_band)`: `shade_levels`, `shade_normal` and `terrain_surface` (the terrain's own function,
+  so the colour cannot ring), then lerp base colour, roughness, AO (into `diffuse_occlusion`) and `N` by
+  `w = 1 - smoothstep(0, band, d + noise)`, world-anchored value noise of amplitude `noise` m on the edge. The normal bends
+  toward the ground normal over `normal_band` (Spartan's fillet). Vertical faces: `terrain_surface` already samples
+  triplanar layers and the cliff rock by the ground's own slope; derivatives are taken from the static's `wpos` in
+  uniform control flow before any branch.
+- **Precombine (`--off scene`):** a bucket carries the marker only when every member is eligible.
+
+### Tunables and data
+
+`terrain.blend.enabled` (Live; off removes the view component: stock pipelines, the A/B arm; on/off recompiles the view's
+mesh pipelines once), `terrain.blend.band_m` (Guess 0.3, 0..2), `terrain.blend.normal_band_m` (Guess 0.6, 0..3),
+`terrain.blend.noise_m` (Guess 0.08, 0..0.5), `terrain.blend.max_distance_m` (Guess 80, 0..500). All but `enabled` ride in a
+new params slot `P_BLEND` (no recompile). Opt-out as data: record kind `sf.terrain.blend_rule` (base mod file
+`records/terrain_blend.ron`): ordered rules `{ model: "<glob>", blend: bool }` over the model path, first match wins,
+default on for `PlacementClass::Static`, off for every other class. Framework names no game ID; the game's file says which
+models stay out. One more needs: a line in that file.
+
+### Verification
+
+Shader: `pbr.wesl` with and without `TERRAIN_BLEND`, per preset def set, links and validates (wesl + naga, as
+`sf_surface_bevy` `shader_tests.rs`); bindings in `blend.wesl`/`common.wesl` equal the patch's constants. Headless: the
+same scene's pipeline keys, material bind groups and batch sets are equal with the switch on and off; an override of each
+tunable changes `P_BLEND`; a rule file line clears the flag on its model. Look: `TR-BL1` (test level: wall, rock, tree, cliff
+sunk into two layers on a slope, kit panel on/off + band). Cost: 1 height tap per flagged fragment within range; the
+terrain's surface cost (~30-48 taps) only in band pixels; render thread ~0. Bench after the owner's look.
 
 ## Verification
 
