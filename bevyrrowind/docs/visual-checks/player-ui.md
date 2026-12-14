@@ -377,4 +377,5 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 ### INV1: the character screen (`cargo dev scene level-inventory`, 12:00, default flags)
 - Kind: test scene (`levels/inventory.ron`, kit `inventory.kit.ron`), awaiting owner. Press I (pad Y): the screen opens. Esc or I closes it. Ctrl+Backspace opens the panel: Add 1,000 items, Fill past capacity, Move to a tight corner (then I again), Back to the middle.
 - Look for: the camera blends to the player, who stands on the left; tabs, the grid and the detail panel (the focused item) on the right; footer with load bar, money and the verbs legend with the glyphs of the device last used; the blend back on close.
+- Reach: `mw_exterior_bevy` `level::inventory_lab` tests (the pack's items are real records; the game's content carries the `inv.framing` rows the camera reads); the I / pad North binding is the default `Control::Inventory`.
 - Questions: (1) Does the layout read? (2) Is the body where you expect it, not behind the list? (3) Does the blend in and out feel right? (4) Do the panel buttons work (1,000 items scroll, the corner shows the body close, not inside the wall)?

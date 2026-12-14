@@ -16,7 +16,7 @@ fn the_inventory_level_and_kit_load_and_every_row_is_bound() {
 }
 
 /// Over the real install: every item of the pack is an item record, 1,000 named records exist, and the heaviest
-/// records come out heaviest first.
+/// records come out heaviest first; the game's content (install + mods) carries the character screen's framings.
 #[test]
 fn real_install_the_pack_items_exist_and_the_bulk_rows_find_records() {
     let (_, level) = crate::level::find(LEVEL).expect("the inventory level loads");
@@ -30,4 +30,7 @@ fn real_install_the_pack_items_exist_and_the_bulk_rows_find_records() {
     let heavy = heaviest(db, FILL_RECORDS);
     assert_eq!(heavy.len(), FILL_RECORDS);
     assert!(item_info(db, &heavy[0]).weight >= item_info(db, &heavy[1]).weight);
+    let Some(game) = mw_testkit::game() else { return };
+    let framing = mw_rpg_bevy::inventory_ui::framing_request(&game.db, &mw_rpg_bevy::inventory_ui::InventoryCameraSettings::default());
+    assert!(framing.is_some_and(|f| !f.shots.is_empty()), "the game's records carry the character screen's framings");
 }
