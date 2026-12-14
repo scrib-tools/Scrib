@@ -150,6 +150,12 @@ fn register(app: &mut App) {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
             let at = (h.clamp(0.0, 24.0) * MS_PER_HOUR as f64) as u64;
             clock.now.0 = clock.now.0 / day * day + at;
+            // A test scene holds the picked weather: the hour moves the sun, never the weather schedule (owner 2026-12-14).
+            if let Some(id) = world.get_resource::<CloudLab>().and_then(|l| l.pick.clone()) {
+                if let Err(why) = force(world, &id) {
+                    return why.to_owned();
+                }
+            }
             format!("hour {h:.2}")
         })
         .kit_value("lab-hour", |world| Some(KitValue::Float(world.get_resource::<GameClock>()?.now.hours().rem_euclid(24.0))));
@@ -532,6 +538,25 @@ mod tests {
         assert!(weather_options(app.world()).iter().all(|o| !o.contains("edited")));
         press(app.world_mut(), "save", None).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), saved, "nothing edited: nothing written");
+    }
+
+    /// The hour slider moves the sun, never the picked weather (owner 2026-12-14): back to an earlier hour than the pick,
+    /// every climate still shows it.
+    #[test]
+    fn the_hour_keeps_the_picked_weather() {
+        let file = temp_file("hour");
+        let mut app = app(&db_with(&shipped()), file);
+        press(app.world_mut(), "hour", Some(KitValue::Float(20.0))).unwrap();
+        let id = pick_weather(&mut app, "mw_weather/foggy");
+        press(app.world_mut(), "hour", Some(KitValue::Float(2.0))).unwrap();
+        let book = book(&app);
+        let now = app.world().resource::<GameClock>().now.hours();
+        let climates = app.world().resource::<WorldWeatherMap>().climates().to_vec();
+        let state = &app.world().resource::<WorldWeather>().0;
+        for c in climates {
+            let p = state.current(&book, c, now).expect("a weather");
+            assert_eq!(book.preset_id(p), &id, "climate {c:?} keeps the pick at an earlier hour");
+        }
     }
 
     /// The shipped genera shape the table, and a changed genus record reaches it through a reload.
