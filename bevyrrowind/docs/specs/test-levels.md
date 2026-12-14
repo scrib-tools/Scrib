@@ -626,3 +626,11 @@ underside 3 m, piers 9 m apart), an open stall (roof on four posts). Roofs are b
   Panel sliders: `gi.sky.strength`, `gi.sky.floor`.
 - The camera needs a depth prepass for the effect: the presets have it through contact shadows or GTAO (not Low).
 - Proof: `level/sky_light_tests.rs`.
+
+## Inventory lab (INV1, 2026-12-14; awaiting owner, INV1)
+
+Scene `level-inventory` (`levels/inventory.ron`, kit `inventory.kit.ron`, `mw_exterior_bevy` `level/inventory_lab.rs`): a 10 m room,
+the player in the middle, a stocked pack (`player_items`) and three items on the floor. The inventory opens with the game's key
+(I, pad Y). Panel rows: Add 1,000 items (one of each of the first 1,000 named item records, round-robin across classes), Fill
+past capacity (20 of each of the 10 heaviest records; no capacity until INV7), Move to a tight corner (spawn `corner`, 0.7 m
+from two walls, facing them: the camera's wide framings are blocked), Back to the middle; readout of stacks and weight.

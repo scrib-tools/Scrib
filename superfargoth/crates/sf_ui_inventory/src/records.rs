@@ -3,6 +3,30 @@
 
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError};
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
+/// How long the camera takes to blend into the character screen's framing and back (real time: the world is paused).
+pub const CAMERA_BLEND_S: Def<f32> = def!(float "ui.inventory.camera_blend_s" = 0.3)
+    .range(0.0, 1.0)
+    .unit(Unit::Seconds)
+    .help("Seconds the camera takes to blend to the character screen's framing of the player, and back")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The radius of the sphere cast that decides whether a framing's eye is clear.
+pub const FRAMING_CLEARANCE_M: Def<f32> = def!(float "ui.inventory.framing_clearance_m" = 0.2)
+    .range(0.05, 0.5)
+    .unit(Unit::Meters)
+    .help("Radius of the sphere cast that tests whether a character-screen framing's eye is clear of walls")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// Every tunable this crate declares: the game catalog lists it, the screen's host registers it.
+pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&CAMERA_BLEND_S, &FRAMING_CLEARANCE_M];
 
 /// Record kind of [`FramingDef`].
 pub const FRAMING_KIND: &str = "inv.framing";

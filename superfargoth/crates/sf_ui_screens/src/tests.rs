@@ -659,6 +659,37 @@ fn inventory_icons_show_without_hover() {
     assert!(tops.len() > 1, "rows all at one place: {tops:?}");
 }
 
+/// The character layout (inventory.md "The character screen"): full screen with the left side empty, the detail
+/// panel docked and always shown, money and the verbs legend in the footer; the window layout is unchanged.
+#[test]
+fn inventory_character_layout_leaves_the_body_free_and_fills_footer_and_detail() {
+    let mut ui = Ui::new();
+    let demo = DemoInventory::new(12);
+    let mut screen = InventoryScreen::new(demo.view()).with_layout(InventoryLayout::Character);
+    screen.money = 1234;
+    ui.world_mut().insert_resource(demo);
+    let root = ui.open("inventory", screen);
+    ui.frames(4);
+    let node = ui.world().get::<Node>(root).unwrap();
+    assert_eq!(node.position_type, PositionType::Absolute);
+    assert_eq!((node.width, node.height), (Val::Percent(100.0), Val::Percent(100.0)));
+    let (_, parts) = inventory(&ui, root);
+    let tooltip = ui.world().get::<Node>(parts.tooltip()).unwrap();
+    assert_ne!(tooltip.display, Display::None, "the docked detail is always shown");
+    assert_ne!(tooltip.position_type, PositionType::Absolute, "docked, not floating");
+    let money = ui.text_of(parts.money().expect("the character footer"));
+    assert!(money.ends_with("1234"), "{money}");
+    let legend = ui.text_of(parts.legend().unwrap());
+    assert!(legend.contains("Use") && legend.contains("Move"), "the focused stack's verbs: {legend}");
+    assert!(
+        ui.text_of(parts.tooltip()).len() > 4,
+        "the focused stack's detail is filled"
+    );
+    // The window layout has none of it.
+    let window = open_inventory(&mut ui, 3);
+    assert!(inventory(&ui, window).1.money().is_none());
+}
+
 fn inventory(ui: &Ui, root: Entity) -> (&InventoryScreen, &InventoryParts) {
     (
         ui.world().get::<InventoryScreen>(root).unwrap(),

@@ -371,3 +371,10 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   inside the 6 s concept gap says nothing), with `Random100` set as the game's `Main` script rolls it each frame (most
   Voice INFOs filter on it; `global_scripts` runs `Main` in the game). Not proven headless: the audio presenter playing the file.
 - Status: FAIL 2026-12-01 (owner): Q1 yes (greetings play in fitting voices); Q2 no (Theft seen / Fight starts give only the kit toast, no line; log shows every bark cued on one actor and no audio cue, BG-134); Q3 not judgeable (nothing plays). Source: rpg-adapter.md "Voice barks" (DQ-25).
+
+## Inventory (ROADMAP 2.2c, INV1; `superfargoth/docs/specs/inventory.md`)
+
+### INV1: the character screen (`cargo dev scene level-inventory`, 12:00, default flags)
+- Kind: test scene (`levels/inventory.ron`, kit `inventory.kit.ron`), awaiting owner. Press I (pad Y): the screen opens. Esc or I closes it. Ctrl+Backspace opens the panel: Add 1,000 items, Fill past capacity, Move to a tight corner (then I again), Back to the middle.
+- Look for: the camera blends to the player, who stands on the left; tabs, the grid and the detail panel (the focused item) on the right; footer with load bar, money and the verbs legend with the glyphs of the device last used; the blend back on close.
+- Questions: (1) Does the layout read? (2) Is the body where you expect it, not behind the list? (3) Does the blend in and out feel right? (4) Do the panel buttons work (1,000 items scroll, the corner shows the body close, not inside the wall)?

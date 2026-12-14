@@ -72,6 +72,8 @@ sf_console_bevy.workspace = true
 sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
+# `level/inventory_lab.rs`: moves the player's body; already in the graph through `mw_player_bevy` (and the sit tests).
+sf_action_bevy.workspace = true
 sf_diag_bevy.workspace = true
 # The water lab (`level:water-lab`, WL-2): key N lands or ends Water Walking on the player's sheet.
 sf_effects_bevy.workspace = true
@@ -143,8 +145,6 @@ mw_nif.workspace = true
 mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
-# `sit_repro_tests.rs` (IN2c2): the player's Sit replayed headless with the game's real rules, clips and seat defs.
-sf_action_bevy.workspace = true
 sf_script_bevy.workspace = true
 # `level/ai_lab_react_tests.rs` (AI-19): the lanterns' snuff rule.
 mw_interaction.workspace = true

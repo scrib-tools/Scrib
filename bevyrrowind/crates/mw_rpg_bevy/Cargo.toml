@@ -55,6 +55,9 @@ sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # Script `PlaySound` to audio (`dialogue::script_audio`, DQ-14); already in the graph through `mw_doors_bevy`.
 sf_audio_bevy.workspace = true
+# The character screen's camera framing (`inventory_ui`); already in the graph through `mw_player_bevy`.
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
 # The content's calendar the `MWScript` date globals follow (`services::sync_clock`).
 sf_calendar = { workspace = true, features = ["bevy"] }
 # The exchanges' hearing ray on the physics probe (`dialogue::exchanges`, DQ-45c: `GroundProbe`,

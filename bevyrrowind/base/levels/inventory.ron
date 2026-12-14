@@ -1,0 +1,53 @@
+// Synthetic test level (docs/specs/test-levels.md): the character screen's room (inventory.md "Build plan", slice
+// INV1, scene `level-inventory`). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. A 10 m square
+// room with 3 m walls, the player standing in the middle (spawn `start`), a few items on the floor, and a pack
+// stocked from `player_items` (one item per category, two daggers to compare, a two-handed weapon and a shield, rings,
+// potions, a book, ingredients, a heavy cuirass, some gold). The spawn `corner` is 0.7 m from both walls of the
+// north-west corner, facing into it: the kit's "Move to a tight corner" puts the player there so the camera's wide
+// shots are blocked and the closer framing wins (the sphere cast, INV9). Open with `bevyrrowind scene level-inventory`.
+(
+    name: "inventory",
+    description: "10 m square room, the player in the middle with a stocked pack, items on the floor, a tight corner to test the framing",
+    weather: Some("clear"),
+    hour: Some(12.0),
+    cameras: [
+        (name: "room", eye: (0.0, 2.2, 4.0), target: (0.0, 1.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+        // Facing the corner (north-west): the body's front toward both walls, the camera's side blocked.
+        (name: "corner", at: (-4.3, 0.0, -4.3), yaw: 45.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (14.0, 14.0))),
+        (name: "wall-north", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, -5.15), material: Grey),
+        (name: "wall-south", shape: Box(size: (10.6, 3.0, 0.3)), at: (0.0, 0.0, 5.15), material: Grey),
+        (name: "wall-west", shape: Box(size: (0.3, 3.0, 10.0)), at: (-5.15, 0.0, 0.0), material: Grey),
+        (name: "wall-east", shape: Box(size: (0.3, 3.0, 10.0)), at: (5.15, 0.0, 0.0), material: Grey),
+    ],
+    // The pack at the start (once): `(item id, count)`.
+    player_items: [
+        ("iron dagger", 1),
+        ("steel dagger", 1),
+        ("iron claymore", 1),
+        ("iron_towershield", 1),
+        ("iron_cuirass", 1),
+        ("daedric_cuirass", 1),
+        ("common_shirt_01", 1),
+        ("ring_keley", 1),
+        ("common_ring_01", 1),
+        ("common_ring_02", 1),
+        ("p_restore_health_s", 3),
+        ("p_restore_health_b", 2),
+        ("bk_briefhistoryempire1", 1),
+        ("ingred_bonemeal_01", 4),
+        ("ingred_scrib_jelly_01", 2),
+        ("misc_com_bottle_01", 3),
+        ("gold_001", 500),
+    ],
+    placed: [
+        (name: "floor-bottle", id: "misc_com_bottle_01", at: (1.5, 0.0, -1.5)),
+        (name: "floor-dagger", id: "iron dagger", at: (-1.5, 0.0, -1.5)),
+        (name: "floor-book", id: "bk_briefhistoryempire1", at: (0.0, 0.0, -2.5)),
+    ],
+)

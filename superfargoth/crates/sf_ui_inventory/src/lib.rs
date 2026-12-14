@@ -34,6 +34,6 @@ pub use catalog::{Better, InventoryTab, ItemCatalog, ItemInfo, StatDef};
 pub use command::{QuantityPicker, StackActions};
 pub use compare::{Comparison, StatDelta, Verdict};
 pub use grid::{GridFrame, GridRow, GridRowBinding, InventoryGrid};
-pub use records::{FRAMING_KIND, FramingDef, framings, register_kinds};
+pub use records::{CAMERA_BLEND_S, FRAMING_CLEARANCE_M, FRAMING_KIND, TUNABLES, FramingDef, framings, register_kinds};
 pub use row::{ItemRow, ROW_FIELDS, STAT_PREFIX};
 pub use view::{Encumbrance, INVENTORY_LIST, InventorySort, InventoryView, SyncReport, Totals};

@@ -1040,6 +1040,14 @@
             checks: ["CB-1r", "CB-3a", "CB-17a"],
         ),
         (
+            name: "level-inventory",
+            level: "inventory",
+            hour: 12.0,
+            description: "Greybox room for the character screen: the player in the middle with a stocked pack, items on the floor (camera: room; I / pad Y opens the inventory, Ctrl+Backspace kit panel: Add 1,000 items, Move to a tight corner, Fill past capacity)",
+            look_for: "I opens the full-screen inventory: the camera blends to the player, who stands on the left in the space the list leaves; tabs, grid, detail panel and a footer with load, money and the verbs legend on the right; Esc closes it and the camera blends back",
+            checks: ["INV1"],
+        ),
+        (
             name: "level-robe-walk",
             level: "robe-walk",
             hour: 10.0,

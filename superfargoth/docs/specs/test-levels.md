@@ -165,6 +165,8 @@ probes see it unchanged), the sky and lighting, and what spawns do.
   `"clear"`), unless the command line gives one. anim-lab: clear, 12:00.
 - `player_held` (2026-11-05, CB-3): items the player holds equipped in the level (host item ids; empty: its own
   equipment); the host shows them on the player while drawn. Validation: no empty ids.
+- `player_items` (2026-12-14, INV1): `[(item id, count)]` the player's pack holds when the level starts, once (the inventory
+  scene). Validation: no empty ids, counts > 0.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 

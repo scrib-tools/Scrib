@@ -5983,6 +5983,8 @@ dependencies = [
  "sf_ai_bevy",
  "sf_audio_bevy",
  "sf_calendar",
+ "sf_camera",
+ "sf_camera_bevy",
  "sf_character",
  "sf_character_bevy",
  "sf_controller",
@@ -9760,6 +9762,7 @@ dependencies = [
  "serde",
  "sf_records",
  "sf_rpg",
+ "sf_tunables",
  "sf_ui",
 ]
 

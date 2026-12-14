@@ -125,6 +125,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
     ("sf_rpg_ui", mw_rpg_bevy::dialogue::RPG_UI_TUNABLES),
     ("mw_rpg_bevy::dialogue", mw_rpg_bevy::dialogue::TUNABLES),
+    ("sf_ui_inventory", mw_rpg_bevy::inventory_ui::INVENTORY_TUNABLES),
     ("sf_combat", sf_combat::ALL_TUNABLES),
     ("mw_combat", mw_combat::ALL_TUNABLES),
 ];

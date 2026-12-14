@@ -85,7 +85,7 @@ pub use container::{
 };
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
 pub use hud::{HudBar, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
-pub use inventory::{InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryScreen};
+pub use inventory::{InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryScreen};
 pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
@@ -247,6 +247,7 @@ impl Plugin for SfScreensPlugin {
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
                     inventory::sync_inventory,
+                    inventory::sync_character_footer,
                     container::sync_container,
                     trade::sync_trade,
                     service_list::sync_service_list,

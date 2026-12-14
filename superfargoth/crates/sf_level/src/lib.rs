@@ -58,6 +58,10 @@ pub struct Level {
     /// player's own equipment.
     #[serde(default)]
     pub player_held: Vec<String>,
+    /// Items (host item id, count) the player's pack holds when the level starts, once (the inventory test
+    /// scene's kit). Empty: the player's own pack.
+    #[serde(default)]
+    pub player_items: Vec<(String, u32)>,
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
@@ -507,6 +511,9 @@ impl Level {
         }
         if self.player_held.iter().any(|item| item.trim().is_empty()) {
             out.push("empty player_held item".to_owned());
+        }
+        if self.player_items.iter().any(|(item, count)| item.trim().is_empty() || *count == 0) {
+            out.push("empty player_items item or zero count".to_owned());
         }
         self.actor_problems(&mut out);
         for (i, p) in self.placed.iter().enumerate() {

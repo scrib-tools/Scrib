@@ -30,8 +30,10 @@ use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, UiGlobalTransform};
 use bevy_ui_widgets::Activate;
 use sf_rpg::{RecordId, StackId};
+use sf_ui::ActionRef;
+use sf_ui_css::UiClass;
 use sf_ui_bevy::{
-    RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiLocalizer, UiNavEvent,
+    GamepadFamily, InputMode, RichImages, UiKeymap, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiLocalizer, UiNavEvent,
     UiOwnsFocus, UiScreenRoot, WHEEL_LINE,
 };
 use sf_ui_inventory::{
@@ -88,6 +90,18 @@ pub struct InventoryEvent {
     pub intent: InventoryIntent,
 }
 
+/// How the inventory screen is laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InventoryLayout {
+    /// A centred window with a floating tooltip (the screen of the first U5 slice).
+    #[default]
+    Window,
+    /// The character screen (inventory.md "The character screen"): full screen, the left side left empty so the
+    /// camera shows the player's body, the right side tabs, the grid and a docked detail panel, a footer with the
+    /// load bar, the money and the legend of the focused item's verbs.
+    Character,
+}
+
 /// On a screen root: the inventory screen over one holder's view.
 #[derive(Component)]
 #[require(Node, UiOwnsFocus, UiHandlesBack)]
@@ -99,6 +113,10 @@ pub struct InventoryScreen {
     pub compare: Option<Comparison>,
     /// Display names of stats (the catalog's `StatDef` labels, localized).
     pub stat_labels: Vec<(RecordId, String)>,
+    /// The layout, fixed at spawn ([`Self::with_layout`]).
+    pub layout: InventoryLayout,
+    /// The money shown in the footer of the [`InventoryLayout::Character`] layout (the game's currency stack).
+    pub money: i64,
     split: Option<(StackId, QuantityPicker)>,
     held: Option<StackId>,
 }
@@ -110,6 +128,8 @@ impl InventoryScreen {
             grid: InventoryGrid::new(1, 1.0, 1.0),
             compare: None,
             stat_labels: Vec::new(),
+            layout: InventoryLayout::Window,
+            money: 0,
             split: None,
             held: None,
         }
@@ -118,6 +138,12 @@ impl InventoryScreen {
     #[must_use]
     pub fn with_stat_labels(mut self, labels: Vec<(RecordId, String)>) -> Self {
         self.stat_labels = labels;
+        self
+    }
+
+    #[must_use]
+    pub fn with_layout(mut self, layout: InventoryLayout) -> Self {
+        self.layout = layout;
         self
     }
 
@@ -177,6 +203,8 @@ pub struct InventoryParts {
     weight_text: Entity,
     value_text: Entity,
     totals_seen: Option<(u64, u64)>,
+    /// The character layout's footer extras (`None` in the window).
+    character: Option<CharacterFooter>,
     tooltip: Tooltip,
     split: SplitDialog,
     ghost: Entity,
@@ -185,7 +213,26 @@ pub struct InventoryParts {
     reported_once: bool,
 }
 
+/// The money text and the verbs legend of the character layout's footer.
+#[derive(Debug)]
+struct CharacterFooter {
+    money: Entity,
+    legend: Entity,
+    money_seen: Option<i64>,
+    legend_seen: Option<String>,
+}
+
 impl InventoryParts {
+    /// The legend text node of the character layout.
+    pub fn legend(&self) -> Option<Entity> {
+        self.character.as_ref().map(|c| c.legend)
+    }
+
+    /// The money text node of the character layout.
+    pub fn money(&self) -> Option<Entity> {
+        self.character.as_ref().map(|c| c.money)
+    }
+
     #[cfg(test)]
     pub(crate) fn grid_pane(&self) -> &GridPane {
         &self.grid
@@ -477,6 +524,8 @@ fn cell_look(equipped: bool, focused: bool, held: bool, colors: &ScreenColors) -
 pub(crate) struct Tooltip {
     pub(crate) root: Entity,
     text: Entity,
+    /// A panel in the layout (the character screen's detail panel): always shown, never placed beside a cell.
+    docked: bool,
     seen: Option<(Entity, StackId, u64, Option<Comparison>)>,
 }
 
@@ -515,6 +564,43 @@ impl Tooltip {
         Self {
             root,
             text,
+            docked: false,
+            seen: None,
+        }
+    }
+
+    /// The detail panel of the character layout: a column under `parent`, shown always, text of the focused stack.
+    pub(crate) fn spawn_docked(commands: &mut Commands, parent: Entity, colors: &ScreenColors) -> Self {
+        let root = commands
+            .spawn((
+                panel_as(
+                    "sf-tooltip",
+                    role::BOX,
+                    Node {
+                        width: Val::Px(240.0),
+                        padding: UiRect::all(Val::Px(8.0)),
+                        ..Node::default()
+                    },
+                    colors,
+                ),
+                Pickable::IGNORE,
+                ChildOf(parent),
+            ))
+            .insert(UiClass("sf-tooltip sf-inventory-detail".into()))
+            .id();
+        let text = commands
+            .spawn((
+                part("sf-tooltip-text"),
+                Text::new(""),
+                colors.font(0.9),
+                TextColor(colors.text),
+                ChildOf(root),
+            ))
+            .id();
+        Self {
+            root,
+            text,
+            docked: true,
             seen: None,
         }
     }
@@ -538,8 +624,9 @@ impl Tooltip {
         let tip =
             tip.and_then(|(cell, stack)| Some((cell, stack, view.rows().row_version(&stack)?)));
         if let Ok(mut node) = nodes.get_mut(self.root) {
-            show(&mut node, tip.is_some());
-            if let Some((cell, ..)) = tip
+            show(&mut node, tip.is_some() || self.docked);
+            if !self.docked
+                && let Some((cell, ..)) = tip
                 && let (Ok((c, c_at)), Ok((r, r_at)), Ok((t, _))) = (
                     geometry.get(cell),
                     geometry.get(screen),
@@ -568,6 +655,9 @@ impl Tooltip {
             }
         }
         let Some((cell, stack, version)) = tip else {
+            if self.docked && self.seen.take().is_some() {
+                commands.entity(self.text).despawn_related::<Children>();
+            }
             self.seen = None;
             return;
         };
@@ -806,22 +896,66 @@ pub(crate) fn spawn_inventory(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     labels: Res<ScreenLabels>,
-    roots: Query<Entity, Added<InventoryScreen>>,
+    roots: Query<(Entity, &InventoryScreen), Added<InventoryScreen>>,
 ) {
-    for root in &roots {
-        commands.entity(root).insert((panel_as(
-            "sf-inventory",
-            role::WINDOW,
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(12.0)),
-                row_gap: Val::Px(8.0),
-                width: Val::Px(560.0),
-                height: Val::Px(520.0),
-                ..Node::default()
-            },
-            &colors,
-        ),));
+    for (root, screen) in &roots {
+        let character = screen.layout == InventoryLayout::Character;
+        // The pane the tabs, body and footer live in: the window's root itself, or the right side of the
+        // character screen (its left side stays empty: the camera shows the body there).
+        let pane = if character {
+            commands.entity(root).insert((
+                part_as("sf-inventory-screen", role::BOX),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..Node::default()
+                },
+            ));
+            commands.spawn((
+                part("sf-inventory-body-space"),
+                Node {
+                    width: Val::Percent(CHARACTER_BODY_SPACE_PERCENT),
+                    ..Node::default()
+                },
+                Pickable::IGNORE,
+                ChildOf(root),
+            ));
+            commands
+                .spawn((
+                    panel_as(
+                        "sf-inventory",
+                        role::WINDOW,
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            flex_grow: 1.0,
+                            padding: UiRect::all(Val::Px(16.0)),
+                            row_gap: Val::Px(8.0),
+                            ..Node::default()
+                        },
+                        &colors,
+                    ),
+                    ChildOf(root),
+                ))
+                .id()
+        } else {
+            commands.entity(root).insert((panel_as(
+                "sf-inventory",
+                role::WINDOW,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect::all(Val::Px(12.0)),
+                    row_gap: Val::Px(8.0),
+                    width: Val::Px(560.0),
+                    height: Val::Px(520.0),
+                    ..Node::default()
+                },
+                &colors,
+            ),));
+            root
+        };
         let tabs = commands
             .spawn((
                 part("sf-inventory-tabs"),
@@ -829,7 +963,7 @@ pub(crate) fn spawn_inventory(
                     column_gap: Val::Px(6.0),
                     ..Node::default()
                 },
-                ChildOf(root),
+                ChildOf(pane),
             ))
             .id();
         let body = commands
@@ -838,12 +972,19 @@ pub(crate) fn spawn_inventory(
                 Node {
                     flex_grow: 1.0,
                     column_gap: Val::Px(4.0),
+                    // The grid scrolls inside it; the pane never grows past the screen.
+                    min_height: Val::Px(0.0),
                     ..Node::default()
                 },
-                ChildOf(root),
+                ChildOf(pane),
             ))
             .id();
         let grid = GridPane::spawn(&mut commands, body, &colors);
+        let tooltip = if character {
+            Tooltip::spawn_docked(&mut commands, body, &colors)
+        } else {
+            Tooltip::spawn(&mut commands, root, &colors)
+        };
         let footer = commands
             .spawn((
                 part("sf-inventory-footer"),
@@ -852,7 +993,7 @@ pub(crate) fn spawn_inventory(
                     align_items: AlignItems::Center,
                     ..Node::default()
                 },
-                ChildOf(root),
+                ChildOf(pane),
             ))
             .id();
         let weight_text = commands
@@ -872,7 +1013,27 @@ pub(crate) fn spawn_inventory(
         let value_text = commands
             .spawn((label("sf-inventory-value", "", &colors), ChildOf(footer)))
             .id();
-        let tooltip = Tooltip::spawn(&mut commands, root, &colors);
+        let footer_extras = character.then(|| {
+            let money = commands
+                .spawn((label("sf-inventory-money", "", &colors), ChildOf(footer)))
+                .id();
+            let legend = commands
+                .spawn((
+                    label("sf-inventory-legend", "", &colors),
+                    Node {
+                        margin: UiRect::left(Val::Auto),
+                        ..Node::default()
+                    },
+                    ChildOf(footer),
+                ))
+                .id();
+            CharacterFooter {
+                money,
+                legend,
+                money_seen: None,
+                legend_seen: None,
+            }
+        });
         let split = SplitDialog::spawn(
             &mut commands,
             root,
@@ -895,12 +1056,70 @@ pub(crate) fn spawn_inventory(
             weight_text,
             value_text,
             totals_seen: None,
+            character: footer_extras,
             tooltip,
             split,
             ghost,
             reported: None,
             reported_once: false,
         });
+    }
+}
+
+/// The share of the character screen's width left empty on the left, for the body the camera frames.
+// tunables: const (layout proportion of the shipped screen; a theme sheet may override the node's width)
+const CHARACTER_BODY_SPACE_PERCENT: f32 = 42.0;
+
+/// The character layout's footer: the money, and the legend of the focused item's verbs with the glyphs of the
+/// device last used (the HUD prompt's lookup).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sync_character_footer(
+    mut commands: Commands,
+    keymap: Option<Res<UiKeymap>>,
+    mode: Option<Res<InputMode>>,
+    family: Option<Res<GamepadFamily>>,
+    labels: Res<ScreenLabels>,
+    mut screens: Query<(&InventoryScreen, &mut InventoryParts)>,
+) {
+    let glyph_of = |action: UiAction| {
+        let keymap = keymap.as_ref()?;
+        let device = mode.as_ref().map(|m| m.0).unwrap_or_default();
+        let family = family.as_ref().map(|f| f.0).unwrap_or_default();
+        let id: ActionRef = action.id();
+        Some(keymap.0.glyph(&id, device, family)?.label)
+    };
+    for (screen, mut parts) in &mut screens {
+        let Some(footer) = parts.character.as_mut() else {
+            continue;
+        };
+        if footer.money_seen != Some(screen.money) {
+            footer.money_seen = Some(screen.money);
+            commands
+                .entity(footer.money)
+                .insert(Text::new(format!("{} {}", labels.money, screen.money)));
+        }
+        let mut verbs: Vec<(UiAction, &str)> = Vec::new();
+        if let Some(focused) = screen.view.focus() {
+            verbs.push((UiAction::Confirm, labels.verb_use.as_str()));
+            let count = screen.view.row(focused).map_or(0, |r| r.stack.count);
+            if count > 1 {
+                verbs.push((UiAction::Context1, labels.verb_split.as_str()));
+            }
+            verbs.push((UiAction::Context2, labels.verb_move.as_str()));
+        }
+        verbs.push((UiAction::Back, labels.back.as_str()));
+        let legend = verbs
+            .iter()
+            .map(|(action, verb)| match glyph_of(*action) {
+                Some(glyph) => format!("[{glyph}] {verb}"),
+                None => (*verb).to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join("   ");
+        if footer.legend_seen.as_deref() != Some(legend.as_str()) {
+            commands.entity(footer.legend).insert(Text::new(legend.clone()));
+            footer.legend_seen = Some(legend);
+        }
     }
 }
 

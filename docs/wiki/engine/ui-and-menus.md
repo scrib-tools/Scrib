@@ -69,3 +69,7 @@ rest are stored. No console in screenshot or benchmark runs. Visual state of men
 ## Specs
 `superfargoth/docs/specs/ui.md`, `menus.md`, `console.md`, `journal-ui.md`, `ui-text.md`;
 `bevyrrowind/docs/specs/ui-adapter.md`.
+
+## Character screen (INV1, 2026-12-14)
+
+`InventoryScreen::with_layout(InventoryLayout::Character)` (sf_ui_screens `inventory.rs`): full-screen root, left 42% empty (the camera shows the body), right pane with tabs, grid, docked detail panel (`Tooltip::spawn_docked`) and a footer (load bar, value, money, verbs legend with the last device's glyphs, `sync_character_footer`). The game opens it (`mw_rpg_bevy` `inventory_ui.rs`) and `frame_player_camera` blends every `PlayerCamera` to the `inv.framing` shots while it is open (`ui.inventory.camera_blend_s`, `ui.inventory.framing_clearance_m`). Test scene `level-inventory`.

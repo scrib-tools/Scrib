@@ -34,7 +34,12 @@ use sf_rpg::{ActorKey, Attrs, CharacterRpg, Holder, ItemStack, PlayerId, RpgComm
 use sf_ui::{Layer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_inventory::{InventoryTab, InventoryView, ItemCatalog, ItemInfo, StatDef};
-use sf_ui_screens::{ContainerEvent, ContainerIntent, ContainerScreen, InventoryScreen, ScreenSystems, TradeScreen};
+use sf_ui_screens::{
+    ContainerEvent, ContainerIntent, ContainerScreen, InventoryLayout, InventoryScreen, ScreenSystems, TradeScreen,
+};
+use sf_camera::framing::Shot;
+use sf_camera_bevy::{FramingRequest, PlayerCamera};
+use mw_boot_bevy::hot_reload::LiveRecords;
 use tes3::esp::{
     Alchemy, Apparatus, Armor, Book, Clothing, Container, GameSetting, GameSettingValue, Ingredient, Light, Lockpick,
     MiscItem, Probe, RepairItem, Weapon,
@@ -43,6 +48,26 @@ use tes3::esp::{
 use mw_controls_bevy::{InventoryAction, inventory_pressed};
 use crate::dialogue::{DialogueSheets, Rpg};
 use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, is_organic, move_stack, player_level, take_all};
+
+/// The inventory's tunables (`ui.inventory.*`), for the game catalog (`mw_devtools_bevy` `CATALOG`).
+pub use sf_ui_inventory::TUNABLES as INVENTORY_TUNABLES;
+
+/// The character screen's camera settings, bound live to `ui.inventory.camera_blend_s` and
+/// `ui.inventory.framing_clearance_m`.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct InventoryCameraSettings {
+    pub blend_s: f32,
+    pub clearance_m: f32,
+}
+
+impl Default for InventoryCameraSettings {
+    fn default() -> Self {
+        Self {
+            blend_s: sf_ui_inventory::CAMERA_BLEND_S.default_value(),
+            clearance_m: sf_ui_inventory::FRAMING_CLEARANCE_M.default_value(),
+        }
+    }
+}
 
 /// The screen's id.
 pub const SCREEN: &str = "inventory";
@@ -111,17 +136,76 @@ pub fn add(app: &mut App, open_at_start: bool) {
     if open_at_start {
         app.insert_resource(OpenAtStart);
     }
+    bind_camera_settings(app);
     app.init_resource::<PcSlots>().add_systems(
         Update,
         (
             (open_at_start_once, toggle_inventory, open_containers).chain().before(ScreenSystems::Spawn),
             (host_containers, sync_open).chain(),
             centre_inventory.after(ScreenSystems::Spawn),
+            frame_player_camera.after(ScreenSystems::Spawn),
         ),
     );
     crate::dialogue::trade_screen::add(app);
     crate::item_use::add(app);
     crate::container_door::add(app);
+}
+
+/// Registers the inventory tunables and binds the camera's two to [`InventoryCameraSettings`].
+fn bind_camera_settings(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    app.init_resource::<InventoryCameraSettings>().register_tunables(INVENTORY_TUNABLES);
+    let _ = app
+        .add_tunable(&sf_ui_inventory::CAMERA_BLEND_S)
+        .bind_resource(|s: &mut InventoryCameraSettings, v| s.blend_s = v);
+    let _ = app
+        .add_tunable(&sf_ui_inventory::FRAMING_CLEARANCE_M)
+        .bind_resource(|s: &mut InventoryCameraSettings, v| s.clearance_m = v);
+}
+
+/// The camera request of the character screen: the `inv.framing` rows of `db` in order as shots, with the live
+/// settings. `None` when the records hold no framing (the camera then stays where it is).
+#[must_use]
+pub fn framing_request(db: &RecordDb, settings: &InventoryCameraSettings) -> Option<FramingRequest> {
+    let shots: Vec<Shot> = sf_ui_inventory::framings(db)
+        .iter()
+        .map(|f| Shot { offset: f.offset.into(), aim: f.aim.into(), fov_deg: f.fov_deg })
+        .collect();
+    (!shots.is_empty()).then_some(FramingRequest { shots, clearance: settings.clearance_m, blend_s: settings.blend_s })
+}
+
+/// Blends the player's camera to the framing while the character screen is open and back when it closes (the
+/// stack closes it for the action, Esc or B alike, so this follows the screen, not the key).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn frame_player_camera(
+    screens: Query<&InventoryScreen>,
+    mut cameras: Query<&mut PlayerCamera>,
+    records: Res<ItemRecords>,
+    live: Option<Res<LiveRecords>>,
+    settings: Res<InventoryCameraSettings>,
+    mut was_open: Local<bool>,
+) {
+    let wanted = screens.iter().any(|s| s.layout == InventoryLayout::Character);
+    let edge = wanted != *was_open;
+    *was_open = wanted;
+    if wanted {
+        let db = live.as_ref().map_or(&*records.0, |l| &*l.0);
+        let Some(request) = framing_request(db, &settings) else { return };
+        for mut camera in &mut cameras {
+            if edge || !camera.is_framing() {
+                camera.begin_framing(request.clone());
+            }
+        }
+    } else if edge {
+        for mut camera in &mut cameras {
+            camera.end_framing();
+        }
+    }
+}
+
+/// The player's gold, the footer's money.
+fn gold(pc: &CharacterRpg) -> i64 {
+    i64::try_from(pc.loadout.count(&RecordId::new(crate::inventory::GOLD))).unwrap_or(i64::MAX)
 }
 
 pub(crate) fn screens() -> UiRegistry {
@@ -233,8 +317,10 @@ pub fn container_title(db: &RecordDb, record: &RecordId) -> String {
 
 // ============================================================ the app glue
 
-fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes, view: InventoryView) {
-    commands.spawn((UiScreenRoot(SCREEN.into()), InventoryScreen::new(view)));
+fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes, view: InventoryView, money: i64) {
+    let mut screen = InventoryScreen::new(view).with_layout(InventoryLayout::Character);
+    screen.money = money;
+    commands.spawn((UiScreenRoot(SCREEN.into()), screen));
     if let Err(e) = stack.0.push(&registry.0, SCREEN) {
         warn!("inventory: {e:?}");
     }
@@ -257,7 +343,7 @@ fn toggle_inventory(
     if stack.0.is_open(SCREEN) {
         stack.0.close(SCREEN);
     } else if stack.0.top(Layer::Menu).is_none() {
-        open(&mut commands, &mut stack, &registry, player_view(&records, &slots.0, &rpg.state.pc));
+        open(&mut commands, &mut stack, &registry, player_view(&records, &slots.0, &rpg.state.pc), gold(&rpg.state.pc));
     }
 }
 
@@ -280,7 +366,7 @@ fn open_at_start_once(
         let holder = Holder::Player(PlayerId::HOST);
         let _ = rpg.state.pc.apply(RpgCommand::AddItem { holder, item: RecordId::new(item), count, attrs: Attrs::new() });
     }
-    open(&mut commands, &mut stack, &registry, player_view(&records, &slots.0, &rpg.state.pc));
+    open(&mut commands, &mut stack, &registry, player_view(&records, &slots.0, &rpg.state.pc), gold(&rpg.state.pc));
 }
 
 /// Open screens follow the RPG state (a dialogue result, a take, a container move): the
@@ -298,6 +384,7 @@ pub fn sync_open(
     }
     for mut screen in &mut screens {
         screen.view.sync(&rpg.state.pc.loadout, &slots.0, &*records);
+        screen.money = gold(&rpg.state.pc);
     }
     for (mut screen, open) in &mut containers {
         screen.player.sync(&rpg.state.pc.loadout, &slots.0, &*records);
@@ -422,6 +509,48 @@ mod tests {
     /// U-P4: the inventory, container and journal pause the world while open (`OpenMW` pauses in
     /// every GUI mode, `scripts/omw/ui.lua:14-17` @ 4e718b5; Skyrim, Witcher 3, Cyberpunk in their
     /// inventories); the dialogue keeps it running (BG-49 closes it on walk-away), as do message boxes.
+    /// The character screen's camera tunables reach the request: an override of the blend time or the clearance
+    /// changes what the camera is asked for, and the rows come out in `order`.
+    #[test]
+    fn the_camera_tunables_change_the_framing_request() {
+        use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin};
+        let mut db = RecordDb::new();
+        sf_ui_inventory::register_kinds(&mut db).unwrap();
+        let base = db.add_source("t", &[]);
+        let rows = r#"
+[[define]]
+kind = "inv.framing"
+id = "b"
+value = { offset = [0.0, 1.0, 1.0], aim = [0.0, 1.0, 0.0], fov_deg = 30.0, order = 2 }
+[[define]]
+kind = "inv.framing"
+id = "a"
+value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, order = 1 }
+"#;
+        let out = sf_records::apply_record_file(&mut db, base, rows, sf_records::RecordFormat::Toml).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin);
+        bind_camera_settings(&mut app);
+        app.update();
+        let first = framing_request(&db, app.world().resource::<InventoryCameraSettings>()).expect("two framings");
+        assert!((first.blend_s - 0.3).abs() < 1e-6 && (first.clearance - 0.2).abs() < 1e-6, "{first:?}");
+        assert_eq!(first.shots.len(), 2);
+        assert!((first.shots[0].fov_deg - 40.0).abs() < 1e-6, "lowest order first");
+
+        let (blend, clearance) = {
+            let t = app.world().resource::<Tunables>();
+            (t.id_of(&sf_ui_inventory::CAMERA_BLEND_S).unwrap(), t.id_of(&sf_ui_inventory::FRAMING_CLEARANCE_M).unwrap())
+        };
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        t.write(blend, 0.8_f32, SetBy::Console).unwrap();
+        t.write(clearance, 0.4_f32, SetBy::Console).unwrap();
+        app.update();
+        let second = framing_request(&db, app.world().resource::<InventoryCameraSettings>()).unwrap();
+        assert!((second.blend_s - 0.8).abs() < 1e-6 && (second.clearance - 0.4).abs() < 1e-6, "{second:?}");
+    }
+
     #[test]
     fn inventory_class_menus_pause_the_world_and_dialogue_does_not() {
         let mut registry = crate::dialogue::registry();
