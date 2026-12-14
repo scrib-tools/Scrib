@@ -605,7 +605,7 @@ fn aerial_view_lut_compiles_with_and_without_the_key_split() {
         }
         if has_key {
             let (names, size) = struct_layout(&wgsl, "AtmosphereLightShafts");
-            if names != ["light_dir", "darkness", "lobe_g"] || size != bevy_pbr::GpuAtmosphereLightShafts::min_size().get() {
+            if names != ["light_dir", "darkness", "lobe_g", "sky_distance"] || size != bevy_pbr::GpuAtmosphereLightShafts::min_size().get() {
                 failures.push(format!("{defs:?}: AtmosphereLightShafts {names:?} {size}"));
             }
             // The key single scattering keeps E1b's per-light scale, like the total.
