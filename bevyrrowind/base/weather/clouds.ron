@@ -62,24 +62,24 @@
   }),
   // Sea of cloud: a low sheet the hills stand in and the summits rise above.
   patch(kind: "weather.preset", id: "mw_weather/foggy", set: {
-    "clouds.genus": "mw_weather/stratus", "clouds.coverage": 0.95, "clouds.base": 40.0, "clouds.thickness": 160.0,
+    "clouds.genus": "mw_weather/stratus", "clouds.coverage": 0.85, "clouds.base": 40.0, "clouds.thickness": 180.0,
     "clouds.density": 0.8, "clouds.wetness": 0.1, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   patch(kind: "weather.preset", id: "mw_weather/overcast", set: {
-    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.95, "clouds.base": 220.0, "clouds.thickness": 700.0,
-    "clouds.density": 1.2, "clouds.wetness": 0.3, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.7, "clouds.base": 220.0, "clouds.thickness": 450.0,
+    "clouds.density": 0.9, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.15,
   }),
   patch(kind: "weather.preset", id: "mw_weather/rain", set: {
-    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.97, "clouds.base": 200.0, "clouds.thickness": 900.0,
-    "clouds.density": 1.5, "clouds.wetness": 0.7, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.9, "clouds.base": 200.0, "clouds.thickness": 600.0,
+    "clouds.density": 1.2, "clouds.wetness": 0.6, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   patch(kind: "weather.preset", id: "mw_weather/snow", set: {
-    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.95, "clouds.base": 250.0, "clouds.thickness": 900.0,
-    "clouds.density": 1.2, "clouds.wetness": 0.35, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.9, "clouds.base": 250.0, "clouds.thickness": 600.0,
+    "clouds.density": 0.9, "clouds.wetness": 0.1, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   patch(kind: "weather.preset", id: "mw_weather/blizzard", set: {
-    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 1.0, "clouds.base": 120.0, "clouds.thickness": 600.0,
-    "clouds.density": 1.6, "clouds.wetness": 0.5, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/stratus", "clouds.coverage": 0.8, "clouds.base": 60.0, "clouds.thickness": 300.0,
+    "clouds.density": 0.6, "clouds.wetness": 0.5, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   // Towers 4 km tall with flat anvil tops, dark wet bases; lightning and wind are the preset's own.
   patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: {
@@ -88,11 +88,11 @@
   }),
   // Low ragged decks the ash blows under.
   patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: {
-    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.74, "clouds.base": 150.0, "clouds.thickness": 250.0,
-    "clouds.density": 0.9, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.35, "clouds.base": 150.0, "clouds.thickness": 500.0,
+    "clouds.density": 0.6, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   patch(kind: "weather.preset", id: "mw_weather/blight", set: {
-    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.74, "clouds.base": 150.0, "clouds.thickness": 250.0,
-    "clouds.density": 0.9, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.35, "clouds.base": 150.0, "clouds.thickness": 500.0,
+    "clouds.density": 0.6, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
 ]
