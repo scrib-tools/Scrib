@@ -866,7 +866,8 @@ fn every_weather_has_its_cloud_deck_and_the_storm_an_anvil() {
     assert!(book.genus_table().at(storm.cloud_type).anvil > 0.9, "the storm's genus spreads an anvil");
     assert!(storm.thickness >= 3_000.0, "towers");
     assert!(book.genus_table().at(deck("cloudy").cloud_type).anvil < 0.01, "cumulus has no anvil");
-    for low in ["foggy", "overcast", "rain", "snow", "blizzard", "ashstorm", "blight"] {
+    // Overcast and Rain left the list: the owner tuned them above the summit in the cloud lab (2026-12-14).
+    for low in ["foggy", "snow", "blizzard", "ashstorm", "blight"] {
         assert!(deck(low).base < 271.0, "{low} deck under the summit");
     }
 }

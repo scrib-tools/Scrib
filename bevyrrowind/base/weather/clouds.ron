@@ -57,8 +57,8 @@
   }),
   // A dry gale: torn, wind-sheared cumulus, flatter than Cloudy's; its wind (60 m/s at cloud height) is extra-presets.ron's.
   patch(kind: "weather.preset", id: "mw_weather/windy", set: {
-    "clouds.genus": "mw_weather/cumulus", "clouds.coverage": 0.36, "clouds.base": 700.0, "clouds.thickness": 1200.0,
-    "clouds.density": 0.9, "clouds.wetness": 0.0, "clouds.storm": 0.0, "clouds.cirrus": 0.25,
+    "clouds.genus": "mw_weather/cumulus", "clouds.coverage": 0.55, "clouds.base": 130.0, "clouds.thickness": 1900.0,
+    "clouds.density": 0.9, "clouds.wetness": 0.0, "clouds.storm": 0.0, "clouds.cirrus": 0.27, "clouds.speed": 80.0,
   }),
   // Sea of cloud: a low sheet the hills stand in and the summits rise above.
   patch(kind: "weather.preset", id: "mw_weather/foggy", set: {
@@ -66,12 +66,12 @@
     "clouds.density": 0.8, "clouds.wetness": 0.1, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   patch(kind: "weather.preset", id: "mw_weather/overcast", set: {
-    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.7, "clouds.base": 220.0, "clouds.thickness": 450.0,
-    "clouds.density": 0.9, "clouds.wetness": 0.15, "clouds.storm": 0.0, "clouds.cirrus": 0.15,
+    "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.75, "clouds.base": 1980.0, "clouds.thickness": 250.0,
+    "clouds.density": 3.0, "clouds.wetness": 1.0, "clouds.storm": 0.0, "clouds.cirrus": 1.0, "clouds.speed": 80.0,
   }),
   patch(kind: "weather.preset", id: "mw_weather/rain", set: {
-    "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.9, "clouds.base": 200.0, "clouds.thickness": 600.0,
-    "clouds.density": 1.2, "clouds.wetness": 0.6, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    "clouds.genus": "mw_weather/cumulus", "clouds.coverage": 0.65, "clouds.base": 280.0, "clouds.thickness": 3350.0,
+    "clouds.density": 0.9, "clouds.wetness": 1.0, "clouds.storm": 0.0, "clouds.cirrus": 0.0, "clouds.speed": 80.0,
   }),
   patch(kind: "weather.preset", id: "mw_weather/snow", set: {
     "clouds.genus": "mw_weather/nimbostratus", "clouds.coverage": 0.9, "clouds.base": 250.0, "clouds.thickness": 600.0,

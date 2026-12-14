@@ -572,3 +572,4 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
   every hour it passed, so after a drag back a force of the old pick lay ahead of the clock (running after T) and took the
   weather back when reached. Fixed: a live force supersedes forces left in the future, and the lab holds its pick whatever
   the clock does; a relabelled weather button ("(edited)") is renamed in place, no panel rebuild. Run 4 awaiting owner.
+- Owner 2026-12-14 run 4: PASSED. The pick holds; "the weathers are much better now"; "Thunderstorm looks great". Owner tuned and saved Overcast (coverage 0.75, base 1 980 m, density 3.0, wetness 1.0, cirrus 1.0), Rain and Windy in the lab. Next issue (own check): "blurry / mushed out, lacks contrast, no clear boundaries on the thunderstorms; maybe the fog; probably the same generic issue as the missing light rays".
