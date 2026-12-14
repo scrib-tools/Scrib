@@ -151,10 +151,10 @@ fn register(app: &mut App) {
             let at = (h.clamp(0.0, 24.0) * MS_PER_HOUR as f64) as u64;
             clock.now.0 = clock.now.0 / day * day + at;
             // A test scene holds the picked weather: the hour moves the sun, never the weather schedule (owner 2026-12-14).
-            if let Some(id) = world.get_resource::<CloudLab>().and_then(|l| l.pick.clone()) {
-                if let Err(why) = force(world, &id) {
-                    return why.to_owned();
-                }
+            if let Some(id) = world.get_resource::<CloudLab>().and_then(|l| l.pick.clone())
+                && let Err(why) = force(world, &id)
+            {
+                return why.to_owned();
             }
             format!("hour {h:.2}")
         })
