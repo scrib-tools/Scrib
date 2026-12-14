@@ -18,6 +18,7 @@
 //! field) from automatic merges (disjoint fields). See mods.md "Native record files".
 
 mod file;
+pub mod file_edit;
 mod id;
 mod kinds;
 mod patch;

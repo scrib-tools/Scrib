@@ -7,13 +7,14 @@
 //! - the gestures' switch (Alt+7) is the tunable `mw.rules.ai.mannerisms` itself.
 
 use bevy::prelude::*;
+use mw_environment_bevy::weather::force_everywhere;
 use mw_walkers_bevy::ambient::AmbientShelters;
 use mw_weather::WeatherType;
 use sf_scenekit_bevy::KitAppExt;
 use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_world::WorldspaceId;
 
-use super::ai_lab::{force_weather, skip_to_hour};
+use super::ai_lab::skip_to_hour;
 
 /// The level's name.
 pub const LEVEL: &str = "street-life";
@@ -60,7 +61,7 @@ fn index(value: Option<&KitValue>, len: usize) -> Option<usize> {
 fn set_weather(world: &mut World, value: Option<&KitValue>) -> String {
     let Some(i) = index(value, WEATHERS.len()) else { return "no such weather".to_owned() };
     let (name, ty) = WEATHERS[i];
-    match force_weather(world, ty, Some(0.0)) {
+    match force_everywhere(world, &ty.preset_id(), Some(0.0)) {
         Ok(()) => {
             world.resource_mut::<StreetLife>().weather = i;
             format!("Weather: {name}")

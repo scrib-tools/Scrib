@@ -175,6 +175,7 @@ pub struct CloudGenus {
 
 impl Default for CloudGenus {
     fn default() -> Self {
+        // tunables: const (a genus record's field defaults: identity multipliers, no anvil; the shapes are data, weather/clouds.ron)
         Self { position: 1.0, profile: sf_atmos::density2::PROFILE_CUMULUS, sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0, anvil: 0.0 }
     }
 }

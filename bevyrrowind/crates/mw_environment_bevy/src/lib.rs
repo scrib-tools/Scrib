@@ -1,5 +1,5 @@
 //! The game's environment layer (app-split.md slice 6): the sea and interior water (`water`),
-//! the weather records, CLI and live control (`weather`), Masser, Secunda and the sun disk
+//! the weather records, CLI, live control (`weather`) and hot reload (`weather_reload`), Masser, Secunda and the sun disk
 //! (`night_sky`), and the view's render settings (`render`: ray tracing, upscaling, shadows).
 
 pub mod breath;
@@ -13,6 +13,7 @@ pub mod shadow_tunables;
 pub mod swim;
 pub mod water;
 pub mod weather;
+pub mod weather_reload;
 pub mod worldgen_water;
 #[cfg(test)]
 mod light_budget_tests;

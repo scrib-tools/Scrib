@@ -5,7 +5,10 @@ use clap::Subcommand;
 use mw_install::MorrowindInstall;
 use mw_weather::{climate_id, preset_name_of};
 use sf_records::RecordId;
+use bevy_ecs::world::World;
+use sf_sky_bevy::GameClock;
 use sf_weather::{WeatherBook, WeatherState};
+use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
 
 use mw_boot_bevy::Result;
 
@@ -267,6 +270,37 @@ pub fn force_live(
     }
 }
 
+/// [`force_live`] of `ty` on every climate of the world's map at the clock's now: a level's weather pick (the cloud lab,
+/// the AI lab's storm). `Err` names what this run lacks.
+pub fn force_everywhere(world: &mut World, ty: &RecordId, transition_hours: Option<f32>) -> std::result::Result<(), &'static str> {
+    let now = world.get_resource::<GameClock>().ok_or("no clock in this run")?.now.hours();
+    let (Some(records), Some(climates)) = (
+        world.get_resource::<WeatherRecords>().map(|r| r.0.clone()),
+        world.get_resource::<WorldWeatherMap>().map(|m| m.climates().to_vec()),
+    ) else {
+        return Err("no weather in this run");
+    };
+    let mut weather = world.get_resource_mut::<WorldWeather>().ok_or("no weather in this run")?;
+    force_live(&records, &mut weather.0, &climates, Some(ty), now, transition_hours);
+    Ok(())
+}
+
+/// Holds a test scene's pick (owner 2026-12-14): when a climate shows another weather than `ty` at the clock's now (the
+/// clock set back before the pick by a slider or a key, a schedule), `ty` is forced again there at once. Forces only on a
+/// difference, so a running clock adds nothing to the save state. `Ok(false)`: it held already, or the run has no weather.
+pub fn hold_everywhere(world: &mut World, ty: &RecordId) -> std::result::Result<bool, &'static str> {
+    let (Some(records), Some(clock), Some(map), Some(weather)) =
+        (world.get_resource::<WeatherRecords>(), world.get_resource::<GameClock>(), world.get_resource::<WorldWeatherMap>(), world.get_resource::<WorldWeather>())
+    else {
+        return Ok(false);
+    };
+    let (book, now) = (&records.0, clock.now.hours());
+    if map.climates().iter().all(|&c| weather.0.current(book, c, now).is_none_or(|p| book.preset_id(p) == ty)) {
+        return Ok(false);
+    }
+    force_everywhere(world, ty, Some(0.0)).map(|()| true)
+}
+
 /// The weather at a climate for `bevyrrowind/status` and the C key's note.
 #[cfg(feature = "remote")]
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -311,9 +345,23 @@ impl WeatherSetup {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::parse_weather;
     use sf_records::RecordId;
+
+    /// The game's weather records over one test region (no mod files applied), and their source.
+    pub(crate) fn db() -> (sf_records::RecordDb, sf_records::SourceId) {
+        let mut db = sf_records::RecordDb::new();
+        db.register::<tes3::esp::Region>("REGN").unwrap();
+        db.register::<tes3::esp::Cell>("CELL").unwrap();
+        mw_weather::register_kinds(&mut db).unwrap();
+        let esm = db.add_source("Test.esm", &[]);
+        db.define(esm, RecordId::new("Test Region"), tes3::esp::Region { id: "Test Region".into(), name: "Test Region".into(), ..Default::default() }).unwrap();
+        let cell = tes3::esp::Cell { region: Some("Test Region".into()), data: tes3::esp::CellData { grid: (0, 0), ..Default::default() }, ..Default::default() };
+        db.define(esm, RecordId::new("Test Cell"), cell).unwrap();
+        let source = mw_weather::MwWeather::build(&db, None).define_into(&mut db, &[esm]).unwrap();
+        (db, source)
+    }
 
     #[test]
     fn weather_names_and_preset_ids_parse() {
@@ -329,15 +377,7 @@ mod tests {
     /// 20:00 too (owner 2026-12-14: the cloud lab's pick reverted to Cloudy after a few seconds).
     #[test]
     fn a_live_force_supersedes_forces_left_in_the_future() {
-        let mut db = sf_records::RecordDb::new();
-        db.register::<tes3::esp::Region>("REGN").unwrap();
-        db.register::<tes3::esp::Cell>("CELL").unwrap();
-        mw_weather::register_kinds(&mut db).unwrap();
-        let esm = db.add_source("Test.esm", &[]);
-        db.define(esm, RecordId::new("Test Region"), tes3::esp::Region { id: "Test Region".into(), name: "Test Region".into(), ..Default::default() }).unwrap();
-        let cell = tes3::esp::Cell { region: Some("Test Region".into()), data: tes3::esp::CellData { grid: (0, 0), ..Default::default() }, ..Default::default() };
-        db.define(esm, RecordId::new("Test Cell"), cell).unwrap();
-        mw_weather::MwWeather::build(&db, None).define_into(&mut db, &[esm]).unwrap();
+        let (db, _) = db();
         let setup = super::WeatherSetup::build(&db, glam::DVec3::ZERO, 12.0, None, 7);
         let (book, mut state) = (setup.book.clone(), setup.state.clone());
         #[allow(clippy::cast_possible_truncation)]

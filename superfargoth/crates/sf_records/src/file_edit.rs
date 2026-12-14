@@ -1,8 +1,8 @@
-//! Writes the lab's edits back into a record file: the `set: { ... }` of one preset's patch row, changed in place.
+//! Edits a native record file's text in place: the `set: { ... }` of one `patch` row (a dev tool saving live edits back
+//! into a mod's file, e.g. a test scene's panel).
 //!
 //! Text editing, not a re-serialisation, so the file's comments, order and layout stay: a key already in the row gets its value
-//! replaced, a new key is appended at the end of the row's `set` map. Generic over the row's kind and id and over the keys
-//! (the lab's table names them); it knows nothing of weather.
+//! replaced, a new key is appended at the end of the row's `set` map. Generic over the row's kind and id and over the keys.
 
 /// `value` as record-file text: a float always with a point (`600.0`, `0.15`).
 pub fn float_text(value: f32) -> String {

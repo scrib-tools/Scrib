@@ -9,26 +9,25 @@
 //!   `weather/clouds.ron` (coverage, base, thickness, density, wetness, cirrus, wind speed at cloud height): moving one edits
 //!   that weather in the live book (no pin, no override), its button then says "(edited)". Edits stay per weather. "Reset
 //!   this weather" restores the file's values; "Save to clouds.ron" writes every edited weather's changed values into its
-//!   patch row ([`save`]: text edit, comments kept), after which the hot reload sees no change.
+//!   patch row ([`file_edit`]: text edit, comments kept), after which the hot reload sees no change.
 //! - **All weathers tab.** The `sky.clouds.*` look tunables every weather shares (Console layer, never saved; the tab's
 //!   reset peels them).
 //! - **Scene tab.** Sky shafts and the hour: scene controls, not weather.
 //! - One line on screen: the weather, its genus, "edited" when it is.
 //! - Rain and snow: no precipitation shows in this lab; the level sets no surface weather, so only the clouds are tested.
 
-mod save;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use sf_records::RecordId;
+use mw_environment_bevy::weather::{force_everywhere, hold_everywhere};
+use sf_records::{file_edit, RecordId};
 use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_scenekit_bevy::{KitAppExt, set_open};
 use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
 use sf_sky_bevy::GameClock;
 use sf_weather_bevy::sf_weather::{CloudTerms, PresetIx};
-use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
+use sf_weather_bevy::{WeatherRecords, WorldWeatherMap};
 
 /// The level this module drives.
 pub const LEVEL: &str = "cloud-lab";
@@ -222,7 +221,7 @@ fn genus_options(world: &World) -> Vec<String> {
 /// Option `i` of [`weather_options`]: that weather forced on every climate now (no transition). Returns the toast.
 fn pick(world: &mut World, i: usize) -> String {
     let Some((id, genus)) = presets(world).get(i).cloned() else { return "no such weather".to_owned() };
-    match force(world, &id) {
+    match force_everywhere(world, &id, Some(0.0)) {
         Ok(()) => {
             world.resource_mut::<CloudLab>().pick = Some(id.clone());
             format!("{}: {}", weather_name(&id), genus_text(genus.as_ref()))
@@ -231,29 +230,11 @@ fn pick(world: &mut World, i: usize) -> String {
     }
 }
 
-/// `id` on every climate at once.
-fn force(world: &mut World, id: &RecordId) -> Result<(), &'static str> {
-    let records = world.get_resource::<WeatherRecords>().map(|r| r.0.clone()).ok_or("no weather in this run")?;
-    let clock = world.get_resource::<GameClock>().map(|c| c.now.hours()).ok_or("no clock in this run")?;
-    let climates = world.get_resource::<WorldWeatherMap>().map(|m| m.climates().to_vec()).ok_or("no weather in this run")?;
-    let mut weather = world.get_resource_mut::<WorldWeather>().ok_or("no weather in this run")?;
-    mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(id), clock, Some(0.0));
-    Ok(())
-}
-
-/// The test scene holds its pick (owner 2026-12-14): whenever a climate shows another weather at the clock's time (the clock
-/// set back before the pick by the hour slider or a key, a schedule), the pick is forced again there. Runs every frame;
-/// forces only on a difference, so a running clock adds nothing to the save state.
+/// The test scene holds its pick (owner 2026-12-14; [`hold_everywhere`]: forced again whenever a climate shows another
+/// weather at the clock's time). Runs every frame.
 fn hold(world: &mut World) {
     let Some(id) = world.get_resource::<CloudLab>().and_then(|l| l.pick.clone()) else { return };
-    let (Some(records), Some(clock), Some(map), Some(weather)) =
-        (world.get_resource::<WeatherRecords>(), world.get_resource::<GameClock>(), world.get_resource::<WorldWeatherMap>(), world.get_resource::<WorldWeather>())
-    else {
-        return;
-    };
-    let (book, now) = (&records.0, clock.now.hours());
-    let held = map.climates().iter().all(|&c| weather.0.current(book, c, now).is_none_or(|p| *book.preset_id(p) == id));
-    if !held && let Err(why) = force(world, &id) {
+    if let Err(why) = hold_everywhere(world, &id) {
         warn!("cloud-lab: cannot hold {}: {why}", weather_name(&id));
     }
 }
@@ -279,11 +260,11 @@ fn save_edits(world: &mut World) -> Result<String, String> {
         if now == base {
             continue;
         }
-        let mut entries: Vec<(&str, String)> = DECK.iter().filter(|r| (r.get)(now) != (r.get)(base)).map(|r| (r.key, save::float_text((r.get)(now)))).collect();
+        let mut entries: Vec<(&str, String)> = DECK.iter().filter(|r| (r.get)(now) != (r.get)(base)).map(|r| (r.key, file_edit::float_text((r.get)(now)))).collect();
         if now.genus != base.genus && let Some(g) = &now.genus {
-            entries.push(("clouds.genus", save::string_text(g.as_str())));
+            entries.push(("clouds.genus", file_edit::string_text(g.as_str())));
         }
-        text = save::set_in_patch(&text, "weather.preset", id.as_str(), &entries).map_err(|e| format!("not saved: {e}"))?;
+        text = file_edit::set_in_patch(&text, "weather.preset", id.as_str(), &entries).map_err(|e| format!("not saved: {e}"))?;
         written.push((id.clone(), now.clone()));
     }
     if written.is_empty() {
@@ -547,7 +528,7 @@ mod tests {
         }
         // The hot reload swaps that book in: the lab sees a new book, takes it as the baseline, and nothing is edited.
         let mut records = WeatherRecords(live.clone());
-        assert!(crate::weather_reload::swap(&mut records, reloaded));
+        assert!(mw_environment_bevy::weather_reload::swap(&mut records, reloaded));
         app.world_mut().insert_resource(records);
         app.update();
         assert!(weather_options(app.world()).iter().all(|o| !o.contains("edited")));
@@ -622,25 +603,5 @@ mod tests {
             app.update();
         }
         assert_eq!(app.world().resource::<WorldWeather>().0.overrides.len(), forces, "a held pick adds nothing while the clock runs");
-    }
-
-    /// The shipped genera shape the table, and a changed genus record reaches it through a reload.
-    #[test]
-    fn genus_records_reach_the_table_and_a_reload_swaps_the_book() {
-        use sf_atmos_bevy::sf_atmos::GenusTable;
-        let mut db = db_with(&shipped());
-        let book = WeatherBook::from_db(&db);
-        assert!(book.warnings.iter().all(|w| !w.contains("genus")), "{:?}", book.warnings);
-        assert_ne!(*book.genus_table(), GenusTable::default(), "the shipped genera shape the table");
-        let source = db.add_source("owner", &[]);
-        let file = "[patch(kind: \"weather.cloud_genus\", id: \"mw_weather/cumulus\", set: { \"erosion\": 2.0 })]";
-        let applied = apply_record_file(&mut db, source, file, RecordFormat::Ron).unwrap();
-        assert!(applied.errors.is_empty(), "{:?}", applied.errors);
-        let changed = WeatherBook::from_db(&db);
-        assert_ne!(changed.genus_table(), book.genus_table());
-        assert!((changed.genus_table().at(0.75).erosion - 2.0).abs() < 1e-6);
-        let mut live = WeatherRecords(Arc::new(book));
-        assert!(crate::weather_reload::swap(&mut live, changed));
-        assert!((live.0.genus_table().at(0.75).erosion - 2.0).abs() < 1e-6);
     }
 }

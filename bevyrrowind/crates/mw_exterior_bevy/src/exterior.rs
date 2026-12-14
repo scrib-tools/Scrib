@@ -581,7 +581,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
         let (puddles, shelter) = (start_tunable(&app, &crate::quality_presets::PUDDLES), start_tunable(&app, &crate::quality_presets::SHELTER));
         app.add_plugins((
             WeatherPlugin { book: weather.book, state: weather.state },
-            crate::weather_reload::WeatherReload,
+            mw_environment_bevy::weather_reload::WeatherReload,
             sf_weather_bevy::sf_precip_bevy::PrecipPlugin,
             sf_surface_bevy::SurfaceWeatherPlugin,
         ))

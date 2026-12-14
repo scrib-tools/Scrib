@@ -82,6 +82,8 @@ sf_vfs.workspace = true
 sf_water.workspace = true
 sf_water_bevy.workspace = true
 sf_weather.workspace = true
+# The live weather book (`weather_reload`, the world-wide force and hold in `weather`).
+sf_weather_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 # A guide's `water.json` (`worldgen_water`); Bevy-free, already in the app's graph.

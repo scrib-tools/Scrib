@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use mw_ai::LampRounds;
+use mw_environment_bevy::weather::force_everywhere;
 use mw_ai::schedules::QuestSafety;
 use mw_walkers_bevy::ambient::AmbientShelters;
 use mw_walkers_bevy::doing::LifePlaces;
@@ -45,7 +46,6 @@ use sf_scenekit_bevy::KitAppExt;
 use sf_sky_bevy::sf_ids::GameInstant;
 use sf_sky_bevy::sf_ids::clock::{MS_PER_HOUR, MS_PER_MINUTE};
 use sf_sky_bevy::{GameClock, SkyConfig};
-use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
 use sf_world::WorldspaceId;
 use sf_world_bevy::DoorLinks;
 use tes3::esp::Npc;
@@ -357,24 +357,10 @@ fn skip_to_edge(world: &mut World) -> String {
     }
 }
 
-/// Forces `ty` on every climate from now over `transition_hours` (`None`: the climate's own; 0: at once).
-pub(super) fn force_weather(world: &mut World, ty: WeatherType, transition_hours: Option<f32>) -> Result<(), &'static str> {
-    let now = world.get_resource::<GameClock>().ok_or("no clock in this run")?.now.hours();
-    let (Some(records), Some(climates)) = (
-        world.get_resource::<WeatherRecords>().map(|r| r.0.clone()),
-        world.get_resource::<WorldWeatherMap>().map(|m| m.climates().to_vec()),
-    ) else {
-        return Err("no weather in this run");
-    };
-    let mut weather = world.get_resource_mut::<WorldWeather>().ok_or("no weather in this run")?;
-    mw_environment_bevy::weather::force_live(&records, &mut weather.0, &climates, Some(&ty.preset_id()), now, transition_hours);
-    Ok(())
-}
-
 /// `storm`: a forced Ashstorm on every climate, or back to Clear.
 fn toggle_storm(world: &mut World) -> String {
     let on = !world.resource::<AiLab>().storm;
-    if let Err(why) = force_weather(world, if on { WeatherType::Ashstorm } else { WeatherType::Clear }, None) {
+    if let Err(why) = force_everywhere(world, &(if on { WeatherType::Ashstorm } else { WeatherType::Clear }).preset_id(), None) {
         return why.to_owned();
     }
     world.resource_mut::<AiLab>().storm = on;

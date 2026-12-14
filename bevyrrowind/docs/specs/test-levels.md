@@ -350,7 +350,7 @@ button; a pick forces it on every climate at once), a Showing line (weather, gen
 genus records) and sliders that ARE that weather's own values from `weather/clouds.ron` (coverage, base, thickness, density,
 wetness, cirrus, cloud wind): a move edits the weather in the live book (`WeatherBook::set_clouds` / `set_genus`, copy on
 write; no pin or override), its button then reads "(edited)", edits stay per weather; "Reset this weather" restores the file's
-values; "Save to clouds.ron" writes each edited weather's changed keys into its patch row (`level/cloud_lab/save.rs`, text
+values; "Save to clouds.ron" writes each edited weather's changed keys into its patch row (`sf_records::file_edit`, text
 edit that keeps comments), after which the hot reload sees no change. *All weathers*: the `sky.clouds.*` look tunables
 every weather shares (Console layer, never saved; the tab's reset peels them). *Scene*: sky shafts, the hour. Starts on
 Cloudy. One line on screen: weather, genus, "edited". Rain and snow: the lab sets no surface weather and shows no

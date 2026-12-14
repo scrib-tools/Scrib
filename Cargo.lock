@@ -5537,6 +5537,7 @@ dependencies = [
  "sf_water",
  "sf_water_bevy",
  "sf_weather",
+ "sf_weather_bevy",
  "sf_world",
  "sf_world_bevy",
  "sf_worldgen",
