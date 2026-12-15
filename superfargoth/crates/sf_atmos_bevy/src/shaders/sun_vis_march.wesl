@@ -20,6 +20,7 @@ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_pbr::atmosphere::bindings::{atmosphere, view, lights};
 import bevy_pbr::atmosphere::functions::{uv_to_ndc, uv_to_ray_direction, sample_density_lut};
 import super::fog::fog_depths;
+import super::valley_fog::valley_read;
 import super::sun_visibility::{SunShadowMaps, csm_visibility, far_visibility, cloud_visibility, sun_visibility};
 import super::sun_vis_common::{SunVisPass, MIN_WEIGHT, MIN_EXTINCTION, MAX_STORED_DISTANCE, sample_count, sample_distance, sun_vis_jitter, ray_span, cloud_term};
 
@@ -36,6 +37,8 @@ import super::sun_vis_common::{SunVisPass, MIN_WEIGHT, MIN_EXTINCTION, MAX_STORE
 // Clamped (the far map), repeating (the toroidal cloud shadow map).
 @group(1) @binding(5) var linear_sampler: sampler;
 @group(1) @binding(6) var repeat_sampler: sampler;
+// The valley fog's optical depth from the camera (`valley_march.wesl`).
+@group(1) @binding(7) var valley_volume: texture_3d<f32>;
 
 // The sun's directional light (the one toward `sv.sun_dir`), or none.
 fn sun_light_index() -> u32 {
@@ -78,6 +81,22 @@ fn fog_tau(h_cam: f32, mu: f32, t0: f32, t1: f32) -> f32 {
         return 0.0;
     }
     return fog_depths(sv.fog, h_cam, mu, t0, t1 - t0).x;
+}
+
+// The valley fog's optical depth from the camera to `t`; the march carries it from sample to sample.
+fn valley_to(uv: vec2<f32>, t: f32) -> f32 {
+    return valley_read(valley_volume, linear_sampler, uv, sv.fog.valley.w, t);
+}
+
+// Its value at `a` in [t0, t1], `low` the values at the ends (no fetch at an end).
+fn valley_inside(uv: vec2<f32>, t0: f32, t1: f32, a: f32, low: vec2<f32>) -> f32 {
+    if a <= t0 {
+        return low.x;
+    }
+    if a >= t1 {
+        return low.y;
+    }
+    return valley_to(uv, a);
 }
 
 // The cloud term at `p`: the shadow map's column under the layer, its mean past the map's edge,
@@ -148,6 +167,7 @@ fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var sa = 0.0;
     var wf = 0.0;
     var sf = 0.0;
+    var low = 0.0;
     for (var i = 0u; i < n; i += 1u) {
         let t0 = sample_distance(f32(i) / nf, reach);
         let t1 = sample_distance(f32(i + 1u) / nf, reach);
@@ -163,8 +183,11 @@ fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         sa += seg.x * v;
         ta *= seg.y;
         let a0 = clamp(sv.fog_start, t0, t1);
-        let front = fog_tau(h_cam, mu, t0, a0);
-        let back = fog_tau(h_cam, mu, a0, t1);
+        let ends = vec2(low, valley_to(in.uv, t1));
+        let cut = valley_inside(in.uv, t0, t1, a0, ends);
+        let front = fog_tau(h_cam, mu, t0, a0) + max(cut - ends.x, 0.0);
+        let back = fog_tau(h_cam, mu, a0, t1) + max(ends.y - cut, 0.0);
+        low = ends.y;
         if t1 > a0 {
             let w = exp(-(tau + front)) * (1.0 - exp(-back));
             wf += w;
@@ -180,8 +203,10 @@ fn march(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             sa += seg.x;
         }
         let a0 = clamp(sv.fog_start, reach, end);
-        let front = fog_tau(h_cam, mu, reach, a0);
-        let back = fog_tau(h_cam, mu, a0, end);
+        let ends = vec2(low, valley_to(in.uv, end));
+        let cut = valley_inside(in.uv, reach, end, a0, ends);
+        let front = fog_tau(h_cam, mu, reach, a0) + max(cut - ends.x, 0.0);
+        let back = fog_tau(h_cam, mu, a0, end) + max(ends.y - cut, 0.0);
         if end > a0 {
             let w = exp(-(tau + front)) * (1.0 - exp(-back));
             wf += w;

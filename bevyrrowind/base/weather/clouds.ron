@@ -64,6 +64,9 @@
   patch(kind: "weather.preset", id: "mw_weather/foggy", set: {
     "clouds.genus": "mw_weather/stratus", "clouds.coverage": 0.85, "clouds.base": 40.0, "clouds.thickness": 180.0,
     "clouds.density": 0.8, "clouds.wetness": 0.1, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
+    // Used while valley fog is on (fog.md "Valley fog"). 350 m of sight inside it at dawn, ~1 km by midday (Guess); the sheet
+    // above is as dense in all as the low one (thickness x density), so the daylight under it stays.
+    "fog.valley": (density: 0.0112, falloff: 25.0, lift: 15.0, height_share: 0.15, deck: Some((base: 1500.0, thickness: 450.0, density: 0.32))),
   }),
   patch(kind: "weather.preset", id: "mw_weather/overcast", set: {
     "clouds.genus": "mw_weather/stratocumulus", "clouds.coverage": 0.75, "clouds.base": 1980.0, "clouds.thickness": 250.0,
@@ -83,7 +86,7 @@
   }),
   // Towers 4 km tall with flat anvil tops, dark wet bases; lightning and wind are the preset's own.
   patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: {
-    "clouds.genus": "mw_weather/cumulonimbus", "clouds.coverage": 0.55, "clouds.base": 300.0, "clouds.thickness": 4000.0,
+    "clouds.genus": "mw_weather/cumulonimbus", "clouds.coverage": 0.59, "clouds.base": 250.0, "clouds.thickness": 2000.0,
     "clouds.density": 2.2, "clouds.wetness": 1.0, "clouds.storm": 0.0, "clouds.cirrus": 0.0,
   }),
   // Low ragged decks the ash blows under.

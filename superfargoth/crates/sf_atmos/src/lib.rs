@@ -25,6 +25,8 @@
 //! 2015/2017, Hillaire 2016, Wrenninge); no third-party code is included.
 
 pub mod bank_edges;
+pub mod cloud_edges;
+pub mod deck;
 pub mod density;
 pub mod density2;
 pub mod genus;
@@ -42,6 +44,7 @@ pub mod storm;
 pub mod sun_visibility;
 pub mod temporal;
 pub mod translucent;
+pub mod valley_fog;
 
 #[cfg(test)]
 mod density2_tests;
@@ -59,6 +62,8 @@ mod sky_shafts_tests;
 mod temporal_edge_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod valley_fog_tests;
 
 pub use density::{
     cirrus_at, combine_density, combine_density_shaped, erode_density, erode_density_shaped, evolve_field, height_gradient, shape_height,
@@ -79,3 +84,4 @@ pub use settings::{CloudLook, CloudPreset, CloudQuality, CloudSettings, CloudWea
 pub use shadow::{ShadowRows, ShadowSlicer};
 pub use storm::StormShape;
 pub use temporal::{CloudTemporal, StoredExposure};
+pub use valley_fog::ValleyFog;

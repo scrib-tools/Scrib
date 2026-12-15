@@ -18,26 +18,40 @@ const ALBEDO: f32 = 0.3;
 /// Darker than Overcast by day.
 const STORMS: [WeatherType; 4] = [WeatherType::Thunderstorm, WeatherType::Ashstorm, WeatherType::Blight, WeatherType::Blizzard];
 
-/// The weathers as the game loads them: generated from the ini's defaults, then the shipped patches.
+/// The weathers generated from the ini's defaults, then `extra-presets.ron` alone. **Not the game's decks** (BG-303):
+/// `clouds.ron` is missing, so the cover and the dimming here are the generated decks'. With it
+/// [`storms_are_darker_than_overcast`] and [`the_anchored_exposure_keeps_the_weathers_apart`] fail on Ashstorm. New
+/// tests use [`shipped_book`].
 pub(crate) fn book() -> WeatherBook {
     book_with(|_| {})
 }
 
+/// The weathers as the game loads them (`mw_mods`): both of the weather mod's files.
+pub(crate) fn shipped_book() -> WeatherBook {
+    book_of(&[mw_weather::EXTRA_PRESET_RECORDS, mw_weather::CLOUD_RECORDS], |_| {})
+}
+
 fn book_with(edit: impl FnOnce(&mut Vec<(RecordId, sf_weather::WeatherPreset)>)) -> WeatherBook {
+    book_of(&[mw_weather::EXTRA_PRESET_RECORDS], edit)
+}
+
+fn book_of(files: &[&str], edit: impl FnOnce(&mut Vec<(RecordId, sf_weather::WeatherPreset)>)) -> WeatherBook {
     let mut db = RecordDb::new();
     db.register::<Region>("REGN").expect("new db");
     let esm = db.add_source("Test.esm", &[]);
     let region = Region { id: REGION.to_owned(), name: REGION.to_owned(), ..Region::default() };
     db.define(esm, RecordId::new(REGION), region).expect("one region");
     let source = MwWeather::build(&db, None).define_into(&mut db, &[esm]).expect("weather records");
-    let patches = mw_base::GAME.text(mw_weather::EXTRA_PRESET_RECORDS);
-    let applied = sf_records::apply_record_file(&mut db, source, &patches, sf_records::RecordFormat::Ron).expect("the shipped weather patches");
-    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
-    let all = |db: &RecordDb| db.iter::<sf_weather::WeatherPreset>().map(|(id, p)| (id.clone(), p.clone())).collect();
-    let mut presets: Vec<_> = all(&db);
+    for file in files {
+        let applied = sf_records::apply_record_file(&mut db, source, &mw_base::GAME.text(file), sf_records::RecordFormat::Ron).expect("the shipped weather patches");
+        assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
+    }
+    let mut presets: Vec<_> = db.iter::<sf_weather::WeatherPreset>().map(|(id, p)| (id.clone(), p.clone())).collect();
     edit(&mut presets);
-    let w = MwWeather::build(&db, None);
-    WeatherBook::new(presets, w.climates, w.precip_kinds)
+    for (id, p) in presets {
+        db.define(source, id, p).expect("the edited presets");
+    }
+    WeatherBook::from_db(&db)
 }
 
 /// The exterior's sky, moonless (the moonlight is its own matter).
@@ -58,7 +72,7 @@ fn old(sky: &SkySettings) -> SkySettings {
 }
 
 /// The evening instant of [`DAY`] with the sun at `deg`.
-fn evening(sky: &SkySettings, deg: f32) -> SkyClock {
+pub(crate) fn evening(sky: &SkySettings, deg: f32) -> SkyClock {
     let sun = |hour: f64| sky.orbit.evaluate(&SkyClock::at(DAY, hour, &sky.calendar), &sky.calendar).sun.elevation_deg();
     let (mut high, mut low) = (12.0, 24.0);
     assert!(sun(high) > deg && sun(low) < deg, "the sun passes {deg} deg on the evening of day {DAY}");
@@ -104,11 +118,18 @@ struct Budget {
 
 impl Budget {
     fn new(sky: &SkySettings, clock: SkyClock, weather: &Weather) -> Self {
+        let strength = sf_atmos_bevy::sf_atmos::CloudLook::default().shadow_strength;
+        // Through a deck with breaks the mean says nothing of the dark land (BG-288): the land under the deck counts.
+        let deck = sky.evaluate(&clock, weather).deck;
+        let mean = sf_atmos_bevy::mean_cloud_shadow(weather.cloud_cover, strength);
+        Self::under(sky, clock, weather, mean + (1.0 - deck.shadow - mean) * deck.breaks)
+    }
+
+    /// The same where the cloud shadow map has `shadow_mean`.
+    fn under(sky: &SkySettings, clock: SkyClock, weather: &Weather, shadow_mean: f32) -> Self {
         let state = sky.evaluate(&clock, weather);
         let color = ambient_color(&state, &SkyRenderOptions::default()).to_linear();
         let tint = luminance(glam::Vec3::new(color.red, color.green, color.blue));
-        let strength = sf_atmos_bevy::sf_atmos::CloudLook::default().shadow_strength;
-        let shadow_mean = sf_atmos_bevy::mean_cloud_shadow(weather.cloud_cover, strength);
         let sun_lux = sun_gate::level_direct(&state.sun, shadow_mean);
         let (floor_nits, cloud_nits) = (state.ambient * tint, state.cloud_ambient * tint);
         let glow = sky.night_glow.ratio * floor_nits * sky.night_glow.ground_factor();
@@ -139,15 +160,26 @@ impl Budget {
     }
 }
 
+/// Ground that gets `share` of the beam under `f` (`mean`: what the land gets on average): its value before tonemapping (1:
+/// white) once the eye has settled on a frame of half such land, half sky, and that EV100.
+pub(crate) fn on_screen(sky: &SkySettings, clock: SkyClock, f: &sf_weather::WeatherFrame, share: f32, mean: f32) -> (f32, f32) {
+    let eye = sf_sky_bevy::sf_sky::ExposureSettings::default();
+    let around = Budget::under(sky, clock, &f.sky, mean);
+    let eye = sf_sky_bevy::sf_sky::ExposureSettings { adaptation: eye.adaptation.dark_share(around.state.deck.eye_dark), ..eye };
+    let anchor = eye.outdoors(around.state.ev100, around.state.sun.elevation.to_degrees());
+    let ev100 = eye.settled(&anchor, &sky.exposure_range, around.meter_ev100());
+    (Budget::under(sky, clock, &f.sky, share).ground / (1.2 * ev100.exp2()), ev100)
+}
+
 /// Half degrees from `from` to `to`.
-fn half_degrees(from: i16, to: i16) -> impl Iterator<Item = f32> {
+pub(crate) fn half_degrees(from: i16, to: i16) -> impl Iterator<Item = f32> {
     (from * 2..=to * 2).map(|i| f32::from(i) * 0.5)
 }
 
 /// X1 (up to the horizon) and X3 (above it): whatever the sun and the weather, open ground is never
 /// darker on screen than in deep night.
 #[test]
-#[ignore = "BG-295: set aside by the owner until the storm lighting pass (BG-288)"]
+#[ignore = "BG-295: a Thunderstorm with the sun at 3 to 8 deg, at the schedule exposure"]
 fn no_moment_is_darker_than_deep_night() {
     let (book, sky) = (book(), sky());
     let value = |sky: &SkySettings, ty, deg| {

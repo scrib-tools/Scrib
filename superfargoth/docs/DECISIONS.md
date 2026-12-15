@@ -2293,3 +2293,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   dark patches: BG-288, BG-295), later. Next build: object-terrain blending.
 - 2026-12-15 (owner): the inventory is two views, Wear (3D body, camera on the part being changed) and Carry (full-width bag, words
   only on the focused item), in a quiet style close to Red Dead 2 with strong motion and sound, which sets every other screen.
+- 2026-12-15 (owner): **Weather: one island weather with local twists, and patches that drift across regions** (rain, storms and fog patches),
+  with a weather map to watch the simulation; supersedes "regions first" (2026-10-19). Distant fog = valley fog from the local low ground (RDR2's
+  fog map), no low cloud deck. Storm light: the clouds block the sun, the sun itself is not dimmed. `docs/reviews/weather-and-storm-light-2026-12-15.html`.

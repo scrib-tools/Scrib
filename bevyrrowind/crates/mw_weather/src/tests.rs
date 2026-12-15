@@ -871,3 +871,17 @@ fn every_weather_has_its_cloud_deck_and_the_storm_an_anvil() {
         assert!(deck(low).base < 271.0, "{low} deck under the summit");
     }
 }
+
+/// Foggy's valley fog (weather/fog.md "Valley fog") is in the data, and the sheet above it dims the day as the
+/// low deck did: the same cover and the same thickness x density.
+#[test]
+fn foggy_lies_in_the_low_ground_under_the_same_daylight() {
+    let book = shipped_cloud_book();
+    let foggy = book.preset_record(book.preset(&preset_id_of("foggy")).unwrap());
+    let valley = &foggy.fog.valley;
+    assert!(valley.density > 0.005 && valley.height_share < 0.5, "{valley:?}");
+    let deck = valley.deck.expect("a deck of its own");
+    assert!(deck.base > 271.0, "the sheet still lies on the hills");
+    let (old, new) = (foggy.clouds.thickness * foggy.clouds.density, deck.thickness * deck.density);
+    assert!((new - old).abs() < 0.02 * old, "{new} against {old}");
+}

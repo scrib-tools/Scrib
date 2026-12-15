@@ -21,7 +21,7 @@
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_pbr::atmosphere::{bindings::view, functions::uv_to_ray_direction};
 import super::cloud_common::{Clouds, sub_pixel};
-import super::bank_edges::{bank_decode, bank_encode, bank_same_depth};
+import super::bank_edges::{bank_decode, bank_encode, bank_same_depth, cut_near_share};
 
 @group(1) @binding(0) var<uniform> clouds: Clouds;
 @group(1) @binding(1) var trace_color: texture_2d<f32>;
@@ -29,12 +29,17 @@ import super::bank_edges::{bank_decode, bank_encode, bank_same_depth};
 @group(1) @binding(3) var history_color: texture_2d<f32>;
 @group(1) @binding(4) var history_dist: texture_2d<f32>;
 @group(1) @binding(5) var linear_sampler: sampler;
+// With `near_edges`: the clouds up to each texel's nearest surface (`cloud_trace.wesl`), and their history.
+@group(1) @binding(6) var trace_near: texture_2d<f32>;
+@group(1) @binding(7) var history_near_color: texture_2d<f32>;
 
 struct ResolveOutput {
     @location(0) color: vec4<f32>,
     // R: cloud distance; G: the fog bank modulation; B: the cut depth (far: open).
     // A: spare. With `fog.bank_edges` G and A are the far and near `bank_encode` pairs.
     @location(1) dist: vec4<f32>,
+    // With `near_edges`: the clouds up to the nearest surface (= `color` where the texel holds one surface).
+    @location(2) near: vec4<f32>,
 };
 
 /// Whether a tap's cut depth `b` belongs with this texel's `cut`.
@@ -83,6 +88,68 @@ fn catmull_rom(f: f32) -> vec4<f32> {
 // The far bank as stored: a pair at this frame's far distance (FOG-BANK), or the plain value.
 fn store_bank(t: f32, bank: f32, edges: bool) -> f32 {
     return select(bank, bank_encode(t, bank), edges);
+}
+
+// The near clouds' resolve: `resolve`'s rule (reproject, clip to this frame's neighbours, fold in the
+// fresh sample), with taps matched by the nearest surface's distance, which stays the same when a
+// silhouette texel flips between open and cut. A texel of one surface keeps its colour here too, so a
+// ridge's inner texels are history for its outline.
+fn resolve_near(tp: vec2<i32>, uv: vec2<f32>, near_t: f32, share: f32, fresh: bool) -> vec4<f32> {
+    let trace_max = vec2<i32>(clouds.trace_size) - 1;
+    let current = textureLoad(trace_near, tp, 0);
+    var lo = vec4(1e9);
+    var hi = vec4(-1e9);
+    var m1 = vec4(0.0);
+    var m2 = vec4(0.0);
+    var n = 0.0;
+    for (var i = 0; i < 9; i += 1) {
+        let q = clamp(tp + vec2(i % 3, i / 3) - 1, vec2(0), trace_max);
+        if !bank_same_depth(bank_decode(textureLoad(trace_dist, q, 0).w).x, near_t) {
+            continue;
+        }
+        let c = to_clip_space(textureLoad(trace_near, q, 0));
+        lo = min(lo, c);
+        hi = max(hi, c);
+        m1 += c;
+        m2 += c * c;
+        n += 1.0;
+    }
+    if clouds.clip_gamma > 0.0 {
+        let mean = m1 / n;
+        let sigma = sqrt(max(m2 / n - mean * mean, vec4(0.0)));
+        lo = max(lo, mean - clouds.clip_gamma * sigma);
+        hi = min(hi, mean + clouds.clip_gamma * sigma);
+    }
+    let p = view.world_position + uv_to_ray_direction(uv) * (share * near_t) - clouds.wind_step + clouds.origin_shift;
+    let clip = clouds.prev_clip_from_world * vec4(p, 1.0);
+    let prev_uv = (clip.xy / clip.w) * vec2(0.5, -0.5) + 0.5;
+    var sum = vec4(0.0);
+    var weight = 0.0;
+    if clouds.history_valid != 0u && clip.w > 0.0 && all(prev_uv >= vec2(0.0)) && all(prev_uv <= vec2(1.0)) {
+        let hp = prev_uv * clouds.half_size - 0.5;
+        let base = floor(hp);
+        let f = hp - base;
+        for (var i = 0; i < 4; i += 1) {
+            let o = vec2(i & 1, i >> 1u);
+            let q = clamp(vec2<i32>(base) + o, vec2(0), vec2<i32>(clouds.half_size) - 1);
+            let same = bank_same_depth(bank_decode(textureLoad(history_dist, q, 0).w).x, near_t);
+            let w = mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y)) * select(0.0, 1.0, same);
+            sum += textureLoad(history_near_color, q, 0) * w;
+            weight += w;
+        }
+    }
+    if weight <= 1e-3 {
+        // No history of this surface: the mean of this frame's neighbours on it, not one raw march.
+        return from_clip_space(m1 / n);
+    }
+    var history = to_clip_space(sum / weight * vec4(vec3(clouds.history_exposure), 1.0));
+    if clouds.clip_gamma > 0.0 {
+        history = clip_toward_center(history, lo, hi);
+    } else {
+        history = clamp(history, lo, hi);
+    }
+    let kept = from_clip_space(history);
+    return select(kept, mix(kept, current, clouds.history_weight), fresh);
 }
 
 @fragment
@@ -306,6 +373,10 @@ fn resolve(in: FullscreenVertexOutput) -> ResolveOutput {
         // thanks to the trace's 6x6 furthest-depth window).
         out.color = current;
         out.dist = vec4(current_dist, current_d.y, cut, near_out);
+    }
+    out.near = out.color;
+    if clouds.near_edges != 0u && current_near.x < clouds.far && !same_population(current_near.x, cut) {
+        out.near = resolve_near(tp, uv, current_near.x, cut_near_share(cut), fresh);
     }
     return out;
 }

@@ -186,6 +186,9 @@ pub struct FogSettings {
     pub wind: Vec2,
     /// The height layer's precipitation share, local to the camera ([`FogLocal`]).
     pub local: FogLocal,
+    /// The valley fog where there is no weather map (one weather everywhere); with one, the fog map
+    /// takes each place's own ([`crate::valley_fog`]).
+    pub valley: crate::ValleyFog,
 }
 
 /// The camera's precipitation fog (WE-23; weather/fog.md "Precipitation fog is local"): `share` of the
@@ -227,6 +230,7 @@ impl Default for FogSettings {
             sky_distance: 20_000.0,
             wind: Vec2::new(2.0, 0.5),
             local: FogLocal::default(),
+            valley: crate::ValleyFog::default(),
         }
     }
 }
@@ -234,7 +238,7 @@ impl Default for FogSettings {
 impl FogSettings {
     /// Any fog at all (off: the passes skip it, no cost).
     pub fn any(&self) -> bool {
-        self.height.density > 0.0 || self.banks.layer.density > 0.0
+        self.height.density > 0.0 || self.banks.layer.density > 0.0 || self.valley.density > 0.0
     }
 
     /// Total extinction at altitude `h` with the banks at `bank_mask`.

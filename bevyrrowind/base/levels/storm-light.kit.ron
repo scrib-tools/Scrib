@@ -1,0 +1,26 @@
+// Storm light (BG-288, weather/clouds.md "Storm light"; `scene storm-light`): a thunderstorm whose clouds darken the land, the sun
+// in their gaps. The switch is the whole slice. The sliders are the Thunderstorm's own values (weather/extra-presets.ron,
+// weather/clouds.ron), changed for this run only; each names its key when moved.
+Kit(
+  title: "Storm light",
+  sections: [
+    ( name: "Storm light", rows: [
+      Ab( id: "storm", label: "Storm light", tunable: "sky.breaks.enabled", a: ( value: "true", label: "new" ), b: ( value: "false", label: "old" ) ),
+      Slider( id: "clouds", label: "Brightness of the clouds' underside", action: "storm-clouds", min: 0, max: 4, step: 0.05 ),
+      Slider( id: "shadow", label: "Darkness under the clouds", action: "storm-shadow", min: 0.7, max: 1, step: 0.01 ),
+      Slider( id: "gaps", label: "Cloud cover (lower = more gaps)", action: "storm-gaps", min: 0.45, max: 0.65, step: 0.005 ),
+      Slider( id: "eye", label: "Eye adapts to the dark (lower = darker)", action: "storm-eye", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "base", label: "Height of the clouds' base", action: "storm-base", min: 100, max: 1500, step: 10, unit: "m" ),
+      Slider( id: "thickness", label: "How tall the clouds are", action: "storm-thickness", min: 500, max: 5000, step: 50, unit: "m" ),
+      Slider( id: "speed", label: "Cloud speed (0 = still, to compare)", action: "storm-speed", min: 0, max: 120, step: 1 ),
+    ]),
+  ],
+  checks: [
+    ( id: "WE-24", look_for: "the valley below and the hills behind it; set Cloud speed to 0 while you compare; flip Storm light between new and old and wait two seconds each time, then move the sliders with new", questions: [
+      "With new, do bright patches of sun lie on a dark land?",
+      "Is the land under the clouds dark enough, and still readable?",
+      "Do the clouds look right: dark undersides, not black and not glowing?",
+      "Which slider values look best to you (read them off the panel)?",
+    ]),
+  ],
+)

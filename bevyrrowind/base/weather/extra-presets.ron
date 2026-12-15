@@ -34,7 +34,11 @@
   // the first three. Blizzard stays brighter than Overcast: as dark as that, its white-out would be darker than by night.
   patch(kind: "weather.preset", id: "mw_weather/thunderstorm", set: { "sky.deck_light": (0.35, 0.2), "sky.fog_light": 0.25, "fog.precip_share": 0.75,
     // RDR2 tuning pass 1 (2026-12-14, ledger sky-weather): thinner haze, ~4 km blue-grey fog, a darker deck.
-    "sky.haze": 16.0, "fog.height_density": 0.001, "fog.albedo": (0.82, 0.9, 1.0) }),
+    "sky.haze": 16.0, "fog.height_density": 0.001, "fog.albedo": (0.82, 0.9, 1.0),
+    // Storm light (2026-12-15, BG-288): the sun comes through the gaps (`sun_breaks`), the land under the clouds keeps 1 %
+    // of it (`deck_shadow`), the clouds keep a fifth of the light they had (`deck_sun`, owner 2026-12-16), and the eye follows less of the dark
+    // (`eye_dark`). `storm_light_tests` (mw_environment_bevy) holds them.
+    "sky.sun_breaks": 1.0, "sky.deck_shadow": 1.0, "sky.deck_sun": 0.2, "sky.eye_dark": 0.35 }),
   patch(kind: "weather.preset", id: "mw_weather/ashstorm", set: { "sky.deck_light": (0.85, 0.5), "sky.fog_light": 0.25 }),
   patch(kind: "weather.preset", id: "mw_weather/blight", set: { "sky.deck_light": (0.87, 0.5), "sky.fog_light": 0.25 }),
   patch(kind: "weather.preset", id: "mw_weather/blizzard", set: { "sky.deck_light": (1.0, 0.55), "sky.fog_light": 0.45 }),

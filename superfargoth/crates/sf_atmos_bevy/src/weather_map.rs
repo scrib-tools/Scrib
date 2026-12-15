@@ -6,7 +6,7 @@
 //! [`CloudWeatherMap::sync`]. The render world uploads the raster (once) and
 //! the climate table (when it changed), then the `weather_map` compute pass
 //! (`sf_weather::MAP_WGSL`, the GPU twin of the CPU resolve) writes the
-//! 256² world-anchored toroidal map, layers A, B, C, D (`Rgba16Float`): the
+//! 256² world-anchored toroidal map, layers A, B, C, D, E (`Rgba16Float`): the
 //! whole window when the table changed, only the entering strips on a
 //! recenter, nothing on a uniform day (the clouds then keep their uniform
 //! scalars). The clouds and the cloud shadow map sample layer A
@@ -35,7 +35,7 @@ const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 /// Main world: the weather map the clouds read (none: the uniform
 /// `Clouds` weather everywhere, the pre-WE4 path).
-#[derive(Resource, Clone, Default)]
+#[derive(Resource, Clone)]
 pub struct CloudWeatherMap {
     geometry: Option<MapGpuGeometry>,
     cells: Arc<Vec<u32>>,
@@ -48,18 +48,40 @@ pub struct CloudWeatherMap {
     envelope: [f32; 4],
     /// Added to every climate's cloud base ([`Self::set_base_lift`]).
     base_lift_m: f32,
+    /// x every climate's valley fog density ([`Self::set_fog_scale`]).
+    fog_scale: f32,
+}
+
+impl Default for CloudWeatherMap {
+    fn default() -> Self {
+        Self {
+            geometry: None,
+            cells: Arc::default(),
+            raster_gen: 0,
+            rows: Arc::default(),
+            table_gen: 0,
+            window: IVec2::ZERO,
+            uniform: false,
+            envelope: [0.0; 4],
+            base_lift_m: 0.0,
+            fog_scale: 1.0,
+        }
+    }
 }
 
 /// Lowest cloud base, highest cloud top and most cirrus over the table's rows
-/// (A, B, C, D per row): the trace's envelope shell. A blend of rows is a convex
+/// (A to E per row): the trace's envelope shell. A blend of rows is a convex
 /// combination, so every texel's layer lies inside it. `[3]`: 1 when some row
 /// precipitates or the rows' height-fog densities differ (the trace's distant
 /// shafts and far fog, `WE4d`), else 0.
-/// The table with `lift_m` added to each climate's base (row B, first channel).
-fn lift_bases(mut rows: Vec<[f32; 4]>, lift_m: f32) -> Vec<[f32; 4]> {
-    if lift_m != 0.0 {
-        for r in rows.as_chunks_mut::<4>().0 {
+/// The table with `lift_m` added to each climate's base (row B, first channel) and its valley fog
+/// (row E) x `fog_scale`.
+fn scaled_rows(mut rows: Vec<[f32; 4]>, lift_m: f32, fog_scale: f32) -> Vec<[f32; 4]> {
+    #[allow(clippy::float_cmp, reason = "exactly 1: nothing to do")]
+    if lift_m != 0.0 || fog_scale != 1.0 {
+        for r in rows.as_chunks_mut::<{ sf_weather::MAP_LAYERS as usize }>().0 {
             r[1][0] += lift_m;
+            r[4][0] *= fog_scale;
         }
     }
     rows
@@ -67,7 +89,7 @@ fn lift_bases(mut rows: Vec<[f32; 4]>, lift_m: f32) -> Vec<[f32; 4]> {
 
 fn envelope(rows: &[[f32; 4]]) -> [f32; 4] {
     let (mut e, mut fog) = ([f32::INFINITY, f32::NEG_INFINITY, 0.0, 0.0], (f32::INFINITY, f32::NEG_INFINITY));
-    for r in rows.as_chunks::<4>().0 {
+    for r in rows.as_chunks::<{ sf_weather::MAP_LAYERS as usize }>().0 {
         let (b, c, d) = (r[1], r[2], r[3]);
         e = [e[0].min(b[0]), e[1].max(b[0] + b[1].max(1.0)), e[2].max(c[0]), e[3].max(d[0])];
         fog = (fog.0.min(c[2]), fog.1.max(c[2]));
@@ -97,7 +119,7 @@ impl CloudWeatherMap {
         let (window, size) = map.window();
         let full = update.table_changed || update.texels == size.unsigned_abs().pow(2);
         if full || self.rows.is_empty() {
-            self.rows = Arc::new(lift_bases(map.gpu_rows(), self.base_lift_m));
+            self.rows = Arc::new(scaled_rows(map.gpu_rows(), self.base_lift_m, self.fog_scale));
             self.envelope = envelope(&self.rows);
             self.table_gen += 1;
         }
@@ -111,8 +133,26 @@ impl CloudWeatherMap {
         self.cells = Arc::new(map.raster().gpu_cells());
         self.raster_gen += 1;
         self.table_gen += 1;
-        self.rows = Arc::new(lift_bases(map.gpu_rows(), self.base_lift_m));
+        self.rows = Arc::new(scaled_rows(map.gpu_rows(), self.base_lift_m, self.fog_scale));
         self.envelope = envelope(&self.rows);
+    }
+
+    /// Scales every climate's valley fog (`sky.fog.scale` and the weather's own factor, as the camera's
+    /// [`sf_atmos::FogSettings::valley`] takes them); the next [`Self::sync`] takes the table anew when it changed.
+    pub fn set_fog_scale(&mut self, scale: f32) {
+        let scale = scale.max(0.0);
+        if self.fog_scale.to_bits() != scale.to_bits() {
+            self.fog_scale = scale;
+            self.rows = Arc::new(Vec::new());
+        }
+    }
+
+    /// The densest valley fog over the climates, 1/m (0: none, or one weather everywhere).
+    pub(crate) fn valley_most(&self) -> f32 {
+        if self.geometry.is_none() || self.uniform {
+            return 0.0;
+        }
+        self.rows.as_chunks::<{ sf_weather::MAP_LAYERS as usize }>().0.iter().map(|r| r[4][0] * 1e-3).fold(0.0, f32::max)
     }
 
     /// No map: the clouds use their uniform weather.
@@ -122,7 +162,7 @@ impl CloudWeatherMap {
 }
 
 #[derive(Resource, Default)]
-struct ExtractedMap(CloudWeatherMap);
+pub(crate) struct ExtractedMap(CloudWeatherMap);
 
 /// The map window the clouds sample this frame.
 #[derive(Clone, Copy)]
@@ -135,13 +175,15 @@ pub(crate) struct MapView {
     /// Lowest base, highest top, most cirrus over the map's climates; 1 when
     /// distant precipitation or fog differences exist (`WE4d`).
     pub envelope: [f32; 4],
+    /// The densest valley fog over the map's climates, 1/m ([`crate::fog_map`]).
+    pub valley: f32,
 }
 
 /// Render world: the map texture, its inputs and the pending resolve.
 #[derive(Resource)]
 pub(crate) struct WeatherMapGpu {
     size: i32,
-    /// Sampled view (layers A, B, C, D), bound by the clouds.
+    /// Sampled view (layers A to E), bound by the clouds.
     pub view: TextureView,
     storage: TextureView,
     layout: BindGroupLayoutDescriptor,
@@ -154,6 +196,8 @@ pub(crate) struct WeatherMapGpu {
     pending: Option<(BindGroup, u32)>,
     /// Set when the clouds should sample the map this frame.
     pub active: Option<MapView>,
+    /// Counts the resolves (what is made from the map follows it).
+    pub revision: u64,
 }
 
 fn map_texture(device: &RenderDevice, size: i32) -> (TextureView, TextureView) {
@@ -197,7 +241,7 @@ impl FromWorld for WeatherMapGpu {
             zero_initialize_workgroup_memory: false,
             ..ComputePipelineDescriptor::default()
         });
-        Self { size, view, storage, layout, pipeline, cells: None, rows: None, resolved: None, pending: None, active: None }
+        Self { size, view, storage, layout, pipeline, cells: None, rows: None, resolved: None, pending: None, active: None, revision: 0 }
     }
 }
 
@@ -225,7 +269,7 @@ fn buffer(device: &RenderDevice, label: &'static str, contents: &[u8], usage: Bu
 }
 
 /// Uploads what changed and schedules the resolve (full or strips).
-fn prepare(map: Res<ExtractedMap>, gpu: Option<ResMut<WeatherMapGpu>>, device: Res<RenderDevice>, cache: Res<PipelineCache>) {
+pub(crate) fn prepare(map: Res<ExtractedMap>, gpu: Option<ResMut<WeatherMapGpu>>, device: Res<RenderDevice>, cache: Res<PipelineCache>) {
     let Some(mut gpu) = gpu else { return };
     let m = &map.0;
     gpu.active = None;
@@ -266,9 +310,10 @@ fn prepare(map: Res<ExtractedMap>, gpu: Option<ResMut<WeatherMapGpu>>, device: R
         #[allow(clippy::cast_possible_truncation)]
         let n = rects.len() as u32;
         gpu.pending = Some((group, n));
+        gpu.revision += 1;
     }
     gpu.resolved = Some(m.window);
-    gpu.active = Some(MapView { window: m.window, size: geometry.size, texel_m: geometry.texel_m, band_m: geometry.band_m(), envelope: m.envelope });
+    gpu.active = Some(MapView { window: m.window, size: geometry.size, texel_m: geometry.texel_m, band_m: geometry.band_m(), envelope: m.envelope, valley: m.valley_most() });
 }
 
 /// The resolve dispatch (GPU timer `render/weather_map/elapsed_gpu`); once

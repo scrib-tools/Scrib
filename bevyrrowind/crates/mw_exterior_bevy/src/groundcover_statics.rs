@@ -121,10 +121,13 @@ impl StaticBox {
 
 /// Whether a placement can clear groundcover (module docs, "Not footprints").
 pub fn is_footprint_class(p: &Placement) -> bool {
+    is_standing(p) && !p.model.as_ref().is_some_and(|m| m.as_str().starts_with(FLORA_PREFIX))
+}
+
+/// Whether a placement with a model stands there for good: no actor or loose item (they move), marker or disabled reference.
+pub fn is_standing(p: &Placement) -> bool {
     let class = !matches!(p.class, PlacementClass::Actor | PlacementClass::Dynamic);
-    let flags = !p.flags.intersects(PlacementFlags::EDITOR_ONLY | PlacementFlags::DISABLED);
-    let flora = p.model.as_ref().is_some_and(|m| m.as_str().starts_with(FLORA_PREFIX));
-    class && flags && !flora && p.model.is_some()
+    class && !p.flags.intersects(PlacementFlags::EDITOR_ONLY | PlacementFlags::DISABLED) && p.model.is_some()
 }
 
 /// The ground box of `p` with model bounds `info`.
@@ -186,8 +189,8 @@ pub fn exclusions(
     (out, report)
 }
 
-/// Every placement in `ws`'s index (all pages), and the footprint-class ones among them.
-pub fn read_placements(reader: &dyn IndexReader, ws: &WorldspaceId) -> Result<(usize, Vec<Placement>), String> {
+/// How many placements `ws`'s index has (all pages), and those that `keep` holds.
+pub fn read_placements(reader: &dyn IndexReader, ws: &WorldspaceId, keep: fn(&Placement) -> bool) -> Result<(usize, Vec<Placement>), String> {
     let Some(dir) = reader.directory(ws)? else { return Ok((0, Vec::new())) };
     let dir = CellDirectory::from_bytes(&dir).map_err(|e| e.to_string())?;
     let (mut all, mut out) = (0, Vec::new());
@@ -196,7 +199,7 @@ pub fn read_placements(reader: &dyn IndexReader, ws: &WorldspaceId) -> Result<(u
         let page = IndexPage::from_bytes(&bytes).map_err(|e| e.to_string())?;
         for cell in page.cells {
             all += cell.placements.len();
-            out.extend(cell.placements.into_iter().map(|p| p.placement).filter(is_footprint_class));
+            out.extend(cell.placements.into_iter().map(|p| p.placement).filter(keep));
         }
     }
     Ok((all, out))
@@ -242,7 +245,7 @@ pub fn build(
     ws: &WorldspaceId,
     settings: FootprintSettings,
 ) -> Result<(Vec<Region>, FootprintReport), String> {
-    let (placements, statics) = read_placements(reader, ws)?;
+    let (placements, statics) = read_placements(reader, ws, is_footprint_class)?;
     let models: Vec<&VfsPath> = statics.iter().filter_map(|p| p.model.as_ref()).collect();
     let infos: HashMap<VfsPath, ModelInfo> = crate::worldgen::model_infos(store, manifest, models);
     let boxes: Vec<StaticBox> =

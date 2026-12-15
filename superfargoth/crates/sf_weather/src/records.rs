@@ -210,6 +210,14 @@ pub struct SkyTerms {
     /// What a thick deck leaves of the sun beyond its cover, sun low then high
     /// (`sf_sky::Weather::deck_light`; `[1, 1]`: all of it).
     pub deck_light: [f32; 2],
+    /// How far the beam keeps the sun the deck takes, so its gaps light the ground (`sf_sky::Weather::sun_breaks`;
+    /// `0`: none).
+    pub sun_breaks: f32,
+    /// With breaks: how much of the sun the deck's shadow takes from the land (`sf_sky::Weather::deck_shadow`), the light
+    /// on the clouds (`deck_sun`) and the eye's share of its adaptation to the dark (`eye_dark`).
+    pub deck_shadow: f32,
+    pub deck_sun: f32,
+    pub eye_dark: f32,
     /// Share of the day's light the fog scatters, the sun high (`sf_sky::Weather::fog_light`; `1`: all).
     pub fog_light: f32,
     /// Sun glare multiplier, `[0, 1]` (`sf_sky::Weather::sun_glare`).
@@ -267,6 +275,10 @@ impl Default for SkyTerms {
             dust_tint: w.dust_tint,
             overcast_dimming: w.overcast_dimming,
             deck_light: w.deck_light,
+            sun_breaks: w.sun_breaks,
+            deck_shadow: w.deck_shadow,
+            deck_sun: w.deck_sun,
+            eye_dark: w.eye_dark,
             fog_light: w.fog_light,
             sun_glare: w.sun_glare,
             haze_by_hour: KeyCurve::default(),
@@ -301,6 +313,41 @@ pub struct FogTerms {
     pub height_by_hour: KeyCurve,
     /// Multiplier on the banks over the hour of day (empty: 1), e.g. dawn banks.
     pub banks_by_hour: KeyCurve,
+    /// Fog that lies in the low ground, per place (the fog map).
+    pub valley: ValleyFogTerms,
+}
+
+/// A weather's valley fog (weather/fog.md "Valley fog"): full density up to `lift` over the local low
+/// ground, thinning upward; over the hour it follows [`FogTerms::banks_by_hour`], the ground fog's curve.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ValleyFogTerms {
+    /// Extinction inside it, 1/m (0: this weather has none).
+    pub density: f32,
+    /// Height over which it thins to 1/e, meters.
+    pub falloff: f32,
+    /// How far above the low ground it starts to thin, meters.
+    pub lift: f32,
+    /// Share of the weather's own sky-wide height fog and banks that stays while valley fog is on.
+    pub height_share: f32,
+    /// The cloud deck while valley fog is on (none: the weather's own). Goes with the switch
+    /// `sky.fog.valley`: once the old look is dropped, it becomes the weather's `clouds`.
+    pub deck: Option<DeckTerms>,
+}
+
+/// Where a deck hangs and how thick it is ([`CloudTerms`]' fields of the same names).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeckTerms {
+    pub base: f32,
+    pub thickness: f32,
+    pub density: f32,
+}
+
+impl Default for ValleyFogTerms {
+    fn default() -> Self {
+        let v = sf_atmos::ValleyFog::default();
+        Self { density: 0.0, falloff: v.falloff, lift: v.lift, height_share: 1.0, deck: None } // tunables: const (a weather without valley fog; the values are the weather records')
+    }
 }
 
 impl Default for FogTerms {
@@ -319,6 +366,7 @@ impl Default for FogTerms {
             precip_share: 0.0,
             height_by_hour: KeyCurve::default(),
             banks_by_hour: KeyCurve::default(),
+            valley: ValleyFogTerms::default(),
         }
     }
 }
@@ -341,6 +389,7 @@ impl FogTerms {
             wind,
             // The reach is the renderer's (`sky.fog.precip_reach_m`); the weather gives the share.
             local: sf_atmos::FogLocal { share: self.precip_share, reach: 0.0 },
+            valley: sf_atmos::ValleyFog { density: self.valley.density, falloff: self.valley.falloff, lift: self.valley.lift },
             ..d
         }
     }
@@ -425,11 +474,38 @@ pub struct Lightning {
     pub distance_m: [f32; 2],
     /// Thunder sounds (one is picked per strike).
     pub thunder: Vec<RecordId>,
+    /// How its bolts strike and look.
+    pub bolt: BoltTerms,
 }
 
 impl Default for Lightning {
     fn default() -> Self {
-        Self { per_hour: 12.0, flash: 1.0, fade_s: 0.25, distance_m: [300.0, 6_000.0], thunder: Vec::new() }
+        Self { per_hour: 12.0, flash: 1.0, fade_s: 0.25, distance_m: [300.0, 6_000.0], thunder: Vec::new(), bolt: BoltTerms::default() }
+    }
+}
+
+/// The bolts of a [`Lightning`]: weather data and not settings, because co-op peers must draw the same bolt.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BoltTerms {
+    pub shape: crate::BoltShape,
+    pub strokes: crate::StrokeShape,
+    pub seek: crate::StrikeSeek,
+    /// Linear color of the bolt and of its light.
+    pub tint: [f32; 3],
+    /// The bolt goes on this far up into the cloud, fading out, meters.
+    pub into_cloud_m: f32,
+}
+
+impl Default for BoltTerms {
+    fn default() -> Self {
+        Self {
+            shape: crate::BoltShape::default(),
+            strokes: crate::StrokeShape::default(),
+            seek: crate::StrikeSeek::default(),
+            tint: [0.85, 0.92, 1.0],
+            into_cloud_m: 300.0, // tunables: const (default of a weather record field; a weather's `lightning.bolt` sets it)
+        }
     }
 }
 

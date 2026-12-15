@@ -222,7 +222,11 @@ pub mod row {
     pub const PRECIP_TINT_R: usize = 31;
     pub const PRECIP_TINT_G: usize = 32;
     pub const PRECIP_TINT_B: usize = 33;
-    pub const LEN: usize = 34;
+    /// The valley fog (`ValleyFogTerms`): extinction (1/m), falloff and lift (m).
+    pub const VALLEY_DENSITY: usize = 34; // tunables: const (a row index)
+    pub const VALLEY_FALLOFF: usize = 35; // tunables: const (a row index)
+    pub const VALLEY_LIFT: usize = 36;
+    pub const LEN: usize = 37;
 }
 
 /// The continuous channels of a [`WeatherFrame`]: one climate at weight 1
@@ -297,6 +301,9 @@ impl ClimateRow {
                 tint[0],
                 tint[1],
                 tint[2],
+                f.valley.density,
+                f.valley.falloff,
+                f.valley.lift,
             ],
             look: heaviest.1,
         }
@@ -327,6 +334,8 @@ pub struct MapTexel {
     /// Precipitation extinction and its extinction-weighted tint (rgb), all per **km** (heavy
     /// rain ≈ 2/km: well inside f16 and `MAP_EPSILON`'s reach): the distant shafts (`WE4d`).
     pub d: [f32; 4],
+    /// The valley fog: extinction per **km** (as D), falloff and lift, meters. The fog map reads it.
+    pub e: [f32; 4],
     /// The heaviest precipitation's look.
     pub look: Option<PrecipLook>,
 }
@@ -335,7 +344,7 @@ impl MapTexel {
     pub fn from_row(r: &ClimateRow) -> Self {
         use row::{
             BASE, CIRRUS, CLOUD_TYPE, COVERAGE, DENSITY, DIMMING, EROSION, FOG_DENSITY, PRECIP, PRECIP_EXTINCTION, PRECIP_TINT_B, PRECIP_TINT_G,
-            PRECIP_TINT_R, STORM, THICKNESS, WETNESS,
+            PRECIP_TINT_R, STORM, THICKNESS, VALLEY_DENSITY, VALLEY_FALLOFF, VALLEY_LIFT, WETNESS,
         };
         let ch = &r.ch;
         Self {
@@ -343,6 +352,7 @@ impl MapTexel {
             b: [ch[BASE], ch[THICKNESS], ch[DENSITY], ch[EROSION]],
             c: [ch[CIRRUS], ch[PRECIP], ch[FOG_DENSITY], ch[DIMMING]],
             d: [ch[PRECIP_EXTINCTION], ch[PRECIP_TINT_R], ch[PRECIP_TINT_G], ch[PRECIP_TINT_B]].map(|x| x * 1000.0),
+            e: [ch[VALLEY_DENSITY] * 1000.0, ch[VALLEY_FALLOFF], ch[VALLEY_LIFT], 0.0],
             look: r.look,
         }
     }
@@ -353,7 +363,7 @@ impl MapTexel {
             return f32::INFINITY;
         }
         let d = |a: &[f32; 4], b: &[f32; 4]| a.iter().zip(b).map(|(x, y)| (x - y).abs() / x.abs().max(y.abs()).max(1.0)).fold(0.0, f32::max);
-        d(&self.a, &o.a).max(d(&self.b, &o.b)).max(d(&self.c, &o.c)).max(d(&self.d, &o.d))
+        d(&self.a, &o.a).max(d(&self.b, &o.b)).max(d(&self.c, &o.c)).max(d(&self.d, &o.d)).max(d(&self.e, &o.e))
     }
 }
 
@@ -362,7 +372,7 @@ pub const MAP_EPSILON: f32 = 1e-3;
 /// Texels per side of the weather map (weather.md WE4 "Weather map").
 pub const MAP_SIZE: u32 = 256;
 /// Layers of the GPU map (A, B, C, D of [`MapTexel`]); vec4s per row in [`WeatherMap::gpu_rows`].
-pub const MAP_LAYERS: u32 = 4;
+pub const MAP_LAYERS: u32 = 5;
 
 /// What [`WeatherMap::update`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -577,13 +587,13 @@ impl WeatherMap {
         }
     }
 
-    /// The table as the resolve reads it: A, B, C, D per row ([`MapTexel`] packing).
+    /// The table as the resolve reads it: A, B, C, D, E per row ([`MapTexel`] packing).
     pub fn gpu_rows(&self) -> Vec<[f32; 4]> {
         self.rows
             .iter()
             .flat_map(|r| {
                 let t = MapTexel::from_row(r);
-                [t.a, t.b, t.c, t.d]
+                [t.a, t.b, t.c, t.d, t.e]
             })
             .collect()
     }

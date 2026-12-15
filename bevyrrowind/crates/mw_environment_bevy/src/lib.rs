@@ -22,5 +22,7 @@ mod fog_parity_tests;
 #[cfg(test)]
 mod light_budget_tests;
 #[cfg(test)]
+mod deck_gaps_tests;
+#[cfg(test)]
 #[path = "tunables_tests.rs"]
 mod tunables_tests;

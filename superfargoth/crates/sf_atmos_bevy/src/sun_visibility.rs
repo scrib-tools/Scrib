@@ -44,7 +44,7 @@ use bevy_pbr::{main_transmissive_pass_3d, AtmosphereLightShafts, AtmosphereSetti
 use bevy_render::camera::TemporalJitter;
 use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::render_asset::RenderAssets;
-use bevy_render::render_resource::binding_types::{sampler, texture_2d, texture_2d_array, uniform_buffer};
+use bevy_render::render_resource::binding_types::{sampler, texture_2d, texture_2d_array, texture_3d, uniform_buffer};
 use bevy_render::render_resource::{
     AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, CachedRenderPipelineId, ColorTargetState, ColorWrites, FilterMode,
     FragmentState, LoadOp, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler,
@@ -192,7 +192,7 @@ pub(crate) fn build(app: &mut App) {
             Render,
             (
                 queue_pipelines.in_set(RenderSystems::Queue),
-                prepare_views.in_set(RenderSystems::PrepareResources),
+                prepare_views.in_set(RenderSystems::PrepareResources).after(crate::fog_map::prepare),
                 prepare_bind_groups.in_set(RenderSystems::PrepareBindGroups),
             ),
         )
@@ -203,6 +203,7 @@ pub(crate) fn build(app: &mut App) {
             sun_visibility_pass
                 .after(main_opaque_pass_3d)
                 .after(main_transmissive_pass_3d)
+                .after(crate::fog_map::valley_pass)
                 .in_set(RenderSkyInputs)
                 .before(main_transparent_pass_3d),
         );
@@ -424,6 +425,8 @@ impl FromWorld for SunVisPipelines {
                         texture_2d(TextureSampleType::default()),
                         sampler(SamplerBindingType::Filtering),
                         sampler(SamplerBindingType::Filtering),
+                        // The valley fog's optical depth.
+                        texture_3d(TextureSampleType::default()),
                     ),
                 ),
             ),
@@ -564,7 +567,7 @@ fn prepare_views(
     mut commands: Commands,
     views: Query<ViewItem, With<SunVisCamera>>,
     frame: Res<SunVisFrame>,
-    (cloud, map): (Res<CloudFrame>, Option<Res<crate::weather_map::WeatherMapGpu>>),
+    (cloud, map, fog_map): (Res<CloudFrame>, Option<Res<crate::weather_map::WeatherMapGpu>>, Option<Res<crate::fog_map::FogMapGpu>>),
     images: Res<RenderAssets<GpuImage>>,
     (device, queue): (Res<RenderDevice>, Res<RenderQueue>),
     mut textures: ResMut<TextureCache>,
@@ -578,7 +581,7 @@ fn prepare_views(
     let far_map = cloud.far_map.as_ref().filter(|(image, _)| images.get(image).is_some()).map_or(Vec4::ZERO, |m| m.1);
     let shadow = cloud.shadow.filter(|_| cloud.clouds);
     let (cloud_base, cloud_top, _) = crate::render::cloud_shell(&cloud.settings.weather, map.as_ref().and_then(|m| m.active.as_ref()));
-    let cloud_mean = crate::mean_cloud_shadow(cloud.mean_cover, cloud.settings.look.shadow_strength);
+    let cloud_mean = cloud.shadow_mean;
     for (entity, view, msaa, resolution, jitter, atmosphere, gpu_settings, occluded) in &views {
         // Rebuilt in `PrepareBindGroups` this frame, or the result is unused (`SunVisView::disable`).
         commands.entity(entity).remove::<SunVisBindGroups>();
@@ -628,7 +631,7 @@ fn prepare_views(
             cloud_base,
             cloud_top,
             cloud_mean,
-            fog: FogUniform::new(fog, &cloud.fog_offsets, cloud.fog_ambient, crate::render::FOG_STEPS, cloud.fog_bank_edges),
+            fog: FogUniform::new(fog, &cloud.fog_offsets, cloud.fog_ambient, crate::render::FOG_STEPS, cloud.fog_bank_edges, fog_map.as_ref().map_or(Vec4::ZERO, |m| m.place)),
         };
         let even = h.frame.is_multiple_of(2);
         h.prev_clip_from_world = clip_from_world;
@@ -652,7 +655,7 @@ fn prepare_views(
     }
 }
 
-type BindViewItem = (Entity, &'static mut SunVisView, &'static ViewDepthStencilTexture, &'static ExtractedAtmosphere, &'static AtmosphereTextures, Option<&'static ViewShadowBindings>);
+type BindViewItem = (Entity, &'static mut SunVisView, &'static ViewDepthStencilTexture, &'static ExtractedAtmosphere, &'static AtmosphereTextures, Option<&'static ViewShadowBindings>, &'static crate::fog_map::ValleyFogView);
 
 #[allow(clippy::too_many_arguments)]
 fn prepare_bind_groups(
@@ -676,7 +679,7 @@ fn prepare_bind_groups(
         .map(|((((a0, a1), a2), a3), a4)| [a0, a1, a2, a3, a4]);
     // The far map's stand-in is the cloud shadow image (as the froxels'): `far_map.z` 0 skips it.
     let cloud_shadow = images.get(&cloud.images.shadow);
-    for (entity, mut sv, depth, atmosphere, luts, shadow_maps) in &mut views {
+    for (entity, mut sv, depth, atmosphere, luts, shadow_maps, valley) in &mut views {
         let inputs = (pipelines.as_deref(), shadow_samplers.as_deref(), uniforms.as_ref(), cloud_shadow, shadow_maps);
         let (Some(pipelines), Some(shadow_samplers), Some(uniforms), Some(cloud_shadow), Some(shadow_maps)) = inputs else {
             sv.disable(&device, &queue);
@@ -708,6 +711,7 @@ fn prepare_bind_groups(
                 &cloud_shadow.texture_view,
                 &pipelines.linear,
                 &pipelines.repeat,
+                valley.volume(),
             )),
         );
         let resolve = device.create_bind_group(

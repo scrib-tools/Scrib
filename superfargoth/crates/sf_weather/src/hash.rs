@@ -59,4 +59,5 @@ pub mod salt {
     pub const WIND_DIR: u64 = 5;
     pub const STRIKE_COUNT: u64 = 6;
     pub const STRIKE: u64 = 7;
+    pub const STRIKE_TARGET: u64 = 8;
 }

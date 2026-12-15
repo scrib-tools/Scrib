@@ -8,7 +8,7 @@ use bevy::asset::{AssetApp, AssetPlugin};
 use bevy_app::App;
 use bevy_camera::visibility::ViewVisibility;
 use bevy_ecs::prelude::*;
-use bevy_light::DirectionalLight;
+use bevy_light::{DirectionalLight, DirectionalLightTexture};
 use bevy_light::atmosphere::ScatteringMedium;
 use bevy_pbr::{DirectionalLightAtmosphereScatter, ExtractedDirectionalLight, atmosphere_scatter_ratio};
 use bevy_transform::components::GlobalTransform;
@@ -86,4 +86,37 @@ fn the_moon_scatter_follows_its_tunable() {
     app.world_mut().write_message(SetTunable::new("sky.moon.sky_scatter", "1", SetBy::Console));
     app.update();
     assert_eq!(moon(&mut app), 1.0);
+}
+
+/// A weather's breaks (`sf_sky::Weather::sun_breaks`): the sun's light carries the whole beam and scatters the deck's
+/// share, but only while the cloud shadow map shades it; without one the land keeps what the deck leaves.
+#[test]
+fn a_break_needs_the_cloud_shadow_map() {
+    let settings = SkySettings::default();
+    let full = settings.sun_illuminance;
+    let mut clock = GameClock::at(172.0, 13.0, settings.calendar.day_ms());
+    clock.paused = true;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), TunablesPlugin))
+        .init_asset::<ScatteringMedium>()
+        .add_plugins(SkyPlugin { settings, clock, render_path: RenderPath::Raster });
+    app.finish();
+    app.cleanup();
+    app.world_mut().spawn((Camera3d::default(), SkyCamera::default()));
+    app.world_mut().resource_mut::<WeatherState>().0 =
+        Weather { cloud_cover: 0.57, deck_light: [0.35, 0.2], sun_breaks: 1.0, ..Weather::default() };
+    app.update();
+    app.update();
+    let sun = |app: &mut App| {
+        let mut q = app.world_mut().query_filtered::<(Entity, &DirectionalLight, Option<&DirectionalLightAtmosphereScatter>), With<SunLight>>();
+        let (e, light, scatter) = q.single(app.world()).expect("one sun");
+        (e, light.illuminance, scatter.map_or(1.0, |s| s.0))
+    };
+    let (e, dim, scatter) = sun(&mut app);
+    assert!(dim < 0.2 * full && (scatter - 1.0).abs() < 1e-6, "no map: {dim}, {scatter}");
+    app.world_mut().entity_mut(e).insert(DirectionalLightTexture { image: Handle::default(), tiled: true });
+    app.update();
+    app.update();
+    let (_, beam, scatter) = sun(&mut app);
+    assert!((beam - full).abs() < 1.0 && (beam * scatter - dim).abs() < 1.0, "{beam} x {scatter} for {dim}");
 }

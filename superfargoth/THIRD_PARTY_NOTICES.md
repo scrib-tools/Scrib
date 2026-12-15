@@ -366,3 +366,9 @@ SOFTWARE.
 - Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0). Copyright 2022 Wolfire Games LLC. No `NOTICE` file.
 - Adapted into: `crates/sf_anim_graph/src/body.rs` (the hips go to the mean height at which each leg keeps its animated
   length), rewritten in Rust with the changes its module docs list.
+
+## bevy_elements (lightning bolts)
+
+- Source: https://github.com/bevy-coven/bevy_elements, commit `2502eac` (0.8.1), `src/lightning/bolt.rs` (`grow`, `generate`, `Strokes`).
+- Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+- Adapted into: `crates/sf_weather/src/bolt.rs`, with the changes its module docs list.

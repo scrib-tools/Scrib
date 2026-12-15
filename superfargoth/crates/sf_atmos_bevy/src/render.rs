@@ -41,6 +41,7 @@ use crate::{CloudCamera, CloudFrame};
 
 pub(crate) fn build(app: &mut App) {
     crate::weather_map::build(app);
+    crate::fog_map::build(app);
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .init_resource::<CloudHistory>()
@@ -55,6 +56,8 @@ pub(crate) fn build(app: &mut App) {
             Core3d,
             (
                 crate::weather_map::map_pass.after(Core3dSystems::Prepass).before(shadow_pass),
+                // Before the froxels, the composite, the media pass and the sun visibility that read it.
+                crate::fog_map::valley_pass.after(crate::weather_map::map_pass).before(Core3dSystems::MainPass),
                 shadow_pass.after(Core3dSystems::Prepass).before(Core3dSystems::MainPass),
                 // After the water (transmissive pass): the march and the composite stop at its depth (W-ORDER).
                 trace_pass.after(main_opaque_pass_3d).after(main_transmissive_pass_3d).before(main_transparent_pass_3d),
@@ -110,7 +113,7 @@ pub(crate) struct CloudUniform {
     ms_falloff: f32,
     far: f32,
     shadow_strength: f32,
-    mean_cover: f32,
+    shadow_mean: f32,
     min_steps: u32,
     max_steps: u32,
     light_steps: u32,
@@ -166,6 +169,9 @@ pub(crate) struct CloudUniform {
     /// 1: stable silhouette history (S1, `CloudEdgeStable`): block-footprint depth window, the
     /// same-population neighbour mean on a population mismatch, a filtered cloud distance.
     stable_edges: u32,
+    /// 1: the clouds up to each texel's nearest surface too (`CloudNearEdges`), never with the far weather in the
+    /// cloud colour (the near march holds none) or without the (distance, bank) pairs its depth is read from.
+    near_edges: u32,
     /// 1: the composite splits the fog at the cloud's depth and the trace composes the far
     /// weather by distance (WE12-FIX, `FogCloudSplit`); 0: the old order.
     cloud_fog: u32,
@@ -178,6 +184,7 @@ pub(crate) struct CloudUniform {
     storm_ground: f32,
     storm_band_m: f32,
     glows: [Vec4; 4],
+    glow_reach: Vec4,
     /// 1: the storm cloud shape (S3, `CumulonimbusShape`); 0 (`--off cbshape`): the old profile.
     cb_shape: u32,
     /// Cloud density v2 (CL-2, `sf_atmos::density2`): 1 runs the cloudscape density on calm
@@ -227,6 +234,7 @@ pub(crate) struct CloudUniform {
     light_lod: u32,
     /// This frame's exposure over the one the colour history was stored at (`StoredExposure`).
     history_exposure: f32,
+    deck_sun: f32,
     /// The genus table (CL-7, `sf_atmos::GenusTable`): profile knots; sharpness, wispiness, erosion, top narrowing; variety.
     genus_profile: [Vec4; GENUS_ENTRIES],
     genus_mult: [Vec4; GENUS_ENTRIES],
@@ -273,11 +281,14 @@ pub(crate) struct FogUniform {
     /// The height layer's precipitation share and 1 / its reach (1/m), local to the camera (`sf_atmos::FogLocal`, WE-23).
     local_share: f32,
     local_reach_inv: f32,
+    /// The valley fog's map and reach (`fog_map::FogMapGpu::place`); w 0: none.
+    valley: Vec4,
 }
 
 impl FogUniform {
-    pub(crate) fn new(fog: Option<&sf_atmos::FogSettings>, offsets: &sf_atmos::FogOffsets, view_ambient: Vec3, steps: u32, bank_edges: bool) -> Self {
-        let Some(f) = fog else { return Self::default() };
+    pub(crate) fn new(fog: Option<&sf_atmos::FogSettings>, offsets: &sf_atmos::FogOffsets, view_ambient: Vec3, steps: u32, bank_edges: bool, valley: Vec4) -> Self {
+        // Without fog the flag still says the pairs are stored: the clouds read the nearest depth from them.
+        let Some(f) = fog else { return Self { bank_edges: u32::from(bank_edges), ..Self::default() } };
         Self {
             albedo: f.albedo,
             phase_g: f.phase_g,
@@ -305,6 +316,7 @@ impl FogUniform {
             bank_edges: u32::from(bank_edges),
             local_share: f.local.gpu().0,
             local_reach_inv: f.local.gpu().1,
+            valley,
         }
     }
 }
@@ -555,6 +567,9 @@ impl FromWorld for CloudPipelines {
                         texture_2d(TextureSampleType::default()),
                         texture_2d(unfiltered),
                         sampler(SamplerBindingType::Filtering),
+                        // The clouds up to the nearest surface: this frame's and the history's.
+                        texture_2d(unfiltered),
+                        texture_2d(unfiltered),
                     ),
                 ),
             ),
@@ -579,6 +594,10 @@ impl FromWorld for CloudPipelines {
                         // Sky shafts on cloud pixels: the key aerial LUT (vendored LSO) or a stand-in.
                         texture_3d(TextureSampleType::default()),
                         // The far weather's volume.
+                        texture_3d(TextureSampleType::default()),
+                        // The clouds up to each texel's nearest surface.
+                        texture_2d(unfiltered),
+                        // The valley fog's optical depth.
                         texture_3d(TextureSampleType::default()),
                     ),
                 ),
@@ -608,6 +627,8 @@ impl FromWorld for CloudPipelines {
                         sampler(SamplerBindingType::Comparison),
                         texture_3d(TextureSampleType::default()),
                         texture_storage_3d(FROXEL, StorageTextureAccess::WriteOnly),
+                        // The valley fog's map.
+                        texture_2d(TextureSampleType::default()),
                     ),
                 ),
             ),
@@ -639,6 +660,8 @@ impl FromWorld for CloudPipelines {
                         uniform_buffer::<crate::sun_visibility::SunVisUseUniform>(false),
                         texture_2d(TextureSampleType::default()),
                         texture_3d(TextureSampleType::default()),
+                        texture_3d(TextureSampleType::default()),
+                        // The valley fog's optical depth.
                         texture_3d(TextureSampleType::default()),
                     ),
                 ),
@@ -697,8 +720,8 @@ impl CloudPipelines {
         let target = |format| Some(ColorTargetState { format, blend: None, write_mask: ColorWrites::ALL });
         let (layout, entry, targets, sample_count, shader) = match pass {
             Pass::Shadow => (vec![atmosphere, self.density.clone()], "shadow", vec![target(TextureFormat::R8Unorm)], 1, &self.shaders[0]),
-            Pass::Trace => (vec![atmosphere, self.density.clone()], "trace", vec![target(HDR), target(DIST)], 1, &self.shaders[1]),
-            Pass::Resolve => (vec![atmosphere, self.resolve.clone()], "resolve", vec![target(HDR), target(DIST)], 1, &self.shaders[2]),
+            Pass::Trace => (vec![atmosphere, self.density.clone()], "trace", vec![target(HDR), target(DIST), target(HDR)], 1, &self.shaders[1]),
+            Pass::Resolve => (vec![atmosphere, self.resolve.clone()], "resolve", vec![target(HDR), target(DIST), target(HDR)], 1, &self.shaders[2]),
             Pass::FogLight => (vec![atmosphere, self.fog_light.clone()], "fog_light", vec![target(FOG_LIGHT)], 1, &self.shaders[4]),
             Pass::Irradiance => (vec![atmosphere, self.fog_light.clone()], "irradiance", vec![target(FOG_LIGHT)], 1, &self.shaders[5]),
             Pass::IrradianceSum => (vec![atmosphere, self.irradiance_sum.clone()], "irradiance_sum", vec![target(FOG_LIGHT)], 1, &self.shaders[6]),
@@ -843,13 +866,14 @@ struct CloudHistory(HashMap<Entity, History>);
 
 #[derive(Component)]
 struct CloudView {
-    trace: (CachedTexture, CachedTexture),
+    /// Colour, distance, and the colour up to the nearest surface (`CloudNearEdges`).
+    trace: [CachedTexture; 3],
     /// The fog light texture and its bind group, when fog draws.
     fog_light: Option<(CachedTexture, BindGroup)>,
     /// The v2 ambient irradiance while v2 runs (CL-4): the directions texture and its bind group, then
     /// the 2×1 texture the trace reads and the group that sums the directions into it.
     irradiance: Option<[(CachedTexture, BindGroup); 2]>,
-    history: (CachedTexture, CachedTexture),
+    history: [CachedTexture; 3],
     atmosphere: BindGroup,
     density: BindGroup,
     resolve: BindGroup,
@@ -898,7 +922,7 @@ pub(crate) fn cached(cache: &mut TextureCache, device: &RenderDevice, label: &'s
 }
 
 /// A froxel volume: written by a compute pass, sampled by the next.
-fn cached_3d(cache: &mut TextureCache, device: &RenderDevice, label: &'static str, size: [u32; 3]) -> CachedTexture {
+pub(crate) fn cached_3d(cache: &mut TextureCache, device: &RenderDevice, label: &'static str, size: [u32; 3]) -> CachedTexture {
     cache.get(
         device,
         TextureDescriptor {
@@ -924,6 +948,8 @@ struct FroxelFrame {
     history_exposure: f32,
     /// The far shadow map's image is bound (not a stand-in).
     far_map: bool,
+    /// [`FogUniform::valley`].
+    valley: Vec4,
 }
 
 /// Whether the froxels may blend last frame's volume: they run, ran last frame (`prev_grid`, the
@@ -979,7 +1005,7 @@ fn froxel_uniform(frame: &CloudFrame, view: &ExtractedView, exposure: f32, setti
         far_vis: frame.far_shape.froxel_vec(),
         far_fade: frame.far_shape.fade_start,
         history_exposure: f.history_exposure,
-        fog: FogUniform::new(frame.fog.as_ref(), &frame.fog_offsets, frame.fog_ambient, FOG_STEPS, frame.fog_bank_edges),
+        fog: FogUniform::new(frame.fog.as_ref(), &frame.fog_offsets, frame.fog_ambient, FOG_STEPS, frame.fog_bank_edges, f.valley),
         lights,
     }
 }
@@ -1084,6 +1110,7 @@ type ViewItem = (
     Option<&'static TemporalJitter>,
     Option<&'static crate::shafts::ShaftsView>,
     Option<&'static crate::sun_visibility::SunVisView>,
+    &'static crate::fog_map::ValleyFogView,
 );
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -1099,7 +1126,7 @@ fn prepare_views(
     mut history: ResMut<CloudHistory>,
     images: Res<RenderAssets<GpuImage>>,
     shadow_samplers: Option<Res<ShadowSamplers>>,
-    map: Option<Res<crate::weather_map::WeatherMapGpu>>,
+    (map, fog_map): (Option<Res<crate::weather_map::WeatherMapGpu>>, Option<Res<crate::fog_map::FogMapGpu>>),
     atmos: AtmosphereResources,
 ) {
     let (atmosphere_uniforms, settings_uniforms, transforms, view_uniforms, lights, media, medium_sampler, atmosphere_sampler) = atmos;
@@ -1120,7 +1147,7 @@ fn prepare_views(
         return;
     };
     let s = frame.settings;
-    let Some(map) = map else { return };
+    let (Some(map), Some(fog_map)) = (map, fog_map) else { return };
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     let (map_on, map_size, map_inv_texel, map_offset, map_wrap) = match map.active {
         Some(v) => {
@@ -1142,7 +1169,7 @@ fn prepare_views(
             far_weather = 2;
         }
     }
-    for (entity, view, atmosphere, luts, depth, msaa, resolution, camera, shadow_maps, jitter, shafts, sun_vis) in &views {
+    for (entity, view, atmosphere, luts, depth, msaa, resolution, camera, shadow_maps, jitter, shafts, sun_vis, valley) in &views {
         if media.get(atmosphere.medium).is_none() { continue }
         let Some(depth_view) = depth.attachment.depth_stencil_views().depth_only_view() else { continue };
         let full = resolution.map_or(UVec2::new(view.viewport.z, view.viewport.w), |r| r.0).max(UVec2::ONE);
@@ -1203,7 +1230,7 @@ fn prepare_views(
             ms_falloff: s.look.ms_falloff,
             far: s.look.far,
             shadow_strength: s.look.shadow_strength,
-            mean_cover: frame.mean_cover,
+            shadow_mean: frame.shadow_mean,
             min_steps: s.quality.min_steps,
             max_steps: s.quality.max_steps.max(s.quality.min_steps),
             light_steps: s.quality.light_steps,
@@ -1228,7 +1255,7 @@ fn prepare_views(
             cirrus_depth: s.look.cirrus_depth,
             rise: frame.offsets.rise,
             shadow_camera: shadow.map_or(Vec3::ZERO, |b| b.camera),
-            fog: FogUniform::new(frame.fog.as_ref(), &frame.fog_offsets, frame.fog_ambient, FOG_STEPS, frame.fog_bank_edges),
+            fog: FogUniform::new(frame.fog.as_ref(), &frame.fog_offsets, frame.fog_ambient, FOG_STEPS, frame.fog_bank_edges, fog_map.place),
             clouds_on: u32::from(frame.clouds),
             map_on,
             map_size,
@@ -1244,6 +1271,7 @@ fn prepare_views(
             blue_noise: u32::from(frame.temporal.blue_noise),
             history_cubic: u32::from(frame.temporal.cubic_history),
             stable_edges: u32::from(frame.cloud_edge_stable),
+            near_edges: u32::from(frame.cloud_near_edges && frame.fog_bank_edges && far_weather != 1),
             cloud_fog: u32::from(frame.fog_cloud_split),
             storm_shape: u32::from(storm.enabled),
             storm_edge_m: storm.edge_m,
@@ -1251,6 +1279,7 @@ fn prepare_views(
             storm_ground: storm.ground_fraction,
             storm_band_m: band_m,
             glows: frame.glows,
+            glow_reach: frame.glow_reach,
             cb_shape: u32::from(frame.cb_shape),
             noise_v2: u32::from(v2_on),
             shape2_tile: v2.shape_tile_m,
@@ -1293,6 +1322,7 @@ fn prepare_views(
             march_steps: look2.march_steps.max(1),
             light_lod: u32::from(look2.light_lod),
             history_exposure,
+            deck_sun: frame.deck_sun,
             genus_profile: v2.genus.entries.map(|e| Vec4::from(e.profile)),
             genus_mult: v2.genus.entries.map(|e| Vec4::new(e.sharpness, e.wispiness, e.erosion, e.top_narrow)),
             genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, e.anvil, 0.0, 0.0)),
@@ -1307,16 +1337,24 @@ fn prepare_views(
         buffer.write_buffer(&device, &queue);
         let Some(uniform_binding) = buffer.binding() else { continue };
 
-        let trace = (cached(&mut textures, &device, "clouds_trace", trace_size, HDR), cached(&mut textures, &device, "clouds_trace_dist", trace_size, DIST));
+        let trace = [
+            cached(&mut textures, &device, "clouds_trace", trace_size, HDR),
+            cached(&mut textures, &device, "clouds_trace_dist", trace_size, DIST),
+            cached(&mut textures, &device, "clouds_trace_near", trace_size, HDR),
+        ];
         let even = frame_index.is_multiple_of(2);
-        let (a_color, a_dist, b_color, b_dist) = (
+        let a = [
             cached(&mut textures, &device, "clouds_history_a", half, HDR),
             cached(&mut textures, &device, "clouds_history_a_dist", half, DIST),
+            cached(&mut textures, &device, "clouds_history_a_near", half, HDR),
+        ];
+        let b = [
             cached(&mut textures, &device, "clouds_history_b", half, HDR),
             cached(&mut textures, &device, "clouds_history_b_dist", half, DIST),
-        );
+            cached(&mut textures, &device, "clouds_history_b_near", half, HDR),
+        ];
         // (write, read) by frame parity.
-        let ((w_color, w_dist), (r_color, r_dist)) = if even { ((a_color, a_dist), (b_color, b_dist)) } else { ((b_color, b_dist), (a_color, a_dist)) };
+        let ([w_color, w_dist, w_near], [r_color, r_dist, r_near]) = if even { (a, b) } else { (b, a) };
 
         let samples = msaa.samples();
         let atmosphere_layout = if samples > 1 { &pipelines.atmosphere_msaa } else { &pipelines.atmosphere };
@@ -1355,11 +1393,13 @@ fn prepare_views(
             &cache.get_bind_group_layout(&pipelines.resolve),
             &BindGroupEntries::sequential((
                 uniform_binding.clone(),
-                &trace.0.default_view,
-                &trace.1.default_view,
+                &trace[0].default_view,
+                &trace[1].default_view,
                 &r_color.default_view,
                 &r_dist.default_view,
                 &pipelines.linear_sampler,
+                &trace[2].default_view,
+                &r_near.default_view,
             )),
         );
         let fog_texture = cached(&mut textures, &device, "clouds_fog_light", UVec2::new(FOG_LIGHT_TEXELS, 1), FOG_LIGHT);
@@ -1373,6 +1413,7 @@ fn prepare_views(
             frame: frame_index,
             history_exposure,
             far_map: frame.far_map.as_ref().is_some_and(|(image, _)| images.get(image).is_some()),
+            valley: fog_map.place,
         });
         h.froxels = settings.map(|f| f.size);
         let mut froxel_buffer = UniformBuffer::from(froxel_uniform);
@@ -1404,6 +1445,7 @@ fn prepare_views(
                         &shadow_samplers.directional_light_comparison_sampler,
                         &read.default_view,
                         &write.default_view,
+                        &fog_map.view,
                     )),
                 );
                 let integrate = device.create_bind_group(
@@ -1478,6 +1520,7 @@ fn prepare_views(
                     sun_vis_view,
                     key_lut,
                     &far_texture.default_view,
+                    valley.volume(),
                 )),
             );
             Some(MediaPass { atmosphere: compute_atmosphere, group, size })
@@ -1499,6 +1542,8 @@ fn prepare_views(
                 sun_vis_view,
                 key_lut,
                 &far_texture.default_view,
+                &w_near.default_view,
+                valley.volume(),
             )),
         );
         let irradiance = v2_on.then(|| {
@@ -1526,7 +1571,7 @@ fn prepare_views(
             trace,
             irradiance,
             fog_light,
-            history: (w_color, w_dist),
+            history: [w_color, w_dist, w_near],
             atmosphere: atmosphere_group,
             density,
             resolve,
@@ -1671,7 +1716,7 @@ fn trace_pass(
     fullscreen(
         &mut ctx,
         "clouds_trace",
-        &[attachment(&cloud.trace.0.default_view), attachment(&cloud.trace.1.default_view)],
+        &cloud.trace.each_ref().map(|t| attachment(&t.default_view)),
         trace,
         [(&cloud.atmosphere, &offsets), (&cloud.density, &[])],
         None,
@@ -1679,7 +1724,7 @@ fn trace_pass(
     fullscreen(
         &mut ctx,
         "clouds_resolve",
-        &[attachment(&cloud.history.0.default_view), attachment(&cloud.history.1.default_view)],
+        &cloud.history.each_ref().map(|t| attachment(&t.default_view)),
         resolve,
         [(&cloud.atmosphere, &offsets), (&cloud.resolve, &[])],
         None,

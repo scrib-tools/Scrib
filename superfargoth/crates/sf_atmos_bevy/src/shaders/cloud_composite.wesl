@@ -25,7 +25,7 @@ import super::cloud_common::Clouds;
 import super::fog::fog_phase;
 import super::froxel_common::{Froxels, cloud_in_fog};
 import super::far_weather::medium_to;
-import super::bank_edges::{bank_decode, bank_tap};
+import super::bank_edges::{bank_decode, bank_same_depth, bank_tap, cut_near_share};
 import super::shafts_common::{LightShafts, shaft_occlusion};
 import super::sun_vis_common::{SunVisUse, sun_vis_read};
 
@@ -71,6 +71,10 @@ fn sample_aerial_key(uv: vec2<f32>, t: f32) -> vec3<f32> {
 
 // The far weather's volume (`far_weather_march.wesl`), while `clouds.far_weather` is 2.
 @group(1) @binding(12) var far_volume: texture_3d<f32>;
+// With `near_edges`: the clouds up to each texel's nearest surface (`cloud_trace.wesl`).
+@group(1) @binding(13) var cloud_near: texture_2d<f32>;
+// The valley fog's optical depth (`valley_march.wesl`), or a stand-in (`fog.valley.w` 0).
+@group(1) @binding(14) var valley_volume: texture_3d<f32>;
 
 @fragment
 fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
@@ -87,6 +91,11 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // open texels only (they traced the whole sky layer), a geometry pixel
     // prefers texels cut at its own depth, else open ones behind the occlusion
     // test, else plain bilinear. Color and bank share the weights.
+    //
+    // With `near_edges` (BG-291, `sf_atmos::cloud_edges`) a texel that holds a ridge and the sky has the
+    // clouds up to each: the ridge's pixels take the ones that stop at the ridge, so a low cloud in front
+    // of it reaches its outline. Without: such a texel is the sky's alone, its clouds lie behind the
+    // ridge, and the ridge's pixels there had none, in steps of a texel block.
     //
     // The bank with `fog.bank_edges` (FOG-BANK, `sf_atmos::bank_edges`): each tap
     // holds it at its trace window's nearest and furthest depth; the pixel blends
@@ -120,21 +129,33 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         }
         let w = mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y));
         if edges {
-            let tap = bank_tap(bank_t, bank_decode(d.w), bank_decode(d.y));
+            // The near distance is the surface's own; the bank stops at the fog's far.
+            let near = bank_decode(d.w);
+            let tap = bank_tap(bank_t, vec2(min(near.x, max(clouds.fog.far, 1.0)), near.y), bank_decode(d.y));
             edge_bank += tap.x * tap.y * w;
             edge_w += tap.y * w;
         }
         let open = d.z >= clouds.far;
         let own_cut = !open && abs(d.z - scene_t) <= 0.1 * scene_t + 5.0;
-        // Set 0: preferred (sky: open; geometry: cut at this depth). 1: open. 2: all.
-        let ws = vec3(w * f32(select(own_cut, open, sky)), w * f32(open), w);
+        var tap_t = d.x;
+        var own_near = false;
+        if clouds.near_edges != 0u && !sky && !own_cut {
+            let near_t = bank_decode(d.w).x;
+            own_near = bank_same_depth(near_t, scene_t);
+            if own_near {
+                c = textureLoad(cloud_near, q, 0);
+                tap_t = min(cut_near_share(d.z) * near_t, scene_t);
+            }
+        }
+        // Set 0: preferred (sky: open; geometry: cut at this depth, or its clouds up to it). 1: open. 2: all.
+        let ws = vec3(w * f32(select(own_cut || own_near, open, sky)), w * f32(open), w);
         for (var s = 0; s < 3; s += 1) {
             acc_sets[s] += c * ws[s];
         }
         bank_sets += d.y * ws;
         w_sets += ws;
         let op = ws * (1.0 - c.a);
-        dist_sets += d.x * op;
+        dist_sets += tap_t * op;
         op_sets += op;
     }
     var pick = 2;
@@ -203,7 +224,7 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let v_atmo = select(1.0, sun_seen.x, sun_vis.sky != 0u);
         // The fog and the far weather in it, as the translucent media pass takes them (`medium_to`).
         // The whole column: what the scene behind the clouds sees through.
-        let full = medium_to(froxels, froxel_volume, froxel_sampler, far_volume, in.uv, fog, h_cam, mu, ratio, src, far_reach, v_atmo, split, d);
+        let full = medium_to(froxels, froxel_volume, froxel_sampler, far_volume, valley_volume, in.uv, fog, h_cam, mu, ratio, src, far_reach, v_atmo, split, d);
         var tc = d;
         if op_sets[pick] > 1e-4 {
             tc = min(dist_sets[pick] / op_sets[pick], d);
@@ -212,7 +233,7 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         // front of this depth (or `--off cloudfog`): the whole column in front.
         var front = full;
         if split && tc < d {
-            front = medium_to(froxels, froxel_volume, froxel_sampler, far_volume, in.uv, fog, h_cam, mu, ratio, src, far_reach, v_atmo, split, tc);
+            front = medium_to(froxels, froxel_volume, froxel_sampler, far_volume, valley_volume, in.uv, fog, h_cam, mu, ratio, src, far_reach, v_atmo, split, tc);
         }
         acc = cloud_in_fog(full, front, acc);
     }

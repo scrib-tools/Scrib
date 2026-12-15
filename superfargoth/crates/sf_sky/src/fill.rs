@@ -64,8 +64,15 @@ pub const CLOUD_WEATHER_BRIGHTNESS: Def<f32> = def!(float "sky.cloud.weather_bri
     .scope(Scope::Player)
     .net(Net::Presentation);
 
+/// `sky.breaks.enabled`: a weather with [`Weather::sun_breaks`] lets the beam through its deck's gaps (BG-288).
+pub const BREAKS: Def<bool> = def!(bool "sky.breaks.enabled" = true)
+    .help("Storm light: the sun comes through the gaps of a storm's clouds, the land under them stays dark; off = the sun is dimmed everywhere")
+    .source(Source::Owner("2026-12-15"))
+    .group(Group::Sky)
+    .net(Net::Presentation);
+
 /// This module's tunables; `sf_sky_bevy`'s `SkyPlugin` binds them to its settings.
-pub const TUNABLES: &[&dyn AnyDef] = &[&TWILIGHT_STRENGTH, &TWILIGHT_HOLD, &TWILIGHT_END, &CLOUD_AMBIENT, &CLOUD_WEATHER_BRIGHTNESS];
+pub const TUNABLES: &[&dyn AnyDef] = &[&BREAKS, &TWILIGHT_STRENGTH, &TWILIGHT_HOLD, &TWILIGHT_END, &CLOUD_AMBIENT, &CLOUD_WEATHER_BRIGHTNESS];
 
 /// The dusk hold: between night and sunrise or sunset the camera closes with the sun schedule while
 /// the night floor fades, so twilight used to be darker on screen than deep night. Held, the floor

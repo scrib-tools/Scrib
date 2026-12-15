@@ -304,11 +304,11 @@ impl ShadowContrastGate {
 }
 
 /// The light a receiver gets outdoors without local lights, lux: the direct
-/// sun and moon on level ground (`ground illuminance · sin(elevation)`) plus
+/// sun (what the deck leaves of it, not a gap's) and moon on level ground (`ground illuminance · sin(elevation)`) plus
 /// a uniform ambient of luminance `ambient_nits` (`π · L`).
 #[must_use]
 pub fn sky_reference_lux(sky: &SkyState, ambient_nits: f32) -> f32 {
-    let direct = |l: &sf_sky::SkyLight| l.ground_illuminance() * l.elevation.sin().max(0.0);
+    let direct = |l: &sf_sky::SkyLight| l.ground_illuminance() * l.deck_share * l.elevation.sin().max(0.0);
     direct(&sky.sun) + direct(&sky.moon) + std::f32::consts::PI * ambient_nits.max(0.0)
 }
 

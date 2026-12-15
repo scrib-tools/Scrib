@@ -11,9 +11,11 @@ use sf_atmos_bevy::sf_atmos::far_weather::{FarGrid, FarRay};
 use sf_atmos_bevy::sf_atmos::fog::FogSegment;
 use sf_atmos_bevy::sf_atmos::storm::STORM_SEGMENTS;
 use sf_atmos_bevy::sf_atmos::translucent::{CloudTap, MediaRay, TranslucentGrid, worst_difference};
+use sf_atmos_bevy::sf_atmos::valley_fog::FogMapTexel;
 use sf_atmos_bevy::sf_atmos::{FogSettings, FroxelSettings};
+use sf_atmos_bevy::VALLEY_FADE;
 
-use crate::light_budget_tests::{DAY, book, frame, sky};
+use crate::light_budget_tests::{DAY, frame, shipped_book, sky};
 
 const HOURS: [f64; 6] = [0.0, 5.0, 7.0, 12.0, 18.0, 21.0];
 /// (altitude, the ray's vertical cosine): on the shore, on a rise, on a hill and on a mountain looking down.
@@ -25,9 +27,11 @@ const DISTANCES: [f32; 9] = [50.0, 150.0, 384.0, 700.0, 1_200.0, 1_900.0, 3_000.
 const LIMIT: f32 = 0.05;
 
 /// The worst difference over every weather, hour, camera and distance, and where it is; `banks` and
-/// `clouds`: whether the blended surface gets them (the two old bugs when not).
-fn worst(banks: bool, clouds: bool) -> (f32, String) {
-    let (book, sky) = (book(), sky());
+/// `clouds`: whether the blended surface gets them (the two old bugs when not); `valley`: the valley fog.
+fn worst(banks: bool, clouds: bool, valley: bool) -> (f32, String) {
+    let (mut book, sky) = (shipped_book(), sky());
+    // Foggy with its valley fog (`sky.fog.valley`), which the shipped `clouds.ron` gives it.
+    book.valley_fog = true;
     let froxels = FroxelSettings::high();
     let grid = TranslucentGrid::new(&froxels, 32_000.0);
     let mut worst = (0.0_f32, String::new());
@@ -51,13 +55,20 @@ fn worst(banks: bool, clouds: bool) -> (f32, String) {
                 (Vec3::splat(sigma), sigma)
             };
             let curtain = FarRay { point: &point, haze: &|d| { let (l, t) = aerial(d); (l, t, Vec3::ZERO) } };
+            // Low ground at sea level, its fog thickening over the fade distance from 300 m on.
+            let low = |t: f32| {
+                let place = fog.valley.over(0.0);
+                FogMapTexel { density: place.density * ((t - 300.0) / VALLEY_FADE.default_value()).clamp(0.0, 1.0), ..place }
+            };
             for (h_cam, mu) in CAMERAS {
                 let froxel = |d: f32| {
-                    let t = (-fog.height_depth(h_cam, mu, 0.0, d) - 0.5 * fog.banks.layer.optical_depth(h_cam, mu, d)).exp();
+                    let steps = |i: u16| d * (f32::from(i) + 0.5) / 64.0;
+                    let valley: f32 = (0..64).map(|i| low(steps(i)).density_at(h_cam + mu * steps(i)) * d / 64.0).sum();
+                    let t = (-valley - fog.height_depth(h_cam, mu, 0.0, d) - 0.5 * fog.banks.layer.optical_depth(h_cam, mu, d)).exp();
                     FogSegment { light: Vec3::splat(1.0 - t), transmittance: t }
                 };
-                let ray = MediaRay { froxels: Some((&froxel, froxels.far)), fog: Some(&fog), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds: &taps, clouds_far: 3e4, far: Some((FarGrid { slices: STORM_SEGMENTS, reach: 8_192.0 }, &curtain)) };
-                let blended = MediaRay { bank: if banks { &mask } else { &|_| 0.0 }, clouds: if clouds { &taps } else { &[] }, ..ray };
+                let ray = MediaRay { froxels: Some((&froxel, froxels.far)), fog: Some(&fog), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds: &taps, clouds_far: 3e4, far: Some((FarGrid { slices: STORM_SEGMENTS, reach: 8_192.0 }, &curtain)), valley: Some(&low) };
+                let blended = MediaRay { bank: if banks { &mask } else { &|_| 0.0 }, clouds: if clouds { &taps } else { &[] }, valley: if valley { Some(&low) } else { None }, ..ray };
                 let seen: Vec<f32> = DISTANCES.into_iter().filter(|d| h_cam + mu * d > -20.0).collect();
                 let (e, d) = worst_difference(&grid, &blended, (&ray, &fog), &seen);
                 worst_here = worst_here.max(e);
@@ -66,7 +77,7 @@ fn worst(banks: bool, clouds: bool) -> (f32, String) {
                 }
             }
         }
-        if banks && clouds {
+        if banks && clouds && valley {
             println!("{:<13} {worst_here:.4}", ty.name());
         }
     }
@@ -75,10 +86,26 @@ fn worst(banks: bool, clouds: bool) -> (f32, String) {
 
 #[test]
 fn every_weather_fogs_blended_and_solid_surfaces_alike() {
-    let (e, at) = worst(true, true);
-    let ((no_banks, banks_at), (no_clouds, clouds_at)) = (worst(false, true), worst(true, false));
-    println!("worst {e:.4}: {at}; without banks {no_banks:.3} ({banks_at}), without clouds {no_clouds:.3} ({clouds_at})");
+    let (e, at) = worst(true, true, true);
+    let ((no_banks, banks_at), (no_clouds, clouds_at)) = (worst(false, true, true), worst(true, false, true));
+    let (no_valley, valley_at) = worst(true, true, false);
+    println!("worst {e:.4}: {at}; without banks {no_banks:.3} ({banks_at}), without clouds {no_clouds:.3} ({clouds_at}), without valley fog {no_valley:.3} ({valley_at})");
     assert!(e < LIMIT, "{e}: {at}");
     assert!(no_banks > 3.0 * LIMIT, "the guard misses a medium without banks: {no_banks}");
     assert!(no_clouds > 3.0 * LIMIT, "the guard misses a medium without clouds: {no_clouds}");
+    assert!(no_valley > 3.0 * LIMIT, "the guard misses a medium without valley fog: {no_valley}");
+}
+
+/// Foggy's sky under the two values of `sky.fog.valley`: the light that reaches the ground stays.
+#[test]
+fn valley_fog_keeps_foggys_daylight() {
+    let (old, mut new) = (shipped_book(), shipped_book());
+    new.valley_fog = true;
+    assert!(!old.valley_fog);
+    for hour in HOURS {
+        let clock = SkyClock::at(DAY, hour, &sky().calendar);
+        let (a, b) = (frame(&old, WeatherType::Foggy, clock), frame(&new, WeatherType::Foggy, clock));
+        assert!(b.fog.valley.density > 0.0 && a.fog.valley.density <= 0.0);
+        assert_eq!(format!("{:?}", a.sky), format!("{:?}", b.sky), "{hour} h");
+    }
 }

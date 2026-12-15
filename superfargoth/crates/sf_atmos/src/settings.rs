@@ -347,6 +347,8 @@ pub struct CloudSettings {
     pub weather: CloudWeather,
     pub look: CloudLook,
     pub quality: CloudQuality,
+    /// The weather's own light on its clouds.
+    pub deck: crate::deck::DeckLight,
 }
 
 impl CloudSettings {

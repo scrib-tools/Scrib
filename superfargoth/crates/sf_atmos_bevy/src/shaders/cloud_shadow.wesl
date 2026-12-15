@@ -64,7 +64,6 @@ fn shadow(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     }
     var lit = mix(1.0, exp(-od), clouds.shadow_strength);
     let edge = max(abs(d.x), abs(d.y));
-    let average = 1.0 - clouds.mean_cover * clouds.shadow_strength * 0.6;
-    lit = mix(lit, average, ramp(0.75, 1.0, edge));
+    lit = mix(lit, clouds.shadow_mean, ramp(0.75, 1.0, edge));
     return vec4(lit, lit, lit, 1.0);
 }

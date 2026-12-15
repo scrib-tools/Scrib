@@ -20,6 +20,12 @@ pub fn find(name: &str) -> Result<Option<Kit>, String> {
 pub fn add(app: &mut App, level: Option<&str>) {
     let scene = mw_game_core::scenes::active();
     let Some(name) = scene.and_then(|s| s.kit.as_deref()).or(level) else { return };
+    if name == super::storm_light::KIT {
+        super::storm_light::add(app);
+    }
+    if name == super::lightning::KIT {
+        super::lightning::add(app);
+    }
     match find(name) {
         Ok(Some(kit)) => {
             info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());

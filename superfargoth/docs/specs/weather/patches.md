@@ -1,0 +1,66 @@
+# Island weather and drifting patches
+
+Spec, 2026-12-15, nothing built. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
+decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
+
+## Reuse check
+
+- *Bevy 0.20*: no weather. *Crates*: none found that simulates weather (`valence_weather`: Bevy 0.11, a rain level only).
+- *Veloren* (GPL-3.0, `server/src/weather/sim.rs:92-148`, e9bd5eb): weather as a pure function of time, noise that drifts. We take that idea and
+  its warped edge; not its field, which has no kinds and no per-region odds, nor its constants. A port gets its `THIRD_PARTY_NOTICES.md` entry.
+- *Ours*: the seeded timeline (`sf_weather::state`), the climate table and the weather map that clouds, curtains, fog and the local weather
+  already read. Patches are extra rows of that table: no second path.
+- *Shipped games*: none found that documents moving patches. Size, speed and number are guesses, judged on the map before rendering work.
+
+## Design
+
+1. **Regime = the island's main weather.** One timeline for the whole world, the same slot machinery as a climate (`state.rs`). A regime
+   (fair, damp, stormy...) is a record: its own weight, and a multiplier per weather preset.
+2. **Region twist.** A region still draws from its own chances, multiplied by the regime's, on the regime's clock. Neighbours then agree
+   by construction. Weathers that travel (rain, storm, fog) are not drawn by regions any more; they arrive as patches.
+3. **Patch = a pure event.** A patch kind is a record: preset it carries, count per day by regime, radius, speed spread, lifetime, edge width.
+   Patch `k` of a kind is hashed from `(seed, kind, k)`: time, size, strength, a **target region drawn by that region's own chance for the
+   preset**, and a path along the regime's wind that reaches the target at mid-life. Centre at `t` is closed form. Nothing is stepped or
+   saved: any past or future moment is one evaluation, and co-op peers agree from the clock.
+   The target rule replaces the research note's "odds of the region at the entry point": a patch drifts, so its entry says nothing about
+   where it rains.
+4. **Into the map.** A patch is one more row (its preset at weight 1) with weight `strength x age envelope x soft edge`, the edge warped by
+   noise. `site_at` and the GPU resolve blend it over the region rows, so near and far stay one sample. Overlapping patches: weights
+   are normalised when they pass 1.
+5. **Fog patches** write fog density; where the fog lies is the fog map's job (low ground, fog.md). No cloud deck comes with them.
+6. **Scripts.** A forced region (`ChangeWeather`) keeps its weather: patches fade out at its border. Changed chances (`ModRegion`) change the
+   targets drawn from then on. New override: a patch parked at a place for a time.
+7. **Classic setting:** no regime, no patches, today's independent regions.
+
+Fidelity check, printed and shown on the map, not a limit: hours of each weather per region over 100 days, next to the game's chances.
+
+Invariants (tests): same seed and clock give the same map; evaluation order and frame cuts do not matter; the map at the camera is the
+local weather; no visible step when a patch is born, dies or crosses a border; a forced region is never overridden.
+
+Cost target: at most a dozen live patches; resolve pass within its 0.01 ms, CPU table within 0.05 ms. To be measured.
+
+## The weather map
+
+One Bevy-free function samples the field at a time; both views use it.
+
+- **Page first** (a small tool writes one self-contained HTML): the island from above with region outlines and towns, layers (rain, storm, fog,
+  cloud, ash), wind arrows, a time slider with play at several speeds, a strip with the regime and the forecast, the table of hours per
+  region. Exported from the Rust code, never a second simulation in JavaScript.
+- **In the game after:** a tab of the dev panel with the same picture (an `ImageNode` filled on the CPU, as `mw_devtools_bevy`
+  `perf_panel_ui.rs` does), the player's marker, a time offset, and the live values (patches per day, size, speed).
+
+## Slices
+
+- WP1: regimes, patches, the field function and its tests, in `sf_weather`; Morrowind's records in `mw_weather`; the page. **Owner look:** does
+  the weather feel right on the map?
+- WP2: patches in the table, `site_at` and the GPU map (twin test); scripts; the classic setting. Owner look in the game.
+- WP3: the in-game map tab.
+
+WP1 starts when the valley-fog slice has left `sf_weather`.
+
+## Defaults taken (owner may change them on the map)
+
+- Regime odds: the chances of all regions, weighted by their area.
+- Showers may cross a fair day, seldom; storms need a damp or stormy regime.
+- Patch counts start from the game's own share of each weather.

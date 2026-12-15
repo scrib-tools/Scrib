@@ -579,6 +579,31 @@ fn a_decks_own_shade_follows_the_sun() {
     assert!(close(plain.sun_light_factor(0.5), plain.direct_light_factor(), 1e-6));
 }
 
+/// With breaks the beam keeps the whole sun and all else what the deck leaves; without, and switched off, every number
+/// is the same to the bit.
+#[test]
+fn a_break_opens_the_beam_and_nothing_else() {
+    let mut sky = SkySettings::default();
+    let deck = Weather { cloud_cover: 0.57, deck_light: [0.35, 0.2], ..Weather::default() };
+    let open = Weather { sun_breaks: 1.0, deck_shadow: 0.99, deck_sun: 1.5, eye_dark: 0.4, ..deck };
+    for hour in [7.0, 10.0, 14.0, 23.0] {
+        let clock = SkyClock::at(172.0, hour, &sky.calendar);
+        let (shut, lit) = (sky.evaluate(&clock, &deck), sky.evaluate(&clock, &open));
+        // By night nothing comes through the gaps, so nothing at all changes.
+        let day = hour < 20.0;
+        assert_eq!(lit == shut, !day, "{hour}");
+        assert!(!day || close(lit.sun.illuminance, sky.sun_illuminance, 1.0), "the whole sun");
+        let d = lit.deck;
+        assert!(!day || (d.breaks >= 1.0 && close(d.shadow, 0.99, 1e-5) && close(d.sun, 1.5, 1e-5) && close(d.eye_dark, 0.4, 1e-5)), "{hour}: {:?}", lit.deck);
+        assert!(close(lit.sun.under_deck(), shut.sun.illuminance, 1.0) && close(lit.sun.sky_fill, shut.sun.sky_fill, 1.0), "{hour}");
+        let same = SkyLight { illuminance: shut.sun.illuminance, sky_fill: shut.sun.sky_fill, deck_share: 1.0, ..lit.sun };
+        assert_eq!(SkyState { sun: same, deck: shut.deck, ..lit }, shut, "{hour}: the rest of the sky");
+        sky.sun_breaks = false;
+        assert_eq!(sky.evaluate(&clock, &open), shut, "{hour}: off");
+        sky.sun_breaks = true;
+    }
+}
+
 /// The fog of a thick deck scatters less of the day, never less of the night, and by default all of both.
 #[test]
 fn a_storms_fog_keeps_the_nights_light() {

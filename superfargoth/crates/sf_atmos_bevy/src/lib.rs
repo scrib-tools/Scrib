@@ -44,6 +44,7 @@ mod aerial_shadow;
 mod light2;
 mod noise2;
 mod shape2;
+mod fog_map;
 mod fog_translucents;
 mod render;
 mod shafts;
@@ -85,7 +86,7 @@ pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibil
 /// catalogue (`bevyrrowind tunables --md`).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &TRANSLUCENT_FOG_REACH,
-    &TRANSLUCENT_FAR_MEDIA, &FAR_WEATHER_VOLUME,
+    &TRANSLUCENT_FAR_MEDIA, &FAR_WEATHER_VOLUME, &CLOUD_NEAR_EDGES, &VALLEY_FADE, &VALLEY_GROUND_RADIUS,
     &AERIAL_SHADOW,
     &FAR_SHADOW_PENUMBRA_PER_M,
     &FAR_SHADOW_PENUMBRA_MIN,
@@ -154,6 +155,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
 ];
 pub use transparent::{FroxelFogExt, FroxelFogMaterial, FroxelVolume};
 pub use weather_map::CloudWeatherMap;
+pub use fog_map::{FogGround, VALLEY_FADE, VALLEY_GROUND_RADIUS, ValleyFogLook};
 
 use std::sync::{Arc, Mutex};
 
@@ -193,6 +195,18 @@ pub struct CloudsPlugin {
 
 /// Strike glows the cloud march lights at once.
 pub const GLOWS: usize = 4;
+/// A strike glow's light falls to half this far from it unless [`GlowReach`] says otherwise, meters.
+pub const GLOW_REACH_M: f32 = 2_500.0;
+
+/// Each of [`Clouds::glows`]' reach, meters.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct GlowReach(pub [f32; GLOWS]);
+
+impl Default for GlowReach {
+    fn default() -> Self {
+        Self([GLOW_REACH_M; GLOWS])
+    }
+}
 
 /// What the clouds render with this frame. Weather writes `settings`.
 #[derive(Resource, Clone, Debug)]
@@ -309,6 +323,13 @@ pub const FAR_WEATHER_VOLUME: sf_tunables::Def<bool> = sf_tunables::def!(bool "s
     .group(sf_tunables::Group::Sky)
     .lifetime(sf_tunables::Lifetime::Live);
 
+/// `sky.clouds.near_edges` (BG-291): [`CloudNearEdges`].
+pub const CLOUD_NEAR_EDGES: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.clouds.near_edges" = true)
+    .help("Clouds in front of a far ridge reach its outline; off = they stop short of it in blocks")
+    .source(sf_tunables::Source::Industry("UE5 volumetric clouds and Nubis: the min and max depth of each low-resolution texel, depth-aware upsample; Hillaire 2020"))
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
 /// The feature switch on [`TRANSLUCENT_FAR_MEDIA`]; its cost is the media pass's GPU span.
 pub const TRANSLUCENT_MEDIA: sf_tunables::FeatureSwitch = sf_tunables::FeatureSwitch::new(&TRANSLUCENT_FAR_MEDIA)
     .label("Far fog and haze on blended surfaces")
@@ -389,6 +410,18 @@ pub struct CloudEdgeStable(pub bool);
 impl Default for CloudEdgeStable {
     fn default() -> Self {
         Self(true)
+    }
+}
+
+/// Low clouds in front of far terrain follow its outline (BG-291; [`CLOUD_NEAR_EDGES`]): a trace texel that sees a ridge and
+/// the sky behind it keeps its clouds up to the sky AND up to the ridge, and the ridge's pixels take the second
+/// ([`sf_atmos::cloud_edges`]). `false`: the sky's alone, which the ridge's pixels drop as lying behind them (the A/B).
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloudNearEdges(pub bool);
+
+impl Default for CloudNearEdges {
+    fn default() -> Self {
+        Self(CLOUD_NEAR_EDGES.default_value())
     }
 }
 
@@ -486,6 +519,8 @@ pub(crate) struct CloudFrame {
     /// The clouds draw (`active` may hold for the fog alone).
     pub clouds: bool,
     pub glows: [Vec4; GLOWS],
+    /// [`GlowReach`].
+    pub glow_reach: Vec4,
     pub settings: CloudSettings,
     pub temporal: CloudTemporal,
     /// The fog, when it draws.
@@ -496,6 +531,8 @@ pub(crate) struct CloudFrame {
     pub fog_cloud_split: bool,
     /// [`CloudEdgeStable`].
     pub cloud_edge_stable: bool,
+    /// [`CloudNearEdges`].
+    pub cloud_near_edges: bool,
     /// [`CumulonimbusShape`].
     pub cb_shape: bool,
     /// The cloudscape density runs ([`shape2::v2_bound`]); its knobs (tiles snapped), offsets and
@@ -519,7 +556,9 @@ pub(crate) struct CloudFrame {
     /// Wind displacement this frame (world X, Z), meters.
     pub wind_step: Vec2,
     pub origin: DVec3,
-    pub mean_cover: f32,
+    /// The cloud shadow map's mean (`CloudSettings::mean_shadow`), and the share of the key light the clouds scatter.
+    pub shadow_mean: f32,
+    pub deck_sun: f32,
     pub images: CloudImages,
     /// Shadow map basis: center, light-plane axes (× half extent), toward the light.
     pub shadow: Option<ShadowBasis>,
@@ -554,6 +593,7 @@ impl Plugin for CloudsPlugin {
         load_shader_library!(app, "shaders/cloud_common.wesl");
         load_shader_library!(app, "shaders/cloud_density.wesl");
         load_shader_library!(app, "shaders/fog.wesl");
+        load_shader_library!(app, "shaders/valley_fog.wesl");
         load_shader_library!(app, "shaders/key_light.wesl");
         load_shader_library!(app, "shaders/fog_bank.wesl");
         load_shader_library!(app, "shaders/bank_edges.wesl");
@@ -581,6 +621,8 @@ impl Plugin for CloudsPlugin {
         embedded_asset!(app, "shaders/froxel_integrate.wesl");
         embedded_asset!(app, "shaders/translucent_media.wesl");
         embedded_asset!(app, "shaders/far_weather_march.wesl");
+        embedded_asset!(app, "shaders/fog_map.wesl");
+        embedded_asset!(app, "shaders/valley_march.wesl");
 
         let job = NoiseJob::default();
         let slot = job.0.clone();
@@ -603,9 +645,11 @@ impl Plugin for CloudsPlugin {
         }
         app.insert_resource(Clouds { settings: self.settings, enabled: true, shadows: true, glows: [Vec4::ZERO; GLOWS], temporal: CloudTemporal::default() })
             .insert_resource(Fog { settings: self.fog, enabled: true, froxels: Some(FroxelSettings::high()), view_ambient: sf_atmos::VIEW_AMBIENT_IN_FOG })
+            .init_resource::<GlowReach>()
             .init_resource::<FogBankEdges>()
             .init_resource::<FogCloudSplit>()
             .init_resource::<CloudEdgeStable>()
+            .init_resource::<CloudNearEdges>()
             .init_resource::<CumulonimbusShape>()
             .init_resource::<FarStormShape>()
             .init_resource::<FogShadowHeights>()
@@ -673,6 +717,8 @@ fn add_froxel_switch(app: &mut App) {
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FOG_REACH).bind_resource(|m: &mut TranslucentMedia, v| m.reach_m = v);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FAR_MEDIA).bind_resource(|m: &mut TranslucentMedia, on| m.far_media = on);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &FAR_WEATHER_VOLUME).bind_resource(|m: &mut TranslucentMedia, on| m.far_volume = on);
+    app.init_resource::<CloudNearEdges>();
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_NEAR_EDGES).bind_resource(|c: &mut CloudNearEdges, on| c.0 = on);
     sf_tunables_bevy::TunablesAppExt::add_feature_switch(app, &TRANSLUCENT_MEDIA);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_CHECKERBOARD)
         .bind_resource(|c: &mut Clouds, on| c.settings.quality.checkerboard = on);
@@ -738,7 +784,7 @@ fn blue_noise_image() -> Image {
     image
 }
 
-type ShadowLightItem = (Entity, &'static mut GlobalTransform, Has<DirectionalLightTexture>);
+type ShadowLightItem = (Entity, &'static mut GlobalTransform, Has<DirectionalLightTexture>, Option<&'static bevy_pbr::DirectionalLightAtmosphereScatter>);
 type ShadowLightFilter = (With<CloudShadowLight>, With<DirectionalLight>, Without<CloudCamera>);
 /// Point lights the froxels may light (disjoint from the shadow light's mutable transform).
 type FogLightQuery<'w, 's> = Query<'w, 's, (&'static PointLight, &'static GlobalTransform, &'static ViewVisibility), Without<DirectionalLight>>;
@@ -746,7 +792,7 @@ type FogLightQuery<'w, 's> = Query<'w, 's, (&'static PointLight, &'static Global
 /// The v2 clouds' inputs to [`drive`] (CL-2..CL-5): the bound images, the v2 switch and state, the knobs.
 type CloudV2Inputs<'w> = (Res<'w, CloudImages>, Res<'w, CloudNoise2>, Res<'w, Noise2State>, Res<'w, CloudShape2>, Res<'w, CloudLight2>);
 
-type FogSwitches<'w> = (Res<'w, Fog>, Res<'w, FogBankEdges>, Res<'w, FogCloudSplit>, Res<'w, FarStormShape>, Res<'w, CloudEdgeStable>, Res<'w, CumulonimbusShape>, Res<'w, FarShadowShape>, Res<'w, FroxelsEnabled>);
+type FogSwitches<'w> = (Res<'w, Fog>, Res<'w, FogBankEdges>, Res<'w, FogCloudSplit>, Res<'w, FarStormShape>, (Res<'w, CloudEdgeStable>, Res<'w, CloudNearEdges>), Res<'w, CumulonimbusShape>, Res<'w, FarShadowShape>, Res<'w, FroxelsEnabled>);
 
 /// Advances the wind, computes the texture offsets, places the shadow
 /// light's texture around the camera, and fills [`CloudFrame`]. Runs after
@@ -755,8 +801,8 @@ type FogSwitches<'w> = (Res<'w, Fog>, Res<'w, FogBankEdges>, Res<'w, FogCloudSpl
 fn drive(
     mut commands: Commands,
     time: Res<Time>,
-    clouds: Res<Clouds>,
-    (fog, bank_edges, cloud_split, storm_shape, edge_stable, cb_shape, far_shape, froxels_on): FogSwitches,
+    (clouds, glow_reach): (Res<Clouds>, Res<GlowReach>),
+    (fog, bank_edges, cloud_split, storm_shape, (edge_stable, near_edges), cb_shape, far_shape, froxels_on): FogSwitches,
     origin: Res<CloudsOrigin>,
     (images, noise2_want, noise2_state, shape2, look2): CloudV2Inputs,
     mut scroll: ResMut<Scroll>,
@@ -768,7 +814,7 @@ fn drive(
     mut lights: Query<ShadowLightItem, ShadowLightFilter>,
     point_lights: FogLightQuery,
     heights: Res<FogShadowHeights>,
-    (volume, media, light_scale): (Res<FroxelVolume>, Res<TranslucentMedia>, Res<FogLightScale>),
+    (volume, media, light_scale, weather_map): (Res<FroxelVolume>, Res<TranslucentMedia>, Res<FogLightScale>, Option<Res<CloudWeatherMap>>),
 ) {
     let s = clouds.settings;
     let dt = time.delta_secs_f64();
@@ -776,14 +822,18 @@ fn drive(
     let active_camera = cameras.iter().find(|(_, c, _)| c.is_active);
     let camera = active_camera.map(|(t, _, _)| t.translation());
     let ambient = view_ambient(active_camera.and_then(|(_, _, a)| a), global_ambient.as_deref());
-    let fog_on = fog.enabled && fog.settings.any();
+    // A foggy valley elsewhere on the weather map draws from here too (weather/fog.md "Valley fog").
+    let fog_on = fog.enabled && (fog.settings.any() || weather_map.as_ref().is_some_and(|m| m.valley_most() > 0.0));
     if fog_on {
         drift.0.advance(fog.settings.wind, dt);
     }
     let active = (clouds.enabled || fog_on) && camera.is_some() && images.noise.is_some();
 
     let mut shadow = None;
-    for (entity, mut transform, has_texture) in &mut lights {
+    // The clouds scatter what the sky gets of the sun (its `DirectionalLightAtmosphereScatter`), not the whole beam.
+    let mut deck_sun = s.deck.sun;
+    for (entity, mut transform, has_texture, scatter) in &mut lights {
+        deck_sun = s.deck.sun * scatter.map_or(1.0, |s| s.0);
         let want = active && clouds.enabled && clouds.shadows;
         if want != has_texture {
             if want {
@@ -843,19 +893,22 @@ fn drive(
         fog_bank_edges: bank_edges.0,
         fog_cloud_split: cloud_split.0,
         cloud_edge_stable: edge_stable.0,
+        cloud_near_edges: near_edges.0,
         cb_shape: cb_shape.0,
         storm_shape: storm_shape.0,
         far_shape: *far_shape,
         fog_ambient: sf_atmos::fog_fill(Vec3::ZERO, ambient, fog.view_ambient),
         fog_offsets: drift.0.offsets([origin.0.x, origin.0.z], &fog.settings.banks),
         glows: clouds.glows,
+        glow_reach: Vec4::from_array(glow_reach.0),
         settings: s,
         temporal: clouds.temporal,
         offsets: scroll.0.offsets([origin.0.x, origin.0.z], &s.look),
         #[allow(clippy::cast_possible_truncation)]
         wind_step: s.weather.wind * dt as f32,
         origin: origin.0,
-        mean_cover: s.weather.mean_cover(),
+        deck_sun,
+        shadow_mean: s.mean_shadow(shadow.map_or(1.0, |b: ShadowBasis| b.light_dir.y)),
         froxels: fog.running_froxels(*froxels_on),
         fog_lights: camera.zip(fog.running_froxels(*froxels_on)).map(|(cam, f)| fog_lights(cam, &f, light_scale.0, &point_lights)).unwrap_or_default(),
         far_map: heights.image.clone().map(|i| (i, heights.params)),
@@ -868,8 +921,7 @@ fn drive(
 }
 
 /// The cloud shadow map's mean transmission for a sky `mean_cover` (`[0, 1]`) at
-/// `shadow_strength`: what `cloud_shadow.wesl` returns past the map's edge (its "average,
-/// never black"), so the CPU and the shader agree.
+/// `shadow_strength`, without breaks (`CloudSettings::mean_shadow`).
 #[must_use]
 pub fn mean_cloud_shadow(mean_cover: f32, shadow_strength: f32) -> f32 {
     (1.0 - mean_cover.clamp(0.0, 1.0) * shadow_strength.clamp(0.0, 1.0) * 0.6).clamp(0.0, 1.0)

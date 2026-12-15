@@ -17,6 +17,7 @@
 
 use glam::Vec3;
 
+use crate::valley_fog::{self, FogMapTexel};
 use crate::far_weather::{self, FarGrid, FarRay};
 use crate::fog::{FogSegment, FogSettings, compose_fog_split};
 use crate::froxel::FroxelSettings;
@@ -78,12 +79,12 @@ pub fn mean_transmittance(t: Vec3) -> f32 {
 /// composite's `fog_to`): `front` is the froxels' fog to `start = min(dist, far)` (clear and 0 while
 /// they are off), then the analytic layers over the rest, the banks scaled by `bank_modulation`,
 /// lit by `src` (albedo x lights x exposure). `h_cam` is the camera's altitude, `mu` the ray's
-/// vertical cosine.
+/// vertical cosine, `valley` the valley fog's optical depth between `start` and `dist`.
 #[must_use]
 #[allow(clippy::too_many_arguments)] // the shader function's inputs
-pub fn fog_column(front: FogSegment, start: f32, settings: &FogSettings, h_cam: f32, mu: f32, bank_modulation: f32, src: Vec3, dist: f32) -> FogSegment {
+pub fn fog_column(front: FogSegment, start: f32, settings: &FogSettings, h_cam: f32, mu: f32, bank_modulation: f32, src: Vec3, valley: f32, dist: f32) -> FogSegment {
     let d = (dist - start).max(0.0);
-    let tau = settings.height_depth(h_cam, mu, start, d) + settings.banks.layer.optical_depth(h_cam + mu * start, mu, d) * bank_modulation;
+    let tau = settings.height_depth(h_cam, mu, start, d) + settings.banks.layer.optical_depth(h_cam + mu * start, mu, d) * bank_modulation + valley;
     let t = (-tau).exp();
     let far_light = if t < 0.9999 { src * (1.0 - t) } else { Vec3::ZERO };
     FogSegment { light: front.light + front.transmittance * far_light, transmittance: front.transmittance * t }
@@ -138,6 +139,26 @@ pub struct MediaRay<'a> {
     pub clouds_far: f32,
     /// The far weather along the ray (rain curtains, fog by location): its volume's slices and medium.
     pub far: Option<(FarGrid, &'a FarRay<'a>)>,
+    /// The fog map under the ray at a distance along it ([`crate::valley_fog`]).
+    pub valley: Option<&'a dyn Fn(f32) -> FogMapTexel>,
+}
+
+/// The valley fog volume of the twins: the shader's slices and segments, half the fog map's extent.
+const VALLEY: (usize, usize, f32) = (64, 2, 8_192.0); // tunables: const (twin of `sf_atmos_bevy::fog_map`)
+
+impl MediaRay<'_> {
+    /// The valley fog's optical depths as the volume holds them.
+    #[must_use]
+    pub fn valley_volume(&self) -> Vec<f32> {
+        let (slices, steps, reach) = VALLEY;
+        self.valley.map_or_else(Vec::new, |at| valley_fog::column(self.h_cam, self.mu, reach, slices, steps, at))
+    }
+
+    /// Its optical depth to `d`, read from the volume (`valley_fog.wesl` `valley_read`).
+    #[must_use]
+    pub fn valley_read(volume: &[f32], d: f32) -> f32 {
+        if volume.is_empty() { 0.0 } else { valley_fog::read(volume, VALLEY.2, d) }
+    }
 }
 
 /// A resolved cloud texel: premultiplied light, transmittance, mean distance, and the depth that cut
@@ -202,9 +223,11 @@ pub fn media_texel(grid: &TranslucentGrid, ray: &MediaRay<'_>, s: u32) -> FogSeg
         let ends = |s: u32| (if s == 0 { 0.0 } else { grid.boundary(s - 1).min(f.far) }, grid.boundary(s).min(f.far));
         ratio = bank_ratio((0..=s).fold(Vec3::ZERO, |sums, s| bank_step(sums, f, ray.bank, (ray.h_cam, ray.mu), ends(s))));
     }
+    let low = ray.valley_volume();
     let to = |d: f32| {
         let (front, start) = ray.froxels.map_or((FogSegment::CLEAR, 0.0), |(froxel, far)| (froxel(d.min(far)), d.min(far)));
-        ray.fog.map_or(front, |f| fog_column(front, start, f, ray.h_cam, ray.mu, ratio, ray.src, d))
+        let valley = (MediaRay::valley_read(&low, d) - MediaRay::valley_read(&low, start)).max(0.0);
+        ray.fog.map_or(front, |f| fog_column(front, start, f, ray.h_cam, ray.mu, ratio, ray.src, valley, d))
     };
     // `medium_to`: the far weather read at the texel's own distance, and at the cloud's.
     let column = ray.far.map(|(g, r)| (g, far_weather::march(&g, r)));
@@ -236,7 +259,15 @@ pub fn solid_medium(ray: &MediaRay<'_>, f: &FogSettings, d: f32) -> FogSegment {
     }).sum::<f32>() / 32.0;
     let to = |d: f32| {
         let (front, start) = ray.froxels.map_or((FogSegment::CLEAR, 0.0), |(froxel, far)| (froxel(d.min(far)), d.min(far)));
-        fog_column(front, start, f, ray.h_cam, ray.mu, ratio, ray.src, d)
+        // The valley fog marched finely over the rest, not read from the volume.
+        let valley = ray.valley.map_or(0.0, |at| {
+            let step = (d.min(VALLEY.2) - start).max(0.0) / 512.0;
+            (0..512).map(|i| {
+                let t = start + step * (i as f32 + 0.5);
+                at(t).density_at(ray.h_cam + ray.mu * t) * step
+            }).sum()
+        });
+        fog_column(front, start, f, ray.h_cam, ray.mu, ratio, ray.src, valley, d)
     };
     let (cloud, cloud_t, tc) = clouds_before(ray.clouds, ray.clouds_far, d);
     // The far weather marched finely straight to the distance, not read from the volume.
@@ -318,11 +349,11 @@ mod tests {
         let grid = TranslucentGrid::new(&f, 32_000.0);
         let settings = fog();
         let src = Vec3::new(2.0, 2.1, 2.3);
-        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 120.0, mu: 0.02, src, aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None };
+        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 120.0, mu: 0.02, src, aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None, valley: None };
         let col = column(&grid, &ray);
         for s in [grid.froxel_slices, grid.froxel_slices + 10, grid.size[2] - 1] {
             let d = grid.boundary(s);
-            let layers = fog_column(froxel_fog(f.far), f.far, &settings, 120.0, 0.02, 0.0, src, d);
+            let layers = fog_column(froxel_fog(f.far), f.far, &settings, 120.0, 0.02, 0.0, src, 0.0, d);
             let (l, t) = aerial(d);
             let want = view_medium(layers, l, t);
             assert!(close(col[s as usize], want, 1e-5), "texel {s}");
@@ -340,7 +371,7 @@ mod tests {
         let f = FroxelSettings::high();
         let grid = TranslucentGrid::new(&f, 32_000.0);
         let settings = fog();
-        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None };
+        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None, valley: None };
         let col = column(&grid, &ray);
         let (a, b) = (lookup(&col, &grid, f.far * 0.999), lookup(&col, &grid, f.far * 1.001));
         assert!(close(a, b, 2e-3), "{a:?} vs {b:?}");
@@ -353,7 +384,7 @@ mod tests {
         let f = FroxelSettings::high();
         let grid = TranslucentGrid::new(&f, 32_000.0);
         let settings = fog();
-        let mut ray = MediaRay { froxels: None, fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None };
+        let mut ray = MediaRay { froxels: None, fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None, valley: None };
         let v = lookup(&column(&grid, &ray), &grid, 2_000.0);
         // σ ≈ 2e-4 e^(−50/300) ≈ 1.7e-4 /m over 2 km: T_fog ≈ 0.71, × the aerial mean ≈ 0.95.
         assert!(v.transmittance < 0.75 && v.light.x > 0.1, "{v:?}");
@@ -370,7 +401,7 @@ mod tests {
     fn far_media_off_is_the_froxels_alone() {
         let f = FroxelSettings::high();
         let grid = TranslucentGrid::new(&f, 32_000.0);
-        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: None, h_cam: 50.0, mu: 0.0, src: Vec3::ZERO, aerial: &aerial, far_media: false, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None };
+        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: None, h_cam: 50.0, mu: 0.0, src: Vec3::ZERO, aerial: &aerial, far_media: false, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: None, valley: None };
         let col = column(&grid, &ray);
         assert!(close(lookup(&col, &grid, 5_000.0), froxel_fog(f.far), 1e-4));
         assert_eq!(lookup(&col, &grid, 1e6), col[col.len() - 1]);
@@ -390,7 +421,7 @@ mod tests {
                 for clouds in [&[][..], &cloud[..]] {
                     let mut f = fog();
                     f.banks.layer = FogLayer { density, falloff: 12.0, base: 0.0 };
-                    let ray = MediaRay { froxels: Some((&froxel_fog, froxels.far)), fog: Some(&f), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds, clouds_far: 3e4, far: None };
+                    let ray = MediaRay { froxels: Some((&froxel_fog, froxels.far)), fog: Some(&f), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds, clouds_far: 3e4, far: None, valley: None };
                     let seen = MediaRay { bank: blended_bank.unwrap_or(&mask), clouds: if blended_clouds { clouds } else { &[] }, ..ray };
                     let reach: Vec<f32> = [50.0, 200.0, 600.0, 1_000.0, 1_900.0, 4_000.0, 10_000.0].into_iter().filter(|d| h_cam + mu * d > -50.0).collect();
                     let (e, d) = worst_difference(&grid, &seen, (&ray, &f), &reach);
@@ -428,7 +459,7 @@ mod tests {
         };
         let curtain = FarRay { point: &point, haze: &|d| { let (l, t) = aerial(d); (l, t, Vec3::ZERO) } };
         let far = FarGrid { slices: crate::storm::STORM_SEGMENTS, reach: 8_192.0 };
-        let ray = MediaRay { froxels: Some((&froxel_fog, froxels.far)), fog: Some(&f), h_cam: 20.0, mu: 0.0, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: Some((far, &curtain)) };
+        let ray = MediaRay { froxels: Some((&froxel_fog, froxels.far)), fog: Some(&f), h_cam: 20.0, mu: 0.0, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4, far: Some((far, &curtain)), valley: None };
         let distances = [500.0, 1_500.0, 2_000.0, 2_500.0, 3_000.0, 3_500.0, 4_500.0, 6_000.0, 12_000.0];
         let (e, at) = worst_difference(&grid, &ray, (&ray, &f), &distances);
         let whole = far_weather::march(&far, &curtain)[far.slices as usize - 1];

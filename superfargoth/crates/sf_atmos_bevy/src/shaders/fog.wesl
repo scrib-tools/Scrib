@@ -38,6 +38,9 @@ struct Fog {
     // and 1 / its horizontal reach (1/m); both 0: one sky-wide layer.
     local_share: f32,
     local_reach_inv: f32,
+    // The valley fog (`valley_fog.wesl`): the fog map's corner (x, z) and 1 / its extent (m), then the
+    // reach of its optical depth volume (m); w 0: none.
+    valley: vec4<f32>,
 };
 
 // Below a layer's base its density stops growing past e^2 × (`sf_atmos::fog::MAX_EXPONENT`).

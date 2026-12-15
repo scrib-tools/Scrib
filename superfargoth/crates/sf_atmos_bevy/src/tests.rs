@@ -22,6 +22,7 @@ fn app(fog_scale: f32) -> App {
         .insert_resource(Clouds { settings: CloudSettings::default(), enabled: false, shadows: false, glows: [Vec4::ZERO; GLOWS], temporal: CloudTemporal::default() })
         .insert_resource(Fog { settings: FogSettings::default(), enabled: true, froxels: Some(FroxelSettings::high()), view_ambient: fog_scale })
         .init_resource::<CloudsOrigin>()
+        .init_resource::<GlowReach>()
         .init_resource::<CloudImages>()
         .init_resource::<Scroll>()
         .init_resource::<Slicer>()
@@ -30,6 +31,7 @@ fn app(fog_scale: f32) -> App {
         .init_resource::<FogBankEdges>()
         .init_resource::<FogCloudSplit>()
         .init_resource::<CloudEdgeStable>()
+        .init_resource::<CloudNearEdges>()
         .init_resource::<CumulonimbusShape>()
         .init_resource::<FarStormShape>()
         .init_resource::<FogShadowHeights>()
@@ -259,7 +261,7 @@ fn local_light_scale_reaches_the_fog_lights() {
 #[allow(clippy::float_cmp)] // exact params
 fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
     let mut app = switch_app();
-    for name in ["sky.translucent_fog.reach_m", "sky.translucent_fog.far_media", "sky.far_weather.volume"] {
+    for name in ["sky.translucent_fog.reach_m", "sky.translucent_fog.far_media", "sky.far_weather.volume", "sky.clouds.near_edges"] {
         assert!(TUNABLES.iter().any(|d| d.name() == name), "{name} in the catalogue");
         assert!(app.world().resource::<sf_tunables_bevy::Tunables>().0.id(name).is_some(), "{name} registered");
     }
@@ -294,6 +296,9 @@ fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
     assert!(app.world().resource::<CloudFrame>().far_volume, "the far weather's volume is the default");
     set(&mut app, "sky.far_weather.volume", "false");
     assert!(!app.world().resource::<CloudFrame>().far_volume, "its switch reaches the frame");
+    assert!(app.world().resource::<CloudFrame>().cloud_near_edges, "clouds reach a ridge's outline by default");
+    set(&mut app, "sky.clouds.near_edges", "false");
+    assert!(!app.world().resource::<CloudFrame>().cloud_near_edges, "its switch reaches the frame");
     assert_eq!(app.world().resource::<FroxelVolume>().size, short.size, "the grid stays: the pass writes the froxels alone");
 }
 

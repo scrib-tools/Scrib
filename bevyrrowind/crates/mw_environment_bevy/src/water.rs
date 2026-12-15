@@ -565,14 +565,15 @@ pub(crate) fn add_light_transmittance(app: &mut App) {
 /// light is above the atmosphere (`sf_sky_bevy` `write_light`: colour `tint`, illuminance above it;
 /// Bevy's PBR applies the transmittance per pixel), so the share is the transmittance without the
 /// light's own tint (the moon's `transmittance` holds it, the sun's tint is 1); a channel with no
-/// tint has no light, 0. Off raster (Solari) the light is the ground light already: 1.
+/// tint has no light, 0. Under a storm's deck the water keeps what the deck leaves (`SkyLight::deck_share`): its own
+/// terms do not all read the cloud shadow. Off raster (Solari) the light is the ground light already: 1.
 #[must_use]
 pub(crate) fn sky_light_transmittance(light: &SkyLight, raster: bool) -> Vec3 {
     if !raster {
         return Vec3::ONE;
     }
     let lit = light.tint.cmpgt(Vec3::splat(TINT_EPSILON));
-    Vec3::select(lit, light.transmittance / light.tint.max(Vec3::splat(TINT_EPSILON)), Vec3::ZERO)
+    Vec3::select(lit, light.transmittance / light.tint.max(Vec3::splat(TINT_EPSILON)), Vec3::ZERO) * light.deck_share
 }
 
 /// A tint channel at or under this has no light (a division guard, not a look).

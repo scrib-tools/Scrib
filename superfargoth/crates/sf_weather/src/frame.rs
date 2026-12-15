@@ -15,8 +15,9 @@ use sf_wind::{Wind, WindSource};
 use crate::book::{BookPreset, ClimateIx, PrecipIx, PresetIx, WeatherBook};
 use crate::hash::{self, salt};
 use crate::map::ClimateRaster;
-use crate::records::{CloudTerms, FogTerms, SurfaceRates};
+use crate::records::{BoltTerms, CloudTerms, FogTerms, Lightning, SurfaceRates};
 use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState};
+use crate::strike::{StrikeLand, StrikePoint};
 
 /// Strike rates are capped here (the thinning bound of the schedule), per game hour.
 pub const LIGHTNING_CAP_PER_HOUR: f32 = 120.0;
@@ -86,6 +87,15 @@ pub struct LightningStrike {
     pub fade_s: f32,
     /// Thunder sound, delayed by `distance_m / 343` real seconds.
     pub thunder: Option<RecordId>,
+    /// Draws its bolt and its strokes.
+    pub seed: u64,
+    /// World X, Z when it is placed in the world (else it is camera-relative).
+    pub pos: Option<DVec2>,
+    /// What it hits; `None`: the flash stays in the cloud.
+    pub foot: Option<StrikePoint>,
+    /// Altitude of the cloud base there.
+    pub cloud_base_m: f32,
+    pub bolt: BoltTerms,
 }
 
 /// Speed of sound for thunder delays, m/s.
@@ -103,26 +113,18 @@ impl LightningStrike {
         (500.0 / self.distance_m.max(500.0)).max(0.1)
     }
 
-    /// The flash `t_s` real seconds after the strike: the strike's `flash`
-    /// fading over `fade_s`, flickering with two re-strokes (return strokes
-    /// down the same channel) placed by the strike time. Pure, so every
-    /// peer sees the same flash.
-    pub fn flash_at(&self, t_s: f32) -> f32 {
-        if t_s < 0.0 {
-            return 0.0;
-        }
-        let fade = self.fade_s.max(0.05);
-        let decay = (-t_s / fade).exp();
-        #[expect(clippy::cast_possible_truncation, reason = "a phase")]
-        let phase = (self.time.fract() * 9973.0).fract() as f32;
-        let mut pulse = 0.0_f32;
-        for (gain, at) in [(1.0, 0.0), (0.5, 0.08 + 0.1 * phase), (0.33, 0.25 + 0.15 * phase)] {
-            let dt = t_s - at * fade;
-            if dt >= 0.0 {
-                pulse = pulse.max(gain * (-dt / 0.06).exp());
-            }
-        }
-        (self.flash * (0.35 * decay + 0.65 * pulse)).max(0.0)
+    /// The strokes of its flash (the same for every peer).
+    pub fn strokes(&self) -> crate::Strokes {
+        crate::Strokes::new(&self.bolt.strokes, self.seed, self.fade_s)
+    }
+
+    /// Seen from `camera` (world X, Z): its azimuth and distance.
+    #[allow(clippy::cast_possible_truncation)]
+    fn seen_from(&mut self, at: DVec2, camera: DVec2) {
+        let d = at - camera;
+        self.pos = Some(at);
+        self.azimuth = d.y.atan2(d.x) as f32;
+        self.distance_m = d.length() as f32;
     }
 }
 
@@ -251,6 +253,10 @@ struct Acc {
     dust_tint: glam::Vec3,
     dimming: f32,
     deck_light: [f32; 2],
+    sun_breaks: f32,
+    deck_shadow: f32,
+    deck_sun: f32,
+    eye_dark: f32,
     fog_light: f32,
     glare: f32,
     /// Ambient tint of the presets that have one, and their sky weight.
@@ -333,6 +339,14 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             let w = w.map(|x| x * *wc);
             // Continuous channels.
             add_scaled!(acc.clouds, rec.clouds, w[CLOUDS]; coverage, cloud_type, density, wetness, storm, erosion, base, thickness, speed, cirrus, cirrus_height);
+            // Valley fog (weather/fog.md "Valley fog"): while it is on, a weather that lies in the low ground
+            // keeps a share of its sky-wide fog and swaps its low deck for the one above the fog.
+            let valley = Some(&rec.fog.valley).filter(|v| book.valley_fog && v.density > 0.0);
+            if let Some(deck) = valley.and_then(|v| v.deck) {
+                acc.clouds.base += (deck.base - rec.clouds.base) * w[CLOUDS];
+                acc.clouds.thickness += (deck.thickness - rec.clouds.thickness) * w[CLOUDS];
+                acc.clouds.density += (deck.density - rec.clouds.density) * w[CLOUDS];
+            }
             acc.w_clouds += w[CLOUDS];
             acc.haze += rec.sky.haze * by_hour(&rec.sky.haze_by_hour, input.hour_of_day) * w[SKY];
             acc.dust += rec.sky.dust * w[SKY];
@@ -341,6 +355,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             for (sum, v) in acc.deck_light.iter_mut().zip(rec.sky.deck_light) {
                 *sum += v * w[SKY];
             }
+            add_scaled!(acc, rec.sky, w[SKY]; sun_breaks, deck_shadow, deck_sun, eye_dark);
             acc.fog_light += rec.sky.fog_light * w[SKY];
             acc.glare += rec.sky.sun_glare * w[SKY];
             acc.cloud_ambient += by_hour(&rec.sky.cloud_ambient_by_hour, input.hour_of_day) * w[SKY];
@@ -360,8 +375,13 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             let f = &rec.fog;
             let hf = by_hour(&f.height_by_hour, input.hour_of_day);
             let bf = by_hour(&f.banks_by_hour, input.hour_of_day);
+            let keep = valley.map_or(1.0, |v| v.height_share.clamp(0.0, 1.0));
+            let hf = hf * keep;
             acc.fog.height_density += f.height_density * hf * w[FOG];
-            acc.fog.bank_density += f.bank_density * bf * w[FOG];
+            acc.fog.bank_density += f.bank_density * bf * keep * w[FOG];
+            acc.fog.valley.density += valley.map_or(0.0, |v| v.density) * bf * w[FOG];
+            acc.fog.valley.falloff += f.valley.falloff * w[FOG];
+            acc.fog.valley.lift += f.valley.lift * w[FOG];
             // The precipitation share blends by the fog each weather brings (a share of a density).
             acc.fog.precip_share += f.precip_share.clamp(0.0, 1.0) * f.height_density * hf * w[FOG];
             add_scaled!(acc.fog, f, w[FOG]; height_falloff, height_base, bank_falloff, bank_coverage, albedo, phase_g, ambient);
@@ -424,12 +444,17 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     frame.clouds = clouds.to_weather(direction);
     let mut fog = acc.fog;
     scale!(fog, nf; height_density, bank_density, height_falloff, height_base, bank_falloff, bank_coverage, albedo, phase_g, ambient);
+    scale!(fog.valley, nf; density, falloff, lift);
     fog.precip_share = if fog.height_density > 0.0 { (fog.precip_share * nf / fog.height_density).clamp(0.0, 1.0) } else { 0.0 };
     frame.fog = fog.to_settings(wind.velocity);
     frame.sky = Weather {
         cloud_cover: frame.clouds.mean_cover(),
         overcast_dimming: acc.dimming * ns,
         deck_light: if acc.w_sky > 0.0 { acc.deck_light.map(|v| v * ns) } else { [1.0; 2] },
+        sun_breaks: acc.sun_breaks * ns,
+        deck_shadow: if acc.w_sky > 0.0 { acc.deck_shadow * ns } else { sf_sky::DECK_SHADOW },
+        deck_sun: if acc.w_sky > 0.0 { acc.deck_sun * ns } else { 1.0 },
+        eye_dark: if acc.w_sky > 0.0 { acc.eye_dark * ns } else { 1.0 },
         fog_light: if acc.w_sky > 0.0 { acc.fog_light * ns } else { 1.0 },
         haze: acc.haze * ns,
         dust: acc.dust * ns,
@@ -446,7 +471,8 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     frame.wind_mid_speed = acc.wind_mid * nw;
     frame.lightning_per_hour = lightning_rate;
 
-    let mut extinction = frame.fog.extinction_at(input.altitude, 0.0);
+    // Standing in the low ground: the valley fog at its full density.
+    let mut extinction = frame.fog.extinction_at(input.altitude, 0.0) + frame.fog.valley.density;
     for e in &frame.precip {
         extinction += book.precip_kind(e.kind).extinction.max(0.0) * e.intensity;
     }
@@ -486,6 +512,7 @@ fn zero_fog() -> FogTerms {
         albedo: glam::Vec3::ZERO,
         phase_g: 0.0,
         ambient: 0.0,
+        valley: crate::ValleyFogTerms { falloff: 0.0, lift: 0.0, ..crate::ValleyFogTerms::default() },
         ..FogTerms::default()
     }
 }
@@ -551,10 +578,7 @@ fn strikes(book: &WeatherBook, state: &WeatherState, climate: ClimateIx, weight:
                 continue;
             }
             let l = book.p(p).record.lightning.as_ref().expect("heaviest has lightning");
-            let thunder = (!l.thunder.is_empty()).then(|| {
-                let j = (hash::mix(h ^ 4) % l.thunder.len() as u64) as usize;
-                l.thunder[j].clone()
-            });
+            let thunder = thunder(l, h);
             let d = hash::unit(hash::mix(h ^ 3)) as f32;
             out.push(LightningStrike {
                 time,
@@ -564,9 +588,26 @@ fn strikes(book: &WeatherBook, state: &WeatherState, climate: ClimateIx, weight:
                 flash: l.flash,
                 fade_s: l.fade_s,
                 thunder,
+                seed: h,
+                pos: None,
+                foot: None,
+                cloud_base_m: cloud_base(book, &blend),
+                bolt: l.bolt,
             });
         }
     }
+}
+
+/// The thunder of the strike `seed`.
+#[allow(clippy::cast_possible_truncation)]
+fn thunder(l: &Lightning, seed: u64) -> Option<RecordId> {
+    (!l.thunder.is_empty()).then(|| l.thunder[(hash::mix(seed ^ 4) % l.thunder.len() as u64) as usize].clone())
+}
+
+/// The cloud base of a blend, meters (cloud channel).
+fn cloud_base(book: &WeatherBook, blend: &[(PresetIx, [f32; CHANNELS])]) -> f32 {
+    let (sum, weight) = blend.iter().fold((0.0, 0.0), |(s, n), (p, w)| (s + book.p(*p).record.clouds.base * w[CLOUDS], n + w[CLOUDS]));
+    if weight > 0.0 { sum / weight } else { 0.0 }
 }
 
 /// Poisson-distributed count with mean `lambda` by CDF inversion (capped at 63).
@@ -589,22 +630,72 @@ pub const WORLD_STRIKE_CELL_M: f64 = 2000.0;
 /// How far from the camera world strikes are placed, meters (storms past it are the clouds' business).
 pub const WORLD_STRIKE_RADIUS_M: f64 = 16_000.0;
 
+/// What world strikes hit: the same for every peer.
+#[derive(Clone, Copy, Default)]
+pub struct StrikeGround<'a> {
+    /// `None`: not known (yet), the flashes stay in the clouds.
+    pub land: Option<&'a dyn StrikeLand>,
+    /// Added to the weather's cloud bases, meters (a per-world setting).
+    pub cloud_base_lift_m: f32,
+}
+
+/// A strike called by a spell, a quest or a test: at `at` (world X, Z), hitting exactly the altitude `altitude`, or
+/// seeking the highest place around when `None`. Its looks and its cloud base are those of the weather of `climate` at
+/// `time` (the default lightning where that weather has none).
+#[allow(clippy::too_many_arguments)]
+pub fn called_strike(
+    book: &WeatherBook,
+    state: &WeatherState,
+    ground: &StrikeGround,
+    climate: ClimateIx,
+    camera: DVec2,
+    time: f64,
+    (at, altitude): (DVec2, Option<f32>),
+    seed: u64,
+) -> LightningStrike {
+    let blend = state.blend(book, climate, time);
+    let l = strike_rate(book, &blend).1.and_then(|p| book.p(p).record.lightning.clone()).unwrap_or_default();
+    let cloud_base_m = cloud_base(book, &blend) + ground.cloud_base_lift_m;
+    let foot = match altitude {
+        Some(y) => Some(StrikePoint { pos: at, ground: y, top: y }),
+        None => ground.land.and_then(|land| crate::strike::pick(&l.bolt.seek, land, seed, at, cloud_base_m)),
+    };
+    let mut strike = LightningStrike {
+        time,
+        climate,
+        azimuth: 0.0,
+        distance_m: 0.0,
+        flash: l.flash,
+        fade_s: l.fade_s,
+        thunder: thunder(&l, seed),
+        seed,
+        pos: None,
+        foot,
+        cloud_base_m,
+        bolt: l.bolt,
+    };
+    strike.seen_from(foot.map_or(at, |f| f.pos), camera);
+    strike
+}
+
 /// Strikes placed in world space (`WE4e`): a pure function of the seed, the
 /// time bucket and the grid cell (thinned like [`strikes`] by the rate of the
 /// climate that owns the spot), so co-op peers agree without messages. The
 /// disk of radius [`WORLD_STRIKE_RADIUS_M`] around `camera` carries the
 /// climates' rate in total (`lightning_per_hour` is per disk, as for the
-/// camera's own frame). Each strike's azimuth and distance are from `camera`;
-/// `out` gets `(strike, world X, Z)`.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, clippy::many_single_char_names)]
+/// camera's own frame). Each strike's azimuth and distance are from `camera`.
+/// With a `ground` it seeks the highest place around its spot ([`crate::strike`]);
+/// where none lies under the cloud it stays at its spot, inside the cloud.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, clippy::many_single_char_names, clippy::too_many_arguments)]
 pub fn world_strikes(
     book: &WeatherBook,
     state: &WeatherState,
     raster: &ClimateRaster,
+    ground: &StrikeGround,
     camera: DVec2,
     from: f64,
     to: f64,
-    out: &mut Vec<(LightningStrike, DVec2)>,
+    out: &mut Vec<LightningStrike>,
 ) {
     if to <= from || to - from > LIGHTNING_MAX_SPAN_HOURS {
         return;
@@ -644,20 +735,25 @@ pub fn world_strikes(
                         continue;
                     }
                     let l = book.p(p).record.lightning.as_ref().expect("heaviest has lightning");
-                    let thunder = (!l.thunder.is_empty()).then(|| l.thunder[(hash::mix(h ^ 4) % l.thunder.len() as u64) as usize].clone());
-                    let d = pos - camera;
-                    out.push((
-                        LightningStrike {
-                            time,
-                            climate,
-                            azimuth: d.y.atan2(d.x) as f32,
-                            distance_m: d.length() as f32,
-                            flash: l.flash,
-                            fade_s: l.fade_s,
-                            thunder,
-                        },
-                        pos,
-                    ));
+                    let thunder = thunder(l, h);
+                    let cloud_base_m = cloud_base(book, &blend) + ground.cloud_base_lift_m;
+                    let foot = ground.land.and_then(|land| crate::strike::pick(&l.bolt.seek, land, h, pos, cloud_base_m));
+                    let mut strike = LightningStrike {
+                        time,
+                        climate,
+                        azimuth: 0.0,
+                        distance_m: 0.0,
+                        flash: l.flash,
+                        fade_s: l.fade_s,
+                        thunder,
+                        seed: h,
+                        pos: None,
+                        foot,
+                        cloud_base_m,
+                        bolt: l.bolt,
+                    };
+                    strike.seen_from(foot.map_or(pos, |f| f.pos), camera);
+                    out.push(strike);
                 }
             }
         }

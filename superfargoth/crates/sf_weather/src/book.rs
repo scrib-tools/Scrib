@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use sf_records::{RecordDb, RecordId};
 
 use crate::hash;
-use crate::records::{Climate, CloudGenus, CloudTerms, PrecipKind, WeatherPreset};
+use crate::records::{Climate, CloudGenus, CloudTerms, PrecipKind, SkyTerms, WeatherPreset};
 
 /// Index of a preset in a [`WeatherBook`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -59,6 +59,9 @@ pub struct WeatherBook {
     climate_index: HashMap<RecordId, ClimateIx>,
     /// Unresolved references and bad values, for the mod report.
     pub warnings: Vec<String>,
+    /// Weathers with [`crate::ValleyFogTerms`] lie in the low ground instead of filling the whole sky
+    /// (weather/fog.md "Valley fog"); the renderer's switch sets it.
+    pub valley_fog: bool,
 }
 
 fn ix(i: usize) -> u32 {
@@ -117,6 +120,11 @@ impl WeatherBook {
     /// consistent: use [`WeatherBook::set_genus`] to change the genus.
     pub fn set_clouds(&mut self, p: PresetIx, clouds: CloudTerms) {
         self.presets[p.0 as usize].record.clouds = clouds;
+    }
+
+    /// Replaces preset `p`'s sky terms (a live edit, as [`WeatherBook::set_clouds`]).
+    pub fn set_sky(&mut self, p: PresetIx, sky: SkyTerms) {
+        self.presets[p.0 as usize].record.sky = sky;
     }
 
     /// Points preset `p` at the genus record `genus` and sets its `cloud_type` to the genus's position (as

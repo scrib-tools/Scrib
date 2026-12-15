@@ -46,3 +46,14 @@ fn bank_tap(t: f32, near: vec2<f32>, far: vec2<f32>) -> vec2<f32> {
     let e = max(max(ln - lt, lt - lf), 0.0) / DEPTH_SIGMA;
     return vec2(mix(near.y, far.y, s), exp(-0.5 * e * e) + DEPTH_FLOOR);
 }
+
+// The cut depth with the near clouds' mean distance as a share of the nearest surface's (`near_edges`;
+// `sf_atmos::cloud_edges::cut_encode`): whole meters rounded up, so an open texel stays at or past
+// `clouds.far`, plus the share below 1.
+fn cut_encode(cut: f32, near_share: f32) -> f32 {
+    return ceil(cut) + clamp(near_share, 0.0, 0.99);
+}
+
+fn cut_near_share(v: f32) -> f32 {
+    return fract(v);
+}

@@ -405,3 +405,22 @@ and UE5 Volumetric Cloud reconstruct the cloud layer at a fixed low-res footprin
 covered pixels) and reject history by depth discontinuity with a neighbourhood fallback, which is what this
 does. Expected cost ≈ 0 ms (same loads; one extra shell intersection per traced texel). Risk: a little sky
 bleeding at silhouettes from the wider far side of the window (WE-14).
+
+#### Clouds up to the nearest surface (BG-291, 2026-12-15)
+
+- Problem: a trace texel marches to the furthest surface of its window. Over a ridge and the sky that is the sky, whose clouds lie mostly
+  behind the ridge, so the composite dropped them for the ridge's pixels; with no other texel of their depth in reach those pixels got no
+  cloud. A low deck in front of a far ridge (a foggy region's deck, 40-220 m) ended short of its outline in steps of a texel block.
+- Fix, the rule of UE5's volumetric clouds and Nubis (min and max depth per low-res texel; the ground fog has it since FOG-BANK): a window
+  holding two surfaces marches the low clouds a second time, to the nearest one, with that ray's own steps. Third target `near`
+  (`Rgba16Float`) in trace and history; its surface distance is the near pair in `dist` A (now not cut at the fog's far), its clouds' mean
+  distance the fraction of `dist` B (`cut_encode`). The resolve matches its history by the surface's distance; the composite gives a
+  geometry pixel its own cut texel first, else the near clouds of one whose nearest surface is at its depth.
+- Switch `sky.clouds.near_edges` (on). Off with `--off fogbank` (no pairs) and while the far weather sits in the cloud colour.
+- Cost: one short march on texels over a depth edge, one more half-res target. Not measured. The translucent media pass still reads the
+  far value only.
+- Guards: `sf_atmos::cloud_edges` (ridge in front of sky, hill in front of ridge; the old rule fails it),
+  `clouds_up_to_the_nearest_surface_compile`, the switch in `translucent_fog_tunables_reach_the_volume_and_the_frame`.
+
+## Storm light (as built 2026-12-16, BG-288)
+Thunderstorm only, as data: `sky.sun_breaks` 1, `sky.deck_shadow` 0.99, `sky.deck_sun` 1, `sky.eye_dark` 0.4. How it works: wiki `sky-atmosphere-weather.md`. Guarded by `mw_environment_bevy` `deck_gaps_tests`; scene `storm-light`.

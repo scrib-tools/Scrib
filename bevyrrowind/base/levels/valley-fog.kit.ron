@@ -1,0 +1,18 @@
+// Fog that lies in the valleys (FG-15, weather/fog.md "Valley fog"; `scene valley-fog`): Molag Mar's Foggy weather, east of the
+// camera. New = fog in the low ground, the hills stand out of it; old = Foggy as a low cloud sheet and a thin haze.
+Kit(
+  title: "Valley fog",
+  sections: [
+    ( name: "Valley fog", rows: [
+      Ab( id: "valley", label: "Valley fog", tunable: "sky.fog.valley", a: ( value: "true", label: "new" ), b: ( value: "false", label: "old (flat sheet)" ) ),
+    ]),
+  ],
+  checks: [
+    ( id: "FG-15", look_for: "first stay: the middle of the view, 0.5 to 1.5 km away; flip Valley fog between new and old. Then, with new, fly straight ahead down into the fog and stop on the ground", questions: [
+      "From afar, with new: does the fog lie in the low ground, with the hills standing out of it?",
+      "With new, is the flat white sheet gone?",
+      "Flying in: is it the same fog all the way, without a jump?",
+      "Inside, on the ground: is the sight distance pleasant?",
+    ]),
+  ],
+)

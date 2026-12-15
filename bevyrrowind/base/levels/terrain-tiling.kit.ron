@@ -25,6 +25,10 @@ Kit(
       "At the default 0.05 m do feet, shadows or grass look like they float or sink (feet follow the flat ground: above ~8 cm they will)?",
       "Which height looks right to you (read it off the slider)?",
     ]),
+    ( id: "TR-AT2", look_for: "stand on the cobbled street and look at the stones 2-10 m ahead, then walk down it", questions: [
+      "Are all paving stones whole, none cut or doubled?",
+      "Looking down the street, does a repeating pattern bother you?",
+    ]),
     ( id: "TR-AT1", look_for: "stand still; look at the ground near you (~10 m) and toward the hillside (~100 m) on each side of row 1, then at the steepest rock faces on each side of row 2", questions: [
       "With ground layers all plain, do you see a repeating grid or stamp pattern at ~10 m?",
       "And at ~100 m?",

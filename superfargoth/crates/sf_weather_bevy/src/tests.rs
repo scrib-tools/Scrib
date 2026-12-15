@@ -364,7 +364,7 @@ fn transition_glides_clouds_lead() {
     assert!(cloud_half.unwrap() < fog_half.unwrap(), "{cloud_half:?} {fog_half:?}");
 }
 
-fn storm_app() -> App {
+pub(crate) fn storm_app() -> App {
     let storm = WeatherPreset {
         precipitation: vec![sf_weather::PrecipTerm { kind: id("rain"), intensity: 0.8 }],
         cues: vec![sf_weather::Cue { sound: id("rain_loop"), volume: 1.0 }],
@@ -415,14 +415,14 @@ fn frame_drives_precip_cues_and_lightning() {
     for _ in 0..400 {
         app.world_mut().resource_mut::<GameClock>().skip(hours_ms(0.05));
         app.update();
-        if app.world().resource::<LightningFlash>().strike.is_some() {
+        if !app.world().resource::<LightningFlash>().live.is_empty() {
             struck = true;
             break;
         }
     }
     assert!(struck, "no strike");
     let flash = app.world().resource::<LightningFlash>();
-    assert!(flash.level > 0.5 && flash.age_s == 0.0, "{flash:?}");
+    assert!(flash.level > 0.5, "{flash:?}");
     // No real clock in the test: the thunder is due now (delay counted from 0
     // only when real time runs), so it waits; the light spawns next frame.
     app.update();
@@ -611,4 +611,25 @@ fn the_books_genus_table_reaches_the_cloud_shape_and_follows_a_new_book() {
     app.insert_resource(WeatherRecords(Arc::new(book)));
     app.update();
     assert_eq!(app.world().resource::<sf_atmos_bevy::CloudShape2>().0.genus.at(0.2).erosion, 2.5);
+}
+
+/// `sky.fog.valley` switches the book, live, and again after a hot reload replaced it.
+#[test]
+fn the_valley_switch_follows_its_tunable_and_survives_a_reload() {
+    let mut app = sky_app();
+    app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+    let on = |app: &App| app.world().resource::<WeatherRecords>().0.valley_fog;
+    app.update();
+    assert_eq!(on(&app), FOG_VALLEY.default_value());
+    for value in [false, true] {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("sky.fog.valley", if value { "true" } else { "false" }, sf_tunables_bevy::SetBy::Console));
+        app.update();
+        app.update();
+        assert_eq!(on(&app), value);
+        let mut book = (*app.world().resource::<WeatherRecords>().0).clone();
+        book.valley_fog = !value;
+        app.world_mut().resource_mut::<WeatherRecords>().0 = Arc::new(book);
+        app.update();
+        assert_eq!(on(&app), value, "a reloaded book keeps the switch");
+    }
 }

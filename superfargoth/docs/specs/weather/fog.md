@@ -270,3 +270,29 @@ precipitation, so a storm region drew none of them. As built:
 - Guards: `sf_atmos::far_weather_tests` (silhouette), `blended_and_solid_get_the_same_medium_inside_a_curtain`,
   `every_weather_fogs_blended_and_solid_surfaces_alike`, `far_weather_has_one_reader_and_leaves_the_cloud_colour`, ignored GPU test
   `far_weather_passes_build_and_run`.
+
+### Valley fog (owner 2026-12-15; built, `sky.fog.valley` on, look awaiting the owner: FG-15)
+
+Why: Foggy was a cloud deck at 40 m (a flat white sheet from afar), and height fog is exponential over sea level, so no inland valley fills.
+
+- **Technique:** RDR2's fog map (Bauer, SIGGRAPH 2019 Advances, slides 20-21): a 2-D map around the player with fog start height, falloff
+  and density, by weather and time of day, added to the global height fog.
+- **Reuse check (2026-12-15):** Bevy 0.20 `FogVolume` (`bevy_light/src/volumetric.rs`) is a unit cube with an optional 3-D density texture,
+  no height field; `bevy_exponential_height_fog` (MIT, Bevy 0.18) is two sea-level layers, which we have; UE Local Fog Volumes are placed
+  spheres. None follows terrain: ours, on the far weather volume's pattern.
+- **Built:** `ValleyFogTerms` (`fog.valley` in a weather: density, falloff, lift, `height_share`, `deck`), hour curve = `banks_by_hour`; switched
+  by `WeatherBook::valley_fog` (a bare book: off; `sky.fog.valley`, on, sets it in the game). Weather map layer E = (density per km, falloff, lift), so density always
+  comes from the weather at the place. `sf_atmos::valley_fog` = the CPU twin: `low_ground`, `spread` (the sideways fade), `column`, `read`.
+- **Foggy's sky with it on:** the same cover as a sheet at 1500 m, thickness x density kept, so the daylight model's inputs do not change.
+- **As built, drawing (`sf_atmos_bevy/src/fog_map.rs`):** `FogGround` (low ground, 256 x 64 m, from the game, off the frame; none: flat at sea
+  level) -> `atmos_fog_map` (ground + layer E spread over `sky.fog.valley_fade_m`; runs when an input changed) -> `atmos_valley_fog` (per view and
+  frame, 64 quadratic slices of optical depth, no scene depth, reach 8.2 km). Independent of `map_per_sample` and the far weather term.
+- **Two rows per fog tile:** the top of the fog is a thin edge at a grazing angle; blending between rows errs by 0.18 in transmittance with one row,
+  0.05 with two (`valley_rows_hold_the_fogs_edge`). Volume 160x180x64 RGBA16F at the High froxel grid, 14.7 MB. GPU cost not measured.
+- **Readers:** `fog_column` (solid and blended, through `medium_to`) and the sun visibility's weights take `read(d) - read(start)`; the froxels take
+  the map's density per point. `Fog.valley.w` 0: none. Guards: `every_fog_reader_takes_the_valley_fog`, `every_weather_fogs_blended_and_solid_surfaces_alike`.
+- **The ground (the game's adapter, `mw_exterior_bevy/src/fog_ground.rs`):** one terrain level, 64 m samples, resident to 16 km and loaded before the
+  finer ones (a coarse sample is the fine one at the same place), so streaming changes nothing; filtered with an apron of two radii, so a recenter
+  changes no place. No tile: the water surface. The grid follows the camera in steps of 512 m. It reads the exterior worldspace only.
+- **Guards:** `fog_ground::tests`, `valley_fog_tests` (the scene over the real land), `an_override_of_the_fade_widens_the_border`,
+  `valley_fog_keeps_foggys_daylight`. **Left:** GPU cost; a GPU-filled world has no coarse height tiles, so its fog lies at sea level.

@@ -718,6 +718,8 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
             edge_noise_m: 48.0,
             ..sf_atmos_bevy::sf_atmos::StormShape::default()
         }));
+        app.add_plugins(crate::fog_ground::FogGroundPlugin);
+        app.add_plugins(crate::strike_land::StrikeLandPlugin { store: options.store.clone(), manifest: manifest.clone() });
         if !perf.off.has(Part::FarShadows) {
             app.add_systems(
                 PostUpdate,

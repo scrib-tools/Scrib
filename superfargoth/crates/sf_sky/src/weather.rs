@@ -17,6 +17,28 @@ use crate::exposure::DAY_DEG;
 /// Sun elevation from which [`Weather::deck_light`]'s second value holds, degrees.
 pub const DECK_HIGH_DEG: f32 = 45.0; // tunables: const (definition: the elevation the weather data is given at)
 
+/// [`Weather::deck_shadow`] of a weather that says nothing: the cloud renderer's own (`sf_atmos::CloudLook`).
+pub const DECK_SHADOW: f32 = 0.9; // tunables: const (the renderer's default, held equal by a test in sf_weather_bevy)
+
+/// What a weather with breaks does to the light at one instant, its terms faded to every other weather's with the sun
+/// on the horizon and by night, when nothing comes through the gaps.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeckTerms {
+    /// How far the beam is open now, `[0, 1]` ([`Weather::breaks_at`]).
+    pub breaks: f32,
+    /// [`Weather::deck_shadow`], [`Weather::deck_sun`] and [`Weather::eye_dark`] now.
+    pub shadow: f32,
+    pub sun: f32,
+    pub eye_dark: f32,
+}
+
+impl Default for DeckTerms {
+    fn default() -> Self {
+        Self { breaks: 0.0, shadow: DECK_SHADOW, sun: 1.0, eye_dark: 1.0 }
+    }
+}
+
 /// The current weather, as continuous values that blend linearly.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -30,6 +52,20 @@ pub struct Weather {
     /// than its cover takes. A storm cloud blocks most with the sun over it and least when the light
     /// comes in under its edge. The sun only: the night is the floor's.
     pub deck_light: [f32; 2],
+    /// How far the beam keeps the sun the deck takes from the land, `[0, 1]`, with the sun from [`DAY_DEG`] up: the direct light is then cut only by what
+    /// stands in its way (a cloud shadow map), so a gap in the deck lights the ground under it. `0`: the cover and
+    /// [`Self::deck_light`] cut it everywhere. What the sky, the haze and the deck itself get stays at
+    /// [`Self::sun_light_factor`] either way ([`crate::SkyLight::deck_share`]).
+    pub sun_breaks: f32,
+    /// With [`Self::sun_breaks`]: how much of the direct sun the deck's shadow takes from the land under its thick parts,
+    /// `[0, 1]` (the strength of the cloud shadow map). The default is every other weather's.
+    pub deck_shadow: f32,
+    /// With [`Self::sun_breaks`]: multiplier on the sunlight that lights the clouds themselves. `1`: what the deck leaves
+    /// of the sun ([`crate::SkyLight::deck_share`]), as without breaks.
+    pub deck_sun: f32,
+    /// With [`Self::sun_breaks`]: share of the eye's usual adaptation to a scene darker than its place expects
+    /// ([`crate::exposure::Adaptation`]). `1`: all of it; `0`: the dark stays as dark as the schedule shows it.
+    pub eye_dark: f32,
     /// Share of the day's light (the sky's and the deck's) that the weather's fog scatters, the sun from
     /// [`DAY_DEG`] up; all of it with the sun on the horizon and by night. `1`: as bright as light from
     /// every side makes it, which under a thick deck is brighter than the deck itself.
@@ -69,6 +105,10 @@ impl Default for Weather {
             cloud_cover: 0.0,
             overcast_dimming: 0.8,
             deck_light: [1.0; 2],
+            sun_breaks: 0.0,
+            deck_shadow: DECK_SHADOW,
+            deck_sun: 1.0,
+            eye_dark: 1.0,
             fog_light: 1.0,
             haze: 1.0,
             dust: 0.0,
@@ -94,6 +134,10 @@ impl Weather {
             cloud_cover: mix(self.cloud_cover, to.cloud_cover),
             overcast_dimming: mix(self.overcast_dimming, to.overcast_dimming),
             deck_light: [mix(self.deck_light[0], to.deck_light[0]), mix(self.deck_light[1], to.deck_light[1])],
+            sun_breaks: mix(self.sun_breaks, to.sun_breaks),
+            deck_shadow: mix(self.deck_shadow, to.deck_shadow),
+            deck_sun: mix(self.deck_sun, to.deck_sun),
+            eye_dark: mix(self.eye_dark, to.eye_dark),
             fog_light: mix(self.fog_light, to.fog_light),
             haze: mix(self.haze, to.haze),
             dust: mix(self.dust, to.dust),
@@ -132,6 +176,30 @@ impl Weather {
         let high = (elevation.sin() / DECK_HIGH_DEG.to_radians().sin()).clamp(0.0, 1.0);
         let [low, top] = self.deck_light;
         self.direct_light_factor() * (low + (top - low) * high).clamp(0.0, 1.0)
+    }
+
+    /// Multiplier on the sun's beam at `elevation` radians: [`Self::sun_light_factor`], opened toward the whole sun by
+    /// [`Self::sun_breaks`].
+    pub fn beam_factor(&self, elevation: f32) -> f32 {
+        let deck = self.sun_light_factor(elevation);
+        deck + (1.0 - deck) * self.breaks_at(elevation)
+    }
+
+    /// [`Self::sun_breaks`] with the sun at `elevation` radians: all of it from [`DAY_DEG`] up, none on the horizon.
+    pub fn breaks_at(&self, elevation: f32) -> f32 {
+        self.sun_breaks.clamp(0.0, 1.0) * (elevation.to_degrees() / DAY_DEG).clamp(0.0, 1.0)
+    }
+
+    /// The deck's terms with the sun at `elevation` radians; the default without breaks.
+    pub fn deck_terms(&self, elevation: f32) -> DeckTerms {
+        let (breaks, plain) = (self.breaks_at(elevation), DeckTerms::default());
+        let open = |from: f32, to: f32| from + (to - from) * breaks;
+        DeckTerms {
+            breaks,
+            shadow: open(plain.shadow, self.deck_shadow.clamp(0.0, 1.0)),
+            sun: open(plain.sun, self.deck_sun.max(0.0)),
+            eye_dark: open(plain.eye_dark, self.eye_dark.clamp(0.0, 1.0)),
+        }
     }
 
     /// Multiplier on the fog's sky fill with the sun at `elevation` radians ([`Self::fog_light`]).

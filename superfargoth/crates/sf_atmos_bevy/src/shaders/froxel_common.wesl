@@ -6,6 +6,7 @@
 // own distance.
 
 import super::fog::{Fog, fog_depths};
+import super::valley_fog::valley_read;
 
 // A point light lit into the fog (the nearest ones, chosen on the CPU).
 struct FogLight {
@@ -111,9 +112,10 @@ fn cloud_in_fog(full: vec4<f32>, front: vec4<f32>, cloud: vec4<f32>) -> vec4<f32
 // on, so the near fog isn't counted twice. `h_cam` is the camera's altitude over the planet, `mu`
 // the ray's vertical cosine, `ratio` the bank modulation, `src` the analytic layers' source
 // radiance (albedo × lights × exposure). The composite fogs opaque pixels with it, the translucent
-// media pass (`translucent_media.wesl`) fills its volume with it. CPU twin:
+// media pass (`translucent_media.wesl`) fills its volume with it. `valley`: the valley fog's optical
+// depth volume (`valley_march.wesl`), read under the same light. CPU twin:
 // `sf_atmos::translucent::fog_column`.
-fn fog_column(fx: Froxels, volume: texture_3d<f32>, samp: sampler, uv: vec2<f32>, fog: Fog, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, dist: f32) -> vec4<f32> {
+fn fog_column(fx: Froxels, volume: texture_3d<f32>, samp: sampler, valley: texture_3d<f32>, uv: vec2<f32>, fog: Fog, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, dist: f32) -> vec4<f32> {
     var front = vec4(0.0, 0.0, 0.0, 1.0);
     var start = 0.0;
     if fx.enabled != 0u {
@@ -121,7 +123,8 @@ fn fog_column(fx: Froxels, volume: texture_3d<f32>, samp: sampler, uv: vec2<f32>
         front = froxel_fog(fx, volume, samp, uv, start);
     }
     let tau = fog_depths(fog, h_cam, mu, start, dist - start);
-    let t = exp(-(tau.x + tau.y * ratio));
+    let low = max(valley_read(valley, samp, uv, fog.valley.w, dist) - valley_read(valley, samp, uv, fog.valley.w, start), 0.0);
+    let t = exp(-(tau.x + tau.y * ratio + low));
     let far_light = select(vec3(0.0), src * (1.0 - t), t < 0.9999);
     return vec4(front.rgb + front.a * far_light, front.a * t);
 }

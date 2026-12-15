@@ -1,0 +1,24 @@
+// Lightning (`scene lightning`): the buttons call a strike ahead of the camera, another bolt at every press; the storm strikes on
+// its own too. Sliders act from the next strike on (thickness) or at once. Shape of the bolts: `lightning.bolt` of a weather.
+Kit(
+  title: "Lightning",
+  sections: [
+    ( name: "Lightning", rows: [
+      Button( id: "near", label: "Strike near", action: "lightning-near" ),
+      Button( id: "far", label: "Strike far", action: "lightning-far" ),
+      Slider( id: "brightness", label: "Brightness of the bolt", tunable: "sky.lightning.bolt_brightness", min: 0, max: 400, step: 5 ),
+      Slider( id: "thickness", label: "Thickness of the bolt", tunable: "sky.lightning.bolt_px", min: 0.5, max: 12, step: 0.5, unit: "px" ),
+      Slider( id: "glow", label: "Glow inside the clouds", tunable: "sky.lightning.cloud_glow", min: 0, max: 5, step: 0.05 ),
+      Slider( id: "flash", label: "Strength of the flash at night", tunable: "sky.lightning.flash_max", min: 0, max: 10, step: 0.1 ),
+      Toggle( id: "reduced", label: "Reduced flashes", tunable: "sky.lightning.reduced" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WE-25", look_for: "press Strike near a few times, then Strike far, looking ahead; then move the sliders", questions: [
+      "Does the bolt read as real lightning: its path, its forks, its flicker?",
+      "Does it fade into the cloud without a cut, and does the cloud glow softly where it goes in?",
+      "Does it hit something that makes sense (the tallest thing around)?",
+      "Which brightness, thickness and glow look best to you (read them off the panel)?",
+    ]),
+  ],
+)

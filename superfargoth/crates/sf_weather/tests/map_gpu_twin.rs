@@ -132,7 +132,7 @@ impl Gpu {
             let o = (layer * n + i) * 4;
             [halves[o], halves[o + 1], halves[o + 2], halves[o + 3]]
         };
-        (0..n).map(|i| MapTexel { a: px(0, i), b: px(1, i), c: px(2, i), d: px(3, i), look: None }).collect()
+        (0..n).map(|i| MapTexel { a: px(0, i), b: px(1, i), c: px(2, i), d: px(3, i), e: px(4, i), look: None }).collect()
     }
 }
 
@@ -166,6 +166,8 @@ fn rows() -> Vec<ClimateRow> {
             ch[row::BASE] = 900.0 + 650.0 * i as f32;
             ch[row::THICKNESS] = 400.0 + 900.0 * i as f32;
             ch[row::FOG_DENSITY] = 2e-4 * (i + 1) as f32;
+            ch[row::VALLEY_DENSITY] = 5e-3 * i as f32;
+            ch[row::VALLEY_FALLOFF] = 20.0 + 5.0 * i as f32;
             ClimateRow { ch, look: None }
         })
         .collect()

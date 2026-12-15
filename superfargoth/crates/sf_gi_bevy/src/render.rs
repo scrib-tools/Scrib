@@ -190,6 +190,9 @@ fn extract(
     spawn_near: Extract<Query<&'static sf_sky_bevy::SpawnShadowBias>>,
     spots: LightQuery<SpotLight>,
     suns: LightQuery<DirectionalLight>,
+    // What a storm's deck leaves of the sun (`sf_sky::SkyLight::deck_share`): the probes' sun ray does not read the cloud
+    // shadow map, so its gaps are not the probes'.
+    decks: Extract<Query<&'static bevy_pbr::DirectionalLightAtmosphereScatter, With<sf_sky_bevy::SunLight>>>,
     mut tracker: ResMut<GiLightTracker>,
     mut out: ResMut<ExtractedGi>,
 ) {
@@ -263,7 +266,7 @@ fn extract(
         .iter()
         .filter(|(_, light, _, visible, layers)| light.illuminance > 0.0 && seen(visible, *layers))
         .max_by(|a, b| a.1.illuminance.total_cmp(&b.1.illuminance))
-        .map(|(_, light, transform, _, _)| (transform.back().as_vec3(), linear(light.color) * light.illuminance));
+        .map(|(entity, light, transform, _, _)| (transform.back().as_vec3(), linear(light.color) * light.illuminance * decks.get(entity).map_or(1.0, |s| s.0)));
 }
 
 /// What the atlases were made for: a new volume entity, grid or place makes new ones.

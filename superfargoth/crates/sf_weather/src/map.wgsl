@@ -2,7 +2,7 @@
 // `ClimateRaster::site_at` + `WeatherMap::blend` (map.rs). One thread per
 // map texel: its climate weights from the raster (own square + the nearest
 // other climate within the reach, `border_blend`), then the blend of the
-// two table rows, written to layers A, B, C, D at the texel's toroidal storage
+// two table rows, written to layers A, B, C, D, E at the texel's toroidal storage
 // index (world texel mod size). Rects select what to write: the full window
 // or the strips that entered it on a recenter.
 
@@ -28,8 +28,9 @@ struct MapParams {
 @group(0) @binding(0) var<uniform> params: MapParams;
 // Each square's climate as a table row index.
 @group(0) @binding(1) var<storage, read> raster: array<u32>;
-// Three vec4 per row: A coverage, type, wetness, storm; B base, thickness,
-// density, erosion; C cirrus, precipitation, height-fog density, dimming.
+// Five vec4 per row: A coverage, type, wetness, storm; B base, thickness,
+// density, erosion; C cirrus, precipitation, height-fog density, dimming;
+// D precipitation extinction and tint; E valley fog (density, falloff, lift).
 @group(0) @binding(2) var<storage, read> rows: array<vec4<f32>>;
 @group(0) @binding(3) var map_out: texture_storage_2d_array<rgba16float, write>;
 
@@ -104,10 +105,10 @@ fn resolve(@builtin(global_invocation_id) id: vec3<u32>) {
         w = border_weight(best_d, params.band_m);
     }
     let s = ((t % params.size) + params.size) % params.size;
-    for (var k = 0u; k < 4u; k += 1u) {
-        var v = rows[own * 4u + k] * w;
+    for (var k = 0u; k < 5u; k += 1u) {
+        var v = rows[own * 5u + k] * w;
         if found && w < 1.0 {
-            v += rows[best_c * 4u + k] * (1.0 - w);
+            v += rows[best_c * 5u + k] * (1.0 - w);
         }
         textureStore(map_out, s, k, v);
     }

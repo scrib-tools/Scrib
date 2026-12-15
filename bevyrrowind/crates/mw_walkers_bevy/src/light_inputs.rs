@@ -312,9 +312,10 @@ fn hook_lights(spawners: Option<ResMut<PlacementSpawners>>) {
 // --- Sky --------------------------------------------------------------------------------------
 
 /// Horizontal illuminance one sky light puts on level ground, lux: the beam reaching the ground
-/// through the plane (`sin(elevation)`, 0 below the horizon) plus its sky fill.
+/// through the plane (`sin(elevation)`, 0 below the horizon) plus its sky fill. Under a storm's deck, what the deck leaves
+/// (`SkyLight::deck_share`): the sense does not know the gaps.
 pub fn horizontal_lux(light: &SkyLight) -> f32 {
-    light.ground_illuminance() * light.elevation.sin().max(0.0) + light.sky_fill.max(0.0)
+    light.ground_illuminance() * light.deck_share * light.elevation.sin().max(0.0) + light.sky_fill.max(0.0)
 }
 
 /// `lux` on the log scale from `dark` (0) to `day` (1), clamped; 0 for non-finite or non-positive
@@ -346,7 +347,7 @@ pub fn twilight_lux(sun_elevation_deg: f32, settings: &LightInputSettings) -> f3
 /// sun (the sky applies `Weather::direct_light_factor` to it); 1 without a config.
 pub fn weather_dimming(state: &SkyState, config: Option<&SkySettings>) -> f32 {
     let Some(full) = config.map(|c| c.sun_illuminance).filter(|v| v.is_finite() && *v > 0.0) else { return 1.0 };
-    let dim = state.sun.illuminance / full;
+    let dim = state.sun.under_deck() / full;
     if dim.is_finite() { dim.clamp(0.0, 1.0) } else { 1.0 }
 }
 

@@ -491,7 +491,7 @@ fn one_shot_sets_draw_by_chance_and_hush_with_the_weather() {
 }
 
 #[test]
-fn thunder_delay_and_flash_are_pure() {
+fn thunder_delay_and_strokes_are_pure() {
     let s = LightningStrike {
         time: 12.345,
         climate: ClimateIx(0),
@@ -500,16 +500,17 @@ fn thunder_delay_and_flash_are_pure() {
         flash: 1.0,
         fade_s: 0.5,
         thunder: None,
+        seed: 5,
+        pos: None,
+        foot: None,
+        cloud_base_m: 250.0,
+        bolt: BoltTerms::default(),
     };
     assert!((s.thunder_delay_s() - 10.0).abs() < 1e-4);
     assert!((s.thunder_volume() - 500.0 / 3430.0).abs() < 1e-6);
-    assert_eq!(s.flash_at(-0.1), 0.0);
-    let peak = s.flash_at(0.0);
-    assert!(peak > 0.9 && peak <= 1.0, "{peak}");
-    assert!(s.flash_at(3.0) < 0.01, "fades out");
-    assert_eq!(s.flash_at(0.13), s.clone().flash_at(0.13), "same strike, same flash");
-    let samples: Vec<f32> = (0..60_u8).map(|i| s.flash_at(f32::from(i) * 0.01)).collect();
-    assert!(samples.windows(2).any(|w| w[1] > w[0] + 1e-3), "no re-stroke");
+    assert_eq!(s.strokes(), s.clone().strokes(), "same strike, same strokes");
+    assert_ne!(s.strokes(), LightningStrike { seed: 6, ..s.clone() }.strokes());
+    assert!(s.strokes().flash(3.0, 3.016) < 0.01, "fades out");
 }
 
 mod map;
@@ -621,11 +622,12 @@ fn world_strikes_are_deterministic_and_placed_in_stormy_cells() {
     let cells: Vec<_> = (0..16).map(|i| Some(if i % 4 < 2 { sunny } else { stormy })).collect();
     let raster = ClimateRaster::new(glam::DVec2::splat(-16_384.0), 8192.0, 4, 4, &cells, 100.0).unwrap();
     let cam = glam::DVec2::ZERO;
-    let run = |from: f64, to: f64| {
+    let run_on = |ground: &StrikeGround, from: f64, to: f64| {
         let mut out = Vec::new();
-        world_strikes(&b, &s, &raster, cam, from, to, &mut out);
+        world_strikes(&b, &s, &raster, ground, cam, from, to, &mut out);
         out
     };
+    let run = |from, to| run_on(&StrikeGround::default(), from, to);
     let all = run(10.0, 10.9);
     assert!(all.len() > 5, "a stormy half produces strikes: {}", all.len());
     assert_eq!(all, run(10.0, 10.9), "pure function of the seed");
@@ -633,10 +635,35 @@ fn world_strikes_are_deterministic_and_placed_in_stormy_cells() {
     let mut split = run(10.0, 10.4);
     split.extend(run(10.4, 10.9));
     assert_eq!(split.len(), all.len());
-    for (st, pos) in &all {
+    for st in &all {
+        let pos = st.pos.expect("placed");
+        assert!(st.foot.is_none(), "no land known: in the cloud");
         assert!(pos.x > -100.0, "no strikes over the sunny west: {pos}");
         assert!(pos.length() <= WORLD_STRIKE_RADIUS_M + 1.0 && (f64::from(st.distance_m) - pos.length()).abs() < 1.0);
         assert!(st.thunder.is_some());
+    }
+    // On known land the same strikes move to what they hit, and one called by hand goes where it is told.
+    let land = StrikeGround { land: Some(&Flat), cloud_base_lift_m: 100.0 };
+    let hit = run_on(&land, 10.0, 10.9);
+    assert_eq!(hit.len(), all.len());
+    for (a, h) in all.iter().zip(&hit) {
+        let foot = h.foot.expect("flat land is under the cloud");
+        assert_eq!((foot.ground, h.pos, h.seed), (7.0, Some(foot.pos), a.seed));
+        assert!(foot.pos.distance(a.pos.unwrap()) <= h.bolt.seek.radius_m);
+        assert!((h.cloud_base_m - a.cloud_base_m - 100.0).abs() < 1e-3);
+    }
+    let at = glam::DVec2::new(40.0, 30.0);
+    let called = called_strike(&b, &s, &land, stormy, cam, 10.0, (at, Some(3.0)), 1);
+    assert_eq!((called.pos, called.foot.map(|f| f.ground)), (Some(at), Some(3.0)));
+    assert!((called.distance_m - 50.0).abs() < 1e-3);
+}
+
+/// Land at 7 m everywhere.
+struct Flat;
+
+impl StrikeLand for Flat {
+    fn highest(&self, pos: glam::DVec2, _reach_m: f64) -> Option<StrikePoint> {
+        Some(StrikePoint { pos, ground: 7.0, top: 7.0 })
     }
 }
 
@@ -718,4 +745,40 @@ fn precipitation_fog_share_blends_by_fog() {
     assert!((mid.fog.local.share - 0.6).abs() < 1e-5, "{}", mid.fog.local.share);
     let before = evaluate(&b, &s, &input(&climates, 9.0));
     assert_eq!(before.fog.local.share, 0.0);
+}
+
+/// Valley fog on: the weather's own fog drops to its share, its low deck goes up, and the density reaches the map
+/// at the place (layer E), following the ground fog's hour curve. Off: the weather as it was.
+#[test]
+fn valley_fog_moves_a_weathers_fog_into_the_low_ground() {
+    let mist = WeatherPreset {
+        clouds: CloudTerms { coverage: 0.8, base: 40.0, thickness: 180.0, density: 0.8, ..CloudTerms::default() },
+        fog: FogTerms {
+            height_density: 2e-3,
+            bank_density: 1e-2,
+            banks_by_hour: sf_sky::KeyCurve::new(vec![(6.0, 1.0), (13.0, 0.4)]),
+            valley: ValleyFogTerms {
+                density: 0.01,
+                height_share: 0.25,
+                deck: Some(DeckTerms { base: 1_500.0, thickness: 450.0, density: 0.32 }),
+                ..ValleyFogTerms::default()
+            },
+            ..FogTerms::default()
+        },
+        ..WeatherPreset::default()
+    };
+    let mut b = WeatherBook::new(vec![(id("mist"), mist)], vec![(id("marsh"), climate(&[("mist", 1.0)]))], precip());
+    let (state, c) = forced(&b, "marsh", "mist", 48.0);
+    let at = |b: &WeatherBook, hour: f32| evaluate(b, &state, &WeatherInput { hour_of_day: hour, ..input(&[(c, 1.0)], f64::from(hour)) });
+    let off = at(&b, 6.0);
+    assert!(off.fog.valley.density <= 0.0 && (off.clouds.base - 40.0).abs() < 0.1 && (off.fog.height.density - 2e-3).abs() < 1e-6);
+    b.valley_fog = true;
+    let (dawn, noon) = (at(&b, 6.0), at(&b, 13.0));
+    assert!((dawn.fog.valley.density - 0.01).abs() < 1e-6 && (noon.fog.valley.density - 0.004).abs() < 1e-6);
+    assert!((dawn.fog.height.density - 5e-4).abs() < 1e-7 && (dawn.fog.banks.layer.density - 2.5e-3).abs() < 1e-6);
+    assert!((dawn.clouds.base - 1_500.0).abs() < 0.1 && (dawn.clouds.thickness - 450.0).abs() < 0.1);
+    assert!((dawn.clouds.coverage - off.clouds.coverage).abs() < 1e-6);
+    assert!(dawn.visibility_m < 400.0, "{}", dawn.visibility_m);
+    let e = MapTexel::from_row(&ClimateRow::from_frame(&b, &dawn)).e;
+    assert!((e[0] - 10.0).abs() < 1e-3 && (e[1] - 25.0).abs() < 1e-3, "{e:?}");
 }

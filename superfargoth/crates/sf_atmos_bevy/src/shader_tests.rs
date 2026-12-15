@@ -205,6 +205,23 @@ fn fog_bank_edges_compile_and_keep_the_layout() {
     assert_eq!(span_with("glows"), Some(crate::render::CloudUniform::min_size().get()), "Clouds layout");
 }
 
+/// The clouds up to a texel's nearest surface (BG-291): the trace writes them, the resolve keeps their history and the
+/// composite reads them, each behind the switch, with and without MSAA.
+#[test]
+fn clouds_up_to_the_nearest_surface_compile() {
+    let jobs: [(&str, &[&str], &str); 5] = [
+        ("cloud_trace", &[], "cut_encode"),
+        ("cloud_trace", &["MULTISAMPLED"], "cut_encode"),
+        ("cloud_resolve", &[], "history_near_color"),
+        ("cloud_composite", &[], "cloud_near"),
+        ("cloud_composite", &["MULTISAMPLED"], "cloud_near"),
+    ];
+    for (module, defs, reads) in jobs {
+        let wgsl = compile(&format!("sf_atmos_bevy::shaders::{module}"), defs).unwrap_or_else(|e| panic!("{e}"));
+        assert!(wgsl.contains(".near_edges") && wgsl.contains(reads), "{module} {defs:?}: not behind the switch or never reads {reads}");
+    }
+}
+
 /// Pre-exposure (exposure-tonemap.md slice 1): the cloud and froxel histories store exposed light, so
 /// each reader multiplies what it reads by `history_exposure` (`sf_atmos::StoredExposure`).
 #[test]
@@ -588,6 +605,25 @@ fn far_weather_has_one_reader_and_leaves_the_cloud_colour() {
     assert!(include_str!("shaders/far_weather.wesl").contains(&t0), "{t0}");
 }
 
+/// Valley fog: the map and the march link, march as the twin does, and every reader of the fog takes it
+/// (the shared column of solid and blended surfaces, the sun visibility, the froxels).
+#[test]
+fn every_fog_reader_takes_the_valley_fog() {
+    use bevy_render::render_resource::ShaderType;
+    let map = compile("sf_atmos_bevy::shaders::fog_map", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let march = compile("sf_atmos_bevy::shaders::valley_march", &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(march.contains("valley_segment(") && !march.contains("texture_depth"), "closed segments, no scene depth");
+    assert_eq!(struct_layout(&map, "FogMap").1, crate::fog_map::FogMapUniform::min_size().get(), "FogMap layout");
+    assert_eq!(struct_layout(&march, "ValleyMarch").1, crate::fog_map::ValleyMarchUniform::min_size().get(), "ValleyMarch layout");
+    assert_eq!(2 * 3 + 1, sf_atmos::valley_fog::SPREAD_TAPS);
+    assert!(include_str!("shaders/fog_map.wesl").contains("HALF_TAPS: i32 = 3;"), "SPREAD_TAPS twin");
+    assert!(include_str!("shaders/fog_map.wesl").contains(&format!("FOG_LAYER: i32 = {};", sf_weather::MAP_LAYERS - 1)), "layer E");
+    for (shader, reader) in [("cloud_composite", "valley_read("), ("translucent_media", "valley_read("), ("sun_vis_march", "valley_read("), ("froxel_inject", "valley_density(")] {
+        let wgsl = compile(&format!("sf_atmos_bevy::shaders::{shader}"), &[]).unwrap_or_else(|e| panic!("{shader}: {e}"));
+        assert!(wgsl.matches(reader).count() >= 2, "{shader} never takes the valley fog");
+    }
+}
+
 /// The GPU side of the guard `sf_atmos::translucent` `blended_and_solid_get_the_same_medium`: both
 /// passes call the shared fog column with a computed bank ratio (never a literal) and put the clouds
 /// in it with the shared function; the media pass marches the banks and reads clouds and sun.
@@ -598,7 +634,7 @@ fn blended_and_solid_surfaces_share_the_medium() {
         assert!(calls.len() == 2, "{file}: no medium_to call");
         for call in calls {
             let args: Vec<&str> = call.split(')').next().unwrap().split(',').map(str::trim).collect();
-            assert_eq!(args[8], "ratio", "{file}: the bank modulation of medium_to({})", args.join(", "));
+            assert_eq!(args[9], "ratio", "{file}: the bank modulation of medium_to({})", args.join(", "));
         }
         assert!(source.contains("= cloud_in_fog(full, front, "), "{file}: the clouds sit in the shared column");
     }

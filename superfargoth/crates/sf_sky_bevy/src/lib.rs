@@ -435,6 +435,7 @@ impl Plugin for SkyPlugin {
         let _bound = app.add_tunable(&sf_sky::fill::TWILIGHT_END).bind_resource(|c: &mut SkyConfig, v| c.0.twilight.end_deg = v);
         let _bound = app.add_tunable(&sf_sky::fill::CLOUD_AMBIENT).bind_resource(|c: &mut SkyConfig, v| c.0.cloud_ambient.nits = v);
         let _bound = app.add_tunable(&sf_sky::fill::CLOUD_WEATHER_BRIGHTNESS).bind_resource(|c: &mut SkyConfig, v| c.0.cloud_ambient.weather_brightness = v);
+        let _bound = app.add_tunable(&sf_sky::fill::BREAKS).bind_resource(|c: &mut SkyConfig, v| c.0.sun_breaks = v);
         if !app.is_plugin_added::<PointShadowPlugin>() {
             app.add_plugins(PointShadowPlugin);
         }
@@ -917,6 +918,7 @@ type LightItem = (
     &'static mut Transform,
     Option<&'static mut ShadowGateState>,
     Option<&'static mut bevy_pbr::DirectionalLightShadowFade>,
+    (Has<bevy_light::DirectionalLightTexture>, Option<&'static mut bevy_pbr::DirectionalLightAtmosphereScatter>),
 );
 
 /// The sun and moon shadow gate's inputs (CW-8), one parameter.
@@ -928,6 +930,7 @@ type GateInputs<'w> = (
     ResMut<'w, SunShadowGateStats>,
 );
 
+#[expect(clippy::float_cmp, reason = "exact: only skips redundant writes")]
 fn apply_lights(
     (sky, path): (Res<CurrentSky>, Res<ActiveRenderPath>),
     sky_cameras: Query<(), With<SkyCamera>>,
@@ -953,16 +956,30 @@ fn apply_lights(
     let dt = time.delta_secs();
     let step = stepping.0.step_radians();
     let mut next = SunShadowGateStats { sun_contrast, moon_contrast, ..SunShadowGateStats::default() };
-    for (entity, mut light, mut transform, state, fade) in &mut suns {
+    for (entity, mut light, mut transform, state, fade, (shaded, scatter)) in &mut suns {
         let base = active && sky.0.sun.casts_shadows && raster;
         let (gated_off, strength) = sun_gate::gate_light(&gate, (base, sun_contrast), dt, (entity, state, fade), &mut commands);
         next.sun_strength = strength;
         let direction = held.update(entity, sky.0.sun.direction, step);
         // BG-2: the stepped direction (`sun_step`): the shadow basis holds between steps.
         transform.set_if_neq(light_transform(direction));
-        write_light(&mut light, &sky.0.sun, raster, active, gated_off);
+        let beam_shaded = shaded && raster;
+        // The beam's gaps need something that shades the rest: without the deck's shadow map (or ray traced, which has
+        // none) the land gets what the deck leaves it on average, everywhere.
+        let sun = if beam_shaded { sky.0.sun } else { SkyLight { illuminance: sky.0.sun.under_deck(), deck_share: 1.0, ..sky.0.sun } };
+        write_light(&mut light, &sun, raster, active, gated_off);
+        // The sky, the haze and all they light keep what the deck leaves of the sun (`SkyLight::deck_share`): the
+        // moon's patch (E1b), added to the sun the first time a weather needs it.
+        let share = sun.deck_share;
+        match scatter {
+            Some(mut scatter) if scatter.0 != share => scatter.0 = share,
+            None if share != 1.0 => {
+                commands.entity(entity).insert(bevy_pbr::DirectionalLightAtmosphereScatter(share));
+            }
+            _ => {}
+        }
     }
-    for (entity, mut light, mut transform, state, fade) in &mut moons {
+    for (entity, mut light, mut transform, state, fade, _) in &mut moons {
         let base = active && sky.0.moon.casts_shadows && raster;
         let (gated_off, strength) = sun_gate::gate_light(&gate, (base, moon_contrast), dt, (entity, state, fade), &mut commands);
         next.moon_strength = strength;

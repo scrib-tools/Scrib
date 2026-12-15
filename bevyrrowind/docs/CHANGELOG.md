@@ -3,6 +3,10 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-16 (lightning, WE-25 passed): forked bolts, another one at every strike, hit the tallest thing around and fade into the cloud with a soft glow; the flash follows the camera's exposure, so it no longer whites out the night.
+- 2026-12-16 (storm light, BG-288): in a thunderstorm the sun comes through the gaps of the clouds onto a dark land, and the eye no longer lifts it to grey; passed (WE-24, `scene storm-light`).
+- 2026-12-16 (valley fog): Foggy weather lies in the low ground, with the hills standing out of it, instead of a flat white sheet; on by default (`sky.fog.valley`), passed (FG-15, `scene valley-fog`).
+- 2026-12-15 (low clouds on far ridges, BG-291): a low cloud in front of a far ridge now reaches the ridge's outline instead of stopping short of it in blocks (the white stepped patch of the foggy east; `sky.clouds.near_edges`); owner passed FG-14.
 - 2026-12-15 (far rain and fog, BG-291/293): distant rain curtains and fog no longer draw hard steps along far ridges, and a see-through surface inside a curtain takes only the rain in front of it; awaiting the owner (FG-14).
 - 2026-12-15 (fog on see-through surfaces, BG-16/293): the Ghostfence, sails and smoke fade into ground fog and clouds like the land beside them, guarded over every weather; a "Fog glow" slider sets how strongly lights tint the fog. Inside a distant rain curtain is still open.
 - 2026-12-15 (puddles on cobbles, P2): water fills the gaps between stones first, the tops stay dry and wet stones keep their relief; hollows deeper than 10 cm still flood (`surface.puddle.flood_start_m`, `surface.puddle.filter_m`, `surface.wet.ground_film`); scene `puddles` with a panel, SW-PUD1 awaiting the owner; no GPU measurement.

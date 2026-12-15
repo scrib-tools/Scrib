@@ -12,6 +12,8 @@ pub mod ai_schedules;
 mod catalog_warm;
 pub mod exposure;
 pub mod exterior;
+pub mod fog_ground;
+pub mod strike_land;
 pub mod advanced_page;
 pub mod graphics_page;
 mod gi_volume;

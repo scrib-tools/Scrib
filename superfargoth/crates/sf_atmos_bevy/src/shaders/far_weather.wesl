@@ -47,10 +47,10 @@ fn far_weather_at(volume: texture_3d<f32>, samp: sampler, uv: vec2<f32>, reach: 
 // The medium from the camera to `dist`: the fog column with the far weather inside it, the fog to its
 // mean distance in front of it (`split` false, `--off cloudfog`: all of it). `v_atmo`: the lit share
 // of the haze in front of the curtain. The other arguments are `fog_column`'s; `fog.enabled` 0: no fog.
-fn medium_to(fx: Froxels, froxels: texture_3d<f32>, samp: sampler, far_volume: texture_3d<f32>, uv: vec2<f32>, fog: Fog, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, reach: f32, v_atmo: f32, split: bool, dist: f32) -> vec4<f32> {
+fn medium_to(fx: Froxels, froxels: texture_3d<f32>, samp: sampler, far_volume: texture_3d<f32>, valley: texture_3d<f32>, uv: vec2<f32>, fog: Fog, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, reach: f32, v_atmo: f32, split: bool, dist: f32) -> vec4<f32> {
     var full = vec4(0.0, 0.0, 0.0, 1.0);
     if fog.enabled != 0u {
-        full = fog_column(fx, froxels, samp, uv, fog, h_cam, mu, ratio, src, dist);
+        full = fog_column(fx, froxels, samp, valley, uv, fog, h_cam, mu, ratio, src, dist);
     }
     let far = far_weather_at(far_volume, samp, uv, reach, dist);
     if far.transmittance > 0.9999 {
@@ -58,7 +58,7 @@ fn medium_to(fx: Froxels, froxels: texture_3d<f32>, samp: sampler, far_volume: t
     }
     var front = full;
     if split && fog.enabled != 0u {
-        front = fog_column(fx, froxels, samp, uv, fog, h_cam, mu, ratio, src, far.dist);
+        front = fog_column(fx, froxels, samp, valley, uv, fog, h_cam, mu, ratio, src, far.dist);
     }
     let light = max(far.light - (1.0 - v_atmo) * far.key_haze, vec3(0.0));
     return cloud_in_fog(full, front, vec4(light, far.transmittance));

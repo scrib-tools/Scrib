@@ -42,8 +42,9 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
     let up = ro_c / r_cam;
     let mu_v = dot(up, rd);
     let key = key_light(ro_c, clouds.inner_radius);
+    let light_color = key.color * clouds.deck_sun;
     let sky_up = sample_sky_view_lut(r_cam, direction_world_to_atmosphere(up));
-    let fill = mix(ground_bounce(up, key.dir, key.color), sky_up, 0.6);
+    let fill = mix(ground_bounce(up, key.dir, light_color), sky_up, 0.6);
     let phase = fog_phase(0.6, dot(rd, key.dir));
     let reach = 0.5 * clouds.map_size / max(clouds.map_inv_texel, 1e-9);
     let span = reach - FAR_T0;
@@ -58,10 +59,10 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
     var dist = 0.0;
     var tr = 1.0;
     var prev_t = FAR_T0;
-    var prev = storm_point(ro, rd, prev_t, span, cam_c, cam_d, fog_on, shear, phase, key.color, key.dir, fill);
+    var prev = storm_point(ro, rd, prev_t, span, cam_c, cam_d, fog_on, shear, phase, light_color, key.dir, fill);
     for (var s = 0u; s < slices; s += 1u) {
         let t = far_slice_end(s, slices, reach);
-        let cur = storm_point(ro, rd, t, span, cam_c, cam_d, fog_on, shear, phase, key.color, key.dir, fill);
+        let cur = storm_point(ro, rd, t, span, cam_c, cam_d, fog_on, shear, phase, light_color, key.dir, fill);
         let sum = prev.w + cur.w;
         let tau = 0.5 * sum * (t - prev_t);
         if tau > 1e-9 {

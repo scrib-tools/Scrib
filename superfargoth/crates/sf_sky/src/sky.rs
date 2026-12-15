@@ -56,6 +56,8 @@ pub struct SkySettings {
     pub twilight: TwilightHold,
     /// The cloud deck's own flat light by day ([`Self::cloud_ambient`]).
     pub cloud_ambient: CloudAmbient,
+    /// Whether a weather's [`Weather::sun_breaks`] count ([`crate::fill::BREAKS`]).
+    pub sun_breaks: bool,
     /// The night sky's own glow, tied to [`Self::ambient`] (sky-lighting.md "Night sky glow").
     pub night_glow: NightGlow,
     /// Below this sun elevation (degrees) the moon takes over shadows.
@@ -93,6 +95,7 @@ impl Default for SkySettings {
             ambient: KeyCurve::new(vec![(crate::fill::NIGHT_DEG, 0.03), (-4.0, 0.0)]),
             twilight: TwilightHold::default(),
             cloud_ambient: CloudAmbient::default(),
+            sun_breaks: crate::fill::BREAKS.default_value(),
             night_glow: NightGlow::default(),
             sun_shadow_min_elevation_deg: -1.0,
             moon_shadow_min_elevation_deg: 3.0,
@@ -147,8 +150,12 @@ pub struct SkyLight {
     pub tint: Vec3,
     /// Estimated sky light this light's scattering puts on level ground, lux
     /// ([`SkySettings::sky_fill`]): the fill a sky lit by this light adds (Bevy's atmosphere
-    /// environment map). Cloud cover dims it with [`Self::illuminance`]. Zero below the horizon.
+    /// environment map). Cloud cover dims it with [`Self::under_deck`]. Zero below the horizon.
     pub sky_fill: f32,
+    /// Share of [`Self::illuminance`] that lights what the beam does not reach straight: the sky, the haze, the cloud
+    /// deck, and the land under it where nothing shades the beam in its place. `1` unless the weather lets the beam
+    /// through its gaps ([`Weather::sun_breaks`]).
+    pub deck_share: f32,
 }
 
 impl Default for SkyLight {
@@ -161,12 +168,18 @@ impl Default for SkyLight {
             casts_shadows: false,
             tint: Vec3::ONE,
             sky_fill: 0.0,
+            deck_share: 1.0,
         }
     }
 }
 
 impl SkyLight {
-    /// Illuminance reaching the ground, lux (luminance-weighted).
+    /// Illuminance above the atmosphere that the deck leaves the sky and the land, lux ([`Self::deck_share`]).
+    pub fn under_deck(&self) -> f32 {
+        self.illuminance * self.deck_share
+    }
+
+    /// Illuminance reaching the ground in the beam, lux (luminance-weighted).
     pub fn ground_illuminance(&self) -> f32 {
         self.illuminance * luminance(self.transmittance)
     }
@@ -210,6 +223,8 @@ pub struct SkyState {
     pub ambient: f32,
     /// The cloud deck's own flat light, nits, in the floor's colour: zero at night and without cover.
     pub cloud_ambient: f32,
+    /// How a weather with breaks meets the light now ([`Weather::deck_terms`]).
+    pub deck: crate::DeckTerms,
     /// Tint of the ambient floor from the weather ([`Weather::ambient_tint`]).
     pub ambient_tint: Option<Vec3>,
     /// Hue of the night sky's glow from the weather ([`Weather::night_sky_tint`]).
@@ -237,12 +252,13 @@ pub const SKY_FILL_DOWNWARD: f32 = 0.5;
 impl SkySettings {
     /// The sky at `clock` under `weather`.
     pub fn evaluate(&self, clock: &SkyClock, weather: &Weather) -> SkyState {
+        let weather = &Weather { sun_breaks: if self.sun_breaks { weather.sun_breaks } else { 0.0 }, ..*weather };
         let celestial: Celestial = self.orbit.evaluate(clock, &self.calendar);
         let horizon = self.atmosphere.horizon_elevation(self.observer_altitude);
         let light = |pos: crate::SkyPosition, illuminance: f32, angular_size: f32| SkyLight {
             direction: pos.direction,
             elevation: pos.elevation,
-            illuminance: illuminance * weather.sun_light_factor(pos.elevation),
+            illuminance: illuminance * weather.beam_factor(pos.elevation),
             transmittance: self.atmosphere.transmittance(
                 self.observer_altitude,
                 pos.elevation,
@@ -252,9 +268,15 @@ impl SkySettings {
             casts_shadows: false,
             tint: Vec3::ONE,
             sky_fill: 0.0,
+            // Exactly 1 without breaks: every other weather's numbers stay bit for bit.
+            deck_share: if weather.breaks_at(pos.elevation) > 0.0 {
+                weather.sun_light_factor(pos.elevation) / weather.beam_factor(pos.elevation).max(f32::MIN_POSITIVE)
+            } else {
+                1.0
+            },
         };
         let mut sun = light(celestial.sun, self.sun_illuminance, self.sun_angular_size);
-        sun.sky_fill = self.sky_fill(sun.illuminance, sun.elevation, weather);
+        sun.sky_fill = self.sky_fill(sun.under_deck(), sun.elevation, weather);
         let night = self.evaluate_night(*clock, weather, celestial.sun.elevation_deg(), horizon);
         let gain = self.moonlight.gain(&self.moon_list());
         let mut moon = moonlight(night.moons(), gain, weather.moonlight_tint);
@@ -275,6 +297,7 @@ impl SkySettings {
             ev100: self.schedule_ev100(sun_deg),
             ambient: self.ambient_floor(sun_deg),
             cloud_ambient: self.cloud_ambient(celestial.sun.elevation, weather),
+            deck: weather.deck_terms(celestial.sun.elevation),
             ambient_tint: weather.ambient_tint,
             night_sky_tint: weather.night_sky_tint,
             night,
@@ -393,6 +416,7 @@ fn moonlight(moons: &[MoonState], gain: f32, weather_tint: Option<Vec3>) -> SkyL
         casts_shadows: false,
         tint,
         sky_fill: 0.0,
+        deck_share: 1.0,
     }
 }
 

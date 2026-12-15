@@ -29,6 +29,12 @@ smallvec.workspace = true
 # Part 2b: the precipitation it drives, the lightning light, real time for
 # flashes and thunder delays, sound ids.
 bevy_camera.workspace = true
+# The lightning bolts: their ribbons and their fogged material.
+bevy_asset.workspace = true
+bevy_color.workspace = true
+bevy_material.workspace = true
+bevy_mesh.workspace = true
+bevy_pbr.workspace = true
 bevy_light.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }

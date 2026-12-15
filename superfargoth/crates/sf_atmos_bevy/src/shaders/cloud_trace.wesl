@@ -22,7 +22,7 @@ import super::fog::fog_phase;
 import super::cloud_density::{clouds, genus_at, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cloud_density_at, cloud_density_unit, cloud_light_v2, footprint_lods, calm_v2, cirrus_hit, bank_mask};
 import super::key_light::{key_light, planet_lit_at};
 import super::storm_march::{STORM_SEGMENTS, STORM_T0, FAR_SHEAR, storm_point, aerial, ground_bounce};
-import super::bank_edges::{bank_encode, bank_near_share};
+import super::bank_edges::{bank_encode, bank_near_share, bank_same_depth, cut_encode};
 
 @if(MULTISAMPLED)
 @group(0) @binding(13) var depth_texture: texture_depth_multisampled_2d;
@@ -43,7 +43,11 @@ struct TraceOutput {
     // `clouds.far` for an open texel that saw sky. A: spare.
     // With `fog.bank_edges` (FOG-BANK), G and A are `bank_encode` pairs: G the
     // bank to the window's furthest depth, A to its nearest.
+    // With `near_edges` B also packs the near clouds' distance (`cut_encode`).
     @location(1) dist: vec4<f32>,
+    // With `near_edges`: the low clouds up to the window's NEAREST surface, as `color` holds them up to
+    // the furthest (the same where the window holds one surface).
+    @location(2) near: vec4<f32>,
 };
 
 // Optical depth (density × m) from `p` toward the light. Steps grow, so a few
@@ -341,118 +345,34 @@ fn march_jitter(block: vec2<u32>, half_px: vec2<f32>) -> f32 {
     return fract(n + 0.618034 * f32(visit / layers));
 }
 
-@fragment
-fn trace(in: FullscreenVertexOutput) -> TraceOutput {
-    let block = vec2<u32>(in.position.xy);
-    var half_px = vec2<f32>(block) + 0.5;
-    if clouds.checkerboard != 0u {
-        half_px = vec2<f32>(block * 2u + sub_pixel(clouds.frame)) + 0.5;
-    }
-    let uv = half_px / clouds.half_size;
-    let jitter = march_jitter(block, half_px);
-    // The march stops at the FURTHEST scene depth of the 6x6 full-resolution
-    // pixels this texel can reach (its 2x2 footprint, the composite's bilinear
-    // reach and the jitter), the low-res depth rule of UE's and Nubis' cloud
-    // passes: a texel that touches any sky traces the whole sky layer (open),
-    // so sky pixels beside a silhouette never upsample a cloud-free texel.
-    // Reverse-Z: the smallest depth is the furthest, 0 is the sky.
-    //
-    // S1 (`clouds.stable_edges`, `sf_atmos::temporal::depth_window`): under the
-    // checkerboard the window sits on the whole block (its 4x4 full-resolution
-    // pixels plus the composite's one-pixel bilinear reach), not on this frame's
-    // traced sub-pixel, so a block's open/cut class no longer flips with the
-    // checkerboard phase (each flip threw its history away). 0: the old window,
-    // centred on the traced pixel.
-    let checker = clouds.checkerboard != 0u;
-    let stable = clouds.stable_edges != 0u && checker;
-    let window_uv = select(uv, (vec2<f32>(block * 2u) + 1.0) / clouds.half_size, stable);
-    let full_px = clamp(vec2<i32>(window_uv * clouds.full_size), vec2(0), vec2<i32>(clouds.full_size) - 1);
-    let full_max = vec2<i32>(clouds.full_size) - 1;
-    // The window's NEAREST depth too (the largest), for the bank's near value
-    // (FOG-BANK: the min/max depth pair of UE's and Nubis' depth-aware upsample).
-    var depth = 1.0;
-    var depth_near = 0.0;
-    for (var dy = -3; dy <= 2; dy += 1) {
-        for (var dx = -3; dx <= 2; dx += 1) {
-            let z = textureLoad(depth_texture, clamp(full_px + vec2(dx, dy), vec2(0), full_max), 0);
-            depth = min(depth, z);
-            depth_near = max(depth_near, z);
-        }
-    }
-    var scene_t = 1e30;
-    if depth > 0.0 {
-        scene_t = ndc_to_camera_dist(vec3(uv_to_ndc(uv), depth));
-    }
-    var near_t = 1e30;
-    if depth_near > 0.0 {
-        near_t = ndc_to_camera_dist(vec3(uv_to_ndc(uv), depth_near));
-    }
+// What the low clouds' march reads besides its ray: the key light, its angle to the ray, and the fill terms.
+struct MarchLight {
+    l: vec3<f32>,
+    color: vec3<f32>,
+    cos_t: f32,
+    sky_up: vec3<f32>,
+    bounce: vec3<f32>,
+    irr_bottom: vec3<f32>,
+    irr_top: vec3<f32>,
+};
 
-    let rd = uv_to_ray_direction(uv);
-    let ro = view.world_position;
-    let ro_c = ro - clouds.planet_center;
-    // The envelope shell: lowest base to highest top over the map's climates,
-    // so a taller neighbour's deck is marched too (WE4b).
-    let seg = shell_segment(ro_c, rd, clouds.inner_radius, clouds.shell_base, clouds.shell_thickness);
-    let start = seg.x;
-    let end = min(seg.y, min(scene_t, clouds.far));
+// The low clouds between `start` and `end` on a ray: radiance (premultiplied), transmittance, and the
+// distance sum with its weight.
+struct LowClouds {
+    luminance: vec3<f32>,
+    transmittance: f32,
+    dist_sum: f32,
+    weight_sum: f32,
+};
 
-    // The ground-fog banks (F2): marched for the fog even where no cloud is.
-    // With `bank_edges`, also to the window's nearest depth (one march, split).
-    var banks = vec2(1.0);
-    let fog = clouds.fog;
-    let bank_far_t = min(scene_t, fog.far);
-    let bank_near_t = min(near_t, bank_far_t);
-    if fog.enabled != 0u && fog.bank_density > 0.0 {
-        let r0 = length(ro_c);
-        banks = bank_modulation(ro, rd, r0 - clouds.inner_radius, dot(ro_c / r0, rd), bank_near_t, bank_far_t, jitter);
-    }
-    var bank = banks.y;
-    var bank_near = 0.0;
-    if fog.bank_edges != 0u {
-        bank = bank_encode(bank_far_t, banks.y);
-        bank_near = bank_encode(bank_near_t, banks.x);
-    }
-
-    var out: TraceOutput;
-    out.color = vec4(0.0, 0.0, 0.0, 1.0);
-    // Open (no geometry before the shell exit or the far limit) or cut at scene_t.
-    // With S1, classed along the block's centre ray, so the class is the block's
-    // whatever sub-pixel this frame traces (at the horizon the shell exit moves
-    // fast with the ray's elevation).
-    var class_t = scene_t;
-    var class_exit = seg.y;
-    if stable {
-        if depth > 0.0 {
-            class_t = ndc_to_camera_dist(vec3(uv_to_ndc(window_uv), depth));
-        }
-        class_exit = shell_segment(ro_c, uv_to_ray_direction(window_uv), clouds.inner_radius, clouds.shell_base, clouds.shell_thickness).y;
-    }
-    let cut = select(class_t, clouds.far, class_t >= min(max(class_exit, 0.0), clouds.far));
-    out.dist = vec4(min(scene_t, clouds.far), bank, cut, bank_near);
-    let clouds_on = clouds.clouds_on != 0u;
-    let has_low = end > start && clouds_on;
-    // 2: the far weather has its own volume (`far_weather_march.wesl`), never in the cloud colour (BG-291).
-    let far_on = clouds.far_weather == 1u && clouds_on;
-    if !has_low && (clouds.cirrus_max <= 0.0 || !clouds_on) && !far_on {
-        return out;
-    }
-
-    let key = key_light(ro_c, clouds.inner_radius);
-    let l = key.dir;
-    let light_color = key.color;
-    let cos_t = dot(rd, l);
-
-    // Fill terms, once per pixel: sky radiance from above, and the ground's
-    // Lambertian bounce of the light from below.
-    let r_cam = length(ro_c);
-    let up = ro_c / r_cam;
-    let sky_up = sample_sky_view_lut(r_cam, direction_world_to_atmosphere(up));
-    let bounce = ground_bounce(up, l, light_color);
-    // The v2 ambient's two irradiance texels (CL-4), the bottom one already x `ambient_bottom`.
-    let irr_bottom = textureLoad(cloud_irradiance, vec2(0, 0), 0).rgb * clouds.ambient_bottom;
-    let irr_top = textureLoad(cloud_irradiance, vec2(1, 0), 0).rgb;
-
+fn march_low(ro: vec3<f32>, rd: vec3<f32>, start: f32, end: f32, jitter: f32, light: MarchLight) -> LowClouds {
+    let l = light.l;
+    let light_color = light.color;
+    let cos_t = light.cos_t;
+    let sky_up = light.sky_up;
+    let bounce = light.bounce;
+    let irr_bottom = light.irr_bottom;
+    let irr_top = light.irr_top;
     // Step length grows with distance, `ds = ds0 + g·t` (a constant angular
     // footprint, as Nubis and UE's volumetric clouds scale steps with view
     // distance): near cloud keeps its local layer's step (thickness / 20)
@@ -490,7 +410,7 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
     var empty_run = 0u;
     var guard = 0u;
     let guard_max = select(clouds.max_steps * 2u, max(clouds.max_steps, clouds.march_steps) * 2u + 8u, v2_march);
-    while has_low && t < end && transmittance >= 0.01 && guard < guard_max {
+    while t < end && transmittance >= 0.01 && guard < guard_max {
         guard += 1u;
         let p = ro + rd * t;
         let pc = p - clouds.planet_center;
@@ -572,7 +492,7 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
                 let g = clouds.glows[gi];
                 if g.w > 0.0 {
                     let gd = p - g.xyz;
-                    glow += (g.w / (1.0 + dot(gd, gd) * (1.0 / (2500.0 * 2500.0)))) * vec3<f32>(0.78, 0.86, 1.0);
+                    glow += (g.w / (1.0 + dot(gd, gd) / (clouds.glow_reach[gi] * clouds.glow_reach[gi]))) * vec3<f32>(0.78, 0.86, 1.0);
                 }
             }
             // × sigma: the step integral divides by sigma (bounded, scale-free).
@@ -586,11 +506,136 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
         }
         t += ds;
     }
+    return LowClouds(luminance, transmittance, dist_sum, weight_sum);
+}
 
+@fragment
+fn trace(in: FullscreenVertexOutput) -> TraceOutput {
+    let block = vec2<u32>(in.position.xy);
+    var half_px = vec2<f32>(block) + 0.5;
+    if clouds.checkerboard != 0u {
+        half_px = vec2<f32>(block * 2u + sub_pixel(clouds.frame)) + 0.5;
+    }
+    let uv = half_px / clouds.half_size;
+    let jitter = march_jitter(block, half_px);
+    // The march stops at the FURTHEST scene depth of the 6x6 full-resolution
+    // pixels this texel can reach (its 2x2 footprint, the composite's bilinear
+    // reach and the jitter), the low-res depth rule of UE's and Nubis' cloud
+    // passes: a texel that touches any sky traces the whole sky layer (open),
+    // so sky pixels beside a silhouette never upsample a cloud-free texel.
+    // Reverse-Z: the smallest depth is the furthest, 0 is the sky.
+    //
+    // S1 (`clouds.stable_edges`, `sf_atmos::temporal::depth_window`): under the
+    // checkerboard the window sits on the whole block (its 4x4 full-resolution
+    // pixels plus the composite's one-pixel bilinear reach), not on this frame's
+    // traced sub-pixel, so a block's open/cut class no longer flips with the
+    // checkerboard phase (each flip threw its history away). 0: the old window,
+    // centred on the traced pixel.
+    let checker = clouds.checkerboard != 0u;
+    let stable = clouds.stable_edges != 0u && checker;
+    let window_uv = select(uv, (vec2<f32>(block * 2u) + 1.0) / clouds.half_size, stable);
+    let full_px = clamp(vec2<i32>(window_uv * clouds.full_size), vec2(0), vec2<i32>(clouds.full_size) - 1);
+    let full_max = vec2<i32>(clouds.full_size) - 1;
+    // The window's NEAREST depth too (the largest), for the bank's near value
+    // (FOG-BANK: the min/max depth pair of UE's and Nubis' depth-aware upsample).
+    var depth = 1.0;
+    var depth_near = 0.0;
+    for (var dy = -3; dy <= 2; dy += 1) {
+        for (var dx = -3; dx <= 2; dx += 1) {
+            let z = textureLoad(depth_texture, clamp(full_px + vec2(dx, dy), vec2(0), full_max), 0);
+            depth = min(depth, z);
+            depth_near = max(depth_near, z);
+        }
+    }
+    var scene_t = 1e30;
+    if depth > 0.0 {
+        scene_t = ndc_to_camera_dist(vec3(uv_to_ndc(uv), depth));
+    }
+    var near_t = 1e30;
+    if depth_near > 0.0 {
+        near_t = ndc_to_camera_dist(vec3(uv_to_ndc(uv), depth_near));
+    }
+
+    let rd = uv_to_ray_direction(uv);
+    let ro = view.world_position;
+    let ro_c = ro - clouds.planet_center;
+    // The envelope shell: lowest base to highest top over the map's climates,
+    // so a taller neighbour's deck is marched too (WE4b).
+    let seg = shell_segment(ro_c, rd, clouds.inner_radius, clouds.shell_base, clouds.shell_thickness);
+    let start = seg.x;
+    let end = min(seg.y, min(scene_t, clouds.far));
+
+    // The ground-fog banks (F2): marched for the fog even where no cloud is.
+    // With `bank_edges`, also to the window's nearest depth (one march, split).
+    var banks = vec2(1.0);
+    let fog = clouds.fog;
+    let bank_far_t = min(scene_t, fog.far);
+    let bank_near_t = min(near_t, bank_far_t);
+    if fog.enabled != 0u && fog.bank_density > 0.0 {
+        let r0 = length(ro_c);
+        banks = bank_modulation(ro, rd, r0 - clouds.inner_radius, dot(ro_c / r0, rd), bank_near_t, bank_far_t, jitter);
+    }
+    var bank = banks.y;
+    var bank_near = 0.0;
+    if fog.bank_edges != 0u {
+        bank = bank_encode(bank_far_t, banks.y);
+        // The nearest surface's own distance, past the fog's far too: the near clouds are matched by it.
+        // The bank's readers stop at `fog.far` themselves.
+        bank_near = bank_encode(min(near_t, clouds.far), banks.x);
+    }
+
+    var out: TraceOutput;
+    out.color = vec4(0.0, 0.0, 0.0, 1.0);
+    // Open (no geometry before the shell exit or the far limit) or cut at scene_t.
+    // With S1, classed along the block's centre ray, so the class is the block's
+    // whatever sub-pixel this frame traces (at the horizon the shell exit moves
+    // fast with the ray's elevation).
+    var class_t = scene_t;
+    var class_exit = seg.y;
+    if stable {
+        if depth > 0.0 {
+            class_t = ndc_to_camera_dist(vec3(uv_to_ndc(window_uv), depth));
+        }
+        class_exit = shell_segment(ro_c, uv_to_ray_direction(window_uv), clouds.inner_radius, clouds.shell_base, clouds.shell_thickness).y;
+    }
+    let cut = select(class_t, clouds.far, class_t >= min(max(class_exit, 0.0), clouds.far));
+    out.dist = vec4(min(scene_t, clouds.far), bank, cut_encode(cut, 1.0), bank_near);
+    out.near = out.color;
+    let clouds_on = clouds.clouds_on != 0u;
+    let has_low = end > start && clouds_on;
+    // 2: the far weather has its own volume (`far_weather_march.wesl`), never in the cloud colour (BG-291).
+    let far_on = clouds.far_weather == 1u && clouds_on;
+    if !has_low && (clouds.cirrus_max <= 0.0 || !clouds_on) && !far_on {
+        return out;
+    }
+
+    let key = key_light(ro_c, clouds.inner_radius);
+    let l = key.dir;
+    let light_color = key.color * clouds.deck_sun;
+    let cos_t = dot(rd, l);
+
+    // Fill terms, once per pixel: sky radiance from above, and the ground's
+    // Lambertian bounce of the light from below.
+    let r_cam = length(ro_c);
+    let up = ro_c / r_cam;
+    let sky_up = sample_sky_view_lut(r_cam, direction_world_to_atmosphere(up));
+    let bounce = ground_bounce(up, l, light_color);
+    // The v2 ambient's two irradiance texels (CL-4), the bottom one already x `ambient_bottom`.
+    let irr_bottom = textureLoad(cloud_irradiance, vec2(0, 0), 0).rgb * clouds.ambient_bottom;
+    let irr_top = textureLoad(cloud_irradiance, vec2(1, 0), 0).rgb;
+
+    let light = MarchLight(l, light_color, cos_t, sky_up, bounce, irr_bottom, irr_top);
+    var low = LowClouds(vec3(0.0), 1.0, 0.0, 0.0);
+    if has_low {
+        low = march_low(ro, rd, start, end, jitter, light);
+    }
+    let luminance = low.luminance;
+    let weight_sum = low.weight_sum;
+    let dist_sum = low.dist_sum;
     // The march stops at T < 0.01. Snap that remainder to zero (Nubis): the
     // HDR sun disk is ~10^5 times the sky, so 1 % of it behind "opaque"
     // cloud would still burn through and bloom.
-    transmittance = saturate((transmittance - 0.01) / 0.99);
+    var transmittance = saturate((low.transmittance - 0.01) / 0.99);
     let opacity = 1.0 - transmittance;
     var dist = select(min(scene_t, clouds.far), end, has_low);
     if weight_sum > 1e-4 {
@@ -657,6 +702,26 @@ fn trace(in: FullscreenVertexOutput) -> TraceOutput {
         }
     }
     out.color = vec4(color * view.exposure, transmittance);
-    out.dist = vec4(dist, bank, cut, bank_near);
+    // The clouds up to the window's nearest surface (BG-291, `sf_atmos::cloud_edges`): a window over a
+    // ridge and the sky has two answers, and the ridge's pixels need the one that stops at the ridge.
+    // Marched on its own, with the steps of the ridge's other texels.
+    out.near = out.color;
+    var near_dist = dist;
+    if clouds.near_edges != 0u && near_t < scene_t && !bank_same_depth(near_t, scene_t) {
+        out.near = vec4(0.0, 0.0, 0.0, 1.0);
+        near_dist = near_t;
+        let near_end = min(end, near_t);
+        if clouds_on && near_end > start {
+            let near_low = march_low(ro, rd, start, near_end, jitter, light);
+            let near_tr = saturate((near_low.transmittance - 0.01) / 0.99);
+            if near_low.weight_sum > 1e-4 {
+                near_dist = near_low.dist_sum / near_low.weight_sum;
+            }
+            let near_air = aerial(uv, r_cam, mu_v, rd, near_dist);
+            let near_rgb = near_low.luminance * near_air.transmittance + near_air.inscatter * (1.0 - near_tr);
+            out.near = vec4(near_rgb * view.exposure, near_tr);
+        }
+    }
+    out.dist = vec4(dist, bank, cut_encode(cut, near_dist / max(near_t, 1.0)), bank_near);
     return out;
 }

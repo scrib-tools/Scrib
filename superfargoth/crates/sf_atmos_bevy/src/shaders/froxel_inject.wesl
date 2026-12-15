@@ -11,6 +11,7 @@
 import bevy_pbr::render::mesh_view_types::Lights;
 import super::fog::{MAX_EXPONENT, fog_phase, local_weight};
 import super::fog_bank::fog_bank_mask;
+import super::valley_fog::{valley_density, valley_texel};
 import super::froxel_common::{Froxels, slice_distance, slice_coord, froxel_ray};
 import super::sun_visibility::{SunShadowMaps, csm_visibility, far_visibility, cloud_visibility, sun_visibility};
 
@@ -27,6 +28,8 @@ import super::sun_visibility::{SunShadowMaps, csm_visibility, far_visibility, cl
 @group(0) @binding(9) var shadow_sampler: sampler_comparison;
 @group(0) @binding(10) var history: texture_3d<f32>;
 @group(0) @binding(11) var volume: texture_storage_3d<rgba16float, write>;
+// The fog map (`fog_map.wesl`), or a stand-in (`fog.valley.w` 0).
+@group(0) @binding(12) var fog_map: texture_2d<f32>;
 
 
 // The key light's CSM visibility at `p` (`sun_visibility.wesl`, the shared rule): the
@@ -169,6 +172,9 @@ fn sample_froxel(id: vec3<u32>) -> vec4<f32> {
     let bank = f.bank_density * exp(min(-(h - f.bank_base) / f.bank_falloff, MAX_EXPONENT));
     if bank > 1e-6 {
         sigma += bank * fog_bank_mask(f, weather_texture, noise_sampler, p);
+    }
+    if f.valley.w > 0.0 {
+        sigma += valley_density(valley_texel(fog_map, linear_sampler, f.valley, p), h);
     }
 
     var scatter = vec3(0.0);

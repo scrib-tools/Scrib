@@ -280,12 +280,13 @@ fn lamp_cache_movers(add: On<Add<sf_character_bevy::Character>>, mut commands: C
 fn publish_sun_occlusion(
     clouds: Option<Res<sf_atmos_bevy::Clouds>>,
     suns: Query<Has<bevy_light::DirectionalLightTexture>, With<sf_sky_bevy::SunLight>>,
+    sky: Option<Res<sf_sky_bevy::CurrentSky>>,
     occlusion: Option<ResMut<sf_sky_bevy::SunLightOcclusion>>,
 ) {
     let (Some(clouds), Some(mut occlusion)) = (clouds, occlusion) else { return };
     let textured = suns.iter().any(|t| t);
     let s = &clouds.settings;
-    let mean = if textured { sf_atmos_bevy::mean_cloud_shadow(s.weather.mean_cover(), s.look.shadow_strength) } else { 1.0 };
+    let mean = if textured { s.mean_shadow(sky.map_or(1.0, |s| s.0.sun.elevation.sin())) } else { 1.0 };
     occlusion.set_if_neq(sf_sky_bevy::SunLightOcclusion(mean));
 }
 

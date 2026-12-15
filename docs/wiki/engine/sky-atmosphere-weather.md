@@ -71,6 +71,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `sf_atmos::combine_density_shaped`; `--off cbshape` = old profile). `Fog` (`:112`): analytic height fog and ground banks in the same
   node, plus a froxel volume near the camera (god rays, shadowed and point-lit fog; `render.rs:1069`) that reads the
   terrain's far shadow heights (`FogShadowHeights` `:129`). Fog fill adds the camera's ambient (`view_ambient` `:457`).
+  Valley fog (`sky.fog.valley`, on): a weather's `fog.valley` lies on the low ground of each place: `mw_exterior_bevy/src/fog_ground.rs` gives the
+  ground, `sf_atmos_bevy/src/fog_map.rs` resolves the map and marches each view's optical depth, every fog reader takes it (`weather/fog.md`).
   Ground-fog banks: the half-res trace (`shaders/cloud_trace.wesl`, 6x6-window depth) records the bank ratio at the
   window's nearest and furthest depth as packed (distance, bank) pairs in `dist` G/A; the resolve keeps the far pair's
   history by open/cut population, the near pair's by near distance; the composite blends them by each pixel's
@@ -78,6 +80,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   The clouds sit inside the fog column: the composite evaluates the fog again to the clouds' tap-weighted depth and
   puts only that part in front of them, the rest behind (`rgb = L_f + T_f·C + T_c·(L − L_f)`, UE5/Frostbite; WE12-FIX,
   `FogCloudSplit`, `sf_atmos::compose_fog_split`), and the far weather (rain curtains, fog by location) has its own volume (`far_weather_march.wesl`), read at each pixel's or slice's distance by `medium_to` (`far_weather.wesl`; switch `sky.far_weather.volume`).
+  The cloud colour has the same pair: a texel over two surfaces also keeps the low clouds up to the nearest one (target `near`,
+  `sky.clouds.near_edges`, `sf_atmos::cloud_edges`), so a low deck in front of a ridge reaches its outline (BG-291).
   Under the checkerboard the trace takes that window over the whole 2x2 block (plus the composite's 1-px bilinear reach)
   and classes it along the block's centre ray, so silhouette blocks keep one open/cut class across phases; a texel whose
   history held only the other population shows its same-population 3x3 mean, and the stored cloud distance accumulates
@@ -166,3 +170,12 @@ uniform `misc.z`), lifted by terrain hollows (`layer.wesl` `surface_puddle`); tw
 [sky-lighting](../../../superfargoth/docs/specs/sky-lighting.md), [weather](../../../superfargoth/docs/specs/weather.md),
 [clouds](../../../superfargoth/docs/specs/weather/clouds.md), `superfargoth/docs/specs/surface-weather.md`.
 [aerial-shadow](../../../superfargoth/docs/specs/aerial-shadow.md).
+
+## Storm light (BG-288)
+A weather with `sky.sun_breaks` keeps the whole sun in its beam; the cloud shadow map (`sky.deck_shadow`, its strength) darkens the land. `Weather::deck_terms` (sf_sky/src/weather.rs) fades it out below 8 deg of sun. The clouds get `DirectionalLightAtmosphereScatter` x `sky.deck_sun` (uniform `deck_sun`); past the map `CloudSettings::mean_shadow` (sf_atmos/src/deck.rs); `sky.eye_dark` scales the eye's dark share outdoors. Switch: `sky.breaks.enabled`.
+
+## Lightning (WE-25)
+`sf_weather/src/bolt.rs` grows a strike's bolt from its seed (port of bevy_elements), `strike.rs` picks the highest of 8 spots around it; the land comes from
+`mw_exterior_bevy/src/strike_land.rs` (terrain and placed objects, the same for every co-op peer). `sf_weather_bevy/src/lightning.rs` draws the ribbons, the
+flash (a light without shadows) and the cloud glow from one envelope, at most `sky.lightning.max_flashes` a second. The flash and the glow are capped against
+what the camera shows as white (`sky.lightning.flash_max`), with the exposure from before the flash. Scene `lightning`. `CallLightning` aims one.

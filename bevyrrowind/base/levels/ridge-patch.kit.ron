@@ -1,0 +1,17 @@
+// The stepped white patch on the far ridge (FG-14, BG-291; `scene ridge-patch`, the first sighting's view): the low cloud of
+// Molag Mar's Foggy weather, east, in front of the ridges. New = the cloud reaches the ridge's outline; old = it stops short of it in blocks.
+Kit(
+  title: "Ridge patch",
+  sections: [
+    ( name: "Ridge patch", rows: [
+      Ab( id: "edges", label: "Cloud edge on the ridge", tunable: "sky.clouds.near_edges", a: ( value: "true", label: "new" ), b: ( value: "false", label: "old (steps)" ) ),
+    ]),
+  ],
+  checks: [
+    ( id: "FG-14", look_for: "do not move: horizon in the middle of the view, left of the towers; flip Cloud edge on the ridge between new and old", questions: [
+      "With new, are the hard steps along the ridge gone?",
+      "Do they come back with old?",
+      "With new, does the pale low cloud on the ridge look right, or is it too white?",
+    ]),
+  ],
+)

@@ -437,6 +437,12 @@ parses, the kind is registered, the terrain gets it); `mw_exterior_bevy` `the_he
 the start view holds a face steeper than `terrain.cliff.slope_start_deg` (28 deg). Bench arms: `--ab terrain.hex_tiling.sides=true,false`;
 all layers `none` = `--ab terrain.hex_tiling=true,false`.
 
+### TR-AT2: Paving stones stay whole (`scene paved-street`, kit `terrain-tiling`)
+
+Status: awaiting owner. The paved layers are `none` (plain) in `terrain_layers.ron` since TR-AT1. Do: look at the stones 2-10 m ahead, walk
+down the street. Yes/no: the 2 questions in the kit. Reachable: the camera is the `puddles` scene's, whose ignored test
+`the_scene_s_camera_sees_cobbles_with_water_in_the_gaps` finds cobbled ground in view and prints the layer's record.
+
 ### TR-BL1: Statics blend into the ground they stand on (`scene terrain-blend`, kit `terrain-blend`)
 
 Status: passed (owner 2026-12-15: "the blending works great. well done"); GPU cost not measured: in the later perf pass. Suran's corner at noon, clear

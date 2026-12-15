@@ -39,7 +39,8 @@ struct Clouds {
     ms_falloff: f32,
     far: f32,
     shadow_strength: f32,
-    mean_cover: f32,
+    // The shadow map's mean, past its edge (`sf_atmos::CloudSettings::mean_shadow`).
+    shadow_mean: f32,
     min_steps: u32,
     max_steps: u32,
     light_steps: u32,
@@ -82,6 +83,8 @@ struct Clouds {
     // 1: the trace classes a checkerboard block by its whole footprint and the resolve falls back to
     // same-population neighbours (S1, `CloudEdgeStable`); 0: the old window and raw sample.
     stable_edges: u32,
+    // 1: the trace keeps the clouds up to each texel's nearest surface too (`CloudNearEdges`, `sf_atmos::cloud_edges`).
+    near_edges: u32,
     // 1: fog and far weather split at the cloud's depth (WE12-FIX, `FogCloudSplit`); 0: the old order.
     cloud_fog: u32,
     // The far storm's shape (CW-1, `sf_atmos::StormShape`): on, edge and noise (m), rain at sea level, band (m).
@@ -91,6 +94,8 @@ struct Clouds {
     storm_ground: f32,
     storm_band_m: f32,
     glows: array<vec4<f32>, 4>,
+    // Each glow's reach, m (its light falls to half there).
+    glow_reach: vec4<f32>,
     // 1: the storm cloud shape (S3, `CumulonimbusShape`; `--off cbshape`: 0, the old profile).
     cb_shape: u32,
     // Cloud density v2 (CL-2, `sf_atmos::density2`): 1 when `sky.clouds.noise.v2` is on and its
@@ -142,6 +147,8 @@ struct Clouds {
     light_lod: u32,
     // This frame's exposure over the one the colour history was stored at (`sf_atmos::StoredExposure`).
     history_exposure: f32,
+    // Share of the key light the clouds and the far rain scatter (`sf_atmos::deck`): 1 unless the beam is open over a deck.
+    deck_sun: f32,
     // The genus table (CL-7, `sf_atmos::GenusTable`): 33 entries at type i/32: profile knots; (sharpness, wispiness,
     // erosion, top narrowing) multipliers; (variety, 0, 0, 0).
     genus_profile: array<vec4<f32>, 33>,

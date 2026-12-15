@@ -277,6 +277,12 @@ impl Default for Adaptation {
 }
 
 impl Adaptation {
+    /// The same eye following only `share` of what it would of a darker scene ([`crate::Weather::eye_dark`]).
+    #[must_use]
+    pub fn dark_share(self, share: f32) -> Self {
+        Self { dark_near: self.dark_near * share, dark_far: self.dark_far * share, ..self }
+    }
+
     /// The exposure change, in stops, for a scene metered `departure` stops off what its place
     /// expects (positive: brighter). Twin of `anchored_ev100` in `auto_exposure.wesl`.
     pub fn follow(&self, departure: f32) -> f32 {

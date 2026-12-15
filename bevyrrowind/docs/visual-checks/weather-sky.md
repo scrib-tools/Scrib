@@ -257,11 +257,41 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Owner 2026-12-14 (run 2, shafts on, base slider 1.15-2.9 km): "I see some shafts of light but they are very wide, not like...
   precise." Next: why the curtains are wide and soft (round 3).
 
+### WE-25: Lightning bolts
+
+- Scene: `scene lightning` (180 m over the Ascadian Isles, 18:30, Thunderstorm, cloud base 250 m). Panel (Insert): Strike near, Strike far; brightness,
+  thickness (next strike on), glow inside the clouds, reduced flashes. The storm also strikes on its own.
+- Reach: `mw_exterior_bevy` `level::lightning_tests` (every press another seed, in the view, on the tallest thing compared).
+- Log: `lightning: N tall objects to strike` before the first press (until then the flashes stay in the clouds).
+- Questions: (1) Does the bolt read as real lightning: path, forks, flicker? (2) Does it fade into the cloud without a cut, and does the cloud glow
+  softly where it goes in? (3) Does it hit something that makes sense? (4) Which slider values look best?
+- Status: PASSED 2026-12-16: dusk ("it's great", "1-2-3 yes"), then night once the flash followed the exposure ("lighting is now very nice").
+
+### WE-24: A thunderstorm's clouds darken the land, the sun in their gaps (BG-288)
+- Built: the sun comes whole through the gaps, land under the clouds keeps 1 % of it, the eye follows 40 % of its usual share of the dark.
+- Scene: `scene storm-light` (220 m over the Ascadian Isles, 14:00, Thunderstorm). Panel (Insert): Storm light new / old, then
+  sliders for the clouds' underside, darkness, cloud cover and eye (this run only). The clouds blow fast: look in the first seconds.
+- Questions: 1. bright patches of sun on a dark land? 2. dark enough, still readable? 3. clouds neither black nor glowing? 4. which values?
+- Reach: `deck_gaps_tests` (as the scene opens 28 % of the view's land is sunlit, 42 % shaded), `storm_light_tests`. Not checked: look, GPU cost.
+- Status: PASSED 2026-12-16 (owner: "1-2-3 yes"), their slider values kept. Run 2, no hurry ("a tuning thing"): lower, closer clouds, sliders for height and base.
+
+### FG-15: Foggy weather lies in the valleys (weather/fog.md "Valley fog")
+- Built: Foggy's fog fills the low ground (up to ~15 m over it, thinning out above) and fades over 1 km at the region's border, instead of one
+  flat white sheet at 40 m. On by default (`sky.fog.valley`); old = the Foggy of before.
+- Scene: `scene valley-fog` (hills above Balmora, 10:00, the regions' own weather, looking east into Molag Mar; no weather is forced). Panel
+  (Insert): Valley fog new / old. Stay first, then fly straight ahead down into the fog (0.5-1.5 km).
+- Questions (yes/no): 1. from afar, with new: does the fog lie in the low ground, with the hills standing out of it? 2. is the flat white
+  sheet gone? 3. flying in: is it the same fog all the way, without a jump? 4. inside, on the ground: is the sight distance pleasant?
+- Reach: `mw_exterior_bevy` `valley_fog_tests` (real land and forecast, rays from the scene's camera: 114 on foggy low ground seen through
+  0.43, 209 on hills of the same region 0.75). Log: no shader error. Not checked: the look, GPU cost.
+- Status: PASSED 2026-12-15 (owner: "1- yes 2- yes 3-4- it's good, so that is fixed").
+
 ### FG-14: Outlines of far terrain against hazy sky are smooth again (BG-291; aerial-shadow.md "Sky shafts", readers)
-- **Run 2 (2026-12-15, awaiting owner):** far rain and fog by location moved to their own volume. NOT proven yet that `fg-redmtn-clear` has
-  far rain against a ridge: check that first, else a minimal scene is needed. A/B: `sky.far_weather.volume` (off = old blocks).
-  1) Is the bright band's edge along the far ridge free of steps? 2) Do the steps come back with the switch off? 3) Do the rain
-  curtains look the same apart from that (density, colour, fade)?
+- **Run 4 (2026-12-15) PASSED** (owner: "okay it's solved now. not blocky anymore"): `scene ridge-patch`: the first sighting's own view, hour and weather. Panel (Insert): Cloud edge on
+  the ridge new / old (`sky.clouds.near_edges`). Yes/no: the 3 questions in the kit. Reach: `mw_exterior_bevy` `ridge_patch_tests`
+  (the foggy region's low deck, due east 0.5-1.8 km). Settled, do not ask again: clouds off removes the patch (owner, twice).
+- Run 3 (2026-12-15) FAILED: far weather in its own volume (`sky.far_weather.volume`) changed nothing (owner: "no difference between the
+  two"): the patch is low cloud, and Medium draws no distant rain. Whether the volume helps on High and Ultra: not looked at.
 - Built: the half-res sun visibility keeps each texel's scene distance; the sky pass and the fog composite read the texels
   of the pixel's own kind (sky, or geometry at its depth), and the history never blends the two kinds.
 - Scene: `scene fg-redmtn-clear` (Balmora hills toward Red Mountain, 10:00), then any view where you saw the blocks

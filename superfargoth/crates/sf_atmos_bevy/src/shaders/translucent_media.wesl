@@ -67,6 +67,8 @@ struct Media {
 @group(1) @binding(12) var aerial_key_lut: texture_3d<f32>;
 // The far weather's volume (`far_weather_march.wesl`).
 @group(1) @binding(13) var far_volume: texture_3d<f32>;
+// The valley fog's optical depth, as the composite reads it.
+@group(1) @binding(14) var valley_volume: texture_3d<f32>;
 
 // Cloud taps across a tile, per side (the tile is ~5-8 resolved texels wide).
 const TAPS: i32 = 4; // tunables: const (layout: the tap array)
@@ -199,10 +201,10 @@ fn media(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let split = slicing.cloud_fog != 0u;
         let v_atmo = select(1.0, seen.x, sun_vis.sky != 0u);
-        let full = medium_to(fx, froxel_volume, froxel_sampler, far_volume, uv, fx.fog, h_cam, mu_fog, ratio, src, slicing.far_reach, v_atmo, split, d);
+        let full = medium_to(fx, froxel_volume, froxel_sampler, far_volume, valley_volume, uv, fx.fog, h_cam, mu_fog, ratio, src, slicing.far_reach, v_atmo, split, d);
         var front = full;
         if split && cloud.dist < d {
-            front = medium_to(fx, froxel_volume, froxel_sampler, far_volume, uv, fx.fog, h_cam, mu_fog, ratio, src, slicing.far_reach, v_atmo, split, cloud.dist);
+            front = medium_to(fx, froxel_volume, froxel_sampler, far_volume, valley_volume, uv, fx.fog, h_cam, mu_fog, ratio, src, slicing.far_reach, v_atmo, split, cloud.dist);
         }
         prev = d;
         let medium = cloud_in_fog(full, front, cloud.color);

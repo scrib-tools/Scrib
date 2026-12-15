@@ -222,7 +222,11 @@ fn drive(
         if mode == ExposureMode::Auto {
             let handle = mask.as_ref().map(|(_, h)| h.clone()).unwrap_or_default();
             // Ray Reconstruction isn't told a pre-exposure: there the image is corrected at tonemapping.
-            let mut settings = auto_exposure(s, anchor, *range, handle, path.0 == RenderPath::Raster);
+            let mut own = *s;
+            if place == CameraPlace::Sky {
+                own.adaptation = own.adaptation.dark_share(sky.0.deck.eye_dark);
+            }
+            let mut settings = auto_exposure(&own, anchor, *range, handle, path.0 == RenderPath::Raster);
             settings.reset = cut;
             match auto {
                 Some(mut auto) => {

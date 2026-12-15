@@ -60,6 +60,16 @@ mod turns_tests;
 #[cfg(test)]
 mod village_tests;
 #[cfg(test)]
+mod ridge_patch_tests;
+pub mod storm_light;
+pub mod lightning;
+#[cfg(test)]
+mod lightning_tests;
+#[cfg(test)]
+mod storm_light_tests;
+#[cfg(test)]
+mod valley_fog_tests;
+#[cfg(test)]
 mod sky_light_tests;
 #[cfg(test)]
 mod steps_reach_tests;
