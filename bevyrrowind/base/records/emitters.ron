@@ -25,4 +25,15 @@
     max_nits: 10000.0,
     sources: ["nif.flame"],
   )),
+  // The Ghostfence (emitters.md E1b, BG-292): an energy barrier is only its own light, so the class is `self_lit` (the scene
+  // light is taken away, the texture reads `floor + nits x exposure` whatever the NIF's emissive strength). A Guess: it reads
+  // 1.0 at the interior EV 7 like the other classes (0.75 + 38.4 / 153.6) and 0.75 of its texture by day; the owner tunes it in
+  // scene `ghostfence-far`. No `sources`: only the texture pattern claims it, near and in the far copies.
+  define(kind: "sf.render.emitter_class", id: "forcefield", value: (
+    nits: 38.4,
+    min_on_screen: 0.75,
+    max_nits: 10000.0,
+    self_lit: true,
+    matches: ["textures/tx_gg_fence_*"],
+  )),
 ]

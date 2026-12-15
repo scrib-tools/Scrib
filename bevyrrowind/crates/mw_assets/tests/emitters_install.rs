@@ -185,3 +185,23 @@ fn emitter_forms_in_view_of_the_scene_cameras() {
     }
     eprintln!("light models {}: {counts:?}", models.len());
 }
+
+/// BG-292 reachability (visual check GF-4): the Ghostfence's NIF surfaces resolve, through the texture path the near
+/// adapter hands to `Classes::resolve`, to the base mod's self-lit `forcefield` class.
+#[test]
+fn the_ghostfence_surfaces_resolve_to_the_self_lit_forcefield_class() {
+    let Some(game) = mw_testkit::game() else { return };
+    let (classes, refused) = Classes::from_db(&game.db);
+    assert!(refused.is_empty(), "{refused:?}");
+    let class = classes.get("forcefield").expect("the base mod's forcefield class");
+    assert!(class.self_lit, "the forcefield class is self-lit");
+    let path = sf_vfs::VfsPath::new("meshes/x/ex_gg_fence_s_01.nif").expect("path");
+    let nif = mw_nif::load(&game.vfs.read(&path).expect("the fence model is in the install")).expect("the fence parses");
+    let textures: Vec<Option<String>> = nif.materials.iter().map(|m| m.base_texture.clone()).collect();
+    eprintln!("ghostfence ex_gg_fence_s_01: base textures {textures:?}, emissive {:?}", nif.materials.iter().map(|m| m.emissive).collect::<Vec<_>>());
+    assert!(!textures.is_empty());
+    for t in &textures {
+        let class = classes.resolve(SOURCE_EMISSIVE, t.as_deref(), "meshes/x/ex_gg_fence_s_01.nif");
+        assert_eq!(class, Some("forcefield"), "texture {t:?}");
+    }
+}

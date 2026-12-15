@@ -52,6 +52,17 @@ Screenshots: `D:\Gamedev\Bevyrrowind\shots\farfield\` (`balmora_a*`,
   every blended material binds); `mw_world` adapter test of the `GhostfenceScript` activators (far copies exist).
   Status: passed (owner 2026-12-15: "the ghostgate seems fixed now", meaning its fog and draw order; its own glow is GF-4).
 
+### GF-4: the Ghostfence glows on its own, near and far (BG-292; emitters.md E1b, E1c)
+- Built: the fence is its own light (class `forcefield`), not a sheet lit by the sun; far copies use the same class. Emitter
+  classes are on by default now, so flames and lanterns use theirs too (no visible difference at EM-1).
+- Scene: `scene ghostfence-far` (14:00, 1.9 km out). Panel (Insert): "Emitter classes" classic = before, classes = now; sliders
+  "Forcefield" nits and floor. Fly in with W past 400 m. Night: `--hour 23`.
+- Questions (yes/no): 1. by day, a glowing wall instead of dark patches? 2. flying in, no jump in brightness near 400 m?
+  3. at night, does it glow without blowing out? Known: light dots in the middle of the fence (BG-294).
+- Reach: `mw_assets` `the_ghostfence_surfaces_resolve_to_the_self_lit_forcefield_class` (real NIF); `sf_lod_bevy`
+  `host_emitter_terms_rewrite_the_blend_proxy_material`. Needs a bake (far copies).
+  Status: awaiting owner.
+
 ## DLSS (superfargoth `sky-lighting.md`; `.sessions/dlss.md`)
 
 Screenshots: `D:\Gamedev\Bevyrrowind\shots\dlss\`.

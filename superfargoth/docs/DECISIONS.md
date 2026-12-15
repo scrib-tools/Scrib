@@ -2285,3 +2285,9 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-14 (owner): motion matching is tried on bring-your-own mocap (LaFAN1, Bandai Namco), baked locally, never shipped;
   it supersedes "fix the generated base, no mocap". Bones SEED only with Bones Studio's permission. First: a raw LaFAN1 walk
   through the runtime, then pose-search locomotion in anim-lab (lane roadmap anim.md decision 11).
+- 2026-12-15 (owner): Skyrim mods are a clear inspiration and a source of code for every system ("people have been doing crazy
+  things on this game that we must not overlook"). Reading is free; porting still needs a compatible licence read in the repo.
+- 2026-12-15 (owner): UI redesign starts with a research pass with images (shipped games and Skyrim mods): today's inventory and
+  other screens are not intuitive, have too much text and no juice. Diegetic UI where it makes sense (books, maps).
+- 2026-12-15 (owner): storm brightness values wait for one lighting pass (rays above clouds, bright patches, blown-out parts and
+  dark patches: BG-288, BG-295), later. Next build: object-terrain blending.

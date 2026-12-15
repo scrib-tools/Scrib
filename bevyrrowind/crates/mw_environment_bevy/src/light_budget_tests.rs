@@ -147,6 +147,7 @@ fn half_degrees(from: i16, to: i16) -> impl Iterator<Item = f32> {
 /// X1 (up to the horizon) and X3 (above it): whatever the sun and the weather, open ground is never
 /// darker on screen than in deep night.
 #[test]
+#[ignore = "BG-295: set aside by the owner until the storm lighting pass (BG-288)"]
 fn no_moment_is_darker_than_deep_night() {
     let (book, sky) = (book(), sky());
     let value = |sky: &SkySettings, ty, deg| {
@@ -359,6 +360,7 @@ fn print_street() {
 /// times as bright as a street in their shade. The model says so of what the game metered, and with `sky.fog_light` the
 /// storms are darker. Blizzard is not: its white-out would have to be darker than by night.
 #[test]
+#[ignore = "BG-295: set aside by the owner until the storm lighting pass (BG-288)"]
 fn a_storm_is_darker_than_overcast_through_its_fog() {
     use WeatherType as W;
     let (book, sky) = (book(), sky());

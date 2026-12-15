@@ -64,6 +64,7 @@ pub const BASIN_POOL: f32 = 0.35;
 pub const BASIN_FLOOD: f32 = 1.0;
 /// Default of the live tunable `surface.puddle.level_cap`: the water level's cap on open ground,
 /// in height units (0..1 is the surface's relief from its lowest point to its tops).
+// tunables: const (the default of the declared, live tunable `surface.puddle.level_cap`, shared with its CPU twin)
 pub const PUDDLE_LEVEL_CAP: f32 = 0.6;
 pub const PUDDLE_ROUGHNESS: f32 = 0.06;
 pub const POOL_TILE_M: f32 = 64.0;

@@ -83,8 +83,9 @@ the index line goes; the entry stays as the repro).
 
 One line per open ID: `ID | status | file | title`. Entries live in [`visual-checks/`](visual-checks/); closed ones in [`archive/visual-checks-closed.md`](archive/visual-checks-closed.md). Add a new entry to the right system file and a line here.
 
-### Awaiting owner (148)
+### Awaiting owner (149)
 
+GF-4 | awaiting owner | [rendering](visual-checks/rendering.md) | The Ghostfence glows on its own, near and far (BG-292): `scene ghostfence-far`, panel (Insert) "Emitter classes" classic / classes, Forcefield sliders (2026-12-15)
 EM-1 | works, values later (owner 2026-12-14: classes = classic at start values, sliders drive flames to white, nothing wrongly blown out) | [rendering](visual-checks/rendering.md) | Emitter classes: `scene emitters-census-fire` first (fire, sparks, candles), then `emitters-balmora-night`; Alt+5 classic/classes, flame and glow sliders; do flames glow hot, smoke stay as before, lanterns stay lit by day
 LOOK-1 | switches work, taste later (owner 2026-12-13: ACES liked for contrast, lacks colour, crushes blacks a bit) | [rendering](visual-checks/rendering.md) | The high-contrast look by eye: tonemapper (Alt+7), bloom (Alt+8), exposure, contrast, saturation in the Look tab; `scene level-sky-light`, then `balmora-sky-light` (2026-12-13)
 TR-AT1 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Terrain anti-tiling per layer and on cliff sides: `scene tx2-west-gash`, hillside at 07:00; panel (Insert) "Ground layers": per layer / all plain, "Cliff sides": hex / plain (2026-12-14)

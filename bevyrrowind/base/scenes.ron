@@ -154,9 +154,11 @@
             cell: "Ghostgate",
             camera: "-900,+120,970,293,+20,-527",
             hour: 14.0,
-            description: "~1.9 km south-west of Ghostgate at 120 m: fly at the Ghostfence (W) and watch it appear",
+            kit: "ghostfence",
+            flags: ["--set", "render.emitters=classes"],
+            description: "~1.9 km south-west of Ghostgate at 120 m: fly at the Ghostfence (W) and watch it appear; the panel's emitter switch (starts on classes: the fence glows on its own; classic = before) and the forcefield sliders",
             look_for: "the glowing fence is visible as a wall from the start (far copy, B5), stays while flying in, the near panel replaces it without a pop at ~400 m; the floating Ghostgate glow particles no longer pop in and out of the sky",
-            checks: ["GF-1"],
+            checks: ["GF-1", "GF-4"],
         ),
         (
             name: "ghostfence-near",

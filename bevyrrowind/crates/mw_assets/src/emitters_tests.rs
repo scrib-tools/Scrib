@@ -77,6 +77,8 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
     add(&mut app);
     app.insert_resource(classes(10.0));
     app.update();
+    assert_eq!(EMITTERS.default_value(), "classes", "the game starts on the classes");
+    set(&mut app, "render.emitters", "classic");
     let lamp = made(&mut app, "textures/made_up_paper.dds", None, LinearRgba::rgb(0.5, 0.4, 0.3));
     let window = made(&mut app, "textures/made_up_wall.dds", Some("textures/made_up_window_01.dds"), LinearRgba::BLACK);
     let plain = made(&mut app, "textures/made_up_stone.dds", None, LinearRgba::BLACK);
@@ -101,7 +103,7 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
     let flame_terms = |nits: f32, floor: f32| Vec4::new(nits + floor, nits / (nits + floor), 1.0, 0.0);
     let near = |a: Vec4, b: Vec4| (a - b).abs().max_element() < 1e-4;
     let classic = (crate::emissive_nits(), 1.0);
-    assert!(close(terms_of(&app, &lamp, 0.5), classic) && close(terms_of(&app, &window, 1.0), classic), "classic by default");
+    assert!(close(terms_of(&app, &lamp, 0.5), classic) && close(terms_of(&app, &window, 1.0), classic), "made on classic");
     assert_eq!((emit(&app, &flame), emit(&app, &smoke)), (Vec4::ZERO, Vec4::ZERO), "classic: every system lit and capped");
 
     set(&mut app, "render.emitters", "classes");

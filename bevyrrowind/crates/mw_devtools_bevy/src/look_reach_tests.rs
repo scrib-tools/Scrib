@@ -110,6 +110,12 @@ fn the_emitter_scenes_carry_the_kit_and_start_classic() {
     assert!(scene("emitters-balmora-night").contains("hour: 21.5"));
 }
 
+fn start_on_classic(app: &mut App) {
+    app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("render.emitters", "classic", sf_tunables_bevy::SetBy::Console));
+    app.update();
+    app.update();
+}
+
 /// The kit's rows bind tunables (the catalog's, or the glow and flame classes' live ones), the switch is on Alt+5, and
 /// pressing it flips `render.emitters`, a loaded glow material's emissive (classic -> the class's terms, and back) and an
 /// emitting particle system's `emit` uniform (E2: the flame class lifts the "fully lit" cap; smoke keeps it).
@@ -150,6 +156,9 @@ fn the_emitter_switch_changes_a_glow_material() {
     // that is a Look row, never one of the Emitters section above it.
     let toast = app.world().resource::<sf_scenekit_bevy::KitToast>().text.clone();
     assert!(!toast.contains("render.emitter."), "{toast}");
+
+    // The classic arm first (the default is `classes`), so the press below shows the change.
+    start_on_classic(&mut app);
 
     // A glow surface as the loaders make it: classic terms, tagged.
     let tag = Tag { source: emitters::SOURCE_GLOW_MAP, colour: LinearRgba::WHITE, texture: Some("textures/tx_made_up_glow.dds".into()), lit: None };

@@ -1,0 +1,22 @@
+// The Ghostfence check's controls (scene `ghostfence-far`; emitters.md E1b/E1c, visual check GF-4, BG-292). Buttons and
+// sliders only. The emitter switch is the live toggle (classic = the fence as before: lit like a PBR sheet, dark patches by
+// day; classes = the `forcefield` class glows on its own, near panels and far copies alike); the two sliders move the class
+// live (nits: physical brightness, follows the eye; floor: what it never goes under, 1 = its texture). The far copies keep
+// which surfaces are in the class from the bake; brightness, the switch and the sliders are live.
+Kit(
+  title: "Ghostfence",
+  sections: [
+    ( name: "Emitters", rows: [
+      Ab( id: "emitters", label: "Emitter classes", tunable: "render.emitters", a: ( value: "classic", label: "classic" ), b: ( value: "classes", label: "classes" ) ),
+      Slider( id: "forcefield-nits", label: "Forcefield: nits (follows the exposure)", tunable: "render.emitter.forcefield.nits", min: 0, max: 1000, step: 10 ),
+      Slider( id: "forcefield-floor", label: "Forcefield: floor (the least it shows, 1 = its texture)", tunable: "render.emitter.forcefield.floor", min: 0, max: 3, step: 0.05 ),
+    ]),
+  ],
+  checks: [
+    ( id: "GF-4", look_for: "flip the emitter switch between classic and classes from 1.9 km, then fly at the fence (W) past 400 m and look at the panels near; try --hour 23", questions: [
+      "With classes, does the far fence read as a glowing wall instead of dark patches by day?",
+      "Flying in, do the far copy and the near panels match with no jump in brightness at about 400 m?",
+      "At night (--hour 23) does it still glow without blowing out?",
+    ]),
+  ],
+)

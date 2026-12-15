@@ -2,7 +2,7 @@
 
 Owner 2026-12-13: a high-contrast look where lights blow out to white and bloom, before the inventory (plan:
 `bevyrrowind/docs/research/render-gap-audit-check-2026-12-13.html`, step 3). Exposure and tone curve: `exposure-tonemap.md`.
-Local lights (culling, units): `lights.md`. Status: E1 built (2026-12-14, `classic` default), look scene next.
+Local lights (culling, units): `lights.md`. Status: E1, E1b, E1c, E2 built; `classes` is the default since 2026-12-15.
 
 ## Goal
 
@@ -87,9 +87,13 @@ Not found, so not claimed: published luminance values for flames, windows, lava 
   sets `emissive = hue(authored colour) × scale`, so the texture reads `floor + nits × exposure` whatever the content's
   emissive strength; `classic`, or a class without the word, puts the lit look back exactly (`Tag::lit`). Tests under
   made-up names: `sf_emitters` `a_self_lit_class_reaches_its_terms`, `mw_assets` `switch_sliders_and_records_rewrite_loaded_emitters`.
-  One more needs: a class record with `self_lit: true` and its `matches`. *Not built:* the base mod has no self-lit class
-  (the Ghostfence would be the first, on the owner's word), and far copies (`sf_lod` blend proxies) carry no class: a
-  class on a surface that has a far copy needs the bake to carry it first, or near and far differ.
+  One more needs: a class record with `self_lit: true` and its `matches`. First user: the base mod's `forcefield` (38.4
+  nits + 0.75 floor, `Guess`; `textures/tx_gg_fence_*`), real data in `mw_assets` `tests/emitters_install.rs`.
+- **E1c** Far copies carry the class (2026-12-15, BG-292). The bake asks the host for a blended surface's class
+  (`sf_lod` `FarSource::emitter_class`, adapter `mw_bake` `far.rs`), groups blended far submeshes by it and keeps class
+  and full colour in the proxy material; `sf_lod_bevy` `FarEmitterTerms` gives the runtime terms, so the switch and the
+  sliders move near and far together. A class's `matches` or `sources` changed = the far bake runs again; its
+  brightness never needs one. Scene `ghostfence-far`, visual check GF-4.
 - **E2** Particles: the cap lifted for emitting classes, kept for the rest. *As built (2026-12-14):* source kind
   `nif.flame` = a particle system whose material is additive or carries a NIF emissive colour (`mw_assets` `Flame::of`);
   base class `flame` (115.2 nits + 0.25 floor, `Guess`), live sliders `render.emitter.flame.nits` / `.floor`.

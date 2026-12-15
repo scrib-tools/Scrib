@@ -32,8 +32,9 @@ pub use mw_bake::far::{SOURCE_EMISSIVE, SOURCE_FLAME, SOURCE_GLOW_MAP};
 pub const EMITTER_MODES: &[&str] = &["classic", "classes"];
 
 /// `render.emitters`: `classic` keeps every glowing surface "fully lit at the interior exposure" (black by day, as
-/// before); `classes` gives each its emitter class's brightness (emitters.md). Live.
-pub const EMITTERS: Def<&'static str> = def!(choice "render.emitters" = "classic")
+/// before); `classes`, the default since 2026-12-15 (the Ghostfence glows only with it, BG-292), gives each its emitter
+/// class's brightness (emitters.md). Live.
+pub const EMITTERS: Def<&'static str> = def!(choice "render.emitters" = "classes")
     .choices(EMITTER_MODES)
     .help("Glowing surfaces: `classic` as before, `classes` the emitter classes' brightness (emitters.md)")
     .source(Source::Guess)
