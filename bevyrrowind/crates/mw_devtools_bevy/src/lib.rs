@@ -22,5 +22,7 @@ pub mod switch_probe;
 pub mod switch_probe_model;
 #[cfg(test)]
 mod look_reach_tests;
+#[cfg(test)]
+mod terrain_blend_kit_tests;
 #[cfg(feature = "remote")]
 pub mod remote;

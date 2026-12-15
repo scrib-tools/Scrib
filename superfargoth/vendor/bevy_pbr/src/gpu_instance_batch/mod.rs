@@ -187,6 +187,10 @@ pub struct GpuBatchedMeshRange {
     /// Must share the batch's bind group index. Untyped because
     /// `RenderMaterialBindings::get` is keyed by `UntypedAssetId`.
     pub material: Option<bevy_asset::UntypedAssetId>,
+    // superfargoth patch (own, TB)
+    /// Extra [`MeshFlags`](crate::MeshFlags) bits of every instance of this range, ORed into the
+    /// batch's own (`materialize.wesl`): `MeshFlags::TERRAIN_BLEND`.
+    pub flags: u32,
 }
 
 // superfargoth patch (own, GS: ranges)
@@ -342,6 +346,8 @@ pub(crate) struct ExtractedRange {
     pub first_slot: u32,
     pub slot_count: u32,
     pub material: Option<bevy_asset::UntypedAssetId>,
+    /// Extra `MeshFlags` bits of the range's instances (superfargoth patch (own, TB)).
+    pub flags: u32,
     /// Model-space bounds of `mesh`, for this range's culling record.
     pub local_bounds: Option<Aabb>,
 }
@@ -628,6 +634,7 @@ pub(crate) fn extract_gpu_batched_meshes(
                         first_slot: range.first_slot,
                         slot_count: range.slot_count,
                         material: range.material,
+                        flags: range.flags, // superfargoth patch (own, TB)
                         local_bounds,
                     });
                 }
@@ -969,7 +976,7 @@ fn resolve_gpu_range(
         metadata_index: geometry.metadata_index,
         material_and_lightmap_bind_group_slot:
             crate::render::mesh::material_and_lightmap_bind_group_slot(binding, u16::MAX),
-        flags: 0,
+        flags: range.flags, // superfargoth patch (own, TB)
         pad0: 0,
         aabb_center: bounds.aabb_center,
         pad1: 0.0,

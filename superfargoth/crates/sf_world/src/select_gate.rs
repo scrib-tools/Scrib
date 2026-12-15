@@ -39,6 +39,7 @@ pub const TUNABLES: &[&dyn AnyDef] =
         &crate::warmup::PRECOMPILE,
         &crate::warmup::PRECOMPILE_MAX_S,
         &crate::warmup::PLAY_IN_FLIGHT,
+        &crate::terrain_blend::TERRAIN_BLEND_MIN_HEIGHT_M,
         &crate::reset::CELL_CAP,
         &crate::reset::EPHEMERAL_SETTLED_H,
         &crate::reset::EPHEMERAL_WILD_H,

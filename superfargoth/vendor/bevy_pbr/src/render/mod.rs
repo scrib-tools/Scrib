@@ -1,6 +1,7 @@
 mod fog;
 mod gi_probes; // superfargoth patch (own, GI)
 mod surface_weather; // superfargoth patch (own, SW)
+mod terrain_blend; // superfargoth patch (own, TB)
 mod gpu_preprocess;
 mod light;
 pub(crate) mod mesh;
@@ -15,6 +16,7 @@ pub(crate) mod skin;
 pub use fog::*;
 pub use gi_probes::*; // superfargoth patch (own, GI)
 pub use surface_weather::*; // superfargoth patch (own, SW)
+pub use terrain_blend::*; // superfargoth patch (own, TB)
 pub use gpu_preprocess::*;
 pub use light::*;
 pub use mesh::*;

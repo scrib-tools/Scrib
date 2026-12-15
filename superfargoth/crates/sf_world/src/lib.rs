@@ -31,6 +31,7 @@ mod scheduler;
 pub mod select_gate;
 mod serde_util;
 mod source;
+pub mod terrain_blend;
 pub mod warmup;
 
 pub use codec::CodecError;

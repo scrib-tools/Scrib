@@ -235,3 +235,35 @@ fn bucket_ends_follow_the_screen() {
     let kept = EndInputs { cull_radius: None, ..handoff };
     assert_eq!(bucket_end(&[kept], 3.0, &high), bucket_end(&[kept], 3.0, &far));
 }
+
+/// Object-terrain blending on the entity path: a static's parts carry `TerrainBlendReceiver` at spawn when its model is
+/// high enough (the plate is 0.6 m), and a changed height or rule marks and unmarks the spawned ones, no other entity.
+#[test]
+fn terrain_blend_marks_and_unmarks_the_resident_parts() {
+    use bevy::pbr::TerrainBlendReceiver;
+    use sf_world::terrain_blend::BlendRule;
+    let (mut app, _dir) = streamed(StreamingConfig::default());
+    let marked = |app: &mut App| {
+        // The statics stand on a 40 m grid; the two dynamic items at z = 5 m never blend.
+        let item = |t: &GlobalTransform| (t.translation().z - 5.0).abs() < 0.01;
+        let mut parts = app.world_mut().query_filtered::<(&GlobalTransform, Has<TerrainBlendReceiver>), With<LodPart>>();
+        assert!(parts.iter(app.world()).all(|(t, on)| !(on && item(t))), "a dynamic item is marked");
+        let all = parts.iter(app.world()).filter(|(t, _)| !item(t)).count();
+        let on = app.world_mut().query_filtered::<(), (With<LodPart>, With<TerrainBlendReceiver>)>().iter(app.world()).count();
+        let stray = app.world_mut().query_filtered::<(), (Without<LodPart>, With<TerrainBlendReceiver>)>().iter(app.world()).count();
+        assert_eq!(stray, 0, "only static parts are marked");
+        (on, all)
+    };
+    let (on, all) = marked(&mut app);
+    assert!(all > 0 && on == all, "spawned marked: {on} of {all}");
+    let mut change = |f: &dyn Fn(&mut TerrainBlend)| {
+        f(&mut app.world_mut().resource_mut::<TerrainBlend>());
+        app.update();
+        marked(&mut app)
+    };
+    assert_eq!(change(&|b| b.0.min_height_m = 1.0), (0, all), "lower than the minimum: unmarked");
+    let rule = |blend| BlendRule { model: "plate.*".into(), blend, order: 0 };
+    assert_eq!(change(&|b| b.0.set_rules(vec![rule(true)])), (all, all), "a rule passes it");
+    assert_eq!(change(&|b| { b.0.min_height_m = 0.5; b.0.set_rules(vec![rule(false)]); }), (0, all), "a rule clears it");
+    assert_eq!(change(&|b| b.0.set_rules(Vec::new())), (all, all), "back to the height");
+}

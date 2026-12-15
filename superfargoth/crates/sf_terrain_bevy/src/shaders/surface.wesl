@@ -303,16 +303,19 @@ fn sample_layer(
 
 /// Full X/Y/Z triplanar projection of a rock layer (whiteout normal blending), pruning axes with
 /// negligible weight (< 0.01) so steep faces facing one axis skip invisible sides. The top projection
-/// follows the layer's anti-tiling ([`layer_hex`]), the sides [`layer_hex_sides`].
+/// follows the layer's anti-tiling ([`layer_hex`]), the sides [`layer_hex_sides`]. `n_proj`: the normal of
+/// the surface that is drawn, whose axes carry the projections; `n`: the normal the detail bends (the
+/// terrain's own fragment passes one normal for both).
 fn sample_layer_triplanar(
     id: u32,
     wpos: vec3<f32>,
     dpx: vec3<f32>,
     dpy: vec3<f32>,
+    n_proj: vec3<f32>,
     n: vec3<f32>,
 ) -> LayerSample {
     let inv = 1.0 / layer_tiling(id);
-    var blend = pow(max(abs(n), vec3<f32>(1e-5)), vec3<f32>(6.0));
+    var blend = pow(max(abs(n_proj), vec3<f32>(1e-5)), vec3<f32>(6.0));
     blend /= max(blend.x + blend.y + blend.z, 1e-6);
     blend = select(vec3<f32>(0.0), blend, blend > vec3<f32>(0.01));
     blend /= max(blend.x + blend.y + blend.z, 1e-6);
@@ -448,6 +451,9 @@ struct TerrainSurface {
 /// The terrain's surface at render XZ `xz` (world position `wpos`, its
 /// screen derivatives `dpx`/`dpy`), geometric normal `n_geo`, `dist` meters
 /// from the camera, its shading levels `shade` (`shade_levels`: `n_geo` and the curvature read them).
+/// `n_proj`: the geometric normal of the mesh that is drawn (`n_geo` for the ground itself). A mesh that
+/// blends into the ground (`TERRAIN_BLEND`) projects every layer along its own normal's axes, so a wall on
+/// flat ground shows the ground's texture, not its top-down projection smeared into vertical streaks.
 /// Height-based splat blending near the camera, the macro albedo past the splat range.
 fn terrain_surface(
     xz: vec2<f32>,
@@ -455,6 +461,7 @@ fn terrain_surface(
     dpx: vec3<f32>,
     dpy: vec3<f32>,
     n_geo: vec3<f32>,
+    n_proj: vec3<f32>,
     dist: f32,
     lod: f32,
     shade: ShadeLevels,
@@ -501,7 +508,12 @@ fn terrain_surface(
             for (var k = 0; k < 4; k += 1) {
                 let w = s.weights[k];
                 if w > 0.0 {
+@if(TERRAIN_BLEND) {
+                    tops[k] = sample_layer_triplanar(s.ids[k], wpos, dpx, dpy, n_proj, n_geo);
+}
+@else {
                     tops[k] = layer_top(s.ids[k], wpos, dpx, dpy);
+}
                     hw[k] = tops[k].albedo_height.a + w;
                     mean += w * layer_mean(s.ids[k]).rgb;
                 }
@@ -515,6 +527,9 @@ fn terrain_surface(
             var h = 0.0;
             for (var k = 0; k < 4; k += 1) {
                 if bw[k] > 0.0 {
+@if(TERRAIN_BLEND)
+                    let l = tops[k];
+@else
                     let l = sample_layer(s.ids[k], tops[k], wpos, dpx, dpy, n_geo, steep);
                     a += bw[k] * l.albedo_height.rgb;
                     surface += bw[k] * l.surface;
@@ -536,7 +551,7 @@ fn terrain_surface(
 
             // WG-X7b: height-blended triplanar cliff rock on steep slopes.
             if cliff_w > 0.0 {
-                let rock = sample_layer_triplanar(cliff_layer, wpos, dpx, dpy, n_geo);
+                let rock = sample_layer_triplanar(cliff_layer, wpos, dpx, dpy, n_proj, n_geo);
                 var rock_albedo = rock.albedo_height.rgb * strata;
                 if macro_c.a > 0.0 && !raw {
                     let rock_mean = layer_mean(cliff_layer).rgb;

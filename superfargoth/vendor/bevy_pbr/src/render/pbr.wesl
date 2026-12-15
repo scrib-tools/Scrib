@@ -27,6 +27,11 @@ import package::render::pbr_functions::visibility_range_dither;
 @if(SURFACE_WEATHER)
 import sf_surface_bevy::view::apply_surface_weather_standard;
 
+// superfargoth patch (own, TB): ground blending (render/terrain_blend.rs; the module is
+// sf_terrain_bevy's, which declares the view bindings 100-113).
+@if(TERRAIN_BLEND)
+import sf_terrain_bevy::shaders::blend::apply_terrain_blend_standard;
+
 @if(MESHLET_MESH_MATERIAL_PASS)
 import package::meshlet::visibility_buffer_resolve::resolve_vertex_output;
 
@@ -76,6 +81,11 @@ fn fragment(
 
     // clustered decals
     apply_decals(&pbr_input);
+
+    // superfargoth patch (own, TB): the ground under the mesh, where they meet, before the weather
+    // that falls on both (forward main pass only; unlit and alpha-blended materials are skipped).
+@if(TERRAIN_BLEND)
+    apply_terrain_blend_standard(&pbr_input);
 
     // superfargoth patch (own, SW): wetness and cover before lighting (forward main pass only;
     // the function skips unlit and alpha-blended materials).

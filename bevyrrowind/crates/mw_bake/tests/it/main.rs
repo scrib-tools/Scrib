@@ -39,6 +39,7 @@ mod roll_travel_real_install;
 mod scene_cells_real_install;
 mod seat_fit_survey;
 mod skins_real_install;
+mod terrain_blend_real_install;
 mod terrain_layers_real_install;
 mod texture_sources;
 mod thigh_snap;

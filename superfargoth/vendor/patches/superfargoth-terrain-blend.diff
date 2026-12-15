@@ -1,0 +1,462 @@
+diff --git a/superfargoth/vendor/bevy_pbr/src/gpu_instance_batch/mod.rs b/superfargoth/vendor/bevy_pbr/src/gpu_instance_batch/mod.rs
+index 290cdfeb..dd0a18f1 100644
+--- a/superfargoth/vendor/bevy_pbr/src/gpu_instance_batch/mod.rs
++++ b/superfargoth/vendor/bevy_pbr/src/gpu_instance_batch/mod.rs
+@@ -187,6 +187,10 @@ pub struct GpuBatchedMeshRange {
+     /// Must share the batch's bind group index. Untyped because
+     /// `RenderMaterialBindings::get` is keyed by `UntypedAssetId`.
+     pub material: Option<bevy_asset::UntypedAssetId>,
++    // superfargoth patch (own, TB)
++    /// Extra [`MeshFlags`](crate::MeshFlags) bits of every instance of this range, ORed into the
++    /// batch's own (`materialize.wesl`): `MeshFlags::TERRAIN_BLEND`.
++    pub flags: u32,
+ }
+ 
+ // superfargoth patch (own, GS: ranges)
+@@ -342,6 +346,8 @@ pub(crate) struct ExtractedRange {
+     pub first_slot: u32,
+     pub slot_count: u32,
+     pub material: Option<bevy_asset::UntypedAssetId>,
++    /// Extra `MeshFlags` bits of the range's instances (superfargoth patch (own, TB)).
++    pub flags: u32,
+     /// Model-space bounds of `mesh`, for this range's culling record.
+     pub local_bounds: Option<Aabb>,
+ }
+@@ -628,6 +634,7 @@ pub(crate) fn extract_gpu_batched_meshes(
+                         first_slot: range.first_slot,
+                         slot_count: range.slot_count,
+                         material: range.material,
++                        flags: range.flags, // superfargoth patch (own, TB)
+                         local_bounds,
+                     });
+                 }
+@@ -969,7 +976,7 @@ fn resolve_gpu_range(
+         metadata_index: geometry.metadata_index,
+         material_and_lightmap_bind_group_slot:
+             crate::render::mesh::material_and_lightmap_bind_group_slot(binding, u16::MAX),
+-        flags: 0,
++        flags: range.flags, // superfargoth patch (own, TB)
+         pad0: 0,
+         aabb_center: bounds.aabb_center,
+         pad1: 0.0,
+diff --git a/superfargoth/vendor/bevy_pbr/src/render/mesh.rs b/superfargoth/vendor/bevy_pbr/src/render/mesh.rs
+index c4556282..7c583d34 100644
+--- a/superfargoth/vendor/bevy_pbr/src/render/mesh.rs
++++ b/superfargoth/vendor/bevy_pbr/src/render/mesh.rs
+@@ -408,6 +408,7 @@ pub fn check_views_need_specialization(
+             Has<PointSpotShadowsHardware2x2>, // superfargoth patch (own: lamp shadow filter)
+             Has<GiProbeVolumeView>,           // superfargoth patch (own, GI)
+             Has<SurfaceWeatherView>,          // superfargoth patch (own, SW)
++            Has<TerrainBlendView>,            // superfargoth patch (own, TB)
+         ),
+     )>,
+     mut seen_views: Local<HashSet<RetainedViewEntity>>,
+@@ -430,7 +431,7 @@ pub fn check_views_need_specialization(
+         projection,
+         distance_fog,
+         (has_environment_maps, has_irradiance_volumes),
+-        (has_oit, has_atmosphere, has_ssr, has_contact_shadows, has_point_spot_hw2x2, has_gi_probes, has_surface_weather), // superfargoth patch (own: lamp shadow filter; own, GI; own, SW)
++        (has_oit, has_atmosphere, has_ssr, has_contact_shadows, has_point_spot_hw2x2, has_gi_probes, has_surface_weather, has_terrain_blend), // superfargoth patch (own: lamp shadow filter; own, GI; own, SW; own, TB)
+     ) in views.iter_mut()
+     {
+         seen_views.insert(view.retained_view_entity);
+@@ -497,6 +498,11 @@ pub fn check_views_need_specialization(
+             view_key |= MeshPipelineKey::SURFACE_WEATHER;
+         }
+ 
++        // superfargoth patch (own, TB)
++        if has_terrain_blend {
++            view_key |= MeshPipelineKey::TERRAIN_BLEND;
++        }
++
+         // superfargoth patch (own, CW-13b: 2D point shadow atlas)
+         if has_point_shadow_atlas {
+             view_key |= MeshPipelineKey::POINT_SHADOW_ATLAS;
+@@ -871,6 +877,9 @@ bitflags::bitflags! {
+         ///
+         /// This will be `u16::MAX` if this mesh has no LOD.
+         const LOD_INDEX_MASK              = (1 << 16) - 1;
++        /// superfargoth patch (own, TB): the instance blends into the ground where it meets it, in
++        /// a view with a `TerrainBlendView` (`TerrainBlendReceiver`, `GpuBatchedMeshRange::flags`).
++        const TERRAIN_BLEND               = 1 << 26;
+         /// Whether visibility ranges use the center of the AABB to compute
+         /// distance from the camera.
+         ///
+@@ -2058,6 +2067,7 @@ pub fn extract_meshes_for_cpu_building(
+             Has<NoAutomaticBatching>,
+             Option<&VisibilityRange>,
+             Option<&RenderLayers>,
++            Has<TerrainBlendReceiver>, // superfargoth patch (own, TB)
+         )>,
+     >,
+ ) {
+@@ -2078,6 +2088,7 @@ pub fn extract_meshes_for_cpu_building(
+             no_automatic_batching,
+             visibility_range,
+             render_layers,
++            terrain_blend, // superfargoth patch (own, TB)
+         )| {
+             if !view_visibility.get() {
+                 return;
+@@ -2088,7 +2099,7 @@ pub fn extract_meshes_for_cpu_building(
+                 lod_index = render_visibility_ranges.lod_index_for_entity(entity.into());
+             }
+ 
+-            let mesh_flags = MeshFlags::from_components(
++            let mut mesh_flags = MeshFlags::from_components(
+                 transform,
+                 lod_index,
+                 visibility_range,
+@@ -2096,6 +2107,8 @@ pub fn extract_meshes_for_cpu_building(
+                 not_shadow_receiver,
+                 transmitted_receiver,
+             );
++            // superfargoth patch (own, TB)
++            mesh_flags.set(MeshFlags::TERRAIN_BLEND, terrain_blend);
+ 
+             let mesh_material = mesh_material_ids.mesh_material(MainEntity::from(entity));
+ 
+@@ -2166,6 +2179,7 @@ type GpuMeshExtractionQuery = (
+         Has<NotShadowCaster>,
+         Has<NoAutomaticBatching>,
+         Has<NoCpuCulling>,
++        Has<TerrainBlendReceiver>, // superfargoth patch (own, TB)
+     ),
+     Option<Read<VisibilityRange>>,
+     Option<Read<RenderLayers>>,
+@@ -2201,6 +2215,7 @@ pub fn extract_meshes_for_gpu_building(
+                     Changed<NotShadowCaster>,
+                     Changed<NoAutomaticBatching>,
+                     Changed<NoCpuCulling>,
++                    Changed<TerrainBlendReceiver>, // superfargoth patch (own, TB)
+                 )>,
+                 Changed<VisibilityRange>,
+                 Changed<SkinnedMesh>,
+@@ -2222,6 +2237,7 @@ pub fn extract_meshes_for_gpu_building(
+         mut removed_visibility_range_query,
+         mut removed_skinned_mesh_query,
+         mut removed_render_layers_query,
++        mut removed_terrain_blend_query, // superfargoth patch (own, TB)
+     ): (
+         Extract<RemovedComponents<PreviousGlobalTransform>>,
+         Extract<RemovedComponents<Lightmap>>,
+@@ -2236,6 +2252,7 @@ pub fn extract_meshes_for_gpu_building(
+         Extract<RemovedComponents<VisibilityRange>>,
+         Extract<RemovedComponents<SkinnedMesh>>,
+         Extract<RemovedComponents<RenderLayers>>,
++        Extract<RemovedComponents<TerrainBlendReceiver>>, // superfargoth patch (own, TB)
+     ),
+     all_meshes_query: Extract<Query<GpuMeshExtractionQuery>>,
+     mut removed_meshes_query: Extract<RemovedComponents<Mesh3d>>,
+@@ -2276,7 +2293,8 @@ pub fn extract_meshes_for_gpu_building(
+             .chain(removed_no_cpu_culling_query.read())
+             .chain(removed_visibility_range_query.read())
+             .chain(removed_skinned_mesh_query.read())
+-            .chain(removed_render_layers_query.read()),
++            .chain(removed_render_layers_query.read())
++            .chain(removed_terrain_blend_query.read()), // superfargoth patch (own, TB)
+     );
+ 
+     // We have to skip the meshes in the potential reextraction set if we
+@@ -2383,6 +2401,7 @@ fn extract_mesh_for_gpu_building(
+             not_shadow_caster,
+             no_automatic_batching,
+             no_cpu_culling,
++            terrain_blend, // superfargoth patch (own, TB)
+         ),
+         visibility_range,
+         render_layers,
+@@ -2405,7 +2424,7 @@ fn extract_mesh_for_gpu_building(
+     }
+ 
+     // Calculate the mesh flags.
+-    let mesh_flags = MeshFlags::from_components(
++    let mut mesh_flags = MeshFlags::from_components(
+         transform,
+         lod_index,
+         visibility_range,
+@@ -2413,6 +2432,8 @@ fn extract_mesh_for_gpu_building(
+         not_shadow_receiver,
+         transmitted_receiver,
+     );
++    // superfargoth patch (own, TB)
++    mesh_flags.set(MeshFlags::TERRAIN_BLEND, terrain_blend);
+ 
+     // Calculate shared mesh data.
+     let shared = RenderMeshInstanceSharedFlat::for_gpu_building(
+@@ -3441,7 +3462,8 @@ bitflags::bitflags! {
+         const GI_PROBES                         = 1 << 26; // superfargoth patch (own, GI)
+         const SURFACE_WEATHER                   = 1 << 27; // superfargoth patch (own, SW)
+         const POINT_SHADOW_ATLAS                = 1 << 28; // superfargoth patch (own, CW-13b: 2D point shadow atlas)
+-        const LAST_FLAG                         = Self::POINT_SHADOW_ATLAS.bits(); // superfargoth patch (own, GI; own, SW; own, CW-13b)
++        const TERRAIN_BLEND                     = 1 << 29; // superfargoth patch (own, TB)
++        const LAST_FLAG                         = Self::TERRAIN_BLEND.bits(); // superfargoth patch (own, GI; own, SW; own, CW-13b; own, TB)
+ 
+         const ALL_PREPASS_BITS                  = Self::DEPTH_PREPASS.bits()
+                                                 | Self::NORMAL_PREPASS.bits()
+@@ -3845,6 +3867,11 @@ impl SpecializedMeshPipeline for MeshPipeline {
+             shader_defs.push("POINT_SHADOW_ATLAS".into());
+         }
+ 
++        // superfargoth patch (own, TB): main pass only (the prepass pipeline never sees it).
++        if key.contains(MeshPipelineKey::TERRAIN_BLEND) {
++            shader_defs.push("TERRAIN_BLEND".into());
++        }
++
+         if key.contains(MeshPipelineKey::OIT_ENABLED) {
+             shader_defs.push("OIT_ENABLED".into());
+         }
+diff --git a/superfargoth/vendor/bevy_pbr/src/render/mesh_types.wesl b/superfargoth/vendor/bevy_pbr/src/render/mesh_types.wesl
+index 3105686e..4853a6d0 100644
+--- a/superfargoth/vendor/bevy_pbr/src/render/mesh_types.wesl
++++ b/superfargoth/vendor/bevy_pbr/src/render/mesh_types.wesl
+@@ -72,6 +72,7 @@ struct MorphAttributes {
+ 
+ // [2^0, 2^16)
+ const MESH_FLAGS_VISIBILITY_RANGE_INDEX_BITS: u32     = (1u << 16u) - 1u;
++const MESH_FLAGS_TERRAIN_BLEND_BIT: u32               = 1u << 26u; // superfargoth patch (own, TB)
+ const MESH_FLAGS_AABB_BASED_VISIBILITY_RANGE_BIT: u32 = 1u << 27u;
+ const MESH_FLAGS_NO_FRUSTUM_CULLING_BIT: u32          = 1u << 28u;
+ const MESH_FLAGS_SHADOW_RECEIVER_BIT: u32             = 1u << 29u;
+diff --git a/superfargoth/vendor/bevy_pbr/src/render/mesh_view_bindings.rs b/superfargoth/vendor/bevy_pbr/src/render/mesh_view_bindings.rs
+index ad57c354..6c3c4f3f 100644
+--- a/superfargoth/vendor/bevy_pbr/src/render/mesh_view_bindings.rs
++++ b/superfargoth/vendor/bevy_pbr/src/render/mesh_view_bindings.rs
+@@ -103,6 +103,7 @@ bitflags::bitflags! {
+         const GI_PROBES                        = 1 << 17; // superfargoth patch (own, GI)
+         const SURFACE_WEATHER                  = 1 << 18; // superfargoth patch (own, SW)
+         const POINT_SHADOW_ATLAS               = 1 << 19; // superfargoth patch (own, CW-13b: 2D point shadow atlas)
++        const TERRAIN_BLEND                    = 1 << 20; // superfargoth patch (own, TB)
+     }
+ }
+ 
+@@ -198,6 +199,10 @@ impl From<MeshPipelineKey> for MeshPipelineViewLayoutKey {
+         if value.contains(MeshPipelineKey::POINT_SHADOW_ATLAS) {
+             result |= MeshPipelineViewLayoutKey::POINT_SHADOW_ATLAS;
+         }
++        // superfargoth patch (own, TB)
++        if value.contains(MeshPipelineKey::TERRAIN_BLEND) {
++            result |= MeshPipelineViewLayoutKey::TERRAIN_BLEND;
++        }
+ 
+         result
+     }
+@@ -416,6 +421,10 @@ fn layout_entries(
+     if layout_key.contains(MeshPipelineViewLayoutKey::POINT_SHADOW_ATLAS) {
+         entries = super::point_shadow_atlas_layout_entries(entries);
+     }
++    // superfargoth patch (own, TB): bindings 100-110 and 113 (render/terrain_blend.rs).
++    if layout_key.contains(MeshPipelineViewLayoutKey::TERRAIN_BLEND) {
++        entries = super::terrain_blend_layout_entries(entries);
++    }
+     if layout_key.contains(MeshPipelineViewLayoutKey::SCREEN_SPACE_AMBIENT_OCCLUSION) {
+         entries = entries.extend_with_indices((
+             // Screen space ambient occlusion texture
+@@ -702,6 +711,7 @@ pub fn prepare_mesh_view_bind_groups(
+             Option<&RenderViewLightProbes<IrradianceVolume>>,
+             Option<&super::GiProbeVolumeView>, // superfargoth patch (own, GI)
+             Option<&super::SurfaceWeatherView>, // superfargoth patch (own, SW)
++            Option<&super::TerrainBlendView>, // superfargoth patch (own, TB)
+         ),
+         Has<ExtractedAtmosphere>,
+         (
+@@ -774,7 +784,7 @@ pub fn prepare_mesh_view_bind_groups(
+             atmosphere_textures,
+             atmosphere_buffer,
+             tonemapping,
+-            (render_view_environment_maps, render_view_irradiance_volumes, gi_probes, surface_weather), // superfargoth patch (own, GI; own, SW)
++            (render_view_environment_maps, render_view_irradiance_volumes, gi_probes, surface_weather, terrain_blend), // superfargoth patch (own, GI; own, SW; own, TB)
+             has_atmosphere,
+             (
+                 view_uniform_offset,
+@@ -881,6 +891,12 @@ pub fn prepare_mesh_view_bind_groups(
+                 entries = super::point_shadow_atlas_bind_entries(entries, atlas);
+             }
+ 
++            // superfargoth patch (own, TB)
++            if let Some(super::TerrainBlendView(tb)) = terrain_blend {
++                layout_key |= MeshPipelineViewLayoutKey::TERRAIN_BLEND;
++                entries = super::terrain_blend_bind_entries(entries, tb);
++            }
++
+             if let Some(view_oit_settings_offset) = view_oit_settings_offset {
+                 layout_key |= MeshPipelineViewLayoutKey::OIT_ENABLED;
+                 offsets.push(view_oit_settings_offset.offset);
+diff --git a/superfargoth/vendor/bevy_pbr/src/render/mod.rs b/superfargoth/vendor/bevy_pbr/src/render/mod.rs
+index edb3957f..9f0231d7 100644
+--- a/superfargoth/vendor/bevy_pbr/src/render/mod.rs
++++ b/superfargoth/vendor/bevy_pbr/src/render/mod.rs
+@@ -1,6 +1,7 @@
+ mod fog;
+ mod gi_probes; // superfargoth patch (own, GI)
+ mod surface_weather; // superfargoth patch (own, SW)
++mod terrain_blend; // superfargoth patch (own, TB)
+ mod gpu_preprocess;
+ mod light;
+ pub(crate) mod mesh;
+@@ -15,6 +16,7 @@ pub(crate) mod skin;
+ pub use fog::*;
+ pub use gi_probes::*; // superfargoth patch (own, GI)
+ pub use surface_weather::*; // superfargoth patch (own, SW)
++pub use terrain_blend::*; // superfargoth patch (own, TB)
+ pub use gpu_preprocess::*;
+ pub use light::*;
+ pub use mesh::*;
+diff --git a/superfargoth/vendor/bevy_pbr/src/render/pbr.wesl b/superfargoth/vendor/bevy_pbr/src/render/pbr.wesl
+index 743e7840..9bf2a0e5 100644
+--- a/superfargoth/vendor/bevy_pbr/src/render/pbr.wesl
++++ b/superfargoth/vendor/bevy_pbr/src/render/pbr.wesl
+@@ -27,6 +27,11 @@ import package::render::pbr_functions::visibility_range_dither;
+ @if(SURFACE_WEATHER)
+ import sf_surface_bevy::view::apply_surface_weather_standard;
+ 
++// superfargoth patch (own, TB): ground blending (render/terrain_blend.rs; the module is
++// sf_terrain_bevy's, which declares the view bindings 100-113).
++@if(TERRAIN_BLEND)
++import sf_terrain_bevy::shaders::blend::apply_terrain_blend_standard;
++
+ @if(MESHLET_MESH_MATERIAL_PASS)
+ import package::meshlet::visibility_buffer_resolve::resolve_vertex_output;
+ 
+@@ -77,6 +82,11 @@ fn fragment(
+     // clustered decals
+     apply_decals(&pbr_input);
+ 
++    // superfargoth patch (own, TB): the ground under the mesh, where they meet, before the weather
++    // that falls on both (forward main pass only; unlit and alpha-blended materials are skipped).
++@if(TERRAIN_BLEND)
++    apply_terrain_blend_standard(&pbr_input);
++
+     // superfargoth patch (own, SW): wetness and cover before lighting (forward main pass only;
+     // the function skips unlit and alpha-blended materials).
+ @if(SURFACE_WEATHER)
+diff --git a/superfargoth/vendor/bevy_pbr/src/render/terrain_blend.rs b/superfargoth/vendor/bevy_pbr/src/render/terrain_blend.rs
+new file mode 100644
+index 00000000..966437ef
+--- /dev/null
++++ b/superfargoth/vendor/bevy_pbr/src/render/terrain_blend.rs
+@@ -0,0 +1,124 @@
++//! superfargoth patch (own, TB): terrain blending bindings in the mesh view bind group, and the
++//! per-instance flag that says which meshes blend.
++//!
++//! A view with a [`TerrainBlendView`] component gets [`MeshPipelineViewLayoutKey::TERRAIN_BLEND`]
++//! and the `TERRAIN_BLEND` shader def (forward main pass only: no prepass, no deferred G-buffer):
++//! bindings 100-110 and 113 of the mesh view bind group then hold the ground's own material
++//! resources, at the numbers the provider's material uses in its own group, so one set of shader
++//! functions reads either. The provider (superfargoth `sf_terrain_bevy`) owns the resources,
++//! inserts the component on its cameras' render-world view entities, and provides the WESL module
++//! `sf_terrain_bevy::shaders::blend` that `render/pbr.wesl` calls between `apply_decals` and the
++//! surface weather layer. That module is the only coupling; this file knows nothing of the
++//! parameters' layout. The bindings travel with the component, so a view's layout key and its bind
++//! group can never disagree. A material that declares its own group at these numbers through the
++//! same module (the ground itself) strips the def in its `specialize`.
++//!
++//! Which meshes blend is one bit per instance, [`MeshFlags::TERRAIN_BLEND`], from the marker
++//! component [`TerrainBlendReceiver`] (mesh entities) or [`GpuBatchedMeshRange::flags`] (GPU
++//! instance batches). No material, pipeline key, bin or batch depends on it.
++//!
++//! Drop when upstream Bevy gets a view-level material hook (see `surface_weather.rs`).
++//!
++//! [`MeshPipelineViewLayoutKey::TERRAIN_BLEND`]: crate::MeshPipelineViewLayoutKey::TERRAIN_BLEND
++//! [`MeshFlags::TERRAIN_BLEND`]: crate::MeshFlags::TERRAIN_BLEND
++//! [`GpuBatchedMeshRange::flags`]: crate::gpu_instance_batch::GpuBatchedMeshRange::flags
++
++use bevy_ecs::component::Component;
++use bevy_ecs::reflect::ReflectComponent;
++use bevy_reflect::{std_traits::ReflectDefault, Reflect};
++use bevy_render::render_resource::{
++    binding_types::{sampler, storage_buffer_read_only_sized, texture_2d_array},
++    Buffer, DynamicBindGroupEntries, DynamicBindGroupLayoutEntries, Sampler, SamplerBindingType,
++    ShaderStages, TextureSampleType, TextureView,
++};
++
++/// Binding numbers in the mesh view bind group (group 0): the provider's material numbers.
++pub const TERRAIN_BLEND_PARAMS_BINDING: u32 = 100;
++pub const TERRAIN_BLEND_HEIGHT_BINDING: u32 = 101;
++pub const TERRAIN_BLEND_LAYER_ID_BINDING: u32 = 102;
++pub const TERRAIN_BLEND_LAYER_WEIGHT_BINDING: u32 = 103;
++pub const TERRAIN_BLEND_MACRO_BINDING: u32 = 104;
++pub const TERRAIN_BLEND_MACRO_SAMPLER_BINDING: u32 = 105;
++pub const TERRAIN_BLEND_ALBEDO_HEIGHT_BINDING: u32 = 106;
++pub const TERRAIN_BLEND_LAYER_SAMPLER_BINDING: u32 = 107;
++pub const TERRAIN_BLEND_NORMAL_BINDING: u32 = 108;
++pub const TERRAIN_BLEND_NORMAL_CLIPMAP_BINDING: u32 = 109;
++pub const TERRAIN_BLEND_NORMAL_SAMPLER_BINDING: u32 = 110;
++// 111-112 are the ground's far shadow map: the ground's own lighting only.
++pub const TERRAIN_BLEND_AO_ROUGHNESS_BINDING: u32 = 113;
++
++/// What a view reads: a read-only storage buffer (layout owned by the provider), then 2D arrays:
++/// heights (unfilterable float), layer ids (uint), layer weights, the macro albedo and its
++/// sampler, the layers' albedo + height and their sampler, the layers' normals, the normal
++/// clipmap and its sampler, and the layers' AO + roughness.
++#[derive(Clone)]
++pub struct TerrainBlendBindings {
++    pub params: Buffer,
++    pub heights: TextureView,
++    pub layer_ids: TextureView,
++    pub layer_weights: TextureView,
++    pub macro_albedo: TextureView,
++    pub macro_sampler: Sampler,
++    pub albedo_height: TextureView,
++    pub layer_sampler: Sampler,
++    pub normal: TextureView,
++    pub normals: TextureView,
++    pub normal_sampler: Sampler,
++    pub ao_roughness: TextureView,
++}
++
++/// On a render-world view entity: the view's flagged meshes blend into the ground.
++#[derive(Component, Clone)]
++pub struct TerrainBlendView(pub TerrainBlendBindings);
++
++/// On a mesh entity (main world): its instance carries [`MeshFlags::TERRAIN_BLEND`], so a view
++/// with a [`TerrainBlendView`] blends it into the ground where it meets it.
++///
++/// [`MeshFlags::TERRAIN_BLEND`]: crate::MeshFlags::TERRAIN_BLEND
++#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
++#[reflect(Component, Default, Clone, PartialEq)]
++pub struct TerrainBlendReceiver;
++
++/// Appends the layout entries (fragment only).
++pub(crate) fn terrain_blend_layout_entries(
++    entries: DynamicBindGroupLayoutEntries,
++) -> DynamicBindGroupLayoutEntries {
++    let f = ShaderStages::FRAGMENT;
++    let filtered = || texture_2d_array(TextureSampleType::Float { filterable: true }).visibility(f);
++    let filtering = || sampler(SamplerBindingType::Filtering).visibility(f);
++    entries.extend_with_indices((
++        (TERRAIN_BLEND_PARAMS_BINDING, storage_buffer_read_only_sized(false, None).visibility(f)),
++        (TERRAIN_BLEND_HEIGHT_BINDING, texture_2d_array(TextureSampleType::Float { filterable: false }).visibility(f)),
++        (TERRAIN_BLEND_LAYER_ID_BINDING, texture_2d_array(TextureSampleType::Uint).visibility(f)),
++        (TERRAIN_BLEND_LAYER_WEIGHT_BINDING, filtered()),
++        (TERRAIN_BLEND_MACRO_BINDING, filtered()),
++        (TERRAIN_BLEND_MACRO_SAMPLER_BINDING, filtering()),
++        (TERRAIN_BLEND_ALBEDO_HEIGHT_BINDING, filtered()),
++        (TERRAIN_BLEND_LAYER_SAMPLER_BINDING, filtering()),
++        (TERRAIN_BLEND_NORMAL_BINDING, filtered()),
++        (TERRAIN_BLEND_NORMAL_CLIPMAP_BINDING, filtered()),
++        (TERRAIN_BLEND_NORMAL_SAMPLER_BINDING, filtering()),
++        (TERRAIN_BLEND_AO_ROUGHNESS_BINDING, filtered()),
++    ))
++}
++
++/// Appends the bind group entries matching [`terrain_blend_layout_entries`].
++pub(crate) fn terrain_blend_bind_entries<'a>(
++    entries: DynamicBindGroupEntries<'a>,
++    tb: &'a TerrainBlendBindings,
++) -> DynamicBindGroupEntries<'a> {
++    entries.extend_with_indices((
++        (TERRAIN_BLEND_PARAMS_BINDING, tb.params.as_entire_binding()),
++        (TERRAIN_BLEND_HEIGHT_BINDING, &tb.heights),
++        (TERRAIN_BLEND_LAYER_ID_BINDING, &tb.layer_ids),
++        (TERRAIN_BLEND_LAYER_WEIGHT_BINDING, &tb.layer_weights),
++        (TERRAIN_BLEND_MACRO_BINDING, &tb.macro_albedo),
++        (TERRAIN_BLEND_MACRO_SAMPLER_BINDING, &tb.macro_sampler),
++        (TERRAIN_BLEND_ALBEDO_HEIGHT_BINDING, &tb.albedo_height),
++        (TERRAIN_BLEND_LAYER_SAMPLER_BINDING, &tb.layer_sampler),
++        (TERRAIN_BLEND_NORMAL_BINDING, &tb.normal),
++        (TERRAIN_BLEND_NORMAL_CLIPMAP_BINDING, &tb.normals),
++        (TERRAIN_BLEND_NORMAL_SAMPLER_BINDING, &tb.normal_sampler),
++        (TERRAIN_BLEND_AO_ROUGHNESS_BINDING, &tb.ao_roughness),
++    ))
++}

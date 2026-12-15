@@ -36,7 +36,7 @@ fn state(gpu: bool) -> TerrainState {
     TerrainState {
         ws: WorldspaceId::new("field"),
         src: Arc::new(Field),
-        material: Handle::default(),
+        material: Handle::default(), ground: TerrainMaterial::default(),
         params: Handle::default(),
         heights: Handle::default(),
         normals: Handle::default(),

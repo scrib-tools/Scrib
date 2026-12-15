@@ -408,6 +408,7 @@ pub fn check_views_need_specialization(
             Has<PointSpotShadowsHardware2x2>, // superfargoth patch (own: lamp shadow filter)
             Has<GiProbeVolumeView>,           // superfargoth patch (own, GI)
             Has<SurfaceWeatherView>,          // superfargoth patch (own, SW)
+            Has<TerrainBlendView>,            // superfargoth patch (own, TB)
         ),
     )>,
     mut seen_views: Local<HashSet<RetainedViewEntity>>,
@@ -430,7 +431,7 @@ pub fn check_views_need_specialization(
         projection,
         distance_fog,
         (has_environment_maps, has_irradiance_volumes),
-        (has_oit, has_atmosphere, has_ssr, has_contact_shadows, has_point_spot_hw2x2, has_gi_probes, has_surface_weather), // superfargoth patch (own: lamp shadow filter; own, GI; own, SW)
+        (has_oit, has_atmosphere, has_ssr, has_contact_shadows, has_point_spot_hw2x2, has_gi_probes, has_surface_weather, has_terrain_blend), // superfargoth patch (own: lamp shadow filter; own, GI; own, SW; own, TB)
     ) in views.iter_mut()
     {
         seen_views.insert(view.retained_view_entity);
@@ -495,6 +496,11 @@ pub fn check_views_need_specialization(
         // superfargoth patch (own, SW)
         if has_surface_weather {
             view_key |= MeshPipelineKey::SURFACE_WEATHER;
+        }
+
+        // superfargoth patch (own, TB)
+        if has_terrain_blend {
+            view_key |= MeshPipelineKey::TERRAIN_BLEND;
         }
 
         // superfargoth patch (own, CW-13b: 2D point shadow atlas)
@@ -871,6 +877,9 @@ bitflags::bitflags! {
         ///
         /// This will be `u16::MAX` if this mesh has no LOD.
         const LOD_INDEX_MASK              = (1 << 16) - 1;
+        /// superfargoth patch (own, TB): the instance blends into the ground where it meets it, in
+        /// a view with a `TerrainBlendView` (`TerrainBlendReceiver`, `GpuBatchedMeshRange::flags`).
+        const TERRAIN_BLEND               = 1 << 26;
         /// Whether visibility ranges use the center of the AABB to compute
         /// distance from the camera.
         ///
@@ -2058,6 +2067,7 @@ pub fn extract_meshes_for_cpu_building(
             Has<NoAutomaticBatching>,
             Option<&VisibilityRange>,
             Option<&RenderLayers>,
+            Has<TerrainBlendReceiver>, // superfargoth patch (own, TB)
         )>,
     >,
 ) {
@@ -2078,6 +2088,7 @@ pub fn extract_meshes_for_cpu_building(
             no_automatic_batching,
             visibility_range,
             render_layers,
+            terrain_blend, // superfargoth patch (own, TB)
         )| {
             if !view_visibility.get() {
                 return;
@@ -2088,7 +2099,7 @@ pub fn extract_meshes_for_cpu_building(
                 lod_index = render_visibility_ranges.lod_index_for_entity(entity.into());
             }
 
-            let mesh_flags = MeshFlags::from_components(
+            let mut mesh_flags = MeshFlags::from_components(
                 transform,
                 lod_index,
                 visibility_range,
@@ -2096,6 +2107,8 @@ pub fn extract_meshes_for_cpu_building(
                 not_shadow_receiver,
                 transmitted_receiver,
             );
+            // superfargoth patch (own, TB)
+            mesh_flags.set(MeshFlags::TERRAIN_BLEND, terrain_blend);
 
             let mesh_material = mesh_material_ids.mesh_material(MainEntity::from(entity));
 
@@ -2166,6 +2179,7 @@ type GpuMeshExtractionQuery = (
         Has<NotShadowCaster>,
         Has<NoAutomaticBatching>,
         Has<NoCpuCulling>,
+        Has<TerrainBlendReceiver>, // superfargoth patch (own, TB)
     ),
     Option<Read<VisibilityRange>>,
     Option<Read<RenderLayers>>,
@@ -2201,6 +2215,7 @@ pub fn extract_meshes_for_gpu_building(
                     Changed<NotShadowCaster>,
                     Changed<NoAutomaticBatching>,
                     Changed<NoCpuCulling>,
+                    Changed<TerrainBlendReceiver>, // superfargoth patch (own, TB)
                 )>,
                 Changed<VisibilityRange>,
                 Changed<SkinnedMesh>,
@@ -2222,6 +2237,7 @@ pub fn extract_meshes_for_gpu_building(
         mut removed_visibility_range_query,
         mut removed_skinned_mesh_query,
         mut removed_render_layers_query,
+        mut removed_terrain_blend_query, // superfargoth patch (own, TB)
     ): (
         Extract<RemovedComponents<PreviousGlobalTransform>>,
         Extract<RemovedComponents<Lightmap>>,
@@ -2236,6 +2252,7 @@ pub fn extract_meshes_for_gpu_building(
         Extract<RemovedComponents<VisibilityRange>>,
         Extract<RemovedComponents<SkinnedMesh>>,
         Extract<RemovedComponents<RenderLayers>>,
+        Extract<RemovedComponents<TerrainBlendReceiver>>, // superfargoth patch (own, TB)
     ),
     all_meshes_query: Extract<Query<GpuMeshExtractionQuery>>,
     mut removed_meshes_query: Extract<RemovedComponents<Mesh3d>>,
@@ -2276,7 +2293,8 @@ pub fn extract_meshes_for_gpu_building(
             .chain(removed_no_cpu_culling_query.read())
             .chain(removed_visibility_range_query.read())
             .chain(removed_skinned_mesh_query.read())
-            .chain(removed_render_layers_query.read()),
+            .chain(removed_render_layers_query.read())
+            .chain(removed_terrain_blend_query.read()), // superfargoth patch (own, TB)
     );
 
     // We have to skip the meshes in the potential reextraction set if we
@@ -2383,6 +2401,7 @@ fn extract_mesh_for_gpu_building(
             not_shadow_caster,
             no_automatic_batching,
             no_cpu_culling,
+            terrain_blend, // superfargoth patch (own, TB)
         ),
         visibility_range,
         render_layers,
@@ -2405,7 +2424,7 @@ fn extract_mesh_for_gpu_building(
     }
 
     // Calculate the mesh flags.
-    let mesh_flags = MeshFlags::from_components(
+    let mut mesh_flags = MeshFlags::from_components(
         transform,
         lod_index,
         visibility_range,
@@ -2413,6 +2432,8 @@ fn extract_mesh_for_gpu_building(
         not_shadow_receiver,
         transmitted_receiver,
     );
+    // superfargoth patch (own, TB)
+    mesh_flags.set(MeshFlags::TERRAIN_BLEND, terrain_blend);
 
     // Calculate shared mesh data.
     let shared = RenderMeshInstanceSharedFlat::for_gpu_building(
@@ -3441,7 +3462,8 @@ bitflags::bitflags! {
         const GI_PROBES                         = 1 << 26; // superfargoth patch (own, GI)
         const SURFACE_WEATHER                   = 1 << 27; // superfargoth patch (own, SW)
         const POINT_SHADOW_ATLAS                = 1 << 28; // superfargoth patch (own, CW-13b: 2D point shadow atlas)
-        const LAST_FLAG                         = Self::POINT_SHADOW_ATLAS.bits(); // superfargoth patch (own, GI; own, SW; own, CW-13b)
+        const TERRAIN_BLEND                     = 1 << 29; // superfargoth patch (own, TB)
+        const LAST_FLAG                         = Self::TERRAIN_BLEND.bits(); // superfargoth patch (own, GI; own, SW; own, CW-13b; own, TB)
 
         const ALL_PREPASS_BITS                  = Self::DEPTH_PREPASS.bits()
                                                 | Self::NORMAL_PREPASS.bits()
@@ -3843,6 +3865,11 @@ impl SpecializedMeshPipeline for MeshPipeline {
         // superfargoth patch (own, CW-13b: 2D point shadow atlas)
         if key.contains(MeshPipelineKey::POINT_SHADOW_ATLAS) {
             shader_defs.push("POINT_SHADOW_ATLAS".into());
+        }
+
+        // superfargoth patch (own, TB): main pass only (the prepass pipeline never sees it).
+        if key.contains(MeshPipelineKey::TERRAIN_BLEND) {
+            shader_defs.push("TERRAIN_BLEND".into());
         }
 
         if key.contains(MeshPipelineKey::OIT_ENABLED) {

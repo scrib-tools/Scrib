@@ -11,6 +11,7 @@ pub mod quality_tunables;
 pub mod render;
 pub mod shadow_tunables;
 pub mod swim;
+pub mod terrain_blend;
 pub mod terrain_shading;
 pub mod water;
 pub mod weather;

@@ -30,7 +30,7 @@ use bevy_ecs::bundle::{DynamicBundle, NoBundleEffect};
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_mesh::Mesh3d;
-use bevy_pbr::MeshMaterial3d;
+use bevy_pbr::{MeshMaterial3d, TerrainBlendReceiver};
 use bevy_platform::time::Instant;
 use bevy_transform::components::Transform;
 use sf_diag_bevy::DiagCounters;
@@ -136,13 +136,22 @@ pub struct LodChain {
     local: Transform,
     layers: RenderLayers,
     gpu_culled: bool,
+    /// What decides whether it blends into the ground ([`crate::TerrainBlend`]); `None`: never does.
+    blend: Option<BlendSubject>,
     /// The screen the parts' ranges come from.
     screen: LodScreen,
 }
 
+/// A static's model and its own height, unscaled, meters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlendSubject {
+    pub model: Arc<str>,
+    pub height_m: f32,
+}
+
 impl LodChain {
     /// A placement's chain as `cx` spawns it.
-    pub(crate) fn placement(cx: &SpawnCx<'_>, template: Arc<ModelTemplate>, gpu_culled: bool) -> Self {
+    pub(crate) fn placement(cx: &SpawnCx<'_>, template: Arc<ModelTemplate>, gpu_culled: bool, blend: Option<BlendSubject>) -> Self {
         let scale = cx.local.scale.abs().max_element();
         let errors = template.lods.iter().map(|l| l.error * scale).collect();
         Self {
@@ -153,11 +162,17 @@ impl LodChain {
             local: cx.local,
             layers: cx.layers.clone(),
             gpu_culled,
+            blend,
             screen: *cx.lod,
         }
     }
 
-    /// A precombine bucket's chain (errors in cell space, ranges from the bucket origin `local`).
+    /// Whether its parts blend into the ground under `rules`.
+    pub fn blends(&self, rules: &sf_world::terrain_blend::TerrainBlendRules) -> bool {
+        self.blend.as_ref().is_some_and(|b| rules.blends(&b.model, b.height_m))
+    }
+
+    /// A precombine bucket's chain, which never blends into the ground (its members are one mesh; errors in cell space, ranges from the bucket origin `local`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn bucket(
         template: Arc<ModelTemplate>,
@@ -170,7 +185,7 @@ impl LodChain {
         screen: LodScreen,
     ) -> Self {
         let errors = template.lods.iter().map(|l| l.error).collect();
-        Self { template, errors, end: ChainEnd::Bucket { reach, members }, parent, local, layers, gpu_culled, screen }
+        Self { template, errors, end: ChainEnd::Bucket { reach, members }, parent, local, layers, gpu_culled, blend: None, screen }
     }
 
     /// Every level's range under `lod` (what a fresh spawn under `lod` computes).
@@ -244,10 +259,12 @@ pub(crate) fn spawn_levels(world: &mut World, chain: &Arc<LodChain>, ranges: &[L
         }
     }
     let n = u32::try_from(plain.len() + traced.len() + untraced.len()).unwrap_or(u32::MAX);
-    if chain.gpu_culled {
-        spawn_parts::<NoCpuCulling, _, _, _>(world, plain, traced, untraced);
-    } else {
-        spawn_parts::<(), _, _, _>(world, plain, traced, untraced);
+    let blends = world.get_resource::<crate::TerrainBlend>().is_some_and(|b| chain.blends(&b.0));
+    match (chain.gpu_culled, blends) {
+        (true, true) => spawn_parts::<(NoCpuCulling, TerrainBlendReceiver), _, _, _>(world, plain, traced, untraced),
+        (true, false) => spawn_parts::<NoCpuCulling, _, _, _>(world, plain, traced, untraced),
+        (false, true) => spawn_parts::<TerrainBlendReceiver, _, _, _>(world, plain, traced, untraced),
+        (false, false) => spawn_parts::<(), _, _, _>(world, plain, traced, untraced),
     }
     n
 }
@@ -263,6 +280,21 @@ where
     world.spawn_batch(plain.into_iter().map(|b| (b, T::default())));
     world.spawn_batch(traced.into_iter().map(|b| (b, T::default())));
     world.spawn_batch(untraced.into_iter().map(|b| (b, T::default())));
+}
+
+/// `Update`, on a change of the rules or the minimum height: redoes every spawned part's [`TerrainBlendReceiver`].
+pub(crate) fn apply_terrain_blend(
+    mut commands: Commands,
+    blend: Res<crate::TerrainBlend>,
+    parts: Query<(Entity, &LodPart, Has<TerrainBlendReceiver>), Allow<Disabled>>,
+) {
+    for (entity, part, has) in &parts {
+        match (part.chain.blends(&blend.0), has) {
+            (true, false) => drop(commands.entity(entity).try_insert(TerrainBlendReceiver)),
+            (false, true) => drop(commands.entity(entity).try_remove::<TerrainBlendReceiver>()),
+            _ => {}
+        }
+    }
 }
 
 /// A stale chain and its parts (entity, level).

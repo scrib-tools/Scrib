@@ -294,6 +294,7 @@ fn mesh_range(first_slot: u32, slot_count: u32) -> GpuBatchedMeshRange {
         first_slot,
         slot_count,
         material: None,
+        flags: 0,
     }
 }
 

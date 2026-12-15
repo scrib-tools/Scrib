@@ -139,6 +139,8 @@ workspace-hack.workspace = true
 mw_effects.workspace = true
 # The shared real-install fixture, loaded once per test process (crate-splits.md section 3).
 mw_testkit.workspace = true
+# `terrain_blend_reach_tests`: the bake's cell tables and chains (what stands around the scene's camera).
+sf_scene.workspace = true
 # `level/water_lab` tests (WT-5a): the placed props' meshes (emitters, bounds) on the real install.
 mw_nif.workspace = true
 # `nav_links.rs` tests: in-memory content and the real-install measurement.

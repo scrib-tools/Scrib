@@ -2291,3 +2291,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   other screens are not intuitive, have too much text and no juice. Diegetic UI where it makes sense (books, maps).
 - 2026-12-15 (owner): storm brightness values wait for one lighting pass (rays above clouds, bright patches, blown-out parts and
   dark patches: BG-288, BG-295), later. Next build: object-terrain blending.
+- 2026-12-15 (owner): the inventory is two views, Wear (3D body, camera on the part being changed) and Carry (full-width bag, words
+  only on the focused item), in a quiet style close to Red Dead 2 with strong motion and sound, which sets every other screen.

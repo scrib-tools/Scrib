@@ -19,6 +19,7 @@
 
 mod file;
 pub mod file_edit;
+mod glob;
 mod id;
 mod kinds;
 mod patch;
@@ -27,6 +28,7 @@ mod store;
 mod value;
 
 pub use file::{FileError, FileOutcome, RecordFormat, apply_record_file};
+pub use glob::glob;
 pub use id::RecordId;
 pub use kinds::Fingerprint;
 pub use patch::{PatchOp, PathError, paths_overlap};

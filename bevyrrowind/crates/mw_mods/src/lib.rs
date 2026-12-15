@@ -104,6 +104,7 @@ pub fn base_record_db() -> RecordDb {
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
+    sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
         for path in base.files(folder, "ron") {
@@ -502,6 +503,7 @@ impl ContentAdapter for MwAdapter {
         sf_ui_inventory::register_kinds(db).expect("inventory kinds register once");
         // How each terrain layer hides its repeat (`sf.terrain.layer_shading`; any mod may patch them, terrain.md).
         sf_terrain::shading::register_kinds(db).expect("terrain shading kind registers once");
+        sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
     }
 
     fn apply_records(&self, cx: &mut RecordCx<'_>, file: &VfsPath) -> Result<(), RecordFileError> {

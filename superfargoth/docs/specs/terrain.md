@@ -339,7 +339,7 @@ cheap GPU copy), or we patch aqua to sample the clipmap. Its queries are GPU
 readback (about one frame of latency, 256 probes per frame). That doesn't
 affect terrain, but it is not the CPU water query we decided on (§10).
 
-## Object-terrain blending (redo, owner go 2026-12-15; design, not built yet)
+## Object-terrain blending (redo, owner go 2026-12-15; built, on by default; look TR-BL1 passed 2026-12-15)
 
 Every exterior static blends into the ground where it meets it (houses, walls, ruins, rocks, cliffs, trunks, roots); not
 groundcover (its own shader), not characters. Optional, live, cheap. Research: `research/terrain-blending-2026-12-14.md`
@@ -387,19 +387,65 @@ pipeline with no extra material or batch.
   Only when `d < max(band, normal_band)`: `shade_levels`, `shade_normal` and `terrain_surface` (the terrain's own function,
   so the colour cannot ring), then lerp base colour, roughness, AO (into `diffuse_occlusion`) and `N` by
   `w = 1 - smoothstep(0, band, d + noise)`, world-anchored value noise of amplitude `noise` m on the edge. The normal bends
-  toward the ground normal over `normal_band` (Spartan's fillet). Vertical faces: `terrain_surface` already samples
-  triplanar layers and the cliff rock by the ground's own slope; derivatives are taken from the static's `wpos` in
+  toward the ground normal over `normal_band` (Spartan's fillet). Derivatives are taken from the static's `wpos` in
   uniform control flow before any branch.
-- **Precombine (`--off scene`):** a bucket carries the marker only when every member is eligible.
+- **No streaks on walls (built 2026-12-15):** `terrain_surface` takes the drawn mesh's geometric normal `n_proj`. Under
+  `TERRAIN_BLEND` every layer and the cliff rock go through the terrain's `sample_layer_triplanar`, projection weights from
+  `n_proj` (exponent 6, axes under 0.01 dropped), detail bent around the ground normal. The terrain's own pipelines keep their
+  top-down path, unchanged. Cost, texture samples per layer in band pixels only, by hex cells hit per projection: a
+  face along one axis (flat top, axis-aligned wall) 1 projection x 3 textures x 1-3 cells, as before; a diagonal face 2-3
+  projections. Sides are one plain tap unless `terrain.hex_tiling.sides`.
+- **Thin objects (built 2026-12-15, `sf_world::terrain_blend`):** a model whose own height (its bounds' Y extent, unscaled, all parts) is
+  under `terrain.blend.min_height_m` (Guess, meters) does not blend unless a rule says `blend: true`; a rule wins both ways.
+  Default 0.5 m, measured on the last bake (`mw_bake` `terrain_blend_real_install`): 78 models / 6,514 placed statics stay
+  out (ice layers, scum, barnacles, logs, planks), 1,081 / 112,542 blend; the smallest common rock is in the 0.5-0.75 m band.
+- **Texture limit (guard not built, see "Not built"):** the app asks for the adapter's own limits (`bevy_render` `renderer/mod.rs`, priority
+  Functionality). wgpu checks the pipeline layout's non-array entries per stage, not what the linked shader uses. Linked
+  sampled textures (weather on): Low 41, High 47, Ultra 49, of which blending adds 8 (and 3 samplers; Metal allows 16). On an
+  adapter whose limit the whole layout passes, the view must not get `TerrainBlendView`.
+- **Flags (built):** static scene: `sf_scene_bevy` `map_ranges`, the model's height joined over its parts
+  (`chains::join_model_heights`); entity path: `sf_world_bevy` `spawn_levels`. Both redo what is loaded when
+  `sf_world_bevy::TerrainBlend` (rules + minimum height) changes.
+- **Known limit:** precombined buckets (`--off scene`) never blend: several models are one mesh there.
+
+### As built (2026-12-15) and not built
+
+Built as designed above: the vendored patch "TB" (`vendor/patches/superfargoth-terrain-blend.diff`, README row "TB"), `blend.wesl`
+and its bindings, the `terrain.blend.*` tunables (7, bound in the game's quality presets), the rules record and flags (static scene
+and entity path, redone live when rules or minimum height change), the warm-up's view look, the test scene `terrain-blend` with a
+panel (switch on `terrain.blend.enabled`, sliders band, normal band, noise, minimum height, distance) and check TR-BL1.
+Proven: flags on the real bake's statics (`mw_exterior_bevy` `terrain_blend_reach_tests`, ignored, needs the bake); the scene's camera
+(eye 1.7 m over the baked ground, the wall 6.9 m away, tree and rocks in view with the ground under their bases in sight, nothing
+large between); a real render app on a GPU with a window-less device (`sf_terrain_bevy` `tests_blend_gpu.rs`: view component and key
+bit follow the switch, same bind groups, slabs and batch groups with it on and off, every pipeline compiles, no wgpu error);
+the shader links and validates per preset def (`sf_surface_bevy` `shader_tests`); the warm-up plans the blend bit while the switch
+is on, none while off, and re-registers on a toggle (`mw_exterior_bevy` `catalog_warm::tests`; specimens resolved before a toggle are
+not re-planned: the other state compiles once on its first draw).
+
+**Not built, and limits:**
+
+- **Limit guard for weak cards.** Blending adds 8 sampled textures and 3 samplers to the forward layout. wgpu checks the layout per
+  stage, so on an adapter whose limit the whole layout does not pass, the view must not get `TerrainBlendView`; the check is not
+  written. The development GPU reports 524288 textures and samplers a stage, so it cannot matter there.
+- **Merged precombine buckets do not blend** (`--off scene`): several models are one mesh there, the flag is per range and the
+  model's height is not defined.
+- **Minimum height is the model's own, unrotated height** (the bounds' Y extent in model space). A model that is modelled lying and
+  placed standing (or the reverse) is judged by the wrong side; the game's data names one such pole (under
+  0.5 m) that never blends however it is placed. A rule line (`blend: true`) overrides, as it does for any model.
+- **GPU cost is not measured** (no bench yet; the design's estimate is 1 height tap per flagged fragment in range and the ground's
+  surface cost in band pixels only). The first attempt cost 10-13 ms render thread; this one has no extra material or batch.
+- **The shader has not run on a device with weather on, the sky and the presets' defs together** (only linked and validated
+  per def set, and rendered in the headless GPU test without weather).
+- **Look:** TR-BL1 passed (owner 2026-12-15: "the blending works great. well done"), with weather, sky and time of day running.
 
 ### Tunables and data
 
-`terrain.blend.enabled` (Live; off removes the view component: stock pipelines, the A/B arm; on/off recompiles the view's
+`terrain.blend.enabled` (Live; player switch `TERRAIN_BLEND`, a row in the options menu; off removes the view component: stock pipelines, the A/B arm; on/off recompiles the view's
 mesh pipelines once), `terrain.blend.band_m` (Guess 0.3, 0..2), `terrain.blend.normal_band_m` (Guess 0.6, 0..3),
 `terrain.blend.noise_m` (Guess 0.08, 0..0.5), `terrain.blend.max_distance_m` (Guess 80, 0..500). All but `enabled` ride in a
 new params slot `P_BLEND` (no recompile). Opt-out as data: record kind `sf.terrain.blend_rule` (base mod file
-`records/terrain_blend.ron`): ordered rules `{ model: "<glob>", blend: bool }` over the model path, first match wins,
-default on for `PlacementClass::Static`, off for every other class. Framework names no game ID; the game's file says which
+`records/terrain_blend.ron`): rules `{ model: "<glob>", blend: bool, order: i32 }` over the model path, lowest `order` then id first, first match wins;
+without one the minimum height decides for `PlacementClass::Static`, off for every other class. Framework names no game ID; the game's file says which
 models stay out. One more needs: a line in that file.
 
 ### Verification
@@ -470,7 +516,7 @@ J9 (industry-audit.md), 2026-10-12, docs research only (`.sessions/j9rest.md`).
 | Distant texturing | Unity terrain "basemap" (precomposited low-res albedo past a distance); OpenMW "composite map" (distant chunks' layers pre-rendered); Far Cry 4 adaptive virtual texture (Chen 2015); UE runtime virtual texture (RVT) caching the layer blend | splat to ~2 km, baked macro-albedo pyramid beyond | **match** basemap/composite map; RVT caching is audit row 25 (P2, M7). Note: distant normals come from the normal clipmap of the finest height level resident around the camera (WG-LOD, 2026-11-22; was the mesh LOD's level), so lighting detail drops with clipmap level, never with mesh LOD. Open: the cliff rock weight is a function of the filtered normal, so coarse levels show less rock (slopes smooth out); a prefiltered slope moment per level (Toksvig / LEAN-style) is the standard fix, not built |
 | Splat blending | height-based blending (Mishkinis 2013) in UE (`Height Blend` layers), Unity HDRP/URP terrain (height-based blend option), most AAA; triplanar on steep slopes | height blend, top-4 layers per texel, triplanar per layer | **match** |
 | Anti-tiling | macro variation and distance UV scale (universal); **stochastic / hex tiling** (Heitz & Neyret 2018 by-example noise; Mikkelsen 2022 "Practical Real-Time Hex-Tiling", Unity Labs; UE material-node ports) | macro variation + distance UV scale + tint | **GAP (P2)**: hex tiling is cheap (3 taps per layer, or only on the nearest layers) and kills the grid pattern on large uniform layers. Open question 1 |
-| **Object-terrain blending** | UE RVT "blend with meshes", CryEngine 5 terrain layer blending, Skyrim SE terrain-blending mods | none | **removed** 2026-10-20 (first attempt rejected by the owner, +10-13 ms render thread on the walk); redo is WISHLIST §13 |
+| **Object-terrain blending** | UE RVT "blend with meshes", CryEngine 5 terrain layer blending, Skyrim SE terrain-blending mods | ground shading on flagged statics in a height band (patch TB) | **match** (redo 2026-12-15, owner look passed; the first attempt was removed 2026-10-20) |
 | Holes | UE landscape visibility mask, Unity terrain holes, Bethesda/OpenMW none (caves are meshes) | 1 bit per 0.5 m quad | **match** |
 | Self-shadowing far away | UE distance field shadows / far shadows (unverified for landscape), Bethesda LOD shadows | horizon march + CPU shadow-height map (weather/distant-shadows.md) | **match** |
 | Horizon/terrain occlusion of objects | common in terrain engines | none | gap already listed (audit row 16, P2) |
@@ -497,4 +543,4 @@ From J9 (2026-10-12, industry comparison above):
    layers of each texel (or on layers flagged `anti_tile` in `TerrainLayer`),
    with the usual mip-safe gradients. Cost: 3 fetches per affected layer.
    Decide with a screenshot pair on a large uniform layer and a GPU A/B.
-2. **Object-terrain blending: removed 2026-10-20** (see "Object-terrain blending (removed)").
+2. **Object-terrain blending:** redone 2026-12-15 (see "Object-terrain blending (redo...)").

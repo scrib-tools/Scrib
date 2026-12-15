@@ -212,14 +212,8 @@ enters the map; a far shelter estimate (cascade or edge fade) is a separate slic
 - **Terrain:** `terrain.wesl` calls the hook on the same view bindings (before AO and specular occlusion so
   the new roughness feeds specular occlusion), with `TerrainSurface.height` (the blended layer height) and, while
   puddles are on, `basin` from the height clipmap (`h_avg(±2 m) − h`, ≥ 0; the layer saturates it at 0.1 m).
-- **Puddle level cap (owner 2026-12-15, Caldera cobbles drowned once `_nh` heights reached terrain):** the level
-  `(pool − 1 + 0.3 p) / 0.1` spans −10..3 height units, so a full puddle state with a high pool score sat over every
-  stone top and the height only mattered in the rim where the level crosses 0..1. Now
-  `level = min((pool − 1 + 0.3 p) / 0.1, cap + BASIN_FLOOD · saturate(basin / 0.1))`, depth = level − height, soft over
-  `PUDDLE_EDGE`. `cap` = live tunable `surface.puddle.level_cap` (0..1.5, default 0.6, Guess within Lagarde's model: his
-  accumulated water fills a height map from its lows, so gaps and grout fill first and tops stay dry); `BASIN_FLOOD` 1.0
-  (const) lifts it over the tops in a real hollow (flooded). Uniform: `misc.z` (f32 bits); CPU twin
-  `sf_surface::layer::{puddle_level, puddle_depth, puddle}`. Objects (albedo luma height) take the same cap.
+- **Puddle level cap (built 2026-12-15, failed the owner's look):** `level = min((pool - 1 + 0.3 p) / 0.1, cap + saturate(basin / 0.1))`
+  in raw height units, `cap` = `surface.puddle.level_cap` (uniform `misc.z`). Replaced by "Puddle water level" below.
 - **Proxies/impostors (`sf_lod_bevy` `proxy.wesl`, `impostor.wesl`):** class FAR, wetness darkening only
   (puddles are sub-pixel at that range).
 - **Excluded:** water (`sf_water_bevy`), particles, precipitation, sky.
@@ -228,6 +222,79 @@ enters the map; a far shelter estimate (cascade or edge fade) is a separate slic
 
 **Prepass and SSAO.** Prepass normals stay unmodified (GTAO sees the base normal): acceptable, the surface
 normal changes are small-scale; revisit if the owner sees AO mismatch on deep snow.
+
+## Puddle water level (redo, owner look 2026-12-15)
+
+**Scope cut by the owner (2026-12-15): "make sure we're not going for an expensive version! it's a little eye candy, nothing
+more".** Only **P2** below is built: arithmetic in the fragment code that already runs, no new pass, map, bake or vertex work, no
+texture fetch in dry weather and none added in rain; budget 0.05 ms GPU at 1440p High, else it is cut further. P1, P3 and P4 are
+parked: with relief on (off by default) the water's outline and shading are right, but its surface still rides on the raised
+vertices. The design below is the full one, kept for then.
+
+**Design** (BG-296): flat water that fills the gaps first, tops dry, deep hollows flooded; same outline with
+relief on, off and fading.
+
+**Causes, read in the code.** (1) Wetness alone flattens the stones: the *film* scales the normal by `1 - film`
+(`layer.wesl`). Soaked, at base roughness 0.5 / 0.8, a dry top keeps 24 / 60 % of its normal detail at roughness
+0.29 / 0.39: near water whatever the cap (likely why 0.1 and 1.5 looked alike; roughness there not measured).
+(2) Geometry and shading use two height fields: `detail_displacement` takes one plain tap and linear weights, the fragment
+rotated hex taps and the height blend, so raised stones are not under the drawn ones. (3) Level and cap are raw 0..1 heights,
+not a share of the layer's own range. (4) `BASIN_FLOOD` covers all tops in a 10 cm hollow. (5) Geometry ignores
+water; the layer AO stays under it.
+
+**Industry.** Lagarde 2013 ([2b](https://seblagarde.wordpress.com/2013/01/03/water-drop-2b-dynamic-rain-and-its-effects/)):
+cracks fill by `min(FloodLevel, 1 - height)`; **only accumulated water** lerps N to flat, gloss to 1, specular to 0.02; wetness
+darkens and raises gloss; the ground stays visible. [CTS](https://docs.google.com/document/d/1IGELWNOA62xih-cacjkzPUeXjDE0RHgRTHq4zO4mxXE/mobilebasic):
+"muddiness" pulls albedo to its average by water amount. No source found for
+`max(stone, water)` geometry, AO under water or hex-tiled displacement: our own reasoning.
+
+### Design
+
+Heights in metres over the smooth ground (finest height clipmap).
+
+- **Stone** `h = sum(bw (height - mean) A)`: `A` = the layer's amplitude **even with relief off** (slot `.y` always holds it; the
+  switch moves to the spare `P_HEX_SIDES.y`). Same hex taps and height blend in vertex (explicit mip) and fragment.
+- **Half range** `r = max(sum(w (p90 - mean) A), min_relief)`, linear splat weights: smooth over the stones.
+- **Level:** `x = saturate((pool - 1 + 0.3 p) / 0.1)`, `fill = flat * min(x, level_cap)`,
+  `L = r (2 fill - 1) + flat * x * clamp(basin - flood_start, 0, flood_max)`; no water at `fill = 0`. The slope gate `flat`
+  lowers the level, not the opacity.
+- **Outline, per pixel:** `puddle = smoothstep(0, edge + 2 s, L - h + s)`, `s = r * saturate(footprint / filter_m)` (footprint
+  after anisotropy; 0 on objects). Far away coverage tends to the wet share: no pop.
+- **Geometry:** `y = ground + near_w * max(h, L)` in the one function both passes call, only where `fill > 0`, so depths match;
+  `near_w` is 0 before LOD 0: seams stay closed. Vertices are 1.6-25 cm apart: the pixel decides the shoreline.
+  Previous level = current (under 1 mm a step). Bounds grow by the highest possible `L`.
+- **Snow and ash** rise on top of `max(h, L)`; the fragment subtracts the raise from the depth: deep cover hides water.
+- **Shading under water:** normal = world up plus rings, layer AO to 1 (SSAO follows the now flat depth), albedo
+  `* exp(-murk * depth)`. Above water, terrain scales the film by `ground_film`; darkening and gloss stay.
+- **Limit:** water follows the smooth ground's slope (gate 3-6 degrees); a true spill level needs a bake.
+- **Data:** nothing missing: cells, noise, shelter are bound in both vertex stages (W6b). `terrain_ground` moves to
+  `common.wesl`; `surface_puddle_level` goes in `layer.wesl`, twin `sf_surface::layer::puddle_level_m`.
+- **Objects:** `h = (2 luma - 1) r`, `r = min_relief`: today's result on level faces. In the
+  terrain-blend band `h = mix(object, ground h + height above ground, w)`: one waterline.
+
+| Tunable `surface.` | Range | Default | Source |
+|---|---|---|---|
+| `puddle.level_cap` (relief share) | 0..1 | 0.6 | Guess (kept) |
+| `puddle.min_relief_m` | 0.002..0.05 | 0.015 | Guess |
+| `puddle.edge_m` | 0.001..0.02 | 0.003 | today's edge at 0.015 |
+| `puddle.flood_start_m` / `flood_max_m` | 0..1 / 0..0.5 | 0.1 / 0.1 | Guess; P2 |
+| `puddle.filter_m` (m a pixel) | 0.01..0.5 | 0.1 | Guess; P2 |
+| `puddle.murk` (1/m) | 0..100 | 20 | Guess |
+| `wet.ground_film` (share) | 0..1 | 0.3 | Guess (Lagarde: 0) |
+
+### Slices (one commit each)
+
+1. **P1 one height field (parked).** Test `relief_and_shading_read_one_height` (GPU, mip 0, hex on and off).
+2. **P2 level in shading.** Tests `puddle_level_is_smooth_over_stones`, `tops_dry_gaps_wet_at_cap`, `deep_hollow_floods_shallow_does_not`,
+   `outline_ignores_the_relief_switch`, `far_coverage_matches_the_area_mean`, `slope_lowers_the_level`,
+   `object_puddles_unchanged`, `film_leaves_the_tops_relief`, twin constants, overrides reach the uniform. Ignored
+   measurement: basin and roughness of paved ground.
+3. **P3 geometry (parked).** Tests `terrain_passes_share_one_displacement` (extended), `wet_vertices_lie_on_the_level`,
+   `detail_seams_stay_closed_with_water`, `bounds_hold_the_flood`. Then the owner's look.
+4. **P4 blended objects (parked).** Test `blend_band_shares_the_waterline`.
+
+**Cost, estimated** (4060 laptop): relief off ~0.02-0.05 ms GPU in rain; relief on ~0.1-0.2 ms more (hex taps on LOD < 0
+vertices even when dry; level ~30 fetches where puddles are). `perf ab` after P3.
 
 ## Trails (W6) and why DLSS needs motion vectors
 

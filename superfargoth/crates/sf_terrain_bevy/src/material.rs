@@ -4,11 +4,12 @@
 
 use bevy_asset::{Asset, Handle};
 use bevy_image::Image;
-use bevy_pbr::Material;
+use bevy_mesh::MeshVertexBufferLayoutRef;
+use bevy_pbr::{Material, MaterialPipeline, MaterialPipelineKey};
 use bevy_reflect::TypePath;
-use bevy_render::render_resource::AsBindGroup;
+use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy_render::storage::ShaderBuffer;
-use bevy_shader::ShaderRef;
+use bevy_shader::{ShaderDefVal, ShaderRef};
 
 pub const SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain.wesl";
 pub const PREPASS_SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrain_prepass.wesl";
@@ -16,7 +17,7 @@ pub const PREPASS_SHADER_PATH: &str = "embedded://sf_terrain_bevy/shaders/terrai
 /// Bindings: see `shaders/common.wesl`. One instance per terrain; every
 /// patch entity shares it, so all patches batch into one indirect draw per
 /// view and mesh (full patch / quadrant).
-#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
 pub struct TerrainMaterial {
     /// Per-frame parameters (`params.rs`), rewritten in place each frame.
     #[storage(100, read_only)]
@@ -71,4 +72,23 @@ impl Material for TerrainMaterial {
     fn prepass_fragment_shader() -> ShaderRef {
         PREPASS_SHADER_PATH.into()
     }
+
+    /// The ground reads its own material group, never the view's copy of it (patch "TB"): a view that blends
+    /// objects into the ground gives every pipeline the def.
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        strip_blend(&mut descriptor.vertex.shader_defs);
+        if let Some(fragment) = &mut descriptor.fragment {
+            strip_blend(&mut fragment.shader_defs);
+        }
+        Ok(())
+    }
+}
+
+fn strip_blend(defs: &mut Vec<ShaderDefVal>) {
+    defs.retain(|d| !matches!(d, ShaderDefVal::Bool(name, _) if name == "TERRAIN_BLEND"));
 }

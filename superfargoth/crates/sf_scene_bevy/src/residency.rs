@@ -44,7 +44,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{IVec3, Vec3};
 use bevy_mesh::Mesh;
 use bevy_pbr::gpu_instance_batch::{GpuBatchedMesh3d, GpuBatchedMeshRange};
-use bevy_pbr::{MeshMaterial3d, StandardMaterial};
+use bevy_pbr::{MeshFlags, MeshMaterial3d, StandardMaterial};
 use bevy_render::sync_world::MainEntity;
 use sf_coords::WorldPos;
 use sf_diag_bevy::DiagCounters;
@@ -431,9 +431,11 @@ fn ensure_batches(
 /// resident (a bug). A range's `material` is `None` when its chain's material
 /// is the batch's, its id otherwise: the batch key put both in one bind group,
 /// which is all the port requires (`gpu_instance_batch` `mod.rs:808-813`).
+/// A range whose chain blends into the ground carries the flag for all its instances.
 fn map_ranges(
     state: &SpaceState,
     batch: BatchId,
+    blend: Option<&sf_world_bevy::TerrainBlend>,
 ) -> Option<(Vec<GpuBatchedMeshRange>, Option<Handle<StandardMaterial>>)> {
     let specs = state.space.batch_ranges(batch);
     let own = match specs.first() {
@@ -454,6 +456,7 @@ fn map_ranges(
                 first_slot: r.first_slot,
                 slot_count: r.slot_count,
                 material,
+                flags: if blend.is_some_and(|b| chain.blends(&b.0)) { MeshFlags::TERRAIN_BLEND.bits() } else { 0 },
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -468,7 +471,7 @@ fn rebuild_ranges(world: &mut World, state: &mut SpaceState, batches: impl IntoI
     let frame = world.resource::<SceneFrame>().0;
     for batch in batches {
         let Some(Some(slot)) = state.batches.get(batch as usize).copied() else { continue };
-        let (ranges, own) = map_ranges(state, batch).unwrap_or_else(|| {
+        let (ranges, own) = map_ranges(state, batch, world.get_resource()).unwrap_or_else(|| {
             log::error!("sf_scene_bevy: batch {batch} names a chain level that is not resident; it draws nothing");
             (Vec::new(), None)
         });
@@ -491,6 +494,16 @@ fn rebuild_ranges(world: &mut World, state: &mut SpaceState, batches: impl IntoI
         mesh.ranges = ranges;
         state.batches[batch as usize] = Some(BatchEntity { empty_since, ..slot });
     }
+}
+
+/// `Update`, on a change of [`sf_world_bevy::TerrainBlend`]: rebuilds every batch's ranges, whose flags it decides.
+pub fn apply_terrain_blend(world: &mut World) {
+    world.resource_scope(|world, mut spaces: Mut<SceneSpaces>| {
+        for state in spaces.0.values_mut() {
+            let all = 0..BatchId::try_from(state.batches.len()).unwrap_or(BatchId::MAX);
+            rebuild_ranges(world, state, all);
+        }
+    });
 }
 
 pub(crate) fn count(counters: Option<&Counters>, name: &str, value: f64) {
@@ -750,6 +763,7 @@ fn chains_step(
             Err(why) => return chain_failed(entry, &format!("its product disagrees with the table: {why}")),
         }
     }
+    crate::chains::join_model_heights(&mut chains);
     Some(LoadPhase::Slabs { chains, since: cx.frame })
 }
 

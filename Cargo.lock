@@ -5632,6 +5632,7 @@ dependencies = [
  "sf_rockgen",
  "sf_rockgen_bevy",
  "sf_save_bevy",
+ "sf_scene",
  "sf_scene_bevy",
  "sf_scenekit_bevy",
  "sf_script_bevy",

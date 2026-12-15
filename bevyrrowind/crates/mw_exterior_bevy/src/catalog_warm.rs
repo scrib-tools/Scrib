@@ -13,7 +13,8 @@
 //!   weather; `mw_doors_bevy` `worldspace_look`). Both are registered at startup
 //!   (`sf_world_bevy::Precache::set_view_looks`), so every specimen is planned in both and a door
 //!   finds the other look's pipelines built. Built from the same `--off` parts the door honours, at
-//!   startup (a part switched live from the console is not re-registered).
+//!   startup, and again when the live blend switch (`terrain.blend.enabled`) changes the exterior look (a part
+//!   switched live from the console is not re-registered).
 //!   A worldspace other than the exterior that shows the sky (sky camera, no terrain camera) is a
 //!   third look, not registered: it compiles at its first visit.
 //! - Builtins: `terrain`, `water`, `precipitation` take their systems' own live entities (mesh and
@@ -52,7 +53,7 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, vfs: Arc<sf_vfs
             .register("precipitation", live::<sf_weather_bevy::sf_precip_bevy::PrecipMaterial>)
             .register("sky", |_| BuiltinOutcome::Covered("view pipelines (atmosphere, night sky, clouds, fog): planned by the precache's view pipeline plan".to_owned()));
     }
-    app.add_systems(Startup, register_view_looks);
+    add_view_looks(app);
     app.add_systems(OnEnter(AppPhase::Loading), move |warmup: Option<ResMut<CatalogWarmup>>| {
         let Some(mut warmup) = warmup else { return };
         if !warmup.has_catalog() {
@@ -74,9 +75,10 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, vfs: Arc<sf_vfs
 
 /// The exterior look's view-key bits over the interior's, from the parts this run has on: the sky
 /// camera's (`mw_doors_bevy` gives the exterior camera one unless `--off sky`, its environment
-/// light unless `--off envmap`) and surface weather's (the terrain camera's, unless `--off
-/// terrain`; `--off surface` only masks the layer's flags, the view keeps the bit).
-fn exterior_look(off: &Off, surface: bool) -> bevy::pbr::MeshPipelineKey {
+/// light unless `--off envmap`), surface weather's (the terrain camera's, unless `--off
+/// terrain`; `--off surface` only masks the layer's flags, the view keeps the bit) and the
+/// object-terrain blend's (the terrain camera's while `terrain.blend.enabled` is on).
+fn exterior_look(off: &Off, surface: bool, blend: bool) -> bevy::pbr::MeshPipelineKey {
     let mut bits = bevy::pbr::MeshPipelineKey::empty();
     if !off.has(Part::Sky) {
         bits |= sf_sky_bevy::SkyCamera { environment_light: !off.has(Part::Envmap), ..default() }.view_key_bits();
@@ -84,19 +86,52 @@ fn exterior_look(off: &Off, surface: bool) -> bevy::pbr::MeshPipelineKey {
     if surface && !off.has(Part::Terrain) {
         bits |= sf_surface_bevy::SURFACE_WEATHER_VIEW_BITS;
     }
+    if blend && !off.has(Part::Terrain) {
+        bits |= sf_terrain_bevy::TERRAIN_BLEND_VIEW_BITS;
+    }
     bits
 }
 
-/// Registers the interior and exterior looks with the precache (BG-224, see the module docs).
+/// The view looks last registered with the precache: the registration is redone when the live blend
+/// switch changes them (specimens resolved before the change are not re-planned, so the other state
+/// compiles on its first draw, once).
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RegisteredLooks(pub ViewLooks);
+
+/// Registers the startup looks and keeps them following the live blend switch.
+pub(crate) fn add_view_looks(app: &mut App) {
+    app.add_systems(Startup, register_view_looks);
+    app.add_systems(Update, register_view_looks);
+}
+
+/// Registers the interior and exterior looks with the precache (BG-224, see the module docs), again when the
+/// blend switch (`TerrainSettings::blend`) changes the exterior's.
 #[allow(clippy::needless_pass_by_value)] // system params
-fn register_view_looks(off: Option<Res<Off>>, precache: Option<Res<Precache>>, surface: Option<Res<sf_surface_bevy::SurfaceSettings>>) {
+fn register_view_looks(
+    off: Option<Res<Off>>,
+    precache: Option<Res<Precache>>,
+    surface: Option<Res<sf_surface_bevy::SurfaceSettings>>,
+    terrain: Option<Res<sf_terrain_bevy::TerrainSettings>>,
+    registered: Option<Res<RegisteredLooks>>,
+    mut commands: Commands,
+) {
     let (Some(off), Some(precache)) = (off, precache) else { return };
-    let exterior = exterior_look(&off, surface.is_some());
-    if exterior.is_empty() {
+    let exterior = exterior_look(&off, surface.is_some(), terrain.is_some_and(|t| t.blend.enabled));
+    let looks = if exterior.is_empty() {
+        ViewLooks::default()
+    } else {
+        ViewLooks::new(exterior, [bevy::pbr::MeshPipelineKey::empty(), exterior])
+    };
+    if registered.as_ref().map_or(looks == ViewLooks::default(), |r| r.0 == looks) {
         return;
     }
-    precache.set_view_looks(ViewLooks::new(exterior, [bevy::pbr::MeshPipelineKey::empty(), exterior]));
-    info!("warmup: view looks interior and exterior ({exterior:?}): every camera key planned in both");
+    precache.set_view_looks(looks.clone());
+    commands.insert_resource(RegisteredLooks(looks));
+    if exterior.is_empty() {
+        info!("warmup: view looks cleared: only the live keys are planned");
+    } else {
+        info!("warmup: view looks interior and exterior ({exterior:?}): every camera key planned in both");
+    }
 }
 
 /// The live entities drawn with `M`: one specimen per distinct (mesh, material, flags).
@@ -114,4 +149,56 @@ fn live<M: Material>(world: &mut World) -> BuiltinOutcome {
         })
         .collect();
     if specimens.is_empty() { BuiltinOutcome::NotYet("no live entity yet".to_owned()) } else { BuiltinOutcome::Ready(specimens) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_terrain_bevy::{TERRAIN_BLEND_VIEW_BITS, TerrainSettings};
+
+    fn app(off: Off, blend: bool) -> (App, Precache) {
+        let precache = Precache::default();
+        let mut settings = TerrainSettings::default();
+        settings.blend.enabled = blend;
+        let mut app = App::new();
+        app.insert_resource(off).insert_resource(precache.clone()).insert_resource(settings);
+        add_view_looks(&mut app);
+        app.update();
+        (app, precache)
+    }
+
+    fn mask(app: &App) -> bevy::pbr::MeshPipelineKey {
+        app.world().resource::<RegisteredLooks>().0.mask
+    }
+
+    /// The warm-up plans the pipelines really used: the blend bit is in the exterior look while the switch is on,
+    /// absent while it is off, and follows a live toggle both ways.
+    #[test]
+    fn the_exterior_look_follows_the_blend_switch() {
+        let (mut app, precache) = app(Off::default(), true);
+        assert!(mask(&app).contains(TERRAIN_BLEND_VIEW_BITS), "on: the exterior look has the blend bit");
+        let on = app.world().resource::<RegisteredLooks>().clone();
+        assert_eq!(on.0.looks.len(), 2);
+        assert!(on.0.looks.iter().any(|l| l.contains(TERRAIN_BLEND_VIEW_BITS)) && on.0.looks.iter().any(|l| !l.contains(TERRAIN_BLEND_VIEW_BITS)));
+        assert_eq!(precache.view_look_count(), 2);
+
+        app.world_mut().resource_mut::<TerrainSettings>().blend.enabled = false;
+        app.update();
+        assert!(!mask(&app).contains(TERRAIN_BLEND_VIEW_BITS), "off: no blend bit anywhere");
+        assert!(app.world().resource::<RegisteredLooks>().0.looks.iter().all(|l| !l.contains(TERRAIN_BLEND_VIEW_BITS)));
+        assert_eq!(precache.view_look_count(), 2, "the other bits stay planned");
+
+        app.world_mut().resource_mut::<TerrainSettings>().blend.enabled = true;
+        app.update();
+        assert_eq!(*app.world().resource::<RegisteredLooks>(), on, "toggled back on: the same looks");
+    }
+
+    /// Started with the switch off, the first registration has no blend bit; without the terrain part it never has one.
+    #[test]
+    fn started_off_or_without_terrain_there_is_no_blend_bit() {
+        let (app_off, _) = app(Off::default(), false);
+        assert!(!mask(&app_off).contains(TERRAIN_BLEND_VIEW_BITS));
+        let (without_terrain, _) = app(Off::from_flags(&["terrain".to_owned()]).unwrap(), true);
+        assert!(without_terrain.world().get_resource::<RegisteredLooks>().is_none_or(|r| !r.0.mask.contains(TERRAIN_BLEND_VIEW_BITS)));
+    }
 }

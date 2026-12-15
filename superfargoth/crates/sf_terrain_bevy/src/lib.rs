@@ -23,6 +23,7 @@
 //!   height queries near the camera and at coarse levels (the CPU twin,
 //!   [`TwinSettings`]). [`TerrainSettings::gpu_fill`] off: the tile path.
 
+pub mod blend;
 mod far_map;
 mod gpu_fill;
 mod material;
@@ -67,6 +68,10 @@ use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{GateQuanta, GateSource, SelectGate, WorldspaceId};
 
+pub use blend::{
+    BlendSettings, TERRAIN_BLEND_BAND_M, TERRAIN_BLEND_ENABLED, TERRAIN_BLEND_FADE_START, TERRAIN_BLEND_MAX_DISTANCE_M,
+    TERRAIN_BLEND_NOISE_CELL_M, TERRAIN_BLEND_NOISE_M, TERRAIN_BLEND_NORMAL_BAND_M, TERRAIN_BLEND_VIEW_BITS, TerrainBlendReceiver,
+};
 pub use far_map::{FAR_MAP_SIZE, FAR_MAP_TEXEL, FAR_SHADOW_RECENTER_M, FAR_SHADOWS, FAR_SHADOWS_ENABLED, FarShadowMap};
 pub use gpu_fill::GpuFillCounters;
 pub use material::TerrainMaterial;
@@ -164,6 +169,8 @@ pub struct TerrainSettings {
     /// The amplitude of a layer with neither a shading record value nor a baked one, meters
     /// ([`TERRAIN_DETAIL_DISPLACEMENT_M`]).
     pub detail_displacement_m: f32,
+    /// Object-terrain blending (`blend.rs`).
+    pub blend: BlendSettings,
 }
 
 /// Which height clipmap levels shade the terrain (WG-LOD), written to `P_SHADE` each frame: normals,
@@ -499,6 +506,13 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_CLIFF_SLOPE_START_DEG,
     &TERRAIN_CLIFF_SLOPE_FULL_DEG,
     &TERRAIN_CLIFF_CREVICE_STRENGTH,
+    &TERRAIN_BLEND_ENABLED,
+    &TERRAIN_BLEND_BAND_M,
+    &TERRAIN_BLEND_NORMAL_BAND_M,
+    &TERRAIN_BLEND_NOISE_M,
+    &TERRAIN_BLEND_NOISE_CELL_M,
+    &TERRAIN_BLEND_FADE_START,
+    &TERRAIN_BLEND_MAX_DISTANCE_M,
 ];
 
 /// Resolves the cliff rock layer index in `table` (preference list -> first `triplanar` layer -> none).
@@ -630,6 +644,7 @@ impl Default for TerrainSettings {
             detail_enabled: TERRAIN_DETAIL_ENABLED.default_value(),
             detail_displacement_m: TERRAIN_DETAIL_DISPLACEMENT_M.default_value(),
             detail_triangle_px: TERRAIN_DETAIL_TRIANGLE_PX.default_value(),
+            blend: BlendSettings::default(),
         }
     }
 }
@@ -787,6 +802,7 @@ impl Plugin for TerrainPlugin {
         load_shader_library!(app, "shaders/common.wesl");
         load_shader_library!(app, "shaders/far_shadow.wesl");
         load_shader_library!(app, "shaders/surface.wesl");
+        load_shader_library!(app, "shaders/blend.wesl");
         embedded_asset!(app, "shaders/terrain.wesl");
         embedded_asset!(app, "shaders/terrain_prepass.wesl");
 
@@ -816,7 +832,7 @@ impl Plugin for TerrainPlugin {
                 PostUpdate,
                 // `update_far_map` runs before `update_terrain` so `FarShadowMap::params`
                 // tracks any `TerrainOrigin` shift before `update_terrain` writes `P_FAR` (SH-11).
-                (setup_terrain, far_map::update_far_map, update_terrain, sync_layers_map)
+                (setup_terrain, far_map::update_far_map, update_terrain, sync_layers_map, blend::sync_source)
                     .chain()
                     .in_set(TerrainSystems::Update),
             );
@@ -825,7 +841,7 @@ impl Plugin for TerrainPlugin {
             render_app
                 .init_resource::<render::PendingWrites>()
                 .init_resource::<gpu_fill::GpuFillRender>()
-                .add_systems(ExtractSchedule, (render::extract_writes, gpu_fill::extract))
+                .add_systems(ExtractSchedule, (render::extract_writes, gpu_fill::extract, blend::extract_view))
                 .add_systems(
                     Render,
                     (render::write_clipmaps, gpu_fill::prepare).in_set(RenderSystems::PrepareResources),
@@ -883,6 +899,8 @@ struct TerrainState {
     /// Where tiles come from (the bake store or a generator).
     src: Arc<dyn TerrainTiles>,
     material: Handle<TerrainMaterial>,
+    /// What `material` holds: the ground's resources, read by the objects that blend into it (`blend.rs`).
+    ground: TerrainMaterial,
     params: Handle<ShaderBuffer>,
     heights: Handle<Image>,
     normals: Handle<Image>,
@@ -1140,7 +1158,7 @@ fn setup_terrain(
     let layer_weights = images.add(clipmap_image(LAYER_LEVELS, TextureFormat::Rgba8Unorm, false));
     let macro_image = images.add(clipmap_image(MACRO_LEVELS, TextureFormat::Rgba8UnormSrgb, true));
     let params = buffers.add(ShaderBuffer::new(Params::default().0, RenderAssetUsages::default()));
-    let material = materials.add(TerrainMaterial {
+    let ground = TerrainMaterial {
         params: params.clone(),
         heights: heights.clone(),
         normals: normals.clone(),
@@ -1151,7 +1169,8 @@ fn setup_terrain(
         normal: images.add(normal),
         ao_roughness: images.add(ao_roughness),
         far_map: far_map.map(|m| m.image.clone()).unwrap_or_default(),
-    });
+    };
+    let material = materials.add(ground.clone());
     // What the bake used where there is no source, for tiles that don't exist.
     let fill = table.fill_height;
     let fill_slot = table.fill_layer.and_then(|id| table.slice_of(id)).map_or(0, |s| u8::try_from(s).unwrap_or(0));
@@ -1191,6 +1210,7 @@ fn setup_terrain(
         ws: tiles.worldspace().clone(),
         src: tiles.clone(),
         material,
+        ground,
         params,
         heights,
         normals,
@@ -1941,6 +1961,8 @@ fn update_terrain(
     p.0[params::P_CLIFF] = cliff_params(&state.table, &settings);
     p.set_f(params::P_SHADE, shade_params(&settings));
     p.0[params::P_HEX_SIDES] = hex_sides_params(&settings);
+    p.set_f(params::P_BLEND, blend::blend_params(&settings));
+    p.set_f(params::P_BLEND_EDGE, blend::blend_edge_params(&settings));
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
         let shading = shadings.get(n).copied().unwrap_or_default();
         p.set_layer(n, l, shading, layer_displacement_m(l, shading, &settings));
@@ -2002,6 +2024,8 @@ fn tile_distance2(c: TileCoord, cam: DVec2) -> i64 {
 #[cfg(test)]
 #[path = "tests_gpu.rs"]
 mod tests_gpu;
+#[cfg(test)]
+mod tests_blend_gpu;
 
 #[cfg(test)]
 mod tests {
@@ -2117,6 +2141,8 @@ mod tests {
         assert_eq!(slot("P_CLIFF"), params::P_CLIFF);
         assert_eq!(slot("P_SHADE"), params::P_SHADE);
         assert_eq!(slot("P_HEX_SIDES"), params::P_HEX_SIDES);
+        assert_eq!(slot("P_BLEND"), params::P_BLEND);
+        assert_eq!(slot("P_BLEND_EDGE"), params::P_BLEND_EDGE);
         assert_eq!(slot("LAYER_TRIPLANAR"), usize::try_from(params::LAYER_TRIPLANAR).unwrap());
         assert_eq!(slot("LAYER_PLAIN"), usize::try_from(params::LAYER_PLAIN).unwrap());
         assert_eq!(slot("HEIGHT_LEVELS"), HEIGHT_LEVELS);
@@ -2719,7 +2745,7 @@ mod tests {
         TerrainState {
             ws: WorldspaceId::new("layers"),
             src: Arc::new(NoTiles),
-            material: Handle::default(),
+            material: Handle::default(), ground: TerrainMaterial::default(),
             params: Handle::default(),
             heights: Handle::default(),
             normals: Handle::default(),

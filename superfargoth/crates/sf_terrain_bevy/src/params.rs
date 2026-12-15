@@ -31,7 +31,12 @@ pub const P_SHADE: usize = P_CLIFF + 1;
 /// Hex-tiling on the side projections of triplanar layers and the cliff rock (`terrain.hex_tiling.sides`): (on 0/1,
 /// -, -, -). A top projection follows its layer's own anti-tiling.
 pub const P_HEX_SIDES: usize = P_SHADE + 1;
-pub const SLOTS: usize = P_HEX_SIDES + 1;
+/// Object-terrain blending (`blend.wesl`): (band, normal band, edge noise, maximum distance), meters.
+pub const P_BLEND: usize = P_HEX_SIDES + 1;
+/// The blend's edge: (noise cells over the 1024 m origin torus, a power of two; fade start, share of the maximum
+/// distance; -; -).
+pub const P_BLEND_EDGE: usize = P_BLEND + 1;
+pub const SLOTS: usize = P_BLEND_EDGE + 1;
 
 /// Bits of a layer's flag word (`P_LAYERS + 2n`, `.z`; `common.wesl` `layer_triplanar`, `layer_plain`).
 /// The layer has triplanar side projections (`LayerInfo::triplanar`).

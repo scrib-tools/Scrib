@@ -50,7 +50,7 @@ pub use coords::{GRID_SWITCH, WorldPosOf, from_grid, to_grid, transform_to_grid,
 pub use debug::{StreamingDebug, level_color};
 pub use fade::{FadeCutHooks, FadePhase, FadeTransition, StartBlackout, StartTravel, TravelArrived};
 pub use far::{CellProxies, FarProxies, ProxySpawnCx};
-pub use lod_live::{EndInputs, LodChain, LodPart, ResolvedEnd, bucket_end};
+pub use lod_live::{BlendSubject, EndInputs, LodChain, LodPart, ResolvedEnd, bucket_end};
 pub use compile_pool::{PipelineCompilePoolPlugin, PipelineCompileThreads, compile_pool_threads, precache_limit};
 pub use resident_warm::{RESIDENT_TAG, ResidentScan, ResidentWarmup, add_resident_material};
 pub use reveal::{RevealAsk, RevealCheck, RevealGate, RevealHolds, RevealInputs, RevealPending, RevealStatus, RevealStep, SETTLE_FRAMES};
@@ -103,6 +103,11 @@ pub enum StreamingSystems {
     Transition,
 }
 
+/// Which statics blend into the ground they stand on (`sf_world::terrain_blend`): the host sets the rules from its
+/// records; a change re-flags what is loaded.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct TerrainBlend(pub sf_world::terrain_blend::TerrainBlendRules);
+
 /// Adds `big_space` (minimal + stationary + timing plugins, unless already
 /// added), the streaming runtime, the fade scaffold, the world-origin
 /// uniform, and (feature `debug`) the ring overlay.
@@ -141,6 +146,9 @@ impl Plugin for WorldStreamingPlugin {
             let _cap = app
                 .add_tunable(&sf_world::warmup::PRECOMPILE_MAX_S)
                 .bind_resource(|g: &mut RevealGate, v| g.precompile_max_secs = v);
+            let _blend = app
+                .add_tunable(&sf_world::terrain_blend::TERRAIN_BLEND_MIN_HEIGHT_M)
+                .bind_resource(|b: &mut TerrainBlend, v| b.0.min_height_m = v);
         }
         app.init_resource::<WorldspaceRegistry>()
             .init_resource::<WorldspaceParking>()
@@ -154,6 +162,7 @@ impl Plugin for WorldStreamingPlugin {
             .init_resource::<ModelMaterials>()
             .init_resource::<FadeTransition>()
             .init_resource::<FadeCutHooks>()
+            .init_resource::<TerrainBlend>()
             .init_resource::<RevealGate>()
             .init_resource::<RevealHolds>()
             .init_resource::<CatalogWarmup>()
@@ -176,6 +185,13 @@ impl Plugin for WorldStreamingPlugin {
             .add_systems(Update, stream::drive_streaming.in_set(StreamingSystems::Drive))
             // Live view distance (T5c): chains spawned under an older `LodScreen` re-ranged in place.
             .add_systems(Update, lod_live::apply_lod_screen.in_set(StreamingSystems::Drive).after(stream::drive_streaming))
+            .add_systems(
+                Update,
+                lod_live::apply_terrain_blend
+                    .run_if(resource_changed::<TerrainBlend>)
+                    .in_set(StreamingSystems::Drive)
+                    .after(lod_live::apply_lod_screen),
+            )
             // The catalog warm-up (pipeline-warmup.md W4b1): before the reveal clients read its term.
             .add_systems(
                 Update,

@@ -50,7 +50,7 @@ pub use chains::{ChainAssets, ChainMaterials};
 pub use gauges::publish_scene_gauges;
 pub use residency::{
     BatchEntity, BatchZeroFill, CellLoad, CellUpload, LoadPhase, PromotePlacement, SLAB_WAIT_FRAMES, SceneBatch, SceneFrame, SceneHook, SceneLoadBudget,
-    SceneInbox, SceneSpaces, SceneUploads, SpaceState, apply_promotions, despawn_empty_batches, poll_cell_loads, reset_scene, sync_batch_layers, tick_frame,
+    SceneInbox, SceneSpaces, SceneUploads, SpaceState, apply_promotions, apply_terrain_blend, despawn_empty_batches, poll_cell_loads, reset_scene, sync_batch_layers, tick_frame,
 };
 pub use shadows::{ReportedCells, report_shadow_casters};
 pub use shift::{OriginFrames, rewrite_on_origin_shift};
@@ -189,6 +189,12 @@ impl Plugin for ScenePlugin {
             .add_message::<PromotePlacement>()
             .add_systems(Update, poll_cell_loads.in_set(SceneSystems::Residency))
             .add_systems(Update, apply_promotions.in_set(SceneSystems::Promote))
+            .add_systems(
+                Update,
+                apply_terrain_blend
+                    .run_if(resource_exists_and_changed::<sf_world_bevy::TerrainBlend>)
+                    .after(SceneSystems::Promote),
+            )
             .add_systems(PostUpdate, rewrite_on_origin_shift.after(WorldOriginSystems))
             // A batch draws only in its own worldspace, on the pair that worldspace holds now.
             .add_systems(

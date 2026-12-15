@@ -1,0 +1,8 @@
+// Which objects blend into the ground they stand on (record kind `sf.terrain.blend_rule`; superfargoth terrain.md
+// "Object-terrain blending"). Without a rule, a static blends when its model is at least `terrain.blend.min_height_m`
+// high: walls, rocks and trees do, paving and planks do not. A rule decides for the models its pattern names (`*` any
+// run of characters, `?` one), both ways; the lowest `order` (default 0) that names the model wins. One more needs: a
+// line here, or in a mod's own file. Saving this file in a dev build changes the objects on the next frame. Example:
+//   define(kind: "sf.terrain.blend_rule", id: "<any name>", value: (model: "meshes/<folder>/<name>*.nif", blend: false)),
+[
+]

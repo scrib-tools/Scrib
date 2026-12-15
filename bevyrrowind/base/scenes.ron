@@ -1656,6 +1656,17 @@
             look_for: "grass and rock ground shows relief lit from the right (east), rock darker in its cracks (AO), grass matte, rock not glossy; no inverted bumps, no shimmer at 10-50 m, no seams at layer borders",
             checks: ["TX-2", "TR-AT1"],
         ),
+        (
+            name: "terrain-blend",
+            cell: "Suran",
+            camera: "790,+1.7,792,789,+1.7,799",
+            hour: 12.0,
+            kit: "terrain-blend",
+            flags: ["--weather", "clear"],
+            description: "Suran's corner at noon, eye height 5-8 m from a curved Hlaalu wall with rocks and trees around it: object-terrain blending (TR-BL1), the ground climbing softly onto the bases of statics; panel (Insert) switch blending on / off, sliders for its band, noise, minimum height and distance",
+            look_for: "where the wall, the rocks and the tree trunk meet the ground: a soft transition (ground texture and normal climbing the base) with blending on, a hard seam with it off; nothing darker at the base, no streaks up the wall; walk away 20-80 m and watch for popping",
+            checks: ["TR-BL1"],
+        ),
         // ---- groundcover (GC-2, .sessions/groundcover-research.md) ----
         (
             name: "gc-ascadian",

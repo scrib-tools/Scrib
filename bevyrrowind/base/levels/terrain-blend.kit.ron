@@ -1,0 +1,28 @@
+// Object-terrain blending check (scene `terrain-blend`, its `kit:`; test-scene-kit.md; superfargoth terrain.md "Object-terrain blending").
+// No keys: Insert (pad L3+R3) opens the panel. One switch on `terrain.blend.enabled` (the live arm is named in its line) and the
+// sliders of the blend's band, noise and reach; all `terrain.blend.*` tunables of the game's catalog.
+Kit(
+  title: "Object-terrain blending",
+  sections: [
+    ( name: "Blending", rows: [
+      Ab( id: "blend", label: "Statics blend into the ground", tunable: "terrain.blend.enabled", a: ( value: "true", label: "on (live: bases blend)" ), b: ( value: "false", label: "off (live: hard seam)" ) ),
+    ]),
+    ( name: "Shape", rows: [
+      Slider( id: "band", label: "Colour band (height of the transition)", tunable: "terrain.blend.band_m", min: 0, max: 2, step: 0.05, unit: "m" ),
+      Slider( id: "normal_band", label: "Normal band (shading follows the ground)", tunable: "terrain.blend.normal_band_m", min: 0, max: 3, step: 0.05, unit: "m" ),
+      Slider( id: "noise", label: "Edge noise", tunable: "terrain.blend.noise_m", min: 0, max: 0.5, step: 0.01, unit: "m" ),
+    ]),
+    ( name: "Which statics, how far", rows: [
+      Slider( id: "min_height", label: "Lowest model that blends", tunable: "terrain.blend.min_height_m", min: 0, max: 5, step: 0.1, unit: "m" ),
+      Slider( id: "max_distance", label: "Farthest distance that blends", tunable: "terrain.blend.max_distance_m", min: 0, max: 500, step: 10, unit: "m" ),
+    ]),
+  ],
+  checks: [
+    ( id: "TR-BL1", look_for: "stand 5-8 m from the curved wall with rocks and a tree in view; flip the switch off and on; then walk away 20-80 m, then toward it; move the sliders", questions: [
+      "With blending on, does the ground climb softly onto the bases of the wall, rocks and tree trunk (no hard line where they meet)?",
+      "Is anything darker at a base than with the switch off?",
+      "Are the wall faces free of streaks or smears running up from the ground?",
+      "Does anything pop or flicker as you walk away from the wall to 80 m and beyond?",
+    ]),
+  ],
+)

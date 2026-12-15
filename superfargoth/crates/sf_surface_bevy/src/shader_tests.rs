@@ -200,6 +200,68 @@ fn shaders_compile_per_preset_with_and_without_surface_weather() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// Object-terrain blending (vendored `bevy_pbr` patch "TB"): `pbr.wesl` links the ground's own surface exactly when
+/// the def is on, per preset, with and without the weather layer, and validates; every ground binding then sits in
+/// the view's group at the patch's number, and in the material's group without it.
+#[test]
+fn terrain_blend_links_per_preset_at_the_patch_bindings() {
+    let bindings = [
+        ("params", bevy_pbr::TERRAIN_BLEND_PARAMS_BINDING),
+        ("height_clipmap", bevy_pbr::TERRAIN_BLEND_HEIGHT_BINDING),
+        ("layer_id_clipmap", bevy_pbr::TERRAIN_BLEND_LAYER_ID_BINDING),
+        ("layer_weight_clipmap", bevy_pbr::TERRAIN_BLEND_LAYER_WEIGHT_BINDING),
+        ("macro_clipmap", bevy_pbr::TERRAIN_BLEND_MACRO_BINDING),
+        ("macro_sampler", bevy_pbr::TERRAIN_BLEND_MACRO_SAMPLER_BINDING),
+        ("albedo_height_array", bevy_pbr::TERRAIN_BLEND_ALBEDO_HEIGHT_BINDING),
+        ("layer_sampler", bevy_pbr::TERRAIN_BLEND_LAYER_SAMPLER_BINDING),
+        ("normal_array", bevy_pbr::TERRAIN_BLEND_NORMAL_BINDING),
+        ("normal_clipmap", bevy_pbr::TERRAIN_BLEND_NORMAL_CLIPMAP_BINDING),
+        ("normal_sampler", bevy_pbr::TERRAIN_BLEND_NORMAL_SAMPLER_BINDING),
+        ("ao_roughness_array", bevy_pbr::TERRAIN_BLEND_AO_ROUGHNESS_BINDING),
+    ];
+    let declared = |wgsl: &str, group: u32, name: &str, binding: u32| {
+        let module = naga::front::wgsl::parse_str(wgsl).expect("validated");
+        module.global_variables.iter().any(|(_, v)| {
+            v.name.as_deref().is_some_and(|n| n.contains(name)) && v.binding == Some(naga::ResourceBinding { group, binding })
+        })
+    };
+    let mut failures = Vec::new();
+    for (preset, base) in [("low", with(LOW, &[])), ("high", with(HIGH, &[])), ("ultra", with(HIGH, &["GI_PROBES"]))] {
+        for weather in [&[][..], &["SURFACE_WEATHER"][..]] {
+            for blend in [false, true] {
+                let d = with(&with(&base, weather), if blend { &["TERRAIN_BLEND"] } else { &[] });
+                match compile("bevy_pbr::render::pbr", &d) {
+                    Ok(wgsl) => {
+                        if wgsl.contains("terrain_surface") != blend {
+                            failures.push(format!("[{preset}] {d:?}: ground linked = {}", !blend));
+                        }
+                        // A mesh projects the layers along its own normal, never only top-down (streaks on walls).
+                        if wgsl.contains("sample_layer(") || wgsl.contains("sample_layer_triplanar(") != blend {
+                            failures.push(format!("[{preset}] {d:?}: the mesh's projection of the layers"));
+                        }
+                        for (name, binding) in bindings {
+                            if declared(&wgsl, 0, name, binding) != blend {
+                                failures.push(format!("[{preset}] {d:?}: {name} at group 0 = {}", !blend));
+                            }
+                        }
+                        println!("[{preset}] blend {blend} weather {}: {} sampled textures", !weather.is_empty(), wgsl.matches(": texture_").count());
+                    }
+                    Err(e) => failures.push(format!("[{preset}] {e}")),
+                }
+            }
+        }
+    }
+    // The ground itself (its `specialize` strips the def) keeps its material group.
+    let ground = compile("sf_terrain_bevy::shaders::terrain", &with(HIGH, &[])).unwrap_or_else(|e| panic!("{e}"));
+    for (name, binding) in bindings {
+        if !declared(&ground, 3, name, binding) {
+            failures.push(format!("terrain.wesl: {name} not in the material group"));
+        }
+    }
+    assert!(ground.contains("sample_layer("), "the ground keeps its own top-down projection and its cost");
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
 /// SW-5d (vendored patch "fixed per-view LOD distance"): the visibility-range dither reads the
 /// view's `lod_fixed_distance` and still links and validates, in the main pass and the prepass
 /// (the shelter, canopy and precipitation maps draw with the prepass shaders).

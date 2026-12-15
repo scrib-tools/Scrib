@@ -1,15 +1,19 @@
-# Inventory: the character screen, item verbs, quick belts
+# Inventory: Wear and Carry, item verbs, quick wheel
 
-Design spec, 2026-12-14 (docs-only research pass, CONTRIBUTING "How we decide" rules 0-3). Status: **not built**; it
-replaces the sketch in [ui.md](ui.md) "Full-screen inventory (design, 2026-12-09)" and builds on ui.md "Inventory
-logic (U5)". Game side: [ui-adapter.md](../../../bevyrrowind/docs/specs/ui-adapter.md) "Inventory (Morrowind)".
-Ledger: `docs/ledger/ui.md`. Wiki: `docs/wiki/engine/ui-and-menus.md`.
+Design spec, 2026-12-14, **redesigned 2026-12-15** after an image research pass and the owner's answers (two views, quiet
+style; "Owner decisions" at the end). Status: INV1 (one screen with body, grid, detail and footer together) was built and
+**rejected at the owner's look** (BG-283, BG-284, BG-285); its list model, camera framing and records are kept, its layout
+is replaced by the plan below. Not built yet: everything in "Build plan" from C1 on.
+Research: `docs/research/inventory-ui-games-2026-12-15.md`, `inventory-ui-skyrim-mods-2026-12-15.md`,
+`skyrim-mods-second-pass-2026-12-15.md`, `inventory-ui-mods-2026-12-14.md`. Builds on [ui.md](ui.md) "Inventory logic (U5)".
+Game side: [ui-adapter.md](../../../bevyrrowind/docs/specs/ui-adapter.md) "Inventory (Morrowind)". Ledger: `docs/ledger/ui.md`.
+Wiki: `docs/wiki/engine/ui-and-menus.md`.
 
 ## Goal
 
 Owner intent: the inventory is the next player-facing system to finish so the real game becomes playable (2026-12-10,
 order confirmed 2026-12-14). Layout: full screen or in the world (Firewatch, Metro), never movable windows (2026-12-09).
-Combat aims at an Elden Ring feel; modern references (Cyberpunk, KCD2, RDR2, TLOU2). Designed for thousands of
+Owner 2026-12-15 on today's UI: "not intuitive, too much text, no juice". Combat aims at an Elden Ring feel; modern references (Cyberpunk, KCD2, RDR2, TLOU2). Designed for thousands of
 items, mods and other games, never sized by one game.
 
 **Done when** a player, with a pad or with mouse and keyboard, can: open and close it; see every item with a readable
@@ -38,7 +42,8 @@ Free pad inputs on foot: d-pad Up toggles the view, d-pad Right is the secondary
 ## Industry comparison
 
 Sources read 2026-12-14 (two research passes; many hosts refused fetches: RDR2's weapon wheel, TLOU2's quick select,
-KCD2's paper doll, Witcher 3 and SkyUI could not be sourced and are left out).
+KCD2's paper doll, Witcher 3 and SkyUI could not be sourced and are left out). **Corrected by the image pass of 2026-12-15,
+next section.**
 
 | Game | What it does | Source |
 |---|---|---|
@@ -56,8 +61,7 @@ KCD2's paper doll, Witcher 3 and SkyUI could not be sourced and are left out).
 What makes them fast, and what we take:
 1. **Nothing hidden.** Sort, compare and every verb are on screen with their button (ER's hidden sort is the criticised
    case). A one-line legend for the device in use.
-2. **One screen for browsing and equipping.** ER's split equipment / inventory is the criticised case; KCD2 and
-   Cyberpunk show items beside the body. We put the slots around the live body and the list beside it.
+2. **Two views, one key apart** (replaces "one screen for browsing and equipping", 2026-12-15): see the next section.
 3. **Comparison is graphic and immediate:** bars with deltas (Cyberpunk 2.0), for the focused item against what it
    would displace.
 4. **Fights use quick belts, never the screen.** ER's cycling belt plus direct pouch, RDR2's wheels, TLOU2's holsters
@@ -67,6 +71,18 @@ What makes them fast, and what we take:
 6. **In-world UI shows little and stays instant** (Firewatch, Dead Space, Metro): it suits a map, a watch, a few
    status readouts, not a list of a thousand items. So: the full list is a full-screen screen; in-world pieces come later as their own lanes.
 7. **Provenance on the item:** stolen marker (KCD2).
+
+### What the pictures showed (2026-12-15)
+
+- **Body and long list are split** where the list gets long: Cyberpunk's equipment screen (body, slots) has a button to a Backpack
+  with no body; RDR2's satchel has no body, and its wardrobe has no preview window: the world camera drops to the part being
+  changed. KCD2 keeps body, nine-column table, slots and stats on one screen and is criticised as cluttered and slow (Habr
+  925516). Players still want to see their character (Skyrim's Show Player In Menus).
+- **Words only for the focused item:** RDR2, Zelda Echoes: the grid is icon and count; one name, one sentence.
+- **One big number with a coloured arrow** (Cyberpunk) or bars (RDR2) carries the comparison, not a table.
+- **The world stays, dimmed** behind wheels and panels (RDR2, Cyberpunk). Wheels hold about 8 entries, pages for more.
+- **Slow is the complaint** about animated looting, eating and reading mods (search snippets): nothing waits for an animation.
+- No source gave timings or sound design for an inventory: ours are `Guess` tunables, chosen by the owner by feel.
 
 Gaps to log in `industry-audit.md` when built: none beyond the open items of ui.md (subtitles, safe area).
 
@@ -95,29 +111,60 @@ Gaps to log in `industry-audit.md` when built: none beyond the open items of ui.
 
 ## Design
 
-### The character screen
+### Two views: Wear and Carry
 
-One full-screen Menu screen (`ui.screen` "inventory"), opened by the `inventory` action, closed by it or Back.
+One full-screen Menu screen (`ui.screen` "inventory"), opened by the `inventory` action, closed by it or Back. It holds two
+views and one action switches them (`inventory.switch_view`, shown in the legend); it reopens on the view last used. Both
+share one model, one focus rule, one footer. A view is never a window; nothing overlaps anything.
 
-- **Left: the player's own body, live, in the world.** The game camera blends (`ui.inventory.camera_blend_s`) to a
-  framing of the player where they stand; no separate preview scene. Framings are data (`inv.framing`), tried in
-  order with a sphere cast of radius `ui.inventory.framing_clearance_m`; the first that fits wins, the last is a close
-  shot that always fits. What the body holds and wears shows as in play (the worn look is the character system's: see
-  Open questions).
-- **Around the body: the equipment slots** (`inv.slot_layout`): each shows its item's icon or the slot's empty icon,
-  grouped (hands, armour, clothing, jewellery, belts). Focusing a slot filters the list to what fits it (the rules'
-  `placement`), as an equip picker; confirm equips there, the take-off verb empties it. Mouse: drag an item onto a
-  slot.
-- **Right: the list.** Tabs across the top (`inv.tab`, LB/RB, click), a visible sort control showing the current
-  order (cycle with a button, click a column header), a search field (typed on PC; on pad a button opens text entry).
-  Rows come from the same `ListModel`: a grid of icons in the controller preset, a list with columns (`ui.column`,
-  weight always one of them) in the PC preset (ui.md "Presets"); the player can switch. Markers on a row: equipped,
-  new (until focused, `seen` per player), stolen, on a belt.
-- **Detail panel** for the focused item: name, category, key stats as bars with the delta against what it would
-  displace (green better, red worse, from `inv.stat` `better`), condition and charge bars, weight, value, owner line,
-  description; the load bar shows the weight after the action.
-- **Footer:** load bar (carried / capacity, marks at the heavy and over ratios), money, the legend: the focused
-  item's verbs with the glyphs of the device last used. No other text.
+**Carry: go through the bag.**
+- The world is dimmed, desaturated and blurred behind; no body. The grid takes about 60 % of the width, the focused item the rest.
+- A cell is an **icon, a count when above 1, and at most one marker** (new, worn or stolen, in that priority). Never a name, never
+  a number other than the count. The count has its own corner, kept clear of the icon.
+- Category icons across the top (`inv.tab`), the sort control beside them with its current order, search (typed on PC; a button
+  on pad). Cells keep one size whatever the count of items: 1,000 items only make it scroll.
+- The focused item: a large picture, its name, **one** headline number with the difference to what it would displace (arrow and
+  colour, and the arrow alone carries it for colour-blind players), one line of text. *More* (a held button) opens the full
+  stats, condition, value, weight and owner; nothing of that shows otherwise.
+- The sortable table (SkyUI, StarUI) is a list arm of the same model, an option for later (INV12), not the default.
+
+**Wear: dress the character.**
+- The player's live body where they stand, in the world, on the left third; slots as one column of icons beside it
+  (`inv.slot_layout`), the items that fit the focused slot in a row, then the same name, headline number and line as Carry.
+- Focusing a slot moves the camera to that part (RDR2's wardrobe): a slot names its framing (`inv.framing`: head, chest, hands,
+  legs, feet, weapon, whole). Framings aim at a body bone, are tried with the sphere cast of
+  `ui.inventory.framing_clearance_m` **against the world, the player's own body ignored**, and fall back to the next one; with none
+  clear the view shows the item picture instead of a blocked camera (BG-284).
+- Equip and take off happen here and by the primary verb in Carry.
+
+**Footer, both views:** the verbs of the focused item as glyph and one word, at most three; the load bar with its number; money.
+
+**Style (owner: quiet).** Near-black plates or none, one accent colour for focus and only for focus, item colours from
+`inv.category` / rules, one family of type in three sizes. All in `ui.theme` tokens. No frames, no ornament; the strength
+goes to motion and sound.
+
+**Item pictures.** Game icons can be tiny (the first content pack's are made for a 32 px cell), so a picture comes from the first
+of: an icon the content declares at the needed size, else a render of the item's own model (as Diablo IV's icons, made from
+its 3D models), drawn once off screen at the cell's and the focus size and cached to disk. Icon, colour and marker are chosen by
+rules in a file (`inv.icon_rule`: match category, keywords or model, give picture and colour; the shape of Skyrim's I4, MIT).
+
+### Feel
+
+Every action answers the same frame it is pressed: focus moves, the count changes, the sound starts. Motion follows, is cut
+short by the next input and never delays a result. Reduced motion (option) turns movement into short fades.
+
+| Action | Motion | Sound cue | Tunable, default |
+|---|---|---|---|
+| Open / close | camera swings, world dims; input is live at once | cloth, pack | `ui.inventory.camera_blend_s` 0.25 |
+| Switch view | views slide past each other a little | soft cloth | `ui.inventory.view_switch_s` 0.2 |
+| Focus | one frame slides to the next cell with a slight overshoot; the picture pops in | tick by material | `ui.inventory.focus_s` 0.09 |
+| Equip | the picture flies to the slot or cell, the part lights up | by material: leather, mail, plate | `ui.inventory.equip_fly_s` 0.22 |
+| Use | the cell pops, the count drops | drink, eat | `ui.inventory.use_pop_s` 0.15 |
+| Drop | the item falls out of the grid, the rest closes up | thud by weight | `ui.inventory.drop_s` 0.22 |
+| Refused | the cell shakes, the reason shows on the item's line | dull knock | `ui.inventory.refuse_s` 0.15 |
+
+Motion is a small set of verbs in the framework (slide focus, pop, fly between two nodes, fall, shake) that any screen uses;
+which action plays which verb and cue is data (`ui.feel` rows, patchable). Sound cues are ids resolved by the game's audio.
 
 ### Verbs
 
@@ -126,8 +173,8 @@ Verbs are Rust: `Equip { slot }`, `TakeOff { slot }`, `Use` (drink, eat: the gam
 (barter). Which verbs a category offers, which is primary, and their order in the legend are data (`inv.category`).
 The host may refuse with a Fluent reason key (reading in a fight, a shield with a two-handed weapon).
 
-- **Pad:** A primary, X drop (count dialog when > 1), Y assign to a belt, RB/LB tabs, RS click sort, LS click detail
-  toggle, d-pad/stick move focus. **Mouse and keys:** click primary, right click a verb menu, drag to a slot (equip),
+- **Pad:** A primary, X drop (count dialog when > 1), Y assign to the wheel, RB/LB tabs (Carry) or slots (Wear), LT or RT switch
+  view, RS click sort, hold LS for more detail, d-pad/stick move focus with acceleration while held. **Mouse and keys:** click primary, right click a verb menu, drag to a slot (equip),
   drag out onto the body or the world (drop), Shift = whole stack, Ctrl = one (count shortcuts, OpenMW
   `inventorywindow.cpp:302,339`). All rebindable in the `inventory` context.
 - **Net-ready:** the screen sends `InventoryRequest { player, holder, stack, verb }`; the host checks against its
@@ -156,8 +203,8 @@ rule is the adapter's; the classic arm is the adapter's hard stop.
 
 ### Container and barter
 
-Same screen family, no camera framing: the other holder's list on the left, the player's on the right, one detail
-panel (comparison still against the player's worn items), the load bar after the move. Take all, stolen markers, the
+Carry's grid twice: the other holder's on the left, the player's on the right, one focused item between or below
+(comparison still against the player's worn items), the load bar after the move. Take all, stolen markers, the
 owner line. Barter adds the price column and the balance line from the existing trade view. One list model, three
 sources (OpenMW's `ItemModel`, Daggerfall Unity's trade-extends-inventory).
 
@@ -175,7 +222,9 @@ texture (ui.md "World-space UI").
 | `inv.stat` | id, label key, format, unit, `better` (higher/lower/neither), bar max source | none | weapon, armour, condition, charge... |
 | `inv.slot_layout` | slot id, label key, empty icon, group, side and order (or a body bone to anchor to) | none | one per slot |
 | `inv.belt` | id, label key, size, accepts, actions, HUD | none | game belts |
-| `inv.framing` | offset in body space, look-at bone, field of view, order | 3 framings | optional patch |
+| `inv.framing` | offset in body space, look-at bone, field of view, order, the slots it serves | 3 framings, then one per body part | optional patch |
+| `inv.icon_rule` | match (category, keyword, model), picture, colour, order | none | the game's icon rules |
+| `ui.feel` | action, motion verb, sound cue | the table in "Feel" | cues, optional patch |
 | `ui.column` | (exists) | name, weight, value | stat columns |
 
 Framework defaults live in `superfargoth/base/framework/records/inventory.ron`; a game's in its base mod's
@@ -186,7 +235,8 @@ category, stat, slot or belt needs a file.
 
 | Id | Unit | Range | Default | Source |
 |---|---|---|---|---|
-| `ui.inventory.camera_blend_s` | s | 0-1 | 0.3 | Guess |
+| `ui.inventory.camera_blend_s` | s | 0-1 | 0.25 | Guess; the other times in "Feel" alike (NN/g: ~0.1 s small feedback, 0.2-0.3 s screen change) |
+| `ui.inventory.cell_px` | px at 1080p | 48-160 | 84 | Guess |
 | `ui.inventory.framing_clearance_m` | m | 0.05-0.5 | 0.2 | Guess |
 | `inventory.load.heavy_ratio` | ratio | 0.5-1 | 0.75 | Guess |
 | `inventory.load.over_speed_floor` | ratio | 0-1 | 0.3 | Guess (KCD2 grades it, no number sourced) |
@@ -199,22 +249,23 @@ greybox room, the player standing in the middle, an item kit file (one item per 
 two-handed weapon and a shield, three rings, potions, a book, ingredients, a heavy anvil-like item) and a few items on
 the floor; kit rows Alt+1 adds 1,000 items, Alt+2 moves the player into a tight corner, Alt+3 fills past capacity.
 
+Order changed 2026-12-15: the two views first, because they decide whether it feels good; INV numbers keep their meaning.
+
 | Slice | Deliverable | Test scene check |
 |---|---|---|
-| **INV1** | Rough full-screen character screen: the body framed on the left (first framing only), tabs + grid + detail panel + footer legend on the right, reusing today's grid and tooltip | open it in `level-inventory`; does the layout read, is the body where you expect? |
-| INV2 | Categories, tabs, sorts, verbs per category as files (framework + game); the Rust lists removed | add a tab by saving a file while the scene runs |
-| INV3 | Detail panel stats from `inv.stat` data and the compare bars | focus the second dagger: are better and worse clear? |
-| INV4 | Drop (count dialog, Shift/Ctrl) to the feet; take it back | drop the potions, pick them up |
-| INV5 | Eat and read from the inventory (book screen opens; refused in a fight) | eat, read |
-| INV6 | Equipment slots around the body: slot picker, equip into a chosen slot, take off from the slot, refusals | put rings on both hands, try the shield with the two-hander |
-| INV6b | Worn armour and clothes on the player's body, live on equip and take-off (owner 2026-12-14: in this pass) | equip the cuirass, then take it off: does the body on screen change? |
-| INV7 | Weight limit: capacity, load bar marks, the after-action load, graded penalty in play | Alt+3, walk and try to sprint |
+| **C1 Carry** | The Carry view as designed (grid of icon and count, category icons, focused item, footer), replacing INV1's layout; opens on it. Fixes BG-283 | add 1,000 items: clean, readable, quick to cross? |
+| **C2 Feel** | The motion verbs, `ui.feel`, cues and sliders, on Carry: focus, use, drop, equip, refuse | play with the sliders: which values feel right? |
+| **W1 Wear** | The Wear view and its switch: slots, what fits, camera per body part with fallback (INV6 and INV9 in one). Fixes BG-284, BG-285 | change boots, helmet, weapon; then in the tight corner |
+| **P1 Pictures** | `inv.icon_rule` and item pictures rendered from models, cached | are items told apart at a glance? |
+| INV2 | Categories, tabs, sorts, verbs per category as files (framework + game); the Rust lists removed. The part C1 needs (tabs, category icon) lands with C1 | add a tab by saving a file while the scene runs |
+| INV3 | *More*: full stats from `inv.stat` and the compare bars | focus the second dagger: are better and worse clear? |
+| INV4, INV5 | Drop to the feet and take back; eat and read (the book is an object: own lane) | drop the potions, pick them up; eat |
+| INV6b | Worn armour and clothes on the player's body, live on equip and take-off | equip the cuirass: does the body change? |
+| INV7 | Weight limit: capacity, load bar marks, the after-action load, graded penalty in play | fill past capacity, walk, try to sprint |
 | INV8 | Quick wheel (owner: RDR2 hold-open): assign, hold to open, pick, use in play, combat's quick item fed (scaffold removed) | assign potions, drink in `level-sparring` |
-| INV9 | Tight-room framings with the sphere cast | Alt+2, open the inventory |
-| INV10 | Container on the shared screen | loot the crate in the scene |
-| INV10b | Crosshair loot (QuickLootIE, owner go 2026-12-14): a short list beside the crosshair when looking at a container or body, take / take all / open the full screen, without pausing; built as the prompt rework's PR4 after its PR1 (interaction.md "Prompt rework": E take, R take all, the inventory key opens the full screen, owned rows red) | look at the crate, take one item, take all |
-| INV11 | Barter on the shared screen | a trader added to the scene |
-| INV12 | Big inventories: new markers, pad search, list/grid switch | Alt+1, find one item with each device |
+| INV10b | Loot card in the world: a short list beside the target, take / take all / open, theft in red, load before and after, closes by itself when you walk away (QuickLootIE, Loothold, Skyrim Souls RE) | look at the crate, take one, take all, walk away |
+| INV10, INV11 | Container, then barter, on Carry's grid | loot the crate; a trader added to the scene |
+| INV12 | Big inventories: pad search, sortable table arm | find one item among 1,000 with each device |
 
 Each slice is proven reachable first (the kit gives the items, the verb is offered with its binding, the system runs
 in the scene) and registered in `bevyrrowind/docs/visual-checks/player-ui.md`. INV2 before any slice that adds
@@ -237,7 +288,14 @@ Taken into the slices (each builder reads the research file's block for its mod)
   list model for inventory, container and barter, the capacity bar.
 - Looting from a crosshair list without opening a screen (QuickLootIE): slice INV10b (owner go 2026-12-14).
 
-## Owner decisions (2026-12-14)
+## Owner decisions
+
+2026-12-15, after the illustrated report and its clickable sketch ("very good report"):
+- **Wear and Carry are two views** of the inventory: the 3D body for dressing, the full width for the bag.
+- **Quiet style**, close to Red Dead 2, with the strength in motion and sound; it sets every other screen too.
+- Books and maps are objects in the world, each its own lane.
+
+2026-12-14:
 
 1. The world stops while the full inventory is open (as today).
 2. Quick access in a fight is a **hold-to-open wheel (RDR2)**, not Elden Ring belts: hold a button, the wheel opens

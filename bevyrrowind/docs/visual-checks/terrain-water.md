@@ -397,7 +397,7 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
 ### WA-26: Caustics on one plane and its mips, Unity HDRP's form (U5-P2; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md` "Depth modes")
 
-Status: awaiting owner (BG-289 fixed, live run clean 2026-12-14; measured -0.49 ms GPU on standing Balmora). Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's view: Seyda Neen docks, noon,
+Status: passed (owner 2026-12-15: "everything works fine. the one plane version is a little less detailed but frankly it's very very good"); noise in both modes: BG-297. Measured -0.49 ms GPU on standing Balmora, so `mip` becomes the default. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's view: Seyda Neen docks, noon,
 clear). Panel: Insert opens "Caustics" (`levels/caustics.kit.ron`); first row "Caustics depth": planes (today, the default) or
 one plane + mips (the cheaper form, expected ~0.15 of 0.7 ms); two sliders for the one plane's depth and its blur near the surface.
 Do: watch the bed ~10 s on planes, switch to one plane + mips, watch again; then Ctrl ~1 m under and repeat.
@@ -434,3 +434,17 @@ kit. Reachable: `mw_environment_bevy` `terrain_shading::tests::builtin_terrain_l
 parses, the kind is registered, the terrain gets it); `mw_exterior_bevy` `the_hex_sides_switch_binds_live`. Not proven: that
 the start view holds a face steeper than `terrain.cliff.slope_start_deg` (28 deg). Bench arms: `--ab terrain.hex_tiling.sides=true,false`;
 all layers `none` = `--ab terrain.hex_tiling=true,false`.
+
+### TR-BL1: Statics blend into the ground they stand on (`scene terrain-blend`, kit `terrain-blend`)
+
+Status: passed (owner 2026-12-15: "the blending works great. well done"); GPU cost not measured: in the later perf pass. Suran's corner at noon, clear
+weather, eye height 5-8 m from a curved Hlaalu wall, a tree and rocks in view. Statics at least 0.5 m tall (the model's own
+height) take the ground's colour and normal over the first 0.3 m / 0.6 m above their base; the scene's panel (Insert) has the
+switch (the row names the live arm) and sliders for band, normal band, edge noise, lowest model and farthest distance.
+Do: look at the wall base, the rocks and the tree trunk; flip the switch off and on; move the sliders; walk 20-80 m away and
+back. Yes/no: the 4 questions in the kit. Reachable: `mw_exterior_bevy` `terrain_blend_reach_tests` (ignored, needs the bake):
+the camera stands 1.7 m above the baked ground, the wall (6.9 m) is in view, the tree and rocks that blend are in view with
+the ground under their bases not behind a rise, and no large static stands between camera and wall; the flags themselves
+(wall, trees, rocks on, signpost off; a rule line and the minimum height change them live); `mw_devtools_bevy`
+`terrain_blend_kit_tests` (every row binds a catalog tunable). Not proven: the look on a device with weather and the presets.
+Known limit: `ex_hlaalu_pole_01` (modelled lying, under 0.5 m) never blends.

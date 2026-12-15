@@ -3,6 +3,7 @@
 //! chain level, and its material.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy_asset::{AssetId, AssetServer, Assets, Handle, LoadState, RecursiveDependencyLoadState};
 use bevy_ecs::prelude::Resource;
@@ -23,9 +24,18 @@ pub struct ChainAssets {
     pub material: Option<Handle<StandardMaterial>>,
     /// Its material lets light through (`diffuse_transmission`: leaves), which batches it apart.
     pub transmits: bool,
+    /// What decides whether it blends into the ground: its model, and this part's own low and high (m, model space)
+    /// until [`join_model_heights`] made them the whole model's.
+    pub model: Arc<str>,
+    pub y: (f32, f32),
 }
 
 impl ChainAssets {
+    /// Whether its instances blend into the ground under `rules`.
+    pub fn blends(&self, rules: &sf_world::terrain_blend::TerrainBlendRules) -> bool {
+        rules.blends(&self.model, self.y.1 - self.y.0)
+    }
+
     pub fn level_ids(&self) -> impl Iterator<Item = AssetId<Mesh>> + '_ {
         self.levels.iter().map(Handle::id)
     }
@@ -75,6 +85,19 @@ pub fn chain_material(
             materials.add(made)
         })
         .clone()
+}
+
+/// Gives every chain of a table the low and high of its whole model: a chain product's bounds are its part's, and a
+/// table names every part of a model it places.
+pub fn join_model_heights(chains: &mut [(ChainEntry, ChainAssets)]) {
+    let mut whole: HashMap<Arc<str>, (f32, f32)> = HashMap::new();
+    for (_, a) in chains.iter() {
+        let y = whole.entry(a.model.clone()).or_insert(a.y);
+        *y = (y.0.min(a.y.0), y.1.max(a.y.1));
+    }
+    for (_, a) in chains {
+        a.y = whole[&a.model];
+    }
 }
 
 /// Starts loading a chain's product.
@@ -134,5 +157,5 @@ pub fn chain_assets(
         }
         None => (None, false),
     };
-    Ok(ChainAssets { product: handle.clone(), levels, material, transmits })
+    Ok(ChainAssets { product: handle.clone(), levels, material, transmits, model: entry.source.model.as_str().into(), y: (asset.bounds.min[1], asset.bounds.max[1]) })
 }

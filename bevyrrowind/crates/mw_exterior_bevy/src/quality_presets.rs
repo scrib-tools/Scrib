@@ -371,6 +371,32 @@ pub fn preset_status(book: &PresetBook, tunables: &sf_tunables_bevy::sf_tunables
         .collect()
 }
 
+/// The object-terrain blend's tunables (`terrain.blend.*`), live into the terrain settings.
+fn bind_terrain_blend(app: &mut App) {
+    let _blend_on = app
+        .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_ENABLED)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.enabled = v);
+    app.add_feature_switch(&sf_terrain_bevy::blend::TERRAIN_BLEND);
+    let _blend_m = app
+        .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_BAND_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.band_m = v);
+    let _blend_normal = app
+        .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_NORMAL_BAND_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.normal_band_m = v);
+    let _blend_noise = app
+        .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_NOISE_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.noise_m = v);
+    let _blend_cell = app
+        .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_NOISE_CELL_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.noise_cell_m = v);
+    let _blend_fade = app
+        .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_FADE_START)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.fade_start = v);
+    let _blend_far = app
+        .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_MAX_DISTANCE_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.max_distance_m = v);
+}
+
 /// The exterior's CW gates: registers their alias copies (env switches apply now), `--off selectgate`
 /// (`select_gate_off`) at `CommandLine`, and binds them live into terrain, far field and streaming
 /// settings, Bevy's skin upload settings and worldspace parking (CW-9). Returns `select.gate`'s effective value (the plugins'
@@ -410,6 +436,7 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
     let _hex_scale = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_SCALE)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.hex_tiling.scale = v);
+    bind_terrain_blend(app);
     let _cliff_on = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_ENABLED)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.cliff.enabled = on);
@@ -1001,5 +1028,38 @@ mod tests {
         console(&mut app, "terrain.detail.enabled", "true");
         console(&mut app, "terrain.detail.triangle_px", "32");
         assert_eq!(get(&app), (true, 0.3, 32.0));
+    }
+
+    /// Every `terrain.blend.*` tunable of the ground material is bound live into the terrain settings (the
+    /// terrain-blend kit's rows; `terrain.blend.min_height_m` is `sf_world_bevy`'s).
+    #[test]
+    fn the_terrain_blend_tunables_bind_live() {
+        let mut app = app(Quality::High, &Off::default(), &[]);
+        let get = |app: &App| app.world().resource::<sf_terrain_bevy::TerrainSettings>().blend;
+        assert_eq!(get(&app), sf_terrain_bevy::blend::BlendSettings::default());
+        assert!(get(&app).enabled, "on by default");
+        let (switches, tunables) = (app.world().resource::<sf_tunables_bevy::FeatureSwitches>(), app.world().resource::<Tunables>());
+        assert!(crate::advanced_page::is_player_switch(switches, tunables, "terrain.blend.enabled"), "a row in Options > Advanced");
+        for (name, value) in [
+            ("enabled", "false"),
+            ("band_m", "1.5"),
+            ("normal_band_m", "2.5"),
+            ("noise_m", "0.4"),
+            ("noise_cell_m", "1"),
+            ("fade_start", "0.5"),
+            ("max_distance_m", "300"),
+        ] {
+            console(&mut app, &format!("terrain.blend.{name}"), value);
+        }
+        let want = sf_terrain_bevy::blend::BlendSettings {
+            enabled: false,
+            band_m: 1.5,
+            normal_band_m: 2.5,
+            noise_m: 0.4,
+            noise_cell_m: 1.0,
+            fade_start: 0.5,
+            max_distance_m: 300.0,
+        };
+        assert_eq!(get(&app), want);
     }
 }

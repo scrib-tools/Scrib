@@ -103,6 +103,7 @@ bitflags::bitflags! {
         const GI_PROBES                        = 1 << 17; // superfargoth patch (own, GI)
         const SURFACE_WEATHER                  = 1 << 18; // superfargoth patch (own, SW)
         const POINT_SHADOW_ATLAS               = 1 << 19; // superfargoth patch (own, CW-13b: 2D point shadow atlas)
+        const TERRAIN_BLEND                    = 1 << 20; // superfargoth patch (own, TB)
     }
 }
 
@@ -197,6 +198,10 @@ impl From<MeshPipelineKey> for MeshPipelineViewLayoutKey {
         // superfargoth patch (own, CW-13b: 2D point shadow atlas)
         if value.contains(MeshPipelineKey::POINT_SHADOW_ATLAS) {
             result |= MeshPipelineViewLayoutKey::POINT_SHADOW_ATLAS;
+        }
+        // superfargoth patch (own, TB)
+        if value.contains(MeshPipelineKey::TERRAIN_BLEND) {
+            result |= MeshPipelineViewLayoutKey::TERRAIN_BLEND;
         }
 
         result
@@ -415,6 +420,10 @@ fn layout_entries(
     // superfargoth patch (own, CW-13b: 2D point shadow atlas): bindings 54-56 (render/point_shadow_atlas.rs).
     if layout_key.contains(MeshPipelineViewLayoutKey::POINT_SHADOW_ATLAS) {
         entries = super::point_shadow_atlas_layout_entries(entries);
+    }
+    // superfargoth patch (own, TB): bindings 100-110 and 113 (render/terrain_blend.rs).
+    if layout_key.contains(MeshPipelineViewLayoutKey::TERRAIN_BLEND) {
+        entries = super::terrain_blend_layout_entries(entries);
     }
     if layout_key.contains(MeshPipelineViewLayoutKey::SCREEN_SPACE_AMBIENT_OCCLUSION) {
         entries = entries.extend_with_indices((
@@ -702,6 +711,7 @@ pub fn prepare_mesh_view_bind_groups(
             Option<&RenderViewLightProbes<IrradianceVolume>>,
             Option<&super::GiProbeVolumeView>, // superfargoth patch (own, GI)
             Option<&super::SurfaceWeatherView>, // superfargoth patch (own, SW)
+            Option<&super::TerrainBlendView>, // superfargoth patch (own, TB)
         ),
         Has<ExtractedAtmosphere>,
         (
@@ -774,7 +784,7 @@ pub fn prepare_mesh_view_bind_groups(
             atmosphere_textures,
             atmosphere_buffer,
             tonemapping,
-            (render_view_environment_maps, render_view_irradiance_volumes, gi_probes, surface_weather), // superfargoth patch (own, GI; own, SW)
+            (render_view_environment_maps, render_view_irradiance_volumes, gi_probes, surface_weather, terrain_blend), // superfargoth patch (own, GI; own, SW; own, TB)
             has_atmosphere,
             (
                 view_uniform_offset,
@@ -879,6 +889,12 @@ pub fn prepare_mesh_view_bind_groups(
             if let Some(atlas) = point_shadow_atlas.as_deref().filter(|a| a.is_ready()) {
                 layout_key |= MeshPipelineViewLayoutKey::POINT_SHADOW_ATLAS;
                 entries = super::point_shadow_atlas_bind_entries(entries, atlas);
+            }
+
+            // superfargoth patch (own, TB)
+            if let Some(super::TerrainBlendView(tb)) = terrain_blend {
+                layout_key |= MeshPipelineViewLayoutKey::TERRAIN_BLEND;
+                entries = super::terrain_blend_bind_entries(entries, tb);
             }
 
             if let Some(view_oit_settings_offset) = view_oit_settings_offset {

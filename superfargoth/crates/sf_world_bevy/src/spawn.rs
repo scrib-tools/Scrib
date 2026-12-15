@@ -30,7 +30,7 @@ use sf_model::{LodRange, LodScreen, lod_ranges};
 use sf_model_bevy::CookedRayTracing;
 use sf_world::{IndexedPlacement, Level, PlacementClass, WorldspaceId};
 
-use crate::lod_live::{EndInputs, LodChain, spawn_levels};
+use crate::lod_live::{BlendSubject, EndInputs, LodChain, spawn_levels};
 
 /// A cooked model, ready to instance: every level's parts with their meshes
 /// and (deduplicated) materials.
@@ -308,23 +308,28 @@ pub struct StaticSpawner;
 impl PlacementSpawner for StaticSpawner {
     fn spawn(&self, world: &mut World, cx: &SpawnCx<'_>, placement: &IndexedPlacement) -> u32 {
         let Some(LoadedModel::Cooked(template)) = cx.model else { return 0 };
-        let gpu_culled = placement.placement.class == PlacementClass::Static && StaticGpuCulling::on(world);
-        spawn_chain(world, cx, template.clone(), gpu_culled)
+        let is_static = placement.placement.class == PlacementClass::Static;
+        let gpu_culled = is_static && StaticGpuCulling::on(world);
+        let blend = placement.placement.model.as_ref().filter(|_| is_static).map(|m| BlendSubject {
+            model: m.as_str().into(),
+            height_m: template.aabb.half_extents.y * 2.0,
+        });
+        spawn_chain(world, cx, template.clone(), gpu_culled, blend)
     }
 }
 
 /// Spawns every visible LOD part of a template under `cx.parent` (CPU-culled).
 pub fn spawn_template(world: &mut World, cx: &SpawnCx<'_>, template: &ModelTemplate) -> u32 {
-    spawn_chain(world, cx, Arc::new(template.clone()), false)
+    spawn_chain(world, cx, Arc::new(template.clone()), false, None)
 }
 
 /// Spawns a placement's LOD chain under `cx.parent`: one entity per visible
 /// level and part, each with its `VisibilityRange` and a
 /// [`crate::lod_live::LodPart`] that keeps the chain's inputs, so a live
 /// screen change re-ranges it in place. `gpu_culled`: the parts carry
-/// `NoCpuCulling` ([`StaticGpuCulling`]).
-fn spawn_chain(world: &mut World, cx: &SpawnCx<'_>, template: Arc<ModelTemplate>, gpu_culled: bool) -> u32 {
-    let chain = Arc::new(LodChain::placement(cx, template, gpu_culled));
+/// `NoCpuCulling` ([`StaticGpuCulling`]). `blend`: what [`crate::TerrainBlend`] decides on.
+fn spawn_chain(world: &mut World, cx: &SpawnCx<'_>, template: Arc<ModelTemplate>, gpu_culled: bool, blend: Option<BlendSubject>) -> u32 {
+    let chain = Arc::new(LodChain::placement(cx, template, gpu_culled, blend));
     let ranges = chain.ranges(cx.lod);
     spawn_levels(world, &chain, &ranges, |_| true)
 }

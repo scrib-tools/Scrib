@@ -5,6 +5,10 @@
 //
 // Parameters live in one storage buffer of vec4<u32> slots (layout in
 // `params.rs`), written once per frame without touching the material.
+//
+// Under `TERRAIN_BLEND` (vendored bevy_pbr patch "TB": a mesh that is not the ground reads these
+// functions, `blend.wesl`) the same resources sit in the view's group 0 at the same numbers. The
+// terrain's own pipelines never have the def (`TerrainMaterial::specialize`).
 
 import bevy_pbr::render::mesh_functions;
 // Raised cover (surface weather W6b): the view's surface weather bindings (vendored bevy_pbr patch
@@ -12,20 +16,32 @@ import bevy_pbr::render::mesh_functions;
 @if(SURFACE_WEATHER || SURFACE_WEATHER_PREPASS)
 import sf_surface_bevy::view::{surface_raise_at, surface_raise_filter, surface_raise_on};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage, read> params: array<vec4<u32>>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(101) var height_clipmap: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(102) var layer_id_clipmap: texture_2d_array<u32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(103) var layer_weight_clipmap: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(104) var macro_clipmap: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(105) var macro_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(106) var albedo_height_array: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(107) var layer_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(108) var normal_array: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(109) var normal_clipmap: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(110) var normal_sampler: sampler;
+@if(TERRAIN_BLEND) @group(0) @binding(100) var<storage, read> params: array<vec4<u32>>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage, read> params: array<vec4<u32>>;
+@if(TERRAIN_BLEND) @group(0) @binding(101) var height_clipmap: texture_2d_array<f32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(101) var height_clipmap: texture_2d_array<f32>;
+@if(TERRAIN_BLEND) @group(0) @binding(102) var layer_id_clipmap: texture_2d_array<u32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(102) var layer_id_clipmap: texture_2d_array<u32>;
+@if(TERRAIN_BLEND) @group(0) @binding(103) var layer_weight_clipmap: texture_2d_array<f32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(103) var layer_weight_clipmap: texture_2d_array<f32>;
+@if(TERRAIN_BLEND) @group(0) @binding(104) var macro_clipmap: texture_2d_array<f32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(104) var macro_clipmap: texture_2d_array<f32>;
+@if(TERRAIN_BLEND) @group(0) @binding(105) var macro_sampler: sampler;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(105) var macro_sampler: sampler;
+@if(TERRAIN_BLEND) @group(0) @binding(106) var albedo_height_array: texture_2d_array<f32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(106) var albedo_height_array: texture_2d_array<f32>;
+@if(TERRAIN_BLEND) @group(0) @binding(107) var layer_sampler: sampler;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(107) var layer_sampler: sampler;
+@if(TERRAIN_BLEND) @group(0) @binding(108) var normal_array: texture_2d_array<f32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(108) var normal_array: texture_2d_array<f32>;
+@if(TERRAIN_BLEND) @group(0) @binding(109) var normal_clipmap: texture_2d_array<f32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(109) var normal_clipmap: texture_2d_array<f32>;
+@if(TERRAIN_BLEND) @group(0) @binding(110) var normal_sampler: sampler;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(110) var normal_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var far_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var far_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(113) var ao_roughness_array: texture_2d_array<f32>;
+@if(TERRAIN_BLEND) @group(0) @binding(113) var ao_roughness_array: texture_2d_array<f32>;
+@else @group(constants::MATERIAL_BIND_GROUP) @binding(113) var ao_roughness_array: texture_2d_array<f32>;
 
 // Slot indices (keep in sync with params.rs).
 const P_CAMERA: u32 = 0u;       // xyz: main camera (render space), w: origin absolute Y
@@ -44,6 +60,10 @@ const P_HEX: u32 = 557u;       // anti-tiling hex grid (WG-X7a, Mikkelsen 2022):
 const P_CLIFF: u32 = 558u;     // slope cliff rock + crevices (WG-X7b): x cos(start), y cos(full), z crevice_strength, w rock layer id (0xffffffff = off)
 const P_SHADE: u32 = 559u;     // shading level selection (WG-LOD): x decoupled (0/1), y cover texels, z blend texels, w curvature scale (m)
 const P_HEX_SIDES: u32 = 560u; // x: hex-tiling on the side projections of triplanar layers and the cliff rock (0/1)
+// tunables: const (layout: params.rs slot index)
+const P_BLEND: u32 = 561u;     // object-terrain blending (blend.wesl, m): x band, y normal band, z edge noise, w maximum distance
+// tunables: const (layout: params.rs slot index)
+const P_BLEND_EDGE: u32 = 562u; // x: edge noise cells over 1024 m (a power of two), y: fade start (share of the maximum distance)
 const LAYER_TRIPLANAR: u32 = 1u; // a layer's flag bits (P_LAYERS + 2 id, z)
 const LAYER_PLAIN: u32 = 2u;     // the layer samples plain, no hex-tiling (sf_terrain::AntiTiling::None)
 
