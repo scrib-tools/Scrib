@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-15 (far rain and fog, BG-291/293): distant rain curtains and fog no longer draw hard steps along far ridges, and a see-through surface inside a curtain takes only the rain in front of it; awaiting the owner (FG-14).
 - 2026-12-15 (fog on see-through surfaces, BG-16/293): the Ghostfence, sails and smoke fade into ground fog and clouds like the land beside them, guarded over every weather; a "Fog glow" slider sets how strongly lights tint the fog. Inside a distant rain curtain is still open.
 - 2026-12-15 (puddles on cobbles, P2): water fills the gaps between stones first, the tops stay dry and wet stones keep their relief; hollows deeper than 10 cm still flood (`surface.puddle.flood_start_m`, `surface.puddle.filter_m`, `surface.wet.ground_film`); scene `puddles` with a panel, SW-PUD1 awaiting the owner; no GPU measurement.
 - 2026-12-15 (loading screen, BG-298): the world waits behind the loading screen (voices, scripts and walkers no longer start unseen); it starts when the screen goes.

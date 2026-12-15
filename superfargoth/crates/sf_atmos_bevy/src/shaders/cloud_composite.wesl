@@ -23,7 +23,8 @@ import bevy_pbr::atmosphere::bindings::{view, settings, atmosphere_lut_sampler};
 import bevy_pbr::atmosphere::functions::{uv_to_ndc, ndc_to_camera_dist, uv_to_ray_direction, sample_aerial_view_lut};
 import super::cloud_common::Clouds;
 import super::fog::fog_phase;
-import super::froxel_common::{Froxels, fog_column, cloud_in_fog};
+import super::froxel_common::{Froxels, cloud_in_fog};
+import super::far_weather::medium_to;
 import super::bank_edges::{bank_decode, bank_tap};
 import super::shafts_common::{LightShafts, shaft_occlusion};
 import super::sun_vis_common::{SunVisUse, sun_vis_read};
@@ -68,12 +69,8 @@ fn sample_aerial_key(uv: vec2<f32>, t: f32) -> vec3<f32> {
     return exp(sample.rgb) * fade;
 }
 
-// The fog from the camera to `dist` along this pixel's ray: (in-scatter,
-// pre-exposed; transmittance). `froxel_common.wesl` `fog_column` on this pass's
-// bindings (the translucent media pass fills its volume with the same column).
-fn fog_to(uv: vec2<f32>, h_cam: f32, mu: f32, ratio: f32, src: vec3<f32>, dist: f32) -> vec4<f32> {
-    return fog_column(froxels, froxel_volume, froxel_sampler, uv, clouds.fog, h_cam, mu, ratio, src, dist);
-}
+// The far weather's volume (`far_weather_march.wesl`), while `clouds.far_weather` is 2.
+@group(1) @binding(12) var far_volume: texture_3d<f32>;
 
 @fragment
 fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
@@ -174,13 +171,15 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     }
 
     let fog = clouds.fog;
-    if fog.enabled != 0u {
+    // The far weather's reach: 0 while it has no volume (none, or in the cloud colour).
+    let far_reach = select(0.0, 0.5 * clouds.map_size / max(clouds.map_inv_texel, 1e-9), clouds.far_weather == 2u);
+    if fog.enabled != 0u || far_reach > 0.0 {
         let ro_c = view.world_position - clouds.planet_center;
         let r = length(ro_c);
         let up = ro_c / r;
         let rd = uv_to_ray_direction(in.uv);
         let mu = dot(up, rd);
-        let d = select(fog.sky_distance, scene_t, depth > 0.0);
+        let d = select(max(fog.sky_distance, far_reach), scene_t, depth > 0.0);
         let key_seen = textureLoad(fog_light, vec2(1, 0), 0).rgb;
         let key_dir = textureLoad(fog_light, vec2(2, 0), 0).xyz;
         // The sun's share is shadowed where terrain or clouds hide the sun (FG-12), when the key
@@ -200,8 +199,11 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let src = fog.albedo * (sun + ambient) * view.exposure;
         let h_cam = r - clouds.inner_radius;
         let ratio = bank / bank_w;
+        let split = clouds.cloud_fog != 0u;
+        let v_atmo = select(1.0, sun_seen.x, sun_vis.sky != 0u);
+        // The fog and the far weather in it, as the translucent media pass takes them (`medium_to`).
         // The whole column: what the scene behind the clouds sees through.
-        let full = fog_to(in.uv, h_cam, mu, ratio, src, d);
+        let full = medium_to(froxels, froxel_volume, froxel_sampler, far_volume, in.uv, fog, h_cam, mu, ratio, src, far_reach, v_atmo, split, d);
         var tc = d;
         if op_sets[pick] > 1e-4 {
             tc = min(dist_sets[pick] / op_sets[pick], d);
@@ -209,8 +211,8 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         // The cloud inside the column: the fog to `tc` in front of it, the rest behind it. No cloud in
         // front of this depth (or `--off cloudfog`): the whole column in front.
         var front = full;
-        if clouds.cloud_fog != 0u && tc < d {
-            front = fog_to(in.uv, h_cam, mu, ratio, src, tc);
+        if split && tc < d {
+            front = medium_to(froxels, froxel_volume, froxel_sampler, far_volume, in.uv, fog, h_cam, mu, ratio, src, far_reach, v_atmo, split, tc);
         }
         acc = cloud_in_fog(full, front, acc);
     }

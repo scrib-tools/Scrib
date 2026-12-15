@@ -258,6 +258,10 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
   precise." Next: why the curtains are wide and soft (round 3).
 
 ### FG-14: Outlines of far terrain against hazy sky are smooth again (BG-291; aerial-shadow.md "Sky shafts", readers)
+- **Run 2 (2026-12-15, awaiting owner):** far rain and fog by location moved to their own volume. NOT proven yet that `fg-redmtn-clear` has
+  far rain against a ridge: check that first, else a minimal scene is needed. A/B: `sky.far_weather.volume` (off = old blocks).
+  1) Is the bright band's edge along the far ridge free of steps? 2) Do the steps come back with the switch off? 3) Do the rain
+  curtains look the same apart from that (density, colour, fade)?
 - Built: the half-res sun visibility keeps each texel's scene distance; the sky pass and the fog composite read the texels
   of the pixel's own kind (sky, or geometry at its depth), and the history never blends the two kinds.
 - Scene: `scene fg-redmtn-clear` (Balmora hills toward Red Mountain, 10:00), then any view where you saw the blocks

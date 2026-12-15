@@ -153,7 +153,8 @@ pub(crate) struct CloudUniform {
     shell_thickness: f32,
     /// Most cirrus anywhere (the map's layer C gives the local cover).
     cirrus_max: f32,
-    /// 1: march the distant precipitation shafts and far fog by location
+    /// 1: in the cloud colour (the old path), 2: in its own volume (`far_weather_march.wesl`).
+    /// March the distant precipitation shafts and far fog by location
     /// (WE4d): the map is sampled per sample (High/Ultra) and some climate
     /// precipitates or has other fog than another.
     far_weather: u32,
@@ -390,6 +391,9 @@ struct CloudPipelines {
     /// Group 1 of the translucent media pass (`translucent_media.wesl`).
     media: BindGroupLayoutDescriptor,
     media_shader: Handle<Shader>,
+    /// Group 2 of the far weather's march (`far_weather_march.wesl`); groups 0 and 1 are `atmosphere_compute` and `density`.
+    far: BindGroupLayoutDescriptor,
+    far_shader: Handle<Shader>,
     noise_sampler: Sampler,
     linear_sampler: Sampler,
     /// The composite's key aerial LUT while the view has none ([`aerial_key_none`]).
@@ -487,7 +491,8 @@ pub(crate) struct MediaUniform {
     pub clouds: u32,
     pub clouds_far: f32,
     pub cloud_fog: u32,
-    pub pad: u32,
+    /// The far weather volume's reach, m (0: none this frame).
+    pub far_reach: f32,
 }
 
 impl FromWorld for CloudPipelines {
@@ -518,7 +523,8 @@ impl FromWorld for CloudPipelines {
             density: BindGroupLayoutDescriptor::new(
                 "clouds_density",
                 &BindGroupLayoutEntries::sequential(
-                    ShaderStages::FRAGMENT,
+                    // The far weather's march reads it in a compute pass.
+                    ShaderStages::FRAGMENT | ShaderStages::COMPUTE,
                     (
                         uniform_buffer::<CloudUniform>(false),
                         texture_3d(TextureSampleType::default()),
@@ -571,6 +577,8 @@ impl FromWorld for CloudPipelines {
                         uniform_buffer::<crate::sun_visibility::SunVisUseUniform>(false),
                         texture_2d(TextureSampleType::default()),
                         // Sky shafts on cloud pixels: the key aerial LUT (vendored LSO) or a stand-in.
+                        texture_3d(TextureSampleType::default()),
+                        // The far weather's volume.
                         texture_3d(TextureSampleType::default()),
                     ),
                 ),
@@ -631,10 +639,19 @@ impl FromWorld for CloudPipelines {
                         uniform_buffer::<crate::sun_visibility::SunVisUseUniform>(false),
                         texture_2d(TextureSampleType::default()),
                         texture_3d(TextureSampleType::default()),
+                        texture_3d(TextureSampleType::default()),
                     ),
                 ),
             ),
             media_shader: load_embedded_asset!(world, "shaders/translucent_media.wesl"),
+            far: BindGroupLayoutDescriptor::new(
+                "atmos_far_weather",
+                &BindGroupLayoutEntries::sequential(
+                    ShaderStages::COMPUTE,
+                    (texture_storage_3d(FROXEL, StorageTextureAccess::WriteOnly), texture_3d(TextureSampleType::default())),
+                ),
+            ),
+            far_shader: load_embedded_asset!(world, "shaders/far_weather_march.wesl"),
             fullscreen: world.resource::<FullscreenShader>().clone(),
             shaders: [
                 load_embedded_asset!(world, "shaders/cloud_shadow.wesl"),
@@ -726,7 +743,7 @@ struct FroxelPipelineIds(Option<(CachedComputePipelineId, CachedComputePipelineI
 
 /// The translucent media compute pipeline, queued with the first cloud camera (or planned view).
 #[derive(Resource, Default)]
-struct MediaPipelineId(Option<CachedComputePipelineId>);
+struct MediaPipelineId(Option<CachedComputePipelineId>, /* the far weather's march */ Option<CachedComputePipelineId>);
 
 impl CloudPipelines {
     #[allow(clippy::unused_self)] // a method so pipelines read alike
@@ -791,8 +808,19 @@ fn queue_pipelines(
             ..ComputePipelineDescriptor::default()
         }));
     }
-    if let (Some(plan), Some(media), false) = (plan.as_deref_mut(), media_id.0, planned.is_empty()) {
+    if media_id.1.is_none() && media_id.0.is_some() {
+        media_id.1 = Some(cache.queue_compute_pipeline(ComputePipelineDescriptor {
+            label: Some("atmos_far_weather".into()),
+            layout: vec![pipelines.atmosphere_compute.clone(), pipelines.density.clone(), pipelines.far.clone()],
+            shader: pipelines.far_shader.clone(),
+            entry_point: Some("march".into()),
+            zero_initialize_workgroup_memory: false,
+            ..ComputePipelineDescriptor::default()
+        }));
+    }
+    if let (Some(plan), Some(media), Some(far), false) = (plan.as_deref_mut(), media_id.0, media_id.1, planned.is_empty()) {
         plan.note("clouds", media);
+        plan.note("clouds", far);
     }
 }
 
@@ -833,6 +861,9 @@ struct CloudView {
     froxels: Option<FroxelPass>,
     /// The translucent media pass (BG-16), once the shared volume image exists on the GPU.
     media: Option<MediaPass>,
+    /// The far weather's march, while it has its own volume: its atmosphere group (it reads `density`
+    /// as group 1), its own group, the volume's size.
+    far: Option<MediaPass>,
     shadow_rows: (u32, u32),
 }
 
@@ -1061,7 +1092,7 @@ fn prepare_views(
     views: Query<ViewItem, With<CloudCamera>>,
     frame: Res<CloudFrame>,
     pipelines: Option<Res<CloudPipelines>>,
-    (cache, ids): (Res<PipelineCache>, Res<CloudPipelineIds>),
+    (cache, ids, media_id): (Res<PipelineCache>, Res<CloudPipelineIds>, Res<MediaPipelineId>),
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     mut textures: ResMut<TextureCache>,
@@ -1105,6 +1136,11 @@ fn prepare_views(
     let storm = frame.storm_shape.fitted(band_m);
     if let Some(v) = map.active {
         far_weather = u32::from(map_on == 1 && s.quality.far_weather && v.envelope[3] > 0.5);
+        // Its own volume (BG-291) once the march is built; the old `stormshape` arm only lives in the trace.
+        let ready = media_id.1.is_some_and(|id| cache.get_compute_pipeline(id).is_some());
+        if far_weather == 1 && frame.clouds && frame.far_volume && storm.enabled && ready {
+            far_weather = 2;
+        }
     }
     for (entity, view, atmosphere, luts, depth, msaa, resolution, camera, shadow_maps, jitter, shafts, sun_vis) in &views {
         if media.get(atmosphere.medium).is_none() { continue }
@@ -1402,9 +1438,27 @@ fn prepare_views(
         // Until the trace and the resolve are built their textures hold no clouds to read.
         let resolved = [Pass::Trace, Pass::Resolve].iter().all(|p| ids.0.get(&(*p, samples)).is_some_and(|id| cache.get_render_pipeline(*id).is_some()));
         let key_lut = luts.aerial_view_key_lut.as_ref().map_or(&pipelines.aerial_key_none, |t| &t.default_view);
+        // The far weather's volume (two halves of slices), or a stand-in nobody reads (`far_weather` not 2).
+        let tiles = frame.froxels.unwrap_or_default().size;
+        let far_size = if far_weather == 2 { [tiles[0], tiles[1], 2 * sf_atmos::storm::STORM_SEGMENTS] } else { [1, 1, 2] };
+        let far_texture = cached_3d(&mut textures, &device, "atmos_far_weather", far_size);
+        let compute_atmosphere = atmosphere_compute_group(
+            &device,
+            &cache,
+            &pipelines.atmosphere_compute,
+            [a0.clone(), a1.clone(), a2.clone(), a3.clone(), a4.clone()],
+            luts,
+            (&medium_sampler, &atmosphere_sampler),
+        );
+        let far = (far_weather == 2).then(|| MediaPass {
+            atmosphere: compute_atmosphere.clone(),
+            group: device.create_bind_group("atmos_far_weather", &cache.get_bind_group_layout(&pipelines.far), &BindGroupEntries::sequential((&far_texture.default_view, key_lut))),
+            size: far_size,
+        });
+        let far_reach = if far_weather == 2 { 0.5 * map_size / map_inv_texel.max(1e-9) } else { 0.0 };
         // The translucent media pass, once the shared image exists on the GPU.
         let media = frame.volume.as_ref().and_then(|(image, size, params)| Some((images.get(image)?, *size, *params))).and_then(|(image, size, params)| {
-            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media), clouds: u32::from(resolved), clouds_far: s.look.far, cloud_fog: u32::from(frame.fog_cloud_split), pad: 0 });
+            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media), clouds: u32::from(resolved), clouds_far: s.look.far, cloud_fog: u32::from(frame.fog_cloud_split), far_reach });
             buffer.write_buffer(&device, &queue);
             let group = device.create_bind_group(
                 "atmos_translucent_media",
@@ -1423,17 +1477,10 @@ fn prepare_views(
                     sun_vis_binding.clone(),
                     sun_vis_view,
                     key_lut,
+                    &far_texture.default_view,
                 )),
             );
-            let atmosphere = atmosphere_compute_group(
-                &device,
-                &cache,
-                &pipelines.atmosphere_compute,
-                [a0.clone(), a1.clone(), a2.clone(), a3.clone(), a4.clone()],
-                luts,
-                (&medium_sampler, &atmosphere_sampler),
-            );
-            Some(MediaPass { atmosphere, group, size })
+            Some(MediaPass { atmosphere: compute_atmosphere, group, size })
         });
         let composite = device.create_bind_group(
             "clouds_composite",
@@ -1451,6 +1498,7 @@ fn prepare_views(
                 sun_vis_binding,
                 sun_vis_view,
                 key_lut,
+                &far_texture.default_view,
             )),
         );
         let irradiance = v2_on.then(|| {
@@ -1488,6 +1536,7 @@ fn prepare_views(
             shadow_rows: shadow.map_or((0, 0), |b| (b.rows.start, b.rows.count)),
             froxels,
             media,
+            far,
         });
     }
 }
@@ -1578,7 +1627,7 @@ fn shadow_pass(
 fn trace_pass(
     view: ViewQuery<(&CloudView, AtmosphereOffsets)>,
     ids: Res<CloudPipelineIds>,
-    froxel_ids: Res<FroxelPipelineIds>,
+    (froxel_ids, media_id): (Res<FroxelPipelineIds>, Res<MediaPipelineId>),
     cache: Res<PipelineCache>,
     mut ctx: RenderContext,
 ) {
@@ -1603,6 +1652,20 @@ fn trace_pass(
         let [gx, gy, gz] = sf_atmos::froxel::inject_groups(froxels.size);
         compute(&mut ctx, "atmos_froxel_inject", inject, (&froxels.inject, &offsets[4..5]), [gx, gy, gz]);
         compute(&mut ctx, "atmos_froxel_integrate", integrate, (&froxels.integrate, &[]), [x.div_ceil(8), y.div_ceil(8), 1]);
+    }
+    // The far weather's volume, before the composite and the media pass that read it.
+    if let (Some(far), Some(pipeline)) = (cloud.far.as_ref(), media_id.1.and_then(|id| cache.get_compute_pipeline(id))) {
+        let [x, y, _] = far.size;
+        let diagnostics = ctx.diagnostic_recorder();
+        let diagnostics = diagnostics.as_deref();
+        let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("atmos_far_weather"), timestamp_writes: None });
+        let span = diagnostics.pass_span(&mut pass, "atmos_far_weather");
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &far.atmosphere, &offsets);
+        pass.set_bind_group(1, &cloud.density, &[]);
+        pass.set_bind_group(2, &far.group, &[]);
+        pass.dispatch_workgroups(x.div_ceil(MEDIA_GROUP), y.div_ceil(MEDIA_GROUP), 1);
+        span.end(&mut pass);
     }
     let (Some(trace), Some(resolve)) = (get(Pass::Trace), get(Pass::Resolve)) else { return };
     fullscreen(
@@ -1698,4 +1761,10 @@ fn extract(
             e.remove::<(CloudCamera, CloudView)>();
         }
     }
+}
+
+/// Whether some view marches the far weather into its volume this frame.
+#[cfg(test)]
+pub(crate) fn far_weather_runs(world: &mut World) -> bool {
+    world.query::<&CloudView>().iter(world).any(|v| v.far.is_some() && v.media.is_some())
 }

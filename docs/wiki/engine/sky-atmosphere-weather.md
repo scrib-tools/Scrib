@@ -77,7 +77,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   log-depth with bilateral depth weights (FOG-BANK, `sf_atmos::bank_edges`, `FogBankEdges`; spec `weather/fog.md`).
   The clouds sit inside the fog column: the composite evaluates the fog again to the clouds' tap-weighted depth and
   puts only that part in front of them, the rest behind (`rgb = L_f + T_f·C + T_c·(L − L_f)`, UE5/Frostbite; WE12-FIX,
-  `FogCloudSplit`, `sf_atmos::compose_fog_split`), and the trace orders the far weather by distance.
+  `FogCloudSplit`, `sf_atmos::compose_fog_split`), and the far weather (rain curtains, fog by location) has its own volume (`far_weather_march.wesl`), read at each pixel's or slice's distance by `medium_to` (`far_weather.wesl`; switch `sky.far_weather.volume`).
   Under the checkerboard the trace takes that window over the whole 2x2 block (plus the composite's 1-px bilinear reach)
   and classes it along the block's centre ray, so silhouette blocks keep one open/cut class across phases; a texel whose
   history held only the other population shows its same-population 3x3 mean, and the stored cloud distance accumulates
@@ -153,7 +153,7 @@ uniform `misc.z`), lifted by terrain hollows (`layer.wesl` `surface_puddle`); tw
 ## Known limits
 
 - Translucents: the media pass (`render.rs` `media_pass`, after the cloud resolve) takes the bank march, clouds, rain and sun
-  visibility of an opaque pixel (BG-16, BG-293), but a surface inside a cloud or rain curtain gets all or none of it (one
+  visibility of an opaque pixel (BG-16, BG-293), but a surface inside a cloud gets all or none of it (one
   mean distance per texel); past the reach the last slice holds; the medium is one value per 16 px tile, filtered.
 - `atmosphere_luts` rose 0.36 -> 0.84-0.93 ms with P1 (per-sample term sums); P1b restores stock single fetches, expected
   back near 0.36 ms, not yet measured ([ledger](../../ledger/sky-weather.md)).

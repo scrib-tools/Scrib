@@ -259,7 +259,7 @@ fn local_light_scale_reaches_the_fog_lights() {
 #[allow(clippy::float_cmp)] // exact params
 fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
     let mut app = switch_app();
-    for name in ["sky.translucent_fog.reach_m", "sky.translucent_fog.far_media"] {
+    for name in ["sky.translucent_fog.reach_m", "sky.translucent_fog.far_media", "sky.far_weather.volume"] {
         assert!(TUNABLES.iter().any(|d| d.name() == name), "{name} in the catalogue");
         assert!(app.world().resource::<sf_tunables_bevy::Tunables>().0.id(name).is_some(), "{name} registered");
     }
@@ -291,6 +291,9 @@ fn translucent_fog_tunables_reach_the_volume_and_the_frame() {
 
     set(&mut app, "sky.translucent_fog.far_media", "false");
     assert!(!app.world().resource::<CloudFrame>().far_media, "the switch reaches the media pass");
+    assert!(app.world().resource::<CloudFrame>().far_volume, "the far weather's volume is the default");
+    set(&mut app, "sky.far_weather.volume", "false");
+    assert!(!app.world().resource::<CloudFrame>().far_volume, "its switch reaches the frame");
     assert_eq!(app.world().resource::<FroxelVolume>().size, short.size, "the grid stays: the pass writes the froxels alone");
 }
 

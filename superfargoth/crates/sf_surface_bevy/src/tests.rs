@@ -71,6 +71,7 @@ fn uniform_matches_the_wgsl_struct() {
             ("far_shelter", "vec4<f32>"),
             ("far_canopy", "vec4<f32>"),
             ("sky", "vec4<f32>"),
+            ("puddle", "vec4<f32>"),
         ]
     );
     assert_eq!(
@@ -92,9 +93,10 @@ fn uniform_matches_the_wgsl_struct() {
             U_FAR_SHELTER,
             U_FAR_CANOPY,
             U_SKY,
+            U_PUDDLE,
             U_SLOTS
         ],
-        [0, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24]
+        [0, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25]
     );
     let konst = |name: &str| -> u32 {
         let line = wgsl

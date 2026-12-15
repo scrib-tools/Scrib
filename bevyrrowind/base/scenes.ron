@@ -155,7 +155,7 @@
             camera: "-900,+120,970,293,+20,-527",
             hour: 14.0,
             kit: "ghostfence",
-            flags: ["--set", "render.emitters=classes", "--set", "sky.froxels.enabled=true"],
+            flags: ["--weather", "foggy", "--set", "render.emitters=classes", "--set", "sky.froxels.enabled=true"],
             description: "~1.9 km south-west of Ghostgate at 120 m: fly at the Ghostfence (W) and watch it appear; the panel's emitter switch (starts on classes: the fence glows on its own; classic = before), the forcefield's brightness and blue tint sliders, and the volumetric fog switch (forced on here, so the fence's blue lights tint the fog within ~380 m). Lights with no model (the fence's 207 included) have no distant dot; lanterns, torches and street lights keep theirs (needs the far bake rerun once)",
             look_for: "no blue or cyan dots over the land while the lanterns and street lights elsewhere keep theirs; the fence reads blue at 1.9 km and up close, with no jump in colour or brightness at ~400 m; the fog near the panels glows blue (fly in, switch the fog off and on)",
             checks: ["GF-1", "GF-4"],

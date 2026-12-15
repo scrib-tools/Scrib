@@ -28,6 +28,7 @@ pub mod bank_edges;
 pub mod density;
 pub mod density2;
 pub mod genus;
+pub mod far_weather;
 pub mod fog;
 pub mod froxel;
 pub mod light2;
@@ -44,6 +45,8 @@ pub mod translucent;
 
 #[cfg(test)]
 mod density2_tests;
+#[cfg(test)]
+mod far_weather_tests;
 #[cfg(test)]
 mod genus_tests;
 #[cfg(test)]

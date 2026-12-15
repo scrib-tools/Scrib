@@ -2428,7 +2428,7 @@ mod tests {
         let terrain = include_str!("shaders/terrain.wesl");
         let at = |s: &str| terrain.find(s).unwrap_or_else(|| panic!("{s}"));
         let set = at("pbr.material.reflectance = vec3<f32>(base_reflectance());");
-        let weather = at("apply_surface_weather(&pbr, si);");
+        let weather = at("apply_surface_weather(&pbr, si)");
         let off = at("if (debug & DEBUG_NO_SPECULAR) != 0u {");
         assert!(set < weather && weather < off, "order: reflectance {set}, weather {weather}, no-specular {off}");
     }

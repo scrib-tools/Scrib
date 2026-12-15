@@ -51,6 +51,8 @@ mod sun_visibility;
 mod transparent;
 mod weather_map;
 #[cfg(test)]
+mod far_weather_gpu_tests;
+#[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
 mod tests;
@@ -83,7 +85,7 @@ pub use sun_visibility::{aerial_hook, SunVisCamera, SunVisViewParams, SunVisibil
 /// catalogue (`bevyrrowind tunables --md`).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &TRANSLUCENT_FOG_REACH,
-    &TRANSLUCENT_FAR_MEDIA,
+    &TRANSLUCENT_FAR_MEDIA, &FAR_WEATHER_VOLUME,
     &AERIAL_SHADOW,
     &FAR_SHADOW_PENUMBRA_PER_M,
     &FAR_SHADOW_PENUMBRA_MIN,
@@ -298,6 +300,15 @@ pub const TRANSLUCENT_FAR_MEDIA: sf_tunables::Def<bool> = sf_tunables::def!(bool
     .group(sf_tunables::Group::Sky)
     .lifetime(sf_tunables::Lifetime::Live);
 
+/// `sky.far_weather.volume` (BG-291, BG-293): distant rain curtains and fog by location in their own volume,
+/// read at each pixel's own distance. Off: in the half-resolution cloud colour (the A/B arm: blocky ridges,
+/// all or none of a curtain on a blended surface inside it).
+pub const FAR_WEATHER_VOLUME: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.far_weather.volume" = true)
+    .help("Distant rain and fog are read at each pixel's own distance; off = drawn with the clouds at half resolution (blocky along far ridges)")
+    .source(sf_tunables::Source::Industry("Wronski 2014 and Hillaire 2015 camera volumes of light and transmittance; Hillaire 2020 section 5.4"))
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
 /// The feature switch on [`TRANSLUCENT_FAR_MEDIA`]; its cost is the media pass's GPU span.
 pub const TRANSLUCENT_MEDIA: sf_tunables::FeatureSwitch = sf_tunables::FeatureSwitch::new(&TRANSLUCENT_FAR_MEDIA)
     .label("Far fog and haze on blended surfaces")
@@ -313,11 +324,13 @@ pub struct TranslucentMedia {
     pub reach_m: f32,
     /// [`TRANSLUCENT_FAR_MEDIA`].
     pub far_media: bool,
+    /// [`FAR_WEATHER_VOLUME`].
+    pub far_volume: bool,
 }
 
 impl Default for TranslucentMedia {
     fn default() -> Self {
-        Self { reach_m: TRANSLUCENT_FOG_REACH.default_value(), far_media: TRANSLUCENT_FAR_MEDIA.default_value() }
+        Self { reach_m: TRANSLUCENT_FOG_REACH.default_value(), far_media: TRANSLUCENT_FAR_MEDIA.default_value(), far_volume: FAR_WEATHER_VOLUME.default_value() }
     }
 }
 
@@ -521,6 +534,8 @@ pub(crate) struct CloudFrame {
     pub volume: Option<(Handle<Image>, [u32; 3], Vec4)>,
     /// [`TranslucentMedia::far_media`].
     pub far_media: bool,
+    /// [`TranslucentMedia::far_volume`].
+    pub far_volume: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -543,6 +558,8 @@ impl Plugin for CloudsPlugin {
         load_shader_library!(app, "shaders/fog_bank.wesl");
         load_shader_library!(app, "shaders/bank_edges.wesl");
         load_shader_library!(app, "shaders/froxel_common.wesl");
+        load_shader_library!(app, "shaders/far_weather.wesl");
+        load_shader_library!(app, "shaders/storm_march.wesl");
         load_shader_library!(app, "shaders/shafts_common.wesl");
         load_shader_library!(app, "shaders/sun_visibility.wesl");
         load_shader_library!(app, "shaders/sun_vis_common.wesl");
@@ -563,6 +580,7 @@ impl Plugin for CloudsPlugin {
         embedded_asset!(app, "shaders/froxel_inject.wesl");
         embedded_asset!(app, "shaders/froxel_integrate.wesl");
         embedded_asset!(app, "shaders/translucent_media.wesl");
+        embedded_asset!(app, "shaders/far_weather_march.wesl");
 
         let job = NoiseJob::default();
         let slot = job.0.clone();
@@ -654,6 +672,7 @@ fn add_froxel_switch(app: &mut App) {
     app.init_resource::<TranslucentMedia>();
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FOG_REACH).bind_resource(|m: &mut TranslucentMedia, v| m.reach_m = v);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FAR_MEDIA).bind_resource(|m: &mut TranslucentMedia, on| m.far_media = on);
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &FAR_WEATHER_VOLUME).bind_resource(|m: &mut TranslucentMedia, on| m.far_volume = on);
     sf_tunables_bevy::TunablesAppExt::add_feature_switch(app, &TRANSLUCENT_MEDIA);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &CLOUD_CHECKERBOARD)
         .bind_resource(|c: &mut Clouds, on| c.settings.quality.checkerboard = on);
@@ -842,6 +861,7 @@ fn drive(
         far_map: heights.image.clone().map(|i| (i, heights.params)),
         volume: Some((volume.image.clone(), volume.size, volume.params)),
         far_media: media.far_media,
+        far_volume: media.far_volume,
         images: images.clone(),
         shadow,
     };

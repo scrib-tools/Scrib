@@ -2,12 +2,14 @@
 //! gets the fog, banks, clouds and haze of the land beside it. The comparison is the framework's
 //! (`sf_atmos::translucent::worst_difference`); this file feeds it every weather at several hours.
 //!
-//! Not covered: a surface inside a rain curtain or a far fog region (BG-291, BG-293).
+//! With a rain curtain of the weather's own density across 1-6 km, so some distances lie inside it (BG-293).
 
 use glam::Vec3;
 use mw_weather::WeatherType;
 use sf_sky_bevy::sf_sky::SkyClock;
+use sf_atmos_bevy::sf_atmos::far_weather::{FarGrid, FarRay};
 use sf_atmos_bevy::sf_atmos::fog::FogSegment;
+use sf_atmos_bevy::sf_atmos::storm::STORM_SEGMENTS;
 use sf_atmos_bevy::sf_atmos::translucent::{CloudTap, MediaRay, TranslucentGrid, worst_difference};
 use sf_atmos_bevy::sf_atmos::{FogSettings, FroxelSettings};
 
@@ -42,12 +44,19 @@ fn worst(banks: bool, clouds: bool) -> (f32, String) {
                 let t = Vec3::new((-d * 2e-5).exp(), (-d * 3e-5).exp(), (-d * 5e-5).exp());
                 (Vec3::new(0.3, 0.4, 0.6) * (Vec3::ONE - t), t)
             };
+            // The weather's rain share of its fog, standing as a curtain (at least a light one).
+            let rain = (fog.height.density * fog.local.share).max(2e-4);
+            let point = |t: f32| {
+                let sigma = rain * ((t - 1_000.0) / 800.0).clamp(0.0, 1.0) * ((6_000.0 - t) / 800.0).clamp(0.0, 1.0);
+                (Vec3::splat(sigma), sigma)
+            };
+            let curtain = FarRay { point: &point, haze: &|d| { let (l, t) = aerial(d); (l, t, Vec3::ZERO) } };
             for (h_cam, mu) in CAMERAS {
                 let froxel = |d: f32| {
                     let t = (-fog.height_depth(h_cam, mu, 0.0, d) - 0.5 * fog.banks.layer.optical_depth(h_cam, mu, d)).exp();
                     FogSegment { light: Vec3::splat(1.0 - t), transmittance: t }
                 };
-                let ray = MediaRay { froxels: Some((&froxel, froxels.far)), fog: Some(&fog), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds: &taps, clouds_far: 3e4 };
+                let ray = MediaRay { froxels: Some((&froxel, froxels.far)), fog: Some(&fog), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds: &taps, clouds_far: 3e4, far: Some((FarGrid { slices: STORM_SEGMENTS, reach: 8_192.0 }, &curtain)) };
                 let blended = MediaRay { bank: if banks { &mask } else { &|_| 0.0 }, clouds: if clouds { &taps } else { &[] }, ..ray };
                 let seen: Vec<f32> = DISTANCES.into_iter().filter(|d| h_cam + mu * d > -20.0).collect();
                 let (e, d) = worst_difference(&grid, &blended, (&ray, &fog), &seen);

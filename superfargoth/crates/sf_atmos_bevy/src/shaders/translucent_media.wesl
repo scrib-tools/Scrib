@@ -12,9 +12,9 @@
 // One invocation fills a tile's whole column. It runs after the cloud resolve and the sun
 // visibility, and takes every term the opaque pixel takes (BG-16 round 3, BG-293): the ground-fog
 // bank ratio marched slice by slice to the texel's own distance (the traced one belongs to the
-// depth behind the translucent), the resolved clouds and rain nearer than the texel, and the sun
-// visibility on the fog and the haze. A cloud or far rain curtain counts whole from
-// its mean distance on: a surface inside one gets all or none of it (open, BG-293; fog.md "Far weather as its own term").
+// depth behind the translucent), the resolved clouds nearer than the texel, and the sun
+// visibility on the fog and the haze, and the far weather (rain curtains, fog by location) up to the
+// texel's own distance. A cloud counts whole from its mean distance on (BG-301).
 
 import bevy_pbr::atmosphere::bindings::{view, settings, atmosphere_lut_sampler};
 import bevy_pbr::atmosphere::bruneton_functions::sample_transmittance_lut_segment;
@@ -22,7 +22,8 @@ import bevy_pbr::atmosphere::functions::{sample_aerial_view_lut, get_view_positi
 import bevy_render::view::apply_hdr_ceiling;
 import super::fog::{fog_phase, layer_depth};
 import super::fog_bank::fog_bank_mask;
-import super::froxel_common::{Froxels, froxel_fog, fog_column, cloud_in_fog};
+import super::froxel_common::{Froxels, froxel_fog, cloud_in_fog};
+import super::far_weather::medium_to;
 import super::sun_vis_common::{SunVisUse, sun_vis_read};
 
 // Field order is the layout: it matches `MediaUniform` (render.rs).
@@ -41,7 +42,8 @@ struct Media {
     clouds_far: f32,
     // `Clouds.cloud_fog`: the clouds sit inside the fog column.
     cloud_fog: u32,
-    pad: u32,
+    // The far weather's reach (m); 0: it has no volume this frame.
+    far_reach: f32,
 };
 
 @group(1) @binding(0) var<uniform> fx: Froxels;
@@ -63,6 +65,8 @@ struct Media {
 @group(1) @binding(10) var<uniform> sun_vis: SunVisUse;
 @group(1) @binding(11) var sun_vis_texture: texture_2d<f32>;
 @group(1) @binding(12) var aerial_key_lut: texture_3d<f32>;
+// The far weather's volume (`far_weather_march.wesl`).
+@group(1) @binding(13) var far_volume: texture_3d<f32>;
 
 // Cloud taps across a tile, per side (the tile is ~5-8 resolved texels wide).
 const TAPS: i32 = 4; // tunables: const (layout: the tap array)
@@ -186,17 +190,19 @@ fn media(@builtin(global_invocation_id) id: vec3<u32>) {
                 cloud.color = vec4(max(cloud.color.rgb - cloud.opacity * (1.0 - seen.x) * haze * view.exposure, vec3(0.0)), cloud.color.a);
             }
         }
-        var full = vec4(0.0, 0.0, 0.0, 1.0);
-        var front = full;
+        var ratio = 1.0;
+        var src = vec3(0.0);
         if with_fog {
             bank = bank_step(bank, rd, h_cam, mu_fog, min(prev, fx.fog.far), min(d, fx.fog.far));
-            let ratio = select(1.0, bank.y / max(bank.x, 1e-30), bank.x > 1e-7);
-            let src = fx.fog.albedo * (key * select(1.0, seen.y, key_is_sun) + ambient) * view.exposure;
-            full = fog_column(fx, froxel_volume, froxel_sampler, uv, fx.fog, h_cam, mu_fog, ratio, src, d);
-            front = full;
-            if slicing.cloud_fog != 0u && cloud.dist < d {
-                front = fog_column(fx, froxel_volume, froxel_sampler, uv, fx.fog, h_cam, mu_fog, ratio, src, cloud.dist);
-            }
+            ratio = select(1.0, bank.y / max(bank.x, 1e-30), bank.x > 1e-7);
+            src = fx.fog.albedo * (key * select(1.0, seen.y, key_is_sun) + ambient) * view.exposure;
+        }
+        let split = slicing.cloud_fog != 0u;
+        let v_atmo = select(1.0, seen.x, sun_vis.sky != 0u);
+        let full = medium_to(fx, froxel_volume, froxel_sampler, far_volume, uv, fx.fog, h_cam, mu_fog, ratio, src, slicing.far_reach, v_atmo, split, d);
+        var front = full;
+        if split && cloud.dist < d {
+            front = medium_to(fx, froxel_volume, froxel_sampler, far_volume, uv, fx.fog, h_cam, mu_fog, ratio, src, slicing.far_reach, v_atmo, split, cloud.dist);
         }
         prev = d;
         let medium = cloud_in_fog(full, front, cloud.color);

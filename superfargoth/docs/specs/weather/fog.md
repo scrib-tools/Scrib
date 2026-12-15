@@ -252,19 +252,21 @@ precipitation, so a storm region drew none of them. As built:
   own rain draws under its cells. Reach `sky.fog.precip_reach_m` (1 km, Guess), switch `sky.fog.precip_local` (off: the old layer).
 - Left: the reach is camera-centred, not the near rain's cell shape; the dry share and the haze still flatten storms past ~10 km.
 
-### Far weather as its own term (BG-291, BG-293; next slice)
+### Far weather as its own term as built (BG-291, BG-293, 2026-12-15)
 
-Design, not built (BG-291, BG-293). Far weather (fog by location, rain curtains) is marched to a block's furthest depth and baked
-into the half-res cloud colour with one distance (`cloud_trace.wesl` `far_weather_shaped`): blocky ridges, and all-or-nothing rain on
-a blended surface inside a curtain. Make it a term of its own in the medium, read at each pixel's or slice's own distance.
-- Not per pixel: 17 samples x ~10 fetches is ~16x the traced rays at 1707x960 (estimate: over 2 ms on a 4060). The inputs are low
-  frequency (map texels ~64 m, weather noise) and unjittered, so march once per fog tile (160x90, ~14 % of today's traced rays) into
-  a small volume of light + transmittance per slice; composite and `translucent_media.wesl` each take one fetch (estimate <= 0.1 ms,
-  partly paid back by the trace). New 3D target, ~4 MB. No scene depth goes in: no silhouettes.
-- Sorting: the trace keeps only the clouds and their own distance; the curtain joins the fog column on both sides of
-  `cloud_in_fog`, to the cloud and to the surface.
-- `c5b6207f` (`sky.fog.precip_local`): the march keeps subtracting the camera's rain x `local_weight(fog, s)`, same share and reach as
-  `fog_depths`, or near rain counts twice.
-- Bindings: `cloud_density.wesl` owns group 1, so the media pass's own move to group 2; max 16 textures.
-- Guards: (a) `worst_difference` with a surface inside a curtain; (b) a CPU test of the composite's read across a far ridge against
-  sky: half-res blocks vs the full-res reference per pixel. It must fail on today's code first.
+- Was: marched to a half-res block's furthest depth and added to the cloud colour with one distance. Blocky ridges, and a blended
+  surface inside a curtain took all or none of it.
+- `far_weather_march.wesl` (pass `atmos_far_weather`, after the fog light, before the trace): one ray per fog tile to the weather map's
+  half width, no scene depth, no jitter. The 16 quadratic samples, medium and light are the storm shape's (`storm_march.wesl`, shared
+  with the old path). Volume 160x90x(2x16) RGBA16F, 3.7 MB: light with the haze in front + transmittance, then the key light's share
+  of that haze + distance x absorbed share.
+- `far_weather.wesl` `medium_to` is the only reader: the fog column with the far weather inside it at its mean distance up to `d`.
+  The composite calls it at the pixel's depth and the cloud's, `translucent_media.wesl` at each slice's and the cloud's.
+- `Clouds.far_weather`: 0 none, 1 in the cloud colour (old), 2 the volume. Switch `sky.far_weather.volume` (on); 1 also while the
+  pipeline builds and with `--off stormshape`.
+- Can look different: curtain edges a little softer (one fog tile is ~11 rendered px); curtains and clouds sort by distance per
+  pixel instead of one order per texel; curtains no longer pass the cloud history.
+- Cost (estimate, not measured): 14400 rays x 17 points plus 2-4 fetches per pixel and per slice, about 0.1 ms.
+- Guards: `sf_atmos::far_weather_tests` (silhouette), `blended_and_solid_get_the_same_medium_inside_a_curtain`,
+  `every_weather_fogs_blended_and_solid_surfaces_alike`, `far_weather_has_one_reader_and_leaves_the_cloud_colour`, ignored GPU test
+  `far_weather_passes_build_and_run`.

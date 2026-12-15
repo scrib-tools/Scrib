@@ -172,7 +172,8 @@ vendored `bevy_solari` now creates them for the first ray-traced view (BG-230).
   compute pool during `Loading`/setup if W0 shows the 4-thread default (`TaskPoolOptions`) is the limit.
 - **Front end outside the lock: done** (W2a, 2026-11-15; bevy#26152, open, S-Ready-For-Implementation: the reporter
   measured warm loading 5.0 -> 3.1 s with the same split, fork PR pnobbe/bevy#1).
-- **Driver back end: `wgpu::PipelineCache`, demoted to last (2026-12-06).** It cannot help a first launch (no cache
+- **Driver back end: `wgpu::PipelineCache`, NEXT (2026-12-15, BG-300).** The NVIDIA cache stops storing at ~1 GiB in total, and every launch is then
+  a cold one (66 s against 10 s, ledger perf.md): our own file must not depend on it. The 2026-12-06 case for demoting it: it cannot help a first launch (no cache
   exists) and buys ~nothing once the driver's own cache hits: wgpu's own docs say so, mag-recomp PR 335 measured it
   "roughly neutral once warm", bevy#19809 is stale with conflicts. Bevy passes `cache: None`
   (`vendor/bevy_render/src/render_resource/pipeline_cache.rs:702,769,896`); wgpu-core validates the blob header

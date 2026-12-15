@@ -567,17 +567,38 @@ fn translucent_media_compiles_and_shares_the_fog_column() {
     }
 }
 
+/// BG-291, BG-293: both fog passes take the far weather through the one reader (`medium_to`), the march
+/// links, and the trace adds it to the cloud colour on the old path only.
+#[test]
+fn far_weather_has_one_reader_and_leaves_the_cloud_colour() {
+    let march = compile("sf_atmos_bevy::shaders::far_weather_march", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (shape, depth) = (march.contains("storm_point"), march.contains("texture_depth"));
+    assert!(shape && !depth, "the march takes the storm shape ({shape}) and no scene depth (reads one: {depth})");
+    let module = naga::front::wgsl::parse_str(&march).expect("parses");
+    assert_eq!(module.entry_points.iter().find(|e| e.name == "march").expect("march").workgroup_size, [crate::render::MEDIA_GROUP, crate::render::MEDIA_GROUP, 1]);
+    for shader in ["translucent_media", "cloud_composite"] {
+        let wgsl = compile(&format!("sf_atmos_bevy::shaders::{shader}"), &[]).unwrap_or_else(|e| panic!("{e}"));
+        assert!(wgsl.matches("medium_to(").count() >= 3, "{shader}: the column to the surface and to the cloud");
+        let source = if shader == "cloud_composite" { include_str!("shaders/cloud_composite.wesl") } else { include_str!("shaders/translucent_media.wesl") };
+        assert!(!source.contains("far_weather_at(") && !source.contains(" fog_column("), "{shader} reads past the shared function");
+    }
+    let trace = include_str!("shaders/cloud_trace.wesl");
+    assert!(trace.contains("let far_on = clouds.far_weather == 1u && clouds_on;") && trace.matches("clouds.far_weather").count() == 1, "the trace keeps the old path only");
+    let t0 = format!("FAR_T0: f32 = {:?};", sf_atmos::storm::STORM_T0);
+    assert!(include_str!("shaders/far_weather.wesl").contains(&t0), "{t0}");
+}
+
 /// The GPU side of the guard `sf_atmos::translucent` `blended_and_solid_get_the_same_medium`: both
 /// passes call the shared fog column with a computed bank ratio (never a literal) and put the clouds
 /// in it with the shared function; the media pass marches the banks and reads clouds and sun.
 #[test]
 fn blended_and_solid_surfaces_share_the_medium() {
     for (file, source) in [("translucent_media", include_str!("shaders/translucent_media.wesl")), ("cloud_composite", include_str!("shaders/cloud_composite.wesl"))] {
-        let calls: Vec<&str> = source.split("= fog_column(").chain(source.split("return fog_column(")).filter(|s| s.starts_with("fx,") || s.starts_with("froxels,")).collect();
-        assert!(!calls.is_empty(), "{file}: no fog_column call");
+        let calls: Vec<&str> = source.split("= medium_to(").filter(|s| s.starts_with("fx,") || s.starts_with("froxels,")).collect();
+        assert!(calls.len() == 2, "{file}: no medium_to call");
         for call in calls {
             let args: Vec<&str> = call.split(')').next().unwrap().split(',').map(str::trim).collect();
-            assert_eq!(args[7], "ratio", "{file}: the bank modulation of fog_column({})", args.join(", "));
+            assert_eq!(args[8], "ratio", "{file}: the bank modulation of medium_to({})", args.join(", "));
         }
         assert!(source.contains("= cloud_in_fog(full, front, "), "{file}: the clouds sit in the shared column");
     }
