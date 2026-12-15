@@ -173,8 +173,11 @@ mod tests {
         }
         assert!(!sheet.contains("var(--mw-frame)"), "thick bronze border left");
         assert!(!sheet.contains("--mw-frame:"), "bronze token left");
-        // Only the HUD bars keep a CSS border (not role-tagged yet).
-        assert_eq!(sheet.matches("border-color:").count(), 1, "border-color outside the HUD");
+        // Only the HUD bars keep a CSS border in the game's colours (not role-tagged yet); the quiet style's focus square
+        // has its own accent (inventory.md "Style").
+        assert_eq!(sheet.matches("border-color: var(--mw-").count(), 1, "a frame colour outside the HUD");
+        let quiet = sheet.matches("border-color: var(--quiet-accent)").count();
+        assert_eq!(sheet.matches("border-color:").count(), 1 + quiet, "a border of neither style");
         let frames: Vec<_> = crate::ui_frames::FRAME_SETS.iter().flat_map(|s| s.roles).collect();
         for role in [".sf-window", ".sf-box", ".sf-framed"] {
             assert!(frames.contains(&&role), "no frame draws {role}");
