@@ -614,3 +614,36 @@ fn press_modes_save_load_reset_and_refuse_without_choice() {
     assert!(fresh.reset(&crouch, None));
     assert_eq!(fresh.press_mode(&crouch), Some(PressMode::Hold));
 }
+
+/// A reserved input (a menu's click) is no choice for that context: a capture keeps waiting, other contexts may take it.
+#[test]
+fn a_capture_waits_past_a_reserved_input() {
+    let mut k = keymap();
+    k.reserve("gameplay", "mouse:Left");
+    let mut r = Rebinder::default();
+    let target = slot(game("jump"), Device::Kbm, 0);
+    r.start(&k, target.clone()).unwrap();
+    step(&mut r, &mut k, &[], &[]);
+    assert_eq!(step(&mut r, &mut k, &["mouse:Left"], &["mouse:Left"]), None);
+    assert_eq!(step(&mut r, &mut k, &["mouse:Left"], &["key:ShiftLeft", "mouse:Left"]), None);
+    assert_eq!(r.capturing(), Some(&target), "still waiting");
+    step(&mut r, &mut k, &[], &[]);
+    assert!(matches!(step(&mut r, &mut k, &["mouse:Back"], &["mouse:Back"]), Some(RebindEvent::Applied { .. })));
+}
+
+/// `KeyQ` is a place: a French keyboard prints A there. The system's layout says it at once, a press says it on any other.
+#[test]
+fn key_glyphs_follow_the_keyboard() {
+    let mut k = keymap();
+    let label = |k: &Keymap, name: &str| k.input_glyph(name, PadFamily::Xbox).unwrap().label;
+    assert_eq!(label(&k, "key:KeyQ"), "Q");
+    k.key_names = KeyNames::for_windows_layout(0x040C);
+    assert_eq!((label(&k, "key:KeyQ"), label(&k, "key:KeyE")), ("A".to_owned(), "E".to_owned()));
+    assert_eq!(label(&k, "key:Ctrl+KeyW"), "Ctrl+Z");
+    assert!(!k.key_names.learn("KeyQ", "a"), "known");
+    assert!(k.key_names.learn("KeyQ", "q"), "the player switched to a US layout");
+    assert_eq!(label(&k, "key:KeyQ"), "Q");
+    for (key, text) in [("Digit2", "\u{e9}"), ("KeyE", "\u{20ac}"), ("Enter", "\r")] {
+        assert!(!k.key_names.learn(key, text), "{key}");
+    }
+}

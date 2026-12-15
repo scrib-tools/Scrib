@@ -12,34 +12,36 @@
 //!
 //! Input: the d-pad moves in the grid, LB/RB switch tabs, A uses, X opens the split dialog,
 //! Y picks a stack up and A on another stack drops it there (merge), B cancels, then closes.
+//! The Carry view (`carry.rs`) takes its verbs from the records instead: A does the item's primary verb, RS sorts.
 //! With a mouse: hover focuses, click uses, drag a stack onto another to merge, the wheel
 //! scrolls.
 
 use bevy_asset::AssetServer;
-use bevy_color::Alpha;
+use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::{CompassOctant, Vec2};
 use bevy_picking::Pickable;
 use bevy_picking::events::{
-    PointerDrag, PointerDragDrop, PointerDragEnd, PointerDragStart, PointerOver,
+    PointerDrag, PointerDragDrop, PointerDragEnd, PointerDragStart, PointerOut, PointerOver, PointerPress,
+    PointerRelease,
 };
 use bevy_text::{TextColor, TextSpan};
+use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, UiGlobalTransform};
+use bevy_ui::{ComputedNode, UiGlobalTransform, UiScale};
 use bevy_ui_widgets::Activate;
 use sf_rpg::{RecordId, StackId};
-use sf_ui::ActionRef;
-use sf_ui_css::UiClass;
 use sf_ui_bevy::{
-    GamepadFamily, InputMode, RichImages, UiKeymap, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiLocalizer, UiNavEvent,
-    UiOwnsFocus, UiScreenRoot, WHEEL_LINE,
+    RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiLocalizer, UiNavEvent, UiOwnsFocus, UiScreenRoot,
+    WHEEL_LINE,
 };
 use sf_ui_inventory::{
-    Comparison, Encumbrance, GridFrame, InventoryGrid, InventoryView, QuantityPicker, Verdict,
+    Comparison, Encumbrance, GridFrame, InventoryData, InventoryGrid, InventoryView, Marker, QuantityPicker, VerbRow, Verdict,
 };
 
+use crate::carry::{self, CarryParts, CarryView};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
@@ -54,6 +56,36 @@ use crate::{is_target, screen_of};
 pub struct InventoryGridStyle {
     pub cell: Vec2,
     pub gap: f32,
+    /// The Carry view's cell side, in pixels of a 1080-pixel-high screen (`ui.inventory.cell_px`).
+    pub quiet_cell: f32,
+    /// The Carry view's wheel inertia, seconds (`ui.inventory.scroll_ease_s`).
+    pub scroll_ease: f32,
+}
+
+/// Cells as laid out, in logical pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct CellSize {
+    pub(crate) cell: Vec2,
+    pub(crate) gap: f32,
+}
+
+impl InventoryGridStyle {
+    /// The windows' cells.
+    pub(crate) fn window(&self) -> CellSize {
+        CellSize {
+            cell: self.cell,
+            gap: self.gap,
+        }
+    }
+
+    /// The Carry view's cells on a screen `height` logical pixels high: the same share of every screen.
+    pub(crate) fn quiet(&self, height: f32) -> CellSize {
+        let side = (self.quiet_cell * height / 1080.0).round().max(1.0);
+        CellSize {
+            cell: Vec2::splat(side),
+            gap: (side / 12.0).round(),
+        }
+    }
 }
 
 impl Default for InventoryGridStyle {
@@ -61,6 +93,8 @@ impl Default for InventoryGridStyle {
         Self {
             cell: Vec2::new(64.0, 64.0),
             gap: 4.0,
+            quiet_cell: sf_ui_inventory::CELL_PX.default_value(),
+            scroll_ease: sf_ui_inventory::SCROLL_EASE_S.default_value(),
         }
     }
 }
@@ -96,10 +130,9 @@ pub enum InventoryLayout {
     /// A centred window with a floating tooltip (the screen of the first U5 slice).
     #[default]
     Window,
-    /// The character screen (inventory.md "The character screen"): full screen, the left side left empty so the
-    /// camera shows the player's body, the right side tabs, the grid and a docked detail panel, a footer with the
-    /// load bar, the money and the legend of the focused item's verbs.
-    Character,
+    /// The Carry view (inventory.md "Two views"; `carry.rs`): full screen, a quiet grid of icons and the focused
+    /// item beside it. What it shows and offers is [`InventoryScreen::data`].
+    Carry,
 }
 
 /// On a screen root: the inventory screen over one holder's view.
@@ -115,8 +148,11 @@ pub struct InventoryScreen {
     pub stat_labels: Vec<(RecordId, String)>,
     /// The layout, fixed at spawn ([`Self::with_layout`]).
     pub layout: InventoryLayout,
-    /// The money shown in the footer of the [`InventoryLayout::Character`] layout (the game's currency stack).
+    /// The money shown in the footer of the [`InventoryLayout::Carry`] layout (the game's currency stack).
     pub money: i64,
+    /// Categories, sorts and stats of the Carry view ([`Self::with_data`]).
+    pub data: InventoryData,
+    sort: usize,
     split: Option<(StackId, QuantityPicker)>,
     held: Option<StackId>,
 }
@@ -130,6 +166,8 @@ impl InventoryScreen {
             stat_labels: Vec::new(),
             layout: InventoryLayout::Window,
             money: 0,
+            data: InventoryData::default(),
+            sort: 0,
             split: None,
             held: None,
         }
@@ -145,6 +183,49 @@ impl InventoryScreen {
     pub fn with_layout(mut self, layout: InventoryLayout) -> Self {
         self.layout = layout;
         self
+    }
+
+    /// The inventory records the Carry view works from, sorted by the `sort`-th of their sorts.
+    #[must_use]
+    pub fn with_data(mut self, data: InventoryData, sort: usize) -> Self {
+        self.data = data;
+        self.set_sort(sort);
+        self
+    }
+
+    /// New records for an open screen (a file was saved): its tabs, categories and sorts follow.
+    pub fn set_data(&mut self, data: InventoryData) {
+        self.view.set_tabs(data.tabs.clone());
+        self.data = data;
+        self.set_sort(self.sort);
+    }
+
+    /// The current entry of `data.sorts`.
+    pub fn sort(&self) -> usize {
+        self.sort
+    }
+
+    /// Sorts by the `index`-th entry of `data.sorts` (wrapping).
+    pub fn set_sort(&mut self, index: usize) {
+        self.sort = index % self.data.sorts.len().max(1);
+        if let Some(sort) = self.data.sorts.get(self.sort) {
+            self.view.set_sort_chain(&sort.keys);
+        }
+    }
+
+    /// The player's sort control: the next sort, shown from its first item.
+    pub fn next_sort(&mut self) {
+        self.set_sort(self.sort + 1);
+        self.view.focus_first();
+        self.grid.scroll_to(0.0);
+    }
+
+    /// The primary verb of `stack`'s category.
+    pub fn primary(&self, stack: StackId) -> Option<&VerbRow> {
+        self.data
+            .category(&self.view.row(stack)?.info.category)?
+            .verbs
+            .first()
     }
 
     /// Opens the split dialog for `stack` (the game's answer to
@@ -171,6 +252,8 @@ pub struct InventoryCell(pub Option<StackId>);
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryButton {
     Tab(usize),
+    /// The next sort (the Carry view).
+    Sort,
     SplitLess,
     SplitMore,
     SplitOk,
@@ -181,10 +264,13 @@ pub enum InventoryButton {
 struct CellSlot {
     entity: Entity,
     icon: Entity,
-    name: Entity,
+    /// The name over the icon (not in a quiet grid).
+    name: Option<Entity>,
+    /// The one marker (a quiet grid's).
+    marker: Option<Entity>,
     count: Entity,
-    /// (stack, row version, focused, held) bound now.
-    bound: Option<(StackId, u64, bool, bool)>,
+    /// (stack, row version, focused, held, marker) bound now.
+    bound: Option<(StackId, u64, bool, bool, Option<Marker>)>,
 }
 
 #[derive(Debug)]
@@ -196,16 +282,18 @@ struct RowSlot {
 /// The screen's parts and pools.
 #[derive(Component, Debug)]
 pub struct InventoryParts {
-    tabs: KeyedChildren<usize>,
+    pub(crate) tabs: KeyedChildren<usize>,
     tabs_seen: Option<(u64, usize)>,
     grid: GridPane,
-    weight_bar: Entity,
+    pub(crate) weight_bar: Entity,
     weight_text: Entity,
-    value_text: Entity,
+    /// The window's total value.
+    value_text: Option<Entity>,
     totals_seen: Option<(u64, u64)>,
-    /// The character layout's footer extras (`None` in the window).
-    character: Option<CharacterFooter>,
-    tooltip: Tooltip,
+    /// The Carry view's parts beside the grid (`None` in the window).
+    pub(crate) carry: Option<CarryParts>,
+    /// The window's floating tooltip (the Carry view shows the focused item beside the grid).
+    tooltip: Option<Tooltip>,
     split: SplitDialog,
     ghost: Entity,
     /// The focus last reported as [`InventoryIntent::Focused`].
@@ -213,24 +301,10 @@ pub struct InventoryParts {
     reported_once: bool,
 }
 
-/// The money text and the verbs legend of the character layout's footer.
-#[derive(Debug)]
-struct CharacterFooter {
-    money: Entity,
-    legend: Entity,
-    money_seen: Option<i64>,
-    legend_seen: Option<String>,
-}
-
 impl InventoryParts {
-    /// The legend text node of the character layout.
-    pub fn legend(&self) -> Option<Entity> {
-        self.character.as_ref().map(|c| c.legend)
-    }
-
-    /// The money text node of the character layout.
-    pub fn money(&self) -> Option<Entity> {
-        self.character.as_ref().map(|c| c.money)
+    /// The Carry view's parts (`None` in the window).
+    pub fn carry(&self) -> Option<CarryView> {
+        self.carry.as_ref().map(CarryParts::view)
     }
 
     #[cfg(test)]
@@ -257,8 +331,9 @@ impl InventoryParts {
         self.tabs.get(&index)
     }
 
-    pub fn tooltip(&self) -> Entity {
-        self.tooltip.root
+    /// The window's tooltip.
+    pub fn tooltip(&self) -> Option<Entity> {
+        self.tooltip.as_ref().map(|t| t.root)
     }
 
     pub fn split_dialog(&self) -> Entity {
@@ -278,8 +353,13 @@ impl InventoryParts {
 #[derive(Debug)]
 pub(crate) struct GridPane {
     pub(crate) viewport: Entity,
+    track: Entity,
     thumb: Entity,
     rows: Vec<RowSlot>,
+    /// The focus frame of a quiet grid (the Carry view): its cells show an icon, a count and a marker, no name.
+    frame: Option<Entity>,
+    /// The cells' size now.
+    cells: CellSize,
 }
 
 impl GridPane {
@@ -299,9 +379,77 @@ impl GridPane {
 
     /// Spawns the viewport and its scrollbar under `body` (a row node).
     pub(crate) fn spawn(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Self {
+        Self::spawn_as(commands, body, part_as("sf-inventory-grid", role::BOX), colors)
+    }
+
+    /// The Carry view's grid: no box around it, quiet cells and one focus frame.
+    pub(crate) fn spawn_quiet(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Self {
+        let mut pane = Self::spawn_as(commands, body, part("sf-carry-grid"), colors);
+        // The whole strip takes the mouse; the bar in it is thin until the pointer is on it.
+        commands.entity(pane.track).insert((
+            part("sf-carry-scroll"),
+            Node { width: Val::Vh(SCROLL_STRIP), ..Node::default() },
+            BackgroundColor(Color::NONE),
+            GridScrollbar::default(),
+        ));
+        commands.entity(pane.thumb).insert((
+            part("sf-carry-scroll-thumb"),
+            Node {
+                position_type: PositionType::Absolute,
+                // Centred on the wide bar, so that it grows to both sides.
+                right: Val::Vh((SCROLL_WIDE - SCROLL_THIN) / 2.0),
+                width: Val::Vh(SCROLL_THIN),
+                ..Node::default()
+            },
+            Pickable::IGNORE,
+        ));
+        let frame = commands
+            .spawn((
+                part("sf-carry-focus"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    border: UiRect::all(Val::Px(3.0)),
+                    display: Display::None,
+                    ..Node::default()
+                },
+                BorderColor::all(colors.accent),
+                ZIndex(1),
+                Pickable::IGNORE,
+                ChildOf(pane.viewport),
+            ))
+            .id();
+        pane.frame = Some(frame);
+        pane
+    }
+
+    /// Puts the focus frame of a quiet grid on the focused cell (hidden while that is out of the window).
+    fn place_frame(&self, nodes: &mut Query<&mut Node>, frame: &GridFrame) {
+        let Some(mut node) = self.frame.and_then(|e| nodes.get_mut(e).ok()) else {
+            return;
+        };
+        let CellSize { cell, gap } = self.cells;
+        let at = frame.focus.and_then(|(index, _)| {
+            let row = frame.rows.iter().find(|r| r.row == index / frame.columns)?;
+            #[allow(clippy::cast_precision_loss)] // a column number
+            let column = (index % frame.columns) as f32;
+            Some((column * (cell.x + gap), row.offset))
+        });
+        show(&mut node, at.is_some());
+        if let Some((left, top)) = at {
+            let (left, top) = (Some(Val::Px(left)), Some(Val::Px(top)));
+            place(&mut node, left, top, Some(Val::Px(cell.x)), Some(Val::Px(cell.y)));
+        }
+    }
+
+    fn spawn_as(
+        commands: &mut Commands,
+        body: Entity,
+        viewport_part: impl Bundle,
+        colors: &ScreenColors,
+    ) -> Self {
         let viewport = commands
             .spawn((
-                part_as("sf-inventory-grid", role::BOX),
+                viewport_part,
                 Node {
                     flex_grow: 1.0,
                     overflow: Overflow::clip(),
@@ -335,8 +483,11 @@ impl GridPane {
             .id();
         Self {
             viewport,
+            track,
             thumb,
             rows: Vec::new(),
+            frame: None,
+            cells: CellSize::default(),
         }
     }
 
@@ -368,13 +519,21 @@ impl GridPane {
             .map(|b| b.0)
     }
 
-    /// Columns and viewport extent from the laid-out viewport (logical pixels).
+    /// Columns and viewport extent from the laid-out viewport (logical pixels). A new cell size
+    /// drops the pooled rows: the next [`Self::bind`] spawns them in it.
     pub(crate) fn fit(
-        &self,
+        &mut self,
+        commands: &mut Commands,
         grid: &mut InventoryGrid,
         computed: &Query<&ComputedNode>,
-        style: &InventoryGridStyle,
+        style: CellSize,
     ) {
+        if self.cells != style {
+            self.cells = style;
+            for row in self.rows.drain(..) {
+                commands.entity(row.entity).despawn();
+            }
+        }
         let Ok(node) = computed.get(self.viewport) else {
             return;
         };
@@ -401,7 +560,6 @@ impl GridPane {
         nodes: &mut Query<&mut Node>,
         mut images: Option<&mut RichImages>,
         server: Option<&AssetServer>,
-        style: &InventoryGridStyle,
         colors: &ScreenColors,
         frame: &GridFrame,
         view: &InventoryView,
@@ -415,6 +573,7 @@ impl GridPane {
             }
         }
         let focused = frame.focus.map(|(_, k)| k);
+        let (style, quiet) = (self.cells, self.frame.is_some());
         let mut focus_cell = None;
         for binding in &frame.rows {
             while self.rows.len() <= binding.slot {
@@ -424,13 +583,14 @@ impl GridPane {
                     frame.columns,
                     binding.offset,
                     style,
+                    quiet,
                     colors,
                 );
                 self.rows.push(row);
             }
             let row = &mut self.rows[binding.slot];
             if row.cells.len() != frame.columns {
-                fit_cells(commands, row, frame.columns, style, colors);
+                fit_cells(commands, row, frame.columns, style, quiet, colors);
             }
             if let Ok(mut node) = nodes.get_mut(row.entity) {
                 show(&mut node, true);
@@ -443,7 +603,8 @@ impl GridPane {
                 let stack = binding.stacks.get(i).copied();
                 let state = stack.and_then(|s| {
                     let version = view.rows().row_version(&s)?;
-                    Some((s, version, Some(s) == focused, Some(s) == held))
+                    let marker = quiet.then(|| view.marker(s)).flatten();
+                    Some((s, version, Some(s) == focused, Some(s) == held, marker))
                 });
                 if focused.is_some() && stack == focused {
                     focus_cell = Some(cell.entity);
@@ -463,18 +624,21 @@ impl GridPane {
                 if let Ok(mut node) = nodes.get_mut(cell.entity) {
                     show(&mut node, state.is_some());
                 }
-                let Some((s, _, is_focused, is_held)) = state else {
+                let Some((s, _, is_focused, is_held, marker)) = state else {
                     continue;
                 };
                 let Some(row_data) = view.row(s) else {
                     continue;
                 };
-                commands.entity(cell.entity).insert(cell_look(
-                    row_data.is_equipped(),
-                    is_focused,
-                    is_held,
-                    colors,
-                ));
+                if let Some(dot) = cell.marker {
+                    commands
+                        .entity(cell.entity)
+                        .insert(classes("sf-carry-cell", &[("focused", is_focused)]));
+                    set_marker(commands, nodes, dot, marker, colors);
+                } else {
+                    let look = cell_look(row_data.is_equipped(), is_focused, is_held, colors);
+                    commands.entity(cell.entity).insert(look);
+                }
                 let handle = row_data.info.icon.as_ref().and_then(|icon| {
                     images
                         .as_deref_mut()
@@ -486,9 +650,9 @@ impl GridPane {
                 if let Some(handle) = handle {
                     commands.entity(cell.icon).insert(ImageNode::new(handle));
                 }
-                commands
-                    .entity(cell.name)
-                    .insert(Text::new(row_data.info.name.clone()));
+                if let Some(name) = cell.name {
+                    commands.entity(name).insert(Text::new(row_data.info.name.clone()));
+                }
                 let count = row_data.stack.count;
                 commands.entity(cell.count).insert(Text::new(if count > 1 {
                     count.to_string()
@@ -497,6 +661,7 @@ impl GridPane {
                 }));
             }
         }
+        self.place_frame(nodes, frame);
         if let Ok(mut node) = nodes.get_mut(self.thumb) {
             let (start, length) = frame.thumb.unwrap_or((0.0, 1.0));
             let (top, height) = (Val::Percent(start * 100.0), Val::Percent(length * 100.0));
@@ -524,8 +689,6 @@ fn cell_look(equipped: bool, focused: bool, held: bool, colors: &ScreenColors) -
 pub(crate) struct Tooltip {
     pub(crate) root: Entity,
     text: Entity,
-    /// A panel in the layout (the character screen's detail panel): always shown, never placed beside a cell.
-    docked: bool,
     seen: Option<(Entity, StackId, u64, Option<Comparison>)>,
 }
 
@@ -564,43 +727,6 @@ impl Tooltip {
         Self {
             root,
             text,
-            docked: false,
-            seen: None,
-        }
-    }
-
-    /// The detail panel of the character layout: a column under `parent`, shown always, text of the focused stack.
-    pub(crate) fn spawn_docked(commands: &mut Commands, parent: Entity, colors: &ScreenColors) -> Self {
-        let root = commands
-            .spawn((
-                panel_as(
-                    "sf-tooltip",
-                    role::BOX,
-                    Node {
-                        width: Val::Px(240.0),
-                        padding: UiRect::all(Val::Px(8.0)),
-                        ..Node::default()
-                    },
-                    colors,
-                ),
-                Pickable::IGNORE,
-                ChildOf(parent),
-            ))
-            .insert(UiClass("sf-tooltip sf-inventory-detail".into()))
-            .id();
-        let text = commands
-            .spawn((
-                part("sf-tooltip-text"),
-                Text::new(""),
-                colors.font(0.9),
-                TextColor(colors.text),
-                ChildOf(root),
-            ))
-            .id();
-        Self {
-            root,
-            text,
-            docked: true,
             seen: None,
         }
     }
@@ -624,9 +750,8 @@ impl Tooltip {
         let tip =
             tip.and_then(|(cell, stack)| Some((cell, stack, view.rows().row_version(&stack)?)));
         if let Ok(mut node) = nodes.get_mut(self.root) {
-            show(&mut node, tip.is_some() || self.docked);
-            if !self.docked
-                && let Some((cell, ..)) = tip
+            show(&mut node, tip.is_some());
+            if let Some((cell, ..)) = tip
                 && let (Ok((c, c_at)), Ok((r, r_at)), Ok((t, _))) = (
                     geometry.get(cell),
                     geometry.get(screen),
@@ -655,9 +780,6 @@ impl Tooltip {
             }
         }
         let Some((cell, stack, version)) = tip else {
-            if self.docked && self.seen.take().is_some() {
-                commands.entity(self.text).despawn_related::<Children>();
-            }
             self.seen = None;
             return;
         };
@@ -891,6 +1013,22 @@ pub(crate) fn move_ghost(
     }
 }
 
+/// The inventory screen's split dialog.
+fn spawn_split(
+    commands: &mut Commands,
+    root: Entity,
+    labels: &ScreenLabels,
+    colors: &ScreenColors,
+) -> SplitDialog {
+    let buttons = [
+        InventoryButton::SplitLess,
+        InventoryButton::SplitMore,
+        InventoryButton::SplitOk,
+        InventoryButton::SplitCancel,
+    ];
+    SplitDialog::spawn(commands, root, labels.split.clone(), buttons, labels, colors)
+}
+
 #[allow(clippy::too_many_lines)]
 pub(crate) fn spawn_inventory(
     mut commands: Commands,
@@ -899,63 +1037,40 @@ pub(crate) fn spawn_inventory(
     roots: Query<(Entity, &InventoryScreen), Added<InventoryScreen>>,
 ) {
     for (root, screen) in &roots {
-        let character = screen.layout == InventoryLayout::Character;
-        // The pane the tabs, body and footer live in: the window's root itself, or the right side of the
-        // character screen (its left side stays empty: the camera shows the body there).
-        let pane = if character {
-            commands.entity(root).insert((
-                part_as("sf-inventory-screen", role::BOX),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..Node::default()
-                },
-            ));
-            commands.spawn((
-                part("sf-inventory-body-space"),
-                Node {
-                    width: Val::Percent(CHARACTER_BODY_SPACE_PERCENT),
-                    ..Node::default()
-                },
-                Pickable::IGNORE,
-                ChildOf(root),
-            ));
-            commands
-                .spawn((
-                    panel_as(
-                        "sf-inventory",
-                        role::WINDOW,
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            flex_grow: 1.0,
-                            padding: UiRect::all(Val::Px(16.0)),
-                            row_gap: Val::Px(8.0),
-                            ..Node::default()
-                        },
-                        &colors,
-                    ),
-                    ChildOf(root),
-                ))
-                .id()
-        } else {
-            commands.entity(root).insert((panel_as(
-                "sf-inventory",
-                role::WINDOW,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(Val::Px(12.0)),
-                    row_gap: Val::Px(8.0),
-                    width: Val::Px(560.0),
-                    height: Val::Px(520.0),
-                    ..Node::default()
-                },
-                &colors,
-            ),));
-            root
-        };
+        if screen.layout == InventoryLayout::Carry {
+            let view = carry::spawn(&mut commands, root, &colors);
+            let split = spawn_split(&mut commands, root, &labels, &colors);
+            let ghost = spawn_ghost(&mut commands, &colors);
+            commands.entity(root).insert(InventoryParts {
+                tabs: view.tabs,
+                tabs_seen: None,
+                grid: view.grid,
+                weight_bar: view.weight_bar,
+                weight_text: view.weight_text,
+                value_text: None,
+                totals_seen: None,
+                carry: Some(view.parts),
+                tooltip: None,
+                split,
+                ghost,
+                reported: None,
+                reported_once: false,
+            });
+            continue;
+        }
+        commands.entity(root).insert((panel_as(
+            "sf-inventory",
+            role::WINDOW,
+            Node {
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(12.0)),
+                row_gap: Val::Px(8.0),
+                width: Val::Px(560.0),
+                height: Val::Px(520.0),
+                ..Node::default()
+            },
+            &colors,
+        ),));
         let tabs = commands
             .spawn((
                 part("sf-inventory-tabs"),
@@ -963,7 +1078,7 @@ pub(crate) fn spawn_inventory(
                     column_gap: Val::Px(6.0),
                     ..Node::default()
                 },
-                ChildOf(pane),
+                ChildOf(root),
             ))
             .id();
         let body = commands
@@ -976,15 +1091,11 @@ pub(crate) fn spawn_inventory(
                     min_height: Val::Px(0.0),
                     ..Node::default()
                 },
-                ChildOf(pane),
+                ChildOf(root),
             ))
             .id();
         let grid = GridPane::spawn(&mut commands, body, &colors);
-        let tooltip = if character {
-            Tooltip::spawn_docked(&mut commands, body, &colors)
-        } else {
-            Tooltip::spawn(&mut commands, root, &colors)
-        };
+        let tooltip = Tooltip::spawn(&mut commands, root, &colors);
         let footer = commands
             .spawn((
                 part("sf-inventory-footer"),
@@ -993,7 +1104,7 @@ pub(crate) fn spawn_inventory(
                     align_items: AlignItems::Center,
                     ..Node::default()
                 },
-                ChildOf(pane),
+                ChildOf(root),
             ))
             .id();
         let weight_text = commands
@@ -1013,40 +1124,7 @@ pub(crate) fn spawn_inventory(
         let value_text = commands
             .spawn((label("sf-inventory-value", "", &colors), ChildOf(footer)))
             .id();
-        let footer_extras = character.then(|| {
-            let money = commands
-                .spawn((label("sf-inventory-money", "", &colors), ChildOf(footer)))
-                .id();
-            let legend = commands
-                .spawn((
-                    label("sf-inventory-legend", "", &colors),
-                    Node {
-                        margin: UiRect::left(Val::Auto),
-                        ..Node::default()
-                    },
-                    ChildOf(footer),
-                ))
-                .id();
-            CharacterFooter {
-                money,
-                legend,
-                money_seen: None,
-                legend_seen: None,
-            }
-        });
-        let split = SplitDialog::spawn(
-            &mut commands,
-            root,
-            labels.split.clone(),
-            [
-                InventoryButton::SplitLess,
-                InventoryButton::SplitMore,
-                InventoryButton::SplitOk,
-                InventoryButton::SplitCancel,
-            ],
-            &labels,
-            &colors,
-        );
+        let split = spawn_split(&mut commands, root, &labels, &colors);
         let ghost = spawn_ghost(&mut commands, &colors);
         commands.entity(root).insert(InventoryParts {
             tabs: KeyedChildren::new(tabs),
@@ -1054,10 +1132,10 @@ pub(crate) fn spawn_inventory(
             grid,
             weight_bar,
             weight_text,
-            value_text,
+            value_text: Some(value_text),
             totals_seen: None,
-            character: footer_extras,
-            tooltip,
+            carry: None,
+            tooltip: Some(tooltip),
             split,
             ghost,
             reported: None,
@@ -1066,60 +1144,46 @@ pub(crate) fn spawn_inventory(
     }
 }
 
-/// The share of the character screen's width left empty on the left, for the body the camera frames.
-// tunables: const (layout proportion of the shipped screen; a theme sheet may override the node's width)
-const CHARACTER_BODY_SPACE_PERCENT: f32 = 42.0;
+/// A quiet cell's marker, hidden until it marks something.
+fn spawn_marker(commands: &mut Commands, entity: Entity, colors: &ScreenColors) -> Entity {
+    commands
+        .spawn((
+            part("sf-carry-marker"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Percent(6.0),
+                top: Val::Percent(6.0),
+                width: Val::Vh(0.9),
+                height: Val::Vh(0.9),
+                border: UiRect::all(Val::Px(2.0)),
+                border_radius: BorderRadius::MAX,
+                display: Display::None,
+                ..Node::default()
+            },
+            BackgroundColor(Color::NONE),
+            BorderColor::all(colors.text),
+            Pickable::IGNORE,
+            ChildOf(entity),
+        ))
+        .id()
+}
 
-/// The character layout's footer: the money, and the legend of the focused item's verbs with the glyphs of the
-/// device last used (the HUD prompt's lookup).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sync_character_footer(
-    mut commands: Commands,
-    keymap: Option<Res<UiKeymap>>,
-    mode: Option<Res<InputMode>>,
-    family: Option<Res<GamepadFamily>>,
-    labels: Res<ScreenLabels>,
-    mut screens: Query<(&InventoryScreen, &mut InventoryParts)>,
+/// New: a filled dot; worn: a ring (told apart without colour).
+fn set_marker(
+    commands: &mut Commands,
+    nodes: &mut Query<&mut Node>,
+    dot: Entity,
+    marker: Option<Marker>,
+    colors: &ScreenColors,
 ) {
-    let glyph_of = |action: UiAction| {
-        let keymap = keymap.as_ref()?;
-        let device = mode.as_ref().map(|m| m.0).unwrap_or_default();
-        let family = family.as_ref().map(|f| f.0).unwrap_or_default();
-        let id: ActionRef = action.id();
-        Some(keymap.0.glyph(&id, device, family)?.label)
-    };
-    for (screen, mut parts) in &mut screens {
-        let Some(footer) = parts.character.as_mut() else {
-            continue;
-        };
-        if footer.money_seen != Some(screen.money) {
-            footer.money_seen = Some(screen.money);
-            commands
-                .entity(footer.money)
-                .insert(Text::new(format!("{} {}", labels.money, screen.money)));
-        }
-        let mut verbs: Vec<(UiAction, &str)> = Vec::new();
-        if let Some(focused) = screen.view.focus() {
-            verbs.push((UiAction::Confirm, labels.verb_use.as_str()));
-            let count = screen.view.row(focused).map_or(0, |r| r.stack.count);
-            if count > 1 {
-                verbs.push((UiAction::Context1, labels.verb_split.as_str()));
-            }
-            verbs.push((UiAction::Context2, labels.verb_move.as_str()));
-        }
-        verbs.push((UiAction::Back, labels.back.as_str()));
-        let legend = verbs
-            .iter()
-            .map(|(action, verb)| match glyph_of(*action) {
-                Some(glyph) => format!("[{glyph}] {verb}"),
-                None => (*verb).to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join("   ");
-        if footer.legend_seen.as_deref() != Some(legend.as_str()) {
-            commands.entity(footer.legend).insert(Text::new(legend.clone()));
-            footer.legend_seen = Some(legend);
-        }
+    let (new, worn) = (marker == Some(Marker::New), marker == Some(Marker::Worn));
+    commands.entity(dot).insert((
+        classes("sf-carry-marker", &[("new", new), ("worn", worn)]),
+        BackgroundColor(if new { colors.better } else { Color::NONE }),
+        BorderColor::all(if new { colors.better } else { colors.text }),
+    ));
+    if let Ok(mut node) = nodes.get_mut(dot) {
+        show(&mut node, marker.is_some());
     }
 }
 
@@ -1130,7 +1194,8 @@ fn spawn_row(
     viewport: Entity,
     columns: usize,
     top: f32,
-    style: &InventoryGridStyle,
+    style: CellSize,
+    quiet: bool,
     colors: &ScreenColors,
 ) -> RowSlot {
     let entity = commands
@@ -1150,7 +1215,7 @@ fn spawn_row(
         entity,
         cells: Vec::new(),
     };
-    fit_cells(commands, &mut row, columns, style, colors);
+    fit_cells(commands, &mut row, columns, style, quiet, colors);
     row
 }
 
@@ -1159,7 +1224,8 @@ fn fit_cells(
     commands: &mut Commands,
     row: &mut RowSlot,
     columns: usize,
-    style: &InventoryGridStyle,
+    style: CellSize,
+    quiet: bool,
     colors: &ScreenColors,
 ) {
     while row.cells.len() > columns {
@@ -1170,7 +1236,7 @@ fn fit_cells(
     while row.cells.len() < columns {
         let entity = commands
             .spawn((
-                part("sf-inventory-cell"),
+                part(if quiet { "sf-carry-cell" } else { "sf-inventory-cell" }),
                 Node {
                     width: Val::Px(style.cell.x),
                     height: Val::Px(style.cell.y),
@@ -1179,20 +1245,24 @@ fn fit_cells(
                     overflow: Overflow::clip(),
                     ..Node::default()
                 },
-                BackgroundColor(colors.cell),
+                BackgroundColor(if quiet { colors.plate } else { colors.cell }),
                 bevy_ui_widgets::Button,
                 sf_ui_bevy::UiFocusable,
                 InventoryCell(None),
                 ChildOf(row.entity),
             ))
             .id();
+        // A quiet cell keeps a margin around its icon: the marker's and the count's corners stay clear.
+        let (left, top, size) = if quiet { (18.0, 13.0, 64.0) } else { (0.0, 0.0, 100.0) };
         let icon = commands
             .spawn((
-                part("sf-inventory-icon"),
+                part(if quiet { "sf-carry-icon" } else { "sf-inventory-icon" }),
                 Node {
                     position_type: PositionType::Absolute,
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
+                    left: Val::Percent(left),
+                    top: Val::Percent(top),
+                    width: Val::Percent(size),
+                    height: Val::Percent(size),
                     display: Display::None,
                     ..Node::default()
                 },
@@ -1201,26 +1271,39 @@ fn fit_cells(
                 ChildOf(entity),
             ))
             .id();
-        let name = commands
-            .spawn((
-                part("sf-inventory-name"),
-                Text::new(""),
-                colors.font(0.6),
-                TextColor(colors.text),
-                Pickable::IGNORE,
-                ChildOf(entity),
-            ))
-            .id();
+        let name = (!quiet).then(|| {
+            commands
+                .spawn((
+                    part("sf-inventory-name"),
+                    Text::new(""),
+                    colors.font(0.6),
+                    TextColor(colors.text),
+                    Pickable::IGNORE,
+                    ChildOf(entity),
+                ))
+                .id()
+        });
+        let marker = quiet.then(|| spawn_marker(commands, entity, colors));
+        let corner = if quiet {
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Percent(6.0),
+                bottom: Val::Percent(2.0),
+                ..Node::default()
+            }
+        } else {
+            Node {
+                align_self: AlignSelf::FlexEnd,
+                ..Node::default()
+            }
+        };
         let count = commands
             .spawn((
-                part("sf-inventory-count"),
+                part(if quiet { "sf-carry-count" } else { "sf-inventory-count" }),
                 Text::new(""),
-                colors.font(0.7),
+                if quiet { carry::font(carry::COUNT) } else { colors.font(0.7) },
                 TextColor(colors.text),
-                Node {
-                    align_self: AlignSelf::FlexEnd,
-                    ..Node::default()
-                },
+                corner,
                 Pickable::IGNORE,
                 ChildOf(entity),
             ))
@@ -1229,6 +1312,7 @@ fn fit_cells(
             entity,
             icon,
             name,
+            marker,
             count,
             bound: None,
         });
@@ -1263,11 +1347,26 @@ pub(crate) fn sync_inventory(
     for (root_entity, root, mut screen, mut parts) in &mut screens {
         let screen = &mut *screen;
         let parts = &mut *parts;
-        parts.grid.fit(&mut screen.grid, &computed, &style);
+        let quiet = screen.layout == InventoryLayout::Carry;
+        let cells = if quiet {
+            let height = computed
+                .get(root_entity)
+                .map_or(0.0, |n| n.size().y * n.inverse_scale_factor());
+            if height <= 0.0 {
+                // Not laid out yet: the cells' size comes from the screen's height.
+                continue;
+            }
+            style.quiet(height)
+        } else {
+            style.window()
+        };
+        parts
+            .grid
+            .fit(&mut commands, &mut screen.grid, &computed, cells);
 
-        // Tabs with counts (badges), on list or tab changes only.
+        // Tabs with counts (badges), on list or tab changes only (the Carry view's: `carry.rs`).
         let tabs_key = (screen.view.rows().version(), screen.view.tab());
-        if parts.tabs_seen != Some(tabs_key) {
+        if !quiet && parts.tabs_seen != Some(tabs_key) {
             parts.tabs_seen = Some(tabs_key);
             let counts = screen.view.tab_counts();
             parts
@@ -1307,7 +1406,6 @@ pub(crate) fn sync_inventory(
             &mut nodes,
             images.as_deref_mut(),
             server.as_deref(),
-            &style,
             colors,
             &frame,
             &screen.view,
@@ -1326,9 +1424,11 @@ pub(crate) fn sync_inventory(
             commands
                 .entity(parts.weight_text)
                 .insert(Text::new(weight_text(&labels, enc)));
-            commands
-                .entity(parts.value_text)
-                .insert(Text::new(format!("{} {}", labels.value, totals.value)));
+            if let Some(value) = parts.value_text {
+                commands
+                    .entity(value)
+                    .insert(Text::new(format!("{} {}", labels.value, totals.value)));
+            }
             if let Ok(mut bar) = bars.get_mut(parts.weight_bar) {
                 // Bars are f32; carried weights are small.
                 #[allow(clippy::cast_possible_truncation)]
@@ -1344,6 +1444,9 @@ pub(crate) fn sync_inventory(
         if !parts.reported_once || parts.reported != focused {
             parts.reported_once = true;
             parts.reported = focused;
+            if let Some(stack) = focused {
+                screen.view.seen(stack);
+            }
             if screen
                 .compare
                 .as_ref()
@@ -1358,21 +1461,23 @@ pub(crate) fn sync_inventory(
         }
 
         // Tooltip: on the focused cell (hover focuses), not over the split dialog.
-        let tip = focus_cell
-            .filter(|_| screen.split.is_none())
-            .and_then(|cell| Some((cell, parts.grid.stack_of(cell)?)));
-        parts.tooltip.sync(
-            &mut commands,
-            &mut nodes,
-            &geometry,
-            root_entity,
-            tip,
-            &screen.view,
-            screen.compare.as_ref(),
-            &screen.stat_labels,
-            &labels,
-            colors,
-        );
+        if let Some(tooltip) = &mut parts.tooltip {
+            let tip = focus_cell
+                .filter(|_| screen.split.is_none())
+                .and_then(|cell| Some((cell, parts.grid.stack_of(cell)?)));
+            tooltip.sync(
+                &mut commands,
+                &mut nodes,
+                &geometry,
+                root_entity,
+                tip,
+                &screen.view,
+                screen.compare.as_ref(),
+                &screen.stat_labels,
+                &labels,
+                colors,
+            );
+        }
 
         // Split dialog ("value / count": the picker's max is count - 1).
         parts.split.sync(
@@ -1419,6 +1524,8 @@ pub(crate) fn inventory_input(
     mut actions: MessageReader<UiActionEvent>,
     mut wheel: MessageReader<MouseWheel>,
     mut stack: ResMut<ScreenStackRes>,
+    // Real time: the world is paused behind the screen.
+    time: Res<Time<Real>>,
     style: Res<InventoryGridStyle>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut InventoryScreen)>,
     mut out: MessageWriter<InventoryEvent>,
@@ -1450,6 +1557,7 @@ pub(crate) fn inventory_input(
         }
         for action in actions.iter().filter(|a| a.screen == root.0) {
             let focused = screen.view.focus();
+            let quiet = screen.layout == InventoryLayout::Carry;
             let intent = match action.action {
                 UiAction::TabPrev if screen.split.is_none() => {
                     screen.view.cycle_tab(-1);
@@ -1459,10 +1567,15 @@ pub(crate) fn inventory_input(
                     screen.view.cycle_tab(1);
                     None
                 }
-                UiAction::Context1 if screen.split.is_none() => {
+                UiAction::Context4 if quiet => {
+                    screen.next_sort();
+                    None
+                }
+                // Splitting and moving a stack are the window's: the Carry view offers what its records say.
+                UiAction::Context1 if !quiet && screen.split.is_none() => {
                     focused.map(InventoryIntent::SplitRequested)
                 }
-                UiAction::Context2 if screen.split.is_none() => {
+                UiAction::Context2 if !quiet && screen.split.is_none() => {
                     screen.held = match screen.held {
                         Some(_) => None,
                         None => focused,
@@ -1486,7 +1599,130 @@ pub(crate) fn inventory_input(
             }
         }
         if lines != 0.0 && is_target(&stack, root) && screen.split.is_none() {
-            screen.grid.scroll_by(lines * (style.cell.y + style.gap));
+            let row = screen.grid.cell_extent();
+            if screen.layout == InventoryLayout::Carry {
+                screen.grid.glide_by(lines * row);
+            } else {
+                screen.grid.scroll_by(lines * row);
+            }
+        }
+        screen.grid.advance(time.delta_secs(), style.scroll_ease);
+    }
+}
+
+/// The strip the Carry view's scrollbar takes the mouse in, and the bar's width at rest and under the pointer, percent of
+/// the screen's height.
+// tunables: const (fallback look, as the Carry view's text sizes)
+const SCROLL_STRIP: f32 = 2.2;
+// tunables: const (fallback look, as above)
+const SCROLL_THIN: f32 = 0.5;
+// tunables: const (fallback look, as above)
+const SCROLL_WIDE: f32 = 1.1;
+
+/// On the Carry view's scrollbar strip: drag the bar, or press the strip to bring the bar there.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct GridScrollbar {
+    hovered: bool,
+    /// Where on the bar it is held, as a fraction of the strip from the bar's top.
+    grab: Option<f32>,
+}
+
+/// The pointer's place on `track`, 0 at its top and 1 at its bottom (may be outside while dragging).
+fn along(track: (&ComputedNode, &UiGlobalTransform), pointer: Vec2, ui_scale: Option<&UiScale>) -> f32 {
+    let (node, at) = track;
+    let scale = node.inverse_scale_factor();
+    let height = (node.size().y * scale).max(1.0);
+    let top = at.translation.y * scale - height / 2.0;
+    (pointer.y / ui_scale.map_or(1.0, |s| s.0) - top) / height
+}
+
+type Tracks<'w, 's> = Query<'w, 's, (&'static mut GridScrollbar, &'static ComputedNode, &'static UiGlobalTransform)>;
+
+pub(crate) fn on_scrollbar_press(
+    press: On<PointerPress>,
+    mut tracks: Tracks,
+    parents: Query<&ChildOf>,
+    ui_scale: Option<Res<UiScale>>,
+    mut screens: Query<&mut InventoryScreen>,
+) {
+    let Ok((mut bar, node, at)) = tracks.get_mut(press.entity) else {
+        return;
+    };
+    let Some(root) = screen_of(press.entity, &parents, |e| screens.contains(e)) else {
+        return;
+    };
+    let Ok(mut screen) = screens.get_mut(root) else {
+        return;
+    };
+    let Some((start, length)) = screen.grid.thumb() else {
+        return;
+    };
+    let y = along((node, at), press.pointer.position, ui_scale.as_deref());
+    let on_bar = (start..=start + length).contains(&y);
+    let grab = if on_bar { y - start } else { length / 2.0 };
+    bar.grab = Some(grab);
+    if !on_bar {
+        screen.grid.scroll_thumb_to(y - grab);
+    }
+}
+
+pub(crate) fn on_scrollbar_drag(
+    drag: On<PointerDrag>,
+    tracks: Tracks,
+    parents: Query<&ChildOf>,
+    ui_scale: Option<Res<UiScale>>,
+    mut screens: Query<&mut InventoryScreen>,
+) {
+    let Ok((GridScrollbar { grab: Some(grab), .. }, node, at)) = tracks.get(drag.entity) else {
+        return;
+    };
+    let Some(root) = screen_of(drag.entity, &parents, |e| screens.contains(e)) else {
+        return;
+    };
+    if let Ok(mut screen) = screens.get_mut(root) {
+        let y = along((node, at), drag.pointer.position, ui_scale.as_deref());
+        screen.grid.scroll_thumb_to(y - grab);
+    }
+}
+
+pub(crate) fn on_scrollbar_drag_end(end: On<PointerDragEnd>, mut bars: Query<&mut GridScrollbar>) {
+    if let Ok(mut bar) = bars.get_mut(end.entity) {
+        bar.grab = None;
+    }
+}
+
+/// Let go without having moved (a moved one ends as a drag).
+pub(crate) fn on_scrollbar_release(release: On<PointerRelease>, mut bars: Query<&mut GridScrollbar>) {
+    if let Ok(mut bar) = bars.get_mut(release.entity) {
+        bar.grab = None;
+    }
+}
+
+pub(crate) fn on_scrollbar_over(over: On<PointerOver>, mut bars: Query<&mut GridScrollbar>) {
+    if let Ok(mut bar) = bars.get_mut(over.entity) {
+        bar.hovered = true;
+    }
+}
+
+pub(crate) fn on_scrollbar_out(out: On<PointerOut>, mut bars: Query<&mut GridScrollbar>) {
+    if let Ok(mut bar) = bars.get_mut(out.entity) {
+        bar.hovered = false;
+    }
+}
+
+/// The bar is wide while the pointer is on it or drags it.
+pub(crate) fn sync_scrollbars(
+    bars: Query<(&GridScrollbar, &Children), Changed<GridScrollbar>>,
+    mut nodes: Query<&mut Node>,
+) {
+    for (bar, children) in &bars {
+        let wide = bar.hovered || bar.grab.is_some();
+        for child in children {
+            if let Ok(mut node) = nodes.get_mut(*child) {
+                let width = if wide { SCROLL_WIDE } else { SCROLL_THIN };
+                node.width = Val::Vh(width);
+                node.right = Val::Vh((SCROLL_WIDE - width) / 2.0);
+            }
         }
     }
 }
@@ -1528,14 +1764,19 @@ pub(crate) fn on_inventory_button(
             }),
             Some(_) => {}
             None => {
-                screen.view.set_focus(Some(*stack));
-                send(InventoryIntent::Use(*stack));
+                let InventoryScreen { grid, view, .. } = &mut *screen;
+                grid.point_at(view, *stack);
+                // The Carry view does only what the item's category offers.
+                if screen.layout == InventoryLayout::Window || screen.primary(*stack).is_some() {
+                    send(InventoryIntent::Use(*stack));
+                }
             }
         }
         return;
     }
     match button {
         Some(InventoryButton::Tab(i)) => screen.view.set_tab(*i),
+        Some(InventoryButton::Sort) => screen.next_sort(),
         Some(InventoryButton::SplitLess) => {
             if let Some((_, p)) = &mut screen.split {
                 p.step(-1);
@@ -1576,7 +1817,8 @@ pub(crate) fn on_cell_over(
         && screen.split.is_none()
         && screen.view.focus() != Some(*stack)
     {
-        screen.view.set_focus(Some(*stack));
+        let InventoryScreen { grid, view, .. } = &mut *screen;
+        grid.point_at(view, *stack);
     }
 }
 
@@ -1599,6 +1841,9 @@ pub(crate) fn on_cell_drag_start(
     let Ok((mut screen, parts)) = screens.get_mut(root) else {
         return;
     };
+    if screen.layout == InventoryLayout::Carry {
+        return;
+    }
     screen.held = Some(*stack);
     let name = screen
         .view

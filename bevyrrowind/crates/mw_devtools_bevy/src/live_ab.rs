@@ -85,7 +85,7 @@ impl Plugin for LiveAbPlugin {
         }
         app.add_systems(Startup, (spawn_overlay, pause_scene_clock))
             .add_message::<sf_tunables_bevy::PresetApplied>()
-            .add_systems(Update, (keys, preset_notes, overlay, skinned_wireframe).chain())
+            .add_systems(Update, (keys, letter_keys.run_if(not(mw_rpg_bevy::dialogue::menu_has_keyboard)), preset_notes, overlay, skinned_wireframe).chain())
             .add_systems(PostUpdate, sun_shadows_off);
     }
 }
@@ -625,7 +625,6 @@ pub(crate) fn keys(
     mut s: Switches,
     camera: Query<(&GlobalTransform, &Transform, Option<&CellCoord>), With<FreeCamera>>,
     clipboard: Option<ResMut<Clipboard>>,
-    mut cloud_preset: Local<usize>,
 ) {
     let now = real.elapsed_secs();
     let shifted = input.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
@@ -667,6 +666,40 @@ pub(crate) fn keys(
         };
         state.note(text, now);
     }
+    if shifted && input.just_pressed(KeyCode::F12)
+        && let Ok((global, local, cell)) = camera.single()
+    {
+        let raw = camera_string(global, local, cell);
+        let hour = match (s.time.as_ref(), s.config.as_ref()) {
+            (Some(t), Some(c)) => format!(" --hour {:.2}", c.sky_clock(t).hour(&c.0.calendar)),
+            _ => String::new(),
+        };
+        let line = format!("--camera \"{raw}\"{hour}");
+        let copied = clipboard.and_then(|mut c| c.set_text(line.clone()).ok()).is_some();
+        state.note(format!("{line}{}", if copied { "  (copied)" } else { "" }), now);
+    }
+    if !shifted && input.just_pressed(KeyCode::F12) {
+        let name = mw_game_core::scenes::active().map_or("view", |s| s.name.as_str());
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let path = std::path::PathBuf::from("shots").join(format!("{name}-{secs}.png"));
+        let _ = std::fs::create_dir_all("shots");
+        state.note(format!("screenshot {}", path.display()), now);
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+    }
+    if input.just_pressed(KeyCode::F1) {
+        state.help = !state.help;
+    }
+}
+
+/// The letter and bracket keys (clouds, clock). Not while a menu is open: there C sorts the inventory (owner 2026-12-16).
+fn letter_keys(
+    input: Res<ButtonInput<KeyCode>>,
+    real: Res<Time<Real>>,
+    mut state: ResMut<LiveAb>,
+    mut s: Switches,
+    mut cloud_preset: Local<usize>,
+) {
+    let now = real.elapsed_secs();
     let shift = input.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     if input.just_pressed(KeyCode::KeyC) && shift {
         let text = Switch::Clouds.set(&mut state, &mut s, None);
@@ -704,29 +737,6 @@ pub(crate) fn keys(
             time.paused = false;
             state.note(format!("clock x{} (game time x{})", time.time_scale / TIME_SCALES[0], time.time_scale), now);
         }
-    }
-    if shifted && input.just_pressed(KeyCode::F12)
-        && let Ok((global, local, cell)) = camera.single()
-    {
-        let raw = camera_string(global, local, cell);
-        let hour = match (s.time.as_ref(), s.config.as_ref()) {
-            (Some(t), Some(c)) => format!(" --hour {:.2}", c.sky_clock(t).hour(&c.0.calendar)),
-            _ => String::new(),
-        };
-        let line = format!("--camera \"{raw}\"{hour}");
-        let copied = clipboard.and_then(|mut c| c.set_text(line.clone()).ok()).is_some();
-        state.note(format!("{line}{}", if copied { "  (copied)" } else { "" }), now);
-    }
-    if !shifted && input.just_pressed(KeyCode::F12) {
-        let name = mw_game_core::scenes::active().map_or("view", |s| s.name.as_str());
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let path = std::path::PathBuf::from("shots").join(format!("{name}-{secs}.png"));
-        let _ = std::fs::create_dir_all("shots");
-        state.note(format!("screenshot {}", path.display()), now);
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
-    }
-    if input.just_pressed(KeyCode::F1) {
-        state.help = !state.help;
     }
 }
 

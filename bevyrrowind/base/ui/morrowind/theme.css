@@ -349,3 +349,90 @@
 #sf-hud-crosshair {
     background-color: var(--mw-normal-over);
 }
+
+/* ---------------------------------------------------------------- inventory, Carry view
+   The quiet style (inventory.md "Style"): no frames, near-black plates, one accent for the focus and only for it, three text
+   sizes. Sizes are shares of the screen's height. The scrim and layout are the framework's (`sf_ui_screens` carry.rs). */
+
+:root {
+    --quiet-text: rgb(238, 240, 244);
+    --quiet-muted: rgba(238, 240, 244, 0.62);
+    --quiet-plate: rgba(0, 0, 0, 0.47);
+    --quiet-accent: rgb(240, 180, 92);
+    --quiet-better: rgb(127, 214, 164);
+    --quiet-worse: rgb(255, 147, 132);
+}
+
+.sf-carry-cell {
+    background-color: var(--quiet-plate);
+}
+
+.sf-carry-focus {
+    border-color: var(--quiet-accent);
+}
+
+.sf-carry-tab {
+    border-bottom-width: 2px;
+}
+
+.sf-carry-tab-name,
+.sf-carry-tab-word,
+.sf-carry-sort-name,
+.sf-carry-line,
+.sf-carry-verb,
+.sf-carry-weight,
+.sf-carry-money {
+    color: var(--quiet-text);
+    font-size: 1.9vh;
+}
+
+.sf-carry-line {
+    color: var(--quiet-muted);
+}
+
+.sf-carry-count {
+    color: var(--quiet-text);
+    font-size: 1.6vh;
+}
+
+.sf-carry-glyph {
+    color: rgb(20, 20, 26);
+    font-size: 1.9vh;
+}
+
+.sf-carry-name,
+.sf-carry-delta {
+    color: var(--quiet-text);
+    font-size: 3.2vh;
+}
+
+.sf-carry-number {
+    color: var(--quiet-text);
+    font-size: 6.4vh;
+}
+
+.sf-carry-delta.better {
+    color: var(--quiet-better);
+}
+
+.sf-carry-delta.worse {
+    color: var(--quiet-worse);
+}
+
+/* The change's direction, without colour too. */
+.sf-carry-arrow {
+    background-image: url("sf_ui_content://framework/ui/icons/up.png");
+    -bevy-image-color: var(--quiet-text);
+}
+
+.sf-carry-arrow.down {
+    background-image: url("sf_ui_content://framework/ui/icons/down.png");
+}
+
+.sf-carry-arrow.better {
+    -bevy-image-color: var(--quiet-better);
+}
+
+.sf-carry-arrow.worse {
+    -bevy-image-color: var(--quiet-worse);
+}

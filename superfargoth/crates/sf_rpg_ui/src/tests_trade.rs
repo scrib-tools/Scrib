@@ -32,6 +32,8 @@ impl ItemCatalog for Catalog {
         ItemInfo {
             name: stack.item.as_str().to_owned(),
             category: id("misc"),
+            rank: 0,
+            line: None,
             weight: 1.0,
             value: 10,
             icon: None,

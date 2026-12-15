@@ -253,9 +253,10 @@ pub(crate) fn settings_store(registry: &UiRegistry, profile: Option<&sf_mods::Pr
     UiSettingsStore(store)
 }
 
-/// Settings with a live consumer of the store (the audio mixer reads the volume page).
+/// Settings with a live consumer of the store (the audio mixer reads the volume page, `mw_rpg_bevy` `player_options.rs` the
+/// game's own interface rows).
 fn applies_live(key: &str) -> bool {
-    key.starts_with("sf.audio_")
+    key.starts_with("sf.audio_") || key.starts_with("ui.")
 }
 
 /// Option changes go to the store (saved into the profile when the menus close, consumers

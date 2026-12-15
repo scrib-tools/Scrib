@@ -380,3 +380,12 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Reach: `mw_exterior_bevy` `level::inventory_lab` tests (the pack's items are real records; the game's content carries the `inv.framing` rows the camera reads); the I / pad North binding is the default `Control::Inventory`.
 - Questions: (1) Does the layout read? (2) Is the body where you expect it, not behind the list? (3) Does the blend in and out feel right? (4) Do the panel buttons work (1,000 items scroll, the corner shows the body close, not inside the wall)?
 - Run 1 (2026-12-14), failed: (1) "visible, not pretty"; (2) body should be much further left, corner shows only the hand (camera between wall and hand), "not sure about the general idea"; (3) "alright, could be a bit smoother"; (4) 1,000 items scroll but "a mess, text over the icons". BG-283, BG-284, BG-285.
+
+### INV-C1: the inventory's Carry view (`cargo dev scene level-inventory`, 12:00, default flags)
+- Kind: test scene (`levels/inventory.ron`, kit `inventory.kit.ron`), awaiting owner; replaces INV1's layout. Insert opens the panel: Add 1,000 items; I (pad Y) opens the inventory, I or Esc closes it.
+- Look for: over the dimmed room, category icons and the sort order on top, a grid of icons (a count when above 1, a green dot = just picked up, a ring = worn, no names), the focused item on the right (picture, name, one number with its difference to what is worn, one line), verbs, load and gold at the bottom. C or right stick click changes the order.
+- Expected for now: pictures are Morrowind's 32 px icons enlarged (P1), nothing animates (C2), the world behind is only dimmed, the camera stays where it was (W1).
+- Reach: `mw_exterior_bevy` `level::inventory_lab` tests (tabs, icons, sorts and verbs over the game's content), `mw_rpg_bevy` `the_carry_view_marks_compares_and_remembers`, `sf_ui_screens` `carry_*`.
+- Answered (owner 2026-12-16, two looks): readable yes, C sorts, "the quiet look will do for now".
+- Third look (owner 2026-12-16): "everything is much better"; asked for the scrollbar to widen from its centre and for the two category keys beside the band.
+- Questions (those two): (1) Does the scrollbar widen to both sides? (2) Do the two keys beside the categories match your keyboard, and is that clear?

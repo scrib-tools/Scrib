@@ -17,7 +17,7 @@ use bevy_text::TextColor;
 use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
-use sf_ui::{ActionRef, Device, KeybindRow, PadFamily, PressMode, RebindEvent, Resolution, SlotRef};
+use sf_ui::{ActionRef, Device, KeybindRow, Keymap, PadFamily, PressMode, RebindEvent, Resolution, SlotRef};
 use sf_ui_bevy::{
     GamepadFamily, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiKeymap, UiLocalizer,
     UiNavEvent, UiOwnsFocus, UiRebindEvent, UiRebinder, UiScreenRoot,
@@ -379,10 +379,10 @@ fn readable(id: &str) -> String {
 }
 
 /// What a slot shows: the input's glyph label, or the unbound mark.
-fn slot_text(input: Option<&String>, family: PadFamily, labels: &ScreenLabels) -> String {
+fn slot_text(input: Option<&String>, keymap: &Keymap, family: PadFamily, labels: &ScreenLabels) -> String {
     input.map_or_else(
         || labels.unbound.clone(),
-        |name| sf_ui::glyph(name, family).map_or_else(|| name.clone(), |g| g.label),
+        |name| keymap.input_glyph(name, family).map_or_else(|| name.clone(), |g| g.label),
     )
 }
 
@@ -479,7 +479,7 @@ pub(crate) fn sync_keybinds(
                             cells.push(None);
                             continue;
                         };
-                        let text = slot_text(input.as_ref(), family.0, &labels);
+                        let text = slot_text(input.as_ref(), &keymap.0, family.0, &labels);
                         let cell = commands
                             .spawn((
                                 button("sf-keybinds-slot", text, colors),
@@ -576,7 +576,7 @@ pub(crate) fn sync_keybinds(
                 .unwrap_or_default();
             labels
                 .conflict
-                .replace("{input}", &slot_text(Some(&p.input), family.0, &labels))
+                .replace("{input}", &slot_text(Some(&p.input), &keymap.0, family.0, &labels))
                 .replace("{action}", &other)
         } else {
             labels.press_input.clone()

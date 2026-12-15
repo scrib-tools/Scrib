@@ -21,7 +21,7 @@ use std::fmt;
 use indexmap::IndexMap;
 use sf_mods::Profile;
 
-use crate::input::{Device, Glyph, Input, InputKind, Overlap, PadFamily, glyph, overlap};
+use crate::input::{Device, Glyph, Input, InputKind, KeyNames, Mods, Overlap, PadFamily, glyph_named, overlap};
 
 /// An action, named by its binding context and action name (`ui` +
 /// `confirm`). The context is also the profile table (`[bindings.ui]`).
@@ -331,6 +331,10 @@ pub struct Keymap {
     entries: IndexMap<ActionRef, Entry>,
     shared: Vec<(ActionRef, ActionRef)>,
     linked: Vec<(String, String)>,
+    /// (context, input): inputs no action of the context may take ([`Keymap::reserve`]).
+    reserved: Vec<(String, String)>,
+    /// What the player's keyboard prints on its keys, for the glyphs.
+    pub key_names: KeyNames,
     /// Profile entries of actions not registered (yet): kept for saving and
     /// applied if the action registers later (a disabled mod's actions).
     stored: BTreeMap<String, toml::Table>,
@@ -414,6 +418,19 @@ impl Keymap {
         self.linked.push((a.into(), b.into()));
     }
 
+    /// Keeps `input` (a canonical name) from being bound to any action of `context`: the engine uses it there already
+    /// (a menu's primary click is the pointer's), with or without modifiers. A saved binding that asks for it is refused, a
+    /// capture waits for another input.
+    pub fn reserve(&mut self, context: impl Into<String>, input: impl Into<String>) {
+        self.reserved.push((context.into(), input.into()));
+    }
+
+    /// Whether `action` may not take `input` ([`Self::reserve`]).
+    pub(crate) fn is_reserved(&self, action: &ActionRef, input: Input<'_>) -> bool {
+        let plain = Input { mods: Mods::default(), ..input }.canonical();
+        self.reserved.iter().any(|(context, i)| *context == action.context && *i == plain)
+    }
+
     pub fn actions(&self) -> impl Iterator<Item = &ActionDef> {
         self.entries.values().map(|e| &e.def)
     }
@@ -447,7 +464,12 @@ impl Keymap {
     pub fn glyph(&self, action: &ActionRef, device: Device, family: PadFamily) -> Option<Glyph> {
         self.bound(action, device)
             .first()
-            .and_then(|name| glyph(name, family))
+            .and_then(|name| self.input_glyph(name, family))
+    }
+
+    /// Glyph of an input name on the player's keyboard.
+    pub fn input_glyph(&self, name: &str, family: PadFamily) -> Option<Glyph> {
+        glyph_named(name, family, &self.key_names)
     }
 
     /// The keybinds screen's rows, in registration order; `context` filters.
@@ -890,6 +912,9 @@ impl Keymap {
         let canonical = input.canonical();
         if let Some(validate) = self.validator {
             validate(&canonical).map_err(bad)?;
+        }
+        if self.is_reserved(&def.id, input) {
+            return Err(bad("the pointer uses it in this context".to_owned()));
         }
         if !def.shape.accepts(input.kind) {
             return Err(KeymapError::WrongShape {

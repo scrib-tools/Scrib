@@ -70,6 +70,30 @@ rest are stored. No console in screenshot or benchmark runs. Visual state of men
 `superfargoth/docs/specs/ui.md`, `menus.md`, `console.md`, `journal-ui.md`, `ui-text.md`;
 `bevyrrowind/docs/specs/ui-adapter.md`.
 
-## Character screen (INV1, 2026-12-14)
+## Inventory: the Carry view (C1, 2026-12-15)
 
-`InventoryScreen::with_layout(InventoryLayout::Character)` (sf_ui_screens `inventory.rs`): full-screen root, left 42% empty (the camera shows the body), right pane with tabs, grid, docked detail panel (`Tooltip::spawn_docked`) and a footer (load bar, value, money, verbs legend with the last device's glyphs, `sync_character_footer`). The game opens it (`mw_rpg_bevy` `inventory_ui.rs`) and `frame_player_camera` blends every `PlayerCamera` to the `inv.framing` shots while it is open (`ui.inventory.camera_blend_s`, `ui.inventory.framing_clearance_m`). Test scene `level-inventory`.
+`InventoryScreen::with_layout(InventoryLayout::Carry).with_data(data, sort)`: a full-screen view (`sf_ui_screens/src/carry.rs`:
+`spawn` the layout, `sync_carry` all but the grid). The grid, focus and input are the window layout's (`inventory.rs`), with
+quiet cells (`GridPane::spawn_quiet`: icon, count above 1, one marker, no name) and one focus frame moved to the focused cell.
+Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`InventoryGridStyle::quiet`).
+
+- **Data** (`sf_ui_inventory/src/records.rs`): `inv.tab`, `inv.sort`, `inv.category` (rank, verbs, headline stat), `inv.stat` ->
+  `InventoryData`. Defaults `base/framework/records/inventory.ron`, Morrowind's rows `bevyrrowind/base/records/inventory.ron`
+  (tab labels are GMST ids). A saved file reaches an open screen (`reload_data`).
+- **Scroll:** the window follows the focus on keys, pad, a new order or category only (`InventoryGrid::frame`); hover and click go
+  through `point_at` and never scroll; a stack that leaves hands focus to the one now at its place (`settle_focus`).
+  The wheel glides (`glide_by`, `ui.inventory.scroll_ease_s`); the scrollbar strip drags and jumps (`GridScrollbar`).
+- **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
+  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words.
+- **Key glyphs** follow the keyboard (`KeyQ` reads A on AZERTY): `Keymap::key_names`, filled by `sf_ui_bevy/src/device.rs`
+  `read_key_names` (Windows layout, real window only) and `learn_key_names`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
+- **Reserved inputs:** `Keymap::reserve("ui", "mouse:Left")` (`sf_ui_bevy/src/actions.rs`): no menu action takes the click; a
+  saved binding that has it falls back to its default, a capture waits for another input.
+- **Verbs:** A does the category's first verb (none: nothing is offered), RS click / C cycles the sorts. Split, pick up and
+  drag are the window layout's only.
+- **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
+  item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). Container and
+  trade windows keep the window cells and the same tabs without Equipped.
+- `inv.framing`, `framing_request` and the two camera tunables wait for the Wear view (W1): nothing moves the camera now.
+
+Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme sheet.

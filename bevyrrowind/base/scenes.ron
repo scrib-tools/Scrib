@@ -1092,9 +1092,9 @@
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,
-            description: "Greybox room for the character screen: the player in the middle with a stocked pack, items on the floor (camera: room; I / pad Y opens the inventory, Insert kit panel: Add 1,000 items, Move to a tight corner, Fill past capacity)",
-            look_for: "I opens the full-screen inventory: the camera blends to the player, who stands on the left in the space the list leaves; tabs, grid, detail panel and a footer with load, money and the verbs legend on the right; Esc closes it and the camera blends back",
-            checks: ["INV1"],
+            description: "Greybox room for the inventory: the player in the middle with a stocked pack, items on the floor (camera: room; I / pad Y opens the inventory, Insert kit panel: Add 1,000 items, Move to a tight corner, Fill past capacity)",
+            look_for: "I opens the Carry view over the dimmed room: category icons and the sort order on top, a grid of icons with counts, the focused item on the right (picture, name, one number and its difference, one line), verbs, load and gold at the bottom; 1,000 items only make it scroll",
+            checks: ["INV-C1"],
         ),
         (
             name: "level-robe-walk",

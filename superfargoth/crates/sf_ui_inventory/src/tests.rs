@@ -10,8 +10,8 @@ use sf_ui::records::{ColumnDef, SortKind, ValueSource};
 use sf_ui::{UiValue, ViewModel};
 
 use crate::{
-    Better, Comparison, InventorySort, InventoryTab, InventoryView, ItemCatalog, ItemInfo, ItemRow,
-    QuantityPicker, StatDef, Verdict,
+    Better, Comparison, InventoryData, InventorySort, InventoryTab, InventoryView, ItemCatalog, ItemInfo, ItemRow,
+    Marker, QuantityPicker, StatDef, Verdict,
 };
 
 fn id(s: &str) -> RecordId {
@@ -89,6 +89,8 @@ impl ItemCatalog for Catalog {
         ItemInfo {
             name: format!("{name}{condition}"),
             category: id(category),
+            rank: 0,
+            line: None,
             weight,
             value,
             icon: Some(format!("icons/{}.dds", stack.item)),
@@ -612,6 +614,8 @@ impl ItemCatalog for HoardCatalog {
         ItemInfo {
             name: format!("{} mk {}", stack.item, n % 13),
             category: id(&format!("cat{}", n % 8)),
+            rank: 0,
+            line: None,
             #[allow(clippy::cast_precision_loss)]
             weight: (n % 50) as f32 * 0.5,
             value: i64::from(n % 300),
@@ -792,4 +796,78 @@ fn the_shipped_framings_load_in_order() {
     let all = crate::framings(&db);
     assert_eq!(all.len(), 3);
     assert!(all.windows(2).all(|w| w[0].offset[2] > w[1].offset[2]), "wide first, close last");
+    // Its tabs and sorts too: everything first, the worn items last; sorted by type unless the player says otherwise.
+    let data = InventoryData::from_db(&db);
+    let tabs: Vec<&str> = data.tabs.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(tabs, ["all", "equipped"]);
+    assert!(data.tabs.iter().all(|t| t.icon.is_some()));
+    assert!(data.tabs[1].equipped_only);
+    assert_eq!(data.sorts[0].keys[0].field, "rank");
+    for key in data.sorts.iter().flat_map(|s| &s.keys) {
+        assert!(ItemRow::fields().contains(&key.field.as_str()), "{} is a row field", key.field);
+    }
+}
+
+/// One more tab, category, sort or stat is one more row of a file, under any name.
+#[test]
+fn a_mods_rows_add_a_tab_a_category_and_a_sort() {
+    let mut db = sf_records::RecordDb::new();
+    crate::register_kinds(&mut db).unwrap();
+    let mut load = |name: &str, text: &str| {
+        let source = db.add_source(name, &[]);
+        let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    };
+    load("framework", include_str!("../../../base/framework/records/inventory.ron"));
+    load(
+        "gadgets",
+        r#"[
+  define(kind: "inv.tab", id: "gadgets", value: (label: "Gadgets", order: 5, shows: Categories(["gadget"]))),
+  define(kind: "inv.category", id: "gadget", value: (rank: 3, verbs: [(verb: Use, label: "Wind up")], headline: Some("torque"))),
+  define(kind: "inv.stat", id: "torque", value: (label: "Torque")),
+  define(kind: "inv.sort", id: "torque", value: (label: "Torque", order: 9, keys: [(field: "stat.torque", descending: true)])),
+]"#,
+    );
+    let data = InventoryData::from_db(&db);
+    let tabs: Vec<&str> = data.tabs.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(tabs, ["all", "gadgets", "equipped"]);
+    assert_eq!(data.tabs[1].categories, [id("gadget")]);
+    let gadget = data.category(&id("gadget")).unwrap();
+    assert_eq!((gadget.rank, gadget.verbs[0].label.as_str()), (3, "Wind up"));
+    assert_eq!(gadget.headline, Some(id("torque")));
+    assert_eq!((data.stats[0].id.as_str(), data.stats[0].better), ("torque", Better::Higher));
+    assert_eq!(data.sorts.last().unwrap().label, "Torque");
+}
+
+/// A cell has at most one marker: new before worn; looking at the item clears the new one.
+#[test]
+fn one_marker_new_before_worn_until_seen() {
+    let mut f = Fixture::new();
+    let (sword, helm, gold) = (stack_of(&f.lo, "sword"), stack_of(&f.lo, "helm"), stack_of(&f.lo, "gold"));
+    assert_eq!(f.view.marker(sword), Some(Marker::Worn));
+    assert_eq!(f.view.marker(helm), None);
+    f.view.set_new([id("sword"), id("helm")].into_iter().collect());
+    assert_eq!(f.view.marker(sword), Some(Marker::New));
+    assert_eq!(f.view.marker(helm), Some(Marker::New));
+    assert_eq!(f.view.marker(gold), None);
+    assert!(f.view.seen(sword));
+    assert!(!f.view.seen(sword), "only once");
+    assert_eq!(f.view.marker(sword), Some(Marker::Worn));
+}
+
+#[test]
+fn a_sort_chain_compares_its_keys_in_turn() {
+    let mut f = Fixture::new();
+    f.view.set_tab(1);
+    let key = |field: &str, descending| InventorySort { field: field.into(), descending };
+    f.view.set_sort_chain(&[key("category", false), key("value", true)]);
+    assert_eq!(
+        f.names(),
+        ["Arrow", "Iron Helm", "Wooden Shield", "Fine Iron Sword", "Claymore", "Iron Sword", "Iron Sword (40%)"]
+    );
+    // New tabs keep the selected one by its id.
+    let mut more = tabs();
+    more.insert(1, InventoryTab::categories("new", "New", ["misc"]));
+    f.view.set_tabs(more);
+    assert_eq!(f.view.tabs()[f.view.tab()].id, id("gear"));
 }

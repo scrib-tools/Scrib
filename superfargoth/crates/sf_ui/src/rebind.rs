@@ -182,7 +182,7 @@ impl Rebinder {
                 }
                 continue;
             }
-            if !shape_accepts(shape, input.kind) {
+            if !shape_accepts(shape, input.kind) || keymap.is_reserved(&slot.action, input) {
                 continue;
             }
             let mods = if matches!(input.kind, InputKind::Key | InputKind::Mouse) {

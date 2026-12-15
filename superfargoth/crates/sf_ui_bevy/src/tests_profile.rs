@@ -271,3 +271,21 @@ fn ui_commands_enforce_the_active_preset() {
         .unwrap();
     assert_eq!(top.as_deref(), Ok("window"));
 }
+
+/// Owner 2026-12-16 (a profile had "down" on the left button, so every click in a menu also moved the focus a row): a
+/// menu action never takes the plain click, neither from a file nor from a capture; a game's own action may.
+#[test]
+fn a_menu_action_never_takes_the_left_click() {
+    use sf_ui::{ActionDef, Device, SlotRef};
+    let mut keymap = ui_keymap();
+    keymap.register(ActionDef::button("play", "attack", ["mouse:Left"])).unwrap();
+    let down = UiAction::NavDown.id();
+    let saved: toml::Table = toml::from_str("[nav_down]\nkbm = [\"mouse:Left\"]\n[tab_next]\nkbm = [\"key:KeyW\"]").unwrap();
+    let issues = keymap.load_tables(&[("ui".to_owned(), saved)].into());
+    assert!(!issues.is_empty() && issues.iter().all(|i| i.action == down), "{issues:?}");
+    assert_eq!(keymap.bound(&down, Device::Kbm), ["key:ArrowDown"], "its default is back");
+    assert_eq!(keymap.bound(&UiAction::TabNext.id(), Device::Kbm), ["key:KeyW"], "the player's other choices stay");
+    let slot = SlotRef { action: down, device: Device::Kbm, slot: 0 };
+    assert!(keymap.propose(&slot, "mouse:Left").is_err());
+    assert!(keymap.propose(&slot, "mouse:Right").is_ok());
+}

@@ -118,6 +118,8 @@ set-intro-videos-first_launch = First Launch Only
 set-intro-videos-always = Always
 set-intro-videos-off = Off
 set-intro-videos-desc = Whether the studio and intro videos play when the game starts.
+set-inventory-cell = Inventory Item Size
+set-inventory-cell-desc = How big the squares of the inventory are. Smaller squares show more items at once.
 
 ## The graphics page (mw_exterior_bevy graphics_page.rs, tunables T5d): the overall preset and its
 ## groups (keys `sf.graphics_preset`, `sg.*`); options `-<level>`, `custom` shown when the values
@@ -274,3 +276,21 @@ pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost
 ## Loading screen (mw_exterior_bevy loading_screen.rs): the hint while the first load compiles the
 ## known shaders (pipeline-warmup.md W7; a first launch or a new graphics driver).
 loading-shaders = Preparing shaders: { $count } left
+
+## Inventory, Carry view (mw_rpg_bevy inventory_ui.rs; records/inventory.ron): the verbs of the footer, the sort
+## orders, the framework's Equipped tab (the others are GMSTs) and the stats.
+inventory-verb-equip = Equip
+inventory-verb-wear = Wear
+inventory-verb-hold = Hold
+inventory-verb-drink = Drink
+inventory-verb-take-off = Take off
+inventory-verb-sort = Sort
+inventory-empty = Nothing here
+inventory-tab-all = All
+inventory-tab-equipped = Worn
+inventory-sort-type = Type
+inventory-sort-name = Name
+inventory-sort-value = Value
+inventory-sort-weight = Weight
+inventory-stat-damage = Damage
+inventory-stat-armor = Armor

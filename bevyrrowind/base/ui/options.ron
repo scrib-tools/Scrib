@@ -1,0 +1,9 @@
+// The game's own rows of the options screen (`ui.setting` records; pages and groups as `set-page-<page>`). A row whose id is
+// a tunable's name sets that tunable when the player changes it (`mw_rpg_bevy` `player_options.rs`): one more option of
+// that kind is one more row here and its words in `l10n/`.
+[
+  define(kind: "ui.setting", id: "ui.inventory.cell_px", value: (
+    label: "set-inventory-cell", description: "set-inventory-cell-desc", page: "interface", group: "inventory",
+    kind: Int(default: 84, min: 56, max: 120, step: 4),
+  )),
+]

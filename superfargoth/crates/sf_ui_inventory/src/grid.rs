@@ -72,8 +72,12 @@ pub struct InventoryGrid {
     /// (list version, columns) the rows were chunked for.
     built: Option<(u64, usize)>,
     row_count: usize,
-    /// Focus seen last frame (stack, view index): the window follows it only when it moves.
-    last_focus: Option<(StackId, usize)>,
+    /// Focus shown last (stack, the view's arrangement): the window follows it only when one of them changes.
+    last_focus: Option<(StackId, u64)>,
+    /// Where a wheel scroll is gliding to ([`Self::glide_by`]).
+    glide: Option<f32>,
+    /// The scrollbar thumb of the last frame.
+    thumb: Option<(f32, f32)>,
 }
 
 impl InventoryGrid {
@@ -86,6 +90,8 @@ impl InventoryGrid {
             built: None,
             row_count: 0,
             last_focus: None,
+            glide: None,
+            thumb: None,
         }
     }
 
@@ -125,11 +131,49 @@ impl InventoryGrid {
 
     /// Mouse wheel, scrollbar: focus doesn't move.
     pub fn scroll_by(&mut self, delta: f32) {
+        self.glide = None;
         self.nav.scroll_by(delta);
     }
 
     pub fn scroll_to(&mut self, offset: f32) {
+        self.glide = None;
         self.nav.scroll_to(offset);
+    }
+
+    /// The wheel with a little inertia: the list eases to `delta` further on ([`Self::advance`]); notches add up.
+    pub fn glide_by(&mut self, delta: f32) {
+        let max = self.thumb.map_or(0.0, |(_, length)| self.nav.viewport() * (1.0 / length - 1.0));
+        self.glide = Some((self.glide.unwrap_or(self.nav.scroll()) + delta).clamp(0.0, max));
+    }
+
+    /// Moves a glide on by `dt` seconds; `ease` is the time it takes to cover about two thirds of what is left (0: at once).
+    pub fn advance(&mut self, dt: f32, ease: f32) {
+        let Some(target) = self.glide else { return };
+        let left = target - self.nav.scroll();
+        if ease <= 0.0 || left.abs() < 0.5 {
+            self.glide = None;
+            self.nav.scroll_to(target);
+        } else {
+            self.nav.scroll_to(self.nav.scroll() + left * (1.0 - (-dt / ease).exp()));
+        }
+    }
+
+    /// The scrollbar thumb as `(start, length)` fractions; `None` when everything fits.
+    pub fn thumb(&self) -> Option<(f32, f32)> {
+        self.thumb
+    }
+
+    /// Scrolls so that the thumb starts at the fraction `start` of its track (a dragged scrollbar).
+    pub fn scroll_thumb_to(&mut self, start: f32) {
+        if let Some((_, length)) = self.thumb {
+            self.scroll_to(start.clamp(0.0, 1.0 - length) * self.nav.viewport() / length);
+        }
+    }
+
+    /// Focuses a stack under the pointer (hover, click). It is on screen already, so the window stays where it is.
+    pub fn point_at(&mut self, view: &mut InventoryView, stack: StackId) {
+        view.set_focus(Some(stack));
+        self.last_focus = Some((stack, view.arrangement()));
     }
 
     /// Moves focus `dx` cells and `dy` grid rows (d-pad, arrows), clamped to the visible
@@ -164,11 +208,13 @@ impl InventoryGrid {
     /// The rows to show this frame: re-chunks after any change to the list (rows, tab,
     /// search, sort) or to the column count, then windows and pools the grid rows.
     pub fn frame(&mut self, view: &mut InventoryView) -> GridFrame {
-        // A focused stack the tab or search hid hands focus to the stack now at its index.
-        if let Some(focus) = view.focus()
-            && !view.visible().contains(&focus)
-        {
-            view.move_focus(0);
+        // A focused stack that left (used up, hidden by the tab) hands focus to the one now at its place, which is in
+        // the window as much as the old one was: nothing scrolls.
+        let before = view.focus();
+        let index = view.settle_focus();
+        let focus = index.zip(view.focus());
+        if before != view.focus() && self.last_focus.map(|(f, _)| Some(f)) == Some(before) {
+            self.last_focus = view.focus().zip(self.last_focus.map(|(_, a)| a));
         }
         let version = view.rows().version();
         let columns = self.columns;
@@ -189,17 +235,18 @@ impl InventoryGrid {
             }
             self.row_count = count;
         }
-        let focused = view.focus();
-        let visible = view.visible();
-        let len = visible.len();
-        let focus = focused.and_then(|f| visible.iter().position(|k| *k == f).map(|i| (i, f)));
-        let moved = focus.map(|(i, f)| (f, i));
-        if moved != self.last_focus {
-            self.last_focus = moved;
+        let len = view.visible().len();
+        // The window follows the focus when it goes to another stack or the order changes, never because items around it
+        // came or went.
+        let seen = focus.map(|(_, f)| (f, view.arrangement()));
+        if seen != self.last_focus {
+            self.last_focus = seen;
+            self.glide = None;
             // Re-focusing the grid row scrolls it into view.
             self.nav.set_focus(focus.map(|(i, _)| i / columns));
         }
         let frame = self.nav.update(&mut self.rows);
+        self.thumb = frame.thumb;
         let rows = frame
             .rows
             .into_iter()

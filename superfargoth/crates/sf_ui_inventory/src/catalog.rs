@@ -1,5 +1,6 @@
 //! What the content pack tells the inventory screen about items (adapter hooks).
 
+use serde::{Deserialize, Serialize};
 use sf_rpg::{ItemStack, RecordId};
 
 /// Display data of one stack, computed by the adapter from its records and the stack's
@@ -10,6 +11,10 @@ pub struct ItemInfo {
     pub name: String,
     /// The game's item category (`weapon`, `armor`, `potion`): tabs filter on it.
     pub category: RecordId,
+    /// Its category's place when sorting by `rank` (`inv.category` `rank`).
+    pub rank: i32,
+    /// One line about it, already localised ("Long blade, one-handed").
+    pub line: Option<String>,
     /// Weight of one piece, in the game's units.
     pub weight: f32,
     /// Value of one piece, in the game's currency.
@@ -31,7 +36,7 @@ impl ItemInfo {
 }
 
 /// Which direction of a stat is an improvement (the colour of a compare delta).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Better {
     #[default]
     Higher,
@@ -71,6 +76,8 @@ pub struct InventoryTab {
     pub id: RecordId,
     /// Fluent key of the label.
     pub label: String,
+    /// Icon (a VFS image), white on clear.
+    pub icon: Option<String>,
     /// Categories the tab shows; empty shows every category.
     pub categories: Vec<RecordId>,
     /// Only equipped stacks.
@@ -83,6 +90,7 @@ impl InventoryTab {
         Self {
             id: RecordId::new("all"),
             label: "inventory-tab-all".into(),
+            icon: None,
             categories: Vec::new(),
             equipped_only: false,
         }
@@ -97,6 +105,7 @@ impl InventoryTab {
         Self {
             id: RecordId::new(id),
             label: label.into(),
+            icon: None,
             categories: categories.into_iter().map(Into::into).collect(),
             equipped_only: false,
         }
@@ -107,6 +116,7 @@ impl InventoryTab {
         Self {
             id: RecordId::new("equipped"),
             label: "inventory-tab-equipped".into(),
+            icon: None,
             categories: Vec::new(),
             equipped_only: true,
         }

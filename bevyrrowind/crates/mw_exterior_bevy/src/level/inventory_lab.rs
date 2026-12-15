@@ -1,4 +1,4 @@
-//! The character screen's test scene (scene `level-inventory`; inventory.md "Build plan", slice INV1; kit
+//! The inventory's test scene (scene `level-inventory`; inventory.md "Build plan", now slice C1, the Carry view; kit
 //! `levels/inventory.kit.ron`, test-scene-kit.md TK-8). Opened with the game's own inventory key.
 //!
 //! - **The pack**: the level's `player_items` (`levels/inventory.ron`, data) go into the player's pack once, when
@@ -11,7 +11,7 @@
 //!   over-capacity case.
 //! - **Move to a tight corner** (`corner`) / **Back to the middle** (`centre`): the player's body moves to the
 //!   level's spawn `corner` (0.7 m from two walls, facing into them: the camera's wide shots are blocked) or `start`,
-//!   so the framing's sphere cast is seen choosing a closer shot (INV9).
+//!   so the framing's sphere cast is seen choosing a closer shot (for the Wear view, W1: Carry has no camera).
 //!
 //! Isolated to this level: the kit's actions live here, the screen and the framing are the game's.
 

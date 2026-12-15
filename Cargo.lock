@@ -5963,6 +5963,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_ui",
+ "mw_actors",
  "mw_actors_bevy",
  "mw_base",
  "mw_boot_bevy",
@@ -9731,6 +9732,7 @@ dependencies = [
  "bevy_time",
  "bevy_ui",
  "bevy_ui_widgets",
+ "bevy_window",
  "parley",
  "semver",
  "sf_mods",
@@ -9738,6 +9740,7 @@ dependencies = [
  "sf_ui",
  "tempfile",
  "toml",
+ "winreg",
  "workspace-hack",
 ]
 

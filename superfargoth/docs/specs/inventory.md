@@ -3,7 +3,8 @@
 Design spec, 2026-12-14, **redesigned 2026-12-15** after an image research pass and the owner's answers (two views, quiet
 style; "Owner decisions" at the end). Status: INV1 (one screen with body, grid, detail and footer together) was built and
 **rejected at the owner's look** (BG-283, BG-284, BG-285); its list model, camera framing and records are kept, its layout
-is replaced by the plan below. Not built yet: everything in "Build plan" from C1 on.
+is replaced by the plan below. **C1 (Carry) is built** (2026-12-15, awaiting the owner; as built: the wiki page): not in it are the blur
+and desaturation of the world (it is only dimmed), search, *More* and large pictures. Not built: C2 and after.
 Research: `docs/research/inventory-ui-games-2026-12-15.md`, `inventory-ui-skyrim-mods-2026-12-15.md`,
 `skyrim-mods-second-pass-2026-12-15.md`, `inventory-ui-mods-2026-12-14.md`. Builds on [ui.md](ui.md) "Inventory logic (U5)".
 Game side: [ui-adapter.md](../../../bevyrrowind/docs/specs/ui-adapter.md) "Inventory (Morrowind)". Ledger: `docs/ledger/ui.md`.
@@ -173,6 +174,11 @@ Verbs are Rust: `Equip { slot }`, `TakeOff { slot }`, `Use` (drink, eat: the gam
 (barter). Which verbs a category offers, which is primary, and their order in the legend are data (`inv.category`).
 The host may refuse with a Fluent reason key (reading in a fight, a shield with a two-handed weapon).
 
+- **Focus and scroll** (owner 2026-12-16): only keys, the pad, the wheel, a new order or a new category move the list; a hover or a
+  use never does. A new order starts at its first item. The wheel has a little inertia; the scrollbar drags, jumps on a
+  click and widens under the pointer; the cell size is a player option with limits.
+- **Hold to repeat** (owner asked 2026-12-16, to confirm): holding the primary verb repeats it on the same stack only (potions,
+  food), with a pause first, and stops when the stack is empty; never for equip.
 - **Pad:** A primary, X drop (count dialog when > 1), Y assign to the wheel, RB/LB tabs (Carry) or slots (Wear), LT or RT switch
   view, RS click sort, hold LS for more detail, d-pad/stick move focus with acceleration while held. **Mouse and keys:** click primary, right click a verb menu, drag to a slot (equip),
   drag out onto the body or the world (drop), Shift = whole stack, Ctrl = one (count shortcuts, OpenMW
@@ -266,6 +272,7 @@ Order changed 2026-12-15: the two views first, because they decide whether it fe
 | INV10b | Loot card in the world: a short list beside the target, take / take all / open, theft in red, load before and after, closes by itself when you walk away (QuickLootIE, Loothold, Skyrim Souls RE) | look at the crate, take one, take all, walk away |
 | INV10, INV11 | Container, then barter, on Carry's grid | loot the crate; a trader added to the scene |
 | INV12 | Big inventories: pad search, sortable table arm | find one item among 1,000 with each device |
+| INV14 | Batch: mark several items, then move, drop or sell them together (owner 2026-12-16, later; survey shipped games first) | mark ten, drop them in one go |
 
 Each slice is proven reachable first (the kit gives the items, the verb is offered with its binding, the system runs
 in the scene) and registered in `bevyrrowind/docs/visual-checks/player-ui.md`. INV2 before any slice that adds

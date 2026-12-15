@@ -46,12 +46,14 @@ pub struct ScreenLabels {
     /// `inventory-weight`, `inventory-value`
     pub weight: String,
     pub value: String,
-    /// `inventory-money`: the character screen's money.
+    /// `inventory-money`: the Carry view's money.
     pub money: String,
-    /// `inventory-verb-use`, `inventory-verb-split`, `inventory-verb-move`: the character screen's legend.
-    pub verb_use: String,
-    pub verb_split: String,
-    pub verb_move: String,
+    /// `inventory-verb-take-off`, `inventory-verb-sort`: the Carry view's footer (the other verbs' words are in the
+    /// `inv.category` records).
+    pub verb_take_off: String,
+    pub verb_sort: String,
+    /// `inventory-empty`: the Carry view with nothing to show.
+    pub inventory_empty: String,
     /// `container-take-all`, `container-take-count`, `container-inventory`: the container
     /// screen's take-all button, its "how many?" dialog and the player pane's heading.
     pub take_all: String,
@@ -142,9 +144,9 @@ impl Default for ScreenLabels {
             weight: s("Weight"),
             value: s("Value"),
             money: s("Gold"),
-            verb_use: s("Use"),
-            verb_split: s("Split"),
-            verb_move: s("Move"),
+            verb_take_off: s("Take off"),
+            verb_sort: s("Sort"),
+            inventory_empty: s("Nothing here"),
             take_all: s("Take all"),
             take_count: s("How many?"),
             inventory: s("Inventory"),

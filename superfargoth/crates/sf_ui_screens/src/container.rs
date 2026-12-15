@@ -455,7 +455,8 @@ pub(crate) fn sync_container(
             let i = side.index();
             let is_active = side == screen.active;
             let pane = &mut parts.panes[i];
-            pane.grid.fit(&mut screen.grids[i], &computed, &style);
+            pane.grid
+                .fit(&mut commands, &mut screen.grids[i], &computed, style.window());
 
             let title = match side {
                 ContainerSide::Container => screen.title.clone(),
@@ -500,7 +501,6 @@ pub(crate) fn sync_container(
                 &mut nodes,
                 images.as_deref_mut(),
                 server.as_deref(),
-                &style,
                 colors,
                 &frame,
                 view,

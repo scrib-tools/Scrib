@@ -132,6 +132,9 @@ impl UiAction {
 pub fn ui_keymap() -> Keymap {
     let mut keymap = Keymap::new();
     keymap.set_validator(validate_input);
+    // A click presses what is under the pointer: bound to an action too, every click would do both (owner 2026-12-16:
+    // "down" on the left button moved the focus a row at each click).
+    keymap.reserve(BINDINGS_CONTEXT, "mouse:Left");
     for action in UiAction::ALL {
         keymap
             .register(action.def())

@@ -210,6 +210,8 @@ impl Plugin for SfUiPlugin {
         {
             app.add_plugins(DirectionalNavigationPlugin);
         }
+        #[cfg(windows)]
+        app.add_systems(PreUpdate, device::read_key_names.before(UiSystems::Device));
         app.init_resource::<UiRegistryRes>()
             .init_resource::<ScreenStackRes>()
             .init_resource::<UiSettings>()
@@ -250,7 +252,7 @@ impl Plugin for SfUiPlugin {
             )
             .add_systems(
                 PreUpdate,
-                device::track_input_mode.in_set(UiSystems::Device),
+                (device::track_input_mode, device::learn_key_names).in_set(UiSystems::Device),
             )
             .add_systems(
                 PreUpdate,

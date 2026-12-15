@@ -659,35 +659,364 @@ fn inventory_icons_show_without_hover() {
     assert!(tops.len() > 1, "rows all at one place: {tops:?}");
 }
 
-/// The character layout (inventory.md "The character screen"): full screen with the left side empty, the detail
-/// panel docked and always shown, money and the verbs legend in the footer; the window layout is unchanged.
-#[test]
-fn inventory_character_layout_leaves_the_body_free_and_fills_footer_and_detail() {
-    let mut ui = Ui::new();
-    let demo = DemoInventory::new(12);
-    let mut screen = InventoryScreen::new(demo.view()).with_layout(InventoryLayout::Character);
+/// The records of the demo's Carry view (one more category, tab or sort is one more row).
+const CARRY_RECORDS: &str = r#"[
+  define(kind: "inv.tab", id: "all", value: (label: "All", icon: "demo/all.png")),
+  define(kind: "inv.tab", id: "gear", value: (label: "Gear", icon: "demo/gear.png", order: 1, shows: Categories(["weapon", "armor"]))),
+  define(kind: "inv.tab", id: "odds", value: (label: "Odds", order: 2, shows: Categories(["misc"]))),
+  define(kind: "inv.category", id: "weapon", value: (verbs: [(verb: Equip, label: "Equip")], headline: Some("damage"))),
+  define(kind: "inv.category", id: "armor", value: (rank: 1, verbs: [(verb: Equip, label: "Wear")], headline: Some("armor"))),
+  define(kind: "inv.category", id: "food", value: (rank: 2, verbs: [(verb: Use, label: "Eat")])),
+  define(kind: "inv.sort", id: "bag", value: (label: "Bag", keys: [])),
+  define(kind: "inv.sort", id: "value", value: (label: "Value", order: 1, keys: [(field: "value", descending: true)])),
+]"#;
+
+fn carry_data() -> sf_ui_inventory::InventoryData {
+    let mut db = sf_records::RecordDb::new();
+    sf_ui_inventory::register_kinds(&mut db).unwrap();
+    let source = db.add_source("demo", &[]);
+    let outcome =
+        sf_records::apply_record_file(&mut db, source, CARRY_RECORDS, sf_records::RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    sf_ui_inventory::InventoryData::from_db(&db)
+}
+
+fn open_carry(ui: &mut Ui, stacks: usize) -> Entity {
+    let mut demo = DemoInventory::new(stacks);
+    demo.catalog.icons = true;
+    {
+        let mut images = ui.world_mut().resource_mut::<sf_ui_bevy::RichImages>();
+        for name in ["weapon", "armor", "food", "misc", "all", "gear"] {
+            images.insert(format!("demo/{name}.png"), Handle::default());
+        }
+    }
+    let data = carry_data();
+    let mut view = demo.view();
+    view.set_tabs(data.tabs.clone());
+    let mut screen = InventoryScreen::new(view).with_layout(InventoryLayout::Carry).with_data(data, 0);
     screen.money = 1234;
     ui.world_mut().insert_resource(demo);
     let root = ui.open("inventory", screen);
     ui.frames(4);
-    let node = ui.world().get::<Node>(root).unwrap();
-    assert_eq!(node.position_type, PositionType::Absolute);
-    assert_eq!((node.width, node.height), (Val::Percent(100.0), Val::Percent(100.0)));
-    let (_, parts) = inventory(&ui, root);
-    let tooltip = ui.world().get::<Node>(parts.tooltip()).unwrap();
-    assert_ne!(tooltip.display, Display::None, "the docked detail is always shown");
-    assert_ne!(tooltip.position_type, PositionType::Absolute, "docked, not floating");
-    let money = ui.text_of(parts.money().expect("the character footer"));
-    assert!(money.ends_with("1234"), "{money}");
-    let legend = ui.text_of(parts.legend().unwrap());
-    assert!(legend.contains("Use") && legend.contains("Move"), "the focused stack's verbs: {legend}");
-    assert!(
-        ui.text_of(parts.tooltip()).len() > 4,
-        "the focused stack's detail is filled"
-    );
-    // The window layout has none of it.
-    let window = open_inventory(&mut ui, 3);
-    assert!(inventory(&ui, window).1.money().is_none());
+    root
+}
+
+fn carry(ui: &Ui, root: Entity) -> CarryView {
+    inventory(ui, root).1.carry().expect("the Carry view")
+}
+
+/// Every descendant of `root` whose class list has `class`.
+fn with_class(ui: &Ui, root: Entity, class: &str) -> Vec<Entity> {
+    let mut out = Vec::new();
+    let mut open = vec![root];
+    while let Some(e) = open.pop() {
+        if ui.class_of(e).split_whitespace().any(|c| c == class) {
+            out.push(e);
+        }
+        open.extend(ui.world().get::<Children>(e).into_iter().flatten().copied());
+    }
+    out
+}
+
+fn shown(ui: &Ui, entity: Entity) -> bool {
+    ui.world().get::<Node>(entity).unwrap().display != Display::None
+}
+
+/// The shown footer verbs, in order.
+fn carry_verbs(ui: &Ui, root: Entity) -> Vec<String> {
+    carry(ui, root)
+        .hints
+        .into_iter()
+        .filter(|h| shown(ui, *h))
+        .map(|h| ui.text_of(with_class(ui, h, "sf-carry-verb")[0]))
+        .collect()
+}
+
+/// A laid-out node's box: its top-left and bottom-right corners.
+fn rect_of(ui: &Ui, entity: Entity) -> (Vec2, Vec2) {
+    let node = ui.world().get::<ComputedNode>(entity).unwrap();
+    let at = ui.world().get::<UiGlobalTransform>(entity).unwrap().translation;
+    (at - node.size() / 2.0, at + node.size() / 2.0)
+}
+
+/// BG-283: a cell is an icon, a count of more than one and one marker, none of them over another; no cell has a name.
+#[test]
+fn carry_cells_show_icon_count_and_one_marker_without_overlap() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 12);
+    assert_eq!(rect_of(&ui, root), (Vec2::ZERO, TARGET.as_vec2()), "the whole screen");
+    assert!(with_class(&ui, root, "sf-inventory-name").is_empty(), "no names in the grid");
+    let (screen, parts) = inventory(&ui, root);
+    let bound: Vec<(Entity, sf_rpg::StackId)> =
+        parts.cells().filter_map(|c| Some((c, ui.world().get::<InventoryCell>(c)?.0?))).collect();
+    assert_eq!(bound.len(), 12);
+    for (cell, stack) in bound {
+        let row = screen.view.row(stack).unwrap();
+        let part = |class: &str| with_class(&ui, cell, class)[0];
+        let (icon, count, marker) = (part("sf-carry-icon"), part("sf-carry-count"), part("sf-carry-marker"));
+        assert!(shown(&ui, icon), "{} has its icon", row.info.name);
+        let expected = if row.stack.count > 1 { row.stack.count.to_string() } else { String::new() };
+        assert_eq!(ui.text_of(count), expected, "{}", row.info.name);
+        assert_eq!(shown(&ui, marker), row.is_equipped(), "{}: worn", row.info.name);
+        let ((icon_min, icon_max), (_, marker_max)) = (rect_of(&ui, icon), rect_of(&ui, marker));
+        assert!(!shown(&ui, marker) || marker_max.x <= icon_min.x || marker_max.y <= icon_min.y, "marker over icon");
+        let (cell_min, cell_max) = rect_of(&ui, cell);
+        assert!((cell_max - cell_min - Vec2::splat(78.0)).length() < 0.5, "84 px at 1080 is 78 at 1000");
+        assert!(icon_min.cmpge(cell_min).all() && icon_max.cmple(cell_max).all(), "icon inside its cell");
+    }
+}
+
+/// A thousand items: the pool holds the window only, the cells keep their size, the frame is on the focused one.
+#[test]
+fn carry_grid_stays_virtual_with_a_thousand_items() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 1000);
+    let (screen, parts) = inventory(&ui, root);
+    assert_eq!(screen.view.rows().len(), 1000);
+    let (pool, cells) = (parts.pool_len(), parts.cells().count());
+    assert!(cells < 250, "{cells} cells for 1000 stacks");
+    ui.set_button(GamepadButton::DPadDown, true);
+    ui.frames(90);
+    ui.set_button(GamepadButton::DPadDown, false);
+    ui.frames(3);
+    let (screen, parts) = inventory(&ui, root);
+    assert!(screen.grid.scroll() > 0.0);
+    assert!(parts.pool_len() <= pool + 2, "pool {} > {pool} + 2", parts.pool_len());
+    let cell = parts.cell_of(screen.view.focus().unwrap()).expect("focused cell in the window");
+    let frames = with_class(&ui, root, "sf-carry-focus");
+    assert_eq!(frames.len(), 1, "one focus frame");
+    assert!(shown(&ui, frames[0]));
+    let ((a, b), (c, d)) = (rect_of(&ui, cell), rect_of(&ui, frames[0]));
+    assert!((a - c).length() < 1.5 && (b - d).length() < 1.5, "frame {c}..{d} on cell {a}..{b}");
+}
+
+/// The focused item beside the grid: its name, one number with the difference to the worn one, the verbs its category
+/// offers; nothing is offered for an item whose category has none.
+#[test]
+fn carry_detail_and_footer_follow_the_focused_item() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 12);
+    let view = carry(&ui, root);
+    // blade_0 is worn: its number, no difference, and it can be taken off.
+    assert_eq!(ui.text_of(view.name), "blade 0");
+    assert_eq!(ui.text_of(view.number), "6");
+    assert_eq!(ui.text_of(view.delta), "");
+    assert!(!shown(&ui, view.arrow) && shown(&ui, view.picture));
+    assert_eq!(carry_verbs(&ui, root), ["Take off", "Sort", "Back"]);
+    assert!(ui.text_of(view.money).ends_with("1234"));
+    // bread: eaten, no number.
+    ui.tap(GamepadButton::DPadRight);
+    ui.tap(GamepadButton::DPadRight);
+    assert_eq!(carry_verbs(&ui, root), ["Eat", "Sort", "Back"]);
+    assert_eq!(ui.text_of(view.number), "");
+    // A trinket has no record: nothing to do with it, and A does nothing.
+    ui.tap(GamepadButton::DPadRight);
+    assert_eq!(carry_verbs(&ui, root), ["Sort", "Back"]);
+    // blade_4: 10 against the worn 6.
+    ui.tap(GamepadButton::DPadRight);
+    ui.frames(2);
+    assert_eq!(ui.text_of(view.name), "blade 4");
+    assert_eq!((ui.text_of(view.number), ui.text_of(view.delta)), ("10".into(), "+4".into()));
+    assert!(shown(&ui, view.arrow));
+    assert!(ui.class_of(view.delta).contains("better") && !ui.class_of(view.arrow).contains("down"));
+}
+
+/// The top row: an icon per tab (the word where there is none), the selected tab's word, and the sort control.
+#[test]
+fn carry_tabs_are_icons_and_the_sort_control_cycles() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 12);
+    let view = carry(&ui, root);
+    let tab = |ui: &Ui, i| inventory(ui, root).1.tab(i).unwrap();
+    assert_eq!(ui.text_of(tab(&ui, 0)), "", "an icon, no word");
+    assert_eq!(with_class(&ui, tab(&ui, 1), "sf-carry-tab-icon").len(), 1);
+    assert_eq!(ui.text_of(tab(&ui, 2)), "Odds", "no icon: the word");
+    assert_eq!(ui.text_of(view.tab_name), "All");
+    ui.tap(GamepadButton::RightTrigger);
+    assert_eq!(ui.text_of(view.tab_name), "Gear");
+    assert!(ui.class_of(tab(&ui, 1)).contains("selected"));
+    ui.tap(GamepadButton::LeftTrigger);
+
+    assert_eq!(ui.text_of(view.sort), "Bag");
+    ui.tap(GamepadButton::RightThumb);
+    assert_eq!(ui.text_of(view.sort), "Value");
+    let order = visible(&mut ui, root);
+    let values: Vec<i64> = order.iter().map(|s| inventory(&ui, root).0.view.row(*s).unwrap().info.value).collect();
+    assert!(values.windows(2).all(|w| w[0] >= w[1]), "{values:?}");
+    ui.world_mut().trigger(Activate { entity: view.sort });
+    ui.frames(2);
+    assert_eq!(ui.text_of(view.sort), "Bag", "a click does the same, and it wraps");
+}
+
+/// Owner 2026-12-16 ("clicking makes the cursor go down"): the mouse never scrolls the grid. After the arrows went down
+/// the list, hovering and using up items under the pointer leaves the list where it is and the focus where it was.
+#[test]
+fn carry_hover_and_use_never_move_the_list() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 1000);
+    for _ in 0..24 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    // The wheel goes back up by a row and a half: the last visible row is cut.
+    {
+        let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+        let row = screen.grid.cell_extent();
+        screen.grid.scroll_by(-5.5 * row);
+    }
+    ui.frames(2);
+    let scroll = |ui: &Ui| inventory(ui, root).0.grid.scroll();
+    let at = scroll(&ui);
+    assert!(at > 0.0);
+    let order = visible(&mut ui, root);
+    let columns = inventory(&ui, root).0.grid.columns();
+    let (extent, viewport) = {
+        let grid = &inventory(&ui, root).0.grid;
+        (grid.cell_extent(), grid.viewport())
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a small row number
+    let last_row = ((at + viewport) / extent).floor() as usize;
+    for index in [(last_row - 2) * columns + 1, last_row * columns + 2] {
+        let cell = inventory(&ui, root).1.cell_of(order[index]).expect("in the window");
+        hover(&mut ui, cell);
+        assert!((scroll(&ui) - at).abs() < 0.01, "hover scrolled to {} from {at}", scroll(&ui));
+    }
+    // Uses up the hovered stack, three times at the same place.
+    let index = last_row * columns + 2;
+    for _ in 0..3 {
+        let stack = inventory(&ui, root).0.view.focus().unwrap();
+        assert_eq!(visible(&mut ui, root)[index], stack);
+        ui.world_mut().resource_scope(|world, mut demo: Mut<DemoInventory>| {
+            let count = demo.loadout.inventory().get(stack).unwrap().count;
+            demo.loadout.take(stack, count).unwrap();
+            let mut screen = world.get_mut::<InventoryScreen>(root).unwrap();
+            screen.view.sync(&demo.loadout, &demo.equip.table, &demo.catalog);
+        });
+        ui.frames(2);
+        let now = inventory(&ui, root).0.view.focus().unwrap();
+        assert_eq!(visible(&mut ui, root)[index], now, "the next item takes the place of the used one");
+        assert!((scroll(&ui) - at).abs() < 0.01, "use scrolled to {} from {at}", scroll(&ui));
+    }
+}
+
+/// The scrollbar: wide under the pointer; a drag and a press on its strip go anywhere in the list at once.
+#[test]
+fn carry_scrollbar_widens_drags_and_jumps() {
+    use bevy::picking::events::PointerPress;
+    use bevy::picking::pointer::PointerButton;
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 1000);
+    let track = with_class(&ui, root, "sf-carry-scroll")[0];
+    let thumb = with_class(&ui, root, "sf-carry-scroll-thumb")[0];
+    let width = |ui: &Ui| rect_of(ui, thumb).1.x - rect_of(ui, thumb).0.x;
+    let middle = |ui: &Ui| rect_of(ui, thumb).1.x.midpoint(rect_of(ui, thumb).0.x);
+    let (thin, centre) = (width(&ui), middle(&ui));
+    hover(&mut ui, track);
+    assert!(width(&ui) > thin * 1.5, "{} from {thin}", width(&ui));
+    assert!((middle(&ui) - centre).abs() <= 1.0, "it grows to both sides: {} from {centre}", middle(&ui));
+    let (top, bottom) = rect_of(&ui, track);
+    let at = |y: f32| Vec2::new(top.x + 2.0, top.y + (bottom.y - top.y) * y);
+    let grid = |ui: &Ui| inventory(ui, root).0.grid.thumb().unwrap();
+    let length = grid(&ui).1;
+    // Pressed in the middle: the bar's middle goes there. Dragged to the end and past it: the end.
+    let (mut pointer, hit) = pointer_hit(&mut ui);
+    pointer.position = at(0.5);
+    let press = PointerPress { entity: track, pointer: pointer.clone(), hit, button: PointerButton::Primary, count: 1 };
+    ui.world_mut().trigger(press);
+    ui.frames(2);
+    assert!((grid(&ui).0 + length / 2.0 - 0.5).abs() < 0.01, "{:?}", grid(&ui));
+    for (y, want) in [(0.25, 0.25 - length / 2.0), (1.4, 1.0 - length), (-0.3, 0.0)] {
+        pointer.position = at(y);
+        ui.world_mut().trigger(PointerDrag {
+            entity: track,
+            pointer: pointer.clone(),
+            button: PointerButton::Primary,
+            distance: Vec2::ZERO,
+            delta: Vec2::ZERO,
+        });
+        ui.frames(2);
+        assert!((grid(&ui).0 - want).abs() < 0.01, "dragged to {y}: {:?}, not {want}", grid(&ui));
+    }
+    unhover(&mut ui, track);
+    assert!(width(&ui) > thin * 1.5, "still held");
+}
+
+/// The wheel: the list eases to its new place and stops there; a key press ends the glide.
+#[test]
+fn carry_wheel_glides_and_settles() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 1000);
+    let row = inventory(&ui, root).0.grid.cell_extent();
+    let scroll = |ui: &Ui| inventory(ui, root).0.grid.scroll();
+    let notch = |ui: &mut Ui| {
+        ui.world_mut().write_message(bevy::input::mouse::MouseWheel {
+            unit: bevy::input::mouse::MouseScrollUnit::Line,
+            x: 0.0,
+            y: -1.0,
+            window: Entity::PLACEHOLDER,
+            phase: bevy::input::touch::TouchPhase::Moved,
+        });
+    };
+    notch(&mut ui);
+    ui.frames(1);
+    let first = scroll(&ui);
+    assert!(first > 0.0 && first < row, "answers in the same frame, not there yet: {first} of {row}");
+    notch(&mut ui);
+    ui.frames(60);
+    assert!((scroll(&ui) - 2.0 * row).abs() < 0.01, "two notches, two rows: {} of {row}", scroll(&ui));
+}
+
+/// Owner 2026-12-16 ("C doesn't sort but pushes the slider down"): a new order starts at its first item, at the top; so
+/// does a category that doesn't hold the focused item.
+#[test]
+fn carry_a_new_order_or_category_starts_at_the_top() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 1000);
+    for _ in 0..12 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert!(inventory(&ui, root).0.grid.scroll() > 0.0);
+    ui.tap(GamepadButton::RightThumb);
+    let first = visible(&mut ui, root)[0];
+    let screen = inventory(&ui, root).0;
+    assert_eq!((screen.view.focus(), screen.grid.scroll()), (Some(first), 0.0));
+
+    for _ in 0..12 {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    // A blade or a helm is in Gear; step off to bread, which is not.
+    let order = visible(&mut ui, root);
+    let screen = inventory(&ui, root).0;
+    let at = order.iter().position(|s| Some(*s) == screen.view.focus()).unwrap();
+    let bread = order[at..].iter().copied().find(|s| screen.view.row(*s).unwrap().info.category.as_str() == "food").unwrap();
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_focus(Some(bread));
+    ui.frames(2);
+    ui.tap(GamepadButton::RightTrigger);
+    let first = visible(&mut ui, root)[0];
+    let screen = inventory(&ui, root).0;
+    assert_eq!((screen.view.focus(), screen.grid.scroll()), (Some(first), 0.0));
+}
+
+/// Looking at a new item clears its marker; an empty tab says so.
+#[test]
+fn carry_new_marker_clears_on_focus_and_an_empty_bag_says_so() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 12);
+    let second = visible(&mut ui, root)[1];
+    let item = inventory(&ui, root).0.view.row(second).unwrap().stack.item.clone();
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_new([item].into_iter().collect());
+    ui.frames(2);
+    let marker = |ui: &Ui| {
+        let cell = inventory(ui, root).1.cell_of(second).unwrap();
+        ui.class_of(with_class(ui, cell, "sf-carry-marker")[0])
+    };
+    assert!(marker(&ui).contains("new"), "{}", marker(&ui));
+    ui.tap(GamepadButton::DPadRight);
+    assert!(!marker(&ui).contains("new"), "seen: {}", marker(&ui));
+
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 0);
+    assert_eq!(ui.text_of(carry(&ui, root).name), "Nothing here");
+    assert_eq!(carry_verbs(&ui, root), ["Sort", "Back"]);
 }
 
 fn inventory(ui: &Ui, root: Entity) -> (&InventoryScreen, &InventoryParts) {
@@ -819,7 +1148,7 @@ fn inventory_tooltip_follows_focus_with_comparison() {
     ui.frames(2);
     let (screen, parts) = inventory(&ui, root);
     let focused = screen.view.focus().unwrap();
-    let tooltip = parts.tooltip();
+    let tooltip = parts.tooltip().expect("the window's tooltip");
     // Beside the focused cell: same top, just right of it (or left at the screen's edge).
     let rect = |e| {
         let node = ui.world().get::<ComputedNode>(e).unwrap();
@@ -2846,4 +3175,18 @@ fn dialogue_option_rows_are_numbered_greyed_and_pickable() {
         screen.view.entries().any(|e| matches!(&e.kind, sf_rpg_ui::EntryKind::Chosen { label } if label == "Leave")),
         "the pick is echoed"
     );
+}
+
+/// The category band shows the keys that change it at its ends, as the player's keyboard prints them.
+#[test]
+fn carry_band_shows_its_keys() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 40);
+    let [before, after] = carry(&ui, root).tab_keys;
+    assert_eq!((ui.text_of(before), ui.text_of(after)), ("Q".to_owned(), "E".to_owned()));
+    let band = rect_of(&ui, with_class(&ui, root, "sf-carry-tabs")[0]);
+    assert!(rect_of(&ui, before).1.x <= band.0.x && rect_of(&ui, after).0.x >= band.1.x, "one at each end");
+    ui.world_mut().resource_mut::<UiKeymap>().0.key_names = sf_ui::KeyNames::for_windows_layout(0x040C);
+    ui.frames(2);
+    assert_eq!((ui.text_of(before), ui.text_of(after)), ("A".to_owned(), "E".to_owned()));
 }

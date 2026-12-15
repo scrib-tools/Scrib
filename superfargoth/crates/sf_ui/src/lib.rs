@@ -85,7 +85,7 @@ pub use ids::{
     ColumnId, InputContextId, ListId, ModId, PresetId, ScreenId, SettingKey, SlotId, TemplateId,
     ThemeId,
 };
-pub use input::{Device, Glyph, Input, InputKind, Mods, Overlap, PadFamily, glyph, overlap};
+pub use input::{Device, Glyph, Input, InputKind, KeyNames, Mods, Overlap, PadFamily, glyph, glyph_named, overlap};
 pub use keymap::{
     ActionDef, ActionRef, ActionShape, Conflict, InputValidator, KeybindRow, Keymap, KeymapError,
     KeymapIssue, PressMode, Proposal, Resolution, SlotRef,

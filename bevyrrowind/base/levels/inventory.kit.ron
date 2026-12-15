@@ -9,17 +9,19 @@ Kit(
       Button( id: "fill", label: "Fill past capacity", action: "fill" ),
       Readout( id: "pack", label: "Pack", action: "pack" ),
     ]),
+    ( name: "List", rows: [
+      Slider( id: "cell", label: "Item size", tunable: "ui.inventory.cell_px", min: 56, max: 120, step: 4, unit: "px" ),
+      Slider( id: "ease", label: "Wheel inertia", tunable: "ui.inventory.scroll_ease_s", min: 0, max: 0.4, step: 0.01, unit: "s" ),
+    ]),
     ( name: "Framing", rows: [
       Button( id: "corner", label: "Move to a tight corner", action: "corner" ),
       Button( id: "centre", label: "Back to the middle", action: "centre" ),
     ]),
   ],
   checks: [
-    ( id: "INV1", look_for: "Press I (pad Y): the screen opens and the camera blends to the player; Esc or I closes it and the camera blends back. Then Add 1,000 items and open it again, and Move to a tight corner and open it again", questions: [
-      "Does the layout read: tabs, the grid and the detail panel on the right, load, money and the verbs legend at the bottom?",
-      "Is the body where you expect it, on the left in the space the list leaves, not hidden behind the list?",
-      "Does the blend in and out feel right (not too slow, no snap, the world view returns as it was)?",
-      "Do the panel buttons work: 1,000 items scroll in the grid, the corner shows the body close up and not inside the wall?",
+    ( id: "INV-C1", look_for: "Press Insert and click Add 1,000 items, close the panel with Insert, then press I (pad Y). Put the mouse on the bar on the right of the grid. Look at the two keys beside the category icons and use them to change category", questions: [
+      "Does the bar widen to both sides now?",
+      "Do the two keys beside the categories match your keyboard, and is the hint clear?",
     ]),
   ],
 )

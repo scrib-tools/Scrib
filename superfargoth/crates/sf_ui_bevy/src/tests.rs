@@ -607,6 +607,28 @@ fn last_used_device_switches_input_mode() {
     assert_eq!(h.app.world().resource::<InputMode>().0, Device::Kbm);
 }
 
+/// A French keyboard types "a" on the key right of Tab: its glyph says A from then on, and no binding is rebuilt.
+#[test]
+fn a_typed_letter_names_its_key() {
+    let mut h = Harness::new();
+    h.app.update();
+    let label = |h: &Harness| {
+        let keymap = h.app.world().resource::<UiKeymap>();
+        keymap.glyph(UiAction::TabPrev, Device::Kbm, PadFamily::Xbox).unwrap().label
+    };
+    assert_eq!(label(&h), "Q");
+    h.app.world_mut().write_message(bevy::input::keyboard::KeyboardInput {
+        key_code: KeyCode::KeyQ,
+        logical_key: bevy::input::keyboard::Key::Character("a".into()),
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+    h.app.update();
+    assert_eq!(label(&h), "A");
+}
+
 #[derive(Resource, Default)]
 struct Rebinds(Vec<sf_ui::RebindEvent>);
 

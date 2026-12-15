@@ -225,6 +225,15 @@ where
         self.move_focus(model, pages.saturating_mul(rows));
     }
 
+    /// Brings the focus in line with the model without [`Self::update`] (a list whose window another
+    /// [`VirtualList`] keeps, such as a grid's): a focused row that left hands focus to the row now at its index.
+    pub fn settle_focus<T>(&mut self, model: &mut ListModel<K, T>) -> Option<usize>
+    where
+        T: ViewModel + PartialEq,
+    {
+        self.resolve_focus(model)
+    }
+
     /// Number of pool slots (row widgets) in use or released so far.
     pub fn pool_len(&self) -> usize {
         self.slots.len()

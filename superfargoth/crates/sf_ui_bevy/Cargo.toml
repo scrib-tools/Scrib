@@ -30,9 +30,15 @@ bevy_text = { version = "0.20", default-features = false }
 parley = { version = "0.11", default-features = false, features = ["std"] }
 bevy_ui.workspace = true
 bevy_ui_widgets.workspace = true
+# The window's arrival: the keyboard layout is read then (`device::read_key_names`).
+bevy_window.workspace = true
 sf_mods.workspace = true
 sf_ui.workspace = true
 workspace-hack.workspace = true
+
+# The keyboard layout, for the key glyphs (`device::read_key_names`); already in the graph through the game's install.
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["ui"] }

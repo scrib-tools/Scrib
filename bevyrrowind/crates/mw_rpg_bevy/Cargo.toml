@@ -22,8 +22,12 @@ bevy_time = { workspace = true, features = ["std"] }
 # Walk-away distance (`dialogue/walk_away.rs`).
 bevy_transform.workspace = true
 bevy_ui.workspace = true
+# A weapon's skill and hands, an armour's weight class (the inventory's line, `inventory_ui::carry_info`; Bevy-free).
+mw_actors.workspace = true
 # The avatar's held items follow the equipped hands (`item_use::hold_equipped`).
 mw_actors_bevy.workspace = true
+# The game's option rows (`player_options`) and, in tests, the shipped records.
+mw_base.workspace = true
 mw_boot_bevy.workspace = true
 mw_controls_bevy.workspace = true
 # Morrowind's MGEF table for the effects glue (`effects`).
@@ -96,8 +100,6 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
-# The shipped records, for tests.
-mw_base.workspace = true
 # The moved tests: the RPG state round trip and the installed game's records.
 mw_install.workspace = true
 mw_vfs.workspace = true

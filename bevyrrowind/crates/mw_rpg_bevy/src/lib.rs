@@ -12,6 +12,7 @@ pub mod effects;
 pub mod inventory;
 pub mod inventory_ui;
 pub mod item_use;
+pub mod player_options;
 pub mod stats;
 
 #[cfg(test)]

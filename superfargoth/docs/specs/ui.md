@@ -423,7 +423,8 @@ slots, defaults, `required`, scopes): conflicts when scopes meet and inputs over
 `propose` → `apply(Swap | Unbind | KeepBoth)`, required actions keep a binding per device, resets,
 `rows(context)`. Capture (`Rebinder`) arms after release, has no cancel input (5 s timeout), and blocks UI
 actions until release. `UiKeymap` is the source of truth (games link their scope to `HUD_SCOPE`); glyphs per
-`GamepadFamily`. Leftovers: layout-aware key labels (AZERTY), per-pad bindings for local co-op.
+`GamepadFamily`. Key glyphs say what the player's
+keyboard prints (`sf_ui::KeyNames`: the Windows layout at start, then each letter typed). Leftover: per-pad bindings for local co-op.
 
 ## Full-screen inventory
 

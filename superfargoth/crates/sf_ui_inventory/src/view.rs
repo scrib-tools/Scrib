@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
 use sf_rpg::{Holder, Loadout, RecordId, RpgEvent, SlotTable, StackId};
 use sf_ui::{
     ListFilter, ListFrame, ListModel, SortSpec, UiValue, VirtualList,
@@ -75,10 +76,21 @@ pub struct SyncReport {
     pub removed: usize,
 }
 
+/// What a cell marks, at most one: the first that applies, in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marker {
+    /// Picked up since the player last looked at it.
+    New,
+    /// Equipped.
+    Worn,
+}
+
 /// The current sort: one column, plus the fixed tie-breaks (name, then inventory order).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InventorySort {
     pub field: String,
+    #[serde(default)]
     pub descending: bool,
 }
 
@@ -93,8 +105,13 @@ pub struct InventoryView {
     search: String,
     search_fields: Vec<String>,
     sort: Option<InventorySort>,
+    /// A sort of several columns ([`Self::set_sort_chain`]); used while `sort` is `None`.
+    chain: Vec<InventorySort>,
+    new: HashSet<RecordId>,
     pin_equipped: bool,
     totals: Totals,
+    /// Counts the changes of tab, search and sort (a grid shows the focus again after one).
+    arrangement: u64,
 }
 
 impl InventoryView {
@@ -115,8 +132,11 @@ impl InventoryView {
             search: String::new(),
             search_fields: vec!["name".into()],
             sort: None,
+            chain: Vec::new(),
+            new: HashSet::new(),
             pin_equipped: false,
             totals: Totals::default(),
+            arrangement: 0,
         };
         view.apply_sort();
         view.apply_filter();
@@ -265,7 +285,49 @@ impl InventoryView {
         report
     }
 
+    // ------------------------------------------------------------------ markers
+
+    /// The items to mark [`Marker::New`].
+    pub fn set_new(&mut self, items: HashSet<RecordId>) {
+        self.new = items;
+    }
+
+    /// The items marked [`Marker::New`] and not looked at yet.
+    pub fn new_items(&self) -> &HashSet<RecordId> {
+        &self.new
+    }
+
+    /// Whether `stack` is of an item marked new.
+    pub fn is_new(&self, stack: StackId) -> bool {
+        self.row(stack).is_some_and(|r| self.new.contains(&r.stack.item))
+    }
+
+    /// The player looked at `stack`: its item is no longer new. `true` when it was.
+    pub fn seen(&mut self, stack: StackId) -> bool {
+        let item = self.row(stack).map(|r| r.stack.item.clone());
+        item.is_some_and(|i| self.new.remove(&i))
+    }
+
+    /// The one marker of `stack`'s cell.
+    pub fn marker(&self, stack: StackId) -> Option<Marker> {
+        if self.is_new(stack) {
+            return Some(Marker::New);
+        }
+        self.row(stack).is_some_and(ItemRow::is_equipped).then_some(Marker::Worn)
+    }
+
     // ------------------------------------------------------------------ tabs and search
+
+    /// Replaces the tabs (their records changed); the selected tab stays by id, else the first.
+    pub fn set_tabs(&mut self, tabs: Vec<InventoryTab>) {
+        if tabs.is_empty() || tabs == self.tabs {
+            return;
+        }
+        let selected = self.tabs[self.tab].id.clone();
+        self.tab = tabs.iter().position(|t| t.id == selected).unwrap_or(0);
+        self.tabs = tabs;
+        self.apply_filter();
+    }
 
     pub fn tabs(&self) -> &[InventoryTab] {
         &self.tabs
@@ -275,12 +337,15 @@ impl InventoryView {
         self.tab
     }
 
-    /// Selects a tab (clamped).
+    /// Selects a tab (clamped). A focused stack it doesn't hold hands focus to its first one.
     pub fn set_tab(&mut self, index: usize) {
         let index = index.min(self.tabs.len() - 1);
         if index != self.tab {
             self.tab = index;
             self.apply_filter();
+            if self.focus().is_some_and(|f| !self.visible().contains(&f)) {
+                self.focus_first();
+            }
         }
     }
 
@@ -329,6 +394,7 @@ impl InventoryView {
         filter.search.clone_from(&self.search);
         filter.search_fields.clone_from(&self.search_fields);
         self.list.set_filter(filter);
+        self.arrangement += 1;
         self.nav.reveal_focus();
     }
 
@@ -341,6 +407,14 @@ impl InventoryView {
     /// Sorts by a row field (`None` = inventory order). Ties go by name, then inventory order.
     pub fn set_sort(&mut self, sort: Option<InventorySort>) {
         self.sort = sort;
+        self.apply_sort();
+    }
+
+    /// Sorts by several columns in turn (an `inv.sort` record); ties keep inventory order. Replaces
+    /// [`InventoryView::set_sort`].
+    pub fn set_sort_chain(&mut self, keys: &[InventorySort]) {
+        self.sort = None;
+        self.chain = keys.to_vec();
         self.apply_sort();
     }
 
@@ -391,9 +465,12 @@ impl InventoryView {
             if s.field != "name" {
                 keys.push(spec("name", false));
             }
+        } else {
+            keys.extend(self.chain.iter().map(|s| spec(&s.field, s.descending)));
         }
         // Remaining ties keep inventory order (the list's insertion order).
         self.list.set_sort_keys(keys);
+        self.arrangement += 1;
         self.nav.reveal_focus();
     }
 
@@ -410,6 +487,21 @@ impl InventoryView {
 
     pub fn set_focus(&mut self, stack: Option<StackId>) {
         self.nav.set_focus(stack);
+    }
+
+    /// Focuses the first visible stack.
+    pub fn focus_first(&mut self) {
+        self.nav.focus_index(&mut self.list, 0);
+    }
+
+    /// The focus's view index. A focused stack that left the list (used up, filtered out) hands focus to the one now at
+    /// its place; call it every frame, so that place is known when it leaves.
+    pub fn settle_focus(&mut self) -> Option<usize> {
+        self.nav.settle_focus(&mut self.list)
+    }
+
+    pub(crate) fn arrangement(&self) -> u64 {
+        self.arrangement
     }
 
     /// D-pad / arrows: move focus by rows.

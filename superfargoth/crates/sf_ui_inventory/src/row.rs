@@ -35,6 +35,7 @@ impl ItemRow {
 pub const ROW_FIELDS: &[&str] = &[
     "name",
     "category",
+    "rank",
     "count",
     "weight",
     "total_weight",
@@ -62,6 +63,7 @@ impl ViewModel for ItemRow {
         Some(match name {
             "name" => info.name.as_str().into(),
             "category" => info.category.as_str().into(),
+            "rank" => i64::from(info.rank).into(),
             "count" => self.stack.count.into(),
             "weight" => info.weight.into(),
             "total_weight" => (f64::from(info.weight) * f64::from(self.stack.count)).into(),

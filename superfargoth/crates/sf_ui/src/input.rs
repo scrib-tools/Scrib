@@ -304,9 +304,59 @@ pub struct Glyph {
     pub icons: Vec<String>,
 }
 
-/// Glyph of an input name, for the given pad family. `None` for names that
-/// don't parse.
+/// What the player's keyboard prints on its letter keys. Bindings name a key by its place (`KeyQ` is the one right of Tab),
+/// which prints another letter on other layouts (A on a French keyboard). Starts from the layout the system reports and
+/// learns from each press; without an entry the US letter shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyNames(std::collections::BTreeMap<String, String>);
+
+impl KeyNames {
+    /// The letters of a Windows keyboard layout (the low word of its id, a language id); US ones when it isn't listed.
+    pub fn for_windows_layout(language: u16) -> Self {
+        let moved: &[(&str, &str)] = match language {
+            // French (France, Belgium), Dutch (Belgium): AZERTY.
+            0x040C | 0x080C | 0x0813 => &[
+                ("KeyQ", "A"),
+                ("KeyA", "Q"),
+                ("KeyW", "Z"),
+                ("KeyZ", "W"),
+                ("KeyM", ","),
+                ("Semicolon", "M"),
+            ],
+            // German (Germany, Switzerland, Austria), French (Switzerland), Hungarian, Croatian, Slovenian: QWERTZ.
+            0x0407 | 0x0807 | 0x0C07 | 0x100C | 0x040E | 0x041A | 0x0424 => &[("KeyY", "Z"), ("KeyZ", "Y")],
+            _ => &[],
+        };
+        Self(moved.iter().map(|(key, print)| ((*key).to_owned(), (*print).to_owned())).collect())
+    }
+
+    /// The key at `base` just typed `text`. Only letters count (a digit's or a sign's text changes with Shift and `AltGr`).
+    /// Whether it told something new.
+    pub fn learn(&mut self, base: &str, text: &str) -> bool {
+        let mut chars = text.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else { return false };
+        let print: String = c.to_uppercase().collect();
+        if !c.is_alphabetic() || base.starts_with("Digit") || self.label(base) == print {
+            return false;
+        }
+        self.0.insert(base.to_owned(), print);
+        true
+    }
+
+    /// What the key at `base` is called.
+    pub fn label(&self, base: &str) -> String {
+        self.0.get(base).cloned().unwrap_or_else(|| key_label(base))
+    }
+}
+
+/// [`glyph_named`] on a US keyboard.
 pub fn glyph(name: &str, family: PadFamily) -> Option<Glyph> {
+    glyph_named(name, family, &KeyNames::default())
+}
+
+/// Glyph of an input name, for the given pad family and keyboard. `None` for names that
+/// don't parse.
+pub fn glyph_named(name: &str, family: PadFamily, names: &KeyNames) -> Option<Glyph> {
     let input = Input::parse(name).ok()?;
     let mut icons: Vec<String> = input.mods.labels().map(|m| format!("mod-{m}")).collect();
     let mut label = String::new();
@@ -316,7 +366,7 @@ pub fn glyph(name: &str, family: PadFamily) -> Option<Glyph> {
     }
     let base = input.base;
     let (text, icon) = match input.kind {
-        InputKind::Key => (key_label(base), format!("key-{base}")),
+        InputKind::Key => (names.label(base), format!("key-{base}")),
         InputKind::Mouse => (format!("Mouse {base}"), format!("mouse-{base}")),
         InputKind::Pad => (
             pad_label(base, family).map_or_else(|| base.to_owned(), str::to_owned),

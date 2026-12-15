@@ -1,0 +1,124 @@
+//! The game's own rows of the options screen, from `base/ui/options.ron`: `ui.setting` records whose id is a tunable's
+//! name. The player's value is kept in the profile by the settings store and written to the tunable at `User`, live.
+
+use bevy_app::{App, Plugin, PreUpdate};
+use bevy_ecs::prelude::*;
+use bevy_log::warn;
+use sf_records::{RecordDb, RecordFormat};
+use sf_tunables_bevy::{SetBy, Tunables, Value};
+use sf_ui::{SettingValue, SettingsStore, UiRegistry};
+use sf_ui_bevy::{UiRegistryRes, UiSettingsStore};
+
+/// The rows' file in the game's base.
+const FILE: &str = "ui/options.ron";
+
+/// The rows as a registry.
+///
+/// # Panics
+/// If the shipped file doesn't parse (its test reads it).
+#[must_use]
+pub fn registry() -> UiRegistry {
+    let mut db = RecordDb::new();
+    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
+    let base = db.add_source("bevyrrowind", &[]);
+    let outcome = sf_records::apply_record_file(&mut db, base, &mw_base::GAME.text(FILE), RecordFormat::Ron).expect("option rows");
+    assert!(outcome.errors.is_empty(), "option rows: {:?}", outcome.errors);
+    let (registry, conflicts) = UiRegistry::build(&db);
+    assert!(conflicts.is_empty(), "option rows: {conflicts:?}");
+    registry
+}
+
+/// What the player's rows are and were set to last.
+#[derive(Resource, Default)]
+struct Rows(Vec<(String, Option<SettingValue>)>);
+
+/// Adds the rows to the options screen and keeps their tunables at the player's values.
+pub struct PlayerOptionsPlugin;
+
+impl Plugin for PlayerOptionsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Rows>().add_systems(PreUpdate, apply);
+    }
+
+    /// Once every plugin is built: the registry and the store are there.
+    fn cleanup(&self, app: &mut App) {
+        let page = registry();
+        let world = app.world_mut();
+        let Some(mut ui) = world.get_resource_mut::<UiRegistryRes>() else { return };
+        ui.0.extend_settings(&page);
+        if let Some(mut store) = world.get_resource_mut::<UiSettingsStore>() {
+            for issue in store.0.add_settings(&page) {
+                warn!("option rows: {issue:?}");
+            }
+        }
+        // A value at its default leaves the tunable to its other layers until the player changes it.
+        let defaults = SettingsStore::new(&page);
+        let rows = page.settings().filter(|d| d.source.is_some()).map(|d| d.id.as_str().to_owned());
+        world.resource_mut::<Rows>().0 = rows.map(|key| (key.clone(), defaults.get(&key).cloned())).collect();
+    }
+}
+
+/// The store changed: each row's new value goes to its tunable.
+fn apply(store: Option<Res<UiSettingsStore>>, tunables: Option<ResMut<Tunables>>, mut rows: ResMut<Rows>) {
+    let (Some(store), Some(mut tunables)) = (store, tunables) else { return };
+    if !store.is_changed() {
+        return;
+    }
+    for (key, last) in &mut rows.0 {
+        let now = store.0.get(key).cloned();
+        if now == *last {
+            continue;
+        }
+        last.clone_from(&now);
+        let Some(id) = tunables.id(key) else {
+            warn!("option rows: {key} is no tunable");
+            continue;
+        };
+        let value = match now {
+            Some(SettingValue::Int(v)) => Value::Int(v),
+            Some(SettingValue::Float(v)) => Value::Float(v),
+            Some(SettingValue::Bool(v)) => Value::Bool(v),
+            Some(SettingValue::Text(v)) => Value::Str(v),
+            None => continue,
+        };
+        if let Err(e) = tunables.set_noted(id, value, SetBy::User, Some("options menu".to_owned())) {
+            warn!("option rows: {key}: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sf_ui_screens::InventoryGridStyle;
+
+    use super::*;
+
+    /// Every row names a tunable within its range, has its words, and the player's choice reaches the inventory's cells.
+    #[test]
+    fn the_item_size_option_reaches_the_grid() {
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+        crate::inventory_ui::bind_camera_settings(&mut app);
+        let empty = UiRegistry::build(&RecordDb::new()).0;
+        app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
+        app.add_plugins(PlayerOptionsPlugin);
+        app.finish();
+        app.cleanup();
+        app.update();
+        let words = mw_base::GAME.text("l10n/en/bevyrrowind.ftl");
+        for d in registry().settings().filter(|d| d.source.is_some()) {
+            assert!(app.world().resource::<Tunables>().id(d.id.as_str()).is_some(), "{}", d.id.as_str());
+            for key in [Some(&d.def.label), d.def.description.as_ref()].into_iter().flatten() {
+                assert!(words.contains(&format!("\n{key} = ")), "{key}");
+            }
+        }
+        let cell = |app: &App| app.world().resource::<InventoryGridStyle>().quiet_cell;
+        assert!((cell(&app) - 84.0).abs() < 1e-6);
+        for (size, want) in [(56, 56.0), (120, 120.0), (84, 84.0)] {
+            app.world_mut().resource_mut::<UiSettingsStore>().0.set("ui.inventory.cell_px", SettingValue::Int(size)).unwrap();
+            app.update();
+            app.update();
+            assert!((cell(&app) - want).abs() < 1e-6, "{} not {want}", cell(&app));
+        }
+    }
+}

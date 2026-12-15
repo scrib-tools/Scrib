@@ -109,3 +109,34 @@ pub fn glyph(
 ) -> Option<Glyph> {
     keymap.glyph(action, device, family)
 }
+
+/// The letters of the keyboard layout Windows starts with, for the key glyphs, once there is a real window (a headless run
+/// keeps the US names); other systems learn them by [`learn_key_names`].
+#[cfg(windows)]
+pub(crate) fn read_key_names(opened: Query<(), Added<bevy_window::RawHandleWrapper>>, mut keymap: ResMut<UiKeymap>) {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+
+    if opened.is_empty() {
+        return;
+    }
+    let root = RegKey::predef(HKEY_CURRENT_USER);
+    let value = |key: &str, name: &str| root.open_subkey(key).ok()?.get_value::<String, _>(name).ok();
+    let Some(first) = value("Keyboard Layout\\Preload", "1") else { return };
+    // A language typed on another language's keyboard is listed as a substitute.
+    let layout = value("Keyboard Layout\\Substitutes", &first).unwrap_or(first);
+    if let Ok(id) = u32::from_str_radix(&layout, 16) {
+        #[allow(clippy::cast_possible_truncation)] // the low word is the language
+        let names = sf_ui::KeyNames::for_windows_layout(id as u16);
+        keymap.bypass_change_detection().0.key_names = names;
+    }
+}
+
+/// Each letter typed tells what its key prints (another system, a layout changed while playing).
+pub(crate) fn learn_key_names(mut keys: MessageReader<KeyboardInput>, mut keymap: ResMut<UiKeymap>) {
+    for key in keys.read().filter(|k| k.state == ButtonState::Pressed) {
+        if let bevy_input::keyboard::Key::Character(text) = &key.logical_key {
+            // The bindings are the same: nothing to rebuild.
+            keymap.bypass_change_detection().0.key_names.learn(&format!("{:?}", key.key_code), text);
+        }
+    }
+}

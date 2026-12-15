@@ -75,6 +75,14 @@ pub struct ScreenColors {
     pub cell: Color,
     pub bar_track: Color,
     pub bar_fill: Color,
+    /// The quiet style (inventory.md "Style"): over the world behind a full-screen view, behind a cell, the one accent
+    /// (focus and only focus), text on a light plate, and a change for the better or the worse.
+    pub scrim: Color,
+    pub plate: Color,
+    pub accent: Color,
+    pub ink: Color,
+    pub better: Color,
+    pub worse: Color,
     /// Outline of the focused part while focus is visible; `None` for a theme that shows focus
     /// itself (`:focus-visible`).
     pub focus_ring: Option<Color>,
@@ -94,6 +102,12 @@ impl Default for ScreenColors {
             cell: Color::srgba(0.2, 0.18, 0.15, 0.9),
             bar_track: Color::srgba(0.0, 0.0, 0.0, 0.6),
             bar_fill: Color::srgb(0.75, 0.2, 0.15),
+            scrim: Color::srgba(0.03, 0.03, 0.04, 0.88),
+            plate: Color::srgba(1.0, 1.0, 1.0, 0.05),
+            accent: Color::srgb(0.94, 0.71, 0.36),
+            ink: Color::srgb(0.08, 0.08, 0.1),
+            better: Color::srgb(0.5, 0.84, 0.65),
+            worse: Color::srgb(1.0, 0.58, 0.52),
             focus_ring: Some(Color::srgb(0.98, 0.82, 0.45)),
             font_size: 18.0,
         }

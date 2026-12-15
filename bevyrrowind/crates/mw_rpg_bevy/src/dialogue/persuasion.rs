@@ -63,7 +63,7 @@ pub fn persuasion_kind(option: &ActionId) -> Option<PersuasionKind> {
 }
 
 /// A string GMST, trimmed (`fallback` when missing, not a string, or blank).
-pub(super) fn gmst_text(db: &RecordDb, name: &str, fallback: &str) -> String {
+pub(crate) fn gmst_text(db: &RecordDb, name: &str, fallback: &str) -> String {
     match db.get::<GameSetting>(&RecordId::new(name)).map(|g| &g.value) {
         Some(GameSettingValue::String(s)) if !s.trim().is_empty() => s.trim().to_owned(),
         _ => fallback.to_owned(),

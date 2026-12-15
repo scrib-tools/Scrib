@@ -92,6 +92,7 @@ use global_scripts::ScriptLocals;
 /// The `mw/scripts` section's parts ([`ScriptsSave`]; v1 held a `GlobalsSnapshot` only) and the
 /// local instances' key ([`GlobalScripts::locals`]).
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
+pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
 pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, seed_store, trade_config};
 
@@ -1431,6 +1432,13 @@ fn track_actors(
 /// no menu under it, left the cursor grabbed and hidden).
 fn menu_open(stack: &ScreenStackRes) -> bool {
     stack.0.top(Layer::Menu).is_some() || stack.0.top(Layer::Modal).is_some()
+}
+
+/// Run condition: a menu or a modal has the keyboard (development letter keys stay quiet then: a menu uses the same
+/// letters).
+#[allow(clippy::needless_pass_by_value)] // system parameter
+pub fn menu_has_keyboard(stack: Option<Res<ScreenStackRes>>) -> bool {
+    stack.is_some_and(|s| menu_open(&s))
 }
 
 fn shift(keys: &ButtonInput<KeyCode>) -> bool {

@@ -48,6 +48,7 @@
 //!
 //! Nothing here names a game: content packs bring names, icons, themes and the host logic.
 
+mod carry;
 pub mod container;
 pub mod dialogue;
 pub mod hud;
@@ -79,6 +80,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use sf_ui_bevy::{ScreenStackRes, UiScreenRoot, UiSystems, UiTextSystems};
 
+pub use carry::CarryView;
 pub use container::{
     ContainerButton, ContainerEvent, ContainerIntent, ContainerPane, ContainerParts,
     ContainerScreen, ContainerSide,
@@ -175,6 +177,12 @@ impl Plugin for SfScreensPlugin {
             .add_observer(inventory::on_cell_drag_end)
             .add_observer(inventory::on_cell_drop)
             .add_observer(inventory::on_inventory_removed)
+            .add_observer(inventory::on_scrollbar_press)
+            .add_observer(inventory::on_scrollbar_drag)
+            .add_observer(inventory::on_scrollbar_drag_end)
+            .add_observer(inventory::on_scrollbar_release)
+            .add_observer(inventory::on_scrollbar_over)
+            .add_observer(inventory::on_scrollbar_out)
             .add_observer(container::on_container_button)
             .add_observer(container::on_container_cell_over)
             .add_observer(container::on_container_drag_start)
@@ -246,8 +254,8 @@ impl Plugin for SfScreensPlugin {
                     replies::tick_reply_panel,
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
-                    inventory::sync_inventory,
-                    inventory::sync_character_footer,
+                    (inventory::sync_inventory, inventory::sync_scrollbars).chain(),
+                    carry::sync_carry,
                     container::sync_container,
                     trade::sync_trade,
                     service_list::sync_service_list,
