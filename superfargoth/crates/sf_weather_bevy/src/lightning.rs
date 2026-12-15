@@ -28,6 +28,7 @@ use bevy_transform::components::{GlobalTransform, Transform};
 use sf_atmos_bevy::{CloudCamera, CloudsOrigin, GlowReach, FroxelFogExt, FroxelFogMaterial, FroxelVolume};
 use sf_diag_bevy::DiagCounters;
 use sf_precip_bevy::Precip;
+use sf_render_order_bevy::DrawBand;
 use sf_sky_bevy::ExposureReadout;
 use sf_tunables::{Def, Group, Lifetime, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -577,8 +578,9 @@ pub fn draw_bolts(
                     MeshMaterial3d(materials.add(FroxelFogMaterial { base: black(), extension })),
                     Transform::IDENTITY,
                     Visibility::Hidden,
-                    // The warm-up must be drawn wherever the camera looks.
+                    // The warm-up must be drawn wherever the camera looks. No AABB: sorted by its foot.
                     NoFrustumCulling,
+                    DrawBand::Sorted,
                     Name::new(if branches { "weather/bolt/branches" } else { "weather/bolt/channel" }),
                 ));
             }

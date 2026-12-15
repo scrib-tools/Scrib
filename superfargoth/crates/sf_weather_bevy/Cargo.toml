@@ -40,6 +40,8 @@ bevy_math = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_precip_bevy.workspace = true
+# The bolts' place among the translucents (`DrawBand`).
+sf_render_order_bevy = { path = "../sf_render_order_bevy", version = "0.1.0" }
 sf_records.workspace = true
 # The look scales on the weather's haze and fog (`sky.haze.scale`, `sky.fog.scale`).
 sf_tunables.workspace = true

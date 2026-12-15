@@ -9940,6 +9940,7 @@ dependencies = [
  "sf_diag_bevy",
  "sf_precip_bevy",
  "sf_records",
+ "sf_render_order_bevy",
  "sf_sky_bevy",
  "sf_surface",
  "sf_tunables",

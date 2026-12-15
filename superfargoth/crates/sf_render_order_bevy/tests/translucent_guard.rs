@@ -24,7 +24,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // `Missing`, `Own`: no framework site is unfogged or self-fogged today.
+#[allow(dead_code)] // `Missing`: no framework site is unfogged today.
 enum Fog {
     /// The material binds `TranslucentFog` and its shader imports
     /// `sf_render_order_bevy::translucent_fog` (render-order.md rule 1).
@@ -32,7 +32,7 @@ enum Fog {
     /// Drawn in the transmissive phase (before the sky and the fog composite) and depth-writing:
     /// fogged by the composite like opaque geometry (render-order.md "Frame graph", W-ORDER).
     Composite,
-    /// The crate fogs it its own way (documented in its spec).
+    /// The crate fogs it its own way (documented in its spec), or draws it with `sf_atmos_bevy`'s `FroxelFogMaterial`.
     Own,
     /// The host must fog it (e.g. swap to `FroxelFogMaterial`): a tracked gap.
     Host,
@@ -45,6 +45,8 @@ enum Fog {
 enum Placement {
     /// Mesh AABB matches where it draws: Bevy's sort key is meaningful.
     World,
+    /// World-placed without an AABB: sorted by its entity origin, which stands where it draws (says so with `DrawBand::Sorted`).
+    WorldOrigin,
     /// Positions come from the shader (entity at the origin).
     ShaderPlaced,
     /// Follows the camera.
@@ -67,6 +69,7 @@ const SITES: &[Site] = &[
     Site { file: "sf_precip_bevy/src/lib.rs", what: "PrecipMaterial (camera-wrapped rain/snow boxes)", fog: Fog::Froxel, placement: Placement::ShaderPlaced, violation: None },
     Site { file: "sf_surface_bevy/src/kickup.rs", what: "KickupMaterial (shader-flown snow/ash puffs, one fixed mesh)", fog: Fog::Froxel, placement: Placement::ShaderPlaced, violation: None },
     Site { file: "sf_water_bevy/src/lib.rs", what: "WaterMaterial (clipmap, refractive)", fog: Fog::Composite, placement: Placement::ShaderPlaced, violation: None },
+    Site { file: "sf_weather_bevy/src/lightning.rs", what: "lightning bolts (additive ribbons, pooled, FroxelFogMaterial)", fog: Fog::Own, placement: Placement::WorldOrigin, violation: None },
     Site { file: "sf_world_bevy/src/spawn.rs", what: "generic model spawn, sf_model Blend -> StandardMaterial", fog: Fog::Host, placement: Placement::World, violation: Some("RO-4") },
 ];
 
