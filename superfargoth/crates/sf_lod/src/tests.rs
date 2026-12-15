@@ -596,6 +596,40 @@ fn blended_proxies_build_at_l1_carry_to_l2_and_drop_at_l3() {
     assert!(l3_blend.mesh.is_none(), "L3 drops pure-blended geometry");
 }
 
+/// A light without a visible source gets no sprite (and no baked point: nothing else reads it), one with keeps
+/// its sprite; the framework default keeps every light's. Made-up adapter: lights named `fill` have no source.
+#[test]
+fn a_light_without_a_visible_source_is_not_baked() {
+    use crate::policy::{FarLight, FarSource};
+
+    struct Fills;
+    impl FarSource for Fills {
+        fn fingerprint(&self) -> [u8; 32] {
+            [9; 32]
+        }
+        fn light(&self, placement: &Placement) -> Option<FarLight> {
+            Some(FarLight { visible_source: placement.base.id.as_str() != "fill", ..FarLight::default() })
+        }
+    }
+
+    let settings = FarBakeSettings::default();
+    let cell = IVec3::new(0, 1, 0);
+    let origin = Partition::STREAMING.cell_origin(cell).to_f64();
+    // Three lights within a metre of each other (one merge cell at L2): two fills and a lantern.
+    let mut placements: Vec<IndexedPlacement> =
+        (0..3).map(|i| placement(i, origin + DVec3::new(20.0 + f64::from(i) * 0.5, 0.0, 20.0), PlacementClass::Light)).collect();
+    for p in &mut placements[..2] {
+        p.placement.base = RecordRef::new("test.object", "fill");
+    }
+    let lookup = |_: &VfsPath| None;
+    let blob = build_l1(Partition::STREAMING, cell, &placements, &lookup, &Fills, &settings).expect("builds");
+    assert_eq!((blob.header.lights, blob.lights.len()), (1, 1), "only the lantern is a point");
+    let all = build_l1(Partition::STREAMING, cell, &placements, &lookup, &DefaultFarSource, &settings).expect("builds");
+    assert_eq!(all.header.lights, 3, "the framework default keeps every light's sprite");
+    let parent = build_parent(NodeKey::of_cell(cell).parent().expect("L2"), Partition::STREAMING, vec![blob], &settings).expect("builds");
+    assert_eq!(parent.header.lights, 1, "merging adds none back");
+}
+
 /// E1c: an adapter's emitter class splits blended groups (same emissive, one classed part, one not), the
 /// classed proxy material keeps the class name and the full-strength colour (the emissive's hue through the
 /// texture average), through the node bytes and into L2; the unclassed one is the plain B5a material.

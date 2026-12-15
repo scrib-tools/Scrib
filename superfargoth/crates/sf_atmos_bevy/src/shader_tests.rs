@@ -566,3 +566,25 @@ fn translucent_media_compiles_and_shares_the_fog_column() {
         assert!(composite.contains("fog_column("), "the composite fogs through the shared column {defs:?}");
     }
 }
+
+/// The GPU side of the guard `sf_atmos::translucent` `blended_and_solid_get_the_same_medium`: both
+/// passes call the shared fog column with a computed bank ratio (never a literal) and put the clouds
+/// in it with the shared function; the media pass marches the banks and reads clouds and sun.
+#[test]
+fn blended_and_solid_surfaces_share_the_medium() {
+    for (file, source) in [("translucent_media", include_str!("shaders/translucent_media.wesl")), ("cloud_composite", include_str!("shaders/cloud_composite.wesl"))] {
+        let calls: Vec<&str> = source.split("= fog_column(").chain(source.split("return fog_column(")).filter(|s| s.starts_with("fx,") || s.starts_with("froxels,")).collect();
+        assert!(!calls.is_empty(), "{file}: no fog_column call");
+        for call in calls {
+            let args: Vec<&str> = call.split(')').next().unwrap().split(',').map(str::trim).collect();
+            assert_eq!(args[7], "ratio", "{file}: the bank modulation of fog_column({})", args.join(", "));
+        }
+        assert!(source.contains("= cloud_in_fog(full, front, "), "{file}: the clouds sit in the shared column");
+    }
+    let wgsl = compile("sf_atmos_bevy::shaders::translucent_media", &[]).unwrap_or_else(|e| panic!("{e}"));
+    for read in ["fog_bank_mask(", "bank_step(", "clouds_before(", "sun_vis_read(", "sample_aerial_key("] {
+        assert!(wgsl.contains(read), "translucent_media never reads {read}");
+    }
+    let (_, size) = struct_layout(&wgsl, "Media");
+    assert_eq!(size, <crate::render::MediaUniform as bevy_render::render_resource::ShaderType>::min_size().get(), "Media layout");
+}

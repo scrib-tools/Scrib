@@ -241,3 +241,28 @@ fn the_emitter_switch_changes_a_glow_material() {
     let at_900 = emissive(&app);
     assert!(at_900.0 > moved.0 && at_900.1 > moved.1, "the value set on classic is live: {at_900:?} vs 500 nits {moved:?}");
 }
+
+// ---- GF-4: the Ghostfence scene (emitters.md E1b, BG-292, BG-294) ----
+
+/// Scene `ghostfence-far` forces the froxel fog on (the fence's blue lights only light fog through it) and the kit has the
+/// switch beside the class's three tint sliders; the flag is the command-line layer, so it beats the saved option that has
+/// the volume off (the owner's `sky.froxels.enabled off`).
+#[test]
+fn the_ghostfence_scene_forces_the_froxel_fog_on_over_a_saved_off() {
+    use sf_tunables_bevy::sf_tunables::{SetBy, Value};
+    let s = scene("ghostfence-far");
+    for want in ["\"--set\", \"sky.froxels.enabled=true\"", "\"--set\", \"render.emitters=classes\"", "\"GF-4\""] {
+        assert!(s.contains(want), "ghostfence-far lacks {want}");
+    }
+    let kit = Kit::parse(&mw_base::GAME.text("levels/ghostfence.kit.ron")).expect("the ghostfence kit parses");
+    let rows: Vec<&str> = kit.tunables().collect();
+    for want in ["sky.froxels.enabled", "render.emitter.forcefield.tint_r", "render.emitter.forcefield.tint_g", "render.emitter.forcefield.tint_b"] {
+        assert!(rows.contains(&want), "the kit has no row for {want}: {rows:?}");
+    }
+    let mut store = crate::perf::tunables::catalog_store().expect("the catalog");
+    let id = store.id("sky.froxels.enabled").expect("in the game's catalog");
+    store.set_by(id, Value::Bool(false), SetBy::User).unwrap();
+    assert_eq!(store.get(id), &Value::Bool(false), "the saved option is off");
+    store.set_by(id, Value::Bool(true), SetBy::CommandLine).unwrap();
+    assert_eq!((store.get(id), store.var(id).set_by()), (&Value::Bool(true), SetBy::CommandLine), "the scene's --set beats it");
+}

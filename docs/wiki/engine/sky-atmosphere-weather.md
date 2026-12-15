@@ -95,8 +95,8 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   Translucents (drawn after the composite) fog themselves with one fetch of the translucent media volume
   (`FroxelVolume` / `sf_render_order_bevy::TranslucentFog`; `translucent_fog.wesl` `froxel_fog_lookup`): the froxels' tiles,
   their slices continued at the same ratio to `sky.translucent_fog.reach_m` (32 km; High 160x90x107,
-  `sf_atmos::translucent::TranslucentGrid`). The compute pass `shaders/translucent_media.wesl` (after the froxel integrate,
-  `render.rs` `trace_pass`) writes per texel what an opaque pixel at that distance gets: the froxel fog, the analytic layers
+  `sf_atmos::translucent::TranslucentGrid`). The compute pass `shaders/translucent_media.wesl` (after the cloud resolve
+  and the sun visibility, `render.rs` `media_pass`) writes per texel what an opaque pixel at that distance gets: the froxel fog, the analytic layers
   past it (`froxel_common.wesl` `fog_column`, shared with the composite) and Bevy's aerial perspective (aerial view LUT,
   mean transmittance), froxels on or off (BG-16; Hillaire 2020 EGSR 5.4). Switch `sky.translucent_fog.far_media` (Features
   panel; off = the froxels alone). Blended `StandardMaterial`s are swapped to `FroxelFogMaterial` (`transparent.rs`,
@@ -147,14 +147,14 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
 Tunables (T5a, quality level at `Preset`): `sky.clouds.map_per_sample` (live, into `Clouds.settings.quality`), `surface.puddles`
 and `surface.shelter` (live, `SurfaceSettings`; `--off puddles|shelter` at `CommandLine`), declared in
 `mw_environment_bevy/src/quality_tunables.rs`, bound by `quality_presets::bind_live`.
-Puddle water level is capped under the height signal's tops: `surface.puddle.level_cap` (0.6, `sf_surface_bevy/src/puddle.rs`,
+Puddle water level is a share of the surface's own relief (terrain: `surface.wesl` `relief`, from each layer's mean and p90 height), capped under the tops; hollows flood from `surface.puddle.flood_start_m`, terrain keeps `surface.wet.ground_film` of the wet film (uniform slot `puddle`). Cap: `surface.puddle.level_cap` (0.6, `sf_surface_bevy/src/puddle.rs`,
 uniform `misc.z`), lifted by terrain hollows (`layer.wesl` `surface_puddle`); twin `sf_surface::layer::puddle_level`.
 
 ## Known limits
 
-- Translucents: no ground-fog bank noise, clouds or rain curtains in front of a blended surface (it shows through a cloud
-  between it and the camera, BG-293); its haze is not shadowed by clouds or terrain (no `V_atmo`); past the reach the last
-  slice holds; the medium is one value per 16 px tile, filtered.
+- Translucents: the media pass (`render.rs` `media_pass`, after the cloud resolve) takes the bank march, clouds, rain and sun
+  visibility of an opaque pixel (BG-16, BG-293), but a surface inside a cloud or rain curtain gets all or none of it (one
+  mean distance per texel); past the reach the last slice holds; the medium is one value per 16 px tile, filtered.
 - `atmosphere_luts` rose 0.36 -> 0.84-0.93 ms with P1 (per-sample term sums); P1b restores stock single fetches, expected
   back near 0.36 ms, not yet measured ([ledger](../../ledger/sky-weather.md)).
 - Local storms seen from outside look like a wall with a shimmering border (WE-10); rain and clouds not drawing over

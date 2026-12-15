@@ -146,7 +146,12 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
 @if(SURFACE_WEATHER)
     n_geo = raised_normal(n_geo, xz, in.raise);
     let dist = distance(view.world_position, in.world_position.xyz);
-    let s = terrain_surface(xz, wpos, dpx, dpy, n_geo, n_geo, dist, in.lod, shade);
+    // Standing water (W4): only while puddles are on, where the ground is level.
+    var puddles = false;
+@if(SURFACE_WEATHER)
+    puddles = surface_puddles_on() && surface_puddle_flat(n_ground.y) > 0.0;
+    let s = terrain_surface(xz, wpos, dpx, dpy, n_geo, n_geo, dist, in.lod, shade, puddles);
+    var ao = s.ao;
     var albedo = s.albedo;
 
     if (debug & DEBUG_LOD) != 0u {
@@ -172,13 +177,14 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     var si: SurfaceInput;
     si.world_pos = in.world_position.xyz;
     si.height = s.height;
+    si.relief = s.relief;
     // Puddles (W4) only on level ground: the steeper of the clipmap normal here and the
     // height field over 4 m (the filtered 8-bit normal of a coarse LOD reads gentle slopes as
     // level). The concavity raises the pool score in hollows. Only while puddles are on.
     si.ground_n = n_ground;
     si.level_up = n_ground.y;
     si.basin = 0.0;
-    if surface_puddles_on() && surface_puddle_flat(n_ground.y) > 0.0 {
+    if puddles {
         let ground = terrain_ground(xz);
         si.level_up = min(n_ground.y, surface_up_of_gradient(ground.xy));
         si.basin = ground.z;
@@ -189,15 +195,16 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     si.footprint = max(length(dpx), length(dpy));
     si.dpdx = dpx;
     si.dpdy = dpy;
-    apply_surface_weather(&pbr, si);
+    // Water fills the cracks: the layer's occlusion does not darken its surface.
+    ao = mix(ao, 1.0, apply_surface_weather(&pbr, si));
 }
     // Ambient occlusion as StandardMaterial applies it: the layer AO, SSAO
     // (multibounce) when the view has it, and specular occlusion from the
     // combined visibility so the env map's grazing Fresnel is occluded too.
     // After the surface layer, so wetness roughness feeds the specular term.
     let n_dot_v = max(dot(pbr.N, pbr.V), 1e-4);
-    var visibility = s.ao;
-    var diffuse_occlusion = vec3<f32>(s.ao);
+    var visibility = ao;
+    var diffuse_occlusion = vec3<f32>(ao);
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION) {
     let ssao = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(in.position.xy - view.main_pass_viewport.xy), 0i).r;
     diffuse_occlusion = min(diffuse_occlusion, ssao_multibounce(ssao, pbr.material.base_color.rgb));

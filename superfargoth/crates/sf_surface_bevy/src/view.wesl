@@ -129,9 +129,10 @@ fn surface_press_then(xz: vec2<f32>) -> vec3<f32> {
     return surface_press_slope_at(surface_trail_previous, surface_sampler, u.trail_prev, u.trail_prev_cells, xz);
 }
 
-/// The layer on the view's resources.
-fn apply_surface_weather(pbr: ptr<function, PbrInput>, s: SurfaceInput) {
-    apply_surface_layer(pbr, s, surface_uniform, surface_cells, surface_sampler, surface_shelter, surface_shelter_sampler, surface_noise, surface_far_shelter, surface_cover, surface_cover_sampler, surface_trail);
+/// The layer on the view's resources. Returns the standing water (0..1): what lies under it has no
+/// occlusion of its own.
+fn apply_surface_weather(pbr: ptr<function, PbrInput>, s: SurfaceInput) -> f32 {
+    return apply_surface_layer(pbr, s, surface_uniform, surface_cells, surface_sampler, surface_shelter, surface_shelter_sampler, surface_noise, surface_far_shelter, surface_cover, surface_cover_sampler, surface_trail);
 }
 
 /// A layer input for `pbr` of class `surface_class`: porosity from the material (Lagarde's
@@ -142,6 +143,7 @@ fn surface_input_of(pbr: PbrInput, surface_class: u32) -> SurfaceInput {
     var s: SurfaceInput;
     s.world_pos = pbr.world_position.xyz;
     s.height = surface_height_of(pbr.material.base_color.rgb);
+    s.relief = s.height;
     s.basin = 0.0;
     s.level_up = pbr.world_normal.y;
     s.ground_n = pbr.world_normal;

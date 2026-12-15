@@ -11,7 +11,7 @@ use tes3::esp::Region;
 
 const REGION: &str = "Light Budget Region";
 /// `--day`'s default: near midsummer, the noon sun over 45 degrees.
-const DAY: f64 = 172.0;
+pub(crate) const DAY: f64 = 172.0;
 /// Reflectance of the ground (stone, dry soil): the table's surface.
 const ALBEDO: f32 = 0.3;
 
@@ -19,7 +19,7 @@ const ALBEDO: f32 = 0.3;
 const STORMS: [WeatherType; 4] = [WeatherType::Thunderstorm, WeatherType::Ashstorm, WeatherType::Blight, WeatherType::Blizzard];
 
 /// The weathers as the game loads them: generated from the ini's defaults, then the shipped patches.
-fn book() -> WeatherBook {
+pub(crate) fn book() -> WeatherBook {
     book_with(|_| {})
 }
 
@@ -41,7 +41,7 @@ fn book_with(edit: impl FnOnce(&mut Vec<(RecordId, sf_weather::WeatherPreset)>))
 }
 
 /// The exterior's sky, moonless (the moonlight is its own matter).
-fn sky() -> SkySettings {
+pub(crate) fn sky() -> SkySettings {
     let mut sky = SkySettings::default();
     mw_assets::LightCalibration::default().apply_sky(&mut sky);
     crate::night_sky::apply(&mut sky);
@@ -75,7 +75,7 @@ fn weather(book: &WeatherBook, ty: WeatherType, clock: SkyClock) -> Weather {
     frame(book, ty, clock).sky
 }
 
-fn frame(book: &WeatherBook, ty: WeatherType, clock: SkyClock) -> sf_weather::WeatherFrame {
+pub(crate) fn frame(book: &WeatherBook, ty: WeatherType, clock: SkyClock) -> sf_weather::WeatherFrame {
     let hours = clock.days * 24.0;
     let climate = book.climate(&climate_id(REGION)).expect("the region's climate");
     let mut state = WeatherState::new(0);

@@ -1,7 +1,8 @@
 // Emitter classes (`sf.render.emitter_class`, superfargoth/docs/specs/emitters.md): how bright the surfaces that are
 // light sources read on screen with `render.emitters` on `classes`. On screen a class's texture reads
 // `min_on_screen + nits × exposure` (exposure = 1 / (1.2 × 2^EV100)): the nits are physical and follow the eye, the
-// floor keeps a light visible by day. Each class gets live sliders `render.emitter.<class>.nits` / `.floor`.
+// floor keeps a light visible by day. `tint` (linear RGB, default white) multiplies a class's light by its hue. Each class gets
+// live sliders `render.emitter.<class>.nits` / `.floor` / `.tint_r` / `.tint_g` / `.tint_b`.
 // `sources` are the kinds of surface the game tags (`nif.emissive`: a NIF emissive colour glowing through its base
 // texture; `nif.glow_map`: a NIF glow map; `nif.flame`: an emitting particle system, additive or with an emissive
 // colour: fire, candle and torch flames, sparks; smoke and ash are not emitters and stay lit). A mod adds a class (a
@@ -34,6 +35,10 @@
     min_on_screen: 0.75,
     max_nits: 10000.0,
     self_lit: true,
+    // The texture is a pale slate blue (about 30 % saturated); the tint makes the barrier read blue. A Guess, the owner
+    // tunes it with the three tint sliders in `ghostfence-far`. Only the hue counts: the luminance is divided out, so the
+    // glow keeps the brightness of `nits` and `min_on_screen`.
+    tint: (0.25, 0.45, 1.0),
     matches: ["textures/tx_gg_fence_*"],
   )),
 ]

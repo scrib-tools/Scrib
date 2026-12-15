@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 3416,
-    "T": 1200,
-    "C": 1705,
-    "?": 511
+    "rows": 3514,
+    "T": 1198,
+    "C": 1788,
+    "?": 528
   },
   "crates": {
     "bevyrrowind": {
@@ -62,7 +62,7 @@
     "mw_assets": {
       "T": 10,
       "?": 9,
-      "C": 2,
+      "C": 4,
       "tunables": [
         "src/cooked.rs CookedLodSettings.max_distance",
         "src/cooked.rs CookedLodSettings.tint_levels",
@@ -254,7 +254,7 @@
     "mw_exterior_bevy": {
       "T": 7,
       "?": 1,
-      "C": 57,
+      "C": 59,
       "tunables": [
         "src/exterior.rs SUN_DEPTH_BIAS",
         "src/exterior.rs SUN_NORMAL_BIAS",
@@ -415,13 +415,13 @@
     "mw_viewers_bevy": {
       "T": 0,
       "?": 0,
-      "C": 46,
+      "C": 51,
       "tunables": []
     },
     "mw_walkers_bevy": {
       "T": 14,
       "?": 2,
-      "C": 26,
+      "C": 31,
       "tunables": [
         "src/physics.rs AUTO_FRAME_DELAY",
         "src/physics.rs BALL_MASS",
@@ -544,7 +544,7 @@
     "sf_ai": {
       "T": 3,
       "?": 1,
-      "C": 124,
+      "C": 126,
       "tunables": [
         "src/directive.rs MAX_REACTIONS",
         "src/htn.rs SEARCH_DEPTH",
@@ -564,7 +564,7 @@
     "sf_anim": {
       "T": 53,
       "?": 8,
-      "C": 15,
+      "C": 17,
       "tunables": [
         "src/annotate.rs CONTACT_RELEASE",
         "src/annotate.rs CONTACT_SPEED",
@@ -623,8 +623,8 @@
     },
     "sf_anim_bevy": {
       "T": 6,
-      "?": 0,
-      "C": 2,
+      "?": 3,
+      "C": 6,
       "tunables": [
         "src/lod.rs A2_INTERVAL",
         "src/lod.rs AnimBudget.cost_us",
@@ -636,8 +636,8 @@
     },
     "sf_anim_graph": {
       "T": 18,
-      "?": 1,
-      "C": 20,
+      "?": 2,
+      "C": 21,
       "tunables": [
         "src/asset.rs FootGuards.blend_halflife",
         "src/asset.rs FootGuards.foot_halflife",
@@ -668,7 +668,7 @@
     "sf_atmos": {
       "T": 34,
       "?": 41,
-      "C": 24,
+      "C": 27,
       "tunables": [
         "src/bank_edges.rs DEPTH_FLOOR",
         "src/bank_edges.rs DEPTH_SIGMA",
@@ -708,8 +708,8 @@
     },
     "sf_atmos_bevy": {
       "T": 17,
-      "?": 12,
-      "C": 14,
+      "?": 13,
+      "C": 17,
       "tunables": [
         "src/lib.rs SHADOW_ANCHOR_CELL",
         "src/lib.rs SHADOW_HALF_EXTENT",
@@ -1044,6 +1044,12 @@
         "src/standard.rs StandardEffectRules.item_uses"
       ]
     },
+    "sf_emitters": {
+      "T": 0,
+      "?": 0,
+      "C": 2,
+      "tunables": []
+    },
     "sf_gi": {
       "T": 15,
       "?": 1,
@@ -1106,7 +1112,7 @@
     "sf_interaction": {
       "T": 0,
       "?": 5,
-      "C": 115,
+      "C": 117,
       "tunables": []
     },
     "sf_interaction_bevy": {
@@ -1123,7 +1129,7 @@
     },
     "sf_lod": {
       "T": 12,
-      "?": 2,
+      "?": 3,
       "C": 3,
       "tunables": [
         "src/build.rs FarBakeSettings.light_merge",
@@ -1143,7 +1149,7 @@
     "sf_lod_bevy": {
       "T": 8,
       "?": 0,
-      "C": 3,
+      "C": 4,
       "tunables": [
         "src/lib.rs FarFieldSettings.l1_shadows",
         "src/lib.rs FarFieldSettings.light_min_pixels",
@@ -1483,8 +1489,8 @@
     },
     "sf_sky": {
       "T": 31,
-      "?": 24,
-      "C": 21,
+      "?": 26,
+      "C": 24,
       "tunables": [
         "src/cascade_hold.rs CascadeHoldConfig.enabled",
         "src/cascade_hold.rs CascadeHoldConfig.hold_from",
@@ -1522,7 +1528,7 @@
     "sf_sky_bevy": {
       "T": 21,
       "?": 3,
-      "C": 24,
+      "C": 25,
       "tunables": [
         "src/lib.rs MEDIUM_UPDATE_STEPS",
         "src/lib.rs SkyCamera.exposure",
@@ -1557,8 +1563,8 @@
     },
     "sf_surface": {
       "T": 58,
-      "?": 29,
-      "C": 19,
+      "?": 30,
+      "C": 22,
       "tunables": [
         "src/grid.rs CELL_M",
         "src/grid.rs SNOW_LINE_BLEND_M",
@@ -1622,8 +1628,8 @@
     },
     "sf_surface_bevy": {
       "T": 47,
-      "?": 26,
-      "C": 55,
+      "?": 31,
+      "C": 74,
       "tunables": [
         "src/cover.rs COVER_SIZE",
         "src/cover.rs DERIVED_HEIGHT_PERCENTILES",
@@ -1675,9 +1681,9 @@
       ]
     },
     "sf_terrain": {
-      "T": 19,
+      "T": 18,
       "?": 10,
-      "C": 19,
+      "C": 22,
       "tunables": [
         "src/bake.rs TerrainBakeConfig.fill_height",
         "src/bake.rs TerrainBakeConfig.min_top_level",
@@ -1685,7 +1691,6 @@
         "src/cdlod.rs CdlodSettings.lod0_range",
         "src/cdlod.rs CdlodSettings.morph_fraction",
         "src/cdlod.rs MAX_LOD",
-        "src/cdlod.rs MIN_LOD",
         "src/cdlod.rs RAISE_FADE_END",
         "src/cdlod.rs RAISE_FADE_START",
         "src/cdlod.rs RAISE_MAX_LOD",
@@ -1701,9 +1706,9 @@
       ]
     },
     "sf_terrain_bevy": {
-      "T": 32,
-      "?": 1,
-      "C": 46,
+      "T": 31,
+      "?": 3,
+      "C": 57,
       "tunables": [
         "src/far_map.rs FAR_MAP_SIZE",
         "src/far_map.rs FAR_MAP_TEXEL",
@@ -1720,8 +1725,7 @@
         "src/lib.rs TerrainSettings.splat_range",
         "src/params.rs HEIGHT_LEVELS",
         "src/params.rs MAX_LAYERS",
-        "src/params.rs MORPH_LODS",
-        "src/params.rs P_HEIGHT",
+        "src/shaders/common.wesl DETAIL_FULL_LOD",
         "src/shaders/common.wesl HEIGHT_LEVELS",
         "src/shaders/common.wesl MIN_LOD",
         "src/shaders/common.wesl P_FAR",
@@ -1833,7 +1837,7 @@
     "sf_ui_screens": {
       "T": 7,
       "?": 6,
-      "C": 2,
+      "C": 3,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",
@@ -1914,7 +1918,7 @@
     "sf_water_bevy": {
       "T": 18,
       "?": 14,
-      "C": 51,
+      "C": 52,
       "tunables": [
         "src/lib.rs ClipmapSettings.base_spacing",
         "src/lib.rs ClipmapSettings.displacement_range",
@@ -1938,8 +1942,8 @@
     },
     "sf_weather": {
       "T": 42,
-      "?": 21,
-      "C": 37,
+      "?": 22,
+      "C": 44,
       "tunables": [
         "src/frame.rs BORDER_BAND_M",
         "src/frame.rs LIGHTNING_BUCKET_HOURS",

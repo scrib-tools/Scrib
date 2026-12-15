@@ -40,7 +40,8 @@ A **hierarchy of baked cluster proxies over the streaming grid**
 (3D Tiles REPLACE refinement, UE HLOD layers), with **object LOD chains
 at the leaves**, **octahedral impostors** for foliage (Ryan Brucks,
 *Octahedral Impostors*, 2018; Amplify Impostors; UE's Instancing layer),
-and **distant light sprites** for night skylines. Representation swaps
+and **distant light sprites** for night skylines (only for lights with a visible source: `FarLight::visible_source`, set by
+the adapter; a light without one gets no sprite and is not baked, its glowing surface is the source, BG-294). Representation swaps
 are Bevy `VisibilityRange` crossfades arranged so a coarser level is
 always fully drawn before a finer one starts to fade out ("lead bands",
 below): no holes by construction, at the price of a band where both are

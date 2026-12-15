@@ -343,11 +343,17 @@ fn host_options(
     }
 }
 
-/// The virtual clock pauses while a pausing screen is open. Only on the stack's edges, so a
-/// pause set elsewhere isn't overridden every frame.
+/// The virtual clock pauses while a pausing screen is open, and while the loading screen covers the world (BG-298: voices,
+/// scripts and walkers ran unseen behind it; streaming, the reveal gate and the fade run on real time). Only on the edges, so
+/// a pause set elsewhere isn't overridden every frame.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn pause_time(stack: Res<ScreenStackRes>, mut time: ResMut<Time<Virtual>>, mut was: Local<bool>) {
-    let pauses = stack.0.pauses_game();
+pub(crate) fn pause_time(
+    stack: Res<ScreenStackRes>,
+    loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
+    mut time: ResMut<Time<Virtual>>,
+    mut was: Local<bool>,
+) {
+    let pauses = stack.0.pauses_game() || !loading.is_empty();
     if pauses == *was {
         return;
     }
@@ -445,6 +451,22 @@ pub(crate) mod tests {
     pub(crate) fn roots(app: &mut App, id: &str) -> usize {
         let mut q = app.world_mut().query::<&UiScreenRoot>();
         q.iter(app.world()).filter(|r| r.0.as_str() == id).count()
+    }
+
+    /// BG-298: no voice, script or walker runs behind the loading screen; the world starts when it goes.
+    #[test]
+    fn the_world_waits_behind_the_loading_screen() {
+        let mut app = app();
+        assert!(!paused(&app));
+        let screen = app
+            .world_mut()
+            .spawn(sf_ui_screens::LoadingScreen::new(sf_ui_screens::LoadingModel { image: None, progress: None, hint: String::new() }))
+            .id();
+        frames(&mut app, 2);
+        assert!(paused(&app), "the clock waits with the player");
+        app.world_mut().entity_mut(screen).despawn();
+        frames(&mut app, 2);
+        assert!(!paused(&app), "the world starts when it is seen");
     }
 
     #[test]

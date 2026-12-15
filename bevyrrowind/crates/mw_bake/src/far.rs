@@ -58,7 +58,8 @@ pub const SOURCE_FLAME: &str = "nif.flame";
 
 /// Bumped when the rules below change (part of every far bake key).
 /// 5: emitter classes of blended surfaces (E1c).
-const RULES_VERSION: u32 = 5;
+/// 6: a light record without a model gets no distant sprite (`FarLight::visible_source`).
+const RULES_VERSION: u32 = 6;
 
 /// [`FarSource`] for Morrowind content.
 pub struct MwFarSource {
@@ -96,6 +97,7 @@ impl MwFarSource {
             for f in l.color.iter().chain(&[l.intensity, l.radius]) {
                 bytes.extend(f.to_le_bytes());
             }
+            bytes.push(u8::from(l.visible_source));
         }
         // Which surfaces a class takes (its brightness is live, not baked).
         let (emitters, _refused) = sf_emitters::Classes::from_db(db);
@@ -109,6 +111,11 @@ impl MwFarSource {
             bytes.push(0xfd);
         }
         Self { lights, script_tokens: script_tokens_set, breakable_statics, emitters, fingerprint: Digest::of(&bytes).0 }
+    }
+
+    /// What the far bake makes of the light record `id` (any case): an unknown id is dark.
+    pub fn light_of(&self, id: &str) -> FarLight {
+        self.lights.get(&id.to_ascii_lowercase()).copied().unwrap_or(FarLight { intensity: 0.0, ..FarLight::default() })
     }
 
     pub fn light_count(&self) -> usize {
@@ -145,7 +152,9 @@ fn far_light(light: &Light) -> FarLight {
     }
     #[allow(clippy::cast_possible_truncation)]
     let radius = (f64::from(d.radius) * UNIT_METERS_F64) as f32;
-    FarLight { color, intensity: if off { 0.0 } else { (radius / 4.0).clamp(0.3, 2.0) }, radius: radius.clamp(1.0, 12.0), offset: [0.0; 3] }
+    // A dot stands for a source one could fly to: a record with no model (an invisible fill light) has none.
+    let visible_source = mw_world::model_path(&light.mesh).is_some();
+    FarLight { color, intensity: if off { 0.0 } else { (radius / 4.0).clamp(0.3, 2.0) }, radius: radius.clamp(1.0, 12.0), offset: [0.0; 3], visible_source }
 }
 
 /// Whether a model path is Morrowind flora.
@@ -164,7 +173,7 @@ impl FarSource for MwFarSource {
     }
 
     fn light(&self, placement: &Placement) -> Option<FarLight> {
-        Some(self.lights.get(&placement.base.id.as_str().to_ascii_lowercase()).copied().unwrap_or(FarLight { intensity: 0.0, ..FarLight::default() }))
+        Some(self.light_of(placement.base.id.as_str()))
     }
 
     fn precombine_exclude(&self, placement: &Placement) -> bool {
@@ -286,6 +295,11 @@ mod tests {
         light.data.color = [255, 128, 0, 0];
         let l = far_light(&light);
         assert!((l.color[0] - 1.0).abs() < 1e-6 && l.color[2] < 1e-6 && l.intensity > 0.0);
+        assert!(!l.visible_source, "no model: no visible source");
+        light.mesh = "l\\light_lantern_01.nif".into();
+        assert!(far_light(&light).visible_source, "a model: a lantern");
+        light.mesh = "  ".into();
+        assert!(!far_light(&light).visible_source, "a blank mesh field is no model");
         light.data.flags = LightFlags::NEGATIVE;
         assert!(far_light(&light).intensity.abs() < f32::EPSILON);
     }

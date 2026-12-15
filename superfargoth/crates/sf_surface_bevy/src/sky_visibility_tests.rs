@@ -350,4 +350,11 @@ fn puddle_level_cap_override_reaches_the_uniform() {
     set(&mut app, &crate::puddle::PUDDLE_LEVEL_CAP, Value::Float(1.5));
     app.update();
     assert!((cap(&app) - 1.5).abs() < 1e-6, "the override reaches the shader");
+    // BG-296 P2: the `puddle` slot (x flood start, y filter, z ground film).
+    for (i, def, v) in [(0, &crate::puddle::PUDDLE_FLOOD_START_M, 0.4_f32), (1, &crate::puddle::PUDDLE_FILTER_M, 0.25), (2, &crate::puddle::WET_GROUND_FILM, 1.0)] {
+        set(&mut app, def, Value::Float(f64::from(v) as _));
+        app.update();
+        let got = f32::from_bits(app.world().resource::<SurfaceUniform>().slots()[crate::uniform::U_PUDDLE][i]);
+        assert!((got - v).abs() < 1e-6, "slot {i}: {got}");
+    }
 }

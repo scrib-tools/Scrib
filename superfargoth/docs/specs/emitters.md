@@ -94,6 +94,16 @@ Not found, so not claimed: published luminance values for flames, windows, lava 
   and full colour in the proxy material; `sf_lod_bevy` `FarEmitterTerms` gives the runtime terms, so the switch and the
   sliders move near and far together. A class's `matches` or `sources` changed = the far bake runs again; its
   brightness never needs one. Scene `ghostfence-far`, visual check GF-4.
+- **E1d** Class `tint` (2026-12-15, BG-292). `EmitterClass::tint` (linear RGB, default white) multiplies the class's emitted
+  colour per channel, near surfaces (`mw_assets::emitters::look`) and blended far copies (`sf_lod_bevy` `blend_proxy_look`)
+  alike, through `Terms::tint`. Only the hue counts: `sf_emitters::tint_weights` divides out the Rec. 709 luminance, so a
+  tint never darkens or brightens the glow (tint (0.25, 0.45, 1.0) gives factors about (0.56, 1.0, 2.24); `nits` and
+  `min_on_screen` stay the brightness); any grey or white tint is exactly white, a bit-for-bit no-op. Live tunables
+  `render.emitter.<class>.tint_{r,g,b}` (0-4, the kit sliders 0-1) beside `nits` and `.floor`, rewritten at `Mod` on a records
+  reload. Not applied to flames (E2): their `emit` uniform has no colour term. First user: `forcefield` (0.25, 0.45, 1.0,
+  `Guess`). No bake: the far copies read the live terms. Tests: `sf_emitters`
+  `a_tint_reaches_the_terms_without_changing_the_luminance`, `mw_assets` `switch_sliders_and_records_rewrite_loaded_emitters`
+  (near and far terms follow the sliders, white again is bit-for-bit), `sf_lod_bevy` `host_emitter_terms_rewrite_the_blend_proxy_material`.
 - **E2** Particles: the cap lifted for emitting classes, kept for the rest. *As built (2026-12-14):* source kind
   `nif.flame` = a particle system whose material is additive or carries a NIF emissive colour (`mw_assets` `Flame::of`);
   base class `flame` (115.2 nits + 0.25 floor, `Guess`), live sliders `render.emitter.flame.nits` / `.floor`.

@@ -1,7 +1,8 @@
-// The Ghostfence check's controls (scene `ghostfence-far`; emitters.md E1b/E1c, visual check GF-4, BG-292). Buttons and
-// sliders only. The emitter switch is the live toggle (classic = the fence as before: lit like a PBR sheet, dark patches by
+// The Ghostfence check's controls (scene `ghostfence-far`; emitters.md E1b/E1c, visual check GF-4, BG-292, BG-294). Buttons and
+// sliders only. No camera row: the kit format has no move action (levels register theirs in Rust); fly in with W. The emitter switch is the live toggle (classic = the fence as before: lit like a PBR sheet, dark patches by
 // day; classes = the `forcefield` class glows on its own, near panels and far copies alike); the two sliders move the class
-// live (nits: physical brightness, follows the eye; floor: what it never goes under, 1 = its texture). The far copies keep
+// live (nits: physical brightness, follows the eye; floor: what it never goes under, 1 = its texture; tint: the colour,
+// red/green/blue in 0-1, only its hue counts so the glow keeps its brightness). The far copies keep
 // which surfaces are in the class from the bake; brightness, the switch and the sliders are live.
 Kit(
   title: "Ghostfence",
@@ -10,13 +11,20 @@ Kit(
       Ab( id: "emitters", label: "Emitter classes", tunable: "render.emitters", a: ( value: "classic", label: "classic" ), b: ( value: "classes", label: "classes" ) ),
       Slider( id: "forcefield-nits", label: "Forcefield: nits (follows the exposure)", tunable: "render.emitter.forcefield.nits", min: 0, max: 1000, step: 10 ),
       Slider( id: "forcefield-floor", label: "Forcefield: floor (the least it shows, 1 = its texture)", tunable: "render.emitter.forcefield.floor", min: 0, max: 3, step: 0.05 ),
+      Slider( id: "forcefield-tint-r", label: "Forcefield: tint red", tunable: "render.emitter.forcefield.tint_r", min: 0, max: 1, step: 0.01 ),
+      Slider( id: "forcefield-tint-g", label: "Forcefield: tint green", tunable: "render.emitter.forcefield.tint_g", min: 0, max: 1, step: 0.01 ),
+      Slider( id: "forcefield-tint-b", label: "Forcefield: tint blue", tunable: "render.emitter.forcefield.tint_b", min: 0, max: 1, step: 0.01 ),
+    ]),
+    ( name: "Fog", rows: [
+      Toggle( id: "froxels", label: "Volumetric fog (the fence's lights tint it near)", tunable: "sky.froxels.enabled" ),
+      Slider( id: "fog-glow", label: "Fog glow: how strongly lights tint the fog (1 = physical)", tunable: "sky.froxels.local_light_scale", min: 0, max: 200, step: 1 ),
     ]),
   ],
   checks: [
-    ( id: "GF-4", look_for: "flip the emitter switch between classic and classes from 1.9 km, then fly at the fence (W) past 400 m and look at the panels near; try --hour 23", questions: [
-      "With classes, does the far fence read as a glowing wall instead of dark patches by day?",
-      "Flying in, do the far copy and the near panels match with no jump in brightness at about 400 m?",
-      "At night (--hour 23) does it still glow without blowing out?",
+    ( id: "GF-4", look_for: "from 1.9 km compare the fence with the land beside it in Foggy, Cloudy and Rain, then fly at it (W) past 400 m and look again; near the panels move the Fog glow slider", questions: [
+      "In Foggy and Cloudy, does the fence disappear into the fog exactly like the land beside it, far and near?",
+      "In Rain, does it too (a fence standing inside a distant rain curtain is still open)?",
+      "Does the fog glow near the panels read right, and at which slider value?",
     ]),
   ],
 )

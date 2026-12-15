@@ -97,6 +97,15 @@ fn froxel_fog(fx: Froxels, volume: texture_3d<f32>, samp: sampler, uv: vec2<f32>
     return mix(vec4(0.0, 0.0, 0.0, 1.0), v, saturate(c));
 }
 
+// A cloud (premultiplied radiance; a transmittance) inside the fog column: `full` is the fog to the
+// surface behind it, `front` the fog to the cloud (`full` itself: the whole column in front of it).
+// The composite draws it over opaque pixels, the translucent media pass writes it for blended ones.
+// CPU twin: `sf_atmos::fog::compose_fog_split`.
+fn cloud_in_fog(full: vec4<f32>, front: vec4<f32>, cloud: vec4<f32>) -> vec4<f32> {
+    let behind = max(full.rgb - front.rgb, vec3(0.0));
+    return vec4(front.rgb + front.a * cloud.rgb + cloud.a * behind, cloud.a * full.a);
+}
+
 // The fog from the camera to `dist` along screen `uv`'s ray (rgb in-scatter, pre-exposed; a
 // transmittance). Near: the froxels while they run; the analytic layers of `fog` from their end
 // on, so the near fog isn't counted twice. `h_cam` is the camera's altitude over the planet, `mu`

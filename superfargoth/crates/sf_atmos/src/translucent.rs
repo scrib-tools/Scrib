@@ -17,7 +17,7 @@
 
 use glam::Vec3;
 
-use crate::fog::{FogSegment, FogSettings};
+use crate::fog::{FogSegment, FogSettings, compose_fog_split};
 use crate::froxel::FroxelSettings;
 
 /// The volume's slicing: the froxel grid's tiles and slices, continued past `froxels.far` with the
@@ -130,24 +130,125 @@ pub struct MediaRay<'a> {
     pub aerial: &'a dyn Fn(f32) -> (Vec3, Vec3),
     /// `sky.translucent_fog.far_media`: off, the froxels alone (the A/B arm).
     pub far_media: bool,
+    /// The ground-fog bank mask (0..1) at a distance along the ray ([`crate::FogBanks::mask`]).
+    pub bank: &'a dyn Fn(f32) -> f32,
+    /// The resolved clouds across the tile and their reach.
+    pub clouds: &'a [CloudTap],
+    pub clouds_far: f32,
+}
+
+/// A resolved cloud texel: premultiplied light, transmittance, mean distance, and the depth that cut
+/// its ray (`clouds_far`: open).
+#[derive(Clone, Copy, Debug)]
+pub struct CloudTap {
+    pub light: Vec3,
+    pub transmittance: f32,
+    pub distance: f32,
+    pub cut: f32,
+}
+
+/// The clouds nearer than `d`: (light, transmittance, distance ≤ `d`). Twin of
+/// `translucent_media.wesl` `clouds_before`.
+#[must_use]
+pub fn clouds_before(taps: &[CloudTap], clouds_far: f32, d: f32) -> (Vec3, f32, f32) {
+    let (mut light, mut tr, mut total, mut dist, mut seen) = (Vec3::ZERO, 0.0, 0.0, 0.0, 0.0);
+    for t in taps {
+        let w = if t.cut * 1.1 + 5.0 >= d.min(clouds_far) { 1.0 } else { 1e-4 };
+        let (l, a) = if t.distance > d * 1.02 + 10.0 { (Vec3::ZERO, 1.0) } else { (t.light, t.transmittance) };
+        light += l * w;
+        tr += a * w;
+        total += w;
+        dist += t.distance * w * (1.0 - a);
+        seen += w * (1.0 - a);
+    }
+    if total <= 0.0 {
+        return (Vec3::ZERO, 1.0, d);
+    }
+    (light / total, tr / total, if seen / total > 1e-4 { (dist / seen).min(d) } else { d })
+}
+
+/// The bank march one slice further over `[a, b]`: (plain, noisy, optical depth). Twin of
+/// `translucent_media.wesl` `bank_step`.
+#[must_use]
+pub fn bank_step(sums: Vec3, fog: &FogSettings, mask: &dyn Fn(f32) -> f32, (h_cam, mu): (f32, f32), (a, b): (f32, f32)) -> Vec3 {
+    let tau = fog.banks.layer.optical_depth(h_cam + mu * a, mu, b - a);
+    if tau <= 1e-7 {
+        return sums;
+    }
+    let (m, w) = (mask(f32::midpoint(a, b)), tau * (-sums.z).exp());
+    sums + Vec3::new(w, w * m, tau * m)
+}
+
+/// The share of the bank layer the noise lets through, from [`bank_step`]'s sums.
+#[must_use]
+pub fn bank_ratio(sums: Vec3) -> f32 {
+    if sums.x > 1e-7 { sums.y / sums.x } else { 1.0 }
 }
 
 /// Texel `s` of a tile's column (twin of `translucent_media.wesl` `media`): the medium to the slice's
-/// far boundary. Ground-fog banks are not in it (no bank march at this point of the frame: a
-/// named limit), so the modulation is 0.
+/// far boundary, with the banks marched to it and the clouds nearer than it.
 #[must_use]
 pub fn media_texel(grid: &TranslucentGrid, ray: &MediaRay<'_>, s: u32) -> FogSegment {
     let d = grid.boundary(s);
-    let (front, start) = match ray.froxels {
-        Some((froxel, far)) => (froxel(d.min(far)), d.min(far)),
-        None => (FogSegment::CLEAR, 0.0),
-    };
     if !ray.far_media {
-        return front;
+        return ray.froxels.map_or(FogSegment::CLEAR, |(froxel, far)| froxel(d.min(far)));
     }
-    let fog = ray.fog.map_or(front, |f| fog_column(front, start, f, ray.h_cam, ray.mu, 0.0, ray.src, d));
+    let (cloud, cloud_t, tc) = clouds_before(ray.clouds, ray.clouds_far, d);
+    let mut ratio = 1.0;
+    if let Some(f) = ray.fog {
+        let ends = |s: u32| (if s == 0 { 0.0 } else { grid.boundary(s - 1).min(f.far) }, grid.boundary(s).min(f.far));
+        ratio = bank_ratio((0..=s).fold(Vec3::ZERO, |sums, s| bank_step(sums, f, ray.bank, (ray.h_cam, ray.mu), ends(s))));
+    }
+    let to = |d: f32| {
+        let (front, start) = ray.froxels.map_or((FogSegment::CLEAR, 0.0), |(froxel, far)| (froxel(d.min(far)), d.min(far)));
+        ray.fog.map_or(front, |f| fog_column(front, start, f, ray.h_cam, ray.mu, ratio, ray.src, d))
+    };
+    let (light, transmittance) = compose_fog_split(cloud, cloud_t, to(d), to(tc));
+    let fog = FogSegment { light, transmittance };
     let (light, t) = (ray.aerial)(d);
     view_medium(fog, light, t)
+}
+
+/// What the composite gives an opaque pixel at `d` along `ray`: the reference the blended surfaces are
+/// held to (`blended_and_solid_get_the_same_medium` here, and a game's own weathers). The trace's bank
+/// ratio to that depth (16 quadratic steps, its jitter averaged as the history does), the clouds in
+/// front, the haze behind.
+#[must_use]
+#[allow(clippy::cast_precision_loss, clippy::many_single_char_names)] // small counters; the shader's names
+pub fn solid_medium(ray: &MediaRay<'_>, f: &FogSettings, d: f32) -> FogSegment {
+    let end = d.min(f.far);
+    let ratio = (0..32).map(|j| {
+        let mut sums = Vec3::ZERO;
+        for i in 0..16 {
+            let (i, jitter) = (i as f32, (j as f32 + 0.5) / 32.0);
+            let t = end * ((i + jitter) / 16.0).powi(2);
+            let tau = f.banks.layer.density_at(ray.h_cam + ray.mu * t) * end * (2.0 * i + 1.0) / 256.0;
+            let (w, mask) = (tau * (-sums.z).exp(), (ray.bank)(t));
+            sums += Vec3::new(w, w * mask, tau * mask);
+        }
+        bank_ratio(sums)
+    }).sum::<f32>() / 32.0;
+    let to = |d: f32| {
+        let (front, start) = ray.froxels.map_or((FogSegment::CLEAR, 0.0), |(froxel, far)| (froxel(d.min(far)), d.min(far)));
+        fog_column(front, start, f, ray.h_cam, ray.mu, ratio, ray.src, d)
+    };
+    let (cloud, cloud_t, tc) = clouds_before(ray.clouds, ray.clouds_far, d);
+    let (light, transmittance) = compose_fog_split(cloud, cloud_t, to(d), to(tc));
+    let (l, t) = (ray.aerial)(d);
+    view_medium(FogSegment { light, transmittance }, l, t)
+}
+
+/// The largest difference (transmittance, or light with `src` at 1) between a blended surface, which
+/// reads the volume filled from `blended`, and a solid one on `solid`'s ray, over `distances`: (error,
+/// the distance it is at).
+#[must_use]
+pub fn worst_difference(grid: &TranslucentGrid, blended: &MediaRay<'_>, solid: (&MediaRay<'_>, &FogSettings), distances: &[f32]) -> (f32, f32) {
+    let column: Vec<FogSegment> = (0..grid.size[2]).map(|s| media_texel(grid, blended, s)).collect();
+    distances.iter().fold((0.0, 0.0), |worst, &d| {
+        let (a, b) = (lookup(&column, grid, d), solid_medium(solid.0, solid.1, d));
+        let e = (a.transmittance - b.transmittance).abs().max((a.light - b.light).abs().max_element());
+        if e > worst.0 { (e, d) } else { worst }
+    })
 }
 
 #[cfg(test)]
@@ -205,7 +306,7 @@ mod tests {
         let grid = TranslucentGrid::new(&f, 32_000.0);
         let settings = fog();
         let src = Vec3::new(2.0, 2.1, 2.3);
-        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 120.0, mu: 0.02, src, aerial: &aerial, far_media: true };
+        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 120.0, mu: 0.02, src, aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4 };
         let col = column(&grid, &ray);
         for s in [grid.froxel_slices, grid.froxel_slices + 10, grid.size[2] - 1] {
             let d = grid.boundary(s);
@@ -227,7 +328,7 @@ mod tests {
         let f = FroxelSettings::high();
         let grid = TranslucentGrid::new(&f, 32_000.0);
         let settings = fog();
-        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true };
+        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4 };
         let col = column(&grid, &ray);
         let (a, b) = (lookup(&col, &grid, f.far * 0.999), lookup(&col, &grid, f.far * 1.001));
         assert!(close(a, b, 2e-3), "{a:?} vs {b:?}");
@@ -240,7 +341,7 @@ mod tests {
         let f = FroxelSettings::high();
         let grid = TranslucentGrid::new(&f, 32_000.0);
         let settings = fog();
-        let mut ray = MediaRay { froxels: None, fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true };
+        let mut ray = MediaRay { froxels: None, fog: Some(&settings), h_cam: 50.0, mu: 0.0, src: Vec3::splat(2.0), aerial: &aerial, far_media: true, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4 };
         let v = lookup(&column(&grid, &ray), &grid, 2_000.0);
         // σ ≈ 2e-4 e^(−50/300) ≈ 1.7e-4 /m over 2 km: T_fog ≈ 0.71, × the aerial mean ≈ 0.95.
         assert!(v.transmittance < 0.75 && v.light.x > 0.1, "{v:?}");
@@ -257,10 +358,48 @@ mod tests {
     fn far_media_off_is_the_froxels_alone() {
         let f = FroxelSettings::high();
         let grid = TranslucentGrid::new(&f, 32_000.0);
-        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: None, h_cam: 50.0, mu: 0.0, src: Vec3::ZERO, aerial: &aerial, far_media: false };
+        let ray = MediaRay { froxels: Some((&froxel_fog, f.far)), fog: None, h_cam: 50.0, mu: 0.0, src: Vec3::ZERO, aerial: &aerial, far_media: false, bank: &|_| 1.0, clouds: &[], clouds_far: 3e4 };
         let col = column(&grid, &ray);
         assert!(close(lookup(&col, &grid, 5_000.0), froxel_fog(f.far), 1e-4));
         assert_eq!(lookup(&col, &grid, 1e6), col[col.len() - 1]);
         assert_eq!(lookup(&col, &grid, 0.0), FogSegment::CLEAR);
+    }
+
+    /// The largest difference (transmittance, or light over the source's) between a blended surface
+    /// and a solid one at the same place, over bank densities, cameras, rays, distances and clouds.
+    fn worst_mismatch(blended_bank: Option<&dyn Fn(f32) -> f32>, blended_clouds: bool) -> (f32, String) {
+        let froxels = FroxelSettings::high();
+        let grid = TranslucentGrid::new(&froxels, 32_000.0);
+        let mask = |d: f32| (0.5 + 0.8 * (d / 160.0).sin()).clamp(0.0, 1.0);
+        let cloud = [CloudTap { light: Vec3::splat(0.6), transmittance: 0.3, distance: 1_200.0, cut: 3e4 }];
+        let mut worst = (0.0_f32, String::new());
+        for density in [0.0, 1e-3, 0.0105, 0.03] {
+            for (h_cam, mu) in [(2.0, 0.0), (20.0, 0.005), (60.0, -0.02), (200.0, -0.08)] {
+                for clouds in [&[][..], &cloud[..]] {
+                    let mut f = fog();
+                    f.banks.layer = FogLayer { density, falloff: 12.0, base: 0.0 };
+                    let ray = MediaRay { froxels: Some((&froxel_fog, froxels.far)), fog: Some(&f), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds, clouds_far: 3e4 };
+                    let seen = MediaRay { bank: blended_bank.unwrap_or(&mask), clouds: if blended_clouds { clouds } else { &[] }, ..ray };
+                    let reach: Vec<f32> = [50.0, 200.0, 600.0, 1_000.0, 1_900.0, 4_000.0, 10_000.0].into_iter().filter(|d| h_cam + mu * d > -50.0).collect();
+                    let (e, d) = worst_difference(&grid, &seen, (&ray, &f), &reach);
+                    if e > worst.0 {
+                        worst = (e, format!("density {density} h {h_cam} mu {mu} clouds {} d {d}", clouds.len()));
+                    }
+                }
+            }
+        }
+        worst
+    }
+
+    /// The guard of BG-16 and BG-293: a blended surface gets the fog and clouds of a solid one at the
+    /// same place. The same comparison catches both old bugs: no banks (ratio 0) and no clouds.
+    #[test]
+    fn blended_and_solid_get_the_same_medium() {
+        let (e, at) = worst_mismatch(None, true);
+        let (no_banks, no_clouds) = (worst_mismatch(Some(&|_| 0.0), true).0, worst_mismatch(None, false).0);
+        println!("worst difference {e:.4} ({at}); without banks {no_banks:.3}, without clouds {no_clouds:.3}");
+        assert!(e < 0.05, "{e} at {at}");
+        assert!(no_banks > 0.3, "the guard misses a medium without banks: {no_banks}");
+        assert!(no_clouds > 0.3, "the guard misses a medium without clouds: {no_clouds}");
     }
 }

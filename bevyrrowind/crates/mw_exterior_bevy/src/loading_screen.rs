@@ -19,6 +19,8 @@
 
 use bevy::prelude::*;
 use sf_app_bevy::AppPhase;
+use sf_audio_bevy::sf_audio::{Bus, DuckRule, DuckTrigger, FADE_S};
+use sf_audio_bevy::{AudioDucking, AudioSystems};
 use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, OnEnter, in_state};
 use sf_ui_screens::{LoadingModel, LoadingScreen, ScreenSystems};
 use sf_world::{Level, RequestKind};
@@ -37,7 +39,29 @@ pub fn add(app: &mut App, open: bool) {
         return;
     }
     app.add_systems(OnEnter(AppPhase::Loading), open_loading_screen)
-        .add_systems(Update, feed_progress.run_if(in_state(AppPhase::Loading)).before(ScreenSystems::Sync));
+        .add_systems(Update, (feed_progress.run_if(in_state(AppPhase::Loading)).before(ScreenSystems::Sync), hush.before(AudioSystems)));
+}
+
+/// The mixer hold that is on while the loading screen covers the world.
+const LOADING_HOLD: &str = "loading";
+
+/// How far the hold lowers everything: nothing audible is left.
+// tunables: const (silence, not a level to tune)
+const SILENT_DB: f32 = 100.0;
+
+/// Nothing sounds behind the loading screen (BG-298: the weather's loops and the music run on real time, so the paused
+/// world did not stop them): silent at once, then everything fades in with the world over the audio's own fade.
+fn hush(screens: Query<(), With<LoadingScreen>>, ducking: Option<ResMut<AudioDucking>>) {
+    let Some(mut ducking) = ducking else { return };
+    let loading = !screens.is_empty();
+    if ducking.0.is_held(LOADING_HOLD) == loading {
+        return;
+    }
+    let trigger = DuckTrigger::Hold(LOADING_HOLD.to_owned());
+    if !ducking.0.rules().iter().any(|r| r.trigger == trigger) {
+        ducking.0.add_rule(DuckRule { trigger, target: Bus::Master, depth_db: SILENT_DB, attack_s: 0.0, release_s: FADE_S });
+    }
+    ducking.0.set_hold(LOADING_HOLD, loading);
 }
 
 /// splitmix64: one well-mixed draw from `seed` (no RNG crate for one pick per load).
@@ -248,6 +272,33 @@ mod tests {
         app.world_mut().resource_mut::<NextState<AppPhase>>().set(to);
         app.update();
         assert_eq!(*app.world().resource::<State<AppPhase>>().get(), to);
+    }
+
+    /// BG-298: every bus is silent while the screen is up (rain and music run on real time) and comes back after it.
+    #[test]
+    fn nothing_sounds_behind_the_loading_screen() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AppPhasePlugin { after_boot: AppPhase::Frontend })).init_resource::<AudioDucking>();
+        add(&mut app, true);
+        app.update();
+        app.update();
+        let level = |app: &mut App, dt: f32| {
+            let mut ducking = app.world_mut().resource_mut::<AudioDucking>();
+            ducking.0.tick(dt, |_| true);
+            ducking.0.duck_db(Bus::Master)
+        };
+        for _ in 0..2 {
+            assert!(level(&mut app, 0.016) < 1e-3, "the front end sounds");
+            go(&mut app, AppPhase::Loading);
+            app.update();
+            assert!((level(&mut app, 0.016) - SILENT_DB).abs() < 1e-3, "silent on the first frame");
+            go(&mut app, AppPhase::InGame);
+            app.update();
+            assert!(level(&mut app, FADE_S * 2.0) < 1e-3, "the world is heard again");
+            go(&mut app, AppPhase::Frontend);
+            app.update();
+        }
+        assert_eq!(app.world().resource::<AudioDucking>().0.rules().len(), 1, "one rule, however many loads");
     }
 
     /// A reduced app (no install, no streaming): the screen is up through `Loading` and gone in

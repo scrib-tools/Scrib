@@ -9,7 +9,7 @@ import super::common::{
     P_DETAIL, P_VALID, P_MACRO, P_HEX, P_CLIFF, P_HEIGHT, P_SHADE, HEIGHT_LEVELS, DEBUG_RAW_LAYERS, debug_flags,
     ShadeLevels, normal_at_level,
     pf, pi, params, level_coord, in_window, window_edge_dist, layer_edge_fade, height_level, height_bilinear,
-    splat_at, layer_tiling, layer_triplanar, layer_hex, layer_hex_sides, layer_mean,
+    splat_at, layer_tiling, layer_triplanar, layer_hex, layer_hex_sides, layer_mean, layer_top as layer_p90,
     macro_clipmap, macro_sampler, albedo_height_array, normal_array, ao_roughness_array, layer_sampler,
 };
 
@@ -446,7 +446,15 @@ struct TerrainSurface {
     /// The blended layer height (0..1; 0.5 past the splat range): surface weather fills puddles
     /// from its lows (surface-weather.md W4).
     height: f32,
+    /// The height as a share of the layers' own relief (1 the high point, 0 as far under the mean; 0.5
+    /// past the splat range): what the puddles' level meets (BG-296). `height` unless asked for.
+    relief: f32,
 }
+
+/// Height range (0..1 units, high point over mean) under which a layer counts as smooth ground: it
+/// floods whole instead of showing its grain as stones.
+// tunables: const (guards a division)
+const RELIEF_MIN: f32 = 0.05;
 
 /// The terrain's surface at render XZ `xz` (world position `wpos`, its
 /// screen derivatives `dpx`/`dpy`), geometric normal `n_geo`, `dist` meters
@@ -454,7 +462,8 @@ struct TerrainSurface {
 /// `n_proj`: the geometric normal of the mesh that is drawn (`n_geo` for the ground itself). A mesh that
 /// blends into the ground (`TERRAIN_BLEND`) projects every layer along its own normal's axes, so a wall on
 /// flat ground shows the ground's texture, not its top-down projection smeared into vertical streaks.
-/// Height-based splat blending near the camera, the macro albedo past the splat range.
+/// Height-based splat blending near the camera, the macro albedo past the splat range. `want_relief`:
+/// fill `relief` (no fetch: the layers' baked mean and high point), only while puddles can stand here.
 fn terrain_surface(
     xz: vec2<f32>,
     wpos: vec3<f32>,
@@ -465,6 +474,7 @@ fn terrain_surface(
     dist: f32,
     lod: f32,
     shade: ShadeLevels,
+    want_relief: bool,
 ) -> TerrainSurface {
     let wxz = wpos.xz;
     let macro_c = macro_albedo(xz);
@@ -476,6 +486,7 @@ fn terrain_surface(
     var ao = 1.0;
     var n = n_geo;
     var height = 0.5;
+    var relief = 0.5;
 
     let detail = pf(P_DETAIL);
     let cliff_f = pf(P_CLIFF);
@@ -548,6 +559,20 @@ fn terrain_surface(
             var near_surface = surface;
             var near_n = normalize(nb);
             var near_h = h;
+            if want_relief {
+                // Each layer's height from its own mean, over the relief of the ground here: the splat
+                // weights, not the height blend's, so the level stays smooth over the stones.
+                var rise = h;
+                var range = 0.0;
+                for (var k = 0; k < 4; k += 1) {
+                    if s.weights[k] > 0.0 {
+                        let m = layer_mean(s.ids[k]).w;
+                        rise -= bw[k] * m;
+                        range += s.weights[k] * (layer_p90(s.ids[k]) - m);
+                    }
+                }
+                relief = mix(0.5, max(0.5 + 0.5 * rise / max(range, RELIEF_MIN), 0.0), near);
+            }
 
             // WG-X7b: height-blended triplanar cliff rock on steep slopes.
             if cliff_w > 0.0 {
@@ -597,5 +622,6 @@ fn terrain_surface(
     out.ao = ao;
     out.n = n;
     out.height = height;
+    out.relief = select(height, relief, want_relief);
     return out;
 }

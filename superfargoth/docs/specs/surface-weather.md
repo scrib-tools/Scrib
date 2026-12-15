@@ -225,6 +225,13 @@ normal changes are small-scale; revisit if the owner sees AO mismatch on deep sn
 
 ## Puddle water level (redo, owner look 2026-12-15)
 
+**P2 built 2026-12-15 (awaiting owner, scene `puddles`, SW-PUD1).** Two causes, from the CPU twin and the bake (their shares of the look not measured): the film left soaked
+stones 60 % of their relief (rough ground, 24 % at roughness 0.5), and the street's layer `wg_cobblestones` has mean height 0.46, high
+point 0.53, so a level of 0.6 in raw heights drowned every stone. Built: terrain heights as a share of the layer's own relief
+(`surface.wesl` `relief`), `puddle.flood_start_m`, `puddle.filter_m`, `wet.ground_film`, the slope lowers the level, layer AO off under
+water. No fetch added; the relief is computed only while puddles are on. Left out: metres and `min_relief_m` (all layers share one
+amplitude; a smooth layer floods whole by `RELIEF_MIN`), `edge_m`, `flood_max_m`, `murk`, world-up water normal.
+
 **Scope cut by the owner (2026-12-15): "make sure we're not going for an expensive version! it's a little eye candy, nothing
 more".** Only **P2** below is built: arithmetic in the fragment code that already runs, no new pass, map, bake or vertex work, no
 texture fetch in dry weather and none added in rain; budget 0.05 ms GPU at 1440p High, else it is cut further. P1, P3 and P4 are

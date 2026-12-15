@@ -200,6 +200,20 @@ fn shaders_compile_per_preset_with_and_without_surface_weather() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// The main pass links to the same text every time, the blended ground's modules included: a driver keys its shader
+/// cache on the code, so a text that changes between launches makes every launch compile from nothing.
+#[test]
+fn the_main_pass_links_to_the_same_wgsl_every_time() {
+    for defs in [with(HIGH, &["SURFACE_WEATHER"]), with(HIGH, &["SURFACE_WEATHER", "TERRAIN_BLEND"])] {
+        let first = compile("bevy_pbr::render::pbr", &defs).unwrap_or_else(|e| panic!("{e}"));
+        for run in 1..12 {
+            let again = compile("bevy_pbr::render::pbr", &defs).unwrap_or_else(|e| panic!("{e}"));
+            let at = first.lines().zip(again.lines()).position(|(a, b)| a != b);
+            assert!(again == first, "{defs:?}: link {run} differs from the first at line {at:?}");
+        }
+    }
+}
+
 /// Object-terrain blending (vendored `bevy_pbr` patch "TB"): `pbr.wesl` links the ground's own surface exactly when
 /// the def is on, per preset, with and without the weather layer, and validates; every ground binding then sits in
 /// the view's group at the patch's number, and in the material's group without it.
@@ -638,4 +652,27 @@ fn kickup_links_the_view_fog() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// BG-296 P2: the puddles' level, shoreline and relief in the shaders are the CPU twin's (`sf_surface::layer`
+/// `puddle_level`, `puddle_soft`, `relief_soft`, `relief_share`); objects keep their own height and the whole
+/// film; the ground computes its relief only while puddles can stand on it, with no texture fetch.
+#[test]
+fn puddle_level_matches_the_cpu_twin() {
+    let layer = include_str!("layer.wesl");
+    for line in [
+        "let cap = level_cap + BASIN_FLOOD * saturate((basin - flood_start) / BASIN_FULL_M);",
+        "let level = flat * min((pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH, cap);",
+        "return smoothstep(0.0, PUDDLE_EDGE + 2.0 * soft, level - height + soft);",
+        "return saturate(max(min(a, b), max(a, b) / RELIEF_ANISOTROPY) / filter_m);",
+        "select(1.0, u.puddle.z, s.surface_class == CLASS_TERRAIN)",
+    ] {
+        assert!(layer.contains(line), "{line}");
+    }
+    assert!(include_str!("view.wesl").contains("s.relief = s.height;"), "objects: unchanged");
+    let ground = include_str!("../../sf_terrain_bevy/src/shaders/surface.wesl");
+    assert!(ground.contains(&format!("const RELIEF_MIN: f32 = {:?};", sf_surface::layer::RELIEF_MIN)));
+    let block = ground.split("if want_relief {").nth(1).unwrap().split("relief = mix(0.5, max(0.5 + 0.5 * rise / max(range, RELIEF_MIN), 0.0), near);").next().unwrap();
+    assert!(block.len() < 900 && !block.contains("texture"), "the relief is arithmetic on what is already read");
+    assert!(include_str!("../../sf_terrain_bevy/src/shaders/blend.wesl").contains("dist, lod, shade, false);"));
 }

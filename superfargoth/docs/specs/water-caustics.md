@@ -192,12 +192,14 @@ Same rules as the parent's [Tunables](water-underwater.md#tunables): declared wi
 | `water.caustics.view_fade_end_m` | m | 20-400 | 100 | Industry (Abyssal Garden `shaders.js`) | U5a |
 | `water.caustics.land_once` | bool | - | on | Guess (perf switch; off = the per-corner raster) | U5-P |
 | `water.caustics.every_plane` | bool | - | on | Guess (perf switch; off = half the planes a frame, opt-in until WA-25) | U5-P |
-| `water.caustics.depth_mode` | choice | planes, mip | planes | Owner 2026-12-14 (HDRP's form beside the planes; default until WA-26) | U5-P2 |
+| `water.caustics.depth_mode` | choice | planes, mip | mip | Owner 2026-12-14 (HDRP's form beside the planes); 2026-12-15 default mip (measured -0.49 ms GPU) | U5-P2 |
 | `water.caustics.mip.plane_m` | m | 0.5-30 | 5 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `virtualPlaneDistance`) | U5-P2 |
 | `water.caustics.mip.blend_m` | m | 0.05-10 | 1 | Industry (Unity HDRP 17.7.0 `WaterSurface.cs` `causticsPlaneBlendDistance`) | U5-P2 |
 | `water.caustics.mip.downsample` | bool | - | on | Industry (HDRP `GenerateMips` every frame); off = a debug arm, the lower mips keep what they hold (BG-289) | U5-P2 |
 
 ### Depth modes (U5-P2, 2026-12-14)
+
+**Default (owner 2026-12-15): `mip`**, the one-plane mode, measured -0.49 ms GPU; `planes` stays a choice (the kit's A/B, `--set water.caustics.depth_mode=planes`). No graphics preset sets it.
 
 The raster's cost is its fill: each landed triangle blends `|A|/h²` fragments, and the deep planes spread the 4 m
 cascade's light wide. Counted on the twin (`sf_water` `measure_raster_fill_per_plane`, default sea, High 256², sun 49 deg):

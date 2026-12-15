@@ -209,14 +209,14 @@ pub fn build_l1(
     let mut impostor_models: Vec<ImpostorModel> = Vec::new();
     let mut impostors = Vec::new();
     let mut lights = Vec::new();
-    // Every light in play glows from afar, with or without a model
-    // (adapters may return no `FarLight` for lights that shouldn't).
+    // Every light in play with a visible source glows from afar (adapters may return no `FarLight` for lights
+    // that shouldn't, or mark one without a visible source: it gets no sprite and nothing reads its point).
     for p in placements {
         let excluded = PlacementFlags::EDITOR_ONLY | PlacementFlags::DISABLED;
         if p.placement.class == PlacementClass::Light && !p.placement.flags.intersects(excluded) {
             let t = &p.placement.transform;
             let light = source.light(&p.placement).unwrap_or_default();
-            if light.intensity > 0.0 {
+            if light.intensity > 0.0 && light.visible_source {
                 lights.push(light_point(rel(center, t.pos), t.rotation, t.scale, &light));
             }
         }

@@ -41,6 +41,8 @@ mod lamp_shadows_reach_tests;
 #[cfg(test)]
 mod terrain_blend_reach_tests;
 #[cfg(test)]
+mod puddle_reach_tests;
+#[cfg(test)]
 mod sit_repro_tests;
 #[cfg(test)]
 mod swim_reach_tests;

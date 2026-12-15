@@ -26,6 +26,7 @@ use bevy_log::{info, warn};
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
 use bevy_transform::components::{GlobalTransform, Transform};
+pub use sf_audio;
 use sf_audio::{
     AmbienceLayers, Attenuation, Bus, Cue, CueBank, Ducker, FADE_S, LoopChange, Mixer, MusicCommand, MusicPlayer,
     MusicVoiceId, OUTDOOR_FADE_S, OneShotScheduler, SoundBank, VolumeSettings, equal_power, fade_toward,

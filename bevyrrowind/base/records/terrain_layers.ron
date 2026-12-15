@@ -9,4 +9,12 @@
 // `terrain.detail.displacement_m` (0.05). Needs the layer's height baked in (a re-bake after the height route landed).
 //   define(kind: "sf.terrain.layer_shading", id: "<land texture id>", value: (displacement_m: Some(0.08))),
 [
+    // Paving (owner 2026-12-15, two screenshots): hex shifts and rotates copies over each other, which cuts the stones and
+    // their joints; laid stone keeps its own drawing.
+    define(kind: "sf.terrain.layer_shading", id: "WG_cobblestones", value: (anti_tiling: none)),
+    define(kind: "sf.terrain.layer_shading", id: "WG_mainroad_01", value: (anti_tiling: none)),
+    define(kind: "sf.terrain.layer_shading", id: "AI_Grass_Cobbles", value: (anti_tiling: none)),
+    define(kind: "sf.terrain.layer_shading", id: "Tx_AI_mainroad_01.tga", value: (anti_tiling: none)),
+    define(kind: "sf.terrain.layer_shading", id: "Tx_BC_mainroad_01.tga", value: (anti_tiling: none)),
+    define(kind: "sf.terrain.layer_shading", id: "Tx_BM_cobblestone_01.dds", value: (anti_tiling: none)),
 ]

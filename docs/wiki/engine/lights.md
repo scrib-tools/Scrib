@@ -41,7 +41,7 @@ get shadow maps (see [shadows](shadows.md)). Night readability comes from an amb
   adapts around that value; benchmark and `--screenshot` runs use `schedule` unless their own `--set` says otherwise
   (`mw_exterior_bevy/src/exposure.rs`). `mw_doors_bevy` only states the place (`camera_place`). Viewers keep a fixed `Exposure` of their own.
   A colour meant for one exposure is drawn as luminance times `view.exposure`: rain, snow and ash (`sf_precip_bevy` `nits`, at the schedule's
-  EV100); a room's clear colour is `ExposedBackground` (`sf_sky_bevy/src/background.rs`), never `Camera::clear_color`. Far light sprites
+  EV100); a room's clear colour is `ExposedBackground` (`sf_sky_bevy/src/background.rs`), never `Camera::clear_color`. Far light sprites (only for lights with a model, `FarLight::visible_source`)
   don't follow yet. Live values: console `exposure`, and the F1 sheet. What the game's places usually meter over the reference
   (`exposure.expected.*`, `exposure.indoor.expected`) and how far the eye opens (`exposure.adapt.dark_near`) are records of the base mod
   (`bevyrrowind/base/records/tunables.ron`, read in Balmora and two rooms); the framework's defaults are its own bare sky's.

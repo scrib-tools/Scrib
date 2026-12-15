@@ -90,7 +90,7 @@ fn apply_terrain_blend_standard(pbr: ptr<function, PbrInput>) {
     let n_ground = shade_normal(xz, shade);
     var n = mix_normal((*pbr).N, n_ground, wn);
     if w > 0.0 {
-        let s = terrain_surface(xz, wpos, dpx, dpy, n_ground, normalize((*pbr).world_normal), dist, lod, shade);
+        let s = terrain_surface(xz, wpos, dpx, dpy, n_ground, normalize((*pbr).world_normal), dist, lod, shade, false);
         n = mix_normal(n, s.n, w);
         let alpha_value = (*pbr).material.base_color.a;
         (*pbr).material.base_color = vec4<f32>(mix((*pbr).material.base_color.rgb, s.albedo, w), alpha_value);

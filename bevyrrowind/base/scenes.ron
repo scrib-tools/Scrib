@@ -155,9 +155,9 @@
             camera: "-900,+120,970,293,+20,-527",
             hour: 14.0,
             kit: "ghostfence",
-            flags: ["--set", "render.emitters=classes"],
-            description: "~1.9 km south-west of Ghostgate at 120 m: fly at the Ghostfence (W) and watch it appear; the panel's emitter switch (starts on classes: the fence glows on its own; classic = before) and the forcefield sliders",
-            look_for: "the glowing fence is visible as a wall from the start (far copy, B5), stays while flying in, the near panel replaces it without a pop at ~400 m; the floating Ghostgate glow particles no longer pop in and out of the sky",
+            flags: ["--set", "render.emitters=classes", "--set", "sky.froxels.enabled=true"],
+            description: "~1.9 km south-west of Ghostgate at 120 m: fly at the Ghostfence (W) and watch it appear; the panel's emitter switch (starts on classes: the fence glows on its own; classic = before), the forcefield's brightness and blue tint sliders, and the volumetric fog switch (forced on here, so the fence's blue lights tint the fog within ~380 m). Lights with no model (the fence's 207 included) have no distant dot; lanterns, torches and street lights keep theirs (needs the far bake rerun once)",
+            look_for: "no blue or cyan dots over the land while the lanterns and street lights elsewhere keep theirs; the fence reads blue at 1.9 km and up close, with no jump in colour or brightness at ~400 m; the fog near the panels glows blue (fly in, switch the fog off and on)",
             checks: ["GF-1", "GF-4"],
         ),
         (
@@ -1666,6 +1666,17 @@
             description: "Suran's corner at noon, eye height 5-8 m from a curved Hlaalu wall with rocks and trees around it: object-terrain blending (TR-BL1), the ground climbing softly onto the bases of statics; panel (Insert) switch blending on / off, sliders for its band, noise, minimum height and distance",
             look_for: "where the wall, the rocks and the tree trunk meet the ground: a soft transition (ground texture and normal climbing the base) with blending on, a hard seam with it off; nothing darker at the base, no streaks up the wall; walk away 20-80 m and watch for popping",
             checks: ["TR-BL1"],
+        ),
+        (
+            name: "puddles",
+            cell: "Caldera",
+            camera: "-153,+1.7,-280,-148,+0.2,-275",
+            hour: 15.0,
+            kit: "puddles",
+            flags: ["--weather", "rain"],
+            description: "Caldera's cobbled street in rain at 15:00, eye height: puddle water level (SW-PUD1), water in the gaps between the stones, tops dry; panel (Insert): switch wet stones keep their relief / old film, sliders water level, hollow depth, distance",
+            look_for: "water shines in the gaps between the cobbles while the stone tops stand out, dark and wet but with their own relief; a real hollow in the road still floods over the stones; down the street the ground does not turn into one sheet of water",
+            checks: ["SW-PUD1"],
         ),
         // ---- groundcover (GC-2, .sessions/groundcover-research.md) ----
         (

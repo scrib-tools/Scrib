@@ -14,6 +14,18 @@ const fn dims(planes: u32, grid: u32) -> Option<CausticsDims> {
     Some(CausticsDims { planes, grid, mips: 1 })
 }
 
+/// The planes arm: the default mode is one plane and mips (owner 2026-12-15), these tests pin the planes.
+fn planes_settings() -> WaterCausticsSettings {
+    WaterCausticsSettings { depth_mode: CausticsDepthMode::Planes, ..WaterCausticsSettings::default() }
+}
+
+/// The shipped default is the one-plane mode (measured -0.49 ms GPU), the planes stay a choice.
+#[test]
+fn default_depth_mode_is_one_plane() {
+    assert_eq!(WaterCausticsSettings::default().depth_mode, CausticsDepthMode::Mip);
+    assert_eq!(super::WATER_CAUSTICS_DEPTH_MODE.default_value(), "mip");
+}
+
 /// Low none, Medium 2 × 128², High and Ultra 4 × 256² at the default planes; the tier caps what the
 /// tunable asks (Medium 2, High 8) and never goes under 2.
 #[test]
@@ -51,7 +63,7 @@ fn sky(sun_y: f32) -> Vec<(Vec3, Vec3)> {
 /// on, it keys on the brightest light (by day the sun), with the tier's planes at the geometric depths.
 #[test]
 fn caustics_frame_gates_and_keys_on_the_sun() {
-    let s = WaterCausticsSettings::default();
+    let s = planes_settings();
     let off = WaterCausticsSettings { enabled: false, ..s };
     assert_eq!(CausticsFrame::of(&off, WaterQuality::High, &sky(0.8), 1), None, "switch off");
     assert_eq!(CausticsFrame::of(&s, WaterQuality::Low, &sky(0.8), 1), None, "Low");
@@ -87,7 +99,7 @@ fn margin_is_clamped_to_one_tile() {
 /// margin, target side and layer, the tile, texel and rest area, the clamp and the depths.
 #[test]
 fn caustics_uniform_carries_the_twins_quantities() {
-    let s = WaterCausticsSettings::default();
+    let s = planes_settings();
     let f = CausticsFrame::of(&s, WaterQuality::High, &sky(0.8), 1).expect("sun up");
     let u = CausticsUniform::new(&f, 3, 4.0);
     assert_eq!(u.grid, UVec4::new(256, 96, 448, 3));
@@ -105,7 +117,7 @@ fn caustics_uniform_carries_the_twins_quantities() {
 #[test]
 fn caustics_slots_carry_the_frame() {
     use crate::WaterCausticsSlots;
-    let settings = WaterCausticsSettings { strength: 1.5, ..WaterCausticsSettings::default() };
+    let settings = WaterCausticsSettings { strength: 1.5, ..planes_settings() };
     assert_eq!(WaterCausticsSlots::new(None, &settings, 0.8), WaterCausticsSlots::default());
     assert_eq!(WaterCausticsSlots::default().with_look(1.0)[0].z, 0.0, "off: 0 planes");
     let frame = CausticsFrame::of(&settings, WaterQuality::High, &sky(0.8), 1).expect("noon");
@@ -170,7 +182,7 @@ fn one_plane_mode_draws_one_plane_with_mips() {
     let off = WaterCausticsSettings { mip_downsample: false, ..s };
     assert_eq!(off.dims(WaterQuality::High), s.dims(WaterQuality::High), "the debug arm keeps the mips, unbuilt");
     assert!(!CausticsFrame::of(&off, WaterQuality::High, &sky(0.8), 1).expect("sun up").mip_downsample, "reaches the frame");
-    assert_eq!(WaterCausticsSettings::default().dims(WaterQuality::High), WaterQuality::High.caustics(4), "planes: the tier's");
+    assert_eq!(planes_settings().dims(WaterQuality::High), WaterQuality::High.caustics(4), "planes: the tier's");
 
     let f = CausticsFrame::of(&s, WaterQuality::High, &sky(0.8), 1).expect("sun up");
     assert_eq!((f.mode, f.dims.planes, f.depths[0]), (CausticsDepthMode::Mip, 1, s.look.mip_plane_m));
@@ -178,9 +190,9 @@ fn one_plane_mode_draws_one_plane_with_mips() {
     assert_eq!(f.planes_drawn(false), 1, "the one plane every frame");
     let slots = WaterCausticsSlots::new(Some(&f), &s, 0.8);
     assert_eq!((slots.0[0].z, slots.0[4].z, slots.0[4].w), (1.0, s.look.mip_blend_m, 2.0));
-    let planes = CausticsFrame::of(&WaterCausticsSettings::default(), WaterQuality::High, &sky(0.8), 1).expect("sun up");
+    let planes = CausticsFrame::of(&planes_settings(), WaterQuality::High, &sky(0.8), 1).expect("sun up");
     assert_eq!((slots.0[4].x, slots.0[4].y), (s.look.view_fade_start_m, s.look.view_fade_end_m));
-    let p = WaterCausticsSlots::new(Some(&planes), &WaterCausticsSettings::default(), 0.8);
+    let p = WaterCausticsSlots::new(Some(&planes), &planes_settings(), 0.8);
     assert_eq!((p.0[4].z, p.0[4].w), (0.0, 0.0), "planes: no mip blend");
 
     let image = crate::caustics::caustics_image(f.dims.into());
@@ -233,7 +245,7 @@ fn a_dimmed_low_sun_stays_the_key() {
     let (sun_share, moon_share) = (WaterLightTransmittance(Vec3::new(0.05, 0.02, 0.01)), WaterLightTransmittance(Vec3::splat(0.8)));
     let pairs = light_pairs([(&sun, &sun_at, Some(&sun_share)), (&moon, &moon_at, Some(&moon_share))].into_iter());
     assert_eq!(sf_water::caustics::key_light(&pairs), Some(0));
-    let frame = CausticsFrame::of(&WaterCausticsSettings::default(), WaterQuality::High, &pairs, 1).expect("the sun is up");
+    let frame = CausticsFrame::of(&planes_settings(), WaterQuality::High, &pairs, 1).expect("the sun is up");
     assert_eq!(frame.key, 0);
 }
 
@@ -242,7 +254,7 @@ fn a_dimmed_low_sun_stays_the_key() {
 /// targets draw them all. The frame carries `land_once` (default on).
 #[test]
 fn half_the_planes_round_robin_when_not_every_plane() {
-    let s = WaterCausticsSettings::default();
+    let s = planes_settings();
     assert!(s.land_once && s.every_plane, "land once, every plane by default");
     let frame = |every_plane: bool, planes: u32, tick: u64| {
         let settings = WaterCausticsSettings { planes, every_plane, ..s };

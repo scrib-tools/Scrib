@@ -1025,7 +1025,7 @@ mod tests {
         for name in bound {
             assert!(tunables.id(name).is_some(), "{name} not registered");
         }
-        assert_eq!(sf_water_bevy::WATER_CAUSTICS_DEPTH_MODE.default_value(), "planes", "the panel opens on today's picture");
+        assert_eq!(sf_water_bevy::WATER_CAUSTICS_DEPTH_MODE.default_value(), "mip", "the panel opens on the one-plane mode");
         assert!(text.contains("value: \"planes\"") && text.contains("value: \"mip\""));
     }
 
@@ -1045,6 +1045,8 @@ mod tests {
         assert!(frame(&app).is_some(), "on by default: the pass runs");
         for (name, value) in [
             ("water.caustics", "off"),
+            // The default is the one-plane mode (2026-12-15); the planes arm is chosen to prove the planes reach the frame.
+            ("water.caustics.depth_mode", "planes"),
             ("water.caustics.planes", "3"),
             ("water.caustics.max_ratio", "16"),
             ("water.caustics.margin_m", "2"),

@@ -426,7 +426,9 @@ blend reads the same channel, so layer blends may also shift.
 
 ### TR-AT1: Terrain anti-tiling per layer and on cliff sides (`scene tx2-west-gash`, kit `terrain-tiling`)
 
-Status: awaiting owner (built 2026-12-14, perf-gpu-1214; not measured). Each ground layer says in
+Status: answered 2026-12-15 (owner: no repeat on plain at 10 m, yes at 100 m; cliffs "very noticeable at a distance", so hex stays there). Their two
+screenshots show hex cutting paving stones apart: the paved layers are `none` in `terrain_layers.ron`, look at a paved street awaiting owner. For the
+perf pass: plain near, hex far. Each ground layer says in
 `bevyrrowind/base/records/terrain_layers.ron` whether it is hex-tiled or plain (empty: all hex, today's picture); the side
 projections of cliff rock have their own switch. Do: stand still at the start view; flip panel row 1 (all plain) and look
 near (~10 m) and far (~100 m); flip row 2 (cliff sides plain) and look at the steepest rock. Yes/no: the 4 questions in the

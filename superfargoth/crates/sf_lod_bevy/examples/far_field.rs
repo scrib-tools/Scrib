@@ -390,7 +390,7 @@ impl FarSource for ExampleFar {
         matches!(model, "tree.mdl" | "oak.mdl").then_some(FarPolicy::Impostor)
     }
     fn light(&self, _: &Placement) -> Option<FarLight> {
-        Some(FarLight { color: [1.0, 0.7, 0.38], intensity: 1.0, radius: 5.0, offset: [0.0, 4.25, 0.0] })
+        Some(FarLight { color: [1.0, 0.7, 0.38], intensity: 1.0, radius: 5.0, offset: [0.0, 4.25, 0.0], visible_source: true })
     }
 }
 

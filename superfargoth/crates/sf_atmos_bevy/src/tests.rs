@@ -36,7 +36,7 @@ fn app(fog_scale: f32) -> App {
         .init_resource::<FarShadowShape>()
         .init_resource::<FroxelVolume>()
         .init_resource::<FroxelsEnabled>()
-        .init_resource::<TranslucentMedia>()
+        .init_resource::<TranslucentMedia>().init_resource::<FogLightScale>()
         .init_resource::<CloudNoise2>()
         .init_resource::<Noise2State>()
         .init_resource::<CloudShape2>()
@@ -227,6 +227,29 @@ fn froxels_switch_off_keeps_the_fog() {
     assert_eq!(app.world().resource::<CloudFrame>().froxels, Some(high));
     let volume = app.world().resource::<FroxelVolume>();
     assert_eq!((volume.size, volume.params.w), (grid.size, 1.0));
+}
+
+/// `sky.froxels.local_light_scale` at the console layer multiplies the lamps lit into the fog (their
+/// colour, not their place or range) and leaves the lamp itself alone; 1 is the physical candela.
+#[test]
+fn local_light_scale_reaches_the_fog_lights() {
+    let name = "sky.froxels.local_light_scale";
+    let mut app = switch_app();
+    let lamp = PointLight { range: 20.0, intensity: 4_000.0, ..PointLight::default() };
+    let id = app.world_mut().spawn((lamp, GlobalTransform::from_translation(Vec3::new(0.0, 0.0, -5.0)), ViewVisibility::VISIBLE)).id();
+    app.world_mut().resource_mut::<Fog>().settings.height.density = 0.01;
+    assert!(TUNABLES.iter().any(|d| d.name() == name), "in the catalogue");
+    set_froxels(&mut app, true);
+    let light = |app: &App| app.world().resource::<CloudFrame>().fog_lights[0];
+    let physical = light(&app);
+    let cd = 4_000.0 / (4.0 * std::f32::consts::PI);
+    assert!((physical[1].x - cd).abs() < 1e-2, "default = the lamp's candela: {physical:?}");
+    app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, "50", sf_tunables_bevy::SetBy::Console));
+    set_froxels(&mut app, true);
+    let scaled = light(&app);
+    assert_eq!(scaled[0], physical[0], "place and range stay");
+    assert!((scaled[1] - physical[1] * 50.0).abs().max_element() < 1.0, "{scaled:?} vs {physical:?}");
+    assert!((app.world().get::<PointLight>(id).unwrap().intensity - 4_000.0).abs() < 1e-3, "surfaces keep the lamp");
 }
 
 /// BG-16: `sky.translucent_fog.reach_m` and `.far_media` set at the console layer change the

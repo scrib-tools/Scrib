@@ -191,15 +191,17 @@ pub struct BlendLook {
 /// The look of a blended proxy group with linear `emissive`, and its emitter's full-strength colour with the
 /// class's live terms (emitters.md E1c): a self-lit class takes the scene light away (opaque black base, the vertex
 /// colours keep the opacity; no reflectance) and glows `colour × scale`; another class glows `emissive × scale`;
-/// both at the class's weight. No terms: the classic `emissive × emissive_nits`.
+/// both at the class's weight, and both times the class's `tint` (white: untouched). No terms: the classic
+/// `emissive × emissive_nits`.
 pub fn blend_proxy_look(emissive: [f32; 3], emitter: Option<([f32; 3], sf_emitters::Terms)>, settings: &crate::FarFieldSettings) -> BlendLook {
     let rgb = |c: [f32; 3], s: f32| LinearRgba::rgb(c[0] * s, c[1] * s, c[2] * s);
+    let tinted = |c: [f32; 3], t: sf_emitters::Terms| LinearRgba::rgb(c[0] * t.tint[0] * t.scale, c[1] * t.tint[1] * t.scale, c[2] * t.tint[2] * t.scale);
     match emitter {
         Some((colour, t)) if t.self_lit => {
-            BlendLook { base_color: Color::BLACK, reflectance: 0.0, emissive: rgb(colour, t.scale), emissive_exposure_weight: t.weight }
+            BlendLook { base_color: Color::BLACK, reflectance: 0.0, emissive: tinted(colour, t), emissive_exposure_weight: t.weight }
         }
         Some((_, t)) => {
-            BlendLook { base_color: Color::WHITE, reflectance: BLEND_PROXY_REFLECTANCE, emissive: rgb(emissive, t.scale), emissive_exposure_weight: t.weight }
+            BlendLook { base_color: Color::WHITE, reflectance: BLEND_PROXY_REFLECTANCE, emissive: tinted(emissive, t), emissive_exposure_weight: t.weight }
         }
         None => BlendLook {
             base_color: Color::WHITE,

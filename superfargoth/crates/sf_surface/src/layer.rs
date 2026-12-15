@@ -9,7 +9,8 @@
 //! - Wet material: albedo × lerp(1, 0.2, porosity) at full wetness, a little richer in colour
 //!   (Clockwork `WET_SATURATION`), gloss `lerp(1, gloss, lerp(1, factor, 0.5·wet))` (Lagarde),
 //!   then a water film past saturation (water roughness, F0 0.02) that porous surfaces mostly
-//!   drink. The film's share also flattens the normal-map detail (surface gradient × (1 − film)).
+//!   drink. The film's share also flattens the normal-map detail (surface gradient × (1 − film));
+//!   terrain keeps only `surface.wet.ground_film` of it: wet stones are no water (BG-296).
 //! - Facing: ground keeps all of it, walls `WALL_WET` along streaks, faces turned down none
 //!   (Clockwork `surfaceWater`, files/shaders/lib/light/surface.glsl, gitlab.com/OursCodeur/openmw
 //!   branch clockwork-alpha, commit c5e5a9a6362c35512823884753d2d5284af204fa, GPL-3.0).
@@ -18,9 +19,10 @@
 //!   turns to water (mirror gloss, F0 0.02, flat normal). The level comes from the puddle state
 //!   and a pool site score (noise, plus terrain concavity), in the form of Clockwork's
 //!   `surfaceWater` height branch (`1 + (pool - 1 + reach) / PUDDLE_DEPTH` against the height);
-//!   its level is capped under the tops (`PUDDLE_LEVEL_CAP`, live as `surface.puddle.level_cap`; a
-//!   terrain hollow lifts the cap by `BASIN_FLOOD`), so on open ground grout fills first and tops
-//!   stay dry (Lagarde's accumulated water; owner 2026-12-15, Caldera cobbles drowned);
+//!   its level is capped under the tops ([`PuddleLook`], live as `surface.puddle.*`; a terrain
+//!   hollow deeper than `flood_start_m` lifts the cap by `BASIN_FLOOD`), so on open ground grout
+//!   fills first and tops stay dry (Lagarde's accumulated water; owner 2026-12-15, Caldera cobbles
+//!   drowned); terrain heights are shares of the layer's own relief ([`relief_share`]);
 //!   only level faces hold water (≤ 2° full, none from 4°, on the true surface: a mesh's face
 //!   normal, the terrain's height field; Clockwork's 0.94..0.99 ramp let ~15° slopes flood).
 //! - Rain rings (W4): the ring profile of `files/shaders/lib/water/rain_ripples.glsl` (`blip`,
@@ -67,6 +69,28 @@ pub const BASIN_FLOOD: f32 = 1.0;
 // tunables: const (the default of the declared, live tunable `surface.puddle.level_cap`, shared with its CPU twin)
 pub const PUDDLE_LEVEL_CAP: f32 = 0.6;
 pub const PUDDLE_ROUGHNESS: f32 = 0.06;
+/// The terrain layer sampler's anisotropy: a pixel's long side on the ground counts by this share.
+// tunables: const (the sampler's typical clamp, as the layers are filtered)
+pub const RELIEF_ANISOTROPY: f32 = 8.0;
+/// Height range under which a layer counts as smooth ground (`surface.wesl` `RELIEF_MIN`).
+// tunables: const (guards a division)
+pub const RELIEF_MIN: f32 = 0.05;
+
+/// The puddles' live look (`surface.puddle.*`, `sf_surface_bevy::puddle`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PuddleLook {
+    /// The level's cap on open ground, a share of the relief.
+    pub level_cap: f32,
+    /// Hollow depth (m) where the water starts to flood the tops (whole `BASIN_FULL_M` deeper).
+    pub flood_start_m: f32,
+    /// Pixel size on the ground (m) where the relief's waterline is too fine to draw.
+    pub filter_m: f32,
+}
+
+impl PuddleLook {
+    // tunables: const (the defaults of the declared, live tunables `surface.puddle.*`)
+    pub const DEFAULT: Self = Self { level_cap: PUDDLE_LEVEL_CAP, flood_start_m: 0.1, filter_m: 0.1 };
+}
 pub const POOL_TILE_M: f32 = 64.0;
 /// Object height from albedo luminance: dark grout and cracks fill first (Clockwork).
 pub const HEIGHT_FROM_LUMA: f32 = 2.0;
@@ -125,7 +149,7 @@ pub const ORIGIN_GRID_M: f32 = 256.0;
 
 /// The named shader constants, as `layer.wesl` or the shared `rain_rings.wesl` declares them
 /// (`const NAME: f32 = v;`).
-pub const SHADER_CONSTANTS: [(&str, f32); 49] = [
+pub const SHADER_CONSTANTS: [(&str, f32); 50] = [
     ("POROSITY_ROUGH_LOW", POROSITY_ROUGH_LOW),
     ("POROSITY_ROUGH_SPAN", POROSITY_ROUGH_SPAN),
     ("WET_DARK_POROUS", WET_DARK_POROUS),
@@ -144,6 +168,7 @@ pub const SHADER_CONSTANTS: [(&str, f32); 49] = [
     ("BASIN_POOL", BASIN_POOL),
     ("BASIN_FLOOD", BASIN_FLOOD),
     ("PUDDLE_ROUGHNESS", PUDDLE_ROUGHNESS),
+    ("RELIEF_ANISOTROPY", RELIEF_ANISOTROPY),
     ("POOL_TILE_M", POOL_TILE_M),
     ("HEIGHT_FROM_LUMA", HEIGHT_FROM_LUMA),
     ("RIPPLE_CELL_M", RIPPLE_CELL_M),
@@ -219,12 +244,15 @@ pub struct WetMaterial {
 }
 
 /// Lagarde's wet surface on a material at wetness `wet` (0..1).
+///
+/// `film_share`: how much of the film stands (1 on objects; on terrain `surface.wet.ground_film`).
 pub fn wet_material(
     albedo: [f32; 3],
     perceptual_roughness: f32,
     metallic: f32,
     reflectance: f32,
     wet: f32,
+    film_share: f32,
 ) -> WetMaterial {
     let p = porosity(metallic, perceptual_roughness);
     let factor = mix(1.0, WET_DARK_POROUS, p);
@@ -234,7 +262,7 @@ pub fn wet_material(
     let albedo = albedo.map(|c| mix(luma, c, sat).max(0.0) * dark);
     let gloss = 1.0 - perceptual_roughness;
     let mut rough = 1.0 - mix(1.0, gloss, mix(1.0, factor, 0.5 * wet));
-    let film = film(wet, p);
+    let film = film_share * film(wet, p);
     rough = mix(rough, rough.min(FILM_ROUGHNESS), film);
     WetMaterial {
         albedo,
@@ -279,22 +307,41 @@ pub fn height_of(luma: f32) -> f32 {
 
 /// The water level against the height map (`surface_puddle`), in height units: the state and the
 /// pool score raise it, `(pool - 1 + reach·p) / PUDDLE_DEPTH` (Clockwork's `surfaceWater`), but
-/// never past `level_cap` plus the terrain hollow's flood (`basin` meters, [`BASIN_FLOOD`] at
-/// full). On open ground the cap sits under the tops (Lagarde's accumulated water: grout and
+/// never past the look's cap plus the terrain hollow's flood (`basin` meters, from `flood_start_m`,
+/// [`BASIN_FLOOD`] at full). On open ground the cap sits under the tops (Lagarde's accumulated water: grout and
 /// cracks fill first, tops stay dry); a real hollow lifts it over them.
-pub fn puddle_level(p: f32, pool: f32, basin: f32, level_cap: f32) -> f32 {
-    let cap = level_cap + BASIN_FLOOD * (basin / BASIN_FULL_M).clamp(0.0, 1.0);
+pub fn puddle_level(p: f32, pool: f32, basin: f32, look: PuddleLook) -> f32 {
+    let cap = look.level_cap + BASIN_FLOOD * ((basin - look.flood_start_m) / BASIN_FULL_M).clamp(0.0, 1.0);
     ((pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH).min(cap)
 }
 
 /// Water depth over the height map, in height units: the level minus the height.
-pub fn puddle_depth(p: f32, pool: f32, basin: f32, height: f32, level_cap: f32) -> f32 {
-    puddle_level(p, pool, basin, level_cap) - height
+pub fn puddle_depth(p: f32, pool: f32, basin: f32, height: f32, look: PuddleLook) -> f32 {
+    puddle_level(p, pool, basin, look) - height
 }
 
-/// Standing water (0..1) on a face: level x the soft shoreline over the depth.
-pub fn puddle(p: f32, pool: f32, basin: f32, height: f32, up: f32, level_cap: f32) -> f32 {
-    puddle_flat(up) * smoothstep(0.0, PUDDLE_EDGE, puddle_depth(p, pool, basin, height, level_cap))
+/// Standing water (0..1) on a face seen close: the soft shoreline over the depth, the level lowered
+/// by the slope.
+pub fn puddle(p: f32, pool: f32, basin: f32, height: f32, up: f32, look: PuddleLook) -> f32 {
+    puddle_soft(p, pool, basin, height, up, look, 0.0)
+}
+
+/// [`puddle`] where a pixel hides the share `soft` of the relief ([`relief_soft`]): the shoreline
+/// widens until it reads the wet share of the ground.
+pub fn puddle_soft(p: f32, pool: f32, basin: f32, height: f32, up: f32, look: PuddleLook, soft: f32) -> f32 {
+    let level = puddle_flat(up) * puddle_level(p, pool, basin, look);
+    smoothstep(0.0, PUDDLE_EDGE + 2.0 * soft, level - height + soft)
+}
+
+/// The share of terrain relief a pixel `a` x `b` meters on the ground hides (`surface_relief_soft`).
+pub fn relief_soft(a: f32, b: f32, filter_m: f32) -> f32 {
+    (a.min(b).max(a.max(b) / RELIEF_ANISOTROPY) / filter_m).clamp(0.0, 1.0)
+}
+
+/// A terrain layer height as a share of its own relief (`surface.wesl` `relief`): 1 its high point
+/// `p90`, 0 as far under the mean, never below.
+pub fn relief_share(height: f32, mean: f32, p90: f32) -> f32 {
+    (0.5 + 0.5 * (height - mean) / (p90 - mean).max(RELIEF_MIN)).max(0.0)
 }
 
 /// The surface under standing water (`surface_puddle_material`): water's roughness and F0 on a
@@ -544,7 +591,7 @@ mod tests {
     #[test]
     fn dry_is_identity_and_soaked_follows_lagarde() {
         let stone = [0.4, 0.35, 0.3];
-        let dry = wet_material(stone, 0.9, 0.0, 0.5, 0.0);
+        let dry = wet_material(stone, 0.9, 0.0, 0.5, 0.0, 1.0);
         assert_eq!(dry.perceptual_roughness, 0.9);
         assert_eq!(dry.reflectance, 0.5);
         assert_eq!(dry.film, 0.0);
@@ -552,29 +599,29 @@ mod tests {
             assert!((a - b).abs() < 1e-6);
         }
         // Soaked porous stone: albedo luminance down to ~0.2x, glossier, a partial film.
-        let soaked = wet_material(stone, 0.9, 0.0, 0.5, 1.0);
+        let soaked = wet_material(stone, 0.9, 0.0, 0.5, 1.0, 1.0);
         let luma = |c: [f32; 3]| c.iter().zip(LUMA).map(|(c, w)| c * w).sum::<f32>();
         assert!((luma(soaked.albedo) / luma(stone) - WET_DARK_POROUS).abs() < 1e-3);
         assert!(soaked.perceptual_roughness < 0.9);
         assert!((soaked.film - (1.0 - FILM_POROUS_HOLD)).abs() < 1e-6);
         // Polished metal: no darkening, the film alone (whole) sets water roughness.
-        let metal = wet_material([0.9, 0.9, 0.9], 0.6, 1.0, 0.5, 1.0);
+        let metal = wet_material([0.9, 0.9, 0.9], 0.6, 1.0, 0.5, 1.0, 1.0);
         assert_eq!(metal.albedo, [0.9, 0.9, 0.9]);
         assert_eq!(metal.film, 1.0);
         assert_eq!(metal.perceptual_roughness, FILM_ROUGHNESS);
         assert_eq!(metal.reflectance, 0.5);
         // Smooth dielectric (glazed): film to water F0.
-        let glaze = wet_material([0.5; 3], 0.2, 0.0, 0.5, 1.0);
+        let glaze = wet_material([0.5; 3], 0.2, 0.0, 0.5, 1.0, 1.0);
         assert_eq!(glaze.reflectance, WATER_REFLECTANCE);
         assert!((glaze.perceptual_roughness - 0.2).abs() < 1e-6);
     }
 
     #[test]
     fn wetter_is_never_lighter_or_rougher() {
-        let mut last = wet_material([0.5; 3], 0.85, 0.0, 0.5, 0.0);
+        let mut last = wet_material([0.5; 3], 0.85, 0.0, 0.5, 0.0, 1.0);
         for i in 1..=20 {
             #[allow(clippy::cast_precision_loss)]
-            let m = wet_material([0.5; 3], 0.85, 0.0, 0.5, i as f32 / 20.0);
+            let m = wet_material([0.5; 3], 0.85, 0.0, 0.5, i as f32 / 20.0, 1.0);
             assert!(m.albedo[0] <= last.albedo[0] + 1e-6);
             assert!(m.perceptual_roughness <= last.perceptual_roughness + 1e-6);
             assert!(m.film >= last.film - 1e-6);
@@ -594,21 +641,21 @@ mod tests {
     #[test]
     fn puddles_fill_from_the_lows_and_dry_back() {
         // No puddle state, no water, whatever the site.
-        assert_eq!(puddle(0.0, 1.0, 0.0, 0.0, 1.0, PUDDLE_LEVEL_CAP), 0.0);
+        assert_eq!(puddle(0.0, 1.0, 0.0, 0.0, 1.0, PuddleLook::DEFAULT), 0.0);
         // Full state: the reach submerges pools past 1 - reach (+ depth over the height map).
         let line = 1.0 - PUDDLE_REACH;
-        assert_eq!(puddle(1.0, line, 0.0, 0.0, 1.0, PUDDLE_LEVEL_CAP), 0.0);
-        assert!(puddle_depth(1.0, line + 0.05, 0.0, 0.5, PUDDLE_LEVEL_CAP).abs() < 1e-5);
-        assert_eq!(puddle(1.0, line + 0.07, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP), 1.0);
+        assert_eq!(puddle(1.0, line, 0.0, 0.0, 1.0, PuddleLook::DEFAULT), 0.0);
+        assert!(puddle_depth(1.0, line + 0.05, 0.0, 0.5, PuddleLook::DEFAULT).abs() < 1e-5);
+        assert_eq!(puddle(1.0, line + 0.07, 0.0, 0.5, 1.0, PuddleLook::DEFAULT), 1.0);
         // Shoreline: half way through the edge, smoothstep's half.
         let half = line + PUDDLE_DEPTH * (0.5 + 0.5 * PUDDLE_EDGE);
-        assert!((puddle(1.0, half, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP) - 0.5).abs() < 1e-3);
+        assert!((puddle(1.0, half, 0.0, 0.5, 1.0, PuddleLook::DEFAULT) - 0.5).abs() < 1e-3);
         // Lows (cracks, dark grout) fill first; a smaller state reaches fewer sites.
-        assert!(puddle(1.0, line + 0.04, 0.0, 0.2, 1.0, PUDDLE_LEVEL_CAP) > puddle(1.0, line + 0.04, 0.0, 0.6, 1.0, PUDDLE_LEVEL_CAP));
-        assert!(puddle(0.5, line + 0.07, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP) < puddle(1.0, line + 0.07, 0.0, 0.5, 1.0, PUDDLE_LEVEL_CAP));
+        assert!(puddle(1.0, line + 0.04, 0.0, 0.2, 1.0, PuddleLook::DEFAULT) > puddle(1.0, line + 0.04, 0.0, 0.6, 1.0, PuddleLook::DEFAULT));
+        assert!(puddle(0.5, line + 0.07, 0.0, 0.5, 1.0, PuddleLook::DEFAULT) < puddle(1.0, line + 0.07, 0.0, 0.5, 1.0, PuddleLook::DEFAULT));
         // Only level faces: none on a 30 degree slope or a wall (more in `no_puddles_on_slopes`).
-        assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, 0.85, PUDDLE_LEVEL_CAP), 0.0);
-        assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, 0.0, PUDDLE_LEVEL_CAP), 0.0);
+        assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, 0.85, PuddleLook::DEFAULT), 0.0);
+        assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, 0.0, PuddleLook::DEFAULT), 0.0);
         assert_eq!(puddle_flat(PUDDLE_FLAT_HIGH), 1.0);
         // Terrain concavity raises the pool score, capped at BASIN_FULL_M; bumps (negative) don't.
         assert_eq!(pool(0.5, 0.0), 0.5);
@@ -623,17 +670,73 @@ mod tests {
     #[test]
     fn the_level_cap_keeps_tops_dry_until_a_hollow_floods_them() {
         // Full puddle state, pool 1: the uncapped level is 3 height units, over every top.
-        let w = |height: f32, basin: f32, cap: f32| puddle(1.0, 1.0, basin, height, 1.0, cap);
-        assert_eq!(puddle_level(1.0, 1.0, 0.0, PUDDLE_LEVEL_CAP), PUDDLE_LEVEL_CAP);
+        let w = |height: f32, basin: f32, cap: f32| puddle(1.0, 1.0, basin, height, 1.0, PuddleLook { level_cap: cap, ..PuddleLook::DEFAULT });
+        assert_eq!(puddle_level(1.0, 1.0, 0.0, PuddleLook::DEFAULT), PUDDLE_LEVEL_CAP);
         // Default cap: a top at 0.9 is dry, a gap at 0.1 is wet.
         assert_eq!(w(0.9, 0.0, PUDDLE_LEVEL_CAP), 0.0);
         assert_eq!(w(0.1, 0.0, PUDDLE_LEVEL_CAP), 1.0);
         // Cap 1.5: everything floods (the old look).
         assert_eq!(w(0.9, 0.0, 1.5), 1.0);
         // A full hollow lifts the default cap over the tops.
-        assert_eq!(w(0.9, BASIN_FULL_M, PUDDLE_LEVEL_CAP), 1.0);
+        assert_eq!(w(0.9, PuddleLook::DEFAULT.flood_start_m + BASIN_FULL_M, PUDDLE_LEVEL_CAP), 1.0);
         // Under the cap the level is the old one: a small state still reaches few sites.
-        assert!((puddle_level(0.5, 0.8, 0.0, 1.5) - (0.8 - 1.0 + 0.15) / PUDDLE_DEPTH).abs() < 1e-5);
+        assert!((puddle_level(0.5, 0.8, 0.0, PuddleLook { level_cap: 1.5, ..PuddleLook::DEFAULT }) - (0.8 - 1.0 + 0.15) / PUDDLE_DEPTH).abs() < 1e-5);
+    }
+
+    /// P2 (BG-296): cobbles 0.35..0.65 high, mean 0.5, high point 0.62: raw, every stone lay under the
+    /// 0.6 level; as a share of their own relief the gaps fill and the tops stay dry.
+    #[test]
+    fn tops_dry_gaps_wet_at_cap() {
+        let at = |h: f32| puddle(1.0, 1.0, 0.0, relief_share(h, 0.5, 0.62), 1.0, PuddleLook::DEFAULT);
+        assert_eq!((at(0.38), at(0.46)), (1.0, 1.0), "gaps");
+        assert_eq!((at(0.58), at(0.62), at(0.65)), (0.0, 0.0, 0.0), "tops");
+        assert_eq!(puddle(1.0, 1.0, 0.0, 0.46, 1.0, PuddleLook::DEFAULT), 1.0);
+        assert!(puddle(1.0, 1.0, 0.0, 0.5, 1.0, PuddleLook::DEFAULT) >= 0.99, "raw heights drowned the mean stone");
+        // Smooth ground (sand: high point 0.01 over the mean) holds a whole puddle.
+        assert!(puddle(1.0, 1.0, 0.0, relief_share(0.51, 0.5, 0.51), 1.0, PuddleLook::DEFAULT) > 0.0);
+        assert_eq!(puddle(1.0, 1.0, 0.0, relief_share(0.5, 0.5, 0.51), 1.0, PuddleLook::DEFAULT), 1.0);
+    }
+
+    #[test]
+    fn deep_hollow_floods_shallow_does_not() {
+        let top = |basin: f32| puddle(1.0, 1.0, basin, 1.0, 1.0, PuddleLook::DEFAULT);
+        assert_eq!((top(0.0), top(0.1)), (0.0, 0.0), "the 10 cm hollow that drowned the tops");
+        assert_eq!(top(0.2), 1.0);
+    }
+
+    #[test]
+    fn slope_lowers_the_level() {
+        let mid = f32::midpoint(PUDDLE_FLAT_LOW, PUDDLE_FLAT_HIGH);
+        let at = |h: f32, up: f32| puddle(1.0, 1.0, 0.0, h, up, PuddleLook::DEFAULT);
+        assert_eq!((at(0.1, 1.0), at(0.1, mid)), (1.0, 1.0), "the deep gap keeps clear water");
+        assert_eq!((at(0.45, 1.0), at(0.45, mid)), (1.0, 0.0), "the shallow one is dry");
+    }
+
+    #[test]
+    #[allow(clippy::cast_precision_loss)]
+    fn far_coverage_matches_the_area_mean() {
+        let look = PuddleLook::DEFAULT;
+        for cap in [0.3, 0.6, 0.8] {
+            let look = PuddleLook { level_cap: cap, ..look };
+            let near = (0..1000).map(|i| puddle(1.0, 1.0, 0.0, i as f32 / 999.0, 1.0, look)).sum::<f32>() / 1000.0;
+            // Far, the mip chain gives the mean height.
+            let far = puddle_soft(1.0, 1.0, 0.0, 0.5, 1.0, look, 1.0);
+            assert!((far - near).abs() < 0.12, "cap {cap}: near {near} far {far}");
+        }
+        assert_eq!(puddle_soft(0.2, 0.5, 0.0, 0.5, 1.0, look, 1.0), 0.0, "no pool, no water far away");
+        assert_eq!(relief_soft(0.5, 0.5, 0.1), 1.0);
+        assert!(relief_soft(0.002, 0.01, 0.1) < 0.03, "close up the shoreline is sharp");
+    }
+
+    /// The main cause (BG-296): soaked stones lost their relief to the film, with no puddle on them.
+    #[test]
+    fn film_leaves_the_tops_relief() {
+        for rough in [0.5_f32, 0.8] {
+            let (old, new) = (wet_material([0.3; 3], rough, 0.0, 0.5, 1.0, 1.0), wet_material([0.3; 3], rough, 0.0, 0.5, 1.0, 0.3));
+            println!("rough {rough}: relief kept {:.2} -> {:.2}, roughness {:.2} -> {:.2}", 1.0 - old.film, 1.0 - new.film, old.perceptual_roughness, new.perceptual_roughness);
+            assert!(1.0 - new.film > 0.75 && new.perceptual_roughness > old.perceptual_roughness);
+            assert_eq!(new.albedo, old.albedo, "as dark as before");
+        }
     }
 
     #[test]
@@ -651,19 +754,19 @@ mod tests {
                     let (g, basin) = ground([h(r, 0.0), h(-r, 0.0), h(0.0, r), h(0.0, -r)], 0.0, r);
                     let up = up_of_gradient(g);
                     assert!((up - deg.to_radians().cos()).abs() < 1e-5, "{deg}: up {up}");
-                    assert_eq!(puddle(1.0, pool(1.0, basin), basin, 0.0, up, PUDDLE_LEVEL_CAP), 0.0, "terrain at {deg} degrees");
+                    assert_eq!(puddle(1.0, pool(1.0, basin), basin, 0.0, up, PuddleLook::DEFAULT), 0.0, "terrain at {deg} degrees");
                 }
             }
             // Objects: the triangle's face normal.
-            assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, deg.to_radians().cos(), PUDDLE_LEVEL_CAP), 0.0, "face at {deg} degrees");
+            assert_eq!(puddle(1.0, 1.0, 0.0, 0.0, deg.to_radians().cos(), PuddleLook::DEFAULT), 0.0, "face at {deg} degrees");
         }
         // Level ground with a hollow: the basin lifts the pool score into a full puddle where
         // the same ground without one stays dry.
         let (g, basin) = ground([0.1; 4], 0.0, r);
         assert!(g == [0.0, 0.0] && (basin - 0.1).abs() < 1e-6);
         assert_eq!(up_of_gradient(g), 1.0);
-        assert_eq!(puddle(1.0, pool(0.5, basin), basin, 0.2, up_of_gradient(g), PUDDLE_LEVEL_CAP), 1.0);
-        assert_eq!(puddle(1.0, pool(0.5, 0.0), 0.0, 0.2, 1.0, PUDDLE_LEVEL_CAP), 0.0);
+        assert_eq!(puddle(1.0, pool(0.5, basin), basin, 0.2, up_of_gradient(g), PuddleLook::DEFAULT), 1.0);
+        assert_eq!(puddle(1.0, pool(0.5, 0.0), 0.0, 0.2, 1.0, PuddleLook::DEFAULT), 0.0);
         // A bump is no basin.
         assert_eq!(ground([-0.1; 4], 0.0, r).1, 0.0);
         // Up to 2.5 degrees counts as level; the ramp ends at 6 (cos 6°, rounded).

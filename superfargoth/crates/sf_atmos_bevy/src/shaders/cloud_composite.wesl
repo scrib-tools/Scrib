@@ -23,7 +23,7 @@ import bevy_pbr::atmosphere::bindings::{view, settings, atmosphere_lut_sampler};
 import bevy_pbr::atmosphere::functions::{uv_to_ndc, ndc_to_camera_dist, uv_to_ray_direction, sample_aerial_view_lut};
 import super::cloud_common::Clouds;
 import super::fog::fog_phase;
-import super::froxel_common::{Froxels, fog_column};
+import super::froxel_common::{Froxels, fog_column, cloud_in_fog};
 import super::bank_edges::{bank_decode, bank_tap};
 import super::shafts_common::{LightShafts, shaft_occlusion};
 import super::sun_vis_common::{SunVisUse, sun_vis_read};
@@ -206,17 +206,13 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         if op_sets[pick] > 1e-4 {
             tc = min(dist_sets[pick] / op_sets[pick], d);
         }
+        // The cloud inside the column: the fog to `tc` in front of it, the rest behind it. No cloud in
+        // front of this depth (or `--off cloudfog`): the whole column in front.
+        var front = full;
         if clouds.cloud_fog != 0u && tc < d {
-            // The cloud inside the column: the fog to `tc` in front of it, the
-            // rest (full − front, already seen through the front) behind it.
-            let front = fog_to(in.uv, h_cam, mu, ratio, src, tc);
-            let behind = max(full.rgb - front.rgb, vec3(0.0));
-            acc = vec4(front.rgb + front.a * acc.rgb + acc.a * behind, acc.a * full.a);
-        } else {
-            // No cloud in front of this depth (or `--off cloudfog`): the whole
-            // column in front of the clouds.
-            acc = vec4(acc.rgb * full.a + full.rgb, acc.a * full.a);
+            front = fog_to(in.uv, h_cam, mu, ratio, src, tc);
         }
+        acc = cloud_in_fog(full, front, acc);
     }
 
     if acc.a > 0.9995 && max(acc.r, max(acc.g, acc.b)) < 1e-6 {

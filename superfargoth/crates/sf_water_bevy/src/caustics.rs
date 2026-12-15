@@ -136,10 +136,10 @@ pub const CAUSTICS_EVERY_PLANE: FeatureSwitch = FeatureSwitch::new(&WATER_CAUSTI
     .at(file!(), line!());
 
 /// `water.caustics.depth_mode`: [`WaterCausticsSettings::depth_mode`].
-pub const WATER_CAUSTICS_DEPTH_MODE: Def<&'static str> = def!(choice "water.caustics.depth_mode" = "planes")
+pub const WATER_CAUSTICS_DEPTH_MODE: Def<&'static str> = def!(choice "water.caustics.depth_mode" = "mip")
     .choices(&["planes", "mip"])
     .help("Caustics: how the pattern follows depth. planes = drawn on several depth planes, blended between them; mip = drawn on one plane, its mip chain blurs it for shallow receivers (Unity HDRP's form, a fraction of the fill)")
-    .source(Source::Owner("2026-12-14: HDRP's one-plane form beside the planes; planes stay the default until the owner's look"))
+    .source(Source::Owner("2026-12-14: HDRP's one-plane form beside the planes; 2026-12-15: mip is the default (measured -0.49 ms GPU), planes stay a choice"))
     .scope(Scope::Dev)
     .lifetime(Lifetime::Live)
     .group(Group::Water);

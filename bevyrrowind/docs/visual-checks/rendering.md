@@ -52,15 +52,21 @@ Screenshots: `D:\Gamedev\Bevyrrowind\shots\farfield\` (`balmora_a*`,
   every blended material binds); `mw_world` adapter test of the `GhostfenceScript` activators (far copies exist).
   Status: passed (owner 2026-12-15: "the ghostgate seems fixed now", meaning its fog and draw order; its own glow is GF-4).
 
-### GF-4: the Ghostfence glows on its own, near and far (BG-292; emitters.md E1b, E1c)
-- Built: the fence is its own light (class `forcefield`), not a sheet lit by the sun; far copies use the same class. Emitter
-  classes are on by default now, so flames and lanterns use theirs too (no visible difference at EM-1).
-- Scene: `scene ghostfence-far` (14:00, 1.9 km out). Panel (Insert): "Emitter classes" classic = before, classes = now; sliders
-  "Forcefield" nits and floor. Fly in with W past 400 m. Night: `--hour 23`.
-- Questions (yes/no): 1. by day, a glowing wall instead of dark patches? 2. flying in, no jump in brightness near 400 m?
-  3. at night, does it glow without blowing out? Known: light dots in the middle of the fence (BG-294).
+### GF-4: the Ghostfence glows blue on its own, near and far; no dots without a source (BG-292, BG-294; emitters.md E1b, E1c)
+- Built: the fence is its own light (class `forcefield`), tinted blue by the class `tint` (starting guess 0.25, 0.45, 1.0, luminance
+  divided out so the brightness stays), near panels and far copies alike. A light record with no model gets no distant dot (the 207
+  fence lights, the coast and mushroom lights); lanterns, torches and street lights keep theirs. The scene forces the volumetric fog on.
+- Scene: `scene ghostfence-far` (14:00, 1.9 km out; the far bake reruns once, run `bevyrrowind bake` first). Panel (Insert): "Emitter
+  classes" classic = before, classes = now; "Forcefield" nits, floor, tint red/green/blue; "Volumetric fog" on/off. Fly in with W
+  past 400 m. Night: `--hour 23`.
+- Run 3 (2026-12-15): dots gone, blue near and far, no jump; failed on the fog (drawn over the fog bank, weak glow). Fixed for run 4:
+  the fence takes the banks, clouds and sun shadow of the land; new slider "Fog glow" (`sky.froxels.local_light_scale`, default 1).
+- Questions (yes/no): 1. in Foggy and Cloudy, does the fence disappear into the fog exactly like the land beside it, far and near?
+  2. in Rain, does it too (a fence inside a distant curtain is still open, BG-293)? 3. does the fog glow read right, at which value?
+- Guard: `mw_environment_bevy` `every_weather_fogs_blended_and_solid_surfaces_alike`.
 - Reach: `mw_assets` `the_ghostfence_surfaces_resolve_to_the_self_lit_forcefield_class` (real NIF); `sf_lod_bevy`
-  `host_emitter_terms_rewrite_the_blend_proxy_material`. Needs a bake (far copies).
+  `host_emitter_terms_rewrite_the_blend_proxy_material`; `mw_devtools_bevy` `the_ghostfence_scene_forces_the_froxel_fog_on_over_a_saved_off`;
+  `mw_bake` `far_lights_real_install` (counts of dots). Needs a bake (far copies and dots).
   Status: awaiting owner.
 
 ## DLSS (superfargoth `sky-lighting.md`; `.sessions/dlss.md`)

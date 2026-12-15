@@ -164,22 +164,22 @@ use sf_terrain_bevy::sf_terrain::{ResidentTile, TerrainHeights};
 
 /// One placed part of the bake near the camera: its model, where it sits (render metres), its bounding sphere radius and
 /// its model's own height (m).
-struct Placed {
+pub(crate) struct Placed {
     model: String,
     at: DVec3,
-    centre: DVec3,
-    radius: f32,
+    pub(crate) centre: DVec3,
+    pub(crate) radius: f32,
     height_m: f32,
 }
 
 /// The baked ground and what the bake places within `reach` metres (horizontally) of `centre`.
-struct Corner {
-    heights: TerrainHeights,
-    placed: Vec<Placed>,
+pub(crate) struct Corner {
+    pub(crate) heights: TerrainHeights,
+    pub(crate) placed: Vec<Placed>,
 }
 
 impl Corner {
-    fn load(bake: &mw_testkit::Baked, centre: DVec3, reach: f64) -> Self {
+    pub(crate) fn load(bake: &mw_testkit::Baked, centre: DVec3, reach: f64) -> Self {
         let ext = mw_bake::world::exterior();
         let baked = BakedTerrain::new(bake.store.clone(), &bake.manifest, ext.clone());
         let mut heights = TerrainHeights::default();
@@ -222,7 +222,7 @@ impl Corner {
         Self { heights, placed }
     }
 
-    fn ground(&self, x: f64, z: f64) -> Option<f64> {
+    pub(crate) fn ground(&self, x: f64, z: f64) -> Option<f64> {
         self.heights.height(WorldPos::from_f64(DVec3::new(x, 0.0, z))).map(f64::from)
     }
 }
@@ -231,10 +231,10 @@ impl Corner {
 const HALF_WIDE: f64 = 45.0;
 const HALF_HIGH: f64 = 30.0;
 
-/// The scene `terrain-blend`'s `camera:` line, eye and target in render metres, a `+h` height above the baked ground.
-fn scene_camera(ground: &dyn Fn(f64, f64) -> f64) -> (DVec3, DVec3) {
+/// The scene `name`'s `camera:` line, eye and target in render metres, a `+h` height above the baked ground.
+pub(crate) fn scene_camera(name: &str, ground: &dyn Fn(f64, f64) -> f64) -> (DVec3, DVec3) {
     let text = mw_base::GAME.text("scenes.ron");
-    let at = text.find("name: \"terrain-blend\"").expect("scene terrain-blend");
+    let at = text.find(&format!("name: \"{name}\"")).expect("the scene");
     let entry = &text[at..text[at..].find("        ),").expect("entry end") + at];
     let raw = entry.split("camera: \"").nth(1).and_then(|c| c.split('"').next()).expect("a camera");
     let v: Vec<&str> = raw.split(',').map(str::trim).collect();
@@ -248,7 +248,7 @@ fn scene_camera(ground: &dyn Fn(f64, f64) -> f64) -> (DVec3, DVec3) {
 }
 
 /// Whether the segment a-b passes through the sphere.
-fn hits(from: DVec3, to: DVec3, centre: DVec3, radius: f64) -> bool { let along = to - from; let t = ((centre - from).dot(along) / along.length_squared()).clamp(0.0, 1.0); (from + along * t).distance(centre) < radius }
+pub(crate) fn hits(from: DVec3, to: DVec3, centre: DVec3, radius: f64) -> bool { let along = to - from; let t = ((centre - from).dot(along) / along.length_squared()).clamp(0.0, 1.0); (from + along * t).distance(centre) < radius }
 
 #[test]
 #[ignore = "needs a Morrowind install and its bake; proves TR-BL1's camera sees the wall, a tree and rocks that blend"]
@@ -256,7 +256,7 @@ fn the_scene_s_camera_stands_on_the_ground_and_sees_the_wall_a_tree_and_rocks_th
     let Some(bake) = mw_testkit::bake() else { return };
     let corner = Corner::load(bake, DVec3::new(PLACE.0, 0.0, PLACE.1), 60.0);
     let ground = |x: f64, z: f64| corner.ground(x, z).unwrap_or_else(|| panic!("no baked ground at {x},{z}"));
-    let (eye, target) = scene_camera(&ground);
+    let (eye, target) = scene_camera("terrain-blend", &ground);
     let h = eye.y - ground(eye.x, eye.z);
     println!("camera eye {eye:.1} target {target:.1}, {h:.2} m above the ground");
     assert!((1.2..=2.2).contains(&h), "eye height: {h}");

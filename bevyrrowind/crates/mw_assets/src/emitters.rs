@@ -7,7 +7,7 @@
 //!   [`SOURCE_FLAME`] (E2: emitting particle systems, drawn by `particles.wesl` from [`class_terms`]). A class's
 //!   `matches` claim surfaces by their emissive texture's path (models: not yet, the cooked path shares a material
 //!   across models).
-//! - Each class gets two live tunables, `render.emitter.<class>.nits` and `.floor`, registered from the records (their
+//! - Each class gets live tunables, `render.emitter.<class>.nits`, `.floor` and `.tint_{r,g,b}`, registered from the records (their
 //!   defaults; a records reload writes the new values at the `Mod` layer), so a slider moves every surface of the class.
 //!   The start's classes register in `PreStartup`, before a scene kit binds its rows in `PostStartup`.
 //! - Materials are made with the terms live when they load (the loaders read [`ACTIVE`]); a switch or slider change
@@ -44,6 +44,10 @@ pub const EMITTERS: Def<&'static str> = def!(choice "render.emitters" = "classes
 // tunables: const (slider range, the class's own `max_nits` caps the value)
 const MAX_SLIDER_NITS: f64 = sf_emitters::DEFAULT_MAX_NITS as f64;
 
+/// Upper end of the per-class tint sliders (a tint is a colour in 0-1; a record may go past it).
+// tunables: const (slider range)
+const MAX_TINT: f64 = 4.0;
+
 /// An emitting surface's content: what its class and terms are computed from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tag {
@@ -63,8 +67,8 @@ pub struct Tag {
 struct Active {
     on: bool,
     classes: Classes,
-    /// Live `(nits, floor)` by class (the tunables).
-    live: HashMap<String, (f32, f32)>,
+    /// Live `(nits, floor, tint)` by class (the tunables).
+    live: HashMap<String, (f32, f32, [f32; 3])>,
 }
 
 static ACTIVE: LazyLock<RwLock<Active>> = LazyLock::new(Default::default);
@@ -89,8 +93,8 @@ fn class_terms_in(active: &Active, source: &str, texture: Option<&str>) -> Optio
     }
     let name = active.classes.resolve(source, texture, "")?;
     let class = active.classes.get(name)?;
-    let (nits, floor) = active.live.get(name).copied().unwrap_or((class.nits, class.min_on_screen));
-    Some(class.terms_with(nits, floor))
+    let (nits, floor, tint) = active.live.get(name).copied().unwrap_or((class.nits, class.min_on_screen, class.tint));
+    Some(class.terms_live(nits, floor, tint))
 }
 
 /// Every class's live terms, by class name; empty with `render.emitters` on `classic` (the far field's
@@ -104,8 +108,8 @@ pub fn live_class_terms() -> HashMap<String, Terms> {
         .classes
         .iter()
         .map(|(name, class)| {
-            let (nits, floor) = active.live.get(name).copied().unwrap_or((class.nits, class.min_on_screen));
-            (name.to_owned(), class.terms_with(nits, floor))
+            let (nits, floor, tint) = active.live.get(name).copied().unwrap_or((class.nits, class.min_on_screen, class.tint));
+            (name.to_owned(), class.terms_live(nits, floor, tint))
         })
         .collect()
 }
@@ -117,7 +121,7 @@ pub fn terms(source: &str, texture: Option<&str>) -> Terms {
 }
 
 fn terms_in(active: &Active, source: &str, texture: Option<&str>) -> Terms {
-    class_terms_in(active, source, texture).unwrap_or(Terms { scale: crate::emissive_nits(), weight: 1.0, self_lit: false })
+    class_terms_in(active, source, texture).unwrap_or(Terms { scale: crate::emissive_nits(), weight: 1.0, self_lit: false, tint: [1.0; 3] })
 }
 
 /// Sets `material`'s emissive from `tag` with the live terms. A self-lit class also takes the scene light away:
@@ -133,9 +137,14 @@ fn look(tag: &Tag, material: &StandardMaterial) -> (Color, f32, LinearRgba, f32)
     let (base, reflectance) = tag.lit.unwrap_or((material.base_color, material.reflectance));
     if let (true, Some(_)) = (t.self_lit, tag.lit) {
         let [r, g, b] = sf_emitters::hue([tag.colour.red, tag.colour.green, tag.colour.blue]);
-        return (Color::BLACK.with_alpha(base.alpha()), 0.0, LinearRgba::rgb(r, g, b) * t.scale, t.weight);
+        return (Color::BLACK.with_alpha(base.alpha()), 0.0, tinted(LinearRgba::rgb(r, g, b), t.tint) * t.scale, t.weight);
     }
-    (base, reflectance, tag.colour * t.scale, t.weight)
+    (base, reflectance, tinted(tag.colour, t.tint) * t.scale, t.weight)
+}
+
+/// `colour` times a class's tint per channel (white: untouched, bit for bit).
+fn tinted(colour: LinearRgba, tint: [f32; 3]) -> LinearRgba {
+    LinearRgba { red: colour.red * tint[0], green: colour.green * tint[1], blue: colour.blue * tint[2], alpha: colour.alpha }
 }
 
 /// A made material's identity until it reaches `Assets` (loaders run off the main world and the streamed statics'
@@ -176,9 +185,18 @@ pub struct EmitterSwitch {
     pub classes: bool,
 }
 
-/// The per-class tunables registered so far: class, nits id, floor id.
+/// One class's live tunables.
+struct ClassIds {
+    name: String,
+    nits: TunableId,
+    floor: TunableId,
+    /// `tint_r`, `tint_g`, `tint_b`.
+    tint: [TunableId; 3],
+}
+
+/// The per-class tunables registered so far.
 #[derive(Resource, Default)]
-struct ClassTunables(Vec<(String, TunableId, TunableId)>);
+struct ClassTunables(Vec<ClassIds>);
 
 /// Adds the switch, the registry and their systems (`MwAssetsPlugin` does; tests of the switch do it alone).
 pub fn add(app: &mut App) {
@@ -195,15 +213,17 @@ pub fn add(app: &mut App) {
     app.add_systems(PreUpdate, (register_added, register_class_tunables, sync, flames).chain().after(TunableSystems::Bind));
 }
 
-/// Registers `render.emitter.<class>.nits` / `.floor` for new classes; writes a changed record's values at `Mod`.
+/// Registers `render.emitter.<class>.nits` / `.floor` / `.tint_r` / `.tint_g` / `.tint_b` for new classes; writes a
+/// changed record's values at `Mod`.
 fn register_class_tunables(classes: Res<EmitterClasses>, mut tunables: ResMut<Tunables>, mut known: ResMut<ClassTunables>) {
     if !classes.is_changed() {
         return;
     }
     for (name, class) in classes.0.iter() {
-        let values = [f64::from(class.nits), f64::from(class.min_on_screen)];
-        if let Some((_, nits, floor)) = known.0.iter().find(|(n, ..)| n == name) {
-            for (id, v) in [(*nits, values[0]), (*floor, values[1])] {
+        let values = [f64::from(class.nits), f64::from(class.min_on_screen), f64::from(class.tint[0]), f64::from(class.tint[1]), f64::from(class.tint[2])];
+        if let Some(ids) = known.0.iter().find(|k| k.name == name) {
+            let all = [ids.nits, ids.floor, ids.tint[0], ids.tint[1], ids.tint[2]];
+            for (id, v) in all.into_iter().zip(values) {
                 if let Err(e) = tunables.0.set_by(id, v.into(), SetBy::Mod) {
                     warn!("emitters: class {name}: {e}");
                 }
@@ -213,11 +233,18 @@ fn register_class_tunables(classes: Res<EmitterClasses>, mut tunables: ResMut<Tu
         let spec = |field: &str, v: f64, max: f64, help: &str| {
             Spec::float(&format!("render.emitter.{name}.{field}"), v).float_range(0.0, max).help(help).group(Group::Post)
         };
-        let nits = tunables.0.register(spec("nits", values[0], MAX_SLIDER_NITS, "Physical brightness of the class's texture value 1, nits (scaled by the exposure)"));
-        let floor = tunables.0.register(spec("floor", values[1], 10.0, "Brightness the class never goes under on screen (1 = its texture), whatever the exposure"));
-        match (nits, floor) {
-            (Ok(n), Ok(f)) => known.0.push((name.to_owned(), n, f)),
-            (n, f) => warn!("emitters: class {name} has no live tunables: {:?} {:?}", n.err(), f.err()),
+        let tint_help = "Colour the class's light is multiplied by (linear); only its hue counts, the luminance is divided out so the glow keeps its brightness";
+        let results = [
+            tunables.0.register(spec("nits", values[0], MAX_SLIDER_NITS, "Physical brightness of the class's texture value 1, nits (scaled by the exposure)")),
+            tunables.0.register(spec("floor", values[1], 10.0, "Brightness the class never goes under on screen (1 = its texture), whatever the exposure")),
+            tunables.0.register(spec("tint_r", values[2], MAX_TINT, tint_help)),
+            tunables.0.register(spec("tint_g", values[3], MAX_TINT, tint_help)),
+            tunables.0.register(spec("tint_b", values[4], MAX_TINT, tint_help)),
+        ];
+        if let [Ok(n), Ok(f), Ok(r), Ok(g), Ok(b)] = results {
+            known.0.push(ClassIds { name: name.to_owned(), nits: n, floor: f, tint: [r, g, b] });
+        } else {
+            warn!("emitters: class {name} has no live tunables: {:?}", results.iter().filter_map(|r| r.as_ref().err()).collect::<Vec<_>>());
         }
     }
 }
@@ -231,7 +258,14 @@ fn sync(
     registry: Res<EmitterRegistry>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let live = known.0.iter().map(|(n, nits, floor)| (n.clone(), (narrow(tunables.float(*nits)), narrow(tunables.float(*floor))))).collect();
+    let live = known
+        .0
+        .iter()
+        .map(|k| {
+            let tint = k.tint.map(|id| narrow(tunables.float(id)));
+            (k.name.clone(), (narrow(tunables.float(k.nits)), narrow(tunables.float(k.floor)), tint))
+        })
+        .collect();
     let next = Active { on: switch.classes, classes: classes.0.clone(), live };
     {
         let mut active = ACTIVE.write().unwrap_or_else(PoisonError::into_inner);

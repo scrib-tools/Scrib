@@ -58,6 +58,8 @@ pub(crate) fn build(app: &mut App) {
                 shadow_pass.after(Core3dSystems::Prepass).before(Core3dSystems::MainPass),
                 // After the water (transmissive pass): the march and the composite stop at its depth (W-ORDER).
                 trace_pass.after(main_opaque_pass_3d).after(main_transmissive_pass_3d).before(main_transparent_pass_3d),
+                // After the cloud resolve and the sun visibility it reads (BG-16, BG-293).
+                media_pass.after(trace_pass).after(crate::sun_visibility::sun_visibility_pass).before(main_transparent_pass_3d),
             ),
         );
 }
@@ -481,6 +483,11 @@ pub(crate) struct MediaUniform {
     pub reach: f32,
     pub slices: f32,
     pub far_media: u32,
+    /// 1: the cloud resolve runs this frame (its pipelines are built).
+    pub clouds: u32,
+    pub clouds_far: f32,
+    pub cloud_fog: u32,
+    pub pad: u32,
 }
 
 impl FromWorld for CloudPipelines {
@@ -616,6 +623,14 @@ impl FromWorld for CloudPipelines {
                         texture_2d(unfiltered),
                         uniform_buffer::<MediaUniform>(false),
                         texture_storage_3d(FROXEL, StorageTextureAccess::WriteOnly),
+                        // The resolved clouds, the bank noise, the sun visibility, the key aerial LUT.
+                        texture_2d(unfiltered),
+                        texture_2d(unfiltered),
+                        texture_2d(TextureSampleType::default()),
+                        sampler(SamplerBindingType::Filtering),
+                        uniform_buffer::<crate::sun_visibility::SunVisUseUniform>(false),
+                        texture_2d(TextureSampleType::default()),
+                        texture_3d(TextureSampleType::default()),
                     ),
                 ),
             ),
@@ -1046,7 +1061,7 @@ fn prepare_views(
     views: Query<ViewItem, With<CloudCamera>>,
     frame: Res<CloudFrame>,
     pipelines: Option<Res<CloudPipelines>>,
-    cache: Res<PipelineCache>,
+    (cache, ids): (Res<PipelineCache>, Res<CloudPipelineIds>),
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     mut textures: ResMut<TextureCache>,
@@ -1332,32 +1347,6 @@ fn prepare_views(
         // it); the shared `FroxelVolume` image is the media pass's output (BG-16).
         let integrated = cached_3d(&mut textures, &device, "atmos_froxels_integrated", size);
         let integrated_view = &integrated.default_view;
-        // The translucent media pass, once the shared image exists on the GPU.
-        let media = frame.volume.as_ref().and_then(|(image, size, params)| Some((images.get(image)?, *size, *params))).and_then(|(image, size, params)| {
-            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media) });
-            buffer.write_buffer(&device, &queue);
-            let group = device.create_bind_group(
-                "atmos_translucent_media",
-                &cache.get_bind_group_layout(&pipelines.media),
-                &BindGroupEntries::sequential((
-                    froxel_binding.clone(),
-                    integrated_view,
-                    &pipelines.linear_sampler,
-                    &fog_texture.default_view,
-                    buffer.binding()?,
-                    &image.texture_view,
-                )),
-            );
-            let atmosphere = atmosphere_compute_group(
-                &device,
-                &cache,
-                &pipelines.atmosphere_compute,
-                [a0.clone(), a1.clone(), a2.clone(), a3.clone(), a4.clone()],
-                luts,
-                (&medium_sampler, &atmosphere_sampler),
-            );
-            Some(MediaPass { atmosphere, group, size })
-        });
         let froxels = match (settings, shadow_maps, shadow_samplers.as_deref(), cloud_shadow) {
             (Some(_), Some(maps), Some(shadow_samplers), Some(cloud_shadow)) => {
                 let (a, b) = (cached_3d(&mut textures, &device, "atmos_froxels_a", size), cached_3d(&mut textures, &device, "atmos_froxels_b", size));
@@ -1410,6 +1399,42 @@ fn prepare_views(
             .map(|s| (s.use_uniform.binding(), s.output_view()))
             .or_else(|| sun_vis_none.as_ref().map(|(buffer, texture)| (buffer.binding(), &texture.default_view)));
         let Some((Some(sun_vis_binding), sun_vis_view)) = sun_vis_inputs else { continue };
+        // Until the trace and the resolve are built their textures hold no clouds to read.
+        let resolved = [Pass::Trace, Pass::Resolve].iter().all(|p| ids.0.get(&(*p, samples)).is_some_and(|id| cache.get_render_pipeline(*id).is_some()));
+        let key_lut = luts.aerial_view_key_lut.as_ref().map_or(&pipelines.aerial_key_none, |t| &t.default_view);
+        // The translucent media pass, once the shared image exists on the GPU.
+        let media = frame.volume.as_ref().and_then(|(image, size, params)| Some((images.get(image)?, *size, *params))).and_then(|(image, size, params)| {
+            let mut buffer = UniformBuffer::from(MediaUniform { near: params.x, reach: params.y, slices: params.z, far_media: u32::from(frame.far_media), clouds: u32::from(resolved), clouds_far: s.look.far, cloud_fog: u32::from(frame.fog_cloud_split), pad: 0 });
+            buffer.write_buffer(&device, &queue);
+            let group = device.create_bind_group(
+                "atmos_translucent_media",
+                &cache.get_bind_group_layout(&pipelines.media),
+                &BindGroupEntries::sequential((
+                    froxel_binding.clone(),
+                    integrated_view,
+                    &pipelines.linear_sampler,
+                    &fog_texture.default_view,
+                    buffer.binding()?,
+                    &image.texture_view,
+                    &w_color.default_view,
+                    &w_dist.default_view,
+                    &weather.texture_view,
+                    &pipelines.noise_sampler,
+                    sun_vis_binding.clone(),
+                    sun_vis_view,
+                    key_lut,
+                )),
+            );
+            let atmosphere = atmosphere_compute_group(
+                &device,
+                &cache,
+                &pipelines.atmosphere_compute,
+                [a0.clone(), a1.clone(), a2.clone(), a3.clone(), a4.clone()],
+                luts,
+                (&medium_sampler, &atmosphere_sampler),
+            );
+            Some(MediaPass { atmosphere, group, size })
+        });
         let composite = device.create_bind_group(
             "clouds_composite",
             &cache.get_bind_group_layout(&pipelines.composite),
@@ -1425,7 +1450,7 @@ fn prepare_views(
                 shafts_view,
                 sun_vis_binding,
                 sun_vis_view,
-                luts.aerial_view_key_lut.as_ref().map_or(&pipelines.aerial_key_none, |t| &t.default_view),
+                key_lut,
             )),
         );
         let irradiance = v2_on.then(|| {
@@ -1553,7 +1578,7 @@ fn shadow_pass(
 fn trace_pass(
     view: ViewQuery<(&CloudView, AtmosphereOffsets)>,
     ids: Res<CloudPipelineIds>,
-    (froxel_ids, media_id): (Res<FroxelPipelineIds>, Res<MediaPipelineId>),
+    froxel_ids: Res<FroxelPipelineIds>,
     cache: Res<PipelineCache>,
     mut ctx: RenderContext,
 ) {
@@ -1579,21 +1604,6 @@ fn trace_pass(
         compute(&mut ctx, "atmos_froxel_inject", inject, (&froxels.inject, &offsets[4..5]), [gx, gy, gz]);
         compute(&mut ctx, "atmos_froxel_integrate", integrate, (&froxels.integrate, &[]), [x.div_ceil(8), y.div_ceil(8), 1]);
     }
-    // The translucent media volume (BG-16), after the froxels and the fog light it reads; Bevy's
-    // aerial view LUT is written before the main passes. On its own pipeline: blended surfaces are
-    // fogged whether or not the cloud trace below is ready.
-    if let (Some(media), Some(pipeline)) = (cloud.media.as_ref(), media_id.0.and_then(|id| cache.get_compute_pipeline(id))) {
-        let [x, y, z] = media.size;
-        let diagnostics = ctx.diagnostic_recorder();
-        let diagnostics = diagnostics.as_deref();
-        let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("atmos_translucent_media"), timestamp_writes: None });
-        let span = diagnostics.pass_span(&mut pass, "atmos_translucent_media");
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &media.atmosphere, &offsets);
-        pass.set_bind_group(1, &media.group, &[]);
-        pass.dispatch_workgroups(x.div_ceil(MEDIA_GROUP), y.div_ceil(MEDIA_GROUP), z);
-        span.end(&mut pass);
-    }
     let (Some(trace), Some(resolve)) = (get(Pass::Trace), get(Pass::Resolve)) else { return };
     fullscreen(
         &mut ctx,
@@ -1611,6 +1621,26 @@ fn trace_pass(
         [(&cloud.atmosphere, &offsets), (&cloud.resolve, &[])],
         None,
     );
+}
+
+/// The translucent media volume (BG-16): after the froxels, the fog light, the cloud resolve and the
+/// sun visibility it reads, before the blended surfaces that read it. Its own pipeline: they are
+/// fogged whether or not the cloud trace is ready (`MediaUniform::clouds`).
+fn media_pass(view: ViewQuery<(&CloudView, AtmosphereOffsets)>, media_id: Res<MediaPipelineId>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
+    let (cloud, offs) = view.into_inner();
+    let offsets = offsets(offs);
+    if let (Some(media), Some(pipeline)) = (cloud.media.as_ref(), media_id.0.and_then(|id| cache.get_compute_pipeline(id))) {
+        let [x, y, _] = media.size;
+        let diagnostics = ctx.diagnostic_recorder();
+        let diagnostics = diagnostics.as_deref();
+        let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("atmos_translucent_media"), timestamp_writes: None });
+        let span = diagnostics.pass_span(&mut pass, "atmos_translucent_media");
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &media.atmosphere, &offsets);
+        pass.set_bind_group(1, &media.group, &[]);
+        pass.dispatch_workgroups(x.div_ceil(MEDIA_GROUP), y.div_ceil(MEDIA_GROUP), 1);
+        span.end(&mut pass);
+    }
 }
 
 /// Skipped on a view whose camera is fully under water ([`bevy_pbr::SkyOccluded`], set by the water

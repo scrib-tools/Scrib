@@ -146,6 +146,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &SUN_VIS_SKY,
     &SUN_VIS_SKY_DISTANCE,
     &FROXELS_ENABLED,
+    &FROXELS_LOCAL_LIGHT_SCALE,
     &CLOUD_CHECKERBOARD,
     &CLOUD_HISTORY_CUBIC,
 ];
@@ -235,6 +236,27 @@ pub const FROXELS_ENABLED: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.
     .group(sf_tunables::Group::Sky)
     .scope(sf_tunables::Scope::Player)
     .lifetime(sf_tunables::Lifetime::Live);
+
+/// `sky.froxels.local_light_scale`: multiplies the luminous intensity of the point lights lit into the
+/// froxels ([`CloudFrame::fog_lights`]), not the light they cast on surfaces: how strongly lamps and
+/// glowing things tint the fog around them.
+pub const FROXELS_LOCAL_LIGHT_SCALE: sf_tunables::Def<f32> = sf_tunables::def!(float "sky.froxels.local_light_scale" = 1.0)
+    .range(0.0, 500.0)
+    .unit(sf_tunables::Unit::Ratio)
+    .help("How strongly lamps and glowing things light the volumetric fog around them (1 = physical; surfaces are not affected)")
+    .source(sf_tunables::Source::Guess)
+    .group(sf_tunables::Group::Sky)
+    .lifetime(sf_tunables::Lifetime::Live);
+
+/// [`FROXELS_LOCAL_LIGHT_SCALE`]'s live value.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct FogLightScale(pub f32);
+
+impl Default for FogLightScale {
+    fn default() -> Self {
+        Self(FROXELS_LOCAL_LIGHT_SCALE.default_value())
+    }
+}
 
 /// The feature switch on [`FROXELS_ENABLED`] (declared here; registered with it by
 /// `add_froxel_switch`, slice FS-2b). Its cost is the two compute passes' GPU spans. Fog itself has no tunable yet
@@ -627,6 +649,8 @@ fn add_froxel_switch(app: &mut App) {
     app.init_resource::<FroxelsEnabled>();
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &FROXELS_ENABLED).bind_resource(|f: &mut FroxelsEnabled, on| f.0 = on);
     sf_tunables_bevy::TunablesAppExt::add_feature_switch(app, &FROXELS);
+    app.init_resource::<FogLightScale>();
+    let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &FROXELS_LOCAL_LIGHT_SCALE).bind_resource(|s: &mut FogLightScale, v| s.0 = v);
     app.init_resource::<TranslucentMedia>();
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FOG_REACH).bind_resource(|m: &mut TranslucentMedia, v| m.reach_m = v);
     let _bound = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &TRANSLUCENT_FAR_MEDIA).bind_resource(|m: &mut TranslucentMedia, on| m.far_media = on);
@@ -725,7 +749,7 @@ fn drive(
     mut lights: Query<ShadowLightItem, ShadowLightFilter>,
     point_lights: FogLightQuery,
     heights: Res<FogShadowHeights>,
-    (volume, media): (Res<FroxelVolume>, Res<TranslucentMedia>),
+    (volume, media, light_scale): (Res<FroxelVolume>, Res<TranslucentMedia>, Res<FogLightScale>),
 ) {
     let s = clouds.settings;
     let dt = time.delta_secs_f64();
@@ -814,7 +838,7 @@ fn drive(
         origin: origin.0,
         mean_cover: s.weather.mean_cover(),
         froxels: fog.running_froxels(*froxels_on),
-        fog_lights: camera.zip(fog.running_froxels(*froxels_on)).map(|(cam, f)| fog_lights(cam, &f, &point_lights)).unwrap_or_default(),
+        fog_lights: camera.zip(fog.running_froxels(*froxels_on)).map(|(cam, f)| fog_lights(cam, &f, light_scale.0, &point_lights)).unwrap_or_default(),
         far_map: heights.image.clone().map(|i| (i, heights.params)),
         volume: Some((volume.image.clone(), volume.size, volume.params)),
         far_media: media.far_media,
@@ -848,9 +872,9 @@ pub fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbient
 /// The point lights the froxels light (weather.md "Fog", F3: lanterns in fog):
 /// visible ones whose range reaches into the froxel range, nearest first, at
 /// most `max_lights`. Colour × luminous intensity (lm / 4π, as Bevy shades
-/// point lights); unshadowed (a named limit: Bevy's cube shadow maps aren't
+/// point lights) × `scale` ([`FROXELS_LOCAL_LIGHT_SCALE`]); unshadowed (a named limit: Bevy's cube shadow maps aren't
 /// sampled in the fog).
-fn fog_lights(camera: Vec3, froxels: &FroxelSettings, lights: &FogLightQuery) -> Vec<[Vec4; 2]> {
+fn fog_lights(camera: Vec3, froxels: &FroxelSettings, scale: f32, lights: &FogLightQuery) -> Vec<[Vec4; 2]> {
     let mut found: Vec<(f32, [Vec4; 2])> = lights
         .iter()
         .filter(|(l, _, v)| v.get() && l.intensity > 0.0 && l.range > 0.0)
@@ -859,7 +883,7 @@ fn fog_lights(camera: Vec3, froxels: &FroxelSettings, lights: &FogLightQuery) ->
             let d = p.distance(camera);
             (d < froxels.far + l.range).then(|| {
                 let c = l.color.to_linear();
-                let cd = l.intensity / (4.0 * std::f32::consts::PI);
+                let cd = scale * l.intensity / (4.0 * std::f32::consts::PI);
                 (d, [p.extend(l.range), Vec4::new(c.red * cd, c.green * cd, c.blue * cd, 0.0)])
             })
         })

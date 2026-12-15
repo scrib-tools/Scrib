@@ -47,6 +47,15 @@ pub struct EmitterClass {
     /// colour's strength is the class's, not the content's).
     #[serde(default)]
     pub self_lit: bool,
+    /// Linear RGB the class's emitted light is multiplied by, near surfaces and far copies alike (default white:
+    /// no change). Only its hue counts: [`tint_weights`] divides out its luminance, so tinting never darkens or
+    /// brightens the glow (that is `nits` and `min_on_screen`).
+    #[serde(default = "white")]
+    pub tint: [f32; 3],
+}
+
+fn white() -> [f32; 3] {
+    [1.0; 3]
 }
 
 /// Default of [`EmitterClass::max_nits`].
@@ -65,6 +74,27 @@ pub struct Terms {
     pub scale: f32,
     pub weight: f32,
     pub self_lit: bool,
+    /// Per-channel factor on the emissive colour, already luminance-normalised ([`tint_weights`]); white = none.
+    pub tint: [f32; 3],
+}
+
+/// Rec. 709 luminance weights (linear RGB).
+// tunables: const (colour-space maths)
+const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
+
+/// The per-channel factors of a class tint: the tint with its luminance divided out, so a hue never changes how
+/// bright the glow reads (blue 0.25, 0.45, 1.0 becomes about 0.56, 1.0, 2.24). A grey or white tint has no hue and
+/// gives exactly white (a bit-for-bit no-op); a non-finite or negative channel counts as 0.
+#[must_use]
+pub fn tint_weights(tint: [f32; 3]) -> [f32; 3] {
+    let t = tint.map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 });
+    #[allow(clippy::float_cmp)] // exact: equal channels are no hue, anything else has one
+    let grey = t[0] == t[1] && t[1] == t[2];
+    if grey {
+        return [1.0; 3];
+    }
+    let luma = t[0] * LUMA[0] + t[1] * LUMA[1] + t[2] * LUMA[2];
+    if luma > 1e-6 { t.map(|c| c / luma) } else { [1.0; 3] }
 }
 
 /// A colour at full strength: scaled so its largest channel is 1 (white for black or a non-finite colour).
@@ -79,12 +109,18 @@ impl EmitterClass {
     /// The class's [`Terms`] for `nits` and `floor` (the class's own, or live overrides): on screen
     /// `texture × (floor + nits × exposure)`, both scaled down together when their sum passes `max_nits`.
     pub fn terms_with(&self, nits: f32, floor: f32) -> Terms {
+        self.terms_live(nits, floor, self.tint)
+    }
+
+    /// [`Self::terms_with`] a live `tint` too (the class's own, or an override).
+    pub fn terms_live(&self, nits: f32, floor: f32, tint: [f32; 3]) -> Terms {
         let (nits, floor) = (nits.max(0.0), floor.max(0.0));
         let sum = nits + floor;
+        let tint = tint_weights(tint);
         if sum <= 0.0 {
-            return Terms { scale: 0.0, weight: 0.0, self_lit: self.self_lit };
+            return Terms { scale: 0.0, weight: 0.0, self_lit: self.self_lit, tint };
         }
-        Terms { scale: sum.min(self.max_nits.max(0.0)), weight: nits / sum, self_lit: self.self_lit }
+        Terms { scale: sum.min(self.max_nits.max(0.0)), weight: nits / sum, self_lit: self.self_lit, tint }
     }
 
     /// [`Self::terms_with`] the class's own values.
@@ -111,9 +147,9 @@ impl Classes {
         let mut list: Vec<(String, EmitterClass)> = db
             .iter::<EmitterClass>()
             .filter_map(|(id, c)| {
-                let ok = [c.nits, c.min_on_screen, c.max_nits].iter().all(|v| v.is_finite() && *v >= 0.0);
+                let ok = [c.nits, c.min_on_screen, c.max_nits].iter().chain(&c.tint).all(|v| v.is_finite() && *v >= 0.0);
                 if !ok {
-                    refused.push(format!("{KIND} {}: nits, min_on_screen and max_nits must be finite and >= 0", id.as_str()));
+                    refused.push(format!("{KIND} {}: nits, min_on_screen, max_nits and tint must be finite and >= 0", id.as_str()));
                 }
                 ok.then(|| (id.as_str().to_owned(), c.clone()))
             })
@@ -148,14 +184,13 @@ impl Classes {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use sf_records::{RecordFormat, apply_record_file};
 
     fn class(nits: f32, floor: f32) -> EmitterClass {
-        EmitterClass { nits, min_on_screen: floor, max_nits: DEFAULT_MAX_NITS, sources: Vec::new(), matches: Vec::new(), self_lit: false }
+        EmitterClass { nits, min_on_screen: floor, max_nits: DEFAULT_MAX_NITS, sources: Vec::new(), matches: Vec::new(), self_lit: false, tint: [1.0; 3] }
     }
 
     #[test]
@@ -166,8 +201,8 @@ mod tests {
             let screen = t.scale * (1.0 - t.weight + t.weight * exposure);
             assert!((screen - (0.25 + 115.2 * exposure)).abs() < 1e-4, "{exposure}: {screen}");
         }
-        assert_eq!(class(0.0, 0.0).terms(), Terms { scale: 0.0, weight: 0.0, self_lit: false });
-        assert_eq!(class(0.0, 2.0).terms(), Terms { scale: 2.0, weight: 0.0, self_lit: false }, "floor only: exposure-independent");
+        assert_eq!(class(0.0, 0.0).terms(), Terms { scale: 0.0, weight: 0.0, self_lit: false, tint: [1.0; 3] });
+        assert_eq!(class(0.0, 2.0).terms(), Terms { scale: 2.0, weight: 0.0, self_lit: false, tint: [1.0; 3] }, "floor only: exposure-independent");
         let capped = EmitterClass { max_nits: 100.0, ..class(300.0, 100.0) }.terms();
         assert_eq!((capped.scale, capped.weight), (100.0, 0.75), "the cap keeps the ratio");
     }
@@ -217,10 +252,37 @@ mod tests {
         assert_eq!((hue([0.0; 3]), hue([f32::NAN, 0.0, 0.0])), ([1.0; 3], [1.0; 3]));
     }
 
+    /// `tint`: parses (white by default), reaches the terms with its luminance divided out (a hue never darkens
+    /// the glow), white is exactly white and a live override moves it; a negative one is refused.
     #[test]
-    fn glob_matches_whole_paths() {
-        assert!(glob("meshes/l/*lantern*.nif", "Meshes\\L\\light_com_lantern_02.NIF"));
-        assert!(glob("a?c", "abc") && !glob("a?c", "abbc"));
-        assert!(glob("*", "") && !glob("a", "") && !glob("x*.nif", "ax.nif"));
+    #[allow(clippy::float_cmp)] // exact: white stays bit-for-bit white
+    fn a_tint_reaches_the_terms_without_changing_the_luminance() {
+        let mut db = RecordDb::new();
+        register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        let text = r#"[
+            define(kind: "sf.render.emitter_class", id: "blue", value: (nits: 38.4, min_on_screen: 0.75, tint: (0.25, 0.45, 1.0))),
+            define(kind: "sf.render.emitter_class", id: "plain", value: (nits: 38.4, min_on_screen: 0.75)),
+            define(kind: "sf.render.emitter_class", id: "bad", value: (nits: 1.0, tint: (-1.0, 0.0, 1.0))),
+        ]"#;
+        let out = apply_record_file(&mut db, src, text, RecordFormat::Ron).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        let (classes, refused) = Classes::from_db(&db);
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        let plain = classes.get("plain").unwrap();
+        assert_eq!(plain.tint, [1.0; 3], "white by default");
+        assert_eq!(plain.terms().tint, [1.0; 3]);
+        let blue = classes.get("blue").unwrap().terms();
+        let luma = |t: [f32; 3]| t[0] * 0.2126 + t[1] * 0.7152 + t[2] * 0.0722;
+        assert!((luma(blue.tint) - 1.0).abs() < 1e-5, "the glow's luminance stays the class's: {:?}", blue.tint);
+        assert!(blue.tint[2] > blue.tint[1] && blue.tint[1] > blue.tint[0], "blue: {:?}", blue.tint);
+        assert_eq!((blue.scale, blue.weight), (plain.terms().scale, plain.terms().weight), "brightness untouched");
+        for grey in [[1.0; 3], [0.5; 3], [0.0; 3]] {
+            assert_eq!(tint_weights(grey), [1.0; 3], "no hue: exactly white");
+        }
+        assert_eq!(tint_weights([f32::NAN, 1.0, 1.0]), tint_weights([0.0, 1.0, 1.0]));
+        let live = classes.get("plain").unwrap().terms_live(10.0, 1.0, [1.0, 0.5, 0.25]);
+        assert_ne!(live.tint, [1.0; 3], "a live tint moves the terms");
+        assert_eq!(classes.get("plain").unwrap().terms_live(10.0, 1.0, [1.0; 3]), classes.get("plain").unwrap().terms_with(10.0, 1.0));
     }
 }

@@ -1,0 +1,23 @@
+// Puddle water level check (scene `puddles`, its `kit:`; test-scene-kit.md; superfargoth surface-weather.md "Puddle water level").
+// No keys: Insert (pad L3+R3) opens the panel. The old look = the switch on "old" and the water level at 1.5.
+Kit(
+  title: "Puddles on cobbles",
+  sections: [
+    ( name: "Wet stones", rows: [
+      Ab( id: "film", label: "Wet stones keep their relief", tunable: "surface.wet.ground_film", a: ( value: "0.3", label: "new (live: relief stays)" ), b: ( value: "1", label: "old (live: water film over all)" ) ),
+    ]),
+    ( name: "Water", rows: [
+      Slider( id: "level", label: "Water level (1 = the stone tops)", tunable: "surface.puddle.level_cap", min: 0, max: 1.5, step: 0.05 ),
+      Slider( id: "flood", label: "Hollow depth that floods the tops", tunable: "surface.puddle.flood_start_m", min: 0, max: 1, step: 0.05, unit: "m" ),
+      Slider( id: "filter", label: "Fine gaps blur from this pixel size", tunable: "surface.puddle.filter_m", min: 0.01, max: 0.5, step: 0.01, unit: "m" ),
+    ]),
+  ],
+  checks: [
+    ( id: "SW-PUD1", look_for: "stand on the cobbles, look at the ground 2-10 m away, then down the street; flip the switch; move the water level from 0 to 1.5", questions: [
+      "Does the water fill the gaps between the stones while their tops stay dry?",
+      "Do the wet stones keep their relief (not flat and shiny)?",
+      "Does a real hollow in the road still flood over the stones?",
+      "Does the far end of the street look right (neither one sheet of water nor dry)?",
+    ]),
+  ],
+)

@@ -1144,22 +1144,29 @@ mod emitter_tests {
         assert_eq!(c.2, LinearRgba::rgb(er * 115.2, eg * 115.2, eb * 115.2), "B5a emissive × nits");
 
         // Self-lit: black base (alpha kept), no reflectance, the full-strength colour × scale, the class's weight.
-        let (c, p) = run(&mut world, Some(("made_up_barrier", Terms { scale: 40.0, weight: 0.25, self_lit: true })));
+        let (c, p) = run(&mut world, Some(("made_up_barrier", Terms { scale: 40.0, weight: 0.25, self_lit: true, tint: [1.0; 3] })));
         assert_eq!(c.0, Color::BLACK, "alpha 1: the vertex colours carry the opacity");
         assert!(c.1.abs() < f32::EPSILON);
         assert_eq!(c.2, LinearRgba::rgb(0.25 * 40.0, 0.5 * 40.0, 40.0));
         assert!((c.3 - 0.25).abs() < 1e-6);
         assert_eq!(p, look(&classic_plain), "an unclassed group never moves");
 
+        // A class tint multiplies the colour per channel, self-lit or not; white (above) is bit-for-bit the untinted look.
+        let tint = [0.5, 1.0, 2.0];
+        let (c, _) = run(&mut world, Some(("made_up_barrier", Terms { scale: 40.0, weight: 0.25, self_lit: true, tint })));
+        assert_eq!(c.2, LinearRgba::rgb(0.25 * 0.5 * 40.0, 0.5 * 1.0 * 40.0, 1.0 * 2.0 * 40.0), "self-lit: the full-strength colour x tint x scale");
+        let (c, _) = run(&mut world, Some(("made_up_barrier", Terms { scale: 10.0, weight: 0.5, self_lit: false, tint })));
+        assert_eq!(c.2, LinearRgba::rgb(er * 0.5 * 10.0, eg * 1.0 * 10.0, eb * 2.0 * 10.0), "lit class: the emissive x tint x scale");
+
         // A class that is not self-lit: lit as before, its emissive × the class's scale and weight.
-        let (c, _) = run(&mut world, Some(("made_up_barrier", Terms { scale: 10.0, weight: 0.5, self_lit: false })));
+        let (c, _) = run(&mut world, Some(("made_up_barrier", Terms { scale: 10.0, weight: 0.5, self_lit: false, tint: [1.0; 3] })));
         assert_eq!((c.0, c.1), (Color::WHITE, crate::BLEND_PROXY_REFLECTANCE));
         assert_eq!(c.2, LinearRgba::rgb(er * 10.0, eg * 10.0, eb * 10.0));
 
         // Another class's terms or cleared terms: today's values exactly.
-        let (c, _) = run(&mut world, Some(("another_class", Terms { scale: 99.0, weight: 1.0, self_lit: true })));
+        let (c, _) = run(&mut world, Some(("another_class", Terms { scale: 99.0, weight: 1.0, self_lit: true, tint: [1.0; 3] })));
         assert_eq!(c, look(&classic_classed));
-        run(&mut world, Some(("made_up_barrier", Terms { scale: 40.0, weight: 0.25, self_lit: true })));
+        run(&mut world, Some(("made_up_barrier", Terms { scale: 40.0, weight: 0.25, self_lit: true, tint: [1.0; 3] })));
         let (c, p) = run(&mut world, None);
         assert_eq!(c, look(&classic_classed));
         assert_eq!(p, look(&classic_plain));

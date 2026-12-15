@@ -18,6 +18,8 @@ pub mod weather;
 pub mod weather_reload;
 pub mod worldgen_water;
 #[cfg(test)]
+mod fog_parity_tests;
+#[cfg(test)]
 mod light_budget_tests;
 #[cfg(test)]
 #[path = "tunables_tests.rs"]

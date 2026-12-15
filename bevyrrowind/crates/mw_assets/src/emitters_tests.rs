@@ -11,6 +11,7 @@ fn class(nits: f32, floor: f32, sources: &[&str], matches: &[&str]) -> EmitterCl
         sources: sources.iter().map(|s| (*s).to_owned()).collect(),
         matches: matches.iter().map(|s| (*s).to_owned()).collect(),
         self_lit: false,
+        tint: [1.0; 3],
     }
 }
 
@@ -68,6 +69,7 @@ fn close(got: (f32, f32), want: (f32, f32)) -> bool {
 /// E2: particle systems too; an emitting one (additive) takes the flame class's terms in its `emit` uniform, smoke
 /// (blended, no emissive) never does, and `classic` zeroes them (the shader's lit, capped path exactly).
 #[test]
+#[allow(clippy::float_cmp)] // exact: white tint stays bit-for-bit white
 fn switch_sliders_and_records_rewrite_loaded_emitters() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), sf_tunables_bevy::TunablesPlugin))
@@ -124,8 +126,27 @@ fn switch_sliders_and_records_rewrite_loaded_emitters() {
     assert_eq!(look(&app, &late_barrier).0, Color::BLACK, "one made now is self-lit at once");
     // E1c: the far field reads every class's live terms (slider included).
     let far = live_class_terms();
-    assert_eq!(far.get("made_up_barrier"), Some(&Terms { scale: 42.0, weight: 40.0 / 42.0, self_lit: true }), "{far:?}");
+    assert_eq!(far.get("made_up_barrier"), Some(&Terms { scale: 42.0, weight: 40.0 / 42.0, self_lit: true, tint: [1.0; 3] }), "{far:?}");
     assert_eq!(far.len(), 4);
+
+    // A class tint (live `tint_{r,g,b}`) reaches the near surface and the far terms alike; white is bit-for-bit.
+    let white = look(&app, &barrier);
+    set(&mut app, "render.emitter.made_up_barrier.tint_r", "0.25");
+    set(&mut app, "render.emitter.made_up_barrier.tint_g", "0.45");
+    set(&mut app, "render.emitter.made_up_barrier.tint_b", "1.0");
+    let want = sf_emitters::tint_weights([0.25, 0.45, 1.0]);
+    let far_tint = live_class_terms()["made_up_barrier"].tint;
+    assert_eq!(far_tint, want, "the far terms follow the sliders");
+    let tinted_look = look(&app, &barrier).2;
+    for (got, (w, was)) in [tinted_look.red, tinted_look.green, tinted_look.blue].into_iter().zip(want.into_iter().zip([white.2.red, white.2.green, white.2.blue])) {
+        assert!((got - was * w).abs() < 1e-3, "near: {got} vs {}", was * w);
+    }
+    assert_eq!(live_class_terms()["made_up_glow"].tint, [1.0; 3], "another class is untouched");
+    for ch in ["r", "g", "b"] {
+        set(&mut app, &format!("render.emitter.made_up_barrier.tint_{ch}"), "1");
+    }
+    assert_eq!(look(&app, &barrier), white, "white again: the material is bit-for-bit the untinted one");
+    assert_eq!(live_class_terms()["made_up_barrier"].tint, [1.0; 3]);
 
     set(&mut app, "render.emitter.made_up_glow.nits", "100");
     assert!(close(terms_of(&app, &lamp, 0.5), (100.5, 100.0 / 100.5)), "nits override");

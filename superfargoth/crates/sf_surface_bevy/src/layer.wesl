@@ -78,6 +78,10 @@ struct SurfaceUniform {
     /// Sky visibility (gi.md O1, `view.wesl` `surface_sky_visibility`): x strength (0: off), y floor,
     /// z screen pixels per result pixel.
     sky: vec4<f32>,
+    /// Puddles (BG-296; `puddle.rs`): x the hollow's depth where water starts to flood the tops (m),
+    /// y pixel size where the relief is too fine to draw its waterline (m), z the share of the wetness
+    /// film terrain keeps above the water.
+    puddle: vec4<f32>,
 }
 
 const FLAG_WET: u32 = 1u;
@@ -147,6 +151,7 @@ const BASIN_FULL_M: f32 = 0.1;
 const BASIN_POOL: f32 = 0.35;
 const BASIN_FLOOD: f32 = 1.0;
 const PUDDLE_ROUGHNESS: f32 = 0.06;
+const RELIEF_ANISOTROPY: f32 = 8.0;
 const POOL_TILE_M: f32 = 64.0;
 const HEIGHT_FROM_LUMA: f32 = 2.0;
 /// Rain rings: tilt, footprint fade (m per pixel) and clock wrap. The rings themselves (drop
@@ -197,6 +202,9 @@ const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
 struct SurfaceInput {
     /// Render space (the uniform's window and shelter follow the floating origin).
     world_pos: vec3<f32>,
+    /// The height the water level meets (BG-296), as a share of the surface's own relief: terrain 0 as
+    /// far under the layer's mean as its high point (p90) is over it, 1 the high point; objects `height`.
+    relief: f32,
     /// 0..1 height signal (low fills first): terrain the blended layer height; objects their
     /// albedo luminance (`surface_height_of`: dark grout and cracks).
     height: f32,
@@ -398,8 +406,9 @@ fn surface_film(wet: f32, porosity: f32) -> f32 {
 }
 
 /// Lagarde's wet surface on the material: darker and richer by porosity, glossier, and the
-/// film's water roughness and F0. Returns the film amount (it flattens the normal detail).
-fn surface_wet_material(pbr: ptr<function, PbrInput>, wet: f32, porosity: f32) -> f32 {
+/// film's water roughness and F0. `share`: how much of the film stands (terrain keeps little: its
+/// standing water is the puddles'). Returns the film amount (it flattens the normal detail).
+fn surface_wet_material(pbr: ptr<function, PbrInput>, wet: f32, porosity: f32, share: f32) -> f32 {
     let albedo = (*pbr).material.base_color.rgb;
     let factor = mix(1.0, WET_DARK_POROUS, porosity);
     let richer = max(mix(vec3(dot(albedo, LUMA)), albedo, 1.0 + WET_SATURATION * wet * porosity), vec3(0.0));
@@ -407,7 +416,7 @@ fn surface_wet_material(pbr: ptr<function, PbrInput>, wet: f32, porosity: f32) -
     // Gloss rises as the pores fill (Lagarde: gloss = lerp(1, gloss, lerp(1, factor, 0.5 wet))).
     let gloss = 1.0 - (*pbr).material.perceptual_roughness;
     var rough = 1.0 - mix(1.0, gloss, mix(1.0, factor, 0.5 * wet));
-    let film = surface_film(wet, porosity);
+    let film = share * surface_film(wet, porosity);
     rough = mix(rough, min(rough, FILM_ROUGHNESS), film);
     (*pbr).material.perceptual_roughness = rough;
     let dielectric_film = film * (1.0 - (*pbr).material.metallic);
@@ -439,11 +448,21 @@ fn surface_height_of(albedo: vec3<f32>) -> f32 {
 /// concavity `basin` (m) and the height: Lagarde's water level against the height map
 /// (Clockwork's `surfaceWater` height branch), soft over `PUDDLE_EDGE` of depth. The level is
 /// capped at `level_cap` (under the tops: grout and cracks fill first), lifted by a terrain
-/// hollow so a real basin floods the tops.
-fn surface_puddle(p: f32, pool: f32, basin: f32, height: f32, level_cap: f32) -> f32 {
-    let cap = level_cap + BASIN_FLOOD * saturate(basin / BASIN_FULL_M);
-    let level = min((pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH, cap);
-    return smoothstep(0.0, PUDDLE_EDGE, level - height);
+/// hollow deeper than `flood_start` (m) so a real basin floods the tops. A slope (`flat` under 1)
+/// lowers the level, never the water's opacity. `soft` (0..1): the share of the relief a pixel no
+/// longer resolves; the shoreline widens to the wet share of the ground (no flooding far away).
+fn surface_puddle(p: f32, pool: f32, basin: f32, height: f32, flat: f32, level_cap: f32, flood_start: f32, soft: f32) -> f32 {
+    let cap = level_cap + BASIN_FLOOD * saturate((basin - flood_start) / BASIN_FULL_M);
+    let level = flat * min((pool - 1.0 + PUDDLE_REACH * p) / PUDDLE_DEPTH, cap);
+    return smoothstep(0.0, PUDDLE_EDGE + 2.0 * soft, level - height + soft);
+}
+
+/// The share of terrain relief a pixel no longer resolves: its size on the ground after the layer
+/// sampler's anisotropy (`dx`, `dy` the point's screen derivatives) over `filter_m`.
+fn surface_relief_soft(dx: vec3<f32>, dy: vec3<f32>, filter_m: f32) -> f32 {
+    let a = length(dx);
+    let b = length(dy);
+    return saturate(max(min(a, b), max(a, b) / RELIEF_ANISOTROPY) / filter_m);
 }
 
 /// Under standing water the surface is water: mirror gloss, F0 0.02, a dielectric top (Lagarde).
@@ -900,12 +919,12 @@ fn apply_surface_layer(
     cover: texture_2d_array<f32>,
     cover_sampler: sampler,
     trail: texture_2d<f32>,
-) {
+) -> f32 {
     let flags = u.misc.x;
     let debug = u.misc.y;
     // Dry, bare and no debug view: one uniform branch (design rule 3).
     if flags == 0u && debug == DEBUG_OFF {
-        return;
+        return 0.0;
     }
     if debug != DEBUG_OFF {
         let albedo = (*pbr).material.base_color.rgb;
@@ -943,7 +962,7 @@ fn apply_surface_layer(
             }
         }
         (*pbr).material.base_color = vec4(tint * shade, (*pbr).material.base_color.a);
-        return;
+        return 0.0;
     }
     let want_wet = (flags & FLAG_WET) != 0u;
     // Standing water on statics and terrain only (characters move; far proxies are sub-pixel).
@@ -955,7 +974,7 @@ fn apply_surface_layer(
     let want_snow = solid && (flags & FLAG_SNOW) != 0u && u.snow_layer.x > 0.0;
     let want_ash = solid && (flags & FLAG_ASH) != 0u && u.ash_layer.x > 0.0;
     if !want_wet && !want_puddle && !want_snow && !want_ash {
-        return;
+        return 0.0;
     }
     // The lighting normal (terrain: tilted by the cover raise); the amounts read `s.ground_n`.
     let n_geo = (*pbr).world_normal;
@@ -1003,11 +1022,15 @@ fn apply_surface_layer(
         }
         if p > 0.0 {
             let n = textureSampleLevel(noise, samp, s.world_pos.xz / POOL_TILE_M + vec2(0.31, 0.57), 0.0).g;
-            puddle = flat * surface_puddle(p, surface_pool_of(n, s.basin), s.basin, s.height, bitcast<f32>(u.misc.z));
+            var soft = 0.0;
+            if s.surface_class == CLASS_TERRAIN {
+                soft = surface_relief_soft(s.dpdx, s.dpdy, u.puddle.y);
+            }
+            puddle = surface_puddle(p, surface_pool_of(n, s.basin), s.basin, s.relief, flat, bitcast<f32>(u.misc.z), u.puddle.x, soft);
         }
     }
     if wet <= 0.0 && puddle <= 0.0 && snow <= 0.0 && ash <= 0.0 {
-        return;
+        return 0.0;
     }
     // Normals compose as surface gradients, resolved once at the end.
     var gradient = surface_gradient_of(n_geo, (*pbr).N);
@@ -1033,12 +1056,12 @@ fn apply_surface_layer(
     }
     if wet <= 0.0 && puddle <= 0.0 {
         (*pbr).N = surface_resolve(n_geo, gradient);
-        return;
+        return 0.0;
     }
     // Standing water soaks what it covers (Lagarde: wet = saturate(wet + accumulated water)).
-    let film = surface_wet_material(pbr, max(wet, puddle), porosity);
+    let film = surface_wet_material(pbr, max(wet, puddle), porosity, select(1.0, u.puddle.z, s.surface_class == CLASS_TERRAIN));
     if s.surface_class == CLASS_FAR {
-        return;
+        return 0.0;
     }
     // The film fills the micro-detail and standing water lies level: the normal map's gradient
     // fades toward the macro (geometric) normal.
@@ -1054,4 +1077,5 @@ fn apply_surface_layer(
         }
     }
     (*pbr).N = surface_resolve(n_geo, gradient);
+    return puddle;
 }

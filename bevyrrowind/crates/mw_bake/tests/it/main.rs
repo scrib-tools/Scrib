@@ -17,6 +17,7 @@ mod creature_lab_real_install;
 mod creature_parts_real_install;
 mod creature_rigs_real_install;
 mod creature_root_motion_real_install;
+mod far_lights_real_install;
 mod foot_lock_survey;
 mod foot_twist_survey;
 mod gait_diagnosis;

@@ -8,7 +8,7 @@ use sf_surface::view::DebugView;
 
 /// Slots: the shelter matrix (4 columns), window, cells, shelter, misc, time, canopy, cover (snow,
 /// ash), cover UV at the origin, the trail ring's placement (W6a), the far shelter level (SW-5e:
-/// its matrix, its `shelter` and `canopy`), sky visibility (gi.md O1).
+/// its matrix, its `shelter` and `canopy`), sky visibility (gi.md O1), puddles (BG-296).
 pub const U_SHELTER_CLIP: usize = 0;
 pub const U_WINDOW: usize = 4;
 pub const U_CELLS: usize = 5;
@@ -26,7 +26,8 @@ pub const U_FAR_CLIP: usize = 17; // tunables: const (layout: uniform slot index
 pub const U_FAR_SHELTER: usize = 21; // tunables: const (layout: uniform slot index)
 pub const U_FAR_CANOPY: usize = 22; // tunables: const (layout: uniform slot index)
 pub const U_SKY: usize = 23; // tunables: const (layout: uniform slot index)
-pub const U_SLOTS: usize = 24;
+pub const U_PUDDLE: usize = 24; // tunables: const (layout: uniform slot index)
+pub const U_SLOTS: usize = 25;
 
 /// Layer flags (`misc.x`): which channels are non-zero anywhere in the cell window.
 pub const FLAG_WET: u32 = 1;
@@ -83,6 +84,9 @@ pub struct SurfaceUniform {
     /// Sky visibility (gi.md O1; `crate::sky_visibility`): x strength (0: off), y floor, z screen
     /// pixels per result pixel.
     pub sky: Vec4,
+    /// Puddles and the ground's film (`crate::puddle`): x hollow depth where the tops start to flood (m),
+    /// y pixel size where the relief's waterline is too fine to draw (m), z the film's share on terrain.
+    pub puddle: Vec4,
 }
 
 impl Default for SurfaceUniform {
@@ -107,6 +111,7 @@ impl Default for SurfaceUniform {
             far_shelter: Vec4::ZERO,
             far_canopy: Vec4::ZERO,
             sky: Vec4::ZERO,
+            puddle: crate::puddle::PuddleSettings::default().slot(),
         }
     }
 }
@@ -148,6 +153,7 @@ impl SurfaceUniform {
         s[U_FAR_SHELTER] = f(self.far_shelter);
         s[U_FAR_CANOPY] = f(self.far_canopy);
         s[U_SKY] = f(self.sky);
+        s[U_PUDDLE] = f(self.puddle);
         s
     }
 }

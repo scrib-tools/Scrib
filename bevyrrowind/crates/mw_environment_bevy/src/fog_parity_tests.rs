@@ -1,0 +1,75 @@
+//! The guard of BG-16 and BG-293 on the shipped weathers: a blended surface (the Ghostfence, a sail, smoke)
+//! gets the fog, banks, clouds and haze of the land beside it. The comparison is the framework's
+//! (`sf_atmos::translucent::worst_difference`); this file feeds it every weather at several hours.
+//!
+//! Not covered: a surface inside a rain curtain or a far fog region (BG-291, BG-293).
+
+use glam::Vec3;
+use mw_weather::WeatherType;
+use sf_sky_bevy::sf_sky::SkyClock;
+use sf_atmos_bevy::sf_atmos::fog::FogSegment;
+use sf_atmos_bevy::sf_atmos::translucent::{CloudTap, MediaRay, TranslucentGrid, worst_difference};
+use sf_atmos_bevy::sf_atmos::{FogSettings, FroxelSettings};
+
+use crate::light_budget_tests::{DAY, book, frame, sky};
+
+const HOURS: [f64; 6] = [0.0, 5.0, 7.0, 12.0, 18.0, 21.0];
+/// (altitude, the ray's vertical cosine): on the shore, on a rise, on a hill and on a mountain looking down.
+const CAMERAS: [(f32, f32); 5] = [(2.0, 0.0), (10.0, 0.02), (40.0, -0.004), (150.0, -0.03), (600.0, -0.06)];
+const DISTANCES: [f32; 9] = [50.0, 150.0, 384.0, 700.0, 1_200.0, 1_900.0, 3_000.0, 5_000.0, 10_000.0];
+
+/// The largest difference allowed (of 1: the whole light or transmittance).
+// tunables: const (test limit)
+const LIMIT: f32 = 0.05;
+
+/// The worst difference over every weather, hour, camera and distance, and where it is; `banks` and
+/// `clouds`: whether the blended surface gets them (the two old bugs when not).
+fn worst(banks: bool, clouds: bool) -> (f32, String) {
+    let (book, sky) = (book(), sky());
+    let froxels = FroxelSettings::high();
+    let grid = TranslucentGrid::new(&froxels, 32_000.0);
+    let mut worst = (0.0_f32, String::new());
+    for ty in WeatherType::ALL {
+        let mut worst_here = 0.0_f32;
+        for hour in HOURS {
+            let mut fog = sf_weather_bevy::fog_settings(&frame(&book, ty, SkyClock::at(DAY, hour, &sky.calendar)).fog, 1.0, &FogSettings::default());
+            fog.local.reach = sf_weather_bevy::FOG_PRECIP_REACH.default_value();
+            let cover = book.preset_record(book.preset(&ty.preset_id()).expect("shipped")).clouds.coverage;
+            // A cloud in front of the far land, as thick as the weather's cover.
+            let taps = [CloudTap { light: Vec3::splat(0.6 * cover), transmittance: 1.0 - cover, distance: 2_300.0, cut: 3e4 }];
+            let mask = |d: f32| fog.banks.mask(0.5 + 0.2 * (d / 170.0).sin(), 0.5 + 0.2 * (d / 45.0).cos());
+            let aerial = |d: f32| {
+                let t = Vec3::new((-d * 2e-5).exp(), (-d * 3e-5).exp(), (-d * 5e-5).exp());
+                (Vec3::new(0.3, 0.4, 0.6) * (Vec3::ONE - t), t)
+            };
+            for (h_cam, mu) in CAMERAS {
+                let froxel = |d: f32| {
+                    let t = (-fog.height_depth(h_cam, mu, 0.0, d) - 0.5 * fog.banks.layer.optical_depth(h_cam, mu, d)).exp();
+                    FogSegment { light: Vec3::splat(1.0 - t), transmittance: t }
+                };
+                let ray = MediaRay { froxels: Some((&froxel, froxels.far)), fog: Some(&fog), h_cam, mu, src: Vec3::ONE, aerial: &aerial, far_media: true, bank: &mask, clouds: &taps, clouds_far: 3e4 };
+                let blended = MediaRay { bank: if banks { &mask } else { &|_| 0.0 }, clouds: if clouds { &taps } else { &[] }, ..ray };
+                let seen: Vec<f32> = DISTANCES.into_iter().filter(|d| h_cam + mu * d > -20.0).collect();
+                let (e, d) = worst_difference(&grid, &blended, (&ray, &fog), &seen);
+                worst_here = worst_here.max(e);
+                if e > worst.0 {
+                    worst = (e, format!("{} at {hour} h, camera {h_cam} m, slope {mu}, {d} m away", ty.name()));
+                }
+            }
+        }
+        if banks && clouds {
+            println!("{:<13} {worst_here:.4}", ty.name());
+        }
+    }
+    worst
+}
+
+#[test]
+fn every_weather_fogs_blended_and_solid_surfaces_alike() {
+    let (e, at) = worst(true, true);
+    let ((no_banks, banks_at), (no_clouds, clouds_at)) = (worst(false, true), worst(true, false));
+    println!("worst {e:.4}: {at}; without banks {no_banks:.3} ({banks_at}), without clouds {no_clouds:.3} ({clouds_at})");
+    assert!(e < LIMIT, "{e}: {at}");
+    assert!(no_banks > 3.0 * LIMIT, "the guard misses a medium without banks: {no_banks}");
+    assert!(no_clouds > 3.0 * LIMIT, "the guard misses a medium without clouds: {no_clouds}");
+}

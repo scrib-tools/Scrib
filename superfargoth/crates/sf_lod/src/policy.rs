@@ -75,12 +75,16 @@ pub struct FarLight {
     pub radius: f32,
     /// Offset of the light from the placement pivot, in model space.
     pub offset: [f32; 3],
+    /// Whether something visible stands there (a lantern, a lamp post, a torch): a distant dot stands for a
+    /// source one could fly to, so a light without one (an invisible fill light; its glowing surface is the
+    /// source) is not baked at all. Nothing else reads the point of a source-less light.
+    pub visible_source: bool,
 }
 
 impl Default for FarLight {
     /// A warm lantern.
     fn default() -> Self {
-        Self { color: [1.0, 0.72, 0.42], intensity: 1.0, radius: 6.0, offset: [0.0; 3] }
+        Self { color: [1.0, 0.72, 0.42], intensity: 1.0, radius: 6.0, offset: [0.0; 3], visible_source: true }
     }
 }
 
