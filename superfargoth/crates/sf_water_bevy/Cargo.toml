@@ -41,6 +41,9 @@ bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 # (vendored bevy_pbr, ours) per def set, naga validates.
 naga = { workspace = true, features = ["wgsl-in"] }
 wesl = { workspace = true, features = ["naga-ext"] }
+# One headless GPU run of foam_look against its CPU twin (src/foam_gpu_tests.rs), as sf_weather's map twin.
+futures-lite.workspace = true
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
 
 [lints]
 workspace = true

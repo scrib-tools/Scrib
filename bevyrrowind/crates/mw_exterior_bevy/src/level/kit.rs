@@ -4,8 +4,17 @@
 //! bindings checked once the plugins are in (`sf_scenekit_bevy`).
 
 use bevy::prelude::*;
-use sf_scenekit_bevy::sf_scenekit::Kit;
-use sf_scenekit_bevy::{ActiveKit, VerdictFile};
+use sf_scenekit_bevy::sf_scenekit::{Kit, Row};
+use sf_scenekit_bevy::{ActiveKit, KitAppExt, VerdictFile};
+
+/// The option list of the foam panel's texture row (`options_from`): the pictures of `framework/water/foam`, by file name.
+pub const FOAM_TEXTURES: &str = "foam.textures";
+
+/// The foam pictures the water found, named without the extension (what `water.foam.texture` takes).
+pub(crate) fn foam_options(world: &World) -> Vec<String> {
+    let Some(files) = world.get_resource::<sf_water_bevy::foam::WaterFoamFiles>() else { return Vec::new() };
+    files.0.iter().filter_map(|p| p.rsplit('/').next()).map(|f| f.rsplit_once('.').map_or(f, |(stem, _)| stem).to_owned()).collect()
+}
 
 /// The kit `name` (`levels/<name>.kit.ron`), if there is one; a kit that does not parse is an error.
 pub fn find(name: &str) -> Result<Option<Kit>, String> {
@@ -28,6 +37,9 @@ pub fn add(app: &mut App, level: Option<&str>) {
     }
     match find(name) {
         Ok(Some(kit)) => {
+            if kit.rows().any(|r| matches!(r, Row::Choice { options_from: Some(from), .. } if from == FOAM_TEXTURES)) {
+                app.kit_options(FOAM_TEXTURES, foam_options);
+            }
             info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());
             app.insert_resource(ActiveKit { scene: scene.map_or_else(|| format!("level-{name}"), |s| s.name.clone()), kit });
             app.world_mut().get_resource_or_init::<VerdictFile>().path = mw_boot_bevy::mods::user_data().map(|d| d.join("scene-verdicts.toml"));

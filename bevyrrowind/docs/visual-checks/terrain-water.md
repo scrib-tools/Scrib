@@ -397,6 +397,16 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-33: One foam: the look (FO-1; `scene level-river` and `scene wa-seyda-noon --water-wind 14`; `superfargoth/docs/specs/water-river-flow.md` RF-4)
+
+Status: awaiting owner 2026-12-16 (built overnight, nobody has looked; no verdict written).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute; foam at the three falls, the riffle, the island) and `scene wa-seyda-noon --water-wind 14` (breakers, the shore, rocks and piers).
+Panel (Insert), section "Foam" on both: first row = the A/B, the foam before / the new foam (`water.foam.look`, the new one is live at launch); Foam texture (the pictures of `framework/water/foam`, `water.foam.texture`); How much foam, Pattern size, Softness of old foam, Relief, Air under the surface.
+Do: stand by the foam, switch the first row, step through the textures, then move the sliders.
+Questions: the 4 in the kit (reads as foam not paint; thin foam breaks into holes and threads; no repeats or seams near and far; each texture different but believable).
+Known: the old shore band and the lace are still the sources of the amount (FO-2 replaces them); thin foam covers less than its amount (0.04 at 0.1, measured), say so if it is too sparse; the list of textures is read at start.
+Reachable: `the_river_labs_panel_binds_the_game`, `the_foam_panels_bind_the_game`, `flow_tunables_bind_live`, `every_lane_tunable_is_registered_by_the_water_setup`, `foam_tunables_bind_live`, `the_new_foam_links_in_every_water_path`, `the_chosen_file_is_loaded_reloaded_and_swapped`, `a_setting_reaches_the_water_material`, `gpu_foam_matches_its_cpu_twin`.
+
 ### WA-32: Which part of the water's light is the plain colour (`scene level-river`; BG-314, a diagnosis, not a look)
 
 Status: awaiting owner 2026-12-16. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (about a minute until the water is there).

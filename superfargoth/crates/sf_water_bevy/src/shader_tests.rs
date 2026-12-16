@@ -27,7 +27,7 @@ const TONEMAPPING_LUT_SAMPLER_BINDING_INDEX = 21;
 ";
 
 /// Module paths to files: the vendored Bevy crates and this crate.
-struct Files;
+pub(crate) struct Files;
 
 impl Files {
     fn root(package: &str) -> Option<PathBuf> {
@@ -79,7 +79,7 @@ impl wesl::Resolver for Files {
 }
 
 /// Links `module` with `defs` on and validates the result; the error names the defs.
-fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
+pub(crate) fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
     let mut parts = module.split("::");
     let path = ModulePath {
         origin: PathOrigin::Package(parts.next().unwrap().to_string()),

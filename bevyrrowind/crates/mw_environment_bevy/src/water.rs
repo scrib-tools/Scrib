@@ -150,6 +150,21 @@ pub struct WaterInputs {
     suffocation: Option<f32>,
     /// Item record weights, for floating items' density (`float`, buoyancy BY-6).
     items: mw_physics::ItemRecords,
+    /// The foam pictures of the files ([`foam_textures`]), as asset paths in name order.
+    foam_files: Vec<String>,
+}
+
+/// The pictures the foam can be cut from (FO-1): every `.png` of [`sf_water_bevy::foam::FOAM_DIR`] in the files, a mod's
+/// beside the game's, as asset paths in name order. One more file is one more choice of `water.foam.texture`.
+#[must_use]
+pub fn foam_textures(vfs: &sf_vfs::Vfs) -> Vec<String> {
+    vfs.read_dir(sf_water_bevy::foam::FOAM_DIR)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            sf_vfs::DirEntry::File(path) if std::path::Path::new(path.as_str()).extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) => Some(path.as_str().to_owned()),
+            _ => None,
+        })
+        .collect()
 }
 
 impl WaterInputs {
@@ -165,6 +180,8 @@ impl WaterInputs {
     /// read is left out with an error.
     #[must_use]
     pub fn with_rivers(mut self, vfs: &sf_vfs::Vfs) -> Self {
+        // The same files also carry the foam's pictures (`foam_textures`).
+        self.foam_files = foam_textures(vfs);
         for entry in vfs.read_dir(RIVERS_DIR) {
             let sf_vfs::DirEntry::File(path) = entry else { continue };
             if !std::path::Path::new(path.as_str()).extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
@@ -206,7 +223,7 @@ impl WaterInputs {
         // No openness until the shore bake: swamp regions start with their open-water record.
         let map = mw_water::optics_map(bounds, |x, y| regions.get(&(x, y)).cloned(), |_, _| None, 0.0);
         info!("water: wet mask {}x{} ({} LAND cells), regions {}x{} in {:.2} s", mask.width, mask.height, lands.len(), map.width, map.height, t.elapsed().as_secs_f32());
-        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), guide: None, swim_height_scale, hold_breath, suffocation, items }
+        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), guide: None, swim_height_scale, hold_breath, suffocation, items, foam_files: Vec::new() }
     }
 }
 
@@ -449,9 +466,32 @@ pub(crate) fn bind_flow(app: &mut App) {
     // RF-6b: the same ripples on a network's one mesh.
     let _directions = app.add_tunable(&WATER_FLOW_DIRECTIONS).bind_resource(|f: &mut F, v| f.directions = v);
     let _calm = app.add_tunable(&WATER_FLOW_RIPPLE_FULL_MPS).bind_resource(|f: &mut F, v| f.ripple_full_mps = v);
+    bind_foam(app);
     // What a ripple that reflects downwards shows, on every water.
     let _bounce = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SECOND_BOUNCE).bind_resource(|r: &mut WaterReflections, v| r.second_bounce = v);
     let _show = app.add_tunable(&sf_water_bevy::WATER_SHOW).bind_resource(|s: &mut sf_water_bevy::WaterShow, v| *s = sf_water_bevy::WaterShow::named(v));
+}
+
+/// The foam's look (FO-1, `sf_water_bevy::foam`): `water.foam.*` live both ways into `WaterFoamSettings`.
+pub(crate) fn bind_foam(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::foam::{self as f, WaterFoamSettings as F};
+    let _look = app.add_tunable(&f::WATER_FOAM_LOOK).bind_resource(|s: &mut F, v| s.look = v);
+    let _texture = app.add_tunable(&f::WATER_FOAM_TEXTURE).bind_resource(|s: &mut F, v| v.clone_into(&mut s.texture));
+    let _amount = app.add_tunable(&f::WATER_FOAM_AMOUNT).bind_resource(|s: &mut F, v| s.amount = v);
+    let _tile = app.add_tunable(&f::WATER_FOAM_TILE_M).bind_resource(|s: &mut F, v| s.tile_m = v);
+    let _patch = app.add_tunable(&f::WATER_FOAM_PATCH_M).bind_resource(|s: &mut F, v| s.patch_m = v);
+    let _soft = app.add_tunable(&f::WATER_FOAM_SOFT_FRESH).bind_resource(|s: &mut F, v| s.soft_fresh = v);
+    let _aged = app.add_tunable(&f::WATER_FOAM_SOFT_AGED).bind_resource(|s: &mut F, v| s.soft_aged = v);
+    let _blur = app.add_tunable(&f::WATER_FOAM_BLUR_MIPS).bind_resource(|s: &mut F, v| s.blur_mips = v);
+    let _relief = app.add_tunable(&f::WATER_FOAM_RELIEF_M).bind_resource(|s: &mut F, v| s.relief_m = v);
+    let _albedo = app.add_tunable(&f::WATER_FOAM_ALBEDO).bind_resource(|s: &mut F, v| s.albedo = v);
+    let _albedo_aged = app.add_tunable(&f::WATER_FOAM_ALBEDO_AGED).bind_resource(|s: &mut F, v| s.albedo_aged = v);
+    let _tint = app.add_tunable(&f::WATER_FOAM_AGED_TINT).bind_resource(|s: &mut F, v| s.aged_tint = v);
+    let _rough = app.add_tunable(&f::WATER_FOAM_ROUGHNESS).bind_resource(|s: &mut F, v| s.roughness = v);
+    let _air = app.add_tunable(&f::WATER_FOAM_AIR).bind_resource(|s: &mut F, v| s.air = v);
+    let _depth = app.add_tunable(&f::WATER_FOAM_AIR_DEPTH_M).bind_resource(|s: &mut F, v| s.air_depth_m = v);
+    let _exponent = app.add_tunable(&f::WATER_FOAM_BLEND_EXPONENT).bind_resource(|s: &mut F, v| s.blend_exponent = v);
 }
 
 /// `--off underwater` (U3): the camera's medium is still tracked, but the frame is drawn as above
@@ -583,7 +623,7 @@ pub fn add(
         .insert_resource(look)
         .insert_resource(tier)
         .insert_resource(WaterReflections { sspr, ..WaterReflections::default() })
-        .insert_resource(sf_water_bevy::WaterSurfFoam(settings.surf_foam))
+        .insert_resource(sf_water_bevy::WaterSurfFoam(settings.surf_foam)).insert_resource(sf_water_bevy::foam::WaterFoamFiles(inputs.foam_files))
         .insert_resource(WaterRegionsInput { map: inputs.regions.map(Arc::new), looks })
         .insert_resource(ShoreBake(bake))
         .insert_resource(Pools { levels, look: look_of(optics::INTERIOR), current: None })
@@ -1009,6 +1049,44 @@ mod tests {
         app.update();
         let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
         assert_eq!((s.soft, s.soft_band, s.soft_dark, s.soft_sky), (false, 0.03, 0.25, 0.5));
+    }
+
+    /// FO-1: `water.foam.*` reach `WaterFoamSettings`, live both ways, the new look is on by default, and the texture name is text.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn foam_tunables_bind_live() {
+        use sf_water_bevy::foam::WaterFoamSettings;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<WaterFoamSettings>();
+        super::bind_foam(&mut app);
+        app.update();
+        assert_eq!(*app.world().resource::<WaterFoamSettings>(), WaterFoamSettings::default(), "defaults bound");
+        assert!(app.world().resource::<WaterFoamSettings>().look, "the new foam is on by default");
+        for (name, value) in [
+            ("water.foam.look", "off"),
+            ("water.foam.texture", "02-ragged"),
+            ("water.foam.amount", "1.5"),
+            ("water.foam.tile_m", "6"),
+            ("water.foam.patch_m", "2"),
+            ("water.foam.soft_fresh", "0.1"),
+            ("water.foam.soft_aged", "0.4"),
+            ("water.foam.blur_mips", "3"),
+            ("water.foam.relief_m", "0.05"),
+            ("water.foam.albedo", "0.8"),
+            ("water.foam.albedo_aged", "0.6"),
+            ("water.foam.aged_tint", "0.5"),
+            ("water.foam.roughness", "0.5"),
+            ("water.foam.air", "0.25"),
+            ("water.foam.air_depth_m", "0.3"),
+            ("water.foam.blend_exponent", "4"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = app.world().resource::<WaterFoamSettings>().clone();
+        assert_eq!((s.look, s.texture.as_str()), (false, "02-ragged"));
+        assert_eq!((s.amount, s.tile_m, s.patch_m, s.soft_fresh, s.soft_aged, s.blur_mips, s.relief_m), (1.5, 6.0, 2.0, 0.1, 0.4, 3.0, 0.05));
+        assert_eq!((s.albedo, s.albedo_aged, s.aged_tint, s.roughness, s.air, s.air_depth_m, s.blend_exponent), (0.8, 0.6, 0.5, 0.5, 0.25, 0.3, 4.0));
     }
 
     /// U2: the surface-from-below switch is registered beside the medium's, on by default, and

@@ -24,6 +24,11 @@ mod caustics_below;
 #[cfg(test)]
 mod caustics_tests;
 mod flow;
+pub mod foam;
+#[cfg(test)]
+mod foam_tests;
+#[cfg(test)]
+mod foam_gpu_tests;
 #[cfg(test)]
 mod flow_tests;
 mod gate;
@@ -133,6 +138,22 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_DIRECTIONS,
     &WATER_FLOW_RIPPLE_FULL_MPS,
     &WATER_JOIN_FADE,
+    &foam::WATER_FOAM_LOOK,
+    &foam::WATER_FOAM_TEXTURE,
+    &foam::WATER_FOAM_AMOUNT,
+    &foam::WATER_FOAM_TILE_M,
+    &foam::WATER_FOAM_PATCH_M,
+    &foam::WATER_FOAM_SOFT_FRESH,
+    &foam::WATER_FOAM_SOFT_AGED,
+    &foam::WATER_FOAM_BLUR_MIPS,
+    &foam::WATER_FOAM_RELIEF_M,
+    &foam::WATER_FOAM_ALBEDO,
+    &foam::WATER_FOAM_ALBEDO_AGED,
+    &foam::WATER_FOAM_AGED_TINT,
+    &foam::WATER_FOAM_ROUGHNESS,
+    &foam::WATER_FOAM_AIR,
+    &foam::WATER_FOAM_AIR_DEPTH_M,
+    &foam::WATER_FOAM_BLEND_EXPONENT,
     &WATER_VELOCITY_DEPTH_TEST,
     &WATER_TARGETS_RENDER_RESOLUTION,
 ];
@@ -632,6 +653,8 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterRain>()
             .init_resource::<WaterRainSettings>()
             .init_resource::<WaterFlowSettings>()
+            .init_resource::<foam::WaterFoamSettings>()
+            .init_resource::<foam::WaterFoamFiles>()
             .init_resource::<ClipmapSettings>()
             .init_resource::<WaterGateSettings>()
             .init_resource::<WaterPassSettings>()
@@ -643,7 +666,7 @@ impl Plugin for WaterPlugin {
             .add_systems(PreStartup, create_images)
             .add_systems(
                 PostUpdate,
-                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, flow::follow_anisotropy, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, drive).chain().in_set(WaterSystems::Drive),
+                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
         lens::build(app);
@@ -780,7 +803,7 @@ fn create_images(mut commands: Commands, mut images: ResMut<Assets<Image>>, qual
         caustics: images.add(caustics::caustics_image(None)),
         caustics_dims: None,
         ripples: images.add(flow::ripples_image(flow.anisotropy)),
-        foam: images.add(flow::foam_image(&sf_water::foam_pattern::generated(256), 256)),
+        foam: images.add(flow::foam_image(&sf_water::foam_pattern::generated(foam::STAND_IN_PX), foam::STAND_IN_PX)),
         resolution: n,
         snapshot_size: UVec2::ONE,
         reflection_size: UVec2::ONE,
@@ -1128,6 +1151,8 @@ struct Shared<'a> {
     rain: [Vec4; 2],
     /// The river flow's uniform slots this frame (`flow::slots`; read only on flowing mesh bodies).
     flow: [Vec4; 6],
+    /// The foam's uniform slots this frame (`foam::slots`; all zero: the foam before).
+    foam: [Vec4; 4],
     /// The surface seen from below (U2, `WaterBelow::slot`): (light rgb, on).
     below: Vec4,
     /// Caustics from above this frame (U5c, [`WaterCausticsSlots`]; the body's look goes in per body).
@@ -1231,11 +1256,10 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         shape: shape[0],
         shape2: shape[1],
         shape3: shape[2],
-        // Off until its settings are wired (FO-1, water-river-flow.md RF-4): the older foam.
-        foam_look: Vec4::ZERO,
-        foam_look2: Vec4::ZERO,
-        foam_look3: Vec4::ZERO,
-        foam_look4: Vec4::ZERO,
+        foam_look: s.foam[0],
+        foam_look2: s.foam[1],
+        foam_look3: s.foam[2],
+        foam_look4: s.foam[3],
         regions,
         reflection: match s.reflection {
             // Only the surface at the mirrored level reads the SSPR; others keep the environment map.
@@ -1285,7 +1309,7 @@ fn drive(
     (frame, spectrum, look, clip, quality): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>),
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>, Res<WaterGateSettings>),
-    (rain_input, rain_settings, flow_settings, below, show): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>, Res<WaterShow>),
+    (rain_input, rain_settings, flow_settings, below, show, foam_settings): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>),
     images: Option<Res<WaterImages>>,
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
@@ -1335,6 +1359,7 @@ fn drive(
         cascades,
         rain: rain::slots(frame.time, *rain_input, *rain_settings),
         flow: flow::slots(frame.time, &flow_settings),
+        foam: foam::slots(&foam_settings),
         below: below.slot(),
         caustics: *caustics,
     };

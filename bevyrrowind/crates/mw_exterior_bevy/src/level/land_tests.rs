@@ -151,6 +151,30 @@ fn the_river_labs_panel_binds_the_game() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
     assert!(kit.quick_keys().is_empty());
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-32", "WA-31", "WA-30", "WA-29"]);
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
+}
+
+/// WA-33 reach: both foam scenes' panels (the river lab's and the sea's `foam` kit) bind the foam tunables the game has, the
+/// texture row lists the pictures of the files through its provider, and the sea scene names the kit.
+#[test]
+fn the_foam_panels_bind_the_game() {
+    let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+    for file in ["levels/river-lab.kit.ron", "levels/foam.kit.ron"] {
+        let kit = Kit::parse(&mw_base::GAME.text(file)).expect("the kit parses");
+        let names: Vec<&str> = kit.tunables().filter(|n| n.starts_with("water.foam.")).collect();
+        assert_eq!(names.len(), 7, "{file}: {names:?}");
+        for name in names {
+            assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
+        }
+        assert!(kit.checks.iter().any(|c| c.id == "WA-33"), "{file}");
+        assert!(kit.rows().any(|r| matches!(r, sf_scenekit_bevy::sf_scenekit::Row::Choice { options_from: Some(f), .. } if f == crate::level::kit::FOAM_TEXTURES)), "{file}: the texture row");
+    }
+    let scenes = mw_base::GAME.text("scenes.ron");
+    assert!(scenes.contains("kit: \"foam\""));
+    // The provider names the pictures without their extension, as `water.foam.texture` takes them.
+    let mut world = World::new();
+    world.insert_resource(sf_water_bevy::foam::WaterFoamFiles(vec!["framework/water/foam/01-fine.png".into(), "framework/water/foam/02-ragged.png".into()]));
+    assert_eq!(crate::level::kit::foam_options(&world), ["01-fine", "02-ragged"]);
+    assert!(mw_environment_bevy::water::foam_textures(&sf_vfs::Vfs::builder().build()).is_empty());
 }

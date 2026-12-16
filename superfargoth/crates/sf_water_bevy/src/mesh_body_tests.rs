@@ -20,7 +20,7 @@ use crate::{
 
 /// A ribbon `length` m along +X, `width` m wide, dropping `drop` m downstream (a flat lake polygon
 /// at `drop` 0), in two-metre segments, at local height `y`.
-fn ribbon(length: f32, width: f32, y: f32, drop: f32) -> Mesh {
+pub(crate) fn ribbon(length: f32, width: f32, y: f32, drop: f32) -> Mesh {
     let segments = 8u32;
     let mut positions = Vec::new();
     let mut flow = Vec::new();
@@ -53,7 +53,7 @@ fn frustum(eye: Vec3, dir: Vec3) -> Frustum {
 }
 
 /// The plugin's resources and its attach, gate and drive systems in their order, without a renderer.
-fn world() -> (World, Schedule) {
+pub(crate) fn world() -> (World, Schedule) {
     let mut world = World::new();
     world.init_resource::<Assets<Image>>();
     world.init_resource::<Assets<Mesh>>();
@@ -70,6 +70,7 @@ fn world() -> (World, Schedule) {
     world.init_resource::<WaterRain>();
     world.init_resource::<WaterRainSettings>();
     world.init_resource::<crate::WaterFlowSettings>();
+    world.init_resource::<crate::foam::WaterFoamSettings>();
     world.init_resource::<crate::WaterBelow>();
     world.init_resource::<crate::WaterCausticsSlots>();
     world.init_resource::<ClipmapSettings>();

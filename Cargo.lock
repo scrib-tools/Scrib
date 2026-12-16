@@ -10025,6 +10025,7 @@ dependencies = [
  "bevy_render",
  "bevy_shader",
  "bevy_transform",
+ "futures-lite",
  "log",
  "naga",
  "sf_coords",

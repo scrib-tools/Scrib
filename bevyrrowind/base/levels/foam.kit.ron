@@ -1,0 +1,24 @@
+// The foam check on the sea (scene `wa-seyda-noon`, its `kit:`; test-scene-kit.md; water-river-flow.md RF-4 FO-1). No keys: Insert (pad L3+R3) opens the panel.
+// The first row is the A/B (the scene line names the live side); the texture row lists the pictures of framework/water/foam.
+Kit(
+  title: "Foam",
+  sections: [
+    ( name: "Foam", rows: [
+      Ab( id: "foam-look", label: "Foam", tunable: "water.foam.look", a: ( value: "off", label: "the foam before" ), b: ( value: "on", label: "the new foam (texture cut by the amount)" ) ),
+      Choice( id: "foam-texture", label: "Foam texture", tunable: "water.foam.texture", options_from: "foam.textures" ),
+      Slider( id: "foam-amount", label: "How much foam", tunable: "water.foam.amount", min: 0, max: 3, step: 0.05, unit: "x" ),
+      Slider( id: "foam-tile", label: "Pattern size", tunable: "water.foam.tile_m", min: 0.5, max: 12, step: 0.25, unit: "m" ),
+      Slider( id: "foam-soft", label: "Softness of old foam", tunable: "water.foam.soft_aged", min: 0.01, max: 0.5, step: 0.01, unit: "" ),
+      Slider( id: "foam-relief", label: "Relief", tunable: "water.foam.relief_m", min: 0, max: 0.1, step: 0.005, unit: "m" ),
+      Slider( id: "foam-air", label: "Air under the surface", tunable: "water.foam.air", min: 0, max: 1, step: 0.05, unit: "" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-33", look_for: "stand by the foam (the step, the rapids, the shore), switch the row Foam between the foam before and the new one, then step through the Foam texture row and move How much foam, Pattern size and Softness of old foam", questions: [
+      "Does the new foam read as foam (holes, threads, bubbles) and the old one as paint?",
+      "Does thin foam break into holes and threads as the amount drops, instead of fading?",
+      "Is the pattern free of visible repeats and seams, near and far?",
+      "Does each texture in the Foam texture row give a different but believable foam?",
+    ]),
+  ],
+)
