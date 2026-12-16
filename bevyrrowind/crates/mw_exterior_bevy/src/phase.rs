@@ -76,7 +76,7 @@ pub fn add(app: &mut App, release: bool) {
         .add_systems(OnEnter(AppPhase::Loading), request_save_load)
         .add_systems(
             Update,
-            (track_save_load, loading_done).chain().after(StreamingSystems::Transition).run_if(in_state(AppPhase::Loading)),
+            (track_save_load, loading_done).chain().after(StreamingSystems::Drive).after(StreamingSystems::Transition).run_if(in_state(AppPhase::Loading)),
         );
     if release {
         app.insert_resource(LoadingBurst)
