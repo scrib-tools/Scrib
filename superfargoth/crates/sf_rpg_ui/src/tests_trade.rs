@@ -39,6 +39,8 @@ impl ItemCatalog for Catalog {
             weight: 1.0,
             value: 10,
             icon: None,
+            model: None,
+            keywords: Vec::new(),
             stats: Vec::new(),
         }
     }
