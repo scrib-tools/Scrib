@@ -239,7 +239,7 @@ pub(crate) fn bind_passes(app: &mut App) {
 /// underwater post's light falloff and sky fill (U3), live too.
 pub(crate) fn bind_medium(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::waterline::{CREST_HS, FILM_STRENGTH, FILM_TINT, MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX};
+    use sf_water::waterline::{CREST_HS, FILM_STRENGTH, FILM_TINT, MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX, SOFT_BAND, SOFT_DARK, SOFT_SKY};
     use sf_water_bevy::{WaterMediumSettings, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL};
     let _on = app.add_tunable(&WATER_UNDERWATER).bind_resource(|m: &mut WaterMediumSettings, v| m.enabled = v);
     app.add_feature_switch(&sf_water_bevy::UNDERWATER);
@@ -264,6 +264,12 @@ pub(crate) fn bind_medium(app: &mut App) {
     let _film_tint = app.add_tunable(&FILM_TINT).bind_resource(|m: &mut WaterMediumSettings, v| m.film_tint = v);
     let _refract = app.add_tunable(&REFRACT_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_px = v);
     let _band = app.add_tunable(&REFRACT_BAND_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_band_px = v);
+    // U4e: the soft line across the lens (live switch; off = the film above).
+    let _soft = app.add_tunable(&sf_water_bevy::WATER_WATERLINE_SOFT).bind_resource(|m: &mut WaterMediumSettings, v| m.soft = v);
+    app.add_feature_switch(&sf_water_bevy::WATERLINE_SOFT);
+    let _soft_band = app.add_tunable(&SOFT_BAND).bind_resource(|m: &mut WaterMediumSettings, v| m.soft_band = v);
+    let _soft_dark = app.add_tunable(&SOFT_DARK).bind_resource(|m: &mut WaterMediumSettings, v| m.soft_dark = v);
+    let _soft_sky = app.add_tunable(&SOFT_SKY).bind_resource(|m: &mut WaterMediumSettings, v| m.soft_sky = v);
     // U4d: the drive band (the post runs wherever a wave may cross the lens).
     let _crest = app.add_tunable(&CREST_HS).bind_resource(|m: &mut WaterMediumSettings, v| m.crest_hs = v);
     let _margin = app.add_tunable(&MARGIN_M).bind_resource(|m: &mut WaterMediumSettings, v| m.margin_m = v);
@@ -936,6 +942,30 @@ mod tests {
         let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
         assert!(!s.waterline);
         assert_eq!((s.waterline_grid, s.waterline_iterations), (128, 2));
+    }
+
+    /// U4e: the soft line's switch is registered and on by default, and it and its values follow a set live;
+    /// WA-11 reach: the waterline check's panel (`levels/waterline.kit.ron`) binds exactly these.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn soft_waterline_and_its_kit_are_live() {
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::WaterMediumSettings>();
+        super::bind_medium(&mut app);
+        app.update();
+        let switches = app.world().resource::<FeatureSwitches>();
+        assert_eq!(switches.get("water.waterline.soft"), Some(&sf_water_bevy::WATERLINE_SOFT), "registered");
+        assert!(app.world().resource::<sf_water_bevy::WaterMediumSettings>().soft, "on by default");
+        let set = [("water.waterline.soft", "off"), ("water.waterline.soft_band", "0.03"), ("water.waterline.soft_dark", "0.25"), ("water.waterline.soft_sky", "0.5")];
+        let text = mw_base::GAME.text("levels/waterline.kit.ron");
+        let bound: Vec<&str> = text.split("tunable: \"").skip(1).filter_map(|t| t.split('"').next()).collect();
+        assert_eq!(bound, set.map(|(name, _)| name), "the panel's rows");
+        for (name, value) in set {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<sf_water_bevy::WaterMediumSettings>();
+        assert_eq!((s.soft, s.soft_band, s.soft_dark, s.soft_sky), (false, 0.03, 0.25, 0.5));
     }
 
     /// U2: the surface-from-below switch is registered beside the medium's, on by default, and

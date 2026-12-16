@@ -86,6 +86,7 @@ fn cues_are_per_camera() {
 fn only_a_wet_lens_is_extracted() {
     let mut main = World::new();
     main.init_resource::<WaterLensSettings>();
+    main.init_resource::<crate::WaterMediumSettings>();
     let mut render = World::new();
     render.init_resource::<MainWorld>();
     let extract = render.register_system(crate::lens::extract);
@@ -118,4 +119,28 @@ fn only_a_wet_lens_is_extracted() {
     main.get_mut::<WaterLens>(camera).unwrap().wetness.wet = 0.0;
     run(&mut main, &mut render);
     assert!(render.get::<LensUniform>(render_camera).is_none(), "dried: removed");
+}
+
+/// U4e: the soft waterline puts the uniform in the render world on a dry camera the surface splits, and only
+/// there: not above the water, not fully under it, not with its switch, the waterline or the post off.
+/// With a wet lens both are in it.
+#[test]
+fn the_soft_waterline_runs_on_a_split_dry_lens_only() {
+    use crate::{WaterMedium, WaterMediumSettings};
+    use sf_water::waterline::Drive;
+    let on = WaterMediumSettings::default();
+    let of = |drive: Drive, settings: &WaterMediumSettings, drops: Option<LensUniform>| LensUniform::with_line(drops, &(&WaterMedium { drive, ..WaterMedium::default() }).into(), settings);
+    let dry = of(Drive::Waterline, &on, None).expect("split: drawn");
+    assert_eq!((dry.look.x, dry.line), (0.0, bevy_math::Vec4::new(1.0, 0.019, 0.35, 0.22)));
+    assert!(of(Drive::Off, &on, None).is_none(), "above the water");
+    assert!(of(Drive::Deep, &on, None).is_none(), "fully under");
+    for off in [WaterMediumSettings { soft: false, ..on }, WaterMediumSettings { waterline: false, ..on }, WaterMediumSettings { post: false, ..on }] {
+        assert!(of(Drive::Waterline, &off, None).is_none(), "switched off");
+    }
+    let mut lens = WaterLens::default();
+    lens.wetness.wet = 0.5;
+    let drops = LensUniform::of(&lens, &WaterLensSettings::default());
+    let both = of(Drive::Waterline, &on, drops).expect("drawn");
+    assert_eq!((both.look.x, both.line.x), (0.5, 1.0));
+    assert_eq!(of(Drive::Off, &on, drops), drops, "drops alone above the water");
 }

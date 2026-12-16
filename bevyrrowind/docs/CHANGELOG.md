@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-16 (water U4e): the waterline across the lens is a soft band instead of a hard white line (from Sierra Water, MIT), with its own switch and sliders in `scene wa-waterline`. Owner: "confirmed", with the owner's values as defaults. Also specs: rivers with a carved bed and solved flow, real rivers on the original map (the Odai first).
 - 2026-12-16 (inventory W2c, part 1): clothes and weapons change on the dressing view's body at once, one drawn frame after the body has them (was three to four slower ones), never half. Look: INV-W2.
 - 2026-12-16 (inventory W2b): the bag and the dressing view are two tabs (Character, Bag, with the switch key between) of one place: switching slides the page across with the stage, plays Morrowind's two page sounds in turn, the dressing view opens on the whole body and only a hovered or chosen slot moves the camera. Also: See all on a slot (R), the scrollbar glides wide, a meal without effect says so, several drops land side by side.
 - 2026-12-16 (inventory P1, pictures): the bag and the dressing view show sharp pictures of the items, drawn from their 3D models and kept on disk; views and lights are rows (`inv.icon_rule`, `inv.light_set`). Look: INV-P1.

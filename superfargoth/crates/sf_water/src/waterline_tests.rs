@@ -6,8 +6,8 @@
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 
 use crate::waterline::{
-    band, drive, grid_dims, grid_ndc, meniscus_weight, refract_offset, significant_height, waterline_s, Drive, CREST_HS, FILM_STRENGTH, FILM_TINT,
-    MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX, WATERLINE_GRID, WATERLINE_ITERATIONS,
+    band, drive, grid_dims, grid_ndc, meniscus_weight, refract_offset, significant_height, soft_band_px, soft_mix, soft_shade, soft_wet, waterline_s, Drive, CREST_HS, FILM_STRENGTH, FILM_TINT,
+    MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX, SOFT_BAND, SOFT_DARK, SOFT_MIN_PX, SOFT_REACH, SOFT_SKY, WATERLINE_GRID, WATERLINE_ITERATIONS,
 };
 
 const LEVEL: f32 = 2.5;
@@ -267,6 +267,48 @@ fn band_and_significant_height_exact() {
 #[test]
 fn drive_tunables_match_the_spec_table() {
     for (def, name, default, lo, hi) in [(&CREST_HS, "water.waterline.crest_hs", 1.0, 0.5, 2.0), (&MARGIN_M, "water.waterline.margin_m", 0.1, 0.0, 0.5)] {
+        assert_eq!((def.name(), def.default_value(), def.bounds()), (name, default, Some((lo, hi))));
+    }
+}
+
+/// U4e "Test": half wet on the line, dry and fully wet from the band's edges on; the mix is 1 on the line
+/// and leaves the frame untouched at the edges and beyond; the band never gets thinner than its floor.
+#[test]
+fn soft_line_exact_at_the_band() {
+    let band = soft_band_px(1440.0, 0.015);
+    assert!((band - 21.6).abs() < 1e-4);
+    assert_eq!(soft_band_px(100.0, 0.015), SOFT_MIN_PX, "floor");
+    let edge = SOFT_REACH * band;
+    assert_eq!(soft_wet(0.0, band), 0.5, "on the line");
+    assert_eq!(soft_mix(soft_wet(0.0, band)), 1.0, "on the line");
+    for d in [edge * 1.001, edge * 4.0, 1.0e9] {
+        assert_eq!((soft_wet(d, band), soft_wet(-d, band)), (0.0, 1.0), "{d} px");
+        assert_eq!((soft_mix(soft_wet(d, band)), soft_mix(soft_wet(-d, band))), (0.0, 0.0), "untouched {d} px off");
+    }
+    let mut last = 1.0;
+    for i in 1..=20 {
+        let m = soft_mix(soft_wet(edge * i as f32 / 20.0, band));
+        assert!(m <= last, "fades away from the line");
+        last = m;
+    }
+}
+
+/// U4e: the dark stripe peaks under the line, the rim above it, and neither reaches the band's ends.
+#[test]
+fn soft_line_shades_the_water_side_and_rims_the_air_side() {
+    assert_eq!(soft_shade(0.64), (1.0, 0.0), "stripe's peak, under the line");
+    assert_eq!(soft_shade(0.245).1, 1.0, "rim's peak, above the line");
+    assert!(soft_shade(0.245).0 < 0.05);
+    assert_eq!((soft_shade(0.0), soft_shade(1.0)), ((0.0, 0.0), (0.0, 0.0)));
+}
+
+#[test]
+fn soft_line_tunables_match_the_spec_table() {
+    for (def, name, default, lo, hi) in [
+        (&SOFT_BAND, "water.waterline.soft_band", 0.019, 0.002, 0.05),
+        (&SOFT_DARK, "water.waterline.soft_dark", 0.35, 0.0, 1.0),
+        (&SOFT_SKY, "water.waterline.soft_sky", 0.22, 0.0, 1.0),
+    ] {
         assert_eq!((def.name(), def.default_value(), def.bounds()), (name, default, Some((lo, hi))));
     }
 }

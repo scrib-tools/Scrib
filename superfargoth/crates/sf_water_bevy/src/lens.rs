@@ -5,12 +5,16 @@
 //! the frame: static beads and running drops with a bead trail, refracting and blurring what is
 //! behind them; a drop lives while its hash is above `1 − wet`, so they clear one by one.
 //!
+//! The pass also draws the soft waterline (`water-underwater.md` U4e) on a view the surface splits
+//! ([`crate::soft_line_on`]), wet or dry: across a band on the line the frame is blurred along it and bent,
+//! with a dark stripe on the water side and a faint rim on the air side; the drops go over it.
+//!
 //! The pass runs after `Core3dSystems::EarlyPostProcess` (TAA, DLSS: output resolution, unjittered,
 //! so the upscaler never sees the drops) and before `Core3dSystems::PostProcess` (bloom, so refracted
 //! highlights bloom; tonemapping), on `post_process_write`. On a view the underwater post splits
 //! (U4a) the drops are masked to the pixels above the waterline (the post's grid or flat line).
 //! A camera with a sub-viewport gets no drops (`post_process_write` would lose the other cameras'
-//! pixels outside it). GPU-timed as `water_lens`; dry, nothing is extracted and the pass is skipped.
+//! pixels outside it). GPU-timed as `water_lens`; dry and not split, nothing is extracted and the pass is skipped.
 
 use std::collections::HashMap;
 
@@ -39,7 +43,7 @@ use sf_water::lens::{LensSettings, LensWetness};
 
 use crate::medium::{MediumCue, WaterMediumCue};
 use crate::render::UnderwaterBindings;
-use crate::{UnderwaterUniform, WaterCamera, WaterFrame, WaterSystems};
+use crate::{soft_line_on, UnderwaterUniform, WaterCamera, WaterFrame, WaterMedium, WaterMediumSettings, WaterMediumUniform, WaterSystems};
 
 /// `water.lens`: [`WaterLensSettings::lens`]`.enabled`, the lens droplets after surfacing.
 pub const WATER_LENS: Def<bool> = def!(bool "water.lens" = true)
@@ -95,13 +99,15 @@ impl WaterLens {
 }
 
 /// The lens pass's uniform (`water_lens.wesl` `Lens`; field order is the layout), on the render
-/// entity of a camera whose lens is wet while the switch is on.
+/// entity of a camera whose lens is wet while the switch is on, or that draws the soft waterline.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct LensUniform {
     /// (wet 0-1, drop cells across the screen height, refraction in screen heights, blur in screen heights).
     pub look: Vec4,
     /// (running drops' speed in screen heights per s, 1 = masked above the waterline, 0, 0).
     pub motion: Vec4,
+    /// The soft waterline (U4e): (1 = on, band in screen heights, dark stripe 0-1, rim 0-1).
+    pub line: Vec4,
 }
 
 impl LensUniform {
@@ -112,8 +118,19 @@ impl LensUniform {
         (settings.lens.enabled && wet > 0.0).then(|| {
             #[allow(clippy::cast_precision_loss)] // a small count
             let density = settings.density.max(1) as f32;
-            Self { look: Vec4::new(wet, density, settings.refract.max(0.0), settings.blur.max(0.0)), motion: Vec4::new(settings.trail_speed.max(0.0), 0.0, 0.0, 0.0) }
+            Self { look: Vec4::new(wet, density, settings.refract.max(0.0), settings.blur.max(0.0)), motion: Vec4::new(settings.trail_speed.max(0.0), 0.0, 0.0, 0.0), line: Vec4::ZERO }
         })
+    }
+
+    /// With the soft waterline (U4e) of a camera on `medium`; `drops` is [`Self::of`]. Nothing when the lens
+    /// is dry and there is no soft line to draw.
+    #[must_use]
+    pub fn with_line(drops: Option<Self>, medium: &WaterMediumUniform, settings: &WaterMediumSettings) -> Option<Self> {
+        if !soft_line_on(settings, medium) {
+            return drops;
+        }
+        let line = Vec4::new(1.0, settings.soft_band.max(0.0), settings.soft_dark.clamp(0.0, 1.0), settings.soft_sky.max(0.0));
+        Some(Self { line, ..drops.unwrap_or_default() })
     }
 }
 
@@ -154,13 +171,18 @@ pub(crate) fn build(app: &mut App) {
         .add_systems(Core3d, lens_pass.after(Core3dSystems::EarlyPostProcess).before(Core3dSystems::PostProcess));
 }
 
-/// A [`LensUniform`] on every water camera's render entity whose lens is wet ([`LensUniform::of`]),
-/// removed (with its bindings) once it is dry or the switch is off.
+/// A [`LensUniform`] on every water camera's render entity whose lens is wet ([`LensUniform::of`]) or that
+/// draws the soft waterline ([`LensUniform::with_line`]), removed (with its bindings) once neither holds.
 #[allow(clippy::type_complexity)]
-pub(crate) fn extract(mut commands: Commands, settings: Extract<Res<WaterLensSettings>>, cameras: Extract<Query<(RenderEntity, Option<&WaterLens>, Has<WaterCamera>), With<bevy_camera::Camera3d>>>) {
-    for (entity, lens, water) in &cameras {
+pub(crate) fn extract(mut commands: Commands, settings: Extract<Res<WaterLensSettings>>, medium: Extract<Res<WaterMediumSettings>>, cameras: Extract<Query<(RenderEntity, Option<&WaterLens>, Option<&WaterMedium>, Has<WaterCamera>), With<bevy_camera::Camera3d>>>) {
+    for (entity, lens, state, water) in &cameras {
         let mut e = commands.entity(entity);
-        match lens.filter(|_| water).and_then(|l| LensUniform::of(l, &settings)) {
+        let drops = lens.filter(|_| water).and_then(|l| LensUniform::of(l, &settings));
+        let uniform = match state.filter(|_| water) {
+            Some(m) => LensUniform::with_line(drops, &m.into(), &medium),
+            None => drops,
+        };
+        match uniform {
             Some(u) => e.insert(u),
             None => e.remove::<(LensUniform, LensBindings)>(),
         };
@@ -285,13 +307,17 @@ fn prepare(
             continue;
         };
         let mut uniform = *uniform;
-        let (medium, grid) = match underwater.and_then(UnderwaterBindings::line_mask) {
-            Some((medium, grid)) => {
-                uniform.motion.y = 1.0;
-                (medium.clone(), grid.clone())
-            }
-            None => (p.no_medium.clone(), p.no_grid.clone()),
+        let (medium, grid) = if let Some((medium, grid)) = underwater.and_then(UnderwaterBindings::line_mask) {
+            uniform.motion.y = 1.0;
+            (medium.clone(), grid.clone())
+        } else {
+            uniform.line.x = 0.0;
+            (p.no_medium.clone(), p.no_grid.clone())
         };
+        if uniform.look.x <= 0.0 && uniform.line.x <= 0.0 {
+            commands.entity(entity).remove::<LensBindings>();
+            continue;
+        }
         let mut buffer = UniformBuffer::from(uniform);
         buffer.write_buffer(&device, &queue);
         let Some(lens) = buffer.buffer().cloned() else { continue };
@@ -299,7 +325,7 @@ fn prepare(
     }
 }
 
-/// The lens pass (`water_lens.wesl`): the drops over the whole output-resolution frame, on
+/// The lens pass (`water_lens.wesl`): the soft waterline and the drops over the whole output-resolution frame, on
 /// `post_process_write`. Runs only on a view with [`LensBindings`]; GPU-timed as `water_lens`.
 #[allow(clippy::too_many_arguments)]
 fn lens_pass(

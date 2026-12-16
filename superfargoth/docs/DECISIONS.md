@@ -2302,3 +2302,7 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-16 (owner): **Inventory = one space with two named tabs, Character and Bag**, that slides between them with a page-turn sound (T still works);
   the Character view opens on the full body and follows the hovered piece; the body stands on its own stage with studio light, detached from the place
   (the real place dimmed and blurred behind, other backdrops as data), so walls never matter. Fixes BG-284.
+- 2026-12-16 (owner): **Take everything relevant from Sierra Water** (MIT code): river flow solved from the bed, rocks in the current, carried foam,
+  pulse-free ripples and wake rules (`water-river-flow.md`, with the parked rivers refactor), and the soft waterline (`water-underwater.md` U4e, next).
+- 2026-12-16 (owner): **Rivers start now.** The original map's few rivers (the Odai) become real flowing rivers, not optional; extra rivers in the
+  original map are optional. Changes water-adapter decision 3. Generated rivers get a carved bed first (`water-river-flow.md` RF-0, RF-V).

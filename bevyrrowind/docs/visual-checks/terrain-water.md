@@ -121,14 +121,16 @@ inspired by Sea of Thieves. Open: U4 waterline.
 
 ### WA-11: Waterline through the lens (U4a-d, U2; `scene wa-waterline`, `superfargoth/docs/specs/water-underwater.md`)
 
-Status: awaiting owner (built 2026-11-28, `wt/buoyancy`).
+Status: soft line U4e PASSED (owner 2026-12-16: "waterline is confirmed", width 0.019, dark stripe 0.35, rim 0.22 are the defaults; no fog gap seen in this
+scene). Questions 1, 2 and 4 and the storm launch were not answered one by one. The scene's panel (Insert) switches "soft line (new)" and
+"thin bright line (before)", with its width, dark stripe and rim as sliders.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-waterline` (Seyda Neen dock end, noon, clear; free camera 0.1 m
 over the sea, 5.7 m of water under it), later the same with `--weather thunderstorm` (no live weather switch).
 Do: fly the free camera (Space up, Ctrl down) slowly down through the surface, hold it half in, pitch up and down; look
 straight up from 1-2 m under. Then F11 (the player drops in) and Tab for third person: orbit the camera through the
 surface. Toggle: Ctrl+F3 Features panel, Water: "Waterline" and "Water surface from below" (the row shows on/off).
 Yes/no: (1) half in, does one line follow the passing waves (no whole-screen fog flip, no straight line)? (2) is the fog
-only below that line (no haze band above it, no second fog layer below)? (3) a thin bright film along the line? (4) from
+only below that line (no haze band above it, no second fog layer below)? (3) a soft line, no hard white one? (4) from
 below, a bright Snell's window overhead and the water's colour mirrored outside it?
 Reachable: app `scenes::waterline_reach_tests` `wa_waterline_camera_drives_the_waterline_in_calm_and_storm` (`--ignored`,
 needs the install): this camera over real `LAND`, the weathers' winds from the records, the drive is Waterline on 1200 of

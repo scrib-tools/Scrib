@@ -214,6 +214,31 @@ lens pass before bloom (W-LENS, only while wet) → tonemapping.
   band of a flat body = margin.
 - **As built:** [water-underwater-as-built-archive.md](water-underwater-as-built-archive.md) "U4d: CPU/GPU agreement, band from the wave height"; current truth in the wiki.
 
+## U4e: soft waterline (BG-87; built 2026-12-16, passed by the owner the same day: WA-11)
+
+Owner 2026-11-29: the line is "a hard white line [...] not a soft blurry waterline". **Cause:** U4c's film colour is the
+whole light at the surface (`water_underwater.wesl` `out.film`), near white, over 3 px each side, and nothing blurs across
+the line; drawn before the upscaler it is also a render-resolution line. Port of Sierra Water's `glassLine`
+(`src/waterline.js:126-174`, MIT, repo and commit in [water-river-flow.md](water-river-flow.md)):
+
+- **Where.** The lens pass (`lens.rs`, `water_lens.wesl`): after TAA / DLSS, before bloom, at output resolution; it already
+  binds the medium, the waterline grid and the finished frame. It runs when the lens is wet **or** the view is in Waterline
+  mode with the switch on. Film first, drops over it.
+- **Band.** A share of the screen height (theirs 1.5 %, at least 4.5 px), not a pixel count. `wet` = a smooth 0-1 ramp across
+  it from our `d_px` (they estimate it from a coverage mask with 13 reads; ours is analytic).
+- **Colour.** Reads of the finished frame on both sides along the line's normal, each with a short blur along the line, plus
+  one read displaced by `0.60 - 1.46 wet` bands (the film bends the picture). Then a darker stripe on the water side and a
+  faint rim of the sky's own colour on the air side: no white of its own. Mixed in by `1 - |2 wet - 1|`.
+- **U4c.** With U4e on, the post's film and refraction are zeroed on the CPU side; off = today's line (the A/B arm).
+- **Not covered:** the other half of BG-87, the gap between the underwater fog and the line. Diagnose it apart, after.
+- **Test.** `sf_water::waterline` twins of `wet` and the mix weight, exact at the line, at the band's edges (0: the frame is
+  untouched) and beyond; naga compile; the pass runs for a dry split view and not for a dry view above the water.
+- **Check.** Scene `wa-waterline`, one live switch, WA-11.
+- **As built.** `lens.rs` `LensUniform::with_line` (runs on `soft_line_on`: switch, post, waterline on, Waterline drive), `water_lens.wesl`
+  `soft_line`, twins `sf_water::waterline` `soft_*`. `wet` is a straight ramp over ±0.707 bands (the span of Sierra's coverage reads). 27 reads
+  per pixel inside the band, one comparison outside it; GPU cost not measured (span `water_lens`, now also on a dry split view).
+  A camera with a sub-viewport gets neither line (the lens pass skips it).
+
 ## U2: surface seen from below (Snell window, TIR)
 
 - In `water_material.wesl`'s `!is_front` branch (`:318`): `N_b` = the flipped normal (into the water), `I` = view ray
@@ -382,6 +407,10 @@ The three switches are also live feature-switch rows (ROADMAP 1.28 registry) and
 | `water.waterline.film_tint` | ratio | 0-1 | 0.3 | Guess | U4c |
 | `water.waterline.refract_px` | px | 0-6 | 2 | Guess (owner: slight) | U4c |
 | `water.waterline.refract_band_px` | px | 0-24 | 8 | Guess | U4c |
+| `water.waterline.soft` | bool | - | on | Owner 2026-11-29 (soft line) | U4e |
+| `water.waterline.soft_band` | ratio | 0.002-0.05 | 0.019 | Owner 2026-12-16 (Sierra Water 0.015; screen heights) | U4e |
+| `water.waterline.soft_dark` | ratio | 0-1 | 0.35 | Owner 2026-12-16 (Sierra Water 0.64) | U4e |
+| `water.waterline.soft_sky` | ratio | 0-1 | 0.22 | Owner 2026-12-16 (Sierra Water 0.105) | U4e |
 | `water.waterline.crest_hs` | ratio | 0.5-2 | 1.0 | Industry (Rayleigh: max crest ≈ 0.93 Hs per 1000 waves) | U4d |
 | `water.waterline.margin_m` | m | 0-0.5 | 0.1 | Guess | U4d |
 | `water.below` | bool | - | on | Owner 2026-11-17 (Plan U2) | U2 |

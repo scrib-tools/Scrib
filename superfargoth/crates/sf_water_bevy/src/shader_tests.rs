@@ -813,7 +813,7 @@ fn meniscus_film_and_refraction_match_their_rust_side() {
     let layout = crate::render::underwater_replace_layout();
     assert!(matches!(layout.entries[5].ty, BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, .. }), "the live colour is not filterable");
 
-    let settings = WaterMediumSettings { meniscus_px: 4.0, film_strength: 0.6, film_tint: 0.2, refract_px: 1.5, refract_band_px: 10.0, ..WaterMediumSettings::default() };
+    let settings = WaterMediumSettings { soft: false, meniscus_px: 4.0, film_strength: 0.6, film_tint: 0.2, refract_px: 1.5, refract_band_px: 10.0, ..WaterMediumSettings::default() };
     let mut m = WaterMedium { drive: Drive::Waterline, ..WaterMedium::default() };
     m.medium.kind = Some(WaterKind::Ocean);
     let u = UnderwaterUniform::new(&m, &WaterLook::default(), Vec3::ONE, Vec3::ZERO, &settings, 2.0);
@@ -824,6 +824,9 @@ fn meniscus_film_and_refraction_match_their_rust_side() {
         assert_eq!(g.refract.x, if on { 1.5 } else { 0.0 }, "{q:?}");
         assert_eq!((g.refract.y, g.meniscus), (10.0, u.meniscus), "{q:?} keeps the film");
     }
+    // U4e: with the soft line on, the film and its refraction are off.
+    let soft = UnderwaterUniform::new(&m, &WaterLook::default(), Vec3::ONE, Vec3::ZERO, &WaterMediumSettings { soft: true, ..settings }, 2.0);
+    assert_eq!((soft.meniscus.x, soft.refract.x), (0.0, 0.0));
     let d = WaterMediumSettings::default();
     assert_eq!((d.meniscus_px, d.film_strength, d.film_tint, d.refract_px, d.refract_band_px), (3.0, 0.5, 0.3, 2.0, 8.0));
 }
@@ -910,7 +913,16 @@ fn lens_pass_matches_its_rust_side() {
         assert!(body(&lens, "signed_height").contains(line) && body(&post, "signed_height").contains(line), "signed_height twin: {line}");
     }
     assert_eq!(body(&lens, "near_point"), body(&post, "near_point"), "near_point twin");
-    assert!(lens.contains("drops.motion.y > 0.5 && signed_height(in.uv) <= 0.0"), "masked to s > 0 on a split view");
+    assert!(lens.contains("let s = signed_height(in.uv);") && lens.contains("drops.motion.y > 0.5 && s <= 0.0"), "masked to s > 0 on a split view");
+    // U4e: the soft line's maths are the twins of `sf_water::waterline`'s.
+    for (name, line) in [
+        ("soft_wet", "return saturate(0.5 - d_px / (2.0 * SOFT_REACH * band_px));"),
+        ("soft_mix", "return smoothstep(0.014, 0.47, 1.0 - abs(2.0 * wet - 1.0));"),
+        ("soft_shade", "smoothstep(0.2, 0.64, wet) * (1.0 - smoothstep(0.64, 0.98, wet)), smoothstep(0.025, 0.245, wet) * (1.0 - smoothstep(0.245, 0.535, wet))"),
+    ] {
+        assert!(body(&lens, name).contains(line), "not sf_water::waterline::{name}");
+    }
+    assert!(lens.contains(&format!("const SOFT_MIN_PX: f32 = {};", sf_water::waterline::SOFT_MIN_PX)) && lens.contains(&format!("const SOFT_REACH: f32 = {};", sf_water::waterline::SOFT_REACH)));
     let rust = read("src/lens.rs");
     assert!(rust.contains("lens_pass.after(Core3dSystems::EarlyPostProcess).before(Core3dSystems::PostProcess)"), "after TAA / DLSS, before bloom");
     assert!(rust.contains("pass_span(&mut pass, \"water_lens\")"), "GPU-timed");

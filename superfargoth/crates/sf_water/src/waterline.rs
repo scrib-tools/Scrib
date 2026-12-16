@@ -10,6 +10,10 @@
 //! plane, so bilinear `s` between texels is exact up to the surface's curvature; storing `s` and not
 //! `h` keeps half floats most precise at the line (`s ~ 0`).
 //!
+//! The soft line (U4e: [`soft_band_px`], [`soft_wet`], [`soft_mix`], [`soft_shade`]) is ported from Sierra
+//! Water (`https://git.patch.gg/rehan/sierra-water.git` at `f154e61`, MIT, `src/waterline.js` `glassLine`);
+//! its wetness there comes from reads of a coverage mask, here from the distance to the line.
+//!
 //! Industry: Crest and HDRP's water both find the waterline from the near plane's points against the
 //! displaced surface, inverting the horizontal displacement by a few fixed-point steps (spec
 //! "Canonical technique"); the grid's `s` is what HDRP's water line texture holds per column.
@@ -88,6 +92,36 @@ pub const REFRACT_BAND_PX: Def<f32> = def!(float "water.waterline.refract_band_p
     .lifetime(Lifetime::Live)
     .group(Group::Water);
 
+/// `water.waterline.soft_band`: the soft line's band, a share of the screen height (U4e).
+pub const SOFT_BAND: Def<f32> = def!(float "water.waterline.soft_band" = 0.019)
+    .range(0.002, 0.05)
+    .unit(Unit::Ratio)
+    .help("Soft waterline: width of the blurred band across the line, as a share of the screen height")
+    .source(Source::Owner("2026-12-16: tuned in scene wa-waterline (\"they work best\"); shape from Sierra Water f154e61 glassLine"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
+/// `water.waterline.soft_dark`: how dark the stripe on the water side of the soft line is (U4e).
+pub const SOFT_DARK: Def<f32> = def!(float "water.waterline.soft_dark" = 0.35)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Soft waterline: darkness of the stripe on the water side of the line; 0 = none")
+    .source(Source::Owner("2026-12-16: tuned in scene wa-waterline (\"they work best\"); shape from Sierra Water f154e61 glassLine"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
+/// `water.waterline.soft_sky`: the soft line's rim on the air side, a share of the picture just above it (U4e).
+pub const SOFT_SKY: Def<f32> = def!(float "water.waterline.soft_sky" = 0.22)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Soft waterline: strength of the faint rim on the air side, in the colour of the picture just above the line; 0 = none")
+    .source(Source::Owner("2026-12-16: tuned in scene wa-waterline (\"they work best\"); shape from Sierra Water f154e61 glassLine"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
 /// `water.waterline.crest_hs`: the drive band's wave part, in significant wave heights (U4d).
 pub const CREST_HS: Def<f32> = def!(float "water.waterline.crest_hs" = 1.0)
     .range(0.5, 2.0)
@@ -109,9 +143,9 @@ pub const MARGIN_M: Def<f32> = def!(float "water.waterline.margin_m" = 0.1)
     .group(Group::Water);
 
 /// The waterline tunables (the host registers and binds them with the grid pass, slice U4a3, the
-/// meniscus, U4c, and the drive band, U4d).
+/// meniscus, U4c, the soft line, U4e, and the drive band, U4d).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] =
-    &[&WATERLINE_GRID, &WATERLINE_ITERATIONS, &MENISCUS_PX, &FILM_STRENGTH, &FILM_TINT, &REFRACT_PX, &REFRACT_BAND_PX, &CREST_HS, &MARGIN_M];
+    &[&WATERLINE_GRID, &WATERLINE_ITERATIONS, &MENISCUS_PX, &FILM_STRENGTH, &FILM_TINT, &REFRACT_PX, &REFRACT_BAND_PX, &SOFT_BAND, &SOFT_DARK, &SOFT_SKY, &CREST_HS, &MARGIN_M];
 
 /// What the picture does for one camera this frame (U4d "Drive"): the GPU's waterline test is the
 /// truth for the picture, so the post runs wherever the surface may cross the lens, not only where
@@ -192,6 +226,47 @@ pub fn refract_offset(d_px: f32, band: f32, px: f32) -> f32 {
     }
     let k = 1.0 - d_px / band;
     px * k * k
+}
+
+/// The least width of the soft line's band, output pixels: narrower, its reads fall on the same pixels.
+// tunables: const (maths: filter footprint floor)
+pub const SOFT_MIN_PX: f32 = 4.5;
+
+/// The soft line reaches this many bands each side of the line (the span of the source's coverage reads).
+// tunables: const (format: the ported filter's footprint, the width is water.waterline.soft_band)
+pub const SOFT_REACH: f32 = 0.707;
+
+/// The soft line's band in output pixels (U4e): `band` screen heights, at least [`SOFT_MIN_PX`].
+#[must_use]
+pub fn soft_band_px(screen_height_px: f32, band: f32) -> f32 {
+    (screen_height_px * band).max(SOFT_MIN_PX)
+}
+
+/// How far the lens is under water at `d_px` output pixels from the line (> 0 above), 0 to 1 (U4e):
+/// 0.5 on the line, 0 from [`SOFT_REACH`] bands above it, 1 from as far below.
+#[must_use]
+pub fn soft_wet(d_px: f32, band_px: f32) -> f32 {
+    (0.5 - d_px / (2.0 * SOFT_REACH * band_px)).clamp(0.0, 1.0)
+}
+
+/// How much the soft line replaces the frame at `wet` (U4e): 0 at 0 and 1 (the frame untouched), 1 around
+/// the line.
+#[must_use]
+pub fn soft_mix(wet: f32) -> f32 {
+    smoothstep(0.014, 0.47, 1.0 - (2.0 * wet - 1.0).abs())
+}
+
+/// The soft line's (dark stripe, rim) weights at `wet` (U4e): the stripe on the water side, the rim on the
+/// air side, both 0 at the band's ends.
+#[must_use]
+pub fn soft_shade(wet: f32) -> (f32, f32) {
+    (smoothstep(0.2, 0.64, wet) * (1.0 - smoothstep(0.64, 0.98, wet)), smoothstep(0.025, 0.245, wet) * (1.0 - smoothstep(0.245, 0.535, wet)))
+}
+
+/// WGSL's `smoothstep`.
+fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Signed height of the near-plane point `p0` over the displaced surface at its XZ: `> 0` above the

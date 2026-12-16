@@ -65,6 +65,20 @@ pub const WATERLINE: FeatureSwitch = FeatureSwitch::new(&WATER_WATERLINE)
     .cost(&[Cost::Gpu("water_underwater"), Cost::Gpu("water_waterline")])
     .at(file!(), line!());
 
+/// `water.waterline.soft`: [`WaterMediumSettings::soft`], the soft line across the lens (U4e).
+pub const WATER_WATERLINE_SOFT: Def<bool> = def!(bool "water.waterline.soft" = true)
+    .help("Draw the waterline as a soft bent band of the picture around it, after the upscaler; off = the thin bright film")
+    .source(Source::Owner("2026-11-29: a hard white line, not a soft blurry waterline (BG-87); water-underwater.md U4e"))
+    .group(Group::Water);
+
+/// The feature switch on [`WATER_WATERLINE_SOFT`] (the host registers it beside the tunable; live). Off: the
+/// post's film and refraction (U4c).
+pub const WATERLINE_SOFT: FeatureSwitch = FeatureSwitch::new(&WATER_WATERLINE_SOFT)
+    .label("Soft waterline")
+    .effect(Effect::Skips)
+    .cost(&[Cost::Gpu("water_lens")])
+    .at(file!(), line!());
+
 /// `water.below`: [`WaterMediumSettings::below`], the surface seen from below (U2): Snell's window
 /// and total internal reflection on the water draw's back faces.
 pub const WATER_BELOW: Def<bool> = def!(bool "water.below" = true)
@@ -166,6 +180,15 @@ pub struct WaterMediumSettings {
     pub refract_px: f32,
     /// The refracted strip's height above the line, px (`sf_water::waterline::REFRACT_BAND_PX`).
     pub refract_band_px: f32,
+    /// The soft line across the lens (U4e, [`WATER_WATERLINE_SOFT`]), drawn by the lens pass: the post's
+    /// film and refraction are off while it is on.
+    pub soft: bool,
+    /// The soft line's band, screen heights (`sf_water::waterline::SOFT_BAND`).
+    pub soft_band: f32,
+    /// The dark stripe on its water side (`sf_water::waterline::SOFT_DARK`).
+    pub soft_dark: f32,
+    /// The rim on its air side (`sf_water::waterline::SOFT_SKY`).
+    pub soft_sky: f32,
     /// The drive band's share of the significant wave height (U4d, `sf_water::waterline::CREST_HS`).
     pub crest_hs: f32,
     /// The drive band's fixed metres (U4d, `sf_water::waterline::MARGIN_M`).
@@ -212,6 +235,10 @@ impl Default for WaterMediumSettings {
             film_tint: sf_water::waterline::FILM_TINT.default_value(),
             refract_px: sf_water::waterline::REFRACT_PX.default_value(),
             refract_band_px: sf_water::waterline::REFRACT_BAND_PX.default_value(),
+            soft: WATER_WATERLINE_SOFT.default_value(),
+            soft_band: sf_water::waterline::SOFT_BAND.default_value(),
+            soft_dark: sf_water::waterline::SOFT_DARK.default_value(),
+            soft_sky: sf_water::waterline::SOFT_SKY.default_value(),
             crest_hs: sf_water::waterline::CREST_HS.default_value(),
             margin_m: sf_water::waterline::MARGIN_M.default_value(),
             below: WATER_BELOW.default_value(),
@@ -302,7 +329,7 @@ pub struct UnderwaterUniform {
     pub line: Vec4,
     /// The grid's size (w, h, 1/(w−1), 1/(h−1)); the render world fills it from the view's aspect.
     pub grid: Vec4,
-    /// The meniscus film (U4c): (width each side px, strength, tint toward the albedo, 0).
+    /// The meniscus film (U4c): (width each side px, 0 with the soft line on; strength, tint toward the albedo, 0).
     pub meniscus: Vec4,
     /// The film's refraction above the line (U4c): (px at the line, 0 below High water; band px; 0; 0).
     pub refract: Vec4,
@@ -321,6 +348,8 @@ impl UnderwaterUniform {
             (true, Some(WaterKind::Ocean)) => LINE_GRID,
             (true, _) => LINE_FLAT,
         };
+        // U4e: the soft line replaces the film and its refraction.
+        let (film, pull) = if settings.soft { (0.0, 0.0) } else { (settings.meniscus_px.max(0.0), settings.refract_px.max(0.0)) };
         #[allow(clippy::cast_precision_loss)] // small counts
         let line = Vec4::new(mode, eye_y + m.medium.depth.clamp(-NO_WATER_DEPTH_M, NO_WATER_DEPTH_M), settings.waterline_iterations as f32, settings.waterline_grid as f32);
         Self {
@@ -331,8 +360,8 @@ impl UnderwaterUniform {
             params: Vec4::new(depth, settings.kd_scale.max(0.0), look.phase_g, 0.0),
             line,
             grid: Vec4::ZERO,
-            meniscus: Vec4::new(settings.meniscus_px.max(0.0), settings.film_strength.clamp(0.0, 1.0), settings.film_tint.clamp(0.0, 1.0), 0.0),
-            refract: Vec4::new(settings.refract_px.max(0.0), settings.refract_band_px.max(0.0), 0.0, 0.0),
+            meniscus: Vec4::new(film, settings.film_strength.clamp(0.0, 1.0), settings.film_tint.clamp(0.0, 1.0), 0.0),
+            refract: Vec4::new(pull, settings.refract_band_px.max(0.0), 0.0, 0.0),
         }
     }
 
@@ -390,6 +419,13 @@ pub fn view_medium_texels(u: &UnderwaterUniform) -> [Vec4; 3] {
 #[must_use]
 pub fn post_on(settings: &WaterMediumSettings, medium: &WaterMediumUniform) -> bool {
     settings.post && (medium.state == Drive::Deep.as_u32() || (settings.waterline && medium.state == Drive::Waterline.as_u32()))
+}
+
+/// The soft line (U4e) is drawn on this camera's lens: the switch is on and the post draws a waterline
+/// ([`post_on`] on the waterline drive).
+#[must_use]
+pub fn soft_line_on(settings: &WaterMediumSettings, medium: &WaterMediumUniform) -> bool {
+    settings.soft && medium.state == Drive::Waterline.as_u32() && post_on(settings, medium)
 }
 
 /// The sky, the aerial perspective and the `sf_atmos` composite skip this camera

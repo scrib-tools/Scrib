@@ -87,6 +87,8 @@ current: velocity relative to the water (the swimmer drifts with it). Wakes: a d
 
 ### FL-1: cross-section speed profile
 
+> 2026-12-16: superseded by RF-1 ([water-river-flow.md](water-river-flow.md)) once rivers have a carved bed.
+
 `sf_water::RiverProfile { bank_floor, exponent }` and `profile(u) = max(floor, 1 − |2u − 1|^p)` (u = 0..1 bank to bank).
 `river_mesh` (`body_mesh.rs:443-461`) writes `flow = tangent * speed * profile(u)` per column (direction unchanged);
 `contains()` for `Ribbon` (`query.rs:421-436`) scales the speed by the same profile from the lateral offset, through
@@ -95,6 +97,8 @@ current: velocity relative to the water (the swimmer drifts with it). Wakes: a d
 returns the mesh's values; `body_mesh_tests` pass. Crate `sf_water`. Cost 0 GPU, 0 bake.
 
 ### FL-2: river flow normal texture, no ocean waves on rivers
+
+> 2026-12-16: build it with RF-3's three additions ([water-river-flow.md](water-river-flow.md)).
 
 `sf_water::flow_normals(seed, px, streak) -> Vec<[u8; 4]>`: a tileable RGBA8 texture (XY slope, Z foam break-up mask),
 two noise octaves stretched along +V (the flow), generated once at start (< 1 s, deterministic). `sf_water_bevy` binds it
@@ -109,6 +113,9 @@ both defs (`shader_tests.rs`); CPU twin of the phases (`flow_tests.rs`) unchange
 instead of 2 × n cascades (8 on High): −0.03..+0.02 ms.
 
 ### FL-3: baked solved flow field
+
+> 2026-12-16: the solver is RF-1's streamfunction, not a potential flow × profile (that product loses water); the bake
+> product, atlas and reads below stand ([water-river-flow.md](water-river-flow.md)).
 
 `sf_water::flow_field` (Bevy-free, feature `bake`): per river, rasterise its ribbon (and the lake margins it touches) at
 `texel_m` on a world grid; obstacles = terrain above the local surface inside the mask; solve a potential flow (Laplace
@@ -212,6 +219,8 @@ last fades fully on its own 27.7 m run (zone 24.5 m). No change to the join rule
   `mw_environment_bevy`.
 
 ### FL-7: wading rings and a short wake (flow unchanged)
+
+> 2026-12-16: the grid's depth, current and source rules are RF-5 ([water-river-flow.md](water-river-flow.md)).
 
 Depends on water.md R2 (iWave grid) and R3 (emitters). FL-7 adds wake points: a wading or swimming actor drops one every
 `wake_spacing_m`; each drifts with the query's flow at its position (sampled at `sample_hz`) and re-injects into the R2
@@ -335,6 +344,6 @@ Superseded for guide rivers by FL-1..FL-6 above: rivers get no wave cascades (ow
 
 ## Later
 
-Speed from discharge continuity (MU's per-point `area`, not in `water.json` yet), placed rocks as flow obstacles, a
-foam wedge at confluences, a low swell on very wide rivers, per-region optics for guide water (today all coastal,
+Speed from discharge continuity (MU's per-point `area`, not in `water.json` yet), placed rocks as flow obstacles (now RF-2,
+[water-river-flow.md](water-river-flow.md)), a foam wedge at confluences, a low swell on very wide rivers, per-region optics for guide water (today all coastal,
 `worldgen_water.rs:10-13`), waterfall sound cue, floaters drifting in guide rivers (W6 reads the same bodies).

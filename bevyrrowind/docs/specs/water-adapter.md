@@ -99,9 +99,27 @@ Because all exterior water is one `Ocean` body, enclosed water must not get open
   the larger channels. Expect slow drifts; tune the discharge scale on the Odai first, then check that
   the swamp stays still (WA-2).
 
+### Rivers of the original map (owner 2026-12-16; replaces "flow on the sea plane" for these)
+
+"At the moment they're just flat plains. This shouldn't be optional." Framework: `water-river-flow.md` RF-V. Measured on the LAND
+heights and the placed objects (scripts: local `shots/rivers-2026-12-16/scripts`):
+
+| River | Length | Width p5/p50/p95 | Bed depth p50 | Raised water |
+|---|---|---|---|---|
+| Odai, cell (-2,-1) to (-6,-7), through Balmora | 956 m | 8 / 15 / 25 m | 2.4 m | +1 m at the head: width 18 m, no spill, none of 96 nearby path points under water |
+| Solstheim, cell (-21,23) to (-20,17) | 789 m | 9 / 14 / 26 m | 0.9 m | +0.5 m at the head puts 41 of 76 nearby path points under water: less raise, or fords |
+
+- **Slope.** A flat surface has no visible current. The Odai's head goes up (start at +0.5 m, 0 at the mouth); by Manning that is roughly
+  0.8 m/s, and 1.2 m/s at +1 m (estimate). The water then covers the sea plane by itself.
+- **To check in the game before choosing the height:** docks and bridges of Balmora. Some pieces have their origin within 0.5 m of the
+  water; their deck heights were not read.
+- The other narrow waters found are inlets of the sea 26-43 m wide, plus short creeks: no river unless the owner names one.
+- **Extra rivers, optional:** cut into the original ground, so roads, buildings, plants and path points on the way must be
+  avoided. After the Odai; its own switch.
+
 ### Generated water (guide worlds, FL-1..FL-7)
 
-Framework design: superfargoth `water-bodies.md`. Classic Vvardenfell keeps decision 3 (`FlowOnly`, no generated rivers):
+Framework design: superfargoth `water-bodies.md`. Classic Vvardenfell: decision 3 as changed 2026-12-16 (above):
 FL-1/FL-2/FL-3 reach it only through `water.flow` bodies once built (the Odai); FL-4, FL-5a and FL-6 run only on `world:`
 guide worlds (10x Vvardenfell; x10s-b2w: Odai 2.0 at Balmora, 95 MU rivers, 186 lakes). The Bitter Coast stays a
 sea-level swamp in the classic map (still water, WA-2); in a guide world its MU rivers get the coastal optics like all
@@ -260,6 +278,8 @@ Ours: the same levels mapped to bodies, the look as physical optics per region (
    static. Recommend: yes.
 3. **No generated rivers above sea level** for Bevyrrowind (`FlowOnly`): flow on existing sea-level
    channels only. Recommend: yes (a "rivers of Vvardenfell" mod could switch to `Generate { carve }`).
+   **Changed by the owner 2026-12-16:** the few rivers the original has (the Odai first) become real flowing rivers, not optional;
+   extra rivers are optional. See "Rivers of the original map".
 4. **Swamp look**: murky optics with ~3 m visibility, no waves, no foam in the Bitter Coast. Recommend:
    yes, tune on WA-2.
 

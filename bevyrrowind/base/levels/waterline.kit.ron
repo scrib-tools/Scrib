@@ -1,0 +1,20 @@
+// The waterline check's controls (scene `wa-waterline`, its `kit:`; test-scene-kit.md; water-underwater.md U4e).
+// No keys: Insert (pad L3+R3) opens the panel. The first row is the A/B (the scene line names the live side); the sliders are the soft line's three values.
+Kit(
+  title: "Waterline",
+  sections: [
+    ( name: "Waterline", rows: [
+      Ab( id: "soft", label: "Line across the lens", tunable: "water.waterline.soft", a: ( value: "off", label: "thin bright line (before)" ), b: ( value: "on", label: "soft line (new)" ) ),
+      Slider( id: "band", label: "Soft line: width", tunable: "water.waterline.soft_band", min: 0.002, max: 0.05, step: 0.001, unit: "screen heights" ),
+      Slider( id: "dark", label: "Soft line: dark stripe", tunable: "water.waterline.soft_dark", min: 0, max: 1, step: 0.01, unit: "" ),
+      Slider( id: "sky", label: "Soft line: rim above it", tunable: "water.waterline.soft_sky", min: 0, max: 1, step: 0.005, unit: "" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-11", look_for: "hold the camera half in the water, then switch the first row between the two lines", questions: [
+      "Is the hard white line gone with the soft line on?",
+      "Does the soft line read as water on the lens, not as a blurred stripe pasted on?",
+      "Does it stay soft and steady while waves pass and while you pitch up and down?",
+    ]),
+  ],
+)

@@ -545,7 +545,7 @@ the surface from the query; wading speed scales by immersion (adapter curve).
   **R1** rain rings on water (`--off water_rain`, est. 0.03-0.06 ms); **R2** the iWave grid above, normals only (`--off
   ripples`, est. 0.05-0.08 ms); **R3** emitters (wading actors, floaters, entry impacts) through a `WaterDisturbances`
   resource on the fixed tick; **R4** a `WaterSplash { pos, speed, radius, kind }` message for the PR2 particles + optional
-  wake foam. Known gap: rain rings under shelter until `shelter.rs` is wired (OpenMW has the same bug, #7157).
+  wake foam (R2's depth, current and source rules, 2026-12-16: RF-5 in [water-river-flow.md](water-river-flow.md)). Known gap: rain rings under shelter until `shelter.rs` is wired (OpenMW has the same bug, #7157).
 
 ## Weather coupling
 

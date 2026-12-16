@@ -8,6 +8,10 @@
 // On a view the underwater post splits (`drops.motion.y` = 1) drops are kept only where the near-plane
 // point is above the surface (`signed_height` > 0, the post's waterline grid or flat line).
 
+// The soft waterline (U4e, `drops.line.x` = 1 on such a view) goes under the drops: ported from Sierra
+// Water (https://git.patch.gg/rehan/sierra-water.git at f154e61, MIT, src/waterline.js `glassLine`), with
+// the distance to the line in place of its coverage mask and no light of its own in the rim.
+
 import super::water_common::Underwater;
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_render::view::View;
@@ -19,6 +23,8 @@ struct Lens {
     look: vec4<f32>,
     // (running drops' speed screen heights per s, 1 = masked above the waterline, 0, 0).
     motion: vec4<f32>,
+    // The soft waterline (1 = on, band screen heights, dark stripe 0-1, rim 0-1).
+    line: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -144,17 +150,68 @@ fn colour_at(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(frame_colour, linear_sampler, uv, 0.0);
 }
 
+// Twins of `sf_water::waterline` `SOFT_MIN_PX`, `SOFT_REACH`, `soft_wet`, `soft_mix`, `soft_shade`.
+const SOFT_MIN_PX: f32 = 4.5; // tunables: const (maths: filter footprint floor)
+const SOFT_REACH: f32 = 0.707; // tunables: const (format: the ported filter's footprint)
+// The least screen gradient of the signed height, metres per pixel (no line in view).
+const MIN_GRADIENT: f32 = 1e-9; // tunables: const (maths: division guard)
+
+fn soft_wet(d_px: f32, band_px: f32) -> f32 {
+    return saturate(0.5 - d_px / (2.0 * SOFT_REACH * band_px));
+}
+
+fn soft_mix(wet: f32) -> f32 {
+    return smoothstep(0.014, 0.47, 1.0 - abs(2.0 * wet - 1.0));
+}
+
+fn soft_shade(wet: f32) -> vec2<f32> {
+    return vec2(smoothstep(0.2, 0.64, wet) * (1.0 - smoothstep(0.64, 0.98, wet)), smoothstep(0.025, 0.245, wet) * (1.0 - smoothstep(0.245, 0.535, wet)));
+}
+
+// A short tent blur along the line.
+fn line_tap(uv: vec2<f32>, tangent: vec2<f32>) -> vec3<f32> {
+    return (0.38 * colour_at(uv) + 0.23 * (colour_at(uv + tangent) + colour_at(uv - tangent)) + 0.08 * (colour_at(uv + 2.0 * tangent) + colour_at(uv - 2.0 * tangent))).rgb;
+}
+
+// The frame across the line at `uv`, `normal` (screen, y down) pointing out of the water, `band_px` wide.
+fn soft_line(base: vec3<f32>, uv: vec2<f32>, size: vec2<f32>, normal: vec2<f32>, band_px: f32, wet: f32) -> vec3<f32> {
+    let bend = normal * band_px / size;
+    let tangent = vec2(normal.y, -normal.x) * max(1.48, 0.22 * band_px) / size;
+    let near = line_tap(uv + 0.2 * bend, tangent) + line_tap(uv - 0.2 * bend, tangent);
+    let far = line_tap(uv + 0.51 * bend, tangent) + line_tap(uv - 0.51 * bend, tangent);
+    let bent = colour_at(uv + (0.6 - 1.46 * wet) * bend).rgb;
+    var film = 0.26 * line_tap(uv, tangent) + 0.175 * near + 0.092 * far + 0.206 * bent;
+    let above = colour_at(uv + 1.22 * bend).rgb;
+    let shade = soft_shade(wet);
+    film = film * (1.0 - drops.line.z * shade.x) + above * drops.line.w * shade.y;
+    return mix(base, film, soft_mix(wet));
+}
+
 @fragment
 fn lens(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let base = textureLoad(frame_colour, vec2<i32>(in.position.xy), 0);
+    var base = textureLoad(frame_colour, vec2<i32>(in.position.xy), 0);
     let size = vec2<f32>(textureDimensions(frame_colour));
+    // Derivatives before any branch.
+    let s = signed_height(in.uv);
+    let grad = vec2(dpdx(s), dpdy(s));
+    if drops.line.x > 0.5 {
+        let grad_len = max(length(grad), MIN_GRADIENT);
+        let band_px = max(size.y * drops.line.y, SOFT_MIN_PX);
+        let under = soft_wet(s / grad_len, band_px);
+        if soft_mix(under) > 0.0 {
+            base = vec4(soft_line(base.rgb, in.uv, size, grad / grad_len, band_px, under), base.a);
+        }
+    }
     let aspect = size.x / max(size.y, 1.0);
     let wet = drops.look.x;
+    if wet <= 0.0 {
+        return base;
+    }
     let density = drops.look.y;
     // Cell units, square on screen.
     let p = vec2(in.uv.x * aspect, in.uv.y) * density;
     var d = strongest(beads(p, wet), running(p, density, globals.time, wet, drops.motion.x));
-    if drops.motion.y > 0.5 && signed_height(in.uv) <= 0.0 {
+    if drops.motion.y > 0.5 && s <= 0.0 {
         d = vec3(0.0);
     }
     if d.z <= 0.0 {
