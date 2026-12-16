@@ -88,3 +88,17 @@ fn foam_look(p: WaterParams, tex: texture_2d<f32>, s: sampler, xz: vec2<f32>, dx
     let air = textureSampleGrad(tex, s, fract((p.shore3.zw + deep) / 1024.0) * p.foam_look.y, dx * per_m * 16.0 + vec2(0.06, 0.0), dy * per_m * 16.0 + vec2(0.0, 0.06)).x;
     return Foam(1.0 - open, slope * p.foam_look2.w * per_m * detail, saturate(2.0 * air * amount) * p.foam_look4.x);
 }
+
+// How far one tier of the carried foam stands for the amount here (`water_material.wesl` `carried_at`): 0 at the tier's border and
+// past it, 1 a border's width inside (`edge` = the least distance to a side in the tier's own uv, `off` = the water's level against
+// the stored one, m, `grain` = what the map's coarser texels leave of it, `depth` = the stored depth: no water below -50).
+fn tier_weight(edge: f32, off: f32, grain: f32, depth: f32) -> f32 {
+    return smoothstep(0.0, 0.06, edge) * (1.0 - smoothstep(0.5 + 0.5 * grain, 1.0 + grain, off)) * step(-50.0, depth);
+}
+
+// What `acc` (foam all, fresh, share) becomes once a tier holding `foam` stands for `w` of the amount: the far tier first, the near
+// one over it, so the amount stays what both say where they agree.
+fn carry_mix(acc: vec3<f32>, foam: vec2<f32>, w: f32) -> vec3<f32> {
+    return mix(acc, vec3(foam, 1.0), w);
+}
+

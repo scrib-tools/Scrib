@@ -1,7 +1,10 @@
 //! The foam field's tick (`water_foam_field.wesl`, FO-2) as real GPU runs (headless wgpu compute, as `foam_gpu_tests.rs`): carried
 //! by the current, only falling without sources, kept in place by a moving window and a moving origin, none on dry ground.
 
+#![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)] // measurements on small grids
+
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use bevy_math::{DVec2, DVec3};
 use bevy_render::render_resource::encase::{private::WriteInto, StorageBuffer, UniformBuffer};
@@ -11,9 +14,11 @@ use wgpu::util::DeviceExt;
 
 use crate::foam_field::{FoamRates, FoamSource, FoamTick, TickPlace};
 use crate::water_map::Laid;
-use crate::WaterParams;
+use crate::{WaterParams, WaterShoreInput};
 
 const SIZE: u32 = 64;
+const DISP: u32 = 64;
+const SHORE_PX: u32 = 256;
 const DT: f32 = 1.0 / 30.0;
 const RATES: FoamRates = FoamRates { settled_s: 4.0, fresh_s: 0.8, crests: 0.5, shore: 1.5, agitation: 2.0, agitation_start: 0.7, agitation_full: 1.8, wash_m: 0.15 };
 
@@ -27,6 +32,14 @@ struct Field {
     origin: DVec3,
     map: CoverMap,
     sources: Vec<FoamSource>,
+    /// The water's uniform, the sea drawn or not, the cascades' displacement (one `DISP`² layer of RGBA each), the shore field's
+    /// texels (`ShoreField::encode_rgba16f`, `SHORE_PX` wide) and the bed's slope.
+    water: WaterParams,
+    sea: bool,
+    displacement: Option<Vec<Vec<f32>>>,
+    shore: Option<Vec<u8>>,
+    slope: f32,
+    baked: Option<Arc<sf_water::ShoreField>>,
 }
 
 fn bytes<T: ShaderType + WriteInto>(v: &T) -> Vec<u8> {
@@ -64,7 +77,7 @@ impl Field {
         };
         let held = texture(wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC);
         let next = texture(wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC);
-        Some(Self { device, queue, pipeline, held, next, windows: [None; 2], origin: DVec3::ZERO, map, sources: Vec::new() })
+        Some(Self { device, queue, pipeline, held, next, windows: [None; 2], origin: DVec3::ZERO, map, sources: Vec::new(), water: WaterParams::default(), sea: false, displacement: None, shore: None, slope: 0.0, baked: None })
     }
 
     fn float_texture(&self, size: u32, layers: &[Vec<f32>]) -> wgpu::TextureView {
@@ -75,25 +88,35 @@ impl Field {
         t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(if layers.len() > 1 { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 }), ..Default::default() })
     }
 
+    /// A `size` x `size` `Rgba16Float` texture of `bytes` (half floats).
+    fn raw_texture(&self, size: u32, bytes: &[u8]) -> wgpu::TextureView {
+        let extent = wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 };
+        let desc = wgpu::TextureDescriptor { label: None, size: extent, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba16Float, usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] };
+        self.device.create_texture_with_data(&self.queue, &desc, wgpu::util::TextureDataOrder::LayerMajor, bytes).create_view(&wgpu::TextureViewDescriptor::default())
+    }
+
     /// One tick of the near tier with `window`.
     fn tick(&mut self, window: Window) {
         let buffer = |contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
-        let place = TickPlace { origin: self.origin, tier: 0, window, held: self.windows, map: Laid { window: self.map.window, base: self.map.base }, sea: false, sources: u32::try_from(self.sources.len()).unwrap() };
+        let place = TickPlace { origin: self.origin, tier: 0, window, held: self.windows, map: Laid { window: self.map.window, base: self.map.base }, sea: self.sea, sources: u32::try_from(self.sources.len()).unwrap() };
         let tick = buffer(&bytes(&FoamTick::new(&place, DT, &RATES)), wgpu::BufferUsages::UNIFORM);
-        let params = buffer(&bytes(&WaterParams::default()), wgpu::BufferUsages::UNIFORM);
+        let params = buffer(&bytes(&self.water), wgpu::BufferUsages::UNIFORM);
         let mut list: Vec<_> = self.sources.iter().map(|s| s.gpu(self.origin)).collect();
         list.resize(list.len().max(1), crate::foam_field::FoamSourceGpu::default());
         let mut data = StorageBuffer::new(Vec::<u8>::new());
         data.write(&list).expect("sources");
         let sources = buffer(&data.into_inner(), wgpu::BufferUsages::STORAGE);
         let cover = self.float_texture(self.map.window.size, &self.map.layers);
-        let none = self.float_texture(1, &[vec![0.0; 4], vec![0.0; 4]]);
+        let none = self.displacement.as_ref().map_or_else(|| self.float_texture(1, &[vec![0.0; 4], vec![0.0; 4]]), |layers| self.float_texture(DISP, layers));
         let flat = self.float_texture(1, &[vec![0.0; 4]]);
+        let bed = self.float_texture(1, &[vec![self.slope, 0.0, 0.0, 0.0]]);
+        let shore = self.shore.as_ref().map_or_else(|| flat.clone(), |bytes| self.raw_texture(SHORE_PX, bytes));
         let linear = self.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let wave = self.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, address_mode_u: wgpu::AddressMode::Repeat, address_mode_v: wgpu::AddressMode::Repeat, ..Default::default() });
         let (held, next) = (self.held.create_view(&wgpu::TextureViewDescriptor::default()), self.next.create_view(&wgpu::TextureViewDescriptor::default()));
-        let views = [(2, &held), (3, &next), (4, &cover), (6, &none), (8, &flat), (9, &flat)];
+        let views = [(2, &held), (3, &next), (4, &cover), (6, &none), (8, &shore), (9, &bed)];
         let mut entries: Vec<wgpu::BindGroupEntry> = views.map(|(binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }).into();
-        entries.extend([(5, &linear), (7, &linear)].map(|(binding, s)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Sampler(s) }));
+        entries.extend([(5, &linear), (7, &wave)].map(|(binding, s)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Sampler(s) }));
         entries.extend([(0, &tick), (1, &params), (10, &sources)].map(|(binding, b)| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }));
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.pipeline.get_bind_group_layout(0), entries: &entries });
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -238,4 +261,311 @@ fn an_old_source_gives_old_foam() {
     }
     let sum = f.read().iter().fold([0.0f32; 2], |a, t| [a[0] + t[0], a[1] + t[1]]);
     assert!(sum[0] > 50.0 && sum[1] < 1e-3, "{sum:?}");
+}
+
+// ---- The foam born from the sea (FO-2): crests, breakers, the wash, the border of the tiers, the contact foam. ----
+
+/// The sea `size` m across with `cell` = (level, depth, current x, z, agitation), all of it the sea (the tick's births from the
+/// waves count where the map says so).
+fn sea_map(size: u32, cell: impl Fn(DVec2) -> [f32; 5]) -> CoverMap {
+    let mut m = map(size, cell);
+    for c in m.layers[1].as_chunks_mut::<4>().0 {
+        c[1] = 1.0;
+    }
+    m
+}
+
+/// The water's uniform as the game fills it (`crate::params`): the default sea state, the surf settings, `shore` (a field) and the
+/// shore waves of it, at `time` seconds. `waves` false = the shore waves off (`--off shorewaves`).
+fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool) -> WaterParams {
+    let spectrum = crate::OceanSpectrum::default();
+    let input = WaterShoreInput { field: shore.cloned() };
+    let shore_waves = shore.filter(|_| waves).map(|f| sf_water::ShoreWaves::new(&spectrum.params, &spectrum.cascades, &f.settings));
+    let frame = crate::WaterFrame { enabled: true, time, ..crate::WaterFrame::default() };
+    let surf = sf_water::SurfFoam::default();
+    let shared = crate::Shared {
+        frame: &frame,
+        spectrum: &spectrum,
+        clip: &crate::ClipmapSettings::default(),
+        shore: &input,
+        regions: &crate::WaterRegionsInput::default(),
+        surf: &surf,
+        cascades: spectrum.cascades.len().min(crate::MAX_CASCADES),
+        reflection: None,
+        second_bounce: false,
+        show: crate::WaterShow::default(),
+        shore_waves,
+        prev_time: time - f64::from(DT),
+        rain: [bevy_math::Vec4::ZERO; 2],
+        flow: [bevy_math::Vec4::ZERO; 6],
+        foam: [bevy_math::Vec4::ZERO; 4],
+        foam_field: [bevy_math::Vec4::ZERO; 3],
+        below: bevy_math::Vec4::ZERO,
+        caustics: crate::WaterCausticsSlots::default(),
+    };
+    crate::params(&shared, &crate::WaterLook::default(), None)
+}
+
+/// A straight beach: water for x < 0 (distance to the shore = -x), open sea, the shore to the east (+X).
+fn beach_field() -> Arc<sf_water::ShoreField> {
+    let n = SHORE_PX as usize;
+    let range = sf_water::ShoreSettings::default().range;
+    let distance: Vec<f32> = (0..n * n).map(|i| (-((i % n) as f32 - 127.5)).clamp(-range, range)).collect();
+    Arc::new(sf_water::ShoreField {
+        width: n,
+        height: n,
+        texel: 1.0,
+        origin: DVec2::splat(-127.5),
+        distance,
+        openness: vec![1.0; n * n],
+        direction: vec![[1.0, 0.0]; n * n],
+        bed_slope: None,
+        settings: sf_water::ShoreSettings::default(),
+        stats: sf_water::ShoreStats::default(),
+    })
+}
+
+const BEACH: f32 = 0.05;
+
+/// The beach as a field of the foam: 128 m of sea, water 0.05 m deeper for each metre out from x = 0.
+fn beach(waves: bool) -> Option<Field> {
+    let mut f = Field::new(sea_map(128, |p| [2.0, -BEACH * p.x as f32, 0.0, 0.0, 0.0]))?;
+    let shore = beach_field();
+    f.shore = Some(shore.encode_rgba16f());
+    f.slope = BEACH;
+    f.sea = true;
+    f.water = sea_params(0.0, Some(&shore), waves);
+    f.baked = Some(shore);
+    Some(f)
+}
+
+/// The window of the beach tests: 64 m of 1 m texels, x from -42 to 22.
+fn beach_window() -> Window {
+    Window::around(DVec2::new(-10.0, 0.0), 1.0, SIZE)
+}
+
+impl Field {
+    /// The beach, `seconds` on, the foam's mean along the shore for each column x of the window every `every` ticks: (time, columns).
+    fn run_beach(&mut self, seconds: f64, every: u32) -> Vec<(f64, Vec<f32>)> {
+        let window = beach_window();
+        let mut series = Vec::new();
+        for k in 0..(seconds / f64::from(DT)) as u32 {
+            let time = f64::from(k) * f64::from(DT);
+            self.water = sea_params(time, self.baked.as_ref(), self.water.swash2.x > 0.0 || self.water.swash2.y > 0.0);
+            self.tick(window);
+            if k % every == 0 {
+                let v = self.read();
+                series.push((time, (0..SIZE).map(|x| (0..SIZE).map(|z| v[(z * SIZE + x) as usize][0]).sum::<f32>() / SIZE as f32).collect()));
+            }
+        }
+        series
+    }
+}
+
+/// The mean over the series of the columns whose x lies in `from..to`.
+fn zone(series: &[(f64, Vec<f32>)], from: f64, to: f64) -> f32 {
+    let w = beach_window();
+    let cols: Vec<usize> = (0..SIZE).filter(|x| (from..to).contains(&w.centre(*x, 0).x)).map(|x| x as usize).collect();
+    series.iter().map(|(_, c)| cols.iter().map(|i| c[*i]).sum::<f32>() / cols.len() as f32).sum::<f32>() / series.len() as f32
+}
+
+#[test]
+fn the_sea_makes_foam_where_its_crests_fold_and_none_where_they_do_not() {
+    // One stripe of cascade 0's displacement has foam (the Jacobian's channel w) 1: world x from -12 to -4.
+    let Some(mut f) = Field::new(sea_map(128, |_| [2.0, 5.0, 0.0, 0.0, 0.0])) else { return };
+    f.sea = true;
+    f.water = sea_params(0.0, None, false);
+    let (size, phase) = (f.water.sizes.x, f.water.phase01.x);
+    let layers = |stripe: bool| -> Vec<Vec<f32>> {
+        let layer = |on: bool| (0..DISP * DISP).flat_map(|i| {
+            let x = ((((i % DISP) as f32 + 0.5) / DISP as f32 * size - phase).rem_euclid(size) + 0.5 * size).rem_euclid(size) - 0.5 * size;
+            [0.0, 0.0, 0.0, f32::from(u8::from(on && (-12.0..=-4.0).contains(&x)))]
+        }).collect();
+        vec![layer(stripe), layer(false)]
+    };
+    let window = Window::around(DVec2::new(-10.0, 0.0), 1.0, SIZE);
+    f.displacement = Some(layers(true));
+    for _ in 0..60 {
+        f.tick(window);
+    }
+    let v = f.read();
+    let at = |x: f64| v[(SIZE / 2 * SIZE + (x - window.low().x) as u32) as usize][0];
+    let (inside, near, far) = (at(-8.0), at(2.0), at(-30.0));
+    eprintln!("crests: foam in the stripe {inside:.3}, 6 m east of it {near:.5}, 22 m west {far:.5}");
+    assert!(inside > 0.3, "no foam where the crests fold: {inside}");
+    assert!(near < 1e-3 && far < 1e-3, "foam away from the stripe: {near} {far}");
+    // Another sea whose displacement folds nowhere.
+    let mut f = Field::new(sea_map(128, |_| [2.0, 5.0, 0.0, 0.0, 0.0])).expect("ran before");
+    (f.sea, f.water, f.displacement) = (true, sea_params(0.0, None, false), Some(layers(false)));
+    for _ in 0..60 {
+        f.tick(window);
+    }
+    let calm = f.read().iter().fold(0.0f32, |a, t| a.max(t[0]));
+    eprintln!("a calm sea: most foam {calm:e}");
+    assert!(calm < 1e-3, "foam on a calm sea: {calm}");
+}
+
+#[test]
+fn the_shore_waves_make_foam_where_they_break_and_none_offshore_or_inland() {
+    let Some(mut f) = beach(true) else { return };
+    let series = f.run_beach(45.0, 6);
+    let series = &series[series.len() / 3..];
+    let w = beach_window();
+    let mean_at = |x: u32| series.iter().map(|(_, c)| c[x as usize]).sum::<f32>() / series.len() as f32;
+    let profile: Vec<String> = (0..SIZE).step_by(4).map(|x| format!("{:.0}:{:.2}", w.centre(x, 0).x, mean_at(x))).collect();
+    eprintln!("mean foam by x: {}", profile.join(" "));
+    let first = (0..SIZE).find(|x| mean_at(*x) > 0.05).map(|x| w.centre(x, 0).x).expect("foam somewhere");
+    let (offshore, surf, inland) = (zone(series, -42.0, -26.0), zone(series, first, 0.0), zone(series, 8.0, 22.0));
+    eprintln!("waves on: foam starts at x = {first}; mean foam offshore {offshore:.5}, in the surf zone {surf:.3}, inland {inland:.5}");
+    assert!((-30.0..-5.0).contains(&first), "the break line: {first}");
+    assert!(surf > 0.15, "no foam between the break line and the waterline: {surf}");
+    assert!(offshore < 1e-3, "foam far offshore: {offshore}");
+    assert!(inland < 1e-3, "foam on dry land beyond the wash: {inland}");
+    // The shore waves off: the same beach, the same sea, nothing breaks.
+    let mut off = beach(false).expect("ran before");
+    let calm = off.run_beach(20.0, 6);
+    let most = calm.iter().flat_map(|(_, c)| c.iter().copied()).fold(0.0f32, f32::max);
+    eprintln!("waves off: most foam in any column {most:e}");
+    assert!(most < 1e-4, "foam without breakers: {most}");
+}
+
+#[test]
+fn the_wash_at_the_waterline_comes_and_goes_and_never_builds_up() {
+    let Some(mut f) = beach(true) else { return };
+    let series = f.run_beach(90.0, 3);
+    let w = beach_window();
+    let cols: Vec<usize> = (0..SIZE).filter(|x| (0.0..4.0).contains(&w.centre(*x, 0).x)).map(|x| x as usize).collect();
+    let wash: Vec<f32> = series.iter().map(|(_, c)| cols.iter().map(|i| c[*i]).sum::<f32>() / cols.len() as f32).collect();
+    let third = wash.len() / 3;
+    let mean = |s: &[f32]| s.iter().sum::<f32>() / s.len() as f32;
+    let (lo, hi) = wash[third..].iter().fold((1.0f32, 0.0f32), |a, v| (a.0.min(*v), a.1.max(*v)));
+    let thirds = [mean(&wash[..third]), mean(&wash[third..2 * third]), mean(&wash[2 * third..])];
+    eprintln!("wash 0..4 m over 90 s: mean by thirds {:.3} {:.3} {:.3}; later min {lo:.3} max {hi:.3}", thirds[0], thirds[1], thirds[2]);
+    assert!(hi > 0.15, "no wash: {hi}");
+    assert!(lo < 0.02, "the wash never falls again: {lo}");
+    assert!(hi < 0.7, "the wash piles up: {hi}");
+    assert!(thirds[2] < 1.25 * thirds[1] + 0.01, "the mean grows without end: {thirds:?}");
+}
+
+const CARRY: &str = "
+import package::shaders::water_foam::{carry_mix, tier_weight};
+@group(0) @binding(0) var<storage, read> points: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= arrayLength(&points) { return; }
+    // (edge of the near tier, edge of the far tier, foam in the near, foam in the far); the far tier first, as `carried_at`.
+    let p = points[id.x];
+    let far = tier_weight(p.y, 0.0, 0.1, 1.0);
+    let near = tier_weight(p.x, 0.0, 0.1, 1.0);
+    var acc = carry_mix(vec3(0.0), vec2(p.w, 0.0), far);
+    acc = carry_mix(acc, vec2(p.z, 0.0), near);
+    out[id.x] = vec4(acc.x, acc.z, near, far);
+}
+";
+
+struct CarryFiles;
+
+impl wesl::Resolver for CarryFiles {
+    fn resolve_source<'a>(&'a self, path: &wesl::syntax::ModulePath) -> Result<Cow<'a, str>, wesl::error::ResolveError> {
+        if path.components == ["shaders", "carry_twin"] {
+            return Ok(Cow::Borrowed(CARRY));
+        }
+        crate::shader_tests::Files.resolve_source(path)
+    }
+    fn canonical_path(&self, path: &wesl::syntax::ModulePath) -> wesl::syntax::ModulePath {
+        crate::shader_tests::Files.canonical_path(path)
+    }
+}
+
+/// `carried_at`'s weight and mix (`water_foam.wesl` `tier_weight`, `carry_mix`) on the GPU for each (near edge, far edge, near foam,
+/// far foam): (the foam all, its share, the near weight, the far weight).
+fn carry(points: &[[f32; 4]]) -> Option<Vec<[f32; 4]>> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = crate::foam_gpu_tests::adapter(&instance)?;
+    let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+    let path = wesl::syntax::ModulePath { origin: wesl::syntax::PathOrigin::Package("sf_water_bevy".into()), components: vec!["shaders".into(), "carry_twin".into()] };
+    let options = wesl::CompileOptions { imports: true, condcomp: true, visibility: false, strip: true, ..Default::default() };
+    let wgsl = wesl::compile(&path, &options, &CarryFiles).unwrap_or_else(|e| panic!("{}", e.diagnostic().render_plain())).to_string();
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(Cow::Owned(wgsl)) });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: wgpu::PipelineCompilationOptions::default(), cache: None });
+    let bytes: Vec<u8> = points.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+    let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes, usage: wgpu::BufferUsages::STORAGE });
+    let out = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes.len() as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+    let read = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes.len() as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipeline.get_bind_group_layout(0), entries: &[wgpu::BindGroupEntry { binding: 0, resource: input.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() }] });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(u32::try_from(points.len().div_ceil(64)).unwrap(), 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&out, 0, &read, 0, bytes.len() as u64);
+    queue.submit([encoder.finish()]);
+    read.map_async(wgpu::MapMode::Read, .., |r| r.expect("map"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+    let mapped = read.get_mapped_range(..).expect("mapped");
+    let floats: Vec<f32> = mapped.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+    Some(floats.as_chunks::<4>().0.to_vec())
+}
+
+#[test]
+fn the_tiers_hand_over_without_a_jump_and_equal_foam_stays_equal() {
+    // A line from the middle of the near tier out past the far one (the tiers' real sizes), 2 cm apart.
+    let side = |texel: f32| (crate::foam_field::FIELD_PX as f32) * texel;
+    let (near, far) = (side(crate::foam_field::WATER_FOAM_TEXEL_M.default_value()), side(crate::foam_field::WATER_FOAM_FAR_TEXEL_M.default_value()));
+    let step = 0.02f32;
+    let xs: Vec<f32> = (0..((0.5 * far + 20.0) / step) as u32).map(|k| k as f32 * step).collect();
+    let edge = |x: f32, side: f32| (0.5 - x / side).min(0.5);
+    let points: Vec<[f32; 4]> = xs.iter().map(|x| [edge(*x, near), edge(*x, far), 0.6, 0.6]).collect();
+    let Some(out) = carry(&points) else {
+        eprintln!("no wgpu adapter; skipping the tiers");
+        return;
+    };
+    let jump = |w: &dyn Fn(&[f32; 4]) -> f32, side: f32| out.windows(2).map(|p| (w(&p[1]) - w(&p[0])).abs()).fold(0.0f32, f32::max) / (1.5 * step / (0.06 * side));
+    let (near_jump, far_jump) = (jump(&|o| o[2], near), jump(&|o| o[3], far));
+    let share_jump = out.windows(2).map(|p| (p[1][1] - p[0][1]).abs()).fold(0.0f32, f32::max) / (1.5 * step / (0.06 * far));
+    eprintln!("tiers {near} m and {far} m; the largest step as a share of what the border's width allows: near {near_jump:.2}, far {far_jump:.2}, together {share_jump:.2}");
+    assert!(near_jump <= 1.02 && far_jump <= 1.02 && share_jump <= 1.02, "a jump at a border");
+    let at = |x: f32| out[(x / step).round() as usize];
+    assert!((at(0.0)[1] - 1.0).abs() < 1e-6 && at(0.5 * far + 10.0)[1] < 1e-6, "the share goes from 1 to 0");
+    assert!(at(0.5 * near + 1.0)[2] < 1e-6 && at(0.5 * far + 1.0)[3] < 1e-6, "a tier reaches past its side");
+    assert!(out.windows(2).all(|p| p[1][1] <= p[0][1] + 1e-6), "the share rises somewhere on the way out");
+    // Equal foam in both tiers: the amount is the same all over the near border, and over the far one it is what the share lets of it.
+    let (lo, hi) = (0.5 * near - 0.06 * near - 0.2, 0.5 * near + 0.5);
+    for (x, o) in xs.iter().zip(&out).filter(|(x, _)| (lo..hi).contains(*x)) {
+        assert!((o[0] - 0.6).abs() < 1e-5 && (o[1] - 1.0).abs() < 1e-6, "x {x}: amount {} share {} over the near border", o[0], o[1]);
+    }
+    let over = out.iter().zip(&xs).filter(|(_, x)| (lo..hi).contains(*x)).count();
+    let worst = out.iter().map(|o| (o[0] - 0.6 * o[1]).abs()).fold(0.0f32, f32::max);
+    eprintln!("{over} samples over the near border, amount 0.6 throughout; amount - 0.6 x share at worst {worst:e} over the whole line");
+    assert!(worst < 1e-5, "the amount is not the foam times the share somewhere: {worst}");
+}
+
+/// The contact foam of the new arm (FO-1 look on, `textured`): the screen-space term is still computed beside the carried foam, as
+/// a placed amount the carried foam takes over only where it knows the water (`1 - share`), and the contact against what stands in
+/// the water is added from the carried bed. Read on the source as `shader_tests::surf_foam_switch_keeps_the_old_path` does.
+#[test]
+fn the_contact_foam_is_still_there_in_the_carried_arm() {
+    let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shaders/water_material.wesl")).expect("source").replace("\r\n", "\n");
+    let contact = [
+        // Screen-space contact: depth of the water seen behind the surface, against the look's reach, in the textured arm too.
+        "let vertical = select(1e6, path * abs(V.y), valid && path < 1e5);",
+        "let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam) * select(0.0, 1.0, trains), 0.0));",
+        "foam = 1.0 - (1.0 - foam) * (1.0 - t.coverage);",
+        // What it makes in place stays by what the carried foam does not know, and the contact against objects joins it.
+        "foam = foam * (1.0 - c.share) + c.foam.x;",
+        "if valid && c.share > 0.0 && look.contact > 1e-3 {",
+        "let line = 1.0 - smoothstep(0.0, look.contact, abs(in.world_position.y - seen));",
+        "foam = 1.0 - (1.0 - foam) * (1.0 - against);",
+    ];
+    for line in contact {
+        assert!(src.contains(line), "the contact foam changed: {line}");
+    }
+    // In order: made in place, then handed over to the carried foam, then the amount cuts the texture.
+    let at = |s: &str| src.find(s).unwrap_or_else(|| panic!("{s}"));
+    assert!(at(contact[1]) < at(contact[3]) && at(contact[3]) < at(contact[6]) && at(contact[6]) < at("let amount = saturate(foam * water.foam_look4.z);"));
+    // The surf uniform's contact switch of the twin is there too (`surf5`'s reach, `look.contact`).
+    assert!(src.contains("let reach = look.contact * (1.0 + water.surf5.z);"));
 }

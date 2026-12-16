@@ -25,7 +25,7 @@ import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLE
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 @if(WATER_RIVERNESS) import bevy_pbr::render::mesh_view_bindings::globals;
 @if(WATER_RIVERNESS) import bevy_pbr::render::utils::interleaved_gradient_noise;
-import package::shaders::water_foam::foam_look;
+import package::shaders::water_foam::{carry_mix, foam_look, tier_weight};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
 import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, calculate_F0_dielectric};
@@ -86,9 +86,10 @@ fn carried_at(xz: vec2<f32>, level: f32) -> Carried {
         // The water's map has texels twice the field's: on a slope its level is off by as much.
         let grain = 2.0 / (f32(textureDimensions(foam_carried).x) * max(place.z, 1e-9));
         let off = abs(level - place.w - t.z);
-        let w = smoothstep(0.0, 0.06, edge) * (1.0 - smoothstep(0.5 + 0.5 * grain, 1.0 + grain, off)) * step(-50.0, t.w);
-        out.foam = mix(out.foam, t.xy, w);
-        out.share = mix(out.share, 1.0, w);
+        let w = tier_weight(edge, off, grain, t.w);
+        let mixed = carry_mix(vec3(out.foam, out.share), t.xy, w);
+        out.foam = mixed.xy;
+        out.share = mixed.z;
         if w > 0.0 {
             out.bed = place.w + t.z - t.w;
             out.grain = grain;
