@@ -2,11 +2,12 @@
 // The water is worked out from this land when the level starts: one more lake, rock or arm is one more line below.
 (
     name: "river-lab",
-    description: "A lake, its outlet, a river that falls 4.5 m with a riffle, an island, rocks, a narrow and a step, a side river, and a delta into an end pool",
+    description: "A lake, its outlet, a river with a riffle, an island, rocks, a narrow and a 3.5 m fall, a side river that falls 5.5 m off a hill and 2 m further on, and a delta into an end pool",
     cameras: [
         (name: "overview", eye: (-62, 19, 48), target: (-12, 3, 2)),
         (name: "island", eye: (14, 8, 26), target: (28, 2.5, 1)),
-        (name: "step", eye: (84, 5.5, 20), target: (68, 1.5, 2)),
+        (name: "step", eye: (84, 4, 18), target: (70, 0, 3)),
+        (name: "high-fall", eye: (54.5, 10, -24), target: (48, 7.5, -40)),
         (name: "delta", eye: (92, 16, 34), target: (118, 0.5, 2)),
     ],
     spawns: [(name: "start", at: (-22, 7.2, 16), yaw: -60)],
@@ -18,23 +19,27 @@
             Hollow(at: (-58, -12), radius: 13, floor: 2, bank: 0.5),
             Mound(at: (-64, 6), radius: 3, top: 6.2, bank: 0.7),
             // The valley the river runs in, then the river: outlet, pool, riffle, reach round the island, narrow, step, run to the delta.
-            Course(bank: 0.22, points: [(at: (-34, 0), bed: 5.9, half: 9), (at: (24, 4), bed: 4.6, half: 13), (at: (74, 3), bed: 3.2, half: 12), (at: (135, 0), bed: 1.9, half: 30)]),
+            Course(bank: 0.22, points: [(at: (-34, 0), bed: 5.9, half: 9), (at: (24, 4), bed: 4.6, half: 13), (at: (69, 3), bed: 3.2, half: 12), (at: (73, 3), bed: 0.6, half: 12), (at: (135, 0), bed: -0.7, half: 30)]),
             Course(bank: 0.5, points: [
                 (at: (-58, 0), bed: 4.3, half: 5), (at: (-42, 0), bed: 4.4, half: 4), (at: (-26, 1), bed: 4.0, half: 4), (at: (-14, 6), bed: 3.1, half: 4.5),
                 (at: (-4, 9), bed: 3.6, half: 5.5), (at: (4, 9.5), bed: 3.2, half: 5), (at: (16, 6), bed: 2.6, half: 6), (at: (28, 7.5), bed: 2.4, half: 4),
                 (at: (40, -1), bed: 2.2, half: 5), (at: (48, -2), bed: 1.9, half: 2.6), (at: (55, -1.5), bed: 1.8, half: 2.6), (at: (63, 1), bed: 1.5, half: 4.5),
-                (at: (70, 3), bed: 1.6, half: 4.5), (at: (71.5, 3.4), bed: 0.7, half: 4.5), (at: (77, 4.4), bed: 0.3, half: 4.5), (at: (86, 4), bed: 0.5, half: 4.5), (at: (98, 2), bed: 0.2, half: 5),
+                (at: (70.5, 3.1), bed: 1.6, half: 4.5), (at: (71, 3.2), bed: -1.9, half: 4.5), (at: (74, 3.8), bed: -2.9, half: 5), (at: (79, 4.4), bed: -2.2, half: 4.5), (at: (86, 4), bed: -2.1, half: 4.5), (at: (98, 2), bed: -2.4, half: 5),
             ]),
             // The other way round the island.
             Course(bank: 0.5, points: [(at: (15, 6), bed: 2.6, half: 4), (at: (23, -4), bed: 2.5, half: 3.5), (at: (32, -6), bed: 2.4, half: 3.5), (at: (41, -1), bed: 2.2, half: 4)]),
-            // The side river, from its own spring.
-            Hollow(at: (44, -52), radius: 5, floor: 4.6, bank: 0.6),
-            Course(bank: 0.55, points: [(at: (44, -52), bed: 5.0, half: 2.5), (at: (50, -38), bed: 4.5, half: 2), (at: (58, -22), bed: 3.4, half: 2), (at: (63, -8), bed: 2.2, half: 2.2), (at: (66, 2), bed: 1.6, half: 2.5)]),
+            // The side river, from its own spring on a hill: over the hill's edge, a pool, a second lip, then down to the river.
+            Mound(at: (45.5, -51), radius: 30, top: 14, bank: 0.8),
+            Hollow(at: (44, -54), radius: 5, floor: 11.2, bank: 0.6),
+            Course(bank: 0.8, points: [
+                (at: (44, -54), bed: 11.6, half: 2.5), (at: (47, -42), bed: 11.5, half: 2), (at: (47.1, -41.5), bed: 6.0, half: 2), (at: (48, -38.5), bed: 5.0, half: 3), (at: (50, -34), bed: 5.6, half: 2),
+                (at: (51.5, -31), bed: 5.5, half: 2), (at: (51.7, -30.5), bed: 3.2, half: 2), (at: (53, -28), bed: 2.5, half: 2.5), (at: (58, -22), bed: 2.7, half: 2), (at: (63, -8), bed: 2.2, half: 2.2), (at: (66, 2), bed: 1.6, half: 2.5),
+            ]),
             // The delta's three arms into the end pool.
-            Hollow(at: (134, 0), radius: 18, floor: -3, bank: 0.4),
-            Course(bank: 0.5, points: [(at: (97, 2), bed: 0.2, half: 3.5), (at: (108, -9), bed: -0.1, half: 3), (at: (122, -13), bed: -0.8, half: 4)]),
-            Course(bank: 0.5, points: [(at: (97, 2), bed: 0.2, half: 3.5), (at: (110, 2), bed: -0.1, half: 2.5), (at: (122, 1), bed: -0.8, half: 4)]),
-            Course(bank: 0.5, points: [(at: (97, 2), bed: 0.2, half: 3.5), (at: (107, 12), bed: -0.1, half: 3), (at: (121, 15), bed: -0.8, half: 4)]),
+            Hollow(at: (134, 0), radius: 18, floor: -5.6, bank: 0.4),
+            Course(bank: 0.5, points: [(at: (97, 2), bed: -2.4, half: 3.5), (at: (108, -9), bed: -2.7, half: 3), (at: (122, -13), bed: -3.4, half: 4)]),
+            Course(bank: 0.5, points: [(at: (97, 2), bed: -2.4, half: 3.5), (at: (110, 2), bed: -2.7, half: 2.5), (at: (122, 1), bed: -3.4, half: 4)]),
+            Course(bank: 0.5, points: [(at: (97, 2), bed: -2.4, half: 3.5), (at: (107, 12), bed: -2.7, half: 3), (at: (121, 15), bed: -3.4, half: 4)]),
             // The river's island.
             Mound(at: (25, 2.2), radius: 2.5, top: 4.8, bank: 0.8),
             Mound(at: (30, 1), radius: 2.5, top: 4.5, bank: 0.8),
@@ -50,8 +55,8 @@
         ],
         water: (
             cell: 0.5,
-            springs: [(at: (-72, 0), radius: 6, discharge: 9), (at: (44, -52), radius: 2.5, discharge: 1.8)],
-            drains: [(at: (140, 0), radius: 7, level: 0.6)],
+            springs: [(at: (-72, 0), radius: 6, discharge: 9), (at: (44, -54), radius: 2.5, discharge: 1.8)],
+            drains: [(at: (140, 0), radius: 7, level: -2.0)],
         ),
     ),
 )

@@ -68,7 +68,7 @@ pub use flow_field::{FlowField, FlowFieldSettings};
 pub use flow_normals::{FlowNormals, flow_normals};
 pub use joins::{Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, resolve as resolve_joins};
 pub use medium::{CameraMedium, MediumCues, MediumState, NearPlane, optics_index_at};
-pub use network::{Network, NetworkInput, NetworkMesh, NetworkSample, NetworkSettings};
+pub use network::{Fall, FootPoint, LipPoint, Network, NetworkInput, NetworkMesh, NetworkSample, NetworkSettings};
 pub use query::{
     BedHeights, Capsule, Immersion, WaterQuery, WaterSample, WaterWorld, WorldspaceWater,
 };
@@ -112,6 +112,9 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &network::NETWORK_REST_SHARE,
     &network::NETWORK_REST_OUTFLOW,
     &network::NETWORK_STEPS,
+    &network::FALL_MIN_DROP_M,
+    &network::FALL_MIN_GRADE,
+    &network::FALL_DROWNED_M,
     &shore::SURF_HEIGHT_GAIN,
     &shore::SURF_BREAK_CREST_MIN_M,
     &shore::SURF_BREAK_SHARPNESS,

@@ -22,7 +22,7 @@ use sf_records::RecordId;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_water::network::{self, Inflow, NetworkError, Outlet, Rest};
-use sf_water::{Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
+use sf_water::{Fall, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
 use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
 use sf_world::WorldspaceId;
 use sf_world_bevy::WorldspaceRegistry;
@@ -86,6 +86,14 @@ pub struct NetworkStatus {
     pub line: String,
 }
 
+/// Where the simulated water falls, once it rests: from which lip, how much, how fast, onto what. World XZ and heights,
+/// metres. For what draws and sounds the falls; the water's own mesh leaves them open.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct NetworkFalls {
+    pub worldspace: WorldspaceId,
+    pub falls: Vec<Fall>,
+}
+
 /// A drawn surface of the network and which of [`VIEWS`] it is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkView(pub usize);
@@ -102,6 +110,7 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
         &network::NETWORK_REST_OUTFLOW,
     ]
     .map(|d| app.add_tunable(d).id());
+    let [fall_drop, fall_grade, fall_drowned] = [&network::FALL_MIN_DROP_M, &network::FALL_MIN_GRADE, &network::FALL_DROWNED_M].map(|d| app.add_tunable(d).id());
     let [coarser, to_shore, steps] = [&network::NETWORK_COARSER, &network::NETWORK_TO_SHORE, &network::NETWORK_STEPS].map(|d| app.add_tunable(d).id());
     let t = app.world().resource::<Tunables>();
     NetworkSettings {
@@ -115,6 +124,9 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
         rest_share: t.read(share),
         rest_outflow: t.read(outflow),
         steps: t.read(steps),
+        fall_drop_m: t.read(fall_drop),
+        fall_grade: t.read(fall_grade),
+        fall_drowned_m: t.read(fall_drowned),
         // Half the machine: the frame goes on beside it.
         threads: std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)),
     }
@@ -176,6 +188,10 @@ fn arrive(
     if !rest.settled {
         warn!("water network: still moving, worst at {:?}", rest.worst.first());
     }
+    for f in network.falls() {
+        info!("water network: a fall of {:.2} m3/s, {:.1} m down, {:.1} m wide at {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), f.lip[f.lip.len() / 2].at);
+    }
+    commands.insert_resource(NetworkFalls { worldspace: job.worldspace.clone(), falls: network.falls().to_vec() });
     if let Some(water) = water {
         let body = WaterBody {
             id: RecordId::new("network"),

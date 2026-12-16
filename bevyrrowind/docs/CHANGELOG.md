@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-16 RF-6 cuts: the simulated water falls where the ground drops away (> 2 m), the same amount above, in the fall and below; `level-river` has three falls (5.7, 2.4, 3.2 m), not yet drawn: the water's surface just ends at the lip.
 - 2026-12-16 Ripples that mirror downwards show the water's real bed and depth, not one deep-water blue; panel row to see each part of the water's light alone (BG-314, WA-32 awaiting the owner).
 - 2026-12-16 The one water has the river's own ripples, along the current whatever way it turns, calming down into the lake (`WATER_CURRENT`, WA-30 passed).
 - 2026-12-16 One water per network: lakes, rivers, side rivers and deltas are simulated together until they rest and drawn as one mesh (`sf_water::network`, scene `level-river`, WA-29 passed). The Odai and the sea's mouth move over next.

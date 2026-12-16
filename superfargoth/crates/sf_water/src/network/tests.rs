@@ -184,7 +184,9 @@ fn a_steep_step_gives_numbers() {
     let water = solve(&ground, &[Inflow { area: line(4.0, 5.0, 3.0), discharge: 6.0 }], &[Outlet { area: line(158.0, 20.0, 2.5), level: None }], &settings());
     assert_close(water.rest.outflow[0], 6.0, 0.01, "outflow");
     let calm = water.sample(v(30.0, 0.0)).expect("above").agitation;
-    let foot = water.sample(v(62.0, 0.0)).expect("foot").agitation;
+    // The step is a fall: its foot is where the water lands.
+    let [fall] = water.falls() else { panic!("one fall, not {}", water.falls().len()) };
+    let foot = water.sample(fall.foot[fall.foot.len() / 2].at).expect("foot").agitation;
     println!("agitation above {calm}, foot {foot}");
     assert!(foot > 2.0 * calm);
 }

@@ -175,6 +175,12 @@ Horizon](../research/water-simulation-2026-12-16.md).
    simulation. Ours to try: the whole window sleeps once nothing in it moves and keeps its last state, so a log at rest costs nothing and still parts the water.
 
 - **Cuts:** a drop too steep for a surface splits the network; the fall (FL-6) is a piece between, fed by the water above. Separate waters = separate meshes.
+  **As built 2026-12-16 (`sf_water/src/network/falls.rs`; the sheet and spray are not built):** an edge between two cells is cut where the ground goes down by `water.fall.min_grade` (0.5) or more and goes on
+  that steeply, and the water above stands `water.fall.min_drop_m` (2 m) over the water at the end of it. Read from ground and water only. A fall the water below fills up to the lip, or at rest to less than
+  `water.fall.drowned_m` (1.5 m), becomes plain water again for good. At the lip the water leaves at its critical depth (Rouse 1936: the edge is a section of least energy, a control), or at its own speed where that is faster; it
+  enters below where its arc lands, with its horizontal speed. A slanted lip counts its true length, not the cells' stairs. A fall is a face of the same equations, so the water is exact through it, and a lip that fades into a ramp
+  (one water above and below) needs no case. All waters are still solved together, not one after another. `Network::falls()` gives `Fall { lip: [LipPoint], foot: [FootPoint], drop, discharge }`; the host keeps them in `NetworkFalls`.
+  The mesh is one buffer in separate pieces: vertices at a cut are double, each side with its own water; `sample` never mixes across one.
 - **Falls:** owner 2026-12-16: "maybe we'll do that with Hanabi". Spray, mist and plunge foam as `bevy_hanabi` GPU particles, emitted from the simulation's
   own water at the lip and the foot (amount, width, speed); the falling sheet itself stays FL-6b's mesh unless the look says otherwise. 0.20.0 is declared,
   not wired: first use, shared with the ROADMAP's "particles on `bevy_hanabi`". Replaces FL-6b's own mist cards (written when no 0.20 release existed).

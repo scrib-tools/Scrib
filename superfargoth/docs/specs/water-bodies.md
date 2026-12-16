@@ -287,6 +287,7 @@ once per-feature rows are allowed. Switches are game `--off` parts: `waterflowte
 | `swim.current.max_mps` | m/s | 0-5 | 3.0 | G-W7 river speed cap | FL-5c |
 | `water.fall.min_drop_m` | m | 0.5-20 | 2 | Owner 2026-11-26 ("> 2 m") | FL-6a |
 | `water.fall.min_grade` | ratio | 0.1-5 | 0.5 | water.md (2 m over 4 m) | FL-6a |
+| `water.fall.drowned_m` | m | 0-20 | 1.5 | Guess (a fall filled up from below ends under this drop) | RF-6 cuts |
 | `water.fall.max_full` | count | 0-8 | 2 (High) | Guess (budget) | FL-6b |
 | `water.fall.mist` | bool | - | on | Owner 2026-11-26 (falls + mist) | FL-6b |
 | `water.fall.mist_density` | ratio | 0-4 | 1 | Guess | FL-6b |

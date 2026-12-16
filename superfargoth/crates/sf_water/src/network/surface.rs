@@ -3,7 +3,7 @@
 //! Vertices are the cells' corners, each shared by every cell it touches, with the water of [`Network::sample`] at that
 //! place. A cell beside smaller ones takes their corners into its own outline and is drawn as a fan round its middle, so
 //! sizes may jump by any amount without a crack. The dry cells round the water are drawn too, level with it, and the
-//! ground cuts the shoreline; a vertex no wet cell touches is kept under the ground, so no edge of the mesh can be seen.
+//! ground cuts the shoreline; where water falls (`falls.rs`) the mesh ends at the lip and begins again below; a vertex no wet cell touches is kept under the ground, so no edge of the mesh can be seen.
 
 use std::collections::{BTreeMap, HashSet};
 use std::hash::BuildHasherDefault;
@@ -16,6 +16,9 @@ use crate::body_mesh::BodyAabb;
 
 /// How far under the ground the mesh ends.
 const UNDER_M: f64 = 0.05; // tunables: const (maths: more than the ground's mesh and its height function differ by)
+
+/// A corner on the fine lattice and which of the waters round it: where none falls there is only one.
+type Corner = (Node, u8);
 
 /// One triangulated water, its XZ around an origin.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -48,25 +51,35 @@ impl Network {
             [(x, z), (x, z + size), (x + size, z + size), (x + size, z)]
         };
         let wet = |i: usize| self.water[i].depth > self.film;
+        // The fine cell of `c` that touches its corner `k`, and the corner as that cell's water has it.
+        let home = |c: &super::grid::Cell, k: Node| {
+            let size = 1_i32 << c.level;
+            (k.0.min((c.node.0 + 1) * size - 1), k.1.min((c.node.1 + 1) * size - 1))
+        };
+        let corner = |c: &super::grid::Cell, k: Node| -> Corner {
+            let joined = self.joined((k.0 - 1, k.1 - 1), home(c, k));
+            (k, joined.iter().position(|j| *j).unwrap_or(0) as u8)
+        };
 
         // Every corner of a wet cell, then every cell that has one of them.
-        let mut touched: HashSet<Node, BuildHasherDefault<Mix>> = HashSet::default();
+        let mut touched: HashSet<Corner, BuildHasherDefault<Mix>> = HashSet::default();
         for (_, c) in self.grid.cells.iter().enumerate().filter(|(i, _)| wet(*i)) {
-            touched.extend(outline(c));
+            touched.extend(outline(c).map(|k| corner(c, k)));
         }
-        let drawn: Vec<usize> = (0..self.grid.cells.len()).filter(|&i| wet(i) || outline(&self.grid.cells[i]).any(|k| touched.contains(&k))).collect();
+        let drawn: Vec<usize> = (0..self.grid.cells.len()).filter(|&i| wet(i) || outline(&self.grid.cells[i]).any(|k| touched.contains(&corner(&self.grid.cells[i], k)))).collect();
 
-        let mut vertices: BTreeMap<Node, Vertex> = BTreeMap::new();
+        let mut vertices: BTreeMap<Corner, Vertex> = BTreeMap::new();
         let mut mesh = NetworkMesh::default();
         for &i in &drawn {
-            for k in corners(&self.grid.cells[i]) {
-                vertices.entry(k).or_insert_with(|| Vertex { index: mesh.reserve(), water: self.sample(place(k)) });
+            let c = &self.grid.cells[i];
+            for k in corners(c) {
+                vertices.entry(corner(c, k)).or_insert_with(|| Vertex { index: mesh.reserve(), water: self.sample_from(place(k), home(c, k)) });
             }
         }
         // A corner no wet cell touches goes on as the water beside it does.
-        let mut beyond: BTreeMap<Node, (NetworkSample, f64)> = BTreeMap::new();
+        let mut beyond: BTreeMap<Corner, (NetworkSample, f64)> = BTreeMap::new();
         for &i in &drawn {
-            let around = corners(&self.grid.cells[i]);
+            let around = corners(&self.grid.cells[i]).map(|k| corner(&self.grid.cells[i], k));
             let known: Vec<NetworkSample> = around.iter().filter_map(|k| vertices[k].water).collect();
             for k in around.iter().filter(|k| vertices[*k].water.is_none()) {
                 let (sum, count) = beyond.entry(*k).or_default();
@@ -79,7 +92,7 @@ impl Network {
             }
         }
         for (k, v) in &vertices {
-            let at = place(*k);
+            let at = place(k.0);
             let water = v.water.unwrap_or_else(|| {
                 let (sum, count) = beyond[k];
                 let mean = NetworkSample { level: sum.level / count, depth: 0.0, current: sum.current / count, agitation: sum.agitation / count };
@@ -89,7 +102,7 @@ impl Network {
         }
         for &i in &drawn {
             let c = &self.grid.cells[i];
-            let ring: Vec<u32> = outline(c).filter_map(|k| vertices.get(&k)).map(|v| v.index).collect();
+            let ring: Vec<u32> = outline(c).filter_map(|k| vertices.get(&corner(c, k))).map(|v| v.index).collect();
             if let [a, b, c, d] = ring[..] {
                 let level = |v: u32| mesh.positions[v as usize][1];
                 // The diagonal that bends the surface less.

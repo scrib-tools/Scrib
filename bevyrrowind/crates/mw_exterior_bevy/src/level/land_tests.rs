@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bevy::math::DVec2;
 use bevy::prelude::*;
-use mw_environment_bevy::water_network::{NetworkStatus, NetworkView, SHOW};
+use mw_environment_bevy::water_network::{NetworkFalls, NetworkStatus, NetworkView, SHOW};
 use sf_controller::MoverParams;
 use sf_coords::WorldPos;
 use sf_scenekit_bevy::sf_scenekit::Kit;
@@ -54,7 +54,7 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     let mut dry = Vec::new();
     for (name, x, z) in [
         ("lake", -70.0, 0.0), ("outlet", -40.0, 0.0), ("pool", -14.0, 6.0), ("riffle", -4.0, 9.0), ("north of the island", 28.0, -5.0), ("south of the island", 28.0, 7.5),
-        ("narrow", 52.0, -1.8), ("over the step", 69.0, 3.0), ("under the step", 77.0, 4.4), ("side river", 58.0, -22.0), ("arm 1", 108.0, -9.0), ("arm 2", 110.0, 2.0), ("arm 3", 107.0, 12.0), ("end pool", 130.0, 0.0),
+        ("narrow", 52.0, -1.8), ("over the fall", 69.0, 3.0), ("under the fall", 77.0, 4.2), ("on the hill", 45.5, -48.0), ("under the hill", 48.0, -38.5), ("under the second lip", 53.0, -28.0), ("side river", 58.0, -22.0), ("arm 1", 108.0, -9.0), ("arm 2", 110.0, 2.0), ("arm 3", 107.0, 12.0), ("end pool", 130.0, 0.0),
     ] {
         let Some(s) = at(x, z) else {
             dry.push(name);
@@ -74,7 +74,20 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     }
     assert!(out >= 4 && under >= 3, "rocks out of the water and under it: {out}, {under}");
 
-    // One water: from the lake every other place is reached over wet ground alone. And on foot, over ground the player can
+    // The falls: one of 5 m or more, one of about 2 m, a wide one on the main river parted by its rock; none loses water.
+    let falls = &app.world().resource::<NetworkFalls>().falls;
+    for f in falls {
+        let l = &f.lip[f.lip.len() / 2];
+        println!("  fall {:.2} m3/s, {:.2} m down, {:.1} m wide at {:.1} -> {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), l.at, f.foot[f.foot.len() / 2].at);
+    }
+    let near = |at: DVec2, reach: f64| falls.iter().filter(|f| f.lip.iter().any(|l| l.at.distance(at) < reach)).fold((0, 0.0, 0.0_f64), |(n, q, drop), f| (n + 1, q + f.discharge, drop.max(f.drop)));
+    let (high, second, main) = (near(DVec2::new(47.0, -42.0), 3.0), near(DVec2::new(51.5, -31.0), 3.0), near(DVec2::new(70.5, 3.0), 7.0));
+    assert!((high.1 - 1.8).abs() < 0.02 && high.2 > 5.0, "{high:?}");
+    assert!((second.1 - 1.8).abs() < 0.02 && (2.0..3.0).contains(&second.2), "{second:?}");
+    assert!((main.1 - 10.8).abs() < 0.1 && main.0 >= 2, "{main:?}");
+
+    // One water: from the lake and the hill's spring every other place is reached over wet ground and down the falls, and
+    // not without the falls. And on foot, over ground the player can
     // climb, from the spawn into water to the knee.
     let reach = |from: DVec2, step: f64, ok: &dyn Fn(DVec2, DVec2) -> bool| {
         let mut seen = BTreeSet::from([(0_i32, 0_i32)]);
@@ -91,9 +104,19 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
         }
         seen.into_iter().map(place).collect::<Vec<_>>()
     };
-    let wet = reach(DVec2::new(-70.0, 0.0), 0.5, &|_, p| at(p.x, p.y).is_some());
-    for p in [DVec2::new(130.0, 0.0), DVec2::new(44.0, -52.0), DVec2::new(108.0, -9.0), DVec2::new(107.0, 12.0)] {
-        assert!(wet.iter().any(|q| q.distance(p) < 1.0), "{p} is another water");
+    let wet = |from: DVec2| reach(from, 0.5, &|a, b| at(a.x, a.y).zip(at(b.x, b.y)).is_some_and(|(a, b)| (a.height - b.height).abs() < 1.0));
+    for spring in [DVec2::new(-70.0, 0.0), DVec2::new(44.0, -54.0)] {
+        let mut reached = wet(spring);
+        assert!(!reached.iter().any(|q| q.distance(DVec2::new(130.0, 0.0)) < 1.0), "the end pool without a fall from {spring}");
+        // Down one fall after another.
+        for _ in 0..falls.len() {
+            let next = falls.iter().flat_map(|f| f.lip.iter().zip(&f.foot)).find(|(l, f)| reached.iter().any(|q| q.distance(l.at) < 1.0) && !reached.iter().any(|q| q.distance(f.at) < 1.0));
+            let Some((_, foot)) = next else { break };
+            reached.extend(wet(foot.at));
+        }
+        for p in [DVec2::new(130.0, 0.0), DVec2::new(108.0, -9.0), DVec2::new(107.0, 12.0)] {
+            assert!(reached.iter().any(|q| q.distance(p) < 1.0), "{p} is another water than {spring}");
+        }
     }
     let mover = MoverParams::default();
     let climb = f64::from(mover.max_slope_deg).to_radians().tan() * 0.5;

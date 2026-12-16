@@ -63,6 +63,9 @@ impl Passing {
     /// The speed after the step solves `u (1 + k |u|) = push + step g slope`, Manning's friction at the new speed: closed
     /// form, stable for any film. The depth is the upstream one over the sill.
     fn new(f: &Face, level: [f64; 2], push: Push, roughness: f64) -> Self {
+        if let Some(up) = f.fall {
+            return Self::over(f, up, level[up] - f.sill, push.speed);
+        }
         let pull = push.step * GRAVITY / f.distance;
         let drive = push.speed + pull * (level[0] - level[1]);
         let up = usize::from(drive < 0.0);
@@ -78,6 +81,19 @@ impl Passing {
         let mut by = [by_slope * f.width, -by_slope * f.width];
         by[up] += by_depth * f.width;
         Self { discharge: speed * depth * f.width, speed, by }
+    }
+
+    /// A free overfall: at the speed of its own waves, or faster where it arrives faster (`arrives`). See `falls.rs`.
+    fn over(f: &Face, up: usize, depth: f64, arrives: f64) -> Self {
+        if depth <= DRY {
+            return Self::default();
+        }
+        let wave = (GRAVITY * depth).sqrt();
+        let (speed, by_depth) = if arrives > wave { (arrives, arrives) } else { (wave, 1.5 * wave) };
+        let way = if up == 0 { 1.0 } else { -1.0 };
+        let mut by = [0.0; 2];
+        by[up] = way * by_depth * f.width;
+        Self { discharge: way * speed * depth * f.width, speed: way * speed, by }
     }
 }
 
@@ -126,7 +142,7 @@ impl<'a> Flow<'a> {
             return DVec2::ZERO;
         }
         let (mut through, mut most) = (DVec2::ZERO, DVec2::ZERO);
-        for (f, _, axis, _) in self.faces(cell) {
+        for (f, _, axis, _) in self.faces(cell).filter(|&(f, ..)| !self.grid.faces[f].lands_in(cell)) {
             through[axis] += self.discharge[f];
             most[axis] = most[axis].max(self.speed[f].abs());
         }
@@ -153,7 +169,12 @@ impl<'a> Flow<'a> {
             }
             let (mut along, mut behind, mut width) = (0.0, 0.0, 0.0);
             for (g, other, axis, sign) in self.faces(cell) {
-                if axis == f.axis {
+                if self.grid.faces[g].lands_in(cell) {
+                    // Falling water brings what speed it left the lip with.
+                    let into = 0.5 * self.discharge[g].abs() / (size * f.distance * mean);
+                    push += into * current[other][f.axis];
+                    rate += into;
+                } else if axis == f.axis {
                     along += 0.5 * side * self.discharge[g];
                     if sign * side < 0.0 {
                         behind += self.speed[g] * self.grid.faces[g].width;
@@ -176,6 +197,21 @@ impl<'a> Flow<'a> {
         (push, rate)
     }
 
+    /// How fast the water comes to the lip of a fall, along the fall's axis.
+    fn arrives(&self, f: &Face, up: usize) -> f64 {
+        let lip = f.ends()[up];
+        let way = if up == 0 { 1.0 } else { -1.0 };
+        let (mut speed, mut width) = (0.0, 0.0);
+        for (g, _, axis, sign) in self.faces(lip) {
+            let face = &self.grid.faces[g];
+            if axis == f.axis && face.fall.is_none() && sign * way < 0.0 {
+                speed += way * self.speed[g] * face.width;
+                width += face.width;
+            }
+        }
+        if width > 0.0 { speed / width } else { 0.0 }
+    }
+
     /// One step: every face for its own short time, the levels for `seconds`. Without `inertia` only gravity and friction
     /// act (a diffusive wave), each speed at once what the slope gives.
     pub fn step(&mut self, seconds: f64, settings: &NetworkSettings, inertia: bool) -> Change {
@@ -185,6 +221,9 @@ impl<'a> Flow<'a> {
         let current = map(cells, threads, |i| this.current(i));
         let push = map(faces, threads, |i| {
             let f = &this.grid.faces[i];
+            if let Some(up) = f.fall {
+                return Push { speed: if inertia { this.arrives(f, up) } else { 0.0 }, step: STEP_MAX };
+            }
             if !inertia {
                 return Push { speed: 0.0, step: STEP_LEVELS };
             }
@@ -252,7 +291,7 @@ impl<'a> Flow<'a> {
             passing = self.passing(&push, settings);
             solved = moved <= SOLVED;
         }
-                for (i, p) in passing.iter().enumerate() {
+        for (i, p) in passing.iter().enumerate() {
             self.speed[i] = p.speed;
             self.discharge[i] = p.discharge;
         }

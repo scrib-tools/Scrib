@@ -1,5 +1,6 @@
 //! One water per network (RF-6, `water-river-flow.md`): ground, inflows and outlets in; level, depth, current and
-//! agitation at every point out, at rest. Lakes, outlets, side rivers, islands and delta arms are only ground.
+//! agitation at every point out, at rest. Lakes, outlets, side rivers, islands and delta arms are only ground. Where it
+//! drops too steeply for a surface the water is cut and falls ([`Network::falls`], `falls.rs`).
 //!
 //! Shallow-water equations on a staggered grid, levels in the cells and speeds on the faces. As in the semi-implicit
 //! schemes after Casulli (read here: Busto & Dumbser 2023, arXiv 2301.08823, eq. 6-20) the current carries its momentum
@@ -8,6 +9,9 @@
 //! stays still over any bed, no depth goes below zero, nothing is lost. We only want the state at rest, so time is a
 //! means: each face takes the step its own current allows, the levels a step that grows without end.
 
+mod falls;
+#[cfg(test)]
+mod falls_tests;
 mod flow;
 mod grid;
 mod lu;
@@ -23,7 +27,9 @@ use glam::DVec2;
 use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
 
 use flow::{Change, Flow};
-use grid::{Grid, Ground, Map, Node};
+use falls::{Edge, Kept};
+pub use falls::{Fall, FootPoint, LipPoint};
+use grid::{Grid, Ground, Map, Node, Set};
 pub use surface::NetworkMesh;
 
 /// First step of the levels, and how it grows.
@@ -140,6 +146,36 @@ pub const NETWORK_STEPS: Def<u32> = def!("water.network.steps" = 2000_u32)
     .lifetime(Lifetime::Restart)
     .group(Group::Water);
 
+/// `water.fall.min_drop_m`: [`NetworkSettings::fall_drop_m`].
+pub const FALL_MIN_DROP_M: Def<f64> = def!("water.fall.min_drop_m" = 2.0_f64)
+    .range(0.5, 20.0)
+    .unit(Unit::Meters)
+    .help("Simulated inland water: water that drops more than this, steeply, leaves the ground as a fall")
+    .source(Source::Owner("2026-11-26: falls at drops > 2 m"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.fall.min_grade`: [`NetworkSettings::fall_grade`].
+pub const FALL_MIN_GRADE: Def<f64> = def!("water.fall.min_grade" = 0.5_f64)
+    .range(0.1, 5.0)
+    .unit(Unit::Ratio)
+    .help("Simulated inland water: how steep the ground must go down for a fall, metres down per metre along")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.fall.drowned_m`: [`NetworkSettings::fall_drowned_m`].
+pub const FALL_DROWNED_M: Def<f64> = def!("water.fall.drowned_m" = 1.5_f64)
+    .range(0.0, 20.0)
+    .unit(Unit::Meters)
+    .help("Simulated inland water: a fall ends once the water below has risen to less than this under the water above")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NetworkSettings {
     /// Smallest cell, metres.
@@ -159,6 +195,12 @@ pub struct NetworkSettings {
     /// ...and what leaves is within this share of what comes in.
     pub rest_outflow: f64,
     pub steps: u32,
+    /// Water falls where it drops more than this...
+    pub fall_drop_m: f64,
+    /// ...over ground at least this steep...
+    pub fall_grade: f64,
+    /// ...until the water below rises to less than this under it.
+    pub fall_drowned_m: f64,
     /// Worker threads; the result is the same for any number.
     pub threads: usize,
 }
@@ -176,6 +218,9 @@ impl Default for NetworkSettings {
             rest_share: NETWORK_REST_SHARE.default_value(),
             rest_outflow: NETWORK_REST_OUTFLOW.default_value(),
             steps: NETWORK_STEPS.default_value(),
+            fall_drop_m: FALL_MIN_DROP_M.default_value(),
+            fall_grade: FALL_MIN_GRADE.default_value(),
+            fall_drowned_m: FALL_DROWNED_M.default_value(),
             threads: 1, // tunables: const (maths: the result is the same for any number; the host gives its own)
         }
     }
@@ -306,6 +351,9 @@ pub struct Network {
     film: f64,
     water: Vec<NetworkSample>,
     discharge: Vec<f64>,
+    /// The edges water falls over: nothing is drawn or read across them.
+    cuts: Set<Edge>,
+    falls: Vec<Fall>,
     pub rest: Rest,
 }
 
@@ -313,9 +361,10 @@ impl Network {
     /// Runs the water of `input` until it rests.
     pub fn solve(input: &NetworkInput<'_>, settings: &NetworkSettings) -> Result<Self, NetworkError> {
         let mut ground = Ground::new(input, settings.cell_m);
-        let water = grid::pour(&mut ground)?;
-        let mut grid = Grid::new(&mut ground, &water, settings);
+        let water = grid::pour(&mut ground, settings)?;
         let mut still_there: (Map<Node, f64>, Map<Node, DVec2>) = (water, Map::default());
+        let mut kept = Kept::default();
+        let mut grid = Grid::new(&mut ground, &mut still_there.0, &still_there.1, &kept, settings);
         let (mut steps, mut grids, mut rounds, mut seconds) = (0, 0, 0, STEP_FIRST);
         let (mut levels_first, mut settled, mut last_seen) = (true, false, Verdict::default());
         loop {
@@ -354,7 +403,9 @@ impl Network {
                     window = window * WATCH_GROWTH[0] / WATCH_GROWTH[1];
                     earlier = Some(seen);
                 }
-                let escapes = (steps % EDGE_EVERY == 0 || at_rest) && grid.cells.iter().enumerate().any(|(i, c)| c.rim && flow.depth(i) > settings.film_m);
+                let look = steps % EDGE_EVERY == 0 || at_rest;
+                let drowned = if look { drowned(&flow, settings, at_rest) } else { Vec::new() };
+                let escapes = look && (!drowned.is_empty() || grid.cells.iter().enumerate().any(|(i, c)| c.rim && flow.depth(i) > settings.film_m));
                 if at_rest || steps >= settings.steps {
                     // What trembles is told as its mean; sums of discharges are as exact in it as in any step.
                     if let Some(seen) = &earlier {
@@ -366,10 +417,12 @@ impl Network {
                     let wet = |i: usize| fed[i] && flow.depth(i) > 0.0;
                     let current: Vec<DVec2> = (0..grid.cells.len()).map(|i| flow.current(i)).collect();
                     still_there = (grid.refine(&flow.level, wet), grid.refine(&current, wet));
-                    let next = Grid::new(&mut ground, &still_there.0, settings);
+                    kept.drowned.extend(drowned);
+                    kept.falling = grid.falls.iter().filter(|(e, f, _)| flow.discharge[*f] != 0.0 && !kept.drowned.contains(e)).map(|f| f.0).collect();
+                    let next = Grid::new(&mut ground, &mut still_there.0, &still_there.1, &kept, settings);
                     if at_rest && !escapes {
                         rounds += 1;
-                        if !finer(&grid, &next) {
+                        if !finer(&grid, &next) && !falls_moved(&flow, &next) {
                             settled = true;
                             break None;
                         }
@@ -404,7 +457,10 @@ impl Network {
             // An outlet's own water is only its level: there to be seen, in no equation.
             water.extend(grid.fill_outlets(&mut ground).map(|(level, bed)| NetworkSample { level, depth: level - bed, ..NetworkSample::default() }));
             #[allow(clippy::cast_possible_truncation)]
-            return Ok(Self { grid, levels: settings.coarser as u8, film: settings.film_m, water, discharge, rest });
+            let levels = settings.coarser as u8;
+            let falls = falls::falls(&grid, &water, &discharge, settings.film_m);
+            let cuts = grid.falls.iter().filter(|(_, f, _)| discharge[*f] != 0.0).map(|f| f.0).collect();
+            return Ok(Self { grid, levels, film: settings.film_m, water, discharge, cuts, falls, rest });
         }
     }
 
@@ -416,8 +472,32 @@ impl Network {
     /// The water at a world XZ, smooth between the cells. Within a cell of the shore the level of the nearest water goes on
     /// under the bank; `None` further out.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
+    #[allow(clippy::cast_possible_truncation)]
     pub fn sample(&self, p: DVec2) -> Option<NetworkSample> {
+        let home = (p / self.grid.cell).floor();
+        self.sample_from(p, (home.x as i32, home.y as i32))
+    }
+
+    /// Which of the four fine cells from `low` up belong together with the one at `home` (one of them): no fall between.
+    fn joined(&self, low: Node, home: Node) -> [bool; 4] {
+        if self.cuts.is_empty() {
+            return [true; 4];
+        }
+        let edges = [(0, 1, (low, 0)), (2, 3, ((low.0, low.1 + 1), 0)), (0, 2, (low, 1)), (1, 3, ((low.0 + 1, low.1), 1))];
+        let mut joined = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| (low.0 + i, low.1 + j) == home);
+        for _ in 0..3 {
+            for (a, b, edge) in edges {
+                if joined[a] != joined[b] && !self.cuts.contains(&edge) {
+                    (joined[a], joined[b]) = (true, true);
+                }
+            }
+        }
+        joined
+    }
+
+    /// [`Self::sample`] as seen from the fine cell `home` that `p` lies in, or on the edge of.
+    #[allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
+    fn sample_from(&self, p: DVec2, home: Node) -> Option<NetworkSample> {
         let mut sum = NetworkSample::default();
         let (mut wet, mut all, mut bed) = (0.0, 0.0, 0.0);
         for level in 0..=self.levels {
@@ -425,7 +505,8 @@ impl Network {
             let at = p / size - 0.5;
             let low = at.floor();
             let t = at - low;
-            for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let joined = if level == 0 { self.joined((low.x as i32, low.y as i32), home) } else { [true; 4] };
+            for ((i, j), _) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().zip(joined).filter(|(_, joined)| *joined) {
                 let Some(&c) = self.grid.index.get(&(level, (low.x as i32 + i, low.y as i32 + j))) else { continue };
                 let w = (if i == 0 { 1.0 - t.x } else { t.x }) * (if j == 0 { 1.0 - t.y } else { t.y });
                 let s = &self.water[c as usize];
@@ -513,6 +594,25 @@ fn finer(grid: &Grid, next: &Grid) -> bool {
     })
 }
 
+/// The edges whose fall the water below has filled up: to the lip at any time, or to less than a fall at rest.
+fn drowned(flow: &Flow<'_>, settings: &NetworkSettings, at_rest: bool) -> Vec<Edge> {
+    let filled = |&&(_, f, _): &&(Edge, usize, Node)| {
+        let face = &flow.grid.faces[f];
+        let up = face.fall.unwrap_or(0);
+        let (lip, foot) = (face.ends()[up], face.ends()[1 - up]);
+        flow.depth(lip) > settings.film_m && (flow.level[foot] > face.sill || (at_rest && flow.level[lip] - flow.level[foot] < settings.fall_drowned_m))
+    };
+    flow.grid.falls.iter().filter(filled).map(|f| f.0).collect()
+}
+
+/// Whether water falls elsewhere on `next`, or lands more than a cell from where it did.
+fn falls_moved(flow: &Flow<'_>, next: &Grid) -> bool {
+    let flowing = |&&(_, f, _): &&(Edge, usize, Node)| flow.discharge[f] != 0.0;
+    let now: Map<Edge, Node> = flow.grid.falls.iter().filter(flowing).map(|f| (f.0, f.2)).collect();
+    let then: Map<Edge, Node> = next.falls.iter().map(|f| (f.0, f.2)).collect();
+    now.iter().any(|(e, a)| then.get(e).is_none_or(|b| (a.0 - b.0).abs().max((a.1 - b.1).abs()) > 1))
+}
+
 /// The cells whose water comes from an inflow or a pool. The way to the rest can slop some into a hollow that nothing
 /// feeds, where it would stand for ever; the network does not hold it.
 fn fed(input: &NetworkInput<'_>, ground: &Ground<'_>, flow: &Flow<'_>, film: f64) -> Vec<bool> {
@@ -526,7 +626,7 @@ fn fed(input: &NetworkInput<'_>, ground: &Ground<'_>, flow: &Flow<'_>, film: f64
     let mut queue: Vec<usize> = (0..fed.len()).filter(|&i| fed[i]).collect();
     while let Some(i) = queue.pop() {
         for (f, other, _, sign) in flow.faces(i) {
-            if !fed[other] && (sign * flow.discharge[f] > 0.0 || flow.depth(i).min(flow.depth(other)) > film) {
+            if !fed[other] && (sign * flow.discharge[f] > 0.0 || (grid.faces[f].fall.is_none() && flow.depth(i).min(flow.depth(other)) > film)) {
                 fed[other] = true;
                 queue.push(other);
             }

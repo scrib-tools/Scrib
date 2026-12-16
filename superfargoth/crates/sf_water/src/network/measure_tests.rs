@@ -45,7 +45,7 @@ fn measure_real_river() {
         let set = NetworkSettings { cell_m, threads: threads(), ..NetworkSettings::default() };
         let water = Network::solve(&NetworkInput { ground: &ground, inflows: &inflows, outlets: &outlets, pools: &[] }, &set).expect("a way out");
         let wet: Vec<_> = water.cells().filter(|c| c.water.depth > set.film_m).collect();
-        println!("RIVER cell {cell_m}: {:.1} s, {} cells, {} wet, {:?}", t.elapsed().as_secs_f64(), water.cells().count(), wet.len(), water.rest);
+        println!("RIVER cell {cell_m}: {:.1} s, {} cells, {} wet, {} falls, {:?}", t.elapsed().as_secs_f64(), water.cells().count(), wet.len(), water.falls().len(), water.rest);
         // Away from the hand-drawn river by more than its width: water that left the bed.
         let off = |p: DVec2| points.iter().map(|r| p.distance(DVec2::new(r[0], r[1])) - r[2]).fold(f64::MAX, f64::min);
         let outside: Vec<_> = wet.iter().filter(|c| off(c.centre) > 5.0).collect();
