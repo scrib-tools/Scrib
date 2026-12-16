@@ -107,7 +107,7 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 36] = [
+    let jobs: [(&str, &[&str]); 37] = [
         ("sf_water_bevy::shaders::water_shafts", &[]),
         ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
@@ -129,6 +129,7 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "ENVIRONMENT_MAP"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_RIVERNESS", "WATER_RIBBON", "ENVIRONMENT_MAP", "TEMPORAL_JITTER"]),
+        ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "ENVIRONMENT_MAP", "TEMPORAL_JITTER"]),
         ("sf_water_bevy::shaders::water_material", &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"]),
         // A view with surface weather (sky visibility, BG-279): the water reads its own layer.
         ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),
@@ -1346,4 +1347,60 @@ fn ribbon_path_reads_the_rivers_own_ripples() {
     let skip = src.find("n_cascades = 0u;").expect("the sea's waves are skipped");
     let taps = src.find("for (var c = 0u; c < n_cascades; c++)").expect("the cascade loop");
     assert!(switch < skip && skip < taps);
+}
+
+/// A reflection that runs under the horizon bounces once more (the switch in `reflection.w`), on every water surface; the
+/// local reflections replace what is then there, not the sky image's ground.
+#[test]
+fn the_second_bounce_reaches_every_water_surface() {
+    use crate::material::{WATER_CURRENT_DEF, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF};
+    for defs in [&[][..], &[WATER_MESH_DEF][..], &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_RIBBON_DEF][..], &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_CURRENT_DEF][..]] {
+        let wgsl = compile("sf_water_bevy::shaders::water_material", defs).unwrap_or_else(|e| panic!("{defs:?}: {e}"));
+        assert!(wgsl.contains("water.reflection.w"), "{defs:?}");
+    }
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source").replace("\r\n", "\n");
+    assert!(src.contains("hit.a * view.exposure * sky"), "the local reflections take away what was added");
+    // BG-314: that water has this place's depth and bed, not a bottomless sea's one colour.
+    assert!(src.contains("(lit + transmittance * behind / view.exposure)") && src.contains("let lit = (1.0 - transmittance) * medium_at_infinity("));
+}
+
+/// `water.show`: every water surface has its diagnosis pipeline, its parts are the choices' (the water first, the largest
+/// part last), and the shipped pipelines link none of it.
+#[test]
+fn the_parts_of_the_water_light_show_alone() {
+    use crate::material::{WATER_CURRENT_DEF, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF, WATER_TERMS_DEF};
+    let module = "sf_water_bevy::shaders::water_material";
+    for defs in [&[][..], &[WATER_MESH_DEF][..], &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_RIBBON_DEF][..], &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_CURRENT_DEF][..]] {
+        let plain = compile(module, defs).unwrap_or_else(|e| panic!("{defs:?}: {e}"));
+        assert!(!plain.contains("show_terms") && !plain.contains("surf5.w"), "{defs:?} links the diagnosis");
+        let shown = compile(module, &[defs, &[WATER_TERMS_DEF]].concat()).unwrap_or_else(|e| panic!("{defs:?}: {e}"));
+        assert!(shown.contains("show_terms("), "{defs:?}");
+        naga::front::wgsl::parse_str(&shown).expect("parses");
+    }
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
+    let parts = crate::WATER_PARTS.len() - 2;
+    assert!(src.contains(&format!("array<vec3<f32>, {parts}>(t.sky, t.down, t.local, t.glint, t.body, t.bed, t.foam)")));
+    assert_eq!(crate::WaterShow::named("water"), crate::WaterShow::default());
+    let mut params = crate::WaterParams::default();
+    assert!(!crate::WaterKey::of(true, &params).terms);
+    params.surf5.w = f32::from(crate::WaterShow::named("largest part").0);
+    assert!(crate::WaterKey::of(true, &params).terms);
+}
+
+/// RF-6b: a network's mesh lays the same ripples along the current itself, with the twins' maths, and only there: a ribbon's
+/// river (the Odai, the generated ones) links nothing of it.
+#[test]
+fn current_path_reads_the_ripples_along_the_current() {
+    use crate::material::{WATER_CURRENT_DEF, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF, WATER_RIVERNESS_DEF};
+    let module = "sf_water_bevy::shaders::water_material";
+    let network = compile(module, &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_CURRENT_DEF]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(network.matches("heading_ripples(").count() >= 3 && !network.contains("ribbon"), "two directions, no ribbon");
+    for other in [&[][..], &[WATER_MESH_DEF][..], &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_RIBBON_DEF][..], &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_RIVERNESS_DEF, WATER_RIBBON_DEF][..]] {
+        let wgsl = compile(module, other).expect("compiles");
+        assert!(!wgsl.contains("heading_ripples") && !wgsl.contains("water.flow6") && !wgsl.contains("own_long"), "{other:?} reads the network's ripples");
+    }
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source").replace("\r\n", "\n");
+    for twin in ["fract(k * vec2(0.7548777, 0.5698403)) / water.flow4.x", "vec2(1.0 - b, b) / length(vec2(1.0 - b, b))", "smoothstep(0.0, water.flow6.y, speed)", "sqrt(max(1.0 - share * share, 0.0))"] {
+        assert!(src.contains(twin), "not the twin's: {twin}");
+    }
 }

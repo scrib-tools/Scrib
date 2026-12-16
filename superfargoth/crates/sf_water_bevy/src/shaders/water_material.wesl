@@ -4,7 +4,8 @@
 // `WATER_MESH`, a host mesh body (lake polygon, river ribbon) placed flat by its transform; with
 // `WATER_FLOW` (its mesh carries the flow attribute) the ripples ride the river's flow (two-phase
 // flow-advected normals, Vlachos 2010) and fast water foams, and with its ribbon coordinates too
-// (`WATER_RIBBON`) the ripples are the river's own (`sf_water::flow_normals`), not the sea's; with `WATER_RIVERNESS` (its mesh carries
+// (`WATER_RIBBON`) the ripples are the river's own (`sf_water::flow_normals`), not the sea's; without them (`WATER_CURRENT`: one mesh
+// for lakes, rivers and deltas) the same ripples follow the current itself and calm down with it; with `WATER_RIVERNESS` (its mesh carries
 // the river-ness attribute) a river thins out over its join so the water it joins shows.
 // Fragment: wave normals from the mip-filtered slopes (the variance the mips lose widens the
 // highlight), refraction from the scene snapshot (rejected where the refracted sample is in front
@@ -51,8 +52,8 @@ import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var caustics_array: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(115) var caustics_sampler: sampler;
 // The rivers' own ripples (FL-2, `sf_water::flow_normals`: slopes RG, foam mask B), repeat + anisotropic.
-@if(WATER_RIBBON) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ripples: texture_2d<f32>;
-@if(WATER_RIBBON) @group(constants::MATERIAL_BIND_GROUP) @binding(117) var ripples_sampler: sampler;
+@if(WATER_RIBBON || WATER_CURRENT) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ripples: texture_2d<f32>;
+@if(WATER_RIBBON || WATER_CURRENT) @group(constants::MATERIAL_BIND_GROUP) @binding(117) var ripples_sampler: sampler;
 
 struct WaterVertex {
     @location(0) position: vec3<f32>,
@@ -81,6 +82,8 @@ struct WaterVarying {
     // The river's own share of the surface, 0-1.
     @if(WATER_RIVERNESS) @location(5) river_ness: f32,
     @if(WATER_RIBBON) @location(6) ribbon: vec2<f32>,
+    // Metres from the mesh's own origin (the floating origin never moves it), along the world's axes.
+    @if(WATER_CURRENT) @location(7) place: vec2<f32>,
 }
 
 @if(!WATER_MESH)
@@ -120,6 +123,9 @@ fn vertex(v: WaterMeshVertex, @builtin(instance_index) instance: u32) -> WaterVa
     }
     @if(WATER_RIBBON) {
         out.ribbon = v.ribbon;
+    }
+    @if(WATER_CURRENT) {
+        out.place = (world_from_local * vec4(v.position.x, 0.0, v.position.z, 0.0)).xz;
     }
     out.world_position = vec4(world.xyz / world.w, 1.0);
     out.position = view.clip_from_world * out.world_position;
@@ -258,14 +264,14 @@ fn caustics_from_above(r: vec3<f32>, surface_y: f32, camera: vec3<f32>, look_cau
 // Bevy's SSR pass does (`bevy_pbr` `ssr.wesl`), so the SSPR can take its place where it hits. With the
 // same sky visibility (gi.md O1, the water's own layer) as the vendored `apply_pbr_lighting`: taking out
 // more than it added darkened the reflections the SSPR found wherever the sky is blocked (BG-279).
-fn environment_specular(pbr: PbrInput) -> vec3<f32> {
+fn environment_specular(pbr: PbrInput, R: vec3<f32>) -> vec3<f32> {
     var out = vec3(0.0);
     @if(ENVIRONMENT_MAP) {
         let NdotV = max(dot(pbr.N, pbr.V), 0.0001);
         var input: LightingInput;
         input.layers[LAYER_BASE].NdotV = NdotV;
         input.layers[LAYER_BASE].N = pbr.N;
-        input.layers[LAYER_BASE].R = reflect(-pbr.V, pbr.N);
+        input.layers[LAYER_BASE].R = R;
         input.layers[LAYER_BASE].perceptual_roughness = pbr.material.perceptual_roughness;
         input.layers[LAYER_BASE].roughness = perceptualRoughnessToRoughness(pbr.material.perceptual_roughness);
         input.P = pbr.world_position.xyz;
@@ -344,7 +350,7 @@ fn flow_phases(t: f32) -> vec4<f32> {
 }
 
 // The river's own ripples (FL-2, RF-3; CPU twins in `sf_water::flow_normals`).
-@if(WATER_RIBBON)
+@if(WATER_RIBBON || WATER_CURRENT)
 struct Ripples {
     // The slope across and along the river, in texture units.
     slope: vec2<f32>,
@@ -355,7 +361,7 @@ struct Ripples {
 }
 
 // How alike two patches `separation` tiles apart are (`flow_normals::correlation`, `FLOW_CORRELATION`).
-@if(WATER_RIBBON)
+@if(WATER_RIBBON || WATER_CURRENT)
 fn ripple_correlation(separation: f32) -> f32 {
     return exp(-abs(separation) / 0.05);
 }
@@ -363,7 +369,7 @@ fn ripple_correlation(separation: f32) -> f32 {
 // One layer at ribbon point `at` (m; its pixel derivatives `dx`, `dy`), `scale` tiles per metre, the drift's way
 // so far `drifted` (tiles along): two copies half a cycle apart, each carried at `speed` within its cycle
 // (`flow_normals::offset`), blended by `weights` at an even contrast (`gain`).
-@if(WATER_RIBBON)
+@if(WATER_RIBBON || WATER_CURRENT)
 fn ripple_layer(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, scale: vec2<f32>, drifted: f32, t: f32, speed: f32) -> Ripples {
     let a = fract(t);
     let x = 1.0 - abs(1.0 - 2.0 * a);
@@ -382,8 +388,74 @@ fn ripple_layer(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, scale: vec2<f32>, d
     return Ripples(gain * (wa * ta.xy + wb * tb.xy), wa * ta.z + wb * tb.z, log2(max(min(texels.x, texels.y), 1.0)));
 }
 
+// Both layers at `place` (m; its pixel derivatives `dx`, `dy`) laid along direction `k` of `water.flow6.x` (twin
+// `flow_normals::heading`): the ribbon's ripples on a straight river running that way.
+@if(WATER_CURRENT)
+struct HeadingRipples {
+    // Render-space slopes of both layers, and of the broad one alone.
+    both: vec2<f32>,
+    long: vec2<f32>,
+    lost: f32,
+}
+
+@if(WATER_CURRENT)
+fn heading_ripples(k: f32, place: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: f32, moving: f32) -> HeadingRipples {
+    let turn = 6.2831853 * k / water.flow6.x;
+    let along = vec2(cos(turn), sin(turn));
+    let across = vec2(-along.y, along.x);
+    // Each direction starts elsewhere in the pattern: neighbours are independent, so their mix keeps its contrast.
+    let start = fract(k * vec2(0.7548777, 0.5698403)) / water.flow4.x;
+    let at = vec2(dot(place, across), dot(place, along)) + start;
+    let gx = vec2(dot(dx, across), dot(dx, along));
+    let gy = vec2(dot(dy, across), dot(dy, along));
+    let broad = ripple_layer(at, gx, gy, water.flow4.xy, water.flow5.x, t, moving);
+    let fine = ripple_layer(at, gx, gy, water.flow4.zw, water.flow5.y, t + 0.25, moving);
+    let long = water.flow3.w * broad.slope * vec2(1.0, water.flow5.w);
+    let both = long + water.flow3.w * fine.slope * vec2(water.flow5.w, 1.0);
+    return HeadingRipples(across * both.x + along * both.y, across * long.x + along * long.y, smoothstep(0.0, 4.0, broad.lod) + smoothstep(0.0, 4.0, fine.lod));
+}
+
 // The phase noise's seed (`sw_noise`; the surf lace uses 7, 11 and 13).
 const FLOW_NOISE_SEED = 17u;
+
+// `water.show` (`WATER_TERMS`, a diagnosis view; the shipped pipeline links none of it): one part of the water's light alone
+// at its true brightness, or which part is the largest. The parts add up to the drawn colour.
+@if(WATER_TERMS)
+struct Terms {
+    // The sky image mirrored upwards, the sky in the second bounce included.
+    sky: vec3<f32>,
+    // What a ripple that mirrors downwards shows: the sky image's ground, or the water of the second bounce.
+    down: vec3<f32>,
+    // Land and objects mirrored from the screen.
+    local: vec3<f32>,
+    // Sun, moon and lamps glittering on the surface.
+    glint: vec3<f32>,
+    // The water's own colour, lit.
+    body: vec3<f32>,
+    // The bed seen through the water.
+    bed: vec3<f32>,
+    foam: vec3<f32>,
+}
+
+@if(WATER_TERMS)
+fn show_terms(t: Terms, which: u32) -> vec3<f32> {
+    let parts = array<vec3<f32>, 7>(t.sky, t.down, t.local, t.glint, t.body, t.bed, t.foam);
+    if which <= 7u {
+        return max(parts[which - 1u], vec3(0.0));
+    }
+    // Blue, magenta, green, yellow, cyan, orange, white.
+    let colours = array<vec3<f32>, 7>(vec3(0.0, 0.1, 1.0), vec3(1.0, 0.0, 0.8), vec3(0.0, 0.8, 0.0), vec3(1.0, 0.9, 0.0), vec3(0.0, 0.8, 0.8), vec3(1.0, 0.35, 0.0), vec3(1.0));
+    var best = 0u;
+    var most = -1.0;
+    for (var i = 0u; i < 7u; i++) {
+        let l = dot(parts[i], vec3(0.2126, 0.7152, 0.0722));
+        if l > most {
+            most = l;
+            best = i;
+        }
+    }
+    return colours[best];
+}
 
 @fragment
 fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
@@ -391,6 +463,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // (Before any branch: derivatives need the whole pixel quad.)
     @if(WATER_RIBBON) let ribbon_dx = dpdx(in.ribbon);
     @if(WATER_RIBBON) let ribbon_dy = dpdy(in.ribbon);
+    @if(WATER_CURRENT) let place_dx = dpdx(in.place);
+    @if(WATER_CURRENT) let place_dy = dpdy(in.place);
     if covered_by_finer(water, in.ring, in.lagrangian, camera.xz) {
         discard;
     }
@@ -485,6 +559,31 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             mask = broad.mask;
         }
     }
+    // Without ribbon coordinates (one mesh for a whole network) the same ripples are laid along the two of a fixed set of
+    // directions nearest to the current (twins `flow_normals::headings`, `current_share`), and the wind's small waves take over
+    // as the current calms down. Both mixes keep the contrast: the shares' squares sum to 1.
+    @if(WATER_CURRENT) var own = vec2(0.0);
+    @if(WATER_CURRENT) var own_long = vec2(0.0);
+    @if(WATER_CURRENT) var own_lost = 0.0;
+    @if(WATER_CURRENT) var share = 0.0;
+    @if(WATER_CURRENT) {
+        share = smoothstep(0.0, water.flow6.y, speed) * step(0.5, water.flow3.z);
+        if share > 0.0 {
+            let noise = sw_noise(fract((water.shore3.zw + in.lagrangian) / 1024.0), u32(max(water.flow2.x, 1.0)), FLOW_NOISE_SEED);
+            let t = water.flow.x / max(water.flow.y, 1e-3) + water.flow.w * noise;
+            let turn = fract(atan2(in.flow.y, in.flow.x) / 6.2831853) * water.flow6.x;
+            let b = smoothstep(0.0, 1.0, fract(turn));
+            let mixed = vec2(1.0 - b, b) / length(vec2(1.0 - b, b));
+            let k = floor(turn) % water.flow6.x;
+            let one = heading_ripples(k, in.place, place_dx, place_dy, t, speed * water.flow.z);
+            let two = heading_ripples((k + 1.0) % water.flow6.x, in.place, place_dx, place_dy, t, speed * water.flow.z);
+            own = mixed.x * one.both + mixed.y * two.both;
+            own_long = mixed.x * one.long + mixed.y * two.long;
+            own_lost = max(one.lost, two.lost);
+            weights *= sqrt(max(1.0 - share * share, 0.0));
+            n_cascades = select(n_cascades, 0u, share >= 1.0);
+        }
+    }
     let res = f32(textureDimensions(slopes).x);
     let top = f32(textureNumLevels(slopes) - 1);
     for (var c = 0u; c < n_cascades; c++) {
@@ -500,6 +599,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             // (The displacement has no mips: foam fades out once it would alias.)
             whitecap += weights[k] * f32(c < 2u) * textureSampleLevel(displacement, wave_sampler, uv, i32(c), 0.0).w * scales.x * (1.0 - smoothstep(2.0, 5.0, lod));
         }
+    }
+    @if(WATER_CURRENT) {
+        s += vec4(share * own, 0.0, 0.0);
+        s_long += share * own_long;
+        lost = mix(lost, own_lost, share * share);
     }
     // Fast water is rougher: the ripples' slopes strengthen with speed up to the full foam speed.
     @if(WATER_FLOW) {
@@ -678,6 +782,45 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         return vec4(below, 1.0);
     }
     var color = apply_pbr_lighting(pbr).rgb;
+    let R = reflect(-V, N);
+    var sky = vec3(0.0);
+    @if(WATER_TERMS) var terms: Terms;
+    @if(WATER_TERMS) {
+        // A black surface keeps only what it mirrors; the rest is the base colour's, shared between body and foam.
+        var black = pbr;
+        black.material.base_color = vec4(0.0, 0.0, 0.0, 1.0);
+        let mirrored = apply_pbr_lighting(black).rgb;
+        let foam_part = foam * foam_rgb / max(mix(body, foam_rgb, foam), vec3(1e-5));
+        terms.glint = mirrored - view.exposure * environment_specular(pbr, R);
+        terms.foam = (color - mirrored) * foam_part;
+        terms.body = (color - mirrored) * (1.0 - foam_part);
+    }
+    if is_front {
+        sky = environment_specular(pbr, R);
+        @if(WATER_TERMS) {
+            terms.sky = select(vec3(0.0), sky, R.y >= 0.0);
+            terms.down = sky - terms.sky;
+        }
+        // The second bounce (`water.reflection.second_bounce`): a ripple tilted so far that its reflection runs under the
+        // horizon sees water there, not the sky image's ground. That water (taken as flat) mirrors the sky along the ray
+        // turned up by its own Fresnel; the rest is what this water shows here: its bed through its own depth (BG-314: not a
+        // bottomless sea's one colour), and its body over that depth. At the horizon both are the same ray: no edge.
+        if water.reflection.w > 0.5 && R.y < 0.0 {
+            let mirror = 0.02 + 0.98 * pow(1.0 - saturate(-R.y), 5.0);
+            let F_ab = F_AB(pbr.material.perceptual_roughness, max(dot(N, V), 0.0001));
+            let F0 = calculate_F0_dielectric(pbr.material.reflectance);
+            let lit = (1.0 - transmittance) * medium_at_infinity(look.absorption, look.scattering, water.below.rgb);
+            // (The snapshot is pre-exposed, the sky's light is not.)
+            let water_there = (F0 * F_ab.x + F_ab.y) * (lit + transmittance * behind / view.exposure);
+            let again = mirror * environment_specular(pbr, vec3(R.x, -R.y, R.z)) + (1.0 - mirror) * water_there;
+            color += view.exposure * (again - sky);
+            sky = again;
+            @if(WATER_TERMS) {
+                terms.down = (1.0 - mirror) * water_there;
+                terms.sky = again - terms.down;
+            }
+        }
+    }
     // Local reflections (W-SSPR): where SSPR hits, its colour replaces the environment map's
     // specular with the same split-sum Fresnel (Bevy SSR's composition: env × (1 − hit)). The
     // snapshot is pre-exposed, the environment term is not.
@@ -688,11 +831,22 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             let F0 = calculate_F0_dielectric(pbr.material.reflectance);
             let F_ab = F_AB(pbr.material.perceptual_roughness, NdotV);
             let FssEss = (F0 * F_ab.x + F_ab.y) * saturate(dot(F0, vec3(50.0 * 0.33)));
-            color += FssEss * hit.rgb - hit.a * view.exposure * environment_specular(pbr);
+            color += FssEss * hit.rgb - hit.a * view.exposure * sky;
+            @if(WATER_TERMS) {
+                terms.local = FssEss * hit.rgb;
+                terms.sky *= 1.0 - hit.a;
+                terms.down *= 1.0 - hit.a;
+            }
         }
     }
     let fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
     color += (1.0 - fresnel) * (1.0 - foam) * behind * transmittance;
+    @if(WATER_TERMS) {
+        terms.bed = (1.0 - fresnel) * (1.0 - foam) * behind * transmittance;
+        terms.sky *= view.exposure;
+        terms.down *= view.exposure;
+        color = show_terms(terms, u32(water.surf5.w));
+    }
 
     return vec4(color, 1.0);
 }

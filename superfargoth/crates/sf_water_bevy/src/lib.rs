@@ -69,12 +69,13 @@ use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat, Te
 use bevy_shader::load_shader_library;
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
+use sf_tunables::{Def, Group, Scope, Source, def};
 use sf_water::{origin_phase, reflection_plane, Cascades, OpticsMap, PlaneCandidate, SeaTransition, SeaWind, ShoreField, ShoreSettings, ShoreWaves, SpectrumParams, WaterOptics, H0, REPEAT_PERIOD};
 
 pub use material::{WaterExt, WaterKey, WaterMaterial, WaterParams};
 pub use flow::{
-    phases as flow_phases, WaterFlowSettings, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_ANISOTROPY, WATER_FLOW_CYCLE_S, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN,
-    WATER_FLOW_PHASE_NOISE, WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
+    phases as flow_phases, WaterFlowSettings, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_ANISOTROPY, WATER_FLOW_CYCLE_S, WATER_FLOW_DIRECTIONS, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN,
+    WATER_FLOW_PHASE_NOISE, WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
@@ -106,6 +107,8 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_WATERLINE_SOFT,
     &WATER_BELOW,
     &WATER_TRANSLUCENT_FOG,
+    &WATER_REFLECTION_SECOND_BOUNCE,
+    &WATER_SHOW,
     &WATER_LENS,
     &sf_water::waterline::WATERLINE_GRID,
     &sf_water::waterline::WATERLINE_ITERATIONS,
@@ -127,6 +130,8 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_STREAK,
     &WATER_FLOW_DRIFT_MPS,
     &WATER_FLOW_ANISOTROPY,
+    &WATER_FLOW_DIRECTIONS,
+    &WATER_FLOW_RIPPLE_FULL_MPS,
     &WATER_JOIN_FADE,
     &WATER_VELOCITY_DEPTH_TEST,
     &WATER_TARGETS_RENDER_RESOLUTION,
@@ -248,11 +253,43 @@ pub struct WaterReflections {
     pub sspr: bool,
     /// How far the wave normal tilts the reflection lookup: 1 = the mirror law, 0 = a flat mirror.
     pub wave_distortion: f32,
+    /// [`WATER_REFLECTION_SECOND_BOUNCE`].
+    pub second_bounce: bool,
+}
+
+/// `water.reflection.second_bounce`: a ripple tilted so far that it reflects downwards sees more water, not the
+/// environment map's ground (a flat grey under the horizon): the ray bounces once more and goes on to the sky.
+pub const WATER_REFLECTION_SECOND_BOUNCE: Def<bool> = def!(bool "water.reflection.second_bounce" = true)
+    .help("Ripples that reflect downwards show the water and the sky it mirrors (off = the sky image's grey ground)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// What [`WATER_SHOW`] offers, in the order of `water_material.wesl` `show_terms`.
+pub const WATER_PARTS: &[&str] = &["water", "sky", "downward ripples", "mirrored land", "glitter", "own colour", "bed", "foam", "largest part"];
+
+/// `water.show`: one part of the water's light alone, at its true brightness, or which part is the largest.
+pub const WATER_SHOW: Def<&'static str> = def!(choice "water.show" = "water")
+    .choices(WATER_PARTS)
+    .help("Show one part of the water's light alone, or colour each place by its largest part")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .group(Group::Water);
+
+/// The part of [`WATER_PARTS`] the water shows ([`WATER_SHOW`]); 0 = the water.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WaterShow(pub u8);
+
+impl WaterShow {
+    /// The part named `name` (the water itself for an unknown one).
+    #[must_use]
+    pub fn named(name: &str) -> Self {
+        Self(WATER_PARTS.iter().position(|p| *p == name).and_then(|i| u8::try_from(i).ok()).unwrap_or(0))
+    }
 }
 
 impl Default for WaterReflections {
     fn default() -> Self {
-        Self { sspr: true, wave_distortion: 0.6 }
+        Self { sspr: true, wave_distortion: 0.6, second_bounce: WATER_REFLECTION_SECOND_BOUNCE.default_value() }
     }
 }
 
@@ -587,6 +624,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterRegionsInput>()
             .init_resource::<WaterQuality>()
             .init_resource::<WaterReflections>()
+            .init_resource::<WaterShow>()
             .init_resource::<WaterSurfFoam>()
             .init_resource::<WaterRain>()
             .init_resource::<WaterRainSettings>()
@@ -1077,13 +1115,15 @@ struct Shared<'a> {
     cascades: usize,
     /// SSPR this frame: (plane level, texel scale, wave distortion).
     reflection: Option<(f32, u32, f32)>,
+    second_bounce: bool,
+    show: WaterShow,
     /// The shore waves of this sea state on the shore field (W-GERSTNER), and last frame's time.
     shore_waves: Option<ShoreWaves>,
     prev_time: f64,
     /// The rain rings' uniform slots this frame (R1, `rain::slots`; zero: no rings).
     rain: [Vec4; 2],
     /// The river flow's uniform slots this frame (`flow::slots`; read only on flowing mesh bodies).
-    flow: [Vec4; 5],
+    flow: [Vec4; 6],
     /// The surface seen from below (U2, `WaterBelow::slot`): (light rgb, on).
     below: Vec4,
     /// Caustics from above this frame (U5c, [`WaterCausticsSlots`]; the body's look goes in per body).
@@ -1168,7 +1208,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         surf2: Vec4::new(lace_cells(s.surf.lace_cell_m), s.surf.lace_fresh, s.surf.lace_aged, s.surf.feather),
         surf3: Vec4::new(s.surf.lace_variation, s.surf.albedo_fresh, s.surf.albedo_aged, s.surf.aged_tint),
         surf4: Vec4::new(s.surf.aged_opacity, s.surf.glow, s.surf.bump_m, s.surf.swash_residue_rad),
-        surf5: Vec4::new(s.surf.contact_calm, s.surf.contact_line, s.surf.swash_spread, 0.0),
+        surf5: Vec4::new(s.surf.contact_calm, s.surf.contact_line, s.surf.swash_spread, f32::from(s.show.0)),
         rain: s.rain[0],
         rain2: s.rain[1],
         flow: s.flow[0],
@@ -1176,6 +1216,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         flow3: s.flow[2],
         flow4: s.flow[3],
         flow5: s.flow[4],
+        flow6: s.flow[5],
         below: s.below,
         caustics: c[0],
         caustics2: c[1],
@@ -1191,7 +1232,8 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
             // Only the surface at the mirrored level reads the SSPR; others keep the environment map.
             Some((plane, scale, distortion)) if (level - plane).abs() < 0.01 => Vec4::new(distortion, scale as f32, plane, 0.0),
             _ => Vec4::ZERO,
-        },
+        }
+        .with_w(f32::from(u8::from(s.second_bounce))),
         looks,
     }
 }
@@ -1234,7 +1276,7 @@ fn drive(
     (frame, spectrum, look, clip, quality): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>),
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>, Res<WaterGateSettings>),
-    (rain_input, rain_settings, flow_settings, below): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>),
+    (rain_input, rain_settings, flow_settings, below, show): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>, Res<WaterShow>),
     images: Option<Res<WaterImages>>,
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
@@ -1271,6 +1313,8 @@ fn drive(
     let reflection = plane.zip(sspr_scale(*quality, *reflections)).map(|(level, scale)| (level, scale, reflections.wave_distortion));
     let shared = Shared {
         reflection,
+        second_bounce: reflections.second_bounce,
+        show: *show,
         shore_waves: sw,
         prev_time,
         frame: &frame,

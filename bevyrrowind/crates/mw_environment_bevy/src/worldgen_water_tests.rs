@@ -294,7 +294,7 @@ fn flow_tunables_bind_live() {
     use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
     use sf_water_bevy::WaterFlowSettings;
     let mut app = App::new();
-    app.add_plugins(TunablesPlugin).init_resource::<WaterFlowSettings>();
+    app.add_plugins(TunablesPlugin).init_resource::<WaterFlowSettings>().init_resource::<sf_water_bevy::WaterShow>();
     crate::water::bind_flow(&mut app);
     app.update();
     assert_eq!(*app.world().resource::<WaterFlowSettings>(), WaterFlowSettings::default(), "defaults bound");
@@ -315,10 +315,14 @@ fn flow_tunables_bind_live() {
         ("water.flow.streak", "3"),
         ("water.flow.drift_mps", "0.4"),
         ("water.flow.anisotropy", "4"),
+        ("water.flow.directions", "12"),
+        ("water.flow.ripple_full_mps", "0.5"),
+        ("water.show", "largest part"),
     ] {
         app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     }
     app.update();
+    assert_eq!(app.world().resource::<sf_water_bevy::WaterShow>().0, 8, "the last part");
     let f = *app.world().resource::<WaterFlowSettings>();
     let want = WaterFlowSettings {
         cycle_s: 3.0,
@@ -337,6 +341,8 @@ fn flow_tunables_bind_live() {
         streak: 3.0,
         drift_mps: 0.4,
         anisotropy: 4,
+        directions: 12,
+        ripple_full_mps: 0.5,
     };
     assert_eq!(f, want, "every water.flow.* tunable reaches WaterFlowSettings");
 }

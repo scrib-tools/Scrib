@@ -1,7 +1,7 @@
 //! The river ripples' texture and its two-phase blend (exact maths; no look).
-#![allow(clippy::many_single_char_names, clippy::cast_precision_loss, clippy::float_cmp)] // grid sums; exact values
+#![allow(clippy::many_single_char_names, clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::float_cmp)] // grid sums; exact values
 
-use crate::flow_normals::{FLOW_SEED, FLOW_SLOPE_SIGMAS, FLOW_TEXELS, FlowNormals, correlation, flow_normals, gain, offset, weights};
+use crate::flow_normals::{FLOW_SEED, FLOW_SLOPE_SIGMAS, FLOW_TEXELS, FlowNormals, correlation, current_share, flow_normals, gain, heading, headings, offset, weights};
 
 fn texture() -> FlowNormals {
     flow_normals(FLOW_SEED, FLOW_TEXELS)
@@ -119,5 +119,136 @@ fn ripples_move_with_the_water_and_never_replay() {
         // The same moment of two successive cycles.
         let moved = (read(0.6) - read(0.6 + cycle)).abs();
         assert!((moved - drift * cycle).abs() < 1e-4, "drift {drift}: the pattern's middle moved {moved} m");
+    }
+}
+
+/// The owner's ripples (WA-27): tile, cycle, the pattern's speed over the water's, drift.
+const TILE_M: f32 = 20.0;
+const CYCLE_S: f32 = 2.0;
+const ADVECT: f32 = 4.0;
+const DRIFT: f32 = 0.8;
+const DIRECTIONS: u32 = 24;
+
+/// The texture between its texels, at `uv` tiles.
+fn read(t: &FlowNormals, uv: [f32; 2]) -> [f32; 2] {
+    let n = t.px as f32;
+    let (x, y) = (uv[0].rem_euclid(1.0) * n - 0.5, uv[1].rem_euclid(1.0) * n - 0.5);
+    let (fx, fy) = (x - x.floor(), y - y.floor());
+    let at = |dx: i32, dy: i32| slope(t, (x.floor() as i32 + dx).rem_euclid(t.px as i32) as usize, (y.floor() as i32 + dy).rem_euclid(t.px as i32) as usize);
+    let (a, b, c, d) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+    std::array::from_fn(|i| (a[i] * (1.0 - fx) + b[i] * fx) * (1.0 - fy) + (c[i] * (1.0 - fx) + d[i] * fx) * fy)
+}
+
+/// The shader's `ripple_layer` (the broad one): the slope across and along a river at ribbon point `at`, m.
+fn layer(t: &FlowNormals, at: [f32; 2], time: f32, speed: f32) -> [f32; 2] {
+    let phase = (time / CYCLE_S).fract();
+    let w = weights(phase);
+    let alike = correlation(0.5 * (speed * ADVECT - DRIFT) * CYCLE_S / TILE_M);
+    let copy = |p: f32| read(t, [at[0] / TILE_M, (at[1] + offset(time, p, CYCLE_S, speed * ADVECT, DRIFT)) / TILE_M]);
+    let (a, b) = (copy(phase), copy((phase + 0.5).fract()));
+    std::array::from_fn(|i| gain(w, alike) * (w[0] * a[i] + w[1] * b[i]))
+}
+
+/// The shader's `heading_ripples`: the same along direction `k`, at `place` on the water, as a slope along the world's axes.
+fn along_heading(t: &FlowNormals, k: u32, place: [f32; 2], time: f32, speed: f32) -> [f32; 2] {
+    let (d, start) = heading(k, DIRECTIONS);
+    let across = [-d[1], d[0]];
+    let at = [place[0] * across[0] + place[1] * across[1] + start[0] * TILE_M, place[0] * d[0] + place[1] * d[1] + start[1] * TILE_M];
+    let s = layer(t, at, time, speed);
+    [across[0] * s[0] + d[0] * s[1], across[1] * s[0] + d[1] * s[1]]
+}
+
+/// A network's ripples where the water runs at `speed` towards `turn` (turns of the circle).
+fn ripples(t: &FlowNormals, place: [f32; 2], time: f32, speed: f32, turn: f32) -> [f32; 2] {
+    let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+    let mut sum = [0.0; 2];
+    for (k, share) in headings([speed * cos, speed * sin], DIRECTIONS) {
+        let s = along_heading(t, k, place, time, speed);
+        sum = [sum[0] + share * s[0], sum[1] + share * s[1]];
+    }
+    sum
+}
+
+/// Places all over the pattern, no two in step with its texels.
+fn places(n: usize) -> impl Iterator<Item = [f32; 2]> {
+    (0..n).map(|i| [(i as f32 * 0.754_877_7).fract() * 400.0 - 200.0, (i as f32 * 0.569_840_3).fract() * 400.0 - 200.0])
+}
+
+/// RF-6b: where the current lies on one of the directions, the ripples are a straight river's, as its ribbon reads them.
+#[test]
+fn one_direction_is_the_ribbons_ripples() {
+    let t = texture();
+    // Towards +x: across is +z, along is +x, the ribbon's own start.
+    for (i, p) in places(500).enumerate() {
+        let time = i as f32 * 0.0173;
+        let river = layer(&t, [p[1], p[0]], time, 0.6);
+        let network = ripples(&t, p, time, 0.6, 0.0);
+        assert!((network[0] - river[1]).abs() < 1e-5 && (network[1] - river[0]).abs() < 1e-5, "{p:?} at {time}: {network:?}, the ribbon {river:?}");
+    }
+    for k in 0..DIRECTIONS {
+        // (A hair past the direction: the share of the next one is as good as 0.)
+        let (sin, cos) = ((k as f32 + 1e-4) / DIRECTIONS as f32 * std::f32::consts::TAU).sin_cos();
+        let [(one, a), (two, b)] = headings([3.0 * cos, 3.0 * sin], DIRECTIONS);
+        assert_eq!((one, two), (k, (k + 1) % DIRECTIONS));
+        assert!((a - 1.0).abs() < 1e-5 && b < 1e-5, "direction {k}: {a} {b}");
+    }
+}
+
+/// RF-6b: the same contrast whatever way the water runs and whenever one looks.
+#[test]
+fn the_ripples_contrast_is_even_at_any_angle_and_phase() {
+    let t = texture();
+    let spread = |turn: f32, time: f32| {
+        let n = 20_000;
+        (places(n).map(|p| ripples(&t, p, time, 0.6, turn)).map(|s| s[0] * s[0] + s[1] * s[1]).sum::<f32>() / n as f32).sqrt()
+    };
+    let one = spread(0.0, 1.0);
+    let (mut low, mut high) = (f32::MAX, 0.0_f32);
+    for i in 0..24 {
+        // Off the directions by every share of their step, over the circle and the cycle.
+        let (turn, time) = (i as f32 * 0.047, 40.0 + i as f32 * 0.29);
+        let r = spread(turn, time) / one;
+        (low, high) = (low.min(r), high.max(r));
+    }
+    println!("contrast over one direction's: {low:.3} to {high:.3}");
+    assert!(low > 0.93 && high < 1.07, "{low} to {high}");
+    for i in 0..1000 {
+        let a = i as f32 / 1000.0 * std::f32::consts::TAU;
+        let [(_, a), (_, b)] = headings([a.cos(), a.sin()], DIRECTIONS);
+        assert!((a * a + b * b - 1.0).abs() < 1e-5);
+    }
+}
+
+/// RF-6b: no jump as the current turns through the full circle, past its start too.
+#[test]
+fn the_ripples_never_jump_as_the_current_turns() {
+    let t = texture();
+    let step = 1.0 / 72_000.0;
+    let mut worst = 0.0_f32;
+    for p in places(4) {
+        let mut last = ripples(&t, p, 12.3, 0.6, -0.5);
+        for i in 1..=72_000 {
+            let now = ripples(&t, p, 12.3, 0.6, i as f32 * step - 0.5);
+            worst = worst.max((now[0] - last[0]).hypot(now[1] - last[1]));
+            last = now;
+        }
+    }
+    // (One step of 24 mixes two slopes within [-1, 1] over 3000 steps of this; a jump would be of order 0.1.)
+    println!("largest change in 1/200 of a degree: {worst:.5}");
+    assert!(worst < 0.003, "{worst}");
+}
+
+/// RF-6b: still water has none of the current's ripples, fast water none of the wind's, the mix an even contrast.
+#[test]
+fn the_ripples_calm_down_with_the_current() {
+    assert_eq!(current_share(0.0, 0.25), [0.0, 1.0]);
+    assert_eq!(current_share(0.25, 0.25), [1.0, 0.0]);
+    assert_eq!(current_share(9.0, 0.25), [1.0, 0.0]);
+    assert!(current_share(0.02, 0.25)[0] < 0.02, "a lake's slow water: {:?}", current_share(0.02, 0.25));
+    let mut last = 0.0;
+    for i in 0..=100 {
+        let [own, wind] = current_share(i as f32 / 400.0, 0.25);
+        assert!(own >= last && (own * own + wind * wind - 1.0).abs() < 1e-5);
+        last = own;
     }
 }

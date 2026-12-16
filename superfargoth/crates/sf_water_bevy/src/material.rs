@@ -58,7 +58,7 @@ pub struct WaterParams {
     /// Optics map: render-space XZ of cell (0, 0)'s centre, 1 / cell size, on 0/1.
     pub regions: Vec4,
     /// SSPR (W-SSPR): (wave distortion; texel scale of the reflection image, 1 or 2, 0 = this
-    /// surface does not use it; mirrored plane level, render-space Y; 0).
+    /// surface does not use it; mirrored plane level, render-space Y; 1 = the second bounce, [`crate::WATER_REFLECTION_SECOND_BOUNCE`]).
     pub reflection: Vec4,
     /// Shore waves (W-GERSTNER, `sf_water::ShoreWaves`): (ω of the three trains rad/s, the previous
     /// frame's time s, for the motion vectors).
@@ -83,7 +83,7 @@ pub struct WaterParams {
     pub surf3: Vec4,
     /// (aged opacity, glow, relief m, swash residue rad).
     pub surf4: Vec4,
-    /// (contact on calm water, contact line share, swash spread, 0).
+    /// (contact on calm water, contact line share, swash spread, the part shown alone, [`crate::WaterShow`]).
     pub surf5: Vec4,
     /// Rain rings (R1, `crate::WaterRain`, `crate::WaterRainSettings`): (intensity 0..1 with the
     /// host's switch applied, 0 = no rings; ring clock s, wrapped at `RAIN_CLOCK_WRAP_S`; strength; 0).
@@ -97,10 +97,12 @@ pub struct WaterParams {
     pub flow2: Vec4,
     /// (foam cover at full speed; join fade; the river's own ripples on 0/1; their slope per texture unit).
     pub flow3: Vec4,
-    /// The ripples' tiles per metre (read with `WATER_RIBBON`): (broad across, broad along, fine across, fine along).
+    /// The ripples' tiles per metre (read with `WATER_RIBBON` or `WATER_CURRENT`): (broad across, broad along, fine across, fine along).
     pub flow4: Vec4,
     /// (the background drift so far along the river, broad and fine, tiles; drift m/s; 1 / streak).
     pub flow5: Vec4,
+    /// (directions the ripples run in; current of full ripples m/s; 0, 0), read with `WATER_CURRENT`.
+    pub flow6: Vec4,
     /// Surf shape (SF-2, `sf_water::SurfShape`; its height gain is already in `swash2.x`): (break
     /// sharpness exponent when on, 0 = off (`--off surfskew`); breaker γ; steepen start; bore start;
     /// breaking ratios).
@@ -136,11 +138,21 @@ pub struct WaterParams {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WaterKey {
     pub mesh: bool,
+    /// One part of the light alone (`WATER_TERMS`, [`crate::WATER_SHOW`]): a diagnosis pipeline.
+    pub terms: bool,
+}
+
+impl WaterKey {
+    /// The key of a body on the `mesh` path drawn with `params`.
+    #[must_use]
+    pub fn of(mesh: bool, params: &WaterParams) -> Self {
+        Self { mesh, terms: params.surf5.w > 0.5 }
+    }
 }
 
 impl From<&WaterExt> for WaterKey {
     fn from(e: &WaterExt) -> Self {
-        Self { mesh: e.mesh }
+        Self::of(e.mesh, &e.params)
     }
 }
 
@@ -188,7 +200,8 @@ pub struct WaterExt {
     #[texture(114, dimension = "2d_array")]
     #[sampler(115)]
     pub caustics: Handle<Image>,
-    /// The rivers' own ripples (`crate::flow::ripples_image`: slopes RG, foam mask B), read with `WATER_RIBBON`.
+    /// The rivers' own ripples (`crate::flow::ripples_image`: slopes RG, foam mask B), read with `WATER_RIBBON`
+    /// or `WATER_CURRENT`.
     #[texture(116)]
     #[sampler(117)]
     pub ripples: Handle<Image>,
@@ -220,6 +233,8 @@ impl WaterExt {
     }
 }
 
+/// The shader def of the diagnosis views ([`WaterKey::terms`]).
+pub(crate) const WATER_TERMS_DEF: &str = "WATER_TERMS";
 /// The shader def of the mesh-body vertex path ([`WaterKey::mesh`]).
 pub(crate) const WATER_MESH_DEF: &str = "WATER_MESH";
 /// The shader def of a mesh body whose mesh carries [`ATTRIBUTE_WATER_FLOW`] (flow-advected
@@ -251,6 +266,9 @@ pub(crate) fn riverness_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef
 /// The shader def of a flowing mesh body that also carries its ribbon coordinates (`UV_0`: metres across from the
 /// centre line, metres along; `sf_water::river_mesh`): the river's own ripples (FL-2).
 pub(crate) const WATER_RIBBON_DEF: &str = "WATER_RIBBON";
+/// The shader def of a flowing mesh body without ribbon coordinates (one mesh for a whole network, RF-6b): the same ripples laid
+/// out along the current itself, whatever way it turns (`sf_water::flow_normals::headings`).
+pub(crate) const WATER_CURRENT_DEF: &str = "WATER_CURRENT";
 /// The ribbon coordinates' shader location (`water_material.wesl` `WaterMeshVertex`), next to
 /// [`RIVERNESS_LOCATION`]. (Bevy's pipeline also gives `UV_0` its own location; the water reads this one.)
 pub(crate) const RIBBON_LOCATION: u32 = 12;
@@ -272,7 +290,8 @@ fn body_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef, attribute: &Me
 
 /// The water's part of the pipeline (`WaterExt::specialize` without the unused pipeline): the
 /// mesh-body defs, and the flow, river-ness and ribbon attributes appended to the mesh's vertex buffer (the
-/// same interleaved buffer Bevy laid out from the mesh) with `WATER_FLOW`, `WATER_RIVERNESS` and `WATER_RIBBON`.
+/// same interleaved buffer Bevy laid out from the mesh) with `WATER_FLOW`, `WATER_RIVERNESS` and `WATER_RIBBON`, or
+/// `WATER_CURRENT` in the last one's place.
 pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, mesh: bool) {
     let mut defs = Vec::new();
     if mesh {
@@ -284,6 +303,9 @@ pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout
                 buffer.attributes.push(attribute);
                 defs.push(def);
             }
+        }
+        if defs.contains(&WATER_FLOW_DEF) && !defs.contains(&WATER_RIBBON_DEF) {
+            defs.push(WATER_CURRENT_DEF);
         }
     }
     for def in defs {
@@ -324,6 +346,11 @@ impl MaterialExtension for WaterExt {
     ) -> Result<(), SpecializedMeshPipelineError> {
         // A host mesh body: its own vertices through its transform, and its flow (`water_material.wesl`).
         specialize_water(descriptor, layout, key.bind_group_data.mesh);
+        if key.bind_group_data.terms
+            && let Some(fragment) = descriptor.fragment.as_mut()
+        {
+            fragment.shader_defs.push(WATER_TERMS_DEF.into());
+        }
         Ok(())
     }
 }

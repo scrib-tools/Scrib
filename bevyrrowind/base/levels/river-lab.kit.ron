@@ -2,13 +2,39 @@
 Kit(
   title: "One water",
   sections: [
+    ( name: "Where the colour comes from", rows: [
+      Choice( id: "part", label: "Show only", tunable: "water.show", options: ["water", "sky", "downward ripples", "mirrored land", "glitter", "own colour", "bed", "foam", "largest part"] ),
+    ]),
     ( name: "Water", rows: [
       Choice( id: "show", label: "The surface shows", tunable: "water.network.show", options: ["water", "level", "current", "agitation"] ),
       Slider( id: "foam", label: "Foam on fast water", tunable: "water.flow.foam", min: 0, max: 1, step: 0.05, unit: "" ),
       Slider( id: "foam-start", label: "Foam starts at", tunable: "water.flow.foam_start_mps", min: 0, max: 5, step: 0.1, unit: "m/s" ),
     ]),
+    ( name: "Ripples", rows: [
+      Ab( id: "bounce", label: "Ripples that mirror downwards", tunable: "water.reflection.second_bounce", a: ( value: "off", label: "show grey ground (before)" ), b: ( value: "on", label: "show water and sky (new)" ) ),
+      Ab( id: "ripples", label: "Ripples", tunable: "water.flow.ripples", a: ( value: "off", label: "the lake's waves slid along (before)" ), b: ( value: "on", label: "along the current (new)" ) ),
+      Slider( id: "slope", label: "How strong", tunable: "water.flow.ripple_slope", min: 0, max: 0.3, step: 0.005, unit: "" ),
+      Slider( id: "tile", label: "How large", tunable: "water.flow.ripple_tile_m", min: 1, max: 40, step: 0.5, unit: "m" ),
+      Slider( id: "speed", label: "Speed of the ripples", tunable: "water.flow.advect_scale", min: 0, max: 4, step: 0.1, unit: "x the water's" ),
+    ]),
   ],
   checks: [
+    ( id: "WA-32", look_for: "find ripples that show the plain colour, stay there, and step through the row Show only; largest part paints sky blue, downward ripples magenta, mirrored land green, glitter yellow, own colour cyan, bed orange, foam white", questions: [
+      "Which part shows the plain colour you see on the ripples?",
+      "Which colour covers those ripples in largest part?",
+      "Change the hour with that part shown: does its colour stay the same?",
+    ]),
+    ( id: "WA-31", look_for: "stand low beside the river, look along it, switch the row Ripples that mirror downwards, and change the hour", questions: [
+      "Is the grey on the ripples gone with the new setting?",
+      "Do the ripples now follow the light from noon to dusk?",
+      "Is the water still bright enough, or did it become too dark?",
+    ]),
+    ( id: "WA-30", look_for: "follow the water from the lake down to the end pool, switch the Ripples row, then look at the island, the side river and the delta from above", questions: [
+      "Do the ripples run with the water everywhere: round the island, out of the side river, down each arm of the delta?",
+      "Do they calm down into the lake and the end pool without a visible edge?",
+      "Is the water free of seams, stripes or patches where its direction turns?",
+      "Do the ripples look right in strength, size and speed, or which slider did you move?",
+    ]),
     ( id: "WA-29", look_for: "start over the lake and follow the water down to the end pool; then switch what the surface shows", questions: [
       "Does the lake run into the river without a seam, a step or an overlap?",
       "Does the side river join the main river as one water?",

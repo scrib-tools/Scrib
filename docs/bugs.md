@@ -90,6 +90,7 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 
 ## Water
 
+- BG-314 | fix built 2026-12-16, owner has not looked (WA-32): the second bounce took every water for bottomless (`medium_at_infinity`: one colour over the whole surface); it now shows this water's bed through its own depth, and its body over that depth. Panel row "Show only" (`water.show`) shows each part of the light alone | Ripples on water show one plain colour that does not follow the light (owner 2026-12-16: first "a grey color that doesn't seem to change with lighting", after the second bounce "it's still a plain color (dark blue)"). Facts and leads: `.sessions/water-next.md`. | visual-checks/terrain-water.md WA-31 | -
 - BG-24 | open | Surf failed: no surf at Seyda Neen, foam painted and wrong scale, no wet sand (2026-11-17). Owner 2026-12-16, rivers too: "the foam doesn't look great. never has ! the sea foam at the contact with the shore and in the rivers was very bad as well". | visual-checks/terrain-water.md WA-9 | WA-9
 - BG-25 | open | Generated rivers rejected as a whole: hard cut, z-fighting, constant width, floating, no groove, no flow (owner 2026-11-26 evening). Fix = the parked rivers refactor (ROADMAP Phase 4 World generation). | visual-checks/terrain-water.md WA-13; `docs/reviews/owner-sitting-2026-11-26-evening.md` | WA-13
 

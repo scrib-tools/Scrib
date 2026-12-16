@@ -426,8 +426,8 @@ pub(crate) fn bind_flow(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::{
         WaterFlowSettings as F, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_CYCLE_S, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS,
-        WATER_FLOW_ANISOTROPY, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN, WATER_FLOW_PHASE_NOISE,
-        WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
+        WATER_FLOW_ANISOTROPY, WATER_FLOW_DIRECTIONS, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN, WATER_FLOW_PHASE_NOISE,
+        WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
     };
     let _cycle = app.add_tunable(&WATER_FLOW_CYCLE_S).bind_resource(|f: &mut F, v| f.cycle_s = v);
     let _advect = app.add_tunable(&WATER_FLOW_ADVECT_SCALE).bind_resource(|f: &mut F, v| f.advect_scale = v);
@@ -446,6 +446,12 @@ pub(crate) fn bind_flow(app: &mut App) {
     let _streak = app.add_tunable(&WATER_FLOW_STREAK).bind_resource(|f: &mut F, v| f.streak = v);
     let _drift = app.add_tunable(&WATER_FLOW_DRIFT_MPS).bind_resource(|f: &mut F, v| f.drift_mps = v);
     let _aniso = app.add_tunable(&WATER_FLOW_ANISOTROPY).bind_resource(|f: &mut F, v| f.anisotropy = v);
+    // RF-6b: the same ripples on a network's one mesh.
+    let _directions = app.add_tunable(&WATER_FLOW_DIRECTIONS).bind_resource(|f: &mut F, v| f.directions = v);
+    let _calm = app.add_tunable(&WATER_FLOW_RIPPLE_FULL_MPS).bind_resource(|f: &mut F, v| f.ripple_full_mps = v);
+    // What a ripple that reflects downwards shows, on every water.
+    let _bounce = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SECOND_BOUNCE).bind_resource(|r: &mut WaterReflections, v| r.second_bounce = v);
+    let _show = app.add_tunable(&sf_water_bevy::WATER_SHOW).bind_resource(|s: &mut sf_water_bevy::WaterShow, v| *s = sf_water_bevy::WaterShow::named(v));
 }
 
 /// `--off underwater` (U3): the camera's medium is still tracked, but the frame is drawn as above

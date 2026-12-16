@@ -128,6 +128,18 @@ ripple grid, and reads the RF-1 flow; beyond it FL-2's speed foam, with a faded 
 shore breakers can feed the same grid later (BG-24, its own slice). **Test:** a patch in a 1 m/s current is 1 m
 downstream after 1 s; no sources: film and air only fall; no NaN.
 
+**Plan for all foam, 2026-12-16** (owner: "the foam doesn't look great. never has !", shore and rivers; no kludges, one general solution; then "try to do all at
+once"). Research: [first pass](../research/water-foam-2026-12-16.md), [second pass: code, industry, textures](../research/water-foam-2-2026-12-16.md) (wins where they differ).
+Every good open or shipped foam is one chain: sources, a carried field, a tiled texture cut by the amount, its own light, a bubble layer. One for sea, shore, rivers, rocks, falls, wakes:
+1. *FO-1, the look.* One foam function every water surface calls. A foam texture without visible repeats (hex tiling) cut by the amount: thin foam tears into holes,
+   threads, then is gone, never a fade; old foam is the same texture blurred; its own relief, light, shadow and roughness; a bubble layer under the surface. The cellular
+   lace goes (documented failure: "spider webs"). Ported from bevy-aqua `bevy-aqua-foam` 98d755f (MIT OR Apache-2.0, after Crest, MIT) and ocean-renderer-godot-csharp bea668b (MIT).
+2. *FO-2, the field.* World-space tiers round the camera (near fine, far coarse: one small grid shows a square without foam) holding fresh and settled foam; carried by the
+   current, each dying at its own rate (data). Sources are a list: wave crests, breaking and shallow shore water, the simulation's agitation, things standing in the water,
+   later falls and wakes. Replaces the shore band, the constant contact line and the speed foam.
+3. *FO-3, far rivers.* The network's mesh holds the resting *amount* only (the pattern stays the texture's); the field takes over near the camera without an edge.
+4. *Later:* foam and wetness left on sand.
+
 ## RF-5: wakes in the ripple grid (additions to R2, R3 and FL-7)
 
 From `src/wake.js`. Same wave-equation grid as our R2, with what R2 does not spec yet:
@@ -177,9 +189,9 @@ Horizon](../research/water-simulation-2026-12-16.md).
 | Step | Done when |
 |---|---|
 | RF-6a simulation, no Bevy (`sf_water`) | exact tests: still lake stays flat over an uneven bed; mass kept; a uniform channel reaches its Manning depth; dry stays dry; the arms round an island add up to the inflow |
-| RF-6b one mesh + test level (lake, river with island and rocks, side river, delta) | passed 2026-12-16 ("it's amazing"); ripples along the current still to do |
+| RF-6b one mesh + test level (lake, river with island and rocks, side river, delta) | passed 2026-12-16 ("it's amazing"); ripples along the current passed (WA-30), the wait at the start still to do |
 | RF-6c the Odai, its mouth, calm and storm | the owner looks; RF-1's solve and the dithered fades go |
-| RF-6d falls (FL-6) | the owner looks |
+| RF-6d falls (FL-6); after the water that reacts to the player and objects (owner 2026-12-16); `level-river` first gets more breaks in the terrain, for real falls | the owner looks |
 | RF-6e river dressing as a mod (owner 2026-12-16: later, once the main bricks stand) | see below |
 
 **RF-6e, what it asks of the bricks before it.** Owner: "if we want the simulation to be interesting, we'll have to edit a bit the terrain and add rocks in the
@@ -224,11 +236,13 @@ and `sample` inside a triangle. Not done: fewer triangles in calm rivers (cells 
 ground, its colliders and the solve; springs and drains beside it. `mw_environment_bevy::water_network` runs any ground, springs and drains on a worker thread, draws the one mesh with the present water material
 (the sea's small waves carried by the current) and answers the CPU query (`WorldspaceWater::add_network`). `water.network.show` paints level, speed or agitation instead. Scene `level-river` (WA-29).
 
-**Ripples without ribbon coordinates (chosen, not built).** The flow map techniques give each patch one uniform direction, as a pattern turned per pixel tears
-([Catlike, directional flow](https://catlikecoding.com/unity/tutorials/flow/directional-flow/), after van Hoesel's Tiled Directional Flow), but blend 4 tiles, need a flow texture and flatten where tiles mix.
-Ours: a fixed set of directions (24, a tunable) instead of tiles. A pixel takes the two nearest to its current, each through today's `ripple_layer` in mesh-local metres turned to that direction, and blends them by angle. Our pattern is a Gaussian
-field, so dividing by `sqrt(a² + b²)` keeps its contrast ([Heitz & Neyret 2018](https://hal.archives-ouvertes.fr/LJK/hal-01824773v1): for Gaussian inputs mean and variance are enough; abstract and summaries read, not the paper).
-On a straight river it is today's look exactly where the current lies on a direction, else two copies at most 7.5° off. 8 texture reads against 4 today.
+**Ripples without ribbon coordinates (built 2026-12-16, WA-30 passed).** A pattern turned per pixel tears; the flow map techniques give each patch one uniform direction
+([Catlike, directional flow](https://catlikecoding.com/unity/tutorials/flow/directional-flow/), after van Hoesel's Tiled Directional Flow), but blend 4 tiles, need a flow texture and show their grid where tiles mix.
+Ours: a fixed set of directions (`water.flow.directions`, 24) instead of tiles. A pixel reads the two nearest to its current, each through the ribbon's `ripple_layer` in metres of the mesh turned to that direction, each starting elsewhere in
+the pattern. The pattern is Gaussian, so the mix divided by `sqrt(a² + b²)` keeps its contrast (Heitz & Neyret 2018; formula read in [Burley, JCGT 8(4) 2019](https://jcgt.org/published/0008/04/02/), eq. 2, as the paper itself could not be fetched).
+Where two neighbours line up by chance (under 1 % of the surface) the mix is up to 1.4 times too strong: Burley names the same limit. Strength follows the current (`water.flow.ripple_full_mps`, 0.25): the ripples' share rises smoothly from 0, the
+wind's cascades take the rest, squares summing to 1. Def `WATER_CURRENT` = a flow without ribbon coordinates; the ribbon river's linked shader is unchanged but for one unused uniform slot. 8 texture reads against 4, and no cascades in a river.
+Twins: `flow_normals::{headings, heading, current_share}`. Not measured: GPU cost. Foam untouched.
 
 ### Earlier, sea-only (stopped 2026-12-16)
 

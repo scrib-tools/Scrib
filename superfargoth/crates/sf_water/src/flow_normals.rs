@@ -11,6 +11,14 @@
 //! - [`offset`] is where a phase reads the pattern: carried by the flow within a cycle, around a steady background
 //!   drift, so a reset never replays the same ripples (Sierra Water, `src/water.js` `shadeRiver`).
 //!
+//! - [`headings`] lays the pattern along a current of any direction without ribbon coordinates (RF-6b): turned point by point
+//!   it would tear, so it is read along the two nearest of a fixed set of directions. The idea of uniform patches blended into each
+//!   other is van Hoesel's ("Tiled Directional Flow", SIGGRAPH 2011 posters; read in Catlike Coding, "Directional Flow"), whose patches are
+//!   squares of the map: four reads, a map of the flow, and a visible grid where they mix. Patches here are directions, so nothing has a
+//!   place of its own on the water. Two independent Gaussian patterns mixed by `w` lose variance, given back by dividing by
+//!   `sqrt(w0² + w1²)` (Heitz & Neyret 2018; formula read in Burley, "On Histogram-Preserving Blending", JCGT 8(4) 2019, eq. 2).
+//!   [`current_share`] calms the pattern with the current.
+//!
 //! The fragment shader's twins are in `sf_water_bevy`'s `water_material.wesl`.
 
 use rustfft::num_complex::Complex32;
@@ -150,4 +158,40 @@ pub fn gain(w: [f32; 2], correlation: f32) -> f32 {
 #[must_use]
 pub fn offset(time: f32, phase: f32, cycle: f32, speed: f32, drift: f32) -> f32 {
     -drift * time - (speed - drift) * cycle * (phase - 0.5)
+}
+
+/// The two of `count` directions (evenly round the circle, 0 along `[1, 0]`) next to a current towards `flow` (any length), and
+/// each one's share of the slopes: the squares sum to 1, so two independent patterns keep one's contrast; a direction's share is 0,
+/// and leaves 0 smoothly, where the pair changes.
+#[must_use]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few directions
+pub fn headings(flow: [f32; 2], count: u32) -> [(u32, f32); 2] {
+    let count = count.max(1);
+    let turn = flow[1].atan2(flow[0]) / std::f32::consts::TAU;
+    let t = (turn - turn.floor()) * count as f32;
+    let past = t - t.floor();
+    let second = past * past * (3.0 - 2.0 * past);
+    let first = 1.0 - second;
+    let gain = (first * first + second * second).sqrt().recip();
+    let k = t.floor() as u32 % count;
+    [(k, first * gain), ((k + 1) % count, second * gain)]
+}
+
+/// Direction `k` of `count`: its unit vector, and where its pattern starts (tiles across and along it). Neighbours start far apart
+/// (the R2 sequence, Roberts 2018), so their patterns are independent; direction 0 starts at 0.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // a few directions
+pub fn heading(k: u32, count: u32) -> ([f32; 2], [f32; 2]) {
+    let k = k as f32;
+    let (sin, cos) = (std::f32::consts::TAU * k / count.max(1) as f32).sin_cos();
+    ([cos, sin], [(k * 0.754_877_7).fract(), (k * 0.569_840_3).fract()])
+}
+
+/// How much of the surface's slopes is the current's at `speed`, and how much the wind's: none of the current's on still water, all
+/// of it from `full` on. The squares sum to 1.
+#[must_use]
+pub fn current_share(speed: f32, full: f32) -> [f32; 2] {
+    let x = (speed / full.max(1e-3)).clamp(0.0, 1.0);
+    let own = x * x * (3.0 - 2.0 * x);
+    [own, (1.0 - own * own).max(0.0).sqrt()]
 }

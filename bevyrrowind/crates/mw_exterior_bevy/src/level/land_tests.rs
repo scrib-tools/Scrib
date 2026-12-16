@@ -128,6 +128,6 @@ fn the_river_labs_panel_binds_the_game() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
     assert!(kit.quick_keys().is_empty());
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-29"]);
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-32", "WA-31", "WA-30", "WA-29"]);
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
 }

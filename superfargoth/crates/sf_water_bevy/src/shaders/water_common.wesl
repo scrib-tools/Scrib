@@ -23,7 +23,7 @@ struct WaterParams {
     misc2: vec4<f32>,
     // Optics map: render-space XZ of cell (0, 0)'s centre, 1 / cell size, on 0/1.
     regions: vec4<f32>,
-    // SSPR: (wave distortion; reflection texel scale, 0 = off for this surface; plane level; 0).
+    // SSPR: (wave distortion; reflection texel scale, 0 = off for this surface; plane level; 1 = second bounce).
     reflection: vec4<f32>,
     // Shore waves (W-GERSTNER, `sf_water::ShoreWaves`): (ω per train rad/s ×3, previous frame's time s);
     // (offshore amplitude m, swash m, beach slope, band m); (land margin m, variation, noise origin
@@ -56,12 +56,14 @@ struct WaterParams {
     // gain, foam start m/s, foam full m/s); (foam cover at full speed; join fade 0..1, read with
     // `WATER_RIVERNESS`: 0 = the ribbon ends hard; the river's own ripples on 0/1, read with `WATER_RIBBON`; their
     // slope per texture unit); (the ripples' tiles per metre: broad across and along the river, fine across and
-    // along); (the drift so far along the river, broad and fine, tiles; drift m/s; 1 / streak).
+    // along); (the drift so far along the river, broad and fine, tiles; drift m/s; 1 / streak);
+    // (directions the ripples run in; current of full ripples m/s; 0, 0), read with `WATER_CURRENT`.
     flow: vec4<f32>,
     flow2: vec4<f32>,
     flow3: vec4<f32>,
     flow4: vec4<f32>,
     flow5: vec4<f32>,
+    flow6: vec4<f32>,
     // Surf shape (SF-2, `sf_water::SurfShape`; its height gain is already in `swash2.x`): (break
     // sharpness p when on, 0 = off (`--off surfskew`); breaker γ; steepen start; bore start); (bore full; skew at the end of the
     // steepening; skew of the full bore; bore loop cap); (minimum crest height at the break line m;

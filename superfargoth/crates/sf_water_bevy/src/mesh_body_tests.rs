@@ -65,6 +65,7 @@ fn world() -> (World, Schedule) {
     world.init_resource::<WaterShoreInput>();
     world.init_resource::<WaterRegionsInput>();
     world.init_resource::<WaterReflections>();
+    world.init_resource::<crate::WaterShow>();
     world.init_resource::<WaterSurfFoam>();
     world.init_resource::<WaterRain>();
     world.init_resource::<WaterRainSettings>();

@@ -397,6 +397,33 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-32: Which part of the water's light is the plain colour (`scene level-river`; BG-314, a diagnosis, not a look)
+
+Status: awaiting owner 2026-12-16. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (about a minute until the water is there).
+Panel: "Where the colour comes from" > "Show only" (`water.show`, every water surface): one part alone at its true brightness, the rest black; "largest part"
+paints sky blue, downward ripples magenta, mirrored land green, glitter yellow, own colour cyan, bed orange, foam white.
+Do: find ripples that show the plain colour, stay there, step through the row; then change the hour with the guilty part shown.
+Questions: the 3 in the kit (which part; which colour in "largest part"; does it stay the same when the hour changes).
+Known: the first switch away from "water" may take a moment (its own shader is compiled then).
+Reachable: `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `the_parts_of_the_water_light_show_alone`.
+
+### WA-31: Ripples that mirror downwards show water, not grey ground (`scene level-river`; every water, the sea too)
+
+Status: FAILED 2026-12-16 ("it's still a plain color (dark blue)"): BG-314. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river`.
+Why: the sky image the water reflects holds the atmosphere's ground (albedo 0.3) under the horizon; seen at 10 degrees, 23 % of a surface with slope 0.165 reflects that way, 43 % of the reflected light.
+Panel: "Ripples" > "Ripples that mirror downwards": off = grey ground (before) / on = water and sky (new), `water.reflection.second_bounce`.
+Do: stand low beside the river, look along it, switch the row, change the hour. Yes/no: the 3 questions in the kit (grey gone; follows the light; bright enough).
+Reachable: `the_river_labs_panel_binds_the_game`, `the_second_bounce_reaches_every_water_surface`, `every_lane_tunable_is_registered_by_the_water_setup`.
+
+### WA-30: Ripples along the current on the one water (RF-6b; `scene level-river`, `superfargoth/docs/specs/water-river-flow.md`)
+
+Status: PASSED by the owner 2026-12-16 (yes to all 4); the grey on the ripples is WA-31. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (as WA-29; the water appears about a minute after the level).
+Panel: Insert opens "One water", section "Ripples": off = the lake's waves slid along (before) / on = along the current (new); sliders strength, size, speed (defaults = WA-27's: 0.165, 20 m, 4).
+Do: follow the water from the lake to the end pool, switch the row, then look at the island, the side river and the delta from above (cameras `island`, `delta`).
+Yes/no: the 4 questions in the kit (run with the water everywhere; calm into lake and pool without an edge; no seams or patches where it turns; strength, size, speed).
+Known: the foam is untouched (its redesign is separate). Where fast water lies beside slow water (banks, rocks) ripples may be drawn out, as on the Odai.
+Reachable: `mw_exterior_bevy` `the_river_labs_panel_binds_the_game`; `mw_environment_bevy` `flow_tunables_bind_live`; `sf_water_bevy` `ribbon_attribute_only_on_rivers_that_carry_it` (a network's mesh takes this path, the Odai never).
+
 ### WA-29: One water from the lake to the pool (RF-6b; `scene level-river`, `superfargoth/docs/specs/water-river-flow.md`)
 
 Status: PASSED by the owner 2026-12-16 ("it's amazing"), rough; foam not ("doesn't look great. never has"): its own work, BG-24 and RF-4. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (10:00, clear, over the lake, looking down the river; F11 walks).

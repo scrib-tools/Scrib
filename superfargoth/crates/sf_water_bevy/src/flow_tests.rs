@@ -8,7 +8,7 @@ use bevy_render::render_resource::VertexAttribute;
 use bevy_shader::ShaderDefVal;
 
 use crate::flow::{phases, slots, WaterFlowSettings};
-use crate::material::{flow_attribute, ribbon_attribute, riverness_attribute, specialize_water, FLOW_LOCATION, RIBBON_LOCATION, RIVERNESS_LOCATION, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF, WATER_RIVERNESS_DEF};
+use crate::material::{flow_attribute, ribbon_attribute, riverness_attribute, specialize_water, FLOW_LOCATION, RIBBON_LOCATION, RIVERNESS_LOCATION, WATER_CURRENT_DEF, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF, WATER_RIVERNESS_DEF};
 use crate::mesh::{ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_RIVERNESS};
 
 /// The two phases are half a cycle apart, their weights sum to 1 and vanish where a phase wraps.
@@ -58,7 +58,8 @@ fn advected_blend_is_continuous_in_time() {
 #[allow(clippy::float_cmp)] // exact: the defaults pass through
 fn slots_wrap_on_whole_cycles_and_clamp() {
     let s = WaterFlowSettings::default();
-    let [flow, flow2, flow3, flow4, flow5] = slots(0.0, &s);
+    let [flow, flow2, flow3, flow4, flow5, flow6] = slots(0.0, &s);
+    assert_eq!((flow6.x, flow6.y), (24.0, s.ripple_full_mps));
     assert_eq!((flow.y, flow.z, flow.w), (s.cycle_s, s.advect_scale, s.phase_noise));
     assert_eq!((flow2.y, flow2.z, flow2.w, flow3.x), (s.normal_gain, s.foam_start_mps, s.foam_full_mps, s.foam));
     assert_eq!((flow3.y, flow3.z), (1.0, 1.0), "the join fade and the rivers' own ripples are on by default");
@@ -91,8 +92,8 @@ fn slots_wrap_on_whole_cycles_and_clamp() {
     let nan = WaterFlowSettings { cycle_s: f32::NAN, join_fade: f32::NAN, ..s };
     assert!(slots(5.0, &nan)[0].y > 0.0);
     assert_eq!(slots(5.0, &nan)[2].y, 1.0);
-    let nan = WaterFlowSettings { ripple_tile_m: 0.0, streak: f32::NAN, fine_ratio: f32::NAN, drift_mps: f32::NAN, ripple_slope: f32::NAN, ..s };
-    assert!(slots(5.0, &nan).iter().all(|v| v.is_finite()), "a bad bind reaches the shader");
+    let nan = WaterFlowSettings { ripple_tile_m: 0.0, streak: f32::NAN, fine_ratio: f32::NAN, drift_mps: f32::NAN, ripple_slope: f32::NAN, ripple_full_mps: f32::NAN, directions: 0, ..s };
+    assert!(slots(5.0, &nan).iter().all(|v| v.is_finite()) && slots(5.0, &nan)[5].min_element() >= 0.0 && slots(5.0, &nan)[5].x >= 1.0, "a bad bind reaches the shader");
     assert_eq!(slots(5.0, &WaterFlowSettings { join_fade: 0.0, ..s })[2].y, 0.0, "0 = the hard end");
 }
 
@@ -240,6 +241,18 @@ fn ribbon_attribute_only_on_rivers_that_carry_it() {
     specialize_water(&mut d, &river, true);
     let (v, f) = defs(&d);
     assert!(has(&v, WATER_RIBBON_DEF) && has(&f, WATER_RIBBON_DEF) && at(&d.vertex.buffers[0], RIBBON_LOCATION).is_some());
+    // RF-6b: a flowing mesh has its ripples along its ribbon or along the current itself, never both; still water neither.
+    assert!(!has(&v, WATER_CURRENT_DEF) && !has(&f, WATER_CURRENT_DEF), "a ribbon's river takes the network's path");
+    for (flow, uv, want) in [(true, false, true), (false, true, false), (false, false, false)] {
+        let layout = mesh(flow, uv);
+        let mut d = descriptor(&layout);
+        specialize_water(&mut d, &layout, true);
+        let (v, f) = defs(&d);
+        assert_eq!((has(&v, WATER_CURRENT_DEF), has(&f, WATER_CURRENT_DEF)), (want, want), "flow {flow}, uv {uv}");
+        let mut clipmap = descriptor(&layout);
+        specialize_water(&mut clipmap, &layout, false);
+        assert!(!has(&defs(&clipmap).1, WATER_CURRENT_DEF), "the sea");
+    }
 }
 
 /// The ripples' texture as the GPU gets it: every mip's bytes there, tiled, anisotropic.

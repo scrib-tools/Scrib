@@ -13,6 +13,11 @@
 //! one frozen texture, a broad one drawn out along the river and a fine one drawn out across it, carried only by
 //! the flow and laid out along the river's bends. `water.flow.ripples` off reads the cascades as before.
 //!
+//! A mesh that carries a flow but no ribbon coordinates (a network's one mesh, RF-6b: lakes, rivers, islands, deltas) gets
+//! `WATER_CURRENT`: the same two layers read along the two directions nearest to the current
+//! (`sf_water::flow_normals::headings`, [`WATER_FLOW_DIRECTIONS`]), in metres of the mesh, taking over from the wind's small waves as
+//! the water speeds up ([`WATER_FLOW_RIPPLE_FULL_MPS`]).
+//!
 //! [`phases`] is the CPU twin of the shader's `flow_phases`; [`slots`] fills the uniform.
 
 use bevy_asset::{Assets, RenderAssetUsages};
@@ -145,6 +150,22 @@ pub const WATER_FLOW_ANISOTROPY: Def<u32> = def!(count "water.flow.anisotropy" =
     .source(Source::Guess)
     .group(Group::Water);
 
+/// `water.flow.directions`: how many directions the ripples of a water without ribbon coordinates can run in.
+pub const WATER_FLOW_DIRECTIONS: Def<u32> = def!(count "water.flow.directions" = 24)
+    .range(4, 90)
+    .unit(Unit::Count)
+    .help("Ripples of simulated inland water: directions the pattern is laid out in, the two nearest to the current are mixed (more = truer to the current, more mixing where it turns; same cost)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.flow.ripple_full_mps`: current at which a simulated water's surface is all the current's ripples.
+pub const WATER_FLOW_RIPPLE_FULL_MPS: Def<f32> = def!(float "water.flow.ripple_full_mps" = 0.25)
+    .range(0.01, 5.0)
+    .unit(Unit::None)
+    .help("Ripples of simulated inland water: current in m/s at which they are at full strength; slower water calms down to the small wind waves of a lake")
+    .source(Source::Guess)
+    .group(Group::Water);
+
 /// `water.join.fade`: how far a river's ribbon thins out over a join's mixing zone
 /// ([`crate::mesh::ATTRIBUTE_WATER_RIVERNESS`]); 0 = the ribbon ends hard over the water it joins.
 pub const WATER_JOIN_FADE: Def<f32> = def!(float "water.join.fade" = 1.0)
@@ -177,6 +198,10 @@ pub struct WaterFlowSettings {
     pub streak: f32,
     pub drift_mps: f32,
     pub anisotropy: u32,
+    /// [`WATER_FLOW_DIRECTIONS`].
+    pub directions: u32,
+    /// [`WATER_FLOW_RIPPLE_FULL_MPS`].
+    pub ripple_full_mps: f32,
 }
 
 impl Default for WaterFlowSettings {
@@ -198,6 +223,8 @@ impl Default for WaterFlowSettings {
             streak: WATER_FLOW_STREAK.default_value(),
             drift_mps: WATER_FLOW_DRIFT_MPS.default_value(),
             anisotropy: WATER_FLOW_ANISOTROPY.default_value(),
+            directions: WATER_FLOW_DIRECTIONS.default_value(),
+            ripple_full_mps: WATER_FLOW_RIPPLE_FULL_MPS.default_value(),
         }
     }
 }
@@ -218,14 +245,15 @@ pub fn phases(t: f32) -> [(f32, f32); 2] {
     [(a, weight(a)), (b, weight(b))]
 }
 
-/// The uniform's `flow` to `flow5` slots (`water_common.wesl` `WaterParams`): (cycle
+/// The uniform's `flow` to `flow6` slots (`water_common.wesl` `WaterParams`): (cycle
 /// clock s, wrapped at the cycle; cycle s; advection scale; phase noise share), (phase noise cells
 /// per noise period; normal gain; foam start m/s; foam full m/s), (foam cover; join fade;
 /// own ripples on 0/1; ripple slope per texture unit), (the broad layer's tiles per metre across and along the
-/// river; the fine layer's), (the drift's way so far, broad and fine, in tiles; drift m/s; 1 / streak). The clock
+/// river; the fine layer's), (the drift's way so far, broad and fine, in tiles; drift m/s; 1 / streak), (directions; current of full
+/// ripples m/s; 0, 0). The clock
 /// wraps on whole cycles, so the shader's phase (`clock / cycle`) never jumps.
-#[allow(clippy::cast_possible_truncation)]
-pub(crate) fn slots(time: f64, s: &WaterFlowSettings) -> [Vec4; 5] {
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // (a few directions)
+pub(crate) fn slots(time: f64, s: &WaterFlowSettings) -> [Vec4; 6] {
     let cycle = if s.cycle_s.is_finite() { s.cycle_s.max(MIN_CYCLE_S) } else { MIN_CYCLE_S };
     let clock = time.rem_euclid(f64::from(cycle)) as f32;
     let start = s.foam_start_mps.max(0.0);
@@ -243,6 +271,7 @@ pub(crate) fn slots(time: f64, s: &WaterFlowSettings) -> [Vec4; 5] {
         Vec4::new(s.foam.clamp(0.0, 1.0), if s.join_fade.is_finite() { s.join_fade.clamp(0.0, 1.0) } else { 1.0 }, f32::from(u8::from(s.ripples)), finite(s.ripple_slope, 0.0, 0.0) * sf_water::flow_normals::FLOW_SLOPE_SIGMAS),
         Vec4::new(broad, broad / streak, fine / streak, fine),
         Vec4::new(drifted(broad / streak), drifted(fine), drift, streak.recip()),
+        Vec4::new(s.directions.clamp(1, 360) as f32, finite(s.ripple_full_mps, 1e-3, 1.0), 0.0, 0.0),
     ]
 }
 
