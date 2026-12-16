@@ -210,25 +210,29 @@ fn the_higher_priority_is_drawn_first_and_one_a_frame() {
         app.update();
         std::thread::sleep(Duration::from_millis(1));
     }
-    let mut order: Vec<usize> = Vec::new();
+    // Each picture is drawn in its own shade, so that it tells when it was drawn: they are finished on other threads, two in
+    // one frame now and then, in any order.
+    let mut shades: Vec<Option<u8>> = vec![None; asked.len()];
     for _ in 0..5000 {
-        let before = order.len();
-        for (i, (picture, priority)) in asked.iter().enumerate() {
-            let state = app.world_mut().resource_mut::<Pictures>().ask(picture, *priority);
-            if matches!(state, PictureState::Ready(_)) && !order.contains(&i) {
-                order.push(i);
+        for ((picture, priority), shade) in asked.iter().zip(&mut shades) {
+            if let PictureState::Ready(image) = app.world_mut().resource_mut::<Pictures>().ask(picture, *priority) {
+                let images = app.world().resource::<Assets<Image>>();
+                *shade = Some(images.get(&image).and_then(|i| i.data.as_ref()).expect("pixels")[0]);
             }
         }
-        assert!(order.len() <= before + 1, "two in one frame");
-        if order.len() == 4 {
+        if shades.iter().all(Option::is_some) {
             break;
         }
         let drawn_before = drawn(&app);
+        app.world_mut().resource_mut::<Gpu>().pixel = [50 * (u8::try_from(drawn_before).expect("few") + 1), 100, 50, 255];
         app.update();
-        assert!(drawn(&app) <= drawn_before + 1);
+        assert!(drawn(&app) <= drawn_before + 1, "two in one frame");
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(order, [1, 3, 2, 0]);
+    assert!(shades.iter().all(Option::is_some), "{shades:?}");
+    let mut order: Vec<usize> = (0..shades.len()).collect();
+    order.sort_by_key(|&i| shades[i]);
+    assert_eq!(order, [1, 3, 2, 0], "{shades:?}");
 }
 
 /// The finished picture's pixels, kept before the render world takes them.
