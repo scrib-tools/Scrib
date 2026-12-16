@@ -25,6 +25,7 @@ import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLE
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 @if(WATER_RIVERNESS) import bevy_pbr::render::mesh_view_bindings::globals;
 @if(WATER_RIVERNESS) import bevy_pbr::render::utils::interleaved_gradient_noise;
+import package::shaders::water_foam::foam_look;
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
 import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, calculate_F0_dielectric};
@@ -53,7 +54,8 @@ import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack
 @group(constants::MATERIAL_BIND_GROUP) @binding(115) var caustics_sampler: sampler;
 // The rivers' own ripples (FL-2, `sf_water::flow_normals`: slopes RG, foam mask B), repeat + anisotropic.
 @if(WATER_RIBBON || WATER_CURRENT) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ripples: texture_2d<f32>;
-@if(WATER_RIBBON || WATER_CURRENT) @group(constants::MATERIAL_BIND_GROUP) @binding(117) var ripples_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(118) var foam_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(117) var ripples_sampler: sampler;
 
 struct WaterVertex {
     @location(0) position: vec3<f32>,
@@ -465,6 +467,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     @if(WATER_RIBBON) let ribbon_dy = dpdy(in.ribbon);
     @if(WATER_CURRENT) let place_dx = dpdx(in.place);
     @if(WATER_CURRENT) let place_dy = dpdy(in.place);
+    let foam_dx = dpdx(in.lagrangian);
+    let foam_dy = dpdy(in.lagrangian);
     if covered_by_finer(water, in.ring, in.lagrangian, camera.xz) {
         discard;
     }
@@ -687,9 +691,14 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let trains = water.swash2.x > 0.0;
     var foam = saturate(whitecap * look.whitecaps);
     var foam_rgb = vec3(0.8);
+    // FO-1 (`water.foam_look`): the sources below give a smooth amount, one function draws it.
+    let textured = water.foam_look.x > 0.5;
+    var foam_fresh = foam;
+    var foam_rough = 0.9;
+    var air = 0.0;
     // White water on a fast river (`WATER_FLOW`): foam cover rising with the flow speed.
     @if(WATER_FLOW) {
-        foam = max(foam, mask * water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));
+        foam = max(foam, select(mask, 1.0, textured) * water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));
     }
     let band = water.misc2.y;
     if !(surf_on && trains) && sh.x < band && look.shore_foam > 0.0 {
@@ -713,7 +722,14 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         let vertical = select(1e6, path * abs(V.y), valid && path < 1e5);
         let birth = select(0.0, surf_birth(water, gw.breaking) * saturate(look.shore_foam), trains);
         let reach = look.contact * (1.0 + water.surf5.z);
-        if birth > 0.0 || (look.contact > 1e-3 && vertical < reach) {
+        if textured {
+            // The same breakers and water's edge without their lace (`detail` 0).
+            let theta = atan2(gw.crest, gw.crest_cos);
+            let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam) * select(0.0, 1.0, trains), 0.0));
+            foam_fresh = (foam * foam + t.coverage * t.fresh) / max(foam + t.coverage, 1e-4);
+            foam = 1.0 - (1.0 - foam) * (1.0 - t.coverage);
+            body *= 1.0 + t.glow;
+        } else if birth > 0.0 || (look.contact > 1e-3 && vertical < reach) {
             let cells = max(water.surf2.x, 1.0);
             let cell_m = 1024.0 / cells;
             let uv = fract((water.shore3.zw + in.lagrangian) / 1024.0);
@@ -743,9 +759,40 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
     }
 
+    if textured {
+        let amount = saturate(foam * water.foam_look4.z);
+        foam = 0.0;
+        if amount > 1e-3 {
+            // A river's foam rides the current itself, two copies overlaid as the ripples are; anything else its own points.
+            var carried = array<vec2<f32>, 2>(vec2(0.0), vec2(0.0));
+            var shares = vec2(1.0, 0.0);
+            var copies = 1u;
+            @if(WATER_FLOW) {
+                if speed > 0.0 {
+                    let noise = sw_noise(fract((water.shore3.zw + in.lagrangian) / 1024.0), u32(max(water.flow2.x, 1.0)), FLOW_NOISE_SEED);
+                    let ph = flow_phases(water.flow.x / max(water.flow.y, 1e-3) + water.flow.w * noise);
+                    let way = in.flow * water.flow.y;
+                    carried = array<vec2<f32>, 2>(-way * ph.x, -way * ph.y);
+                    shares = ph.zw;
+                    copies = 2u;
+                }
+            }
+            let f = foam_look(water, foam_texture, ripples_sampler, in.lagrangian, foam_dx, foam_dy, carried, shares, copies, amount, foam_fresh, V);
+            foam = f.cover;
+            let age = 1.0 - saturate(foam_fresh);
+            let hue = body / max(max(body.r, max(body.g, body.b)), 1e-4);
+            foam_rgb = mix(water.foam_look3.x, water.foam_look3.y, age) * mix(vec3(1.0), hue, water.foam_look3.z * age);
+            foam_rough = water.foam_look3.w;
+            // Air under the surface: the water's own hue, brighter, and less of the bed through it.
+            air = f.bubbles;
+            body = mix(body, foam_rgb * hue, air);
+            N = normalize(N + select(-1.0, 1.0, is_front) * vec3(-f.slope.x, 0.0, -f.slope.y));
+        }
+    }
+
     var pbr = pbr_input_new();
     pbr.material.base_color = vec4(mix(body, foam_rgb, foam), 1.0);
-    pbr.material.perceptual_roughness = mix(roughness, 0.9, foam);
+    pbr.material.perceptual_roughness = mix(roughness, foam_rough, foam);
     pbr.material.metallic = 0.0;
     // F0 = 0.16 r^2 = 0.02 (water).
     pbr.material.reflectance = vec3(0.354);
@@ -840,9 +887,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
     }
     let fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
-    color += (1.0 - fresnel) * (1.0 - foam) * behind * transmittance;
+    color += (1.0 - fresnel) * (1.0 - foam) * (1.0 - air) * behind * transmittance;
     @if(WATER_TERMS) {
-        terms.bed = (1.0 - fresnel) * (1.0 - foam) * behind * transmittance;
+        terms.bed = (1.0 - fresnel) * (1.0 - foam) * (1.0 - air) * behind * transmittance;
         terms.sky *= view.exposure;
         terms.down *= view.exposure;
         color = show_terms(terms, u32(water.surf5.w));

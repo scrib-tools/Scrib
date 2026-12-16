@@ -586,6 +586,8 @@ pub struct WaterImages {
     pub caustics_dims: Option<CausticsDims>,
     /// The rivers' own ripples (`flow::ripples_image`, FL-2).
     pub ripples: Handle<Image>,
+    /// The foam texture (`sf_water::foam_pattern`).
+    pub foam: Handle<Image>,
     /// FFT grid of the wave images.
     pub resolution: usize,
     snapshot_size: UVec2,
@@ -602,6 +604,7 @@ impl Plugin for WaterPlugin {
         }
         load_shader_library!(app, "shaders/water_common.wesl");
         load_shader_library!(app, "shaders/water_light.wesl");
+        load_shader_library!(app, "shaders/water_foam.wesl");
         embedded_asset!(app, "shaders/water_material.wesl");
         embedded_asset!(app, "shaders/water_fft.wesl");
         embedded_asset!(app, "shaders/water_gate.wesl");
@@ -777,6 +780,7 @@ fn create_images(mut commands: Commands, mut images: ResMut<Assets<Image>>, qual
         caustics: images.add(caustics::caustics_image(None)),
         caustics_dims: None,
         ripples: images.add(flow::ripples_image(flow.anisotropy)),
+        foam: images.add(flow::foam_image(&sf_water::foam_pattern::generated(256), 256)),
         resolution: n,
         snapshot_size: UVec2::ONE,
         reflection_size: UVec2::ONE,
@@ -1227,6 +1231,11 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         shape: shape[0],
         shape2: shape[1],
         shape3: shape[2],
+        // Off until its settings are wired (FO-1, water-river-flow.md RF-4): the older foam.
+        foam_look: Vec4::ZERO,
+        foam_look2: Vec4::ZERO,
+        foam_look3: Vec4::ZERO,
+        foam_look4: Vec4::ZERO,
         regions,
         reflection: match s.reflection {
             // Only the surface at the mirrored level reads the SSPR; others keep the environment map.
@@ -1367,6 +1376,7 @@ fn drive(
                 || e.regions != images.regions
                 || e.caustics != images.caustics
                 || e.ripples != images.ripples
+                || e.foam != images.foam
         });
         if stale && let Some(mut m) = materials.get_mut(&handle.0) {
             m.extension = WaterExt::new(&images, p).with_mesh(m.extension.mesh);

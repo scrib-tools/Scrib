@@ -87,6 +87,13 @@ struct WaterParams {
     caustics5: vec4<f32>,
     // Plane depths, m (plane k = caustics_depths[k / 4][k % 4]).
     caustics_depths: array<vec4<f32>, 2>,
+    // The foam texture's look (FO-1, `water_foam.wesl`): (on 0/1; its tiles, lattice corners across and lattice row pairs down per
+    // noise period); (edge softness fresh, aged; mips an aged foam is blurred by; relief m); (albedo fresh, aged; aged tint;
+    // roughness); (air under the surface 0-1, its depth m; amount scale; lattice blend exponent).
+    foam_look: vec4<f32>,
+    foam_look2: vec4<f32>,
+    foam_look3: vec4<f32>,
+    foam_look4: vec4<f32>,
     // Optics table for the map, 3 vec4 per entry: (absorption, whitecaps), (scattering, contact
     // depth), (roughness, shore foam, caustics, 0).
     looks: array<vec4<f32>, 24>,

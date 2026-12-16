@@ -23,6 +23,7 @@ mod flow_field_tests;
 pub mod flow_normals;
 #[cfg(test)]
 mod flow_normals_tests;
+pub mod foam_pattern;
 pub mod joins;
 #[cfg(test)]
 mod joins_tests;

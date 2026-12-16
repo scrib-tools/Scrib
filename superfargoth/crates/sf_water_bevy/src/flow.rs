@@ -288,6 +288,16 @@ pub(crate) fn ripples_image(anisotropy: u32) -> Image {
     image
 }
 
+/// A grey, square, tiling picture as the foam texture (a blank one when it has another shape).
+pub(crate) fn foam_image(grey: &[u8], px: u32) -> Image {
+    let t = sf_water::foam_pattern::foam_pattern(grey, px).unwrap_or(sf_water::foam_pattern::FoamPattern { px: 1, mips: 1, data: vec![127, 127, 127, 255] });
+    let mut image = Image::new_uninit(Extent3d { width: t.px, height: t.px, depth_or_array_layers: 1 }, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::all());
+    image.data = Some(t.data);
+    image.texture_descriptor.mip_level_count = t.mips;
+    image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
+    image
+}
+
 fn ripples_sampler(anisotropy: u32) -> ImageSampler {
     ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,

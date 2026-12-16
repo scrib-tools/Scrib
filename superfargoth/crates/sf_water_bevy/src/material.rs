@@ -127,6 +127,13 @@ pub struct WaterParams {
     pub caustics5: Vec4,
     /// Plane depths, m (plane `k` = `caustics_depths[k/4][k%4]`).
     pub caustics_depths: [Vec4; 2],
+    /// The foam texture's look (FO-1, `water_foam.wesl`): (on 0/1; its tiles, lattice corners across and lattice row pairs down
+    /// per noise period); (edge softness fresh, aged; mips an aged foam is blurred by; relief m); (albedo fresh, aged; aged tint;
+    /// roughness); (air under the surface 0-1, its depth m; amount scale; lattice blend exponent). All 0: the older foam.
+    pub foam_look: Vec4,
+    pub foam_look2: Vec4,
+    pub foam_look3: Vec4,
+    pub foam_look4: Vec4,
     /// Optics table of the map, 3 per entry: (absorption, whitecaps), (scattering, contact depth),
     /// (roughness, shore foam, caustics, 0).
     pub looks: [Vec4; 24],
@@ -205,6 +212,9 @@ pub struct WaterExt {
     #[texture(116)]
     #[sampler(117)]
     pub ripples: Handle<Image>,
+    /// The foam texture (`sf_water::foam_pattern`: pattern R, its slope GB), read with the ripples' sampler.
+    #[texture(118)]
+    pub foam: Handle<Image>,
 }
 
 impl WaterExt {
@@ -223,6 +233,7 @@ impl WaterExt {
             regions: images.regions.clone(),
             caustics: images.caustics.clone(),
             ripples: images.ripples.clone(),
+            foam: images.foam.clone(),
         }
     }
 

@@ -134,6 +134,9 @@ Every good open or shipped foam is one chain: sources, a carried field, a tiled 
 1. *FO-1, the look.* One foam function every water surface calls. A foam texture without visible repeats (hex tiling) cut by the amount: thin foam tears into holes,
    threads, then is gone, never a fade; old foam is the same texture blurred; its own relief, light, shadow and roughness; a bubble layer under the surface. The cellular
    lace goes (documented failure: "spider webs"). Ported from bevy-aqua `bevy-aqua-foam` 98d755f (MIT OR Apache-2.0, after Crest, MIT) and ocean-renderer-godot-csharp bea668b (MIT).
+   *State 2026-12-16: core built, not switched on.* `water_foam.wesl` `foam_look`, called by every water surface when `foam_look.x` is 1 (`drive` still sends 0: the older foam).
+   The texture's levels are equalised (`sf_water::foam_pattern`), so an amount of foam is the share of surface covered, for any picture; two copies on moving water get
+   `1 - (1 - a)^w` each, so the cover never pulses. Left: the settings, reading `framework/water/foam/*.png`, the panel rows, WA-33.
 2. *FO-2, the field.* World-space tiers round the camera (near fine, far coarse: one small grid shows a square without foam) holding fresh and settled foam; carried by the
    current, each dying at its own rate (data). Sources are a list: wave crests, breaking and shallow shore water, the simulation's agitation, things standing in the water,
    later falls and wakes. Replaces the shore band, the constant contact line and the speed foam.
