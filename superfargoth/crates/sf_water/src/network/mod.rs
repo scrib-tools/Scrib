@@ -1,0 +1,636 @@
+//! One water per network (RF-6, `water-river-flow.md`): ground, inflows and outlets in; level, depth, current and
+//! agitation at every point out, at rest. Lakes, outlets, side rivers, islands and delta arms are only ground.
+//!
+//! Shallow-water equations on a staggered grid, levels in the cells and speeds on the faces. As in the semi-implicit
+//! schemes after Casulli (read here: Busto & Dumbser 2023, arXiv 2301.08823, eq. 6-20) the current carries its momentum
+//! explicitly, and gravity and the levels are solved together, so the speed of waves in a deep lake sets no limit. The
+//! depth at a face is the upstream one (Chentanez & Müller 2010, eq. 5-6) over the higher of the two beds: still water
+//! stays still over any bed, no depth goes below zero, nothing is lost. We only want the state at rest, so time is a
+//! means: each face takes the step its own current allows, the levels a step that grows without end.
+
+mod flow;
+mod grid;
+mod lu;
+mod surface;
+#[cfg(test)]
+mod measure_tests;
+#[cfg(test)]
+mod surface_tests;
+#[cfg(test)]
+mod tests;
+
+use glam::DVec2;
+use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
+
+use flow::{Change, Flow};
+use grid::{Grid, Ground, Map, Node};
+pub use surface::NetworkMesh;
+
+/// First step of the levels, and how it grows.
+const STEP_FIRST: f64 = 5.0; // tunables: const (maths: the resting state does not depend on it)
+const STEP_GROWTH: f64 = 1.5; // tunables: const (maths: as above)
+const STEP_LAST: f64 = 1e8; // tunables: const (maths: as above)
+/// Steps between two looks at the water's edge.
+const EDGE_EVERY: u32 = 4; // tunables: const (maths: a new grid costs several steps)
+/// Steps of the first window the water is watched over, and how the next ones grow while two in a row disagree.
+const WATCH: u32 = 20; // tunables: const (maths: calm water passes with the first two)
+const WATCH_GROWTH: [u32; 2] = [3, 2]; // tunables: const (maths: what swings has a steady mean only over many swings)
+/// Longest run without inertia, steps.
+const LEVELS_FIRST: u32 = 60; // tunables: const (maths: a first guess; the steps after it find the rest)
+/// Grids laid again over the settled water.
+const ROUNDS: u32 = 4; // tunables: const (maths: ends a shore that keeps moving across one cell)
+
+/// `water.network.cell_m`: [`NetworkSettings::cell_m`].
+pub const NETWORK_CELL_M: Def<f64> = def!("water.network.cell_m" = 1.0_f64)
+    .range(0.1, 16.0)
+    .unit(Unit::Meters)
+    .help("Simulated inland water: smallest cell, used along every shore and in narrow rivers")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.coarser`: [`NetworkSettings::coarser`].
+pub const NETWORK_COARSER: Def<u32> = def!("water.network.coarser" = 4_u32)
+    .range(0, 8)
+    .unit(Unit::Count)
+    .help("Simulated inland water: how many times a cell may double in size far from the shore")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.to_shore`: [`NetworkSettings::to_shore`].
+pub const NETWORK_TO_SHORE: Def<u32> = def!("water.network.to_shore" = 3_u32)
+    .range(1, 16)
+    .unit(Unit::Count)
+    .help("Simulated inland water: cells of one size between the shore and the next bigger size")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.manning_n`: [`NetworkSettings::manning`].
+pub const NETWORK_MANNING_N: Def<f64> = def!("water.network.manning_n" = 0.035_f64)
+    .range(0.01, 0.2)
+    .unit(Unit::Ratio)
+    .help("Simulated inland water: Manning roughness n of the bed, s/m^(1/3) (higher = slower, deeper)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.film_m`: [`NetworkSettings::film_m`].
+pub const NETWORK_FILM_M: Def<f64> = def!("water.network.film_m" = 0.02_f64)
+    .range(0.001, 0.5)
+    .unit(Unit::Meters)
+    .help("Simulated inland water: ground under less water than this counts as dry")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.courant`: [`NetworkSettings::courant`].
+pub const NETWORK_COURANT: Def<f64> = def!("water.network.courant" = 0.7_f64)
+    .range(0.1, 10.0)
+    .unit(Unit::Ratio)
+    .help("Simulated inland water: how often a cell's water is exchanged in one step (higher = rests sooner, may swing)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.rest_m_per_min`: [`NetworkSettings::rest_m_per_min`].
+pub const NETWORK_REST_M_PER_MIN: Def<f64> = def!("water.network.rest_m_per_min" = 0.01_f64)
+    .range(1e-6, 1.0)
+    .unit(Unit::Meters)
+    .help("Simulated inland water: at rest once the mean level moves less than this in a minute, metres")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.rest_share`: [`NetworkSettings::rest_share`].
+pub const NETWORK_REST_SHARE: Def<f64> = def!("water.network.rest_share" = 0.99_f64)
+    .range(0.5, 1.0)
+    .unit(Unit::Ratio)
+    .help("Simulated inland water: share of the wet area that must be at rest (a steep lip may go on trembling)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.rest_outflow`: [`NetworkSettings::rest_outflow`].
+pub const NETWORK_REST_OUTFLOW: Def<f64> = def!("water.network.rest_outflow" = 0.01_f64)
+    .range(1e-6, 0.5)
+    .unit(Unit::Ratio)
+    .help("Simulated inland water: at rest once what leaves equals what comes in, within this share")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+/// `water.network.steps`: [`NetworkSettings::steps`].
+pub const NETWORK_STEPS: Def<u32> = def!("water.network.steps" = 2000_u32)
+    .range(1, 100_000)
+    .unit(Unit::Count)
+    .help("Simulated inland water: most steps a network gets before it is reported as not settled")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Restart)
+    .group(Group::Water);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NetworkSettings {
+    /// Smallest cell, metres.
+    pub cell_m: f64,
+    /// Doublings of it allowed far from the shore.
+    pub coarser: u32,
+    /// Cells of a size between the shore and the next size.
+    pub to_shore: u32,
+    pub manning: f64,
+    /// Depth under which ground counts as dry, metres.
+    pub film_m: f64,
+    pub courant: f64,
+    /// Rest, in terms of what can be seen: the mean level of a cell moves less than this in a minute of its own time...
+    pub rest_m_per_min: f64,
+    /// ...on this share of the wet area...
+    pub rest_share: f64,
+    /// ...and what leaves is within this share of what comes in.
+    pub rest_outflow: f64,
+    pub steps: u32,
+    /// Worker threads; the result is the same for any number.
+    pub threads: usize,
+}
+
+impl Default for NetworkSettings {
+    fn default() -> Self {
+        Self {
+            cell_m: NETWORK_CELL_M.default_value(),
+            coarser: NETWORK_COARSER.default_value(),
+            to_shore: NETWORK_TO_SHORE.default_value(),
+            manning: NETWORK_MANNING_N.default_value(),
+            film_m: NETWORK_FILM_M.default_value(),
+            courant: NETWORK_COURANT.default_value(),
+            rest_m_per_min: NETWORK_REST_M_PER_MIN.default_value(),
+            rest_share: NETWORK_REST_SHARE.default_value(),
+            rest_outflow: NETWORK_REST_OUTFLOW.default_value(),
+            steps: NETWORK_STEPS.default_value(),
+            threads: 1, // tunables: const (maths: the result is the same for any number; the host gives its own)
+        }
+    }
+}
+
+/// A piece of the plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Area {
+    Disc { centre: DVec2, radius: f64 },
+    /// Everything within `half_width` of a line.
+    Band { from: DVec2, to: DVec2, half_width: f64 },
+}
+
+impl Area {
+    #[must_use]
+    pub fn contains(&self, p: DVec2) -> bool {
+        match *self {
+            Self::Disc { centre, radius } => p.distance_squared(centre) <= radius * radius,
+            Self::Band { from, to, half_width } => {
+                let along = to - from;
+                let t = ((p - from).dot(along) / along.length_squared().max(1e-12)).clamp(0.0, 1.0);
+                p.distance_squared(from + along * t) <= half_width * half_width
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn bounds(&self) -> (DVec2, DVec2) {
+        match *self {
+            Self::Disc { centre, radius } => (centre - radius, centre + radius),
+            Self::Band { from, to, half_width } => (from.min(to) - half_width, from.max(to) + half_width),
+        }
+    }
+
+    #[must_use]
+    pub fn middle(&self) -> DVec2 {
+        let (lo, hi) = self.bounds();
+        (lo + hi) * 0.5
+    }
+}
+
+/// Water coming in, spread over the low ground of `area`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inflow {
+    pub area: Area,
+    /// m³/s.
+    pub discharge: f64,
+}
+
+/// Where water leaves. The area must part the network from what lies beyond: no water is simulated behind it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outlet {
+    pub area: Area,
+    /// The level outside (the sea); `None` where the water drops away (a fall, the map's edge).
+    pub level: Option<f64>,
+}
+
+/// Standing water to start from: all ground under `level` connected to `at`. A lake nothing flows through stays so.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pool {
+    pub at: DVec2,
+    pub level: f64,
+}
+
+/// One connected water.
+pub struct NetworkInput<'a> {
+    /// The ground's height at a world XZ, `None` where the world ends (a wall).
+    pub ground: &'a (dyn Fn(DVec2) -> Option<f64> + Sync),
+    pub inflows: &'a [Inflow],
+    pub outlets: &'a [Outlet],
+    pub pools: &'a [Pool],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NetworkError {
+    /// No ground under the inflow here.
+    NoGround(DVec2),
+    /// Water from here reaches no outlet.
+    NoWayOut(DVec2),
+}
+
+/// How the solve ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rest {
+    /// `false`: the water still moved when the steps ran out; the fields below say how much.
+    pub settled: bool,
+    pub steps: u32,
+    /// Grids the water was solved on.
+    pub grids: u32,
+    /// Share of the wet area whose level moves less than [`NetworkSettings::rest_m_per_min`].
+    pub share: f64,
+    /// The cells that move most: where, metres a minute. Told openly, also when the water counts as at rest.
+    pub worst: Vec<(DVec2, f64)>,
+    /// Share of the wet area that goes up and down by more than that many metres round its resting level, and the places
+    /// that do most, metres between highest and lowest. Fast water at its critical depth never stands quite still.
+    pub trembling: f64,
+    pub trembles: Vec<(DVec2, f64)>,
+    pub inflow: f64,
+    /// Water leaving by each outlet, m³/s.
+    pub outflow: Vec<f64>,
+}
+
+/// The water at a point.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NetworkSample {
+    pub level: f64,
+    pub depth: f64,
+    /// World XZ, m/s.
+    pub current: DVec2,
+    /// Speed of the turbulence, m/s: the cube root of the energy lost per kilogram and second times the depth. Calm water is near 0.
+    pub agitation: f64,
+}
+
+/// A cell of the solution, wet or beside the water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NetworkCell {
+    pub centre: DVec2,
+    pub size: f64,
+    pub bed: f64,
+    pub water: NetworkSample,
+}
+
+/// A network at rest.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Network {
+    grid: Grid,
+    levels: u8,
+    film: f64,
+    water: Vec<NetworkSample>,
+    discharge: Vec<f64>,
+    pub rest: Rest,
+}
+
+impl Network {
+    /// Runs the water of `input` until it rests.
+    pub fn solve(input: &NetworkInput<'_>, settings: &NetworkSettings) -> Result<Self, NetworkError> {
+        let mut ground = Ground::new(input, settings.cell_m);
+        let water = grid::pour(&mut ground)?;
+        let mut grid = Grid::new(&mut ground, &water, settings);
+        let mut still_there: (Map<Node, f64>, Map<Node, DVec2>) = (water, Map::default());
+        let (mut steps, mut grids, mut rounds, mut seconds) = (0, 0, 0, STEP_FIRST);
+        let (mut levels_first, mut settled, mut last_seen) = (true, false, Verdict::default());
+        loop {
+            grids += 1;
+            let (level, speed) = laid(&grid, &still_there);
+            let source = sources(&mut ground, &grid);
+            let mut flow = Flow::new(&grid, level, speed, source);
+            let (mut watch, mut earlier, mut window) = (Watch::new(&flow), None::<Watch>, WATCH);
+            let mut change = Change::default();
+            let next = loop {
+                if steps >= settings.steps {
+                    break None;
+                }
+                levels_first &= steps < LEVELS_FIRST && !(change.solved && seconds >= STEP_LAST);
+                change = flow.step(seconds, settings, !levels_first);
+                steps += 1;
+                if change.solved {
+                    seconds = (seconds * STEP_GROWTH).min(STEP_LAST);
+                } else {
+                    seconds = (seconds / STEP_GROWTH).max(STEP_FIRST);
+                }
+                if levels_first || seconds < 0.1 * STEP_LAST {
+                    watch = Watch::new(&flow);
+                } else {
+                    watch.add(&flow);
+                }
+                let mut at_rest = false;
+                if watch.steps >= window {
+                    let seen = std::mem::replace(&mut watch, Watch::new(&flow));
+                    if let Some(earlier) = &earlier {
+                        last_seen = seen.against(earlier, &flow, settings);
+                        let (inflow, outflow) = passed(input, &flow, &seen.mean(&seen.discharge));
+                        let balanced = inflow == 0.0 || (outflow.iter().sum::<f64>() - inflow).abs() <= settings.rest_outflow * inflow;
+                        at_rest = balanced && last_seen.share >= settings.rest_share;
+                    }
+                    window = window * WATCH_GROWTH[0] / WATCH_GROWTH[1];
+                    earlier = Some(seen);
+                }
+                let escapes = (steps % EDGE_EVERY == 0 || at_rest) && grid.cells.iter().enumerate().any(|(i, c)| c.rim && flow.depth(i) > settings.film_m);
+                if at_rest || steps >= settings.steps {
+                    // What trembles is told as its mean; sums of discharges are as exact in it as in any step.
+                    if let Some(seen) = &earlier {
+                        (flow.level, flow.speed, flow.discharge) = (seen.levels(), seen.mean(&seen.speed), seen.mean(&seen.discharge));
+                    }
+                }
+                if steps < settings.steps && (escapes || (at_rest && rounds < ROUNDS)) {
+                    let fed = fed(input, &ground, &flow, settings.film_m);
+                    let wet = |i: usize| fed[i] && flow.depth(i) > 0.0;
+                    let current: Vec<DVec2> = (0..grid.cells.len()).map(|i| flow.current(i)).collect();
+                    still_there = (grid.refine(&flow.level, wet), grid.refine(&current, wet));
+                    let next = Grid::new(&mut ground, &still_there.0, settings);
+                    if at_rest && !escapes {
+                        rounds += 1;
+                        if !finer(&grid, &next) {
+                            settled = true;
+                            break None;
+                        }
+                    }
+                    break Some(next);
+                }
+                if at_rest {
+                    settled = true;
+                    break None;
+                }
+            };
+            if let Some(next) = next {
+                grid = next;
+                continue;
+            }
+            let (inflow, outflow) = passed(input, &flow, &flow.discharge);
+            let Verdict { share, worst, trembling, trembles } = last_seen;
+            let rest = Rest { settled, steps, grids, share, worst, trembling, trembles, inflow, outflow };
+            for (i, fed) in fed(input, &ground, &flow, settings.film_m).into_iter().enumerate() {
+                if !fed {
+                    flow.level[i] = grid.cells[i].bed;
+                }
+            }
+            let current: Vec<DVec2> = (0..grid.cells.len()).map(|i| flow.current(i)).collect();
+            let mut water: Vec<NetworkSample> = (0..grid.cells.len())
+                .map(|i| {
+                    let depth = flow.depth(i);
+                    NetworkSample { level: flow.level[i], depth, current: current[i], agitation: (flow.lost(i, &current) * depth).cbrt() }
+                })
+                .collect();
+            let discharge = flow.discharge;
+            // An outlet's own water is only its level: there to be seen, in no equation.
+            water.extend(grid.fill_outlets(&mut ground).map(|(level, bed)| NetworkSample { level, depth: level - bed, ..NetworkSample::default() }));
+            #[allow(clippy::cast_possible_truncation)]
+            return Ok(Self { grid, levels: settings.coarser as u8, film: settings.film_m, water, discharge, rest });
+        }
+    }
+
+    /// Every cell of the solution; dry ones beside the water have a depth of 0.
+    pub fn cells(&self) -> impl Iterator<Item = NetworkCell> + '_ {
+        self.grid.cells.iter().zip(&self.water).map(|(c, &water)| NetworkCell { centre: c.centre, size: c.size, bed: c.bed, water })
+    }
+
+    /// The water at a world XZ, smooth between the cells. Within a cell of the shore the level of the nearest water goes on
+    /// under the bank; `None` further out.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
+    pub fn sample(&self, p: DVec2) -> Option<NetworkSample> {
+        let mut sum = NetworkSample::default();
+        let (mut wet, mut all, mut bed) = (0.0, 0.0, 0.0);
+        for level in 0..=self.levels {
+            let size = self.grid.cell * f64::from(1 << level);
+            let at = p / size - 0.5;
+            let low = at.floor();
+            let t = at - low;
+            for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let Some(&c) = self.grid.index.get(&(level, (low.x as i32 + i, low.y as i32 + j))) else { continue };
+                let w = (if i == 0 { 1.0 - t.x } else { t.x }) * (if j == 0 { 1.0 - t.y } else { t.y });
+                let s = &self.water[c as usize];
+                all += w;
+                bed += self.grid.cells[c as usize].bed * w;
+                if s.depth > self.film {
+                    wet += w;
+                    sum.level += s.level * w;
+                    sum.current += s.current * w;
+                    sum.agitation += s.agitation * w;
+                }
+            }
+        }
+        (wet > 1e-9).then(|| {
+            let level = sum.level / wet;
+            NetworkSample { level, depth: (level - bed / all).max(0.0), current: sum.current / wet, agitation: sum.agitation / wet }
+        })
+    }
+
+    /// Water through the line from `a` to `b`, m³/s, counted towards its left as seen on a map with Z up (`(b - a).perp()`).
+    /// Exact if both ends stand on dry ground.
+    #[must_use]
+    pub fn through(&self, a: DVec2, b: DVec2) -> f64 {
+        let left = |a: DVec2, b: DVec2, p: DVec2| (b - a).perp_dot(p - a) > 0.0;
+        let crossing = |(f, q): (&grid::Face, &f64)| {
+            let (from, to) = (self.grid.cells[f.a as usize].centre, self.grid.cells[f.b as usize].centre);
+            let (side, other) = (left(a, b, from), left(a, b, to));
+            (side != other && left(from, to, a) != left(from, to, b)).then_some(if other { *q } else { -q })
+        };
+        self.grid.faces.iter().zip(&self.discharge).filter_map(crossing).sum()
+    }
+}
+
+/// Levels and speeds of earlier water on a new grid.
+fn laid(grid: &Grid, (level, current): &(Map<Node, f64>, Map<Node, DVec2>)) -> (Vec<f64>, Vec<f64>) {
+    let mut currents = Vec::with_capacity(grid.cells.len());
+    let levels = grid
+        .cells
+        .iter()
+        .map(|c| {
+            let size = 1_i32 << c.level;
+            let nodes = (0..size * size).map(|k| (c.node.0 * size + k % size, c.node.1 * size + k / size));
+            let (mut sum, mut moving, mut wet) = (0.0, DVec2::ZERO, 0.0);
+            for n in nodes {
+                if let Some(&l) = level.get(&n) {
+                    sum += l;
+                    moving += current.get(&n).copied().unwrap_or_default();
+                    wet += 1.0;
+                }
+            }
+            currents.push(if wet > 0.0 { moving / wet } else { DVec2::ZERO });
+            c.held.unwrap_or(if wet > 0.0 { (sum / wet).max(c.bed) } else { c.bed })
+        })
+        .collect();
+    let speeds = grid.faces.iter().map(|f| f64::midpoint(currents[f.a as usize][f.axis], currents[f.b as usize][f.axis])).collect();
+    (levels, speeds)
+}
+
+/// Each inflow over the ground of its area, more where it is lower.
+fn sources(ground: &mut Ground<'_>, grid: &Grid) -> Vec<f64> {
+    let mut source = vec![0.0; grid.cells.len()];
+    for inflow in ground.input.inflows {
+        let nodes = ground.nodes_in(&inflow.area);
+        let low = nodes.iter().filter_map(|&n| ground.bed(n)).fold(f64::MAX, f64::min);
+        let brim = low + grid::guess_depth(inflow.discharge);
+        let mut shares = Vec::new();
+        for n in nodes {
+            let depth = brim - ground.bed(n).unwrap_or(f64::MAX);
+            if let Some(c) = grid.find(n, 8).filter(|_| depth > 0.0) {
+                shares.push((c as usize, depth));
+            }
+        }
+        let total: f64 = shares.iter().map(|s| s.1).sum();
+        for (c, share) in shares {
+            source[c] += inflow.discharge * share / total;
+        }
+    }
+    source
+}
+
+/// Whether `next` splits a cell of `grid` by more than one size, or one that went dry.
+fn finer(grid: &Grid, next: &Grid) -> bool {
+    next.cells.iter().any(|c| {
+        (c.level + 2..=16).any(|l| grid.index.contains_key(&(l, (c.node.0 >> (l - c.level), c.node.1 >> (l - c.level)))))
+    })
+}
+
+/// The cells whose water comes from an inflow or a pool. The way to the rest can slop some into a hollow that nothing
+/// feeds, where it would stand for ever; the network does not hold it.
+fn fed(input: &NetworkInput<'_>, ground: &Ground<'_>, flow: &Flow<'_>, film: f64) -> Vec<bool> {
+    let grid = flow.grid;
+    let mut fed: Vec<bool> = grid.cells.iter().zip(&flow.source).map(|(c, &source)| source > 0.0 || c.held.is_some()).collect();
+    for pool in input.pools {
+        if let Some(c) = grid.find(ground.node(pool.at), 16) {
+            fed[c as usize] = true;
+        }
+    }
+    let mut queue: Vec<usize> = (0..fed.len()).filter(|&i| fed[i]).collect();
+    while let Some(i) = queue.pop() {
+        for (f, other, _, sign) in flow.faces(i) {
+            if !fed[other] && (sign * flow.discharge[f] > 0.0 || flow.depth(i).min(flow.depth(other)) > film) {
+                fed[other] = true;
+                queue.push(other);
+            }
+        }
+    }
+    fed
+}
+
+/// What comes in, and what leaves by each outlet, m³/s.
+fn passed(input: &NetworkInput<'_>, flow: &Flow<'_>, discharge: &[f64]) -> (f64, Vec<f64>) {
+    let mut outflow = vec![0.0; input.outlets.len()];
+    for (f, q) in flow.grid.faces.iter().zip(discharge) {
+        for (end, sign) in [(f.b, 1.0), (f.a, -1.0)] {
+            let cell = &flow.grid.cells[end as usize];
+            if cell.held.is_some() && let Some(o) = input.outlets.iter().position(|o| o.area.contains(cell.centre)) {
+                outflow[o] += sign * q;
+            }
+        }
+    }
+    (flow.source.iter().sum(), outflow)
+}
+
+/// The water over some steps: sums for its mean, the highest and lowest levels, and each cell's own time.
+struct Watch {
+    steps: u32,
+    level: Vec<f64>,
+    speed: Vec<f64>,
+    discharge: Vec<f64>,
+    low: Vec<f64>,
+    high: Vec<f64>,
+    seconds: Vec<f64>,
+}
+
+#[derive(Default)]
+struct Verdict {
+    share: f64,
+    worst: Vec<(DVec2, f64)>,
+    trembling: f64,
+    trembles: Vec<(DVec2, f64)>,
+}
+
+impl Watch {
+    fn new(flow: &Flow<'_>) -> Self {
+        let (cells, faces) = (flow.level.len(), flow.speed.len());
+        Self {
+            steps: 0,
+            level: vec![0.0; cells],
+            speed: vec![0.0; faces],
+            discharge: vec![0.0; faces],
+            low: vec![f64::MAX; cells],
+            high: vec![f64::MIN; cells],
+            seconds: vec![0.0; cells],
+        }
+    }
+
+    fn add(&mut self, flow: &Flow<'_>) {
+        for (i, &level) in flow.level.iter().enumerate() {
+            self.level[i] += level;
+            self.low[i] = self.low[i].min(level);
+            self.high[i] = self.high[i].max(level);
+            self.seconds[i] += flow.pace[i];
+        }
+        for (i, (&speed, &discharge)) in flow.speed.iter().zip(&flow.discharge).enumerate() {
+            self.speed[i] += speed;
+            self.discharge[i] += discharge;
+        }
+        self.steps += 1;
+    }
+
+    fn mean(&self, sums: &[f64]) -> Vec<f64> {
+        sums.iter().map(|s| s / f64::from(self.steps)).collect()
+    }
+
+    /// The mean levels, bit for bit the level itself where it never moved: dry ground stays dry.
+    fn levels(&self) -> Vec<f64> {
+        let still = |i: usize| (self.low[i].to_bits() == self.high[i].to_bits()).then_some(self.low[i]);
+        self.mean(&self.level).into_iter().enumerate().map(|(i, mean)| still(i).unwrap_or(mean)).collect()
+    }
+
+    /// How far the mean moved since the window before. Time past a minute earns nothing: the long steps of a lake must
+    /// not hide that it still rises.
+    fn against(&self, earlier: &Self, flow: &Flow<'_>, settings: &NetworkSettings) -> Verdict {
+        const WORST: usize = 4; // tunables: const (a report's length)
+        let note = |list: &mut Vec<(DVec2, f64)>, at: DVec2, by: f64| {
+            if list.len() < WORST || by > list[WORST - 1].1 {
+                list.insert(list.partition_point(|w| w.1 >= by), (at, by));
+                list.truncate(WORST);
+            }
+        };
+        let (mean, before) = (self.levels(), earlier.levels());
+        let (mut all, mut resting) = (0.0, 0.0);
+        let mut told = Verdict::default();
+        for (i, c) in flow.grid.cells.iter().enumerate().filter(|(i, c)| c.held.is_none() && mean[*i] - c.bed > settings.film_m) {
+            let apart = f64::midpoint(self.seconds[i], earlier.seconds[i]).clamp(1e-3, 60.0);
+            let (moved, swing) = ((mean[i] - before[i]).abs() * 60.0 / apart, self.high[i] - self.low[i]);
+            let area = c.size * c.size;
+            all += area;
+            resting += if moved <= settings.rest_m_per_min { area } else { 0.0 };
+            told.trembling += if swing > settings.rest_m_per_min { area } else { 0.0 };
+            note(&mut told.worst, c.centre, moved);
+            note(&mut told.trembles, c.centre, swing);
+        }
+        told.share = if all > 0.0 { resting / all } else { 1.0 };
+        told.trembling /= f64::max(all, f64::MIN_POSITIVE);
+        told
+    }
+}

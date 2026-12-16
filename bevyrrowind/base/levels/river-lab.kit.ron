@@ -1,0 +1,19 @@
+// The controls of the one-water check (scene `level-river`; water-river-flow.md RF-6b). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "One water",
+  sections: [
+    ( name: "Water", rows: [
+      Choice( id: "show", label: "The surface shows", tunable: "water.network.show", options: ["water", "level", "current", "agitation"] ),
+      Slider( id: "foam", label: "Foam on fast water", tunable: "water.flow.foam", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "foam-start", label: "Foam starts at", tunable: "water.flow.foam_start_mps", min: 0, max: 5, step: 0.1, unit: "m/s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-29", look_for: "start over the lake and follow the water down to the end pool; then switch what the surface shows", questions: [
+      "Does the lake run into the river without a seam, a step or an overlap?",
+      "Does the side river join the main river as one water?",
+      "Does the water part round the island and the rocks, and close again behind them?",
+      "Does the delta split into its arms and end in the pool as one water?",
+    ]),
+  ],
+)

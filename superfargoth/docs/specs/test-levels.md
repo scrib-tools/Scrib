@@ -140,6 +140,13 @@ object, one `Fixed` mesh collider on the static layer per `collide` object
 (the same layer world statics use, so the controller's ground and context
 probes see it unchanged), the sky and lighting, and what spawns do.
 
+## Land (RF-6b, 2026-12-16)
+
+`land: (at, size, height, rough: (up and down, width), cell, material, shapes: [..], rock_material, rocks: [..], water: (cell, springs, drains))`, `sf_level::Land`; `objects` may then be empty.
+- `shapes`, applied in file order: `Hollow(at, radius, floor, bank)`, `Course(points: [(at, bed, half)], bank)`, `Mound(at, radius, top, bank)`. `bank` = slope of the sides. `rocks: [(at, up, half: (x, z), yaw)]` stand on the land.
+- `Land::ground(x, z)` is the one function: the drawn ground, the colliders (`mesh`, `rock_mesh`) and the host's water solve read it. `springs` m³/s in, `drains` out (held at `level`, or dropping away).
+- Host: `mw_exterior_bevy::level::land`, for any level with a `land`. Example: `levels/river-lab.ron`.
+
 ## Open
 
 - `Gltf { path }` primitive (Skein once on Bevy 0.20).

@@ -2306,6 +2306,8 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   pulse-free ripples and wake rules (`water-river-flow.md`, with the parked rivers refactor), and the soft waterline (`water-underwater.md` U4e, next).
 - 2026-12-16 (owner): **Rivers start now.** The original map's few rivers (the Odai) become real flowing rivers, not optional; extra rivers in the
   original map are optional. Changes water-adapter decision 3. Generated rivers get a carved bed first (`water-river-flow.md` RF-0, RF-V).
+- 2026-12-16 (owner): **The original rivers get rocks and reshaped beds, as a mod, later** (after the simulation, the single mesh and the mouth): a smooth
+  bed gives a dull simulation. The base river stays playable without it (`water-river-flow.md` RF-6e).
 - 2026-12-16 (owner): **One mesh per connected water, its level and current from one shallow-water simulation run to rest before play.** Replaces the
   sea-only join and, later, the per-river solve; a live window round the player is decided after the look (`water-river-flow.md` RF-6).
 - 2026-12-16 (owner): **Generated rivers stop at the carved-bed prototype** ("we're not working on the Morrowind 10x project at the moment"; beds pass,

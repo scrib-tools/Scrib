@@ -81,6 +81,9 @@ mod life_joins_measure_tests;
 mod creature_lab_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
+pub mod land;
+#[cfg(test)]
+mod land_tests;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
@@ -291,6 +294,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         ai_lab::add(app, lab.cast());
     }
     day::add(app, &setup.worldspace);
+    land::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
     }

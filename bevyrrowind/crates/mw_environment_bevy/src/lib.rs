@@ -14,6 +14,7 @@ pub mod swim;
 pub mod terrain_blend;
 pub mod terrain_shading;
 pub mod water;
+pub mod water_network;
 pub mod weather;
 pub mod weather_reload;
 pub mod worldgen_water;

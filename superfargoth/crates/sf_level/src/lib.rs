@@ -24,11 +24,15 @@ use std::collections::HashSet;
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod land;
+#[cfg(test)]
+mod land_tests;
 mod lights;
 mod mesh;
 #[cfg(test)]
 mod tests;
 
+pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
 
@@ -46,6 +50,7 @@ pub struct Level {
     /// Where characters start (hosts spawn the player or actors here).
     #[serde(default)]
     pub spawns: Vec<Spawn>,
+    #[serde(default)]
     pub objects: Vec<Object>,
     /// Characters the host spawns and drives (see [`Actor`]).
     #[serde(default)]
@@ -82,6 +87,9 @@ pub struct Level {
     /// level pays for it only when it shows it). Opaque here, like `weather`.
     #[serde(default)]
     pub surface_weather: bool,
+    /// Formed ground with its rocks and waters (see [`Land`]); `None`: only `objects`.
+    #[serde(default)]
+    pub land: Option<Land>,
 }
 
 /// A still water plane at world Y `level` over the whole level: no waves, no current, no bed of
@@ -467,7 +475,7 @@ impl Level {
         if self.cameras.is_empty() {
             out.push("no cameras".to_owned());
         }
-        if self.objects.is_empty() {
+        if self.objects.is_empty() && self.land.is_none() {
             out.push("no objects".to_owned());
         }
         let mut names = HashSet::new();
@@ -538,6 +546,7 @@ impl Level {
         if self.water.is_some_and(|w| !w.level.is_finite()) {
             out.push("water: level not finite".to_owned());
         }
+        out.extend(self.land.iter().flat_map(Land::problems).map(|p| format!("land: {p}")));
         out
     }
 
@@ -627,11 +636,16 @@ impl Level {
         self.placed.iter().enumerate().find(|(_, p)| p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)))
     }
 
-    /// The horizontal bounds (min, max) of every object's footprint, a
+    /// The horizontal bounds (min, max) of the land and every object's footprint, a
     /// conservative box (each footprint's circumscribed square); `None`
-    /// without objects. Hosts use it to cover the level (streaming cells).
+    /// without either. Hosts use it to cover the level (streaming cells).
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
-        self.objects.iter().fold(None, |acc, o| {
+        let land = self.land.as_ref().map(|l| {
+            let (lo, hi) = l.bounds();
+            let at = |p: glam::DVec2| glam::DVec3::new(p.x, l.height, p.y).as_vec3();
+            (at(lo), at(hi))
+        });
+        self.objects.iter().fold(land, |acc, o| {
             let (w, l) = o.shape.footprint();
             let r = 0.5 * w.hypot(l);
             let (lo, hi) = (o.at - Vec3::new(r, 0.0, r), o.at + Vec3::new(r, o.shape.height(), r));

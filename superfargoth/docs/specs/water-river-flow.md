@@ -144,7 +144,7 @@ fit one small motorboat and one kayak: shapes are taken, constants are not. FL-7
 the flow. **Test:** still water stays still; total height stays 0 after a push; nothing crosses a dry strip; a wake in a
 1 m/s current moves 1 m in 1 s.
 
-## RF-6: one water per network, simulated (owner go 2026-12-16; not built)
+## RF-6: one water per network, simulated (owner go 2026-12-16; a and b built, WA-29 passed)
 
 Owner: "I hate kludges and scotch tape fixes. We need a proper generalistic solution", then yes to 1 and 2 below. Research:
 [one surface](../research/water-one-surface-2026-12-16.md), [joins](../research/water-joins-2026-12-16.md), [Crimson Desert and
@@ -159,11 +159,15 @@ Horizon](../research/water-simulation-2026-12-16.md).
    Replaces RF-1's per-river solve once it is at least as good on the Odai. Reverses "fluid simulation: non-goal" (water history).
 3. **Later, owner decides after the look at 2:** a live window round the player that starts from the resting state and takes it at its rim (rocks, wading,
    moved objects). Would take over RF-2 and part of RF-5. Cost on the target and the finer near mesh: unknown, measured first.
+   Savings seen in Crimson Desert (owner 2026-12-16, video): the player's own ripples run on a coarser grid, and an object at rest is dropped from the
+   simulation. Ours to try: the whole window sleeps once nothing in it moves and keeps its last state, so a log at rest costs nothing and still parts the water.
 
 - **Cuts:** a drop too steep for a surface splits the network; the fall (FL-6) is a piece between, fed by the water above. Separate waters = separate meshes.
 - **Falls:** owner 2026-12-16: "maybe we'll do that with Hanabi". Spray, mist and plunge foam as `bevy_hanabi` GPU particles, emitted from the simulation's
   own water at the lip and the foot (amount, width, speed); the falling sheet itself stays FL-6b's mesh unless the look says otherwise. 0.20.0 is declared,
   not wired: first use, shared with the ROADMAP's "particles on `bevy_hanabi`". Replaces FL-6b's own mist cards (written when no 0.20 release existed).
+  Cost first (owner: "I think waterfalls are extremely expensive"): mesh + particles is the default, as Crimson Desert ends its simulation at the lip. A 3D
+  liquid (`bevy_fluid`) is at most an experiment for one hero fall, after a measurement.
 - **The sea is the one remaining join**, as it is an endless wave mesh: the network's mesh reaches past the mouth to where it equals the sea (same height
   function, waves stopped by the current as in the older design's 3), and the sea is not drawn under it.
 - **To prove first:** the simulation rests (a lake flat and still, the same water through every section) in a build-time cost that fits; the ripples' along/across
@@ -173,9 +177,58 @@ Horizon](../research/water-simulation-2026-12-16.md).
 | Step | Done when |
 |---|---|
 | RF-6a simulation, no Bevy (`sf_water`) | exact tests: still lake stays flat over an uneven bed; mass kept; a uniform channel reaches its Manning depth; dry stays dry; the arms round an island add up to the inflow |
-| RF-6b one mesh + test level (lake, river with island and rocks, side river, delta) | the owner looks |
+| RF-6b one mesh + test level (lake, river with island and rocks, side river, delta) | passed 2026-12-16 ("it's amazing"); ripples along the current still to do |
 | RF-6c the Odai, its mouth, calm and storm | the owner looks; RF-1's solve and the dithered fades go |
 | RF-6d falls (FL-6) | the owner looks |
+| RF-6e river dressing as a mod (owner 2026-12-16: later, once the main bricks stand) | see below |
+
+**RF-6e, what it asks of the bricks before it.** Owner: "if we want the simulation to be interesting, we'll have to edit a bit the terrain and add rocks in the
+rivers [...] as a mod of course. otherwise the river bed is so smooth that the simulation won't be super interesting (crimson desert look is due to that in a
+big part)". So the simulation's ground is the terrain *and* the solid objects standing in it, whichever mod places them; a mod that changes either makes
+that network's water be solved again, and only that one. Rocks alone stir little where a river hardly falls: shallows, steps and narrows come with them.
+
+### RF-6a and the mesh of RF-6b: state on 2026-12-16 (`sf_water::network`, test builds only)
+
+**Scheme.** Shallow water on a staggered grid, gravity and levels solved together, the current carrying itself explicitly (semi-implicit after
+Casulli; read: Busto & Dumbser 2023, arXiv 2301.08823, eq. 6-20), upstream depth at the faces (Chentanez & Müller 2010, eq. 5-6), Manning friction at
+the new speed in closed form. Why not an explicit scheme: its step is bound by the gravity wave (0.055 s on the Odai at 3.7 m), while a lake takes
+its area over the outlet's response to fill (a 500 m lake: hours to days of simulated time). Here each face has its own step and the levels' step grows
+without end. Cells: `water.network.cell_m` along every shore, doubling where the water is `to_shore` cells wide of it on all sides; one rule, no kinds of water.
+
+**Reuse check** (sources read, versions as named). All have lake at rest, drying and Manning; all step explicitly on one uniform rectangle, none looks for a steady state:
+- `bevy_fluid_wave` 2bfa8d7 (MIT, no Bevy, rustfft only): KP07, step `cfl / rate` (`src/swe.rs:335`). **Ran on the Odai** (3.66 m, 32,250 cells, one thread): after 1800 s
+  simulated, 705 s of wall time, outflow 17.7 of 19 m³/s, still moving 7.5 cm in 300 s. Its GPU twin (`bevy_fluid_ocean`, read by the coordinator, not here) is the candidate for step 3's live window, and its CPU one our cross-check.
+- `hydroflux` 385a860 (MIT or Apache-2.0): HLLC, MUSCL, `update.rs:148` CFL step; one boundary kind per side (`boundary.rs:80`), needs SurtGIS from git. Its Manning channel is also one of our tests.
+- `hydr-solver` 0.5.1 (Apache-2.0): step from `cfl / frequency` (`stepping/prepare.rs:152`), on its own `numr` runtime; `arus-hydraulics` 0.1.0 wraps it. `surtgis-flow` 1.10.9: HLL with debris friction, `stepper.rs:388`.
+- `pravash` is GPL-3.0-only. Sparse solver: `faer` 0.24 (MIT, 12 required dependencies) was not taken; ours is `network/lu.rs`.
+
+**Odai, 19 m³/s** (8 threads, release): 2 m cells 21 s, 1 m cells 90 s, both stopped at 2000 steps with levels still moving 2-5 mm and currents 2-3 mm/s a step. 19.00 m³/s through every
+section; speeds 0.2-0.6 m/s in pools, up to 2.4 in the narrow at (-554, 673). **The water stands 0.7-1.4 m higher than the drawn levels** down to a bar near (-540, 655), where it falls
+0.85 m: the drawn river does not let 19 m³/s through. `bevy_fluid_wave` gives the same steps (1.57, 1.51, 1.23, 1.20, 1.10, 0.97, then 0.04 m). No more than 8-32 m² of film leaves the bed.
+
+**Swing: cause proven, removed (2026-12-16, second pass).** A face took its momentum from the one cell upstream, so the equations jumped when its speed changed sign and some faces had no answer to rest at.
+With that choice frozen, and nothing else changed, the failing tests settled to 1e-6 m or better. Now the half of each cell beside a face counts, inflow only, with no jump (`flow.rs` `carried`): channel and
+side river settle (398-603 steps). The numbers above are from before this; the Odai and the lake network were not run again.
+**Levels first (built).** The first steps leave inertia out (friction and gravity only): far fewer steps, most tests stay on their first grid, and the hump, the disturbed lake and the steep step now come out right.
+**Rest (built), in visible terms.** Two windows in a row, each a mean over 20, 30, 45... steps, differ by less than 1 cm a minute on 99 % of the wet area, and outflow is within 1 % of inflow
+(`water.network.rest_*`). Time past a minute in a cell's own clock earns nothing, so a slowly rising lake is not called still. The result is the last window's mean. `Rest` tells the worst cells and how much of the area
+trembles round its mean. Needed because water at its critical depth does not stand still: beside the test island 12 % of the area goes up and down by up to 3.4 cm; the old scheme hid this by cutting its step by 50 and never ended.
+**Water nothing feeds is dropped (built).** On the way to rest some could spill into a closed hollow and stay (3.3 m behind a dam in a test).
+**Not run on this code:** the Odai, the 500 m lake with 2 km of river (the numbers above are from before), the lake at its outlet's need.
+
+**The mesh (`network/surface.rs`, built).** Vertices = cell corners with the water of `sample`; a cell beside smaller ones is a fan over their corners, so no cracks at any size jump; one ring of dry cells is drawn and the ground cuts
+the shore; a vertex no wet cell touches lies at least 5 cm under the ground. Per vertex: current, agitation, normal. Lake + outlet + 120 m of river with a rock: 5,608 cells, 4,993 vertices, 9,316 triangles; 1.5 cm most between mesh
+and `sample` inside a triangle. Not done: fewer triangles in calm rivers (cells of 1 m everywhere there), tiles for culling.
+
+**The test level and the host (built 2026-12-16, rough).** `sf_level::Land` (`land:` in a level file): hollows, courses, mounds and rocks over a plain, as one function of place, read by the drawn
+ground, its colliders and the solve; springs and drains beside it. `mw_environment_bevy::water_network` runs any ground, springs and drains on a worker thread, draws the one mesh with the present water material
+(the sea's small waves carried by the current) and answers the CPU query (`WorldspaceWater::add_network`). `water.network.show` paints level, speed or agitation instead. Scene `level-river` (WA-29).
+
+**Ripples without ribbon coordinates (chosen, not built).** The flow map techniques give each patch one uniform direction, as a pattern turned per pixel tears
+([Catlike, directional flow](https://catlikecoding.com/unity/tutorials/flow/directional-flow/), after van Hoesel's Tiled Directional Flow), but blend 4 tiles, need a flow texture and flatten where tiles mix.
+Ours: a fixed set of directions (24, a tunable) instead of tiles. A pixel takes the two nearest to its current, each through today's `ripple_layer` in mesh-local metres turned to that direction, and blends them by angle. Our pattern is a Gaussian
+field, so dividing by `sqrt(a² + b²)` keeps its contrast ([Heitz & Neyret 2018](https://hal.archives-ouvertes.fr/LJK/hal-01824773v1): for Gaussian inputs mean and variance are enough; abstract and summaries read, not the paper).
+On a straight river it is today's look exactly where the current lies on a direction, else two copies at most 7.5° off. 8 texture reads against 4 today.
 
 ### Earlier, sea-only (stopped 2026-12-16)
 

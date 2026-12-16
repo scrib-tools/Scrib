@@ -397,6 +397,16 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-29: One water from the lake to the pool (RF-6b; `scene level-river`, `superfargoth/docs/specs/water-river-flow.md`)
+
+Status: PASSED by the owner 2026-12-16 ("it's amazing"), rough; foam not ("doesn't look great. never has"): its own work, BG-24 and RF-4. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (10:00, clear, over the lake, looking down the river; F11 walks).
+The land and its springs are lines in `base/levels/river-lab.ron`; the water is worked out from them after the level opens, the bottom line says so while it runs.
+Panel: Insert opens "One water"; "The surface shows": water / level / current / agitation (blue lowest, red highest; the bottom line gives the numbers), two foam sliders.
+Do: follow the water from the lake over the riffle, the island, the narrow and the step to the delta (cameras `overview`, `island`, `step`, `delta`).
+Yes/no: the 4 questions in the kit (lake to river, side river, island and rocks, delta).
+Known: the ripples are still the waves the lakes have today, carried by the current; ripples that follow the current anywhere are the next step.
+Reachable: `mw_exterior_bevy` `level::land_tests::the_river_lab_rests_as_one_water_the_player_can_wade`.
+
 ### WA-28: The current follows the river bed (RF-1; `scene wa-odai`, `superfargoth/docs/specs/water-river-flow.md`)
 
 Status: awaiting owner. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-odai` (Balmora's bank, 11:00, clear, looking downstream).

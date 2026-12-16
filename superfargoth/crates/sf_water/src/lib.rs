@@ -32,6 +32,7 @@ mod lens_tests;
 pub mod medium;
 #[cfg(test)]
 mod medium_tests;
+pub mod network;
 pub mod query;
 pub mod records;
 pub mod sea_wind;
@@ -67,6 +68,7 @@ pub use flow_field::{FlowField, FlowFieldSettings};
 pub use flow_normals::{FlowNormals, flow_normals};
 pub use joins::{Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, resolve as resolve_joins};
 pub use medium::{CameraMedium, MediumCues, MediumState, NearPlane, optics_index_at};
+pub use network::{Network, NetworkInput, NetworkMesh, NetworkSample, NetworkSettings};
 pub use query::{
     BedHeights, Capsule, Immersion, WaterQuery, WaterSample, WaterWorld, WorldspaceWater,
 };
@@ -100,6 +102,16 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &flow_field::FLOW_SOLVE_TOLERANCE,
     &flow_field::FLOW_SOLVE_SWEEPS,
     &body_mesh::RIVER_BANK_EXTEND_M,
+    &network::NETWORK_CELL_M,
+    &network::NETWORK_COARSER,
+    &network::NETWORK_TO_SHORE,
+    &network::NETWORK_MANNING_N,
+    &network::NETWORK_FILM_M,
+    &network::NETWORK_COURANT,
+    &network::NETWORK_REST_M_PER_MIN,
+    &network::NETWORK_REST_SHARE,
+    &network::NETWORK_REST_OUTFLOW,
+    &network::NETWORK_STEPS,
     &shore::SURF_HEIGHT_GAIN,
     &shore::SURF_BREAK_CREST_MIN_M,
     &shore::SURF_BREAK_SHARPNESS,

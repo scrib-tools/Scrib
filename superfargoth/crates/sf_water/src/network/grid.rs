@@ -1,0 +1,412 @@
+//! The cells a network is solved on: found by pouring water in at the inflows, fine beside dry ground and in narrow
+//! water, coarser the further a place is from any shore. One rule for rivers and lakes, no kind of water is named.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
+use std::hash::{BuildHasherDefault, Hasher};
+
+use glam::DVec2;
+
+use super::{NetworkError, NetworkInput, NetworkSettings};
+
+/// Fine cells water may run ahead between two grids.
+const REACH: u32 = 8; // tunables: const (maths: more only saves rebuilding the grid)
+/// Widest lateral spread of the first guess, in guessed depths.
+const GUESS_WIDTH: f64 = 8.0; // tunables: const (maths: first guess only, the solve widens or drains it)
+/// Ground the search for a way out may cross, fine cells.
+const SEARCH_CELLS: usize = 20_000_000; // tunables: const (capacity: ends a search on ground with no way out)
+/// Bed relief a coarse cell may hide, as a share of the water over it.
+const RELIEF: f64 = 0.5; // tunables: const (maths: above it the cell's mean bed misstates its section)
+const GRAVITY: f64 = 9.81; // tunables: const (physics)
+
+/// A square of the lattice: its place counted in squares of its own size.
+pub(super) type Node = (i32, i32);
+pub(super) type Map<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
+type Set<K> = HashSet<K, BuildHasherDefault<Mix>>;
+
+/// A fast hash for the integer keys. Never iterate one of these maps where the order shows in the result.
+#[derive(Default)]
+pub(super) struct Mix(u64);
+
+impl Hasher for Mix {
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 29)
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(u64::from(b));
+        }
+    }
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(26) ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+    fn write_i32(&mut self, v: i32) {
+        self.write_u64(u64::from(v.cast_unsigned()));
+    }
+    fn write_u8(&mut self, v: u8) {
+        self.write_u64(u64::from(v));
+    }
+}
+
+/// The ground on the fine lattice, read once per cell.
+pub(super) struct Ground<'a> {
+    pub input: &'a NetworkInput<'a>,
+    pub cell: f64,
+    seen: Map<Node, f64>,
+}
+
+impl<'a> Ground<'a> {
+    pub fn new(input: &'a NetworkInput<'a>, cell: f64) -> Self {
+        Self { input, cell, seen: Map::default() }
+    }
+
+    /// Centre of a square of 2^`level` fine cells.
+    pub fn centre(&self, node: Node, level: u8) -> DVec2 {
+        (DVec2::new(f64::from(node.0), f64::from(node.1)) + 0.5) * self.cell * f64::from(1 << level)
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn node(&self, p: DVec2) -> Node {
+        ((p.x / self.cell).floor() as i32, (p.y / self.cell).floor() as i32)
+    }
+
+    /// `None` where the world ends.
+    pub fn bed(&mut self, node: Node) -> Option<f64> {
+        let p = self.centre(node, 0);
+        let ground = self.input.ground;
+        Some(*self.seen.entry(node).or_insert_with(|| ground(p).filter(|b| b.is_finite()).unwrap_or(f64::NAN))).filter(|b| !b.is_nan())
+    }
+
+    /// The level water is held at in `node` by an outlet.
+    pub fn held(&mut self, node: Node) -> Option<f64> {
+        let p = self.centre(node, 0);
+        let outlet = self.input.outlets.iter().find(|o| o.area.contains(p))?;
+        let bed = self.bed(node)?;
+        match outlet.level {
+            Some(level) => (bed < level).then_some(level),
+            None => Some(bed),
+        }
+    }
+
+    /// Fine cells whose centre lies in `area`, the one under its middle at least.
+    pub fn nodes_in(&mut self, area: &super::Area) -> Vec<Node> {
+        let (lo, hi) = area.bounds();
+        let (a, b) = (self.node(lo), self.node(hi));
+        let mut nodes: Vec<Node> = (a.1..=b.1).flat_map(|y| (a.0..=b.0).map(move |x| (x, y))).filter(|&n| area.contains(self.centre(n, 0)) && self.bed(n).is_some()).collect();
+        if nodes.is_empty() {
+            nodes.extend(Some(self.node(lo.midpoint(hi))).filter(|&n| self.bed(n).is_some()));
+        }
+        nodes
+    }
+}
+
+fn sides((x, y): Node) -> [Node; 4] {
+    [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+}
+
+/// Depth of a discharge in a channel about as wide as deep, flowing at its critical speed: sizes the first guess.
+pub(super) fn guess_depth(discharge: f64) -> f64 {
+    (discharge * discharge / GRAVITY).powf(0.2).max(0.05)
+}
+
+/// The first guess of the water: from each inflow the lowest ground is followed, hollows filled to their brim, until an
+/// outlet or water found before. Fine cell -> level.
+pub(super) fn pour(ground: &mut Ground<'_>) -> Result<Map<Node, f64>, NetworkError> {
+    let mut water: Map<Node, f64> = Map::default();
+    let input = ground.input;
+    for pool in input.pools {
+        let start = ground.node(pool.at);
+        let mut queue = VecDeque::from([start]);
+        while let Some(n) = queue.pop_front() {
+            if water.contains_key(&n) || ground.bed(n).is_none_or(|b| b >= pool.level) {
+                continue;
+            }
+            if water.len() > SEARCH_CELLS {
+                return Err(NetworkError::NoWayOut(pool.at));
+            }
+            water.insert(n, pool.level);
+            queue.extend(sides(n));
+        }
+    }
+    for inflow in input.inflows {
+        let nodes = ground.nodes_in(&inflow.area);
+        let at = inflow.area.middle();
+        let start = nodes.iter().copied().min_by(|&a, &b| ground.bed(a).unwrap_or(f64::MAX).total_cmp(&ground.bed(b).unwrap_or(f64::MAX))).ok_or(NetworkError::NoGround(at))?;
+        let mut found: Map<Node, f64> = Map::default();
+        let mut queue = BinaryHeap::from([Reverse((Height(ground.bed(start).unwrap_or(0.0)), start))]);
+        let mut queued: Set<Node> = Set::from_iter([start]);
+        let end = loop {
+            let Some(Reverse((Height(bed), n))) = queue.pop() else { return Err(NetworkError::NoWayOut(at)) };
+            if found.len() > SEARCH_CELLS {
+                return Err(NetworkError::NoWayOut(at));
+            }
+            found.insert(n, bed);
+            if let Some(level) = water.get(&n).copied().or_else(|| ground.held(n)) {
+                break (n, level);
+            }
+            for s in sides(n) {
+                if let Some(b) = ground.bed(s).filter(|_| queued.insert(s)) {
+                    queue.push(Reverse((Height(b), s)));
+                }
+            }
+        };
+        // Back from the way out: a place stands at least as high as the highest ground between.
+        let depth = guess_depth(inflow.discharge);
+        let mut queue = BinaryHeap::from([Reverse((Height(end.1), end.0))]);
+        let mut wet: Vec<(Node, f64)> = Vec::new();
+        found.remove(&end.0);
+        while let Some(Reverse((Height(level), n))) = queue.pop() {
+            wet.push((n, level + depth));
+            for s in sides(n) {
+                if let Some(bed) = found.remove(&s) {
+                    queue.push(Reverse((Height(level.max(bed)), s)));
+                }
+            }
+        }
+        spread(ground, &mut water, wet, count(GUESS_WIDTH * depth / ground.cell));
+    }
+    Ok(water)
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn count(x: f64) -> u32 {
+    x.ceil().max(1.0) as u32
+}
+
+/// Widens `from` (fine cell, level) sideways over the ground below each level, `reach` cells at most.
+fn spread(ground: &mut Ground<'_>, water: &mut Map<Node, f64>, from: Vec<(Node, f64)>, reach: u32) {
+    let mut queue: VecDeque<(Node, f64, u32)> = from.into_iter().map(|(n, level)| (n, level, reach)).collect();
+    while let Some((n, level, left)) = queue.pop_front() {
+        if water.contains_key(&n) || ground.bed(n).is_none_or(|b| b >= level) {
+            continue;
+        }
+        let held = ground.held(n);
+        water.insert(n, held.unwrap_or(level));
+        if left > 0 && held.is_none() {
+            queue.extend(sides(n).map(|s| (s, level, left - 1)));
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Height(f64);
+impl Eq for Height {}
+impl PartialOrd for Height {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Height {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Cell {
+    pub node: Node,
+    pub level: u8,
+    pub size: f64,
+    pub centre: DVec2,
+    pub bed: f64,
+    /// The level an outlet holds it at.
+    pub held: Option<f64>,
+    /// Ground goes on beside it where the grid ends: once wet, the grid must grow.
+    pub rim: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Face {
+    /// The flow is counted from `a` to `b`, `b` on the +axis side.
+    pub a: u32,
+    pub b: u32,
+    pub axis: usize,
+    pub width: f64,
+    /// Between the two centres, along the axis.
+    pub distance: f64,
+    pub sill: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Grid {
+    pub cell: f64,
+    pub cells: Vec<Cell>,
+    pub faces: Vec<Face>,
+    /// Faces and the cells behind them, by cell.
+    pub face_at: Vec<u32>,
+    pub face_of: Vec<u32>,
+    pub neighbour: Vec<u32>,
+    pub index: Map<(u8, Node), u32>,
+}
+
+/// The coarsest square each fine cell may be part of, by level: which squares of a level are allowed.
+fn allowed(ground: &mut Ground<'_>, water: &Map<Node, f64>, settings: &NetworkSettings) -> Vec<Set<Node>> {
+    struct Square {
+        count: u32,
+        low: f64,
+        high: f64,
+        depth: f64,
+    }
+    let mut finer: Map<Node, Square> = Map::default();
+    for (&n, &level) in water {
+        let Some(bed) = ground.bed(n) else { continue };
+        if level - bed > settings.film_m && ground.held(n).is_none() {
+            finer.insert(n, Square { count: 4, low: bed, high: bed, depth: level - bed });
+        }
+    }
+    let mut levels = vec![Set::default()];
+    for _ in 1..=settings.coarser {
+        let mut squares: Map<Node, Square> = Map::default();
+        for (&(x, y), s) in finer.iter().filter(|(_, s)| s.count == 4) {
+            let into = squares.entry((x >> 1, y >> 1)).or_insert(Square { count: 0, low: f64::MAX, high: f64::MIN, depth: f64::MAX });
+            *into = Square { count: into.count + 1, low: into.low.min(s.low), high: into.high.max(s.high), depth: into.depth.min(s.depth) };
+        }
+        // Wet all round, `to_shore` squares far.
+        let mut inside: Set<Node> = squares.iter().filter(|(_, s)| s.count == 4).map(|(&n, _)| n).collect();
+        for _ in 0..settings.to_shore {
+            let keep = |&(x, y): &Node| (-1..=1).all(|j| (-1..=1).all(|i| inside.contains(&(x + i, y + j))));
+            inside = inside.iter().copied().filter(keep).collect();
+        }
+        inside.retain(|n| squares[n].high - squares[n].low <= RELIEF * squares[n].depth);
+        levels.push(inside);
+        finer = squares;
+    }
+    levels
+}
+
+impl Grid {
+    /// The grid for `water` (fine cell -> level) and the dry ground next to it.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn new(ground: &mut Ground<'_>, water: &Map<Node, f64>, settings: &NetworkSettings) -> Self {
+        // Sorted: the cells' order must not depend on a map's.
+        let mut fine: BTreeSet<(i32, i32)> = BTreeSet::new();
+        let mut front: Vec<(Node, f64)> = Vec::new();
+        for (&n, &level) in water {
+            if ground.held(n).is_some() {
+                continue;
+            }
+            for (i, j) in (-1..=1).flat_map(|j| (-1..=1).map(move |i| (i, j))) {
+                let s = (n.0 + i, n.1 + j);
+                if !water.contains_key(&s) && ground.bed(s).is_some_and(|b| b < level) {
+                    front.push((s, level));
+                }
+                fine.insert((s.1, s.0));
+            }
+        }
+        front.sort_unstable_by_key(|&((x, y), level)| (Reverse(Height(level)), y, x));
+        let mut ahead = Map::default();
+        spread(ground, &mut ahead, front, REACH);
+        for &(x, y) in ahead.keys() {
+            if ground.held((x, y)).is_none() {
+                fine.extend((-1..=1).flat_map(|j| (-1..=1).map(move |i| (y + j, x + i))));
+            }
+        }
+        let allowed = allowed(ground, water, settings);
+
+        let mut cells: Vec<Cell> = Vec::new();
+        let mut index: Map<(u8, Node), u32> = Map::default();
+        for &(y, x) in &fine {
+            let Some(bed) = ground.bed((x, y)) else { continue };
+            let level = (1..allowed.len()).rev().find(|&l| allowed[l].contains(&(x >> l, y >> l))).unwrap_or(0) as u8;
+            let node = (x >> level, y >> level);
+            if level > 0 {
+                let (i, size) = (cells.len() as u32, 1_i32 << level);
+                if index.contains_key(&(level, node)) {
+                    continue;
+                }
+                index.insert((level, node), i);
+                let beds = (0..size * size).filter_map(|k| ground.bed((node.0 * size + k % size, node.1 * size + k / size)));
+                let bed = beds.sum::<f64>() / f64::from(size * size);
+                cells.push(Cell { node, level, size: ground.cell * f64::from(size), centre: ground.centre(node, level), bed, held: None, rim: false });
+            } else {
+                index.insert((0, node), cells.len() as u32);
+                let held = ground.held(node);
+                let rim = held.is_none() && sides(node).iter().any(|s| !fine.contains(&(s.1, s.0)) && ground.bed(*s).is_some());
+                cells.push(Cell { node, level, size: ground.cell, centre: ground.centre(node, 0), bed, held, rim });
+            }
+        }
+        let faces = faces(&cells, &index, allowed.len() as u8);
+        let mut face_at = vec![0_u32; cells.len() + 1];
+        for f in &faces {
+            face_at[f.a as usize + 1] += 1;
+            face_at[f.b as usize + 1] += 1;
+        }
+        for i in 0..cells.len() {
+            face_at[i + 1] += face_at[i];
+        }
+        let mut next = face_at.clone();
+        let mut face_of = vec![0; 2 * faces.len()];
+        let mut neighbour = face_of.clone();
+        for (i, f) in faces.iter().enumerate() {
+            for (own, other) in [(f.a, f.b), (f.b, f.a)] {
+                let at = &mut next[own as usize];
+                face_of[*at as usize] = i as u32;
+                neighbour[*at as usize] = other;
+                *at += 1;
+            }
+        }
+        Self { cell: ground.cell, cells, faces, face_at, face_of, neighbour, index }
+    }
+
+    /// Adds the cells an outlet holds that no face leads to, and gives their (level, bed).
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn fill_outlets(&mut self, ground: &mut Ground<'_>) -> impl Iterator<Item = (f64, f64)> {
+        let first = self.cells.len();
+        for outlet in ground.input.outlets.iter().filter(|o| o.level.is_some()) {
+            for node in ground.nodes_in(&outlet.area) {
+                let (Some(level), Some(bed)) = (ground.held(node), ground.bed(node)) else { continue };
+                if self.find(node, 16).is_none() {
+                    self.index.insert((0, node), self.cells.len() as u32);
+                    self.cells.push(Cell { node, level: 0, size: ground.cell, centre: ground.centre(node, 0), bed, held: Some(level), rim: false });
+                }
+            }
+        }
+        self.cells[first..].iter().map(|c| (c.held.unwrap_or(c.bed), c.bed))
+    }
+
+    pub fn span(&self, cell: usize) -> std::ops::Range<usize> {
+        self.face_at[cell] as usize..self.face_at[cell + 1] as usize
+    }
+
+    /// The cell a fine node lies in.
+    pub fn find(&self, (x, y): Node, levels: u8) -> Option<u32> {
+        (0..=levels).find_map(|l| self.index.get(&(l, (x >> l, y >> l))).copied())
+    }
+
+    /// `values` by fine cell, where `keep`.
+    pub fn refine<T: Copy>(&self, values: &[T], keep: impl Fn(usize) -> bool) -> Map<Node, T> {
+        let mut out = Map::default();
+        for (i, c) in self.cells.iter().enumerate().filter(|(i, _)| keep(*i)) {
+            let size = 1_i32 << c.level;
+            for k in 0..size * size {
+                out.insert((c.node.0 * size + k % size, c.node.1 * size + k / size), values[i]);
+            }
+        }
+        out
+    }
+}
+
+/// Every pair of cells that touch, found from the finer one (from the lower side where they are equal).
+#[allow(clippy::cast_possible_truncation)]
+fn faces(cells: &[Cell], index: &Map<(u8, Node), u32>, levels: u8) -> Vec<Face> {
+    let mut faces = Vec::with_capacity(cells.len() * 2);
+    for (i, c) in cells.iter().enumerate() {
+        for (axis, up) in [(0, true), (1, true), (0, false), (1, false)] {
+            let step = if up { 1 } else { -1 };
+            let beside = if axis == 0 { (c.node.0 + step, c.node.1) } else { (c.node.0, c.node.1 + step) };
+            let found = (c.level..levels).find_map(|l| {
+                let by = l - c.level;
+                index.get(&(l, (beside.0 >> by, beside.1 >> by))).map(|&j| (l, j))
+            });
+            let Some((level, j)) = found.filter(|&(l, _)| l > c.level || up) else { continue };
+            debug_assert!(level >= c.level);
+            let other = &cells[j as usize];
+            if c.held.is_some() && other.held.is_some() {
+                continue;
+            }
+            let (a, b) = if up { (i as u32, j) } else { (j, i as u32) };
+            faces.push(Face { a, b, axis, width: c.size, distance: f64::midpoint(c.size, other.size), sill: c.bed.max(other.bed) });
+        }
+    }
+    faces
+}

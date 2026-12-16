@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-16 One water per network: lakes, rivers, side rivers and deltas are simulated together until they rest and drawn as one mesh (`sf_water::network`, scene `level-river`, WA-29 passed). The Odai and the sea's mouth move over next.
 - 2026-12-16 Rivers: the Odai is a real flowing river, from a file (`base/water/odai.json`), with its own ripples (WA-27 passed) and a current that follows its bed (WA-28, look pending). Plan for every join: one simulated water per network (`water-river-flow.md` RF-6).
 - 2026-12-16 (inventory W3-D and the owner's second round): drag and drop on the Character view: onto a slot or anywhere on the character's side wears, off a slot or the body takes off; a slot the mouse rests on stays chosen; the white flash from bag to character gone for real (BG-312: the stage's camera sat on the window until its first image and took the whole UI with it). INV-W4 and INV-W5 confirmed.
 - 2026-12-16 (inventory E): the weapon is in the character's hand on the dressing view though the player walks with it put away (BG-313), with its stance; the body in the world keeps it put away; the weapon slot's close-up stands further back so a two-hander fits. Look: INV-W5.

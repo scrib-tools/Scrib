@@ -24,3 +24,14 @@
   and take it at its edge, so nothing visibly settles. Solver papers: Chentanez and Mueller 2010 (https://matthias-research.github.io/pages/publications/hfFluid.pdf,
   found by search, not read yet). Sierra Water's `src/finite-volume.js` (MIT) is readable code for it.
 - A calm deep bed (the Odai: 3 m deep, 0.5 m/s) would look almost the same as now; it pays in shallow, steep, rocky rivers. Cost on our target: unknown.
+
+## Existing Rust and Bevy work (owner 2026-12-16: "check if there's any bevy or rust work already done")
+- **`bevy_fluid`, lead candidate** (https://github.com/pleahmacaka/bevy-fluid, MIT, commit 2bfa8d7, Bevy 0.20.1, wgpu 30; source read, not run).
+  - `bevy_fluid_wave`: CPU shallow water, Kurganov-Petrova 2007, well-balanced, positive depths, Manning friction, sources, fixed sides, a relaxation rim
+    (`src/swe.rs`, `src/kp07.rs`, `src/sponge.rs`); no Bevy, depends on rustfft only. Tests: still lake round a dry island, dam breaks, mass, friction.
+  - `bevy_fluid_ocean`: the same scheme in compute shaders (`shaders/swe.wgsl`), tested against the CPU one (`tests/swe.rs`).
+  - `bevy_fluid`: 3D liquid that takes over where the shallow water breaks or falls (`bevy_fluid_wave/src/promotion.rs`, `bevy_fluid/src/coupling.rs`).
+  - Missing for us: one uniform grid, no threads on the CPU, dry cells computed, no shortcut to rest, the grid does not follow a camera; asks for Bevy's
+    default features (our shared build needs a fork or port of the GPU crate).
+- Not read yet, descriptions only: hydroflux (https://github.com/franciscoparrao/hydroflux, MIT or Apache-2.0: verified flood solver), `hydr` + `arus-hydraulics`
+  (Apache-2.0), `surtgis-flow` (MIT or Apache-2.0). `pravash` is GPL-3.0-only.

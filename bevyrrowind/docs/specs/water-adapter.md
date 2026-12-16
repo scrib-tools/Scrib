@@ -109,6 +109,9 @@ heights and the placed objects (scripts: local `shots/rivers-2026-12-16/scripts`
 | Odai, cell (-2,-1) to (-6,-7), through Balmora | 956 m | 8 / 15 / 25 m | 2.4 m | +1 m at the head: width 18 m, no spill, none of 96 nearby path points under water |
 | Solstheim, cell (-21,23) to (-20,17) | 789 m | 9 / 14 / 26 m | 0.9 m | +0.5 m at the head puts 41 of 76 nearby path points under water: less raise, or fords |
 
+- **Level and flow are free (owner 2026-12-16):** "we can edit the water level of the river if we need it to be a bit more interesting to look at". When the Odai moves
+  to the simulated water (RF-6c), its flow is chosen as large as banks, docks, bridges and paths allow, not tied to the drawn levels. Simulated: 4 m3/s = 0.75 m at
+  the head, 0.1-0.2 m/s; 19 m3/s = 1.9 m at the head, 0.25-0.6 m/s, 2 in the narrow by the sea. To measure first: the height of docks and bridge decks.
 - **Slope.** A flat surface has no visible current. The Odai's head goes up (start at +0.5 m, 0 at the mouth); by Manning that is roughly
   0.8 m/s, and 1.2 m/s at +1 m (estimate). The water then covers the sea plane by itself.
 - **Course file** traced on the real ground (`shots/rivers-2026-12-16/odai-course.json`, local; becomes a file in `base/`): 865 m, 145 points,

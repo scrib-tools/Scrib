@@ -223,6 +223,8 @@ pub struct WorldspaceWater {
     shore_waves: Option<crate::ShoreWaves>,
     /// The solved current of a river body, and which of the field's points its spline starts on.
     flows: HashMap<u32, (Arc<crate::FlowField>, usize)>,
+    /// A simulated network (RF-6) and the body it answers as.
+    networks: Vec<(WaterBody, Arc<crate::Network>)>,
 }
 
 impl WorldspaceWater {
@@ -246,6 +248,7 @@ impl WorldspaceWater {
             shore: None,
             shore_waves: None,
             flows: HashMap::new(),
+            networks: Vec::new(),
         }
     }
 
@@ -264,6 +267,22 @@ impl WorldspaceWater {
     /// Every river runs at its points' own speed again.
     pub fn clear_flows(&mut self) {
         self.flows.clear();
+    }
+
+    /// A network's water (RF-6): level, depth and current at every place are the simulation's. `body` names it and gives its
+    /// optics; its shape is not read. It answers before the other bodies, where it has water.
+    pub fn add_network(&mut self, body: WaterBody, network: Arc<crate::Network>) {
+        self.networks.push((body, network));
+    }
+
+    /// The simulated water at `p`.
+    #[allow(clippy::cast_possible_truncation)]
+    fn network_at(&self, p: DVec2) -> Option<WaterSample> {
+        self.networks.iter().find_map(|(body, network)| {
+            let s = network.sample(p).filter(|s| s.depth > 0.0)?;
+            let current = s.current.as_vec2();
+            Some(WaterSample { body: body.id.clone(), kind: body.kind, height: s.level, normal: Vec3::Y, velocity: Vec3::new(current.x, 0.0, current.y), depth: s.depth as f32 })
+        })
     }
 
     pub fn set_bed(&mut self, bed: Option<Arc<dyn BedHeights>>) {
@@ -338,6 +357,9 @@ impl WorldspaceWater {
     #[allow(clippy::many_single_char_names)]
     pub fn sample(&self, at: WorldPos) -> Option<WaterSample> {
         let p = at.to_f64();
+        if let Some(simulated) = self.network_at(DVec2::new(p.x, p.z)) {
+            return Some(simulated);
+        }
         let (i, level, flow) = self.body_at(DVec2::new(p.x, p.z))?;
         let body = &self.bodies[i as usize];
         let (mut height, mut normal, mut velocity) = (level, Vec3::Y, flow);

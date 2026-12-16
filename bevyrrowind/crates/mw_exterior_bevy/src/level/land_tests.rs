@@ -1,0 +1,133 @@
+//! What the owner's WA-29 check asks is there (CONTRIBUTING "A check is proven reachable first"): the river lab's water rests,
+//! is one water from the lake to the pool, is walked to and waded, and the panel binds the game.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::math::DVec2;
+use bevy::prelude::*;
+use mw_environment_bevy::water_network::{NetworkStatus, NetworkView, SHOW};
+use sf_controller::MoverParams;
+use sf_coords::WorldPos;
+use sf_scenekit_bevy::sf_scenekit::Kit;
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+use sf_water::{WaterQuery, WaterSample, WaterWorld};
+use sf_world_bevy::WorldspaceRegistry;
+
+const LEVEL: &str = "river-lab";
+
+fn level() -> Arc<sf_level::Level> {
+    Arc::new(crate::level::find(LEVEL).expect("the level parses").1)
+}
+
+/// The level's land and water as the game adds them, run until the water rests.
+#[test]
+#[allow(clippy::too_many_lines)] // one solve, everything asked of it
+fn the_river_lab_rests_as_one_water_the_player_can_wade() {
+    let level = level();
+    let ws = crate::level::worldspace(LEVEL);
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), TunablesPlugin))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .init_resource::<WorldspaceRegistry>()
+        .insert_resource(mw_environment_bevy::water::Water { world: WaterWorld::new(), time: 0.0 });
+    crate::level::land::add(&mut app, &level, &ws);
+    WorldspaceRegistry::ensure_in(app.world_mut(), &ws);
+    app.update();
+    let mut frames = 0;
+    while app.world().resource::<NetworkStatus>().rest.is_none() {
+        app.update();
+        std::thread::sleep(Duration::from_millis(20));
+        frames += 1;
+        assert!(frames < 60_000 && !app.world().resource::<NetworkStatus>().line.starts_with("No water"), "{:?}", app.world().resource::<NetworkStatus>().line);
+    }
+    let status = app.world().resource::<NetworkStatus>().clone();
+    let rest = status.rest.expect("at rest");
+    println!("LAB {:.1} s, {} cells, {} steps, {} grids, still {:.4}, trembling {:.3}, in {:.2} out {:.2?}, worst {:?}", status.seconds, status.cells, rest.steps, rest.grids, rest.share, rest.trembling, rest.inflow, rest.outflow, rest.worst.first());
+
+    let land = level.land.as_ref().expect("a land");
+    let water = &app.world().resource::<mw_environment_bevy::water::Water>().world;
+    let at = |x: f64, z: f64| -> Option<WaterSample> { water.sample(&ws, WorldPos::from_f64(bevy::math::DVec3::new(x, 0.0, z))) };
+    let mut dry = Vec::new();
+    for (name, x, z) in [
+        ("lake", -70.0, 0.0), ("outlet", -40.0, 0.0), ("pool", -14.0, 6.0), ("riffle", -4.0, 9.0), ("north of the island", 28.0, -5.0), ("south of the island", 28.0, 7.5),
+        ("narrow", 52.0, -1.8), ("over the step", 69.0, 3.0), ("under the step", 77.0, 4.4), ("side river", 58.0, -22.0), ("arm 1", 108.0, -9.0), ("arm 2", 110.0, 2.0), ("arm 3", 107.0, 12.0), ("end pool", 130.0, 0.0),
+    ] {
+        let Some(s) = at(x, z) else {
+            dry.push(name);
+            continue;
+        };
+        println!("  {name:20} level {:.2} depth {:.2} speed {:.2}", s.height, s.depth, s.velocity.length());
+    }
+    assert!(rest.settled && dry.is_empty(), "at rest: {}, dry: {dry:?}", rest.settled);
+    assert!(at(27.5, 1.6).is_none(), "the island is under water");
+    let (mut out, mut under) = (0, 0);
+    for rock in &land.rocks {
+        let top = land.ground(rock.at).expect("on the land");
+        let level = [0.0, 90.0, 180.0, 270.0].iter().filter_map(|a: &f64| at(rock.at.x + 2.0 * a.to_radians().cos(), rock.at.y + 2.0 * a.to_radians().sin())).map(|s| s.height).reduce(f64::max).unwrap_or(f64::NAN);
+        println!("  rock {:?}: {:+.2} m of the water beside it", rock.at, top - level);
+        assert!(level.is_finite(), "{rock:?} stands on dry ground");
+        if top > level { out += 1 } else { under += 1 }
+    }
+    assert!(out >= 4 && under >= 3, "rocks out of the water and under it: {out}, {under}");
+
+    // One water: from the lake every other place is reached over wet ground alone. And on foot, over ground the player can
+    // climb, from the spawn into water to the knee.
+    let reach = |from: DVec2, step: f64, ok: &dyn Fn(DVec2, DVec2) -> bool| {
+        let mut seen = BTreeSet::from([(0_i32, 0_i32)]);
+        let mut queue = VecDeque::from([(0, 0)]);
+        let place = |k: (i32, i32)| from + DVec2::new(f64::from(k.0), f64::from(k.1)) * step;
+        while let Some(k) = queue.pop_front() {
+            for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let next = (k.0 + d.0, k.1 + d.1);
+                if !seen.contains(&next) && ok(place(k), place(next)) {
+                    seen.insert(next);
+                    queue.push_back(next);
+                }
+            }
+        }
+        seen.into_iter().map(place).collect::<Vec<_>>()
+    };
+    let wet = reach(DVec2::new(-70.0, 0.0), 0.5, &|_, p| at(p.x, p.y).is_some());
+    for p in [DVec2::new(130.0, 0.0), DVec2::new(44.0, -52.0), DVec2::new(108.0, -9.0), DVec2::new(107.0, 12.0)] {
+        assert!(wet.iter().any(|q| q.distance(p) < 1.0), "{p} is another water");
+    }
+    let mover = MoverParams::default();
+    let climb = f64::from(mover.max_slope_deg).to_radians().tan() * 0.5;
+    let spawn = level.spawn("start").expect("a spawn").at;
+    let feet = land.ground(DVec2::new(f64::from(spawn.x), f64::from(spawn.z))).expect("on the land");
+    assert!((0.0..1.0).contains(&(f64::from(spawn.y) - feet)), "the player starts {:.2} m over the ground", f64::from(spawn.y) - feet);
+    let walked = reach(DVec2::new(f64::from(spawn.x), f64::from(spawn.z)), 0.5, &|a, b| {
+        let deep = at(b.x, b.y).map_or(0.0, |s| s.depth);
+        deep < 0.6 && land.ground(a).zip(land.ground(b)).is_some_and(|(a, b)| (b - a).abs() <= climb)
+    });
+    assert!(walked.iter().any(|p| at(p.x, p.y).is_some_and(|s| s.depth > 0.4)), "no way into the water on foot");
+
+    // The panel's first row swaps the surface.
+    let shown = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<(&NetworkView, &Visibility)>().iter(world).filter(|(_, v)| **v == Visibility::Inherited).map(|(v, _)| v.0).collect::<Vec<_>>()
+    };
+    app.update();
+    assert_eq!(shown(&mut app), [0]);
+    app.world_mut().write_message(SetTunable::new(SHOW.name(), "current", SetBy::Console));
+    app.update();
+    app.update();
+    assert_eq!(shown(&mut app), [2]);
+    println!("  {}", app.world().resource::<NetworkStatus>().line);
+}
+
+#[test]
+fn the_river_labs_panel_binds_the_game() {
+    let kit = Kit::parse(&mw_base::GAME.text("levels/river-lab.kit.ron")).expect("the kit parses");
+    let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+    for name in kit.tunables() {
+        assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
+    }
+    assert!(kit.quick_keys().is_empty());
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-29"]);
+    assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
+}

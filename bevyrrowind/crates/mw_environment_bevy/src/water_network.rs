@@ -1,0 +1,260 @@
+//! One simulated water (RF-6, `water-river-flow.md`) in the game: a host gives the ground, the springs and the drains
+//! ([`Waters`]); the solve runs on a worker thread, then the network's one mesh is drawn as a [`WaterMeshSurface`] and
+//! the same water answers the CPU query (wading, swimming, floating). No kinds of water: whatever the ground makes.
+//!
+//! [`SHOW`] paints the surface in false colours instead (level, speed, agitation), each from 0 (its lowest, for the
+//! level) in blue to its 99th percentile in red; [`NetworkStatus`] says it in one line.
+
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+use bevy_app::{App, Update};
+use bevy_asset::{Assets, RenderAssetUsages};
+use bevy_camera::visibility::{RenderLayers, Visibility};
+use bevy_ecs::prelude::*;
+use bevy_log::{error, info, warn};
+use bevy_mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
+use bevy_pbr::{MeshMaterial3d, StandardMaterial};
+use glam::{DVec2, DVec3};
+use sf_coords::WorldPos;
+use sf_records::RecordId;
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
+use sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_water::network::{self, Inflow, NetworkError, Outlet, Rest};
+use sf_water::{Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
+use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
+use sf_world::WorldspaceId;
+use sf_world_bevy::WorldspaceRegistry;
+use sf_world_bevy::big_space::prelude::Stationary;
+
+/// What [`SHOW`] offers, in the order of [`paint`]'s quantities after the water itself.
+const VIEWS: &[&str] = &["water", "level", "current", "agitation"];
+
+/// `water.network.show`: what a simulated water's surface shows.
+pub const SHOW: Def<&'static str> = def!(choice "water.network.show" = "water")
+    .choices(VIEWS)
+    .help("Simulated inland water: draw the water, or its level, speed or agitation in false colours (blue lowest, red highest)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .group(Group::Water);
+
+/// This module's tunables (the app's catalog).
+pub const TUNABLES: &[&dyn AnyDef] = &[&SHOW];
+
+/// The ground's height at a world XZ, `None` where the world ends.
+pub type GroundFn = Arc<dyn Fn(DVec2) -> Option<f64> + Send + Sync>;
+
+/// One connected water to run until it rests.
+#[derive(Clone)]
+pub struct Waters {
+    pub worldspace: WorldspaceId,
+    pub ground: GroundFn,
+    pub inflows: Vec<Inflow>,
+    pub outlets: Vec<Outlet>,
+    /// Smallest cell; `None`: `water.network.cell_m`.
+    pub cell_m: Option<f64>,
+}
+
+struct Solved {
+    network: Network,
+    mesh: NetworkMesh,
+    origin: DVec2,
+    seconds: f64,
+}
+
+#[derive(Resource)]
+struct Job {
+    worldspace: WorldspaceId,
+    work: Option<JoinHandle<Result<Solved, NetworkError>>>,
+}
+
+#[derive(Resource, Clone, Copy)]
+struct Show(Id<&'static str>);
+
+/// The water at rest, and the line that tells what is drawn.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct NetworkStatus {
+    /// How the solve ended; `None` while it runs, or when it failed.
+    pub rest: Option<Rest>,
+    pub cells: usize,
+    /// Wall time of the solve.
+    pub seconds: f64,
+    /// Lowest and highest value of each false-colour view.
+    ranges: [[f32; 2]; 3],
+    /// Empty when only the water shows.
+    pub line: String,
+}
+
+/// A drawn surface of the network and which of [`VIEWS`] it is.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkView(pub usize);
+
+/// The solve's tunables, registered and read (Restart).
+fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
+    let [cell, manning, film, courant, rest, share, outflow] = [
+        &network::NETWORK_CELL_M,
+        &network::NETWORK_MANNING_N,
+        &network::NETWORK_FILM_M,
+        &network::NETWORK_COURANT,
+        &network::NETWORK_REST_M_PER_MIN,
+        &network::NETWORK_REST_SHARE,
+        &network::NETWORK_REST_OUTFLOW,
+    ]
+    .map(|d| app.add_tunable(d).id());
+    let [coarser, to_shore, steps] = [&network::NETWORK_COARSER, &network::NETWORK_TO_SHORE, &network::NETWORK_STEPS].map(|d| app.add_tunable(d).id());
+    let t = app.world().resource::<Tunables>();
+    NetworkSettings {
+        cell_m: cell_m.unwrap_or_else(|| t.read(cell)),
+        coarser: t.read(coarser),
+        to_shore: t.read(to_shore),
+        manning: t.read(manning),
+        film_m: t.read(film),
+        courant: t.read(courant),
+        rest_m_per_min: t.read(rest),
+        rest_share: t.read(share),
+        rest_outflow: t.read(outflow),
+        steps: t.read(steps),
+        // Half the machine: the frame goes on beside it.
+        threads: std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)),
+    }
+}
+
+/// Starts the solve of `waters`; its surface appears when it is done.
+pub fn add(app: &mut App, waters: Waters) {
+    let set = settings(app, waters.cell_m);
+    let show = app.add_tunable(&SHOW).id();
+    let worldspace = waters.worldspace.clone();
+    let work = std::thread::Builder::new().name("water-network".into()).spawn(move || solve(&waters, &set)).expect("spawn the water network thread");
+    app.insert_resource(Job { worldspace, work: Some(work) })
+        .insert_resource(Show(show))
+        .insert_resource(NetworkStatus { line: "The water is running until it rests...".into(), ..NetworkStatus::default() })
+        .add_systems(Update, (arrive, view).chain());
+}
+
+fn solve(waters: &Waters, set: &NetworkSettings) -> Result<Solved, NetworkError> {
+    let t = Instant::now();
+    let ground = |p: DVec2| (waters.ground)(p);
+    let network = Network::solve(&NetworkInput { ground: &ground, inflows: &waters.inflows, outlets: &waters.outlets, pools: &[] }, set)?;
+    let origin = waters.inflows.first().map_or(DVec2::ZERO, |i| i.area.middle()).round();
+    let mesh = network.mesh(&ground, origin);
+    Ok(Solved { network, mesh, origin, seconds: t.elapsed().as_secs_f64() })
+}
+
+/// The finished water: log, query, meshes.
+#[allow(clippy::too_many_arguments)] // system parameters
+fn arrive(
+    mut commands: Commands,
+    mut job: ResMut<Job>,
+    mut status: ResMut<NetworkStatus>,
+    registry: Res<WorldspaceRegistry>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    regions: Option<Res<WaterRegionsInput>>,
+    water: Option<ResMut<crate::water::Water>>,
+) {
+    if !job.work.as_ref().is_some_and(JoinHandle::is_finished) {
+        return;
+    }
+    let Some(entry) = registry.get(&job.worldspace) else { return };
+    let solved = match job.work.take().map(JoinHandle::join) {
+        Some(Ok(Ok(solved))) => solved,
+        failed => {
+            let why = if let Some(Ok(Err(e))) = failed { format!("{e:?}") } else { "the solve panicked".into() };
+            error!("water network in {}: no water, {why}", job.worldspace.as_str());
+            status.line = format!("No water: {why}");
+            return;
+        }
+    };
+    let Solved { network, mesh, origin, seconds } = solved;
+    let rest = network.rest.clone();
+    let cells = network.cells().count();
+    info!(
+        "water network in {}: {cells} cells, {} triangles, {seconds:.1} s, at rest: {} ({} steps, {} grids, {:.1} % still, {:.1} % trembling), in {:.2} m3/s, out {:.2?}",
+        job.worldspace.as_str(), mesh.indices.len() / 3, rest.settled, rest.steps, rest.grids, rest.share * 100.0, rest.trembling * 100.0, rest.inflow, rest.outflow
+    );
+    if !rest.settled {
+        warn!("water network: still moving, worst at {:?}", rest.worst.first());
+    }
+    if let Some(water) = water {
+        let body = WaterBody {
+            id: RecordId::new("network"),
+            worldspace: job.worldspace.clone(),
+            kind: WaterKind::River,
+            shape: WaterShape::Bounds,
+            level: 0.0,
+            priority: 0,
+            optics: None,
+            waves: WaveTerms::for_kind(WaterKind::River),
+            flow: None,
+        };
+        let world = &mut water.into_inner().world;
+        if world.get(&job.worldspace).is_none() {
+            world.insert(job.worldspace.clone(), WorldspaceWater::new(Vec::new()));
+        }
+        if let Some(ws) = world.get_mut(&job.worldspace) {
+            ws.add_network(body, Arc::new(network));
+        }
+    }
+    let look = regions.and_then(|r| r.looks.get(usize::from(mw_water::optics_index(crate::worldgen_water::LOOK))).copied()).unwrap_or_default();
+    let (cell, transform) = sf_world_bevy::to_grid(WorldPos::from_f64(DVec3::new(origin.x, 0.0, origin.y)));
+    let place = || (cell, transform, Stationary, RenderLayers::layer(entry.layer), ChildOf(entry.root), Visibility::Hidden);
+    let mut drawn = gpu_mesh(&mesh);
+    drawn.insert_attribute(sf_water_bevy::mesh::ATTRIBUTE_WATER_FLOW, mesh.current.clone());
+    commands.spawn((NetworkView(0), WaterMeshSurface::still(meshes.add(drawn), look), place()));
+    let plain = materials.add(StandardMaterial { unlit: true, double_sided: true, cull_mode: None, ..StandardMaterial::default() });
+    let speeds: Vec<f32> = mesh.current.iter().map(|c| c[0].hypot(c[1])).collect();
+    let levels: Vec<f32> = mesh.positions.iter().map(|p| p[1]).collect();
+    for (k, values) in [levels.as_slice(), &speeds, &mesh.agitation].into_iter().enumerate() {
+        let (range, colours) = paint(values, k == 0);
+        status.ranges[k] = range;
+        let mut painted = gpu_mesh(&mesh);
+        painted.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+        commands.spawn((NetworkView(k + 1), Mesh3d(meshes.add(painted)), MeshMaterial3d(plain.clone()), place()));
+    }
+    status.rest = Some(rest);
+    (status.cells, status.seconds) = (cells, seconds);
+}
+
+/// Shows the view [`SHOW`] asks for, and says what its colours mean.
+fn view(tunables: Res<Tunables>, show: Res<Show>, mut status: ResMut<NetworkStatus>, mut surfaces: Query<(&NetworkView, &mut Visibility)>) {
+    if status.rest.is_none() {
+        return;
+    }
+    let name = tunables.read(show.0);
+    let want = VIEWS.iter().position(|v| *v == name).unwrap_or(0);
+    for (of, mut shown) in &mut surfaces {
+        shown.set_if_neq(if of.0 == want { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    let line = match want {
+        0 => String::new(),
+        k => {
+            let ([low, high], unit) = (status.ranges[k - 1], if k == 1 { "m" } else { "m/s" });
+            format!("{name}: blue {low:.2} {unit}, green {:.2}, red {high:.2} or more", f32::midpoint(low, high))
+        }
+    };
+    if status.line != line {
+        status.line = line;
+    }
+}
+
+fn gpu_mesh(from: &NetworkMesh) -> Mesh {
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, from.positions.clone());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, from.normals.clone());
+    mesh.insert_indices(Indices::U32(from.indices.clone()));
+    mesh
+}
+
+/// The range shown (from 0, or from the 1st percentile for a level, to the 99th) and a colour per value.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+fn paint(values: &[f32], from_lowest: bool) -> ([f32; 2], Vec<[f32; 4]>) {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let share = |q: f32| sorted.get(((sorted.len().saturating_sub(1)) as f32 * q) as usize).copied().unwrap_or(0.0);
+    let low = if from_lowest { share(0.01) } else { 0.0 };
+    let high = share(0.99).max(low + 1e-3);
+    // Blue, cyan, green, yellow, red.
+    let ramp = |t: f32| [(4.0 * t - 2.0).clamp(0.0, 1.0), (2.0 - (4.0 * t - 2.0).abs()).clamp(0.0, 1.0), (2.0 - 4.0 * t).clamp(0.0, 1.0), 1.0];
+    ([low, high], values.iter().map(|v| ramp(((v - low) / (high - low)).clamp(0.0, 1.0))).collect())
+}
