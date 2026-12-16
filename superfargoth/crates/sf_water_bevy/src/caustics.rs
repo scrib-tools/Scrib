@@ -475,11 +475,12 @@ pub(crate) fn caustics_light(
 
 /// What the water reads of a directional light: the light, where it points and the share of it the
 /// atmosphere lets through ([`WaterLightTransmittance`], absent = 1; spec "U3-T").
-pub(crate) type LightItem = (&'static DirectionalLight, &'static GlobalTransform, Option<&'static WaterLightTransmittance>);
+pub type LightItem = (&'static DirectionalLight, &'static GlobalTransform, Option<&'static WaterLightTransmittance>);
 
 /// `(illuminance × linear colour × transmittance, unit direction toward it)` per directional light
 /// (toward = its +Z): every water term that reads the lights goes through here (U3-T).
-pub(crate) fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform, Option<&'a WaterLightTransmittance>)>) -> Vec<(Vec3, Vec3)> {
+#[must_use]
+pub fn light_pairs<'a>(lights: impl Iterator<Item = (&'a DirectionalLight, &'a GlobalTransform, Option<&'a WaterLightTransmittance>)>) -> Vec<(Vec3, Vec3)> {
     lights
         .map(|(l, t, through)| {
             let c = l.color.to_linear();

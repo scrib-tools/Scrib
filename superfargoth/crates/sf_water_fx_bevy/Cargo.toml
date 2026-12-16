@@ -1,0 +1,36 @@
+[package]
+name = "sf_water_fx_bevy"
+description = "GPU particles of falling water (water-river-flow.md RF-6): the droplets and the mist of every waterfall near the camera, with bevy_hanabi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Its own crate: bevy_hanabi asks for the umbrella `bevy`, which sf_water_bevy keeps out of its normal dependencies.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_hanabi.workspace = true
+bevy_light.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_reflect = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_render_order_bevy = { path = "../sf_render_order_bevy", version = "0.1.0" }
+sf_tunables.workspace = true
+sf_water = { path = "../sf_water", version = "0.1.0" }
+sf_water_bevy = { path = "../sf_water_bevy", version = "0.1.0" }
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
+sf_coords.workspace = true
+# The origin-shift test runs on real grid cells.
+sf_world_bevy.workspace = true
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
+
+[lints]
+workspace = true

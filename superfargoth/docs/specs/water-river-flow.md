@@ -231,6 +231,16 @@ Horizon](../research/water-simulation-2026-12-16.md).
   `water.fall.strand_m`. Seen through: the sheet's own thickness, not the depth behind it; against the sky the sky's image. White water lets light through from behind. Coverage is dither. No SSPR, no mirror plane, no look
   from under water. With `water.foam.look` off a fall is plain white by amount, without holes. Numbers are `Guess` until the owner looks. *Left:* spray, motion vectors, GPU ms.
   **RF-6 Falls, the foot, as built 2026-12-17 (`sf_water/src/network/foot.rs`, `sf_water_bevy/src/fall_foot.rs`):** the nearest `water.fall.near` falls within the foam field's far grid (or the reacting window) feed it each frame: foam bands along the foot (`water.fall.foam` x sqrt(q x drop)) and 1 to 3 pulsing bodies per piece (`water.fall.plunge`, every `water.fall.pulse_s`, own phase) that take only the free places of `WaterBodies` after `feed_bodies`; none on dry ground. Numbers: ledger. Needs the owner's look (WA-36).
+  **RF-6 Falls, spray, maths only 2026-12-17 (`sf_water/src/network/spray.rs`):** one `Spray` a sheet (foot, way out, width, drop, run, flow per metre,
+  landing speed, time); births a second = per metre x width x sqrt(flow per metre x drop), mist to half of speed^2 / 2g, the nearest within reach, one
+  factor for the cap.
+  **RF-6 Falls, spray, as built 2026-12-17 (`sf_water_fx_bevy`, `bevy_hanabi` 0.20, GPU particles):** the host spawns one `FallSpray` a sheet at its foot,
+  +Z downstream (`water_network::arrive`); the 16 nearest within `water.fall.spray.reach_m` get two effects as children, the others none. Droplets: 40 % off
+  the sheet, the rest from the foot, ballistic with air drag, cards drawn out along their way, never under a pixel (they fade). Mist: cards that rise to
+  `Spray::rise`, grow and go with the wind, thin by age, height, at the pool's level, at the sheet and at the eye. Simulated in the fall's own frame, so
+  an origin shift does not touch them. Light per fall on the CPU (`light_of`: each directional light scattered with a forward lobe, plus ambient and
+  `sky_fill`), written per particle in the update stage (properties have no index in the render stage), exposed in the vertex stage. Off on Low and with
+  the eye under water. *Left:* fog (render-order RO-13), shade from the ground, panel, GPU ms, the owner's look.
   **The sheet's geometry, as built 2026-12-17 (`sf_water/src/network/sheet.rs`):** `Fall::sheets` gives one mesh per unbroken lip that carries `water.fall.min_flow` or more. It starts on
   the river's own lip vertices (`LipPoint::edge`). Each corner sends one column down in free flight; where the rock is in the way the water slides on it under gravity and the network's Manning friction, and flies again where
   the rock falls away. The surface drawn is the outer one, thickness = flow per metre / speed. It ends 0.15 m under the foot's water. Vertices carry the time of fall, so a pattern laid out by it moves at the water's speed.

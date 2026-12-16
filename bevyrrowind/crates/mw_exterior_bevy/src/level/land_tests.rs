@@ -95,6 +95,8 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     assert!((main.1 - 10.8).abs() < 0.1 && main.0 >= 2, "{main:?}");
 
     // What falls (FL-6): starts on the river's lip, carries what comes over it, ends under the foot's water, stays out of the rock.
+    let sprays = app.world().iter_entities().filter(EntityRef::contains::<mw_environment_bevy::water_network::NetworkSpray>).count();
+    assert!(sprays > 0, "the falls spray");
     let drawn = app.world().resource::<NetworkFalls>();
     for s in &drawn.sheets {
         let n = s.columns.len();

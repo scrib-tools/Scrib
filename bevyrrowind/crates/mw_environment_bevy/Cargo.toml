@@ -81,6 +81,8 @@ sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
 sf_water.workspace = true
 sf_water_bevy.workspace = true
+# The waterfalls' droplets and mist (`water_network`, RF-6), with bevy_hanabi.
+sf_water_fx_bevy.workspace = true
 sf_weather.workspace = true
 # The live weather book (`weather_reload`, the world-wide force and hold in `weather`).
 sf_weather_bevy.workspace = true

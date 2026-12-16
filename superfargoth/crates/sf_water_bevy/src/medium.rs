@@ -444,7 +444,8 @@ pub(crate) fn surface_sun(pairs: &[(Vec3, Vec3)]) -> Vec3 {
 
 /// The flat ambient that lights the camera's surfaces (`color × brightness`): the camera's own
 /// [`AmbientLight`], else the [`GlobalAmbientLight`] (Bevy's rule; `sf_atmos_bevy::view_ambient`).
-pub(crate) fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbientLight>) -> Vec3 {
+#[must_use]
+pub fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbientLight>) -> Vec3 {
     let (color, brightness) = match (camera, global) {
         (Some(a), _) => (a.color, a.brightness),
         (None, Some(g)) => (g.color, g.brightness),

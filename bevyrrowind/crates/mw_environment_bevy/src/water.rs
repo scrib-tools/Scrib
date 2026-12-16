@@ -45,6 +45,8 @@ pub use sf_water_bevy::WaterWind;
 pub use sf_water_bevy::WaterRain;
 /// The water crate's tunables (`water.gate.*`, CW-10a; `water.underwater`, `water.medium.*`, U1), for the app's tunables catalog.
 pub use sf_water_bevy::TUNABLES as WATER_TUNABLES;
+/// RF-6: the waterfalls' droplets and mist (`bind_falls`).
+pub use sf_water_fx_bevy::TUNABLES as WATER_SPRAY_TUNABLES;
 /// U5b2: the caustics pass's tunables (`bind_caustics`) and the plane depths and fades.
 pub use sf_water_bevy::CAUSTICS_TUNABLES as WATER_CAUSTICS_TUNABLES;
 pub use sf_water::caustics::TUNABLES as WATER_CAUSTICS_LOOK_TUNABLES;
@@ -73,6 +75,7 @@ pub const LANE_TUNABLES: &[(&str, &[&dyn sf_tunables_bevy::sf_tunables::AnyDef])
     ("sf_water::swim", crate::swim::TUNABLES),
     ("sf_water::breath", crate::breath::TUNABLES),
     ("sf_water_bevy", WATER_TUNABLES),
+    ("sf_water_fx_bevy", WATER_SPRAY_TUNABLES),
     ("sf_water_bevy::caustics", WATER_CAUSTICS_TUNABLES),
     ("sf_water_bevy::shafts", WATER_SHAFTS_TUNABLES),
     ("sf_buoyancy_bevy", crate::float::TUNABLES),
@@ -438,6 +441,7 @@ pub(crate) fn enclosed_below(app: &mut App) -> f32 {
 
 /// Falling water (`sf_water_bevy::fall`): `water.falls` and `water.fall.*` live into `WaterFallSettings`.
 fn bind_falls(app: &mut App) {
+    use sf_water_fx_bevy::{WATER_FALL_MIST_HEIGHT, WATER_FALL_MIST_LIFE_S, WATER_FALL_SPRAY, WATER_FALL_SPRAY_AMOUNT, WATER_FALL_SPRAY_CAP, WATER_FALL_SPRAY_REACH_M, WATER_FALL_SPRAY_SIZE, WaterSpraySettings as S};
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::fall_foot::{WaterFootSettings as T, WATER_FALL_FOAM, WATER_FALL_NEAR, WATER_FALL_PLUNGE, WATER_FALL_PULSE_S};
     use sf_water_bevy::fall::{WATER_FALL_HOLES, WATER_FALL_RELIEF, WATER_FALL_STRAND_M, WATER_FALL_STREAK, WATER_FALL_WHITE, WATER_FALLS, WaterFallSettings as F};
@@ -454,6 +458,15 @@ fn bind_falls(app: &mut App) {
     let _plunge = app.add_tunable(&WATER_FALL_PLUNGE).bind_resource(|f: &mut T, v| f.plunge = v);
     let _pulse = app.add_tunable(&WATER_FALL_PULSE_S).bind_resource(|f: &mut T, v| f.pulse_s = v);
     let _near = app.add_tunable(&WATER_FALL_NEAR).bind_resource(|f: &mut T, v| f.near = usize::try_from(v).unwrap_or(0));
+    // The droplets and the mist.
+    app.init_resource::<S>();
+    let _spray = app.add_tunable(&WATER_FALL_SPRAY).bind_resource(|f: &mut S, v| f.on = v);
+    let _amount = app.add_tunable(&WATER_FALL_SPRAY_AMOUNT).bind_resource(|f: &mut S, v| f.amount = v);
+    let _size = app.add_tunable(&WATER_FALL_SPRAY_SIZE).bind_resource(|f: &mut S, v| f.size = v);
+    let _life = app.add_tunable(&WATER_FALL_MIST_LIFE_S).bind_resource(|f: &mut S, v| f.mist_life_s = v);
+    let _height = app.add_tunable(&WATER_FALL_MIST_HEIGHT).bind_resource(|f: &mut S, v| f.mist_height = v);
+    let _reach = app.add_tunable(&WATER_FALL_SPRAY_REACH_M).bind_resource(|f: &mut S, v| f.reach_m = v);
+    let _cap = app.add_tunable(&WATER_FALL_SPRAY_CAP).bind_resource(|f: &mut S, v| f.cap = v);
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -684,7 +697,7 @@ pub fn add(
     bind_passes(app);
     bind_medium(app);
     bind_flow(app);
-    app.add_plugins(WaterPlugin)
+    app.add_plugins((WaterPlugin, sf_water_fx_bevy::WaterFxPlugin))
         .insert_resource(spectrum)
         .insert_resource(WaterWind { weather: None, sea })
         .insert_resource(sea_sync)
@@ -1249,6 +1262,33 @@ mod tests {
         app.update();
         let s = *app.world().resource::<WaterFootSettings>();
         assert_eq!((s.foam, s.plunge, s.pulse_s, s.near), (2.5, 1.5, 0.8, 3));
+    }
+
+    /// RF-6: `water.fall.spray*` and `water.fall.mist_*` reach `WaterSpraySettings`, live; spray is on by default.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn fall_spray_tunables_bind_live() {
+        use sf_water_fx_bevy::WaterSpraySettings;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin);
+        super::bind_falls(&mut app);
+        app.update();
+        let s = *app.world().resource::<WaterSpraySettings>();
+        assert!(s == WaterSpraySettings::default() && s.on, "defaults bound: {s:?}");
+        for (name, value) in [
+            ("water.fall.spray", "off"),
+            ("water.fall.spray.amount", "2.5"),
+            ("water.fall.spray.size", "0.5"),
+            ("water.fall.mist_life_s", "8"),
+            ("water.fall.mist_height", "1.5"),
+            ("water.fall.spray.reach_m", "60"),
+            ("water.fall.spray.cap", "500"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<WaterSpraySettings>();
+        assert_eq!(s, WaterSpraySettings { on: false, amount: 2.5, size: 0.5, mist_life_s: 8.0, mist_height: 1.5, reach_m: 60.0, cap: 500 });
     }
 
     /// FO-2: the active worldspace's water reaches the GPU grids once per change, another place under another number.

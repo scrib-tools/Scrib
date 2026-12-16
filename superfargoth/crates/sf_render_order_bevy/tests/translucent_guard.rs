@@ -69,6 +69,7 @@ const SITES: &[Site] = &[
     Site { file: "sf_precip_bevy/src/lib.rs", what: "PrecipMaterial (camera-wrapped rain/snow boxes)", fog: Fog::Froxel, placement: Placement::ShaderPlaced, violation: None },
     Site { file: "sf_surface_bevy/src/kickup.rs", what: "KickupMaterial (shader-flown snow/ash puffs, one fixed mesh)", fog: Fog::Froxel, placement: Placement::ShaderPlaced, violation: None },
     Site { file: "sf_water_bevy/src/lib.rs", what: "WaterMaterial (clipmap, refractive)", fog: Fog::Composite, placement: Placement::ShaderPlaced, violation: None },
+    Site { file: "sf_water_fx_bevy/src/effects.rs", what: "a waterfall's droplets and mist (bevy_hanabi cards)", fog: Fog::Missing, placement: Placement::World, violation: Some("RO-13") },
     Site { file: "sf_weather_bevy/src/lightning.rs", what: "lightning bolts (additive ribbons, pooled, FroxelFogMaterial)", fog: Fog::Own, placement: Placement::WorldOrigin, violation: None },
     Site { file: "sf_world_bevy/src/spawn.rs", what: "generic model spawn, sf_model Blend -> StandardMaterial", fog: Fog::Host, placement: Placement::World, violation: Some("RO-4") },
 ];

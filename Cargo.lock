@@ -1308,6 +1308,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_hanabi"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4364f703ea01bf311e4243abd73907ae77f61bb808d9234db207d217b9b49b2"
+dependencies = [
+ "anyhow",
+ "bevy",
+ "bitflags 2.13.2",
+ "bytemuck",
+ "fixedbitset",
+ "getrandom",
+ "rand",
+ "rand_pcg",
+ "ron",
+ "serde",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "bevy_image"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2642,6 +2662,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
+name = "chacha20"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "rand_core",
+]
+
+[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3713,6 +3744,7 @@ dependencies = [
  "js-sys",
  "libc",
  "r-efi",
+ "rand_core",
  "wasm-bindgen",
 ]
 
@@ -5543,6 +5575,7 @@ dependencies = [
  "sf_vfs",
  "sf_water",
  "sf_water_bevy",
+ "sf_water_fx_bevy",
  "sf_weather",
  "sf_weather_bevy",
  "sf_world",
@@ -7607,6 +7640,7 @@ version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
+ "chacha20",
  "getrandom",
  "rand_core",
 ]
@@ -7625,6 +7659,15 @@ checksum = "4d431c2703ccf129de4d45253c03f49ebb22b97d6ad79ee3ecfc7e3f4862c1d8"
 dependencies = [
  "num-traits",
  "rand",
+]
+
+[[package]]
+name = "rand_pcg"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df"
+dependencies = [
+ "rand_core",
 ]
 
 [[package]]
@@ -10039,6 +10082,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_water_fx_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_hanabi",
+ "bevy_light",
+ "bevy_math",
+ "bevy_reflect",
+ "bevy_transform",
+ "sf_coords",
+ "sf_render_order_bevy",
+ "sf_tunables",
+ "sf_water",
+ "sf_water_bevy",
+ "sf_world_bevy",
+ "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_weather"
 version = "0.1.0"
 dependencies = [
@@ -12144,6 +12211,7 @@ dependencies = [
  "proc-macro2",
  "profiling",
  "quote",
+ "rand",
  "regex-automata",
  "regex-syntax",
  "rodio",
@@ -12181,7 +12249,6 @@ dependencies = [
  "winnow",
  "x11rb",
  "x11rb-protocol",
- "xkbcommon-dl",
 ]
 
 [[package]]

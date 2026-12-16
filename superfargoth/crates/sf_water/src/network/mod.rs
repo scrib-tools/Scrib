@@ -12,12 +12,15 @@
 mod falls;
 pub mod foot;
 pub mod sheet;
+pub mod spray;
 #[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
 mod falls_tests;
 #[cfg(test)]
 mod foot_tests;
+#[cfg(test)]
+mod spray_tests;
 mod flow;
 mod grid;
 mod lu;

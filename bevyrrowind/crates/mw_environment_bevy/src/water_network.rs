@@ -21,6 +21,7 @@ use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_water::network::spray::Spray;
 use sf_water::network::{self, Inflow, NetworkError, Outlet, Rest};
 use sf_water::{Fall, FallSheet, SheetSettings, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
 use sf_water_bevy::fall::WaterFallSettings;
@@ -107,6 +108,10 @@ pub struct NetworkView(pub usize);
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkSheet;
 
+/// The droplets and the mist of a sheet ([`sf_water_fx_bevy::FallSpray`]): shown with it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkSpray;
+
 /// The falling sheets' tunables, registered and read (Restart).
 pub(crate) fn sheet_settings(app: &mut App) -> SheetSettings {
     let [min_flow, row] = [&network::sheet::FALL_MIN_FLOW, &network::sheet::FALL_ROW_M].map(|d| app.add_tunable(d).id());
@@ -160,7 +165,7 @@ pub fn add(app: &mut App, waters: Waters) {
         .insert_resource(NetworkStatus { line: "The water is running until it rests...".into(), ..NetworkStatus::default() })
         .add_systems(Update, (arrive, view).chain())
         // Where a fall lands: foam and rings. After the people and things are listed, before the water takes the list.
-        .add_systems(bevy_app::PostUpdate, sf_water_bevy::fall_foot::feed_feet.after(crate::reactive_bodies::feed_bodies).before(sf_water_bevy::WaterSystems::Drive));
+        .add_systems(bevy_app::PostUpdate, sf_water_bevy::fall_foot::feed_feet.after(crate::reactive_bodies::feed_bodies).before(sf_water_bevy::WaterSystems::Drive).run_if(resource_exists::<sf_water_bevy::reactive::WaterBodies>));
 }
 
 fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings) -> Result<Solved, NetworkError> {
@@ -211,6 +216,7 @@ fn arrive(
     for f in network.falls() {
         info!("water network: a fall of {:.2} m3/s, {:.1} m down, {:.1} m wide at {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), f.lip[f.lip.len() / 2].at);
     }
+    let sprays: Vec<Spray> = sheets.iter().filter_map(Spray::of).collect();
     let drawn_sheets: Vec<Mesh> = sheets.iter().map(sf_water_bevy::fall::sheet_mesh).collect();
     commands.insert_resource(sf_water_bevy::fall_foot::WaterFallFeet(sheets.iter().map(network::foot::feet).collect()));
     commands.insert_resource(NetworkFalls { worldspace: job.worldspace.clone(), falls: network.falls().to_vec(), sheets, origin });
@@ -243,6 +249,12 @@ fn arrive(
     for sheet in drawn_sheets {
         commands.spawn((NetworkSheet, WaterMeshSurface::falling(meshes.add(sheet), look), place()));
     }
+    // Each at its own foot, looking downstream.
+    for spray in sprays {
+        let (cell, at) = sf_world_bevy::to_grid(WorldPos::from_f64(spray.at + DVec3::new(origin.x, 0.0, origin.y)));
+        let at = at.with_rotation(sf_water_fx_bevy::facing(spray.along));
+        commands.spawn((NetworkSpray, sf_water_fx_bevy::FallSpray(spray), cell, at, Stationary, RenderLayers::layer(entry.layer), ChildOf(entry.root), Visibility::Hidden));
+    }
     let plain = materials.add(StandardMaterial { unlit: true, double_sided: true, cull_mode: None, ..StandardMaterial::default() });
     let speeds: Vec<f32> = mesh.current.iter().map(|c| c[0].hypot(c[1])).collect();
     let levels: Vec<f32> = mesh.positions.iter().map(|p| p[1]).collect();
@@ -257,6 +269,9 @@ fn arrive(
     (status.cells, status.seconds) = (cells, seconds);
 }
 
+/// What shows with the falling water.
+type Falling = (Or<(With<NetworkSheet>, With<NetworkSpray>)>, Without<NetworkView>);
+
 /// Shows the view [`SHOW`] asks for, and says what its colours mean; the falling water with the water itself.
 fn view(
     tunables: Res<Tunables>,
@@ -264,7 +279,7 @@ fn view(
     falls: Option<Res<WaterFallSettings>>,
     mut status: ResMut<NetworkStatus>,
     mut surfaces: Query<(&NetworkView, &mut Visibility)>,
-    mut sheets: Query<&mut Visibility, (With<NetworkSheet>, Without<NetworkView>)>,
+    mut sheets: Query<&mut Visibility, Falling>,
 ) {
     if status.rest.is_none() {
         return;
