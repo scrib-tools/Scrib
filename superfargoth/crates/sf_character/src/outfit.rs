@@ -36,6 +36,8 @@ pub struct OutfitKey(pub u64);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outfit {
     pub parts: Vec<(SlotId, PartRef)>,
+    /// For each of `parts`, the worn item it came with (its place in the worn list); `None`: the bare body.
+    pub owners: Vec<Option<usize>>,
     pub key: OutfitKey,
 }
 
@@ -59,16 +61,17 @@ impl PartLookup for RecordDb {
 /// Resolves base parts (already slotted) and worn items (in equip order).
 /// Pure: no record lookups.
 pub fn resolve(slots: &SlotRegistry, base: &[(SlotId, PartRef)], worn: &[&Wearable], view: View) -> Outfit {
-    let mut visible: Vec<Option<PartRef>> = vec![None; slots.len()];
-    let put = |visible: &mut Vec<Option<PartRef>>, slot: SlotId, part: &PartRef| {
+    type Placed = Option<(PartRef, Option<usize>)>;
+    let mut visible: Vec<Placed> = vec![None; slots.len()];
+    let put = |visible: &mut Vec<Placed>, slot: SlotId, part: &PartRef, owner: Option<usize>| {
         let i = usize::from(slot.0);
         if i >= visible.len() {
             visible.resize(i + 1, None);
         }
-        visible[i] = Some(part.clone());
+        visible[i] = Some((part.clone(), owner));
     };
     for (slot, part) in base {
-        put(&mut visible, *slot, part);
+        put(&mut visible, *slot, part, None);
     }
     let mut order: Vec<usize> = (0..worn.len()).collect();
     // Stable: equal layers keep equip order, so the later item wins.
@@ -85,13 +88,16 @@ pub fn resolve(slots: &SlotRegistry, base: &[(SlotId, PartRef)], worn: &[&Wearab
             View::FirstPerson => &item.first_person,
         };
         for (slot, part) in parts {
-            put(&mut visible, *slot, part);
+            put(&mut visible, *slot, part, Some(i));
         }
     }
-    let parts: Vec<(SlotId, PartRef)> =
-        visible.into_iter().enumerate().filter_map(|(i, p)| p.map(|p| (SlotId(u16::try_from(i).expect("slot index fits u16")), p))).collect();
+    let (parts, owners): (Vec<(SlotId, PartRef)>, Vec<Option<usize>>) = visible
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, p)| p.map(|(p, owner)| ((SlotId(u16::try_from(i).expect("slot index fits u16")), p), owner)))
+        .unzip();
     let key = outfit_key(slots, &parts);
-    Outfit { parts, key }
+    Outfit { parts, owners, key }
 }
 
 /// The outfit key of a visible part list.

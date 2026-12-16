@@ -77,6 +77,9 @@ type DetailKey = (Option<(StackId, u64)>, Option<Comparison>, Option<String>);
 /// The focused item.
 #[derive(Debug)]
 pub(crate) struct Detail {
+    pub(crate) root: Entity,
+    /// The box the picture stands in.
+    pub(crate) stage: Entity,
     pub(crate) picture: Entity,
     pub(crate) name: Entity,
     pub(crate) number: Entity,
@@ -169,7 +172,8 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors
                 row_gap: Val::Vh(2.5),
                 ..Node::default()
             },
-            BackgroundColor(colors.scrim),
+            // The scrim is the screen's dim node, behind both pages.
+            BackgroundColor(Color::NONE),
             ChildOf(root),
         ))
         .id();
@@ -360,7 +364,15 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
         .id();
     let delta = text(commands, numbers, "sf-carry-delta", NAME, colors.text);
     let line = text(commands, root, "sf-carry-line", SMALL, colors.text);
-    Detail { picture, name, number, arrow, delta, line, seen: None, shown: None }
+    Detail { root, stage, picture, name, number, arrow, delta, line, seen: None, shown: None }
+}
+
+/// The detail panel as the Wear view has it: the picture smaller and the panel only as tall as its content, so that the
+/// "All" grid takes the rest of the column. The same in every entry: switching entries moves nothing.
+pub(crate) fn compact_detail(commands: &mut Commands, detail: &Detail, stage: f32, picture: f32) {
+    commands.entity(detail.root).entry::<Node>().and_modify(|mut n| (n.flex_grow, n.flex_shrink, n.flex_basis) = (0.0, 0.0, Val::Auto));
+    commands.entity(detail.stage).entry::<Node>().and_modify(move |mut n| n.height = Val::Vh(stage));
+    commands.entity(detail.picture).entry::<Node>().and_modify(move |mut n| (n.width, n.height) = (Val::Vh(picture), Val::Vh(picture)));
 }
 
 /// A key or button on its plate: the plate and the glyph's text.
@@ -429,8 +441,12 @@ fn verbs(screen: &InventoryScreen, labels: &ScreenLabels, localizer: Option<&UiL
     if let Some(row) = screen.focused().and_then(|s| screen.side_verb(s, SideVerb::Drop)) {
         out.push((UiAction::Context1, words(localizer, &row.label)));
     }
-    if wear && screen.wear_slot().is_some() {
+    if wear && screen.wear_slot().is_some() && !screen.on_all() {
         out.push((UiAction::Context2, labels.verb_see_all.clone()));
+    }
+    // Only when the focused slot wears something.
+    if wear && screen.worn_here().is_some() {
+        out.push((UiAction::Context3, labels.verb_take_off.clone()));
     }
     if !wear && screen.view.fit().is_some() {
         out.push((UiAction::Context2, labels.verb_clear_fit.clone()));

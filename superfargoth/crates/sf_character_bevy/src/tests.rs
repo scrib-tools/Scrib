@@ -3,6 +3,8 @@
 
 /// CW-7: vendored skin.rs "skip unchanged skins".
 mod skin_skip;
+mod pick;
+mod stage_readiness;
 
 use std::collections::HashMap;
 use std::sync::Arc;

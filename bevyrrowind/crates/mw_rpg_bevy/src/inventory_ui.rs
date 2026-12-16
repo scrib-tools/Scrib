@@ -55,6 +55,7 @@ use tes3::esp::{
 
 use mw_controls_bevy::{InventoryAction, inventory_pressed};
 use crate::dialogue::{DialogueSheets, Rpg, gmst_text};
+use crate::stage_idle::StageIdleSettings;
 use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, is_organic, move_stack, player_level, take_all};
 
 /// The inventory's tunables (`ui.inventory.*`), for the game catalog (`mw_devtools_bevy` `CATALOG`).
@@ -64,11 +65,16 @@ pub use sf_ui_inventory::TUNABLES as INVENTORY_TUNABLES;
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct InventoryCameraSettings {
     pub blend_s: f32,
+    /// How far a bone moves before the shot measured from it follows, metres.
+    pub shot_slack_m: f32,
+    /// The glow behind the body while a drop on it would wear the dragged piece, times its own strength
+    /// (`ui.inventory.body_takes_glow`).
+    pub takes_glow: f32,
 }
 
 impl Default for InventoryCameraSettings {
     fn default() -> Self {
-        Self { blend_s: sf_ui_inventory::CAMERA_BLEND_S.default_value() }
+        Self { blend_s: sf_ui_inventory::CAMERA_BLEND_S.default_value(), shot_slack_m: sf_ui_inventory::STAGE_SHOT_SLACK_M.default_value(), takes_glow: sf_ui_inventory::BODY_TAKES_GLOW.default_value() }
     }
 }
 
@@ -158,22 +164,29 @@ pub fn add(app: &mut App, open_at_start: bool) {
     crate::container_door::add(app);
 }
 
-/// Registers the inventory tunables and binds them: the camera's two to [`InventoryCameraSettings`], the Carry view's cell
+/// Registers the inventory tunables and binds them: the camera's to [`InventoryCameraSettings`], the Carry view's cell
 /// size to the grids' style.
 pub(crate) fn bind_camera_settings(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     app.init_resource::<InventoryCameraSettings>()
+        .init_resource::<StageIdleSettings>()
         .init_resource::<InventoryGridStyle>()
         .register_tunables(INVENTORY_TUNABLES);
     let _ = app.add_tunable(&sf_ui_inventory::CELL_PX).bind_resource(|s: &mut InventoryGridStyle, v| s.quiet_cell = v);
     let _ = app.add_tunable(&sf_ui_inventory::SCROLL_EASE_S).bind_resource(|s: &mut InventoryGridStyle, v| s.scroll_ease = v);
     let _ = app.add_tunable(&sf_ui_inventory::REPEAT_DELAY_S).bind_resource(|s: &mut InventoryGridStyle, v| s.repeat[0] = v);
     let _ = app.add_tunable(&sf_ui_inventory::REPEAT_INTERVAL_S).bind_resource(|s: &mut InventoryGridStyle, v| s.repeat[1] = v);
+    let _ = app.add_tunable(&sf_ui_inventory::DRAG_START_PX).bind_resource(|s: &mut InventoryGridStyle, v| s.drag_start = v);
+    let _ = app.add_tunable(&sf_ui_inventory::BODY_SLACK_PX).bind_resource(|s: &mut InventoryGridStyle, v| s.body_slack = v);
+    let _ = app.add_tunable(&sf_ui_inventory::BODY_TAKES_GLOW).bind_resource(|s: &mut InventoryCameraSettings, v| s.takes_glow = v);
     let _ = app.add_tunable(&sf_ui_inventory::SLOT_HOVER_S).bind_resource(|s: &mut InventoryGridStyle, v| s.slot_hover = v);
     let _ = app.add_tunable(&sf_ui_inventory::SCROLL_GLIDE_S).bind_resource(|s: &mut InventoryGridStyle, v| s.scroll_glide = v);
     let _ = app
         .add_tunable(&sf_ui_inventory::CAMERA_BLEND_S)
         .bind_resource(|s: &mut InventoryCameraSettings, v| s.blend_s = v);
+    let _ = app.add_tunable(&sf_ui_inventory::STAGE_SHOT_SLACK_M).bind_resource(|s: &mut InventoryCameraSettings, v| s.shot_slack_m = v);
+    let _ = app.add_tunable(&sf_ui_inventory::STAGE_IDLE).bind_resource(|s: &mut StageIdleSettings, v| s.on = v);
+    let _ = app.add_tunable(&sf_ui_inventory::STAGE_IDLE_PACE).bind_resource(|s: &mut StageIdleSettings, v| s.pace = v);
 }
 
 /// The stage's shot for the Wear view's focused `slot`: the first `inv.framing` row (its own, then the whole body's) whose
@@ -481,7 +494,8 @@ pub fn compare_focus(
         let catalog = CarryCatalog { db: records.db(), data: &screen.data, equip: None };
         let loadout = &rpg.state.pc.loadout;
         // The Wear view compares with what its slot wears: the other hand's ring is another matter.
-        let slot = (screen.layout == InventoryLayout::Wear).then(|| screen.wear_slot()).flatten();
+        // (In the "All" entry, the slot the focused item goes to.)
+        let slot = (screen.layout == InventoryLayout::Wear).then(|| screen.wear_target()).flatten();
         let slot = slot.and_then(|s| mw_rpg::slot_table().id(s.as_str()));
         let compare = screen.focused().and_then(|s| {
             let here = slot.and_then(|slot| equip.0.in_slot(&loadout.inventory().get(s)?.item, slot));
@@ -734,7 +748,8 @@ pub(crate) mod tests {
             let out = sf_records::apply_record_file(&mut db, base, file, sf_records::RecordFormat::Ron).unwrap();
             assert!(out.errors.is_empty(), "{:?}", out.errors);
         }
-        let rows = InventoryData::from_db(&db).slots;
+        // The "All" entry is not a slot of the table.
+        let rows: Vec<_> = InventoryData::from_db(&db).slots.into_iter().filter(|(_, l)| !l.all).collect();
         let table = mw_rpg::slot_table();
         assert!(rows.iter().all(|(id, _)| table.id(id.as_str()).is_some()), "{rows:?}");
         assert_eq!(rows.len(), (0..=u8::MAX).filter(|i| table.name(sf_rpg::SlotId(*i)).is_some()).count());

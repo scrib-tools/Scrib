@@ -11,6 +11,11 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   then `Evaluate` (`par_iter`, `:565`, deterministic) then `Apply` (`write_bones` `:671`, root motion, events).
   `Probe` is gated off while `Time<Virtual>` is paused (`world_paused` `:312`); Evaluate/Apply skip unless an
   `AnimateWhilePaused` character exists (`:298`).
+- **A picture of a character** (`AnimPreview`, requires `AnimateWhilePaused`): animates in real time, sends no event, moves no root;
+  systems that read every `Animator` for the world (footprints, `mw_exterior_bevy/src/trails.rs`) leave it out. The stage's double
+  (`sf_character_bevy/src/stage_double.rs`, `StageDouble` beside `OnStage`) is one: a second rig, graph and cloth under the root; the
+  copies and every entity between a joint and a part have twins there, so the body in the world is only read. `StageReadiness`
+  beside `OnStage` gives the stage's held things a readiness of their own (which show, and on which mount); without it, the world's.
 - **write_bones** loops characters (posed, or with a `PhysicsPose`) through their `SkeletonBinding` and writes a
   `Transform` only when it changed (`:671-690`); frozen characters' bones are never visited.
 - **Post-pose overrides** (IN35, 2026-12-03; `sf_anim_bevy/src/pose_override.rs`): a `PoseOverride` on the animator

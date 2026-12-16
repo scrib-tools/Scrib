@@ -36,6 +36,7 @@ use sf_character::ViewRole;
 use sf_model_bevy::NoRayTracing;
 
 use crate::stage::StageCopy;
+use crate::stage_double::Twin;
 use crate::view_model::{ViewCopyMaterial, ViewModelMaterials};
 use crate::{Character, CharacterBody, HeldProps};
 
@@ -289,13 +290,14 @@ type Followed<'a> = (
 /// variant), skin, morph weights and bounds (`PostUpdate`, after [`sync_role_layers`]). Copies
 /// with dynamic skinned bounds compute their own, as their part does. With `ViewModelPlugin` a
 /// material swap rewrites the copy's [`ViewCopyMaterial`].
+#[allow(clippy::type_complexity)] // system parameters
 pub(crate) fn follow_view_copies(
     mut commands: Commands,
-    copies: Query<(Entity, &ViewCopy, Has<DynamicSkinnedMeshBounds>, Has<StageCopy>)>,
+    copies: Query<(Entity, &ViewCopy, Has<DynamicSkinnedMeshBounds>, Has<StageCopy>, Has<Twin>)>,
     parts: Query<Followed<'_>>,
     view_model: Option<Res<ViewModelMaterials>>,
 ) {
-    for (copy, of, has_dynamic, on_stage) in &copies {
+    for (copy, of, has_dynamic, on_stage, on_double) in &copies {
         let Ok((mesh, material, skin, morph, aabb, dynamic)) = parts.get(of.source) else { continue };
         let changed = mesh.is_changed()
             || material.as_ref().is_some_and(Ref::is_changed)
@@ -317,7 +319,8 @@ pub(crate) fn follow_view_copies(
                 e.try_insert(MeshMaterial3d::clone(&material));
             }
         }
-        if let Some(skin) = skin.filter(Ref::is_changed) {
+        // On the stage's double the skin names other joints (`stage_double`).
+        if let Some(skin) = skin.filter(|s| s.is_changed() && !on_double) {
             e.try_insert(SkinnedMesh::clone(&skin));
         }
         if let Some(morph) = morph.filter(Ref::is_changed) {

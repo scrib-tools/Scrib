@@ -20,6 +20,7 @@
 //! `SkinnedMesh` entity per mesh, sharing the joint entities.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use sf_model::{CookedJoint, CookedSkinned, DecodedSubmesh, FormatError, Material, MorphDelta, MorphTargetInfo, SkinVertex, Vertex};
@@ -137,6 +138,16 @@ pub struct AssembledMesh {
     pub morph_targets: Vec<MorphTargetInfo>,
     /// Target-major, one block of `vertices.len()` per entry of `morph_targets`.
     pub morphs: Vec<MorphDelta>,
+    /// Which of the assembly's parts the triangles come from, in the order of `indices`.
+    pub spans: Vec<PartSpan>,
+}
+
+/// A run of [`AssembledMesh::indices`] that is one part's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartSpan {
+    /// Its place in the list given to [`assemble`].
+    pub part: usize,
+    pub indices: Range<usize>,
 }
 
 /// Estimated GPU bytes of an outfit in Bevy 0.20's layouts.
@@ -209,7 +220,7 @@ impl AssembledOutfit {
 pub fn assemble(parts: &[AssemblyPart<'_>], lod: usize, shapes: &ShapeWeights) -> Result<AssembledOutfit, FormatError> {
     let mut out = AssembledOutfit::default();
     let mut palette: HashMap<(String, [u32; 16]), u16> = HashMap::new();
-    for part in parts {
+    for (number, part) in parts.iter().enumerate() {
         let cooked = part.cooked;
         let Some(level) = cooked.model.lods.len().checked_sub(1).map(|last| lod.min(last)) else { continue };
         out.has_colors |= cooked.model.has_colors;
@@ -243,7 +254,12 @@ pub fn assemble(parts: &[AssemblyPart<'_>], lod: usize, shapes: &ShapeWeights) -
                 });
                 let mesh = &mut out.merged[k];
                 let base = u32::try_from(mesh.vertices.len()).map_err(|_| FormatError::TooLarge)?;
+                let first = mesh.indices.len();
                 mesh.indices.extend(sub.indices.iter().map(|&i| i + base));
+                match mesh.spans.last_mut() {
+                    Some(last) if last.part == number => last.indices.end = mesh.indices.len(),
+                    _ => mesh.spans.push(PartSpan { part: number, indices: first..mesh.indices.len() }),
+                }
                 if !sub.tangents.is_empty() || !mesh.tangents.is_empty() {
                     if mesh.tangents.len() < mesh.vertices.len() {
                         mesh.tangents.resize(mesh.vertices.len(), [1.0, 0.0, 0.0, 1.0]);
@@ -260,6 +276,7 @@ pub fn assemble(parts: &[AssemblyPart<'_>], lod: usize, shapes: &ShapeWeights) -
                 out.morphed.push(AssembledMesh {
                     material,
                     group: part.group,
+                    spans: vec![PartSpan { part: number, indices: 0..sub.indices.len() }],
                     vertices: sub.vertices,
                     tangents: sub.tangents,
                     indices: sub.indices,
@@ -284,6 +301,7 @@ impl AssembledMesh {
             skin: Vec::new(),
             morph_targets: Vec::new(),
             morphs: Vec::new(),
+            spans: Vec::new(),
         }
     }
 }

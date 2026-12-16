@@ -59,8 +59,10 @@ pub mod crowd;
 mod held;
 mod mesh;
 mod morph;
+mod pick;
 mod roles;
 mod stage;
+mod stage_double;
 mod view_model;
 #[cfg(test)]
 mod shader_tests;
@@ -79,9 +81,12 @@ pub use mesh::{OutfitMeshError, assembled_mesh_to_mesh, outfit_inverse_bindposes
 #[cfg(feature = "world")]
 pub use world::{CharacterPlacement, CharacterSpawner};
 pub use morph::{CharacterMorphs, MorphCurvePlayer, MorphTrack, MorphTracks, drive_character_morphs};
-pub use stage::{OnStage, StageCopy, StageCopySystems};
+pub use pick::{PickHit, PosedBody, StagePick, StagePicks};
+pub use stage::{OnStage, StageCopy, StageCopySystems, StageReadiness};
+pub use stage_double::StageDouble;
 pub use roles::{CharacterLayerSystems, PartRole, RoleLayer, RoleLayers, ShadowLayers, ViewCopy};
 pub use sf_character::ViewRole;
+pub use sf_records::RecordId;
 pub use view_model::{ViewCopyMaterial, ViewModel, ViewModelMaterial, ViewModelMaterials, ViewModelPlugin, ViewModelSettings, ViewModelUniform};
 
 /// `render.skin.skip_unchanged`: `bevy_pbr::SkinUploadSettings::skip_unchanged` (vendored `skin.rs`
@@ -144,7 +149,6 @@ use sf_character::{
     PartLookup, SlotId, SlotRegistry, SmoothRig, View, assemble, resolve_recipe, smooth_outfit,
 };
 use sf_model::{Cooked, CookedSkinned};
-use sf_records::RecordId;
 use sf_vfs::VfsPath;
 
 /// What the content pack provides (Bevy-free data, plus the material
@@ -527,11 +531,16 @@ impl Plugin for SfCharacterPlugin {
             .add_systems(PostUpdate, (roles::sync_role_layers, roles::follow_view_copies).chain().in_set(CharacterLayerSystems))
             .add_systems(
                 PostUpdate,
-                stage::sync_stage_copies
+                (stage_double::build_doubles, stage::sync_stage_copies, stage_double::follow_sources, pick::prepare_picks)
+                    .chain()
                     .in_set(StageCopySystems)
+                    // A new double is posed and placed on its first frame.
+                    .before(AnimSystems::Lod)
+                    .before(cloth::attach_cloth)
                     .before(roles::follow_view_copies)
                     .before(bevy_camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
+        app.add_observer(stage_double::strike_double);
         crowd::add(app);
         #[cfg(feature = "world")]
         app.add_systems(
@@ -566,6 +575,8 @@ struct Built {
     key: OutfitCacheKey,
     /// `None`: the outfit was resident when the task looked.
     outfit: Option<AssembledOutfit>,
+    /// The worn item of each part the outfit was assembled from (`None`: the bare body).
+    owners: Vec<Option<RecordId>>,
     missing_parts: usize,
     /// The smooth-body step's report and time (ms), when it ran.
     smooth: Option<(OutfitSmoothReport, f32)>,
@@ -660,15 +671,17 @@ impl Shared {
         let held = recipe.held.iter().map(|item| self.held(item)).collect();
         let resident = self.resident.read().unwrap_or_else(PoisonError::into_inner).contains(&key);
         if resident && !force {
-            return Ok(Built { recipe, animation, key, outfit: None, missing_parts: 0, smooth: None, held, cloth: Vec::new() });
+            return Ok(Built { recipe, animation, key, outfit: None, owners: Vec::new(), missing_parts: 0, smooth: None, held, cloth: Vec::new() });
         }
         let mut missing_parts = 0;
         let mut owned: Vec<(Arc<CookedSkinned>, &BodyPart, bool, &RecordId)> = Vec::with_capacity(outfit.parts.len());
         let mut groups: Vec<u8> = Vec::with_capacity(outfit.parts.len());
-        for (slot, id) in &outfit.parts {
+        let mut owners = Vec::with_capacity(outfit.parts.len());
+        for ((slot, id), owner) in outfit.parts.iter().zip(&outfit.owners) {
             match parts.part(id).and_then(|part| Some((self.part(id, part)?, part))) {
                 // Hair stays on its joint as authored (smooth-bodies.md).
                 Some((cooked, part)) => {
+                    owners.push(owner.and_then(|i| recipe.worn.get(i)).cloned());
                     owned.push((cooked, part, recipe.hair.as_ref() == Some(id), id));
                     groups.push(if roles { role_group(self.content.view_role(*slot)) } else { 0 });
                 }
@@ -704,7 +717,7 @@ impl Shared {
             part.decoded = decoded.as_ref();
         }
         let assembled = assemble(&assembly, lod, &recipe.shape).map_err(|e| e.to_string())?;
-        Ok(Built { recipe, animation, key, outfit: Some(assembled), missing_parts, smooth, held, cloth })
+        Ok(Built { recipe, animation, key, outfit: Some(assembled), owners, missing_parts, smooth, held, cloth })
     }
 
     /// A cloth part's cook on the recipe's skeleton (cached; `None`: not cloth or the cook failed).
@@ -1060,6 +1073,7 @@ impl Built {
             animation: Arc::clone(&self.animation),
             key: self.key.clone(),
             outfit: None,
+            owners: Vec::new(),
             missing_parts: 0,
             smooth: None,
             held: self.held.clone(),

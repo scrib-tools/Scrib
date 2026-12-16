@@ -1,7 +1,7 @@
 // Synthetic test level (docs/specs/test-levels.md): the character screen's room (inventory.md "Build plan", slice
 // INV1, scene `level-inventory`). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. A 10 m square
 // room with 3 m walls, the player standing in the middle (spawn `start`), a few items on the floor, and a pack
-// stocked from `player_items` (one item per category, two daggers to compare, a two-handed weapon and a shield, rings,
+// stocked from `player_items` (one item per category, two daggers to compare, a two-handed weapon and a shield, a lit torch, a robe, two helmets and two pairs of boots, rings,
 // potions, a book, ingredients, a heavy cuirass, some gold). The spawn `corner` is 0.7 m from both walls of the
 // north-west corner, facing into it: the kit's "Move to a tight corner" puts the player there so the camera's wide
 // shots are blocked and the closer framing wins (the sphere cast, INV9). Open with `bevyrrowind scene level-inventory`.
@@ -34,6 +34,10 @@
         ("iron_cuirass", 1),
         ("iron_helmet", 1),
         ("iron boots", 1),
+        ("netch_leather_boiled_helm", 1),
+        ("common_shoes_01", 1),
+        ("common_robe_01", 1),
+        ("light_com_torch_01", 1),
         ("daedric_cuirass", 1),
         ("common_shirt_01", 1),
         ("ring_keley", 1),

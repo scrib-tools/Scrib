@@ -167,7 +167,7 @@ fn gpu_the_players_dressed_body_stands_on_the_stage_at_1440p() {
 
     let shot = StageShot { eye: Vec3::new(0.0, 1.5, 3.2), shown: Vec3::Y * 0.95, aim: Vec3::new(-1.38, 0.95, 0.0), fov_deg: 40.0 };
     let lights = LightSet::from_tunables(&app.world().resource::<Tunables>().0);
-    app.world_mut().entity_mut(node).insert(StageView { subject: body, shot, blend_s: 0.0, lights, glow: LinearRgba::WHITE, frame: Vec2::new(1.0 / SHARE, 1.0) });
+    app.world_mut().entity_mut(node).insert(StageView { subject: body, shot, blend_s: 0.0, lights, glow: LinearRgba::WHITE, glow_scale: Vec2::ONE, frame: Vec2::new(1.0 / SHARE, 1.0) });
     let picture = move |app: &App| app.world().get::<StagePicture>(node).and_then(|p| p.image().cloned());
     let opened = Instant::now();
     let camera = |app: &App| app.world().try_query_filtered::<Entity, With<StageCamera>>().and_then(|mut q| q.iter(app.world()).next());
@@ -222,6 +222,21 @@ fn gpu_the_players_dressed_body_stands_on_the_stage_at_1440p() {
             world.entity_mut(body).insert(mw_actors_bevy::held::EquippedHeld(vec![held.to_owned()]));
         });
     }
+    // The double: as whole as the body it stands for, and another picture a moment later though the game is paused.
+    app.world_mut().entity_mut(body).insert(StageDouble::default());
+    let mut shots = Vec::new();
+    for _ in 0..2 {
+        for _ in 0..90 {
+            app.update();
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let image = picture(&app).unwrap();
+        shots.push(pixels(&mut app, image));
+    }
+    let covered = |d: &[u8]| d.iter().skip(3).step_by(4).filter(|a| **a > 127).count();
+    let changed = shots[0].iter().skip(3).step_by(4).zip(shots[1].iter().skip(3).step_by(4)).filter(|(a, b)| a.abs_diff(**b) > 127).count();
+    println!("the double covers {} px, {} px a moment later, {changed} px of its outline differ", covered(&shots[0]), covered(&shots[1]));
+    assert!(covered(&shots[0]) > on.len() / 2 && changed > 0);
     app.world_mut().despawn(node);
     app.update();
     app.update();

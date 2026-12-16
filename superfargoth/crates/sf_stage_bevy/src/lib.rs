@@ -26,13 +26,15 @@ use sf_tunables_bevy::TunablesAppExt;
 mod gpu_tests;
 mod backdrop;
 mod look;
+mod pick;
 mod shot;
 mod stage;
 pub mod tunables;
 
 pub use backdrop::StageBackdrop;
 pub use look::StageMaterial;
-pub use shot::StageShot;
+pub use pick::{Seen, StageAsk};
+pub use shot::{StageLens, StageShot};
 pub use stage::{StageCamera, StageLamp, StagePicture, StageView};
 pub use tunables::TUNABLES;
 
@@ -91,7 +93,7 @@ mod tests {
         let shirt = part(world);
         let shot = StageShot { eye: Vec3::new(0.0, 1.0, 3.0), shown: Vec3::Y, aim: Vec3::Y, fov_deg: 40.0 };
         let lights = LightSet::from_tunables(&sf_tunables::Tunables::default());
-        let view = StageView { subject: body, shot, blend_s: 0.4, lights, glow: LinearRgba::WHITE, frame: Vec2::new(2.0, 1.0) };
+        let view = StageView { subject: body, shot, blend_s: 0.4, lights, glow: LinearRgba::WHITE, glow_scale: Vec2::ONE, frame: Vec2::new(2.0, 1.0) };
         let sized = |x: f32| ComputedNode { size: Vec2::new(x, 720.0), ..ComputedNode::DEFAULT };
         let node = world.spawn((view, sized(640.0))).id();
         let picture = |app: &App| app.world().get::<StagePicture>(node).unwrap().image().cloned();

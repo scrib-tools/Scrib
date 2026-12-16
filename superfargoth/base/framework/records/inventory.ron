@@ -15,6 +15,10 @@
   define(kind: "inv.tab", id: "all", value: (label: "inventory-tab-all", icon: "sf_ui_content://framework/ui/icons/all.png", order: 0, shows: All)),
   define(kind: "inv.tab", id: "equipped", value: (label: "inventory-tab-equipped", icon: "sf_ui_content://framework/ui/icons/worn.png", order: 100, shows: Equipped)),
 
+  // `inv.slot_layout` with `all: true`: not a slot but the first entry of the Character view: the whole body, and every wearable
+  // thing (bag and body) in a grid, grouped by the slots' order (a game's own `inv.slot_layout` rows), worn pieces first.
+  define(kind: "inv.slot_layout", id: "all", value: (label: "inventory-slot-all", icon: Some("sf_ui_content://framework/ui/icons/all.png"), order: -1, all: true)),
+
   define(kind: "inv.sort", id: "type", value: (label: "inventory-sort-type", order: 0, keys: [(field: "rank"), (field: "name")])),
   define(kind: "inv.sort", id: "name", value: (label: "inventory-sort-name", order: 1, keys: [(field: "name")])),
   define(kind: "inv.sort", id: "value", value: (label: "inventory-sort-value", order: 2, keys: [(field: "value", descending: true), (field: "name")])),
@@ -24,12 +28,21 @@
   define(kind: "inv.framing", id: "near", value: (offset: (0.0, 1.45, 2.3), aim: (-0.99, 0.95, 0.0), fov_deg: 40.0, order: 1)),
   define(kind: "inv.framing", id: "close", value: (offset: (0.0, 1.35, 1.4), aim: (-0.6, 1.0, 0.0), fov_deg: 40.0, order: 2)),
 
+  // `inv.backdrop`: what stands behind the character on the Wear view (the first row by `order` is the default). `colour` (sRGB)
+  // is laid over the place, `dim` is a factor on the `stage.backdrop.dim` slider (1 = its value, more covers the place), `image`
+  // goes over the colour; the glow behind the body has its own colour and factors on `stage.glow.*`. One more is one more row.
+  define(kind: "inv.backdrop", id: "place", value: (label: "The place, dimmed", order: 0)),
+  define(kind: "inv.backdrop", id: "dark", value: (label: "Plain dark", colour: (0.04, 0.045, 0.055), dim: 1.34, order: 10)),
+  define(kind: "inv.backdrop", id: "dusk", value: (label: "Dusk picture", colour: (0.04, 0.045, 0.055), image: Some("sf_ui_content://framework/ui/backdrops/dusk.png"), dim: 1.34, glow_colour: (0.8, 0.85, 1.0), order: 20)),
+
   // `ui.feel`: what an action plays (inventory.md "Feel"): motion (Slide, Pop, Fly, Fall, Shake, Fade), time (the tunable that
   // holds its seconds), sound (a cue id of the game), volume. `<action>.<variant>` changes one kind of item only.
   define(kind: "ui.feel", id: "inventory.open", value: (motion: Fade, time: "ui.inventory.open_s")),
   define(kind: "ui.feel", id: "inventory.close", value: ()),
   define(kind: "ui.feel", id: "inventory.switch_view", value: (motion: Glide, time: "ui.inventory.view_switch_s")),
   define(kind: "ui.feel", id: "inventory.focus", value: (motion: Slide, time: "ui.inventory.focus_s")),
+  // The mark on the slot row glides from the slot it left.
+  define(kind: "ui.feel", id: "inventory.mark", value: (motion: Slide, time: "ui.inventory.focus_s")),
   define(kind: "ui.feel", id: "inventory.picture", value: (motion: Pop, time: "ui.inventory.focus_s")),
   define(kind: "ui.feel", id: "inventory.equip", value: (motion: Fly, time: "ui.inventory.equip_fly_s")),
   define(kind: "ui.feel", id: "inventory.take_off", value: (motion: Pop, time: "ui.inventory.use_pop_s")),

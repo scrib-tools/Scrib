@@ -295,6 +295,7 @@ inventory-empty = Nothing here
 inventory-view-wear = Character
 inventory-view-carry = Bag
 inventory-wear-nothing = Nothing to wear here
+inventory-slot-all = All
 inventory-slot-helmet = Head
 inventory-slot-cuirass = Chest
 inventory-slot-left-pauldron = Left shoulder

@@ -176,10 +176,21 @@ tabs: a header (`sf_ui_screens/src/slide.rs` `ViewHeader`: Character | Bag, with
 under it slide (`ViewSlide`; the old page is disarmed and leaves in the `inventory.switch_view` row's time, the new one glides in
 with no overshoot; turning round mid-slide brings the returning page back from where it was; reduced motion fades). The switch plays
 two cues in turn (`FeelDef.sounds`: "book page", "book page2" in Morrowind's rows). The Wear view opens on the whole body and goes
-to a slot only when the mouse rests on it (`ui.inventory.slot_hover_s`) or keys/pad chose one. The bag's scrollbar glides between thin and
+to a slot only when the mouse rests on it (`ui.inventory.slot_hover_s`) or keys/pad chose one; a slot the mouse rested on stays chosen when the mouse goes on to its items, and "All" brings the whole body back (owner 2026-12-16). A list item dropped anywhere on the character's side is worn; a worn piece comes off when it is let go away from the body. The bag's scrollbar glides between thin and
 wide (`ui.inventory.scroll_glide_s`, 0.1 s). **See all:** R (pad Y) on a slot of the Wear view opens the bag cut to what fits the slot
 (`InventoryView::set_fit`, row field `fits.<slot>`); a chip "Only what fits: Head - Show all" (click) and R take the cut off; the
-Character tab returns to that slot, aimed. Drops of one pause lie beside each other (`items.drop.spacing_m`).
+Character tab returns to that slot, aimed. **"All" (C):** the Character view's first entry, an `inv.slot_layout` row with `all: true`: whole body, and a scrolling grid of every wearable of bag and body (wiki: ui-and-menus). Drops of one pause lie beside each other (`items.drop.spacing_m`).
+**As built (W3-A, 2026-12-16).** One dim for the whole screen: `sf-inventory-dim`, a child of the root behind both pages 
+(`ViewSlide::dim`); it never moves, and `StageBackdrop` (`sf_stage_bevy` `backdrop.rs`) blends it between its `rest` colour (the bag's scrim) and
+the row's colour at `stage.backdrop.dim` x the row's `dim`, never through clear, so a slide or a turn-round never shows the place undimmed.
+The leaving page is placed one width from the arriving page after the motions (`slide::advance_leaving`) and goes when that motion ends;
+the body (`StageView`) stays until its page is gone. **Background = `inv.backdrop` rows** (`BackdropDef`: `label`, `colour`, `image`, `dim` factor,
+`glow_colour`, `glow_strength`/`glow_reach` factors; first by `order` is the default, `place` = the old look); the game picks by
+`BackdropChoice` (the lab's Stage > Background row, live); one more is one more row in any records file. **Slot mark:** one node
+`sf-wear-mark` that glides to the focused slot (`ui.feel` row `inventory.mark`); its look is theme only: `--quiet-mark-color`,
+`--quiet-mark-width` and the rule `.sf-wear-mark` (`border-left-width` = bar; `border-width` = box; `border-bottom-width` = underline;
+`var()` works in per-side widths, tested in `sf_ui_css`). **Click on a slot** only selects it; right click or X (pad left stick click,
+`Context3`, hint only when something is worn there) takes off what the slot wears; Enter and a click on an item of the row still wear it.
 
 ### Feel
 
@@ -276,11 +287,27 @@ Framework defaults live in `superfargoth/base/framework/records/inventory.ron`; 
 `records/inventory.ron`; strings in `l10n/<locale>/*.ftl`; look in the theme's CSS (tokens only). One more tab,
 category, stat, slot or belt needs a file.
 
+### Idle on the stage (W3-B, built 2026-12-16)
+
+While the stage is up and the game paused, the stage's copies follow a double of the body (`sf_character_bevy` `StageDouble`:
+its own rig, `Animator` and cloth, marked `AnimPreview`), so the body in the world, its shadow and its graph never change and
+nothing is restored on closing. **How it stands = `inv.stage_idle` rows** (`StageIdleDef`): the first by `order` whose `when`
+(graph parameters, by name or number) fits; `follow` copies parameters of the body every frame (stance, torch), `set`,
+`gestures` (parameters and a trigger), `every_s` (shortest and longest wait). A wrong word is a warning at load and the row is
+left out; no fitting row, or a graph without the parameters, is the still body and one log line. No gesture starts while a slot
+is aimed; a shot on a bone follows only past `shot_slack_m`. **Held things** have a readiness of the stage's own
+(`sf_character_bevy` `StageReadiness`; the world's when none is set): the host sets drawn while a main-hand weapon is equipped,
+so a weapon put away in the world is in the hand here with its stance, and at ease with empty hands. Which things show, and
+where, stays the record's two mounts. Later (not built): a tired or hurt idle is one more condition.
+
 ### Tunables
 
 | Id | Unit | Range | Default | Source |
 |---|---|---|---|---|
 | `ui.inventory.camera_blend_s` | s | 0-1 | 0.45 | Guess (99 % of a damped glide); the other times in "Feel" alike (NN/g: ~0.1 s small feedback, 0.2-0.3 s screen change) |
+| `ui.inventory.stage_idle.on` | bool | | on | Owner 2026-12-16 |
+| `ui.inventory.stage_idle.pace` | ratio | 0.25-4 | 1 | Guess: factor on the wait between gestures |
+| `ui.inventory.stage_idle.shot_slack_m` | m | 0-0.3 | 0.06 | Guess: a bone's stray before its shot follows |
 | `ui.inventory.cell_px` | px at 1080p | 48-160 | 84 | Guess |
 | `ui.inventory.framing_clearance_m` | m | 0.05-0.5 | 0.2 | Guess |
 | `inventory.load.heavy_ratio` | ratio | 0.5-1 | 0.75 | Guess |

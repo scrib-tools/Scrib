@@ -59,6 +59,18 @@ pub fn add(app: &mut App, level: &Level) {
         .kit_action("redraw_pictures", |w, _| mw_rpg_bevy::item_pictures::redraw(w))
         .kit_action("corner", |w, _| move_to(w, true))
         .kit_action("centre", |w, _| move_to(w, false))
+        .kit_options("inv-backdrops", |w| mw_rpg_bevy::wear_camera::backdrop_list(w).into_iter().map(|(_, name)| name).collect())
+        .kit_value("inv-backdrop", |w| {
+            let rows = mw_rpg_bevy::wear_camera::backdrop_list(w);
+            let chosen = w.get_resource::<mw_rpg_bevy::wear_camera::BackdropChoice>()?.0.clone();
+            Some(KitValue::Index(chosen.and_then(|c| rows.iter().position(|(id, _)| *id == c)).unwrap_or(0)))
+        })
+        .kit_action("inv-backdrop", |w, value| {
+            let Some(KitValue::Index(i)) = value else { return "pick a background".to_owned() };
+            let Some((id, name)) = mw_rpg_bevy::wear_camera::backdrop_list(w).into_iter().nth(i) else { return "no such background".to_owned() };
+            w.resource_mut::<mw_rpg_bevy::wear_camera::BackdropChoice>().0 = Some(id);
+            name
+        })
         .kit_value("pack", |w| Some(KitValue::Text(pack_label(w))));
 }
 

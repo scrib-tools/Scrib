@@ -35,6 +35,8 @@ mw_controls_bevy.workspace = true
 # Morrowind's MGEF table for the effects glue (`effects`).
 mw_effects.workspace = true
 mw_game_core.workspace = true
+# What the graphs call their parameters' values (`stage_idle`; Bevy-free, already in the graph through `mw_actors_bevy`).
+mw_graphs.workspace = true
 # The guards' crime hooks (`dialogue/crime_hooks.rs`, DQ-15b): `MwCrimeScript`, the arrest dialogue globals and their
 # GMSTs (Bevy-free core).
 mw_crime.workspace = true
@@ -123,6 +125,8 @@ mw_physics.workspace = true
 sf_texture_bevy.workspace = true
 # The dialogue pin's headless test: actors the allocator sees (a `Mover` at a `WorldPos`).
 sf_controller_bevy.workspace = true
+# A swing under way when the inventory opens (`stage_idle_tests`); already in the graph through `sf_anim_bevy`.
+sf_anim_graph.workspace = true
 
 [lints]
 workspace = true

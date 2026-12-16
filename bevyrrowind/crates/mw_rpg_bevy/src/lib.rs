@@ -17,6 +17,7 @@ pub mod item_drop;
 pub mod item_pictures;
 pub mod item_use;
 pub mod player_options;
+pub mod stage_idle;
 pub mod stats;
 
 #[cfg(test)]

@@ -1162,7 +1162,10 @@ fn slot_resolution_layers_hides_and_ties() {
     let a = resolve_worn(&c, &["cuirass", "shirt"]);
     let b = resolve_worn(&c, &["shirt", "cuirass"]);
     assert!(visible(&c, &a).contains(&("chest".into(), "cuirass".into())));
-    assert_eq!(a, b, "same look, same key, whatever the equip order");
+    // Whose part it is: the place in the worn list, whatever the layers; the bare body is nobody's.
+    let owner = |o: &Outfit, slot: &str| visible(&c, o).iter().position(|(s, _)| s == slot).and_then(|i| o.owners[i]);
+    assert_eq!((owner(&a, "chest"), owner(&b, "chest"), owner(&naked, "chest"), owner(&a, "head")), (Some(0), Some(1), None, None));
+    assert_eq!((&a.parts, a.key), (&b.parts, b.key), "same look, same key, whatever the equip order");
 
     // The helmet hides the hair; the robe (outer) covers chest and left leg and hides the right leg.
     let robe = resolve_worn(&c, &["robe", "cuirass", "greaves", "helm"]);

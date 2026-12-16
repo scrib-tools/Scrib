@@ -28,6 +28,11 @@ pub const GLOW_RADIUS: Def<f32> = def!(float "stage.glow.radius" = 0.45)
     .unit(Unit::Ratio)
     .help("How far the glow behind the body reaches, in screen heights")
     .source(Source::Guess);
+pub const GLOW_EASE: Def<f32> = def!(float "stage.glow.ease_s" = 0.2)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("Seconds the glow behind the body takes to another strength (0 = at once)")
+    .source(Source::Guess);
 pub const SUPERSAMPLE: Def<f32> = def!(float "stage.supersample" = 2.0)
     .range(1.0, 2.0)
     .unit(Unit::Ratio)
@@ -49,7 +54,7 @@ pub const DIM: Def<f32> = def!(float "stage.backdrop.dim" = 0.75)
     .source(Source::Guess);
 
 /// For the game's catalog.
-pub const TUNABLES: &[&dyn AnyDef] = &[&KEY, &FILL, &RIM, &EXPOSURE, &FADE, &GLOW, &GLOW_RADIUS, &SUPERSAMPLE, &SETTLE, &WAIT, &DIM];
+pub const TUNABLES: &[&dyn AnyDef] = &[&KEY, &FILL, &RIM, &EXPOSURE, &FADE, &GLOW, &GLOW_RADIUS, &GLOW_EASE, &SUPERSAMPLE, &SETTLE, &WAIT, &DIM];
 
 /// The values in force.
 #[derive(Clone, Copy, Debug)]
@@ -60,6 +65,7 @@ pub(crate) struct Rules {
     pub fade_s: f32,
     pub glow: f32,
     pub glow_radius: f32,
+    pub glow_ease_s: f32,
     pub supersample: f32,
     pub settle_frames: u32,
     pub wait_s: f64,
@@ -74,6 +80,7 @@ impl Rules {
             fade_s: read(store, &FADE),
             glow: read(store, &GLOW),
             glow_radius: read(store, &GLOW_RADIUS),
+            glow_ease_s: read(store, &GLOW_EASE),
             supersample: read(store, &SUPERSAMPLE),
             settle_frames: read(store, &SETTLE),
             wait_s: f64::from(read(store, &WAIT)),

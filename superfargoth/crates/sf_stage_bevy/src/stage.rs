@@ -23,13 +23,13 @@ use sf_tunables_bevy::Tunables;
 use sf_view_bevy::{Offscreen, stage_layers};
 
 use crate::look::{Look, StageMaterial};
-use crate::shot::{Damped, StageShot};
+use crate::shot::{Damped, StageLens, StageShot};
 use crate::tunables::Rules;
 
 /// After the game's cameras (`sf_diag_bevy` takes the lowest for the main view), before the picture studio's.
 const ORDER: isize = 99; // tunables: const (layout: camera order)
 /// Nothing of a body is nearer to a shot's eye, or further from it.
-const NEAR: f32 = 0.05; // tunables: const (layout: the stage holds one body)
+pub(crate) const NEAR: f32 = 0.05; // tunables: const (layout: the stage holds one body)
 const FAR: f32 = 50.0; // tunables: const (as above)
 /// The largest side of the picture: the texture size every WebGPU device has.
 const MAX_SIDE: f32 = 8192.0; // tunables: const (capacity: the WebGPU texture limit)
@@ -49,6 +49,9 @@ pub struct StageView {
     pub lights: LightSet,
     /// The glow behind the body; its strength and reach are `stage.glow.*`.
     pub glow: LinearRgba,
+    /// Factors on `stage.glow.strength` and `stage.glow.radius` (1 = the sliders' values). A new strength comes in over
+    /// `stage.glow.ease_s`.
+    pub glow_scale: Vec2,
     /// The frame the shot is composed for, in sizes of this node, from the node's top left corner. `(2, 1)`: the node shows
     /// the left half of the frame, and only that half is drawn.
     pub frame: Vec2,
@@ -67,6 +70,10 @@ pub struct StageLamp(pub usize);
 pub struct StagePicture {
     rig: Option<Rig>,
     glide: Option<Damped<10>>,
+    /// `StageView::glow_scale`'s strength, on its way.
+    glow: Option<Damped<1>>,
+    /// How the camera sees the body now.
+    lens: Option<StageLens>,
     /// On the screen. The camera draws into it live, until other parts are to be shown.
     front: Option<Handle<Image>>,
     /// The front before this one, to draw into at the next change: a new image of this size costs milliseconds.
@@ -105,6 +112,12 @@ impl StagePicture {
     #[must_use]
     pub fn changing(&self) -> bool {
         self.back.is_some()
+    }
+
+    /// How the stage's camera sees the body now, also on its way to another shot.
+    #[must_use]
+    pub fn lens(&self) -> Option<StageLens> {
+        self.lens
     }
 
     /// How far the picture has come in, 0 to 1.
@@ -224,6 +237,7 @@ pub(crate) fn drive(
         // Other parts, or another size: they are drawn into another image while the old one stays.
         let on_screen = computed.size();
         let frame = on_screen * view.frame;
+        picture.lens = (frame.min_element() > 0.0).then(|| StageLens::new(&shot, &root, view.frame, frame.x / frame.y));
         let scale = rules.supersample.min(MAX_SIDE / on_screen.max_element().max(1.0));
         let size = whole(on_screen * scale);
         let parts = bodies.parts(view.subject);
@@ -264,12 +278,15 @@ pub(crate) fn drive(
         // The node.
         let quarter = 0.25 / on_screen.max(Vec2::ONE);
         let middle = shot.shown_at(frame.x / frame.y.max(1.0)) * view.frame;
-        let spread = on_screen / (rules.glow_radius.max(1e-3) * frame.y.max(1.0));
+        let spread = on_screen / ((rules.glow_radius * view.glow_scale.y).max(1e-3) * frame.y.max(1.0));
+        let glow = picture.glow.get_or_insert_with(|| Damped::new([view.glow_scale.x]));
+        glow.step([view.glow_scale.x], rules.glow_ease_s, time.delta_secs());
+        let glow = glow.at[0].max(0.0);
         let eased = picture.shown * picture.shown * (3.0 - 2.0 * picture.shown);
         let look = Look {
             picture: Vec4::new(quarter.x, quarter.y, eased, if view.frame.x > 1.0 { EDGE } else { 1.0 }),
             glow_at: Vec4::new(middle.x, middle.y, spread.x, spread.y),
-            glow: Vec4::new(view.glow.red, view.glow.green, view.glow.blue, rules.glow),
+            glow: Vec4::new(view.glow.red, view.glow.green, view.glow.blue, rules.glow * glow),
         };
         if materials.get(&rig.material).is_some_and(|m| m.look != look || m.picture != picture.front)
             && let Some(mut material) = materials.get_mut(&rig.material)
@@ -289,7 +306,9 @@ fn build(commands: &mut Commands, subject: Entity, material: Handle<StageMateria
             Camera3d::default(),
             // It draws nothing before it has an image.
             Camera { order: ORDER, clear_color: ClearColorConfig::Custom(Color::NONE), is_active: false, ..Camera::default() },
-            RenderTarget::default(),
+            // Never the window, not even for the frames before its first image: Bevy draws the UI on the window's camera of
+            // the highest order, active or not, so the whole UI would go over to this one and be gone (BG-312).
+            RenderTarget::None { size: UVec2::ONE },
             Projection::Perspective(PerspectiveProjection::default()),
             // As the game's camera, so its compiled pipelines serve here too.
             (Hdr, Msaa::Off),

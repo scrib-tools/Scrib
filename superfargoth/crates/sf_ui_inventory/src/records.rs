@@ -2,6 +2,8 @@
 //! ([`InventoryData`]), and `inv.framing`, the camera shots of the Wear view. A game's rows (or a mod's) are files; the
 //! framework's defaults are in `base/framework/records/inventory.ron`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError, RecordId};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
@@ -68,6 +70,16 @@ feel_time!(/// How long the pointer rests on a slot of the Wear view before that
     SLOT_HOVER_S, "ui.inventory.slot_hover_s", 0.08, 0.5, "Seconds the mouse rests on an equipment slot before it is chosen: crossing the slots on the way to an item changes nothing");
 feel_time!(/// The scrollbar's glide between its thin and its wide form.
     SCROLL_GLIDE_S, "ui.inventory.scroll_glide_s", 0.1, 0.5, "Seconds the bag's scrollbar takes to grow wide when the mouse is on it, and to thin again; 0 jumps");
+/// How far the mouse goes from where it was pressed before that is a drag.
+pub const DRAG_START_PX: Def<f32> = def!(float "ui.inventory.drag_start_px" = 6.0)
+    .range(0.0, 40.0)
+    .unit(Unit::Pixels)
+    .help("How far the mouse moves with its button down on the Character view before that drags the piece; less is a click")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 feel_time!(/// The fall of a dropped item.
     DROP_S, "ui.inventory.drop_s", 0.22, 1.0, "Seconds a dropped item takes to fall out of the inventory grid");
 feel_time!(/// The shake of a refused item.
@@ -77,19 +89,77 @@ feel_time!(/// The pause before a held verb repeats.
 feel_time!(/// The time between repeats of a held verb.
     REPEAT_INTERVAL_S, "ui.inventory.repeat_interval_s", 0.2, 1.0, "Seconds between two repeats of a held main action");
 
+/// Whether the character on the Wear view's stage moves (`inv.stage_idle`); off, it stands as the game froze it.
+pub const STAGE_IDLE: Def<bool> = def!(bool "ui.inventory.stage_idle.on" = true)
+    .help("The character on the stage stands in a living idle; off: still, as the game was paused")
+    .source(Source::Owner("2026-12-16: an idle animation, to avoid the super static aspect"))
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// Factor on the waits between an `inv.stage_idle` row's gestures.
+pub const STAGE_IDLE_PACE: Def<f32> = def!(float "ui.inventory.stage_idle.pace" = 1.0)
+    .range(0.25, 4.0)
+    .unit(Unit::Ratio)
+    .help("Factor on the wait between the gestures of the character on the stage: 0.5 is twice as often")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// How far a bone may move before the shot measured from it follows: breathing does not rock the picture, a raised hand does
+/// not leave it.
+pub const STAGE_SHOT_SLACK_M: Def<f32> = def!(float "ui.inventory.stage_idle.shot_slack_m" = 0.06)
+    .range(0.0, 0.3)
+    .unit(Unit::Meters)
+    .help("How far a bone moves before the camera framing it follows")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// How near the body counts as on it, for a piece let go there.
+pub const BODY_SLACK_PX: Def<f32> = def!(float "ui.inventory.body_slack_px" = 24.0)
+    .range(0.0, 200.0)
+    .unit(Unit::Pixels)
+    .help("How far beside the body on the Character view a piece may be dropped and still go on it")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The glow behind the body answers a piece held over it.
+pub const BODY_TAKES_GLOW: Def<f32> = def!(float "ui.inventory.body_takes_glow" = 1.8)
+    .range(1.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("How many times stronger the glow behind the body is while letting go of the dragged piece would put it on (1 = no change)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// Every tunable this crate declares: the game catalog lists it, the screen's host registers it.
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &CAMERA_BLEND_S, &CELL_PX, &SCROLL_EASE_S, &OPEN_S, &FOCUS_S, &EQUIP_FLY_S, &USE_POP_S, &DROP_S,
-    &REFUSE_S, &REPEAT_DELAY_S, &REPEAT_INTERVAL_S, &VIEW_SWITCH_S, &SLOT_HOVER_S, &SCROLL_GLIDE_S,
+    &REFUSE_S, &REPEAT_DELAY_S, &REPEAT_INTERVAL_S, &VIEW_SWITCH_S, &SLOT_HOVER_S, &SCROLL_GLIDE_S, &DRAG_START_PX,
+    &STAGE_IDLE, &STAGE_IDLE_PACE, &STAGE_SHOT_SLACK_M, &BODY_SLACK_PX, &BODY_TAKES_GLOW,
 ];
 
 /// Record kind of [`FramingDef`].
 pub const FRAMING_KIND: &str = "inv.framing";
 
+/// Record kind of [`BackdropDef`].
+pub const BACKDROP_KIND: &str = "inv.backdrop";
+
+/// Record kind of [`StageIdleDef`].
+pub const STAGE_IDLE_KIND: &str = "inv.stage_idle";
+
 /// Registers the inventory kinds with `db`, and the feel rows its screens play (`ui.feel`).
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     sf_ui::motion::register_feel_kind(db)?;
     db.register_serde::<FramingDef>(FRAMING_KIND)?;
+    db.register_serde::<BackdropDef>(BACKDROP_KIND)?;
+    db.register_serde::<StageIdleDef>(STAGE_IDLE_KIND)?;
     db.register_serde::<CategoryDef>("inv.category")?;
     db.register_serde::<SlotLayout>("inv.slot_layout")?;
     db.register_serde::<TabDef>("inv.tab")?;
@@ -204,7 +274,7 @@ pub struct StatRow {
 }
 
 /// `inv.slot_layout`: one equipment slot of the Wear view; its record id is the slot's name in the game's slot table.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotLayout {
     /// Fluent key of its word, shown while it is focused.
@@ -215,6 +285,10 @@ pub struct SlotLayout {
     /// Lower first, from the top of the column.
     #[serde(default)]
     pub order: i32,
+    /// Not a slot but the entry that shows the whole body and lists every wearable thing, worn or in the bag, grouped by
+    /// the slots in their order (the Character view's first entry).
+    #[serde(default)]
+    pub all: bool,
 }
 
 /// The item lists' data, read from the records: what an inventory screen shows and offers.
@@ -296,4 +370,123 @@ pub fn framings(db: &RecordDb, slot: Option<&RecordId>) -> Vec<FramingDef> {
     let all = ordered::<FramingDef>(db, |f| f.order).into_iter().map(|(_, f)| f);
     let (own, rest): (Vec<_>, Vec<_>) = all.partition(|f| slot.is_some_and(|s| f.slots.contains(s)));
     own.into_iter().chain(rest.into_iter().filter(|f| f.slots.is_empty())).collect()
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn white() -> [f32; 3] {
+    [1.0; 3]
+}
+
+/// `inv.backdrop`: what stands behind the character on the Wear view. Colours are sRGB, 0 to 1. The place itself is a row
+/// with no image, a `colour` and `dim` 1: it is dimmed by `stage.backdrop.dim` toward that colour; a row that covers it is
+/// the same with a larger `dim` (a factor on the slider; the opacity stops at 1), or an `image`. The first row by `order` is
+/// the default; the game or the lab picks another by id.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackdropDef {
+    /// The row's name for a choice list: a Fluent key or the words themselves; empty: its id.
+    #[serde(default)]
+    pub label: String,
+    /// The colour over the place (and under the image).
+    #[serde(default)]
+    pub colour: [f32; 3],
+    /// A picture over it, as an item's icon is named (`sf_ui_content://...`).
+    #[serde(default)]
+    pub image: Option<String>,
+    /// Factor on `stage.backdrop.dim`: 1 is the slider's own value, 0 shows the place as it is.
+    #[serde(default = "one")]
+    pub dim: f32,
+    /// The soft light behind the body.
+    #[serde(default = "white")]
+    pub glow_colour: [f32; 3],
+    /// Factor on `stage.glow.strength`.
+    #[serde(default = "one")]
+    pub glow_strength: f32,
+    /// Factor on `stage.glow.radius`.
+    #[serde(default = "one")]
+    pub glow_reach: f32,
+    /// Lower first.
+    #[serde(default)]
+    pub order: i32,
+}
+
+/// A game without an `inv.backdrop` row: the place dimmed toward black, a white glow, the sliders' values.
+impl Default for BackdropDef {
+    fn default() -> Self {
+        Self { label: String::new(), colour: [0.0; 3], image: None, dim: 1.0, glow_colour: white(), glow_strength: 1.0, glow_reach: 1.0, order: 0 } // tunables: const (1 = the slider's own value: an identity factor)
+    }
+}
+
+/// The backdrops of `db` in `order` (ties in record-id order).
+#[must_use]
+pub fn backdrops(db: &RecordDb) -> Vec<(RecordId, BackdropDef)> {
+    ordered::<BackdropDef>(db, |b| b.order)
+}
+
+/// A value of an animation graph's parameter: its number, or the name the game's graphs give it (a flag is 0 or 1).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum GraphValue {
+    Number(f32),
+    Name(String),
+}
+
+impl GraphValue {
+    /// The number `param` takes; `names` is what the game's graphs call the values of their parameters, in the order of
+    /// their numbers.
+    ///
+    /// # Errors
+    /// A name the parameter does not have.
+    pub fn number(&self, param: &str, names: &[(String, Vec<String>)]) -> Result<f32, String> {
+        let name = match self {
+            Self::Number(v) => return Ok(*v),
+            Self::Name(name) => name,
+        };
+        let known = names.iter().find(|(p, _)| p == param).map_or(&[][..], |(_, n)| n);
+        let at = known.iter().position(|n| n == name).and_then(|i| u16::try_from(i).ok());
+        at.map(f32::from).ok_or_else(|| format!("{param:?} has no value named {name:?} (it has {known:?})"))
+    }
+}
+
+/// `inv.stage_idle`: how the character on the Wear view's stage stands, while the game is paused. The rows are tried by
+/// `order`; the first whose `when` fits the character as it is now plays. With none the character stands still.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StageIdleDef {
+    /// Parameters of the character's own graph and the value each must have; empty: always.
+    #[serde(default)]
+    pub when: BTreeMap<String, GraphValue>,
+    /// Parameters taken from the character as they are, and kept up with (what it holds).
+    #[serde(default)]
+    pub follow: Vec<String>,
+    /// Parameters set once, when the row starts. All others keep the graph's defaults: a character at rest.
+    #[serde(default)]
+    pub set: BTreeMap<String, GraphValue>,
+    /// What it does now and then, picked at random, never the same twice in a row.
+    #[serde(default)]
+    pub gestures: Vec<StageGesture>,
+    /// Shortest and longest wait from the start of one gesture to the next, seconds (`ui.inventory.stage_idle.pace` scales it).
+    #[serde(default)]
+    pub every_s: (f32, f32),
+    /// Lower first.
+    #[serde(default)]
+    pub order: i32,
+}
+
+/// One gesture of a [`StageIdleDef`]: parameters to set, and the trigger to fire.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StageGesture {
+    #[serde(default)]
+    pub set: BTreeMap<String, GraphValue>,
+    pub fire: String,
+}
+
+/// The stage idles of `db` in `order` (ties in record-id order).
+#[must_use]
+pub fn stage_idles(db: &RecordDb) -> Vec<(RecordId, StageIdleDef)> {
+    ordered::<StageIdleDef>(db, |r| r.order)
 }

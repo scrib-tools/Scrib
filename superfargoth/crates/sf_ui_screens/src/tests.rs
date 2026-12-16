@@ -44,6 +44,11 @@ impl Ui {
     }
 
     fn with(extra: impl FnOnce(&mut App)) -> Self {
+        Self::sized(TARGET, extra)
+    }
+
+    /// A screen of `size` physical pixels.
+    fn sized(size: UVec2, extra: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -80,13 +85,13 @@ impl Ui {
             Camera {
                 computed: ComputedCameraValues {
                     target_info: Some(RenderTargetInfo {
-                        physical_size: TARGET,
+                        physical_size: size,
                         scale_factor: 1.0,
                     }),
                     ..default()
                 },
                 viewport: Some(bevy::camera::Viewport {
-                    physical_size: TARGET,
+                    physical_size: size,
                     ..default()
                 }),
                 ..default()
@@ -960,7 +965,7 @@ fn carry_scrollbar_glides_between_thin_and_wide() {
         hover(&mut ui, track);
         ui.frames(frames);
         let during = width(&ui);
-        ui.frames(40);
+        ui.frames(8);
         (thin, during, width(&ui))
     };
     // 16 ms a frame, two of them inside `hover`: at 0.2 s the bar is part of the way.
@@ -3350,7 +3355,7 @@ fn carry_held_use_stops_when_the_stack_is_empty() {
 fn the_wear_view_waits_on_a_hovered_slot_and_stands_the_item_in_for_the_body() {
     let mut ui = Ui::new();
     let root = open_carry(&mut ui, 12);
-    let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order };
+    let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order, all: false };
     {
         let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
         let mut data = screen.data.clone();
@@ -3369,10 +3374,9 @@ fn the_wear_view_waits_on_a_hovered_slot_and_stands_the_item_in_for_the_body() {
         unhover(&mut ui, second);
     }
 
-    let (stage, dim) = {
-        let parts = ui.world().get::<WearParts>(root).unwrap();
-        (parts.stage(), parts.dim())
-    };
+    let stage = ui.world().get::<WearParts>(root).unwrap().stage();
+    let dim = ui.world().get::<ViewSlide>(root).unwrap().dim().expect("the screen's dim");
+    assert_eq!(ui.world().get::<WearStage>(root).unwrap().dim, dim, "the stage's dim is the screen's");
     assert!(ui.world().get::<Node>(stage).is_some() && ui.world().get::<Node>(dim).is_some(), "the host's nodes for the stage and its dim");
 }
 
@@ -3383,7 +3387,7 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
     use sf_rpg::RecordId;
     let mut ui = Ui::new();
     let root = open_carry(&mut ui, 12);
-    let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order };
+    let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order, all: false };
     {
         let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
         let mut data = screen.data.clone();
@@ -3486,7 +3490,7 @@ mod slide_tests {
     fn dressed(seconds: f32) -> (Ui, Entity) {
         let mut ui = Ui::new();
         let root = open_carry(&mut ui, 12);
-        let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order };
+        let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order, all: false };
         {
             let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
             let mut data = screen.data.clone();
@@ -3578,6 +3582,73 @@ mod slide_tests {
         assert!(ui.world().get::<ViewSlide>(root).unwrap().leaving().is_empty());
     }
 
+    fn x_of(ui: &Ui, e: Entity) -> f32 {
+        match ui.world().get::<UiTransform>(e).map(|t| t.translation.x) {
+            Some(Val::Px(v)) => v,
+            _ => 0.0,
+        }
+    }
+
+    /// One frame of `ms` milliseconds.
+    fn frame_of(ui: &mut Ui, ms: u64) {
+        ui.world_mut().insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(ms)));
+        ui.frames(1);
+    }
+
+    /// While a page leaves, it is exactly one screen width from the page that shows, however uneven the frames, and the
+    /// screen's dim (the node behind both pages) neither moves nor goes.
+    fn check_apart(ui: &Ui, root: Entity, dim: Entity) {
+        let slide = ui.world().get::<ViewSlide>(root).unwrap();
+        assert_eq!(slide.dim(), Some(dim), "one dim for the screen's whole life");
+        assert!(ui.world().get::<Node>(dim).is_some() && x_of(ui, dim) == 0.0, "the dim stays still");
+        let current = slide.current().unwrap();
+        for old in slide.leaving() {
+            let gap = (x_of(ui, old) - x_of(ui, current)).abs();
+            assert!((gap - f32::from(u16::try_from(TARGET.x).unwrap_or(0))).abs() < 0.01, "the pages are {gap} apart");
+        }
+    }
+
+    const UNEVEN: [u64; 12] = [16, 3, 70, 8, 120, 16, 5, 40, 16, 90, 2, 16];
+
+    #[test]
+    fn the_pages_stay_one_width_apart_in_both_directions_and_the_dim_stays_still() {
+        let (mut ui, root) = dressed(0.4);
+        let dim = ui.world().get::<ViewSlide>(root).unwrap().dim().expect("a dim");
+        assert_eq!(ui.world().get::<ChildOf>(dim).map(ChildOf::parent), Some(root), "the dim is the screen's, not a page's");
+        for to in [InventoryLayout::Wear, InventoryLayout::Carry] {
+            ui.set_button(GamepadButton::LeftTrigger2, true);
+            frame_of(&mut ui, 16);
+            ui.set_button(GamepadButton::LeftTrigger2, false);
+            assert_eq!(layout(&ui, root), to);
+            let mut seen = 0;
+            for ms in UNEVEN.into_iter().cycle().take(40) {
+                check_apart(&ui, root, dim);
+                seen += usize::from(!ui.world().get::<ViewSlide>(root).unwrap().leaving().is_empty());
+                frame_of(&mut ui, ms);
+            }
+            assert!(seen >= 3, "a slide was seen: {seen} frames");
+            assert!(ui.world().get::<ViewSlide>(root).unwrap().leaving().is_empty(), "and it ends");
+        }
+    }
+
+    #[test]
+    fn a_turn_round_keeps_the_pages_apart_and_the_dim_still() {
+        let (mut ui, root) = dressed(0.4);
+        let dim = ui.world().get::<ViewSlide>(root).unwrap().dim().unwrap();
+        for ms in [16, 50, 7, 33] {
+            ui.set_button(GamepadButton::LeftTrigger2, true);
+            frame_of(&mut ui, ms);
+            ui.set_button(GamepadButton::LeftTrigger2, false);
+            frame_of(&mut ui, ms * 2);
+            check_apart(&ui, root, dim);
+        }
+        for ms in UNEVEN.into_iter().cycle().take(40) {
+            check_apart(&ui, root, dim);
+            frame_of(&mut ui, ms);
+        }
+        assert!(ui.world().get::<ViewSlide>(root).unwrap().leaving().is_empty());
+    }
+
     #[test]
     fn the_page_turns_play_in_turn() {
         let (mut ui, root) = dressed(0.0);
@@ -3607,7 +3678,7 @@ mod slide_tests {
         assert!(aimed(&ui), "the mouse rests on a slot");
         unhover(&mut ui, second);
         ui.frames(2);
-        assert!(!aimed(&ui), "it glides back when the mouse leaves");
+        assert!(aimed(&ui), "it stays on it when the mouse goes on to the items");
         ui.tap(GamepadButton::DPadDown);
         ui.frames(2);
         assert!(aimed(&ui), "a slot chosen with pad or keys stays");
@@ -3682,3 +3753,428 @@ mod slide_tests {
         assert_eq!(screen(&ui, root).view.fit(), None);
     }
 }
+
+/// The slots of the Wear view: a click only selects, right click and X take off, the marker follows the focus (W3 A2, A3).
+mod slot_tests {
+    use super::*;
+    use bevy::picking::events::PointerPress;
+    use bevy::picking::pointer::PointerButton;
+    use bevy_ecs::message::Messages;
+    use bevy_ui_widgets::Activate;
+
+    /// The Wear view open on three slots: the first blade and helm of the demo are worn.
+    fn worn() -> (Ui, Entity, Vec<bool>) {
+        let mut ui = Ui::new();
+        let root = open_carry(&mut ui, 12);
+        let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order, all: false };
+        {
+            let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+            let mut data = screen.data.clone();
+            data.slots = vec![("head".into(), slot("Head", 0)), ("hand".into(), slot("Hand", 1)), ("tail".into(), slot("Tail", 2))];
+            screen.set_data(data);
+        }
+        ui.frames(3);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(6);
+        let screen = ui.world().get::<InventoryScreen>(root).unwrap();
+        let wears: Vec<bool> = (0..3).map(|i| screen.take_off_intent(i).is_some()).collect();
+        (ui, root, wears)
+    }
+
+    fn sent(ui: &mut Ui) -> Vec<InventoryIntent> {
+        ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().map(|e| e.intent).collect()
+    }
+
+    /// Press, one frame (the messages live two), release.
+    fn press(ui: &mut Ui, button: GamepadButton) {
+        ui.world_mut().resource_mut::<Messages<InventoryEvent>>().clear();
+        ui.set_button(button, true);
+        ui.frames(1);
+    }
+
+    fn right_click(ui: &mut Ui, entity: Entity) {
+        let (pointer, hit) = pointer_hit(ui);
+        ui.world_mut().trigger(PointerPress { entity, pointer, hit, button: PointerButton::Secondary, count: 1 });
+        ui.frames(1);
+    }
+
+    fn focused_slot(ui: &Ui, root: Entity) -> usize {
+        ui.world().get::<InventoryScreen>(root).unwrap().wear.slot
+    }
+
+    fn hints(ui: &Ui, root: Entity) -> Vec<String> {
+        let parts = ui.world().get::<WearParts>(root).unwrap();
+        parts.hints().iter().filter(|h| shown(ui, **h)).map(|h| ui.text_of(*h)).collect()
+    }
+
+    #[test]
+    fn a_click_on_a_slot_only_selects_and_right_click_or_x_take_off() {
+        let (mut ui, root, wears) = worn();
+        let slots: Vec<Entity> = (0..3).map(|i| ui.world().get::<WearParts>(root).unwrap().slot(i).unwrap()).collect();
+        let worn_at = wears.iter().position(|w| *w).expect("the demo wears something in a slot");
+        let empty_at = wears.iter().position(|w| !*w).expect("and one slot is empty");
+        sent(&mut ui);
+
+        // A click on the slot the keys are already on, and on one the mouse rests on: nothing worn changes.
+        let here = focused_slot(&ui, root);
+        for target in [here, worn_at, empty_at, worn_at] {
+            hover(&mut ui, slots[target]);
+            ui.frames(60);
+            ui.world_mut().trigger(Activate { entity: slots[target] });
+            ui.frames(2);
+            assert_eq!(focused_slot(&ui, root), target, "a click selects");
+            assert!(sent(&mut ui).is_empty(), "a click on slot {target} changes nothing worn");
+        }
+
+        // Right click takes off what the slot wears; on an empty one nothing.
+        let intent = ui.world().get::<InventoryScreen>(root).unwrap().take_off_intent(worn_at).unwrap();
+        right_click(&mut ui, slots[worn_at]);
+        assert_eq!(sent(&mut ui), std::slice::from_ref(&intent));
+        right_click(&mut ui, slots[empty_at]);
+        assert!(sent(&mut ui).is_empty(), "an empty slot has nothing to take off");
+
+        // X on the focused slot, the hint with it only when something is worn there.
+        let on = |ui: &mut Ui, i: usize| {
+            for b in [GamepadButton::LeftThumb, GamepadButton::South] {
+                ui.set_button(b, false);
+            }
+            ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().focus_slot(i);
+            ui.frames(3);
+        };
+        let take_off = |ui: &Ui| hints(ui, root).iter().any(|h| h.contains("Take off"));
+        on(&mut ui, worn_at);
+        assert!(take_off(&ui), "{:?}", hints(&ui, root));
+        press(&mut ui, GamepadButton::LeftThumb);
+        assert!(sent(&mut ui).contains(&intent), "X takes it off");
+        on(&mut ui, empty_at);
+        assert!(!take_off(&ui), "{:?}", hints(&ui, root));
+        press(&mut ui, GamepadButton::LeftThumb);
+        assert!(sent(&mut ui).is_empty(), "X on an empty slot does nothing");
+
+        // Enter still does what the footer says: wears the focused item in the slot.
+        on(&mut ui, worn_at);
+        let wear = ui.world().get::<InventoryScreen>(root).unwrap().wear_focused();
+        ui.world_mut().resource_mut::<Messages<InventoryEvent>>().clear();
+        press(&mut ui, GamepadButton::South);
+        let asked = sent(&mut ui);
+        if let Some(wear) = wear {
+            assert!(asked.contains(&wear), "{asked:?} for {wear:?}");
+        }
+
+        // A click on an item of the row wears it.
+        let screen = ui.world().get::<InventoryScreen>(root).unwrap();
+        let slot_id = screen.wear_slot().cloned().unwrap();
+        let stack = screen.fitting().iter().copied().find(|s| Some(*s) != screen.worn_here()).expect("another item fits");
+        let cell = ui.world().get::<WearParts>(root).unwrap().cell_of(stack).expect("its cell");
+        sent(&mut ui);
+        ui.world_mut().trigger(Activate { entity: cell });
+        ui.frames(1);
+        let asked = sent(&mut ui);
+        assert!(asked.contains(&InventoryIntent::Wear { stack, slot: slot_id }), "{asked:?}");
+    }
+
+    fn mark_top(ui: &Ui, root: Entity) -> (Val, Display) {
+        let mark = with_class(ui, root, "sf-wear-mark")[0];
+        let node = ui.world().get::<Node>(mark).unwrap();
+        (node.top, node.display)
+    }
+
+    #[test]
+    fn the_marker_stands_at_the_focused_slot_after_mouse_keys_and_a_switch() {
+        let (mut ui, root, _) = worn();
+        let at = |ui: &Ui, i: usize| match mark_top_of_slot(ui, root, i) { Val::Vh(v) => v, _ => panic!() };
+        let top = |ui: &Ui| match mark_top(ui, root).0 { Val::Vh(v) => v, other => panic!("{other:?}") };
+        let check = |ui: &Ui, how: &str| {
+            let i = focused_slot(ui, root);
+            assert_eq!(mark_top(ui, root).1, Display::Flex, "{how}: shown");
+            assert!((top(ui) - at(ui, i)).abs() < 1e-3, "{how}: the mark at {} for slot {i}", top(ui));
+        };
+        check(&ui, "on opening");
+        ui.tap(GamepadButton::DPadDown);
+        check(&ui, "key");
+        let slot2 = ui.world().get::<WearParts>(root).unwrap().slot(2).unwrap();
+        hover(&mut ui, slot2);
+        ui.frames(60);
+        assert_eq!(focused_slot(&ui, root), 2);
+        check(&ui, "mouse");
+        ui.tap(GamepadButton::DPadUp);
+        check(&ui, "key after mouse");
+        for _ in 0..2 {
+            ui.tap(GamepadButton::LeftTrigger2);
+            ui.frames(30);
+        }
+        check(&ui, "after a round trip of the views");
+    }
+
+    /// Where the mark stands for slot `i`: the same arithmetic as the host's, from the slot cells' own size.
+    fn mark_top_of_slot(ui: &Ui, root: Entity, i: usize) -> Val {
+        let mark = with_class(ui, root, "sf-wear-mark")[0];
+        let node = ui.world().get::<Node>(mark).unwrap();
+        let Val::Vh(side) = node.height else { panic!("{:?}", node.height) };
+        Val::Vh((side + wear::GAP) * f32::from(u8::try_from(i).unwrap_or(0)))
+    }
+}
+
+/// The Character view's "All" entry (inventory-next C): the first entry, whole body, every wearable in a grid.
+mod all_tests {
+    use super::*;
+    use bevy_ecs::message::Messages;
+    use bevy_ui_widgets::Activate;
+    use sf_rpg::RecordId;
+
+    /// The Wear view open on [all, head, hand, tail] over `stacks` demo stacks.
+    pub(super) fn opened(stacks: usize) -> (Ui, Entity) {
+        let mut ui = Ui::new();
+        let root = open_carry(&mut ui, stacks);
+        let slot = |label: &str, order, all| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order, all };
+        {
+            let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+            let mut data = screen.data.clone();
+            data.slots = vec![
+                ("all".into(), slot("All", -1, true)),
+                ("head".into(), slot("Head", 0, false)),
+                ("hand".into(), slot("Hand", 1, false)),
+                ("tail".into(), slot("Tail", 2, false)),
+            ];
+            screen.set_data(data);
+            screen.switch_view();
+        }
+        ui.frames(6);
+        (ui, root)
+    }
+
+    pub(super) fn screen(ui: &Ui, root: Entity) -> &InventoryScreen {
+        ui.world().get::<InventoryScreen>(root).unwrap()
+    }
+
+    fn at(ui: &Ui, root: Entity) -> String {
+        screen(ui, root).wear_slot().unwrap().as_str().to_owned()
+    }
+
+    pub(super) fn sent(ui: &mut Ui) -> Vec<InventoryIntent> {
+        ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().map(|e| e.intent).collect()
+    }
+
+    #[test]
+    fn the_view_opens_on_all_with_the_whole_body_and_the_marker_there() {
+        let (ui, root) = opened(12);
+        assert_eq!((at(&ui, root), screen(&ui, root).on_all(), screen(&ui, root).wear_aimed()), ("all".to_owned(), true, false));
+        let mark = with_class(&ui, root, "sf-wear-mark")[0];
+        let node = ui.world().get::<Node>(mark).unwrap();
+        assert_eq!((node.top, node.display), (Val::Vh(0.0), Display::Flex), "the marker stands on the first entry");
+        assert!(screen(&ui, root).focused().is_some(), "the grid has a focused item");
+    }
+
+    #[test]
+    fn the_list_holds_exactly_the_wearables_grouped_by_slot_with_worn_first() {
+        let (ui, root) = opened(12);
+        let s = screen(&ui, root);
+        let list = s.fitting();
+        // The demo: three helms (fit head) and three blades (fit hand); bread and trinkets fit nothing.
+        assert_eq!(list.len(), 6, "{list:?}");
+        let fits = |i: usize| s.view.row(list[i]).unwrap().info.fits[0].as_str().to_owned();
+        assert!((0..3).all(|i| fits(i) == "head") && (3..6).all(|i| fits(i) == "hand"), "groups in the slots' order");
+        for group in [0..3, 3..6] {
+            let worn: Vec<bool> = group.map(|i| s.view.row(list[i]).unwrap().is_equipped()).collect();
+            let first_unworn = worn.iter().position(|w| !w).unwrap_or(worn.len());
+            assert!(worn[first_unworn..].iter().all(|w| !w), "worn pieces lead their group: {worn:?}");
+        }
+    }
+
+    #[test]
+    fn keys_and_pad_reach_it_and_leave_it_and_the_camera_follows() {
+        let (mut ui, root) = opened(12);
+        ui.tap(GamepadButton::DPadDown);
+        ui.frames(2);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("head".to_owned(), true));
+        ui.tap(GamepadButton::DPadUp);
+        ui.frames(2);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("all".to_owned(), false), "back on all: the whole body");
+        ui.tap(GamepadButton::RightTrigger);
+        ui.frames(2);
+        assert_eq!(at(&ui, root), "head", "the shoulder button goes to the next entry");
+        ui.tap(GamepadButton::LeftTrigger);
+        ui.frames(2);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("all".to_owned(), false));
+        assert!(carry_or_wear_hints_of(&ui, root).iter().all(|h| h != "See all"), "R is not offered on all");
+    }
+
+    fn carry_or_wear_hints_of(ui: &Ui, root: Entity) -> Vec<String> {
+        let parts = ui.world().get::<WearParts>(root).unwrap();
+        parts.hints().iter().filter(|h| shown(ui, **h)).map(|h| ui.text_of(*h)).collect()
+    }
+
+    #[test]
+    fn a_click_wears_or_takes_off_from_the_slot_the_piece_belongs_to_and_the_list_stays_put() {
+        let (mut ui, root) = opened(12);
+        let before = screen(&ui, root).fitting().to_vec();
+        sent(&mut ui);
+        for stack in before.clone() {
+            let cell = ui.world().get::<WearParts>(root).unwrap().cell_of(stack).expect("in the window");
+            hover(&mut ui, cell);
+            ui.world_mut().trigger(Activate { entity: cell });
+            ui.frames(1);
+            let asked = sent(&mut ui);
+            let s = screen(&ui, root);
+            let row = s.view.row(stack).unwrap();
+            let slot = row.slots.first().cloned().unwrap_or_else(|| row.info.fits[0].clone());
+            assert_eq!(asked, vec![InventoryIntent::Wear { stack, slot }], "worn: it comes off where it is worn; else it goes on");
+            assert_eq!(s.focused(), Some(stack), "the pointer's piece is the focused one");
+            assert_eq!(s.fitting(), before.as_slice(), "no piece moves");
+        }
+        // X takes off the focused worn piece, and offers nothing for one that is not worn.
+        let s = screen(&ui, root);
+        assert_eq!(s.take_off_here().is_some(), s.worn_here().is_some());
+    }
+
+    #[test]
+    fn a_thousand_wearables_bind_only_the_visible_cells_and_the_bar_scrolls() {
+        let (mut ui, root) = opened(2000);
+        assert_eq!(screen(&ui, root).fitting().len(), 1000);
+        let bound = |ui: &Ui| ui.world().get::<WearParts>(root).unwrap().bound_cells();
+        assert!(bound(&ui) < 120, "{} cells for 1000 pieces", bound(&ui));
+        let thumb = screen(&ui, root).list_thumb().expect("a long list has a bar");
+        assert!(thumb.1 < 0.2, "{thumb:?}");
+        let last = *screen(&ui, root).fitting().last().unwrap();
+        for _ in 0..200 {
+            ui.tap(GamepadButton::DPadRight);
+        }
+        ui.frames(3);
+        assert_ne!(screen(&ui, root).focused(), Some(last));
+        assert!(screen(&ui, root).list_thumb().unwrap().0 > 0.0, "the window follows the focus");
+        assert!(bound(&ui) < 120);
+        // The bar drags the list.
+        ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().list_thumb_to(0.5);
+        ui.frames(3);
+        assert!((screen(&ui, root).list_thumb().unwrap().0 - 0.5).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_slot_the_mouse_rested_on_stays_chosen_when_the_mouse_goes_on() {
+        let (mut ui, root) = opened(12);
+        ui.world_mut().resource_mut::<InventoryGridStyle>().slot_hover = 0.0;
+        let head = ui.world().get::<WearParts>(root).unwrap().slot(1).unwrap();
+        hover(&mut ui, head);
+        ui.frames(2);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("head".to_owned(), true));
+        unhover(&mut ui, head);
+        ui.frames(60);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("head".to_owned(), true), "no click needed");
+        // Crossing another slot on the way to the items, without resting on it, changes nothing.
+        ui.world_mut().resource_mut::<InventoryGridStyle>().slot_hover = 60.0;
+        let hand = ui.world().get::<WearParts>(root).unwrap().slot(2).unwrap();
+        hover(&mut ui, hand);
+        ui.frames(2);
+        unhover(&mut ui, hand);
+        ui.frames(60);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("head".to_owned(), true));
+        // "All" brings the whole body back, also by resting on it.
+        ui.world_mut().resource_mut::<InventoryGridStyle>().slot_hover = 0.0;
+        let all = ui.world().get::<WearParts>(root).unwrap().slot(0).unwrap();
+        hover(&mut ui, all);
+        unhover(&mut ui, all);
+        ui.frames(2);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("all".to_owned(), false));
+    }
+
+    /// The Wear view on All at `size`, over many pieces.
+    fn laid_out(size: UVec2) -> (Ui, Entity) {
+        let mut ui = Ui::sized(size, |_| {});
+        let root = open_carry(&mut ui, 400);
+        let slot = |label: &str, order, all| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order, all };
+        {
+            let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+            let mut data = screen.data.clone();
+            data.slots = vec![
+                ("all".into(), slot("All", -1, true)),
+                ("head".into(), slot("Head", 0, false)),
+                ("hand".into(), slot("Hand", 1, false)),
+            ];
+            screen.set_data(data);
+            screen.switch_view();
+        }
+        ui.frames(40);
+        (ui, root)
+    }
+
+    /// The longest name and detail line the pack gives a piece: a name of 60 letters, an enchantment of seven effects.
+    const LONG_NAME: &str = "Ebony Towershield of the Wandering Lord Whose Name Is Long Indeed";
+    const LONG_LINE: &str = "Fortify Attribute Strength 10 to 50 points for 30 seconds, Resist Magicka 25%, Restore Fatigue 30 points, Fortify Health 20 points, Absorb Magicka 15 points on Strike, Chameleon 15%, Water Breathing for 120 seconds";
+
+    /// A node's name and its corners.
+    type Named = (&'static str, (Vec2, Vec2));
+
+    /// What the panel lays out on the focused piece, at `size`: (rows shown, every node's rectangle that must not overlap).
+    fn panel_rects(size: UVec2) -> (usize, Vec<Named>) {
+        let (mut ui, root) = laid_out(size);
+        let one = |ui: &Ui, class: &str| with_class(ui, root, class)[0];
+        let (name, line) = (one(&ui, "sf-carry-name"), one(&ui, "sf-carry-line"));
+        ui.world_mut().entity_mut(name).insert(Text::new(LONG_NAME));
+        ui.world_mut().entity_mut(line).insert(Text::new(LONG_LINE));
+        ui.frames(4);
+        let rects = [
+            ("header", "sf-inventory-header"),
+            ("slot name", "sf-carry-tab-name"),
+            ("grid", "sf-wear-items"),
+            ("detail", "sf-carry-detail"),
+            ("detail name", "sf-carry-name"),
+            ("detail numbers", "sf-carry-numbers"),
+            ("detail line", "sf-carry-line"),
+            ("footer", "sf-carry-footer"),
+        ]
+        .map(|(what, class)| (what, rect_of(&ui, one(&ui, class))));
+        (screen(&ui, root).all_rows(), rects.to_vec())
+    }
+
+    /// The All grid takes the height the detail below does not need: nothing overlaps, nothing is cut by the screen or the
+    /// footer, at the owner's two sizes.
+    #[test]
+    fn the_all_grid_fills_what_the_detail_leaves_and_nothing_overlaps_at_1440p_and_1080p() {
+        for size in [UVec2::new(2560, 1440), UVec2::new(1920, 1080)] {
+            let (rows, rects) = panel_rects(size);
+            println!("ROWS {size}: {rows} whole rows, grid {:?}", rects[2].1);
+            let at = |what: &str| rects.iter().find(|(w, _)| *w == what).unwrap().1;
+            let (grid, detail, footer, header) = (at("grid"), at("detail"), at("footer"), at("header"));
+            // Top to bottom, in this order, each clear of the next.
+            let order = [at("header"), at("slot name"), grid, detail, footer];
+            for (i, pair) in order.windows(2).enumerate() {
+                assert!(pair[0].1.y <= pair[1].0.y + 0.5, "{size}: block {i} ends at {} below where the next starts, {}", pair[0].1.y, pair[1].0.y);
+            }
+            // The detail's own lines stay inside it, and the last one clears the footer.
+            for what in ["detail name", "detail numbers", "detail line"] {
+                let r = at(what);
+                assert!(r.0.y >= detail.0.y - 0.5 && r.1.y <= detail.1.y + 0.5, "{size}: {what} {r:?} leaves the detail {detail:?}");
+            }
+            assert!(at("detail line").1.y <= footer.0.y + 0.5, "{size}: the detail line is cut by the footer");
+            assert!(footer.1.y <= size.as_vec2().y + 0.5 && header.0.y >= -0.5, "{size}: inside the screen");
+            assert!(rows >= 4, "{size}: {rows} whole rows");
+        }
+    }
+
+    #[test]
+    fn the_bag_and_back_and_see_all_and_back_return_to_the_entry() {
+        let (mut ui, root) = opened(12);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(4);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(4);
+        assert_eq!((at(&ui, root), screen(&ui, root).wear_aimed()), ("all".to_owned(), false));
+        assert!(!screen(&ui, root).fitting().is_empty());
+        ui.tap(GamepadButton::DPadDown);
+        ui.tap(GamepadButton::North);
+        ui.frames(4);
+        assert_eq!(screen(&ui, root).view.fit(), Some(&RecordId::new("head")));
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(4);
+        assert_eq!(at(&ui, root), "head");
+        // R on all does nothing.
+        ui.tap(GamepadButton::DPadUp);
+        ui.frames(2);
+        ui.tap(GamepadButton::North);
+        ui.frames(3);
+        assert_eq!((screen(&ui, root).layout, at(&ui, root)), (InventoryLayout::Wear, "all".to_owned()));
+    }
+}
+
+#[path = "tests_wear_drag.rs"]
+mod wear_drag;

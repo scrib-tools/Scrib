@@ -128,6 +128,14 @@ fn real_install_the_wear_view_opens_and_the_pack_dresses_its_slots() {
     let mut screen = InventoryScreen::new(view).with_layout(InventoryLayout::Carry).with_data(data, 0);
     screen.switch_view();
     assert_eq!(screen.layout, InventoryLayout::Wear);
+    // It opens on the "All" entry: the whole body, and a list of what the pack can wear, grouped by the slots' order.
+    screen.settle_wear();
+    assert_eq!((screen.wear_slot().map(RecordId::as_str), screen.on_all(), screen.wear_aimed()), (Some("all"), true, false));
+    let wearable = screen.view.rows().iter().filter(|(_, r)| !r.info.fits.is_empty()).count();
+    assert!(!screen.fitting().is_empty() && screen.fitting().len() <= wearable, "{} of {wearable}", screen.fitting().len());
+    let group = |s: &sf_rpg::StackId| screen.data.slots.iter().position(|(id, _)| screen.view.row(*s).is_some_and(|r| r.info.fits.contains(id)));
+    let groups: Vec<_> = screen.fitting().iter().map(group).collect();
+    assert!(groups.windows(2).all(|w| w[0] <= w[1]), "grouped in the slots' order: {groups:?}");
     let keys = sf_ui_bevy::UiAction::SwitchView.def().defaults;
     assert!(format!("{keys:?}").contains("KeyT") && format!("{keys:?}").contains("LeftTrigger2"), "{keys:?}");
     for (slot, layout) in &screen.data.slots {
@@ -141,6 +149,36 @@ fn real_install_the_wear_view_opens_and_the_pack_dresses_its_slots() {
             .filter(|s| screen.view.row(s.id).is_some_and(|r| r.info.fits.contains(&slot))).map(|s| s.item.to_string()).collect();
         assert!(!fitting.is_empty(), "{slot} has something to wear");
     }
+}
+
+/// What INV-W4 and INV-W5 need of the pack, over the real install: two things for the head and the feet, a robe, a shield and a
+/// torch for the left hand, three rings for the two ring slots.
+#[test]
+fn real_install_the_pack_gives_the_checks_what_they_need() {
+    use mw_rpg_bevy::inventory_ui::{CarryCatalog, inventory_data};
+    use sf_ui_inventory::InventoryView;
+    let (_, level) = crate::level::find(LEVEL).expect("the inventory level loads");
+    let Some(game) = mw_testkit::game() else { return };
+    let (data, rules) = (inventory_data(&game.db), mw_rpg::MwEquipRules::from_records(&game.db));
+    let mut loadout = sf_rpg::Loadout::new();
+    for (item, count) in &level.player_items {
+        loadout.add(RecordId::new(item), *count, sf_rpg::Attrs::new()).unwrap();
+    }
+    let mut view = InventoryView::new(sf_rpg::Holder::Player(sf_rpg::PlayerId::HOST), data.tabs.clone(), 1.0, 1.0);
+    view.sync(&loadout, &mw_rpg::slot_table(), &CarryCatalog { db: &game.db, data: &data, equip: Some(&rules) });
+    let fitting = |slot: &str| -> Vec<String> {
+        let slot = RecordId::new(slot);
+        loadout.inventory().stacks().iter().filter(|s| view.row(s.id).is_some_and(|r| r.info.fits.contains(&slot))).map(|s| s.item.to_string()).collect()
+    };
+    for (slot, least) in [("helmet", 2), ("boots", 2), ("robe", 1), ("carried_left", 2), ("left_ring", 3), ("right_ring", 3)] {
+        let got = fitting(slot);
+        println!("{slot}: {got:?}");
+        assert!(got.len() >= least, "{slot} has {got:?}");
+    }
+    let left = fitting("carried_left");
+    let is_light = |i: &String| game.db.get::<Light>(&RecordId::new(i.as_str())).is_some_and(|l| l.data.flags.contains(tes3::esp::LightFlags::CAN_CARRY));
+    assert!(left.iter().any(is_light), "a torch for the left hand: {left:?}");
+    assert!(left.iter().any(|i| game.db.get::<Armor>(&RecordId::new(i.as_str())).is_some_and(|a| a.data.armor_type == tes3::esp::ArmorType::Shield)), "a shield: {left:?}");
 }
 
 /// INV-6b over the real content: the new game's bag holds the `player` record's whole inventory, worn, and the body

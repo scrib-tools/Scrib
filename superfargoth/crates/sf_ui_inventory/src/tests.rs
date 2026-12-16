@@ -891,3 +891,29 @@ fn a_sort_chain_compares_its_keys_in_turn() {
     f.view.set_tabs(more);
     assert_eq!(f.view.tabs()[f.view.tab()].id, id("gear"));
 }
+
+/// `inv.backdrop`: the shipped default row is what the stage had before it was data (black over the place at the slider's own
+/// value, a white glow at the sliders' own strength and reach), and one more is one more row.
+#[test]
+fn backdrops_are_rows_the_default_is_the_old_look_and_a_made_up_one_is_chosen_by_id() {
+    let mut db = sf_records::RecordDb::new();
+    crate::register_kinds(&mut db).unwrap();
+    let source = db.add_source("framework", &[]);
+    let text = include_str!("../../../base/framework/records/inventory.ron");
+    assert!(sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    let rows = crate::backdrops(&db);
+    let (first, row) = &rows[0];
+    assert_eq!(first.as_str(), "place");
+    let old = crate::BackdropDef { label: row.label.clone(), ..crate::BackdropDef::default() };
+    assert_eq!(row, &old, "black, factor 1 on the dim, no picture, white glow, factors 1");
+    assert!(rows.len() >= 3 && rows.iter().any(|(_, r)| r.image.is_some()), "a plain dark one and a picture one ship too");
+
+    let more = db.add_source("mod", &[source]);
+    let one = r#"[define(kind: "inv.backdrop", id: "made_up", value: (label: "Made up", colour: (0.1, 0.2, 0.3), image: Some("sf_ui_content://x/y.png"), dim: 0.5, glow_colour: (0.9, 0.1, 0.2), glow_strength: 2.0, glow_reach: 0.5, order: -5))]"#;
+    assert!(sf_records::apply_record_file(&mut db, more, one, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    let rows = crate::backdrops(&db);
+    assert_eq!(rows[0].0.as_str(), "made_up", "order puts it first");
+    let row = &rows[0].1;
+    assert_eq!((row.colour, row.dim, row.glow_colour, row.glow_strength, row.glow_reach), ([0.1, 0.2, 0.3], 0.5, [0.9, 0.1, 0.2], 2.0, 0.5));
+    assert_eq!(row.image.as_deref(), Some("sf_ui_content://x/y.png"));
+}

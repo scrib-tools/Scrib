@@ -37,8 +37,8 @@ pub use compare::{Comparison, StatDelta, Verdict};
 pub use grid::{GridFrame, GridRow, GridRowBinding, InventoryGrid};
 pub use pictures::{IconRule, LampDef, LightSetDef, PictureChoice, PictureRules, PictureSubject};
 pub use records::{
-    CAMERA_BLEND_S, CELL_PX, CategoryDef, FRAMING_KIND, FramingDef, InventoryData, REPEAT_DELAY_S, REPEAT_INTERVAL_S, SCROLL_EASE_S, SCROLL_GLIDE_S, SLOT_HOVER_S, SlotLayout, USE_POP_S, VIEW_SWITCH_S, SortDef, StatRow, TUNABLES,
-    SideVerb, TabDef, TabShows, Verb, VerbRow, framings, register_kinds,
+    BACKDROP_KIND, BODY_SLACK_PX, BODY_TAKES_GLOW, BackdropDef, CAMERA_BLEND_S, CELL_PX, CategoryDef, DRAG_START_PX, FRAMING_KIND, FramingDef, GraphValue, InventoryData, REPEAT_DELAY_S, REPEAT_INTERVAL_S, SCROLL_EASE_S, SCROLL_GLIDE_S, SLOT_HOVER_S, SlotLayout, USE_POP_S, VIEW_SWITCH_S, SortDef, STAGE_IDLE, STAGE_IDLE_KIND, STAGE_IDLE_PACE, STAGE_SHOT_SLACK_M, StageGesture, StageIdleDef, StatRow, TUNABLES,
+    SideVerb, TabDef, TabShows, Verb, VerbRow, backdrops, framings, register_kinds, stage_idles,
 };
 pub use row::{ItemRow, ROW_FIELDS, STAT_PREFIX};
 pub use view::{Encumbrance, INVENTORY_LIST, InventorySort, InventoryView, Marker, SyncReport, Totals};

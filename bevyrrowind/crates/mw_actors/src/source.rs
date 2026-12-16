@@ -154,6 +154,12 @@ pub fn wearable_id(item: &str, female: bool) -> RecordId {
     RecordId::new(&format!("{item}#{}", if female { 'f' } else { 'm' }))
 }
 
+/// The item of a [`wearable_id`].
+pub fn wearable_item(id: &RecordId) -> RecordId {
+    let id = id.as_str();
+    RecordId::new(id.strip_suffix("#m").or_else(|| id.strip_suffix("#f")).unwrap_or(id))
+}
+
 fn vfs_model(mesh: &str) -> Option<VfsPath> {
     VfsPath::new(&mw_world::model_path(mesh)?).ok()
 }

@@ -75,6 +75,11 @@ pub struct InventoryGridStyle {
     pub slot_hover: f32,
     /// The scrollbar's glide between thin and wide, seconds (`ui.inventory.scroll_glide_s`); 0 jumps.
     pub scroll_glide: f32,
+    /// How far the mouse goes from where it was pressed before that is a drag, in the Wear view, pixels
+    /// (`ui.inventory.drag_start_px`).
+    pub drag_start: f32,
+    /// How far beside the body a piece may be dropped and still go on it, pixels (`ui.inventory.body_slack_px`).
+    pub body_slack: f32,
 }
 
 /// Cells as laid out, in logical pixels.
@@ -113,6 +118,8 @@ impl Default for InventoryGridStyle {
             repeat: [sf_ui_inventory::REPEAT_DELAY_S.default_value(), sf_ui_inventory::REPEAT_INTERVAL_S.default_value()],
             slot_hover: sf_ui_inventory::SLOT_HOVER_S.default_value(),
             scroll_glide: sf_ui_inventory::SCROLL_GLIDE_S.default_value(),
+            drag_start: sf_ui_inventory::DRAG_START_PX.default_value(),
+            body_slack: sf_ui_inventory::BODY_SLACK_PX.default_value(),
         }
     }
 }
@@ -509,6 +516,8 @@ pub(crate) struct GridPane {
     cells: CellSize,
     /// The focus frame's place.
     frame_at: Option<Vec2>,
+    /// Its quiet cells answer the release of a press ([`Self::answer_release`]).
+    release: bool,
 }
 
 impl GridPane {
@@ -574,6 +583,19 @@ impl GridPane {
     /// A row of the Wear view has no scrollbar: the focus moves it.
     pub(crate) fn hide_scrollbar(&self, commands: &mut Commands) {
         commands.entity(self.track).insert(Node { display: Display::None, ..Node::default() });
+    }
+
+    /// The "All" entry's grid has the scrollbar, the other entries' row none.
+    pub(crate) fn show_scrollbar(&self, nodes: &mut Query<&mut Node>, on: bool) {
+        if let Ok(mut node) = nodes.get_mut(self.track) {
+            node.display = if on { Display::Flex } else { Display::None };
+            node.width = Val::Vh(SCROLL_STRIP);
+        }
+    }
+
+    /// Its cells answer when a press is let go, not when it begins: it may become a drag.
+    pub(crate) fn answer_release(&mut self) {
+        self.release = true;
     }
 
     pub(crate) fn frame_at(&self) -> Option<Vec2> {
@@ -669,8 +691,14 @@ impl GridPane {
             rows: Vec::new(),
             frame: None,
             cells: CellSize::default(),
+            release: false,
             frame_at: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bound_count(&self) -> usize {
+        self.rows.iter().flat_map(|r| &r.cells).filter(|c| c.bound.is_some()).count()
     }
 
     pub(crate) fn pool_len(&self) -> usize {
@@ -783,6 +811,9 @@ impl GridPane {
                 }
             }
             for (i, cell) in row.cells.iter_mut().enumerate() {
+                if self.release && cell.bound.is_none() {
+                    commands.entity(cell.entity).try_remove::<ActivateOnPress>();
+                }
                 let stack = binding.stacks.get(i).copied();
                 let state = stack.and_then(|s| {
                     let version = view.rows().row_version(&s)?;
@@ -1275,12 +1306,28 @@ pub(crate) fn spawn_inventory(
         if switched {
             commands.entity(root).remove::<(InventoryParts, WearParts)>();
             if let Some(slide) = slide.as_mut() {
-                let (seconds, reduced) = slide::seconds_of(pages.2.as_deref());
+                let (seconds, _) = slide::seconds_of(pages.2.as_deref());
                 let width = computed.map_or(0.0, |n| n.size().x * n.inverse_scale_factor());
-                let switch = slide::Switch { root, width, to_wear: wear, seconds, reduced, stage: stage.map(|s| s.stage) };
+                let switch = slide::Switch { root, width, to_wear: wear, seconds, stage: stage.map(|s| s.stage) };
                 from_x = slide.retire(&mut commands, &switch, &pages.0, &pages.1);
             }
         }
+        // The full-screen node behind both pages, once: the Carry view's scrim, and what the host dims the place with while the
+        // Wear view's stage is there. It stays still while the pages slide.
+        let dim = match slide.as_ref().and_then(|s| s.dim()) {
+            _ if !wear && screen.layout != InventoryLayout::Carry => Entity::PLACEHOLDER,
+            Some(dim) => dim,
+            None => commands
+                .spawn((
+                    part("sf-inventory-dim"),
+                    Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() },
+                    BackgroundColor(colors.scrim),
+                    Pickable::IGNORE,
+                    ZIndex(-1),
+                    ChildOf(root),
+                ))
+                .id(),
+        };
         // The page that shows: the screen's root has the header over it (once) and the record of the pages.
         let mut adopt = |commands: &mut Commands, page: Entity| {
             if let Some(slide) = slide.as_mut() {
@@ -1288,11 +1335,13 @@ pub(crate) fn spawn_inventory(
             } else {
                 let full = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() };
                 let header = slide::spawn_header(commands, root, &colors);
-                commands.entity(root).insert((full, ViewSlide::new(page), header));
+                commands.entity(root).insert((full, ViewSlide::new(page, dim), header));
             }
         };
-        let mut play = |moves: Entity| {
+        let mut play = |commands: &mut Commands, moves: Entity| {
             let event = if switched {
+                // It starts where the motion will put it: never a frame at its place.
+                commands.entity(moves).try_insert(UiTransform::from_translation(Val2::px(from_x, 0.0)));
                 let mut event = UiFeelEvent::new(slide::SWITCH_ACTION, Some(moves));
                 event.from = FeelFrom::Offset(Vec2::new(from_x, 0.0));
                 event
@@ -1305,8 +1354,8 @@ pub(crate) fn spawn_inventory(
         if wear {
             let (parts, page) = wear::spawn(&mut commands, root, &labels, &colors);
             adopt(&mut commands, page);
-            play(page);
-            commands.entity(root).insert((WearStage { stage: parts.stage(), dim: parts.dim() }, parts));
+            play(&mut commands, page);
+            commands.entity(root).insert((WearStage { stage: parts.stage(), dim }, parts));
             continue;
         }
         if screen.layout == InventoryLayout::Carry {
@@ -1314,7 +1363,7 @@ pub(crate) fn spawn_inventory(
             let split = spawn_split(&mut commands, view.wrapper, &labels, &colors);
             let ghost = spawn_ghost(&mut commands, &colors);
             adopt(&mut commands, view.wrapper);
-            play(view.wrapper);
+            play(&mut commands, view.wrapper);
             commands.entity(root).insert(InventoryParts {
                 tabs: view.tabs,
                 tabs_seen: None,
@@ -1826,7 +1875,7 @@ pub(crate) fn weight_text(labels: &ScreenLabels, enc: Encumbrance) -> String {
 }
 
 /// Directions, tabs, split, pick up / put down, back, the wheel.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn inventory_input(
     mut navs: MessageReader<UiNavEvent>,
     mut actions: MessageReader<UiActionEvent>,
@@ -1849,6 +1898,13 @@ pub(crate) fn inventory_input(
         .sum();
     for (entity, root, mut screen) in &mut screens {
         let screen = &mut *screen;
+        // A drag leaves everything where it is: Back cancels it, nothing else is heard.
+        if screen.dragged().is_some() {
+            if actions.iter().any(|a| a.screen == root.0 && a.action == UiAction::Back) {
+                screen.cancel_drag();
+            }
+            continue;
+        }
         for nav in navs.iter().filter(|n| n.screen == root.0) {
             let (dx, dy): (isize, isize) = match nav.direction {
                 CompassOctant::North => (0, -1),
@@ -1877,6 +1933,15 @@ pub(crate) fn inventory_input(
                     screen.view.cycle_tab(1);
                     None
                 }
+                // The shoulder buttons go through the Character view's entries, as up and down.
+                UiAction::TabPrev if screen.layout == InventoryLayout::Wear && screen.count.is_none() => {
+                    screen.wear_nav(0, -1);
+                    None
+                }
+                UiAction::TabNext if screen.layout == InventoryLayout::Wear && screen.count.is_none() => {
+                    screen.wear_nav(0, 1);
+                    None
+                }
                 UiAction::SwitchView if screen.count.is_none() => {
                     screen.switch_view();
                     None
@@ -1886,6 +1951,8 @@ pub(crate) fn inventory_input(
                     screen.see_all();
                     None
                 }
+                // X: what the focused slot wears comes off.
+                UiAction::Context3 if screen.layout == InventoryLayout::Wear && screen.count.is_none() => screen.take_off_here(),
                 UiAction::Context2 if quiet && screen.count.is_none() && screen.view.fit().is_some() => {
                     screen.clear_fit();
                     None
@@ -1924,7 +1991,9 @@ pub(crate) fn inventory_input(
         }
         if lines != 0.0 && is_target(&stack, root) && screen.count.is_none() {
             let row = screen.grid.cell_extent();
-            if screen.layout == InventoryLayout::Wear {
+            if screen.layout == InventoryLayout::Wear && screen.on_all() {
+                screen.wear.all.glide_lines(lines);
+            } else if screen.layout == InventoryLayout::Wear {
                 screen.wear_nav(if lines > 0.0 { 1 } else { -1 }, 0);
             } else if screen.layout == InventoryLayout::Carry {
                 screen.grid.glide_by(lines * row);
@@ -1933,6 +2002,7 @@ pub(crate) fn inventory_input(
             }
         }
         screen.grid.advance(time.delta_secs(), style.scroll_ease);
+        screen.wear.all.advance(time.delta_secs(), style.scroll_ease);
     }
 }
 
@@ -2010,7 +2080,7 @@ pub(crate) fn on_scrollbar_press(
     let Ok(mut screen) = screens.get_mut(root) else {
         return;
     };
-    let Some((start, length)) = screen.grid.thumb() else {
+    let Some((start, length)) = screen.list_thumb() else {
         return;
     };
     let y = along((node, at), press.pointer.position, ui_scale.as_deref());
@@ -2018,7 +2088,7 @@ pub(crate) fn on_scrollbar_press(
     let grab = if on_bar { y - start } else { length / 2.0 };
     bar.grab = Some(grab);
     if !on_bar {
-        screen.grid.scroll_thumb_to(y - grab);
+        screen.list_thumb_to(y - grab);
     }
 }
 
@@ -2037,7 +2107,7 @@ pub(crate) fn on_scrollbar_drag(
     };
     if let Ok(mut screen) = screens.get_mut(root) {
         let y = along((node, at), drag.pointer.position, ui_scale.as_deref());
-        screen.grid.scroll_thumb_to(y - grab);
+        screen.list_thumb_to(y - grab);
     }
 }
 
@@ -2133,6 +2203,9 @@ pub(crate) fn on_inventory_button(
             return;
         }
         if screen.layout == InventoryLayout::Wear {
+            if screen.drag_spent() {
+                return;
+            }
             screen.wear_point_at(*stack);
             if let Some(intent) = screen.wear_focused() {
                 send(intent);
@@ -2205,6 +2278,7 @@ pub(crate) fn on_cell_over(
     };
     if let Ok(mut screen) = screens.get_mut(root)
         && screen.count.is_none()
+        && screen.dragged().is_none()
         && screen.focused() != Some(*stack)
     {
         if screen.layout == InventoryLayout::Wear {
@@ -2235,7 +2309,7 @@ pub(crate) fn on_cell_drag_start(
     let Ok((mut screen, parts)) = screens.get_mut(root) else {
         return;
     };
-    if screen.layout == InventoryLayout::Carry {
+    if screen.layout != InventoryLayout::Window {
         return;
     }
     screen.held = Some(*stack);
@@ -2292,7 +2366,9 @@ pub(crate) fn on_cell_drop(
     let Some(root) = screen_of(drop.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
-    if let Ok(mut screen) = screens.get_mut(root) {
+    if let Ok(mut screen) = screens.get_mut(root)
+        && screen.layout != InventoryLayout::Wear
+    {
         screen.held = None;
         if from != into {
             out.write(InventoryEvent {

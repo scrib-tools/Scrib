@@ -51,7 +51,7 @@ const TOE_SHIFT_M: f32 = 0.05;
 /// print, as footprint decals spawn at foot-down).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn foot_stamps(
-    animators: Query<(Entity, &Animator, &GlobalTransform)>,
+    animators: Query<(Entity, &Animator, &GlobalTransform), Without<sf_anim_bevy::AnimPreview>>,
     heights: Option<Res<TerrainHeightsMap>>,
     settings: Res<SurfaceSettings>,
     kickup: Res<sf_surface_bevy::KickupSettings>,

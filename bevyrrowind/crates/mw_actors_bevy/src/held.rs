@@ -137,8 +137,23 @@ struct SelfLitProp;
 #[derive(Resource, Default)]
 struct SelfLitMaterials(std::collections::HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>);
 
+/// What the game's records say of held things.
 #[derive(Resource, Clone)]
-struct HeldRules(Arc<MwCharacters>);
+pub struct HeldRules(Arc<MwCharacters>);
+
+impl HeldRules {
+    /// The graph parameters that go with what a character holds at a readiness: `stance` from the main-hand weapon, `torch`
+    /// from an off-hand light that shows.
+    #[must_use]
+    pub fn graph_params(&self, readiness: Readiness, held: Option<&HeldProps>) -> [(&'static str, f32); 2] {
+        let props = held.map(|p| p.props.as_slice()).unwrap_or_default();
+        let main = props.iter().find(|p| p.item.hand == Hand::Main);
+        let weapon = main.and_then(|p| self.0.actors().db().get::<Weapon>(&p.item.item)).map(|w| w.data.weapon_type);
+        let torch = props.iter().any(|p| p.item.shows_off_hand_light(readiness));
+        let params = [Stance::of_weapon(readiness, weapon).value(), if torch { 1.0 } else { 0.0 }];
+        [(mw_graphs::names::params::STANCE, params[0]), (mw_graphs::names::params::TORCH, params[1])]
+    }
+}
 
 /// The day cycle the dark rule reads (BG-83): the host inserts the content's (`Morrowind.ini`
 /// `[Weather]`) before [`add`]; without one, vanilla's.
@@ -379,7 +394,7 @@ fn budget_held_lights(
     }
 }
 
-/// The graph's `stance` from readiness and the main-hand weapon.
+/// The graph's `stance` and `torch` from readiness and what is held.
 #[allow(clippy::type_complexity)]
 fn feed_stance(
     rules: Res<HeldRules>,
@@ -389,17 +404,12 @@ fn feed_stance(
     >,
     mut animators: Query<&mut sf_anim_bevy::Animator>,
 ) {
-    let db = rules.0.actors().db();
     for (body, readiness, props) in &characters {
         let readiness = readiness.map_or(Readiness::Sheathed, |r| r.0);
-        let weapon = props
-            .and_then(|p| p.props.iter().find(|p| p.item.hand == Hand::Main))
-            .and_then(|p| db.get::<Weapon>(&p.item.item))
-            .map(|w| w.data.weapon_type);
         if let Ok(mut animator) = animators.get_mut(body.body) {
-            animator.set_float(mw_graphs::names::params::STANCE, Stance::of_weapon(readiness, weapon).value());
-            let torch = props.is_some_and(|p| p.props.iter().any(|p| p.item.shows_off_hand_light(readiness)));
-            animator.set_float(mw_graphs::names::params::TORCH, if torch { 1.0 } else { 0.0 });
+            for (param, value) in rules.graph_params(readiness, props) {
+                animator.set_float(param, value);
+            }
         }
     }
 }

@@ -32,7 +32,7 @@ mod source;
 
 pub use align::{AlignReport, PoseOffset, auto_align, offset_retarget_pose};
 pub use assemble::{
-    AssembledMesh, AssembledOutfit, AssemblyPart, BEVY_JOINT_BYTES, BEVY_MORPH_BYTES, DecodedPart, OutfitBytes, ShapeWeights, assemble,
+    AssembledMesh, AssembledOutfit, AssemblyPart, BEVY_JOINT_BYTES, BEVY_MORPH_BYTES, DecodedPart, OutfitBytes, PartSpan, ShapeWeights, assemble,
 };
 pub use automap::{AutoMapReport, auto_map};
 pub use cloth::{ClothRules, ClothSpec};

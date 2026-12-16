@@ -361,6 +361,13 @@
     --quiet-accent: rgb(240, 180, 92);
     --quiet-better: rgb(127, 214, 164);
     --quiet-worse: rgb(255, 147, 132);
+    /* The mark of the slot the player is in: colour and width of its edge. Which sides have a width is the kind: the left side
+       alone is a bar, all four a box, the bottom alone an underline (see .sf-wear-mark). */
+    --quiet-mark-color: var(--quiet-accent);
+    --quiet-mark-width: 3px;
+    --quiet-slot-takes: rgba(240, 180, 92, 0.28);
+    --quiet-slot-over: rgba(240, 180, 92, 0.6);
+    --quiet-slot-aside: rgba(0, 0, 0, 0.2);
 }
 
 .sf-carry-cell {
@@ -373,6 +380,24 @@
 
 .sf-carry-tab {
     border-bottom-width: 2px;
+}
+
+/* During a drag: the slots that take the piece, the one under it, and the others. */
+.sf-wear-slot.takes {
+    background-color: var(--quiet-slot-takes);
+}
+
+.sf-wear-slot.takes.over {
+    background-color: var(--quiet-slot-over);
+}
+
+.sf-wear-slot.aside {
+    background-color: var(--quiet-slot-aside);
+}
+
+.sf-wear-mark {
+    border-color: var(--quiet-mark-color);
+    border-left-width: var(--quiet-mark-width);
 }
 
 .sf-carry-tab-name,

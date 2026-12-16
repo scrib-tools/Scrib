@@ -181,3 +181,32 @@ fn input_attribute_follows_the_device() {
         "root class from the built-in pc_dense preset"
     );
 }
+
+/// What the Wear view's slot mark relies on (inventory.md): `var()` works in a per-side border width and in `border-color`,
+/// so a token changes the mark's width and colour, and the rule alone (which sides have a width) is its kind.
+#[test]
+fn a_token_sets_the_width_and_colour_of_a_per_side_border_and_the_rule_picks_the_sides() {
+    let sides = |node: &Node| [node.border.left, node.border.right, node.border.top, node.border.bottom];
+    let none = Val::Px(0.0);
+    let kinds = [
+        ("bar", "border-left-width: var(--w);", [Val::Px(5.0), none, none, none]),
+        ("box", "border-width: var(--w);", [Val::Px(5.0); 4]),
+        ("underline", "border-bottom-width: var(--w);", [none, none, none, Val::Px(5.0)]),
+    ];
+    for (kind, rule, want) in kinds {
+        let content = Dir::new(Path::new("").to_path_buf());
+        content.insert_asset_text(
+            Path::new("ui/a/style.css"),
+            &format!(":root {{ --c: rgb(10, 20, 30); --w: 5px; }}\n#target {{ border-color: var(--c); {rule} }}"),
+        );
+        let mut app = app(&content);
+        app.insert_resource(mods(&[("a", "ui/a/style.css")]));
+        spawn_screen(&mut app);
+        let seen = |app: &mut App| {
+            let mut q = app.world_mut().query::<(&Name, &Node, &BorderColor)>();
+            q.iter(app.world()).find(|(n, ..)| n.as_str() == "target").map(|(_, n, c)| (sides(n), c.top))
+        };
+        assert!(run_until(&mut app, |app| seen(app).is_some_and(|(s, _)| s == want)), "{kind}: got {:?}", seen(&mut app));
+        assert_eq!(seen(&mut app).unwrap().1, Color::srgb_u8(10, 20, 30), "{kind}: colour");
+    }
+}

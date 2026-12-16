@@ -47,7 +47,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Item grids** (`inventory.rs` `GridPane::bind`, shared by inventory and container): a cell is bound only once its
   nodes exist (a cell spawned this frame binds next frame), rows spawn at their place; icons show at open (IV-1).
   Use on a weapon/armour/clothing/tool toggles equip (`mw_rpg_bevy/src/item_use.rs`, `MwEquipRules`); the avatar's
-  `EquippedHeld` follows the hands; equipped cells get the `equipped` class (theme: `menu_icon_equip.dds`).
+  `EquippedHeld` follows the hands (weapon, shield, or a light, lit day and night); equipped cells get the `equipped` class (theme: `menu_icon_equip.dds`).
 - **Console**: `sf_console` (Bevy-free: commands, typed variables with `SetBy` priority, completion) and
   `sf_console_bevy` (`ConsolePlugin` `lib.rs:34`, `ConsoleSubmit`, `ConsoleVarChanged`). Game front end:
   `mw_devtools_bevy/src/console.rs`: backquote opens it in `view`/`scene` only; `render.*` variables, `on/off/flip`
@@ -119,6 +119,20 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   parts all have a compiled pipeline (`DrawProbe::{drawable,left}`), so clothes show one drawn frame after the body has them (one more with the render
   thread) and never half. At most `stage.wait_s` (5 s), then a warning says what was missing. The glide is in real time: the pause doesn't
   stop it. One more shot: an `inv.framing` row with its slots and bone.
+- **"All" entry (inventory C, 2026-12-16):** an `inv.slot_layout` row with `all: true` (framework records, order -1) is the column's first entry, not a slot (`InventoryScreen::on_all`, `wear.rs`): the
+  view opens on it, the camera shows the whole body (`wear_aimed` is false there), its list (`settle_all`) is every row with an Equip verb and a slot it fits, grouped by that slot's place in the column, worn first, arranged only on entering or when the set of pieces changes (wearing one moves none). It draws in a grid in the Wear view's item cells, windowed by hand (`AllList::frame`), with the bag's scrollbar (`list_thumb`). Click/Enter/pad A: `Wear{stack, slot}` with the slot it is worn in, else the first free slot it fits (`target_slot`); X takes off the focused worn piece; R is not offered; shoulder buttons = up/down. Mouse rest on a slot shows it and leaving returns to the chosen entry (`WearState::back`). Group names are not drawn (no header rows in the grid).
+- **Drag and drop (W3-D, 2026-12-16):** `sf_ui_screens/src/wear_drag.rs`, mouse only. A list item let go on a slot it fits or anywhere on the stage is
+  worn (`drop_intent`; glow = `body_takes`); a worn piece let go away from the body or on the list comes off. The host answers `BodyAsk` with the piece
+  under the press and the places the body covers (`mw_rpg_bevy/src/wear_camera/body.rs`, `sf_character_bevy/src/pick.rs`). A slot the mouse rests on
+  stays chosen (`rest_on_slot`). The stage's camera is never on the window (`sf_stage_bevy` `build`), or the UI moves to it (BG-312).
+- **Idle on the stage (W3-B, 2026-12-16):** `mw_rpg_bevy/src/stage_idle.rs` picks an `inv.stage_idle` row and drives the stage's double
+  (`StageDouble`, [animation](animation.md)) in real time; one more way to stand = a row. Switch `ui.inventory.stage_idle.on`.
+  What the player holds is out there whatever the world shows: `pick_row` sets `StageReadiness` (drawn with a weapon in the main hand,
+  at ease without), and the double's stance and torch arm come from `HeldRules::graph_params` at that readiness, not from the world's graph.
+- **Wear view, W3-A (2026-12-16):** one full-screen dim `sf-inventory-dim` on the root behind both pages (`ViewSlide::dim`, `WearStage.dim`): still while pages slide;
+  `StageBackdrop` blends it from the bag's scrim to the chosen `inv.backdrop` row (`BackdropChoice`; add a background = a row: colour, image, glow colour/strength/reach, `dim`
+  factor). The leaving page is placed one width from the arriving one (`slide::advance_leaving`, after `UiMotionSystems`). Slot mark: node `sf-wear-mark`, style `.sf-wear-mark` in the
+  theme with `--quiet-mark-color/-width` (kind = which `border-*-width` sides the rule sets). A click on a slot selects; right click / X (`Context3`) takes off what it wears.
 - **Drop** (INV4): an `inv.category` row lists it under `more` (`SideVerb`), which can never be the main action. `UiAction::Context1` -> `InventoryIntent::Drop` (a stack opens the shared count dialog, `CountFor`) -> `DropItemRequest` -> `item_drop.rs` `apply_item_drops`: place (`drop_place`, `items.drop.*`), bag to overlay in one step, answer. `LooseMark` lets another host (crime: stolen lots, blob `mw.stolen`) keep its mark on the placement and `shrink` it when one piece of a dropped stack breaks (`breakable.rs` `take_out` lays the rest again as a new placement). A change to a dropped item never stamps it (`PlacementOverlay::mark_change`); an item with no model is refused (`inventory-refuse-no-model`).
 - **Eat** (INV5): the `ingredient` category lists Use as "Eat"; `item_use.rs` `apply_item_use` branches on INGR: `mw_effects::map_ingredient` (OpenMW 0.49.0 `rollIngredientEffect`, first effect only, roll 0 to 99 from the seeded rolls, a miss uses the piece up, no first effect or no MGEF refuses). Sound `Swallow` through the `inventory.use.ingredient` feel row.
 - **Pictures** (P1b): `ItemInfo::{model, keywords}` -> `ItemPicture` on the node (`set_picture`, `sf_ui_screens/src/inventory.rs`) -> `sf_item_pictures_bevy` `show` (PostUpdate, after the layout) -> `Pictures::ask` (`sf_picture_bevy`). Game side `mw_rpg_bevy/src/item_pictures.rs`: model path, rows, texture stamp, folder `<cache>/pictures`. One more kind of item: an `inv.icon_rule` row. Container and trade windows keep their icons. A query of "the" camera says which (`tools/camera-census.mjs`).

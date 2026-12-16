@@ -34,7 +34,7 @@ use bevy_asset::{AssetServer, Assets, Handle, RenderAssetUsages};
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{NoAutoAabb, RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
-use bevy_math::{Mat4, Vec3};
+use bevy_math::{Affine3A, Mat4, Vec3};
 use bevy_mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy_mesh::{Mesh, Mesh3d};
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
@@ -45,6 +45,7 @@ use sf_model::{Cooked, CookedModel, CookedSkinned};
 use sf_records::RecordId;
 use sf_vfs::VfsPath;
 
+use crate::pick::{Run, Solid};
 use crate::{CharacterBody, CharacterContent, CharacterStats, Characters, OutfitCache};
 
 /// Whether a character's weapon is out (on its root; default sheathed).
@@ -167,6 +168,29 @@ impl HeldGeometry {
             Self::Rigid(m) => m,
             Self::Skinned(s, _) => &s.model,
         }
+    }
+}
+
+impl HeldCooked {
+    /// Its triangles, all `owner`'s (module `pick`). A submesh that can't be read is left out, as in [`upload`].
+    pub(crate) fn solid(&self, owner: &RecordId) -> Solid {
+        let model = self.geometry.model();
+        let mut out = Solid::default();
+        if let HeldGeometry::Skinned(s, _) = &self.geometry {
+            out.binds = s.joints.iter().map(|j| Affine3A::from_mat4(Mat4::from_cols_array(&j.inverse_bind))).collect();
+        }
+        for (i, sub) in model.lods.first().map(|l| l.submeshes.as_slice()).unwrap_or_default().iter().enumerate() {
+            let Some(material) = model.materials.get(sub.material as usize) else { continue };
+            let Ok((vertices, indices)) = sub.decode() else { continue };
+            if let HeldGeometry::Skinned(s, _) = &self.geometry {
+                let Ok((skin, _)) = s.decode_streams(0, i) else { continue };
+                out.skin.extend(skin);
+            }
+            let first = out.indices.len();
+            out.extend(vertices.iter().map(|v| Vec3::from_array(v.position)), &indices);
+            out.runs.push(Run { indices: first..out.indices.len(), owner: Some(owner.clone()), double_sided: material.double_sided });
+        }
+        out
     }
 }
 

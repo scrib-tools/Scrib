@@ -95,7 +95,7 @@ fn gpu_the_stage_is_opaque_on_the_body_clear_around_it_and_soft_on_its_edges() {
     let full = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
     let shot = StageShot { eye: Vec3::new(0.0, 1.0, 4.0), shown: Vec3::Y, aim: Vec3::Y, fov_deg: 40.0 };
     let lights = LightSet::from_tunables(&Tunables::default());
-    let view = StageView { subject: body, shot, blend_s: 0.0, lights, glow: LinearRgba::WHITE, frame: Vec2::ONE };
+    let view = StageView { subject: body, shot, blend_s: 0.0, lights, glow: LinearRgba::WHITE, glow_scale: Vec2::ONE, frame: Vec2::ONE };
     let node = world.spawn((full, view, UiTargetCamera(ui))).id();
 
     let start = Instant::now();

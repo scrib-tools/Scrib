@@ -34,6 +34,10 @@ Kit(
       Button( id: "redraw", label: "Draw all again", action: "redraw_pictures" ),
     ]),
     ( name: "Stage", rows: [
+      Choice( id: "backdrop", label: "Background", action: "inv-backdrop", options_from: "inv-backdrops" ),
+      Toggle( id: "sidle", label: "Living idle", tunable: "ui.inventory.stage_idle.on" ),
+      Slider( id: "space", label: "Wait between gestures", tunable: "ui.inventory.stage_idle.pace", min: 0.25, max: 4, step: 0.05, unit: "x" ),
+      Slider( id: "sslack", label: "Camera follows a bone after", tunable: "ui.inventory.stage_idle.shot_slack_m", min: 0, max: 0.3, step: 0.01, unit: "m" ),
       Slider( id: "skey", label: "Key light", tunable: "stage.light.key", min: 0, max: 4, step: 0.05, unit: "x" ),
       Slider( id: "sfill", label: "Fill light", tunable: "stage.light.fill", min: 0, max: 4, step: 0.05, unit: "x" ),
       Slider( id: "srim", label: "Edge light", tunable: "stage.light.rim", min: 0, max: 4, step: 0.05, unit: "x" ),
@@ -47,6 +51,18 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "INV-W4", look_for: "Press I (pad Y), then T (pad LT) and back (T), several times, also with the keys. The Character view opens on All. Click the Head slot, then an item of the row. Right click a worn slot, or press X (pad left stick click). Then take the weapon off too (the gestures are for empty hands), leave the mouse off the slots for half a minute and watch the character (Insert, Stage: Living idle on and off, Wait between gestures).", questions: [
+      "Is the white flash gone when you switch between Character and Bag, in both directions?",
+      "Is the slot you are in clearly marked, and does a click on a slot only select it?",
+      "Is All the right place to start, with the whole body and the list of everything you can wear?",
+      "Does the character look alive, and are the gestures neither too rare nor too many?",
+    ]),
+    ( id: "INV-W5", look_for: "Press I (pad Y), then T (pad LT). Drag an item from the All list onto the body, and another onto a slot icon; the slots that fit light up and the body glows. Drag a worn piece off a slot icon, and off the body itself, back onto the list; try the weapon (it is in the hand here though you walk with it put away), the shield, a ring and the torch. Press Insert, Stage: Background, and change it.", questions: [
+      "Does a drag onto your side of the screen, also beside the body, or onto a slot put the piece on?",
+      "Do the lit slots and the glow tell you where a drop would work?",
+      "Does a drag off a slot icon or off the body take the piece off, and does a short click still only click?",
+      "Which background do you want: the dimmed place, plain dark or the picture?",
+    ]),
     ( id: "INV-W3", look_for: "Press I (pad Y): the bag. Two tabs, Character and Bag, stand at the top; click the other one, or press T (pad LT). Put the mouse on the bar at the right of the list (Add 1,000 items first). In the Character view, do not touch any piece first.", questions: [
       "Do the two tabs tie the character and the bag together, so you know where T goes?",
       "Does the page slide across with a page-turn sound, and does it feel quick?",

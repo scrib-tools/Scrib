@@ -115,7 +115,7 @@ fn shield_and_torch_share_the_left_hand() {
 }
 
 /// CB-3: an actor equipping by hand (the player) holds its first wieldable weapon whatever its
-/// skills, the first shield unless the weapon takes both hands, and no torch.
+/// skills, and the first shield (unless the weapon takes both hands) or light it equipped.
 #[test]
 fn equipped_items_are_held_as_listed_without_auto_equip() {
     let db = db();
@@ -128,6 +128,10 @@ fn equipped_items_are_held_as_listed_without_auto_equip() {
     assert_eq!(held(&["big_axe", "tower"]), (s("big_axe"), None, true));
     assert_eq!(held(&["tower"]), (None, s("tower"), true));
     assert_eq!(held(&[]), (None, None, true));
+    let light = |items: &[&str]| held::equipped(&db, items).light().map(|l| l.id.clone());
+    assert_eq!(light(&["axe", "torch"]), s("torch"), "equipped by hand: by day too");
+    assert_eq!(light(&["big_axe", "torch"]), s("torch"));
+    assert_eq!(light(&["axe", "lamp_fixed"]), None, "not one that can be carried");
     let model = |mesh: &str| Some((VfsPath::new(&mw_world::model_path(mesh)?).ok()?, glam::Affine3A::IDENTITY));
     let items = held::held_items(&held::equipped(&db, &["longsword"]), model, None);
     let [sword] = items.as_slice() else { panic!("{items:?}") };

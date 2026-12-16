@@ -181,6 +181,27 @@ fn walk_writes_bones_root_motion_and_events() {
     assert_eq!(stats.evaluated, 2);
 }
 
+/// A preview walks while the game is paused, and nobody hears of it: no event, no step of its root.
+#[test]
+fn a_preview_moves_its_bones_and_nothing_else() {
+    let asset = walk_asset();
+    let mut app = app();
+    let preview = spawn(&mut app, &asset, AnimTier::A0);
+    app.world_mut().entity_mut(preview).insert(crate::AnimPreview);
+    app.update();
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    let before = bones(&mut app, preview);
+    let mut moved = 0;
+    for _ in 0..90 {
+        app.update();
+        moved += usize::from(bones(&mut app, preview) != before);
+    }
+    assert!(moved > 60, "{moved}");
+    let seen = app.world().resource::<Seen>();
+    assert_eq!((seen.messages, seen.observed), (0, 0));
+    assert_eq!(*app.world().get::<Transform>(preview).unwrap(), Transform::IDENTITY);
+}
+
 #[test]
 fn a2_updates_every_other_frame() {
     let asset = walk_asset();

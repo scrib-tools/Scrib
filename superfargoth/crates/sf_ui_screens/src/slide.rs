@@ -9,7 +9,7 @@ use bevy_text::TextColor;
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ActivateOnPress};
-use sf_ui_bevy::motion::UiFeel;
+use sf_ui_bevy::motion::{UiFeel, UiMotion};
 use sf_ui_bevy::{GamepadFamily, InputMode, UiAction, UiFocusable, UiKeymap};
 
 use crate::carry;
@@ -52,26 +52,18 @@ impl ViewHeader {
     }
 }
 
+/// A page on its way out. It is never moved by its own clock: it is placed one width from the page coming in, so the two
+/// stay exactly that far apart whatever the frames' times.
 #[derive(Debug)]
 struct Leaving {
     wrapper: Entity,
-    from: f32,
-    to: f32,
+    /// Logical pixels between the pages' places: positive, the leaving page is to the right of the arriving one.
+    gap: f32,
     elapsed: f32,
     seconds: f32,
-    /// Reduced motion: it stays where it is for the time of the fade of the view coming in.
-    still: bool,
+    /// The arriving page has been seen with its motion.
+    armed: bool,
     stage: Option<Entity>,
-}
-
-impl Leaving {
-    fn x(&self) -> f32 {
-        if self.still {
-            return self.from;
-        }
-        let t = (self.elapsed / self.seconds).clamp(0.0, 1.0);
-        self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(3))
-    }
 }
 
 /// On the screen's root: the page that shows and the pages on their way out.
@@ -79,12 +71,20 @@ impl Leaving {
 pub struct ViewSlide {
     current: Option<Entity>,
     leaving: Vec<Leaving>,
+    /// The full-screen node behind both pages (the dim of the Wear view's stage, the Carry view's scrim).
+    dim: Option<Entity>,
 }
 
 impl ViewSlide {
     #[must_use]
-    pub(crate) fn new(current: Entity) -> Self {
-        Self { current: Some(current), leaving: Vec::new() }
+    pub(crate) fn new(current: Entity, dim: Entity) -> Self {
+        Self { current: Some(current), leaving: Vec::new(), dim: Some(dim) }
+    }
+
+    /// The full-screen node behind both pages, which stays while they slide.
+    #[must_use]
+    pub fn dim(&self) -> Option<Entity> {
+        self.dim
     }
 
     pub(crate) fn show(&mut self, wrapper: Entity) {
@@ -119,7 +119,6 @@ pub(crate) struct Switch {
     pub to_wear: bool,
     /// The seconds of the slide (`ui.feel` row `inventory.switch_view`); 0: the old page goes at once.
     pub seconds: f32,
-    pub reduced: bool,
     pub stage: Option<Entity>,
 }
 
@@ -158,22 +157,21 @@ impl ViewSlide {
         children: &Query<&Children>,
         transforms: &Query<&UiTransform>,
     ) -> f32 {
-        let resume = self.leaving.last().map(Leaving::x);
+        let resume = self.leaving.last().and_then(|l| transforms.get(l.wrapper).ok()).map(px);
         for old in self.leaving.drain(..) {
             commands.entity(old.wrapper).try_despawn();
         }
         if let Some(old) = self.current.take() {
-            let from = transforms.get(old).map_or(0.0, px);
             disarm(commands, old, children);
             if switch.seconds > 0.0 {
-                let to = if switch.to_wear { switch.width } else { -switch.width };
+                // Its own motion would move it too: from now the new page places it.
+                commands.entity(old).try_remove::<UiMotion>();
                 self.leaving.push(Leaving {
                     wrapper: old,
-                    from,
-                    to,
+                    gap: if switch.to_wear { switch.width } else { -switch.width },
                     elapsed: 0.0,
                     seconds: switch.seconds,
-                    still: switch.reduced,
+                    armed: false,
                     stage: switch.stage,
                 });
             } else {
@@ -187,27 +185,33 @@ impl ViewSlide {
     }
 }
 
-/// Moves the pages that are leaving, and takes them (and the stage of the Wear view) away when they are out.
+/// Places the pages that are leaving one width from the page coming in, and takes them (and the stage of the Wear view)
+/// away when that page has arrived. Runs after the motions have moved the page coming in.
 pub(crate) fn advance_leaving(
     mut commands: Commands,
     time: Res<Time<Real>>,
     mut roots: Query<(Entity, &mut ViewSlide, Option<&WearStage>)>,
     mut transforms: Query<&mut UiTransform>,
+    moving: Query<(), With<UiMotion>>,
 ) {
     for (root, mut slide, stage) in &mut roots {
         if slide.leaving.is_empty() {
             continue;
         }
+        let current = slide.current;
+        let arrived_at = current.and_then(|c| transforms.get(c).ok()).map_or(0.0, px);
+        let moving_now = current.is_some_and(|c| moving.contains(c));
         let mut stage_gone = false;
         slide.leaving.retain_mut(|l| {
             l.elapsed += time.delta_secs();
-            let done = l.elapsed >= l.seconds;
-            if let Ok(mut t) = transforms.get_mut(l.wrapper) {
-                t.translation = Val2::px(l.x(), 0.0);
-            }
+            l.armed |= moving_now;
+            // Arrived: its motion has ended; the clock only guards a motion that never came.
+            let done = (l.armed && !moving_now) || l.elapsed >= l.seconds * 2.0 + 1.0;
             if done {
                 commands.entity(l.wrapper).try_despawn();
                 stage_gone |= l.stage.is_some() && stage.is_some_and(|s| Some(s.stage) == l.stage);
+            } else if let Ok(mut t) = transforms.get_mut(l.wrapper) {
+                t.translation = Val2::px(arrived_at + l.gap, 0.0);
             }
             !done
         });

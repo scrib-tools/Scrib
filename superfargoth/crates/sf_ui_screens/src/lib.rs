@@ -67,6 +67,7 @@ pub mod service_list;
 pub mod slide;
 pub mod trade;
 pub mod wear;
+mod wear_drag;
 pub mod widgets;
 
 pub mod demo;
@@ -118,6 +119,7 @@ pub use trade::{
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
 pub use slide::{ViewHeader, ViewSlide, ViewTab};
+pub use wear_drag::BodyAsk;
 pub use wear::{STAGE_SHARE, WearParts, WearStage, WearSlotCell, WearState};
 pub use widgets::{ScreenColors, StatBar};
 
@@ -199,6 +201,13 @@ impl Plugin for SfScreensPlugin {
             .add_observer(container::on_container_drag_end)
             .add_observer(container::on_container_drop)
             .add_observer(container::on_container_removed)
+            .add_observer(wear::on_slot_right_press)
+            .add_message::<BodyAsk>()
+            .add_message::<bevy_picking::pointer::PointerInput>()
+            .add_observer(wear_drag::on_wear_press)
+            .add_observer(wear_drag::on_wear_drag)
+            .add_observer(wear_drag::on_wear_drag_end)
+            .add_observer(wear_drag::on_wear_screen_gone)
             .add_observer(trade::on_trade_activate)
             .add_observer(trade::on_trade_over)
             .add_observer(trade::on_trade_drag_start)
@@ -245,8 +254,7 @@ impl Plugin for SfScreensPlugin {
                 (
                     dialogue::dialogue_input,
                     keybinds::keybinds_input,
-                    (inventory::inventory_input, wear::rest_on_slot, inventory::repeat_held_verb).chain(),
-                    slide::advance_leaving,
+                    (wear_drag::watch_drag, inventory::inventory_input, wear::rest_on_slot, inventory::repeat_held_verb).chain(),
                     container::container_input,
                     trade::trade_input,
                     service_list::service_list_input,
@@ -257,6 +265,8 @@ impl Plugin for SfScreensPlugin {
                 )
                     .in_set(ScreenSystems::Input),
             )
+            // After the motions have moved the page coming in: the page going out is placed from it.
+            .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems))
             .add_systems(
                 Update,
                 (
@@ -267,7 +277,7 @@ impl Plugin for SfScreensPlugin {
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
                     (inventory::sync_inventory, inventory::sync_scrollbars).chain(),
-                    (carry::sync_carry, wear::sync_wear, slide::sync_header).chain(),
+                    (carry::sync_carry, wear::sync_wear, wear_drag::sync_wear_ghost, slide::sync_header).chain(),
                     container::sync_container,
                     trade::sync_trade,
                     service_list::sync_service_list,

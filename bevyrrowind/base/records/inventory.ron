@@ -131,6 +131,20 @@
   define(kind: "inv.framing", id: "right_hand", value: (slots: ["right_gauntlet", "right_ring"], bone: Some("Bip01 R Hand"), offset: (0.2, 0.15, 0.75), aim: (-0.33, 0.0, 0.09), fov_deg: 40.0)),
   define(kind: "inv.framing", id: "legs", value: (slots: ["greaves", "pants", "skirt", "belt"], bone: Some("Bip01 Pelvis"), offset: (0.0, 0.0, 1.6), aim: (-0.69, -0.3, 0.0), fov_deg: 40.0)),
   define(kind: "inv.framing", id: "feet", value: (slots: ["boots"], bone: Some("Bip01 R Foot"), offset: (0.15, 0.5, 1.0), aim: (-0.48, 0.05, 0.07), fov_deg: 40.0)),
-  define(kind: "inv.framing", id: "weapon", value: (slots: ["carried_right"], bone: Some("Bip01 R Hand"), offset: (0.3, 0.15, 1.3), aim: (-0.56, 0.0, 0.13), fov_deg: 40.0)),
+  // The weapon is drawn there, its blade up from the hand: aimed above the hand and far enough for a two-hander's middle.
+  define(kind: "inv.framing", id: "weapon", value: (slots: ["carried_right"], bone: Some("Bip01 R Hand"), offset: (0.4, 0.4, 1.75), aim: (-0.77, 0.3, 0.18), fov_deg: 40.0)),
   define(kind: "inv.framing", id: "shield", value: (slots: ["carried_left"], bone: Some("Shield Bone"), offset: (-0.3, 0.15, 1.3), aim: (-0.56, 0.0, -0.13), fov_deg: 40.0)),
+  // `inv.stage_idle`: how the character on the Wear view's stage stands. The first row by `order` whose `when` fits the
+  // character's animation graph plays; `follow` keeps what it holds, `gestures` come now and then (`idle_variant` picks the
+  // graph's `idle2`..`idle9`), `every_s` is the shortest and longest wait between them. The graph has gestures for empty
+  // hands only. One more way to stand is one more row.
+  define(kind: "inv.stage_idle", id: "unarmed", value: (
+    when: {"stance": "none"}, follow: ["stance", "torch"], every_s: (9.0, 18.0), order: 0,
+    gestures: [
+      (set: {"idle_variant": 2.0}, fire: "fidget"), (set: {"idle_variant": 3.0}, fire: "fidget"),
+      (set: {"idle_variant": 4.0}, fire: "fidget"), (set: {"idle_variant": 5.0}, fire: "fidget"),
+      (set: {"idle_variant": 6.0}, fire: "fidget"), (set: {"idle_variant": 7.0}, fire: "fidget"),
+      (set: {"idle_variant": 8.0}, fire: "fidget"), (set: {"idle_variant": 9.0}, fire: "fidget"),
+    ])),
+  define(kind: "inv.stage_idle", id: "armed", value: (follow: ["stance", "torch"], order: 10)),
 ]

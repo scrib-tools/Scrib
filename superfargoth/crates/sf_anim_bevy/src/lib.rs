@@ -381,6 +381,13 @@ impl Animator {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct AnimateWhilePaused;
 
+/// A character that is only a picture (the stage's double in a menu): it animates while the game is paused, and nothing
+/// in the game hears of it. Its graph's events go nowhere and its root motion moves nothing; a host system that reads
+/// every [`Animator`] for the world's sake (footprints) leaves these out.
+#[derive(Component, Clone, Copy, Debug, Default)]
+#[require(AnimateWhilePaused)]
+pub struct AnimPreview;
+
 /// Evaluate and Apply run unless the game is paused with no [`AnimateWhilePaused`] character.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn evaluates(
@@ -833,7 +840,7 @@ type RootQuery = (
 );
 
 fn apply_root_and_events(
-    mut chars: Query<RootQuery, Without<AnimJoint>>,
+    mut chars: Query<RootQuery, (Without<AnimJoint>, Without<AnimPreview>)>,
     mut messages: MessageWriter<AnimEvent>,
     mut commands: Commands,
     mut stats: ResMut<AnimStats>,
