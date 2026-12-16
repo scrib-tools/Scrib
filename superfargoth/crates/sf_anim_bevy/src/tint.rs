@@ -202,7 +202,7 @@ type Roots = (
     Option<&'static GlobalTransform>,
 );
 
-fn camera_at(cameras: &Query<(&Camera, &GlobalTransform)>) -> Option<Vec3> {
+fn camera_at(cameras: &Query<(&Camera, &GlobalTransform), Without<sf_view_bevy::Offscreen>>) -> Option<Vec3> {
     cameras.iter().filter(|(c, _)| c.is_active).max_by_key(|(c, _)| c.order).map(|(_, t)| t.translation())
 }
 
@@ -250,7 +250,7 @@ fn admit(
     mut ended: MessageWriter<TintEnded>,
     roots: Query<Roots, With<Animator>>,
     mut active: Query<&mut ActiveTint>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
+    cameras: Query<(&Camera, &GlobalTransform), Without<sf_view_bevy::Offscreen>>,
     mut commands: Commands,
 ) {
     let s = config.settings;

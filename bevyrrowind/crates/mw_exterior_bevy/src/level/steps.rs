@@ -403,7 +403,7 @@ fn play(
 
 /// A red label above each actor with missing clips, facing the camera.
 #[allow(clippy::needless_pass_by_value)]
-fn draw_missing(mut gizmos: Gizmos, cams: Query<(&Camera, &GlobalTransform)>, actors: Query<(&StepScript, &GlobalTransform)>) {
+fn draw_missing(mut gizmos: Gizmos, cams: Query<(&Camera, &GlobalTransform), Without<sf_view_bevy::Offscreen>>, actors: Query<(&StepScript, &GlobalTransform)>) {
     let Some((_, cam)) = cams.iter().find(|(c, _)| c.is_active) else { return };
     let facing = cam.rotation();
     for (script, at) in &actors {

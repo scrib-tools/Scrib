@@ -1,0 +1,34 @@
+[package]
+name = "sf_item_pictures_bevy"
+description = "Items in the inventory shown by pictures of their models: the icon rules, asked of the picture studio at the size on screen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_platform = { workspace = true, features = ["std"] }
+bevy_ui.workspace = true
+# The studio.
+sf_picture_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+# `inv.icon_rule`, `inv.light_set` (Bevy-free).
+sf_ui_inventory.workspace = true
+# `ItemPicture`: the nodes that show an item.
+sf_ui_screens.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["ui"] }
+sf_records.workspace = true
+
+[lints]
+workspace = true

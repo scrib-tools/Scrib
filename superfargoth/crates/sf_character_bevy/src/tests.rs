@@ -388,6 +388,45 @@ impl OutfitCacheKeyParts {
     }
 }
 
+/// Two outfit changes in quick succession, the world's clock paused (a menu open): every frame has
+/// the body with its outfit, the last change wins, and the animator and the held item are the same
+/// entities before and after.
+#[test]
+fn quick_swaps_on_a_paused_clock_end_on_the_last_and_keep_the_rig_and_the_held_item() {
+    let mut app = app();
+    let items = || Some(vec![held("sword", "thigh_l", false)]);
+    let a = app.world_mut().spawn(npc(CharacterState { worn: None, held: items() })).id();
+    run_until(&mut app, |w| w.get::<HeldProps>(a).is_some_and(|p| p.props.len() == 1));
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    let look = |w: &World| {
+        let b = w.get::<CharacterBody>(a).expect("a body in every frame");
+        assert!(!b.meshes.is_empty() && b.meshes.iter().all(|&m| w.get_entity(m).is_ok()), "a frame without the outfit");
+        assert!(w.get::<sf_anim_bevy::Animator>(b.body).is_some());
+        (b.body, b.meshes.len(), w.get::<HeldProps>(a).unwrap().props[0].entity)
+    };
+    let (body, dressed, sword) = look(app.world());
+    assert_eq!(dressed, 2);
+    let wear = |app: &mut App, worn: Option<Vec<RecordId>>, frames: usize| {
+        *app.world_mut().get_mut::<Character>(a).unwrap() = npc(CharacterState { worn, held: items() });
+        for _ in 0..frames {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let (b, _, t) = look(app.world());
+            assert_eq!((b, t), (body, sword));
+        }
+    };
+    // Off, on and off again, at every distance between the changes: the last state stays.
+    for gap in 0..5 {
+        wear(&mut app, Some(vec![]), gap);
+        wear(&mut app, None, gap);
+        wear(&mut app, Some(vec![]), 40);
+        assert_eq!(look(app.world()).1, 1, "undressed, gap {gap}");
+        wear(&mut app, Some(vec![]), gap);
+        wear(&mut app, None, 40);
+        assert_eq!(look(app.world()).1, 2, "dressed, gap {gap}");
+    }
+}
+
 fn held(id: &str, socket: &str, light: bool) -> HeldItem {
     HeldItem {
         item: RecordId::new(id),

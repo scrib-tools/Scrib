@@ -1,6 +1,12 @@
 //! Using an item from the player's inventory (effects-adapter.md "Potion use", slice A2):
-//! drinking a potion, or equipping (U-P2, ui-adapter.md "Parity audit 2026-11-29"). Reading
-//! books and eating ingredients come later.
+//! drinking a potion, eating an ingredient (INV5), or equipping (U-P2, ui-adapter.md "Parity audit
+//! 2026-11-29"). Reading books comes later.
+//!
+//! - **Eat** (INV5): Use on an INGR stack eats one piece. Only the first effect counts; with none (or one the runtime has
+//!   no MGEF record for) nothing happens and nothing is used up. Else the piece is used up; `mw_effects::map_ingredient`
+//!   rolls the effect from the eater's Alchemy, Intelligence, Luck and fatigue term and a 0 to 99 draw from the seeded
+//!   rolls; a draw above the chance has no effect ([`IngredientFizzled`], `sNotifyMessage50`). The sound is `Swallow`.
+//!   There is no Alchemy experience from eating: `OpenMW` has no such path either.
 //!
 //! - **Equip** (U-P2): Use on a weapon, armour, clothing or tool stack equips it with
 //!   Morrowind's slot choice ([`MwEquipRules::equip`], `OpenMW` `ActionEquip`: Use = drop on the
@@ -8,7 +14,9 @@
 //!   stack takes it off (modern toggle, SkyUI/Cyberpunk; `OpenMW` takes off by picking it up).
 //!   What the player holds in the hands (carried right, then left) is written to the avatar's
 //!   `EquippedHeld` ([`hold_equipped`]), the seam `mw_actors_bevy::held` reads, so a drawn
-//!   weapon is the equipped one. Worn armour and clothing don't change the body's look yet.
+//!   weapon is the equipped one. What is worn everywhere else goes to the avatar's
+//!   `CharacterState::worn` ([`wear_equipped`]), the list an NPC's outfit is built from: the body
+//!   shows exactly that, undressed when nothing is worn.
 //!
 //! - **Request, then host** (net.md "Net-ready rules"): the inventory screen's `Use` intent on
 //!   the player's own inventory becomes a [`UseItemRequest`] (player id, stack id: no entity, no
@@ -21,7 +29,7 @@
 //!   it never changes it. The effects land on the next fixed tick.
 //! - **Stacking**: a second drink of the same potion is a new instance beside the first, both
 //!   running out on their own (`Consumable` is `StackPolicy::Stack`).
-//! - **Not a potion**: nothing happens (equip, books: later); a co-op client's request for another
+//! - **Not a potion**: nothing happens (books: later); a co-op client's request for another
 //!   player's inventory is refused (only the host player has a loadout here).
 //!
 //! Ported from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f` (behaviour, no code):
@@ -44,24 +52,28 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_effects::map_potion;
+use mw_effects::{IngredientUse, ingredient_chance, map_ingredient, map_potion};
+use mw_game_core::player::PlayerCharacter;
+use mw_stats::attr;
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::EffectCommand;
 use sf_effects_bevy::sf_effects::RollSeed;
 use sf_records::RecordId;
 use sf_rpg::{Holder, PlayerId, StackId};
-use sf_stats_bevy::StatTick;
+use sf_stats_bevy::{StatTick, Stats};
 use sf_stats_bevy::sf_stats::StatOwner;
-use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryScreen};
+use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryOutcome, InventoryScreen, ScreenSystems};
 use mw_actors_bevy::held::EquippedHeld;
 use mw_game_core::player::PlayerAvatar;
+use sf_character_bevy::{Character, CharacterSystems};
 use mw_rpg::{MwEquipRules, MwSlot};
 use sf_rpg::Loadout;
-use tes3::esp::Alchemy;
+use tes3::esp::{Alchemy, Ingredient};
 
 use crate::dialogue::Rpg;
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
+use crate::stats::MwStats;
 
 /// Morrowind's equip rules over the item records, built once (`add`).
 #[derive(Resource)]
@@ -70,11 +82,29 @@ pub struct PcEquip(pub MwEquipRules);
 /// The sound a drink plays (`Potion::use`: a SOUN record id).
 pub const DRINK_SOUND: &str = "Drink";
 
+/// The sound an ingredient plays (`Ingredient::use`: a SOUN record id).
+pub const SWALLOW_SOUND: &str = "Swallow";
+
+/// Salt bit of an ingredient's seed, so an ingredient and a drink on the same tick roll apart.
+const EAT_SEED_SALT: u64 = 1 << 62;
+
+/// The ESM index of the Alchemy skill.
+const ALCHEMY: usize = 16; // tunables: const (ESM skill order, `mw_stats::SKILLS`)
+
 /// A player asks to use one piece of a stack of their own inventory.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct UseItemRequest {
     pub player: PlayerId,
     pub stack: StackId,
+    /// The equipment slot the player picked for it; `None`: the rules choose.
+    pub slot: Option<RecordId>,
+}
+
+/// An ingredient the host used up had no effect on its eater (`sNotifyMessage50`: "X has no effect on you").
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct IngredientFizzled {
+    pub player: PlayerId,
+    pub item: RecordId,
 }
 
 /// The host used (consumed) an item for a player: for audio, notifications, quest hooks.
@@ -93,17 +123,22 @@ pub fn add(app: &mut App) {
         let rules = MwEquipRules::from_records(&records.0);
         app.insert_resource(PcEquip(rules));
     }
+    crate::item_drop::add(app);
     app.add_message::<InventoryEvent>()
         .add_message::<UseItemRequest>()
         .add_message::<ItemUsed>()
+        .add_message::<IngredientFizzled>()
         // Registered by the effects plugin; here too for an app without stats (nothing drinks).
         .add_message::<EffectCommand>()
         .add_systems(
             Update,
-            (request_item_use, apply_item_use, hold_equipped)
+            (request_item_use, apply_item_use, crate::item_drop::request_item_drop, crate::item_drop::apply_item_drops, hold_equipped)
                 .chain()
+                // The same frame as the input, before the screen draws.
+                .after(ScreenSystems::Input)
                 .before(crate::inventory_ui::sync_open),
-        );
+        )
+        .add_systems(Update, wear_equipped.after(crate::item_drop::apply_item_drops).before(CharacterSystems));
 }
 
 /// The inventory screen's `Use` on the player's own inventory → [`UseItemRequest`].
@@ -114,20 +149,22 @@ pub fn request_item_use(
     mut out: MessageWriter<UseItemRequest>,
 ) {
     for event in events.read() {
-        let InventoryIntent::Use(stack) = event.intent else {
-            continue;
+        let (stack, slot) = match &event.intent {
+            InventoryIntent::Use(stack) => (*stack, None),
+            InventoryIntent::Wear { stack, slot } => (*stack, Some(slot.clone())),
+            _ => continue,
         };
         let Ok(screen) = screens.get(event.screen) else {
             continue;
         };
         if let Holder::Player(player) = screen.view.holder() {
-            out.write(UseItemRequest { player, stack });
+            out.write(UseItemRequest { player, stack, slot });
         }
     }
 }
 
 /// Host side of [`UseItemRequest`] (see the module docs).
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 pub fn apply_item_use(
     mut requests: MessageReader<UseItemRequest>,
     records: Res<ItemRecords>,
@@ -137,8 +174,18 @@ pub fn apply_item_use(
     mut rpg: ResMut<Rpg>,
     mut commands: MessageWriter<EffectCommand>,
     mut used: MessageWriter<ItemUsed>,
+    mut fizzled: MessageWriter<IngredientFizzled>,
+    stats: Option<Res<MwStats>>,
+    sheets: Query<(&PlayerCharacter, &Stats)>,
+    mut screens: Query<&mut InventoryScreen>,
 ) {
     let tick = tick.map_or(0, |t| t.0);
+    let mut answer = |request: &UseItemRequest, outcome: InventoryOutcome| {
+        for mut screen in screens.iter_mut().filter(|s| s.view.holder() == Holder::Player(request.player)) {
+            screen.answer(request.stack, outcome.clone());
+        }
+    };
+    let refused = || InventoryOutcome::Refused("inventory-refuse-cannot".to_owned());
     for (n, request) in requests.read().enumerate() {
         if request.player != PlayerId::HOST {
             warn!(
@@ -161,16 +208,61 @@ pub fn apply_item_use(
             );
             continue;
         };
+        if let Some(ingredient) = records.0.get::<Ingredient>(&item) {
+            let (Some(fx), Some(stats)) = (&effects, &stats) else {
+                warn!("use {item}: no effect table or stats, not eaten");
+                answer(request, refused());
+                continue;
+            };
+            let Some(sheet) = sheets.iter().find(|(p, _)| p.key == HOST_KEY).map(|(_, s)| s) else {
+                warn!("use {item}: no player sheet, not eaten");
+                answer(request, refused());
+                continue;
+            };
+            let rolls = RollSeed((u64::from(tick) << 32) | EAT_SEED_SALT | n as u64);
+            let chance = eater_chance(stats, sheet);
+            let eaten = map_ingredient(&fx.0, ingredient, chance, eat_roll(rolls));
+            if matches!(eaten, IngredientUse::NoEffect | IngredientUse::Unknown(_)) {
+                debug!("use {item}: {eaten:?}, nothing used up");
+                answer(request, refused());
+                continue;
+            }
+            if let Err(e) = rpg.state.pc.loadout.take(request.stack, 1) {
+                warn!("use {item}: {e:?}");
+                continue;
+            }
+            if let IngredientUse::Effect(source, notes) = eaten {
+                if !notes.is_empty() {
+                    debug!("use {item}: mapped with {notes:?}");
+                }
+                let owner = StatOwner::Player(HOST_KEY);
+                commands.write(EffectCommand::new(owner, vec![source.inflict(Some(owner), rolls)]));
+                info!("use {item}: eaten");
+            } else {
+                info!("use {item}: eaten, no effect on the eater");
+                fizzled.write(IngredientFizzled { player: request.player, item: item.clone() });
+            }
+            answer(request, InventoryOutcome::Used);
+            used.write(ItemUsed { player: request.player, item, sound: Some(RecordId::new(SWALLOW_SOUND)) });
+            continue;
+        }
         let Some(potion) = records.0.get::<Alchemy>(&item) else {
-            match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request.stack)) {
-                Some(Ok(on)) => info!("use {item}: {}", if on { "equipped" } else { "taken off" }),
-                Some(Err(e)) => debug!("use {item}: {e:?} (books, ingredients: later)"),
+            match equip.as_deref().map(|e| toggle_equip(&e.0, &mut rpg.state.pc.loadout, request.stack, request.slot.as_ref())) {
+                Some(Ok(on)) => {
+                    info!("use {item}: {}", if on { "equipped" } else { "taken off" });
+                    answer(request, if on { InventoryOutcome::Equipped } else { InventoryOutcome::TakenOff });
+                }
+                Some(Err(e)) => {
+                    debug!("use {item}: {e:?} (books, ingredients: later)");
+                    answer(request, refused());
+                }
                 None => warn!("use {item}: no equip rules"),
             }
             continue;
         };
         let Some(fx) = &effects else {
             warn!("use {item}: no effect table, not drunk");
+            answer(request, refused());
             continue;
         };
         let (source, notes) = map_potion(&fx.0, potion);
@@ -189,6 +281,7 @@ pub fn apply_item_use(
             vec![source.inflict(Some(owner), rolls)],
         ));
         info!("use {item}: drunk");
+        answer(request, InventoryOutcome::Used);
         used.write(ItemUsed {
             player: request.player,
             item,
@@ -197,14 +290,37 @@ pub fn apply_item_use(
     }
 }
 
+/// The chance an ingredient takes effect for the player with `sheet` ([`ingredient_chance`]).
+fn eater_chance(stats: &MwStats, sheet: &Stats) -> f32 {
+    let (table, idx) = (&stats.table.table, &stats.table.idx);
+    let view = sheet.view(table);
+    ingredient_chance(
+        view.modified(idx.skills[ALCHEMY]),
+        view.modified(idx.attributes[attr::INTELLIGENCE]),
+        view.modified(idx.attributes[attr::LUCK]),
+        view.modified(idx.fatigue_term),
+    )
+}
+
+/// The draw 0 to 99 of an ingredient (`Misc::Rng::roll0to99`) from the game's own seeded rolls.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a roll in [0, 1) times 100")]
+fn eat_roll(seed: RollSeed) -> u32 {
+    ((sf_effects_bevy::sf_effects::roll(seed, 0, 0) * 100.0) as u32).min(99)
+}
+
 /// Equips `stack`, or takes it off when it is equipped. `Ok(true)`: now equipped.
-fn toggle_equip(rules: &MwEquipRules, loadout: &mut Loadout, stack: StackId) -> Result<bool, sf_rpg::InventoryError> {
-    let worn = loadout.equipped().find(|(_, s)| *s == stack).map(|(slot, _)| slot);
+fn toggle_equip(rules: &MwEquipRules, loadout: &mut Loadout, stack: StackId, slot: Option<&RecordId>) -> Result<bool, sf_rpg::InventoryError> {
+    let picked = slot.and_then(|s| mw_rpg::slot_table().id(s.as_str()));
+    let worn = loadout.equipped().find(|(at, s)| *s == stack && picked.is_none_or(|p| p == *at)).map(|(slot, _)| slot);
     if let Some(slot) = worn {
         loadout.unequip(slot);
         return Ok(false);
     }
-    rules.equip(loadout, stack).map(|_| true)
+    match picked {
+        Some(slot) => rules.equip_in(loadout, stack, slot),
+        None => rules.equip(loadout, stack),
+    }
+    .map(|_| true)
 }
 
 /// The record ids in the player's hands, carried right first.
@@ -240,6 +356,25 @@ pub fn hold_equipped(
         }
     }
     *last = now;
+}
+
+/// The avatar's body wears what the player wears (every slot but the hands and ammunition; the
+/// held items are [`hold_equipped`]'s). Written only when it differs, so the character rebuilds
+/// once per change; an avatar spawned after the loadout gets it in its first frame.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn wear_equipped(rpg: Option<Res<Rpg>>, mut avatars: Query<&mut Character, With<PlayerAvatar>>) {
+    let Some(rpg) = rpg else { return };
+    let mut worn = None;
+    for mut character in &mut avatars {
+        if !rpg.is_changed() && !character.is_added() {
+            continue;
+        }
+        let now = worn.get_or_insert_with(|| mw_rpg::worn_items(&rpg.state.pc.loadout));
+        let differs = matches!(&*character, Character::Record { state, .. } if state.worn.as_ref() != Some(now));
+        if differs && let Character::Record { state, .. } = &mut *character {
+            state.worn = Some(now.clone());
+        }
+    }
 }
 
 #[cfg(test)]

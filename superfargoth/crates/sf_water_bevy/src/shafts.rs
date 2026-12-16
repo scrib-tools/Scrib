@@ -341,7 +341,7 @@ pub(crate) fn extract(
     settings: Extract<Res<WaterShaftsSettings>>,
     (quality, water_frame): (Extract<Res<WaterQuality>>, Extract<Res<WaterFrame>>),
     (medium, height): (Extract<Res<WaterMediumSettings>>, Extract<Res<WaterWaveHeight>>),
-    lights: Extract<Query<LightItem>>,
+    lights: Extract<Query<LightItem, Without<sf_view_bevy::Offscreen>>>,
     cameras: Extract<Query<ShaftsCameraItem, With<bevy_camera::Camera3d>>>,
     mut frame: Local<u32>,
 ) {

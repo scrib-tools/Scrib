@@ -3,6 +3,12 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-16 (inventory P1, pictures): the bag and the dressing view show sharp pictures of the items, drawn from their 3D models and kept on disk; views and lights are rows (`inv.icon_rule`, `inv.light_set`). Look: INV-P1.
+- 2026-12-16 (inventory INV5, eating): Use on an ingredient eats one piece (verb Eat, sound Swallow), by OpenMW's rule: the first effect, chance from Alchemy, Intelligence, Luck and fatigue; a miss uses the piece up with no effect. Also: dropped items are never cleared by the world reset, breaking a dropped stack breaks one piece, an item with no model cannot be dropped. Not seen yet.
+- 2026-12-16 (inventory INV4): the player drops items from the bag (pad X, key F, in both views; a stack asks how many). They land in front on the player's side of a wall, stay for good, and come back with their count, condition and stolen mark.
+- 2026-12-16 (inventory INV6b): what the player wears shows on their body, live. A new game starts with the `player` record's clothes in the bag, worn; a save from before gets them once. Nothing worn = undressed, and people say so. Not seen yet.
+- 2026-12-16 (inventory W1, Wear): T (pad LT) switches the bag to a dressing view: the player on the left, the slots with their drawings, the items that fit; the camera glides to the part chosen (BG-284, BG-285). Not seen yet.
+- 2026-12-16 (inventory C2, Feel): moving, wearing, drinking and a refusal in the bag have their motion and sound, all in data (`ui.feel`); holding the key drinks again; a reduced-motion option. Not seen yet.
 - 2026-12-16 (lightning, WE-25 passed): forked bolts, another one at every strike, hit the tallest thing around and fade into the cloud with a soft glow; the flash follows the camera's exposure, so it no longer whites out the night.
 - 2026-12-16 (storm light, BG-288): in a thunderstorm the sun comes through the gaps of the clouds onto a dark land, and the eye no longer lifts it to grey; passed (WE-24, `scene storm-light`).
 - 2026-12-16 (valley fog): Foggy weather lies in the low ground, with the hills standing out of it, instead of a flat white sheet; on by default (`sky.fog.valley`), passed (FG-15, `scene valley-fog`).

@@ -446,9 +446,17 @@ impl ItemCatalog for DemoCatalog {
             category: id(category),
             rank: 0,
             line: None,
+            feel: None,
+            fits: match category {
+                "weapon" => vec![id("hand")],
+                "armor" => vec![id("head")],
+                _ => Vec::new(),
+            },
             weight,
             value,
             icon: self.icons.then(|| format!("demo/{category}.png")),
+            model: Some(format!("demo/{category}.mdl")),
+            keywords: Vec::new(),
             stats: stats.into_iter().map(|(k, v)| (id(k), v)).collect(),
         }
     }
@@ -760,7 +768,8 @@ pub fn host_inventory(
                 }
             }
             crate::inventory::InventoryIntent::Focused(None)
-            | crate::inventory::InventoryIntent::Use(_) => {}
+            | crate::inventory::InventoryIntent::Use(_) | crate::inventory::InventoryIntent::Wear { .. }
+            | crate::inventory::InventoryIntent::Drop { .. } => {}
         }
     }
 }

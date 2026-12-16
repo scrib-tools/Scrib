@@ -327,6 +327,7 @@ mod solari {
         active: Res<ActiveRenderPath>,
         options: Res<SkyRenderOptions>,
         upscaling: Res<UpscalingSetting>,
+        // cameras: all (each one that draws the sky, by its own components)
         cameras: Query<
             (
                 Entity,

@@ -561,7 +561,7 @@ mod framing_tests {
     use crate::framing::{Shot, frame, to_world};
 
     fn shot(z: f32) -> Shot {
-        Shot { offset: Vec3::new(0.0, 1.4, z), aim: Vec3::new(-0.8, 1.0, 0.0), fov_deg: 40.0 }
+        Shot { offset: Vec3::new(0.0, 1.4, z), subject: Vec3::Y, aim: Vec3::new(-0.8, 1.0, 0.0), fov_deg: 40.0 }
     }
 
     #[test]
@@ -573,15 +573,20 @@ mod framing_tests {
     }
 
     #[test]
-    fn the_first_shot_that_fits_wins_and_the_last_always_does() {
+    fn the_first_shot_that_fits_wins_and_a_blocked_one_is_never_pulled_in() {
         let shots = [shot(3.0), shot(1.0)];
         let open = world_with_box(Vec3::new(50.0, 0.0, 50.0), Vec3::new(51.0, 1.0, 51.0));
         let found = frame(&open, &shots, WorldPos::ORIGIN, 0.0, 0.2).unwrap();
-        assert_eq!((found.shot, found.clear), (0, true));
+        assert_eq!(found.shot, 0);
         // A wall 2 m ahead of the body: the wide shot's eye (3 m ahead) is behind it.
         let wall = world_with_box(Vec3::new(-5.0, 0.0, 2.0), Vec3::new(5.0, 4.0, 2.5));
         let tight = frame(&wall, &shots, WorldPos::ORIGIN, 0.0, 0.2).unwrap();
         assert_eq!(tight.shot, 1, "the wide shot is blocked");
+        assert!(frame(&wall, &shots[..1], WorldPos::ORIGIN, 0.0, 0.2).is_none(), "no shot rather than a hand against the wall");
+        // BG-284, a corner: the wall beside the body holds the point the camera looks at, and the shot is still clear.
+        let side = world_with_box(Vec3::new(0.4, 0.0, -5.0), Vec3::new(1.5, 4.0, 5.0));
+        let beside = frame(&side, &shots, WorldPos::ORIGIN, 0.0, 0.2).unwrap();
+        assert_eq!(beside.shot, 0);
         assert!(frame(&open, &[], WorldPos::ORIGIN, 0.0, 0.2).is_none());
     }
 }

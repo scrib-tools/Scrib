@@ -52,6 +52,8 @@ sf_world.workspace = true
 # The CellScene hook this crate implements.
 sf_world_bevy.workspace = true
 thiserror.workspace = true
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

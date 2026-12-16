@@ -86,6 +86,8 @@ sf_tunables_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

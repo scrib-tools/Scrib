@@ -348,6 +348,11 @@ impl ObjectLaws {
 pub struct StolenLedgers(pub(crate) BTreeMap<PlayerId, StolenLedger>);
 
 impl StolenLedgers {
+    /// For a host step that moves a player's goods and their lots together.
+    pub fn of_mut(&mut self, player: PlayerId) -> &mut StolenLedger {
+        self.0.entry(player).or_default()
+    }
+
     #[must_use]
     pub fn get(&self, player: PlayerId) -> Option<&StolenLedger> {
         self.0.get(&player)

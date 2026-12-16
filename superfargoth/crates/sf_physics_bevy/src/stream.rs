@@ -520,13 +520,14 @@ fn stamp_ms(world: &World, key: &Key) -> Option<u64> {
 /// Writes a moved item to `overlay`: `move_to` its pose, its `physics` blob, and (with a clock)
 /// its reset stamp born at `born_ms` (world-reactions.md "Reset and persistence", `IN15c2`): a
 /// moved object is `Broken` class; one already stamped keeps its class (a spilled item stays
-/// `Ephemeral`) with the window restarted at this move.
+/// `Ephemeral`) with the window restarted at this move. A spawned one without a stamp is pinned
+/// (a player put it there) and stays so: a reset would forget it whole, not put it back.
 fn write_moved(overlay: &mut PlacementOverlay, placement: &Placement, key: &Key, moved: Moved, born_ms: Option<u64>) {
     overlay.move_to(placement, &Location { worldspace: key.0.clone(), pos: moved.pose.pos }, moved.pose.rotation);
     overlay.set_state(placement.id, STATE_OWNER, moved.motion.encode());
     if let Some(born) = born_ms {
         let class = overlay.delta(placement.id).map_or(ResetClass::Broken, |d| d.class);
-        overlay.mark(placement.id, class, born);
+        overlay.mark_change(placement.id, class, born);
     }
 }
 
@@ -1182,4 +1183,33 @@ fn build_chunks(field: &TerrainHeights, chunks: &[IVec2], size: f32, spacing: f3
             (c, shape)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod pinned_tests {
+    use sf_world::{PlacementClass, PlacementFlags, RecordRef};
+
+    use super::*;
+
+    /// A spawned item without a reset stamp (a player put it there) that rolled gets none: a reset would delete it.
+    #[test]
+    fn a_moved_pinned_item_is_never_stamped() {
+        let ws = WorldspaceId::new("test");
+        let mut placement = Placement {
+            id: PlacementId(0),
+            base: RecordRef::new("ITEM", "cup"),
+            model: None,
+            transform: WorldTransform::IDENTITY,
+            class: PlacementClass::Dynamic,
+            flags: PlacementFlags::empty(),
+        };
+        let mut overlay = PlacementOverlay::default();
+        placement.id = overlay.spawn(ws.clone(), placement.clone());
+        let moved = || Moved { pose: WorldTransform::IDENTITY, motion: ItemMotion::DROPPED };
+        write_moved(&mut overlay, &placement, &(ws.clone(), placement.id), moved(), Some(5));
+        assert_eq!(overlay.delta(placement.id), None);
+        placement.id = PlacementId(9);
+        write_moved(&mut overlay, &placement, &(ws, placement.id), moved(), Some(5));
+        assert_eq!(overlay.delta(placement.id).map(|d| d.class), Some(ResetClass::Broken), "an authored one is");
+    }
 }

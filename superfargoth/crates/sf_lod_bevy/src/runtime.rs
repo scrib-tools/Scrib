@@ -696,7 +696,7 @@ pub(crate) fn residency_pass(
     shared: Res<FarShared>,
     settings: Res<FarFieldSettings>,
     streaming: Res<Streaming>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
+    cameras: Query<(&Camera, &GlobalTransform), Without<sf_view_bevy::Offscreen>>,
     transforms: Query<&GlobalTransform>,
     mut ranges: Query<&mut VisibilityRange>,
     mut stats: ResMut<FarFieldStats>,

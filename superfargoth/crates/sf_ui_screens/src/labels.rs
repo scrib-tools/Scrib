@@ -52,6 +52,11 @@ pub struct ScreenLabels {
     /// `inv.category` records).
     pub verb_take_off: String,
     pub verb_sort: String,
+    /// `inventory-view-wear`, `inventory-view-carry`: the other view, in each view's footer.
+    pub view_wear: String,
+    pub view_carry: String,
+    /// `inventory-wear-nothing`: an equipment slot nothing carried fits.
+    pub wear_nothing: String,
     /// `inventory-empty`: the Carry view with nothing to show.
     pub inventory_empty: String,
     /// `container-take-all`, `container-take-count`, `container-inventory`: the container
@@ -146,6 +151,9 @@ impl Default for ScreenLabels {
             money: s("Gold"),
             verb_take_off: s("Take off"),
             verb_sort: s("Sort"),
+            view_wear: s("Dress"),
+            view_carry: s("Bag"),
+            wear_nothing: s("Nothing to wear here"),
             inventory_empty: s("Nothing here"),
             take_all: s("Take all"),
             take_count: s("How many?"),

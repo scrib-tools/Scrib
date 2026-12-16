@@ -132,3 +132,67 @@ fn swimming_potions_reach_their_magnitude_stats() {
         assert!(!carrying.is_empty(), "no installed potion carries {name}");
     }
 }
+
+/// The installed game files' MGEF and INGR records (last version of each ID, load order).
+fn ingredient_records() -> Option<(MwEffects, BTreeMap<String, tes3::esp::Ingredient>)> {
+    let Ok((install, _)) = MorrowindInstall::detect(None) else {
+        eprintln!("no Morrowind install detected; skipping");
+        return None;
+    };
+    let mut mgefs: BTreeMap<i32, MagicEffect> = BTreeMap::new();
+    let mut ingredients = BTreeMap::new();
+    for file in install.game_files() {
+        let bytes = std::fs::read(install.data_files.join(&file)).unwrap();
+        let mut plugin = Plugin::new();
+        plugin.load_bytes_filtered(&bytes, |tag| matches!(&tag, b"TES3" | b"MGEF" | b"INGR")).unwrap();
+        for object in plugin.objects {
+            match object {
+                TES3Object::MagicEffect(r) => {
+                    mgefs.insert(r.effect_id as i32, r);
+                }
+                TES3Object::Ingredient(r) => {
+                    let id = r.id.to_ascii_lowercase();
+                    if r.flags.contains(ObjectFlags::DELETED) {
+                        ingredients.remove(&id);
+                    } else {
+                        ingredients.insert(id, r);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Some((MwEffects::from_records(mgefs.values()), ingredients))
+}
+
+/// The level-inventory pack's ingredients can be eaten: their first effect has a record and a def.
+#[test]
+#[ignore = "real install"]
+fn the_pack_ingredients_can_be_eaten() {
+    let Some((fx, ingredients)) = ingredient_records() else { return };
+    for id in ["ingred_bonemeal_01", "ingred_scrib_jelly_01"] {
+        let ingredient = ingredients.get(id).unwrap_or_else(|| panic!("{id} is not in the install"));
+        let eaten = mw_effects::map_ingredient(&fx, ingredient, 100.0, 50);
+        let mw_effects::IngredientUse::Effect(source, notes) = eaten else { panic!("{id}: {eaten:?}") };
+        assert!(notes.is_empty(), "{id}: {notes:?}");
+        assert!(fx.table().get(&source.effects[0].effect).is_some(), "{id}: no def for {}", source.effects[0].effect);
+    }
+}
+
+/// Prints the ingredients whose first effect the runtime does not know (no record, or no def of ours).
+#[test]
+#[ignore = "measurement: ingredients whose first effect the runtime does not know"]
+fn ingredients_with_an_unknown_first_effect() {
+    let Some((fx, ingredients)) = ingredient_records() else { return };
+    let mut unknown = Vec::new();
+    for (id, ingredient) in &ingredients {
+        match mw_effects::map_ingredient(&fx, ingredient, 100.0, 50) {
+            mw_effects::IngredientUse::Effect(source, _) if fx.table().get(&source.effects[0].effect).is_none() => {
+                unknown.push(format!("{id} ({})", source.effects[0].effect));
+            }
+            mw_effects::IngredientUse::Unknown(i) => unknown.push(format!("{id} (index {i}, no record)")),
+            _ => {}
+        }
+    }
+    eprintln!("INGR {}; first effect unknown: {}: {unknown:?}", ingredients.len(), unknown.len());
+}

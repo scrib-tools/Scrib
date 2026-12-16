@@ -31,7 +31,7 @@ use bevy_camera::visibility::{
     CubemapVisibleEntities, InheritedVisibility, NoCpuCulling, NoFrustumCulling, RenderLayers, SetViewVisibility,
     ViewVisibility, VisibilityRange, VisibilitySystems,
 };
-use bevy_camera::{Camera, Camera3d};
+use bevy_camera::Camera;
 use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -256,7 +256,7 @@ impl Views {
     }
 }
 
-type CameraQuery<'w, 's> = Query<'w, 's, (&'static Camera, &'static GlobalTransform, Option<&'static Frustum>), With<Camera3d>>;
+type CameraQuery<'w, 's> = Query<'w, 's, (&'static Camera, &'static GlobalTransform, Option<&'static Frustum>), sf_view_bevy::GameView>;
 
 #[derive(Resource, Default)]
 struct HostState {

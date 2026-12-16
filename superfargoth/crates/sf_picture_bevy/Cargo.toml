@@ -1,0 +1,54 @@
+[package]
+name = "sf_picture_bevy"
+description = "Pictures of 3D models: a small studio draws a model once, off screen, into an image with a transparent background, kept on disk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE section 8b rule 6): every Bevy crate and feature below is already in the unified set.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+# The model's scene and its file's bytes (the cache key).
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_color.workspace = true
+# Tonemapping, DebandDither: the studio camera's own.
+bevy_core_pipeline.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+# DirectionalLight, AmbientLight, NotShadowCaster.
+bevy_light.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+# SpecializedMaterialPipelineCache: which of the studio's meshes have their pipeline.
+bevy_pbr.workspace = true
+bevy_platform = { workspace = true, features = ["std"] }
+# MeshMaterial3d<M> of any material is copied through the type registry.
+bevy_reflect = { workspace = true, features = ["std"] }
+# ReadbackOnce, PipelineCache, TextureUsages.
+bevy_render.workspace = true
+bevy_tasks = { workspace = true, features = ["futures-lite"] }
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+# WorldAsset: the model.
+bevy_world_serialization.workspace = true
+blake3.workspace = true
+log.workspace = true
+png = "0.18"
+# TextureStreamer: are the model's textures as sharp as the picture needs?
+sf_texture_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+# Offscreen, OFFSCREEN_LAYER.
+sf_view_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

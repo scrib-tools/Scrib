@@ -23,6 +23,7 @@ mod catalog;
 mod command;
 mod compare;
 mod grid;
+mod pictures;
 mod records;
 mod row;
 mod view;
@@ -34,9 +35,10 @@ pub use catalog::{Better, InventoryTab, ItemCatalog, ItemInfo, StatDef};
 pub use command::{QuantityPicker, StackActions};
 pub use compare::{Comparison, StatDelta, Verdict};
 pub use grid::{GridFrame, GridRow, GridRowBinding, InventoryGrid};
+pub use pictures::{IconRule, LampDef, LightSetDef, PictureChoice, PictureRules, PictureSubject};
 pub use records::{
-    CAMERA_BLEND_S, CELL_PX, CategoryDef, FRAMING_CLEARANCE_M, FRAMING_KIND, FramingDef, InventoryData, SCROLL_EASE_S, SortDef, StatRow, TUNABLES,
-    TabDef, TabShows, Verb, VerbRow, framings, register_kinds,
+    CAMERA_BLEND_S, CELL_PX, CategoryDef, FRAMING_CLEARANCE_M, FRAMING_KIND, FramingDef, InventoryData, REPEAT_DELAY_S, REPEAT_INTERVAL_S, SCROLL_EASE_S, SLOT_HOVER_S, SlotLayout, USE_POP_S, VIEW_SWITCH_S, SortDef, StatRow, TUNABLES,
+    SideVerb, TabDef, TabShows, Verb, VerbRow, framings, register_kinds,
 };
 pub use row::{ItemRow, ROW_FIELDS, STAT_PREFIX};
 pub use view::{Encumbrance, INVENTORY_LIST, InventorySort, InventoryView, Marker, SyncReport, Totals};

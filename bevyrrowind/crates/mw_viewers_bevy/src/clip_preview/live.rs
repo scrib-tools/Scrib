@@ -995,6 +995,7 @@ pub(super) fn orbit(
 #[allow(clippy::needless_pass_by_value)]
 pub(super) fn seat_labels(
     preview: Res<Preview>,
+    // cameras: all (a viewer app has one)
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     bodies: Query<(&GlobalTransform, &ChildOf), With<Animator>>,
     seats: Query<&Seat>,

@@ -769,6 +769,7 @@ type EnvironmentItem = (
 /// it (`Added` never matches then, and no map was made).
 fn keep_sky_environment(
     remove: On<Remove<SkyCamera>>,
+    // cameras: all (a camera opts in with SkyCamera)
     cameras: Query<(&SkyCamera, EnvironmentItem, Has<SkyEnvironmentStash>), With<Camera3d>>,
     mut commands: Commands,
 ) {
@@ -798,6 +799,7 @@ fn keep_sky_environment(
 fn collect_sky_environment(
     mut commands: Commands,
     holders: Query<(Entity, &SkyEnvironmentHolder, EnvironmentItem)>,
+    // cameras: all (a camera opts in with SkyCamera)
     cameras: Query<(Has<SkyCamera>, Has<SkyEnvironmentStash>), With<Camera3d>>,
 ) {
     for (holder, &SkyEnvironmentHolder { camera }, (map, generated, light)) in &holders {
@@ -817,6 +819,7 @@ fn setup_sky_cameras(
     mut commands: Commands,
     added: Query<AddedSkyItem, Added<SkyCamera>>,
     mut removed: RemovedComponents<SkyCamera>,
+    // cameras: all (a camera opts in with SkyCamera)
     cameras: Query<Has<SkyCamera>, With<Camera3d>>,
 ) {
     for entity in removed.read() {

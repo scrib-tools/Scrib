@@ -300,3 +300,34 @@ fn arrille_tradehouse_owned_take_is_theft_and_arrille_refuses_it() {
     assert_eq!(ledger.stolen_count(&item), 1);
     assert_eq!(label(vet(&app, arrille, item.as_str(), 1)), Some(CONFISCATE_LABEL.to_owned()), "Arrille takes it back");
 }
+
+/// A stolen piece dropped and taken back is stolen from the same owner, though the fixed tick forgets what is not held.
+#[test]
+fn a_dropped_stolen_piece_is_still_stolen_when_taken_back() {
+    const OWNER: ActorKey = ActorKey(77);
+    let mut app = trade_app(OWNER, PlacementId(5), "apple", 1, 2);
+    let (mark, apple) = (*app.world().resource::<LooseMark>(), RecordId::new("apple"));
+    let blob = (mark.leave)(app.world_mut(), PlayerId::HOST, &apple, 3, 3).expect("two stolen pieces leave");
+    lose(&mut app, "apple", 3);
+    assert_eq!(stolen(&app, "apple"), 0);
+    app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(apple.clone(), 3, Attrs::new()).expect("back");
+    (mark.back)(app.world_mut(), PlayerId::HOST, &apple, &blob);
+    app.world_mut().run_schedule(FixedUpdate);
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(stolen(&app, "apple"), 2);
+    assert_eq!(label(vet(&app, OWNER, "apple", 2)), Some(CONFISCATE_LABEL.to_owned()));
+}
+
+/// A broken piece of a dropped stack is honest unless every piece lying there is stolen; the mark stays right.
+#[test]
+fn a_broken_dropped_piece_takes_its_stolen_mark_only_when_all_pieces_are_stolen() {
+    let lot = |count, day| (OwnerKey::Faction(RecordId::new("f")), Lot { count, day, at: WorldPos::ORIGIN });
+    let blob = |lots: &[(OwnerKey, Lot)]| postcard::to_extend(lots, vec![STOLEN_VERSION]).unwrap();
+    let two_old_one_new = blob(&[lot(1, 5), lot(1, 9)]);
+    // Three pieces, two stolen: the lost one was honest, the mark is whole.
+    assert_eq!(stolen_shrink(&two_old_one_new, 3), two_old_one_new);
+    // Two pieces, both stolen: the oldest lot loses one.
+    assert_eq!(stolen_shrink(&two_old_one_new, 2), blob(&[lot(1, 9)]));
+    // One piece, stolen: no mark left.
+    assert!(stolen_shrink(&blob(&[lot(1, 5)]), 1).is_empty());
+}

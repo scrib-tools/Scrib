@@ -381,6 +381,60 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Questions: (1) Does the layout read? (2) Is the body where you expect it, not behind the list? (3) Does the blend in and out feel right? (4) Do the panel buttons work (1,000 items scroll, the corner shows the body close, not inside the wall)?
 - Run 1 (2026-12-14), failed: (1) "visible, not pretty"; (2) body should be much further left, corner shows only the hand (camera between wall and hand), "not sure about the general idea"; (3) "alright, could be a bit smoother"; (4) 1,000 items scroll but "a mess, text over the icons". BG-283, BG-284, BG-285.
 
+### INV-4: dropping items (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Built: Drop has its own key (F, pad X) in both views; it is never what a click does. Press I (pad Y), focus the bottles and press F (pad X): it asks how many. Drop two, close the bag, then pick them up. Wear the cuirass and drop it. Kit: Move to a tight corner, then drop a dagger.
+1. Do the items lie in front of you on the floor, and never in or behind a wall?
+2. Do you get the same number back?
+3. Does a worn piece leave the body when you drop it?
+4. Do the sound and the motion fit?
+
+Reach: `real_install_every_pack_item_can_be_dropped`. Awaiting owner.
+
+### INV-P1: pictures of the items (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Built: cells, slots and the large picture show the item's model, drawn once and kept on disk; the old icon stands in until then. The pictures of the items. Press I (pad Y) and scroll through the bag, then T (pad LT) for the dressing view. Kit, Pictures: the light sliders, and Draw all again.
+1. Can you tell every item apart at a glance, also the dark ones?
+2. Do the blades lie well across their cell, point up, and do shield and cuirass face you the right way up?
+3. When you open the bag a second time, are the pictures there at once, with no visible swap?
+4. Is the large picture of the focused item sharp and well lit?
+
+Reach: `mw_rpg_bevy` `item_pictures::gpu_tests` (every item of the pack has a picture), `sf_item_pictures_bevy` tests. Views are rows `inv.icon_rule` in `base/records/inventory.ron`. Awaiting owner.
+
+### INV-5: eating ingredients (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Built: Use (Enter, pad A) on an ingredient eats one piece; hold to eat again. Press I (pad Y), focus the bonemeal or the scrib jelly and use it a few times.
+1. Does the count go down by one each time, with a swallowing sound?
+2. Sometimes an effect starts and sometimes nothing happens (the piece is gone either way): is that how it feels?
+
+Reach: `the_pack_ingredients_can_be_eaten` (real install), `eating_an_ingredient_uses_up_one_piece_and_lands_its_first_effect_or_none`. Awaiting owner.
+
+### INV-W1: dressing the character (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Press I (pad Y), then T (pad LT): the dressing view. Up and down change the slot, left and right the item. Wear the helmet, the boots and a weapon. T goes back to the bag. Press Insert, click Move to a tight corner, and look again.
+Reach: `inventory_lab_tests.rs` (view, key, icons, fitting items, bones), `mw_rpg_bevy` `wear_camera` (the glide while paused).
+1. Is your character well in view on the left, with nothing covering them?
+2. Does the camera show the part you chose (head, hands, feet...), and does it glide there without a jerk?
+3. In the tight corner, can you still see the part, or the item's picture instead of a wall?
+4. Can you tell the empty slots apart from their drawings?
+
+### INV-6b: worn pieces on the body (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Press I (pad Y), then T (pad LT): the dressing view. Wear the cuirass, take it off, put it back on. Change the boots. Take off the shirt. Close the bag and look at your character, then look in first person.
+Reach: `inventory_lab_tests.rs` `real_install_the_body_wears_the_starting_clothes_and_the_packs_cuirass`.
+1. At the start, does your character wear a shirt, trousers and shoes, and are they in the bag?
+2. Does each piece show on the body as soon as you wear it, and go when you take it off?
+3. Does the change happen without a blink, a jump in the pose, or a weapon vanishing from the hand?
+4. With the bag closed and in first person, is the body still dressed the same?
+
+### INV-C2: the bag's motion and sound (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Press I (pad Y). Move through the items, wear the cuirass, drink a potion, hold the key on the potions, press on the book.
+Insert: section Feel, one slider per time. Reduced motion: Options, Interface. Reach: `inventory_lab_tests.rs`.
+1. Does moving, wearing and drinking feel quick, with nothing to wait for?
+2. Do the sounds fit, and is the click on each move quiet enough?
+3. Does holding the key drink one potion after another, and stop at the last?
+
 ### INV-C1: the inventory's Carry view (`cargo dev scene level-inventory`, 12:00, default flags)
 - Kind: test scene (`levels/inventory.ron`, kit `inventory.kit.ron`), awaiting owner; replaces INV1's layout. Insert opens the panel: Add 1,000 items; I (pad Y) opens the inventory, I or Esc closes it.
 - Look for: over the dimmed room, category icons and the sort order on top, a grid of icons (a count when above 1, a green dot = just picked up, a ring = worn, no names), the focused item on the right (picture, name, one number with its difference to what is worn, one line), verbs, load and gold at the bottom. C or right stick click changes the order.

@@ -31,6 +31,8 @@ sf_anim_graph.workspace = true
 sf_diag_bevy.workspace = true
 # Physics tint tunables (`anim.tint.*`) bound by `TintPlugin`.
 sf_tunables_bevy.workspace = true
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

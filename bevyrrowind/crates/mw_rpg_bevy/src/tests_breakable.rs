@@ -196,6 +196,7 @@ fn spill_db() -> Arc<RecordDb> {
     for (id, mesh) in [("gold_001", "m\\gold.nif"), ("misc_bottle", "m\\bottle.nif")] {
         db.define(src, RecordId::new(id), MiscItem { id: id.into(), mesh: mesh.into(), ..Default::default() }).unwrap();
     }
+    db.define(src, RecordId::new("misc_ghost"), MiscItem { id: "misc_ghost".into(), ..Default::default() }).unwrap();
     let mut dagger = Weapon { id: "iron_dagger".into(), mesh: "w\\dagger.nif".into(), ..Default::default() };
     dagger.data.health = 400;
     db.define(src, RecordId::new("iron_dagger"), dagger).unwrap();
@@ -319,6 +320,128 @@ fn an_unloaded_container_spills_into_the_overlay_only() {
     // The live crate was untouched: its store was never seeded.
     assert!(app.world().resource::<ActivePlacements>().0.contains_key(&CRATE));
     assert!(app.world().resource::<Rpg>().state.inventories.is_empty());
+}
+
+// -- INV4: the player's drop ------------------------------------------------------------------
+
+#[derive(Resource)]
+struct Marked(RecordId, Vec<u8>);
+
+/// A drop then a take, each with its count and condition, across a round trip of the overlay's saved bytes; a drop
+/// that cannot be done changes nothing.
+#[test]
+fn a_dropped_stack_is_in_the_bag_or_in_the_world_and_comes_back_whole() {
+    let mut app = spill_app();
+    app.insert_resource(OverlayReset { now_ms: 7, ..OverlayReset::default() });
+    let (bottle, dagger, health) = (RecordId::new("misc_bottle"), RecordId::new("iron_dagger"), RecordId::new(mw_rpg::ATTR_HEALTH));
+    let (bottles, worn) = {
+        let bag = &mut app.world_mut().resource_mut::<Rpg>().state.pc.loadout;
+        let attrs = sf_rpg::Attrs::new().with(mw_rpg::ATTR_HEALTH, AttrValue::Int(120));
+        (bag.add(bottle.clone(), 5, sf_rpg::Attrs::new()).unwrap(), bag.add(dagger.clone(), 1, attrs).unwrap())
+    };
+    app.insert_resource(crate::item_drop::LooseMark {
+        blob: "test.mark",
+        leave: |_, _, item, count, held| (item.as_str() == "misc_bottle").then(|| [count, held].iter().flat_map(|n| n.to_le_bytes()).collect()),
+        back: |world, _, item, blob| {
+            world.insert_resource(Marked(item.clone(), blob.to_vec()));
+        },
+        // Test mark: the pieces lying after the break, then the old blob's first byte.
+        shrink: |blob, lying| vec![u8::try_from(lying - 1).unwrap(), blob[0]],
+    });
+    let at = WorldTransform::IDENTITY;
+    let drop = |app: &mut App, stack, n| crate::item_drop::drop_stack(app.world_mut(), stack, n, &ws(), at);
+    assert_eq!((drop(&mut app, bottles, 6), drop(&mut app, bottles, 0)), (None, None));
+    assert!(spilled(&app).is_empty());
+    let ids = [drop(&mut app, bottles, 3).unwrap(), drop(&mut app, worn, 1).unwrap()];
+    let count = |app: &App, item| app.world().resource::<Rpg>().state.pc.loadout.count(item);
+    assert_eq!((count(&app, &bottle), count(&app, &dagger)), (2, 0));
+    let lies = |count, health| LooseItem { count, owned: false, health };
+    let want = vec![("iron_dagger".to_owned(), lies(1, Some(120))), ("misc_bottle".to_owned(), lies(3, None))];
+    assert_eq!(by_item(spilled(&app)), want);
+    {
+        let saved = app.world().resource::<WorldOverlay>().0.read().unwrap().clone();
+        assert!(ids.iter().all(|id| saved.delta(*id).is_none()), "never cleared");
+        let loaded = sf_world::PlacementOverlay::from_bytes(&saved.to_bytes()).unwrap();
+        *app.world().resource::<WorldOverlay>().0.write().unwrap() = loaded;
+    }
+    for (item, _, p) in spilled(&app) {
+        let placement = IndexedPlacement { placement: p.clone(), radius: 0.0 };
+        let entry = ActivePlacement { placement, worldspace: ws(), cell: Default::default(), cell_entity: Entity::PLACEHOLDER };
+        app.world_mut().resource_mut::<ActivePlacements>().0.insert(p.id, entry);
+        app.world_mut().write_message(TakeRequest { player: PlayerId::HOST, target: p.id, record: RecordId::new(&item), kind: TakeKind::Item });
+        app.world_mut().run_schedule(Update);
+    }
+    assert_eq!((count(&app, &bottle), count(&app, &dagger), spilled(&app).len()), (5, 1, 0));
+    let bag = &app.world().resource::<Rpg>().state.pc.loadout;
+    let back = bag.inventory().stacks().iter().find(|s| s.item == dagger).unwrap();
+    assert_eq!(back.attrs.get(&health), Some(&AttrValue::Int(120)));
+    let marked = app.world().resource::<Marked>();
+    assert_eq!((&marked.0, marked.1.as_slice()), (&bottle, [3, 0, 0, 0, 5, 0, 0, 0].as_slice()), "the mark lay with the pieces");
+}
+
+/// Breaking a dropped stack of three: one piece goes, the other two lie there whole (condition, mark of the rest), the
+/// broken placement is gone; a single piece breaks away entirely.
+#[test]
+fn breaking_a_dropped_stack_destroys_one_piece_and_leaves_the_rest_whole() {
+    let mut app = spill_app();
+    app.insert_resource(OverlayReset { now_ms: 7, ..OverlayReset::default() });
+    let (bottle, dagger) = (RecordId::new("misc_bottle"), RecordId::new("iron_dagger"));
+    let (bottles, daggers) = {
+        let bag = &mut app.world_mut().resource_mut::<Rpg>().state.pc.loadout;
+        let attrs = sf_rpg::Attrs::new().with(mw_rpg::ATTR_HEALTH, AttrValue::Int(120));
+        (bag.add(bottle.clone(), 3, sf_rpg::Attrs::new()).unwrap(), bag.add(dagger.clone(), 2, attrs).unwrap())
+    };
+    app.insert_resource(crate::item_drop::LooseMark {
+        blob: "test.mark",
+        leave: |_, _, _, count, _| Some(vec![u8::try_from(count).unwrap()]),
+        back: |_, _, _, _| {},
+        shrink: |blob, lying| vec![u8::try_from(lying - 1).unwrap(), blob[0]],
+    });
+    let at = WorldTransform::IDENTITY;
+    let put = |app: &mut App, stack, n| crate::item_drop::drop_stack(app.world_mut(), stack, n, &ws(), at).unwrap();
+    let (a, b) = (put(&mut app, bottles, 3), put(&mut app, daggers, 2));
+    // A change on a dropped item (a light snuffed, a breakable hurt) never stamps it: a reset would forget it.
+    for id in [a, b] {
+        let reset = app.world().resource::<OverlayReset>().clone();
+        let mut overlay = app.world().resource::<WorldOverlay>().0.write().unwrap();
+        reset.stamp(&mut overlay, id, ResetClass::State);
+        reset.stamp(&mut overlay, id, ResetClass::Broken);
+        assert_eq!(overlay.delta(id), None);
+    }
+    break_with(&mut app, a, 0.0);
+    break_with(&mut app, b, 0.0);
+    let all = by_item(spilled(&app));
+    let lies = |count, health| LooseItem { count, owned: false, health };
+    assert_eq!(all, vec![("iron_dagger".to_owned(), lies(1, Some(120))), ("misc_bottle".to_owned(), lies(2, None))]);
+    let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
+    assert!(overlay.placed(a).is_none() && overlay.placed(b).is_none(), "the broken placements are gone");
+    let rest = spilled(&app).into_iter().find(|(i, ..)| i == "misc_bottle").unwrap().2.id;
+    assert_eq!(overlay.state(rest, "test.mark"), Some([2, 3].as_slice()), "the mark follows the pieces left");
+    assert_eq!(overlay.delta(rest), None, "and nothing clears them");
+    drop(overlay);
+    // The last piece of a stack just breaks.
+    let rest = spilled(&app).into_iter().find(|(i, ..)| i == "iron_dagger").unwrap().2.id;
+    break_with(&mut app, rest, 0.0);
+    assert_eq!(by_item(spilled(&app)), vec![("misc_bottle".to_owned(), lies(2, None))]);
+    let two = spilled(&app).remove(0).2.id;
+    break_with(&mut app, two, 0.0);
+    assert_eq!(by_item(spilled(&app)), vec![("misc_bottle".to_owned(), lies(1, None))]);
+    let one = spilled(&app).remove(0).2.id;
+    break_with(&mut app, one, 0.0);
+    assert!(spilled(&app).is_empty());
+}
+
+/// An item with no model cannot be seen or taken back on the ground: its drop is refused.
+#[test]
+fn an_item_without_a_model_is_not_dropped() {
+    let mut app = spill_app();
+    let bag = &mut app.world_mut().resource_mut::<Rpg>().state.pc.loadout;
+    let (bottles, ghosts) = (
+        bag.add(RecordId::new("misc_bottle"), 1, sf_rpg::Attrs::new()).unwrap(),
+        bag.add(RecordId::new("misc_ghost"), 1, sf_rpg::Attrs::new()).unwrap(),
+    );
+    assert!(!crate::item_drop::stack_has_no_model(app.world(), bottles));
+    assert!(crate::item_drop::stack_has_no_model(app.world(), ghosts));
 }
 
 // -- IN15b: reset stamps ----------------------------------------------------------------------

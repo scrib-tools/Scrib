@@ -187,7 +187,7 @@ fn apply_fx(
     mut transforms: Query<&mut Transform, Without<Camera3d>>,
     parents: Query<&ChildOf>,
     globals: Query<&GlobalTransform>,
-    camera: Query<&Transform, With<Camera3d>>,
+    camera: Query<&Transform, sf_view_bevy::GameView>,
 ) {
     let camera = camera.single().ok().map(|c| mw_assets::billboard::billboard_rotation(c.rotation));
     for mut fx in &mut roots {
@@ -290,6 +290,8 @@ mod tests {
             .add_systems(PostUpdate, apply_fx.before(TransformSystems::Propagate));
         let camera_rotation = Quat::from_rotation_y(0.6) * Quat::from_rotation_x(-0.2);
         app.world_mut().spawn((Camera3d::default(), Transform::from_rotation(camera_rotation)));
+        // An off-screen camera never turns the game's billboards, drawing or not.
+        let studio = app.world_mut().spawn((Camera3d::default(), sf_view_bevy::Offscreen, Transform::from_rotation(Quat::from_rotation_y(-2.0)))).id();
         let world = app.world_mut();
         let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
         let body = world.spawn(Transform::from_rotation(Quat::from_rotation_y(1.0))).id();
@@ -308,6 +310,7 @@ mod tests {
 
         let expected = mw_assets::billboard::billboard_rotation(camera_rotation);
         for (step, (spin_angle, shown, alpha)) in [(0.0, 1.0, 1.0), (0.9, 0.0, 0.3), (2.1, 1.0, 0.6)].into_iter().enumerate() {
+            app.world_mut().get_mut::<Camera>(studio).unwrap().is_active = step != 1;
             // The "animation": the parent joint turns, the curves move.
             app.world_mut().get_mut::<Transform>(spin).unwrap().rotation = Quat::from_rotation_z(spin_angle);
             app.world_mut().get_mut::<ActorFx>(root).unwrap().values = vec![1.0 - shown, alpha]; // `hide:` is 1 - shown

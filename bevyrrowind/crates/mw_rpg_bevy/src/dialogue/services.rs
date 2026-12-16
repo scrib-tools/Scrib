@@ -32,7 +32,7 @@
 //! - `mwworld/containerstore.cpp` `fill` (the NPC's inventory list, levelled lists resolved;
 //!   negative counts restock): a merchant's stock is seeded from its record on first access
 //!   ([`seed_store`]), its armor and clothing worn (first piece per slot, as
-//!   [`mw_rpg::record_clothing_value`]; `OpenMW`'s `autoEquip` picks by value, not modelled).
+//!   [`mw_rpg::record_outfit`]; `OpenMW`'s `autoEquip` picks by value, not modelled).
 //! - `mwgui/trainingwindow.cpp` `onTrainingSelected` / `onTrainingFinished` (rules in
 //!   [`mw_rpg::training_purchase`]): the skill rises as a trainer level-up
 //!   (`skillLevelUp(player, skill, "trainer")`: `IncreaseSource::Training`, which counts toward

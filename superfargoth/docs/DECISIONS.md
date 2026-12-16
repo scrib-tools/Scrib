@@ -2296,3 +2296,9 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-15 (owner): **Weather: one island weather with local twists, and patches that drift across regions** (rain, storms and fog patches),
   with a weather map to watch the simulation; supersedes "regions first" (2026-10-19). Distant fog = valley fog from the local low ground (RDR2's
   fog map), no low cloud deck. Storm light: the clouds block the sun, the sun itself is not dimmed. `docs/reviews/weather-and-storm-light-2026-12-15.html`.
+
+- 2026-12-16 (owner): **The prebake must be extremely fast, every step of it** (people don't like waiting to play); a new or changed mod item is quick to bake
+  alone, and a runtime fallback always exists. Item pictures: prebaked for all items if the measured time allows, else drawn when first seen; the old icon until then.
+- 2026-12-16 (owner): **Inventory = one space with two named tabs, Character and Bag**, that slides between them with a page-turn sound (T still works);
+  the Character view opens on the full body and follows the hovered piece; the body stands on its own stage with studio light, detached from the place
+  (the real place dimmed and blurred behind, other backdrops as data), so walls never matter. Fixes BG-284.

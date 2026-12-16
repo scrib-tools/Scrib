@@ -57,6 +57,7 @@ bevy_ui_widgets = { version = "0.20" }
 bevy_utils = { version = "0.20", features = ["std"] }
 bevy_window = { version = "0.20", features = ["custom_cursor"] }
 bevy_winit = { version = "0.20", default-features = false, features = ["custom_cursor", "wayland", "x11"] }
+bevy_world_serialization = { version = "0.20" }
 bitflags = { version = "2", default-features = false, features = ["bytemuck", "serde", "std"] }
 blake3 = { version = "1" }
 bstr = { version = "1", default-features = false, features = ["serde", "std"] }

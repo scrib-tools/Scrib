@@ -12,7 +12,7 @@ pub struct Billboard;
 /// propagation; parents' global transforms are last frame's, which is
 /// exact for the static props billboards sit on.
 pub(crate) fn face_camera(
-    camera: Query<&Transform, (With<Camera3d>, Without<Billboard>)>,
+    camera: Query<&Transform, (sf_view_bevy::GameView, Without<Billboard>)>,
     parents: Query<&GlobalTransform>,
     mut billboards: Query<(&mut Transform, &ChildOf), With<Billboard>>,
 ) {
@@ -47,5 +47,23 @@ mod tests {
         assert!((q * mw_x - camera * Vec3::X).length() < 1e-5, "X -> right");
         assert!((q * mw_y - camera * Vec3::Y).length() < 1e-5, "Y -> up");
         assert!((q * mw_z - camera * Vec3::Z).length() < 1e-5, "Z -> toward the viewer");
+    }
+
+    #[test]
+    fn billboards_follow_the_game_view_next_to_an_offscreen_camera() {
+        let mut app = App::new();
+        app.add_systems(Update, face_camera);
+        let view = Quat::from_rotation_y(0.7);
+        app.world_mut().spawn((Camera3d::default(), Transform::from_rotation(view)));
+        let studio = app.world_mut().spawn((Camera3d::default(), sf_view_bevy::Offscreen, Transform::from_rotation(Quat::from_rotation_y(-2.0)))).id();
+        let node = app.world_mut().spawn((GlobalTransform::IDENTITY, Transform::default())).id();
+        let board = app.world_mut().spawn((Billboard, Transform::default(), ChildOf(node))).id();
+        for active in [true, false] {
+            app.world_mut().get_mut::<Camera>(studio).unwrap().is_active = active;
+            app.world_mut().get_mut::<Transform>(board).unwrap().rotation = Quat::IDENTITY;
+            app.update();
+            let turned = app.world().get::<Transform>(board).unwrap().rotation;
+            assert!(turned.angle_between(billboard_rotation(view)) < 1e-3, "offscreen camera active: {active}");
+        }
     }
 }

@@ -23,6 +23,8 @@ sf_emitters.workspace = true
 sf_render_order_bevy.workspace = true
 mw_world.workspace = true
 thiserror.workspace = true
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

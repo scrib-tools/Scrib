@@ -17,7 +17,9 @@
 //! scrolls.
 
 use bevy_asset::AssetServer;
+use bevy_asset::Handle;
 use bevy_color::{Alpha, Color};
+use bevy_image::Image;
 use bevy_ecs::prelude::*;
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_input_focus::{FocusCause, InputFocus};
@@ -31,15 +33,19 @@ use bevy_text::{TextColor, TextSpan};
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, UiGlobalTransform, UiScale};
-use bevy_ui_widgets::Activate;
+use bevy_enhanced_input::prelude::ActionValue;
+use bevy_ui::Pressed;
+use bevy_ui_widgets::{Activate, ActivateOnPress};
 use sf_rpg::{RecordId, StackId};
 use sf_ui_bevy::{
-    RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiLocalizer, UiNavEvent, UiOwnsFocus, UiScreenRoot,
+    RichImages, ScreenStackRes, UiAction, UiActionEvent, UiActionTag, UiHandlesBack, UiLocalizer, UiNavEvent, UiOwnsFocus, UiScreenRoot,
     WHEEL_LINE,
 };
 use sf_ui_inventory::{
-    Comparison, Encumbrance, GridFrame, InventoryData, InventoryGrid, InventoryView, Marker, QuantityPicker, VerbRow, Verdict,
+    Comparison, Encumbrance, GridFrame, InventoryData, InventoryGrid, InventoryView, ItemInfo, Marker, PictureSubject, QuantityPicker, SideVerb, VerbRow, Verdict,
 };
+
+use sf_ui_bevy::motion::{FeelFrom, UiFeelEvent, UiMotion};
 
 use crate::carry::{self, CarryParts, CarryView};
 use crate::keyed::KeyedChildren;
@@ -48,6 +54,7 @@ use crate::widgets::{
     ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role,
     show, spawn_bar, spawn_button, spawn_framed_button,
 };
+use crate::wear::{self, WearParts, WearState};
 use crate::{is_target, screen_of};
 
 /// Grid cell geometry in logical pixels (virtualization needs it up front, as the reader's
@@ -60,6 +67,11 @@ pub struct InventoryGridStyle {
     pub quiet_cell: f32,
     /// The Carry view's wheel inertia, seconds (`ui.inventory.scroll_ease_s`).
     pub scroll_ease: f32,
+    /// Holding the main verb: the pause before it repeats and the time between repeats, seconds
+    /// (`ui.inventory.repeat_delay_s`, `ui.inventory.repeat_interval_s`).
+    pub repeat: [f32; 2],
+    /// How long the pointer rests on a slot of the Wear view before it is focused, seconds (`ui.inventory.slot_hover_s`).
+    pub slot_hover: f32,
 }
 
 /// Cells as laid out, in logical pixels.
@@ -95,6 +107,8 @@ impl Default for InventoryGridStyle {
             gap: 4.0,
             quiet_cell: sf_ui_inventory::CELL_PX.default_value(),
             scroll_ease: sf_ui_inventory::SCROLL_EASE_S.default_value(),
+            repeat: [sf_ui_inventory::REPEAT_DELAY_S.default_value(), sf_ui_inventory::REPEAT_INTERVAL_S.default_value()],
+            slot_hover: sf_ui_inventory::SLOT_HOVER_S.default_value(),
         }
     }
 }
@@ -106,6 +120,10 @@ pub enum InventoryIntent {
     Focused(Option<StackId>),
     /// Use, equip or read it (the game's call).
     Use(StackId),
+    /// Put it on in this slot, or take it off when that slot wears it (the Wear view).
+    Wear { stack: StackId, slot: RecordId },
+    /// Put `count` pieces of it down in the world.
+    Drop { stack: StackId, count: u32 },
     /// Open the split dialog: answer with [`InventoryScreen::open_split`].
     SplitRequested(StackId),
     /// The split dialog was confirmed.
@@ -124,6 +142,25 @@ pub struct InventoryEvent {
     pub intent: InventoryIntent,
 }
 
+/// The host's answer to a [`InventoryIntent::Use`], `Wear` or `Drop` ([`InventoryScreen::answer`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InventoryOutcome {
+    Equipped,
+    TakenOff,
+    Used,
+    /// It lies in the world.
+    Dropped,
+    /// Not done: the reason, a Fluent key or the words themselves.
+    Refused(String),
+}
+
+/// What the count dialog asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountFor {
+    Split,
+    Drop,
+}
+
 /// How the inventory screen is laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InventoryLayout {
@@ -133,6 +170,8 @@ pub enum InventoryLayout {
     /// The Carry view (inventory.md "Two views"; `carry.rs`): full screen, a quiet grid of icons and the focused
     /// item beside it. What it shows and offers is [`InventoryScreen::data`].
     Carry,
+    /// The Wear view (`wear.rs`): the body, its slots and what fits them.
+    Wear,
 }
 
 /// On a screen root: the inventory screen over one holder's view.
@@ -146,15 +185,24 @@ pub struct InventoryScreen {
     pub compare: Option<Comparison>,
     /// Display names of stats (the catalog's `StatDef` labels, localized).
     pub stat_labels: Vec<(RecordId, String)>,
-    /// The layout, fixed at spawn ([`Self::with_layout`]).
+    /// The layout ([`Self::with_layout`]); [`Self::switch_view`] goes between Carry and Wear.
     pub layout: InventoryLayout,
     /// The money shown in the footer of the [`InventoryLayout::Carry`] layout (the game's currency stack).
     pub money: i64,
     /// Categories, sorts and stats of the Carry view ([`Self::with_data`]).
     pub data: InventoryData,
+    /// What the Wear view has focused.
+    pub wear: WearState,
     sort: usize,
-    split: Option<(StackId, QuantityPicker)>,
+    /// The open count dialog.
+    count: Option<(CountFor, StackId, QuantityPicker)>,
     held: Option<StackId>,
+    /// Answers not shown yet, with the feel variant of their item.
+    answers: Vec<(StackId, Option<String>, InventoryOutcome)>,
+    /// Why the focused stack's last verb was refused.
+    pub(crate) refused: Option<(StackId, String)>,
+    /// The stack whose main verb is held, and the seconds to its next repeat.
+    repeat: Option<(StackId, f32)>,
 }
 
 impl InventoryScreen {
@@ -167,10 +215,39 @@ impl InventoryScreen {
             layout: InventoryLayout::Window,
             money: 0,
             data: InventoryData::default(),
+            wear: WearState::default(),
             sort: 0,
-            split: None,
+            count: None,
             held: None,
+            answers: Vec::new(),
+            refused: None,
+            repeat: None,
         }
+    }
+
+    /// What became of a request on `stack`: the screen plays it, and shows a refusal's reason on the item's line. Call it
+    /// before the view re-syncs, while the stack still has its row.
+    pub fn answer(&mut self, stack: StackId, outcome: InventoryOutcome) {
+        self.refused = None;
+        if let InventoryOutcome::Refused(reason) = &outcome {
+            self.refused = Some((stack, reason.clone()));
+            self.repeat = None;
+        }
+        self.answers.push((stack, self.feel_variant(stack), outcome));
+    }
+
+    pub(crate) fn take_answers(&mut self) -> Vec<(StackId, Option<String>, InventoryOutcome)> {
+        std::mem::take(&mut self.answers)
+    }
+
+    /// Nothing is held any more.
+    pub(crate) fn end_repeat(&mut self) {
+        self.repeat = None;
+    }
+
+    pub(crate) fn feel_variant(&self, stack: StackId) -> Option<String> {
+        let info = &self.view.row(stack)?.info;
+        Some(info.feel.as_ref().unwrap_or(&info.category).as_str().to_owned())
     }
 
     #[must_use]
@@ -231,11 +308,30 @@ impl InventoryScreen {
     /// Opens the split dialog for `stack` (the game's answer to
     /// [`InventoryIntent::SplitRequested`], from `InventoryView::split_picker`).
     pub fn open_split(&mut self, stack: StackId, picker: QuantityPicker) {
-        self.split = Some((stack, picker));
+        self.count = Some((CountFor::Split, stack, picker));
     }
 
-    pub fn split(&self) -> Option<&(StackId, QuantityPicker)> {
-        self.split.as_ref()
+    /// The "how many?" dialog: what for, the stack and the count picked.
+    pub fn count_dialog(&self) -> Option<&(CountFor, StackId, QuantityPicker)> {
+        self.count.as_ref()
+    }
+
+    /// `verb` as `stack`'s category offers it.
+    pub fn side_verb(&self, stack: StackId, verb: SideVerb) -> Option<&VerbRow<SideVerb>> {
+        self.data.category(&self.view.row(stack)?.info.category)?.more.iter().find(|v| v.verb == verb)
+    }
+
+    /// The drop input on the focused stack: one piece goes at once, a larger stack asks how many (all of it to start with).
+    fn ask_drop(&mut self) -> Option<InventoryIntent> {
+        let stack = self.focused()?;
+        self.side_verb(stack, SideVerb::Drop)?;
+        self.end_repeat();
+        let count = self.view.row(stack)?.stack.count;
+        if count <= 1 {
+            return Some(InventoryIntent::Drop { stack, count });
+        }
+        self.count = QuantityPicker::new(1, count, count).map(|p| (CountFor::Drop, stack, p));
+        None
     }
 
     /// The stack picked up for a move (pad) or being dragged (mouse).
@@ -247,6 +343,49 @@ impl InventoryScreen {
 /// A grid cell (pooled): the stack it shows now.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InventoryCell(pub Option<StackId>);
+
+/// On a picture node of the Carry and Wear views (cell, slot, focused item): the item it shows now. The screen puts the
+/// item's icon on the node; a host with something better to show replaces the node's image (`sf_item_pictures_bevy`).
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct ItemPicture {
+    /// `None`: no item (an empty slot), so the image is not the host's.
+    pub item: Option<PictureSubject>,
+    /// What the node shows until then.
+    pub icon: Option<Handle<Image>>,
+    pub rank: PictureRank,
+}
+
+/// Which picture the player waits for most; the greatest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PictureRank {
+    Cell,
+    /// The focused item's cell or slot.
+    FocusedCell,
+    /// The large picture of the focused item.
+    Focused,
+}
+
+/// Shows `info` on the picture node `node`, whose last one is `seen`. The node's image starts again from the icon only
+/// when the item is another one: a picture that is there already does not flicker. Returns whether there is something to show.
+pub(crate) fn set_picture(
+    commands: &mut Commands,
+    node: Entity,
+    seen: &mut Option<ItemPicture>,
+    info: Option<&ItemInfo>,
+    icon: Option<Handle<Image>>,
+    (rank, tint): (PictureRank, Color),
+) -> bool {
+    let next = ItemPicture { item: info.map(PictureSubject::of), icon, rank };
+    let shows = next.icon.is_some() || next.item.as_ref().is_some_and(|i| i.model.is_some());
+    if seen.as_ref().is_none_or(|s| s.item != next.item || s.icon != next.icon) {
+        commands.entity(node).insert(next.icon.clone().map_or_else(ImageNode::default, ImageNode::new).with_color(tint));
+    }
+    if seen.as_ref() != Some(&next) {
+        commands.entity(node).insert(next.clone());
+        *seen = Some(next);
+    }
+    shows
+}
 
 /// A button of the inventory screen and what it does.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,6 +403,8 @@ pub enum InventoryButton {
 struct CellSlot {
     entity: Entity,
     icon: Entity,
+    /// What its icon node shows (a quiet grid's).
+    picture: Option<ItemPicture>,
     /// The name over the icon (not in a quiet grid).
     name: Option<Entity>,
     /// The one marker (a quiet grid's).
@@ -294,7 +435,7 @@ pub struct InventoryParts {
     pub(crate) carry: Option<CarryParts>,
     /// The window's floating tooltip (the Carry view shows the focused item beside the grid).
     tooltip: Option<Tooltip>,
-    split: SplitDialog,
+    count: SplitDialog,
     ghost: Entity,
     /// The focus last reported as [`InventoryIntent::Focused`].
     reported: Option<StackId>,
@@ -337,7 +478,7 @@ impl InventoryParts {
     }
 
     pub fn split_dialog(&self) -> Entity {
-        self.split.root
+        self.count.root
     }
 
     pub fn viewport(&self) -> Entity {
@@ -360,6 +501,8 @@ pub(crate) struct GridPane {
     frame: Option<Entity>,
     /// The cells' size now.
     cells: CellSize,
+    /// The focus frame's place.
+    frame_at: Option<Vec2>,
 }
 
 impl GridPane {
@@ -422,8 +565,39 @@ impl GridPane {
         pane
     }
 
+    /// A row of the Wear view has no scrollbar: the focus moves it.
+    pub(crate) fn hide_scrollbar(&self, commands: &mut Commands) {
+        commands.entity(self.track).insert(Node { display: Display::None, ..Node::default() });
+    }
+
+    pub(crate) fn frame_at(&self) -> Option<Vec2> {
+        self.frame_at
+    }
+
+    pub(crate) fn focus_frame(&self) -> Option<Entity> {
+        self.frame
+    }
+
+    /// [`Self::fit`] for one row: how many cells it has room for.
+    pub(crate) fn fit_row(&mut self, commands: &mut Commands, computed: &Query<&ComputedNode>, style: CellSize) -> usize {
+        self.resize(commands, style);
+        let width = computed.get(self.viewport).map_or(0.0, |n| n.size().x * n.inverse_scale_factor());
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // whole cells that fit
+        let room = ((width + style.gap) / (style.cell.x + style.gap)).floor() as usize;
+        room.max(1)
+    }
+
+    fn resize(&mut self, commands: &mut Commands, style: CellSize) {
+        if self.cells != style {
+            self.cells = style;
+            for row in self.rows.drain(..) {
+                commands.entity(row.entity).despawn();
+            }
+        }
+    }
+
     /// Puts the focus frame of a quiet grid on the focused cell (hidden while that is out of the window).
-    fn place_frame(&self, nodes: &mut Query<&mut Node>, frame: &GridFrame) {
+    fn place_frame(&mut self, nodes: &mut Query<&mut Node>, frame: &GridFrame) {
         let Some(mut node) = self.frame.and_then(|e| nodes.get_mut(e).ok()) else {
             return;
         };
@@ -434,6 +608,7 @@ impl GridPane {
             let column = (index % frame.columns) as f32;
             Some((column * (cell.x + gap), row.offset))
         });
+        self.frame_at = at.map(Vec2::from);
         show(&mut node, at.is_some());
         if let Some((left, top)) = at {
             let (left, top) = (Some(Val::Px(left)), Some(Val::Px(top)));
@@ -488,6 +663,7 @@ impl GridPane {
             rows: Vec::new(),
             frame: None,
             cells: CellSize::default(),
+            frame_at: None,
         }
     }
 
@@ -509,6 +685,11 @@ impl GridPane {
             .map(|c| c.entity)
     }
 
+    /// The picture of `stack`'s cell, if it is in the window.
+    pub(crate) fn icon_of(&self, stack: StackId) -> Option<Entity> {
+        self.rows.iter().flat_map(|r| &r.cells).find(|c| c.bound.is_some_and(|b| b.0 == stack)).map(|c| c.icon)
+    }
+
     /// The stack `cell` shows now.
     pub(crate) fn stack_of(&self, cell: Entity) -> Option<StackId> {
         self.rows
@@ -528,12 +709,7 @@ impl GridPane {
         computed: &Query<&ComputedNode>,
         style: CellSize,
     ) {
-        if self.cells != style {
-            self.cells = style;
-            for row in self.rows.drain(..) {
-                commands.entity(row.entity).despawn();
-            }
-        }
+        self.resize(commands, style);
         let Ok(node) = computed.get(self.viewport) else {
             return;
         };
@@ -554,6 +730,7 @@ impl GridPane {
     /// Binds the grid window `frame` of `view` to the pooled cells (rebinding only changed
     /// cells) and places the scrollbar thumb. Returns the focused stack's cell.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn bind(
         &mut self,
         commands: &mut Commands,
@@ -618,6 +795,10 @@ impl GridPane {
                 if nodes.get(cell.entity).is_err() || nodes.get(cell.icon).is_err() {
                     continue;
                 }
+                // A motion belongs to the item, not to the pooled cell.
+                if cell.bound.map(|b| b.0) != stack {
+                    commands.entity(cell.icon).try_remove::<UiMotion>();
+                }
                 cell.bound = state;
                 commands.entity(cell.entity).insert(InventoryCell(stack));
                 // Only the last grid row has empty cells: hiding them shifts nothing.
@@ -644,11 +825,18 @@ impl GridPane {
                         .as_deref_mut()
                         .and_then(|images| images.resolve(icon, server))
                 });
+                let shows = if quiet {
+                    let rank = if is_focused { PictureRank::FocusedCell } else { PictureRank::Cell };
+                    set_picture(commands, cell.icon, &mut cell.picture, Some(&row_data.info), handle, (rank, Color::WHITE))
+                } else {
+                    let shows = handle.is_some();
+                    if let Some(handle) = handle {
+                        commands.entity(cell.icon).insert(ImageNode::new(handle));
+                    }
+                    shows
+                };
                 if let Ok(mut node) = nodes.get_mut(cell.icon) {
-                    show(&mut node, handle.is_some());
-                }
-                if let Some(handle) = handle {
-                    commands.entity(cell.icon).insert(ImageNode::new(handle));
+                    show(&mut node, shows);
                 }
                 if let Some(name) = cell.name {
                     commands.entity(name).insert(Text::new(row_data.info.name.clone()));
@@ -848,6 +1036,7 @@ impl Tooltip {
 #[derive(Debug)]
 pub(crate) struct SplitDialog {
     pub(crate) root: Entity,
+    title: Entity,
     text: Entity,
     bar: Entity,
     pub(crate) ok: Entity,
@@ -886,10 +1075,7 @@ impl SplitDialog {
                 ChildOf(screen),
             ))
             .id();
-        commands.spawn((
-            label("sf-inventory-split-title", title, colors),
-            ChildOf(root),
-        ));
+        let title = commands.spawn((label("sf-inventory-split-title", title, colors), ChildOf(root))).id();
         let text = commands
             .spawn((label("sf-inventory-split-count", "", colors), ChildOf(root)))
             .id();
@@ -935,6 +1121,7 @@ impl SplitDialog {
         }
         Self {
             root,
+            title,
             text,
             bar,
             ok,
@@ -1013,8 +1200,33 @@ pub(crate) fn move_ghost(
     }
 }
 
-/// The inventory screen's split dialog.
-fn spawn_split(
+impl SplitDialog {
+    /// Shows the inventory screen's count dialog: its title and its total follow what it asks for.
+    pub(crate) fn sync_count(
+        &mut self,
+        commands: &mut Commands,
+        nodes: &mut Query<&mut Node>,
+        bars: &mut Query<&mut StatBar>,
+        screen: &InventoryScreen,
+        labels: &ScreenLabels,
+    ) {
+        let asked = screen.count.as_ref().map(|(what, _, p)| match what {
+            // A split leaves one piece behind: its picker stops one short of the stack.
+            CountFor::Split => (&labels.split, p, p.max() + 1),
+            CountFor::Drop => (&labels.take_count, p, p.max()),
+        });
+        if let Some((title, ..)) = asked
+            && nodes.get(self.root).is_ok_and(|n| n.display == Display::None)
+        {
+            commands.entity(self.title).insert(Text::new(title.clone()));
+            self.shown = None;
+        }
+        self.sync(commands, nodes, bars, asked.map(|(_, p, total)| (p, total)));
+    }
+}
+
+/// The inventory screen's count dialog.
+pub(crate) fn spawn_split(
     commands: &mut Commands,
     root: Entity,
     labels: &ScreenLabels,
@@ -1029,29 +1241,59 @@ fn spawn_split(
     SplitDialog::spawn(commands, root, labels.split.clone(), buttons, labels, colors)
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::type_complexity)]
 pub(crate) fn spawn_inventory(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     labels: Res<ScreenLabels>,
-    roots: Query<(Entity, &InventoryScreen), Added<InventoryScreen>>,
+    style: Res<InventoryGridStyle>,
+    roots: Query<(Entity, &InventoryScreen, Has<InventoryParts>, Has<WearParts>, Option<&ComputedNode>)>,
+    mut feel: MessageWriter<UiFeelEvent>,
 ) {
-    for (root, screen) in &roots {
+    for (root, screen, built, worn, computed) in &roots {
+        let wear = screen.layout == InventoryLayout::Wear;
+        if (wear && worn) || (!wear && built) {
+            continue;
+        }
+        // The other view's parts go: the model, with its tab, sort and focus, stays.
+        let switched = built || worn;
+        if switched {
+            commands.entity(root).despawn_related::<Children>().remove::<(InventoryParts, WearParts)>();
+        }
+        let mut play = |moves: Entity| {
+            let event = if switched {
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                let mut event = UiFeelEvent::new("inventory.switch_view", Some(moves));
+                event.from = wear::switch_from(&style, computed, wear);
+                event
+            } else {
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                UiFeelEvent::new("inventory.open", Some(root))
+            };
+            feel.write(event);
+        };
+        if wear {
+            let (parts, panel) = wear::spawn(&mut commands, root, &labels, &colors);
+            play(panel);
+            commands.entity(root).insert(parts);
+            continue;
+        }
         if screen.layout == InventoryLayout::Carry {
             let view = carry::spawn(&mut commands, root, &colors);
             let split = spawn_split(&mut commands, root, &labels, &colors);
             let ghost = spawn_ghost(&mut commands, &colors);
+            play(view.parts.body);
             commands.entity(root).insert(InventoryParts {
                 tabs: view.tabs,
                 tabs_seen: None,
                 grid: view.grid,
-                weight_bar: view.weight_bar,
-                weight_text: view.weight_text,
+                weight_bar: view.parts.footer.weight_bar,
+                weight_text: view.parts.footer.weight_text,
                 value_text: None,
                 totals_seen: None,
                 carry: Some(view.parts),
                 tooltip: None,
-                split,
+                count: split,
                 ghost,
                 reported: None,
                 reported_once: false,
@@ -1136,7 +1378,7 @@ pub(crate) fn spawn_inventory(
             totals_seen: None,
             carry: None,
             tooltip: Some(tooltip),
-            split,
+            count: split,
             ghost,
             reported: None,
             reported_once: false,
@@ -1252,6 +1494,10 @@ fn fit_cells(
                 ChildOf(row.entity),
             ))
             .id();
+        if quiet {
+            // It answers the press, not the release, and a held press repeats.
+            commands.entity(entity).insert(ActivateOnPress);
+        }
         // A quiet cell keeps a margin around its icon: the marker's and the count's corners stay clear.
         let (left, top, size) = if quiet { (18.0, 13.0, 64.0) } else { (0.0, 0.0, 100.0) };
         let icon = commands
@@ -1311,6 +1557,7 @@ fn fit_cells(
         row.cells.push(CellSlot {
             entity,
             icon,
+            picture: None,
             name,
             marker,
             count,
@@ -1342,6 +1589,7 @@ pub(crate) fn sync_inventory(
     mut bars: Query<&mut StatBar>,
     mut focus: ResMut<InputFocus>,
     mut out: MessageWriter<InventoryEvent>,
+    mut feel: MessageWriter<UiFeelEvent>,
 ) {
     let colors = &*colors;
     for (root_entity, root, mut screen, mut parts) in &mut screens {
@@ -1401,6 +1649,7 @@ pub(crate) fn sync_inventory(
         }
         let frame = screen.grid.frame(&mut screen.view);
         let focused = frame.focus.map(|(_, k)| k);
+        let frame_was = parts.grid.frame_at;
         let focus_cell = parts.grid.bind(
             &mut commands,
             &mut nodes,
@@ -1442,6 +1691,18 @@ pub(crate) fn sync_inventory(
 
         // Focus changes go to the game (for the comparison).
         if !parts.reported_once || parts.reported != focused {
+            if quiet && parts.reported_once {
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                let mut event = UiFeelEvent::new("inventory.focus", parts.grid.frame);
+                event.variant = focused.and_then(|s| screen.feel_variant(s));
+                if let (Some(was), Some(now)) = (frame_was, parts.grid.frame_at) {
+                    event.from = FeelFrom::Offset(was - now);
+                }
+                feel.write(event);
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                feel.write(UiFeelEvent::new("inventory.picture", parts.carry().map(|c| c.picture)));
+            }
+            screen.refused.take_if(|(s, _)| Some(*s) != focused);
             parts.reported_once = true;
             parts.reported = focused;
             if let Some(stack) = focused {
@@ -1460,10 +1721,31 @@ pub(crate) fn sync_inventory(
             });
         }
 
+        for (stack, variant, outcome) in screen.answers.drain(..) {
+            let action = match outcome {
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                InventoryOutcome::Equipped => "inventory.equip",
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                InventoryOutcome::TakenOff => "inventory.take_off",
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                InventoryOutcome::Used => "inventory.use",
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                InventoryOutcome::Dropped => "inventory.drop",
+                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                InventoryOutcome::Refused(_) => "inventory.refuse",
+            };
+            let mut event = UiFeelEvent::new(action, parts.grid.icon_of(stack));
+            event.variant = variant;
+            if let Some(carry) = parts.carry() {
+                event.from = FeelFrom::Node(carry.picture);
+            }
+            feel.write(event);
+        }
+
         // Tooltip: on the focused cell (hover focuses), not over the split dialog.
         if let Some(tooltip) = &mut parts.tooltip {
             let tip = focus_cell
-                .filter(|_| screen.split.is_none())
+                .filter(|_| screen.count.is_none())
                 .and_then(|cell| Some((cell, parts.grid.stack_of(cell)?)));
             tooltip.sync(
                 &mut commands,
@@ -1479,13 +1761,7 @@ pub(crate) fn sync_inventory(
             );
         }
 
-        // Split dialog ("value / count": the picker's max is count - 1).
-        parts.split.sync(
-            &mut commands,
-            &mut nodes,
-            &mut bars,
-            screen.split.as_ref().map(|(_, p)| (p, p.max() + 1)),
-        );
+        parts.count.sync_count(&mut commands, &mut nodes, &mut bars, screen, &labels);
 
         // Ghost follows the drag (see the observers); hidden when nothing is dragged.
         if screen.held.is_none()
@@ -1495,8 +1771,8 @@ pub(crate) fn sync_inventory(
         }
 
         if is_target(&stack, root) {
-            let wanted = if screen.split.is_some() {
-                Some(parts.split.ok)
+            let wanted = if screen.count.is_some() {
+                Some(parts.count.ok)
             } else {
                 focus_cell
             };
@@ -1549,33 +1825,40 @@ pub(crate) fn inventory_input(
                 CompassOctant::West => (-1, 0),
                 _ => continue,
             };
-            if let Some((_, picker)) = &mut screen.split {
+            if let Some((_, _, picker)) = &mut screen.count {
                 picker.step(i64::try_from(dx - 10 * dy).unwrap_or(0));
+            } else if screen.layout == InventoryLayout::Wear {
+                screen.wear_nav(dx, dy);
             } else {
                 screen.grid.move_focus(&mut screen.view, dx, dy);
             }
         }
         for action in actions.iter().filter(|a| a.screen == root.0) {
             let focused = screen.view.focus();
-            let quiet = screen.layout == InventoryLayout::Carry;
+            let (quiet, window) = (screen.layout == InventoryLayout::Carry, screen.layout == InventoryLayout::Window);
             let intent = match action.action {
-                UiAction::TabPrev if screen.split.is_none() => {
+                UiAction::TabPrev if (quiet || window) && screen.count.is_none() => {
                     screen.view.cycle_tab(-1);
                     None
                 }
-                UiAction::TabNext if screen.split.is_none() => {
+                UiAction::TabNext if (quiet || window) && screen.count.is_none() => {
                     screen.view.cycle_tab(1);
                     None
                 }
-                UiAction::Context4 if quiet => {
+                UiAction::SwitchView if screen.count.is_none() => {
+                    screen.switch_view();
+                    None
+                }
+                UiAction::Context4 if quiet && screen.count.is_none() => {
                     screen.next_sort();
                     None
                 }
                 // Splitting and moving a stack are the window's: the Carry view offers what its records say.
-                UiAction::Context1 if !quiet && screen.split.is_none() => {
+                UiAction::Context1 if !window && screen.count.is_none() => screen.ask_drop(),
+                UiAction::Context1 if window && screen.count.is_none() => {
                     focused.map(InventoryIntent::SplitRequested)
                 }
-                UiAction::Context2 if !quiet && screen.split.is_none() => {
+                UiAction::Context2 if window && screen.count.is_none() => {
                     screen.held = match screen.held {
                         Some(_) => None,
                         None => focused,
@@ -1584,7 +1867,7 @@ pub(crate) fn inventory_input(
                 }
                 UiAction::Back => {
                     // Cancel the dialog, then the held stack, then close.
-                    if screen.split.take().is_none() && screen.held.take().is_none() {
+                    if screen.count.take().is_none() && screen.held.take().is_none() {
                         stack.0.close(root.0.as_str());
                     }
                     None
@@ -1598,15 +1881,45 @@ pub(crate) fn inventory_input(
                 });
             }
         }
-        if lines != 0.0 && is_target(&stack, root) && screen.split.is_none() {
+        if lines != 0.0 && is_target(&stack, root) && screen.count.is_none() {
             let row = screen.grid.cell_extent();
-            if screen.layout == InventoryLayout::Carry {
+            if screen.layout == InventoryLayout::Wear {
+                screen.wear_nav(if lines > 0.0 { 1 } else { -1 }, 0);
+            } else if screen.layout == InventoryLayout::Carry {
                 screen.grid.glide_by(lines * row);
             } else {
                 screen.grid.scroll_by(lines * row);
             }
         }
         screen.grid.advance(time.delta_secs(), style.scroll_ease);
+    }
+}
+
+/// Holding the main verb does it again on the same stack, after a pause, until the stack is empty, the focus moves or the
+/// input is let go.
+pub(crate) fn repeat_held_verb(
+    time: Res<Time<Real>>,
+    style: Res<InventoryGridStyle>,
+    confirm: Query<(&UiActionTag, &ActionValue)>,
+    pressed: Query<&InventoryCell, With<Pressed>>,
+    mut screens: Query<(Entity, &mut InventoryScreen)>,
+    mut out: MessageWriter<InventoryEvent>,
+) {
+    let key = confirm.iter().any(|(tag, value)| tag.0 == UiAction::Confirm && value.as_bool());
+    for (entity, mut screen) in &mut screens {
+        let Some((stack, left)) = screen.repeat else { continue };
+        let held = key || pressed.iter().any(|c| c.0 == Some(stack));
+        if !held || screen.view.focus() != Some(stack) || screen.view.row(stack).is_none() {
+            screen.repeat = None;
+            continue;
+        }
+        let left = left - time.delta_secs();
+        if left > 0.0 {
+            screen.repeat = Some((stack, left));
+        } else {
+            screen.repeat = Some((stack, style.repeat[1]));
+            out.write(InventoryEvent { screen: entity, intent: InventoryIntent::Use(stack) });
+        }
     }
 }
 
@@ -1733,6 +2046,7 @@ pub(crate) fn on_inventory_button(
     cells: Query<&InventoryCell>,
     buttons: Query<&InventoryButton>,
     parents: Query<&ChildOf>,
+    style: Res<InventoryGridStyle>,
     mut screens: Query<&mut InventoryScreen>,
     mut out: MessageWriter<InventoryEvent>,
 ) {
@@ -1754,7 +2068,14 @@ pub(crate) fn on_inventory_button(
         });
     };
     if let Some(InventoryCell(Some(stack))) = cell {
-        if screen.split.is_some() {
+        if screen.count.is_some() {
+            return;
+        }
+        if screen.layout == InventoryLayout::Wear {
+            screen.wear_point_at(*stack);
+            if let Some(intent) = screen.wear_focused() {
+                send(intent);
+            }
             return;
         }
         match screen.held.take() {
@@ -1767,8 +2088,14 @@ pub(crate) fn on_inventory_button(
                 let InventoryScreen { grid, view, .. } = &mut *screen;
                 grid.point_at(view, *stack);
                 // The Carry view does only what the item's category offers.
-                if screen.layout == InventoryLayout::Window || screen.primary(*stack).is_some() {
+                if screen.layout == InventoryLayout::Window {
                     send(InventoryIntent::Use(*stack));
+                } else if let Some(verb) = screen.primary(*stack).map(|v| v.verb) {
+                    screen.repeat = verb.repeats().then_some((*stack, style.repeat[0]));
+                    send(InventoryIntent::Use(*stack));
+                } else {
+                    // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+                    screen.answer(*stack, InventoryOutcome::Refused("inventory-refuse-nothing".to_owned()));
                 }
             }
         }
@@ -1778,24 +2105,25 @@ pub(crate) fn on_inventory_button(
         Some(InventoryButton::Tab(i)) => screen.view.set_tab(*i),
         Some(InventoryButton::Sort) => screen.next_sort(),
         Some(InventoryButton::SplitLess) => {
-            if let Some((_, p)) = &mut screen.split {
+            if let Some((_, _, p)) = &mut screen.count {
                 p.step(-1);
             }
         }
         Some(InventoryButton::SplitMore) => {
-            if let Some((_, p)) = &mut screen.split {
+            if let Some((_, _, p)) = &mut screen.count {
                 p.step(1);
             }
         }
         Some(InventoryButton::SplitOk) => {
-            if let Some((stack, picker)) = screen.split.take() {
-                send(InventoryIntent::Split {
-                    stack,
-                    count: picker.value(),
+            if let Some((what, stack, picker)) = screen.count.take() {
+                let count = picker.value();
+                send(match what {
+                    CountFor::Split => InventoryIntent::Split { stack, count },
+                    CountFor::Drop => InventoryIntent::Drop { stack, count },
                 });
             }
         }
-        Some(InventoryButton::SplitCancel) => screen.split = None,
+        Some(InventoryButton::SplitCancel) => screen.count = None,
         None => {}
     }
 }
@@ -1814,9 +2142,13 @@ pub(crate) fn on_cell_over(
         return;
     };
     if let Ok(mut screen) = screens.get_mut(root)
-        && screen.split.is_none()
-        && screen.view.focus() != Some(*stack)
+        && screen.count.is_none()
+        && screen.focused() != Some(*stack)
     {
+        if screen.layout == InventoryLayout::Wear {
+            screen.wear_point_at(*stack);
+            return;
+        }
         let InventoryScreen { grid, view, .. } = &mut *screen;
         grid.point_at(view, *stack);
     }
@@ -1939,5 +2271,13 @@ pub(crate) fn on_inventory_removed(
         && let Ok(mut ghost) = commands.get_entity(parts.ghost)
     {
         ghost.despawn();
+    }
+}
+
+/// A full-screen view closes (a switch to the other one keeps its screen).
+pub(crate) fn on_screen_closed(removed: On<Remove<InventoryScreen>>, screens: Query<&InventoryScreen>, mut feel: MessageWriter<UiFeelEvent>) {
+    if screens.get(removed.entity).is_ok_and(|s| s.layout != InventoryLayout::Window) {
+        // content: code (an action the screen reports; what it plays is its `ui.feel` row)
+        feel.write(UiFeelEvent::new("inventory.close", None));
     }
 }

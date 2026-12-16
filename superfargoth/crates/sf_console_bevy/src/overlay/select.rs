@@ -120,7 +120,7 @@ pub(super) fn click_to_pick(
     open: Res<ConsoleOpen>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<CameraItem>,
+    cameras: Query<CameraItem, Without<sf_view_bevy::Offscreen>>,
     panels: Query<(&ComputedNode, &UiGlobalTransform, &Node), With<BlocksPick>>,
     mut picks: MessageWriter<ConsolePick>,
 ) {
@@ -400,7 +400,7 @@ fn register_commands(app: &mut App) {
         |inv| {
             let e = selected(inv.ctx)?;
             let world = &mut *inv.ctx;
-            let mut cameras = world.query::<CameraItem>();
+            let mut cameras = world.query_filtered::<CameraItem, Without<sf_view_bevy::Offscreen>>();
             let camera = pick_camera(cameras.iter(world)).map(|(c, ..)| c);
             let camera = camera.ok_or("no active 3D camera")?;
             let (center, radius) = world_bounds(world, e);

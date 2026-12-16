@@ -1,0 +1,18 @@
+[package]
+name = "sf_view_bevy"
+description = "Which camera shows the game: the one marker for cameras, lights and meshes that draw a picture off screen, and the query filters that leave them out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Every crate that asks "where is the camera" reads this: two Bevy crates, no plugin, no system.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_camera.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+workspace-hack.workspace = true
+
+[lints]
+workspace = true

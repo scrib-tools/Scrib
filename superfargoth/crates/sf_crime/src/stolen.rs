@@ -113,9 +113,30 @@ impl StolenLedger {
     /// Clamps `item`'s lots to `held` pieces, dropping the oldest first (across owners: by day,
     /// then owner order). Run after every inventory change in Modern.
     pub fn reconcile(&mut self, item: &RecordId, held: u32) {
-        let mut excess = self.stolen_count(item).saturating_sub(held);
+        let _ = self.take_out(item, self.stolen_count(item).saturating_sub(held));
+    }
+
+    /// The stolen pieces among `count` of the `held` ones that leave the player, honest copies first (as a sale counts them,
+    /// [`VetoPolicy::Hot`]): out of the ledger, to lie in the world with the item. [`Self::put_back`] returns them.
+    pub fn leave(&mut self, item: &RecordId, count: u32, held: u32) -> Vec<(OwnerKey, Lot)> {
+        let honest = held.saturating_sub(self.stolen_count(item));
+        self.take_out(item, count.saturating_sub(honest))
+    }
+
+    /// Lots that left with [`Self::leave`] come back, with their owner, day and place.
+    pub fn put_back(&mut self, item: &RecordId, lots: Vec<(OwnerKey, Lot)>) {
+        for (owner, lot) in lots.into_iter().filter(|(_, l)| l.count > 0) {
+            let of = self.entries.entry((item.clone(), owner)).or_default();
+            of.push(lot);
+            of.sort_by_key(|l| l.day);
+        }
+    }
+
+    /// Takes up to `count` of `item`'s stolen pieces out, the oldest first.
+    fn take_out(&mut self, item: &RecordId, count: u32) -> Vec<(OwnerKey, Lot)> {
+        let (mut excess, mut out) = (count, Vec::new());
         if excess == 0 {
-            return;
+            return out;
         }
         // (day, owner, index) of every lot of the item, oldest first.
         let mut order: Vec<(u32, OwnerKey, usize)> = self
@@ -127,13 +148,15 @@ impl StolenLedger {
             if excess == 0 {
                 break;
             }
-            let Some(lots) = self.entries.get_mut(&(item.clone(), owner)) else { continue };
+            let Some(lots) = self.entries.get_mut(&(item.clone(), owner.clone())) else { continue };
             let lot = &mut lots[i];
             let cut = lot.count.min(excess);
             lot.count -= cut;
             excess -= cut;
+            out.push((owner, Lot { count: cut, ..*lot }));
         }
         self.prune();
+        out
     }
 
     /// Drops the lots that cooled off by `day` for a player at `here` (`None`: no position in the

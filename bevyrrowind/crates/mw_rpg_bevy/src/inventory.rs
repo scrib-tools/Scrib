@@ -300,9 +300,11 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
         }
         match request.kind {
             TakeKind::Item => {
-                let (removed, loose) = world.get_resource::<WorldOverlay>().map_or((false, None), |o| {
+                let mark = world.get_resource::<crate::item_drop::LooseMark>().copied();
+                let (removed, loose, marked) = world.get_resource::<WorldOverlay>().map_or((false, None, None), |o| {
                     let o = o.0.read().unwrap_or_else(PoisonError::into_inner);
-                    (o.is_removed(request.target), o.state(request.target, LOOSE_STATE_OWNER).and_then(LooseItem::decode))
+                    let marked = mark.and_then(|m| Some((m, o.state(request.target, m.blob)?.to_vec())));
+                    (o.is_removed(request.target), o.state(request.target, LOOSE_STATE_OWNER).and_then(LooseItem::decode), marked)
                 });
                 // The blob goes with the spawned placement (`PlacementOverlay::remove`): read it first.
                 if removed || take_placement(world, request.target).is_none() {
@@ -317,6 +319,9 @@ pub fn apply_takes(world: &mut World, reader: &mut SystemState<MessageReader<'st
                 let mut rpg = world.resource_mut::<Rpg>();
                 let item = give(&mut rpg.state, request.player, &request.record, count, attrs);
                 info!("take: {count} {item} from {} (now {})", request.record, rpg.state.pc.loadout.count(&item));
+                if let Some((mark, blob)) = marked {
+                    (mark.back)(world, request.player, &item, &blob);
+                }
                 world.write_message(ItemsTaken { player: request.player, from: TakenSource::Placement(request.target), item, count });
             }
             TakeKind::Container => {

@@ -266,9 +266,8 @@ Spec text moved here to keep `stats.md` under budget:
   for journal macros). `DialogueSheets` (system param: `MwStats` + `StatIndex` + `Query<&Stats>`) and `WorldSheets(&World)`
   (the console, via `resource_scope`); `PlayerId::HOST` → `HOST_KEY` (TODO co-op roster). `NewGameSheets` (the
   new-game player sheet over records, no app) for headless tests. `PlayerStatsPlaceholder` removed.
-- **`PcClothingModifier`** (`mw_rpg::clothing_value`, slots helmet to belt, record value): the host's loadout; while it
-  wears nothing, scaffold `StartingClothesFallback` = the `player` record's clothes (`record_clothing_value`; the body is
-  dressed from the record, the RPG loadout starts empty). Removal: the new game equips the record's inventory.
+- **`PcClothingModifier`** (`mw_rpg::clothing_value`, slots helmet to belt, record value): the host's loadout, which a
+  new game starts with the `player` record's clothes worn (`mw_rpg::give_outfit`).
 - **Tests**: `mw_rpg/src/tests_stats.rs` 5 (attribute, skill, health percent, faction rank and `SameFaction` /
   `FactionRankDifference` on both sides of each threshold; an unknown co-op player and a run without stats are
   neutral); the real-data dialogue tests (`mw_rpg_bevy` dialogue) run on `NewGameSheets`.

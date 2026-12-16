@@ -3,6 +3,8 @@
 //! item on the right (picture, name, one number with its difference, one line) and the footer (its verbs, the load, the
 //! money). The only words on the screen belong to the focused item.
 //!
+//! The focused item ([`Detail`]) and the footer ([`Footer`]) are the Wear view's too (`wear.rs`).
+//!
 //! The grid, the focus and the input are the inventory screen's (`inventory.rs`); this module spawns the layout
 //! ([`spawn`]) and fills what is not the grid ([`sync_carry`]). Sizes are shares of the screen's height, so the view looks
 //! the same on every resolution; colours and fonts are fallbacks a theme sheet overrides (`.sf-carry-*`).
@@ -15,9 +17,9 @@ use bevy_text::{FontSize, TextColor, TextFont};
 use bevy_ui::prelude::*;
 use sf_rpg::StackId;
 use sf_ui_bevy::{GamepadFamily, InputMode, RichImages, UiAction, UiKeymap, UiLocalizer};
-use sf_ui_inventory::{Comparison, InventoryView, ItemRow, Verb, Verdict};
+use sf_ui_inventory::{Comparison, InventoryView, ItemRow, SideVerb, Verb, Verdict};
 
-use crate::inventory::{GridPane, InventoryButton, InventoryLayout, InventoryParts, InventoryScreen};
+use crate::inventory::{GridPane, InventoryButton, InventoryLayout, InventoryParts, InventoryScreen, ItemPicture, PictureRank, set_picture};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, StatBar, classes, part, show, spawn_bar, spawn_button};
@@ -26,7 +28,7 @@ use crate::widgets::{ScreenColors, StatBar, classes, part, show, spawn_bar, spaw
 // tunables: const (fallback look; a theme sheet sets the sizes)
 pub(crate) const COUNT: f32 = 1.6;
 // tunables: const (fallback look, as above)
-const SMALL: f32 = 1.9;
+pub(crate) const SMALL: f32 = 1.9;
 // tunables: const (fallback look, as above)
 const NAME: f32 = 3.2;
 // tunables: const (fallback look, as above)
@@ -36,9 +38,9 @@ const NUMBER: f32 = 6.4;
 // tunables: const (layout proportion of the shipped screen; a theme sheet may override it)
 const GRID_WIDTH: f32 = 61.0;
 
-/// Verbs the footer has room for.
+/// Verbs the footer has room for: three of the item and the list, and the other view.
 // tunables: const (layout capacity, inventory.md "Footer")
-const HINTS: usize = 3;
+pub(crate) const HINTS: usize = 5;
 
 /// The parts of the Carry view beside the grid.
 #[derive(Debug)]
@@ -47,36 +49,48 @@ pub(crate) struct CarryParts {
     sort: Entity,
     sort_name: Entity,
     detail: Detail,
-    hints: [Hint; HINTS],
+    pub(crate) footer: Footer,
+    /// What moves in on a change of view.
+    pub(crate) body: Entity,
     /// The keys of the category before and after, at the ends of the band: plate and glyph.
     tab_keys: [(Entity, Entity); 2],
     tab_keys_seen: [String; 2],
-    money: Entity,
     tabs_seen: Option<(u64, usize, usize)>,
     sort_seen: Option<String>,
+}
+
+/// The footer of both views: the focused item's verbs, the load, the money.
+#[derive(Debug)]
+pub(crate) struct Footer {
+    pub(crate) hints: [Hint; HINTS],
+    pub(crate) money: Entity,
+    pub(crate) weight_text: Entity,
+    pub(crate) weight_bar: Entity,
     hints_seen: Vec<(String, String)>,
     money_seen: Option<i64>,
 }
 
 /// What the focused item's panel was filled from: the stack, its row version and the comparison.
-type DetailKey = (Option<(StackId, u64)>, Option<Comparison>);
+type DetailKey = (Option<(StackId, u64)>, Option<Comparison>, Option<String>);
 
 /// The focused item.
 #[derive(Debug)]
-struct Detail {
-    picture: Entity,
-    name: Entity,
-    number: Entity,
+pub(crate) struct Detail {
+    pub(crate) picture: Entity,
+    pub(crate) name: Entity,
+    pub(crate) number: Entity,
     arrow: Entity,
-    delta: Entity,
-    line: Entity,
+    pub(crate) delta: Entity,
+    pub(crate) line: Entity,
     seen: Option<DetailKey>,
+    /// What the picture node shows.
+    shown: Option<ItemPicture>,
 }
 
 /// One verb of the footer: the glyph on its plate and the word.
 #[derive(Debug)]
-struct Hint {
-    root: Entity,
+pub(crate) struct Hint {
+    pub(crate) root: Entity,
     glyph: Entity,
     word: Entity,
 }
@@ -110,8 +124,8 @@ impl CarryParts {
             arrow: d.arrow,
             delta: d.delta,
             line: d.line,
-            money: self.money,
-            hints: [self.hints[0].root, self.hints[1].root, self.hints[2].root],
+            money: self.footer.money,
+            hints: self.footer.hint_roots(),
             tab_keys: self.tab_keys.map(|k| k.1),
         }
     }
@@ -121,7 +135,7 @@ pub(crate) fn font(size: f32) -> TextFont {
     TextFont { font_size: FontSize::Vh(size), ..TextFont::default() }
 }
 
-fn text(commands: &mut Commands, parent: Entity, name: &'static str, size: f32, color: Color) -> Entity {
+pub(crate) fn text(commands: &mut Commands, parent: Entity, name: &'static str, size: f32, color: Color) -> Entity {
     commands.spawn((part(name), Text::new(""), font(size), TextColor(color), Pickable::IGNORE, ChildOf(parent))).id()
 }
 
@@ -133,8 +147,6 @@ fn row(commands: &mut Commands, parent: Entity, name: &'static str, node: Node) 
 pub(crate) struct Spawned {
     pub tabs: KeyedChildren<usize>,
     pub grid: GridPane,
-    pub weight_text: Entity,
-    pub weight_bar: Entity,
     pub parts: CarryParts,
 }
 
@@ -191,43 +203,96 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors
     let grid = GridPane::spawn_quiet(commands, left, colors);
     let detail = spawn_detail(commands, body, colors);
 
-    let footer = row(
-        commands,
-        root,
-        "sf-carry-footer",
-        Node { column_gap: Val::Vh(3.0), flex_shrink: 0.0, ..Node::default() },
-    );
-    let hints = std::array::from_fn(|_| spawn_hint(commands, footer, colors));
-    let spacer = Node { flex_grow: 1.0, ..Node::default() };
-    commands.spawn((part("sf-carry-footer-space"), spacer, ChildOf(footer)));
-    let weight_text = text(commands, footer, "sf-carry-weight", SMALL, colors.text);
-    let load = StatBar { current: 0.0, max: 0.0, kind: String::new() };
-    let weight_bar = spawn_bar(commands, footer, "sf-carry-load", load, colors);
-    let money = text(commands, footer, "sf-carry-money", SMALL, colors.text);
+    let footer = Footer::spawn(commands, root, colors);
 
     Spawned {
         tabs: KeyedChildren::new(tabs),
         grid,
-        weight_text,
-        weight_bar,
         parts: CarryParts {
             tab_name,
             sort,
             sort_name,
             detail,
-            hints,
+            footer,
+            body,
             tab_keys: [before, after],
             tab_keys_seen: Default::default(),
-            money,
             tabs_seen: None,
             sort_seen: None,
-            hints_seen: Vec::new(),
-            money_seen: None,
         },
     }
 }
 
-fn spawn_detail(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Detail {
+impl Footer {
+    pub(crate) fn spawn(commands: &mut Commands, parent: Entity, colors: &ScreenColors) -> Self {
+        let footer = row(
+            commands,
+            parent,
+            "sf-carry-footer",
+            Node { column_gap: Val::Vh(3.0), flex_shrink: 0.0, ..Node::default() },
+        );
+        let hints = std::array::from_fn(|_| spawn_hint(commands, footer, colors));
+        let spacer = Node { flex_grow: 1.0, ..Node::default() };
+        commands.spawn((part("sf-carry-footer-space"), spacer, ChildOf(footer)));
+        let weight_text = text(commands, footer, "sf-carry-weight", SMALL, colors.text);
+        let load = StatBar { current: 0.0, max: 0.0, kind: String::new() };
+        let weight_bar = spawn_bar(commands, footer, "sf-carry-load", load, colors);
+        let money = text(commands, footer, "sf-carry-money", SMALL, colors.text);
+        Self { hints, money, weight_text, weight_bar, hints_seen: Vec::new(), money_seen: None }
+    }
+
+    pub(crate) fn hint_roots(&self) -> [Entity; HINTS] {
+        std::array::from_fn(|i| self.hints[i].root)
+    }
+
+    /// The verbs with their keys, the money, and whether the load has a limit to fill up to (without one the number alone
+    /// says it).
+    pub(crate) fn sync(
+        &mut self,
+        commands: &mut Commands,
+        nodes: &mut Query<&mut Node>,
+        screen: &InventoryScreen,
+        labels: &ScreenLabels,
+        localizer: Option<&UiLocalizer>,
+        glyph: &dyn Fn(UiAction) -> String,
+    ) {
+        if let Ok(mut node) = nodes.get_mut(self.weight_bar) {
+            show(&mut node, screen.view.encumbrance().capacity.is_some());
+        }
+        let hints: Vec<(String, String)> =
+            verbs(screen, labels, localizer).into_iter().take(HINTS).map(|(a, word)| (glyph(a), word)).collect();
+        // Its nodes are there from the frame after the spawn.
+        if self.hints_seen != hints && nodes.contains(self.hints[0].root) {
+            for (i, hint) in self.hints.iter().enumerate() {
+                if let Ok(mut node) = nodes.get_mut(hint.root) {
+                    show(&mut node, i < hints.len());
+                }
+                if let Some((glyph, word)) = hints.get(i) {
+                    commands.entity(hint.glyph).insert(Text::new(glyph.clone()));
+                    commands.entity(hint.word).insert(Text::new(word.clone()));
+                }
+            }
+            self.hints_seen = hints;
+        }
+        if self.money_seen != Some(screen.money) {
+            self.money_seen = Some(screen.money);
+            commands.entity(self.money).insert(Text::new(format!("{} {}", labels.money, screen.money)));
+        }
+    }
+}
+
+/// The glyph of an action's key on the device in use.
+pub(crate) fn glyphs(
+    keymap: Option<&UiKeymap>,
+    mode: Option<&InputMode>,
+    family: Option<&GamepadFamily>,
+) -> impl Fn(UiAction) -> String {
+    let device = mode.map(|m| m.0).unwrap_or_default();
+    let family = family.map(|f| f.0).unwrap_or_default();
+    move |action| keymap.and_then(|k| k.glyph(action, device, family)).map(|g| g.label).unwrap_or_default()
+}
+
+pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Detail {
     let root = commands
         .spawn((
             part("sf-carry-detail"),
@@ -279,7 +344,7 @@ fn spawn_detail(commands: &mut Commands, body: Entity, colors: &ScreenColors) ->
         .id();
     let delta = text(commands, numbers, "sf-carry-delta", NAME, colors.text);
     let line = text(commands, root, "sf-carry-line", SMALL, colors.text);
-    Detail { picture, name, number, arrow, delta, line, seen: None }
+    Detail { picture, name, number, arrow, delta, line, seen: None, shown: None }
 }
 
 /// A key or button on its plate: the plate and the glyph's text.
@@ -309,7 +374,7 @@ fn spawn_hint(commands: &mut Commands, footer: Entity, colors: &ScreenColors) ->
 }
 
 /// A Fluent key's text, or the key itself (already a word).
-fn words(localizer: Option<&UiLocalizer>, key: &str) -> String {
+pub(crate) fn words(localizer: Option<&UiLocalizer>, key: &str) -> String {
     match localizer {
         Some(l) if l.0.has(key) => l.0.format(key, None).into_owned(),
         _ => key.to_owned(),
@@ -338,13 +403,22 @@ fn headline(screen: &InventoryScreen, stack: StackId) -> Option<(f64, Option<(f6
 /// The footer's verbs: the focused item's, then sort and back.
 fn verbs(screen: &InventoryScreen, labels: &ScreenLabels, localizer: Option<&UiLocalizer>) -> Vec<(UiAction, String)> {
     let mut out = Vec::new();
-    if let Some((stack, verb)) = screen.view.focus().and_then(|s| Some((s, screen.primary(s)?))) {
-        let worn = screen.view.row(stack).is_some_and(ItemRow::is_equipped);
+    let wear = screen.layout == InventoryLayout::Wear;
+    if let Some((stack, verb)) = screen.focused().and_then(|s| Some((s, if wear { screen.equip_verb(s) } else { screen.primary(s) }?))) {
+        // In the Wear view it comes off the slot it is worn on; a ring of the other hand goes over to this one.
+        let worn = if wear { screen.worn_here() == Some(stack) } else { screen.view.row(stack).is_some_and(ItemRow::is_equipped) };
         let label = if verb.verb == Verb::Equip && worn { labels.verb_take_off.clone() } else { words(localizer, &verb.label) };
         out.push((UiAction::Confirm, label));
     }
-    if screen.data.sorts.len() > 1 {
+    if let Some(row) = screen.focused().and_then(|s| screen.side_verb(s, SideVerb::Drop)) {
+        out.push((UiAction::Context1, words(localizer, &row.label)));
+    }
+    if !wear && screen.data.sorts.len() > 1 {
         out.push((UiAction::Context4, labels.verb_sort.clone()));
+    }
+    if screen.has_wear() {
+        let other = if wear { &labels.view_carry } else { &labels.view_wear };
+        out.push((UiAction::SwitchView, other.clone()));
     }
     out.push((UiAction::Back, labels.back.clone()));
     out
@@ -370,11 +444,7 @@ pub(crate) fn sync_carry(
         if screen.layout != InventoryLayout::Carry {
             continue;
         }
-        let InventoryParts { tabs, weight_bar, carry: Some(carry), .. } = &mut *parts else { continue };
-        // A load bar needs a limit to fill up to; without one the number alone says the load.
-        if let Ok(mut node) = nodes.get_mut(*weight_bar) {
-            show(&mut node, screen.view.encumbrance().capacity.is_some());
-        }
+        let InventoryParts { tabs, carry: Some(carry), .. } = &mut *parts else { continue };
         let words_for = |key: &str| words(localizer, key);
         sync_tabs(&mut commands, tabs, carry, &screen.view, &colors, &words_for, images.as_deref_mut(), server.as_deref());
 
@@ -384,13 +454,9 @@ pub(crate) fn sync_carry(
             carry.sort_seen = Some(sort);
         }
 
-        sync_detail(&mut commands, &mut carry.detail, screen, &labels, &colors, &mut nodes, images.as_deref_mut(), server.as_deref());
+        carry.detail.sync(&mut commands, screen, &words_for, &labels, &colors, &mut nodes, images.as_deref_mut(), server.as_deref());
 
-        let glyph = |action: UiAction| {
-            let device = mode.as_ref().map(|m| m.0).unwrap_or_default();
-            let family = family.as_ref().map(|f| f.0).unwrap_or_default();
-            keymap.as_ref().and_then(|k| k.glyph(action, device, family)).map(|g| g.label).unwrap_or_default()
-        };
+        let glyph = glyphs(keymap.as_deref(), mode.as_deref(), family.as_deref());
         let tab_keys = [glyph(UiAction::TabPrev), glyph(UiAction::TabNext)];
         if carry.tab_keys_seen != tab_keys && nodes.contains(carry.tab_keys[0].0) {
             for ((plate, text), label) in carry.tab_keys.iter().zip(&tab_keys) {
@@ -402,26 +468,7 @@ pub(crate) fn sync_carry(
             carry.tab_keys_seen = tab_keys;
         }
 
-        let hints: Vec<(String, String)> =
-            verbs(screen, &labels, localizer).into_iter().take(HINTS).map(|(a, word)| (glyph(a), word)).collect();
-        // Its nodes are there from the frame after the spawn.
-        if carry.hints_seen != hints && nodes.contains(carry.hints[0].root) {
-            for (i, hint) in carry.hints.iter().enumerate() {
-                if let Ok(mut node) = nodes.get_mut(hint.root) {
-                    show(&mut node, i < hints.len());
-                }
-                if let Some((glyph, word)) = hints.get(i) {
-                    commands.entity(hint.glyph).insert(Text::new(glyph.clone()));
-                    commands.entity(hint.word).insert(Text::new(word.clone()));
-                }
-            }
-            carry.hints_seen = hints;
-        }
-
-        if carry.money_seen != Some(screen.money) {
-            carry.money_seen = Some(screen.money);
-            commands.entity(carry.money).insert(Text::new(format!("{} {}", labels.money, screen.money)));
-        }
+        carry.footer.sync(&mut commands, &mut nodes, screen, &labels, localizer, &glyph);
     }
 }
 
@@ -490,56 +537,58 @@ fn sync_tabs(
     commands.entity(carry.tab_name).insert(Text::new(words_for(&view.tabs()[view.tab()].label)));
 }
 
-/// The focused item, on a change of the item, its row or its comparison.
-#[allow(clippy::too_many_arguments)]
-fn sync_detail(
-    commands: &mut Commands,
-    detail: &mut Detail,
-    screen: &InventoryScreen,
-    labels: &ScreenLabels,
-    colors: &ScreenColors,
-    nodes: &mut Query<&mut Node>,
-    images: Option<&mut RichImages>,
-    server: Option<&AssetServer>,
-) {
-    let focus = screen.view.focus().and_then(|s| Some((s, screen.view.rows().row_version(&s)?)));
-    let key = (focus, screen.compare.clone());
-    // Its nodes are there from the frame after the spawn.
-    if detail.seen.as_ref() == Some(&key) || nodes.get(detail.picture).is_err() {
-        return;
-    }
-    detail.seen = Some(key);
-    let row = focus.and_then(|(s, _)| screen.view.row(s));
-    let image = row.and_then(|r| r.info.icon.as_ref()).and_then(|icon| images.and_then(|images| images.resolve(icon, server)));
-    if let Ok(mut node) = nodes.get_mut(detail.picture) {
-        show(&mut node, image.is_some());
-    }
-    if let Some(image) = image {
-        commands.entity(detail.picture).insert(ImageNode::new(image));
-    }
-    let name = row.map_or_else(|| labels.inventory_empty.clone(), |r| r.info.name.clone());
-    commands.entity(detail.name).insert(Text::new(name));
-    let line = row.and_then(|r| r.info.line.clone()).unwrap_or_default();
-    commands.entity(detail.line).insert(Text::new(line));
+impl Detail {
+    /// Fills it, on a change of the item, its row or its comparison.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sync(
+        &mut self,
+        commands: &mut Commands,
+        screen: &InventoryScreen,
+        words_for: &dyn Fn(&str) -> String,
+        labels: &ScreenLabels,
+        colors: &ScreenColors,
+        nodes: &mut Query<&mut Node>,
+        images: Option<&mut RichImages>,
+        server: Option<&AssetServer>,
+    ) {
+        let focus = screen.focused().and_then(|s| Some((s, screen.view.rows().row_version(&s)?)));
+        let refused = screen.refused.as_ref().filter(|(s, _)| focus.is_some_and(|f| f.0 == *s)).map(|(_, why)| words_for(why));
+        let key = (focus, screen.compare.clone(), refused.clone());
+        // Its nodes are there from the frame after the spawn.
+        if self.seen.as_ref() == Some(&key) || nodes.get(self.picture).is_err() {
+            return;
+        }
+        self.seen = Some(key);
+        let row = focus.and_then(|(s, _)| screen.view.row(s));
+        let image = row.and_then(|r| r.info.icon.as_ref()).and_then(|icon| images.and_then(|images| images.resolve(icon, server)));
+        let shows = set_picture(commands, self.picture, &mut self.shown, row.map(|r| &r.info), image, (PictureRank::Focused, Color::WHITE));
+        if let Ok(mut node) = nodes.get_mut(self.picture) {
+            show(&mut node, shows);
+        }
+        let name = row.map_or_else(|| if screen.layout == InventoryLayout::Wear { &labels.wear_nothing } else { &labels.inventory_empty }.clone(), |r| r.info.name.clone());
+        commands.entity(self.name).insert(Text::new(name));
+        let line = refused.or_else(|| row.and_then(|r| r.info.line.clone())).unwrap_or_default();
+        commands.entity(self.line).insert(Text::new(line));
 
-    let big = focus.and_then(|(s, _)| headline(screen, s));
-    commands.entity(detail.number).insert(Text::new(big.map(|(v, _)| number(v)).unwrap_or_default()));
-    let change = big.and_then(|(_, delta)| delta);
-    let (class, color) = match change {
-        Some((_, Verdict::Better)) => ("better", colors.better),
-        Some((_, Verdict::Worse)) => ("worse", colors.worse),
-        _ => ("", colors.text),
-    };
-    let word = match change {
-        None => String::new(),
-        Some((_, Verdict::Same)) => "=".to_owned(),
-        Some((d, _)) => format!("{}{}", if d > 0.0 { "+" } else { "-" }, number(d.abs())),
-    };
-    let up = change.filter(|(_, v)| *v != Verdict::Same).map(|(d, _)| d > 0.0);
-    let state = [("down", up == Some(false)), (class, !class.is_empty())];
-    commands.entity(detail.delta).insert((Text::new(word), TextColor(color), classes("sf-carry-delta", &state)));
-    commands.entity(detail.arrow).insert(classes("sf-carry-arrow", &state));
-    if let Ok(mut node) = nodes.get_mut(detail.arrow) {
-        show(&mut node, up.is_some());
+        let big = focus.and_then(|(s, _)| headline(screen, s));
+        commands.entity(self.number).insert(Text::new(big.map(|(v, _)| number(v)).unwrap_or_default()));
+        let change = big.and_then(|(_, delta)| delta);
+        let (class, color) = match change {
+            Some((_, Verdict::Better)) => ("better", colors.better),
+            Some((_, Verdict::Worse)) => ("worse", colors.worse),
+            _ => ("", colors.text),
+        };
+        let word = match change {
+            None => String::new(),
+            Some((_, Verdict::Same)) => "=".to_owned(),
+            Some((d, _)) => format!("{}{}", if d > 0.0 { "+" } else { "-" }, number(d.abs())),
+        };
+        let up = change.filter(|(_, v)| *v != Verdict::Same).map(|(d, _)| d > 0.0);
+        let state = [("down", up == Some(false)), (class, !class.is_empty())];
+        commands.entity(self.delta).insert((Text::new(word), TextColor(color), classes("sf-carry-delta", &state)));
+        commands.entity(self.arrow).insert(classes("sf-carry-arrow", &state));
+        if let Ok(mut node) = nodes.get_mut(self.arrow) {
+            show(&mut node, up.is_some());
+        }
     }
 }

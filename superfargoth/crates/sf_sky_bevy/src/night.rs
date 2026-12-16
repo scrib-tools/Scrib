@@ -212,6 +212,7 @@ fn gpu_moon(moon: &MoonState, look: Option<&Moon>, textured: bool) -> GpuMoon {
 
 type CameraItem = (RenderEntity, Has<SkyCamera>);
 
+// cameras: all (a camera opts in with SkyCamera)
 fn extract(mut commands: Commands, frame: Extract<Res<NightFrame>>, cameras: Extract<Query<CameraItem, With<Camera3d>>>) {
     commands.insert_resource(frame.clone());
     for (entity, sky) in &cameras {

@@ -99,6 +99,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(sf_tunables_bevy::TunablesPlugin);
         crate::inventory_ui::bind_camera_settings(&mut app);
+        crate::feel::add(&mut app);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
         app.add_plugins(PlayerOptionsPlugin);

@@ -1,0 +1,285 @@
+//! Dropping an item of the player's on the ground (superfargoth `inventory.md` "Verbs", INV4), the host's part: the
+//! pieces leave the bag and lie in the world as one loose placement, the kind a broken crate spills
+//! ([`place_loose`]), in one step, so no save ever sees them in both places or in neither. The normal take
+//! (`inventory::apply_takes`) brings them back with their count and condition.
+//!
+//! What a player drops is never cleared: the placement has no reset stamp, unlike a spill's.
+//!
+//! - **Request, then host**: the screen's `Drop` becomes a [`DropItemRequest`]; [`apply_item_drops`] checks it, finds the
+//!   place ([`drop_place`]) and answers the screen, with the reason when it refuses.
+//! - **The stolen mark** travels with the pieces: [`LooseMark`], which the crime host installs.
+
+use std::sync::PoisonError;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemState;
+use bevy_log::{info, warn};
+use bevy_math::{Quat, Vec3};
+use mw_game_core::player::PlayerBody;
+use mw_interaction::LooseItem;
+use mw_rpg::ATTR_HEALTH;
+use sf_action_bevy::ActionBody;
+use sf_controller::{GroundProbe, ProbeQuery, forward};
+use sf_coords::{WorldPos, WorldTransform};
+use sf_physics_bevy::Physics;
+use sf_records::RecordId;
+use sf_rpg::{AttrValue, Holder, PlayerId, StackId};
+use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryOutcome, InventoryScreen};
+use sf_world::{PlacementId, WorldspaceId};
+use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
+
+use crate::breakable::{place_loose, spawn_live};
+use crate::dialogue::Rpg;
+use crate::inventory::ItemRecords;
+
+macro_rules! drop_distance {
+    ($name:ident, $id:literal, $default:literal, $min:literal, $max:literal, $doc:literal) => {
+        #[doc = $doc]
+        pub const $name: Def<f32> = def!(float $id = $default)
+            .range($min, $max)
+            .unit(Unit::Meters)
+            .help($doc)
+            .source(Source::Guess)
+            .scope(Scope::Dev)
+            .net(Net::Gameplay)
+            .lifetime(Lifetime::Live);
+    };
+}
+drop_distance!(AHEAD_M, "items.drop.ahead_m", 0.7, 0.0, 2.0, "How far in front of the player a dropped item lands, when nothing is in the way");
+drop_distance!(HAND_M, "items.drop.hand_m", 0.9, 0.2, 1.8, "Height above the player's feet a dropped item is let go from: what is lower does not stop it");
+drop_distance!(ROOM_M, "items.drop.room_m", 0.15, 0.02, 0.5, "Room a dropped item keeps to walls and other things around it");
+drop_distance!(LIFT_M, "items.drop.lift_m", 0.2, 0.0, 1.0, "Height above the floor a dropped item falls from");
+drop_distance!(REACH_M, "items.drop.reach_m", 1.5, 0.2, 10.0, "How far below the player's feet the floor in front may be; deeper, the item lands at the feet");
+
+/// Every tunable of the drop, for the game catalog.
+pub const TUNABLES: &[&dyn AnyDef] = &[&AHEAD_M, &HAND_M, &ROOM_M, &LIFT_M, &REACH_M];
+
+/// The live distances, metres (the tunables' docs say what each is).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct DropSettings {
+    pub ahead: f32,
+    pub hand: f32,
+    pub room: f32,
+    pub lift: f32,
+    pub reach: f32,
+}
+
+impl Default for DropSettings {
+    fn default() -> Self {
+        Self { ahead: AHEAD_M.default_value(), hand: HAND_M.default_value(), room: ROOM_M.default_value(), lift: LIFT_M.default_value(), reach: REACH_M.default_value() }
+    }
+}
+
+/// A player asks to put down `count` pieces of a stack of their own inventory.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DropItemRequest {
+    pub player: PlayerId,
+    pub stack: StackId,
+    pub count: u32,
+}
+
+/// What another host keeps in its own books about the player's pieces and wants to lie in the world with them (the crime
+/// host: which ones are stolen, from whom). Called in the same step as the move, so the books and the bag always agree.
+#[derive(Resource, Clone, Copy)]
+pub struct LooseMark {
+    /// The overlay owner of its blob on the placement.
+    pub blob: &'static str,
+    /// `count` pieces of an item leave the player, who held `held`: their mark, out of the books. `None`: nothing to keep.
+    pub leave: fn(&mut World, PlayerId, &RecordId, count: u32, held: u32) -> Option<Vec<u8>>,
+    /// A player takes the marked pieces: the mark goes back into the books.
+    pub back: fn(&mut World, PlayerId, &RecordId, &[u8]),
+    /// One of the `lying` pieces that carry `blob` broke: the mark of the rest, empty for none.
+    pub shrink: fn(&[u8], lying: u32) -> Vec<u8>,
+}
+
+/// The tunables, the request and its host side; `item_use::add` orders the systems with its own.
+pub(crate) fn add(app: &mut App) {
+    app.init_resource::<DropSettings>().register_tunables(TUNABLES).add_message::<DropItemRequest>();
+    let _ = app.add_tunable(&AHEAD_M).bind_resource(|s: &mut DropSettings, v| s.ahead = v);
+    let _ = app.add_tunable(&HAND_M).bind_resource(|s: &mut DropSettings, v| s.hand = v);
+    let _ = app.add_tunable(&ROOM_M).bind_resource(|s: &mut DropSettings, v| s.room = v);
+    let _ = app.add_tunable(&LIFT_M).bind_resource(|s: &mut DropSettings, v| s.lift = v);
+    let _ = app.add_tunable(&REACH_M).bind_resource(|s: &mut DropSettings, v| s.reach = v);
+}
+
+/// The inventory screen's `Drop` on the player's own inventory.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn request_item_drop(mut events: MessageReader<InventoryEvent>, screens: Query<&InventoryScreen>, mut out: MessageWriter<DropItemRequest>) {
+    for event in events.read() {
+        let InventoryIntent::Drop { stack, count } = event.intent else { continue };
+        if let Ok(Holder::Player(player)) = screens.get(event.screen).map(|s| s.view.holder()) {
+            out.write(DropItemRequest { player, stack, count });
+        }
+    }
+}
+
+/// Host side of [`DropItemRequest`] (module docs).
+pub fn apply_item_drops(world: &mut World, reader: &mut SystemState<MessageReader<'static, 'static, DropItemRequest>>) {
+    let requests: Vec<DropItemRequest> = reader.get_mut(world).map(|mut r| r.read().copied().collect()).unwrap_or_default();
+    for request in requests {
+        if request.player != PlayerId::HOST {
+            warn!("drop: player {:?} has no inventory on this host", request.player);
+            continue;
+        }
+        let shapeless = stack_has_no_model(world, request.stack);
+        let place = if shapeless { None } else { player_drop_place(world) };
+        let dropped = place.as_ref().and_then(|(ws, at)| drop_stack(world, request.stack, request.count, ws, *at));
+        let outcome = match (&place, dropped) {
+            _ if shapeless => InventoryOutcome::Refused("inventory-refuse-no-model".to_owned()),
+            (_, Some(_)) => InventoryOutcome::Dropped,
+            (None, None) => InventoryOutcome::Refused("inventory-refuse-no-room".to_owned()),
+            (Some(_), None) => InventoryOutcome::Refused("inventory-refuse-drop".to_owned()),
+        };
+        for mut screen in world.query::<&mut InventoryScreen>().iter_mut(world) {
+            if screen.view.holder() == Holder::Player(request.player) {
+                screen.answer(request.stack, outcome.clone());
+            }
+        }
+    }
+}
+
+/// Whether the player's `stack` is an item with no model: lying in the world it could not be seen or taken back.
+pub(crate) fn stack_has_no_model(world: &World, stack: StackId) -> bool {
+    let (Some(db), Some(rpg)) = (world.get_resource::<ItemRecords>(), world.get_resource::<Rpg>()) else { return false };
+    let Some(held) = rpg.state.pc.loadout.inventory().get(stack) else { return false };
+    mw_world::source::resolve_base(&db.0, held.item.as_str()).is_some_and(|b| b.model.is_none())
+}
+
+/// Where the host player's drop goes now.
+fn player_drop_place(world: &mut World) -> Option<(WorldspaceId, WorldTransform)> {
+    let (feet, yaw) = {
+        let body = world.query_filtered::<&ActionBody, With<PlayerBody>>().iter(world).next()?;
+        (body.loco.position, body.loco.motion.yaw)
+    };
+    let ws = world.get_resource::<ActiveWorldspace>()?.0.clone()?;
+    let settings = world.get_resource::<DropSettings>().copied().unwrap_or_default();
+    let pos = drop_place(world.get_resource::<Physics>()?, feet, yaw, &settings)?;
+    Some((ws, WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), ..WorldTransform::IDENTITY }))
+}
+
+/// Above the floor in front of `feet`, on this side of whatever stands in the way; at the feet when the floor in front is too
+/// far down. `None`: no floor in reach at all (the item would fall out of the world).
+#[must_use]
+pub fn drop_place(probe: &impl GroundProbe, feet: WorldPos, yaw: f32, s: &DropSettings) -> Option<WorldPos> {
+    let hand = feet.offset(Vec3::Y * s.hand);
+    let ahead = probe.probe_one(ProbeQuery::sphere(hand, forward(yaw), s.ahead, s.room)).map_or(s.ahead, |hit| hit.distance.clamp(0.0, s.ahead));
+    [ahead, 0.0].into_iter().find_map(|ahead| {
+        let from = hand.offset(forward(yaw) * ahead);
+        let floor = probe.probe_one(ProbeQuery::sphere(from, Vec3::NEG_Y, s.hand + s.reach, s.room))?;
+        // The sphere's centre over the floor, then up to the lift, never above the hand.
+        Some(from.offset(Vec3::NEG_Y * (floor.distance - s.lift).max(0.0)))
+    })
+}
+
+/// Drops `count` pieces of the player's `stack` at `at`; what was worn comes off with its last piece. `None`: nothing
+/// changed (no such stack, not that many, nothing to lie on the ground, or a property the loose item cannot carry).
+pub fn drop_stack(world: &mut World, stack: StackId, count: u32, worldspace: &WorldspaceId, at: WorldTransform) -> Option<PlacementId> {
+    let db = world.get_resource::<ItemRecords>()?.0.clone();
+    let held = world.get_resource::<Rpg>()?.state.pc.loadout.inventory().get(stack)?.clone();
+    if count == 0 || count > held.count {
+        return None;
+    }
+    let key = RecordId::new(ATTR_HEALTH);
+    let health = match held.attrs.get(&key) {
+        Some(AttrValue::Int(h)) => Some(i32::try_from(*h).ok()?),
+        Some(_) => return None,
+        None => None,
+    };
+    if held.attrs.iter().any(|(k, _)| *k != key) {
+        warn!("drop {}: it has a property a loose item cannot carry, kept", held.item);
+        return None;
+    }
+    let overlay = world.get_resource::<WorldOverlay>()?.0.clone();
+    let had = u32::try_from(world.resource::<Rpg>().state.pc.loadout.count(&held.item)).unwrap_or(u32::MAX);
+    let placement = {
+        let mut overlay = overlay.write().unwrap_or_else(PoisonError::into_inner);
+        let placement = place_loose(&mut overlay, &db, worldspace, &held.item, &LooseItem { count, owned: false, health }, at)?;
+        if let Err(e) = world.resource_mut::<Rpg>().state.pc.loadout.take(stack, count) {
+            warn!("drop {}: {e:?}", held.item);
+            overlay.remove(placement.id);
+            return None;
+        }
+        placement
+    };
+    info!("drop: {count} {} as {:032x}", held.item, placement.id.0);
+    let id = placement.id;
+    if let Some(mark) = world.get_resource::<LooseMark>().copied()
+        && let Some(blob) = (mark.leave)(world, PlayerId::HOST, &held.item, count, had)
+    {
+        overlay.write().unwrap_or_else(PoisonError::into_inner).set_state(id, mark.blob, blob);
+    }
+    spawn_live(world, worldspace, vec![placement]);
+    Some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use sf_controller::GroundHit;
+
+    use super::*;
+
+    /// A floor rising `slope` per metre along +Z, gone past `edge`, and a wall across the way at `wall`.
+    struct Room {
+        slope: f32,
+        edge: f32,
+        wall: f32,
+    }
+
+    impl GroundProbe for Room {
+        fn probe(&self, queries: &[ProbeQuery], out: &mut [Option<GroundHit>]) {
+            for (q, out) in queries.iter().zip(out) {
+                let at = WorldPos::default().delta(q.origin).as_vec3();
+                let d = if q.dir.y < -0.5 {
+                    if at.z > self.edge { f32::MAX } else { at.y - at.z * self.slope - q.radius * self.slope.hypot(1.0) }
+                } else {
+                    self.wall - at.z - q.radius
+                };
+                let hit = || GroundHit::new(q.origin.offset(q.dir * d), -q.dir, d, sf_physics_surface());
+                *out = (d <= q.max).then(hit);
+            }
+        }
+    }
+
+    fn sf_physics_surface() -> sf_controller::SurfaceId {
+        sf_controller::SurfaceId::DEFAULT
+    }
+
+    fn land(room: &Room, s: &DropSettings) -> Option<Vec3> {
+        drop_place(room, WorldPos::default(), 0.0, s).map(|p| WorldPos::default().delta(p).as_vec3())
+    }
+
+    /// In front on a free floor; before a wall; above a rising slope; at the feet before a pit; refused over nothing. The
+    /// live distances move it.
+    #[test]
+    fn a_drop_lands_in_front_on_the_players_side_and_above_the_floor() {
+        let s = DropSettings::default();
+        let flat = Room { slope: 0.0, edge: 9.0, wall: 9.0 };
+        let free = land(&flat, &s).unwrap();
+        assert!((free.z - s.ahead).abs() < 1e-3 && free.y >= s.lift, "{free}");
+        let wall = land(&Room { wall: 0.4, ..flat }, &s).unwrap();
+        assert!(wall.z > 0.0 && wall.z <= 0.4 - s.room + 1e-3, "{wall}");
+        let hill = land(&Room { slope: 0.8, ..flat }, &s).unwrap();
+        assert!(hill.y > hill.z * 0.8, "{hill}");
+        let pit = land(&Room { edge: 0.3, ..flat }, &s).unwrap();
+        assert!(pit.z.abs() < 1e-3, "{pit}");
+        assert_eq!(land(&Room { edge: -1.0, ..flat }, &s), None);
+        assert!((land(&flat, &DropSettings { ahead: 1.5, ..s }).unwrap().z - 1.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_drop_tunables_reach_the_settings() {
+        use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin, Value};
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin);
+        add(&mut app);
+        app.update();
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let id = t.id("items.drop.ahead_m").unwrap();
+        t.set_noted(id, Value::Float(1.25), SetBy::Console, None).unwrap();
+        app.update();
+        assert!((app.world().resource::<DropSettings>().ahead - 1.25).abs() < 1e-6);
+    }
+}

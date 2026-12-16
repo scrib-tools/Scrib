@@ -33,6 +33,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
+use bevy_math::Vec3;
 use bevy_ui::prelude::*;
 use bevy_enhanced_input::prelude::{Action, ActionEvents};
 use sf_records::{RecordDb, RecordId};
@@ -149,14 +150,16 @@ pub fn add(app: &mut App, open_at_start: bool) {
         Update,
         (
             (open_at_start_once, toggle_inventory, open_containers).chain().before(ScreenSystems::Spawn),
-            (host_containers, sync_open, reload_data, compare_focus, remember).chain(),
+            (host_containers, sync_open, reload_data, compare_focus, remember).chain().before(ScreenSystems::Sync),
             note_new.before(toggle_inventory),
             localize_labels,
             centre_inventory.after(ScreenSystems::Spawn),
         ),
     );
+    crate::wear_camera::add(app);
     crate::dialogue::trade_screen::add(app);
     crate::item_use::add(app);
+    crate::feel::add(app);
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);
 }
@@ -170,6 +173,9 @@ pub(crate) fn bind_camera_settings(app: &mut App) {
         .register_tunables(INVENTORY_TUNABLES);
     let _ = app.add_tunable(&sf_ui_inventory::CELL_PX).bind_resource(|s: &mut InventoryGridStyle, v| s.quiet_cell = v);
     let _ = app.add_tunable(&sf_ui_inventory::SCROLL_EASE_S).bind_resource(|s: &mut InventoryGridStyle, v| s.scroll_ease = v);
+    let _ = app.add_tunable(&sf_ui_inventory::REPEAT_DELAY_S).bind_resource(|s: &mut InventoryGridStyle, v| s.repeat[0] = v);
+    let _ = app.add_tunable(&sf_ui_inventory::REPEAT_INTERVAL_S).bind_resource(|s: &mut InventoryGridStyle, v| s.repeat[1] = v);
+    let _ = app.add_tunable(&sf_ui_inventory::SLOT_HOVER_S).bind_resource(|s: &mut InventoryGridStyle, v| s.slot_hover = v);
     let _ = app
         .add_tunable(&sf_ui_inventory::CAMERA_BLEND_S)
         .bind_resource(|s: &mut InventoryCameraSettings, v| s.blend_s = v);
@@ -178,13 +184,28 @@ pub(crate) fn bind_camera_settings(app: &mut App) {
         .bind_resource(|s: &mut InventoryCameraSettings, v| s.clearance_m = v);
 }
 
-/// The camera request of the Wear view (slice W1; nothing asks for it yet): the `inv.framing` rows of `db` in order as shots,
-/// with the live settings. `None` when the records hold no framing (the camera then stays where it is).
+/// The camera request of the Wear view for a focused `slot`: the `inv.framing` rows to try,
+/// as shots, with the live settings. `bone` gives a bone's place in body space (`sf_camera::framing::to_world`'s axes, metres
+/// from the root, `wear_camera::BodyBones`); a row whose bone the body lacks is skipped. `None` when no row is left (the camera stays where it is).
 #[must_use]
-pub fn framing_request(db: &RecordDb, settings: &InventoryCameraSettings) -> Option<FramingRequest> {
-    let shots: Vec<Shot> = sf_ui_inventory::framings(db)
+pub fn framing_request(
+    db: &RecordDb,
+    settings: &InventoryCameraSettings,
+    slot: Option<&RecordId>,
+    bone: impl Fn(&str) -> Option<Vec3>,
+) -> Option<FramingRequest> {
+    let shots: Vec<Shot> = sf_ui_inventory::framings(db, slot)
         .iter()
-        .map(|f| Shot { offset: f.offset.into(), aim: f.aim.into(), fov_deg: f.fov_deg })
+        .filter_map(|f| {
+            let (offset, aim) = (Vec3::from(f.offset), Vec3::from(f.aim));
+            // The body itself, not the point beside it that puts it on the left.
+            let (from, subject) = match &f.bone {
+                // The cast starts clear of the ground: a foot's bone is closer to it than the sphere is wide.
+                Some(name) => bone(name).map(|at| (at, at.with_y(at.y.max(settings.clearance_m * 1.5))))?,
+                None => (Vec3::ZERO, Vec3::Y * aim.y),
+            };
+            Some(Shot { offset: from + offset, subject, aim: from + aim, fov_deg: f.fov_deg })
+        })
         .collect();
     (!shots.is_empty()).then_some(FramingRequest { shots, clearance: settings.clearance_m, blend_s: settings.blend_s })
 }
@@ -241,9 +262,13 @@ fn info(item: &RecordId, name: &str, icon: &str, category: &str, weight: f32, va
         category: RecordId::new(category),
         rank: 0,
         line: None,
+        feel: None,
+        fits: Vec::new(),
         weight,
         value,
         icon: icon_path(icon),
+        model: None,
+        keywords: Vec::new(),
         stats: Vec::new(),
     }
 }
@@ -282,11 +307,15 @@ pub fn tabs(db: &RecordDb) -> Vec<InventoryTab> {
 pub struct CarryCatalog<'a> {
     pub db: &'a RecordDb,
     pub data: &'a InventoryData,
+    /// What fits which slot; without it nothing is offered to wear.
+    pub equip: Option<&'a mw_rpg::MwEquipRules>,
 }
 
 impl ItemCatalog for CarryCatalog<'_> {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
-        carry_info(self.db, self.data, &stack.item)
+        let mut info = carry_info(self.db, self.data, &stack.item);
+        info.fits = self.equip.map(|e| e.slots_of(&stack.item)).unwrap_or_default();
+        info
     }
 
     fn stats(&self) -> &[StatDef] {
@@ -294,16 +323,21 @@ impl ItemCatalog for CarryCatalog<'_> {
     }
 }
 
-/// [`ItemInfo`] of `item` for the Carry view. Its line is in the install's own words (GMSTs): a weapon's skill and hands, an
+/// [`ItemInfo`] of `item` for the Carry view. Its keywords, for the `inv.icon_rule` rows, are the record's own types: a weapon's
+/// skill and type ("longblade", "longbladetwoclose"), an armour's part and weight class ("cuirass", "heavy"), a garment's part
+/// ("ring"). Its line is in the install's own words (GMSTs): a weapon's skill and hands, an
 /// armour's weight class, a potion's effects; nothing else has one yet.
 pub fn carry_info(db: &RecordDb, data: &InventoryData, item: &RecordId) -> ItemInfo {
     let mut info = item_info(db, item);
     info.rank = data.category(&info.category).map_or(0, |c| c.rank);
+    info.model = crate::item_pictures::model(db, item);
     if let Some(w) = db.get::<Weapon>(item) {
         let d = &w.data;
         let best = d.chop_max.max(d.slash_max).max(d.thrust_max);
         info.stats.push((RecordId::new("damage"), f64::from(best)));
         let skill = format!("{:?}", held::weapon_skill(d.weapon_type));
+        info.keywords = vec![RecordId::new(&skill), RecordId::new(&format!("{:?}", d.weapon_type))];
+        info.feel = Some(RecordId::new(&format!("{}.{skill}", info.category)));
         let skill = mw_rpg::checks::stat_name(db, &skill).unwrap_or(skill);
         let hands = if held::is_ammo(d.weapon_type) {
             None
@@ -315,12 +349,17 @@ pub fn carry_info(db: &RecordDb, data: &InventoryData, item: &RecordId) -> ItemI
         info.line = Some(hands.map_or(skill.clone(), |h| format!("{skill}, {h}")));
     } else if let Some(a) = db.get::<Armor>(item) {
         info.stats.push((RecordId::new("armor"), f64::from(a.data.armor_rating)));
-        let (gmst, fallback) = match equip::EquipRules::from_db(db).weight_class(a) {
+        let class = equip::EquipRules::from_db(db).weight_class(a);
+        info.feel = Some(RecordId::new(&format!("{}.{class:?}", info.category)));
+        let (gmst, fallback) = match class {
             WeightClass::Light => ("sLight", "Light"),
             WeightClass::Medium => ("sMedium", "Medium"),
             WeightClass::Heavy => ("sHeavy", "Heavy"),
         };
         info.line = Some(gmst_text(db, gmst, fallback));
+        info.keywords = vec![RecordId::new(&format!("{:?}", a.data.armor_type)), RecordId::new(&format!("{class:?}"))];
+    } else if let Some(c) = db.get::<Clothing>(item) {
+        info.keywords = vec![RecordId::new(&format!("{:?}", c.data.clothing_type))];
     } else if let Some(p) = db.get::<Alchemy>(item) {
         let mut names: Vec<String> = Vec::new();
         for effect in &p.effects {
@@ -337,16 +376,28 @@ pub fn carry_info(db: &RecordDb, data: &InventoryData, item: &RecordId) -> ItemI
 }
 
 /// The Carry view's model over the player's loadout, with what was picked up since marked new.
-fn carry_screen(db: &RecordDb, slots: &SlotTable, pc: &CharacterRpg, memory: &CarryMemory) -> InventoryScreen {
+fn carry_screen(
+    db: &RecordDb,
+    slots: &SlotTable,
+    pc: &CharacterRpg,
+    memory: &CarryMemory,
+    equip: Option<&mw_rpg::MwEquipRules>,
+) -> InventoryScreen {
     let data = inventory_data(db);
     let mut view = InventoryView::new(Holder::Player(PlayerId::HOST), data.tabs.clone(), 1.0, 1.0);
-    view.sync(&pc.loadout, slots, &CarryCatalog { db, data: &data });
+    view.sync(&pc.loadout, slots, &CarryCatalog { db, data: &data, equip });
     view.set_new(memory.new.clone());
     if let Some(tab) = view.tabs().iter().position(|t| Some(&t.id) == memory.tab.as_ref()) {
         view.set_tab(tab);
     }
     let mut screen = InventoryScreen::new(view).with_layout(InventoryLayout::Carry).with_data(data, memory.sort);
     screen.money = gold(pc);
+    if let Some(slot) = &memory.slot {
+        screen.focus_wear_slot(slot);
+    }
+    if memory.wear {
+        screen.switch_view();
+    }
     screen
 }
 
@@ -378,6 +429,9 @@ pub fn container_title(db: &RecordDb, record: &RecordId) -> String {
 pub struct CarryMemory {
     tab: Option<RecordId>,
     sort: usize,
+    /// The Wear view showed last, on this slot.
+    wear: bool,
+    slot: Option<RecordId>,
     /// Items picked up and not looked at since.
     new: HashSet<RecordId>,
 }
@@ -387,10 +441,15 @@ pub struct CarryMemory {
 pub struct CarryRecords<'w> {
     records: Res<'w, ItemRecords>,
     live: Option<Res<'w, LiveRecords>>,
+    equip: Option<Res<'w, crate::item_use::PcEquip>>,
 }
 
 impl CarryRecords<'_> {
-    fn db(&self) -> &RecordDb {
+    fn equip(&self) -> Option<&mw_rpg::MwEquipRules> {
+        self.equip.as_ref().map(|e| &e.0)
+    }
+
+    pub(crate) fn db(&self) -> &RecordDb {
         self.live.as_ref().map_or(&*self.records.0, |l| &*l.0)
     }
 }
@@ -411,10 +470,12 @@ pub fn note_new(mut taken: MessageReader<ItemsTaken>, mut memory: ResMut<CarryMe
 
 /// The open Carry view's tab, sort and looked-at items, for the next opening.
 pub fn remember(screens: Query<&InventoryScreen, Changed<InventoryScreen>>, mut memory: ResMut<CarryMemory>) {
-    for screen in screens.iter().filter(|s| s.layout == InventoryLayout::Carry) {
+    for screen in screens.iter().filter(|s| s.layout != InventoryLayout::Window) {
         let now = CarryMemory {
             tab: Some(screen.view.tabs()[screen.view.tab()].id.clone()),
             sort: screen.sort(),
+            wear: screen.layout == InventoryLayout::Wear,
+            slot: screen.wear_slot().cloned(),
             new: screen.view.new_items().clone(),
         };
         if *memory != now {
@@ -434,9 +495,19 @@ pub fn compare_focus(
 ) {
     let focused = events.read().filter(|e| matches!(e.intent, InventoryIntent::Focused(_))).count() > 0;
     let Some(equip) = equip.filter(|_| focused || rpg.is_changed()) else { return };
-    for mut screen in screens.iter_mut().filter(|s| s.layout == InventoryLayout::Carry) {
-        let catalog = CarryCatalog { db: records.db(), data: &screen.data };
-        let compare = screen.view.focus().and_then(|s| screen.view.compare(s, &rpg.state.pc.loadout, &equip.0, &catalog));
+    for mut screen in screens.iter_mut().filter(|s| s.layout != InventoryLayout::Window) {
+        let catalog = CarryCatalog { db: records.db(), data: &screen.data, equip: None };
+        let loadout = &rpg.state.pc.loadout;
+        // The Wear view compares with what its slot wears: the other hand's ring is another matter.
+        let slot = (screen.layout == InventoryLayout::Wear).then(|| screen.wear_slot()).flatten();
+        let slot = slot.and_then(|s| mw_rpg::slot_table().id(s.as_str()));
+        let compare = screen.focused().and_then(|s| {
+            let here = slot.and_then(|slot| equip.0.in_slot(&loadout.inventory().get(s)?.item, slot));
+            match &here {
+                Some(rules) => screen.view.compare(s, loadout, rules, &catalog),
+                None => screen.view.compare(s, loadout, &equip.0, &catalog),
+            }
+        });
         if screen.compare != compare {
             screen.compare = compare;
         }
@@ -445,11 +516,17 @@ pub fn compare_focus(
 
 /// A saved record file: the open Carry view takes the new tabs, categories, sorts and item texts.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn reload_data(live: Option<Res<LiveRecords>>, rpg: Res<Rpg>, slots: Res<PcSlots>, mut screens: Query<&mut InventoryScreen>) {
+fn reload_data(
+    live: Option<Res<LiveRecords>>,
+    rpg: Res<Rpg>,
+    slots: Res<PcSlots>,
+    equip: Option<Res<crate::item_use::PcEquip>>,
+    mut screens: Query<&mut InventoryScreen>,
+) {
     let Some(live) = live.filter(DetectChanges::is_changed) else { return };
-    for mut screen in screens.iter_mut().filter(|s| s.layout == InventoryLayout::Carry) {
+    for mut screen in screens.iter_mut().filter(|s| s.layout != InventoryLayout::Window) {
         let data = inventory_data(&live.0);
-        screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &CarryCatalog { db: &live.0, data: &data });
+        screen.view.refresh(&rpg.state.pc.loadout, &slots.0, &CarryCatalog { db: &live.0, data: &data, equip: equip.as_ref().map(|e| &e.0) });
         screen.set_data(data);
     }
 }
@@ -463,6 +540,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
         (&mut labels.verb_take_off, "inventory-verb-take-off"),
         (&mut labels.verb_sort, "inventory-verb-sort"),
         (&mut labels.inventory_empty, "inventory-empty"),
+        (&mut labels.view_wear, "inventory-view-wear"),
+        (&mut labels.view_carry, "inventory-view-carry"),
+        (&mut labels.wear_nothing, "inventory-wear-nothing"),
     ] {
         if localizer.0.has(key) {
             *field = localizer.0.format(key, None).into_owned();
@@ -488,7 +568,7 @@ fn toggle_inventory(
     if stack.0.is_open(SCREEN) {
         stack.0.close(SCREEN);
     } else if stack.0.top(Layer::Menu).is_none() {
-        open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory));
+        open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
     }
 }
 
@@ -512,7 +592,7 @@ fn open_at_start_once(
         let holder = Holder::Player(PlayerId::HOST);
         let _ = rpg.state.pc.apply(RpgCommand::AddItem { holder, item: RecordId::new(item), count, attrs: Attrs::new() });
     }
-    open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory));
+    open(&mut commands, &mut stack, &registry, carry_screen(records.db(), &slots.0, &rpg.state.pc, &memory, records.equip()));
 }
 
 /// Open screens follow the RPG state (a dialogue result, a take, a container move): the
@@ -523,6 +603,7 @@ pub fn sync_open(
     records: Res<ItemRecords>,
     live: Option<Res<LiveRecords>>,
     slots: Res<PcSlots>,
+    equip: Option<Res<crate::item_use::PcEquip>>,
     mut screens: Query<&mut InventoryScreen>,
     mut containers: Query<(&mut ContainerScreen, &OpenContainer)>,
 ) {
@@ -532,7 +613,7 @@ pub fn sync_open(
     let db = live.as_ref().map_or(&*records.0, |l| &*l.0);
     for mut screen in &mut screens {
         let screen = &mut *screen;
-        let catalog = CarryCatalog { db, data: &screen.data };
+        let catalog = CarryCatalog { db, data: &screen.data, equip: equip.as_ref().map(|e| &e.0) };
         screen.view.sync(&rpg.state.pc.loadout, &slots.0, &catalog);
         screen.money = gold(&rpg.state.pc);
     }
@@ -645,7 +726,7 @@ pub fn host_containers(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! Real data (skips without a Morrowind install): taking the Census office barrel puts
     //! Fargoth's ring in the inventory screen's view-model under its display name and icon.
     use std::sync::Arc;
@@ -654,6 +735,26 @@ mod tests {
     use sf_rpg::ActorKey;
 
     use super::*;
+
+    /// Every equipment slot has its row in the Wear view, and no row names a slot the game doesn't have.
+    #[test]
+    fn every_slot_has_a_layout_row() {
+        let mut db = RecordDb::new();
+        sf_ui_inventory::register_kinds(&mut db).unwrap();
+        let base = db.add_source("t", &[]);
+        for file in [
+            include_str!("../../../../superfargoth/base/framework/records/inventory.ron"),
+            include_str!("../../../base/records/inventory.ron"),
+        ] {
+            let out = sf_records::apply_record_file(&mut db, base, file, sf_records::RecordFormat::Ron).unwrap();
+            assert!(out.errors.is_empty(), "{:?}", out.errors);
+        }
+        let rows = InventoryData::from_db(&db).slots;
+        let table = mw_rpg::slot_table();
+        assert!(rows.iter().all(|(id, _)| table.id(id.as_str()).is_some()), "{rows:?}");
+        assert_eq!(rows.len(), (0..=u8::MAX).filter(|i| table.name(sf_rpg::SlotId(*i)).is_some()).count());
+    }
+
     use crate::inventory::take_all;
 
     /// U-P4: the inventory, container and journal pause the world while open (`OpenMW` pauses in
@@ -674,6 +775,10 @@ id = "b"
 value = { offset = [0.0, 1.0, 1.0], aim = [0.0, 1.0, 0.0], fov_deg = 30.0, order = 2 }
 [[define]]
 kind = "inv.framing"
+id = "c"
+value = { slots = ["hat"], bone = "top", offset = [0.0, 0.1, 0.8], aim = [-0.3, 0.0, 0.0], fov_deg = 35.0 }
+[[define]]
+kind = "inv.framing"
 id = "a"
 value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, order = 1 }
 "#;
@@ -686,10 +791,19 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         app.update();
         let cell = |app: &App| app.world().resource::<InventoryGridStyle>().quiet_cell;
         assert!((cell(&app) - 84.0).abs() < 1e-6);
-        let first = framing_request(&db, app.world().resource::<InventoryCameraSettings>()).expect("two framings");
-        assert!((first.blend_s - 0.3).abs() < 1e-6 && (first.clearance - 0.2).abs() < 1e-6, "{first:?}");
+        let no_bones = |_: &str| None;
+        let first = framing_request(&db, app.world().resource::<InventoryCameraSettings>(), None, no_bones).expect("two framings");
+        assert!((first.blend_s - 0.45).abs() < 1e-6 && (first.clearance - 0.2).abs() < 1e-6, "{first:?}");
         assert_eq!(first.shots.len(), 2);
         assert!((first.shots[0].fov_deg - 40.0).abs() < 1e-6, "lowest order first");
+        // A slot's shot is aimed at its bone where the body has it now; a body without the bone shows the whole of it.
+        let settings = *app.world().resource::<InventoryCameraSettings>();
+        let hat = RecordId::new("hat");
+        let top = framing_request(&db, &settings, Some(&hat), |b| (b == "top").then_some(Vec3::new(0.1, 1.7, 0.2))).unwrap();
+        assert_eq!(top.shots.len(), 3);
+        assert!((top.shots[0].subject - Vec3::new(0.1, 1.7, 0.2)).length() < 1e-6);
+        assert!((top.shots[0].offset - Vec3::new(0.1, 1.8, 1.0)).length() < 1e-6, "{:?}", top.shots[0]);
+        assert_eq!(framing_request(&db, &settings, Some(&hat), no_bones).unwrap().shots.len(), 2);
 
         let (blend, clearance) = {
             let t = app.world().resource::<Tunables>();
@@ -702,14 +816,17 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         t.write(size, 120.0_f32, SetBy::Console).unwrap();
         app.update();
         assert!((cell(&app) - 120.0).abs() < 1e-6, "the Carry view's cells follow their tunable");
-        let second = framing_request(&db, app.world().resource::<InventoryCameraSettings>()).unwrap();
+        let second = framing_request(&db, app.world().resource::<InventoryCameraSettings>(), None, no_bones).unwrap();
         assert!((second.blend_s - 0.8).abs() < 1e-6 && (second.clearance - 0.4).abs() < 1e-6, "{second:?}");
     }
 
     /// The game's own inventory rows on top of `db`.
-    fn shipped_rows(db: &mut RecordDb) {
+    pub(crate) fn shipped_rows(db: &mut RecordDb) {
         sf_ui_inventory::register_kinds(db).unwrap();
-        let base = db.add_source("bevyrrowind", &[]);
+        let base = db.add_source("framework", &[]);
+        let text = include_str!("../../../../superfargoth/base/framework/records/inventory.ron");
+        sf_records::apply_record_file(db, base, text, sf_records::RecordFormat::Ron).unwrap();
+        let base = db.add_source("bevyrrowind", &[base]);
         let text = mw_base::GAME.text("records/inventory.ron");
         let out = sf_records::apply_record_file(db, base, &text, sf_records::RecordFormat::Ron).unwrap();
         assert!(out.errors.is_empty(), "{:?}", out.errors);
@@ -774,7 +891,7 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         app.update();
 
         let world = app.world();
-        let screen = carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>());
+        let screen = carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>(), None);
         assert!(screen.view.is_new(axe) && !screen.view.is_new(club));
         let row = screen.view.row(axe).unwrap();
         assert_eq!(row.info.stat("damage"), Some(9.0));
@@ -793,9 +910,29 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         assert!((damage.delta - 4.0).abs() < 1e-6, "{damage:?}");
 
         let world = app.world();
-        let again = carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>());
+        let again = carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>(), None);
         assert_eq!(again.view.tab(), 1, "the last tab");
         assert!(!again.view.is_new(axe), "already looked at");
+        assert_eq!(again.layout, InventoryLayout::Carry);
+
+        // Closed while dressing the shield's slot: it opens there, and on Carry again once that was the last view.
+        let reopened = |app: &App| {
+            let world = app.world();
+            carry_screen(&db, &PcSlots::default().0, &world.resource::<Rpg>().state.pc, world.resource::<CarryMemory>(), None)
+        };
+        let shield = RecordId::new("carried_left");
+        {
+            let mut screen = app.world_mut().get_mut::<InventoryScreen>(id).unwrap();
+            screen.switch_view();
+            screen.focus_wear_slot(&shield);
+        }
+        app.update();
+        let again = reopened(&app);
+        assert_eq!((again.layout, again.wear_slot()), (InventoryLayout::Wear, Some(&shield)));
+        app.world_mut().get_mut::<InventoryScreen>(id).unwrap().switch_view();
+        app.update();
+        let again = reopened(&app);
+        assert_eq!((again.layout, again.wear_slot(), again.view.tab()), (InventoryLayout::Carry, Some(&shield), 1));
     }
 
     /// Owner 2026-12-16 (C sorted and changed the weather): a system behind `menu_has_keyboard` rests while the inventory

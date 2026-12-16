@@ -629,6 +629,7 @@ fn next_clip(items: &[Item], from: usize) -> Phase {
 
 /// The camera follows the actor (root motion moves it), after the animation applied this frame.
 #[allow(clippy::needless_pass_by_value)]
+// cameras: all (a viewer app has one)
 fn follow(preview: Res<Preview>, time: Res<Time>, actors: Query<&Transform, With<Animator>>, mut cameras: Query<&mut Transform, (With<Camera3d>, Without<Animator>)>) {
     let Some(at) = actors.iter().next().map(|t| t.translation) else { return };
     let target = Vec3::new(at.x, 0.95, at.z);

@@ -56,6 +56,7 @@ pub fn add(app: &mut App, level: &Level) {
         .add_systems(Update, stock);
     app.kit_action("add_bulk", |w, _| add_items(w, |db| bulk_items(db, BULK_STACKS), 1, "added"))
         .kit_action("fill", |w, _| add_items(w, |db| heaviest(db, FILL_RECORDS), FILL_COUNT, "filled"))
+        .kit_action("redraw_pictures", |w, _| mw_rpg_bevy::item_pictures::redraw(w))
         .kit_action("corner", |w, _| move_to(w, true))
         .kit_action("centre", |w, _| move_to(w, false))
         .kit_value("pack", |w| Some(KitValue::Text(pack_label(w))));

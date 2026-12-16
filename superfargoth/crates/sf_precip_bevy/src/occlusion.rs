@@ -36,7 +36,7 @@ use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{
     check_visibility_ranges, InheritedVisibility, SetViewVisibility, ViewVisibility, VisibilityRange, VisibilitySystems,
 };
-use bevy_camera::{Camera, Camera3d};
+use bevy_camera::Camera;
 use bevy_ecs::prelude::*;
 use bevy_image::{Image, ImageSampler};
 use bevy_light::{DirectionalLight, NotShadowCaster};
@@ -246,8 +246,8 @@ fn update(
     (mut frame, report): (ResMut<Frame>, Res<SunViewReport<Frame>>),
     mut stats: ResMut<PrecipOcclusionStats>,
     out: Option<ResMut<PrecipOcclusion>>,
-    lights: Query<(Entity, &DirectionalLight)>,
-    cameras: Query<(Entity, &Camera, &GlobalTransform), With<Camera3d>>,
+    lights: Query<(Entity, &DirectionalLight), Without<sf_view_bevy::Offscreen>>,
+    cameras: Query<(Entity, &Camera, &GlobalTransform), sf_view_bevy::GameView>,
     casters: Query<
         (Entity, &GlobalTransform, Option<&Aabb>, &InheritedVisibility, Option<&RenderEntity>, Option<&VisibilityRange>, Has<IndexedCasterBatch>),
         (Or<(With<Mesh3d>, With<IndexedCasterBatch>)>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>),

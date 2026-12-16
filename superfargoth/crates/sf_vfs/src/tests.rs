@@ -164,3 +164,14 @@ fn file_window_stays_inside_its_range() {
     vfs.open(&p("a.txt")).unwrap().read_to_string(&mut s).unwrap();
     assert_eq!(s, "hello");
 }
+
+#[test]
+fn the_fingerprint_follows_the_winners_it_is_asked_about() {
+    let source = |label: &str, files: &[&str]| files.iter().fold(MemSource::new(label), |m, f| m.with(f, *b"x"));
+    let of = |v: &Vfs| v.fingerprint(|p| p.as_str().starts_with("tex/"));
+    let base = || source("base", &["tex/a.dds", "tex/b.dds", "notes.txt"]);
+    let plain = of(&Vfs::builder().mount(base()).build());
+    assert_eq!(plain, of(&Vfs::builder().mount(base()).build()));
+    assert_eq!(plain, of(&Vfs::builder().mount(base()).mount(source("mod", &["notes.txt"])).build()), "not a file it is about");
+    assert_ne!(plain, of(&Vfs::builder().mount(base()).mount(source("mod", &["tex/a.dds"])).build()), "a replaced texture");
+}

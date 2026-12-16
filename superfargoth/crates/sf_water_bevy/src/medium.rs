@@ -446,7 +446,7 @@ pub fn surface_light(sun: Vec3, ambient: Vec3, settings: &WaterMediumSettings) -
 /// Keeps [`WaterBelow`] (U2): the switch and, while on, the light at the surface.
 pub(crate) fn below_light(
     settings: Res<WaterMediumSettings>,
-    lights: Query<crate::caustics::LightItem>,
+    lights: Query<crate::caustics::LightItem, Without<sf_view_bevy::Offscreen>>,
     global: Option<Res<GlobalAmbientLight>>,
     cameras: Query<Option<&AmbientLight>, With<WaterCamera>>,
     mut below: ResMut<WaterBelow>,
@@ -553,7 +553,7 @@ pub(crate) fn extract(
     ocean: Extract<Res<WaterLook>>,
     regions: Extract<Res<WaterRegionsInput>>,
     global_ambient: Extract<Option<Res<GlobalAmbientLight>>>,
-    (lights, frame): (Extract<Query<(&DirectionalLight, &GlobalTransform, Option<&DirectionalLightTexture>, Option<&WaterLightTransmittance>)>>, Extract<Res<WaterFrame>>),
+    (lights, frame): (Extract<Query<(&DirectionalLight, &GlobalTransform, Option<&DirectionalLightTexture>, Option<&WaterLightTransmittance>), Without<sf_view_bevy::Offscreen>>>, Extract<Res<WaterFrame>>),
     surfaces: Extract<Query<(&WaterSurface, &InheritedVisibility)>>,
     cameras: Extract<Query<CameraItem, With<bevy_camera::Camera3d>>>,
     view_medium: Option<ResMut<ViewMedium>>,

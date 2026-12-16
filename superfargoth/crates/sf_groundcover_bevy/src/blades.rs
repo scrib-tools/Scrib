@@ -447,6 +447,7 @@ pub fn sample_blade_wind(
 fn mark_grass_cameras(
     mut commands: Commands,
     tunables: Option<Res<Tunables>>,
+    // cameras: all (a camera opts in with GroundcoverViewer)
     cameras: Query<(Entity, Has<GroundcoverViewer>, Has<NoGrass>), With<Camera3d>>,
 ) {
     let enabled = tunables.is_some_and(|t| read(&t.0, &BLADES_ENABLED));

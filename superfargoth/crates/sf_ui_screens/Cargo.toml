@@ -15,6 +15,8 @@ bevy_asset.workspace = true
 bevy_color.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_image.workspace = true
+# The held state of the confirm action (hold to repeat).
+bevy_enhanced_input.workspace = true
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 bevy_input_focus = { workspace = true, features = ["std"] }
 bevy_math = { workspace = true, features = ["std"] }
@@ -41,7 +43,6 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["ui"] }
-bevy_enhanced_input.workspace = true
 
 [lints]
 workspace = true

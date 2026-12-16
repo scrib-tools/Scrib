@@ -221,3 +221,20 @@ fn fence_price_floors_and_never_goes_negative() {
     assert_eq!(fence_price(100, 1.0), 100);
     assert_eq!(fence_price(100, -1.0), 0);
 }
+
+/// What leaves takes the stolen pieces the honest ones do not cover, with their day; they come back as they were.
+#[test]
+fn stolen_lots_leave_with_the_pieces_and_come_back() {
+    let mut l = StolenLedger::default();
+    let ring = RecordId::new("ring");
+    let at = WorldPos::default();
+    for (day, count) in [(3, 1), (5, 2)] {
+        l.record_taken(Taken { item: ring.clone(), owner: OwnerKey::Actor(FARGOTH), count, day, at, currency: false, victim_dead: false });
+    }
+    let whole = l.clone();
+    assert!(l.leave(&ring, 2, 5).is_empty(), "two honest copies go first");
+    let lots = l.leave(&ring, 2, 3);
+    assert_eq!((lots.iter().map(|(_, l)| (l.day, l.count)).collect::<Vec<_>>(), l.stolen_count(&ring)), (vec![(3, 1), (5, 1)], 1));
+    l.put_back(&ring, lots);
+    assert_eq!((l.stolen_count(&ring), l.stolen_from(&ring, FARGOTH, None)), (whole.stolen_count(&ring), 3));
+}

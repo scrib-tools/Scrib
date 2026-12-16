@@ -10,6 +10,11 @@
 //! area), `apps/openmw/mwmechanics/spells.cpp` (`canUsePower`: 24 game hours) and
 //! `components/misc/constants.hpp` (`UnitsPerFoot` 21.33, so one foot is 0.3048 m with
 //! Morrowind's 64 units per yard).
+//!
+//! Eating an ingredient ([`map_ingredient`]) is ported from `OpenMW` tag openmw-0.49.0, commit
+//! `675146bd`: `apps/openmw/mwclass/ingredient.cpp` `Ingredient::use` 72-81 (no first effect: no
+//! action), `apps/openmw/mwmechanics/spellutil.cpp` `rollIngredientEffect` 162-215 and
+//! `apps/openmw/mwmechanics/spellcasting.cpp` `CastSpell::cast(const ESM::Ingredient*)` 450-475.
 
 use mw_stats::{ATTRIBUTES, SKILLS};
 use sf_effects::{
@@ -18,7 +23,7 @@ use sf_effects::{
 };
 use sf_records::{RecordDb, RecordId};
 use sf_stats::StatKey;
-use tes3::esp::{Alchemy, Effect, EffectRange, GameSetting, GameSettingValue, Spell, SpellFlags, SpellType};
+use tes3::esp::{Alchemy, Effect, EffectRange, Ingredient, GameSetting, GameSettingValue, Spell, SpellFlags, SpellType};
 
 use crate::mgef::{MwEffectInfo, MwEffects, flag};
 
@@ -156,10 +161,15 @@ fn info_of<'a>(fx: &'a MwEffects, e: &Effect) -> Result<&'a MwEffectInfo, i32> {
 
 /// The entry's skill or attribute, for effects that take one; other arguments are cleared.
 fn arg_of(info: &MwEffectInfo, e: &Effect, notes: &mut Vec<MapNote>) -> Option<ArgRef> {
+    arg_by_value(info, i32::from(e.skill as i8), i32::from(e.attribute as i8), notes)
+}
+
+/// [`arg_of`] from the raw skill and attribute numbers (`-1` = none).
+fn arg_by_value(info: &MwEffectInfo, skill: i32, attribute: i32, notes: &mut Vec<MapNote>) -> Option<ArgRef> {
     let (value, names): (i32, &[&str]) = if info.has(flag::TARGET_SKILL) {
-        (i32::from(e.skill as i8), &SKILLS[..])
+        (skill, &SKILLS[..])
     } else if info.has(flag::TARGET_ATTRIBUTE) {
-        (i32::from(e.attribute as i8), &ATTRIBUTES[..])
+        (attribute, &ATTRIBUTES[..])
     } else {
         return None;
     };
@@ -295,4 +305,69 @@ pub fn map_potion(fx: &MwEffects, potion: &Alchemy) -> (MwSource, Vec<MapNote>) 
         flags: SourceFlags::default(),
     };
     (source, notes)
+}
+
+/// What eating an ingredient comes to (`ingredient.cpp` `use`, `rollIngredientEffect`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum IngredientUse {
+    /// The first effect slot is empty: nothing happens, and nothing is used up.
+    NoEffect,
+    /// The first effect has no MGEF record here (the runtime does not know it): refused, nothing used up.
+    Unknown(i32),
+    /// The roll was above the chance: no effect (`sNotifyMessage50`), the ingredient is still used up.
+    Fizzled,
+    /// The first effect lands on the eater.
+    Effect(Box<MwSource>, Vec<MapNote>),
+}
+
+/// The chance of an ingredient's effect (`rollIngredientEffect`): `(alchemy + 0.2 intelligence + 0.1 luck) *
+/// fatigue_term` (`CreatureStats::getFatigueTerm`, [`mw_stats::fatigue_term`]).
+#[must_use]
+pub fn ingredient_chance(alchemy: f32, intelligence: f32, luck: f32, fatigue_term: f32) -> f32 {
+    (alchemy + 0.2 * intelligence + 0.1 * luck) * fatigue_term
+}
+
+/// An INGR record eaten, as `rollIngredientEffect` with index 0 (only the first effect is used; self range, no area).
+/// `chance` is [`ingredient_chance`], `roll` the draw 0 to 99 (`Misc::Rng::roll0to99`): above the chance, no effect.
+/// Else `y = roll / min(chance, 100) * 0.25 chance`; duration `int(y)` (1 for `NoDuration`), magnitude
+/// `floor(0.05 y / (0.1 base cost))` (`floor(y / (0.1 base cost))` for `NoDuration`), at least 1, and 1 for
+/// `NoMagnitude`. Where the source divides 0 by 0 (chance 0, roll 0) `y` is 0 here.
+#[must_use]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a roll is 0..=99; y is small and not negative")]
+pub fn map_ingredient(fx: &MwEffects, ingredient: &Ingredient, chance: f32, roll: u32) -> IngredientUse {
+    let d = &ingredient.data;
+    let raw = d.effects[0] as i32;
+    if raw < 0 {
+        return IngredientUse::NoEffect;
+    }
+    let Some(info) = usize::try_from(raw).ok().and_then(|i| fx.info(i)).filter(|i| i.has_record) else {
+        return IngredientUse::Unknown(raw);
+    };
+    if roll as f32 > chance {
+        return IngredientUse::Fizzled;
+    }
+    let y = if chance > 0.0 { roll as f32 / chance.min(100.0) * (0.25 * chance) } else { 0.0 };
+    let no_duration = info.has(flag::NO_DURATION);
+    let duration = if no_duration { 1.0 } else { y.trunc() };
+    let magnitude = if info.has(flag::NO_MAGNITUDE) {
+        1.0
+    } else if no_duration {
+        (y / (0.1 * info.base_cost)).floor().max(1.0)
+    } else {
+        ((0.05 * y) / (0.1 * info.base_cost)).floor().max(1.0)
+    };
+    let mut notes = Vec::new();
+    let arg = arg_by_value(info, d.skills[0] as i32, d.attributes[0] as i32, &mut notes);
+    let mut effects = EffectList::new();
+    effects.push(EffectEntry { effect: info.key.clone(), arg, range: Range::OnSelf, area: 0.0, duration, magnitude: (magnitude, magnitude) });
+    let source = MwSource {
+        id: RecordId::new(&ingredient.id),
+        class: SourceClass::Consumable,
+        recharge: None,
+        affliction: None,
+        effects,
+        cost: None,
+        flags: SourceFlags::default(),
+    };
+    IngredientUse::Effect(Box::new(source), notes)
 }

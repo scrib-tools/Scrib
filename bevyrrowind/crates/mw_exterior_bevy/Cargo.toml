@@ -132,6 +132,8 @@ tes3 = { workspace = true, features = ["esp"] }
 toml.workspace = true
 # Levels, kits and scenes are read from the game's base folder (base content slice 5).
 mw_base.workspace = true
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
@@ -139,6 +141,10 @@ workspace-hack.workspace = true
 mw_effects.workspace = true
 # The shared real-install fixture, loaded once per test process (crate-splits.md section 3).
 mw_testkit.workspace = true
+# The inventory scene's proof (`level/inventory_lab_tests.rs`); already in the graph through `mw_rpg_bevy`.
+mw_rpg.workspace = true
+sf_rpg.workspace = true
+sf_ui_inventory.workspace = true
 # `terrain_blend_reach_tests`: the bake's cell tables and chains (what stands around the scene's camera).
 sf_scene.workspace = true
 # `level/water_lab` tests (WT-5a): the placed props' meshes (emitters, bounds) on the real install.

@@ -57,7 +57,6 @@ use bevy_camera::visibility::RenderLayers;
 use bevy_camera_controller::free_camera::FreeCamera;
 use bevy_app::prelude::*;
 use bevy_asset::prelude::*;
-use bevy_camera::prelude::*;
 use bevy_color::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::prelude::*;
@@ -880,7 +879,7 @@ fn throw_ball(
     keys: Res<ButtonInput<KeyCode>>,
     holders: Query<&Holder>,
     mut commands: Commands,
-    camera: Query<(&CellCoord, &Transform, &ChildOf, Option<&RenderLayers>), With<Camera3d>>,
+    camera: Query<(&CellCoord, &Transform, &ChildOf, Option<&RenderLayers>), sf_view_bevy::GameView>,
     active: Res<ActiveWorldspace>,
     mut physics: ResMut<Physics>,
     mut balls: ResMut<Balls>,

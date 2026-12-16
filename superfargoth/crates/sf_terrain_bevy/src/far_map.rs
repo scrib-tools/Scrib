@@ -142,7 +142,7 @@ pub(crate) fn update_far_map(
     heights_map: Res<TerrainHeightsMap>,
     origin: Res<TerrainOrigin>,
     camera: Query<&GlobalTransform, With<TerrainCamera>>,
-    lights: Query<(&DirectionalLight, &GlobalTransform)>,
+    lights: Query<(&DirectionalLight, &GlobalTransform), Without<sf_view_bevy::Offscreen>>,
     switches: Option<Res<FeatureSwitches>>,
     tunables: Option<Res<Tunables>>,
 ) {

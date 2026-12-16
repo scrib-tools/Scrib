@@ -65,6 +65,7 @@ pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod trade;
+pub mod wear;
 pub mod widgets;
 
 pub mod demo;
@@ -87,7 +88,7 @@ pub use container::{
 };
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
 pub use hud::{HudBar, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
-pub use inventory::{InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryScreen};
+pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
 pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
@@ -115,6 +116,7 @@ pub use trade::{
     ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeBarRoot, TradeButton, TradeLinePart,
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
+pub use wear::{WearParts, WearSlotCell, WearState};
 pub use widgets::{ScreenColors, StatBar};
 
 /// Ordering of the screens' systems in `Update`, after the router's dispatch.
@@ -177,6 +179,10 @@ impl Plugin for SfScreensPlugin {
             .add_observer(inventory::on_cell_drag_end)
             .add_observer(inventory::on_cell_drop)
             .add_observer(inventory::on_inventory_removed)
+            .add_observer(inventory::on_screen_closed)
+            .add_observer(wear::on_slot_over)
+            .add_observer(wear::on_slot_out)
+            .add_observer(wear::on_slot_press)
             .add_observer(inventory::on_scrollbar_press)
             .add_observer(inventory::on_scrollbar_drag)
             .add_observer(inventory::on_scrollbar_drag_end)
@@ -199,6 +205,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(trade::on_trade_removed)
             .add_observer(service_list::on_service_part)
             .add_observer(service_list::on_service_row_over)
+            .add_message::<sf_ui_bevy::motion::UiFeelEvent>()
+            .configure_sets(Update, sf_ui_bevy::motion::UiMotionSystems.after(ScreenSystems::Sync))
             .configure_sets(
                 Update,
                 (
@@ -234,7 +242,7 @@ impl Plugin for SfScreensPlugin {
                 (
                     dialogue::dialogue_input,
                     keybinds::keybinds_input,
-                    inventory::inventory_input,
+                    (inventory::inventory_input, wear::rest_on_slot, inventory::repeat_held_verb).chain(),
                     container::container_input,
                     trade::trade_input,
                     service_list::service_list_input,
@@ -255,7 +263,7 @@ impl Plugin for SfScreensPlugin {
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
                     (inventory::sync_inventory, inventory::sync_scrollbars).chain(),
-                    carry::sync_carry,
+                    (carry::sync_carry, wear::sync_wear).chain(),
                     container::sync_container,
                     trade::sync_trade,
                     service_list::sync_service_list,

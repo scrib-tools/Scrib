@@ -74,7 +74,7 @@ fn answer(mut uses: MessageReader<PlayerItemUse>, rpg: Option<Res<Rpg>>, mut out
         let id = RecordId::new(POTION);
         let stack = rpg.as_deref().and_then(|r| r.state.pc.loadout.inventory().stacks().iter().find(|s| s.item == id).map(|s| s.id));
         if let Some(stack) = stack {
-            out.write(UseItemRequest { player: PlayerId::HOST, stack });
+            out.write(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
         } else {
             warn!("sparring: the drink found no {POTION} left");
         }

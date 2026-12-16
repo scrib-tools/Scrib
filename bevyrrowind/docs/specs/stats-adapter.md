@@ -135,7 +135,7 @@ Health-Magicka-Fatigue = `PoolAdjust { below_zero: true }`, inverted on end; For
 - **HUD** (built S5): bars from roles on the local player's sheet; `PlayerVitals` removed, magicka live.
 - **Dialogue** (built S6: `mw_rpg::stats`, host `DialogueSheets`; the neutral list: stats-as-built.md "S6"): `MwView::function` for `PcLevel`, `PcHealth`/`PcMagicka`/`PcFatigue`(`Percent`), the 8 attribute and 27
   skill `Pc*` functions, `PcReputation`, `PcCrimeLevel` (= the current jurisdiction's bounty, crime-adapter "Jurisdictions (A3b)"), `PcExpelled`, speaker `Level`/`Reputation`/
-  `HealthPercent`, `RankRequirement`, `FactionRankDifference`; `player_rank` from groups; `PcClothingModifier` from the loadout (scaffold `StartingClothesFallback`). `PlayerStatsPlaceholder` gone.
+  `HealthPercent`, `RankRequirement`, `FactionRankDifference`; `player_rank` from groups; `PcClothingModifier` from the loadout. `PlayerStatsPlaceholder` gone.
 - **MWScript** (`mwscript/statsextensions.cpp` 81-490, 610-1100): `Get<Attr>`/`Get<Skill>` = modified; `Set<..>` = base;
   `Mod<..>` = base + delta; `Get<Dyn>` = current (magicka ≥ 0); `Set<Dyn>` = base, current = max (both flags);
   `Mod<Dyn>` = base + delta (≥ 0 except fatigue) and current + delta (both flags); `ModCurrent<Dyn>` = current + delta,

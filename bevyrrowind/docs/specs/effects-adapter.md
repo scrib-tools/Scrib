@@ -112,6 +112,10 @@ handler that re-applies its harmful effects each period. Levitate is removed whe
 | skill use | `Spellcast_Success` on success, player only, if `spellIncreasesSkill` (332) | same through `UseSkill` |
 | `mw.effects.item_charge` | `getEffectiveEnchantmentCastCost` (96) | same |
 
+## Eating an ingredient (INV5)
+
+`map_ingredient(fx, ingr, chance, roll)` (OpenMW 0.49.0 `675146bd`, `rollIngredientEffect`): only the first effect; none or no MGEF record: refused, nothing used up. Chance `(alchemy + 0.2 int + 0.1 luck) x fatigue term`; a roll 0 to 99 above it: no effect, the piece used up (`sNotifyMessage50`). Else `y = roll / min(chance, 100) x 0.25 chance`, duration `int(y)` (1 for NoDuration), magnitude `floor(0.05 y / (0.1 cost))` (`floor(y / (0.1 cost))` for NoDuration), at least 1, 1 for NoMagnitude. A 0/0 in `y` is 0. No Alchemy experience: that path does not exist in OpenMW.
+
 ## Potion use
 
 Inventory "use" on an ALCH: glue removes one from the stack and sends `Inflict { source: alch id, caster: self,

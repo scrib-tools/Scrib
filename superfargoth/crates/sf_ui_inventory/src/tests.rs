@@ -91,9 +91,13 @@ impl ItemCatalog for Catalog {
             category: id(category),
             rank: 0,
             line: None,
+            feel: None,
+            fits: Vec::new(),
             weight,
             value,
             icon: Some(format!("icons/{}.dds", stack.item)),
+            model: None,
+            keywords: Vec::new(),
             stats: stats.iter().map(|(k, v)| (id(k), *v)).collect(),
         }
     }
@@ -616,10 +620,14 @@ impl ItemCatalog for HoardCatalog {
             category: id(&format!("cat{}", n % 8)),
             rank: 0,
             line: None,
+            feel: None,
+            fits: Vec::new(),
             #[allow(clippy::cast_precision_loss)]
             weight: (n % 50) as f32 * 0.5,
             value: i64::from(n % 300),
             icon: None,
+            model: None,
+            keywords: Vec::new(),
             stats: vec![(id("damage"), f64::from(n % 40))],
         }
     }
@@ -793,9 +801,21 @@ fn the_shipped_framings_load_in_order() {
     let text = include_str!("../../../base/framework/records/inventory.ron");
     let outcome = sf_records::apply_record_file(&mut db, source, text, sf_records::RecordFormat::Ron).unwrap();
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    let all = crate::framings(&db);
+    let all = crate::framings(&db, None);
     assert_eq!(all.len(), 3);
     assert!(all.windows(2).all(|w| w[0].offset[2] > w[1].offset[2]), "wide first, close last");
+    // The middle of the left third, whatever the shot: the body's side offset is two thirds of half the picture (16:9).
+    for f in &all {
+        let half = (f.fov_deg.to_radians() / 2.0).tan() * 16.0 / 9.0 * f.offset[2];
+        assert!((-f.aim[0] / half - 2.0 / 3.0).abs() < 0.03, "{f:?}");
+    }
+    // A slot's own shot goes first and shows for that slot only.
+    let row = r#"[define(kind: "inv.framing", id: "toes", value: (slots: ["toe_ring"], bone: Some("toe"), offset: (0.0, 0.2, 1.0), aim: (0.0, 0.0, 0.0), fov_deg: 30.0, order: 9))]"#;
+    let more = db.add_source("mod", &[source]);
+    assert!(sf_records::apply_record_file(&mut db, more, row, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    let toes = crate::framings(&db, Some(&"toe_ring".into()));
+    assert_eq!((toes.len(), toes[0].bone.as_deref()), (4, Some("toe")));
+    assert_eq!(crate::framings(&db, Some(&"hat".into())).len(), 3);
     // Its tabs and sorts too: everything first, the worn items last; sorted by type unless the player says otherwise.
     let data = InventoryData::from_db(&db);
     let tabs: Vec<&str> = data.tabs.iter().map(|t| t.id.as_str()).collect();

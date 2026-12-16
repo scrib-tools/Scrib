@@ -304,6 +304,21 @@ impl Vfs {
         self.index.keys()
     }
 
+    /// A number that changes when the winner of one of the files `keep` takes does: its source, its size or its date (no
+    /// file is read). A file inside an archive has neither size nor date: the archive's label stands for it.
+    pub fn fingerprint(&self, keep: impl Fn(&VfsPath) -> bool) -> u64 {
+        use std::hash::{Hash, Hasher};
+        // Fixed keys: the same files give the same number in every run.
+        let mut hash = std::hash::DefaultHasher::new();
+        for (path, providers) in &self.index {
+            if let Some(winner) = providers.last().filter(|_| keep(path)) {
+                let source = self.source(*winner);
+                (path.as_str(), source.label(), source.stat(path)).hash(&mut hash);
+            }
+        }
+        hash.finish()
+    }
+
     pub fn stats(&self) -> Vec<SourceStats> {
         let mut stats: Vec<SourceStats> = self
             .sources

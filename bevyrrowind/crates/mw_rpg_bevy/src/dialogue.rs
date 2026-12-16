@@ -25,8 +25,8 @@ use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use mw_rpg::{
-    ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets, MwSlot,
-    MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, record_outfit, MwLookRules,
+    ActorFacts, BoundItems, DispositionExtras, DispositionInput, GlobalNumber, MwDialogue, MwRuleDialogue, MwResults, MwSheets,
+    MwAi, MwView, MwWorld, NoSheets, NpcStates, PersuasionSession, ResultCall, ResultEffect, ResultRunner, ResultState, ScriptVar, Target, VarType, clothing_value, rank_name, MwLookRules,
 };
 use mw_rpg::checks::PackTexts;
 use mw_rpg::replies::PackReplies;
@@ -59,7 +59,7 @@ use sf_world_bevy::StreamCell;
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
-use sf_rpg::{Loadout, PlayerKey};
+use sf_rpg::PlayerKey;
 use sf_rpg::rules::{FactPath, FactValue};
 use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
@@ -213,15 +213,6 @@ struct Content {
     exterior_names: HashMap<(i32, i32), String>,
     actors: HashMap<ActorKey, Actor>,
     player: ActorFacts,
-    /// Scaffold `StartingClothesFallback`: `PcClothingModifier` while the player's loadout
-    /// wears nothing, the value of the `player` record's armor and clothing. The body wears
-    /// them (`mw_actors` dresses the avatar from the record) but the RPG loadout starts empty,
-    /// so without this every NPC greets a naked player. Removal path: the new game puts the
-    /// record's starting inventory, equipped, in `RpgState::pc`.
-    starting_clothes: u64,
-    /// The same scaffold for `player.look.*`: the `player` record's outfit, worn while the
-    /// loadout wears nothing.
-    starting_outfit: Loadout,
     /// How worn items look (`player.look.attire`, DQ-43b).
     look: MwLookRules,
     /// The `mw.look.attire_full_gold` value `look` was built with.
@@ -440,16 +431,12 @@ impl MwView for View<'_> {
         self.s.pc.loadout.count(item)
     }
 
-    /// `player.look.*` over what the player wears (the record's outfit while nothing is worn,
-    /// as `PcClothingModifier`). TODO(co-op): `RpgState::pc` is the host's loadout.
+    /// `player.look.*` over what the player wears. TODO(co-op): `RpgState::pc` is the host's loadout.
     fn look(&self, player: PlayerId, path: &FactPath) -> FactValue {
         if player != PlayerId::HOST {
             return FactValue::Missing;
         }
-        let loadout = &self.s.pc.loadout;
-        let wears = loadout.equipped().any(|(slot, _)| slot.0 <= MwSlot::Belt as u8);
-        let worn = if wears { loadout } else { &self.c.starting_outfit };
-        sf_rpg::look::look_fact(&self.c.look, sf_rpg::look::worn(worn), path)
+        sf_rpg::look::look_fact(&self.c.look, sf_rpg::look::worn(&self.s.pc.loadout), path)
     }
 
     /// No deaths tracked yet (Phase 3 combat).
@@ -472,9 +459,7 @@ impl MwView for View<'_> {
     #[allow(clippy::cast_precision_loss)] // item values are far below 2^24
     fn function(&self, ctx: &ConversationCtx, function: FilterFunction) -> Option<f32> {
         if function == FilterFunction::PcClothingModifier {
-            let loadout = &self.s.pc.loadout;
-            let wears = loadout.equipped().any(|(slot, _)| slot.0 <= MwSlot::Belt as u8);
-            let value = if wears { clothing_value(&self.c.records, loadout) } else { self.c.starting_clothes };
+            let value = clothing_value(&self.c.records, &self.s.pc.loadout);
             return (ctx.player == PlayerId::HOST).then_some(value as f32);
         }
         if function == FilterFunction::Alarmed && self.c.alarmed.contains(&ctx.speaker) {
@@ -630,11 +615,8 @@ impl Rpg {
             .filter(|(_, c)| !c.is_interior() && !c.name.is_empty())
             .map(|(_, c)| (c.data.grid, c.name.clone()))
             .collect();
-        let starting_outfit = records.get::<Npc>(&id("player")).map_or_else(Loadout::new, |p| record_outfit(&records, p));
-        let starting_clothes = clothing_value(&records, &starting_outfit);
         let look_full_gold = look::ATTIRE_FULL_GOLD.default_value();
         let look = MwLookRules::from_records(&records, f64::from(look_full_gold));
-        info!("dialogue: PcClothingModifier is {starting_clothes} (the player record's clothes) while nothing is worn (scaffold StartingClothesFallback)");
         // Scaffold `PlayerFactsPlaceholder` (no character generation yet): a nameless,
         // raceless player, so race/sex filters stay neutral. Removal path: chargen (M7).
         let player = ActorFacts {
@@ -657,8 +639,6 @@ impl Rpg {
                 exterior_names,
                 actors: HashMap::new(),
                 player,
-                starting_clothes,
-                starting_outfit,
                 look,
                 look_full_gold,
                 chargen_locals: HashMap::new(),
@@ -787,6 +767,16 @@ impl Rpg {
             self.content.chargen_locals.insert(id(HANDOFF_SPEAKER), locals);
         }
         topics
+    }
+
+    /// The `player` record's clothes into the player's bag, worn where the slot is free
+    /// ([`mw_rpg::give_outfit`]): a new game, and once for a save from before they were in the
+    /// bag (`mw_saves_bevy`, `PLAYER_EXT_VERSION` 2). They are no pickup, so nothing marks them new.
+    pub fn give_starting_outfit(&mut self) {
+        let records = &self.content.records;
+        if let Some(player) = records.get::<Npc>(&id("player")) {
+            mw_rpg::give_outfit(records, player, &mut self.state.pc.loadout);
+        }
     }
 
     /// The loaded records (the console's `CenterOnCell` reads CELL, REGN, LAND and GMST).
@@ -1256,6 +1246,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             return;
         }
     };
+    rpg.give_starting_outfit();
     let granted = rpg.skip_chargen();
     info!("new game without chargen: {} topics from the chargen hand-off", granted.len());
     global_scripts::add(app, &mut rpg);
@@ -1957,6 +1948,7 @@ mod tests {
         let db = Arc::new(content.db);
         let sheets = NewGameSheets::from_db(db.clone()).unwrap();
         let mut rpg = Rpg::new(db).unwrap();
+        rpg.give_starting_outfit(); // undressed, every NPC only says "Cover yourself!"
         assert_eq!(rpg.exterior_name((-2, -9)), Some("Seyda Neen"));
         assert!(rpg.add_actor(FARGOTH, &id("fargoth"), "Seyda Neen"));
         assert!(rpg.add_actor(ARRILLE, &id("arrille"), "Seyda Neen"));
@@ -2031,9 +2023,11 @@ mod tests {
 
         // The report: before the grant the door guard lists only what his greeting named.
         let mut before = Rpg::new(db.clone()).unwrap();
+        before.give_starting_outfit();
         assert!(!has(&topics_of(&mut before, "chargen door guard"), &basics[..1]));
 
         let mut rpg = Rpg::new(db).unwrap();
+        rpg.give_starting_outfit();
         let granted = rpg.skip_chargen();
         eprintln!("granted: {granted:?}");
         assert_eq!(rpg.state.globals.get(&id("chargenstate")), Some(&-1.0));
@@ -2118,5 +2112,29 @@ mod tests {
         rpg.state.locals.insert((sellus, state.clone()), 3.0);
         assert!(rpg.add_actor(sellus, &id("chargen captain"), cell));
         assert_eq!(rpg.state.locals.get(&(sellus, state)), Some(&3.0));
+    }
+
+    /// INV-6b: the game's new-game path (`add`) puts the `player` record's clothes in the bag, worn.
+    #[test]
+    fn a_new_game_starts_in_the_starting_clothes_worn() {
+        use tes3::esp::{Clothing, ClothingData, ClothingType, FixedString};
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        for (item, clothing_type) in [("shirt", ClothingType::Shirt), ("pants", ClothingType::Pants), ("shoes", ClothingType::Shoes)] {
+            let data = ClothingData { clothing_type, ..Default::default() };
+            db.define(src, id(item), Clothing { id: item.into(), data, ..Default::default() }).unwrap();
+        }
+        let inventory = ["shirt", "pants", "shoes"].map(|i| (1, FixedString(i.into()))).to_vec();
+        db.define(src, id("player"), Npc { id: "player".into(), inventory, ..Default::default() }).unwrap();
+        let mut app = App::new();
+        add(&mut app, Some(Arc::new(db)), None, None);
+        let rpg = app.world().resource::<Rpg>();
+        let mut worn: Vec<_> = mw_rpg::worn_items(&rpg.state.pc.loadout).iter().map(|i| i.as_str().to_owned()).collect();
+        worn.sort();
+        assert_eq!(worn, ["pants", "shirt", "shoes"]);
+        let mut bag: Vec<_> = rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.item.as_str().to_owned(), s.count)).collect();
+        bag.sort();
+        assert_eq!(bag, [("pants".to_owned(), 1), ("shirt".to_owned(), 1), ("shoes".to_owned(), 1)]);
     }
 }

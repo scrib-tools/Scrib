@@ -45,7 +45,7 @@ use bevy_camera::visibility::{
     CubemapVisibleEntities, InheritedVisibility, NoCpuCulling, NoFrustumCulling, RenderLayers, SetViewVisibility,
     ViewVisibility, VisibilityRange, VisibilitySystems,
 };
-use bevy_camera::{Camera, Camera3d};
+use bevy_camera::Camera;
 use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -869,7 +869,7 @@ fn admit_lamps(
         Option<Res<crate::local_shadows::LocalShadowsSettings>>,
     ),
     (mut state, mut store): (ResMut<LampCacheState>, ResMut<PointShadowCacheStore>),
-    cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    cameras: Query<(&Camera, &GlobalTransform), sf_view_bevy::GameView>,
     mut lamps: Query<LampItem>,
     casters: Casters,
 ) {
@@ -1282,7 +1282,7 @@ fn track_lamps(
         Option<Res<PointShadowFaceCull>>,
         Option<Res<DiagCounters>>,
     ),
-    cameras: Query<(&Camera, &GlobalTransform, Option<&Frustum>), With<Camera3d>>,
+    cameras: Query<(&Camera, &GlobalTransform, Option<&Frustum>), sf_view_bevy::GameView>,
     mut lamps: Query<CachedLampItem>,
     casters: Casters,
     (changed, mut removed, mut removed_batches, shadowless, mut static_changes): (

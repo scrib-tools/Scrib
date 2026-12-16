@@ -61,7 +61,7 @@ fn draw(
     traces: Res<AiTraces>,
     library: Res<AiLibrary>,
     actors: Query<(&AiActor, &GlobalTransform)>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
+    cameras: Query<(&Camera, &GlobalTransform), Without<sf_view_bevy::Offscreen>>,
     mut gizmos: Gizmos,
 ) {
     let Some(key) = selected.0 else { return };

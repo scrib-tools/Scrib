@@ -60,6 +60,8 @@ bevy_text = { workspace = true, optional = true }
 bevy_transform = { workspace = true, optional = true, features = ["std", "bevy-support"] }
 bevy_ui = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true, features = ["std"] }
+# `Offscreen`: cameras that do not show the game.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

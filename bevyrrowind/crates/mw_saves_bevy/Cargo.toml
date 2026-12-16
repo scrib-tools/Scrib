@@ -71,6 +71,13 @@ sf_stats_bevy.workspace = true
 sf_vfs.workspace = true
 # The global scripts round trip: fixture script, start and journal records.
 tes3 = { workspace = true, features = ["esp"] }
+# The drop round trip through a real save file: the take, the stolen mark, the loose item blob.
+mw_crime_bevy.workspace = true
+mw_interaction.workspace = true
+mw_scripts_bevy.workspace = true
+sf_crime.workspace = true
+postcard.workspace = true
+sf_script_bevy.workspace = true
 
 [lints]
 workspace = true

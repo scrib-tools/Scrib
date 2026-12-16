@@ -66,7 +66,7 @@ use std::time::Instant;
 
 use bevy_app::{App, FixedUpdate, Plugin, Startup, Update};
 use bevy_camera::visibility::Visibility;
-use bevy_camera::{Camera, Camera3d};
+use bevy_camera::Camera;
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_input::ButtonInput;
@@ -1075,7 +1075,7 @@ fn show_click_dot(mode: Option<Res<PlayerMode>>, mut dots: Query<&mut Visibility
 fn click(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
-    cameras: Query<(Entity, &Camera, &GlobalTransform), With<Camera3d>>,
+    cameras: Query<(Entity, &Camera, &GlobalTransform), sf_view_bevy::GameView>,
     pos_of: WorldPosOf,
     mut takeovers: ResMut<Takeovers>,
     mode: Option<Res<PlayerMode>>,

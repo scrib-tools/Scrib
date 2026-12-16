@@ -199,6 +199,17 @@ impl PlacementOverlay {
         }
     }
 
+    /// [`Self::mark`] for a change made by play: a spawned placement with no stamp (a player put
+    /// it there) keeps none, as a reset would forget it whole, unless `class` is
+    /// [`ResetClass::Ephemeral`] (a spill takes its first stamp that way). Returns whether it marked.
+    pub fn mark_change(&mut self, id: PlacementId, class: ResetClass, born_ms: u64) -> bool {
+        if class != ResetClass::Ephemeral && self.is_spawned(id) && !self.deltas.contains_key(&id) {
+            return false;
+        }
+        self.mark(id, class, born_ms);
+        true
+    }
+
     /// `id`'s reset stamp, if any.
     pub fn delta(&self, id: PlacementId) -> Option<Delta> {
         self.deltas.get(&id).copied()

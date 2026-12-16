@@ -95,6 +95,25 @@ fn a_delta_expires_once_its_window_has_passed() {
     assert_eq!(ResetClass::from_id(200), ResetClass::Pinned);
 }
 
+/// `mark_change`: a dropped (spawned, unstamped) item is never stamped by a change, so a reset never forgets it.
+#[test]
+fn a_change_never_stamps_a_spawned_placement_that_has_no_stamp_except_a_spill() {
+    let mut o = PlacementOverlay::new();
+    let dropped = o.spawn(ws("world"), placement("dropped", DVec3::new(1.0, 1.0, 1.0), None, PlacementClass::Dynamic));
+    for class in [ResetClass::State, ResetClass::Broken, ResetClass::Burnt] {
+        assert!(!o.mark_change(dropped, class, 5));
+        assert_eq!(o.delta(dropped), None, "{class:?}");
+    }
+    // A spill takes its first stamp; later changes restamp it.
+    assert!(o.mark_change(dropped, ResetClass::Ephemeral, 5));
+    assert_eq!(o.delta(dropped).map(|d| d.class), Some(ResetClass::Ephemeral));
+    assert!(o.mark_change(dropped, ResetClass::Broken, 9));
+    // An authored placement is stamped by any class.
+    let authored = placement("authored", DVec3::new(2.0, 1.0, 1.0), None, PlacementClass::Dynamic);
+    assert!(o.mark_change(authored.id, ResetClass::State, 5));
+    assert_eq!(o.delta(authored.id).map(|d| d.class), Some(ResetClass::State));
+}
+
 /// `IN15a`: a cell load resets the cell's stamped deltas whose window passed, whole, and nothing
 /// else: a broken (removed) crate comes back, a moved chair goes home, a spawned item is
 /// forgotten, a door's state blob is cleared; unstamped, pinned and other-cell changes stay.

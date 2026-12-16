@@ -15,12 +15,20 @@ pub struct ItemInfo {
     pub rank: i32,
     /// One line about it, already localised ("Long blade, one-handed").
     pub line: Option<String>,
+    /// What it feels like in the hand: the variant of the `ui.feel` rows it plays ("armor.heavy"); `None`: its category.
+    pub feel: Option<RecordId>,
     /// Weight of one piece, in the game's units.
     pub weight: f32,
     /// Value of one piece, in the game's currency.
     pub value: i64,
     /// Icon path in the VFS.
     pub icon: Option<String>,
+    /// Its model's path in the VFS, which its picture is drawn from.
+    pub model: Option<String>,
+    /// The game's words for what kind of thing it is beside its category ("shield", "ring"): `inv.icon_rule` rows match them.
+    pub keywords: Vec<RecordId>,
+    /// The equipment slots it can go in, by name (the game's equip rules); none: it can't be worn.
+    pub fits: Vec<RecordId>,
     /// Comparable stats of one piece (damage, armour rating, condition), keyed by
     /// [`StatDef::id`]; columns read them as `stat.<id>`.
     pub stats: Vec<(RecordId, f64)>,

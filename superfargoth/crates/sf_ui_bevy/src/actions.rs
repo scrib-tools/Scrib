@@ -38,12 +38,14 @@ pub enum UiAction {
     Context2,
     Context3,
     Context4,
+    /// The screen's other view (the inventory's Wear and Carry).
+    SwitchView,
     OpenMenu,
     OpenMap,
 }
 
 impl UiAction {
-    pub const ALL: [UiAction; 15] = [
+    pub const ALL: [UiAction; 16] = [
         UiAction::NavUp,
         UiAction::NavDown,
         UiAction::NavLeft,
@@ -57,6 +59,7 @@ impl UiAction {
         UiAction::Context2,
         UiAction::Context3,
         UiAction::Context4,
+        UiAction::SwitchView,
         UiAction::OpenMenu,
         UiAction::OpenMap,
     ];
@@ -81,6 +84,7 @@ impl UiAction {
             UiAction::Context2 => "context_2",
             UiAction::Context3 => "context_3",
             UiAction::Context4 => "context_4",
+            UiAction::SwitchView => "switch_view",
             UiAction::OpenMenu => "open_menu",
             UiAction::OpenMap => "open_map",
         }
@@ -118,6 +122,7 @@ impl UiAction {
             UiAction::Context2 => button(&["key:KeyR", "pad:North"]),
             UiAction::Context3 => button(&["key:KeyX", "pad:LeftThumb"]),
             UiAction::Context4 => button(&["key:KeyC", "pad:RightThumb"]),
+            UiAction::SwitchView => button(&["key:KeyT", "pad:LeftTrigger2"]),
             UiAction::OpenMenu => button(&["key:Escape", "pad:Start"])
                 .required()
                 .also_in(HUD_SCOPE),
@@ -225,6 +230,7 @@ ui_actions! {
     UiContext2: bool;
     UiContext3: bool;
     UiContext4: bool;
+    UiSwitchView: bool;
     UiOpenMenu: bool;
     UiOpenMap: bool;
 }
@@ -312,6 +318,7 @@ pub(crate) fn spawn_actions(
             UiAction::Context2 => entity.insert(Action::<UiContext2>::new()),
             UiAction::Context3 => entity.insert(Action::<UiContext3>::new()),
             UiAction::Context4 => entity.insert(Action::<UiContext4>::new()),
+            UiAction::SwitchView => entity.insert(Action::<UiSwitchView>::new()),
             UiAction::OpenMenu => entity.insert(Action::<UiOpenMenu>::new()),
             UiAction::OpenMap => entity.insert(Action::<UiOpenMap>::new()),
         };

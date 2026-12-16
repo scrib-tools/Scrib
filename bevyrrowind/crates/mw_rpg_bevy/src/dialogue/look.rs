@@ -1,8 +1,7 @@
 //! `player.look.*` in the game host (DQ-43b, dialogue-checks.md "Morrowind"): the
 //! `mw.look.attire_full_gold` tunable, bound live onto [`Rpg`]'s [`mw_rpg::MwLookRules`]; the
-//! fact itself is answered by `View::look` (`dialogue.rs`) from the player's loadout, or from the
-//! `player` record's outfit while nothing is worn (scaffold `StartingClothesFallback`, as
-//! `PcClothingModifier`).
+//! fact itself is answered by `View::look` (`dialogue.rs`) from what the player wears, as
+//! `PcClothingModifier`.
 
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Net, Scope, Source, Unit, def};
@@ -39,8 +38,8 @@ pub(crate) fn add(app: &mut bevy_app::App) {
 #[cfg(test)]
 mod tests {
     //! `player.look.attire` through the host's `MwView` (headless, synthetic records): the
-    //! outer layer shows, taking it off shows what is under at once, and the `player` record's
-    //! outfit stands in while nothing is worn.
+    //! outer layer shows, taking it off shows what is under at once, and the starting outfit
+    //! counts only while it is worn.
     use std::sync::Arc;
 
     use mw_rpg::look::look_value;
@@ -68,7 +67,7 @@ mod tests {
     }
 
     #[test]
-    fn the_player_looks_as_the_outer_layer_and_the_record_outfit_stands_in() {
+    fn the_player_looks_as_the_outer_layer_of_what_is_worn() {
         let mut db = RecordDb::new();
         mw_records::register_kinds(&mut db).unwrap();
         let src = db.add_source("test", &[]);
@@ -87,7 +86,8 @@ mod tests {
         // Five zones: head, torso, legs, feet, hands.
         let mean = |values: &[f32]| FactValue::Float(values.iter().sum::<f32>() / 5.0);
 
-        // Nothing worn yet: the `player` record's shoes stand in.
+        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[]), "nothing worn");
+        rpg.give_starting_outfit();
         assert_eq!(look(&rpg, PlayerId::HOST), mean(&[look_value(4, full)]));
         let rules = MwEquipRules::from_records(&rpg.content.records);
         let wear = |rpg: &mut Rpg, item: &str| {
@@ -95,18 +95,18 @@ mod tests {
             rules.equip(&mut rpg.state.pc.loadout, stack).unwrap();
         };
         wear(&mut rpg, "shirt");
-        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[look_value(10, full)]), "the shirt alone, the record's shoes gone");
+        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[look_value(10, full), look_value(4, full)]), "the shirt and the shoes");
         wear(&mut rpg, "robe");
         let robe = look_value(500, full);
-        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[robe, robe]), "the robe covers torso and legs");
+        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[robe, robe, look_value(4, full)]), "the robe covers torso and legs");
         let robe_slot = mw_rpg::MwSlot::Robe.id();
         assert_eq!(rpg.state.pc.loadout.unequip(robe_slot), Some(id("robe")));
-        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[look_value(10, full)]), "the shirt shows again at once");
+        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[look_value(10, full), look_value(4, full)]), "the shirt shows again at once");
         // Co-op guests have no loadout here yet.
         assert_eq!(look(&rpg, PlayerId::new(1).unwrap()), FactValue::Missing);
         // The tunable rebuilds the values live.
         rpg.set_look_full_gold(10.0);
-        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[look_value(10, 10.0)]));
+        assert_eq!(look(&rpg, PlayerId::HOST), mean(&[look_value(10, 10.0), look_value(4, 10.0)]));
         assert!((look_value(10, 10.0) - sf_rpg::look::FULL).abs() < 1e-4, "10 gold is full at 10");
     }
 }

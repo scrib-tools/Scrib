@@ -138,6 +138,11 @@ share one model, one focus rule, one footer. A view is never a window; nothing o
   clear the view shows the item picture instead of a blocked camera (BG-284).
 - Equip and take off happen here and by the primary verb in Carry.
 
+As built (W1, 2026-12-16): the switch is T or LT; slots top to bottom, up and down; the items that fit left and right; the mouse rests
+`ui.inventory.slot_hover_s` on a slot before it is chosen. A shot with a `bone` is measured from where that bone is on the live body;
+its cast starts at least 1.5 clearances above the ground. Empty slots show the `icon` of their `inv.slot_layout` row (framework
+silhouettes `ui/icons/slot-*.png`). The world stays paused and the camera still glides.
+
 **Footer, both views:** the verbs of the focused item as glyph and one word, at most three; the load bar with its number; money.
 
 **Style (owner: quiet).** Near-black plates or none, one accent colour for focus and only for focus, item colours from
@@ -148,6 +153,19 @@ goes to motion and sound.
 of: an icon the content declares at the needed size, else a render of the item's own model (as Diablo IV's icons, made from
 its 3D models), drawn once off screen at the cell's and the focus size and cached to disk. Icon, colour and marker are chosen by
 rules in a file (`inv.icon_rule`: match category, keywords or model, give picture and colour; the shape of Skyrim's I4, MIT).
+As built (P1b, 2026-12-16): every `inv.icon_rule` that matches applies, lowest `order` first, a later one overriding what it names:
+`min_px` (the content's icon wins from this size up), `yaw`/`pitch`/`roll`/`margin`, `lights` (an `inv.light_set`; the rest is
+`picture.light.*`). The screens put an `ItemPicture` on each picture node of the Carry and Wear views; `sf_item_pictures_bevy` asks for
+it after the layout, focused item first, keeps the icon until it is there, drops what left the screen. The host fills `ItemPictureRules`
+and `ModelStamp` (a fingerprint of the textures: one replaced texture draws every picture again, on demand).
+The studio (P1a): `sf_picture_bevy`. `Pictures::ask(picture, priority)` gives
+`Waiting`, `Ready(image)` or `Failed` (one log line; the caller keeps its icon). A picture = model (path or scene), stamp, view
+(yaw, pitch, roll, margin, lights; what is unset comes from `picture.*`) and size. The studio (one camera, key, fill and rim light on
+`sf_view_bevy::OFFSCREEN_LAYER`, far below the world) exists only while there is work and draws one model at a time, on real time.
+It copies only the shown meshes of the nearest level out of the scene asset, so lights, emitters and animation never exist; scales
+the model to radius 1 and frames its parts' bounds exactly; waits for meshes, textures and pipelines; draws 3x larger, averages in
+linear light. Files: `<folder>/<digest of model bytes, path, stamp, view, lights, size, format version>.png`. Not drawn: models with
+morph targets. The folder is held to `picture.folder_mb`, the files used longest ago first; `picture.kept` finished ones stay in memory.
 
 ### Feel
 
@@ -156,7 +174,7 @@ short by the next input and never delays a result. Reduced motion (option) turns
 
 | Action | Motion | Sound cue | Tunable, default |
 |---|---|---|---|
-| Open / close | camera swings, world dims; input is live at once | cloth, pack | `ui.inventory.camera_blend_s` 0.25 |
+| Open / close | camera swings, world dims; input is live at once | cloth, pack | `ui.inventory.camera_blend_s` 0.45 |
 | Switch view | views slide past each other a little | soft cloth | `ui.inventory.view_switch_s` 0.2 |
 | Focus | one frame slides to the next cell with a slight overshoot; the picture pops in | tick by material | `ui.inventory.focus_s` 0.09 |
 | Equip | the picture flies to the slot or cell, the part lights up | by material: leather, mail, plate | `ui.inventory.equip_fly_s` 0.22 |
@@ -166,6 +184,12 @@ short by the next input and never delays a result. Reduced motion (option) turns
 
 Motion is a small set of verbs in the framework (slide focus, pop, fly between two nodes, fall, shake) that any screen uses;
 which action plays which verb and cue is data (`ui.feel` rows, patchable). Sound cues are ids resolved by the game's audio.
+
+As built (C2, 2026-12-16): all on Carry but "Switch view" (W1) and "Drop" (verb and row only, INV4). A row names its motion, the
+tunable with its seconds, its cue and volume; `<action>.<kind of item>` overrides one kind. Extra rows: `inventory.picture` (the
+big picture's pop) and `inventory.take_off`. Opening is a fade (`ui.inventory.open_s`) while Carry has no camera; closing has
+only its sound. On use and refusal the item's picture moves, not the cell, so the pointer never lands on a neighbour. An item
+with no verb answers with a refusal.
 
 ### Verbs
 
@@ -177,7 +201,7 @@ The host may refuse with a Fluent reason key (reading in a fight, a shield with 
 - **Focus and scroll** (owner 2026-12-16): only keys, the pad, the wheel, a new order or a new category move the list; a hover or a
   use never does. A new order starts at its first item. The wheel has a little inertia; the scrollbar drags, jumps on a
   click and widens under the pointer; the cell size is a player option with limits.
-- **Hold to repeat** (owner asked 2026-12-16, to confirm): holding the primary verb repeats it on the same stack only (potions,
+- **Hold to repeat** (owner confirmed 2026-12-16, built in C2): holding the primary verb repeats it on the same stack only (potions,
   food), with a pause first, and stops when the stack is empty; never for equip.
 - **Pad:** A primary, X drop (count dialog when > 1), Y assign to the wheel, RB/LB tabs (Carry) or slots (Wear), LT or RT switch
   view, RS click sort, hold LS for more detail, d-pad/stick move focus with acceleration while held. **Mouse and keys:** click primary, right click a verb menu, drag to a slot (equip),
@@ -187,7 +211,7 @@ The host may refuse with a Fluent reason key (reading in a fight, a shield with 
   state, applies `RpgCommand`s and answers `InventoryOutcome { request, result }`. The screen never changes state; it
   re-syncs (the pattern of `item_use.rs`). `UseItemRequest` becomes the `Use` arm. Stable ids only (net rule 7).
 - **Drop** puts a loose placement at the player's feet through the world's own path for spilled items (the game's
-  overlay placement, saved, taken back with the normal take).
+  overlay placement, saved, taken back with the normal take). As built (INV4): listed under a category's `more`, never its main verb.
 
 ### Quick belts (in play)
 
@@ -228,8 +252,9 @@ texture (ui.md "World-space UI").
 | `inv.stat` | id, label key, format, unit, `better` (higher/lower/neither), bar max source | none | weapon, armour, condition, charge... |
 | `inv.slot_layout` | slot id, label key, empty icon, group, side and order (or a body bone to anchor to) | none | one per slot |
 | `inv.belt` | id, label key, size, accepts, actions, HUD | none | game belts |
-| `inv.framing` | offset in body space, look-at bone, field of view, order, the slots it serves | 3 framings, then one per body part | optional patch |
-| `inv.icon_rule` | match (category, keyword, model), picture, colour, order | none | the game's icon rules |
+| `inv.framing` | offset and aim from the body's root or a `bone`, field of view, order, the `slots` it serves | 3 framings, then one per body part | optional patch |
+| `inv.icon_rule` | match (`categories`, `keywords`, `models`), `min_px`, `yaw`, `pitch`, `roll`, `margin`, `lights`, `order` | none | the game's views |
+| `inv.light_set` | `key`, `fill`, `rim` (`yaw`, `pitch`, `lux`), `ambient_nits`, `ev100` | none (the studio's tunables) | none yet |
 | `ui.feel` | action, motion verb, sound cue | the table in "Feel" | cues, optional patch |
 | `ui.column` | (exists) | name, weight, value | stat columns |
 
@@ -241,7 +266,7 @@ category, stat, slot or belt needs a file.
 
 | Id | Unit | Range | Default | Source |
 |---|---|---|---|---|
-| `ui.inventory.camera_blend_s` | s | 0-1 | 0.25 | Guess; the other times in "Feel" alike (NN/g: ~0.1 s small feedback, 0.2-0.3 s screen change) |
+| `ui.inventory.camera_blend_s` | s | 0-1 | 0.45 | Guess (99 % of a damped glide); the other times in "Feel" alike (NN/g: ~0.1 s small feedback, 0.2-0.3 s screen change) |
 | `ui.inventory.cell_px` | px at 1080p | 48-160 | 84 | Guess |
 | `ui.inventory.framing_clearance_m` | m | 0.05-0.5 | 0.2 | Guess |
 | `inventory.load.heavy_ratio` | ratio | 0.5-1 | 0.75 | Guess |
@@ -256,6 +281,7 @@ two-handed weapon and a shield, three rings, potions, a book, ingredients, a hea
 the floor; kit rows Alt+1 adds 1,000 items, Alt+2 moves the player into a tight corner, Alt+3 fills past capacity.
 
 Order changed 2026-12-15: the two views first, because they decide whether it feels good; INV numbers keep their meaning.
+Owner 2026-12-16: C2, W1, P1, then INV4 and INV5 (drop, eat, read) are built before one single look at all of them.
 
 | Slice | Deliverable | Test scene check |
 |---|---|---|
@@ -309,6 +335,9 @@ Taken into the slices (each builder reads the research file's block for its mod)
    (time slows, a tunable), pick with the stick or mouse, release to equip or use. The belt data model stays (a wheel
    is a belt shown radially: its sectors are belt entries); "Quick belts (in play)" above is rewritten by INV8's
    builder. Number keys on keyboard still use entries directly.
-3. Armour and clothes the player wears **show on their body in this pass**: slice INV6b. NPCs are already dressed from
+3. Armour and clothes the player wears **show on their body in this pass**: slice INV6b, built 2026-12-16. The game writes the worn
+   items to the avatar's `CharacterState::worn` when they differ; the new outfit is built off the frame and swapped on the same rig, so
+   the pose and the held items stay, also while the world is paused. The body shows exactly what is worn: the starting clothes are items
+   in the bag, given at a new game, and once on load to a save from before (the mark is the version of the game's player blob). NPCs are already dressed from
    their armour and clothing body parts at spawn (`mw_actors` `source.rs`, `slots.rs`); INV6b re-dresses the player
    live on equip and take-off, through the same path, so the framed body on the screen shows the change.

@@ -724,7 +724,7 @@ const PARTICLE_REACH_M: f32 = 12.0;
 pub(crate) fn simulate_particles(
     time: Res<Time>,
     animations: Res<Assets<NifAnimation>>,
-    camera: Query<(&GlobalTransform, Option<&Frustum>), With<Camera3d>>,
+    camera: Query<(&GlobalTransform, Option<&Frustum>), sf_view_bevy::GameView>,
     mut instances: Query<(&mut ParticleInstance, &mut Aabb, &ChildOf, &GlobalTransform, &InheritedVisibility, &mut Visibility)>,
     actor_gates: Query<&ActorEmitter>,
     nodes: Query<&GlobalTransform>,
@@ -1012,6 +1012,52 @@ mod tests {
         let bounds = particle_aabb(&[puff(1.0, 0.5), puff(5.0, 1.5)]);
         assert!((Vec3::from(bounds.center) - Vec3::new(0.0, 3.5, 0.0)).length() < 1e-5);
         assert!((Vec3::from(bounds.half_extents) - Vec3::new(1.5, 3.0, 1.5)).length() < 1e-5);
+    }
+
+    /// An emitter's range and culling count from the game's camera; an off-screen one changes neither.
+    #[test]
+    fn particles_follow_the_game_view_next_to_an_offscreen_camera() {
+        let mut app = App::new();
+        app.init_resource::<Time>().insert_resource(Assets::<NifAnimation>::default()).insert_resource(ParticleBuffers {
+            buffer: Handle::default(),
+            data: Vec::new(),
+            end: 0,
+            resized: false,
+            span: None,
+            free: HashMap::new(),
+            meshes: HashMap::new(),
+            materials: HashMap::new(),
+        });
+        app.add_systems(Update, simulate_particles);
+        let (near, far) = (GlobalTransform::from_xyz(0.0, 0.0, 1.0), GlobalTransform::from_xyz(0.0, 0.0, 100.0));
+        let world = app.world_mut();
+        let game = world.spawn((Camera3d::default(), near)).id();
+        let studio = world.spawn((Camera3d::default(), sf_view_bevy::Offscreen, far)).id();
+        let emitter = world.spawn_empty().id();
+        let instance = ParticleInstance {
+            animation: Handle::default(),
+            system: 0,
+            simulation: Simulation::new(0),
+            slot: Slot { first: 0, size: 1 },
+            written: 0,
+            phase: 0.0,
+            sort: false,
+            last: None,
+            range: Some(5.0),
+            live: None,
+            actor: false,
+            targets: Vec::new(),
+        };
+        let e = world.spawn((instance, Aabb::default(), ChildOf(emitter), GlobalTransform::IDENTITY, InheritedVisibility::VISIBLE, Visibility::Inherited)).id();
+        for active in [true, false] {
+            app.world_mut().get_mut::<Camera>(studio).unwrap().is_active = active;
+            for (at, other, want) in [(near, far, Visibility::Inherited), (far, near, Visibility::Hidden)] {
+                *app.world_mut().get_mut::<GlobalTransform>(game).unwrap() = at;
+                *app.world_mut().get_mut::<GlobalTransform>(studio).unwrap() = other;
+                app.update();
+                assert_eq!(app.world().get::<Visibility>(e), Some(&want), "offscreen camera active: {active}");
+            }
+        }
     }
 }
 

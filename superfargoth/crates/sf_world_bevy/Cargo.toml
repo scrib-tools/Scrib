@@ -66,6 +66,8 @@ sf_scene.workspace = true
 sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
 sf_world.workspace = true
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

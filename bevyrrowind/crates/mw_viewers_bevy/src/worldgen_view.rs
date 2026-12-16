@@ -1128,6 +1128,7 @@ fn toggles(
     settings: Res<WorldgenViewSettings>,
     mut terrain_materials: ResMut<Assets<TerrainMaterial>>,
     mut vis: Query<&mut Visibility>,
+    // cameras: all (a viewer app has one)
     camera: Query<Entity, With<Camera3d>>,
 ) {
     if keys.just_pressed(KeyCode::KeyM) {
@@ -1196,6 +1197,7 @@ fn control(
     mut cam: ResMut<Cam>,
     view: Res<View>,
     settings: Res<WorldgenViewSettings>,
+    // cameras: all (a viewer app has one)
     mut camera: Query<&mut Transform, With<Camera3d>>,
 ) {
     let mut looking = false;
@@ -1391,6 +1393,7 @@ fn labels(
     view: Res<View>,
     cam: Res<Cam>,
     settings: Res<WorldgenViewSettings>,
+    // cameras: all (a viewer app has one)
     cameras: Query<&Camera, With<Camera3d>>,
     mut pool: ResMut<Labels>,
     mut nodes: Query<(&mut Text, &mut Node, &mut Visibility), With<Label>>,

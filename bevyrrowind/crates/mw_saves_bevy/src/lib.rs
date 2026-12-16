@@ -112,8 +112,10 @@ pub const SCRIPTS_VERSION: u32 = 2;
 /// `mw/ai_runs`: [`AiRunsSave`].
 pub const AI_RUNS: &str = "ai_runs";
 pub const AI_RUNS_VERSION: u32 = 1;
-/// Version of the host character's `mw` extension blob ([`PlayerExt`]).
-pub const PLAYER_EXT_VERSION: u32 = 1;
+/// Version of the host character's `mw` extension blob ([`PlayerExt`]). v2: the player's starting
+/// clothes are in the bag. The shape is v1's; the version is the mark that they were given, so a
+/// v1 save gets them once, on load ([`restore_characters`]).
+pub const PLAYER_EXT_VERSION: u32 = 2;
 /// The host's character key (`mw_game_core::player::HOST_KEY`).
 pub use mw_game_core::player::HOST_KEY;
 /// The save gate's blocker while a door fade runs (save.md "Saving" 1: never during a crossing).
@@ -473,14 +475,21 @@ fn host_character(world: &World) -> Vec<sections::CharacterSave> {
     }]
 }
 
-/// The host's inventory and stats sheet back, and the player to the saved spot through the door fade.
+/// The host's inventory (with the starting clothes when the save is from before they were in the
+/// bag) and stats sheet back, and the player to the saved spot through the door fade.
 fn restore_characters(world: &mut World, all: Vec<sections::CharacterSave>) {
     let Some(host) = all.into_iter().find(|c| c.player == HOST_KEY) else { return };
+    let ext = host.ext.get(OWNER);
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.state.pc = host.rpg;
+        if ext.is_none_or(|b| b.version < 2) {
+            info!("load: a save from before the starting clothes were in the bag: given once");
+            rpg.give_starting_outfit();
+        }
     }
     mw_rpg_bevy::stats::restore_player_sheet(world, HOST_KEY, host.stats.as_ref(), host.effects.as_ref());
-    let ext =host.ext.get(OWNER).filter(|b| b.version == PLAYER_EXT_VERSION).and_then(|b| sf_save_bevy::sf_save::decode::<PlayerExt>(&b.bytes).ok());
+    // v1's shape is v2's.
+    let ext = ext.filter(|b| b.version <= PLAYER_EXT_VERSION).and_then(|b| sf_save_bevy::sf_save::decode::<PlayerExt>(&b.bytes).ok());
     if host.location.worldspace.as_str().is_empty() {
         return;
     }
@@ -647,6 +656,7 @@ mod tests {
     use sf_rpg::PlayerId;
     use sf_rpg_ui::DialogueRequest;
     use sf_world::PlacementId;
+    use sf_coords::WorldTransform;
 
     use super::*;
 
@@ -749,6 +759,390 @@ mod tests {
         let loaded = &app.world().resource::<Rpg>().services;
         assert_eq!(loaded.purses.iter().map(|(k, p)| (*k, *p)).collect::<Vec<_>>(), [(FARGOTH, purse)]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// INV-6b: a save from before the starting clothes were in the bag (a v1 `mw` blob, or none) gets
+    /// them once, worn where the slot is free, what is worn kept; the next save carries the mark, so
+    /// the second load adds nothing. Loading writes no file.
+    #[test]
+    fn an_old_save_gets_the_starting_clothes_once_and_keeps_what_is_worn() {
+        use tes3::esp::{Armor, ArmorData, ArmorType, Clothing, ClothingData, ClothingType, Npc};
+
+        let root = temp_root("outfit");
+        let id = RecordId::new;
+        let mut db = sf_records::RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        for (item, clothing_type) in [("shirt", ClothingType::Shirt), ("pants", ClothingType::Pants), ("shoes", ClothingType::Shoes)] {
+            let data = ClothingData { clothing_type, ..Default::default() };
+            db.define(src, id(item), Clothing { id: item.into(), data, ..Default::default() }).unwrap();
+        }
+        let data = ArmorData { armor_type: ArmorType::Boots, ..Default::default() };
+        db.define(src, id("boots"), Armor { id: "boots".into(), data, ..Default::default() }).unwrap();
+        let inventory = ["shirt", "pants", "shoes"].map(|i| (1, tes3::esp::FixedString(i.into()))).to_vec();
+        db.define(src, id("player"), Npc { id: "player".into(), inventory, ..Default::default() }).unwrap();
+        let mut app = app(root.clone(), Rpg::new(Arc::new(db)).unwrap());
+        let worn = |app: &App| {
+            let pc = &app.world().resource::<Rpg>().state.pc;
+            mw_rpg::worn_items(&pc.loadout).iter().map(|i| i.as_str().to_owned()).collect::<Vec<_>>()
+        };
+        let bag = |app: &App| {
+            let pc = &app.world().resource::<Rpg>().state.pc;
+            let mut all: Vec<_> = pc.loadout.inventory().stacks().iter().map(|s| (s.item.as_str().to_owned(), s.count)).collect();
+            all.sort();
+            all
+        };
+        let one = |items: &[&str]| items.iter().map(|i| ((*i).to_owned(), 1)).collect::<Vec<_>>();
+
+        // The old save: boots on, no clothes anywhere.
+        {
+            let mut rpg = app.world_mut().resource_mut::<Rpg>();
+            let rules = mw_rpg::MwEquipRules::from_records(rpg.records());
+            let boots = rpg.state.pc.loadout.add(id("boots"), 1, sf_rpg::Attrs::default()).unwrap();
+            rules.equip(&mut rpg.state.pc.loadout, boots).unwrap();
+        }
+        let mut old = host_character(app.world());
+        old[0].ext.get_mut(OWNER).unwrap().version = 1;
+        let mut older = old.clone();
+        older[0].ext.clear();
+        for save in [older, old] {
+            restore_characters(app.world_mut(), save);
+            assert_eq!(worn(&app), ["boots", "shirt", "pants"], "the boots stay on");
+            assert_eq!(bag(&app), one(&["boots", "pants", "shirt", "shoes"]), "the shoes are in the bag");
+        }
+
+        let files = |root: &PathBuf| {
+            let mut dirs = vec![root.clone()];
+            let mut all = BTreeMap::new();
+            while let Some(dir) = dirs.pop() {
+                for e in std::fs::read_dir(dir).unwrap() {
+                    let path = e.unwrap().path();
+                    if path.is_dir() { dirs.push(path) } else { drop(all.insert(path.clone(), std::fs::read(&path).unwrap())) }
+                }
+            }
+            all
+        };
+        save(&mut app);
+        let written = files(&root);
+        assert!(!written.is_empty());
+        app.world_mut().resource_mut::<Rpg>().state = RpgState::default();
+        load(&mut app);
+        assert_eq!((worn(&app), bag(&app)), (vec!["boots".into(), "shirt".into(), "pants".into()], one(&["boots", "pants", "shirt", "shoes"])));
+        assert_eq!(files(&root), written, "loading writes nothing");
+
+        // Undressed on purpose, then saved: stays undressed.
+        let slots: Vec<_> = app.world().resource::<Rpg>().state.pc.loadout.equipped().map(|(s, _)| s).collect();
+        for slot in slots {
+            app.world_mut().resource_mut::<Rpg>().state.pc.loadout.unequip(slot);
+        }
+        save(&mut app);
+        load(&mut app);
+        assert_eq!(worn(&app), Vec::<String>::new());
+        assert_eq!(bag(&app), one(&["boots", "pants", "shirt", "shoes"]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The writer of version 1: the same bytes, the mark 1.
+    fn host_character_v1(world: &World) -> Vec<sections::CharacterSave> {
+        let mut all = host_character(world);
+        for c in &mut all {
+            c.ext.get_mut(OWNER).unwrap().version = 1;
+        }
+        all
+    }
+
+    /// INV-6b, the real file: a save written the way version 1 wrote it (the `mw` blob marked 1, the
+    /// bytes of `PlayerExt` as they were) is loaded through the game's registration. The clothes are
+    /// given once; the worn boots stay; the save written after carries the mark, and a second load
+    /// adds nothing.
+    #[test]
+    fn a_version_1_save_file_gets_the_clothes_once_through_the_real_load() {
+        use tes3::esp::{Armor, ArmorData, ArmorType, Clothing, ClothingData, ClothingType, Npc};
+
+        let root = temp_root("outfit-file");
+        let id = RecordId::new;
+        let mut db = sf_records::RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        for (item, clothing_type) in [("shirt", ClothingType::Shirt), ("pants", ClothingType::Pants), ("shoes", ClothingType::Shoes)] {
+            let data = ClothingData { clothing_type, ..Default::default() };
+            db.define(src, id(item), Clothing { id: item.into(), data, ..Default::default() }).unwrap();
+        }
+        let data = ArmorData { armor_type: ArmorType::Boots, ..Default::default() };
+        db.define(src, id("boots"), Armor { id: "boots".into(), data, ..Default::default() }).unwrap();
+        let inventory = ["shirt", "pants", "shoes"].map(|i| (1, tes3::esp::FixedString(i.into()))).to_vec();
+        db.define(src, id("player"), Npc { id: "player".into(), inventory, ..Default::default() }).unwrap();
+        let db = Arc::new(db);
+        let mut writer = App::new();
+        writer.add_plugins(SfSavePlugin { config: SaveConfig { root: root.clone(), background: false, ..Default::default() } });
+        writer.add_save_section(sections::characters(host_character_v1, restore_characters));
+        writer.insert_resource(Rpg::new(db.clone()).unwrap()).insert_resource(WorldOverlay::default()).insert_resource(GameClock::default());
+        {
+            let mut rpg = writer.world_mut().resource_mut::<Rpg>();
+            let rules = mw_rpg::MwEquipRules::from_records(rpg.records());
+            let boots = rpg.state.pc.loadout.add(id("boots"), 1, sf_rpg::Attrs::default()).unwrap();
+            rules.equip(&mut rpg.state.pc.loadout, boots).unwrap();
+        }
+        writer.world_mut().write_message(SaveRequest::quick());
+        writer.update();
+        let v1_file = writer.world_mut().resource_mut::<Messages<SaveDone>>().drain().next().unwrap().0.expect("saved").path;
+        drop(writer);
+
+        let mut app = app(root.clone(), Rpg::new(db).unwrap());
+        let worn = |app: &App| {
+            let pc = &app.world().resource::<Rpg>().state.pc;
+            mw_rpg::worn_items(&pc.loadout).iter().map(|i| i.as_str().to_owned()).collect::<Vec<_>>()
+        };
+        let bag = |app: &App| {
+            let pc = &app.world().resource::<Rpg>().state.pc;
+            let mut all: Vec<_> = pc.loadout.inventory().stacks().iter().map(|s| (s.item.as_str().to_owned(), s.count)).collect();
+            all.sort();
+            all
+        };
+        let all = ["boots", "pants", "shirt", "shoes"].map(|i| (i.to_owned(), 1)).to_vec();
+        app.world_mut().write_message(LoadRequest::path(v1_file));
+        app.update();
+        let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
+        loaded[0].0.as_ref().expect("the version 1 file loads");
+        assert_eq!(worn(&app), ["boots", "shirt", "pants"], "the boots stay, the clothes go on");
+        assert_eq!(bag(&app), all);
+        save(&mut app);
+        app.world_mut().resource_mut::<Rpg>().state = RpgState::default();
+        load(&mut app);
+        assert_eq!((worn(&app), bag(&app)), (vec!["boots".into(), "shirt".into(), "pants".into()], all.clone()), "nothing is added twice");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What the drop tests count at every step: per item, the pieces in the bag and on the ground, the stolen pieces in the
+    /// ledger and on the ground (the mark in the placement's blob), and the dagger's condition wherever it lies.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Count {
+        bag: BTreeMap<String, u32>,
+        floor: BTreeMap<String, u32>,
+        stolen_bag: u32,
+        stolen_floor: u32,
+        armor_health: Option<i64>,
+    }
+
+    impl Count {
+        fn total(&self, item: &str) -> u32 {
+            self.bag.get(item).unwrap_or(&0) + self.floor.get(item).unwrap_or(&0)
+        }
+    }
+
+    /// A quick save, and the file it wrote (a fresh app has its own world id: its `latest` is another slot).
+    fn save_file(app: &mut App) -> PathBuf {
+        app.world_mut().write_message(SaveRequest::quick());
+        app.update();
+        let saved: Vec<_> = app.world_mut().resource_mut::<Messages<SaveDone>>().drain().collect();
+        saved[0].0.as_ref().expect("saved").path.clone()
+    }
+
+    fn load_file(app: &mut App, file: PathBuf) {
+        app.world_mut().write_message(LoadRequest::path(file));
+        app.update();
+        let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
+        loaded[0].0.as_ref().expect("the file loads");
+    }
+
+    const DROP_WS: &str = "test";
+
+    fn drop_db() -> Arc<sf_records::RecordDb> {
+        use tes3::esp::{Armor, ArmorType, MiscItem};
+        let mut db = sf_records::RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        db.define(src, RecordId::new("misc_bottle"), MiscItem { id: "misc_bottle".into(), mesh: "m\\bottle.nif".into(), ..Default::default() }).unwrap();
+        let mut cuirass = Armor { id: "iron_cuirass".into(), mesh: "a\\cuirass.nif".into(), ..Default::default() };
+        cuirass.data.health = 400;
+        cuirass.data.armor_type = ArmorType::Cuirass;
+        db.define(src, RecordId::new("iron_cuirass"), cuirass).unwrap();
+        Arc::new(db)
+    }
+
+    /// The game's registration plus the drop and take of the inventory and the crime host's mark.
+    fn drop_app(root: PathBuf, db: &Arc<sf_records::RecordDb>) -> App {
+        use mw_game_core::player::HOST_KEY;
+        use sf_crime::PlaceView;
+        use sf_crime_bevy::{CrimePlayer, CrimeView, StolenLedgers};
+        let mut app = app(root, Rpg::new(db.clone()).unwrap());
+        mw_rpg_bevy::inventory::add(&mut app, Some(db.clone()));
+        let player = CrimePlayer {
+            id: PlayerId::HOST,
+            key: HOST_KEY,
+            handle: sf_script_bevy::PLAYER,
+            place: PlaceView { worldspace: None, pos: WorldPos::default() },
+            exterior: WorldPos::default(),
+        };
+        app.init_resource::<mw_scripts_bevy::ActivePlacements>()
+            .init_resource::<StolenLedgers>()
+            .insert_resource(CrimeView { players: vec![player], ..Default::default() })
+            .insert_resource(mw_crime_bevy::STOLEN_MARK);
+        app
+    }
+
+    fn ws() -> WorldspaceId {
+        WorldspaceId::new(DROP_WS)
+    }
+
+    /// The placements the overlay holds in `ws`, their loose item and the stolen lots in their blob.
+    type Lying = (PlacementId, RecordId, mw_interaction::LooseItem, Option<Vec<u8>>, sf_world::IndexedPlacement);
+
+    fn lying(app: &App) -> Vec<Lying> {
+        let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
+        overlay
+            .apply(&ws(), sf_world::Partition::Single, IVec3::default(), &[])
+            .into_iter()
+            .filter(|p| overlay.is_spawned(p.placement.id))
+            .map(|p| {
+                let id = p.placement.id;
+                let loose = mw_interaction::LooseItem::decode(overlay.state(id, mw_interaction::LOOSE_STATE_OWNER).unwrap()).unwrap();
+                let mark = overlay.state(id, mw_crime_bevy::STOLEN_MARK.blob).map(<[u8]>::to_vec);
+                (id, p.placement.base.id.clone(), loose, mark, sf_world::IndexedPlacement { placement: p.placement, radius: 0.0 })
+            })
+            .collect()
+    }
+
+    fn count(app: &App) -> Count {
+        let health = RecordId::new(mw_rpg::ATTR_HEALTH);
+        let stacks = app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks().to_vec();
+        let mut c = Count { bag: BTreeMap::new(), floor: BTreeMap::new(), stolen_bag: 0, stolen_floor: 0, armor_health: None };
+        for s in &stacks {
+            *c.bag.entry(s.item.as_str().to_owned()).or_default() += s.count;
+            if let Some(sf_rpg::AttrValue::Int(h)) = s.attrs.get(&health) {
+                c.armor_health = Some(*h);
+            }
+        }
+        for (_, item, loose, mark, _) in lying(app) {
+            *c.floor.entry(item.as_str().to_owned()).or_default() += loose.count;
+            if let Some(h) = loose.health {
+                c.armor_health = Some(i64::from(h));
+            }
+            if let Some(blob) = mark {
+                let lots: Vec<(sf_crime::OwnerKey, sf_crime::Lot)> = postcard::from_bytes(&blob[1..]).unwrap();
+                c.stolen_floor += lots.iter().map(|(_, l)| l.count).sum::<u32>();
+            }
+        }
+        c.stolen_bag = app
+            .world()
+            .resource::<sf_crime_bevy::StolenLedgers>()
+            .get(PlayerId::HOST)
+            .map_or(0, |l| l.stolen_count(&RecordId::new("misc_bottle")));
+        c
+    }
+
+    /// The ground's cell is streamed in: its placements are live (`ActivePlacements`).
+    fn stream_in(app: &mut App) {
+        for (id, _, _, _, placement) in lying(app) {
+            let entry = mw_scripts_bevy::ActivePlacement { placement, worldspace: ws(), cell: IVec3::default(), cell_entity: Entity::PLACEHOLDER };
+            app.world_mut().resource_mut::<mw_scripts_bevy::ActivePlacements>().0.insert(id, entry);
+        }
+    }
+
+    /// The cell is left: the live placements go (their hooks run), the overlay keeps what lies there.
+    fn stream_out(app: &mut App) -> usize {
+        let ids: Vec<PlacementId> = app.world().resource::<mw_scripts_bevy::ActivePlacements>().0.keys().copied().collect();
+        for id in &ids {
+            mw_scripts_bevy::ActivePlacements::deactivate(app.world_mut(), *id).expect("it was live");
+        }
+        ids.len()
+    }
+
+    fn take_all(app: &mut App) {
+        for (id, item, _, _, _) in lying(app) {
+            let request = mw_rpg_bevy::inventory::TakeRequest {
+                player: PlayerId::HOST,
+                target: id,
+                record: item,
+                kind: mw_rpg_bevy::inventory::TakeKind::Item,
+            };
+            app.world_mut().write_message(request);
+            app.world_mut().run_schedule(Update);
+        }
+    }
+
+    /// INV4 through real save files: 5 bottles (2 of them stolen) and a worn dagger at 120 condition; 4 bottles and the
+    /// dagger are put down, saved, loaded into a fresh app, taken back, saved, loaded again. The total of every item, the
+    /// stolen pieces and the condition are the same at every step. With `leave_the_area`, the cell is unloaded and loaded
+    /// again from the overlay between the load and the take (headless: `ActivePlacements` and the overlay's `apply`, the
+    /// two ends of the streaming's spawn and deactivate; the streaming itself is `sf_world_bevy` `tests.rs`
+    /// `reload_resident_respawns_cells_from_the_loaded_overlay`).
+    fn drop_round_trip(name: &str, leave_the_area: bool) {
+        use sf_crime::{OwnerKey, Taken};
+        let root = temp_root(name);
+        let db = drop_db();
+        let (bottle, dagger) = (RecordId::new("misc_bottle"), RecordId::new("iron_cuirass"));
+        let mut app = drop_app(root.clone(), &db);
+        let (bottles, worn) = {
+            let mut rpg = app.world_mut().resource_mut::<Rpg>();
+            let rules = mw_rpg::MwEquipRules::from_records(rpg.records());
+            let attrs = sf_rpg::Attrs::new().with(mw_rpg::ATTR_HEALTH, sf_rpg::AttrValue::Int(120));
+            let bottles = rpg.state.pc.loadout.add(bottle.clone(), 5, sf_rpg::Attrs::new()).unwrap();
+            let worn = rpg.state.pc.loadout.add(dagger.clone(), 1, attrs).unwrap();
+            rules.equip(&mut rpg.state.pc.loadout, worn).unwrap();
+            (bottles, worn)
+        };
+        assert_eq!(mw_rpg::worn_items(&app.world().resource::<Rpg>().state.pc.loadout).len(), 1, "the cuirass is worn");
+        let stolen = Taken {
+            item: bottle.clone(),
+            owner: OwnerKey::Actor(ActorKey(7)),
+            count: 2,
+            day: 3,
+            at: WorldPos::default(),
+            currency: false,
+            victim_dead: false,
+        };
+        assert!(app.world_mut().resource_mut::<sf_crime_bevy::StolenLedgers>().of_mut(PlayerId::HOST).record_taken(stolen));
+        let start = count(&app);
+        let all = |c: &Count| (c.total("misc_bottle"), c.total("iron_cuirass"), c.stolen_bag + c.stolen_floor, c.armor_health);
+        assert_eq!(all(&start), (5, 1, 2, Some(120)));
+
+        // Put down: 4 of the 5 bottles (so one stolen piece leaves with them) and the worn dagger.
+        let ground = WorldTransform::IDENTITY;
+        for (stack, n) in [(bottles, 4), (worn, 1)] {
+            assert!(mw_rpg_bevy::item_drop::drop_stack(app.world_mut(), stack, n, &ws(), ground).is_some());
+        }
+        let dropped = count(&app);
+        assert_eq!(all(&dropped), (5, 1, 2, Some(120)), "nothing lost or doubled by the drop");
+        assert_eq!((dropped.bag.get("misc_bottle"), dropped.floor.get("misc_bottle"), dropped.floor.get("iron_cuirass")), (Some(&1), Some(&4), Some(&1)));
+        assert_eq!((dropped.stolen_bag, dropped.stolen_floor), (1, 1), "one stolen piece stayed, one lies with the bottles");
+        assert!(mw_rpg::worn_items(&app.world().resource::<Rpg>().state.pc.loadout).is_empty(), "the cuirass is off");
+        let file = save_file(&mut app);
+        drop(app);
+
+        // A fresh app (a new process): load.
+        let mut app = drop_app(root.clone(), &db);
+        load_file(&mut app, file);
+        assert_eq!(count(&app), dropped, "the load gives back exactly what was saved");
+        stream_in(&mut app);
+        if leave_the_area {
+            assert_eq!(stream_out(&mut app), 2, "both lie in the cell that is left");
+            assert_eq!(count(&app), dropped, "the overlay keeps them while the cell is out");
+            stream_in(&mut app);
+            assert_eq!(app.world().resource::<mw_scripts_bevy::ActivePlacements>().0.len(), 2, "both live again");
+        }
+        take_all(&mut app);
+        let back = count(&app);
+        assert_eq!(all(&back), (5, 1, 2, Some(120)), "the take gives back count, condition and stolen mark");
+        assert_eq!((back.floor.len(), back.bag.get("misc_bottle"), back.bag.get("iron_cuirass")), (0, Some(&5), Some(&1)));
+        assert_eq!((back.stolen_bag, back.stolen_floor), (2, 0));
+        let file = save_file(&mut app);
+        drop(app);
+
+        let mut app = drop_app(root.clone(), &db);
+        load_file(&mut app, file);
+        assert_eq!(count(&app), back, "saved and loaded after the take");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_dropped_stack_and_worn_piece_survive_a_real_save_and_come_back_whole() {
+        drop_round_trip("drop", false);
+    }
+
+    #[test]
+    fn a_dropped_pile_survives_the_cell_being_unloaded_and_loaded_again() {
+        drop_round_trip("drop-area", true);
     }
 
     /// `MA22a`: `sf/ai` through the game's registration (no install). A world without AI state

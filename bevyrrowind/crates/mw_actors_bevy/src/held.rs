@@ -359,7 +359,7 @@ fn torch_info(db: &RecordDb, slot: &HeldLightSlot) -> Option<mw_world::LightInfo
 /// Keeps the [`HeldLightBudget`] nearest held lights to the camera lit.
 fn budget_held_lights(
     budget: Res<HeldLightBudget>,
-    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cameras: Query<&GlobalTransform, sf_view_bevy::GameView>,
     mut torches: Query<(Entity, &GlobalTransform, &ChildOf, &mut Visibility), With<HeldTorch>>,
     props: Query<&InheritedVisibility>,
 ) {
@@ -512,5 +512,30 @@ mod tests {
         // `Sunset Time=21`, `Sunset Duration=2`: night at 23, dark from 22.
         assert_eq!(applied(Some(DayCycle { sunrise: 6.0, night_start: 23.0 })), Some(false), "a later night: no torch at 21:30");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The lit torch is the one near the game's camera, wherever an off-screen camera stands and
+    /// whichever of the two was spawned first.
+    #[test]
+    fn held_lights_follow_the_game_view_next_to_an_offscreen_camera() {
+        for studio_first in [true, false] {
+            let mut app = App::new();
+            app.insert_resource(HeldLightBudget { max: 1 }).add_systems(Update, budget_held_lights);
+            let world = app.world_mut();
+            let at = |x: f32| GlobalTransform::from_xyz(x, 0.0, 0.0);
+            let studio = |world: &mut World| world.spawn((sf_view_bevy::Offscreen, Camera3d::default(), at(100.0))).id();
+            let early = studio_first.then(|| studio(world));
+            world.spawn((Camera3d::default(), at(0.0)));
+            let studio = early.unwrap_or_else(|| studio(world));
+            let prop = world.spawn(InheritedVisibility::VISIBLE).id();
+            let mut torch = |x: f32| world.spawn((HeldTorch, at(x), Visibility::Inherited, ChildOf(prop))).id();
+            let (near, far) = (torch(1.0), torch(99.0));
+            for active in [true, false] {
+                app.world_mut().get_mut::<Camera>(studio).unwrap().is_active = active;
+                app.update();
+                let shown = |e: Entity| app.world().get::<Visibility>(e).copied();
+                assert_eq!((shown(near), shown(far)), (Some(Visibility::Inherited), Some(Visibility::Hidden)), "active: {active}");
+            }
+        }
     }
 }

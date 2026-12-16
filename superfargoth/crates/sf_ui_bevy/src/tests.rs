@@ -668,7 +668,7 @@ fn capture_rebinds_without_firing_ui_actions() {
     h.take_seen();
     h.set_button(GamepadButton::South, false);
     h.app.update();
-    h.tap(GamepadButton::LeftTrigger2);
+    h.tap(GamepadButton::RightTrigger2);
     assert_eq!(
         take_rebinds(&mut h),
         [RebindEvent::Applied {
@@ -677,7 +677,7 @@ fn capture_rebinds_without_firing_ui_actions() {
                 device: Device::Gamepad,
                 slot: 0
             },
-            input: "pad:LeftTrigger2".into()
+            input: "pad:RightTrigger2".into()
         }]
     );
     assert_eq!(
@@ -722,7 +722,7 @@ fn capture_rebinds_without_firing_ui_actions() {
     );
 
     // The new bindings drive the engine: X backs out, the left trigger opens the menu.
-    h.tap(GamepadButton::LeftTrigger2);
+    h.tap(GamepadButton::RightTrigger2);
     h.tap(GamepadButton::Start);
     h.tap(GamepadButton::West);
     assert_eq!(

@@ -31,7 +31,7 @@ fn real_install_the_pack_items_exist_and_the_bulk_rows_find_records() {
     assert_eq!(heavy.len(), FILL_RECORDS);
     assert!(item_info(db, &heavy[0]).weight >= item_info(db, &heavy[1]).weight);
     let Some(game) = mw_testkit::game() else { return };
-    let framing = mw_rpg_bevy::inventory_ui::framing_request(&game.db, &mw_rpg_bevy::inventory_ui::InventoryCameraSettings::default());
+    let framing = mw_rpg_bevy::inventory_ui::framing_request(&game.db, &mw_rpg_bevy::inventory_ui::InventoryCameraSettings::default(), None, |_| None);
     assert!(framing.is_some_and(|f| !f.shots.is_empty()), "the game's records carry the Wear view's framings");
 }
 
@@ -63,4 +63,154 @@ fn real_install_the_carry_view_has_its_tabs_sorts_and_verbs() {
     assert!(of("potion").iter().all(|p| p.line.as_ref().is_some_and(|l| !l.contains("sEffect"))), "effects in the install's words");
     let offered = |category: &str| data.category(&RecordId::new(category)).is_some_and(|c| !c.verbs.is_empty());
     assert!(offered("weapon") && offered("armor") && offered("potion") && !offered("book"));
+}
+
+/// What C2's check asks for: every action of the bag has its row, each cue is a sound of the install with its file, each time
+/// is a tunable, and the pack holds a piece to wear, a stack to drink from and a book to be refused.
+#[test]
+fn real_install_every_feel_row_has_its_sound_and_its_time() {
+    use sf_ui::motion::FeelTable;
+    let Some(game) = mw_testkit::game() else { return };
+    let table = FeelTable::from_db(&game.db);
+    for action in ["open", "close", "focus", "equip", "take_off", "use", "drop", "refuse"] {
+        let row = table.resolve(&format!("inventory.{action}"), None);
+        assert!(row.sound.is_some(), "{action} has a sound");
+        assert!(action == "close" || row.motion.is_some() && row.time.is_some(), "{action} has a motion");
+    }
+    assert_eq!(table.resolve("inventory.equip", Some("armor.Heavy")).sound, Some(RecordId::new("Item Armor Heavy Up")));
+    let times: Vec<&str> = mw_rpg_bevy::inventory_ui::INVENTORY_TUNABLES.iter().map(|d| d.name()).collect();
+    for (id, row) in &table.0 {
+        if let Some(sound) = &row.sound {
+            assert!(game.db.get::<tes3::esp::Sound>(sound).is_some(), "{id}: {sound} is a sound of the install");
+        }
+        assert!(row.time.as_deref().is_none_or(|t| times.contains(&t)), "{id}: {:?}", row.time);
+    }
+    let (_, level) = crate::level::find(LEVEL).expect("the inventory level loads");
+    let has = |category: &str, n: u32| level.player_items.iter().any(|(i, c)| *c >= n && item_info(&game.db, &RecordId::new(i)).category.as_str() == category);
+    assert!(has("armor", 1) && has("potion", 3) && has("book", 1));
+}
+
+/// What W1's check asks for, over the game's own content and the level's pack: the inventory has a Wear view, its switch has a
+/// key and a pad button, every slot's empty icon is shipped, and the head, the feet and the weapon hand each have a fitting item.
+#[test]
+fn real_install_the_wear_view_opens_and_the_pack_dresses_its_slots() {
+    use mw_rpg_bevy::inventory_ui::{CarryCatalog, inventory_data};
+    use sf_ui_inventory::InventoryView;
+    use sf_ui_screens::{InventoryLayout, InventoryScreen};
+    let (_, level) = crate::level::find(LEVEL).expect("the inventory level loads");
+    let Some(game) = mw_testkit::game() else { return };
+    let data = inventory_data(&game.db);
+    let rules = mw_rpg::MwEquipRules::from_records(&game.db);
+    let mut loadout = sf_rpg::Loadout::new();
+    for (item, count) in &level.player_items {
+        loadout.add(RecordId::new(item), *count, sf_rpg::Attrs::new()).unwrap();
+    }
+    let mut view = InventoryView::new(sf_rpg::Holder::Player(sf_rpg::PlayerId::HOST), data.tabs.clone(), 1.0, 1.0);
+    view.sync(&loadout, &mw_rpg::slot_table(), &CarryCatalog { db: &game.db, data: &data, equip: Some(&rules) });
+    let mut screen = InventoryScreen::new(view).with_layout(InventoryLayout::Carry).with_data(data, 0);
+    screen.switch_view();
+    assert_eq!(screen.layout, InventoryLayout::Wear);
+    let keys = sf_ui_bevy::UiAction::SwitchView.def().defaults;
+    assert!(format!("{keys:?}").contains("KeyT") && format!("{keys:?}").contains("LeftTrigger2"), "{keys:?}");
+    for (slot, layout) in &screen.data.slots {
+        let icon = layout.icon.as_deref().and_then(|i| i.strip_prefix("sf_ui_content://")).expect("an icon for the empty slot");
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../superfargoth/base/{icon}"));
+        assert!(file.is_file(), "{slot}: {} is shipped", file.display());
+    }
+    for slot in ["helmet", "boots", "carried_right"] {
+        let slot = RecordId::new(slot);
+        let fitting: Vec<_> = loadout.inventory().stacks().iter()
+            .filter(|s| screen.view.row(s.id).is_some_and(|r| r.info.fits.contains(&slot))).map(|s| s.item.to_string()).collect();
+        assert!(!fitting.is_empty(), "{slot} has something to wear");
+    }
+}
+
+/// INV-6b over the real content: the new game's bag holds the `player` record's whole inventory, worn, and the body
+/// built from it is the one the record gives; the kit's cuirass puts its part on the body, off it what lies under is back.
+#[test]
+fn real_install_the_body_wears_the_starting_clothes_and_the_packs_cuirass() {
+    use sf_character::{CharacterSource, CharacterState, View, resolve_recipe};
+    use tes3::esp::{Armor, ArmorType, Npc};
+    let (_, level) = crate::level::find(LEVEL).expect("the inventory level loads");
+    let Some(game) = mw_testkit::game() else { return };
+    let mut rpg = Rpg::new(game.db.clone()).expect("the RPG host");
+    rpg.give_starting_outfit();
+    let player = game.db.get::<Npc>(&RecordId::new("player")).expect("the player record");
+    let mut listed: Vec<_> = player.inventory.iter().map(|(n, i)| (RecordId::new(i.as_str()), n.unsigned_abs())).collect();
+    let mut bag: Vec<_> = rpg.state.pc.loadout.inventory().stacks().iter().map(|s| (s.item.clone(), s.count)).collect();
+    listed.sort();
+    bag.sort();
+    println!("the player record's inventory: {listed:?}");
+    assert_eq!(bag, listed, "nothing in the record is left out");
+    assert_eq!(mw_rpg::worn_items(&rpg.state.pc.loadout).len(), bag.len(), "all of it worn");
+
+    let actors = mw_actors::MwActors::new(game.db.clone(), game.vfs.clone());
+    let build = |worn: Option<Vec<RecordId>>| {
+        let recipe = actors.recipe("NPC_", &RecordId::new("player"), &CharacterState { worn, held: None }).expect("the player");
+        resolve_recipe(&actors, actors.slots(), &recipe, View::ThirdPerson).expect("an outfit")
+    };
+    let worn = |rpg: &Rpg| Some(mw_rpg::worn_items(&rpg.state.pc.loadout));
+    let start = build(worn(&rpg));
+    assert_eq!(start.key, build(None).key, "the starting body is the record's");
+    assert_ne!(start.key, build(Some(Vec::new())).key, "which is not the undressed one");
+
+    let cuirass = level.player_items.iter().map(|(i, _)| RecordId::new(i)).find(|i| {
+        game.db.get::<Armor>(i).is_some_and(|a| a.data.armor_type == ArmorType::Cuirass)
+    });
+    let cuirass = cuirass.expect("the pack has a cuirass");
+    let rules = mw_rpg::MwEquipRules::from_records(&game.db);
+    let stack = rpg.state.pc.loadout.add(cuirass.clone(), 1, sf_rpg::Attrs::new()).unwrap();
+    rules.equip(&mut rpg.state.pc.loadout, stack).unwrap();
+    let with = build(worn(&rpg));
+    let (only, bare) = (build(Some(vec![cuirass.clone()])), build(Some(Vec::new())));
+    let parts: Vec<_> = only.parts.iter().filter(|p| !bare.parts.contains(p)).collect();
+    assert!(!parts.is_empty() && parts.iter().all(|p| with.parts.contains(p) && !start.parts.contains(p)), "{cuirass}: {parts:?}");
+    rpg.state.pc.loadout.unequip(mw_rpg::MwSlot::Cuirass.id()).expect("taken off");
+    assert_eq!(build(worn(&rpg)).key, start.key, "the shirt is back");
+}
+
+/// Every bone an `inv.framing` row names is on the player's own skeleton, and at rest its shot shows that bone in the left
+/// third of a 16:9 picture, as the whole-body shots do.
+#[test]
+fn real_install_every_framing_finds_its_bone_and_holds_it_on_the_left() {
+    use glam::Vec3;
+    use mw_rpg_bevy::inventory_ui::{InventoryCameraSettings, framing_request};
+    use sf_character::CharacterSource;
+    let Some(game) = mw_testkit::game() else { return };
+    let actors = mw_actors::MwActors::new(game.db.clone(), game.vfs.clone());
+    let player = actors.recipe("NPC_", &RecordId::new("player"), &sf_character::CharacterState::default()).expect("the player");
+    let Some(rig) = mw_testkit::body(player.skeleton.as_str()) else { return };
+    let rest = rig.skeleton.rest_model();
+    // Body space: x to the body's right, which is -x of the engine's axes.
+    let bone = |name: &str| rig.skeleton.find(name).map(|j| Vec3::from(rest[j].translation) * player.scale * Vec3::new(-1.0, 1.0, 1.0));
+    let rows: Vec<_> = game.db.iter::<sf_ui_inventory::FramingDef>().filter(|(_, f)| f.bone.is_some()).collect();
+    let parts = ["head", "chest", "left_hand", "right_hand", "legs", "feet", "weapon", "shield"];
+    assert!(parts.iter().all(|p| rows.iter().any(|(id, _)| id.as_str() == *p)), "{rows:?}");
+    for (id, row) in rows {
+        let at = bone(row.bone.as_deref().unwrap()).unwrap_or_else(|| panic!("{id}: {:?} on {}", row.bone, player.skeleton));
+        let shots = framing_request(&game.db, &InventoryCameraSettings::default(), Some(&row.slots[0]), bone).unwrap().shots;
+        let shot = shots[0];
+        let engine = |v: Vec3| v * Vec3::new(-1.0, 1.0, 1.0);
+        let view = glam::camera::rh::view::look_at_mat4(engine(shot.offset), engine(shot.aim), Vec3::Y);
+        let seen = (glam::camera::rh::proj::directx::perspective(shot.fov_deg.to_radians(), 16.0 / 9.0, 0.05, 100.0) * view).project_point3(engine(at));
+        println!("{id}: bone {at}, on screen {seen}");
+        assert!(shot.offset.y > 0.25, "{id}: the eye is off the ground: {}", shot.offset);
+        assert!((-0.95..-0.33).contains(&seen.x) && seen.y.abs() < 0.8, "{id}: {seen}");
+    }
+}
+
+/// INV-4's reach over the game's own content: every item of the pack offers Drop beside its main verb and has a record that
+/// can lie on the ground, and the pack holds a stack to count.
+#[test]
+fn real_install_every_pack_item_can_be_dropped() {
+    let (_, level) = crate::level::find(LEVEL).expect("the inventory level loads");
+    let Some(game) = mw_testkit::game() else { return };
+    let data = mw_rpg_bevy::inventory_ui::inventory_data(&game.db);
+    for (item, _) in &level.player_items {
+        let info = mw_rpg_bevy::inventory_ui::carry_info(&game.db, &data, &RecordId::new(item));
+        let category = data.category(&info.category).expect("a category row");
+        assert!(category.more.iter().any(|v| v.verb == sf_ui_inventory::SideVerb::Drop), "{item}");
+        assert!(mw_world::source::resolve_base(&game.db, item).is_some_and(|b| b.model.is_some()), "{item} has a model");
+    }
+    assert!(level.player_items.iter().any(|(i, n)| *n > 1 && i != "gold_001"));
 }

@@ -162,6 +162,29 @@ impl MwEquipRules {
         rules
     }
 
+    /// The names of the slots `item` can go in (none: it can't be worn).
+    pub fn slots_of(&self, item: &RecordId) -> Vec<RecordId> {
+        let slots = self.kind(item).map_or(&[][..], |k| k.slots().0);
+        slots.iter().map(|s| RecordId::new(SLOT_NAMES[*s as usize])).collect()
+    }
+
+    /// Where `item` goes when the player picked the slot; `None` when it doesn't fit there.
+    pub fn in_slot(&self, item: &RecordId, slot: SlotId) -> Option<impl EquipRules + use<>> {
+        let (slots, whole_stack) = self.kind(item)?.slots();
+        slots.iter().any(|s| s.id() == slot).then_some(Fixed { slot, whole_stack })
+    }
+
+    /// Equips in the slot the player picked, off any other one it was in.
+    pub fn equip_in(&self, loadout: &mut Loadout, stack: StackId, slot: SlotId) -> Result<EquipChange, InventoryError> {
+        let item = loadout.inventory().get(stack).ok_or(InventoryError::NoStack(stack))?.item.clone();
+        let rules = self.in_slot(&item, slot).ok_or(InventoryError::Unequippable)?;
+        let elsewhere = loadout.equipped().find(|(s, worn)| *worn == stack && *s != slot).map(|(s, _)| s);
+        if let Some(other) = elsewhere {
+            loadout.unequip(other);
+        }
+        loadout.equip(stack, &rules)
+    }
+
     pub fn insert(&mut self, item: RecordId, kind: MwEquipKind) {
         self.kinds.insert(item, kind);
     }
@@ -258,13 +281,8 @@ pub fn clothing_value(records: &RecordDb, loadout: &Loadout) -> u64 {
         .sum()
 }
 
-/// [`clothing_value`] of an NPC record's armor and clothing equipped as listed (the first item
-/// for a slot keeps it; `OpenMW`'s `autoEquip` picks by value and rating, not modelled).
-pub fn record_clothing_value(records: &RecordDb, npc: &Npc) -> u64 {
-    clothing_value(records, &record_outfit(records, npc))
-}
-
-/// An NPC record's armor and clothing, equipped as listed ([`record_clothing_value`]).
+/// An NPC record's armor and clothing equipped as listed (the first item for a slot keeps it;
+/// `OpenMW`'s `autoEquip` picks by value and rating, not modelled).
 pub fn record_outfit(records: &RecordDb, npc: &Npc) -> Loadout {
     let rules = MwEquipRules::from_records(records);
     let mut worn = Loadout::new();
@@ -279,6 +297,37 @@ pub fn record_outfit(records: &RecordDb, npc: &Npc) -> Loadout {
         }
     }
     worn
+}
+
+/// Puts an NPC record's outfit ([`record_outfit`]) in `loadout` and wears each piece whose slot is
+/// free: what is worn stays, its piece then only goes in the bag. The player's starting clothes.
+/// `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f`: `apps/openmw/mwclass/npc.cpp`
+/// `ensureCustomData` fills the player's store from the record as any NPC's and calls `autoEquip`;
+/// after that the player's gear is never equipped for them (`mwworld/inventorystore.cpp` `add`).
+pub fn give_outfit(records: &RecordDb, npc: &Npc, loadout: &mut Loadout) {
+    let rules = MwEquipRules::from_records(records);
+    let outfit = record_outfit(records, npc);
+    for (_, stack) in outfit.equipped() {
+        let Some(item) = outfit.inventory().get(stack).map(|s| s.item.clone()) else { continue };
+        let free = rules.kind(&item).is_some_and(|k| k.slots().0.iter().any(|s| loadout.slot(s.id()).is_none()));
+        if let Ok(stack) = loadout.add(item, 1, Attrs::new())
+            && free
+        {
+            let _ = rules.equip(loadout, stack);
+        }
+    }
+}
+
+/// The items in the slots that dress the body, helmet through belt, in slot order (not the hands
+/// or ammunition).
+pub fn worn_items(loadout: &Loadout) -> Vec<RecordId> {
+    let mut worn: Vec<(SlotId, RecordId)> = loadout
+        .equipped()
+        .filter(|(slot, _)| slot.0 <= MwSlot::Belt as u8)
+        .filter_map(|(slot, stack)| Some((slot, loadout.inventory().get(stack)?.item.clone())))
+        .collect();
+    worn.sort_by_key(|(slot, _)| slot.0);
+    worn.into_iter().map(|(_, item)| item).collect()
 }
 
 struct Fixed {
@@ -330,6 +379,25 @@ mod tests {
         assert_eq!(lo.slot(MwSlot::LeftRing.id()), Some(b));
         assert_eq!(lo.slot(MwSlot::RightRing.id()), Some(c));
         assert!(!lo.is_equipped(a));
+    }
+
+    /// The Wear view's way: a ring goes to the slot asked for, whichever is free, and moves over when it is already worn.
+    #[test]
+    fn equip_in_puts_a_ring_in_the_slot_asked_for() {
+        let mut rules = MwEquipRules::default();
+        rules.insert(id("ring_a"), MwEquipKind::Clothing(ClothingType::Ring));
+        rules.insert(id("ring_b"), MwEquipKind::Clothing(ClothingType::Ring));
+        let mut lo = Loadout::new();
+        let a = lo.add(id("ring_a"), 1, Attrs::new()).unwrap();
+        let b = lo.add(id("ring_b"), 1, Attrs::new()).unwrap();
+        let (left, right) = (MwSlot::LeftRing.id(), MwSlot::RightRing.id());
+        rules.equip_in(&mut lo, a, right).unwrap();
+        assert_eq!((lo.slot(left), lo.slot(right)), (None, Some(a)), "the second slot, with the first free");
+        let change = rules.equip_in(&mut lo, b, right).unwrap();
+        assert_eq!((change.displaced, lo.slot(left), lo.slot(right)), (vec![id("ring_a")], None, Some(b)));
+        rules.equip_in(&mut lo, b, left).unwrap();
+        assert_eq!((lo.slot(left), lo.slot(right)), (Some(b), None), "one ring, one finger");
+        assert!(rules.equip_in(&mut lo, a, MwSlot::Boots.id()).is_err(), "no ring on a foot");
     }
 
     #[test]

@@ -666,7 +666,7 @@ const CARRY_RECORDS: &str = r#"[
   define(kind: "inv.tab", id: "odds", value: (label: "Odds", order: 2, shows: Categories(["misc"]))),
   define(kind: "inv.category", id: "weapon", value: (verbs: [(verb: Equip, label: "Equip")], headline: Some("damage"))),
   define(kind: "inv.category", id: "armor", value: (rank: 1, verbs: [(verb: Equip, label: "Wear")], headline: Some("armor"))),
-  define(kind: "inv.category", id: "food", value: (rank: 2, verbs: [(verb: Use, label: "Eat")])),
+  define(kind: "inv.category", id: "food", value: (rank: 2, verbs: [(verb: Use, label: "Eat")], more: [(verb: Drop, label: "Put down")])),
   define(kind: "inv.sort", id: "bag", value: (label: "Bag", keys: [])),
   define(kind: "inv.sort", id: "value", value: (label: "Value", order: 1, keys: [(field: "value", descending: true)])),
 ]"#;
@@ -807,7 +807,7 @@ fn carry_detail_and_footer_follow_the_focused_item() {
     // bread: eaten, no number.
     ui.tap(GamepadButton::DPadRight);
     ui.tap(GamepadButton::DPadRight);
-    assert_eq!(carry_verbs(&ui, root), ["Eat", "Sort", "Back"]);
+    assert_eq!(carry_verbs(&ui, root), ["Eat", "Put down", "Sort", "Back"]);
     assert_eq!(ui.text_of(view.number), "");
     // A trinket has no record: nothing to do with it, and A does nothing.
     ui.tap(GamepadButton::DPadRight);
@@ -1101,7 +1101,7 @@ fn inventory_split_dialog_and_pick_up_merge() {
     // X: split dialog (the host answers with the picker); right adds one; A confirms.
     ui.tap(GamepadButton::West);
     let (screen, parts) = inventory(&ui, root);
-    let (_, picker) = screen.split().expect("split dialog open");
+    let (_, _, picker) = screen.count_dialog().expect("split dialog open");
     assert_eq!(picker.value(), 2);
     let dialog = parts.split_dialog();
     assert_eq!(
@@ -1109,10 +1109,10 @@ fn inventory_split_dialog_and_pick_up_merge() {
         Display::Flex
     );
     ui.tap(GamepadButton::DPadRight);
-    assert_eq!(inventory(&ui, root).0.split().unwrap().1.value(), 3);
+    assert_eq!(inventory(&ui, root).0.count_dialog().unwrap().2.value(), 3);
     ui.tap(GamepadButton::South);
     let (screen, parts) = inventory(&ui, root);
-    assert!(screen.split().is_none());
+    assert!(screen.count_dialog().is_none());
     assert_eq!(screen.view.rows().len(), before + 1, "a new stack");
     let new = screen.view.focus().unwrap();
     assert_ne!(new, bread, "focus on the split-off stack");
@@ -1599,15 +1599,15 @@ fn keybinds_capture_conflict_and_grid_focus() {
         ui.world().get::<Node>(overlay).unwrap().display,
         Display::Flex
     );
-    // LT is free in the UI context: applied at once; the row redraws in place.
-    ui.tap(GamepadButton::LeftTrigger2);
+    // RT is free in the UI context: applied at once; the row redraws in place.
+    ui.tap(GamepadButton::RightTrigger2);
     ui.frames(2);
     let parts = ui.world().get::<KeybindsParts>(root).unwrap();
     assert_eq!(parts.row(&confirm), Some(confirm_row), "row entity kept");
     let pad_confirm = parts
         .slot_cell(&confirm, sf_ui::Device::Gamepad, 0)
         .unwrap();
-    let lt = sf_ui::glyph("pad:LeftTrigger2", sf_ui::PadFamily::Xbox)
+    let lt = sf_ui::glyph("pad:RightTrigger2", sf_ui::PadFamily::Xbox)
         .unwrap()
         .label;
     assert_eq!(ui.text_of(pad_confirm), lt);
@@ -1619,7 +1619,7 @@ fn keybinds_capture_conflict_and_grid_focus() {
     let keymap = &ui.world().resource::<UiKeymap>().0;
     assert_eq!(
         keymap.bound(&confirm, sf_ui::Device::Gamepad),
-        ["pad:LeftTrigger2"]
+        ["pad:RightTrigger2"]
     );
 
     // Capture again with B (back's): a conflict question takes focus.
@@ -1636,19 +1636,19 @@ fn keybinds_capture_conflict_and_grid_focus() {
         ui.text_of(parts.overlay())
             .contains("is also bound to Back")
     );
-    // Right x3: cancel; confirm (on LT now) answers. The binding stays LT, focus returns to
+    // Right x3: cancel; confirm (on RT now) answers. The binding stays RT, focus returns to
     // the cell.
     for _ in 0..3 {
         ui.tap(GamepadButton::DPadRight);
     }
     assert_eq!(ui.focus(), Some(choices[3]));
-    ui.tap(GamepadButton::LeftTrigger2);
+    ui.tap(GamepadButton::RightTrigger2);
     assert!(ui.world().resource::<UiRebinder>().0.pending().is_none());
     assert_eq!(ui.focus(), Some(cell));
     let keymap = &ui.world().resource::<UiKeymap>().0;
     assert_eq!(
         keymap.bound(&confirm, sf_ui::Device::Gamepad),
-        ["pad:LeftTrigger2"]
+        ["pad:RightTrigger2"]
     );
 }
 
@@ -3189,4 +3189,256 @@ fn carry_band_shows_its_keys() {
     ui.world_mut().resource_mut::<UiKeymap>().0.key_names = sf_ui::KeyNames::for_windows_layout(0x040C);
     ui.frames(2);
     assert_eq!((ui.text_of(before), ui.text_of(after)), ("A".to_owned(), "E".to_owned()));
+}
+
+/// Focus, use and refusal play their rows on the frame they happen; a pooled cell that shows another item drops its motion;
+/// the reason of a refusal goes with the focus.
+#[test]
+fn carry_feel_plays_its_rows() {
+    use bevy_ecs::message::Messages;
+    use sf_ui::motion::{FeelDef, FeelTable, Motion};
+    use sf_records::RecordId;
+    use sf_ui_bevy::motion::{UiCue, UiFeel, UiMotion};
+    let mut ui = Ui::new();
+    let row = |id: &str, motion, seconds: &str| {
+        let sound = Some(RecordId::new(id));
+        (RecordId::new(id), FeelDef { motion: Some(motion), time: Some(seconds.to_owned()), sound, volume: None })
+    };
+    let table = vec![
+        row("inventory.focus", Motion::Slide, "long"),
+        row("inventory.use", Motion::Pop, "long"),
+        row("inventory.refuse", Motion::Shake, "long"),
+    ];
+    let times = [("long".to_owned(), 1000.0)].into();
+    ui.world_mut().insert_resource(UiFeel { table: FeelTable(table), times, ..Default::default() });
+    let root = open_carry(&mut ui, 1000);
+    ui.frames(3);
+    let cues = |ui: &mut Ui| -> Vec<String> {
+        ui.world_mut().resource_mut::<Messages<UiCue>>().drain().map(|c| c.cue.as_str().to_owned()).collect()
+    };
+    cues(&mut ui);
+
+    let stacks: Vec<_> = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.visible().to_vec();
+    let (first, second) = (stacks[0], stacks[1]);
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_focus(Some(second));
+    ui.frames(1);
+    assert_eq!(cues(&mut ui), ["inventory.focus"], "on the same frame");
+    let frame = with_class(&ui, root, "sf-carry-focus")[0];
+    assert!(ui.world().get::<UiMotion>(frame).is_some(), "the frame slides");
+
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().answer(second, InventoryOutcome::Refused("a reason".into()));
+    ui.frames(1);
+    assert_eq!(cues(&mut ui), ["inventory.refuse"]);
+    let moving = |ui: &Ui| with_class(ui, root, "sf-carry-icon").into_iter().filter(|e| ui.world().get::<UiMotion>(*e).is_some()).count();
+    assert_eq!(moving(&ui), 1, "its cell shakes");
+    assert_eq!(ui.text_of(carry(&ui, root).line), "a reason");
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().grid.scroll_to(4000.0);
+    ui.frames(2);
+    assert_eq!(moving(&ui), 0, "the cells show other items: at rest");
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_focus(Some(first));
+    ui.frames(1);
+    assert_ne!(ui.text_of(carry(&ui, root).line), "a reason", "the reason goes with the focus");
+}
+
+/// A held press uses the same stack again after the pause, only for a verb that repeats, and stops when the focus leaves it.
+#[test]
+fn carry_held_use_repeats_on_its_stack_only() {
+    use bevy_ecs::message::Messages;
+    use sf_ui_inventory::Verb;
+    let mut ui = Ui::new();
+    ui.world_mut().resource_mut::<InventoryGridStyle>().repeat = [0.0, 0.0];
+    let root = open_carry(&mut ui, 40);
+    ui.frames(3);
+    let uses = |ui: &mut Ui| {
+        let sent = ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().collect::<Vec<_>>();
+        sent.into_iter().filter(|e| matches!(e.intent, InventoryIntent::Use(_))).count()
+    };
+    for repeats in [true, false] {
+        let seen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.visible().to_vec();
+        let screen = ui.world().get::<InventoryScreen>(root).unwrap();
+        let stacks: Vec<_> = seen.into_iter().filter(|s| screen.primary(*s).is_some_and(|v| v.verb.repeats() == repeats)).collect();
+        assert!(!stacks.is_empty(), "an item whose verb repeats: {repeats} ({:?} does)", Verb::Use);
+        let cell = ui.world().get::<InventoryParts>(root).unwrap().cell_of(stacks[0]).unwrap();
+        ui.world_mut().entity_mut(cell).insert(bevy_ui::Pressed);
+        ui.world_mut().trigger(Activate { entity: cell });
+        uses(&mut ui);
+        ui.frames(1);
+        assert_eq!(uses(&mut ui), usize::from(repeats));
+        let other = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.visible().iter().copied().find(|s| *s != stacks[0]);
+        ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_focus(other);
+        ui.frames(2);
+        assert_eq!(uses(&mut ui), 0, "the focus left it");
+        ui.world_mut().entity_mut(cell).remove::<bevy_ui::Pressed>();
+    }
+}
+
+/// The last piece used while the input is still held: the focus goes to the stack now at its place, and that one is not used.
+#[test]
+fn carry_held_use_stops_when_the_stack_is_empty() {
+    use bevy_ecs::message::Messages;
+    let mut ui = Ui::new();
+    ui.world_mut().resource_mut::<InventoryGridStyle>().repeat = [0.0, 0.0];
+    let root = open_carry(&mut ui, 40);
+    let by_kind = sf_ui_inventory::InventorySort { field: "category".into(), descending: false };
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_sort(Some(by_kind));
+    ui.frames(3);
+    let seen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.visible().to_vec();
+    let screen = ui.world().get::<InventoryScreen>(root).unwrap();
+    let repeats = |s: &sf_rpg::StackId| screen.primary(*s).is_some_and(|v| v.verb.repeats());
+    let at = (0..seen.len() - 1).find(|i| repeats(&seen[*i]) && repeats(&seen[i + 1])).expect("two stacks to use side by side");
+    let (stack, next) = (seen[at], seen[at + 1]);
+    let cell = ui.world().get::<InventoryParts>(root).unwrap().cell_of(stack).unwrap();
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_focus(Some(stack));
+    ui.frames(2);
+    // Held by the key and by the pointer at once: neither may go on.
+    ui.set_button(GamepadButton::South, true);
+    ui.world_mut().entity_mut(cell).insert(bevy_ui::Pressed);
+    ui.frames(2);
+    let held = ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().filter(|e| e.intent == InventoryIntent::Use(stack)).count();
+    assert!(held > 0, "the held key uses it");
+    ui.world_mut().resource_mut::<Messages<InventoryEvent>>().clear();
+    ui.world_mut().resource_scope(|world, mut demo: Mut<DemoInventory>| {
+        let count = demo.loadout.inventory().stacks().iter().find(|s| s.id == stack).unwrap().count;
+        demo.loadout.take(stack, count).unwrap();
+        let mut screen = world.get_mut::<InventoryScreen>(root).unwrap();
+        screen.view.sync(&demo.loadout, &demo.equip.table, &demo.catalog);
+    });
+    ui.frames(5);
+    assert_eq!(ui.world().get::<InventoryScreen>(root).unwrap().view.focus(), Some(next));
+    let used: Vec<_> = ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().filter(|e| matches!(e.intent, InventoryIntent::Use(_))).collect();
+    assert!(used.is_empty(), "{used:?}");
+}
+
+/// The mouse rests on a slot for `slot_hover` seconds before it is focused, and the item's picture stands in for a body the
+/// camera can't see, once (not beside its own picture too).
+#[test]
+fn the_wear_view_waits_on_a_hovered_slot_and_stands_the_item_in_for_the_body() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 12);
+    let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order };
+    {
+        let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+        let mut data = screen.data.clone();
+        data.slots = vec![("head".into(), slot("Head", 0)), ("hand".into(), slot("Hand", 1))];
+        screen.set_data(data);
+        screen.switch_view();
+    }
+    ui.frames(4);
+    let at = |ui: &Ui| ui.world().get::<InventoryScreen>(root).unwrap().wear_slot().unwrap().as_str().to_owned();
+    let second = ui.world().get::<WearParts>(root).unwrap().slot(1).unwrap();
+    for (seconds, want) in [(1000.0, "head"), (0.0, "hand")] {
+        ui.world_mut().resource_mut::<InventoryGridStyle>().slot_hover = seconds;
+        hover(&mut ui, second);
+        ui.frames(2);
+        assert_eq!(at(&ui), want, "after {seconds} s on the slot");
+        unhover(&mut ui, second);
+    }
+
+    let stand = ui.world().get::<WearParts>(root).unwrap().stand();
+    let beside = with_class(&ui, root, "sf-carry-picture");
+    assert!(!shown(&ui, stand) && beside.iter().any(|e| shown(&ui, *e)), "the body is in view: {beside:?}");
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().wear.body_hidden = true;
+    ui.frames(2);
+    assert!(shown(&ui, stand) && !beside.iter().any(|e| shown(&ui, *e)));
+    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().wear.body_hidden = false;
+    ui.frames(2);
+    assert!(!shown(&ui, stand));
+}
+
+/// The Wear view: the switch is in both legends with its key, slots go up and down, items left and right, the main verb asks
+/// for the focused item in the focused slot, an empty slot says so, and the Carry view comes back on its tab and focus.
+#[test]
+fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
+    use sf_rpg::RecordId;
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 12);
+    let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order };
+    {
+        let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+        let mut data = screen.data.clone();
+        data.slots = vec![
+            (RecordId::new("head"), slot("Head", 0)),
+            (RecordId::new("hand"), slot("Hand", 1)),
+            (RecordId::new("tail"), slot("Tail", 2)),
+        ];
+        screen.set_data(data);
+        screen.view.set_tab(1);
+    }
+    ui.frames(3);
+    ui.tap(GamepadButton::DPadRight);
+    ui.frames(2);
+    let before = { let s = ui.world().get::<InventoryScreen>(root).unwrap(); (s.view.tab(), s.view.focus()) };
+    assert!(carry_verbs(&ui, root).iter().any(|v| v.contains("Dress")), "{:?}", carry_verbs(&ui, root));
+
+    ui.tap(GamepadButton::LeftTrigger2);
+    ui.frames(4);
+    let wear = |ui: &Ui| ui.world().get::<WearParts>(root).map(|p| (p.name(), p.hints(), p.slot(1))).expect("the Wear view");
+    assert!(ui.world().get::<InventoryParts>(root).is_none(), "one view at a time");
+    let screen = |ui: &Ui| { let s = ui.world().get::<InventoryScreen>(root).unwrap(); (s.wear_slot().cloned(), s.focused(), s.fitting().to_vec()) };
+    let (head, helm, helms) = screen(&ui);
+    assert_eq!(head, Some(RecordId::new("head")));
+    assert!(helms.len() > 1 && helm.is_some(), "{helms:?}");
+    assert!(wear(&ui).1.iter().any(|h| shown(&ui, *h) && ui.text_of(*h).contains("Bag")));
+
+    ui.tap(GamepadButton::DPadDown);
+    ui.frames(2);
+    let (hand, blade, blades) = screen(&ui);
+    assert_eq!(hand, Some(RecordId::new("hand")));
+    let step = if blades.last() == blade.as_ref() { GamepadButton::DPadLeft } else { GamepadButton::DPadRight };
+    ui.tap(step);
+    ui.frames(2);
+    let next = screen(&ui).1.unwrap();
+    assert_ne!(Some(next), blade, "left and right go through the items");
+    ui.world_mut().resource_mut::<Messages<InventoryEvent>>().clear();
+    ui.set_button(GamepadButton::South, true);
+    ui.frames(1);
+    let asked: Vec<_> = ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().map(|e| e.intent).collect();
+    assert!(asked.contains(&InventoryIntent::Wear { stack: next, slot: RecordId::new("hand") }), "{asked:?}");
+    ui.set_button(GamepadButton::South, false);
+    ui.frames(2);
+
+    ui.tap(GamepadButton::DPadDown);
+    ui.frames(2);
+    assert_eq!(screen(&ui).1, None);
+    assert_eq!(ui.text_of(wear(&ui).0), "Nothing to wear here");
+
+    ui.tap(GamepadButton::LeftTrigger2);
+    ui.frames(4);
+    let s = ui.world().get::<InventoryScreen>(root).unwrap();
+    assert_eq!((s.layout, s.view.tab(), s.view.focus()), (InventoryLayout::Carry, before.0, before.1));
+    assert!(ui.world().get::<WearParts>(root).is_none() && inventory(&ui, root).1.carry().is_some());
+}
+
+/// Drop has its own button and is never what a click does: a stack asks how many, all of it to start with, Back asks
+/// nothing of the host, a confirmed count goes out, and an item whose category does not offer it ignores the button.
+#[test]
+fn a_drop_asks_how_many_and_never_comes_from_the_main_action() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 12);
+    ui.tap(GamepadButton::West);
+    assert!(inventory(&ui, root).0.count_dialog().is_none(), "the first item's category has no Drop");
+    ui.tap(GamepadButton::DPadRight);
+    ui.tap(GamepadButton::DPadRight);
+    let bread = inventory(&ui, root).0.focused().unwrap();
+    // Read in the press's own frame: messages are gone two frames later.
+    let press = |ui: &mut Ui, button| -> Vec<InventoryIntent> {
+        ui.world_mut().resource_mut::<Messages<InventoryEvent>>().clear();
+        ui.set_button(button, true);
+        ui.frames(1);
+        let sent = ui.world_mut().resource_mut::<Messages<InventoryEvent>>().drain().map(|e| e.intent).collect();
+        ui.set_button(button, false);
+        ui.frames(2);
+        sent
+    };
+    assert_eq!(press(&mut ui, GamepadButton::South), [InventoryIntent::Use(bread)], "the main action");
+    assert!(inventory(&ui, root).0.count_dialog().is_none(), "the main action");
+    ui.tap(GamepadButton::West);
+    let (what, stack, picker) = *inventory(&ui, root).0.count_dialog().expect("how many?");
+    assert_eq!((what, stack, picker.value(), picker.max()), (CountFor::Drop, bread, 5, 5));
+    assert!(press(&mut ui, GamepadButton::East).is_empty());
+    assert!(inventory(&ui, root).0.count_dialog().is_none());
+    ui.tap(GamepadButton::West);
+    ui.tap(GamepadButton::DPadLeft);
+    assert_eq!(inventory(&ui, root).0.count_dialog().unwrap().2.value(), 4);
+    assert_eq!(press(&mut ui, GamepadButton::South), [InventoryIntent::Drop { stack: bread, count: 4 }]);
 }

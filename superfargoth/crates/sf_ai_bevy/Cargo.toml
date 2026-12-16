@@ -57,6 +57,8 @@ bevy_color = { workspace = true, features = ["std"], optional = true }
 bevy_gizmos = { workspace = true, optional = true }
 bevy_math = { workspace = true, features = ["std"], optional = true }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"], optional = true }
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

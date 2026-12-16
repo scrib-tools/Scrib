@@ -294,6 +294,7 @@ fn publish_sun_occlusion(
 /// at (lighting job logs: EV100 per camera, the sky's, shadowed lights).
 fn log_lighting_at_screenshot(
     shots: Query<(), Added<Screenshot>>,
+    // cameras: all (a log line of each)
     cameras: Query<(&Camera, &Exposure, Has<AutoExposure>), With<Camera3d>>,
     sky: Option<Res<sf_sky_bevy::CurrentSky>>,
     lights: Query<(&PointLight, &InheritedVisibility)>,

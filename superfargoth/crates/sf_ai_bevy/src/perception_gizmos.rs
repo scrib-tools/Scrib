@@ -307,7 +307,7 @@ struct View<'w, 's> {
     settings: Option<Res<'w, AiPerceptionSettings>>,
     clock: Option<Res<'w, AiPerceptClock>>,
     noises: Res<'w, RecentNoises>,
-    cameras: Query<'w, 's, (&'static Camera, &'static GlobalTransform)>,
+    cameras: Query<'w, 's, (&'static Camera, &'static GlobalTransform), Without<sf_view_bevy::Offscreen>>,
 }
 
 type ObserverItem<'a> = (

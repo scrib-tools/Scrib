@@ -22,6 +22,7 @@ bevy_image.workspace = true
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "gamepad", "keyboard", "mouse"] }
 bevy_input_focus = { workspace = true, features = ["std", "gamepad", "keyboard", "mouse"] }
 bevy_math = { workspace = true, features = ["std"] }
+bevy_picking.workspace = true
 bevy_reflect = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 # Text layout for the document measurer (ui-text.md): already in the tree through bevy_ui, same versions
@@ -33,6 +34,8 @@ bevy_ui_widgets.workspace = true
 # The window's arrival: the keyboard layout is read then (`device::read_key_names`).
 bevy_window.workspace = true
 sf_mods.workspace = true
+# Cue ids of the `ui.feel` rows.
+sf_records.workspace = true
 sf_ui.workspace = true
 workspace-hack.workspace = true
 
@@ -42,7 +45,6 @@ winreg.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["ui"] }
-sf_records.workspace = true
 semver.workspace = true
 tempfile.workspace = true
 toml.workspace = true

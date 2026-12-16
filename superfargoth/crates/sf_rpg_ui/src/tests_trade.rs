@@ -34,6 +34,8 @@ impl ItemCatalog for Catalog {
             category: id("misc"),
             rank: 0,
             line: None,
+            feel: None,
+            fits: Vec::new(),
             weight: 1.0,
             value: 10,
             icon: None,

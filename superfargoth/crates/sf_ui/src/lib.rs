@@ -46,6 +46,7 @@ mod keymap;
 mod l10n;
 mod list;
 mod mods;
+pub mod motion;
 mod notify;
 mod paginate;
 mod presets;

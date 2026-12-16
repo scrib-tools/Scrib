@@ -304,7 +304,7 @@ pub mod test_records {
     use sf_records::{RecordDb, RecordId};
     use tes3::esp::{
         Alchemy, AttributeId2, Birthsign, Creature, Effect, EffectId, EffectId2, EffectRange,
-        Clothing, ClothingData, ClothingType, MagicEffect, MiscItem, Npc, NpcData, NpcStats, Race, Skill,
+        Clothing, ClothingData, ClothingType, Ingredient, IngredientData, MagicEffect, MiscItem, Npc, NpcData, NpcStats, Race, Skill,
         SkillData, SkillId, SkillId2, Spell, SpellData, SpellFlags, SpellType, Weapon, WeaponData,
         WeaponType,
     };
@@ -313,6 +313,10 @@ pub mod test_records {
     pub const RESTORE_HEALTH_POTION: &str = "p_test_restore_health";
     /// ALCH: Fortify Strength 10 points for 1 second.
     pub const FORTIFY_STRENGTH_POTION: &str = "p_test_fortify_strength";
+    /// INGR: first effect Restore Health.
+    pub const INGREDIENT: &str = "ingred_test_restore";
+    /// INGR: no effect at all.
+    pub const INGREDIENT_EMPTY: &str = "ingred_test_empty";
     /// MISC: a bottle.
     pub const MISC_ITEM: &str = "misc_test_bottle";
     /// WEAP: a one-handed short blade (carried right).
@@ -490,6 +494,10 @@ pub mod test_records {
             potion(FORTIFY_STRENGTH_POTION, fortify),
         ] {
             db.define(src, RecordId::new(&p.id), p).expect("alch");
+        }
+        for (id, first) in [(INGREDIENT, EffectId::RestoreHealth), (INGREDIENT_EMPTY, EffectId::None)] {
+            let data = IngredientData { effects: [first, EffectId::None, EffectId::None, EffectId::None], ..IngredientData::default() };
+            db.define(src, RecordId::new(id), Ingredient { id: id.into(), name: id.into(), data, ..Ingredient::default() }).expect("ingr");
         }
         let misc = MiscItem {
             id: MISC_ITEM.into(),

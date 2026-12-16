@@ -42,6 +42,8 @@ sf_tunables.workspace = true
 # The far shadow switch (`shadow.terrain_far.enabled`): registration and its running state.
 sf_tunables_bevy.workspace = true
 sf_world.workspace = true
+# `GameView`: the camera that shows the game, next to off-screen ones.
+sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]

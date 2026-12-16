@@ -45,7 +45,7 @@
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_camera::visibility::{InheritedVisibility, NoFrustumCulling, RenderLayers, VisibilitySystems};
-use bevy_camera::{Camera, Camera3d, RenderTarget};
+use bevy_camera::Camera;
 use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_light::{NotShadowCaster, PointLight, PointLightShadowMap};
@@ -555,19 +555,19 @@ fn sync_map_size(budget: Res<PointShadowBudget>, map: Option<ResMut<PointLightSh
 type ViewerCameras<'w, 's> = Query<
     'w,
     's,
-    (&'static Camera, &'static GlobalTransform, Option<&'static RenderTarget>, Option<&'static RenderLayers>, Has<SkyCamera>),
-    With<Camera3d>,
+    (&'static Camera, &'static GlobalTransform, Option<&'static RenderLayers>, Has<SkyCamera>),
+    sf_view_bevy::GameView,
 >;
 
-/// The viewer: the highest-order active 3D camera drawing to a window. Its
+/// The viewer: the highest-order active 3D camera that shows the game. Its
 /// position, the `RenderLayers` it draws and whether it sees the sky
 /// (a [`SkyCamera`]: outdoors).
 fn viewer(cameras: &ViewerCameras) -> Option<(bevy_math::Vec3, RenderLayers, bool)> {
     cameras
         .iter()
-        .filter(|(c, _, t, _, _)| c.is_active && matches!(t, None | Some(RenderTarget::Window(_))))
-        .max_by_key(|(c, _, _, _, _)| c.order)
-        .map(|(_, t, _, layers, sky)| (t.translation(), layers.cloned().unwrap_or_default(), sky))
+        .filter(|(c, ..)| c.is_active)
+        .max_by_key(|(c, ..)| c.order)
+        .map(|(_, t, layers, sky)| (t.translation(), layers.cloned().unwrap_or_default(), sky))
 }
 
 /// The sky light a [`ShadowContrastGate`] compares lights against, lux, or

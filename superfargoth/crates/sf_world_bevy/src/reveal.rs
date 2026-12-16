@@ -41,7 +41,7 @@
 //! One hold at a time: a client calls [`RevealCheck::step`] every frame of its cover; a hold no
 //! one stepped this frame is dropped in `Last` (and the probe cleared).
 
-use bevy_camera::{Camera, Camera3d};
+use bevy_camera::Camera;
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -456,7 +456,7 @@ pub struct RevealCheck<'w, 's> {
     gate: Option<ResMut<'w, RevealGate>>,
     pending: Option<Res<'w, PendingDraws>>,
     near: NearTextures<'w, 's>,
-    cameras: Query<'w, 's, (Entity, &'static Camera), With<Camera3d>>,
+    cameras: Query<'w, 's, (Entity, &'static Camera), sf_view_bevy::GameView>,
     names: Query<'w, 's, &'static Name>,
     time: Option<Res<'w, Time<Real>>>,
     reveals: Option<ResMut<'w, Messages<Reveal>>>,

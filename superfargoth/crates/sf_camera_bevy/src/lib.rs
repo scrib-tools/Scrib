@@ -43,7 +43,6 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, Pl
 use sf_camera::{
     ArmCollision, CollisionParams, ComfortSettings, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
     RecentreParams, RigMode, ShakeParams, Shot, Shoulder, TraumaShake, ViewChoice, ViewKick, frame_shot, locked_look, recentre_behind,
-    smoothstep,
 };
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
@@ -181,7 +180,8 @@ pub struct CameraPose {
 }
 
 /// A framing the camera blends to (see [`PlayerCamera::begin_framing`]): shots tried in order, a sphere cast of
-/// `clearance` metres each, taken over `blend_s` seconds of real time (the world may be paused).
+/// `clearance` metres each. The camera is 99 % of the way to a new shot, or back, after `blend_s` seconds of real time (the
+/// world may be paused).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FramingRequest {
     pub shots: Vec<Shot>,
@@ -190,13 +190,48 @@ pub struct FramingRequest {
 }
 
 /// A framing that runs: its request, how far the blend is (0 the rig, 1 the shot), where it goes, and the view the
-/// camera had before (restored once the blend is out).
+/// camera had before (the blend starts from its eye and ends there; restored once the blend is out).
 #[derive(Clone, Debug)]
 struct FramingRun {
     request: FramingRequest,
-    weight: f32,
+    weight: Damped<1>,
     target: f32,
     restore: ViewChoice,
+    /// Eye and aim from the body's root (world axes) and the field of view, gliding from shot to shot.
+    shown: Option<Damped<7>>,
+    /// A shot was clear on the last frame.
+    clear: bool,
+}
+
+/// Values that go to a goal as a critically damped spring does: they start and stop without a jerk, and a goal that
+/// changes on the way keeps their speed.
+#[derive(Clone, Copy, Debug)]
+struct Damped<const N: usize> {
+    at: [f32; N],
+    speed: [f32; N],
+}
+
+impl<const N: usize> Damped<N> {
+    fn new(at: [f32; N]) -> Self {
+        Self { at, speed: [0.0; N] }
+    }
+
+    /// `dt` seconds toward `goal`, 99 % of the way after `seconds` from rest (exact: the same at every frame rate).
+    fn step(&mut self, goal: [f32; N], seconds: f32, dt: f32) {
+        if seconds <= 0.0 {
+            *self = Self::new(goal);
+            return;
+        }
+        // tunables: const (maths: (1 + x) exp(-x) = 0.01 at x = 6.64)
+        let omega = 6.64 / seconds;
+        let decay = (-omega * dt).exp();
+        for ((at, speed), goal) in self.at.iter_mut().zip(&mut self.speed).zip(goal) {
+            let off = *at - goal;
+            let push = *speed + omega * off;
+            *at = goal + (off + push * dt) * decay;
+            *speed = (*speed - omega * push * dt) * decay;
+        }
+    }
 }
 
 /// A player camera, on the camera entity. Presentation state only: nothing here is saved or
@@ -273,8 +308,9 @@ impl PlayerCamera {
             run.target = 1.0;
         } else {
             let restore = self.settings.view;
-            self.set_view(ViewChoice::ThirdPerson);
-            self.framing = Some(FramingRun { request, weight: 0.0, target: 1.0, restore });
+            // The whole body is laid out from now on; the look stays as it is (first person looks further up and down).
+            self.settings.view = ViewChoice::ThirdPerson;
+            self.framing = Some(FramingRun { request, weight: Damped::new([0.0]), target: 1.0, restore, shown: None, clear: true });
         }
     }
 
@@ -292,7 +328,13 @@ impl PlayerCamera {
 
     /// How far the framing blend is, 0 (the rig) to 1 (the shot).
     pub fn framing_weight(&self) -> f32 {
-        self.framing.as_ref().map_or(0.0, |r| r.weight)
+        self.framing.as_ref().map_or(0.0, |r| r.weight.at[0])
+    }
+
+    /// A framing runs and none of its shots is clear: the camera stays on (or goes back to) the rig, and the screen shows
+    /// something else than the body.
+    pub fn framing_blocked(&self) -> bool {
+        self.framing.as_ref().is_some_and(|r| !r.clear)
     }
 
     /// The player's look (aim): what the commands carry.
@@ -486,6 +528,8 @@ fn update_look(
         cam.idle_look = if delta == Look::default() { cam.idle_look + dt } else { 0.0 };
         let p = cam.params;
         cam.look = match (cam.settings.view, cam.locked) {
+            // A framing leaves the look alone (its view is not the player's).
+            _ if cam.framing.is_some() => cam.look,
             (ViewChoice::FirstPerson, _) => {
                 cam.first_person.set_limits(cam.look_limits, cam.limits_yaw);
                 let fp = p.first_person;
@@ -532,7 +576,7 @@ impl GroundProbe for NoProbe {
     }
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)]
 fn update_rig<G: GroundProbe + Resource>(
     time: Res<Time<Virtual>>,
     real: Res<Time<Real>>,
@@ -576,7 +620,9 @@ fn update_rig<G: GroundProbe + Resource>(
             (None, _) => RigMode::Normal,
         };
 
-        let (eye, look, arm_length, blocked, fade) = match cam.settings.view {
+        // A framing blends from and to the view it took the camera from.
+        let rig_view = cam.framing.as_ref().map_or(cam.settings.view, |r| r.restore);
+        let (eye, look, arm_length, blocked, fade) = match rig_view {
             ViewChoice::ThirdPerson => {
                 let mut orbit = p.orbit;
                 for d in [&mut orbit.distance.normal, &mut orbit.distance.sneak, &mut orbit.distance.free_run, &mut orbit.distance.locked]
@@ -604,20 +650,36 @@ fn update_rig<G: GroundProbe + Resource>(
         let mut fade = fade;
         cam.framing_fov = None;
         if let Some(run) = &mut cam.framing {
-            let step = if run.request.blend_s > 0.0 { real.delta_secs() / run.request.blend_s } else { 1.0 };
-            run.weight = if run.target > run.weight { (run.weight + step).min(run.target) } else { (run.weight - step).max(run.target) };
-            let w = smoothstep(run.weight);
-            if let Some(shot) = frame_shot(&probe, &run.request.shots, root, body.loco.motion.yaw, run.request.clearance) {
-                eye = eye.offset(eye.delta_f32(shot.eye) * w);
-                let aim = eye.delta_f32(shot.aim);
+            let (seconds, dt) = (run.request.blend_s, real.delta_secs());
+            let shot = frame_shot(&probe, &run.request.shots, root, body.loco.motion.yaw, run.request.clearance);
+            run.clear = shot.is_some();
+            let goal = if run.clear { run.target } else { 0.0 };
+            run.weight.step([goal], seconds, dt);
+            if (run.weight.at[0] - goal).abs() < 1e-3 {
+                run.weight = Damped::new([goal]);
+            }
+            if let Some(shot) = shot {
+                let (e, a) = (root.delta_f32(shot.eye), root.delta_f32(shot.aim));
+                let to = [e.x, e.y, e.z, a.x, a.y, a.z, shot.fov_deg];
+                // Nothing of the last shot shows any more: no glide from it.
+                if run.weight.at[0] <= 0.0 {
+                    run.shown = None;
+                }
+                run.shown.get_or_insert(Damped::new(to)).step(to, seconds, dt);
+            }
+            let w = run.weight.at[0].clamp(0.0, 1.0);
+            if let Some(shown) = run.shown {
+                let [ex, ey, ez, ax, ay, az, fov_deg] = shown.at;
+                eye = eye.offset(eye.delta_f32(root.offset(Vec3::new(ex, ey, ez))) * w);
+                let aim = eye.delta_f32(root.offset(Vec3::new(ax, ay, az)));
                 if aim.length() > 1e-4 {
                     rotation = rotation.slerp(Look::from_dir(aim).rotation(), w);
                 }
                 fade *= 1.0 - w;
-                cam.framing_fov = Some(cam.settings.fov_world + (shot.fov_deg - cam.settings.fov_world) * w);
+                cam.framing_fov = Some(cam.settings.fov_world + (fov_deg - cam.settings.fov_world) * w);
             }
         }
-        if cam.framing.as_ref().is_some_and(|r| r.weight <= 0.0 && r.target <= 0.0) {
+        if cam.framing.as_ref().is_some_and(|r| r.weight.at[0] <= 0.0 && r.target <= 0.0) {
             let restore = cam.framing.take().map(|r| r.restore);
             if let Some(view) = restore {
                 cam.set_view(view);

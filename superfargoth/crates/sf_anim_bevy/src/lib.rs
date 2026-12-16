@@ -530,7 +530,7 @@ fn select_tiers(
     time: Res<Time>,
     (clock, real): (Option<Res<Time<Virtual>>>, Option<Res<Time<Real>>>),
     mut frame: ResMut<AnimFrame>,
-    cameras: Query<(&Camera, &GlobalTransform, &Projection)>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection), Without<sf_view_bevy::Offscreen>>,
     mut chars: Query<
         (
             Entity,

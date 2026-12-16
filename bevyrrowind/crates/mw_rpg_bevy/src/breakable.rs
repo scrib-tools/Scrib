@@ -57,7 +57,7 @@ use sf_physics_bevy::{ItemMotion, ItemPivot};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, ItemStack};
 use sf_vfs::VfsPath;
-use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, ResetClass, WorldspaceId};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, PlacementOverlay, RecordRef, ResetClass, WorldspaceId};
 use sf_world_bevy::{OverlayReset, PlacementSpawners, SpawnWhenReady, Streaming, WorldOverlay};
 use tes3::esp::Container;
 
@@ -123,6 +123,58 @@ pub fn remove_broken(world: &mut World, id: PlacementId) -> Removal {
 
 /// [`remove_broken`], with where the placement was (live, or moved / spawned in the overlay).
 fn take_out(world: &mut World, id: PlacementId) -> (Removal, Option<Spot>) {
+    let rest = lying_stack(world, id);
+    let (how, spot) = take_out_whole(world, id);
+    if let (Some(rest), Some(spot)) = (rest, &spot)
+        && how != Removal::Gone
+    {
+        leave_rest(world, how, spot, rest);
+    }
+    (how, spot)
+}
+
+/// What stays of a broken dropped stack: the pieces left, where they lie and their mark.
+struct Rest {
+    loose: LooseItem,
+    at: WorldTransform,
+    mark: Option<(&'static str, Vec<u8>)>,
+}
+
+/// The player's dropped (or spilled) stack of several pieces `id`: one piece breaks, the rest stays ([`leave_rest`]).
+fn lying_stack(world: &World, id: PlacementId) -> Option<Rest> {
+    let overlay = world.get_resource::<WorldOverlay>()?.0.read().unwrap_or_else(PoisonError::into_inner);
+    if !overlay.is_spawned(id) || overlay.is_removed(id) {
+        return None;
+    }
+    let loose = LooseItem::decode(overlay.state(id, LOOSE_STATE_OWNER)?).filter(|l| l.count > 1)?;
+    let at = overlay.placed(id)?.1.transform;
+    let mark = world.get_resource::<crate::item_drop::LooseMark>().and_then(|m| {
+        let blob = overlay.state(id, m.blob)?;
+        Some((m.blob, (m.shrink)(blob, loose.count)))
+    });
+    Some(Rest { loose: LooseItem { count: loose.count - 1, ..loose }, at, mark })
+}
+
+/// Lays the pieces that did not break where the stack lay, whole (its condition, its stolen mark), as a new placement:
+/// the broken one's placement took its damage and its identity with it.
+fn leave_rest(world: &mut World, how: Removal, spot: &Spot, rest: Rest) {
+    let Some(db) = world.get_resource::<ItemRecords>().map(|r| r.0.clone()) else { return };
+    let Some(overlay) = world.get_resource::<WorldOverlay>() else { return };
+    let item = spot.placement.base.id.clone();
+    let placement = {
+        let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
+        let Some(placement) = place_loose(&mut overlay, &db, &spot.worldspace, &item, &rest.loose, rest.at) else { return };
+        if let Some((owner, blob)) = rest.mark.filter(|(_, b)| !b.is_empty()) {
+            overlay.set_state(placement.id, owner, blob);
+        }
+        placement
+    };
+    if how == Removal::Live {
+        spawn_live(world, &spot.worldspace, vec![placement]);
+    }
+}
+
+fn take_out_whole(world: &mut World, id: PlacementId) -> (Removal, Option<Spot>) {
     let (how, spot) = if let Some(a) = ActivePlacements::remove_live(world, id) {
         if a.placement.placement.class == PlacementClass::Static {
             hide_static(world, &a);
@@ -198,23 +250,13 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
     if let Some(overlay) = world.get_resource::<WorldOverlay>() {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
         for (index, (item, loose)) in (0u64..).zip(&loose) {
-            let Some(base) = mw_world::source::resolve_base(&db, item.as_str()) else {
+            let at = scatter(b.seed, index, &params);
+            let pos = spot.placement.transform.pos.offset(at.offset);
+            let transform = WorldTransform { pos, rotation: at.rotation, ..WorldTransform::IDENTITY };
+            let Some(placement) = place_loose(&mut overlay, &db, &spot.worldspace, item, loose, transform) else {
                 warn!("spill {:032x}: {item} has no placeable record, lost", b.placement.0);
                 continue;
             };
-            let at = scatter(b.seed, index, &params);
-            let pos = spot.placement.transform.pos.offset(at.offset);
-            let mut placement = Placement {
-                id: PlacementId(0),
-                base: RecordRef::new(base.tag, item.clone()),
-                model: base.model.and_then(|m| VfsPath::new(&m).ok()),
-                transform: WorldTransform { pos, rotation: at.rotation, ..WorldTransform::IDENTITY },
-                class: base.class,
-                flags: PlacementFlags::empty(),
-            };
-            placement.id = overlay.spawn(spot.worldspace.clone(), placement.clone());
-            overlay.set_state(placement.id, sf_physics_bevy::STATE_OWNER, ItemMotion::DROPPED.encode());
-            overlay.set_state(placement.id, LOOSE_STATE_OWNER, loose.encode());
             if let Some(reset) = reset {
                 reset.stamp(&mut overlay, placement.id, ResetClass::Ephemeral);
             }
@@ -227,9 +269,35 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
     }
 }
 
+/// Puts `loose` pieces of `item` in the world as one spawned placement, awake so it falls and
+/// settles. Unstamped, so it stays for good: the caller stamps what may be cleared. `None`, and
+/// nothing placed, when the item has no placeable record.
+pub(crate) fn place_loose(
+    overlay: &mut PlacementOverlay,
+    db: &RecordDb,
+    worldspace: &WorldspaceId,
+    item: &RecordId,
+    loose: &LooseItem,
+    transform: WorldTransform,
+) -> Option<Placement> {
+    let base = mw_world::source::resolve_base(db, item.as_str())?;
+    let mut placement = Placement {
+        id: PlacementId(0),
+        base: RecordRef::new(base.tag, item.clone()),
+        model: base.model.and_then(|m| VfsPath::new(&m).ok()),
+        transform,
+        class: base.class,
+        flags: PlacementFlags::empty(),
+    };
+    placement.id = overlay.spawn(worldspace.clone(), placement.clone());
+    overlay.set_state(placement.id, sf_physics_bevy::STATE_OWNER, ItemMotion::DROPPED.encode());
+    overlay.set_state(placement.id, LOOSE_STATE_OWNER, loose.encode());
+    Some(placement)
+}
+
 /// Queues spilled `placed` into their loaded cells; a refused one (its cell not resident) spawns
 /// from the overlay at that cell's next load.
-fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Placement>) {
+pub(crate) fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Placement>) {
     if !world.contains_resource::<Streaming>() || !world.contains_resource::<PlacementSpawners>() {
         return;
     }

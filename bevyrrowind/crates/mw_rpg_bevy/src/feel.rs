@@ -1,0 +1,119 @@
+//! The interface's feel in the game (superfargoth `inventory.md` "Feel"): the `ui.feel` rows and their tunables go into
+//! [`UiFeel`], and its cues ([`UiCue`], sound record ids) to the audio. A cue without a sound is silent, with one log line.
+
+use std::collections::HashSet;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::warn;
+use mw_boot_bevy::hot_reload::LiveRecords;
+use sf_audio_bevy::{AudioCues, AudioSystems, PlaySound, PlaySoundScaled, SoundAt};
+use sf_records::RecordId;
+use sf_tunables_bevy::{Tunables, TunablesAppExt, Value};
+use sf_ui::motion::{self, FeelTable};
+use sf_ui_bevy::UiSettings;
+use sf_ui_bevy::motion::{UiCue, UiFeel, UiMotionSystems};
+
+use crate::inventory::ItemRecords;
+
+/// The motion verbs' tunables, for the game catalog.
+pub use sf_ui::motion::MOTION_TUNABLES;
+
+pub(crate) fn add(app: &mut App) {
+    app.register_tunables(MOTION_TUNABLES);
+    app.init_resource::<UiFeel>().init_resource::<UiSettings>().add_message::<UiCue>().add_message::<PlaySoundScaled>();
+    let _ = app.add_tunable(&motion::OVERSHOOT).bind_resource(|f: &mut UiFeel, v| f.style.overshoot = v);
+    let _ = app.add_tunable(&motion::POP).bind_resource(|f: &mut UiFeel, v| f.style.pop = v);
+    let _ = app.add_tunable(&motion::SHAKE_PX).bind_resource(|f: &mut UiFeel, v| f.style.shake_px = v);
+    let _ = app.add_tunable(&motion::FALL_PX).bind_resource(|f: &mut UiFeel, v| f.style.fall_px = v);
+    let _ = app.add_tunable(&motion::REDUCED_FADE_S).bind_resource(|f: &mut UiFeel, v| f.style.reduced_fade_s = v);
+    let _ = app.add_tunable(&motion::REDUCE).bind_resource(|f: &mut UiFeel, v| f.style.reduce = v);
+    let _ = app.add_tunable(&motion::REDUCE).bind_resource(|s: &mut UiSettings, v| s.reduce_motion = v);
+    app.add_systems(Update, (load_feel.before(UiMotionSystems), play_cues.after(UiMotionSystems).before(AudioSystems)));
+}
+
+/// The rows (again after a saved file) and the seconds of the tunables they name.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn load_feel(records: Option<Res<ItemRecords>>, live: Option<Res<LiveRecords>>, tunables: Res<Tunables>, mut feel: ResMut<UiFeel>) {
+    let new_rows = feel.is_added() || live.as_ref().is_some_and(DetectChanges::is_changed);
+    if !new_rows && !tunables.is_changed() {
+        return;
+    }
+    if new_rows && let Some(db) = live.as_ref().map(|l| &*l.0).or(records.as_ref().map(|r| &*r.0)) {
+        feel.table = FeelTable::from_db(db);
+    }
+    let names: HashSet<String> = feel.table.0.iter().filter_map(|(_, r)| r.time.clone()).collect();
+    for name in names {
+        match tunables.id(&name).map(|id| tunables.get(id)) {
+            #[allow(clippy::cast_possible_truncation)] // seconds
+            Some(Value::Float(v)) => _ = feel.times.insert(name, *v as f32),
+            _ if new_rows => warn!("ui.feel: {name} is no tunable in seconds, its motion doesn't play"),
+            _ => {}
+        }
+    }
+}
+
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn play_cues(
+    mut cues: MessageReader<UiCue>,
+    sounds: Option<Res<AudioCues>>,
+    mut out: MessageWriter<PlaySoundScaled>,
+    mut silent: Local<HashSet<RecordId>>,
+) {
+    for UiCue { cue, volume } in cues.read() {
+        if sounds.as_ref().is_some_and(|s| !s.0.groups.contains_key(cue)) && silent.insert(cue.clone()) {
+            warn!("ui.feel: no sound for the cue {cue}");
+        }
+        out.write(PlaySoundScaled { play: PlaySound { cue: cue.clone(), at: SoundAt::Listener }, volume: *volume });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use sf_tunables_bevy::{SetBy, TunablesPlugin};
+    use sf_ui_screens::InventoryGridStyle;
+
+    use super::*;
+
+    /// An override of a time, a strength, the repeat or reduced motion reaches what plays, over the framework's own rows.
+    #[test]
+    fn the_feel_tunables_reach_the_motions() {
+        let mut db = sf_records::RecordDb::new();
+        sf_ui_inventory::register_kinds(&mut db).unwrap();
+        let base = db.add_source("framework", &[]);
+        let text = include_str!("../../../../superfargoth/base/framework/records/inventory.ron");
+        let out = sf_records::apply_record_file(&mut db, base, text, sf_records::RecordFormat::Ron).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).insert_resource(ItemRecords(Arc::new(db)));
+        crate::inventory_ui::bind_camera_settings(&mut app);
+        add(&mut app);
+        app.update();
+        app.update();
+        let defaults = app.world().resource::<UiFeel>().clone();
+        for (id, row) in &defaults.table.0 {
+            assert!(row.time.as_ref().is_none_or(|t| defaults.times.contains_key(t)), "{id}: {:?}", row.time);
+        }
+        assert!((defaults.times["ui.inventory.focus_s"] - 0.09).abs() < 1e-6);
+
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        for (name, value) in [("ui.inventory.focus_s", 0.4), ("ui.motion.overshoot", 0.3), ("ui.inventory.repeat_delay_s", 1.5),
+            ("ui.inventory.view_switch_s", 0.7), ("ui.inventory.slot_hover_s", 0.3)] {
+            let id = tunables.id(name).unwrap();
+            tunables.set_noted(id, Value::Float(value), SetBy::Console, None).unwrap();
+        }
+        let id = tunables.id("ui.motion.reduce").unwrap();
+        tunables.set_noted(id, Value::Bool(true), SetBy::User, None).unwrap();
+        app.update();
+        app.update();
+        let feel = app.world().resource::<UiFeel>();
+        assert!((feel.times["ui.inventory.focus_s"] - 0.4).abs() < 1e-6 && (feel.style.overshoot - 0.3).abs() < 1e-6);
+        assert!(feel.style.reduce && app.world().resource::<UiSettings>().reduce_motion);
+        assert!((app.world().resource::<InventoryGridStyle>().repeat[0] - 1.5).abs() < 1e-6);
+        assert!((defaults.times["ui.inventory.view_switch_s"] - 0.2).abs() < 1e-6);
+        assert!((feel.times["ui.inventory.view_switch_s"] - 0.7).abs() < 1e-6, "the switch's row plays in the new time");
+        assert!((app.world().resource::<InventoryGridStyle>().slot_hover - 0.3).abs() < 1e-6);
+    }
+}

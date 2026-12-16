@@ -91,7 +91,7 @@ pub fn shade_color(shade: LabelShade) -> Color {
 /// The active camera with the highest order: its transform, and its vertical fov when it is a
 /// perspective camera.
 fn active_camera(world: &mut World) -> Option<(Camera, GlobalTransform, Option<f32>)> {
-    let mut cams = world.query::<(&Camera, &GlobalTransform, Option<&Projection>)>();
+    let mut cams = world.query_filtered::<(&Camera, &GlobalTransform, Option<&Projection>), Without<sf_view_bevy::Offscreen>>();
     cams.iter(world).filter(|(c, ..)| c.is_active).max_by_key(|(c, ..)| c.order).map(|(c, t, p)| {
         let fov = match p {
             Some(Projection::Perspective(pp)) => Some(pp.fov),

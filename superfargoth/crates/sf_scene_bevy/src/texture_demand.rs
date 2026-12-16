@@ -130,7 +130,7 @@ pub fn want_scene_demand(
     assets: Res<Assets<DemandAsset>>,
     spaces: Res<SceneSpaces>,
     origin: Option<Res<WorldOrigin>>,
-    cameras: Query<(&Camera, &GlobalTransform, &Projection, &Frustum)>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection, &Frustum), Without<sf_view_bevy::Offscreen>>,
 ) {
     if streamer.registry.is_empty() {
         return;

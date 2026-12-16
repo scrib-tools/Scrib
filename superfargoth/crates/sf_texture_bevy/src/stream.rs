@@ -49,6 +49,8 @@ use sf_texture::stream::{
     StreamPolicy, StreamRegistry, StreamSource, TextureHandle, WantedCase, WantedDraw, WantedMip, WantedStats,
 };
 
+use sf_view_bevy::Offscreen;
+
 use crate::rebind::ImageUsers;
 use crate::stream_gpu::{GpuLevelJob, StreamGpuJobs};
 
@@ -183,6 +185,9 @@ pub struct TextureStreamer {
     whole_dirty: bool,
     /// Bumped whenever an image starts or stops streaming ([`Self::generation`]).
     generation: u64,
+    /// Images an off-screen picture wants sharper than they are: counted now, and over the last whole frame.
+    offscreen_next: usize,
+    offscreen_waiting: usize,
 }
 
 impl Default for TextureStreamer {
@@ -203,6 +208,8 @@ impl Default for TextureStreamer {
             whole_bytes: HashMap::new(),
             whole_dirty: false,
             generation: 0,
+            offscreen_next: 0,
+            offscreen_waiting: 0,
         }
     }
 }
@@ -240,6 +247,12 @@ impl TextureStreamer {
     /// Every streamed image and the asset path it loaded from.
     pub fn streamed(&self) -> impl Iterator<Item = (AssetId<Image>, &AssetPath<'static>)> {
         self.images.iter().flatten().map(|image| (image.id, &image.path))
+    }
+
+    /// How many images of an off-screen picture ([`Offscreen`]) were still coarser than it asked for last frame. The
+    /// budget may keep it above 0 for good, so a wait on it needs an end.
+    pub fn offscreen_waiting(&self) -> usize {
+        self.offscreen_waiting
     }
 
     /// Reads running on the IO pool.
@@ -420,6 +433,15 @@ pub fn mesh_density(mesh: &Mesh) -> Option<(f32, [f32; 4])> {
     Some((stream::uv_texel_density(positions, uvs, &indices)?, stream::bounding_sphere(positions)?))
 }
 
+/// A drawn mesh, and whether it belongs to an off-screen picture ([`Offscreen`]).
+type MeshDraw<M> = (
+    &'static Mesh3d,
+    &'static MeshMaterial3d<M>,
+    &'static GlobalTransform,
+    Option<&'static ViewVisibility>,
+    Has<Offscreen>,
+);
+
 /// `ByroRedux` `compute_wanted` over this frame's visible mesh entities of material `M`, for every
 /// active perspective camera (the finest over views).
 pub fn want_mesh_draws<M: Material>(
@@ -427,24 +449,25 @@ pub fn want_mesh_draws<M: Material>(
     settings: Res<TextureStreamSettings>,
     density: Res<MeshTexelDensity>,
     users: Option<Res<ImageUsers<M>>>,
-    cameras: Query<(&Camera, &GlobalTransform, &Projection)>,
-    draws: Query<(&Mesh3d, &MeshMaterial3d<M>, &GlobalTransform, Option<&ViewVisibility>)>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection, Has<Offscreen>)>,
+    draws: Query<MeshDraw<M>>,
 ) {
     let Some(users) = users else { return };
-    let views: Vec<([f32; 3], f32)> = cameras
+    // An off-screen picture asks for its own meshes only, the game for its own.
+    let views: Vec<([f32; 3], f32, bool)> = cameras
         .iter()
         .filter(|(camera, ..)| camera.is_active)
-        .filter_map(|(camera, transform, projection)| {
+        .filter_map(|(camera, transform, projection, offscreen)| {
             let Projection::Perspective(p) = projection else { return None };
             let height = camera.physical_viewport_size().map_or(settings.fallback_height_px, |s| s.y);
-            Some((transform.translation().to_array(), stream::px_per_unit_at_unit_depth(height, p.fov)))
+            Some((transform.translation().to_array(), stream::px_per_unit_at_unit_depth(height, p.fov), offscreen))
         })
         .collect();
     if views.is_empty() || streamer.registry.is_empty() {
         return;
     }
     let s = &mut *streamer;
-    for (mesh, material, transform, visibility) in &draws {
+    for (mesh, material, transform, visibility, offscreen) in &draws {
         if visibility.is_some_and(|v| !v.get()) {
             continue;
         }
@@ -460,8 +483,12 @@ pub fn want_mesh_draws<M: Material>(
         for &image in images {
             let Some(&handle) = s.by_image.get(&image) else { continue };
             let Some(width) = s.registry.stream_width(handle) else { continue };
-            for &(eye, ppu) in &views {
-                stream::merge_wanted(&mut s.wanted, handle, stream::wanted_level(&draw, eye, ppu, width));
+            for &(eye, ppu, _) in views.iter().filter(|v| v.2 == offscreen) {
+                let wanted = stream::wanted_level(&draw, eye, ppu, width);
+                if offscreen && s.registry.residency(handle).is_some_and(|r| r.first_resident > wanted.level.max(r.finest)) {
+                    s.offscreen_next += 1;
+                }
+                stream::merge_wanted(&mut s.wanted, handle, wanted);
             }
         }
     }
@@ -478,11 +505,13 @@ pub fn stream_step(
     mut jobs: ResMut<StreamGpuJobs>,
     device: Option<Res<RenderDevice>>,
     time: Res<Time<Real>>,
+    // cameras: all (textures are made sharp for every view, the offscreen ones too)
     cameras: Query<(&Camera, &GlobalTransform, &Projection)>,
 ) {
     let s = &mut *streamer;
     let now = time.elapsed_secs_f64();
     s.frame += 1;
+    s.offscreen_waiting = std::mem::take(&mut s.offscreen_next);
     s.registry.set_frame(s.frame);
     s.registry.set_policy(settings.policy);
     if !settings.enabled {

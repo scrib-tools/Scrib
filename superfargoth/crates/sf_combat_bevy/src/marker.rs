@@ -156,6 +156,7 @@ type MarkerQuery = (Entity, &'static mut Node, &'static mut Visibility, Option<&
 fn place_marker(
     mut commands: Commands,
     style: Res<LockMarkerStyle>,
+    // cameras: all (the player's, by its component)
     cameras: Query<(Entity, &Camera, &GlobalTransform, &PlayerCamera)>,
     owners: Query<&LockOn>,
     targets: Query<(&GlobalTransform, &Lockable)>,

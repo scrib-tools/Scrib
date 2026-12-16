@@ -54,13 +54,14 @@ use bevy_log::{info, warn};
 use mw_crime::{MwOffence, RefLaw, STOLEN_GOODS, clean, is_gold, merchant_view};
 use mw_rpg_bevy::dialogue::SaleVetoed;
 use mw_rpg_bevy::inventory::move_stack;
+use mw_rpg_bevy::item_drop::LooseMark;
 use mw_game_core::player::{PlayerBody, PlayerCharacter};
 use mw_rpg::StolenVet;
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
 use sf_action_bevy::ActionBody;
 use sf_coords::WorldPos;
-use sf_crime::{CONFISCATE_LABEL, Confiscated, Owner, PlaceView, StandardLockRules, StolenRefusal, VerbClass};
+use sf_crime::{CONFISCATE_LABEL, Confiscated, Lot, Owner, OwnerKey, PlaceView, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
     CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
     ItemTaken, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
@@ -201,6 +202,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         }
     }
     app.insert_resource(mw_rules())
+        .insert_resource(STOLEN_MARK)
         .insert_resource(law_rules)
         .insert_resource(jurisdictions)
         .insert_resource(arrest::MwLaw { gmst })
@@ -437,6 +439,45 @@ pub fn confiscate_vetoed(
         info!("crime: {:?} took back {moved:?}", v.merchant);
         out.write(StolenConfiscated { player: v.player, merchant, goods: moved, value });
     }
+}
+
+/// The overlay owner of a dropped item's stolen lots: `[1]`, then the lots (postcard).
+const STOLEN_STATE_OWNER: &str = "mw.stolen";
+const STOLEN_VERSION: u8 = 1;
+
+/// The stolen lots lie in the world with what the player drops and come back when it is taken.
+pub const STOLEN_MARK: LooseMark = LooseMark { blob: STOLEN_STATE_OWNER, leave: stolen_leave, back: stolen_back, shrink: stolen_shrink };
+
+/// One of `lying` pieces broke. A stack leaves honest copies first, so the lost piece is honest unless every piece lying
+/// there is stolen: then the oldest lot loses one.
+fn stolen_shrink(blob: &[u8], lying: u32) -> Vec<u8> {
+    let lots: Option<Vec<(OwnerKey, Lot)>> = blob.strip_prefix(&[STOLEN_VERSION]).and_then(|b| postcard::from_bytes(b).ok());
+    let Some(mut lots) = lots else { return Vec::new() };
+    if lots.iter().map(|(_, l)| l.count).sum::<u32>() >= lying
+        && let Some((_, oldest)) = lots.iter_mut().filter(|(_, l)| l.count > 0).min_by_key(|(_, l)| l.day)
+    {
+        oldest.count -= 1;
+    }
+    lots.retain(|(_, l)| l.count > 0);
+    if lots.is_empty() { Vec::new() } else { postcard::to_extend(&lots, vec![STOLEN_VERSION]).expect("in-memory serialization") }
+}
+
+fn stolen_leave(world: &mut World, player: PlayerId, item: &RecordId, count: u32, held: u32) -> Option<Vec<u8>> {
+    let mut ledgers = world.get_resource_mut::<StolenLedgers>()?;
+    if ledgers.get(player)?.stolen_count(item) == 0 {
+        return None;
+    }
+    let lots = ledgers.of_mut(player).leave(item, count, held);
+    (!lots.is_empty()).then(|| postcard::to_extend(&lots, vec![STOLEN_VERSION]).expect("in-memory serialization"))
+}
+
+fn stolen_back(world: &mut World, player: PlayerId, item: &RecordId, blob: &[u8]) {
+    let lots = blob.strip_prefix(&[STOLEN_VERSION]).and_then(|b| postcard::from_bytes(b).ok());
+    let (Some(lots), Some(mut ledgers)) = (lots, world.get_resource_mut::<StolenLedgers>()) else {
+        warn!("crime: the stolen mark of {item} is unreadable, dropped");
+        return;
+    };
+    ledgers.of_mut(player).put_back(item, lots);
 }
 
 /// Modern reconcile: `HeldChanged` for each item the ledger holds more of than the player (module docs).

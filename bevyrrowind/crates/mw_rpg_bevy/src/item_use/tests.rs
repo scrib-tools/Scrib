@@ -3,6 +3,7 @@
 
 #![allow(clippy::float_cmp)]
 
+use sf_character_bevy::Character;
 use std::time::Duration;
 
 use bevy_app::{App, Update};
@@ -20,7 +21,7 @@ use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryScreen};
 use super::{DRINK_SOUND, ItemUsed, UseItemRequest};
 use crate::dialogue::Rpg;
 use crate::effects::test_records::{
-    self, FORTIFY_STRENGTH_POTION, MISC_ITEM, RESTORE_HEALTH_POTION, SHIRT_ITEM, WEAPON_ITEM,
+    self, FORTIFY_STRENGTH_POTION, INGREDIENT, INGREDIENT_EMPTY, MISC_ITEM, RESTORE_HEALTH_POTION, SHIRT_ITEM, WEAPON_ITEM,
 };
 use crate::inventory::ItemRecords;
 
@@ -194,7 +195,7 @@ fn a_fortify_strength_potion_raises_strength_for_its_duration() {
     let stack = stack_of(&app, FORTIFY_STRENGTH_POTION);
     app.world_mut().write_message(UseItemRequest {
         player: PlayerId::HOST,
-        stack,
+        stack, slot: None
     });
     run(&mut app, 2);
     assert_eq!(strength(&mut app), base + 10.0, "fortified");
@@ -240,11 +241,11 @@ fn using_something_else_does_nothing() {
     let stack = stack_of(&app, RESTORE_HEALTH_POTION);
     app.world_mut().write_message(UseItemRequest {
         player: PlayerId::new(1).unwrap(),
-        stack,
+        stack, slot: None
     });
     app.world_mut().write_message(UseItemRequest {
         player: PlayerId::HOST,
-        stack: StackId(9999),
+        stack: StackId(9999), slot: None
     });
     run(&mut app, 3);
     let mut have = inventory(&app);
@@ -308,6 +309,44 @@ fn use_equips_and_takes_off_and_the_avatar_holds_the_weapon() {
     assert_eq!(inventory(&app).len(), 3, "nothing used up");
 }
 
+fn worn_of(app: &App, avatar: Entity) -> Option<Vec<String>> {
+    let Some(Character::Record { state, .. }) = app.world().get::<Character>(avatar) else { panic!("a record character") };
+    state.worn.as_ref().map(|w| w.iter().map(|i| i.as_str().to_owned()).collect())
+}
+
+/// INV-6b: the avatar's `worn` follows what is worn, not the hands: an avatar spawned after the
+/// loadout gets it in its first frame, two equips in one frame end on the last state, nothing is
+/// written without a difference, and the paused clock changes nothing.
+#[test]
+fn the_avatar_wears_what_the_player_wears() {
+    let mut app = app(&[(WEAPON_ITEM, 1), (SHIRT_ITEM, 1)]);
+    app.world_mut().resource_mut::<Time<bevy_time::Virtual>>().pause();
+    let screen = screen(&mut app);
+    use_from_screen(&mut app, screen, SHIRT_ITEM);
+    app.update();
+    let avatar = app
+        .world_mut()
+        .spawn((mw_game_core::player::PlayerAvatar, Character::record("NPC_", RecordId::new("player"))))
+        .id();
+    app.update();
+    assert_eq!(worn_of(&app, avatar), Some(vec![SHIRT_ITEM.to_owned()]), "an avatar spawned later");
+    let written = |app: &App| app.world().entity(avatar).get_change_ticks::<Character>().unwrap().changed;
+    let before = written(&app);
+    use_from_screen(&mut app, screen, WEAPON_ITEM);
+    app.update();
+    assert_eq!(worn_of(&app, avatar), Some(vec![SHIRT_ITEM.to_owned()]), "a weapon is held, not worn");
+    assert_eq!(written(&app), before, "no difference, no write");
+    let Some(Character::Record { state, .. }) = app.world().get::<Character>(avatar) else { unreachable!() };
+    assert!(state.held.is_none(), "the held items are not this system's");
+    // Off, on, off in one frame.
+    let stack = stack_of(&app, SHIRT_ITEM);
+    for _ in 0..3 {
+        app.world_mut().write_message(UseItemRequest { player: PlayerId::HOST, stack, slot: None });
+    }
+    app.update();
+    assert_eq!(worn_of(&app, avatar), Some(Vec::new()), "undressed: an empty list, not the record's outfit");
+}
+
 /// UI-2 is reachable (real install; skips without one): the dev sample items of
 /// `--open-ui inventory` include an equippable weapon and shirt, and Use on the weapon puts it in
 /// the avatar's hands.
@@ -328,7 +367,68 @@ fn the_dev_sample_weapon_and_shirt_equip_over_real_records() {
     }
     for item in ["iron dagger", "common_shirt_01"] {
         let stack = rpg.state.pc.loadout.inventory().stacks().iter().find(|s| s.item.as_str() == item).unwrap().id;
-        assert_eq!(super::toggle_equip(&rules, &mut rpg.state.pc.loadout, stack), Ok(true), "{item} equips");
+        assert_eq!(super::toggle_equip(&rules, &mut rpg.state.pc.loadout, stack, None), Ok(true), "{item} equips");
     }
     assert_eq!(super::hands(&rpg), vec!["iron dagger".to_owned()]);
+}
+
+/// INV4/INV-6b: a worn shirt put down on the ground leaves the avatar's body (`CharacterState::worn`) in the next
+/// frame, and the bag no longer lists it as worn.
+#[test]
+fn a_dropped_worn_piece_leaves_the_players_body() {
+    let mut app = app(&[(SHIRT_ITEM, 1)]);
+    app.insert_resource(sf_world_bevy::WorldOverlay::default());
+    let avatar = app
+        .world_mut()
+        .spawn((mw_game_core::player::PlayerAvatar, Character::record("NPC_", RecordId::new("player"))))
+        .id();
+    let screen = screen(&mut app);
+    use_from_screen(&mut app, screen, SHIRT_ITEM);
+    app.update();
+    assert_eq!(worn_of(&app, avatar), Some(vec![SHIRT_ITEM.to_owned()]), "worn first");
+    let stack = stack_of(&app, SHIRT_ITEM);
+    let ws = sf_world::WorldspaceId::new("test");
+    let placement = crate::item_drop::drop_stack(app.world_mut(), stack, 1, &ws, sf_coords::WorldTransform::IDENTITY);
+    assert!(placement.is_some(), "the drop is done");
+    app.update();
+    assert_eq!(worn_of(&app, avatar), Some(Vec::new()), "the body is undressed");
+    assert_eq!(equipped(&app), Vec::<String>::new());
+    assert!(inventory(&app).is_empty(), "nothing left in the bag");
+}
+
+/// Sets the player's base Alchemy (the chance of an ingredient).
+fn set_alchemy(app: &mut App, value: f32) {
+    let stat = idx(app, "alchemy");
+    app.world_mut().write_message(StatCommand::new(PLAYER, CauseKind::Debug, vec![StatOp::SetBase { stat, value }]));
+    app.update();
+}
+
+/// Eating (INV5): a piece is used up and the first effect lands (a sure chance), a roll above the chance uses the piece
+/// up with no effect, an ingredient with no effect is refused and kept.
+#[test]
+fn eating_an_ingredient_uses_up_one_piece_and_lands_its_first_effect_or_none() {
+    let mut app = app(&[(INGREDIENT, 3), (INGREDIENT_EMPTY, 1)]);
+    let screen = screen(&mut app);
+    // An empty ingredient: nothing happens, nothing used up.
+    use_from_screen(&mut app, screen, INGREDIENT_EMPTY);
+    app.update();
+    assert_eq!(inventory(&app), vec![(INGREDIENT.to_owned(), 3), (INGREDIENT_EMPTY.to_owned(), 1)]);
+    assert!(app.world().resource::<Used>().0.is_empty());
+    // A sure chance: one piece down, the effect lands, the sound is Swallow.
+    set_alchemy(&mut app, 1000.0);
+    use_from_screen(&mut app, screen, INGREDIENT);
+    app.update();
+    assert_eq!(inventory(&app)[0], (INGREDIENT.to_owned(), 2));
+    assert_eq!(app.world().resource::<Used>().0[0].sound, Some(RecordId::new(super::SWALLOW_SOUND)));
+    app.update();
+    assert_eq!(player(&mut app).1.active.sources().len(), 1, "landed");
+    // No chance at all: the last two pieces are used up with no effect (the seeded draws are above 0).
+    set_alchemy(&mut app, 0.0);
+    let before = player(&mut app).1.active.sources().len();
+    for _ in 0..2 {
+        use_from_screen(&mut app, screen, INGREDIENT);
+        app.update();
+    }
+    assert_eq!(inventory(&app), vec![(INGREDIENT_EMPTY.to_owned(), 1)], "every piece used up");
+    assert_eq!(player(&mut app).1.active.sources().len(), before, "no effect");
 }

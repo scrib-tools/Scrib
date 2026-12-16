@@ -38,6 +38,7 @@
 pub mod actions;
 pub mod device;
 pub mod keybinds;
+pub mod motion;
 pub mod nav;
 pub mod notify;
 pub mod profile;
@@ -68,6 +69,7 @@ use sf_ui::{
     UiRegistry,
 };
 
+pub use actions::UiActionTag;
 pub use actions::{
     HUD_SCOPE, UiAction, UiBindings, UiKeymap, is_vertical_axis, keymap_bindings, press_condition,
     ui_keymap,
@@ -218,6 +220,17 @@ impl Plugin for SfUiPlugin {
             .init_resource::<InputMode>()
             .init_resource::<GamepadFamily>()
             .init_resource::<UiKeymap>()
+            .init_resource::<motion::UiFeel>()
+            .add_message::<motion::UiFeelEvent>()
+            .add_message::<motion::UiCue>()
+            .add_observer(motion::rest_node)
+            .add_systems(
+                Update,
+                (motion::play_feel, motion::advance_motion)
+                    .chain()
+                    .in_set(motion::UiMotionSystems)
+                    .after(UiSystems::Dispatch),
+            )
             .init_resource::<UiBindings>()
             .init_resource::<UiRebinder>()
             .init_resource::<UiInputContexts>()

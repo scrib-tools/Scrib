@@ -461,7 +461,7 @@ pub(crate) fn size_caustics(settings: Res<WaterCausticsSettings>, quality: Res<W
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn caustics_light(
     (settings, quality, medium): (Res<WaterCausticsSettings>, Res<WaterQuality>, Res<WaterMediumSettings>),
-    lights: Query<LightItem>,
+    lights: Query<LightItem, Without<sf_view_bevy::Offscreen>>,
     global: Option<Res<GlobalAmbientLight>>,
     cameras: Query<Option<&AmbientLight>, With<WaterCamera>>,
     mut slots: ResMut<WaterCausticsSlots>,
@@ -577,7 +577,7 @@ pub(crate) fn extract(
     mut commands: Commands,
     settings: Extract<Res<WaterCausticsSettings>>,
     quality: Extract<Res<WaterQuality>>,
-    lights: Extract<Query<LightItem>>,
+    lights: Extract<Query<LightItem, Without<sf_view_bevy::Offscreen>>>,
     mut tick: Local<u64>,
 ) {
     *tick += 1;

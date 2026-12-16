@@ -94,6 +94,24 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 - **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
   item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). Container and
   trade windows keep the window cells and the same tabs without Equipped.
-- `inv.framing`, `framing_request` and the two camera tunables wait for the Wear view (W1): nothing moves the camera now.
+- **Feel** (C2): a screen writes `UiFeelEvent { action, variant, on, from }` (`sf_ui_bevy/src/motion.rs`); the `ui.feel` row of the
+  action says motion verb (`sf_ui/src/motion.rs`: Slide, Pop, Fly, Fall, Shake, Fade), the tunable with its seconds, and the cue.
+  `<action>.<variant>` (`ItemInfo::feel`, else the category) overrides per kind. `UiMotion` is a `UiTransform` in real time, put
+  at rest when removed; `GridPane::bind` removes it when a cell takes another stack. `UiCue` -> `mw_rpg_bevy/src/feel.rs` -> audio.
+- **Answers:** the host calls `InventoryScreen::answer(stack, InventoryOutcome)`; `Refused(key)` shows on the item's line.
+- **Hold to repeat:** `repeat_held_verb`, only for `Verb::repeats()` (Use). Carry cells act on the press (`ActivateOnPress`).
+- **Wear view** (W1, 2026-12-16): the same `InventoryScreen`, `switch_view()` swaps the parts (`sf_ui_screens/src/wear.rs`) and keeps the model;
+  action `switch_view` (T, pad LT). Slots, names and empty icons: `inv.slot_layout` rows; what fits: `ItemInfo::fits`, filled by `CarryCatalog`
+  from `MwEquipRules::slots_of`, and only for a category that offers `Equip`. `CarryMemory` reopens the last view and slot.
+- **Framing:** `mw_rpg_bevy/src/wear_camera.rs` asks the camera each frame while Wear shows, and ends it on Carry or close; `BodyBones` gives a
+  bone's place in body space (x = the body's right = -x of the engine). `framing_request(db, settings, slot, bone)` turns the `inv.framing` rows
+  (a slot's own first, then the whole body) into shots; `sf_camera/src/framing.rs` `frame` casts from the body point shown, never pulls a shot
+  in; with none clear `PlayerCamera::framing_blocked()` puts the item's picture where the body was. The glide is in real time: the pause doesn't
+  stop it. One more shot: an `inv.framing` row with its slots and bone.
+- **Drop** (INV4): an `inv.category` row lists it under `more` (`SideVerb`), which can never be the main action. `UiAction::Context1` -> `InventoryIntent::Drop` (a stack opens the shared count dialog, `CountFor`) -> `DropItemRequest` -> `item_drop.rs` `apply_item_drops`: place (`drop_place`, `items.drop.*`), bag to overlay in one step, answer. `LooseMark` lets another host (crime: stolen lots, blob `mw.stolen`) keep its mark on the placement and `shrink` it when one piece of a dropped stack breaks (`breakable.rs` `take_out` lays the rest again as a new placement). A change to a dropped item never stamps it (`PlacementOverlay::mark_change`); an item with no model is refused (`inventory-refuse-no-model`).
+- **Eat** (INV5): the `ingredient` category lists Use as "Eat"; `item_use.rs` `apply_item_use` branches on INGR: `mw_effects::map_ingredient` (OpenMW 0.49.0 `rollIngredientEffect`, first effect only, roll 0 to 99 from the seeded rolls, a miss uses the piece up, no first effect or no MGEF refuses). Sound `Swallow` through the `inventory.use.ingredient` feel row.
+- **Pictures** (P1b): `ItemInfo::{model, keywords}` -> `ItemPicture` on the node (`set_picture`, `sf_ui_screens/src/inventory.rs`) -> `sf_item_pictures_bevy` `show` (PostUpdate, after the layout) -> `Pictures::ask` (`sf_picture_bevy`). Game side `mw_rpg_bevy/src/item_pictures.rs`: model path, rows, texture stamp, folder `<cache>/pictures`. One more kind of item: an `inv.icon_rule` row. Container and trade windows keep their icons. A query of "the" camera says which (`tools/camera-census.mjs`).
+- **On the body** (INV6b): `item_use.rs` `wear_equipped` writes the worn items (no hands, no ammunition) to the avatar's `CharacterState::worn`; the character rebuilds
+  behind the old outfit. Starting clothes: `Rpg::give_starting_outfit`, at a new game and once for a save whose `mw` player blob is older than v2 (`mw_saves_bevy`).
 
 Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme sheet.

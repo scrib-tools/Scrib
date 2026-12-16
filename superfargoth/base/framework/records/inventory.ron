@@ -8,8 +8,10 @@
 //
 // `inv.framing`: the Wear view's camera shots of the player's body, in body space (x to its right, y up, z ahead of it;
 // metres from its root). The camera blends to the first shot (lowest `order`) whose eye a sphere cast of
-// `ui.inventory.framing_clearance_m` finds clear; the last is the close shot that always fits. `aim` is the point it looks
-// at: a point to the body's left (negative x) puts the body on the left of the screen.
+// `ui.inventory.framing_clearance_m` finds clear from the body; with none clear the item's picture shows. `aim` is the point it
+// looks at: a point to the body's left (negative x) puts the body on the left of the screen (these: the middle of its left
+// third at 16:9). `slots: [...]` makes a row the shot of those equipment slots, tried before the others; `bone: Some("...")`
+// measures `offset` and `aim` from that bone of the body's skeleton.
 [
   define(kind: "inv.tab", id: "all", value: (label: "inventory-tab-all", icon: "sf_ui_content://framework/ui/icons/all.png", order: 0, shows: All)),
   define(kind: "inv.tab", id: "equipped", value: (label: "inventory-tab-equipped", icon: "sf_ui_content://framework/ui/icons/worn.png", order: 100, shows: Equipped)),
@@ -19,7 +21,20 @@
   define(kind: "inv.sort", id: "value", value: (label: "inventory-sort-value", order: 2, keys: [(field: "value", descending: true), (field: "name")])),
   define(kind: "inv.sort", id: "weight", value: (label: "inventory-sort-weight", order: 3, keys: [(field: "total_weight", descending: true), (field: "name")])),
 
-  define(kind: "inv.framing", id: "wide", value: (offset: (0.0, 1.5, 3.2), aim: (-0.9, 0.95, 0.0), fov_deg: 40.0, order: 0)),
-  define(kind: "inv.framing", id: "near", value: (offset: (0.0, 1.45, 2.3), aim: (-0.7, 0.95, 0.0), fov_deg: 40.0, order: 1)),
-  define(kind: "inv.framing", id: "close", value: (offset: (0.0, 1.35, 1.4), aim: (-0.45, 1.0, 0.0), fov_deg: 40.0, order: 2)),
+  define(kind: "inv.framing", id: "wide", value: (offset: (0.0, 1.5, 3.2), aim: (-1.38, 0.95, 0.0), fov_deg: 40.0, order: 0)),
+  define(kind: "inv.framing", id: "near", value: (offset: (0.0, 1.45, 2.3), aim: (-0.99, 0.95, 0.0), fov_deg: 40.0, order: 1)),
+  define(kind: "inv.framing", id: "close", value: (offset: (0.0, 1.35, 1.4), aim: (-0.6, 1.0, 0.0), fov_deg: 40.0, order: 2)),
+
+  // `ui.feel`: what an action plays (inventory.md "Feel"): motion (Slide, Pop, Fly, Fall, Shake, Fade), time (the tunable that
+  // holds its seconds), sound (a cue id of the game), volume. `<action>.<variant>` changes one kind of item only.
+  define(kind: "ui.feel", id: "inventory.open", value: (motion: Fade, time: "ui.inventory.open_s")),
+  define(kind: "ui.feel", id: "inventory.close", value: ()),
+  define(kind: "ui.feel", id: "inventory.switch_view", value: (motion: Slide, time: "ui.inventory.view_switch_s")),
+  define(kind: "ui.feel", id: "inventory.focus", value: (motion: Slide, time: "ui.inventory.focus_s")),
+  define(kind: "ui.feel", id: "inventory.picture", value: (motion: Pop, time: "ui.inventory.focus_s")),
+  define(kind: "ui.feel", id: "inventory.equip", value: (motion: Fly, time: "ui.inventory.equip_fly_s")),
+  define(kind: "ui.feel", id: "inventory.take_off", value: (motion: Pop, time: "ui.inventory.use_pop_s")),
+  define(kind: "ui.feel", id: "inventory.use", value: (motion: Pop, time: "ui.inventory.use_pop_s")),
+  define(kind: "ui.feel", id: "inventory.drop", value: (motion: Fall, time: "ui.inventory.drop_s")),
+  define(kind: "ui.feel", id: "inventory.refuse", value: (motion: Shake, time: "ui.inventory.refuse_s")),
 ]

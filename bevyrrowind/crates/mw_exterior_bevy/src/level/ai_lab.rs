@@ -230,7 +230,7 @@ fn set_selected(world: &mut World, key: ActorKey) -> String {
 /// `select`: the cast member on screen nearest the screen centre.
 fn select_centre(world: &mut World) -> String {
     let cast: Vec<ActorKey> = world.resource::<AiLab>().cast.iter().map(|(k, _)| *k).collect();
-    let mut cams = world.query::<(&Camera, &GlobalTransform)>();
+    let mut cams = world.query_filtered::<(&Camera, &GlobalTransform), Without<sf_view_bevy::Offscreen>>();
     let Some((camera, cam)) = cams.iter(world).filter(|(c, _)| c.is_active).max_by_key(|(c, _)| c.order).map(|(c, t)| (c.clone(), *t)) else {
         return "no camera: no NPC on screen".to_owned();
     };

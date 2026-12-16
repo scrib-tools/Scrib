@@ -36,7 +36,7 @@ impl std::fmt::Debug for OverlayReset {
 impl OverlayReset {
     /// Stamps `id`'s change as `class`, now.
     pub fn stamp(&self, overlay: &mut PlacementOverlay, id: PlacementId, class: ResetClass) {
-        overlay.mark(id, class, self.now_ms);
+        overlay.mark_change(id, class, self.now_ms);
     }
 
     /// [`Self::stamp`] through the world's resources; nothing without an [`OverlayReset`] or a
