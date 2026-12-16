@@ -45,3 +45,14 @@ fn refuses_another_format() {
     let err = GuideWater::from_reader(r#"{ "format": 2 }"#.as_bytes()).unwrap_err().to_string();
     assert!(err.contains("water format 2"), "{err}");
 }
+
+/// A hand-drawn river: two levels, an even fall by distance; two files add up with unique ids.
+#[test]
+fn an_even_fall_and_files_that_add_up() {
+    let file = r#"{ "format": 1, "rivers": [{ "id": 1, "fall_m": [2.0, 0.0], "points": [[0, 0, 5, 9], [30, 0, 5, 9], [30, 10, 5, 9]] }] }"#;
+    let mut w = GuideWater::from_reader(file.as_bytes()).unwrap();
+    assert_eq!(w.rivers[0].points.iter().map(|p| p[3]).collect::<Vec<_>>(), [2.0, 0.5, 0.0]);
+    w.add(GuideWater::from_reader(file.as_bytes()).unwrap());
+    assert_eq!(w.rivers.iter().map(|r| r.id).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(w.rivers[0].points, w.rivers[1].points);
+}

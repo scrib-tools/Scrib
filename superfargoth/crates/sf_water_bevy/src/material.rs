@@ -12,7 +12,7 @@
 use bevy_asset::{Asset, Handle};
 use bevy_image::Image;
 use bevy_math::Vec4;
-use bevy_mesh::{MeshVertexAttribute, MeshVertexBufferLayoutRef};
+use bevy_mesh::{Mesh, MeshVertexAttribute, MeshVertexBufferLayoutRef};
 use bevy_pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline, StandardMaterial};
 use bevy_reflect::TypePath;
 use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, VertexAttribute};
@@ -95,8 +95,12 @@ pub struct WaterParams {
     pub flow: Vec4,
     /// (phase noise cells per noise period, normal gain, foam start m/s, foam full m/s).
     pub flow2: Vec4,
-    /// (foam cover at full speed, 0, 0, 0).
+    /// (foam cover at full speed; join fade; the river's own ripples on 0/1; their slope per texture unit).
     pub flow3: Vec4,
+    /// The ripples' tiles per metre (read with `WATER_RIBBON`): (broad across, broad along, fine across, fine along).
+    pub flow4: Vec4,
+    /// (the background drift so far along the river, broad and fine, tiles; drift m/s; 1 / streak).
+    pub flow5: Vec4,
     /// Surf shape (SF-2, `sf_water::SurfShape`; its height gain is already in `swash2.x`): (break
     /// sharpness exponent when on, 0 = off (`--off surfskew`); breaker γ; steepen start; bore start;
     /// breaking ratios).
@@ -140,7 +144,7 @@ impl From<&WaterExt> for WaterKey {
     }
 }
 
-/// The water half of [`WaterMaterial`] (bindings 100-107 and 110-115 of the material group).
+/// The water half of [`WaterMaterial`] (bindings 100-107 and 110-117 of the material group).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 #[bind_group_data(WaterKey)]
 pub struct WaterExt {
@@ -184,6 +188,10 @@ pub struct WaterExt {
     #[texture(114, dimension = "2d_array")]
     #[sampler(115)]
     pub caustics: Handle<Image>,
+    /// The rivers' own ripples (`crate::flow::ripples_image`: slopes RG, foam mask B), read with `WATER_RIBBON`.
+    #[texture(116)]
+    #[sampler(117)]
+    pub ripples: Handle<Image>,
 }
 
 impl WaterExt {
@@ -201,6 +209,7 @@ impl WaterExt {
             shore_bed: images.shore_bed.clone(),
             regions: images.regions.clone(),
             caustics: images.caustics.clone(),
+            ripples: images.ripples.clone(),
         }
     }
 
@@ -239,6 +248,19 @@ pub(crate) fn riverness_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef
     body_attribute(mesh, layout, &ATTRIBUTE_WATER_RIVERNESS, RIVERNESS_LOCATION)
 }
 
+/// The shader def of a flowing mesh body that also carries its ribbon coordinates (`UV_0`: metres across from the
+/// centre line, metres along; `sf_water::river_mesh`): the river's own ripples (FL-2).
+pub(crate) const WATER_RIBBON_DEF: &str = "WATER_RIBBON";
+/// The ribbon coordinates' shader location (`water_material.wesl` `WaterMeshVertex`), next to
+/// [`RIVERNESS_LOCATION`]. (Bevy's pipeline also gives `UV_0` its own location; the water reads this one.)
+pub(crate) const RIBBON_LOCATION: u32 = 12;
+
+/// The ribbon coordinates of a mesh with `layout` at [`RIBBON_LOCATION`], only with [`flow_attribute`].
+pub(crate) fn ribbon_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef) -> Option<VertexAttribute> {
+    flow_attribute(mesh, layout)?;
+    body_attribute(mesh, layout, &Mesh::ATTRIBUTE_UV_0, RIBBON_LOCATION)
+}
+
 /// `attribute` of a mesh with `layout` at shader `location`: only on the mesh-body path and only
 /// when the mesh carries it.
 fn body_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef, attribute: &MeshVertexAttribute, location: u32) -> Option<VertexAttribute> {
@@ -249,13 +271,13 @@ fn body_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef, attribute: &Me
 }
 
 /// The water's part of the pipeline (`WaterExt::specialize` without the unused pipeline): the
-/// mesh-body defs, and the flow and river-ness attributes appended to the mesh's vertex buffer (the
-/// same interleaved buffer Bevy laid out from the mesh) with `WATER_FLOW` and `WATER_RIVERNESS`.
+/// mesh-body defs, and the flow, river-ness and ribbon attributes appended to the mesh's vertex buffer (the
+/// same interleaved buffer Bevy laid out from the mesh) with `WATER_FLOW`, `WATER_RIVERNESS` and `WATER_RIBBON`.
 pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, mesh: bool) {
     let mut defs = Vec::new();
     if mesh {
         defs.push(WATER_MESH_DEF);
-        for (attribute, def) in [(flow_attribute(mesh, layout), WATER_FLOW_DEF), (riverness_attribute(mesh, layout), WATER_RIVERNESS_DEF)] {
+        for (attribute, def) in [(flow_attribute(mesh, layout), WATER_FLOW_DEF), (riverness_attribute(mesh, layout), WATER_RIVERNESS_DEF), (ribbon_attribute(mesh, layout), WATER_RIBBON_DEF)] {
             if let Some(attribute) = attribute
                 && let Some(buffer) = descriptor.vertex.buffers.first_mut()
             {

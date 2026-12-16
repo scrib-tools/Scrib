@@ -383,11 +383,11 @@ SOFTWARE.
 - Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 - Adapted into: `crates/sf_weather/src/bolt.rs`, with the changes its module docs list.
 
-## Sierra Water (soft waterline)
+## Sierra Water (soft waterline, river ripples, river current)
 
-- Source: https://git.patch.gg/rehan/sierra-water.git, commit `f154e614c21097bb628c3a3f6ab4616e44db8ed8`, `src/waterline.js` (`glassLine`).
+- Source: https://git.patch.gg/rehan/sierra-water.git, commit `f154e614c21097bb628c3a3f6ab4616e44db8ed8`, `src/waterline.js` (`glassLine`), `src/water.js` (`flowGain`, `shadeRiver`), `src/hydro.js` (`updateConveyance`, `solve`).
 - Licence: MIT (code). Its art and sounds (CC BY 4.0) are not used.
-- Adapted into: `crates/sf_water/src/waterline.rs` (`soft_*`) and `crates/sf_water_bevy/src/shaders/water_lens.wesl` (`soft_line`).
+- Adapted into: `crates/sf_water/src/waterline.rs` (`soft_*`) and `crates/sf_water_bevy/src/shaders/water_lens.wesl` (`soft_line`); `crates/sf_water/src/flow_normals.rs` (`weights`, `gain`, `offset`) and `crates/sf_water_bevy/src/shaders/water_material.wesl` (`ripple_layer`); `crates/sf_water/src/flow_field.rs`.
 
 ```
 MIT License

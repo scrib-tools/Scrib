@@ -17,8 +17,13 @@
 //! channel is steep (a fixed lowland n puts most of a 10x-scaled world's torrents at the cap, all foam) and the cap
 //! at critical flow; the flow shading's `water.flow.*` are bound live in `water.rs`.
 //!
+//! Current (RF-1, `water-river-flow.md`): those speeds give the river's discharge; where it runs across and along the
+//! river follows the bed (`sf_water::FlowField`), in the drawn water and in the query alike. [`BED_FLOW`] switches it
+//! live: the bodies are built again.
+//!
 //! `water.guide.bodies` off (read at start) or `--water` other than `on` draws none.
 
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -31,14 +36,15 @@ use bevy_mesh::{Indices, Mesh, PrimitiveTopology};
 use glam::{DVec2, DVec3};
 use mw_world::ids;
 use sf_coords::WorldPos;
-use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Lifetime, Source, Unit, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_records::RecordId;
 use sf_water::body_mesh::{LAKE_MAX_STEINER, LAKE_MAX_TRIANGLE_M2, LAKE_MIN_ANGLE_DEG, RIVER_BANK_EXTEND_M, RIVER_CROSS_SAMPLES, RIVER_SPACING_M};
+use sf_water::flow_field::{FLOW_BEND, FLOW_COLUMNS, FLOW_FILM_M, FLOW_SOLVE_SWEEPS, FLOW_SOLVE_TOLERANCE};
 use sf_water::joins::{LEVEL_TOL_M, MIX_WIDTHS, SNAP_MAX_M};
 use sf_water::{
-    BodyMesh, Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, LakeMeshParams, RiverMeshParams, RiverPoint, WaterBody, WaterKind,
-    WaterOptics, WaterShape, WaveTerms, lake_mesh, resolve_joins, river_mesh,
+    BodyMesh, FlowField, FlowFieldSettings, Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, LakeMeshParams, RiverMeshParams, RiverPoint, WaterBody, WaterKind,
+    WaterOptics, WaterShape, WaveTerms, WetMask, lake_mesh, resolve_joins, river_mesh_on,
 };
 use sf_water_bevy::{WaterLook, WaterMeshSurface};
 use sf_world::RecordRef;
@@ -102,6 +108,12 @@ pub const RIVER_STEEP_N: Def<bool> = def!(bool "water.guide.river_steep_n" = tru
     .group(Group::Water)
     .lifetime(Lifetime::Restart);
 
+/// `water.guide.bed_flow`: rivers run at the current their bed gives them (RF-1).
+pub const BED_FLOW: Def<bool> = def!(bool "water.guide.bed_flow" = true)
+    .help("Rivers: the current follows the bed, slow along the banks and fast where narrow or deep (off = one speed all across)")
+    .source(Source::Industry("Sierra Water f154e61 src/hydro.js: a discharge streamfunction over Manning conveyance"))
+    .group(Group::Water);
+
 /// `water.query.ribbon_chunk`: the most points of one river body in the CPU water query ([`guide_bodies`]). A
 /// ribbon sample tests every segment of each body whose box holds the point, so a long river is split into chunks
 /// the query's box tree can cull. Guess: keeps a query sample <= 2 us on a 1490-point river.
@@ -121,6 +133,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &RIVER_SLOPE_WINDOW_M,
     &RIVER_SPEED_MIN_MPS,
     &RIVER_SPEED_MAX_MPS,
+    &BED_FLOW,
     &RIBBON_CHUNK,
     &MIX_WIDTHS,
     &SNAP_MAX_M,
@@ -245,9 +258,28 @@ struct Built {
     mesh: Mesh,
 }
 
-/// What the bake hands back: the bodies and the log line's numbers.
+/// What the bodies are built from, kept for [`BED_FLOW`]'s rebuild.
+struct Inputs {
+    guide: GuideWater,
+    resolved: Resolved,
+    settings: GuideSettings,
+    /// The ground under the water (`WetMask::depth`, below the guide's sea level).
+    ground: Option<Arc<WetMask>>,
+}
+
+/// The inputs, [`BED_FLOW`]'s id and whether the bodies at hand (or being built) follow the bed.
+#[derive(Resource)]
+struct GuideWaterInputs {
+    inputs: Arc<Inputs>,
+    bed_flow: Id<bool>,
+    solved: bool,
+}
+
+/// What the bake hands back: the bodies, the rivers' currents for the query and the log line's numbers.
 struct Baked {
     bodies: Vec<Built>,
+    /// Query body, its river's current and the point of it the body starts at.
+    flows: Vec<(RecordId, Arc<FlowField>, usize)>,
     lakes: usize,
     rivers: usize,
     km: f64,
@@ -278,6 +310,9 @@ pub(crate) struct GuideSettings {
     pub lake: LakeMeshParams,
     /// `water.river.*` (`sf_water::body_mesh`, Restart): the river ribbons of the mesh bake.
     pub river: RiverMeshParams,
+    /// `water.flow.*` of the solve (RF-1, Restart).
+    pub field: FlowFieldSettings,
+    bed_flow: Id<bool>,
 }
 
 /// Registers this module's start-time tunables and reads them (once, at app build).
@@ -292,6 +327,9 @@ pub(crate) fn settings(app: &mut App) -> GuideSettings {
     let steiner = app.add_tunable(&LAKE_MAX_STEINER).id();
     let [spacing, extend] = [&RIVER_SPACING_M, &RIVER_BANK_EXTEND_M].map(|d| app.add_tunable(d).id());
     let cross = app.add_tunable(&RIVER_CROSS_SAMPLES).id();
+    let bed_flow = app.add_tunable(&BED_FLOW).id();
+    let [columns, sweeps] = [&FLOW_COLUMNS, &FLOW_SOLVE_SWEEPS].map(|d| app.add_tunable(d).id());
+    let [bend, film, tolerance] = [&FLOW_BEND, &FLOW_FILM_M, &FLOW_SOLVE_TOLERANCE].map(|d| app.add_tunable(d).id());
     let tunables = app.world().resource::<Tunables>();
     let (on, steep_n) = (tunables.read(on), tunables.read(steep_n));
     let [manning_n, window_m, min_mps, max_mps] = ids.map(|id| f64::from(tunables.read(id)));
@@ -299,7 +337,15 @@ pub(crate) fn settings(app: &mut App) -> GuideSettings {
     let joins = JoinSettings { mix_widths: tunables.read(mix), snap_max_m: tunables.read(snap), level_tol_m: tunables.read(tol) };
     let lake = LakeMeshParams { max_triangle_area_m2: tunables.read(area), min_angle_deg: tunables.read(angle), max_steiner_vertices: tunables.read(steiner) };
     let river = RiverMeshParams { spacing_m: tunables.read(spacing), cross_samples: tunables.read(cross), bank_extend_m: tunables.read(extend) };
-    GuideSettings { on, flow: RiverFlow { manning_n, steep_n, window_m, min_mps, max_mps }, ribbon_chunk, joins, lake, river }
+    let field = FlowFieldSettings {
+        columns: tunables.read(columns),
+        bend: tunables.read(bend),
+        film_m: tunables.read(film),
+        tolerance: tunables.read(tolerance),
+        sweeps: tunables.read(sweeps),
+        max_mps,
+    };
+    GuideSettings { on, flow: RiverFlow { manning_n, steep_n, window_m, min_mps, max_mps }, ribbon_chunk, joins, lake, river, field, bed_flow }
 }
 
 /// The guide's river splines with their joins resolved (FL-4b), engine frame: one entry per guide river, same
@@ -408,45 +454,67 @@ pub(crate) fn guide_bodies(guide: &GuideWater, resolved: &Resolved, ribbon_chunk
         let holes = lake.holes.iter().map(|h| h.iter().copied().map(engine).collect()).collect();
         out.push(body(format!("guide:lake:{}", lake.id), WaterKind::Lake, WaterShape::Polygon { outline, holes }, lake.level_m, LAKE_PRIORITY));
     }
-    let step = ribbon_chunk.max(2) - 1;
     for (river, spline) in guide.rivers.iter().zip(&resolved.splines) {
-        if spline.len() < 2 {
-            continue;
-        }
-        let (mut start, mut k) = (0, 0);
-        while start + 1 < spline.len() {
-            let chunk = spline[start..(start + step + 1).min(spline.len())].to_vec();
+        for (id, points) in river_chunks(river.id, spline.len(), ribbon_chunk) {
+            let chunk = spline[points].to_vec();
             let level = chunk[0].height;
-            out.push(body(format!("guide:river:{}:{k}", river.id), WaterKind::River, WaterShape::Ribbon { spline: chunk }, level, RIVER_PRIORITY));
-            start += step;
-            k += 1;
+            out.push(body(id, WaterKind::River, WaterShape::Ribbon { spline: chunk }, level, RIVER_PRIORITY));
         }
     }
     out
 }
 
+/// The query bodies of river `id` with `points` points: each one's id and its points.
+fn river_chunks(id: impl std::fmt::Display, points: usize, ribbon_chunk: usize) -> Vec<(String, std::ops::Range<usize>)> {
+    let step = ribbon_chunk.max(2) - 1;
+    (0..points.saturating_sub(1)).step_by(step).enumerate().map(|(k, start)| (format!("guide:river:{id}:{k}"), start..(start + step + 1).min(points))).collect()
+}
+
 /// Starts the bake of `guide`'s bodies and the system that spawns them, with the [`settings`] read at start;
-/// nothing without a guide or with [`GUIDE_BODIES`] off. `guide` comes with its [`resolved`] joins (the query's).
-pub(crate) fn add(app: &mut App, guide: Option<(GuideWater, Resolved)>, look: WaterLook, settings: GuideSettings) {
-    let GuideSettings { on, flow, lake, river, .. } = settings;
-    let Some((guide, resolved)) = guide.filter(|_| on) else { return };
+/// nothing without a guide or with [`GUIDE_BODIES`] off. `guide` comes with its [`resolved`] joins (the query's);
+/// `ground` gives the rivers their beds.
+pub(crate) fn add(app: &mut App, guide: Option<(GuideWater, Resolved)>, look: WaterLook, settings: GuideSettings, ground: Option<Arc<WetMask>>) {
+    let Some((guide, resolved)) = guide.filter(|_| settings.on) else { return };
+    let inputs = Arc::new(Inputs { guide, resolved, settings, ground });
+    let solved = app.world().resource::<Tunables>().read(settings.bed_flow);
+    app.insert_resource(start(&inputs, solved))
+        .insert_resource(GuideWaterInputs { inputs, bed_flow: settings.bed_flow, solved })
+        .insert_resource(GuideWaterLook(look))
+        .add_systems(Update, (follow_switch, spawn).chain());
+}
+
+/// Builds the bodies on a worker thread.
+fn start(inputs: &Arc<Inputs>, solved: bool) -> GuideWaterBodies {
+    let inputs = inputs.clone();
     let job = std::thread::Builder::new()
         .name("guide-water-bake".into())
-        .spawn(move || bake(&guide, &resolved, &flow, (&lake, &river)))
+        .spawn(move || bake(&inputs, solved))
         .expect("spawn the guide water bake thread");
-    app.insert_resource(GuideWaterBodies::Baking(Some(job))).insert_resource(GuideWaterLook(look)).add_systems(Update, spawn);
+    GuideWaterBodies::Baking(Some(job))
+}
+
+/// [`BED_FLOW`] switched: the bodies are built again, the standing ones stay until then ([`spawn`]).
+fn follow_switch(tunables: Res<Tunables>, mut inputs: ResMut<GuideWaterInputs>, mut state: ResMut<GuideWaterBodies>) {
+    let solved = tunables.read(inputs.bed_flow);
+    if solved != inputs.solved && matches!(*state, GuideWaterBodies::Ready(_)) {
+        inputs.solved = solved;
+        *state = start(&inputs.inputs, solved);
+    }
 }
 
 #[derive(Resource)]
 struct GuideWaterLook(WaterLook);
 
-/// Every lake and river mesh, engine frame, the rivers on their `resolved` splines; `flow` only gives the log
-/// line's speed percentiles (the unresolved [`river_speeds`]).
-fn bake(guide: &GuideWater, resolved: &Resolved, flow: &RiverFlow, (lake_params, river_params): (&LakeMeshParams, &RiverMeshParams)) -> Baked {
+/// Every lake and river mesh, engine frame, the rivers on their `resolved` splines and, `solved`, at the current
+/// their bed gives them; the log line's speed percentiles are the unresolved [`river_speeds`].
+fn bake(Inputs { guide, resolved, settings, ground }: &Inputs, solved: bool) -> Baked {
+    let GuideSettings { flow, lake: lake_params, river: river_params, .. } = settings;
+    let bed = |at: DVec2| ground.as_ref()?.depth_at(at).map(|d| guide.sea_level_m - d);
     let t = Instant::now();
     let engine = |p: [f64; 2]| DVec2::from_array(to_engine_xz(p));
     let mut bodies = Vec::new();
     let mut speeds = Vec::new();
+    let mut flows = Vec::new();
     for lake in &guide.lakes {
         let outline: Vec<DVec2> = lake.outline.iter().copied().map(engine).collect();
         let holes: Vec<Vec<DVec2>> = lake.holes.iter().map(|h| h.iter().copied().map(engine).collect()).collect();
@@ -457,7 +525,11 @@ fn bake(guide: &GuideWater, resolved: &Resolved, flow: &RiverFlow, (lake_params,
     for (river, spline) in guide.rivers.iter().zip(&resolved.splines) {
         speeds.extend(river_speeds(&river.points, flow));
         let origin = centre(&spline.iter().map(|p| p.center).collect::<Vec<_>>());
-        let body = river_mesh(spline, river_params, origin);
+        let field = solved.then(|| FlowField::solve(spline, river_params, &settings.field, &bed)).flatten().map(Arc::new);
+        let body = river_mesh_on(spline, river_params, origin, field.as_deref());
+        if let Some(field) = field {
+            flows.extend(river_chunks(river.id, spline.len(), settings.ribbon_chunk).into_iter().map(|(id, points)| (RecordId::new(&id), field.clone(), points.start)));
+        }
         push(&mut bodies, GuideWaterBody::River, origin, &body, true);
     }
     let count = |k| bodies.iter().filter(|b| b.kind == k).count();
@@ -469,6 +541,7 @@ fn bake(guide: &GuideWater, resolved: &Resolved, flow: &RiverFlow, (lake_params,
         vertices: bodies.iter().map(|b| b.mesh.count_vertices()).sum(),
         ms: t.elapsed().as_secs_f64() * 1000.0,
         bodies,
+        flows,
     }
 }
 
@@ -508,15 +581,17 @@ fn push(out: &mut Vec<Built>, kind: GuideWaterBody, origin: DVec2, body: &BodyMe
 }
 
 /// Takes the finished bake (meshes into the assets, one log line), then spawns the bodies under the exterior's
-/// root once it exists and none are spawned.
+/// root once it exists and none are spawned. Bodies of an earlier bake go first; the query takes the currents.
 fn spawn(
     mut commands: Commands,
     mut state: ResMut<GuideWaterBodies>,
     mut meshes: ResMut<Assets<Mesh>>,
     look: Res<GuideWaterLook>,
     registry: Res<WorldspaceRegistry>,
-    spawned: Query<(), With<GuideWaterBody>>,
+    spawned: Query<Entity, With<GuideWaterBody>>,
+    water: Option<ResMut<crate::water::Water>>,
 ) {
+    let mut standing = !spawned.is_empty();
     if let GuideWaterBodies::Baking(job) = &mut *state {
         if !job.as_ref().is_some_and(JoinHandle::is_finished) {
             return;
@@ -531,10 +606,20 @@ fn spawn(
             baked.lakes, baked.rivers, baked.km, baked.speeds[0], baked.speeds[1], baked.speeds[2], baked.vertices, baked.ms
         );
         let ready = baked.bodies.into_iter().map(|b| (b.kind, WorldPos::from_f64(b.origin), meshes.add(b.mesh))).collect();
+        if let Some(ws) = water.and_then(|w| w.into_inner().world.get_mut(&ids::exterior())) {
+            ws.clear_flows();
+            for (id, field, first) in baked.flows {
+                ws.set_flow(&id, field, first);
+            }
+        }
+        for old in &spawned {
+            commands.entity(old).despawn();
+        }
+        standing = false;
         *state = GuideWaterBodies::Ready(ready);
     }
     let GuideWaterBodies::Ready(bodies) = &*state else { return };
-    if bodies.is_empty() || !spawned.is_empty() {
+    if bodies.is_empty() || standing {
         return;
     }
     let Some(entry) = registry.get(&ids::exterior()) else { return };

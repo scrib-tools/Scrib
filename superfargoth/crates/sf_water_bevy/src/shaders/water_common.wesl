@@ -54,10 +54,14 @@ struct WaterParams {
     // River flow (`sf_water_bevy::WaterFlowSettings`, read only with `WATER_FLOW`): (cycle clock s,
     // cycle s, advection scale, phase noise share); (phase noise cells per noise period, normal
     // gain, foam start m/s, foam full m/s); (foam cover at full speed; join fade 0..1, read with
-    // `WATER_RIVERNESS`: 0 = the ribbon ends hard; 0, 0).
+    // `WATER_RIVERNESS`: 0 = the ribbon ends hard; the river's own ripples on 0/1, read with `WATER_RIBBON`; their
+    // slope per texture unit); (the ripples' tiles per metre: broad across and along the river, fine across and
+    // along); (the drift so far along the river, broad and fine, tiles; drift m/s; 1 / streak).
     flow: vec4<f32>,
     flow2: vec4<f32>,
     flow3: vec4<f32>,
+    flow4: vec4<f32>,
+    flow5: vec4<f32>,
     // Surf shape (SF-2, `sf_water::SurfShape`; its height gain is already in `swash2.x`): (break
     // sharpness p when on, 0 = off (`--off surfskew`); breaker γ; steepen start; bore start); (bore full; skew at the end of the
     // steepening; skew of the full bore; bore loop cap); (minimum crest height at the break line m;

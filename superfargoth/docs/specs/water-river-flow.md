@@ -1,6 +1,6 @@
 # River flow, rocks in the current, carried foam, wakes (from Sierra Water)
 
-Status: specced 2026-12-16, nothing built. Owner 2026-12-16: "we should take everything relevant". Parent specs:
+Status: specced 2026-12-16; RF-V, FL-2 + RF-3 and RF-1 built, RF-6 (one simulated water per network): owner go, next. Owner 2026-12-16: "we should take everything relevant". Parent specs:
 [water-bodies.md](water-bodies.md) (FL slices), [water.md](water.md) (ripples R2-R4). The waterline part of the same
 source is [water-underwater.md](water-underwater.md) "U4e".
 
@@ -34,6 +34,10 @@ no dry centre, depth 0.75 / 1.13 / 1.71 m (p10/p50/p90), width p95/p5 in one riv
 Checked with the prototype's own copy of the height formula, not in the game. RF-1's solver on those beds: 0.66 / 1.55 / 2.77 m/s.
 The profile FL-3 specs would gain or lose water along a reach by 32 % (median, std over mean); RF-1 does not.
 
+**Owner 2026-12-16** (scene view of the prototype world): "rivers are in their bed, yes. banks are a bit too uniform but that will do (we're
+not working on the Morrowind 10x project at the moment). no stutter. the river shader still looked like a still water." So RF-0 stops at the
+prototype; the world tool is not changed now. Left for later: less uniform banks.
+
 **Test (exact, synthetic):** both banks stand over the water on every section outside lakes and junctions; the level never rises
 downstream; a stamp of a kept place is bit-identical; a straight river on a plane has the width and depth asked for.
 
@@ -42,6 +46,11 @@ downstream; a stamp of a kept place is bit-identical; a straight river on a plan
 Owner: the rivers the original world already has become real rivers with flow, **always on**; extra rivers where the original has
 none are nice to have and **optional**. A river here is a *file*: course, water level at its head and mouth, discharge, optics.
 The bed is the world's own terrain, so RF-0 is not needed for the first part. Framework: a river body from that file, over the sea plane.
+**Build (two steps, one look).** (1) The file is read into the same `GuideWater` a generated world gives, and goes through
+`mw_environment_bevy/src/worldgen_water.rs` (`resolved`, `guide_bodies`, `bake`): mesh, query, swimming, joins and fades exist already.
+(2) The surface: rivers read their own streaked ripple texture (FL-2) with RF-3's three additions, not the sea's waves slid along the
+current: those move on their own, so the river reads as still water. RF-1 (speed from the real bed) follows on the same river.
+
 Which rivers and their numbers: the content pack (`bevyrrowind/docs/specs/water-adapter.md`).
 
 ## RF-1: flow solved from the bed (replaces FL-1's profile and FL-3's potential flow)
@@ -62,6 +71,17 @@ Stays a bake: product `water.flow`, atlas and query reads exactly as FL-3 descri
 flow backwards; eddies come from RF-2. **Test (exact, synthetic):** discharge equal across every section; uniform depth
 gives a uniform speed; a deep half carries the larger share by the 5/3 law; a dry island carries none and the flow
 rejoins behind it.
+
+**As built (2026-12-16): `sf_water::flow_field`.** `FlowField::solve(spline, mesh params, settings, bed)`, a row per ribbon sample, 24
+cells across; `river_mesh_on` writes it per vertex (13 across, was 5), `WorldspaceWater::set_flow` gives the query the same field.
+Where it differs from the text above:
+- Each row is solved exactly against its neighbours (tridiagonal), swept until it settles: the Odai's 297 rows take 48 sweeps, 6 ms.
+- The discharge is the median over the river's sections of the Manning speed times the area, one number per river. A river whose flow
+  grows with its tributaries is not handled yet.
+- No atlas: the ribbon's vertices carry the flow. RF-2 needs finer than 2 m round a rock and brings the texture.
+- `water.guide.bed_flow` switches it live (the bodies are built again off the frame).
+- The bed is the host's shore mask, 3.7 m a texel on the original map. A ribbon must cover all the water of a section: an arm left
+  out sends its share through the other one. An island inside the ribbon needs nothing, the solve parts round it.
 
 ## RF-2: rocks in the current (was "Later: placed rocks as flow obstacles")
 
@@ -86,6 +106,15 @@ From `src/water.js:1126-1215`:
 3. **Quarter-cycle fine layer.** The fine octave runs a quarter phase off the broad one: one layer is always undiluted.
 
 **Test:** CPU twin of the gain: mean variance over a cycle equals one sample's; drift cancels in the mean.
+
+**As built (2026-12-16, with FL-2):** `sf_water::flow_normals` + `water_material.wesl` `ripple_layer`, on meshes that carry flow and ribbon
+coordinates (`UV_0`, def `WATER_RIBBON`); switch `water.flow.ripples`. Where it differs from the text above and from FL-2:
+- The pattern is laid out in metres across and along the river, so it follows the bends. World axes would shear it.
+- The texture is round; the layers are stretched when read (`water.flow.streak`, live): the broad one along the river, the fine one across.
+- The gain uses how alike the two copies are (an exponential fitted to the texture, tested), not an eased amount: the contrast is
+  one sample's at every moment, not only on average.
+- The slope still rises with speed (`water.flow.normal_gain`); FL-2's fall with speed is not built.
+- Slopes come from a spectrum on the tile's own harmonics, not from stretched noise. Anisotropic reads (`water.flow.anisotropy`).
 
 ## RF-4: foam carried by the water
 
@@ -115,14 +144,84 @@ fit one small motorboat and one kayak: shapes are taken, constants are not. FL-7
 the flow. **Test:** still water stays still; total height stays 0 after a push; nothing crosses a dry strip; a wake in a
 1 m/s current moves 1 m in 1 s.
 
+## RF-6: one water per network, simulated (owner go 2026-12-16; not built)
+
+Owner: "I hate kludges and scotch tape fixes. We need a proper generalistic solution", then yes to 1 and 2 below. Research:
+[one surface](../research/water-one-surface-2026-12-16.md), [joins](../research/water-joins-2026-12-16.md), [Crimson Desert and
+Horizon](../research/water-simulation-2026-12-16.md).
+
+1. **One mesh per connected water.** Lakes, rivers, side rivers, outlets and delta arms of one network are one triangulation, built once: shared
+   vertices, fine in rivers, coarse in lakes. Level, current, optics and ripple strength are smooth over it: no overlap, no owner, no fade, so inland
+   joins do not exist. Unreal, Crest and bevy-aqua draw one camera mesh over fields instead; that needs texels finer than the narrowest river and has
+   one level per place. Ours keeps detail and lets waters lie over each other. No shipped example of exactly this was found: our own inference.
+2. **Level and current from one shallow-water simulation** of the whole network on its bed, with its inflows and its outlets (the sea, a fall, the map's
+   edge), run until it rests, before play. Lakes, outlets, confluences, islands, deltas and rocks in the bed are no cases: they follow from the ground.
+   Replaces RF-1's per-river solve once it is at least as good on the Odai. Reverses "fluid simulation: non-goal" (water history).
+3. **Later, owner decides after the look at 2:** a live window round the player that starts from the resting state and takes it at its rim (rocks, wading,
+   moved objects). Would take over RF-2 and part of RF-5. Cost on the target and the finer near mesh: unknown, measured first.
+
+- **Cuts:** a drop too steep for a surface splits the network; the fall (FL-6) is a piece between, fed by the water above. Separate waters = separate meshes.
+- **Falls:** owner 2026-12-16: "maybe we'll do that with Hanabi". Spray, mist and plunge foam as `bevy_hanabi` GPU particles, emitted from the simulation's
+  own water at the lip and the foot (amount, width, speed); the falling sheet itself stays FL-6b's mesh unless the look says otherwise. 0.20.0 is declared,
+  not wired: first use, shared with the ROADMAP's "particles on `bevy_hanabi`". Replaces FL-6b's own mist cards (written when no 0.20 release existed).
+- **The sea is the one remaining join**, as it is an endless wave mesh: the network's mesh reaches past the mouth to where it equals the sea (same height
+  function, waves stopped by the current as in the older design's 3), and the sea is not drawn under it.
+- **To prove first:** the simulation rests (a lake flat and still, the same water through every section) in a build-time cost that fits; the ripples' along/across
+  coordinates continuous over lake, river and island; mesh size on x10hs-b2w; the mouth without a crack in a storm.
+- **Known limits:** it shows every fault of the ground (water leaves a bed whose bank is too low); a calm deep river like the Odai will look much as with RF-1.
+
+| Step | Done when |
+|---|---|
+| RF-6a simulation, no Bevy (`sf_water`) | exact tests: still lake stays flat over an uneven bed; mass kept; a uniform channel reaches its Manning depth; dry stays dry; the arms round an island add up to the inflow |
+| RF-6b one mesh + test level (lake, river with island and rocks, side river, delta) | the owner looks |
+| RF-6c the Odai, its mouth, calm and storm | the owner looks; RF-1's solve and the dithered fades go |
+| RF-6d falls (FL-6) | the owner looks |
+
+### Earlier, sea-only (stopped 2026-12-16)
+
+**Seen:** at the Odai's mouth the sea's waves come up through the river's surface. The owner asked for proper thought for every join, not a
+patch. **Cause:** two surfaces lie over each other (the endless sea, the river's ribbon 0-0.5 m higher) and one is dithered away
+over the other; their heights, waves and looks never agree, so every join is a cross-fade of two different waters.
+
+**Industry** ([research](../research/water-joins-2026-12-16.md)): Unreal and Crest have one surface; rivers are written into it (height, flow),
+and one body owns each place. HDRP calms a sea with a painted mask. None of the sources found describes a current acting on waves, and users
+report seams at Unreal's river ends.
+
+**Rule: one water at every point.** At a join both bodies give the same height, motion and look, so it does not matter which one is drawn.
+1. *Field.* Baked with the shore field, same grid, from the resolved river splines (a ribbon's sections, `river_ness` and speed):
+   - `R`: the ribbons' `river_ness` blurred over about half a river's width, averaged over *water* texels only (wet, or under a ribbon). In its
+     bed a river has only itself for neighbour: `R` = 1 up to both banks. Beside open water `R` is about a half at the ribbon's edge.
+   - `L = smoothstep(0.5, 1, R)`: the river's share of the look. 1 in the bed, 0 wherever the ribbon borders open water, at its end and at its sides.
+   - `U`: the current's speed, blurred the same way, so it reaches past the ribbon's end and dies out there.
+2. *Height.* `surface_at` (draw, motion vectors, waterline, shafts) stays the only definition of the sea, its cascades scaled by `U` (3). The ribbon's
+   vertices take the same `surface_at` at their place, plus the river's height over the sea times `L`. Where `L` is 0 the two surfaces are the same
+   function. The CPU query does the same sum.
+3. *Waves against the current.* Waves running into a current `U` are stopped once `U` reaches a quarter of their own deep-water speed: short ones first.
+   0.8 m/s stops everything shorter than 6.6 m (`2π (4U)² / g`). So each cascade is scaled by `U` against its wavelengths: the sea calms into the river by
+   itself, chop first, swell last, and a slow wide mouth lets more in than a fast narrow one. Linear wave theory; no game found that does it.
+   The same scale goes on the analytic shore waves and on the normals.
+4. *Look and ownership.* The ribbon's ripples, flow, colour and speed foam are mixed with the sea's own shading by `L` (the ribbon's material needs the
+   sea's parameters for that). Each pixel has one owner, by the same field: the sea is not drawn where `L` is over a small threshold, the ribbon not
+   under a smaller one, so they overlap in a thin band where they look alike and no crack opens. The dithered fade at the sea goes away.
+5. *Foam line* where the outflow meets the sea: a thin broken line at the front, once foam is carried (RF-4).
+
+**River to lake:** the same with no waves: level, ripples and colour. A river above the lake ends in a drop (FL-6), never in a fade.
+**River to river:** the side river's flow turns into the main river's own current at that point (RF-1's field), its level is the main
+river's at the seam; ripples follow the turned flow. Today it only fades out.
+
+**Tests:** at the ribbon's end the two bodies' height, normal and flow are equal (CPU twins); in the zone the river is nowhere under
+the sea at the largest waves of a storm; a 0.8 m/s current removes a 5 m wave and keeps a 60 m one; the sea away from rivers is bit-identical.
+**Look:** the mouth of the Odai, clear and in a storm; a lake mouth and a side river in a small test level.
+A first cut of 1 and of "the sea is not drawn" exists as a patch (`.sessions/parked/sea-under-rivers.patch`, local, its sea-share test fails); it is not the design.
+
 ## Order
 
 | Slice | Depends | Where it is seen |
 |---|---|---|
-| RF-0 | none | generated rivers |
-| RF-1 | a bed: RF-0, or the world's own terrain | any river |
-| RF-V | RF-1, FL-2 | rivers of the authored world |
-| RF-3 | FL-2 | any river |
+| RF-V + FL-2 with RF-3 (built, passed by the owner 2026-12-16) | none | the Odai at Balmora |
+| RF-0 | parked after the prototype (owner 2026-12-16) | generated rivers |
+| RF-1 (built 2026-12-16, awaiting the owner) | a bed: RF-0, or the world's own terrain | any river |
+| RF-6a-d (**next**, owner go 2026-12-16) | RF-1's bed and tests | a test level, then the Odai's mouth |
 | RF-2 | RF-1 | rocks placed in a river |
 | RF-4 | RF-1 (sources from RF-2) | rapids, below falls |
 | RF-5 | R2 | wading, later ships |
@@ -133,5 +232,5 @@ Tunables are declared per slice when built, with "Sierra Water f154e61" as the s
 ## Not taken
 
 Its caustics (ours are traced from the real wave surface), sediment and erosion, the lake draining, the boat race, the
-audio. The live shallow-water solver (`src/finite-volume.js`) is for changing water levels: ours are baked. The whirlpool
+audio. The shallow-water solver (`src/finite-volume.js`) was on this list; RF-6 reads it. The whirlpool
 (`src/vortex-flow.js`, a closed-form funnel and spiral) is a candidate for the storm sea if the owner wants one.

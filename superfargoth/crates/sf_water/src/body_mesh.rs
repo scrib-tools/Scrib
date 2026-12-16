@@ -37,6 +37,7 @@ use spade::{
 
 use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
 
+use crate::flow_field::FlowField;
 use crate::records::RiverPoint;
 
 /// Points closer than this are one point (input cleaning), metres.
@@ -147,7 +148,7 @@ pub const RIVER_SPACING_M: Def<f64> = def!("water.river.spacing_m" = 4.0_f64)
     .group(Group::Water);
 
 /// `water.river.cross_samples`: [`RiverMeshParams::cross_samples`].
-pub const RIVER_CROSS_SAMPLES: Def<u32> = def!("water.river.cross_samples" = 5_u32)
+pub const RIVER_CROSS_SAMPLES: Def<u32> = def!("water.river.cross_samples" = 13_u32)
     .range(2, 33)
     .unit(Unit::Count)
     .help("River ribbon: vertices across the strip (odd keeps a centre column)")
@@ -200,8 +201,9 @@ pub struct RiverMeshParams {
     /// sample too), metres, range 0.5-64, default 4 (Guess: water.md's 4 m spline error and 2 m
     /// flow-map texels).
     pub spacing_m: f64,
-    /// `water.river.cross_samples`: vertices across the strip, count, range 2-33, default 5 (Guess:
-    /// a centre and a quarter line each side carry the flow's shear; odd keeps a centre column).
+    /// `water.river.cross_samples`: vertices across the strip, count, range 2-33, default 13 (Guess:
+    /// about the 2 m between two ground heights on a 25 m river, so the current's slow edges show; odd keeps a
+    /// centre column).
     pub cross_samples: u32,
     /// `water.river.bank_extend_m`: the strip continues this far past each bank under the terrain,
     /// metres, range 0-16, default 2 (Guess: covers the 4 m terrain grid's half cell plus the shore
@@ -413,11 +415,19 @@ pub fn river_samples(
 /// with flow per vertex. Empty for fewer than two distinct finite points.
 #[must_use]
 pub fn river_mesh(spline: &[RiverPoint], params: &RiverMeshParams, origin: DVec2) -> BodyMesh {
+    river_mesh_on(spline, params, origin, None)
+}
+
+/// [`river_mesh`] with the current of `field` (solved on the same spline and `params`) instead of the points' own
+/// speed all across.
+#[must_use]
+pub fn river_mesh_on(spline: &[RiverPoint], params: &RiverMeshParams, origin: DVec2, field: Option<&FlowField>) -> BodyMesh {
     let samples = river_samples(spline, params, origin);
     let m = samples.len();
     if m < 2 {
         return BodyMesh::default();
     }
+    let field = field.filter(|f| f.sections() == m);
     let cols = usize::try_from(params.cross_samples.max(2)).expect("u32 fits usize");
     let bank = params.bank_extend_m.max(0.0);
     let normal = |s: &RiverSample| s.tangent.perp();
@@ -447,9 +457,8 @@ pub fn river_mesh(spline: &[RiverPoint], params: &RiverMeshParams, origin: DVec2
     }
 
     let mut mesh = BodyMesh::default();
-    for (s, h) in samples.iter().zip(&half) {
+    for (row, (s, h)) in samples.iter().zip(&half).enumerate() {
         let n = normal(s);
-        let flow = s.tangent * s.flow_speed;
         for j in 0..cols {
             #[allow(clippy::cast_precision_loss)]
             let u = j as f64 / (cols - 1) as f64;
@@ -459,6 +468,7 @@ pub fn river_mesh(spline: &[RiverPoint], params: &RiverMeshParams, origin: DVec2
                 h[1] * (2.0 * u - 1.0)
             };
             let p = s.center + n * off;
+            let flow = field.map_or(s.tangent * s.flow_speed, |f| f.at_section(row, off));
             #[allow(clippy::cast_possible_truncation)]
             {
                 mesh.positions

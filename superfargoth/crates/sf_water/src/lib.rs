@@ -17,6 +17,12 @@ mod buoyancy_tests;
 pub mod caustics;
 #[cfg(test)]
 mod caustics_tests;
+pub mod flow_field;
+#[cfg(test)]
+mod flow_field_tests;
+pub mod flow_normals;
+#[cfg(test)]
+mod flow_normals_tests;
 pub mod joins;
 #[cfg(test)]
 mod joins_tests;
@@ -55,8 +61,10 @@ mod wet_tiles_tests;
 #[cfg(test)]
 mod tests;
 
-pub use body_mesh::{BodyAabb, BodyMesh, LakeMeshParams, RiverMeshParams, RiverSample, lake_mesh, river_mesh, river_samples};
+pub use body_mesh::{BodyAabb, BodyMesh, LakeMeshParams, RiverMeshParams, RiverSample, lake_mesh, river_mesh, river_mesh_on, river_samples};
 pub use breath::{Breath, BreathInput, BreathParams};
+pub use flow_field::{FlowField, FlowFieldSettings};
+pub use flow_normals::{FlowNormals, flow_normals};
 pub use joins::{Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, resolve as resolve_joins};
 pub use medium::{CameraMedium, MediumCues, MediumState, NearPlane, optics_index_at};
 pub use query::{
@@ -86,6 +94,11 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &body_mesh::LAKE_MAX_STEINER,
     &body_mesh::RIVER_SPACING_M,
     &body_mesh::RIVER_CROSS_SAMPLES,
+    &flow_field::FLOW_COLUMNS,
+    &flow_field::FLOW_BEND,
+    &flow_field::FLOW_FILM_M,
+    &flow_field::FLOW_SOLVE_TOLERANCE,
+    &flow_field::FLOW_SOLVE_SWEEPS,
     &body_mesh::RIVER_BANK_EXTEND_M,
     &shore::SURF_HEIGHT_GAIN,
     &shore::SURF_BREAK_CREST_MIN_M,

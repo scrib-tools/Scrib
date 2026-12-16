@@ -3,7 +3,8 @@
 // by the `water.shore` field (swell by openness and shore distance, chop down to a floor); with
 // `WATER_MESH`, a host mesh body (lake polygon, river ribbon) placed flat by its transform; with
 // `WATER_FLOW` (its mesh carries the flow attribute) the ripples ride the river's flow (two-phase
-// flow-advected normals, Vlachos 2010) and fast water foams; with `WATER_RIVERNESS` (its mesh carries
+// flow-advected normals, Vlachos 2010) and fast water foams, and with its ribbon coordinates too
+// (`WATER_RIBBON`) the ripples are the river's own (`sf_water::flow_normals`), not the sea's; with `WATER_RIVERNESS` (its mesh carries
 // the river-ness attribute) a river thins out over its join so the water it joins shows.
 // Fragment: wave normals from the mip-filtered slopes (the variance the mips lose widens the
 // highlight), refraction from the scene snapshot (rejected where the refracted sample is in front
@@ -49,6 +50,9 @@ import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack
 // repeat + linear sampler.
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var caustics_array: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(115) var caustics_sampler: sampler;
+// The rivers' own ripples (FL-2, `sf_water::flow_normals`: slopes RG, foam mask B), repeat + anisotropic.
+@if(WATER_RIBBON) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ripples: texture_2d<f32>;
+@if(WATER_RIBBON) @group(constants::MATERIAL_BIND_GROUP) @binding(117) var ripples_sampler: sampler;
 
 struct WaterVertex {
     @location(0) position: vec3<f32>,
@@ -62,6 +66,8 @@ struct WaterMeshVertex {
     @location(0) position: vec3<f32>,
     @if(WATER_FLOW) @location(10) flow: vec2<f32>,
     @if(WATER_RIVERNESS) @location(11) river_ness: f32,
+    // Metres across from the river's centre line, metres along it (`RIBBON_LOCATION`).
+    @if(WATER_RIBBON) @location(12) ribbon: vec2<f32>,
 }
 
 struct WaterVarying {
@@ -74,6 +80,7 @@ struct WaterVarying {
     @if(WATER_FLOW) @location(4) flow: vec2<f32>,
     // The river's own share of the surface, 0-1.
     @if(WATER_RIVERNESS) @location(5) river_ness: f32,
+    @if(WATER_RIBBON) @location(6) ribbon: vec2<f32>,
 }
 
 @if(!WATER_MESH)
@@ -110,6 +117,9 @@ fn vertex(v: WaterMeshVertex, @builtin(instance_index) instance: u32) -> WaterVa
     }
     @if(WATER_RIVERNESS) {
         out.river_ness = v.river_ness;
+    }
+    @if(WATER_RIBBON) {
+        out.ribbon = v.ribbon;
     }
     out.world_position = vec4(world.xyz / world.w, 1.0);
     out.position = view.clip_from_world * out.world_position;
@@ -333,12 +343,54 @@ fn flow_phases(t: f32) -> vec4<f32> {
     return vec4(a, b, 1.0 - abs(1.0 - 2.0 * a), 1.0 - abs(1.0 - 2.0 * b));
 }
 
+// The river's own ripples (FL-2, RF-3; CPU twins in `sf_water::flow_normals`).
+@if(WATER_RIBBON)
+struct Ripples {
+    // The slope across and along the river, in texture units.
+    slope: vec2<f32>,
+    // Foam break-up mask, 0-1.
+    mask: f32,
+    // Mip level read: what the pixel averages away.
+    lod: f32,
+}
+
+// How alike two patches `separation` tiles apart are (`flow_normals::correlation`, `FLOW_CORRELATION`).
+@if(WATER_RIBBON)
+fn ripple_correlation(separation: f32) -> f32 {
+    return exp(-abs(separation) / 0.05);
+}
+
+// One layer at ribbon point `at` (m; its pixel derivatives `dx`, `dy`), `scale` tiles per metre, the drift's way
+// so far `drifted` (tiles along): two copies half a cycle apart, each carried at `speed` within its cycle
+// (`flow_normals::offset`), blended by `weights` at an even contrast (`gain`).
+@if(WATER_RIBBON)
+fn ripple_layer(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, scale: vec2<f32>, drifted: f32, t: f32, speed: f32) -> Ripples {
+    let a = fract(t);
+    let x = 1.0 - abs(1.0 - 2.0 * a);
+    let wa = x * x * (3.0 - 2.0 * x);
+    let wb = 1.0 - wa;
+    // Tiles the water gains on the drift in one cycle.
+    let travel = (speed - water.flow5.z) * water.flow.y * scale.y;
+    let uv = at * scale - vec2(0.0, drifted);
+    let gx = dx * scale;
+    let gy = dy * scale;
+    let ta = textureSampleGrad(ripples, ripples_sampler, uv - vec2(0.0, travel * (a - 0.5)), gx, gy).xyz;
+    let tb = textureSampleGrad(ripples, ripples_sampler, uv - vec2(0.0, travel * (fract(a + 0.5) - 0.5)), gx, gy).xyz;
+    let rho = ripple_correlation(0.5 * travel);
+    let gain = inverseSqrt(max(wa * wa + wb * wb + 2.0 * wa * wb * rho, 0.25));
+    let texels = vec2(length(gx), length(gy)) * f32(textureDimensions(ripples).x);
+    return Ripples(gain * (wa * ta.xy + wb * tb.xy), wa * ta.z + wb * tb.z, log2(max(min(texels.x, texels.y), 1.0)));
+}
+
 // The phase noise's seed (`sw_noise`; the surf lace uses 7, 11 and 13).
 const FLOW_NOISE_SEED = 17u;
 
 @fragment
 fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
     let camera = view.world_position;
+    // (Before any branch: derivatives need the whole pixel quad.)
+    @if(WATER_RIBBON) let ribbon_dx = dpdx(in.ribbon);
+    @if(WATER_RIBBON) let ribbon_dy = dpdy(in.ribbon);
     if covered_by_finer(water, in.ring, in.lagrangian, camera.xz) {
         discard;
     }
@@ -409,7 +461,30 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     var s_long = vec2(0.0);
     var whitecap = 0.0;
     var lost = 0.0;
-    let n_cascades = u32(water.misc.x);
+    var n_cascades = u32(water.misc.x);
+    // A river with its own ripples reads none of the sea's waves (`water.flow.ripples`).
+    var mask = 1.0;
+    @if(WATER_RIBBON) {
+        if water.flow3.z > 0.5 {
+            n_cascades = 0u;
+            let moving = speed * water.flow.z;
+            let noise = sw_noise(fract((water.shore3.zw + in.lagrangian) / 1024.0), u32(max(water.flow2.x, 1.0)), FLOW_NOISE_SEED);
+            let t = water.flow.x / max(water.flow.y, 1e-3) + water.flow.w * noise;
+            // The fine layer a quarter cycle off: one of the two is always a single undiluted copy.
+            let broad = ripple_layer(in.ribbon, ribbon_dx, ribbon_dy, water.flow4.xy, water.flow5.x, t, moving);
+            let fine = ripple_layer(in.ribbon, ribbon_dx, ribbon_dy, water.flow4.zw, water.flow5.y, t + 0.25, moving);
+            // Drawn out by the streak, a layer is gentler along that axis.
+            let long = water.flow3.w * broad.slope * vec2(1.0, water.flow5.w);
+            let both = long + water.flow3.w * fine.slope * vec2(water.flow5.w, 1.0);
+            // From the river's frame (across = its tangent turned a quarter) to the world's.
+            let along = in.flow / max(speed, 1e-4);
+            let across = vec2(-along.y, along.x);
+            s = vec4(across * both.x + along * both.y, 0.0, 0.0);
+            s_long = across * long.x + along * long.y;
+            lost = smoothstep(0.0, 4.0, broad.lod) + smoothstep(0.0, 4.0, fine.lod);
+            mask = broad.mask;
+        }
+    }
     let res = f32(textureDimensions(slopes).x);
     let top = f32(textureNumLevels(slopes) - 1);
     for (var c = 0u; c < n_cascades; c++) {
@@ -510,7 +585,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     var foam_rgb = vec3(0.8);
     // White water on a fast river (`WATER_FLOW`): foam cover rising with the flow speed.
     @if(WATER_FLOW) {
-        foam = max(foam, water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));
+        foam = max(foam, mask * water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));
     }
     let band = water.misc2.y;
     if !(surf_on && trains) && sh.x < band && look.shore_foam > 0.0 {

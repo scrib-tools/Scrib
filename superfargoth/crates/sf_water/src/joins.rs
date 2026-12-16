@@ -9,7 +9,8 @@
 //! the receiver's centreline so the two ribbons meet. In a lake the fade follows the course, not
 //! the record: where one river ends at the lake's edge and another starts at that point (a
 //! generator's separate piece through the lake), the fade-out runs on along the second, and the
-//! fade-in toward the lake's outlet starts on the piece before the river that leaves it.
+//! fade-in toward the lake's outlet starts on the piece before the river that leaves it. A river that lies within
+//! the sea's level tolerance from its first point on meets the sea at its last one.
 
 use glam::DVec2;
 use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
@@ -280,6 +281,7 @@ pub fn resolve(rivers: &mut [JoinRiver], lakes: &[JoinLake], sea_level: f64, s: 
 /// The factor on each point's `river_ness` and flow, per river, once every end is known (`runs`: the
 /// first index of each end's overlap run, the last index of each start's). A lake's fades run across
 /// the seam between two rivers of one course (`next`).
+#[allow(clippy::many_single_char_names)] // rivers, points and arcs by index
 fn fades(rivers: &[JoinRiver], joins: &[Join], runs: &[(Option<usize>, Option<usize>)], s: &JoinSettings) -> Vec<Vec<f64>> {
     let count = rivers.len();
     let cum: Vec<Vec<f64>> = rivers.iter().map(|r| arcs(&r.spline)).collect();
@@ -312,6 +314,14 @@ fn fades(rivers: &[JoinRiver], joins: &[Join], runs: &[(Option<usize>, Option<us
             let mut factor = vec![1.0_f64; n];
             // A tributary's or the sea's end fade over points k..=n-1.
             if let (Some(k), JoinEnd::Tributary { .. } | JoinEnd::Sea) = (runs[r].0, joins[r].end) {
+                // A lowland river whose whole course lies within the tolerance of the sea: the levels cannot tell
+                // where the sea begins, so it begins at the river's end and the zone is the last one before it.
+                let k = if k == 0 && joins[r].end == JoinEnd::Sea {
+                    let from = c[n - 1] - zone(r, n - 1, c[n - 1]);
+                    c.partition_point(|&arc| arc < from).min(n - 1)
+                } else {
+                    k
+                };
                 let z = zone(r, k, c[n - 1] - c[k]);
                 for (f, arc) in factor[k..].iter_mut().zip(&c[k..]) {
                     *f *= fade(arc - c[k], z);

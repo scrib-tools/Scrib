@@ -129,6 +129,9 @@ pub struct Water {
     pub time: f64,
 }
 
+/// The folder of river files ([`WaterInputs::with_rivers`]).
+pub const RIVERS_DIR: &str = "water";
+
 /// What the water needs from the records, gathered while the `RecordDb` is at hand (main.rs).
 #[derive(Default)]
 pub struct WaterInputs {
@@ -154,6 +157,28 @@ impl WaterInputs {
     #[must_use]
     pub fn with_guide_water(mut self, guide: Option<sf_worldgen::water::GuideWater>) -> Self {
         self.guide = guide;
+        self
+    }
+
+    /// The rivers of an authored world (water-river-flow.md RF-V): every `.json` of the files' [`RIVERS_DIR`]
+    /// (`sf_worldgen::water`'s format, a mod's files beside the game's), added to the guide's. A file that does not
+    /// read is left out with an error.
+    #[must_use]
+    pub fn with_rivers(mut self, vfs: &sf_vfs::Vfs) -> Self {
+        for entry in vfs.read_dir(RIVERS_DIR) {
+            let sf_vfs::DirEntry::File(path) = entry else { continue };
+            if !std::path::Path::new(path.as_str()).extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+                continue;
+            }
+            let read = vfs.read(&path).map_err(|e| e.to_string());
+            match read.and_then(|bytes| sf_worldgen::water::GuideWater::from_reader(bytes.as_slice()).map_err(|e| e.to_string())) {
+                Ok(file) => {
+                    info!("rivers: {}: {} rivers, {:.2} km", path.as_str(), file.rivers.len(), file.river_length_m() / 1000.0);
+                    self.guide.get_or_insert_default().add(file);
+                }
+                Err(e) => bevy_log::error!("rivers: {}: {e}; left out", path.as_str()),
+            }
+        }
         self
     }
 
@@ -401,7 +426,8 @@ pub(crate) fn bind_flow(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::{
         WaterFlowSettings as F, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_CYCLE_S, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS,
-        WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN, WATER_FLOW_PHASE_NOISE, WATER_JOIN_FADE,
+        WATER_FLOW_ANISOTROPY, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN, WATER_FLOW_PHASE_NOISE,
+        WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
     };
     let _cycle = app.add_tunable(&WATER_FLOW_CYCLE_S).bind_resource(|f: &mut F, v| f.cycle_s = v);
     let _advect = app.add_tunable(&WATER_FLOW_ADVECT_SCALE).bind_resource(|f: &mut F, v| f.advect_scale = v);
@@ -412,6 +438,14 @@ pub(crate) fn bind_flow(app: &mut App) {
     let _full = app.add_tunable(&WATER_FLOW_FOAM_FULL_MPS).bind_resource(|f: &mut F, v| f.foam_full_mps = v);
     let _foam = app.add_tunable(&WATER_FLOW_FOAM).bind_resource(|f: &mut F, v| f.foam = v);
     let _join = app.add_tunable(&WATER_JOIN_FADE).bind_resource(|f: &mut F, v| f.join_fade = v);
+    // FL-2 + RF-3: the rivers' own ripples.
+    let _own = app.add_tunable(&WATER_FLOW_RIPPLES).bind_resource(|f: &mut F, v| f.ripples = v);
+    let _slope = app.add_tunable(&WATER_FLOW_RIPPLE_SLOPE).bind_resource(|f: &mut F, v| f.ripple_slope = v);
+    let _tile = app.add_tunable(&WATER_FLOW_RIPPLE_TILE_M).bind_resource(|f: &mut F, v| f.ripple_tile_m = v);
+    let _fine = app.add_tunable(&WATER_FLOW_FINE_RATIO).bind_resource(|f: &mut F, v| f.fine_ratio = v);
+    let _streak = app.add_tunable(&WATER_FLOW_STREAK).bind_resource(|f: &mut F, v| f.streak = v);
+    let _drift = app.add_tunable(&WATER_FLOW_DRIFT_MPS).bind_resource(|f: &mut F, v| f.drift_mps = v);
+    let _aniso = app.add_tunable(&WATER_FLOW_ANISOTROPY).bind_resource(|f: &mut F, v| f.anisotropy = v);
 }
 
 /// `--off underwater` (U3): the camera's medium is still tracked, but the frame is drawn as above
@@ -509,9 +543,11 @@ pub fn add(
     let sea_sync = SeaSync { spectrum: spectrum.clone(), settings, shore: [shore_pair; 2] };
     let enclosed_below = enclosed_below(app);
     let cells = inputs.cells;
-    let bake = inputs.mask.map(|mut mask| {
+    // The shore and the rivers' beds (RF-1) read the same ground.
+    let ground = inputs.mask.map(Arc::new);
+    let bake = ground.clone().map(|mut mask| {
         if !shore_depth {
-            mask.depth = None;
+            Arc::make_mut(&mut mask).depth = None;
         }
         let handle = std::thread::Builder::new()
             .name("water-shore-bake".into())
@@ -527,7 +563,7 @@ pub fn add(
             .expect("spawn the shore bake thread");
         (handle, Instant::now())
     });
-    crate::worldgen_water::add(app, inputs.guide.zip(resolved), look_of(crate::worldgen_water::LOOK), guide_settings);
+    crate::worldgen_water::add(app, inputs.guide.zip(resolved), look_of(crate::worldgen_water::LOOK), guide_settings, ground);
     let tier = bind_quality(app);
     bind_gate(app);
     bind_passes(app);

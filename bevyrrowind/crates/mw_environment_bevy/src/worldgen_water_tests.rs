@@ -15,7 +15,7 @@ use bevy_transform::components::Transform;
 use glam::{DVec2, DVec3, Vec3};
 use sf_coords::WorldPos;
 use sf_water::{
-    BedHeights, Capsule, Join, JoinEnd, JoinSettings, JoinStart, LakeMeshParams, RiverMeshParams, WaterBody, WaterKind, WaterQuery, WaterSample, WaterShape, WaterWorld, WorldspaceWater,
+    BedHeights, Capsule, Join, JoinEnd, JoinSettings, JoinStart, WaterBody, WaterKind, WaterQuery, WaterSample, WaterShape, WaterWorld, WorldspaceWater,
 };
 use sf_water_bevy::{WaterLook, WaterMeshSurface};
 use sf_world::Worldspace;
@@ -68,7 +68,7 @@ fn run(dir: &Path, want: usize) -> App {
         let resolved = super::resolved(&g, &settings.flow, &settings.joins);
         (g, resolved)
     });
-    add(&mut app, guide, WaterLook::default(), settings);
+    add(&mut app, guide, WaterLook::default(), settings, None);
     let start = Instant::now();
     loop {
         app.update();
@@ -148,7 +148,10 @@ fn guide_water_spawns_lakes_and_rivers() {
     };
     assert_eq!(flow.len(), river.len(), "one flow per vertex");
     // The spline's end tangent leans a little toward the bend downstream.
-    assert!(flow[0][1] < -0.99 && flow[0][0].abs() < 0.05, "flow at the source runs engine −Z: {:?}", flow[0]);
+    let source = river.iter().position(|(p, _)| p.distance(DVec2::new(200.0, 0.0)) < 1e-3).expect("the source's centre");
+    let [x, z] = flow[source];
+    assert!(z < -0.5 && x.abs() < 0.05 * z.abs(), "flow at the source runs engine −Z: {x} {z}");
+    assert_eq!(flow[0], [0.0, 0.0], "still past the bank (RF-1)");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -175,7 +178,8 @@ fn measure_real_guide_bake() {
     };
     let resolved = resolve(&guide);
     println!("{dir}: {}", resolved.summary());
-    let b = super::bake(&guide, &resolved, &RiverFlow::default(), (&LakeMeshParams::default(), &RiverMeshParams::default()));
+    let settings = super::settings(&mut App::new());
+    let b = super::bake(&super::Inputs { guide, resolved, settings, ground: None }, true);
     let [p10, p50, p90] = b.speeds;
     println!(
         "{dir}: {} lakes, {} rivers, {:.1} km, river speed p10/p50/p90 {p10:.2}/{p50:.2}/{p90:.2} m/s, {} vertices, built in {:.0} ms",
@@ -304,6 +308,13 @@ fn flow_tunables_bind_live() {
         ("water.flow.foam_full_mps", "6"),
         ("water.flow.foam", "0.3"),
         ("water.join.fade", "0"),
+        ("water.flow.ripples", "off"),
+        ("water.flow.ripple_slope", "0.2"),
+        ("water.flow.ripple_tile_m", "9"),
+        ("water.flow.fine_ratio", "5"),
+        ("water.flow.streak", "3"),
+        ("water.flow.drift_mps", "0.4"),
+        ("water.flow.anisotropy", "4"),
     ] {
         app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     }
@@ -319,6 +330,13 @@ fn flow_tunables_bind_live() {
         foam_full_mps: 6.0,
         foam: 0.3,
         join_fade: 0.0,
+        ripples: false,
+        ripple_slope: 0.2,
+        ripple_tile_m: 9.0,
+        fine_ratio: 5.0,
+        streak: 3.0,
+        drift_mps: 0.4,
+        anisotropy: 4,
     };
     assert_eq!(f, want, "every water.flow.* tunable reaches WaterFlowSettings");
 }
@@ -618,4 +636,180 @@ fn measure_real_lake_mouths() {
         .collect();
     let carried = last.iter().filter(|n| **n > 0.0).count();
     println!("lake mouths {}: {carried} carried on through the lake (river-ness > 0 at the river's last point), {} end on their own; last river-ness {last:?}", last.len(), last.len() - carried);
+}
+
+// RF-V: rivers of the original map, from files.
+
+/// The shipped river files, through the game's own folder: they read, their water falls all the way to the sea and
+/// moves, and a swimmer in the middle is in the river (its query body over the sea plane), carried downstream.
+#[test]
+fn shipped_rivers_fall_to_the_sea_and_flow() {
+    let files = mw_base::GAME.files(crate::water::RIVERS_DIR, "json");
+    assert!(!files.is_empty(), "no river files");
+    for file in files {
+        let guide = GuideWater::from_reader(mw_base::GAME.text(&file).as_bytes()).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let resolved = resolve(&guide);
+        assert!(resolved.joins.iter().all(|j| j.end == JoinEnd::Sea), "{file}: {}", resolved.summary());
+        let water = query_of(&guide, 64, Some(-3.0));
+        for (river, spline) in guide.rivers.iter().zip(&resolved.splines) {
+            assert!(river.points.windows(2).all(|w| w[0][3] >= w[1][3]), "{file}: the water runs uphill");
+            let mid = &spline[spline.len() / 2];
+            println!("{file}: {} points, middle {:.2} m up at {:.2} m/s", spline.len(), mid.height, mid.flow_speed);
+            assert!(mid.flow_speed > 0.1, "{file}: the middle stands still");
+            let swimmer = water.sample(WorldPos::from_f64(DVec3::new(mid.center.x, 0.0, mid.center.y))).expect("water there");
+            assert_eq!(swimmer.kind, WaterKind::River, "{file}: the sea plane answers in the river");
+            assert!((swimmer.height - mid.height).abs() < 0.02, "{file}: {} m", swimmer.height);
+            let downstream = spline[spline.len() / 2 + 1].center - mid.center;
+            let carried = DVec2::new(f64::from(swimmer.velocity.x), f64::from(swimmer.velocity.z));
+            assert!(carried.dot(downstream.normalize()) > 0.1, "{file}: carried {carried}");
+        }
+    }
+}
+
+/// The river check's panel (`levels/odai.kit.ron`) binds live tunables of the flow, its first row the switch.
+#[test]
+fn the_river_panel_binds_the_flow() {
+    let text = mw_base::GAME.text("levels/odai.kit.ron");
+    let bound: Vec<&str> = text.split("tunable: \"").skip(1).filter_map(|t| t.split('"').next()).collect();
+    assert_eq!(bound.first(), Some(&"water.guide.bed_flow"));
+    for name in bound {
+        assert!(sf_water_bevy::TUNABLES.iter().chain(super::TUNABLES).any(|t| t.name() == name), "{name} is not a flow tunable");
+    }
+}
+
+/// RF-1 in the game: the drawn river and the query run at the bed's current, and the switch brings the one speed back
+/// in both, live.
+#[test]
+fn the_bed_shapes_the_current_until_switched_off() {
+    let points: Vec<[f64; 4]> = (0..12).map(|i| [0.0, f64::from(i) * -20.0, 20.0, 1.0 - 0.02 * f64::from(i)]).collect();
+    let river = River { points, ..GuideWater::from_reader(WATER_JSON.as_bytes()).expect("parses").rivers.remove(0) };
+    let guide = GuideWater { lakes: Vec::new(), rivers: vec![river], ..GuideWater::from_reader(WATER_JSON.as_bytes()).expect("parses") };
+    // A bed 3 m under the sea in the middle of the river, rising to the surface at its banks.
+    let mut mask = sf_water::WetMask::new(64, 200, 2.0, DVec2::new(-64.0, -40.0));
+    #[allow(clippy::cast_possible_truncation)]
+    let depth = (0..200 * 64).map(|i| (3.0 - 0.4 * (f64::from(i % 64) * 2.0 - 64.0).abs()) as f32).collect();
+    mask.depth = Some(depth);
+
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>().init_resource::<WorldspaceRegistry>();
+    WorldspaceRegistry::ensure_in(app.world_mut(), &mw_world::ids::exterior());
+    let settings = super::settings(&mut app);
+    let resolved = super::resolved(&guide, &settings.flow, &settings.joins);
+    let mut world = WaterWorld::new();
+    world.insert(mw_world::ids::exterior(), WorldspaceWater::new(guide_bodies(&guide, &resolved, 8)));
+    app.insert_resource(crate::water::Water { world, time: 0.0 });
+    add(&mut app, Some((guide, resolved)), WaterLook::default(), settings, Some(Arc::new(mask)));
+
+    // (middle, near the bank): what a swimmer feels and what is drawn, 100 m down the river.
+    let speeds = |app: &mut App, solved: bool| -> [f64; 4] {
+        let start = Instant::now();
+        loop {
+            app.update();
+            let baking = matches!(app.world().resource::<super::GuideWaterBodies>(), super::GuideWaterBodies::Baking(_));
+            let built = app.world().resource::<super::GuideWaterInputs>().solved == solved && !baking;
+            if built && app.world_mut().query::<&GuideWaterBody>().iter(app.world()).count() == 1 {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(30), "the river is not built");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let felt = |x: f64| {
+            let water = app.world().resource::<crate::water::Water>();
+            let v = water.world.sample(&mw_world::ids::exterior(), WorldPos::from_f64(DVec3::new(x, 0.0, 100.0))).expect("in the river").velocity;
+            f64::from(v.z)
+        };
+        let (middle, edge) = (felt(0.0), felt(8.0));
+        let (river, mesh) = world_vertices(app, GuideWaterBody::River);
+        let Some(VertexAttributeValues::Float32x2(flow)) = mesh.attribute(sf_water_bevy::mesh::ATTRIBUTE_WATER_FLOW) else { panic!("flow") };
+        let drawn = |x: f64| {
+            let near = |i: &usize| river[*i].0.distance(DVec2::new(x, 100.0));
+            f64::from(flow[(0..river.len()).min_by(|a, b| near(a).total_cmp(&near(b))).expect("vertices")][1])
+        };
+        [middle, edge, drawn(0.0), drawn(8.0)]
+    };
+    let [middle, edge, drawn_middle, drawn_edge] = speeds(&mut app, true);
+    assert!(middle > 1.3 * edge && edge > 0.0, "felt {middle} in the middle, {edge} at the bank");
+    assert!(drawn_middle > 1.3 * drawn_edge && drawn_edge > 0.0, "drawn {drawn_middle} and {drawn_edge}");
+    let id = app.world().resource::<super::Tunables>().id("water.guide.bed_flow").expect("registered");
+    app.world_mut().resource_mut::<super::Tunables>().set_text(id, "false").expect("a live switch");
+    let [middle, edge, drawn_middle, drawn_edge] = speeds(&mut app, false);
+    assert!((middle - edge).abs() < 1e-6 && (drawn_middle - drawn_edge).abs() < 1e-6, "one speed: {middle} {edge} {drawn_middle} {drawn_edge}");
+}
+
+/// The installed game's wet mask, as `WaterInputs::build` makes it.
+fn installed_mask() -> sf_water::WetMask {
+    use tes3::esp::{Plugin, TES3Object};
+    let (install, _) = mw_install::MorrowindInstall::detect(None).expect("a Morrowind install");
+    let mut lands = std::collections::BTreeMap::new();
+    for file in install.game_files() {
+        let bytes = std::fs::read(install.data_files.join(&file)).expect("a game file reads");
+        let mut plugin = Plugin::new();
+        plugin.load_bytes_filtered(&bytes, |tag| matches!(&tag, b"TES3" | b"LAND")).expect("a game file parses");
+        for object in plugin.objects {
+            if let TES3Object::Landscape(l) = object {
+                lands.insert(l.grid, mw_world::terrain::LandData::decode(&l).heights);
+            }
+        }
+    }
+    mw_water::wet_mask(mw_water::cell_bounds(lands.keys().copied()).expect("cells"), lands.iter().map(|(g, h)| (*g, h.as_slice())))
+}
+
+/// RF-6: the first shipped river and the ground 200 m around it as JSON, for checks of the framework's join on a real
+/// bed (`RIVER_DUMP` names the file; unknown ground is left as null).
+#[test]
+#[ignore = "measurement: writes the shipped river and its installed ground to RIVER_DUMP"]
+#[allow(clippy::cast_precision_loss)]
+fn dump_shipped_river() {
+    let mask = installed_mask();
+    let file = mw_base::GAME.files(crate::water::RIVERS_DIR, "json").into_iter().next().expect("a river file");
+    let guide = GuideWater::from_reader(mw_base::GAME.text(&file).as_bytes()).expect("parses");
+    let resolved = resolve(&guide);
+    let spline = &resolved.splines[0];
+    let (lo, hi) = spline.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), p| (lo.min(p.center), hi.max(p.center)));
+    let texel = |p: DVec2| ((p - mask.origin) / mask.texel).max(DVec2::ZERO).as_usizevec2();
+    let (first, last) = (texel(lo - 200.0), texel(hi + 200.0));
+    let last = [last.x.min(mask.width - 1), last.y.min(mask.height - 1)];
+    let depth = mask.depth.as_ref().expect("bathymetry");
+    let cells: Vec<String> = (first.y..=last[1])
+        .flat_map(|y| (first.x..=last[0]).map(move |x| (x, y)))
+        .map(|(x, y)| Some(depth[y * mask.width + x]).filter(|d| d.is_finite()).map_or_else(|| "null".into(), |d| format!("{d:.3}")))
+        .collect();
+    let points: Vec<String> =
+        spline.iter().map(|p| format!("[{:.3},{:.3},{:.3},{:.4},{:.4},{:.4}]", p.center.x, p.center.y, p.width, p.height, p.flow_speed, p.river_ness)).collect();
+    let origin = mask.origin + DVec2::new(first.x as f64, first.y as f64) * mask.texel;
+    let json = format!(
+        "{{\"about\":\"{file}; points: x, z, width, height, flow_speed, river_ness; depth under the sea's rest level, rows +z\",\"end\":\"{:?}\",\"width\":{},\"height\":{},\"texel\":{},\"origin\":[{},{}],\n\"points\":[{}],\n\"depth\":[{}]}}",
+        resolved.joins[0].end, last[0] - first.x + 1, last[1] - first.y + 1, mask.texel, origin.x, origin.y, points.join(","), cells.join(",")
+    );
+    let path = std::env::var("RIVER_DUMP").expect("RIVER_DUMP names the file to write");
+    std::fs::write(&path, json).expect("write the dump");
+    println!("DUMP {path}: {} points, {} x {} texels", spline.len(), last[0] - first.x + 1, last[1] - first.y + 1);
+}
+
+/// The shipped rivers on the installed game's own ground: width of the water, depth and current.
+#[test]
+#[ignore = "measurement: the current of the shipped rivers on the installed LAND"]
+fn measure_shipped_river_currents() {
+    let mask = installed_mask();
+    for file in mw_base::GAME.files(crate::water::RIVERS_DIR, "json") {
+        let guide = GuideWater::from_reader(mw_base::GAME.text(&file).as_bytes()).expect("parses");
+        let resolved = resolve(&guide);
+        let settings = super::settings(&mut App::new());
+        for spline in &resolved.splines {
+            let t = Instant::now();
+            let field = sf_water::FlowField::solve(spline, &settings.river, &settings.field, &|p| mask.depth_at(p).map(|d| -d)).expect("a river");
+            println!("{file}: {:.1} m3/s, {} sections, {} sweeps, {:.1} ms", field.discharge, field.sections(), field.sweeps, t.elapsed().as_secs_f64() * 1e3);
+            let samples = sf_water::river_samples(spline, &settings.river, DVec2::ZERO);
+            for (i, s) in samples.iter().enumerate().step_by(std::env::var("RIVER_SECTION").map_or(samples.len() / 16, |_| 2)) {
+                let across = [-0.9, -0.6, -0.3, 0.0, 0.3, 0.6, 0.9].map(|u: f64| u * s.width * 0.5);
+                let depth = across.map(|o| mask.depth_at(s.center + s.tangent.perp() * o).map_or(f64::NAN, |d| s.height + d));
+                let speed = across.map(|o| field.at_section(i, o).length());
+                if std::env::var("RIVER_SECTION").is_ok() && (230.0..420.0).contains(&s.along) {
+                    let line: String = (-30..=30).map(|k| mask.depth_at(s.center + s.tangent.perp() * f64::from(k) * 2.0).map_or('?', |d| if s.height + d > 2.0 { '#' } else if s.height + d > 0.3 { '+' } else { '.' })).collect();
+                    println!("SEC {:4.0} {:4.1} {line}", s.along, s.width);
+                }
+                println!("{:5.0} m wide {:4.1} own {:.2} | depth {depth:5.1?} | speed {speed:4.2?}", s.along, s.width, s.flow_speed);
+            }
+        }
+    }
 }

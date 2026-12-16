@@ -961,6 +961,17 @@
             checks: ["WA-11", "WA-12"],
         ),
         (
+            name: "wa-odai",
+            cell: "Balmora",
+            camera: "-250.2,+1.7,157.7,-268.0,+0.5,172.0",
+            hour: 11.0,
+            kit: "odai",
+            flags: ["--weather", "clear"],
+            description: "The Odai through Balmora as a real river (water-river-flow.md RF-V, RF-1): its current follows the bed, slow along the banks, fast in the narrows, round the island downstream (RF-1); the panel's first row switches it and one speed from bank to bank (before)",
+            look_for: "the water moves slower along the banks than in the middle",
+            checks: ["WA-27", "WA-28"],
+        ),
+        (
             name: "wa-caustics",
             cell: "Seyda Neen",
             camera: "-133.0,+3.2,1045.0,-136.0,+0,1050.5",

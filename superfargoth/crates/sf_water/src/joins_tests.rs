@@ -227,3 +227,16 @@ fn a_lake_link_carries_its_inflow_and_outflow_zones() {
     resolve(&mut rivers, &lake, -100.0, &JoinSettings::default());
     assert_f32(&ness(&rivers[0]), &[0.0; 6]);
 }
+
+/// A lowland river, its head only 0.4 m over the sea: it keeps its water and flow down to the zone before its end.
+#[test]
+fn a_river_all_near_sea_level_fades_at_its_end_only() {
+    let spline = (0..=20).map(|i| pt(f64::from(i) * 10.0, 0.0, 10.0, 0.4 - 0.02 * f64::from(i), 1.0)).collect();
+    let mut rivers = vec![JoinRiver { spline, receivers: vec![] }];
+    let joins = resolve(&mut rivers, &[], 0.0, &JoinSettings::default());
+    assert_eq!(joins[0].end, JoinEnd::Sea);
+    // 2.5 widths of 10 m: the last 25 m.
+    let (ness, flow) = (ness(&rivers[0]), flow(&rivers[0]));
+    assert!(ness[..=18].iter().chain(&flow[..=18]).all(|&f| (f - 1.0).abs() < 1e-6), "{ness:?}");
+    assert!(ness[19] < 1.0 && ness[19] > 0.0 && ness[20].abs() < 1e-6, "{ness:?}");
+}

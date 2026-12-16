@@ -73,8 +73,8 @@ use sf_water::{origin_phase, reflection_plane, Cascades, OpticsMap, PlaneCandida
 
 pub use material::{WaterExt, WaterKey, WaterMaterial, WaterParams};
 pub use flow::{
-    phases as flow_phases, WaterFlowSettings, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_CYCLE_S, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN,
-    WATER_FLOW_PHASE_NOISE, WATER_JOIN_FADE,
+    phases as flow_phases, WaterFlowSettings, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_ANISOTROPY, WATER_FLOW_CYCLE_S, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN,
+    WATER_FLOW_PHASE_NOISE, WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
@@ -120,6 +120,13 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_FOAM_START_MPS,
     &WATER_FLOW_FOAM_FULL_MPS,
     &WATER_FLOW_FOAM,
+    &WATER_FLOW_RIPPLES,
+    &WATER_FLOW_RIPPLE_SLOPE,
+    &WATER_FLOW_RIPPLE_TILE_M,
+    &WATER_FLOW_FINE_RATIO,
+    &WATER_FLOW_STREAK,
+    &WATER_FLOW_DRIFT_MPS,
+    &WATER_FLOW_ANISOTROPY,
     &WATER_JOIN_FADE,
     &WATER_VELOCITY_DEPTH_TEST,
     &WATER_TARGETS_RENDER_RESOLUTION,
@@ -540,6 +547,8 @@ pub struct WaterImages {
     pub caustics: Handle<Image>,
     /// Its size (`None`: the stand-in).
     pub caustics_dims: Option<CausticsDims>,
+    /// The rivers' own ripples (`flow::ripples_image`, FL-2).
+    pub ripples: Handle<Image>,
     /// FFT grid of the wave images.
     pub resolution: usize,
     snapshot_size: UVec2,
@@ -593,7 +602,7 @@ impl Plugin for WaterPlugin {
             .add_systems(PreStartup, create_images)
             .add_systems(
                 PostUpdate,
-                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, drive).chain().in_set(WaterSystems::Drive),
+                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, flow::follow_anisotropy, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
         lens::build(app);
@@ -713,7 +722,7 @@ fn regions_image(width: u32, height: u32, data: Vec<u8>) -> Image {
     image(Extent3d { width, height, depth_or_array_layers: 1 }, TextureDimension::D2, TextureFormat::R8Uint, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, Some(data))
 }
 
-fn create_images(mut commands: Commands, mut images: ResMut<Assets<Image>>, quality: Res<WaterQuality>) {
+fn create_images(mut commands: Commands, mut images: ResMut<Assets<Image>>, quality: Res<WaterQuality>, flow: Res<WaterFlowSettings>) {
     let n = quality.resolution();
     let [h0, displacement, prev, slopes] = wave_images(n);
     let water_images = WaterImages {
@@ -729,6 +738,7 @@ fn create_images(mut commands: Commands, mut images: ResMut<Assets<Image>>, qual
         regions: images.add(regions_image(1, 1, vec![0])),
         caustics: images.add(caustics::caustics_image(None)),
         caustics_dims: None,
+        ripples: images.add(flow::ripples_image(flow.anisotropy)),
         resolution: n,
         snapshot_size: UVec2::ONE,
         reflection_size: UVec2::ONE,
@@ -1073,7 +1083,7 @@ struct Shared<'a> {
     /// The rain rings' uniform slots this frame (R1, `rain::slots`; zero: no rings).
     rain: [Vec4; 2],
     /// The river flow's uniform slots this frame (`flow::slots`; read only on flowing mesh bodies).
-    flow: [Vec4; 3],
+    flow: [Vec4; 5],
     /// The surface seen from below (U2, `WaterBelow::slot`): (light rgb, on).
     below: Vec4,
     /// Caustics from above this frame (U5c, [`WaterCausticsSlots`]; the body's look goes in per body).
@@ -1164,6 +1174,8 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         flow: s.flow[0],
         flow2: s.flow[1],
         flow3: s.flow[2],
+        flow4: s.flow[3],
+        flow5: s.flow[4],
         below: s.below,
         caustics: c[0],
         caustics2: c[1],
@@ -1310,6 +1322,7 @@ fn drive(
                 || e.shore_bed != images.shore_bed
                 || e.regions != images.regions
                 || e.caustics != images.caustics
+                || e.ripples != images.ripples
         });
         if stale && let Some(mut m) = materials.get_mut(&handle.0) {
             m.extension = WaterExt::new(&images, p).with_mesh(m.extension.mesh);

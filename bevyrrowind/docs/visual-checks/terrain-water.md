@@ -397,6 +397,25 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-28: The current follows the river bed (RF-1; `scene wa-odai`, `superfargoth/docs/specs/water-river-flow.md`)
+
+Status: awaiting owner. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-odai` (Balmora's bank, 11:00, clear, looking downstream).
+Panel: Insert opens "River"; first row "Current": one speed from bank to bank (before) / follows the river bed (new).
+Do: look at the water between the banks, switch the row, then walk about 130 m downstream to the small island.
+Yes/no: the 3 questions in the kit (slower banks, faster narrows; both arms round the island; no stretched or swirling ripples).
+Reachable: `mw_environment_bevy` `the_bed_shapes_the_current_until_switched_off` (drawn and felt, live switch), `measure_shipped_river_currents`
+(the Odai on the installed ground: 0.4-0.6 m/s in the pools, 1.2-2 in the narrows, up to 3 in the island's arms: a little foam there).
+
+### WA-27: The Odai flows (RF-V, FL-2 + RF-3; `scene wa-odai`, `superfargoth/docs/specs/water-river-flow.md`)
+
+Status: PASSED by the owner 2026-12-16, but at the mouth "there's an overlap that looks weird between the two water types, with the waves of the sea poking through the plane of the river": RF-6. The sliders' values (0.165, 20 m, 1, 4) are the defaults. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-odai` (Balmora's bank, 11:00, clear, looking downstream).
+Panel: Insert opens "River" (`levels/odai.kit.ron`); first row "Ripples": the sea's waves (before) / the river's own (new);
+sliders for strength, size, how drawn out, speed.
+Do: watch ~10 s, switch the first row, then walk downstream past the bridges; the docks and the mouth are at the far end.
+Yes/no: the 4 questions in the kit (flows to the sea; even, no pulse or repeat; bridges and docks dry, banks without a gap; no
+visible edge at start and mouth). Reachable: `mw_environment_bevy` `shipped_rivers_fall_to_the_sea_and_flow` (the shipped file, 0.80 m/s
+half-way, a swimmer is carried), `the_river_panel_binds_the_flow`, `flow_tunables_bind_live`. Expect no foam: the Odai is too slow.
+
 ### WA-26: Caustics on one plane and its mips, Unity HDRP's form (U5-P2; `scene wa-caustics`, `superfargoth/docs/specs/water-caustics.md` "Depth modes")
 
 Status: passed (owner 2026-12-15: "everything works fine. the one plane version is a little less detailed but frankly it's very very good"); noise in both modes: BG-297. Measured -0.49 ms GPU on standing Balmora, so `mip` becomes the default. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-caustics` (WA-19's view: Seyda Neen docks, noon,

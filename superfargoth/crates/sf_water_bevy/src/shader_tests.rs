@@ -107,7 +107,7 @@ fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 35] = [
+    let jobs: [(&str, &[&str]); 36] = [
         ("sf_water_bevy::shaders::water_shafts", &[]),
         ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
@@ -128,6 +128,7 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "ENVIRONMENT_MAP"]),
+        ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_RIVERNESS", "WATER_RIBBON", "ENVIRONMENT_MAP", "TEMPORAL_JITTER"]),
         ("sf_water_bevy::shaders::water_material", &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"]),
         // A view with surface weather (sky visibility, BG-279): the water reads its own layer.
         ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),
@@ -1319,4 +1320,30 @@ fn sspr_takes_out_the_sky_term_apply_added() {
     assert!(vendored.contains("view_bindings::view.clip_from_view[3][2] / in.frag_coord.z,"), "the same view depth as apply_pbr_lighting");
     let material = include_str!("material.rs");
     assert!(material.contains("fragment.shader_defs.push(sf_render_order_bevy::REFRACTIVE_DEF.into());"));
+}
+
+/// FL-2 + RF-3: a river that carries its ribbon coordinates reads its own ripples (binding 116/117, the attribute
+/// at `RIBBON_LOCATION`) with the maths of `sf_water::flow_normals`, behind the live switch; no other water links them.
+#[test]
+fn ribbon_path_reads_the_rivers_own_ripples() {
+    use crate::material::{RIBBON_LOCATION, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF};
+    let module = "sf_water_bevy::shaders::water_material";
+    let river = compile(module, &[WATER_MESH_DEF, WATER_FLOW_DEF, WATER_RIBBON_DEF]).unwrap_or_else(|e| panic!("{e}"));
+    let parsed = naga::front::wgsl::parse_str(&river).expect("parses");
+    let bound: Vec<u32> = parsed.global_variables.iter().filter_map(|(_, g)| g.binding.as_ref().map(|b| b.binding)).filter(|b| (116..=117).contains(b)).collect();
+    assert_eq!(bound.len(), 2, "the texture and its sampler: {bound:?}");
+    for other in [&[][..], &[WATER_MESH_DEF][..], &[WATER_MESH_DEF, WATER_FLOW_DEF][..]] {
+        let wgsl = compile(module, other).expect("compiles");
+        assert!(!wgsl.contains("ripple_layer") && !wgsl.contains("water.flow4") && !wgsl.contains("water.flow5"), "{other:?} reads the river's ripples");
+    }
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source").replace("\r\n", "\n");
+    assert!(src.contains(&format!("@location({RIBBON_LOCATION}) ribbon: vec2<f32>")), "the attribute's location is not RIBBON_LOCATION");
+    // The twins' formulas.
+    assert!(src.contains(&format!("exp(-abs(separation) / {})", sf_water::flow_normals::FLOW_CORRELATION)), "not the pattern's correlation");
+    assert!(src.contains("inverseSqrt(max(wa * wa + wb * wb + 2.0 * wa * wb * rho, 0.25))"), "not flow_normals::gain");
+    // The switch skips the sea's cascades, whitecaps included.
+    let switch = src.find("if water.flow3.z > 0.5 {").expect("the switch");
+    let skip = src.find("n_cascades = 0u;").expect("the sea's waves are skipped");
+    let taps = src.find("for (var c = 0u; c < n_cascades; c++)").expect("the cascade loop");
+    assert!(switch < skip && skip < taps);
 }

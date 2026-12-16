@@ -221,6 +221,8 @@ pub struct WorldspaceWater {
     waves: Option<WaveTwin>,
     shore: Option<Arc<crate::ShoreField>>,
     shore_waves: Option<crate::ShoreWaves>,
+    /// The solved current of a river body, and which of the field's points its spline starts on.
+    flows: HashMap<u32, (Arc<crate::FlowField>, usize)>,
 }
 
 impl WorldspaceWater {
@@ -243,11 +245,25 @@ impl WorldspaceWater {
             waves: None,
             shore: None,
             shore_waves: None,
+            flows: HashMap::new(),
         }
     }
 
     pub fn bodies(&self) -> &[WaterBody] {
         &self.bodies
+    }
+
+    /// River body `id` runs at the current of `field` (RF-1) instead of its points' own speed all across; its
+    /// spline starts at the field's input point `first` (a long river is several bodies). Unknown ids do nothing.
+    pub fn set_flow(&mut self, id: &RecordId, field: Arc<crate::FlowField>, first: usize) {
+        if let Some(i) = self.bodies.iter().position(|b| b.id == *id) {
+            self.flows.insert(u32::try_from(i).expect("body count"), (field, first));
+        }
+    }
+
+    /// Every river runs at its points' own speed again.
+    pub fn clear_flows(&mut self) {
+        self.flows.clear();
     }
 
     pub fn set_bed(&mut self, bed: Option<Arc<dyn BedHeights>>) {
@@ -307,7 +323,7 @@ impl WorldspaceWater {
             if best.is_some_and(|(j, ..)| self.bodies[j as usize].priority >= b.priority) {
                 return;
             }
-            if let Some((level, flow)) = contains(b, p) {
+            if let Some((level, flow)) = contains(b, p, self.flows.get(&i)) {
                 best = Some((i, level, flow));
             }
         };
@@ -412,7 +428,7 @@ pub(crate) fn in_ring(ring: &[DVec2], p: DVec2) -> bool {
 
 /// Rest height and flow velocity of body `b` at `p`, if `p` is in it.
 #[allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
-fn contains(b: &WaterBody, p: DVec2) -> Option<(f64, Vec3)> {
+fn contains(b: &WaterBody, p: DVec2, solved: Option<&(Arc<crate::FlowField>, usize)>) -> Option<(f64, Vec3)> {
     match &b.shape {
         WaterShape::Infinite | WaterShape::Bounds => Some((b.level, Vec3::ZERO)),
         WaterShape::Polygon { outline, holes } => (in_ring(outline, p)
@@ -420,7 +436,7 @@ fn contains(b: &WaterBody, p: DVec2) -> Option<(f64, Vec3)> {
         .then_some((b.level, Vec3::ZERO)),
         WaterShape::Ribbon { spline } => {
             let mut best: Option<(f64, f64, Vec3)> = None; // distance², height, flow
-            for w in spline.windows(2) {
+            for (k, w) in spline.windows(2).enumerate() {
                 let (a, c) = (w[0], w[1]);
                 let d = c.center - a.center;
                 let t = ((p - a.center).dot(d) / d.length_squared().max(1e-12)).clamp(0.0, 1.0);
@@ -431,7 +447,11 @@ fn contains(b: &WaterBody, p: DVec2) -> Option<(f64, Vec3)> {
                     let dir = d.normalize_or_zero().as_vec2();
                     let speed = a.flow_speed + (c.flow_speed - a.flow_speed) * t as f32;
                     let h = a.height + (c.height - a.height) * t;
-                    best = Some((dist2, h, Vec3::new(dir.x, 0.0, dir.y) * speed));
+                    let flow = solved.map_or(dir * speed, |(field, first)| {
+                        let offset = d.normalize_or_zero().perp().dot(p - q);
+                        field.at_point(first + k, t, offset).as_vec2()
+                    });
+                    best = Some((dist2, h, Vec3::new(flow.x, 0.0, flow.y)));
                 }
             }
             best.map(|(_, h, f)| (h, f))

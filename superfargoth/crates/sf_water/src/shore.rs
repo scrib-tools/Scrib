@@ -448,6 +448,23 @@ impl WetMask {
             depth: None,
         }
     }
+
+    /// Bed depth below the rest level at world XZ, metres, bilinear; `None` off the grid, without bathymetry or
+    /// beside a texel where it is unknown.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    pub fn depth_at(&self, at: DVec2) -> Option<f64> {
+        let depth = self.depth.as_ref()?;
+        let p = (at - self.origin) / self.texel;
+        if p.x < 0.0 || p.y < 0.0 || p.x > (self.width - 1) as f64 || p.y > (self.height - 1) as f64 {
+            return None;
+        }
+        let (x, y) = (p.x as usize, p.y as usize);
+        let (right, below) = ((x + 1).min(self.width - 1), (y + 1).min(self.height - 1));
+        let texel = |x: usize, y: usize| depth.get(y * self.width + x).map(|d| f64::from(*d)).filter(|d| d.is_finite());
+        let f = p - p.floor();
+        let row = |y: usize| Some(texel(x, y)? * (1.0 - f.x) + texel(right, y)? * f.x);
+        Some(row(y)? * (1.0 - f.y) + row(below)? * f.y)
+    }
 }
 
 /// Bake statistics (the bake report).

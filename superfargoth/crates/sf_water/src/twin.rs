@@ -336,7 +336,7 @@ fn catmull_rom(t: f32) -> [f32; 4] {
 }
 
 /// In-place 2D inverse DFT (unnormalised) of a z-major buffer; the result is x-major.
-fn inverse_2d(fft: &dyn Fft<f32>, buf: &mut [Complex32], scratch: &mut [Complex32], n: usize) {
+pub(crate) fn inverse_2d(fft: &dyn Fft<f32>, buf: &mut [Complex32], scratch: &mut [Complex32], n: usize) {
     fft.process_with_scratch(buf, scratch);
     transpose(buf, n);
     fft.process_with_scratch(buf, scratch);

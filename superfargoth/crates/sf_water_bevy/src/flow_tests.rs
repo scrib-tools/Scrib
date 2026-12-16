@@ -8,7 +8,7 @@ use bevy_render::render_resource::VertexAttribute;
 use bevy_shader::ShaderDefVal;
 
 use crate::flow::{phases, slots, WaterFlowSettings};
-use crate::material::{flow_attribute, riverness_attribute, specialize_water, FLOW_LOCATION, RIVERNESS_LOCATION, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIVERNESS_DEF};
+use crate::material::{flow_attribute, ribbon_attribute, riverness_attribute, specialize_water, FLOW_LOCATION, RIBBON_LOCATION, RIVERNESS_LOCATION, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF, WATER_RIVERNESS_DEF};
 use crate::mesh::{ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_RIVERNESS};
 
 /// The two phases are half a cycle apart, their weights sum to 1 and vanish where a phase wraps.
@@ -58,10 +58,24 @@ fn advected_blend_is_continuous_in_time() {
 #[allow(clippy::float_cmp)] // exact: the defaults pass through
 fn slots_wrap_on_whole_cycles_and_clamp() {
     let s = WaterFlowSettings::default();
-    let [flow, flow2, flow3] = slots(0.0, &s);
+    let [flow, flow2, flow3, flow4, flow5] = slots(0.0, &s);
     assert_eq!((flow.y, flow.z, flow.w), (s.cycle_s, s.advect_scale, s.phase_noise));
     assert_eq!((flow2.y, flow2.z, flow2.w, flow3.x), (s.normal_gain, s.foam_start_mps, s.foam_full_mps, s.foam));
-    assert_eq!((flow3.y, flow3.z, flow3.w), (1.0, 0.0, 0.0), "the join fade is on by default");
+    assert_eq!((flow3.y, flow3.z), (1.0, 1.0), "the join fade and the rivers' own ripples are on by default");
+    assert!((flow3.w - s.ripple_slope * sf_water::flow_normals::FLOW_SLOPE_SIGMAS).abs() < 1e-6);
+    // The broad layer is drawn out along the river, the fine one across it.
+    assert!((flow4.x / flow4.y - s.streak).abs() < 1e-4 && (flow4.w / flow4.z - s.streak).abs() < 1e-4, "{flow4}");
+    assert!((flow4.w / flow4.x - s.fine_ratio).abs() < 1e-4 && (flow4.x * s.ripple_tile_m - 1.0).abs() < 1e-5);
+    assert_eq!((flow5.x, flow5.y, flow5.z), (0.0, 0.0, s.drift_mps));
+    // The drift keeps its pace after hours (whole tiles drop out).
+    for t in [10.0, 12_345.678, 1.0e6] {
+        let step = |at: f64, c: usize| slots(at, &s)[4][c];
+        for (c, per_m) in [(0, flow4.y), (1, flow4.w)] {
+            let moved = (step(t + 0.5, c) - step(t, c)).rem_euclid(1.0);
+            assert!((moved - 0.5 * s.drift_mps * per_m).abs() < 1e-3, "layer {c} at {t} s: {moved}");
+        }
+    }
+    assert_eq!(slots(0.0, &WaterFlowSettings { ripples: false, ..s })[2].z, 0.0, "the switch");
     assert_eq!(flow2.x.fract(), 0.0, "noise cells not whole per noise period");
     let cycle = f64::from(s.cycle_s);
     for t in [0.3, 1.9, 12_345.678, 1.0e6 + 0.25] {
@@ -70,13 +84,15 @@ fn slots_wrap_on_whole_cycles_and_clamp() {
         assert!((a - b).abs() < 1e-3 && (0.0..=1.0).contains(&a), "{t}: {a} vs {b}");
     }
     let bad = WaterFlowSettings { cycle_s: 0.0, foam_start_mps: 3.0, foam_full_mps: 1.0, phase_noise: 4.0, foam: -1.0, join_fade: 3.0, ..s };
-    let [flow, flow2, flow3] = slots(5.0, &bad);
+    let [flow, flow2, flow3, ..] = slots(5.0, &bad);
     assert!(flow.y > 0.0 && flow.x < flow.y);
     assert!(flow2.w > flow2.z);
     assert_eq!((flow.w, flow3.x, flow3.y), (1.0, 0.0, 1.0));
     let nan = WaterFlowSettings { cycle_s: f32::NAN, join_fade: f32::NAN, ..s };
     assert!(slots(5.0, &nan)[0].y > 0.0);
     assert_eq!(slots(5.0, &nan)[2].y, 1.0);
+    let nan = WaterFlowSettings { ripple_tile_m: 0.0, streak: f32::NAN, fine_ratio: f32::NAN, drift_mps: f32::NAN, ripple_slope: f32::NAN, ..s };
+    assert!(slots(5.0, &nan).iter().all(|v| v.is_finite()), "a bad bind reaches the shader");
     assert_eq!(slots(5.0, &WaterFlowSettings { join_fade: 0.0, ..s })[2].y, 0.0, "0 = the hard end");
 }
 
@@ -198,4 +214,44 @@ fn riverness_attribute_only_on_meshes_that_carry_it() {
     assert_eq!(clipmap.vertex.buffers, before, "the clipmap's layout changed");
     let (v, f) = defs(&clipmap);
     assert!(v.is_empty() && f == [ShaderDefVal::from(sf_render_order_bevy::REFRACTIVE_DEF)], "{v:?} {f:?}");
+}
+
+/// FL-2: the ribbon coordinates (`UV_0`) reach the shader only on a flowing mesh body that carries them.
+#[test]
+fn ribbon_attribute_only_on_rivers_that_carry_it() {
+    let mesh = |flow: bool, uv: bool| {
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3]);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; 3]);
+        if flow {
+            mesh.insert_attribute(ATTRIBUTE_WATER_FLOW, vec![[1.0f32, 0.0]; 3]);
+        }
+        if uv {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32; 2]; 3]);
+        }
+        mesh.get_mesh_vertex_buffer_layout(&mut MeshVertexBufferLayouts::default())
+    };
+    let river = mesh(true, true);
+    let a = ribbon_attribute(true, &river).expect("a river's ribbon coordinates");
+    assert_eq!((a.format, a.shader_location), (VertexFormat::Float32x2, RIBBON_LOCATION));
+    assert!(ribbon_attribute(false, &river).is_none() && ribbon_attribute(true, &mesh(true, false)).is_none());
+    assert!(ribbon_attribute(true, &mesh(false, true)).is_none(), "a lake's UVs are not a river's");
+    let mut d = descriptor(&river);
+    specialize_water(&mut d, &river, true);
+    let (v, f) = defs(&d);
+    assert!(has(&v, WATER_RIBBON_DEF) && has(&f, WATER_RIBBON_DEF) && at(&d.vertex.buffers[0], RIBBON_LOCATION).is_some());
+}
+
+/// The ripples' texture as the GPU gets it: every mip's bytes there, tiled, anisotropic.
+#[test]
+fn the_ripples_image_holds_its_mips() {
+    use bevy_image::{ImageAddressMode, ImageSampler};
+    let image = crate::flow::ripples_image(8);
+    let d = &image.texture_descriptor;
+    assert_eq!((d.size.width, d.size.height, d.mip_level_count), (256, 256, 9));
+    let bytes: usize = (0..9).map(|m| (256usize >> m).pow(2) * 4).sum();
+    assert_eq!(image.data.as_ref().map(Vec::len), Some(bytes));
+    let ImageSampler::Descriptor(s) = &image.sampler else { panic!("its own sampler") };
+    assert!(matches!(s.address_mode_u, ImageAddressMode::Repeat) && matches!(s.address_mode_v, ImageAddressMode::Repeat));
+    assert_eq!(s.anisotropy_clamp, 8);
 }

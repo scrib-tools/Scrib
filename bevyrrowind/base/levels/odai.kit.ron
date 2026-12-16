@@ -1,0 +1,22 @@
+// The river check's controls (scene `wa-odai`, its `kit:`; water-river-flow.md RF-V, RF-1).
+// No keys: Insert (pad L3+R3) opens the panel. The first row is the A/B (the scene line names the live side).
+Kit(
+  title: "River",
+  sections: [
+    ( name: "River", rows: [
+      Ab( id: "current", label: "Current", tunable: "water.guide.bed_flow", a: ( value: "off", label: "one speed from bank to bank (before)" ), b: ( value: "on", label: "follows the river bed (new)" ) ),
+      Ab( id: "ripples", label: "Ripples", tunable: "water.flow.ripples", a: ( value: "off", label: "the sea's waves (before)" ), b: ( value: "on", label: "the river's own (new)" ) ),
+      Slider( id: "slope", label: "How strong", tunable: "water.flow.ripple_slope", min: 0, max: 0.3, step: 0.005, unit: "" ),
+      Slider( id: "tile", label: "How large", tunable: "water.flow.ripple_tile_m", min: 1, max: 40, step: 0.5, unit: "m" ),
+      Slider( id: "streak", label: "How drawn out along the river", tunable: "water.flow.streak", min: 1, max: 6, step: 0.1, unit: "x" ),
+      Slider( id: "speed", label: "Speed of the ripples", tunable: "water.flow.advect_scale", min: 0, max: 4, step: 0.1, unit: "x the water's" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-28", look_for: "stand on the bank and look at the water between the two banks, then switch the first row", questions: [
+      "Is the water slower along the banks and faster where the river is narrow?",
+      "Downstream, where the river parts round the small island: does water flow down both arms and join again behind it?",
+      "Does the faster water look natural, without stretched or swirling ripples?",
+    ]),
+  ],
+)

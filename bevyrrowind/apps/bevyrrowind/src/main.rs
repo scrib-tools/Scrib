@@ -1408,6 +1408,7 @@ fn play(install: &MorrowindInstall) -> Result {
     if let Some(w) = &mut options.weather {
         w.load_sounds(&content.db, &vfs);
     }
+    options.water = std::mem::take(&mut options.water).with_rivers(&vfs);
     options.actors = Some(std::sync::Arc::new(content.db));
     mw_exterior_bevy::exterior::run(std::sync::Arc::new(vfs), options)
 }
@@ -1436,6 +1437,7 @@ fn view_cell(install: &MorrowindInstall, cell: &str, flags: ViewFlags) -> Result
         if let Some(w) = &mut options.weather {
             w.load_sounds(&content.db, &vfs);
         }
+        options.water = std::mem::take(&mut options.water).with_rivers(&vfs);
         options.actors = Some(std::sync::Arc::new(content.db));
         return mw_exterior_bevy::exterior::run(std::sync::Arc::new(vfs), options);
     }
@@ -1451,6 +1453,7 @@ fn view_cell(install: &MorrowindInstall, cell: &str, flags: ViewFlags) -> Result
         if let Some(w) = &mut options.weather {
             w.load_sounds(&content.db, &vfs);
         }
+        options.water = std::mem::take(&mut options.water).with_rivers(&vfs);
         options.actors = Some(std::sync::Arc::new(content.db));
         return mw_exterior_bevy::exterior::run(std::sync::Arc::new(vfs), options);
     }

@@ -111,8 +111,10 @@ heights and the placed objects (scripts: local `shots/rivers-2026-12-16/scripts`
 
 - **Slope.** A flat surface has no visible current. The Odai's head goes up (start at +0.5 m, 0 at the mouth); by Manning that is roughly
   0.8 m/s, and 1.2 m/s at +1 m (estimate). The water then covers the sea plane by itself.
-- **To check in the game before choosing the height:** docks and bridges of Balmora. Some pieces have their origin within 0.5 m of the
-  water; their deck heights were not read.
+- **Course file** traced on the real ground (`shots/rivers-2026-12-16/odai-course.json`, local; becomes a file in `base/`): 865 m, 145 points,
+  water 7 / 15 / 27 m wide, 26 m3/s; the mesh edge lies under the banks except on 0.7 % of it (a low bank 225-300 m from the head).
+- **Docks and bridges.** The lowest town bridges (178-282 m from the head, origins 0.23-0.46 m over the sea) get 0.34-0.40 m more water,
+  the docks at 784-790 m (origin 0.42 m) about 0.1 m. Whether a deck gets wet: to see in the game.
 - The other narrow waters found are inlets of the sea 26-43 m wide, plus short creeks: no river unless the owner names one.
 - **Extra rivers, optional:** cut into the original ground, so roads, buildings, plants and path points on the way must be
   avoided. After the Odai; its own switch.

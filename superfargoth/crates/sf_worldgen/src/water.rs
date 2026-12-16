@@ -7,7 +7,8 @@
 //! .. }`, guide frame (x east, y north, metres; [`crate::guide`]). River points run upstream to downstream. The
 //! join keys are kept as written ([`River::mu_id`], [`River::joins`], [`River::outlet`], [`River::clipped`],
 //! [`Lake::kind`], [`Lake::from_course`]; all optional in the file); other extra keys (`frame`, `stats`, `area_m2`,
-//! ...) are ignored. [`to_engine_xz`] maps a guide point to the engine's XZ ([`crate::tiles`] "Frames").
+//! ...) are ignored. A river drawn by hand may give `"fall_m": [head, mouth]` instead of working out a level for each
+//! point: the surface then falls evenly along it ([`River::fall_m`]). [`to_engine_xz`] maps a guide point to the engine's XZ ([`crate::tiles`] "Frames").
 
 use std::fs::File;
 use std::io::BufReader;
@@ -65,6 +66,26 @@ pub struct River {
     pub clipped: bool,
     /// `[x, y, width_m, level_m]`, guide frame, metres.
     pub points: Vec<[f64; 4]>,
+    /// `[head, mouth]` levels, metres: when set, the reader writes every point's level from it, an even fall along the
+    /// course (the points' own levels are ignored).
+    #[serde(default)]
+    pub fall_m: Option<[f64; 2]>,
+}
+
+impl River {
+    /// Writes the points' levels from [`Self::fall_m`], by distance along the course.
+    fn fall(&mut self) {
+        let Some([head, mouth]) = self.fall_m else { return };
+        let step = |w: &[[f64; 4]]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        let length: f64 = self.points.windows(2).map(step).sum();
+        let mut at = 0.0;
+        for i in 0..self.points.len() {
+            if i > 0 {
+                at += step(&self.points[i - 1..=i]);
+            }
+            self.points[i][3] = head + (mouth - head) * if length > 0.0 { at / length } else { 0.0 };
+        }
+    }
 }
 
 /// The water network of a guide (format v1).
@@ -98,11 +119,20 @@ impl GuideWater {
 
     /// Parses a `water.json` document.
     pub fn from_reader(r: impl std::io::Read) -> Result<Self> {
-        let file: FileV1 = serde_json::from_reader(r)?;
+        let mut file: FileV1 = serde_json::from_reader(r)?;
         if file.format != FORMAT {
             return Err(Error::Invalid(format!("water format {} (v{FORMAT} expected)", file.format)));
         }
+        file.rivers.iter_mut().for_each(River::fall);
         Ok(Self { sea_level_m: file.sea_level_m, lakes: file.lakes, rivers: file.rivers })
+    }
+
+    /// Adds another file's lakes and rivers, numbered on after these (ids stay unique).
+    pub fn add(&mut self, other: Self) {
+        let next = |ids: &mut dyn Iterator<Item = i64>| ids.max().map_or(0, |m| m + 1);
+        let (lake, river) = (next(&mut self.lakes.iter().map(|l| l.id)), next(&mut self.rivers.iter().map(|r| r.id)));
+        self.lakes.extend((lake..).zip(other.lakes).map(|(id, l)| Lake { id, ..l }));
+        self.rivers.extend((river..).zip(other.rivers).map(|(id, r)| River { id, ..r }));
     }
 
     /// Total river centre-line length, metres (the polyline's, before any smoothing).
