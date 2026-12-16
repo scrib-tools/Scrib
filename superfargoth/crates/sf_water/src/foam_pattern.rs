@@ -7,7 +7,7 @@
 //! (MIT); [`generated`] is after the latter's `FoamDetail.cs` `Generate` (MIT), reduced to the clouds.
 
 /// A slope (pattern per tile) the packed texture can hold.
-pub const FOAM_SLOPE_RANGE: f32 = 64.0;
+pub const FOAM_SLOPE_RANGE: f32 = 64.0; // tunables: const (format: the slope range the texture stores)
 
 /// The packed texture: every mip after the other, RGBA8: pattern, its slope along u and v (0.5 = none), 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
