@@ -271,3 +271,46 @@ fn the_slope_round_a_wader_by_speed_and_depth() {
         eprintln!("{speed} m/s in {depth} m: max slope at the outline and beyond it: {} (clamp 1.5, strength {strength}, smooth {})", line.join(", "), p.settings.smooth);
     }
 }
+
+/// A fall's foot at the middle of a 1.5 m deep pool, `seconds` of it, ticked at 60 Hz: the height 2 m away, once a tick. `pulse_s`
+/// 0: a steady push at the pulses' top instead.
+fn plunge_series(pulse_s: f64, seconds: u32) -> Option<Vec<f32>> {
+    use sf_water::network::foot::Foot;
+    let mut p = pool(|_| [1.5, 0.0, 0.0])?;
+    let foot = Foot { from: DVec3::new(-0.5, 0.0, 0.0), to: DVec3::new(0.5, 0.0, 0.0), width: 1.0, unit: 1.0, drop: 4.0, speed: 8.0, thickness: 0.12, depth: 1.5 };
+    let mut out = Vec::new();
+    for tick in 0..seconds * 60 {
+        let t = f64::from(tick) / 60.0;
+        let mut list = Vec::new();
+        foot.plunges(0, t, 0.5, if pulse_s > 0.0 { pulse_s } else { 1.0 }, &mut list);
+        let pushing: Vec<Pushing> = list
+            .iter()
+            .map(|q| {
+                let v = if pulse_s > 0.0 { q.velocity_y } else { -foot.strength(0.5) as f32 };
+                Pushing { body: WaterBody { key: q.key, at: q.at, axis: q.axis, half: q.half, draft: 0.0, velocity: Vec3::new(0.0, v, 0.0) }, level: 0.0 }
+            })
+            .collect();
+        p.tick(DVec2::ZERO, &pushing);
+        if tick % 6 == 5 {
+            let h = p.heights();
+            out.push(p.at(&h, DVec2::new(2.0, 0.0)));
+        }
+    }
+    Some(out)
+}
+
+#[test]
+fn a_pulsing_plunge_sends_out_rings_and_a_steady_one_makes_a_still_dip() {
+    let (Some(pulsing), Some(steady)) = (plunge_series(1.2, 8), plunge_series(0.0, 8)) else { return };
+    // Seconds 3 to 8 (ten samples a second): by then the first transient is past.
+    let swing = |v: &[f32]| {
+        let w = &v[30..];
+        let (lo, hi) = w.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
+        let crossings = w.windows(2).filter(|p| (p[0] - w.iter().sum::<f32>() / w.len() as f32) * (p[1] - w.iter().sum::<f32>() / w.len() as f32) < 0.0).count();
+        (hi - lo, crossings)
+    };
+    let ((a, rings), (b, _)) = (swing(&pulsing), swing(&steady));
+    eprintln!("2 m from a plunge, seconds 3-8: pulsing swings {a:.4} m ({rings} crossings of its mean), steady {b:.4} m");
+    assert!(a > 0.005 && rings >= 4, "the pulses make rings: {a} m, {rings} crossings");
+    assert!(a > 3.0 * b, "a steady push is a still dip: {a} against {b}");
+}

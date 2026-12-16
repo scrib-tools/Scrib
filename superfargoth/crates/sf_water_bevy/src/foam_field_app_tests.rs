@@ -55,6 +55,7 @@ fn the_field_runs_in_the_renderer_and_every_water_draws_with_it() {
             .disable::<PipelinedRenderingPlugin>(),
     )
     .add_plugins(WaterPlugin);
+    app.add_systems(PostUpdate, crate::fall_foot::feed_feet.before(crate::WaterSystems::Drive));
     app.insert_resource(WaterCoverInput { place: 1, revision: 1, cover: Some(water().cover()) });
     let world = app.world_mut();
     let target = world.resource_mut::<Assets<Image>>().add(Image::new_target_texture(320, 180, TextureFormat::Rgba8UnormSrgb, None));
@@ -153,6 +154,7 @@ fn the_field_runs_in_the_renderer_and_every_water_draws_with_it() {
         assert!(land[0] < 1e-6 && land[3] < 0.0, "{name}: foam on land: {land:?}");
     }
     reacts_then_sleeps(&mut app, time, wader);
+    a_fall_wakes_the_window_and_out_of_reach_it_sleeps(&mut app, time, wader);
 }
 
 /// What the wader left is in the texture every water reads; once nobody wades it goes to sleep, and a new push wakes it.
@@ -207,4 +209,38 @@ fn how_long_a_map_takes() {
         let map = cover.map(sf_water::Window::around(DVec2::ZERO, texel, crate::water_map::MAP_PX));
         eprintln!("{name}: {} texels in {:.1} ms (off the frame)", map.layers[0].len() / 4, t.elapsed().as_secs_f64() * 1e3);
     }
+}
+
+/// A fall's foot on the sea beside the wader's window: its plunges wake the reacting water and it rings; the fall taken out of the
+/// window's reach (still inside the foam's), the window goes to sleep again.
+fn a_fall_wakes_the_window_and_out_of_reach_it_sleeps(app: &mut App, mut time: f64, wader: bevy_math::DVec3) {
+    use crate::fall_foot::WaterFallFeet;
+    use crate::reactive::{ReactiveWater, WaterBodies};
+    use sf_water::network::foot::Foot;
+    let ticked = |app: &App| app.sub_app(RenderApp).world().resource::<crate::reactive_pass::ReactiveGpu>().ticked;
+    let foot = |x: f64| Foot { from: bevy_math::DVec3::new(x, 0.0, wader.z - 1.0), to: bevy_math::DVec3::new(x, 0.0, wader.z + 1.0), width: 2.0, unit: 1.0, drop: 4.0, speed: 8.0, thickness: 0.12, depth: 6.0 };
+    let mut step = |app: &mut App, feet: Vec<Vec<Foot>>| {
+        time += 0.05;
+        app.insert_resource(WaterFrame { enabled: true, time, ..WaterFrame::default() });
+        app.insert_resource(WaterBodies { focus: Some(wader), bodies: Vec::new() });
+        app.insert_resource(WaterFallFeet(feet));
+        app.update();
+    };
+    // (The wader's own rings are gone by now: the window sleeps.)
+    for _ in 0..340 {
+        step(app, Vec::new());
+    }
+    assert!(app.world().resource::<ReactiveWater>().asleep(), "nothing pushes: asleep");
+    let before = ticked(app);
+    for _ in 0..60 {
+        step(app, vec![vec![foot(wader.x + 5.0)]]);
+    }
+    let pushing = app.world().resource::<ReactiveWater>().pushing.len();
+    eprintln!("a fall 5 m off: {} ticks in 3 s, {pushing} bodies push", ticked(app) - before);
+    assert!(ticked(app) > before + 20 && pushing > 0 && !app.world().resource::<ReactiveWater>().asleep(), "the fall wakes the window");
+    // Out of the window's reach (16 m), still in the foam's: no rings, and after the calm the window sleeps.
+    for _ in 0..340 {
+        step(app, vec![vec![foot(wader.x + 60.0)]]);
+    }
+    assert!(app.world().resource::<ReactiveWater>().asleep() && app.world().resource::<ReactiveWater>().pushing.is_empty(), "out of reach: asleep");
 }

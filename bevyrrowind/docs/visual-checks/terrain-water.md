@@ -401,10 +401,10 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
 Status: awaiting owner 2026-12-17 (built overnight, nobody has looked).
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `step` (the main fall) and `high-fall` (the gorge).
-Panel (Insert), section "Waterfalls": Falling water = the A/B (on at launch); White water, How torn, Width of the strands, Length of the streaks.
-Questions: the 4 in the kit (one water over the edge; speed; white and torn where thin and fast; no hard line at rock and pool).
-Known: no spray, mist or foot plunge yet. The falling pattern has no motion vectors (as the rivers), so DLSS or TAA may soften it.
-Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (five sheets placed on the lips, shown, hidden by the switch), `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `a_sheet_is_drawn_by_the_real_renderer`.
+Panel (Insert), section "Waterfalls": Falling water = the A/B (on at launch); White water, How torn, Width of the strands, Length of the streaks, Foam where it lands, Rings where it lands.
+Questions: the 4 in the kit (one water over the edge; speed; white and torn where thin and fast; no hard line at rock and pool, white foam at the foot that drifts off with the current, rings spreading over the pool). Stand at the foot of the high fall (camera `high-fall`) and move the two foot sliders.
+Known: no spray or mist yet (foam and rings at the foot are in, RF-6 step c). The falling pattern has no motion vectors (as the rivers), so DLSS or TAA may soften it.
+Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (five sheets placed on the lips, shown, hidden by the switch), `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `a_sheet_is_drawn_by_the_real_renderer`, `a_pulsing_plunge_sends_out_rings_and_a_steady_one_makes_a_still_dip`, `a_falls_foot_makes_foam_that_drifts_off_with_the_current_and_none_on_dry_ground`, `the_field_runs_in_the_renderer_and_every_water_draws_with_it` (a fall wakes the window, out of reach it sleeps).
 
 ### WA-35: Water that reacts (RF-5; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-5)
 

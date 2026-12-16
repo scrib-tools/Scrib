@@ -10,11 +10,14 @@
 //! means: each face takes the step its own current allows, the levels a step that grows without end.
 
 mod falls;
+pub mod foot;
 pub mod sheet;
 #[cfg(test)]
 mod sheet_tests;
 #[cfg(test)]
 mod falls_tests;
+#[cfg(test)]
+mod foot_tests;
 mod flow;
 mod grid;
 mod lu;

@@ -439,6 +439,7 @@ pub(crate) fn enclosed_below(app: &mut App) -> f32 {
 /// Falling water (`sf_water_bevy::fall`): `water.falls` and `water.fall.*` live into `WaterFallSettings`.
 fn bind_falls(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::fall_foot::{WaterFootSettings as T, WATER_FALL_FOAM, WATER_FALL_NEAR, WATER_FALL_PLUNGE, WATER_FALL_PULSE_S};
     use sf_water_bevy::fall::{WATER_FALL_HOLES, WATER_FALL_RELIEF, WATER_FALL_STRAND_M, WATER_FALL_STREAK, WATER_FALL_WHITE, WATER_FALLS, WaterFallSettings as F};
     app.init_resource::<F>();
     let _shown = app.add_tunable(&WATER_FALLS).bind_resource(|f: &mut F, v| f.shown = v);
@@ -447,6 +448,12 @@ fn bind_falls(app: &mut App) {
     let _strand = app.add_tunable(&WATER_FALL_STRAND_M).bind_resource(|f: &mut F, v| f.strand_m = v);
     let _streak = app.add_tunable(&WATER_FALL_STREAK).bind_resource(|f: &mut F, v| f.streak = v);
     let _relief = app.add_tunable(&WATER_FALL_RELIEF).bind_resource(|f: &mut F, v| f.relief = v);
+    // Where it lands: foam and rings.
+    app.init_resource::<T>();
+    let _foam = app.add_tunable(&WATER_FALL_FOAM).bind_resource(|f: &mut T, v| f.foam = v);
+    let _plunge = app.add_tunable(&WATER_FALL_PLUNGE).bind_resource(|f: &mut T, v| f.plunge = v);
+    let _pulse = app.add_tunable(&WATER_FALL_PULSE_S).bind_resource(|f: &mut T, v| f.pulse_s = v);
+    let _near = app.add_tunable(&WATER_FALL_NEAR).bind_resource(|f: &mut T, v| f.near = usize::try_from(v).unwrap_or(0));
 }
 
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
@@ -1224,6 +1231,24 @@ mod tests {
         assert_eq!((s.strength, s.lasts_s, s.wave_m, s.splash, s.max_height_m, s.texel_m, s.across), (0.5, 4.0, 3.0, 1.5, 0.2, 0.25, 128));
         assert_eq!((s.rim_m, s.smooth, s.bodies, s.rest_mps, s.settle_s, s.max_ticks), (2.0, 0.02, 8, 0.1, 0.7, 2));
         assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.clear_m), (1.0, 1.5, 5.0, 3.0));
+    }
+
+    /// RF-6 step c: `water.fall.{foam,plunge,pulse_s,near}` reach `WaterFootSettings`, live.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn fall_foot_tunables_bind_live() {
+        use sf_water_bevy::fall_foot::WaterFootSettings;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<sf_water_bevy::fall::WaterFallSettings>();
+        super::bind_falls(&mut app);
+        app.update();
+        assert_eq!(*app.world().resource::<WaterFootSettings>(), WaterFootSettings::default(), "defaults bound");
+        for (name, value) in [("water.fall.foam", "2.5"), ("water.fall.plunge", "1.5"), ("water.fall.pulse_s", "0.8"), ("water.fall.near", "3")] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<WaterFootSettings>();
+        assert_eq!((s.foam, s.plunge, s.pulse_s, s.near), (2.5, 1.5, 0.8, 3));
     }
 
     /// FO-2: the active worldspace's water reaches the GPU grids once per change, another place under another number.

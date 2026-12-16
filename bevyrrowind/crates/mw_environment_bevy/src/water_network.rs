@@ -158,7 +158,9 @@ pub fn add(app: &mut App, waters: Waters) {
     app.insert_resource(Job { worldspace, work: Some(work) })
         .insert_resource(Show(show))
         .insert_resource(NetworkStatus { line: "The water is running until it rests...".into(), ..NetworkStatus::default() })
-        .add_systems(Update, (arrive, view).chain());
+        .add_systems(Update, (arrive, view).chain())
+        // Where a fall lands: foam and rings. After the people and things are listed, before the water takes the list.
+        .add_systems(bevy_app::PostUpdate, sf_water_bevy::fall_foot::feed_feet.after(crate::reactive_bodies::feed_bodies).before(sf_water_bevy::WaterSystems::Drive));
 }
 
 fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings) -> Result<Solved, NetworkError> {
@@ -210,6 +212,7 @@ fn arrive(
         info!("water network: a fall of {:.2} m3/s, {:.1} m down, {:.1} m wide at {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), f.lip[f.lip.len() / 2].at);
     }
     let drawn_sheets: Vec<Mesh> = sheets.iter().map(sf_water_bevy::fall::sheet_mesh).collect();
+    commands.insert_resource(sf_water_bevy::fall_foot::WaterFallFeet(sheets.iter().map(network::foot::feet).collect()));
     commands.insert_resource(NetworkFalls { worldspace: job.worldspace.clone(), falls: network.falls().to_vec(), sheets, origin });
     if let Some(water) = water {
         let body = WaterBody {

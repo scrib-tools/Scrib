@@ -37,6 +37,8 @@ Kit(
       Slider( id: "falls-holes", label: "How torn", tunable: "water.fall.holes", min: 0, max: 1, step: 0.05, unit: "" ),
       Slider( id: "falls-strand", label: "Width of the strands", tunable: "water.fall.strand_m", min: 0.05, max: 2, step: 0.05, unit: "m" ),
       Slider( id: "falls-streak", label: "Length of the streaks", tunable: "water.fall.streak", min: 0.5, max: 12, step: 0.5, unit: "x" ),
+      Slider( id: "falls-foam", label: "Foam where it lands", tunable: "water.fall.foam", min: 0, max: 4, step: 0.25, unit: "x" ),
+      Slider( id: "falls-plunge", label: "Rings where it lands", tunable: "water.fall.plunge", min: 0, max: 3, step: 0.1, unit: "x" ),
     ]),
     ( name: "Water that reacts", rows: [
       Ab( id: "reactive", label: "Water that reacts to what is in it", tunable: "water.reactive", a: ( value: "off", label: "still water (before)" ), b: ( value: "on", label: "rings, wakes, parted current (new)" ) ),
@@ -48,11 +50,11 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "WA-36", look_for: "look at the three falls (cameras step and high-fall, then from below and from the side), switch the row Falling water, then move White water, How torn, Width of the strands and Length of the streaks", questions: [
+    ( id: "WA-36", look_for: "look at the three falls (cameras step and high-fall, then from below and from the side), switch the row Falling water, then move White water, How torn, Width of the strands and Length of the streaks, then stand at the foot of a fall and move Foam where it lands and Rings where it lands", questions: [
       "Is it one water from the river over the edge to the fall, without a seam or a step?",
       "Does the water fall at a believable speed, faster further down?",
       "Is it white and torn where it is thin and fast, and whole and clear where much water goes over?",
-      "Is there no hard line where the fall meets the rock and the pool below?",
+      "Is there no hard line where the fall meets the rock and the pool, with white foam at the foot that drifts off with the current and rings spreading over the pool?",
     ] ),
     ( id: "WA-35", look_for: "wade into the lake from the spawn and swim, then walk in the river's shallows; Carry (Q) a thing from the spawn and let it fall into the water; watch the logs and crates in the lake and in the current, and the rocks of the river; switch the row Water that reacts, then move How strong", questions: [
       "Do rings spread from you when you wade and when you swim, and do they die away?",

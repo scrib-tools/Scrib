@@ -570,3 +570,40 @@ fn the_contact_foam_is_still_there_in_the_carried_arm() {
     // The surf uniform's contact switch of the twin is there too (`surf5`'s reach, `look.contact`).
     assert!(src.contains("let reach = look.contact * (1.0 + water.surf5.z);"));
 }
+
+/// A fall's foot as the feed makes it: a line 2 m long at x = -3 on the water at Y 12 (2 over the map's base).
+fn fall_foot_foam() -> FoamSource {
+    let foot = sf_water::network::foot::Foot { from: DVec3::new(-3.0, 12.0, -1.0), to: DVec3::new(-3.0, 12.0, 1.0), width: 2.0, unit: 1.0, drop: 4.0, speed: 8.0, thickness: 0.12, depth: 1.0 };
+    crate::fall_foot::foam_of(&foot, 1.0).expect("a fall makes foam")
+}
+
+#[test]
+fn a_falls_foot_makes_foam_that_drifts_off_with_the_current_and_none_on_dry_ground() {
+    let Some(mut f) = Field::new(map(64, |_| [2.0, 1.0, 1.0, 0.0, 0.0])) else {
+        eprintln!("no wgpu adapter; skipping the foam field");
+        return;
+    };
+    let window = Window::around(DVec2::ZERO, 0.25, SIZE);
+    f.sources = vec![fall_foot_foam()];
+    for _ in 0..30 {
+        f.tick(window);
+    }
+    let (at_foot, middle) = f.patch();
+    // Born at the foot, in a band along its line.
+    assert!(at_foot > 20.0 && (middle - DVec2::new(-3.0, 0.0)).length() < 0.8, "{at_foot} at {middle}");
+    // The source stops: a second on, the current has carried the foam a metre (it dies down too).
+    f.sources.clear();
+    for _ in 0..30 {
+        f.tick(window);
+    }
+    let (later, away) = f.patch();
+    eprintln!("a fall's foot, 1 m/s: foam {at_foot:.1} at {middle}; one second without the fall {later:.1} at {away}");
+    assert!(away.x - middle.x > 0.7 && later > 0.0 && later < at_foot, "{middle} -> {away}");
+    // The same foot over dry ground keeps nothing.
+    let Some(mut dry) = Field::new(map(64, |_| [2.0, -1.0, 0.0, 0.0, 0.0])) else { return };
+    dry.sources = vec![fall_foot_foam()];
+    for _ in 0..10 {
+        dry.tick(window);
+    }
+    assert!(dry.patch().0 < 1e-9, "foam on dry ground");
+}

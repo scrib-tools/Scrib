@@ -24,6 +24,7 @@ mod caustics_below;
 #[cfg(test)]
 mod caustics_tests;
 pub mod fall;
+pub mod fall_foot;
 #[cfg(test)]
 mod fall_tests;
 mod flow;
@@ -159,6 +160,10 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &fall::WATER_FALL_STRAND_M,
     &fall::WATER_FALL_STREAK,
     &fall::WATER_FALL_RELIEF,
+    &fall_foot::WATER_FALL_FOAM,
+    &fall_foot::WATER_FALL_PLUNGE,
+    &fall_foot::WATER_FALL_PULSE_S,
+    &fall_foot::WATER_FALL_NEAR,
     &foam::WATER_FOAM_LOOK,
     &foam::WATER_FOAM_TEXTURE,
     &foam::WATER_FOAM_AMOUNT,
@@ -728,6 +733,8 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterRainSettings>()
             .init_resource::<WaterFlowSettings>()
             .init_resource::<fall::WaterFallSettings>()
+            .init_resource::<fall_foot::WaterFootSettings>()
+            .init_resource::<fall_foot::WaterFallFeet>()
             .init_resource::<foam::WaterFoamSettings>()
             .init_resource::<foam::WaterFoamFiles>()
             .init_resource::<foam_field::FoamFieldSettings>()
