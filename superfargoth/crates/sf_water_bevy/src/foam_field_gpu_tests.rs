@@ -10,6 +10,7 @@ use sf_water::{CoverMap, Window};
 use wgpu::util::DeviceExt;
 
 use crate::foam_field::{FoamRates, FoamSource, FoamTick, TickPlace};
+use crate::water_map::Laid;
 use crate::WaterParams;
 
 const SIZE: u32 = 64;
@@ -22,7 +23,7 @@ struct Field {
     pipeline: wgpu::ComputePipeline,
     held: wgpu::Texture,
     next: wgpu::Texture,
-    windows: [Option<Window>; 2],
+    windows: [Option<Laid>; 2],
     origin: DVec3,
     map: CoverMap,
     sources: Vec<FoamSource>,
@@ -77,7 +78,7 @@ impl Field {
     /// One tick of the near tier with `window`.
     fn tick(&mut self, window: Window) {
         let buffer = |contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
-        let place = TickPlace { origin: self.origin, tier: 0, window, held: self.windows, map: &self.map, sea: false, sources: u32::try_from(self.sources.len()).unwrap() };
+        let place = TickPlace { origin: self.origin, tier: 0, window, held: self.windows, map: Laid { window: self.map.window, base: self.map.base }, sea: false, sources: u32::try_from(self.sources.len()).unwrap() };
         let tick = buffer(&bytes(&FoamTick::new(&place, DT, &RATES)), wgpu::BufferUsages::UNIFORM);
         let params = buffer(&bytes(&WaterParams::default()), wgpu::BufferUsages::UNIFORM);
         let mut list: Vec<_> = self.sources.iter().map(|s| s.gpu(self.origin)).collect();
@@ -104,7 +105,7 @@ impl Field {
         }
         encoder.copy_texture_to_texture(self.next.as_image_copy(), self.held.as_image_copy(), wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 });
         self.queue.submit([encoder.finish()]);
-        self.windows[0] = Some(window);
+        self.windows[0] = Some(Laid { window, base: self.map.base });
     }
 
     /// The near tier: (all foam, fresh, level, depth) per texel.
@@ -126,7 +127,7 @@ impl Field {
 
     /// (Foam in total, world XZ of its middle).
     fn patch(&self) -> (f64, DVec2) {
-        let w = self.windows[0].expect("ran");
+        let w = self.windows[0].expect("ran").window;
         let (mut sum, mut at) = (0.0, DVec2::ZERO);
         for (i, t) in (0u32..).zip(self.read()) {
             sum += f64::from(t[0]);
@@ -138,7 +139,7 @@ impl Field {
 
 fn disc(at: DVec2, level: f64) -> FoamSource {
     let p = DVec3::new(at.x, level, at.y);
-    FoamSource { from: p, to: p, radius_m: 1.5, rate: 20.0, reach_m: 1.0 }
+    FoamSource { from: p, to: p, radius_m: 1.5, rate: 20.0, reach_m: 1.0, freshness: 1.0 }
 }
 
 #[test]
@@ -202,5 +203,39 @@ fn turbulence_makes_foam_and_dry_ground_keeps_none() {
     let (low, high) = share(&v, true);
     assert!(low > 0.87 && high < 0.91, "and stays there: {low} {high}");
     assert!(share(&v, false).1 < 1e-9, "foam on dry ground");
+}
 
+#[test]
+fn a_new_map_neither_drops_foam_nor_starts_a_new_water_bare() {
+    // Still, churning water over x < 0, nothing known beyond; then a map of another base with another water over x >= 0.
+    let Some(mut f) = Field::new(map(64, |p| if p.x < 0.0 { [0.0, 1.0, 0.0, 0.0, 3.0] } else { [0.0, -100.0, 0.0, 0.0, 0.0] })) else { return };
+    let window = Window::around(DVec2::ZERO, 0.25, SIZE);
+    for _ in 0..30 {
+        f.tick(window);
+    }
+    let mean = |v: &[[f32; 4]], right: bool| {
+        let cells: Vec<f32> = (0u32..).zip(v).filter(|(i, _)| { let x = window.centre(i % SIZE, 0).x; if right { x > 1.5 } else { x < -1.5 } }).map(|(_, t)| t[0]).collect();
+        cells.iter().sum::<f32>() / f32::from(u16::try_from(cells.len()).unwrap())
+    };
+    let before = f.read();
+    assert!(mean(&before, false) > 0.85 && mean(&before, true) < 1e-6);
+    f.map = map(64, |p| if p.x < 0.0 { [-5.0, 1.0, 0.0, 0.0, 3.0] } else { [-2.0, 1.0, 0.0, 0.0, 3.0] });
+    f.map.base = 15.0;
+    f.tick(window);
+    let after = f.read();
+    assert!((mean(&after, false) - mean(&before, false)).abs() < 0.01, "the same water in a new map keeps its foam");
+    assert!(mean(&after, true) > 0.85, "a water that arrives starts as it will be, not bare: {}", mean(&after, true));
+}
+
+#[test]
+fn an_old_source_gives_old_foam() {
+    let Some(mut f) = Field::new(map(64, |_| [2.0, 1.0, 0.0, 0.0, 0.0])) else { return };
+    let window = Window::around(DVec2::ZERO, 0.25, SIZE);
+    f.tick(window);
+    f.sources = vec![FoamSource { freshness: 0.0, ..disc(DVec2::ZERO, 12.0) }];
+    for _ in 0..10 {
+        f.tick(window);
+    }
+    let sum = f.read().iter().fold([0.0f32; 2], |a, t| [a[0] + t[0], a[1] + t[1]]);
+    assert!(sum[0] > 50.0 && sum[1] < 1e-3, "{sum:?}");
 }

@@ -65,6 +65,9 @@ wind (W-WIND, `sf_water/src/sea_wind.rs`): low-passed (30 s) and blended between
 `mw_environment_bevy/src/water.rs:141` (`add`; fixed-tick `step`, `bed`, `pools`, `sync`); `mw_water` gives bodies (sea at 0,
 interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore settings.
 
+**Carried foam** (FO-2, `water.foam.field`, on): the host hands the active worldspace's water over (`feed_cover`, `mw_environment_bevy/src/water.rs`); `sf_water_bevy/src/water_map.rs` keeps a map of it (level, depth, current, agitation)
+under two camera-centred grids (0.25 m and 2 m texels, 512 px); `foam_field.rs` + `foam_field_pass.rs` run `water_foam_field.wesl` after the waves; `water_material.wesl` `carried_at` reads the result. Extra sources: `WaterFoamSources`, refilled every frame.
+
 **Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
 after the water's `step`: every awake `Mover` not in `Fly` (NPCs, creatures; system `swim`) and every
 `sf_action_bevy::ActionBody` not in `Fly` (the player; system `swim_bodies`, before `ActionSystems::Move`, logs

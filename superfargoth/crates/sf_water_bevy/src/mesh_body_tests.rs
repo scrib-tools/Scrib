@@ -71,6 +71,8 @@ pub(crate) fn world() -> (World, Schedule) {
     world.init_resource::<WaterRainSettings>();
     world.init_resource::<crate::WaterFlowSettings>();
     world.init_resource::<crate::foam::WaterFoamSettings>();
+    world.init_resource::<crate::foam_field::FoamFieldSettings>();
+    world.init_resource::<crate::foam_field::FoamField>();
     world.init_resource::<crate::WaterBelow>();
     world.init_resource::<crate::WaterCausticsSlots>();
     world.init_resource::<ClipmapSettings>();

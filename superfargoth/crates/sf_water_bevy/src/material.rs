@@ -134,6 +134,12 @@ pub struct WaterParams {
     pub foam_look2: Vec4,
     pub foam_look3: Vec4,
     pub foam_look4: Vec4,
+    /// The carried foam (FO-2, `foam_field.rs` `FoamField::slots`), near and far tier: (render-space XZ of its low corner; 1 / its
+    /// side, m; render-space Y its levels count from); then (near on 0/1, far on 0/1; foam against things standing in moving
+    /// water; 1 / the current of all of it, s/m). All 0: the amounts made in place.
+    pub foam_field: Vec4,
+    pub foam_field2: Vec4,
+    pub foam_field3: Vec4,
     /// Optics table of the map, 3 per entry: (absorption, whitecaps), (scattering, contact depth),
     /// (roughness, shore foam, caustics, 0).
     pub looks: [Vec4; 24],
@@ -215,6 +221,9 @@ pub struct WaterExt {
     /// The foam texture (`sf_water::foam_pattern`: pattern R, its slope GB), read with the ripples' sampler.
     #[texture(118)]
     pub foam: Handle<Image>,
+    /// The carried foam ([`WaterImages::foam_field`]), read with the reflection's sampler (linear, clamped).
+    #[texture(119, dimension = "2d_array")]
+    pub foam_field: Handle<Image>,
 }
 
 impl WaterExt {
@@ -234,6 +243,7 @@ impl WaterExt {
             caustics: images.caustics.clone(),
             ripples: images.ripples.clone(),
             foam: images.foam.clone(),
+            foam_field: images.foam_field.clone(),
         }
     }
 

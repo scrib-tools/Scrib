@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-16 Foam carried by the water is in the game and on (FO-2, WA-34): born at crests, breakers, the beach and churning water, drifts with the current, dies; `water.foam.field` off = foam made in place
 - 2026-12-16 FO-2 first half, not visible yet: a world-fixed window round the camera, a map of whatever water lies under it, and the foam tick that carries foam with the current
 - 2026-12-16 FO-1 the new foam look is on for every water, with a live old/new switch, a texture choice from files (`framework/water/foam`) and a Foam section on the river lab and Seyda Neen panels (WA-33 awaiting the owner).
 - 2026-12-16 RF-6 cuts: the simulated water falls where the ground drops away (> 2 m), the same amount above, in the fall and below; `level-river` has three falls (5.7, 2.4, 3.2 m), not yet drawn: the water's surface just ends at the lip.

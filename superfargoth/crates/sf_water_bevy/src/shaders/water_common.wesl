@@ -94,6 +94,11 @@ struct WaterParams {
     foam_look2: vec4<f32>,
     foam_look3: vec4<f32>,
     foam_look4: vec4<f32>,
+    // The carried foam (`foam_field.rs`), near and far tier: (render-space XZ of its low corner, 1 / its side, render-space Y its
+    // levels count from); (near on, far on, foam against standing things, 1 / the current of all of it).
+    foam_field: vec4<f32>,
+    foam_field2: vec4<f32>,
+    foam_field3: vec4<f32>,
     // Optics table for the map, 3 vec4 per entry: (absorption, whitecaps), (scattering, contact
     // depth), (roughness, shore foam, caustics, 0).
     looks: array<vec4<f32>, 24>,

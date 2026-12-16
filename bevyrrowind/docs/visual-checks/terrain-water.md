@@ -397,6 +397,15 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-34: Foam carried by the water (FO-2; `scene level-river` and `scene wa-seyda-noon --water-wind 14`; `superfargoth/docs/specs/water-river-flow.md` RF-4)
+
+Status: awaiting owner 2026-12-16 (built overnight, nobody has looked).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute), then `scene wa-seyda-noon --water-wind 14`.
+Panel (Insert), section "Foam": "Foam carried by the water" = the A/B (on at launch); How long foam lasts, Foam from churning water, Foam from breakers and the beach, Foam against rocks and posts.
+Do: stand below a step and follow the foam downstream; fly and look for a square edge at about 60 m and 500 m; at the coast watch a breaker run up the beach.
+Questions: the 4 in the kit (born where it breaks and churns; drifts and dies; no square or edge; shore better than before).
+Reachable: `the_river_labs_panel_binds_the_game`, `the_foam_panels_bind_the_game`, `foam_tunables_bind_live`, `the_water_under_the_camera_is_handed_over_when_it_changes`, `the_field_runs_in_the_renderer_and_every_water_draws_with_it` (real renderer, no window). GPU time: `water_foam_field`.
+
 ### WA-33: One foam: the look (FO-1; `scene level-river` and `scene wa-seyda-noon --water-wind 14`; `superfargoth/docs/specs/water-river-flow.md` RF-4)
 
 Status: awaiting owner 2026-12-16 (built overnight, nobody has looked; no verdict written).

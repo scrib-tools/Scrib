@@ -492,6 +492,28 @@ pub(crate) fn bind_foam(app: &mut App) {
     let _air = app.add_tunable(&f::WATER_FOAM_AIR).bind_resource(|s: &mut F, v| s.air = v);
     let _depth = app.add_tunable(&f::WATER_FOAM_AIR_DEPTH_M).bind_resource(|s: &mut F, v| s.air_depth_m = v);
     let _exponent = app.add_tunable(&f::WATER_FOAM_BLEND_EXPONENT).bind_resource(|s: &mut F, v| s.blend_exponent = v);
+    bind_foam_field(app);
+}
+
+/// The carried foam (FO-2, `sf_water_bevy::foam_field`) and the water's map it reads.
+fn bind_foam_field(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::foam_field::{self as f, FoamFieldSettings as F};
+    let _on = app.add_tunable(&f::WATER_FOAM_FIELD).bind_resource(|s: &mut F, v| s.on = v);
+    let _near = app.add_tunable(&f::WATER_FOAM_TEXEL_M).bind_resource(|s: &mut F, v| s.texel_m[0] = v);
+    let _far = app.add_tunable(&f::WATER_FOAM_FAR_TEXEL_M).bind_resource(|s: &mut F, v| s.texel_m[1] = v);
+    let _every = app.add_tunable(&f::WATER_FOAM_FAR_EVERY_S).bind_resource(|s: &mut F, v| s.far_every_s = v);
+    let _settled = app.add_tunable(&f::WATER_FOAM_SETTLED_S).bind_resource(|s: &mut F, v| s.rates.settled_s = v);
+    let _fresh = app.add_tunable(&f::WATER_FOAM_FRESH_S).bind_resource(|s: &mut F, v| s.rates.fresh_s = v);
+    let _crests = app.add_tunable(&f::WATER_FOAM_CRESTS).bind_resource(|s: &mut F, v| s.rates.crests = v);
+    let _shore = app.add_tunable(&f::WATER_FOAM_SHORE).bind_resource(|s: &mut F, v| s.rates.shore = v);
+    let _churn = app.add_tunable(&f::WATER_FOAM_CHURN).bind_resource(|s: &mut F, v| s.rates.agitation = v);
+    let _start = app.add_tunable(&f::WATER_FOAM_CHURN_START_MPS).bind_resource(|s: &mut F, v| s.rates.agitation_start = v);
+    let _full = app.add_tunable(&f::WATER_FOAM_CHURN_FULL_MPS).bind_resource(|s: &mut F, v| s.rates.agitation_full = v);
+    let _wash = app.add_tunable(&f::WATER_FOAM_WASH_M).bind_resource(|s: &mut F, v| s.rates.wash_m = v);
+    let _contact = app.add_tunable(&f::WATER_FOAM_CONTACT).bind_resource(|s: &mut F, v| s.contact = v);
+    let _moves = app.add_tunable(&f::WATER_FOAM_CONTACT_FULL_MPS).bind_resource(|s: &mut F, v| s.contact_full_mps = v);
+    let _map = app.add_tunable(&sf_water_bevy::water_map::WATER_MAP_REFRESH_S).bind_resource(|s: &mut F, v| s.map_refresh_s = v);
 }
 
 /// `--off underwater` (U3): the camera's medium is still tracked, but the frame is drawn as above
@@ -634,7 +656,7 @@ pub fn add(
     crate::float::add(app, inputs.items);
     app
         .add_systems(Update, (spawn_ocean, mark_camera, bed, shore_done, pools))
-        .add_systems(PostUpdate, sync.after(TerrainSystems::Update).before(WaterSystems::Drive))
+        .add_systems(PostUpdate, (sync, feed_cover).after(TerrainSystems::Update).before(WaterSystems::Drive))
         .add_systems(PostUpdate, medium.after(TerrainSystems::Update).in_set(WaterSystems::Medium))
         .add_systems(PostUpdate, underwater_switch.run_if(resource_exists_and_changed::<mw_game_core::perf::Off>).before(WaterSystems::Medium));
     add_light_transmittance(app);
@@ -865,6 +887,20 @@ fn bed(heights: Option<Res<TerrainHeightsMap>>, mut water: ResMut<Water>, time: 
     }
 }
 
+/// Hands the water of the active worldspace to the GPU grids that lie on it (`sf_water_bevy::water_map`: carried foam, ripples)
+/// whenever the place, its water or its ground changed; otherwise one comparison.
+pub(crate) fn feed_cover(water: Res<Water>, active: Res<ActiveWorldspace>, mut input: ResMut<sf_water_bevy::water_map::WaterCoverInput>, mut last: Local<Option<WorldspaceId>>) {
+    let id = active.0.clone().unwrap_or_else(ids::exterior);
+    let now = water.world.get(&id);
+    let moved = last.as_ref() != Some(&id);
+    if !moved && input.cover.is_some() == now.is_some() && now.is_none_or(|w| w.revision() == input.revision) {
+        return;
+    }
+    let place = input.place + u64::from(moved);
+    *input = sf_water_bevy::water_map::WaterCoverInput { place, revision: now.map_or(0, WorldspaceWater::revision), cover: now.map(WorldspaceWater::cover) };
+    *last = Some(id);
+}
+
 /// The GPU ocean's frame inputs: the same clock as the twin (virtual time; the fixed steps follow
 /// it), the floating origin's cell (as `sync_origin` set it this frame, so the waves' phase moves
 /// with the origin in the same frame), the sea level in render space, and the interior pool's
@@ -1056,10 +1092,13 @@ mod tests {
     #[allow(clippy::float_cmp)] // exact: parsed small decimals
     fn foam_tunables_bind_live() {
         use sf_water_bevy::foam::WaterFoamSettings;
+        use sf_water_bevy::foam_field::{FoamFieldSettings, FoamRates};
         let mut app = App::new();
-        app.add_plugins(TunablesPlugin).init_resource::<WaterFoamSettings>();
+        app.add_plugins(TunablesPlugin).init_resource::<WaterFoamSettings>().init_resource::<FoamFieldSettings>();
         super::bind_foam(&mut app);
         app.update();
+        assert_eq!(*app.world().resource::<FoamFieldSettings>(), FoamFieldSettings::default(), "the field's defaults bound");
+        assert!(app.world().resource::<FoamFieldSettings>().on, "carried foam is on by default");
         assert_eq!(*app.world().resource::<WaterFoamSettings>(), WaterFoamSettings::default(), "defaults bound");
         assert!(app.world().resource::<WaterFoamSettings>().look, "the new foam is on by default");
         for (name, value) in [
@@ -1079,6 +1118,21 @@ mod tests {
             ("water.foam.air", "0.25"),
             ("water.foam.air_depth_m", "0.3"),
             ("water.foam.blend_exponent", "4"),
+            ("water.foam.field", "off"),
+            ("water.foam.texel_m", "0.5"),
+            ("water.foam.far_texel_m", "4"),
+            ("water.foam.far_every_s", "0.1"),
+            ("water.foam.settled_s", "9"),
+            ("water.foam.fresh_s", "2"),
+            ("water.foam.crests", "1"),
+            ("water.foam.shore", "2"),
+            ("water.foam.churn", "3"),
+            ("water.foam.churn_start_mps", "0.5"),
+            ("water.foam.churn_full_mps", "2.5"),
+            ("water.foam.wash_m", "0.25"),
+            ("water.foam.contact", "0.5"),
+            ("water.foam.contact_full_mps", "3"),
+            ("water.map.refresh_s", "5"),
         ] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
@@ -1087,6 +1141,32 @@ mod tests {
         assert_eq!((s.look, s.texture.as_str()), (false, "02-ragged"));
         assert_eq!((s.amount, s.tile_m, s.patch_m, s.soft_fresh, s.soft_aged, s.blur_mips, s.relief_m), (1.5, 6.0, 2.0, 0.1, 0.4, 3.0, 0.05));
         assert_eq!((s.albedo, s.albedo_aged, s.aged_tint, s.roughness, s.air, s.air_depth_m, s.blend_exponent), (0.8, 0.6, 0.5, 0.5, 0.25, 0.3, 4.0));
+        let rates = FoamRates { settled_s: 9.0, fresh_s: 2.0, crests: 1.0, shore: 2.0, agitation: 3.0, agitation_start: 0.5, agitation_full: 2.5, wash_m: 0.25 };
+        let want = FoamFieldSettings { on: false, texel_m: [0.5, 4.0], far_every_s: 0.1, map_refresh_s: 5.0, rates, contact: 0.5, contact_full_mps: 3.0 };
+        assert_eq!(*app.world().resource::<FoamFieldSettings>(), want);
+    }
+
+    /// FO-2: the active worldspace's water reaches the GPU grids once per change, another place under another number.
+    #[test]
+    fn the_water_under_the_camera_is_handed_over_when_it_changes() {
+        use sf_water::{WaterWorld, WorldspaceWater};
+        use sf_water_bevy::water_map::WaterCoverInput;
+        let mut app = App::new();
+        let mut world = WaterWorld::new();
+        world.insert(super::ids::exterior(), WorldspaceWater::new(Vec::new()));
+        app.insert_resource(super::Water { world, time: 0.0 }).insert_resource(super::ActiveWorldspace(None)).init_resource::<WaterCoverInput>();
+        app.add_systems(bevy_app::Update, super::feed_cover);
+        app.update();
+        let first = app.world().resource::<WaterCoverInput>().clone();
+        assert!(first.cover.is_some());
+        app.world_mut().resource_mut::<super::Water>().world.get_mut(&super::ids::exterior()).unwrap().set_bed(None);
+        app.update();
+        let second = app.world().resource::<WaterCoverInput>().clone();
+        assert!(second.revision != first.revision && second.place == first.place);
+        app.world_mut().resource_mut::<super::ActiveWorldspace>().0 = Some(sf_world::WorldspaceId::new("dry house"));
+        app.update();
+        let house = app.world().resource::<WaterCoverInput>();
+        assert!(house.cover.is_none() && house.place != first.place);
     }
 
     /// U2: the surface-from-below switch is registered beside the medium's, on by default, and

@@ -20,8 +20,10 @@ struct FoamTick {
     cover: vec4<f32>,
     // The coarser tier: render-space XZ of its low corner, 1 / its side (m), 1 = holds anything.
     coarse: vec4<f32>,
-    // Render-space Y the levels count from; sources in the list; 0, 0.
+    // Render-space Y the levels count from; sources in the list; what the held levels count from, over that (m); 0.
     base: vec4<f32>,
+    // What the coarser tier's levels count from, over that (m); 0, 0, 0.
+    coarse_base: vec4<f32>,
 }
 
 // Foam made inside a disc (`a` = `b`) or along a segment.
@@ -30,7 +32,13 @@ struct FoamSource {
     ends: vec4<f32>,
     // Radius (m), births per second, render-space Y of its water, how far from it counts (m).
     shape: vec4<f32>,
+    // Share of it that is fresh; 0, 0, 0.
+    age: vec4<f32>,
 }
+
+// Below this depth a texel holds no water at all (`sf_water::CoverMap`: -100; `foam_field.rs` `UNKNOWN`).
+const NO_WATER = -50.0;
+const UNKNOWN = -1000.0;
 
 @group(0) @binding(0) var<uniform> tick: FoamTick;
 @group(0) @binding(1) var<uniform> water: WaterParams;
@@ -103,6 +111,7 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // The water's own turbulence: falls, steps, narrows, rock bows.
     birth += tick.rates2.x * smoothstep(tick.rates2.y, max(tick.rates2.z, tick.rates2.y + 1e-3), state.x);
+    var births = vec2(birth);
     for (var k = 0u; k < u32(tick.base.y); k++) {
         let s = sources[k];
         let along = s.ends.zw - s.ends.xy;
@@ -110,7 +119,7 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
         let away = distance(xz, s.ends.xy + along * t);
         // (Soft over a texel, so a disc smaller than one still gives its share.)
         let inside = saturate((s.shape.x - away) / tick.place.z + 0.5) * min(1.0, 3.14159265 * s.shape.x * s.shape.x / (tick.place.z * tick.place.z) + dot(along, along));
-        birth += inside * s.shape.y * step(abs(over.x + tick.base.x - s.shape.z), s.shape.w);
+        births += vec2(1.0, s.age.x) * inside * s.shape.y * step(abs(over.x + tick.base.x - s.shape.z), s.shape.w);
     }
 
     // -- The foam that came here, from upstream.
@@ -118,19 +127,26 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
     var foam = vec2(0.0);
     var known = tick.back.z > 0 && all(upstream >= vec2(0.0)) && all(upstream <= vec2(f32(size)));
     if known {
+        // What lay there was no water, or another one (a simulated river arrives): nothing of it to carry.
+        let was = textureLoad(held, clamp(vec2<i32>(upstream), vec2(0), vec2(i32(size) - 1)), tick.back.w, 0);
+        known = was.w > NO_WATER && abs(was.z + tick.base.z - over.x) < 1.0 + tick.place.z;
+    }
+    if known {
         foam = held_between(upstream);
     } else {
         // Nothing held here: the coarser tier's foam, else what these births would have come to (births against losses).
         let there = (xz - tick.coarse.xy) * tick.coarse.z;
+        foam = births / max(births + tick.rates.xy, vec2(1e-6));
         if tick.coarse.w > 0.5 && all(there > vec2(0.0)) && all(there < vec2(1.0)) {
-            foam = textureSampleLevel(held, edge_sampler, there, 1, 0.0).xy;
-        } else {
-            foam = vec2(birth) / max(vec2(birth) + tick.rates.xy, vec2(1e-6));
+            let far = textureSampleLevel(held, edge_sampler, there, 1, 0.0);
+            if far.w > NO_WATER && abs(far.z + tick.coarse_base.x - over.x) < 3.0 {
+                foam = far.xy;
+            }
         }
     }
     foam *= exp(-tick.rates.xy * dt);
-    foam += (1.0 - foam) * (1.0 - exp(-birth * dt));
+    foam += (1.0 - foam) * (1.0 - exp(-births * dt));
     // Dry ground keeps none.
     foam = saturate(foam) * step(0.0, depth) * f32(mapped);
-    textureStore(next, id.xy, tick.back.w, vec4(foam.x, min(foam.y, foam.x), over.x, over.y));
+    textureStore(next, id.xy, tick.back.w, vec4(foam.x, min(foam.y, foam.x), over.x, select(UNKNOWN, over.y, mapped)));
 }

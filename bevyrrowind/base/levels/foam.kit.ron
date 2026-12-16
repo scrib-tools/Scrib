@@ -6,7 +6,12 @@ Kit(
     ( name: "Foam", rows: [
       Ab( id: "foam-look", label: "Foam", tunable: "water.foam.look", a: ( value: "off", label: "the foam before" ), b: ( value: "on", label: "the new foam (texture cut by the amount)" ) ),
       Choice( id: "foam-texture", label: "Foam texture", tunable: "water.foam.texture", options_from: "foam.textures" ),
+      Ab( id: "foam-field", label: "Foam carried by the water", tunable: "water.foam.field", a: ( value: "off", label: "foam made in place" ), b: ( value: "on", label: "foam carried by the current" ) ),
       Slider( id: "foam-amount", label: "How much foam", tunable: "water.foam.amount", min: 0, max: 3, step: 0.05, unit: "x" ),
+      Slider( id: "foam-settled", label: "How long foam lasts", tunable: "water.foam.settled_s", min: 0.5, max: 20, step: 0.5, unit: "s" ),
+      Slider( id: "foam-churn", label: "Foam from churning water", tunable: "water.foam.churn", min: 0, max: 10, step: 0.1, unit: "/s" ),
+      Slider( id: "foam-shore", label: "Foam from breakers and the beach", tunable: "water.foam.shore", min: 0, max: 10, step: 0.1, unit: "/s" ),
+      Slider( id: "foam-contact", label: "Foam against rocks and posts", tunable: "water.foam.contact", min: 0, max: 1, step: 0.05, unit: "x" ),
       Slider( id: "foam-tile", label: "Pattern size", tunable: "water.foam.tile_m", min: 0.5, max: 12, step: 0.25, unit: "m" ),
       Slider( id: "foam-soft", label: "Softness of old foam", tunable: "water.foam.soft_aged", min: 0.01, max: 0.5, step: 0.01, unit: "" ),
       Slider( id: "foam-relief", label: "Relief", tunable: "water.foam.relief_m", min: 0, max: 0.1, step: 0.005, unit: "m" ),
@@ -14,6 +19,12 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "WA-34", look_for: "follow the foam from where it is born, switch the row Foam carried by the water, then move How long foam lasts and the two Foam from rows", questions: [
+      "Is foam born where the water breaks and churns, and nowhere else?",
+      "Does it drift with the current and die on the way?",
+      "Is there no square and no edge in the foam, near or far, standing or moving?",
+      "At the shore, is it better than before?",
+    ] ),
     ( id: "WA-33", look_for: "stand by the foam (the step, the rapids, the shore), switch the row Foam between the foam before and the new one, then step through the Foam texture row and move How much foam, Pattern size and Softness of old foam", questions: [
       "Does the new foam read as foam (holes, threads, bubbles) and the old one as paint?",
       "Does thin foam break into holes and threads as the amount drops, instead of fading?",

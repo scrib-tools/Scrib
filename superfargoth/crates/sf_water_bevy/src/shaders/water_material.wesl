@@ -56,6 +56,46 @@ import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack
 @if(WATER_RIBBON || WATER_CURRENT) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ripples: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(118) var foam_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(117) var ripples_sampler: sampler;
+// The carried foam (`water_foam_field.wesl`): near and far layer of (all foam, its fresh part, level, depth).
+@group(constants::MATERIAL_BIND_GROUP) @binding(119) var foam_carried: texture_2d_array<f32>;
+
+// What the carried foam says about one place.
+struct Carried {
+    // (All foam, its fresh part), already times `share`.
+    foam: vec2<f32>,
+    // How far it stands for the amount made in place (0 past the tiers, on a water it does not know).
+    share: f32,
+    // Render-space Y of the ground under the water, and how far off that can be (m).
+    bed: f32,
+    grain: f32,
+}
+
+// The carried foam at `xz` on the water whose rest level is `level` (render space). The near tier fades into the far one, the far
+// one into what is made in place.
+fn carried_at(xz: vec2<f32>, level: f32) -> Carried {
+    var out = Carried(vec2(0.0), 0.0, -1e6, 1.0);
+    for (var k = 1; k >= 0; k--) {
+        let place = select(water.foam_field, water.foam_field2, k == 1);
+        let on = select(water.foam_field3.x, water.foam_field3.y, k == 1);
+        let uv = (xz - place.xy) * place.z;
+        let edge = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
+        if on < 0.5 || edge <= 0.0 {
+            continue;
+        }
+        let t = textureSampleLevel(foam_carried, reflection_sampler, uv, k, 0.0);
+        // The water's map has texels twice the field's: on a slope its level is off by as much.
+        let grain = 2.0 / (f32(textureDimensions(foam_carried).x) * max(place.z, 1e-9));
+        let off = abs(level - place.w - t.z);
+        let w = smoothstep(0.0, 0.06, edge) * (1.0 - smoothstep(0.5 + 0.5 * grain, 1.0 + grain, off)) * step(-50.0, t.w);
+        out.foam = mix(out.foam, t.xy, w);
+        out.share = mix(out.share, 1.0, w);
+        if w > 0.0 {
+            out.bed = place.w + t.z - t.w;
+            out.grain = grain;
+        }
+    }
+    return out;
+}
 
 struct WaterVertex {
     @location(0) position: vec3<f32>,
@@ -756,6 +796,31 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             // Foam relief (height `surf4.z` m × foam) catches the light: its slope from the lace gradient.
             let slope = clamp(water.surf4.z * t.d_lace / cell_m, -1.0, 1.0) * lace.yz;
             N = normalize(N + select(-1.0, 1.0, is_front) * vec3(-slope.x, 0.0, -slope.y));
+        }
+    }
+
+    // FO-2: where the carried foam knows this water it is the amount; what is made in place above stays past its border.
+    if textured && water.foam_field3.x + water.foam_field3.y > 0.5 {
+        var level = water.clip.w;
+        @if(WATER_MESH) level = in.world_position.y;
+        let c = carried_at(in.lagrangian, level);
+        let fresh = foam * foam_fresh * (1.0 - c.share) + c.foam.y;
+        foam = foam * (1.0 - c.share) + c.foam.x;
+        foam_fresh = saturate(fresh / max(foam, 1e-4));
+        // Against a thing that stands in the water (what is seen lies clearly over the known bed: not the shore), as far as the
+        // water moves against it.
+        if valid && c.share > 0.0 && look.contact > 1e-3 {
+            let z = textureLoad(snapshot_depth, px, 0).r;
+            if z > 0.0 {
+                let seen = scene_point(in.position.xy, z).y;
+                let standing = smoothstep(0.5 * c.grain, 1.5 * c.grain, seen - c.bed);
+                var moves = saturate(sh.y * water.waves.x);
+                @if(WATER_FLOW) moves = max(moves, saturate(speed * water.foam_field3.w));
+                let line = 1.0 - smoothstep(0.0, look.contact, abs(in.world_position.y - seen));
+                let against = water.foam_field3.z * standing * moves * line * c.share;
+                foam_fresh = mix(foam_fresh, 1.0, against / max(against + foam, 1e-4));
+                foam = 1.0 - (1.0 - foam) * (1.0 - against);
+            }
         }
     }
 
