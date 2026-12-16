@@ -415,7 +415,7 @@ SOFTWARE.
 
 ## Crest Ocean System (foam cut and bubble layer, through bevy-aqua)
 
-- Source: https://github.com/wave-harmonic/crest, as reimplemented by bevy-aqua `98d755f` `crates/bevy-aqua-foam/src/shade.wgsl`; here `sf_water_bevy` `water_foam.wesl`, `sf_water` `foam_pattern.rs`.
+- Source: https://github.com/wave-harmonic/crest, as reimplemented by bevy-aqua `98d755f` `crates/bevy-aqua-foam/src/{shade,foam}.wgsl`; here `sf_water_bevy` `water_foam.wesl`, `water_foam_field.wesl`, `sf_water` `foam_pattern.rs`.
 
 ```text
 MIT License
@@ -441,9 +441,39 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## tekano/shoreline (foam born from the water's turbulence, carried by its current)
+
+- Source: https://github.com/tekano/shoreline commit `c567748`, `src/simulation.js:121-159`; here `sf_water_bevy` `water_foam_field.wesl`.
+
+```text
+MIT License
+
+Copyright (c) 2026 Rob Chapman (tekano)
+Portions copyright (c) 2026 Techartist (Saltreach) and (c) 2026 ai_impl (reality-js);
+see third_party/ for their licence texts.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## ocean-renderer-godot-csharp (foam tiling, ageing, generated foam texture)
 
-- Source: commit `bea668b`, `foam_composite.gdshaderinc`, `FoamDetail.cs`; here `sf_water_bevy` `water_foam.wesl`, `sf_water` `foam_pattern.rs`.
+- Source: commit `bea668b`, `foam_composite.gdshaderinc`, `foam_field.glsl`, `FoamDetail.cs`; here `sf_water_bevy` `water_foam.wesl`, `water_foam_field.wesl`, `sf_water` `foam_pattern.rs`.
 
 ```text
 MIT License

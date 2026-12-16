@@ -45,7 +45,7 @@ impl wesl::Resolver for Twin {
     }
 }
 
-fn adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {
+pub(crate) fn adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {
     [false, true].into_iter().find_map(|fallback| {
         let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::LowPower, force_fallback_adapter: fallback, compatible_surface: None, ..wgpu::RequestAdapterOptions::default() };
         futures_lite::future::block_on(instance.request_adapter(&options)).ok()

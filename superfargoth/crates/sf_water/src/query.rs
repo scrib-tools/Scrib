@@ -213,10 +213,10 @@ impl Bvh {
 /// Water of one worldspace.
 #[derive(Default)]
 pub struct WorldspaceWater {
-    bodies: Vec<WaterBody>,
+    bodies: Arc<Vec<WaterBody>>,
     /// Bodies everywhere (Infinite, Bounds), by priority, highest first.
     unbounded: Vec<u32>,
-    bvh: Bvh,
+    bvh: Arc<Bvh>,
     bed: Option<Arc<dyn BedHeights>>,
     waves: Option<WaveTwin>,
     shore: Option<Arc<crate::ShoreField>>,
@@ -225,6 +225,8 @@ pub struct WorldspaceWater {
     flows: HashMap<u32, (Arc<crate::FlowField>, usize)>,
     /// A simulated network (RF-6) and the body it answers as.
     networks: Vec<(WaterBody, Arc<crate::Network>)>,
+    /// Counts the changes of the water at rest and of its bed ([`Self::revision`]).
+    revision: u64,
 }
 
 impl WorldspaceWater {
@@ -240,8 +242,8 @@ impl WorldspaceWater {
         }
         unbounded.sort_by_key(|i| std::cmp::Reverse(bodies[*i as usize].priority));
         Self {
-            bvh: Bvh::build(&boxed),
-            bodies,
+            bvh: Arc::new(Bvh::build(&boxed)),
+            bodies: Arc::new(bodies),
             unbounded,
             bed: None,
             waves: None,
@@ -249,7 +251,59 @@ impl WorldspaceWater {
             shore_waves: None,
             flows: HashMap::new(),
             networks: Vec::new(),
+            revision: 0,
         }
+    }
+
+    /// Another number whenever the water at rest or its bed changed (not the waves).
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The water at rest as it is now, to read on another thread (cheap: the bodies are shared).
+    #[must_use]
+    pub fn cover(&self) -> crate::Cover {
+        crate::Cover(Arc::new(Self {
+            bodies: self.bodies.clone(),
+            unbounded: self.unbounded.clone(),
+            bvh: self.bvh.clone(),
+            bed: self.bed.clone(),
+            flows: self.flows.clone(),
+            networks: self.networks.clone(),
+            revision: self.revision,
+            ..Self::default()
+        }))
+    }
+
+    /// What lies over `p` at rest, seen from above: a simulated network first, then the body of the highest priority, the
+    /// order of [`Self::sample`] (what a swimmer is in is what is drawn and foams). The sea also answers under land
+    /// (`depth` below 0).
+    #[allow(clippy::cast_possible_truncation)]
+    pub(crate) fn cover_at(&self, p: DVec2) -> Option<crate::CoverSample> {
+        if let Some(s) = self.networks.iter().find_map(|(_, n)| n.sample(p).filter(|s| s.depth > 0.0)) {
+            return Some(crate::CoverSample { level: s.level, depth: s.depth as f32, current: s.current.as_vec2(), agitation: s.agitation as f32, sea: false });
+        }
+        let (i, level, flow) = self.body_at(p)?;
+        let body = &self.bodies[i as usize];
+        let depth = self.bed_at(p).map_or(crate::cover::UNKNOWN_DEPTH_M, |bed| (level - bed) as f32);
+        let current = glam::Vec2::new(flow.x, flow.z);
+        // Nothing simulated this water: the same measure (`NetworkSample::agitation`) from what it loses running down its slope.
+        let mut agitation = 0.0;
+        let speed = current.length();
+        if speed > 0.0 {
+            let step = current.as_dvec2() / f64::from(speed);
+            let solved = self.flows.get(&i);
+            let at = |q: DVec2| contains(body, q, solved).map_or(level, |(l, _)| l);
+            let slope = (at(p - step) - at(p + step)).max(0.0) * 0.5;
+            agitation = (9.81 * slope as f32 * speed * depth.clamp(0.0, 10.0)).cbrt();
+        }
+        Some(crate::CoverSample { level, depth, current, agitation, sea: matches!(body.shape, WaterShape::Infinite) })
+    }
+
+    /// The ground at `p`, world Y.
+    pub(crate) fn bed_at(&self, p: DVec2) -> Option<f64> {
+        self.bed.as_ref()?.bed_height(WorldPos::from_f64(glam::DVec3::new(p.x, 0.0, p.y))).map(f64::from)
     }
 
     pub fn bodies(&self) -> &[WaterBody] {
@@ -261,18 +315,21 @@ impl WorldspaceWater {
     pub fn set_flow(&mut self, id: &RecordId, field: Arc<crate::FlowField>, first: usize) {
         if let Some(i) = self.bodies.iter().position(|b| b.id == *id) {
             self.flows.insert(u32::try_from(i).expect("body count"), (field, first));
+            self.revision += 1;
         }
     }
 
     /// Every river runs at its points' own speed again.
     pub fn clear_flows(&mut self) {
         self.flows.clear();
+        self.revision += 1;
     }
 
     /// A network's water (RF-6): level, depth and current at every place are the simulation's. `body` names it and gives its
     /// optics; its shape is not read. It answers before the other bodies, where it has water.
     pub fn add_network(&mut self, body: WaterBody, network: Arc<crate::Network>) {
         self.networks.push((body, network));
+        self.revision += 1;
     }
 
     /// The simulated water at `p`.
@@ -287,6 +344,7 @@ impl WorldspaceWater {
 
     pub fn set_bed(&mut self, bed: Option<Arc<dyn BedHeights>>) {
         self.bed = bed;
+        self.revision += 1;
     }
 
     /// The ocean wave twin (sampled by bodies whose `waves.first_cascade` is 0).

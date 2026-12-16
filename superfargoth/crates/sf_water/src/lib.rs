@@ -17,6 +17,7 @@ mod buoyancy_tests;
 pub mod caustics;
 #[cfg(test)]
 mod caustics_tests;
+pub mod cover;
 pub mod flow_field;
 #[cfg(test)]
 mod flow_field_tests;
@@ -57,6 +58,7 @@ pub mod waterline;
 #[cfg(test)]
 mod waterline_tests;
 pub mod wet_tiles;
+pub mod window;
 #[cfg(test)]
 mod wet_tiles_tests;
 
@@ -85,7 +87,9 @@ pub use sspr::{PlaneCandidate, reflection_plane};
 pub use swim::{Medium as SwimMedium, SwimParams, medium as swim_medium};
 pub use twin::{CascadeTwin, WaveSample, WaveTwin, origin_phase, tile_coords};
 pub use underwater::{translucent_water_length, UnderwaterLight, UnderwaterOptics, ViewMediumMode, sun_term, underwater_colour};
+pub use cover::{Cover, CoverMap, CoverSample};
 pub use wet_tiles::WetTiles;
+pub use window::Window;
 
 use sf_coords::WorldPos;
 use sf_world::{RecordRef, Worldspace, WorldspaceId};

@@ -612,6 +612,23 @@ fn riverness_path_links_and_thins_the_ribbon_by_dither() {
     assert!(thin < shade, "the ribbon must thin out before anything is shaded");
 }
 
+/// The foam field's tick (FO-2): its bindings and its uniform are the Rust side's.
+#[test]
+fn the_foam_tick_matches_its_rust_side() {
+    use bevy_render::render_resource::ShaderType;
+    const MODULE: &str = "sf_water_bevy::shaders::water_foam_field";
+    assert_group_matches(MODULE, &[], &crate::foam_field::foam_tick_layout());
+    let module = naga::front::wgsl::parse_str(&compile(MODULE, &[]).expect("compiles")).expect("parses");
+    let span = |member: &str| {
+        module.types.iter().find_map(|(_, ty)| match &ty.inner {
+            naga::TypeInner::Struct { members, span } if members.iter().any(|m| m.name.as_deref() == Some(member)) => Some(u64::from(*span)),
+            _ => None,
+        })
+    };
+    assert_eq!(span("rates2"), Some(crate::foam_field::FoamTick::min_size().get()));
+    assert_eq!(span("ends"), Some(crate::foam_field::FoamSourceGpu::min_size().get()));
+}
+
 /// Group 0 of a compiled shader against its Rust bind group layout: one global per entry at the
 /// entry's binding, of the entry's kind (uniform buffer, texture, sampler), and nothing else.
 fn assert_group_matches(module: &str, defs: &[&str], layout: &bevy_render::render_resource::BindGroupLayoutDescriptor) {

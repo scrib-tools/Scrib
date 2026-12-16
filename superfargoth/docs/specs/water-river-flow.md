@@ -140,6 +140,15 @@ Every good open or shipped foam is one chain: sources, a carried field, a tiled 
 2. *FO-2, the field.* World-space tiers round the camera (near fine, far coarse: one small grid shows a square without foam) holding fresh and settled foam; carried by the
    current, each dying at its own rate (data). Sources are a list: wave crests, breaking and shallow shore water, the simulation's agitation, things standing in the water,
    later falls and wakes. Replaces the shore band, the constant contact line and the speed foam.
+   *State 2026-12-16, not in the game yet:* built and tested are the window, the water under it and the tick; the pass, the settings and the material's read are left.
+   - *Window:* `sf_water::Window`, texels fixed in the world, moved by whole texels: the texture is read back `shift_from` texels further. Corners are world texel counts in integers, so the floating origin only enters as `low() - origin`.
+   - *Water under the grid:* `WorldspaceWater::cover()` (a cheap copy for another thread) and `Cover::map(window)`: level, depth, current, agitation, sea. Filled on the CPU, not by drawing the meshes: it is the query swimming uses, so any water works
+     without a mesh pipeline per vertex layout, and it is independent of the foam window, so it can be made off the frame. Waters over each other: the query's order (network, then priority), so what you swim in is what foams; the field keeps the
+     level, so the material can tell another water at the same place. A ribbon has no simulated agitation: the same measure is taken from its slope, speed and depth.
+   - *Tick:* `water_foam_field.wesl`, `sf_water_bevy::foam_field`. Values: all foam and its fresh part (godot-csharp's pair, not two separate stores). Births per second against losses per second, so it stays in 0..1 and needs no `max`. Read linearly: a clamped
+     Catmull-Rom lagged 8 % (0.915 m in 1 s at 1 m/s). Nothing held (new edge, jump): the far tier, else births against losses.
+   - *Decided for the rest:* near 512 texels of 0.25 m, far 512 of 2 m ticking every fourth time; contact at standing things stays screen-space in the material, only where the scene is clearly above the known bed and scaled by how the water moves;
+     beyond the far tier today's amount; thin amounts get no curve (0.1 covers 0.04: foam that dies exponentially must end somewhere).
 3. *FO-3, far rivers.* The network's mesh holds the resting *amount* only (the pattern stays the texture's); the field takes over near the camera without an edge.
 4. *Later:* foam and wetness left on sand.
 

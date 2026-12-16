@@ -25,8 +25,11 @@ mod caustics_below;
 mod caustics_tests;
 mod flow;
 pub mod foam;
+pub mod foam_field;
 #[cfg(test)]
 mod foam_tests;
+#[cfg(test)]
+mod foam_field_gpu_tests;
 #[cfg(test)]
 mod foam_gpu_tests;
 #[cfg(test)]
@@ -628,6 +631,7 @@ impl Plugin for WaterPlugin {
         load_shader_library!(app, "shaders/water_foam.wesl");
         embedded_asset!(app, "shaders/water_material.wesl");
         embedded_asset!(app, "shaders/water_fft.wesl");
+        embedded_asset!(app, "shaders/water_foam_field.wesl");
         embedded_asset!(app, "shaders/water_gate.wesl");
         embedded_asset!(app, "shaders/water_mips.wesl");
         embedded_asset!(app, "shaders/water_snapshot.wesl");
