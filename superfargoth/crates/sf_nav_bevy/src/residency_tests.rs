@@ -235,16 +235,18 @@ fn baked_tiles_follow_the_anchor() {
     // x = 12 (tile 1), load 16 m: tiles -1..=3 of row 0 (12 m to the farthest; -1 is unbaked),
     // x -1..=3 at z = +-1 (4 m off the row) and x 0..=2 at z = +-2 (12 m off), all unbaked: 21
     // tiles. Two reads at once, nearest first: tile 1, then tile 0 (4 m, first in tile order).
-    // A read lands the frame after it started; its tile is added that frame.
+    // A read lands the frame after it started, or at once when it is quick; its tile is added that frame.
     let mut now = 1.0;
     let here = loc(12.0, 4.0);
     step(&mut app, now, Some(here.clone()));
-    assert!(resident(&app).is_empty(), "reads only started");
+    // (A read on another thread can be done before its own frame ends: at most the two started are in.)
     let r = ring(&app);
-    assert_eq!((r.pending, r.reading), (21, 2));
+    assert!(resident(&app).iter().all(|x| [0, 1].contains(x)), "nearest first: {r:?}");
+    assert!(r.reading + resident(&app).len() <= 2, "two reads at once: {r:?}");
+    assert_eq!(r.pending + r.resident + r.unbaked, 21);
     now += 0.01;
     step(&mut app, now, Some(here.clone()));
-    assert_eq!(resident(&app), vec![0, 1]);
+    assert!(resident(&app).starts_with(&[0, 1]), "{:?}", resident(&app));
     // Two reads per two frames (started in one tick, reported and added the next): 21 tiles in 22.
     for _ in 0..24 {
         now += 0.01;
