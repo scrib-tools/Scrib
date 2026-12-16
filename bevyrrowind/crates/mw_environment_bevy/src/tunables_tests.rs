@@ -6,7 +6,7 @@
 use bevy_app::App;
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 
-use crate::{breath, swim, water, worldgen_water};
+use crate::{breath, swim, water, water_network, worldgen_water};
 
 #[test]
 fn every_lane_tunable_is_registered_by_the_water_setup() {
@@ -15,6 +15,7 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     let mut shore = mw_water::shore_settings();
     water::shore_tunables(&mut app, &mut shore);
     let _guide = worldgen_water::settings(&mut app);
+    let _network = water_network::settings(&mut app, None);
     let _swamp = water::enclosed_below(&mut app);
     let _tier = water::bind_quality(&mut app);
     water::bind_gate(&mut app);

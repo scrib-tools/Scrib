@@ -508,6 +508,7 @@ pub fn add(
     // FL-5a: a generated world's lakes and rivers answer the query too (the meshes are `worldgen_water::add`'s).
     // FL-4b: the river joins are resolved once; the query and the mesh bake share the splines.
     let guide_settings = crate::worldgen_water::settings(app);
+    crate::water_network::settings(app, None);
     let resolved = inputs.guide.as_ref().filter(|_| guide_settings.on).map(|guide| {
         let resolved = crate::worldgen_water::resolved(guide, &guide_settings.flow, &guide_settings.joins);
         info!("{}", resolved.summary());

@@ -90,8 +90,8 @@ pub struct NetworkStatus {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkView(pub usize);
 
-/// The solve's tunables, registered and read (Restart).
-fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
+/// The solve's tunables, registered (by the water setup too: every world has them) and read (Restart).
+pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
     let [cell, manning, film, courant, rest, share, outflow] = [
         &network::NETWORK_CELL_M,
         &network::NETWORK_MANNING_N,
