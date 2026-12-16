@@ -6,7 +6,8 @@
 //! two effects as children, out of reach they go. Presentation only.
 //!
 //! Lit on the CPU, a fall at a time: the directional lights toward the eye (water lets light through forward) and the sky's share.
-//! No shadows and no fog yet.
+//! What the land keeps of a light comes from the host ([`FallShade`]); other shadows do not reach the spray. Fogged like every
+//! translucent, from [`TranslucentFog`] (not the water's own fog: with the eye right at the waterline the spray takes the air's).
 
 mod effects;
 mod settings;
@@ -21,11 +22,11 @@ use bevy_asset::{Assets, Handle};
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
-use bevy_hanabi::{EffectAsset, EffectProperties, EffectSpawner, HanabiPlugin, ParticleEffect, SpawnerSettings};
+use bevy_hanabi::{EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, HanabiPlugin, ParticleEffect, SpawnerSettings};
 use bevy_light::{AmbientLight, GlobalAmbientLight};
 use bevy_math::{DVec2, DVec3, Quat, Vec3, Vec4};
 use bevy_transform::components::{GlobalTransform, Transform};
-use sf_render_order_bevy::DrawBand;
+use sf_render_order_bevy::{DrawBand, RenderOrderPlugin, TranslucentFog};
 use sf_water::network::spray::{Spray, nearest, share_of_cap};
 use sf_water::underwater::sun_term;
 use sf_water::waterline::Drive;
@@ -44,8 +45,8 @@ const FALLS: usize = 16; // tunables: const (capacity: each has its slab of GPU 
 const DRAG: [f32; 2] = [0.7, 1.2]; // tunables: const (physics: the air's drag, by order of magnitude)
 /// The wind a couple of metres over the ground as a share of the wind at 10 m.
 const WIND_LOW: f32 = 0.6; // tunables: const (physics: the log profile, ln(1.5 / 0.1) / ln(10 / 0.1))
-/// Opacity of one card's middle.
-const OPACITY: [f32; 2] = [0.5, 0.16]; // tunables: const (units: what an amount of 1 means)
+/// Opacity of a droplet card's middle.
+const DROP_OPACITY: f32 = 0.5; // tunables: const (units: what `water.fall.spray.amount` 1 means)
 /// A fall with more water than its slab can show gets wider cards instead, up to this much.
 const WIDEST: f64 = 3.0; // tunables: const (maths: bound of the compensation)
 /// The share of the reach over which spray fades out.
@@ -53,8 +54,46 @@ const FADE: f32 = 0.25; // tunables: const (maths: no popping at the reach)
 
 /// One sheet of falling water that can spray: at the middle of its foot, turned by [`facing`].
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
-#[require(Transform, Visibility)]
+#[require(Transform, Visibility, Shaded)]
 pub struct FallSpray(pub Spray);
+
+/// How far toward a light the land is searched, and at how many places.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadeMarch {
+    pub reach_m: f32,
+    pub steps: u32,
+}
+
+/// How much of a light that comes from `toward` (unit, world) the land lets through to this fall, 0 to 1.
+pub type ShadeFn = std::sync::Arc<dyn Fn(Vec3, ShadeMarch) -> f32 + Send + Sync>;
+
+/// Beside a [`FallSpray`]: what the land does to its light, asked for each directional light. Without it nothing shades the fall.
+#[derive(Component, Clone)]
+pub struct FallShade(pub ShadeFn);
+
+/// What [`FallShade`] last said: asked again only once the light has turned.
+#[derive(Component, Clone, Default)]
+struct Shaded {
+    march: Option<ShadeMarch>,
+    lights: Vec<(Vec3, f32)>,
+}
+
+impl Shaded {
+    /// A light turned by less than this moves no shadow a fall could show: 4 cm a hundred metres from what casts it.
+    const SAME: f32 = 4e-4; // tunables: const (maths: cache tolerance, radians)
+
+    fn of(&mut self, shade: &ShadeFn, march: ShadeMarch, lights: &[(Vec3, Vec3)]) -> Vec<f32> {
+        if self.march != Some(march) || self.lights.len() != lights.len() {
+            *self = Self { march: Some(march), lights: vec![(Vec3::ZERO, 1.0); lights.len()] };
+        }
+        for ((seen, share), (_, toward)) in self.lights.iter_mut().zip(lights) {
+            if seen.distance(*toward) > Self::SAME {
+                (*seen, *share) = (*toward, shade(*toward, march).clamp(0.0, 1.0));
+            }
+        }
+        self.lights.iter().map(|(_, share)| *share).collect()
+    }
+}
 
 /// The turn of a [`FallSpray`]: its own +Z is the way the water leaves the lip (world XZ).
 #[must_use]
@@ -74,6 +113,10 @@ impl Plugin for WaterFxPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<HanabiPlugin>() {
             app.add_plugins(HanabiPlugin);
+        }
+        // Holds `TranslucentFog`.
+        if !app.is_plugin_added::<RenderOrderPlugin>() {
+            app.add_plugins(RenderOrderPlugin);
         }
         app.init_resource::<WaterSpraySettings>().add_systems(Update, spray);
     }
@@ -120,30 +163,31 @@ pub(crate) fn plan(sprays: &[Spray], eye: DVec3, set: &WaterSpraySettings) -> Ve
 }
 
 /// What a white cloud of drops sends to the eye (`to_eye`: unit, from the fall), before exposure: each light scattered all round, with
-/// a forward lobe (the sun behind it makes it shine), and the sky's light.
-pub(crate) fn light_of(lights: &[(Vec3, Vec3)], ambient: Vec3, sky_fill: f32, to_eye: Vec3) -> Vec3 {
+/// a forward lobe (the sun behind it makes it shine), and the sky's light. `shares`: what the land lets through of each light; the
+/// sky's light comes from all round and stays.
+pub(crate) fn light_of(lights: &[(Vec3, Vec3)], shares: &[f32], ambient: Vec3, sky_fill: f32, to_eye: Vec3) -> Vec3 {
     const G: f32 = 0.7; // tunables: const (physics: Henyey-Greenstein of water drops, after many scatterings)
-    let scattered = |&(light, toward): &(Vec3, Vec3)| {
+    let scattered = |(k, &(light, toward)): (usize, &(Vec3, Vec3))| {
         // A light at the horizon goes out over a degree or so, not in one frame.
         let up = (toward.y / 0.02).clamp(0.0, 1.0);
         let forward = -toward.dot(to_eye);
         let lobe = (1.0 - G * G) / (4.0 * std::f32::consts::PI * (1.0 + G * G - 2.0 * G * forward).max(1e-3).powf(1.5));
-        light * up * (0.5 * std::f32::consts::FRAC_1_PI + 0.25 * lobe)
+        light * shares.get(k).copied().unwrap_or(1.0) * up * (0.5 * std::f32::consts::FRAC_1_PI + 0.25 * lobe)
     };
-    lights.iter().map(scattered).sum::<Vec3>() + ambient + lights.iter().map(|&(light, toward)| sun_term(light, toward)).sum::<Vec3>() * sky_fill.max(0.0)
+    lights.iter().enumerate().map(scattered).sum::<Vec3>() + ambient + lights.iter().map(|&(light, toward)| sun_term(light, toward)).sum::<Vec3>() * sky_fill.max(0.0)
 }
 
-/// The look of one kind at one fall.
+/// The look of one kind at one fall, in its air: the wind in its own frame, the fog's params.
 #[allow(clippy::cast_possible_truncation)]
-pub(crate) fn look(kind: Kind, s: &Spray, grow: f64, set: &WaterSpraySettings, light: Vec3, seen: f32, wind: Vec3) -> Look {
+pub(crate) fn look(kind: Kind, s: &Spray, grow: f64, set: &WaterSpraySettings, light: Vec3, seen: f32, (wind, fog): (Vec3, Vec4)) -> Look {
     let rise = s.rise() as f32 * set.mist_height.max(0.0);
     let size = set.size.max(0.05) * grow as f32;
-    let (size, life) = match kind {
-        Kind::Drops => (DROP_M * size, flight(s) as f32 * 2.0),
-        Kind::Mist => ((0.4 + 0.7 * rise) * size, set.mist_life_s.max(0.1)),
+    let (size, life, alpha) = match kind {
+        Kind::Drops => (DROP_M * size, flight(s) as f32 * 2.0, DROP_OPACITY),
+        Kind::Mist => ((0.4 + 0.7 * rise) * size, set.mist_life_s.max(0.1), set.mist_opacity.clamp(0.0, 1.0)),
     };
     let k = kind as usize;
-    Look { shape: Vec4::new(s.width as f32, s.drop as f32, s.run as f32, s.time as f32), light, seen, wind: wind * WIND_LOW, drag: DRAG[k], size, life, alpha: OPACITY[k], rise }
+    Look { shape: Vec4::new(s.width as f32, s.drop as f32, s.run as f32, s.time as f32), light, seen, wind: wind * WIND_LOW, drag: DRAG[k], size, life, alpha, rise, fog }
 }
 
 /// Where the particles of `look` can be, in the fall's frame.
@@ -161,8 +205,8 @@ pub(crate) fn bounds(kind: Kind, look: &Look) -> Aabb {
 
 type Eyes<'w, 's> =
     Query<'w, 's, (&'static GlobalTransform, Option<&'static RenderLayers>, Option<&'static AmbientLight>, Option<&'static WaterMedium>), With<WaterCamera>>;
-type Falls<'w, 's> = Query<'w, 's, (Entity, &'static FallSpray, &'static GlobalTransform, Option<&'static RenderLayers>, Option<&'static Children>)>;
-type Driven<'w, 's> = Query<'w, 's, (&'static Cards, &'static mut EffectProperties, Option<&'static mut EffectSpawner>, &'static mut Aabb)>;
+type Falls<'w, 's> = Query<'w, 's, (Entity, &'static FallSpray, &'static GlobalTransform, Option<&'static RenderLayers>, Option<&'static Children>, Option<&'static FallShade>)>;
+type Driven<'w, 's> = Query<'w, 's, (&'static Cards, &'static mut EffectProperties, Option<&'static mut EffectSpawner>, &'static mut Aabb, &'static EffectMaterial)>;
 
 /// The resources the spray is told by.
 #[derive(bevy_ecs::system::SystemParam)]
@@ -172,6 +216,7 @@ struct Around<'w> {
     medium: Option<Res<'w, WaterMediumSettings>>,
     ambient: Option<Res<'w, GlobalAmbientLight>>,
     wind: Option<Res<'w, WaterWind>>,
+    fog: Res<'w, TranslucentFog>,
 }
 
 /// Gives the nearest falls their effects, takes them from the others, and tells each what to do this frame.
@@ -181,7 +226,7 @@ fn spray(
     around: Around,
     eyes: Eyes,
     falls: Falls,
-    mut driven: Driven,
+    (mut driven, mut shaded): (Driven, Query<&mut Shaded>),
     lights: Query<LightItem>,
     mut assets: ResMut<Assets<EffectAsset>>,
     mut handles: Local<Option<[Handle<EffectAsset>; 2]>>,
@@ -193,11 +238,11 @@ fn spray(
     let eye = eye_at.translation();
     let layers = layers.cloned().unwrap_or_default();
     // Another world's falls stand in their own space.
-    let here: Vec<_> = falls.iter().filter(|(.., l, _)| l.cloned().unwrap_or_default().intersects(&layers)).collect();
+    let here: Vec<_> = falls.iter().filter(|(_, _, _, l, ..)| l.cloned().unwrap_or_default().intersects(&layers)).collect();
     let sprays: Vec<Spray> = here.iter().map(|(_, f, at, ..)| Spray { at: at.translation().as_dvec3(), ..f.0 }).collect();
     let none = around.quality.as_deref() == Some(&WaterQuality::Low) || under.is_some_and(|m| m.drive == Drive::Deep);
     let plans = if none { Vec::new() } else { plan(&sprays, eye.as_dvec3(), &around.set) };
-    for (i, (.., children)) in here.iter().enumerate() {
+    for (i, (.., children, _)) in here.iter().enumerate() {
         if !plans.iter().any(|p| p.fall == i) {
             for child in children.iter().flat_map(|c| c.iter()).filter(|c| driven.contains(*c)) {
                 commands.entity(child).despawn();
@@ -212,18 +257,29 @@ fn spray(
     let sky_fill = around.medium.as_ref().map_or_else(|| WaterMediumSettings::default().sky_fill, |m| m.sky_fill);
     let wind = around.wind.as_ref().and_then(|w| w.weather).unwrap_or_default();
     let wind = Vec3::new(wind.x, 0.0, wind.y);
+    let march = ShadeMarch { reach_m: around.set.shade_reach_m, steps: u32::try_from(around.set.shade_steps).unwrap_or(0) };
     let handles = handles.get_or_insert_with(|| [Kind::Drops, Kind::Mist].map(|k| assets.add(effects::asset(k))));
     for p in plans {
-        let (entity, fall, at, layers, children) = here[p.fall];
+        let (entity, fall, at, layers, children, shade) = here[p.fall];
         let to_eye = eye - at.translation();
         let reach = around.set.reach_m.max(1.0);
         let seen = ((reach - to_eye.length()) / (FADE * reach)).clamp(0.0, 1.0);
-        let light = light_of(&pairs, ambient, sky_fill, to_eye.normalize_or(Vec3::Y));
+        let shares = match (shade, shaded.get_mut(entity)) {
+            (Some(shade), Ok(mut shaded)) => shaded.of(&shade.0, march, &pairs),
+            _ => Vec::new(),
+        };
+        let light = light_of(&pairs, &shares, ambient, sky_fill, to_eye.normalize_or(Vec3::Y));
         let local_wind = at.rotation().inverse() * wind;
-        let looks = [Kind::Drops, Kind::Mist].map(|k| look(k, &fall.0, p.grow[k as usize], &around.set, light, seen, local_wind));
+        let looks = [Kind::Drops, Kind::Mist].map(|k| look(k, &fall.0, p.grow[k as usize], &around.set, light, seen, (local_wind, around.fog.params)));
         let mut has = false;
         for child in children.iter().flat_map(|c| c.iter()) {
-            let Ok((cards, properties, spawner, mut aabb)) = driven.get_mut(child) else { continue };
+            let Ok((cards, properties, spawner, mut aabb, material)) = driven.get_mut(child) else { continue };
+            // The fog's owner made another volume (its grid changed). Hanabi drops an effect's properties when the material of a
+            // live one changes: new effects instead.
+            if material.images.first() != Some(&around.fog.volume) {
+                commands.entity(child).despawn();
+                continue;
+            }
             has = true;
             let k = cards.0 as usize;
             looks[k].write(properties);
@@ -246,6 +302,7 @@ fn spray(
                 ParticleEffect::new(handles[k].clone()),
                 EffectSpawner::new(&rate),
                 looks[k].properties(),
+                EffectMaterial { images: vec![around.fog.volume.clone()] },
                 bounds(kind, &looks[k]),
                 // Blended with the other translucents, by the foot's distance.
                 DrawBand::Sorted,

@@ -54,3 +54,11 @@ fn sorted_band_keeps_bevys_key() {
     let ours = DrawBand::Sorted.sorting_info(info, Vec3::ZERO).sort_distance(&range);
     assert!((ours - info.sort_distance(&range)).abs() < 1e-6);
 }
+
+/// The one function a shader of text takes: whole, and without anything else of the module.
+#[test]
+fn the_fog_lookup_is_cut_out_whole() {
+    let text = froxel_fog_lookup_text();
+    assert_eq!(text.matches("fn ").count(), 1, "{text}");
+    assert!(text.ends_with('}') && text.matches('{').count() == text.matches('}').count() && text.contains("textureSampleLevel"), "{text}");
+}

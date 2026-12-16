@@ -1338,7 +1338,7 @@
             description: "One water (water-river-flow.md RF-6b): a lake, its outlet, a river with a riffle, an island, rocks, a narrow and a step, a side river and a delta into a pool, simulated as one until it rests and drawn as one mesh; the bottom line tells while the water still runs. Panel: what the surface shows (water, level, current, agitation) (cameras overview, island, step, delta)",
             look_for: "no seam from the lake to the pool; the water parts round the island and the rocks",
             flags: ["--weather", "clear"],
-            checks: ["WA-29", "WA-36", "WA-35", "WA-34", "WA-33"],
+            checks: ["WA-29", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33"],
         ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
         (

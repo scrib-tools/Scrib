@@ -14,6 +14,7 @@ use bevy::render::{RenderApp, RenderPlugin};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::ExitCondition;
 use bevy_hanabi::EffectSpawner;
+use sf_render_order_bevy::TranslucentFog;
 use sf_water_bevy::WaterCamera;
 
 use crate::effects::Kind;
@@ -87,6 +88,77 @@ fn pipelines(app: &App) -> (Vec<String>, usize) {
 
 fn cards(app: &mut App) -> usize {
     app.world_mut().query::<&Cards>().iter(app.world()).count()
+}
+
+/// An even fog of 1 a metre and the colour `FOG`, as the fog's owner would write it from 0.5 m to 200 m: slice `i` holds what lies
+/// before `near (reach / near)^((i + 1) / n)`. Read with `near` and `reach` both `k` times as far it is a fog of 1 / `k`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+fn volume() -> Image {
+    let texel = |i: u32| {
+        let t = (-0.5 * 400_f32.powf((i + 1) as f32 / SLICES as f32)).exp();
+        [FOG[0] * (1.0 - t), FOG[1] * (1.0 - t), FOG[2] * (1.0 - t), t].map(|v| (v * 255.0).round() as u8)
+    };
+    let mut image = Image::new(
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: SLICES },
+        wgpu::TextureDimension::D3,
+        (0..SLICES).flat_map(texel).collect(),
+        TextureFormat::Rgba8Unorm,
+        bevy::asset::RenderAssetUsages::all(),
+    );
+    image.sampler = bevy::image::ImageSampler::linear();
+    image
+}
+
+const SLICES: u32 = 64;
+const FOG: [f32; 3] = [0.05, 0.1, 0.2];
+
+/// Before a wall lost in the same fog, what is left of the spray against it is the fog's transmittance at the fall: as of anything
+/// opaque there. Nothing is left in dense fog, and clear air changes no pixel.
+fn fog(app: &mut App, target: &Handle<Image>, sun: Entity, hide: &dyn Fn(&mut App, Kind, bool)) {
+    app.world_mut().get_mut::<DirectionalLight>(sun).unwrap().illuminance = 2_000.0;
+    app.insert_resource(ClearColor(Color::linear_rgb(FOG[0], FOG[1], FOG[2])));
+    let unfogged = app.world().resource::<TranslucentFog>().clone();
+    let volume = app.world_mut().resource_mut::<Assets<Image>>().add(volume());
+    let set = |app: &mut App, fog: f32| {
+        #[allow(clippy::cast_precision_loss)]
+        let params = if fog > 0.0 { Vec4::new(0.5 / fog, 200.0 / fog, SLICES as f32, 1.0) } else { sf_render_order_bevy::NO_FOG };
+        app.insert_resource(TranslucentFog { volume: volume.clone(), params });
+    };
+    // Another volume: the effects start again, and fill up again.
+    set(app, 0.0);
+    shoot(app, target, 360);
+    let mut in_fog = |fog: f32| {
+        set(app, fog);
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        for _ in 0..4 {
+            app.update();
+        }
+        let all = shoot(app, target, 0);
+        hide(app, Kind::Mist, true);
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        for _ in 0..4 {
+            app.update();
+        }
+        let drops = shoot(app, target, 0);
+        hide(app, Kind::Mist, false);
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        (all, drops)
+    };
+    let (first, none, clear, some, dense) = (in_fog(0.0), in_fog(0.0), in_fog(1e-6), in_fog(0.1), in_fog(1.0));
+    app.insert_resource(unfogged);
+    app.insert_resource(ClearColor(Color::BLACK));
+    let against = |s: &Shot| s.mean(110..210, 60..145) - s.mean(0..20, 0..180);
+    let left = |s: &(Shot, Shot)| [against(&s.0) / against(&none.0), against(&s.1) / against(&none.1)];
+    // The foot is 12.4 m away, its mist and droplets a metre or two to both sides.
+    let opaque = (-1.24_f32).exp();
+    let (clear_by, again) = ([none.0.apart(&clear.0), none.1.apart(&clear.1)], first.0.apart(&none.0));
+    let gone = (0..SIZE.x * SIZE.y).map(|i| dense.0.0[i as usize][0].abs_diff(dense.0.0[0][0])).max();
+    let ([all, drops], lost) = (left(&some), left(&dense));
+    eprintln!("fog: stands out by {:.3} (droplets {:.4}) without; in fog that leaves {opaque:.2} of an opaque thing there: {all:.2} (droplets {drops:.2}); in dense fog {lost:.3?}, {gone:?}/255 in a pixel; clear air changes {clear_by:?}, the same once more {again:?}", against(&none.0), against(&none.1));
+    assert!(against(&none.0) > 0.05 && (all - opaque).abs() < 0.06 && (drops - opaque).abs() < 0.08, "{all} {drops} for {opaque}");
+    assert!(lost.iter().all(|l| l.abs() < 0.03) && gone <= Some(2), "{lost:?} {gone:?}");
+    // Two pictures of the same moment differ by a few 1/255 themselves.
+    assert!(left(&clear).iter().all(|l| (l - 1.0).abs() < 0.02) && clear_by.iter().all(|s| s.0 <= again.0 + 6), "{clear_by:?} {again:?}");
 }
 
 #[test]
@@ -183,6 +255,8 @@ fn the_spray_is_drawn_by_the_real_renderer() {
     let night = shoot(&mut app, &target, 5).mean(foot.clone(), 100..145);
     eprintln!("mist alone {mist:.3} of {over:.3}, droplets alone {drops:.4}, {sheet:.4} higher up; by a full moon {night:.6}: day is {:.0} times as bright", over / night.max(1e-6));
     assert!(mist > 0.02 && drops > 0.002 && night < 0.002, "{mist} {drops} {night}");
+
+    fog(&mut app, &target, sun, &hide);
 
     // Switched off: gone, picture black; on again and out of reach: none; pipelines still clean.
     app.world_mut().get_mut::<DirectionalLight>(sun).unwrap().illuminance = 10_000.0;

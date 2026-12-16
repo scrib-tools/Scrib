@@ -397,13 +397,22 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-37: Waterfall spray: droplets and mist (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
+
+Status: awaiting owner 2026-12-17 (built overnight, nobody has looked).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `high-fall` (the gorge) and `step` (the main fall).
+Panel (Insert), section "Waterfalls": Droplets and mist = the A/B (on at launch); How much spray, How thick the mist is, How high the mist stands.
+Questions: the 4 in the kit (droplets and mist where the water lands; drifts with the wind, no hard edge at pool, rock or sheet; lit like the land round it, dull in the gorge's shade, dark at night; believable from afar).
+Known: the mist's thickness is a guess (it outshines the droplets about 30 to 1 at the foot). Only the ground shades the spray, not rocks or trees. None on water quality Low or with the eye under water; gone past 150 m. GPU time not measured.
+Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (the falls spray), `the_gorge_shades_the_high_fall_from_a_low_sun` (lit only from 5 to 67 degrees of sun up, by where it stands), `the_river_labs_panel_binds_the_game`, `fall_spray_tunables_bind_live`, `the_spray_is_drawn_by_the_real_renderer` (drawn, fogged, dark at night).
+
 ### WA-36: Waterfalls (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
 
 Status: awaiting owner 2026-12-17 (built overnight, nobody has looked).
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `step` (the main fall) and `high-fall` (the gorge).
 Panel (Insert), section "Waterfalls": Falling water = the A/B (on at launch); White water, How torn, Width of the strands, Length of the streaks, Foam where it lands, Rings where it lands.
 Questions: the 4 in the kit (one water over the edge; speed; white and torn where thin and fast; no hard line at rock and pool, white foam at the foot that drifts off with the current, rings spreading over the pool). Stand at the foot of the high fall (camera `high-fall`) and move the two foot sliders.
-Known: no spray or mist yet (foam and rings at the foot are in, RF-6 step c). The falling pattern has no motion vectors (as the rivers), so DLSS or TAA may soften it.
+Known: spray and mist are WA-37 (foam and rings at the foot are in, RF-6 step c). The falling pattern has no motion vectors (as the rivers), so DLSS or TAA may soften it.
 Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (five sheets placed on the lips, shown, hidden by the switch), `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `a_sheet_is_drawn_by_the_real_renderer`, `a_pulsing_plunge_sends_out_rings_and_a_steady_one_makes_a_still_dip`, `a_falls_foot_makes_foam_that_drifts_off_with_the_current_and_none_on_dry_ground`, `the_field_runs_in_the_renderer_and_every_water_draws_with_it` (a fall wakes the window, out of reach it sleeps).
 
 ### WA-35: Water that reacts (RF-5; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-5)

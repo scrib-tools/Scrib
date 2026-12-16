@@ -9,4 +9,5 @@
     }
     let left = 1.0 - particle.age / particle.lifetime;
     particle.hdr_color = vec4(s.light.rgb, s.light.a * s.look.z * smoothstep(0.0, 0.05, particle.age) * smoothstep(0.0, 0.3, left));
+    particle.f32x4_0 = s.fog;
 }

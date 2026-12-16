@@ -26,6 +26,7 @@ use sf_water::network::{self, Inflow, NetworkError, Outlet, Rest};
 use sf_water::{Fall, FallSheet, SheetSettings, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
 use sf_water_bevy::fall::WaterFallSettings;
 use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
+pub use sf_water_fx_bevy::ShadeMarch;
 use sf_world::WorldspaceId;
 use sf_world_bevy::WorldspaceRegistry;
 use sf_world_bevy::big_space::prelude::Stationary;
@@ -69,6 +70,8 @@ struct Solved {
 #[derive(Resource)]
 struct Job {
     worldspace: WorldspaceId,
+    /// For what the land shades ([`shade`]).
+    ground: GroundFn,
     work: Option<JoinHandle<Result<Solved, NetworkError>>>,
 }
 
@@ -158,9 +161,9 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
 pub fn add(app: &mut App, waters: Waters) {
     let (set, sheet) = (settings(app, waters.cell_m), sheet_settings(app));
     let show = app.add_tunable(&SHOW).id();
-    let worldspace = waters.worldspace.clone();
+    let (worldspace, ground) = (waters.worldspace.clone(), waters.ground.clone());
     let work = std::thread::Builder::new().name("water-network".into()).spawn(move || solve(&waters, &set, &sheet)).expect("spawn the water network thread");
-    app.insert_resource(Job { worldspace, work: Some(work) })
+    app.insert_resource(Job { worldspace, ground, work: Some(work) })
         .insert_resource(Show(show))
         .insert_resource(NetworkStatus { line: "The water is running until it rests...".into(), ..NetworkStatus::default() })
         .add_systems(Update, (arrive, view).chain())
@@ -251,9 +254,11 @@ fn arrive(
     }
     // Each at its own foot, looking downstream.
     for spray in sprays {
-        let (cell, at) = sf_world_bevy::to_grid(WorldPos::from_f64(spray.at + DVec3::new(origin.x, 0.0, origin.y)));
+        let foot = spray.at + DVec3::new(origin.x, 0.0, origin.y);
+        let (cell, at) = sf_world_bevy::to_grid(WorldPos::from_f64(foot));
         let at = at.with_rotation(sf_water_fx_bevy::facing(spray.along));
-        commands.spawn((NetworkSpray, sf_water_fx_bevy::FallSpray(spray), cell, at, Stationary, RenderLayers::layer(entry.layer), ChildOf(entry.root), Visibility::Hidden));
+        let shade = shade(job.ground.clone(), foot, spray.rise());
+        commands.spawn((NetworkSpray, sf_water_fx_bevy::FallSpray(spray), shade, cell, at, Stationary, RenderLayers::layer(entry.layer), ChildOf(entry.root), Visibility::Hidden));
     }
     let plain = materials.add(StandardMaterial { unlit: true, double_sided: true, cull_mode: None, ..StandardMaterial::default() });
     let speeds: Vec<f32> = mesh.current.iter().map(|c| c[0].hypot(c[1])).collect();
@@ -267,6 +272,28 @@ fn arrive(
     }
     status.rest = Some(rest);
     (status.cells, status.seconds) = (cells, seconds);
+}
+
+/// What the land lets through of a light to the spray at `foot`: the ground's shadow height there toward the light
+/// ([`sf_terrain_bevy::sf_terrain::shadow`], as the far shadow map has it), against the spray from the water up to `rise`. The ground
+/// alone: no rocks, trees or houses.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn shade(ground: GroundFn, foot: DVec3, rise: f64) -> sf_water_fx_bevy::FallShade {
+    use sf_terrain_bevy::sf_terrain::shadow::{ShadowMarch, shadow_height, visibility};
+    /// Half the sun's disc, metres of penumbra for a metre to what casts the shadow.
+    const PENUMBRA: f32 = 0.005; // tunables: const (physics: the sun is 0.53 degrees wide)
+    /// The first look at the ground, metres from the foot.
+    const FIRST: f64 = 1.0; // tunables: const (maths: closer is the spray's own cliff and pool)
+    sf_water_fx_bevy::FallShade(Arc::new(move |toward, march| {
+        if f64::from(march.reach_m) <= FIRST {
+            return 1.0;
+        }
+        let height = |x: f64, z: f64| ground(DVec2::new(x, z)).map(|h| h as f32);
+        let march = ShadowMarch { steps: march.steps, first: FIRST, reach: f64::from(march.reach_m) };
+        let high = shadow_height(&height, [foot.x, foot.z], toward.as_dvec3().to_array(), march);
+        [0.1, 0.5, 1.0].iter().map(|k| visibility(high, (foot.y + k * rise) as f32, PENUMBRA)).sum::<f32>() / 3.0
+    }))
 }
 
 /// What shows with the falling water.
@@ -324,4 +351,31 @@ fn paint(values: &[f32], from_lowest: bool) -> ([f32; 2], Vec<[f32; 4]>) {
     // Blue, cyan, green, yellow, red.
     let ramp = |t: f32| [(4.0 * t - 2.0).clamp(0.0, 1.0), (2.0 - (4.0 * t - 2.0).abs()).clamp(0.0, 1.0), (2.0 - 4.0 * t).clamp(0.0, 1.0), 1.0];
     ([low, high], values.iter().map(|v| ramp(((v - low) / (high - low)).clamp(0.0, 1.0))).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_math::Vec3;
+
+    /// A fall with a 60 m wall 30 m east of its foot: the low sun behind the wall does not reach it, a sun over the wall or from
+    /// the west does, and the edge of the shadow passes over it without a jump.
+    #[test]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::float_cmp)] // small counts; exact zeros and ones
+    fn a_wall_toward_the_sun_shades_the_spray() {
+        let ground: GroundFn = Arc::new(|p| (p.x.abs() < 500.0).then_some(if p.x > 30.0 { 60.0 } else { 0.0 }));
+        let shade = shade(ground, DVec3::ZERO, 3.0).0;
+        let march = ShadeMarch { reach_m: 600.0, steps: 40 };
+        let sun = |degrees: f32, west: bool| { let e = degrees.to_radians(); Vec3::new(if west { -e.cos() } else { e.cos() }, e.sin(), 0.0) };
+        assert_eq!((shade(sun(30.0, false), march), shade(sun(30.0, true), march), shade(sun(80.0, false), march)), (0.0, 1.0, 1.0));
+        assert_eq!(shade(sun(30.0, false), ShadeMarch { reach_m: 0.0, ..march }), 1.0, "reach 0: never shaded");
+        assert_eq!(shade(sun(30.0, false), ShadeMarch { reach_m: 20.0, ..march }), 1.0, "the wall is out of reach");
+        let over: Vec<f32> = (0..4000).map(|k| shade(sun(50.0 + 0.01 * k as f32 / 2.0, false), march)).collect();
+        let jump = over.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        let part = over.iter().filter(|v| (0.01..0.99).contains(*v)).count();
+        let t = Instant::now();
+        let asked: f32 = (0..1000).map(|k| shade(sun(20.0 + 0.01 * k as f32, false), march)).sum();
+        println!("the shadow's edge takes {:.2} degrees of sun, {jump:.4} at most in 0.005 degrees; one question {:.2} us ({asked})", part as f32 * 0.005, t.elapsed().as_secs_f64() * 1e3);
+        assert!(over[0] == 0.0 && over[3999] == 1.0 && jump < 0.02, "{jump}");
+    }
 }

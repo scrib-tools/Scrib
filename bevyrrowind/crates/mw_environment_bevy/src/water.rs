@@ -441,7 +441,7 @@ pub(crate) fn enclosed_below(app: &mut App) -> f32 {
 
 /// Falling water (`sf_water_bevy::fall`): `water.falls` and `water.fall.*` live into `WaterFallSettings`.
 fn bind_falls(app: &mut App) {
-    use sf_water_fx_bevy::{WATER_FALL_MIST_HEIGHT, WATER_FALL_MIST_LIFE_S, WATER_FALL_SPRAY, WATER_FALL_SPRAY_AMOUNT, WATER_FALL_SPRAY_CAP, WATER_FALL_SPRAY_REACH_M, WATER_FALL_SPRAY_SIZE, WaterSpraySettings as S};
+    use sf_water_fx_bevy::{WATER_FALL_MIST_HEIGHT, WATER_FALL_MIST_LIFE_S, WATER_FALL_MIST_OPACITY, WATER_FALL_SHADE_REACH_M, WATER_FALL_SHADE_STEPS, WATER_FALL_SPRAY, WATER_FALL_SPRAY_AMOUNT, WATER_FALL_SPRAY_CAP, WATER_FALL_SPRAY_REACH_M, WATER_FALL_SPRAY_SIZE, WaterSpraySettings as S};
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::fall_foot::{WaterFootSettings as T, WATER_FALL_FOAM, WATER_FALL_NEAR, WATER_FALL_PLUNGE, WATER_FALL_PULSE_S};
     use sf_water_bevy::fall::{WATER_FALL_HOLES, WATER_FALL_RELIEF, WATER_FALL_STRAND_M, WATER_FALL_STREAK, WATER_FALL_WHITE, WATER_FALLS, WaterFallSettings as F};
@@ -465,6 +465,9 @@ fn bind_falls(app: &mut App) {
     let _size = app.add_tunable(&WATER_FALL_SPRAY_SIZE).bind_resource(|f: &mut S, v| f.size = v);
     let _life = app.add_tunable(&WATER_FALL_MIST_LIFE_S).bind_resource(|f: &mut S, v| f.mist_life_s = v);
     let _height = app.add_tunable(&WATER_FALL_MIST_HEIGHT).bind_resource(|f: &mut S, v| f.mist_height = v);
+    let _opacity = app.add_tunable(&WATER_FALL_MIST_OPACITY).bind_resource(|f: &mut S, v| f.mist_opacity = v);
+    let _shade = app.add_tunable(&WATER_FALL_SHADE_REACH_M).bind_resource(|f: &mut S, v| f.shade_reach_m = v);
+    let _steps = app.add_tunable(&WATER_FALL_SHADE_STEPS).bind_resource(|f: &mut S, v| f.shade_steps = v);
     let _reach = app.add_tunable(&WATER_FALL_SPRAY_REACH_M).bind_resource(|f: &mut S, v| f.reach_m = v);
     let _cap = app.add_tunable(&WATER_FALL_SPRAY_CAP).bind_resource(|f: &mut S, v| f.cap = v);
 }
@@ -1281,6 +1284,9 @@ mod tests {
             ("water.fall.spray.size", "0.5"),
             ("water.fall.mist_life_s", "8"),
             ("water.fall.mist_height", "1.5"),
+            ("water.fall.mist_opacity", "0.25"),
+            ("water.fall.shade_reach_m", "90"),
+            ("water.fall.shade_steps", "12"),
             ("water.fall.spray.reach_m", "60"),
             ("water.fall.spray.cap", "500"),
         ] {
@@ -1288,7 +1294,7 @@ mod tests {
         }
         app.update();
         let s = *app.world().resource::<WaterSpraySettings>();
-        assert_eq!(s, WaterSpraySettings { on: false, amount: 2.5, size: 0.5, mist_life_s: 8.0, mist_height: 1.5, reach_m: 60.0, cap: 500 });
+        assert_eq!(s, WaterSpraySettings { on: false, amount: 2.5, size: 0.5, mist_life_s: 8.0, mist_height: 1.5, mist_opacity: 0.25, shade_reach_m: 90.0, shade_steps: 12, reach_m: 60.0, cap: 500 });
     }
 
     /// FO-2: the active worldspace's water reaches the GPU grids once per change, another place under another number.

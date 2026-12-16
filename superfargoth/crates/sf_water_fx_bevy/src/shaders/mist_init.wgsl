@@ -12,4 +12,5 @@
     particle.size = s.look.x * 0.5;
     particle.f32_0 = frand();
     particle.hdr_color = vec4(0.0);
+    particle.f32x4_0 = vec4(0.0);
 }

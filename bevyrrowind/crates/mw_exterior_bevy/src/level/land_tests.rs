@@ -182,6 +182,27 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     println!("  {}", app.world().resource::<NetworkStatus>().line);
 }
 
+/// WA-37 reach: the gorge keeps a low sun from the high fall (its foot, from the solve's own numbers) and lets a high one in, on
+/// the lab's own ground; what one question costs there.
+#[test]
+fn the_gorge_shades_the_high_fall_from_a_low_sun() {
+    let level = level();
+    let land = level.land.as_ref().expect("a land");
+    let foot = DVec2::new(47.8, -40.2);
+    let y = land.ground(foot).expect("on the land");
+    let of = level.clone();
+    let shade = mw_environment_bevy::water_network::shade(Arc::new(move |p| of.land.as_ref()?.ground(p)), DVec3::new(foot.x, y, foot.y), 2.8).0;
+    let march = mw_environment_bevy::water_network::ShadeMarch { reach_m: 600.0, steps: 40 };
+    let ask = |from: f32, up: f32| {
+        let (a, e) = (from.to_radians(), up.to_radians());
+        shade(Vec3::new(a.cos() * e.cos(), e.sin(), a.sin() * e.cos()), march)
+    };
+    let t = std::time::Instant::now();
+    let by: Vec<(u16, u16)> = (0..8_u16).map(|k| (k * 45, (1..90_u16).find(|up| ask(f32::from(k * 45), f32::from(*up)) > 0.5).unwrap_or(90))).collect();
+    println!("the high fall is lit from this many degrees up, by where the sun stands (0 = +X, 90 = +Z): {by:?}; {:?} in all", t.elapsed());
+    assert!(by.iter().filter(|(_, up)| *up >= 15).count() >= 2 && by.iter().any(|(_, up)| *up < 60), "{by:?}");
+}
+
 #[test]
 fn the_river_labs_panel_binds_the_game() {
     let kit = Kit::parse(&mw_base::GAME.text("levels/river-lab.kit.ron")).expect("the kit parses");
@@ -191,7 +212,10 @@ fn the_river_labs_panel_binds_the_game() {
     }
     assert!(kit.quick_keys().is_empty());
     assert_eq!(kit.tunables().filter(|n| n.starts_with("water.reactive")).count(), 6, "the section Water that reacts");
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-36", "WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
+    for name in ["water.fall.spray", "water.fall.spray.amount", "water.fall.mist_opacity", "water.fall.mist_height"] {
+        assert!(kit.tunables().any(|n| n == name), "WA-37: no row for {name}");
+    }
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-37", "WA-36", "WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
 }
 

@@ -41,6 +41,30 @@ pub const WATER_FALL_MIST_HEIGHT: Def<f32> = def!(float "water.fall.mist_height"
     .source(Source::Guess)
     .group(Group::Water);
 
+/// `water.fall.mist_opacity`.
+pub const WATER_FALL_MIST_OPACITY: Def<f32> = def!(float "water.fall.mist_opacity" = 0.1)
+    .range(0.0, 0.6)
+    .unit(Unit::Ratio)
+    .help("Waterfalls: how thick the mist is (the opacity of one wisp's middle; many lie over each other)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.fall.shade_reach_m`.
+pub const WATER_FALL_SHADE_REACH_M: Def<f32> = def!(float "water.fall.shade_reach_m" = 600.0)
+    .range(0.0, 4000.0)
+    .unit(Unit::Meters)
+    .help("Waterfalls: how far toward the sun the ground is searched for what shades the spray, in metres (0 = never shaded)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.fall.shade_steps`.
+pub const WATER_FALL_SHADE_STEPS: Def<i64> = def!(int "water.fall.shade_steps" = 40)
+    .range(4, 200)
+    .unit(Unit::Count)
+    .help("Waterfalls: how many places of the ground are looked at on that way, closer together near the fall")
+    .source(Source::Guess)
+    .group(Group::Water);
+
 /// `water.fall.spray.reach_m`.
 pub const WATER_FALL_SPRAY_REACH_M: Def<f32> = def!(float "water.fall.spray.reach_m" = 150.0)
     .range(10.0, 1000.0)
@@ -64,6 +88,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WATER_FALL_SPRAY_SIZE,
     &WATER_FALL_MIST_LIFE_S,
     &WATER_FALL_MIST_HEIGHT,
+    &WATER_FALL_MIST_OPACITY,
+    &WATER_FALL_SHADE_REACH_M,
+    &WATER_FALL_SHADE_STEPS,
     &WATER_FALL_SPRAY_REACH_M,
     &WATER_FALL_SPRAY_CAP,
 ];
@@ -76,6 +103,9 @@ pub struct WaterSpraySettings {
     pub size: f32,
     pub mist_life_s: f32,
     pub mist_height: f32,
+    pub mist_opacity: f32,
+    pub shade_reach_m: f32,
+    pub shade_steps: i64,
     pub reach_m: f32,
     pub cap: i64,
 }
@@ -88,6 +118,9 @@ impl Default for WaterSpraySettings {
             size: WATER_FALL_SPRAY_SIZE.default_value(),
             mist_life_s: WATER_FALL_MIST_LIFE_S.default_value(),
             mist_height: WATER_FALL_MIST_HEIGHT.default_value(),
+            mist_opacity: WATER_FALL_MIST_OPACITY.default_value(),
+            shade_reach_m: WATER_FALL_SHADE_REACH_M.default_value(),
+            shade_steps: WATER_FALL_SHADE_STEPS.default_value(),
             reach_m: WATER_FALL_SPRAY_REACH_M.default_value(),
             cap: WATER_FALL_SPRAY_CAP.default_value(),
         }

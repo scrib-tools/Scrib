@@ -24,4 +24,5 @@
     particle.lifetime = s.look.y * mix(0.6, 1.4, frand());
     particle.size = s.look.x * mix(0.5, 1.5, pow(frand(), 2.0));
     particle.hdr_color = vec4(0.0);
+    particle.f32x4_0 = vec4(0.0);
 }

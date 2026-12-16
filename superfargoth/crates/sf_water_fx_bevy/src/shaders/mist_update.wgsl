@@ -14,4 +14,5 @@
     let age = smoothstep(0.0, 0.2, through) * (1.0 - smoothstep(0.35, 1.0, through));
     // Wider cards hold the same water.
     particle.hdr_color = vec4(s.light.rgb, s.light.a * s.look.z * age * clear * (1.0 - smoothstep(0.8, 1.7, high)));
+    particle.f32x4_0 = s.fog;
 }

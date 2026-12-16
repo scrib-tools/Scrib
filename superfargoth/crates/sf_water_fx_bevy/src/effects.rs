@@ -3,12 +3,13 @@
 //!
 //! Our own modifiers: hanabi's shaders are templates that take text. Properties are only readable in its init and update stages (the
 //! render stage binds them but declares no index, its `properties.rs:170`), so the light is written into each particle there
-//! (`hdr_color`) and the render stage only exposes it.
+//! (`hdr_color`) and the render stage only exposes it. The fog's params travel the same way (`f32x4_0`); its volume is the effect's
+//! one texture, the froxel volume every translucent samples ([`sf_render_order_bevy::TranslucentFog`]), read with the same function.
 
 use std::borrow::Cow;
 
 use bevy_hanabi::prelude::*;
-use bevy_hanabi::{BoxedModifier, Modifier, RenderContext, RenderModifier, ShaderWriter};
+use bevy_hanabi::{BoxedModifier, Modifier, RenderContext, RenderModifier, ShaderWriter, SlotDimension};
 use bevy_math::{Vec3, Vec4};
 use bevy_reflect::Reflect;
 
@@ -60,9 +61,9 @@ impl Modifier for Code {
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
         const BOTH: &[Attribute] =
-            &[Attribute::POSITION, Attribute::VELOCITY, Attribute::AGE, Attribute::LIFETIME, Attribute::SIZE, Attribute::HDR_COLOR, Attribute::F32_0];
+            &[Attribute::POSITION, Attribute::VELOCITY, Attribute::AGE, Attribute::LIFETIME, Attribute::SIZE, Attribute::HDR_COLOR, Attribute::F32X4_0, Attribute::F32_0];
         Cow::Borrowed(match self.kind {
-            Kind::Drops => &BOTH[..6],
+            Kind::Drops => &BOTH[..7],
             Kind::Mist => BOTH,
         })
     }
@@ -86,6 +87,9 @@ impl Modifier for Code {
 impl RenderModifier for Code {
     fn apply_render(&self, _: &mut Module, to: &mut RenderContext) -> Result<(), ExprError> {
         to.set_needs_uv();
+        // `material_texture_0` is the volume ([`asset`]'s one texture slot).
+        to.render_extra += sf_render_order_bevy::froxel_fog_lookup_text();
+        to.render_extra += "\n";
         match self.kind {
             Kind::Drops => {
                 to.vertex_code += &include_str!("shaders/drops_vertex.wgsl").replace("SHUTTER_S", SHUTTER_S);
@@ -126,15 +130,18 @@ pub(crate) struct Look {
     pub life: f32,
     pub alpha: f32,
     pub rise: f32,
+    /// [`sf_render_order_bevy::TranslucentFog::params`].
+    pub fog: Vec4,
 }
 
 impl Look {
-    fn slots(&self) -> [(&'static str, Vec4); 4] {
+    fn slots(&self) -> [(&'static str, Vec4); 5] {
         [
             ("shape", self.shape),
             ("light", self.light.extend(self.seen)),
             ("wind", self.wind.extend(self.drag)),
             ("look", Vec4::new(self.size, self.life, self.alpha, self.rise)),
+            ("fog", self.fog),
         ]
     }
 
@@ -155,6 +162,7 @@ pub(crate) fn asset(kind: Kind) -> EffectAsset {
     for (name, v) in Look::default().slots() {
         module.add_property(name, v.into());
     }
+    module.add_texture_slot("fog volume", SlotDimension::D3);
     let code = |stage| Code { kind, stage };
     EffectAsset::new(CAPACITY[kind as usize], SpawnerSettings::rate(0.0.into()), module)
         .with_name(match kind {

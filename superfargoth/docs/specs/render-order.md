@@ -84,7 +84,7 @@ spec. "Shadow" = casts / receives / alpha test in the shadow pass.
 | `WaterMaterial` (`StandardMaterial` Blend, `specular_transmission` 1 + `WaterExt`) | Transmissive3d (step 4; fallback Transparent3d Refractive) | shader-placed clipmap at the origin, `NoFrustumCulling`, `DrawBand::Refractive` (fallback) | **write** + test, no culling | none; MV by step 10 | composite (since W-ORDER; was own froxel/height fog) | `NotShadowCaster` / receive |
 | `PrecipMaterial` (`sf_precip_bevy`, Blend) | Overlay | shader-placed camera-wrapped boxes, `NoFrustumCulling`, `DrawBand::Overlay` | test only | disabled | froxel via `TranslucentFog` (blend) | none |
 | `KickupMaterial` (`sf_surface_bevy` `kickup.rs`, Blend) | Overlay | shader-placed sprites of one fixed mesh, `NoFrustumCulling`, `DrawBand::Overlay { order: -3 }` | test only; fades against the depth prepass | disabled | froxel via `TranslucentFog` (blend) | none |
-| Waterfall droplets and mist (`sf_water_fx_bevy`, `bevy_hanabi` cards, Blend, RF-6) | Transparent3d Sorted | world, one draw per effect with its own AABB; key = the foot of the fall | test only | none | **none yet** (RO-13) | none; no shadows received |
+| Waterfall droplets and mist (`sf_water_fx_bevy`, `bevy_hanabi` cards, Blend, RF-6) | Transparent3d Sorted | world, one draw per effect with its own AABB; key = the foot of the fall | test only | none | froxel volume as the effect's texture, same lookup text (RO-13): droplets in the vertex stage, mist a pixel | none; the ground's shade toward each light, on the CPU, one value a fall |
 | Lightning bolts (`sf_weather_bevy` `lightning.rs`, additive ribbons) → `FroxelFogMaterial` | Sorted (`DrawBand::Sorted`) | world, pooled, `NoFrustumCulling` ⇒ key = the bolt's foot | test only | none | froxel (dim only) | none (as blended) |
 | Sea plane scaffold (`exterior.rs`) | Opaque3d | world | write | std | composite | `NotShadowCaster` |
 
@@ -184,8 +184,9 @@ Severity: **High** visible every play session; **Medium** visible in common cond
 - **RO-11** (DEFERRED 2026-10-19: cause is that the torch is a shadow-casting point light inside the prop and Bevy has no per-light caster mask; `NotShadowCaster` is the only way to stop self-shadowing, a small fix needs upstream masks or `RenderLayers` light partitioning): held-prop meshes get `NotShadowCaster`, which in Bevy is for every light, so a
   carried torch's prop casts no sun shadow either. *Slice*: per-light caster masks upstream, or limit
   it to the sub-mesh around the flame.
-- **RO-13** (Medium, OPEN 2026-12-17, the spray slice after this one): a waterfall's droplets and mist take no fog; hanabi's render shader has
-  no mesh view bindings, so the froxel volume has to come in as the effect's material texture. Seen within 150 m only.
+- **RO-13** (FIXED 2026-12-17): a waterfall's droplets and mist took no fog. They sample `TranslucentFog.volume` (hanabi material texture) with
+  `froxel_fog_lookup_text` (cut from the one module); params as a property, copied into each particle. Accepted limit: not the view medium
+  (`TranslucentMedium` is not filterable, hanabi binds only filterable slots), so with the eye at the waterline spray seen through water takes the air's fog; under water there is none.
 - **RO-12** (accepted): translucents under the water are absent from the refraction snapshot (UE has
   the same limit; water.md).
 

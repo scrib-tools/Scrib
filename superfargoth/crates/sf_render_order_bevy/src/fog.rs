@@ -30,6 +30,20 @@ pub struct TranslucentFog {
 /// `params` of a fogless view: the lookup returns clear.
 pub const NO_FOG: Vec4 = Vec4::new(0.5, 1.0, 1.0, 0.0);
 
+/// The text of `froxel_fog_lookup`, cut out of `translucent_fog.wesl`: for a shader that is put together from text and cannot
+/// import the module (`bevy_hanabi`'s modifiers). Such a shader binds [`TranslucentFog::volume`] with its own sampler.
+///
+/// # Panics
+/// When the module no longer holds the function (a test of this crate says so first).
+#[must_use]
+pub fn froxel_fog_lookup_text() -> &'static str {
+    let module = include_str!("translucent_fog.wesl");
+    let from = module.find("fn froxel_fog_lookup(").expect("translucent_fog.wesl holds froxel_fog_lookup");
+    let rest = &module[from..];
+    // The function's own closing brace is the first at the start of a line.
+    &rest[..rest.find("\n}").expect("froxel_fog_lookup ends") + 2]
+}
+
 /// Inserts [`TranslucentFog`] (a clear 1³ volume) unless present, and loads the
 /// `sf_render_order_bevy::translucent_fog` shader module.
 pub(crate) fn init(app: &mut App) {

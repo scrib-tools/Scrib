@@ -39,6 +39,10 @@ Kit(
       Slider( id: "falls-streak", label: "Length of the streaks", tunable: "water.fall.streak", min: 0.5, max: 12, step: 0.5, unit: "x" ),
       Slider( id: "falls-foam", label: "Foam where it lands", tunable: "water.fall.foam", min: 0, max: 4, step: 0.25, unit: "x" ),
       Slider( id: "falls-plunge", label: "Rings where it lands", tunable: "water.fall.plunge", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Ab( id: "falls-spray", label: "Droplets and mist", tunable: "water.fall.spray", a: ( value: "off", label: "none (before)" ), b: ( value: "on", label: "droplets and mist (new)" ) ),
+      Slider( id: "falls-spray-amount", label: "How much spray", tunable: "water.fall.spray.amount", min: 0, max: 6, step: 0.25, unit: "x" ),
+      Slider( id: "falls-mist-opacity", label: "How thick the mist is", tunable: "water.fall.mist_opacity", min: 0, max: 0.6, step: 0.01, unit: "" ),
+      Slider( id: "falls-mist-height", label: "How high the mist stands", tunable: "water.fall.mist_height", min: 0, max: 4, step: 0.1, unit: "x" ),
     ]),
     ( name: "Water that reacts", rows: [
       Ab( id: "reactive", label: "Water that reacts to what is in it", tunable: "water.reactive", a: ( value: "off", label: "still water (before)" ), b: ( value: "on", label: "rings, wakes, parted current (new)" ) ),
@@ -50,6 +54,12 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "WA-37", look_for: "stand at the foot of the high fall (camera high-fall) and of the main fall (camera step), switch the row Droplets and mist, then move How much spray, How thick the mist is and How high the mist stands; change the hour to evening and to night; then walk away until the falls are small", questions: [
+      "Do droplets and mist rise where the water lands, and nowhere else?",
+      "Does the mist drift off with the wind, without a hard edge at the pool, the rock or the falling water?",
+      "Is it lit like the land round it: bright in the sun, dull in the gorge's shade, dark at night?",
+      "From afar, is it still believable, without popping in or standing out of the haze?",
+    ] ),
     ( id: "WA-36", look_for: "look at the three falls (cameras step and high-fall, then from below and from the side), switch the row Falling water, then move White water, How torn, Width of the strands and Length of the streaks, then stand at the foot of a fall and move Foam where it lands and Rings where it lands", questions: [
       "Is it one water from the river over the edge to the fall, without a seam or a step?",
       "Does the water fall at a believable speed, faster further down?",
