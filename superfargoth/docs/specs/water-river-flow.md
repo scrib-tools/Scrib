@@ -224,7 +224,13 @@ Horizon](../research/water-simulation-2026-12-16.md).
   not wired: first use, shared with the ROADMAP's "particles on `bevy_hanabi`". Replaces FL-6b's own mist cards (written when no 0.20 release existed).
   Cost first (owner: "I think waterfalls are extremely expensive"): mesh + particles is the default, as Crimson Desert ends its simulation at the lip. A 3D
   liquid (`bevy_fluid`) is at most an experiment for one hero fall, after a measurement.
-  **The sheet's geometry, as built 2026-12-17 (`sf_water/src/network/sheet.rs`; not drawn yet):** `Fall::sheets` gives one mesh per unbroken lip that carries `water.fall.min_flow` or more. It starts on
+  **The falling water drawn, as built 2026-12-17 (`sf_water_bevy/src/fall.rs`, `water_fall.wesl`; host `water_network.rs`; WA-36 awaiting):** `WaterMeshSurface::falling`
+  is drawn by the water's own material with the def `WATER_FALL` (its mesh carries `ATTRIBUTE_WATER_FALL` and `_SHEET`). How far the sheet's normal has turned from up (0.02 to 0.5) blends
+  the river's look into the fall's, so the lip needs no seam. Patterns lie by (seconds since the lip - clock): they fall at the water's true speed and stretch with it. White = `water.fall.white` x
+  measured nappe air, 0.0246 (L/h)^1.0218 (Water 13(11) 1593); holes grow to `water.fall.holes` over the break-up length 6 q^0.32 (Horeni, USBR PAP-1119), not on rock, from the foam texture at
+  `water.fall.strand_m`. Seen through: the sheet's own thickness, not the depth behind it; against the sky the sky's image. White water lets light through from behind. Coverage is dither. No SSPR, no mirror plane, no look
+  from under water. With `water.foam.look` off a fall is plain white by amount, without holes. Numbers are `Guess` until the owner looks. *Left:* foot foam and plunge, spray, motion vectors, GPU ms.
+  **The sheet's geometry, as built 2026-12-17 (`sf_water/src/network/sheet.rs`):** `Fall::sheets` gives one mesh per unbroken lip that carries `water.fall.min_flow` or more. It starts on
   the river's own lip vertices (`LipPoint::edge`). Each corner sends one column down in free flight; where the rock is in the way the water slides on it under gravity and the network's Manning friction, and flies again where
   the rock falls away. The surface drawn is the outer one, thickness = flow per metre / speed. It ends 0.15 m under the foot's water. Vertices carry the time of fall, so a pattern laid out by it moves at the water's speed.
 - **The sea is the one remaining join**, as it is an endless wave mesh: the network's mesh reaches past the mouth to where it equals the sea (same height

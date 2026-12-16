@@ -179,7 +179,7 @@ pub(crate) fn gate_views(
         .filter_map(|(surface, ocean, mesh, inherited)| match WaterBody::of(surface, ocean, mesh) {
             WaterBody::Ocean if frame.enabled => Some(Body::Ocean),
             WaterBody::Surface(w) if inherited.get() => Some(Body::Surface(w)),
-            WaterBody::Mesh(_, world) if inherited.get() => Some(Body::Mesh(world)),
+            WaterBody::Mesh(_, world) | WaterBody::Fall(_, world) if inherited.get() => Some(Body::Mesh(world)),
             _ => None,
         })
         .collect();

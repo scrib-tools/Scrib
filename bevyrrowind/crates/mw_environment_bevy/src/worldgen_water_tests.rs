@@ -318,11 +318,19 @@ fn flow_tunables_bind_live() {
         ("water.flow.directions", "12"),
         ("water.flow.ripple_full_mps", "0.5"),
         ("water.show", "largest part"),
+        ("water.falls", "off"),
+        ("water.fall.white", "1"),
+        ("water.fall.holes", "0.2"),
+        ("water.fall.strand_m", "0.8"),
+        ("water.fall.streak", "5"),
+        ("water.fall.relief", "0.1"),
     ] {
         app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     }
     app.update();
     assert_eq!(app.world().resource::<sf_water_bevy::WaterShow>().0, 8, "the last part");
+    let falls = sf_water_bevy::fall::WaterFallSettings { shown: false, white: 1.0, holes: 0.2, strand_m: 0.8, streak: 5.0, relief: 0.1 };
+    assert_eq!(*app.world().resource::<sf_water_bevy::fall::WaterFallSettings>(), falls, "every water.fall.* tunable arrives");
     let f = *app.world().resource::<WaterFlowSettings>();
     let want = WaterFlowSettings {
         cycle_s: 3.0,

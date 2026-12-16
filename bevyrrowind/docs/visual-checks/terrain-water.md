@@ -397,6 +397,15 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-36: Waterfalls (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
+
+Status: awaiting owner 2026-12-17 (built overnight, nobody has looked).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `step` (the main fall) and `high-fall` (the gorge).
+Panel (Insert), section "Waterfalls": Falling water = the A/B (on at launch); White water, How torn, Width of the strands, Length of the streaks.
+Questions: the 4 in the kit (one water over the edge; speed; white and torn where thin and fast; no hard line at rock and pool).
+Known: no spray, mist or foot plunge yet. The falling pattern has no motion vectors (as the rivers), so DLSS or TAA may soften it.
+Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (five sheets placed on the lips, shown, hidden by the switch), `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `a_sheet_is_drawn_by_the_real_renderer`.
+
 ### WA-35: Water that reacts (RF-5; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-5)
 
 Status: awaiting owner 2026-12-16 (built overnight, nobody has looked).

@@ -6,7 +6,8 @@
 // flow-advected normals, Vlachos 2010) and fast water foams, and with its ribbon coordinates too
 // (`WATER_RIBBON`) the ripples are the river's own (`sf_water::flow_normals`), not the sea's; without them (`WATER_CURRENT`: one mesh
 // for lakes, rivers and deltas) the same ripples follow the current itself and calm down with it; with `WATER_RIVERNESS` (its mesh carries
-// the river-ness attribute) a river thins out over its join so the water it joins shows.
+// the river-ness attribute) a river thins out over its join so the water it joins shows; with `WATER_FALL` (a falling sheet,
+// `fall.rs`) the river's look at the lip turns into falling water as the sheet turns down.
 // Fragment: wave normals from the mip-filtered slopes (the variance the mips lose widens the
 // highlight), refraction from the scene snapshot (rejected where the refracted sample is in front
 // of the water), Beer-Lambert absorption + single scattering over the view path with optics
@@ -23,9 +24,10 @@ import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
 import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
 import bevy_pbr::render::shadows::fetch_directional_shadow;
-@if(WATER_RIVERNESS) import bevy_pbr::render::mesh_view_bindings::globals;
-@if(WATER_RIVERNESS) import bevy_pbr::render::utils::interleaved_gradient_noise;
+@if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::mesh_view_bindings::globals;
+@if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::utils::interleaved_gradient_noise;
 import package::shaders::water_foam::{carry_mix, foam_look, tier_weight};
+@if(WATER_FALL) import package::shaders::water_fall::{Strands, fall_air, fall_strands, fall_torn};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
 import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, calculate_F0_dielectric};
@@ -128,6 +130,11 @@ struct WaterMeshVertex {
     @if(WATER_RIVERNESS) @location(11) river_ness: f32,
     // Metres across from the river's centre line, metres along it (`RIBBON_LOCATION`).
     @if(WATER_RIBBON) @location(12) ribbon: vec2<f32>,
+    @if(WATER_FALL) @location(1) normal: vec3<f32>,
+    // (Metres along the lip, seconds since it, metres since it, metres left to the foot.) (`FALL_LOCATIONS`)
+    @if(WATER_FALL) @location(13) fall: vec4<f32>,
+    // (Flow per metre m2/s, speed m/s, metres from the nearer side, 1 = on rock.)
+    @if(WATER_FALL) @location(14) sheet: vec4<f32>,
 }
 
 struct WaterVarying {
@@ -143,6 +150,9 @@ struct WaterVarying {
     @if(WATER_RIBBON) @location(6) ribbon: vec2<f32>,
     // Metres from the mesh's own origin (the floating origin never moves it), along the world's axes.
     @if(WATER_CURRENT) @location(7) place: vec2<f32>,
+    @if(WATER_FALL) @location(8) normal: vec3<f32>,
+    @if(WATER_FALL) @location(9) fall: vec4<f32>,
+    @if(WATER_FALL) @location(10) sheet: vec4<f32>,
 }
 
 @if(!WATER_MESH)
@@ -190,6 +200,11 @@ fn vertex(v: WaterMeshVertex, @builtin(instance_index) instance: u32) -> WaterVa
     }
     @if(WATER_CURRENT) {
         out.place = (world_from_local * vec4(v.position.x, 0.0, v.position.z, 0.0)).xz;
+    }
+    @if(WATER_FALL) {
+        out.normal = (world_from_local * vec4(v.normal, 0.0)).xyz;
+        out.fall = v.fall;
+        out.sheet = v.sheet;
     }
     out.world_position = vec4(world.xyz / world.w, 1.0);
     out.position = view.clip_from_world * out.world_position;
@@ -529,6 +544,10 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     @if(WATER_RIBBON) let ribbon_dy = dpdy(in.ribbon);
     @if(WATER_CURRENT) let place_dx = dpdx(in.place);
     @if(WATER_CURRENT) let place_dy = dpdy(in.place);
+    // A falling sheet's patterns lie by the time since the lip, in metres at the streak's reference speed.
+    @if(WATER_FALL) let fall_at = vec2(in.fall.x, in.fall.y * water.fall.w);
+    @if(WATER_FALL) let fall_dx = dpdx(fall_at);
+    @if(WATER_FALL) let fall_dy = dpdy(fall_at);
     let foam_dx = dpdx(in.lagrangian);
     let foam_dy = dpdy(in.lagrangian);
     if covered_by_finer(water, in.ring, in.lagrangian, camera.xz) {
@@ -551,6 +570,33 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             @else
             let dither = interleaved_gradient_noise(in.position.xy, 0u);
             if cover <= dither {
+                discard;
+            }
+        }
+    }
+    // Falling water: the river's at the lip (`falls` 0), the fall's own once the sheet has turned down (1). Torn open by its
+    // strands, and fading where rock comes nearer than half its thickness: both as dither, like a river's join.
+    @if(WATER_FALL) let fall_out = normalize(in.normal);
+    @if(WATER_FALL) let falls = smoothstep(0.02, 0.5, 1.0 - fall_out.y);
+    @if(WATER_FALL) let fall_thick = in.sheet.x / max(in.sheet.y, 0.1);
+    @if(WATER_FALL) var fall_gap = 1e6;
+    @if(WATER_FALL) var strands: Strands;
+    @if(WATER_FALL) {
+        let behind_px = vec2<i32>(in.position.xy);
+        if water.misc.w > 0.5 && all(behind_px < vec2<i32>(textureDimensions(snapshot_depth))) {
+            let z = textureLoad(snapshot_depth, behind_px, 0).r;
+            if z > 0.0 {
+                fall_gap = abs(dot(scene_point(in.position.xy, z) - in.world_position.xyz, fall_out));
+            }
+        }
+        strands = fall_strands(water, foam_texture, ripples_sampler, fall_at, fall_dx, fall_dy, fall_torn(in.fall.z, in.sheet.x), in.sheet.z, in.sheet.w);
+        let whole = strands.cover * mix(1.0, smoothstep(0.0, 0.5 * fall_thick, fall_gap), falls);
+        if whole < 1.0 {
+            @if(TEMPORAL_JITTER)
+            let dither = interleaved_gradient_noise(in.position.xy, globals.frame_count);
+            @else
+            let dither = interleaved_gradient_noise(in.position.xy, 0u);
+            if whole <= dither {
                 discard;
             }
         }
@@ -702,7 +748,17 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     if !is_front {
         N = -N;
     }
-    let roughness = clamp(look.roughness + 0.06 * lost + 0.22 * far, 0.02, 0.65);
+    var roughness = clamp(look.roughness + 0.06 * lost + 0.22 * far, 0.02, 0.65);
+    // The sheet's own normal toward the eye, bent by its strands (the pattern is longer, so gentler, along the fall).
+    @if(WATER_FALL) let fall_down = normalize(vec3(0.0, -1.0, 0.0) + fall_out * fall_out.y + vec3(1e-4, 0.0, 0.0));
+    @if(WATER_FALL) let fall_across = cross(fall_down, fall_out);
+    @if(WATER_FALL) let fall_run = water.fall.w / max(in.sheet.y, 0.5);
+    @if(WATER_FALL) let fall_side = select(-1.0, 1.0, dot(fall_out, V) >= 0.0);
+    @if(WATER_FALL) {
+        let bent = normalize(fall_out - fall_across * strands.slope.x - fall_down * strands.slope.y * fall_run);
+        N = normalize(mix(N, fall_side * bent, falls));
+        roughness = mix(roughness, max(roughness, 0.2), falls);
+    }
 
     // The scene behind the water (snapshot of the opaque scene, before the sky, clouds and fog).
     let px = vec2<i32>(in.position.xy);
@@ -719,7 +775,10 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
         // Refraction: offset by the normal, projected; none at contact (no smear on shores).
         let scale = water.foam.z * view.clip_from_view[1][1] * 0.5 * view.main_pass_viewport.w / max(d, 1.0);
-        let offset = N.xz * scale * saturate(path0 / 2.0);
+        var bend = N.xz;
+        // Through a standing sheet: what bends is the normal's lean off the sheet, across the view.
+        @if(WATER_FALL) bend = mix(bend, (view.view_from_world * vec4(N - fall_side * fall_out, 0.0)).xy * vec2(1.0, -1.0), falls);
+        let offset = bend * scale * saturate(path0 / 2.0);
         var rpx = clamp(vec2<i32>(in.position.xy + offset), vp_min, dims - 1);
         var depth = textureLoad(snapshot_depth, rpx, 0).r;
         // Reject: the refracted sample lies in front of the water (reverse Z: larger is nearer).
@@ -733,17 +792,22 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             let r = scene_point(vec2<f32>(rpx) + 0.5, depth);
             path = distance(r, in.world_position.xyz);
             // Caustics on the bed seen from above (U5c): the camera looks down through the front face.
+            @if(WATER_FALL) let unfocused = behind;
             if is_front {
                 behind *= caustics_from_above(r, in.world_position.y, camera, look.caustics, s_long, rpx);
             }
+            @if(WATER_FALL) behind = mix(behind, unfocused, falls);
         } else {
             path = 1e6;
+            // (The snapshot is taken before the sky: a thin sheet against it lets the sky's image through.)
+            @if(WATER_FALL) behind = environment_along(in.world_position.xyz, -V, roughness, in.position) * view.exposure;
         }
     }
 
     // Beer-Lambert over the view path, single-scattering body colour (water.md "Depth colour").
     let sigma_t = max(look.absorption + look.scattering, vec3(1e-4));
-    let transmittance = exp(-sigma_t * path);
+    var transmittance = exp(-sigma_t * path);
+    @if(WATER_FALL) transmittance = mix(transmittance, exp(-sigma_t * fall_thick / max(abs(dot(fall_out, V)), 0.15)), falls);
     let albedo = look.scattering / sigma_t;
     var body = albedo * (1.0 - transmittance);
     // Thin crests lit from behind: a little more scattering at the wave tops.
@@ -851,6 +915,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
     }
 
+    // (The river's own foam stays at the lip; the fall has its own below.)
+    @if(WATER_FALL) foam *= 1.0 - falls;
     if textured {
         let amount = saturate(foam * water.foam_look4.z);
         foam = 0.0;
@@ -882,8 +948,31 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
     }
 
+    // White falling water: by the air it has taken in, against the rock behind it, and as it lands.
+    @if(WATER_FALL) {
+        let rock = 0.5 * (1.0 - smoothstep(0.0, max(look.contact, 1e-3), fall_gap - fall_thick));
+        let landing = 0.6 * (1.0 - smoothstep(0.0, 1.0, in.fall.w));
+        let white = falls * (1.0 - (1.0 - saturate(water.fall.x * fall_air(in.fall.z, in.sheet.x))) * (1.0 - rock) * (1.0 - landing)) * step(1e-4, water.fall.x);
+        var cover = white;
+        var fresh_rgb = vec3(0.8);
+        if textured && white > 1e-3 {
+            let w = foam_look(water, foam_texture, ripples_sampler, fall_at - vec2(0.0, water.fall2.x) - water.shore3.zw, fall_dx, fall_dy, array<vec2<f32>, 2>(vec2(0.0), vec2(0.0)), vec2(1.0, 0.0), 1u, white, 1.0, vec3(0.0, 1.0, 0.0));
+            cover = w.cover;
+            fresh_rgb = vec3(water.foam_look3.x);
+            foam_rough = water.foam_look3.w;
+            let bubbles = falls * w.bubbles;
+            air = max(air, bubbles);
+            body = mix(body, fresh_rgb * body / max(max(body.r, max(body.g, body.b)), 1e-4), bubbles);
+            N = normalize(N - fall_side * (fall_across * w.slope.x + fall_down * w.slope.y * fall_run));
+        }
+        foam_rgb = (foam * foam_rgb + cover * fresh_rgb) / max(foam + cover, 1e-4);
+        foam = 1.0 - (1.0 - foam) * (1.0 - cover);
+    }
+
     var pbr = pbr_input_new();
     pbr.material.base_color = vec4(mix(body, foam_rgb, foam), 1.0);
+    // White water is lit from behind too: a fall against the sun glows.
+    @if(WATER_FALL) pbr.material.diffuse_transmission = 0.4 * falls * max(foam, air);
     pbr.material.perceptual_roughness = mix(roughness, foam_rough, foam);
     pbr.material.metallic = 0.0;
     // F0 = 0.16 r^2 = 0.02 (water).
@@ -902,6 +991,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // radiance at infinity; outside the window (TIR) the medium alone. Foam stays (lit as above);
     // no SSPR, no sun glitter. Radiance at the surface: the post fogs it (U3, U4b). A back face seen
     // from above (a grazing wave) keeps the front shading, as does the switch off (the A/B arm).
+    // (A falling sheet has air on both sides.)
+    @if(!WATER_FALL)
     if !is_front && water.below.w > 0.5 && camera.y < in.world_position.y {
         let sn = snell(dot(N, V));
         var air = vec3(0.0);
@@ -951,7 +1042,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             let lit = (1.0 - transmittance) * medium_at_infinity(look.absorption, look.scattering, water.below.rgb);
             // (The snapshot is pre-exposed, the sky's light is not.)
             let water_there = (F0 * F_ab.x + F_ab.y) * (lit + transmittance * behind / view.exposure);
-            let again = mirror * environment_specular(pbr, vec3(R.x, -R.y, R.z)) + (1.0 - mirror) * water_there;
+            var again = mirror * environment_specular(pbr, vec3(R.x, -R.y, R.z)) + (1.0 - mirror) * water_there;
+            // (What a standing sheet mirrors downwards is the ground, not water.)
+            @if(WATER_FALL) again = mix(again, sky, falls);
             color += view.exposure * (again - sky);
             sky = again;
             @if(WATER_TERMS) {
@@ -964,7 +1057,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // specular with the same split-sum Fresnel (Bevy SSR's composition: env × (1 − hit)). The
     // snapshot is pre-exposed, the environment term is not.
     if water.reflection.y > 0.0 && is_front && valid {
-        let hit = sspr_sample(N, V, pbr.material.perceptual_roughness) * (1.0 - foam);
+        var hit = sspr_sample(N, V, pbr.material.perceptual_roughness) * (1.0 - foam);
+        @if(WATER_FALL) hit *= 1.0 - falls;
         if hit.a > 0.0 {
             let NdotV = max(dot(N, V), 0.0001);
             let F0 = calculate_F0_dielectric(pbr.material.reflectance);

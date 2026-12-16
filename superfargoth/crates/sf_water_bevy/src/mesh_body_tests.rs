@@ -70,6 +70,7 @@ pub(crate) fn world() -> (World, Schedule) {
     world.init_resource::<WaterRain>();
     world.init_resource::<WaterRainSettings>();
     world.init_resource::<crate::WaterFlowSettings>();
+    world.init_resource::<crate::fall::WaterFallSettings>();
     world.init_resource::<crate::foam::WaterFoamSettings>();
     world.init_resource::<crate::foam_field::FoamFieldSettings>();
     world.init_resource::<crate::foam_field::FoamField>();

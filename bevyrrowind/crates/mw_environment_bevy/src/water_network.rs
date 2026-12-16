@@ -23,6 +23,7 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_water::network::{self, Inflow, NetworkError, Outlet, Rest};
 use sf_water::{Fall, FallSheet, SheetSettings, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
+use sf_water_bevy::fall::WaterFallSettings;
 use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
 use sf_world::WorldspaceId;
 use sf_world_bevy::WorldspaceRegistry;
@@ -101,6 +102,10 @@ pub struct NetworkFalls {
 /// A drawn surface of the network and which of [`VIEWS`] it is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkView(pub usize);
+
+/// A drawn sheet of falling water: shown with the water itself, while `water.falls` is on.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkSheet;
 
 /// The falling sheets' tunables, registered and read (Restart).
 pub(crate) fn sheet_settings(app: &mut App) -> SheetSettings {
@@ -204,6 +209,7 @@ fn arrive(
     for f in network.falls() {
         info!("water network: a fall of {:.2} m3/s, {:.1} m down, {:.1} m wide at {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), f.lip[f.lip.len() / 2].at);
     }
+    let drawn_sheets: Vec<Mesh> = sheets.iter().map(sf_water_bevy::fall::sheet_mesh).collect();
     commands.insert_resource(NetworkFalls { worldspace: job.worldspace.clone(), falls: network.falls().to_vec(), sheets, origin });
     if let Some(water) = water {
         let body = WaterBody {
@@ -231,6 +237,9 @@ fn arrive(
     let mut drawn = gpu_mesh(&mesh);
     drawn.insert_attribute(sf_water_bevy::mesh::ATTRIBUTE_WATER_FLOW, mesh.current.clone());
     commands.spawn((NetworkView(0), WaterMeshSurface::still(meshes.add(drawn), look), place()));
+    for sheet in drawn_sheets {
+        commands.spawn((NetworkSheet, WaterMeshSurface::falling(meshes.add(sheet), look), place()));
+    }
     let plain = materials.add(StandardMaterial { unlit: true, double_sided: true, cull_mode: None, ..StandardMaterial::default() });
     let speeds: Vec<f32> = mesh.current.iter().map(|c| c[0].hypot(c[1])).collect();
     let levels: Vec<f32> = mesh.positions.iter().map(|p| p[1]).collect();
@@ -245,8 +254,15 @@ fn arrive(
     (status.cells, status.seconds) = (cells, seconds);
 }
 
-/// Shows the view [`SHOW`] asks for, and says what its colours mean.
-fn view(tunables: Res<Tunables>, show: Res<Show>, mut status: ResMut<NetworkStatus>, mut surfaces: Query<(&NetworkView, &mut Visibility)>) {
+/// Shows the view [`SHOW`] asks for, and says what its colours mean; the falling water with the water itself.
+fn view(
+    tunables: Res<Tunables>,
+    show: Res<Show>,
+    falls: Option<Res<WaterFallSettings>>,
+    mut status: ResMut<NetworkStatus>,
+    mut surfaces: Query<(&NetworkView, &mut Visibility)>,
+    mut sheets: Query<&mut Visibility, (With<NetworkSheet>, Without<NetworkView>)>,
+) {
     if status.rest.is_none() {
         return;
     }
@@ -254,6 +270,10 @@ fn view(tunables: Res<Tunables>, show: Res<Show>, mut status: ResMut<NetworkStat
     let want = VIEWS.iter().position(|v| *v == name).unwrap_or(0);
     for (of, mut shown) in &mut surfaces {
         shown.set_if_neq(if of.0 == want { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    let falling = want == 0 && falls.is_none_or(|f| f.shown);
+    for mut shown in &mut sheets {
+        shown.set_if_neq(if falling { Visibility::Inherited } else { Visibility::Hidden });
     }
     let line = match want {
         0 => String::new(),

@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-17 Falling water is drawn and on (RF-6 Falls, WA-36): where a simulated river goes over an edge one sheet goes on down to the pool, whiter and more torn as it thins; `water.falls` off = the rivers stop at the edge; the river lab has a panel section. No spray yet.
 - 2026-12-16 Water that reacts is in the game and on (RF-5 host half, WA-35): the player, walkers, items, logs and crates that touch water make rings, wakes and a parted current round them; `water.reactive` off = still water; the river lab has loose logs and crates and a panel section
 - 2026-12-16 Foam carried by the water is in the game and on (FO-2, WA-34): born at crests, breakers, the beach and churning water, drifts with the current, dies; `water.foam.field` off = foam made in place
 - 2026-12-16 FO-2 first half, not visible yet: a world-fixed window round the camera, a map of whatever water lies under it, and the foam tick that carries foam with the current

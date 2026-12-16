@@ -436,6 +436,19 @@ pub(crate) fn enclosed_below(app: &mut App) -> f32 {
     app.world().resource::<sf_tunables_bevy::Tunables>().read(id)
 }
 
+/// Falling water (`sf_water_bevy::fall`): `water.falls` and `water.fall.*` live into `WaterFallSettings`.
+fn bind_falls(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::fall::{WATER_FALL_HOLES, WATER_FALL_RELIEF, WATER_FALL_STRAND_M, WATER_FALL_STREAK, WATER_FALL_WHITE, WATER_FALLS, WaterFallSettings as F};
+    app.init_resource::<F>();
+    let _shown = app.add_tunable(&WATER_FALLS).bind_resource(|f: &mut F, v| f.shown = v);
+    let _white = app.add_tunable(&WATER_FALL_WHITE).bind_resource(|f: &mut F, v| f.white = v);
+    let _holes = app.add_tunable(&WATER_FALL_HOLES).bind_resource(|f: &mut F, v| f.holes = v);
+    let _strand = app.add_tunable(&WATER_FALL_STRAND_M).bind_resource(|f: &mut F, v| f.strand_m = v);
+    let _streak = app.add_tunable(&WATER_FALL_STREAK).bind_resource(|f: &mut F, v| f.streak = v);
+    let _relief = app.add_tunable(&WATER_FALL_RELIEF).bind_resource(|f: &mut F, v| f.relief = v);
+}
+
 /// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
 /// advected normals and speed foam of meshes with a flow attribute, the generated world's rivers), and
 /// `water.join.fade` (FL-4b: the ribbon thinning out at a join; 0 = the hard end).
@@ -466,6 +479,7 @@ pub(crate) fn bind_flow(app: &mut App) {
     // RF-6b: the same ripples on a network's one mesh.
     let _directions = app.add_tunable(&WATER_FLOW_DIRECTIONS).bind_resource(|f: &mut F, v| f.directions = v);
     let _calm = app.add_tunable(&WATER_FLOW_RIPPLE_FULL_MPS).bind_resource(|f: &mut F, v| f.ripple_full_mps = v);
+    bind_falls(app);
     bind_foam(app);
     bind_reactive(app);
     // What a ripple that reflects downwards shows, on every water.

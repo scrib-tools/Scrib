@@ -64,6 +64,11 @@ struct WaterParams {
     flow4: vec4<f32>,
     flow5: vec4<f32>,
     flow6: vec4<f32>,
+    // Falling water (`fall.rs`), read with `WATER_FALL`: (white; largest share of holes; the strands' noise periods per metre of
+    // pattern; metres of pattern per second of falling); (how far the white pattern has fallen m, and the strands', periods; relief;
+    // a strand's width m).
+    fall: vec4<f32>,
+    fall2: vec4<f32>,
     // Surf shape (SF-2, `sf_water::SurfShape`; its height gain is already in `swash2.x`): (break
     // sharpness p when on, 0 = off (`--off surfskew`); breaker γ; steepen start; bore start); (bore full; skew at the end of the
     // steepening; skew of the full bore; bore loop cap); (minimum crest height at the break line m;

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
-use mw_environment_bevy::water_network::{NetworkFalls, NetworkStatus, NetworkView, SHOW};
+use mw_environment_bevy::water_network::{NetworkFalls, NetworkSheet, NetworkStatus, NetworkView, SHOW};
 use sf_controller::MoverParams;
 use sf_coords::WorldPos;
 use sf_scenekit_bevy::sf_scenekit::Kit;
@@ -49,6 +49,14 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     println!("LAB {:.1} s, {} cells, {} steps, {} grids, still {:.4}, trembling {:.3}, in {:.2} out {:.2?}, worst {:?}", status.seconds, status.cells, rest.steps, rest.grids, rest.share, rest.trembling, rest.inflow, rest.outflow, rest.worst.first());
 
     let land = level.land.as_ref().expect("a land");
+    // WA-36: every sheet is drawn with the water, and the panel's switch hides it.
+    for shown in [true, false, true] {
+        app.insert_resource(sf_water_bevy::fall::WaterFallSettings { shown, ..Default::default() });
+        app.update();
+        let mut sheets = app.world_mut().query_filtered::<&Visibility, With<NetworkSheet>>();
+        let seen: Vec<Visibility> = sheets.iter(app.world()).copied().collect();
+        assert_eq!(seen, vec![if shown { Visibility::Inherited } else { Visibility::Hidden }; app.world().resource::<NetworkFalls>().sheets.len()], "{shown}");
+    }
     let water = &app.world().resource::<mw_environment_bevy::water::Water>().world;
     let at = |x: f64, z: f64| -> Option<WaterSample> { water.sample(&ws, WorldPos::from_f64(DVec3::new(x, 0.0, z))) };
     let mut dry = Vec::new();
@@ -181,7 +189,7 @@ fn the_river_labs_panel_binds_the_game() {
     }
     assert!(kit.quick_keys().is_empty());
     assert_eq!(kit.tunables().filter(|n| n.starts_with("water.reactive")).count(), 6, "the section Water that reacts");
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-36", "WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
 }
 

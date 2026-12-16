@@ -107,7 +107,7 @@ pub(crate) fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 37] = [
+    let jobs: [(&str, &[&str]); 40] = [
         ("sf_water_bevy::shaders::water_shafts", &[]),
         ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
@@ -130,6 +130,10 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "ENVIRONMENT_MAP"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_RIVERNESS", "WATER_RIBBON", "ENVIRONMENT_MAP", "TEMPORAL_JITTER"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "ENVIRONMENT_MAP", "TEMPORAL_JITTER"]),
+        // Falling sheets.
+        ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION"]),
+        ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION", "ENVIRONMENT_MAP", "TEMPORAL_JITTER", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),
+        ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION", "ENVIRONMENT_MAP", "WATER_TERMS"]),
         ("sf_water_bevy::shaders::water_material", &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"]),
         // A view with surface weather (sky visibility, BG-279): the water reads its own layer.
         ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),

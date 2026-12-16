@@ -23,6 +23,9 @@ mod caustics;
 mod caustics_below;
 #[cfg(test)]
 mod caustics_tests;
+pub mod fall;
+#[cfg(test)]
+mod fall_tests;
 mod flow;
 pub mod foam;
 pub mod foam_field;
@@ -150,6 +153,12 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_DIRECTIONS,
     &WATER_FLOW_RIPPLE_FULL_MPS,
     &WATER_JOIN_FADE,
+    &fall::WATER_FALLS,
+    &fall::WATER_FALL_WHITE,
+    &fall::WATER_FALL_HOLES,
+    &fall::WATER_FALL_STRAND_M,
+    &fall::WATER_FALL_STREAK,
+    &fall::WATER_FALL_RELIEF,
     &foam::WATER_FOAM_LOOK,
     &foam::WATER_FOAM_TEXTURE,
     &foam::WATER_FOAM_AMOUNT,
@@ -545,13 +554,23 @@ pub struct WaterMeshSurface {
     /// Amplitude scale of the chop cascades (2-3) in the normal.
     pub chop: f32,
     pub look: WaterLook,
+    /// A falling sheet ([`Self::falling`]): nothing mirrors in its plane.
+    pub falls: bool,
 }
 
 impl WaterMeshSurface {
     /// Still water on `mesh`: a pool's wind ripples ([`WaterSurface::pool`]'s chop).
     #[must_use]
     pub fn still(mesh: Handle<Mesh>, look: WaterLook) -> Self {
-        Self { mesh, chop: WaterSurface::pool(0.0, look).chop, look }
+        Self { mesh, chop: WaterSurface::pool(0.0, look).chop, look, falls: false }
+    }
+
+    /// Water in free fall on `mesh`, with [`mesh::ATTRIBUTE_WATER_FLOW`], normals, [`mesh::ATTRIBUTE_WATER_FALL`] and
+    /// [`mesh::ATTRIBUTE_WATER_SHEET`] (`sf_water::FallSheet`): the river's look where it is level, the fall's where it is steep
+    /// ([`fall`]). The host shows it while [`fall::WaterFallSettings::shown`].
+    #[must_use]
+    pub fn falling(mesh: Handle<Mesh>, look: WaterLook) -> Self {
+        Self { falls: true, ..Self::still(mesh, look) }
     }
 
     /// The body as the material and the SSPR see it, from its render-space box `[lo, hi]`.
@@ -572,6 +591,8 @@ pub(crate) enum WaterBody {
     Surface(WaterSurface),
     /// A mesh body as the material sees it ([`WaterMeshSurface::surface`]), and its render-space box.
     Mesh(WaterSurface, [Vec3; 2]),
+    /// A falling sheet: as a mesh body, but no plane anything mirrors in.
+    Fall(WaterSurface, [Vec3; 2]),
     /// A mesh body whose mesh has no bounds yet (not loaded): neither drawn by the gate nor the SSPR.
     Pending,
 }
@@ -585,7 +606,7 @@ impl WaterBody {
             (Some(w), _, _) => Self::Surface(*w),
             (None, Some(m), Some((aabb, t))) => {
                 let world = world_box(aabb, t);
-                Self::Mesh(m.surface(world), world)
+                if m.falls { Self::Fall(m.surface(world), world) } else { Self::Mesh(m.surface(world), world) }
             }
             (None, None, _) if ocean => Self::Ocean,
             // A mesh body before its `Aabb`.
@@ -593,12 +614,13 @@ impl WaterBody {
         }
     }
 
-    /// Which body's parameters the passes take: the ocean first, then clipmap bodies, then mesh bodies.
+    /// Which body's parameters the passes take: the ocean first, then clipmap bodies, then mesh bodies, falls last.
     fn rank(&self) -> u8 {
         match self {
             Self::Ocean => 0,
             Self::Surface(_) => 1,
             Self::Mesh(..) | Self::Pending => Self::MESH_RANK,
+            Self::Fall(..) => Self::MESH_RANK + 1,
         }
     }
 }
@@ -675,6 +697,7 @@ impl Plugin for WaterPlugin {
         load_shader_library!(app, "shaders/water_common.wesl");
         load_shader_library!(app, "shaders/water_light.wesl");
         load_shader_library!(app, "shaders/water_foam.wesl");
+        load_shader_library!(app, "shaders/water_fall.wesl");
         embedded_asset!(app, "shaders/water_material.wesl");
         embedded_asset!(app, "shaders/water_fft.wesl");
         embedded_asset!(app, "shaders/water_foam_field.wesl");
@@ -704,6 +727,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterRain>()
             .init_resource::<WaterRainSettings>()
             .init_resource::<WaterFlowSettings>()
+            .init_resource::<fall::WaterFallSettings>()
             .init_resource::<foam::WaterFoamSettings>()
             .init_resource::<foam::WaterFoamFiles>()
             .init_resource::<foam_field::FoamFieldSettings>()
@@ -1212,6 +1236,8 @@ struct Shared<'a> {
     rain: [Vec4; 2],
     /// The river flow's uniform slots this frame (`flow::slots`; read only on flowing mesh bodies).
     flow: [Vec4; 6],
+    /// The falling water's uniform slots this frame (`fall::slots`; read only on falling sheets).
+    fall: [Vec4; 2],
     /// The foam's uniform slots this frame (`foam::slots`; all zero: the foam before).
     foam: [Vec4; 4],
     /// Where the carried foam's tiers lie ([`foam_field::FoamField::slots`]; zero: none).
@@ -1311,6 +1337,8 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         flow4: s.flow[3],
         flow5: s.flow[4],
         flow6: s.flow[5],
+        fall: s.fall[0],
+        fall2: s.fall[1],
         below: s.below,
         caustics: c[0],
         caustics2: c[1],
@@ -1379,7 +1407,7 @@ fn drive(
     (frame, spectrum, look, clip, quality): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>),
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>, Res<WaterGateSettings>),
-    (rain_input, rain_settings, flow_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
+    (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
     (images, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
@@ -1398,7 +1426,7 @@ fn drive(
             WaterBody::Ocean => frame.enabled.then_some(PlaneCandidate { level: frame.level, bounds: None }),
             WaterBody::Surface(w) => inherited.get().then_some(PlaneCandidate { level: w.level, bounds: w.bounds }),
             WaterBody::Mesh(w, world) => inherited.get().then_some(PlaneCandidate { level: w.level, bounds: Some([Vec2::new(world[0].x, world[0].z), Vec2::new(world[1].x, world[1].z)]) }),
-            WaterBody::Pending => None,
+            WaterBody::Fall(..) | WaterBody::Pending => None,
         })
         .collect();
     let plane = cameras.iter().next().and_then(|(c, _)| reflection_plane(c.translation(), &candidates));
@@ -1414,6 +1442,7 @@ fn drive(
     height.set_if_neq(WaterWaveHeight { hs, shore_amp });
     let prev_time = last_time.replace(frame.time).unwrap_or(frame.time);
     let reflection = plane.zip(sspr_scale(*quality, *reflections)).map(|(level, scale)| (level, scale, reflections.wave_distortion));
+    let foam = foam::slots(&foam_settings);
     let shared = Shared {
         reflection,
         second_bounce: reflections.second_bounce,
@@ -1429,7 +1458,8 @@ fn drive(
         cascades,
         rain: rain::slots(frame.time, *rain_input, *rain_settings),
         flow: flow::slots(frame.time, &flow_settings),
-        foam: foam::slots(&foam_settings),
+        fall: fall::slots(frame.time, &fall_settings, foam[0].y),
+        foam,
         foam_field: field.slots(foam_field::origin_of(&frame), &field_settings),
         reactive: reactive.slots(foam_field::origin_of(&frame), &reactive_settings),
         below: below.slot(),
@@ -1440,7 +1470,7 @@ fn drive(
     for (handle, surface, ocean, mesh, mut visibility, inherited) in &mut surfaces {
         let body = WaterBody::of(surface, ocean, mesh);
         let p = match &body {
-            WaterBody::Surface(w) | WaterBody::Mesh(w, _) => params(&shared, &w.look, Some(w)),
+            WaterBody::Surface(w) | WaterBody::Mesh(w, _) | WaterBody::Fall(w, _) => params(&shared, &w.look, Some(w)),
             WaterBody::Ocean => params(&shared, &look, None),
             WaterBody::Pending => continue,
         };

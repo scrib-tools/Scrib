@@ -18,7 +18,7 @@ use bevy_reflect::TypePath;
 use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, VertexAttribute};
 use bevy_shader::ShaderRef;
 
-use crate::mesh::{ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_RIVERNESS};
+use crate::mesh::{ATTRIBUTE_WATER_FALL, ATTRIBUTE_WATER_FLOW, ATTRIBUTE_WATER_RIVERNESS, ATTRIBUTE_WATER_SHEET};
 use crate::WaterImages;
 
 const SHADER: &str = "embedded://sf_water_bevy/shaders/water_material.wesl";
@@ -103,6 +103,11 @@ pub struct WaterParams {
     pub flow5: Vec4,
     /// (directions the ripples run in; current of full ripples m/s; 0, 0), read with `WATER_CURRENT`.
     pub flow6: Vec4,
+    /// Falling water (`fall::slots`, read with `WATER_FALL`): (white; largest share of holes; the strands' noise periods per metre
+    /// of pattern; metres of pattern per second of falling).
+    pub fall: Vec4,
+    /// (how far the white pattern has fallen m, and the strands', periods; relief; a strand's width m).
+    pub fall2: Vec4,
     /// Surf shape (SF-2, `sf_water::SurfShape`; its height gain is already in `swash2.x`): (break
     /// sharpness exponent when on, 0 = off (`--off surfskew`); breaker γ; steepen start; bore start;
     /// breaking ratios).
@@ -309,6 +314,22 @@ pub(crate) fn ribbon_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef) -
     body_attribute(mesh, layout, &Mesh::ATTRIBUTE_UV_0, RIBBON_LOCATION)
 }
 
+/// The shader def of a falling sheet ([`crate::WaterMeshSurface::falling`], `crate::fall`): a mesh body that carries its flow,
+/// normals, [`ATTRIBUTE_WATER_FALL`] and [`ATTRIBUTE_WATER_SHEET`].
+pub(crate) const WATER_FALL_DEF: &str = "WATER_FALL";
+/// Bevy's own, for light that comes through white water from behind.
+pub(crate) const BACKLIT_DEF: &str = "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION";
+/// The falling attributes' shader locations (`water_material.wesl` `WaterMeshVertex`), next to [`RIBBON_LOCATION`]. (Bevy gives
+/// the normals theirs, 1.)
+pub(crate) const FALL_LOCATIONS: [u32; 2] = [13, 14];
+
+/// The falling attributes of a mesh with `layout` at [`FALL_LOCATIONS`]: only all of them, with normals and [`flow_attribute`].
+pub(crate) fn fall_attributes(mesh: bool, layout: &MeshVertexBufferLayoutRef) -> Option<[VertexAttribute; 2]> {
+    flow_attribute(mesh, layout)?;
+    layout.0.contains(Mesh::ATTRIBUTE_NORMAL).then_some(())?;
+    Some([body_attribute(mesh, layout, &ATTRIBUTE_WATER_FALL, FALL_LOCATIONS[0])?, body_attribute(mesh, layout, &ATTRIBUTE_WATER_SHEET, FALL_LOCATIONS[1])?])
+}
+
 /// `attribute` of a mesh with `layout` at shader `location`: only on the mesh-body path and only
 /// when the mesh carries it.
 fn body_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef, attribute: &MeshVertexAttribute, location: u32) -> Option<VertexAttribute> {
@@ -336,6 +357,12 @@ pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout
         }
         if defs.contains(&WATER_FLOW_DEF) && !defs.contains(&WATER_RIBBON_DEF) {
             defs.push(WATER_CURRENT_DEF);
+            if let Some(attributes) = fall_attributes(mesh, layout)
+                && let Some(buffer) = descriptor.vertex.buffers.first_mut()
+            {
+                buffer.attributes.extend(attributes);
+                defs.extend([WATER_FALL_DEF, BACKLIT_DEF]);
+            }
         }
     }
     for def in defs {

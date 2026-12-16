@@ -28,6 +28,14 @@ pub const ATTRIBUTE_WATER_FLOW: MeshVertexAttribute = MeshVertexAttribute::new("
 /// (`sf_water::joins` does it, so the mesh and the water query agree). Meshes without it draw whole.
 pub const ATTRIBUTE_WATER_RIVERNESS: MeshVertexAttribute = MeshVertexAttribute::new("Water_Riverness", 0x5F57_A7E2_F10F_0002, VertexFormat::Float32);
 
+/// A falling sheet's water per vertex ([`crate::WaterMeshSurface::falling`]; `sf_water::FallSheet::fall`): metres along the lip,
+/// seconds since the lip, metres since the lip, metres left to the foot.
+pub const ATTRIBUTE_WATER_FALL: MeshVertexAttribute = MeshVertexAttribute::new("Water_Fall", 0x5F57_A7E2_F10F_0003, VertexFormat::Float32x4);
+
+/// The sheet itself per vertex (`sf_water::FallSheet::sheet`): flow per metre of width m²/s, speed m/s, metres from its nearer
+/// side, 1 = it slides on rock.
+pub const ATTRIBUTE_WATER_SHEET: MeshVertexAttribute = MeshVertexAttribute::new("Water_Sheet", 0x5F57_A7E2_F10F_0004, VertexFormat::Float32x4);
+
 /// Half-size, in its own grid cells, of the hole a ring leaves for the finer ring inside it.
 /// The finer ring covers `quads/4` of this ring's cells around its own centre, which is at most
 /// one cell off this ring's centre; two cells of overlap absorb that, and the fragment shader
