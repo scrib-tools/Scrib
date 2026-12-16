@@ -129,6 +129,20 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     });
     assert!(walked.iter().any(|p| at(p.x, p.y).is_some_and(|s| s.depth > 0.4)), "no way into the water on foot");
 
+    // WA-35: the loose bodies fall into water of the lake and the river's current (not onto dry ground), the things by the spawn
+    // lie on the ground within reach of it (Carry, Q, takes them; `grip_lab_tests.rs` proves that verb on these item classes).
+    for o in level.objects.iter().filter(|o| o.dynamic.is_some()) {
+        let s = at(f64::from(o.at.x), f64::from(o.at.z)).unwrap_or_else(|| panic!("{:?} is over dry ground", o.name));
+        println!("  loose {:?}: {:.2} m over water of depth {:.2}, current {:.2} m/s", o.name, f64::from(o.at.y) - s.height, s.depth, s.velocity.length());
+        assert!((0.0..1.0).contains(&(f64::from(o.at.y) - s.height)) && s.depth > 0.7, "{:?}", o.name);
+    }
+    assert!(level.objects.iter().filter(|o| o.dynamic.is_some()).count() >= 4);
+    for p in &level.placed {
+        let ground = land.ground(DVec2::new(f64::from(p.at.x), f64::from(p.at.z))).expect("on the land");
+        println!("  placed {:?}: {:.2} m over the ground, {:.1} m from the spawn", p.name, f64::from(p.at.y) - ground, DVec2::new(f64::from(p.at.x - spawn.x), f64::from(p.at.z - spawn.z)).length());
+        assert!((-0.1..0.2).contains(&(f64::from(p.at.y) - ground)) && p.at.distance(spawn) < 8.0, "{:?}", p.name);
+        assert!(at(f64::from(p.at.x), f64::from(p.at.z)).is_none(), "{:?} lies in the water", p.name);
+    }
     // The panel's first row swaps the surface.
     let shown = |app: &mut App| {
         let world = app.world_mut();
@@ -151,7 +165,8 @@ fn the_river_labs_panel_binds_the_game() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
     assert!(kit.quick_keys().is_empty());
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
+    assert_eq!(kit.tunables().filter(|n| n.starts_with("water.reactive")).count(), 6, "the section Water that reacts");
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
 }
 

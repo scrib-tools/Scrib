@@ -397,6 +397,16 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-35: Water that reacts (RF-5; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-5)
+
+Status: awaiting owner 2026-12-16 (built overnight, nobody has looked).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute). The spawn is on the bank above the lake's outlet; the lake is to the west.
+Panel (Insert), section "Water that reacts": the first row is the A/B (on at launch), then How strong, How long rings last, Size of the rings, Splash of a fall, Softness of fine rings.
+Do: wade in, swim, walk in the river's shallows; Carry (Q) one of the four things by the spawn and drop it in; watch the two logs and two crates that fall into the lake, the pool and the outlet at the start, and the rocks of the river.
+Questions: the 4 in the kit (rings from wading and swimming; wake and parted current round a rock, log or you; a settled thing calms down; no square edge or hard outline round the body).
+Known: the window follows you and is 32 m across; rings reach the river, lake and pools as shading only (their meshes are too coarse for height), the sea's surface rises too. A wader at walking speed: slope at the outline 1.5 (the cap), 1.1 one texel out, 0.36 at 0.5 m, 0.13 at 1 m, 0.03 at 2 m (measured, `the_slope_round_a_wader_by_speed_and_depth`).
+Reachable: `the_player_in_water_is_listed_every_frame_and_on_dry_ground_it_is_not`, `a_dropped_item_pushes_while_it_falls_and_floats_and_is_at_rest_once_settled`, `reactive_tunables_bind_live`, `the_river_labs_panel_binds_the_game`, `the_river_lab_rests_as_one_water_the_player_can_wade` (the loose bodies lie over water, the things by the spawn on the ground), `every_prop_on_the_grip_lab_table_offers_carry_and_rides_a_carry_use` (Carry on those classes; needs the install), `the_field_runs_in_the_renderer_and_every_water_draws_with_it` (the pipelines, ripples in the drawn texture, sleep). GPU time: `water_reactive`, not measured.
+
 ### WA-34: Foam carried by the water (FO-2; `scene level-river` and `scene wa-seyda-noon --water-wind 14`; `superfargoth/docs/specs/water-river-flow.md` RF-4)
 
 Status: awaiting owner 2026-12-16 (built overnight, nobody has looked).

@@ -11,6 +11,20 @@
         (name: "delta", eye: (92, 16, 34), target: (118, 0.5, 2)),
     ],
     spawns: [(name: "start", at: (-22, 7.2, 16), yaw: -60)],
+    // Loose things for the water that reacts (WA-35): logs and a crate that drop into the lake and the river's current, and
+    // things by the spawn that the game's Carry (Q) picks up and drops in the shallows. One more is one more line.
+    objects: [
+        (name: "log-lake", shape: Box(size: (0.4, 0.4, 3.0)), at: (-74, 6.0, 4), yaw: 30, material: Orange, dynamic: Some(60.0)),
+        (name: "crate-lake", shape: Box(size: (0.7, 0.7, 0.7)), at: (-72, 6.0, -5), material: Yellow, dynamic: Some(50.0)),
+        (name: "log-pool", shape: Box(size: (0.4, 0.4, 3.0)), at: (-14, 4.95, 6), yaw: 100, material: Orange, dynamic: Some(60.0)),
+        (name: "crate-outlet", shape: Box(size: (0.7, 0.7, 0.7)), at: (-40, 5.3, 0), material: Yellow, dynamic: Some(50.0)),
+    ],
+    placed: [
+        (name: "cup", id: "misc_com_redware_cup", at: (-20.5, 7.1, 14.5)),
+        (name: "bottle", id: "misc_com_bottle_01", at: (-21.5, 7.1, 14.0)),
+        (name: "bucket", id: "misc_com_bucket_01", at: (-23.0, 7.1, 14.5)),
+        (name: "book", id: "bk_briefhistoryempire1", at: (-24.0, 7.1, 15.0)),
+    ],
     land: (
         at: (30, 0), size: (250, 140), height: 7, rough: (0.15, 3.5), cell: 0.5, material: Yellow, rock_material: Grey,
         shapes: [

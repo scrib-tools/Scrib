@@ -38,10 +38,10 @@ use tes3::esp::MiscItem;
 use super::{CORPSE_DENSITY, CorpseFloater, FloatItemsHook, add, item_density};
 use crate::water::Water;
 
-const HZ: f64 = 60.0;
-const BED_TOP: f32 = -3.0;
+pub(crate) const HZ: f64 = 60.0;
+pub(crate) const BED_TOP: f32 = -3.0;
 
-fn exterior() -> WorldspaceId {
+pub(crate) fn exterior() -> WorldspaceId {
     mw_world::ids::exterior()
 }
 
@@ -69,7 +69,7 @@ fn records() -> ItemRecords {
 }
 
 /// A flat lake at y 0, 100 m square around the origin.
-fn lake(ws: &WorldspaceId) -> WaterWorld {
+pub(crate) fn lake(ws: &WorldspaceId) -> WaterWorld {
     let c = |x: f64, z: f64| DVec2::new(x, z);
     let body = WaterBody {
         id: RecordId::new("test_lake"),
@@ -89,12 +89,12 @@ fn lake(ws: &WorldspaceId) -> WaterWorld {
 
 /// Physics and the floaters over a lake in the exterior, `active` the active worldspace (with a
 /// fixed bed there).
-fn app(active: &WorldspaceId) -> App {
+pub(crate) fn app(active: &WorldspaceId) -> App {
     app_over(active, lake(&exterior()))
 }
 
 /// [`app`] over `water` (IP-2: a flooded interior's pool).
-fn app_over(active: &WorldspaceId, water: WaterWorld) -> App {
+pub(crate) fn app_over(active: &WorldspaceId, water: WaterWorld) -> App {
     let mut app = App::new();
     app.add_plugins((TimePlugin, PhysicsPlugin::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / HZ)))
@@ -127,7 +127,7 @@ fn cooked_prism(outline: &[(f32, f32)], height: f32) -> Arc<BodyShape> {
     Arc::new(fit_render(&pts, &tris, &FitSettings::default()).unwrap())
 }
 
-fn cooked_box(side: f32) -> Arc<BodyShape> {
+pub(crate) fn cooked_box(side: f32) -> Arc<BodyShape> {
     let h = side / 2.0;
     cooked_prism(&[(-h, -h), (h, -h), (h, h), (-h, h)], side)
 }
@@ -143,14 +143,14 @@ fn cooked_barrel() -> Arc<BodyShape> {
     cooked_prism(&outline, 0.8)
 }
 
-fn world(app: &App) -> &PhysicsWorld {
+pub(crate) fn world(app: &App) -> &PhysicsWorld {
     app.world().resource::<Physics>().world(&exterior()).unwrap()
 }
 
 /// An item placement of `record` at `at` through the item path: the hook's R0 activation, the body
 /// inserted asleep at the adapter's simulated mass (clamp included), listed with streaming, and its
 /// pivot entity.
-fn item(app: &mut App, n: u128, record: &str, shape: &Arc<BodyShape>, at: Vec3) -> (Entity, BodyId) {
+pub(crate) fn item(app: &mut App, n: u128, record: &str, shape: &Arc<BodyShape>, at: Vec3) -> (Entity, BodyId) {
     item_in(app, &exterior(), n, record, shape, at)
 }
 
@@ -171,11 +171,11 @@ fn item_in(app: &mut App, ws: &WorldspaceId, n: u128, record: &str, shape: &Arc<
     (pivot, id)
 }
 
-fn wake(app: &mut App, id: BodyId) {
+pub(crate) fn wake(app: &mut App, id: BodyId) {
     app.world_mut().resource_mut::<Physics>().world_mut(&exterior()).unwrap().wake(id);
 }
 
-fn run(app: &mut App, seconds: f64) {
+pub(crate) fn run(app: &mut App, seconds: f64) {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     for _ in 0..(seconds * HZ).round() as usize {
         app.update();

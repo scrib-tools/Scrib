@@ -40,7 +40,7 @@ use crate::water::Water;
 
 #[cfg(test)]
 #[path = "float_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// `mw.buoyancy.corpse_density`: a corpse's bones float at this density, kg/m³.
 pub const CORPSE_DENSITY: Def<f32> = def!(float "mw.buoyancy.corpse_density" = 1050.0)

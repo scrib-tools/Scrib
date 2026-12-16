@@ -192,7 +192,7 @@ wave, slack wake and the parting current follow from that, and a push adds no wa
 - *Proven on the GPU* (`reactive_tests.rs`): still stays 0; a push adds nothing (sum 7e-8 of 19); rings 1.09 m/s in 0.1 m (law 0.97) and 1.87 in 3 m (1.77); nothing crosses a dry strip; a ring is
   1 m downstream after 1 s at 1 m/s with the window and the origin moving; a 1 m post in 1 m/s, 0.4 m deep: +0.091 m before it, -0.053 behind, moving by under 2 mm a second after 30 s; 60 s of the
   worst forcing does not grow and is gone 20 s later. In the renderer (`foam_field_app_tests.rs`): sea, pool and river pipelines, ripples in the drawn texture, sleep, wake.
-- *Left:* the host half (who is in the water), its tests, the owner check WA-35, GPU ms.
+- *Host half built 2026-12-16* (game: `reactive_bodies.rs`; the host says who touches water, this crate decides who pushes): people and floaters become `WaterBody`s every frame; owner check WA-35 awaiting. *Left:* GPU ms. Measured slope round a 0.3 m wader (cap 1.5): outline 1.50, one texel out 1.10, 0.5 m 0.36, 1 m 0.13, 2 m 0.03 at 1.5 m/s; at 4 m/s the outline is 1.07 and 2 m out 0.34 (`the_slope_round_a_wader_by_speed_and_depth`).
 
 ## RF-6: one water per network, simulated (owner go 2026-12-16; a and b built, WA-29 passed)
 

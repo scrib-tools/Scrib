@@ -679,11 +679,11 @@ pub fn add(
     crate::swim::add(app, inputs.swim_height_scale);
     crate::breath::add(app, crate::breath::BreathGmsts { hold_s: inputs.hold_breath, damage_per_s: inputs.suffocation, swim_height_scale: inputs.swim_height_scale });
     crate::float::add(app, inputs.items);
-    app
-        .add_systems(Update, (spawn_ocean, mark_camera, bed, shore_done, pools))
+    app.add_systems(Update, (spawn_ocean, mark_camera, bed, shore_done, pools))
         .add_systems(PostUpdate, (sync, feed_cover).after(TerrainSystems::Update).before(WaterSystems::Drive))
         .add_systems(PostUpdate, medium.after(TerrainSystems::Update).in_set(WaterSystems::Medium))
         .add_systems(PostUpdate, underwater_switch.run_if(resource_exists_and_changed::<mw_game_core::perf::Off>).before(WaterSystems::Medium));
+    crate::reactive_bodies::add(app);
     add_light_transmittance(app);
 }
 
@@ -1169,6 +1169,47 @@ mod tests {
         let rates = FoamRates { settled_s: 9.0, fresh_s: 2.0, crests: 1.0, shore: 2.0, agitation: 3.0, agitation_start: 0.5, agitation_full: 2.5, wash_m: 0.25 };
         let want = FoamFieldSettings { on: false, texel_m: [0.5, 4.0], far_every_s: 0.1, map_refresh_s: 5.0, rates, contact: 0.5, contact_full_mps: 3.0 };
         assert_eq!(*app.world().resource::<FoamFieldSettings>(), want);
+    }
+
+    /// RF-5: `water.reactive.*` reach `WaterReactiveSettings`, live; the reacting water is on by default.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: parsed small decimals
+    fn reactive_tunables_bind_live() {
+        use sf_water_bevy::reactive::WaterReactiveSettings;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<WaterReactiveSettings>();
+        super::bind_reactive(&mut app);
+        app.update();
+        assert_eq!(*app.world().resource::<WaterReactiveSettings>(), WaterReactiveSettings::default(), "defaults bound");
+        assert!(app.world().resource::<WaterReactiveSettings>().on, "on by default");
+        for (name, value) in [
+            ("water.reactive", "off"),
+            ("water.reactive.strength", "0.5"),
+            ("water.reactive.lasts_s", "4"),
+            ("water.reactive.wave_m", "3"),
+            ("water.reactive.splash", "1.5"),
+            ("water.reactive.max_height_m", "0.2"),
+            ("water.reactive.texel_m", "0.25"),
+            ("water.reactive.across", "128"),
+            ("water.reactive.rim_m", "2"),
+            ("water.reactive.smooth", "0.02"),
+            ("water.reactive.bodies", "8"),
+            ("water.reactive.rest_mps", "0.1"),
+            ("water.reactive.settle_s", "0.7"),
+            ("water.reactive.max_ticks", "2"),
+            ("water.reactive.foam", "1"),
+            ("water.reactive.foam_start_mps", "1.5"),
+            ("water.reactive.foam_full_mps", "5"),
+            ("water.reactive.clear_m", "3"),
+        ] {
+            app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+        }
+        app.update();
+        let s = *app.world().resource::<WaterReactiveSettings>();
+        assert!(!s.on);
+        assert_eq!((s.strength, s.lasts_s, s.wave_m, s.splash, s.max_height_m, s.texel_m, s.across), (0.5, 4.0, 3.0, 1.5, 0.2, 0.25, 128));
+        assert_eq!((s.rim_m, s.smooth, s.bodies, s.rest_mps, s.settle_s, s.max_ticks), (2.0, 0.02, 8, 0.1, 0.7, 2));
+        assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.clear_m), (1.0, 1.5, 5.0, 3.0));
     }
 
     /// FO-2: the active worldspace's water reaches the GPU grids once per change, another place under another number.

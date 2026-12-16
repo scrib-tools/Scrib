@@ -242,3 +242,32 @@ fn the_deepest_fastest_water_stays_bounded() {
     eprintln!("60 s of the worst: highest {:.1} m in the first 20 s, {:.1} in the last; {left:.3} m 20 s after", top(0..20), top(40..60));
     assert!(top(40..60) < 1.2 * top(0..20) && left < 0.05 * top(40..60), "it grows by itself");
 }
+
+/// A wader (capsule radius 0.3 m, as the host gives) walking along +X for 6 s in `depth` m of still water at `speed`: the biggest
+/// slope component (as `show` makes it: central difference times `strength`, clamped at 1.5) on rings round the body at the outline
+/// and at 0.125 (one texel), 0.5, 1 and 2 m beyond it.
+#[test]
+#[allow(clippy::many_single_char_names)]
+#[ignore = "measurement: the wader's slope at the outline and away from it (RF-5 host half)"]
+fn the_slope_round_a_wader_by_speed_and_depth() {
+    for (speed, depth) in [(1.5f32, 0.6f32), (1.5, 1.2), (4.0, 0.6), (4.0, 1.2)] {
+        let Some(mut p) = pool(|_| [depth, 0.0, 0.0]) else { return };
+        let mut x = 0.0f64;
+        for _ in 0..360 {
+            x += f64::from(speed) / 60.0;
+            let mut b = body(DVec2::new(x, 0.0), 0.3, depth, Vec3::new(speed, 0.0, 0.0));
+            b.body.at = DVec3::new(x, 0.0, 0.0);
+            p.tick(DVec2::new(x, 0.0), &[b]);
+        }
+        let h = p.heights();
+        let strength = p.settings.strength;
+        let slope = |q: DVec2| {
+            let d = |a: DVec2| p.at(&h, q + a);
+            let s = DVec2::new(f64::from(d(DVec2::X * TEXEL) - d(-DVec2::X * TEXEL)), f64::from(d(DVec2::Y * TEXEL) - d(-DVec2::Y * TEXEL))) * 0.5 / TEXEL * f64::from(strength);
+            s.abs().max_element().min(1.5)
+        };
+        let ring = |r: f64| (0..72).map(|k| f64::from(k) * std::f64::consts::TAU / 72.0).map(|a| slope(DVec2::new(x, 0.0) + DVec2::new(a.cos(), a.sin()) * r)).fold(0.0f64, f64::max);
+        let line: Vec<String> = [0.0, TEXEL, 0.5, 1.0, 2.0].iter().map(|d| format!("{d} m: {:.3}", ring(0.3 + d))).collect();
+        eprintln!("{speed} m/s in {depth} m: max slope at the outline and beyond it: {} (clamp 1.5, strength {strength}, smooth {})", line.join(", "), p.settings.smooth);
+    }
+}

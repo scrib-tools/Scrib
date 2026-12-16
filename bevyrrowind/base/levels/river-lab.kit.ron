@@ -31,8 +31,22 @@ Kit(
       Slider( id: "foam-relief", label: "Relief", tunable: "water.foam.relief_m", min: 0, max: 0.1, step: 0.005, unit: "m" ),
       Slider( id: "foam-air", label: "Air under the surface", tunable: "water.foam.air", min: 0, max: 1, step: 0.05, unit: "" ),
     ]),
+    ( name: "Water that reacts", rows: [
+      Ab( id: "reactive", label: "Water that reacts to what is in it", tunable: "water.reactive", a: ( value: "off", label: "still water (before)" ), b: ( value: "on", label: "rings, wakes, parted current (new)" ) ),
+      Slider( id: "reactive-strength", label: "How strong", tunable: "water.reactive.strength", min: 0, max: 4, step: 0.1, unit: "x" ),
+      Slider( id: "reactive-lasts", label: "How long rings last", tunable: "water.reactive.lasts_s", min: 0.5, max: 10, step: 0.5, unit: "s" ),
+      Slider( id: "reactive-wave", label: "Size of the rings", tunable: "water.reactive.wave_m", min: 0.5, max: 8, step: 0.25, unit: "m" ),
+      Slider( id: "reactive-splash", label: "Splash of a fall", tunable: "water.reactive.splash", min: 0, max: 4, step: 0.1, unit: "x" ),
+      Slider( id: "reactive-smooth", label: "Softness of fine rings", tunable: "water.reactive.smooth", min: 0, max: 0.1, step: 0.005, unit: "" ),
+    ]),
   ],
   checks: [
+    ( id: "WA-35", look_for: "wade into the lake from the spawn and swim, then walk in the river's shallows; Carry (Q) a thing from the spawn and let it fall into the water; watch the logs and crates in the lake and in the current, and the rocks of the river; switch the row Water that reacts, then move How strong", questions: [
+      "Do rings spread from you when you wade and when you swim, and do they die away?",
+      "Does the water make a wake and part round a rock, a log or you in the current, and close again behind?",
+      "When a thing has settled in the water, does the water round it calm down?",
+      "Is the water free of a square edge and of a hard outline round the body, near and far?",
+    ] ),
     ( id: "WA-34", look_for: "follow the foam from where it is born, switch the row Foam carried by the water, then move How long foam lasts and the two Foam from rows", questions: [
       "Is foam born where the water breaks and churns, and nowhere else?",
       "Does it drift with the current and die on the way?",

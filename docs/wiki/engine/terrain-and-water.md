@@ -65,6 +65,8 @@ wind (W-WIND, `sf_water/src/sea_wind.rs`): low-passed (30 s) and blended between
 `mw_environment_bevy/src/water.rs:141` (`add`; fixed-tick `step`, `bed`, `pools`, `sync`); `mw_water` gives bodies (sea at 0,
 interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore settings.
 
+**Water that reacts** (RF-5, `water.reactive*`, on; spec `water-river-flow.md` RF-5 "As built"): the host fills `WaterBodies` every frame (`mw_environment_bevy/src/reactive_bodies.rs` `feed_bodies`, PostUpdate before `WaterSystems::Drive`): focus = the player's feet; people = every `ActionBody` and awake `Mover` with water over its feet (round, half = capsule radius, draft = water over the feet, `velocity.y` taken against the surface); things = every `Floater` body (items, loose props, corpse bones) from its pontoons (axis and halves from their spread, draft = surface minus the lowest). Left out: dry feet, a top deeper than `water.reactive.wave_m` under the surface, anything beyond the window's reach. `sf_water_bevy::reactive::follow` then drops what rests (`rest_mps`, `settle_s`); the rest is the framework's. Measured slope (central difference, cap 1.5) round a 0.3 m wader: 1.5 at the outline, 1.1 one texel out, 0.36 at 0.5 m at walking speed.
+
 **Carried foam** (FO-2, `water.foam.field`, on): the host hands the active worldspace's water over (`feed_cover`, `mw_environment_bevy/src/water.rs`); `sf_water_bevy/src/water_map.rs` keeps a map of it (level, depth, current, agitation)
 under two camera-centred grids (0.25 m and 2 m texels, 512 px); `foam_field.rs` + `foam_field_pass.rs` run `water_foam_field.wesl` after the waves; `water_material.wesl` `carried_at` reads the result. Extra sources: `WaterFoamSources`, refilled every frame.
 

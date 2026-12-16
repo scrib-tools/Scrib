@@ -8,6 +8,7 @@ pub mod float;
 pub mod look;
 pub mod night_sky;
 pub mod quality_tunables;
+pub mod reactive_bodies;
 pub mod render;
 pub mod shadow_tunables;
 pub mod swim;
