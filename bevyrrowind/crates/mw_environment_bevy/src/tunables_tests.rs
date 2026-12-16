@@ -16,6 +16,7 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     water::shore_tunables(&mut app, &mut shore);
     let _guide = worldgen_water::settings(&mut app);
     let _network = water_network::settings(&mut app, None);
+    let _sheets = water_network::sheet_settings(&mut app);
     let _swamp = water::enclosed_below(&mut app);
     let _tier = water::bind_quality(&mut app);
     water::bind_gate(&mut app);

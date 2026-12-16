@@ -177,6 +177,16 @@ pub struct LipPoint {
     pub velocity: DVec2,
     /// m³/s for each metre of lip.
     pub unit_discharge: f64,
+    /// The two ends of its piece of lip, in order along the lip: vertices of the water's own mesh, so what falls starts exactly
+    /// where the river ends.
+    pub edge: [LipEdge; 2],
+}
+
+/// A corner of the water's surface on the lip.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LipEdge {
+    pub at: DVec2,
+    pub level: f64,
 }
 
 /// Where the water of the [`LipPoint`] with the same index lands.
@@ -202,7 +212,8 @@ pub struct Fall {
 }
 
 /// The falls of a finished network: its flowing cuts, joined where they share a corner.
-pub(super) fn falls(grid: &Grid, water: &[NetworkSample], discharge: &[f64], film: f64) -> Vec<Fall> {
+/// `corner` reads the water at a corner of the fine lattice as the fine cell beside it has it.
+pub(super) fn falls(grid: &Grid, water: &[NetworkSample], discharge: &[f64], film: f64, corner: &dyn Fn(Node, Node) -> Option<NetworkSample>) -> Vec<Fall> {
     let mut at_corner: Map<Node, Vec<usize>> = Map::default();
     let mut edges: Vec<(usize, [Node; 2])> = Vec::new();
     for (f, face) in grid.faces.iter().enumerate() {
@@ -234,23 +245,26 @@ pub(super) fn falls(grid: &Grid, water: &[NetworkSample], discharge: &[f64], fil
         used[start] = true;
         let mut line = VecDeque::from([start]);
         for end in 0..2 {
-            let (mut at, mut corner) = (start, edges[start].1[end]);
-            while let Some(e) = next(at, corner, &used) {
+            let (mut at, mut shared) = (start, edges[start].1[end]);
+            while let Some(e) = next(at, shared, &used) {
                 used[e] = true;
                 if end == 0 { line.push_front(e) } else { line.push_back(e) }
                 let [a, b] = edges[e].1;
-                (at, corner) = (e, if a == corner { b } else { a });
+                (at, shared) = (e, if a == shared { b } else { a });
             }
         }
-        falls.push(fall(grid, water, discharge, &line.into_iter().map(|e| edges[e]).collect::<Vec<_>>()));
+        falls.push(fall(grid, water, discharge, &line.into_iter().map(|e| edges[e]).collect::<Vec<_>>(), corner));
     }
     falls
 }
 
-fn fall(grid: &Grid, water: &[NetworkSample], discharge: &[f64], line: &[(usize, [Node; 2])]) -> Fall {
+fn fall(grid: &Grid, water: &[NetworkSample], discharge: &[f64], line: &[(usize, [Node; 2])], corner: &dyn Fn(Node, Node) -> Option<NetworkSample>) -> Fall {
     let place = |n: Node| DVec2::new(f64::from(n.0), f64::from(n.1)) * grid.cell;
     let mut out = Fall::default();
-    for &(f, [a, b]) in line {
+    for (i, &(f, [a, b])) in line.iter().enumerate() {
+        // The end it shares with the next piece last, the one it shares with the piece before first.
+        let has = |k: usize, n: Node| line.get(k).is_some_and(|l| l.1.contains(&n));
+        let turned = if i + 1 < line.len() { has(i + 1, a) && !has(i + 1, b) } else { i > 0 && has(i - 1, b) && !has(i - 1, a) };
         let face = &grid.faces[f];
         let up = face.fall.unwrap_or(0);
         let (lip, foot) = (face.ends()[up], face.ends()[1 - up]);
@@ -261,7 +275,9 @@ fn fall(grid: &Grid, water: &[NetworkSample], discharge: &[f64], line: &[(usize,
         let unit = amount / face.width;
         // The way it leaves: the cell's own current where that goes over this edge, straight out where it does not.
         let way = if over.current.dot(away) > 0.0 { over.current.normalize() } else { away };
-        out.lip.push(LipPoint { at: (place(a) + place(b)) * 0.5, width: face.width, level: over.level, depth: over.depth, velocity: way * unit / over.depth, unit_discharge: unit });
+        let home = grid.cells[lip].node;
+        let edge = if turned { [b, a] } else { [a, b] }.map(|n| LipEdge { at: place(n), level: corner(n, home).map_or(over.level, |w| w.level) });
+        out.lip.push(LipPoint { edge, at: (place(a) + place(b)) * 0.5, width: face.width, level: over.level, depth: over.depth, velocity: way * unit / over.depth, unit_discharge: unit });
         out.foot.push(FootPoint { at: grid.cells[foot].centre, level: under.level, depth: under.depth });
         out.discharge += amount;
         out.drop += amount * (over.level - under.level);

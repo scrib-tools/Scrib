@@ -22,7 +22,7 @@ use sf_records::RecordId;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_water::network::{self, Inflow, NetworkError, Outlet, Rest};
-use sf_water::{Fall, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
+use sf_water::{Fall, FallSheet, SheetSettings, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
 use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
 use sf_world::WorldspaceId;
 use sf_world_bevy::WorldspaceRegistry;
@@ -59,6 +59,7 @@ pub struct Waters {
 struct Solved {
     network: Network,
     mesh: NetworkMesh,
+    sheets: Vec<FallSheet>,
     origin: DVec2,
     seconds: f64,
 }
@@ -92,11 +93,22 @@ pub struct NetworkStatus {
 pub struct NetworkFalls {
     pub worldspace: WorldspaceId,
     pub falls: Vec<Fall>,
+    /// The falling water itself, every fall's unbroken sheets, XZ around `origin`.
+    pub sheets: Vec<FallSheet>,
+    pub origin: DVec2,
 }
 
 /// A drawn surface of the network and which of [`VIEWS`] it is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkView(pub usize);
+
+/// The falling sheets' tunables, registered and read (Restart).
+pub(crate) fn sheet_settings(app: &mut App) -> SheetSettings {
+    let [min_flow, row] = [&network::sheet::FALL_MIN_FLOW, &network::sheet::FALL_ROW_M].map(|d| app.add_tunable(d).id());
+    let manning = app.add_tunable(&network::NETWORK_MANNING_N).id();
+    let t = app.world().resource::<Tunables>();
+    SheetSettings { min_flow: t.read(min_flow), row_m: t.read(row), manning: t.read(manning) }
+}
 
 /// The solve's tunables, registered (by the water setup too: every world has them) and read (Restart).
 pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
@@ -134,23 +146,24 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
 
 /// Starts the solve of `waters`; its surface appears when it is done.
 pub fn add(app: &mut App, waters: Waters) {
-    let set = settings(app, waters.cell_m);
+    let (set, sheet) = (settings(app, waters.cell_m), sheet_settings(app));
     let show = app.add_tunable(&SHOW).id();
     let worldspace = waters.worldspace.clone();
-    let work = std::thread::Builder::new().name("water-network".into()).spawn(move || solve(&waters, &set)).expect("spawn the water network thread");
+    let work = std::thread::Builder::new().name("water-network".into()).spawn(move || solve(&waters, &set, &sheet)).expect("spawn the water network thread");
     app.insert_resource(Job { worldspace, work: Some(work) })
         .insert_resource(Show(show))
         .insert_resource(NetworkStatus { line: "The water is running until it rests...".into(), ..NetworkStatus::default() })
         .add_systems(Update, (arrive, view).chain());
 }
 
-fn solve(waters: &Waters, set: &NetworkSettings) -> Result<Solved, NetworkError> {
+fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings) -> Result<Solved, NetworkError> {
     let t = Instant::now();
     let ground = |p: DVec2| (waters.ground)(p);
     let network = Network::solve(&NetworkInput { ground: &ground, inflows: &waters.inflows, outlets: &waters.outlets, pools: &[] }, set)?;
     let origin = waters.inflows.first().map_or(DVec2::ZERO, |i| i.area.middle()).round();
     let mesh = network.mesh(&ground, origin);
-    Ok(Solved { network, mesh, origin, seconds: t.elapsed().as_secs_f64() })
+    let sheets = network.falls().iter().flat_map(|f| f.sheets(&ground, &|p| network.sample(p), origin, sheet)).collect();
+    Ok(Solved { network, mesh, sheets, origin, seconds: t.elapsed().as_secs_f64() })
 }
 
 /// The finished water: log, query, meshes.
@@ -178,7 +191,7 @@ fn arrive(
             return;
         }
     };
-    let Solved { network, mesh, origin, seconds } = solved;
+    let Solved { network, mesh, sheets, origin, seconds } = solved;
     let rest = network.rest.clone();
     let cells = network.cells().count();
     info!(
@@ -191,7 +204,7 @@ fn arrive(
     for f in network.falls() {
         info!("water network: a fall of {:.2} m3/s, {:.1} m down, {:.1} m wide at {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), f.lip[f.lip.len() / 2].at);
     }
-    commands.insert_resource(NetworkFalls { worldspace: job.worldspace.clone(), falls: network.falls().to_vec() });
+    commands.insert_resource(NetworkFalls { worldspace: job.worldspace.clone(), falls: network.falls().to_vec(), sheets, origin });
     if let Some(water) = water {
         let body = WaterBody {
             id: RecordId::new("network"),

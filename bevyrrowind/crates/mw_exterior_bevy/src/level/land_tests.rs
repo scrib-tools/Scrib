@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy::math::DVec2;
+use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use mw_environment_bevy::water_network::{NetworkFalls, NetworkStatus, NetworkView, SHOW};
 use sf_controller::MoverParams;
@@ -50,7 +50,7 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
 
     let land = level.land.as_ref().expect("a land");
     let water = &app.world().resource::<mw_environment_bevy::water::Water>().world;
-    let at = |x: f64, z: f64| -> Option<WaterSample> { water.sample(&ws, WorldPos::from_f64(bevy::math::DVec3::new(x, 0.0, z))) };
+    let at = |x: f64, z: f64| -> Option<WaterSample> { water.sample(&ws, WorldPos::from_f64(DVec3::new(x, 0.0, z))) };
     let mut dry = Vec::new();
     for (name, x, z) in [
         ("lake", -70.0, 0.0), ("outlet", -40.0, 0.0), ("pool", -14.0, 6.0), ("riffle", -4.0, 9.0), ("north of the island", 28.0, -5.0), ("south of the island", 28.0, 7.5),
@@ -85,6 +85,21 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     assert!((high.1 - 1.8).abs() < 0.02 && high.2 > 5.0, "{high:?}");
     assert!((second.1 - 1.8).abs() < 0.02 && (2.0..3.0).contains(&second.2), "{second:?}");
     assert!((main.1 - 10.8).abs() < 0.1 && main.0 >= 2, "{main:?}");
+
+    // What falls (FL-6): starts on the river's lip, carries what comes over it, ends under the foot's water, stays out of the rock.
+    let drawn = app.world().resource::<NetworkFalls>();
+    for s in &drawn.sheets {
+        let n = s.columns.len();
+        let world = |p: [f32; 3]| DVec3::new(f64::from(p[0]) + drawn.origin.x, f64::from(p[1]), f64::from(p[2]) + drawn.origin.y);
+        let lip = (0..n).map(|k| world(s.positions[k]).distance(s.columns[k].lip)).fold(0.0, f64::max);
+        let over = s.positions[s.positions.len() - n..].iter().zip(&s.columns).map(|(p, c)| f64::from(p[1]) - c.foot.y).fold(f64::MIN, f64::max);
+        let inner = |i: usize| !i.is_multiple_of(n) && i % n < n - 1 && s.fall[i][1] > 0.1;
+        let deep = (0..s.positions.len() - n).filter(|&i| inner(i)).filter_map(|i| { let p = world(s.positions[i]); Some(land.ground(DVec2::new(p.x, p.z))? - p.y) }).fold(f64::MIN, f64::max);
+        println!("  sheet {:.2} m3/s {:.2} m, {n} columns, {} vertices, off the lip {lip:.4} m, end over the foot {over:.2} m, deepest in the ground {deep:.2} m, middle column {:.2} s, {:.0} % on rock", s.discharge, s.drop, s.positions.len(), s.columns[n / 2].time, s.columns[n / 2].on_rock * 100.0);
+        assert!(s.positions.iter().flatten().all(|v| v.is_finite()) && lip < 0.01 && over < 0.0 && deep < 0.2, "{:.1}", s.columns[n / 2].lip);
+    }
+    let (carried, falling) = (drawn.sheets.iter().map(|s| s.discharge).sum::<f64>(), falls.iter().map(|f| f.discharge).sum::<f64>());
+    assert!((carried - falling).abs() < 0.05 * falling, "{carried:.2} of {falling:.2} m3/s is drawn");
 
     // One water: from the lake and the hill's spring every other place is reached over wet ground and down the falls, and
     // not without the falls. And on foot, over ground the player can

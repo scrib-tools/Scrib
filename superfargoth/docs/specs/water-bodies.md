@@ -63,7 +63,7 @@ current: velocity relative to the water (the swimmer drifts with it). Wakes: a d
 | Bevy 0.20 | no water, flow map, fluid or particle system in `bevy_pbr`/`bevy_render` | nothing to reuse |
 | `bevy_water` | newest Bevy 0.18, ocean tiles only | no |
 | `bevy-aqua` 0.1.3 (MIT/Apache, Bevy 0.19) | rivers = 3 analytic sines along a baked current; tilted water rejected; no joins/falls | reference only |
-| `bevy_hanabi` | no Bevy 0.20 release found | mist uses our own instanced cards (FL-6b); revisit on a 0.20 release |
+| `bevy_hanabi` | 0.20.0 is out for Bevy 0.20 and declared in the root `Cargo.toml` (2026-12-16) | spray and mist (`water-river-flow.md` RF-6 "Falls") |
 | `salva` and SPH crates | particle fluids, wrong tool for a 2D height grid | no |
 | Flow-map generators | Houdini, Maya tools; no Rust crate | own bake (FL-3): Jacobi/multigrid Laplace, ~200 lines |
 | Character current | `sf_controller` mover already sweeps a horizontal displacement | extend (FL-5b), no new crate |

@@ -8,7 +8,7 @@ use super::{Area, Inflow, Network, NetworkInput, NetworkSettings, Outlet, Pool};
 
 const G: f64 = 9.81;
 const WIDTH: f64 = 8.0;
-const Q: f64 = 6.0;
+pub(super) const Q: f64 = 6.0;
 
 fn v(x: f64, y: f64) -> DVec2 {
     DVec2::new(x, y)
@@ -19,7 +19,7 @@ fn band(x: f64, half_width: f64) -> Area {
 }
 
 /// A channel along +x that goes down `step` at x = 40, with a rock on the lip where `rock`.
-fn stepped(step: f64, rock: bool) -> impl Fn(DVec2) -> Option<f64> + Sync {
+pub(super) fn stepped(step: f64, rock: bool) -> impl Fn(DVec2) -> Option<f64> + Sync {
     move |p: DVec2| {
         let bed = -0.003 * p.x - if p.x > 40.0 { step } else { 0.0 };
         let bank = (p.y.abs() - WIDTH * 0.5).max(0.0) * 4.0;
@@ -28,7 +28,7 @@ fn stepped(step: f64, rock: bool) -> impl Fn(DVec2) -> Option<f64> + Sync {
     }
 }
 
-fn solve(ground: &(dyn Fn(DVec2) -> Option<f64> + Sync), outlet: Option<f64>) -> Network {
+pub(super) fn solve(ground: &(dyn Fn(DVec2) -> Option<f64> + Sync), outlet: Option<f64>) -> Network {
     let inflows = [Inflow { area: Area::Band { from: v(4.0, -3.0), to: v(4.0, 3.0), half_width: 2.0 }, discharge: Q }];
     let outlets = [Outlet { area: band(88.0, 2.5), level: outlet }];
     let set = NetworkSettings { cell_m: 0.5, ..NetworkSettings::default() };

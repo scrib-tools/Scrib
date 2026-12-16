@@ -10,6 +10,9 @@
 //! means: each face takes the step its own current allows, the levels a step that grows without end.
 
 mod falls;
+pub mod sheet;
+#[cfg(test)]
+mod sheet_tests;
 #[cfg(test)]
 mod falls_tests;
 mod flow;
@@ -28,7 +31,8 @@ use sf_tunables::{Def, Group, Lifetime, Scope, Source, Unit, def};
 
 use flow::{Change, Flow};
 use falls::{Edge, Kept};
-pub use falls::{Fall, FootPoint, LipPoint};
+pub use falls::{Fall, FootPoint, LipEdge, LipPoint};
+pub use sheet::{FallColumn, FallSheet, SheetSettings};
 use grid::{Grid, Ground, Map, Node, Set};
 pub use surface::NetworkMesh;
 
@@ -359,6 +363,7 @@ pub struct Network {
 
 impl Network {
     /// Runs the water of `input` until it rests.
+    #[allow(clippy::too_many_lines)] // one loop: grid, steps, verdict
     pub fn solve(input: &NetworkInput<'_>, settings: &NetworkSettings) -> Result<Self, NetworkError> {
         let mut ground = Ground::new(input, settings.cell_m);
         let water = grid::pour(&mut ground, settings)?;
@@ -458,9 +463,11 @@ impl Network {
             water.extend(grid.fill_outlets(&mut ground).map(|(level, bed)| NetworkSample { level, depth: level - bed, ..NetworkSample::default() }));
             #[allow(clippy::cast_possible_truncation)]
             let levels = settings.coarser as u8;
-            let falls = falls::falls(&grid, &water, &discharge, settings.film_m);
             let cuts = grid.falls.iter().filter(|(_, f, _)| discharge[*f] != 0.0).map(|f| f.0).collect();
-            return Ok(Self { grid, levels, film: settings.film_m, water, discharge, cuts, falls, rest });
+            let mut out = Self { grid, levels, film: settings.film_m, water, discharge, cuts, falls: Vec::new(), rest };
+            let place = |n: Node| DVec2::new(f64::from(n.0), f64::from(n.1)) * out.grid.cell;
+            out.falls = falls::falls(&out.grid, &out.water, &out.discharge, out.film, &|n, home| out.sample_from(place(n), home));
+            return Ok(out);
         }
     }
 

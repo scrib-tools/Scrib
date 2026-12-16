@@ -224,6 +224,9 @@ Horizon](../research/water-simulation-2026-12-16.md).
   not wired: first use, shared with the ROADMAP's "particles on `bevy_hanabi`". Replaces FL-6b's own mist cards (written when no 0.20 release existed).
   Cost first (owner: "I think waterfalls are extremely expensive"): mesh + particles is the default, as Crimson Desert ends its simulation at the lip. A 3D
   liquid (`bevy_fluid`) is at most an experiment for one hero fall, after a measurement.
+  **The sheet's geometry, as built 2026-12-17 (`sf_water/src/network/sheet.rs`; not drawn yet):** `Fall::sheets` gives one mesh per unbroken lip that carries `water.fall.min_flow` or more. It starts on
+  the river's own lip vertices (`LipPoint::edge`). Each corner sends one column down in free flight; where the rock is in the way the water slides on it under gravity and the network's Manning friction, and flies again where
+  the rock falls away. The surface drawn is the outer one, thickness = flow per metre / speed. It ends 0.15 m under the foot's water. Vertices carry the time of fall, so a pattern laid out by it moves at the water's speed.
 - **The sea is the one remaining join**, as it is an endless wave mesh: the network's mesh reaches past the mouth to where it equals the sea (same height
   function, waves stopped by the current as in the older design's 3), and the sea is not drawn under it.
 - **To prove first:** the simulation rests (a lake flat and still, the same water through every section) in a build-time cost that fits; the ripples' along/across
