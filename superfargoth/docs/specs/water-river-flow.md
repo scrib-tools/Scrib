@@ -172,6 +172,28 @@ fit one small motorboat and one kayak: shapes are taken, constants are not. FL-7
 the flow. **Test:** still water stays still; total height stays 0 after a push; nothing crosses a dry strip; a wake in a
 1 m/s current moves 1 m in 1 s.
 
+**Decided 2026-12-16: shallow water made linear over the resting water, not the plain wave equation.** The state is what bodies change (height, flow XZ), zero at
+rest, so it starts and ends still and needs no seam. It costs the same two passes; the plain wave equation has no flow, so a body cannot refuse the current.
+Bodies are a constraint on the water they cover (volume penalisation, Angot, Bruneau, Fabrie 1999): it moves as they do, for the part of the depth they reach. Bow
+wave, slack wake and the parting current follow from that, and a push adds no water by construction. A fall is a pressure, `w^2 / 2g`. This replaces the
+"Sources" above (no placed shapes, no boat case) and RF-6 item 3. "A wader never changes the flow" (FL-7) still holds for the resting flow and everything gameplay reads.
+
+**As built, framework half (`sf_water_bevy`: `reactive.rs`, `reactive_pass.rs`, `water_reactive.wesl`, `reactive_tunables.rs`; on by default, but nothing happens until the host fills
+`WaterBodies`):**
+- *Window:* 256 texels of 0.125 m (32 m) round `WaterBodies::focus`, 128 of 0.25 on Medium, none on Low. It stays until the focus leaves its middle quarter, then moves by whole texels.
+- *Tick:* 60 Hz, at most `max_ticks` a frame. `carry`: the state comes along with the current (cubic read: the linear one eats short ripples) and bodies are laid out; `settle`: flow on
+  the faces from the heights, then heights from the flow; `show`: height, slope and level for the material. Layer depth `tanh(k h) / k`, held under Courant 0.5. State `Rgba32Float`.
+- *Sleep:* a body slower than `rest_mps` against its water for `settle_s` leaves the list; five ripple lifetimes after the last push the window is gone. Bodies standing still in a
+  current for as long keep their last picture without ticks.
+- *Drawn:* slope into every water's normal where the level matches (0.5 to 1.5 m off fades out); height into the sea's clipmap only, not within `clear_m` of the camera (the lens'
+  waterline does not know it). Pools, lakes and rivers: normals only, their meshes are too coarse. Motion vectors do not know the height.
+- *Foam:* a fast body or a hard fall pushes a `FoamSource`, the foam field carries it.
+
+- *Proven on the GPU* (`reactive_tests.rs`): still stays 0; a push adds nothing (sum 7e-8 of 19); rings 1.09 m/s in 0.1 m (law 0.97) and 1.87 in 3 m (1.77); nothing crosses a dry strip; a ring is
+  1 m downstream after 1 s at 1 m/s with the window and the origin moving; a 1 m post in 1 m/s, 0.4 m deep: +0.091 m before it, -0.053 behind, moving by under 2 mm a second after 30 s; 60 s of the
+  worst forcing does not grow and is gone 20 s later. In the renderer (`foam_field_app_tests.rs`): sea, pool and river pipelines, ripples in the drawn texture, sleep, wake.
+- *Left:* the host half (who is in the water), its tests, the owner check WA-35, GPU ms.
+
 ## RF-6: one water per network, simulated (owner go 2026-12-16; a and b built, WA-29 passed)
 
 Owner: "I hate kludges and scotch tape fixes. We need a proper generalistic solution", then yes to 1 and 2 below. Research:

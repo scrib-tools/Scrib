@@ -136,6 +136,8 @@ pub(crate) struct WaterRender {
     /// SSPR plane and scale (`None`: off, or no body below the camera).
     pub sspr: Option<SsprState>,
     pub images: Option<ImageIds>,
+    /// The reacting water's ticks (`crate::reactive`).
+    pub reactive: Option<crate::reactive::ReactiveFrame>,
     /// The carried foam's ticks (`crate::foam_field`).
     pub foam: Option<crate::foam_field::FieldFrame>,
 }
@@ -377,11 +379,14 @@ pub(crate) struct WaterPipelineIds {
 
 pub(crate) fn build(app: &mut App) {
     let report = app.world().get_resource::<crate::MainPassReport>().cloned().unwrap_or_default();
+    let reactive_shader = crate::reactive_pass::ReactiveShader(load_embedded_asset!(app, "shaders/water_reactive.wesl"));
     let foam_shader = crate::foam_field_pass::FoamShader(load_embedded_asset!(app, "shaders/water_foam_field.wesl"));
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .insert_resource(report)
         .insert_resource(foam_shader)
+        .insert_resource(reactive_shader)
+        .init_resource::<crate::reactive_pass::ReactiveGpu>()
         .init_resource::<crate::foam_field_pass::FoamGpu>()
         .init_resource::<WaterRender>()
         .init_resource::<crate::WaterPassSettings>()
@@ -392,17 +397,18 @@ pub(crate) fn build(app: &mut App) {
         .add_systems(
             Render,
             (
-                (queue_pipelines, queue_underwater, crate::foam_field_pass::queue).in_set(RenderSystems::Queue),
+                (queue_pipelines, queue_underwater, crate::reactive_pass::queue, crate::foam_field_pass::queue).in_set(RenderSystems::Queue),
                 // After `PrepareViews`, where an upscaler (DLSS) sets the main pass resolution.
                 report_main_pass.in_set(RenderSystems::PrepareResources),
                 // `prepare_underwater` reads the views' `WaterViewBindings` (the caustics' snapshot args).
-                (prepare, prepare_underwater, crate::foam_field_pass::prepare).chain().in_set(RenderSystems::PrepareBindGroups),
+                (prepare, prepare_underwater, crate::reactive_pass::prepare, crate::foam_field_pass::prepare).chain().in_set(RenderSystems::PrepareBindGroups),
             ),
         )
         .add_systems(
             Core3d,
             (
                 fft_pass.after(Core3dSystems::Prepass).before(Core3dSystems::MainPass),
+                crate::reactive_pass::reactive_pass.after(fft_pass).before(crate::foam_field_pass::foam_pass),
                 crate::foam_field_pass::foam_pass.after(fft_pass).before(Core3dSystems::MainPass),
                 velocity_pass.after(main_transparent_pass_3d).before(Core3dSystems::EarlyPostProcess),
             ),

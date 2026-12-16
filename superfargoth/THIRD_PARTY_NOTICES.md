@@ -413,6 +413,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Crest dynamic waves and Sierra Water wakes (reacting water)
+
+`sf_water_bevy/src/shaders/water_reactive.wesl` follows ideas of Crest's `UpdateDynWaves.compute` (MIT: wave speed held under the grid's, waves carried by the
+current, dry ground reflects) and of Sierra Water f154e61 `src/wake.js` (MIT: finite depth, harmonic mean at a face, whole-texel moves, absorbing rim). Their
+copyright and licence texts are in the two projects' sections of this file.
+
 ## Crest Ocean System (foam cut and bubble layer, through bevy-aqua)
 
 - Source: https://github.com/wave-harmonic/crest, as reimplemented by bevy-aqua `98d755f` `crates/bevy-aqua-foam/src/{shade,foam}.wgsl`; here `sf_water_bevy` `water_foam.wesl`, `water_foam_field.wesl`, `sf_water` `foam_pattern.rs`.

@@ -140,6 +140,11 @@ pub struct WaterParams {
     pub foam_field: Vec4,
     pub foam_field2: Vec4,
     pub foam_field3: Vec4,
+    /// The reacting window (RF-5, `reactive.rs` `ReactiveWater::slots`): (render-space XZ of its low corner; 1 / the texture's
+    /// side, m; render-space Y its levels count from); (share of the texture it uses; on 0/1; how near the camera the sea is not
+    /// raised, m; its texel, m). All 0: calm.
+    pub reactive: Vec4,
+    pub reactive2: Vec4,
     /// Optics table of the map, 3 per entry: (absorption, whitecaps), (scattering, contact depth),
     /// (roughness, shore foam, caustics, 0).
     pub looks: [Vec4; 24],
@@ -224,6 +229,9 @@ pub struct WaterExt {
     /// The carried foam ([`WaterImages::foam_field`]), read with the reflection's sampler (linear, clamped).
     #[texture(119, dimension = "2d_array")]
     pub foam_field: Handle<Image>,
+    /// The reacting window ([`WaterImages::reactive`]), read with the shore's sampler (linear, clamped).
+    #[texture(120, visibility(vertex, fragment))]
+    pub reactive: Handle<Image>,
 }
 
 impl WaterExt {
@@ -244,6 +252,7 @@ impl WaterExt {
             ripples: images.ripples.clone(),
             foam: images.foam.clone(),
             foam_field: images.foam_field.clone(),
+            reactive: images.reactive.clone(),
         }
     }
 

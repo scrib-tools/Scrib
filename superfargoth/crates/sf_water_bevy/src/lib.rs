@@ -27,6 +27,11 @@ mod flow;
 pub mod foam;
 pub mod foam_field;
 mod foam_field_pass;
+pub mod reactive;
+mod reactive_pass;
+mod reactive_tunables;
+#[cfg(test)]
+mod reactive_tests;
 pub mod water_map;
 #[cfg(test)]
 mod foam_tests;
@@ -175,6 +180,24 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam_field::WATER_FOAM_WASH_M,
     &foam_field::WATER_FOAM_CONTACT,
     &foam_field::WATER_FOAM_CONTACT_FULL_MPS,
+    &reactive::WATER_REACTIVE,
+    &reactive::WATER_REACTIVE_STRENGTH,
+    &reactive::WATER_REACTIVE_LASTS_S,
+    &reactive::WATER_REACTIVE_WAVE_M,
+    &reactive::WATER_REACTIVE_SPLASH,
+    &reactive::WATER_REACTIVE_MAX_HEIGHT_M,
+    &reactive::WATER_REACTIVE_TEXEL_M,
+    &reactive::WATER_REACTIVE_ACROSS,
+    &reactive::WATER_REACTIVE_RIM_M,
+    &reactive::WATER_REACTIVE_SMOOTH,
+    &reactive::WATER_REACTIVE_BODIES,
+    &reactive::WATER_REACTIVE_REST_MPS,
+    &reactive::WATER_REACTIVE_SETTLE_S,
+    &reactive::WATER_REACTIVE_MAX_TICKS,
+    &reactive::WATER_REACTIVE_FOAM,
+    &reactive::WATER_REACTIVE_FOAM_START_MPS,
+    &reactive::WATER_REACTIVE_FOAM_FULL_MPS,
+    &reactive::WATER_REACTIVE_CLEAR_M,
     &water_map::WATER_MAP_REFRESH_S,
     &WATER_VELOCITY_DEPTH_TEST,
     &WATER_TARGETS_RENDER_RESOLUTION,
@@ -633,6 +656,8 @@ pub struct WaterImages {
     pub foam: Handle<Image>,
     /// The carried foam ([`foam_field`]): near and far layer of (all foam, its fresh part, the water's level, its depth).
     pub foam_field: Handle<Image>,
+    /// What bodies change about the water at rest ([`reactive`]): (height, slope XZ, the resting level).
+    pub reactive: Handle<Image>,
     /// FFT grid of the wave images.
     pub resolution: usize,
     snapshot_size: UVec2,
@@ -653,6 +678,7 @@ impl Plugin for WaterPlugin {
         embedded_asset!(app, "shaders/water_material.wesl");
         embedded_asset!(app, "shaders/water_fft.wesl");
         embedded_asset!(app, "shaders/water_foam_field.wesl");
+        embedded_asset!(app, "shaders/water_reactive.wesl");
         embedded_asset!(app, "shaders/water_gate.wesl");
         embedded_asset!(app, "shaders/water_mips.wesl");
         embedded_asset!(app, "shaders/water_snapshot.wesl");
@@ -683,6 +709,9 @@ impl Plugin for WaterPlugin {
             .init_resource::<foam_field::FoamFieldSettings>()
             .init_resource::<foam_field::WaterFoamSources>()
             .init_resource::<foam_field::FoamField>()
+            .init_resource::<reactive::WaterReactiveSettings>()
+            .init_resource::<reactive::WaterBodies>()
+            .init_resource::<reactive::ReactiveWater>()
             .init_resource::<water_map::WaterCoverInput>()
             .init_resource::<water_map::WaterMaps>()
             .init_resource::<ClipmapSettings>()
@@ -696,7 +725,7 @@ impl Plugin for WaterPlugin {
             .add_systems(PreStartup, create_images)
             .add_systems(
                 PostUpdate,
-                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, foam_field::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
+                (depth_usages, size_waves, follow_wind, upload_spectrum, upload_bakes, size_targets, flow::follow_anisotropy, foam::follow_texture, caustics::size_caustics, caustics::caustics_light, attach_surface, attach_mesh_surface, gate::update_tiles, gate::gate_views, (water_map::follow, reactive::follow, foam_field::follow).chain(), drive).chain().in_set(WaterSystems::Drive),
             );
         medium::build(app);
         lens::build(app);
@@ -835,6 +864,7 @@ fn create_images(mut commands: Commands, mut images: ResMut<Assets<Image>>, qual
         ripples: images.add(flow::ripples_image(flow.anisotropy)),
         foam: images.add(flow::foam_image(&sf_water::foam_pattern::generated(foam::STAND_IN_PX), foam::STAND_IN_PX)),
         foam_field: images.add(foam_field::field_image()),
+        reactive: images.add(reactive::drawn_image()),
         resolution: n,
         snapshot_size: UVec2::ONE,
         reflection_size: UVec2::ONE,
@@ -1186,6 +1216,8 @@ struct Shared<'a> {
     foam: [Vec4; 4],
     /// Where the carried foam's tiers lie ([`foam_field::FoamField::slots`]; zero: none).
     foam_field: [Vec4; 3],
+    /// Where the reacting window lies ([`reactive::ReactiveWater::slots`]; zero: calm).
+    reactive: [Vec4; 2],
     /// The surface seen from below (U2, `WaterBelow::slot`): (light rgb, on).
     below: Vec4,
     /// Caustics from above this frame (U5c, [`WaterCausticsSlots`]; the body's look goes in per body).
@@ -1296,6 +1328,8 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         foam_field: s.foam_field[0],
         foam_field2: s.foam_field[1],
         foam_field3: s.foam_field[2],
+        reactive: s.reactive[0],
+        reactive2: s.reactive[1],
         regions,
         reflection: match s.reflection {
             // Only the surface at the mirrored level reads the SSPR; others keep the environment map.
@@ -1346,7 +1380,7 @@ fn drive(
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
-    images: Option<Res<WaterImages>>,
+    (images, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
     mut state: ResMut<render::WaterRender>,
@@ -1397,6 +1431,7 @@ fn drive(
         flow: flow::slots(frame.time, &flow_settings),
         foam: foam::slots(&foam_settings),
         foam_field: field.slots(foam_field::origin_of(&frame), &field_settings),
+        reactive: reactive.slots(foam_field::origin_of(&frame), &reactive_settings),
         below: below.slot(),
         caustics: *caustics,
     };
@@ -1441,6 +1476,7 @@ fn drive(
                 || e.ripples != images.ripples
                 || e.foam != images.foam
                 || e.foam_field != images.foam_field
+                || e.reactive != images.reactive
         });
         if stale && let Some(mut m) = materials.get_mut(&handle.0) {
             m.extension = WaterExt::new(&images, p).with_mesh(m.extension.mesh);
@@ -1490,6 +1526,7 @@ fn drive(
         params: p,
         sspr: reflection.map(|(level, scale, _)| render::SsprState { level, scale }),
         images: Some(render::ImageIds::new(&images)),
+        reactive: reactive.frame.clone(),
         foam: field.frame.clone().map(|f| foam_field::FieldFrame { sea: sea_shown, ..f }),
     };
     *state = next;

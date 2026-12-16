@@ -467,6 +467,7 @@ pub(crate) fn bind_flow(app: &mut App) {
     let _directions = app.add_tunable(&WATER_FLOW_DIRECTIONS).bind_resource(|f: &mut F, v| f.directions = v);
     let _calm = app.add_tunable(&WATER_FLOW_RIPPLE_FULL_MPS).bind_resource(|f: &mut F, v| f.ripple_full_mps = v);
     bind_foam(app);
+    bind_reactive(app);
     // What a ripple that reflects downwards shows, on every water.
     let _bounce = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SECOND_BOUNCE).bind_resource(|r: &mut WaterReflections, v| r.second_bounce = v);
     let _show = app.add_tunable(&sf_water_bevy::WATER_SHOW).bind_resource(|s: &mut sf_water_bevy::WaterShow, v| *s = sf_water_bevy::WaterShow::named(v));
@@ -493,6 +494,30 @@ pub(crate) fn bind_foam(app: &mut App) {
     let _depth = app.add_tunable(&f::WATER_FOAM_AIR_DEPTH_M).bind_resource(|s: &mut F, v| s.air_depth_m = v);
     let _exponent = app.add_tunable(&f::WATER_FOAM_BLEND_EXPONENT).bind_resource(|s: &mut F, v| s.blend_exponent = v);
     bind_foam_field(app);
+}
+
+/// Binds the reacting water's tunables (`water.reactive*`, RF-5).
+fn bind_reactive(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::reactive::{self as r, WaterReactiveSettings as S};
+    let _on = app.add_tunable(&r::WATER_REACTIVE).bind_resource(|s: &mut S, v| s.on = v);
+    let _strength = app.add_tunable(&r::WATER_REACTIVE_STRENGTH).bind_resource(|s: &mut S, v| s.strength = v);
+    let _lasts_s = app.add_tunable(&r::WATER_REACTIVE_LASTS_S).bind_resource(|s: &mut S, v| s.lasts_s = v);
+    let _wave_m = app.add_tunable(&r::WATER_REACTIVE_WAVE_M).bind_resource(|s: &mut S, v| s.wave_m = v);
+    let _splash = app.add_tunable(&r::WATER_REACTIVE_SPLASH).bind_resource(|s: &mut S, v| s.splash = v);
+    let _max_height_m = app.add_tunable(&r::WATER_REACTIVE_MAX_HEIGHT_M).bind_resource(|s: &mut S, v| s.max_height_m = v);
+    let _texel_m = app.add_tunable(&r::WATER_REACTIVE_TEXEL_M).bind_resource(|s: &mut S, v| s.texel_m = v);
+    let _across = app.add_tunable(&r::WATER_REACTIVE_ACROSS).bind_resource(|s: &mut S, v| s.across = u32::try_from(v).unwrap_or(1));
+    let _rim_m = app.add_tunable(&r::WATER_REACTIVE_RIM_M).bind_resource(|s: &mut S, v| s.rim_m = v);
+    let _smooth = app.add_tunable(&r::WATER_REACTIVE_SMOOTH).bind_resource(|s: &mut S, v| s.smooth = v);
+    let _bodies = app.add_tunable(&r::WATER_REACTIVE_BODIES).bind_resource(|s: &mut S, v| s.bodies = usize::try_from(v).unwrap_or(1));
+    let _rest_mps = app.add_tunable(&r::WATER_REACTIVE_REST_MPS).bind_resource(|s: &mut S, v| s.rest_mps = v);
+    let _settle_s = app.add_tunable(&r::WATER_REACTIVE_SETTLE_S).bind_resource(|s: &mut S, v| s.settle_s = v);
+    let _max_ticks = app.add_tunable(&r::WATER_REACTIVE_MAX_TICKS).bind_resource(|s: &mut S, v| s.max_ticks = u32::try_from(v).unwrap_or(1));
+    let _foam = app.add_tunable(&r::WATER_REACTIVE_FOAM).bind_resource(|s: &mut S, v| s.foam = v);
+    let _foam_start_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_START_MPS).bind_resource(|s: &mut S, v| s.foam_start_mps = v);
+    let _foam_full_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_FULL_MPS).bind_resource(|s: &mut S, v| s.foam_full_mps = v);
+    let _clear_m = app.add_tunable(&r::WATER_REACTIVE_CLEAR_M).bind_resource(|s: &mut S, v| s.clear_m = v);
 }
 
 /// The carried foam (FO-2, `sf_water_bevy::foam_field`) and the water's map it reads.

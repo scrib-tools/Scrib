@@ -98,6 +98,22 @@ fn carried_at(xz: vec2<f32>, level: f32) -> Carried {
     return out;
 }
 
+// What bodies change about the water at rest (`water_reactive.wesl`): (height, slope XZ, the resting level).
+@group(constants::MATERIAL_BIND_GROUP) @binding(120) var reacting: texture_2d<f32>;
+
+// (Height, slope XZ) of the disturbance at `xz` on the water whose rest level is `level` (render space): 0 past the window, and on
+// a water that lies over or under the one it was made on.
+fn reacts_at(xz: vec2<f32>, level: f32) -> vec3<f32> {
+    let uv = (xz - water.reactive.xy) * water.reactive.z;
+    let edge = min(min(uv.x, uv.y), min(water.reactive2.x - uv.x, water.reactive2.x - uv.y));
+    if water.reactive2.y < 0.5 || edge <= 0.0 {
+        return vec3(0.0);
+    }
+    let t = textureSampleLevel(reacting, shore_sampler, uv, 0.0);
+    let off = abs(level - water.reactive.w - t.w);
+    return t.xyz * smoothstep(0.0, 0.04, edge) * (1.0 - smoothstep(0.5, 1.5, off));
+}
+
 struct WaterVertex {
     @location(0) position: vec3<f32>,
 }
@@ -139,6 +155,11 @@ fn vertex(v: WaterVertex) -> WaterVarying {
     let p = surface_at(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, x0, camera);
     var out: WaterVarying;
     out.world_position = vec4(p.xyz, 1.0);
+    // Wakes raise it, but not close to the camera: the waterline on the lens is found without them.
+    let raised = reacts_at(x0, water.clip.w).x;
+    if raised != 0.0 {
+        out.world_position.y += raised * smoothstep(0.5, 1.0, distance(p.xyz, view.world_position) / water.reactive2.z);
+    }
     out.position = view.clip_from_world * out.world_position;
     out.lagrangian = x0;
     out.ring = u32(v.position.y + 0.5);
@@ -658,6 +679,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // can't carry them (λ < 4 footprints).
     let gw = shore_waves(water, sh, shore_slope(water, shore_bed, shore_sampler, in.lagrangian), in.lagrangian, water.misc2.x, 3.14159265 / max(footprint, 1e-4));
     s += gw.slope;
+    // Wakes and ripples of who is in the water, until a pixel spans several of their texels.
+    var own_level = water.clip.w;
+    @if(WATER_MESH) own_level = in.world_position.y;
+    let reacts = reacts_at(in.lagrangian, own_level);
+    s = vec4(s.xy + reacts.yz * (1.0 - smoothstep(3.0, 10.0, footprint / max(water.reactive2.w, 1e-3))), s.zw);
     // Rain rings (R1): the puddles' procedural drop rings (`sf_render_order_bevy::rain_rings`) at
     // the surface point's render XZ (rain falls on space, the swell does not carry the rings),
     // × the host's rain (`rain.x`: 0 dry, indoors or `--off water_rain`) and the strength, faded

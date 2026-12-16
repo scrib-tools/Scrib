@@ -39,6 +39,7 @@ fn water() -> WorldspaceWater {
 }
 
 #[test]
+#[allow(clippy::cast_possible_truncation, clippy::too_many_lines)] // one app for everything that needs the renderer
 fn the_field_runs_in_the_renderer_and_every_water_draws_with_it() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let Some(info) = crate::foam_gpu_tests::adapter(&instance).map(|a| a.get_info()).filter(|i| i.device_type != wgpu::DeviceType::Cpu) else {
@@ -73,7 +74,8 @@ fn the_field_runs_in_the_renderer_and_every_water_draws_with_it() {
     let begin = Instant::now();
     let mut ticked = 0;
     let mut settled = 0;
-    let mut time = 0.0;
+    let mut time: f64 = 0.0;
+    let wader = bevy_math::DVec3::new(5.0, 0.0, -5.0);
     // Until every pipeline is there and the field had a second of ticks.
     while (ticked < 40 || settled < 5) && begin.elapsed() < Duration::from_secs(180) {
         time += 1.0 / 30.0;
@@ -81,6 +83,12 @@ fn the_field_runs_in_the_renderer_and_every_water_draws_with_it() {
         // A fall's foot on the calm sea, east of the river.
         let foot = bevy_math::DVec3::new(5.0, 0.0, -20.0);
         app.world_mut().resource_mut::<WaterFoamSources>().0.push(FoamSource { from: foot, to: foot, radius_m: 2.0, rate: 5.0, reach_m: 1.0, freshness: 1.0 });
+        // Someone wades in circles off the beach; then the water is left alone.
+        let (sin, cos) = (time * 0.8).sin_cos();
+        app.insert_resource(crate::reactive::WaterBodies {
+            focus: Some(wader),
+            bodies: vec![crate::reactive::WaterBody { key: 7, at: wader + bevy_math::DVec3::new(cos, 0.0, sin) * 2.0, axis: Vec2::ZERO, half: Vec2::splat(0.4), draft: 1.0, velocity: Vec3::new(-sin as f32, 0.0, cos as f32) * 1.6 }],
+        });
         app.update();
         assert!(app.world().resource::<WaterFoamSources>().0.is_empty(), "the list is used up every frame");
         let render = app.sub_app(RenderApp).world();
@@ -144,6 +152,50 @@ fn the_field_runs_in_the_renderer_and_every_water_draws_with_it() {
         assert!(foot[0] > 0.5, "{name}: no foam at an outside source: {foot:?}");
         assert!(land[0] < 1e-6 && land[3] < 0.0, "{name}: foam on land: {land:?}");
     }
+    reacts_then_sleeps(&mut app, time, wader);
+}
+
+/// What the wader left is in the texture every water reads; once nobody wades it goes to sleep, and a new push wakes it.
+fn reacts_then_sleeps(app: &mut App, mut time: f64, wader: bevy_math::DVec3) {
+    use crate::reactive::{ReactiveWater, WaterBodies, WaterBody, REACTIVE_PX};
+    let ticked = |app: &App| app.sub_app(RenderApp).world().resource::<crate::reactive_pass::ReactiveGpu>().ticked;
+    assert!(ticked(app) > 30 && !app.world().resource::<ReactiveWater>().asleep(), "{} ticks", ticked(app));
+    let got: Arc<Mutex<Vec<u8>>> = Arc::default();
+    let sink = got.clone();
+    let image = app.world().resource::<WaterImages>().reactive.clone();
+    let reader = app.world_mut().spawn(Readback::texture(image)).observe(move |e: On<ReadbackComplete>| e.data.clone_into(&mut sink.lock().unwrap())).id();
+    for _ in 0..200 {
+        app.update();
+        if !got.lock().unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app.world_mut().despawn(reader);
+    let values: Vec<f32> = got.lock().unwrap().as_chunks::<2>().0.iter().map(|b| crate::f16_to_f32(u16::from_le_bytes(*b))).collect();
+    assert_eq!(values.len(), (REACTIVE_PX * REACTIVE_PX * 4) as usize);
+    let slope = values.as_chunks::<4>().0.iter().fold(0.0f32, |a, t| a.max(t[1].abs()).max(t[2].abs()));
+    eprintln!("steepest ripple in the drawn texture: {slope:.3}");
+    assert!(slope > 0.01, "the wader left no ripple: {slope}");
+    let mut step = |app: &mut App, bodies: Vec<WaterBody>| {
+        time += 0.05;
+        app.insert_resource(WaterFrame { enabled: true, time, ..WaterFrame::default() });
+        app.insert_resource(WaterBodies { focus: Some(wader), bodies });
+        app.update();
+    };
+    // A thing at rest in still water is none of the simulation's business.
+    let resting = WaterBody { key: 9, at: wader, axis: Vec2::X, half: Vec2::new(1.0, 0.2), draft: 0.2, velocity: Vec3::ZERO };
+    for _ in 0..340 {
+        step(app, vec![resting]);
+    }
+    assert!(app.world().resource::<ReactiveWater>().asleep() && app.world().resource::<ReactiveWater>().pushing.is_empty());
+    let before = ticked(app);
+    for _ in 0..10 {
+        step(app, vec![resting]);
+    }
+    assert_eq!(ticked(app), before, "asleep: no tick");
+    step(app, vec![WaterBody { velocity: Vec3::X, ..resting }]);
+    assert!(ticked(app) > before, "a push wakes it");
 }
 
 #[test]

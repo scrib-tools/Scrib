@@ -99,6 +99,10 @@ struct WaterParams {
     foam_field: vec4<f32>,
     foam_field2: vec4<f32>,
     foam_field3: vec4<f32>,
+    // The reacting window (`reactive.rs`): (render-space XZ of its low corner, 1 / its texture's side, render-space Y its levels
+    // count from); (share of the texture it uses, on, how near the camera the sea is not raised, its texel m).
+    reactive: vec4<f32>,
+    reactive2: vec4<f32>,
     // Optics table for the map, 3 vec4 per entry: (absorption, whitecaps), (scattering, contact
     // depth), (roughness, shore foam, caustics, 0).
     looks: array<vec4<f32>, 24>,
