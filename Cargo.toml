@@ -59,6 +59,7 @@ bevy_tasks = { version = "0.20", default-features = false }
 bevy_input = { version = "0.20", default-features = false }
 bevy_input_focus = { version = "0.20", default-features = false }
 bevy_ui = { version = "0.20", default-features = false }
+bevy_ui_render = { version = "0.20", default-features = false }
 bevy_ui_widgets = { version = "0.20", default-features = false }
 # Dev console overlay (sf_console_bevy `overlay` feature): one-shot mesh ray for click-select, cursor release.
 bevy_picking = { version = "0.20", default-features = false }
@@ -299,6 +300,7 @@ sf_ui_css = { path = "superfargoth/crates/sf_ui_css", version = "0.1.0" }
 sf_ui_inventory = { path = "superfargoth/crates/sf_ui_inventory", version = "0.1.0" }
 sf_ui_screens = { path = "superfargoth/crates/sf_ui_screens", version = "0.1.0" }
 sf_vfs = { path = "superfargoth/crates/sf_vfs", version = "0.1.0" }
+sf_stage_bevy = { path = "superfargoth/crates/sf_stage_bevy", version = "0.1.0" }
 sf_view_bevy = { path = "superfargoth/crates/sf_view_bevy", version = "0.1.0" }
 sf_video = { path = "superfargoth/crates/sf_video", version = "0.1.0" }
 sf_video_bevy = { path = "superfargoth/crates/sf_video_bevy", version = "0.1.0" }

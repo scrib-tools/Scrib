@@ -418,6 +418,24 @@ Reach: `inventory_lab_tests.rs` (view, key, icons, fitting items, bones), `mw_rp
 3. In the tight corner, can you still see the part, or the item's picture instead of a wall?
 4. Can you tell the empty slots apart from their drawings?
 
+### INV-W2: the body on its own stage (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Press I (pad Y), then T (pad LT): the dressing view. Look at your whole character first, then change slots and wear the helmet, the boots and a weapon. Press Insert, click Move to a tight corner, and look again. Kit, Stage: light, dark and glow sliders.
+Reach: `mw_rpg_bevy` `wear_camera::headless_tests` (copies of every part while Wear shows, none after; equip; dim tunable; shot per slot, in body space) and `wear_camera::gpu_tests` (whole body, clear around; clothes and weapons change in 1-2 drawn frames, whole from the first). Not judged: the look. Open: glow colour is white; the stage's light row `stage` equals the picture studio's until the owner tunes it.
+1. Is the character whole and well lit, with the place around dark enough to detach from it?
+2. In the tight corner, does the view work as in the open?
+3. Do clothes change on the body at once, with no blink?
+4. Is the place behind dark enough, and does the game's own view stay still when the view opens?
+
+### INV-W3: tabs, page turn, whole body first, scrollbar (`cargo dev scene level-inventory`, 12:00, default flags)
+
+Press I (pad Y): two tabs, Character and Bag, at the top; click the other or press T (pad LT). In the Character view touch nothing first. Press Insert, Add 1,000 items, close the panel, put the mouse on the bar at the right of the list. On a slot of the Character view press R (pad Y): the bag shows only what fits it (chip at the top, R or a click clears; Character returns to the slot). Kit, List: Scrollbar widening; Feel: Change view.
+Reach: `inventory_lab_tests.rs` `real_install_every_feel_row_has_its_sound_and_its_time` (the two page sounds and their files), `sf_ui_screens` `slide_tests`, `carry_scrollbar_glides_between_thin_and_wide`, `see_all_cuts_the_bag_to_the_slot_and_the_character_tab_returns_to_it`.
+1. Do the two tabs tie the character and the bag together?
+2. Does the page slide with a page-turn sound, and does it feel quick?
+3. Does the Character view open on the whole body, and go to a piece only when you point at one?
+4. Does the scrollbar grow smoothly and quickly to both sides?
+
 ### INV-6b: worn pieces on the body (`cargo dev scene level-inventory`, 12:00, default flags)
 
 Press I (pad Y), then T (pad LT): the dressing view. Wear the cuirass, take it off, put it back on. Change the boots. Take off the shirt. Close the bag and look at your character, then look in first person.

@@ -13,8 +13,7 @@ use sf_tunables_bevy::Tunables;
 use sf_tunables_bevy::sf_tunables::{Def, Value};
 use sf_view_bevy::Offscreen;
 
-use crate::studio::Probe;
-use crate::{Picture, PicturePlugin, PictureState, Pictures, tunables};
+use crate::{DrawProbe, Picture, PicturePlugin, PictureState, Pictures, tunables};
 
 /// Loads any `.box` file as a box with a light, a far level of detail and a hidden mesh beside it.
 #[derive(TypePath)]
@@ -53,9 +52,8 @@ struct Gpu {
     drawn: usize,
 }
 
-fn gpu(mut commands: Commands, mut gpu: ResMut<Gpu>, probe: Res<Probe>, reads: Query<(Entity, &Readback)>, images: Res<Assets<Image>>) {
-    let mut q = probe.0.lock().expect("probe");
-    q.drawable = gpu.drawable && q.camera.is_some();
+fn gpu(mut commands: Commands, mut gpu: ResMut<Gpu>, probe: Res<DrawProbe>, reads: Query<(Entity, &Readback)>, images: Res<Assets<Image>>) {
+    probe.answer(gpu.drawable);
     for (entity, read) in &reads {
         let Readback::Texture(image) = read else { continue };
         let size = images.get(image).expect("target").size();

@@ -29,7 +29,7 @@ struct Fingerprint(Option<Task<u64>>);
 
 /// The studio, the rules and the stamp. `cache`: the folder of the game's caches; `None` keeps pictures in memory only.
 pub fn add(app: &mut App, vfs: &Arc<Vfs>, cache: Option<PathBuf>) {
-    app.add_plugins((PicturePlugin { folder: cache.map(|c| c.join(FOLDER)) }, ItemPicturesPlugin))
+    app.add_plugins((PicturePlugin { folder: cache.map(|c| c.join(FOLDER)) }, ItemPicturesPlugin, sf_stage_bevy::StagePlugin))
         .insert_resource(Fingerprint(Some(fingerprint(vfs.clone()))))
         .add_message::<DataChanged>()
         .add_systems(Update, (read_rules, stamp));

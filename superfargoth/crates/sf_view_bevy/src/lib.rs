@@ -30,6 +30,17 @@ pub fn offscreen_layers() -> RenderLayers {
     RenderLayers::none().with(OFFSCREEN_LAYER)
 }
 
+/// The render layer of a stage: a live character drawn off screen by a camera of its own. Apart from
+/// [`OFFSCREEN_LAYER`], since a directional light reaches every view that shares a layer with it and both
+/// can be drawn in the same frame.
+pub const STAGE_LAYER: usize = 1022; // tunables: const (layout: a reserved render layer)
+
+/// [`STAGE_LAYER`] alone.
+#[must_use]
+pub fn stage_layers() -> RenderLayers {
+    RenderLayers::none().with(STAGE_LAYER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,7 +57,8 @@ mod tests {
     #[test]
     fn no_world_layer_meets_the_offscreen_one() {
         for n in 0..128 {
-            assert!(!RenderLayers::none().with(n).intersects(&offscreen_layers()), "layer {n}");
+            assert!(!RenderLayers::none().with(n).intersects(&offscreen_layers().union(&stage_layers())), "layer {n}");
         }
+        assert!(!stage_layers().intersects(&offscreen_layers()), "a studio's lights never reach the stage");
     }
 }

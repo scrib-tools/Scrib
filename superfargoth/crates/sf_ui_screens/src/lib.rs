@@ -64,6 +64,7 @@ pub mod pause_menu;
 pub mod replies;
 pub mod saveload;
 pub mod service_list;
+pub mod slide;
 pub mod trade;
 pub mod wear;
 pub mod widgets;
@@ -116,7 +117,8 @@ pub use trade::{
     ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeBarRoot, TradeButton, TradeLinePart,
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
-pub use wear::{WearParts, WearSlotCell, WearState};
+pub use slide::{ViewHeader, ViewSlide, ViewTab};
+pub use wear::{STAGE_SHARE, WearParts, WearStage, WearSlotCell, WearState};
 pub use widgets::{ScreenColors, StatBar};
 
 /// Ordering of the screens' systems in `Update`, after the router's dispatch.
@@ -183,6 +185,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(wear::on_slot_over)
             .add_observer(wear::on_slot_out)
             .add_observer(wear::on_slot_press)
+            .add_observer(slide::on_view_tab)
             .add_observer(inventory::on_scrollbar_press)
             .add_observer(inventory::on_scrollbar_drag)
             .add_observer(inventory::on_scrollbar_drag_end)
@@ -243,6 +246,7 @@ impl Plugin for SfScreensPlugin {
                     dialogue::dialogue_input,
                     keybinds::keybinds_input,
                     (inventory::inventory_input, wear::rest_on_slot, inventory::repeat_held_verb).chain(),
+                    slide::advance_leaving,
                     container::container_input,
                     trade::trade_input,
                     service_list::service_list_input,
@@ -263,7 +267,7 @@ impl Plugin for SfScreensPlugin {
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
                     (inventory::sync_inventory, inventory::sync_scrollbars).chain(),
-                    (carry::sync_carry, wear::sync_wear).chain(),
+                    (carry::sync_carry, wear::sync_wear, slide::sync_header).chain(),
                     container::sync_container,
                     trade::sync_trade,
                     service_list::sync_service_list,

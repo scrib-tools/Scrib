@@ -60,9 +60,12 @@ mod held;
 mod mesh;
 mod morph;
 mod roles;
+mod stage;
 mod view_model;
 #[cfg(test)]
 mod shader_tests;
+#[cfg(test)]
+mod stage_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "world")]
@@ -76,6 +79,7 @@ pub use mesh::{OutfitMeshError, assembled_mesh_to_mesh, outfit_inverse_bindposes
 #[cfg(feature = "world")]
 pub use world::{CharacterPlacement, CharacterSpawner};
 pub use morph::{CharacterMorphs, MorphCurvePlayer, MorphTrack, MorphTracks, drive_character_morphs};
+pub use stage::{OnStage, StageCopy, StageCopySystems};
 pub use roles::{CharacterLayerSystems, PartRole, RoleLayer, RoleLayers, ShadowLayers, ViewCopy};
 pub use sf_character::ViewRole;
 pub use view_model::{ViewCopyMaterial, ViewModel, ViewModelMaterial, ViewModelMaterials, ViewModelPlugin, ViewModelSettings, ViewModelUniform};
@@ -520,7 +524,14 @@ impl Plugin for SfCharacterPlugin {
             )
             .add_systems(PostUpdate, drive_character_morphs.after(AnimSystems::Apply))
             .configure_sets(PostUpdate, CharacterLayerSystems.before(bevy_camera::visibility::VisibilitySystems::CheckVisibility))
-            .add_systems(PostUpdate, (roles::sync_role_layers, roles::follow_view_copies).chain().in_set(CharacterLayerSystems));
+            .add_systems(PostUpdate, (roles::sync_role_layers, roles::follow_view_copies).chain().in_set(CharacterLayerSystems))
+            .add_systems(
+                PostUpdate,
+                stage::sync_stage_copies
+                    .in_set(StageCopySystems)
+                    .before(roles::follow_view_copies)
+                    .before(bevy_camera::visibility::VisibilitySystems::VisibilityPropagate),
+            );
         crowd::add(app);
         #[cfg(feature = "world")]
         app.add_systems(

@@ -559,15 +559,18 @@ pub(crate) fn add_first_person(app: &mut bevy_app::App) {
 /// slice) to the view copies' material (`ViewModelSettings`, when `ViewModelPlugin` runs).
 pub(crate) fn first_person(
     cams: Query<&PlayerCamera>,
-    mut avatars: Query<(&mut Visibility, &mut RoleLayers), With<PlayerAvatar>>,
+    mut avatars: Query<(&mut Visibility, &mut RoleLayers, Has<sf_character_bevy::OnStage>), With<PlayerAvatar>>,
     view_model: Option<ResMut<ViewModelSettings>>,
 ) {
     let cam = cams.iter().find(|c| c.pose().is_some());
     let pose = cam.and_then(|c| c.pose().map(|p| (p.view, p.fade)));
     let (visibility, roles) = avatar_view(pose, cam.is_some_and(|c| c.settings.view_model));
-    for (mut v, mut r) in &mut avatars {
+    // On a stage (the Wear view) the body is not drawn in the world's view, in third person too: only its shadow stays.
+    let staged = (Visibility::Inherited, RoleLayers::shadow_only());
+    for (mut v, mut r, on_stage) in &mut avatars {
+        let (visibility, roles) = if on_stage { (staged.0, staged.1.clone()) } else { (visibility, roles.clone()) };
         v.set_if_neq(visibility);
-        r.set_if_neq(roles.clone());
+        r.set_if_neq(roles);
     }
     if let (Some(c), Some(mut vm)) = (cam.or_else(|| cams.iter().next()), view_model) {
         let p = c.settings.view_model_projection();

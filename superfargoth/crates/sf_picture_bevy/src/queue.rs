@@ -15,7 +15,7 @@ use sf_tunables_bevy::Tunables;
 
 use crate::disk::{self, Found};
 use crate::pixels::{self, Pixels};
-use crate::studio::{self, Inbox, Probe, Studio};
+use crate::studio::{self, Inbox, Studio};
 use crate::view::{Model, Picture, Rules, Shot};
 
 /// What a caller has of a picture.
@@ -188,7 +188,7 @@ impl Pictures {
     /// The studio: take the picture when it is calm, then the next model.
     fn pose(&mut self, world: &mut World, now: f64) {
         if let Some(picture) = &self.posing {
-            let calm = world.resource::<Probe>().drawable();
+            let calm = self.studio.as_ref().is_some_and(|s| s.drawable(world));
             let waiting = world.get_resource::<TextureStreamer>().is_some_and(|s| s.offscreen_waiting() > 0);
             if let Some(Step::Posing { since, calm: frames, .. }) = self.entries.get_mut(picture).map(|e| &mut e.step) {
                 let sharp = !waiting || now - *since >= self.rules.texture_wait_s;

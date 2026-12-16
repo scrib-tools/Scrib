@@ -135,8 +135,9 @@ pub fn picture(model: AssetPath<'static>, choice: &PictureChoice, tunables: Opti
     Picture { model: Model::Path(model), stamp, view, size }
 }
 
-/// The rule's lights over the studio's own.
-fn light_set(def: &LightSetDef, tunables: Option<&Tunables>) -> LightSet {
+/// The lights of an `inv.light_set` row over the studio's own.
+#[must_use]
+pub fn light_set(def: &LightSetDef, tunables: Option<&Tunables>) -> LightSet {
     let own = LightSet::from_tunables(tunables.map_or(&sf_tunables::Tunables::default(), |t| &t.0));
     let lamp = |def: &LampDef, own: Lamp| Lamp {
         yaw_deg: def.yaw.unwrap_or(own.yaw_deg),

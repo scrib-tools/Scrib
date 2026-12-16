@@ -23,7 +23,6 @@
 pub mod collision;
 pub mod comfort;
 pub mod first_person;
-pub mod framing;
 pub mod lockon;
 pub mod orbit;
 pub mod view_model;
@@ -42,7 +41,6 @@ pub use sf_controller::wrap_angle;
 pub use collision::{ArmCollision, ArmResult, CollisionParams};
 pub use comfort::{ComfortSettings, ShakeParams, TraumaShake, ViewChoice, ViewKick};
 pub use first_person::{FirstPersonLook, LookLimits};
-pub use framing::{Framed, Shot, frame as frame_shot};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
 pub use orbit::{ModeDistances, OrbitParams, OrbitPose, OrbitRig, RecentreParams, RigMode, Shoulder, recentre_behind};
 pub use view_model::{ViewModelProjection, fov_scale};

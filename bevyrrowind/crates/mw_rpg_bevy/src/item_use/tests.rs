@@ -432,3 +432,24 @@ fn eating_an_ingredient_uses_up_one_piece_and_lands_its_first_effect_or_none() {
     assert_eq!(inventory(&app), vec![(INGREDIENT_EMPTY.to_owned(), 1)], "every piece used up");
     assert_eq!(player(&mut app).1.active.sources().len(), before, "no effect");
 }
+
+/// BG-311: a meal with no effect says so, through the game's toast (the game's `sNotifyMessage50` with the name in it).
+#[test]
+fn a_meal_with_no_effect_shows_the_games_message() {
+    let mut app = app(&[(INGREDIENT, 2)]);
+    app.insert_resource(sf_ui_bevy::Toasts::new(sf_ui::ToastConfig::default()));
+    let screen = screen(&mut app);
+    set_alchemy(&mut app, 1000.0);
+    use_from_screen(&mut app, screen, INGREDIENT);
+    app.update();
+    assert!(app.world().resource::<sf_ui_bevy::Toasts>().queue().visible().is_empty(), "an effect: no message");
+    set_alchemy(&mut app, 0.0);
+    use_from_screen(&mut app, screen, INGREDIENT);
+    app.update();
+    let toasts = app.world().resource::<sf_ui_bevy::Toasts>();
+    let shown: Vec<String> = toasts.queue().visible().iter().map(sf_ui::Toast::label).collect();
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let name = app.world().resource::<ItemRecords>().0.get::<tes3::esp::Ingredient>(&RecordId::new(INGREDIENT)).unwrap().name.clone();
+    assert_eq!(shown[0], super::fizzle_text(&app.world().resource::<ItemRecords>().0, &RecordId::new(INGREDIENT)));
+    assert!(shown[0].contains(&name) && !shown[0].contains("%s"), "{shown:?}");
+}

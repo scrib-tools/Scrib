@@ -45,16 +45,17 @@ use sf_ui_inventory::{
     Comparison, Encumbrance, GridFrame, InventoryData, InventoryGrid, InventoryView, ItemInfo, Marker, PictureSubject, QuantityPicker, SideVerb, VerbRow, Verdict,
 };
 
-use sf_ui_bevy::motion::{FeelFrom, UiFeelEvent, UiMotion};
+use sf_ui_bevy::motion::{FeelFrom, UiFeel, UiFeelEvent, UiMotion};
 
 use crate::carry::{self, CarryParts, CarryView};
+use crate::slide::{self, ViewSlide};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
     ScreenColors, StatBar, classes, label, panel_as, part, part_as, place, relabel, role,
     show, spawn_bar, spawn_button, spawn_framed_button,
 };
-use crate::wear::{self, WearParts, WearState};
+use crate::wear::{self, WearParts, WearStage, WearState};
 use crate::{is_target, screen_of};
 
 /// Grid cell geometry in logical pixels (virtualization needs it up front, as the reader's
@@ -72,6 +73,8 @@ pub struct InventoryGridStyle {
     pub repeat: [f32; 2],
     /// How long the pointer rests on a slot of the Wear view before it is focused, seconds (`ui.inventory.slot_hover_s`).
     pub slot_hover: f32,
+    /// The scrollbar's glide between thin and wide, seconds (`ui.inventory.scroll_glide_s`); 0 jumps.
+    pub scroll_glide: f32,
 }
 
 /// Cells as laid out, in logical pixels.
@@ -109,6 +112,7 @@ impl Default for InventoryGridStyle {
             scroll_ease: sf_ui_inventory::SCROLL_EASE_S.default_value(),
             repeat: [sf_ui_inventory::REPEAT_DELAY_S.default_value(), sf_ui_inventory::REPEAT_INTERVAL_S.default_value()],
             slot_hover: sf_ui_inventory::SLOT_HOVER_S.default_value(),
+            scroll_glide: sf_ui_inventory::SCROLL_GLIDE_S.default_value(),
         }
     }
 }
@@ -393,6 +397,8 @@ pub enum InventoryButton {
     Tab(usize),
     /// The next sort (the Carry view).
     Sort,
+    /// Takes off the cut of the list to one equipment slot (the Carry view).
+    ClearFit,
     SplitLess,
     SplitMore,
     SplitOk,
@@ -1246,25 +1252,49 @@ pub(crate) fn spawn_inventory(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     labels: Res<ScreenLabels>,
-    style: Res<InventoryGridStyle>,
-    roots: Query<(Entity, &InventoryScreen, Has<InventoryParts>, Has<WearParts>, Option<&ComputedNode>)>,
+    mut roots: Query<(
+        Entity,
+        &InventoryScreen,
+        Has<InventoryParts>,
+        Has<WearParts>,
+        Option<&ComputedNode>,
+        Option<&mut ViewSlide>,
+        Option<&WearStage>,
+    )>,
+    pages: (Query<&Children>, Query<&UiTransform>, Option<Res<UiFeel>>),
     mut feel: MessageWriter<UiFeelEvent>,
 ) {
-    for (root, screen, built, worn, computed) in &roots {
+    for (root, screen, built, worn, computed, mut slide, stage) in &mut roots {
         let wear = screen.layout == InventoryLayout::Wear;
         if (wear && worn) || (!wear && built) {
             continue;
         }
-        // The other view's parts go: the model, with its tab, sort and focus, stays.
+        // The other view's parts go: the model, with its tab, sort and focus, stays. Its page slides out first.
         let switched = built || worn;
+        let mut from_x = 0.0;
         if switched {
-            commands.entity(root).despawn_related::<Children>().remove::<(InventoryParts, WearParts)>();
+            commands.entity(root).remove::<(InventoryParts, WearParts)>();
+            if let Some(slide) = slide.as_mut() {
+                let (seconds, reduced) = slide::seconds_of(pages.2.as_deref());
+                let width = computed.map_or(0.0, |n| n.size().x * n.inverse_scale_factor());
+                let switch = slide::Switch { root, width, to_wear: wear, seconds, reduced, stage: stage.map(|s| s.stage) };
+                from_x = slide.retire(&mut commands, &switch, &pages.0, &pages.1);
+            }
         }
+        // The page that shows: the screen's root has the header over it (once) and the record of the pages.
+        let mut adopt = |commands: &mut Commands, page: Entity| {
+            if let Some(slide) = slide.as_mut() {
+                slide.show(page);
+            } else {
+                let full = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() };
+                let header = slide::spawn_header(commands, root, &colors);
+                commands.entity(root).insert((full, ViewSlide::new(page), header));
+            }
+        };
         let mut play = |moves: Entity| {
             let event = if switched {
-                // content: code (an action the screen reports; what it plays is its `ui.feel` row)
-                let mut event = UiFeelEvent::new("inventory.switch_view", Some(moves));
-                event.from = wear::switch_from(&style, computed, wear);
+                let mut event = UiFeelEvent::new(slide::SWITCH_ACTION, Some(moves));
+                event.from = FeelFrom::Offset(Vec2::new(from_x, 0.0));
                 event
             } else {
                 // content: code (an action the screen reports; what it plays is its `ui.feel` row)
@@ -1273,16 +1303,18 @@ pub(crate) fn spawn_inventory(
             feel.write(event);
         };
         if wear {
-            let (parts, panel) = wear::spawn(&mut commands, root, &labels, &colors);
-            play(panel);
-            commands.entity(root).insert(parts);
+            let (parts, page) = wear::spawn(&mut commands, root, &labels, &colors);
+            adopt(&mut commands, page);
+            play(page);
+            commands.entity(root).insert((WearStage { stage: parts.stage(), dim: parts.dim() }, parts));
             continue;
         }
         if screen.layout == InventoryLayout::Carry {
             let view = carry::spawn(&mut commands, root, &colors);
-            let split = spawn_split(&mut commands, root, &labels, &colors);
+            let split = spawn_split(&mut commands, view.wrapper, &labels, &colors);
             let ghost = spawn_ghost(&mut commands, &colors);
-            play(view.parts.body);
+            adopt(&mut commands, view.wrapper);
+            play(view.wrapper);
             commands.entity(root).insert(InventoryParts {
                 tabs: view.tabs,
                 tabs_seen: None,
@@ -1849,6 +1881,15 @@ pub(crate) fn inventory_input(
                     screen.switch_view();
                     None
                 }
+                // R: on a slot of the Character view, the bag's list cut to what fits it; in the bag, that cut taken off.
+                UiAction::Context2 if screen.layout == InventoryLayout::Wear && screen.count.is_none() => {
+                    screen.see_all();
+                    None
+                }
+                UiAction::Context2 if quiet && screen.count.is_none() && screen.view.fit().is_some() => {
+                    screen.clear_fit();
+                    None
+                }
                 UiAction::Context4 if quiet && screen.count.is_none() => {
                     screen.next_sort();
                     None
@@ -1936,6 +1977,8 @@ const SCROLL_WIDE: f32 = 1.1;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct GridScrollbar {
     hovered: bool,
+    /// How wide the bar is now: 0 thin, 1 wide (it glides toward what `hovered` or `grab` ask).
+    mix: f32,
     /// Where on the bar it is held, as a fraction of the strip from the bar's top.
     grab: Option<f32>,
 }
@@ -2023,16 +2066,34 @@ pub(crate) fn on_scrollbar_out(out: On<PointerOut>, mut bars: Query<&mut GridScr
     }
 }
 
-/// The bar is wide while the pointer is on it or drags it.
+/// The bar glides to its wide form while the pointer is on it or drags it, and back (`scroll_glide` seconds; reduced motion
+/// and 0 jump). The strip keeps its size, so pressing and grabbing work all along the glide.
+#[allow(clippy::float_cmp, clippy::needless_pass_by_value)] // the mix is set to exactly its target; system parameters
 pub(crate) fn sync_scrollbars(
-    bars: Query<(&GridScrollbar, &Children), Changed<GridScrollbar>>,
+    mut bars: Query<(&mut GridScrollbar, &Children)>,
     mut nodes: Query<&mut Node>,
+    style: Res<InventoryGridStyle>,
+    feel: Option<Res<UiFeel>>,
+    time: Res<Time<Real>>,
 ) {
-    for (bar, children) in &bars {
-        let wide = bar.hovered || bar.grab.is_some();
+    let jump = style.scroll_glide <= 0.0 || feel.is_some_and(|f| f.style.reduce);
+    for (mut bar, children) in &mut bars {
+        let target = if bar.hovered || bar.grab.is_some() { 1.0 } else { 0.0 };
+        let mix = if jump || bar.mix == target {
+            target
+        } else {
+            let step = time.delta_secs() / style.scroll_glide;
+            if target > bar.mix { (bar.mix + step).min(target) } else { (bar.mix - step).max(target) }
+        };
+        if bar.mix != mix {
+            bar.mix = mix;
+        } else if !bar.is_changed() {
+            continue;
+        }
+        let eased = mix * mix * (3.0 - 2.0 * mix);
+        let width = SCROLL_THIN + (SCROLL_WIDE - SCROLL_THIN) * eased;
         for child in children {
             if let Ok(mut node) = nodes.get_mut(*child) {
-                let width = if wide { SCROLL_WIDE } else { SCROLL_THIN };
                 node.width = Val::Vh(width);
                 node.right = Val::Vh((SCROLL_WIDE - width) / 2.0);
             }
@@ -2104,6 +2165,7 @@ pub(crate) fn on_inventory_button(
     match button {
         Some(InventoryButton::Tab(i)) => screen.view.set_tab(*i),
         Some(InventoryButton::Sort) => screen.next_sort(),
+        Some(InventoryButton::ClearFit) => screen.clear_fit(),
         Some(InventoryButton::SplitLess) => {
             if let Some((_, _, p)) = &mut screen.count {
                 p.step(-1);

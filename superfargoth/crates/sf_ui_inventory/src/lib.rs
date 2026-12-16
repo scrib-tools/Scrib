@@ -37,7 +37,7 @@ pub use compare::{Comparison, StatDelta, Verdict};
 pub use grid::{GridFrame, GridRow, GridRowBinding, InventoryGrid};
 pub use pictures::{IconRule, LampDef, LightSetDef, PictureChoice, PictureRules, PictureSubject};
 pub use records::{
-    CAMERA_BLEND_S, CELL_PX, CategoryDef, FRAMING_CLEARANCE_M, FRAMING_KIND, FramingDef, InventoryData, REPEAT_DELAY_S, REPEAT_INTERVAL_S, SCROLL_EASE_S, SLOT_HOVER_S, SlotLayout, USE_POP_S, VIEW_SWITCH_S, SortDef, StatRow, TUNABLES,
+    CAMERA_BLEND_S, CELL_PX, CategoryDef, FRAMING_KIND, FramingDef, InventoryData, REPEAT_DELAY_S, REPEAT_INTERVAL_S, SCROLL_EASE_S, SCROLL_GLIDE_S, SLOT_HOVER_S, SlotLayout, USE_POP_S, VIEW_SWITCH_S, SortDef, StatRow, TUNABLES,
     SideVerb, TabDef, TabShows, Verb, VerbRow, framings, register_kinds,
 };
 pub use row::{ItemRow, ROW_FIELDS, STAT_PREFIX};

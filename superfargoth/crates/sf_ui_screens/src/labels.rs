@@ -52,7 +52,12 @@ pub struct ScreenLabels {
     /// `inv.category` records).
     pub verb_take_off: String,
     pub verb_sort: String,
-    /// `inventory-view-wear`, `inventory-view-carry`: the other view, in each view's footer.
+    /// `inventory-verb-see-all`, `inventory-verb-clear-fit`, `inventory-fit-only`: "see all" on a slot of the Character view,
+    /// taking its cut off the bag's list, and the chip's start ("Only what fits: Head - Show all").
+    pub verb_see_all: String,
+    pub verb_clear_fit: String,
+    pub fit_only: String,
+    /// `inventory-view-wear`, `inventory-view-carry`: the two tabs of the header ("Character", "Bag").
     pub view_wear: String,
     pub view_carry: String,
     /// `inventory-wear-nothing`: an equipment slot nothing carried fits.
@@ -151,7 +156,10 @@ impl Default for ScreenLabels {
             money: s("Gold"),
             verb_take_off: s("Take off"),
             verb_sort: s("Sort"),
-            view_wear: s("Dress"),
+            verb_see_all: s("See all"),
+            verb_clear_fit: s("Show all"),
+            fit_only: s("Only what fits"),
+            view_wear: s("Character"),
             view_carry: s("Bag"),
             wear_nothing: s("Nothing to wear here"),
             inventory_empty: s("Nothing here"),

@@ -12,6 +12,7 @@ Kit(
     ( name: "List", rows: [
       Slider( id: "cell", label: "Item size", tunable: "ui.inventory.cell_px", min: 56, max: 120, step: 4, unit: "px" ),
       Slider( id: "ease", label: "Wheel inertia", tunable: "ui.inventory.scroll_ease_s", min: 0, max: 0.4, step: 0.01, unit: "s" ),
+      Slider( id: "glide", label: "Scrollbar widening", tunable: "ui.inventory.scroll_glide_s", min: 0, max: 0.5, step: 0.01, unit: "s" ),
     ]),
     ( name: "Feel", rows: [
       Slider( id: "open", label: "Open", tunable: "ui.inventory.open_s", min: 0, max: 1, step: 0.01, unit: "s" ),
@@ -32,12 +33,26 @@ Kit(
       Slider( id: "pev", label: "Exposure (lower is brighter)", tunable: "picture.light.ev100", min: 6, max: 13, step: 0.1, unit: "" ),
       Button( id: "redraw", label: "Draw all again", action: "redraw_pictures" ),
     ]),
+    ( name: "Stage", rows: [
+      Slider( id: "skey", label: "Key light", tunable: "stage.light.key", min: 0, max: 4, step: 0.05, unit: "x" ),
+      Slider( id: "sfill", label: "Fill light", tunable: "stage.light.fill", min: 0, max: 4, step: 0.05, unit: "x" ),
+      Slider( id: "srim", label: "Edge light", tunable: "stage.light.rim", min: 0, max: 4, step: 0.05, unit: "x" ),
+      Slider( id: "sexp", label: "Exposure (stops)", tunable: "stage.light.exposure", min: -4, max: 4, step: 0.1, unit: "" ),
+      Slider( id: "sdim", label: "Dark behind", tunable: "stage.backdrop.dim", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "sglow", label: "Glow behind", tunable: "stage.glow.strength", min: 0, max: 1, step: 0.05, unit: "" ),
+    ]),
     ( name: "Framing", rows: [
       Button( id: "corner", label: "Move to a tight corner", action: "corner" ),
       Button( id: "centre", label: "Back to the middle", action: "centre" ),
     ]),
   ],
   checks: [
+    ( id: "INV-W3", look_for: "Press I (pad Y): the bag. Two tabs, Character and Bag, stand at the top; click the other one, or press T (pad LT). Put the mouse on the bar at the right of the list (Add 1,000 items first). In the Character view, do not touch any piece first.", questions: [
+      "Do the two tabs tie the character and the bag together, so you know where T goes?",
+      "Does the page slide across with a page-turn sound, and does it feel quick?",
+      "Does the Character view open on the whole body, and only go to a piece once you point at one?",
+      "Does the scrollbar grow to both sides smoothly and quickly when the mouse reaches it, and thin again when it leaves?",
+    ]),
     ( id: "INV-P1", look_for: "The pictures of the items. Press I (pad Y) and scroll through the bag, then T (pad LT) for the dressing view. Kit, Pictures: the light sliders, and Draw all again.", questions: [
       "Can you tell every item apart at a glance, also the dark ones?",
       "Do the blades lie well across their cell, point up, and do shield and cuirass face you the right way up?",
@@ -59,6 +74,12 @@ Kit(
       "Does the camera show the part you chose (head, hands, feet...), and does it glide there without a jerk?",
       "In the tight corner, can you still see the part, or the item's picture instead of a wall?",
       "Can you tell the empty slots apart from their drawings?",
+    ]),
+    ( id: "INV-W2", look_for: "Press I (pad Y), then T (pad LT): the dressing view. Look at your whole character first, then change slots and wear the helmet, the boots and a weapon. Press Insert, click Move to a tight corner, and look again. Kit, Stage: the light, dark and glow sliders.", questions: [
+      "Is the character whole and well lit, with the place around dark enough to detach from it?",
+      "In the tight corner, does the view work as in the open?",
+      "Do clothes change on the body at once, with no blink?",
+      "Is the place behind dark enough, and does the game's own view stay still when the view opens?",
     ]),
     ( id: "INV-6b", look_for: "Press I (pad Y), then T (pad LT): the dressing view. Wear the cuirass, take it off, put it back on. Change the boots. Take off the shirt. Close the bag and look at your character, then look in first person", questions: [
       "At the start, does your character wear a shirt, trousers and shoes, and are they in the bag?",

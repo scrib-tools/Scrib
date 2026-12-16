@@ -104,6 +104,8 @@ pub struct InventoryView {
     tab: usize,
     search: String,
     search_fields: Vec<String>,
+    /// Only what fits this equipment slot ([`Self::set_fit`]).
+    fit: Option<RecordId>,
     sort: Option<InventorySort>,
     /// A sort of several columns ([`Self::set_sort_chain`]); used while `sort` is `None`.
     chain: Vec<InventorySort>,
@@ -131,6 +133,7 @@ impl InventoryView {
             tab: 0,
             search: String::new(),
             search_fields: vec!["name".into()],
+            fit: None,
             sort: None,
             chain: Vec::new(),
             new: HashSet::new(),
@@ -389,8 +392,31 @@ impl InventoryView {
         self.apply_filter();
     }
 
+    /// The slot the list is cut to, if any.
+    pub fn fit(&self) -> Option<&RecordId> {
+        self.fit.as_ref()
+    }
+
+    /// Shows only what fits `slot` (`None`: everything). The category tab goes to the first that has no limit, so the cut is
+    /// not hidden by it.
+    pub fn set_fit(&mut self, slot: Option<RecordId>) {
+        if self.fit == slot {
+            return;
+        }
+        self.fit = slot;
+        if self.fit.is_some()
+            && let Some(open) = self.tabs.iter().position(|t| t.categories.is_empty() && !t.equipped_only)
+        {
+            self.tab = open;
+        }
+        self.apply_filter();
+    }
+
     fn apply_filter(&mut self) {
         let mut filter = tab_filter(&self.tabs[self.tab]);
+        if let Some(slot) = &self.fit {
+            filter.equals.push((format!("{}{slot}", crate::row::FITS_PREFIX), UiValue::Bool(true)));
+        }
         filter.search.clone_from(&self.search);
         filter.search_fields.clone_from(&self.search_fields);
         self.list.set_filter(filter);

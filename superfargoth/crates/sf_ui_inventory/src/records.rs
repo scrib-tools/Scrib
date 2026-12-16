@@ -19,15 +19,6 @@ pub const CAMERA_BLEND_S: Def<f32> = def!(float "ui.inventory.camera_blend_s" = 
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
-/// The radius of the sphere cast that decides whether a framing's eye is clear.
-pub const FRAMING_CLEARANCE_M: Def<f32> = def!(float "ui.inventory.framing_clearance_m" = 0.2)
-    .range(0.05, 0.5)
-    .unit(Unit::Meters)
-    .help("Radius of the sphere cast that tests whether a character-screen framing's eye is clear of walls")
-    .source(Source::Guess)
-    .scope(Scope::Dev)
-    .net(Net::Presentation)
-    .lifetime(Lifetime::Live);
 
 /// The side of a Carry cell.
 pub const CELL_PX: Def<f32> = def!(float "ui.inventory.cell_px" = 84.0)
@@ -75,6 +66,8 @@ feel_time!(/// The cut between the Wear and the Carry view.
     VIEW_SWITCH_S, "ui.inventory.view_switch_s", 0.2, 1.0, "Seconds the inventory takes to bring in its other view (dressing, or going through the bag)");
 feel_time!(/// How long the pointer rests on a slot of the Wear view before that slot is focused.
     SLOT_HOVER_S, "ui.inventory.slot_hover_s", 0.08, 0.5, "Seconds the mouse rests on an equipment slot before it is chosen: crossing the slots on the way to an item changes nothing");
+feel_time!(/// The scrollbar's glide between its thin and its wide form.
+    SCROLL_GLIDE_S, "ui.inventory.scroll_glide_s", 0.1, 0.5, "Seconds the bag's scrollbar takes to grow wide when the mouse is on it, and to thin again; 0 jumps");
 feel_time!(/// The fall of a dropped item.
     DROP_S, "ui.inventory.drop_s", 0.22, 1.0, "Seconds a dropped item takes to fall out of the inventory grid");
 feel_time!(/// The shake of a refused item.
@@ -86,8 +79,8 @@ feel_time!(/// The time between repeats of a held verb.
 
 /// Every tunable this crate declares: the game catalog lists it, the screen's host registers it.
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
-    &CAMERA_BLEND_S, &FRAMING_CLEARANCE_M, &CELL_PX, &SCROLL_EASE_S, &OPEN_S, &FOCUS_S, &EQUIP_FLY_S, &USE_POP_S, &DROP_S,
-    &REFUSE_S, &REPEAT_DELAY_S, &REPEAT_INTERVAL_S, &VIEW_SWITCH_S, &SLOT_HOVER_S,
+    &CAMERA_BLEND_S, &CELL_PX, &SCROLL_EASE_S, &OPEN_S, &FOCUS_S, &EQUIP_FLY_S, &USE_POP_S, &DROP_S,
+    &REFUSE_S, &REPEAT_DELAY_S, &REPEAT_INTERVAL_S, &VIEW_SWITCH_S, &SLOT_HOVER_S, &SCROLL_GLIDE_S,
 ];
 
 /// Record kind of [`FramingDef`].

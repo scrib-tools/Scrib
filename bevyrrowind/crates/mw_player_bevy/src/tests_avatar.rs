@@ -621,6 +621,44 @@ fn avatar_view_per_camera_view_and_fade() {
     }
 }
 
+/// An avatar with `OnStage` (the Wear view's stage) is drawn by no view of the world, shadow only, in third person too, and
+/// is back when the stage goes. Headless.
+#[test]
+fn an_avatar_on_a_stage_is_not_drawn_in_the_world_view() {
+    use bevy_camera::visibility::RenderLayers;
+    use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
+    use sf_character_bevy::{OnStage, PartRole, RoleLayers, SfCharacterPlugin, ShadowLayers, ViewRole};
+    let keymap = mw_controls_bevy::keymap();
+    let (mut app, player) = tests::app_setup(60, &keymap, |app| {
+        app.add_plugins((AssetPlugin::default(), SfCameraPlugin::<Statics>::default(), SfCharacterPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy_mesh::skinning::SkinnedMeshInverseBindposes>();
+        avatar::add_first_person(app);
+    });
+    let (ws, shadow) = (RenderLayers::layer(1), RenderLayers::layer(2));
+    let avatar = app.world_mut().spawn((avatar::avatar_bundle(), ws.clone(), ShadowLayers(shadow.clone()), ChildOf(player))).id();
+    let parts = ViewRole::ALL.map(|role| app.world_mut().spawn((PartRole(role), Mesh3d::default(), ChildOf(avatar))).id());
+    app.world_mut().spawn((PlayerCamera::new(player), Transform::default()));
+    let layers = |app: &App| parts.map(|p| app.world().get::<RenderLayers>(p).cloned().unwrap_or_default());
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(layers(&app), [ws.clone(), ws.clone(), ws.clone(), ws.clone()], "third person, no stage: drawn");
+    app.world_mut().entity_mut(avatar).insert(OnStage(RenderLayers::layer(7)));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<RoleLayers>(avatar), Some(&RoleLayers::shadow_only()));
+    assert_eq!(layers(&app), [shadow.clone(), shadow.clone(), shadow.clone(), shadow.clone()], "shadow only");
+    assert_eq!(*app.world().get::<Visibility>(avatar).unwrap(), Visibility::Inherited);
+    app.world_mut().entity_mut(avatar).remove::<OnStage>();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(layers(&app), [ws.clone(), ws.clone(), ws.clone(), ws], "the stage gone: drawn again");
+}
+
 /// [`asset`]'s walk with two legs and a `FootPlacement` op (pelvis drop, foot lock).
 fn ik_asset() -> Arc<AnimAsset> {
     ik_asset_with(r#"FootPlacement(pelvis: Joint("hips"), legs: ["l", "r"])"#, 0.0)

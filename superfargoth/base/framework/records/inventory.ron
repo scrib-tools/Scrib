@@ -7,9 +7,8 @@
 // `inv.category` and `inv.stat` are a game's: what its kinds of items offer (verbs), their big number, their stats.
 //
 // `inv.framing`: the Wear view's camera shots of the player's body, in body space (x to its right, y up, z ahead of it;
-// metres from its root). The camera blends to the first shot (lowest `order`) whose eye a sphere cast of
-// `ui.inventory.framing_clearance_m` finds clear from the body; with none clear the item's picture shows. `aim` is the point it
-// looks at: a point to the body's left (negative x) puts the body on the left of the screen (these: the middle of its left
+// metres from its root). The stage's camera blends to the first shot (lowest `order`) whose bone the body has; no wall can be
+// in its way, the body is drawn on a stage of its own. `aim` is the point it looks at: a point to the body's left (negative x) puts the body on the left of the screen (these: the middle of its left
 // third at 16:9). `slots: [...]` makes a row the shot of those equipment slots, tried before the others; `bone: Some("...")`
 // measures `offset` and `aim` from that bone of the body's skeleton.
 [
@@ -29,7 +28,7 @@
   // holds its seconds), sound (a cue id of the game), volume. `<action>.<variant>` changes one kind of item only.
   define(kind: "ui.feel", id: "inventory.open", value: (motion: Fade, time: "ui.inventory.open_s")),
   define(kind: "ui.feel", id: "inventory.close", value: ()),
-  define(kind: "ui.feel", id: "inventory.switch_view", value: (motion: Slide, time: "ui.inventory.view_switch_s")),
+  define(kind: "ui.feel", id: "inventory.switch_view", value: (motion: Glide, time: "ui.inventory.view_switch_s")),
   define(kind: "ui.feel", id: "inventory.focus", value: (motion: Slide, time: "ui.inventory.focus_s")),
   define(kind: "ui.feel", id: "inventory.picture", value: (motion: Pop, time: "ui.inventory.focus_s")),
   define(kind: "ui.feel", id: "inventory.equip", value: (motion: Fly, time: "ui.inventory.equip_fly_s")),

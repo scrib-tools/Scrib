@@ -50,6 +50,9 @@ pub const ROW_FIELDS: &[&str] = &[
 /// Prefix of stat fields (`stat.armor_rating`).
 pub const STAT_PREFIX: &str = "stat.";
 
+/// Prefix of the fit fields: `fits.<slot>` is true for an item that can be worn in that slot.
+pub const FITS_PREFIX: &str = "fits.";
+
 impl ViewModel for ItemRow {
     const KIND: &'static str = "inventory.item";
 
@@ -82,7 +85,12 @@ impl ViewModel for ItemRow {
                 .join(", ")
                 .into(),
             "icon" => info.icon.as_deref().into(),
-            _ => return name.strip_prefix(STAT_PREFIX).map(|s| info.stat(s).into()),
+            _ => {
+                if let Some(slot) = name.strip_prefix(FITS_PREFIX) {
+                    return Some(info.fits.iter().any(|f| f.as_str() == slot).into());
+                }
+                return name.strip_prefix(STAT_PREFIX).map(|s| info.stat(s).into());
+            }
         })
     }
 }

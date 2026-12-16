@@ -98,15 +98,26 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   action says motion verb (`sf_ui/src/motion.rs`: Slide, Pop, Fly, Fall, Shake, Fade), the tunable with its seconds, and the cue.
   `<action>.<variant>` (`ItemInfo::feel`, else the category) overrides per kind. `UiMotion` is a `UiTransform` in real time, put
   at rest when removed; `GridPane::bind` removes it when a cell takes another stack. `UiCue` -> `mw_rpg_bevy/src/feel.rs` -> audio.
+- **Two views, one place (W2):** header tabs + slide (`slide.rs`), the Wear view on `sf_stage_bevy`'s stage (whole body until a slot is
+  pointed at or chosen: `InventoryScreen::wear_aimed`), page-turn cues (`FeelDef.sounds`), the scrollbar's glide
+  (`GridScrollbar.mix`, `ui.inventory.scroll_glide_s`; reduced motion jumps). **See all** (R / pad Y on a slot): `InventoryScreen::see_all`
+  -> `InventoryView::set_fit(slot)` (field `fits.<slot>`), chip `sf-carry-fit` (`InventoryButton::ClearFit`), R clears; the Character tab
+  returns to the slot. A meal with no effect shows the game's `sNotifyMessage50` as a toast (`mw_rpg_bevy/src/item_use.rs`
+  `show_fizzle_message`; toasts sit above the open inventory); drops of one pause use `item_drop::drop_place_beside` (`items.drop.spacing_m`).
 - **Answers:** the host calls `InventoryScreen::answer(stack, InventoryOutcome)`; `Refused(key)` shows on the item's line.
 - **Hold to repeat:** `repeat_held_verb`, only for `Verb::repeats()` (Use). Carry cells act on the press (`ActivateOnPress`).
 - **Wear view** (W1, 2026-12-16): the same `InventoryScreen`, `switch_view()` swaps the parts (`sf_ui_screens/src/wear.rs`) and keeps the model;
   action `switch_view` (T, pad LT). Slots, names and empty icons: `inv.slot_layout` rows; what fits: `ItemInfo::fits`, filled by `CarryCatalog`
   from `MwEquipRules::slots_of`, and only for a category that offers `Equip`. `CarryMemory` reopens the last view and slot.
-- **Framing:** `mw_rpg_bevy/src/wear_camera.rs` asks the camera each frame while Wear shows, and ends it on Carry or close; `BodyBones` gives a
-  bone's place in body space (x = the body's right = -x of the engine). `framing_request(db, settings, slot, bone)` turns the `inv.framing` rows
-  (a slot's own first, then the whole body) into shots; `sf_camera/src/framing.rs` `frame` casts from the body point shown, never pulls a shot
-  in; with none clear `PlayerCamera::framing_blocked()` puts the item's picture where the body was. The glide is in real time: the pause doesn't
+- **Stage (W2a, 2026-12-16, replaces the camera framing):** `mw_rpg_bevy/src/wear_camera.rs` `stage_the_body` puts a `StageView` (`sf_stage_bevy`) on
+  the `sf-wear-stage` node (`WearStage` on the root) while Wear shows and takes it away on Carry or close; the game camera never moves. The body is
+  drawn again as `StageCopy`s (`sf_character_bevy/src/stage.rs`) by a camera and lamps of its own (`inv.light_set` `stage`, `stage.*` tunables),
+  so no wall is in the way; `StageBackdrop` on `sf-wear-dim` darkens the place (`stage.backdrop.dim`). The player avatar with `OnStage` is shadow
+  only in the world's view (`mw_player_bevy/src/avatar.rs`). `BodyBones` gives a bone's place in body space (x = the body's right = -x of the
+  engine); `framing_shot(db, slot, bone)` is the first `inv.framing` row (a slot's own first) whose bone exists; the last shot stays while a body
+  is rebuilt. The picture is live; a change of parts is drawn into a second image (the two take turns) and the node changes over on the first frame whose
+  parts all have a compiled pipeline (`DrawProbe::{drawable,left}`), so clothes show one drawn frame after the body has them (one more with the render
+  thread) and never half. At most `stage.wait_s` (5 s), then a warning says what was missing. The glide is in real time: the pause doesn't
   stop it. One more shot: an `inv.framing` row with its slots and bone.
 - **Drop** (INV4): an `inv.category` row lists it under `more` (`SideVerb`), which can never be the main action. `UiAction::Context1` -> `InventoryIntent::Drop` (a stack opens the shared count dialog, `CountFor`) -> `DropItemRequest` -> `item_drop.rs` `apply_item_drops`: place (`drop_place`, `items.drop.*`), bag to overlay in one step, answer. `LooseMark` lets another host (crime: stolen lots, blob `mw.stolen`) keep its mark on the placement and `shrink` it when one piece of a dropped stack breaks (`breakable.rs` `take_out` lays the rest again as a new placement). A change to a dropped item never stamps it (`PlacementOverlay::mark_change`); an item with no model is refused (`inventory-refuse-no-model`).
 - **Eat** (INV5): the `ingredient` category lists Use as "Eat"; `item_use.rs` `apply_item_use` branches on INGR: `mw_effects::map_ingredient` (OpenMW 0.49.0 `rollIngredientEffect`, first effect only, roll 0 to 99 from the seeded rolls, a miss uses the piece up, no first effect or no MGEF refuses). Sound `Swallow` through the `inventory.use.ingredient` feel row.

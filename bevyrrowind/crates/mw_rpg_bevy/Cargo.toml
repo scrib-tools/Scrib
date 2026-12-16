@@ -61,9 +61,9 @@ sf_ai.workspace = true
 sf_ai_bevy.workspace = true
 # Script `PlaySound` to audio (`dialogue::script_audio`, DQ-14); already in the graph through `mw_doors_bevy`.
 sf_audio_bevy.workspace = true
-# The character screen's camera framing (`inventory_ui`); already in the graph through `mw_player_bevy`.
-sf_camera.workspace = true
-sf_camera_bevy.workspace = true
+# The body's stage in the Wear view (`wear_camera`): the live body, its lights and the dimmed place.
+sf_stage_bevy.workspace = true
+bevy_color.workspace = true
 # The bones a framing names (`inventory_ui::BodyBones`); already in the graph through `sf_character_bevy`.
 sf_anim_bevy.workspace = true
 # A bone's place for a framing; already in the graph through every Bevy crate.
@@ -118,6 +118,9 @@ mw_vfs.workspace = true
 bevy.workspace = true
 mw_assets.workspace = true
 mw_testkit.workspace = true
+# The player's real body on the stage, on the GPU (`wear_camera/gpu_tests.rs`).
+mw_physics.workspace = true
+sf_texture_bevy.workspace = true
 # The dialogue pin's headless test: actors the allocator sees (a `Mover` at a `WorldPos`).
 sf_controller_bevy.workspace = true
 

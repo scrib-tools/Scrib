@@ -35,6 +35,7 @@ use bevy_transform::components::Transform;
 use sf_character::ViewRole;
 use sf_model_bevy::NoRayTracing;
 
+use crate::stage::StageCopy;
 use crate::view_model::{ViewCopyMaterial, ViewModelMaterials};
 use crate::{Character, CharacterBody, HeldProps};
 
@@ -93,6 +94,11 @@ impl RoleLayers {
     pub fn first_person(view_model: bool) -> Self {
         let fp = Self::world().with(ViewRole::Head, RoleLayer::SHADOW);
         if view_model { fp.with(ViewRole::Arms, RoleLayer::VIEW_MODEL).with(ViewRole::Held, RoleLayer::VIEW_MODEL) } else { fp }
+    }
+
+    /// Every role shadow only: the body is drawn by no view of the world (it stands on a stage), its shadow stays.
+    pub fn shadow_only() -> Self {
+        Self { roles: std::array::from_fn(|_| RoleLayer::SHADOW) }
     }
 
     #[must_use]
@@ -163,7 +169,7 @@ type Roots<'a> =
     (Entity, Ref<'a, RoleLayers>, Option<Ref<'a, RenderLayers>>, Option<Ref<'a, ShadowLayers>>, Option<Ref<'a, CharacterBody>>, Option<Ref<'a, HeldProps>>);
 
 /// What a view copy is made from (its part).
-type Source<'a> = (
+pub(crate) type Source<'a> = (
     &'a Mesh3d,
     Option<&'a MeshMaterial3d<StandardMaterial>>,
     Option<&'a SkinnedMesh>,
@@ -181,7 +187,7 @@ pub(crate) fn sync_role_layers(
     children: Query<&Children>,
     parts: Query<(&PartRole, Option<&RenderLayers>)>,
     sources: Query<Source<'_>>,
-    copies: Query<Option<&RenderLayers>, With<ViewCopy>>,
+    copies: Query<Option<&RenderLayers>, (With<ViewCopy>, Without<StageCopy>)>,
     view_model: Option<Res<ViewModelMaterials>>,
 ) {
     for (root, rule, layers, shadow, body, held) in &roots {
@@ -221,13 +227,13 @@ pub(crate) fn sync_role_layers(
 }
 
 /// A [`Source`] query item.
-type SourceItem<'a> =
+pub(crate) type SourceItem<'a> =
     (&'a Mesh3d, Option<&'a MeshMaterial3d<StandardMaterial>>, Option<&'a SkinnedMesh>, Option<&'a MeshMorphWeights>, Option<&'a Aabb>, bool, bool);
 
 /// A view copy of `part` on `layers`: same mesh, material, joints, morph weights and bounds.
 /// With `view_model` (`ViewModelPlugin`) the material is a [`ViewCopyMaterial`], turned into the
 /// derived view-model material by `view_model::derive_view_model_materials`.
-fn spawn_copy(commands: &mut Commands, part: Entity, source: SourceItem<'_>, layers: RenderLayers, view_model: bool) {
+pub(crate) fn spawn_copy(commands: &mut Commands, part: Entity, source: SourceItem<'_>, layers: RenderLayers, view_model: bool) -> Entity {
     let (mesh, material, skin, morph, aabb, no_auto_aabb, dynamic) = source;
     let mut e = commands.spawn((
         Name::new("view copy"),
@@ -267,6 +273,7 @@ fn spawn_copy(commands: &mut Commands, part: Entity, source: SourceItem<'_>, lay
     } else if let Some(aabb) = aabb {
         e.insert(*aabb);
     }
+    e.id()
 }
 
 type Followed<'a> = (
@@ -284,11 +291,11 @@ type Followed<'a> = (
 /// material swap rewrites the copy's [`ViewCopyMaterial`].
 pub(crate) fn follow_view_copies(
     mut commands: Commands,
-    copies: Query<(Entity, &ViewCopy, Has<DynamicSkinnedMeshBounds>)>,
+    copies: Query<(Entity, &ViewCopy, Has<DynamicSkinnedMeshBounds>, Has<StageCopy>)>,
     parts: Query<Followed<'_>>,
     view_model: Option<Res<ViewModelMaterials>>,
 ) {
-    for (copy, of, has_dynamic) in &copies {
+    for (copy, of, has_dynamic, on_stage) in &copies {
         let Ok((mesh, material, skin, morph, aabb, dynamic)) = parts.get(of.source) else { continue };
         let changed = mesh.is_changed()
             || material.as_ref().is_some_and(Ref::is_changed)
@@ -304,7 +311,7 @@ pub(crate) fn follow_view_copies(
             e.try_insert(Mesh3d::clone(&mesh));
         }
         if let Some(material) = material.filter(Ref::is_changed) {
-            if view_model.is_some() {
+            if view_model.is_some() && !on_stage {
                 e.try_insert(ViewCopyMaterial(material.0.clone()));
             } else {
                 e.try_insert(MeshMaterial3d::clone(&material));

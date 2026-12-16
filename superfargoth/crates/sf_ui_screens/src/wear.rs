@@ -8,7 +8,6 @@ use bevy_asset::AssetServer;
 use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
-use bevy_math::Vec2;
 use bevy_picking::Pickable;
 use bevy_picking::events::{PointerOut, PointerOver};
 use bevy_time::{Real, Time};
@@ -26,12 +25,15 @@ use crate::inventory::{
     GridPane, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, SplitDialog, spawn_split, weight_text,
 };
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, StatBar, classes, part, show};
+use crate::widgets::{ScreenColors, StatBar, classes, part};
 use crate::{is_target, screen_of};
 
 /// Where the slots start, percent of the width: the body has what is left of it.
 // tunables: const (layout proportion of the shipped screen, as the Carry view's)
 const BODY_WIDTH: f32 = 34.0;
+/// The stage's node, its share of the screen's width: it reaches under the panel, whose scrim shades its right edge.
+// tunables: const (layout proportion, as above)
+pub const STAGE_SHARE: f32 = 0.55;
 /// The height the column of slots shares out, and the gap in it, percent of the screen's height.
 // tunables: const (layout proportion, as above)
 const COLUMN: f32 = 84.0;
@@ -50,8 +52,18 @@ pub struct WearState {
     key: Option<(u64, usize)>,
     /// The slot under the pointer and the seconds until it is focused.
     hover: Option<(usize, f32)>,
-    /// The body can't be seen (no clear shot): the focused item's picture stands in its place. The host sets it.
-    pub body_hidden: bool,
+    /// What moves the camera: nothing (the whole body), the mouse resting on a slot, or a slot the player chose.
+    aim: Aim,
+    /// The pointer left the slots: the seconds until the camera goes back to the whole body.
+    leave: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Aim {
+    #[default]
+    Body,
+    Mouse,
+    Chosen,
 }
 
 impl InventoryScreen {
@@ -65,6 +77,11 @@ impl InventoryScreen {
         if self.layout == InventoryLayout::Wear { self.wear.item } else { self.view.focus() }
     }
 
+    /// A slot moves the camera: the mouse rests on it, or the player chose it with keys or pad. Otherwise the whole body shows.
+    pub fn wear_aimed(&self) -> bool {
+        self.wear.aim != Aim::Body
+    }
+
     /// The focused slot's name (its `inv.slot_layout` id).
     pub fn wear_slot(&self) -> Option<&RecordId> {
         self.data.slots.get(self.wear.slot).map(|(id, _)| id)
@@ -75,6 +92,12 @@ impl InventoryScreen {
         if let Some(i) = self.data.slots.iter().position(|(s, _)| s == id) {
             self.focus_slot(i);
         }
+    }
+
+    /// The player chose the slot `id` (as with keys or pad): it is focused and the camera goes to it.
+    pub fn choose_wear_slot(&mut self, id: &RecordId) {
+        self.focus_wear_slot(id);
+        (self.wear.aim, self.wear.leave) = (Aim::Chosen, None);
     }
 
     /// The items that fit the focused slot, as shown.
@@ -99,9 +122,39 @@ impl InventoryScreen {
     pub fn switch_view(&mut self) {
         if self.has_wear() {
             self.layout = if self.layout == InventoryLayout::Wear { InventoryLayout::Carry } else { InventoryLayout::Wear };
-            self.wear.hover = None;
+            // Each time it opens on the whole body; the focus mark stays on the last slot.
+            (self.wear.hover, self.wear.leave, self.wear.aim) = (None, None, Aim::Body);
             self.end_repeat();
+            // Back from "see all" of a slot: the character view returns to that slot.
+            if self.layout == InventoryLayout::Wear
+                && let Some(slot) = self.view.fit().cloned()
+            {
+                self.choose_wear_slot(&slot);
+                self.view.set_fit(None);
+            }
         }
+    }
+
+    /// "See all" on the focused slot of the Wear view: the bag opens showing only what fits that slot.
+    pub fn see_all(&mut self) {
+        if self.layout != InventoryLayout::Wear {
+            return;
+        }
+        let Some(slot) = self.wear_slot().cloned() else { return };
+        self.switch_view();
+        self.view.set_fit(Some(slot));
+    }
+
+    /// Takes the slot's cut off the bag's list.
+    pub fn clear_fit(&mut self) {
+        self.view.set_fit(None);
+    }
+
+    /// The slot the bag is cut to and the word of it (`inv.slot_layout` label), if any.
+    pub fn fit_slot(&self) -> Option<(&RecordId, &str)> {
+        let slot = self.view.fit()?;
+        let label = self.data.slots.iter().find(|(id, _)| id == slot).map_or("", |(_, l)| l.label.as_str());
+        Some((slot, label))
     }
 
     fn focus_slot(&mut self, slot: usize) {
@@ -111,6 +164,8 @@ impl InventoryScreen {
     }
 
     pub(crate) fn wear_nav(&mut self, dx: isize, dy: isize) {
+        self.wear.aim = Aim::Chosen;
+        self.wear.leave = None;
         let last = self.data.slots.len().saturating_sub(1);
         self.focus_slot(self.wear.slot.saturating_add_signed(dy).min(last));
         self.settle_wear();
@@ -174,6 +229,15 @@ struct SlotCell {
     picture: Option<ItemPicture>,
 }
 
+/// On the inventory's root while the Wear view shows: the nodes the host puts the body's stage and the dimming of the place on.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WearStage {
+    /// Left of the screen, [`STAGE_SHARE`] of its width, full height, behind the panel.
+    pub stage: Entity,
+    /// Full screen, behind the stage's node.
+    pub dim: Entity,
+}
+
 /// The Wear view's parts.
 #[derive(Component, Debug)]
 pub struct WearParts {
@@ -182,9 +246,8 @@ pub struct WearParts {
     slots_seen: Option<(u64, usize, Vec<RecordId>)>,
     slot_name: Entity,
     items: GridPane,
-    stand: Entity,
-    stand_seen: Option<(bool, Option<StackId>)>,
-    stand_shown: Option<ItemPicture>,
+    stage: Entity,
+    dim: Entity,
     detail: Detail,
     footer: Footer,
     load_seen: Option<u64>,
@@ -215,30 +278,29 @@ impl WearParts {
         self.count.root
     }
 
-    /// The picture that stands in for the body.
-    pub fn stand(&self) -> Entity {
-        self.stand
+    /// The node the host puts the body's stage on: the left of the screen, full height, behind the panel.
+    pub fn stage(&self) -> Entity {
+        self.stage
+    }
+
+    /// The full-screen node behind the stage's, for the host to dim the place with.
+    pub fn dim(&self) -> Entity {
+        self.dim
     }
 }
 
 /// Builds the view under `root`; the second entity is what moves in on a switch.
 pub(crate) fn spawn(commands: &mut Commands, root: Entity, labels: &ScreenLabels, colors: &ScreenColors) -> (WearParts, Entity) {
     let full = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() };
-    commands.entity(root).insert((part("sf-wear"), full, BackgroundColor(Color::NONE)));
-    let stand = commands
+    let page = commands.spawn((part("sf-wear"), full.clone(), BackgroundColor(Color::NONE), ChildOf(root))).id();
+    let wrapper = page;
+    let root = page;
+    let dim = commands.spawn((part("sf-wear-dim"), full.clone(), BackgroundColor(Color::NONE), Pickable::IGNORE, ChildOf(root))).id();
+    // The body's stage: the host (`StageView`) draws the live body here.
+    let stage = commands
         .spawn((
-            part("sf-wear-stand"),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(BODY_WIDTH / 2.0),
-                top: Val::Percent(50.0),
-                width: Val::Vh(40.0),
-                height: Val::Vh(40.0),
-                margin: UiRect { left: Val::Vh(-20.0), top: Val::Vh(-20.0), ..UiRect::default() },
-                display: Display::None,
-                ..Node::default()
-            },
-            ImageNode::default(),
+            part("sf-wear-stage"),
+            Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(STAGE_SHARE * 100.0), height: Val::Percent(100.0), ..Node::default() },
             Pickable::IGNORE,
             ChildOf(root),
         ))
@@ -258,7 +320,7 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, labels: &ScreenLabels
                 left: Val::Percent(BODY_WIDTH),
                 width: Val::Percent(100.0 - BODY_WIDTH),
                 height: Val::Percent(100.0),
-                padding: UiRect::axes(Val::Vw(4.0), Val::Vh(4.0)),
+                padding: UiRect { left: Val::Vw(4.0), right: Val::Vw(4.0), top: Val::Vh(crate::slide::HEADER_ROOM), bottom: Val::Vh(4.0) },
                 ..column_of(2.5)
             },
             BackgroundGradient::from(edge),
@@ -283,16 +345,15 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, labels: &ScreenLabels
         slots_seen: None,
         slot_name,
         items,
-        stand,
-        stand_seen: None,
-        stand_shown: None,
+        stage,
+        dim,
         detail,
         footer,
         load_seen: None,
         reported: None,
         count: spawn_split(commands, root, labels, colors),
     };
-    (parts, panel)
+    (parts, wrapper)
 }
 
 fn spawn_slot(commands: &mut Commands, column: Entity, index: usize, side: f32, colors: &ScreenColors) -> SlotCell {
@@ -320,23 +381,27 @@ fn spawn_slot(commands: &mut Commands, column: Entity, index: usize, side: f32, 
     SlotCell { root, icon, picture: None }
 }
 
-/// A view comes in from one cell away.
-pub(crate) fn switch_from(style: &InventoryGridStyle, root: Option<&ComputedNode>, wear: bool) -> FeelFrom {
-    let width = style.quiet(root.map_or(0.0, |n| n.size().y * n.inverse_scale_factor())).cell.x;
-    FeelFrom::Offset(Vec2::new(if wear { width } else { -width }, 0.0))
-}
-
 /// The pointer resting on a slot focuses it: crossing the column on the way to an item changes nothing.
 pub(crate) fn rest_on_slot(time: Res<Time<Real>>, mut screens: Query<&mut InventoryScreen>) {
     for mut screen in &mut screens {
         if screen.count_dialog().is_some() {
             screen.wear.hover.take();
         }
+        if let Some(left) = screen.wear.leave {
+            let left = left - time.delta_secs();
+            screen.wear.leave = (left > 0.0).then_some(left);
+            if left <= 0.0 && screen.wear.aim == Aim::Mouse {
+                screen.wear.aim = Aim::Body;
+            }
+        }
         let Some((slot, left)) = screen.wear.hover else { continue };
         let left = left - time.delta_secs();
         screen.wear.hover = (left > 0.0).then_some((slot, left));
         if left <= 0.0 {
             screen.focus_slot(slot);
+            if screen.wear.aim == Aim::Body {
+                screen.wear.aim = Aim::Mouse;
+            }
         }
     }
 }
@@ -352,6 +417,7 @@ pub(crate) fn on_slot_over(
     let Some(root) = screen_of(over.entity, &parents, |e| screens.contains(e)) else { return };
     if let Ok(mut screen) = screens.get_mut(root) {
         screen.wear.hover = Some((cell.0, style.slot_hover));
+        screen.wear.leave = None;
     }
 }
 
@@ -359,12 +425,17 @@ pub(crate) fn on_slot_out(
     out: On<PointerOut>,
     cells: Query<&WearSlotCell>,
     parents: Query<&ChildOf>,
+    style: Res<InventoryGridStyle>,
     mut screens: Query<&mut InventoryScreen>,
 ) {
     let Ok(cell) = cells.get(out.entity) else { return };
     let Some(root) = screen_of(out.entity, &parents, |e| screens.contains(e)) else { return };
     if let Ok(mut screen) = screens.get_mut(root) {
         screen.wear.hover.take_if(|(slot, _)| *slot == cell.0);
+        // Over the next slot soon, or the camera goes back to the whole body.
+        if screen.wear.aim == Aim::Mouse {
+            screen.wear.leave = Some(style.slot_hover);
+        }
     }
 }
 
@@ -384,6 +455,7 @@ pub(crate) fn on_slot_press(
     }
     if screen.wear.slot != cell.0 {
         screen.wear.hover = None;
+        (screen.wear.aim, screen.wear.leave) = (Aim::Chosen, None);
         screen.focus_slot(cell.0);
     } else if let Some(intent) = screen.wear_focused() {
         out.write(InventoryEvent { screen: root, intent });
@@ -511,19 +583,6 @@ pub(crate) fn sync_wear(
 
         let words_for = |key: &str| carry::words(localizer, key);
         parts.detail.sync(&mut commands, screen, &words_for, labels, colors, &mut nodes, images.as_deref_mut(), server);
-        // No clear view of the body: the item's picture stands there, and not twice.
-        let stand = (screen.wear.body_hidden, screen.wear.item);
-        if parts.stand_seen != Some(stand) && nodes.contains(parts.stand) {
-            let info = stand.1.and_then(|s| Some(&screen.view.row(s)?.info));
-            let image = info.and_then(|i| images.as_deref_mut()?.resolve(i.icon.as_ref()?, server));
-            let has = set_picture(&mut commands, parts.stand, &mut parts.stand_shown, info, image, (PictureRank::Focused, Color::WHITE));
-            for (picture, visible) in [(parts.stand, stand.0 && has), (parts.detail.picture, !stand.0 && has)] {
-                if let Ok(mut node) = nodes.get_mut(picture) {
-                    show(&mut node, visible);
-                }
-            }
-            parts.stand_seen = Some(stand);
-        }
         let load = screen.view.encumbrance();
         if parts.load_seen != Some(load.carried.to_bits()) {
             parts.load_seen = Some(load.carried.to_bits());

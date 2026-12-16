@@ -132,7 +132,7 @@ pub fn add(app: &mut App) {
         .add_message::<EffectCommand>()
         .add_systems(
             Update,
-            (request_item_use, apply_item_use, crate::item_drop::request_item_drop, crate::item_drop::apply_item_drops, hold_equipped)
+            (request_item_use, apply_item_use, show_fizzle_message, crate::item_drop::request_item_drop, crate::item_drop::apply_item_drops, hold_equipped)
                 .chain()
                 // The same frame as the input, before the screen draws.
                 .after(ScreenSystems::Input)
@@ -160,6 +160,25 @@ pub fn request_item_use(
         if let Holder::Player(player) = screen.view.holder() {
             out.write(UseItemRequest { player, stack, slot });
         }
+    }
+}
+
+/// What the game says of an ingredient that did nothing: its own `sNotifyMessage50` with the ingredient's name in it.
+#[must_use]
+pub fn fizzle_text(db: &sf_records::RecordDb, item: &RecordId) -> String {
+    let name = db.get::<Ingredient>(item).map_or_else(|| item.as_str().to_owned(), |i| i.name.clone());
+    crate::dialogue::gmst_text(db, "sNotifyMessage50", "%s has no effect on you.").replace("%s", &name)
+}
+
+/// A meal with no effect: the game's notification, over the open inventory (toasts sit above every screen).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn show_fizzle_message(mut fizzled: MessageReader<IngredientFizzled>, records: Res<ItemRecords>, toasts: Option<ResMut<sf_ui_bevy::Toasts>>) {
+    let Some(mut toasts) = toasts else {
+        fizzled.clear();
+        return;
+    };
+    for event in fizzled.read() {
+        toasts.push(fizzle_text(&records.0, &event.item));
     }
 }
 

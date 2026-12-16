@@ -54,13 +54,15 @@ sf_records.workspace = true
 # `render.skin.skip_unchanged` (CW-7; the game binds it to `bevy_pbr::SkinUploadSettings`).
 sf_tunables.workspace = true
 sf_vfs.workspace = true
+# Offscreen: a stage copy is not part of the game's view.
+sf_view_bevy.workspace = true
 sf_world = { workspace = true, optional = true }
 thiserror.workspace = true
 sf_world_bevy = { path = "../sf_world_bevy", version = "0.1.0", optional = true }
 workspace-hack.workspace = true
 
 [dev-dependencies]
-bevy = { workspace = true, features = ["3d"] }
+bevy = { workspace = true, features = ["3d", "tonemapping_luts"] }
 glam.workspace = true
 sf_anim.workspace = true
 sf_anim_graph = { workspace = true }

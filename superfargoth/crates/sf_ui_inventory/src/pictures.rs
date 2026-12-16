@@ -125,6 +125,12 @@ impl PictureRules {
         self.rules.iter().filter_map(|r| r.lights.as_ref()).filter(|id| !self.lights.iter().any(|(k, _)| k == *id))
     }
 
+    /// The light set with this id (a view's own, such as the stage's), if a record defines it.
+    #[must_use]
+    pub fn light_set(&self, id: &str) -> Option<LightSetDef> {
+        self.lights.iter().find(|(k, _)| k.as_str() == id).map(|(_, l)| *l)
+    }
+
     #[must_use]
     pub fn choose(&self, item: &PictureSubject) -> PictureChoice {
         let mut choice = PictureChoice::default();

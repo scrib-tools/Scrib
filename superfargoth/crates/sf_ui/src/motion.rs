@@ -54,6 +54,8 @@ pub fn register_feel_kind(db: &mut RecordDb) -> Result<(), RecordError> {
 pub enum Motion {
     /// From where it was to where it is, a little past it and back.
     Slide,
+    /// From where it was to where it is, easing out and never past it (a page turned).
+    Glide,
     /// Starts smaller, grows a little past its size and back.
     Pop,
     /// A copy of its picture flies from another node to it.
@@ -79,9 +81,29 @@ pub struct FeelDef {
     /// Cue id, resolved by the game's audio.
     #[serde(default)]
     pub sound: Option<RecordId>,
+    /// More cues of the same action, played in turn with `sound` (a page turned, then the other page).
+    #[serde(default)]
+    pub sounds: Vec<RecordId>,
     /// Loudness of the cue, 1 = as authored.
     #[serde(default)]
     pub volume: Option<f32>,
+}
+
+impl FeelDef {
+    /// The cue of the `n`-th time this row plays: `sound`, then `sounds`, round again.
+    #[must_use]
+    pub fn cue(&self, n: usize) -> Option<&RecordId> {
+        let count = usize::from(self.sound.is_some()) + self.sounds.len();
+        if count == 0 {
+            return None;
+        }
+        let i = n % count;
+        match &self.sound {
+            Some(first) if i == 0 => Some(first),
+            Some(_) => self.sounds.get(i - 1),
+            None => self.sounds.get(i),
+        }
+    }
 }
 
 /// The `ui.feel` rows.
@@ -104,6 +126,9 @@ impl FeelTable {
                 out.motion = out.motion.or(row.motion);
                 out.time = out.time.or_else(|| row.time.clone());
                 out.sound = out.sound.or_else(|| row.sound.clone());
+                if out.sounds.is_empty() {
+                    out.sounds.clone_from(&row.sounds);
+                }
                 out.volume = out.volume.or(row.volume);
             }
             let Some(dot) = id.rfind('.') else { break };
@@ -176,7 +201,7 @@ impl Motion {
                 Pose { offset: from.map(|v| v * left), ..Pose::REST }
             }
             Self::Pop => Pose { scale: 1.0 - style.pop * (1.0 - ease_past(t, style.overshoot)), ..Pose::REST },
-            Self::Fly => {
+            Self::Fly | Self::Glide => {
                 let left = (1.0 - t).powi(3);
                 Pose { offset: from.map(|v| v * left), ..Pose::REST }
             }
@@ -198,7 +223,7 @@ mod tests {
     #[test]
     fn every_motion_ends_at_rest_and_a_slide_goes_past_by_its_overshoot() {
         let style = MotionStyle { overshoot: 0.2, ..Default::default() };
-        for m in [Motion::Slide, Motion::Pop, Motion::Fly, Motion::Shake, Motion::Fade] {
+        for m in [Motion::Slide, Motion::Glide, Motion::Pop, Motion::Fly, Motion::Shake, Motion::Fade] {
             assert_eq!(m.pose(1.0, [50.0, 0.0], &style), Pose::REST, "{m:?}");
         }
         assert!(Motion::Fall.pose(1.0, [0.0; 2], &style).alpha.abs() < 1e-6);
@@ -206,6 +231,19 @@ mod tests {
         assert!((Motion::Slide.pose(0.0, [100.0, 0.0], &style).offset[0] - 100.0).abs() < 1e-3);
         assert!((least(&style) + 20.0).abs() < 0.5, "{}", least(&style));
         assert!((least(&MotionStyle { overshoot: 0.0, ..style })).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_row_with_several_cues_plays_them_in_turn() {
+        let id = |s: &str| RecordId::new(s);
+        let row = FeelDef { sound: Some(id("flip")), sounds: vec![id("flop"), id("flap")], ..Default::default() };
+        let seen: Vec<_> = (0..5).map(|n| row.cue(n).unwrap().as_str().to_owned()).collect();
+        assert_eq!(seen, ["flip", "flop", "flap", "flip", "flop"]);
+        assert_eq!(FeelDef::default().cue(3), None);
+        let only_list = FeelDef { sounds: vec![id("a"), id("b")], ..Default::default() };
+        assert_eq!((only_list.cue(0).unwrap().as_str(), only_list.cue(1).unwrap().as_str(), only_list.cue(2).unwrap().as_str()), ("a", "b", "a"));
+        let table = FeelTable(vec![(id("x"), row.clone())]);
+        assert_eq!(table.resolve("x", Some("y")).sounds, row.sounds);
     }
 
     #[test]

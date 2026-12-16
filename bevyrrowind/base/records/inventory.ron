@@ -36,6 +36,8 @@
   // It sets `min_px` (the content's own icon is taken from this size up, else the model is drawn), the view (degrees: `yaw`
   // turns the model about its up axis, `pitch` shows it from above, `roll` turns it in the picture), `margin`, and `lights`
   // (an `inv.light_set`; what is left out is `picture.light.*`). One more kind of item needs one more row.
+  // `stage`: the lights of the body on the Wear view's stage (`stage.light.*` scale them live); left out, `picture.light.*`.
+  define(kind: "inv.light_set", id: "stage", value: ()),
   define(kind: "inv.icon_rule", id: "any", value: (order: 0, min_px: Some(128), yaw: Some(30.0), pitch: Some(25.0))),
   // The install's models lie on the ground as dropped: what lies flat is seen from straight above, what stands from a little above.
   define(kind: "inv.icon_rule", id: "weapon", value: (order: 10, categories: ["weapon"], yaw: Some(0.0), pitch: Some(90.0), roll: Some(-45.0), margin: Some(0.03))),
@@ -49,6 +51,8 @@
   // Sounds of the inventory (`ui.feel`, the framework's rows with the install's SOUN ids); one more item kind is one more row.
   patch(kind: "ui.feel", id: "inventory.open", set: { "sound": "Item Clothes Up" }),
   patch(kind: "ui.feel", id: "inventory.close", set: { "sound": "Item Clothes Down" }),
+  // The two pages of Morrowind's book, turned in turn.
+  patch(kind: "ui.feel", id: "inventory.switch_view", set: { "sound": "book page", "sounds": ["book page2"] }),
   patch(kind: "ui.feel", id: "inventory.focus", set: { "sound": "Menu Click", "volume": 0.35 }),
   patch(kind: "ui.feel", id: "inventory.equip", set: { "sound": "Item Misc Up" }),
   patch(kind: "ui.feel", id: "inventory.take_off", set: { "sound": "Item Misc Down" }),

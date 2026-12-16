@@ -31,8 +31,8 @@ fn real_install_the_pack_items_exist_and_the_bulk_rows_find_records() {
     assert_eq!(heavy.len(), FILL_RECORDS);
     assert!(item_info(db, &heavy[0]).weight >= item_info(db, &heavy[1]).weight);
     let Some(game) = mw_testkit::game() else { return };
-    let framing = mw_rpg_bevy::inventory_ui::framing_request(&game.db, &mw_rpg_bevy::inventory_ui::InventoryCameraSettings::default(), None, |_| None);
-    assert!(framing.is_some_and(|f| !f.shots.is_empty()), "the game's records carry the Wear view's framings");
+    let framing = mw_rpg_bevy::inventory_ui::framing_shot(&game.db, None, |_| None);
+    assert!(framing.is_some(), "the game's records carry the Wear view's framings");
 }
 
 /// What C1's check asks for, over the game's own content: the tabs have their word and an icon file that exists, the sort
@@ -84,6 +84,24 @@ fn real_install_every_feel_row_has_its_sound_and_its_time() {
             assert!(game.db.get::<tes3::esp::Sound>(sound).is_some(), "{id}: {sound} is a sound of the install");
         }
         assert!(row.time.as_deref().is_none_or(|t| times.contains(&t)), "{id}: {:?}", row.time);
+        for sound in &row.sounds {
+            assert!(game.db.get::<tes3::esp::Sound>(sound).is_some(), "{id}: {sound} (more cues) is a sound of the install");
+        }
+    }
+    // The page turn: two cues, each a record of the install whose file the VFS holds (wav or mp3).
+    let page = table.resolve("inventory.switch_view", None);
+    let names: Vec<&str> = std::iter::once(page.cue(0)).chain(std::iter::once(page.cue(1))).flatten().map(RecordId::as_str).collect();
+    assert_eq!(names, ["book page", "book page2"], "the switch plays two page sounds in turn");
+    for name in names {
+        let sound = game.db.get::<tes3::esp::Sound>(&RecordId::new(name)).expect("the SOUN record");
+        let file = format!("Sound/{}", sound.sound_path.trim_start_matches(['\\', '/']).replace('\\', "/"));
+        let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s);
+        let held = ["", ".wav", ".mp3"].iter().any(|ext| {
+            let candidate = if ext.is_empty() { file.clone() } else { format!("{stem}{ext}") };
+            sf_vfs::VfsPath::new(&candidate).is_ok_and(|p| game.vfs.contains(&p))
+        });
+        assert!(held, "{name}: {file} loads from the VFS");
+        println!("{name}: {file}, one of {} sounds of the install", game.db.iter::<tes3::esp::Sound>().count());
     }
     let (_, level) = crate::level::find(LEVEL).expect("the inventory level loads");
     let has = |category: &str, n: u32| level.player_items.iter().any(|(i, c)| *c >= n && item_info(&game.db, &RecordId::new(i)).category.as_str() == category);
@@ -174,7 +192,7 @@ fn real_install_the_body_wears_the_starting_clothes_and_the_packs_cuirass() {
 #[test]
 fn real_install_every_framing_finds_its_bone_and_holds_it_on_the_left() {
     use glam::Vec3;
-    use mw_rpg_bevy::inventory_ui::{InventoryCameraSettings, framing_request};
+    use mw_rpg_bevy::inventory_ui::framing_shot;
     use sf_character::CharacterSource;
     let Some(game) = mw_testkit::game() else { return };
     let actors = mw_actors::MwActors::new(game.db.clone(), game.vfs.clone());
@@ -188,13 +206,12 @@ fn real_install_every_framing_finds_its_bone_and_holds_it_on_the_left() {
     assert!(parts.iter().all(|p| rows.iter().any(|(id, _)| id.as_str() == *p)), "{rows:?}");
     for (id, row) in rows {
         let at = bone(row.bone.as_deref().unwrap()).unwrap_or_else(|| panic!("{id}: {:?} on {}", row.bone, player.skeleton));
-        let shots = framing_request(&game.db, &InventoryCameraSettings::default(), Some(&row.slots[0]), bone).unwrap().shots;
-        let shot = shots[0];
+        let shot = framing_shot(&game.db, Some(&row.slots[0]), bone).unwrap();
         let engine = |v: Vec3| v * Vec3::new(-1.0, 1.0, 1.0);
-        let view = glam::camera::rh::view::look_at_mat4(engine(shot.offset), engine(shot.aim), Vec3::Y);
+        let view = glam::camera::rh::view::look_at_mat4(engine(shot.eye), engine(shot.aim), Vec3::Y);
         let seen = (glam::camera::rh::proj::directx::perspective(shot.fov_deg.to_radians(), 16.0 / 9.0, 0.05, 100.0) * view).project_point3(engine(at));
         println!("{id}: bone {at}, on screen {seen}");
-        assert!(shot.offset.y > 0.25, "{id}: the eye is off the ground: {}", shot.offset);
+        assert!(shot.eye.y > 0.25, "{id}: the eye is off the ground: {}", shot.eye);
         assert!((-0.95..-0.33).contains(&seen.x) && seen.y.abs() < 0.8, "{id}: {seen}");
     }
 }

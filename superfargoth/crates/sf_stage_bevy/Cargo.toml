@@ -1,0 +1,48 @@
+[package]
+name = "sf_stage_bevy"
+description = "A live character on a stage: drawn a second time by a camera and lights of its own into an image on a UI node, over the dimmed and blurred place, a colour or a picture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE section 8b rule 6).
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_color.workspace = true
+# Tonemapping; the Core3d schedule and the fullscreen triangle of the blur passes.
+bevy_core_pipeline.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_light.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_reflect = { workspace = true, features = ["std"] }
+bevy_render.workspace = true
+bevy_shader.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+log.workspace = true
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+bevy_ui.workspace = true
+# UiMaterial: the node that shows the stage's picture; `ui_pass`: the blur comes before it.
+bevy_ui_render.workspace = true
+# OnStage, StageCopy: the body's parts on the stage's layer.
+sf_character_bevy.workspace = true
+# DrawProbe (can every part be drawn yet?), LightSet.
+sf_picture_bevy.workspace = true
+# TextureStreamer: are the body's textures sharp enough?
+sf_texture_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+# Offscreen, GameView, stage_layers.
+sf_view_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts", "ui"] }
+
+[lints]
+workspace = true

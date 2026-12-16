@@ -1,6 +1,6 @@
 //! The studio: the camera, the lights, the one model in front of them, and the question whether it can be drawn yet.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy_asset::{Assets, Handle, RenderAssetUsages};
 use bevy_camera::visibility::NoFrustumCulling;
@@ -15,6 +15,7 @@ use bevy_math::{Affine3A, EulerRot, Mat4, Quat, UVec2, Vec3};
 use bevy_mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy_mesh::{Mesh, Mesh3d};
 use bevy_pbr::SpecializedMaterialPipelineCache;
+use bevy_platform::collections::HashMap;
 use bevy_render::gpu_readback::{ReadbackComplete, ReadbackOnce};
 use bevy_render::render_resource::{CachedPipelineState, Extent3d, PipelineCache, TextureDimension, TextureFormat, TextureUsages};
 use bevy_render::sync_world::MainEntity;
@@ -35,40 +36,82 @@ const STUDIO: Vec3 = Vec3::new(0.0, -4096.0, 0.0); // tunables: const (layout: a
 /// After the game's cameras. Never below them: `sf_diag_bevy` takes the lowest for the main view.
 const ORDER: isize = 100; // tunables: const (layout: camera order)
 
-/// What the render world is asked and answers: can all `parts` be drawn in `camera`'s view?
+/// What the render world is asked and answers: can all these meshes be drawn in that camera's view? One question per
+/// camera; off-screen cameras use it so that no picture shows half a model. Added by [`crate::PicturePlugin`].
 #[derive(Resource, Clone, Default)]
-pub(crate) struct Probe(pub Arc<Mutex<Question>>);
+pub struct DrawProbe(Arc<Mutex<HashMap<Entity, Question>>>);
 
 #[derive(Default)]
-pub(crate) struct Question {
-    pub camera: Option<Entity>,
-    pub parts: Vec<Entity>,
-    pub drawable: bool,
+struct Question {
+    parts: Vec<Entity>,
+    drawable: bool,
+    left: PartsLeft,
 }
 
-impl Probe {
-    pub(crate) fn ask(&self, camera: Option<Entity>, parts: Vec<Entity>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Question { camera, parts, drawable: false };
+/// Why a view cannot be drawn whole yet: how many of its parts wait, by cause. All 0 before the first answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PartsLeft {
+    /// The mesh or the material (its textures) is not on the GPU.
+    pub uploading: usize,
+    /// The pipeline is being compiled.
+    pub compiling: usize,
+}
+
+impl DrawProbe {
+    fn open(&self) -> MutexGuard<'_, HashMap<Entity, Question>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn drawable(&self) -> bool {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).drawable
+    /// Asks about `parts` in `camera`'s view. The parts must not be culled there (`NoFrustumCulling`), or the answer
+    /// stays no.
+    pub fn ask(&self, camera: Entity, parts: Vec<Entity>) {
+        self.open().insert(camera, Question { parts, ..Question::default() });
+    }
+
+    /// The last answer about `camera`: from the frame after the question on, as new as the last drawn frame.
+    #[must_use]
+    pub fn drawable(&self, camera: Entity) -> bool {
+        self.open().get(&camera).is_some_and(|q| q.drawable)
+    }
+
+    /// What the last answer about `camera` still waited for.
+    #[must_use]
+    pub fn left(&self, camera: Entity) -> PartsLeft {
+        self.open().get(&camera).map(|q| q.left).unwrap_or_default()
+    }
+
+    pub fn forget(&self, camera: Entity) {
+        self.open().remove(&camera);
+    }
+
+    /// Answers every question in place of the GPU (headless tests).
+    pub fn answer(&self, drawable: bool) {
+        for q in self.open().values_mut() {
+            q.drawable = drawable;
+        }
     }
 }
 
 /// A part has a pipeline only once its mesh and its material, with all textures, are on the GPU; it is drawn once that
 /// pipeline is compiled.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn probe(probe: Res<Probe>, cache: Res<PipelineCache>, specialized: Option<Res<SpecializedMaterialPipelineCache>>) {
-    let mut q = probe.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let (Some(camera), Some(specialized)) = (q.camera.map(MainEntity::from), specialized) else { return };
-    let view = specialized.iter().find(|(view, _)| view.main_entity == camera).map(|(_, pipelines)| pipelines);
-    q.drawable = view.is_some_and(|pipelines| {
-        q.parts.iter().all(|part| {
-            let id = pipelines.get(&MainEntity::from(*part));
-            id.is_some_and(|id| matches!(cache.get_render_pipeline_state(*id), CachedPipelineState::Ok(_)))
-        })
-    });
+pub(crate) fn probe(probe: Res<DrawProbe>, cache: Res<PipelineCache>, specialized: Option<Res<SpecializedMaterialPipelineCache>>) {
+    let Some(specialized) = specialized else { return };
+    for (camera, q) in probe.open().iter_mut() {
+        let camera = MainEntity::from(*camera);
+        let view = specialized.iter().find(|(view, _)| view.main_entity == camera).map(|(_, pipelines)| pipelines);
+        q.left = PartsLeft::default();
+        for part in &q.parts {
+            match view.and_then(|pipelines| pipelines.get(&MainEntity::from(*part))) {
+                None => q.left.uploading += 1,
+                Some(id) if !matches!(cache.get_render_pipeline_state(*id), CachedPipelineState::Ok(_)) => {
+                    q.left.compiling += 1;
+                }
+                Some(_) => {}
+            }
+        }
+        q.drawable = view.is_some() && q.left == PartsLeft::default();
+    }
 }
 
 /// Pixels the GPU has given back, by the entity that asked.
@@ -103,9 +146,14 @@ impl Studio {
         }
     }
 
+    /// Every part of the model in front of the camera can be drawn.
+    pub(crate) fn drawable(&self, world: &World) -> bool {
+        world.resource::<DrawProbe>().drawable(self.camera)
+    }
+
     /// Takes the model away.
     pub(crate) fn clear(&mut self, world: &mut World) {
-        world.resource::<Probe>().ask(None, Vec::new());
+        world.resource::<DrawProbe>().forget(self.camera);
         for entity in self.model.drain(..) {
             world.despawn(entity);
         }
@@ -134,7 +182,7 @@ impl Studio {
                 drawn.push(entity);
             }
             self.model.extend(&drawn);
-            world.resource::<Probe>().ask(Some(self.camera), drawn);
+            world.resource::<DrawProbe>().ask(self.camera, drawn);
             self.target = world.resource_mut::<Assets<Image>>().add(target(shot.drawn()));
             let lens = PerspectiveProjection {
                 fov: shot.fov_deg.to_radians(),

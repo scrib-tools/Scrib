@@ -22,6 +22,7 @@ use bevy_render::{Render, RenderApp, RenderSystems};
 use sf_tunables_bevy::TunablesAppExt;
 
 pub use queue::{PictureState, Pictures};
+pub use studio::{DrawProbe, PartsLeft};
 pub use tunables::TUNABLES;
 pub use view::{Lamp, LightSet, Model, Picture, PictureView};
 
@@ -36,13 +37,13 @@ impl Plugin for PicturePlugin {
     fn build(&self, app: &mut App) {
         app.register_tunables(TUNABLES)
             .insert_resource(Pictures::new(self.folder.clone()))
-            .init_resource::<studio::Probe>()
+            .init_resource::<DrawProbe>()
             .init_resource::<studio::Inbox>()
             .add_systems(Update, (queue::apply_tunables, queue::drive.run_if(queue::busy)).chain());
     }
 
     fn finish(&self, app: &mut App) {
-        let probe = app.world().resource::<studio::Probe>().clone();
+        let probe = app.world().resource::<DrawProbe>().clone();
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(probe).add_systems(Render, studio::probe.in_set(RenderSystems::Cleanup));
         }

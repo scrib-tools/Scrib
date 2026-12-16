@@ -48,10 +48,11 @@ pub(crate) struct CarryParts {
     tab_name: Entity,
     sort: Entity,
     sort_name: Entity,
+    /// The chip of a cut to one slot, and its word.
+    fit: (Entity, Entity),
+    fit_seen: Option<String>,
     detail: Detail,
     pub(crate) footer: Footer,
-    /// What moves in on a change of view.
-    pub(crate) body: Entity,
     /// The keys of the category before and after, at the ends of the band: plate and glyph.
     tab_keys: [(Entity, Entity); 2],
     tab_keys_seen: [String; 2],
@@ -145,6 +146,8 @@ fn row(commands: &mut Commands, parent: Entity, name: &'static str, node: Node) 
 
 /// What [`spawn`] hands back to the inventory screen.
 pub(crate) struct Spawned {
+    /// The page: what slides on a change of view.
+    pub wrapper: Entity,
     pub tabs: KeyedChildren<usize>,
     pub grid: GridPane,
     pub parts: CarryParts,
@@ -152,21 +155,25 @@ pub(crate) struct Spawned {
 
 /// Builds the view under `root`.
 pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors) -> Spawned {
-    commands.entity(root).insert((
-        part("sf-carry"),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(0.0),
-            top: Val::Px(0.0),
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::axes(Val::Vw(4.0), Val::Vh(4.0)),
-            row_gap: Val::Vh(2.5),
-            ..Node::default()
-        },
-        BackgroundColor(colors.scrim),
-    ));
+    let wrapper = commands
+        .spawn((
+            part("sf-carry"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect { left: Val::Vw(4.0), right: Val::Vw(4.0), top: Val::Vh(crate::slide::HEADER_ROOM), bottom: Val::Vh(4.0) },
+                row_gap: Val::Vh(2.5),
+                ..Node::default()
+            },
+            BackgroundColor(colors.scrim),
+            ChildOf(root),
+        ))
+        .id();
+    let root = wrapper;
 
     let top = row(
         commands,
@@ -184,6 +191,13 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors
         InventoryButton::Sort,
     ));
     commands.entity(sort_name).insert((part("sf-carry-sort-name"), font(SMALL)));
+    // The cut of the list to one slot ("see all" of the Character view): shown only while there is one; a click takes it off.
+    let (chip, chip_name) = spawn_button(commands, Some(top), "sf-carry-fit", "", colors);
+    commands.entity(chip).insert((
+        Node { display: Display::None, margin: UiRect::left(Val::Vh(2.0)), flex_shrink: 0.0, ..Node::default() },
+        InventoryButton::ClearFit,
+    ));
+    commands.entity(chip_name).insert((part("sf-carry-fit-name"), font(SMALL)));
 
     let body = commands
         .spawn((
@@ -206,15 +220,17 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors
     let footer = Footer::spawn(commands, root, colors);
 
     Spawned {
+        wrapper,
         tabs: KeyedChildren::new(tabs),
         grid,
         parts: CarryParts {
             tab_name,
             sort,
             sort_name,
+            fit: (chip, chip_name),
+            fit_seen: None,
             detail,
             footer,
-            body,
             tab_keys: [before, after],
             tab_keys_seen: Default::default(),
             tabs_seen: None,
@@ -348,7 +364,7 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
 }
 
 /// A key or button on its plate: the plate and the glyph's text.
-fn spawn_key(commands: &mut Commands, parent: Entity, colors: &ScreenColors) -> (Entity, Entity) {
+pub(crate) fn spawn_key(commands: &mut Commands, parent: Entity, colors: &ScreenColors) -> (Entity, Entity) {
     let plate = commands
         .spawn((
             part("sf-carry-key"),
@@ -413,13 +429,16 @@ fn verbs(screen: &InventoryScreen, labels: &ScreenLabels, localizer: Option<&UiL
     if let Some(row) = screen.focused().and_then(|s| screen.side_verb(s, SideVerb::Drop)) {
         out.push((UiAction::Context1, words(localizer, &row.label)));
     }
+    if wear && screen.wear_slot().is_some() {
+        out.push((UiAction::Context2, labels.verb_see_all.clone()));
+    }
+    if !wear && screen.view.fit().is_some() {
+        out.push((UiAction::Context2, labels.verb_clear_fit.clone()));
+    }
     if !wear && screen.data.sorts.len() > 1 {
         out.push((UiAction::Context4, labels.verb_sort.clone()));
     }
-    if screen.has_wear() {
-        let other = if wear { &labels.view_carry } else { &labels.view_wear };
-        out.push((UiAction::SwitchView, other.clone()));
-    }
+    // The other view is the header's (its tabs and the key's glyph), not a verb of the item.
     out.push((UiAction::Back, labels.back.clone()));
     out
 }
@@ -452,6 +471,15 @@ pub(crate) fn sync_carry(
         if carry.sort_seen.as_ref() != Some(&sort) {
             commands.entity(carry.sort_name).insert(Text::new(sort.clone()));
             carry.sort_seen = Some(sort);
+        }
+
+        let fit = screen.fit_slot().map(|(_, label)| format!("{}: {} - {}", labels.fit_only, words_for(label), labels.verb_clear_fit));
+        if carry.fit_seen != fit {
+            if let Ok(mut node) = nodes.get_mut(carry.fit.0) {
+                show(&mut node, fit.is_some());
+            }
+            commands.entity(carry.fit.1).insert(Text::new(fit.clone().unwrap_or_default()));
+            carry.fit_seen = fit;
         }
 
         carry.detail.sync(&mut commands, screen, &words_for, &labels, &colors, &mut nodes, images.as_deref_mut(), server.as_deref());

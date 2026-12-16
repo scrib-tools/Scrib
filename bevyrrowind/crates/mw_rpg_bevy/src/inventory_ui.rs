@@ -45,8 +45,7 @@ use sf_ui_screens::{
     ContainerEvent, ContainerIntent, ContainerScreen, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout,
     InventoryScreen, ScreenLabels, ScreenSystems, TradeScreen,
 };
-use sf_camera::framing::Shot;
-use sf_camera_bevy::FramingRequest;
+use sf_stage_bevy::StageShot;
 use mw_actors::equip::{self, WeightClass};
 use mw_actors::held;
 use mw_boot_bevy::hot_reload::LiveRecords;
@@ -61,20 +60,15 @@ use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource, is
 /// The inventory's tunables (`ui.inventory.*`), for the game catalog (`mw_devtools_bevy` `CATALOG`).
 pub use sf_ui_inventory::TUNABLES as INVENTORY_TUNABLES;
 
-/// The Wear view's camera settings, bound live to `ui.inventory.camera_blend_s` and
-/// `ui.inventory.framing_clearance_m`.
+/// The Wear view's stage settings, bound live to `ui.inventory.camera_blend_s`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct InventoryCameraSettings {
     pub blend_s: f32,
-    pub clearance_m: f32,
 }
 
 impl Default for InventoryCameraSettings {
     fn default() -> Self {
-        Self {
-            blend_s: sf_ui_inventory::CAMERA_BLEND_S.default_value(),
-            clearance_m: sf_ui_inventory::FRAMING_CLEARANCE_M.default_value(),
-        }
+        Self { blend_s: sf_ui_inventory::CAMERA_BLEND_S.default_value() }
     }
 }
 
@@ -176,38 +170,26 @@ pub(crate) fn bind_camera_settings(app: &mut App) {
     let _ = app.add_tunable(&sf_ui_inventory::REPEAT_DELAY_S).bind_resource(|s: &mut InventoryGridStyle, v| s.repeat[0] = v);
     let _ = app.add_tunable(&sf_ui_inventory::REPEAT_INTERVAL_S).bind_resource(|s: &mut InventoryGridStyle, v| s.repeat[1] = v);
     let _ = app.add_tunable(&sf_ui_inventory::SLOT_HOVER_S).bind_resource(|s: &mut InventoryGridStyle, v| s.slot_hover = v);
+    let _ = app.add_tunable(&sf_ui_inventory::SCROLL_GLIDE_S).bind_resource(|s: &mut InventoryGridStyle, v| s.scroll_glide = v);
     let _ = app
         .add_tunable(&sf_ui_inventory::CAMERA_BLEND_S)
         .bind_resource(|s: &mut InventoryCameraSettings, v| s.blend_s = v);
-    let _ = app
-        .add_tunable(&sf_ui_inventory::FRAMING_CLEARANCE_M)
-        .bind_resource(|s: &mut InventoryCameraSettings, v| s.clearance_m = v);
 }
 
-/// The camera request of the Wear view for a focused `slot`: the `inv.framing` rows to try,
-/// as shots, with the live settings. `bone` gives a bone's place in body space (`sf_camera::framing::to_world`'s axes, metres
-/// from the root, `wear_camera::BodyBones`); a row whose bone the body lacks is skipped. `None` when no row is left (the camera stays where it is).
+/// The stage's shot for the Wear view's focused `slot`: the first `inv.framing` row (its own, then the whole body's) whose
+/// bone the body has. `bone` gives a bone's place in body space (x to the body's right, y up, z ahead, metres from the root,
+/// `wear_camera::BodyBones`). `None` when no row is left (the caller keeps its last shot).
 #[must_use]
-pub fn framing_request(
-    db: &RecordDb,
-    settings: &InventoryCameraSettings,
-    slot: Option<&RecordId>,
-    bone: impl Fn(&str) -> Option<Vec3>,
-) -> Option<FramingRequest> {
-    let shots: Vec<Shot> = sf_ui_inventory::framings(db, slot)
-        .iter()
-        .filter_map(|f| {
-            let (offset, aim) = (Vec3::from(f.offset), Vec3::from(f.aim));
-            // The body itself, not the point beside it that puts it on the left.
-            let (from, subject) = match &f.bone {
-                // The cast starts clear of the ground: a foot's bone is closer to it than the sphere is wide.
-                Some(name) => bone(name).map(|at| (at, at.with_y(at.y.max(settings.clearance_m * 1.5))))?,
-                None => (Vec3::ZERO, Vec3::Y * aim.y),
-            };
-            Some(Shot { offset: from + offset, subject, aim: from + aim, fov_deg: f.fov_deg })
-        })
-        .collect();
-    (!shots.is_empty()).then_some(FramingRequest { shots, clearance: settings.clearance_m, blend_s: settings.blend_s })
+pub fn framing_shot(db: &RecordDb, slot: Option<&RecordId>, bone: impl Fn(&str) -> Option<Vec3>) -> Option<StageShot> {
+    sf_ui_inventory::framings(db, slot).iter().find_map(|f| {
+        let (offset, aim) = (Vec3::from(f.offset), Vec3::from(f.aim));
+        // The body itself, not the point beside it that puts it on the left.
+        let (from, shown) = match &f.bone {
+            Some(name) => bone(name).map(|at| (at, at))?,
+            None => (Vec3::ZERO, Vec3::Y * aim.y),
+        };
+        Some(StageShot { eye: from + offset, shown, aim: from + aim, fov_deg: f.fov_deg })
+    })
 }
 
 /// The player's gold, the footer's money.
@@ -539,6 +521,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
     for (field, key) in [
         (&mut labels.verb_take_off, "inventory-verb-take-off"),
         (&mut labels.verb_sort, "inventory-verb-sort"),
+        (&mut labels.verb_see_all, "inventory-verb-see-all"),
+        (&mut labels.verb_clear_fit, "inventory-verb-clear-fit"),
+        (&mut labels.fit_only, "inventory-fit-only"),
         (&mut labels.inventory_empty, "inventory-empty"),
         (&mut labels.view_wear, "inventory-view-wear"),
         (&mut labels.view_carry, "inventory-view-carry"),
@@ -792,32 +777,24 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
         let cell = |app: &App| app.world().resource::<InventoryGridStyle>().quiet_cell;
         assert!((cell(&app) - 84.0).abs() < 1e-6);
         let no_bones = |_: &str| None;
-        let first = framing_request(&db, app.world().resource::<InventoryCameraSettings>(), None, no_bones).expect("two framings");
-        assert!((first.blend_s - 0.45).abs() < 1e-6 && (first.clearance - 0.2).abs() < 1e-6, "{first:?}");
-        assert_eq!(first.shots.len(), 2);
-        assert!((first.shots[0].fov_deg - 40.0).abs() < 1e-6, "lowest order first");
+        assert!((app.world().resource::<InventoryCameraSettings>().blend_s - 0.45).abs() < 1e-6);
+        let first = framing_shot(&db, None, no_bones).expect("two framings");
+        assert!((first.fov_deg - 40.0).abs() < 1e-6, "lowest order first");
         // A slot's shot is aimed at its bone where the body has it now; a body without the bone shows the whole of it.
-        let settings = *app.world().resource::<InventoryCameraSettings>();
         let hat = RecordId::new("hat");
-        let top = framing_request(&db, &settings, Some(&hat), |b| (b == "top").then_some(Vec3::new(0.1, 1.7, 0.2))).unwrap();
-        assert_eq!(top.shots.len(), 3);
-        assert!((top.shots[0].subject - Vec3::new(0.1, 1.7, 0.2)).length() < 1e-6);
-        assert!((top.shots[0].offset - Vec3::new(0.1, 1.8, 1.0)).length() < 1e-6, "{:?}", top.shots[0]);
-        assert_eq!(framing_request(&db, &settings, Some(&hat), no_bones).unwrap().shots.len(), 2);
+        let top = framing_shot(&db, Some(&hat), |b| (b == "top").then_some(Vec3::new(0.1, 1.7, 0.2))).unwrap();
+        assert!((top.shown - Vec3::new(0.1, 1.7, 0.2)).length() < 1e-6);
+        assert!((top.eye - Vec3::new(0.1, 1.8, 1.0)).length() < 1e-6, "{top:?}");
+        assert_eq!(framing_shot(&db, Some(&hat), no_bones), Some(first), "a missing bone falls to the next row");
 
-        let (blend, clearance) = {
-            let t = app.world().resource::<Tunables>();
-            (t.id_of(&sf_ui_inventory::CAMERA_BLEND_S).unwrap(), t.id_of(&sf_ui_inventory::FRAMING_CLEARANCE_M).unwrap())
-        };
+        let blend = app.world().resource::<Tunables>().id_of(&sf_ui_inventory::CAMERA_BLEND_S).unwrap();
         let mut t = app.world_mut().resource_mut::<Tunables>();
         t.write(blend, 0.8_f32, SetBy::Console).unwrap();
-        t.write(clearance, 0.4_f32, SetBy::Console).unwrap();
         let size = t.id_of(&sf_ui_inventory::CELL_PX).unwrap();
         t.write(size, 120.0_f32, SetBy::Console).unwrap();
         app.update();
         assert!((cell(&app) - 120.0).abs() < 1e-6, "the Carry view's cells follow their tunable");
-        let second = framing_request(&db, app.world().resource::<InventoryCameraSettings>(), None, no_bones).unwrap();
-        assert!((second.blend_s - 0.8).abs() < 1e-6 && (second.clearance - 0.4).abs() < 1e-6, "{second:?}");
+        assert!((app.world().resource::<InventoryCameraSettings>().blend_s - 0.8).abs() < 1e-6);
     }
 
     /// The game's own inventory rows on top of `db`.

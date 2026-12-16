@@ -167,6 +167,20 @@ the model to radius 1 and frames its parts' bounds exactly; waits for meshes, te
 linear light. Files: `<folder>/<digest of model bytes, path, stamp, view, lights, size, format version>.png`. Not drawn: models with
 morph targets. The folder is held to `picture.folder_mb`, the files used longest ago first; `picture.kept` finished ones stay in memory.
 
+**As built (W2a, W2b, 2026-12-16).** The Wear view draws the body on a stage of its own (`sf_stage_bevy`: own camera, three lamps,
+a dimmed place behind; the game's camera never moves, so a tight corner does not matter). Clothes change at once: the stage draws
+live, and other parts go into a second image that replaces the first on the frame it is whole (known pipelines: 1 drawn frame, 3-6
+ms; a first piece with vertex colours: 120-380 ms, its outfit's pipelines, the old picture staying). Not built: the blur of the
+place, backdrops as rows, the stage's view in the pipeline warm-up. The two views are one place with two
+tabs: a header (`sf_ui_screens/src/slide.rs` `ViewHeader`: Character | Bag, with the key's glyph) that stays still while the pages
+under it slide (`ViewSlide`; the old page is disarmed and leaves in the `inventory.switch_view` row's time, the new one glides in
+with no overshoot; turning round mid-slide brings the returning page back from where it was; reduced motion fades). The switch plays
+two cues in turn (`FeelDef.sounds`: "book page", "book page2" in Morrowind's rows). The Wear view opens on the whole body and goes
+to a slot only when the mouse rests on it (`ui.inventory.slot_hover_s`) or keys/pad chose one. The bag's scrollbar glides between thin and
+wide (`ui.inventory.scroll_glide_s`, 0.1 s). **See all:** R (pad Y) on a slot of the Wear view opens the bag cut to what fits the slot
+(`InventoryView::set_fit`, row field `fits.<slot>`); a chip "Only what fits: Head - Show all" (click) and R take the cut off; the
+Character tab returns to that slot, aimed. Drops of one pause lie beside each other (`items.drop.spacing_m`).
+
 ### Feel
 
 Every action answers the same frame it is pressed: focus moves, the count changes, the sound starts. Motion follows, is cut

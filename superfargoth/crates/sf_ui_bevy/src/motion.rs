@@ -101,11 +101,14 @@ pub(crate) fn play_feel(
     images: Query<&ImageNode>,
     moving: Query<&UiMotion>,
     mut cues: MessageWriter<UiCue>,
+    mut played: Local<HashMap<&'static str, usize>>,
 ) {
     let style = &feel.style;
     for event in events.read() {
         let row = feel.table.resolve(event.action, event.variant.as_deref());
-        if let Some(cue) = row.sound {
+        let turn = played.entry(event.action).or_insert(0);
+        if let Some(cue) = row.cue(*turn).cloned() {
+            *turn += 1;
             cues.write(UiCue { cue, volume: row.volume.unwrap_or(1.0) });
         }
         let (Some(motion), Some(on)) = (row.motion, event.on) else { continue };
@@ -156,7 +159,7 @@ pub(crate) fn play_feel(
             start(motion, from, seconds)
         };
         if let Ok(old) = moving.get(on) {
-            if next.motion == Motion::Slide {
+            if next.motion == Motion::Slide || next.motion == Motion::Glide {
                 next.from += Vec2::from_array(old.pose(style).offset);
             }
             next.colors = old.colors;

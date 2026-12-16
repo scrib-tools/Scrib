@@ -55,6 +55,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_terrain_bevy", sf_terrain_bevy::TUNABLES),
     ("sf_surface_bevy", sf_surface_bevy::TUNABLES),
     ("sf_picture_bevy", sf_picture_bevy::TUNABLES),
+    ("sf_stage_bevy", sf_stage_bevy::TUNABLES),
     ("sf_groundcover", sf_groundcover::tunables::TUNABLES),
     ("sf_groundcover_bevy", sf_groundcover_bevy::tunables::TUNABLES),
     ("sf_atmos_bevy", sf_atmos_bevy::TUNABLES),

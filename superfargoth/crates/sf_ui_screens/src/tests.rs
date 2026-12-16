@@ -911,6 +911,7 @@ fn carry_scrollbar_widens_drags_and_jumps() {
     let middle = |ui: &Ui| rect_of(ui, thumb).1.x.midpoint(rect_of(ui, thumb).0.x);
     let (thin, centre) = (width(&ui), middle(&ui));
     hover(&mut ui, track);
+    ui.frames(20);
     assert!(width(&ui) > thin * 1.5, "{} from {thin}", width(&ui));
     assert!((middle(&ui) - centre).abs() <= 1.0, "it grows to both sides: {} from {centre}", middle(&ui));
     let (top, bottom) = rect_of(&ui, track);
@@ -938,6 +939,40 @@ fn carry_scrollbar_widens_drags_and_jumps() {
     }
     unhover(&mut ui, track);
     assert!(width(&ui) > thin * 1.5, "still held");
+}
+
+/// The scrollbar glides between thin and wide in `scroll_glide` seconds, to both sides; the time is a tunable; reduced motion
+/// jumps; and the strip takes a press in the middle of the glide.
+#[test]
+fn carry_scrollbar_glides_between_thin_and_wide() {
+    use crate::inventory::InventoryGridStyle;
+    let widths = |glide: f32, reduce: bool, frames: usize| {
+        let mut ui = Ui::new();
+        ui.world_mut().resource_mut::<InventoryGridStyle>().scroll_glide = glide;
+        if reduce {
+            ui.world_mut().resource_mut::<sf_ui_bevy::motion::UiFeel>().style.reduce = true;
+        }
+        let root = open_carry(&mut ui, 1000);
+        let track = with_class(&ui, root, "sf-carry-scroll")[0];
+        let thumb = with_class(&ui, root, "sf-carry-scroll-thumb")[0];
+        let width = |ui: &Ui| rect_of(ui, thumb).1.x - rect_of(ui, thumb).0.x;
+        let thin = width(&ui);
+        hover(&mut ui, track);
+        ui.frames(frames);
+        let during = width(&ui);
+        ui.frames(40);
+        (thin, during, width(&ui))
+    };
+    // 16 ms a frame, two of them inside `hover`: at 0.2 s the bar is part of the way.
+    let (thin, midway, wide) = widths(0.2, false, 3);
+    assert!(wide > thin * 1.5, "{wide} from {thin}");
+    assert!(midway > thin && midway < wide - 0.5, "in between: {thin} < {midway} < {wide}");
+    let (_, slower, _) = widths(0.4, false, 3);
+    assert!(slower < midway, "a longer time is further behind: {slower} vs {midway}");
+    let (thin, jumped, wide) = widths(0.0, false, 0);
+    assert!((jumped - wide).abs() < 0.01 && wide > thin * 1.5, "0 s jumps: {jumped} of {wide}");
+    let (_, reduced, wide) = widths(0.4, true, 0);
+    assert!((reduced - wide).abs() < 0.01, "reduced motion jumps: {reduced} of {wide}");
 }
 
 /// The wheel: the list eases to its new place and stops there; a key press ends the glide.
@@ -3202,7 +3237,7 @@ fn carry_feel_plays_its_rows() {
     let mut ui = Ui::new();
     let row = |id: &str, motion, seconds: &str| {
         let sound = Some(RecordId::new(id));
-        (RecordId::new(id), FeelDef { motion: Some(motion), time: Some(seconds.to_owned()), sound, volume: None })
+        (RecordId::new(id), FeelDef { motion: Some(motion), time: Some(seconds.to_owned()), sound, sounds: Vec::new(), volume: None })
     };
     let table = vec![
         row("inventory.focus", Motion::Slide, "long"),
@@ -3334,15 +3369,11 @@ fn the_wear_view_waits_on_a_hovered_slot_and_stands_the_item_in_for_the_body() {
         unhover(&mut ui, second);
     }
 
-    let stand = ui.world().get::<WearParts>(root).unwrap().stand();
-    let beside = with_class(&ui, root, "sf-carry-picture");
-    assert!(!shown(&ui, stand) && beside.iter().any(|e| shown(&ui, *e)), "the body is in view: {beside:?}");
-    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().wear.body_hidden = true;
-    ui.frames(2);
-    assert!(shown(&ui, stand) && !beside.iter().any(|e| shown(&ui, *e)));
-    ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().wear.body_hidden = false;
-    ui.frames(2);
-    assert!(!shown(&ui, stand));
+    let (stage, dim) = {
+        let parts = ui.world().get::<WearParts>(root).unwrap();
+        (parts.stage(), parts.dim())
+    };
+    assert!(ui.world().get::<Node>(stage).is_some() && ui.world().get::<Node>(dim).is_some(), "the host's nodes for the stage and its dim");
 }
 
 /// The Wear view: the switch is in both legends with its key, slots go up and down, items left and right, the main verb asks
@@ -3368,7 +3399,7 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
     ui.tap(GamepadButton::DPadRight);
     ui.frames(2);
     let before = { let s = ui.world().get::<InventoryScreen>(root).unwrap(); (s.view.tab(), s.view.focus()) };
-    assert!(carry_verbs(&ui, root).iter().any(|v| v.contains("Dress")), "{:?}", carry_verbs(&ui, root));
+    assert!(!carry_verbs(&ui, root).iter().any(|v| v.contains("Character")), "the other view is the header's: {:?}", carry_verbs(&ui, root));
 
     ui.tap(GamepadButton::LeftTrigger2);
     ui.frames(4);
@@ -3378,7 +3409,7 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
     let (head, helm, helms) = screen(&ui);
     assert_eq!(head, Some(RecordId::new("head")));
     assert!(helms.len() > 1 && helm.is_some(), "{helms:?}");
-    assert!(wear(&ui).1.iter().any(|h| shown(&ui, *h) && ui.text_of(*h).contains("Bag")));
+    assert!(!wear(&ui).1.iter().any(|h| shown(&ui, *h) && ui.text_of(*h).contains("Bag")), "the header says it, not the footer");
 
     ui.tap(GamepadButton::DPadDown);
     ui.frames(2);
@@ -3441,4 +3472,213 @@ fn a_drop_asks_how_many_and_never_comes_from_the_main_action() {
     ui.tap(GamepadButton::DPadLeft);
     assert_eq!(inventory(&ui, root).0.count_dialog().unwrap().2.value(), 4);
     assert_eq!(press(&mut ui, GamepadButton::South), [InventoryIntent::Drop { stack: bread, count: 4 }]);
+}
+
+/// The two views as one place with two tabs (inventory.md "Two views"): header, slide, sounds, whole body first.
+mod slide_tests {
+    use super::*;
+    use bevy_ecs::message::Messages;
+    use sf_records::RecordId as Id;
+    use sf_ui::motion::{FeelDef, FeelTable, Motion};
+    use sf_ui_bevy::motion::{UiCue, UiFeel};
+
+    /// Two slots on the open Carry view, and a switch row of `seconds` with two cues.
+    fn dressed(seconds: f32) -> (Ui, Entity) {
+        let mut ui = Ui::new();
+        let root = open_carry(&mut ui, 12);
+        let slot = |label: &str, order| sf_ui_inventory::SlotLayout { label: label.into(), icon: None, order };
+        {
+            let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+            let mut data = screen.data.clone();
+            data.slots = vec![("head".into(), slot("Head", 0)), ("hand".into(), slot("Hand", 1))];
+            screen.set_data(data);
+        }
+        let row = FeelDef { motion: Some(Motion::Glide), time: Some("page".into()), sound: Some(Id::new("flip")), sounds: vec![Id::new("flop")], volume: None };
+        let table = FeelTable(vec![(Id::new("inventory.switch_view"), row)]);
+        ui.world_mut().insert_resource(UiFeel { table, times: [("page".to_owned(), seconds)].into(), ..Default::default() });
+        ui.frames(3);
+        (ui, root)
+    }
+
+    fn header(ui: &Ui, root: Entity) -> (Entity, [Entity; 2], Entity) {
+        ui.world().get::<ViewHeader>(root).expect("the header").parts()
+    }
+
+    fn layout(ui: &Ui, root: Entity) -> InventoryLayout {
+        ui.world().get::<InventoryScreen>(root).unwrap().layout
+    }
+
+    #[test]
+    fn the_header_is_the_same_node_in_both_views_and_a_click_or_the_key_switches() {
+        let (mut ui, root) = dressed(0.0);
+        let (row, tabs, glyph) = header(&ui, root);
+        let words = |ui: &Ui| tabs.map(|t| ui.text_of(with_class(ui, t, "sf-inventory-view-tab-name")[0]));
+        assert_eq!(words(&ui), ["Character", "Bag"]);
+        assert!(shown(&ui, row));
+        let edge = |ui: &Ui| tabs.map(|t| ui.world().get::<BorderColor>(t).unwrap().top);
+        let (carry_edge, carry_glyph) = (edge(&ui), ui.text_of(glyph));
+        assert_ne!(carry_edge[1], Color::NONE, "the open tab is marked");
+        assert_eq!(carry_edge[0], Color::NONE);
+
+        ui.world_mut().trigger(Activate { entity: tabs[0] });
+        ui.frames(4);
+        assert_eq!(layout(&ui, root), InventoryLayout::Wear);
+        assert_eq!(header(&ui, root), (row, tabs, glyph), "the same node");
+        assert_eq!(edge(&ui), [carry_edge[1], carry_edge[0]], "the mark moved to the other tab");
+        assert_eq!(ui.text_of(glyph), carry_glyph);
+
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(3);
+        assert_eq!(layout(&ui, root), InventoryLayout::Carry, "the key switches back");
+        ui.world_mut().trigger(Activate { entity: tabs[1] });
+        ui.frames(3);
+        assert_eq!(layout(&ui, root), InventoryLayout::Carry, "the open tab does nothing");
+    }
+
+    #[test]
+    fn the_leaving_view_takes_no_input_and_goes_with_its_stage_when_it_is_out() {
+        let (mut ui, root) = dressed(0.1);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(2);
+        let stage = ui.world().get::<WearStage>(root).unwrap().stage;
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(2);
+        let slide = ui.world().get::<ViewSlide>(root).unwrap();
+        let leaving = slide.leaving();
+        assert_eq!(leaving.len(), 1);
+        assert!(slide.keeps_stage() && ui.world().get::<WearStage>(root).is_some(), "the stage stays while the page is going");
+        assert!(ui.world().get::<Node>(stage).is_some());
+        let mut open = vec![leaving[0]];
+        while let Some(e) = open.pop() {
+            assert!(ui.world().get::<Pickable>(e).is_some_and(|p| !p.is_hoverable), "{e:?} takes the pointer");
+            assert!(ui.world().get::<sf_ui_bevy::UiFocusable>(e).is_none(), "{e:?} takes the focus");
+            open.extend(ui.world().get::<Children>(e).into_iter().flatten().copied());
+        }
+        assert!(ui.world().get::<UiTransform>(leaving[0]).is_some_and(|t| t.translation != Val2::ZERO), "it is moving");
+        ui.frames(20);
+        assert!(ui.world().get::<ViewSlide>(root).unwrap().leaving().is_empty());
+        assert!(ui.world().get_entity(leaving[0]).is_err() && ui.world().get_entity(stage).is_err(), "page and stage are gone");
+        assert!(ui.world().get::<WearStage>(root).is_none());
+        assert!(ui.world().get::<InventoryParts>(root).is_some());
+    }
+
+    #[test]
+    fn a_second_press_turns_the_slide_round_and_the_new_view_works_at_once() {
+        let (mut ui, root) = dressed(0.5);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(3);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(1);
+        let slide = ui.world().get::<ViewSlide>(root).unwrap();
+        assert_eq!(slide.leaving().len(), 1, "only the page that is going");
+        assert_eq!(layout(&ui, root), InventoryLayout::Carry);
+        assert!(ui.world().get::<InventoryParts>(root).is_some(), "the Bag answers at once");
+        ui.tap(GamepadButton::DPadRight);
+        ui.frames(60);
+        assert!(ui.world().get::<ViewSlide>(root).unwrap().leaving().is_empty());
+    }
+
+    #[test]
+    fn the_page_turns_play_in_turn() {
+        let (mut ui, root) = dressed(0.0);
+        ui.world_mut().resource_mut::<Messages<UiCue>>().clear();
+        let mut heard = Vec::new();
+        for _ in 0..3 {
+            ui.set_button(GamepadButton::LeftTrigger2, true);
+            for down in [true, false, false, false] {
+                ui.set_button(GamepadButton::LeftTrigger2, down);
+                ui.frames(1);
+                heard.extend(ui.world_mut().resource_mut::<Messages<UiCue>>().drain().map(|c| c.cue.as_str().to_owned()));
+            }
+        }
+        assert_eq!(heard, ["flip", "flop", "flip"], "{root:?}");
+    }
+
+    #[test]
+    fn the_character_view_shows_the_whole_body_until_a_slot_is_hovered_or_chosen() {
+        let (mut ui, root) = dressed(0.0);
+        let aimed = |ui: &Ui| ui.world().get::<InventoryScreen>(root).unwrap().wear_aimed();
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(3);
+        assert!(!aimed(&ui), "the whole body on opening");
+        ui.world_mut().resource_mut::<InventoryGridStyle>().slot_hover = 0.0;
+        let second = ui.world().get::<WearParts>(root).unwrap().slot(1).unwrap();
+        hover(&mut ui, second);
+        assert!(aimed(&ui), "the mouse rests on a slot");
+        unhover(&mut ui, second);
+        ui.frames(2);
+        assert!(!aimed(&ui), "it glides back when the mouse leaves");
+        ui.tap(GamepadButton::DPadDown);
+        ui.frames(2);
+        assert!(aimed(&ui), "a slot chosen with pad or keys stays");
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(3);
+        assert!(!aimed(&ui), "reopened on the whole body, the last slot only marked");
+    }
+
+    fn screen(ui: &Ui, root: Entity) -> &InventoryScreen {
+        ui.world().get::<InventoryScreen>(root).unwrap()
+    }
+
+    /// The shown footer verbs of the Wear view.
+    fn carry_or_wear_hints(ui: &Ui, root: Entity) -> Vec<String> {
+        ui.world()
+            .get::<WearParts>(root)
+            .expect("the Wear view")
+            .hints()
+            .into_iter()
+            .filter(|h| shown(ui, *h))
+            .map(|h| ui.text_of(with_class(ui, h, "sf-carry-verb")[0]))
+            .collect()
+    }
+
+    /// "See all" (R, pad Y) on a slot of the Character view opens the bag cut to what fits that slot, with a chip and a verb
+    /// to take the cut off; the Character tab returns to that slot, on it.
+    #[test]
+    fn see_all_cuts_the_bag_to_the_slot_and_the_character_tab_returns_to_it() {
+        let (mut ui, root) = dressed(0.0);
+        let everything = visible(&mut ui, root);
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(3);
+        let wear = |ui: &Ui| {
+            let s = ui.world().get::<InventoryScreen>(root).unwrap();
+            (s.wear_slot().cloned(), s.fitting().to_vec())
+        };
+        let (slot, fitting) = wear(&ui);
+        assert!(!fitting.is_empty() && fitting.len() < everything.len(), "the demo has something that fits and something that does not");
+        assert!(carry_or_wear_hints(&ui, root).iter().any(|h| h == "See all"), "{:?}", carry_or_wear_hints(&ui, root));
+
+        ui.tap(GamepadButton::North);
+        ui.frames(4);
+        assert_eq!(layout(&ui, root), InventoryLayout::Carry);
+        assert_eq!(screen(&ui, root).view.fit(), slot.as_ref());
+        let mut cut = visible(&mut ui, root);
+        let mut want = fitting.clone();
+        cut.sort_by_key(|s| s.0);
+        want.sort_by_key(|s| s.0);
+        assert_eq!(cut, want, "only what fits the slot");
+        let chip = with_class(&ui, root, "sf-carry-fit")[0];
+        assert!(shown(&ui, chip), "the cut is visible");
+        assert!(carry_verbs(&ui, root).iter().any(|v| v == "Show all"), "{:?}", carry_verbs(&ui, root));
+
+        // The chip clears it.
+        ui.world_mut().trigger(Activate { entity: chip });
+        ui.frames(3);
+        assert_eq!(screen(&ui, root).view.fit(), None);
+        assert_eq!(visible(&mut ui, root).len(), everything.len());
+        assert!(!shown(&ui, chip));
+
+        // Cut again: the other tab brings the character view back on that slot, and the cut is gone.
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.tap(GamepadButton::North);
+        ui.frames(4);
+        assert_eq!(screen(&ui, root).view.fit(), slot.as_ref());
+        ui.tap(GamepadButton::LeftTrigger2);
+        ui.frames(4);
+        assert_eq!(layout(&ui, root), InventoryLayout::Wear);
+        assert_eq!(wear(&ui).0, slot);
+        assert!(screen(&ui, root).wear_aimed(), "the camera goes to the slot");
+        assert_eq!(screen(&ui, root).view.fit(), None);
+    }
 }
