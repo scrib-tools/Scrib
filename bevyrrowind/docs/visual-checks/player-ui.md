@@ -176,6 +176,16 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Known gaps: no fade or progress bar (time jumps); the "are you sure?" and toasts use English fallbacks; no Morrowind theme rules for `sf-service-*`.
 - Status: awaiting owner.
 
+### TV-1: Buy a trip from a strider driver (`owner_launch.sh view "Seyda Neen" --camera "-124,13.6,1002,-122.9,13.2,1003.1" --hour 10`)
+- Built 2026-12-16 (TV5, A4). Proven headless in the whole game over the real install: `a_new_player_buys_a_first_trip_in_the_whole_game`
+  (two opening messages answered, Darvame Hleran in focus, Travel, Vivec for 12 gold, 2 h later in Vivec). No image was ever looked at.
+- You start beside Darvame Hleran with 87 gold. Close the two opening messages, talk to her (E), press Travel, pick Vivec, say yes.
+- Questions: 1. Does Travel list four places, each with its price? 2. Does the screen fade, and are you standing in Vivec after it?
+  3. Did your gold and the hour change by what the list said? 4. Can the boat near the landing take you on from there?
+- Log lines: `travel: departed (..., 12 gold)`, then `travel: arrived (...)`.
+- Known gaps: followers stay behind (and cost nothing); no spell sound for the guild guides; an operator who dies is not replaced.
+- Status: awaiting owner.
+
 ## Dev console (superfargoth `console.md`; ROADMAP 1.13; `.sessions/console.md`)
 
 

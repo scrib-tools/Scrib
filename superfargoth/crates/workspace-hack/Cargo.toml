@@ -182,6 +182,7 @@ linux-raw-sys = { version = "0.12", default-features = false, features = ["auxve
 num-rational = { version = "0.4" }
 rustix-d585fab2519d2d1 = { package = "rustix", version = "0.38", features = ["event", "pipe", "process", "shm", "system", "thread"] }
 rustix-dff4ba8e3ae991db = { package = "rustix", version = "1", features = ["event", "net", "pipe", "process", "shm", "system", "time"] }
+tiny-skia = { version = "0.11" }
 wgpu-core = { path = "../../vendor/wgpu-core", features = ["dx12", "fragile-send-sync-non-atomic-wasm", "metal", "portable-atomic", "renderdoc", "vulkan", "webgl", "wgsl"] }
 wgpu-hal = { version = "30", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "portable-atomic", "renderdoc", "vulkan"] }
 x11rb = { version = "0.13", default-features = false, features = ["dl-libxcb", "randr", "resource_manager", "xinput", "xkb"] }

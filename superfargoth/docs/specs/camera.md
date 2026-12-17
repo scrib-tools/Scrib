@@ -35,6 +35,8 @@ R7 §2, R8 §1.4, §2-3. Companion: [action.md](action.md).
 
 ## First person
 
+> **2026-12-16:** the eye, body facing and feel are redesigned in [first-person-eye.md](first-person-eye.md); it replaces the **Eye** bullet below.
+
 - **Eye** = the render body's baked **virtual camera track** for the current clip (`clip.annotate`:
   low-passed head position, a few degrees of head pitch and roll, no head yaw; authored tracks and
   per-clip overrides win; R2 adapt) composed with view yaw/pitch. Each full-body move's track is

@@ -1,6 +1,6 @@
 # Travel: networks, stops, operators, rides, teleport anchors (`sf_travel`)
 
-Status: **spec (TV0, 2026-11-25)**, nothing built. Lane roadmap: `docs/roadmaps/travel.md` (decisions 1-2, 7-10;
+Status: spec (TV0, 2026-11-25); **instant travel built 2026-12-17** (`sf_travel`, `sf_travel_bevy`; game side `travel-adapter.md`), not built: rides, operator replacement, the save section. Lane roadmap: `docs/roadmaps/travel.md` (decisions 1-2, 7-10;
 stages 1, 4-7). Related: [services.md](services.md) (the dialogue-side offer and its `ServiceEffect`s),
 [clock.md](clock.md) (`GameClock::skip(ms)`), [nav.md](nav.md) (NV12 coarse graph, `WorldGraph`),
 [interaction.md](interaction.md) "(c) Mounts and vehicles" (seats, decks, passenger state; TV0b), a later `map.md`
@@ -87,8 +87,7 @@ Crates: `sf_travel` (Bevy-free: `sf_ids`, `sf_coords`, `sf_world`, `sf_records`,
 the plan.
 
 ```rust
-pub struct TravelNetwork {                 // record `sf.travel.network`, mod-patchable; adapters may synthesize them at load
-    pub id: RecordId,
+pub struct TravelNetwork {                 // record `sf.travel.network` (the record key is its id), mod-patchable; adapters may synthesize them at load
     pub kind: RecordId,                    // opaque tag ("caravan", "ferry"...): data profiles key on it, code never matches it
     pub stops: Vec<Stop>,
     pub routes: Vec<TravelRoute>,
@@ -108,7 +107,7 @@ pub struct TravelRoute {
     pub directed: bool,                    // provider lists need not be symmetric
     pub mode: RouteMode,                   // Teleport (no vehicle, e.g. a guild guide) | Vehicle(RecordId vehicle profile)
     pub path: PathRef,
-    pub arrive: Option<Pose>,              // None = the destination stop's `arrive`; Some = this route's own landing pose
+    pub arrive: Option<Pose>,              // None = the destination stop's `arrive`; Some = this route's own landing pose (forward direction only; backwards uses the stop's)
     pub speed_mps: Option<f32>,            // None = the profile's, else `travel.route.speed_mps`
     pub price_rule: RecordId,              // adapter pure rule (below)
     pub time_rule: Option<RecordId>,       // None = route time (length / speed); Some = adapter rule (e.g. classic hours)
@@ -121,7 +120,7 @@ pub enum PathRef {
 }
 pub struct OperatorSlot {
     pub template: RecordId,                // adapter template for a replacement
-    pub actor: Option<ActorKey>,           // the live operator, if any
+    pub actor: Option<ActorKey>,           // the live operator; #[serde(skip)] (RON has no u128): the host binds it at load, the save carries it
     pub status: OperatorStatus,            // Live | Absent(reason) | Vacant { since: GameInstant } | Pending { spawn_after: GameInstant }
 }
 pub struct RideState {                     // one trip; Stage 1 creates and resolves it in the same tick
@@ -132,8 +131,9 @@ pub struct RideState {                     // one trip; Stage 1 creates and reso
     pub s_m: f64,                          // arc length travelled (off-ring: this number is the vehicle)
     pub passengers: Vec<Passenger>,        // PlayerId or ActorKey; seat/pose lives in interaction (IN24)
     pub fare_paid: i64,
+    // also: arrive_at (depart_at + duration, the one arrival instant), length_m, elapsed_ns (game time; tick(game_dt_ns), skip())
 }
-pub struct TravelCost { pub gold: i64, pub game_ms: u64, pub needs: Vec<Need>, pub encounter_risk: f32 }
+pub struct TravelCost { pub gold: i64, pub game_ms: u64, pub needs: Vec<NeedCost>, pub encounter_risk: f32 }
 pub struct RecallAnchor { pub player: PlayerId, pub at: Pose }   // one per player (`travel.recall.anchors_count`)
 ```
 
@@ -233,7 +233,7 @@ in the rules the adapter registers (classic fare and hours formula vs route time
 
 Section `sf/travel` v1 (serde, host-owned), only mutable state; networks are records and are not saved:
 
-- operator slots: `StopKey -> { actor: Option<ActorKey>, status }` (only those not `Live` with the load-time actor);
+- operator slots: `SavedSlot { stop, actor, status }` (only those that differ from the load-time record; `TravelBook::mark_loaded` after binding actors);
 - active rides: `Vec<RideState>` (Stage 4+; Stage 1 never saves one: it resolves in one tick), `next_ride_id`;
 - recall anchors: `PlayerId -> RecallAnchor`.
 

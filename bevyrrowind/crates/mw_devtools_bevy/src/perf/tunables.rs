@@ -134,6 +134,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ui_inventory", mw_rpg_bevy::inventory_ui::INVENTORY_TUNABLES),
     ("sf_combat", sf_combat::ALL_TUNABLES),
     ("mw_combat", mw_combat::ALL_TUNABLES),
+    ("sf_travel", sf_travel::TUNABLES),
+    ("mw_rpg::travel", mw_rpg::travel::TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

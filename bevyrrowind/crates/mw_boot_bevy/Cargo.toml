@@ -27,6 +27,9 @@ mw_records.workspace = true
 mw_script.workspace = true
 mw_world.workspace = true
 sf_bake.workspace = true
+# `bake`: the world map part (`mw_bake::map`).
+sf_map.workspace = true
+sf_map_bake.workspace = true
 sf_model.workspace = true
 sf_mods.workspace = true
 sf_ragdoll.workspace = true

@@ -66,11 +66,12 @@ pub enum Builtin {
     PayFineThief,
     GoToJail,
     GetPcInJail,
+    GetPcTraveling,
     ShowMap,
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 23] = [
+    pub const ALL: [Builtin; 24] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -93,6 +94,7 @@ impl Builtin {
         Builtin::PayFineThief,
         Builtin::GoToJail,
         Builtin::GetPcInJail,
+        Builtin::GetPcTraveling,
         Builtin::ShowMap,
     ];
 
@@ -121,6 +123,7 @@ impl Builtin {
             Builtin::PayFineThief => "PayFineThief",
             Builtin::GoToJail => "GoToJail",
             Builtin::GetPcInJail => "GetPCInJail",
+            Builtin::GetPcTraveling => "GetPCTraveling",
             Builtin::ShowMap => "ShowMap",
         }
     }
@@ -286,6 +289,12 @@ pub trait Host {
     /// `None`.
     fn crime(&mut self, f: CrimeFn) -> Option<f64> {
         let _ = f;
+        None
+    }
+
+    /// `GetPCTraveling`: whether the player is on a paid trip now (departed, not arrived yet). `None`: this host
+    /// doesn't know, and the call goes to [`Host::unhandled`]. Default: `None`.
+    fn pc_traveling(&mut self) -> Option<bool> {
         None
     }
 
@@ -689,6 +698,7 @@ impl Run<'_, '_> {
             Builtin::PayFineThief => return self.crime_call(CrimeFn::PayFineThief, call),
             Builtin::GoToJail => return self.crime_call(CrimeFn::GoToJail, call),
             Builtin::GetPcInJail => return self.crime_call(CrimeFn::GetPcInJail, call),
+            Builtin::GetPcTraveling => return self.traveling_call(call),
             Builtin::ShowMap => self.show_map_call(call),
         }
         0.0
@@ -729,6 +739,14 @@ impl Run<'_, '_> {
             None => self.host.unhandled(self.interp.table.function(call.function), call),
         };
         if f == CrimeFn::GetPcInJail { value } else { 0.0 }
+    }
+
+    /// `GetPCTraveling` through [`Host::pc_traveling`] (1 or 0), else [`Host::unhandled`].
+    fn traveling_call(&mut self, call: &Call) -> f64 {
+        match self.host.pc_traveling() {
+            Some(on) => f64::from(u8::from(on)),
+            None => self.host.unhandled(self.interp.table.function(call.function), call),
+        }
     }
 
     /// `Say` / `StreamMusic` through [`Host::say`] / [`Host::stream_music`], else

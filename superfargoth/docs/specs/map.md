@@ -1,6 +1,6 @@
 # Map: world map, reveal, places, pins, compass, guidance (`sf_map`)
 
-Status: **spec (MAP0, 2026-11-26)**, nothing built. Lane roadmap: `docs/roadmaps/travel.md` (decision 10, Stage 2
+Status: spec (MAP0, 2026-11-26); **MAP1, MAP1b and MAP2a built 2026-12-17** (`sf_map`, `sf_map_bevy`, `sf_map_bake`), no screen yet. Lane roadmap: `docs/roadmaps/travel.md` (decision 10, Stage 2
 MAP1-MAP5 and TV16, Stage 6 TV19/TV20 pointers, owner Q3). Related: [travel.md](travel.md) (gates, `Undiscovered`,
 TV16), [nav.md](nav.md) "Route graph" (NV12, roads and journeys), [terrain.md](terrain.md) "Data model" (height
 pyramid, macro albedo), [bake.md](bake.md) (steps, store, budget), [ui.md](ui.md) "Screens" (the stock map screen),
@@ -109,6 +109,14 @@ pub struct PlaceDiscovered { player: PlayerId, place: RecordId, cause: DiscoverC
 pub trait DiscoverySource { fn is_discovered(&self, player: PlayerId, place: RecordId) -> bool; } // MapReveal; travel reads it
 ```
 
+**As built (MAP1, MAP1b).** `MapLayer.reveal_cell_m` is optional (`None`: `map.reveal.cell_m`). Tracking a pin past
+`map.pins.tracked_max` is refused (`PinError::TrackedFull`), on add and on `SetTracked`. `MapReveal::apply` returns a
+`MapOutcome { discovered, pin }`: `pin` is the id of a pin added by `Pin(Add)`, so a screen never guesses it. `sf_map_bevy`
+holds the state as `MapRevealRes(MapReveal)` (the orphan rule forbids `Resource` on the core type; it implements
+`DiscoverySource` for travel), the data as `MapBookRes`, the baked raster as `MapRaster` (none: `Region` reveals nothing),
+the players' places as `MapExplorers` (one `MapExplorer { player, layer, at }` each, in player order). Messages:
+`MapCommandMsg(MapCommand)` in, `PlaceDiscoveredMsg(PlaceDiscovered)` and `MapCommandDone { command, result, pin }` out.
+
 **Layers and overlays.** `MapLayerId` names a surface: one per exterior worldspace now, interiors later (local map).
 Places, roads, regions, pins, fog, players and the route are **overlays** drawn on a layer, toggled per screen
 (`MapOverlay` flags), not layers of their own. Roads and coast are baked into the tiles (static); places, regions'
@@ -143,7 +151,8 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
 | Step (bake.md) | Subject | Input -> output | Class |
 |---|---|---|---|
 | `map.index` | (layer, style) | layer, style, places -> levels, tile grid, region name anchors | P |
-| `map.tile` | (layer, style, level, x, y) | level 0: raster pass + vector pass -> BC7 sRGB KTX2, 256 px; level n: its 2x2 children box-filtered in linear space, then encoded | P |
+| `map.px` (internal, not shipped) | same | level 0: raster pass + vector pass -> RGBA8 sRGB 256 px; level n: its 2x2 children box-filtered in linear space | P |
+| `map.tile` | (layer, style, level, x, y) | `map.px` -> BC7 sRGB KTX2 (a parent is filtered from its children's `map.px`, never from decoded BC7: no second lossy pass); level n: its 2x2 children box-filtered in linear space, then encoded | P |
 | `map.regions` | layer | region id (u16) per reveal cell, from the adapter's region source | G (reveal shapes read it) |
 
 - **Inputs** (dynamic reads: the trace is the invalidation): `terrain.pyramid` heights at the level whose spacing is
@@ -157,12 +166,15 @@ zoom range, compass rule (`Never | Discovered | NearHint`), whether discovering 
   stroke, footprints, paper texture multiply. Labels are never baked (localisation, declutter, theme fonts).
 - **Authored beats derived** (bake.md): `map/<layer>/<style>.png` plus a georeference record replaces the raster
   pass (fixed-geography packs, map mods); `map/<layer>/<style>/<level>/<x>_<y>.png` replaces one tile.
-- **Budgets.** 50 km at 8 m/px = 625 level-0 tiles x 64 KiB = 39 MiB, ~52 MiB with the pyramid; over
+- **Budgets.** 50 km at 8 m/px = 625 level-0 tiles x 64 KiB = 39 MiB, ~54 MiB with the pyramid (864 tiles, measured MAP2a; the sum over the levels is 625 + 169 + 49 + 16 + 4 + 1); over
   `map.bake.max_mib` the bake doubles `m_per_px` until under and logs it. Time: **5 s wall** per layer (raster ~0.5
   CPU-s at 39 Mpx, BC7 the bulk); a new "Map" row in bake.md's budget table.
 - **Log:** `map: bake <layer> style=<id> levels=L tiles=T MiB=M wall_ms=W`.
 
 ## Map screen (MAP3)
+
+> **2026-12-16:** where this screen is drawn (a paper map held in the hands, or a plain screen as an option) is designed in
+> [map-in-hand.md](map-in-hand.md), which splits MAP3b. The view-model, pins and input actions below are unchanged.
 
 - **View-model** (`sf_map::view`, Bevy-free, the test surface): `MapView { layer, centre: Vec2, zoom: f32 }` ->
   visible tiles with screen rects (a missing tile shows its loaded parent, slippy-map standard), fog mask rect,
@@ -242,7 +254,7 @@ Tunables (prefix `map.`; a game sets defaults by base-mod record, per preset whe
 | `map.reveal.step_m` | 8 | 1-200 | m | Gameplay | Guess |
 | `map.place.discover_radius_m` | 60 | 0-1000 | m | Gameplay | Guess (Skyrim/Oblivion proximity discovery) |
 | `map.place.bucket_m` | 256 | 32-4096 | m | Gameplay | Guess |
-| `map.bake.m_per_px` | 8 | 0.5-128 | m/px | Presentation | Guess (layer overrides; 52 MiB at 50 km) |
+| `map.bake.m_per_px` | 8 | 0.5-128 | m/px | Presentation | Guess (layer overrides; 54 MiB at 50 km) |
 | `map.bake.max_mib` | 96 | 8-1024 | MiB | Presentation | Guess |
 | `map.bake.relief_exaggeration` | 2.0 | 0.5-10 | ratio | Presentation | Guess (style overrides) |
 | `map.screen.resident_tiles` | 192 | 32-2048 | count | Presentation | Guess (1440p full screen ~70 tiles) |

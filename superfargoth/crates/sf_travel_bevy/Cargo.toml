@@ -1,0 +1,30 @@
+[package]
+name = "sf_travel_bevy"
+description = "Bevy shell for sf_travel (travel.md): runs a travel plan's effects in order behind the world's fade, one active trip per player; payment and the clock go out as messages the game answers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6): a thin shell over the Bevy-free core.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math.workspace = true
+sf_ids.workspace = true
+sf_travel.workspace = true
+sf_world.workspace = true
+# The fade that moves a traveler (`StartTravel`, `TravelArrived`, `FadeTransition`).
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+sf_coords.workspace = true
+sf_records.workspace = true
+
+[lints]
+workspace = true

@@ -131,3 +131,8 @@ read in full); several are press coverage or vendor claims.
 8. **Wait on upstream:** HDR output and Solari punctual lights (Bevy 0.21), then the Ultra tier and, much later, a
    stochastic many-light raster/RT path, frame generation and Reflex.
 9. Mods: area lights, decals, material layers and post volumes need record types (everything is a mod).
+10. **Far future, optional: neural texture compression** (owner 2026-12-16). Compare what exists then: NVIDIA's work (not
+   read yet) and [Intel TSNC](https://github.com/intel/tsnc) (MIT, source read at `36d994a`, not run). Why not now: at 1.13
+   bytes/texel our typical BC1 pack set is already as small as its High (1.25) and Medium (1.16) presets, only Low (0.66)
+   saves; 10,000 GPU training steps per material, ~3,000 sets on the player's machine; ~1,700 multiply-adds per pixel,
+   and no fragment-shader matrix acceleration in wgpu 30. Revisit for a game with its own 4K materials, trained once.

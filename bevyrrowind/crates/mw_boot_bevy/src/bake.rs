@@ -106,7 +106,13 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
     let catalog = mw_bake::catalog::bake_catalog(&mut baker, mw_bake::catalog::MwCatalogSource::new(catalog_models));
     // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
     let rocks = bake_rock_libraries(&mut baker);
-    let manifest = baker.manifest();
+    // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
+    // cannot bake is reported, never a failed bake (the game starts without one).
+    let mut manifest = baker.manifest();
+    let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None);
+    if let Some(m) = &map {
+        manifest.merge(m);
+    }
     let save = Instant::now();
     inputs.save()?;
     store.save_manifest(&profile, &manifest)?;
@@ -292,6 +298,77 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
         errors.push(format!("{} legacy script products failed to translate or compile", scripts.errors()));
     }
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ").into()) }
+}
+
+/// Bakes the map layers the records name (every `sf.map.layer`), each in its own style, reading `read` through `manifest` and
+/// writing `write`. Returns the map steps' manifest; prints the report. `pictures`: where to put the assembled images.
+fn map_part(
+    db: &Arc<sf_records::RecordDb>,
+    read: &Store,
+    write: &Store,
+    manifest: &sf_bake::Manifest,
+    inputs: Arc<dyn sf_bake::Inputs>,
+    pictures: Option<&std::path::Path>,
+) -> Option<sf_bake::Manifest> {
+    use mw_bake::map::{ProductView, assemble_image, bake_map, write_png};
+    let layers: Vec<sf_map::MapLayerId> = db.iter::<sf_map::MapLayer>().map(|(id, _)| sf_map::MapLayerId(id.clone())).collect();
+    if layers.is_empty() {
+        println!("map: no sf.map.layer record; not baked");
+        return None;
+    }
+    let view = ProductView { store: read.clone(), manifest: manifest.clone() };
+    let mut merged = sf_bake::Manifest::default();
+    for layer in layers {
+        let styles: Vec<sf_records::RecordId> =
+            if pictures.is_some() { db.iter::<sf_map_bake::MapStyle>().map(|(id, _)| id.clone()).collect() } else { Vec::new() };
+        match bake_map(write.clone(), inputs.clone(), db.clone(), &view, &layer, &styles) {
+            Ok(reports) => {
+                for r in reports {
+                    println!("{r}");
+                    if let Some(dir) = pictures {
+                        let style = sf_records::RecordId::new(&r.style);
+                        match assemble_image(write, &r.manifest, &layer, &style, &r.index, 4096) {
+                            Ok((w, h, rgba)) => {
+                                let path = dir.join(format!("{}.png", r.style.replace('.', "_")));
+                                match write_png(&path, w, h, rgba) {
+                                    Ok(()) => println!("map picture {w}x{h}: {}", path.display()),
+                                    Err(e) => eprintln!("map picture {}: {e}", path.display()),
+                                }
+                            }
+                            Err(e) => eprintln!("map picture: {e}"),
+                        }
+                    }
+                    merged.merge(&r.manifest);
+                }
+            }
+            Err(e) => eprintln!("map {}: not baked: {e}", layer.0.as_str()),
+        }
+    }
+    Some(merged)
+}
+
+/// `bevyrrowind bake --only-map`: the map alone. The profile's store (`cache`) is only read; the map goes into `map_out`
+/// (default: the same store, which only adds map products and leaves the profile manifest as it is).
+pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Option<PathBuf>, map_png: Option<PathBuf>) -> Result {
+    let root = cache_root(cache)?;
+    let (vfs, content, _, _) = crate::mods::load_content(install, false)?;
+    let db = Arc::new(content.db);
+    let vfs = Arc::new(vfs);
+    let read = Store::open(&root)?;
+    let manifest = read.load_manifest(&mw_bake::profile_name(install))?;
+    let separate = map_out.is_some();
+    let write_root = map_out.unwrap_or_else(|| root.clone());
+    let write = Store::open(&write_root)?;
+    println!("map: reading {} ({} products), writing {}", root.display(), manifest.products.len(), write_root.display());
+    // The memo of file hashes goes beside the map products, never over the profile's own.
+    let inputs = Arc::new(VfsInputs::new(vfs, install, write_root.join("filehash.memo")).with_records(db.clone()));
+    let pictures = map_png.or_else(|| separate.then(|| write_root.join("pictures")));
+    let map = map_part(&db, &read, &write, &manifest, inputs.clone(), pictures.as_deref());
+    inputs.save()?;
+    if map.is_none() {
+        return Err("no map baked".into());
+    }
+    Ok(())
 }
 
 /// Prints at most ten of `report`'s failures and returns how many there were.

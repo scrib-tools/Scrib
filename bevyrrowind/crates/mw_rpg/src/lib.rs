@@ -29,6 +29,7 @@ mod services;
 mod state;
 mod stats;
 mod text;
+pub mod travel;
 mod training;
 
 pub use barter::{

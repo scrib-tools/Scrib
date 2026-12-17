@@ -109,6 +109,8 @@ notify-debouncer-full = "0.7"
 # Same version bevy_gltf 0.20 uses. No "import" feature: we never decode images here.
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "KHR_materials_unlit"] }
 glam = "0.33"
+# Reveal fog bitset (sf_map, map.md "Reuse check"); already in the lock through Bevy.
+fixedbitset = "0.5"
 # Dialogue topic hyperlinks (sf_rpg, rpg.md "Topic links"); already in the lock through regex.
 aho-corasick = "1.1"
 # BC7 decoder (sf_texture::rewrap decodes a shipped level to fill missing mips, textures.md T2; encode
@@ -254,6 +256,9 @@ sf_item_pictures_bevy = { path = "superfargoth/crates/sf_item_pictures_bevy", ve
 sf_level = { path = "superfargoth/crates/sf_level", version = "0.1.0" }
 sf_lod = { path = "superfargoth/crates/sf_lod", version = "0.1.0", features = ["bake"] }
 sf_lod_bevy = { path = "superfargoth/crates/sf_lod_bevy", version = "0.1.0" }
+sf_map = { path = "superfargoth/crates/sf_map", version = "0.1.0" }
+sf_map_bake = { path = "superfargoth/crates/sf_map_bake", version = "0.1.0" }
+sf_map_bevy = { path = "superfargoth/crates/sf_map_bevy", version = "0.1.0" }
 sf_model = { path = "superfargoth/crates/sf_model", version = "0.1.0" }
 sf_model_bevy = { path = "superfargoth/crates/sf_model_bevy", version = "0.1.0" }
 sf_mods = { path = "superfargoth/crates/sf_mods", version = "0.1.0" }
@@ -294,6 +299,8 @@ sf_texture = { path = "superfargoth/crates/sf_texture", version = "0.1.0" }
 sf_texture_bevy = { path = "superfargoth/crates/sf_texture_bevy", version = "0.1.0" }
 sf_tunables = { path = "superfargoth/crates/sf_tunables", version = "0.1.0" }
 sf_tunables_bevy = { path = "superfargoth/crates/sf_tunables_bevy", version = "0.1.0" }
+sf_travel = { path = "superfargoth/crates/sf_travel", version = "0.1.0" }
+sf_travel_bevy = { path = "superfargoth/crates/sf_travel_bevy", version = "0.1.0" }
 sf_ui = { path = "superfargoth/crates/sf_ui", version = "0.1.0" }
 sf_ui_bevy = { path = "superfargoth/crates/sf_ui_bevy", version = "0.1.0" }
 sf_ui_css = { path = "superfargoth/crates/sf_ui_css", version = "0.1.0" }

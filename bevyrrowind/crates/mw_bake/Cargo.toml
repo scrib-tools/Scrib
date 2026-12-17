@@ -54,6 +54,9 @@ sf_coords.workspace = true
 # `far`: emitter classes of blended far proxies (emitters.md E1c).
 sf_emitters.workspace = true
 sf_lod = { workspace = true }
+# `map`: the world map bake (map.md "Map bake").
+sf_map.workspace = true
+sf_map_bake.workspace = true
 sf_model.workspace = true
 # `texture_profiles`: a mod manifest's `[texture]` section picks its pack profile.
 sf_mods.workspace = true

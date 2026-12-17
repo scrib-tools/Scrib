@@ -570,6 +570,9 @@ impl<H: Host + ?Sized> Host for Scoped<'_, H> {
     fn crime(&mut self, f: CrimeFn) -> Option<f64> {
         self.inner.crime(f)
     }
+    fn pc_traveling(&mut self) -> Option<bool> {
+        self.inner.pc_traveling()
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         self.inner.show_map(prefix)
     }

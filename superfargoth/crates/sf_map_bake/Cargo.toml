@@ -1,0 +1,34 @@
+[package]
+name = "sf_map_bake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Bevy-free map bake steps for superfargoth (map.md \"Map bake\"): map.index, map.px, map.tile and map.regions on sf_bake, over the adapter's MapSource, and the MapStyle record"
+
+# Bevy-free bake-side crate (build-perf.md rule 1): in hakari's final-excludes. The terrain, water and
+# route graph reach it only through the adapter's `MapSource`, so no crate that is being edited is linked.
+[lib]
+doctest = false
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+log.workspace = true
+# Authored map images (`map/<layer>/<style>.png`), the same version `sf_picture_bevy` reads.
+png = "0.18"
+postcard.workspace = true
+serde.workspace = true
+sf_bake.workspace = true
+sf_map.workspace = true
+sf_records.workspace = true
+sf_texture.workspace = true
+sf_tunables.workspace = true
+# The vector pass: AA strokes and fills (map.md "Reuse check"; BSD-3, already in `Cargo.lock`).
+tiny-skia = "0.11"
+
+[dev-dependencies]
+sf_ids.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

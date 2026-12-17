@@ -62,6 +62,7 @@ sf_interaction_bevy.workspace = true
 mw_records.workspace = true
 mw_environment_bevy.workspace = true
 mw_game_core.workspace = true
+mw_rpg.workspace = true
 mw_rpg_bevy.workspace = true
 mw_script.workspace = true
 mw_weather.workspace = true
@@ -85,6 +86,7 @@ sf_console_bevy = { workspace = true, features = ["overlay"] }
 # The shared tunables store (console variables live in it); `remote` adds its BRP methods.
 # The test scene kit panel (scene runs) and its Features tab (test-scene-kit.md).
 sf_scenekit_bevy.workspace = true
+sf_travel.workspace = true
 sf_tunables_bevy.workspace = true
 sf_controller.workspace = true
 # console.rs `off foot_placement`: the foot probes switch (`ControllerSettings::foot_probes`, key K).

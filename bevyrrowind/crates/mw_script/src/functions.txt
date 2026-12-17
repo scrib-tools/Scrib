@@ -122,7 +122,7 @@ GetPCRunning            -                   int    player      live     -
 GetPCSneaking           -                   int    player      live     -
 GetPCJumping            -                   int    player      live     -
 GetPCSleep              -                   int    player      stub     -
-GetPCTraveling          -                   int    player      stub     -
+GetPCTraveling          -                   int    player      live     -
 WakeUpPC                -                   void   player      stub     -
 Force{$FORCE}           -                   void   ai          later    r
 ClearForce{$FORCE}      -                   void   ai          stub     r

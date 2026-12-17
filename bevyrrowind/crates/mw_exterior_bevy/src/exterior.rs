@@ -201,8 +201,22 @@ struct Player;
 #[derive(Component)]
 struct SeaPlaneScaffold;
 
-#[allow(clippy::too_many_lines)] // one linear app setup
+/// Builds the game and runs it.
+///
+/// # Errors
+/// As [`build`].
 pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::error::Error>> {
+    build(vfs, options, false)?.run();
+    Ok(())
+}
+
+/// The game's `App`, not started. `headless` (tests): the same plugins with no OS window and no GPU (no `WinitPlugin`, no
+/// render backend, so no render world either); the caller drives it with `App::update` after `finish` and `cleanup`.
+///
+/// # Errors
+/// The exterior's index or terrain is not baked, or a perf flag cannot be applied.
+#[allow(clippy::too_many_lines)] // one linear app setup
+pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<App, Box<dyn std::error::Error>> {
     let ext = ids::exterior();
     let manifest = Arc::new(options.manifest);
     if manifest.get(sf_world::bake::DIR_STEP, ext.as_str()).is_none() {
@@ -395,6 +409,13 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
         // big_space propagates transforms.
         .disable::<TransformPlugin>()
         .set(WindowPlugin { primary_window: Some(perf.window(options.title.clone(), Some((1280, 720)))), ..WindowPlugin::default() });
+    if headless {
+        let off = bevy::render::settings::WgpuSettings { backends: None, ..default() };
+        let render_creation = bevy::render::settings::RenderCreation::Automatic(Box::new(off));
+        plugins = plugins
+            .disable::<bevy::winit::WinitPlugin>()
+            .set(bevy::render::RenderPlugin { render_creation, ..default() });
+    }
     // Threading A/B switches (M2, `superfargoth/docs/research/cpu-frame-audit-2026-11-15.md`), off by default:
     // `--env BEVYRROWIND_COMPUTE_THREADS=<n>` sizes Bevy's compute pool (default: cores left after IO and async
     // compute, 8 on the owner's 16-thread laptop); `--env BEVYRROWIND_NO_PIPELINED=1` runs render on the main thread.
@@ -913,8 +934,7 @@ pub fn run(vfs: Arc<Vfs>, options: ExteriorOptions) -> Result<(), Box<dyn std::e
     }
     // Leaving the world tears it down (`teardown.rs`); last, so it snapshots the start values.
     crate::teardown::add(&mut app);
-    app.run();
-    Ok(())
+    Ok(app)
 }
 
 // -- spawners ----------------------------------------------------------------------

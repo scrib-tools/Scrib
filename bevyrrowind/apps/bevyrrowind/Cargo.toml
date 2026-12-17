@@ -115,6 +115,18 @@ serde = { version = "1", features = ["derive"] }
 toml.workspace = true
 
 [dev-dependencies]
+# `travel_reach_tests.rs`: the whole game headless, a trip bought through its screens.
+mw_rpg.workspace = true
+mw_rpg_bevy.workspace = true
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
+sf_rpg.workspace = true
+sf_rpg_ui.workspace = true
+sf_travel_bevy.workspace = true
+sf_ui_bevy.workspace = true
+sf_ui_screens.workspace = true
+sf_world_bevy.workspace = true
+tempfile.workspace = true
 # WA-11/WA-12's reachability tests (`src/waterline_reach_tests.rs`): the waterline drive and the lens over the real
 # coast; all four already in the graph through mw_environment_bevy (same entries, no new features).
 mw_water.workspace = true

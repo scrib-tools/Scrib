@@ -31,6 +31,12 @@ mw_ui.workspace = true
 # Character sheets for the PC filter functions (`stats`).
 mw_stats.workspace = true
 sf_stats.workspace = true
+# `travel`: the travel providers as `sf_travel` networks (TV5), their tunables and the yaw of a reference.
+glam.workspace = true
+mw_world.workspace = true
+sf_travel.workspace = true
+sf_tunables.workspace = true
+sf_world.workspace = true
 
 [dev-dependencies]
 mw_install.workspace = true

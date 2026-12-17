@@ -16,6 +16,9 @@ sf_base.workspace = true
 dirs.workspace = true
 # The `mw.ai.schedule_rule` record kind (vanilla NPCs' day patterns, MA8).
 mw_ai.workspace = true
+# `travel` kinds (`mw.travel.kind`) and the framework's networks, registered with the other record kinds.
+mw_rpg.workspace = true
+sf_travel.workspace = true
 mw_install.workspace = true
 mw_records.workspace = true
 mw_vfs.workspace = true
@@ -30,6 +33,10 @@ sf_ui_inventory.workspace = true
 # The `sf.interact.def` / `.bind` / `.verb` record kinds (interactions as data, IN48; Bevy-free).
 sf_interaction.workspace = true
 sf_mods.workspace = true
+# The world map record kinds (`sf.map.layer` ... `sf.map.style`, `mw.map.place_rule`).
+sf_map.workspace = true
+sf_map_bake.workspace = true
+mw_world.workspace = true
 sf_records.workspace = true
 # The `sf.terrain.layer_shading` record kind (anti-tiling per terrain layer).
 sf_terrain.workspace = true

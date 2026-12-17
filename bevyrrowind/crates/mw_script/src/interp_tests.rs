@@ -162,6 +162,14 @@ impl Host for Recorder {
         self.log.push(format!("crime {f:?}"));
         Some(1.0)
     }
+    /// Answers `GetPCTraveling` (1) when `stats` is on, like `crime`.
+    fn pc_traveling(&mut self) -> Option<bool> {
+        if !self.stats {
+            return None;
+        }
+        self.log.push("pc_traveling".into());
+        Some(true)
+    }
     fn show_map(&mut self, prefix: &str) -> bool {
         if self.stats {
             self.log.push(format!("show_map {prefix:?}"));

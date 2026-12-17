@@ -1,0 +1,65 @@
+// Bevyrrowind's kinds of transport (builtin mod `mw`; bevyrrowind/docs/specs/travel-adapter.md "Networks per provider kind"):
+// which providers (NPCs with a destination list) are which kind, and the mode, schedule, rules, cue and speed of the
+// network each kind makes. The game reads this file at load; `mw_rpg::travel::build` names no class, vehicle or kind.
+// A mod adds a kind with one more `define` of "mw.travel.kind" (a class, a vehicle id or a cell fallback is all it takes)
+// and changes one with a `patch`.
+//
+// Lookup, first match wins (rows by `order`, then id): the provider's class in some row's `classes`; else the nearest
+// vehicle reference of some row's `vehicles` within `mw.travel.vehicle_bind_m`; else the first row whose `fallback` fits the
+// provider's cell. Stops merge only within one `name`; rows may share a `network`.
+//
+// Fields: `mode` Teleport (no vehicle) or Vehicle(<profile record>); `schedule` Always or OnCall (the vehicle is at the stop
+// when the operator is; scenery until real rides); `price_rule`, `time_rule` (Morrowind's hours), `modern_time_rule` (None =
+// route length over speed) are rule ids the adapter registers (`mw_rpg::travel::rules`); `cue` is the presentation tag the
+// host plays (fade is every trip's; `cast` adds the guild guides' spell sound); `speed_mps` is the vehicle's speed on a route.
+//
+// Sources: classes and vehicle ids and counts measured in Morrowind.esm, Tribunal.esm, Bloodmoon.esm (docs/research/gameplay-2026-11-25/
+// travel-data.md sections 2-3); speeds are Guess, set against the classic hours the real-install test prints.
+[
+  define(kind: "mw.travel.kind", id: "mw.travel.kind.strider", value: (
+    name: "strider", network: "mw.travel.strider", order: 10,
+    classes: ["Caravaner"], vehicles: ["a_siltstrider"],
+    mode: Vehicle("mw.vehicle.strider"), schedule: OnCall,
+    price_rule: "mw.travel.price", time_rule: Some("mw.travel.time.classic"), modern_time_rule: None,
+    cue: Some("mw.travel.cue.fade"), speed_mps: Some(4.0),
+  )),
+  define(kind: "mw.travel.kind", id: "mw.travel.kind.boat", value: (
+    name: "boat", network: "mw.travel.boat", order: 20,
+    classes: ["Shipmaster"], vehicles: ["ex_de_ship", "ex_co_ship_baro", "a_ex_de_rowboat", "a_ex_colonyboat"],
+    mode: Vehicle("mw.vehicle.boat"), schedule: OnCall,
+    price_rule: "mw.travel.price", time_rule: Some("mw.travel.time.classic"), modern_time_rule: None,
+    cue: Some("mw.travel.cue.fade"), speed_mps: Some(5.0),
+  )),
+  define(kind: "mw.travel.kind", id: "mw.travel.kind.gondola", value: (
+    name: "gondola", network: "mw.travel.gondola", order: 30,
+    classes: ["Gondolier"], vehicles: ["ex_gondola_01"],
+    mode: Vehicle("mw.vehicle.gondola"), schedule: OnCall,
+    price_rule: "mw.travel.price", time_rule: Some("mw.travel.time.classic"), modern_time_rule: None,
+    cue: Some("mw.travel.cue.fade"), speed_mps: Some(1.5),
+  )),
+  define(kind: "mw.travel.kind", id: "mw.travel.kind.guide", value: (
+    name: "guide", network: "mw.travel.guide", order: 40,
+    classes: ["Guild Guide"],
+    mode: Teleport, schedule: Always,
+    price_rule: "mw.travel.price", time_rule: Some("mw.travel.time.none"), modern_time_rule: Some("mw.travel.time.none"),
+    cue: Some("mw.travel.cue.cast"),
+  )),
+  // Providers no class or vehicle catches: the rest of an interior is a guide, the rest of an exterior a vehicle-less hop.
+  define(kind: "mw.travel.kind", id: "mw.travel.kind.misc_interior", value: (
+    name: "misc", network: "mw.travel.misc", order: 90,
+    fallback: Some(Interior),
+    mode: Teleport, schedule: Always,
+    price_rule: "mw.travel.price", time_rule: Some("mw.travel.time.none"), modern_time_rule: Some("mw.travel.time.none"),
+    cue: Some("mw.travel.cue.cast"),
+  )),
+  define(kind: "mw.travel.kind", id: "mw.travel.kind.misc_exterior", value: (
+    name: "misc", network: "mw.travel.misc", order: 91,
+    fallback: Some(Exterior),
+    mode: Teleport, schedule: Always,
+    price_rule: "mw.travel.price", time_rule: Some("mw.travel.time.classic"), modern_time_rule: None,
+    cue: Some("mw.travel.cue.fade"),
+  )),
+  // Which checks refuse a paid trip (`sf.travel.gates`, travel-adapter.md "Gates (TV10)"); a check left out never refuses.
+  // The modern preset's set: no trip while enemies hunt the player (owner 2026-11-26). The classic one has no HostilesAlerted.
+  define(kind: "sf.travel.gates", id: "service", value: (on: [HostilesAlerted, OperatorAbsent, CannotAfford])),
+]

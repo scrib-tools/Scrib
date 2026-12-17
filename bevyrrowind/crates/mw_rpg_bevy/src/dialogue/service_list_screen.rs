@@ -33,7 +33,7 @@ use sf_rpg::{ActorKey, PlayerId};
 use sf_rpg_ui::ServiceListView;
 use sf_stats_bevy::StatTick;
 use sf_ui::Layer;
-use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{
     DialogueScreen, ScreenSystems, ServiceIntent, ServiceLabels, ServiceListScreen,
     ServiceScreenEvent,
@@ -85,7 +85,7 @@ pub fn add(app: &mut App) {
 /// The screen's requests → [`Rpg::service_request`] with the open conversation; Close → the
 /// host's list closes.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn host_list(
+pub(super) fn host_list(
     mut events: MessageReader<ServiceScreenEvent>,
     mut rpg: ResMut<Rpg>,
     active: Option<ResMut<ActiveTalk>>,
@@ -121,19 +121,23 @@ fn host_list(
     }
 }
 
-/// The texts of a list's label keys (row labels, a skill row's stat, refusal reasons): their
-/// GMSTs, or the key itself.
-fn add_texts(labels: &mut ServiceLabels, rpg: &Rpg, entries: &[ServiceEntry]) {
-    let db = &rpg.content.records;
+/// The texts of a list's label keys (row labels, a skill row's stat, refusal reasons): the place
+/// `provider`'s destination lands at, the UI string (Fluent) or the GMST of that key, else the key.
+fn add_texts(labels: &mut ServiceLabels, rpg: &Rpg, l10n: Option<&UiLocalizer>, provider: ActorKey, entries: &[ServiceEntry]) {
+    let text = |key: &RecordId| {
+        rpg.travel_place(provider, key)
+            .map(str::to_owned)
+            .or_else(|| l10n.and_then(|l| l.0.text(key.as_str())))
+            .unwrap_or_else(|| gmst_text(&rpg.content.records, key.as_str(), key.as_str()))
+    };
     for e in entries {
-        let label = gmst_text(db, e.label.0.as_str(), e.label.0.as_str());
+        let label = text(&e.label.0);
         if let EntryDetail::Stat { stat, .. } = &e.detail {
             labels.texts.insert(stat.clone(), label.clone());
         }
         labels.texts.insert(e.label.0.clone(), label);
         if let EntryState::Refused(why) = &e.state {
-            let text = gmst_text(db, why.0.as_str(), why.0.as_str());
-            labels.texts.insert(why.0.clone(), text);
+            labels.texts.insert(why.0.clone(), text(&why.0));
         }
     }
 }
@@ -165,6 +169,7 @@ fn list_events(
     registry: Res<UiRegistryRes>,
     mut screens: Query<(&mut ServiceListScreen, &OpenServiceList)>,
     mut labels: Option<ResMut<ServiceLabels>>,
+    l10n: Option<Res<UiLocalizer>>,
 ) {
     for ServiceEventMessage(event) in events.read().filter(|e| e.0.player == PlayerId::HOST) {
         match &event.kind {
@@ -197,7 +202,7 @@ fn list_events(
                     let text = gmst_text(&rpg.content.records, title.as_str(), fallback);
                     labels.texts.insert(title.clone(), text);
                     if let Some(list) = rpg.service_list(PlayerId::HOST, event.provider) {
-                        add_texts(labels, &rpg, &list.entries);
+                        add_texts(labels, &rpg, l10n.as_deref(), event.provider, &list.entries);
                     }
                 }
                 commands.spawn((
@@ -216,7 +221,7 @@ fn list_events(
                 if let (ServiceEventKind::EntriesListed { entries, .. }, Some(labels)) =
                     (kind, labels.as_deref_mut())
                 {
-                    add_texts(labels, &rpg, entries);
+                    add_texts(labels, &rpg, l10n.as_deref(), event.provider, entries);
                 }
                 for (mut screen, open) in &mut screens {
                     if open.provider == event.provider {

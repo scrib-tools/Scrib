@@ -83,6 +83,7 @@ mod services;
 pub mod service_list_screen;
 pub mod talk_requests;
 pub mod trade_screen;
+mod travel;
 mod walk_away;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
@@ -238,6 +239,8 @@ struct Content {
     crime_gmst: mw_crime::MwCrimeGmst,
     /// Players `GetPCInJail` reads as jailed: a `GoToJail` until crime's [`crime_hooks::JailStatus`] ends it.
     in_jail: crime_hooks::InJail,
+    /// Players `GetPCTraveling` reads as travelling: between a trip's departure and its arrival ([`travel`]).
+    travelling: std::collections::BTreeSet<PlayerId>,
     /// Speakers the `Alarmed` filter reads as 1: a guard crime sent to arrest the player ([`talk_requests`]).
     alarmed: talk_requests::Alarmed,
 }
@@ -285,9 +288,11 @@ pub struct Rpg {
     /// Open list services (training...), by player and provider, with the rows last listed
     /// (not saved, like sessions).
     lists: Vec<services::OpenList>,
-    /// Game hours passed by services since the game clock last took them
+    /// The travel service: its desk and the trip sold ([`travel`]).
+    travel: travel::TravelCounter,
+    /// Game milliseconds passed by services since the game clock last took them
     /// ([`services::advance_sky`]).
-    sky_hours: f32,
+    sky_ms: u64,
     /// The game clock's instant at the last [`services::sync_clock`] (clock.md): what journal
     /// stamps, purses and [`Rpg::game_time`] read. `None` without a clock (headless): the
     /// `MWScript` calendar globals until C3 derives them from the clock.
@@ -478,6 +483,10 @@ impl MwWorld for View<'_> {
         self.c.in_jail.contains(&ctx.player)
     }
 
+    fn pc_traveling(&self, ctx: &ConversationCtx) -> bool {
+        self.c.travelling.contains(&ctx.player)
+    }
+
     /// `id.var` names a global script's local when `id` is a script record, else a local of
     /// the placed object with base record `id` (rule 7) or of the exact reference, else of the
     /// registered actor (see [`ScriptLocals`] for the precedence, `ObjectLocals` for the objects).
@@ -651,6 +660,7 @@ impl Rpg {
                 stat_names,
                 crime_gmst,
                 in_jail: crime_hooks::InJail::new(),
+                travelling: std::collections::BTreeSet::new(),
                 alarmed: talk_requests::Alarmed::new(),
             },
             state: RpgState::default(),
@@ -664,7 +674,8 @@ impl Rpg {
             service_events: Vec::new(),
             vetoed_sales: Vec::new(),
             lists: Vec::new(),
-            sky_hours: 0.0,
+            travel: travel::TravelCounter::default(),
+            sky_ms: 0,
             script_locals: ScriptLocals::default(),
             clock: None,
             clock_calendar: false,
@@ -1301,6 +1312,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 .after(ScreenSystems::Input),
         );
     service_list_screen::add(app);
+    travel::add(app);
     pin::add(app);
     walk_away::add(app);
     // The Morrowind theme over the stock screens (content: the builtin mod's sheet).

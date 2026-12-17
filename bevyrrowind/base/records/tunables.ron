@@ -63,4 +63,12 @@
     value: "true",
     source: "owner: 2026-12-09: the new clouds are on in the real game, judged there (WE-20 open; framework default off)",
   )),
+  define(kind: "sf.tunable", id: "travel.follow.radius_m", value: (
+    value: "11.43",
+    source: "reference: followers within 800 units travel with the player (OpenMW actionteleport.cpp 20-109; framework default 12 m)",
+  )),
+  define(kind: "sf.tunable", id: "travel.place.max_door_hops", value: (
+    value: "16",
+    source: "guess: OpenMW's marker search walks doors with no cap (worldimp.cpp 3191-3245); a cap of 16 is a guess (framework default 8)",
+  )),
 ]

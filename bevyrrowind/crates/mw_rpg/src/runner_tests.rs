@@ -25,11 +25,16 @@ struct TestWorld {
     items: HashMap<(Target, RecordId), u64>,
     /// `GetPCInJail`'s world answer.
     jailed: bool,
+    /// `GetPCTraveling`'s world answer.
+    traveling: bool,
 }
 
 impl MwWorld for TestWorld {
     fn pc_in_jail(&self, _: &ConversationCtx) -> bool {
         self.jailed
+    }
+    fn pc_traveling(&self, _: &ConversationCtx) -> bool {
+        self.traveling
     }
     fn global(&self, name: &RecordId) -> Option<GlobalNumber> {
         self.globals.get(name).copied()
@@ -383,6 +388,16 @@ fn message_box_formats_as_openmw() {
             },
         ]
     );
+}
+
+/// `GetPCTraveling` reads the world's answer, 0 or 1.
+#[test]
+fn get_pc_traveling_reads_the_world() {
+    let mut f = Fixture::new();
+    let state = |v: f32| ResultEffect::SetLocal { target: Target::Speaker, name: id("state"), value: v };
+    assert_eq!(f.run_as("home", "set state to GetPCTraveling").unwrap(), [state(0.0)]);
+    f.env.traveling = true;
+    assert_eq!(f.run_as("away", "set state to GetPCTraveling").unwrap(), [state(1.0)]);
 }
 
 /// DQ-15a: the crime calls and `ShowMap` become effects in call order; `GetPCInJail` reads the

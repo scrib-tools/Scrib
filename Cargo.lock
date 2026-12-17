@@ -2353,6 +2353,8 @@ dependencies = [
  "mw_physics",
  "mw_player_bevy",
  "mw_records",
+ "mw_rpg",
+ "mw_rpg_bevy",
  "mw_viewers_bevy",
  "mw_water",
  "mw_weather",
@@ -2363,6 +2365,8 @@ dependencies = [
  "sf_ai_bevy",
  "sf_atmos_bevy",
  "sf_bake",
+ "sf_camera",
+ "sf_camera_bevy",
  "sf_character_bevy",
  "sf_coords",
  "sf_diag_bevy",
@@ -2371,13 +2375,20 @@ dependencies = [
  "sf_mods",
  "sf_records",
  "sf_rockgen",
+ "sf_rpg",
+ "sf_rpg_ui",
  "sf_sky_bevy",
  "sf_terrain",
+ "sf_travel_bevy",
+ "sf_ui_bevy",
+ "sf_ui_screens",
  "sf_vfs",
  "sf_water",
  "sf_water_bevy",
  "sf_world",
+ "sf_world_bevy",
  "sf_worldgen",
+ "tempfile",
  "tes3",
  "toml",
 ]
@@ -4254,7 +4265,7 @@ dependencies = [
  "byteorder-lite",
  "moxcms",
  "num-traits",
- "png",
+ "png 0.18.1",
 ]
 
 [[package]]
@@ -5160,6 +5171,8 @@ dependencies = [
  "sf_coords",
  "sf_emitters",
  "sf_lod",
+ "sf_map",
+ "sf_map_bake",
  "sf_model",
  "sf_mods",
  "sf_nav",
@@ -5204,6 +5217,8 @@ dependencies = [
  "mw_script",
  "mw_world",
  "sf_bake",
+ "sf_map",
+ "sf_map_bake",
  "sf_model",
  "sf_mods",
  "sf_ragdoll",
@@ -5423,6 +5438,7 @@ dependencies = [
  "mw_game_core",
  "mw_interaction",
  "mw_records",
+ "mw_rpg",
  "mw_rpg_bevy",
  "mw_script",
  "mw_walkers_bevy",
@@ -5463,6 +5479,7 @@ dependencies = [
  "sf_terrain_bevy",
  "sf_texture",
  "sf_texview_bevy",
+ "sf_travel",
  "sf_tunables_bevy",
  "sf_weather_bevy",
  "sf_world",
@@ -5831,17 +5848,22 @@ dependencies = [
  "mw_base",
  "mw_install",
  "mw_records",
+ "mw_rpg",
  "mw_vfs",
  "mw_weather",
+ "mw_world",
  "semver",
  "sf_ai",
  "sf_base",
  "sf_calendar",
  "sf_emitters",
  "sf_interaction",
+ "sf_map",
+ "sf_map_bake",
  "sf_mods",
  "sf_records",
  "sf_terrain",
+ "sf_travel",
  "sf_tunables",
  "sf_ui_inventory",
  "sf_vfs",
@@ -5972,6 +5994,7 @@ dependencies = [
 name = "mw_rpg"
 version = "0.1.0"
 dependencies = [
+ "glam 0.33.12",
  "mw_base",
  "mw_install",
  "mw_records",
@@ -5979,6 +6002,7 @@ dependencies = [
  "mw_stats",
  "mw_ui",
  "mw_vfs",
+ "mw_world",
  "postcard",
  "ron",
  "serde",
@@ -5987,7 +6011,10 @@ dependencies = [
  "sf_records",
  "sf_rpg",
  "sf_stats",
+ "sf_travel",
+ "sf_tunables",
  "sf_vfs",
+ "sf_world",
  "smallvec",
  "tes3",
  "thiserror 2.0.21",
@@ -6059,6 +6086,8 @@ dependencies = [
  "sf_stage_bevy",
  "sf_stats_bevy",
  "sf_texture_bevy",
+ "sf_travel",
+ "sf_travel_bevy",
  "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
@@ -6120,6 +6149,7 @@ dependencies = [
  "sf_script_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
+ "sf_travel_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "sf_ui_screens",
@@ -6388,6 +6418,7 @@ dependencies = [
  "serde",
  "sf_coords",
  "sf_groundcover",
+ "sf_map",
  "sf_records",
  "sf_terrain",
  "sf_vfs",
@@ -6408,7 +6439,7 @@ dependencies = [
  "mw_records",
  "mw_vfs",
  "mw_world",
- "png",
+ "png 0.18.1",
  "serde",
  "serde_json",
  "sf_coords",
@@ -7461,6 +7492,19 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "png"
+version = "0.17.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526"
+dependencies = [
+ "bitflags 1.3.2",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
 
 [[package]]
 name = "png"
@@ -9035,6 +9079,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_map"
+version = "0.1.0"
+dependencies = [
+ "fixedbitset",
+ "glam 0.33.12",
+ "postcard",
+ "ron",
+ "serde",
+ "sf_ids",
+ "sf_records",
+ "sf_tunables",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_map_bake"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "log",
+ "png 0.18.1",
+ "postcard",
+ "serde",
+ "sf_bake",
+ "sf_ids",
+ "sf_map",
+ "sf_records",
+ "sf_texture",
+ "sf_tunables",
+ "tempfile",
+ "tiny-skia",
+]
+
+[[package]]
+name = "sf_map_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "glam 0.33.12",
+ "log",
+ "sf_ids",
+ "sf_map",
+ "sf_records",
+ "sf_save_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_model"
 version = "0.1.0"
 dependencies = [
@@ -9240,7 +9336,7 @@ dependencies = [
  "bevy_world_serialization",
  "blake3",
  "log",
- "png",
+ "png 0.18.1",
  "sf_texture_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
@@ -9841,6 +9937,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_travel"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "ron",
+ "serde",
+ "serde_json",
+ "sf_coords",
+ "sf_ids",
+ "sf_records",
+ "sf_tunables",
+ "sf_world",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_travel_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "sf_coords",
+ "sf_ids",
+ "sf_records",
+ "sf_travel",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_tunables"
 version = "0.1.0"
 dependencies = [
@@ -10260,7 +10389,7 @@ dependencies = [
  "clap",
  "futures-lite",
  "naga",
- "png",
+ "png 0.18.1",
  "rayon",
  "serde",
  "serde_json",
@@ -10756,6 +10885,7 @@ dependencies = [
  "bytemuck",
  "cfg-if",
  "log",
+ "png 0.17.16",
  "tiny-skia-path",
 ]
 
@@ -12230,6 +12360,7 @@ dependencies = [
  "syn 2.0.119",
  "syn 3.0.10",
  "thiserror 2.0.21",
+ "tiny-skia",
  "tinystr",
  "toml_datetime",
  "toml_parser",

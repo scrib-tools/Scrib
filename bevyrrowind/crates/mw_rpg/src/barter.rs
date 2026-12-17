@@ -126,6 +126,7 @@ impl MwService {
         match self {
             Self::Barter => "mw.barter",
             Self::Spells => "mw.spells",
+            // content: code (a service kind's id, not a record)
             Self::Travel => "mw.travel",
             Self::Spellmaking => "mw.spellmaking",
             Self::Enchanting => "mw.enchanting",

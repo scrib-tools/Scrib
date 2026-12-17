@@ -355,6 +355,10 @@ impl Host for ScriptHost<'_> {
         Some(self.run.crime_fn(f))
     }
 
+    fn pc_traveling(&mut self) -> Option<bool> {
+        Some(self.run.pc_traveling())
+    }
+
     fn show_map(&mut self, prefix: &str) -> bool {
         if !self.run.show_map(prefix) {
             self.reports.push(ScriptReport::EmptyShowMap { script: self.script.clone() });

@@ -86,6 +86,7 @@ use sf_save_bevy::{
 use sf_sky_bevy::GameClock;
 use sf_weather_bevy::{WeatherRecords, WorldSurface, WorldWeather};
 use sf_world::{Location, WorldspaceId};
+use sf_travel_bevy::{ActiveTrips, TravelSystems};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActiveWorldspace, FadeCutHooks, FadeTransition, StartBlackout, StartTravel, WorldOverlay, from_grid};
 
@@ -523,7 +524,8 @@ pub fn add(app: &mut App) {
     }
     register(app);
     load_behind_fade(app);
-    app.add_systems(Update, (gate_fade, keys, notices).chain());
+    // Before the trips advance: the frame a trip ends in is still blocked.
+    app.add_systems(Update, (gate_fade.before(TravelSystems), keys, notices).chain());
     menu::add(app);
 }
 
@@ -547,8 +549,9 @@ fn save_root() -> PathBuf {
     mw_boot_bevy::mods::user_data().unwrap_or_else(|| PathBuf::from("userdata"))
 }
 
-fn gate_fade(fade: Option<Res<FadeTransition>>, mut gate: ResMut<SaveGate>) {
-    let active = fade.is_some_and(|f| f.is_active());
+/// No saving while a fade runs or a trip is bought (a save in between would hold a fare without its journey).
+fn gate_fade(fade: Option<Res<FadeTransition>>, trips: Option<Res<ActiveTrips>>, mut gate: ResMut<SaveGate>) {
+    let active = fade.is_some_and(|f| f.is_active()) || trips.is_some_and(|t| !t.is_empty());
     if active != gate.blockers().any(|b| b == FADE_BLOCKER) {
         if active {
             gate.block(FADE_BLOCKER);

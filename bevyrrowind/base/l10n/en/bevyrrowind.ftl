@@ -330,3 +330,14 @@ inventory-refuse-no-room = There is no ground here to put it on
 inventory-refuse-no-model = It would lie there unseen and could not be picked up again
 set-reduce-motion = Reduced motion
 set-reduce-motion-desc = Menus fade briefly instead of moving
+
+# Why a trip on a travel provider's list cannot be bought
+travel-refused-hostiles = Not while enemies are hunting you
+travel-refused-operator-absent = Nobody is here to take you
+travel-refused-teleport-blocked = Something prevents travel
+travel-refused-no-travel = There is no way there from here
+travel-refused-undiscovered = You don't know this place yet
+travel-refused-needs = You don't have what this trip asks for
+travel-refused-cannot-afford = You can't afford this trip
+travel-refused-not-aboard = Your party is not all here
+travel-refused-unavailable = This trip is not available

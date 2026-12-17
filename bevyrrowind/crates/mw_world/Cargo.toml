@@ -17,6 +17,8 @@ ron.workspace = true
 serde.workspace = true
 sf_coords.workspace = true
 sf_groundcover.workspace = true
+# `map`: the map data model the exterior's records derive (places, regions).
+sf_map.workspace = true
 sf_records.workspace = true
 sf_terrain.workspace = true
 sf_vfs.workspace = true

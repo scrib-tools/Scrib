@@ -31,6 +31,7 @@ pub mod delight;
 pub mod demand;
 pub mod interact;
 pub mod lamps;
+pub mod map;
 mod importer;
 mod inputs;
 pub mod nav;

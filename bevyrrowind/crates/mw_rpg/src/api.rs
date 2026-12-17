@@ -199,6 +199,12 @@ pub trait MwWorld {
         false
     }
 
+    /// `GetPCTraveling`: the player paid for a trip and has not arrived yet. Default: `false` (no travel host).
+    fn pc_traveling(&self, ctx: &ConversationCtx) -> bool {
+        let _ = ctx;
+        false
+    }
+
     /// The actor `target` names (`None`: the player, or no such actor). Default: the speaker.
     fn actor(&self, ctx: &ConversationCtx, target: &Target) -> Option<ActorKey> {
         (*target == Target::Speaker).then_some(ctx.speaker)
@@ -541,6 +547,11 @@ impl<'a> GameRun<'a> {
     /// [`MwWorld::pc_in_jail`].
     pub fn pc_in_jail(&self) -> bool {
         self.overlay.jailed || self.view.env.pc_in_jail(self.view.ctx)
+    }
+
+    /// `GetPCTraveling` as this run sees it: the world's [`MwWorld::pc_traveling`].
+    pub fn pc_traveling(&self) -> bool {
+        self.view.env.pc_traveling(self.view.ctx)
     }
 
     /// `ShowMap`: appends its [`GameOp::ShowMap`]; `false` (and no op) for an empty prefix, which

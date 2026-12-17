@@ -3,6 +3,8 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-17 World map, the parts under the screen (MAP1, MAP1b, MAP2a): reveal, discovery, pins, saves and `bake --only map` with two styles (`records/map.ron`; the painted one is the owner's choice); no screen in the game yet. Designs written: map in the hands (`map-in-hand.md`), first person on shared movement (`first-person-eye.md`), nothing built of either.
+- 2026-12-17 Travel is for sale (TV5, A4, TV-1 awaiting the owner): strider, boat, gondola and guild guide trips from the dialogue, priced by Morrowind's rule, with a fade and the hours passing; kinds of transport are rows of `records/travel.ron`, a new one needs a file only.
 - 2026-12-17 Waterfalls throw droplets and raise mist, on (RF-6 Falls, WA-37): GPU particles at each foot, carried by the wind, in the same fog as everything else, dull where the ground shades the fall; `water.fall.spray` off = none; four rows in the river lab's panel.
 - 2026-12-17 Falling water is drawn and on (RF-6 Falls, WA-36): where a simulated river goes over an edge one sheet goes on down to the pool, whiter and more torn as it thins; `water.falls` off = the rivers stop at the edge; the river lab has a panel section. No spray yet.
 - 2026-12-16 Water that reacts is in the game and on (RF-5 host half, WA-35): the player, walkers, items, logs and crates that touch water make rings, wakes and a parted current round them; `water.reactive` off = still water; the river lab has loose logs and crates and a panel section

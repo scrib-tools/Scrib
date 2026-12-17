@@ -305,6 +305,15 @@ enum Command {
         /// Cache root (default: `<local data dir>/bevyrrowind/bake`).
         #[arg(long)]
         cache: Option<PathBuf>,
+        /// Bake only the world map (reads the terrain and routes of the last bake, changes nothing else).
+        #[arg(long)]
+        only_map: bool,
+        /// With `--only-map`: write the map into this folder instead of the cache (the cache is then only read).
+        #[arg(long, requires = "only_map")]
+        map_out: Option<PathBuf>,
+        /// With `--only-map`: write the assembled whole-map pictures into this folder.
+        #[arg(long, requires = "only_map")]
+        map_png: Option<PathBuf>,
     },
     /// Resolved data tables for offline tools (`data export object-use <file>`, interaction-object-use.md OU4).
     Data {
@@ -1013,7 +1022,8 @@ fn run(cli: Cli) -> Result {
             unreachable!()
         }
         Command::Info { conflicts } => info(&install, &origin, conflicts),
-        Command::Bake { cache } => mw_boot_bevy::bake::run(&install, cache),
+        Command::Bake { cache, only_map: false, .. } => mw_boot_bevy::bake::run(&install, cache),
+        Command::Bake { cache, only_map: true, map_out, map_png } => mw_boot_bevy::bake::run_map(&install, cache, map_out, map_png),
         Command::Weather { command } => mw_environment_bevy::weather::run(&install, command),
         Command::Mods { command } => mods::run(&install, command),
         Command::Data { command } => data_export::run(&install, command),
@@ -1431,14 +1441,7 @@ fn view_cell(install: &MorrowindInstall, cell: &str, flags: ViewFlags) -> Result
     if interior.is_none()
         && let Some((label, center)) = exterior_place(&content.db, cell)
     {
-        println!("exterior at {label}: ({:.0}, {:.0}) m", center.x, center.y);
-        let mut options =
-            flags.exterior_options(install, &content.db, format!("Bevyrrowind - {label}"), StreamStart::Exterior(center))?;
-        if let Some(w) = &mut options.weather {
-            w.load_sounds(&content.db, &vfs);
-        }
-        options.water = std::mem::take(&mut options.water).with_rivers(&vfs);
-        options.actors = Some(std::sync::Arc::new(content.db));
+        let options = exterior_start(install, &vfs, content.db, (&label, center), flags)?;
         return mw_exterior_bevy::exterior::run(std::sync::Arc::new(vfs), options);
     }
     let found = interior.ok_or_else(|| format!("no cell {cell:?}"))?;
@@ -1744,6 +1747,28 @@ fn parse_bodies(s: &str) -> std::result::Result<sf_character_bevy::SmoothBodies,
         other => Err(format!("bodies {other:?}: smooth or vanilla")),
     }
 }
+
+/// What the streamed exterior starts with at `place` (its label and center).
+fn exterior_start(
+    install: &MorrowindInstall,
+    vfs: &Vfs,
+    db: RecordDb,
+    (label, center): (&str, glam::DVec2),
+    flags: ViewFlags,
+) -> Result<ExteriorOptions> {
+    println!("exterior at {label}: ({:.0}, {:.0}) m", center.x, center.y);
+    let mut options = flags.exterior_options(install, &db, format!("Bevyrrowind - {label}"), StreamStart::Exterior(center))?;
+    if let Some(w) = &mut options.weather {
+        w.load_sounds(&db, vfs);
+    }
+    options.water = std::mem::take(&mut options.water).with_rivers(vfs);
+    options.actors = Some(std::sync::Arc::new(db));
+    Ok(options)
+}
+
+#[cfg(test)]
+#[path = "travel_reach_tests.rs"]
+mod travel_reach_tests;
 
 #[cfg(test)]
 mod tests {

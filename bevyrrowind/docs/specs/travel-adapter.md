@@ -64,10 +64,10 @@ The class is only a label in vanilla (TV-R1 sec. 1), so code never matches it: t
 | Kind (network id) | Providers / entries (TV-R1 sec. 2) | Mode | Profile | Schedule | Time Classic / Modern | Cue |
 |---|---|---|---|---|---|---|
 | Silt strider `mw.travel.strider` | 9 / 32, all exterior, 2-4 each | Vehicle | `mw.vehicle.strider` | OnCall | hours / route time | fade |
-| Boat `mw.travel.boat` | 15 (11 + 4 Bloodmoon) / 43, exterior, 1-4 | Vehicle | `mw.vehicle.boat` | OnCall | hours / route time | fade |
+| Boat `mw.travel.boat` | 15 (14 shipmasters + `blatta hateria`, beside a ship) / 43, exterior, 1-4 | Vehicle | `mw.vehicle.boat` | OnCall | hours / route time | fade |
 | Gondola `mw.travel.gondola` | 5 / 16, exterior, 3-4 | Vehicle | `mw.vehicle.gondola` | OnCall | hours / route time | fade |
 | Mages Guild guide `mw.travel.guide` | 5 / 20, all interior, 4 each | Teleport | none | Always | 0 / 0 | `mysticism cast` + fade |
-| Misc `mw.travel.misc` | 4 / 6 (5 exterior, 1 interior): `rindral dralor`, `vevrana aryon`, `blatta hateria`, `todd` | by lookup | by lookup | Always | by lookup | by lookup |
+| Misc `mw.travel.misc` | 3 / 5: `rindral dralor`, `vevrana aryon`, `todd` | by lookup | by lookup | Always | by lookup | by lookup |
 
 - **Schedule.** Vanilla has no timetables. `OnCall` ("vehicle at the stop when the operator is") is set now so the
   data does not change at TV6/TV13; in Stage 1 it behaves as `Always`, since the vehicle is scenery.
@@ -229,7 +229,7 @@ Fare options stay in services-adapter "Options".
 | `mw.travel.stop_merge_m` | 40 | 1-200 | m | Guess (TV5 measures) |
 | `mw.travel.vehicle_bind_m` | 30 | 1-100 | m | Guess (operator 6-20 m from its vehicle, TV-R1 sec. 3) |
 | `mw.travel.operator_leash_m` | 50 | 5-500 | m | Guess |
-| `mw.vehicle.strider.speed_mps` / `boat` / `gondola` | 4.0 / 5.0 / 1.5 | 0.5-50 | m/s | Guess |
+| vehicle speeds 4.0 / 5.0 / 1.5 m/s (strider / boat / gondola) | not tunables: the `speed_mps` field of each `mw.travel.kind` row in `records/travel.ron` (a per-kind name in Rust would break "no kind names in code") | | m/s | Guess |
 | `travel.follow.radius_m` (base-mod value) | 11.43 | 0-100 | m | Reference(`actionteleport.cpp`, 800 units) |
 | `travel.place.max_door_hops` (base-mod value) | 16 | 1-64 | count | Guess (OpenMW: no cap) |
 
@@ -268,9 +268,13 @@ Exact, synthetic records (TV5, A4, TV10, TV14, TV15, TV26):
 - Mark/Recall round trip; Recall with no mark refused; `TELE` off refuses Recall, not paid travel; Intervention by
   exterior ring, interior marker in a visited cell, door hop, isolated interior refused.
 
-Real install (`#[ignore = "needs Morrowind.esm"]`, exact on the three ESMs, TV-R1 sec. 2): 38 providers, 117 entries;
-caravaner 9/32, shipmaster 15/43, gondolier 5/16, guide 5/20 (all interior), misc 4/6; Tribunal adds none,
-Bloodmoon 4 shipmasters; 0 unknown cells; 0 orphan stops; 9 strider vehicle bindings. It also prints (measurement)
+**Built (TV5):** a provider placed in no cell has no stop: Bloodmoon's `wind_in_his_hair` (1 entry) is in no cell and no script names him (cut content, logged `unplaced`). The one orphan stop is `todd` (test cell): his only entry lands on himself. The template id is `mw.travel.op:` + the whole stop key; a second placement of one base gets `#2`.
+
+**Built (A4, first half):** `mw_rpg::travel::desk::TravelDesk` (Bevy-free): rows, refusals and the plan of a purchase, every quote through `ProfileGate` and the `service` profile in `records/travel.ron`; operators are bound at build (`ActorKey` = the placement id, so the load state needs no `mark_loaded`); place names are the landing cell's name, else its region's. Refusal texts: `travel-refused-*` in the Fluent file. **Not built:** the host in `mw_rpg_bevy` (nobody can buy a trip in the game yet).
+
+Real install (`#[ignore = "needs Morrowind.esm"]`, exact on the three ESMs, TV-R1 sec. 2): 37 placed providers, 116 entries;
+caravaner 9/32, shipmaster 15/43, gondolier 5/16, guide 5/20 (all interior), misc 3/5; Tribunal adds none,
+Bloodmoon 4 shipmasters; 0 unknown cells; 1 orphan stop (`todd`); 9 strider vehicle bindings. It also prints (measurement)
 target-to-provider distances, Classic vs Modern hours per entry and `DisableTeleporting` call counts.
 
 ## Slices (existing IDs, no new ones)

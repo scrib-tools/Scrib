@@ -9,6 +9,8 @@ Design source: [camera.md](camera.md) "First person" (render bodies, look limits
 `../research/first-person-arms-2026-11-05.md` (techniques, OpenMW, Bevy) and
 `../research/animation/08-industry-combat-responsiveness.md` §2. ROADMAP 3.4b; visual checks FP-.
 
+> **2026-12-16:** where the eye sits, which way the body faces and the feel layers: [first-person-eye.md](first-person-eye.md).
+
 ## Rules
 
 - **Presentation only** (camera.md "Rules"): the view choice and these layers never write gameplay

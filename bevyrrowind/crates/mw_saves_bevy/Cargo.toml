@@ -49,6 +49,8 @@ sf_weather_bevy.workspace = true
 # The effect instance counter (`sf/effects`) and the in-flight output reset on load.
 sf_effects_bevy.workspace = true
 sf_world.workspace = true
+# No saving during a trip (`gate_fade`).
+sf_travel_bevy.workspace = true
 sf_world_bevy.workspace = true
 workspace-hack.workspace = true
 

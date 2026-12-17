@@ -1,0 +1,32 @@
+[package]
+name = "sf_map_bevy"
+description = "Bevy shell for sf_map (map.md MAP1b): the map messages, the fixed-tick system that applies commands and stamps explorers, the `map.*` tunables, the `sf/map` save provider and DiscoverySource for travel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6, build-perf.md rule 1: a thin shell over the Bevy-free core).
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+glam.workspace = true
+log.workspace = true
+sf_ids.workspace = true
+sf_map.workspace = true
+sf_records.workspace = true
+# `SaveSection`, `sections::key` (the `sf/map` provider).
+sf_save_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+# `SaveFile` for the saved-section checks comes through `sf_save_bevy::sf_save`.
+tempfile.workspace = true
+
+[lints]
+workspace = true

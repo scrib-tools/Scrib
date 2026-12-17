@@ -126,6 +126,9 @@ pub struct FadeTransition {
     /// be spawned, meters.
     pub ready_margin_m: f32,
     phase: FadePhase,
+    /// Fade-out and fade-in seconds of the running transition ([`Self::time_next_travel`]; `None`: `fade_secs`).
+    timing: Option<(f32, f32)>,
+    next_timing: Option<(f32, f32)>,
     overlay: Option<Entity>,
     camera: Option<Entity>,
     /// Seconds from the travel request to the end of the fade-in, last time.
@@ -149,6 +152,8 @@ impl Default for FadeTransition {
             max_hold_secs: 10.0,
             ready_margin_m: 16.0,
             phase: FadePhase::Idle,
+            timing: None,
+            next_timing: None,
             overlay: None,
             camera: None,
             last_duration: None,
@@ -171,6 +176,38 @@ impl FadeTransition {
         self.gated = true;
     }
 
+    /// The next travel to start fades out and in over these seconds instead of [`Self::fade_secs`] (once; a
+    /// blackout that starts first drops it).
+    pub fn time_next_travel(&mut self, out_secs: f32, in_secs: f32) {
+        self.next_timing = Some((out_secs, in_secs));
+    }
+
+    /// Drops [`Self::time_next_travel`]: the travel it was meant for never started.
+    pub fn forget_next_timing(&mut self) {
+        self.next_timing = None;
+    }
+
+    /// The fade-out and fade-in seconds waiting for the next travel.
+    pub fn next_timing(&self) -> Option<(f32, f32)> {
+        self.next_timing
+    }
+
+    /// Where the running transition fades out to, before its move (`None`: not fading out to a travel).
+    pub fn departing(&self) -> Option<&StartTravel> {
+        match &self.phase {
+            FadePhase::Out { travel, .. } => travel.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn out_secs(&self) -> f32 {
+        self.timing.map_or(self.fade_secs, |t| t.0)
+    }
+
+    fn in_secs(&self) -> f32 {
+        self.timing.map_or(self.fade_secs, |t| t.1)
+    }
+
     /// At full black, waiting for the arrival.
     pub fn is_holding(&self) -> bool {
         matches!(self.phase, FadePhase::Hold { .. })
@@ -186,12 +223,12 @@ impl FadeTransition {
 
     /// Overlay opacity, 0 (clear) to 1 (black).
     pub fn alpha(&self) -> f32 {
-        let f = self.fade_secs.max(1e-3);
+        let f = |secs: f32| secs.max(1e-3);
         match &self.phase {
             FadePhase::Idle => 0.0,
-            FadePhase::Out { t, .. } => (t / f).min(1.0),
+            FadePhase::Out { t, .. } => (t / f(self.out_secs())).min(1.0),
             FadePhase::Hold { .. } | FadePhase::Cut => 1.0,
-            FadePhase::In { t } => 1.0 - (t / f).min(1.0),
+            FadePhase::In { t } => 1.0 - (t / f(self.in_secs())).min(1.0),
         }
     }
 }
@@ -316,19 +353,21 @@ pub(crate) fn run_fade(
     if !fade.is_active() {
         if std::mem::take(&mut fade.queued_blackout) {
             fade.camera = None;
+            (fade.timing, fade.next_timing) = (None, None);
             fade.elapsed = 0.0;
             fade.phase = FadePhase::Out { t: 0.0, travel: None };
         } else if let Some(travel) = fade.queued_travel.take() {
             fade.camera = cut.cameras.contains(travel.traveler).then_some(travel.traveler);
+            fade.timing = fade.next_timing.take();
             fade.elapsed = 0.0;
             fade.phase = FadePhase::Out { t: 0.0, travel: Some(travel) };
         }
         return;
     }
     fade.elapsed += dt;
-    let fade_secs = fade.fade_secs;
+    let (out_secs, in_secs) = (fade.out_secs(), fade.in_secs());
     let next = match std::mem::take(&mut fade.phase) {
-        FadePhase::Out { t, travel } if t + dt >= fade_secs => match travel {
+        FadePhase::Out { t, travel } if t + dt >= out_secs => match travel {
             Some(travel) => cut.travel(travel),
             None => FadePhase::Cut,
         },
@@ -370,7 +409,7 @@ pub(crate) fn run_fade(
                 FadePhase::Hold { waited, frames: frames + 1, traveler, to, ready, cells_at, precompile }
             }
         }
-        FadePhase::In { t } if t + dt >= fade_secs => {
+        FadePhase::In { t } if t + dt >= in_secs => {
             fade.last_duration = Some(fade.elapsed);
             FadePhase::Idle
         }

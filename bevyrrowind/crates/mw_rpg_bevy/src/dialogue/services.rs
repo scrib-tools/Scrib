@@ -398,6 +398,9 @@ impl Rpg {
         let Some(actor) = self.content.actors.get(&provider) else {
             return Vec::new();
         };
+        if MwService::from_kind(kind) == Some(MwService::Travel) {
+            return self.travel_entries(player, provider, sheets, tick);
+        }
         let ctx = ServiceCtx {
             player,
             provider,
@@ -534,6 +537,17 @@ impl Rpg {
                 kind,
                 entry,
             } if *provider == ctx.provider => {
+                let open = self
+                    .service_list(ctx.player, ctx.provider)
+                    .is_some_and(|l| l.kind == *kind);
+                if !open {
+                    warn!("services: {request:?} without its list open");
+                    return;
+                }
+                if MwService::from_kind(kind) == Some(MwService::Travel) {
+                    self.ask_trip(&ctx, kind, entry, sheets);
+                    return;
+                }
                 let gold = self.state.pc.loadout.count(&id(GOLD));
                 let v = View {
                     c: &self.content,
@@ -547,13 +561,6 @@ impl Rpg {
                     &self.content.bound,
                     &v,
                 );
-                let open = self
-                    .service_list(ctx.player, ctx.provider)
-                    .is_some_and(|l| l.kind == *kind);
-                if !open {
-                    warn!("services: {request:?} without its list open");
-                    return;
-                }
                 match purchase(&rules, &ctx, kind, entry, gold) {
                     Err(reason) => {
                         let kind = ServiceEventKind::EntryRefused {
@@ -863,14 +870,21 @@ impl Rpg {
     /// (`mw_crime_bevy`, `LW15b`: the days pass as a rest does).
     /// TODO(co-op, services.md "Co-op"): a party rest request, the time skipped when the vote
     /// fails or is pending.
+    pub fn pass_time(&mut self, hours: f32) {
+        self.pass_time_ms(sf_sky_bevy::sf_ids::clock::hours_ms(f64::from(hours)));
+    }
+
+    /// [`Self::pass_time`] in whole game milliseconds, the clock's own unit: what the sky, the calendar, the script
+    /// globals and the actors' schedules advance by is one number.
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
         reason = "calendar globals are small whole numbers stored as f32"
     )]
-    pub fn pass_time(&mut self, hours: f32) {
+    pub fn pass_time_ms(&mut self, ms: u64) {
+        let hours = sf_sky_bevy::GameInstant(ms).hours() as f32;
+        self.sky_ms += ms;
         if self.clock_calendar {
-            self.sky_hours += hours;
             info!("services: {hours} h passed (the clock skips; the calendar globals follow)");
             return;
         }
@@ -902,7 +916,6 @@ impl Rpg {
                 debug!("services: no {name} global to advance");
             }
         }
-        self.sky_hours += hours;
         info!("services: {hours} h passed ({before:?} -> {after:?})");
     }
 
@@ -981,6 +994,17 @@ impl Rpg {
         }
     }
 
+    /// `amount` of the currency leaves the player ([`payment_command`]) into the provider's pool; nothing moves when the
+    /// player does not have it.
+    pub(super) fn pay(&mut self, ctx: &ServiceCtx, amount: i64) {
+        let pay = payment_command(ctx.player, &trade_config().currency, amount);
+        if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c)) {
+            warn!("services: paying {amount}: {e}");
+            return;
+        }
+        self.services.apply_delta(ctx.provider, amount);
+    }
+
     /// A deal's or a list purchase's effects, in order. `Pay`: the currency leaves the player
     /// ([`payment_command`]) into the provider's pool. `Disposition`:
     /// `applyBarterDispositionChange` (module docs). `UseSkill` (a won haggle's Mercantile use,
@@ -1040,14 +1064,7 @@ impl Rpg {
                         ops,
                     ));
                 }
-                ServiceEffect::Pay { amount } => {
-                    let pay = payment_command(ctx.player, &trade_config().currency, amount);
-                    if let Some(Err(e)) = pay.map(|c| self.apply_item_command(c)) {
-                        warn!("services: paying {amount}: {e}");
-                        continue;
-                    }
-                    self.services.apply_delta(ctx.provider, amount);
-                }
+                ServiceEffect::Pay { amount } => self.pay(ctx, amount),
                 ServiceEffect::RaiseStat { stat } => {
                     let skill = sheets.table().and_then(|t| t.table.find(stat.as_str()));
                     let (Some(skill), Some(pk)) = (skill, player_key(ctx.player)) else {
@@ -1083,7 +1100,7 @@ impl Rpg {
     }
 }
 
-fn event(ctx: &ServiceCtx, kind: ServiceEventKind) -> ServiceEvent {
+pub(super) fn event(ctx: &ServiceCtx, kind: ServiceEventKind) -> ServiceEvent {
     ServiceEvent {
         tick: ctx.tick,
         player: ctx.player,
@@ -1202,22 +1219,22 @@ fn globals_or(values: [Option<f32>; 5], fallback: Calendar) -> Calendar {
     }
 }
 
-/// Hours services passed skip the game clock ([`GameClock::skip`], clock.md: what the sky, held
-/// lights, AI timers, Lua's `core.game_time()` and saves read), rounded down to the ms, and the
+/// The time services passed skips the game clock ([`GameClock::skip`], clock.md: what the sky, held
+/// lights, AI timers, Lua's `core.game_time()` and saves read), and the
 /// span goes to [`AiTimeSkips`]: the actors fast-forward on the next tick (`MA7b`). Without a
 /// clock (headless, interiors before the exterior plugin) only the `MWScript` calendar moved.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(super) fn advance_sky(mut rpg: ResMut<Rpg>, clock: Option<ResMut<GameClock>>, skips: Option<ResMut<AiTimeSkips>>) {
-    if rpg.sky_hours <= 0.0 {
+    if rpg.sky_ms == 0 {
         return;
     }
-    let hours = std::mem::take(&mut rpg.sky_hours);
+    let ms = std::mem::take(&mut rpg.sky_ms);
     let Some(mut clock) = clock else {
-        debug!("services: no game clock; {hours} h passed on the MWScript calendar only");
+        debug!("services: no game clock; {ms} game ms passed on the MWScript calendar only");
         return;
     };
     let from = clock.now;
-    clock.skip(sf_sky_bevy::sf_ids::clock::hours_ms(f64::from(hours)));
+    clock.skip(ms);
     if let Some(mut skips) = skips {
         skips.record(from, clock.now);
     }
@@ -2033,7 +2050,7 @@ mod calendar_tests {
         app.init_resource::<AiTimeSkips>();
         app.update();
         let from = app.world().resource::<GameClock>().now;
-        app.world_mut().resource_mut::<Rpg>().sky_hours = 8.0;
+        app.world_mut().resource_mut::<Rpg>().sky_ms = 8 * MS_PER_HOUR;
         app.update();
         let to = app.world().resource::<GameClock>().now;
         assert_eq!(to, from.plus(8 * MS_PER_HOUR));

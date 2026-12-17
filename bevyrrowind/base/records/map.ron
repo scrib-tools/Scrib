@@ -1,0 +1,69 @@
+// The world map (builtin mod `mw`; superfargoth map.md "Map bake", ui-adapter.md "Map (MAP5)"): the layer, its styles, the kinds
+// of place and the rules that say which named exterior cell is which kind. Everything here is data: save the file, re-run
+// `bevyrrowind bake --only map`, and the map changes; a mod adds a style, a kind or a rule with its own record.
+//
+// `sf.map.layer`: one map surface. A zero `bounds_m` takes the exterior's land bounds; `m_per_px` is the finest tile resolution.
+// `sf.map.style`: the look. `color`: Height stops (metres, colour) or Macro / Layers / Regions. Light azimuth is degrees clockwise
+// from north. Strokes are RGBA and a width in pixels of the finest level; `roads` names the route kinds drawn, later over
+// earlier. `paper`: value-noise grain multiplied over the finished tile (`strength` 0 = none).
+// `sf.map.place_kind`: how a kind of place looks and behaves on the map screen.
+// `mw.map.place_rule`: the rule of lowest `order` whose lists all match a named exterior cell's name (case-insensitive) makes it a
+// place of `kind`; a rule listing nothing matches any name; a name no rule fits is no place.
+// Colours, widths and the exaggeration are Guess: the owner tunes them by looking.
+[
+  define(kind: "sf.map.layer", id: "mw.map.layer.exterior", value: (
+    bounds_m: (min: (0.0, 0.0), max: (0.0, 0.0)),
+    m_per_px: 1.5,
+    style: "mw.map.style.painted",
+  )),
+
+  // The default: painted parchment, hillshade, ink coast and paths (owner, 2026-11-26).
+  define(kind: "sf.map.style", id: "mw.map.style.painted", value: (
+    background: (226, 208, 168),
+    color: Height([
+      (0.0, (196, 178, 130)),
+      (12.0, (176, 164, 112)),
+      (40.0, (150, 134, 92)),
+      (90.0, (120, 98, 70)),
+      (160.0, (96, 80, 66)),
+    ]),
+    light_azimuth_deg: 315.0,
+    light_altitude_deg: 45.0,
+    exaggeration: Some(3.0),
+    shade_strength: 0.75,
+    water: (shallow: (150, 170, 160), deep: (92, 118, 128), depth_m: 40.0),
+    coast: (color: (58, 40, 28, 255), width_px: 1.6),
+    shallow_band: Some((color: (110, 132, 128, 90), width_px: 7.0)),
+    roads: [(kind: "path", stroke: (color: (96, 60, 36, 200), width_px: 1.4))],
+    footprint: None,
+    paper: Some((strength: 0.14, grain_px: 5.0, seed: 11)),
+  )),
+
+  // The plain height-coloured relief, the classic look.
+  define(kind: "sf.map.style", id: "mw.map.style.relief", value: (
+    background: (40, 48, 60),
+    color: Height([
+      (0.0, (70, 130, 80)),
+      (20.0, (150, 170, 90)),
+      (60.0, (190, 160, 100)),
+      (110.0, (160, 120, 96)),
+      (200.0, (235, 235, 235)),
+    ]),
+    light_azimuth_deg: 315.0,
+    light_altitude_deg: 45.0,
+    exaggeration: Some(3.0),
+    shade_strength: 0.6,
+    water: (shallow: (80, 150, 200), deep: (20, 50, 110), depth_m: 40.0),
+    coast: (color: (20, 30, 40, 255), width_px: 1.0),
+    shallow_band: None,
+    roads: [],
+    footprint: None,
+    paper: None,
+  )),
+
+  define(kind: "sf.map.place_kind", id: "settlement", value: (label_priority: 50, zoom_min: Some(0.02))),
+  define(kind: "sf.map.place_kind", id: "landmark", value: (label_priority: 20, zoom_min: Some(0.05))),
+
+  // Every named exterior cell is at least a landmark; which names are settlements is a list a mod can extend.
+  define(kind: "mw.map.place_rule", id: "mw.map.place_rule.fallback", value: (order: 1000, kind: "landmark")),
+]

@@ -324,6 +324,7 @@ DJ-1 | confirmed with follow-up | [player-ui](visual-checks/player-ui.md) | Talk
 DJ-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Dialogue action buttons, Persuasion submenu modal (written 2026-11-08, untested)
 PUI-SV3 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Trade screen over the dialogue: Barter with Arrille, stage, haggle, accept, cancel (TR2)
 PUI-SV4 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Training list over the dialogue: top 3 skills, prices, refusals, buy +1 and 2 h pass, Back (A3)
+TV-1 | awaiting owner (2026-12-16) | [player-ui](visual-checks/player-ui.md) | Buy a trip from the strider driver in Seyda Neen: list with prices, fade, Vivec, gold and hours; then the boat (A4)
 DJ-15 | PASS 2026-12-01 (UI readability -> ui-adapter U-P9) | [player-ui](visual-checks/player-ui.md) | Quick replies under a greeting: 2-3 timed replies, a pick answers, "I'd like a word." opens the window, ignore fades (scene level-talk-lab, DQ-39d)
 DJ-11 | FAIL 2026-12-01 (BG-129..131) | [player-ui](visual-checks/player-ui.md) | Checks and gated options: Arrille's Mercantile gate shows have/need, the Speechcraft check its odds, a failure stays locked until the skill rises, the skill interjection (scene level-talk-lab, DQ-42b)
 DJ-16 | FAIL 2026-12-01 (BG-132, BG-133) | [player-ui](visual-checks/player-ui.md) | Two NPCs talk to each other: turns with gaps, read close by and not from afar, walking up catches the end, a rumour teaches a topic (scene level-talk-lab, DQ-45c)
