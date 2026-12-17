@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Co-op: what works, what breaks, which crate</title>
+<style>
+:root{--ink:#1d2126;--mute:#5c6670;--line:#d9dee3;--bg:#f6f7f8;--card:#fff;--ok:#1f7a4d;--okbg:#e4f4ea;--todo:#8a5f00;--todobg:#fdf2d6;--big:#a33240;--bigbg:#fbe6e8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:940px;margin:0 auto;padding:36px 22px 90px}h1{font-size:31px;margin:0 0 4px}h2{font-size:22px;margin:44px 0 8px}
+.sub,.small{color:var(--mute)}.small{font-size:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:12px 0}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);font-size:15.5px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#eef1f4}
+.t{display:inline-block;padding:1px 9px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}.s{background:var(--okbg);color:var(--ok)}.m{background:var(--todobg);color:var(--todo)}.l{background:var(--bigbg);color:var(--big)}
+li{margin:5px 0}
+</style></head><body><main>
+<h1>Co-op: what works, what breaks, which crate</h1>
+<p class="sub">17 December 2026. Crates and code were read, not run. Nothing has been built or measured yet.</p>
+
+<div class="card"><b>In short.</b> Nothing found rules out the design: 2 to 4 friends, one hosts, shared world, own characters. Most of the work is
+separating "the player" from "the host". One part is large: letting friends be far apart. For the crate, use <b>bevy_replicon</b> and write our own
+lag correction for your own character. <b>lightyear</b> does that for us, but in a way that fits our game badly.</div>
+
+<h2>Which crate</h2>
+<div class="wrap"><table>
+<tr><th></th><th>bevy_replicon + our own correction</th><th>lightyear</th></tr>
+<tr><td>When lag needs a correction</td><td>Replays your character only, by calling its movement function directly</td><td>Re-runs everything on the 60 Hz tick, several times in one frame. Each system that must not repeat has to be excluded by hand, for good</td></tr>
+<tr><td>Game speed</td><td>Never touches our clock</td><td>Sets the tick length, and the clock speed on guests</td></tr>
+<tr><td>Single-player</td><td>Same code, with no networking running</td><td>Cost of an always-on server not measured</td></tr>
+<tr><td>Open problems</td><td>Can't slow updates by distance for things that move every tick. Sends whole values, not differences</td><td>Reports of errors when host and guest are separate programs, of host input errors, and of a drawn body that trails behind</td></tr>
+<tr><td>We write</td><td>Clock sync, input history, correction, smoothing of others. Rough guess: a few thousand lines</td><td>Little netcode, plus the exclusions</td></tr>
+</table></div>
+<p>Both support our Bevy version. Some small parts of lightyear (lag measurement, clock speed control, fake lag for tests) have a licence that lets us copy
+them. I found no finished game with this setup that we may copy. The closest, <i>bevy_netahoy</i>, has no licence, so we can only learn from it.</p>
+
+<h2>Already right</h2>
+<ul>
+<li>Your input is one small command per tick, ready to send. The code that picks your next action is a pure function, so it can be replayed.</li>
+<li>Doors, locks, seat claims, quests, journal and strider rides are plain data with ids that are the same on every machine.</li>
+<li>Weather can be computed on each machine from the same seed and clock.</li>
+<li>NPCs already choose their target among any number of players.</li>
+</ul>
+
+<h2>What breaks with a second player</h2>
+<div class="wrap"><table>
+<tr><th>What you would see</th><th>Why</th><th>Work</th></tr>
+<tr><td>Friends can't be far apart, or one indoors and one outside</td><td>Only one area of the world is simulated at a time</td><td><span class="t l">large</span></td></tr>
+<tr><td>Talking, trading, looting, casting and crime only work for the host</td><td>There is one role-playing character, and "player = host" is written directly in the code</td><td><span class="t l">medium to large</span></td></tr>
+<tr><td>Your own movement can't be corrected after lag</td><td>One tick of your character is spread over systems that move everybody, and stamina is computed with all fighters. Some climbing and seat state isn't saved</td><td><span class="t m">medium</span></td></tr>
+<tr><td>Doors and scripts take the camera for the player</td><td>The camera owns the player's position. With two bodies, the code falls back to the camera</td><td><span class="t m">medium</span></td></tr>
+<tr><td>What a friend holds can't be shown, and drops land differently</td><td>Held things have no data to send. In third person, a drop follows the drawn hand</td><td><span class="t m">medium</span></td></tr>
+<tr><td>NPCs near a friend stand frozen, and ignore them when awake</td><td>Outdoors they sleep beyond 122 m from the host's camera. Greetings and looks pick one player</td><td><span class="t m">small to medium</span></td></tr>
+<tr><td>Waves don't match, so swimming disagrees</td><td>Wave time counts from when each program started</td><td><span class="t s">small</span></td></tr>
+<tr><td>Two PCs with identical mods refuse each other</td><td>The check includes file dates (BG-101)</td><td><span class="t s">small to medium</span></td></tr>
+<tr><td>Opening a menu freezes everyone</td><td>Menus stop the world's clock</td><td><span class="t s">small to medium</span></td></tr>
+</table></div>
+<p class="small">Small = one commit. Medium = a few. Large = needs its own design.</p>
+
+<h2>What the design is missing</h2>
+<ul>
+<li><b>Skipping time.</b> The vote covers rest and wait only. Training, paid travel and jail also move the clock for everyone.</li>
+<li><b>Things players create:</b> custom spells, enchanted items and potions must reach the others before use.</li>
+<li><b>From TES3MP's list of what it sends:</b> kill counts, merchant restocking, respawning areas, werewolf form, mark and recall, and chat.</li>
+<li><b>The sea:</b> the host must share wave time and the current sea state.</li>
+<li><b>Vampirism and similar:</b> probably stored as one world-wide value in Morrowind's data, but it belongs to one player.</li>
+</ul>
+
+<h2>Suggested order</h2>
+<ol>
+<li><b>Crate trial</b> with bevy_replicon: a small separate project using our real movement, 100 ms lag, 1% loss and 200 fake NPCs. lightyear is tried only if this fails.</li>
+<li><b>Replay test</b> and <b>two-player test</b>, without a window, once the first-person work is committed.</li>
+<li><b>First thing to see:</b> two players walking around Balmora together.</li>
+<li>Then fighting the same NPC, then being far apart, then talking, trading and quests, then saves.</li>
+</ol>
+
+<h2>Not checked</h2>
+<p>Speed, bandwidth and build time: only the trial can tell. Connecting through home routers without Steam: one add-on looks usable, not tested. Some NPC routines,
+how live NPC fighters follow their chosen target, and walking on a moving deck were not read.</p>
+<p class="small">Details with file and line: <code>superfargoth/docs/research/coop/</code> (crates, code audit parts 1 to 3, prior art, all 2026-12-17). Design: <code>superfargoth/docs/specs/net.md</code>.</p>
+</main></body></html>

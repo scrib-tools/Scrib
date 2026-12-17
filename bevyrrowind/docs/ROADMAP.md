@@ -170,7 +170,7 @@ in the world; only the release start path (or a session working on the menu) sho
 - [p] Cloth: capes/banners/tents (PH-3 confirmed).
 - [p] Crowd LOD via vertex animation textures (`bevy_open_vat`, owner 2026-10-25): spike one creature first.
 - [p] Seamless portals: M9a player (SI0-SI11), M9b world (SI12b, NV11, AI12/MA9, AI10, SI16); far-field M8.
-- [p] Co-op N1–N8 (`specs/net.md`; N1–N5 after this phase, N6–N8 after M7).
+- [p] Co-op N1–N8 (`specs/net.md`; N1–N5 after this phase, N6–N8 after M7). Crates and code read 2026-12-17, stopped there by the owner: `docs/reviews/coop-2026-12-17.html`.
 - [p] Lua/Luau beyond L3; mods demo (M5 E1, U7, X1, X2); rule hooks `rule-hooks.md` (Rust first, Luau later, owner 2026-11-08).
 - [~] Crate "update all" pass (unparked 2026-11-30: `bevy_hanabi` 0.20 shipped 2026-11-01): loop `wt/crates` (`.ralph/fix_plan.md`), log `docs/ledger/build.md`.
 - [ ] 2026-12-06 (owner go, its own session, a big job): **particles on `bevy_hanabi`** (GPU simulation) instead of our CPU particles (`mw_assets/src/particles.rs`, uploaded every frame). Starts with one research pass into `nif-runtime.md` "Why our own particles": map the NIF `ParticleSystem` onto hanabi modifiers, exact emitter semantics, dense weather, the effects lane (`combat-delivery.md`), cost of many small emitters (4-70 particles each).

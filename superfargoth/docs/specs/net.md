@@ -357,6 +357,11 @@ serde round trip of `HitClaim` and `ClaimRefused`.
 
 ## Crate decision (N1 spike)
 
+**2026-12-17, read from source, not confirmed by the owner and not tried:** recommended is replicon + our own rollback
+([crates](../research/coop/crates-2026-12-17.md), [prior art](../research/coop/prior-art-2026-12-17.md)). The code against the
+net-ready rules: code-audit [1](../research/coop/code-audit-2026-12-17.md), [2](../research/coop/code-audit-2-2026-12-17.md),
+[3](../research/coop/code-audit-3-2026-12-17.md); they list where this spec is wrong or silent (sea time, clock skips, held items).
+
 Spike pending: lightyear (on replicon) versus replicon + a transport (renet2 or quinnet) + our own one-entity rollback.
 Rule: lightyear if it passes Bevy lag, listen-server quality, non-Avian prediction and build cost; otherwise the second.
 Criteria, setup and link conditioning: [history](archive/net-history.md#crate-decision-n1-spike-moved-2026-11-26).
@@ -382,5 +387,5 @@ Each slice is 1-2 steps, verified and committed before the next (R12 §4 outline
 ## Open questions (owner)
 
 1. **Bringing characters in**: may a guest import their single-player character (stats, inventory,
-   no quests) into a co-op world, or only create one there (default here; avoids a level-50 guest
-   in a new world)?
+   no quests) into a co-op world, or only create one there? **Left open on purpose (owner 2026-12-17):**
+   decided late, after asking players. Nothing built before N7 may assume either answer.
