@@ -22,10 +22,10 @@ pub const DOOR_APPROACH_M: Def<f32> = def!(float "mw.nav.door_approach_m" = 4.0)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The yaw part of an arrival rotation (Y-Z-X Euler), as `mw_doors_bevy::arrival_rotation`
+/// The yaw part of an arrival rotation (X-Z-Y Euler), as `mw_doors_bevy::arrival_rotation`
 /// turns travellers on arrival.
 pub fn arrival_yaw(rotation: Quat) -> Quat {
-    let (yaw, _, _) = rotation.to_euler(EulerRot::YZX);
+    let (_, _, yaw) = rotation.to_euler(EulerRot::XZY);
     Quat::from_rotation_y(yaw)
 }
 

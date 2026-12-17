@@ -144,7 +144,7 @@ impl Ctx<'_> {
 
 /// The yaw (radians about +Y) of a reference rotation.
 fn yaw(rotation: [f32; 3]) -> f32 {
-    world_transform([0.0; 3], rotation, 1.0).rotation.to_euler(glam::EulerRot::YXZ).0
+    world_transform([0.0; 3], rotation, 1.0).rotation.to_euler(glam::EulerRot::XZY).2
 }
 
 fn lc(s: &str) -> String {

@@ -201,19 +201,19 @@ pub fn pick<'a>(
 
 /// The camera's rotation at an arrival marker: the marker's heading, level.
 ///
-/// A door's destination (DODT) is a position and per-axis angles applied X,
-/// then Y, then Z (`mw_world::convert::world_transform`). The traveler takes
+/// A door's destination (DODT) is a position and per-axis angles applied Z,
+/// then Y, then X (`mw_world::convert::world_transform`). The traveler takes
 /// only the Z angle as its heading, as Morrowind and `OpenMW` place the player
 /// at a teleport: 0 faces north (+Y in Morrowind, engine -Z), positive turns
 /// clockwise seen from above. Markers are not models, so no facing turn
 /// applies (unlike rigged actors, `mw_anim::rig::FACING_TURN`). In engine
-/// space the Z angle is the leading Y rotation of a Y-Z-X decomposition
-/// (`Ry(-z) Rz(y) Rx(-x)`), which any pitch or roll on the marker leaves
+/// space the Z angle is the last Y rotation of an X-Z-Y decomposition
+/// (`Rx(-x) Rz(y) Ry(-z)`), which any pitch or roll on the marker leaves
 /// intact; a flattened forward vector would flip past 90 degrees of pitch.
 /// The camera keeps level (`OpenMW` also applies the X angle as pitch; door
 /// markers in the vanilla data are level, and arriving level reads better).
 pub fn arrival_rotation(rotation: Quat) -> Quat {
-    let (yaw, _, _) = rotation.to_euler(EulerRot::YZX);
+    let (_, _, yaw) = rotation.to_euler(EulerRot::XZY);
     Quat::from_rotation_y(yaw)
 }
 
