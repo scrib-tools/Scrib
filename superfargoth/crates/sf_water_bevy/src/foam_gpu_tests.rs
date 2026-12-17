@@ -4,6 +4,7 @@
 //! `tests/map_gpu_twin.rs`).
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 use bevy_render::render_resource::encase::UniformBuffer;
 use sf_water::foam_pattern::{cut, foam_pattern, generated};
@@ -45,11 +46,19 @@ impl wesl::Resolver for Twin {
     }
 }
 
-pub(crate) fn adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {
-    [false, true].into_iter().find_map(|fallback| {
-        let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::LowPower, force_fallback_adapter: fallback, compatible_surface: None, ..wgpu::RequestAdapterOptions::default() };
-        futures_lite::future::block_on(instance.request_adapter(&options)).ok()
-    })
+/// The GPU every test of this crate shares. One instance for the whole run, never closed: some twenty tests each opening and closing
+/// their own at the same time is what crashed the run on CI now and then (access violation, 2026-12-17).
+pub(crate) fn adapter() -> Option<wgpu::Adapter> {
+    static SHARED: OnceLock<(wgpu::Instance, Option<wgpu::Adapter>)> = OnceLock::new();
+    let (_, adapter) = SHARED.get_or_init(|| {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = [false, true].into_iter().find_map(|fallback| {
+            let options = wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::LowPower, force_fallback_adapter: fallback, compatible_surface: None, ..wgpu::RequestAdapterOptions::default() };
+            futures_lite::future::block_on(instance.request_adapter(&options)).ok()
+        });
+        (instance, adapter)
+    });
+    adapter.clone()
 }
 
 struct Gpu {
@@ -63,8 +72,7 @@ struct Gpu {
 
 impl Gpu {
     fn new(grey: &[u8], px: u32) -> Option<Self> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = adapter(&instance)?;
+        let adapter = adapter()?;
         eprintln!("foam twin on {:?}", adapter.get_info().name);
         let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
         let path = ModulePath { origin: PathOrigin::Package("sf_water_bevy".into()), components: vec!["shaders".into(), "foam_twin".into()] };

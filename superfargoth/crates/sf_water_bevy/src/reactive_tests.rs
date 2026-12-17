@@ -30,8 +30,7 @@ struct Pool {
 
 /// Water at world Y 0: `cell` gives (depth, current x, current z).
 fn pool(cell: impl Fn(DVec2) -> [f32; 3]) -> Option<Pool> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let Some(adapter) = crate::foam_gpu_tests::adapter(&instance) else {
+    let Some(adapter) = crate::foam_gpu_tests::adapter() else {
         eprintln!("no wgpu adapter; skipping the reacting water");
         return None;
     };

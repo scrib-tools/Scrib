@@ -57,8 +57,7 @@ fn map(size: u32, cell: impl Fn(DVec2) -> [f32; 5]) -> CoverMap {
 
 impl Field {
     fn new(map: CoverMap) -> Option<Self> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = crate::foam_gpu_tests::adapter(&instance)?;
+        let adapter = crate::foam_gpu_tests::adapter()?;
         let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
         let wgsl = crate::shader_tests::compile("sf_water_bevy::shaders::water_foam_field", &[]).expect("links");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(Cow::Owned(wgsl)) });
@@ -482,8 +481,7 @@ impl wesl::Resolver for CarryFiles {
 /// `carried_at`'s weight and mix (`water_foam.wesl` `tier_weight`, `carry_mix`) on the GPU for each (near edge, far edge, near foam,
 /// far foam): (the foam all, its share, the near weight, the far weight).
 fn carry(points: &[[f32; 4]]) -> Option<Vec<[f32; 4]>> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = crate::foam_gpu_tests::adapter(&instance)?;
+    let adapter = crate::foam_gpu_tests::adapter()?;
     let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
     let path = wesl::syntax::ModulePath { origin: wesl::syntax::PathOrigin::Package("sf_water_bevy".into()), components: vec!["shaders".into(), "carry_twin".into()] };
     let options = wesl::CompileOptions { imports: true, condcomp: true, visibility: false, strip: true, ..Default::default() };

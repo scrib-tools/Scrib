@@ -120,8 +120,7 @@ fn shoot(app: &mut App, target: &Handle<Image>, time: &mut f64, frames: usize) -
 #[test]
 #[allow(clippy::too_many_lines)] // one app for everything that needs the renderer
 fn a_sheet_is_drawn_by_the_real_renderer() {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let Some(info) = crate::foam_gpu_tests::adapter(&instance).map(|a| a.get_info()).filter(|i| i.device_type != wgpu::DeviceType::Cpu) else {
+    let Some(info) = crate::foam_gpu_tests::adapter().map(|a| a.get_info()).filter(|i| i.device_type != wgpu::DeviceType::Cpu) else {
         eprintln!("no GPU; skipping the falling sheet's app");
         return;
     };

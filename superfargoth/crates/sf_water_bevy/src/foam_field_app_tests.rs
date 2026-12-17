@@ -41,8 +41,7 @@ fn water() -> WorldspaceWater {
 #[test]
 #[allow(clippy::cast_possible_truncation, clippy::too_many_lines)] // one app for everything that needs the renderer
 fn the_field_runs_in_the_renderer_and_every_water_draws_with_it() {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let Some(info) = crate::foam_gpu_tests::adapter(&instance).map(|a| a.get_info()).filter(|i| i.device_type != wgpu::DeviceType::Cpu) else {
+    let Some(info) = crate::foam_gpu_tests::adapter().map(|a| a.get_info()).filter(|i| i.device_type != wgpu::DeviceType::Cpu) else {
         eprintln!("no GPU; skipping the foam field's app");
         return;
     };
