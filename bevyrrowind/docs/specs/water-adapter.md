@@ -119,8 +119,31 @@ heights and the placed objects (scripts: local `shots/rivers-2026-12-16/scripts`
 - **Docks and bridges.** The lowest town bridges (178-282 m from the head, origins 0.23-0.46 m over the sea) get 0.34-0.40 m more water,
   the docks at 784-790 m (origin 0.42 m) about 0.1 m. Whether a deck gets wet: to see in the game.
 - The other narrow waters found are inlets of the sea 26-43 m wide, plus short creeks: no river unless the owner names one.
-- **Extra rivers, optional:** cut into the original ground, so roads, buildings, plants and path points on the way must be
-  avoided. After the Odai; its own switch.
+- **Extra water:** the next section (owner 2026-12-17; replaces "extra rivers, optional, after the Odai").
+
+### Living water on the original map (owner 2026-12-17; design, nothing built)
+
+Owner: streams and altitude lakes on the original map too, hand-picked by region; "re-do that analysis after mods are installed. For example, the mod BCOM
+changes the city layout"; "some lakes can also be very very small. Vvardenfell is a small island after all". First piece: the Odai from a spring above Balmora to the sea.
+On by default, its own switch; the original data is never edited, all of it is a layer over it. Foyadas and Red Mountain stay dry.
+
+**Measured** (LAND heights, Morrowind.esm objects by their origin; scripts and map: local `shots/streams-2026-12-17/`): 10.9 km2 of land. 8.4 km of courses drain more than
+0.05 km2, 17 km more than 0.02; 7 % of the 8.4 km has something built within 5 m, 5 % a path point. 5.4 of the 8.4 km lie in the Ashlands and Molag Mar, 0.3 in the Ascadian
+Isles: drainage alone puts water in the wrong regions. Hollows at least 0.3 m deep with nothing built within 4 m and no path point, filled to the brim: 660 of 15-400 m2 (97 West
+Gash, 87 Ascadian Isles, 56 Grazelands), 128 of 400-2000 m2, 30 larger. The gully that drains into the Odai's head is the Caldera road, so the course runs east of it: `odai-spring.md` in the same folder.
+
+1. **Files, patchable by mods** (`base/`, through `sf_mods`): *region rules* (which kinds of water, how many, how large, optics); *named waters* (a pin, what it is meant to be, how far
+   it may move, flow); *bans* (an area without added water: for a mod that brings its own). One more pond, spring or ban = one more entry.
+2. **The site step runs on the world as installed:** the merged heights and every placed object and path of the whole load order, never on stored courses. Each water is checked
+   against buildings, doors, paths and other water, and is kept, moved within its reach, shrunk, or left out, in that order. The report says which and why, by name.
+3. **Again after mods change.** It is a bake step (`sf_bake`): its inputs are the heights and objects it read, so a changed mod list runs it again behind the start
+   screen before the menu (bake.md, "Incremental at start"), only for what the mod touched. The owner asked to *offer* it: a player can also keep the water as it was, or ask for a fresh pass, in Options. Choices are seeded by place, not by order: a mod in one town never moves a pond elsewhere.
+4. **Sizes from a puddle up.** A hollow without a spring is a still pool: a level and an outline, no simulation. Only water that runs is solved, and its result is saved per network.
+5. **Ground and things:** beds cut as a height layer over LAND, the same height stamps the 10x world uses (`sf_worldgen/src/stamps.rs`), applied in the original map's `terrain.tile` bake (the missing hook); plants in the water left out, small rocks kept; a ford where a path crosses (no deeper than people wade); nav tiles that changed are built again.
+6. **Magna Urbis** (`worldgen-water`) proposes lakes and courses; the raster of the original map is in its guide format already (3329 x 3073). Not run on it yet. Its valley carving is not used here.
+
+**Open:** a save made before the water changed (things and people left where water now stands); interiors whose door ends up under water (a hard "no" in step 2); cutting beds narrower than the 1.83 m grid.
+**Tests:** a synthetic land with a house moved onto a brook: the brook moves or goes, everything else is bit-identical; every door and path point of the real load order stays dry or wadeable.
 
 ### Generated water (guide worlds, FL-1..FL-7)
 

@@ -75,7 +75,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Plugin, PostUpdate, PreStartup};
 use bevy_asset::{embedded_asset, Assets, Handle, RenderAssetUsages};
-use bevy_camera::primitives::Aabb;
+use bevy_camera::primitives::{Aabb, Frustum};
 use bevy_camera::visibility::{NoFrustumCulling, Visibility};
 use bevy_camera::{Camera, MainPassResolutionOverride};
 use bevy_ecs::prelude::*;
@@ -91,7 +91,7 @@ use bevy_shader::load_shader_library;
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
 use sf_tunables::{Def, Group, Scope, Source, def};
-use sf_water::{origin_phase, reflection_plane, Cascades, OpticsMap, PlaneCandidate, SeaTransition, SeaWind, ShoreField, ShoreSettings, ShoreWaves, SpectrumParams, WaterOptics, H0, REPEAT_PERIOD};
+use sf_water::{mirror_plane, nearest_plane, origin_phase, WaterLevels, Cascades, OpticsMap, PlaneCandidate, SeaTransition, SeaWind, ShoreField, ShoreSettings, ShoreWaves, SpectrumParams, WaterOptics, H0, REPEAT_PERIOD};
 
 pub use material::{WaterExt, WaterKey, WaterMaterial, WaterParams};
 pub use flow::{
@@ -129,6 +129,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_BELOW,
     &WATER_TRANSLUCENT_FOG,
     &WATER_REFLECTION_SECOND_BOUNCE,
+    &WATER_REFLECTION_SLIP,
     &WATER_SHOW,
     &WATER_LENS,
     &sf_water::waterline::WATERLINE_GRID,
@@ -161,6 +162,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &fall::WATER_FALL_STREAK,
     &fall::WATER_FALL_RELIEF,
     &fall_foot::WATER_FALL_FOAM,
+    &fall_foot::WATER_FALL_FOAM_WIDTH,
     &fall_foot::WATER_FALL_PLUNGE,
     &fall_foot::WATER_FALL_PULSE_S,
     &fall_foot::WATER_FALL_NEAR,
@@ -335,7 +337,17 @@ pub struct WaterReflections {
     pub wave_distortion: f32,
     /// [`WATER_REFLECTION_SECOND_BOUNCE`].
     pub second_bounce: bool,
+    /// [`WATER_REFLECTION_SLIP`].
+    pub slip: f32,
 }
+
+/// `water.reflection.slip`: on sloping water, how far (radians) a mirror image may lie from its place before the sky's image takes
+/// over; gone at three times this. 0.02 is 1.1 degrees, some 27 of 1440 lines at a 60 degree view: less than a ripple moves it.
+pub const WATER_REFLECTION_SLIP: Def<f32> = def!(float "water.reflection.slip" = 0.02)
+    .range(0.002, 0.3)
+    .help("Sloping rivers: how far off (radians) a mirrored bank may lie before the sky's image replaces it (higher: more local reflections, less true)")
+    .source(Source::Guess)
+    .group(Group::Water);
 
 /// `water.reflection.second_bounce`: a ripple tilted so far that it reflects downwards sees more water, not the
 /// environment map's ground (a flat grey under the horizon): the ray bounces once more and goes on to the sky.
@@ -369,7 +381,7 @@ impl WaterShow {
 
 impl Default for WaterReflections {
     fn default() -> Self {
-        Self { sspr: true, wave_distortion: 0.6, second_bounce: WATER_REFLECTION_SECOND_BOUNCE.default_value() }
+        Self { sspr: true, wave_distortion: 0.6, second_bounce: WATER_REFLECTION_SECOND_BOUNCE.default_value(), slip: WATER_REFLECTION_SLIP.default_value() }
     }
 }
 
@@ -561,13 +573,29 @@ pub struct WaterMeshSurface {
     pub look: WaterLook,
     /// A falling sheet ([`Self::falling`]): nothing mirrors in its plane.
     pub falls: bool,
+    /// Water that slopes ([`Self::sloping`]): the levels of the whole of it, shared by its tiles. `None`: level, one plane.
+    pub levels: Option<Arc<WaterLevels>>,
 }
 
 impl WaterMeshSurface {
     /// Still water on `mesh`: a pool's wind ripples ([`WaterSurface::pool`]'s chop).
     #[must_use]
     pub fn still(mesh: Handle<Mesh>, look: WaterLook) -> Self {
-        Self { mesh, chop: WaterSurface::pool(0.0, look).chop, look, falls: false }
+        Self { mesh, chop: WaterSurface::pool(0.0, look).chop, look, falls: false, levels: None }
+    }
+
+    /// A tile of a water that slopes. All tiles of one water share `levels` (around the tiles' own origin): its mirror plane follows
+    /// what the camera sees ([`sf_water::mirror_plane`]), a pixel too far from that plane keeps the environment map
+    /// ([`WATER_REFLECTION_SLIP`]), and the water's passes rest while no tile is in view or near.
+    #[must_use]
+    pub fn sloping(mesh: Handle<Mesh>, look: WaterLook, levels: Arc<WaterLevels>) -> Self {
+        Self { levels: Some(levels), ..Self::still(mesh, look) }
+    }
+
+    /// Part of a water that slopes: drawn with one material for all tiles of a look, another for all its sheets, as none of its
+    /// parameters is its own.
+    fn slopes(&self) -> bool {
+        self.falls || self.levels.is_some()
     }
 
     /// Water in free fall on `mesh`, with [`mesh::ATTRIBUTE_WATER_FLOW`], normals, [`mesh::ATTRIBUTE_WATER_FALL`] and
@@ -1202,21 +1230,37 @@ fn water_material(images: &WaterImages, mesh: bool) -> WaterMaterial {
 fn attach_mesh_surface(
     mut commands: Commands,
     new: Query<(Entity, &WaterMeshSurface), Without<MeshMaterial3d<WaterMaterial>>>,
-    mut changed: Query<(&WaterMeshSurface, &mut Mesh3d), (Changed<WaterMeshSurface>, With<MeshMaterial3d<WaterMaterial>>)>,
+    mut changed: Query<(&WaterMeshSurface, &mut Mesh3d, &mut MeshMaterial3d<WaterMaterial>), (Changed<WaterMeshSurface>, With<MeshMaterial3d<WaterMaterial>>)>,
     meshes: Res<Assets<Mesh>>,
     mut materials: ResMut<Assets<WaterMaterial>>,
     images: Option<Res<WaterImages>>,
+    mut shared: Local<Vec<(WaterLook, f32, bool, Handle<WaterMaterial>)>>,
 ) {
     use bevy_camera::primitives::MeshAabb;
     let Some(images) = images else { return };
+    // Each material is uploaded and bound anew every frame: the tiles and sheets of sloping waters share one for each look.
+    let mut material = |body: &WaterMeshSurface| {
+        if !body.slopes() {
+            return materials.add(water_material(&images, true));
+        }
+        if let Some((.., m)) = shared.iter().find(|(look, chop, falls, _)| *look == body.look && *falls == body.falls && chop.to_bits() == body.chop.to_bits()) {
+            return m.clone();
+        }
+        let m = materials.add(water_material(&images, true));
+        shared.push((body.look, body.chop, body.falls, m.clone()));
+        m
+    };
     for (e, body) in &new {
         let mut entity = commands.entity(e);
-        entity.try_insert((Mesh3d(body.mesh.clone()), MeshMaterial3d(materials.add(water_material(&images, true))), NotShadowCaster, DrawBand::Refractive));
+        entity.try_insert((Mesh3d(body.mesh.clone()), MeshMaterial3d(material(body)), NotShadowCaster, DrawBand::Refractive));
         if let Some(aabb) = meshes.get(&body.mesh).and_then(MeshAabb::get_aabb) {
             entity.try_insert(aabb);
         }
     }
-    for (body, mut mesh) in &mut changed {
+    for (body, mut mesh, mut drawn) in &mut changed {
+        if body.slopes() {
+            drawn.set_if_neq(MeshMaterial3d(material(body)));
+        }
         if mesh.0 != body.mesh {
             mesh.0 = body.mesh.clone();
         }
@@ -1234,6 +1278,8 @@ struct Shared<'a> {
     cascades: usize,
     /// SSPR this frame: (plane level, texel scale, wave distortion).
     reflection: Option<(f32, u32, f32)>,
+    /// [`WaterReflections::slip`].
+    slip: f32,
     second_bounce: bool,
     show: WaterShow,
     /// The shore waves of this sea state on the shore field (W-GERSTNER), and last frame's time.
@@ -1264,9 +1310,9 @@ fn render_xz(p: DVec2, cell: IVec3) -> Vec2 {
     Vec2::new((p.x - f64::from(cell.x) * g) as f32, (p.y - f64::from(cell.z) * g) as f32)
 }
 
-/// The water's parameters for one surface this frame (`surface`: `None` for the ocean).
+/// The water's parameters for one surface this frame (`surface`: `None` for the ocean; `slopes`: [`WaterMeshSurface::slopes`]).
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::too_many_lines)] // one long struct literal
-fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> WaterParams {
+fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: bool) -> WaterParams {
     let frame = s.frame;
     let spectrum = s.spectrum;
     let mut phase = [Vec2::ZERO; MAX_CASCADES];
@@ -1367,11 +1413,13 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>) -> Water
         reactive2: s.reactive[1],
         regions,
         reflection: match s.reflection {
-            // Only the surface at the mirrored level reads the SSPR; others keep the environment map.
-            Some((plane, scale, distortion)) if (level - plane).abs() < 0.01 => Vec4::new(distortion, scale as f32, plane, 0.0),
+            // Only the level surface at the mirrored level reads the SSPR; others keep the environment map. Sloping water decides it
+            // for each pixel (`mirror`).
+            Some((plane, scale, distortion)) if slopes || (level - plane).abs() < 0.01 => Vec4::new(distortion, scale as f32, plane, 0.0),
             _ => Vec4::ZERO,
         }
         .with_w(f32::from(u8::from(s.second_bounce))),
+        mirror: Vec4::new(if slopes { s.slip.max(1e-4) } else { 0.0 }, 0.0, 0.0, 0.0),
         looks,
     }
 }
@@ -1408,12 +1456,48 @@ fn shore_waves_now(spectrum: &OceanSpectrum, settings: ShoreSettings, w: f32, ca
     cache.as_ref().map_or_else(ShoreWaves::default, |(_, _, [from, to])| ShoreWaves::blend(from, to, w))
 }
 
+/// A sloping water of which tiles show this frame.
+struct Sloping {
+    levels: Arc<WaterLevels>,
+    at: Vec3,
+    /// Round its tiles.
+    lo: Vec3,
+    hi: Vec3,
+    /// Its own mirror plane; the middle of its box while the camera is under all of it.
+    level: f32,
+}
+
+/// The sloping waters the mirror plane is made from, the nearest (a capacity: past the eighth its weight is nothing).
+const MIRROR_WATERS: usize = 8; // tunables: const (capacity: as many planes as the sky visibility reads)
+
+impl Sloping {
+    fn add(list: &mut Vec<Self>, levels: &Arc<WaterLevels>, at: Vec3, [lo, hi]: [Vec3; 2]) {
+        match list.iter_mut().find(|s| Arc::ptr_eq(&s.levels, levels)) {
+            Some(s) => (s.lo, s.hi) = (s.lo.min(lo), s.hi.max(hi)),
+            None => list.push(Self { levels: levels.clone(), at, lo, hi, level: 0.0 }),
+        }
+    }
+
+    /// Their common plane for a camera, nearest first; gives each its own level too.
+    fn plane(list: &mut Vec<Self>, camera: &GlobalTransform) -> Option<sf_water::MirrorPlane> {
+        let (eye, forward) = (camera.translation(), Vec3::from(camera.forward()));
+        list.sort_by(|a, b| eye.distance(eye.clamp(a.lo, a.hi)).total_cmp(&eye.distance(eye.clamp(b.lo, b.hi))));
+        list.truncate(MIRROR_WATERS);
+        let mut only = None;
+        for s in list.iter_mut() {
+            only = mirror_plane(eye, forward, &[(&*s.levels, s.at)]);
+            s.level = only.map_or(f32::midpoint(s.lo.y, s.hi.y), |p| p.level);
+        }
+        if list.len() < 2 { only } else { mirror_plane(eye, forward, &list.iter().map(|s| (&*s.levels, s.at)).collect::<Vec<_>>()) }
+    }
+}
+
 /// Material parameters, and the render world's per-frame state (FFT tier and amortisation).
 #[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity, clippy::too_many_lines)]
 fn drive(
     (frame, spectrum, look, clip, quality): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>),
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
-    (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>, Res<WaterGateSettings>),
+    (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>, Option<&Frustum>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
     (images, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     mut surfaces: Query<(&MeshMaterial3d<WaterMaterial>, Option<&WaterSurface>, Has<OceanSurface>, BodyMesh, &mut Visibility, &bevy_camera::visibility::InheritedVisibility)>,
@@ -1426,19 +1510,40 @@ fn drive(
 ) {
     let Some(images) = images else { return };
     let cascades = spectrum.cascades.len().min(MAX_CASCADES).min(quality.cascades());
-    // SSPR plane: the nearest shown body below the camera (sf_water::reflection_plane).
+    // SSPR plane: the nearest shown body below the camera (sf_water::nearest_plane), a sloping water where it is seen best.
+    let mut sloping: Vec<Sloping> = Vec::new();
     let candidates: Vec<PlaneCandidate> = surfaces
         .iter()
         .filter_map(|(_, surface, ocean, mesh, _, inherited)| match WaterBody::of(surface, ocean, mesh) {
             WaterBody::Ocean => frame.enabled.then_some(PlaneCandidate { level: frame.level, bounds: None }),
             WaterBody::Surface(w) => inherited.get().then_some(PlaneCandidate { level: w.level, bounds: w.bounds }),
+            WaterBody::Mesh(_, world) if let Some(levels) = mesh.0.and_then(|m| m.levels.as_ref()) => {
+                if inherited.get() && let Some((_, at)) = mesh.1 {
+                    Sloping::add(&mut sloping, levels, at.translation(), world);
+                }
+                None
+            }
             WaterBody::Mesh(w, world) => inherited.get().then_some(PlaneCandidate { level: w.level, bounds: Some([Vec2::new(world[0].x, world[0].z), Vec2::new(world[1].x, world[1].z)]) }),
             WaterBody::Fall(..) | WaterBody::Pending => None,
         })
         .collect();
-    let plane = cameras.iter().next().and_then(|(c, _)| reflection_plane(c.translation(), &candidates));
+    let view = cameras.iter().next().map(|(c, ..)| *c);
+    let flat = view.and_then(|c| nearest_plane(c.translation(), &candidates));
+    let slope = view.and_then(|c| Sloping::plane(&mut sloping, &c));
+    let plane = match (flat, slope) {
+        (Some((d, _)), Some(s)) if s.distance < d => Some(s.level),
+        (None, Some(s)) => Some(s.level),
+        (flat, _) => flat.map(|(_, level)| level),
+    };
     // The same shown bodies are the points the sky visibility gives the water (BG-279).
-    let shown: Vec<RefractivePlane> = candidates.iter().map(|c| RefractivePlane { level: c.level, bounds: c.bounds }).collect();
+    let mut shown: Vec<RefractivePlane> = candidates.iter().map(|c| RefractivePlane { level: c.level, bounds: c.bounds }).collect();
+    if let Some(c) = view.filter(|_| !sloping.is_empty()) {
+        // Its readers take the first few: the nearest first. One plane for each sloping water.
+        shown.extend(sloping.iter().map(|s| RefractivePlane { level: s.level, bounds: Some([Vec2::new(s.lo.x, s.lo.z), Vec2::new(s.hi.x, s.hi.z)]) }));
+        let eye = c.translation();
+        let far = |p: &RefractivePlane| { let at = Vec2::new(eye.x, eye.z); p.bounds.map_or(0.0, |[lo, hi]| at.distance(at.clamp(lo, hi))).hypot(p.level - eye.y) };
+        shown.sort_by(|a, b| far(a).total_cmp(&far(b)));
+    }
     planes.set_if_neq(RefractivePlanes(shown));
     // The shore waves follow the sea state, blended through a transition as the FFT is (W-WIND).
     let weight = spectrum.weight(frame.time);
@@ -1452,6 +1557,7 @@ fn drive(
     let foam = foam::slots(&foam_settings);
     let shared = Shared {
         reflection,
+        slip: reflections.slip,
         second_bounce: reflections.second_bounce,
         show: *show,
         shore_waves: sw,
@@ -1473,14 +1579,17 @@ fn drive(
         caustics: *caustics,
     };
     let mut primary: Option<(u8, WaterParams)> = None;
-    let (mut any, mut sea_shown) = (false, false);
+    let (mut any, mut seen, mut sea_shown) = (false, false, false);
+    // Sloping waters keep the passes on only where they are in view, or so near that the fine foam round the camera lies on them.
+    let near = 0.5 * f32::from(u16::try_from(foam_field::FIELD_PX).unwrap_or(u16::MAX)) * field_settings.texel_m[0];
+    let mut slopes_at: Vec<[Vec3; 2]> = Vec::new();
+    let mut done: Vec<bevy_asset::AssetId<WaterMaterial>> = Vec::new();
     for (handle, surface, ocean, mesh, mut visibility, inherited) in &mut surfaces {
         let body = WaterBody::of(surface, ocean, mesh);
-        let p = match &body {
-            WaterBody::Surface(w) | WaterBody::Mesh(w, _) | WaterBody::Fall(w, _) => params(&shared, &w.look, Some(w)),
-            WaterBody::Ocean => params(&shared, &look, None),
-            WaterBody::Pending => continue,
-        };
+        if matches!(body, WaterBody::Pending) {
+            continue;
+        }
+        let slopes = surface.is_none() && mesh.0.is_some_and(WaterMeshSurface::slopes);
         let is_ocean = matches!(body, WaterBody::Ocean);
         if is_ocean {
             let want = if frame.enabled { Visibility::Inherited } else { Visibility::Hidden };
@@ -1492,11 +1601,28 @@ fn drive(
         if !shown {
             continue;
         }
-        any = true;
+        match &body {
+            WaterBody::Mesh(_, world) | WaterBody::Fall(_, world) if slopes => slopes_at.push(*world),
+            _ => (any, seen) = (true, true),
+        }
         sea_shown |= is_ocean;
         // The passes' uniform: the ocean's, else the first clipmap body's, else a mesh body's (whose
         // flat params never place the velocity redraw's clipmap: `WaterRender::clipmap`).
         let rank = body.rank();
+        // (One material for many tiles: once.)
+        if slopes && done.contains(&handle.0.id()) && primary.is_some_and(|(r, _)| r <= rank) {
+            continue;
+        }
+        done.push(handle.0.id());
+        let p = match &body {
+            WaterBody::Surface(w) | WaterBody::Mesh(w, _) => params(&shared, &w.look, Some(w), slopes),
+            // Nothing mirrors in a falling sheet but the sky.
+            WaterBody::Fall(w, _) => {
+                let p = params(&shared, &w.look, Some(w), false);
+                WaterParams { reflection: Vec4::W * p.reflection.w, ..p }
+            }
+            WaterBody::Ocean | WaterBody::Pending => params(&shared, &look, None, false),
+        };
         if primary.is_none_or(|(r, _)| rank < r) {
             primary = Some((rank, p));
         }
@@ -1519,10 +1645,17 @@ fn drive(
             m.extension = WaterExt::new(&images, p).with_mesh(m.extension.mesh);
         }
     }
+    if !slopes_at.is_empty() && !seen {
+        for (c, _, frustum) in &cameras {
+            let eye = c.translation();
+            seen |= gate::sees(eye, frustum, clip.skirt, gate_settings.margin_m, &slopes_at);
+            any |= seen || slopes_at.iter().any(|[lo, hi]| eye.distance(eye.clamp(*lo, *hi)) < near);
+        }
+    }
     // FFT tier: the cascades this frame. On High the two swell cascades (256 m, 64 m) alternate,
     // so three of four run each frame; the chop runs every frame. The visibility gate (CW-10a)
     // idles it while no camera sees water and runs every cascade on an idle tick and on re-entry.
-    let any_open = cameras.iter().any(|(_, g)| g.is_none_or(WaterGate::in_frustum));
+    let any_open = cameras.iter().any(|(_, g, _)| g.is_none_or(WaterGate::in_frustum));
     let plan = fft_clock.plan(gate_settings.enabled, any_open, frame.time, gate_settings.idle_fft_s);
     let (count, k) = (u32::try_from(cascades).unwrap_or(0), clock.0);
     clock.0 += 1;
@@ -1537,10 +1670,11 @@ fn drive(
     let cycles_t = (frame.time.rem_euclid(REPEAT_PERIOD) / REPEAT_PERIOD) as f32;
     let n = images.resolution;
     let clipmap = primary.is_none_or(|(rank, _)| rank < WaterBody::MESH_RANK);
-    let p = primary.map_or_else(|| params(&shared, &look, None), |(_, p)| p);
+    let p = primary.map_or_else(|| params(&shared, &look, None, false), |(_, p)| p);
     #[allow(clippy::cast_possible_truncation)]
     let next = render::WaterRender {
         active: any,
+        seen,
         clipmap,
         fft_run: plan.run,
         fft_copy_before: plan.copy_before,

@@ -33,6 +33,12 @@ pub const MIN_HEIGHT: f32 = 0.01;
 /// environment map only).
 #[must_use]
 pub fn reflection_plane(camera: Vec3, bodies: &[PlaneCandidate]) -> Option<f32> {
+    nearest_plane(camera, bodies).map(|(_, level)| level)
+}
+
+/// [`reflection_plane`]'s body: (its distance from the camera, its level).
+#[must_use]
+pub fn nearest_plane(camera: Vec3, bodies: &[PlaneCandidate]) -> Option<(f32, f32)> {
     bodies
         .iter()
         .filter(|b| b.level < camera.y)
@@ -43,7 +49,6 @@ pub fn reflection_plane(camera: Vec3, bodies: &[PlaneCandidate]) -> Option<f32> 
             (d, b.level)
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, level)| level)
 }
 
 /// `p` mirrored in the plane `y = level`.

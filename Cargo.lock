@@ -10165,16 +10165,21 @@ name = "sf_water"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
+ "postcard",
+ "rayon",
  "rustfft",
  "serde",
  "serde_json",
  "sf_atmos",
+ "sf_bake",
  "sf_coords",
+ "sf_level",
  "sf_records",
  "sf_terrain",
  "sf_tunables",
  "sf_world",
  "spade",
+ "tempfile",
 ]
 
 [[package]]

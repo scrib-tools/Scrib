@@ -189,3 +189,7 @@ and opaque (no translucents, nothing off screen: the environment map fills in; t
 
 `superfargoth/docs/specs/terrain.md` (Data model, Interfaces, Industry comparison), `water.md` (Ocean surface, Shoreline
 and depth colour, Water pass, Rivers, Crate split), `bevyrrowind/docs/specs/water-adapter.md`, `world-adapter.md`.
+
+**River tiles and their mirror** (RF-6): `NetworkMesh::tiles` (`water.network.tile_m`) cuts a network's surface into `WaterMeshSurface::sloping` tiles that share one `WaterLevels` and one material (their falling sheets another, without a mirror). `sf_water/src/mirror.rs` `mirror_plane`: the mean level of the water near the camera, weighted by distance and view; `mirror_share` (also in `water_common.wesl`) fades each pixel to the environment map by how far its image slips (`water.reflection.slip`). `drive` rests the view passes while no tile is in view, the rest of the chain while none is near either. Level bodies keep the exact-level rule.
+
+**Many simulated waters** (RF-6): `WaterNetworks` in `mw_environment_bevy/src/water_network.rs` keeps every network by id for the app's life; one worker solves them in turn, `place` spawns them at each world entry. The query (`sf_water/src/query.rs` `network_over`) finds them by box; where two overlap, priority then id decides. The worker builds the meshes, `arrive` only stores them; false-colour views are made when `water.network.show` asks. The water map thread rests while carried foam and rings are both off.

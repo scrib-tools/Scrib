@@ -7,15 +7,16 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 use glam::DVec2;
 
+use serde::{Deserialize, Serialize};
+
 use super::falls::{self, Cut, Edge, Kept};
-use super::{NetworkError, NetworkInput, NetworkSettings};
+use super::save::GroundTile;
+use super::{Inflow, NetworkError, NetworkInput, NetworkSettings, Pool};
 
 /// Fine cells water may run ahead between two grids.
 const REACH: u32 = 8; // tunables: const (maths: more only saves rebuilding the grid)
 /// Widest lateral spread of the first guess, in guessed depths.
 const GUESS_WIDTH: f64 = 8.0; // tunables: const (maths: first guess only, the solve widens or drains it)
-/// Ground the search for a way out may cross, fine cells.
-const SEARCH_CELLS: usize = 20_000_000; // tunables: const (capacity: ends a search on ground with no way out)
 /// Bed relief a coarse cell may hide, as a share of the water over it.
 const RELIEF: f64 = 0.5; // tunables: const (maths: above it the cell's mean bed misstates its section)
 const GRAVITY: f64 = 9.81; // tunables: const (physics)
@@ -51,16 +52,32 @@ impl Hasher for Mix {
     }
 }
 
+/// The ground at the middle of a cell, NaN where the world ends. The solver reads it here and nowhere else.
+pub(super) fn height(ground: &dyn Fn(DVec2) -> Option<f64>, node: Node, cell: f64) -> f64 {
+    let p = (DVec2::new(f64::from(node.0), f64::from(node.1)) + 0.5) * cell;
+    ground(p).filter(|b| b.is_finite()).unwrap_or(f64::NAN)
+}
+
+/// What [`pour`] left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dropped {
+    /// By its place in the input.
+    Inflow(usize),
+    Pool,
+}
+
 /// The ground on the fine lattice, read once per cell.
 pub(super) struct Ground<'a> {
     pub input: &'a NetworkInput<'a>,
     pub cell: f64,
     seen: Map<Node, f64>,
+    /// Inflows that bring no water, by their place in the list, and why ([`pour`]).
+    pub dropped: Vec<(Dropped, NetworkError)>,
 }
 
 impl<'a> Ground<'a> {
     pub fn new(input: &'a NetworkInput<'a>, cell: f64) -> Self {
-        Self { input, cell, seen: Map::default() }
+        Self { input, cell, seen: Map::default(), dropped: Vec::new() }
     }
 
     /// Centre of a square of 2^`level` fine cells.
@@ -75,9 +92,13 @@ impl<'a> Ground<'a> {
 
     /// `None` where the world ends.
     pub fn bed(&mut self, node: Node) -> Option<f64> {
-        let p = self.centre(node, 0);
-        let ground = self.input.ground;
-        Some(*self.seen.entry(node).or_insert_with(|| ground(p).filter(|b| b.is_finite()).unwrap_or(f64::NAN))).filter(|b| !b.is_nan())
+        let (ground, cell) = (self.input.ground, self.cell);
+        Some(*self.seen.entry(node).or_insert_with(|| height(ground, node, cell))).filter(|b| !b.is_nan())
+    }
+
+    /// Where the ground was looked at: what the water depends on.
+    pub fn tiles(&self) -> Vec<GroundTile> {
+        GroundTile::of(self.cell, self.seen.keys())
     }
 
     /// The level water is held at in `node` by an outlet.
@@ -113,62 +134,87 @@ pub(super) fn guess_depth(discharge: f64) -> f64 {
 }
 
 /// The first guess of the water: from each inflow the lowest ground is followed, hollows filled to their brim, until an
-/// outlet or water found before. Fine cell -> level.
+/// outlet or water found before. Fine cell -> level. An inflow without a way out, a pool that never ends: left out ([`Ground::dropped`]); an error
+/// only when no water is left.
 pub(super) fn pour(ground: &mut Ground<'_>, settings: &NetworkSettings) -> Result<Map<Node, f64>, NetworkError> {
     let mut water: Map<Node, f64> = Map::default();
     let input = ground.input;
     for pool in input.pools {
-        let start = ground.node(pool.at);
-        let mut queue = VecDeque::from([start]);
-        while let Some(n) = queue.pop_front() {
-            if water.contains_key(&n) || ground.bed(n).is_none_or(|b| b >= pool.level) {
-                continue;
-            }
-            if water.len() > SEARCH_CELLS {
-                return Err(NetworkError::NoWayOut(pool.at));
-            }
-            water.insert(n, pool.level);
-            queue.extend(sides(n));
+        match stand(ground, &water, pool, settings) {
+            Ok(own) => water.extend(own),
+            Err(why) => ground.dropped.push((Dropped::Pool, why)),
         }
     }
-    for inflow in input.inflows {
-        let nodes = ground.nodes_in(&inflow.area);
-        let at = inflow.area.middle();
-        let start = nodes.iter().copied().min_by(|&a, &b| ground.bed(a).unwrap_or(f64::MAX).total_cmp(&ground.bed(b).unwrap_or(f64::MAX))).ok_or(NetworkError::NoGround(at))?;
-        let mut found: Map<Node, f64> = Map::default();
-        let mut queue = BinaryHeap::from([Reverse((Height(ground.bed(start).unwrap_or(0.0)), start))]);
-        let mut queued: Set<Node> = Set::from_iter([start]);
-        let end = loop {
-            let Some(Reverse((Height(bed), n))) = queue.pop() else { return Err(NetworkError::NoWayOut(at)) };
-            if found.len() > SEARCH_CELLS {
-                return Err(NetworkError::NoWayOut(at));
-            }
-            found.insert(n, bed);
-            if let Some(level) = water.get(&n).copied().or_else(|| ground.held(n)) {
-                break (n, level);
-            }
-            for s in sides(n) {
-                if let Some(b) = ground.bed(s).filter(|_| queued.insert(s)) {
-                    queue.push(Reverse((Height(b), s)));
-                }
-            }
-        };
-        // Back from the way out: a place stands at least as high as the highest ground between.
-        let depth = guess_depth(inflow.discharge);
-        let mut queue = BinaryHeap::from([Reverse((Height(end.1), end.0))]);
-        let mut wet: Vec<(Node, f64)> = Vec::new();
-        found.remove(&end.0);
-        while let Some(Reverse((Height(level), n))) = queue.pop() {
-            wet.push((n, level + depth));
-            for s in sides(n) {
-                if let Some(bed) = found.remove(&s) {
-                    queue.push(Reverse((Height(level.max(bed)), s)));
-                }
+    for (i, inflow) in input.inflows.iter().enumerate() {
+        if let Err(why) = follow(ground, &mut water, inflow, settings) {
+            ground.dropped.push((Dropped::Inflow(i), why));
+        }
+    }
+    match ground.dropped.first() {
+        Some((_, why)) if water.is_empty() => Err(*why),
+        _ => Ok(water),
+    }
+}
+
+/// The cells one pool covers that `water` does not have yet.
+fn stand(ground: &mut Ground<'_>, water: &Map<Node, f64>, pool: &Pool, settings: &NetworkSettings) -> Result<Map<Node, f64>, NetworkError> {
+    let start = ground.node(pool.at);
+    if ground.bed(start).is_none() {
+        return Err(NetworkError::NoGround(pool.at));
+    }
+    let mut own: Map<Node, f64> = Map::default();
+    let mut queue = VecDeque::from([start]);
+    while let Some(n) = queue.pop_front() {
+        if own.contains_key(&n) || water.contains_key(&n) || ground.bed(n).is_none_or(|b| b >= pool.level) {
+            continue;
+        }
+        if own.len() >= settings.search_cells as usize {
+            return Err(NetworkError::SearchLimit(pool.at));
+        }
+        own.insert(n, pool.level);
+        queue.extend(sides(n));
+    }
+    Ok(own)
+}
+
+/// The way of one inflow's water, added to `water`.
+fn follow(ground: &mut Ground<'_>, water: &mut Map<Node, f64>, inflow: &Inflow, settings: &NetworkSettings) -> Result<(), NetworkError> {
+    let nodes = ground.nodes_in(&inflow.area);
+    let at = inflow.area.middle();
+    let start = nodes.iter().copied().min_by(|&a, &b| ground.bed(a).unwrap_or(f64::MAX).total_cmp(&ground.bed(b).unwrap_or(f64::MAX))).ok_or(NetworkError::NoGround(at))?;
+    let mut found: Map<Node, f64> = Map::default();
+    let mut queue = BinaryHeap::from([Reverse((Height(ground.bed(start).unwrap_or(0.0)), start))]);
+    let mut queued: Set<Node> = Set::from_iter([start]);
+    let end = loop {
+        let Some(Reverse((Height(bed), n))) = queue.pop() else { return Err(NetworkError::NoWayOut(at)) };
+        if found.len() >= settings.search_cells as usize {
+            return Err(NetworkError::SearchLimit(at));
+        }
+        found.insert(n, bed);
+        if let Some(level) = water.get(&n).copied().or_else(|| ground.held(n)) {
+            break (n, level);
+        }
+        for s in sides(n) {
+            if let Some(b) = ground.bed(s).filter(|_| queued.insert(s)) {
+                queue.push(Reverse((Height(b), s)));
             }
         }
-        spread(ground, &mut water, wet, count(GUESS_WIDTH * depth / ground.cell), settings);
+    };
+    // Back from the way out: a place stands at least as high as the highest ground between.
+    let depth = guess_depth(inflow.discharge);
+    let mut queue = BinaryHeap::from([Reverse((Height(end.1), end.0))]);
+    let mut wet: Vec<(Node, f64)> = Vec::new();
+    found.remove(&end.0);
+    while let Some(Reverse((Height(level), n))) = queue.pop() {
+        wet.push((n, level + depth));
+        for s in sides(n) {
+            if let Some(bed) = found.remove(&s) {
+                queue.push(Reverse((Height(level.max(bed)), s)));
+            }
+        }
     }
-    Ok(water)
+    spread(ground, water, wet, count(GUESS_WIDTH * depth / ground.cell), settings);
+    Ok(())
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -209,7 +255,7 @@ impl Ord for Height {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Cell {
     pub node: Node,
     pub level: u8,
@@ -222,7 +268,7 @@ pub(super) struct Cell {
     pub rim: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Face {
     /// The flow is counted from `a` to `b`, `b` on the +axis side.
     pub a: u32,
@@ -247,7 +293,7 @@ impl Face {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Grid {
     pub cell: f64,
     pub cells: Vec<Cell>,
@@ -256,6 +302,8 @@ pub(super) struct Grid {
     pub face_at: Vec<u32>,
     pub face_of: Vec<u32>,
     pub neighbour: Vec<u32>,
+    /// By size and place; not saved, see [`Self::reindex`].
+    #[serde(skip)]
     pub index: Map<(u8, Node), u32>,
     /// The faces that fall: the edge the water goes over, the face, the node it lands at.
     pub falls: Vec<(Edge, usize, Node)>,
@@ -409,6 +457,12 @@ impl Grid {
             }
         }
         self.cells[first..].iter().map(|c| (c.held.unwrap_or(c.bed), c.bed))
+    }
+
+    /// Finds the cells again after a load.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn reindex(&mut self) {
+        self.index = self.cells.iter().enumerate().map(|(i, c)| ((c.level, c.node), i as u32)).collect();
     }
 
     pub fn span(&self, cell: usize) -> std::ops::Range<usize> {

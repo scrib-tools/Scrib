@@ -10,10 +10,14 @@ doctest = false
 
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
+# The solved network on disk (`network::save`): its encoding, its store, the solve's own thread.
+postcard.workspace = true
+rayon.workspace = true
 rustfft.workspace = true
 serde.workspace = true
 # Froxel layout + integrate step of the underwater shafts (U6, Bevy-free core).
 sf_atmos.workspace = true
+sf_bake.workspace = true
 sf_coords.workspace = true
 sf_records.workspace = true
 sf_terrain.workspace = true
@@ -24,6 +28,9 @@ spade.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+# A level's land as a network's ground (`network::measure_tests`).
+sf_level.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

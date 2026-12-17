@@ -1,16 +1,20 @@
-//! One simulated water (RF-6, `water-river-flow.md`) in the game: a host gives the ground, the springs and the drains
-//! ([`Waters`]); the solve runs on a worker thread, then the network's one mesh is drawn as a [`WaterMeshSurface`] and
-//! the same water answers the CPU query (wading, swimming, floating). No kinds of water: whatever the ground makes.
+//! The simulated waters (RF-6, `water-river-flow.md`) in the game, as many as a world has: a host gives each its ground, springs,
+//! drains and pools ([`Waters`]); one worker thread solves them one after another, then each network's mesh is drawn as a
+//! [`WaterMeshSurface`] and the same water answers the CPU query (wading, swimming, floating). [`WaterNetworks`] keeps the result for
+//! the app's life; its entities are spawned under the worldspace's root each time the world is entered. No kinds of water:
+//! whatever the ground makes.
 //!
 //! [`SHOW`] paints the surface in false colours instead (level, speed, agitation), each from 0 (its lowest, for the
 //! level) in blue to its 99th percentile in red; [`NetworkStatus`] says it in one line.
 
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::Instant;
 
 use bevy_app::{App, Update};
-use bevy_asset::{Assets, RenderAssetUsages};
+use bevy_asset::{Assets, Handle, RenderAssetUsages};
 use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info, warn};
@@ -21,14 +25,16 @@ use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
+use sf_water::network::save::{Answer, NetworkJob, solve_or_load};
+pub use sf_water::network::save::{GroundFn, folder};
 use sf_water::network::spray::Spray;
-use sf_water::network::{self, Inflow, NetworkError, Outlet, Rest};
-use sf_water::{Fall, FallSheet, SheetSettings, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
+use sf_water::network::{self, Inflow, NetworkError, Outlet, Pool, Rest};
+use sf_water::{Fall, FallSheet, SheetSettings, WaterLevels, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
 use sf_water_bevy::fall::WaterFallSettings;
 use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
 pub use sf_water_fx_bevy::ShadeMarch;
 use sf_world::WorldspaceId;
-use sf_world_bevy::WorldspaceRegistry;
+use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
 use sf_world_bevy::big_space::prelude::Stationary;
 
 /// What [`SHOW`] offers, in the order of [`paint`]'s quantities after the water itself.
@@ -45,56 +51,136 @@ pub const SHOW: Def<&'static str> = def!(choice "water.network.show" = "water")
 /// This module's tunables (the app's catalog).
 pub const TUNABLES: &[&dyn AnyDef] = &[&SHOW];
 
-/// The ground's height at a world XZ, `None` where the world ends.
-pub type GroundFn = Arc<dyn Fn(DVec2) -> Option<f64> + Send + Sync>;
-
 /// One connected water to run until it rests.
 #[derive(Clone)]
 pub struct Waters {
+    /// Its name: the query's body id. A second one with the same id takes the first one's place.
+    pub id: RecordId,
     pub worldspace: WorldspaceId,
     pub ground: GroundFn,
     pub inflows: Vec<Inflow>,
     pub outlets: Vec<Outlet>,
+    /// Standing water to start from: a lake nothing flows through.
+    pub pools: Vec<Pool>,
     /// Smallest cell; `None`: `water.network.cell_m`.
     pub cell_m: Option<f64>,
+    /// Where this water is kept once it rests, a folder of its own; `None`: run at every start.
+    pub folder: Option<PathBuf>,
 }
 
 struct Solved {
-    network: Network,
-    mesh: NetworkMesh,
+    network: Arc<Network>,
+    /// All that is drawn, made on the worker: the frame it arrives in only stores it.
+    drawn: Vec<Mesh>,
+    levels: Arc<WaterLevels>,
+    sheet_meshes: Vec<Mesh>,
+    mesh: Box<NetworkMesh>,
+    ranges: [[f32; 2]; 3],
     sheets: Vec<FallSheet>,
+    sprays: Vec<Spray>,
+    feet: Vec<Vec<network::foot::Foot>>,
     origin: DVec2,
     seconds: f64,
+    loaded: bool,
 }
 
-#[derive(Resource)]
-struct Job {
+/// What the worker is asked, and what it answers; the number tells a water from an earlier one of the same id.
+type Asked = (u64, Waters, NetworkSettings);
+type Answered = (u64, RecordId, Result<Solved, String>);
+
+/// What is drawn of a water: made once, spawned at every entry of its world.
+struct Kept {
+    surface: Vec<Handle<Mesh>>,
+    levels: Arc<WaterLevels>,
+    /// What the false-colour views are painted from, once [`SHOW`] asks for one.
+    mesh: Box<NetworkMesh>,
+    sheets: Vec<Handle<Mesh>>,
+    sprays: Vec<Spray>,
+    feet: Vec<Vec<network::foot::Foot>>,
+    falls: NetworkFalls,
+}
+
+struct Entry {
+    number: u64,
     worldspace: WorldspaceId,
     /// For what the land shades ([`shade`]).
     ground: GroundFn,
-    work: Option<JoinHandle<Result<Solved, NetworkError>>>,
+    status: NetworkStatus,
+    kept: Option<Kept>,
+    /// The worldspace root its entities stand under; another one: the world was entered again.
+    root: Option<Entity>,
+    /// Which false-colour views stand there.
+    painted: [bool; 3],
 }
+
+/// Every simulated water of the app, by id.
+#[derive(Resource)]
+pub struct WaterNetworks {
+    list: BTreeMap<RecordId, Entry>,
+    settings: NetworkSettings,
+    ask: mpsc::Sender<Asked>,
+    answers: Mutex<mpsc::Receiver<Answered>>,
+    asked: u64,
+    /// Another number whenever a water was kept or replaced.
+    changed: u64,
+}
+
+impl WaterNetworks {
+    /// Solves `waters` after those asked before, or reads it back if it ran before; its surface appears when it is done.
+    pub fn start(&mut self, waters: Waters) {
+        self.asked += 1;
+        let entry = Entry { number: self.asked, worldspace: waters.worldspace.clone(), ground: waters.ground.clone(), status: NetworkStatus::default(), kept: None, root: None, painted: [false; 3] };
+        if self.list.insert(waters.id.clone(), entry).is_some() {
+            warn!("water network {}: replaced", waters.id);
+        }
+        let settings = NetworkSettings { cell_m: waters.cell_m.unwrap_or(self.settings.cell_m), ..self.settings };
+        if self.ask.send((self.asked, waters, settings)).is_err() {
+            error!("water networks: the worker is gone, no water");
+        }
+    }
+
+    #[must_use]
+    pub fn status(&self, id: &RecordId) -> Option<&NetworkStatus> {
+        self.list.get(id).map(|e| &e.status)
+    }
+
+    /// Where the water `id` falls, once it rests.
+    #[must_use]
+    pub fn falls(&self, id: &RecordId) -> Option<&NetworkFalls> {
+        self.list.get(id)?.kept.as_ref().map(|k| &k.falls)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&RecordId, &NetworkStatus)> {
+        self.list.iter().map(|(id, e)| (id, &e.status))
+    }
+}
+
+/// What is drawn, in one line: still running, failed, or what the colours mean. Empty when only the water shows.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetworkLine(pub String);
 
 #[derive(Resource, Clone, Copy)]
 struct Show(Id<&'static str>);
 
-/// The water at rest, and the line that tells what is drawn.
-#[derive(Resource, Clone, Debug, Default, PartialEq)]
+/// One water: how its solve went.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetworkStatus {
     /// How the solve ended; `None` while it runs, or when it failed.
     pub rest: Option<Rest>,
     pub cells: usize,
-    /// Wall time of the solve.
+    /// Wall time until it was there, solved or read back.
     pub seconds: f64,
+    /// Read back from [`Waters::folder`], not solved.
+    pub loaded: bool,
     /// Lowest and highest value of each false-colour view.
     ranges: [[f32; 2]; 3],
-    /// Empty when only the water shows.
-    pub line: String,
+    /// Why there is no water.
+    pub failed: Option<String>,
 }
 
 /// Where the simulated water falls, once it rests: from which lip, how much, how fast, onto what. World XZ and heights,
 /// metres. For what draws and sounds the falls; the water's own mesh leaves them open.
-#[derive(Resource, Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NetworkFalls {
     pub worldspace: WorldspaceId,
     pub falls: Vec<Fall>,
@@ -123,6 +209,12 @@ pub(crate) fn sheet_settings(app: &mut App) -> SheetSettings {
     SheetSettings { min_flow: t.read(min_flow), row_m: t.read(row), manning: t.read(manning) }
 }
 
+/// The side of the pieces a surface is drawn in, registered and read (Restart).
+pub(crate) fn tile_side(app: &mut App) -> f32 {
+    let side = app.add_tunable(&network::NETWORK_TILE_M).id();
+    app.world().resource::<Tunables>().read(side)
+}
+
 /// The solve's tunables, registered (by the water setup too: every world has them) and read (Restart).
 pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
     let [cell, manning, film, courant, rest, share, outflow] = [
@@ -136,7 +228,7 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
     ]
     .map(|d| app.add_tunable(d).id());
     let [fall_drop, fall_grade, fall_drowned] = [&network::FALL_MIN_DROP_M, &network::FALL_MIN_GRADE, &network::FALL_DROWNED_M].map(|d| app.add_tunable(d).id());
-    let [coarser, to_shore, steps] = [&network::NETWORK_COARSER, &network::NETWORK_TO_SHORE, &network::NETWORK_STEPS].map(|d| app.add_tunable(d).id());
+    let [coarser, to_shore, steps, search] = [&network::NETWORK_COARSER, &network::NETWORK_TO_SHORE, &network::NETWORK_STEPS, &network::NETWORK_SEARCH_CELLS].map(|d| app.add_tunable(d).id());
     let t = app.world().resource::<Tunables>();
     NetworkSettings {
         cell_m: cell_m.unwrap_or_else(|| t.read(cell)),
@@ -149,6 +241,7 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
         rest_share: t.read(share),
         rest_outflow: t.read(outflow),
         steps: t.read(steps),
+        search_cells: t.read(search),
         fall_drop_m: t.read(fall_drop),
         fall_grade: t.read(fall_grade),
         fall_drowned_m: t.read(fall_drowned),
@@ -157,76 +250,126 @@ pub(crate) fn settings(app: &mut App, cell_m: Option<f64>) -> NetworkSettings {
     }
 }
 
-/// Starts the solve of `waters`; its surface appears when it is done.
+/// Asks for the water of `waters` ([`WaterNetworks::start`]); the first call brings the systems.
 pub fn add(app: &mut App, waters: Waters) {
-    let (set, sheet) = (settings(app, waters.cell_m), sheet_settings(app));
-    let show = app.add_tunable(&SHOW).id();
-    let (worldspace, ground) = (waters.worldspace.clone(), waters.ground.clone());
-    let work = std::thread::Builder::new().name("water-network".into()).spawn(move || solve(&waters, &set, &sheet)).expect("spawn the water network thread");
-    app.insert_resource(Job { worldspace, ground, work: Some(work) })
-        .insert_resource(Show(show))
-        .insert_resource(NetworkStatus { line: "The water is running until it rests...".into(), ..NetworkStatus::default() })
-        .add_systems(Update, (arrive, view).chain())
-        // Where a fall lands: foam and rings. After the people and things are listed, before the water takes the list.
-        .add_systems(bevy_app::PostUpdate, sf_water_bevy::fall_foot::feed_feet.after(crate::reactive_bodies::feed_bodies).before(sf_water_bevy::WaterSystems::Drive).run_if(resource_exists::<sf_water_bevy::reactive::WaterBodies>));
+    if !app.is_plugin_added::<WaterNetworksPlugin>() {
+        app.add_plugins(WaterNetworksPlugin);
+    }
+    app.world_mut().resource_mut::<WaterNetworks>().start(waters);
 }
 
-fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings) -> Result<Solved, NetworkError> {
+/// The collection, its worker and its systems, once an app. Without a water it costs a few comparisons a frame.
+pub struct WaterNetworksPlugin;
+
+impl bevy_app::Plugin for WaterNetworksPlugin {
+    fn build(&self, app: &mut App) {
+        let (settings, sheet, tile_m) = (settings(app, None), sheet_settings(app), tile_side(app));
+        let show = app.add_tunable(&SHOW).id();
+        let (ask, asked) = mpsc::channel::<Asked>();
+        let (answer, answers) = mpsc::channel::<Answered>();
+        // One after another: a solve takes its own share of the machine (`NetworkSettings::threads`).
+        let work = move || {
+            for (number, waters, set) in asked {
+                let solved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| solve(&waters, &set, &sheet, tile_m)));
+                let solved = solved.map_or_else(|_| Err("the solve panicked".into()), |s| s.map_err(|e| format!("{e:?}")));
+                if answer.send((number, waters.id, solved)).is_err() {
+                    return;
+                }
+            }
+        };
+        std::thread::Builder::new().name("water-networks".into()).spawn(work).expect("spawn the water networks' thread");
+        app.insert_resource(WaterNetworks { list: BTreeMap::new(), settings, ask, answers: Mutex::new(answers), asked: 0, changed: 0 })
+            .insert_resource(Show(show))
+            .init_resource::<NetworkLine>()
+            .init_resource::<sf_water_bevy::fall_foot::WaterFallFeet>()
+            .add_systems(Update, (arrive, place, feet, view).chain())
+            // Where a fall lands: foam and rings. After the people and things are listed, before the water takes the list.
+            .add_systems(bevy_app::PostUpdate, sf_water_bevy::fall_foot::feed_feet.after(crate::reactive_bodies::feed_bodies).before(sf_water_bevy::WaterSystems::Drive).run_if(resource_exists::<sf_water_bevy::reactive::WaterBodies>));
+    }
+}
+
+fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings, tile_m: f32) -> Result<Solved, NetworkError> {
     let t = Instant::now();
     let ground = |p: DVec2| (waters.ground)(p);
-    let network = Network::solve(&NetworkInput { ground: &ground, inflows: &waters.inflows, outlets: &waters.outlets, pools: &[] }, set)?;
-    let origin = waters.inflows.first().map_or(DVec2::ZERO, |i| i.area.middle()).round();
+    let job = NetworkJob { ground: waters.ground.clone(), inflows: waters.inflows.clone(), outlets: waters.outlets.clone(), pools: waters.pools.clone(), settings: *set };
+    let Answer { network, loaded, trouble } = match &waters.folder {
+        Some(folder) => solve_or_load(&job, folder),
+        None => Answer { network: Network::solve(&NetworkInput { ground: &ground, inflows: &job.inflows, outlets: &job.outlets, pools: &job.pools }, set), loaded: false, trouble: None },
+    };
+    if let Some(trouble) = trouble {
+        warn!("water network {}: the saved water was not used or not kept, {trouble}", waters.id);
+    }
+    let network = network?;
+    let middle = waters.inflows.first().map(|i| i.area.middle()).or_else(|| waters.pools.first().map(|p| p.at));
+    let origin = middle.unwrap_or_default().round();
     let mesh = network.mesh(&ground, origin);
-    let sheets = network.falls().iter().flat_map(|f| f.sheets(&ground, &|p| network.sample(p), origin, sheet)).collect();
-    Ok(Solved { network, mesh, sheets, origin, seconds: t.elapsed().as_secs_f64() })
+    let sheets: Vec<FallSheet> = network.falls().iter().flat_map(|f| f.sheets(&ground, &|p| network.sample(p), origin, sheet)).collect();
+    let drawn = mesh.tiles(tile_m).into_iter().map(|tile| {
+        let mut drawn = gpu_mesh(&tile);
+        drawn.insert_attribute(sf_water_bevy::mesh::ATTRIBUTE_WATER_FLOW, tile.current.clone());
+        drawn
+    });
+    Ok(Solved {
+        drawn: drawn.collect(),
+        // 16 x 16 squares a tile.
+        levels: Arc::new(network.levels(origin, tile_m / 16.0)),
+        sheet_meshes: sheets.iter().map(sf_water_bevy::fall::sheet_mesh).collect(),
+        ranges: [0, 1, 2].map(|k| range(&quantity(&mesh, k), k == 0)),
+        sprays: sheets.iter().filter_map(Spray::of).collect(),
+        feet: sheets.iter().map(network::foot::feet).collect(),
+        network: Arc::new(network),
+        mesh: Box::new(mesh),
+        sheets,
+        origin,
+        seconds: t.elapsed().as_secs_f64(),
+        loaded,
+    })
 }
 
-/// The finished water: log, query, meshes.
-#[allow(clippy::too_many_arguments)] // system parameters
-fn arrive(
-    mut commands: Commands,
-    mut job: ResMut<Job>,
-    mut status: ResMut<NetworkStatus>,
-    registry: Res<WorldspaceRegistry>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    regions: Option<Res<WaterRegionsInput>>,
-    water: Option<ResMut<crate::water::Water>>,
-) {
-    if !job.work.as_ref().is_some_and(JoinHandle::is_finished) {
-        return;
-    }
-    let Some(entry) = registry.get(&job.worldspace) else { return };
-    let solved = match job.work.take().map(JoinHandle::join) {
-        Some(Ok(Ok(solved))) => solved,
-        failed => {
-            let why = if let Some(Ok(Err(e))) = failed { format!("{e:?}") } else { "the solve panicked".into() };
-            error!("water network in {}: no water, {why}", job.worldspace.as_str());
-            status.line = format!("No water: {why}");
+/// A finished water, one a frame: log, query, meshes.
+fn arrive(mut networks: ResMut<WaterNetworks>, mut meshes: ResMut<Assets<Mesh>>, water: Option<ResMut<crate::water::Water>>) {
+    let networks = &mut *networks;
+    let Ok((number, id, solved)) = networks.answers.get_mut().unwrap_or_else(PoisonError::into_inner).try_recv() else { return };
+    let Some(entry) = networks.list.get_mut(&id).filter(|e| e.number == number) else { return };
+    let Solved { network, drawn, levels, sheet_meshes, mesh, ranges, sheets, sprays, feet, origin, seconds, loaded } = match solved {
+        Ok(solved) => solved,
+        Err(why) => {
+            error!("water network {id}: no water, {why}");
+            entry.status.failed = Some(why);
             return;
         }
     };
-    let Solved { network, mesh, sheets, origin, seconds } = solved;
     let rest = network.rest.clone();
     let cells = network.cells().count();
     info!(
-        "water network in {}: {cells} cells, {} triangles, {seconds:.1} s, at rest: {} ({} steps, {} grids, {:.1} % still, {:.1} % trembling), in {:.2} m3/s, out {:.2?}",
-        job.worldspace.as_str(), mesh.indices.len() / 3, rest.settled, rest.steps, rest.grids, rest.share * 100.0, rest.trembling * 100.0, rest.inflow, rest.outflow
+        "water network {id}: {cells} cells, {} triangles in {} tiles, {} in {seconds:.2} s, at rest: {} ({} steps, {} grids, {:.1} % still, {:.1} % trembling), in {:.2} m3/s, out {:.2?}",
+        mesh.indices.len() / 3, drawn.len(), if loaded { "read back" } else { "solved" }, rest.settled, rest.steps, rest.grids, rest.share * 100.0, rest.trembling * 100.0, rest.inflow, rest.outflow
     );
+    for why in &network.dropped {
+        error!("water network {id}: a spring or a pool was left out, {why:?}");
+    }
     if !rest.settled {
-        warn!("water network: still moving, worst at {:?}", rest.worst.first());
+        warn!("water network {id}: still moving, worst at {:?}", rest.worst.first());
     }
     for f in network.falls() {
-        info!("water network: a fall of {:.2} m3/s, {:.1} m down, {:.1} m wide at {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), f.lip[f.lip.len() / 2].at);
+        info!("water network {id}: a fall of {:.2} m3/s, {:.1} m down, {:.1} m wide at {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), f.lip[f.lip.len() / 2].at);
     }
-    let sprays: Vec<Spray> = sheets.iter().filter_map(Spray::of).collect();
-    let drawn_sheets: Vec<Mesh> = sheets.iter().map(sf_water_bevy::fall::sheet_mesh).collect();
-    commands.insert_resource(sf_water_bevy::fall_foot::WaterFallFeet(sheets.iter().map(network::foot::feet).collect()));
-    commands.insert_resource(NetworkFalls { worldspace: job.worldspace.clone(), falls: network.falls().to_vec(), sheets, origin });
+    entry.status.ranges = ranges;
+    entry.kept = Some(Kept {
+        surface: drawn.into_iter().map(|tile| meshes.add(tile)).collect(),
+        levels,
+        mesh,
+        sheets: sheet_meshes.into_iter().map(|s| meshes.add(s)).collect(),
+        sprays,
+        feet,
+        falls: NetworkFalls { worldspace: entry.worldspace.clone(), falls: network.falls().to_vec(), sheets, origin },
+    });
+    networks.changed += 1;
+    (entry.status.cells, entry.status.seconds, entry.status.loaded, entry.status.rest) = (cells, seconds, loaded, Some(rest));
     if let Some(water) = water {
         let body = WaterBody {
-            id: RecordId::new("network"),
-            worldspace: job.worldspace.clone(),
+            id,
+            worldspace: entry.worldspace.clone(),
             kind: WaterKind::River,
             shape: WaterShape::Bounds,
             level: 0.0,
@@ -236,42 +379,69 @@ fn arrive(
             flow: None,
         };
         let world = &mut water.into_inner().world;
-        if world.get(&job.worldspace).is_none() {
-            world.insert(job.worldspace.clone(), WorldspaceWater::new(Vec::new()));
+        if world.get(&entry.worldspace).is_none() {
+            world.insert(entry.worldspace.clone(), WorldspaceWater::new(Vec::new()));
         }
-        if let Some(ws) = world.get_mut(&job.worldspace) {
-            ws.add_network(body, Arc::new(network));
+        if let Some(ws) = world.get_mut(&entry.worldspace) {
+            ws.add_network(body, network);
         }
+    }
+}
+
+/// Spawns the kept waters under their worldspace's root, again whenever that is a new one (leaving the world despawns them with it);
+/// a false-colour view only once [`SHOW`] asks for it.
+#[allow(clippy::too_many_arguments)] // system parameters
+fn place(mut commands: Commands, (tunables, show): (Res<Tunables>, Res<Show>), mut meshes: ResMut<Assets<Mesh>>, mut networks: ResMut<WaterNetworks>, registry: Res<WorldspaceRegistry>, mut materials: ResMut<Assets<StandardMaterial>>, regions: Option<Res<WaterRegionsInput>>) {
+    let view = asked_view(&tunables, *show);
+    let new = |e: &Entry, root: Entity| e.root != Some(root);
+    let due = |e: &Entry| e.kept.is_some() && registry.get(&e.worldspace).is_some_and(|w| new(e, w.root) || view > 0 && !e.painted[view - 1]);
+    if !networks.list.values().any(due) {
+        return;
     }
     let look = regions.and_then(|r| r.looks.get(usize::from(mw_water::optics_index(crate::worldgen_water::LOOK))).copied()).unwrap_or_default();
-    let (cell, transform) = sf_world_bevy::to_grid(WorldPos::from_f64(DVec3::new(origin.x, 0.0, origin.y)));
-    let place = || (cell, transform, Stationary, RenderLayers::layer(entry.layer), ChildOf(entry.root), Visibility::Hidden);
-    let mut drawn = gpu_mesh(&mesh);
-    drawn.insert_attribute(sf_water_bevy::mesh::ATTRIBUTE_WATER_FLOW, mesh.current.clone());
-    commands.spawn((NetworkView(0), WaterMeshSurface::still(meshes.add(drawn), look), place()));
-    for sheet in drawn_sheets {
-        commands.spawn((NetworkSheet, WaterMeshSurface::falling(meshes.add(sheet), look), place()));
+    for entry in networks.list.values_mut().filter(|e| due(e)) {
+        let (Some(kept), Some(world)) = (&entry.kept, registry.get(&entry.worldspace)) else { continue };
+        let (cell, transform) = sf_world_bevy::to_grid(WorldPos::from_f64(DVec3::new(kept.falls.origin.x, 0.0, kept.falls.origin.y)));
+        let place = || (cell, transform, Stationary, RenderLayers::layer(world.layer), ChildOf(world.root), Visibility::Hidden);
+        let entered = new(entry, world.root);
+        if entered {
+            (entry.root, entry.painted) = (Some(world.root), [false; 3]);
+        }
+        if view > 0 && !entry.painted[view - 1] {
+            entry.painted[view - 1] = true;
+            let mut painted = gpu_mesh(&kept.mesh);
+            painted.insert_attribute(Mesh::ATTRIBUTE_COLOR, paint(&quantity(&kept.mesh, view - 1), entry.status.ranges[view - 1]));
+            let plain = materials.add(StandardMaterial { unlit: true, double_sided: true, cull_mode: None, ..StandardMaterial::default() });
+            commands.spawn((NetworkView(view), Mesh3d(meshes.add(painted)), MeshMaterial3d(plain), place()));
+        }
+        if !entered {
+            continue;
+        }
+        for tile in &kept.surface {
+            commands.spawn((NetworkView(0), WaterMeshSurface::sloping(tile.clone(), look, kept.levels.clone()), place()));
+        }
+        for sheet in &kept.sheets {
+            commands.spawn((NetworkSheet, WaterMeshSurface::falling(sheet.clone(), look), place()));
+        }
+        // Each at its own foot, looking downstream.
+        for spray in &kept.sprays {
+            let foot = spray.at;
+            let (cell, at) = sf_world_bevy::to_grid(WorldPos::from_f64(foot));
+            let at = at.with_rotation(sf_water_fx_bevy::facing(spray.along));
+            let shade = shade(entry.ground.clone(), foot, spray.rise());
+            commands.spawn((NetworkSpray, sf_water_fx_bevy::FallSpray(*spray), shade, cell, at, Stationary, RenderLayers::layer(world.layer), ChildOf(world.root), Visibility::Hidden));
+        }
     }
-    // Each at its own foot, looking downstream.
-    for spray in sprays {
-        let foot = spray.at;
-        let (cell, at) = sf_world_bevy::to_grid(WorldPos::from_f64(foot));
-        let at = at.with_rotation(sf_water_fx_bevy::facing(spray.along));
-        let shade = shade(job.ground.clone(), foot, spray.rise());
-        commands.spawn((NetworkSpray, sf_water_fx_bevy::FallSpray(spray), shade, cell, at, Stationary, RenderLayers::layer(entry.layer), ChildOf(entry.root), Visibility::Hidden));
+}
+
+/// The falls that foam and make rings are those of the worldspace the player is in.
+fn feet(networks: Res<WaterNetworks>, active: Option<Res<ActiveWorldspace>>, mut feet: ResMut<sf_water_bevy::fall_foot::WaterFallFeet>, mut last: Local<Option<(u64, WorldspaceId)>>) {
+    let here = active.and_then(|a| a.0.clone()).unwrap_or_else(mw_world::ids::exterior);
+    if last.as_ref().is_some_and(|(changed, ws)| *changed == networks.changed && *ws == here) {
+        return;
     }
-    let plain = materials.add(StandardMaterial { unlit: true, double_sided: true, cull_mode: None, ..StandardMaterial::default() });
-    let speeds: Vec<f32> = mesh.current.iter().map(|c| c[0].hypot(c[1])).collect();
-    let levels: Vec<f32> = mesh.positions.iter().map(|p| p[1]).collect();
-    for (k, values) in [levels.as_slice(), &speeds, &mesh.agitation].into_iter().enumerate() {
-        let (range, colours) = paint(values, k == 0);
-        status.ranges[k] = range;
-        let mut painted = gpu_mesh(&mesh);
-        painted.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
-        commands.spawn((NetworkView(k + 1), Mesh3d(meshes.add(painted)), MeshMaterial3d(plain.clone()), place()));
-    }
-    status.rest = Some(rest);
-    (status.cells, status.seconds) = (cells, seconds);
+    feet.0 = networks.list.values().filter(|e| e.worldspace == here).filter_map(|e| e.kept.as_ref()).flat_map(|k| k.feet.iter().cloned()).collect();
+    *last = Some((networks.changed, here));
 }
 
 /// What the land lets through of a light to the spray at `foot`: the ground's shadow height there toward the light
@@ -296,6 +466,12 @@ pub fn shade(ground: GroundFn, foot: DVec3, rise: f64) -> sf_water_fx_bevy::Fall
     }))
 }
 
+/// The place in [`VIEWS`] of what [`SHOW`] asks for.
+fn asked_view(tunables: &Tunables, show: Show) -> usize {
+    let name = tunables.read(show.0);
+    VIEWS.iter().position(|v| *v == name).unwrap_or(0)
+}
+
 /// What shows with the falling water.
 type Falling = (Or<(With<NetworkSheet>, With<NetworkSpray>)>, Without<NetworkView>);
 
@@ -304,15 +480,13 @@ fn view(
     tunables: Res<Tunables>,
     show: Res<Show>,
     falls: Option<Res<WaterFallSettings>>,
-    mut status: ResMut<NetworkStatus>,
+    networks: Res<WaterNetworks>,
+    mut told: ResMut<NetworkLine>,
     mut surfaces: Query<(&NetworkView, &mut Visibility)>,
     mut sheets: Query<&mut Visibility, Falling>,
 ) {
-    if status.rest.is_none() {
-        return;
-    }
-    let name = tunables.read(show.0);
-    let want = VIEWS.iter().position(|v| *v == name).unwrap_or(0);
+    let want = asked_view(&tunables, *show);
+    let name = VIEWS[want];
     for (of, mut shown) in &mut surfaces {
         shown.set_if_neq(if of.0 == want { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -320,16 +494,21 @@ fn view(
     for mut shown in &mut sheets {
         shown.set_if_neq(if falling { Visibility::Inherited } else { Visibility::Hidden });
     }
-    let line = match want {
-        0 => String::new(),
-        k => {
-            let ([low, high], unit) = (status.ranges[k - 1], if k == 1 { "m" } else { "m/s" });
-            format!("{name}: blue {low:.2} {unit}, green {:.2}, red {high:.2} or more", f32::midpoint(low, high))
-        }
+    let running = networks.iter().filter(|(_, s)| s.rest.is_none() && s.failed.is_none()).count();
+    let failed = networks.iter().find_map(|(id, s)| Some((id, s.failed.as_ref()?)));
+    let line = if running > 0 {
+        let left = if networks.list.len() > 1 { format!(" ({running} of {} left)", networks.list.len()) } else { String::new() };
+        format!("The water is running until it rests...{left}")
+    } else if let Some((id, why)) = failed {
+        format!("No water in {id}: {why}")
+    } else if want == 0 {
+        String::new()
+    } else {
+        let unit = if want == 1 { "m" } else { "m/s" };
+        let each = networks.iter().map(|(_, s)| s.ranges[want - 1]).map(|[low, high]| format!("blue {low:.2} {unit}, green {:.2}, red {high:.2} or more", f32::midpoint(low, high)));
+        format!("{name}: {}", each.collect::<Vec<_>>().join("; "))
     };
-    if status.line != line {
-        status.line = line;
-    }
+    told.set_if_neq(NetworkLine(line));
 }
 
 fn gpu_mesh(from: &NetworkMesh) -> Mesh {
@@ -340,18 +519,34 @@ fn gpu_mesh(from: &NetworkMesh) -> Mesh {
     mesh
 }
 
-/// The range shown (from 0, or from the 1st percentile for a level, to the 99th) and a colour per value.
+/// The values of view `k + 1` of [`VIEWS`], a vertex each.
+fn quantity(mesh: &NetworkMesh, k: usize) -> Vec<f32> {
+    match k {
+        0 => mesh.positions.iter().map(|p| p[1]).collect(),
+        1 => mesh.current.iter().map(|c| c[0].hypot(c[1])).collect(),
+        _ => mesh.agitation.clone(),
+    }
+}
+
+/// The range shown: from 0, or from the 1st percentile for a level, to the 99th.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
-fn paint(values: &[f32], from_lowest: bool) -> ([f32; 2], Vec<[f32; 4]>) {
+fn range(values: &[f32], from_lowest: bool) -> [f32; 2] {
     let mut sorted = values.to_vec();
     sorted.sort_by(f32::total_cmp);
     let share = |q: f32| sorted.get(((sorted.len().saturating_sub(1)) as f32 * q) as usize).copied().unwrap_or(0.0);
     let low = if from_lowest { share(0.01) } else { 0.0 };
-    let high = share(0.99).max(low + 1e-3);
-    // Blue, cyan, green, yellow, red.
-    let ramp = |t: f32| [(4.0 * t - 2.0).clamp(0.0, 1.0), (2.0 - (4.0 * t - 2.0).abs()).clamp(0.0, 1.0), (2.0 - 4.0 * t).clamp(0.0, 1.0), 1.0];
-    ([low, high], values.iter().map(|v| ramp(((v - low) / (high - low)).clamp(0.0, 1.0))).collect())
+    [low, share(0.99).max(low + 1e-3)]
 }
+
+/// A colour per value: blue, cyan, green, yellow, red over the range.
+fn paint(values: &[f32], [low, high]: [f32; 2]) -> Vec<[f32; 4]> {
+    let ramp = |t: f32| [(4.0 * t - 2.0).clamp(0.0, 1.0), (2.0 - (4.0 * t - 2.0).abs()).clamp(0.0, 1.0), (2.0 - 4.0 * t).clamp(0.0, 1.0), 1.0];
+    values.iter().map(|v| ramp(((v - low) / (high - low)).clamp(0.0, 1.0))).collect()
+}
+
+#[cfg(test)]
+#[path = "water_network_tests.rs"]
+mod many_tests;
 
 #[cfg(test)]
 mod tests {

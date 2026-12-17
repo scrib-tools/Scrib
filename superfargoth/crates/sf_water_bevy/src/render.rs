@@ -120,6 +120,8 @@ impl ImageIds {
 #[allow(clippy::struct_excessive_bools)] // independent per-frame switches of the passes
 pub(crate) struct WaterRender {
     pub active: bool,
+    /// A camera sees water, or is in it: the passes a view needs run (snapshot, SSPR, velocity). Water only near it keeps the rest.
+    pub seen: bool,
     /// `params` place a clipmap (the ocean's or a clipmap body's): the velocity redraw draws it.
     /// `false` while only mesh bodies show (`crate::WaterMeshSurface`: their motion vectors stay
     /// the bed's until a mesh redraw exists).
@@ -686,6 +688,10 @@ fn prepare(
             &BindGroupEntries::sequential((params_binding, velocity_binding, &disp.texture_view, &prev.texture_view, &disp.sampler, depth_view, &shore.texture_view, &shore.sampler, &shore_bed.texture_view)),
         );
         let gate = match gate {
+            _ if !state.seen => {
+                commands.entity(entity).remove::<WaterViewBindings>();
+                continue;
+            }
             // The frustum term closed this camera: none of its passes is queued (`prev` stays current).
             Some(g) if !g.0.in_frustum() => {
                 commands.entity(entity).remove::<WaterViewBindings>();

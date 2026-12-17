@@ -25,6 +25,8 @@ struct WaterParams {
     regions: vec4<f32>,
     // SSPR: (wave distortion; reflection texel scale, 0 = off for this surface; plane level; 1 = second bounce).
     reflection: vec4<f32>,
+    // A sloping water's mirror (RF-6): (how far its image may slip, radians; 0 = this surface is level: all of it mirrors; 0, 0, 0).
+    mirror: vec4<f32>,
     // Shore waves (W-GERSTNER, `sf_water::ShoreWaves`): (ω per train rad/s ×3, previous frame's time s);
     // (offshore amplitude m, swash m, beach slope, band m); (land margin m, variation, noise origin
     // x, z m: the floating origin modulo `sf_water::shore_waves::NOISE_PERIOD`).
@@ -712,6 +714,15 @@ struct Underwater {
     meniscus: vec4<f32>,
     // The film's refraction above the line (U4c): (px at the line, 0 below High water; band px; 0; 0).
     refract: vec4<f32>,
+}
+
+// How much of the mirror image a place `off` metres above or below the mirrored plane keeps, `far` metres from the camera (twin
+// `sf_water::mirror_share`); all of it on a level surface (`tolerance` 0).
+fn mirror_share(off: f32, far: f32, tolerance: f32) -> f32 {
+    if tolerance <= 0.0 {
+        return 1.0;
+    }
+    return 1.0 - smoothstep(tolerance, 3.0 * tolerance, 2.0 * abs(off) / max(far, 1e-3));
 }
 
 // Signed height of the near-plane point `p0` over the drawn surface (> 0 above): the twin of

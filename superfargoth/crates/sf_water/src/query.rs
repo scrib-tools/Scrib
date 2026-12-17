@@ -223,8 +223,10 @@ pub struct WorldspaceWater {
     shore_waves: Option<crate::ShoreWaves>,
     /// The solved current of a river body, and which of the field's points its spline starts on.
     flows: HashMap<u32, (Arc<crate::FlowField>, usize)>,
-    /// A simulated network (RF-6) and the body it answers as.
-    networks: Vec<(WaterBody, Arc<crate::Network>)>,
+    /// The simulated networks (RF-6) and the body each answers as, in the order they answer: priority, then id.
+    networks: Arc<Vec<(WaterBody, Arc<crate::Network>)>>,
+    /// Over the networks' own boxes.
+    network_bvh: Arc<Bvh>,
     /// Counts the changes of the water at rest and of its bed ([`Self::revision`]).
     revision: u64,
 }
@@ -250,7 +252,8 @@ impl WorldspaceWater {
             shore: None,
             shore_waves: None,
             flows: HashMap::new(),
-            networks: Vec::new(),
+            networks: Arc::default(),
+            network_bvh: Arc::default(),
             revision: 0,
         }
     }
@@ -271,6 +274,7 @@ impl WorldspaceWater {
             bed: self.bed.clone(),
             flows: self.flows.clone(),
             networks: self.networks.clone(),
+            network_bvh: self.network_bvh.clone(),
             revision: self.revision,
             ..Self::default()
         }))
@@ -281,7 +285,7 @@ impl WorldspaceWater {
     /// (`depth` below 0).
     #[allow(clippy::cast_possible_truncation)]
     pub(crate) fn cover_at(&self, p: DVec2) -> Option<crate::CoverSample> {
-        if let Some(s) = self.networks.iter().find_map(|(_, n)| n.sample(p).filter(|s| s.depth > 0.0)) {
+        if let Some(s) = self.network_over(p).map(|(_, s)| s) {
             return Some(crate::CoverSample { level: s.level, depth: s.depth as f32, current: s.current.as_vec2(), agitation: s.agitation as f32, sea: false });
         }
         let (i, level, flow) = self.body_at(p)?;
@@ -326,19 +330,38 @@ impl WorldspaceWater {
     }
 
     /// A network's water (RF-6): level, depth and current at every place are the simulation's. `body` names it and gives its
-    /// optics; its shape is not read. It answers before the other bodies, where it has water.
+    /// optics; its shape is not read. It answers before the other bodies, where it has water; where two networks lie over each other
+    /// the higher `priority` answers, then the lower id, whichever came first. The same id again replaces the water.
     pub fn add_network(&mut self, body: WaterBody, network: Arc<crate::Network>) {
-        self.networks.push((body, network));
+        let mut networks: Vec<_> = self.networks.iter().filter(|(b, _)| b.id != body.id).cloned().collect();
+        networks.push((body, network));
+        networks.sort_by(|(a, _), (b, _)| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
+        let boxed: Vec<(u32, Aabb2)> =
+            networks.iter().enumerate().filter_map(|(i, (_, n))| n.bounds().map(|(min, max)| (u32::try_from(i).expect("network count"), Aabb2 { min, max }))).collect();
+        self.network_bvh = Arc::new(Bvh::build(&boxed));
+        self.networks = Arc::new(networks);
         self.revision += 1;
+    }
+
+    /// The first network with water at `p`.
+    fn network_over(&self, p: DVec2) -> Option<(&WaterBody, crate::NetworkSample)> {
+        let mut best: Option<(u32, crate::NetworkSample)> = None;
+        self.network_bvh.query(p, &mut |i| {
+            if best.is_none_or(|(b, _)| i < b)
+                && let Some(s) = self.networks[i as usize].1.sample(p).filter(|s| s.depth > 0.0)
+            {
+                best = Some((i, s));
+            }
+        });
+        best.map(|(i, s)| (&self.networks[i as usize].0, s))
     }
 
     /// The simulated water at `p`.
     #[allow(clippy::cast_possible_truncation)]
     fn network_at(&self, p: DVec2) -> Option<WaterSample> {
-        self.networks.iter().find_map(|(body, network)| {
-            let s = network.sample(p).filter(|s| s.depth > 0.0)?;
+        self.network_over(p).map(|(body, s)| {
             let current = s.current.as_vec2();
-            Some(WaterSample { body: body.id.clone(), kind: body.kind, height: s.level, normal: Vec3::Y, velocity: Vec3::new(current.x, 0.0, current.y), depth: s.depth as f32 })
+            WaterSample { body: body.id.clone(), kind: body.kind, height: s.level, normal: Vec3::Y, velocity: Vec3::new(current.x, 0.0, current.y), depth: s.depth as f32 }
         })
     }
 

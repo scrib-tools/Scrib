@@ -1,14 +1,18 @@
 //! Sparse LU for the level equations: rows ordered by nested dissection (a river or a lake is cut by short lines of
 //! cells), no pivoting. That is safe here: what leaves a cell enters its neighbour, so every column is diagonally
-//! dominant. Independent pieces are factorised on their own threads; each row's arithmetic is the same whatever
-//! the thread count.
+//! dominant. Two halves that do not touch are factorised side by side, then the rows of the line between them, which
+//! first take what they need from the halves, each row on its own. Each row's arithmetic is the same whatever the pool.
 
 use std::ops::Range;
 
+use rayon::prelude::*;
+
 /// Largest piece that is not cut further.
 const LEAF: usize = 48; // tunables: const (maths: where cutting stops paying)
-/// Cuts done before the pieces go to threads: 2^3 pieces.
-const TASK_DEPTH: usize = 3; // tunables: const (maths: fixed, so the work does not depend on the threads)
+/// Cuts whose halves are factorised side by side.
+const SPLITS: usize = 5; // tunables: const (maths: more pieces than threads, so that they even out)
+/// Rows of a line handed out together.
+const ROWS: usize = 4; // tunables: const (maths: as above)
 
 /// The order and the filled pattern of one grid.
 pub(super) struct Pattern {
@@ -21,8 +25,14 @@ pub(super) struct Pattern {
     /// Columns left of the diagonal of each row, ascending.
     lower_at: Vec<usize>,
     lower: Vec<u32>,
-    /// Row ranges that read nothing outside themselves while they are factorised.
-    tasks: Vec<Range<usize>>,
+    tree: Part,
+}
+
+/// Rows that read nothing outside themselves while they are factorised.
+struct Part {
+    rows: Range<usize>,
+    /// Two parts that do not touch, at the start of `rows`.
+    halves: Option<Box<[Part; 2]>>,
 }
 
 /// The factors, by rows of the pattern.
@@ -36,14 +46,17 @@ pub(super) struct Factors {
 /// The matrix: a cell's diagonal, and through `put(neighbour, value)` the rest of its row.
 pub(super) type Rows<'a> = &'a (dyn Fn(usize, &mut dyn FnMut(usize, f64)) -> f64 + Sync);
 
-/// Rows, and their part of the upper, lower and diagonal values.
-type Piece<'a> = (Range<usize>, &'a mut [f64], &'a mut [f64], &'a mut [f64]);
+/// The upper, lower and diagonal values of some rows in a row.
+struct Values<'a> {
+    upper: &'a mut [f64],
+    lower: &'a mut [f64],
+    diagonal: &'a mut [f64],
+}
 
 struct Dissection<'a> {
     position: &'a [[i64; 2]],
     neighbours: &'a dyn Fn(usize) -> &'a [u32],
     order: Vec<u32>,
-    tasks: Vec<Range<usize>>,
     side: Vec<u32>,
     stamp: u32,
 }
@@ -53,9 +66,9 @@ impl Pattern {
     #[allow(clippy::cast_possible_truncation)]
     pub fn new<'a>(position: &'a [[i64; 2]], neighbours: &'a dyn Fn(usize) -> &'a [u32]) -> Self {
         let n = position.len();
-        let mut cut = Dissection { position, neighbours, order: Vec::with_capacity(n), tasks: Vec::new(), side: vec![0; n], stamp: 0 };
-        cut.run((0..n as u32).collect(), 0);
-        let Dissection { order, tasks, .. } = cut;
+        let mut cut = Dissection { position, neighbours, order: Vec::with_capacity(n), side: vec![0; n], stamp: 0 };
+        let tree = cut.run((0..n as u32).collect(), 0);
+        let order = cut.order;
         let mut row = vec![0_u32; n];
         for (r, &c) in order.iter().enumerate() {
             row[c as usize] = r as u32;
@@ -99,81 +112,111 @@ impl Pattern {
                 next[r as usize] += 1;
             }
         }
-        Self { order, row, upper_at, upper: columns.concat(), lower_at, lower, tasks }
+        Self { order, row, upper_at, upper: columns.concat(), lower_at, lower, tree }
     }
 
-    #[allow(clippy::many_single_char_names)]
-    pub fn factorise(&self, rows: Rows<'_>, threads: usize, f: &mut Factors) {
-        let n = self.order.len();
+    /// Factorises on the pool this runs in.
+    pub fn factorise(&self, rows: Rows<'_>, f: &mut Factors) {
         f.upper.resize(self.upper.len(), 0.0);
         f.lower.resize(self.lower.len(), 0.0);
-        f.diagonal.resize(n, 0.0);
-        // The pieces, each with its own part of the three arrays.
-        let mut pieces = Vec::new();
-        let (mut upper, mut lower, mut diagonal) = (&mut f.upper[..], &mut f.lower[..], &mut f.diagonal[..]);
-        let mut at = 0;
-        for task in &self.tasks {
-            let part = |starts: &[usize]| (starts[task.start] - starts[at], starts[task.end] - starts[task.start]);
-            let (u, rest_u) = take(upper, part(&self.upper_at));
-            let (l, rest_l) = take(lower, part(&self.lower_at));
-            let (d, rest_d) = take(diagonal, (task.start - at, task.len()));
-            (upper, lower, diagonal) = (rest_u, rest_l, rest_d);
-            at = task.end;
-            pieces.push((task.clone(), u, l, d));
-        }
-        let threads = threads.clamp(1, pieces.len().max(1));
-        let mut hands: Vec<Vec<_>> = (0..threads).map(|_| Vec::new()).collect();
-        for (i, piece) in pieces.into_iter().enumerate() {
-            hands[i % threads].push(piece);
-        }
-        let run = |hand: Vec<Piece<'_>>| {
+        f.diagonal.resize(self.order.len(), 0.0);
+        self.part(rows, &self.tree, Values { upper: &mut f.upper, lower: &mut f.lower, diagonal: &mut f.diagonal });
+    }
+
+    /// The values of the rows before `row` and of those from there on, for values that start at row `base`.
+    fn split<'v>(&self, values: Values<'v>, base: usize, row: usize) -> (Values<'v>, Values<'v>) {
+        let (upper, upper_rest) = values.upper.split_at_mut(self.upper_at[row] - self.upper_at[base]);
+        let (lower, lower_rest) = values.lower.split_at_mut(self.lower_at[row] - self.lower_at[base]);
+        let (diagonal, diagonal_rest) = values.diagonal.split_at_mut(row - base);
+        (Values { upper, lower, diagonal }, Values { upper: upper_rest, lower: lower_rest, diagonal: diagonal_rest })
+    }
+
+    /// `values`: those of the part's rows.
+    fn part(&self, rows: Rows<'_>, part: &Part, values: Values<'_>) {
+        let (start, n) = (part.rows.start, self.order.len());
+        let Some(halves) = &part.halves else {
             let mut work = vec![0.0; n];
-            for (task, u, l, d) in hand {
-                self.eliminate(rows, task.clone(), task.start, (u, l, d), &mut work);
+            let (none, mut own) = self.split(values, start, start);
+            let mut rest = self.split(Values { upper: &mut *own.upper, lower: &mut *own.lower, diagonal: &mut *own.diagonal }, start, start).1;
+            for i in part.rows.clone() {
+                let (row, after) = self.split(rest, i, i + 1);
+                self.begin(rows, i, start, start, &none, row, &mut work);
+                rest = after;
             }
+            return self.finish(part.rows.clone(), &mut own, &mut work);
         };
-        if threads == 1 {
-            hands.into_iter().for_each(run);
-        } else {
-            std::thread::scope(|s| {
-                for hand in hands {
-                    s.spawn(|| run(hand));
-                }
-            });
+        let line = halves[1].rows.end;
+        let (done, mut own) = self.split(values, start, line);
+        {
+            let all = Values { upper: &mut *done.upper, lower: &mut *done.lower, diagonal: &mut *done.diagonal };
+            let (first, second) = self.split(all, start, halves[1].rows.start);
+            rayon::join(|| self.part(rows, &halves[0], first), || self.part(rows, &halves[1], second));
         }
-        let mut work = vec![0.0; n];
-        let mut at = 0;
-        for task in self.tasks.iter().cloned().chain(std::iter::once(n..n)) {
-            self.eliminate(rows, at..task.start, 0, (&mut f.upper, &mut f.lower, &mut f.diagonal), &mut work);
-            at = task.end;
+        let mut each = Vec::with_capacity(part.rows.end - line);
+        let mut rest = Values { upper: &mut *own.upper, lower: &mut *own.lower, diagonal: &mut *own.diagonal };
+        for i in line..part.rows.end {
+            let (row, after) = self.split(rest, i, i + 1);
+            each.push((i, row));
+            rest = after;
+        }
+        each.into_par_iter().with_min_len(ROWS).for_each_init(|| vec![0.0; n], |work, (i, row)| self.begin(rows, i, start, line, &done, row, work));
+        self.finish(line..part.rows.end, &mut own, &mut vec![0.0; n]);
+    }
+
+    /// Row `i` with the rows `start..line`, which are `done`, taken out of it; what is left of it stays in `row`.
+    #[allow(clippy::too_many_arguments)] // one inner loop
+    fn begin(&self, rows: Rows<'_>, i: usize, start: usize, line: usize, done: &Values<'_>, row: Values<'_>, work: &mut [f64]) {
+        let own = rows(self.order[i] as usize, &mut |cell, value| work[self.row[cell] as usize] += value);
+        work[i] += own;
+        for (&k, lower) in self.lower[self.lower_at[i]..self.lower_at[i + 1]].iter().zip(row.lower) {
+            let k = k as usize;
+            *lower = std::mem::take(&mut work[k]);
+            if k < line && *lower != 0.0 {
+                *lower /= done.diagonal[k - start];
+                self.take_out(k, *lower, done.upper, start, work);
+            }
+        }
+        row.diagonal[0] = std::mem::take(&mut work[i]);
+        for (&c, upper) in self.upper[self.upper_at[i]..self.upper_at[i + 1]].iter().zip(row.upper) {
+            *upper = std::mem::take(&mut work[c as usize]);
         }
     }
 
-    /// Rows `range`; the slices (upper, lower, diagonal) start at row `base`.
-    fn eliminate(&self, rows: Rows<'_>, range: Range<usize>, base: usize, (upper, lower, diagonal): (&mut [f64], &mut [f64], &mut [f64]), work: &mut [f64]) {
-        let (upper_base, lower_base) = (self.upper_at[base], self.lower_at[base]);
+    /// Takes `by` times row `k` out of `work`; `upper` starts at row `base`.
+    fn take_out(&self, k: usize, by: f64, upper: &[f64], base: usize, work: &mut [f64]) {
+        let span = self.upper_at[k]..self.upper_at[k + 1];
+        let values = &upper[span.start - self.upper_at[base]..span.end - self.upper_at[base]];
+        for (&c, &v) in self.upper[span].iter().zip(values) {
+            work[c as usize] -= by * v;
+        }
+    }
+
+    /// The `range` [`Self::begin`] left, each row with those before it in the range taken out.
+    fn finish(&self, range: Range<usize>, values: &mut Values<'_>, work: &mut [f64]) {
+        let base = range.start;
         for i in range {
-            let own = rows(self.order[i] as usize, &mut |cell, value| work[self.row[cell] as usize] += value);
-            work[i] += own;
-            for at in self.lower_at[i]..self.lower_at[i + 1] {
+            let lower = self.lower_at[i]..self.lower_at[i + 1];
+            let first = lower.start + self.lower[lower.clone()].partition_point(|&k| (k as usize) < base);
+            let (lower, upper) = (first..lower.end, self.upper_at[i]..self.upper_at[i + 1]);
+            let (lower_base, upper_base) = (self.lower_at[base], self.upper_at[base]);
+            for at in lower.clone() {
+                work[self.lower[at] as usize] = values.lower[at - lower_base];
+            }
+            work[i] = values.diagonal[i - base];
+            for at in upper.clone() {
+                work[self.upper[at] as usize] = values.upper[at - upper_base];
+            }
+            for at in lower {
                 let k = self.lower[at] as usize;
-                let l = work[k] / diagonal[k - base];
-                work[k] = 0.0;
-                lower[at - lower_base] = l;
-                if l != 0.0 {
-                    let span = self.upper_at[k]..self.upper_at[k + 1];
-                    let values = &upper[span.start - upper_base..span.end - upper_base];
-                    for (&c, &v) in self.upper[span].iter().zip(values) {
-                        work[c as usize] -= l * v;
-                    }
+                let by = std::mem::take(&mut work[k]) / values.diagonal[k - base];
+                values.lower[at - lower_base] = by;
+                if by != 0.0 {
+                    self.take_out(k, by, values.upper, base, work);
                 }
             }
-            diagonal[i - base] = work[i];
-            work[i] = 0.0;
-            for at in self.upper_at[i]..self.upper_at[i + 1] {
-                let c = self.upper[at] as usize;
-                upper[at - upper_base] = work[c];
-                work[c] = 0.0;
+            values.diagonal[i - base] = std::mem::take(&mut work[i]);
+            for at in upper {
+                values.upper[at - upper_base] = std::mem::take(&mut work[self.upper[at] as usize]);
             }
         }
     }
@@ -197,15 +240,11 @@ impl Pattern {
     }
 }
 
-/// Skips, then takes: `(taken, rest)`.
-fn take(values: &mut [f64], (skip, size): (usize, usize)) -> (&mut [f64], &mut [f64]) {
-    values.split_at_mut(skip).1.split_at_mut(size)
-}
-
 impl Dissection<'_> {
     /// Orders `cells`: two halves that do not touch, then the line of cells between them.
-    fn run(&mut self, mut cells: Vec<u32>, depth: usize) {
+    fn run(&mut self, mut cells: Vec<u32>, depth: usize) -> Part {
         let start = self.order.len();
+        let mut halves = None;
         if cells.len() <= LEAF {
             self.order.extend(cells);
         } else {
@@ -226,12 +265,10 @@ impl Dissection<'_> {
             }
             let (line, left): (Vec<u32>, Vec<u32>) =
                 cells.into_iter().partition(|&c| (self.neighbours)(c as usize).iter().any(|&o| self.side[o as usize] == self.stamp));
-            self.run(left, depth + 1);
-            self.run(right, depth + 1);
+            let parts = [self.run(left, depth + 1), self.run(right, depth + 1)];
+            halves = (depth < SPLITS).then(|| Box::new(parts));
             self.order.extend(line);
         }
-        if depth == TASK_DEPTH && self.order.len() > start {
-            self.tasks.push(start..self.order.len());
-        }
+        Part { rows: start..self.order.len(), halves }
     }
 }

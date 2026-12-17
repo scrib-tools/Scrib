@@ -2,7 +2,7 @@
 
 use glam::DVec2;
 
-use super::{Area, Inflow, Network, NetworkInput, NetworkSettings, Outlet, Pool};
+use super::{Area, Inflow, Network, NetworkError, NetworkInput, NetworkSettings, Outlet, Pool};
 
 const G: f64 = 9.81;
 
@@ -216,4 +216,26 @@ fn a_hump_is_passed_at_critical_depth() {
         println!("x {x}: depth {} against {lo}", at.depth);
         assert_close(at.depth, lo, 0.05, "depth");
     }
+}
+
+/// A spring with no end in sight is told apart from one the ground closes round, and what fails leaves the rest of the water alone.
+#[test]
+fn a_failing_spring_or_pool_is_left_out_by_itself() {
+    // A walled bowl round the origin, then a plain that never ends.
+    let ground = |p: DVec2| Some(if p.length() < 30.0 { p.length_squared() / 100.0 } else if p.length() < 32.0 { 50.0 } else { 0.0 });
+    let walled = |p: DVec2| (p.length() < 30.0).then(|| p.length_squared() / 100.0);
+    let plain = DVec2::new(100.0, 0.0);
+    let spring = |at| Inflow { area: Area::Disc { centre: at, radius: 2.0 }, discharge: 1.0 };
+    let lake = Pool { at: DVec2::ZERO, level: 2.0 };
+    let set = NetworkSettings { cell_m: 1.0, search_cells: 20_000, ..NetworkSettings::default() };
+    let solve = |ground: &(dyn Fn(DVec2) -> Option<f64> + Sync), inflows: &[Inflow], pools: &[Pool]| Network::solve(&NetworkInput { ground, inflows, outlets: &[], pools }, &set);
+    let endless = Pool { at: plain, level: 1.0 };
+    let off = Pool { at: DVec2::new(40.0, 0.0), level: 1.0 };
+    let some = solve(&ground, &[spring(plain)], &[endless, lake]).expect("the lake is left");
+    assert_eq!(some.dropped, [NetworkError::SearchLimit(plain), NetworkError::SearchLimit(plain)]);
+    assert!(some.sample(DVec2::ZERO).is_some_and(|s| (s.level - 2.0).abs() < 1e-6) && some.sample(plain).is_none());
+    let mesh = some.mesh(&ground, DVec2::ZERO);
+    assert!(mesh.positions.iter().flatten().chain(mesh.current.iter().flatten()).chain(&mesh.agitation).all(|v| v.is_finite()));
+    assert_eq!(solve(&walled, &[spring(DVec2::ZERO)], &[]).err(), Some(NetworkError::NoWayOut(DVec2::ZERO)));
+    assert_eq!(solve(&walled, &[], &[off, lake]).expect("the lake is left").dropped, [NetworkError::NoGround(off.at)]);
 }

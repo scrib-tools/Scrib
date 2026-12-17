@@ -80,7 +80,11 @@ impl Network {
         let mut beyond: BTreeMap<Corner, (NetworkSample, f64)> = BTreeMap::new();
         for &i in &drawn {
             let around = corners(&self.grid.cells[i]).map(|k| corner(&self.grid.cells[i], k));
-            let known: Vec<NetworkSample> = around.iter().filter_map(|k| vertices[k].water).collect();
+            let mut known: Vec<NetworkSample> = around.iter().filter_map(|k| vertices[k].water).collect();
+            if known.is_empty() {
+                // Drawn for a corner on its edge alone: its own water, not nothing (a mean of nothing is NaN).
+                known.push(self.water[i]);
+            }
             for k in around.iter().filter(|k| vertices[*k].water.is_none()) {
                 let (sum, count) = beyond.entry(*k).or_default();
                 for w in &known {

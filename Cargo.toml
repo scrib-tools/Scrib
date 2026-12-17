@@ -480,6 +480,10 @@ opt-level = 0
 [profile.dev.package.mw_records]
 opt-level = 2
 
+# The water solver (`sf_water::network`): minutes of plain arithmetic at opt-level 1, for the player and the tests.
+[profile.dev.package.sf_water]
+opt-level = 3
+
 # Full debug info for stepping through our code in a debugger.
 [profile.debugging]
 inherits = "dev"

@@ -32,6 +32,7 @@ pub mod lens;
 #[cfg(test)]
 mod lens_tests;
 pub mod medium;
+pub mod mirror;
 #[cfg(test)]
 mod medium_tests;
 pub mod network;
@@ -82,7 +83,8 @@ pub use sea_wind::{SeaTransition, SeaWind, SeaWindSettings, wind_input};
 pub use shore::{OpticsMap, ShoreField, ShoreSettings, ShoreStats, SurfFoam, SurfShape, WetMask};
 pub use shore_waves::{ShoreWave, ShoreWaves, SurfFoamInput, SurfFoamTerms, SurfLife, shore_foam_weight, surf_birth, surf_envelope, surf_foam, surf_life, swash_edge};
 pub use spectrum::{Cascades, DEFAULT_CASCADES, GRAVITY, H0, REPEAT_PERIOD, SpectrumParams, WindInput};
-pub use sspr::{PlaneCandidate, reflection_plane};
+pub use mirror::{LevelPoint, MirrorPlane, WaterLevels, mirror_plane, mirror_share};
+pub use sspr::{PlaneCandidate, nearest_plane, reflection_plane};
 // Renamed at the root: `Medium` would clash with the `medium` module (camera medium).
 pub use swim::{Medium as SwimMedium, SwimParams, medium as swim_medium};
 pub use twin::{CascadeTwin, WaveSample, WaveTwin, origin_phase, tile_coords};
@@ -117,6 +119,8 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &network::NETWORK_REST_SHARE,
     &network::NETWORK_REST_OUTFLOW,
     &network::NETWORK_STEPS,
+    &network::NETWORK_SEARCH_CELLS,
+    &network::NETWORK_TILE_M,
     &network::FALL_MIN_DROP_M,
     &network::sheet::FALL_MIN_FLOW,
     &network::sheet::FALL_ROW_M,

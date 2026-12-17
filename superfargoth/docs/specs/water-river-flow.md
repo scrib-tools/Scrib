@@ -265,6 +265,15 @@ rivers [...] as a mod of course. otherwise the river bed is so smooth that the s
 big part)". So the simulation's ground is the terrain *and* the solid objects standing in it, whichever mod places them; a mod that changes either makes
 that network's water be solved again, and only that one. Rocks alone stir little where a river hardly falls: shallows, steps and narrows come with them.
 
+### RF-6 Tiles and the mirror (built 2026-12-17, not seen in the game)
+- **Tiles** (`sf_water/src/network/tiles.rs`, `water.network.tile_m` 64): the finished mesh is cut by triangle middle, after the normals; all tiles keep the network's origin, so shared vertices are the same bits. Each has its own box.
+- **Plane** (`sf_water/src/mirror.rs`): one weighted mean of the levels of the wet cells' squares (tile / 16): area / distance^5 (softened by one square) x ((1 + cos of the angle to the view) / 2)^4, at least 0.02. A function of place and view: no hysteresis, no clock. The weight must not end at an edge: the first version (eye height as a factor, a view cone down to nothing, three rounds leaving out far levels) jumped 12 m in 2 cm at a fall. Now, 17 m down: an even slope at most 1.2 mm in 2 cm (the river itself: 0.85), a 12 m fall at most 6.7 cm in 2 cm, over some 5 m of way; meanwhile neither water keeps its image. A nearer level body (sea, pool, lake polygon) keeps the exact choice of before.
+- **Pixel**: `mirror_share` (Rust and `water_common.wesl`): full while the image slips under `water.reflection.slip` (0.02 rad), none from three times that. On an even 4 % slope that is from 3 to about 8 m ahead at eye height, sky image elsewhere; gentler rivers keep more. Level bodies keep the 0.01 m rule. Falling sheets mirror nothing, as before the tiles, so at a lip the local image ends where the sheet begins, as it did.
+- **One material** for all tiles of one look, another for its sheets; the sky visibility gets one plane for each of the 8 nearest networks.
+- **Rest**: with only sloping water shown, snapshot, SSPR and velocity run while a tile is in view (box + `water.gate.margin_m`) or the eye is in it; FFT, foam and wakes also while a tile lies within the fine foam's reach. Independent of `water.gate.visible`.
+- **`water.gate.visible`** stays off: owner rule of 2026-11-15, opt-in until its interleaved A/B wins; that A/B and WA-7 never ran. To switch it on for tiles: the A/B shows a gain with a river hidden behind land, and WA-7 is passed. It would add what tiles lack: occlusion, and a frustum test beside a shown sea.
+- **Left:** the sea's mouth (RF-6c: the plane changes at once where the sea becomes the nearer body), far tiles are not coarsened, GPU ms.
+
 ### RF-6a and the mesh of RF-6b: state on 2026-12-16 (`sf_water::network`, test builds only)
 
 **Scheme.** Shallow water on a staggered grid, gravity and levels solved together, the current carrying itself explicitly (semi-implicit after
@@ -293,6 +302,22 @@ side river settle (398-603 steps). The numbers above are from before this; the O
 trembles round its mean. Needed because water at its critical depth does not stand still: beside the test island 12 % of the area goes up and down by up to 3.4 cm; the old scheme hid this by cutting its step by 50 and never ended.
 **Water nothing feeds is dropped (built).** On the way to rest some could spill into a closed hollow and stay (3.3 m behind a dam in a test).
 **Not run on this code:** the Odai, the 500 m lake with 2 km of river (the numbers above are from before), the lake at its outlet's need.
+
+**Many waters (2026-12-17, half built).** Networks are kept by id and spawned at each world entry; an inflow without a way out is left out alone (`Network::dropped`); the query finds networks by box, overlaps go by priority, then id. A first search (a spring's way out, a
+pool's cells) ends at `water.network.search_cells` (4 million): `NetworkError::SearchLimit`, told apart from `NoWayOut` (walled in); a failing pool leaves only itself out. All Bevy meshes
+are built on the worker, a false-colour view only when `water.network.show` asks. Not built: tiles and the mirror plane of a sloping river (design: `.sessions/water-finish.md`), side-by-side solves.
+
+**Run once, kept on disk (`network/save.rs`, built 2026-12-17).** `solve_or_load(job, folder)`: one folder a network (the level host gives `<bake cache>/water/<name>`, made by `save::folder`: readable part plus a digest, so any name is safe and has its own), each a small `sf_bake` store with its trace, so a world with
+many networks solves only those that changed. The key: springs, drains, pools, every setting but the threads, and a digest of the solver's own source files, so an edit there solves again without a version to remember. The ground is a
+closure: the solver reads it only at the middles of one lattice's cells (`grid::height`) and depends on nothing else, so the trace records which squares of 32 x 32 cells it looked into and the digest of every height in them; the next start
+reads those heights again and compares. Ground it never looked at may change freely; 1 mm inside solves again. A failed solve is kept too. A damaged object (checked against its digest), a cut trace or no folder end in a solve, with a
+warning. The network is saved, mesh and sheets are made from it at each start. Not in the key: the compiler and the maths library (`cbrt`, `powf`).
+**What the first solve costs (2026-12-17).** Nearly all of it is the LU of the level equations, once per Newton correction. Read from a trace of every correction: the whole net was solved after two or three, then one shore
+cell that had just turned wet used up the rest. What leaves a film hardly grows with its depth, so the correction threw that cell up by 0.1-1 m, and each later one took off only a share; 198 of river-lab's 554 steps ran out of
+corrections. Now a cell whose depth more than doubles or halves in a correction is solved alone against its neighbours, high ground first, from the level before (nonlinear elimination, `flow.rs` `settle`), unless more than 1 in 32
+do: four corrections a step, each far smaller than the one before. The LU follows its own tree (two halves side by side, then the line between them, row by row), and all loops share one pool of `threads` threads instead of starting threads each time.
+**Tried, not kept:** the factors of one correction for the next ones. River-lab gained about 10 %, but the disturbed lake went from 103 to 822 steps and rested with 2.2 cm/s left at its shore. **Not tried:** a start on coarse cells,
+freezing a water above a fall. Of river-lab's 668 steps the last grid takes 412: each new grid starts with currents averaged over its cells, and the levels then creep to rest; keep the faces' own speeds across grids first.
 
 **The mesh (`network/surface.rs`, built).** Vertices = cell corners with the water of `sample`; a cell beside smaller ones is a fan over their corners, so no cracks at any size jump; one ring of dry cells is drawn and the ground cuts
 the shore; a vertex no wet cell touches lies at least 5 cm under the ground. Per vertex: current, agitation, normal. Lake + outlet + 120 m of river with a rock: 5,608 cells, 4,993 vertices, 9,316 triangles; 1.5 cm most between mesh

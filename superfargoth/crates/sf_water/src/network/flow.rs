@@ -1,6 +1,7 @@
 //! The water on a grid: levels in the cells, speeds on the faces, stepped until nothing moves.
 
 use glam::DVec2;
+use rayon::prelude::*;
 
 use super::NetworkSettings;
 use super::grid::{Face, Grid};
@@ -14,6 +15,12 @@ const STEP_MAX: f64 = 1e5; // tunables: const (maths: the resting state does not
 /// The same without inertia: long against friction's response.
 const STEP_LEVELS: f64 = 1e3; // tunables: const (maths: a first guess only)
 const NEWTON: u32 = 8; // tunables: const (maths: the next step goes on where this one stops)
+/// A cell whose depth changes by more than this factor in one correction is solved on its own.
+const ALONE: f64 = 2.0; // tunables: const (maths: only the way to the same answer)
+/// ...if no more than one in so many is: where everything still moves, one by one is slow and no help.
+const FEW: usize = 32; // tunables: const (maths: as above)
+/// A correction that moves less than this changes nothing any more, metres.
+const STILL: f64 = 1e-12; // tunables: const (maths: rounding)
 /// Largest share of its depth a cell loses in one Newton correction.
 const DRAIN: f64 = 0.9; // tunables: const (maths: keeps depths positive on the way)
 
@@ -97,17 +104,10 @@ impl Passing {
     }
 }
 
-/// Splits `0..n` over `threads` and concatenates what `f` gives: the result does not depend on the split.
-fn map<T: Send>(n: usize, threads: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    if threads <= 1 || n < 4096 {
-        return (0..n).map(f).collect();
-    }
-    let size = n.div_ceil(threads);
-    let f = &f;
-    std::thread::scope(|s| {
-        let parts: Vec<_> = (0..n).step_by(size).map(|start| s.spawn(move || (start..(start + size).min(n)).map(f).collect::<Vec<T>>())).collect();
-        parts.into_iter().flat_map(|p| p.join().expect("a worker panicked")).collect()
-    })
+/// `f` of each of `0..n`, in order, on the pool this runs in.
+fn map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
+    const TOGETHER: usize = 1024; // tunables: const (maths: less is not worth handing out)
+    (0..n).into_par_iter().with_min_len(TOGETHER).map(f).collect()
 }
 
 impl<'a> Flow<'a> {
@@ -216,10 +216,9 @@ impl<'a> Flow<'a> {
     /// act (a diffusive wave), each speed at once what the slope gives.
     pub fn step(&mut self, seconds: f64, settings: &NetworkSettings, inertia: bool) -> Change {
         let (cells, faces) = (self.grid.cells.len(), self.grid.faces.len());
-        let threads = settings.threads;
         let this = &*self;
-        let current = map(cells, threads, |i| this.current(i));
-        let push = map(faces, threads, |i| {
+        let current = map(cells, |i| this.current(i));
+        let push = map(faces, |i| {
             let f = &this.grid.faces[i];
             if let Some(up) = f.fall {
                 return Push { speed: if inertia { this.arrives(f, up) } else { 0.0 }, step: STEP_MAX };
@@ -236,7 +235,7 @@ impl<'a> Flow<'a> {
             Push { speed: (this.speed[i] + step * push) / held, step: step / held }
         });
 
-        self.pace = (0..cells).map(|i| self.grid.span(i).map(|at| push[self.grid.face_of[at] as usize].step).fold(STEP_MAX, f64::min)).collect();
+        self.pace = map(cells, |i| self.grid.span(i).map(|at| push[self.grid.face_of[at] as usize].step).fold(STEP_MAX, f64::min));
 
         let before = self.level.clone();
         let mut solved = false;
@@ -245,7 +244,7 @@ impl<'a> Flow<'a> {
         for _ in 0..NEWTON {
             let this = &*self;
             let storage = |i: usize| this.grid.cells[i].size.powi(2) / seconds;
-            let mut missing = map(cells, threads, |i| {
+            let mut missing = map(cells, |i| {
                 let cell = &this.grid.cells[i];
                 if cell.held.is_some() {
                     return 0.0;
@@ -273,23 +272,25 @@ impl<'a> Flow<'a> {
                 }
                 own
             };
-            this.pattern.factorise(&row, threads, &mut factors);
-            this.pattern.solve(&factors, &mut missing);
-            self.factors = factors;
-            let mut moved = 0.0_f64;
-            for (i, by) in missing.into_iter().enumerate() {
-                let bed = self.grid.cells[i].bed;
-                let depth = self.level[i] - bed;
-                let next = (depth + by.min(1.0 + depth)).max(depth * (1.0 - DRAIN));
-                let next = if next <= DRY { 0.0 } else { next };
-                // Less than a film counts as dry, here too: it comes and goes.
-                if next.max(depth) > settings.film_m {
-                    moved = moved.max((next - depth).abs());
-                }
-                self.level[i] = if self.grid.cells[i].held.is_some() { self.level[i] } else { bed + next };
+            #[cfg(not(test))]
+            {
+                this.pattern.factorise(&row, &mut factors);
+                this.pattern.solve(&factors, &mut missing);
             }
+            #[cfg(test)]
+            {
+                super::spent::add(|s| s.newton += 1);
+                super::spent::timed(|s| &mut s.factorise, || this.pattern.factorise(&row, &mut factors));
+                super::spent::timed(|s| &mut s.solve, || this.pattern.solve(&factors, &mut missing));
+            }
+            self.factors = factors;
+            let alone_from = inertia.then_some((&push[..], &before[..], seconds));
+            let (moved, still) = self.correct(missing, alone_from, settings);
             passing = self.passing(&push, settings);
             solved = moved <= SOLVED;
+            if still {
+                break;
+            }
         }
         for (i, p) in passing.iter().enumerate() {
             self.speed[i] = p.speed;
@@ -298,8 +299,97 @@ impl<'a> Flow<'a> {
         Change { solved }
     }
 
+    /// Moves the levels by one correction: the furthest one moved, and whether none did. `alone_from`: what the step came
+    /// from, where cells may be solved on their own.
+    fn correct(&mut self, by: Vec<f64>, alone_from: Option<(&[Push], &[f64], f64)>, settings: &NetworkSettings) -> (f64, bool) {
+        let was = self.level.clone();
+        let mut alone = Vec::new();
+        for (i, by) in by.into_iter().enumerate() {
+            let cell = &self.grid.cells[i];
+            if cell.held.is_some() {
+                continue;
+            }
+            let depth = was[i] - cell.bed;
+            let next = (depth + by.min(1.0 + depth)).max(depth * (1.0 - DRAIN));
+            let next = if next <= DRY { 0.0 } else { next };
+            self.level[i] = cell.bed + next;
+            if next > depth * ALONE || next * ALONE < depth {
+                alone.push(i);
+            }
+        }
+        if let Some((push, before, seconds)) = alone_from.filter(|_| alone.len() <= self.level.len() / FEW) {
+            self.settle(alone, &was, push, before, seconds, settings);
+        }
+        let (mut moved, mut still) = (0.0_f64, true);
+        for (i, was) in was.into_iter().enumerate() {
+            let by = (self.level[i] - was).abs();
+            still &= by < STILL;
+            // Less than a film counts as dry, here too: it comes and goes.
+            if self.level[i].max(was) - self.grid.cells[i].bed > settings.film_m {
+                moved = moved.max(by);
+            }
+        }
+        (moved, still)
+    }
+
+    /// Cells that turn wet or dry in a correction, solved one by one before the next (nonlinear elimination). What leaves
+    /// a film hardly grows with its depth, so the correction throws such a cell up by decimetres, and each later one takes
+    /// off only a share: one shore cell then cost a step all its corrections. From the level before, high ground first, they
+    /// fill as a trickle does and overshoot nothing.
+    fn settle(&mut self, mut alone: Vec<usize>, was: &[f64], push: &[Push], before: &[f64], seconds: f64, settings: &NetworkSettings) {
+        alone.sort_by(|&a, &b| self.grid.cells[b].bed.total_cmp(&self.grid.cells[a].bed).then(a.cmp(&b)));
+        for &i in &alone {
+            self.level[i] = self.level[i].min(was[i]);
+        }
+        for i in alone {
+            self.level[i] = self.alone(i, push, before[i], seconds, settings);
+        }
+    }
+
+    /// The level that balances one cell while its neighbours stay: what leaves only grows with it.
+    fn alone(&self, i: usize, push: &[Push], before: f64, seconds: f64, settings: &NetworkSettings) -> f64 {
+        const HIGHEST: f64 = 1e3; // tunables: const (maths: ends the search for a level nothing leaves at)
+        const HALVINGS: u32 = 40; // tunables: const (maths: more than any search needs)
+        const NEAR: f64 = 1e-9; // tunables: const (maths: far under SOLVED)
+        let cell = &self.grid.cells[i];
+        let storage = cell.size.powi(2) / seconds;
+        let missing = |level: f64| {
+            let (mut missing, mut slope) = (self.source[i] - storage * (level - before), storage);
+            for (f, other, _, sign) in self.faces(i) {
+                let (levels, own) = if sign > 0.0 { ([level, self.level[other]], 0) } else { ([self.level[other], level], 1) };
+                let p = Passing::new(&self.grid.faces[f], levels, push[f], settings.manning);
+                missing -= sign * p.discharge;
+                slope += sign * p.by[own];
+            }
+            (missing, slope)
+        };
+        let mut low = cell.bed;
+        if missing(low).0 <= 0.0 {
+            return low;
+        }
+        let mut high = low + 2.0 * (self.level[i] - low).max(settings.film_m);
+        while missing(high).0 > 0.0 {
+            (low, high) = (high, high + 2.0 * (high - cell.bed));
+            if high - cell.bed > HIGHEST {
+                return self.level[i];
+            }
+        }
+        let mut level = high;
+        for _ in 0..HALVINGS {
+            let (m, slope) = missing(level);
+            if m > 0.0 { low = level } else { high = level }
+            let next = level + m / slope;
+            let next = if next > low && next < high { next } else { f64::midpoint(low, high) };
+            if (next - level).abs() < NEAR {
+                return next;
+            }
+            level = next;
+        }
+        level
+    }
+
     fn passing(&self, push: &[Push], settings: &NetworkSettings) -> Vec<Passing> {
-        map(push.len(), settings.threads, |i| {
+        map(push.len(), |i| {
             let f = &self.grid.faces[i];
             Passing::new(f, [self.level[f.a as usize], self.level[f.b as usize]], push[i], settings.manning)
         })

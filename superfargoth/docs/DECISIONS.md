@@ -2315,3 +2315,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-17 (owner): **Map**: painted style, time keeps running while it is open, the compass stays on the HUD (`map-in-hand.md`).
 - 2026-12-17 (owner): **First person redesign: go** for FE0-FE6 (`first-person-eye.md`); Mirror's Edge movements wanted too, in both views
   (`parkour.md`, design; opens that part of ROADMAP 3.1b).
+- 2026-12-17 (owner): The original map gets more water than the Odai: streams, altitude lakes and very small ponds, hand-picked by region, as a layer that is on by default. Where they go is
+  worked out on the world as installed and again after mods change it (BCOM moves towns). The Odai from a spring to the sea comes first. `water-adapter.md` "Living water on the original map".

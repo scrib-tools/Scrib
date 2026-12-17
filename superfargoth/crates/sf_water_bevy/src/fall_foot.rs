@@ -38,6 +38,14 @@ pub const WATER_FALL_PULSE_S: Def<f32> = def!(float "water.fall.pulse_s" = 1.2)
     .source(Source::Guess)
     .group(Group::Water);
 
+/// `water.fall.foam_width`.
+pub const WATER_FALL_FOAM_WIDTH: Def<f32> = def!(float "water.fall.foam_width" = 1.0)
+    .range(0.1, 5.0)
+    .unit(Unit::Ratio)
+    .help("Waterfalls: how wide the foam lies where the water lands (1 = as its thickness and height make it)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
 /// `water.fall.near`.
 pub const WATER_FALL_NEAR: Def<i64> = def!(int "water.fall.near" = 6)
     .range(0, 32)
@@ -47,12 +55,14 @@ pub const WATER_FALL_NEAR: Def<i64> = def!(int "water.fall.near" = 6)
     .group(Group::Water);
 
 /// This module's tunables.
-pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&WATER_FALL_FOAM, &WATER_FALL_PLUNGE, &WATER_FALL_PULSE_S, &WATER_FALL_NEAR];
+pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&WATER_FALL_FOAM, &WATER_FALL_FOAM_WIDTH, &WATER_FALL_PLUNGE, &WATER_FALL_PULSE_S, &WATER_FALL_NEAR];
 
 /// The falls' foot settings (bound from [`TUNABLES`] by the host; live both ways).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterFootSettings {
     pub foam: f32,
+    /// Times [`Foot::radius`].
+    pub foam_width: f32,
     pub plunge: f32,
     pub pulse_s: f32,
     pub near: usize,
@@ -62,6 +72,7 @@ impl Default for WaterFootSettings {
     fn default() -> Self {
         Self {
             foam: WATER_FALL_FOAM.default_value(),
+            foam_width: WATER_FALL_FOAM_WIDTH.default_value(),
             plunge: WATER_FALL_PLUNGE.default_value(),
             pulse_s: WATER_FALL_PULSE_S.default_value(),
             near: usize::try_from(WATER_FALL_NEAR.default_value()).unwrap_or(1),
@@ -86,9 +97,9 @@ pub struct FootReach {
 
 /// The foam a foot makes: a band along its line, white water; `None` when `scale` or the flow is nothing.
 #[must_use]
-pub fn foam_of(f: &Foot, scale: f32) -> Option<FoamSource> {
+pub fn foam_of(f: &Foot, scale: f32, width: f32) -> Option<FoamSource> {
     let rate = f.foam_rate(f64::from(scale));
-    (rate > 0.0).then(|| FoamSource { from: f.from, to: f.to, radius_m: f.radius(), rate, reach_m: 1.0, freshness: 1.0 })
+    (rate > 0.0).then(|| FoamSource { from: f.from, to: f.to, radius_m: f.radius() * width, rate, reach_m: 1.0, freshness: 1.0 })
 }
 
 /// The foam and the plunging bodies of the nearest falls: at most `settings.near` sheets, nearest to the eye first, each with every
@@ -111,7 +122,7 @@ pub fn gather(feet: &[Vec<Foot>], s: &WaterFootSettings, time: f64, reach: &Foot
     for (_, i) in order {
         for (k, f) in feet[i].iter().enumerate() {
             if reach.foam_m.is_some_and(|m| near(f, reach.eye) < m) {
-                foam.extend(foam_of(f, s.foam));
+                foam.extend(foam_of(f, s.foam, s.foam_width));
             }
             if let Some((at, m)) = reach.focus.filter(|_| s.plunge > 0.0) {
                 let before = plunges.len();

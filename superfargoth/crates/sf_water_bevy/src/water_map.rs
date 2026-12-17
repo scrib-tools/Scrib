@@ -127,10 +127,15 @@ impl WaterMaps {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn follow(
     (input, settings, frame): (Res<WaterCoverInput>, Res<FoamFieldSettings>, Res<WaterFrame>),
+    reactive: Res<crate::reactive::WaterReactiveSettings>,
     cameras: Query<&GlobalTransform, With<WaterCamera>>,
     mut maps: ResMut<WaterMaps>,
     mut images: ResMut<Assets<Image>>,
 ) {
+    // Only the carried foam and the reacting window read them.
+    if !settings.on && !reactive.on {
+        return;
+    }
     let Some(camera) = cameras.iter().next() else { return };
     let eye: DVec3 = camera.translation().as_dvec3() + origin_of(&frame);
     maps.place = input.place;
@@ -180,5 +185,26 @@ mod tests {
         assert!(step(&input, 13.0, 9.1).0, "another place: at once");
         input.cover = None;
         assert_eq!(step(&input, 13.0, 9.2), (false, None), "no water: no map");
+    }
+
+    /// With the carried foam and the rings off nobody reads a map: none is made, until one of them is back.
+    #[test]
+    fn no_map_is_made_for_nobody() {
+        use bevy_ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(WaterCoverInput { place: 1, revision: 1, cover: Some(Cover::default()) });
+        world.insert_resource(FoamFieldSettings { on: false, ..FoamFieldSettings::default() });
+        world.insert_resource(crate::reactive::WaterReactiveSettings { on: false, ..Default::default() });
+        world.init_resource::<WaterFrame>();
+        world.init_resource::<WaterMaps>();
+        world.init_resource::<Assets<Image>>();
+        world.spawn((WaterCamera, GlobalTransform::default()));
+        let mut busy = |foam: bool, rings: bool| {
+            world.resource_mut::<FoamFieldSettings>().on = foam;
+            world.resource_mut::<crate::reactive::WaterReactiveSettings>().on = rings;
+            world.run_system_once(follow).expect("ran");
+            world.resource::<WaterMaps>().tiers.iter().any(|t| t.job.is_some())
+        };
+        assert!(!busy(false, false) && busy(false, true));
     }
 }

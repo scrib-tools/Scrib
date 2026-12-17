@@ -1,10 +1,12 @@
 //! Printed numbers, no limits. The bed of a real river: `NETWORK_RIVER` names a file as `dump_shipped_river`
 //! (`worldgen_water_tests.rs`) writes it; skipped when it is missing. `NETWORK_FLOW`: its m³/s, `NETWORK_CELLS`: cell sizes.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use glam::DVec2;
 
+use super::save::{NetworkJob, solve_or_load};
 use super::{Area, Inflow, Network, NetworkInput, NetworkSettings, Outlet};
 
 /// Numbers from the environment, separated by commas.
@@ -83,5 +85,35 @@ fn measure_lake_and_river() {
         let seconds = t.elapsed().as_secs_f64();
         let through = [-1000.0, -400.0, 0.0, 400.0, 1000.0].map(|x| -water.through(DVec2::new(x, -299.0), DVec2::new(x, 299.0)));
         println!("LAKE {threads} threads: {seconds:.1} s, {} cells, {:?}, lake {:?}, through {through:.3?}", water.cells().count(), water.rest, water.sample(DVec2::ZERO));
+    }
+}
+
+/// A level's water as the host runs it, solved, then read back: `NETWORK_LEVEL` names the level file.
+#[test]
+#[ignore = "measurement: a level's land, solved and loaded"]
+fn measure_level() {
+    let Ok(path) = std::env::var("NETWORK_LEVEL") else { return println!("SKIPPED: no NETWORK_LEVEL") };
+    let level = Arc::new(sf_level::Level::parse(&std::fs::read_to_string(path).expect("a file")).expect("a level"));
+    let land = level.land.as_ref().expect("a land");
+    let water = land.water.as_ref().expect("its water");
+    let of = level.clone();
+    let mut job = NetworkJob {
+        ground: Arc::new(move |p| of.land.as_ref()?.ground(p)),
+        inflows: water.springs.iter().map(|s| Inflow { area: Area::Disc { centre: s.at, radius: s.radius }, discharge: s.discharge }).collect(),
+        outlets: water.drains.iter().map(|d| Outlet { area: Area::Disc { centre: d.at, radius: d.radius }, level: d.level }).collect(),
+        pools: Vec::new(),
+        settings: NetworkSettings::default(),
+    };
+    for cell_m in numbers("NETWORK_CELLS", &[water.cell.unwrap_or(1.0)]) {
+        job.settings = NetworkSettings { cell_m, threads: threads(), ..NetworkSettings::default() };
+        let dir = tempfile::tempdir().expect("a folder");
+        for _ in 0..2 {
+            let t = Instant::now();
+            let answer = solve_or_load(&job, dir.path());
+            let (seconds, network) = (t.elapsed().as_secs_f64(), answer.network.expect("water"));
+            let t = Instant::now();
+            let mesh = network.mesh(&|p| (job.ground)(p), DVec2::ZERO);
+            println!("LEVEL cell {cell_m}: loaded {}, {seconds:.3} s, mesh of {} vertices {:.3} s, {} cells, {:?}", answer.loaded, mesh.positions.len(), t.elapsed().as_secs_f64(), network.cells().count(), network.rest);
+        }
     }
 }

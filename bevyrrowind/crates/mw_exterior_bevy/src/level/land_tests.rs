@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
-use mw_environment_bevy::water_network::{NetworkFalls, NetworkSheet, NetworkStatus, NetworkView, SHOW};
+use mw_environment_bevy::water_network::{NetworkFalls, NetworkLine, NetworkSheet, NetworkStatus, NetworkView, SHOW, WaterNetworks};
 use sf_controller::MoverParams;
 use sf_coords::WorldPos;
 use sf_scenekit_bevy::sf_scenekit::Kit;
@@ -21,11 +21,17 @@ fn level() -> Arc<sf_level::Level> {
     Arc::new(crate::level::find(LEVEL).expect("the level parses").1)
 }
 
-/// The level's land and water as the game adds them, run until the water rests.
-#[test]
-#[allow(clippy::too_many_lines)] // one solve, everything asked of it
-fn the_river_lab_rests_as_one_water_the_player_can_wade() {
-    let level = level();
+fn status(app: &App) -> &NetworkStatus {
+    app.world().resource::<WaterNetworks>().iter().next().expect("a water").1
+}
+
+fn falls_of(app: &App) -> &NetworkFalls {
+    let networks = app.world().resource::<WaterNetworks>();
+    networks.falls(networks.iter().next().expect("a water").0).expect("at rest")
+}
+
+/// The level's land and water as the game adds them, run until the water rests; kept in `store`.
+fn at_rest(level: &Arc<sf_level::Level>, store: &sf_bake::Store) -> App {
     let ws = crate::level::worldspace(LEVEL);
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TunablesPlugin))
@@ -34,17 +40,35 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
         .init_asset::<Image>()
         .init_resource::<WorldspaceRegistry>()
         .insert_resource(mw_environment_bevy::water::Water { world: WaterWorld::new(), time: 0.0 });
-    crate::level::land::add(&mut app, &level, &ws);
+    crate::level::land::add(&mut app, level, &ws, store);
     WorldspaceRegistry::ensure_in(app.world_mut(), &ws);
     app.update();
     let mut frames = 0;
-    while app.world().resource::<NetworkStatus>().rest.is_none() {
+    while status(&app).rest.is_none() {
         app.update();
         std::thread::sleep(Duration::from_millis(20));
         frames += 1;
-        assert!(frames < 60_000 && !app.world().resource::<NetworkStatus>().line.starts_with("No water"), "{:?}", app.world().resource::<NetworkStatus>().line);
+        assert!(frames < 60_000 && status(&app).failed.is_none(), "{:?}", status(&app).failed);
     }
-    let status = app.world().resource::<NetworkStatus>().clone();
+    app
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // one solve, everything asked of it
+fn the_river_lab_rests_as_one_water_the_player_can_wade() {
+    let level = level();
+    let ws = crate::level::worldspace(LEVEL);
+    let dir = tempfile::tempdir().expect("a folder");
+    let store = sf_bake::Store::open(dir.path()).expect("a store");
+    let first = at_rest(&level, &store);
+    let solved = status(&first).clone();
+    // The next start reads it back: what follows is asked of the saved water.
+    let mut app = at_rest(&level, &store);
+    let again = status(&app);
+    println!("LAB solved in {:.2} s, read back in {:.2} s", solved.seconds, again.seconds);
+    assert!(!solved.loaded && again.loaded && again.rest == solved.rest && again.cells == solved.cells);
+    assert!(falls_of(&first) == falls_of(&app), "the same falls and sheets");
+    let status = status(&app).clone();
     let rest = status.rest.expect("at rest");
     println!("LAB {:.1} s, {} cells, {} steps, {} grids, still {:.4}, trembling {:.3}, in {:.2} out {:.2?}, worst {:?}", status.seconds, status.cells, rest.steps, rest.grids, rest.share, rest.trembling, rest.inflow, rest.outflow, rest.worst.first());
 
@@ -55,7 +79,7 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
         app.update();
         let mut sheets = app.world_mut().query_filtered::<&Visibility, With<NetworkSheet>>();
         let seen: Vec<Visibility> = sheets.iter(app.world()).copied().collect();
-        assert_eq!(seen, vec![if shown { Visibility::Inherited } else { Visibility::Hidden }; app.world().resource::<NetworkFalls>().sheets.len()], "{shown}");
+        assert_eq!(seen, vec![if shown { Visibility::Inherited } else { Visibility::Hidden }; falls_of(&app).sheets.len()], "{shown}");
     }
     let water = &app.world().resource::<mw_environment_bevy::water::Water>().world;
     let at = |x: f64, z: f64| -> Option<WaterSample> { water.sample(&ws, WorldPos::from_f64(DVec3::new(x, 0.0, z))) };
@@ -83,7 +107,7 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     assert!(out >= 4 && under >= 3, "rocks out of the water and under it: {out}, {under}");
 
     // The falls: one of 5 m or more, one of about 2 m, a wide one on the main river parted by its rock; none loses water.
-    let falls = &app.world().resource::<NetworkFalls>().falls;
+    let falls = &falls_of(&app).falls;
     for f in falls {
         let l = &f.lip[f.lip.len() / 2];
         println!("  fall {:.2} m3/s, {:.2} m down, {:.1} m wide at {:.1} -> {:.1}", f.discharge, f.drop, f.lip.iter().map(|l| l.width).sum::<f64>(), l.at, f.foot[f.foot.len() / 2].at);
@@ -101,7 +125,7 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
         .filter(EntityRef::contains::<mw_environment_bevy::water_network::NetworkSpray>)
         .map(|e| sf_world_bevy::from_grid(e.get().expect("a cell"), e.get().expect("a transform")).to_f64())
         .collect();
-    let drawn = app.world().resource::<NetworkFalls>();
+    let drawn = falls_of(&app);
     assert_eq!(sprays.len(), drawn.sheets.len(), "every fall sprays");
     for spray in &sprays {
         // From where a sheet is drawn to land, around the mesh's own origin.
@@ -183,15 +207,15 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     // The panel's first row swaps the surface.
     let shown = |app: &mut App| {
         let world = app.world_mut();
-        world.query::<(&NetworkView, &Visibility)>().iter(world).filter(|(_, v)| **v == Visibility::Inherited).map(|(v, _)| v.0).collect::<Vec<_>>()
+        world.query::<(&NetworkView, &Visibility)>().iter(world).filter(|(_, v)| **v == Visibility::Inherited).map(|(v, _)| v.0).collect::<BTreeSet<_>>()
     };
     app.update();
-    assert_eq!(shown(&mut app), [0]);
+    assert_eq!(shown(&mut app), [0].into());
     app.world_mut().write_message(SetTunable::new(SHOW.name(), "current", SetBy::Console));
     app.update();
     app.update();
-    assert_eq!(shown(&mut app), [2]);
-    println!("  {}", app.world().resource::<NetworkStatus>().line);
+    assert_eq!(shown(&mut app), [2].into());
+    println!("  {}", app.world().resource::<NetworkLine>().0);
 }
 
 /// WA-37 reach: the gorge keeps a low sun from the high fall (its foot, from the solve's own numbers) and lets a high one in, on

@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
-use mw_environment_bevy::water_network::{self, NetworkStatus, Waters};
+use mw_environment_bevy::water_network::{self, NetworkLine, Waters};
 use sf_app_bevy::WorldAlive;
+use sf_bake::Store;
 use sf_controller::{CollisionMesh, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_level::{Level, MeshData};
@@ -23,28 +24,31 @@ struct Ground(Arc<Level>, WorldspaceId);
 #[derive(Component)]
 pub struct WaterLine;
 
-/// Adds the level's land and starts its water; nothing without a `land`.
-pub fn add(app: &mut App, level: &Arc<Level>, worldspace: &WorldspaceId) {
+/// Adds the level's land and starts its water, kept in `store`'s folder once it rests; nothing without a `land`.
+pub fn add(app: &mut App, level: &Arc<Level>, worldspace: &WorldspaceId, store: &Store) {
     if level.land.is_none() {
         return;
     }
     app.insert_resource(Ground(level.clone(), worldspace.clone())).add_systems(OnEnter(WorldAlive), spawn.after(crate::exterior::WorldSetup));
-    if let Some(waters) = waters(level, worldspace) {
+    if let Some(waters) = waters(level, worldspace, store) {
         water_network::add(app, waters);
         app.add_systems(Startup, spawn_line).add_systems(Update, line);
     }
 }
 
 /// The level's waters for the solve; `None`: dry.
-pub fn waters(level: &Arc<Level>, worldspace: &WorldspaceId) -> Option<Waters> {
+pub fn waters(level: &Arc<Level>, worldspace: &WorldspaceId, store: &Store) -> Option<Waters> {
     let water = level.land.as_ref()?.water.as_ref()?;
     let ground = level.clone();
     Some(Waters {
+        id: sf_records::RecordId::new(&level.name),
+        pools: Vec::new(),
         worldspace: worldspace.clone(),
         ground: Arc::new(move |p| ground.land.as_ref()?.ground(p)),
         inflows: water.springs.iter().map(|s| Inflow { area: Area::Disc { centre: s.at, radius: s.radius }, discharge: s.discharge }).collect(),
         outlets: water.drains.iter().map(|d| Outlet { area: Area::Disc { centre: d.at, radius: d.radius }, level: d.level }).collect(),
         cell_m: water.cell,
+        folder: Some(water_network::folder(&store.root().join("water"), &level.name)),
     })
 }
 
@@ -107,12 +111,12 @@ fn spawn_line(mut commands: Commands) {
     ));
 }
 
-fn line(status: Res<NetworkStatus>, mut text: Query<(&mut Text, &mut Visibility), With<WaterLine>>) {
-    if !status.is_changed() {
+fn line(told: Res<NetworkLine>, mut text: Query<(&mut Text, &mut Visibility), With<WaterLine>>) {
+    if !told.is_changed() {
         return;
     }
     for (mut t, mut shown) in &mut text {
-        t.0.clone_from(&status.line);
-        shown.set_if_neq(if status.line.is_empty() { Visibility::Hidden } else { Visibility::Inherited });
+        t.0.clone_from(&told.0);
+        shown.set_if_neq(if told.0.is_empty() { Visibility::Hidden } else { Visibility::Inherited });
     }
 }

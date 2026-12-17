@@ -15,7 +15,7 @@ use bevy_transform::components::{GlobalTransform, Transform};
 
 use crate::{
     gate, render, world_box, ClipmapSettings, OceanSpectrum, OceanSurface, WaterBody, WaterCamera, WaterFrame, WaterGate, WaterGateSettings, WaterLook, WaterMaterial, WaterMeshSurface, WaterQuality,
-    WaterRain, WaterRainSettings, WaterReflections, WaterRegionsInput, WaterShoreInput, WaterSurfFoam,
+    WaterRain, WaterRainSettings, WaterReflections, WaterRegionsInput, WaterShoreInput, WaterSurface, WaterSurfFoam,
 };
 
 /// A ribbon `length` m along +X, `width` m wide, dropping `drop` m downstream (a flat lake polygon
@@ -181,4 +181,120 @@ fn a_river_ribbon_slopes_and_swaps_its_mesh() {
     world.entity_mut(body).insert(WaterMeshSurface { mesh: next.clone(), ..surface });
     schedule.run(&mut world);
     assert_eq!(world.get::<Mesh3d>(body).map(|m| m.0.clone()), Some(next));
+}
+
+/// Two tiles of one sloping water: one material, the plane at the level under the camera's view, each pixel by its own height; a
+/// second, level lake keeps the exact rule; out of view and far, the passes rest, near they run without a view's.
+#[test]
+fn tiles_of_a_sloping_water_share_a_plane_and_rest_unseen() {
+    use sf_water::{LevelPoint, WaterLevels};
+    let (mut world, mut schedule) = world();
+    let levels = std::sync::Arc::new(WaterLevels::gather((0..128_u8).flat_map(|x| (0..10_u8).map(move |z| LevelPoint { at: Vec3::new(f32::from(x), 17.0 - f32::from(x) * 17.0 / 128.0, f32::from(z) - 5.0), area: 1.0 })), 4.0));
+    let tile = |world: &mut World, from: f32| {
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(ribbon(64.0, 10.0, 17.0 - from * 17.0 / 128.0, 8.5));
+        let at = Transform::from_xyz(from, 0.0, 0.0);
+        // (A network's tiles share an origin; these ribbons are placed: only the first gives the levels theirs.)
+        world.spawn((WaterMeshSurface::sloping(mesh, WaterLook::default(), levels.clone()), at, GlobalTransform::from(at), InheritedVisibility::VISIBLE)).id()
+    };
+    let tiles = [tile(&mut world, 0.0), tile(&mut world, 64.0)];
+    let look = |world: &mut World, schedule: &mut Schedule, eye: Vec3, dir: Vec3| {
+        let cameras: Vec<Entity> = world.query_filtered::<Entity, With<WaterCamera>>().iter(world).collect();
+        for c in cameras { world.despawn(c); }
+        world.spawn((WaterCamera, GlobalTransform::from(Transform::from_translation(eye).looking_to(dir, Vec3::Y)), frustum(eye, dir)));
+        schedule.run(world);
+        let s = world.resource::<render::WaterRender>();
+        (s.active, s.seen, s.sspr.map(|s| s.level))
+    };
+    let (active, seen, level) = look(&mut world, &mut schedule, Vec3::new(20.0, 16.5, 0.0), Vec3::new(1.0, -0.3, 0.0));
+    println!("plane {level:?}, the water 5 m ahead lies at {}", 17.0 - 25.0 * 17.0 / 128.0);
+    assert!(active && seen && level.is_some_and(|l| (l - 13.7).abs() < 0.5), "{level:?}");
+    let handles = tiles.map(|t| world.get::<MeshMaterial3d<WaterMaterial>>(t).expect("drawn").0.clone());
+    assert_eq!(handles[0], handles[1], "one material");
+    let p = world.resource::<Assets<WaterMaterial>>().get(&handles[0]).expect("asset").extension.params;
+    assert!(p.reflection.y > 0.0 && Some(p.reflection.z) == level && p.mirror.x == crate::WATER_REFLECTION_SLIP.default_value());
+    assert_eq!(world.resource::<sf_render_order_bevy::RefractivePlanes>().0.len(), 1, "one plane for the water, not one a tile");
+    world.resource_mut::<WaterReflections>().slip = 0.1;
+    look(&mut world, &mut schedule, Vec3::new(20.0, 16.5, 0.0), Vec3::X);
+    assert_eq!(world.resource::<Assets<WaterMaterial>>().get(&handles[0]).expect("asset").extension.params.mirror.x, 0.1, "the tunable arrives");
+    let (near, far) = (look(&mut world, &mut schedule, Vec3::new(-40.0, 20.0, 0.0), Vec3::NEG_X), look(&mut world, &mut schedule, Vec3::new(-100.0, 20.0, 0.0), Vec3::NEG_X));
+    assert_eq!(((near.0, near.1), (far.0, far.1)), ((true, false), (false, false)), "near but behind: foam goes on, no view pass");
+    // A level lake nearer than the river: its exact plane, as without a river.
+    let lake = world.resource_mut::<Assets<Mesh>>().add(ribbon(16.0, 10.0, 0.0, 0.0));
+    let at = Transform::from_xyz(-120.0, 19.0, 0.0);
+    let lake = world.spawn((WaterMeshSurface::still(lake, WaterLook::default()), at, GlobalTransform::from(at), InheritedVisibility::VISIBLE)).id();
+    assert_eq!(look(&mut world, &mut schedule, Vec3::new(-110.0, 20.0, 0.0), Vec3::NEG_Y), (true, true, Some(19.0)));
+    let lake = world.get::<MeshMaterial3d<WaterMaterial>>(lake).expect("drawn").0.clone();
+    let p = world.resource::<Assets<WaterMaterial>>().get(&lake).expect("asset").extension.params;
+    assert!(p.mirror.x == 0.0 && p.reflection.y > 0.0);
+}
+
+/// Level water keeps the rule it had before there were sloping ones: the plane is [`sf_water::reflection_plane`]'s to the bit, only a
+/// surface at that level reads its image, and all of it. The sea beside a lake and a pool, then a room's water alone (no sea); each
+/// also with a river in the world that is farther off.
+#[test]
+fn level_water_keeps_the_exact_rule() {
+    use sf_water::{reflection_plane, LevelPoint, PlaneCandidate, WaterLevels};
+    let bounds = [bevy_math::Vec2::new(-60.0, -10.0), bevy_math::Vec2::new(-40.0, 10.0)];
+    for (sea, river) in [(true, false), (true, true), (false, false), (false, true)] {
+        let (mut world, mut schedule) = world();
+        let at = Transform::from_xyz(100.0, 40.0, 0.0);
+        let mut bodies = vec![PlaneCandidate { level: 3.25, bounds: if sea { Some(bounds) } else { None } }];
+        let pool = WaterSurface { bounds: bodies[0].bounds, ..WaterSurface::pool(3.25, WaterLook::default()) };
+        let mut level = vec![(world.spawn((pool, bevy_camera::visibility::Visibility::Inherited, InheritedVisibility::VISIBLE)).id(), 3.25)];
+        if sea {
+            world.insert_resource(WaterFrame { enabled: true, level: 0.1, ..WaterFrame::default() });
+            level.push((world.spawn((OceanSurface, bevy_camera::visibility::Visibility::Inherited, InheritedVisibility::VISIBLE)).id(), 0.1));
+            let lake = world.resource_mut::<Assets<Mesh>>().add(ribbon(16.0, 10.0, 0.0, 0.0));
+            level.push((world.spawn((WaterMeshSurface::still(lake, WaterLook::default()), at, GlobalTransform::from(at), InheritedVisibility::VISIBLE)).id(), 40.0));
+            bodies.push(PlaneCandidate { level: 0.1, bounds: None });
+            bodies.push(PlaneCandidate { level: 40.0, bounds: Some([bevy_math::Vec2::new(100.0, -5.0), bevy_math::Vec2::new(116.0, 5.0)]) });
+        }
+        if river {
+            let levels = std::sync::Arc::new(WaterLevels::gather((0..64_u8).map(|x| LevelPoint { at: Vec3::new(f32::from(x), 17.0 - 0.2 * f32::from(x), 0.0), area: 1.0 }), 4.0));
+            let mesh = world.resource_mut::<Assets<Mesh>>().add(ribbon(64.0, 4.0, 17.0, 12.8));
+            let far = Transform::from_xyz(0.0, 0.0, 900.0);
+            world.spawn((WaterMeshSurface::sloping(mesh, WaterLook::default(), levels), far, GlobalTransform::from(far), InheritedVisibility::VISIBLE));
+        }
+        let camera = world.spawn((WaterCamera, GlobalTransform::default())).id();
+        let mut seen = Vec::new();
+        for eye in [Vec3::new(0.0, 1.8, 0.0), Vec3::new(-50.0, 4.9, 0.0), Vec3::new(-61.0, 5.5, 3.0), Vec3::new(99.0, 41.7, 0.0), Vec3::new(108.0, 39.0, 0.0), Vec3::new(0.0, -2.0, 0.0)] {
+            for dir in [Vec3::new(1.0, -0.2, 0.0), Vec3::new(-1.0, -0.2, 0.3)] {
+                world.entity_mut(camera).insert((GlobalTransform::from(Transform::from_translation(eye).looking_to(dir, Vec3::Y)), frustum(eye, dir)));
+                schedule.run(&mut world);
+                let plane = reflection_plane(eye, &bodies);
+                let state = world.resource::<render::WaterRender>();
+                assert_eq!(state.sspr.map(|s| s.level), plane, "sea {sea}, river {river}, {eye}");
+                assert!(state.active && state.seen, "level water never rests");
+                for (body, own) in &level {
+                    let handle = world.get::<MeshMaterial3d<WaterMaterial>>(*body).expect("drawn").0.clone();
+                    let p = world.resource::<Assets<WaterMaterial>>().get(&handle).expect("asset").extension.params;
+                    assert_eq!(p.mirror, bevy_math::Vec4::ZERO, "no share for each pixel");
+                    let reads = plane.filter(|l| l == own).map_or([0.0; 2], |l| [1.0, l]);
+                    assert_eq!([f32::from(u8::from(p.reflection.y > 0.0)), p.reflection.z], reads, "{own} at {eye}");
+                }
+                seen.push(plane);
+            }
+        }
+        println!("sea {sea}, river {river}: {seen:?}");
+    }
+}
+
+/// A falling sheet mirrors nothing, as before the tiles; the sheets of a look share a material, not the river's.
+#[test]
+fn sheets_mirror_nothing_beside_a_river_that_does() {
+    use sf_water::{LevelPoint, WaterLevels};
+    let (mut world, mut schedule) = world();
+    let levels = std::sync::Arc::new(WaterLevels::gather([LevelPoint { at: Vec3::new(5.0, 2.0, 0.0), area: 100.0 }], 4.0));
+    let spawn = |world: &mut World, body: WaterMeshSurface| world.spawn((body, Transform::default(), GlobalTransform::default(), InheritedVisibility::VISIBLE)).id();
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(ribbon(10.0, 10.0, 2.0, 0.0));
+    let look = WaterLook::default();
+    let (tile, sheets) = (spawn(&mut world, WaterMeshSurface::sloping(mesh.clone(), look, levels)), [0, 1].map(|_| spawn(&mut world, WaterMeshSurface::falling(mesh.clone(), look))));
+    let eye = Vec3::new(0.0, 3.7, 0.0);
+    world.spawn((WaterCamera, GlobalTransform::from(Transform::from_translation(eye).looking_to(Vec3::X, Vec3::Y)), frustum(eye, Vec3::X)));
+    schedule.run(&mut world);
+    let handle = |e: Entity| world.get::<MeshMaterial3d<WaterMaterial>>(e).expect("drawn").0.clone();
+    let of = |e: Entity| world.resource::<Assets<WaterMaterial>>().get(&handle(e)).expect("asset").extension.params;
+    assert_eq!(handle(sheets[0]), handle(sheets[1]));
+    assert!(of(tile).reflection.y > 0.0 && of(tile).reflection.z == 2.0, "{}", of(tile).reflection);
+    assert_eq!((of(sheets[0]).reflection.truncate(), of(sheets[0]).reflection.w), (Vec3::ZERO, 1.0), "the second bounce stays");
 }

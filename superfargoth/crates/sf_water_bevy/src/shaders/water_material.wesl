@@ -18,7 +18,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, medium_at_infinity, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, medium_at_infinity, mirror_share, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -1067,6 +1067,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // snapshot is pre-exposed, the environment term is not.
     if water.reflection.y > 0.0 && is_front && valid {
         var hit = sspr_sample(N, V, pbr.material.perceptual_roughness) * (1.0 - foam);
+        @if(WATER_MESH) hit *= mirror_share(in.world_position.y - water.reflection.z, distance(in.world_position.xyz, view.world_position), water.mirror.x);
         @if(WATER_FALL) hit *= 1.0 - falls;
         if hit.a > 0.0 {
             let NdotV = max(dot(N, V), 0.0001);

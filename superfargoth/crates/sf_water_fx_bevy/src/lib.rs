@@ -238,7 +238,11 @@ fn spray(
     let eye = eye_at.translation();
     let layers = layers.cloned().unwrap_or_default();
     // Another world's falls stand in their own space.
-    let here: Vec<_> = falls.iter().filter(|(_, _, _, l, ..)| l.cloned().unwrap_or_default().intersects(&layers)).collect();
+    let (here, elsewhere): (Vec<_>, Vec<_>) = falls.iter().partition(|(_, _, _, l, ..)| l.cloned().unwrap_or_default().intersects(&layers));
+    // Left behind: their effects go, or they run on unseen.
+    for child in elsewhere.iter().filter_map(|f| f.4).flatten().copied().filter(|c| driven.contains(*c)) {
+        commands.entity(child).despawn();
+    }
     let sprays: Vec<Spray> = here.iter().map(|(_, f, at, ..)| Spray { at: at.translation().as_dvec3(), ..f.0 }).collect();
     let none = around.quality.as_deref() == Some(&WaterQuality::Low) || under.is_some_and(|m| m.drive == Drive::Deep);
     let plans = if none { Vec::new() } else { plan(&sprays, eye.as_dvec3(), &around.set) };

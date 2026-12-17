@@ -443,7 +443,7 @@ pub(crate) fn enclosed_below(app: &mut App) -> f32 {
 fn bind_falls(app: &mut App) {
     use sf_water_fx_bevy::{WATER_FALL_MIST_HEIGHT, WATER_FALL_MIST_LIFE_S, WATER_FALL_MIST_OPACITY, WATER_FALL_SHADE_REACH_M, WATER_FALL_SHADE_STEPS, WATER_FALL_SPRAY, WATER_FALL_SPRAY_AMOUNT, WATER_FALL_SPRAY_CAP, WATER_FALL_SPRAY_REACH_M, WATER_FALL_SPRAY_SIZE, WaterSpraySettings as S};
     use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::fall_foot::{WaterFootSettings as T, WATER_FALL_FOAM, WATER_FALL_NEAR, WATER_FALL_PLUNGE, WATER_FALL_PULSE_S};
+    use sf_water_bevy::fall_foot::{WaterFootSettings as T, WATER_FALL_FOAM, WATER_FALL_FOAM_WIDTH, WATER_FALL_NEAR, WATER_FALL_PLUNGE, WATER_FALL_PULSE_S};
     use sf_water_bevy::fall::{WATER_FALL_HOLES, WATER_FALL_RELIEF, WATER_FALL_STRAND_M, WATER_FALL_STREAK, WATER_FALL_WHITE, WATER_FALLS, WaterFallSettings as F};
     app.init_resource::<F>();
     let _shown = app.add_tunable(&WATER_FALLS).bind_resource(|f: &mut F, v| f.shown = v);
@@ -457,6 +457,7 @@ fn bind_falls(app: &mut App) {
     let _foam = app.add_tunable(&WATER_FALL_FOAM).bind_resource(|f: &mut T, v| f.foam = v);
     let _plunge = app.add_tunable(&WATER_FALL_PLUNGE).bind_resource(|f: &mut T, v| f.plunge = v);
     let _pulse = app.add_tunable(&WATER_FALL_PULSE_S).bind_resource(|f: &mut T, v| f.pulse_s = v);
+    let _width = app.add_tunable(&WATER_FALL_FOAM_WIDTH).bind_resource(|f: &mut T, v| f.foam_width = v);
     let _near = app.add_tunable(&WATER_FALL_NEAR).bind_resource(|f: &mut T, v| f.near = usize::try_from(v).unwrap_or(0));
     // The droplets and the mist.
     app.init_resource::<S>();
@@ -506,6 +507,7 @@ pub(crate) fn bind_flow(app: &mut App) {
     bind_foam(app);
     bind_reactive(app);
     // What a ripple that reflects downwards shows, on every water.
+    let _slip = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SLIP).bind_resource(|r: &mut WaterReflections, v| r.slip = v);
     let _bounce = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SECOND_BOUNCE).bind_resource(|r: &mut WaterReflections, v| r.second_bounce = v);
     let _show = app.add_tunable(&sf_water_bevy::WATER_SHOW).bind_resource(|s: &mut sf_water_bevy::WaterShow, v| *s = sf_water_bevy::WaterShow::named(v));
 }
@@ -1259,12 +1261,12 @@ mod tests {
         super::bind_falls(&mut app);
         app.update();
         assert_eq!(*app.world().resource::<WaterFootSettings>(), WaterFootSettings::default(), "defaults bound");
-        for (name, value) in [("water.fall.foam", "2.5"), ("water.fall.plunge", "1.5"), ("water.fall.pulse_s", "0.8"), ("water.fall.near", "3")] {
+        for (name, value) in [("water.fall.foam", "2.5"), ("water.fall.foam_width", "2"), ("water.fall.plunge", "1.5"), ("water.fall.pulse_s", "0.8"), ("water.fall.near", "3")] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
         app.update();
         let s = *app.world().resource::<WaterFootSettings>();
-        assert_eq!((s.foam, s.plunge, s.pulse_s, s.near), (2.5, 1.5, 0.8, 3));
+        assert_eq!((s.foam, s.foam_width, s.plunge, s.pulse_s, s.near), (2.5, 2.0, 1.5, 0.8, 3));
     }
 
     /// RF-6: `water.fall.spray*` and `water.fall.mist_*` reach `WaterSpraySettings`, live; spray is on by default.

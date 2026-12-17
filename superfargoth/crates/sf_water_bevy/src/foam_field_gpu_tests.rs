@@ -291,6 +291,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         surf: &surf,
         cascades: spectrum.cascades.len().min(crate::MAX_CASCADES),
         reflection: None,
+        slip: 0.0,
         second_bounce: false,
         show: crate::WaterShow::default(),
         shore_waves,
@@ -303,7 +304,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         below: bevy_math::Vec4::ZERO,
         caustics: crate::WaterCausticsSlots::default(),
     };
-    crate::params(&shared, &crate::WaterLook::default(), None)
+    crate::params(&shared, &crate::WaterLook::default(), None, false)
 }
 
 /// A straight beach: water for x < 0 (distance to the shore = -x), open sea, the shore to the east (+X).
@@ -572,7 +573,7 @@ fn the_contact_foam_is_still_there_in_the_carried_arm() {
 /// A fall's foot as the feed makes it: a line 2 m long at x = -3 on the water at Y 12 (2 over the map's base).
 fn fall_foot_foam() -> FoamSource {
     let foot = sf_water::network::foot::Foot { from: DVec3::new(-3.0, 12.0, -1.0), to: DVec3::new(-3.0, 12.0, 1.0), width: 2.0, unit: 1.0, drop: 4.0, speed: 8.0, thickness: 0.12, depth: 1.0 };
-    crate::fall_foot::foam_of(&foot, 1.0).expect("a fall makes foam")
+    crate::fall_foot::foam_of(&foot, 1.0, 1.0).expect("a fall makes foam")
 }
 
 #[test]

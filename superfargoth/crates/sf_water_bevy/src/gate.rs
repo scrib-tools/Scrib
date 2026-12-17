@@ -274,6 +274,18 @@ pub(crate) fn camera_gate(
     WaterGate { boxes: Arc::new(boxes), forced }
 }
 
+/// Whether one of `boxes`, grown by `margin`, is in a camera's view, or the eye is in or under the water's top over it. No frustum
+/// yet: seen.
+pub(crate) fn sees(eye: Vec3, frustum: Option<&Frustum>, reach: f32, margin: f32, boxes: &[[Vec3; 2]]) -> bool {
+    let Some(frustum) = frustum else { return !boxes.is_empty() };
+    let pyramid = view_pyramid(eye, frustum, 2.0 * reach);
+    boxes.iter().any(|[lo, hi]| {
+        let (lo, hi) = (*lo - Vec3::splat(margin), *hi + Vec3::splat(margin));
+        let over = eye.x >= lo.x && eye.x <= hi.x && eye.z >= lo.z && eye.z <= hi.z;
+        (over && eye.y <= hi.y) || (frustum.intersects_obb(&Aabb::from_min_max(lo, hi), &Affine3A::IDENTITY, true, false) && pyramid_meets_box(&pyramid, lo, hi))
+    })
+}
+
 /// The view as a pyramid: the eye, then the four edge rays (left/right × top/bottom planes'
 /// intersections, in cyclic order) out to `reach` metres.
 fn view_pyramid(eye: Vec3, frustum: &Frustum, reach: f32) -> [Vec3; 5] {

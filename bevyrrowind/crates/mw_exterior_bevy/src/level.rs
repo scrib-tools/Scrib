@@ -294,7 +294,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         ai_lab::add(app, lab.cast());
     }
     day::add(app, &setup.worldspace);
-    land::add(app, &setup.level, &setup.worldspace);
+    land::add(app, &setup.level, &setup.worldspace, store);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
     }

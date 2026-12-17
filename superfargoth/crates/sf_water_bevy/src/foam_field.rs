@@ -245,6 +245,7 @@ pub(crate) fn follow(
     maps: Res<WaterMaps>,
     images: Option<Res<crate::WaterImages>>,
     cameras: Query<(&GlobalTransform, Option<&WaterGate>), With<WaterCamera>>,
+    drawn: Option<Res<crate::render::WaterRender>>,
     mut sources: ResMut<WaterFoamSources>,
     mut field: ResMut<FoamField>,
 ) {
@@ -259,7 +260,8 @@ pub(crate) fn follow(
     }
     let (Some(images), true) = (images, on) else { return };
     let Some((camera, _)) = cameras.iter().next() else { return };
-    if !cameras.iter().any(|(_, g)| g.is_none_or(WaterGate::in_frustum)) {
+    // (Last frame's: where no pass ran the windows must not move on without their texture.)
+    if drawn.is_some_and(|d| !d.active) || !cameras.iter().any(|(_, g)| g.is_none_or(WaterGate::in_frustum)) {
         return;
     }
     let origin = origin_of(&frame);

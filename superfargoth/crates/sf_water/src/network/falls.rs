@@ -15,6 +15,7 @@
 use std::collections::VecDeque;
 
 use glam::DVec2;
+use serde::{Deserialize, Serialize};
 
 use super::grid::{Grid, Ground, Map, Node, Set};
 use super::{Network, NetworkSample, NetworkSettings};
@@ -164,7 +165,7 @@ fn thrown(ground: &mut Ground<'_>, water: &Map<Node, f64>, lip: Node, level: f64
 }
 
 /// A place along a fall's lip.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LipPoint {
     /// On the edge the water leaves the ground at, world XZ.
     pub at: DVec2,
@@ -183,14 +184,14 @@ pub struct LipPoint {
 }
 
 /// A corner of the water's surface on the lip.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LipEdge {
     pub at: DVec2,
     pub level: f64,
 }
 
 /// Where the water of the [`LipPoint`] with the same index lands.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FootPoint {
     pub at: DVec2,
     /// The receiving water's surface and depth; the ground and 0 where it lands on dry ground.
@@ -199,7 +200,7 @@ pub struct FootPoint {
 }
 
 /// Water in the air between two waters, or between two places of one: one unbroken piece of lip.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Fall {
     /// In order along the lip.
     pub lip: Vec<LipPoint>,
