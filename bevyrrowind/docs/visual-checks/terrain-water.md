@@ -399,7 +399,7 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
 ### WA-37: Waterfall spray: droplets and mist (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
 
-Status: FAILED 2026-12-17 (owner: "the spray isn't spawning at the right location", BG-315: it stood 72 m west of its fall); fixed, awaiting owner again.
+Status: FAILED 2026-12-17 (owner: "the spray isn't spawning at the right location", BG-315: it stood 72 m west of its fall); fixed. Owner, second look the same day: "river is much better now".
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `high-fall` (the gorge) and `step` (the main fall).
 Panel (Insert), section "Waterfalls": Droplets and mist = the A/B (on at launch); How much spray, How thick the mist is, How high the mist stands.
 Questions: the 4 in the kit (droplets and mist where the water lands; drifts with the wind, no hard edge at pool, rock or sheet; lit like the land round it, dull in the gorge's shade, dark at night; believable from afar).

@@ -90,7 +90,6 @@ Wiki `engine/shadows.md`, ledger `shadows.md`, hard problem H2.
 
 ## Water
 
-- BG-315 | fix built 2026-12-17, awaiting owner (WA-37) | A waterfall's droplets and mist stood far from the fall (owner 2026-12-17: "the spray isn't spawning at the right location"): the foot is a world place, `water_network.rs` `arrive` added the mesh's origin once more, 72 m west in the river lab. The level's test now measures spray against sheet | visual-checks/terrain-water.md WA-37 | -
 - BG-24 | open | FO-1 (WA-33) and FO-2 (WA-34) are on; owner 2026-12-17 on the river lab: "Foam is better, but not final"; the sea's shore not looked at yet. Surf failed: no surf at Seyda Neen, foam painted and wrong scale, no wet sand (2026-11-17). Owner 2026-12-16, rivers too: "the foam doesn't look great. never has ! the sea foam at the contact with the shore and in the rivers was very bad as well". | visual-checks/terrain-water.md WA-9 | WA-9
 - BG-25 | open | Generated rivers rejected as a whole: hard cut, z-fighting, constant width, floating, no groove, no flow (owner 2026-11-26 evening). Fix = the parked rivers refactor (ROADMAP Phase 4 World generation). | visual-checks/terrain-water.md WA-13; `docs/reviews/owner-sitting-2026-11-26-evening.md` | WA-13
 

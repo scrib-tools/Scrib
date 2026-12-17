@@ -40,7 +40,7 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Kind: test scene, player mode. Press F11 (drops the player under the start camera, facing north), Tab for first person, Insert for the panel; its first row switches the old and the new view live, the rows below tune the eye and the feel layers (0 is off).
 - Look for: walk the course in order (open floor: turn and strafe; hill; stairs up and down; the corridor and its corner, brush the walls; vault the 1 m wall; mantle the 1.6 m block; stairs to the 4 m platform and drop from its edges at 4, 2 and 1 m). Look down at your feet at times. Flip the first row at the same spot.
 - Questions: (1) walking, looking down, strafing and in the corridor, no body part and no cut-open surface in view? (2) the body turns believably with the view? (3) landings, steps and turns have weight without making you sick? (4) the new view is better than the old?
-- Status: awaiting owner 2026-12-17 (the code is not compiled; the owner is away).
+- Status: owner 2026-12-17: 1 yes ("much better", no clipping), 2 "yeah I guess", 3 no ("not sure what I'm supposed to see"; "the feel of the camera isn't great"), 4 yes; second round: arms, sneak height, speed, status overlays (the code is not compiled; the owner is away).
 
 
 
