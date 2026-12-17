@@ -2,7 +2,7 @@
 //!
 //! | Step | Subject | Reads | Output |
 //! |---|---|---|---|
-//! | `terrain.tile` | `ws|0|x|z` | overlapping source tiles (records), footprints (param) | [`TileProduct`] |
+//! | `terrain.tile` | `ws|0|x|z` | overlapping source tiles (records), footprints, ground shapes (params) | [`TileProduct`] |
 //! | `terrain.pyramid` | `ws|k|x|z` | the 4×4 level k−1 tiles around it | [`TileProduct`] |
 //! | `terrain.macro` | `ws|k|x|z` | the tile, `terrain.layer_table` | [`MacroProduct`] |
 //! | `terrain.layer_table` | `""` | every `terrain.layer` record, albedo files | [`LayerTable`] |
@@ -30,6 +30,7 @@ use sf_texture::{Bc7Quality, BlockFormat};
 use sf_world::WorldspaceId;
 
 use crate::constrain::{FOOTPRINT_FEATHER, Footprint, FootprintMask, constrain};
+use crate::ground_shapes::GroundShapes;
 use crate::layers::{
     LayerId, LayerMap, LayerParams, TintMap, downsample_layers, downsample_tint, resample_layers, resample_tint,
 };
@@ -383,6 +384,7 @@ pub struct TerrainBake {
     pub source: Arc<dyn TerrainSource>,
     pub footprints: Arc<dyn FootprintSource>,
     pub layers: Arc<dyn LayerSource>,
+    pub ground: GroundShapes,
     pub config: TerrainBakeConfig,
     plans: Mutex<HashMap<WorldspaceId, Arc<TerrainPlan>>>,
 }
@@ -392,9 +394,10 @@ impl TerrainBake {
         source: Arc<dyn TerrainSource>,
         footprints: Arc<dyn FootprintSource>,
         layers: Arc<dyn LayerSource>,
+        ground: GroundShapes,
         config: TerrainBakeConfig,
     ) -> Arc<Self> {
-        Arc::new(Self { source, footprints, layers, config, plans: Mutex::new(HashMap::new()) })
+        Arc::new(Self { source, footprints, layers, ground, config, plans: Mutex::new(HashMap::new()) })
     }
 
     /// The worldspace's plan, computed once per session.
@@ -505,7 +508,7 @@ fn read_tile(cx: &mut RunCx<'_>, ws: &WorldspaceId, c: TileCoord) -> Result<Tile
     TileProduct::from_bytes(&bytes).map_err(|e| err(tile_step(c), &subject, e))
 }
 
-/// `terrain.tile`: a level-0 tile from the source (upsample → constrain).
+/// `terrain.tile`: a level-0 tile from the source (upsample → constrain → ground shapes).
 pub struct TileStep(pub Arc<TerrainBake>);
 
 impl Step for TileStep {
@@ -523,6 +526,10 @@ impl Step for TileStep {
         }
         cx.param("config", self.0.config_bytes());
         cx.param("footprints", self.0.footprints.fingerprint(&ws, c).to_vec());
+        // Only on the tiles a shape reaches: every other tile keeps the key it has without shapes.
+        if let Some(key) = self.0.ground.key(&ws, c) {
+            cx.param("ground_shapes", key);
+        }
         cx.param("format", TileProduct::FORMAT.to_le_bytes().to_vec());
         Ok(())
     }
@@ -547,7 +554,9 @@ impl Step for TileStep {
         if !fps.is_empty() {
             constrain(&mut tile, &src, &FootprintMask::from_footprints(c, &fps, bake.config.feather));
         }
-        let heights = EncodedHeights::encode(&tile);
+        let natural = tile.range();
+        bake.ground.apply(&ws, &mut tile);
+        let heights = EncodedHeights::encode_spanning(&tile, natural);
         // Bounds of what the runtime will see (decoded), not of the f32 tile.
         let bounds = BlockBounds::of(&heights.decode(c));
         let layers = resample_layers(c, &src, &bake.layer_params(&src)).map_err(|e| err(TILE_STEP, subject, e))?;

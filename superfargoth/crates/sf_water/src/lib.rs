@@ -47,6 +47,7 @@ mod shafts_tests;
 pub mod shore;
 pub mod shore_waves;
 pub mod spectrum;
+pub mod solids;
 pub mod sspr;
 pub mod swim;
 #[cfg(test)]
@@ -120,6 +121,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &network::NETWORK_REST_OUTFLOW,
     &network::NETWORK_STEPS,
     &network::NETWORK_SEARCH_CELLS,
+    &solids::SOLID_GAP_M,
     &network::NETWORK_TILE_M,
     &network::FALL_MIN_DROP_M,
     &network::sheet::FALL_MIN_FLOW,

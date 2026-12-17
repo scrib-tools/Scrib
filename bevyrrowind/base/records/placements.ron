@@ -1,0 +1,24 @@
+// Placements of the content files left out of the world or moved (record kind `mw.world.placement`; world-adapter.md "Changes
+// to placements"). The original data is never edited. A change needs `bevyrrowind bake`.
+//
+// One more = one more `define`, here or in a mod's own file; a mod patches or deletes these by id.
+//   file: the content file that first placed it; reference: its number there (FRMR). remove: true leaves it out;
+//   shift: (metres east, north, up) moves it.
+[
+    // Rocks that stood over the new brook or before its fall (terrain.md "Ground shapes": the Odai's spring course). Each is
+    // left out (owner, 2026-12-17: rather a big rock out than the course bent round it); nothing stands on them.
+    // The ridge rock over the first 23 m below the spring.
+    define(kind: "mw.world.placement", id: "odai_rock_spring", value: (file: "Morrowind.esm", reference: 475921, remove: true)),
+    // Over the steep run into the lake.
+    define(kind: "mw.world.placement", id: "odai_rock_lake", value: (file: "Morrowind.esm", reference: 475919, remove: true)),
+    // In the lake's hollow: the first lay across it from shore to shore, the water rose 2.6 m and ran off down the west valley.
+    define(kind: "mw.world.placement", id: "odai_rock_in_lake", value: (file: "Morrowind.esm", reference: 49312, remove: true)),
+    // In the lake's outlet.
+    define(kind: "mw.world.placement", id: "odai_rock_outlet", value: (file: "Morrowind.esm", reference: 476128, remove: true)),
+    define(kind: "mw.world.placement", id: "odai_rock_outlet_2", value: (file: "Morrowind.esm", reference: 476127, remove: true)),
+    // Beside the shelf along the road.
+    define(kind: "mw.world.placement", id: "odai_rock_shelf", value: (file: "Morrowind.esm", reference: 475928, remove: true)),
+    define(kind: "mw.world.placement", id: "odai_rock_road", value: (file: "Morrowind.esm", reference: 476144, remove: true)),
+    // Over the lip and the fall into the Odai's head.
+    define(kind: "mw.world.placement", id: "odai_rock_fall", value: (file: "Morrowind.esm", reference: 43181, remove: true)),
+]

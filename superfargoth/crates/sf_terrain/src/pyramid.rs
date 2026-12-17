@@ -111,7 +111,14 @@ pub enum EncodedHeights {
 
 impl EncodedHeights {
     pub fn encode(tile: &HeightTile) -> Self {
+        Self::encode_spanning(tile, (f32::INFINITY, f32::NEG_INFINITY))
+    }
+
+    /// [`Self::encode`] with base and step that also span `range`: a tile whose ground was changed within the range it
+    /// had before keeps the exact heights of every sample that was not changed.
+    pub fn encode_spanning(tile: &HeightTile, range: (f32, f32)) -> Self {
         let (lo, hi) = tile.range();
+        let (lo, hi) = (lo.min(range.0), hi.max(range.1));
         let step = (hi - lo) / f32::from(u16::MAX);
         if step.is_nan() || step > MAX_QUANT_STEP {
             return Self::F32(tile.heights.clone());

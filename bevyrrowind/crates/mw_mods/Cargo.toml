@@ -42,6 +42,7 @@ sf_records.workspace = true
 sf_terrain.workspace = true
 # The `sf.tunable` / `sf.tunable_preset` record kinds (the builtin mod's graphics presets).
 sf_tunables.workspace = true
+sf_water.workspace = true
 sf_vfs.workspace = true
 # The `sf.terrain.blend_rule` record kind (which statics blend into the ground); dummy places in tests.
 sf_world.workspace = true

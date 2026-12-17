@@ -2317,3 +2317,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   (`parkour.md`, design; opens that part of ROADMAP 3.1b).
 - 2026-12-17 (owner): The original map gets more water than the Odai: streams, altitude lakes and very small ponds, hand-picked by region, as a layer that is on by default. Where they go is
   worked out on the world as installed and again after mods change it (BCOM moves towns). The Odai from a spring to the sea comes first. `water-adapter.md` "Living water on the original map".
+- 2026-12-17 (owner): Original rocks that hide or block an added stream are left out of the world (as data in our layer), the stream is not moved for them; the water goes round all others. Later the
+  same evening: engine logic first (foam on objects, no seam anywhere between waters that share a plane); placing rocks is a modder's task, so RF-6e stays "later".

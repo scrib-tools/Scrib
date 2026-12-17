@@ -146,6 +146,10 @@ pub struct WaterInputs {
     cells: Option<CellRegions>,
     /// A generated world's lakes and rivers (`worldgen_water`, GW-3).
     guide: Option<sf_worldgen::water::GuideWater>,
+    /// The records' running waters (`sf.water.network`) the bake has solved, and the rivers they stand for.
+    running: Vec<(crate::water_network::Waters, Vec<String>)>,
+    /// The river files some of them stand for, by path: drawn after all where the running water is not there ([`add`]).
+    stood_for: Vec<(String, sf_worldgen::water::GuideWater)>,
     /// The `fSwimHeightScale` game setting, when the records have it (`swim.enter_fraction`, FL-5c2).
     swim_height_scale: Option<f32>,
     /// `fHoldBreathTime` and `fSuffocationDamage`, when the records have them (`swim.breath.*`, SW-8).
@@ -168,6 +172,29 @@ pub fn foam_textures(vfs: &sf_vfs::Vfs) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// The baked ground's shapes (`sf.terrain.ground_shape`) on the `LAND` heights, which know nothing of them: a bed cut
+/// below the sea is sea.
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+pub(crate) fn shape_lands(lands: &mut [((i32, i32), Vec<f32>)], ground: &sf_terrain_bevy::sf_terrain::GroundShapes) {
+    use mw_world::convert::{CELL_UNITS, UNIT_METERS_F64};
+    use mw_world::terrain::LAND_VERTS;
+    if ground.is_empty() {
+        return;
+    }
+    let (ws, verts) = (ids::exterior(), LAND_VERTS);
+    let (cell_m, step) = (CELL_UNITS * UNIT_METERS_F64, CELL_UNITS * UNIT_METERS_F64 / (verts - 1) as f64);
+    for ((cx, cy), heights) in lands {
+        for (k, h) in heights.iter_mut().enumerate() {
+            let (x, y) = (f64::from(*cx) * cell_m + (k % verts) as f64 * step, f64::from(*cy) * cell_m + (k / verts) as f64 * step);
+            let m = (f64::from(*h) * UNIT_METERS_F64) as f32;
+            let shaped = ground.height(&ws, x, y, m);
+            if shaped.to_bits() != m.to_bits() {
+                *h = (f64::from(shaped) / UNIT_METERS_F64) as f32;
+            }
+        }
+    }
 }
 
 impl WaterInputs {
@@ -194,10 +221,33 @@ impl WaterInputs {
             match read.and_then(|bytes| sf_worldgen::water::GuideWater::from_reader(bytes.as_slice()).map_err(|e| e.to_string())) {
                 Ok(file) => {
                     info!("rivers: {}: {} rivers, {:.2} km", path.as_str(), file.rivers.len(), file.river_length_m() / 1000.0);
-                    self.guide.get_or_insert_default().add(file);
+                    if self.running.iter().any(|(_, rivers)| rivers.iter().any(|r| r.eq_ignore_ascii_case(path.as_str()))) {
+                        self.stood_for.push((path.as_str().to_owned(), file));
+                    } else {
+                        self.guide.get_or_insert_default().add(file);
+                    }
                 }
                 Err(e) => bevy_log::error!("rivers: {}: {e}; left out", path.as_str()),
             }
+        }
+        self
+    }
+
+    /// The records' running waters on the baked ground of `store`; before [`Self::with_rivers`]. One the bake has not solved,
+    /// or solved for another ground or setting, is left out by [`add`], with the rivers it stands for drawn as before.
+    #[must_use]
+    pub fn with_running(mut self, db: &RecordDb, store: &sf_bake::Store, manifest: &sf_bake::Manifest) -> Self {
+        use sf_water::network::world::{WorldWater, baked_ground, kept_in};
+        for (id, water) in db.iter::<WorldWater>() {
+            let folder = kept_in(store.root(), id.as_str());
+            let worldspace = WorldspaceId::new(&water.worldspace);
+            let told = id.clone();
+            let ground = baked_ground(sf_terrain_bevy::sf_terrain::bake::BakedTerrain::new(store.clone(), manifest, worldspace.clone()), move |e| bevy_log::error!("water {told}: ground not read, {e}"));
+            let job = water.job(ground.clone(), &sf_water::NetworkSettings::default());
+            let told = id.clone();
+            let solids = sf_water::solids::kept(store, manifest, &worldspace, move |e| bevy_log::error!("water {told}: what stands in it not read, {e}"));
+            let waters = crate::water_network::Waters { id: id.clone(), worldspace, ground, solids: Some(solids), inflows: job.inflows, outlets: job.outlets, pools: job.pools, cell_m: water.cell_m, folder: Some(folder) };
+            self.running.push((waters, water.replaces.clone()));
         }
         self
     }
@@ -216,7 +266,8 @@ impl WaterInputs {
         let swim_height_scale = float_gmst("fSwimHeightScale");
         let (hold_breath, suffocation) = (float_gmst("fHoldBreathTime"), float_gmst("fSuffocationDamage"));
         let items = mw_physics::ItemRecords::new(db);
-        let lands: Vec<((i32, i32), Vec<f32>)> = db.iter::<Landscape>().map(|(_, l)| (l.grid, mw_world::terrain::LandData::decode(l).heights)).collect();
+        let mut lands: Vec<((i32, i32), Vec<f32>)> = db.iter::<Landscape>().map(|(_, l)| (l.grid, mw_world::terrain::LandData::decode(l).heights)).collect();
+        shape_lands(&mut lands, &sf_terrain_bevy::sf_terrain::GroundShapes::from_db(db));
         let regions: HashMap<(i32, i32), String> =
             db.iter::<Cell>().filter(|(_, c)| !c.is_interior()).filter_map(|(_, c)| Some((c.data.grid, c.region.clone()?))).collect();
         let Some(bounds) = mw_water::cell_bounds(lands.iter().map(|(g, _)| *g).chain(regions.keys().copied())) else {
@@ -226,7 +277,7 @@ impl WaterInputs {
         // No openness until the shore bake: swamp regions start with their open-water record.
         let map = mw_water::optics_map(bounds, |x, y| regions.get(&(x, y)).cloned(), |_, _| None, 0.0);
         info!("water: wet mask {}x{} ({} LAND cells), regions {}x{} in {:.2} s", mask.width, mask.height, lands.len(), map.width, map.height, t.elapsed().as_secs_f32());
-        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), guide: None, swim_height_scale, hold_breath, suffocation, items, foam_files: Vec::new() }
+        Self { mask: Some(mask), regions: Some(map), cells: Some((bounds, regions)), swim_height_scale, hold_breath, suffocation, items, ..Self::default() }
     }
 }
 
@@ -597,6 +648,25 @@ fn medium(water: Res<Water>, active: Res<ActiveWorldspace>, origin: Res<TerrainO
     media.update(origin.0.cell, |p| water.world.sample(&ws, p));
 }
 
+/// The records' running waters that are kept on disk, and the rivers of those that are not.
+fn add_running(app: &mut App, inputs: &mut WaterInputs) {
+    let runs = sf_tunables_bevy::TunablesAppExt::add_tunable(app, &sf_water::network::world::WORLD_WATERS).id();
+    let runs = app.world().resource::<sf_tunables_bevy::Tunables>().read(runs);
+    let (network_settings, _) = (crate::water_network::settings(app, None), crate::water_network::sheet_settings(app));
+    let mut replaced = Vec::new();
+    for (waters, rivers) in inputs.running.drain(..).filter(|_| runs) {
+        if crate::water_network::is_kept(&waters, network_settings) {
+            replaced.extend(rivers);
+            crate::water_network::add(app, waters);
+        } else {
+            bevy_log::warn!("water {}: not solved yet, or out of date: the world keeps its own (run `bevyrrowind bake`)", waters.id);
+        }
+    }
+    for (_, rivers) in inputs.stood_for.drain(..).filter(|(path, _)| !replaced.iter().any(|r| r.eq_ignore_ascii_case(path))) {
+        inputs.guide.get_or_insert_default().add(rivers);
+    }
+}
+
 /// `sspr`: local reflections on the water (W-SSPR; `--off waterssr` = the environment map only).
 /// `shore_normals`: wind wavelets in the shading normal up to the shoreline (W-SHORE; `--off
 /// shorenormals` = the normal flattens with the displacement, `ShoreSettings::normal_floor` 0).
@@ -612,7 +682,7 @@ fn medium(water: Res<Water>, active: Res<ActiveWorldspace>, origin: Res<TerrainO
 /// physically capped crests, `ShoreSettings::surf_shape.enabled` false).
 pub fn add(
     app: &mut App,
-    inputs: WaterInputs,
+    mut inputs: WaterInputs,
     (sspr, shore_normals, shore_waves, sea_wind, shore_depth, surf_foam, surf_skew): (bool, bool, bool, bool, bool, bool, bool),
     worldspaces: &std::collections::BTreeMap<WorldspaceId, Worldspace>,
 ) {
@@ -640,7 +710,7 @@ pub fn add(
     // FL-5a: a generated world's lakes and rivers answer the query too (the meshes are `worldgen_water::add`'s).
     // FL-4b: the river joins are resolved once; the query and the mesh bake share the splines.
     let guide_settings = crate::worldgen_water::settings(app);
-    let _ = (crate::water_network::settings(app, None), crate::water_network::sheet_settings(app));
+    add_running(app, &mut inputs);
     let resolved = inputs.guide.as_ref().filter(|_| guide_settings.on).map(|guide| {
         let resolved = crate::worldgen_water::resolved(guide, &guide_settings.flow, &guide_settings.joins);
         info!("{}", resolved.summary());

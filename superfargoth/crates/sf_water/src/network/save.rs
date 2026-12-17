@@ -65,7 +65,7 @@ pub fn solve_or_load(job: &NetworkJob, folder: &Path) -> Answer {
     let mut trouble = None;
     // Twice: a damaged file is dropped, then made again.
     for _ in 0..2 {
-        match try_folder(job, folder) {
+        match try_folder(job, folder, true) {
             Ok((network, loaded)) => return Answer { network, loaded, trouble },
             Err(Failed { why, solved }) => {
                 trouble = Some(why);
@@ -78,18 +78,25 @@ pub fn solve_or_load(job: &NetworkJob, folder: &Path) -> Answer {
     Answer { network: job.solve().0, loaded: false, trouble }
 }
 
+/// Whether the water of `job` is in `folder` and [`solve_or_load`] would read it back: the ground is compared, nothing is
+/// solved.
+#[must_use]
+pub fn is_kept(job: &NetworkJob, folder: &Path) -> bool {
+    folder.exists() && matches!(try_folder(job, folder, false), Ok((Ok(_), true)))
+}
+
 /// Why the folder gave nothing; the water if it was solved before that.
 struct Failed {
     why: String,
     solved: Option<Box<Result<Network, NetworkError>>>,
 }
 
-fn try_folder(job: &NetworkJob, folder: &Path) -> Result<(Result<Network, NetworkError>, bool), Failed> {
+fn try_folder(job: &NetworkJob, folder: &Path, allowed: bool) -> Result<(Result<Network, NetworkError>, bool), Failed> {
     let failed = |why: String| Failed { why: format!("{}: {why}", folder.display()), solved: None };
     let store = Store::open(folder).map_err(|e| failed(e.to_string()))?;
     let solved: Solved = Arc::default();
     let mut baker = Baker::new(store.clone(), Arc::new(Heights(job.ground.clone())));
-    baker.register(Solve { job: job.clone(), solved: solved.clone() });
+    baker.register(Solve { job: job.clone(), solved: solved.clone(), allowed });
     let key = ProductKey::new(STEP, "");
     // A thread of its own: the solve must not hold one of the pool everything else loads on.
     let digest = match rayon::ThreadPoolBuilder::new().num_threads(1).build() {
@@ -138,6 +145,8 @@ struct Solve {
     job: NetworkJob,
     /// The water itself, so it need not be read back, nor be solved again when it cannot be written.
     solved: Solved,
+    /// `false`: only what is kept is wanted, a solve fails.
+    allowed: bool,
 }
 
 impl Step for Solve {
@@ -158,6 +167,9 @@ impl Step for Solve {
     }
 
     fn run(&self, _: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        if !self.allowed {
+            return Err(BakeError::Other("not kept, or out of date".to_owned()));
+        }
         let (network, tiles) = self.job.solve();
         let bytes = encoded(&network);
         *self.solved.lock().unwrap_or_else(PoisonError::into_inner) = Some(network);

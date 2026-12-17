@@ -176,7 +176,7 @@ impl NavObject {
         }
     }
 
-    fn apply(&self, v: Vec3) -> Vec3 {
+    pub(crate) fn apply(&self, v: Vec3) -> Vec3 {
         Vec3::from(self.pos) + Quat::from_array(self.rotation) * (v * Vec3::from(self.scale))
     }
 
@@ -256,6 +256,8 @@ pub struct NavSpace {
     pub max: Vec2,
     pub water: Option<f32>,
     pub cells: BTreeMap<(i32, i32), NavCell>,
+    /// The solids of [`Self::cells`] a hand can take away (items): in no cell's bytes, for who wants only what stays (`water.rs`).
+    pub loose: BTreeSet<u128>,
     pub links: NavLinks,
 }
 
@@ -271,6 +273,7 @@ impl NavSpace {
         let mut cells: BTreeMap<(i32, i32), NavCell> = BTreeMap::new();
         let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
         let mut doors = Vec::new();
+        let mut loose = BTreeSet::new();
         for p in input.placements.iter().filter(|p| is_solid(p)) {
             let Some(model) = p.model.as_ref() else { continue };
             let Some(b) = bounds(model.as_str()) else { continue };
@@ -282,6 +285,9 @@ impl NavSpace {
             lo = lo.min(blo);
             hi = hi.max(bhi);
             let door = p.class == PlacementClass::Door;
+            if p.class == PlacementClass::Dynamic {
+                loose.insert(p.id.0);
+            }
             for x in cell_range(blo.x, bhi.x, NAV_CELL) {
                 for z in cell_range(blo.y, bhi.y, NAV_CELL) {
                     let c = cells.entry((x, z)).or_default();
@@ -313,7 +319,7 @@ impl NavSpace {
             c.terrain.sort_unstable();
         }
         let links = NavLinks { links: Vec::new(), doors: approaches(ws, &doors, &input.nodes) };
-        Some(Self { min, max, water: input.water, cells, links })
+        Some(Self { min, max, water: input.water, cells, loose, links })
     }
 }
 
@@ -546,7 +552,7 @@ fn add_nanos(a: &AtomicU64, d: Duration) {
 /// bytes decoded. Every tile still reads each product through its `RunCx` (`product_digest`,
 /// a recorded dependency), so incremental re-bakes stay exact; only the read and decode are
 /// skipped. Bounded per kind ([`HEIGHT_BUDGET`], [`MESH_BUDGET`], [`CELL_BUDGET`]).
-struct GeometryCache {
+pub(crate) struct GeometryCache {
     cells: Decoded<NavCell>,
     meshes: Decoded<Option<CollisionMesh>>,
     heights: Decoded<sf_terrain::HeightTile>,
@@ -593,13 +599,13 @@ impl GeometryCache {
         Ok(v)
     }
 
-    fn cell(&self, cx: &mut RunCx<'_>, subject: &str) -> Result<Arc<NavCell>, BakeError> {
+    pub(crate) fn cell(&self, cx: &mut RunCx<'_>, subject: &str) -> Result<Arc<NavCell>, BakeError> {
         self.get(cx, &self.cells, (CELL_STEP, subject), |b| {
             postcard::from_bytes(b).map(|c| (c, 2 * b.len())).map_err(|e| e.to_string())
         })
     }
 
-    fn mesh(&self, cx: &mut RunCx<'_>, model: &str) -> Result<Arc<Option<CollisionMesh>>, BakeError> {
+    pub(crate) fn mesh(&self, cx: &mut RunCx<'_>, model: &str) -> Result<Arc<Option<CollisionMesh>>, BakeError> {
         self.get(cx, &self.meshes, (COLLISION_COOK, model), |b| {
             let mesh = CollisionMesh::from_bytes(b).map_err(|e| e.to_string())?;
             let size = 12 * (mesh.positions.len() + mesh.triangles.len()) + 2 * mesh.surfaces.len();
@@ -849,6 +855,8 @@ pub struct NavReport {
     pub geometry: GeometryStats,
     /// The exterior route graph (`nav.routes`, `NV12c2`).
     pub routes: routes::RouteReport,
+    /// What the pass was made from, for the steps that need the same lists (`water.rs`).
+    pub world: Arc<NavWorld>,
 }
 
 impl std::fmt::Display for NavReport {
@@ -973,6 +981,7 @@ pub fn bake_nav(baker: &mut Baker, db: &RecordDb, models: &[String]) -> NavRepor
     report.worldspaces = worldspaces.len();
     report.doors = world.spaces.values().flat_map(|s| s.cells.values()).flat_map(|c| &c.doors).map(|o| o.id).collect::<BTreeSet<_>>().len();
     report.approaches = world.spaces.values().map(|s| s.links.doors.len()).sum();
+    report.world = world.clone();
     let source = Arc::new(MwNavSource::new(world));
     source.register(baker);
     let backend = match sf_nav_recast::RecastBackend::new(sf_nav_recast::RecastConfig::new(classes())) {

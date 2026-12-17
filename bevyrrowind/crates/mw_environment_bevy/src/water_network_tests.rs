@@ -21,7 +21,7 @@ fn land(p: DVec2) -> Option<f64> {
 }
 
 fn waters(id: &str, inflows: Vec<Inflow>, outlets: Vec<Outlet>, pools: Vec<Pool>) -> Waters {
-    Waters { id: RecordId::new(id), worldspace: WorldspaceId::new("valleys"), ground: Arc::new(land), inflows, outlets, pools, cell_m: Some(1.0), folder: None }
+    Waters { id: RecordId::new(id), worldspace: WorldspaceId::new("valleys"), ground: Arc::new(land), solids: None, inflows, outlets, pools, cell_m: Some(1.0), folder: None }
 }
 
 fn spring(x: f64, z: f64) -> Inflow {

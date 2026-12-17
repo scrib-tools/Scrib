@@ -1,0 +1,21 @@
+// Running water added to the world (record kind `sf.water.network`; water-adapter.md "Living water on the original map").
+// The water finds its own way over the baked ground from the springs to the drains: lakes, fords and falls are not named here.
+//
+// One more water = one more `define`, here or in a mod's own file; a mod patches or deletes these by id. A change needs
+// `bevyrrowind bake`. Off: `sf.tunable` `water.network.world` = false.
+//   springs: x metres east, y metres north, radius, flow in m3/s. drains: all within `reach` metres of a line; level: the
+//   sea's, or none where the water drops away. cell_m: smallest cell (a 1 to 3 m brook needs about 0.5). replaces: the
+//   river files this water stands for.
+[
+    // The Odai: a brook from the rocks of the east ridge through a small lake, over the Balmora road (a ford) and down a
+    // fall into the deep pool at its head, where the rest of the river comes in unseen; through Balmora to the sea.
+    define(kind: "sf.water.network", id: "odai", value: (
+        worldspace: "@exterior", cell_m: Some(0.5), replaces: ["water/odai.json"],
+        springs: [
+            (x: -78.5, y: 116.0, radius: 1.0, flow: 0.5),
+            (x: -150.0, y: -76.5, radius: 4.0, flow: 3.5),
+        ],
+        // Across the mouth from bank to bank, both ends on dry ground: water finds its way round an open end.
+        drains: [(from: (-618.0, -780.0), to: (-573.0, -780.0), reach: 2.0, level: Some(0.0))],
+    )),
+]

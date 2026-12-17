@@ -42,6 +42,9 @@ sf_ui.workspace = true
 sf_ui_bevy.workspace = true
 sf_ui_css.workspace = true
 sf_ui_screens.workspace = true
+sf_water.workspace = true
+sf_terrain.workspace = true
+sf_world.workspace = true
 sf_vfs = { workspace = true, features = ["bevy"] }
 tes3 = { workspace = true, features = ["esp"] }
 # The theme's shipped rules (`bevyrrowind/base/ui/morrowind/theme.css`), read at run time.

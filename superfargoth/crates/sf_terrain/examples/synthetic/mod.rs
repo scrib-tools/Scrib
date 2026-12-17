@@ -412,7 +412,7 @@ pub fn bake(size_km: f64, rebake: bool) -> (Arc<BakedTerrain>, f64) {
     let store = Store::open(&dir).expect("bake store");
     let ws = WorldspaceId::new("synthetic");
     let config = TerrainBakeConfig { fill_height: -60.0, default_layer: "sand".into(), ..TerrainBakeConfig::default() };
-    let bake = TerrainBake::new(source.clone(), Arc::new(NoFootprints), Arc::new(Layers), config);
+    let bake = TerrainBake::new(source.clone(), Arc::new(NoFootprints), Arc::new(Layers), sf_terrain::GroundShapes::default(), config);
     let mut baker = Baker::new(store.clone(), Arc::new(Host { files: std::sync::Mutex::new(HashMap::new()) }));
     bake.register(&mut baker);
     let t = Instant::now();

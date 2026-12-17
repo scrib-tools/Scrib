@@ -213,6 +213,30 @@ fn placements_classify_and_ground() {
 }
 
 #[test]
+fn a_record_leaves_a_placement_out_or_moves_it() {
+    let mut loaded = load(&["Master.esm"]);
+    crate::changes::register_kinds(&mut loaded.db).unwrap();
+    let before = MwWorldSource::build(&loaded.db, &SourceOptions::default());
+    let (gone, moved) = (region_of(&before, "@0,0")[0].clone(), region_of(&before, "@0,0")[3].clone());
+    let number = |p: &sf_world::Placement| (0..1000).find(|n| ids::placement_id("Master.esm", *n) == p.id).unwrap();
+    let file = format!(
+        "[define(kind: \"mw.world.placement\", id: \"a\", value: (file: \"master.ESM\", reference: {}, remove: true)),
+          define(kind: \"mw.world.placement\", id: \"b\", value: (file: \"Master.esm\", reference: {}, shift: (2.0, 3.0, -1.0))),
+          define(kind: \"mw.world.placement\", id: \"c\", value: (file: \"Other.esp\", reference: 1, remove: true))]",
+        number(&gone), number(&moved)
+    );
+    let mod_ = loaded.db.add_source("a mod", &[]);
+    let applied = sf_records::apply_record_file(&mut loaded.db, mod_, &file, sf_records::RecordFormat::Ron).unwrap();
+    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+    let after = MwWorldSource::build(&loaded.db, &SourceOptions::default());
+    let outside = region_of(&after, "@0,0");
+    assert!(!outside.iter().any(|p| p.id == gone.id) && outside.len() + 1 == region_of(&before, "@0,0").len());
+    let there = outside.iter().find(|p| p.id == moved.id).unwrap();
+    assert!((moved.transform.pos.delta(there.transform.pos) - DVec3::new(2.0, -1.0, -3.0)).length() < 1e-5);
+    assert_eq!((after.stats().left_out, after.stats().unmet_changes.clone()), (1, vec![RecordId::new("c")]));
+}
+
+#[test]
 fn moved_references_arrive_at_their_destination_with_stable_ids() {
     let base = load(&["Master.esm"]);
     let base_source = MwWorldSource::build(&base.db, &SourceOptions::default());

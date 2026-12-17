@@ -79,6 +79,8 @@ sf_terrain = { workspace = true }
 # `texture.delight`: de-lighting, mips and BC7 KTX2 (bake.md "De-lighting").
 sf_texture.workspace = true
 sf_vfs.workspace = true
+# `water`: what stands in the running waters.
+sf_water.workspace = true
 sf_world = { workspace = true }
 tes3 = { workspace = true, features = ["esp"] }
 

@@ -11,6 +11,7 @@
 //! - [`upsample`] resamples source heights into a level-0 tile (clamped
 //!   Catmull-Rom);
 //! - [`constrain`] blends back to the source's own surface under footprints;
+//! - [`GroundShapes`] cuts authored riverbeds (and raises dykes) into the tile;
 //! - [`downsample`] builds level k from four level k−1 tiles (even indices);
 //! - [`BlockBounds`] and [`EncodedHeights`] are the stored per-tile data;
 //! - [`resample_layers`] / [`downsample_layers`] build the splat maps;
@@ -37,6 +38,7 @@ pub mod bake;
 pub mod cdlod;
 pub mod clipmap;
 pub mod gpu_fill;
+pub mod ground_shapes;
 mod constrain;
 mod edits;
 mod layers;
@@ -54,6 +56,7 @@ pub use product::{LayerArrays, LayerCap, LayerInfo, LayerTable, MacroProduct, Pr
 pub use provider::{GpuField, TerrainTiles};
 
 pub use constrain::{FOOTPRINT_FEATHER, Footprint, FootprintMask, constrain};
+pub use ground_shapes::{CoursePoint, GroundShape, GroundShapes, ShapeOp};
 pub use edits::{BRICK_SAMPLES, BrickCoord, EditBrick, HeightEdits, TerrainChanged};
 pub use layers::{
     LayerGrid, LayerId, LayerMap, LayerParams, TintMap, downsample_layers, downsample_tint, resample_layer_grid,

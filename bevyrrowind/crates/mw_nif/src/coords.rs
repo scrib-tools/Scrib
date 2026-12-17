@@ -80,13 +80,12 @@ impl Trs {
 /// A placed reference's rotation (Morrowind's per-axis angles, radians) as
 /// an engine-space quaternion `[x, y, z, w]`.
 ///
-/// Morrowind applies the angles as rotations about X, then Y, then Z, with
-/// clockwise-positive angles. Conjugating into engine space maps those
-/// axes onto engine X, -Z, Y. TO VERIFY visually with real data (M1); a
-/// wrong convention shows up immediately as mis-rotated furniture.
+/// Morrowind turns a reference about Z first, then Y, then X (all about the world's axes), clockwise-positive: the tilt
+/// does not turn with the heading. Same as `OpenMW` `makeOsgQuat` (`components/misc/convert.hpp:76`, d805527562) read with
+/// OSG's product, which applies its left factor first. Conjugating into engine space maps the axes onto X, -Z, Y.
 pub fn reference_rotation(angles: [f32; 3]) -> [f32; 4] {
     let [x, y, z] = angles;
-    let mw = Quat::from_rotation_z(-z) * Quat::from_rotation_y(-y) * Quat::from_rotation_x(-x);
+    let mw = Quat::from_rotation_x(-x) * Quat::from_rotation_y(-y) * Quat::from_rotation_z(-z);
     let engine = Mat3::from_quat(mw);
     Quat::from_mat3(&(BASIS * engine * BASIS.transpose())).normalize().to_array()
 }
@@ -134,5 +133,15 @@ mod tests {
         let q = Quat::from_array(reference_rotation([0.0, 0.0, std::f32::consts::FRAC_PI_2]));
         // Clockwise-positive yaw of 90° seen from above: north turns to east.
         assert!(close(q * Vec3::NEG_Z, Vec3::X));
+    }
+
+    #[test]
+    fn the_heading_does_not_turn_the_tilt() {
+        // A rock tilted about X leans the same way whatever its heading (owner 2026-12-17: rocks with their up sideways).
+        let up = |z: f32| Quat::from_array(reference_rotation([0.5, 0.2, z])) * Vec3::Y;
+        assert!(close(up(0.0), up(2.0)));
+        // About X by +90 degrees, clockwise seen from +X: up goes to north (+Y in Morrowind, -Z here).
+        let q = Quat::from_array(reference_rotation([std::f32::consts::FRAC_PI_2, 0.0, 1.0]));
+        assert!(close(q * Vec3::Y, Vec3::NEG_Z));
     }
 }

@@ -25,6 +25,7 @@ mod flow;
 mod grid;
 mod lu;
 pub mod save;
+pub mod world;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]
@@ -266,6 +267,33 @@ impl Default for NetworkSettings {
     }
 }
 
+impl NetworkSettings {
+    /// The settings registered in a fresh `store`, after `set` gave it the files' values, on one thread: for a solve outside the game.
+    #[must_use]
+    pub fn of(store: &mut sf_tunables::Tunables, set: impl FnOnce(&mut sf_tunables::Tunables)) -> Self {
+        let f = [&NETWORK_CELL_M, &NETWORK_MANNING_N, &NETWORK_FILM_M, &NETWORK_COURANT, &NETWORK_REST_M_PER_MIN, &NETWORK_REST_SHARE, &NETWORK_REST_OUTFLOW, &FALL_MIN_DROP_M, &FALL_MIN_GRADE, &FALL_DROWNED_M].map(|d| store.register_def(d).expect("a setting registers once"));
+        let u = [&NETWORK_COARSER, &NETWORK_TO_SHORE, &NETWORK_STEPS, &NETWORK_SEARCH_CELLS].map(|d| store.register_def(d).expect("a setting registers once"));
+        set(store);
+        Self {
+            cell_m: store.read(f[0]),
+            manning: store.read(f[1]),
+            film_m: store.read(f[2]),
+            courant: store.read(f[3]),
+            rest_m_per_min: store.read(f[4]),
+            rest_share: store.read(f[5]),
+            rest_outflow: store.read(f[6]),
+            fall_drop_m: store.read(f[7]),
+            fall_grade: store.read(f[8]),
+            fall_drowned_m: store.read(f[9]),
+            coarser: store.read(u[0]),
+            to_shore: store.read(u[1]),
+            steps: store.read(u[2]),
+            search_cells: store.read(u[3]),
+            threads: 1, // tunables: const (maths: the result is the same for any number)
+        }
+    }
+}
+
 /// A piece of the plane.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Area {
@@ -490,12 +518,26 @@ impl Network {
                 }
                 if steps < settings.steps && (escapes || (at_rest && rounds < ROUNDS)) {
                     let fed = fed(input, ground, &flow, settings.film_m);
-                    let wet = |i: usize| fed[i] && flow.depth(i) > 0.0;
+                    // What nothing feeds is left out once the water rests. Before, it may only be on its way back from where
+                    // the grid ends: left out there it comes again, and the grid never grows to let it on.
+                    let wet = |i: usize| flow.depth(i) > if fed[i] { 0.0 } else if escapes { settings.film_m } else { f64::MAX };
                     let current: Vec<DVec2> = (0..grid.cells.len()).map(|i| flow.current(i)).collect();
                     still_there = (grid.refine(&flow.level, wet), grid.refine(&current, wet));
+                    if escapes {
+                        kept.reached.extend(grid.cells.iter().enumerate().filter(|(i, c)| c.rim && flow.depth(*i) > settings.film_m).map(|(_, c)| c.node));
+                    } else {
+                        kept.reached.clear();
+                    }
                     kept.drowned.extend(drowned);
                     kept.falling = grid.falls.iter().filter(|(e, f, _)| flow.discharge[*f] != 0.0 && !kept.drowned.contains(e)).map(|f| f.0).collect();
                     let next = Grid::new(ground, &mut still_there.0, &still_there.1, &kept, settings);
+                    if escapes {
+                        // Films and what is on its way down shape no grid, but none of it is lost.
+                        for (n, level) in grid.refine(&flow.level, |i| flow.depth(i) > 0.0) {
+                            still_there.0.entry(n).or_insert(level);
+                        }
+                        still_there.1 = grid.refine(&current, |_| true);
+                    }
                     if at_rest && !escapes {
                         rounds += 1;
                         if !finer(&grid, &next) && !falls_moved(&flow, &next) {
@@ -716,7 +758,11 @@ fn fed(input: &NetworkInput<'_>, ground: &Ground<'_>, flow: &Flow<'_>, film: f64
     let mut queue: Vec<usize> = (0..fed.len()).filter(|&i| fed[i]).collect();
     while let Some(i) = queue.pop() {
         for (f, other, _, sign) in flow.faces(i) {
-            if !fed[other] && (sign * flow.discharge[f] > 0.0 || (grid.faces[f].fall.is_none() && flow.depth(i).min(flow.depth(other)) > film)) {
+            // One standing water has one level; what stands higher runs down to fed water and is not fed by it.
+            let one = || grid.faces[f].fall.is_none() && flow.depth(i).min(flow.depth(other)) > film && flow.level[other] - flow.level[i] <= film;
+            // Down steep ground a film carries a lot; what would not lift the next cell by a film in a minute feeds nothing.
+            let feeds = || sign * flow.discharge[f] * 60.0 > film * grid.cells[other].size.powi(2);
+            if !fed[other] && (feeds() || one()) {
                 fed[other] = true;
                 queue.push(other);
             }

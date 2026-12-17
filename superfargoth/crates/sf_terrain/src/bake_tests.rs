@@ -17,6 +17,9 @@ use crate::{
 };
 
 const QUADS: u32 = 64;
+#[path = "ground_shapes_tests.rs"]
+mod ground_shapes_tests;
+
 const SPACING: f32 = 2.0;
 const N: i64 = 6;
 
@@ -168,7 +171,7 @@ fn config() -> TerrainBakeConfig {
 }
 
 fn baker(store: &Store, source: &Arc<Synthetic>) -> (Baker, Arc<TerrainBake>) {
-    let bake = TerrainBake::new(source.clone(), Arc::new(NoFootprints), Arc::new(Layers), config());
+    let bake = TerrainBake::new(source.clone(), Arc::new(NoFootprints), Arc::new(Layers), crate::GroundShapes::default(), config());
     let mut baker = Baker::new(store.clone(), Arc::new(Host { source: source.clone() }));
     bake.register(&mut baker);
     (baker, bake)

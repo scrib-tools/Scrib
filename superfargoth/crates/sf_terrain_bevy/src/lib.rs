@@ -478,6 +478,9 @@ pub const TERRAIN_MORPH_START: Def<f32> = def!(float "terrain.cdlod.morph_start"
     .source(Source::Industry("Strugar 2009, CDLOD: morph over the end of each range; crack-free floor measured 2026-11-22"))
     .lifetime(Lifetime::Live);
 
+/// The bake's ground shape switch (`sf_terrain::ground_shapes`), registered with this crate's own.
+pub const GROUND_SHAPE_TUNABLES: &[&dyn AnyDef] = sf_terrain::ground_shapes::TUNABLES;
+
 /// This crate's tunables (live binding: tunables slice T2).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_SHADE_DECOUPLED,
@@ -808,6 +811,8 @@ impl Plugin for TerrainPlugin {
 
         // FS-L3: off skips the far shadow map's bake and upload (`far_map::update_far_map`).
         let _ = app.add_tunable(&FAR_SHADOWS_ENABLED);
+        // Read by the bake, from the same records; here so the console and the index show it.
+        let _ = app.add_tunable(&sf_terrain::ground_shapes::GROUND_SHAPES);
         app.add_feature_switch(&FAR_SHADOWS);
         app.add_plugins(MaterialPlugin::<TerrainMaterial>::default())
             .insert_resource(self.settings.clone())

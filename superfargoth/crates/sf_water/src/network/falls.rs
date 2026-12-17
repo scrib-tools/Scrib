@@ -49,6 +49,9 @@ pub(super) struct Kept {
     pub falling: Set<Edge>,
     /// Edges whose fall the water below has filled up: never cut again.
     pub drowned: Set<Edge>,
+    /// Cells that got wet where a grid ended: until the water rests, every later grid goes on round them. So none asks
+    /// twice, whatever its water does meanwhile, and the grids come to an end.
+    pub reached: Set<Node>,
 }
 
 /// The surface the way down is read on: the water's, the ground's where it is dry.
@@ -129,7 +132,7 @@ pub(super) fn cuts(ground: &mut Ground<'_>, water: &mut Map<Node, f64>, current:
         let near = (-ALONG..=ALONG).flat_map(|j| (-ALONG..=ALONG).map(move |i| (lip.0 + i, lip.1 + j)));
         let out: DVec2 = near.filter_map(|n| facing.get(&n)).sum();
         let width = if out == DVec2::ZERO { 1.0 } else { out.normalize()[edge.1].abs().max(0.1) };
-        let beside = (-1..=1).any(|j| (-1..=1).any(|i| water.contains_key(&(lip.0 + i, lip.1 + j))));
+        let beside = kept.reached.contains(&lip) || (-1..=1).any(|j| (-1..=1).any(|i| water.contains_key(&(lip.0 + i, lip.1 + j))));
         let mut landing = beside.then(|| way[way.len() - 1]);
         if let Some(&level) = water.get(&lip) {
             let speed = current.get(&lip).copied().unwrap_or_default();

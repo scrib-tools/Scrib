@@ -23,6 +23,7 @@ sf_bake = { workspace = true, optional = true }
 sf_coords.workspace = true
 sf_records.workspace = true
 sf_texture = { workspace = true, optional = true }
+sf_tunables.workspace = true
 sf_world.workspace = true
 thiserror.workspace = true
 

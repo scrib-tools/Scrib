@@ -544,3 +544,11 @@ From J9 (2026-10-12, industry comparison above):
    with the usual mip-safe gradients. Cost: 3 fetches per affected layer.
    Decide with a screenshot pair on a large uniform layer and a GPU A/B.
 2. **Object-terrain blending:** redone 2026-12-15 (see "Object-terrain blending (redo...)").
+
+## Ground shapes (2026-12-17, built headless, not baked or seen)
+
+`sf.terrain.ground_shape` records (`sf_terrain/src/ground_shapes.rs`) cut beds into the base ground or raise dykes: a course of points (x east, y north, level, width), `side_slope`, `bowl_m`,
+`max_change_m`. `terrain.tile` applies them after `constrain`; only tiles in reach get the extra key `ground_shapes`. Switch: `terrain.ground_shapes` (bake lifetime, from `sf.tunable` records).
+- **Levels are absolute, the change bounded:** water needs a bed that only falls; on land a mod raised, the bed goes at most `max_change_m` deep. All raises first, then all lowers, so order never matters.
+- **No height stamps here:** a stamp holds final heights (puts the old ground back under a mod) and cannot be edited by hand. The type lives in `sf_terrain`, which `sf_worldgen` already uses.
+- `EncodedHeights::encode_spanning` keeps the uncut tile's step, so unchanged samples keep their bits.

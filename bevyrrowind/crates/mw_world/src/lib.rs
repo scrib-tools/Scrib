@@ -12,6 +12,7 @@
 //!   `LAND`, and `LTEX` as terrain layers;
 //! - [`ids`] and [`convert`]: stable identities and unit/axis conversion.
 
+pub mod changes;
 pub mod convert;
 pub mod groundcover;
 pub mod ids;

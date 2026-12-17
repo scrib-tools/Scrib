@@ -397,3 +397,10 @@ superfargoth specs.
 4. Grounding of lights/activators on posts and walls: the AABB rule grounds
    anything touching the surface; the constrain step only keeps terrain
    under footprints at the source surface, so over-grounding is harmless.
+
+## Changes to placements (2026-12-17)
+
+Record kind `mw.world.placement` (`mw_world/src/changes.rs`, file `base/records/placements.ron`): a reference, by its content file and
+number, is left out (`remove`) or moved (`shift`, metres east, north, up). Applied in `MwWorldSource::build`, so index, far field,
+navmesh and waters agree; needs a bake. A plugin's own deletes and moves of references work beside it as before. A record that
+names nothing is printed by the bake. Not covered: what reads `Cell::references` itself (door links, scripts by id).

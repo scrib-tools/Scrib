@@ -265,6 +265,14 @@ rivers [...] as a mod of course. otherwise the river bed is so smooth that the s
 big part)". So the simulation's ground is the terrain *and* the solid objects standing in it, whichever mod places them; a mod that changes either makes
 that network's water be solved again, and only that one. Rocks alone stir little where a river hardly falls: shallows, steps and narrows come with them.
 
+### Solids in the simulation (2026-12-17; wired into the bake and the game, on: `water.network.solids`)
+
+**Water let in from outside starts from rest** (`flow.rs` `carried`). A held cell (the sea at a drain) takes part in no momentum equation, so water that came in over it was sped up for nothing: friction alone held it. Over a half-sunk rock at the drain that made a 20 m/s jet, which kept the whole river swinging; the "dams" upstream were its waves, no solid was one. Now what enters from a held cell is charged with starting at speed 0. Test: `the_sea_gives_no_speed_for_nothing` (a strait with a 0.5 m drop: 5.1 m/s before, 2.2 after, 3.1 is all the drop can give). Parts thinner than half a cell dam nothing: `a_pier_and_a_rock_at_the_sea_do_not_dam_the_river` (22 posts: 1.6 cm of backwater).
+
+`sf_water/src/solids.rs` (rule and limits in its module docs): placed meshes -> `SolidTile` (64 m, 12.5 cm columns: how high the solid standing on the bed reaches) -> `solid_ground`, the terrain with them on it, the solver's ground.
+Cells covered by more than half are bed; less is a `Stand` (width, top) for foam. Unreal's baked river takes chosen actors as its "bottom contour", Crest renders chosen layers into a seabed height: the same idea. The saved water compares the heights it read, so a moved dock would solve that river again and only that one.
+**Wiring.** Step `water.solids` (`SolidsStep`, subject = square | worldspace) makes a tile when a solve first asks for it, from what the host says stands there (`SolidSource`; Morrowind: `mw_bake/src/water.rs`, the navmesh's own per-cell list and the mover's shapes, less doors and items a hand can take). `solve_ahead` lays `solids::baked` on the terrain, the game the same tiles by the manifest (`solids::kept`, `Waters::solids`); the surface mesh is cut against the same ground and runs one cell into a wall, so no gap shows. `water.solids.gap_m` 0.3 (Guess). Not done: foam at the waterline (`Stand` has the width and height for it).
+
 ### RF-6 Tiles and the mirror (built 2026-12-17, not seen in the game)
 - **Tiles** (`sf_water/src/network/tiles.rs`, `water.network.tile_m` 64): the finished mesh is cut by triangle middle, after the normals; all tiles keep the network's origin, so shared vertices are the same bits. Each has its own box.
 - **Plane** (`sf_water/src/mirror.rs`): one weighted mean of the levels of the wet cells' squares (tile / 16): area / distance^5 (softened by one square) x ((1 + cos of the angle to the view) / 2)^4, at least 0.02. A function of place and view: no hysteresis, no clock. The weight must not end at an edge: the first version (eye height as a factor, a view cone down to nothing, three rounds leaving out far levels) jumped 12 m in 2 cm at a fall. Now, 17 m down: an even slope at most 1.2 mm in 2 cm (the river itself: 0.85), a 12 m fall at most 6.7 cm in 2 cm, over some 5 m of way; meanwhile neither water keeps its image. A nearer level body (sea, pool, lake polygon) keeps the exact choice of before.
@@ -335,42 +343,68 @@ Where two neighbours line up by chance (under 1 % of the surface) the mix is up 
 wind's cascades take the rest, squares summing to 1. Def `WATER_CURRENT` = a flow without ribbon coordinates; the ribbon river's linked shader is unchanged but for one unused uniform slot. 8 texture reads against 4, and no cascades in a river.
 Twins: `flow_normals::{headings, heading, current_share}`. Not measured: GPU cost. Foam untouched.
 
-### Earlier, sea-only (stopped 2026-12-16)
+### RF-6c: no seam anywhere (design 2026-12-17, nothing built; replaces "Earlier, sea-only")
 
-**Seen:** at the Odai's mouth the sea's waves come up through the river's surface. The owner asked for proper thought for every join, not a
-patch. **Cause:** two surfaces lie over each other (the endless sea, the river's ribbon 0-0.5 m higher) and one is dithered away
-over the other; their heights, waves and looks never agree, so every join is a cross-fade of two different waters.
+*[read]* = in the code or a source, *[guess]* = not measured.
+Q `query.rs`, N `network/mod.rs` (`sf_water`); L `lib.rs`, D `medium.rs`, M `water_material.wesl`, C `water_common.wesl` (`sf_water_bevy`).
 
-**Industry** ([research](../research/water-joins-2026-12-16.md)): Unreal and Crest have one surface; rivers are written into it (height, flow),
-and one body owns each place. HDRP calms a sea with a painted mask. None of the sources found describes a current acting on waves, and users
-report seams at Unreal's river ends.
+**What differs today at the line** *[read]*
 
-**Rule: one water at every point.** At a join both bodies give the same height, motion and look, so it does not matter which one is drawn.
-1. *Field.* Baked with the shore field, same grid, from the resolved river splines (a ribbon's sections, `river_ness` and speed):
-   - `R`: the ribbons' `river_ness` blurred over about half a river's width, averaged over *water* texels only (wet, or under a ribbon). In its
-     bed a river has only itself for neighbour: `R` = 1 up to both banks. Beside open water `R` is about a half at the ribbon's edge.
-   - `L = smoothstep(0.5, 1, R)`: the river's share of the look. 1 in the bed, 0 wherever the ribbon borders open water, at its end and at its sides.
-   - `U`: the current's speed, blurred the same way, so it reaches past the ribbon's end and dies out there.
-2. *Height.* `surface_at` (draw, motion vectors, waterline, shafts) stays the only definition of the sea, its cascades scaled by `U` (3). The ribbon's
-   vertices take the same `surface_at` at their place, plus the river's height over the sea times `L`. Where `L` is 0 the two surfaces are the same
-   function. The CPU query does the same sum.
-3. *Waves against the current.* Waves running into a current `U` are stopped once `U` reaches a quarter of their own deep-water speed: short ones first.
-   0.8 m/s stops everything shorter than 6.6 m (`2π (4U)² / g`). So each cascade is scaled by `U` against its wavelengths: the sea calms into the river by
-   itself, chop first, swell last, and a slow wide mouth lets more in than a fast narrow one. Linear wave theory; no game found that does it.
-   The same scale goes on the analytic shore waves and on the normals.
-4. *Look and ownership.* The ribbon's ripples, flow, colour and speed foam are mixed with the sea's own shading by `L` (the ribbon's material needs the
-   sea's parameters for that). Each pixel has one owner, by the same field: the sea is not drawn where `L` is over a small threshold, the ribbon not
-   under a smaller one, so they overlap in a thin band where they look alike and no crack opens. The dithered fade at the sea goes away.
-5. *Foam line* where the outflow meets the sea: a thin broken line at the front, once foam is carried (RF-4).
+| | River network beside the sea |
+|---|---|
+| Who is drawn | both: the sea's clipmap has no cut under a network (M `fragment`). The network ends at its drain (`grid.rs:449`): the straight line |
+| Level | same at the drain; upstream the sea's waves come through the river |
+| Current | stops dead: the drain's cells get `NetworkSample::default()` (N:578), and with it the ripples' `share` |
+| Waves | the mesh vertex is flat (M `vertex` with `WATER_MESH`); the sea has cascades and shore waves (C `surface_at`) |
+| Normals | chop 0.12 (L:549) against 1; shore field only for the ocean (L:1334) |
+| Colour | one coastal look (`worldgen_water.rs:245`) against the sea's region map (L:1344) |
+| Foam | whitecaps, breakers and swash need the shore field, so none on the river; carried foam is born by `sea` 0/1 (`cover.rs`) |
+| Reflection | one plane, sea *or* river (L:1533); the sea keeps its image only within 1 cm of it (L:1418), the river by slip: at the line one loses its image at once |
+| Motion vectors | only the clipmap is redrawn (`water_velocity.wesl`): waves on the mesh would smear |
+| Under water | the look is searched among `WaterSurface`s only (D:501-526): in a network the sea's base look; waterline on a flat level |
+| Query | the network answers first, flat, normal up (Q `network_at`); one step on the sea has waves: a swimmer jumps |
 
-**River to lake:** the same with no waves: level, ripples and colour. A river above the lake ends in a drop (FL-6), never in a fade.
-**River to river:** the side river's flow turns into the main river's own current at that point (RF-1's field), its level is the main
-river's at the seam; ripples follow the turned flow. Today it only fades out.
+| Other pairs | Today |
+|---|---|
+| River and lake, river and river, at any height, one network | no join: one mesh, one solve. Only a fall cuts it |
+| Two networks, or a pool (`WaterSurface`) beside a network | two surfaces, two levels; the query goes by priority, the drawing by height |
+| Lake and sea | a lake with an outlet is a network: the table above. A level polygon: hard edge, all of the above |
+| 10x guide rivers and lakes | dithered fade (`joins.rs`); they go when those waters become networks |
 
-**Tests:** at the ribbon's end the two bodies' height, normal and flow are equal (CPU twins); in the zone the river is nowhere under
-the sea at the largest waves of a storm; a 0.8 m/s current removes a 5 m wave and keeps a 60 m one; the sea away from rivers is bit-identical.
-**Look:** the mouth of the Odai, clear and in a storm; a lake mouth and a side river in a small test level.
-A first cut of 1 and of "the sea is not drawn" exists as a patch (`.sessions/parked/sea-under-rivers.patch`, local, its sea-share test fails); it is not the design.
+**The mechanism: one water function, one owner.** Every water pixel, vertex and query evaluates the same function of one *place*: `surface = level + K x waves`, `look = mix(inland, sea, S)`.
+A place is (level, current `U`, depth `d`, sea share `S`). The network's mesh carries it per vertex (level, current there today; `S` and `d` new). The sea is the same function with the constant place (sea level, 0, -, 1).
+1. **Touching waters are one network.** The only water outside a network is an endless one (the sea, a flooded interior, at any level). So there is exactly one kind of join: a network's drain into an endless water.
+2. **The apron.** The network goes on past its drain, over the endless water, to a rim where level = its level, `U` = 0, `S` = 1. There both are the same function, so it does not matter which is drawn: no fade, no dither.
+3. **One owner.** The endless water is not drawn where a network owns the place: one channel beside the bed slope (`R16Float` to `Rg16Float`, the parked patch's way), 0 from two texels inside the rim. Between, both are drawn, equal. A texel beside uncovered sea is never cut, or a hole opens.
+
+*Why not the others.* A merged window texture for all water (Unreal, Crest): one level per place, texels coarser than a brook, and our window maps end near the camera. Shares summing to one: every shader needs every body's data, and levels still cross. A cut at shared vertices: the sea's grid moves with the camera.
+*Industry (read this run):* Unreal and Crest draw all bodies as one tile mesh over a data layer (level, ground, flow) and damp waves by depth, not by kind of water. Unreal's rivers have no waves; it joins by priority and River To Lake / Ocean materials ([docs](https://dev.epicgames.com/documentation/unreal-engine/water-body-actors-in-unreal-engine); what those blend: not found, the source is closed to us). Crest (MIT, 03cad68) adds heights. Both name our problem as their weak spot: bordering bodies with different looks.
+
+**Waves up the mouth, current out to sea.** `K` per cascade `c` = `S x B_c(U) x (1 - (1 - S)(1 - D(d)))`; at the rim exactly 1.
+- `B_c`: a current against the waves stops those whose deep-water speed is under 4 `U` (linear theory, source not opened; `current_scale` in `.sessions/parked/sea-join/sea_join.rs`). 0.8 m/s stops all under 6.6 m: chop dies first, swell last.
+- `D` = the smaller of `2 d / wavelength` (Crest, `AnimWavesGerstner.shader:76`) and `0.39 d / a`, at most 1, `a` the sea's amplitude: waves break at about 0.78 of the depth (Bosboom & Stive 5.2.5).
+- `S` falls up-river with the way through water from the rim, over `water.join.reach_widths` (3, *[guess]*) of the drain's width; the shore field stays on top.
+- The apron's current: potential flow on the apron's cells, times a smoothstep to 0 at the rim. It fans out and slows by itself. Apron: half disc of 3 drain widths, at least 15 m *[guess]*.
+
+**The query** samples the network's place and adds `K x` the same twin and shore waves as the sea branch (one function for both, Q `sample`). Kind `Ocean` from `S` 0.5 on. (The twin has only the longest cascade, as at sea.)
+
+**Cost** *[guess, measure in step 2]*: one more channel of a texture the sea reads anyway; waves in the vertices of tiles with `S` > 0 (0.5 m cells, no coarsening there; some 50,000 at a mouth), shore waves in their pixels; under 0.2 ms. Saved: the sea's shading under rivers. Waters without sea keep today's shader (a def).
+
+**Steps**, one commit each; tests walk lines across rim, drain and apron sides, calm and at 20 m/s wind, over 10 s:
+
+| | Built | Test in numbers | Can go wrong |
+|---|---|---|---|
+| 1 | place: apron, `S`, `d`, owner channel (`sf_water`); level `water-joins` | level, `U`, `S` change by less than 1 cm, 2 cm/s, 0.05 a 0.5 m; at the rim equal to the sea to 1e-4; no point without an owner, none between rim and shore cut | `sf_water/src/network` edits ask for a new bake; aprons round a headland |
+| 2 | drawn: waves, chop, regions' colour, foam on the mesh by `S`; the sea cut. **The owner looks** | Rust twins of height, slope, sigma, whitecaps: both bodies equal in the overlap to 1 mm, 1e-3; `K` 0.8 m/s: 5 m wave 0, 60 m wave 1; sea elsewhere bit-identical | swash on the apron's beach: the mesh dives under dry ground (`surface.rs` `UNDER_M`), with `S` > 0 it must lie at sea level instead |
+| 3 | mirror: the sea joins the weighted plane and takes `mirror_share` too; motion vectors for moving tiles; wakes raise the mesh | plane moves under 2 mm in 2 cm of camera way across the mouth; calm open sea keeps its exact plane | calm sea far off the plane by a few cm loses its image |
+| 4 | query, swimming, floating, waterline and under-water look by `S` | swimmer crossing at 1 m/s: height equals the drawn twin to 1 cm (longest cascade), steps under 1 cm; sigma continuous | the look found by query, not by entity: check interiors |
+| 5 | touching waters merged: inputs of networks whose wet cells meet are solved as one; level pools as `pools` | two springs' networks and a pool: one id, one level at the touch | one more solve (bake only); both ids stay known |
+| 6 | removed: the dither fade for networks, RF-1 where a network runs; GPU ms in the ledger | census | 10x stays on ribbons |
+
+**Changed 2026-12-17:** no separate level; the end of river-lab gets a sea instead (it already shows every join inside one network). The layout below is kept as a list of cases.
+**Level `water-joins`** (`land:`, sea at 0; levels have only pools today, step 1 adds `sea: true`). 320 x 200 m, plain at 6 m, sea in the east, 1:15 beach from x = 100:
+A (z = -70) fast mouth: 8 m wide, 1.5 m deep, 12 m3/s, about 1 m/s. B (z = -20) slow wide mouth with a bar: 25 m, 2.5 m deep, bar at -0.8, 10 m3/s. C (z = 30) a lake at 0.4 m, radius 20, with a 5 m outlet to the sea. D (z = 75) a lagoon at sea level, open by a 15 m gap, no spring. E (x = -90) a lake at 4 m, radius 18, with a brook in and one out to A: river and lake up high. F (x = -40, z = 50) two springs whose waters meet, given as two records. G (x = -100, z = 70) a level pool at 4 m touching F's river.
+Cameras: low over each line, from 120 m, half under water at A and B. Panel: calm / breeze / storm, hour, "joins" before / after, "show" water / level / current / sea share / owner; a float crosses A, B and C by itself.
 
 ## Order
 

@@ -454,6 +454,22 @@ Yes/no: the 4 questions in the kit (lake to river, side river, island and rocks,
 Known: the ripples are still the waves the lakes have today, carried by the current; ripples that follow the current anywhere are the next step.
 Reachable: `mw_exterior_bevy` `level::land_tests::the_river_lab_rests_as_one_water_the_player_can_wade`.
 
+### WA-38: The Odai's new upper course, first look, rough (`scene odai-spring`, `bevyrrowind/docs/specs/water-adapter.md`)
+
+Status: awaiting owner. Launch: `bash bevyrrowind/tools/owner_launch.sh scene odai-spring` (11:00, clear, beside the brook just above the fall; the ford is 10 m behind).
+Needs the bake; the log must say `water network odai: ... read` and `at rest: true`, not "the world keeps its own".
+Do: look at the brook and the fall, F11, walk back to the ford on the Balmora road, follow the brook up to the lake and the spring.
+Yes/no: the 4 questions in the kit (Insert).
+Known: cut banks have the hill's ground, no stones or reeds; the spring just begins; where the brook runs thinner than 2 cm nothing is drawn.
+Reachable: `mw_bake` `odai_water_real_install` (kept water: at rest, wet at the six places, road dry, the camera sees brook and fall over the bare ground; rocks and trees not counted).
+
+### WA-39: The Odai meets the sea, first look, rough (`scene odai-mouth`, `bevyrrowind/docs/specs/water-adapter.md`)
+
+Status: awaiting owner. Launch: `bash bevyrrowind/tools/owner_launch.sh scene odai-mouth` (11:00, clear, the east bank).
+Do: look down the river to the sea, then walk along the bank. Yes/no: the 2 questions in the kit (Insert).
+Known: the mouth is its own later slice. The sea lies under the river wherever its bed is below the sea, so waves can come up through it (as in WA-27), and the river's surface ends on a straight line.
+Reachable: `mw_bake` `odai_water_real_install` (the last metres stand at the sea's level from bank to bank; the camera sees them).
+
 ### WA-28: The current follows the river bed (RF-1; `scene wa-odai`, `superfargoth/docs/specs/water-river-flow.md`)
 
 Status: awaiting owner. Launch: `bash bevyrrowind/tools/owner_launch.sh scene wa-odai` (Balmora's bank, 11:00, clear, looking downstream).

@@ -45,6 +45,8 @@ pub fn waters(level: &Arc<Level>, worldspace: &WorldspaceId, store: &Store) -> O
         pools: Vec::new(),
         worldspace: worldspace.clone(),
         ground: Arc::new(move |p| ground.land.as_ref()?.ground(p)),
+        // The level's rocks are in its ground.
+        solids: None,
         inflows: water.springs.iter().map(|s| Inflow { area: Area::Disc { centre: s.at, radius: s.radius }, discharge: s.discharge }).collect(),
         outlets: water.drains.iter().map(|d| Outlet { area: Area::Disc { centre: d.at, radius: d.radius }, level: d.level }).collect(),
         cell_m: water.cell,

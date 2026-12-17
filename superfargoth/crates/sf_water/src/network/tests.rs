@@ -76,6 +76,20 @@ fn a_disturbed_lake_comes_to_the_level_outside() {
     }
 }
 
+/// Water let in from outside starts from rest, so its speed is paid for by the drop. When it was not, a jet over a rock at the
+/// sea's edge ran at 20 m/s and kept a whole river swinging.
+#[test]
+fn the_sea_gives_no_speed_for_nothing() {
+    let ground = |p: DVec2| (p.x.abs() < 12.0 && p.y.abs() < 4.0).then_some(-3.0);
+    let drop = 0.5;
+    let outlets = [(-11.0, 0.0), (11.0, -drop)].map(|(x, level)| Outlet { area: line(x, 5.0, 1.0), level: Some(level) });
+    let water = Network::solve(&NetworkInput { ground: &ground, inflows: &[], outlets: &outlets, pools: &[Pool { at: DVec2::ZERO, level: -drop }] }, &settings()).expect("a strait");
+    let fastest = water.cells().map(|c| c.water.current.length()).fold(0.0, f64::max);
+    println!("{:?}, fastest {fastest}", water.rest);
+    assert!(water.rest.settled && water.through(v(0.0, 3.9), v(0.0, -3.9)) > 1.0, "{:?}", water.rest);
+    assert!(fastest < (2.0 * G * drop).sqrt(), "{fastest}");
+}
+
 #[test]
 fn a_uniform_channel_reaches_its_normal_depth_and_speed() {
     let (width, slope, discharge) = (20.0, 0.002, 20.0);

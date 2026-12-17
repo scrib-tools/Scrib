@@ -45,6 +45,7 @@ pub mod ragdoll;
 pub mod texture_profiles;
 pub mod textures;
 pub mod ui_frames;
+pub mod water;
 pub mod world;
 
 pub use importer::{DROP_FRACTION, Dynamic, NifImporter, dynamic_parts, extras, to_model};

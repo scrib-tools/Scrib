@@ -113,6 +113,22 @@ pub fn run(install: &MorrowindInstall, cache: Option<PathBuf>) -> Result {
     if let Some(m) = &map {
         manifest.merge(m);
     }
+    // The world's running waters on the baked ground and what stands on it (water-adapter.md): solved once, kept beside the
+    // store for the game.
+    let waters = Instant::now();
+    mw_bake::water::register(&mut baker, &db, nav.world.clone());
+    let baker = Arc::new(baker);
+    let solids = |ws: &str| sf_water::solids::baked(baker.clone(), sf_world::WorldspaceId::new(ws), |e| eprintln!("what stands in the water, {e}; left out"));
+    let terrain = |ws: &str| sf_terrain::bake::BakedTerrain::new(store.clone(), &manifest, sf_world::WorldspaceId::new(ws));
+    sf_water::network::world::solve_ahead(&db, store.root(), terrain, solids, |id, a| match &a.network {
+        Ok(n) => println!(
+            "water {id}: {} cells, {}, at rest: {}, {:.2} m3/s in, {:.2?} out, {} falls, left out {:?} ({:.1?} so far)",
+            n.cells().count(), if a.loaded { "kept" } else { "solved" }, n.rest.settled, n.rest.inflow, n.rest.outflow, n.falls().len(), n.dropped, waters.elapsed()
+        ),
+        Err(e) => eprintln!("water {id}: no water, {e:?}; the world keeps its own"),
+    });
+    // The tiles of solids the solves asked for: the game lays the same ones on its ground.
+    manifest.merge(&baker.manifest());
     let save = Instant::now();
     inputs.save()?;
     store.save_manifest(&profile, &manifest)?;

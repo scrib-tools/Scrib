@@ -114,6 +114,9 @@ pub fn base_record_db() -> RecordDb {
     sf_emitters::register_kinds(&mut db).expect("emitter class kind registers once");
     sf_ui_inventory::register_kinds(&mut db).expect("inventory kinds register once");
     sf_terrain::shading::register_kinds(&mut db).expect("terrain shading kind registers once");
+    sf_terrain::ground_shapes::register_kinds(&mut db).expect("ground shape kind registers once");
+    sf_water::network::world::register_kinds(&mut db).expect("water network kind registers once");
+    mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
     let source = db.add_source(BUILTIN, &[]);
@@ -518,6 +521,12 @@ impl ContentAdapter for MwAdapter {
         sf_ui_inventory::register_kinds(db).expect("inventory kinds register once");
         // How each terrain layer hides its repeat (`sf.terrain.layer_shading`; any mod may patch them, terrain.md).
         sf_terrain::shading::register_kinds(db).expect("terrain shading kind registers once");
+        // Riverbeds cut into the ground, dykes (`sf.terrain.ground_shape`; any mod may add or patch them, terrain.md).
+        sf_terrain::ground_shapes::register_kinds(db).expect("ground shape kind registers once");
+        // Springs, brooks and rivers that run through the world (`sf.water.network`, water-adapter.md).
+        sf_water::network::world::register_kinds(db).expect("water network kind registers once");
+        // Placements of the content files left out or moved (`mw.world.placement`).
+        mw_world::changes::register_kinds(db).expect("placement change kind registers once");
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
         // The world map: layers, places, kinds, `sf.map.style` and `mw.map.place_rule` (any mod may add them).
         register_map_kinds(db).expect("map kinds register once");

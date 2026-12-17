@@ -28,3 +28,5 @@ mod deck_gaps_tests;
 #[cfg(test)]
 #[path = "tunables_tests.rs"]
 mod tunables_tests;
+#[cfg(test)]
+mod ground_shapes_tests;

@@ -165,6 +165,9 @@ impl<'a> Flow<'a> {
         let (mut push, mut rate) = (0.0, 0.0);
         for ((cell, side), size) in ends.into_iter().zip(size) {
             if self.grid.cells[cell].held.is_some() {
+                // What comes in from outside starts from still water: without this it was pushed for nothing, over a rock at the
+                // sea's edge to 20 m/s, and the whole river swung with that jet.
+                rate += (side * self.discharge[face]).max(0.0) / (size * f.distance * thin);
                 continue;
             }
             let (mut along, mut behind, mut width) = (0.0, 0.0, 0.0);

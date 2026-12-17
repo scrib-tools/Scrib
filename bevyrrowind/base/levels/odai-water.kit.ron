@@ -1,0 +1,24 @@
+// The controls of the Odai's first look as simulated water (scenes `odai-spring`, `odai-mouth`; water-adapter.md "Living water
+// on the original map"). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "The new Odai",
+  sections: [
+    ( name: "Water", rows: [
+      Choice( id: "show", label: "The surface shows", tunable: "water.network.show", options: ["water", "level", "current", "agitation"] ),
+      Slider( id: "foam", label: "Foam on fast water", tunable: "water.flow.foam", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "slope", label: "How strong the ripples are", tunable: "water.flow.ripple_slope", min: 0, max: 0.3, step: 0.005, unit: "" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-38", look_for: "look at the fall, walk up to the ford on the Balmora road, then follow the brook up to the lake and the spring", questions: [
+      "Does the brook run from its spring to the river without a gap, and look as if it belongs there?",
+      "Can you wade the ford, and is the rest of the road dry?",
+      "Does the fall start at the edge and land in the river's water?",
+      "Is the brook's bed and the lake the right size for this hillside?",
+    ]),
+    ( id: "WA-39", look_for: "look down the river to the sea, then walk along the bank", questions: [
+      "Does the river reach the sea without a gap or a step?",
+      "Is the line where the two waters meet bad enough to fix next?",
+    ]),
+  ],
+)

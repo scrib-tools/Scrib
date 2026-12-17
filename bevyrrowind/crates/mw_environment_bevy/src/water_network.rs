@@ -25,10 +25,11 @@ use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
-use sf_water::network::save::{Answer, NetworkJob, solve_or_load};
+use sf_water::network::save::{self, Answer, NetworkJob, solve_or_load};
 pub use sf_water::network::save::{GroundFn, folder};
 use sf_water::network::spray::Spray;
 use sf_water::network::{self, Inflow, NetworkError, Outlet, Pool, Rest};
+use sf_water::solids::{TileFn, solid_ground};
 use sf_water::{Fall, FallSheet, SheetSettings, WaterLevels, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
 use sf_water_bevy::fall::WaterFallSettings;
 use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
@@ -49,7 +50,7 @@ pub const SHOW: Def<&'static str> = def!(choice "water.network.show" = "water")
     .group(Group::Water);
 
 /// This module's tunables (the app's catalog).
-pub const TUNABLES: &[&dyn AnyDef] = &[&SHOW];
+pub const TUNABLES: &[&dyn AnyDef] = &[&SHOW, &network::world::WORLD_WATERS, &network::world::SOLIDS];
 
 /// One connected water to run until it rests.
 #[derive(Clone)]
@@ -57,7 +58,10 @@ pub struct Waters {
     /// Its name: the query's body id. A second one with the same id takes the first one's place.
     pub id: RecordId,
     pub worldspace: WorldspaceId,
+    /// The bare land.
     pub ground: GroundFn,
+    /// What stands on it and the water goes round.
+    pub solids: Option<TileFn>,
     pub inflows: Vec<Inflow>,
     pub outlets: Vec<Outlet>,
     /// Standing water to start from: a lake nothing flows through.
@@ -133,8 +137,7 @@ impl WaterNetworks {
         if self.list.insert(waters.id.clone(), entry).is_some() {
             warn!("water network {}: replaced", waters.id);
         }
-        let settings = NetworkSettings { cell_m: waters.cell_m.unwrap_or(self.settings.cell_m), ..self.settings };
-        if self.ask.send((self.asked, waters, settings)).is_err() {
+        if self.ask.send((self.asked, waters, self.settings)).is_err() {
             error!("water networks: the worker is gone, no water");
         }
     }
@@ -211,6 +214,8 @@ pub(crate) fn sheet_settings(app: &mut App) -> SheetSettings {
 
 /// The side of the pieces a surface is drawn in, registered and read (Restart).
 pub(crate) fn tile_side(app: &mut App) -> f32 {
+    // Read by the bake, from the records; here so that it is listed and a file may set it.
+    app.add_tunable(&sf_water::solids::SOLID_GAP_M);
     let side = app.add_tunable(&network::NETWORK_TILE_M).id();
     app.world().resource::<Tunables>().read(side)
 }
@@ -290,13 +295,31 @@ impl bevy_app::Plugin for WaterNetworksPlugin {
     }
 }
 
+/// What is solved, or looked for on disk: `settings` with the water's own cell.
+fn job(waters: &Waters, settings: NetworkSettings) -> NetworkJob {
+    let cell_m = waters.cell_m.unwrap_or(settings.cell_m);
+    let land = waters.ground.clone();
+    NetworkJob {
+        ground: waters.solids.as_ref().map_or_else(|| land.clone(), |tiles| solid_ground(land.clone(), tiles.clone(), cell_m)),
+        inflows: waters.inflows.clone(),
+        outlets: waters.outlets.clone(),
+        pools: waters.pools.clone(),
+        settings: NetworkSettings { cell_m, ..settings },
+    }
+}
+
+/// Whether `waters` would be read back, not solved.
+pub(crate) fn is_kept(waters: &Waters, settings: NetworkSettings) -> bool {
+    waters.folder.as_ref().is_some_and(|folder| save::is_kept(&job(waters, settings), folder))
+}
+
 fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings, tile_m: f32) -> Result<Solved, NetworkError> {
     let t = Instant::now();
-    let ground = |p: DVec2| (waters.ground)(p);
-    let job = NetworkJob { ground: waters.ground.clone(), inflows: waters.inflows.clone(), outlets: waters.outlets.clone(), pools: waters.pools.clone(), settings: *set };
+    let job = job(waters, *set);
+    let ground = |p: DVec2| (job.ground)(p);
     let Answer { network, loaded, trouble } = match &waters.folder {
         Some(folder) => solve_or_load(&job, folder),
-        None => Answer { network: Network::solve(&NetworkInput { ground: &ground, inflows: &job.inflows, outlets: &job.outlets, pools: &job.pools }, set), loaded: false, trouble: None },
+        None => Answer { network: Network::solve(&NetworkInput { ground: &ground, inflows: &job.inflows, outlets: &job.outlets, pools: &job.pools }, &job.settings), loaded: false, trouble: None },
     };
     if let Some(trouble) = trouble {
         warn!("water network {}: the saved water was not used or not kept, {trouble}", waters.id);

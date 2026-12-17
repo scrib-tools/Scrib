@@ -62,6 +62,8 @@ sf_action_bevy.workspace = true
 sf_atmos_bevy.workspace = true
 sf_audio.workspace = true
 # Floaters over the game's water (`float`, buoyancy BY-6).
+# The baked ground and the folder the running waters are kept in (`water.rs` `with_running`).
+sf_bake.workspace = true
 sf_buoyancy_bevy.workspace = true
 sf_character_bevy.workspace = true
 # Movers the water makes swim and carries (`swim`, FL-5c); already in the app's graph.

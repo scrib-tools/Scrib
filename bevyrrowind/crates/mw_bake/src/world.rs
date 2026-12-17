@@ -237,6 +237,9 @@ pub fn bake_exterior(
     report.grounded = source.stats().grounded;
     report.far_proxy_activators = source.stats().far_proxy_activators;
     report.source_build = t.elapsed();
+    for id in &source.stats().unmet_changes {
+        eprintln!("{} {id}: no such reference in the loaded content; nothing changed", mw_world::changes::KIND);
+    }
 
     let t = Instant::now();
     let records = mw_world::WorldRecords::build(db);
@@ -262,7 +265,12 @@ pub fn bake_exterior(
         Some((Vec3::from_array(*min), Vec3::from_array(*max)))
     };
     footprints.set_worldspace(&ext, source.all_placements(&ext), &bounds_of, FOOTPRINT_FEATHER);
-    let bake = TerrainBake::new(terrain_source, Arc::new(footprints), layers, terrain_config());
+    // Riverbeds and other shapes the files cut into the ground (`sf.terrain.ground_shape`, terrain.md).
+    let ground = sf_terrain::GroundShapes::from_db(db);
+    for problem in &ground.problems {
+        eprintln!("{problem}");
+    }
+    let bake = TerrainBake::new(terrain_source, Arc::new(footprints), layers, ground, terrain_config());
     bake.register(baker);
     report.terrain_products = bake.products(&ext, LAYER_ARRAY_SIZE).len();
     report.failures.extend(bake.bake(baker, &ext, LAYER_ARRAY_SIZE));

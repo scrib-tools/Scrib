@@ -379,6 +379,7 @@ impl Grid {
         let (mut fine, mut cuts) = (BTreeSet::new(), Map::default());
         for _ in 0..FALLS {
             fine = around(ground, water, settings);
+            fine.extend(kept.reached.iter().flat_map(|&(x, y)| (-1..=1).flat_map(move |j| (-1..=1).map(move |i| (y + j, x + i)))));
             let nodes: Vec<Node> = fine.iter().map(|&(y, x)| (x, y)).collect();
             let wet: Set<Node> = water.keys().copied().collect();
             cuts = falls::cuts(ground, water, current, &nodes, kept, settings);

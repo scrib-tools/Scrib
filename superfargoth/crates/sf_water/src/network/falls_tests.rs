@@ -129,3 +129,66 @@ fn a_still_lake_over_a_dry_cliff_does_not_leak() {
         assert!(c.centre.length() > 20.0 || (c.water.level.abs() < 1e-9 && c.water.current.length() < 1e-12), "{c:?}");
     }
 }
+
+/// Water that comes thinner than the film, down steep ground: `discharge` from a pond at the top into what lies at x = 20.
+fn trickle(ground: &(dyn Fn(DVec2) -> Option<f64> + Sync), discharge: f64) -> Network {
+    let inflows = [Inflow { area: Area::Disc { centre: v(5.0, 0.0), radius: 2.0 }, discharge }];
+    let outlets = [Outlet { area: band(46.0, 2.5), level: None }];
+    let set = NetworkSettings { steps: 600, ..NetworkSettings::default() };
+    let water = Network::solve(&NetworkInput { ground, inflows: &inflows, outlets: &outlets, pools: &[] }, &set).expect("a way out");
+    println!("{:?}", water.rest);
+    assert!(water.rest.settled, "{:?}", water.rest);
+    close(water.rest.outflow[0], discharge, 1e-3, "what leaves");
+    water
+}
+
+/// Such water was taken for dry ground, and the pool it fills was emptied at every new grid: a new one each 4 steps, for ever.
+#[test]
+fn a_pool_fed_by_a_film_fills_and_the_water_rests() {
+    let ground = |p: DVec2| {
+        let bed = if p.x < 9.0 { 4.0 } else if p.x < 10.0 { 4.2 } else if p.x < 20.0 { 4.2 - 0.4 * (p.x - 10.0) } else if p.x < 30.0 { -1.0 } else { 0.2 - 0.01 * (p.x - 30.0) };
+        (p.x > 0.0 && p.x < 49.0 && p.y.abs() < 12.0).then(|| bed + (p.y.abs() - 4.0).max(0.0) * 4.0)
+    };
+    let water = trickle(&ground, 0.1);
+    assert!(water.sample(v(25.0, 0.0)).expect("a pool").depth > 1.1);
+    assert!(water.cells().filter(|c| c.centre.x > 13.0 && c.centre.x < 18.0).all(|c| c.water.depth < 0.02), "only a film feeds it");
+}
+
+/// A ragged cliff: pits and knobs of `rough` metres on its edge and face, water slops into them and out again.
+fn ragged(rough: f64) -> impl Fn(DVec2) -> Option<f64> + Sync {
+    move |p: DVec2| {
+        let bed = if p.x < 18.0 { 8.2 - 0.02 * p.x } else { (7.84 - 1.2 * (p.x - 18.0)).max(0.5 - 0.01 * p.x) };
+        let near = (1.0 - (p.x - 20.5).abs() / 5.0).max(0.0);
+        let knobs = rough * near * (p.x * 2.1 + 0.4).sin() * (p.y * 1.7 + 0.9).sin();
+        (p.x > 0.0 && p.x < 49.0 && p.y.abs() < 12.0).then(|| bed + knobs + (p.y.abs() - 4.0).max(0.0) * 4.0)
+    }
+}
+
+#[test]
+fn a_ragged_fall_comes_to_rest_with_all_its_water() {
+    for (rough, discharge) in [(1.4, 1.0), (2.0, 0.1), (2.0, 1.0)] {
+        trickle(&ragged(rough), discharge);
+    }
+}
+
+/// On the Odai's cliff the same wet cells asked for a new grid for ever: films dropped and back, water taken for falling.
+#[test]
+fn a_cell_that_once_asked_for_more_ground_is_never_an_edge_again() {
+    let ground = ragged(1.4);
+    let input = NetworkInput { ground: &ground, inflows: &[], outlets: &[], pools: &[] };
+    let set = NetworkSettings::default();
+    // Water on the shelf only; the cells asked for lie down the cliff's face, where no water is left.
+    let mut ground = super::grid::Ground::new(&input, set.cell_m);
+    let mut grid = |reached: &[(i32, i32)]| {
+        let mut water = super::grid::Map::default();
+        water.insert((10, 0), 8.3);
+        let kept = super::falls::Kept { reached: reached.iter().copied().collect(), ..Default::default() };
+        super::grid::Grid::new(&mut ground, &mut water, &super::grid::Map::default(), &kept, &set)
+    };
+    let asked = [(23, 0), (24, 1), (25, -2)];
+    assert!(grid(&[]).find(asked[0], 8).is_none());
+    let grid = grid(&asked);
+    for n in asked {
+        assert!(!grid.cells[grid.find(n, 8).expect("a cell") as usize].rim, "{n:?}");
+    }
+}

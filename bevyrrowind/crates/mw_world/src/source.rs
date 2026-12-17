@@ -117,6 +117,10 @@ pub struct SourceStats {
     pub editor_only: usize,
     /// `ACTI` placements opted into far-field proxies (`PlacementFlags::FAR_PROXY`, B5b).
     pub far_proxy_activators: usize,
+    /// Left out by the records ([`crate::changes`]).
+    pub left_out: usize,
+    /// Records of [`crate::changes`] that name a reference nobody placed.
+    pub unmet_changes: Vec<RecordId>,
     /// References whose base record doesn't exist: (cell id, base id).
     pub unknown_bases: Vec<(RecordId, String)>,
     /// Moved references (MVRF) delivered from their destination cell.
@@ -189,6 +193,7 @@ impl MwWorldSource {
 
         let mut heights = HeightSampler::new(db);
         let script_tokens = collect_script_tokens(db);
+        let mut changes = crate::changes::Changes::new(db);
         let exterior = ids::exterior();
         let mut worldspaces: BTreeMap<WorldspaceId, Vec<Region>> = BTreeMap::new();
         let mut bytes = Vec::new();
@@ -201,6 +206,11 @@ impl MwWorldSource {
                     stats.unknown_bases.push((cell.clone(), p.reference.id.clone()));
                     continue;
                 };
+                let Some(kept) = changes.apply(placement) else {
+                    stats.left_out += 1;
+                    continue;
+                };
+                placement = kept;
                 if is_exterior && grounded(&placement, p.reference, options, &mut heights) {
                     placement.flags |= PlacementFlags::GROUNDED;
                 }
@@ -219,6 +229,7 @@ impl MwWorldSource {
             let region = Region { id: ids::region_id(&cell), cell, fingerprint: Fingerprint::of(&bytes), placements };
             worldspaces.entry(ws).or_default().push(region);
         }
+        stats.unmet_changes = changes.unmet();
         stats.worldspaces = worldspaces.len();
         stats.regions = worldspaces.values().map(Vec::len).sum();
         Self { worldspaces, stats }
