@@ -157,6 +157,10 @@ struct Clouds {
     // 1: the colour history is fetched with a Catmull-Rom filter where all 16 taps hold this texel's
     // population (`sf_atmos::CloudTemporal::cubic_history`, WE-23); 0: bilinear only.
     history_cubic: u32,
+    // The sculpted forms (`sf_atmos::forms`): slots of the atlas (0: off), cells per field tile, coverage to cells.
+    form_slots: u32,
+    form_cells: u32,
+    form_fill: f32,
 };
 
 const PI: f32 = 3.14159265;
@@ -331,6 +335,9 @@ struct WeatherSample {
     // The storm-shape gate `cb` and the anvil's wide cell term (S3); 0 without the storm shape.
     storm: f32,
     anvil: f32,
+    // The weather's own coverage and type here, before the fields shape them (the sculpted forms' cells read these).
+    region_coverage: f32,
+    region_kind: f32,
 };
 
 // `sf_atmos::weather_at`: fixed weather noise, thresholded by the weather scalars.
@@ -356,6 +363,8 @@ fn weather_at_shaped(noise: vec4<f32>, coverage: f32, cloud_type: f32, wetness: 
     w.coverage = max(base, storm);
     w.kind = saturate(cloud_type + (noise.g - 0.5) * 0.4 + storm * 0.5);
     w.wetness = saturate(wetness + storm * 0.5);
+    w.region_coverage = coverage;
+    w.region_kind = cloud_type;
     return w;
 }
 

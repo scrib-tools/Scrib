@@ -9,6 +9,7 @@
 //! multiplier 1, so an empty genus book renders exactly as before CL-7.
 
 use crate::density2::cloud_profile;
+use crate::forms::FormSet;
 
 /// The table has `GENUS_STEPS + 1` entries, entry `i` at type `i / GENUS_STEPS`: 32 steps put
 /// cloudscape's stratocumulus kink (0.5) on an entry, so the default table is exact.
@@ -32,13 +33,17 @@ pub struct GenusEntry {
     pub variety: f32,
     /// How far the top spreads into an anvil, 0..1 (Nubis anvil bias, [`crate::density2::anvil_exponent`]): 0 none.
     pub anvil: f32,
+    /// The sculpted forms of this genus ([`crate::forms`]); none keeps the height profile.
+    pub forms: FormSet,
+    /// How much of the density the forms give, 0..1 (1 for a genus with forms; between genera, their blend).
+    pub form_share: f32,
 }
 
 impl GenusEntry {
     /// The cloudscape profile at `kind`, every multiplier 1.
     #[must_use]
     pub fn cloudscape(kind: f32) -> Self {
-        Self { profile: cloud_profile(kind), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0, anvil: 0.0 }
+        Self { profile: cloud_profile(kind), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0, anvil: 0.0, forms: FormSet::default(), form_share: 0.0 }
     }
 
     fn lerp(a: &Self, b: &Self, t: f32) -> Self {
@@ -51,6 +56,9 @@ impl GenusEntry {
             top_narrow: m(a.top_narrow, b.top_narrow),
             variety: m(a.variety, b.variety),
             anvil: m(a.anvil, b.anvil),
+            // Slots can't blend: the nearer genus's forms, or the only ones there are.
+            forms: if t <= 0.0 || b.forms.count == 0 || (t < 0.5 && a.forms.count > 0) { a.forms } else { b.forms },
+            form_share: m(a.form_share, b.form_share),
         }
     }
 }

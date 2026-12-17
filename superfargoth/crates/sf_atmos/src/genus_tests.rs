@@ -3,7 +3,7 @@ use crate::density::WeatherSample;
 use crate::genus::{GenusEntry, GenusTable, GENUS_STEPS};
 
 fn entry(profile: [f32; 4], mult: f32) -> GenusEntry {
-    GenusEntry { profile, sharpness: mult, wispiness: mult, erosion: mult, top_narrow: mult, variety: mult, anvil: 0.0 }
+    GenusEntry { profile, sharpness: mult, wispiness: mult, erosion: mult, top_narrow: mult, variety: mult, anvil: 0.0, ..GenusEntry::cloudscape(0.0) }
 }
 
 #[test]
@@ -63,4 +63,18 @@ fn the_anvil_widens_only_the_top() {
     let entry = GenusEntry { anvil: 1.0, ..GenusEntry::cloudscape(1.0) };
     let t = GenusTable::resample(&[(0.5, GenusEntry::cloudscape(0.5)), (1.0, entry)]);
     assert!((t.at(0.75).anvil - 0.5).abs() < 1e-6, "blends along the type axis");
+}
+
+#[test]
+fn forms_stay_whole_between_genera_and_only_their_share_blends() {
+    use crate::forms::FormSet;
+    let set = |first| FormSet { first, count: 4 };
+    let plain = GenusEntry::cloudscape(0.0);
+    let heap = GenusEntry { forms: set(0), form_share: 1.0, ..plain };
+    let tower = GenusEntry { forms: set(4), form_share: 1.0, ..plain };
+    let t = GenusTable::resample(&[(0.0, plain), (0.5, heap), (1.0, tower)]);
+    assert_eq!((t.at(0.0).forms.count, t.at(0.0).form_share), (0, 0.0));
+    assert_eq!((t.at(0.25).forms, t.at(0.25).form_share), (set(0), 0.5), "a neighbour's forms fade in");
+    assert_eq!((t.at(0.5).forms, t.at(0.6).forms), (set(0), set(0)));
+    assert_eq!((t.at(0.9).forms, t.at(1.0).forms, t.at(0.9).form_share), (set(4), set(4), 1.0));
 }

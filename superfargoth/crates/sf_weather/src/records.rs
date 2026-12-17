@@ -18,6 +18,8 @@ pub const CLIMATE_KIND: &str = "weather.climate";
 pub const PRECIP_KIND: &str = "weather.precip";
 /// The record kind of a cloud genus (CL-7).
 pub const GENUS_KIND: &str = "weather.cloud_genus";
+/// The record kind of a sculpted cloud form (weather/cloud-forms.md).
+pub const FORM_KIND: &str = "weather.cloud_form";
 
 /// A part of a transition, as fractions `[start, end]` of its duration;
 /// the channel's progress is a smoothstep across it (lead/lag).
@@ -171,17 +173,20 @@ pub struct CloudGenus {
     pub variety: f32,
     /// How far the top spreads into an anvil, 0..1 (Nubis anvil bias; a cumulonimbus): 0 none.
     pub anvil: f32,
+    /// The sculpted forms ([`CloudForm`] records) its clouds take while `sky.clouds.forms.enabled` is on; empty: the
+    /// height profile always.
+    pub forms: Vec<RecordId>,
 }
 
 impl Default for CloudGenus {
     fn default() -> Self {
         // tunables: const (a genus record's field defaults: identity multipliers, no anvil; the shapes are data, weather/clouds.ron)
-        Self { position: 1.0, profile: sf_atmos::density2::PROFILE_CUMULUS, sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0, anvil: 0.0 }
+        Self { position: 1.0, profile: sf_atmos::density2::PROFILE_CUMULUS, sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 1.0, anvil: 0.0, forms: Vec::new() }
     }
 }
 
 impl CloudGenus {
-    /// The table entry of this genus.
+    /// The table entry of this genus, its forms not resolved yet ([`crate::WeatherBook::set_genera`] does).
     pub fn entry(&self) -> sf_atmos::GenusEntry {
         let [a, b, c, d] = self.profile;
         // Knots stay ordered inside 0..1 so the profile never inverts.
@@ -194,7 +199,89 @@ impl CloudGenus {
             top_narrow: self.top_narrow.max(0.0),
             variety: self.variety.max(0.0),
             anvil: self.anvil.clamp(0.0, 1.0),
+            forms: sf_atmos::FormSet::default(),
+            form_share: 0.0,
         }
+    }
+}
+
+/// A sculpted cloud body (`weather/cloud-forms.md`): groups of round puffs in a box as wide as the cloud's place in the
+/// sky and as tall as its deck. Named by a genus ([`CloudGenus::forms`]); several variants are grown from each.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CloudForm {
+    /// The deck height over the form's radius it is drawn for: what keeps a puff round.
+    pub aspect: f32,
+    /// How deep under the surface the cloud is full, form radii: small is hard, large is soft and more torn by the noise.
+    pub edge: f32,
+    pub groups: Vec<CloudFormGroup>,
+}
+
+impl Default for CloudForm {
+    fn default() -> Self {
+        // tunables: const (a record's field defaults; the shapes are data, weather/clouds.ron)
+        Self { aspect: 1.0, edge: 0.1, groups: Vec::new() }
+    }
+}
+
+/// How a group's puffs spread (`sf_atmos::forms::FormSpread`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FormWithin {
+    #[default]
+    Box,
+    Disc,
+    Ring,
+}
+
+/// A group of puffs (`sf_atmos::forms::FormGroup`). Across: form radii, -1..1; up: deck heights, 0 base .. 1 top.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CloudFormGroup {
+    pub count: u32,
+    pub at: [f32; 3],
+    pub spread: [f32; 3],
+    pub within: FormWithin,
+    /// Radii of the smallest and the largest puff.
+    pub radius: ([f32; 3], [f32; 3]),
+    /// How much smaller puffs get toward the edge of the spread, 0..1.
+    pub taper: f32,
+    /// The puffs stand on the cloud's base instead of at `at`'s height.
+    pub grounded: bool,
+    /// How far neighbouring puffs melt into each other, form radii.
+    pub blend: f32,
+    /// Billows on each puff, and their smallest and largest size as a share of its width.
+    pub billows: u32,
+    pub billow_size: [f32; 2],
+}
+
+impl Default for CloudFormGroup {
+    fn default() -> Self {
+        // tunables: const (a record's field defaults: one plain puff; the shapes are data, weather/clouds.ron)
+        Self { count: 1, at: [0.0; 3], spread: [0.0; 3], within: FormWithin::Box, radius: ([0.2; 3], [0.2; 3]), taper: 0.0, grounded: false, blend: 0.02, billows: 0, billow_size: [0.19, 0.53] }
+    }
+}
+
+impl CloudForm {
+    /// What the bake takes.
+    pub fn recipe(&self) -> sf_atmos::FormRecipe {
+        use sf_atmos::forms::{FormGroup, FormSpread};
+        let groups = self.groups.iter().map(|g| FormGroup {
+            count: g.count,
+            at: g.at.into(),
+            spread: g.spread.into(),
+            within: match g.within {
+                FormWithin::Box => FormSpread::Box,
+                FormWithin::Disc => FormSpread::Disc,
+                FormWithin::Ring => FormSpread::Ring,
+            },
+            radius: [g.radius.0.into(), g.radius.1.into()],
+            taper: g.taper,
+            grounded: g.grounded,
+            blend: g.blend,
+            billows: g.billows,
+            billow_size: g.billow_size,
+        });
+        sf_atmos::FormRecipe { aspect: self.aspect, edge: self.edge, groups: groups.collect() }
     }
 }
 

@@ -241,6 +241,10 @@ pub(crate) struct CloudUniform {
     genus_extra: [Vec4; GENUS_ENTRIES],
     /// 1: Catmull-Rom colour history where the 4x4 taps share the population (`CloudTemporal::cubic_history`).
     history_cubic: u32,
+    /// The sculpted forms (`sf_atmos::forms`): atlas slots (0: off), cells per weather field tile, coverage to cells.
+    form_slots: u32,
+    form_cells: u32,
+    form_fill: f32,
 }
 
 /// Entries of the genus table.
@@ -553,6 +557,8 @@ impl FromWorld for CloudPipelines {
                         texture_2d(unfiltered),
                         // The v2 weather field (cloudscape `FS_WEATHER`); the weather noise stands in while v2 is off.
                         texture_2d(TextureSampleType::default()),
+                        // The sculpted forms' atlas; the shape noise stands in while they are off.
+                        texture_3d(TextureSampleType::default()),
                     ),
                 ),
             ),
@@ -1197,6 +1203,9 @@ fn prepare_views(
         let shadow = frame.shadow;
         let v2 = frame.shape2.unwrap_or_else(|| crate::CloudShape2::default().0.snapped());
         let look2 = frame.light2.unwrap_or_else(|| crate::CloudLight2::default().0);
+        // The sculpted forms once their atlas is on the GPU; the shape noise otherwise (never read then).
+        let forms = frame.forms.as_ref().filter(|_| frame.noise_v2).and_then(|f| images.get(&f.atlas).map(|g| (f, &g.texture_view)));
+        let forms_view = forms.map_or(&shape.texture_view, |(_, view)| view);
         // v2 waits for its curl to reach the GPU too (the shape and detail are bound already).
         let v2_on = frame.noise_v2
             && frame.curl.as_ref().is_some_and(|c| images.get(c).is_some())
@@ -1323,9 +1332,12 @@ fn prepare_views(
             light_lod: u32::from(look2.light_lod),
             history_exposure,
             deck_sun: frame.deck_sun,
+            form_slots: forms.map_or(0, |(f, _)| f.slots),
+            form_cells: forms.map_or(1, |(f, _)| f.place.cells),
+            form_fill: forms.map_or(0.0, |(f, _)| f.place.fill),
             genus_profile: v2.genus.entries.map(|e| Vec4::from(e.profile)),
             genus_mult: v2.genus.entries.map(|e| Vec4::new(e.sharpness, e.wispiness, e.erosion, e.top_narrow)),
-            genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, e.anvil, 0.0, 0.0)),
+            genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, e.anvil, e.form_share, e.forms.packed())),
         };
         h.prev_clip_from_world = clip_from_world;
         h.origin = frame.origin;
@@ -1386,6 +1398,7 @@ fn prepare_views(
                 curl_view,
                 &irradiance_texture.default_view,
                 field_view,
+                forms_view,
             )),
         );
         let resolve = device.create_bind_group(

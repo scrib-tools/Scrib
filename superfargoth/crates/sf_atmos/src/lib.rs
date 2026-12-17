@@ -30,6 +30,7 @@ pub mod deck;
 pub mod density;
 pub mod density2;
 pub mod genus;
+pub mod forms;
 pub mod far_weather;
 pub mod fog;
 pub mod froxel;
@@ -52,6 +53,8 @@ mod density2_tests;
 mod far_weather_tests;
 #[cfg(test)]
 mod genus_tests;
+#[cfg(test)]
+mod forms_tests;
 #[cfg(test)]
 mod light2_tests;
 #[cfg(test)]
@@ -78,6 +81,7 @@ pub use noise::{NoiseVolumes, DETAIL_SIZE, SHAPE_SIZE, WEATHER_SIZE};
 pub use noise2::{DetailKind, NoiseVolumes2, ShapeKind, CURL_SIZE, DETAIL2_SIZE, SHAPE2_SIZE, WEATHER2_SIZE};
 pub use density2::Shape2;
 pub use genus::{GenusEntry, GenusTable, GENUS_STEPS};
+pub use forms::{FormAtlas, FormPlacement, FormRecipe, FormSet};
 pub use light2::Light2;
 pub use scroll::{CloudScroll, TileOffsets2};
 pub use settings::{CloudLook, CloudPreset, CloudQuality, CloudSettings, CloudWeather};

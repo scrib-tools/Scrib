@@ -67,7 +67,8 @@ Source: `superfargoth/docs/research/clouds-nubis-2026-11-26.md` (§2 path:line, 
 slices; the closed 2026-10 visual checks of the same names live in the archive. Owner answers (2026-11-26): towering
 2-4 km cumulus; Nubis-contrast undersides with a floor; strong silver lining with a live A/B arm; **some decks sit
 below the peaks**, so a player on a summit can stand inside a deck (fog-like view) or above it (sea of clouds). No
-free-flight volumes, envelope SDFs or voxels (Nubis³ stays the hard-problem class).
+free-flight volumes, envelope SDFs or voxels (Nubis³ stays the hard-problem class). Reopened for a trial 2026-12-17:
+[cloud-forms.md](cloud-forms.md).
 
 **Why ours does not look like Nubis** (research §5, by impact): (1) shape: value-noise lattices, 128-512 m cells, no
 curl, vertical axis = layer height fraction (squash `thickness / shape_tile`, Fair 0.49), one smoothstep profile;

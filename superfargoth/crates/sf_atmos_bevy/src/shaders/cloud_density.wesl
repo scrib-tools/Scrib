@@ -1,7 +1,7 @@
 // Cloud density sampling: the uniform and noise bindings (group 1) shared by
 // the trace and the cloud shadow map, so both agree on where cloud is.
 
-import super::cloud_common::{Clouds, WeatherSample, combine_density_shaped, erode_density_shaped, shape_height, weather_at_shaped, evolve_field, cirrus_at, ray_sphere, cloud_base, erode_octave, curl_scale};
+import super::cloud_common::{Clouds, WeatherSample, combine_density_shaped, erode_density_shaped, shape_height, weather_at_shaped, evolve_field, cirrus_at, ray_sphere, cloud_base, erode_octave, curl_scale, remap};
 import super::fog_bank::fog_bank_mask;
 
 @group(1) @binding(0) var<uniform> clouds: Clouds;
@@ -22,6 +22,9 @@ import super::fog_bank::fog_bank_mask;
 // The v2 weather field (cloudscape `FS_WEATHER`: R where clouds form, G type), tiles every `field_tile` m;
 // any 2-D stand-in while `noise_v2` is 0.
 @group(1) @binding(9) var field_texture: texture_2d<f32>;
+// The sculpted forms (`sf_atmos::forms::FormAtlas`, R8): x, height, z, the slots stacked along z; any 3-D stand-in
+// while `form_slots` is 0.
+@group(1) @binding(10) var form_texture: texture_3d<f32>;
 
 // A map layer (0 A, 1 B, 2 C) at the origin-relative `p`: one bilinear
 // fetch. Past the window: projected toward the window's center onto its
@@ -239,7 +242,107 @@ fn v2_base(p: vec3<f32>, alt: f32, h: f32, w: WeatherSample, lod: f32) -> f32 {
     let q = p.xz + clouds.wind_dir * (saturate(h) * clouds.lean_m);
     let suv = vec3(q.x / clouds.shape2_tile + clouds.shape2_off.x, alt / clouds.shape2_tile + clouds.rise, q.y / clouds.shape2_tile + clouds.shape2_off.y);
     let g = genus_at(w.kind);
+    if clouds.form_slots > 0u {
+        let forms = form_set(w.region_kind);
+        if forms.share > 0.0 && forms.count > 0u {
+            let envelope = form_envelope(q / clouds.field_tile + clouds.field_off, h, w.region_coverage, forms);
+            // Nothing sculpted here and nothing else to draw: no shape fetch.
+            if envelope <= 0.0 && forms.share >= 1.0 {
+                return 0.0;
+            }
+            let n = textureSampleLevel(shape_texture, noise_sampler, suv, lod);
+            let formed = form_base(n, envelope);
+            if forms.share >= 1.0 {
+                return formed;
+            }
+            return mix(cloud_base(n, h, g.profile, w.coverage, clouds.top_narrow * g.mult.w, g.anvil), formed, forms.share);
+        }
+    }
     return cloud_base(textureSampleLevel(shape_texture, noise_sampler, suv, lod), h, g.profile, w.coverage, clouds.top_narrow * g.mult.w, g.anvil);
+}
+
+// The sculpted forms (weather/cloud-forms.md): the GPU twin of `sf_atmos::forms` (change both together).
+// Recipe idea: cloud-lab, MIT (c) 2026 Lovis Odin.
+
+struct FormSet {
+    first: u32,
+    count: u32,
+    share: f32,
+};
+
+// The forms at type `kind`: their share blends, the slots are the nearer genus's (`GenusEntry::lerp`).
+fn form_set(kind: f32) -> FormSet {
+    let x = saturate(kind) * 32.0;
+    let i = min(u32(floor(x)), 31u);
+    let t = x - f32(i);
+    let a = clouds.genus_extra[i];
+    let b = clouds.genus_extra[i + 1u];
+    let na = u32(a.w + 0.5);
+    let nb = u32(b.w + 0.5);
+    let slots = select(nb, na, nb % 64u == 0u || (t < 0.5 && na % 64u > 0u));
+    return FormSet(slots / 64u, slots % 64u, mix(a.z, b.z, t));
+}
+
+// `sf_atmos::noise2::pcg3d` and `hash33` of a cell.
+fn cell_hash(cell: vec3<u32>) -> vec3<f32> {
+    var v = (cell + vec3<u32>(4096u)) * 1664525u + vec3<u32>(1013904223u);
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> vec3<u32>(16u);
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return vec3<f32>(v) / 4294967295.0;
+}
+
+// `sf_atmos::forms::form_strength`.
+fn form_strength(coverage: f32, rank: f32) -> f32 {
+    let x = saturate(saturate(coverage) * clouds.form_fill);
+    return saturate((x * 1.25 - rank) / 0.25);
+}
+
+// `sf_atmos::forms::form_envelope`: the two staggered grids' own cells, the larger form wins.
+fn form_envelope(q: vec2<f32>, h: f32, coverage: f32, forms: FormSet) -> f32 {
+    if h <= 0.0 || h >= 1.0 {
+        return 0.0;
+    }
+    let n = i32(max(clouds.form_cells, 1u));
+    var best = 0.0;
+    for (var layer = 0u; layer < 2u; layer += 1u) {
+        let x = q * f32(n) + 0.5 * f32(layer);
+        let id = floor(x);
+        let cell = vec2<u32>(((vec2<i32>(id) % vec2<i32>(n)) + vec2<i32>(n)) % vec2<i32>(n));
+        let a = cell_hash(vec3<u32>(cell, layer * 2u));
+        let strength = form_strength(coverage, a.x);
+        if strength <= 0.0 {
+            continue;
+        }
+        let b = cell_hash(vec3<u32>(cell, layer * 2u + 1u));
+        let scale = 0.75 + 0.25 * b.x;
+        let centred = (x - id) * 2.0 - 1.0 - (a.yz * 2.0 - 1.0) * (1.0 - scale);
+        let turn = b.y * 6.2831853;
+        let s = sin(turn);
+        let c = cos(turn);
+        let u = vec2(centred.x * c - centred.y * s, centred.x * s + centred.y * c) / scale;
+        if dot(u, u) >= 1.0 {
+            continue;
+        }
+        let slot = forms.first + min(u32(b.z * f32(forms.count)), forms.count - 1u);
+        let uvw = vec3(u.x * 0.5 + 0.5, h, (f32(slot) + u.y * 0.5 + 0.5) / f32(clouds.form_slots));
+        best = max(best, textureSampleLevel(form_texture, noise_sampler, uvw, 0.0).r - (1.0 - strength));
+    }
+    return best;
+}
+
+// `sf_atmos::forms::form_base`: the shape noise carves the form as `cloud_base` carves the coverage.
+fn form_base(n: vec4<f32>, envelope: f32) -> f32 {
+    if envelope <= 0.001 {
+        return 0.0;
+    }
+    let fbm = dot(n.yzw, vec3(0.625, 0.25, 0.125));
+    let base = remap(n.x, fbm - 1.0, 1.0, 0.0, 1.0);
+    return saturate(remap(base, 1.0 - envelope, 1.0, 0.0, 1.0) * envelope);
 }
 
 // The mid erosion octave of `base` at the (curl-displaced) world point `c` = (x, altitude, z).

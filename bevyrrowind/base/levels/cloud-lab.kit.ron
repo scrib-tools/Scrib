@@ -21,6 +21,12 @@ Kit(
       Button( id: "reset", label: "Reset this weather", action: "lab-reset" ),
       Button( id: "save", label: "Save to clouds.ron", action: "lab-save" ),
     ]),
+    // Trial (weather/cloud-forms.md): the weathers whose genus names forms in `clouds.ron` get sculpted bodies.
+    ( name: "Sculpted", rows: [
+      Toggle( id: "forms", label: "Sculpted clouds", tunable: "sky.clouds.forms.enabled" ),
+      Slider( id: "forms-size", label: "Cloud size", tunable: "sky.clouds.forms.cell_m", min: 2000, max: 20000, step: 500, unit: "m" ),
+      Slider( id: "forms-fill", label: "How many", tunable: "sky.clouds.forms.fill", min: 0.2, max: 4, step: 0.1 ),
+    ]),
     ( name: "All weathers", rows: [
       Slider( id: "look-density", label: "Cloud density", tunable: "sky.clouds.extinction_per_m", min: 0.001, max: 0.135, step: 0.001 ),
       Slider( id: "detail", label: "Detail", tunable: "sky.clouds.noise.erosion", min: 0, max: 1, step: 0.01 ),
@@ -55,6 +61,12 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "WE-26", look_for: "pick Thunderstorm, open the Sculpted tab, switch Sculpted clouds on and off and look at the whole clouds, near and far; then the same on Cloudy; then move Cloud size", questions: [
+      "Do the sculpted clouds have better shapes than the usual ones: towers, overhangs, an anvil?",
+      "Does the sky look natural, with no cloud you recognise twice and no grid?",
+      "Are there enough clouds for a storm?",
+      "Is it worth measuring what it costs?",
+    ]),
     ( id: "WE-22", look_for: "the panel opens on Cloudy: pick each weather button in turn and look up for a few seconds; the bottom line names the weather and its genus; the sliders show that weather's own values. Drag one: the line says edited", questions: [
       "Does each weather have its own cloud shape (thin flat sheet for fog, thick even deck for rain and overcast, small heaps for clear, piled towers for cloudy)?",
       "Does Thunderstorm show towers with an anvil, and Windy move its clouds visibly faster than Clear?",

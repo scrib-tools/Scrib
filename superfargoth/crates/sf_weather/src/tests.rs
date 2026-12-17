@@ -782,3 +782,33 @@ fn valley_fog_moves_a_weathers_fog_into_the_low_ground() {
     let e = MapTexel::from_row(&ClimateRow::from_frame(&b, &dawn)).e;
     assert!((e[0] - 10.0).abs() < 1e-3 && (e[1] - 25.0).abs() < 1e-3, "{e:?}");
 }
+
+#[test]
+fn a_genus_takes_its_sculpted_forms_from_records_a_mod_can_add() {
+    use crate::records::{CloudForm, CloudFormGroup};
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let base = db.add_source("base", &[]);
+    let lump = |count| CloudForm { groups: vec![CloudFormGroup { count, ..Default::default() }], ..Default::default() };
+    let genus = |position, forms: &[&str]| CloudGenus { position, forms: forms.iter().map(|f| id(f)).collect(), ..Default::default() };
+    db.define(base, id("lump"), lump(1)).unwrap();
+    db.define(base, id("flat"), genus(0.0, &[])).unwrap();
+    db.define(base, id("heap"), genus(0.5, &["lump"])).unwrap();
+    db.define(base, id("pile"), genus(0.75, &["lump"])).unwrap();
+    let book = WeatherBook::from_db(&db);
+    assert!(book.warnings.is_empty(), "{:?}", book.warnings);
+    assert_eq!(book.form_recipes().len(), 1, "two genera share a form");
+    let t = book.genus_table();
+    assert_eq!((t.at(0.0).forms.count, t.at(0.0).form_share), (0, 0.0), "a genus without forms keeps its profile");
+    assert_eq!((t.at(0.5).forms, t.at(0.5).form_share), (t.at(0.75).forms, 1.0));
+    // A mod adds a form of its own and a genus that uses both; a typo is a warning and the genus keeps the rest.
+    let m = db.add_source("clouds mod", &[base]);
+    db.define(m, id("jellyfish"), lump(7)).unwrap();
+    db.define(m, id("odd"), genus(1.0, &["jellyfish", "lump", "typo"])).unwrap();
+    let book = WeatherBook::from_db(&db);
+    assert_eq!(book.warnings.len(), 1, "{:?}", book.warnings);
+    let (odd, heap) = (book.genus_table().at(1.0).forms, book.genus_table().at(0.5).forms);
+    assert_eq!(odd.count, 2 * heap.count);
+    let first = (odd.first / sf_atmos::forms::FORM_SEEDS) as usize;
+    assert_eq!(book.form_recipes()[first].groups[0].count, 7, "the genus's slots hold the mod's form");
+}

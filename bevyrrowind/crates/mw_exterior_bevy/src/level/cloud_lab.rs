@@ -443,7 +443,7 @@ mod tests {
             assert!(kit.rows().any(|r| matches!(r, Row::Choice { options_from: Some(f), .. } if f == o)), "{o} feeds a row");
         }
         let names: Vec<&str> = kit.sections.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["Weather", "All weathers", "Scene", "Image"]);
+        assert_eq!(names, ["Weather", "Sculpted", "All weathers", "Scene", "Image"]);
         assert!(kit.rows().all(|r| !matches!(r.bind(), Ok(Bind::Tunable(t)) if t == "sky.clouds.noise.v2")), "no old / new toggle");
 
         let presets = book(&app).preset_genera();
@@ -455,6 +455,23 @@ mod tests {
             assert!(options.contains(&super::weather_name(id)), "{id} has a button");
         }
         assert!(genus_options(app.world()).len() >= 7, "every genus of the file is offered");
+    }
+
+    /// WE-26 reach: the weathers the check names get whole sculpted forms from the shipped file, Clear gets none, and
+    /// nothing in the file names a form that isn't there.
+    #[test]
+    fn the_shipped_weathers_have_their_sculpted_forms() {
+        let app = app(&db_with(&shipped()), temp_file("forms"));
+        let book = book(&app);
+        assert!(book.warnings.iter().all(|w| !w.contains("cloud form")), "{:?}", book.warnings);
+        let share = |weather: &str| {
+            let (id, _) = book.preset_genera().into_iter().find(|(id, _)| id.to_string().ends_with(weather)).expect(weather);
+            let genus = book.genus_table().at(book.clouds(book.preset(&id).unwrap()).cloud_type);
+            (genus.form_share, genus.forms.count)
+        };
+        assert_eq!(share("/cloudy"), (1.0, 4));
+        assert_eq!(share("/thunderstorm"), (1.0, 4));
+        assert_eq!(share("/clear"), (0.0, 0));
     }
 
     /// A slider edit changes that weather's live values (and the weather's button says edited), nothing else; the edit

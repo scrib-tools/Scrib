@@ -482,6 +482,7 @@ fn apply_clouds(
     clouds: Option<ResMut<sf_atmos_bevy::Clouds>>,
     records: Res<WeatherRecords>,
     shape: Option<ResMut<sf_atmos_bevy::CloudShape2>>,
+    forms: Option<ResMut<sf_atmos_bevy::CloudForms>>,
     sky: Option<Res<sf_sky_bevy::CurrentSky>>,
 ) {
     // The genus table (CL-7) follows the book, which a records reload swaps.
@@ -489,6 +490,12 @@ fn apply_clouds(
         let table = records.0.genus_table();
         if shape.0.genus != *table {
             shape.0.genus = *table;
+        }
+    }
+    if let Some(mut forms) = forms {
+        let recipes = records.0.form_recipes();
+        if !Arc::ptr_eq(&forms.recipes, recipes) {
+            forms.recipes = recipes.clone();
         }
     }
     let Some(mut clouds) = clouds else { return };

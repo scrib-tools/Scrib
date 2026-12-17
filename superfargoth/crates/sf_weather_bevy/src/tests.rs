@@ -613,6 +613,23 @@ fn the_books_genus_table_reaches_the_cloud_shape_and_follows_a_new_book() {
     assert_eq!(app.world().resource::<sf_atmos_bevy::CloudShape2>().0.genus.at(0.2).erosion, 2.5);
 }
 
+#[test]
+fn the_books_cloud_forms_reach_the_renderer() {
+    let mut app = sky_app();
+    app.init_resource::<sf_atmos_bevy::CloudForms>();
+    let mut db = sf_records::RecordDb::new();
+    sf_weather::register_kinds(&mut db).unwrap();
+    let base = db.add_source("base", &[]);
+    db.define(base, id("clear"), WeatherPreset::default()).unwrap();
+    db.define(base, id("land"), Climate { weights: vec![(id("clear"), 1.0)], ..Climate::default() }).unwrap();
+    db.define(base, id("lump"), sf_weather::CloudForm { edge: 0.33, ..Default::default() }).unwrap();
+    db.define(base, id("heap"), sf_weather::CloudGenus { forms: vec![id("lump")], ..Default::default() }).unwrap();
+    app.insert_resource(WeatherRecords(Arc::new(WeatherBook::from_db(&db))));
+    app.update();
+    let forms = app.world().resource::<sf_atmos_bevy::CloudForms>();
+    assert_eq!(forms.recipes.iter().map(|r| r.edge).collect::<Vec<_>>(), [0.33]);
+}
+
 /// `sky.fog.valley` switches the book, live, and again after a hot reload replaced it.
 #[test]
 fn the_valley_switch_follows_its_tunable_and_survives_a_reload() {

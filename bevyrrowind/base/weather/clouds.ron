@@ -35,15 +35,56 @@
   )),
   // Piled cumulus (cloudscape's own cumulus).
   define(kind: "weather.cloud_genus", id: "mw_weather/cumulus", value: (
-    position: 0.75, profile: (0.0, 0.1, 0.55, 1.0), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 0.6,
+    position: 0.75, profile: (0.0, 0.1, 0.55, 1.0), sharpness: 1.0, wispiness: 1.0, erosion: 1.0, top_narrow: 1.0, variety: 0.6, forms: ["mw_weather/form_cumulus"],
   )),
   // Towering cumulus: taller columns, no anvil yet; keeps the anvil to the storm end of the axis.
   define(kind: "weather.cloud_genus", id: "mw_weather/cumulus_congestus", value: (
-    position: 0.875, profile: (0.0, 0.08, 0.7, 1.0), sharpness: 1.0, wispiness: 0.9, erosion: 0.9, top_narrow: 1.5, variety: 0.5,
+    position: 0.875, profile: (0.0, 0.08, 0.7, 1.0), sharpness: 1.0, wispiness: 0.9, erosion: 0.9, top_narrow: 1.5, variety: 0.5, forms: ["mw_weather/form_cumulus"],
   )),
   // Cumulonimbus: dense towers through the whole deck, a flat top spreading into an anvil (Nubis anvil bias).
   define(kind: "weather.cloud_genus", id: "mw_weather/cumulonimbus", value: (
-    position: 1.0, profile: (0.0, 0.04, 0.88, 1.0), sharpness: 1.0, wispiness: 0.8, erosion: 0.8, top_narrow: 2.0, variety: 0.4, anvil: 1.0,
+    position: 1.0, profile: (0.0, 0.04, 0.88, 1.0), sharpness: 1.0, wispiness: 0.8, erosion: 0.8, top_narrow: 2.0, variety: 0.4, anvil: 1.0, forms: ["mw_weather/form_cumulonimbus"],
+  )),
+
+  // Sculpted cloud bodies (weather/cloud-forms.md), drawn while `sky.clouds.forms.enabled` is on by the genera that name one
+  // in `forms`. A form is groups of round puffs: x and z from -1 to 1 across the cloud, y from 0 (base) to 1 (top of the
+  // deck). `at` and `spread` place a group, `radius` is its smallest and largest puff, `billows` are the lumps on each puff;
+  // `grounded` puffs stand on the base; `taper` shrinks them toward the edge. Four variants are grown from each form.
+  // Shapes after cloud-lab's cumulus and cumulonimbus (MIT, Lovis Odin).
+  define(kind: "weather.cloud_form", id: "mw_weather/form_cumulus", value: (
+    aspect: 0.9, edge: 0.12,
+    groups: [
+      // The flat shelf the towers grow from, lumps along it, and scraps around its edge.
+      ( at: (0.0, 0.10, 0.0), radius: ((0.67, 0.13, 0.40), (0.67, 0.13, 0.40)) ),
+      ( count: 23, at: (0.0, 0.10, 0.0), spread: (0.68, 0.03, 0.30), within: Disc, radius: ((0.12, 0.09, 0.09), (0.30, 0.13, 0.23)) ),
+      ( count: 26, at: (0.0, 0.08, 0.0), spread: (0.78, 0.07, 0.45), within: Ring, radius: ((0.04, 0.02, 0.03), (0.13, 0.06, 0.10)) ),
+      // Towers of unequal age, the tallest left of the middle.
+      ( at: (-0.57, 0.17, 0.02), spread: (0.05, 0.03, 0.06), radius: ((0.17, 0.12, 0.17), (0.21, 0.15, 0.21)), billows: 13 ),
+      ( at: (-0.42, 0.26, 0.08), spread: (0.05, 0.03, 0.06), radius: ((0.17, 0.15, 0.18), (0.22, 0.19, 0.23)), billows: 12 ),
+      ( at: (-0.29, 0.24, -0.14), spread: (0.05, 0.03, 0.06), radius: ((0.15, 0.16, 0.17), (0.20, 0.21, 0.22)), billows: 13 ),
+      ( at: (-0.17, 0.38, 0.03), spread: (0.05, 0.03, 0.06), radius: ((0.23, 0.26, 0.23), (0.30, 0.33, 0.30)), billows: 19 ),
+      ( at: (-0.13, 0.66, 0.05), spread: (0.07, 0.06, 0.06), radius: ((0.20, 0.20, 0.20), (0.27, 0.26, 0.26)), billows: 18 ),
+      ( at: (0.11, 0.38, 0.10), spread: (0.05, 0.03, 0.06), radius: ((0.26, 0.27, 0.27), (0.33, 0.35, 0.35)), billows: 18 ),
+      ( at: (0.17, 0.58, 0.12), spread: (0.07, 0.05, 0.06), radius: ((0.17, 0.16, 0.20), (0.23, 0.21, 0.26)), billows: 15 ),
+      ( at: (0.04, 0.25, -0.24), spread: (0.05, 0.03, 0.06), radius: ((0.21, 0.20, 0.18), (0.27, 0.26, 0.23)), billows: 17 ),
+      ( at: (0.35, 0.31, -0.10), spread: (0.05, 0.03, 0.06), radius: ((0.21, 0.20, 0.19), (0.28, 0.26, 0.25)), billows: 17 ),
+      ( at: (0.53, 0.20, 0.07), spread: (0.05, 0.03, 0.06), radius: ((0.18, 0.16, 0.14), (0.23, 0.20, 0.19)), billows: 14 ),
+      ( at: (0.70, 0.12, 0.06), spread: (0.04, 0.02, 0.05), radius: ((0.12, 0.08, 0.11), (0.16, 0.11, 0.15)), billows: 8 ),
+    ],
+  )),
+  define(kind: "weather.cloud_form", id: "mw_weather/form_cumulonimbus", value: (
+    aspect: 1.0, edge: 0.12,
+    groups: [
+      // The dark foot, and shorter columns around it.
+      ( at: (-0.08, 0.09, 0.0), radius: ((0.55, 0.12, 0.33), (0.55, 0.12, 0.33)) ),
+      ( count: 34, spread: (0.50, 0.0, 0.21), radius: ((0.08, 0.05, 0.07), (0.19, 0.26, 0.18)), grounded: true ),
+      // The updrafts that carry the top.
+      ( count: 17, at: (-0.14, 0.0, 0.0), spread: (0.26, 0.0, 0.26), within: Disc, radius: ((0.09, 0.40, 0.09), (0.16, 0.46, 0.16)), taper: 0.2, grounded: true, billows: 14, billow_size: (0.4, 0.8) ),
+      // The anvil: a broad sheet blown to one side, lumps along it, and the dome that overshoots it.
+      ( at: (0.10, 0.80, 0.05), radius: ((0.80, 0.10, 0.42), (0.80, 0.10, 0.42)), blend: 0.03 ),
+      ( count: 26, at: (0.10, 0.80, 0.0), spread: (0.58, 0.04, 0.26), within: Disc, radius: ((0.12, 0.03, 0.06), (0.28, 0.08, 0.16)) ),
+      ( at: (-0.15, 0.87, -0.04), radius: ((0.25, 0.11, 0.19), (0.25, 0.11, 0.19)) ),
+    ],
   )),
 
   // Each weather's deck.

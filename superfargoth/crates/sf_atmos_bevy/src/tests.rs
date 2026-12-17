@@ -42,7 +42,9 @@ fn app(fog_scale: f32) -> App {
         .init_resource::<CloudNoise2>()
         .init_resource::<Noise2State>()
         .init_resource::<CloudShape2>()
-        .init_resource::<CloudLight2>();
+        .init_resource::<CloudLight2>()
+        .init_resource::<CloudForms>()
+        .init_resource::<FormsState>();
     app
 }
 

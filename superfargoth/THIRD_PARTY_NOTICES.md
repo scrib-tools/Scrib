@@ -335,6 +335,37 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## cloud-lab (sculpted cloud forms)
+
+- Source: https://github.com/lovisdotio/cloud-lab, `engine/forms.mjs`, commit `ca81df11147cdfc32b9a65cac83fc8c7dc6e5ba3`.
+- Licence: MIT, Copyright (c) 2026 Lovis Odin.
+- Ported into: `crates/sf_atmos/src/forms.rs` (the seeded generator, the ellipsoid distance, the smooth union and the
+  surface billows), and the numbers of the cumulus and cumulonimbus forms in the game's `weather/clouds.ron`, rescaled.
+
+```text
+MIT License
+
+Copyright (c) 2026 Lovis Odin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## ByroRedux (texture streaming)
 
 - Source: https://github.com/matiaszanolli/ByroRedux, commit `f7da2b3d6bdee6e9ba92615e474e1bbd3f8fbec2` (owner

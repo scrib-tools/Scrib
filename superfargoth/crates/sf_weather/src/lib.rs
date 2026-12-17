@@ -47,7 +47,7 @@ pub use map::{ClimateRaster, ClimateRow, MAP_EPSILON, MAP_LAYERS, MAP_SIZE, MAP_
 pub use bolt::{BoltShape, FlashBudget, StrokeShape, Strokes};
 pub use strike::{StrikeLand, StrikePoint, StrikeSeek};
 pub use records::{
-    BoltTerms, CLIMATE_KIND, Climate, CloudTerms, Cue, DeckTerms, FogTerms, ValleyFogTerms, Lightning, OneShotSet, PRECIP_KIND, PRESET_KIND, GENUS_KIND, CloudGenus, PrecipKind, PrecipLook,
+    BoltTerms, CLIMATE_KIND, Climate, CloudTerms, Cue, DeckTerms, FogTerms, ValleyFogTerms, Lightning, OneShotSet, PRECIP_KIND, PRESET_KIND, GENUS_KIND, CloudGenus, FORM_KIND, CloudForm, CloudFormGroup, FormWithin, PrecipKind, PrecipLook,
     PrecipTerm, SkyTerms, SurfaceChannel, SurfaceRates, TransitionTiming, WeatherPreset, WindTerms, Window,
 };
 pub use state::{Blend, CHANNELS, CLOUDS, CUES, FOG, ForecastEntry, Override, PRECIP, SKY, WIND, WeatherState};
@@ -60,7 +60,8 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<WeatherPreset>(PRESET_KIND)?;
     db.register_serde::<Climate>(CLIMATE_KIND)?;
     db.register_serde::<PrecipKind>(PRECIP_KIND)?;
-    db.register_serde::<CloudGenus>(GENUS_KIND)
+    db.register_serde::<CloudGenus>(GENUS_KIND)?;
+    db.register_serde::<CloudForm>(FORM_KIND)
 }
 
 #[cfg(test)]

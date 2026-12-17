@@ -257,6 +257,18 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Owner 2026-12-14 (run 2, shafts on, base slider 1.15-2.9 km): "I see some shafts of light but they are very wide, not like...
   precise." Next: why the curtains are wide and soft (round 3).
 
+### WE-26: Sculpted clouds, a rough first look (weather/cloud-forms.md)
+
+- Scene: `scene level-cloud-lab`, panel (Insert), tab Sculpted: the switch, cloud size, how many. Off by default.
+- Built: Cloudy, Windy, Rain and Thunderstorm can take shaped bodies (a cumulus, a cumulonimbus, four variants each) in place of the
+  height profile. Nothing is tuned.
+- Questions: on the panel (WE-26): better shapes? natural, no repeats? enough for a storm? worth measuring the cost?
+- Reach: `the_shipped_weathers_have_their_sculpted_forms`. Log: `cloud forms: 8 forms of 2 kinds baked in N ms` after the switch.
+- Known: the sky may be too open for a storm; the light past the shadow map (8 km) still assumes the usual clouds. Not checked: look, GPU cost.
+- Status: run 1, 2026-12-17, owner: "Thunderstorm clouds are much better indeed. They are a bit too round and blobby but with some tweaking it
+  can be very useful. they were also entirely black ? but it's a step in the right direction. the settings I had when closing were better, a
+  bit." Next: sunlit sides, rougher bodies, more shapes.
+
 ### WE-25: Lightning bolts
 
 - Scene: `scene lightning` (180 m over the Ascadian Isles, 18:30, Thunderstorm, cloud base 250 m). Panel (Insert): Strike near, Strike far; brightness,

@@ -44,6 +44,7 @@ mod aerial_shadow;
 mod light2;
 mod noise2;
 mod shape2;
+mod forms;
 mod fog_map;
 mod fog_translucents;
 mod render;
@@ -75,6 +76,7 @@ pub use shafts::{
     SHAFTS_OCCLUSION_DEPTH, SHAFTS_OFFSCREEN_FADE, SHAFTS_PASSES, SHAFTS_TAPS, SHAFTS,
 };
 pub use light2::{CloudLight2, AMBIENT_SCALE, CREASE, SUN_SCALE};
+pub use forms::{CloudForms, DrawnForms, FormsState, FORMS, FORMS_CELL, FORMS_FILL};
 pub use shape2::{
     v2_bound, CloudShape2, CURL_M, EROSION, EXTINCTION, FINE_AMOUNT, FINE_TILE, MID_AMOUNT, MID_TILE, ROUGHNESS, SHAPE_TILE,
     SHARPNESS,
@@ -130,6 +132,9 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &shape2::SHADOW_SOFTNESS,
     &shape2::SHADOW_STEPS,
     &shape2::MIP_BIAS,
+    &FORMS,
+    &FORMS_CELL,
+    &FORMS_FILL,
     &light2::LIGHT_STEPS,
     &SUN_SCALE,
     &light2::MARCH_STEPS,
@@ -544,6 +549,8 @@ pub(crate) struct CloudFrame {
     pub curl: Option<Handle<Image>>,
     /// The v2 weather field (cloudscape `FS_WEATHER`) while v2 runs.
     pub field: Option<Handle<Image>>,
+    /// The sculpted forms ([`forms`]) while they are on and baked, on the v2 density only.
+    pub forms: Option<DrawnForms>,
     /// [`FarStormShape`].
     pub storm_shape: sf_atmos::StormShape,
     /// [`FarShadowShape`] (the froxels' far-shadow rule).
@@ -664,7 +671,7 @@ impl Plugin for CloudsPlugin {
             .init_resource::<CloudImages>()
             .init_resource::<CloudFrame>()
             .add_systems(Startup, create_shadow_image)
-            .add_systems(Update, (poll_noise, noise2::update_noise2).chain())
+            .add_systems(Update, (poll_noise, noise2::update_noise2, forms::update_forms).chain())
             .add_systems(PostUpdate, drive.in_set(CloudSystems::Drive).after(TransformSystems::Propagate));
         add_froxel_switch(app);
         // AS (aerial-shadow.md): the far-shadow tunables and the aerial view LUT's height shadow.
@@ -673,6 +680,8 @@ impl Plugin for CloudsPlugin {
         noise2::build(app);
         // CL-2 (clouds.md Design 2): the cloudscape density's knobs.
         shape2::build(app);
+        // The sculpted cloud forms (weather/cloud-forms.md): the switch, the placement, the bake.
+        forms::build(app);
         // CL-4/5 (clouds.md Design 4-5): the cloudscape lighting's knobs.
         light2::build(app);
         // LSO (aerial-shadow.md "S3"): the light shaft occlusion's tunables and passes.
@@ -790,7 +799,7 @@ type ShadowLightFilter = (With<CloudShadowLight>, With<DirectionalLight>, Withou
 type FogLightQuery<'w, 's> = Query<'w, 's, (&'static PointLight, &'static GlobalTransform, &'static ViewVisibility), Without<DirectionalLight>>;
 /// The fog and its A/B switches, as one [`drive`] parameter (Bevy's 16-parameter limit).
 /// The v2 clouds' inputs to [`drive`] (CL-2..CL-5): the bound images, the v2 switch and state, the knobs.
-type CloudV2Inputs<'w> = (Res<'w, CloudImages>, Res<'w, CloudNoise2>, Res<'w, Noise2State>, Res<'w, CloudShape2>, Res<'w, CloudLight2>);
+type CloudV2Inputs<'w> = (Res<'w, CloudImages>, Res<'w, CloudNoise2>, Res<'w, Noise2State>, Res<'w, CloudShape2>, Res<'w, CloudLight2>, (Res<'w, CloudForms>, Res<'w, FormsState>));
 
 type FogSwitches<'w> = (Res<'w, Fog>, Res<'w, FogBankEdges>, Res<'w, FogCloudSplit>, Res<'w, FarStormShape>, (Res<'w, CloudEdgeStable>, Res<'w, CloudNearEdges>), Res<'w, CumulonimbusShape>, Res<'w, FarShadowShape>, Res<'w, FroxelsEnabled>);
 
@@ -804,7 +813,7 @@ fn drive(
     (clouds, glow_reach): (Res<Clouds>, Res<GlowReach>),
     (fog, bank_edges, cloud_split, storm_shape, (edge_stable, near_edges), cb_shape, far_shape, froxels_on): FogSwitches,
     origin: Res<CloudsOrigin>,
-    (images, noise2_want, noise2_state, shape2, look2): CloudV2Inputs,
+    (images, noise2_want, noise2_state, shape2, look2, (forms_want, forms_state)): CloudV2Inputs,
     mut scroll: ResMut<Scroll>,
     mut slicer: ResMut<Slicer>,
     mut drift: ResMut<Drift>,
@@ -885,6 +894,7 @@ fn drive(
         offsets2: scroll.0.offsets2([origin.0.x, origin.0.z], &shape2),
         curl: noise2_state.images().filter(|_| noise_v2).map(|i| i.curl.clone()),
         field: noise2_state.images().filter(|_| noise_v2).map(|i| i.field.clone()),
+        forms: forms_state.drawn(&forms_want, shape2.field_tile_m).filter(|_| noise_v2),
         active,
         planned: clouds.enabled || fog.enabled,
         planned_froxels: fog.plans_froxels(*froxels_on),
