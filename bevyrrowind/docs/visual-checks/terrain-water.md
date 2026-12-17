@@ -399,25 +399,16 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
 ### WA-37: Waterfall spray: droplets and mist (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
 
-Status: awaiting owner 2026-12-17 (built overnight, nobody has looked).
+Status: FAILED 2026-12-17 (owner: "the spray isn't spawning at the right location", BG-315: it stood 72 m west of its fall); fixed, awaiting owner again.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `high-fall` (the gorge) and `step` (the main fall).
 Panel (Insert), section "Waterfalls": Droplets and mist = the A/B (on at launch); How much spray, How thick the mist is, How high the mist stands.
 Questions: the 4 in the kit (droplets and mist where the water lands; drifts with the wind, no hard edge at pool, rock or sheet; lit like the land round it, dull in the gorge's shade, dark at night; believable from afar).
 Known: the mist's thickness is a guess (it outshines the droplets about 30 to 1 at the foot). Only the ground shades the spray, not rocks or trees. None on water quality Low or with the eye under water; gone past 150 m. GPU time not measured.
 Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (the falls spray), `the_gorge_shades_the_high_fall_from_a_low_sun` (lit only from 5 to 67 degrees of sun up, by where it stands), `the_river_labs_panel_binds_the_game`, `fall_spray_tunables_bind_live`, `the_spray_is_drawn_by_the_real_renderer` (drawn, fogged, dark at night).
 
-### WA-36: Waterfalls (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
-
-Status: awaiting owner 2026-12-17 (built overnight, nobody has looked).
-Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `step` (the main fall) and `high-fall` (the gorge).
-Panel (Insert), section "Waterfalls": Falling water = the A/B (on at launch); White water, How torn, Width of the strands, Length of the streaks, Foam where it lands, Rings where it lands.
-Questions: the 4 in the kit (one water over the edge; speed; white and torn where thin and fast; no hard line at rock and pool, white foam at the foot that drifts off with the current, rings spreading over the pool). Stand at the foot of the high fall (camera `high-fall`) and move the two foot sliders.
-Known: spray and mist are WA-37 (foam and rings at the foot are in, RF-6 step c). The falling pattern has no motion vectors (as the rivers), so DLSS or TAA may soften it.
-Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (five sheets placed on the lips, shown, hidden by the switch), `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `a_sheet_is_drawn_by_the_real_renderer`, `a_pulsing_plunge_sends_out_rings_and_a_steady_one_makes_a_still_dip`, `a_falls_foot_makes_foam_that_drifts_off_with_the_current_and_none_on_dry_ground`, `the_field_runs_in_the_renderer_and_every_water_draws_with_it` (a fall wakes the window, out of reach it sleeps).
-
 ### WA-35: Water that reacts (RF-5; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-5)
 
-Status: awaiting owner 2026-12-16 (built overnight, nobody has looked).
+Status: owner 2026-12-17: "Water seems to react but I'm not sure, need to double check with a debug mode (normal maps?)"; built, awaiting owner again: panel "Where the colour comes from" > "Show only" > "rings and wakes" (only what things in the water do to it: even blue = nothing, colours = slopes, weak ones turned up, dark = not simulated there) and "normals" (the whole surface).
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute). The spawn is on the bank above the lake's outlet; the lake is to the west.
 Panel (Insert), section "Water that reacts": the first row is the A/B (on at launch), then How strong, How long rings last, Size of the rings, Splash of a fall, Softness of fine rings.
 Do: wade in, swim, walk in the river's shallows; Carry (Q) one of the four things by the spawn and drop it in; watch the two logs and two crates that fall into the lake, the pool and the outlet at the start, and the rocks of the river.
@@ -427,7 +418,7 @@ Reachable: `the_player_in_water_is_listed_every_frame_and_on_dry_ground_it_is_no
 
 ### WA-34: Foam carried by the water (FO-2; `scene level-river` and `scene wa-seyda-noon --water-wind 14`; `superfargoth/docs/specs/water-river-flow.md` RF-4)
 
-Status: awaiting owner 2026-12-16 (built overnight, nobody has looked).
+Status: owner 2026-12-17 on the river lab: "Foam is better, but not final"; the sea (`wa-seyda-noon`) awaiting owner.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute), then `scene wa-seyda-noon --water-wind 14`.
 Panel (Insert), section "Foam": "Foam carried by the water" = the A/B (on at launch); How long foam lasts, Foam from churning water, Foam from breakers and the beach, Foam against rocks and posts.
 Do: stand below a step and follow the foam downstream; fly and look for a square edge at about 60 m and 500 m; at the coast watch a breaker run up the beach.
@@ -436,31 +427,13 @@ Reachable: `the_river_labs_panel_binds_the_game`, `the_foam_panels_bind_the_game
 
 ### WA-33: One foam: the look (FO-1; `scene level-river` and `scene wa-seyda-noon --water-wind 14`; `superfargoth/docs/specs/water-river-flow.md` RF-4)
 
-Status: awaiting owner 2026-12-16 (built overnight, nobody has looked; no verdict written).
+Status: owner 2026-12-17 on the river lab: "Foam is better, but not final"; the sea (`wa-seyda-noon`) awaiting owner.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute; foam at the three falls, the riffle, the island) and `scene wa-seyda-noon --water-wind 14` (breakers, the shore, rocks and piers).
 Panel (Insert), section "Foam" on both: first row = the A/B, the foam before / the new foam (`water.foam.look`, the new one is live at launch); Foam texture (the pictures of `framework/water/foam`, `water.foam.texture`); How much foam, Pattern size, Softness of old foam, Relief, Air under the surface.
 Do: stand by the foam, switch the first row, step through the textures, then move the sliders.
 Questions: the 4 in the kit (reads as foam not paint; thin foam breaks into holes and threads; no repeats or seams near and far; each texture different but believable).
 Known: the old shore band and the lace are still the sources of the amount (FO-2 replaces them); thin foam covers less than its amount (0.04 at 0.1, measured), say so if it is too sparse; the list of textures is read at start.
 Reachable: `the_river_labs_panel_binds_the_game`, `the_foam_panels_bind_the_game`, `flow_tunables_bind_live`, `every_lane_tunable_is_registered_by_the_water_setup`, `foam_tunables_bind_live`, `the_new_foam_links_in_every_water_path`, `the_chosen_file_is_loaded_reloaded_and_swapped`, `a_setting_reaches_the_water_material`, `gpu_foam_matches_its_cpu_twin`.
-
-### WA-32: Which part of the water's light is the plain colour (`scene level-river`; BG-314, a diagnosis, not a look)
-
-Status: awaiting owner 2026-12-16. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (about a minute until the water is there).
-Panel: "Where the colour comes from" > "Show only" (`water.show`, every water surface): one part alone at its true brightness, the rest black; "largest part"
-paints sky blue, downward ripples magenta, mirrored land green, glitter yellow, own colour cyan, bed orange, foam white.
-Do: find ripples that show the plain colour, stay there, step through the row; then change the hour with the guilty part shown.
-Questions: the 3 in the kit (which part; which colour in "largest part"; does it stay the same when the hour changes).
-Known: the first switch away from "water" may take a moment (its own shader is compiled then).
-Reachable: `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `the_parts_of_the_water_light_show_alone`.
-
-### WA-31: Ripples that mirror downwards show water, not grey ground (`scene level-river`; every water, the sea too)
-
-Status: FAILED 2026-12-16 ("it's still a plain color (dark blue)"): BG-314. Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river`.
-Why: the sky image the water reflects holds the atmosphere's ground (albedo 0.3) under the horizon; seen at 10 degrees, 23 % of a surface with slope 0.165 reflects that way, 43 % of the reflected light.
-Panel: "Ripples" > "Ripples that mirror downwards": off = grey ground (before) / on = water and sky (new), `water.reflection.second_bounce`.
-Do: stand low beside the river, look along it, switch the row, change the hour. Yes/no: the 3 questions in the kit (grey gone; follows the light; bright enough).
-Reachable: `the_river_labs_panel_binds_the_game`, `the_second_bounce_reaches_every_water_surface`, `every_lane_tunable_is_registered_by_the_water_setup`.
 
 ### WA-30: Ripples along the current on the one water (RF-6b; `scene level-river`, `superfargoth/docs/specs/water-river-flow.md`)
 

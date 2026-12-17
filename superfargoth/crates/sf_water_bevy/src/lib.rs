@@ -344,13 +344,13 @@ pub const WATER_REFLECTION_SECOND_BOUNCE: Def<bool> = def!(bool "water.reflectio
     .source(Source::Guess)
     .group(Group::Water);
 
-/// What [`WATER_SHOW`] offers, in the order of `water_material.wesl` `show_terms`.
-pub const WATER_PARTS: &[&str] = &["water", "sky", "downward ripples", "mirrored land", "glitter", "own colour", "bed", "foam", "largest part"];
+/// What [`WATER_SHOW`] offers, in the order of `water_material.wesl` `show_terms`; the last two are its slopes, not its light.
+pub const WATER_PARTS: &[&str] = &["water", "sky", "downward ripples", "mirrored land", "glitter", "own colour", "bed", "foam", "largest part", "normals", "rings and wakes"];
 
 /// `water.show`: one part of the water's light alone, at its true brightness, or which part is the largest.
 pub const WATER_SHOW: Def<&'static str> = def!(choice "water.show" = "water")
     .choices(WATER_PARTS)
-    .help("Show one part of the water's light alone, or colour each place by its largest part")
+    .help("Show one part of the water's light alone, colour each place by its largest part, or show its normals: all, or only what things in it make")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .group(Group::Water);

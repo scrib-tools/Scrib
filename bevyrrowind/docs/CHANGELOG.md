@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-17 Owner's look at the river: waterfalls pass (WA-36), the plain blue on ripples is fixed (BG-314), foam better but not final. The spray stands at its fall now (BG-315), and the river lab's "Show only" has the water's normals and "rings and wakes", only what things in the water do to it.
 - 2026-12-17 World map, the parts under the screen (MAP1, MAP1b, MAP2a): reveal, discovery, pins, saves and `bake --only map` with two styles (`records/map.ron`; the painted one is the owner's choice); no screen in the game yet. Designs written: map in the hands (`map-in-hand.md`), first person on shared movement (`first-person-eye.md`), nothing built of either.
 - 2026-12-17 Travel is for sale (TV5, A4, TV-1 awaiting the owner): strider, boat, gondola and guild guide trips from the dialogue, priced by Morrowind's rule, with a fade and the hours passing; kinds of transport are rows of `records/travel.ron`, a new one needs a file only.
 - 2026-12-17 Waterfalls throw droplets and raise mist, on (RF-6 Falls, WA-37): GPU particles at each foot, carried by the wind, in the same fog as everything else, dull where the ground shades the fall; `water.fall.spray` off = none; four rows in the river lab's panel.

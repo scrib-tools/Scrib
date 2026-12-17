@@ -12,7 +12,7 @@ const GRAVITY: f64 = 9.81; // tunables: const (physics)
 /// Share of the landing's own height (speed² / 2g) the mist rises to.
 const RISE: f64 = 0.5; // tunables: const (maths: scaled by the look's own height setting)
 
-/// What one sheet sprays with, means weighted by the flow. World XZ around the sheet's origin, heights in metres.
+/// What one sheet sprays with, means weighted by the flow. World places, as [`super::FallColumn`]'s.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Spray {
     /// Middle of the foot line, on the water or ground it lands on.

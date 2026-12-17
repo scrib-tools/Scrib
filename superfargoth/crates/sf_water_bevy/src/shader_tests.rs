@@ -1386,7 +1386,7 @@ fn the_second_bounce_reaches_every_water_surface() {
 }
 
 /// `water.show`: every water surface has its diagnosis pipeline, its parts are the choices' (the water first, the largest
-/// part last), and the shipped pipelines link none of it.
+/// part after them, then the two normal views), and the shipped pipelines link none of it.
 #[test]
 fn the_parts_of_the_water_light_show_alone() {
     use crate::material::{WATER_CURRENT_DEF, WATER_FLOW_DEF, WATER_MESH_DEF, WATER_RIBBON_DEF, WATER_TERMS_DEF};
@@ -1399,7 +1399,10 @@ fn the_parts_of_the_water_light_show_alone() {
         naga::front::wgsl::parse_str(&shown).expect("parses");
     }
     let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
-    let parts = crate::WATER_PARTS.len() - 2;
+    let parts = crate::WaterShow::named("largest part").0 - 1;
+    for (view, branch) in [("normals", "part == "), ("rings and wakes", "else if part == ")] {
+        assert!(src.contains(&format!("{branch}{}u {{", crate::WaterShow::named(view).0)), "{view}");
+    }
     assert!(src.contains(&format!("array<vec3<f32>, {parts}>(t.sky, t.down, t.local, t.glint, t.body, t.bed, t.foam)")));
     assert_eq!(crate::WaterShow::named("water"), crate::WaterShow::default());
     let mut params = crate::WaterParams::default();

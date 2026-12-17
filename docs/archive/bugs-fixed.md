@@ -2,6 +2,10 @@
 
 Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../bugs.md). Newest first. Grep by BG or old ID.
 
+## 2026-12-17
+
+- BG-314 | fixed 2026-12-16 (577237ab; owner 2026-12-17: "Plain blue are fixed !") | Ripples on water show one plain colour that does not follow the light (owner 2026-12-16: first "a grey color that doesn't seem to change with lighting", after the second bounce "it's still a plain color (dark blue)"). Facts and leads: `.sessions/water-next.md`. | visual-checks/terrain-water.md WA-31 | -
+
 ## 2026-12-07
 
 - BG-235 | fixed 2026-12-07 (this commit; one draw per face per frame, the budget counts static casters only; owner run in Arrille's: "everything was fine", slowest of 14 lamps ready in 5 frames, 90 ms, `queued` 0) | The lamp shadow queue never settles in a busy room (Arrille's main room, 14 lamps, Medium, 2026-12-07): `local shadows:` draws ~50 dynamic faces (~2800 casters) and 1-4 static faces every frame while nothing but NPCs moves, 2-40 static faces stay queued (oldest wait up to 158 frames), `unconfirmed` grows ~100 a second, and entering the room fills the last lamp's faces after 1.1-2.1 s. The render world reported only 9 incomplete draws in that whole run, so the others most likely got no report and expired after `MAX_INFLIGHT_FRAMES` (8): find why a planned static draw is never reported. Also wasted render work each frame. | `bevyrrowind/target/bg228_owner_1207.log` | local-shadows lane

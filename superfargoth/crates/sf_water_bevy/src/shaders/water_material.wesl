@@ -536,6 +536,15 @@ fn show_terms(t: Terms, which: u32) -> vec3<f32> {
     return colours[best];
 }
 
+// A slope (the height's gradient, XZ) as a normal map's colours: flat is light blue, red leans east, green south. `soft` > 0 turns
+// weak slopes up: a slope of `soft` shows half of the full tilt.
+@if(WATER_TERMS)
+fn slope_colour(slope: vec2<f32>, soft: f32) -> vec3<f32> {
+    let steep = length(slope);
+    let tilt = select(-slope / sqrt(1.0 + steep * steep), -slope / (steep + soft), soft > 0.0);
+    return vec3(tilt.x, tilt.y, sqrt(max(1.0 - dot(tilt, tilt), 0.0))) * 0.5 + 0.5;
+}
+
 @fragment
 fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
     let camera = view.world_position;
@@ -1078,7 +1087,17 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         terms.bed = (1.0 - fresnel) * (1.0 - foam) * (1.0 - air) * behind * transmittance;
         terms.sky *= view.exposure;
         terms.down *= view.exposure;
-        color = show_terms(terms, u32(water.surf5.w));
+        let part = u32(water.surf5.w);
+        if part == 9u {
+            color = slope_colour(-N.xz / max(N.y, 1e-3), 0.0);
+        } else if part == 10u {
+            // Only what bodies do to the water; dark where nothing is simulated (past the window, or asleep).
+            let reach = (in.lagrangian - water.reactive.xy) * water.reactive.z;
+            let simulated = water.reactive2.y > 0.5 && all(reach > vec2(0.0)) && all(reach < water.reactive2.xx);
+            color = slope_colour(reacts.yz, 0.1) * select(0.15, 1.0, simulated);
+        } else {
+            color = show_terms(terms, part);
+        }
     }
 
     return vec4(color, 1.0);

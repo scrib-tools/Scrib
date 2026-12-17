@@ -2436,3 +2436,32 @@ RO-12 | confirmed 2026-11-17 (owner: fixed for a while) | [rendering](../visual-
   Owner 2026-11-24: "it's very good". Status: confirmed (closed).
 
 WE-16 | confirmed 2026-11-24 (owner: "very good") | [weather-sky](../visual-checks/weather-sky.md) | Windy preset, a dry gale on grass: `scene we-windy` (Grazelands blades, 14:00); blades pressed downwind, gust waves across the plain, trees thrashing, fast clouds; A/B BRP set weather cloudy/windy (2026-11-24)
+
+## Water, owner 2026-12-17
+
+### WA-36: Waterfalls (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
+
+Status: PASSED by the owner 2026-12-17 ("Waterfalls are good").
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `step` (the main fall) and `high-fall` (the gorge).
+Panel (Insert), section "Waterfalls": Falling water = the A/B (on at launch); White water, How torn, Width of the strands, Length of the streaks, Foam where it lands, Rings where it lands.
+Questions: the 4 in the kit (one water over the edge; speed; white and torn where thin and fast; no hard line at rock and pool, white foam at the foot that drifts off with the current, rings spreading over the pool). Stand at the foot of the high fall (camera `high-fall`) and move the two foot sliders.
+Known: spray and mist are WA-37 (foam and rings at the foot are in, RF-6 step c). The falling pattern has no motion vectors (as the rivers), so DLSS or TAA may soften it.
+Reachable: `the_river_lab_rests_as_one_water_the_player_can_wade` (five sheets placed on the lips, shown, hidden by the switch), `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `a_sheet_is_drawn_by_the_real_renderer`, `a_pulsing_plunge_sends_out_rings_and_a_steady_one_makes_a_still_dip`, `a_falls_foot_makes_foam_that_drifts_off_with_the_current_and_none_on_dry_ground`, `the_field_runs_in_the_renderer_and_every_water_draws_with_it` (a fall wakes the window, out of reach it sleeps).
+
+### WA-32: Which part of the water's light is the plain colour (`scene level-river`; BG-314, a diagnosis, not a look)
+
+Status: closed 2026-12-17, the plain blue is fixed (owner), BG-314.
+Panel: "Where the colour comes from" > "Show only" (`water.show`, every water surface): one part alone at its true brightness, the rest black; "largest part"
+paints sky blue, downward ripples magenta, mirrored land green, glitter yellow, own colour cyan, bed orange, foam white.
+Do: find ripples that show the plain colour, stay there, step through the row; then change the hour with the guilty part shown.
+Questions: the 3 in the kit (which part; which colour in "largest part"; does it stay the same when the hour changes).
+Known: the first switch away from "water" may take a moment (its own shader is compiled then).
+Reachable: `the_river_labs_panel_binds_the_game`, `flow_tunables_bind_live`, `the_parts_of_the_water_light_show_alone`.
+
+### WA-31: Ripples that mirror downwards show water, not grey ground (`scene level-river`; every water, the sea too)
+
+Status: FAILED 2026-12-16 ("it's still a plain color (dark blue)"): BG-314, fixed (owner 2026-12-17). Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river`.
+Why: the sky image the water reflects holds the atmosphere's ground (albedo 0.3) under the horizon; seen at 10 degrees, 23 % of a surface with slope 0.165 reflects that way, 43 % of the reflected light.
+Panel: "Ripples" > "Ripples that mirror downwards": off = grey ground (before) / on = water and sky (new), `water.reflection.second_bounce`.
+Do: stand low beside the river, look along it, switch the row, change the hour. Yes/no: the 3 questions in the kit (grey gone; follows the light; bright enough).
+Reachable: `the_river_labs_panel_binds_the_game`, `the_second_bounce_reaches_every_water_surface`, `every_lane_tunable_is_registered_by_the_water_setup`.

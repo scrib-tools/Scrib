@@ -95,9 +95,21 @@ fn the_river_lab_rests_as_one_water_the_player_can_wade() {
     assert!((main.1 - 10.8).abs() < 0.1 && main.0 >= 2, "{main:?}");
 
     // What falls (FL-6): starts on the river's lip, carries what comes over it, ends under the foot's water, stays out of the rock.
-    let sprays = app.world().iter_entities().filter(EntityRef::contains::<mw_environment_bevy::water_network::NetworkSpray>).count();
-    assert!(sprays > 0, "the falls spray");
+    let sprays: Vec<DVec3> = app
+        .world()
+        .iter_entities()
+        .filter(EntityRef::contains::<mw_environment_bevy::water_network::NetworkSpray>)
+        .map(|e| sf_world_bevy::from_grid(e.get().expect("a cell"), e.get().expect("a transform")).to_f64())
+        .collect();
     let drawn = app.world().resource::<NetworkFalls>();
+    assert_eq!(sprays.len(), drawn.sheets.len(), "every fall sprays");
+    for spray in &sprays {
+        // From where a sheet is drawn to land, around the mesh's own origin.
+        let off = drawn.sheets.iter().flat_map(|s| &s.positions[s.positions.len() - s.columns.len()..]).map(|p| DVec2::new(f64::from(p[0]), f64::from(p[2])) + drawn.origin - DVec2::new(spray.x, spray.z));
+        let off = off.map(DVec2::length).fold(f64::MAX, f64::min);
+        println!("  spray at {spray:.1}, {off:.2} m from a sheet's end");
+        assert!(off < 1.5, "the spray at {spray:.1} stands {off:.1} m beside its fall");
+    }
     for s in &drawn.sheets {
         let n = s.columns.len();
         let world = |p: [f32; 3]| DVec3::new(f64::from(p[0]) + drawn.origin.x, f64::from(p[1]), f64::from(p[2]) + drawn.origin.y);

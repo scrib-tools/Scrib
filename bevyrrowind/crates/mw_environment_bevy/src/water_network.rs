@@ -254,7 +254,7 @@ fn arrive(
     }
     // Each at its own foot, looking downstream.
     for spray in sprays {
-        let foot = spray.at + DVec3::new(origin.x, 0.0, origin.y);
+        let foot = spray.at;
         let (cell, at) = sf_world_bevy::to_grid(WorldPos::from_f64(foot));
         let at = at.with_rotation(sf_water_fx_bevy::facing(spray.along));
         let shade = shade(job.ground.clone(), foot, spray.rise());

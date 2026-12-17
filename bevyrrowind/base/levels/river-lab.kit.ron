@@ -3,7 +3,7 @@ Kit(
   title: "One water",
   sections: [
     ( name: "Where the colour comes from", rows: [
-      Choice( id: "part", label: "Show only", tunable: "water.show", options: ["water", "sky", "downward ripples", "mirrored land", "glitter", "own colour", "bed", "foam", "largest part"] ),
+      Choice( id: "part", label: "Show only", tunable: "water.show", options: ["water", "sky", "downward ripples", "mirrored land", "glitter", "own colour", "bed", "foam", "largest part", "normals", "rings and wakes"] ),
     ]),
     ( name: "Water", rows: [
       Choice( id: "show", label: "The surface shows", tunable: "water.network.show", options: ["water", "level", "current", "agitation"] ),
@@ -66,7 +66,7 @@ Kit(
       "Is it white and torn where it is thin and fast, and whole and clear where much water goes over?",
       "Is there no hard line where the fall meets the rock and the pool, with white foam at the foot that drifts off with the current and rings spreading over the pool?",
     ] ),
-    ( id: "WA-35", look_for: "wade into the lake from the spawn and swim, then walk in the river's shallows; Carry (Q) a thing from the spawn and let it fall into the water; watch the logs and crates in the lake and in the current, and the rocks of the river; switch the row Water that reacts, then move How strong", questions: [
+    ( id: "WA-35", look_for: "wade into the lake from the spawn and swim, then walk in the river's shallows; Carry (Q) a thing from the spawn and let it fall into the water; watch the logs and crates in the lake and in the current, and the rocks of the river; switch the row Water that reacts, then move How strong; if unsure, set Show only to rings and wakes", questions: [
       "Do rings spread from you when you wade and when you swim, and do they die away?",
       "Does the water make a wake and part round a rock, a log or you in the current, and close again behind?",
       "When a thing has settled in the water, does the water round it calm down?",
