@@ -862,6 +862,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             steer: m.move_scale.is_some_and(|s| s > 0.0),
             redo_ticks: 0,
             look: m.look,
+            eye_follow: None,
             move_scale: m.move_scale.unwrap_or(1.0),
             layer: m.layer,
         });
@@ -1022,6 +1023,7 @@ fn forced_rule(id: &str, moveset: &str, slot: &str, owner: Owner, exits: Vec<Exi
         steer: false,
         redo_ticks: 0,
         look: None,
+        eye_follow: None,
         move_scale: 1.0,
         layer: Layer::Full,
     }

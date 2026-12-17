@@ -17,7 +17,8 @@
 //! 4. `PostUpdate`, [`CameraSystems::Rig`] (before transform propagation and `big_space`'s
 //!    recentering): the orbit rig on the drawn (interpolated) body, the arm's sphere cast
 //!    through the ground probe resource `G` (the mover's statics: same collision as gameplay),
-//!    trauma shake from [`CameraShake`] messages, and the camera's `Transform`, plus its
+//!    trauma shake from [`CameraShake`] messages, the first-person eye on its [`EyeAnchor`] with
+//!    the feel layers ([`PlayerCamera::feel_events`]), and the camera's `Transform`, plus its
 //!    `CellCoord` when it sits on a `big_space` grid.
 
 mod input;
@@ -41,12 +42,16 @@ use big_space::prelude::{BigSpaceSystems, CellCoord};
 use sf_action::{Mode, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PlayerAction, PlayerControls, PlayerInput};
 use sf_camera::{
-    ArmCollision, CollisionParams, ComfortSettings, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
+    ArmCollision, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
     RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, locked_look, recentre_behind,
 };
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
 
+/// The first-person eye rig's tunables (`camera.fp.*`), for the host to register.
+pub use sf_camera::eye::TUNABLES as EYE_TUNABLES;
+/// The first-person feel layers' tunables (`camera.fp.feel.*`), for the host to register.
+pub use sf_camera::feel::TUNABLES as FEEL_TUNABLES;
 pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, CameraZoom, spawn_camera_actions};
 
 /// The shell's sets (see the crate docs).
@@ -115,7 +120,14 @@ impl Default for Lockable {
     }
 }
 
-/// First-person eye (until D2's baked camera track replaces it).
+/// The drawn head joint of a followed character, relative to its drawn root in world axes, metres
+/// (on the `ActionBody` entity). The host writes it each frame once the pose is final and before
+/// [`CameraSystems::Rig`], so the eye is on this frame's head. `None` (no pose yet) or no
+/// component: the fixed eye ([`FirstPersonParams`]).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct EyeAnchor(pub Option<Vec3>);
+
+/// The fixed first-person eye: without [`CameraParams::eye`] or an [`EyeAnchor`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FirstPersonParams {
     /// Eye above the root, and ahead of it along the look's yaw, metres.
@@ -156,6 +168,10 @@ pub struct CameraParams {
     pub shake: ShakeParams,
     pub recentre: RecentreParams,
     pub first_person: FirstPersonParams,
+    /// The eye on the drawn head ([`EyeAnchor`], first-person-eye.md); `None`: the fixed eye.
+    pub eye: Option<EyeParams>,
+    /// The feel layers on that eye (design point 4); `None`: the plain eye.
+    pub feel: Option<FeelParams>,
     pub zoom: ZoomParams,
 }
 
@@ -200,6 +216,12 @@ pub struct PlayerCamera {
     pub limits_yaw: f32,
     /// The `ignore_look` window (look input dropped); no writer yet.
     pub ignore_look: bool,
+    /// How much of the head's motion the current move lets through to the first-person eye
+    /// (`MoveRule.eye_follow`, written with [`Self::look_limits`]); `None`: [`EyeParams::follow`].
+    pub eye_follow: Option<f32>,
+    /// Landings and foot plants of the followed body since the last rig update, which takes them;
+    /// the host adds to it.
+    pub feel_events: FeelEvents,
     look: Look,
     idle_look: f32,
     zoom: f32,
@@ -208,6 +230,11 @@ pub struct PlayerCamera {
     recentring: bool,
     orbit: OrbitRig,
     arm: ArmCollision,
+    eye: EyeRig,
+    /// The first-person eye's wall probe, from the body's axis.
+    eye_arm: ArmCollision,
+    /// The first-person feel layers.
+    feel: FeelRig,
     first_person: FirstPersonLook,
     shake: TraumaShake,
     /// First-person view kick (C29 hit feel); applied in first person only.
@@ -225,6 +252,8 @@ impl PlayerCamera {
             look_limits: None,
             limits_yaw: 0.0,
             ignore_look: false,
+            eye_follow: None,
+            feel_events: FeelEvents::default(),
             look: Look::default(),
             idle_look: 0.0,
             zoom: 1.0,
@@ -232,6 +261,9 @@ impl PlayerCamera {
             recentring: false,
             orbit: OrbitRig::new(Shoulder::Right),
             arm: ArmCollision::new(),
+            eye: EyeRig::new(),
+            eye_arm: ArmCollision::new(),
+            feel: FeelRig::new(),
             first_person: FirstPersonLook::new(),
             shake: TraumaShake::new(0x5f3c_a2b1),
             kick: ViewKick::default(),
@@ -271,6 +303,9 @@ impl PlayerCamera {
             self.settings.view = view;
             self.orbit.reset();
             self.arm.reset();
+            self.eye.reset();
+            self.eye_arm.reset();
+            self.feel.reset();
         }
     }
 
@@ -320,6 +355,12 @@ impl PlayerCamera {
     /// person only).
     pub fn kick_deg(&self) -> f32 {
         self.kick.offset_deg()
+    }
+
+    /// How much wider the first-person view is now, as a share of its width (the speed layer); 0 in
+    /// third person. The host puts it on its projection ([`sf_camera::feel::widened`]).
+    pub fn fov_widening(&self) -> f32 {
+        self.feel.widening()
     }
 
     /// The last pose written (`None` before the first frame).
@@ -382,7 +423,9 @@ fn follow_move_look(rules: Option<Res<ActionRules>>, mut cameras: Query<&mut Pla
     let Some(rules) = rules else { return };
     for mut cam in &mut cameras {
         let Ok((c, body)) = characters.get(cam.follow) else { continue };
-        let look = rules.rules.get(c.state.mov).and_then(|r| r.look_at(&*rules.slots, c.state.clock.elapsed));
+        let rule = rules.rules.get(c.state.mov);
+        cam.eye_follow = rule.and_then(|r| r.rule.eye_follow);
+        let look = rule.and_then(|r| r.look_at(&*rules.slots, c.state.clock.elapsed));
         cam.look_limits = look.map(|l| LookLimits::from_degrees(l.yaw, l.pitch, l.ease));
         cam.limits_yaw = body.loco.motion.yaw;
     }
@@ -483,7 +526,7 @@ fn update_rig<G: GroundProbe + Resource>(
     mut shakes: MessageReader<CameraShake>,
     mut cameras: Query<(&mut PlayerCamera, &mut Transform, Option<&mut CellCoord>)>,
     characters: Query<&ActionCharacter>,
-    bodies: Query<(&ActionBody, Option<&LockOn>)>,
+    bodies: Query<(&ActionBody, Option<&LockOn>, Option<&EyeAnchor>)>,
     lockables: Query<&Lockable>,
     positions: Positions,
 ) {
@@ -495,7 +538,7 @@ fn update_rig<G: GroundProbe + Resource>(
     };
     for (mut cam, mut transform, cell) in &mut cameras {
         let cam = &mut *cam;
-        let (Ok((body, lock_on)), Some(root)) = (bodies.get(cam.follow), positions.get(cam.follow)) else { continue };
+        let (Ok((body, lock_on, anchor)), Some(root)) = (bodies.get(cam.follow), positions.get(cam.follow)) else { continue };
         let p = cam.params;
         // Lock framing on this frame's drawn bodies; the look it leaves is the aim the next
         // ticks' commands carry.
@@ -519,6 +562,24 @@ fn update_rig<G: GroundProbe + Resource>(
             (None, _) => RigMode::Normal,
         };
 
+        // The feel layers live on the first-person rig only: anywhere else they rest.
+        let events = std::mem::take(&mut cam.feel_events);
+        let head = anchor.and_then(|a| a.0);
+        let on_rig = cam.settings.view == ViewChoice::FirstPerson && p.eye.is_some() && head.is_some();
+        let feel = if let Some(layers) = p.feel.filter(|_| on_rig) {
+            // Strokes in the water are no steps.
+            let steps = if loco.grounded.is_some() { events.steps } else { 0.0 };
+            let input = FeelInput {
+                velocity: loco.motion.velocity,
+                turn_rate: loco.motion.angular_velocity,
+                events: FeelEvents { steps, ..events },
+            };
+            cam.feel.update(&input, cam.look, &layers, dt)
+        } else {
+            cam.feel.reset();
+            FeelOffset::default()
+        };
+
         let (eye, look, arm_length, blocked, fade) = match cam.settings.view {
             ViewChoice::ThirdPerson => {
                 let mut orbit = p.orbit;
@@ -532,9 +593,17 @@ fn update_rig<G: GroundProbe + Resource>(
                 (arm.eye, pose.look, arm.length, arm.blocked, arm.fade)
             }
             ViewChoice::FirstPerson => {
-                let fp = p.first_person;
-                let ahead = Vec3::new(cam.look.yaw.sin(), 0.0, cam.look.yaw.cos()) * fp.eye_forward;
-                (root.offset(Vec3::Y * fp.eye_height + ahead), cam.look, 0.0, false, 1.0)
+                if let (Some(rig), Some(head)) = (p.eye, head) {
+                    let offset = cam.eye.update(head, cam.look, cam.eye_follow, &rig, dt) + feel.eye;
+                    // Walls last: out from the body's own axis, which its capsule keeps clear.
+                    let axis = root.offset(Vec3::Y * offset.y);
+                    let arm = cam.eye_arm.update(&probe, axis, Vec3::new(offset.x, 0.0, offset.z), &rig.probe, dt);
+                    (arm.eye, cam.look, 0.0, arm.blocked, 1.0)
+                } else {
+                    let fp = p.first_person;
+                    let ahead = Vec3::new(cam.look.yaw.sin(), 0.0, cam.look.yaw.cos()) * fp.eye_forward;
+                    (root.offset(Vec3::Y * fp.eye_height + ahead), cam.look, 0.0, false, 1.0)
+                }
             }
         };
         if trauma > 0.0 {
@@ -542,7 +611,7 @@ fn update_rig<G: GroundProbe + Resource>(
         }
         let kick = cam.kick.update(&cam.settings, dt);
         let kick = if cam.settings.view == ViewChoice::FirstPerson { kick } else { Quat::IDENTITY };
-        let rotation = look.rotation() * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
+        let rotation = look.rotation() * Quat::from_rotation_z(feel.roll) * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
 
         match cell {
             Some(mut cell) => {

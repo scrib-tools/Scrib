@@ -1494,6 +1494,17 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-22"],
         ),
+        // ---- First-person look (levels/first-person.ron; controls levels/first-person.kit.ron; FP-4) ----
+        (
+            name: "level-first-person",
+            level: "first-person",
+            camera: "start",
+            hour: 12.0,
+            description: "First-person look: open floor, a hill, stairs, a corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m; noon, clear. The scene opens on the free camera at the start: press F11 to drop the player under it, then Tab for first person. Insert opens the panel, whose first row switches the old and the new view",
+            look_for: "no body part or cut-open surface in view while walking, looking down, strafing and in the corridor; the body turns with the view; landings, steps and turns have weight; the new view beats the old",
+            flags: ["--weather", "clear"],
+            checks: ["FP-4"],
+        ),
         // ---- Body lab (levels/body-lab.ron; controls levels/body-lab.kit.ron) ----
         (
             name: "level-body-lab",

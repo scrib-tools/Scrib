@@ -287,6 +287,7 @@ WALK-0 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A/B ladder o
 FP-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | First person shows body, arms and weapon with the head hidden (2026-11-10)
 FP-1b | awaiting owner | [player-ui](visual-checks/player-ui.md) | First person: the player's shadow keeps its head under sun, lamps and a torch, raster and RT (2026-11-10)
 FP-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | First-person view model (`flip viewmodel`): weapon and arms at the body FOV, never in walls, lit like the world, no DLSS/TAA smear; shader-compile log line (2026-11-10)
+FP-4 | awaiting owner 2026-12-17 | [player-ui](visual-checks/player-ui.md) | New first-person view against the old, live: no body part or cut-open surface in view, the body turns with the view, landings and steps have weight (scene `level-first-person`)
 PP-4 | unblocked 2026-11-23 (menu flow v3 built, check with MF-1) | [rendering](visual-checks/rendering.md) | Graphics page: Esc > Options > Graphics in Balmora 22:00, overall + group rows live behind the menu, Custom, restart badges, saved across a restart (T5d, 2026-11-16)
 
 ### Partial (12)

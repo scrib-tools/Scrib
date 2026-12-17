@@ -50,6 +50,8 @@ pub mod combat_noise;
 pub mod defense;
 pub mod dummy;
 pub mod feel;
+pub mod fp_eye;
+pub mod fp_feel;
 pub mod grip;
 pub mod held;
 pub mod hit_feel;
@@ -327,6 +329,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         app.add_plugins(sf_character_bevy::ViewModelPlugin);
     }
     avatar::add_first_person(app);
+    fp_eye::add(app);
+    fp_feel::add(app);
     hud::add(app);
     combat::add(app, sheet, &clips);
     app.insert_resource(dummy::SparringRules::parse(&clips.files.sparring));
@@ -531,7 +535,8 @@ fn spawn_body(
             PlayerControls,
             PlayerInput::new(player),
             AvoidObstacle { position: feet, velocity: Vec3::ZERO, radius: params.radius },
-            avatar::PlayerFeed::default(),
+            // With the feed: one entry, a bundle has at most 15.
+            (avatar::PlayerFeed::default(), sf_camera_bevy::EyeAnchor::default()),
             cell,
             transform,
             Visibility::default(),

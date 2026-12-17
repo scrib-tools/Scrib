@@ -51,7 +51,7 @@ pub fn add(app: &mut App, level: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
-    use sf_scenekit_bevy::sf_scenekit::{Chord, Kit};
+    use sf_scenekit_bevy::sf_scenekit::{Chord, Kit, Row};
 
     /// The dev keys every interactive run reads (`mw_devtools_bevy::live_ab::keys`, the console's backquote, F-row).
     const DEV_KEYS: &[&str] = &[
@@ -107,5 +107,25 @@ mod tests {
                 assert!(!taken(&digit), "{level}: {} ({}) collides with a game or dev binding of {digit}", key.label(), row.id());
             }
         }
+    }
+
+    /// FP-4 reach: the first-person level parses (its start camera and spawn, a course of boxes, ramps and stairs), its panel
+    /// binds tunables the game's catalog has (the old/new switch first, at most 14 rows), and the scene names the level and the check.
+    #[test]
+    fn the_first_person_panel_binds_the_game() {
+        let level = sf_level::Level::parse(&mw_base::GAME.text("levels/first-person.ron")).expect("the level parses");
+        assert!(level.spawns.iter().any(|s| s.name == "start") && level.cameras.first().is_some_and(|c| c.name == "start"));
+        let kit = Kit::parse(&mw_base::GAME.text("levels/first-person.kit.ron")).expect("the kit parses");
+        let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+        for name in kit.tunables() {
+            assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
+        }
+        assert_eq!(kit.rows().next().map(Row::id), Some("rig"), "the first row is the old/new switch");
+        assert!(kit.rows().count() <= 14);
+        assert!(kit.quick_keys().is_empty());
+        assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["FP-4"]);
+        assert!(super::find("first-person").is_ok_and(|k| k.is_some()), "the kit is found by its level's name");
+        let scenes = mw_base::GAME.text("scenes.ron");
+        assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-4\"]"));
     }
 }

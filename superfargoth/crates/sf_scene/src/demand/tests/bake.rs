@@ -161,7 +161,8 @@ fn a_changed_model_re_runs_only_its_density_and_the_cells_that_place_it() {
     let report = DemandBake::bake_worldspaces(&second, &[ws()]);
     assert!(report.failures.is_empty());
     let stats = second.step_stats();
-    let built_hits = |step: &str| (stats[step].built, stats[step].hits);
+    // Two cells that ask for c at once may both look it up: counted as a hit and as a duplicate.
+    let built_hits = |step: &str| (stats[step].built, stats[step].hits - stats[step].duplicates);
     assert_eq!(built_hits(MeshUvDensityStep::ID), (1, 2), "a rebuilt; b and c hit");
     assert_eq!(built_hits(DEMAND_STEP), (1, 1), "cell X rebuilt, Y a hit");
     let x = &demands(&second).into_values().next().unwrap().clusters;

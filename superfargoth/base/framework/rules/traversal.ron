@@ -13,6 +13,7 @@
         // to ~0.7 m (ratio up to ~0.57 at the band ends), hence the Linear profile (Late would
         // overshoot the target and pull back).
         id: "traverse.mantle.waist",
+        eye_follow: Some(1.0),
         kind: Traversal,
         category: Traversal,
         rank: 200,
@@ -39,6 +40,7 @@
         // mantle: the shared band edge takes the waist clip. Taller faces (2.5 m, the 3.5 m wall)
         // jump.
         id: "traverse.mantle.high",
+        eye_follow: Some(1.0),
         kind: Traversal,
         category: Traversal,
         rank: 190,
@@ -64,6 +66,7 @@
         // where the high mantle stops too: past it the clip's rise would be stretched). Taller
         // quays class as `Climb` from 1.5 h and start nothing.
         id: "traverse.swim.climb_out",
+        eye_follow: Some(1.0),
         kind: Traversal,
         category: Traversal,
         rank: 195,
@@ -94,6 +97,7 @@
         // (the whole body, takeoff foot included) under ~0.45 m: 0.45-0.7 h (~0.81-1.26 m for a
         // 1.8 m capsule); lower vault-class obstacles jump. Momentum carries out (no `stand`).
         id: "traverse.vault",
+        eye_follow: Some(1.0),
         kind: Traversal,
         category: Traversal,
         rank: 210,

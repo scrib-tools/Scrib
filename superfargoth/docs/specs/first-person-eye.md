@@ -1,6 +1,6 @@
 # First person on shared movement: eye, body, feel
 
-Status: **design, 2026-12-16; nothing built.** Adds to [first-person.md](first-person.md) (which parts are drawn, arms projection) and
+Status: design 2026-12-16; **FE1, FE2 and FE4 written 2026-12-17, never compiled** (owner go the same day); FE0, FE3, FE5-FE7 not started. Adds to [first-person.md](first-person.md) (which parts are drawn, arms projection) and
 replaces [camera.md](camera.md) "First person" **Eye** bullet (the baked camera track, never built). Research:
 `../research/first-person-shared-movement-2026-12-16.md`; faith-runner study `../research/animation/02-faith-runner-animation.md`;
 sinhonor (Dishonored) study `../research/animation/14-rust-rewrites-and-fp-melee.md` 1.2, camera code re-read 2026-12-16 at `d3071eb`.

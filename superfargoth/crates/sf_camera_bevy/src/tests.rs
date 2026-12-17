@@ -14,6 +14,7 @@ use bevy_time::TimeUpdateStrategy;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_action::{ActionState, BASE_RULES, CharacterId, CharacterParams, Command, RuleKey, RuleSet, SlotInfo, SlotTable};
 use sf_action_bevy::{ActionRules, ActionTick, PlayerId, SfActionPlugin};
+use sf_controller::sf_tunables::Def;
 use sf_controller::{CollisionMesh, Locomotion, MoverParams, StaticShape, StaticWorld, SurfaceId};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_level::Level;
@@ -252,6 +253,40 @@ fn the_view_toggle_cuts_between_third_and_first_person() {
     let back = pose(&app, cam);
     assert_eq!(back.view, ViewChoice::ThirdPerson);
     assert!((back.arm_length - full_arm()).abs() < 1e-3, "{}", back.arm_length);
+}
+
+/// The feel layers reach the eye on the drawn head, take the host's events once, and rest in
+/// third person.
+#[test]
+fn the_feel_layers_move_the_first_person_eye_only() {
+    let mut app = app(60);
+    let (player, cam) = spawn_at(&mut app, "open");
+    app.world_mut().entity_mut(player).insert(EyeAnchor(Some(Vec3::Y * 1.6)));
+    let feel = FeelParams::from_values(Def::default_value);
+    {
+        let mut c = camera_mut(&mut app, cam);
+        c.params.eye = Some(EyeParams::from_values(Def::default_value));
+        c.params.feel = Some(feel);
+        c.toggle_view();
+    }
+    run(&mut app, 30);
+    let still = at(pose(&app, cam).eye) - root(&app, player);
+    camera_mut(&mut app, cam).feel_events.landing = feel.dip_full;
+    app.update();
+    assert_eq!(camera(&app, cam).feel_events, FeelEvents::default(), "taken");
+    run(&mut app, 4);
+    let dipped = at(pose(&app, cam).eye) - root(&app, player);
+    assert!(dipped.y < still.y - feel.dip * 0.8, "{dipped} under {still}");
+    run(&mut app, 120);
+    assert!((at(pose(&app, cam).eye) - root(&app, player) - still).length() < 1e-3, "back up");
+
+    camera_mut(&mut app, cam).toggle_view();
+    app.update();
+    let third = pose(&app, cam);
+    camera_mut(&mut app, cam).feel_events.landing = feel.dip_full;
+    run(&mut app, 4);
+    assert!((at(pose(&app, cam).eye) - at(third.eye)).length() < 1e-3, "third person has no dip");
+    assert!(camera(&app, cam).fov_widening() <= 0.0);
 }
 
 #[test]

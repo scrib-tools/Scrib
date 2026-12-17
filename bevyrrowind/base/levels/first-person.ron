@@ -1,0 +1,54 @@
+// The first-person look level (superfargoth docs/specs/first-person-eye.md FE1/FE2/FE4; visual check FP-4; controls first-person.kit.ron).
+// One course, walked in this order, south to north then east: open floor, a hill (10 degree ramp up and down), stairs up and down, a
+// 1.2 m wide corridor with a corner (walls 0.6 m from the eye), a 1.0 m wall to vault and a 1.6 m block to mantle, then stairs up to
+// a 4 m platform that steps down in drops of 2, 1 and 1 m (the platform's edge is a 4 m drop). Colours band the heights as in `ledges`.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom; yaw 0 faces north (-z), -90 climbs east.
+// Open with `bevyrrowind scene level-first-person`, then F11 drops the player under the camera (facing north), Tab = first person.
+(
+    name: "first-person",
+    description: "First-person look: open floor, a hill, stairs, a narrow corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        // F11 puts the player under this camera, so it stands at the start looking along the course.
+        (name: "start", eye: (0.0, 1.7, 18.0), target: (0.0, 1.7, 0.0)),
+        (name: "overview", eye: (16.0, 38.0, 34.0), target: (16.0, 0.0, -22.0)),
+        (name: "corridor", eye: (0.0, 6.0, -19.0), target: (0.0, 0.0, -29.0)),
+        (name: "drops", eye: (36.0, 8.0, -18.0), target: (34.0, 1.0, -31.6)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 18.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 70.0)), at: (17.0, 0.0, -8.0)),
+
+        // Hill: a 10 degree ramp up 1.2 m (run 6.806), 3 m of top, the same ramp down. Bottom at z = 6.
+        (name: "hill-up", shape: Ramp(width: 4.0, rise: 1.2, angle: 10.0), at: (0.0, 0.0, 2.597), material: Green),
+        (name: "hill-top", shape: Box(size: (4.0, 1.2, 3.0)), at: (0.0, 0.0, -2.306), material: Green),
+        (name: "hill-down", shape: Ramp(width: 4.0, rise: 1.2, angle: 10.0), at: (0.0, 0.0, -7.209), yaw: 180.0, material: Green),
+
+        // Stairs: 10 steps of 0.18 x 0.28 (1.8 m), a landing 2 m deep, the same stairs down. Bottom at z = -12.
+        (name: "stairs-up", shape: Stairs(width: 3.0, steps: 10, rise: 0.18, run: 0.28), at: (0.0, 0.0, -13.4), material: Blue),
+        (name: "stairs-landing", shape: Box(size: (3.0, 1.8, 2.0)), at: (0.0, 0.0, -15.8), material: Grey),
+        (name: "stairs-down", shape: Stairs(width: 3.0, steps: 10, rise: 0.18, run: 0.28), at: (0.0, 0.0, -18.2), yaw: 180.0, material: Blue),
+
+        // Corridor: inner width 1.2 m (x -0.6..0.6), 3 m high walls, from z = -22 north to z = -32.2, then it turns east to x = 9.4.
+        (name: "corridor-west", shape: Box(size: (0.4, 3.0, 10.6)), at: (-0.8, 0.0, -27.3), material: Grey),
+        (name: "corridor-east", shape: Box(size: (0.4, 3.0, 9.0)), at: (0.8, 0.0, -26.5), material: Grey),
+        (name: "corner-south", shape: Box(size: (8.8, 3.0, 0.4)), at: (5.0, 0.0, -30.8), material: Grey),
+        (name: "corner-north", shape: Box(size: (10.4, 3.0, 0.4)), at: (4.2, 0.0, -32.4), material: Grey),
+
+        // Vault and mantle, in line with the corridor's exit (z = -31.6).
+        (name: "vault-wall", shape: Box(size: (0.3, 1.0, 6.0)), at: (14.0, 0.0, -31.6), material: Yellow),
+        (name: "mantle-block", shape: Box(size: (1.5, 1.6, 6.0)), at: (19.0, 0.0, -31.6), material: Orange),
+
+        // Drops: 22 steps (4 m) climb east to the platform; its edge is a 4 m drop, and it steps down 2, 1 and 1 m.
+        (name: "tall-stairs", shape: Stairs(width: 3.0, steps: 22, rise: 0.1818, run: 0.28), at: (27.08, 0.0, -31.6), yaw: -90.0, material: Blue),
+        (name: "drop-4m", shape: Box(size: (4.0, 4.0, 6.0)), at: (32.16, 0.0, -31.6), material: Red),
+        (name: "drop-2m", shape: Box(size: (3.0, 2.0, 6.0)), at: (35.66, 0.0, -31.6), material: Orange),
+        (name: "drop-1m", shape: Box(size: (3.0, 1.0, 6.0)), at: (38.66, 0.0, -31.6), material: Yellow),
+
+        // A 2 m post at the start for scale.
+        (name: "post-2m", shape: Cylinder(radius: 0.1, height: 2.0), at: (2.5, 0.0, 14.0), material: White),
+    ],
+)

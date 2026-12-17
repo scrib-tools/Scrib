@@ -134,6 +134,9 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ui_inventory", mw_rpg_bevy::inventory_ui::INVENTORY_TUNABLES),
     ("sf_combat", sf_combat::ALL_TUNABLES),
     ("mw_combat", mw_combat::ALL_TUNABLES),
+    ("sf_camera::eye", sf_camera_bevy::EYE_TUNABLES),
+    ("sf_camera::feel", sf_camera_bevy::FEEL_TUNABLES),
+    ("sf_action::view", sf_action_bevy::VIEW_FACING_TUNABLES),
     ("sf_travel", sf_travel::TUNABLES),
     ("mw_rpg::travel", mw_rpg::travel::TUNABLES),
 ];

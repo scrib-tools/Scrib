@@ -36,6 +36,12 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
   question 4: accept, blend, or `fov_body = fov_world`?). Report the toggle's default you want.
 - Status: awaiting owner (built 2026-11-10, not run here: no GPU).
 
+### FP-4: The new first-person view against the old (`bevyrrowind scene level-first-person`, noon, clear; superfargoth first-person-eye.md FE1/FE2/FE4)
+- Kind: test scene, player mode. Press F11 (drops the player under the start camera, facing north), Tab for first person, Insert for the panel; its first row switches the old and the new view live, the rows below tune the eye and the feel layers (0 is off).
+- Look for: walk the course in order (open floor: turn and strafe; hill; stairs up and down; the corridor and its corner, brush the walls; vault the 1 m wall; mantle the 1.6 m block; stairs to the 4 m platform and drop from its edges at 4, 2 and 1 m). Look down at your feet at times. Flip the first row at the same spot.
+- Questions: (1) walking, looking down, strafing and in the corridor, no body part and no cut-open surface in view? (2) the body turns believably with the view? (3) landings, steps and turns have weight without making you sick? (4) the new view is better than the old?
+- Status: awaiting owner 2026-12-17 (the code is not compiled; the owner is away).
+
 
 
 ### IV-1: Take items and Fargoth's ring (`cargo dev view "Seyda Neen, Census and Excise Office"`) (partial)

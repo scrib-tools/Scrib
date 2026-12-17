@@ -149,6 +149,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 - BG-171 | open | The backstep clip looks awful (owner 2026-12-01 evening, CB-3c Q3); Morrowind's swings read as attacks but look poor (CB-1r Q1): both wait for the animation replacement. | CB-3c | -
 - BG-38 | open | Player run looks sideways: runs on a diagonal to its travel (owner 2026-11-15); many generated takes don't go straight either (owner 2026-11-26). | visual-checks/player-ui.md PL-9 | PL-9
 - BG-145 | diagnosed | A `fight` NPC (guards) says nothing when the player first crowds or tails it: the temperament bends the owner's Bark to Confront, a heavy rung, and at the first stage's severity (0.3) the notice drive loses to the routine (it wins only above ~0.38), so nothing happens until the pressed stage (0.5, ~11 s) makes it step up. A calmer NPC calls out at 3 s. Found building AI-19, 2026-12-01. Fix options: let a heavy rung the drive drops fall back to its overlay (Bark), or a lower notice floor for actor concerns. | world-reactions.md "As built AI50"; `sf_ai/src/temperament.rs`; `sf_ai_bevy/src/discovery.rs` notice | -
+- BG-316 | open | The camera comfort settings' field of view never reaches the world camera: `sf_camera_bevy/src/lib.rs:642` `apply_fov` (writes `ComfortSettings::fov_world`, default 60 in `sf_camera/src/comfort.rs:51`) is behind the `projection` feature, which no Cargo.toml turns on (`:93`), so the camera keeps the 70 degrees it is spawned with (`mw_exterior_bevy/src/exterior.rs:1217`). Found 2026-12-17 (first-person redesign, FE4 widens the view on top of it). Fix: enable the feature in the game and spawn at the setting, or drop the fixed 70. Not fixed. | |
 
 ## Animation
 
@@ -309,6 +310,7 @@ The physics fix pass (ROADMAP 3.3, session `physics-pass`, `specs/physics-fix-pl
 
 - BG-51 | open | Third-person listener sits in the character's head, not the camera (2026-10-30). | visual-checks/audio.md AU-6 | AU-6
 - BG-146 | diagnosed | Script `Say` and `StreamMusic` reach audio as `ScriptSay` / `ScriptMusic` messages (DQ-14, dialogue loop 2026-12-01) but nothing plays them: no consumer maps a `sound/` voice path to a cue on the speaker (with OpenMW's `.mp3` fallback), and `sf_audio`'s `MusicPlayer` has no "play this track now" request. Subtitles show (toast). | `mw_rpg_bevy/src/dialogue/script_audio.rs`; scripting-adapter.md "Function status" | -
+- BG-317 | open | The player has no footstep sound: `mw_audio_bevy/src/lib.rs:185` `add_footsteps` gives `Footsteps` only to `Added<Mover>`, and both footstep systems (`:196`, `:227`) query `Mover`; the player's body is an `ActionBody` and `mw_player_bevy` never inserts a `Mover`. Found 2026-12-17. Fix: key the footsteps on the plant events of the player's own action body. Not fixed. | |
 
 ## Textures (cook, residency, normal maps)
 

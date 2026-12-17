@@ -10,6 +10,7 @@
         // onto the slot frame; too large a correction refuses it and the approach below walks the
         // user onto the clip's start pose first.
         id: "interact.sit.enter",
+        eye_follow: Some(1.0),
         kind: Interaction,
         category: Interact,
         rank: 100,
@@ -37,6 +38,7 @@
     (
         // Seated: pinned on the slot, mover off, until the stick, Jump, Interact or the slot's loss.
         id: "interact.sit.loop",
+        eye_follow: Some(1.0),
         kind: Interaction,
         category: Interact,
         rank: 90,
@@ -49,6 +51,7 @@
     (
         // Stand up onto the shell's exit pose (else back where the user sat down from).
         id: "interact.sit.exit",
+        eye_follow: Some(1.0),
         kind: Interaction,
         category: Interact,
         rank: 90,

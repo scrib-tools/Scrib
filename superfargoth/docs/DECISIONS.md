@@ -2313,3 +2313,5 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-16 (owner): **Generated rivers stop at the carved-bed prototype** ("we're not working on the Morrowind 10x project at the moment"; beds pass,
   banks a bit uniform). Next is the flowing river surface, on the original map's Odai.
 - 2026-12-17 (owner): **Map**: painted style, time keeps running while it is open, the compass stays on the HUD (`map-in-hand.md`).
+- 2026-12-17 (owner): **First person redesign: go** for FE0-FE6 (`first-person-eye.md`); Mirror's Edge movements wanted too, in both views
+  (`parkour.md`, design; opens that part of ROADMAP 3.1b).

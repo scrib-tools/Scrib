@@ -173,6 +173,10 @@ pub struct Command {
     /// (or at the soft-aim target) instead of the stick; there is no hard lock-on (camera.md
     /// "First person"). Input, so a remote player's view choice reaches the host the same way.
     pub face_view: bool,
+    /// The body faces the view while it moves and stands too (first-person-eye.md "Body faces the
+    /// view"): the stick strafes, a sprint inside a forward cone faces its run, and standing still
+    /// the feet stay planted until the view is past a limit. Input, as [`Self::face_view`].
+    pub turn_with_view: bool,
 }
 
 impl Command {
@@ -255,6 +259,7 @@ pub struct InputSampler {
     hold_ticks: [u16; CLASSES],
     lock: LockRequest,
     face_view: bool,
+    turn_with_view: bool,
     shared: Vec<SharedButton>,
     /// What the current move buffers ([`crate::ActionOutput::buffering`]).
     buffering: ClassSet,
@@ -335,6 +340,11 @@ impl InputSampler {
         self.face_view = face_view;
     }
 
+    /// [`Command::turn_with_view`] from now on.
+    pub fn set_turn_with_view(&mut self, turn_with_view: bool) {
+        self.turn_with_view = turn_with_view;
+    }
+
     /// A tap edge: `c` goes down and up within this tick.
     fn tap(&mut self, c: ActionClass) {
         self.pressed.insert(c);
@@ -381,6 +391,7 @@ impl InputSampler {
             hold_ticks: self.hold_ticks,
             lock_request: self.lock,
             face_view: self.face_view,
+            turn_with_view: self.turn_with_view,
         };
         self.pressed = ClassSet::EMPTY;
         self.released = ClassSet::EMPTY;

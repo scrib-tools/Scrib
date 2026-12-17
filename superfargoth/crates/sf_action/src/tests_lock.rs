@@ -1,5 +1,6 @@
 //! Locked-on locomotion (combat.md "Lock-on and camera", C1c): the body faces the target at the
 //! mover's own turn rates and the stick strafes; a sprint faces its run; unlocking frees the facing.
+//! Below: the same body facing its view ([`Command::turn_with_view`], first-person-eye.md FE2).
 //! The decisions run on the real kinematic mover over flat ground.
 
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -41,6 +42,8 @@ struct Sim {
     tick: Tick,
     /// The lock target's world position (`None`: unlocked).
     target: Option<Vec3>,
+    /// The commands turn the body with a view at this yaw (`None`: they don't, the view at 0).
+    view: Option<f32>,
 }
 
 impl Sim {
@@ -60,6 +63,7 @@ impl Sim {
             out: ActionOutput::default(),
             tick: Tick(0),
             target,
+            view: None,
         };
         // Settle onto the ground with no intent.
         let probe = TerrainProbe(FlatGround);
@@ -84,7 +88,8 @@ impl Sim {
     /// One tick: the action step, then the mover on its intent.
     fn run(&mut self, stick: Vec2, held: ClassSet) -> LocomotionIntent {
         self.tick = self.tick.next();
-        let mut cmd = Command { tick: self.tick, stick, ..Command::default() };
+        let view = ViewDir { yaw: self.view.unwrap_or(0.0), pitch: 0.0 };
+        let mut cmd = Command { tick: self.tick, stick, view, turn_with_view: self.view.is_some(), ..Command::default() };
         cmd.buttons.held = held;
         let v = self.loco.motion.velocity;
         let sense = Sense {
@@ -211,4 +216,117 @@ fn lock_side_classifies_the_stick_against_the_target() {
     // Relative to the target, not the world: target to the +X side, stick +Z is its right.
     assert_eq!(StickSide::of(Vec2::new(3.0, 0.0), Vec2::new(0.0, 1.0)), Some(StickSide::Right));
     assert_eq!(StickSide::of(ahead, Vec2::ZERO), None);
+}
+
+// --- The body faces the view (first-person-eye.md FE2) ---
+
+/// Standing at the origin facing +Z, the view at `yaw` degrees turning the body.
+fn looking(yaw: f32) -> Sim {
+    let mut sim = Sim::new(None);
+    sim.view = Some(yaw.to_radians());
+    sim
+}
+
+/// The stick along the world yaw `deg`.
+fn stick_at(deg: f32) -> Vec2 {
+    let (s, c) = deg.to_radians().sin_cos();
+    Vec2::new(s, c)
+}
+
+#[test]
+fn the_view_faces_a_walking_body_and_the_stick_strafes() {
+    let mut sim = looking(0.0);
+    for t in 0..60 {
+        let intent = sim.run(stick_at(90.0), ClassSet::EMPTY);
+        assert_eq!(intent.desired_facing, Some(0.0), "tick {t}");
+        assert!((intent.desired_velocity.length() - sim.params.gaits.run.side).abs() < 1e-3, "tick {t}: {intent:?}");
+    }
+    assert!(sim.pos().x > 2.0 && wrap_angle(sim.yaw()).abs() < 1e-3, "strafed along +X facing +Z: {} yaw {}", sim.pos(), sim.yaw());
+    // Stick released: the braking body keeps the view until it stands.
+    let intent = sim.run(Vec2::ZERO, ClassSet::EMPTY);
+    assert!(intent.desired_facing == Some(0.0) && intent.desired_velocity == Vec3::ZERO, "{intent:?}");
+}
+
+#[test]
+fn without_the_bit_the_body_faces_its_travel_wherever_the_view_is() {
+    // The stick sideways, then let go, then a sprint: each tick as a command with no view at all.
+    let run = |view_yaw: f32| {
+        let mut sim = Sim::new(None);
+        let mut intents = Vec::new();
+        for t in 0..120u32 {
+            let stick = if (40..60).contains(&t) { Vec2::ZERO } else { stick_at(90.0) };
+            sim.tick = sim.tick.next();
+            let mut cmd = Command { tick: sim.tick, stick, view: ViewDir { yaw: view_yaw, pitch: 0.0 }, ..Command::default() };
+            cmd.buttons.held = if t >= 60 { sprint() } else { ClassSet::EMPTY };
+            let sense = Sense { grounded: true, yaw: sim.loco.motion.yaw, ..Sense::default() };
+            let ctx = StepCtx { rules: &sim.rules, slots: &sim.slots, params: &sim.params, source: CharacterId(7) };
+            step(&ctx, &mut sim.state, &cmd, &sense, &mut sim.out);
+            intents.push(sim.out.intent);
+        }
+        intents
+    };
+    let today = run(0.0);
+    assert!(today.iter().all(|i| i.desired_facing.is_none()));
+    assert_eq!(run(2.5), today);
+}
+
+#[test]
+fn a_sprint_inside_the_cone_faces_its_run_and_outside_it_the_view() {
+    let cone = CharacterParams::default().view_sprint_cone.to_degrees();
+    let facing = |stick_deg: f32| {
+        let mut sim = looking(0.0);
+        let mut intent = LocomotionIntent::IDLE;
+        for _ in 0..60 {
+            intent = sim.run(stick_at(stick_deg), sprint());
+        }
+        assert_eq!(sim.state.mode.mode, Mode::FreeRun);
+        (intent.desired_facing, sim.yaw())
+    };
+    let (inside, yaw) = facing(cone - 1.0);
+    assert!(inside.is_none() && wrap_angle(yaw - (cone - 1.0).to_radians()).abs() < 0.05, "into its run: {inside:?}, yaw {yaw}");
+    let (outside, yaw) = facing(cone + 1.0);
+    assert!(outside == Some(0.0) && wrap_angle(yaw).abs() < 0.05, "facing the view: {outside:?}, yaw {yaw}");
+    // The other side of the view, and across the +-180 seam, the same.
+    assert!(facing(-(cone - 1.0)).0.is_none() && facing(-(cone + 1.0)).0.is_some());
+}
+
+#[test]
+fn standing_the_feet_stay_planted_up_to_the_limit() {
+    let limit = CharacterParams::default().view_turn_limit.to_degrees();
+    let mut sim = looking(limit - 1.0);
+    for t in 0..60 {
+        let intent = sim.run(Vec2::ZERO, ClassSet::EMPTY);
+        assert!(intent.desired_facing.is_none(), "tick {t}: {intent:?}");
+    }
+    assert!(sim.yaw().abs() < 1e-4, "the body did not turn: {}", sim.yaw());
+}
+
+#[test]
+fn a_turn_begun_past_the_limit_ends_on_the_view() {
+    let limit = CharacterParams::default().view_turn_limit.to_degrees();
+    for deg in [limit + 1.0, -(limit + 1.0), 170.0] {
+        let mut sim = looking(deg);
+        for _ in 0..90 {
+            sim.run(Vec2::ZERO, ClassSet::EMPTY);
+        }
+        assert!(wrap_angle(sim.yaw() - deg.to_radians()).abs() < 1e-3, "view {deg}: the body ended at {}", sim.yaw().to_degrees());
+    }
+}
+
+#[test]
+fn the_same_view_commands_give_the_same_ticks() {
+    let run = || {
+        let mut sim = looking(0.0);
+        let mut ticks = Vec::new();
+        for t in 0..240u16 {
+            let a = f32::from(t) * 0.03;
+            sim.view = Some(wrap_angle(a));
+            let stick = if t % 80 < 50 { stick_at(a.to_degrees() + 70.0) } else { Vec2::ZERO };
+            let held = if t % 160 > 100 { sprint() } else { ClassSet::EMPTY };
+            let intent = sim.run(stick, held);
+            ticks.push((intent, sim.state.clone(), sim.loco.motion));
+        }
+        ticks
+    };
+    assert!(run() == run(), "bit-identical");
 }

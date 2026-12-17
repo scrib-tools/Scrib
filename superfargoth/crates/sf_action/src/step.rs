@@ -7,7 +7,7 @@
 
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_controller::{Gait, LocomotionIntent};
+use sf_controller::{Gait, LocomotionIntent, wrap_angle};
 
 use crate::approach;
 use crate::pose::Posed;
@@ -607,10 +607,10 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     }
 
     // 9. Move (Sim owner): the mover's intent, slowed with the clock under hit-stop. Locked on,
-    // the body faces the target, standing still too.
+    // the body faces the target, standing still too; else the view, when the command asks for it.
     // Swimming, the swim keys steer with no stick too (swimming.md SW-5).
     // A move with `move_scale` below 1 walks at most, slowed (C32: drinking, aiming).
-    let lock = lock_facing(sense, facts.mode);
+    let lock = lock_facing(sense, facts.mode).or_else(|| view_facing(p, cmd, sense, facts.mode));
     let scale = cur.map_or(1.0, |i| rules.at(i).rule.move_scale);
     out.intent = match (sense.swim, stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
         (Some(swim), _, true) => {
@@ -1168,6 +1168,30 @@ fn lock_dir(sense: &Sense) -> Option<Vec2> {
 /// free-run sprint, which faces its run (Elden Ring); it returns when the sprint ends.
 fn lock_facing(sense: &Sense, mode: Mode) -> Option<f32> {
     lock_dir(sense).filter(|_| mode != Mode::FreeRun).map(|d| d.x.atan2(d.y))
+}
+
+/// Planar speed up to which a body without a stick stands, m/s: above, it still brakes out of a
+/// move on its feet.
+// tunables: const (a numerical rest threshold, under any gait)
+const STANDING_MPS: f32 = 0.1;
+
+/// The facing a command that turns the body with the view asks for ([`Command::turn_with_view`],
+/// first-person-eye.md "Body faces the view"); `None`: no facing of its own. Moving, the view, but
+/// a sprint inside the forward cone faces its run. Standing, the view once it is past the limit
+/// off the body: inside it `None`, and the mover keeps the facing goal it was last given
+/// (`sf_controller::MotionState::facing_goal`), so a turn once begun ends on that goal.
+fn view_facing(p: &CharacterParams, cmd: &Command, sense: &Sense, mode: Mode) -> Option<f32> {
+    if !cmd.turn_with_view {
+        return None;
+    }
+    let view = cmd.view.yaw;
+    let off = |yaw: f32| wrap_angle(yaw - view).abs();
+    let faces = if cmd.stick.length() > p.deadzone {
+        mode != Mode::FreeRun || off(cmd.stick.x.atan2(cmd.stick.y)) > p.view_sprint_cone
+    } else {
+        sense.planar_speed > STANDING_MPS || off(sense.yaw) > p.view_turn_limit
+    };
+    faces.then_some(view)
 }
 
 /// Gait from mode and stick length; walking scales with the stick up to the run threshold.

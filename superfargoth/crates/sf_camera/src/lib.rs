@@ -14,6 +14,10 @@
 //!   ([`soft_aim`]: an attack's target without a lock).
 //! - [`first_person`]: per-move look limits around the entry yaw, eased in and out, and
 //!   `ignore_look`.
+//! - [`eye`]: the first-person eye on the drawn head joint: damping per move, the offset over the
+//!   chest looking down, the near plane.
+//! - [`feel`]: the first-person feel layers (landing dip, roll, push, step pulse, wider view with
+//!   speed, arms behind the look), each with a strength down to 0.
 //! - [`comfort`]: the settings list and a rotation-only trauma shake.
 //! - [`view_model`]: the first-person view model's projection (FOV scale, depth slice,
 //!   pseudo-world positions for motion vectors), mirrored by its vertex shaders.
@@ -22,6 +26,8 @@
 
 pub mod collision;
 pub mod comfort;
+pub mod eye;
+pub mod feel;
 pub mod first_person;
 pub mod lockon;
 pub mod orbit;
@@ -29,6 +35,10 @@ pub mod view_model;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_eye;
+#[cfg(test)]
+mod tests_feel;
 #[cfg(test)]
 mod tests_view_model;
 
@@ -40,6 +50,8 @@ pub use sf_controller::wrap_angle;
 
 pub use collision::{ArmCollision, ArmResult, CollisionParams};
 pub use comfort::{ComfortSettings, ShakeParams, TraumaShake, ViewChoice, ViewKick};
+pub use eye::{EyeParams, EyeRig};
+pub use feel::{ArmsLag, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig};
 pub use first_person::{FirstPersonLook, LookLimits};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
 pub use orbit::{ModeDistances, OrbitParams, OrbitPose, OrbitRig, RecentreParams, RigMode, Shoulder, recentre_behind};

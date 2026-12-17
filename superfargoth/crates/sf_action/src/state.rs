@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sf_controller::{ArrivalParams, Gait, GaitSpeeds, SpringParams};
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::command::ClassSet;
 use crate::ids::{ClockTime, MovesetKey, RuleKey, TargetId, Tick};
@@ -271,6 +271,30 @@ pub const SWIM_PITCH_BELOW_M: Def<f32> = def!(float "move.swim.pitch_below_m" = 
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// The default [`CharacterParams::view_sprint_cone`] (first-person-eye.md FE2).
+pub const VIEW_SPRINT_CONE_DEG: Def<f32> = def!(float "move.view.sprint_cone_deg" = 60.0)
+    .range(0.0, 180.0)
+    .unit(Unit::Degrees)
+    .help("First person: a sprint this close to the view turns the body into its run; further off it runs sideways or backwards facing the view")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The default [`CharacterParams::view_turn_limit`] (first-person-eye.md FE2).
+pub const VIEW_TURN_LIMIT_DEG: Def<f32> = def!(float "move.view.turn_limit_deg" = 60.0)
+    .range(0.0, 180.0)
+    .unit(Unit::Degrees)
+    .help("First person, standing still: the feet stay planted until the view is this far off the body, then the body turns to the view")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The tunables of a body that faces its view ([`crate::Command::turn_with_view`]), for the host
+/// to register and write into [`CharacterParams`].
+pub const VIEW_FACING_TUNABLES: &[&dyn AnyDef] = &[&VIEW_SPRINT_CONE_DEG, &VIEW_TURN_LIMIT_DEG];
+
 /// A character's action tuning. Stat bands are applied before the step (jump height,
 /// speeds); windows, buffers and latency are never scaled (action.md "Stat bands").
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -310,6 +334,12 @@ pub struct CharacterParams {
     pub swim_vertical_ratio: f32,
     /// Depth under the swim top from which the view pitch steers the stroke, m ([`SWIM_PITCH_BELOW_M`]).
     pub swim_pitch_below: f32,
+    /// With [`crate::Command::turn_with_view`]: a sprint whose stick is within this of the view
+    /// faces its run, radians ([`VIEW_SPRINT_CONE_DEG`]).
+    pub view_sprint_cone: f32,
+    /// With [`crate::Command::turn_with_view`], standing: the view this far off the body turns the
+    /// body, radians ([`VIEW_TURN_LIMIT_DEG`]).
+    pub view_turn_limit: f32,
 }
 
 impl Default for CharacterParams {
@@ -333,6 +363,8 @@ impl Default for CharacterParams {
             halflife_velocity: SpringParams::default().halflife_velocity,
             swim_vertical_ratio: SWIM_VERTICAL_RATIO.default_value(),
             swim_pitch_below: SWIM_PITCH_BELOW_M.default_value(),
+            view_sprint_cone: VIEW_SPRINT_CONE_DEG.default_value().to_radians(),
+            view_turn_limit: VIEW_TURN_LIMIT_DEG.default_value().to_radians(),
         }
     }
 }

@@ -396,6 +396,10 @@ pub struct MoveRule {
     /// First-person look limits while the move is committed ([`LookRule`]); `None`: free look.
     #[serde(default)]
     pub look: Option<LookRule>,
+    /// How much of the head's height and sideways motion the first-person eye follows while the
+    /// move plays, 0 (steady) to 1 (on the head); `None`: the camera's own amount. Presentation.
+    #[serde(default)]
+    pub eye_follow: Option<f32>,
     /// Sim owner, steering: below 1 the gait caps at walk (sneak stays sneak) and the velocity is
     /// scaled by it (combat.md "Consumables mid-fight (C32)": drinking, aiming, small casts).
     #[serde(default = "one")]
@@ -613,6 +617,9 @@ impl RuleSetBuilder {
             }
             if r.look.is_some_and(|l| !l.valid()) {
                 errors.push(err(origin, r, "look: yaw must be in (0, 180], pitch min <= max inside +-90, ease >= 0".into()));
+            }
+            if r.eye_follow.is_some_and(|f| !(0.0..=1.0).contains(&f)) {
+                errors.push(err(origin, r, "eye_follow: must be in 0..=1".into()));
             }
             if let Some(Launch::Speed(v)) = r.launch
                 && !(v.is_finite() && v > 0.0)

@@ -46,6 +46,8 @@ pub mod steps;
 mod terrain;
 mod trajectory;
 
+/// For crates above that declare tunables of their own.
+pub use sf_tunables;
 pub use avoid::{AvoidAgent, AvoidParams, AvoidRole, Avoidance};
 pub use body_turn::{
     BODY_TURN_TUNABLES, BodyTurn, BodyTurnParams, TURN_CLIPS_ON, TURN_JOIN_S, TURN_MAX_STRETCH, TURN_MIN_DEG, TURN_SETTLE_HALFLIFE_S, TURN_SLACK_DEG, TURN_STEP_DEG, TurnClip, TurnInput,
