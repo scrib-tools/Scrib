@@ -8,16 +8,20 @@ measurements: `docs/archive/contributing-2026-12-08.md` (history, read on demand
 
 ## First: the rules that get broken
 
-No script can check the first four. Reread them before you write a plan or a brief.
+No script can check the first five. Reread them before you write a plan or a brief.
 
-1. **Check the world first.** Before building on a thing (a prop, a place, a clip, a component), look in the real game data
+1. **The engine first, Morrowind second** (owner 2026-12-17). We build a general engine. Important features come first (say, foam on
+   objects, the river to ocean transition), built and proven on synthetic levels; work on one Morrowind place, asset or terrain
+   waits until they stand. A fix for Morrowind never goes into engine logic: it lives in the translation layer (`bevyrrowind/`
+   adapters and data). A fault seen in Morrowind is fixed in the engine only if any game would have it.
+2. **Check the world first.** Before building on a thing (a prop, a place, a clip, a component), look in the real game data
    or the running game that it exists and works there. A catalogue or a spec that says so is a guess until checked.
-2. **The owner looks early.** Anything visible goes to them rough, as soon as it runs. A look shows something new. A real run
+3. **The owner looks early.** Anything visible goes to them rough, as soon as it runs. A look shows something new. A real run
    finds more than a tower of headless tests: do it before writing the tower.
-3. **Only what was asked.** No new systems, no polish, no side bugs (they get a line in `docs/bugs.md`). When the owner cuts
+4. **Only what was asked.** No new systems, no polish, no side bugs (they get a line in `docs/bugs.md`). When the owner cuts
    something, stop it the same minute, running agents included.
-4. **The smallest piece that can be seen or committed.** One agent, one commit-sized deliverable, handed off at ~240k tokens.
-5. **Narrow tests while working.** The tests of what you changed, by name; wide runs are CI's. Scripts refuse the rest: see
+5. **The smallest piece that can be seen or committed.** One agent, one commit-sized deliverable, handed off at ~240k tokens.
+6. **Narrow tests while working.** The tests of what you changed, by name; wide runs are CI's. Scripts refuse the rest: see
    "What scripts enforce". A refusal means do less, never reword or split to get past it.
 
 ### What scripts enforce
@@ -132,7 +136,7 @@ Read in this order, and only what your task needs:
   - A file generated from Rust is not data. No new `include_str!` of content. The commit says "one more needs: a file" or why
     not; a reviewer treats a breach as a blocker.
 - **Framework/game split, one-way:** `superfargoth/` never depends on `bevyrrowind/` and never names any game's formats, IDs, units
-  or conventions; add an adapter hook.
+  or conventions, nor works around its data; add an adapter hook.
 - **Compile time is a constraint:** logic in Bevy-free crates, thin Bevy plugin crates, a wide shallow graph, minimal Bevy
   features per crate. Crate size is judgement, not a gate (owner 2026-12-14): keep crates a reasonable size; one too big
   for a fast edit-test gets split along its plan (`crate-splits.md`), never trimmed by a few lines to pass a number.
