@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-18 Saves, first piece of the death cycle (D1/D2, framework only, not wired in the game yet): a held refusal refuses every save at once (for a dead player), and autosaves on a travel's arrival and at the end of a rest, each behind a switch (default on); autosaves rotate only among themselves.
 - 2026-12-18 Foam where water meets solid things, in any water, with a trail in a current, on the river lab's dock, post, pier and block (WA-40); foam shows its texture instead of flat white, sharper pictures (owner has not seen the texture fix).
 - 2026-12-17 The Odai from a spring to the sea as one simulated water on the original map (rough, WA-38, WA-39): ground shapes cut beds into the terrain (`sf.terrain.ground_shape`), waters and left-out placements are records (`records/{waters,placements}.ron`); what stands in a water is in its ground, so it goes round rocks, quays and piers (`water.network.solids`; not seen by the owner yet). Left: surface on slopes and in bends, foam at solids, the join with the sea.
 - 2026-12-17 Objects tilted on more than one axis stand right (BG-321): the three placement angles were applied in the wrong order; 26,831 of 156,778 placed objects turned by more than 5 degrees.

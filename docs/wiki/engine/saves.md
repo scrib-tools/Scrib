@@ -18,7 +18,9 @@ screen and Continue.
   provider in apply order (never merge) -> `LoadDone`. A `LoadTransition` defers apply to the fade's black cut
   (`apply_pending_load` `:1017`).
 - **Sections** are added with `add_save_section`; sections no provider knows stay in `DormantSections` (`:212`) and are
-  written back byte for byte. `Autosave` (`:197`): 10 min of play time by default.
+  written back byte for byte. `Autosave`: 10 min of play time by default, plus the game's `AutosaveTrigger`
+  (`Travel`, `Rest`) behind tunables `save.autosave.on_travel` / `on_rest` (default on, Skyrim's `bSaveOnTravel/Rest`).
+  `SaveGate::refuse(reason)` refuses every save at once while held (the player is dead); an autosave stays pending.
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires, `sf_world/src/overlay.rs`),
   `sf/rpg`, `sf/clock`, `sf/weather` (seed, overrides, surface), `sf/character/<key>` (position, `ActionState`,

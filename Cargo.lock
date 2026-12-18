@@ -9555,6 +9555,8 @@ dependencies = [
  "sf_script_bevy",
  "sf_stats",
  "sf_surface",
+ "sf_tunables",
+ "sf_tunables_bevy",
  "sf_weather",
  "sf_wind",
  "sf_world",

@@ -5,8 +5,8 @@
 //!   migration steps, typed snapshot and apply) with [`SaveAppExt::add_save_section`]. The
 //!   framework's sections are built by [`sections`] over the game's resources; a game adds its
 //!   own (`mw/globals`) the same way.
-//! - **Save**: [`SaveRequest`] → gate ([`SaveGate`]: transient blockers wait, the adapter's
-//!   `can_save` refuses; a refused autosave stays pending, re-asked every [`AUTOSAVE_RETRY`]) → snapshot of every provider at the frame's end (a tick boundary: after
+//! - **Save**: [`SaveRequest`] → gate ([`SaveGate`]: transient blockers wait; a held refusal (the player is
+//!   dead, `SaveGate::refuse`) and the adapter's `can_save` refuse; a refused autosave stays pending, re-asked every [`AUTOSAVE_RETRY`]) → snapshot of every provider at the frame's end (a tick boundary: after
 //!   every `FixedUpdate` of the frame) → encode, write atomically, verify and rotate on the IO
 //!   task pool → [`SaveDone`] with sizes per owner and timings.
 //! - **Load**: [`LoadRequest`] → read, verify, migrate and decode off-thread → on the main
@@ -17,7 +17,8 @@
 //!   applies at once (tools, tests).
 //! - Sections no provider knows (a missing mod's) are kept in [`DormantSections`] and written
 //!   back byte for byte (save.md "Dormancy"; the mod diff and `clean` are S3).
-//! - [`Autosave`] fires on play time; quicksave/quickload are `SaveRequest::quick()` and
+//! - [`Autosave`] fires on play time and on an [`AutosaveTrigger`] the game writes (a travel's arrival, the end of
+//!   a rest), each trigger behind its switch (`save.autosave.on_travel`, `save.autosave.on_rest`); quicksave/quickload are `SaveRequest::quick()` and
 //!   [`LoadRequest::latest`] with [`SaveReason::Quick`].
 //! - Counters `save/snapshot_ms`, `save/encode_ms`, `save/write_ms`, `save/bytes/<owner>`,
 //!   `load/total_ms` when the app runs `SfDiagPlugin`.
@@ -33,6 +34,8 @@ pub mod sections;
 mod tests;
 #[cfg(test)]
 mod tests_ai;
+#[cfg(test)]
+mod tests_autosave;
 #[cfg(test)]
 mod tests_crime;
 #[cfg(test)]
@@ -69,6 +72,8 @@ use sf_save::{
 
 pub use baseline::{NewGameBaseline, apply_baseline, capture_baseline};
 pub use section::{SaveSection, read, write};
+use sf_tunables::{AnyDef, Def, Source, def};
+use sf_tunables_bevy::TunablesAppExt;
 use section::{Decoded, Encoder, SectionIo};
 
 // ---- configuration and state ---------------------------------------------------------------
@@ -160,10 +165,12 @@ pub struct SaveDisplay {
 pub type CanSave = Arc<dyn Fn(&World, SaveReason) -> Result<(), String> + Send + Sync>;
 
 /// When saving may happen (save.md "Saving" step 1). Blockers (a load, a streaming burst, a door
-/// crossing) make requests wait; `can_save` refuses them.
+/// crossing) make requests wait; refusals (a state no save may capture: the player is dead) and
+/// `can_save` refuse them.
 #[derive(Resource, Default, Clone)]
 pub struct SaveGate {
     blockers: BTreeSet<String>,
+    refusals: BTreeSet<String>,
     pub can_save: Option<CanSave>,
 }
 
@@ -183,6 +190,21 @@ impl SaveGate {
     pub fn blockers(&self) -> impl Iterator<Item = &str> {
         self.blockers.iter().map(String::as_str)
     }
+
+    /// Refuses every save while `reason` holds (an autosave stays pending, as with `can_save`):
+    /// unlike a blocker, a request is answered at once (`SaveError::Refused(reason)`), not held.
+    pub fn refuse(&mut self, reason: &str) {
+        self.refusals.insert(reason.to_owned());
+    }
+
+    pub fn allow(&mut self, reason: &str) {
+        self.refusals.remove(reason);
+    }
+
+    /// The first held refusal, if any.
+    pub fn refusal(&self) -> Option<&str> {
+        self.refusals.first().map(String::as_str)
+    }
 }
 
 type TransitionHook = Arc<dyn Fn(&mut World) + Send + Sync>;
@@ -196,20 +218,50 @@ pub struct LoadTransition {
     pub begin: Option<TransitionHook>,
 }
 
-/// Autosave on play time (save.md open question 4: every 10 minutes by default).
+/// Autosave on play time (save.md open question 4: every 10 minutes by default) and on the game's
+/// [`AutosaveTrigger`]s.
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct Autosave {
-    /// `None` disables the timer (rest, guest-left and exit saves are the game's requests).
+    /// `None` disables the timer (guest-left and exit saves are the game's requests).
     pub interval: Option<Duration>,
-    /// Play time since the last save or load.
+    /// Play time since the last autosave or load.
     pub elapsed: Duration,
+    /// An [`AutosaveTrigger::Travel`] saves (`save.autosave.on_travel`).
+    pub on_travel: bool,
+    /// An [`AutosaveTrigger::Rest`] saves (`save.autosave.on_rest`).
+    pub on_rest: bool,
 }
 
 impl Default for Autosave {
     fn default() -> Self {
-        Self { interval: Some(Duration::from_secs(600)), elapsed: Duration::ZERO }
+        Self { interval: Some(Duration::from_secs(600)), elapsed: Duration::ZERO, on_travel: ON_TRAVEL.default_value(), on_rest: ON_REST.default_value() }
     }
 }
+
+/// A moment the game asks for an autosave at (save.md "Autosave triggers"); [`Autosave`]'s switch
+/// for it decides. The request then goes through the gate like any autosave (pending while refused,
+/// held while blocked, dropped by a load).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutosaveTrigger {
+    /// The player arrived through a door or a travel (never a load's own move).
+    Travel,
+    /// A rest or wait ended.
+    Rest,
+}
+
+const SKYRIM_PREFS: &str = "Skyrim SkyrimPrefs.ini [MAIN] bSaveOnTravel / bSaveOnRest / bSaveOnWait, default 1 (stepmodifications.org Guide:SkyrimPrefs_INI/MAIN)";
+
+/// `save.autosave.on_travel`: autosave on arriving through a door or a travel.
+pub const ON_TRAVEL: Def<bool> = def!(bool "save.autosave.on_travel" = true)
+    .help("Autosave when the player arrives through a door or a travel (never on a load)")
+    .source(Source::Reference(SKYRIM_PREFS));
+/// `save.autosave.on_rest`: autosave when a rest or wait ends.
+pub const ON_REST: Def<bool> = def!(bool "save.autosave.on_rest" = true)
+    .help("Autosave when a rest or wait ends")
+    .source(Source::Reference(SKYRIM_PREFS));
+
+/// This crate's tunables, for the game's catalog.
+pub const TUNABLES: &[&dyn AnyDef] = &[&ON_TRAVEL, &ON_REST];
 
 /// Sections of the loaded save that no provider knows (a missing mod's), written back unchanged.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -470,6 +522,7 @@ impl Plugin for SfSavePlugin {
             .add_message::<LoadRequest>()
             .add_message::<SaveDone>()
             .add_message::<LoadDone>()
+            .add_message::<AutosaveTrigger>()
             .init_resource::<SaveSections>()
             .init_resource::<SaveStorage>()
             .init_resource::<SaveSession>()
@@ -481,9 +534,27 @@ impl Plugin for SfSavePlugin {
             .init_resource::<sections::BlobVersions>()
             .init_resource::<LoadTransition>()
             .init_resource::<Runner>()
-            .add_systems(First, tick_play_time)
+            .add_systems(First, (tick_play_time, autosave_triggers).chain())
             .add_systems(FixedLast, count_tick)
             .add_systems(Last, drive.in_set(SaveSystems));
+        app.register_tunables(TUNABLES);
+        let _bound = app.add_tunable(&ON_TRAVEL).bind_resource(|a: &mut Autosave, v| a.on_travel = v);
+        let _bound = app.add_tunable(&ON_REST).bind_resource(|a: &mut Autosave, v| a.on_rest = v);
+    }
+}
+
+/// The game's [`AutosaveTrigger`]s whose switch is on → one autosave request; the timer restarts.
+fn autosave_triggers(mut triggers: MessageReader<AutosaveTrigger>, mut auto: ResMut<Autosave>, mut out: MessageWriter<SaveRequest>) {
+    let mut wanted = false;
+    for t in triggers.read() {
+        wanted |= match t {
+            AutosaveTrigger::Travel => auto.on_travel,
+            AutosaveTrigger::Rest => auto.on_rest,
+        };
+    }
+    if wanted {
+        auto.elapsed = Duration::ZERO;
+        out.write(SaveRequest::slot(SaveReason::Auto));
     }
 }
 
@@ -837,8 +908,9 @@ fn start_save(world: &mut World, runner: &mut Runner) {
         return;
     }
     let Some(req) = runner.saves.pop_front() else { return };
-    let can_save = world.resource::<SaveGate>().can_save.clone();
-    if let Some(Err(why)) = can_save.map(|f| f(world, req.reason)) {
+    let gate = world.resource::<SaveGate>();
+    let (refusal, can_save) = (gate.refusal().map(str::to_owned), gate.can_save.clone());
+    if let Some(why) = refusal.or_else(|| can_save.and_then(|f| f(world, req.reason).err())) {
         if req.reason == SaveReason::Auto {
             // Pending, not dropped (C8): reported once, then re-asked every AUTOSAVE_RETRY.
             let first = runner.auto_retry.is_none();

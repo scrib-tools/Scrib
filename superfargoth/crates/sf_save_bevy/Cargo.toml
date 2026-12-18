@@ -56,6 +56,9 @@ sf_weather.workspace = true
 sf_wind.workspace = true
 sf_world.workspace = true
 sf_script_bevy = { workspace = true, optional = true }
+# The autosave trigger switches (`save.autosave.on_*`), bound into `Autosave`.
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
