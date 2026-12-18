@@ -364,7 +364,19 @@ that lands disarms it and restores the least tier. Test: `the_armed_knockdown_bl
 As built 2026-11-05 (hits and deaths of walkers: the `RagdollTakeover` hook, Delirium `HitRules`, measured pushes, corpses;
 PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-history.md#ragdoll-routing-as-built-2026-11-05).
 
-### Creature fighters: design (C6f second half, 2026-12-18, not built)
+### Creature fighters: design (C6f second half, 2026-12-18; as built 2026-12-18, headless, not seen by the owner)
+
+**As built** (`mw_player_bevy/src/creature_fighters.rs`, `npc_fighters::promote`): as below, plus what the first run
+found. The generated rows had no `sweep_m` / `arc_deg`, so no attack was ever legal (`|bearing| <= arc/2 = 0`): each kept
+attack's reach is now measured at promotion (combat-npc.md "Baked reach") by `sf_combat::npc::MoveGeometry::measure` from
+the strike joint's socket track over the cooked hit window (sweep = farthest horizontal point + strike radius, arc = yaw
+span + `defaults.turn` x startup) and carried in `RigMove.sweep_m` / `arc_deg` (a species file replaces it). `Target`
+rigs get a reactions-only sheet (struck, react, die, never attack); a rig whose sheet fails (bad template or species
+file) stays a walker, logged once, never a panic. Tests: `tests_npc::a_struck_creature_fights_back_with_its_own_attacks_and_dies`,
+`..._is_a_target_that_reacts`, `..._rig_sheet_fails_stays_a_walker`; vanilla `attack_windows_real_install::vanilla_creature_rigs_build_their_sheets`
+(kagouti 0.97 / 0.61 / 0.81 m, one lunge = attack1; draugr hits synthesised). `Hit1`, `Knockdown`, `Knockout@tail` in the
+creature graph's `slot_clips` need a re-bake before a creature reacts on its own clips in the game.
+
 
 Read in code the same day; the next builder builds against it. Facts it rests on: creature walkers spawn and animate
 (`mw_walkers_bevy/src/walkers.rs:611`, graph `mw_creature.animgraph.ron` with a `full` montage slot and `Attack1-3` in its
