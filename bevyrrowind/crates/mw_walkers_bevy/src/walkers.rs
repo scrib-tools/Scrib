@@ -728,6 +728,10 @@ pub(crate) fn attach(
             // one times the race height.
             let height = if setup.fit_to_body { params.height } else { params.height * body_scale.y };
             e.try_insert((AiActor(ActorKey(p.0.0)), crate::sight::observer(height)));
+            // MA10a: its Fight rating decides whether it attacks the player on sight.
+            if let Some(fight) = fight_setting_of(&content, id, !matches!(setup.mode, MoverMode::Ground)) {
+                e.try_insert(fight);
+            }
         }
         let walk_speed = setup.speed;
         let wanders = setup.wander.is_some();
@@ -747,6 +751,25 @@ pub(crate) fn attach(
             ));
         }
     }
+}
+
+/// The record values the Fight rating's on-sight rule reads (`MA10a`), from the NPC or creature `id` shows (a leveled
+/// list as the one it picks).
+fn fight_setting_of(content: &WalkerContent, id: &RecordId, ignore_height: bool) -> Option<crate::fight_sight::FightSetting> {
+    let picked = mw_actors::leveled_pick(&content.db, id).map(|(_, picked)| picked);
+    let id = picked.as_ref().unwrap_or(id);
+    // `tes3` reads Fight signed; the ESM field is a byte.
+    #[allow(clippy::cast_sign_loss)]
+    let fight = |f: i8| i32::from(f as u8);
+    if let Some(npc) = content.db.get::<Npc>(id) {
+        return Some(crate::fight_sight::FightSetting {
+            fight: fight(npc.ai_data.fight),
+            disposition: i32::from(npc.data.disposition),
+            npc: true,
+            ignore_height,
+        });
+    }
+    content.db.get::<Creature>(id).map(|c| crate::fight_sight::FightSetting { fight: fight(c.ai_data.fight), disposition: 50, npc: false, ignore_height })
 }
 
 /// A wanderer's [`Walker`] and its [`Avoider`] as [`attach`] gives them at spawn (and the
@@ -2229,6 +2252,10 @@ mod search_tests;
 #[cfg(test)]
 #[path = "combat_walk_tests.rs"]
 mod combat_walk_tests;
+
+#[cfg(test)]
+#[path = "fight_sight_tests.rs"]
+mod fight_sight_tests;
 
 #[cfg(test)]
 #[path = "directive_drive_tests.rs"]

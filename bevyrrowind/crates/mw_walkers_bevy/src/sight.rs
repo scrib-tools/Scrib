@@ -68,6 +68,8 @@ pub fn add<G: GroundProbe + Resource>(app: &mut App) {
     crate::hurt::add(app);
     // The world's changes as concerns, their witnesses asked at event time (AI19c).
     crate::concerns::add::<G>(app);
+    // The Fight rating as hostility on sight (MA10a).
+    crate::fight_sight::add(app);
 }
 
 /// The observer of an actor whose standing height is `height_m` (feet to crown, meters).
