@@ -273,3 +273,46 @@ fn the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys() {
         println!("C4 {name}: {:.3} s, hit {:.3}-{:.3} s (move time)", spec.length.secs(), spec.hits[0].start.secs(), spec.hits[0].end.secs());
     }
 }
+
+/// C6f on the real data (combat-adapter.md "Creatures (C6f)", "Creature fighters: design"): the creature template cut
+/// to vanilla rigs and cooked from each `AttackN` group's own keys and root travel, as `mw_player_bevy::creature_fighters`
+/// builds it at promotion. The kagouti keeps its three attacks, compiles, and its one charged lunge is `Attack1` (0.97 m,
+/// the `AN32b` survey; `Attack3`'s 0.81 m is over the threshold too, but one lunge per sheet); the draugr's attacks have no
+/// `Hit` key (synthesised, noted); travels are printed.
+#[test]
+#[ignore = "needs Morrowind data"]
+fn vanilla_creature_rigs_build_their_sheets() {
+    use mw_combat::creature::{AttackClip, LUNGE_M, build_rig_sheet, generate_tactics};
+    use sf_combat::tokens::TokenKind;
+    let Some(l) = load() else { return };
+    let p = WindowParams::default();
+    let template = sf_combat::SheetDef::from_ron(&mw_combat::CREATURE_SHEET).expect("the template parses");
+    for (model, id, attacks, charged) in [("r\\LeastKagouti.NIF", "kagouti", 3, Some("attack1")), ("r\\cr_draugr.nif", "draugr", 3, None)] {
+        let set = creature(&l, model, false).unwrap_or_else(|| panic!("{model} loads"));
+        let cooked = |name: &str| -> Option<(CreatureKeys, sf_anim::Clip)> {
+            let (animation, g, raw) = group_keys(&set.animations, name)?;
+            let keys = CreatureKeys::parse(raw.iter().map(|(t, w)| (*t, w.as_str()))).ok()?;
+            let clip = cook_clip(&set.skeleton, &animation.source_clip(&g), &mw_anim::clip_rules(&g), &CookSettings::default()).ok()?;
+            Some((keys, clip))
+        };
+        let attack = |name: &str| {
+            let (keys, clip) = cooked(name)?;
+            let at = keys.hit.unwrap_or(keys.stop * p.creature_hit_frac) - keys.start;
+            let travel = clip.root_at(at).0 - clip.root_at(0.0).0;
+            Some(AttackClip { keys, travel_m: travel.x.hypot(travel.z) })
+        };
+        let has = |name: &str| group_keys(&set.animations, name).is_some();
+        let rs = build_rig_sheet(&template, id, &has, &attack, &p);
+        eprintln!("{id}: {:?} notes {:?}", rs.moves, rs.notes);
+        assert_eq!(rs.moves.len(), attacks, "{id}: {:?}", rs.notes);
+        let len = |slot: &str| rs.bound.iter().find(|(s, _)| s == slot).and_then(|(_, c)| cooked(c)).map(|(_, c)| c.duration);
+        let sheet = sf_combat::compile(&rs.def, &len).unwrap_or_else(|e| panic!("{id}: {e:?}"));
+        assert!(rs.moves.iter().all(|m| sheet.moves.moves.contains_key(&sheet.rule_key(&m.key))), "{id}: every attack compiles");
+        let t = generate_tactics(id, &rs.moves, LUNGE_M.default_value());
+        let lunges: Vec<_> = t.rows.iter().filter(|r| r.token == Some(TokenKind::Charged)).map(|r| r.mov.as_str()).collect();
+        assert_eq!(lunges.first().copied(), charged, "{id}: {:?}", rs.moves);
+        if id == "draugr" {
+            assert_eq!(rs.notes.iter().filter(|n| n.contains("no Hit key")).count(), 3, "{:?}", rs.notes);
+        }
+    }
+}
