@@ -209,7 +209,10 @@ fn shipped_pose_moves_parse_and_are_used() {
     for name in &shipped {
         assert!(used.contains(&name.as_str()), "{name}: no slot plays it");
     }
-    assert_eq!(used.len(), shipped.len(), "one slot per move");
+    // A slot variant may reuse a move (`dodge.backstep.fat` plays `pose:backstep`): every move is used, none is unknown.
+    used.sort_unstable();
+    used.dedup();
+    assert_eq!(used.len(), shipped.len(), "every shipped move is used, and only those");
     assert_eq!(manifest.poses().into_iter().collect::<Vec<_>>(), shipped);
 }
 
