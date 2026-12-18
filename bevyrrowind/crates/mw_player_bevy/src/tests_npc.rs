@@ -490,3 +490,101 @@ fn a_struck_npc_that_fights_back_engages_and_swings_at_the_player() {
     let swings: Vec<u32> = app.world().resource::<Log>().starts.iter().filter(|(t, e, m)| *e == npc && *m == light1 && *t > t0).map(|s| s.0).collect();
     assert!(swings.first().is_some_and(|&t| t <= t0 + 240), "the NPC swings within 4 s of the hit (tick {t0}): {swings:?}");
 }
+
+// --- Creature fighters (C6f) ---------------------------------------------------------------------
+
+/// A creature rig on the biped fixture: one walk clip (1.4 m/s, 1 s) under the full-body slot, played as each of
+/// `slot_clips` with an `attack.hit` key at 0.4 s (the rig's own `Hit` key; 0.56 m of travel to it, under the lunge).
+fn creature_asset(slot_clips: &[&str]) -> Arc<sf_anim_bevy::AnimAsset> {
+    struct OneClip(Clip);
+    impl sf_anim_graph::CompileSource for OneClip {
+        fn clip(&mut self, reference: &str) -> Result<(sf_bake::ProductKey, Clip), String> {
+            Ok((sf_bake::ProductKey::new("anim.cook", reference), self.0.clone()))
+        }
+        fn subgraph(&mut self, _: &str) -> Result<sf_anim_graph::asset::GraphAsset, String> {
+            Err("none".into())
+        }
+    }
+    let skeleton = sf_anim::fixtures::biped();
+    let src = sf_anim::fixtures::gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
+    let mut clip = sf_anim::cook_clip(&skeleton, &src, &sf_anim::ClipRules::default(), &sf_anim::CookSettings::default()).unwrap();
+    clip.events.push(sf_anim::Event::point(0.4, mw_anim::events::ATTACK_HIT));
+    let names: Vec<String> = slot_clips.iter().map(|c| format!("{c:?}")).collect();
+    let ron = format!(
+        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: [{}])"#,
+        mw_graphs::names::slots::FULL,
+        names.join(", ")
+    );
+    let graph = sf_anim_graph::compile_str("creature", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();
+    let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
+    Arc::new(sf_anim_bevy::AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
+}
+
+/// A wandering creature walker of `skeleton` `dist` m ahead of the player, facing it, its rig `asset` on its body.
+fn creature(app: &mut App, player: Entity, dist: f32, skeleton: &str, asset: Arc<sf_anim_bevy::AnimAsset>) -> Entity {
+    let root = walker(app, player, dist);
+    let body = app.world().get::<CharacterBody>(root).unwrap().body;
+    let mut character = app.world().get::<CharacterBody>(root).unwrap().clone();
+    character.skeleton = skeleton.into();
+    app.world_mut().entity_mut(root).insert((Character::record(mw_actors::CREATURE_KIND, RecordId::new(skeleton)), character));
+    app.world_mut().entity_mut(body).insert(sf_anim_bevy::Animator::new(asset));
+    root
+}
+
+/// C6f end to end: a creature walker struck by the player is promoted with its rig's own sheet (the framework's `loco`
+/// idle, its sheet's stats), its temperament engages it, it presses one of its own `attackN` moves, the strike volume
+/// (a zero-length segment on its strike joint) lands on the player, and lethal hits kill it like an NPC fighter.
+#[test]
+fn a_struck_creature_fights_back_with_its_own_attacks_and_dies() {
+    use sf_combat_bevy::npc::NpcEngage;
+    let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+    let asset = creature_asset(&["Attack1", "Attack2", "Attack3", "Hit1"]);
+    let crab = creature(&mut app, player, 1.2, "kagouti", asset);
+    app.world_mut().entity_mut(crab).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    let w = app.world();
+    assert!(w.get::<NpcFighter>(crab).is_some() && w.get::<Mover>(crab).is_none(), "promoted by the drawn sword");
+    let c = w.get::<ActionCharacter>(crab).unwrap();
+    assert_eq!(c.state.mov, RuleKey::of("loco"), "idle in the framework's loco rule");
+    let rig = c.state.mode.moveset.expect("a moveset");
+    assert_ne!(Some(rig), w.resource::<PlayerCombat>().sheet.as_ref().map(|s| s.key), "its own sheet, not the player's");
+    assert_eq!(health(&app, crab), NPC_POOLS[0], "its sheet's health");
+
+    let hits = strike(&mut app, crab, 1, 6);
+    let (t0, _) = *hits.first().expect("the player's hit");
+    // Until its first bite lands (at most 5 s): the player keeps its health for the end.
+    let bitten = |app: &App| app.world().resource::<Log>().hits.iter().any(|(_, h)| h.attacker == crab && h.defender == player);
+    for _ in 0..300 {
+        frames(&mut app, 1);
+        if bitten(&app) {
+            break;
+        }
+    }
+    let me = app.world().get::<ActionCharacter>(player).unwrap().id;
+    assert_eq!(app.world().get::<NpcEngage>(crab).map(|e| e.target), Some(Some(me)), "engaged with the player");
+    let attacks = ["kagouti.attack1", "kagouti.attack2", "kagouti.attack3"].map(RuleKey::of);
+    let log = app.world().resource::<Log>();
+    let own: Vec<_> = log.starts.iter().filter(|(t, e, m)| *e == crab && *t > t0 && attacks.contains(m)).collect();
+    assert!(!own.is_empty(), "the creature starts one of its own attacks: {:?}", log.starts.iter().filter(|s| s.1 == crab).collect::<Vec<_>>());
+    let bitten: Vec<_> = log.hits.iter().filter(|(_, h)| h.attacker == crab && h.defender == player).collect();
+    assert!(!bitten.is_empty(), "its strike lands on the player: attacks {own:?}");
+
+    let hits = strike(&mut app, crab, 3, 12);
+    assert!(hits.len() >= 3, "{hits:?}");
+    frames(&mut app, 5);
+    assert!(app.world().resource::<Log>().died.contains(&crab));
+    assert!(app.world().get::<Dead>(crab).is_some(), "the walkers' Kill landed");
+}
+
+/// A creature whose rig has nothing to swing (no `Attack1`) is never promoted, and nothing panics: it stays a walker.
+#[test]
+fn a_creature_rig_with_no_attacks_stays_a_walker() {
+    let (mut app, player) = armed();
+    let asset = creature_asset(&["Idle2", "Hit1"]);
+    let raven = creature(&mut app, player, 1.2, "raven", asset);
+    tap_f(&mut app);
+    frames(&mut app, 30);
+    let w = app.world();
+    assert!(w.get::<NpcFighter>(raven).is_none() && w.get::<Mover>(raven).is_some(), "still a walker");
+}

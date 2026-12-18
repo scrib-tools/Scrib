@@ -282,3 +282,15 @@ fn table_and_state_round_trip() {
     let back: NpcState = postcard::from_bytes(&postcard::to_allocvec(&state).unwrap()).unwrap();
     assert_eq!(back, state);
 }
+
+/// C6f: a strike volume's geometry from its sampled points. A bite 0.5 m ahead swinging from 30° left to 30° right,
+/// radius 0.25, 90° of startup turn: sweep = the farthest point + the radius, arc = the 60° span + the turn.
+#[test]
+fn a_strike_volume_measures_its_sweep_and_arc() {
+    let at = |deg: f32, d: f32| glam::Vec3::new(deg.to_radians().sin() * d, 1.0, deg.to_radians().cos() * d);
+    let g = MoveGeometry::measure(0.3, [at(-30.0, 0.5), at(0.0, 0.4), at(30.0, 0.5)], 0.25, 90.0);
+    assert!((g.sweep_m - 0.75).abs() < 1e-5 && (g.arc_deg - 150.0).abs() < 1e-3 && g.travel_m == 0.3, "{g:?}");
+    // A zero-length strike at the root (no bearing): only the radius and the turn; never more than a full turn.
+    let g = MoveGeometry::measure(-1.0, [glam::Vec3::ZERO], 0.35, 720.0);
+    assert_eq!((g.travel_m, g.sweep_m, g.arc_deg), (0.0, 0.35, 360.0));
+}

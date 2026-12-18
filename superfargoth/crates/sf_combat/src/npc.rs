@@ -317,6 +317,33 @@ pub struct MoveGeometry {
     pub arc_deg: f32,
 }
 
+impl MoveGeometry {
+    /// A move's geometry measured from its strike volume (spec "Baked reach"): `points` are the volume's segment ends in
+    /// the character's root frame (+Z forward) at sampled times inside its hit windows, `radius_m` the volume's radius,
+    /// `turn_deg` the turn its startup allows (its turn rate × startup). `sweep_m` = the farthest horizontal point plus the
+    /// radius; `arc_deg` = the points' yaw span plus `turn_deg`, at most a full turn.
+    #[must_use]
+    pub fn measure(travel_m: f32, points: impl IntoIterator<Item = glam::Vec3>, radius_m: f32, turn_deg: f32) -> Self {
+        // tunables: const (below this a point has no meaningful bearing; a unit floor, not a feel value)
+        const NO_BEARING_M: f32 = 1e-3;
+        let (mut far, mut lo, mut hi) = (0.0_f32, f32::INFINITY, f32::NEG_INFINITY);
+        for p in points {
+            let flat = glam::Vec2::new(p.x, p.z);
+            let d = flat.length();
+            if !d.is_finite() {
+                continue;
+            }
+            far = far.max(d);
+            if d > NO_BEARING_M {
+                let yaw = flat.x.atan2(flat.y).to_degrees();
+                (lo, hi) = (lo.min(yaw), hi.max(yaw));
+            }
+        }
+        let span = if hi >= lo { hi - lo } else { 0.0 };
+        Self { travel_m: travel_m.max(0.0), sweep_m: far + radius_m.max(0.0), arc_deg: (span + turn_deg.max(0.0)).min(360.0) }
+    }
+}
+
 impl Tactics {
     /// Parses a table (`Option` fields take a bare value; unknown fields, such as C6f's `phases`,
     /// are ignored for now).

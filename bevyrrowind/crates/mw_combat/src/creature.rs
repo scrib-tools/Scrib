@@ -150,11 +150,14 @@ pub fn shipped_tactics() -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-/// One generated sheet move: its key and the root travel the bake measured (m).
-#[derive(Clone, Debug, PartialEq)]
+/// One generated sheet move: its key, the root travel the bake measured (m), and its strike volume's sweep (m) and arc
+/// (degrees) as the host measured them (`sf_combat::npc::MoveGeometry::measure`; 0 until it has).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RigMove {
     pub key: String,
     pub travel_m: f32,
+    pub sweep_m: f32,
+    pub arc_deg: f32,
 }
 
 /// The default tactics of a rig sheet (`sheet` key, `moves` in `Attack1..N` order): a `Melee` row of weight 1 per move;
@@ -180,7 +183,7 @@ pub fn generate_tactics(sheet: &str, moves: &[RigMove], lunge_m: f32) -> Tactics
                 mov: m.key.clone(),
                 token: Some(if charged { TokenKind::Charged } else { TokenKind::Melee }),
                 whiff: charged.then_some(Whiff::WallStagger),
-                reach: Some(sf_combat::npc::MoveGeometry { travel_m: m.travel_m.max(0.0), ..Default::default() }),
+                reach: Some(sf_combat::npc::MoveGeometry { travel_m: m.travel_m.max(0.0), sweep_m: m.sweep_m, arc_deg: m.arc_deg }),
                 ..TacticRow::default()
             }
         })
@@ -202,7 +205,7 @@ mod tactics_tests {
     use super::*;
 
     fn moves(travel: &[f32]) -> Vec<RigMove> {
-        travel.iter().enumerate().map(|(i, &t)| RigMove { key: format!("attack{}", i + 1), travel_m: t }).collect()
+        travel.iter().enumerate().map(|(i, &t)| RigMove { key: format!("attack{}", i + 1), travel_m: t, ..RigMove::default() }).collect()
     }
 
     fn charged(t: &Tactics) -> Vec<&str> {
@@ -307,7 +310,7 @@ pub fn build_rig_sheet(template: &SheetDef, id: &str, has_clip: &dyn Fn(&str) ->
             h.window = (cooked.hit.0, At::Secs(cooked.hit.1));
         }
         m.hits.truncate(1);
-        moves.push(RigMove { key: key.clone(), travel_m: a.travel_m });
+        moves.push(RigMove { key: key.clone(), travel_m: a.travel_m, ..RigMove::default() });
     }
     for k in &dropped {
         def.moves.remove(k);

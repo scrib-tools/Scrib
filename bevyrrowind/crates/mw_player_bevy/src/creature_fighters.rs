@@ -103,7 +103,8 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
     #[allow(clippy::cast_precision_loss)]
     let hz = sf_action::TICK_HZ as f32;
     let mut sockets = Vec::new();
-    for mv in &rs.moves {
+    let mut moves: Vec<RigMove> = rs.moves.clone();
+    for mv in &mut moves {
         let Some(slot) = rs.def.moves.get(&mv.key).and_then(|m| m.slots.first()) else { continue };
         let Some(clip) = rs.bound.iter().find(|(s, _)| s == slot).and_then(|(_, c)| clip_of(c)) else { continue };
         let at = hit_s(clip).unwrap_or(clip.duration * params.creature_hit_frac);
@@ -111,12 +112,27 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
             notes.push(format!("{id}: {slot} has no strike joint"));
             continue;
         };
-        sockets.push((SlotKey::of(slot), sf_anim::sample_socket_track(&asset.skeleton, clip, joint, hz)));
+        let track = sf_anim::sample_socket_track(&asset.skeleton, clip, joint, hz);
+        // Its reach for the picker (combat-npc.md "Baked reach"): the strike volume over the hit window, the startup turn.
+        if let Some(spec) = sheet.moves.moves.get(&sheet.rule_key(&mv.key))
+            && let (Some(a), Some(b)) = (spec.hits.iter().map(|h| h.start).min(), spec.hits.iter().map(|h| h.end).max())
+        {
+            let (a, b) = (a.secs(), b.secs().max(a.secs()));
+            let w = &sheet.weapon;
+            let samples = (0..=HIT_SAMPLES).map(|i| a + (b - a) * f32::from(i) / f32::from(HIT_SAMPLES));
+            let points: Vec<_> = samples.flat_map(|t| [track.point(t, w.a), track.point(t, w.b)]).collect();
+            let g = sf_combat::npc::MoveGeometry::measure(mv.travel_m, points, w.radius, template.defaults.turn * a);
+            (mv.sweep_m, mv.arc_deg) = (g.sweep_m, g.arc_deg);
+        }
+        sockets.push((SlotKey::of(slot), track));
     }
-    let moves: &[RigMove] = &rs.moves;
-    let tactics = tactics_for(&id, moves, lunge_m, files.creature_tactics.get(&id).map(String::as_str)).map_err(|e| format!("tactics {id}: {e}"))?;
+    let tactics = tactics_for(&id, &moves, lunge_m, files.creature_tactics.get(&id).map(String::as_str)).map_err(|e| format!("tactics {id}: {e}"))?;
     Ok(RigBuild { sheet, clips, tactics, sockets, names, notes })
 }
+
+/// Points sampled across a hit window to measure a strike's reach (the ends included).
+// tunables: const (sampling density of a load-time measurement; the socket track itself is at the tick rate)
+const HIT_SAMPLES: u8 = 8;
 
 /// What registering a rig touches (module docs).
 #[derive(SystemParam)]

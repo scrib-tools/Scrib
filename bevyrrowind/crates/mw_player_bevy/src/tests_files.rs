@@ -21,6 +21,8 @@ fn without_a_mod_the_vfs_serves_the_shipped_files() {
     let files = PlayerFiles::from_vfs(&vfs_with(MemSource::new("empty-mod"))).expect("the base files are there");
     let shipped = PlayerFiles::from_base();
     assert_eq!((&files.sword_1h, &files.tactics, &files.rules), (&shipped.sword_1h, &shipped.tactics, &shipped.rules));
+    assert!(!files.creature_sheet.is_empty(), "the creature template is served");
+    assert_eq!((&files.creature_sheet, &files.creature_tactics), (&shipped.creature_sheet, &shipped.creature_tactics));
 }
 
 #[test]
