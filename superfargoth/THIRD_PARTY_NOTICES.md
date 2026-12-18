@@ -548,3 +548,40 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Swash (shallow-water beach: solver, surf, foam, swell, sea; assets)
+
+- Source: Swash (https://github.com/Zicore/swash), commit `3ff9796`. Code ported: `src/sim/water.wgsl`, `src/sim/surf.wgsl`,
+  `src/sim/Water.ts`, `src/sim/World.ts`, `src/sim/SolidMap.ts`, `src/ocean/longwaves.ts`, `src/ocean/seaSample.ts`,
+  `src/shaders/foam.wgsl`, `src/shaders/noise.wgsl`, `src/app/contracts.ts`, `src/app/quality.ts`, later slices the files
+  `superfargoth/docs/specs/shore-sim.md` lists. Rewritten in Rust and WESL in `crates/sf_shore` and `crates/sf_shore_bevy`;
+  each module doc cites its Swash file; the changes are listed in the spec ("Where we differ from Swash").
+- Licence: MIT. "Copyright (c) 2026 Zicore". Full text below.
+- Assets (later slices, when copied): stones, shells and driftwood from Poly Haven scans (CC0, https://polyhaven.com/license),
+  reshaped by Swash's pipeline; pebbles, scallop, cockle and snail shells and `detail.ktx2` procedural (MIT, Swash); plants grown
+  by TreeGen Studio (MIT, Copyright (c) 2026 SamG-Coder and contributors), fern = Poly Haven fern_02 (CC0). Per Swash's
+  `CREDITS.md`.
+
+```
+MIT License
+
+Copyright (c) 2026 Zicore
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

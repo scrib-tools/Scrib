@@ -1,0 +1,16 @@
+[package]
+name = "sf_shore"
+description = "Bevy-free core of the simulated shore (a port of Swash, MIT): its settings and tunables, the square's placement on a level, the swell components and the CPU twins of the sea and time step functions (shore-sim.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+glam.workspace = true
+sf_tunables.workspace = true
+
+[lints]
+workspace = true

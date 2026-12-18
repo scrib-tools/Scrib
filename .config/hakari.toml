@@ -47,6 +47,7 @@ workspace-members = [
     "sf_camera",
     "sf_character",
     "sf_combat",
+    "sf_shore",
     "sf_console",
     "sf_controller",
     "sf_coords",

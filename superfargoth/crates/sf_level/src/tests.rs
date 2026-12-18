@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::{Level, LevelError, Material, Shape};
+use crate::{Level, LevelError, LevelShore, Material, Shape};
 
 const SAMPLE: &str = r#"
 (
@@ -260,6 +260,26 @@ fn ai_actors_and_named_placed_records_are_checked() {
         ],
         "{problems:#?}"
     );
+}
+
+#[test]
+fn a_shore_parses_with_its_defaults_and_needs_a_sea() {
+    let with = |extra: &str| {
+        format!("(name: \"s\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))]{extra})")
+    };
+    let problems = |extra: &str| match Level::parse(&with(extra)) {
+        Err(LevelError::Invalid { problems, .. }) => problems,
+        other => panic!("{extra} accepted: {other:?}"),
+    };
+    let sea = ", sea: Some((level: 0, wind: 12, toward: (1, 0), cell: 1))";
+    let level = Level::parse(&with(&format!("{sea}, shore: Some((at: (-12, 46)))"))).expect("a shore parses");
+    let shore = level.shore.expect("the shore");
+    assert!((shore.size - LevelShore::DEFAULT_SIZE).abs() < f32::EPSILON);
+    assert_eq!(shore.seaward_of(&level.sea.expect("the sea")), glam::Vec2::new(-1.0, 0.0));
+    let turned = Level::parse(&with(&format!("{sea}, shore: Some((at: (0, 0), size: 40, seaward: (0, 2)))"))).expect("parses");
+    assert_eq!(turned.shore.expect("the shore").seaward_of(&turned.sea.expect("the sea")), glam::Vec2::new(0.0, 1.0));
+    assert_eq!(problems(", shore: Some((at: (0, 0)))"), ["shore: needs a sea"]);
+    assert_eq!(problems(&format!("{sea}, shore: Some((at: (0, 0), size: 0))")), ["shore: needs a finite middle, a size > 0 and a way to the sea that is not 0"]);
 }
 
 /// MQ19: a step list parses with its defaults (walk speed, once clips, no anchor), is checked (spawns,

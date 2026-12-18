@@ -9731,6 +9731,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_shore"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "sf_tunables",
+]
+
+[[package]]
 name = "sf_sky"
 version = "0.1.0"
 dependencies = [

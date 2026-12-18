@@ -85,6 +85,9 @@ pub struct Level {
     /// An open sea at the level's edge with its swell (see [`LevelSea`]); `None`: no sea. Not with `water`.
     #[serde(default)]
     pub sea: Option<LevelSea>,
+    /// A simulated shore on the sea (see [`LevelShore`]); `None`: the sea's shore is not simulated. Needs `sea`.
+    #[serde(default)]
+    pub shore: Option<LevelShore>,
     /// The start camera gets the host's outdoor surface layer (shelter maps and what reads them,
     /// such as sky visibility), as an exterior camera does; off: it does not (the default, so a
     /// level pays for it only when it shows it). Opaque here, like `weather`.
@@ -119,6 +122,38 @@ pub struct LevelSea {
     pub toward: Vec2,
     /// Spacing of the grid the shore is worked out on, metres.
     pub cell: f64,
+}
+
+/// A square of the sea's shore that the host simulates (water running up and down the beach, surf, foam carried by the
+/// flow; the shore spec of the host). `at` is the square's middle, world (x, z); `size` its side, metres; `seaward` the
+/// way from the beach to the open sea, world (x, z), any length but 0 (default: against the sea's `toward`). This crate
+/// only carries the numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelShore {
+    /// The square's middle, world (x, z), metres.
+    pub at: Vec2,
+    /// The square's side, metres.
+    #[serde(default = "LevelShore::default_size")]
+    pub size: f32,
+    /// The way to the open sea, world (x, z); `None`: against the sea's `toward`.
+    #[serde(default)]
+    pub seaward: Option<Vec2>,
+}
+
+impl LevelShore {
+    /// The side when a level gives none: 72 m, the simulated square of the shore's source (Swash `DOMAIN`,
+    /// `src/app/contracts.ts:7` at 3ff9796). // tunables: const (a format default; the level file sets its own)
+    pub const DEFAULT_SIZE: f32 = 72.0;
+
+    fn default_size() -> f32 {
+        Self::DEFAULT_SIZE
+    }
+
+    /// The way to the open sea for `sea`: `seaward` when given, else against the sea's `toward`; unit length.
+    pub fn seaward_of(&self, sea: &LevelSea) -> Vec2 {
+        self.seaward.unwrap_or(-sea.toward).normalize_or_zero()
+    }
 }
 
 /// A character at a spawn point. `id`, `outfit` and the action's names are
@@ -571,6 +606,14 @@ impl Level {
             }
             if !(sea.level.is_finite() && sea.wind.is_finite() && sea.wind >= 0.0 && sea.toward.is_finite() && sea.toward.length() > 0.0 && sea.cell.is_finite() && sea.cell > 0.0) {
                 out.push("sea: needs a finite level, a wind >= 0, a way it blows and a cell > 0".to_owned());
+            }
+        }
+        if let Some(shore) = self.shore {
+            if self.sea.is_none() {
+                out.push("shore: needs a sea".to_owned());
+            }
+            if !(shore.at.is_finite() && shore.size.is_finite() && shore.size > 0.0 && shore.seaward.is_none_or(|s| s.is_finite() && s.length() > 0.0)) {
+                out.push("shore: needs a finite middle, a size > 0 and a way to the sea that is not 0".to_owned());
             }
         }
         out.extend(self.land.iter().flat_map(Land::problems).map(|p| format!("land: {p}")));
