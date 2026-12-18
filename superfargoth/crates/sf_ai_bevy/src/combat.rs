@@ -33,12 +33,13 @@ use sf_ai::{
     ActorKey, ArbiterState, AttackAnswer, CombatConfig, CombatMethod, CombatTarget, Hostilities, PerceptClock, PerceptTarget, Pin,
     TargetCandidate, answer_attack, arbitrate, choose_target, combat_method, engageable, target_score,
 };
-use sf_controller_bevy::{Dormant, Mover};
+use sf_controller_bevy::Dormant;
 use sf_coords::WorldPos;
 use sf_rpg::rules::DialogueTick;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
+use crate::body::AiBody;
 use crate::alloc::AiPin;
 use crate::barks::{ATTACK, BarkCue, BarkUrgency, cue};
 use crate::damage::source_target;
@@ -362,7 +363,7 @@ pub fn decide_combat(
             Entity,
             &AiActor,
             &AiAwareness,
-            &Mover,
+            AiBody,
             Option<&AiCombatReach>,
             Option<&mut AiCombat>,
             Option<&mut AiCombatDrive>,
@@ -377,13 +378,13 @@ pub fn decide_combat(
     let cfg = &cfg.0;
     let now = clock.clock();
     let retarget_ticks = ticks(cfg.retarget_s, now.tick_s);
-    for (entity, actor, meter, mover, reach, mut fight, mut drive, pin) in &mut actors {
+    for (entity, actor, meter, body, reach, mut fight, mut drive, pin) in &mut actors {
         let key = actor.0;
         let hostile = book.get(key);
         if hostile.is_none() && fight.is_none() {
             continue;
         }
-        let feet = mover.loco.position;
+        let feet = crate::body::loco(body).position;
         let candidates: Vec<TargetCandidate> = hostile
             .into_iter()
             .flat_map(Hostilities::iter)

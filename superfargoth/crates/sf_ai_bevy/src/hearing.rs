@@ -16,7 +16,7 @@
 //! update settles entries to `now` (no time passes until the next tick), and queued notifies carry
 //! their own due tick.
 //!
-//! Listeners: entities with [`AiObserver`] + [`AiAwareness`] and a `Mover`, not `Dormant` and not
+//! Listeners: entities with [`AiObserver`] + [`AiAwareness`] and a body (a `Mover`, or a fighter's `ActionBody`: [`crate::body`]), not `Dormant` and not
 //! tier 0 ([`AiTier`] `Logical`; the actors sight polls), ears at the observer's eye height; the noise's own source actor is skipped.
 //! Spaces: the noise's is [`NoiseEvent::space`], the listener's its [`AiExecutor`] worldspace; when
 //! either is unknown (a noise in the active worldspace, `space: None`, or a listener without an
@@ -49,12 +49,13 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use glam::Vec3;
 use sf_ai::{HeardNoise, NoiseKindId, Notify, PerceptTarget, Stimulus, StimulusOutcome, Tier};
-use sf_controller_bevy::{ControllerSystems, Dormant, Mover};
+use sf_controller_bevy::{ControllerSystems, Dormant};
 use sf_coords::WorldPos;
 use sf_nav::{DoorState, PathRules, WorldGraph};
 use sf_nav_bevy::{NavDoorStates, NavWorldGraph};
 use sf_world::{LinkId, Location, WorldspaceId};
 
+use crate::body::AiBody;
 use crate::AiActor;
 use crate::alloc::AiTier;
 use crate::exec::AiExecutor;
@@ -221,7 +222,7 @@ fn hear_noise(
         (
             &AiActor,
             &AiObserver,
-            &Mover,
+            AiBody,
             &mut AiAwareness,
             &mut AiSightTimer,
             Option<&AiEffectivePerception>,
@@ -252,7 +253,7 @@ fn hear_noise(
     for ev in noises.read() {
         // `MA4g`: whether the source concerns every listener (few targets carry it).
         let source_concerning = ev.source.is_some_and(|src| concerning.iter().any(|p| p.target == src));
-        for (actor, obs, mover, mut meter, mut timer, eff, tier, exec, watchful) in &mut listeners {
+        for (actor, obs, body, mut meter, mut timer, eff, tier, exec, watchful) in &mut listeners {
             // Tier 0 hears nothing (events only, ai.md "Tiers and budget").
             if ev.source == Some(PerceptTarget::Actor(actor.0)) || tier.is_some_and(|t| t.tier == Tier::Logical) {
                 continue;
@@ -264,7 +265,7 @@ fn hear_noise(
             if reach.is_nan() {
                 continue;
             }
-            let ears = mover.loco.position.offset(Vec3::Y * obs.eye_m);
+            let ears = crate::body::loco(body).position.offset(Vec3::Y * obs.eye_m);
             let (noise_ws, ear_ws) = spaces(ev.space.as_ref(), exec.map(|x| &x.worldspace), &active);
             let same = noise_ws == ear_ws;
             // Prefilter in the same space (a path is never shorter than the straight line).

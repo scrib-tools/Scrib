@@ -46,9 +46,11 @@ use sf_ai::{
     SightCache, SightCheck, SightTimer, Stimulus, StimulusOutcome, Tier, VisibilityFactors, resolve, sight_gain,
 };
 use sf_controller::{GroundHit, GroundProbe, ProbeQuery, forward};
+use sf_action_bevy::ActionBody;
 use sf_controller_bevy::{ControllerSystems, Dormant, Mover};
 use sf_coords::WorldPos;
 
+use crate::body::AiBody;
 use crate::AiActor;
 use crate::alloc::AiTier;
 use crate::detection::{AiDetectionRules, AiVisibilityFactors, check_visibility};
@@ -395,6 +397,7 @@ fn queue_sight(
         Entity,
         &Perceivable,
         Option<&Mover>,
+        Option<&ActionBody>,
         Option<&PerceivablePose>,
         Option<&AiLightExposure>,
         Option<&AiVisibilityFactors>,
@@ -405,7 +408,7 @@ fn queue_sight(
             Entity,
             &AiActor,
             &AiObserver,
-            &Mover,
+            AiBody,
             &AiAwareness,
             &mut AiSightTimer,
             Option<&AiEffectivePerception>,
@@ -427,8 +430,9 @@ fn queue_sight(
     // Grid prefilter: every target bucketed by XZ cell, sorted (cell, target) for a stable order.
     snaps.clear();
     let rules = &*rules.0;
-    for (entity, p, mover, pose, light, look, concerning) in &targets {
-        let from_mover = mover.map(|m| (m.loco.position, m.loco.motion.velocity));
+    for (entity, p, mover, action, pose, light, look, concerning) in &targets {
+        // A promoted fighter is seen at its action body (AI15c).
+        let from_mover = mover.map(|m| &m.loco).or(action.map(|a| &a.loco)).map(|l| (l.position, l.motion.velocity));
         let Some((feet, velocity)) = from_mover.or(pose.map(|q| (q.feet, q.velocity))) else { continue };
         snaps.push(TargetSnap {
             cell: cell_of(feet, cell_m),
@@ -445,7 +449,8 @@ fn queue_sight(
     }
     snaps.sort_unstable_by_key(|t| (t.cell, t.target));
 
-    for (entity, actor, obs, mover, meter, mut timer, eff, tier, watchful) in &mut observers {
+    for (entity, actor, obs, body, meter, mut timer, eff, tier, watchful) in &mut observers {
+        let mover = crate::body::loco(body);
         let period = match tier.map(|t| t.tier) {
             Some(Tier::Logical) => continue,
             Some(Tier::Reduced) => reduced_period,
@@ -456,9 +461,9 @@ fn queue_sight(
         let hostile = hostilities.as_ref().and_then(|h| h.get(actor.0));
         let dt = elapsed as f32 * clock.tick_s;
         let eff = eff.map_or(&*global, |e| &e.0);
-        let feet = mover.loco.position;
+        let feet = mover.position;
         let eye = feet.offset(Vec3::Y * obs.eye_m);
-        let facing = forward(mover.loco.motion.yaw);
+        let facing = forward(mover.motion.yaw);
         let reach = f64::from(eff.sight.lose_m.max(eff.sight.range_m).max(0.0));
         // Small: the reach over the cell size, at most the profile's 4x range clamp.
         #[allow(clippy::cast_possible_truncation)]

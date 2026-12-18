@@ -1,0 +1,133 @@
+//! `AI15c` headless tests for [`crate::fighter`]: a promoted NPC (an action body, no mover) hit by the player keeps
+//! perceiving, its combat drive engages, and the glue names the player's character in its `NpcEngage` with a steer to
+//! the standoff C6 asks for (the ring radius before C6 spoke), slowing inside `ai.combat.arrive_m`; the drive dropping
+//! removes only what the glue wrote. A walker asks to be promoted only inside its ring radius. The store override of
+//! `ai.combat.arrive_m` changes the steer.
+
+// Exact assertions on purpose (the steer is plain arithmetic on the positions handed in).
+#![allow(clippy::float_cmp)]
+
+use bevy::MinimalPlugins;
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use glam::Vec3;
+use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
+use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_combat::npc::NpcIntent;
+use sf_combat_bevy::npc::{FighterIntent, NpcEngage, NpcSteer};
+use sf_controller::MoverParams;
+use sf_coords::WorldPos;
+use sf_ids::ActorKey;
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+
+use crate::sight_tests::{CHEST, EYE, HEAD, PLAYER, Walls, app as sight_app, mover, step, wpos};
+use crate::{AiActor, AiCombat, AiConcernPlugin, AiDamaged, AiEngaged, AiFighterConfig, AiHostilities, AiObserver, AiSightPlugin, Perceivable};
+
+/// The player's character id.
+const PLAYER_ID: CharacterId = CharacterId(1);
+
+/// An action character's components at `at` facing +Z, as a promoted fighter or the player carries them.
+fn action_body(id: u64, at: Vec3) -> (ActionBody, ActionCharacter) {
+    let body = ActionBody::new(mover(at, 0.0).loco, MoverParams::default(), WorldPos::ORIGIN);
+    (body, ActionCharacter::new(CharacterId(id), ActionState::new(RuleKey::of("loco")), CharacterParams::default()))
+}
+
+fn app() -> App {
+    let mut app = sight_app(60.0);
+    app.add_plugins(AiConcernPlugin::<Walls>::default());
+    app
+}
+
+/// The player as an action character at `at`.
+fn player(app: &mut App, at: Vec3) -> Entity {
+    app.world_mut().spawn((Perceivable { target: PLAYER, chest_m: CHEST, head_m: HEAD }, action_body(PLAYER_ID.0, at))).id()
+}
+
+/// A promoted NPC (no mover) at the origin facing +Z.
+fn fighter(app: &mut App, key: u128) -> Entity {
+    app.world_mut().spawn((AiActor(ActorKey(key)), AiObserver { eye_m: EYE }, action_body(100, Vec3::ZERO))).id()
+}
+
+fn hit(app: &mut App, victim: Entity, by: Entity) {
+    app.world_mut().write_message(AiDamaged { victim, by: Some(by), at: wpos(Vec3::ZERO), harm: 0.2 });
+}
+
+fn steps(app: &mut App, n: usize) {
+    for _ in 0..n {
+        step(app);
+    }
+}
+
+#[test]
+fn a_hit_fighter_engages_the_player_steers_to_its_standoff_and_lets_go_when_the_drive_drops() {
+    let mut app = app();
+    let npc = fighter(&mut app, 1);
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    hit(&mut app, npc, target);
+    steps(&mut app, 30);
+    let w = app.world();
+    let fight = *w.get::<AiCombat>(npc).expect("a fighter without a mover still decides");
+    assert_eq!(fight.target.target, PLAYER);
+    assert_eq!(w.get::<NpcEngage>(npc), Some(&NpcEngage { target: Some(PLAYER_ID) }), "the player's character");
+    assert!(w.get::<AiEngaged>(npc).is_some());
+    // Before C6 spoke: the ring radius off the player, on the line to the NPC; 3 m away, a full stick.
+    assert_eq!(fight.ring_m, 1.0);
+    assert_eq!(w.get::<NpcSteer>(npc), Some(&NpcSteer { to: wpos(Vec3::new(0.0, 0.0, 3.0)), gait: 1.0 }));
+
+    // C6 waits at 2.5 m; the NPC stands 0.1 m short of it: the arrival slows the stick to 0.1 / arrive_m.
+    app.world_mut().entity_mut(npc).insert(FighterIntent(Some(NpcIntent::Wait { ring_m: 2.5 })));
+    app.world_mut().get_mut::<ActionBody>(npc).unwrap().loco.position = wpos(Vec3::new(0.0, 0.0, 1.4));
+    step(&mut app);
+    let arrive_m = app.world().resource::<AiFighterConfig>().arrive_m;
+    let steer = *app.world().get::<NpcSteer>(npc).unwrap();
+    assert_eq!(steer.to, wpos(Vec3::new(0.0, 0.0, 1.5)));
+    assert!((steer.gait - 0.1 / arrive_m).abs() < 1e-4, "{steer:?}");
+
+    let _ = app.world_mut().resource_mut::<AiHostilities>().remove(ActorKey(1));
+    steps(&mut app, 2);
+    let w = app.world();
+    assert!(w.get::<AiCombat>(npc).is_none());
+    assert!(w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none() && w.get::<AiEngaged>(npc).is_none());
+}
+
+#[test]
+fn a_walker_asks_to_be_promoted_only_inside_its_ring() {
+    let mut app = app();
+    let npc = app.world_mut().spawn((AiActor(ActorKey(1)), AiObserver { eye_m: EYE }, mover(Vec3::ZERO, 0.0))).id();
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    hit(&mut app, npc, target);
+    steps(&mut app, 30);
+    assert!(app.world().get::<AiCombat>(npc).is_some());
+    assert!(app.world().get::<NpcEngage>(npc).is_none(), "4 m off a 1 m ring: the walkers walk it there");
+    app.world_mut().get_mut::<sf_controller_bevy::Mover>(npc).unwrap().loco.position = wpos(Vec3::new(0.0, 0.0, 3.2));
+    steps(&mut app, 30);
+    let w = app.world();
+    assert_eq!(w.get::<NpcEngage>(npc), Some(&NpcEngage { target: Some(PLAYER_ID) }), "inside the ring: promote me");
+    assert!(w.get::<NpcSteer>(npc).is_none(), "a walker is never steered");
+}
+
+#[test]
+fn the_arrive_radius_binds_from_the_store_and_changes_the_steer() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TunablesPlugin));
+    app.init_resource::<Walls>();
+    app.add_plugins((AiSightPlugin::<Walls>::default(), AiConcernPlugin::<Walls>::default()));
+    app.update();
+    assert_eq!(*app.world().resource::<AiFighterConfig>(), AiFighterConfig::default());
+    app.world_mut().write_message(SetTunable::new("ai.combat.arrive_m", "0.2", SetBy::Console));
+    app.update();
+    assert_eq!(app.world().resource::<AiFighterConfig>().arrive_m, 0.2);
+    let npc = fighter(&mut app, 1);
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    hit(&mut app, npc, target);
+    steps(&mut app, 30);
+    app.world_mut().entity_mut(npc).insert(FighterIntent(Some(NpcIntent::Close { to_m: 2.5 })));
+    app.world_mut().get_mut::<ActionBody>(npc).unwrap().loco.position = wpos(Vec3::new(0.0, 0.0, 1.4));
+    step(&mut app);
+    let steer = *app.world().get::<NpcSteer>(npc).unwrap();
+    assert_eq!(steer.to, wpos(Vec3::new(0.0, 0.0, 1.5)));
+    assert!((steer.gait - 0.5).abs() < 1e-4, "0.1 m over the overridden 0.2 m: {steer:?}");
+}

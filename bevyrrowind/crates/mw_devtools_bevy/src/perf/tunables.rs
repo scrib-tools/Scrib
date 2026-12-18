@@ -93,6 +93,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::perception", sf_ai_bevy::perception::PERCEPTION_TUNABLES),
     ("sf_ai_bevy::concerns", sf_ai_bevy::concerns::CONCERN_TUNABLES),
     ("sf_ai_bevy::combat", sf_ai_bevy::combat::COMBAT_TUNABLES),
+    ("sf_ai_bevy::fighter", sf_ai_bevy::fighter::FIGHTER_TUNABLES),
     ("sf_anim::tint", sf_anim::tint::TUNABLES),
     ("sf_anim::foot_lock", sf_anim::foot_lock::TUNABLES),
     ("sf_ai_bevy::discovery", sf_ai_bevy::discovery::DISCOVER_TUNABLES),

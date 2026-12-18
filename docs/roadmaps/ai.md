@@ -256,7 +256,7 @@ Ends with: three Balmora guards, two attacking, one circling; a wounded bandit f
 
 | ID | Deliverable | Crates | Depends | Verify |
 |---|---|---|---|---|
-| AI15 | Combat drive, target choice, HTN engage/reposition/search over C6 (spec [ai-combat.md](../../superfargoth/docs/specs/ai-combat.md) 2026-12-01: rows AI15a-c) | `sf_ai` | C6e, AI8f | duel, tokens respected |
+| AI15 | Combat drive, target choice, HTN engage/reposition/search over C6 (spec [ai-combat.md](../../superfargoth/docs/specs/ai-combat.md) 2026-12-01: rows AI15a-c) | `sf_ai` | C6e, AI8f | duel, tokens respected; **AI15a-c done 2026-12-18** (AI15c: fighter glue, a struck NPC fights back through C6; `UnawareOf` left) |
 | AI36 | Ring slots (nav-checked), roles, alert sharing (ai-combat.md: AI36a-b) | `sf_ai` | AI15, AI8e | non-holders circle on reachable slots |
 | AI37 | Morale: flee, yield, surrender (ai-combat.md: AI37a-b) | `sf_ai` | AI15 | exact thresholds |
 | MA10 | Morrowind sheets via C6, Fight/Flee mapping (ai-combat.md: MA10a; sheets = combat C6e/C6f) | `mw_ai` | AI15, MA4 | no NaN; owner **AI-8** |

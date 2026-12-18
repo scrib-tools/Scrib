@@ -264,3 +264,19 @@ Temperament `bravery`, `can_yield`, `accepts_yield` and the `attacked` concern r
   path = stand `reposition_wait_s` (a partial path's end waits for nav's partial result), search = the AI8f search,
   drive drop = Return. Reachability in the target score is `true` until AI36a's nav probe; commit_s not declared
   (the drive's input is state, so it does not flip-flop; the record's `commit_ticks` stays data).
+- **AI15c (2026-12-18).** `sf_ai_bevy::fighter` (`engage_fighters`, `AiFighterSystems` after `AiCombatSystems`): a
+  walker in an `Engage` fight inside its ring radius gets `NpcEngage { target }` (the target's `CharacterId`, from its
+  `Perceivable` or `AiActor` body), which the game's C17a reads as "promote me" (`mw_player_bevy::npc_fighters`:
+  promote with or without a drawn weapon near, never demote while engaged with someone). A fighter: `Engage` =
+  `NpcEngage` + `NpcSteer` to the point on the line to the target at C6's last standoff (`Close.to_m`, `Wait.ring_m`;
+  the drive's `ring_m` before C6 spoke), the target's live feet when it has a body; `Search` = engaged with nobody,
+  steered to the LKP; `Hold` = engaged with nobody, no steer. The steer slows inside `ai.combat.arrive_m` (0.75 m,
+  Guess; Reynolds' arrival). `AiEngaged` marks what the AI wrote, so the drive dropping never strips a test level's
+  duelist. Perception and the drive read any body (`sf_ai_bevy::body::AiBody` = `Mover` or `ActionBody`: sight
+  observers and targets, hearing, `decide_combat`); walker-only steps (executor, discovery, tier allocation) keep
+  `Mover`. `fight` sets `Fighter.hostile` once engaged with someone (C17a promotes not hostile). Not built:
+  `UnawareOf` + `CombatSystems::Sense` (needs `DefenderState.unaware` fed per unit in `sf_combat::step`); a fighter
+  searches by steering straight to the LKP, not the walkers' AI8f search; straight steer, no nav path (a fighter is
+  within a few metres). Tests: `sf_ai_bevy` `fighter_tests` (3), `mw_player_bevy` `tests_npc`
+  `a_struck_npc_that_fights_back_engages_and_swings_at_the_player` (the game's own sight, hit bridge and concern rows:
+  light1 at the player within 4 s), `a_steer_moves_a_promoted_npc_engaged_with_nobody`.

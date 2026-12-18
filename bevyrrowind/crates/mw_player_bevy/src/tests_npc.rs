@@ -445,3 +445,48 @@ fn the_armed_knockdown_blow_knocks_an_npc_fighter_down_and_it_gets_up() {
     assert!(w.get::<NpcFighter>(npc).is_some() && !w.get::<Combatant>(npc).unwrap().fighter.dead());
     assert!(w.resource::<Log>().died.is_empty());
 }
+
+/// `AI15c` (ai-combat.md "The C6 seam"): a promoted NPC engaged with nobody is moved by its `NpcSteer` alone (the AI's
+/// search, flight or rally steer a fighter, walker systems skip it), and stays not hostile.
+#[test]
+fn a_steer_moves_a_promoted_npc_engaged_with_nobody() {
+    use sf_combat_bevy::npc::{NpcEngage, NpcSteer};
+    let (mut app, player) = armed();
+    let npc = walker(&mut app, player, 1.2);
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!(app.world().get::<NpcFighter>(npc).is_some(), "promoted by the drawn sword");
+    let from = app.world().get::<ActionBody>(npc).unwrap().loco.position;
+    let to = from.offset(Vec3::new(3.0, 0.0, 0.0));
+    app.world_mut().entity_mut(npc).insert((NpcEngage { target: None }, NpcSteer { to, gait: 1.0 }));
+    frames(&mut app, 60);
+    let moved = from.delta_f32(app.world().get::<ActionBody>(npc).unwrap().loco.position);
+    assert!(moved.x > 0.5 && moved.z.abs() < 0.3 * moved.x, "toward the steer point: {moved:?}");
+    assert!(!app.world().get::<Combatant>(npc).unwrap().fighter.hostile, "engaged with nobody: not hostile");
+}
+
+/// `AI15c` end to end on the game's own perception (`mw_walkers_bevy::sight`, the hit bridge, the concern plugin): the
+/// player draws, a walker beside it is promoted (C17a), the player strikes it once. Its temperament answers the hit
+/// through the shipped `attacked.owner.any` row (Confront: fight back), the combat drive engages, the glue names the
+/// player in its `NpcEngage`, and C6 swings light1 at the player within 4 s of the hit.
+#[test]
+fn a_struck_npc_that_fights_back_engages_and_swings_at_the_player() {
+    use sf_combat_bevy::npc::NpcEngage;
+    let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+    tests_sparring::light1_only(&mut app, 1.0);
+    let npc = walker(&mut app, player, 1.2);
+    app.world_mut().entity_mut(npc).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!(app.world().get::<NpcFighter>(npc).is_some(), "promoted by the drawn sword");
+    assert!(app.world().get::<NpcEngage>(npc).is_none(), "not hit yet: nobody to fight");
+    let hits = strike(&mut app, npc, 1, 6);
+    let (t0, _) = *hits.first().expect("the player's hit");
+    frames(&mut app, 240);
+    let me = app.world().get::<ActionCharacter>(player).unwrap().id;
+    assert_eq!(app.world().get::<NpcEngage>(npc).map(|e| e.target), Some(Some(me)), "engaged with the player");
+    assert!(app.world().get::<Combatant>(npc).unwrap().fighter.hostile, "engaged: hostile");
+    let light1 = app.world().resource::<PlayerCombat>().sheet.as_ref().unwrap().rule_key("light1");
+    let swings: Vec<u32> = app.world().resource::<Log>().starts.iter().filter(|(t, e, m)| *e == npc && *m == light1 && *t > t0).map(|s| s.0).collect();
+    assert!(swings.first().is_some_and(|&t| t <= t0 + 240), "the NPC swings within 4 s of the hit (tick {t0}): {swings:?}");
+}

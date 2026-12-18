@@ -3,14 +3,15 @@
 //!
 //! - **Promotion** ([`promote`], fixed tick, before `ActionSystems::Command`): a living, non-`Dormant` `NPC_` walker
 //!   (a dressed root with a `Mover`, no `ActionDriven`) within `mw.combat.npc.promote_radius_m` of a body whose
-//!   [`Stance`] is drawn or drawing. In one command its `Mover` (same `Locomotion`, `MoverParams`, `frame_origin`)
+//!   [`Stance`] is drawn or drawing, or one the AI engaged with a target (`sf_combat_bevy::npc::NpcEngage`, written by
+//!   `sf_ai_bevy::fighter`, `AI15c`: an NPC that chose to fight). In one command its `Mover` (same `Locomotion`, `MoverParams`, `frame_origin`)
 //!   becomes an `ActionBody`, with `ActionCharacter` (the player's sheet as moveset), a `Combatant` (its own sheet's
 //!   health and fatigue, **not hostile**: the AI sets that), `walkers::ActionDriven` (so `walkers::attach` doesn't
 //!   rebuild a walker), [`NpcFighter`] and a `PlayerFeed` on its own animator. Order: by placement key. Ids: from
 //!   [`NPC_FIGHTER_IDS`], never reused. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
 //!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`), a turn clip too (`sf_controller_bevy`
 //!   `end_turn`; the body is drawn on from where it was, `ActionBody::drawn_at`). One in a slot's pose stands up beside it.
-//! - **Demotion** ([`demote`]): alive, not `Downed`, in its idle move, with no drawn weapon within the radius +
+//! - **Demotion** ([`demote`]): alive, not `Downed`, not engaged with a target, in its idle move, with no drawn weapon within the radius +
 //!   `mw.combat.npc.demote_margin_m` for `mw.combat.npc.demote_s`: the action components and `ActionDriven` go, and
 //!   `walkers::attach` rebuilds the walker where it stands (the wander restarts).
 //! - **Death** ([`bury`], the tick after its `CombatantDied`, after the takeover asked the physics hook): taken by the
@@ -38,6 +39,7 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, Phy
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
+use sf_combat_bevy::npc::NpcEngage;
 use sf_combat_bevy::{CombatSystems, Combatant, CombatantDied};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
@@ -124,7 +126,16 @@ fn nearest(at: WorldPos, weapons: &[WorldPos]) -> f32 {
 }
 
 /// Walkers [`promote`] reads.
-type Walkers = (Entity, &'static Character, &'static CharacterBody, &'static Mover, &'static Stats, Option<&'static CharacterPlacement>, Option<&'static WalkerSlotUse>);
+type Walkers = (
+    Entity,
+    &'static Character,
+    &'static CharacterBody,
+    &'static Mover,
+    &'static Stats,
+    Option<&'static CharacterPlacement>,
+    Option<&'static WalkerSlotUse>,
+    Option<&'static NpcEngage>,
+);
 
 /// Promotes walkers near a drawn weapon (module docs, "Promotion").
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
@@ -139,17 +150,15 @@ fn promote(
     let (Some(sheet), Some(table)) = (combat.as_ref().and_then(|c| c.sheet.as_ref()), table) else { return };
     let Some(pools) = crate::vitals::roles(&table.0) else { return };
     let weapons = weapons_out(&weapons);
-    if weapons.is_empty() {
-        return;
-    }
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
+    // Near a drawn weapon, or engaged by the AI with someone (AI15c: an NPC that chose to fight).
     let mut near: Vec<_> = walkers
         .iter()
         .filter(|w| matches!(w.1, Character::Record { kind, .. } if &**kind == NPC_KIND))
-        .filter(|w| params.promotes(nearest(w.3.loco.position, &weapons)))
+        .filter(|w| w.7.is_some_and(|e| e.target.is_some()) || params.promotes(nearest(w.3.loco.position, &weapons)))
         .collect();
     near.sort_by_key(|w| w.5.map_or(u128::from(w.0.to_bits()), |p| p.0.0));
-    for (root, _, body, mover, stats, _, slot) in near {
+    for (root, _, body, mover, stats, _, slot, _) in near {
         let vitals = crate::vitals::vitals_of(&stats.view(&table.0), pools, None);
         if vitals.health.cur <= 0.0 {
             continue;
@@ -189,7 +198,15 @@ fn promote(
 }
 
 /// Fighters [`demote`] reads.
-type Fighters = (Entity, &'static mut NpcFighter, &'static ActionBody, &'static ActionCharacter, &'static Combatant, &'static CharacterBody);
+type Fighters = (
+    Entity,
+    &'static mut NpcFighter,
+    &'static ActionBody,
+    &'static ActionCharacter,
+    &'static Combatant,
+    &'static CharacterBody,
+    Option<&'static NpcEngage>,
+);
 
 /// Demotes fighters left alone long enough (module docs, "Demotion").
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -204,8 +221,9 @@ fn demote(
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     let weapons = weapons_out(&weapons);
     let idle = RuleKey::of(IDLE_MOVE);
-    for (root, mut npc, body, character, combatant, dressed) in &mut fighters {
-        if params.keeps(nearest(body.loco.position, &weapons)) {
+    for (root, mut npc, body, character, combatant, dressed, engage) in &mut fighters {
+        // Engaged with someone (the AI's fight, AI15c): kept whatever the weapons.
+        if engage.is_some_and(|e| e.target.is_some()) || params.keeps(nearest(body.loco.position, &weapons)) {
             npc.away_s = 0.0;
             continue;
         }

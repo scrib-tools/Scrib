@@ -248,7 +248,7 @@ fn forward(yaw: f32) -> Vec2 {
 type FighterItem<'a> = (
     Entity,
     &'a mut ActionCharacter,
-    &'a Combatant,
+    &'a mut Combatant,
     &'a NpcEngage,
     &'a mut NpcBrain,
     &'a mut FighterIntent,
@@ -304,8 +304,12 @@ fn fight(
     }
     let skill_scale = data.difficulty.as_ref().map_or(1.0, |d| d.skill_scale);
     let TokenLedger { book, requests, releases } = &mut *ledger;
-    for (entity, mut ch, combatant, engage, mut brain, mut intent, steer, duelist) in &mut set.p1() {
+    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, duelist) in &mut set.p1() {
         let Some(me) = shown.get(&entity).copied() else { continue };
+        // Engaged with someone = hostile (others near it pay stamina to sprint); the host clears it (C17a demotion).
+        if engage.target.is_some() && !combatant.fighter.hostile {
+            combatant.fighter.hostile = true;
+        }
         let brain: &mut NpcBrain = &mut brain;
         let mut cmd = Command::empty(now);
         let moveset = ch.state.mode.moveset;

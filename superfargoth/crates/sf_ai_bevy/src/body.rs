@@ -1,0 +1,22 @@
+//! An actor's body as the AI reads it (`AI15c`; ai-combat.md "The C6 seam"): a walker's `Mover`, or, once the
+//! host promoted it to an action character (a fighter), its `ActionBody` on the same entity. Sight, hearing and the
+//! combat drive read either, so a fighter keeps perceiving and deciding; the walker-only steps (routine executor,
+//! discovery, tier allocation) keep reading `Mover` and skip a fighter, as the walkers' own systems do.
+
+use bevy_ecs::query::AnyOf;
+use sf_action_bevy::ActionBody;
+use sf_controller::Locomotion;
+use sf_controller_bevy::Mover;
+
+/// A walker's or a fighter's body (module docs).
+pub type AiBody = AnyOf<(&'static Mover, &'static ActionBody)>;
+
+/// The body's locomotion (feet, velocity, yaw), the walker's first.
+#[must_use]
+pub fn loco<'a>(body: (Option<&'a Mover>, Option<&'a ActionBody>)) -> &'a Locomotion {
+    match body {
+        (Some(m), _) => &m.loco,
+        (None, Some(b)) => &b.loco,
+        (None, None) => unreachable!("`AnyOf` matches at least one"),
+    }
+}

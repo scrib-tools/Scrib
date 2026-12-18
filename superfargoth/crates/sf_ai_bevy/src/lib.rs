@@ -56,6 +56,7 @@ use sf_records::RecordDb;
 
 pub mod alloc;
 pub mod barks;
+pub mod body;
 pub mod actor_concerns;
 pub mod combat;
 pub mod concerns;
@@ -65,6 +66,7 @@ pub mod damage;
 pub mod detection;
 pub mod discovery;
 pub mod errand;
+pub mod fighter;
 pub mod exec;
 pub mod glance;
 #[cfg(feature = "debug")]
@@ -104,6 +106,7 @@ pub use gizmos::AiGizmoVar;
 pub use perception_gizmos::{AiPerceptionGizmoVar, RecentNoise, RecentNoises};
 pub use combat::{AiCombat, AiCombatConfig, AiCombatDrive, AiCombatReach, AiCombatSystems, AiFleeRequest, AiHostilities, COMBAT_TUNABLES};
 pub use damage::AiDamaged;
+pub use fighter::{AiEngaged, AiFighterConfig, AiFighterSystems, FIGHTER_TUNABLES};
 pub use detection::{AiDetectionRules, AiVisibilityFactors};
 pub use hearing::{
     AiWeatherMask, HearingConfig, NoiseEvent, NoisePath, NoisePaths, NoisePropagation, NoiseWorld, PortalPaths, StraightLine,
@@ -170,6 +173,8 @@ mod glance_tests;
 mod damage_tests;
 #[cfg(test)]
 mod combat_tests;
+#[cfg(test)]
+mod fighter_tests;
 #[cfg(test)]
 mod detection_tests;
 #[cfg(test)]
