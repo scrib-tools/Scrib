@@ -11,17 +11,18 @@ use crate::foam::{choose, grey_of, slots, WaterFoamFiles, WaterFoamSettings};
 
 #[test]
 #[allow(clippy::float_cmp)] // exact: whole copies and values passed through
-#[allow(clippy::many_single_char_names)] // the four slot vectors
+#[allow(clippy::many_single_char_names)] // the slot vectors
 fn slots_are_exact_and_off_is_zero() {
     let s = WaterFoamSettings::default();
     assert!(s.look, "the new foam is the default");
-    let [a, b, c, d] = slots(&s);
-    // 1024 / 3 m, 1024 / 1.6 m, 1024 / (1.6 m x sqrt 3).
-    assert_eq!(a.to_array(), [1.0, 341.0, 640.0, 370.0]);
-    assert_eq!(b.to_array(), [0.06, 0.25, 2.0, 0.02]);
+    let [a, b, c, d, e] = slots(&s);
+    // 1024 / 1.5 m, 1024 / 0.8 m, 1024 / (0.8 m x sqrt 3).
+    assert_eq!(a.to_array(), [1.0, 683.0, 1280.0, 739.0]);
+    assert_eq!(b.to_array(), [0.06, 0.12, 0.5, 0.01]);
     assert_eq!(c.to_array(), [0.9, 0.7, 0.35, 0.75]);
-    assert_eq!(d.to_array(), [0.5, 0.15, 1.0, 7.0]);
-    assert_eq!(slots(&WaterFoamSettings { look: false, ..s.clone() }), [bevy_math::Vec4::ZERO; 4], "the foam before");
+    assert_eq!(d.to_array(), [0.25, 0.15, 1.0, 7.0]);
+    assert_eq!(e.to_array(), [0.8, 0.0, 0.0, 0.0]);
+    assert_eq!(slots(&WaterFoamSettings { look: false, ..s.clone() }), [bevy_math::Vec4::ZERO; 5], "the foam before");
     let moved = slots(&WaterFoamSettings { tile_m: 8.0, patch_m: 4.0, amount: 2.0, ..s.clone() });
     assert_eq!((moved[0].y, moved[0].z, moved[0].w, moved[3].z), (128.0, 256.0, 148.0, 2.0));
     let bad = WaterFoamSettings { tile_m: 0.0, patch_m: f32::NAN, soft_fresh: -1.0, amount: f32::NAN, roughness: 0.0, blend_exponent: f32::INFINITY, ..s };
@@ -122,7 +123,7 @@ fn a_setting_reaches_the_water_material() {
     let read = |world: &World| {
         let handle = world.entity(body).get::<MeshMaterial3d<WaterMaterial>>().expect("material").0.clone();
         let p = world.resource::<Assets<WaterMaterial>>().get(&handle).expect("asset").extension.params;
-        [p.foam_look, p.foam_look2, p.foam_look3, p.foam_look4]
+        [p.foam_look, p.foam_look2, p.foam_look3, p.foam_look4, p.foam_look5]
     };
     schedule.run(&mut world);
     assert_eq!(read(&world), slots(&WaterFoamSettings::default()), "the defaults");
@@ -132,7 +133,7 @@ fn a_setting_reaches_the_water_material() {
     assert_eq!(read(&world), slots(&set));
     world.insert_resource(WaterFoamSettings { look: false, ..set });
     schedule.run(&mut world);
-    assert_eq!(read(&world), [bevy_math::Vec4::ZERO; 4], "off: the foam before");
+    assert_eq!(read(&world), [bevy_math::Vec4::ZERO; 5], "off: the foam before");
     // A new foam texture handle reaches the material too.
     let fresh = world.resource_mut::<Assets<Image>>().add(picture(8, TextureFormat::R8Unorm, &[1]));
     world.resource_mut::<crate::WaterImages>().foam = fresh.clone();

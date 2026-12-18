@@ -20,9 +20,11 @@ struct FoamTick {
     cover: vec4<f32>,
     // The coarser tier: render-space XZ of its low corner, 1 / its side (m), 1 = holds anything.
     coarse: vec4<f32>,
-    // Render-space Y the levels count from; sources in the list; what the held levels count from, over that (m); 0.
+    // Render-space Y the levels count from; sources in the list; what the held levels count from, over that (m); the most foam
+    // a thing in the water makes round itself.
     base: vec4<f32>,
-    // What the coarser tier's levels count from, over that (m); 0, 0, 0.
+    // What the coarser tier's levels count from, over that (m); births per second against a solid edge all across a texel; the share
+    // of them in still water; 1 / the current that gives all (s/m).
     coarse_base: vec4<f32>,
 }
 
@@ -85,9 +87,12 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
     var birth = 0.0;
     var depth = over.y;
     let sea = state.y > 0.5 && tick.cover.w > 0.5;
+    // How hard the water works against what stands in it: current, swell.
+    var moves = saturate(length(over.zw) * tick.coarse_base.w);
     if sea {
         let sh = shore_at(water, shore_field, edge_sampler, xz);
         let scales = shore_scales(water, sh.xy);
+        moves = max(moves, saturate(sh.y * water.waves.x));
         // Crests that fold over (the FFT's Jacobian, its long cascades). A coarse texel takes the mean of four places.
         var crest = 0.0;
         let taps = select(1u, 4u, tick.place.z > 1.0);
@@ -111,6 +116,8 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // The water's own turbulence: falls, steps, narrows, rock bows.
     birth += tick.rates2.x * smoothstep(tick.rates2.y, max(tick.rates2.z, tick.rates2.y + 1e-3), state.x);
+    // Posts, walls, steep rocks at the waterline.
+    let against = tick.coarse_base.y * state.z * mix(tick.coarse_base.z, 1.0, moves);
     var births = vec2(birth);
     for (var k = 0u; k < u32(tick.base.y); k++) {
         let s = sources[k];
@@ -136,7 +143,7 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         // Nothing held here: the coarser tier's foam, else what these births would have come to (births against losses).
         let there = (xz - tick.coarse.xy) * tick.coarse.z;
-        foam = births / max(births + tick.rates.xy, vec2(1e-6));
+        foam = max(births / max(births + tick.rates.xy, vec2(1e-6)), tick.base.w * against / (against + tick.rates.xy));
         if tick.coarse.w > 0.5 && all(there > vec2(0.0)) && all(there < vec2(1.0)) {
             let far = textureSampleLevel(held, edge_sampler, there, 1, 0.0);
             if far.w > NO_WATER && abs(far.z + tick.coarse_base.x - over.x) < 3.0 {
@@ -146,6 +153,8 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     foam *= exp(-tick.rates.xy * dt);
     foam += (1.0 - foam) * (1.0 - exp(-births * dt));
+    // Against things only up to a share, so that the texture stays torn there, however fast the water.
+    foam += max(vec2(tick.base.w) - foam, vec2(0.0)) * (1.0 - exp(-against * dt));
     // Dry ground keeps none.
     foam = saturate(foam) * step(0.0, depth) * f32(mapped);
     textureStore(next, id.xy, tick.back.w, vec4(foam.x, min(foam.y, foam.x), over.x, select(UNKNOWN, over.y, mapped)));

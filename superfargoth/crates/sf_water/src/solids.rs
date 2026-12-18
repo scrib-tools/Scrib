@@ -13,6 +13,8 @@
 //! *Cells.* A cell of the solver is raised only where solids cover more than half of it. Less is no wall: [`Stand`] tells how
 //! wide it is and how high, for what is drawn at the waterline. Limit: a wall thinner than half a cell lets the water through.
 //!
+//! *Foam.* [`SolidTiles::edges`] gives a grid the share of each texel that is solid edge at the waterline (RF-4, `Cover::map`).
+//!
 //! *Bake.* [`SolidsStep`] keeps the tiles a solve asked for, each from what its host says stands there ([`SolidSource`]);
 //! a game finds the same ones by the bake's manifest ([`kept`]).
 
@@ -33,6 +35,7 @@ use sf_tunables::{Def, Group, Lifetime, Scope, Source, Tunables, Unit, def};
 use sf_world::WorldspaceId;
 
 use crate::network::save::GroundFn;
+use crate::window::Window;
 
 /// `water.solids.gap_m` (module docs, "The rule").
 pub const SOLID_GAP_M: Def<f64> = def!("water.solids.gap_m" = 0.3_f64)
@@ -183,19 +186,16 @@ pub type TileFn = Arc<dyn Fn((i32, i32)) -> Option<SolidTile> + Send + Sync>;
 /// The tiles asked for so far.
 type Read = HashMap<(i32, i32), Option<Arc<SolidTile>>>;
 
-/// Solids over a terrain, as cells of a solver see them.
-pub struct SolidGround {
-    terrain: GroundFn,
+/// The tiles of a world, each asked for once.
+pub struct SolidTiles {
     tiles: TileFn,
-    cell: f64,
     read: RwLock<Read>,
 }
 
-impl SolidGround {
-    /// For cells of `cell` metres. Each tile is asked for once.
+impl SolidTiles {
     #[must_use]
-    pub fn new(terrain: GroundFn, tiles: TileFn, cell: f64) -> Self {
-        Self { terrain, tiles, cell, read: RwLock::default() }
+    pub fn new(tiles: TileFn) -> Self {
+        Self { tiles, read: RwLock::default() }
     }
 
     fn tile(&self, at: (i32, i32)) -> Option<Arc<SolidTile>> {
@@ -205,6 +205,64 @@ impl SolidGround {
             self.read.write().unwrap_or_else(PoisonError::into_inner).insert(at, tile.clone());
             tile
         })
+    }
+
+    /// How much solid edge the water of `window` touches: per texel 0 to 1, its width over the texel's, so a 0.3 m post in a 0.5 m
+    /// texel gives about 0.6, a wall through it 1. `water` gives a texel's level (world Y) and whether it is wet. Counted are columns
+    /// that reach out of the water beside a wet place without one: not a sill under water, the inside of a pier, a wall on dry ground.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss)]
+    pub fn edges(&self, window: &Window, water: &dyn Fn(usize) -> Option<(f64, bool)>) -> Vec<f32> {
+        let n = window.size as usize;
+        let low = window.low();
+        let texel = |x: i32, z: i32| {
+            let t = (((DVec2::new(f64::from(x), f64::from(z)) + 0.5) * COLUMN_M - low) / window.texel).floor();
+            (t.cmpge(DVec2::ZERO).all() && t.max_element() < f64::from(window.size)).then(|| t.y as usize * n + t.x as usize)
+        };
+        // Columns out of the water, and those of the open water right beside them.
+        let (mut solid, mut beside) = (vec![0u32; n * n], vec![0u32; n * n]);
+        let mut touched = vec![false; n * n];
+        let (first, last) = (SolidTile::containing(low), SolidTile::containing(low + window.side()));
+        for at in (first.1..=last.1).flat_map(|z| (first.0..=last.0).map(move |x| (x, z))) {
+            let Some(tile) = self.tile(at) else { continue };
+            for &(column, top) in &tile.raised {
+                let (x, z) = (at.0 * COLUMNS + column as i32 % COLUMNS, at.1 * COLUMNS + column as i32 / COLUMNS);
+                let Some((i, (level, _))) = texel(x, z).and_then(|i| Some((i, water(i)?))) else { continue };
+                if f64::from(top) <= level {
+                    continue;
+                }
+                solid[i] += 1;
+                for (x, z) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
+                    let of = (x.div_euclid(COLUMNS), z.div_euclid(COLUMNS));
+                    let column = (z.rem_euclid(COLUMNS) * COLUMNS + x.rem_euclid(COLUMNS)) as u32;
+                    let next = if of == at { tile.top(column) } else { self.tile(of).and_then(|t| t.top(column)) };
+                    if next.is_none_or(|top| top <= level)
+                        && let Some(j) = texel(x, z).filter(|j| water(*j).is_some_and(|w| w.1))
+                    {
+                        beside[j] += 1;
+                        (touched[i], touched[j]) = (true, true);
+                    }
+                }
+            }
+        }
+        // (A post of k x k columns has 4 k beside it: what is open counts half, so that its own width stays the measure.)
+        let width = |i: usize| f64::from(solid[i]).sqrt().max((0.5 * f64::from(beside[i])).sqrt()) * COLUMN_M;
+        (0..n * n).map(|i| if touched[i] { (width(i) / window.texel).min(1.0) as f32 } else { 0.0 }).collect()
+    }
+}
+
+/// Solids over a terrain, as cells of a solver see them.
+pub struct SolidGround {
+    terrain: GroundFn,
+    tiles: SolidTiles,
+    cell: f64,
+}
+
+impl SolidGround {
+    /// For cells of `cell` metres. Each tile is asked for once.
+    #[must_use]
+    pub fn new(terrain: GroundFn, tiles: TileFn, cell: f64) -> Self {
+        Self { terrain, tiles: SolidTiles::new(tiles), cell }
     }
 
     /// The bed of the cell round `p`, and what stands in it.
@@ -219,7 +277,7 @@ impl SolidGround {
         for (z, x) in (0..count).flat_map(|z| (0..count).map(move |x| (first.y as i32 + z, first.x as i32 + x))) {
             let at = (x.div_euclid(COLUMNS), z.div_euclid(COLUMNS));
             if held.as_ref().is_none_or(|(known, _)| *known != at) {
-                held = Some((at, self.tile(at)));
+                held = Some((at, self.tiles.tile(at)));
             }
             let tile = held.as_ref().and_then(|h| h.1.as_ref());
             tops.extend(tile.and_then(|t| t.top((z.rem_euclid(COLUMNS) * COLUMNS + x.rem_euclid(COLUMNS)) as u32)));

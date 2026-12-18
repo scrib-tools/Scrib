@@ -9,7 +9,8 @@ use bevy_asset::{Assets, Handle};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use sf_atmos::forms::{FormAtlas, FormPlacement, FormRecipe, FORM_SIZE};
+use bevy_math::{Vec2, Vec4};
+use sf_atmos::forms::{FormAtlas, FormPlacement, FormRecipe, OwnForms};
 use sf_tunables::{def, Def, Group, Source, Unit};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -22,18 +23,26 @@ pub const FORMS: Def<bool> = def!(bool "sky.clouds.forms.enabled" = false)
     .group(Group::Sky);
 
 /// `sky.clouds.forms.cell_m`: the width of sky one form takes.
-pub const FORMS_CELL: Def<f32> = def!(float "sky.clouds.forms.cell_m" = 7_000.0)
+pub const FORMS_CELL: Def<f32> = def!(float "sky.clouds.forms.cell_m" = 12_000.0)
     .range(1_500.0, 20_000.0)
     .unit(Unit::Meters)
     .help("Size of the sculpted clouds: the width of sky each takes (a whole number of them fills the weather field's tile)")
-    .source(Source::Guess)
+    .source(Source::Owner("2026-12-17, WE-26 run 1"))
     .group(Group::Sky);
 
 /// `sky.clouds.forms.fill`: how fast the coverage fills the sky with forms.
-pub const FORMS_FILL: Def<f32> = def!(float "sky.clouds.forms.fill" = 1.6)
+pub const FORMS_FILL: Def<f32> = def!(float "sky.clouds.forms.fill" = 2.0)
     .range(0.2, 4.0)
     .unit(Unit::Ratio)
     .help("How many sculpted clouds a weather's coverage makes (2: every place is taken at half coverage)")
+    .source(Source::Guess)
+    .group(Group::Sky);
+
+/// `sky.clouds.forms.sun`: the sun a storm holds back from its deck, given back to its sculpted clouds.
+pub const FORMS_SUN: Def<f32> = def!(float "sky.clouds.forms.sun" = 0.8)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Sunlit sides of the sculpted clouds: how much of the sun a storm holds back from its closed deck they get back (0 = none, black sides)")
     .source(Source::Guess)
     .group(Group::Sky);
 
@@ -43,13 +52,17 @@ pub struct CloudForms {
     pub enabled: bool,
     pub cell_m: f32,
     pub fill: f32,
+    pub sun: f32,
     /// In atlas order (`sf_atmos::FormSet` counts in their variants).
     pub recipes: Arc<Vec<FormRecipe>>,
+    /// The forms a weather brings itself, and how much of the weather at the camera has them, 0..1 (the weather map carries
+    /// it everywhere else). One such weather at a time is drawn.
+    pub own: Option<(OwnForms, f32)>,
 }
 
 impl Default for CloudForms {
     fn default() -> Self {
-        Self { enabled: FORMS.default_value(), cell_m: FORMS_CELL.default_value(), fill: FORMS_FILL.default_value(), recipes: Arc::default() }
+        Self { enabled: FORMS.default_value(), cell_m: FORMS_CELL.default_value(), fill: FORMS_FILL.default_value(), sun: FORMS_SUN.default_value(), recipes: Arc::default(), own: None }
     }
 }
 
@@ -59,6 +72,29 @@ pub struct DrawnForms {
     pub atlas: Handle<Image>,
     pub slots: u32,
     pub place: FormPlacement,
+    /// [`CloudForms::sun`].
+    pub sun: f32,
+    pub own: Option<DrawnOwnForms>,
+}
+
+/// The weather's own forms as drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnOwnForms {
+    pub forms: OwnForms,
+    pub cells: u32,
+    pub share: f32,
+}
+
+impl DrawnOwnForms {
+    /// `form_own` and `form_own_look` of the clouds' uniform (`cloud_common.wesl`), the cloud wind blowing along `wind`.
+    #[allow(clippy::cast_precision_loss, reason = "a few cells")]
+    pub(crate) fn uniform(&self, wind: Vec2) -> [Vec4; 2] {
+        let f = &self.forms;
+        let flags = f32::from(u8::from(f.sheet) + 2 * u8::from(f.aligned));
+        // The turn that brings the wind onto the form's x.
+        let d = wind.normalize_or(Vec2::X);
+        [Vec4::new(f.set.packed(), self.cells as f32, self.share, flags), Vec4::new(f.carve, f.detail, f.stretch, (-d.y).atan2(d.x))]
+    }
 }
 
 type Recipes = Arc<Vec<FormRecipe>>;
@@ -79,6 +115,12 @@ impl FormsState {
             atlas: atlas.clone(),
             slots: *slots,
             place: FormPlacement::new(field_tile_m, want.cell_m, want.fill),
+            sun: want.sun,
+            own: want.own.map(|(forms, share)| DrawnOwnForms {
+                cells: FormPlacement::new(field_tile_m, want.cell_m * forms.size, want.fill).cells,
+                forms,
+                share,
+            }),
         })
     }
 }
@@ -88,6 +130,7 @@ pub(crate) fn build(app: &mut App) {
     let _bound = app.add_tunable(&FORMS).bind_resource(|c: &mut CloudForms, on| c.enabled = on);
     let _bound = app.add_tunable(&FORMS_CELL).bind_resource(|c: &mut CloudForms, v| c.cell_m = v);
     let _bound = app.add_tunable(&FORMS_FILL).bind_resource(|c: &mut CloudForms, v| c.fill = v);
+    let _bound = app.add_tunable(&FORMS_SUN).bind_resource(|c: &mut CloudForms, v| c.sun = v);
 }
 
 fn spawn_bake(recipes: Recipes) -> Arc<Mutex<Option<FormAtlas>>> {
@@ -115,8 +158,8 @@ pub(crate) fn update_forms(want: Res<CloudForms>, mut state: ResMut<FormsState>,
         let handle = if atlas.slots == 0 {
             Handle::default()
         } else {
-            let [x, y, z] = FORM_SIZE.map(|n| u32::try_from(n).expect("a small texture"));
-            let size = Extent3d { width: x, height: y, depth_or_array_layers: z * atlas.slots };
+            let [width, height, depth_or_array_layers] = atlas.size();
+            let size = Extent3d { width, height, depth_or_array_layers };
             images.add(noise_image(size, TextureDimension::D3, atlas.data, TextureFormat::R8Unorm))
         };
         if let Some((_, old, _)) = state.built.replace((recipes, handle, atlas.slots)) {

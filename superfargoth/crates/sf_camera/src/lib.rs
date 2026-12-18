@@ -26,15 +26,19 @@
 
 pub mod collision;
 pub mod comfort;
+pub mod edges;
 pub mod eye;
 pub mod feel;
 pub mod first_person;
 pub mod lockon;
 pub mod orbit;
+pub mod stride;
 pub mod view_model;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_edges;
 #[cfg(test)]
 mod tests_eye;
 #[cfg(test)]
@@ -50,10 +54,12 @@ pub use sf_controller::wrap_angle;
 
 pub use collision::{ArmCollision, ArmResult, CollisionParams};
 pub use comfort::{ComfortSettings, ShakeParams, TraumaShake, ViewChoice, ViewKick};
-pub use eye::{EyeParams, EyeRig};
+pub use edges::{EdgeInput, EdgeLook, EdgeParams, EdgeRig};
+pub use eye::{BodyPart, EyeParams, EyeRig, NearDisc, clear_depth, clear_of_body, enters_body};
 pub use feel::{ArmsLag, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig};
 pub use first_person::{FirstPersonLook, LookLimits};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
+pub use stride::{Stride, StrideClock};
 pub use orbit::{ModeDistances, OrbitParams, OrbitPose, OrbitRig, RecentreParams, RigMode, Shoulder, recentre_behind};
 pub use view_model::{ViewModelProjection, fov_scale};
 

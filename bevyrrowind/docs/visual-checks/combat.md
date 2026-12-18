@@ -207,3 +207,14 @@ refills at 0); a second dummy 10 m to the left; a 1 m ledge. Cameras `behind`, `
   Additive flinch, not wired to the avatar's hit springs yet), no guard walk (stationary), no HUD guard cue.
 - Owner 2026-11-12: **partial**. The held guard is a looping clip that visibly jumps (not a still hold); stamina refills too fast to
   test the guard break. Clips judged poor overall (Quaternius): regenerate (3.8 clip factory). Break not yet judged.
+
+
+## CB-20 Fat roll, sprint on press, rumble (scene `level-sparring`, 2026-12-17)
+
+Needs a bake first (two new clip slots). Panel: Armour tab, "My armour" (glass = light, bonemold = medium, ebony = heavy, daedric = over); "My load" names the roll.
+
+1. Does Shift sprint at once when you run, and does a quick tap still roll, also locked on and from a crouch without standing up first?
+2. Are the four rolls clearly different, daedric dropping on its back and slow to get up?
+3. Pad: a thud when the daedric body hits the ground, a lighter one in ebony, none in glass and bonemold?
+
+Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_bevy` `sneak_tests::`; `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (real sets and classes).

@@ -340,7 +340,8 @@ SOFTWARE.
 - Source: https://github.com/lovisdotio/cloud-lab, `engine/forms.mjs`, commit `ca81df11147cdfc32b9a65cac83fc8c7dc6e5ba3`.
 - Licence: MIT, Copyright (c) 2026 Lovis Odin.
 - Ported into: `crates/sf_atmos/src/forms.rs` (the seeded generator, the ellipsoid distance, the smooth union and the
-  surface billows), and the numbers of the cumulus and cumulonimbus forms in the game's `weather/clouds.ron`, rescaled.
+  surface billows), and the layout of its eight cloud recipes as forms in the game's
+  `weather/clouds.ron`, rescaled and reworked.
 
 ```text
 MIT License

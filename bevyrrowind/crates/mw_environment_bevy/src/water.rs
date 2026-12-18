@@ -583,6 +583,7 @@ pub(crate) fn bind_foam(app: &mut App) {
     let _air = app.add_tunable(&f::WATER_FOAM_AIR).bind_resource(|s: &mut F, v| s.air = v);
     let _depth = app.add_tunable(&f::WATER_FOAM_AIR_DEPTH_M).bind_resource(|s: &mut F, v| s.air_depth_m = v);
     let _exponent = app.add_tunable(&f::WATER_FOAM_BLEND_EXPONENT).bind_resource(|s: &mut F, v| s.blend_exponent = v);
+    let _grain = app.add_tunable(&f::WATER_FOAM_GRAIN).bind_resource(|s: &mut F, v| s.grain = v);
     bind_foam_field(app);
 }
 
@@ -626,8 +627,12 @@ fn bind_foam_field(app: &mut App) {
     let _start = app.add_tunable(&f::WATER_FOAM_CHURN_START_MPS).bind_resource(|s: &mut F, v| s.rates.agitation_start = v);
     let _full = app.add_tunable(&f::WATER_FOAM_CHURN_FULL_MPS).bind_resource(|s: &mut F, v| s.rates.agitation_full = v);
     let _wash = app.add_tunable(&f::WATER_FOAM_WASH_M).bind_resource(|s: &mut F, v| s.rates.wash_m = v);
-    let _contact = app.add_tunable(&f::WATER_FOAM_CONTACT).bind_resource(|s: &mut F, v| s.contact = v);
-    let _moves = app.add_tunable(&f::WATER_FOAM_CONTACT_FULL_MPS).bind_resource(|s: &mut F, v| s.contact_full_mps = v);
+    let _contact = app.add_tunable(&f::WATER_FOAM_CONTACT).bind_resource(|s: &mut F, v| s.rates.contact = v);
+    let _still = app.add_tunable(&f::WATER_FOAM_CONTACT_STILL).bind_resource(|s: &mut F, v| s.rates.contact_still = v);
+    let _rate = app.add_tunable(&f::WATER_FOAM_CONTACT_RATE).bind_resource(|s: &mut F, v| s.rates.contact_rate = v);
+    let _cover = app.add_tunable(&f::WATER_FOAM_CONTACT_COVER).bind_resource(|s: &mut F, v| s.rates.contact_cover = v);
+    let _slope = app.add_tunable(&f::WATER_FOAM_CONTACT_SLOPE).bind_resource(|s: &mut F, v| s.contact_slope = v);
+    let _moves = app.add_tunable(&f::WATER_FOAM_CONTACT_FULL_MPS).bind_resource(|s: &mut F, v| s.rates.contact_full_mps = v);
     let _map = app.add_tunable(&sf_water_bevy::water_map::WATER_MAP_REFRESH_S).bind_resource(|s: &mut F, v| s.map_refresh_s = v);
 }
 
@@ -1249,9 +1254,10 @@ mod tests {
             ("water.foam.albedo_aged", "0.6"),
             ("water.foam.aged_tint", "0.5"),
             ("water.foam.roughness", "0.5"),
-            ("water.foam.air", "0.25"),
+            ("water.foam.air", "0.35"),
             ("water.foam.air_depth_m", "0.3"),
             ("water.foam.blend_exponent", "4"),
+            ("water.foam.grain", "0.3"),
             ("water.foam.field", "off"),
             ("water.foam.texel_m", "0.5"),
             ("water.foam.far_texel_m", "4"),
@@ -1266,6 +1272,10 @@ mod tests {
             ("water.foam.wash_m", "0.25"),
             ("water.foam.contact", "0.5"),
             ("water.foam.contact_full_mps", "3"),
+            ("water.foam.contact_still", "0.4"),
+            ("water.foam.contact_rate", "8"),
+            ("water.foam.contact_slope", "2"),
+            ("water.foam.contact_cover", "0.75"),
             ("water.map.refresh_s", "5"),
         ] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
@@ -1274,9 +1284,9 @@ mod tests {
         let s = app.world().resource::<WaterFoamSettings>().clone();
         assert_eq!((s.look, s.texture.as_str()), (false, "02-ragged"));
         assert_eq!((s.amount, s.tile_m, s.patch_m, s.soft_fresh, s.soft_aged, s.blur_mips, s.relief_m), (1.5, 6.0, 2.0, 0.1, 0.4, 3.0, 0.05));
-        assert_eq!((s.albedo, s.albedo_aged, s.aged_tint, s.roughness, s.air, s.air_depth_m, s.blend_exponent), (0.8, 0.6, 0.5, 0.5, 0.25, 0.3, 4.0));
-        let rates = FoamRates { settled_s: 9.0, fresh_s: 2.0, crests: 1.0, shore: 2.0, agitation: 3.0, agitation_start: 0.5, agitation_full: 2.5, wash_m: 0.25 };
-        let want = FoamFieldSettings { on: false, texel_m: [0.5, 4.0], far_every_s: 0.1, map_refresh_s: 5.0, rates, contact: 0.5, contact_full_mps: 3.0 };
+        assert_eq!((s.albedo, s.albedo_aged, s.aged_tint, s.roughness, s.air, s.air_depth_m, s.blend_exponent, s.grain), (0.8, 0.6, 0.5, 0.5, 0.35, 0.3, 4.0, 0.3));
+        let rates = FoamRates { settled_s: 9.0, fresh_s: 2.0, crests: 1.0, shore: 2.0, agitation: 3.0, agitation_start: 0.5, agitation_full: 2.5, wash_m: 0.25, contact: 0.5, contact_rate: 8.0, contact_still: 0.4, contact_full_mps: 3.0, contact_cover: 0.75 };
+        let want = FoamFieldSettings { on: false, texel_m: [0.5, 4.0], far_every_s: 0.1, map_refresh_s: 5.0, rates, contact_slope: 2.0 };
         assert_eq!(*app.world().resource::<FoamFieldSettings>(), want);
     }
 

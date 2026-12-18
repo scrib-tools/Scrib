@@ -1,75 +1,125 @@
 //! First-person feel layers (`docs/specs/first-person-eye.md` design point 4): a dip on landing, a
-//! roll into turns and strafes, a push on start and stop, a pulse per planted foot, a view that
-//! widens with speed, and arms that trail the look ([`ArmsLag`]). Presentation only: they read the
+//! roll into turns and strafes, a pitch into a run, a nod at the start of a move, a push on start and
+//! stop, a step on an even clock locked to the drawn feet ([`StrideClock`]), a view that widens in a sprint, and arms that trail the look ([`ArmsLag`]). Presentation only: they read the
 //! simulation's velocity and events and give an eye offset, a roll and a widening; nothing feeds
 //! gameplay. Each state is unitless and its strength multiplies it last, so a strength of 0 is
 //! exactly the plain eye.
 //!
+//! The landing's depths and times are Doom 3's (`neo/game/Player.cpp:4651-4690`, `:4816-4825`: 8, 16, 24 or
+//! 32 units by impact) and Quake 3's (`cg_local.h:46`: 150 ms down, 300 ms back);
+//! the lean is Doom 3's (`SysCvar.cpp:233-259`); the step is one even curve over both feet, height at twice the sideways
+//! rate (the form of Luanti's, LGPL-2.1+, `src/client/camera.cpp:394-407` at `b9f2853b`); the wider view and the nod are
+//! Jeheno's controller's (MIT, `camera_script.gd:17-28`, `:150-170`). Formulas
+//! and values only, no code.
+//!
 //! Springs are the closed form of a critically damped one, so the result does not depend on the
 //! frame rate. The numbers are live tunables (`camera.fp.feel.*`, [`TUNABLES`]).
 
-use std::f32::consts::{E, FRAC_PI_4, LN_2};
+use std::f32::consts::{E, FRAC_PI_2, FRAC_PI_4, LN_2, PI};
 
 use glam::Vec3;
 use sf_controller::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::eye::knob;
+use crate::stride::{Stride, StrideClock};
 use crate::{Look, ease_factor, smoothstep, wrap_angle};
 
+knob!(/// Multiplies every layer's strength but the arms' ([`FeelParams::from_values`]).
+    STRENGTH, "camera.fp.feel.strength" = 1.0, 0.0..2.0, Ratio, "Camera motion in first person, all layers together (0: a still eye; the sneaking height is not part of it)");
 knob!(/// [`FeelParams::full_speed`].
-    FULL_SPEED_MPS, "camera.fp.feel.full_speed_mps" = 7.0, 1.0..20.0, None, "Speed (m/s) at which the strafe roll, the push, the step pulse and the wider view are whole");
+    FULL_SPEED_MPS, "camera.fp.feel.full_speed_mps" = 7.0, 1.0..20.0, None, "Speed (m/s) at which the push is whole; the step and the lean grow no further past it");
+knob!(/// [`FeelParams::run`].
+    RUN_MPS, "camera.fp.feel.run_mps" = 5.6, 1.0..20.0, None, "The run (m/s) at which the step, the lean and the nod have the size set for them; they follow the speed");
 knob!(/// [`FeelParams::dip`].
-    DIP_M, "camera.fp.feel.dip_m" = 0.12, 0.0..0.4, Meters, "How far the eye dips on the hardest landing (0: no dip)");
+    DIP_M, "camera.fp.feel.dip_m" = 0.81, 0.0..1.2, Meters, "How far the eye dips on the hardest landing; the three softer kinds take a quarter, a half and three quarters (0: no dip)");
 knob!(/// [`FeelParams::dip_from`].
-    DIP_FROM_MPS, "camera.fp.feel.dip_from_mps" = 2.0, 0.0..10.0, None, "Landings at this fall speed (m/s) or slower do not dip the eye");
+    DIP_FROM_MPS, "camera.fp.feel.dip_from_mps" = 5.5, 0.0..30.0, None, "Fall speed (m/s) from which a landing dips the eye (a plain jump lands at 6)");
+knob!(/// [`FeelParams::dip_second`].
+    DIP_SECOND_MPS, "camera.fp.feel.dip_second_mps" = 11.3, 0.0..30.0, None, "Fall speed (m/s) from which it dips half way (a drop of 3.6 m)");
+knob!(/// [`FeelParams::dip_third`].
+    DIP_THIRD_MPS, "camera.fp.feel.dip_third_mps" = 13.8, 0.0..30.0, None, "Fall speed (m/s) from which it dips three quarters (a drop of 5.3 m)");
+knob!(/// [`FeelParams::dip_back`].
+    DIP_BACK_S, "camera.fp.feel.dip_back_s" = 0.3, 0.02..1.0, Seconds, "Time from the lowest point of the dip back up");
 knob!(/// [`FeelParams::dip_full`].
-    DIP_FULL_MPS, "camera.fp.feel.dip_full_mps" = 10.0, 1.0..30.0, None, "Landings at this fall speed (m/s) or faster dip it whole");
+    DIP_FULL_MPS, "camera.fp.feel.dip_full_mps" = 16.7, 1.0..30.0, None, "Landings at this fall speed (m/s) or faster dip it whole");
 knob!(/// [`FeelParams::dip_time`].
-    DIP_S, "camera.fp.feel.dip_s" = 0.09, 0.02..0.5, Seconds, "Time from the landing to the lowest point of the dip");
+    DIP_S, "camera.fp.feel.dip_s" = 0.15, 0.02..0.5, Seconds, "Time from the landing to the lowest point of the dip");
 knob!(/// [`FeelParams::roll_turn`].
     ROLL_TURN_DEG, "camera.fp.feel.roll_turn_deg" = 1.0, 0.0..6.0, Degrees, "Most roll into a turn taken at speed (0: none)");
 knob!(/// [`FeelParams::roll_strafe`].
-    ROLL_STRAFE_DEG, "camera.fp.feel.roll_strafe_deg" = 1.0, 0.0..6.0, Degrees, "Roll into a strafe at full speed (0: none)");
+    ROLL_STRAFE_DEG, "camera.fp.feel.roll_strafe_deg" = 1.1, 0.0..6.0, Degrees, "Roll into a strafe at a run (0: none)");
+knob!(/// [`FeelParams::lean_pitch`].
+    LEAN_PITCH_DEG, "camera.fp.feel.lean_pitch_deg" = 0.44, 0.0..6.0, Degrees, "How far the view tips forward at a run, and back running backwards (0: none)");
 knob!(/// [`FeelParams::roll_halflife`].
     ROLL_S, "camera.fp.feel.roll_s" = 0.1, 0.0..1.0, Seconds, "Half-life of the roll");
 knob!(/// [`FeelParams::push`].
-    PUSH_M, "camera.fp.feel.push_m" = 0.04, 0.0..0.15, Meters, "How far the eye trails a start, and runs on at a stop, for a change of full speed (0: none)");
+    PUSH_M, "camera.fp.feel.push_m" = 0.0, 0.0..0.15, Meters, "How far the eye trails a start, and runs on at a stop, for a change of full speed (0: none)");
 knob!(/// [`FeelParams::push_time`].
     PUSH_S, "camera.fp.feel.push_s" = 0.1, 0.02..0.5, Seconds, "Time from the change of speed to the furthest point of the push");
+knob!(/// [`FeelParams::start`].
+    START_DEG, "camera.fp.feel.start_deg" = 2.0, 0.0..6.0, Degrees, "How far the view nods once when a run starts from standing, forward or back (0: none)");
+knob!(/// [`FeelParams::start_time`].
+    START_S, "camera.fp.feel.start_s" = 0.19, 0.02..1.0, Seconds, "Time from the start to the lowest point of the nod, and back again");
+knob!(/// [`FeelParams::start_from`].
+    START_FROM_MPS, "camera.fp.feel.start_from_mps" = 0.5, 0.05..3.0, None, "Speed (m/s) from which the body counts as walking");
 knob!(/// [`FeelParams::step`].
-    STEP_M, "camera.fp.feel.step_m" = 0.01, 0.0..0.05, Meters, "How far each planted foot pulls the eye down at full speed, less when slower (0: none)");
+    STEP_M, "camera.fp.feel.step_m" = 0.028, 0.0..0.12, Meters, "How far each stride lifts the eye between two planted feet, at a run (0: none)");
+knob!(/// [`FeelParams::step_angle`].
+    STEP_DEG, "camera.fp.feel.step_deg" = 0.44, 0.0..3.0, Degrees, "How far each stride tips the view forward and to the side of the planted foot, at a run (0: none)");
+knob!(/// [`FeelParams::step_least`].
+    STEP_LEAST_MPS, "camera.fp.feel.step_least_mps" = 5.1, 0.0..20.0, None, "The step's angles are never smaller than at this speed (m/s), so a walk still shows");
 knob!(/// [`FeelParams::step_time`].
-    STEP_S, "camera.fp.feel.step_s" = 0.05, 0.02..0.3, Seconds, "Time from the planted foot to the lowest point of its pulse");
+    STEP_S, "camera.fp.feel.step_s" = 0.1, 0.0..0.5, Seconds, "Time constant of the step's size: how softly it grows at a start and dies away at a stop");
+knob!(/// [`FeelParams::step_lock`].
+    STEP_LOCK_S, "camera.fp.feel.step_lock_s" = 0.25, 0.02..1.0, Seconds, "Time constant in which the step's even beat falls in with the drawn feet after a change of pace or clip");
 knob!(/// [`FeelParams::widen`].
-    FOV_WIDEN, "camera.fp.feel.fov_widen" = 0.08, 0.0..0.4, Ratio, "How much wider the first-person view is at full speed, as a share of its width (0: none)");
+    FOV_WIDEN, "camera.fp.feel.fov_widen" = 0.19, 0.0..0.4, Ratio, "How much wider the first-person view is in a sprint, as a share of its width (0: none)");
+knob!(/// [`FeelParams::widen_run`].
+    FOV_RUN, "camera.fp.feel.fov_run" = 0.2, 0.0..1.0, Ratio, "Share of the wider view that a plain run gets");
 knob!(/// [`FeelParams::widen_from`].
-    FOV_FROM_MPS, "camera.fp.feel.fov_from_mps" = 3.5, 0.0..15.0, None, "Speed (m/s) at which the view starts to widen");
+    FOV_FROM_MPS, "camera.fp.feel.fov_from_mps" = 3.5, 0.0..15.0, None, "Speed (m/s) at which a run without sprinting starts to widen the view");
 knob!(/// [`FeelParams::widen_halflife`].
-    FOV_S, "camera.fp.feel.fov_s" = 0.2, 0.0..1.0, Seconds, "Half-life of the change of width");
+    FOV_S, "camera.fp.feel.fov_s" = 0.045, 0.0..1.0, Seconds, "Half-life of the change of width");
 knob!(/// [`FeelParams::arms`].
     ARMS_DEG, "camera.fp.feel.arms_deg" = 3.0, 0.0..15.0, Degrees, "How far the arms trail the view at most (0: none)");
 knob!(/// [`FeelParams::arms_halflife`].
     ARMS_S, "camera.fp.feel.arms_s" = 0.05, 0.0..0.5, Seconds, "Half-life of the arms' way back to the view");
+knob!(/// [`FeelParams::arms_dip`].
+    ARMS_DIP, "camera.fp.feel.arms_dip" = 0.25, 0.0..1.5, Ratio, "Share of the landing's dip that the arms take (0: none)");
 
 /// The feel layers' live tunables (`camera.fp.feel.*`).
 pub const TUNABLES: &[&dyn AnyDef] = &[
+    &STRENGTH,
     &FULL_SPEED_MPS,
+    &RUN_MPS,
     &DIP_M,
     &DIP_FROM_MPS,
+    &DIP_SECOND_MPS,
+    &DIP_THIRD_MPS,
+    &DIP_BACK_S,
     &DIP_FULL_MPS,
     &DIP_S,
     &ROLL_TURN_DEG,
     &ROLL_STRAFE_DEG,
+    &LEAN_PITCH_DEG,
     &ROLL_S,
     &PUSH_M,
     &PUSH_S,
+    &START_DEG,
+    &START_S,
+    &START_FROM_MPS,
     &STEP_M,
+    &STEP_DEG,
+    &STEP_LEAST_MPS,
     &STEP_S,
+    &STEP_LOCK_S,
     &FOV_WIDEN,
+    &FOV_RUN,
     &FOV_FROM_MPS,
     &FOV_S,
     &ARMS_DEG,
     &ARMS_S,
+    &ARMS_DIP,
 ];
 
 /// Shortest spring time, seconds.
@@ -78,6 +128,9 @@ const MIN_TIME: f32 = 1e-3;
 /// Longest frame a spring sees, seconds: by then every one of them is at rest.
 // tunables: const (keeps the closed form finite)
 const MAX_DT: f32 = 1.0;
+/// A step this small (a share of a run's) shows nothing.
+// tunables: const (below a tenth of a millimetre)
+const UNSEEN: f32 = 2e-3;
 /// Gravity, m/s²: a turn rolls by the lean that would balance it.
 // tunables: const (physics)
 const G: f32 = 9.81;
@@ -85,65 +138,100 @@ const G: f32 = 9.81;
 /// The layers' numbers (angles in radians, speeds in m/s, times in seconds).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeelParams {
-    /// The speed at which the strafe roll, the push, the step pulse and the widening are whole.
+    /// The speed at which the push is whole, and past which the step and the lean grow no further.
     pub full_speed: f32,
-    /// Landing dip: depth, the impact speeds where it starts and is whole, time to the lowest point.
+    /// The speed the step, the lean and the nod are given at.
+    pub run: f32,
+    /// Landing dip: the hardest one's depth, the impact speeds from which it takes one to four
+    /// quarters of it, time to the lowest point and back up.
     pub dip: f32,
     pub dip_from: f32,
+    pub dip_second: f32,
+    pub dip_third: f32,
     pub dip_full: f32,
     pub dip_time: f32,
+    pub dip_back: f32,
     /// Roll into a turn and into a strafe, and its half-life.
     pub roll_turn: f32,
     pub roll_strafe: f32,
+    /// Pitch into a run, eased like the rolls.
+    pub lean_pitch: f32,
     pub roll_halflife: f32,
     /// Push: how far, metres, and the time to the furthest point.
     pub push: f32,
     pub push_time: f32,
-    /// Step pulse: how far down, metres, and the time to the lowest point.
+    /// The nod at the start of a move: its angle, the time there (and back), and the speed that
+    /// counts as moving.
+    pub start: f32,
+    pub start_time: f32,
+    pub start_from: f32,
+    /// A step: the lift in its middle, metres, its pitch and roll, the speed below which those
+    /// shrink no further, the time constant of its size and that of its beat falling in with the feet.
     pub step: f32,
+    pub step_angle: f32,
+    pub step_least: f32,
     pub step_time: f32,
-    /// Share of the view's width added at full speed, the speed it starts at, its half-life.
+    pub step_lock: f32,
+    /// Share of the view's width added in a sprint, the part of it a plain run gets and the speed that
+    /// starts at, its half-life.
     pub widen: f32,
+    pub widen_run: f32,
     pub widen_from: f32,
     pub widen_halflife: f32,
     /// The arms' largest angle behind the look, and its half-life.
     pub arms: f32,
     pub arms_halflife: f32,
+    /// Share of the landing's dip that the arms take.
+    pub arms_dip: f32,
 }
 
 impl FeelParams {
     /// The numbers as `read` gives them (the live store, or each default).
     pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
+        let all = read(&STRENGTH);
         Self {
             full_speed: read(&FULL_SPEED_MPS),
-            dip: read(&DIP_M),
+            run: read(&RUN_MPS),
+            dip: all * read(&DIP_M),
             dip_from: read(&DIP_FROM_MPS),
+            dip_second: read(&DIP_SECOND_MPS),
+            dip_third: read(&DIP_THIRD_MPS),
+            dip_back: read(&DIP_BACK_S),
             dip_full: read(&DIP_FULL_MPS),
             dip_time: read(&DIP_S),
-            roll_turn: read(&ROLL_TURN_DEG).to_radians(),
-            roll_strafe: read(&ROLL_STRAFE_DEG).to_radians(),
+            roll_turn: all * read(&ROLL_TURN_DEG).to_radians(),
+            roll_strafe: all * read(&ROLL_STRAFE_DEG).to_radians(),
+            lean_pitch: all * read(&LEAN_PITCH_DEG).to_radians(),
             roll_halflife: read(&ROLL_S),
-            push: read(&PUSH_M),
+            push: all * read(&PUSH_M),
             push_time: read(&PUSH_S),
-            step: read(&STEP_M),
+            step: all * read(&STEP_M),
+            step_angle: all * read(&STEP_DEG).to_radians(),
+            step_least: read(&STEP_LEAST_MPS),
             step_time: read(&STEP_S),
-            widen: read(&FOV_WIDEN),
+            step_lock: read(&STEP_LOCK_S),
+            start: all * read(&START_DEG).to_radians(),
+            start_time: read(&START_S),
+            start_from: read(&START_FROM_MPS),
+            widen: all * read(&FOV_WIDEN),
+            widen_run: read(&FOV_RUN),
             widen_from: read(&FOV_FROM_MPS),
             widen_halflife: read(&FOV_S),
             arms: read(&ARMS_DEG).to_radians(),
             arms_halflife: read(&ARMS_S),
+            arms_dip: read(&ARMS_DIP),
         }
     }
 }
 
 /// What happened to the body since the last frame (the host collects it from the simulation's
-/// events and the animation's foot plants).
+/// events and the drawn pose).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FeelEvents {
     /// Fall speed of the hardest landing, m/s, positive; 0: none.
     pub landing: f32,
-    /// Feet planted.
-    pub steps: f32,
+    /// The stride of the pose drawn this frame; `None`: the leading clip plants no feet.
+    pub stride: Option<Stride>,
 }
 
 /// The body this frame.
@@ -153,6 +241,8 @@ pub struct FeelInput {
     pub velocity: Vec3,
     /// The simulated yaw rate, rad/s, positive turning left.
     pub turn_rate: f32,
+    /// The simulation sprints: the view widens from its first frame, ahead of the speed.
+    pub sprinting: bool,
     pub events: FeelEvents,
 }
 
@@ -161,16 +251,22 @@ pub struct FeelInput {
 pub struct FeelOffset {
     /// World axes, metres.
     pub eye: Vec3,
+    /// About the camera's local X, radians, positive up.
+    pub pitch: f32,
     /// About the camera's local Z, radians, positive leaning left.
     pub roll: f32,
 }
 
 /// A critically damped spring at rest on 0; a push of 1 peaks at 1 after its time.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Pulse {
+pub(crate) struct Pulse {
     x: f32,
     v: f32,
 }
+
+/// A critically damped spring is half way after this many of its time constants.
+// tunables: const (maths: the root of (1 + x) e^-x = 1/2)
+const HALF_WAY: f32 = 1.678;
 
 impl Pulse {
     /// All of it now.
@@ -189,12 +285,87 @@ impl Pulse {
         x
     }
 
+    /// Toward `goal` with no corner in its path: `time` is the time constant.
+    pub(crate) fn toward(&mut self, goal: f32, time: f32, dt: f32) -> f32 {
+        self.x -= goal;
+        self.advance(time, dt);
+        self.x += goal;
+        self.x
+    }
+
     /// [`Self::advance`] with `amount` spread over the `dt`: half before, half after.
     fn advance_pushed(&mut self, amount: f32, peak_s: f32, dt: f32) -> f32 {
         self.kick(amount * 0.5, peak_s);
         let x = self.advance(peak_s, dt);
         self.kick(amount * 0.5, peak_s);
         x
+    }
+}
+
+/// A landing's dip: down from where the eye was, then back (shares of the deepest one).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Dip {
+    from: f32,
+    depth: f32,
+    /// Seconds since the landing.
+    t: f32,
+}
+
+impl Dip {
+    /// Doom 3's four depths by impact speed, as quarters.
+    fn band(speed: f32, p: &FeelParams) -> f32 {
+        [p.dip_from, p.dip_second, p.dip_third, p.dip_full].iter().map(|&from| if speed >= from.max(MIN_TIME) { 0.25 } else { 0.0 }).sum()
+    }
+
+    /// Where it is now: fast off the impact, soft at the bottom and at the top.
+    fn at(&self, p: &FeelParams) -> f32 {
+        let down = self.t / p.dip_time.max(MIN_TIME);
+        if down < 1.0 {
+            self.from + (self.depth - self.from) * (FRAC_PI_2 * down).sin()
+        } else {
+            self.depth * (1.0 - smoothstep((self.t - p.dip_time) / p.dip_back.max(MIN_TIME)))
+        }
+    }
+
+    fn update(&mut self, landing: f32, p: &FeelParams, dt: f32) -> f32 {
+        let (now, depth) = (self.at(p), Self::band(landing, p));
+        if depth > now {
+            *self = Self { from: now, depth, t: 0.0 };
+        }
+        self.t = (self.t + dt).min(p.dip_time + p.dip_back + MAX_DT);
+        self.at(p)
+    }
+}
+
+/// The nod at the start of a move.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Nod {
+    /// Seconds since the start; `None`: not nodding.
+    t: Option<f32>,
+    /// The most speed along the look since then, as a share of a run, -1..1, and the size that follows it.
+    most: f32,
+    size: Pulse,
+    /// The body has moved since it last stood.
+    moved: bool,
+}
+
+impl Nod {
+    /// -1..1, positive for a start along the look: there and back on one curve, level at both ends.
+    fn update(&mut self, speed: f32, along: f32, p: &FeelParams, dt: f32) -> f32 {
+        if speed >= p.start_from && !self.moved {
+            *self = Self { t: Some(0.0), moved: true, ..Self::default() };
+        } else if speed < p.start_from * 0.5 {
+            self.moved = false;
+        }
+        let Some(t) = self.t.map(|t| t + dt) else { return 0.0 };
+        let share = t / (2.0 * p.start_time.max(MIN_TIME));
+        self.t = (share < 1.0).then_some(t);
+        let now = (along / p.run.max(MIN_TIME)).clamp(-1.0, 1.0);
+        if now.abs() > self.most.abs() {
+            self.most = now;
+        }
+        // The speed comes in ticks, the nod must not: whole well before its lowest point.
+        self.size.toward(self.most, p.start_time * 0.2, dt) * (PI * share.min(1.0)).sin().powi(2)
     }
 }
 
@@ -211,16 +382,25 @@ fn safe_dt(dt: f32) -> f32 {
 /// The eye's layers (presentation; one per camera).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FeelRig {
-    dip: Pulse,
-    step: Pulse,
+    dip: Dip,
+    /// How far the last landing has the eye down now, metres.
+    dipped: f32,
+    nod: Nod,
+    /// The step's beat, and the sizes of its lift and of its angles, as shares at a run.
+    clock: StrideClock,
+    lift: Pulse,
+    tip: Pulse,
     push: Pulse,
     /// Last frame's horizontal velocity.
     velocity: Option<Vec3>,
     /// Shares of the turn and strafe rolls, -1..1, and of the widening, 0..1.
-    turn: f32,
-    strafe: f32,
+    turn: Pulse,
+    strafe: Pulse,
+    /// The run's pitch, 1 at a run.
+    lean: Pulse,
     wide: f32,
     widening: f32,
+    striding: bool,
 }
 
 impl FeelRig {
@@ -238,6 +418,16 @@ impl FeelRig {
         self.widening
     }
 
+    /// How far the last landing has the eye down now, metres (the arms take a share of it).
+    pub fn dipped(&self) -> f32 {
+        self.dipped
+    }
+
+    /// Seconds the body takes for both steps, while it is drawn striding ([`crate::EyeRig::striding`]).
+    pub fn stride_period(&self) -> Option<f32> {
+        self.striding.then(|| self.clock.period()).flatten()
+    }
+
     /// One frame. `dt` 0 (paused) holds everything where it is.
     pub fn update(&mut self, input: &FeelInput, look: Look, p: &FeelParams, dt: f32) -> FeelOffset {
         let dt = safe_dt(dt);
@@ -247,24 +437,44 @@ impl FeelRig {
         let full_speed = p.full_speed.max(MIN_TIME);
         let speed = velocity.length();
 
-        self.dip.kick(share(input.events.landing, p.dip_from, p.dip_full), p.dip_time);
-        self.step.kick(input.events.steps.clamp(0.0, 1.0) * (speed / full_speed).min(1.0), p.step_time);
-        let down = p.dip * self.dip.advance(p.dip_time, dt).clamp(0.0, 1.0) + p.step * self.step.advance(p.step_time, dt).clamp(0.0, 1.0);
+        self.dipped = p.dip * self.dip.update(input.events.landing, p, dt);
+        let along_look = velocity.dot(ahead);
+        // Sizes are given at a run and follow the speed, up to the full one.
+        let of_run = |v: f32| v.clamp(-full_speed, full_speed) / p.run.max(MIN_TIME);
+
+        // Lowest as a foot plants, highest half way to the next, over to the planted foot's side: one curve, no corner.
+        self.striding = input.events.stride.is_some();
+        self.clock.update(input.events.stride, p.step_lock, dt);
+        let on = f32::from(self.striding);
+        let lift = self.lift.toward(on * of_run(speed), p.step_time, dt);
+        let tip = self.tip.toward(on * smoothstep(speed / p.start_from.max(MIN_TIME)) * of_run(speed.max(p.step_least)), p.step_time, dt);
+        if !self.striding && lift.abs().max(tip.abs()) < UNSEEN {
+            self.clock.reset();
+        }
+        let side = (PI * self.clock.at()).sin();
+        let arc = side * side;
 
         // The eye stays behind what the body gains along the look, and runs on past what it loses.
         let gained = (velocity - self.velocity.replace(velocity).unwrap_or(velocity)).dot(ahead);
         let along = p.push * self.push.advance_pushed(-gained / full_speed, p.push_time, dt).clamp(-1.0, 1.0);
 
-        let lean = (velocity.dot(ahead) * turn_rate / G).atan() / FRAC_PI_4;
-        let ease = ease_factor(p.roll_halflife, dt);
-        self.turn += (lean.clamp(-1.0, 1.0) - self.turn) * ease;
-        self.strafe += ((-velocity.dot(look.right()) / full_speed).clamp(-1.0, 1.0) - self.strafe) * ease;
+        let nod = self.nod.update(speed, along_look, p, dt);
 
-        let wide = smoothstep(share(speed, p.widen_from, full_speed));
+        let lean = (along_look * turn_rate / G).atan() / FRAC_PI_4;
+        let time = p.roll_halflife / HALF_WAY;
+        let turn = self.turn.toward(lean.clamp(-1.0, 1.0), time, dt);
+        let strafe = self.strafe.toward(of_run(-velocity.dot(look.right())), time, dt);
+        let lean = self.lean.toward(of_run(along_look), time, dt);
+
+        let wide = if input.sprinting { 1.0 } else { p.widen_run * smoothstep(share(speed, p.widen_from, p.run)) };
         self.wide += (wide - self.wide) * ease_factor(p.widen_halflife, dt);
         self.widening = p.widen * self.wide;
 
-        FeelOffset { eye: ahead * along - Vec3::Y * down, roll: p.roll_turn * self.turn + p.roll_strafe * self.strafe }
+        FeelOffset {
+            eye: ahead * along + Vec3::Y * (p.step * lift * arc - self.dipped),
+            pitch: -(p.step_angle * tip * arc + p.lean_pitch * lean + p.start * nod),
+            roll: p.step_angle * tip * side + p.roll_turn * turn + p.roll_strafe * strafe,
+        }
     }
 }
 
@@ -311,5 +521,10 @@ impl ArmsLag {
         self.free += (f32::from(free) - self.free) * gone;
         let shown = |behind: f32| if p.arms > 0.0 { -p.arms * (behind / p.arms).tanh() * self.free } else { 0.0 };
         Look::new(shown(self.behind.yaw), shown(self.behind.pitch))
+    }
+
+    /// How free the arms are after the last update, 0..1.
+    pub fn free(&self) -> f32 {
+        self.free
     }
 }

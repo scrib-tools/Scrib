@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 use crate::ids::{PlayerId, TICK_HZ, Tick};
 
@@ -206,23 +206,50 @@ pub const TAP_HOLD_S: Def<f32> = def!(float "move.input.tap_hold_s" = 0.30)
     .source(Source::Reference("Elden Ring: dodge/sprint button, 10 frames at 30 fps"))
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Respawn);
+    .lifetime(Lifetime::Live);
+
+/// `move.input.sprint_on_press`: whether a body already moving sprints from the press ([`TapHold::early`]).
+pub const SPRINT_ON_PRESS: Def<bool> = def!(bool "move.input.sprint_on_press" = true)
+    .help("Shared Dodge/Sprint button while already moving: the sprint starts on the press, and a release within move.input.tap_hold_s still rolls (off: the sprint waits that long, as Elden Ring)")
+    .source(Source::Owner("2026-12-17"))
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The shared button's tunables, for the host to register and give every sampler
+/// ([`InputSampler::set_tap_hold`], [`TapHold::tuned`]).
+pub const INPUT_TUNABLES: &[&dyn AnyDef] = &[&TAP_HOLD_S, &SPRINT_ON_PRESS];
 
 /// One physical button bound to two classes (action.md "The chooser" 3): released before `ticks`
 /// samples of holding, it is a `tap` press edge on the release tick; held for `ticks` samples, `hold`
 /// goes down on that sample and stays down until release, with no `tap`. Mid-move, while the move
 /// buffers `tap` ([`InputSampler::set_buffering`]: its hold can't start there), the press itself is
 /// the `tap` edge, on the first tick that samples it; held on, `hold` still goes down at `ticks`.
+///
+/// With `early`, a body already moving holds from the press: pressed with the stick out and no move
+/// in the way ([`InputSampler::set_free`]), `hold` goes down on that sample; released before `ticks`
+/// it goes up on the release tick, which is the same `tap` as without. "Already moving" is read once,
+/// at the press: pressed standing still, or in a move that doesn't buffer `tap`, the button waits for
+/// `ticks` even if the stick or the move's end comes meanwhile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TapHold {
     pub tap: ActionClass,
     pub hold: ActionClass,
     pub ticks: u16,
+    /// `hold` starts on the press of a body already moving.
+    #[serde(default)]
+    pub early: bool,
 }
 
 impl TapHold {
-    /// Dodge on tap, Sprint from [`TAP_HOLD_S`] held (0.3 s = 18 ticks at 60 Hz).
-    pub const DODGE_SPRINT: Self = Self { tap: ActionClass::Dodge, hold: ActionClass::Sprint, ticks: Self::ticks_of(TAP_HOLD_S.default_value()) };
+    /// Dodge on tap, Sprint from [`TAP_HOLD_S`] held (0.3 s = 18 ticks at 60 Hz), or from the press
+    /// when already moving ([`SPRINT_ON_PRESS`]).
+    pub const DODGE_SPRINT: Self = Self::tuned(TAP_HOLD_S.default_value(), SPRINT_ON_PRESS.default_value());
+
+    /// Dodge and Sprint on one button at these [`INPUT_TUNABLES`] values.
+    pub const fn tuned(tap_hold_s: f32, sprint_on_press: bool) -> Self {
+        Self { tap: ActionClass::Dodge, hold: ActionClass::Sprint, ticks: Self::ticks_of(tap_hold_s), early: sprint_on_press }
+    }
 
     /// `secs` of holding in fixed ticks, rounded, at least one.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "a fraction of a second at the tick rate")]
@@ -235,14 +262,30 @@ impl TapHold {
 /// A bound [`TapHold`] button's live state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SharedButton {
-    tap: ActionClass,
-    hold: ActionClass,
-    threshold: u16,
+    bound: TapHold,
     down: bool,
     released: bool,
     ticks: u16,
-    /// This press already fired its tap on press (mid-move): its release fires none.
-    tapped: bool,
+    press: Press,
+}
+
+/// What a shared button's press was on its first sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Press {
+    /// Undecided: the threshold tells.
+    #[default]
+    Waits,
+    /// It fired its tap (mid-move): its release fires none.
+    Tapped,
+    /// It holds since then ([`TapHold::early`]).
+    Holds,
+}
+
+impl SharedButton {
+    /// Down long enough to hold, or held from the press.
+    fn holds(&self) -> bool {
+        self.press == Press::Holds || self.ticks >= self.bound.ticks
+    }
 }
 
 /// The input shell's Bevy-free half: device events arrive at frame rate, and [`Self::sample`]
@@ -263,6 +306,10 @@ pub struct InputSampler {
     shared: Vec<SharedButton>,
     /// What the current move buffers ([`crate::ActionOutput::buffering`]).
     buffering: ClassSet,
+    /// A move the stick doesn't steer has the body (default: none does).
+    busy: bool,
+    /// Stick length up to which it asks for no movement ([`crate::CharacterParams::deadzone`]).
+    deadzone: f32,
 }
 
 impl InputSampler {
@@ -272,13 +319,18 @@ impl InputSampler {
 
     /// Binds a shared tap/hold button; returns its index for [`Self::press_shared`].
     pub fn bind_tap_hold(&mut self, tap: ActionClass, hold: ActionClass, threshold_ticks: u16) -> usize {
-        self.bind(TapHold { tap, hold, ticks: threshold_ticks })
+        self.bind(TapHold { tap, hold, ticks: threshold_ticks, early: false })
     }
 
     /// Binds a shared tap/hold button; returns its index for [`Self::press_shared`].
     pub fn bind(&mut self, b: TapHold) -> usize {
-        self.shared.push(SharedButton { tap: b.tap, hold: b.hold, threshold: b.ticks.max(1), down: false, released: false, ticks: 0, tapped: false });
+        self.shared.push(SharedButton { bound: at_least_a_tick(b), down: false, released: false, ticks: 0, press: Press::Waits });
         self.shared.len() - 1
+    }
+
+    /// Rebinds shared button `button` live (its tunables). A press under way keeps what it began.
+    pub fn set_tap_hold(&mut self, button: usize, b: TapHold) {
+        self.shared[button].bound = at_least_a_tick(b);
     }
 
     pub fn press(&mut self, c: ActionClass) {
@@ -291,7 +343,7 @@ impl InputSampler {
     /// Releases `c`, unless a shared button still down holds it (the host releases every idle
     /// separate button each frame, e.g. an unbound Sprint beside the shared Dodge/Sprint: CB-1).
     pub fn release(&mut self, c: ActionClass) {
-        if self.shared.iter().any(|b| b.down && b.hold == c && b.ticks >= b.threshold) {
+        if self.shared.iter().any(|b| b.down && b.bound.hold == c && b.holds()) {
             return;
         }
         if self.held.contains(c) {
@@ -335,6 +387,14 @@ impl InputSampler {
         self.buffering = accept;
     }
 
+    /// Whether the stick steers the body (no attack, roll, climb or other clip has it; the last step's
+    /// [`crate::ActionOutput::steers`]) and its deadzone: what an early hold needs to call the body
+    /// moving ([`TapHold::early`]). Never told, it steers with no deadzone.
+    pub fn set_free(&mut self, steers: bool, deadzone: f32) {
+        self.busy = !steers;
+        self.deadzone = deadzone;
+    }
+
     /// [`Command::face_view`] from now on (the view choice: first person faces the view).
     pub fn set_face_view(&mut self, face_view: bool) {
         self.face_view = face_view;
@@ -353,28 +413,32 @@ impl InputSampler {
 
     /// The command for `tick`; clears the edges.
     pub fn sample(&mut self, tick: Tick, player: Option<PlayerId>) -> Command {
+        let moving = !self.busy && self.stick.length() > self.deadzone;
         for i in 0..self.shared.len() {
             let b = self.shared[i];
+            let TapHold { tap, hold, ticks: threshold, early } = b.bound;
             if b.released {
-                if b.ticks >= b.threshold {
-                    self.release(b.hold);
-                } else if !b.tapped {
+                // Over before the edges: a press since then is a new one.
+                self.shared[i] = SharedButton { released: false, ticks: 0, press: Press::Waits, ..b };
+                if b.holds() {
+                    self.release(hold);
+                }
+                if b.ticks < threshold && b.press != Press::Tapped {
                     // A tap: the tap class goes down and up within this tick.
-                    self.tap(b.tap);
+                    self.tap(tap);
                 }
-                self.shared[i].released = false;
-                self.shared[i].ticks = 0;
-                self.shared[i].tapped = false;
             } else if b.down {
-                if b.ticks == 0 && self.buffering.contains(b.tap) {
+                let pressed = b.ticks == 0;
+                self.shared[i].ticks = b.ticks.saturating_add(1);
+                if pressed && self.buffering.contains(tap) {
                     // Mid-move: the press is the tap (the move latches it; no sprint can start here).
-                    self.tap(b.tap);
-                    self.shared[i].tapped = true;
+                    self.tap(tap);
+                    self.shared[i].press = Press::Tapped;
+                } else if pressed && early && moving {
+                    self.shared[i].press = Press::Holds;
                 }
-                let ticks = b.ticks.saturating_add(1);
-                self.shared[i].ticks = ticks;
-                if ticks == b.threshold {
-                    self.press(b.hold);
+                if self.shared[i].holds() {
+                    self.press(hold);
                 }
             }
         }
@@ -398,6 +462,11 @@ impl InputSampler {
         self.lock = LockRequest::None;
         cmd
     }
+}
+
+/// `b` with a threshold of at least one tick.
+fn at_least_a_tick(b: TapHold) -> TapHold {
+    TapHold { ticks: b.ticks.max(1), ..b }
 }
 
 /// Ticks a missing command repeats the last stick, view and held buttons before going empty

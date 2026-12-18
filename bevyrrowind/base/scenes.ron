@@ -1526,7 +1526,18 @@
             description: "First-person look: open floor, a hill, stairs, a corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m; noon, clear. The scene opens on the free camera at the start: press F11 to drop the player under it, then Tab for first person. Insert opens the panel, whose first row switches the old and the new view",
             look_for: "no body part or cut-open surface in view while walking, looking down, strafing and in the corridor; the body turns with the view; landings, steps and turns have weight; the new view beats the old",
             flags: ["--weather", "clear"],
-            checks: ["FP-4"],
+            checks: ["FP-5"],
+        ),
+        // ---- Screen edges (levels/screen-edges.ron; controls levels/screen-edges.kit.ron; FR-1) ----
+        (
+            name: "level-screen-edges",
+            level: "screen-edges",
+            camera: "start",
+            hour: 12.0,
+            description: "Screen edges: an open floor to sprint on, one watchful guard seen from behind, a wall ahead of him; noon, clear. The scene opens on the free camera at the start: press F11 to drop the player under it, then Tab for first person. Insert opens the panel: blows from four sides, low and full health, the three strengths, the hour",
+            look_for: "a soft blur at the edges in a first-person sprint; red on the side of a blow, a faint ring at low health; dark grey edges while sneaking unseen, gone when the guard sees you; nothing in the middle of the picture",
+            flags: ["--weather", "clear"],
+            checks: ["FR-1"],
         ),
         // ---- Body lab (levels/body-lab.ron; controls levels/body-lab.kit.ron) ----
         (

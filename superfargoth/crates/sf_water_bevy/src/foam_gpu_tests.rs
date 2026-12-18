@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use bevy_render::render_resource::encase::UniformBuffer;
-use sf_water::foam_pattern::{cut, foam_pattern, generated};
+use sf_water::foam_pattern::{cut, foam_pattern, generated, thickness};
 use wesl::syntax::{ModulePath, PathOrigin};
 use wgpu::util::DeviceExt;
 
@@ -71,7 +71,7 @@ struct Gpu {
 }
 
 impl Gpu {
-    fn new(grey: &[u8], px: u32) -> Option<Self> {
+    fn new(grey: &[u8], px: u32, grain: f32) -> Option<Self> {
         let adapter = adapter()?;
         eprintln!("foam twin on {:?}", adapter.get_info().name);
         let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
@@ -112,8 +112,8 @@ impl Gpu {
             ..wgpu::SamplerDescriptor::default()
         });
         let mut params = crate::WaterParams::default();
-        let [a, b, c, d] = crate::foam::slots(&crate::foam::WaterFoamSettings::default());
-        (params.foam_look, params.foam_look2, params.foam_look3, params.foam_look4) = (a, b, c, d);
+        let look = crate::foam::slots(&crate::foam::WaterFoamSettings { grain, ..Default::default() });
+        (params.foam_look, params.foam_look2, params.foam_look3, params.foam_look4, params.foam_look5) = look.into();
         let mut buffer = UniformBuffer::new(Vec::<u8>::new());
         buffer.write(&params).expect("uniform");
         Some(Self { device, queue, pipeline, uniform: buffer.into_inner(), texture: texture.create_view(&wgpu::TextureViewDescriptor::default()), sampler })
@@ -155,11 +155,40 @@ impl Gpu {
     }
 }
 
+/// The foam shows its picture (owner 2026-12-18: "it just looks like white paint"): where it covers, its white follows the picture's
+/// greys instead of being one flat value, old foam too, and the twin gives the same spread. Without the grain nearly all of it is
+/// solid.
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn the_pictures_greys_show_in_the_foam() {
+    let (grey, px) = (generated(256), 256);
+    let grain = crate::foam::WaterFoamSettings::default().grain;
+    let (Some(flat), Some(foam)) = (Gpu::new(&grey, px, 0.0), Gpu::new(&grey, px, grain)) else {
+        eprintln!("no wgpu adapter; skipping the foam's greys");
+        return;
+    };
+    let pattern = foam_pattern(&grey, px).expect("square");
+    let spread = |v: &[f32]| {
+        let mean = v.iter().sum::<f32>() / v.len() as f32;
+        (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / v.len() as f32).sqrt()
+    };
+    for (amount, fresh) in [(1.0f32, 1.0f32), (1.0, 0.0), (0.45, 1.0), (0.45, 0.0)] {
+        let n = 128;
+        let points: Vec<[f32; 4]> = (0..n * n).map(|i| [10.0 + (i % n) as f32 * 0.125, 10.0 + (i / n) as f32 * 0.125, amount, fresh]).collect();
+        // Only where the flat foam is solid: the edges of the holes say nothing about its inside.
+        let (before, after): (Vec<f32>, Vec<f32>) = flat.run(&points).iter().zip(foam.run(&points)).filter(|(b, _)| b[0] > 0.95).map(|(b, a)| (b[0], a[0])).unzip();
+        let twin: Vec<f32> = pattern.data[..(px * px * 4) as usize].as_chunks::<4>().0.iter().map(|t| f32::from(t[0]) / 255.0).filter(|t| *t > 1.0 - 0.9 * amount).map(|t| 1.0 - grain + grain * thickness(t, amount)).collect();
+        eprintln!("amount {amount}, fresh {fresh}: {} solid points, spread of the white {:.3} -> {:.3} (twin {:.3})", before.len(), spread(&before), spread(&after), spread(&twin));
+        assert!(before.len() > 1000 && spread(&before) < 0.03, "the flat foam was solid");
+        assert!(spread(&after) > 0.1, "amount {amount}, fresh {fresh}: still paint");
+    }
+}
+
 #[test]
 #[allow(clippy::cast_precision_loss)]
 fn gpu_foam_matches_its_cpu_twin() {
     let (grey, px) = (generated(256), 256);
-    let Some(gpu) = Gpu::new(&grey, px) else {
+    let Some(gpu) = Gpu::new(&grey, px, 0.0) else {
         eprintln!("no wgpu adapter; skipping the foam twin");
         return;
     };
@@ -168,7 +197,11 @@ fn gpu_foam_matches_its_cpu_twin() {
     let soft = crate::foam::WaterFoamSettings::default().soft_fresh;
     // The share an amount covers, over 16 m x 16 m of the surface (about 28 tiles of 3 m) seen from above.
     let n = 128;
-    for amount in [0.0f32, 0.1, 0.5, 1.0] {
+    // (0.45: the most a thing or a body in the water makes, `water.foam.contact_cover`: torn, not a solid line.)
+    let contact = crate::foam_field::FoamRates::default();
+    let line = contact.contact.min(contact.contact_cover);
+    assert!(line < 0.6);
+    for amount in [0.0f32, 0.1, line, 0.5, 1.0] {
         let points: Vec<[f32; 4]> = (0..n * n).map(|i| [10.0 + (i % n) as f32 * 0.125, 10.0 + (i / n) as f32 * 0.125, amount, 1.0]).collect();
         let out = gpu.run(&points);
         assert!(out.iter().flatten().all(|v| v.is_finite()), "NaN at amount {amount}");

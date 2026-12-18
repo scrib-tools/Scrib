@@ -23,11 +23,9 @@ use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
-use mw_actors::NPC_KIND;
-use mw_actors::equip::{EquipRules, Item, WeightClass, gmst};
+use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, gmst};
 use mw_combat::modern::{DefendStats, FIRE, FROST, MAGICKA, POISON, SHOCK, WeaponStats, armour_rating};
 use mw_combat::poise::ArmourPart;
-use sf_character_bevy::Character;
 use sf_combat::DamageType;
 use sf_combat_bevy::{CombatSystems, Combatant};
 use sf_records::{RecordDb, RecordId};
@@ -52,7 +50,11 @@ pub struct WornArmour(pub Vec<WornPiece>);
 
 /// The armour pieces an `NPC_` record wears (empty without the record).
 pub fn npc_armour(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<WornPiece> {
-    crate::hit_feel::with_npc_worn(db, rules, id, |worn| {
+    crate::hit_feel::with_npc_worn(db, rules, id, |worn| pieces_of(rules, worn)).unwrap_or_default()
+}
+
+/// The armour pieces among `worn`.
+fn pieces_of(rules: &EquipRules, worn: &[(EquipSlot, Item<'_>)]) -> Vec<WornPiece> {
         worn.iter()
             .filter_map(|(_, item)| match item {
                 #[allow(clippy::cast_precision_loss)]
@@ -64,8 +66,6 @@ pub fn npc_armour(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<WornP
                 Item::Clothing(_) => None,
             })
             .collect()
-    })
-    .unwrap_or_default()
 }
 
 /// A weapon record's numbers (module docs, "Weapons").
@@ -139,7 +139,7 @@ pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
 /// [`add`] with these records (tests use an empty database).
 pub(crate) fn systems(app: &mut App, records: DefenseRecords) {
     app.insert_resource(records)
-        .add_systems(Update, dress_armour)
+        .add_systems(Update, dress_armour.after(crate::poise::redress_on_change))
         .add_systems(FixedUpdate, refresh_defense.in_set(CombatSystems::Stats));
 }
 
@@ -153,10 +153,7 @@ fn dress_armour(
 ) {
     for body in &bodies {
         let Some((_, character)) = dressed.of(body) else { continue };
-        let pieces = match character {
-            Character::Record { kind, id, .. } if &**kind == NPC_KIND => npc_armour(&records.db, &records.rules, id),
-            _ => Vec::new(),
-        };
+        let pieces = crate::hit_feel::with_worn_now(&records.db, &records.rules, character, |worn| pieces_of(&records.rules, worn)).unwrap_or_default();
         commands.entity(body).insert(WornArmour(pieces));
     }
 }

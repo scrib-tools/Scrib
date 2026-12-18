@@ -89,6 +89,7 @@ fn apply(store: Option<Res<UiSettingsStore>>, tunables: Option<ResMut<Tunables>>
 
 #[cfg(test)]
 mod tests {
+    use sf_tunables_bevy::TunablesAppExt;
     use sf_ui_screens::InventoryGridStyle;
 
     use super::*;
@@ -100,6 +101,8 @@ mod tests {
         app.add_plugins(sf_tunables_bevy::TunablesPlugin);
         crate::inventory_ui::bind_camera_settings(&mut app);
         crate::feel::add(&mut app);
+        // The player crate registers these in the game.
+        app.register_tunables(sf_camera::edges::TUNABLES).register_tunables(sf_combat::ALL_TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
         app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
         app.add_plugins(PlayerOptionsPlugin);
@@ -120,6 +123,30 @@ mod tests {
             app.update();
             app.update();
             assert!((cell(&app) - want).abs() < 1e-6, "{} not {want}", cell(&app));
+        }
+    }
+
+    /// The edge rows' defaults are their tunables', and 0 from the menu is 0 for the pass.
+    #[test]
+    fn the_edge_options_reach_their_strengths() {
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin).register_tunables(sf_camera::edges::TUNABLES);
+        let empty = UiRegistry::build(&RecordDb::new()).0;
+        app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
+        app.add_plugins(PlayerOptionsPlugin);
+        app.finish();
+        app.cleanup();
+        for def in [&sf_camera::edges::SPRINT, &sf_camera::edges::HURT, &sf_camera::edges::HIDDEN] {
+            let read = |app: &App| {
+                let t = app.world().resource::<Tunables>();
+                t.read(t.id_of(def).unwrap())
+            };
+            let shown = app.world().resource::<UiSettingsStore>().0.get(def.name()).cloned();
+            assert_eq!(shown, Some(SettingValue::Float(f64::from(def.default_value()))), "{}", def.name());
+            app.world_mut().resource_mut::<UiSettingsStore>().0.set(def.name(), SettingValue::Float(0.0)).unwrap();
+            app.update();
+            app.update();
+            assert!(read(&app).abs() < 1e-6, "{}", def.name());
         }
     }
 }

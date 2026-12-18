@@ -65,7 +65,7 @@ mod tests_settings;
 
 pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
-pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial};
+pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial, ThudFeel};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
 pub use marker::{LockMarker, LockMarkerPlugin, LockMarkerShown, LockMarkerStyle, LockMarkerTemplate};
 
@@ -106,13 +106,14 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_message::<ItemUse>()
             .add_message::<ItemUseCancelled>()
             .init_resource::<HitFeelSettings>()
+            .init_resource::<ThudFeel>()
             .add_message::<HitFeelCue>()
             .add_message::<bevy_input::gamepad::GamepadRumbleRequest>()
             .configure_sets(FixedUpdate, CombatSystems::Gate.after(ActionSystems::Command).before(ActionSystems::Step))
             .configure_sets(FixedUpdate, (CombatSystems::Stats, CombatSystems::Step, CombatSystems::Apply).chain().after(ActionSystems::Move))
             .add_systems(FixedUpdate, gate::<R>.in_set(CombatSystems::Gate))
             .add_systems(FixedUpdate, step::<R>.in_set(CombatSystems::Step))
-            .add_systems(FixedUpdate, (flash, feel::hit_feel).in_set(CombatSystems::Apply));
+            .add_systems(FixedUpdate, (flash, feel::hit_feel, feel::thuds).in_set(CombatSystems::Apply));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.
         app.init_resource::<CombatGizmos>();

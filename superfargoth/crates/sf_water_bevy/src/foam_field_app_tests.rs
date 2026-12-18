@@ -205,7 +205,7 @@ fn how_long_a_map_takes() {
     let cover = water().cover();
     for (name, texel) in [("near", 0.5), ("far", 4.0)] {
         let t = Instant::now();
-        let map = cover.map(sf_water::Window::around(DVec2::ZERO, texel, crate::water_map::MAP_PX));
+        let map = cover.map(sf_water::Window::around(DVec2::ZERO, texel, crate::water_map::MAP_PX), 1.0);
         eprintln!("{name}: {} texels in {:.1} ms (off the frame)", map.layers[0].len() / 4, t.elapsed().as_secs_f64() * 1e3);
     }
 }

@@ -106,6 +106,33 @@ pub struct CloudTerms {
     pub speed: f32,
     pub cirrus: f32,
     pub cirrus_height: f32,
+    /// Sculpted clouds of this weather's own, in place of its genus's ([`CloudGenus::forms`]); `None`: the genus's. The
+    /// usual clouds (forms off) stay the genus's.
+    pub forms: Option<WeatherForms>,
+}
+
+/// The sculpted clouds a weather brings itself ([`CloudTerms::forms`]; `sf_atmos::OwnForms`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WeatherForms {
+    /// The bodies ([`CloudForm`] records), one drawn for each place in the sky; all of them sheets or none.
+    pub shapes: Vec<RecordId>,
+    /// Width of a place against the common one (`sky.clouds.forms.cell_m`).
+    pub size: f32,
+    /// They lie along the cloud wind (the form's x downwind) instead of turned at random.
+    pub aligned: bool,
+    /// How much the shape noise carves them, and the detail noise their edges (1: as any cloud, 0: smooth).
+    pub carve: f32,
+    pub detail: f32,
+    /// How many times longer than wide the carving noise is along the form's x: ice fibres (1: round).
+    pub stretch: f32,
+}
+
+impl Default for WeatherForms {
+    fn default() -> Self {
+        // tunables: const (a record's field defaults: as any cloud; the values are data, weather/clouds.ron)
+        Self { shapes: Vec::new(), size: 1.0, aligned: false, carve: 1.0, detail: 1.0, stretch: 1.0 }
+    }
 }
 
 impl CloudTerms {
@@ -124,6 +151,7 @@ impl CloudTerms {
             speed: w.wind.length(),
             cirrus: w.cirrus,
             cirrus_height: w.cirrus_height,
+            forms: None,
         }
     }
 
@@ -214,13 +242,24 @@ pub struct CloudForm {
     pub aspect: f32,
     /// How deep under the surface the cloud is full, form radii: small is hard, large is soft and more torn by the noise.
     pub edge: f32,
+    /// How far the whole body is bent out of its round puffs, form radii.
+    pub warp: f32,
+    /// How deep the creases between the cauliflower lumps of its surface are, and how wide the largest lumps, form radii.
+    pub lumps: f32,
+    pub lump_size: f32,
+    /// How far the body's ends hang below its middle, along x and z: deck heights at one form radius.
+    pub bow: [f32; 2],
+    /// A deck without gaps or walls that repeats across the sky, instead of one body in its place.
+    pub sheet: bool,
+    /// Solid cloud between two heights of the deck, its top moved by a long swell: (bottom, top, swell), deck heights.
+    pub layer: Option<[f32; 3]>,
     pub groups: Vec<CloudFormGroup>,
 }
 
 impl Default for CloudForm {
     fn default() -> Self {
         // tunables: const (a record's field defaults; the shapes are data, weather/clouds.ron)
-        Self { aspect: 1.0, edge: 0.1, groups: Vec::new() }
+        Self { aspect: 1.0, edge: 0.1, warp: 0.0, lumps: 0.0, lump_size: 0.2, bow: [0.0; 2], sheet: false, layer: None, groups: Vec::new() }
     }
 }
 
@@ -231,6 +270,7 @@ pub enum FormWithin {
     Box,
     Disc,
     Ring,
+    Grid,
 }
 
 /// A group of puffs (`sf_atmos::forms::FormGroup`). Across: form radii, -1..1; up: deck heights, 0 base .. 1 top.
@@ -241,6 +281,12 @@ pub struct CloudFormGroup {
     pub at: [f32; 3],
     pub spread: [f32; 3],
     pub within: FormWithin,
+    /// For a `Grid`: nodes across and along the box (`count` puffs at each), how far every other row is set off and how far a
+    /// puff strays from its node (in node distances), and the share of nodes left empty.
+    pub grid: [u32; 2],
+    pub stagger: f32,
+    pub stray: f32,
+    pub skip: f32,
     /// Radii of the smallest and the largest puff.
     pub radius: ([f32; 3], [f32; 3]),
     /// How much smaller puffs get toward the edge of the spread, 0..1.
@@ -257,7 +303,7 @@ pub struct CloudFormGroup {
 impl Default for CloudFormGroup {
     fn default() -> Self {
         // tunables: const (a record's field defaults: one plain puff; the shapes are data, weather/clouds.ron)
-        Self { count: 1, at: [0.0; 3], spread: [0.0; 3], within: FormWithin::Box, radius: ([0.2; 3], [0.2; 3]), taper: 0.0, grounded: false, blend: 0.02, billows: 0, billow_size: [0.19, 0.53] }
+        Self { count: 1, at: [0.0; 3], spread: [0.0; 3], within: FormWithin::Box, grid: [1, 1], stagger: 0.0, stray: 0.0, skip: 0.0, radius: ([0.2; 3], [0.2; 3]), taper: 0.0, grounded: false, blend: 0.02, billows: 0, billow_size: [0.19, 0.53] }
     }
 }
 
@@ -273,7 +319,12 @@ impl CloudForm {
                 FormWithin::Box => FormSpread::Box,
                 FormWithin::Disc => FormSpread::Disc,
                 FormWithin::Ring => FormSpread::Ring,
+                FormWithin::Grid => FormSpread::Grid,
             },
+            grid: g.grid,
+            stagger: g.stagger,
+            stray: g.stray,
+            skip: g.skip,
             radius: [g.radius.0.into(), g.radius.1.into()],
             taper: g.taper,
             grounded: g.grounded,
@@ -281,7 +332,17 @@ impl CloudForm {
             billows: g.billows,
             billow_size: g.billow_size,
         });
-        sf_atmos::FormRecipe { aspect: self.aspect, edge: self.edge, groups: groups.collect() }
+        sf_atmos::FormRecipe {
+            aspect: self.aspect,
+            edge: self.edge,
+            warp: self.warp,
+            lumps: self.lumps,
+            lump_size: self.lump_size,
+            bow: self.bow.into(),
+            sheet: self.sheet,
+            layer: self.layer,
+            groups: groups.collect(),
+        }
     }
 }
 

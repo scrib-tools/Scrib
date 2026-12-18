@@ -58,7 +58,7 @@ use sf_anim_bevy::{AnimLod, AnimTier, Animator};
 use sf_anim_graph::{MontageClip, SlotId, SlotRequest};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
-use sf_character_bevy::{CharacterBody, RoleLayers, ViewModelSettings};
+use sf_character_bevy::{ArmsReady, CharacterBody, RoleLayers, ViewArms, ViewModelSettings};
 use sf_controller::{CharacterFrame, Gait, GroundProbe, LocomotionIntent, MoverMode};
 use sf_controller_bevy::{ControllerSettings, FeedGait, FeedValues, FootProbes, Mover};
 
@@ -293,16 +293,14 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     ground: Option<Res<G>>,
     mut probes: Local<FootProbes>,
     mut players: Query<
-        (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed, Has<PlayerBody>),
+        (&ActionBody, &ActionCharacter, Option<&ActionAliases>, &Transform, &mut PlayerFeed),
         Or<(With<PlayerBody>, With<TrainingDummy>, With<NpcFighter>)>,
     >,
     slots: Option<Res<AvatarSlots>>,
     builtin: Local<AvatarSlots>,
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
     rules: Option<Res<sf_action_bevy::ActionRules>>,
-    cams: Query<&PlayerCamera>,
 ) {
-    let inside = cams.iter().find_map(PlayerCamera::pose).is_some_and(|p| p.view == ViewChoice::FirstPerson);
     let slots = slots.as_deref().unwrap_or(&builtin);
     // Where each move plays (C32: an upper-body drink).
     let layer = |c: &ActionCharacter| rules.as_deref().and_then(|r| r.rules.get(c.state.mov)).map_or(Layer::Full, |r| r.rule.layer);
@@ -312,7 +310,7 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
     let dt = time.delta_secs();
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     probes.clear();
-    for (body, character, aliases, transform, mut feed, is_player) in &mut players {
+    for (body, character, aliases, transform, mut feed) in &mut players {
         let feed = &mut *feed;
         let Some((entity, (mut animator, body_transform))) = feed.animator.and_then(|e| animators.get_mut(e).ok().map(|a| (e, a))) else {
             feed.last = None;
@@ -348,8 +346,8 @@ pub(crate) fn feed<G: GroundProbe + Resource>(
         a.drive.velocity = v.velocity * inv;
         a.drive.acceleration = drawn.dir_to_local(body.loco.motion.acceleration) * inv;
         a.drive.turn_rate = v.turn;
-        // In first person the eye is fixed: a leaning chest would come into it.
-        a.drive.sway = if is_player && inside { 0.0 } else { 1.0 };
+        // The same body in both views (others see it); the eye rig steadies what the lean does to the head.
+        a.drive.sway = 1.0;
         let mut moved = moved;
         moved.translation *= inv;
         a.drive.moved = a.drive.moved.then(moved);
@@ -559,21 +557,35 @@ pub(crate) fn add_first_person(app: &mut bevy_app::App) {
 /// slice) to the view copies' material (`ViewModelSettings`, when `ViewModelPlugin` runs).
 pub(crate) fn first_person(
     cams: Query<&PlayerCamera>,
-    mut avatars: Query<(&mut Visibility, &mut RoleLayers, Has<sf_character_bevy::OnStage>), With<PlayerAvatar>>,
+    mut avatars: Query<(Entity, &mut Visibility, &mut RoleLayers, Has<sf_character_bevy::OnStage>), With<PlayerAvatar>>,
+    arms: Query<&ViewArms, With<ArmsReady>>,
     view_model: Option<ResMut<ViewModelSettings>>,
+    tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>,
 ) {
     let cam = cams.iter().find(|c| c.pose().is_some());
     let pose = cam.and_then(|c| c.pose().map(|p| (p.view, p.fade)));
     let (visibility, roles) = avatar_view(pose, cam.is_some_and(|c| c.settings.view_model));
+    let in_body = cam.and_then(PlayerCamera::pose).is_some_and(|p| p.in_body);
     // On a stage (the Wear view) the body is not drawn in the world's view, in third person too: only its shadow stays.
     let staged = (Visibility::Inherited, RoleLayers::shadow_only());
-    for (mut v, mut r, on_stage) in &mut avatars {
-        let (visibility, roles) = if on_stage { (staged.0, staged.1.clone()) } else { (visibility, roles.clone()) };
+    let first = pose.is_some_and(|(view, _)| view == ViewChoice::FirstPerson);
+    for (avatar, mut v, mut r, on_stage) in &mut avatars {
+        let (visibility, roles) = if on_stage {
+            (staged.0, staged.1.clone())
+        } else if first && arms.iter().any(|a| a.of == avatar) {
+            // Its own arms are ready: the body's are everyone else's.
+            (visibility, RoleLayers::first_person_arms(&crate::fp_arms::others()))
+        } else {
+            (visibility, roles.clone())
+        };
+        let roles = if first && in_body && !on_stage { roles.without_body(&crate::fp_arms::others()) } else { roles };
         v.set_if_neq(visibility);
         r.set_if_neq(roles);
     }
     if let (Some(c), Some(mut vm)) = (cam.or_else(|| cams.iter().next()), view_model) {
         let p = c.settings.view_model_projection();
-        vm.set_if_neq(ViewModelSettings { fov_scale: p.k, depth: p.depth });
+        // Arms of their own close onto the body looking down.
+        let open = if arms.is_empty() { 1.0 } else { 1.0 - crate::fp_arms::closed(tunables.as_deref(), c.look().pitch) };
+        vm.set_if_neq(ViewModelSettings { fov_scale: 1.0 + (p.k - 1.0) * open, depth: p.depth * open });
     }
 }

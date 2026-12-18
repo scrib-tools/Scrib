@@ -92,8 +92,9 @@ pub fn dynamic_layer(n: usize) -> RenderLayers {
     RenderLayers::none().with(n)
 }
 
-/// Pairs that fit Bevy's inline `RenderLayers` block (layers 1..=62; 0 is shared).
-const INLINE_PAIRS: usize = 31;
+/// Pairs that fit Bevy's inline `RenderLayers` block below the reserved layers (1..=60; 0 is shared).
+const INLINE_PAIRS: usize = 30;
+const _: () = assert!(*sf_view_bevy::RESERVED_LAYERS.start() == 2 * INLINE_PAIRS + 1);
 
 /// Holds a root's `FloatingOrigin` while no camera of that worldspace does.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -147,7 +148,8 @@ impl WorldspaceRegistry {
 
     /// Pairs ever allocated (in use or free): the highest layer in use is at most `2 * this`.
     pub fn pairs_allocated(&self) -> usize {
-        self.next_layer / 2
+        let skipped = if self.next_layer > 2 * INLINE_PAIRS { sf_view_bevy::RESERVED_LAYERS.count() } else { 0 };
+        (self.next_layer - skipped) / 2
     }
 
     /// The render layers a camera in `id` should see: the worldspace's
@@ -208,7 +210,9 @@ impl WorldspaceRegistry {
         if let Some(world) = self.free.pop_front() {
             return world;
         }
-        let layers = WorldspaceLayers::of(self.next_layer + 1);
+        // Past the inline pairs: over the layers kept for views (`sf_view_bevy::RESERVED_LAYERS`).
+        let first = if self.next_layer == 2 * INLINE_PAIRS { sf_view_bevy::RESERVED_LAYERS.end() + 1 } else { self.next_layer + 1 };
+        let layers = WorldspaceLayers::of(first);
         self.next_layer = layers.shadow;
         if self.pairs_allocated() > INLINE_PAIRS && !std::mem::replace(&mut self.warned_spill, true) {
             log::warn!("sf_world_bevy: more than {INLINE_PAIRS} worldspaces loaded at once; render layers past 63 spill to the heap");

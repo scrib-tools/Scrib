@@ -62,6 +62,7 @@ impl Rig {
     fn step(&mut self) {
         self.tick = self.tick.next();
         self.input.set_buffering(self.out.buffering);
+        self.input.set_free(self.out.steers, self.params.deadzone);
         let cmd = self.input.sample(self.tick, None);
         let sense = Sense { grounded: true, load: self.load, ..Sense::default() };
         let ctx = StepCtx { rules: &self.rules, slots: &self.slots, params: &self.params, source: sf_action::CharacterId(1) };
@@ -169,15 +170,23 @@ fn a_press_during_an_attacks_dodge_window_rolls_without_waiting_for_the_release(
     }
 }
 
-/// From free movement, the button held with the stick sprints (no roll).
+/// From free movement, the button held with the stick sprints (no roll): from the press when already moving, after
+/// the threshold when the stick comes after it.
 #[test]
 fn a_hold_from_neutral_still_sprints() {
     let mut r = Rig::new();
     r.input.set_stick(Vec2::Y);
     r.input.press_shared(r.button);
+    for k in 1..=30 {
+        r.step();
+        assert_eq!((r.state.mov, r.state.mode.mode), (RuleKey::of("loco"), Mode::FreeRun), "sample {k}");
+    }
+    let mut r = Rig::new();
+    r.input.press_shared(r.button);
     let ticks = u32::from(TapHold::DODGE_SPRINT.ticks);
     for k in 1..=ticks + 10 {
         r.step();
+        r.input.set_stick(Vec2::Y);
         assert_ne!(r.state.mov, r.key("roll"), "sample {k}");
         assert_eq!(r.state.mode.mode == Mode::FreeRun, k >= ticks, "sample {k}");
     }
@@ -188,7 +197,7 @@ fn a_hold_from_neutral_still_sprints() {
 }
 
 /// Roll by load (C27): a directed tap rolls `roll` light, `roll_mid` medium, `roll_heavy` heavy; a neutral tap
-/// backsteps below the cap; over the cap neither starts.
+/// backsteps below the cap; over it the fat ones.
 #[test]
 fn the_sword_rolls_by_load_class() {
     let tap = |r: &mut Rig, stick: Vec2| {
@@ -198,29 +207,30 @@ fn the_sword_rolls_by_load_class() {
         r.input.release_shared(r.button);
         r.step();
     };
-    for (load, roll) in [(LoadClass::Light, "roll"), (LoadClass::Medium, "roll_mid"), (LoadClass::Heavy, "roll_heavy"), (LoadClass::Over, "")] {
+    for (load, roll) in [(LoadClass::Light, "roll"), (LoadClass::Medium, "roll_mid"), (LoadClass::Heavy, "roll_heavy"), (LoadClass::Over, "roll_fat")] {
         let mut r = Rig::new();
         r.load = load;
         tap(&mut r, Vec2::Y);
-        if roll.is_empty() {
-            assert_eq!(r.state.mov, RuleKey::of("loco"), "{load:?}: no roll over the cap");
-        } else {
-            assert!(r.started(roll), "{load:?} rolls {roll}, got {:?}", r.state.mov);
-        }
+        assert!(r.started(roll), "{load:?} rolls {roll}, got {:?}", r.state.mov);
         let mut r = Rig::new();
         r.load = load;
         tap(&mut r, Vec2::ZERO);
-        if load == LoadClass::Over {
-            assert_eq!(r.state.mov, RuleKey::of("loco"), "no backstep over the cap");
-        } else {
-            assert!(r.started("backstep"), "{load:?} backsteps, got {:?}", r.state.mov);
-        }
+        let step = if load == LoadClass::Over { "backstep_fat" } else { "backstep" };
+        assert!(r.started(step), "{load:?} backsteps, got {:?}", r.state.mov);
     }
     // Heavier rolls travel less and recover later (the variants' data).
     let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
     let def: SheetDef = ron.from_str(&SWORD_1H).unwrap();
     let scale = |m: &str| def.moves[m].root_scale;
-    assert!(scale("roll") > scale("roll_mid") && scale("roll_mid") > scale("roll_heavy"));
+    assert!(scale("roll") > scale("roll_mid") && scale("roll_mid") > scale("roll_heavy") && scale("roll_heavy") > scale("roll_fat"));
     assert!(opens("roll", ActionClass::Dodge, true) < opens("roll_mid", ActionClass::Dodge, true));
     assert!(opens("roll_mid", ActionClass::Dodge, true) < opens("roll_heavy", ActionClass::Dodge, true));
+    assert!(opens("roll_heavy", ActionClass::Dodge, true) < opens("roll_fat", ActionClass::Dodge, true));
+    let r = Rig::new();
+    for m in ["roll", "roll_mid", "roll_heavy", "roll_fat", "backstep", "backstep_fat"] {
+        let s = &r.sheet.moves.moves[&r.key(m)];
+        println!("{m}: {:.2} s, free {:.2}, i-frames {:?}, cost {}, thuds {:?}", s.length.secs(), s.regen_from.secs(), s.iframes.iter().map(|i| (i.0.secs(), i.1.secs())).collect::<Vec<_>>(), s.cost, s.thuds.iter().map(|t| (t.0.secs(), t.1)).collect::<Vec<_>>());
+    }
+    let thud = |m: &str| r.sheet.moves.moves[&r.key(m)].thuds.first().map_or(0.0, |t| t.1);
+    assert!(thud("roll") == 0.0 && thud("roll_mid") == 0.0 && 0.0 < thud("roll_heavy") && thud("roll_heavy") < thud("roll_fat"));
 }

@@ -45,11 +45,12 @@ fn released_worldspaces_recycle_their_pair_and_layers_past_63_never_panic() {
 
     let held: Vec<WorldspaceEntry> = (0..40).map(|i| WorldspaceRegistry::ensure_in(&mut world, &room(i))).collect();
     let last = held[39].layers();
-    assert_eq!(last, WorldspaceLayers { world: 79, shadow: 80 });
-    assert_eq!(dynamic_layer(79).iter().collect::<Vec<_>>(), vec![79]);
+    assert_eq!(last, WorldspaceLayers { world: 82, shadow: 83 });
+    assert_eq!(dynamic_layer(82).iter().collect::<Vec<_>>(), vec![82]);
     let (content, shadow) = (last.content(), last.shadow_only());
     assert!(content.intersects(&last.camera()) && !content.intersects(&shadow) && last.light().intersects(&shadow));
     assert!(!last.light().intersects(&held[0].layers().light()), "pairs past 63 stay apart from the inline ones");
+    assert!(held.iter().all(|e| !sf_view_bevy::RESERVED_LAYERS.contains(&e.layers().world) && !sf_view_bevy::RESERVED_LAYERS.contains(&e.layers().shadow)), "the views' own layers are no worldspace's");
 
     let cell = world.spawn(ChildOf(held[5].root)).id();
     assert!(!WorldspaceRegistry::release_in(&mut world, &room(5)), "content under the root keeps the pair");

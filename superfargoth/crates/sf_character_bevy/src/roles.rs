@@ -97,6 +97,20 @@ impl RoleLayers {
         if view_model { fp.with(ViewRole::Arms, RoleLayer::VIEW_MODEL).with(ViewRole::Held, RoleLayer::VIEW_MODEL) } else { fp }
     }
 
+    /// First person with arms of their own ([`crate::ViewArms`]): head, arms and held items cast and are
+    /// drawn on `others` alone, the layers every camera but the eyes' own carries.
+    pub fn first_person_arms(others: &RenderLayers) -> Self {
+        let not_mine = RoleLayer { extra: others.clone(), ..RoleLayer::SHADOW };
+        Self::world().with(ViewRole::Head, not_mine.clone()).with(ViewRole::Arms, not_mine.clone()).with(ViewRole::Held, not_mine)
+    }
+
+    /// These with the body itself on `others` alone as well ([`Self::first_person_arms`]): eyes that a wall holds inside their own body
+    /// do not draw it, its shadow and everyone else's view of it stay.
+    #[must_use]
+    pub fn without_body(self, others: &RenderLayers) -> Self {
+        self.with(ViewRole::Body, RoleLayer { extra: others.clone(), ..RoleLayer::SHADOW })
+    }
+
     /// Every role shadow only: the body is drawn by no view of the world (it stands on a stage), its shadow stays.
     pub fn shadow_only() -> Self {
         Self { roles: std::array::from_fn(|_| RoleLayer::SHADOW) }

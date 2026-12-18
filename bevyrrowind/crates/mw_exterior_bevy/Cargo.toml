@@ -74,6 +74,11 @@ sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 # `level/inventory_lab.rs`: moves the player's body; already in the graph through `mw_player_bevy` (and the sit tests).
 sf_action_bevy.workspace = true
+# The screen-edge level's buttons (`level/screen_edges_lab.rs`): a blow's message and the view it comes to; all in the graph
+# through `mw_player_bevy`.
+sf_camera_bevy.workspace = true
+sf_combat.workspace = true
+sf_combat_bevy.workspace = true
 sf_diag_bevy.workspace = true
 # The water lab (`level:water-lab`, WL-2): key N lands or ends Water Walking on the player's sheet.
 sf_effects_bevy.workspace = true
@@ -158,8 +163,6 @@ sf_script_bevy.workspace = true
 mw_interaction.workspace = true
 # `swing_contact_tests.rs` (BG-123/BG-124): the sparring swings replayed headless on the baked Morrowind clips.
 mw_combat.workspace = true
-sf_combat.workspace = true
-sf_combat_bevy.workspace = true
 # `level/nav.rs` tests: a throwaway bake store.
 tempfile.workspace = true
 

@@ -11,7 +11,8 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use bevy_input::gamepad::{Gamepad, GamepadRumbleIntensity, GamepadRumbleRequest};
 use sf_action::{CharacterId, TagId};
-use sf_action_bevy::ActionTick;
+use sf_action::EventKind;
+use sf_action_bevy::{ActionCharacter, ActionTick};
 use sf_camera::ViewChoice;
 use sf_camera_bevy::PlayerCamera;
 use sf_combat::feel::FLESH;
@@ -29,6 +30,39 @@ pub struct HitFeelSettings {
 impl Default for HitFeelSettings {
     fn default() -> Self {
         Self { enabled: sf_combat::feel::ENABLED.default_value() }
+    }
+}
+
+/// The gamepads' switch and the body's thuds (the host copies the tunables in).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ThudFeel(pub sf_combat::ThudTuning);
+
+/// `CombatSystems::Apply`: the followed body hits the ground (its move's `thuds`, a hard landing): the gamepads rumble.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn thuds(
+    feel: Res<ThudFeel>,
+    data: Res<CombatData>,
+    bodies: Query<(&Combatant, &ActionCharacter)>,
+    cameras: Query<&PlayerCamera>,
+    gamepads: Query<Entity, With<Gamepad>>,
+    mut rumble: MessageWriter<GamepadRumbleRequest>,
+) {
+    for cam in &cameras {
+        let Ok((c, a)) = bodies.get(cam.follow) else { continue };
+        let (from, to) = a.output.clock;
+        let spec = data.movesets.spec(c.fighter.moveset, a.state.mov);
+        let in_move = spec.into_iter().flat_map(|s| &s.thuds).filter(|(t, _)| from < *t && *t <= to).map(|(_, hard)| *hard);
+        let landed = a.output.events.iter().any(|e| e.kind == EventKind::Land).then(|| feel.0.landing(-a.state.body.air_vspeed));
+        let hard = in_move.chain(landed).fold(0.0, f32::max);
+        if let Some(r) = feel.0.thud(hard) {
+            for gamepad in &gamepads {
+                rumble.write(GamepadRumbleRequest::Add {
+                    duration: Duration::from_secs_f32(r.secs),
+                    intensity: GamepadRumbleIntensity { strong_motor: r.strong, weak_motor: r.weak },
+                    gamepad,
+                });
+            }
+        }
     }
 }
 
@@ -75,7 +109,7 @@ pub struct HitFeelCue {
 /// `CombatSystems::Apply`: hit landings to cues, camera trauma and kick, rumble.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn hit_feel(
-    settings: Res<HitFeelSettings>,
+    (settings, thud): (Res<HitFeelSettings>, Res<ThudFeel>),
     data: Res<CombatData>,
     tick: Res<ActionTick>,
     mut hits: MessageReader<HitLanded>,
@@ -119,7 +153,7 @@ pub(crate) fn hit_feel(
             }
         }
         let r = feel.rumble;
-        if player && r.secs > 0.0 && (r.strong > 0.0 || r.weak > 0.0) {
+        if thud.0.on && player && r.secs > 0.0 && (r.strong > 0.0 || r.weak > 0.0) {
             for gamepad in &gamepads {
                 rumble.write(GamepadRumbleRequest::Add {
                     duration: Duration::from_secs_f32(r.secs),

@@ -127,7 +127,7 @@ pub const WATER_FOAM_WASH_M: Def<f32> = def!(float "water.foam.wash_m" = 0.15)
 pub const WATER_FOAM_CONTACT: Def<f32> = def!(float "water.foam.contact" = 0.7)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
-    .help("Foam against rocks, posts and walls standing in moving water (0 = none; still water has none)")
+    .help("Foam against rocks, posts and walls that stand in the water (0 = none)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -136,6 +136,38 @@ pub const WATER_FOAM_CONTACT_FULL_MPS: Def<f32> = def!(float "water.foam.contact
     .range(0.1, 10.0)
     .unit(Unit::None)
     .help("Current at which things standing in it have their full foam, m/s")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.foam.contact_still`: the share of it that still water has.
+pub const WATER_FOAM_CONTACT_STILL: Def<f32> = def!(float "water.foam.contact_still" = 0.35)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Foam against things in still water, as a share of what a strong current or swell gives (0 = only moving water foams)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.foam.contact_rate`: births against things.
+pub const WATER_FOAM_CONTACT_RATE: Def<f32> = def!(float "water.foam.contact_rate" = 4.0)
+    .range(0.0, 30.0)
+    .unit(Unit::None)
+    .help("Carried foam: how fast water makes it against things that stand in it (per second; higher = a thicker trail behind them)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.foam.contact_cover`: the most foam a thing makes round itself.
+pub const WATER_FOAM_CONTACT_COVER: Def<f32> = def!(float "water.foam.contact_cover" = 0.45)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Foam against things and bodies: the share of the water it covers at most (low = torn into holes and threads, 1 = a solid white line)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.foam.contact_slope`: steeper ground is a thing, not a beach.
+pub const WATER_FOAM_CONTACT_SLOPE: Def<f32> = def!(float "water.foam.contact_slope" = 1.0)
+    .range(0.1, 10.0)
+    .unit(Unit::Ratio)
+    .help("Ground that goes through the waterline steeper than this foams like a wall, metres up per metre (1 = 45 degrees; gentler ground is a beach)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -149,8 +181,8 @@ pub struct FoamFieldSettings {
     /// [`WATER_MAP_REFRESH_S`].
     pub map_refresh_s: f32,
     pub rates: FoamRates,
-    pub contact: f32,
-    pub contact_full_mps: f32,
+    /// [`WATER_FOAM_CONTACT_SLOPE`].
+    pub contact_slope: f32,
 }
 
 impl Default for FoamFieldSettings {
@@ -161,8 +193,7 @@ impl Default for FoamFieldSettings {
             far_every_s: WATER_FOAM_FAR_EVERY_S.default_value(),
             map_refresh_s: WATER_MAP_REFRESH_S.default_value(),
             rates: FoamRates::default(),
-            contact: WATER_FOAM_CONTACT.default_value(),
-            contact_full_mps: WATER_FOAM_CONTACT_FULL_MPS.default_value(),
+            contact_slope: WATER_FOAM_CONTACT_SLOPE.default_value(),
         }
     }
 }
@@ -212,11 +243,13 @@ pub(crate) struct FoamField {
 }
 
 impl FoamField {
-    /// `WaterParams::foam_field` to `foam_field3`.
+    /// `WaterParams::foam_field` to `foam_field4`.
     #[allow(clippy::cast_possible_truncation)]
-    pub(crate) fn slots(&self, origin: DVec3, s: &FoamFieldSettings) -> [Vec4; 3] {
+    pub(crate) fn slots(&self, origin: DVec3, s: &FoamFieldSettings) -> [Vec4; 4] {
+        // (The line against things made in place has the same most, where nothing is carried.)
+        let contact = Vec4::new(s.rates.contact_still.clamp(0.0, 1.0), s.rates.contact_cover.clamp(0.0, 1.0), 0.0, 0.0);
         if self.shown.iter().all(Option::is_none) {
-            return [Vec4::ZERO; 3];
+            return [Vec4::ZERO, Vec4::ZERO, Vec4::ZERO, contact];
         }
         let tier = |k: usize| {
             self.shown[k].map_or(Vec4::ZERO, |l| {
@@ -225,7 +258,7 @@ impl FoamField {
             })
         };
         let on = |k: usize| f32::from(u8::from(self.shown[k].is_some()));
-        [tier(0), tier(1), Vec4::new(on(0), on(1), s.contact.clamp(0.0, 1.0), 1.0 / s.contact_full_mps.max(1e-2))]
+        [tier(0), tier(1), Vec4::new(on(0), on(1), s.rates.contact.clamp(0.0, 1.0), 1.0 / s.rates.contact_full_mps.max(1e-2)), contact]
     }
 }
 
@@ -345,6 +378,14 @@ pub struct FoamRates {
     pub agitation_full: f32,
     /// Depth of the sheet that foams at a beach's moving edge, metres.
     pub wash_m: f32,
+    /// Foam against things that stand in the water: how much of it at all (0 to 1), its births per second, the share of it still
+    /// water has, and the current that gives all of it, m/s.
+    pub contact: f32,
+    pub contact_rate: f32,
+    pub contact_still: f32,
+    pub contact_full_mps: f32,
+    /// The most foam it comes to, 0 to 1: thin foam is torn, never a solid line.
+    pub contact_cover: f32,
 }
 
 impl Default for FoamRates {
@@ -358,6 +399,11 @@ impl Default for FoamRates {
             agitation_start: WATER_FOAM_CHURN_START_MPS.default_value(),
             agitation_full: WATER_FOAM_CHURN_FULL_MPS.default_value(),
             wash_m: WATER_FOAM_WASH_M.default_value(),
+            contact: WATER_FOAM_CONTACT.default_value(),
+            contact_rate: WATER_FOAM_CONTACT_RATE.default_value(),
+            contact_still: WATER_FOAM_CONTACT_STILL.default_value(),
+            contact_full_mps: WATER_FOAM_CONTACT_FULL_MPS.default_value(),
+            contact_cover: WATER_FOAM_CONTACT_COVER.default_value(),
         }
     }
 }
@@ -409,8 +455,8 @@ impl FoamTick {
             rates2: Vec4::new(r.agitation, r.agitation_start, r.agitation_full, r.wash_m),
             cover: local(&at.map.window).extend(side(&at.map.window)).extend(f32::from(u8::from(at.sea))),
             coarse: coarse.map_or(Vec4::ZERO, |l| local(&l.window).extend(side(&l.window)).extend(1.0)),
-            base: Vec4::new((at.map.base - at.origin.y) as f32, at.sources as f32, old.map_or(0.0, |o| (o.base - at.map.base) as f32), 0.0),
-            coarse_base: Vec4::new(coarse.map_or(0.0, |o| (o.base - at.map.base) as f32), 0.0, 0.0, 0.0),
+            base: Vec4::new((at.map.base - at.origin.y) as f32, at.sources as f32, old.map_or(0.0, |o| (o.base - at.map.base) as f32), r.contact_cover.clamp(0.0, 1.0)),
+            coarse_base: Vec4::new(coarse.map_or(0.0, |o| (o.base - at.map.base) as f32), r.contact * r.contact_rate, r.contact_still.clamp(0.0, 1.0), 1.0 / r.contact_full_mps.max(1e-2)),
         }
     }
 }

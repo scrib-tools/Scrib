@@ -5,6 +5,7 @@
 mod skin_skip;
 mod pick;
 mod stage_readiness;
+mod view_arms;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -130,11 +131,14 @@ impl Content {
             (RecordId::new("shirt"), part("meshes/cloth.nif", s(slot::CHEST), PartKind::rigid("root"))),
             (RecordId::new("head"), part("meshes/skin.nif", s(slot::HEAD), PartKind::rigid("root"))),
             (RecordId::new("arm_l"), part("meshes/skin.nif", s(slot::LEFT_UPPER_ARM), PartKind::rigid("root"))),
+            (RecordId::new("glove"), part("meshes/cloth.nif", s(slot::LEFT_UPPER_ARM), PartKind::rigid("root"))),
             (RecordId::new("segmented"), part("meshes/segmented.nif", s(slot::CHEST), PartKind::Skinned)),
             (RecordId::new("morphing"), part("meshes/morphing.nif", s(slot::CHEST), PartKind::Skinned)),
         ]);
         let shirt = Wearable { parts: vec![(s(slot::CHEST), RecordId::new("shirt"))], hides: vec![], layer: Layer::CLOTHING, first_person: vec![] };
-        Self { slots, parts, wearables: HashMap::from([(RecordId::new("shirt"), shirt)]), path: path("meshes/biped.nif") }
+        let on_arm = vec![(s(slot::LEFT_UPPER_ARM), RecordId::new("glove"))];
+        let gloves = Wearable { parts: on_arm.clone(), hides: vec![], layer: Layer::CLOTHING, first_person: on_arm };
+        Self { slots, parts, wearables: HashMap::from([(RecordId::new("shirt"), shirt), (RecordId::new("gloves"), gloves)]), path: path("meshes/biped.nif") }
     }
 }
 
@@ -167,7 +171,13 @@ impl CharacterSource for Content {
             graph: path(if kind == "morpher" { "graphs/morph.ron" } else { "graphs/idle.ron" }),
             tint: TintParams::default(),
             shape: sf_character::ShapeWeights::default(),
-            first_person: None,
+            first_person: (kind == "player").then(|| sf_character::FirstPersonRecipe {
+                skeleton: path("meshes/biped.1st.nif"),
+                rig: None,
+                parts: vec![RecordId::new("arm_l")],
+                graph: path("graphs/idle.1st.ron"),
+                fov_y_deg: 60.0,
+            }),
         })
     }
     fn rig_maps(&self) -> Vec<(VfsPath, RigMap)> {

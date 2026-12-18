@@ -101,11 +101,15 @@ struct WaterParams {
     foam_look2: vec4<f32>,
     foam_look3: vec4<f32>,
     foam_look4: vec4<f32>,
+    // (How much of the picture's greys shows in the foam 0-1; 0, 0, 0).
+    foam_look5: vec4<f32>,
     // The carried foam (`foam_field.rs`), near and far tier: (render-space XZ of its low corner, 1 / its side, render-space Y its
-    // levels count from); (near on, far on, foam against standing things, 1 / the current of all of it).
+    // levels count from); (near on, far on, foam against standing things, 1 / the current of all of it); (the share of it in still
+    // water; the most foam it comes to; 0, 0).
     foam_field: vec4<f32>,
     foam_field2: vec4<f32>,
     foam_field3: vec4<f32>,
+    foam_field4: vec4<f32>,
     // The reacting window (`reactive.rs`): (render-space XZ of its low corner, 1 / its texture's side, render-space Y its levels
     // count from); (share of the texture it uses, on, how near the camera the sea is not raised, its texel m).
     reactive: vec4<f32>,

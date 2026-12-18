@@ -10,4 +10,20 @@
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
     kind: Bool(default: false),
   )),
+  define(kind: "ui.setting", id: "combat.feel.rumble.enabled", value: (
+    label: "set-rumble", description: "set-rumble-desc", page: "interface", group: "edges",
+    kind: Bool(default: true),
+  )),
+  define(kind: "ui.setting", id: "camera.edges.sprint", value: (
+    label: "set-edges-sprint", description: "set-edges-sprint-desc", page: "interface", group: "edges",
+    kind: Float(default: 1.5, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
+  )),
+  define(kind: "ui.setting", id: "camera.edges.hurt", value: (
+    label: "set-edges-hurt", description: "set-edges-hurt-desc", page: "interface", group: "edges",
+    kind: Float(default: 1.5, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
+  )),
+  define(kind: "ui.setting", id: "camera.edges.hidden", value: (
+    label: "set-edges-hidden", description: "set-edges-hidden-desc", page: "interface", group: "edges",
+    kind: Float(default: 1.0, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
+  )),
 ]

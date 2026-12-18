@@ -330,6 +330,14 @@ inventory-refuse-no-room = There is no ground here to put it on
 inventory-refuse-no-model = It would lie there unseen and could not be picked up again
 set-reduce-motion = Reduced motion
 set-reduce-motion-desc = Menus fade briefly instead of moving
+set-edges-sprint = Sprint blur
+set-edges-sprint-desc = Blurs the edges of the picture while you sprint in first person
+set-edges-hurt = Damage at the screen edges
+set-edges-hurt-desc = Red on the side a blow came from, and a faint red at low health
+set-rumble = Controller vibration
+set-rumble-desc = The controller shakes on hits, heavy rolls and hard landings
+set-edges-hidden = Hidden effect
+set-edges-hidden-desc = Darkens the edges of the picture while you sneak unseen
 
 # Why a trip on a travel provider's list cannot be bought
 travel-refused-hostiles = Not while enemies are hunting you

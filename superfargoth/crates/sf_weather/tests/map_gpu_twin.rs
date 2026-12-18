@@ -168,7 +168,8 @@ fn rows() -> Vec<ClimateRow> {
             ch[row::FOG_DENSITY] = 2e-4 * (i + 1) as f32;
             ch[row::VALLEY_DENSITY] = 5e-3 * i as f32;
             ch[row::VALLEY_FALLOFF] = 20.0 + 5.0 * i as f32;
-            ClimateRow { ch, look: None }
+            ch[row::OWN_FORMS] = 0.5 * i as f32;
+            ClimateRow { own_forms: None, ch, look: None }
         })
         .collect()
 }

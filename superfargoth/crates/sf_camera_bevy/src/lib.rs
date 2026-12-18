@@ -42,12 +42,14 @@ use big_space::prelude::{BigSpaceSystems, CellCoord};
 use sf_action::{Mode, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PlayerAction, PlayerControls, PlayerInput};
 use sf_camera::{
-    ArmCollision, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
-    RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, locked_look, recentre_behind,
+    ArmCollision, BodyPart, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
+    RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, NearDisc, clear_depth, clear_of_body, enters_body, locked_look, recentre_behind,
 };
-use sf_controller::{GroundHit, GroundProbe, ProbeQuery};
+use sf_controller::{Gait, GroundHit, GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
 
+/// The edge cues' tunables (`camera.edges.*`), for the host to register.
+pub use sf_camera::edges::TUNABLES as EDGE_TUNABLES;
 /// The first-person eye rig's tunables (`camera.fp.*`), for the host to register.
 pub use sf_camera::eye::TUNABLES as EYE_TUNABLES;
 /// The first-person feel layers' tunables (`camera.fp.feel.*`), for the host to register.
@@ -127,6 +129,18 @@ impl Default for Lockable {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct EyeAnchor(pub Option<Vec3>);
 
+/// The drawn body round that head, beside [`EyeAnchor`] and in its frame (the host writes both):
+/// what a low eye (sneaking, landing) is measured by and kept out of. Without it the eye never
+/// leaves the head for sneaking.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct EyeBody {
+    /// The head joint's height above the feet in the upright body, metres.
+    pub standing: Option<f32>,
+    pub parts: Vec<BodyPart>,
+    /// The arms, which cross the view on purpose: only a landing's dip stops short of them.
+    pub arms: Vec<BodyPart>,
+}
+
 /// The fixed first-person eye: without [`CameraParams::eye`] or an [`EyeAnchor`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FirstPersonParams {
@@ -191,6 +205,8 @@ pub struct CameraPose {
     /// Followed body's collision fade, 0 opaque to 1 hidden; 1 in first person, where the body is
     /// laid out by part roles instead (`first-person.md`).
     pub fade: f32,
+    /// A wall holds the first-person eye inside or behind its own drawn body: these eyes leave that out.
+    pub in_body: bool,
     /// The framed lock target, if any.
     pub locked: Option<Entity>,
 }
@@ -233,6 +249,10 @@ pub struct PlayerCamera {
     eye: EyeRig,
     /// The first-person eye's wall probe, from the body's axis.
     eye_arm: ArmCollision,
+    /// Room before a wall for the near plane, 1 all to 0 none ([`EyeParams::near_in`]).
+    room: f32,
+    /// Seconds the own body still stays undrawn after a wall held the eye in it.
+    hidden: f32,
     /// The first-person feel layers.
     feel: FeelRig,
     first_person: FirstPersonLook,
@@ -263,6 +283,8 @@ impl PlayerCamera {
             arm: ArmCollision::new(),
             eye: EyeRig::new(),
             eye_arm: ArmCollision::new(),
+            room: 1.0,
+            hidden: 0.0,
             feel: FeelRig::new(),
             first_person: FirstPersonLook::new(),
             shake: TraumaShake::new(0x5f3c_a2b1),
@@ -305,6 +327,7 @@ impl PlayerCamera {
             self.arm.reset();
             self.eye.reset();
             self.eye_arm.reset();
+            (self.room, self.hidden) = (1.0, 0.0);
             self.feel.reset();
         }
     }
@@ -361,6 +384,16 @@ impl PlayerCamera {
     /// third person. The host puts it on its projection ([`sf_camera::feel::widened`]).
     pub fn fov_widening(&self) -> f32 {
         self.feel.widening()
+    }
+
+    /// The room a wall leaves the first-person near plane, 1 all to 0 none, as of the last rig update.
+    pub fn near_room(&self) -> f32 {
+        self.room
+    }
+
+    /// How far the last landing has the first-person eye down now, metres; 0 in third person.
+    pub fn feel_dip(&self) -> f32 {
+        self.feel.dipped()
     }
 
     /// The last pose written (`None` before the first frame).
@@ -510,6 +543,9 @@ fn update_look(
     }
 }
 
+/// What the rig reads of the body it follows.
+type Followed<'a> = (&'a ActionBody, Option<&'a LockOn>, Option<&'a EyeAnchor>, Option<&'a EyeBody>);
+
 /// No collision (the app has no ground probe resource yet).
 struct NoProbe;
 
@@ -526,7 +562,7 @@ fn update_rig<G: GroundProbe + Resource>(
     mut shakes: MessageReader<CameraShake>,
     mut cameras: Query<(&mut PlayerCamera, &mut Transform, Option<&mut CellCoord>)>,
     characters: Query<&ActionCharacter>,
-    bodies: Query<(&ActionBody, Option<&LockOn>, Option<&EyeAnchor>)>,
+    bodies: Query<Followed<'_>>,
     lockables: Query<&Lockable>,
     positions: Positions,
 ) {
@@ -538,7 +574,7 @@ fn update_rig<G: GroundProbe + Resource>(
     };
     for (mut cam, mut transform, cell) in &mut cameras {
         let cam = &mut *cam;
-        let (Ok((body, lock_on, anchor)), Some(root)) = (bodies.get(cam.follow), positions.get(cam.follow)) else { continue };
+        let (Ok((body, lock_on, anchor, drawn)), Some(root)) = (bodies.get(cam.follow), positions.get(cam.follow)) else { continue };
         let p = cam.params;
         // Lock framing on this frame's drawn bodies; the look it leaves is the aim the next
         // ticks' commands carry.
@@ -568,11 +604,12 @@ fn update_rig<G: GroundProbe + Resource>(
         let on_rig = cam.settings.view == ViewChoice::FirstPerson && p.eye.is_some() && head.is_some();
         let feel = if let Some(layers) = p.feel.filter(|_| on_rig) {
             // Strokes in the water are no steps.
-            let steps = if loco.grounded.is_some() { events.steps } else { 0.0 };
+            let stride = events.stride.filter(|_| loco.grounded.is_some());
             let input = FeelInput {
                 velocity: loco.motion.velocity,
                 turn_rate: loco.motion.angular_velocity,
-                events: FeelEvents { steps, ..events },
+                sprinting: character.is_some_and(|c| c.output.intent.gait == Gait::Sprint),
+                events: FeelEvents { stride, ..events },
             };
             cam.feel.update(&input, cam.look, &layers, dt)
         } else {
@@ -594,10 +631,37 @@ fn update_rig<G: GroundProbe + Resource>(
             }
             ViewChoice::FirstPerson => {
                 if let (Some(rig), Some(head)) = (p.eye, head) {
-                    let offset = cam.eye.update(head, cam.look, cam.eye_follow, &rig, dt) + feel.eye;
+                    let sneaking = character.is_some_and(|c| c.state.mode.mode == Mode::Sneak);
+                    let parts = drawn.map_or(&[][..], |d| &d.parts);
+                    cam.eye.striding(cam.feel.stride_period());
+                    let on_head = cam.eye.update(head, cam.look, cam.eye_follow, &rig, dt);
+                    let mut offset = cam.eye.sneak(on_head, cam.look, sneaking, drawn.and_then(|d| d.standing), &rig, dt) + feel.eye;
+                    // A landing stops short of the arms it brings up.
+                    let (dip, arms) = (cam.feel.dipped(), drawn.map_or(&[][..], |d| &d.arms));
+                    offset.y += dip;
+                    offset.y -= clear_depth(offset, cam.look, dip, arms, NearDisc { near: rig.near_at(cam.look.pitch), radius: rig.near_radius });
+                    offset.y = offset.y.max(rig.ground_gap.min(on_head.y));
+                    let low = offset.y;
+                    offset = clear_of_body(offset, cam.look, on_head.y, parts, rig.body_gap, rig.body_reach);
+                    let wish = offset;
+                    if offset.y > low {
+                        // It rose out of its body: no further than what is above it lets it.
+                        let reach = rig.wall.radius + rig.wall.margin;
+                        let above = ProbeQuery::sphere(root.offset(Vec3::Y * low), Vec3::Y, offset.y - low, reach);
+                        offset.y = probe.probe_one(above).map_or(offset.y, |hit| offset.y.min(low + hit.distance));
+                    }
                     // Walls last: out from the body's own axis, which its capsule keeps clear.
                     let axis = root.offset(Vec3::Y * offset.y);
-                    let arm = cam.eye_arm.update(&probe, axis, Vec3::new(offset.x, 0.0, offset.z), &rig.probe, dt);
+                    let out = Vec3::new(offset.x, 0.0, offset.z);
+                    let arm = cam.eye_arm.update(&probe, axis, out, &rig.wall, dt);
+                    // The whole near plane needs more room than the eye: short of it, it comes closer (a frame later, so early).
+                    let soon = rig.wall_soon.max(1e-3);
+                    cam.room = out.try_normalize().map_or(1.0, |dir| {
+                        let whole = ProbeQuery::sphere(axis, dir, arm.length + soon, rig.probe.radius + rig.probe.margin);
+                        probe.probe_one(whole).map_or(1.0, |hit| ((hit.distance - arm.length) / soon).clamp(0.0, 1.0))
+                    });
+                    // Held back into or behind its own body, these eyes do not draw it.
+                    cam.hidden = if enters_body(wish, root.delta_f32(arm.eye), parts, rig.body_gap) { rig.hide_time.max(f32::MIN_POSITIVE) } else { (cam.hidden - dt).max(0.0) };
                     (arm.eye, cam.look, 0.0, arm.blocked, 1.0)
                 } else {
                     let fp = p.first_person;
@@ -611,7 +675,7 @@ fn update_rig<G: GroundProbe + Resource>(
         }
         let kick = cam.kick.update(&cam.settings, dt);
         let kick = if cam.settings.view == ViewChoice::FirstPerson { kick } else { Quat::IDENTITY };
-        let rotation = look.rotation() * Quat::from_rotation_z(feel.roll) * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
+        let rotation = look.rotation() * Quat::from_rotation_x(feel.pitch) * Quat::from_rotation_z(feel.roll) * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
 
         match cell {
             Some(mut cell) => {
@@ -633,6 +697,7 @@ fn update_rig<G: GroundProbe + Resource>(
             arm_length,
             blocked,
             fade,
+            in_body: on_rig && cam.hidden > 0.0,
             locked: cam.locked,
         });
     }

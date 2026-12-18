@@ -1,5 +1,5 @@
 //! Native record files: RON (and TOML for simple cases) lists of `define`,
-//! `patch` and `delete` operations over serde kinds (mods.md "Native record files").
+//! `copy` (a new record that starts as another), `patch` and `delete` operations over serde kinds (mods.md "Native record files").
 //!
 //! A syntax error rejects the whole file. Otherwise each operation applies on
 //! its own: an operation that fails (unknown kind, missing record, bad field
@@ -61,7 +61,7 @@ pub struct FileOutcome {
 pub const DEFAULT_EXTENSIONS: ron::extensions::Extensions = ron::extensions::Extensions::IMPLICIT_SOME;
 
 /// Applies a record file's operations into `source`, in file order (TOML:
-/// all defines, then patches, then deletes). `Err` when the file doesn't parse.
+/// all defines, then copies, patches and deletes). `Err` when the file doesn't parse.
 pub fn apply_record_file(
     db: &mut RecordDb,
     source: SourceId,
@@ -83,6 +83,15 @@ pub fn apply_record_file(
                     (e.to_string(), offset)
                 })
             }
+            // A copy is a definition of this source: what the original is by now, later files of other mods not counted.
+            Ok(Action::Copy { kind, id, from }) => match db.value_of(&kind, &RecordId::new(&from)) {
+                Ok(Some(value)) => db
+                    .define_value(source, &kind, RecordId::new(&id), &value)
+                    .map(|()| outcome.defined += 1)
+                    .map_err(|e| (e.to_string(), None)),
+                Ok(None) => Err((format!("copy of a missing {kind} record {from}"), None)),
+                Err(e) => Err((e.to_string(), None)),
+            },
             Ok(Action::Patch { kind, id, ops }) => db
                 .patch_value(source, &kind, &RecordId::new(&id), &ops)
                 .map(|()| outcome.patched += 1)
@@ -125,6 +134,7 @@ fn line_col(text: &str, offset: usize) -> (u32, u32) {
 
 enum Action {
     Define { kind: String, id: String, value: Value },
+    Copy { kind: String, id: String, from: String },
     Patch { kind: String, id: String, ops: Vec<PatchOp> },
     Delete { kind: String, id: String },
 }
@@ -162,6 +172,12 @@ enum RonOp<'a> {
         id: String,
         #[serde(borrow)]
         value: &'a RawValue,
+    },
+    /// A new record that starts as `from` is at this point of the file; patch it from there.
+    Copy {
+        kind: String,
+        id: String,
+        from: String,
     },
     Patch {
         kind: String,
@@ -211,6 +227,7 @@ fn ron_action(raw: &Raw) -> Result<Action, (String, Option<usize>)> {
     };
     Ok(match op {
         RonOp::Define { kind, id, value } => Action::Define { kind, id, value: Value::Raw(raw.sub(value.trim().get_ron())) },
+        RonOp::Copy { kind, id, from } => Action::Copy { kind, id, from },
         RonOp::Patch { kind, id, set, merge, remove, append } => {
             let ops = patch_ops(values(set), values(merge), remove, values(append)).map_err(|e| (e, None))?;
             Action::Patch { kind, id, ops }
@@ -228,6 +245,8 @@ struct TomlFile {
     #[serde(default)]
     define: Vec<toml::Spanned<TomlDefine>>,
     #[serde(default)]
+    copy: Vec<toml::Spanned<TomlCopy>>,
+    #[serde(default)]
     patch: Vec<toml::Spanned<TomlPatch>>,
     #[serde(default)]
     delete: Vec<toml::Spanned<TomlDelete>>,
@@ -239,6 +258,14 @@ struct TomlDefine {
     kind: String,
     id: String,
     value: toml::Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TomlCopy {
+    kind: String,
+    id: String,
+    from: String,
 }
 
 #[derive(Deserialize)]
@@ -289,6 +316,11 @@ fn parse_toml(text: &str) -> Result<Vec<FileOp>, FileError> {
         let at = d.span().start;
         let d = d.into_inner();
         ops.push(FileOp { at, op: Ok(Action::Define { kind: d.kind, id: d.id, value: from_toml(d.value) }) });
+    }
+    for c in file.copy {
+        let at = c.span().start;
+        let TomlCopy { kind, id, from } = c.into_inner();
+        ops.push(FileOp { at, op: Ok(Action::Copy { kind, id, from }) });
     }
     for p in file.patch {
         let at = p.span().start;

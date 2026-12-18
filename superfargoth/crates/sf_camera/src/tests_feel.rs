@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_PI_2;
 use glam::Vec3;
 
 use crate::feel::widened;
-use crate::{ArmsLag, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, Look};
+use crate::{ArmsLag, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, Look, Stride};
 
 const AHEAD: Look = Look::new(0.0, 0.0);
 
@@ -14,26 +14,38 @@ fn params() -> FeelParams {
         full_speed: 7.0,
         dip: 0.1,
         dip_from: 2.0,
+        dip_second: 4.0,
+        dip_third: 7.0,
         dip_full: 10.0,
         dip_time: 0.1,
+        dip_back: 0.3,
         roll_turn: 0.02,
         roll_strafe: 0.03,
         roll_halflife: 0.1,
         push: 0.04,
         push_time: 0.1,
         step: 0.01,
-        step_time: 0.05,
+        run: 5.6,
+        lean_pitch: 0.008,
+        start: 0.035,
+        start_time: 0.19,
+        start_from: 0.5,
+        step_angle: 0.008,
+        step_least: 5.1,
+        step_time: 0.1, step_lock: 0.25,
         widen: 0.1,
+        widen_run: 0.2,
         widen_from: 3.5,
-        widen_halflife: 0.2,
+        widen_halflife: 0.045,
         arms: 0.05,
         arms_halflife: 0.05,
+        arms_dip: 0.25,
     }
 }
 
 /// [`params`] with every strength at 0.
 fn off() -> FeelParams {
-    FeelParams { dip: 0.0, roll_turn: 0.0, roll_strafe: 0.0, push: 0.0, step: 0.0, widen: 0.0, arms: 0.0, ..params() }
+    FeelParams { dip: 0.0, roll_turn: 0.0, roll_strafe: 0.0, push: 0.0, step: 0.0, step_angle: 0.0, lean_pitch: 0.0, start: 0.0, widen: 0.0, arms: 0.0, ..params() }
 }
 
 fn moving(x: f32, z: f32) -> FeelInput {
@@ -41,7 +53,7 @@ fn moving(x: f32, z: f32) -> FeelInput {
 }
 
 fn landing(speed: f32) -> FeelInput {
-    FeelInput { events: FeelEvents { landing: speed, steps: 0.0 }, ..FeelInput::default() }
+    FeelInput { events: FeelEvents { landing: speed, stride: None }, ..FeelInput::default() }
 }
 
 /// `first` for one frame, then `rest` for `frames` more.
@@ -59,7 +71,7 @@ fn zero_strength_changes_nothing() {
     let p = off();
     let mut rig = FeelRig::new();
     let mut arms = ArmsLag::default();
-    let busy = FeelInput { velocity: Vec3::new(3.0, -2.0, 6.0), turn_rate: 4.0, events: FeelEvents { landing: 12.0, steps: 1.0 } };
+    let busy = FeelInput { velocity: Vec3::new(3.0, -2.0, 6.0), turn_rate: 4.0, sprinting: true, events: FeelEvents { landing: 12.0, stride: Some(Stride { phase: 0.3, side: 1.0, share: 0.5 }) } };
     for (i, input) in [busy, FeelInput::default(), busy].into_iter().cycle().take(60).enumerate() {
         let look = if i % 2 == 0 { AHEAD } else { Look::new(1.0, -0.5) };
         assert_eq!(rig.update(&input, look, &p, 1.0 / 60.0), FeelOffset::default());
@@ -74,7 +86,7 @@ fn everything_returns_to_rest() {
     let mut rig = FeelRig::new();
     let mut arms = ArmsLag::default();
     let dt = 1.0 / 60.0;
-    let busy = FeelInput { velocity: Vec3::new(3.0, 0.0, 6.0), turn_rate: 4.0, events: FeelEvents { landing: 12.0, steps: 1.0 } };
+    let busy = FeelInput { velocity: Vec3::new(3.0, 0.0, 6.0), turn_rate: 4.0, sprinting: true, events: FeelEvents { landing: 12.0, stride: Some(Stride { phase: 0.3, side: 1.0, share: 0.5 }) } };
     rig.update(&FeelInput::default(), AHEAD, &p, dt);
     let hit = rig.update(&busy, AHEAD, &p, dt);
     assert!(hit.eye.length() > 0.0 && rig.widening() > 0.0);
@@ -95,13 +107,13 @@ fn finite_at_any_frame_time() {
     let p = params();
     let mut rig = FeelRig::new();
     let mut arms = ArmsLag::default();
-    let busy = FeelInput { velocity: Vec3::new(3.0, 0.0, 6.0), turn_rate: 4.0, events: FeelEvents { landing: 12.0, steps: 1.0 } };
+    let busy = FeelInput { velocity: Vec3::new(3.0, 0.0, 6.0), turn_rate: 4.0, sprinting: true, events: FeelEvents { landing: 12.0, stride: Some(Stride { phase: 0.3, side: 1.0, share: 0.5 }) } };
     let broken = FeelInput { velocity: Vec3::NAN, turn_rate: f32::INFINITY, ..busy };
     for dt in [0.0, 1e-9, 1e-4, 0.25, 10.0, 1e30, -1.0, f32::NAN, f32::INFINITY] {
         for input in [busy, FeelInput::default(), broken] {
             let out = rig.update(&input, Look::new(dt.clamp(-1.0, 1.0).max(-1.0), 0.1), &p, dt);
             assert!(out.eye.is_finite() && out.roll.is_finite() && rig.widening().is_finite(), "dt {dt}: {out:?}");
-            assert!(out.eye.length() < p.dip + p.step + p.push + 1e-4, "dt {dt}: {out:?}");
+            assert!(out.eye.length() < p.dip + p.step * 1.25 + p.push + 1e-4, "dt {dt}: {out:?}");
             let behind = arms.update(Look::new(2.0, -1.0), true, &p, dt);
             assert!(behind.yaw.abs() <= p.arms && behind.pitch.abs() <= p.arms, "dt {dt}: {behind:?}");
         }
@@ -114,20 +126,56 @@ fn a_landing_dips_by_its_speed_and_is_deepest_after_its_time() {
     let still = FeelInput::default();
     let deepest = |speed: f32| play(&landing(speed), &still, &p, 9, 0.01).1.eye.y;
     assert!((deepest(10.0) + p.dip).abs() < 1e-5, "the whole dip after 0.1 s: {}", deepest(10.0));
-    assert!((deepest(6.0) + p.dip * 0.5).abs() < 1e-5, "half of it half way between the two speeds");
+    assert!((deepest(6.0) + p.dip * 0.5).abs() < 1e-5, "half of it from the second speed");
     assert!(deepest(40.0) >= -p.dip - 1e-6, "never deeper");
-    assert_eq!(play(&landing(2.0), &still, &p, 9, 0.01).1, FeelOffset::default(), "a step down is no landing");
+    assert_eq!(play(&landing(1.9), &still, &p, 9, 0.01).1, FeelOffset::default(), "a step down is no landing");
 }
 
 #[test]
-fn a_planted_foot_pulses_by_speed() {
+fn a_harder_landing_takes_over_without_a_jump_and_the_dip_ends() {
     let p = params();
-    let run = moving(0.0, 7.0);
-    let plant = FeelInput { events: FeelEvents { landing: 0.0, steps: 1.0 }, ..run };
-    assert!((play(&plant, &run, &p, 4, 0.01).1.eye.y + p.step).abs() < 1e-5);
-    let creep = moving(0.0, 1.4);
-    let plant = FeelInput { events: FeelEvents { landing: 0.0, steps: 1.0 }, ..creep };
-    assert!((play(&plant, &creep, &p, 4, 0.01).1.eye.y + p.step * 0.2).abs() < 1e-5);
+    let mut rig = FeelRig::new();
+    let mut last = rig.update(&landing(5.0), AHEAD, &p, 0.001).eye.y;
+    for i in 0..450 {
+        let y = rig.update(&if i == 60 { landing(20.0) } else { FeelInput::default() }, AHEAD, &p, 0.001).eye.y;
+        assert!((y - last).abs() < 0.003, "{last} to {y} at {i} ms");
+        last = y;
+    }
+    assert!((0..100).map(|_| rig.update(&FeelInput::default(), AHEAD, &p, 0.001).eye.y).last() == Some(0.0), "back up after 0.4 s");
+}
+
+#[test]
+fn one_strength_stills_every_layer() {
+    let p = FeelParams::from_values(|d| if d.name() == "camera.fp.feel.strength" { 0.0 } else { d.default_value() });
+    let busy = FeelInput { velocity: Vec3::new(3.0, 0.0, 6.0), turn_rate: 4.0, sprinting: true, events: FeelEvents { landing: 20.0, stride: Some(Stride { phase: 0.3, side: 1.0, share: 0.5 }) } };
+    let (rig, out) = play(&FeelInput::default(), &busy, &p, 30, 0.01);
+    assert!(out == FeelOffset::default() && rig.widening() <= 0.0, "{out:?}");
+}
+
+#[test]
+fn each_planted_foot_bumps_once_and_tips_to_its_side() {
+    let p = params();
+    let at = |speed: f32, phase: f32, side: f32| {
+        let input = FeelInput { events: FeelEvents { landing: 0.0, stride: Some(Stride { phase, side, share: 0.5 }) }, ..moving(0.0, speed) };
+        play(&input, &input, &p, 300, 0.01).1
+    };
+    let (plant, left, right) = (at(5.6, 0.0, 1.0), at(5.6, 0.5, 1.0), at(5.6, 0.5, -1.0));
+    assert!(plant.eye.y.abs() < 1e-5 && plant.roll.abs() < 1e-5, "lowest and level on the plant: {plant:?}");
+    assert!((left.eye.y - p.step).abs() < 1e-5 && (left.roll - p.step_angle).abs() < 1e-5 && (right.roll + p.step_angle).abs() < 1e-5);
+    assert!((plant.pitch - left.pitch - p.step_angle).abs() < 1e-5, "forward");
+    let walk = at(1.6, 0.5, 1.0);
+    assert!((walk.eye.y - p.step * 1.6 / 5.6).abs() < 1e-5 && walk.roll > 0.8 * p.step_angle, "a walk still tips: {walk:?}");
+    assert_eq!(at(0.0, 0.5, 1.0), FeelOffset::default(), "standing");
+}
+
+#[test]
+fn a_start_nods_once_and_a_run_stays_tipped() {
+    let p = params();
+    let mut rig = FeelRig::new();
+    rig.update(&FeelInput::default(), AHEAD, &p, 0.01);
+    let pitch: Vec<f32> = (0..300).map(|_| rig.update(&moving(0.0, 5.6), AHEAD, &p, 0.01).pitch).collect();
+    assert!(pitch[18] < -p.start && pitch[18] > -p.start - p.lean_pitch, "down at its time: {}", pitch[18]);
+    assert!(pitch[60..].iter().all(|x| x.abs() <= p.lean_pitch + 1e-5) && (pitch[299] + p.lean_pitch).abs() < 1e-5, "and only once");
 }
 
 #[test]
@@ -150,7 +198,7 @@ fn the_roll_leans_into_turns_and_strafes() {
     // Yaw turns left when it grows; right of the look at yaw 0 is -X.
     let left_turn = FeelInput { turn_rate: 1.5, ..moving(0.0, 5.0) };
     assert!(play(&left_turn, &left_turn, &p, 60, 0.01).1.roll > 0.0);
-    let right_strafe = moving(-7.0, 0.0);
+    let right_strafe = moving(-5.6, 0.0);
     let roll = play(&right_strafe, &right_strafe, &p, 300, 0.01).1.roll;
     assert!((roll + p.roll_strafe).abs() < 1e-5, "whole at full speed, to the right: {roll}");
     let on_the_spot = FeelInput { turn_rate: 5.0, ..FeelInput::default() };
@@ -162,9 +210,12 @@ fn the_view_widens_with_speed_only() {
     let p = params();
     let walk = moving(0.0, 3.0);
     assert!(play(&walk, &walk, &p, 300, 0.01).0.widening() <= 0.0);
-    let sprint = moving(0.0, 7.0);
-    let widening = play(&sprint, &sprint, &p, 600, 0.01).0.widening();
-    assert!((widening - p.widen).abs() < 1e-5);
+    let run = moving(0.0, 5.6);
+    assert!((play(&run, &run, &p, 600, 0.01).0.widening() - p.widen * p.widen_run).abs() < 1e-5, "a small share");
+    // From the sprint's first frame, whatever the speed yet.
+    let sprint = FeelInput { sprinting: true, ..moving(0.0, 1.0) };
+    assert!(play(&sprint, &sprint, &p, 0, 0.01).0.widening() > 0.1 * p.widen);
+    assert!(play(&sprint, &sprint, &p, 14, 0.01).0.widening() > 0.88 * p.widen, "nearly whole after 0.15 s");
     // The width on screen grows by that share, at any base.
     for base in [0.3f32, 1.2] {
         let ratio = (widened(base, 0.1) * 0.5).tan() / (base * 0.5).tan();
@@ -204,8 +255,8 @@ fn second(fps: u16) -> Vec<(FeelOffset, f32, Look)> {
         // 1/3 s: whole frames at 30 and at 144.
         for frame in 0..fps / 3 {
             yaw += turn * dt;
-            let events = FeelEvents { landing: if frame == 0 { landing } else { 0.0 }, steps: 0.0 };
-            let eye = rig.update(&FeelInput { velocity, turn_rate: turn, events }, AHEAD, &p, dt);
+            let events = FeelEvents { landing: if frame == 0 { landing } else { 0.0 }, stride: None };
+            let eye = rig.update(&FeelInput { velocity, turn_rate: turn, sprinting: turn > 0.0, events }, AHEAD, &p, dt);
             last = (eye, rig.widening(), arms.update(Look::new(yaw, 0.0), true, &p, dt));
         }
         out.push(last);
@@ -222,4 +273,31 @@ fn the_same_at_30_and_144_fps() {
         assert!((slow.1 - fast.1).abs() < 1e-4, "{slow:?} and {fast:?}");
         assert!((slow.2.yaw - fast.2.yaw).abs() < 0.05 * p.arms, "{slow:?} and {fast:?}");
     }
+}
+
+/// Feet on a steady beat at `t` seconds, `steps` per second.
+fn feet(t: f32, steps: f32) -> Stride {
+    let at = (t * steps).rem_euclid(2.0);
+    Stride { phase: at.fract(), side: if at < 1.0 { 1.0 } else { -1.0 }, share: 0.5 }
+}
+
+/// The step has no corner at a planted foot: the speed of the view changes from a frame to the next by no more than the curve's own.
+#[test]
+fn the_step_passes_a_planted_foot_without_a_corner() {
+    let (p, dt, steps) = (params(), 1.0 / 130.0, 2.9);
+    let mut rig = FeelRig::new();
+    let out: Vec<FeelOffset> = (0..780u16)
+        .map(|i| {
+            let input = FeelInput { events: FeelEvents { landing: 0.0, stride: Some(feet(f32::from(i) * dt, steps)) }, ..moving(0.0, 5.6) };
+            rig.update(&input, AHEAD, &p, dt)
+        })
+        .collect();
+    let beat = std::f32::consts::TAU * steps;
+    let most = |of: fn(&FeelOffset) -> f32, from: usize| out[from..].windows(3).map(|w| ((of(&w[2]) - 2.0 * of(&w[1]) + of(&w[0])) / dt).abs()).fold(0.0, f32::max);
+    assert!(most(|o| o.eye.y, 0) < 0.55 * p.step * beat * beat * dt, "height, from the first step on");
+    assert!(most(|o| o.roll, 390) < 1.1 * p.step_angle * beat * beat * 0.25 * dt, "side");
+    // Higher by one lift, twice a stride; over to each side once.
+    let high = out[390..].iter().map(|o| o.eye.y).fold(0.0, f32::max);
+    let (left, right) = out[390..].iter().fold((0.0f32, 0.0f32), |(l, r), o| (l.max(o.roll), r.min(o.roll)));
+    assert!((high - p.step).abs() < 0.02 * p.step && (left - p.step_angle).abs() < 0.02 * p.step_angle && (left + right).abs() < 0.02 * p.step_angle, "{high} {left} {right}");
 }

@@ -509,10 +509,10 @@ fn composite_reads_the_sun_visibility() {
 /// `sf_atmos::density2`'s (the twin), and the skip threshold its `FINE_SKIP`.
 #[test]
 fn cloud_density_v2_compiles_and_keeps_the_twin() {
-    use sf_atmos::forms::{FORM_LAYERS, GROWTH, MIN_SCALE};
+    use sf_atmos::forms::{ALIGNED_SPREAD, FORM_COLUMNS, FORM_LAYERS, FORM_SIZE, GROWTH, MIN_SCALE};
     let mut failures = Vec::new();
     let jobs: [(&str, &[&str], &[&str]); 3] = [
-        ("sf_atmos_bevy::shaders::cloud_trace", &[], &[".noise_v2", "cloud_base", "anvil_exponent", ".genus_extra", "erode_octave", "sharpen", "curl_texture", ".octave_weights", ".lod_base", ".lod_offsets", "form_texture", ".form_slots", ".form_cells"]),
+        ("sf_atmos_bevy::shaders::cloud_trace", &[], &[".noise_v2", "cloud_base", "anvil_exponent", ".genus_extra", "erode_octave", "sharpen", "curl_texture", ".octave_weights", ".lod_base", ".lod_offsets", "form_texture", ".form_slots", ".form_cells", ".form_own", ".form_own_look"]),
         ("sf_atmos_bevy::shaders::cloud_trace", &["MULTISAMPLED"], &[".noise_v2", "sharpen"]),
         ("sf_atmos_bevy::shaders::cloud_shadow", &[], &[".noise_v2", ".shadow_softness", ".shadow2_steps", "cloud_base", "form_texture"]),
     ];
@@ -539,6 +539,11 @@ fn cloud_density_v2_compiles_and_keeps_the_twin() {
     assert!(common.contains(&format!("(h - {lo:?}) / 0.1")), "ANVIL_BAND twin (CL-7 anvil)");
     for twin in [
         format!("layer < {FORM_LAYERS}u"),
+        format!("f32(slot % {FORM_COLUMNS}u)"),
+        format!("f32(slot / {FORM_COLUMNS}u)"),
+        format!("(clouds.form_slots + {}u) / {FORM_COLUMNS}u", FORM_COLUMNS - 1),
+        format!("(1.0 + f * {}.0) / {}.0", FORM_SIZE[0] - 2, FORM_SIZE[0]),
+        format!("(b.y - 0.5) * {ALIGNED_SPREAD:?}"),
         format!("(x * {:?} - rank) / {GROWTH:?}", 1.0 + GROWTH),
         format!("let scale = {MIN_SCALE:?} + {:?} * b.x", 1.0 - MIN_SCALE),
     ] {

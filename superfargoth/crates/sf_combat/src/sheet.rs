@@ -197,6 +197,10 @@ pub struct MoveDef {
     /// item is spent and applied (`CombatEvent::ItemUse`).
     #[serde(default)]
     pub use_item: Option<UseItemDef>,
+    /// The body hits the ground: `(when, how hard 0..1)`, timed as the windows. Presentation (the
+    /// player's gamepads, `combat.feel.thud.*`): never gameplay.
+    #[serde(default)]
+    pub thuds: Vec<(f32, f32)>,
     /// Walk while it plays (C32, C8): `Some(s)` makes a body-steered move (`Owner::Sim`), walking
     /// at most, x `s` (0 = rooted); `None` (default) a clip-driven one.
     #[serde(default)]
@@ -415,6 +419,8 @@ pub struct MoveSpec {
     pub guard: Option<GuardSpec>,
     /// An item-use move's sip (C32): the item is spent and applied when the clock reaches it.
     pub sip: Option<ClockTime>,
+    /// The body's thuds (`MoveDef::thuds`), move time.
+    pub thuds: Vec<(ClockTime, f32)>,
 }
 
 impl MoveSpec {
@@ -829,6 +835,10 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
             }
             None => None,
         };
+        if m.thuds.iter().any(|&(t, hard)| !(t.is_finite() && t > 0.0 && (0.0..=1.0).contains(&hard))) {
+            errors.push(err(Some(name), "thuds: each needs a time > 0 and a strength in [0, 1]".into()));
+        }
+        let thuds = m.thuds.iter().map(|&(t, hard)| (at(t), hard)).collect();
         // `from`: authored (sheet names prefixed) plus chain sources; a lock-on variant with none
         // authored takes its base's.
         let variant = variants.get(name.as_str()).copied();
@@ -882,6 +892,7 @@ pub fn compile(def: &SheetDef, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result
                 regen_from,
                 guard,
                 sip,
+                thuds,
             },
         );
     }
@@ -1045,6 +1056,7 @@ fn forced_spec(id: String, warp: TimeWarp, slot: &str, len: ClockTime, iframes: 
         regen_from,
         guard: None,
         sip: None,
+        thuds: Vec::new(),
     }
 }
 

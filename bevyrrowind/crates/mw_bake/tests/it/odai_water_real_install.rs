@@ -116,6 +116,56 @@ fn near(water: &Network, p: DVec2, r: f64) -> Option<(f64, f64, f64)> {
     water.cells().filter(|c| c.centre.distance(p) <= r && c.water.depth > 0.02).max_by(|a, b| a.water.depth.total_cmp(&b.water.depth)).map(|c| (c.water.level, c.water.depth, c.water.current.length()))
 }
 
+/// The brook as it is drawn: where the ground stands over it inside the water (cells with water all round), by how steep it falls
+/// there and by how coarse the ground is drawn, and the pieces of it that lie alone. For tuning.
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+fn surface(water: &Network, ground: &GroundFn) {
+    const STEP: f64 = 0.125;
+    let drawn = water.mesh(&|p| ground(p), DVec2::ZERO).raster(STEP);
+    let wet: std::collections::BTreeMap<(i32, i32), sf_water::network::NetworkCell> = water.cells().filter(|c| c.water.depth > 0.02 && c.size < 0.6).map(|c| (((c.centre.x * 2.0).floor() as i32, (c.centre.y * 2.0).floor() as i32), c)).collect();
+    let brook = |c: &sf_water::network::NetworkCell| c.bed > ABOVE_RIVER && c.centre.distance(at(-112.0, 65.0)) > 45.0;
+    // As near ground is drawn, then as it is from about 48 m and 96 m on.
+    for spacing in [0.5, 1.0, 2.0] {
+        let land = |p: DVec2| {
+            let (low, t) = ((p / spacing).floor(), p / spacing - (p / spacing).floor());
+            let h = |x: f64, y: f64| ground((low + DVec2::new(x, y)) * spacing).unwrap_or(f64::NAN);
+            (h(0.0, 0.0) * (1.0 - t.x) + h(1.0, 0.0) * t.x) * (1.0 - t.y) + (h(0.0, 1.0) * (1.0 - t.x) + h(1.0, 1.0) * t.x) * t.y
+        };
+        // By grade: points, points under the ground, the deepest; in cells with water all round, then all cells.
+        let mut by = [[(0_u32, 0_u32, 0.0_f64); 2]; 4];
+        for (&(x, y), c) in wet.iter().filter(|(_, c)| brook(c) && c.water.depth > 0.05) {
+            let inside = (-1..=1).all(|j| (-1..=1).all(|i| wet.contains_key(&(x + i, y + j))));
+            let level = |i: i32, j: i32| wet.get(&(x + i, y + j)).map_or(c.water.level, |c| c.water.level);
+            let grade = (level(1, 0) - level(-1, 0)).hypot(level(0, 1) - level(0, -1));
+            let k = if grade < 0.05 { 0 } else if grade < 0.15 { 1 } else if grade < 0.3 { 2 } else { 3 };
+            for (i, j) in (0..4).flat_map(|i| (0..4).map(move |j| (4 * x + i, 4 * y + j))) {
+                let over = land(DVec2::new(f64::from(i), f64::from(j)) * STEP) - drawn.get(&(i, j)).copied().unwrap_or(f64::MIN);
+                for e in &mut by[k][usize::from(!inside)..=1] {
+                    *e = (e.0 + 1, e.1 + u32::from(over > 0.0), e.2.max(over));
+                }
+            }
+        }
+        let share = by.map(|g| g.map(|(n, under, most)| format!("{:.1} % of {:.0} m2, most {most:.2}", 100.0 * f64::from(under) / f64::from(n.max(1)), f64::from(n) * STEP * STEP)));
+        println!("SURFACE ground every {spacing} m, grades under 5, 15, 30 %, over: {share:?} (inside the water, all)");
+        let mut left: std::collections::BTreeSet<(i32, i32)> = drawn.iter().filter(|(k, y)| { let p = DVec2::new(f64::from(k.0), f64::from(k.1)) * STEP; let g = land(p); g > ABOVE_RIVER && **y > g }).map(|(k, _)| *k).collect();
+        let mut pieces = Vec::new();
+        while let Some(first) = left.pop_first() {
+            let (mut piece, mut next) = (vec![first], 0);
+            while next < piece.len() {
+                let (x, y) = piece[next];
+                next += 1;
+                let found: Vec<_> = (-1..=1).flat_map(|j| (-1..=1).map(move |i| (x + i, y + j))).filter(|n| left.remove(n)).collect();
+                piece.extend(found);
+            }
+            let p = DVec2::new(f64::from(first.0), f64::from(first.1)) * STEP;
+            let depth = piece.iter().filter_map(|k| water.sample(DVec2::new(f64::from(k.0), f64::from(k.1)) * STEP)).map(|w| w.depth).fold(0.0, f64::max);
+            pieces.push((piece.len() as f64 * STEP * STEP, format!("{:.2} m2 at ({:.1}, {:.1}), {depth:.2} deep", piece.len() as f64 * STEP * STEP, p.x, -p.y)));
+        }
+        pieces.sort_by(|a, b| b.0.total_cmp(&a.0));
+        println!("SURFACE ground every {spacing} m: {} pieces, {:?}", pieces.len(), pieces.iter().take(8).map(|p| &p.1).collect::<Vec<_>>());
+    }
+}
+
 /// The river in sections across its old course, every 10 m: what fills them, what runs through. For tuning: what dams it shows as a step in the level.
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 fn sections(water: &Network, bare: &GroundFn, ground: &GroundFn, stuff: &Stuff, stations: &[(f64, DVec2, f64)]) {
@@ -264,6 +314,9 @@ fn the_odai_runs_from_its_spring_to_the_sea_and_leaves_the_road_dry() {
                 println!("{:7.1} {row}", m[3] - f64::from(j) * m[4]);
             }
         }
+    }
+    if std::env::var("SURFACE").is_ok() {
+        surface(&water, &ground);
     }
     if std::env::var("SECTIONS").is_ok() {
         sections(&water, &bare, &ground, &stuff, &stations);

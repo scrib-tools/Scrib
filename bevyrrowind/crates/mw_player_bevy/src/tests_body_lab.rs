@@ -153,19 +153,35 @@ fn each_switch_of_the_kit_changes_the_pose_and_not_the_path() {
     assert!(apart(&still, &none) < 1e-6 && apart(&still, &two) > 1.1 * apart(&still, &one));
 }
 
+/// The same walk seen in third and in first person: the body others see takes the same way in the same
+/// pose, every joint, lean and all. (No view on the commands here: facing it is part of the command.)
 #[test]
-fn in_first_person_the_players_body_does_not_lean() {
+fn the_world_body_has_the_same_pose_in_both_views() {
     let level = level();
-    let (mut app, player, animator) = stage(&level, &[], |app| {
-        app.add_plugins((AssetPlugin::default(), SfCameraPlugin::<Statics>::default()));
-    });
-    let cam = app.world_mut().spawn((PlayerCamera::new(player), Transform::default())).id();
-    let sway = |app: &App| app.world().get::<Animator>(animator).expect("the animator").drive.sway;
-    for (view, want) in [(ViewChoice::ThirdPerson, 1.0), (ViewChoice::FirstPerson, 0.0), (ViewChoice::ThirdPerson, 1.0)] {
+    let seen = [ViewChoice::ThirdPerson, ViewChoice::FirstPerson].map(|view| {
+        let (mut app, player, animator) = stage(&level, &[], |app| {
+            app.add_plugins((AssetPlugin::default(), SfCameraPlugin::<Statics>::default()));
+        });
+        let cam = app.world_mut().spawn((PlayerCamera::new(player), Transform::default())).id();
         app.world_mut().get_mut::<PlayerCamera>(cam).expect("the camera").set_view(view);
-        for _ in 0..3 {
-            app.update();
+        // Off, a sharp turn, and stopped half a second in: leaning into each.
+        let stick = action(&mut app, PlayerAction::Stick);
+        let mut path = Vec::new();
+        for (way, frames) in [(Vec2::ZERO, 30), (Vec2::Y, 60), (Vec2::X, 45), (Vec2::ZERO, 12)] {
+            for _ in 0..frames {
+                mock(&mut app, stick, way);
+                app.update();
+                path.push(root(&app, player));
+            }
         }
-        assert!((sway(&app) - want).abs() < f32::EPSILON, "{view:?}: {}", sway(&app));
-    }
+        assert!(path[30].distance(path[146]) > 1.0 && path.iter().all(|p| p.y > -1.0), "walked, on the floor");
+        assert_eq!(app.world().get::<PlayerCamera>(cam).and_then(PlayerCamera::pose).map(|p| p.view), Some(view));
+        let a = app.world().get::<Animator>(animator).expect("the animator");
+        assert!((a.drive.sway - 1.0).abs() < f32::EPSILON, "{view:?}");
+        let pose: Vec<_> = (0..a.asset.skeleton.len()).map(|j| a.output.pose.get(j)).collect();
+        (path, app.world().resource::<Hips>().0.clone(), pose)
+    });
+    assert_eq!(seen[0].0, seen[1].0, "the same way");
+    assert!(apart(&seen[0].1, &seen[1].1) < 1e-5, "the hips, all the way");
+    assert_eq!(seen[0].2, seen[1].2, "every joint");
 }

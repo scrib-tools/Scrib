@@ -38,6 +38,7 @@ bevy_render.workspace = true
 bevy_shader.workspace = true
 # AsyncComputeTaskPool: resolve + load + assemble off the main thread.
 bevy_tasks = { workspace = true, features = ["futures-lite"] }
+bevy_time.workspace = true
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 futures-lite.workspace = true
 log.workspace = true

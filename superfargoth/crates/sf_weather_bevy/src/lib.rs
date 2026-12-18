@@ -482,7 +482,7 @@ fn apply_clouds(
     clouds: Option<ResMut<sf_atmos_bevy::Clouds>>,
     records: Res<WeatherRecords>,
     shape: Option<ResMut<sf_atmos_bevy::CloudShape2>>,
-    forms: Option<ResMut<sf_atmos_bevy::CloudForms>>,
+    (forms, map): (Option<ResMut<sf_atmos_bevy::CloudForms>>, Option<Res<WorldWeatherMap>>),
     sky: Option<Res<sf_sky_bevy::CurrentSky>>,
 ) {
     // The genus table (CL-7) follows the book, which a records reload swaps.
@@ -496,6 +496,12 @@ fn apply_clouds(
         let recipes = records.0.form_recipes();
         if !Arc::ptr_eq(&forms.recipes, recipes) {
             forms.recipes = recipes.clone();
+        }
+        // The weather's own forms at the camera, else those of a region in sight.
+        let far = || map.iter().flat_map(|m| m.map.rows()).find_map(|r| r.own_forms);
+        let own = current.frame.own_forms.or_else(far).filter(|_| current.valid).map(|own| (own, current.frame.own_share));
+        if forms.own != own {
+            forms.own = own;
         }
     }
     let Some(mut clouds) = clouds else { return };

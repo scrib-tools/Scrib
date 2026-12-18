@@ -686,6 +686,133 @@ fn the_dodge_sprint_threshold_is_its_tunable_in_ticks() {
     assert_eq!(TapHold::ticks_of(0.0), 1);
 }
 
+/// The sampler of a body the stick steers, its stick at `stick`, with the Dodge/Sprint button bound.
+fn moving(stick: Vec2) -> (InputSampler, usize) {
+    let mut s = InputSampler::new();
+    let b = s.bind(TapHold::DODGE_SPRINT);
+    s.set_free(true, CharacterParams::default().deadzone);
+    s.set_stick(stick);
+    (s, b)
+}
+
+/// Sprint on press (owner 2026-12-17): already moving, Sprint goes down on the press tick and stays;
+/// a release within the threshold ends it and is the roll, on that tick, as a tap always was.
+#[test]
+fn already_moving_the_sprint_starts_on_the_press() {
+    for held in [1u32, 5, 17, 18, 40] {
+        let (mut s, b) = moving(Vec2::Y);
+        assert!(!s.sample(Tick(0), None).held(ActionClass::Sprint));
+        for t in 1..=held {
+            // The host holds the button and releases the idle separate Sprint every frame (CB-1).
+            s.press_shared(b);
+            s.release(ActionClass::Sprint);
+            let c = s.sample(Tick(t), None);
+            assert!(c.held(ActionClass::Sprint) && c.pressed(ActionClass::Sprint) == (t == 1), "held {held}, tick {t}");
+            assert_eq!(u32::from(c.hold_ticks[ActionClass::Sprint.index()]), t);
+            assert!(!c.released(ActionClass::Sprint) && !c.pressed(ActionClass::Dodge), "held {held}, tick {t}");
+        }
+        s.release_shared(b);
+        let c = s.sample(Tick(held + 1), None);
+        assert!(c.released(ActionClass::Sprint) && !c.held(ActionClass::Sprint));
+        assert_eq!(c.pressed(ActionClass::Dodge), held < 18, "held {held}: a roll only within the threshold");
+        // Nothing is left over.
+        assert_eq!(s.sample(Tick(held + 2), None).buttons, ButtonEdges::default());
+    }
+}
+
+/// What "already moving" reads is the stick at the press, past the deadzone, with the stick steering
+/// the body: otherwise the button waits as before, even if the stick or the move's end comes meanwhile.
+#[test]
+fn pressed_before_the_stick_or_mid_move_the_sprint_waits_for_the_threshold() {
+    let late = |s: &mut InputSampler, b: usize, meanwhile: &dyn Fn(&mut InputSampler)| {
+        s.press_shared(b);
+        (1..=30u32).find(|&t| {
+            if t == 3 {
+                meanwhile(s);
+            }
+            s.sample(Tick(t), None).held(ActionClass::Sprint)
+        })
+    };
+    let (mut s, b) = moving(Vec2::ZERO);
+    assert_eq!(late(&mut s, b, &|s| s.set_stick(Vec2::Y)), Some(18), "the stick starts after the press");
+    let (mut s, b) = moving(Vec2::new(0.1, 0.0));
+    assert_eq!(late(&mut s, b, &|_| ()), Some(18), "inside the deadzone");
+    let (mut s, b) = moving(Vec2::Y);
+    s.set_free(false, 0.15);
+    assert_eq!(late(&mut s, b, &|s| s.set_free(true, 0.15)), Some(18), "a move had the body at the press");
+    let (mut s, b) = moving(Vec2::Y);
+    s.set_tap_hold(b, TapHold::tuned(0.30, false));
+    assert_eq!(late(&mut s, b, &|_| ()), Some(18), "switched off");
+    // Moving, while the move buffers the dodge: the press rolls and no sprint starts with it.
+    let (mut s, b) = moving(Vec2::Y);
+    s.set_buffering(ClassSet::of(&[ActionClass::Dodge]));
+    s.press_shared(b);
+    let c = s.sample(Tick(1), None);
+    assert!(c.pressed(ActionClass::Dodge) && !c.held(ActionClass::Sprint));
+}
+
+/// Released and pressed again between two ticks: the roll of the first press comes out, its sprint
+/// ends, and the second press starts its own on the next tick.
+#[test]
+fn a_quick_second_press_is_a_new_one() {
+    let (mut s, b) = moving(Vec2::Y);
+    s.press_shared(b);
+    assert!(s.sample(Tick(1), None).held(ActionClass::Sprint));
+    s.release_shared(b);
+    s.press_shared(b);
+    let c = s.sample(Tick(2), None);
+    assert!(c.pressed(ActionClass::Dodge) && c.released(ActionClass::Sprint) && !c.held(ActionClass::Sprint));
+    let c = s.sample(Tick(3), None);
+    assert!(c.pressed(ActionClass::Sprint) && c.held(ActionClass::Sprint) && !c.pressed(ActionClass::Dodge));
+}
+
+/// The roll a tap gives is the same one, sprint on press or not: started on the same tick from the
+/// same stick and mode, so no sprint variant can answer it; a refused sprint (winded) only runs on.
+#[test]
+fn a_tap_on_the_move_rolls_the_same_with_and_without_the_early_sprint() {
+    use sf_controller::Gait;
+    const ROLLS: &str = r#"[
+        (id: "roll.sprint", kind: Combat, category: Dodge, slots: ["roll"], entry: (classes: [Dodge], modes: [FreeRun])),
+        (id: "roll", kind: Combat, category: Dodge, slots: ["roll"], entry: (classes: [Dodge], modes: [Normal])),
+    ]"#;
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), ROLLS).build().unwrap();
+    let slots = SlotTable::new().with("loco.move", SlotInfo::looping()).with("air.fall", SlotInfo::looping()).with("roll", SlotInfo::once(0.6));
+    let params = CharacterParams::default();
+    let run = |early: bool, refused: ClassSet| {
+        let ctx = StepCtx { rules: &rules, slots: &slots, params: &params, source: CharacterId(7) };
+        let (mut state, mut out) = (ActionState::new(RuleKey::of("loco")), ActionOutput::default());
+        let (mut s, b) = moving(Vec2::X);
+        s.set_tap_hold(b, TapHold::tuned(0.30, early));
+        let (mut gaits, mut rolled) = (Vec::new(), None);
+        for t in 1..=20u32 {
+            match t {
+                5 => s.press_shared(b),
+                11 => s.release_shared(b),
+                _ => {}
+            }
+            s.set_buffering(out.buffering);
+            s.set_free(out.steers, params.deadzone);
+            let cmd = s.sample(Tick(t), None);
+            step(&ctx, &mut state, &cmd, &Sense { grounded: true, refused, ..Sense::default() }, &mut out);
+            gaits.push(out.intent.gait);
+            if out.started {
+                rolled = rolled.or(Some((t, out.rule, state.mode.mode, cmd.stick)));
+            }
+        }
+        (gaits, rolled)
+    };
+    let (early, with) = run(true, ClassSet::EMPTY);
+    let (late, without) = run(false, ClassSet::EMPTY);
+    assert_eq!(with, without);
+    assert_eq!(with, Some((11, RuleKey::of("roll"), Mode::Normal, Vec2::X)));
+    assert_eq!((&early[..4], &early[4..10]), (&[Gait::Run; 4][..], &[Gait::Sprint; 6][..]), "a burst from the press to the roll");
+    assert_eq!(late[..10], [Gait::Run; 10]);
+    let (winded, rolled) = run(true, ClassSet::of(&[ActionClass::Sprint]));
+    assert_eq!((&winded[..10], rolled), (&[Gait::Run; 10][..], without), "winded: no burst, the same roll");
+    let (_, none) = run(true, ClassSet::of(&[ActionClass::Dodge]));
+    assert_eq!(none, None, "the gate refuses the roll as before");
+}
+
 /// CB-1: the input glue releases every idle separate button each frame, including an unbound
 /// Sprint beside the shared Dodge/Sprint button; that must not end a held shared sprint.
 #[test]

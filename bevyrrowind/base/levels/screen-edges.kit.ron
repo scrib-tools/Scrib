@@ -1,0 +1,31 @@
+// The controls of the screen-edge cues (scene `level-screen-edges`; first-person-eye.md "Screen edges", check FR-1). No keys:
+// Insert (pad L3+R3) opens the panel. The actions are level/screen_edges_lab.rs.
+Kit(
+  title: "Screen edges",
+  sections: [
+    ( name: "Hurt", rows: [
+      Button( id: "left", label: "A blow from the left", action: "hurt.left" ),
+      Button( id: "right", label: "A blow from the right", action: "hurt.right" ),
+      Button( id: "front", label: "A blow from the front", action: "hurt.front" ),
+      Button( id: "behind", label: "A blow from behind", action: "hurt.behind" ),
+      Button( id: "low", label: "Health: nearly dead", action: "health.low" ),
+      Button( id: "full", label: "Health: full", action: "health.full" ),
+    ]),
+    ( name: "Strength (0 is off)", rows: [
+      Slider( id: "sprint-strength", label: "Blur in a first-person sprint", tunable: "camera.edges.sprint", min: 0, max: 2, step: 0.05, unit: "" ),
+      Slider( id: "hurt-strength", label: "Red when hurt", tunable: "camera.edges.hurt", min: 0, max: 2, step: 0.05, unit: "" ),
+      Slider( id: "hidden-strength", label: "Dark edges while hidden", tunable: "camera.edges.hidden", min: 0, max: 2, step: 0.05, unit: "" ),
+    ]),
+    ( name: "Scene", rows: [
+      Slider( id: "hour", label: "Hour", action: "hour", min: 0, max: 24, step: 0.5, unit: "h" ),
+    ]),
+  ],
+  checks: [
+    ( id: "FR-1", look_for: "F11, then Tab for first person. Sprint. Press the four blows, then health low and full. Sneak up behind the guard, walk round into his sight, then hide behind the wall. Set the hour to 23 and sneak again", questions: [
+      "Sprinting in first person, is the blur at the edges there without getting in the way, and gone soon after?",
+      "Does the red tell you which side the blow came from, and is the one at low health faint enough to play with?",
+      "Sneaking, do the edges tell you that you are hidden, and lift when the guard sees you?",
+      "At night, can you still tell that the edges are darker?",
+    ] ),
+  ],
+)

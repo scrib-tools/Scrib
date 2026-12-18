@@ -41,6 +41,7 @@ pub mod day;
 pub mod nav;
 pub mod rock_lab;
 pub mod kit;
+pub mod screen_edges_lab;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod grip_lab;
@@ -82,6 +83,7 @@ mod creature_lab_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
 pub mod land;
+pub mod standing;
 #[cfg(test)]
 mod land_tests;
 
@@ -295,6 +297,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     day::add(app, &setup.worldspace);
     land::add(app, &setup.level, &setup.worldspace, store);
+    standing::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
     }
@@ -303,6 +306,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if setup.level.name == cloud_lab::LEVEL {
         cloud_lab::add(app);
+    }
+    if setup.level.name == screen_edges_lab::LEVEL {
+        screen_edges_lab::add(app);
     }
     if setup.level.name == shadow_lab::NAME {
         shadow_lab::add(app, &setup.camera);

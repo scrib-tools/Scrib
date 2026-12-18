@@ -43,7 +43,7 @@ pub const WATER_FOAM_AMOUNT: Def<f32> = def!(float "water.foam.amount" = 1.0)
     .group(Group::Water);
 
 /// `water.foam.tile_m`: the metres one copy of the picture spans.
-pub const WATER_FOAM_TILE_M: Def<f32> = def!(float "water.foam.tile_m" = 3.0)
+pub const WATER_FOAM_TILE_M: Def<f32> = def!(float "water.foam.tile_m" = 1.5)
     .range(0.25, 32.0)
     .unit(Unit::Meters)
     .help("Foam: metres one copy of the texture covers (smaller = finer foam)")
@@ -51,7 +51,7 @@ pub const WATER_FOAM_TILE_M: Def<f32> = def!(float "water.foam.tile_m" = 3.0)
     .group(Group::Water);
 
 /// `water.foam.patch_m`: the spacing of the turned copies that hide the repeat.
-pub const WATER_FOAM_PATCH_M: Def<f32> = def!(float "water.foam.patch_m" = 1.6)
+pub const WATER_FOAM_PATCH_M: Def<f32> = def!(float "water.foam.patch_m" = 0.8)
     .range(0.25, 32.0)
     .unit(Unit::Meters)
     .help("Foam: size of the patches of the texture, each turned and shifted at random so no repeat shows")
@@ -67,7 +67,7 @@ pub const WATER_FOAM_SOFT_FRESH: Def<f32> = def!(float "water.foam.soft_fresh" =
     .group(Group::Water);
 
 /// `water.foam.soft_aged`: the softness of the edges of old foam.
-pub const WATER_FOAM_SOFT_AGED: Def<f32> = def!(float "water.foam.soft_aged" = 0.25)
+pub const WATER_FOAM_SOFT_AGED: Def<f32> = def!(float "water.foam.soft_aged" = 0.12)
     .range(0.001, 0.5)
     .unit(Unit::Ratio)
     .help("Foam: softness of the edge of old foam (larger = a blurred, milky film)")
@@ -75,7 +75,7 @@ pub const WATER_FOAM_SOFT_AGED: Def<f32> = def!(float "water.foam.soft_aged" = 0
     .group(Group::Water);
 
 /// `water.foam.blur_mips`: how many mip levels coarser old foam is read.
-pub const WATER_FOAM_BLUR_MIPS: Def<f32> = def!(float "water.foam.blur_mips" = 2.0)
+pub const WATER_FOAM_BLUR_MIPS: Def<f32> = def!(float "water.foam.blur_mips" = 0.5)
     .range(0.0, 6.0)
     .unit(Unit::None)
     .help("Foam: mip levels an old foam is blurred by (0 = it keeps its detail as it ages)")
@@ -83,7 +83,7 @@ pub const WATER_FOAM_BLUR_MIPS: Def<f32> = def!(float "water.foam.blur_mips" = 2
     .group(Group::Water);
 
 /// `water.foam.relief_m`: how high the foam stands.
-pub const WATER_FOAM_RELIEF_M: Def<f32> = def!(float "water.foam.relief_m" = 0.02)
+pub const WATER_FOAM_RELIEF_M: Def<f32> = def!(float "water.foam.relief_m" = 0.01)
     .range(0.0, 0.2)
     .unit(Unit::Meters)
     .help("Foam: how high the foam stands over the water, in metres (bends the light; 0 = flat)")
@@ -123,7 +123,7 @@ pub const WATER_FOAM_ROUGHNESS: Def<f32> = def!(float "water.foam.roughness" = 0
     .group(Group::Water);
 
 /// `water.foam.air`: how much air shows under the surface.
-pub const WATER_FOAM_AIR: Def<f32> = def!(float "water.foam.air" = 0.5)
+pub const WATER_FOAM_AIR: Def<f32> = def!(float "water.foam.air" = 0.25)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
     .help("Foam: the milky cloud of bubbles under the surface (0 = none)")
@@ -144,6 +144,14 @@ pub const WATER_FOAM_BLEND_EXPONENT: Def<f32> = def!(float "water.foam.blend_exp
     .unit(Unit::None)
     .help("Foam: how sharply the turned copies of the texture meet (high = seams of foam hold their shape, low = they smear)")
     .source(Source::Reference("Mikkelsen 2022, Practical Real-Time Hex-Tiling: the blend weights raised to a power"))
+    .group(Group::Water);
+
+/// `water.foam.grain`: how much of the picture's own greys shows in the foam.
+pub const WATER_FOAM_GRAIN: Def<f32> = def!(float "water.foam.grain" = 0.8)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Foam: how much of the texture shows inside the foam (0 = flat white, like paint; 1 = thin film lets the water through, only the ridges are white)")
+    .source(Source::Guess)
     .group(Group::Water);
 
 /// The foam's look (bound from [`crate::TUNABLES`] by the host; live both ways).
@@ -167,6 +175,7 @@ pub struct WaterFoamSettings {
     pub air: f32,
     pub air_depth_m: f32,
     pub blend_exponent: f32,
+    pub grain: f32,
 }
 
 impl Default for WaterFoamSettings {
@@ -188,6 +197,7 @@ impl Default for WaterFoamSettings {
             air: WATER_FOAM_AIR.default_value(),
             air_depth_m: WATER_FOAM_AIR_DEPTH_M.default_value(),
             blend_exponent: WATER_FOAM_BLEND_EXPONENT.default_value(),
+            grain: WATER_FOAM_GRAIN.default_value(),
         }
     }
 }
@@ -203,14 +213,14 @@ fn copies(length_m: f32, per: f32) -> f32 {
     (PERIOD_M / (l * per)).round().clamp(1.0, 65_536.0)
 }
 
-/// The uniform's `foam_look` to `foam_look4` (`water_common.wesl` `WaterParams`, `water_foam.wesl`): (on 0/1; the texture's tiles
+/// The uniform's `foam_look` to `foam_look5` (`water_common.wesl` `WaterParams`, `water_foam.wesl`): (on 0/1; the texture's tiles
 /// per noise period; lattice corners across; lattice row pairs down), (edge softness fresh, aged; mips an old foam is blurred by;
-/// relief m), (albedo fresh, aged; aged tint; roughness), (air under the surface; its depth m; amount scale; blend exponent).
-/// With the look off all four are zero: the foam before.
+/// relief m), (albedo fresh, aged; aged tint; roughness), (air under the surface; its depth m; amount scale; blend exponent), (the picture's greys in the foam; 0, 0, 0).
+/// With the look off all five are zero: the foam before.
 #[must_use]
-pub(crate) fn slots(s: &WaterFoamSettings) -> [Vec4; 4] {
+pub(crate) fn slots(s: &WaterFoamSettings) -> [Vec4; 5] {
     if !s.look {
-        return [Vec4::ZERO; 4];
+        return [Vec4::ZERO; 5];
     }
     let finite = |x: f32, min: f32, max: f32, or: f32| if x.is_finite() { x.clamp(min, max) } else { or };
     [
@@ -218,6 +228,7 @@ pub(crate) fn slots(s: &WaterFoamSettings) -> [Vec4; 4] {
         Vec4::new(finite(s.soft_fresh, 1e-3, 0.5, 0.06), finite(s.soft_aged, 1e-3, 0.5, 0.25), finite(s.blur_mips, 0.0, 8.0, 0.0), finite(s.relief_m, 0.0, 1.0, 0.0)),
         Vec4::new(finite(s.albedo, 0.0, 1.0, 0.9), finite(s.albedo_aged, 0.0, 1.0, 0.7), finite(s.aged_tint, 0.0, 1.0, 0.0), finite(s.roughness, 0.05, 1.0, 0.75)),
         Vec4::new(finite(s.air, 0.0, 1.0, 0.0), finite(s.air_depth_m, 0.0, 4.0, 0.0), finite(s.amount, 0.0, 8.0, 1.0), finite(s.blend_exponent, 1.0, 32.0, 7.0)),
+        Vec4::new(finite(s.grain, 0.0, 1.0, 0.0), 0.0, 0.0, 0.0),
     ]
 }
 

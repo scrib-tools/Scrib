@@ -70,7 +70,7 @@ pub use brace::{
     BRACE_PALM_GAP, BRACE_RISE, BRACE_STRAIGHT, BRACE_ELBOW_ROOM, BRACE_FINGERS_UP, BRACE_LEAD, BRACE_HEAD_ON, BRACE_SPREAD, BRACE_CHEST, BRACE_TUCK, BraceBody, HandBrace, PalmFrame, WallBrace,
 };
 pub use command::{
-    ActionClass, ButtonEdges, CLASSES, ClassSet, Command, CommandFeed, InputSampler, LockRequest, LockSide, REPEAT_MISSING_TICKS, TAP_HOLD_S, TapHold,
+    ActionClass, ButtonEdges, CLASSES, ClassSet, Command, CommandFeed, INPUT_TUNABLES, InputSampler, LockRequest, LockSide, REPEAT_MISSING_TICKS, SPRINT_ON_PRESS, TAP_HOLD_S, TapHold,
     ViewDir,
 };
 pub use grip::{GRIP_INSET, GRIP_LATERAL, GRIP_MAX_GAP, GRIP_RAMP, GRIP_RISE, HandHold, LEFT, LedgeGrip, RIGHT, hold_target, hold_weight};

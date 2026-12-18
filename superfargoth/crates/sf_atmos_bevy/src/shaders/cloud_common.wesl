@@ -161,6 +161,13 @@ struct Clouds {
     form_slots: u32,
     form_cells: u32,
     form_fill: f32,
+    // The sun on the forms, x the deck's.
+    form_sun: f32,
+    // The forms the weather brings itself (`sf_atmos::OwnForms`): (slots as `genus_extra.w`, cells per field tile, the share of
+    // the weather that has them while there is no weather map, 1 sheets + 2 along the wind); (carve, detail, stretch, the
+    // wind's angle).
+    form_own: vec4<f32>,
+    form_own_look: vec4<f32>,
 };
 
 const PI: f32 = 3.14159265;
@@ -338,6 +345,8 @@ struct WeatherSample {
     // The weather's own coverage and type here, before the fields shape them (the sculpted forms' cells read these).
     region_coverage: f32,
     region_kind: f32,
+    // How much of the weather here has sculpted clouds of its own (`Clouds.form_own`).
+    own_forms: f32,
 };
 
 // `sf_atmos::weather_at`: fixed weather noise, thresholded by the weather scalars.
@@ -364,6 +373,7 @@ fn weather_at_shaped(noise: vec4<f32>, coverage: f32, cloud_type: f32, wetness: 
     w.kind = saturate(cloud_type + (noise.g - 0.5) * 0.4 + storm * 0.5);
     w.wetness = saturate(wetness + storm * 0.5);
     w.region_coverage = coverage;
+    w.own_forms = 0.0;
     w.region_kind = cloud_type;
     return w;
 }

@@ -246,6 +246,7 @@ pub fn read_tunables(
     tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>,
     mut tuning: ResMut<CombatTuning>,
     rules: Option<ResMut<ModernRules>>,
+    thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -254,6 +255,11 @@ pub fn read_tunables(
     }
     *seen = Some(tunables.revision());
     let read = |d: &mw_combat::sf_tunables::Def<f32>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
+    if let Some(mut thud) = thud {
+        let on = &sf_combat::feel::RUMBLE_ON;
+        let on = tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
+        thud.set_if_neq(sf_combat_bevy::ThudFeel(sf_combat::ThudTuning::from_values(on, read)));
+    }
     let mut next = *tuning;
     next.read_tunables(read);
     if next != *tuning {
@@ -562,7 +568,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
 /// it, no hard lock-on; camera.md "First person"), and while it walks and stands too with the new
 /// eye on (`camera.fp.rig`; `Command::turn_with_view`, first-person-eye.md FE2). The view choice
 /// reaches gameplay only as these input bits, as the look does through `Command::view`.
-fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>, mut view: ResMut<PlayerView>) {
+pub(crate) fn face_view(cameras: Query<&PlayerCamera>, mut players: Query<&mut PlayerInput>, mut view: ResMut<PlayerView>) {
     for cam in &cameras {
         if let Ok(mut input) = players.get_mut(cam.follow) {
             let first_person = cam.view() == ViewChoice::FirstPerson;

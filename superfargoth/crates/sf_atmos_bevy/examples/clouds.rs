@@ -265,7 +265,7 @@ fn split_map(
             (ch[row::COVERAGE], ch[row::CLOUD_TYPE], ch[row::WETNESS], ch[row::STORM]) = (w.coverage, w.cloud_type, w.wetness, w.storm);
             (ch[row::BASE], ch[row::THICKNESS], ch[row::DENSITY], ch[row::EROSION]) = (w.base, w.thickness, w.density, w.erosion);
             ch[row::CIRRUS] = w.cirrus;
-            ClimateRow { ch, look: None }
+            ClimateRow { own_forms: None, ch, look: None }
         };
         let east_fog = if args.far_fog > 0.0 { fog::extinction_for_visibility(args.far_fog) } else { camera_fog };
         m.set_rows(&[row(west, camera_fog), row(east, east_fog)]);

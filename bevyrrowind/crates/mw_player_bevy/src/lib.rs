@@ -48,9 +48,11 @@ pub mod avatar;
 pub mod combat;
 pub mod combat_noise;
 pub mod defense;
+mod dodge_sprint;
 pub mod dummy;
 pub mod feel;
-pub mod fp_eye;
+pub mod fp_arms;
+mod fp_eye;
 pub mod fp_feel;
 pub mod grip;
 pub mod held;
@@ -60,6 +62,7 @@ pub mod hud;
 pub mod move_preview;
 pub mod npc_fighters;
 pub mod poise;
+mod screen_edges;
 pub mod swim_keys;
 pub mod takeover;
 pub mod vitals;
@@ -227,6 +230,8 @@ pub struct PlayerFiles {
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
     /// [`sf_action::SEAT_RULES_PATH`].
     pub rules: [String; 3],
+    /// [`mw_graphs::first_person::FIRST_PERSON_PATH`].
+    pub first_person: String,
 }
 
 impl PlayerFiles {
@@ -244,6 +249,7 @@ impl PlayerFiles {
             sword_1h: text(mw_combat::SWORD_1H_PATH)?,
             sparring: text(mw_combat::SPARRING_PATH)?,
             rules: [text(sf_action::BASE_RULES_PATH)?, text(sf_action::TRAVERSAL_RULES_PATH)?, text(sf_action::SEAT_RULES_PATH)?],
+            first_person: text(mw_graphs::first_person::FIRST_PERSON_PATH)?,
         })
     }
 
@@ -255,6 +261,7 @@ impl PlayerFiles {
             sword_1h: mw_combat::SWORD_1H.clone(),
             sparring: mw_combat::SPARRING.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
+            first_person: mw_graphs::first_person::builtin_first_person(),
         }
     }
 }
@@ -290,6 +297,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         app.add_plugins(EnhancedInputPlugin);
     }
     let reach_m = activate_reach_m(db.as_deref());
+    let first_person = clips.files.first_person.clone();
     hit_feel::add(app, db.clone());
     combat_noise::add(app);
     hit_tint::add(app);
@@ -329,8 +337,11 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         app.add_plugins(sf_character_bevy::ViewModelPlugin);
     }
     avatar::add_first_person(app);
-    fp_eye::add(app);
+    dodge_sprint::add(app);
+    fp_eye::add(app, &first_person);
     fp_feel::add(app);
+    fp_arms::add(app);
+    screen_edges::add(app);
     hud::add(app);
     combat::add(app, sheet, &clips);
     app.insert_resource(dummy::SparringRules::parse(&clips.files.sparring));
@@ -536,7 +547,7 @@ fn spawn_body(
             PlayerInput::new(player),
             AvoidObstacle { position: feet, velocity: Vec3::ZERO, radius: params.radius },
             // With the feed: one entry, a bundle has at most 15.
-            (avatar::PlayerFeed::default(), sf_camera_bevy::EyeAnchor::default()),
+            (avatar::PlayerFeed::default(), sf_camera_bevy::EyeAnchor::default(), sf_camera_bevy::EyeBody::default()),
             cell,
             transform,
             Visibility::default(),
@@ -1245,3 +1256,5 @@ mod tests_npc;
 mod tests_sparring;
 #[cfg(test)]
 mod tests_vitals;
+#[cfg(test)]
+mod tests_fp_ride;

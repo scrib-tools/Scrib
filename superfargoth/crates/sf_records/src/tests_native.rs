@@ -143,6 +143,34 @@ fn every_patch_op_on_nested_types() {
 }
 
 #[test]
+fn a_copy_starts_as_its_original_is_by_then_and_goes_its_own_way() {
+    let mut db = db();
+    let base = db.add_source("base", &[]);
+    apply(&mut db, base, BASE);
+    let m = db.add_source("mod", &[base]);
+    let outcome = apply(
+        &mut db,
+        m,
+        r#"[
+          patch(kind: "item.light", id: "lantern_01", set: { "radius": 5.0 }),
+          copy(kind: "item.light", id: "lantern_02", from: "lantern_01"),
+          patch(kind: "item.light", id: "lantern_02", set: { "name": "Second", "shape": Spot(9.0) }),
+          patch(kind: "item.light", id: "lantern_01", set: { "radius": 6.0 }),
+          copy(kind: "item.light", id: "lantern_03", from: "nowhere"),
+        ]"#,
+    );
+    assert_eq!((outcome.defined, outcome.patched, outcome.errors.len()), (1, 3, 1), "{:?}", outcome.errors);
+    assert_eq!(outcome.errors[0].line, 6);
+    let (first, second) = (light(&db, "lantern_01"), light(&db, "lantern_02"));
+    assert_eq!((second.name.as_str(), second.radius, second.shape), ("Second", 5.0, Shape::Spot(9.0)));
+    assert_eq!((second.tags, second.flicker, second.stats), (first.tags, first.flicker, first.stats), "enums and options copy whole");
+    assert_eq!((first.name.as_str(), first.radius), ("Lantern", 6.0));
+    let toml = "[[copy]]\nkind = \"item.light\"\nid = \"lantern_04\"\nfrom = \"lantern_02\"\n";
+    assert_eq!(apply_record_file(&mut db, m, toml, RecordFormat::Toml).unwrap().defined, 1);
+    assert_eq!(light(&db, "lantern_04").name, "Second");
+}
+
+#[test]
 fn toml_files_define_patch_delete() {
     let mut db = db();
     let s = db.add_source("s", &[]);

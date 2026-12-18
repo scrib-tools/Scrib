@@ -22,7 +22,8 @@ pub struct PlayerInput {
     pub player: PlayerId,
     pub sampler: InputSampler,
     /// The sampler's shared Dodge/Sprint button (`TapHold::DODGE_SPRINT`: tap = roll on release, hold
-    /// = sprint; mid-move, while the move buffers Dodge, roll on press), fed by [`PlayerAction::DodgeSprint`].
+    /// = sprint, from the press when already moving; mid-move, while the move buffers Dodge, roll on
+    /// press), fed by [`PlayerAction::DodgeSprint`].
     pub dodge_sprint: usize,
 }
 
@@ -146,6 +147,37 @@ pub(crate) fn sample(mut tick: ResMut<ActionTick>, mut players: Query<(&mut Play
         let player = input.player;
         // The last step's buffer: mid-move, the shared Dodge/Sprint button rolls on press.
         input.sampler.set_buffering(character.output.buffering);
+        // Sneaking, the press waits: a tap must roll from the crouch, not stand the body up first.
+        let early = character.output.steers && character.state.mode.mode != sf_action::Mode::Sneak;
+        input.sampler.set_free(early, character.params.deadzone);
         character.command = input.sampler.sample(tick.0, Some(player));
+    }
+}
+
+#[cfg(test)]
+mod sneak_tests {
+    use super::*;
+
+    /// On the move a press sprints at once; sneaking it waits, and a quick release is still the dodge.
+    #[test]
+    fn a_press_while_sneaking_waits_for_the_tap() {
+        for (mode, at_once) in [(sf_action::Mode::Normal, true), (sf_action::Mode::Sneak, false)] {
+            let mut world = World::new();
+            world.init_resource::<ActionTick>();
+            let mut input = PlayerInput::new(PlayerId::new(1).expect("a player"));
+            input.sampler.set_stick(Vec2::Y);
+            let button = input.dodge_sprint;
+            input.sampler.press_shared(button);
+            let mut c = ActionCharacter::new(sf_action::CharacterId(1), sf_action::ActionState::new(sf_action::RuleKey::of("loco")), sf_action::CharacterParams::default());
+            c.output.steers = true;
+            c.state.mode.mode = mode;
+            let e = world.spawn((input, c)).id();
+            let id = world.register_system(sample);
+            world.run_system(id).unwrap();
+            assert_eq!(world.get::<ActionCharacter>(e).unwrap().command.held(ActionClass::Sprint), at_once, "{mode:?}");
+            world.get_mut::<PlayerInput>(e).unwrap().sampler.release_shared(button);
+            world.run_system(id).unwrap();
+            assert!(world.get::<ActionCharacter>(e).unwrap().command.buttons.pressed.contains(ActionClass::Dodge), "{mode:?}");
+        }
     }
 }

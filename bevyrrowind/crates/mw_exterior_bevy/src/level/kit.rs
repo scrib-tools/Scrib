@@ -109,7 +109,7 @@ mod tests {
         }
     }
 
-    /// FP-4 reach: the first-person level parses (its start camera and spawn, a course of boxes, ramps and stairs), its panel
+    /// FP-5 reach: the first-person level parses (its start camera and spawn, a course of boxes, ramps and stairs), its panel
     /// binds tunables the game's catalog has (the old/new switch first, at most 14 rows), and the scene names the level and the check.
     #[test]
     fn the_first_person_panel_binds_the_game() {
@@ -123,9 +123,9 @@ mod tests {
         assert_eq!(kit.rows().next().map(Row::id), Some("rig"), "the first row is the old/new switch");
         assert!(kit.rows().count() <= 14);
         assert!(kit.quick_keys().is_empty());
-        assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["FP-4"]);
+        assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["FP-5"]);
         assert!(super::find("first-person").is_ok_and(|k| k.is_some()), "the kit is found by its level's name");
         let scenes = mw_base::GAME.text("scenes.ron");
-        assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-4\"]"));
+        assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-5\"]"));
     }
 }

@@ -29,6 +29,8 @@ pub(crate) struct BookPreset {
     pub record: WeatherPreset,
     /// `record.precipitation` resolved (unknown kinds dropped).
     pub precip: Vec<(PrecipIx, f32)>,
+    /// `record.clouds.forms` resolved.
+    pub own_forms: Option<sf_atmos::OwnForms>,
 }
 
 #[derive(Clone)]
@@ -44,6 +46,44 @@ pub(crate) struct BookClimate {
     pub jitter: f64,
     pub min_interval: f64,
     pub transition: f64,
+}
+
+/// The cloud forms in the order the atlas holds them.
+struct FormOrder<'a> {
+    known: &'a [(RecordId, sf_atmos::FormRecipe)],
+    placed: Vec<RecordId>,
+}
+
+impl FormOrder<'_> {
+    fn recipe(&self, id: &RecordId) -> Option<&sf_atmos::FormRecipe> {
+        self.known.iter().find(|(f, _)| f == id).map(|(_, r)| r)
+    }
+
+    /// The slots of the forms `names`, put at the end unless they stand there already.
+    fn place(&mut self, owner: &str, names: &[RecordId], warnings: &mut Vec<String>) -> sf_atmos::FormSet {
+        use sf_atmos::forms::{FORM_SEEDS, MAX_FORM_SLOTS};
+        let mut wanted = Vec::new();
+        for name in names {
+            if self.recipe(name).is_some() {
+                wanted.push(name.clone());
+            } else {
+                warnings.push(format!("{owner}: unknown cloud form {name}"));
+            }
+        }
+        if wanted.is_empty() {
+            return sf_atmos::FormSet::default();
+        }
+        let at = self.placed.windows(wanted.len()).position(|w| w == wanted.as_slice());
+        let first = at.unwrap_or(self.placed.len());
+        if at.is_none() {
+            let room = ((MAX_FORM_SLOTS / FORM_SEEDS) as usize).saturating_sub(self.placed.len());
+            for name in wanted.drain(room.min(wanted.len())..) {
+                warnings.push(format!("{owner}: no room left for the cloud form {name}"));
+            }
+            self.placed.extend(wanted.iter().cloned());
+        }
+        sf_atmos::FormSet { first: ix(first) * FORM_SEEDS, count: ix(wanted.len()) * FORM_SEEDS }
+    }
 }
 
 /// Resolved weather records.
@@ -111,34 +151,41 @@ impl WeatherBook {
         self.warnings.extend(warnings);
     }
 
-    /// Each genus's place in the form atlas, and [`WeatherBook::form_recipes`]: genera that name the same forms share them.
+    /// Each genus's and each weather's own place in the form atlas, and [`WeatherBook::form_recipes`]: whoever names forms that
+    /// already stand side by side shares them.
     fn resolve_forms(&mut self, genera: &[(RecordId, CloudGenus)], warnings: &mut Vec<String>) -> Vec<sf_atmos::FormSet> {
-        use sf_atmos::forms::{FORM_SEEDS, MAX_FORM_SLOTS};
-        let mut recipes = Vec::new();
-        let mut placed: Vec<(&[RecordId], sf_atmos::FormSet)> = Vec::new();
-        let mut sets = Vec::new();
-        for (id, genus) in genera {
-            if let Some((_, set)) = placed.iter().find(|(names, _)| *names == genus.forms.as_slice()) {
-                sets.push(*set);
-                continue;
-            }
-            let first = ix(recipes.len()) * FORM_SEEDS;
-            for name in &genus.forms {
-                match self.forms.iter().find(|(f, _)| f == name) {
-                    Some(_) if (ix(recipes.len()) + 1) * FORM_SEEDS > MAX_FORM_SLOTS => warnings.push(format!("genus {id}: no room left for the cloud form {name}")),
-                    Some((_, recipe)) => recipes.push(recipe.clone()),
-                    None => warnings.push(format!("genus {id}: unknown cloud form {name}")),
+        let mut atlas = FormOrder { known: &self.forms, placed: Vec::new() };
+        let sets = genera.iter().map(|(id, genus)| atlas.place(&format!("genus {id}"), &genus.forms, warnings)).collect();
+        for preset in &mut self.presets {
+            preset.own_forms = preset.record.clouds.forms.as_ref().and_then(|f| {
+                let owner = format!("preset {}", preset.id);
+                let set = atlas.place(&owner, &f.shapes, warnings);
+                let sheets = f.shapes.iter().filter_map(|s| atlas.recipe(s)).filter(|r| r.sheet).count();
+                if sheets > 0 && sheets < f.shapes.len() {
+                    warnings.push(format!("{owner}: cloud forms that are sheets and forms that are not can't share a sky"));
+                    return None;
                 }
-            }
-            let set = sf_atmos::FormSet { first, count: ix(recipes.len()) * FORM_SEEDS - first };
-            placed.push((&genus.forms, set));
-            sets.push(set);
+                (set.count > 0).then_some(sf_atmos::OwnForms {
+                    set,
+                    size: f.size.max(0.05),
+                    sheet: sheets > 0,
+                    aligned: f.aligned,
+                    carve: f.carve.max(0.0),
+                    detail: f.detail.max(0.0),
+                    stretch: f.stretch.max(1.0),
+                })
+            });
         }
-        self.form_recipes = Arc::new(recipes);
+        self.form_recipes = Arc::new(atlas.placed.iter().filter_map(|id| atlas.recipe(id).cloned()).collect());
         sets
     }
 
-    /// The sculpted cloud forms the genera use, in the atlas order their [`sf_atmos::FormSet`]s count in.
+    /// The sculpted clouds preset `p` brings itself ([`CloudTerms::forms`]), with their place in the atlas.
+    pub fn own_forms(&self, p: PresetIx) -> Option<sf_atmos::OwnForms> {
+        self.presets[p.0 as usize].own_forms
+    }
+
+    /// The sculpted cloud forms the genera and the weathers use, in the atlas order their [`sf_atmos::FormSet`]s count in.
     pub fn form_recipes(&self) -> &Arc<Vec<sf_atmos::FormRecipe>> {
         &self.form_recipes
     }
@@ -211,7 +258,7 @@ impl WeatherBook {
                 }
             }
             book.preset_index.insert(id.clone(), PresetIx(ix(book.presets.len())));
-            book.presets.push(BookPreset { key: hash::key(id.as_str()), id, record, precip: resolved });
+            book.presets.push(BookPreset { key: hash::key(id.as_str()), id, record, precip: resolved, own_forms: None });
         }
         for (id, record) in climates {
             let weights = book.resolve_weights(&id, &record.weights);

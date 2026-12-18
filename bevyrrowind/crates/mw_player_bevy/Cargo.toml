@@ -68,10 +68,14 @@ sf_interaction_bevy.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy = { workspace = true, features = ["controller"] }
 sf_records.workspace = true
+# The pass `screen_edges.rs` drives.
+sf_screen_edges_bevy.workspace = true
 sf_script.workspace = true
 sf_script_bevy.workspace = true
 sf_stats_bevy.workspace = true
 sf_ui.workspace = true
+# The views' own render layers (`fp_arms.rs`).
+sf_view_bevy.workspace = true
 sf_ui_bevy.workspace = true
 sf_ui_screens.workspace = true
 sf_world.workspace = true
@@ -82,6 +86,8 @@ sf_vfs.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The last bake's real body (`fp_eye.rs`).
+mw_testkit.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
 # The shipped framework rule files (`sf_base::FRAMEWORK`), for the slice 4 tests.

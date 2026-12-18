@@ -50,22 +50,24 @@ pub struct Laid {
 }
 
 type Made = (Laid, Vec<u8>, f64);
+/// Place, revision, [`FoamFieldSettings::contact_slope`] (its bits).
+type Of = (u64, u64, u32);
 
 /// One map that follows a point.
 #[derive(Default)]
 struct Follower {
     shown: Option<(Laid, Handle<Image>)>,
     /// What `shown` was made of.
-    of: (u64, u64),
-    job: Option<(JoinHandle<Made>, (u64, u64))>,
+    of: Of,
+    job: Option<(JoinHandle<Made>, Of)>,
     started: Option<f64>,
 }
 
 impl Follower {
     /// Takes a finished map (returned once, with its image data); starts the next one when the grid of side `grid` round `at`
     /// comes near the map's edge, or the water changed.
-    fn update(&mut self, input: &WaterCoverInput, at: DVec2, grid: f64, texel: f64, now: f64, refresh_s: f64) -> Option<(Laid, Vec<u8>)> {
-        let key = (input.place, input.revision);
+    fn update(&mut self, input: &WaterCoverInput, at: DVec2, (grid, texel): (f64, f64), steep: f32, now: f64, refresh_s: f64) -> Option<(Laid, Vec<u8>)> {
+        let key = (input.place, input.revision, steep.to_bits());
         if self.shown.is_some() && (self.of.0 != input.place || input.cover.is_none()) {
             self.shown = None;
         }
@@ -94,7 +96,7 @@ impl Follower {
             let (cover, window) = (cover.clone(), Window::around(at, texel, MAP_PX));
             let work = move || {
                 let t = std::time::Instant::now();
-                let map = cover.map(window);
+                let map = cover.map(window, steep);
                 let data = map.layers.iter().flatten().flat_map(|v| crate::f16_bits(*v).to_le_bytes()).collect();
                 (Laid { window, base: map.base }, data, t.elapsed().as_secs_f64())
             };
@@ -141,7 +143,7 @@ pub(crate) fn follow(
     maps.place = input.place;
     for (k, tier) in maps.tiers.iter_mut().enumerate() {
         let grain = f64::from(settings.texel_m[k].max(0.05));
-        let made = tier.update(&input, DVec2::new(eye.x, eye.z), grain * f64::from(FIELD_PX), grain * MAP_GRAIN, frame.time, f64::from(settings.map_refresh_s));
+        let made = tier.update(&input, DVec2::new(eye.x, eye.z), (grain * f64::from(FIELD_PX), grain * MAP_GRAIN), settings.contact_slope, frame.time, f64::from(settings.map_refresh_s));
         if let Some((laid, data)) = made {
             let size = Extent3d { width: MAP_PX, height: MAP_PX, depth_or_array_layers: 2 };
             let mut image = crate::image(size, TextureDimension::D2, TextureFormat::Rgba16Float, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, Some(data));
@@ -160,13 +162,13 @@ mod tests {
         let mut f = Follower::default();
         let mut input = WaterCoverInput { place: 1, revision: 1, cover: Some(Cover::default()) };
         let mut step = |input: &WaterCoverInput, x: f64, now: f64| {
-            let mut made = f.update(input, DVec2::new(x, 0.0), 128.0, 0.5, now, 2.0);
+            let mut made = f.update(input, DVec2::new(x, 0.0), (128.0, 0.5), 1.0, now, 2.0);
             let began = f.job.is_some();
             if began {
                 while f.job.as_ref().is_some_and(|(j, _)| !j.is_finished()) {
                     std::thread::yield_now();
                 }
-                made = f.update(input, DVec2::new(x, 0.0), 128.0, 0.5, now, 2.0);
+                made = f.update(input, DVec2::new(x, 0.0), (128.0, 0.5), 1.0, now, 2.0);
             }
             if let Some((laid, data)) = &made {
                 assert_eq!(data.len(), 320 * 320 * 2 * 8);

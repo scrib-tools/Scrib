@@ -578,6 +578,88 @@ fn joint_in_model(s: &Skeleton, pose: &LocalPose, joint: u16) -> (Vec3, Quat) {
     (at.translation, at.rotation)
 }
 
+/// The point events named `event` in the part of `clip` from `start` to `end`.
+fn point_events<'a>(clip: &'a Clip, event: &str, (start, end): (f32, f32)) -> impl Iterator<Item = &'a sf_anim::Event> {
+    clip.events.iter().filter(move |e| e.end.is_none() && e.name == event && e.time >= start - EPS && e.time < end - EPS)
+}
+
+/// Where the leading clip is between two of its point events ([`GraphInstance::event_phase`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EventPhase<'a> {
+    /// The payload of the event passed last (the foot that planted).
+    pub payload: &'a str,
+    /// 0 on it, 1 on the next one.
+    pub phase: f32,
+    /// The time from the one to the other, as a share of that and the time to the one after (0.5: evenly spaced).
+    pub share: f32,
+}
+
+impl GraphInstance {
+    /// Where the heaviest playing clip that has point events named `event` is between the one it
+    /// passed last and the next, round its loop. Read after [`Self::update`]; changes nothing.
+    pub fn event_phase<'a>(&self, g: &CompiledGraph, clips: &'a [Arc<Clip>], event: &str) -> Option<EventPhase<'a>> {
+        let mut best: Option<(f32, EventPhase<'a>)> = None;
+        for &n in &self.ticks {
+            let (NodeKind::Player(def), NodeState::Player(st)) = (&g.nodes[n as usize].kind, &self.nodes[n as usize]) else { continue };
+            for (lane, &c) in st.lanes.iter().zip(&def.lanes) {
+                let w = st.weight * lane.weight;
+                if w <= EPS || best.is_some_and(|(b, _)| b >= w) {
+                    continue;
+                }
+                let clip = &clips[usize::from(mapped(&self.clip_map, c))];
+                // Round the part that loops: a clip may lead into it.
+                let (start, end) = loop_span(clip, def.looping);
+                let length = (end - start).max(EPS);
+                let around = |e: &sf_anim::Event| (lane.time - e.time).rem_euclid(length);
+                let points = || point_events(clip, event, (start, end));
+                let Some(last) = points().min_by(|a, b| around(a).total_cmp(&around(b))) else { continue };
+                let since = around(last);
+                let after = |t: f32| points().map(|e| (e.time - t).rem_euclid(length)).filter(|&u| u > EPS).fold(length, f32::min);
+                let until = after(lane.time);
+                let next = after(lane.time + until);
+                let gap = (since + until).max(EPS);
+                best = Some((w, EventPhase { payload: &last.payload, phase: since / gap, share: gap / (gap + next) }));
+            }
+        }
+        best.map(|(_, phase)| phase)
+    }
+
+    /// Brings every playing loop that has point events named `event` toward `phase` (0 to 1) of the way from its event whose
+    /// payload ends with `payload` to the one after, by `most` of a step (event to event) at once, so that two graphs' strides
+    /// agree ([`Self::event_phase`] of the other one). Call before [`Self::update`], which then advances and samples as ever. The
+    /// part of a step still missing in the heaviest one; `None`: nothing plays that has the event.
+    pub fn steer_event_phase(&mut self, g: &CompiledGraph, clips: &[Arc<Clip>], event: &str, payload: &str, phase: f32, most: f32) -> Option<f32> {
+        let mut left: Option<(f32, f32)> = None;
+        for &n in &self.ticks {
+            let (NodeKind::Player(def), NodeState::Player(st)) = (&g.nodes[n as usize].kind, &mut self.nodes[n as usize]) else { continue };
+            let (weight, leader) = (st.weight, st.leader);
+            let (Some(&slot), Some(lane)) = (def.lanes.get(leader), st.lanes.get_mut(leader)) else { continue };
+            let clip = &clips[usize::from(mapped(&self.clip_map, slot))];
+            let (start, end) = loop_span(clip, def.looping);
+            let length = (end - start).max(EPS);
+            let points = || point_events(clip, event, (start, end));
+            let count = points().count();
+            if !def.looping || weight <= EPS || count == 0 {
+                continue;
+            }
+            let away = points().filter(|e| e.payload.ends_with(payload)).map(|e| {
+                let gap = points().map(|next| (next.time - e.time).rem_euclid(length)).filter(|&d| d > EPS).fold(length, f32::min);
+                let off = (e.time + phase * gap - lane.time).rem_euclid(length);
+                if off > length * 0.5 { off - length } else { off }
+            });
+            let Some(away) = away.min_by(|a, b| a.abs().total_cmp(&b.abs())) else { continue };
+            #[allow(clippy::cast_precision_loss)]
+            let step = length / count as f32;
+            let by = away.clamp(-most * step, most * step);
+            lane.time = start + (lane.time - start + by).rem_euclid(length);
+            if left.is_none_or(|(w, _)| weight > w) {
+                left = Some((weight, (away - by) / step));
+            }
+        }
+        left.map(|(_, left)| left)
+    }
+}
+
 impl GraphInstance {
     pub fn new(b: &Binding<'_>) -> Self {
         let g = b.graph;

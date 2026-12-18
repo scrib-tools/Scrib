@@ -195,4 +195,34 @@ impl NetworkMesh {
             (shares[0].min(shares[1]) >= -1e-5 && shares[0] + shares[1] <= 1.0 + 1e-5).then_some(from.y + shares[0] * (b.y - from.y) + shares[1] * (c.y - from.y))
         })
     }
+
+    /// The highest water it has over each point of a lattice of `step` metres round its origin: what [`Self::height_at`] gives, for
+    /// whoever asks everywhere (is it over the ground, does a piece lie alone).
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
+    pub fn raster(&self, step: f64) -> BTreeMap<(i32, i32), f64> {
+        let mut out: BTreeMap<(i32, i32), f64> = BTreeMap::new();
+        for t in self.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|v| Vec3::from(self.positions[v as usize]).as_dvec3());
+            let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
+            let (along, across) = (b - a, c - a);
+            let area = along.x * across.z - along.z * across.x;
+            for j in (lo.z / step).ceil() as i32..=(hi.z / step).floor() as i32 {
+                for i in (lo.x / step).ceil() as i32..=(hi.x / step).floor() as i32 {
+                    let (x, z) = (f64::from(i) * step - a.x, f64::from(j) * step - a.z);
+                    let (s, t) = ((x * across.z - z * across.x) / area, (along.x * z - along.z * x) / area);
+                    if s >= -1e-6 && t >= -1e-6 && s + t <= 1.0 + 1e-6 {
+                        let y = a.y + s * along.y + t * across.y;
+                        out.entry((i, j)).and_modify(|e| *e = e.max(y)).or_insert(y);
+                    }
+                }
+            }
+        }
+        out
+    }
 }
+
+// Here, not in `mod.rs`: that file is part of the solver's digest, and a test there would ask for every kept water again.
+#[cfg(test)]
+#[path = "steep_tests.rs"]
+mod steep_tests;

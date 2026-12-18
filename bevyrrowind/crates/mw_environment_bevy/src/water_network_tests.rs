@@ -163,7 +163,7 @@ fn measure_many_waters() {
         let id = WorldspaceId::new("w");
         let asked = least(&mut || for k in 0..10_000 { std::hint::black_box(world.sample(&id, WorldPos::from_f64(DVec3::new(f64::from(k % 100) * 0.3, 0.0, 1.0)))); });
         let cover = world.get(&id).expect("there").cover();
-        let map = least(&mut || { std::hint::black_box(cover.map(sf_water::Window::around(DVec2::ZERO, 0.5, 320))); });
+        let map = least(&mut || { std::hint::black_box(cover.map(sf_water::Window::around(DVec2::ZERO, 0.5, 320), 1.0)); });
         println!("{count} networks: {:.0} ns a question, {map:.2} ms a foam map of 320 x 320 at 0.5 m", asked * 100.0);
     }
 }

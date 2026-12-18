@@ -9,7 +9,7 @@ sheet" (move entry) and "Poise" (the armour it trades against). Morrowind mappin
 ## Goal
 
 What a fighter wears changes how it dodges. Light gear rolls far and recovers fast; heavier gear rolls shorter and
-recovers later; past the cap the fighter cannot roll or backstep at all. So heavy armour's poise (C3a: it shrugs off light
+recovers later; past the cap it gets the fat roll (owner, BG-169: no armour forbids the roll). So heavy armour's poise (C3a: it shrugs off light
 hits) has a price in the fight, and a player picks a trade-off rather than "always the heaviest". It applies to every
 fighter alike (player, NPCs, a remote player), in both views (one dodge `MoveSpec`, combat.md "Views").
 
@@ -57,7 +57,7 @@ challenge, so they stay U; four independent pages agree on 30 / 70 / 100. Also N
 | Load measure | worn weight / capacity (Endurance) | a ratio the game supplies per fighter (`EquipLoad`) |
 | Tiers | 30 / 70 / 100 % | tunables `combat.load.{medium, heavy, over}` = 0.30 / 0.70 / 1.0 |
 | Variants | three roll animations, fewer i-frames heavy | sheet moves per class: any timing, travel, i-frames, cost |
-| Over cap | no roll, no backstep, slow walk | no `Dodge` move passes (`Refused::Load`); walk speed is the game's own rule |
+| Over cap | no roll, no backstep, slow walk | `roll_fat` and `backstep_fat` (owner): short, late, few i-frames, dearer. A sheet without an `Over` move still refuses (`Refused::Load`); walk speed is the game's own rule |
 | NPCs | same rule | same rule (the AI asks for `Dodge`, the chooser picks) |
 
 ## Data model
@@ -106,6 +106,15 @@ short. Asked in third and first person (decision 19).
 
 - Weapons count toward load in ER; in Bevyrrowind they join when a fighter's held weapon has a gameplay source (C29w's
   blocker). Carried (not worn) weight: the game's own overburden rule (adapter section).
+
+## As built (Over tier and thuds, 2026-12-17)
+
+- Over the cap: `roll_fat` (slot `dodge.roll.fat`, UAL1 `Roll` with `phases`: falls flat on its back at 0.53 s, lies, heaves up; free at
+  1.09 s, i-frames 0.02-0.24 s, cost 18) and `backstep_fat`. All Guess. Looked at: UAL2 `LayToIdle` fits the lying pose but lies 0.37 m behind
+  the roll's root, so it would slide.
+- `MoveDef.thuds` `(when, how hard)`: the player's pads rumble then (`combat.feel.thud.*`; heavy 0.4, fat 1.0) and on a landing from
+  `combat.feel.thud.fall_mps`. One switch for all rumble: `combat.feel.rumble.enabled`, in the options.
+- Worn gear (BG-308): `poise::redress_on_change` dresses a combatant anew when its character's `worn` changes. A shield in hand is not in `worn`.
 
 ## As built (C27a, 2026-12-01)
 

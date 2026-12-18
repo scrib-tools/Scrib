@@ -18,7 +18,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, medium_at_infinity, mirror_share, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, medium_at_infinity, mirror_share, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -867,7 +867,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             let theta = atan2(gw.crest, gw.crest_cos);
             let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam) * select(0.0, 1.0, trains), 0.0));
             foam_fresh = (foam * foam + t.coverage * t.fresh) / max(foam + t.coverage, 1e-4);
-            foam = 1.0 - (1.0 - foam) * (1.0 - t.coverage);
+            // The line on calm water is thin foam, torn by the texture; a breaker's edge keeps all of it.
+            let edge = t.waterline * mix(water.foam_field4.y, 1.0, max(birth, swash_edge(water, gw.swash)));
+            foam = 1.0 - (1.0 - foam) * (1.0 - t.bore) * (1.0 - edge);
             body *= 1.0 + t.glow;
         } else if birth > 0.0 || (look.contact > 1e-3 && vertical < reach) {
             let cells = max(water.surf2.x, 1.0);
@@ -908,7 +910,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         foam = foam * (1.0 - c.share) + c.foam.x;
         foam_fresh = saturate(fresh / max(foam, 1e-4));
         // Against a thing that stands in the water (what is seen lies clearly over the known bed: not the shore), as far as the
-        // water moves against it.
+        // water moves against it: still water has its share, and fast water no
+        // more than thin foam, which the texture tears: never a solid line.
         if valid && c.share > 0.0 && look.contact > 1e-3 {
             let z = textureLoad(snapshot_depth, px, 0).r;
             if z > 0.0 {
@@ -916,10 +919,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
                 let standing = smoothstep(0.5 * c.grain, 1.5 * c.grain, seen - c.bed);
                 var moves = saturate(sh.y * water.waves.x);
                 @if(WATER_FLOW) moves = max(moves, saturate(speed * water.foam_field3.w));
+                moves = mix(water.foam_field4.x, 1.0, moves);
                 let line = 1.0 - smoothstep(0.0, look.contact, abs(in.world_position.y - seen));
-                let against = water.foam_field3.z * standing * moves * line * c.share;
-                foam_fresh = mix(foam_fresh, 1.0, against / max(against + foam, 1e-4));
-                foam = 1.0 - (1.0 - foam) * (1.0 - against);
+                let against = min(water.foam_field3.z * moves, water.foam_field4.y) * standing * line * c.share;
+                foam_fresh = mix(foam_fresh, 1.0, max(against - foam, 0.0) / max(against, 1e-4));
+                foam = max(foam, against);
             }
         }
     }

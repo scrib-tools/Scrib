@@ -116,6 +116,61 @@ pub const RUMBLE_S: Def<f32> = def!(float "combat.feel.rumble.s" = 0.12)
     .help("Gamepad rumble length of a hit")
     .net(Net::Presentation);
 
+pub const RUMBLE_ON: Def<bool> = def!(bool "combat.feel.rumble.enabled" = true)
+    .help("The controller rumbles: on hits, a heavy body's roll, a hard landing")
+    .net(Net::Presentation);
+pub const THUD_STRONG: Def<f32> = def!(float "combat.feel.thud.strong" = 0.7)
+    .range(0.0, 1.0)
+    .help("Gamepad strong motor when the body hits the ground full weight (a move's `thuds` scale it)")
+    .net(Net::Presentation);
+pub const THUD_WEAK: Def<f32> = def!(float "combat.feel.thud.weak" = 0.3)
+    .range(0.0, 1.0)
+    .help("Gamepad weak motor when the body hits the ground full weight")
+    .net(Net::Presentation);
+pub const THUD_S: Def<f32> = def!(float "combat.feel.thud.s" = 0.18)
+    .range(0.0, 0.6)
+    .unit(Unit::Seconds)
+    .help("Gamepad rumble length when the body hits the ground")
+    .net(Net::Presentation);
+pub const THUD_FALL_MPS: Def<f32> = def!(float "combat.feel.thud.fall_mps" = 9.0)
+    .range(0.0, 40.0)
+    .help("Fall speed (m/s) from which a landing rumbles, full weight at twice it (a plain jump lands at 6)")
+    .net(Net::Presentation);
+
+/// The body's thud on the player's gamepads, and whether they rumble at all ([`RUMBLE_ON`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThudTuning {
+    pub on: bool,
+    pub rumble: Rumble,
+    pub fall_mps: f32,
+}
+
+impl Default for ThudTuning {
+    fn default() -> Self {
+        Self::from_values(RUMBLE_ON.default_value(), Def::default_value)
+    }
+}
+
+impl ThudTuning {
+    /// From the tunables' live values.
+    pub fn from_values(on: bool, read: impl Fn(&Def<f32>) -> f32) -> Self {
+        Self { on, rumble: Rumble { strong: read(&THUD_STRONG), weak: read(&THUD_WEAK), secs: read(&THUD_S) }, fall_mps: read(&THUD_FALL_MPS) }
+    }
+
+    /// The rumble of a thud `hard` (0..1); `None`: nothing to feel.
+    #[must_use]
+    pub fn thud(&self, hard: f32) -> Option<Rumble> {
+        let r = Rumble { strong: self.rumble.strong * hard, weak: self.rumble.weak * hard, secs: self.rumble.secs };
+        (self.on && r.secs > 0.0 && (r.strong > 0.0 || r.weak > 0.0)).then_some(r)
+    }
+
+    /// How hard a landing at `speed` m/s down is: 0 below `fall_mps`, half at it, 1 at twice it.
+    #[must_use]
+    pub fn landing(&self, speed: f32) -> f32 {
+        if speed < self.fall_mps || speed <= 0.0 { 0.0 } else { (0.5 * speed / self.fall_mps.max(0.1)).min(1.0) }
+    }
+}
+
 /// A gamepad rumble: motor intensities 0..1 and its length.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rumble {
@@ -518,5 +573,19 @@ mod tests {
         assert!(e.contains("may not set stop_s"), "{e}");
         let e = HitFeelTable::load(r#"(rows: [(class: "*", tier: Small, material: "*"), (class: "*", tier: Small, material: "*")])"#).unwrap_err();
         assert!(e.contains("duplicate"), "{e}");
+    }
+}
+
+#[cfg(test)]
+mod thud_tests {
+    use super::*;
+
+    #[test]
+    fn a_thud_scales_and_obeys_the_switch() {
+        let t = ThudTuning::default();
+        let (full, light) = (t.thud(1.0).unwrap(), t.thud(0.4).unwrap());
+        assert!(full.strong > light.strong && light.strong > 0.0);
+        assert_eq!((t.thud(0.0), ThudTuning { on: false, ..t }.thud(1.0)), (None, None));
+        assert!(t.landing(6.0) == 0.0 && t.landing(t.fall_mps) >= 0.5 && t.landing(99.0) > 0.99);
     }
 }

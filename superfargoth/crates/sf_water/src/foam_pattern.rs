@@ -25,6 +25,13 @@ pub fn cut(pattern: f32, amount: f32, soft: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
+/// How thick the foam stands where it covers (0 at the edge of its holes, 1 at the picture's brightest): twin of the shader's
+/// `foam_thick`. The levels are equalised, so over the covered surface it is even from 0 to 1, a half on average.
+#[must_use]
+pub fn thickness(pattern: f32, amount: f32) -> f32 {
+    ((pattern - 1.0 + amount) / amount.max(1e-3)).clamp(0.0, 1.0)
+}
+
 /// The amount one of two overlaid copies gets at blend weight `w`: `1 - (1 - a)^w`. The weights sum to 1, so two independent
 /// copies cover `a` together at every moment of the blend: the foam never pulses.
 #[must_use]

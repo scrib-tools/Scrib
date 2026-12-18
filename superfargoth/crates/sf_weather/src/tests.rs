@@ -784,6 +784,42 @@ fn valley_fog_moves_a_weathers_fog_into_the_low_ground() {
 }
 
 #[test]
+fn a_weather_brings_sculpted_clouds_of_its_own_and_leaves_every_genus_alone() {
+    use crate::records::{CloudForm, WeatherForms};
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let base = db.add_source("base", &[]);
+    db.define(base, id("lump"), CloudForm::default()).unwrap();
+    db.define(base, id("deck"), CloudForm { sheet: true, ..Default::default() }).unwrap();
+    db.define(base, id("heap"), CloudGenus { position: 0.5, forms: vec![id("lump")], ..Default::default() }).unwrap();
+    db.define(base, id("plain"), WeatherPreset::default()).unwrap();
+    let with = |shapes: &[&str]| WeatherPreset {
+        clouds: CloudTerms { forms: Some(WeatherForms { shapes: shapes.iter().map(|s| id(s)).collect(), size: 1.5, ..Default::default() }), ..Default::default() },
+        ..Default::default()
+    };
+    let before = *WeatherBook::from_db(&db).genus_table();
+    db.define(base, id("odd sky"), with(&["deck"])).unwrap();
+    db.define(base, id("same lumps"), with(&["lump"])).unwrap();
+    let book = WeatherBook::from_db(&db);
+    assert!(book.warnings.is_empty(), "{:?}", book.warnings);
+    assert_eq!(*book.genus_table(), before, "the shared axis is untouched");
+    let own = |name: &str| book.own_forms(book.preset(&id(name)).unwrap());
+    assert!(own("plain").is_none());
+    assert!(own("odd sky").is_some_and(|o| o.sheet && o.set.first == sf_atmos::forms::FORM_SEEDS));
+    assert_eq!(own("same lumps").unwrap().set, before.at(0.5).forms, "a form the genera have is not baked twice");
+    assert_eq!(book.form_recipes().len(), 2);
+    // A typo and a mix of sheets and bodies are warnings.
+    db.define(base, id("typo"), with(&["dekc"])).unwrap();
+    db.define(base, id("mix"), with(&["deck", "lump"])).unwrap();
+    let book = WeatherBook::from_db(&db);
+    assert_eq!(book.warnings.len(), 2, "{:?}", book.warnings);
+
+    // Half way from the plain weather to its own, its share is half; the map's rows carry the same.
+    let book = WeatherBook::new([(id("plain"), WeatherPreset::default())], [], []);
+    assert_eq!(ClimateRow::from_frame(&book, &WeatherFrame { own_share: 0.5, ..WeatherFrame::default() }).ch[row::OWN_FORMS], 0.5);
+}
+
+#[test]
 fn a_genus_takes_its_sculpted_forms_from_records_a_mod_can_add() {
     use crate::records::{CloudForm, CloudFormGroup};
     let mut db = RecordDb::new();

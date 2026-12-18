@@ -12,10 +12,13 @@
 //!   patch row ([`file_edit`]: text edit, comments kept), after which the hot reload sees no change.
 //! - **All weathers tab.** The `sky.clouds.*` look tunables every weather shares (Console layer, never saved; the tab's
 //!   reset peels them).
+//! - **Looks.** Named sets of those tunables from `levels/cloud-lab.looks.toml`, a button each ("Look"): a pick writes its
+//!   values at the Console layer, so the sliders show them, and peels what only the other looks set.
 //! - **Scene tab.** Sky shafts and the hour: scene controls, not weather.
 //! - One line on screen: the weather, its genus, "edited" when it is.
 //! - Rain and snow: no precipitation shows in this lab; the level sets no surface weather, so only the clouds are tested.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -26,6 +29,7 @@ use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_scenekit_bevy::{KitAppExt, set_open};
 use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
 use sf_sky_bevy::GameClock;
+use sf_tunables_bevy::{PeelTunable, SetBy, SetTunable};
 use sf_weather_bevy::sf_weather::{CloudTerms, PresetIx};
 use sf_weather_bevy::{WeatherRecords, WorldWeatherMap};
 
@@ -40,6 +44,69 @@ const WEATHER: &str = "lab-weather";
 const WEATHERS: &str = "lab-weathers";
 const GENUS: &str = "lab-genus";
 const GENERA: &str = "lab-genera";
+const LOOK: &str = "lab-look";
+const LOOKS: &str = "lab-looks";
+
+/// The looks' file in the game's base folder.
+const LOOKS_FILE: &str = "levels/cloud-lab.looks.toml";
+
+/// One named set of cloud tunables.
+#[derive(serde::Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Look {
+    name: String,
+    #[serde(default)]
+    set: BTreeMap<String, String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LooksFile {
+    look: Vec<Look>,
+}
+
+/// The looks on offer, the one last picked and the text they were read from.
+#[derive(Resource, Default)]
+struct Looks {
+    offered: Vec<Look>,
+    picked: Option<usize>,
+    text: String,
+}
+
+impl Looks {
+    /// Takes the file's text; a broken file keeps the looks there were.
+    fn read(&mut self, text: String) {
+        if text == self.text {
+            return;
+        }
+        match toml::from_str::<LooksFile>(&text) {
+            Ok(f) => {
+                self.offered = f.look;
+                self.picked = self.picked.filter(|i| *i < self.offered.len());
+            }
+            Err(e) => warn!("cloud-lab: {LOOKS_FILE}: {e}"),
+        }
+        self.text = text;
+    }
+}
+
+fn read_looks(mut looks: ResMut<Looks>) {
+    looks.read(mw_base::GAME.text(LOOKS_FILE));
+}
+
+/// Puts look `i` on the sliders.
+fn pick_look(world: &mut World, i: usize) -> String {
+    let looks = world.resource::<Looks>().offered.clone();
+    let Some(look) = looks.get(i) else { return "no such look".to_owned() };
+    for name in looks.iter().flat_map(|l| l.set.keys()).filter(|n| !look.set.contains_key(*n)).collect::<BTreeSet<_>>() {
+        world.write_message(PeelTunable { name: name.clone(), layer: Some(SetBy::Console) });
+    }
+    for (name, value) in &look.set {
+        world.write_message(SetTunable::new(name, value, SetBy::Console));
+    }
+    world.resource_mut::<Looks>().picked = Some(i);
+    format!("look: {}", look.name)
+}
 
 /// One slider of the Weather tab: its action, the record key it writes into `clouds.ron`, and how it reads and writes the
 /// weather's cloud terms.
@@ -62,8 +129,8 @@ const DECK: [DeckRow; 7] = [
 ];
 
 /// Every action the kit names (the lab's test checks the kit binds exactly these).
-pub const ACTIONS: [&str; 13] = [
-    WEATHER, GENUS, "lab-reset", "lab-save", "lab-live", "lab-hour", "lab-coverage", "lab-base", "lab-thickness", "lab-density",
+pub const ACTIONS: [&str; 14] = [
+    WEATHER, GENUS, LOOK, "lab-reset", "lab-save", "lab-live", "lab-hour", "lab-coverage", "lab-base", "lab-thickness", "lab-density",
     "lab-wetness", "lab-cirrus", "lab-wind",
 ];
 
@@ -94,6 +161,7 @@ impl CloudLab {
 pub fn add(app: &mut App) {
     app.insert_resource(CloudLab::new(mw_base::GAME.dir().ok().map(|d| d.join(mw_weather::CLOUD_RECORDS))))
         .add_systems(Startup, spawn_line)
+        .add_systems(Update, read_looks.run_if(bevy::time::common_conditions::on_timer(std::time::Duration::from_secs(1))))
         .add_systems(Update, (track, start, hold, line).chain());
     register(app);
 }
@@ -116,6 +184,15 @@ fn track(world: &mut World) {
 
 /// The kit's actions and its option providers.
 fn register(app: &mut App) {
+    let mut looks = Looks::default();
+    looks.read(mw_base::GAME.text(LOOKS_FILE));
+    app.insert_resource(looks);
+    app.kit_options(LOOKS, |world| world.get_resource::<Looks>().map(|l| l.offered.iter().map(|l| l.name.clone()).collect()).unwrap_or_default())
+        .kit_value(LOOK, |world| world.get_resource::<Looks>()?.picked.map(KitValue::Index))
+        .kit_action(LOOK, |world, value| match value {
+            Some(KitValue::Index(i)) => pick_look(world, i),
+            _ => "pick a look".to_owned(),
+        });
     app.kit_options(WEATHERS, weather_options)
         .kit_options(GENERA, genus_options)
         .kit_value(WEATHER, |world| {
@@ -303,7 +380,17 @@ fn start(world: &mut World) {
 }
 
 fn weather_name(id: &RecordId) -> String {
-    mw_weather::preset_name_of(id).map_or_else(|| id.as_str().to_owned(), str::to_owned)
+    mw_weather::preset_name_of(id).map_or_else(
+        || {
+            // A weather a record file adds: its id after the mod prefix.
+            let mut name = genus_label(id).replace('_', " ");
+            if let Some(first) = name.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            name
+        },
+        str::to_owned,
+    )
 }
 
 /// A genus record's short name (its id after the mod prefix).
@@ -357,7 +444,7 @@ mod tests {
     use sf_weather_bevy::sf_weather::WeatherBook;
     use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
 
-    use super::{genus_options, hold, is_edited, live_text, register, track, weather_options, CloudLab, ACTIONS, GENERA, WEATHERS};
+    use super::{genus_options, hold, is_edited, live_text, register, track, weather_options, CloudLab, Looks, ACTIONS, GENERA, LOOKS, WEATHERS};
 
     /// The shipped weather records (the book's presets, and the clouds file's text) over one test region.
     fn db_with(clouds: &str) -> RecordDb {
@@ -439,7 +526,7 @@ mod tests {
         for a in ACTIONS {
             assert!(kit.rows().any(|r| matches!(r.bind(), Ok(Bind::Action(x)) if x == a)), "{a} is on a row");
         }
-        for o in [WEATHERS, GENERA] {
+        for o in [WEATHERS, GENERA, LOOKS] {
             assert!(kit.rows().any(|r| matches!(r, Row::Choice { options_from: Some(f), .. } if f == o)), "{o} feeds a row");
         }
         let names: Vec<&str> = kit.sections.iter().map(|s| s.name.as_str()).collect();
@@ -457,7 +544,7 @@ mod tests {
         assert!(genus_options(app.world()).len() >= 7, "every genus of the file is offered");
     }
 
-    /// WE-26 reach: the weathers the check names get whole sculpted forms from the shipped file, Clear gets none, and
+    /// WE-26 reach: the weathers the check names get whole sculpted forms from the shipped file, a closed deck gets none, and
     /// nothing in the file names a form that isn't there.
     #[test]
     fn the_shipped_weathers_have_their_sculpted_forms() {
@@ -470,8 +557,67 @@ mod tests {
             (genus.form_share, genus.forms.count)
         };
         assert_eq!(share("/cloudy"), (1.0, 4));
-        assert_eq!(share("/thunderstorm"), (1.0, 4));
-        assert_eq!(share("/clear"), (0.0, 0));
+        assert_eq!(share("/clear"), (1.0, 4));
+        assert_eq!(share("/thunderstorm"), (1.0, 12), "three kinds of storm");
+        assert_eq!(share("/overcast"), (0.0, 0));
+        // The weathers that bring their own: whole, at their own size, and none of them asks the other weathers' genera to change.
+        for (weather, sheet) in [("stratocumulus", true), ("mammatus", true), ("cloud_sea", true), ("lenticular", false), ("cirrus", false), ("supercell", false)] {
+            let id = RecordId::new(&format!("mw_weather/{weather}"));
+            let own = book.own_forms(book.preset(&id).expect(weather)).expect(weather);
+            assert_eq!((own.set.count, own.sheet), (4, sheet), "{weather}");
+            assert!(weather_options(app.world()).contains(&super::weather_name(&id)), "{weather} has a button");
+        }
+        assert!(book.form_recipes().len() <= (sf_atmos_bevy::sf_atmos::forms::MAX_FORM_SLOTS / sf_atmos_bevy::sf_atmos::forms::FORM_SEEDS) as usize);
+    }
+
+    /// Every shipped form is there once its creases are cut: a full core, and cloud from its base up. Prints what each covers
+    /// (`--nocapture`).
+    #[test]
+    fn every_shipped_form_keeps_a_body() {
+        use sf_atmos_bevy::sf_atmos::forms::{bake_form, FormAtlas, FORM_SEEDS, FORM_SIZE};
+        let app = app(&db_with(&shipped()), temp_file("bodies"));
+        let book = book(&app);
+        let [nx, ny, nz] = FORM_SIZE;
+        for (r, recipe) in book.form_recipes().iter().enumerate() {
+            let body = bake_form(recipe, 1);
+            let column = |x: usize, z: usize| (0..ny).map(move |y| (z * ny + y) * nx + x);
+            let covered = (0..nx * nz).filter(|i| column(i % nx, i / nx).any(|t| body[t] > 25)).count();
+            let at = |y: usize| (0..nx * nz).filter(|i| body[(i / nx * ny + y) * nx + i % nx] > 25).count();
+            let more_than = |least: u8| body.iter().map(|v| usize::from(*v > least)).sum::<usize>();
+            let (full, any) = (more_than(254), more_than(25));
+            println!("form {r}: {} % of its square from below; by height {:?} %; {} % of its cloud is core", covered * 100 / (nx * nz), [6, 16, 32, 48, 58].map(|y| at(y) * 100 / (nx * nz)), full * 100 / any.max(1));
+            assert!(full > 500, "form {r} has a core: {full}");
+            assert!((0..ny).filter(|y| at(*y) > 0).count() > ny / 2, "form {r} fills its deck's height");
+        }
+        let started = std::time::Instant::now();
+        let atlas = FormAtlas::bake(book.form_recipes());
+        println!("{} forms ({:?} texels) bake in {:?}", atlas.slots, atlas.size(), started.elapsed());
+        assert_eq!(atlas.slots as usize, book.form_recipes().len() * FORM_SEEDS as usize, "every form has its slots");
+    }
+
+    /// WE-26 reach: every look of the shipped file sets only cloud tunables that exist, to values they take; picking one puts
+    /// them on the sliders, and the next pick leaves nothing of it behind.
+    #[test]
+    fn a_look_sets_its_values_and_leaves_nothing_behind() {
+        use sf_tunables_bevy::{TunableRefused, Tunables, TunablesAppExt, TunablesPlugin};
+        let mut app = app(&db_with(&shipped()), temp_file("looks"));
+        app.add_plugins(TunablesPlugin);
+        app.register_tunables(sf_atmos_bevy::TUNABLES);
+        app.update();
+        let looks = app.world().resource::<Looks>().offered.clone();
+        assert!(looks.len() >= 3);
+        let values = |app: &App| -> Vec<String> {
+            let t = app.world().resource::<Tunables>();
+            sf_atmos_bevy::TUNABLES.iter().map(|d| format!("{:?}", t.get(t.id(d.name()).unwrap()))).collect()
+        };
+        let game = values(&app);
+        for (i, look) in looks.iter().enumerate().rev() {
+            press(app.world_mut(), "look", Some(KitValue::Index(i))).unwrap();
+            app.update();
+            assert!(app.world().resource::<Messages<TunableRefused>>().is_empty(), "{}: a value was refused", look.name);
+            assert_eq!(values(&app) == game, look.set.is_empty(), "{}", look.name);
+        }
+        assert_eq!(values(&app), game, "back on the usual clouds");
     }
 
     /// A slider edit changes that weather's live values (and the weather's button says edited), nothing else; the edit

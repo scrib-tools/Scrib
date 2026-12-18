@@ -40,9 +40,23 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 - Kind: test scene, player mode. Press F11 (drops the player under the start camera, facing north), Tab for first person, Insert for the panel; its first row switches the old and the new view live, the rows below tune the eye and the feel layers (0 is off).
 - Look for: walk the course in order (open floor: turn and strafe; hill; stairs up and down; the corridor and its corner, brush the walls; vault the 1 m wall; mantle the 1.6 m block; stairs to the 4 m platform and drop from its edges at 4, 2 and 1 m). Look down at your feet at times. Flip the first row at the same spot.
 - Questions: (1) walking, looking down, strafing and in the corridor, no body part and no cut-open surface in view? (2) the body turns believably with the view? (3) landings, steps and turns have weight without making you sick? (4) the new view is better than the old?
-- Status: owner 2026-12-17: 1 yes ("much better", no clipping), 2 "yeah I guess", 3 no ("not sure what I'm supposed to see"; "the feel of the camera isn't great"), 4 yes; second round: arms, sneak height, speed, status overlays (the code is not compiled; the owner is away).
+- Status: owner 2026-12-17: 1 yes ("much better", no clipping), 2 "yeah I guess", 3 no ("not sure what I'm supposed to see"; "the feel of the camera isn't great"), 4 yes; second round: arms, sneak height, speed, status overlays.
 
+### FP-5: First person, round two: the camera's feel (`bevyrrowind scene level-first-person`, noon, clear; first-person-eye.md "Round two" FR1)
+- Kind: test scene, player mode. F11 drops the player, Tab = first person, Insert = panel (first row: the view before the redesign against the new one; "All camera motion together" turns every layer down, not the sneaking height).
+- Look for: run and sprint on the open floor (each foot lifts and tips the view a little, 2.8 cm and 0.4 deg; a nod when the run starts; the view leans into a strafe; it widens as soon as the sprint starts); the stairs up and down; sneak, also under the 1.9 m beam; jump, then drop from 1, 2, 4 and 8 m.
+- Questions: (1) running, do you feel each foot, without it making you sick? (2) running, and drawing or putting away a weapon (F), do you see your hands, and is it clear what they do? (3) dropping from 8 m, no arm in front of the camera, and the landing still heavy enough (it is shallower than before, to stay clear of the arms)? (4) looking down, do arms and body fit together, with no gap and no second sleeve? Also: does the wider view start with the sprint now; attacking, does the blow land when the blade crosses the view; hands while walking empty-handed, wanted or not?
+- Known: running while looking steeply down, an arm can still cross the view for a moment (3 cm, measured). The arms are first person's own since (FR2; switch `camera.fp.arms`); a lit torch's flame still sits on the body's torch; spells and shooting do not exist in the game yet.
+- Owner on the first half, 2026-12-17: sneaking height right; landing "okay", the arm clipped from very high; wider view "good but it's taking too long to start".
+- Status: awaiting owner.
 
+### FR-1: Screen edges: sprint, hurt, hidden (`bevyrrowind scene level-screen-edges`, noon, clear; first-person-eye.md "Screen edges")
+- Kind: test scene, player mode. F11 drops the player, Tab = first person, Insert = panel (four blows, health nearly dead / full, the three strengths, the hour).
+- Look for: sprint in first person (soft blur at the edges, none in third); the four blows (dark red on that side, under a second); health nearly dead (a faint ring that stays); sneak up behind the guard (darker, greyer edges), walk round into his sight (they lift), hide behind the wall (they come back as he loses you); the hour at 23, sneak again.
+- Questions: (1) sprinting, is the blur there without getting in the way, and gone soon after? (2) does the red tell you which side the blow came from, and is the one at low health faint enough to play with? (3) do the edges tell you that you are hidden, and lift when the guard sees you? (4) at night, can you still tell that the edges are darker?
+- Known: weapon hits have a side, magic effects show all round, falls do no damage in the game yet. Companions' eyes don't count.
+- Reach: `the_screen_edges_panel_binds_the_game_and_there_is_someone_to_sneak_past`, `the_hidden_rim_lifts_for_anyone_who_sees_the_player`.
+- Status: confirmed 2026-12-17: blur "looks okay", the side of a blow "works, that'll do for now", hidden edge yes, also at night. Blood and speed wanted at 1.5: the defaults since.
 
 ### IV-1: Take items and Fargoth's ring (`cargo dev view "Seyda Neen, Census and Excise Office"`) (partial)
 - E on a loose item (bottle, plate, book): it vanishes at once and stays gone after leaving and re-entering the

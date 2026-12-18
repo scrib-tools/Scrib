@@ -251,7 +251,7 @@ fn the_river_labs_panel_binds_the_game() {
     for name in ["water.fall.spray", "water.fall.spray.amount", "water.fall.mist_opacity", "water.fall.mist_height"] {
         assert!(kit.tunables().any(|n| n == name), "WA-37: no row for {name}");
     }
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-37", "WA-36", "WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["WA-40", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33", "WA-32", "WA-31", "WA-30", "WA-29"]);
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"river-lab\""));
 }
 
@@ -263,7 +263,7 @@ fn the_foam_panels_bind_the_game() {
     for file in ["levels/river-lab.kit.ron", "levels/foam.kit.ron"] {
         let kit = Kit::parse(&mw_base::GAME.text(file)).expect("the kit parses");
         let names: Vec<&str> = kit.tunables().filter(|n| n.starts_with("water.foam.")).collect();
-        assert_eq!(names.len(), 12, "{file}: {names:?}");
+        assert_eq!(names.len(), 15, "{file}: {names:?}");
         for name in names {
             assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
         }
@@ -277,4 +277,36 @@ fn the_foam_panels_bind_the_game() {
     world.insert_resource(sf_water_bevy::foam::WaterFoamFiles(vec!["framework/water/foam/01-fine.png".into(), "framework/water/foam/02-ragged.png".into()]));
     assert_eq!(crate::level::kit::foam_options(&world), ["01-fine", "02-ragged"]);
     assert!(mw_environment_bevy::water::foam_textures(&sf_vfs::Vfs::builder().build()).is_empty());
+}
+
+/// WA-40 reach: the dock's posts, the post, the pier and the block of the river lab go through the waterline of its water, the
+/// water's map says so, and a place in the open lake, a gentle bank and a deck over the water touch nothing.
+#[test]
+fn things_stand_in_the_river_labs_water() {
+    let level = level();
+    let ws = crate::level::worldspace(LEVEL);
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = at_rest(&level, &sf_bake::Store::open(dir.path()).unwrap());
+    crate::level::standing::add(&mut app, &level, &ws);
+    app.update();
+    let water = &app.world().resource::<mw_environment_bevy::water::Water>().world;
+    let cover = water.get(&ws).expect("the level's water").cover();
+    let window = sf_water::Window::around(DVec2::new(-57.0, 0.0), 0.5, 160);
+    let map = cover.map(window, 1.0);
+    let contact = |p: DVec2, r: f64| (0..160 * 160u32).filter(|i| window.centre(i % 160, i / 160).distance(p) < r).map(|i| map.layers[1][i as usize * 4 + 2]).fold(0.0, f32::max);
+    for (name, r) in [("dock-post-3", 0.7), ("dock-post-4", 0.7), ("dock-post-5", 0.7), ("dock-post-6", 0.7), ("post", 0.7), ("pier", 1.2), ("block", 1.3)] {
+        let o = level.objects.iter().find(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name}"));
+        let at = DVec2::new(f64::from(o.at.x), f64::from(o.at.z));
+        let c = cover.at(at).unwrap_or_else(|| panic!("{name} stands on dry land"));
+        let top = f64::from(o.at.y + o.mesh().bounds().1.y);
+        println!("{name}: water {:.2}, {:.2} deep, {:.1} m/s, top {top:.2}, contact {:.2}", c.level, c.depth, c.current.length(), contact(at, r));
+        assert!(top > c.level + 0.1 && f64::from(o.at.y) < c.level - f64::from(c.depth) && c.depth > 0.3, "{name} goes through the waterline, from under the bed");
+        assert!(contact(at, r) > 0.3, "{name}: {}", contact(at, r));
+        assert!((c.current.length() > 1.0) != name.starts_with("dock"), "{name}: {}", c.current);
+    }
+    let none = [contact(DVec2::new(-84.7, -2.0), 0.5), contact(DVec2::new(-72.0, -6.0), 3.0), contact(DVec2::new(-38.5, 0.0), 1.0)];
+    assert!(none.iter().all(|c| *c == 0.0), "under the deck, the open lake, the open river: {none:?}");
+    for camera in ["dock", "things"] {
+        assert!(level.cameras.iter().any(|c| c.name == camera), "no camera {camera}");
+    }
 }

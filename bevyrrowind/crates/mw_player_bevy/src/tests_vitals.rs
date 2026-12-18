@@ -356,3 +356,76 @@ fn a_combatant_with_a_sheet_gets_its_defence_in_the_rules_table() {
     assert!(defend.resist.is_empty() && defend.resist_normal == 0.0);
     assert!((modern.params.silver_mult - 1.5).abs() < 1e-6);
 }
+
+/// BG-308: what the player puts on or takes off counts at once: weight, load class, pool and armour pieces; a wounded
+/// pool is not refilled by it.
+#[test]
+fn changing_armour_changes_the_load_the_poise_and_the_rating_at_once() {
+    use crate::defense::{DefenseRecords, WornArmour};
+    use crate::poise::WornWeight;
+    use sf_action::LoadClass;
+    use sf_action_bevy::ActionLoad;
+    use sf_character_bevy::Character;
+    use tes3::esp::{Armor, ArmorData, ArmorType};
+    let (mut app, player, _) = armed_with_stats();
+    let mut db = RecordDb::new();
+    db.register::<Armor>("ARMO").unwrap();
+    let src = db.add_source("test", &[]);
+    let a = Armor { id: "cuirass".into(), data: ArmorData { armor_type: ArmorType::Cuirass, weight: 18.0, ..Default::default() }, ..Default::default() };
+    db.define(src, RecordId::new("cuirass"), a).unwrap();
+    let shield = Armor { id: "shield".into(), data: ArmorData { armor_type: ArmorType::Shield, weight: 9.0, armor_rating: 12, ..Default::default() }, ..Default::default() };
+    db.define(src, RecordId::new("shield"), shield).unwrap();
+    let (db, rules) = (Arc::new(db), mw_actors::equip::EquipRules::from_db(&RecordDb::new()));
+    poise::add(&mut app, Some(db.clone()));
+    hit_feel::add(&mut app, Some(db.clone()));
+    defense::systems(&mut app, DefenseRecords::new(db, rules, 1.0));
+    let avatar = app.world_mut().spawn((Character::record("NPC_", RecordId::new("player")), ChildOf(player))).id();
+    let mut wear = |ids: &[&str]| {
+        if let Character::Record { state, .. } = &mut *app.world_mut().get_mut::<Character>(avatar).unwrap() {
+            state.worn = Some(ids.iter().map(|i| RecordId::new(i)).collect());
+        }
+        frames(&mut app, 3);
+        let w = app.world();
+        let pool = w.get::<Combatant>(player).unwrap().fighter.vitals.poise.unwrap();
+        (w.get::<WornWeight>(player).unwrap().0, w.get::<ActionLoad>(player).unwrap().0, w.get::<WornArmour>(player).unwrap().0.len(), pool.max)
+    };
+    let bare = wear(&[]);
+    let dressed = wear(&["cuirass"]);
+    assert_eq!((bare.0, bare.1, bare.2), (0.0, LoadClass::Light, 0));
+    assert_eq!((dressed.0, dressed.1, dressed.2), (18.0, LoadClass::Over, 1));
+    assert!(dressed.3 > bare.3, "{dressed:?} {bare:?}");
+    assert_eq!(wear(&[]), bare);
+    // What a hit on the body sounds like: one of eight places.
+    let plates = |app: &App| app.world().get::<sf_combat_bevy::HitMaterial>(player).unwrap().body.iter().filter(|m| **m != sf_combat::feel::FLESH).count();
+    assert_eq!(wear(&["cuirass"]), dressed);
+    assert_eq!(plates(&app), 1, "the cuirass");
+    // A shield in hand, and gone again.
+    let mut hold = |items: &[&str]| {
+        let held = |id: &&str| sf_character::HeldItem { item: RecordId::new(id), model: sf_vfs::VfsPath::new("a.nif").unwrap(), hand: sf_character::Hand::Off, drawn: None, sheathed: None, light: None };
+        if let Character::Record { state, .. } = &mut *app.world_mut().get_mut::<Character>(avatar).unwrap() {
+            (state.worn, state.held) = (Some(Vec::new()), Some(items.iter().map(held).collect()));
+        }
+        frames(&mut app, 3);
+        let w = app.world();
+        let pieces = w.get::<WornArmour>(player).unwrap().0.iter().map(|p| (p.part, p.rating)).collect::<Vec<_>>();
+        (w.get::<WornWeight>(player).unwrap().0, pieces, w.get::<Combatant>(player).unwrap().fighter.vitals.poise.unwrap().max)
+    };
+    let with = hold(&["shield"]);
+    assert_eq!((with.0, with.1.as_slice()), (9.0, &[(mw_combat::poise::ArmourPart::Shield, 12.0)][..]));
+    assert!(with.2 > bare.3, "{with:?} {bare:?}");
+    let without = hold(&["iron dagger"]);
+    assert_eq!((without.0, without.1.len(), without.2), (0.0, 0, bare.3));
+    assert_eq!(plates(&app), 0, "nothing worn, all flesh");
+}
+
+/// The rolls' root travel from the last bake, m, at the sheet's root scales.
+#[test]
+#[ignore = "measurement: distance of the rolls and backsteps by load"]
+fn measure_the_rolls_travel() {
+    let Some(asset) = mw_testkit::last_humanoid() else { return };
+    for (slot, scales) in [("dodge.roll.fwd", &[0.75, 0.65, 0.55, 0.38][..]), ("dodge.backstep", &[1.0, 0.6][..])] {
+        let clip = &asset.clips[usize::from(asset.graph.slot_clip(slot).expect("a clip"))];
+        let way = (clip.root_at(clip.duration).position - clip.root_at(0.0).position).length();
+        println!("{slot}: {:?}", scales.iter().map(|s| format!("{:.2}", way * s)).collect::<Vec<_>>());
+    }
+}

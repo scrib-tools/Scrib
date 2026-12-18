@@ -127,7 +127,7 @@ pub(crate) fn prepare_picks(mut commands: Commands, characters: Option<Res<Chara
             let (shared, spec, key) = (Arc::clone(&characters.shared), Character::clone(&spec), body.key.clone());
             pick.task = Some(AsyncComputeTaskPool::get().spawn(async move {
                 let started = Instant::now();
-                let built = shared.build(&spec, key.bodies, key.roles, true)?;
+                let built = shared.build(&spec, sf_character::View::ThirdPerson, key.bodies, key.roles, true)?;
                 let Built { recipe, key, outfit, owners, held, .. } = built;
                 let body = Solid::of_outfit(&outfit.ok_or("the outfit was not assembled")?, &owners);
                 let held = recipe.held.into_iter().zip(held).filter_map(|(item, cooked)| Some((cooked?.solid(&item.item), item)));

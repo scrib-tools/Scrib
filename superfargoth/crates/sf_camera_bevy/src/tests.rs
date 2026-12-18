@@ -274,7 +274,7 @@ fn the_feel_layers_move_the_first_person_eye_only() {
     camera_mut(&mut app, cam).feel_events.landing = feel.dip_full;
     app.update();
     assert_eq!(camera(&app, cam).feel_events, FeelEvents::default(), "taken");
-    run(&mut app, 4);
+    run(&mut app, 8);
     let dipped = at(pose(&app, cam).eye) - root(&app, player);
     assert!(dipped.y < still.y - feel.dip * 0.8, "{dipped} under {still}");
     run(&mut app, 120);

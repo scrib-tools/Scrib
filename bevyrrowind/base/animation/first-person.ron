@@ -1,0 +1,115 @@
+// First person: which joints of the drawn body the eye goes by. Joint names are the body skeleton's; a joint a body lacks is skipped.
+// Lengths in metres. Another part: another line (from joint, to joint, radius).
+(
+  // The joint the eye rides.
+  head: "Bip01 Head",
+
+  // What a low eye keeps out of: chest and legs (not the arms, which cross the view on purpose).
+  body: [
+    ("Bip01 Spine", "Bip01 Spine2", 0.15),
+    ("Bip01 Spine2", "Bip01 Neck", 0.13),
+    ("Bip01 L Thigh", "Bip01 L Calf", 0.09),
+    ("Bip01 R Thigh", "Bip01 R Calf", 0.09),
+    ("Bip01 L Calf", "Bip01 L Foot", 0.07),
+    ("Bip01 R Calf", "Bip01 R Foot", 0.07),
+  ],
+
+  // The arms, upper arm to fingers: the dip of a landing stops short of them.
+  arms: [
+    ("Bip01 L UpperArm", "Bip01 L Forearm", 0.06),
+    ("Bip01 R UpperArm", "Bip01 R Forearm", 0.06),
+    ("Bip01 L Forearm", "Bip01 L Hand", 0.05),
+    ("Bip01 R Forearm", "Bip01 R Hand", 0.05),
+    ("Bip01 L Hand", "Bip01 L Finger0", 0.06),
+    ("Bip01 R Hand", "Bip01 R Finger0", 0.06),
+  ],
+
+  // The first-person arms' own clips (graph `graphs/mw_first_person.animgraph.ron`), and when they play.
+  motion: (
+    // The joint of the arms' skeleton the clips were made around, which goes to the eye, and the eye from it (right, up, ahead):
+    // the first a skeleton has (the beasts' has no camera).
+    camera: [("Camera", (0.0, 0.0, 0.0)), ("Bip01 Head", (0.0, 0.07, -0.01))],
+    // Both arms, by their first joint, and the foot each swings ahead with.
+    arms: [("Bip01 L UpperArm", "right"), ("Bip01 R UpperArm", "left")],
+    // The event of a clip where a foot lands.
+    step: "footstep",
+
+    // The moves (rule ids, `name.*` for all of a kind) that play the arms' own clips. Any other takes the body's pose.
+    clips: ["loco", "air.*", "land.*"],
+    // While one of these holds, the body's pose all the same: a parameter of the body's graph above 0, a clip in one of its
+    // slots that `moves` has none for, something carried, something in use.
+    body_while: [Param("hand_ik_l"), Param("hand_ik_r"), Slot("upper"), Slot("full"), Carrying, Using],
+
+    // Over the clips while moving, in step with the feet; the first that fits. `stances`: none listed is all of them. `plays`:
+    // the clips of another stance. Degrees: `raise` lifts the hands, `swing` takes them up and down, in turn or `together`.
+    // Morrowind has no sprint here, and its empty hands hang out of view.
+    strides: [
+      (gait: Run, stances: ["none"], plays: Some("hh"), raise: -6, swing: 12),
+      (gait: Sprint, stances: ["none", "hh"], plays: Some("hh"), raise: 2, swing: 22),
+      (gait: Sprint, stances: ["2c", "2w", "crossbow"], raise: 0, swing: 6, together: true),
+      (gait: Sprint, raise: 0, swing: 12),
+    ],
+
+    // While the body plays a clip in a slot (a draw, an attack, a block) the arms play one of their own graph's `slot_clips`,
+    // stretched to it. The move's timing, reach and hits stay the body's.
+    moves: (
+      blend_in: 0.1,
+      blend_out: 0.25,
+      // The clip groups of the weapon held (its type in the records; `Empty`: none): the first with a clip for the move.
+      sets: [
+        ("Empty", ["HandToHand"]),
+        ("ShortBladeOneHand", ["WeaponOneHand"]),
+        ("LongBladeOneHand", ["WeaponOneHand"]),
+        ("BluntOneHand", ["WeaponOneHand"]),
+        ("AxeOneHand", ["WeaponOneHand"]),
+        ("LongBladeTwoClose", ["WeaponTwoHand"]),
+        ("BluntTwoClose", ["WeaponTwoHand"]),
+        ("AxeTwoHand", ["WeaponTwoHand"]),
+        ("BluntTwoWide", ["WeaponTwoWide"]),
+        ("SpearTwoWide", ["WeaponTwoWide"]),
+        ("MarksmanBow", ["BowAndArrow", "WeaponOneHand"]),
+        ("MarksmanCrossbow", ["Crossbow", "WeaponOneHand"]),
+        ("MarksmanThrown", ["ThrowWeapon", "WeaponOneHand"]),
+      ],
+      // Events at the same moment of the body's clip and of the arms': end of the windup, hit, the weapon in hand.
+      marks: [
+        ("attack.charge", "attack.charge"), ("attack.min_hit", "attack.min_hit"), ("attack.hit", "attack.hit"), ("hit", "attack.hit"),
+        ("attack.release", "attack.release"), ("cast.release", "cast.release"),
+        ("equip.attach", "equip.attach"), ("unequip.detach", "unequip.detach"),
+      ],
+      // A hand out of this box before the eye (right, up, ahead, metres) is brought to its edge by bending the arm; `soft`: how far
+      // past it still goes. Which clips: `in_view`.
+      reach: (hands: ["Bip01 R Hand"], low: (-0.16, -0.13, 0.36), high: (0.24, 0.08, 0.6), soft: 0.025),
+      // The exaggeration over the body's swing is not for the arms.
+      own_params: ["accent."],
+      // body: the clip in the body's slot (one `*`). clip: the arms'; `{set}` is the weapon's group. from, to: its part.
+      // in_view: (share of the body's clip, how far the hands are brought into `reach`, 0 to 1), for a clip made out of view
+      // (Morrowind draws at the hip or over the shoulder).
+      // only: for these `{set}` groups; the first entry that fits is taken.
+      // pace: (share of the body's clip, share of the arms'), besides the marks: the blade comes up over more of the draw.
+      clips: [
+        // Over the shoulder, beside the eye: in front of it from the start, and still there at the end.
+        (body: "*@equip", clip: "{set}@equip", only: ["BowAndArrow"], in_view: [(0.0, 0.0), (0.25, 1.0)], pace: [(0.3, 0.08)]),
+        (body: "*@unequip", clip: "{set}@unequip", only: ["BowAndArrow"], in_view: [(0.0, 1.0)]),
+        (body: "*@unequip", clip: "{set}@unequip", only: ["Crossbow", "ThrowWeapon"], in_view: [(0.0, 1.0), (0.6, 1.0), (1.0, 0.0)]),
+        (body: "*@equip", clip: "{set}@equip", in_view: [(0.0, 0.0), (0.42, 1.0)], pace: [(0.62, 0.88)]),
+        (body: "*@unequip", clip: "{set}@unequip", in_view: [(0.0, 1.0), (0.6, 1.0), (1.0, 0.0)], pace: [(0.42, 0.2)]),
+        (body: "attack.*.chop", clip: "{set}@chop", to: Some(Start("attack.hit", ""))),
+        (body: "attack.*.chop.small", clip: "{set}@chop", from: Some(Start("attack.follow", "chop small")), to: Some(End("attack.follow", "chop small"))),
+        (body: "attack.*.chop.medium", clip: "{set}@chop", from: Some(Start("attack.follow", "chop medium")), to: Some(End("attack.follow", "chop medium"))),
+        (body: "attack.*.chop.large", clip: "{set}@chop", from: Some(Start("attack.follow", "chop large")), to: Some(End("attack.follow", "chop large"))),
+        (body: "attack.*.slash", clip: "{set}@slash", to: Some(Start("attack.hit", ""))),
+        (body: "attack.*.slash.small", clip: "{set}@slash", from: Some(Start("attack.follow", "slash small")), to: Some(End("attack.follow", "slash small"))),
+        (body: "attack.*.slash.medium", clip: "{set}@slash", from: Some(Start("attack.follow", "slash medium")), to: Some(End("attack.follow", "slash medium"))),
+        (body: "attack.*.slash.large", clip: "{set}@slash", from: Some(Start("attack.follow", "slash large")), to: Some(End("attack.follow", "slash large"))),
+        (body: "attack.*.thrust", clip: "{set}@thrust", to: Some(Start("attack.hit", ""))),
+        (body: "attack.*.thrust.small", clip: "{set}@thrust", from: Some(Start("attack.follow", "thrust small")), to: Some(End("attack.follow", "thrust small"))),
+        (body: "attack.*.thrust.medium", clip: "{set}@thrust", from: Some(Start("attack.follow", "thrust medium")), to: Some(End("attack.follow", "thrust medium"))),
+        (body: "attack.*.thrust.large", clip: "{set}@thrust", from: Some(Start("attack.follow", "thrust large")), to: Some(End("attack.follow", "thrust large"))),
+        // A guard with a shield: raised, then held.
+        (body: "guard.*.raise", clip: "Shield@block", to: Some(Start("block.hit", "")), off_hand: true),
+        (body: "guard.*.idle", clip: "Shield@block", from: Some(Start("block.hit", "")), to: Some(Start("block.hit", "")), off_hand: true),
+      ],
+    ),
+  ),
+)

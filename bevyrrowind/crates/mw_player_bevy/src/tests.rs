@@ -651,3 +651,37 @@ fn held_shift_sprints_and_never_dodges() {
     let free_run = seen.iter().filter(|&&(m, _, _)| m == sf_action::Mode::FreeRun).count();
     assert!(free_run >= 30, "held Shift didn't keep sprinting ({free_run} ticks): {seen:?}");
 }
+
+/// Sprint set to toggle, running: one tap of Shift starts the sprint at once and it stays; the next ends it, with no
+/// roll (the two are further apart than a tap may last).
+#[test]
+fn a_toggled_sprint_starts_on_the_press_and_ends_on_the_next() {
+    let mut keymap = mw_controls_bevy::keymap();
+    assert_eq!(keymap.set_press_mode(&mw_controls_bevy::Control::Sprint.id(), sf_ui::PressMode::Toggle), Ok(true));
+    let (mut app, player) = app_with(60, &keymap);
+    for _ in 0..10 {
+        app.update();
+    }
+    hold_key(&mut app, KeyCode::KeyW, true);
+    for _ in 0..10 {
+        app.update();
+    }
+    let mut tap = |frames: usize| {
+        hold_key(&mut app, KeyCode::ShiftLeft, true);
+        let mut seen = Vec::new();
+        for frame in 0..frames {
+            if frame == 3 {
+                hold_key(&mut app, KeyCode::ShiftLeft, false);
+            }
+            app.update();
+            let c = app.world().get::<ActionCharacter>(player).unwrap();
+            assert!(!c.command.pressed(ActionClass::Dodge), "frame {frame}: rolled");
+            seen.push(c.state.mode.mode == sf_action::Mode::FreeRun);
+        }
+        seen
+    };
+    let on = tap(40);
+    assert!(on[2..].iter().all(|&s| s), "sprinting from the press on: {on:?}");
+    let off = tap(40);
+    assert!(off[2..].iter().all(|&s| !s), "ended by the next press: {off:?}");
+}

@@ -257,17 +257,18 @@ fair-weather look. Near fog, ground fog banks and god rays are F2/F3, not this c
 - Owner 2026-12-14 (run 2, shafts on, base slider 1.15-2.9 km): "I see some shafts of light but they are very wide, not like...
   precise." Next: why the curtains are wide and soft (round 3).
 
-### WE-26: Sculpted clouds, a rough first look (weather/cloud-forms.md)
+### WE-26: Sculpted clouds (weather/cloud-forms.md)
 
-- Scene: `scene level-cloud-lab`, panel (Insert), tab Sculpted: the switch, cloud size, how many. Off by default.
-- Built: Cloudy, Windy, Rain and Thunderstorm can take shaped bodies (a cumulus, a cumulonimbus, four variants each) in place of the
-  height profile. Nothing is tuned.
-- Questions: on the panel (WE-26): better shapes? natural, no repeats? enough for a storm? worth measuring the cost?
-- Reach: `the_shipped_weathers_have_their_sculpted_forms`. Log: `cloud forms: 8 forms of 2 kinds baked in N ms` after the switch.
-- Known: the sky may be too open for a storm; the light past the shadow map (8 km) still assumes the usual clouds. Not checked: look, GPU cost.
-- Status: run 1, 2026-12-17, owner: "Thunderstorm clouds are much better indeed. They are a bit too round and blobby but with some tweaking it
-  can be very useful. they were also entirely black ? but it's a step in the right direction. the settings I had when closing were better, a
-  bit." Next: sunlit sides, rougher bodies, more shapes.
+- Scene: `scene level-cloud-lab`, panel (Insert), tab Sculpted: Look (usual / sculpted / the owner's 17 December values), size, how many,
+  sunlit sides. Off by default in the game.
+- Run 2 built: storm clouds lit by the sun again, rougher bodies, and all eight cloud-lab shapes. Buttons on the Weather tab: Thunderstorm,
+  Cloudy, Clear, and six new weathers: Supercell, Stratocumulus, Mammatus, Lenticular, Cirrus, Cloud sea (seen from above it).
+- Questions on the panel: lit, neither black nor glowing? less round? which shapes read as what they are? which look?
+- Reach: `the_shipped_weathers_have_their_sculpted_forms`, `a_look_sets_its_values_and_leaves_nothing_behind`, `every_shipped_form_keeps_a_body`.
+  Log: `cloud forms: 44 forms of 11 kinds baked in N ms`. Not checked: look, GPU cost.
+- Run 1, 2026-12-17, owner: "Thunderstorm clouds are much better indeed. They are a bit too round and blobby but with some tweaking it can be
+  very useful. they were also entirely black ? but it's a step in the right direction. the settings I had when closing were better, a bit."
+- Status: run 2 awaiting owner.
 
 ### WE-25: Lightning bolts
 

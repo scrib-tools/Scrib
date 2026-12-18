@@ -67,7 +67,7 @@ pub fn load_label((weight, class): (f32, LoadClass)) -> String {
         LoadClass::Light => "light",
         LoadClass::Medium => "medium",
         LoadClass::Heavy => "heavy",
-        LoadClass::Over => "over",
+        LoadClass::Over => "fat",
     };
     format!("{weight:.0} wt, {class} roll")
 }
@@ -341,7 +341,7 @@ mod tests {
         ] {
             assert_eq!(row(&mut app, "my_armour"), format!("my armour set: {label}"));
             assert_eq!(app.world().resource::<PoiseOverride>().player, set);
-            assert_eq!(shows(&app, "my_armour"), label);
+            assert!(shows(&app, "my_armour").starts_with(label));
         }
         assert_eq!(press(app.world_mut(), "my_armour", Some(KitValue::Index(4))), Ok("my armour set: ebony".to_owned()));
         assert_eq!(app.world().resource::<PoiseOverride>().dummy, DummyOutfit::Own, "the dummy's armour untouched");

@@ -397,6 +397,15 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-40: Foam against things in the water (RF-4; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-4 "Foam against things")
+
+Status: run 1, owner 2026-12-17: 1 yes "but the texture is blurry", 2 yes, but dragged away fast, 3 yes; "it just looks like white paint". Run 2 (2026-12-18, awaiting owner): the picture's own greys show in the foam, rows "How much of the texture shows" and "Blur of old foam".
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `dock` (still lake) and `things` (post, pier, block in the current).
+Panel (Insert), section "Foam": Foam against rocks and posts, How solid that foam gets, Share of it in still water, Trail behind rocks and posts.
+Questions: the 3 in the kit (a thin torn line at each dock post in the still lake; more foam and a trail downstream in the river; holes and threads round things and your body, never a solid white line).
+Known: the river runs through the post, pier and block, it does not part round them yet. The sea is proven by the headless test only.
+Reachable: `things_stand_in_the_river_labs_water`, `the_river_labs_panel_binds_the_game`.
+
 ### WA-37: Waterfall spray: droplets and mist (RF-6 Falls; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-6)
 
 Status: FAILED 2026-12-17 (owner: "the spray isn't spawning at the right location", BG-315: it stood 72 m west of its fall); fixed. Owner, second look the same day: "river is much better now".

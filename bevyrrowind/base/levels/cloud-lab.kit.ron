@@ -12,7 +12,7 @@ Kit(
       Readout( id: "live", label: "Showing", action: "lab-live" ),
       Choice( id: "genus", label: "Cloud genus", action: "lab-genus", options_from: "lab-genera" ),
       Slider( id: "coverage", label: "Coverage", action: "lab-coverage", min: 0, max: 1, step: 0.01 ),
-      Slider( id: "base", label: "Base altitude", action: "lab-base", min: 0, max: 4000, step: 10, unit: "m" ),
+      Slider( id: "base", label: "Base altitude", action: "lab-base", min: 0, max: 8000, step: 10, unit: "m" ),
       Slider( id: "thickness", label: "Thickness", action: "lab-thickness", min: 100, max: 6000, step: 50, unit: "m" ),
       Slider( id: "density", label: "Density (x)", action: "lab-density", min: 0, max: 3, step: 0.05 ),
       Slider( id: "wetness", label: "Wetness (dark base)", action: "lab-wetness", min: 0, max: 1, step: 0.01 ),
@@ -21,11 +21,13 @@ Kit(
       Button( id: "reset", label: "Reset this weather", action: "lab-reset" ),
       Button( id: "save", label: "Save to clouds.ron", action: "lab-save" ),
     ]),
-    // Trial (weather/cloud-forms.md): the weathers whose genus names forms in `clouds.ron` get sculpted bodies.
+    // Trial (weather/cloud-forms.md): the weathers whose genus names forms in `clouds.ron`, or that name some themselves, get sculpted bodies.
     ( name: "Sculpted", rows: [
+      Choice( id: "look", label: "Look", action: "lab-look", options_from: "lab-looks" ),
       Toggle( id: "forms", label: "Sculpted clouds", tunable: "sky.clouds.forms.enabled" ),
       Slider( id: "forms-size", label: "Cloud size", tunable: "sky.clouds.forms.cell_m", min: 2000, max: 20000, step: 500, unit: "m" ),
       Slider( id: "forms-fill", label: "How many", tunable: "sky.clouds.forms.fill", min: 0.2, max: 4, step: 0.1 ),
+      Slider( id: "forms-sun", label: "Sunlit sides", tunable: "sky.clouds.forms.sun", min: 0, max: 1, step: 0.05 ),
     ]),
     ( name: "All weathers", rows: [
       Slider( id: "look-density", label: "Cloud density", tunable: "sky.clouds.extinction_per_m", min: 0.001, max: 0.135, step: 0.001 ),
@@ -61,11 +63,11 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "WE-26", look_for: "pick Thunderstorm, open the Sculpted tab, switch Sculpted clouds on and off and look at the whole clouds, near and far; then the same on Cloudy; then move Cloud size", questions: [
-      "Do the sculpted clouds have better shapes than the usual ones: towers, overhangs, an anvil?",
-      "Does the sky look natural, with no cloud you recognise twice and no grid?",
-      "Are there enough clouds for a storm?",
-      "Is it worth measuring what it costs?",
+    ( id: "WE-26", look_for: "open the Sculpted tab and pick the Look 'Sculpted'; then, in the Weather tab, pick these one after the other and look up for a few seconds each: Thunderstorm, Supercell, Cloudy, Stratocumulus, Mammatus, Lenticular, Cirrus, Cloud sea (fly above it). Back on Thunderstorm, flip the Look between its three buttons", questions: [
+      "Are the storm's clouds lit by the sun now, with dark undersides, neither black nor glowing?",
+      "Are they less round and blobby: rough surfaces, broken outlines?",
+      "Which of the eight read as the cloud they are named after, and which do not?",
+      "Which of the two sculpted looks is better?",
     ]),
     ( id: "WE-22", look_for: "the panel opens on Cloudy: pick each weather button in turn and look up for a few seconds; the bottom line names the weather and its genus; the sliders show that weather's own values. Drag one: the line says edited", questions: [
       "Does each weather have its own cloud shape (thin flat sheet for fog, thick even deck for rain and overcast, small heaps for clear, piled towers for cloudy)?",

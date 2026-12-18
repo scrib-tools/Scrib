@@ -16,6 +16,7 @@
 //!
 //! Spec: `docs/specs/actors-adapter.md` "Graph assets as built".
 
+pub mod first_person;
 pub mod names;
 pub mod poses;
 pub mod script;

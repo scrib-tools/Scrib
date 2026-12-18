@@ -1,0 +1,31 @@
+// The screen-edge cues (superfargoth docs/specs/first-person-eye.md "Screen edges"; visual check FR-1; controls
+// screen-edges.kit.ron): an open floor, one guard looking north (-z), away from the start, and a wall ahead of him to hide behind.
+// The player starts 22 m behind him: past the 20 m a landed blow is heard, so the panel's blows do not turn him round.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom; yaw 0 faces north.
+// Open with `bevyrrowind scene level-screen-edges`, then F11 drops the player under the camera, Tab = first person.
+(
+    name: "screen-edges",
+    description: "Screen edges: an open floor to sprint on, one watchful guard seen from behind, a wall ahead of him",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "start", eye: (0.0, 1.7, 22.0), target: (0.0, 1.7, 0.0)),
+        (name: "overview", eye: (24.0, 22.0, 24.0), target: (0.0, 0.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 22.0)),
+        (name: "guard", at: (0.0, 0.0, 0.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (80.0, 90.0)), at: (0.0, 0.0, 10.0)),
+        (name: "hide", shape: Box(size: (5.0, 2.5, 0.4)), at: (0.0, 0.0, -9.0), material: Grey),
+        // Colour at the sides of the picture, so that grey and dark edges can be told from the floor.
+        (name: "post-w", shape: Cylinder(radius: 0.3, height: 3.0), at: (-6.0, 0.0, 10.0), material: Orange),
+        (name: "post-e", shape: Cylinder(radius: 0.3, height: 3.0), at: (6.0, 0.0, 10.0), material: Blue),
+        (name: "post-nw", shape: Cylinder(radius: 0.3, height: 3.0), at: (-6.0, 0.0, 0.0), material: Yellow),
+        (name: "post-ne", shape: Cylinder(radius: 0.3, height: 3.0), at: (6.0, 0.0, 0.0), material: Green),
+    ],
+    actors: [
+        (id: "imperial guard", spawn: "guard", watchful: true),
+    ],
+)

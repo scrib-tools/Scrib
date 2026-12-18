@@ -6,7 +6,7 @@
 // Open with `bevyrrowind scene level-first-person`, then F11 drops the player under the camera (facing north), Tab = first person.
 (
     name: "first-person",
-    description: "First-person look: open floor, a hill, stairs, a narrow corridor with a corner, a vault wall and a mantle block, drops of 1, 2 and 4 m",
+    description: "First-person look: open floor, a hill, stairs, a narrow corridor with a corner, a vault wall and a mantle block, a 1.9 m beam, drops of 1, 2, 4 and 8 m",
     hour: Some(12.0),
     weather: Some("clear"),
     cameras: [
@@ -47,6 +47,15 @@
         (name: "drop-4m", shape: Box(size: (4.0, 4.0, 6.0)), at: (32.16, 0.0, -31.6), material: Red),
         (name: "drop-2m", shape: Box(size: (3.0, 2.0, 6.0)), at: (35.66, 0.0, -31.6), material: Orange),
         (name: "drop-1m", shape: Box(size: (3.0, 1.0, 6.0)), at: (38.66, 0.0, -31.6), material: Yellow),
+
+        // High drop: 44 steps (8 m) climb north beside the start to a tower; off its north edge the fall ends at 17 m/s, the deepest dip.
+        (name: "tower-stairs", shape: Stairs(width: 3.0, steps: 44, rise: 0.1818, run: 0.28), at: (-8.0, 0.0, 5.84), material: Blue),
+        (name: "drop-8m", shape: Box(size: (4.0, 8.0, 4.0)), at: (-8.0, 0.0, -2.32), material: Red),
+
+        // Low beam: 1.9 m clear, the lowest a sneaking body fits under (its capsule stays 1.8 m, BG-318).
+        (name: "beam-west", shape: Box(size: (0.3, 2.3, 0.6)), at: (4.2, 0.0, 8.0), material: Grey),
+        (name: "beam-east", shape: Box(size: (0.3, 2.3, 0.6)), at: (7.8, 0.0, 8.0), material: Grey),
+        (name: "beam-1.9m", shape: Box(size: (3.3, 0.4, 0.6)), at: (6.0, 1.9, 8.0), material: Orange),
 
         // A 2 m post at the start for scale.
         (name: "post-2m", shape: Cylinder(radius: 0.1, height: 2.0), at: (2.5, 0.0, 14.0), material: White),

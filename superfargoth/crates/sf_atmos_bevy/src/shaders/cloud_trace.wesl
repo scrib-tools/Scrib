@@ -19,7 +19,7 @@ import bevy_pbr::atmosphere::{
 };
 import super::cloud_common::{WeatherSample, ramp, multi_scatter, powder, shell_segment, sub_pixel, ign, henyey_greenstein, ray_sphere, sharpen, in_scatter, powder_v2, beer3};
 import super::fog::fog_phase;
-import super::cloud_density::{clouds, genus_at, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cloud_density_at, cloud_density_unit, cloud_light_v2, footprint_lods, calm_v2, cirrus_hit, bank_mask};
+import super::cloud_density::{clouds, genus_at, weather_sample_a, map_a, map_layer, ray_a, ray_b, ray_local_a, ray_local_b, height_fraction, cloud_density, cloud_density_at, cloud_density_unit, cloud_light_v2, footprint_lods, calm_v2, cirrus_hit, bank_mask, form_sunlight};
 import super::key_light::{key_light, planet_lit_at};
 import super::storm_march::{STORM_SEGMENTS, STORM_T0, FAR_SHEAR, storm_point, aerial, ground_bounce};
 import super::bank_edges::{bank_encode, bank_near_share, bank_same_depth, cut_encode};
@@ -478,7 +478,7 @@ fn march_low(ro: vec3<f32>, rd: vec3<f32>, start: f32, end: f32, jitter: f32, li
                 ms = multi_scatter(od, cos_t, clouds.phase_g, clouds.ms_falloff, clouds.ms_octaves);
                 pw = powder(density, cos_t, clouds.powder);
             }
-            let sun = light_color * sun_t * ms * pw * ins * select(1.0, clouds.sun_scale, v2s);
+            let sun = light_color * sun_t * ms * pw * ins * select(1.0, clouds.sun_scale, v2s) * select(1.0, form_sunlight(w), v2s);
             var fill = mix(bounce, sky_up, saturate(h)) * clouds.ambient;
             if v2s {
                 // Hemisphere irradiance / π lerped by height x the in-scatter's ambient share; the

@@ -5662,6 +5662,7 @@ dependencies = [
  "sf_audio_bevy",
  "sf_bake",
  "sf_calendar",
+ "sf_camera_bevy",
  "sf_character",
  "sf_character_bevy",
  "sf_combat",
@@ -5929,6 +5930,7 @@ dependencies = [
  "mw_game_core",
  "mw_graphs",
  "mw_interaction",
+ "mw_testkit",
  "mw_walkers_bevy",
  "mw_world",
  "sf_action",
@@ -5959,6 +5961,7 @@ dependencies = [
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",
+ "sf_screen_edges_bevy",
  "sf_script",
  "sf_script_bevy",
  "sf_stats_bevy",
@@ -5966,6 +5969,7 @@ dependencies = [
  "sf_ui_bevy",
  "sf_ui_screens",
  "sf_vfs",
+ "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",
  "tes3",
@@ -6073,8 +6077,10 @@ dependencies = [
  "sf_anim_graph",
  "sf_audio_bevy",
  "sf_calendar",
+ "sf_camera",
  "sf_character",
  "sf_character_bevy",
+ "sf_combat",
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
@@ -8582,6 +8588,7 @@ dependencies = [
  "bevy_render",
  "bevy_shader",
  "bevy_tasks",
+ "bevy_time",
  "bevy_transform",
  "futures-lite",
  "glam 0.33.12",
@@ -9637,6 +9644,24 @@ dependencies = [
  "serde_json",
  "sf_scenekit",
  "sf_tunables_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_screen_edges_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_anti_alias",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "naga",
+ "wesl",
  "workspace-hack",
 ]
 

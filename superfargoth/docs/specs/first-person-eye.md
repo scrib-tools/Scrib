@@ -1,6 +1,6 @@
 # First person on shared movement: eye, body, feel
 
-Status: design 2026-12-16; **FE1, FE2 and FE4 written 2026-12-17, never compiled** (owner go the same day); FE0, FE3, FE5-FE7 not started. Adds to [first-person.md](first-person.md) (which parts are drawn, arms projection) and
+Status: design 2026-12-16; **FE1, FE2 and FE4 built and pushed 2026-12-17 (`e2b3e652`)**, looked at the same day: the clipping is gone, the feel is not there. **Next: "Round two" below (FR1-FR3)**; FE0, FE5-FE7 not started, FE3 is part of FR2. Adds to [first-person.md](first-person.md) (which parts are drawn, arms projection) and
 replaces [camera.md](camera.md) "First person" **Eye** bullet (the baked camera track, never built). Research:
 `../research/first-person-shared-movement-2026-12-16.md`; faith-runner study `../research/animation/02-faith-runner-animation.md`;
 sinhonor (Dishonored) study `../research/animation/14-rust-rewrites-and-fp-melee.md` 1.2, camera code re-read 2026-12-16 at `d3071eb`.
@@ -81,8 +81,101 @@ panel that switches old and new. FP-1, FP-1b and FP-2 are closed by that look in
 
 - Morrowind's strafe and walk clips were made for third person; arms will look weaker than Mirror's Edge until better clips exist.
 - Nobody publishes numbers for damping, dip or speed build-up; ours start as `Guess` and the owner tunes them.
-- Morrowind's own first-person arm clips are loaded (`mw_graphs/src/source.rs:35`) but unused here: one skeleton, one clip set
-  (first-person.md "Rules") stands.
+- Morrowind's own first-person arm clips are converted (`mw_graphs/src/source.rs:35`) but nothing in the game is known to play them.
+  "One skeleton, one clip set" (first-person.md "Rules") no longer holds for the arms: see "Round two".
+
+## Round two: the feel (owner 2026-12-17)
+
+Owner: "nailing first pov feel is extremely important", "we need to convey the vibe better". Seen missing: a low sneaking camera, the arms
+when running fast and when drawing a weapon, a wider view or blurred edge at speed, a sign of being hurt or hidden. They could not tell
+what landings, steps and turns were supposed to do: **a layer nobody notices counts as missing.** Third person stays as it is.
+
+Values below were read in source: Doom 3 (GPL-3.0, `a9c49da5`, `neo/game/gamesys/SysCvar.cpp:233-259`, `Player.cpp`), Quake 3 (`dbe4ddb1`,
+`cg_view.c`, `cg_local.h`), Jeheno's Godot controller (MIT, `7285087a`, `camera_script.gd`), Improved Camera SE NG (MPL-2.0, `2e441c19`).
+Doom 3 units are taken as inches (0.0254 m), its run is 220 units/s = 5.6 m/s. They are starting points: the owner tunes by slider.
+
+**FR1. Camera.** Every layer keeps its strength slider down to 0.
+
+| Layer | Now | Start from | Source |
+|---|---|---|---|
+| Sneaking eye | follows the animated head only | eye at 0.47 of its standing height, time constant 0.12 s both ways; never through a ceiling or the body | Doom 3 68 -> 32 units; `Player.cpp:5970-5985` |
+| Step | 1 cm down at 7 m/s | one bump per planted foot, locked to the drawn stride: 2.8 cm at 5.6 m/s, 0.44 deg pitch, 0.44 deg roll to the side of the planted foot, in proportion to speed | Doom 3 `bobup` 0.005, `bobpitch` / `bobroll` 0.002 |
+| Lean | 1 deg into a strafe | 1.1 deg at 5.6 m/s sideways, 0.44 deg forward pitch into a run | Doom 3 `runroll` 0.005, `runpitch` 0.002 |
+| Start of a move | 4 cm | one pitch kick, up to 2 deg, 0.19 s in and 0.19 s out | Jeheno `:150-170` |
+| Landing | 12 cm on the hardest | down in 0.15 s, back in 0.30 s; depth in four bands 0.20 / 0.41 / 0.61 / 0.81 m by impact, held above the ground and the body; the arms take 25 % of it | Doom 3 `Player.cpp:4651-4690`; Quake 3 `cg_local.h:46` |
+| Stairs (**dropped 2026-12-17**: the body already smooths a step, 0.08 s; smoothing the eye further sinks it into the drawn neck going up) | not smoothed apart | a step's height bled off over 0.2 s, steps add up, at most two steps | Quake 3 `cg_view.c:296`; Doom 3 `:4786-4808` |
+| Wider view | 8 % at 7 m/s | 90 -> 100 deg vertical, so tan ratio 1.19, over 0.2 s, only from a run up | Jeheno `:17-28` |
+| Idle | still | a slow drift of a few hundredths of a degree | Doom 3 `:7096-7138` |
+
+Step and idle motion make some players sick: one master strength for camera motion in the options, next to the centre dot
+([XAG 117](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/117): bob, shake, sway and blur can be turned off).
+
+Built 2026-12-17: every row but **stairs** and **idle** (open), with the master strength `camera.fp.feel.strength`. Owner, same day: sneaking height right, landing
+strength fine, wider view good but late, an arm cut the view on a very high landing. So the view widens from the sprint's first frame, not by speed (a plain run
+gets a fifth), and a landing's dip stops before the near plane touches an arm. Still to do: the preset choice on the panel.
+
+**One rhythm** (owner 2026-12-17: the view is "syncopated"; built the same day). The eye followed a quarter of the drawn head's height and side motion
+and all of its motion ahead (18 cm a step at a run), and that joint snaps. Now `sf_camera/src/stride.rs` runs an even clock, locked to the drawn feet
+on average (`camera.fp.feel.step_lock_s`); the step is `sin^2` of it in height and pitch, `sin` in roll. While the body strides the eye takes from the head
+its mean over one whole stride, and the furthest it leans ahead in one (`camera.fp.stride_s`, `soft_s`, `back_s`). Moves with their own `eye_follow` keep the head itself.
+**Walls.** The eye's own probe is small (`camera.fp.wall_radius_m`) and the near plane comes closer before a wall (`wall_near_m`, `wall_soon_m`). An eye
+held back through its own chest does not draw its body (`CameraPose::in_body`, `RoleLayers::without_body`; shadow and other views keep it). A low eye no
+longer rises through what is above it. Open: the same rule in rolls, with the legs still drawn (owner 2026-12-17).
+
+**FR2. Arms** (owner 2026-12-17: "the industry standard version"). First person has its own arms and its own animations, as Avowed
+(["a whole completely different set of animations"](https://www.cgmagonline.com/interviews/avowed-first-third-person/), its shadows still from the
+third-person body), Cyberpunk 2077 (own player skeleton, [modding wiki](https://wiki.redmodding.org/cyberpunk-2077-modding/for-mod-creators-theory/references-lists-and-overviews/cheat-sheet-rigs-and-animations))
+and Unreal's [First Person Rendering](https://dev.epicgames.com/documentation/en-us/unreal-engine/first-person-rendering) with its world-space copy. Presentation only: the shared simulation
+still owns timing, reach and hits; a first-person clip is stretched to the shared move's windup, hit and end.
+- **One pair, always on in first person.** The body's own arms are never drawn to their owner there; they stay for the shadow, the traced
+  scene, third person and other players. Legs and chest stay the real body's. Nothing is swapped by state, so nothing can pop.
+- **Local to the owner's screen** (owner 2026-12-17, co-op). The arms, their pose and their weapon copy are made only for the body the
+  local camera looks out of; they are never replicated and no other camera draws them. Another player sees the world body with its own
+  arms and weapon, in either view, and a view switch changes nothing on it. Headless tests: (1) a second camera looking at a body whose
+  owner is in first person draws its arms and weapon and none of the first-person ones, before, during and after a view switch; (2) the
+  same commands in first and third person give the same world-body pose, apart from the body facing the view, which is in the command.
+- **Two sources of pose, blended on the same arms:** the first-person clips for idle, walk, run, sprint, sneak, jump, draw, put away, fight,
+  block, cast, torch; the real body's arm pose, carried over to the same arms, for what has no first-person clip or touches the world:
+  climbing, sitting, carrying, using a thing, being knocked down. Which source a move takes is data, in a file.
+- Where the arms meet the body looking down: the shoulder must not show a gap or a second sleeve.
+- Clips are named in a file, so better ones replace them one at a time.
+- **Clips:** Morrowind's own first-person set first. Look in the real data which groups it has (idle, run, each weapon class, draw, cast)
+  before building on it. Where it has none, a pose driven by the stride phase: fists low and forward, swinging in turn into view. Which
+  clip and which states are data, in a file.
+- **Checked in the real file** (2026-12-17, text keys of `meshes/xbase_anim.1st.kf` in Morrowind.bsa; beasts have their own,
+  `xbase_animkna.1st.kf`, keys not read): idle, walk, run, sneak, turn (all directions) and jump for empty hands, one-handed, two-handed close,
+  two-handed wide and fists; draw / swing / put away for each melee class and fists; bow, crossbow, thrown, shield block, torch, pick and
+  probe, spell casts; hits, knockdown. **No sprint** (the run, faster, with the stride pose on top) and no landing. The bake already
+  converts this set and the actor recipe already names its skeleton and graph (`mw_actors/src/source.rs:488`); nothing was found that
+  spawns it in play.
+- Drawn with the existing arms projection (FP-2b, off today), on by default; the arms trail the view (FE4) and take the landing share.
+- Race, sex, gloves and sleeves as worn; held weapon and torch in the first-person hands. Shadows stay the body's.
+
+- **As built, first piece** (2026-12-17, not seen by the owner): the arms are an entity of their own (`sf_character_bevy` `view_arms`), on a render layer
+  only the owner's camera carries; the body's head, arms and held items are on one every other camera of its world carries, and on the
+  shadow layer. Every joint is the body's for now (no first-person clips yet). Looking down, the arms' own projection gives way to the
+  world's (`camera.fp.arms_close_*`). The body leans in both views. Switch: `camera.fp.arms`.
+- **As built, second piece** (2026-12-17, not seen by the owner): moving about (idle to sprint, turn, jump, fall, landing) plays the first-person
+  clips, their camera joint at the eye and turned with the view, in step with the body's feet; every other move, a lit torch, a carried or
+  used thing keeps the body's pose. Which is which, and the run and sprint poses over the clips, are in `animation/first-person.ron` (`motion`).
+  Morrowind's empty hands hang out of view, so running and sprinting empty-handed play the fists' clips, swung with the stride.
+- **As built, third piece** (2026-12-17, not seen by the owner): a draw, a put-away, an attack and a guard with a shield play the held weapon's
+  first-person clip, stretched so the events both clips have fall together (`motion.moves` in the same file). Any other move keeps the body's
+  pose. A weapon changed mid-move shows its own clips after it. The torch's arm is the clip's; its flame is still on the body's torch.
+
+**FR3. Screen edges**, quiet and off in the centre, each with a strength in the options: a soft radial blur at the edge from a sprint up; dark
+red at the edge on a hit, from the side it came from, staying faintly at low health; a dark, slightly desaturated edge when sneaking
+and unseen, which lifts as someone notices. Hidden reads the same awareness the AI uses (`sf_ai::player_detection`), never a guess of its
+own. No shipped source with values was read for these: all of them start as `Guess`. Both views, except the speed blur.
+
+Order: FR1, FR2, FR3, then one look at all of it (owner 2026-12-17: one build, one sitting). All in `level-first-person`, on the same panel, the new set against today's (`e2b3e652`).
+
+## Screen edges (FR3, as built 2026-12-17, not seen by the owner yet)
+- **Pass:** `sf_screen_edges_bevy`, `ScreenEdges` on a camera: Bevy's `FullscreenMaterial`, after tonemapping and CAS, so outside every temporal history and exposure; the HUD's camera comes later. Nothing to draw: not extracted, no pass.
+- **When:** `sf_camera::edges` (`EdgeRig`, pure; `camera.edges.*`, all `Guess`). Linear ramps end at exactly 0. A blow is kept as a world direction, so its red turns with the view; harm without a side adds up into a ring and slow harm shows nothing.
+- **Host:** `mw_player_bevy/src/screen_edges.rs`. Weapon hits from `HitLanded`; magic from the sheet's health changes with cause `Effect`, no side. No fall damage exists to show.
+- **Hidden:** who has a concern about the player counts with their awareness; anyone else who sees the player counts as having noticed (their awareness is capped at 0). Someone whose directives have them follow or escort the player (and who is not hostile) is no onlooker.
+- Three options rows (`ui/options.ron`), level `screen-edges`, check FR-1.
 
 ## Open question (owner)
 

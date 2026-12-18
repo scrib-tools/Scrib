@@ -26,7 +26,12 @@ Kit(
       Slider( id: "foam-churn", label: "Foam from churning water", tunable: "water.foam.churn", min: 0, max: 10, step: 0.1, unit: "/s" ),
       Slider( id: "foam-shore", label: "Foam from breakers and the beach", tunable: "water.foam.shore", min: 0, max: 10, step: 0.1, unit: "/s" ),
       Slider( id: "foam-contact", label: "Foam against rocks and posts", tunable: "water.foam.contact", min: 0, max: 1, step: 0.05, unit: "x" ),
-      Slider( id: "foam-tile", label: "Pattern size", tunable: "water.foam.tile_m", min: 0.5, max: 12, step: 0.25, unit: "m" ),
+      Slider( id: "foam-contact-cover", label: "How solid that foam gets", tunable: "water.foam.contact_cover", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "foam-contact-still", label: "Share of it in still water", tunable: "water.foam.contact_still", min: 0, max: 1, step: 0.05, unit: "x" ),
+      Slider( id: "foam-contact-rate", label: "Trail behind rocks and posts", tunable: "water.foam.contact_rate", min: 0, max: 30, step: 0.5, unit: "/s" ),
+      Slider( id: "foam-grain", label: "How much of the texture shows", tunable: "water.foam.grain", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "foam-blur", label: "Blur of old foam", tunable: "water.foam.blur_mips", min: 0, max: 4, step: 0.25, unit: "steps" ),
+      Slider( id: "foam-tile", label: "Pattern size", tunable: "water.foam.tile_m", min: 0.25, max: 12, step: 0.25, unit: "m" ),
       Slider( id: "foam-soft", label: "Softness of old foam", tunable: "water.foam.soft_aged", min: 0.01, max: 0.5, step: 0.01, unit: "" ),
       Slider( id: "foam-relief", label: "Relief", tunable: "water.foam.relief_m", min: 0, max: 0.1, step: 0.005, unit: "m" ),
       Slider( id: "foam-air", label: "Air under the surface", tunable: "water.foam.air", min: 0, max: 1, step: 0.05, unit: "" ),
@@ -54,6 +59,11 @@ Kit(
     ]),
   ],
   checks: [
+    ( id: "WA-40", look_for: "look at the dock in the lake (camera dock), then at the post, the pier and the block in the river (camera things); move How solid that foam gets, Share of it in still water and Trail behind rocks and posts; then stand in the water yourself", questions: [
+      "Does each post of the dock have a thin, torn line of foam in the still lake?",
+      "In the river, is there more foam at the post, the pier and the block, with a trail that drifts off downstream?",
+      "Is the foam at things and round your body full of holes and threads, never a solid white line?",
+    ] ),
     ( id: "WA-37", look_for: "stand at the foot of the high fall (camera high-fall) and of the main fall (camera step), switch the row Droplets and mist, then move How much spray, How thick the mist is and How high the mist stands; change the hour to evening and to night; then walk away until the falls are small", questions: [
       "Do droplets and mist rise where the water lands, and nowhere else?",
       "Does the mist drift off with the wind, without a hard edge at the pool, the rock or the falling water?",

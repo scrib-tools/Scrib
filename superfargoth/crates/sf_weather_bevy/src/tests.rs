@@ -628,6 +628,16 @@ fn the_books_cloud_forms_reach_the_renderer() {
     app.update();
     let forms = app.world().resource::<sf_atmos_bevy::CloudForms>();
     assert_eq!(forms.recipes.iter().map(|r| r.edge).collect::<Vec<_>>(), [0.33]);
+    assert!(forms.own.is_none(), "the weather brings none itself");
+    // A weather with forms of its own: they come with it.
+    let own = sf_weather::WeatherForms { shapes: vec![id("lump")], size: 1.5, ..Default::default() };
+    let preset = WeatherPreset { clouds: sf_weather::CloudTerms { forms: Some(own), ..Default::default() }, ..Default::default() };
+    db.define(base, id("clear"), preset).unwrap();
+    app.insert_resource(WeatherRecords(Arc::new(WeatherBook::from_db(&db))));
+    app.update();
+    app.update();
+    let (own, share) = app.world().resource::<sf_atmos_bevy::CloudForms>().own.expect("the weather's own");
+    assert_eq!((own.size, own.set.count, share), (1.5, sf_atmos_bevy::sf_atmos::forms::FORM_SEEDS, 1.0));
 }
 
 /// `sky.fog.valley` switches the book, live, and again after a hot reload replaced it.

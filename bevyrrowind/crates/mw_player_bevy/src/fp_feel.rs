@@ -1,6 +1,6 @@
 //! The player's first-person feel layers (superfargoth `docs/specs/first-person-eye.md` design
 //! point 4; the maths is `sf_camera::feel`): their numbers as live tunables (`camera.fp.feel.*`),
-//! the landings of the fixed ticks and the foot plants of the pose for the camera rig
+//! the landings of the fixed ticks and the stride of the pose for the camera rig
 //! ([`PlayerCamera::feel_events`]), the wider view on the projection, and the arms that trail the
 //! look. Presentation only, in first person and with `camera.fp.rig` on.
 
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use bevy_app::prelude::*;
 use bevy_camera::Projection;
 use bevy_ecs::prelude::*;
-use bevy_math::Quat;
+use bevy_math::{Quat, Vec3};
 use bevy_time::prelude::*;
 use bevy_transform::prelude::*;
 use mw_combat::sf_tunables::Def;
@@ -17,11 +17,12 @@ use mw_game_core::player::PlayerBody;
 use mw_walkers_bevy::held_host::HeldHost;
 use sf_action::{EventKind, Owner, Tick};
 use sf_action_bevy::{ActionCharacter, ActionRules, ActionSystems};
-use sf_anim_bevy::{AnimEvent, AnimSystems, Animator, world_paused};
+use sf_anim_bevy::{AnimSystems, Animator, world_paused};
 use sf_anim_graph::Op;
 use sf_camera::eye::RIG;
 use sf_camera::feel::{TUNABLES, widened};
-use sf_camera::{ArmsLag, FeelParams, Look, ViewChoice};
+use sf_camera::{ArmsLag, FeelParams, Look, Stride, ViewChoice};
+use sf_character_bevy::ArmsTrail;
 use sf_camera_bevy::{CameraSystems, PlayerCamera};
 use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_interaction_bevy::ActiveUse;
@@ -31,14 +32,13 @@ use crate::grip::{HAND_IK_L, HAND_IK_R, HAND_L, HAND_R};
 
 pub(crate) fn add(app: &mut App) {
     app.register_tunables(TUNABLES)
-        .add_message::<AnimEvent>()
         .add_systems(FixedUpdate, landings.after(ActionSystems::Step))
         .add_systems(Update, (tune, widen).chain())
         .add_systems(
             PostUpdate,
             (
                 lag_arms.after(AnimSystems::Evaluate).before(AnimSystems::Apply).run_if(not(world_paused)),
-                foot_plants.after(AnimSystems::Apply).before(CameraSystems::Rig),
+                stride.after(AnimSystems::Apply).before(CameraSystems::Rig),
             ),
         );
 }
@@ -69,19 +69,20 @@ fn landings(characters: Query<&ActionCharacter>, mut cameras: Query<&mut PlayerC
     }
 }
 
-/// The foot plants of the followed body's clips, the ones its step sounds play on (a clip that
-/// leads the blend: a crossfade does not step twice).
-fn foot_plants(mut events: MessageReader<AnimEvent>, bodies: Query<&PlayerFeed>, mut cameras: Query<&mut PlayerCamera>) {
-    for e in events.read() {
-        if &*e.name != mw_anim::events::FOOTSTEP || e.weight < 0.5 {
-            continue;
-        }
-        for mut cam in &mut cameras {
-            if bodies.get(cam.follow).is_ok_and(|feed| feed.animator == Some(e.entity)) {
-                cam.feel_events.steps += 1.0;
-            }
-        }
+/// Where the followed body's drawn stride is between two planted feet: the events its step sounds
+/// play on, so the bump and the sound agree.
+fn stride(bodies: Query<&PlayerFeed>, animators: Query<&Animator>, mut cameras: Query<&mut PlayerCamera>) {
+    for mut cam in &mut cameras {
+        let animator = bodies.get(cam.follow).ok().and_then(|feed| animators.get(feed.animator?).ok());
+        let Some(a) = animator else { continue };
+        cam.feel_events.stride = drawn_stride(a);
     }
+}
+
+pub(crate) fn drawn_stride(a: &Animator) -> Option<Stride> {
+    let at = a.instance.event_phase(&a.asset.graph, &a.asset.clips, mw_anim::events::FOOTSTEP)?;
+    let side = if at.payload.ends_with("left") { 1.0 } else if at.payload.ends_with("right") { -1.0 } else { 0.0 };
+    Some(Stride { phase: at.phase, side, share: at.share })
 }
 
 /// A camera's own field of view and the wider one written over it, radians.
@@ -136,13 +137,17 @@ fn lag_arms(
     cameras: Query<&PlayerCamera>,
     bodies: Query<(&Transform, &PlayerFeed, &ActionCharacter, Has<HeldHost>, Has<ActiveUse>), With<PlayerBody>>,
     mut animators: Query<(&mut Animator, &Transform)>,
+    mut own: Query<&mut ArmsTrail>,
     mut lag: Local<ArmsLag>,
 ) {
     let found = cameras.iter().find_map(|cam| {
         let p = cam.params.feel.filter(|_| cam.view() == ViewChoice::FirstPerson)?;
-        Some((cam.look(), p, bodies.get(cam.follow).ok()?))
+        Some((cam.look(), p, cam.feel_dip(), bodies.get(cam.follow).ok()?))
     });
-    let Some((look, p, (root, feed, character, held, using))) = found else {
+    let Some((look, p, dip, (root, feed, character, held, using))) = found else {
+        for mut trail in &mut own {
+            trail.set_if_neq(ArmsTrail::default());
+        }
         lag.reset();
         return;
     };
@@ -154,18 +159,32 @@ fn lag_arms(
     let reaching = [HAND_IK_L, HAND_IK_R].iter().any(|name| animator.param(name).is_some_and(|id| animator.instance.params.get(id)[0] > 0.0));
     let free = matches!(owner, Some(Owner::Sim)) && !held && !using && !reaching;
     let behind = lag.update(look, free, &p, time.delta_secs());
-    if behind == Look::default() || !animator.posed() {
+    // Last frame's dip: the rig runs after the bones are written.
+    let lower = dip * p.arms_dip * lag.free();
+    let still = behind == Look::default() && lower <= 0.0;
+    if still || !animator.posed() {
+        for mut trail in own.iter_mut().filter(|_| still) {
+            trail.set_if_neq(ArmsTrail::default());
+        }
         return;
     }
     // From world axes into the character's model space.
     let body = root.rotation * drawn.rotation;
     let turn = body.inverse() * Quat::from_rotation_y(behind.yaw) * Quat::from_axis_angle(look.right(), behind.pitch) * body;
     let a = &mut *animator;
+    // Arms of their own trail alone: the body, its shadow and what others see keep their pose.
+    if let Ok(mut trail) = own.single_mut() {
+        let roots = [HAND_L, HAND_R].iter().filter_map(|slot| upper_arm(a, slot)).collect();
+        trail.set_if_neq(ArmsTrail { turn, offset: body.inverse() * Vec3::NEG_Y * lower, roots });
+        return;
+    }
     for slot in [HAND_L, HAND_R] {
         let Some(joint) = upper_arm(a, slot) else { continue };
         let parent = a.asset.skeleton.parent(joint).map_or(Quat::IDENTITY, |j| a.output.model.rotation(j));
         let local = a.output.pose.get(joint).rotation;
         a.output.pose.set_rotation(joint, turned(parent, local, turn));
+        let at = a.output.pose.get(joint).translation;
+        a.output.pose.set_translation(joint, at + parent.inverse() * body.inverse() * Vec3::NEG_Y * lower);
     }
 }
 
@@ -187,7 +206,6 @@ fn turned(parent: Quat, local: Quat, turn: Quat) -> Quat {
 #[cfg(test)]
 mod tests {
     use bevy_camera::PerspectiveProjection;
-    use bevy_math::Vec3;
     use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
     use super::*;

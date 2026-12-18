@@ -1,0 +1,26 @@
+# The cloud lab's looks (`levels/cloud-lab.kit.ron`, "Look"): a button per entry. Picking one puts its values on the panel's
+# sliders, for this run only; a value another look sets and this one does not goes back to the game's. One more look: one more
+# [[look]]; the lab reads this file again within a second of saving it. Keys are tunables (sky.clouds.*), values as `--set` takes them.
+
+[[look]]
+name = "Usual clouds"
+
+[[look]]
+name = "Sculpted"
+set = { "sky.clouds.forms.enabled" = "true" }
+
+# The owner's sliders when the lab was closed on 2026-12-17 (WE-26 run 1), but their Sunlight 3.21 and How many 4.0: the first
+# made up for storm clouds that got no sun, the second did nothing past 1.7.
+[[look]]
+name = "Sculpted, your 17 December values"
+[look.set]
+"sky.clouds.forms.enabled" = "true"
+"sky.clouds.ambient.scale" = "1.3"
+"sky.clouds.noise.erosion" = "0.64"
+"sky.clouds.noise.curl_m" = "125"
+"sky.clouds.noise.shape_tile_m" = "1024"
+"sky.clouds.noise.mid_tile_m" = "512"
+"sky.clouds.noise.mid_amount" = "0.45"
+"sky.clouds.noise.fine_tile_m" = "1138"
+"sky.clouds.noise.roughness" = "0.37"
+"sky.clouds.shape.sharpness" = "0.91"

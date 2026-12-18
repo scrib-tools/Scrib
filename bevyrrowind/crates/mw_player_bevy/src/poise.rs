@@ -21,7 +21,6 @@ use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use mw_actors::NPC_KIND;
 use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass};
 use mw_game_core::player::PlayerBody;
 use mw_combat::feel::{HEAVY_ARMOR, LIGHT_ARMOR, MEDIUM_ARMOR};
@@ -265,16 +264,33 @@ impl DummyPoise<'_, '_> {
 
 /// The records the outfits read.
 #[derive(Resource)]
-struct PoiseRecords {
+pub(crate) struct PoiseRecords {
     db: Arc<RecordDb>,
     rules: EquipRules,
 }
 
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     app.init_resource::<PoiseOverride>()
-        .add_systems(Update, (redress_on_override.run_if(resource_changed::<PoiseOverride>), dress_poise).chain());
+        .add_systems(Update, (redress_on_change, redress_on_override.run_if(resource_changed::<PoiseOverride>), dress_poise).chain());
     if let Some(db) = db {
         app.insert_resource(PoiseRecords { rules: EquipRules::from_db(&db), db });
+    }
+}
+
+/// What a combatant's character wore when it was dressed (`CharacterState::worn`), and the armour in its hands (a shield).
+#[derive(Component, PartialEq)]
+pub(crate) struct DressedIn(Option<Vec<RecordId>>, Vec<RecordId>);
+
+/// A combatant whose character puts on or takes off something is dressed anew (BG-308): its pieces, their weight
+/// (the roll's load), its armour rating and what its hits sound like (`crate::hit_feel`). The pool keeps its current value.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn redress_on_change(mut commands: Commands, records: Option<Res<PoiseRecords>>, dressed: crate::npc_fighters::Dressed, bodies: Query<(Entity, Option<&DressedIn>), With<Combatant>>) {
+    for (body, was) in &bodies {
+        let Some((_, Character::Record { state, .. })) = dressed.of(body) else { continue };
+        let now = DressedIn(state.worn.clone(), records.as_ref().map(|r| crate::hit_feel::held_armour(&r.db, state)).unwrap_or_default());
+        if was != Some(&now) {
+            commands.entity(body).insert(now).remove::<(PoiseOutfit, crate::defense::WornArmour)>();
+        }
     }
 }
 
@@ -316,10 +332,9 @@ fn dress_poise(
             (None, Some(ids), Some(records)) => set_outfit_and_weight(&records.db, &records.rules, ids),
             // Without records nobody is dressed but by the override.
             (None, _, None) => continue,
-            (None, None, Some(records)) => match character {
-                Character::Record { kind, id, .. } if &**kind == NPC_KIND => npc_outfit_and_weight(&records.db, &records.rules, id),
-                _ => (Vec::new(), 0.0),
-            },
+            (None, None, Some(r)) => {
+                crate::hit_feel::with_worn_now(&r.db, &r.rules, character, |worn| (outfit_pieces(&r.rules, worn), outfit_weight(worn))).unwrap_or_default()
+            }
         };
         commands.entity(body).insert((PoiseOutfit(pieces), WornWeight(weight), sf_combat_bevy::EquipLoad::default()));
     }

@@ -20,7 +20,7 @@ const SIZE: u32 = 64;
 const DISP: u32 = 64;
 const SHORE_PX: u32 = 256;
 const DT: f32 = 1.0 / 30.0;
-const RATES: FoamRates = FoamRates { settled_s: 4.0, fresh_s: 0.8, crests: 0.5, shore: 1.5, agitation: 2.0, agitation_start: 0.7, agitation_full: 1.8, wash_m: 0.15 };
+const RATES: FoamRates = FoamRates { settled_s: 4.0, fresh_s: 0.8, crests: 0.5, shore: 1.5, agitation: 2.0, agitation_start: 0.7, agitation_full: 1.8, wash_m: 0.15, contact: 0.7, contact_rate: 4.0, contact_still: 0.35, contact_full_mps: 1.5, contact_cover: 0.45 };
 
 struct Field {
     device: wgpu::Device,
@@ -40,6 +40,7 @@ struct Field {
     shore: Option<Vec<u8>>,
     slope: f32,
     baked: Option<Arc<sf_water::ShoreField>>,
+    rates: FoamRates,
 }
 
 fn bytes<T: ShaderType + WriteInto>(v: &T) -> Vec<u8> {
@@ -76,7 +77,7 @@ impl Field {
         };
         let held = texture(wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC);
         let next = texture(wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC);
-        Some(Self { device, queue, pipeline, held, next, windows: [None; 2], origin: DVec3::ZERO, map, sources: Vec::new(), water: WaterParams::default(), sea: false, displacement: None, shore: None, slope: 0.0, baked: None })
+        Some(Self { device, queue, pipeline, held, next, windows: [None; 2], origin: DVec3::ZERO, map, sources: Vec::new(), water: WaterParams::default(), sea: false, displacement: None, shore: None, slope: 0.0, baked: None, rates: RATES })
     }
 
     fn float_texture(&self, size: u32, layers: &[Vec<f32>]) -> wgpu::TextureView {
@@ -98,7 +99,7 @@ impl Field {
     fn tick(&mut self, window: Window) {
         let buffer = |contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
         let place = TickPlace { origin: self.origin, tier: 0, window, held: self.windows, map: Laid { window: self.map.window, base: self.map.base }, sea: self.sea, sources: u32::try_from(self.sources.len()).unwrap() };
-        let tick = buffer(&bytes(&FoamTick::new(&place, DT, &RATES)), wgpu::BufferUsages::UNIFORM);
+        let tick = buffer(&bytes(&FoamTick::new(&place, DT, &self.rates)), wgpu::BufferUsages::UNIFORM);
         let params = buffer(&bytes(&self.water), wgpu::BufferUsages::UNIFORM);
         let mut list: Vec<_> = self.sources.iter().map(|s| s.gpu(self.origin)).collect();
         list.resize(list.len().max(1), crate::foam_field::FoamSourceGpu::default());
@@ -299,8 +300,8 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         rain: [bevy_math::Vec4::ZERO; 2],
         flow: [bevy_math::Vec4::ZERO; 6],
         fall: [bevy_math::Vec4::ZERO; 2],
-        foam: [bevy_math::Vec4::ZERO; 4],
-        foam_field: [bevy_math::Vec4::ZERO; 3], reactive: [bevy_math::Vec4::ZERO; 2],
+        foam: [bevy_math::Vec4::ZERO; 5],
+        foam_field: [bevy_math::Vec4::ZERO; 4], reactive: [bevy_math::Vec4::ZERO; 2],
         below: bevy_math::Vec4::ZERO,
         caustics: crate::WaterCausticsSlots::default(),
     };
@@ -553,12 +554,14 @@ fn the_contact_foam_is_still_there_in_the_carried_arm() {
         // Screen-space contact: depth of the water seen behind the surface, against the look's reach, in the textured arm too.
         "let vertical = select(1e6, path * abs(V.y), valid && path < 1e5);",
         "let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam) * select(0.0, 1.0, trains), 0.0));",
-        "foam = 1.0 - (1.0 - foam) * (1.0 - t.coverage);",
+        "foam = 1.0 - (1.0 - foam) * (1.0 - t.bore) * (1.0 - edge);",
         // What it makes in place stays by what the carried foam does not know, and the contact against objects joins it.
         "foam = foam * (1.0 - c.share) + c.foam.x;",
         "if valid && c.share > 0.0 && look.contact > 1e-3 {",
         "let line = 1.0 - smoothstep(0.0, look.contact, abs(in.world_position.y - seen));",
-        "foam = 1.0 - (1.0 - foam) * (1.0 - against);",
+        "foam = max(foam, against);",
+        // Never more than the cover, so the texture stays torn (`foam_gpu_tests.rs` measures how much it then covers).
+        "let against = min(water.foam_field3.z * moves, water.foam_field4.y) * standing * line * c.share;",
     ];
     for line in contact {
         assert!(src.contains(line), "the contact foam changed: {line}");
@@ -605,4 +608,58 @@ fn a_falls_foot_makes_foam_that_drifts_off_with_the_current_and_none_on_dry_grou
         dry.tick(window);
     }
     assert!(dry.patch().0 < 1e-9, "foam on dry ground");
+}
+
+/// Foam against a thing in the water (`sf_water::Cover::map`, the solid edge of a texel): a post in still water keeps a little, in a
+/// current more, with a trail behind it and nothing before it; on the sea the swell counts. Each of its settings changes it.
+#[test]
+fn a_post_makes_foam_in_still_water_and_a_trail_in_a_current() {
+    let window = Window::around(DVec2::ZERO, 0.25, SIZE);
+    let post = |speed: f32, sea: bool| {
+        // One texel of 1 m with a post 0.3 m wide, upstream of the middle.
+        let mut m = map(64, |_| [2.0, 1.0, speed, 0.0, 0.0]);
+        for (i, c) in (0u32..).zip(m.layers[1].as_chunks_mut::<4>().0) {
+            let p = m.window.centre(i % 64, i / 64);
+            c[1] = f32::from(u8::from(sea));
+            c[2] = if p.distance(DVec2::new(-3.5, 0.5)) < 0.5 { 0.3 } else { 0.0 };
+        }
+        m
+    };
+    let Some(mut f) = Field::new(post(0.0, false)) else { return };
+    let run = |f: &mut Field, m: CoverMap, rates: FoamRates| {
+        (f.map, f.rates, f.windows) = (m, rates, [None; 2]);
+        for _ in 0..600 {
+            f.tick(window);
+        }
+        let v = f.read();
+        let sum = |low: f64, high: f64| (0u32..).zip(&v).filter(|(i, _)| (low..high).contains(&window.centre(i % SIZE, 0).x)).map(|(_, t)| f64::from(t[0])).sum::<f64>();
+        let most = v.iter().map(|t| t[0]).fold(0.0, f32::max);
+        // All of it, before the post, at 1 to 3 m behind it; the most in one place.
+        (sum(-99.0, 99.0), sum(-99.0, -5.0), sum(-2.5, -0.5), most)
+    };
+    let still = run(&mut f, post(0.0, false), RATES);
+    let moving = run(&mut f, post(1.0, false), RATES);
+    println!("a post: still {still:.2?}, at 1 m/s {moving:.2?} (all, before it, 1 to 3 m behind it, the most)");
+    assert!(still.3 > 0.1 && still.1 < 1e-6 && still.2 < 1e-6, "{still:?}");
+    let hard = run(&mut f, post(1.0, false), FoamRates { contact: 1.0, contact_rate: 30.0, ..RATES });
+    assert!(hard.3 <= RATES.contact_cover + 1e-3 && hard.3 > 0.3, "however fast it is made, never a solid line: {hard:?}");
+    assert!(moving.0 > 2.0 * still.0 && moving.2 > 1.0 && moving.1 < 1e-3, "{moving:?}");
+    for (what, rates) in [
+        ("contact", FoamRates { contact: 0.0, ..RATES }),
+        ("rate", FoamRates { contact_rate: 0.0, ..RATES }),
+        ("still", FoamRates { contact_still: 0.0, ..RATES }),
+    ] {
+        assert!(run(&mut f, post(0.0, false), rates).0 < 1e-6, "{what} at 0: no foam in still water");
+    }
+    // The sea: calm it has the still water's, with its swell more; none far from the post.
+    f.sea = true;
+    f.displacement = Some(vec![vec![0.0; (DISP * DISP * 4) as usize]; 2]);
+    let mut seas = Vec::new();
+    for swell in [0.0, 1.0] {
+        f.water = sea_params(0.0, None, false);
+        f.water.waves.x = swell;
+        seas.push(run(&mut f, post(0.0, true), RATES));
+    }
+    println!("a post in the sea: calm {:.2?}, swell {:.2?}", seas[0], seas[1]);
+    assert!((seas[0].0 - still.0).abs() < 0.02 * still.0 && seas[1].0 > 1.2 * seas[0].0 && seas[1].2 < 1e-6, "{seas:?}");
 }

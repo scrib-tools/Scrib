@@ -640,6 +640,14 @@
       root: Progress,
       fallback: Drop,
     ),
+    "dodge.roll.fat": (
+      graph: "humanoid",
+      candidates: [
+        (source: "quaternius_ual1", clip: "Roll"),
+      ],
+      root: Progress,
+      fallback: Drop,
+    ),
     // Guard (combat.md "C2b", the sword sheet's `guard` move): UAL2 Sword_Block (1.23 s) raises the
     // sword into a crouched guard by 0.21 s, holds it to 0.51 s (hands within 3 cm), then lowers it.
     // The raise plays once, the hold loops while Guard is down (no lowering: the move ends on
@@ -726,6 +734,11 @@
     // from Morrowind's own key poses on the actor's skeleton.
     // Backstep (ER backstep: a short hop back, no roll).
     "dodge.backstep": (
+      graph: "humanoid",
+      root: Drive,
+      fallback: Clip("pose:backstep"),
+    ),
+    "dodge.backstep.fat": (
       graph: "humanoid",
       root: Drive,
       fallback: Clip("pose:backstep"),

@@ -6,7 +6,7 @@
 //! the real world position; the prepass outputs pseudo-world positions so motion vectors (TAA,
 //! DLSS) measure the drawn motion. Math: `sf_camera::view_model` (tested there).
 //!
-//! With [`ViewModelPlugin`], every [`ViewCopy`] (module `roles`) draws its part's material
+//! With [`ViewModelPlugin`], every [`crate::ViewCopy`] (module `roles`) draws its part's material
 //! through a view-model material derived from it: one per part material handle (cached by
 //! asset id), following handle swaps (`follow_view_copies` writes [`ViewCopyMaterial`], never a
 //! `StandardMaterial` component on the copy, so other material swappers never see a copy) and
@@ -33,7 +33,7 @@ use bevy_reflect::TypePath;
 use bevy_render::render_resource::{AsBindGroup, ShaderType};
 use bevy_shader::{Shader, ShaderRef};
 
-use crate::roles::{CharacterLayerSystems, ViewCopy};
+use crate::roles::CharacterLayerSystems;
 
 const MAIN: &str = "embedded://sf_character_bevy/shaders/view_model.wesl";
 const PREPASS: &str = "embedded://sf_character_bevy/shaders/view_model_prepass.wesl";
@@ -108,7 +108,7 @@ impl MaterialExtension for ViewModel {
 /// A view copy's material: its part's `StandardMaterial` drawn as the view model.
 pub type ViewModelMaterial = ExtendedMaterial<StandardMaterial, ViewModel>;
 
-/// On a [`ViewCopy`] while [`ViewModelPlugin`] runs: the part material its
+/// On a [`crate::ViewCopy`] (and on the meshes of [`crate::ViewArms`]) while [`ViewModelPlugin`] runs: the part material its
 /// `MeshMaterial3d<ViewModelMaterial>` is derived from (written by `roles` on spawn and on the
 /// part's material swap, in place of the stock material component).
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -187,8 +187,8 @@ fn derive_base(source: &StandardMaterial) -> StandardMaterial {
 #[allow(clippy::too_many_arguments)] // a system's parameters
 pub(crate) fn derive_view_model_materials(
     mut commands: Commands,
-    changed: Query<Entity, (With<ViewCopy>, Changed<ViewCopyMaterial>)>,
-    copies: Query<&ViewCopyMaterial, With<ViewCopy>>,
+    changed: Query<Entity, Changed<ViewCopyMaterial>>,
+    copies: Query<&ViewCopyMaterial>,
     standard: Res<Assets<StandardMaterial>>,
     mut materials: ResMut<Assets<ViewModelMaterial>>,
     mut derived: ResMut<ViewModelMaterials>,

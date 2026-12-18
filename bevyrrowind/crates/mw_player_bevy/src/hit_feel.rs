@@ -66,12 +66,6 @@ struct HitFeelRecords {
     rules: EquipRules,
 }
 
-impl HitFeelRecords {
-    fn npc_materials(&self, id: &RecordId) -> Vec<TagId> {
-        npc_materials(&self.db, &self.rules, id)
-    }
-}
-
 /// The hit materials of an `NPC_` record's worn outfit, one per armour slot ([`armour_materials`]); empty
 /// without the record (a body without one is flesh all over).
 pub fn npc_materials(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<TagId> {
@@ -89,27 +83,59 @@ pub fn with_npc_worn<T>(db: &RecordDb, rules: &EquipRules, id: &RecordId, f: imp
     Some(f(&worn))
 }
 
-pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
-    app.add_message::<PlaySound>().add_systems(FixedUpdate, play_hit_sounds.after(CombatSystems::Apply));
-    if let Some(db) = db {
-        app.insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db }).add_systems(Update, dress_materials);
+/// `f` over what a dressed character wears now: the state equipment wrote over its record, else the record's own
+/// outfit ([`with_npc_worn`]); `None` without an `NPC_` record.
+pub fn with_worn_now<T>(db: &RecordDb, rules: &EquipRules, character: &Character, f: impl FnOnce(&[(EquipSlot, Item<'_>)]) -> T) -> Option<T> {
+    let Character::Record { kind, id, state } = character else { return None };
+    if &**kind != NPC_KIND {
+        return None;
+    }
+    let item = |id: &RecordId| {
+        let i = Item::find(db, &RecordId::new(id.as_str().split('#').next()?))?;
+        Some((*i.slots().first()?, i))
+    };
+    let in_hand = held_armour(db, state);
+    // A shield taken in hand, unless the record's own outfit has one there.
+    let with_held = |worn: &[(EquipSlot, Item<'_>)]| {
+        let mut all = worn.to_vec();
+        for (slot, i) in in_hand.iter().filter_map(item) {
+            if all.iter().all(|(s, _)| *s != slot) {
+                all.push((slot, i));
+            }
+        }
+        f(&all)
+    };
+    match &state.worn {
+        Some(ids) => Some(with_held(&ids.iter().filter_map(item).collect::<Vec<_>>())),
+        None => with_npc_worn(db, rules, id, with_held),
     }
 }
 
-/// A combatant without materials takes its avatar's (`flesh` all over without an `NPC_` record).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// The armour among what a character was given to hold (a shield; `CharacterState::held`).
+pub(crate) fn held_armour(db: &RecordDb, state: &sf_character::CharacterState) -> Vec<RecordId> {
+    let held = state.held.iter().flatten().map(|h| &h.item);
+    held.filter(|id| matches!(Item::find(db, id), Some(Item::Armor(_)))).cloned().collect()
+}
+
+pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
+    app.add_message::<PlaySound>().add_systems(FixedUpdate, play_hit_sounds.after(CombatSystems::Apply));
+    if let Some(db) = db {
+        app.insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db }).add_systems(Update, dress_materials.after(crate::poise::redress_on_change));
+    }
+}
+
+/// A combatant without materials, or whose outfit changed (BG-308), takes its avatar's (`flesh` all over without an `NPC_`
+/// record).
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn dress_materials(
     mut commands: Commands,
     records: Res<HitFeelRecords>,
     dressed: crate::npc_fighters::Dressed,
-    bodies: Query<Entity, (With<Combatant>, Without<HitMaterial>)>,
+    bodies: Query<Entity, (With<Combatant>, Or<(Without<HitMaterial>, Changed<crate::poise::DressedIn>)>)>,
 ) {
     for body in &bodies {
         let Some((_, character)) = dressed.of(body) else { continue };
-        let materials = match character {
-            Character::Record { kind, id, .. } if &**kind == NPC_KIND => records.npc_materials(id),
-            _ => Vec::new(),
-        };
+        let materials = with_worn_now(&records.db, &records.rules, character, |worn| armour_materials(&records.rules, worn)).unwrap_or_default();
         commands.entity(body).insert(HitMaterial { body: materials, guard: None });
     }
 }

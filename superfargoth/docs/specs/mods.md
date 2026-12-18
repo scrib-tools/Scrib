@@ -111,6 +111,8 @@ RON (TOML accepted for simple cases) with explicit operations, per §6.1:
 // records/items.ron
 [
   define(kind: "item.light", id: "better_lanterns/lantern_blue", value: ( name: "Blue Lantern", radius: 6.0 )),
+  // A new record that starts as another is at this point; patch it from there.
+  copy(kind: "item.light", id: "better_lanterns/lantern_old", from: "lantern_01"),
   patch(kind: "item.light", id: "lantern_01", set: { "radius": 5.0, "color": (0.9, 0.8, 0.6) }),
   patch(kind: "npc", id: "guard_01", append: { "inventory": [("lantern_01", 1)] }),
   patch(kind: "ui.column", id: "inventory.value", remove: ["width"]),

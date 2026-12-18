@@ -226,7 +226,9 @@ pub mod row {
     pub const VALLEY_DENSITY: usize = 34; // tunables: const (a row index)
     pub const VALLEY_FALLOFF: usize = 35; // tunables: const (a row index)
     pub const VALLEY_LIFT: usize = 36;
-    pub const LEN: usize = 37;
+    /// How much of the weather has sculpted clouds of its own (`WeatherFrame::own_share`).
+    pub const OWN_FORMS: usize = 37; // tunables: const (a row index)
+    pub const LEN: usize = 38;
 }
 
 /// The continuous channels of a [`WeatherFrame`]: one climate at weight 1
@@ -237,6 +239,8 @@ pub struct ClimateRow {
     pub ch: [f32; row::LEN],
     /// The heaviest precipitation kind's look (`None`: dry).
     pub look: Option<PrecipLook>,
+    /// The sculpted clouds its weather brings itself (`WeatherFrame::own_forms`).
+    pub own_forms: Option<sf_atmos::OwnForms>,
 }
 
 impl Default for ClimateRow {
@@ -304,8 +308,10 @@ impl ClimateRow {
                 f.valley.density,
                 f.valley.falloff,
                 f.valley.lift,
+                frame.own_share,
             ],
             look: heaviest.1,
+            own_forms: frame.own_forms,
         }
     }
 
@@ -334,7 +340,8 @@ pub struct MapTexel {
     /// Precipitation extinction and its extinction-weighted tint (rgb), all per **km** (heavy
     /// rain ≈ 2/km: well inside f16 and `MAP_EPSILON`'s reach): the distant shafts (`WE4d`).
     pub d: [f32; 4],
-    /// The valley fog: extinction per **km** (as D), falloff and lift, meters. The fog map reads it.
+    /// The valley fog: extinction per **km** (as D), falloff and lift, meters (the fog map reads them); how much of the weather
+    /// has sculpted clouds of its own (the clouds read it).
     pub e: [f32; 4],
     /// The heaviest precipitation's look.
     pub look: Option<PrecipLook>,
@@ -343,7 +350,7 @@ pub struct MapTexel {
 impl MapTexel {
     pub fn from_row(r: &ClimateRow) -> Self {
         use row::{
-            BASE, CIRRUS, CLOUD_TYPE, COVERAGE, DENSITY, DIMMING, EROSION, FOG_DENSITY, PRECIP, PRECIP_EXTINCTION, PRECIP_TINT_B, PRECIP_TINT_G,
+            BASE, CIRRUS, CLOUD_TYPE, COVERAGE, DENSITY, DIMMING, EROSION, FOG_DENSITY, OWN_FORMS, PRECIP, PRECIP_EXTINCTION, PRECIP_TINT_B, PRECIP_TINT_G,
             PRECIP_TINT_R, STORM, THICKNESS, VALLEY_DENSITY, VALLEY_FALLOFF, VALLEY_LIFT, WETNESS,
         };
         let ch = &r.ch;
@@ -352,7 +359,7 @@ impl MapTexel {
             b: [ch[BASE], ch[THICKNESS], ch[DENSITY], ch[EROSION]],
             c: [ch[CIRRUS], ch[PRECIP], ch[FOG_DENSITY], ch[DIMMING]],
             d: [ch[PRECIP_EXTINCTION], ch[PRECIP_TINT_R], ch[PRECIP_TINT_G], ch[PRECIP_TINT_B]].map(|x| x * 1000.0),
-            e: [ch[VALLEY_DENSITY] * 1000.0, ch[VALLEY_FALLOFF], ch[VALLEY_LIFT], 0.0],
+            e: [ch[VALLEY_DENSITY] * 1000.0, ch[VALLEY_FALLOFF], ch[VALLEY_LIFT], ch[OWN_FORMS]],
             look: r.look,
         }
     }
@@ -681,8 +688,8 @@ impl WeatherMap {
     }
 
     fn blend(climates: &[ClimateIx], rows: &[ClimateRow], site: &[(ClimateIx, f32)]) -> ClimateRow {
-        let mut out = ClimateRow { ch: [0.0; row::LEN], look: None };
-        let mut heaviest = 0.0;
+        let mut out = ClimateRow { ch: [0.0; row::LEN], look: None, own_forms: None };
+        let (mut heaviest, mut own) = (0.0, 0.0);
         let total: f32 = site.iter().filter(|(c, w)| *w > 0.0 && climates.binary_search(c).is_ok()).map(|e| e.1).sum();
         if total <= 0.0 {
             return ClimateRow::default();
@@ -700,6 +707,10 @@ impl WeatherMap {
             if r.look.is_some() && r.ch[row::PRECIP] * w > heaviest {
                 heaviest = r.ch[row::PRECIP] * w;
                 out.look = r.look;
+            }
+            if r.own_forms.is_some() && r.ch[row::OWN_FORMS] * w > own {
+                own = r.ch[row::OWN_FORMS] * w;
+                out.own_forms = r.own_forms;
             }
         }
         out

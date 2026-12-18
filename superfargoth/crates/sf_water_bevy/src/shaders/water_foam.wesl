@@ -63,6 +63,12 @@ fn foam_cut(pattern: f32, amount: f32, soft: f32) -> f32 {
     return smoothstep(t - soft, t + soft, pattern);
 }
 
+// How thick the foam stands where it covers: 0 at the edge of its holes, 1 at the picture's brightest ridges. Twin
+// `sf_water::foam_pattern::thickness`.
+fn foam_thick(pattern: f32, amount: f32) -> f32 {
+    return saturate((pattern - 1.0 + amount) / max(amount, 1e-3));
+}
+
 // `amount` of foam (share of the surface), `fresh` 1 = just made, at render-space `xz` (pixel derivatives `dx`, `dy`, m) seen
 // along `to_eye`. Moving water carries two copies (`offsets` m, `weights` summing to 1): twin `foam_pattern::share`.
 fn foam_look(p: WaterParams, tex: texture_2d<f32>, s: sampler, xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, offsets: array<vec2<f32>, 2>, weights: vec2<f32>, taps: u32, amount: f32, fresh: f32, to_eye: vec3<f32>) -> Foam {
@@ -74,12 +80,15 @@ fn foam_look(p: WaterParams, tex: texture_2d<f32>, s: sampler, xz: vec2<f32>, dx
     // Tiles one pixel spans: past a share of a tile the pattern averages away and the covered share itself shows.
     let spans = max(length(dx), length(dy)) * per_m;
     let detail = 1.0 - smoothstep(0.06, 0.25, spans);
+    // The picture's own greys stay in the foam: thin film lets the water through, ridges are white (0 = one flat white).
+    let grain = p.foam_look5.x;
     var open = 1.0;
     var slope = vec2(0.0);
     for (var k = 0u; k < taps; k++) {
         let a = 1.0 - pow(1.0 - min(saturate(amount), 0.9999), weights[k]);
         let t = foam_tiles(p, tex, s, fract((p.shore3.zw + xz + carried[k]) / 1024.0), dx * per_m * blur, dy * per_m * blur);
-        let c = mix(a, foam_cut(t.x, a, soft), detail);
+        // (Far away: what that comes to on average, half the thickness.)
+        let c = mix(a * (1.0 - 0.5 * grain), foam_cut(t.x, a, soft) * mix(1.0, foam_thick(t.x, a), grain), detail);
         open *= 1.0 - c;
         slope += weights[k] * c * t.yz;
     }

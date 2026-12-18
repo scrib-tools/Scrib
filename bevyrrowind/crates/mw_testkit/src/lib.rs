@@ -113,6 +113,43 @@ pub fn last_humanoid() -> Option<Arc<AnimAsset>> {
     LAST_HUMANOID.clone()
 }
 
+static LAST_FIRST_PERSON: LazyLock<Option<Arc<AnimAsset>>> = LazyLock::new(|| {
+    let baked = bake()?;
+    let library = mw_bake::anim::AnimLibrary::new(baked.store.clone(), baked.manifest.clone());
+    match library.load(FIRST_PERSON_SKELETON, mw_graphs::Template::FirstPerson.path()) {
+        Ok(a) => Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset"))),
+        Err(e) => {
+            println!("SKIPPED: no first-person set in the last bake: {e}");
+            None
+        }
+    }
+});
+
+/// The stock first-person skeleton.
+pub const FIRST_PERSON_SKELETON: &str = "meshes/base_anim.1st.nif";
+
+/// The last bake's first-person graph on its skeleton with every clip (`None`, printed: not in the bake, or no bake).
+pub fn last_first_person() -> Option<Arc<AnimAsset>> {
+    bake()?;
+    LAST_FIRST_PERSON.clone()
+}
+
+/// The beast races' first-person skeleton.
+pub const FIRST_PERSON_BEAST: &str = "meshes/base_animkna.1st.nif";
+
+/// The last bake's first-person graph on the beast races' skeleton, loaded per call (`None`, printed: not in the bake).
+pub fn last_first_person_beast() -> Option<Arc<AnimAsset>> {
+    let baked = bake()?;
+    let library = mw_bake::anim::AnimLibrary::new(baked.store.clone(), baked.manifest.clone());
+    match library.load(FIRST_PERSON_BEAST, mw_graphs::Template::FirstPerson.path()) {
+        Ok(a) => Some(Arc::new(AnimAsset::new(a.skeleton, a.graph, a.clips).expect("an animation asset"))),
+        Err(e) => {
+            println!("SKIPPED: no first-person set for beasts in the last bake: {e}");
+            None
+        }
+    }
+}
+
 type BodySlot = Arc<OnceLock<Option<Arc<AnimAsset>>>>;
 static BODIES: LazyLock<Mutex<BTreeMap<String, BodySlot>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 

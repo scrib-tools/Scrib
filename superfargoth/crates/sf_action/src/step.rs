@@ -241,6 +241,9 @@ pub struct ActionOutput {
     /// move): the input shell resolves a shared tap/hold button as its tap on press while its tap
     /// class is in here, since its hold can't start mid-move ([`crate::InputSampler::set_buffering`]).
     pub buffering: ClassSet,
+    /// The stick steers the body at the end of this tick: free movement, on the ground, in the air or
+    /// in the water, and no clip or traversal has it ([`crate::InputSampler::set_free`]).
+    pub steers: bool,
     /// Warp owner: where the body is at the end of this tick and the chain progress the graph plays.
     pub warp: Option<WarpOutput>,
     /// Clip owner: this tick's root motion and yaw.
@@ -612,7 +615,8 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     // A move with `move_scale` below 1 walks at most, slowed (C32: drinking, aiming).
     let lock = lock_facing(sense, facts.mode).or_else(|| view_facing(p, cmd, sense, facts.mode));
     let scale = cur.map_or(1.0, |i| rules.at(i).rule.move_scale);
-    out.intent = match (sense.swim, stick_active, cur.is_none_or(|i| steers(rules.at(i)))) {
+    out.steers = cur.is_none_or(|i| steers(rules.at(i)));
+    out.intent = match (sense.swim, stick_active, out.steers) {
         (Some(swim), _, true) => {
             let mut it = swim_intent(p, facts.mode, stick_active.then_some(stick), cmd, swim.below_top, sense.yaw, lock);
             it.desired_velocity *= scale;

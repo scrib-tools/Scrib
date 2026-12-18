@@ -18,7 +18,7 @@ Kit(
       Choice( id: "dummy_armour", label: "Dummy armour", action: "dummy_armour", options: ["own", "bare", "full heavy"], key: "Alt+7" ),
       Toggle( id: "poise", label: "Poise pools", action: "poise", key: "Alt+9" ),
       Readout( id: "dummy_pool", label: "Dummy poise", action: "dummy_pool" ),
-      Choice( id: "my_armour", label: "My armour", action: "my_armour", options: ["own", "bare", "glass", "bonemold", "ebony", "daedric"], key: "Alt+8" ),
+      Choice( id: "my_armour", label: "My armour", action: "my_armour", options: ["own", "bare", "glass (light)", "bonemold (medium)", "ebony (heavy)", "daedric (over)"], key: "Alt+8" ),
       Readout( id: "my_load", label: "My load", action: "my_load" ),
     ]),
     ( name: "Bars", rows: [
@@ -56,8 +56,13 @@ Kit(
     ]),
     ( id: "CB-19", look_for: "Armour tab: My armour through glass, bonemold, ebony, daedric", questions: [
       "Mash Shift with a direction in glass, then bonemold, then ebony: is the roll shorter and slower to recover at each step, each still worth using?",
-      "Daedric ('over roll'): Shift does nothing; is that a fair price for the heaviest set?",
+      "Daedric: is the fat roll a fair price for the heaviest set?",
       "In ebony, do the partner's light blows land without staggering you, where bare they stagger you at once?",
+    ]),
+    ( id: "CB-20", look_for: "Armour tab: My armour from glass to daedric (My load names the roll); a pad for the last question", questions: [
+      "Does Shift sprint at once when you run, and does a quick tap still roll, also locked on (MMB) and from a crouch without standing up first?",
+      "Are the four rolls clearly different, daedric dropping on its back and slow to get up?",
+      "Pad: is there a thud in the hands when the daedric body hits the ground, a lighter one in ebony, none in glass and bonemold?",
     ]),
     ( id: "CB-22", look_for: "Armour tab: Poise pools off; light x3, heavy x2 on the partner; Push tab: Hit push 0 = clip alone, 1 = Delirium", questions: [
       "Does every light blow shove the partner's upper body along the blow, then bring it back to its stance with no pop?",

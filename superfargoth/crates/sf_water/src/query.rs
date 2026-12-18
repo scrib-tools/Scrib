@@ -218,6 +218,7 @@ pub struct WorldspaceWater {
     unbounded: Vec<u32>,
     bvh: Arc<Bvh>,
     bed: Option<Arc<dyn BedHeights>>,
+    solids: Option<Arc<crate::solids::SolidTiles>>,
     waves: Option<WaveTwin>,
     shore: Option<Arc<crate::ShoreField>>,
     shore_waves: Option<crate::ShoreWaves>,
@@ -248,6 +249,7 @@ impl WorldspaceWater {
             bodies: Arc::new(bodies),
             unbounded,
             bed: None,
+            solids: None,
             waves: None,
             shore: None,
             shore_waves: None,
@@ -272,6 +274,7 @@ impl WorldspaceWater {
             unbounded: self.unbounded.clone(),
             bvh: self.bvh.clone(),
             bed: self.bed.clone(),
+            solids: self.solids.clone(),
             flows: self.flows.clone(),
             networks: self.networks.clone(),
             network_bvh: self.network_bvh.clone(),
@@ -368,6 +371,16 @@ impl WorldspaceWater {
     pub fn set_bed(&mut self, bed: Option<Arc<dyn BedHeights>>) {
         self.bed = bed;
         self.revision += 1;
+    }
+
+    /// What stands in the water (posts, quays, walls): the water foams against it (`Cover::map`).
+    pub fn set_solids(&mut self, solids: Option<Arc<crate::solids::SolidTiles>>) {
+        self.solids = solids;
+        self.revision += 1;
+    }
+
+    pub fn solids(&self) -> Option<&Arc<crate::solids::SolidTiles>> {
+        self.solids.as_ref()
     }
 
     /// The ocean wave twin (sampled by bodies whose `waves.first_cascade` is 0).

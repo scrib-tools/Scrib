@@ -143,6 +143,10 @@ pub struct WeatherFrame {
     /// (`sky.wind`; `sf_wind_bevy::WindField.state.wind`).
     pub sky: Weather,
     pub clouds: CloudWeather,
+    /// The sculpted clouds its weathers bring themselves ([`crate::CloudTerms::forms`]): the heaviest such weather's, and how
+    /// much of the sky's weather has some, 0..1.
+    pub own_forms: Option<sf_atmos::OwnForms>,
+    pub own_share: f32,
     /// Weather part of the fog; look fields are `FogSettings::default()`.
     pub fog: FogSettings,
     pub precip: Vec<PrecipFrame>,
@@ -170,6 +174,8 @@ impl Default for WeatherFrame {
         Self {
             sky: Weather::default(),
             clouds: CloudWeather { coverage: 0.0, cirrus: 0.0, ..CloudWeather::default() },
+            own_forms: None,
+            own_share: 0.0, // tunables: const (runtime state: no weather)
             fog: FogSettings::default(),
             precip: Vec::new(),
             surface: SurfaceRates::default(),
@@ -247,6 +253,9 @@ pub fn evaluate(book: &WeatherBook, state: &WeatherState, input: &WeatherInput) 
 #[derive(Default)]
 struct Acc {
     clouds: CloudTerms,
+    /// Weight of the weathers with sculpted clouds of their own, and the heaviest one's.
+    w_own: f32,
+    own: Option<(sf_atmos::OwnForms, f32)>,
     fog: FogTerms,
     haze: f32,
     dust: f32,
@@ -315,6 +324,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
         let d = WeatherFrame::default();
         frame.sky = d.sky;
         frame.clouds = d.clouds;
+        (frame.own_forms, frame.own_share) = (None, 0.0);
         frame.fog = d.fog;
         frame.surface = d.surface;
         frame.lightning_per_hour = 0.0;
@@ -348,6 +358,12 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
                 acc.clouds.density += (deck.density - rec.clouds.density) * w[CLOUDS];
             }
             acc.w_clouds += w[CLOUDS];
+            if let Some(own) = bp.own_forms {
+                acc.w_own += w[CLOUDS];
+                if acc.own.is_none_or(|(_, heaviest)| w[CLOUDS] > heaviest) {
+                    acc.own = Some((own, w[CLOUDS]));
+                }
+            }
             acc.haze += rec.sky.haze * by_hour(&rec.sky.haze_by_hour, input.hour_of_day) * w[SKY];
             acc.dust += rec.sky.dust * w[SKY];
             acc.dust_tint += rec.sky.dust_tint * w[SKY];
@@ -442,6 +458,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     let mut clouds = acc.clouds;
     scale!(clouds, nc; coverage, cloud_type, density, wetness, storm, erosion, base, thickness, speed, cirrus, cirrus_height);
     frame.clouds = clouds.to_weather(direction);
+    (frame.own_forms, frame.own_share) = (acc.own.filter(|o| o.1 > 0.0).map(|o| o.0), acc.w_own * nc);
     let mut fog = acc.fog;
     scale!(fog, nf; height_density, bank_density, height_falloff, height_base, bank_falloff, bank_coverage, albedo, phase_g, ambient);
     scale!(fog.valley, nf; density, falloff, lift);
@@ -498,6 +515,7 @@ fn zero_clouds() -> CloudTerms {
         speed: 0.0,
         cirrus: 0.0,
         cirrus_height: 0.0,
+        forms: None,
     }
 }
 

@@ -182,6 +182,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam::WATER_FOAM_AIR,
     &foam::WATER_FOAM_AIR_DEPTH_M,
     &foam::WATER_FOAM_BLEND_EXPONENT,
+    &foam::WATER_FOAM_GRAIN,
     &foam_field::WATER_FOAM_FIELD,
     &foam_field::WATER_FOAM_TEXEL_M,
     &foam_field::WATER_FOAM_FAR_TEXEL_M,
@@ -196,6 +197,10 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam_field::WATER_FOAM_WASH_M,
     &foam_field::WATER_FOAM_CONTACT,
     &foam_field::WATER_FOAM_CONTACT_FULL_MPS,
+    &foam_field::WATER_FOAM_CONTACT_STILL,
+    &foam_field::WATER_FOAM_CONTACT_RATE,
+    &foam_field::WATER_FOAM_CONTACT_COVER,
+    &foam_field::WATER_FOAM_CONTACT_SLOPE,
     &reactive::WATER_REACTIVE,
     &reactive::WATER_REACTIVE_STRENGTH,
     &reactive::WATER_REACTIVE_LASTS_S,
@@ -1292,9 +1297,9 @@ struct Shared<'a> {
     /// The falling water's uniform slots this frame (`fall::slots`; read only on falling sheets).
     fall: [Vec4; 2],
     /// The foam's uniform slots this frame (`foam::slots`; all zero: the foam before).
-    foam: [Vec4; 4],
+    foam: [Vec4; 5],
     /// Where the carried foam's tiers lie ([`foam_field::FoamField::slots`]; zero: none).
-    foam_field: [Vec4; 3],
+    foam_field: [Vec4; 4],
     /// Where the reacting window lies ([`reactive::ReactiveWater::slots`]; zero: calm).
     reactive: [Vec4; 2],
     /// The surface seen from below (U2, `WaterBelow::slot`): (light rgb, on).
@@ -1406,9 +1411,11 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         foam_look2: s.foam[1],
         foam_look3: s.foam[2],
         foam_look4: s.foam[3],
+        foam_look5: s.foam[4],
         foam_field: s.foam_field[0],
         foam_field2: s.foam_field[1],
         foam_field3: s.foam_field[2],
+        foam_field4: s.foam_field[3],
         reactive: s.reactive[0],
         reactive2: s.reactive[1],
         regions,

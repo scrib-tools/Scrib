@@ -245,6 +245,11 @@ pub(crate) struct CloudUniform {
     form_slots: u32,
     form_cells: u32,
     form_fill: f32,
+    /// The sun on the forms, x the deck's (`sf_atmos::forms::form_sun`).
+    form_sun: f32,
+    /// The forms the weather brings itself: `DrawnOwnForms::uniform`.
+    form_own: Vec4,
+    form_own_look: Vec4,
 }
 
 /// Entries of the genus table.
@@ -1205,6 +1210,7 @@ fn prepare_views(
         let look2 = frame.light2.unwrap_or_else(|| crate::CloudLight2::default().0);
         // The sculpted forms once their atlas is on the GPU; the shape noise otherwise (never read then).
         let forms = frame.forms.as_ref().filter(|_| frame.noise_v2).and_then(|f| images.get(&f.atlas).map(|g| (f, &g.texture_view)));
+        let own_forms = forms.and_then(|(f, _)| f.own).map_or([Vec4::ZERO, Vec4::new(1.0, 1.0, 1.0, 0.0)], |own| own.uniform(s.weather.wind));
         let forms_view = forms.map_or(&shape.texture_view, |(_, view)| view);
         // v2 waits for its curl to reach the GPU too (the shape and detail are bound already).
         let v2_on = frame.noise_v2
@@ -1335,6 +1341,9 @@ fn prepare_views(
             form_slots: forms.map_or(0, |(f, _)| f.slots),
             form_cells: forms.map_or(1, |(f, _)| f.place.cells),
             form_fill: forms.map_or(0.0, |(f, _)| f.place.fill),
+            form_sun: forms.map_or(1.0, |(f, _)| sf_atmos::forms::form_sun(s.deck.sun, f.sun)),
+            form_own: own_forms[0],
+            form_own_look: own_forms[1],
             genus_profile: v2.genus.entries.map(|e| Vec4::from(e.profile)),
             genus_mult: v2.genus.entries.map(|e| Vec4::new(e.sharpness, e.wispiness, e.erosion, e.top_narrow)),
             genus_extra: v2.genus.entries.map(|e| Vec4::new(e.variety, e.anvil, e.form_share, e.forms.packed())),

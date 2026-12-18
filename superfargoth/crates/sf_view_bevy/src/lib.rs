@@ -20,6 +20,16 @@ pub struct Offscreen;
 /// Filter: the 3D cameras that show the game.
 pub type GameView = (With<Camera3d>, Without<Offscreen>);
 
+/// Layers no worldspace takes, inside Bevy's one inline block so that the game's own cameras stay cheap.
+pub const RESERVED_LAYERS: std::ops::RangeInclusive<usize> = OTHER_VIEWS_LAYER..=63; // tunables: const (layout: reserved render layers)
+
+/// What only the camera of a character's own eyes draws: their first-person arms.
+pub const OWN_VIEW_LAYER: usize = 62; // tunables: const (layout: a reserved render layer)
+
+/// What every camera of a world draws except the one that looks out of the character: their own head, arms and
+/// held things while they are in first person.
+pub const OTHER_VIEWS_LAYER: usize = 61; // tunables: const (layout: a reserved render layer)
+
 /// The render layer of off-screen pictures. Worldspaces take layers in pairs from 1 up, so this one is
 /// far above any that a game can have loaded at once.
 pub const OFFSCREEN_LAYER: usize = 1023; // tunables: const (layout: a reserved render layer)

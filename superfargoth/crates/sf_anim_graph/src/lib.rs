@@ -57,7 +57,7 @@ pub use sf_anim::{RootChain, RootMotionMode, RootPath, RootPose, WarpPlan, WarpP
 pub use variety::{FidgetPicker, Variety};
 pub use secondary::{CLOTH_LEG_FOLLOW, CLOTH_MAX_LOD, ClothBinding, ClothRun, Hit, SPRING_MAX_SUBSTEPS, SPRING_SUBSTEP};
 pub use instance::{
-    ActiveWarp, BindError, Binding, FootStats, GraphEvent, GraphInstance, GraphOutput, GroundSample, IkTarget, Params, StyleSel, UpdateInputs, WarpTarget,
+    ActiveWarp, BindError, Binding, EventPhase, FootStats, GraphEvent, GraphInstance, GraphOutput, GroundSample, IkTarget, Params, StyleSel, UpdateInputs, WarpTarget,
 };
 pub use slot::{LateClip, MontageClip, MontageId, MontageStatus, NoticeKind, SlotError, SlotId, SlotNotice, SlotRequest, SlotStart};
 

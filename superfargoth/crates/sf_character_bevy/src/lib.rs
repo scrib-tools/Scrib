@@ -63,6 +63,8 @@ mod pick;
 mod roles;
 mod stage;
 mod stage_double;
+mod arms_clips;
+mod view_arms;
 mod view_model;
 #[cfg(test)]
 mod shader_tests;
@@ -87,6 +89,8 @@ pub use stage_double::StageDouble;
 pub use roles::{CharacterLayerSystems, PartRole, RoleLayer, RoleLayers, ShadowLayers, ViewCopy};
 pub use sf_character::ViewRole;
 pub use sf_records::RecordId;
+pub use arms_clips::{ArmChain, ArmsClips, ArmsPlay, ArmsPoser, StridePose, ViewReach};
+pub use view_arms::{ArmsBody, ArmsProp, ArmsReady, ArmsTrail, ViewArms, ViewArmsSystems, camera_layers, carry_pose, match_joints};
 pub use view_model::{ViewCopyMaterial, ViewModel, ViewModelMaterial, ViewModelMaterials, ViewModelPlugin, ViewModelSettings, ViewModelUniform};
 
 /// `render.skin.skip_unchanged`: `bevy_pbr::SkinUploadSettings::skip_unchanged` (vendored `skin.rs`
@@ -524,9 +528,13 @@ impl Plugin for SfCharacterPlugin {
             .add_systems(PostUpdate, cloth::write_cloth_joints.in_set(AnimSystems::Apply))
             .add_systems(
                 Update,
-                (apply_settings, request_builds, finish_builds, held::sync_held, held::apply_readiness).chain().in_set(CharacterSystems),
+                (apply_settings, request_builds, finish_builds, held::sync_held, held::apply_readiness, (view_arms::request_arms, view_arms::finish_arms, view_arms::sync_arms_props).chain()).chain().in_set(CharacterSystems),
             )
             .add_systems(PostUpdate, drive_character_morphs.after(AnimSystems::Apply))
+            .add_systems(
+                PostUpdate,
+                view_arms::pose_arms.in_set(ViewArmsSystems).after(AnimSystems::Apply).before(bevy_transform::TransformSystems::Propagate),
+            )
             .configure_sets(PostUpdate, CharacterLayerSystems.before(bevy_camera::visibility::VisibilitySystems::CheckVisibility))
             .add_systems(PostUpdate, (roles::sync_role_layers, roles::follow_view_copies).chain().in_set(CharacterLayerSystems))
             .add_systems(
@@ -658,15 +666,21 @@ impl Shared {
         Arc::clone(lock(&self.rigs).entry(key.to_owned()).or_insert_with(|| Arc::new(rig)))
     }
 
-    /// Step 1 of the module docs (runs on a task).
-    fn build(&self, spec: &Character, bodies: SmoothBodies, roles: bool, force: bool) -> Result<Built, String> {
-        let recipe = match spec {
+    /// Step 1 of the module docs (runs on a task). [`View::FirstPerson`]: the recipe's first-person
+    /// arms alone, on their own skeleton, with nothing held ([`ViewArms`]).
+    fn build(&self, spec: &Character, view: View, bodies: SmoothBodies, roles: bool, force: bool) -> Result<Built, String> {
+        let mut recipe = match spec {
             Character::Record { kind, id, state } => self.content.source().recipe(kind, id, state).map_err(|e| e.to_string())?,
             Character::Recipe(recipe) => (**recipe).clone(),
         };
+        if view == View::FirstPerson {
+            let arms = recipe.first_person.as_ref().ok_or("the recipe has no first-person arms")?;
+            (recipe.skeleton, recipe.graph) = (arms.skeleton.clone(), arms.graph.clone());
+            recipe.held.clear();
+        }
         let animation = self.animation(&recipe)?;
         let parts = self.content.parts();
-        let outfit = resolve_recipe(parts, self.content.slots(), &recipe, View::ThirdPerson).map_err(|e| e.to_string())?;
+        let outfit = resolve_recipe(parts, self.content.slots(), &recipe, view).map_err(|e| e.to_string())?;
         let key = OutfitCacheKey { skeleton: recipe.skeleton.as_str().to_owned(), outfit: outfit.key, lod: 0, shape: recipe.shape.key(), bodies, roles };
         let held = recipe.held.iter().map(|item| self.held(item)).collect();
         let resident = self.resident.read().unwrap_or_else(PoisonError::into_inner).contains(&key);
@@ -690,7 +704,8 @@ impl Shared {
         }
         // Cloth parts (module `cloth`): rebound onto their lattice joints.
         let cloth_parts: Vec<Option<Arc<cloth::ClothPart>>> =
-            owned.iter().map(|(cooked, part, _, id)| self.cloth_part(&recipe, &animation, id, cooked, part)).collect();
+            // The arms' sleeves are drawn as authored: cloth steps in the character's own body.
+            owned.iter().map(|(cooked, part, _, id)| (view == View::ThirdPerson).then(|| self.cloth_part(&recipe, &animation, id, cooked, part))?).collect();
         let mut assembly: Vec<AssemblyPart<'_>> =
             owned.iter().zip(&groups).map(|((cooked, part, _, _), &group)| AssemblyPart { group, ..AssemblyPart::new(cooked, Some(*part)) }).collect();
         let lod = usize::from(key.lod);
@@ -741,7 +756,7 @@ impl Shared {
 fn spawn_build(shared: &Arc<Shared>, spec: &Character, bodies: SmoothBodies, roles: bool, force: bool) -> CharacterBuild {
     let shared = Arc::clone(shared);
     let spec = spec.clone();
-    CharacterBuild(AsyncComputeTaskPool::get().spawn(async move { shared.build(&spec, bodies, roles, force) }))
+    CharacterBuild(AsyncComputeTaskPool::get().spawn(async move { shared.build(&spec, View::ThirdPerson, bodies, roles, force) }))
 }
 
 /// A role's merge group ([`AssemblyPart::group`]).
@@ -810,6 +825,34 @@ fn upload(
         cloth: Vec::new(),
         ready_frame: frame + SETTLE_FRAMES,
     })
+}
+
+/// A build's GPU assets: the cached ones, else uploaded into the cache. `None`: evicted between the
+/// task's look and now, so it must be assembled after all.
+#[allow(clippy::too_many_arguments)]
+fn outfit_assets(
+    built: &Built,
+    shared: &Shared,
+    cache: &mut OutfitCache,
+    stats: &mut CharacterStats,
+    server: &AssetServer,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    inverse: &mut Assets<SkinnedMeshInverseBindposes>,
+    frame: u32,
+) -> Result<Option<Arc<OutfitAssets>>, OutfitMeshError> {
+    if let Some(found) = cache.entries.get(&built.key) {
+        stats.cache_hits += 1;
+        return Ok(Some(Arc::clone(found)));
+    }
+    let Some(outfit) = &built.outfit else { return Ok(None) };
+    stats.cache_misses += 1;
+    let mut assets = upload(outfit, built.key.roles, shared.content.as_ref(), cache, server, meshes, materials, inverse, frame)?;
+    assets.cloth.clone_from(&built.cloth);
+    let assets = Arc::new(assets);
+    cache.entries.insert(built.key.clone(), Arc::clone(&assets));
+    shared.resident.write().unwrap_or_else(PoisonError::into_inner).insert(built.key.clone());
+    Ok(Some(assets))
 }
 
 /// Drops cache entries no character holds, beyond the capacity.
@@ -886,30 +929,17 @@ fn finish_builds(
                 report.guard.reverted.len()
             );
         }
-        let assets = if let Some(found) = cache.entries.get(&built.key) {
-            stats.cache_hits += 1;
-            Arc::clone(found)
-        } else if let Some(outfit) = &built.outfit {
-            stats.cache_misses += 1;
-            match upload(outfit, built.key.roles, shared.content.as_ref(), &mut cache, &server, &mut meshes, &mut materials, &mut inverse, frame.0) {
-                Ok(assets) => {
-                    let mut assets = assets;
-                    assets.cloth.clone_from(&built.cloth);
-                    let assets = Arc::new(assets);
-                    cache.entries.insert(built.key.clone(), Arc::clone(&assets));
-                    shared.resident.write().unwrap_or_else(PoisonError::into_inner).insert(built.key.clone());
-                    assets
-                }
-                Err(e) => {
-                    log::warn!("character {spec:?}: {e}");
-                    stats.failed += 1;
-                    continue;
-                }
+        let assets = match outfit_assets(&built, shared, &mut cache, &mut stats, &server, &mut meshes, &mut materials, &mut inverse, frame.0) {
+            Ok(Some(assets)) => assets,
+            Ok(None) => {
+                commands.entity(entity).try_insert(spawn_build(shared, spec, built.key.bodies, built.key.roles, true));
+                continue;
             }
-        } else {
-            // Evicted between the task's look and now: assemble after all.
-            commands.entity(entity).try_insert(spawn_build(shared, spec, built.key.bodies, built.key.roles, true));
-            continue;
+            Err(e) => {
+                log::warn!("character {spec:?}: {e}");
+                stats.failed += 1;
+                continue;
+            }
         };
         ready.push((entity, built, assets));
     }

@@ -141,12 +141,16 @@ pub struct WaterParams {
     pub foam_look2: Vec4,
     pub foam_look3: Vec4,
     pub foam_look4: Vec4,
+    /// (How much of the picture's greys shows in the foam; 0, 0, 0).
+    pub foam_look5: Vec4,
     /// The carried foam (FO-2, `foam_field.rs` `FoamField::slots`), near and far tier: (render-space XZ of its low corner; 1 / its
     /// side, m; render-space Y its levels count from); then (near on 0/1, far on 0/1; foam against things standing in moving
-    /// water; 1 / the current of all of it, s/m). All 0: the amounts made in place.
+    /// water; 1 / the current of all of it, s/m); (the share of it in still water; the most foam it
+    /// comes to; 0, 0). The first three 0: the amounts made in place.
     pub foam_field: Vec4,
     pub foam_field2: Vec4,
     pub foam_field3: Vec4,
+    pub foam_field4: Vec4,
     /// The reacting window (RF-5, `reactive.rs` `ReactiveWater::slots`): (render-space XZ of its low corner; 1 / the texture's
     /// side, m; render-space Y its levels count from); (share of the texture it uses; on 0/1; how near the camera the sea is not
     /// raised, m; its texel, m). All 0: calm.

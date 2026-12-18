@@ -24,6 +24,7 @@ fn params() -> EyeParams {
         probe: CollisionParams::default(),
         near: 0.1,
         near_down: 0.04,
+        ..EyeParams::from_values(sf_controller::sf_tunables::Def::default_value)
     }
 }
 
@@ -81,4 +82,83 @@ fn a_steady_rig_settles_on_a_new_stance() {
         eye = rig.update(crouched, look, Some(0.0), &p, DT);
     }
     near(eye, crouched + Vec3::new(0.0, 0.1, 0.2));
+}
+
+#[test]
+fn sneaking_sinks_to_its_share_and_comes_back_at_any_frame_rate() {
+    let p = EyeParams::from_values(sf_controller::sf_tunables::Def::default_value);
+    let look = Look::new(0.0, 0.0);
+    let head = Vec3::new(0.0, 1.2 + p.up, 0.0);
+    let after = |fps: u16, secs: u16, sneaking: bool, rig: &mut EyeRig| {
+        (0..fps * secs).fold(head, |_, _| rig.sneak(head, look, sneaking, Some(1.6), &p, 1.0 / f32::from(fps)))
+    };
+    for fps in [30, 144] {
+        let mut rig = EyeRig::new();
+        let low = after(fps, 2, true, &mut rig);
+        assert!((low.y - (1.6 + p.up) * p.sneak_height).abs() < 1e-3 && (low.z - p.sneak_forward).abs() < 1e-3, "{low}");
+        assert!((after(fps, 2, false, &mut rig) - head).length() < 1e-3, "back on the head");
+    }
+    assert_eq!(EyeRig::new().sneak(head, look, true, None, &p, 1.0), head, "no body known: on the head");
+}
+
+#[test]
+fn a_low_eye_leaves_the_body_ahead_or_else_upward() {
+    let chest = [crate::BodyPart { a: Vec3::ZERO, b: Vec3::Y, radius: 0.2 }];
+    let look = Look::new(0.0, 0.0);
+    let (eye, clear) = (Vec3::new(0.0, 0.8, 0.1), |e: Vec3| chest[0].distance(e) >= 0.05 - 1e-3);
+    let ahead = crate::clear_of_body(eye, look, 1.6, &chest, 0.05, 0.3);
+    assert!(clear(ahead) && (ahead.z - 0.25).abs() < 2e-3 && (ahead.y - 0.8).abs() < 1e-6, "{ahead}");
+    let up = crate::clear_of_body(eye, look, 1.6, &chest, 0.05, 0.0);
+    assert!(clear(up) && up.y < 1.6 && (up.z - 0.1).abs() < 1e-6, "{up}");
+    assert_eq!(crate::clear_of_body(eye, look, 0.8, &chest, 0.05, 0.3), eye, "an eye on the head is left alone");
+}
+
+#[test]
+fn a_dip_stops_above_an_arm_and_never_passes_it() {
+    let arm = [crate::BodyPart { a: Vec3::new(-0.3, 1.2, 0.0), b: Vec3::new(0.3, 1.2, 0.0), radius: 0.05 }];
+    let eye = Vec3::Y * 1.6;
+    let (look, disc) = (Look::new(0.0, 0.0), crate::NearDisc { near: 0.1, radius: 0.2 });
+    let moved = |z: f32| arm.map(|b| crate::BodyPart { a: b.a + Vec3::Z * z, b: b.b + Vec3::Z * z, ..b });
+    let depth = |d: f32, parts: &[crate::BodyPart]| crate::clear_depth(eye, look, d, parts, disc);
+    assert!((0.1..=0.13).contains(&depth(0.8, &moved(0.1))), "{}", depth(0.8, &moved(0.1)));
+    assert!((depth(0.05, &moved(0.1)) - 0.05).abs() < 1e-6 && (depth(0.8, &[]) - 0.8).abs() < 1e-6);
+    assert!((depth(0.8, &moved(-0.2)) - 0.8).abs() < 1e-6, "a shoulder behind the near plane does not stop it");
+}
+
+/// A striding head that bobs, sways, nods ahead and snaps once a step leaves nothing of itself in the eye; a lean that comes to stay
+/// does, and the eye is never behind it.
+#[test]
+fn a_striding_head_leaves_only_its_slow_part() {
+    let p = EyeParams::from_values(sf_controller::sf_tunables::Def::default_value);
+    let (mut rig, look, dt, period) = (EyeRig::new(), Look::new(0.7, 0.0), 1.0 / 130.0, 0.69f32);
+    let (ahead, right) = (Vec3::new(0.7f32.sin(), 0.0, 0.7f32.cos()), look.right());
+    let mut seen = Vec::new();
+    for i in 0..1560u16 {
+        let t = f32::from(i) * dt;
+        let beat = std::f32::consts::TAU * t / period;
+        let snap = if (t * 2.0 / period).fract() < 0.5 { 0.012 } else { 0.0 };
+        let lean = if i < 780 { 0.1 } else { 0.3 };
+        let head = Vec3::Y * (1.6 + 0.05 * (2.0 * beat).sin() + snap) + right * 0.03 * beat.sin() + ahead * (lean + 0.08 * (2.0 * beat).cos());
+        rig.striding(Some(period));
+        let eye = rig.update(head, look, None, &p, dt);
+        seen.push(Vec3::new(eye.dot(right), eye.y, eye.dot(ahead)));
+        assert!(i < 300 || (780..1000).contains(&i) || eye.dot(ahead) > head.dot(ahead) + p.forward - 0.01, "never behind the head: {i}");
+    }
+    let range = |s: &[Vec3]| s.iter().fold(Vec3::MIN, |m, v| m.max(*v)) - s.iter().fold(Vec3::MAX, |m, v| m.min(*v));
+    assert!(range(&seen[400..780]).max_element() < 0.002, "{}", range(&seen[400..780]));
+    assert!((seen[1559].z - seen[779].z - 0.2).abs() < 0.002, "the lean is in it");
+    // Turning takes the eye along at once.
+    let before = seen[1559];
+    let turned = rig.update(Vec3::ZERO, Look::new(2.2, 0.0), None, &p, 0.0);
+    near(Vec3::new(turned.dot(Look::new(2.2, 0.0).right()), turned.y, turned.dot(Vec3::new(2.2f32.sin(), 0.0, 2.2f32.cos()))), before);
+}
+
+#[test]
+fn an_eye_held_back_through_its_body_knows_it() {
+    use crate::{BodyPart, enters_body};
+    let chest = [BodyPart { a: Vec3::new(0.0, 1.2, 0.2), b: Vec3::new(0.0, 1.5, 0.25), radius: 0.13 }];
+    let wish = Vec3::new(0.0, 1.55, 0.55);
+    assert!(!enters_body(wish, wish, &chest, 0.05) && !enters_body(wish, wish - Vec3::Z * 0.05, &chest, 0.05), "clear of it");
+    assert!(enters_body(wish, Vec3::new(0.0, 1.55, 0.2), &chest, 0.05), "in it");
+    assert!(enters_body(wish, Vec3::new(0.0, 1.55, -0.1), &chest, 0.05), "and out at its back");
 }

@@ -76,7 +76,7 @@ pub use shafts::{
     SHAFTS_OCCLUSION_DEPTH, SHAFTS_OFFSCREEN_FADE, SHAFTS_PASSES, SHAFTS_TAPS, SHAFTS,
 };
 pub use light2::{CloudLight2, AMBIENT_SCALE, CREASE, SUN_SCALE};
-pub use forms::{CloudForms, DrawnForms, FormsState, FORMS, FORMS_CELL, FORMS_FILL};
+pub use forms::{CloudForms, DrawnForms, DrawnOwnForms, FormsState, FORMS, FORMS_CELL, FORMS_FILL, FORMS_SUN};
 pub use shape2::{
     v2_bound, CloudShape2, CURL_M, EROSION, EXTINCTION, FINE_AMOUNT, FINE_TILE, MID_AMOUNT, MID_TILE, ROUGHNESS, SHAPE_TILE,
     SHARPNESS,
@@ -135,6 +135,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &FORMS,
     &FORMS_CELL,
     &FORMS_FILL,
+    &FORMS_SUN,
     &light2::LIGHT_STEPS,
     &SUN_SCALE,
     &light2::MARCH_STEPS,
