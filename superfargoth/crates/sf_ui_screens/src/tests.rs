@@ -2068,6 +2068,80 @@ fn pause_menu_sends_choices_and_back_resumes() {
     assert!(!pause_open(&ui));
 }
 
+// ---------------------------------------------------------------- death screen
+
+#[derive(Resource, Default)]
+struct DeathChoices(Vec<DeathChoice>);
+
+fn collect_death(mut events: MessageReader<DeathScreenEvent>, mut out: ResMut<DeathChoices>) {
+    out.0.extend(events.read().map(|e| e.choice));
+}
+
+fn take_death(ui: &mut Ui) -> Vec<DeathChoice> {
+    std::mem::take(&mut ui.world_mut().resource_mut::<DeathChoices>().0)
+}
+
+fn death_model(ui: &mut Ui, root: Entity) -> Mut<'_, DeathScreenModel> {
+    ui.world_mut()
+        .get_mut::<DeathScreen>(root)
+        .unwrap()
+        .map_unchanged(|s| &mut s.model)
+}
+
+/// The backdrop fades in with nothing to press; at full cover the window shows its entries
+/// (Load most recent save only with a save, naming it), focus on the first; confirm sends the
+/// choice and keeps the screen; Back and time do nothing.
+#[test]
+fn death_screen_fades_in_then_offers_its_entries_and_never_closes_itself() {
+    let mut ui = Ui::with(|app| {
+        app.init_resource::<DeathChoices>()
+            .add_systems(Update, collect_death.after(ScreenSystems::Sync));
+    });
+    let root = ui.open("death", DeathScreen::new(DeathScreenModel::default()));
+    let parts = ui.world().get::<DeathScreenParts>(root).unwrap();
+    let window = parts.window();
+    assert_eq!(parts.order(), [DeathChoice::ChooseSave, DeathChoice::MainMenu], "no save");
+    let display = |ui: &Ui| ui.world().get::<Node>(window).unwrap().display;
+    let alpha = |ui: &Ui| ui.world().get::<BackgroundColor>(root).unwrap().0.alpha();
+    assert_eq!(display(&ui), Display::None);
+    assert!(alpha(&ui) <= 0.0);
+    assert_eq!(ui.focus(), None);
+    ui.tap(GamepadButton::South);
+    assert!(take_death(&mut ui).is_empty(), "nothing takes input in the fade");
+
+    death_model(&mut ui, root).fade = 0.5;
+    ui.frames(1);
+    assert!(alpha(&ui) > 0.0 && display(&ui) == Display::None);
+    *death_model(&mut ui, root) = DeathScreenModel {
+        recent: Some("Quicksave, day 3".into()),
+        fade: 1.0,
+    };
+    ui.frames(2);
+    assert_eq!(display(&ui), Display::Flex);
+    let parts = ui.world().get::<DeathScreenParts>(root).unwrap();
+    assert_eq!(parts.order(), [DeathChoice::LoadRecent, DeathChoice::ChooseSave, DeathChoice::MainMenu]);
+    let entries = parts.order().iter().map(|c| parts.entry(*c).unwrap()).collect::<Vec<_>>();
+    let recent = parts.recent();
+    let texts: Vec<String> = entries.iter().map(|e| ui.text_of(*e)).collect();
+    assert_eq!(texts, ["Load the most recent save", "Choose a save", "Main menu"]);
+    assert_eq!(ui.text_of(recent), "Quicksave, day 3");
+    assert_eq!(ui.focus(), Some(entries[0]));
+
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_death(&mut ui), [DeathChoice::LoadRecent]);
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_death(&mut ui), [DeathChoice::ChooseSave]);
+    ui.world_mut().trigger(Activate { entity: entries[2] });
+    ui.frames(1);
+    assert_eq!(take_death(&mut ui), [DeathChoice::MainMenu]);
+    ui.tap(GamepadButton::East);
+    ui.frames(600);
+    let open = ui.world().resource::<ScreenStackRes>().0.is_open("death");
+    assert!(open, "no Back, no timeout (XAG 116)");
+    assert!(take_death(&mut ui).is_empty());
+}
+
 /// The demo screens plus a modal dialog.
 fn registry_with_modal() -> sf_ui::UiRegistry {
     const MODAL: &str = r#"

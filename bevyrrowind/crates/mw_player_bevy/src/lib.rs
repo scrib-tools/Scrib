@@ -324,7 +324,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (toggle, apply_mode, rebind, arrive, follow_worldspace, guard_fall, obstacle, controls_active, grab_cursor).chain(),
+            (toggle, apply_mode, rebind, respawn_dead, arrive, follow_worldspace, guard_fall, obstacle, controls_active, grab_cursor).chain(),
         )
         .add_systems(Update, await_ground::<Physics>.after(arrive).before(StreamingSystems::Transition))
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
@@ -693,6 +693,34 @@ pub struct RestoreBody(pub Option<(ActionState, Locomotion)>);
 /// ground is known ([`guard_fall`]).
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct ArrivalSpot(pub Option<(WorldPos, f32)>);
+
+/// A load's arrival with a dead player (player-death.md "Revive"): the dead body goes and a fresh
+/// one takes its place, as Unreal's `GameMode::RestartPlayer` spawns a new pawn rather than
+/// healing the old one (the takeover never hands a body back). [`arrive`], next in the chain,
+/// then puts the saved mover state on it; the combat glue arms it and the stats link fills its
+/// vitals from the loaded sheet. `sf_death_bevy` sees the dead body gone and ends the cycle.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
+fn respawn_dead(
+    mut commands: Commands,
+    mut arrived: MessageReader<TravelArrived>,
+    mut mode: ResMut<PlayerMode>,
+    visual: Res<PlayerVisual>,
+    characters: Option<Res<sf_character_bevy::Characters>>,
+    keymap: Res<sf_ui_bevy::UiKeymap>,
+    mut cams: Query<&mut PlayerCamera>,
+    dead: Query<(&ActionBody, &ChildOf), (With<PlayerBody>, With<sf_death_bevy::Dead>)>,
+) {
+    for travel in arrived.read() {
+        let Ok(mut camera) = cams.get_mut(travel.traveler) else { continue };
+        let Ok((body, parent)) = dead.get(camera.follow) else { continue };
+        let pose = (body.loco.position, body.loco.motion.yaw);
+        let fresh = spawn_body(&mut commands, &visual, &keymap.0, pose, parent.parent(), characters.is_some());
+        commands.entity(camera.follow).despawn();
+        info!("player: respawned after death ({} -> {fresh})", camera.follow);
+        camera.follow = fresh;
+        mode.body = Some(fresh);
+    }
+}
 
 /// A door moved the camera: the body follows to the arrival marker (a load: the saved body).
 fn arrive(
