@@ -267,6 +267,16 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
   rule compares startup only (travel is inside it); habits fade linearly (1 per `habit_decay_s`, deterministic) and gate at
   `combat.npc.pick.habit_min` 1.0 (Guess, new). Tests: `npc_tests.rs` (seed 42 golden).
 
+## As built (C6f, first half, 2026-12-18)
+
+- `sf_combat::npc::TacticRow.whiff: Option<Whiff>` (`WallStagger`), data only: nothing reads it at run time yet.
+- `mw_combat::creature`: `generate_tactics(sheet, &[RigMove], lunge_m)` (Melee row per move, one `Charged` + `WallStagger` for the
+  longest travel >= `lunge_m`), `tactics_for(.., file)` (a file's `Tactics` RON wins; a bad file is an error), `tactics_path(skeleton)` =
+  `combat/creatures/<skeleton>.ron` through the VFS, tunable `mw.combat.creature.lunge_m` (in `ALL_TUNABLES` and `live_tunables`).
+- Left: no caller. Creatures are not fighters yet (`npc_fighters::promote` takes `NPC_` only, `creature::route` has no user, the
+  bake's per-move `travel_m` is not fed in); the `CreatureCombat` wrapper (armor, poise_mult, hit_s), `phases`, the wall-stagger
+  runtime (mover blocked fraction in the `Lunge` window) and CB-11 (no creature test level) wait for creature promotion.
+
 ## As built (C6e, 2026-12-18)
 
 - `sf_combat_bevy::npc`: `NpcEngage { target }` (requires `NpcBrain`, `FighterIntent`), `NpcSteer { to, gait }`, scaffold

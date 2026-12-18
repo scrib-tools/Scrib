@@ -88,3 +88,4 @@ judged by the owner only where a verdict is named. Companion: [animation](animat
 - The first-person view model is one render with a view copy, not a second camera (Bevy 0.20 builds sun cascade views per camera).
 - Fixed eye height 1.62 m and no head-joint eye yet; the plan (F2) is eye from the head joint, low-passed, rotation from the view.
 - Logged, not chased: actor separation has no wall sweep; NPC walkers (ORCA) do not block the player; dummies have `CellCoord` but no `big_space` regrid.
+2026-12-18 | C6f first half: `mw_combat::creature::generate_tactics` / `tactics_for`: Melee per move, one Charged+WallStagger for the longest travel >= lunge_m; file wins. Exact tests 5/5. Creatures are not fighters in the game (promote is NPC_ only), so nothing calls it yet.

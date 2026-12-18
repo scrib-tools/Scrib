@@ -221,6 +221,7 @@ pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::
         .chain(mw_combat::poise::TUNABLES)
         .chain([&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV])
         .chain(mw_combat::npc::TUNABLES)
+        .chain([&mw_combat::creature::LUNGE_M])
         .chain(mw_combat::noise::TUNABLES)
         .chain(mw_combat::tint::TUNABLES)
         .chain(mw_combat::push::TUNABLES)

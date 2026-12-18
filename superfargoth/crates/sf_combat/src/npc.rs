@@ -250,6 +250,13 @@ pub enum Gate {
     Not(Box<Gate>),
 }
 
+/// A row's answer to a swing that landed on no one (combat-npc.md "Creatures (C6f)").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Whiff {
+    /// A lunge into a wall: a forced Large front reaction (a punish window); a clean whiff plays the recovery.
+    WallStagger,
+}
+
 /// One row of a tactics table.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -273,12 +280,14 @@ pub struct TacticRow {
     pub chain_only: bool,
     /// This move's geometry, over the table's [`Tactics::geometry`].
     pub reach: Option<MoveGeometry>,
+    /// What a whiffed swing of this row does to its own fighter (C6f; the runtime effect is not built yet).
+    pub whiff: Option<Whiff>,
 }
 
 impl Default for TacticRow {
     fn default() -> Self {
         // tunables: const (a content row's unset fields: neutral weight, no cooldown; the table data sets them)
-        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false, reach: None }
+        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false, reach: None, whiff: None }
     }
 }
 

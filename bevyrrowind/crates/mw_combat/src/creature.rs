@@ -113,3 +113,130 @@ mod tests {
         assert_eq!(route(&rig(&[], true, true, Some("WeaponOneHand"))), CreatureSheet::Target);
     }
 }
+
+// --- Tactics per rig (C6f) -----------------------------------------------------------------------
+
+use sf_combat::npc::{TacticRow, Tactics, Whiff};
+use sf_combat::tokens::TokenKind;
+use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+
+/// A creature move whose baked root travel (`Start` to `Hit`) is at least this is a lunge: the one `Charged` row of
+/// the generated sheet. 0.75 m marks 12 rigs of 75 (`AN32b`: 225 keyed moves; `combat-adapter.md` "Creatures (C6f)").
+pub const LUNGE_M: Def<f32> = def!(float "mw.combat.creature.lunge_m" = 0.75)
+    .range(0.25, 2.0)
+    .unit(Unit::Meters)
+    .help("Creature attacks: a move travelling at least this far is a charged lunge (one per sheet)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// The VFS path of a rig's tactics file; a mod's layer wins, and a file replaces the generated default.
+#[must_use]
+pub fn tactics_path(skeleton: &str) -> String {
+    format!("combat/creatures/{}.ron", skeleton.to_ascii_lowercase())
+}
+
+/// One generated sheet move: its key and the root travel the bake measured (m).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RigMove {
+    pub key: String,
+    pub travel_m: f32,
+}
+
+/// The default tactics of a rig sheet (`sheet` key, `moves` in `Attack1..N` order): a `Melee` row of weight 1 per move;
+/// the single move with the longest travel, if it reaches `lunge_m`, a `Charged` row with `whiff: WallStagger`
+/// (one, so a creature keeps a quick attack). Ties go to the first move.
+#[must_use]
+pub fn generate_tactics(sheet: &str, moves: &[RigMove], lunge_m: f32) -> Tactics {
+    let lunge = moves
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.travel_m.is_finite() && m.travel_m >= lunge_m)
+        .fold(None::<(usize, f32)>, |best, (i, m)| match best {
+            Some((_, t)) if t >= m.travel_m => best,
+            _ => Some((i, m.travel_m)),
+        })
+        .map(|(i, _)| i);
+    let rows = moves
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let charged = lunge == Some(i);
+            TacticRow {
+                mov: m.key.clone(),
+                token: Some(if charged { TokenKind::Charged } else { TokenKind::Melee }),
+                whiff: charged.then_some(Whiff::WallStagger),
+                reach: Some(sf_combat::npc::MoveGeometry { travel_m: m.travel_m.max(0.0), ..Default::default() }),
+                ..TacticRow::default()
+            }
+        })
+        .collect();
+    Tactics { sheet: sheet.to_owned(), rows, ..Tactics::default() }
+}
+
+/// The tactics a rig fights with: the file's (`file` is its text, read through the VFS at [`tactics_path`]) when there
+/// is one, else [`generate_tactics`].
+///
+/// # Errors
+/// The file's RON error (a bad file is an error to show, never silently replaced by the default).
+pub fn tactics_for(sheet: &str, moves: &[RigMove], lunge_m: f32, file: Option<&str>) -> Result<Tactics, ron::error::SpannedError> {
+    file.map_or_else(|| Ok(generate_tactics(sheet, moves, lunge_m)), Tactics::from_ron)
+}
+
+#[cfg(test)]
+mod tactics_tests {
+    use super::*;
+
+    fn moves(travel: &[f32]) -> Vec<RigMove> {
+        travel.iter().enumerate().map(|(i, &t)| RigMove { key: format!("attack{}", i + 1), travel_m: t }).collect()
+    }
+
+    fn charged(t: &Tactics) -> Vec<&str> {
+        t.rows.iter().filter(|r| r.token == Some(TokenKind::Charged)).map(|r| r.mov.as_str()).collect()
+    }
+
+    #[test]
+    fn the_longest_travel_over_the_threshold_is_the_one_charged_lunge() {
+        // The kagouti: Attack1 0.97, Attack2 0.61, Attack3 0.81: two over 0.75, only the longest is charged.
+        let t = generate_tactics("beast", &moves(&[0.97, 0.61, 0.81]), LUNGE_M.default_value());
+        assert_eq!(charged(&t), ["attack1"]);
+        assert_eq!(t.rows.len(), 3);
+        assert!(t.rows.iter().all(|r| (r.weight - 1.0).abs() < f32::EPSILON));
+        assert_eq!(t.rows[0].whiff, Some(Whiff::WallStagger));
+        assert!(t.rows[1..].iter().all(|r| r.token == Some(TokenKind::Melee) && r.whiff.is_none()));
+        assert!((t.rows[2].reach.unwrap().travel_m - 0.81).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nothing_under_the_threshold_is_charged_and_the_threshold_is_the_tunable() {
+        let m = moves(&[0.1, 0.6]);
+        assert!(charged(&generate_tactics("s", &m, 0.75)).is_empty());
+        assert_eq!(charged(&generate_tactics("s", &m, 0.5)), ["attack2"], "an override of lunge_m changes the sheet");
+        assert!(charged(&generate_tactics("s", &[], 0.75)).is_empty());
+        assert!(charged(&generate_tactics("s", &moves(&[f32::NAN]), 0.0)).is_empty());
+    }
+
+    #[test]
+    fn a_file_wins_over_the_generated_default() {
+        let m = moves(&[1.4, 0.2]);
+        let file = r#"(sheet: "beast", rows: [(move: "attack2", token: Melee, weight: 3.0)])"#;
+        let t = tactics_for("beast", &m, 0.75, Some(file)).unwrap();
+        assert_eq!(t.rows.len(), 1);
+        assert!(charged(&t).is_empty());
+        let t = tactics_for("beast", &m, 0.75, None).unwrap();
+        assert_eq!(charged(&t), ["attack1"]);
+        assert!(tactics_for("beast", &m, 0.75, Some("(((")).is_err());
+    }
+
+    #[test]
+    fn the_file_path_is_the_lowercase_skeleton() {
+        assert_eq!(tactics_path("LeastKagouti"), "combat/creatures/leastkagouti.ron");
+    }
+
+    #[test]
+    fn a_whiff_row_round_trips_through_the_file_format() {
+        let t = Tactics::from_ron(r#"(sheet: "b", rows: [(move: "attack1", token: Charged, whiff: WallStagger)])"#).unwrap();
+        assert_eq!(t.rows[0].whiff, Some(Whiff::WallStagger));
+    }
+}
