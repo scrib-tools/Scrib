@@ -69,7 +69,7 @@ mod tests {
         },
         reactions: {
             (Small, Front): (slot: "Hit1"),
-            (Knockdown, Front): (slot: "Knockdown", get_up: (slot: "Knockout@tail", roll_out: 0.5)),
+            (Knockdown, Front): (slot: "Knockdown", get_up: (slot: "GetUp@end", roll_out: 0.5)),
         },
     )"#;
 
@@ -79,20 +79,20 @@ mod tests {
 
     #[test]
     fn slots_are_renamed_per_rig_and_bound() {
-        let (def, bound) = for_rig(&template(), "kagouti", &|_| true);
-        assert_eq!(def.id, "kagouti");
-        assert_eq!(def.moves["a1"].slots, ["kagouti/Attack1"]);
-        assert_eq!(def.reactions.values().find_map(|r| r.get_up.as_ref()).unwrap().slot, "kagouti/Knockout@tail");
-        assert!(bound.contains(&("kagouti/Hit1".to_owned(), "Hit1".to_owned())));
+        let (def, bound) = for_rig(&template(), "tusker", &|_| true);
+        assert_eq!(def.id, "tusker");
+        assert_eq!(def.moves["a1"].slots, ["tusker/Attack1"]);
+        assert_eq!(def.reactions.values().find_map(|r| r.get_up.as_ref()).unwrap().slot, "tusker/GetUp@end");
+        assert!(bound.contains(&("tusker/Hit1".to_owned(), "Hit1".to_owned())));
         assert_eq!(bound.len(), 5);
         // Another rig, same template: names never meet.
-        let (_, other) = for_rig(&template(), "scrib", &|_| true);
-        assert!(other.iter().all(|(s, _)| s.starts_with("scrib/")));
+        let (_, other) = for_rig(&template(), "crawler", &|_| true);
+        assert!(other.iter().all(|(s, _)| s.starts_with("crawler/")));
     }
 
     #[test]
     fn a_missing_clip_drops_its_move_its_links_and_its_reactions() {
-        let has = |c: &str| c != "Attack2" && c != "Knockout@tail";
+        let has = |c: &str| c != "Attack2" && c != "GetUp@end";
         let (def, bound) = for_rig(&template(), "x", &has);
         assert_eq!(def.moves.keys().collect::<Vec<_>>(), ["a1"]);
         assert!(def.moves["a1"].next.is_empty(), "the chain to the dropped move is cut");

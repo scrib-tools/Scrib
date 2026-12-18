@@ -85,7 +85,7 @@ mod tactics_tests {
 
     #[test]
     fn the_longest_travel_over_the_threshold_is_the_one_charged_lunge() {
-        // The kagouti: Attack1 0.97, Attack2 0.61, Attack3 0.81: two over 0.75, only the longest is charged.
+        // A made-up beast: Attack1 0.97, Attack2 0.61, Attack3 0.81: two over 0.75, only the longest is charged.
         let t = generate_tactics("beast", &moves(&[0.97, 0.61, 0.81]), LUNGE_M.default_value());
         assert_eq!(charged(&t), ["attack1"]);
         assert_eq!(t.rows.len(), 3);
