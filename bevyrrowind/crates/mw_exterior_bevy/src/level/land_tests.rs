@@ -263,7 +263,7 @@ fn the_foam_panels_bind_the_game() {
     for file in ["levels/river-lab.kit.ron", "levels/foam.kit.ron"] {
         let kit = Kit::parse(&mw_base::GAME.text(file)).expect("the kit parses");
         let names: Vec<&str> = kit.tunables().filter(|n| n.starts_with("water.foam.")).collect();
-        assert_eq!(names.len(), 15, "{file}: {names:?}");
+        assert_eq!(names.len(), 17, "{file}: {names:?}");
         for name in names {
             assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
         }
