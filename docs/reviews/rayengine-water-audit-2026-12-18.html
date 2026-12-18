@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RayEngine water vs ours: what to replace</title>
+<style>
+  :root { --ink:#1d2328; --muted:#5b6670; --line:#d9dee2; --bg:#f7f8f9; --rep:#b4432f; --add:#2f6fb4; --keep:#3a8a4f; --mer:#8a6a1f; }
+  body { font: 15px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
+  main { max-width: 1060px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 36px 0 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { background: #eef1f3; font-weight: 600; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  .v { font-weight: 700; font-size: 12px; letter-spacing: .03em; white-space: nowrap; }
+  .rep { color: var(--rep); } .add { color: var(--add); } .keep { color: var(--keep); } .mer { color: var(--mer); }
+  .box { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--rep); padding: 12px 16px; margin: 14px 0; }
+  .box.blue { border-left-color: var(--add); }
+  ol li, ul li { margin: 4px 0; }
+  code { font-size: 13px; background: #eef1f3; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>RayEngine water vs ours: what to replace</h1>
+<p class="sub">Audit, 18 December 2026. RayEngine 0.1.6 read in source (C++/HLSL, Apache-2.0, so we may copy it). Nothing built yet.</p>
+
+<div class="box">
+<strong>Why our foam looks like paint, and RayEngine's doesn't.</strong> Both keep an amount of foam that is born, carried and fades.
+The difference is in how it is drawn:
+<ul>
+  <li><strong>Its pattern is made in code</strong>: bubble cells at two sizes plus winding lace lines. As foam thins, the cells open first,
+  so it turns into lace. Ours cuts a foam picture, which gives soft-edged blotches.</li>
+  <li><strong>Thick foam has volume.</strong> Past full cover, the foam becomes a roll of white water that lifts the surface and catches light on its slopes.
+  Ours is a flat layer with 1 cm of fake relief.</li>
+  <li><strong>It is greyer and rougher</strong>: colour 0.78–0.8, roughness 0.8, no water showing through where it covers.
+  Ours is 0.9 white with a tinted "air under the surface".</li>
+  <li><strong>The shore foam comes from real surf</strong>: breaking waves and the rush of water up the sand.
+  Ours paints a band along the shore.</li>
+</ul>
+Part of RayEngine's look comes from its path-traced light (the next wave shadows the foam, troughs see less sky).
+Our raster renderer can only approximate that.
+</div>
+
+<h2>Piece by piece</h2>
+<table>
+<tr><th>Piece</th><th>RayEngine</th><th>Ours today</th><th>Verdict</th></tr>
+<tr><td>Foam pattern</td><td>Bubble cells and lace, made in code, faded to their average far away so nothing sparkles</td><td>A foam picture, tiled and cut by the amount</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Thick foam</td><td>A white-water roll that raises the surface, solid white</td><td>Flat layer, 1 cm fake relief</td><td class="v add">ADD</td></tr>
+<tr><td>Foam colour and light</td><td>Grey-white, rough, opaque where it covers</td><td>Brighter white, tinted air layer</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Foam on open sea</td><td>Where crests bunch up, fading over a lifetime</td><td>The same idea</td><td class="v keep">KEEP</td></tr>
+<tr><td>Foam on the shore</td><td>From the breaking waves and the swash front (white from its first moment)</td><td>A painted band and lace along the waterline</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Foam in rivers</td><td>RayEngine has no rivers: nothing to copy for where river foam is born or how the current carries it</td><td>Falls, rapids, posts in the current; carried by the current</td><td class="v keep">KEEP where it is born and how it moves; it gets the new code-made look like all foam</td></tr>
+<tr><td>Foam behind things</td><td>Foam from the steepness of a wake</td><td>Foam against things in the water</td><td class="v mer">MERGE</td></tr>
+<tr><td>Ocean waves</td><td>3 layers of simulated waves</td><td>4 layers, shallow-water aware: more physics than theirs</td><td class="v keep">KEEP ours</td></tr>
+<tr><td>Far water</td><td>Reads the waves the way a pixel actually sees them; what it cannot resolve becomes sun sparkle</td><td>Flattens far water and makes it rougher (why it goes pale and flat)</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Sun on the sea</td><td>A measured glitter path plus individual sparks</td><td>Standard highlight</td><td class="v add">ADD</td></tr>
+<tr><td>Sky reflection</td><td>9 tilted facets averaged</td><td>A "second bounce" that already failed your check (dark blue)</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Light inside the water</td><td>Sun and sky scattered in the water, glowing through crests</td><td>A flat colour by depth</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Caustics</td><td>Light traced through the whole surface onto the real bottom</td><td>From the smallest waves only (too fast, noisy: two open bugs)</td><td class="v keep">NOT PLANNED: a possible fix for the two bugs, decided when they are looked at</td></tr>
+<tr><td>Ripples and wakes</td><td>Simple wave membrane</td><td>Shallow water carried by the current: better</td><td class="v keep">KEEP ours</td></tr>
+<tr><td>Shore map</td><td>How long a crest takes to arrive, so waves bend round rocks and headlands</td><td>Straight-line distance to the shore</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Shore waves</td><td>Sets of waves that steepen, peak and curl as they break</td><td>Simpler waves, no sets, no curl</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Waves lapping the beach</td><td>A small water simulation on the sand: water runs up, drains back, wets and dries</td><td>The water plane lifted up and down by a formula</td><td class="v rep">REPLACE</td></tr>
+<tr><td>Wet sand</td><td>Darkens where the water reached, dries over ~20 s, damp strip beyond</td><td>Rain wetness only, nothing at the shore</td><td class="v mer">MERGE</td></tr>
+<tr><td>Sea spray mist</td><td>Mist blown off breakers, drifting in the wind</td><td>Waterfall spray only</td><td class="v add">ADD</td></tr>
+<tr><td>Sea floor under rocks</td><td>Found by a ray down (ray-tracing hardware)</td><td>The sea's shore uses the ground only, but our river work already knows the rocks, piers and quays in the water</td><td class="v keep">REUSE ours (corrected: the first version said ADD)</td></tr>
+</table>
+
+<h2>Order of work</h2>
+<ol>
+  <li><strong>Foam look</strong>: the code-made pattern, thick white water, grey-white rough colour. It has no dependencies.
+  You can see it first in the river lab and on the sea.</li>
+  <li><strong>Far sea</strong>: the way far water is read, sun glitter and sparks, sky reflection, light inside the water.</li>
+  <li><strong>Shore</strong>, on a new synthetic beach test level (we have none; the water lab is a still pool), in this order:
+  <ol>
+    <li>crest arrival times;</li>
+    <li>the breaking waves;</li>
+    <li>water lapping the sand;</li>
+    <li>the surf's foam;</li>
+    <li>wet sand;</li>
+    <li>spray mist.</li>
+  </ol></li>
+</ol>
+<p>Everything replaced stays behind a switch on the test panel until you have looked at it. It is deleted after your look.</p>
+
+<div class="box blue">
+<strong>What cannot come across:</strong> RayEngine's path-traced reflections, shadows and bounce light, and its ray-traced sea floor.
+For the sea floor we reuse what our rivers already know about rocks and piers in the water.
+RayEngine also has a single sea level, so the ported shore and swash must be made to work for every lake and river.
+</div>
+</main>
+</body>
+</html>

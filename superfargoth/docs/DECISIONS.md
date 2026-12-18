@@ -2324,3 +2324,6 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
   worked out on the world as installed and again after mods change it (BCOM moves towns). The Odai from a spring to the sea comes first. `water-adapter.md` "Living water on the original map".
 - 2026-12-17 (owner): Original rocks that hide or block an added stream are left out of the world (as data in our layer), the stream is not moved for them; the water goes round all others. Later the
   same evening: engine logic first (foam on objects, no seam anywhere between waters that share a plane); placing rocks is a modder's task, so RF-6e stays "later".
+- 2026-12-18 (owner): RayEngine (`fee796c`, Apache-2.0) replaces our foam look and shore logic by porting its code, piece by piece, each seen first
+  on a synthetic beach (`level-beach`). Kept: our FFT sea, rivers' foam sources and carried field, wakes, openness. This round stops after the
+  foam look; shore map, shore waves, swash and wet sand wait for the owner. Audit: `docs/reviews/rayengine-water-audit-2026-12-18.md`.
