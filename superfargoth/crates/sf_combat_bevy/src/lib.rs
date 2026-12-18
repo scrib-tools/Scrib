@@ -49,6 +49,7 @@ pub mod bars;
 pub mod feel;
 pub mod lock;
 pub mod marker;
+pub mod npc;
 pub mod settings;
 #[cfg(test)]
 mod tests;
@@ -74,6 +75,8 @@ pub use marker::{LockMarker, LockMarkerPlugin, LockMarkerShown, LockMarkerStyle,
 pub enum CombatSystems {
     /// Before `ActionSystems::Step`: the lock-on ([`lock`], with [`SfLockOnPlugin`]).
     Lock,
+    /// After `ActionSystems::Command`, before [`Self::Gate`]: the NPC token book ([`npc`], with [`npc::NpcFightPlugin`]).
+    Tokens,
     /// Before `ActionSystems::Step`: the start gate.
     Gate,
     /// After `ActionSystems::Move`: the content's stat refresh.

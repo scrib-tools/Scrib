@@ -67,6 +67,14 @@ pub const RING_MARGIN_M: Def<f32> = def!(float "combat.npc.ring_margin_m" = 1.5)
     .help("A waiting fighter circles this far outside its own best reach")
     .net(Net::Gameplay);
 
+/// The duelist's steering scaffold (C6e `DuelistSteer`, removed when AI15/AI36 steer fighters): the stick share of
+/// its sidestep while it waits on its ring.
+pub const DUELIST_STRAFE: Def<f32> = def!(float "combat.npc.duelist.strafe" = 0.4)
+    .range(0.0, 1.0)
+    .unit(Unit::Ratio)
+    .help("Stick share of a waiting duelist's sidestep around its target (steering scaffold)")
+    .net(Net::Gameplay);
+
 /// The picker tunables of `f32` type.
 pub const TUNABLES: [&Def<f32>; 6] = [&REPEAT_MULT, &PUNISH_MULT, &PUNISH_SLOW_MULT, &HABIT_DECAY_S, &HABIT_MIN, &RING_MARGIN_M];
 
@@ -263,12 +271,14 @@ pub struct TacticRow {
     pub chain: Vec<(String, f32, bool)>,
     /// Only as a continuation, never an opener.
     pub chain_only: bool,
+    /// This move's geometry, over the table's [`Tactics::geometry`].
+    pub reach: Option<MoveGeometry>,
 }
 
 impl Default for TacticRow {
     fn default() -> Self {
         // tunables: const (a content row's unset fields: neutral weight, no cooldown; the table data sets them)
-        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false }
+        Self { mov: String::new(), token: None, weight: 1.0, cooldown_s: 0.0, band: None, gates: Vec::new(), bias: Vec::new(), chain: Vec::new(), chain_only: false, reach: None }
     }
 }
 
@@ -282,6 +292,20 @@ pub struct Tactics {
     /// Reaction odds (C6c).
     pub react: ReactOdds,
     pub rows: Vec<TacticRow>,
+    /// The rows' move geometry unless a row gives its own (until the bake measures it from the swing tracks).
+    pub geometry: MoveGeometry,
+}
+
+/// A move's travel, sweep and arc ([`MoveReach`]'s geometry): table data until the bake measures them (C6e).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MoveGeometry {
+    /// Root travel to the last hit window, m.
+    pub travel_m: f32,
+    /// Farthest horizontal weapon point inside the hit windows, m.
+    pub sweep_m: f32,
+    /// Swept yaw span, degrees.
+    pub arc_deg: f32,
 }
 
 impl Tactics {
@@ -294,8 +318,17 @@ impl Tactics {
         ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(text)
     }
 
-    fn row(&self, mov: &str) -> Option<&TacticRow> {
+    /// The row of a move.
+    #[must_use]
+    pub fn row(&self, mov: &str) -> Option<&TacticRow> {
         self.rows.iter().find(|r| r.mov == mov)
+    }
+
+    /// A row move's reach: the compiled move's timing with its row's geometry (else the table's).
+    #[must_use]
+    pub fn reach_of(&self, mov: &str, spec: &MoveSpec) -> MoveReach {
+        let g = self.row(mov).and_then(|r| r.reach).unwrap_or(self.geometry);
+        MoveReach::of(spec, g.travel_m, g.sweep_m, g.arc_deg)
     }
 }
 

@@ -1,0 +1,541 @@
+//! NPC fighters' Bevy glue (combat-npc.md "Duelist (C6e)", "The C6 ↔ AI15 boundary"): the caller of the Bevy-free
+//! fight brain (`sf_combat::npc` picker, `npc_react` reactions, `tokens` pools).
+//!
+//! Whoever decides *whether* and *whom* to fight (the AI's combat drive, a test level's duelist) puts an [`NpcEngage`]
+//! on an action character with a [`Combatant`]; optionally an [`NpcSteer`] says where it wants to stand. Per fixed
+//! tick, in `ActionSystems::Command`, [`fight`] builds what the fighter sees of its target (a delayed [`TargetTrace`]
+//! by skill), answers an incoming swing by skill ([`react`]), else picks a move or a place ([`pick`]), and writes
+//! the whole `Command`: buttons and view from the brain, the stick from [`NpcSteer`] (or, as a named scaffold, from
+//! [`DuelistSteer`]). Token requests and releases go to [`TokenLedger`]; [`CombatSystems::Tokens`] steps the book
+//! once per tick before the gate (a grant is seen by the next tick's pick). [`FighterIntent`] shows the tick's
+//! intent to the AI and the debug trace; [`TokenNote`] carries the pools' events.
+//!
+//! Tables: [`TacticsBook`] by sheet id (content RON; [`load_tactics`] parses and logs the telegraph lint, C6d).
+//! Tunables: [`NpcTuning`], rebuilt by the host from the store (`combat.npc.*`, declared in `sf_combat`).
+
+use std::collections::HashMap;
+
+use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_log::{debug, warn};
+use bevy_math::{Vec2, Vec3};
+use sf_action::{ActionClass, ActionState, Category, CharacterId, ClockTime, Command, MovesetKey, RuleKey, Tick, ViewDir};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick};
+use sf_combat::lint::{TelegraphFloors, telegraph};
+use sf_combat::npc::{Answer, NpcIntent, NpcState, PickInput, PickTuning, Running, Tactics, TargetPhase, TargetView, pick};
+use sf_combat::npc_react::{DodgeSide, ParryTiming, ReactInput, ReactTuning, Reaction, Seen, Swing, TargetTrace, delay_ticks, effective_skill, react};
+use sf_combat::tokens::{ReleaseReason, TokenBook, TokenEvent, TokenRelease, TokenRequest, TokenTuning, step as token_step};
+use sf_combat::{CompiledSheet, MoveSpec, Tier};
+use sf_coords::WorldPos;
+
+use crate::{CombatData, CombatSystems, Combatant, HitLanded};
+
+/// Fight `target` (the AI's combat drive or a test level sets it; `None`: engaged with nobody, the fighter only
+/// steers).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[require(NpcBrain, FighterIntent)]
+pub struct NpcEngage {
+    pub target: Option<CharacterId>,
+}
+
+/// Where the fighter wants to stand (the AI's steer: ring slot, flight, rally). It moves any fighter with an
+/// [`NpcEngage`], engaged or not; `gait` is the stick length (0..1, walk below the run threshold).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct NpcSteer {
+    pub to: WorldPos,
+    pub gait: f32,
+}
+
+/// Steering scaffold (combat-npc.md "Duelist (C6e)"; removed when AI15/AI36 steer every fighter): without an
+/// [`NpcSteer`], the stick closes to `Close.to_m` and holds the ring at `Wait.ring_m`, sidestepping by
+/// `combat.npc.duelist.strafe`.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct DuelistSteer;
+
+/// The tick's intent (`None`: no target or nothing decided yet), for the AI and the debug trace.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct FighterIntent(pub Option<NpcIntent>);
+
+/// A fighter's own brain state (host state, not saved: rebuilt like an AI plan).
+#[derive(Component, Clone, Debug, Default)]
+pub struct NpcBrain {
+    pub state: NpcState,
+    pub trace: TargetTrace,
+    /// The target of the last tick (a new one drops the old holds).
+    pub target: Option<CharacterId>,
+    /// The swing (attacker, start) the guard is raised against.
+    pub guarding: Option<(CharacterId, Tick)>,
+    /// Ticks the guard has been held.
+    pub guard_ticks: u16,
+    /// The running move and its start tick, as last seen.
+    pub seen: Option<(RuleKey, Tick)>,
+    /// The running move landed a hit.
+    pub landed: bool,
+    /// The running attack's recovery release was sent.
+    pub recovered: bool,
+    /// Its death was told to the book.
+    pub dead: bool,
+}
+
+/// The pools' events of one tick (AI15 and the debug trace).
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct TokenNote(pub TokenEvent);
+
+/// The token book (host state) and this tick's requests and releases.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct TokenLedger {
+    pub book: TokenBook,
+    pub requests: Vec<TokenRequest>,
+    pub releases: Vec<TokenRelease>,
+}
+
+/// The NPC fight tunables (`combat.npc.*`, declared in `sf_combat`; the host rebuilds them from the store).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct NpcTuning {
+    pub pick: PickTuning,
+    pub react: ReactTuning,
+    pub tokens: TokenTuning,
+    pub floors: TelegraphFloors,
+    /// [`DuelistSteer`]'s sidestep share.
+    pub strafe: f32,
+    /// The world's seed (rolls are keyed on it, the fighter and the tick).
+    pub seed: u64,
+}
+
+impl Default for NpcTuning {
+    fn default() -> Self {
+        Self::from_values(sf_combat::sf_tunables::Def::default_value, sf_combat::sf_tunables::Def::default_value)
+    }
+}
+
+impl NpcTuning {
+    /// From tunable values (`read` for `f32`, `count` for `u32`).
+    #[must_use]
+    pub fn from_values(read: impl Fn(&sf_combat::sf_tunables::Def<f32>) -> f32, count: impl Fn(&sf_combat::sf_tunables::Def<u32>) -> u32) -> Self {
+        Self {
+            pick: PickTuning::from_values(&read, &count),
+            react: ReactTuning::from_values(&read),
+            tokens: TokenTuning::from_values(&read, &count),
+            floors: TelegraphFloors { light_s: read(&sf_combat::lint::LIGHT_S), heavy_s: read(&sf_combat::lint::HEAVY_S) },
+            strafe: read(&sf_combat::npc::DUELIST_STRAFE),
+            seed: 0,
+        }
+    }
+}
+
+/// One table with its rows' rule keys on its sheet.
+#[derive(Clone, Debug)]
+pub struct NpcTable {
+    pub tactics: Tactics,
+    keys: Vec<RuleKey>,
+}
+
+impl NpcTable {
+    /// The row move running as `key`.
+    fn row_of(&self, key: RuleKey) -> Option<&str> {
+        self.keys.iter().position(|k| *k == key).map(|i| self.tactics.rows[i].mov.as_str())
+    }
+}
+
+/// The tactics tables by sheet (moveset) key.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct TacticsBook {
+    pub tables: HashMap<MovesetKey, NpcTable>,
+}
+
+impl TacticsBook {
+    /// Adds `sheet`'s table (a second one replaces the first: a mod's file wins).
+    pub fn insert(&mut self, sheet: &CompiledSheet, tactics: Tactics) {
+        let keys = tactics.rows.iter().map(|r| sheet.rule_key(&r.mov)).collect();
+        self.tables.insert(sheet.key, NpcTable { tactics, keys });
+    }
+}
+
+/// Parses a tactics file for `sheet` and logs its telegraph lint (C6d: a move under the floor warns and still
+/// loads). `None`: it doesn't parse (logged).
+#[must_use]
+pub fn load_tactics(path: &str, text: &str, sheet: &CompiledSheet, floors: &TelegraphFloors) -> Option<Tactics> {
+    let tactics = Tactics::from_ron(text).inspect_err(|e| warn!("tactics {path}: {e}")).ok()?;
+    for w in telegraph(path, &tactics, sheet, floors) {
+        warn!("tactics lint: {w}");
+    }
+    Some(tactics)
+}
+
+/// The NPC fight glue (module docs). Needs `SfCombatPlugin`.
+pub struct NpcFightPlugin;
+
+impl Plugin for NpcFightPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<NpcTuning>()
+            .init_resource::<TacticsBook>()
+            .init_resource::<TokenLedger>()
+            .add_message::<TokenNote>()
+            .configure_sets(FixedUpdate, CombatSystems::Tokens.after(ActionSystems::Command).before(CombatSystems::Gate))
+            .add_systems(FixedUpdate, fight.in_set(ActionSystems::Command))
+            .add_systems(FixedUpdate, step_tokens.in_set(CombatSystems::Tokens));
+    }
+}
+
+/// One fixed tick of the token book (combat-npc.md "Tokens"), with the difficulty row's caps.
+fn step_tokens(tick: Res<ActionTick>, tuning: Res<NpcTuning>, data: Res<CombatData>, mut ledger: ResMut<TokenLedger>, mut notes: MessageWriter<TokenNote>) {
+    let tokens = data.difficulty.as_ref().map_or(tuning.tokens, |row| sf_combat::difficulty::token_caps(row, &tuning.tokens));
+    let TokenLedger { book, requests, releases } = &mut *ledger;
+    if requests.is_empty() && releases.is_empty() && book.pools.values().all(|p| p.holders.is_empty()) {
+        return;
+    }
+    let events = token_step(book, &tokens, requests, releases, tick.0);
+    requests.clear();
+    releases.clear();
+    for e in events {
+        debug!("tokens: {e:?}");
+        notes.write(TokenNote(e));
+    }
+}
+
+/// What one character shows the fighters this tick.
+#[derive(Clone, Copy, Debug)]
+struct Shown {
+    id: CharacterId,
+    pos: WorldPos,
+    yaw: f32,
+    speed: f32,
+    radius: f32,
+    phase: TargetPhase,
+    /// A running attack: (move, start tick, predicted first hit tick, moveset).
+    attack: Option<(RuleKey, Tick, Tick, Option<MovesetKey>)>,
+    guard_up: bool,
+    poise_broken: bool,
+    dead: bool,
+}
+
+/// A running move's phase as an opponent reads it, and the tick its first hit lands (startup only).
+fn phase_of(state: &ActionState, spec: Option<&MoveSpec>, tick: Tick) -> (TargetPhase, Option<Tick>) {
+    let Some(spec) = spec else { return (TargetPhase::Idle, None) };
+    let t = state.clock.elapsed;
+    let ticks = |c: ClockTime| c.0 / ClockTime::TICK.0;
+    match spec.category {
+        Category::Attack => {
+            let first = spec.hits.iter().map(|h| h.start).min();
+            let last = spec.hits.iter().map(|h| h.end).max();
+            match (first, last) {
+                (Some(a), _) if t < a => {
+                    let to = ticks(ClockTime(a.0 - t.0));
+                    (TargetPhase::Startup { ticks_to_hit: to }, Some(Tick(tick.0.saturating_add(to))))
+                }
+                (Some(_), Some(b)) if t < b => (TargetPhase::Active, None),
+                _ => (TargetPhase::Recovery { ticks_left: ticks(ClockTime(spec.length.0.saturating_sub(t.0))) }, None),
+            }
+        }
+        Category::Guard => (TargetPhase::Guarding, None),
+        Category::Dodge => (TargetPhase::Dodging, None),
+        Category::Forced => (TargetPhase::Reacting(Tier::Small), None),
+        _ => (TargetPhase::Idle, None),
+    }
+}
+
+/// Signed angle from `from` to `to` (horizontal, degrees, positive to the left: counter-clockwise about +Y).
+fn signed_deg(from: Vec2, to: Vec2) -> f32 {
+    (from.y * to.x - from.x * to.y).atan2(from.dot(to)).to_degrees()
+}
+
+/// A yaw's forward on the ground (x, z).
+fn forward(yaw: f32) -> Vec2 {
+    let (s, c) = yaw.sin_cos();
+    Vec2::new(s, c)
+}
+
+type FighterItem<'a> = (
+    Entity,
+    &'a mut ActionCharacter,
+    &'a Combatant,
+    &'a NpcEngage,
+    &'a mut NpcBrain,
+    &'a mut FighterIntent,
+    Option<&'a NpcSteer>,
+    Has<DuelistSteer>,
+);
+
+/// Fixed tick, `ActionSystems::Command`: every [`NpcEngage`] fighter's command (module docs).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_lines, clippy::too_many_arguments)] // system parameters; one tick's flow
+fn fight(
+    tick: Res<ActionTick>,
+    tuning: Res<NpcTuning>,
+    tables: Res<TacticsBook>,
+    data: Res<CombatData>,
+    mut ledger: ResMut<TokenLedger>,
+    mut hits: MessageReader<HitLanded>,
+    mut set: ParamSet<(Query<(Entity, &ActionCharacter, &ActionBody, &Combatant)>, Query<FighterItem<'_>>)>,
+) {
+    let now = tick.0;
+    let mut shown: HashMap<Entity, Shown> = HashMap::new();
+    let mut by_id: HashMap<CharacterId, Entity> = HashMap::new();
+    for (e, ch, body, c) in &set.p0() {
+        let moveset = ch.state.mode.moveset;
+        let spec = moveset.and_then(|m| data.movesets.spec(m, ch.state.mov));
+        let (phase, hit_at) = phase_of(&ch.state, spec, now);
+        let dead = c.fighter.dead();
+        let attack = hit_at.map(|h| (ch.state.mov, ch.state.started, h, moveset)).or_else(|| {
+            (phase == TargetPhase::Active).then_some((ch.state.mov, ch.state.started, now, moveset))
+        });
+        let v = body.loco.motion.velocity;
+        shown.insert(e, Shown {
+            id: ch.id,
+            pos: body.loco.position,
+            yaw: body.loco.motion.yaw,
+            speed: Vec2::new(v.x, v.z).length(),
+            radius: ch.params.radius,
+            phase: if dead { TargetPhase::Down } else { phase },
+            attack: if dead { None } else { attack },
+            guard_up: phase == TargetPhase::Guarding,
+            poise_broken: c.fight.poise_broken(now),
+            dead,
+        });
+        by_id.insert(ch.id, e);
+    }
+    // Hits since the last tick: who landed one, who took a Medium+ reaction.
+    let mut landed: Vec<Entity> = Vec::new();
+    let mut shaken: Vec<Entity> = Vec::new();
+    for h in hits.read() {
+        landed.push(h.attacker);
+        if h.tier >= Tier::Medium {
+            shaken.push(h.defender);
+        }
+    }
+    let skill_scale = data.difficulty.as_ref().map_or(1.0, |d| d.skill_scale);
+    let TokenLedger { book, requests, releases } = &mut *ledger;
+    for (entity, mut ch, combatant, engage, mut brain, mut intent, steer, duelist) in &mut set.p1() {
+        let Some(me) = shown.get(&entity).copied() else { continue };
+        let brain: &mut NpcBrain = &mut brain;
+        let mut cmd = Command::empty(now);
+        let moveset = ch.state.mode.moveset;
+        let sheet = moveset.and_then(|m| data.movesets.sheets.get(&m));
+        let table = moveset.and_then(|m| tables.tables.get(&m));
+        // Releases: death, a new target, a Medium+ reaction.
+        if me.dead {
+            if !brain.dead {
+                releases.push(TokenRelease::Fighter { who: me.id, reason: ReleaseReason::Death });
+                brain.dead = true;
+            }
+            intent.0 = None;
+            ch.command = cmd;
+            continue;
+        }
+        brain.dead = false;
+        if brain.target.is_some() && brain.target != engage.target {
+            releases.push(TokenRelease::Fighter { who: me.id, reason: ReleaseReason::TargetLost });
+            brain.trace = TargetTrace::default();
+            brain.guarding = None;
+        }
+        brain.target = engage.target;
+        if shaken.contains(&entity) {
+            releases.push(TokenRelease::Fighter { who: me.id, reason: ReleaseReason::Reaction });
+        }
+        // The running move: a new one is committed under its token; a landed hit is remembered.
+        let started = (ch.state.mov, ch.state.started);
+        if brain.seen != Some(started) {
+            brain.seen = Some(started);
+            brain.landed = false;
+            brain.recovered = false;
+            if let (Some(t), Some(target)) = (table, engage.target)
+                && let Some(kind) = t.row_of(ch.state.mov).and_then(|m| t.tactics.row(m)).and_then(|r| r.token)
+            {
+                book.commit(me.id, target, kind);
+            }
+        }
+        if landed.contains(&entity) {
+            brain.landed = true;
+        }
+        let target = engage.target.and_then(|t| by_id.get(&t)).and_then(|e| shown.get(e)).copied();
+        let (Some(tgt), Some(sheet), Some(table)) = (target, sheet, table) else {
+            // No living target (or no table): only the steer moves it.
+            if let Some(t) = engage.target.filter(|_| target.is_some_and(|t| t.dead)) {
+                releases.push(TokenRelease::Target { target: t });
+            }
+            if let Some(s) = steer {
+                cmd.stick = steer_stick(me.pos, s);
+            }
+            intent.0 = None;
+            ch.command = cmd;
+            continue;
+        };
+        if tgt.dead {
+            releases.push(TokenRelease::Target { target: tgt.id });
+            intent.0 = None;
+            ch.command = cmd;
+            continue;
+        }
+        let tactics = &table.tactics;
+        // What it sees now, then through its reaction delay.
+        let to = me.pos.delta_f32(tgt.pos);
+        let flat = Vec2::new(to.x, to.z);
+        let dist = flat.length();
+        let swing = tgt.attack.map(|(mov, start, hit_at, ms)| {
+            let spec = ms.and_then(|m| data.movesets.spec(m, mov));
+            let geometry = ms
+                .and_then(|m| tables.tables.get(&m))
+                .and_then(|t| t.row_of(mov).zip(spec).map(|(row, spec)| t.tactics.reach_of(row, spec)))
+                .or_else(|| spec.map(|s| sf_combat::npc::MoveReach::of(s, tactics.geometry.travel_m, tactics.geometry.sweep_m, tactics.geometry.arc_deg)))
+                .unwrap_or_default();
+            Swing {
+                attacker: tgt.id,
+                start,
+                hit_at,
+                reach_m: geometry.reach_max(me.radius),
+                arc_deg: geometry.arc_deg,
+                bearing_deg: signed_deg(forward(tgt.yaw), -flat),
+                unblockable: false,
+                no_parry: false,
+            }
+        });
+        let view = TargetView {
+            dist_m: dist,
+            bearing_deg: signed_deg(forward(me.yaw), flat),
+            height_m: to.y,
+            speed_mps: tgt.speed,
+            phase: tgt.phase,
+            poise_broken: tgt.poise_broken,
+            behind: forward(tgt.yaw).dot(-flat) < 0.0,
+            guard_up: tgt.guard_up,
+        };
+        brain.trace.push(Seen { tick: now, view, swing });
+        let skill = effective_skill(tactics.skill, skill_scale, &tuning.react);
+        let seen_view = brain.trace.at(now, delay_ticks(skill, &tuning.react)).map_or(view, |s| s.view);
+        if flat.length_squared() > 1e-8 {
+            cmd.view = ViewDir { yaw: flat.x.atan2(flat.y), pitch: 0.0 };
+            cmd.face_view = true;
+        }
+        let spec = data.movesets.spec(sheet.key, ch.state.mov);
+        let category = spec.map(|s| s.category);
+        // A held guard lasts while the swing it answers is in its startup or hits.
+        if let Some(g) = brain.guarding {
+            let live = tgt.attack.is_some_and(|(_, start, ..)| (tgt.id, start) == g);
+            if live && matches!(tgt.phase, TargetPhase::Startup { .. } | TargetPhase::Active) {
+                brain.guard_ticks = brain.guard_ticks.saturating_add(1);
+                cmd.buttons.held.insert(ActionClass::Guard);
+                cmd.hold_ticks[ActionClass::Guard as usize] = brain.guard_ticks;
+                if brain.guard_ticks == 1 {
+                    cmd.buttons.pressed.insert(ActionClass::Guard);
+                }
+                intent.0 = Some(NpcIntent::React(Reaction::Guard));
+                ch.command = cmd;
+                continue;
+            }
+            brain.guarding = None;
+            brain.guard_ticks = 0;
+        }
+        if category == Some(Category::Forced) {
+            intent.0 = Some(NpcIntent::Hold);
+            ch.command = cmd;
+            continue;
+        }
+        let has = |cat: Category| sheet.moves.moves.values().any(|m| m.category == cat);
+        let free = !matches!(category, Some(Category::Attack | Category::Dodge));
+        let can = |a: Answer| match a {
+            Answer::Guard => free && has(Category::Guard),
+            Answer::Dodge => free && has(Category::Dodge),
+            // No parry in the rules yet (combat.md C2d): its share falls through.
+            Answer::Parry => false,
+        };
+        let reaction = react(
+            &ReactInput { who: me.id, tick: now, seed: tuning.seed, skill, trace: &brain.trace, can: &can, parry: ParryTiming::default() },
+            &tactics.react,
+            &mut brain.state,
+            &tuning.react,
+        );
+        if let Some(r) = reaction {
+            match r {
+                Reaction::Guard => {
+                    brain.guarding = tgt.attack.map(|(_, start, ..)| (tgt.id, start));
+                    brain.guard_ticks = 1;
+                    cmd.buttons.pressed.insert(ActionClass::Guard);
+                    cmd.buttons.held.insert(ActionClass::Guard);
+                    cmd.hold_ticks[ActionClass::Guard as usize] = 1;
+                }
+                Reaction::Dodge(side) => {
+                    let f = forward(tgt.yaw);
+                    let left = Vec2::new(f.y, -f.x);
+                    cmd.stick = match side {
+                        DodgeSide::Left => left,
+                        DodgeSide::Right => -left,
+                        DodgeSide::Back => f,
+                    };
+                    cmd.buttons.pressed.insert(ActionClass::Dodge);
+                }
+                Reaction::Parry { .. } => {}
+            }
+            intent.0 = Some(NpcIntent::React(r));
+            ch.command = cmd;
+            continue;
+        }
+        // The picker.
+        let running = match category {
+            Some(Category::Attack) => {
+                let last = spec.and_then(|s| s.hits.iter().map(|h| h.end).max()).unwrap_or(ClockTime::ZERO);
+                let accept_open = ch.state.clock.elapsed >= last;
+                Some(Running { mov: table.row_of(ch.state.mov).unwrap_or(""), accept_open, landed: brain.landed })
+            }
+            _ => None,
+        };
+        let withheld = combatant.withheld;
+        let can_start = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| s.classes.iter().next().is_some_and(|c| !withheld.contains(c)));
+        let reach = |m: &str| sheet.moves.moves.get(&sheet.rule_key(m)).map(|s| tactics.reach_of(m, s));
+        let health = combatant.fighter.vitals.health;
+        let input = PickInput {
+            who: me.id,
+            target: tgt.id,
+            tick: now,
+            seed: tuning.seed,
+            view: seen_view,
+            target_radius_m: tgt.radius,
+            health_frac: if health.max > 0.0 { health.cur / health.max } else { 0.0 },
+            running,
+            can_start: &can_start,
+            reach: &reach,
+            book,
+        };
+        let (chosen, request) = pick(&input, tactics, &mut brain.state, &tuning.pick, &tuning.tokens);
+        requests.extend(request);
+        // An attack's recovery start ends its hold unless a continuation is pressed now.
+        if let Some(run) = running.filter(|r| r.accept_open && !brain.recovered) {
+            brain.recovered = true;
+            let chained = matches!(chosen, NpcIntent::Attack { .. });
+            if let Some(kind) = tactics.row(run.mov).and_then(|r| r.token) {
+                releases.extend(book.at_recovery(me.id, tgt.id, kind, chained, &tuning.tokens));
+            }
+        }
+        match &chosen {
+            NpcIntent::Attack { mov } => {
+                if let Some(c) = sheet.moves.moves.get(&sheet.rule_key(mov)).and_then(|s| s.classes.iter().next()) {
+                    cmd.buttons.pressed.insert(c);
+                }
+            }
+            NpcIntent::Close { to_m } => {
+                cmd.turn_with_view = true;
+                cmd.stick = steer.map_or_else(|| if duelist { ring_stick(flat, *to_m, 0.0) } else { Vec2::ZERO }, |s| steer_stick(me.pos, s));
+            }
+            NpcIntent::Wait { ring_m } => {
+                cmd.turn_with_view = true;
+                cmd.stick = steer.map_or_else(|| if duelist { ring_stick(flat, *ring_m, tuning.strafe) } else { Vec2::ZERO }, |s| steer_stick(me.pos, s));
+            }
+            NpcIntent::Hold | NpcIntent::React(_) => {}
+        }
+        intent.0 = Some(chosen);
+        ch.command = cmd;
+    }
+}
+
+/// The stick toward an [`NpcSteer`] point (world x, z), at its gait.
+fn steer_stick(from: WorldPos, steer: &NpcSteer) -> Vec2 {
+    let d: Vec3 = from.delta_f32(steer.to);
+    Vec2::new(d.x, d.z).normalize_or_zero() * steer.gait.clamp(0.0, 1.0)
+}
+
+/// [`DuelistSteer`]: toward or away from the target to stand `goal_m` off it, plus a `strafe` sidestep.
+fn ring_stick(to_target: Vec2, goal_m: f32, strafe: f32) -> Vec2 {
+    let dir = to_target.normalize_or_zero();
+    // tunables: const (unit gain: a metre off the goal is a full stick; the scaffold's only shape)
+    let radial = (to_target.length() - goal_m).clamp(-1.0, 1.0);
+    (dir * radial + Vec2::new(dir.y, -dir.x) * strafe).clamp_length_max(1.0)
+}
+
