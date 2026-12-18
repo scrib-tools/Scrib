@@ -70,6 +70,7 @@ pub mod barks;
 pub mod checks;
 pub mod crime_hooks;
 pub mod exchanges;
+mod fight_disposition;
 mod global_scripts;
 mod lab_voices;
 mod local_scripts;
@@ -824,6 +825,14 @@ impl Rpg {
         self.content.actors.get(&key).map(|a| a.facts.name.as_str())
     }
 
+    /// A registered actor's disposition toward `player`, 0..=100, as the dialogue filters read it (the game's
+    /// [`DispositionModel`]); `None`: not a registered actor.
+    pub fn disposition_toward(&self, speaker: ActorKey, sheets: &dyn MwSheets, player: PlayerId) -> Option<i32> {
+        let actor = self.content.actors.get(&speaker)?;
+        let cx = self.content.disposition_ctx(&self.state, sheets, player, speaker, actor);
+        Some(self.content.disposition.disposition(&cx))
+    }
+
     /// `base` is an NPC record (activating one talks). Talking creatures are a later slice.
     pub fn is_npc(&self, base: &RecordId) -> bool {
         self.content.records.get::<Npc>(base).is_some()
@@ -1267,6 +1276,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     script_audio::add(app);
     barks::add(app);
     exchanges::add(app);
+    fight_disposition::add(app);
     lab_voices::add(app);
     replies::add(app);
     checks::add(app);

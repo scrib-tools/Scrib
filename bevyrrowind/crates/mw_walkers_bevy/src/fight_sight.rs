@@ -8,8 +8,14 @@
 //! for `AI37a`, so nothing here reads Flee.
 //!
 //! - **Input**: [`FightSetting`], put on a placed actor by [`crate::walkers`]'s `attach` from its record (`AiData`
-//!   Fight, base disposition, creature or NPC). The game's modified Fight (scripts' `SetFight`, persuasion) lives in
-//!   the stats sheet; reading it here is left (the record is the base value).
+//!   Fight, creature or NPC, the record's disposition as a start). The game's modified Fight (scripts' `SetFight`,
+//!   persuasion) lives in the stats sheet; reading it here is left (the record is the base value).
+//! - **Disposition**: an NPC's is its *derived* disposition toward the player, a creature's is 50, as `OpenMW`'s
+//!   aggression check reads it (`apps/openmw/mwmechanics/combat.cpp` `getFightTerm`, called by `isAggressive`, master
+//!   34994ca6: `isNpc() ? getDerivedDisposition(actor) : 50`, clamped 0..=100). The RPG layer keeps
+//!   [`FightSetting::disposition`] derived each tick before [`FightSightSystems`] (`mw_rpg_bevy` `fight_disposition`):
+//!   race, Personality, faction standing, bounty and `ModDisposition` count, so a town NPC with a low record value
+//!   and a well-liked player does not attack on sight.
 //! - **Gates not modelled yet**: followers and escorts (`observer_player_side`), a magically hidden player, a dead
 //!   target; a dead observer is skipped.
 //! - Tunables: none (`OpenMW`'s GMST ratings, read from the records: [`FightGmst::from_db`]).
@@ -29,7 +35,8 @@ use crate::walkers::WalkerContent;
 pub struct FightSetting {
     /// AIDT Fight, 0..=255 as the ESM stores it.
     pub fight: i32,
-    /// The base disposition toward the player (NPCs; a creature counts as 50).
+    /// The disposition toward the player, 0..=100 (a creature counts as 50): the record's value at spawn, then the
+    /// derived one the RPG layer writes (module docs, "Disposition").
     pub disposition: i32,
     /// An NPC (`false`: a creature).
     pub npc: bool,
@@ -37,12 +44,14 @@ pub struct FightSetting {
     pub ignore_height: bool,
 }
 
+/// The on-sight rule's system: what writes [`FightSetting`] runs before it.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FightSightSystems;
+
 /// Adds the on-sight rule, after sight and before the combat drive reads the hostilities.
 pub fn add(app: &mut App) {
-    app.add_systems(
-        FixedUpdate,
-        hostile_on_sight.after(AiPerceptionSystems::Sight).before(AiCombatSystems),
-    );
+    app.configure_sets(FixedUpdate, FightSightSystems.after(AiPerceptionSystems::Sight).before(AiCombatSystems))
+        .add_systems(FixedUpdate, hostile_on_sight.in_set(FightSightSystems));
 }
 
 /// One actor's on-sight verdict toward the player at `distance_units`, `noticed` its sight check passed.
