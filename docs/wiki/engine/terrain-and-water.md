@@ -75,6 +75,7 @@ interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore
 
 **Carried foam** (FO-2, `water.foam.field`, on): the host hands the active worldspace's water over (`feed_cover`, `mw_environment_bevy/src/water.rs`); `sf_water_bevy/src/water_map.rs` keeps a map of it (level, depth, current, agitation)
 under two camera-centred grids (0.25 m and 2 m texels, 512 px); `foam_field.rs` + `foam_field_pass.rs` run `water_foam_field.wesl` after the waves; `water_material.wesl` `carried_at` reads the result. Extra sources: `WaterFoamSources`, refilled every frame.
+**Foam look** (`water.foam.style`: `cut` = FO-1's picture cut, the default; `rayengine` = FO-3, failed the owner's look WA-42 2026-12-18, kept as a choice): RayEngine fee796c ported (`water_foam.wesl` `re_*`, twins `sf_water/src/rayengine_foam.rs`): the amount (a share s) becomes RayEngine's s/(1-s), covers bubble walls + lace (`re_foam_cover`), past 1 a whitewater roll (`water.foam.whitewater_m`, slope from pixel derivatives, no vertex rise); drawn opaque in `water.foam.color`, `water.foam.cover_roughness`; falls tear and whiten by it too (`water_fall.wesl`).
 
 **Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
 after the water's `step`: every awake `Mover` not in `Fly` (NPCs, creatures; system `swim`) and every

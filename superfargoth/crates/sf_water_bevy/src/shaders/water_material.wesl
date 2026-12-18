@@ -26,7 +26,7 @@ import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLE
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 @if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::mesh_view_bindings::globals;
 @if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::utils::interleaved_gradient_noise;
-import package::shaders::water_foam::{carry_mix, foam_look, tier_weight};
+import package::shaders::water_foam::{carry_mix, foam_look, re_foam_amount, re_foam_cover, re_foam_detail, re_foam_thickness, re_roll_slope, re_whitewater_cover, tier_weight};
 @if(WATER_FALL) import package::shaders::water_fall::{Strands, fall_air, fall_strands, fall_torn};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
@@ -930,24 +930,45 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
 
     // (The river's own foam stays at the lip; the fall has its own below.)
     @if(WATER_FALL) foam *= 1.0 - falls;
+    // FO-3 RayEngine's foam (`water.foam.style`, `foam_look5.y`): the amount as RayEngine's (1 = covered, past it whitewater), the
+    // roll's thickness and its slope from the pixel's neighbours (here, where the derivatives are taken in uniform control flow).
+    let rayengine = textured && water.foam_look5.y > 0.5;
+    let re_amount = re_foam_amount(foam * water.foam_look4.z);
+    let re_thick = select(0.0, re_foam_thickness(re_amount, water.foam_look5.w), rayengine);
+    let re_roll = re_roll_slope(dpdx(re_thick), dpdy(re_thick), foam_dx, foam_dy);
     if textured {
         let amount = saturate(foam * water.foam_look4.z);
         foam = 0.0;
-        if amount > 1e-3 {
-            // A river's foam rides the current itself, two copies overlaid as the ripples are; anything else its own points.
-            var carried = array<vec2<f32>, 2>(vec2(0.0), vec2(0.0));
-            var shares = vec2(1.0, 0.0);
-            var copies = 1u;
-            @if(WATER_FLOW) {
-                if speed > 0.0 {
-                    let noise = sw_noise(fract((water.shore3.zw + in.lagrangian) / 1024.0), u32(max(water.flow2.x, 1.0)), FLOW_NOISE_SEED);
-                    let ph = flow_phases(water.flow.x / max(water.flow.y, 1e-3) + water.flow.w * noise);
-                    let way = in.flow * water.flow.y;
-                    carried = array<vec2<f32>, 2>(-way * ph.x, -way * ph.y);
-                    shares = ph.zw;
-                    copies = 2u;
-                }
+        // A river's foam rides the current itself, two copies overlaid as the ripples are; anything else its own points.
+        var carried = array<vec2<f32>, 2>(vec2(0.0), vec2(0.0));
+        var shares = vec2(1.0, 0.0);
+        var copies = 1u;
+        @if(WATER_FLOW) {
+            if speed > 0.0 && (amount > 1e-3 || rayengine) {
+                let noise = sw_noise(fract((water.shore3.zw + in.lagrangian) / 1024.0), u32(max(water.flow2.x, 1.0)), FLOW_NOISE_SEED);
+                let ph = flow_phases(water.flow.x / max(water.flow.y, 1e-3) + water.flow.w * noise);
+                let way = in.flow * water.flow.y;
+                carried = array<vec2<f32>, 2>(-way * ph.x, -way * ph.y);
+                shares = ph.zw;
+                copies = 2u;
             }
+        }
+        if rayengine {
+            if re_amount > 1e-3 {
+                // The cover the amount makes of the bubbles and lace (each copy carried by the current), the roll over it solid by its
+                // thickness and whiter; an opaque rough layer of the foam's colour (RayEngine `MakeCoverSurface`): no water under it.
+                var cover = 0.0;
+                for (var k = 0u; k < copies; k++) {
+                    let at = fract((water.shore3.zw + in.lagrangian + carried[k]) / 1024.0) * 1024.0;
+                    cover += shares[k] * re_foam_cover(re_amount, re_foam_detail(at, water.foam_look5.z, footprint));
+                }
+                let solid = re_whitewater_cover(re_thick);
+                foam = max(cover, solid);
+                foam_rgb = mix(water.foam_look6.xyz, min(water.foam_look6.xyz * 1.15, vec3(0.95)), solid);
+                foam_rough = water.foam_look6.w;
+                N = normalize(N + select(-1.0, 1.0, is_front) * vec3(-re_roll.x, 0.0, -re_roll.y));
+            }
+        } else if amount > 1e-3 {
             let f = foam_look(water, foam_texture, ripples_sampler, in.lagrangian, foam_dx, foam_dy, carried, shares, copies, amount, foam_fresh, V);
             foam = f.cover;
             let age = 1.0 - saturate(foam_fresh);
@@ -968,7 +989,15 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         let white = falls * (1.0 - (1.0 - saturate(water.fall.x * fall_air(in.fall.z, in.sheet.x))) * (1.0 - rock) * (1.0 - landing)) * step(1e-4, water.fall.x);
         var cover = white;
         var fresh_rgb = vec3(0.8);
-        if textured && white > 1e-3 {
+        if textured && white > 1e-3 && water.foam_look5.y > 0.5 {
+            // RayEngine's foam on the sheet: its cover and roll by the fall's whiteness, the same opaque layer.
+            let a = re_foam_amount(white);
+            let at = fract((fall_at - vec2(0.0, water.fall2.x)) / 1024.0) * 1024.0;
+            let solid = re_whitewater_cover(re_foam_thickness(a, water.foam_look5.w));
+            cover = max(re_foam_cover(a, re_foam_detail(at, water.foam_look5.z, max(length(fall_dx), length(fall_dy)))), solid);
+            fresh_rgb = mix(water.foam_look6.xyz, min(water.foam_look6.xyz * 1.15, vec3(0.95)), solid);
+            foam_rough = water.foam_look6.w;
+        } else if textured && white > 1e-3 {
             let w = foam_look(water, foam_texture, ripples_sampler, fall_at - vec2(0.0, water.fall2.x) - water.shore3.zw, fall_dx, fall_dy, array<vec2<f32>, 2>(vec2(0.0), vec2(0.0)), vec2(1.0, 0.0), 1u, white, 1.0, vec3(0.0, 1.0, 0.0));
             cover = w.cover;
             fresh_rgb = vec3(water.foam_look3.x);

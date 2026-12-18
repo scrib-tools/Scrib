@@ -208,6 +208,25 @@ fn water_parses_defaults_dry_and_is_checked() {
     assert_eq!(problems, ["water: level not finite"], "{problems:#?}");
 }
 
+/// A level's `sea` carries its level, wind, way and shore grid; absent, no sea; a sea beside a still water, a zero way or
+/// a bad number is a problem.
+#[test]
+fn sea_parses_and_is_checked() {
+    let with = |sea: &str| {
+        format!("(name: \"s\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))]{sea})")
+    };
+    assert_eq!(Level::parse(&with("")).expect("no sea parses").sea, None);
+    let sea = Level::parse(&with(", sea: Some((level: 0.5, wind: 12, toward: (1, 0), cell: 1))")).expect("a sea parses").sea.expect("the sea");
+    assert_eq!((sea.level, sea.wind, sea.toward, sea.cell), (0.5, 12.0, glam::Vec2::X, 1.0));
+    let problems = |extra: &str| match Level::parse(&with(extra)) {
+        Err(LevelError::Invalid { problems, .. }) => problems,
+        other => panic!("{extra} accepted: {other:?}"),
+    };
+    assert_eq!(problems(", sea: Some((level: 0, wind: 5, toward: (0, 0), cell: 1))"), ["sea: needs a finite level, a wind >= 0, a way it blows and a cell > 0"]);
+    assert_eq!(problems(", sea: Some((level: 0, wind: -1, toward: (1, 0), cell: 1))"), ["sea: needs a finite level, a wind >= 0, a way it blows and a cell > 0"]);
+    assert_eq!(problems(", water: Some((level: 0)), sea: Some((level: 0, wind: 5, toward: (1, 0), cell: 1))"), ["sea: a level has a sea or a still water, not both"]);
+}
+
 /// AIL-2a: an `ai` actor (the host's AI drives it) takes no path or action; named `placed`
 /// records are unique and found by name.
 #[test]

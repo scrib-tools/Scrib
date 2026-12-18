@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-18 RayEngine's foam look on all water foam (FO-3; FAILED the owner's look WA-42, "still a big splash of white": the picture cut is the default again): bubbles at two sizes and lace, thin foam opens into lace, the thickest foam a white roll, the cover an opaque rough layer; `water.foam.style` cut (default) / rayengine on the beach, river and sea foam panels.
 - 2026-12-18 Creatures fight with their own attacks (C6f, headless, not seen by the owner): a creature you strike, or one that turns hostile, becomes a fighter on a sheet cut from its own `Attack1-3` clips, closes, bites or claws with the joint that moves most, and dies; one with nothing to swing (a raven) can still be struck and killed. Needs a re-bake for creatures to flinch on their own clips. One more needs: a file (a species' tactics).
 - 2026-12-18 The creature strike measurement (joint, socket track, reach) moved into the engine too (`sf_combat_bevy::strike::measure_strike`). No behaviour change.
 - 2026-12-18 The creature tactics generator and rig-sheet build moved from the Morrowind crate into the engine (`sf_combat::creature`); the lunge tunable is now `combat.creature.lunge_m`. No behaviour change.

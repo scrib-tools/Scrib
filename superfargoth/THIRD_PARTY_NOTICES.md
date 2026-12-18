@@ -401,6 +401,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## RayEngine (foam look: bubbles, lace, cover, whitewater)
+
+- Source: RayEngine, commit `fee796c`, `shaders/surface/Waves.hlsli` (`FoamPattern`, `FoamLace`, `FoamCellPoint`,
+  `FoamBubbleWalls`, `FoamDetail`), `shaders/water/Foam.h` (`FoamCover`, `FoamThickness`, `WhitewaterCover`),
+  `shaders/surface/Ocean.hlsli` (`OceanWhitewaterSlope`), `shaders/library/Water.surface.hlsl` and `shaders/SceneAccess.hlsli`
+  (how the cover is shaded).
+- Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0). Its `NOTICE`: "RayEngine / Copyright 2026 Tyler Ray /
+  Licensed under the Apache License, Version 2.0 (LICENSE)."
+- Adapted into: `crates/sf_water/src/rayengine_foam.rs` and `crates/sf_water_bevy/src/shaders/water_foam.wesl` (`re_*`), used by
+  `water_material.wesl` and `water_fall.wesl`; rewritten in Rust and WESL with the changes the module docs list (lattices wrap at
+  the water's noise period, an integer hash for the lace, one whitewater height, our foam share mapped to its amount).
+
 ## Overgrowth
 
 - Source: https://github.com/WolfireGames/overgrowth, commit `245fe4828631c84c0023d29d1525f5716ccb6106`,

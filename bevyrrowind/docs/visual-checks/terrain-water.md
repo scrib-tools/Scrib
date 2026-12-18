@@ -397,9 +397,28 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-42: RayEngine's foam look on all water foam (FO-3; `scene level-beach`, `scene level-river`; `docs/reviews/rayengine-water-audit-2026-12-18.md` foam rows)
+
+Status: FAILED, run 1, owner 2026-12-18 (`level-river`; the style switch never toggled): 1 yes, 2 yes, 3 NO: "It's still 'a big splash of white' style. Here it's just that the splashes are elongated and spiky. But the end result is still: you have a white thing that has a well defined border, that gives way to water where it's not drawn. The foam is always spawning at the same place, not moving at all. For example, around a pillar in still water it will form the exact same pattern over and over again." White roll height at its top (1 m): "strange blocky patterns" (BG-326, screenshot `C:/Users/leogloglo/Documents/ShareX/Screenshots/2026-12/bevyrrowind_RNIJCgJR9R.jpg`). "So maybe their foam wasn't the solution. If anything our foam looked a bit better." The cut is the default again; RayEngine's stays a choice. Next: research of foam in games (`superfargoth/docs/research/foam-in-games-2026-12-18.md`).
+Built: the foam is drawn as RayEngine draws it (fee796c): bubble walls at two sizes and lace lines, thin foam opens into lace, the thickest foam (breakers, churning rivers, falls' landing) a solid white roll with its slope in the light, the covered part an opaque rough layer of the foam's colour. Where foam is born and how it is carried are unchanged. The roll does not lift the surface yet (only its shading).
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-beach` (cameras `beach`, `surf`), then `bash bevyrrowind/tools/owner_launch.sh scene level-river` (cameras `things`, `step`).
+Panel (Insert), section "Foam": Foam style (the picture cut / RayEngine's; RayEngine's at launch), Bubble size, White roll height, Foam roughness (RayEngine).
+Questions: the 3 of WA-42 in each kit (bubbles and lace where foam thins; a solid white roll where it is thickest; less like white paint than the cut).
+Known: the beach is still today's shore (the shore map, shore waves and swash are the next slices, waiting for the owner's go). The colour row (`water.foam.color`) is a setting, not on the panel.
+Reachable: `the_beach_labs_panel_binds_the_game`, `the_foam_panels_bind_the_game`.
+
+### WA-41: A beach on an open sea, today's water (`scene level-beach`; the foam and shore port, slice 0, `docs/reviews/rayengine-water-audit-2026-12-18.md`)
+
+Status: run 1, owner 2026-12-18: 1 NO "it's actually going from the shore to the open sea!" (BG-324: the FFT sea travels upwind, every sea); 2 yes, "mostly static"; 3 yes "I think so"; 4 yes, but "it doesn't add foam or spray at the top of the waves; it also never reaches a big stormy sea level, ever" (BG-325; wind taken 12 -> 30 m/s). The scene itself works: the before for the foam and shore slices.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-beach`; cameras `beach` (on the sand, eye height), `surf` (low at the waterline), `headland` (above the rock ridge and its sea stack), `overview`.
+Panel (Insert): section "Sea", the sea's wind (12 m/s at launch; 0 = follows the clear weather's breeze); section "Foam", the foam rows of WA-33/34.
+Questions: the 4 in the kit (swell in from the open sea, breaking in the shallows; surf foam; crests bending round the headland; the wind row changes the swell live).
+Known: today's shore (distance field, Gerstner shore waves) is what the next slices replace. The ground ends at the level's edges (seen from `overview`). Greybox colours: the land is one sand colour, the headland's mounds too, its rocks grey.
+Reachable: `the_beach_labs_sea_has_a_swell_an_open_shore_and_dry_sand`, `the_beach_labs_panel_binds_the_game`.
+
 ### WA-40: Foam against things in the water (RF-4; `scene level-river`; `superfargoth/docs/specs/water-river-flow.md` RF-4 "Foam against things")
 
-Status: run 1, owner 2026-12-17: 1 yes "but the texture is blurry", 2 yes, but dragged away fast, 3 yes; "it just looks like white paint". Run 2 (2026-12-18, awaiting owner): the picture's own greys show in the foam, rows "How much of the texture shows" and "Blur of old foam".
+Status: run 1, owner 2026-12-17: 1 yes "but the texture is blurry", 2 yes, but dragged away fast, 3 yes; "it just looks like white paint". Run 2 (2026-12-18): the picture's own greys show in the foam, rows "How much of the texture shows" and "Blur of old foam". FAILED, owner 2026-12-18 run 2: "meh, foam still has the painted look, I don't see a big diff" (spent the sitting on the foam-at-things sliders, Relief, Air under the surface, Blur; carried vs made-in-place switched 6 times).
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute); cameras `dock` (still lake) and `things` (post, pier, block in the current).
 Panel (Insert), section "Foam": Foam against rocks and posts, How solid that foam gets, Share of it in still water, Trail behind rocks and posts.
 Questions: the 3 in the kit (a thin torn line at each dock post in the still lake; more foam and a trail downstream in the river; holes and threads round things and your body, never a solid white line).
@@ -436,7 +455,7 @@ Reachable: `the_river_labs_panel_binds_the_game`, `the_foam_panels_bind_the_game
 
 ### WA-33: One foam: the look (FO-1; `scene level-river` and `scene wa-seyda-noon --water-wind 14`; `superfargoth/docs/specs/water-river-flow.md` RF-4)
 
-Status: owner 2026-12-17 on the river lab: "Foam is better, but not final"; the sea (`wa-seyda-noon`) awaiting owner.
+Status: owner 2026-12-17 on the river lab: "Foam is better, but not final"; the sea (`wa-seyda-noon`) awaiting owner. 2026-12-18 run 2 (river lab, with WA-40): "foam still has the painted look, I don't see a big diff".
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-river` (the water is there after about a minute; foam at the three falls, the riffle, the island) and `scene wa-seyda-noon --water-wind 14` (breakers, the shore, rocks and piers).
 Panel (Insert), section "Foam" on both: first row = the A/B, the foam before / the new foam (`water.foam.look`, the new one is live at launch); Foam texture (the pictures of `framework/water/foam`, `water.foam.texture`); How much foam, Pattern size, Softness of old foam, Relief, Air under the surface.
 Do: stand by the foam, switch the first row, step through the textures, then move the sliders.

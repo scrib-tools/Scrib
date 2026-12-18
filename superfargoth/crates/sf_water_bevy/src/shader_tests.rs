@@ -1428,3 +1428,49 @@ fn current_path_reads_the_ripples_along_the_current() {
         assert!(src.contains(twin), "not the twin's: {twin}");
     }
 }
+
+/// FO-3: `RayEngine`'s foam in `water_foam.wesl` is its Rust twin's (`sf_water::rayengine_foam`): the same constants, hash and lines;
+/// the material and the falls take it behind `foam_look5.y`, and the picture cut's arm stays as it was.
+#[test]
+fn rayengine_foam_matches_its_twin() {
+    use sf_water::rayengine_foam::{FOAM_MOST, PERIOD_M, WHITEWATER_EXTINCTION};
+    let foam = include_str!("shaders/water_foam.wesl");
+    let twin = include_str!("../../sf_water/src/rayengine_foam.rs");
+    assert!(foam.contains(&format!("const RE_FOAM_MOST: f32 = {FOAM_MOST:.1};")));
+    assert!(foam.contains(&format!("const RE_WHITEWATER_EXTINCTION: f32 = {WHITEWATER_EXTINCTION:.1};")));
+    assert!(foam.contains(&format!("return max(floor({PERIOD_M:.1} / max(size, 0.01) + 0.5), 1.0);")));
+    for (wesl, rust) in [
+        ("const RE_SMALL: f32 = 0.37;", "const SMALL: f32 = 0.37;"),
+        ("const RE_LACE: f32 = 3.0;", "const LACE: f32 = 3.0;"),
+        ("(bitcast<u32>(c.x) * 1597334677u) ^ (bitcast<u32>(c.y) * 3812015801u)", "(c[0] as u32).wrapping_mul(1_597_334_677) ^ (c[1] as u32).wrapping_mul(3_812_015_801)"),
+        ("h = (h ^ (h >> 16u)) * 2246822519u;", "h = (h ^ (h >> 16)).wrapping_mul(2_246_822_519);"),
+        ("let g = h * 3266489917u;", "let g = h.wrapping_mul(3_266_489_917);"),
+        ("return 1.0 - saturate((sqrt(second) - sqrt(nearest)) * 2.5);", "1.0 - sat((second.sqrt() - nearest.sqrt()) * 2.5)"),
+        ("q = q * 2.0 + vec2(17.3, 5.1);", "q = [q[0] * 2.0 + 17.3, q[1] * 2.0 + 5.1];"),
+        ("return saturate(value / 0.75);", "sat(value / 0.75)"),
+        ("(p + vec2(31.7, -12.3))", "(p[0] + 31.7) * s, (p[1] - 12.3) * s"),
+        ("+ vec2(19.1, 7.3), ns);", "+ 19.1, p[1] * ns / PERIOD_M + 7.3], ns);"),
+        ("big = mix(big, 0.45, saturate(footprint / (0.15 * s) - 1.0));", "big = lerp(big, 0.45, sat(footprint / (0.15 * s) - 1.0));"),
+        ("small = mix(small, 0.45, saturate(footprint / (0.05 * s) - 1.0));", "small = lerp(small, 0.45, sat(footprint / (0.05 * s) - 1.0));"),
+        ("lace = mix(lace, 0.5, saturate(footprint / (0.4 * s) - 1.0));", "l = lerp(l, 0.5, sat(footprint / (0.4 * s) - 1.0));"),
+        ("return saturate(0.5 * big + 0.3 * small + 0.35 * lace);", "sat(0.5 * big + 0.3 * small + 0.35 * l)"),
+        ("return saturate((foam * 1.2 + detail - 1.0) * 4.0);", "sat((foam * 1.2 + detail - 1.0) * 4.0)"),
+        ("let s = clamp(share, 0.0, 0.999);", "let s = share.clamp(0.0, 0.999);"),
+        ("return height * over * over * (3.0 - 2.0 * over);", "height * over * over * (3.0 - 2.0 * over)"),
+        ("if abs(det) < 1e-12 {", "if det.abs() < 1e-12 {"),
+    ] {
+        assert!(foam.contains(wesl), "wesl: {wesl}");
+        assert!(twin.contains(rust), "twin: {rust}");
+    }
+    let material = include_str!("shaders/water_material.wesl");
+    assert!(material.contains("let rayengine = textured && water.foam_look5.y > 0.5;"));
+    assert!(material.contains("let re_roll = re_roll_slope(dpdx(re_thick), dpdy(re_thick), foam_dx, foam_dy);"));
+    assert!(material.contains("foam_rough = water.foam_look6.w;") && material.contains("min(water.foam_look6.xyz * 1.15, vec3(0.95))"));
+    // The cut's arm: its call and its colour unchanged.
+    assert!(material.contains("let f = foam_look(water, foam_texture, ripples_sampler, in.lagrangian, foam_dx, foam_dy, carried, shares, copies, amount, foam_fresh, V);"));
+    assert!(material.contains("} else if amount > 1e-3 {"));
+    assert!(include_str!("shaders/water_fall.wesl").contains("if p.foam_look5.y > 0.5 {"));
+    for defs in [&[][..], &["WATER_MESH", "WATER_FLOW"], &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION"]] {
+        compile("sf_water_bevy::shaders::water_material", defs).unwrap_or_else(|e| panic!("{e}"));
+    }
+}

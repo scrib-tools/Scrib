@@ -101,8 +101,11 @@ struct WaterParams {
     foam_look2: vec4<f32>,
     foam_look3: vec4<f32>,
     foam_look4: vec4<f32>,
-    // (How much of the picture's greys shows in the foam 0-1; 0, 0, 0).
+    // (How much of the picture's greys shows in the foam 0-1; RayEngine's foam on 0/1 (FO-3); its bubbles' size m; its whitewater's
+    // height m at the most foam).
     foam_look5: vec4<f32>,
+    // RayEngine's foam (FO-3): (its colour RGB; its roughness).
+    foam_look6: vec4<f32>,
     // The carried foam (`foam_field.rs`), near and far tier: (render-space XZ of its low corner, 1 / its side, render-space Y its
     // levels count from); (near on, far on, foam against standing things, 1 / the current of all of it); (the share of it in still
     // water; the most foam it comes to; 0, 0).

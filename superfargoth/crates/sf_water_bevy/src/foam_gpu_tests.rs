@@ -113,7 +113,7 @@ impl Gpu {
         });
         let mut params = crate::WaterParams::default();
         let look = crate::foam::slots(&crate::foam::WaterFoamSettings { grain, ..Default::default() });
-        (params.foam_look, params.foam_look2, params.foam_look3, params.foam_look4, params.foam_look5) = look.into();
+        (params.foam_look, params.foam_look2, params.foam_look3, params.foam_look4, params.foam_look5, params.foam_look6) = look.into();
         let mut buffer = UniformBuffer::new(Vec::<u8>::new());
         buffer.write(&params).expect("uniform");
         Some(Self { device, queue, pipeline, uniform: buffer.into_inner(), texture: texture.create_view(&wgpu::TextureViewDescriptor::default()), sampler })

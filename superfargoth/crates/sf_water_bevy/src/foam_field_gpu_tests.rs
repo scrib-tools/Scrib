@@ -300,7 +300,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         rain: [bevy_math::Vec4::ZERO; 2],
         flow: [bevy_math::Vec4::ZERO; 6],
         fall: [bevy_math::Vec4::ZERO; 2],
-        foam: [bevy_math::Vec4::ZERO; 5],
+        foam: [bevy_math::Vec4::ZERO; 6],
         foam_field: [bevy_math::Vec4::ZERO; 4], reactive: [bevy_math::Vec4::ZERO; 2],
         below: bevy_math::Vec4::ZERO,
         caustics: crate::WaterCausticsSlots::default(),

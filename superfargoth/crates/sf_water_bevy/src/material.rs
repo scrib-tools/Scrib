@@ -141,8 +141,11 @@ pub struct WaterParams {
     pub foam_look2: Vec4,
     pub foam_look3: Vec4,
     pub foam_look4: Vec4,
-    /// (How much of the picture's greys shows in the foam; 0, 0, 0).
+    /// (How much of the picture's greys shows in the foam; `RayEngine`'s foam on 0/1 (FO-3); its bubbles' size m; its whitewater's
+    /// height m).
     pub foam_look5: Vec4,
+    /// `RayEngine`'s foam (FO-3): (colour RGB; roughness).
+    pub foam_look6: Vec4,
     /// The carried foam (FO-2, `foam_field.rs` `FoamField::slots`), near and far tier: (render-space XZ of its low corner; 1 / its
     /// side, m; render-space Y its levels count from); then (near on 0/1, far on 0/1; foam against things standing in moving
     /// water; 1 / the current of all of it, s/m); (the share of it in still water; the most foam it

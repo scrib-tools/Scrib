@@ -37,6 +37,9 @@ pub mod mirror;
 mod medium_tests;
 pub mod network;
 pub mod query;
+pub mod rayengine_foam;
+#[cfg(test)]
+mod rayengine_foam_tests;
 pub mod records;
 pub mod sea_wind;
 #[cfg(test)]
@@ -122,6 +125,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &network::NETWORK_STEPS,
     &network::NETWORK_SEARCH_CELLS,
     &solids::SOLID_GAP_M,
+    &sea_wind::SEA_WIND_MPS,
     &network::NETWORK_TILE_M,
     &network::FALL_MIN_DROP_M,
     &network::sheet::FALL_MIN_FLOW,

@@ -542,6 +542,24 @@ fn shore_edt_matches_brute_force() {
     }
 }
 
+/// A mask from a ground function: a 1:20 beach rising east out of a sea at 0, unknown ground deep water. Texel centres
+/// from `lo` on and enough of them to cover `hi`; wet under the level, depth level − ground; the open sea touches the edge.
+#[test]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn wet_mask_from_ground_samples_texel_centres() {
+    let beach = |p: DVec2| (p.x < 40.0).then_some(p.x / 20.0);
+    let mask = WetMask::from_ground(DVec2::new(-20.0, -4.0), DVec2::new(49.0, 4.0), 2.0, 0.0, beach);
+    assert_eq!((mask.width, mask.height, mask.origin), (36, 5, DVec2::new(-20.0, -4.0)));
+    let depth = mask.depth.as_ref().expect("depths");
+    let at = |x: f64| (x / 2.0 + 10.0) as usize + 2 * mask.width;
+    assert!(mask.wet[at(-20.0)] && (depth[at(-20.0)] - 1.0).abs() < 1e-6, "1 m deep at the sea edge");
+    assert!(!mask.wet[at(0.0)] && depth[at(0.0)].abs() < 1e-6, "the waterline itself is dry");
+    assert!(!mask.wet[at(20.0)] && (depth[at(20.0)] + 1.0).abs() < 1e-6, "1 m above the sea on the sand");
+    assert!(mask.wet[at(40.0)] && depth[at(40.0)].is_nan(), "past the known ground: water of unknown depth");
+    let field = ShoreField::bake(&mask, ShoreSettings::default());
+    assert!(field.stats.open_components >= 1, "the sea touches the grid's edge: open");
+}
+
 /// An island with a long bay cut into it and an enclosed lake, in an 800 m sea.
 fn island() -> WetMask {
     let mut m = WetMask::new(200, 200, 4.0, DVec2::new(-400.0, -400.0));

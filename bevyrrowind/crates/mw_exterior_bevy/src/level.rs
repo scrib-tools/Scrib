@@ -86,6 +86,8 @@ pub mod land;
 pub mod standing;
 #[cfg(test)]
 mod land_tests;
+#[cfg(test)]
+mod beach_lab_tests;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
@@ -125,6 +127,28 @@ pub fn water_worldspace(setup: &LevelSetup) -> Option<(WorldspaceId, sf_world::W
     ws.has_terrain = false;
     ws.sea_level = Some(water.level);
     Some((setup.worldspace.clone(), ws))
+}
+
+/// A level with a `sea` has the one sea in its own worldspace (`mw_environment_bevy::water::WaterInputs::with_sea`): its
+/// level and wind, and the shore of its land sampled on the sea's `cell` over the land's plain (`None` without a land: open
+/// sea everywhere). `None` for a level without a sea.
+#[must_use]
+pub fn sea(setup: &LevelSetup) -> Option<(mw_environment_bevy::water::SeaInput, Option<sf_water::WetMask>)> {
+    sea_of(&setup.level, &setup.worldspace)
+}
+
+/// [`sea`] of a level in `worldspace`.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn sea_of(level: &Level, worldspace: &WorldspaceId) -> Option<(mw_environment_bevy::water::SeaInput, Option<sf_water::WetMask>)> {
+    let sea = level.sea?;
+    let wind = sf_water::WindInput { speed: sea.wind, toward: sea.toward.normalize() };
+    let input = mw_environment_bevy::water::SeaInput { worldspace: worldspace.clone(), level: sea.level as f32, wind };
+    let mask = level.land.as_ref().map(|land| {
+        let (lo, hi) = land.bounds();
+        sf_water::WetMask::from_ground(lo, hi, sea.cell, sea.level, |p| land.ground(p))
+    });
+    Some((input, mask))
 }
 
 /// The worldspaces the water adapter reads: `world`'s (the doors' map, never edited), plus a wet

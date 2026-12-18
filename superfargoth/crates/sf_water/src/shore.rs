@@ -449,6 +449,29 @@ impl WetMask {
         }
     }
 
+    /// Sampled from a ground function (a synthetic level's land, any host's heights) at texel centres from `lo` on, enough
+    /// texels of `texel` to cover `hi`: wet where the ground is under `level`, the depth `level − ground`. Where `ground`
+    /// knows nothing (`None`), deep water of unknown depth, as past the edge of the known land.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    pub fn from_ground(lo: DVec2, hi: DVec2, texel: f64, level: f64, ground: impl Fn(DVec2) -> Option<f64>) -> Self {
+        let count = ((hi - lo) / texel).ceil().max(DVec2::ZERO).as_uvec2() + 1;
+        let (width, height) = (count.x as usize, count.y as usize);
+        let mut mask = Self::new(width, height, texel, lo);
+        let mut depth = vec![f32::NAN; width * height];
+        for row in 0..height {
+            for column in 0..width {
+                let i = row * width + column;
+                if let Some(g) = ground(lo + DVec2::new(column as f64, row as f64) * texel) {
+                    mask.wet[i] = g < level;
+                    depth[i] = (level - g) as f32;
+                }
+            }
+        }
+        mask.depth = Some(depth);
+        mask
+    }
+
     /// Bed depth below the rest level at world XZ, metres, bilinear; `None` off the grid, without bathymetry or
     /// beside a texel where it is unknown.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]

@@ -471,6 +471,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     .insert_resource(options.calibration);
     // WL-1: a wet level's pool, read before `level::add` takes the setup (handed to `water::add`).
     let wet_level = options.level.as_ref().and_then(crate::level::water_worldspace);
+    // A level with a `sea` holds the one sea itself (its wind, its shore from its land).
+    let level_sea = options.level.as_ref().and_then(crate::level::sea);
     // AIL-2b1: the AI lab's share of the AI indexes, wired once they all exist (after the doors, below).
     let ai_lab = options.level.as_ref().and_then(crate::level::ai_lab::LabParts::of);
     match options.level {
@@ -825,7 +827,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // `--off seawind` keeps the fixed sea breeze instead of the weather's wind.
     let water_parts = (!perf.off.has(Part::WaterSsr), !perf.off.has(Part::ShoreNormals), !perf.off.has(Part::ShoreWaves), !perf.off.has(Part::SeaWind), !perf.off.has(Part::ShoreDepth), !perf.off.has(Part::SurfFoam), !perf.off.has(Part::SurfSkew));
     let water_worldspaces = crate::level::water_worldspaces(&options.world.worldspaces, wet_level);
-    mw_environment_bevy::water::add(&mut app, options.water, water_parts, &water_worldspaces);
+    let water_inputs = match level_sea {
+        Some((sea, mask)) => options.water.with_sea(sea, mask),
+        None => options.water,
+    };
+    mw_environment_bevy::water::add(&mut app, water_inputs, water_parts, &water_worldspaces);
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
     mw_environment_bevy::water::add_sea_state(&mut app, !perf.off.has(Part::SeaState));
     // R1: rain rings on the water follow the weather's rain; `--off water_rain` leaves the water dry.

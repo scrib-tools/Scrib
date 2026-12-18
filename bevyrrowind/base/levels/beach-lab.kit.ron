@@ -1,0 +1,45 @@
+// The controls of the beach check (scene `level-beach`; the foam and shore port, slice 0). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Beach",
+  sections: [
+    ( name: "Sea", rows: [
+      Slider( id: "sea-wind", label: "The sea's wind (swell)", tunable: "water.sea_wind_mps", min: 0, max: 30, step: 0.5, unit: "m/s" ),
+    ]),
+    ( name: "Foam", rows: [
+      Ab( id: "foam-look", label: "Foam", tunable: "water.foam.look", a: ( value: "off", label: "the foam before" ), b: ( value: "on", label: "the new foam (texture cut by the amount)" ) ),
+      Ab( id: "foam-style", label: "Foam style", tunable: "water.foam.style", a: ( value: "cut", label: "the picture cut (before)" ), b: ( value: "rayengine", label: "RayEngine's bubbles and lace" ) ),
+      Slider( id: "foam-bubble", label: "Bubble size (RayEngine)", tunable: "water.foam.bubble_m", min: 0.05, max: 3, step: 0.05, unit: "m" ),
+      Slider( id: "foam-whitewater", label: "White roll height (RayEngine)", tunable: "water.foam.whitewater_m", min: 0, max: 1, step: 0.05, unit: "m" ),
+      Slider( id: "foam-cover-rough", label: "Foam roughness (RayEngine)", tunable: "water.foam.cover_roughness", min: 0.05, max: 1, step: 0.05, unit: "" ),
+      Choice( id: "foam-texture", label: "Foam texture", tunable: "water.foam.texture", options_from: "foam.textures" ),
+      Ab( id: "foam-field", label: "Foam carried by the water", tunable: "water.foam.field", a: ( value: "off", label: "foam made in place" ), b: ( value: "on", label: "foam carried by the current" ) ),
+      Slider( id: "foam-amount", label: "How much foam", tunable: "water.foam.amount", min: 0, max: 3, step: 0.05, unit: "x" ),
+      Slider( id: "foam-settled", label: "How long foam lasts", tunable: "water.foam.settled_s", min: 0.5, max: 20, step: 0.5, unit: "s" ),
+      Slider( id: "foam-churn", label: "Foam from churning water", tunable: "water.foam.churn", min: 0, max: 10, step: 0.1, unit: "/s" ),
+      Slider( id: "foam-shore", label: "Foam from breakers and the beach", tunable: "water.foam.shore", min: 0, max: 10, step: 0.1, unit: "/s" ),
+      Slider( id: "foam-contact", label: "Foam against rocks and posts", tunable: "water.foam.contact", min: 0, max: 1, step: 0.05, unit: "x" ),
+      Slider( id: "foam-contact-cover", label: "How solid that foam gets", tunable: "water.foam.contact_cover", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "foam-contact-still", label: "Share of it in still water", tunable: "water.foam.contact_still", min: 0, max: 1, step: 0.05, unit: "x" ),
+      Slider( id: "foam-contact-rate", label: "Trail behind rocks and posts", tunable: "water.foam.contact_rate", min: 0, max: 30, step: 0.5, unit: "/s" ),
+      Slider( id: "foam-grain", label: "How much of the texture shows", tunable: "water.foam.grain", min: 0, max: 1, step: 0.05, unit: "" ),
+      Slider( id: "foam-blur", label: "Blur of old foam", tunable: "water.foam.blur_mips", min: 0, max: 4, step: 0.25, unit: "steps" ),
+      Slider( id: "foam-tile", label: "Pattern size", tunable: "water.foam.tile_m", min: 0.25, max: 12, step: 0.25, unit: "m" ),
+      Slider( id: "foam-soft", label: "Softness of old foam", tunable: "water.foam.soft_aged", min: 0.01, max: 0.5, step: 0.01, unit: "" ),
+      Slider( id: "foam-relief", label: "Relief", tunable: "water.foam.relief_m", min: 0, max: 0.1, step: 0.005, unit: "m" ),
+      Slider( id: "foam-air", label: "Air under the surface", tunable: "water.foam.air", min: 0, max: 1, step: 0.05, unit: "" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-42", look_for: "from the camera beach, then surf, watch the breakers and the foam at the posts; switch the row Foam style between the picture cut and RayEngine's, then move Bubble size and White roll height", questions: [
+      "With RayEngine's style, is the foam made of bubbles and lace, with the water showing through where it thins?",
+      "Does the thickest foam (where the waves break) stand as a solid white roll?",
+      "Does RayEngine's foam look less like white paint than the picture cut?",
+    ] ),
+    ( id: "WA-41", look_for: "from the camera beach, then surf and headland, watch the swell come in and break; move the sea's wind", questions: [
+      "Does the swell come in from the open sea and break in the shallows before the beach?",
+      "Is there surf foam where it breaks and on the wet sand?",
+      "Do the crests bend round the headland?",
+      "Does the sea's wind change the swell live?",
+    ] ),
+  ],
+)

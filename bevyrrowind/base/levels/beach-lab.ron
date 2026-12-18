@@ -1,0 +1,66 @@
+// A sand beach on an open sea (water: the foam and shore port, slice 0; scene `level-beach`). Places are (x east, z south),
+// heights y, metres. The sea (`sea`) stands at y 0 wherever the land is lower; its shore is worked out from this land when the
+// level starts, and its swell runs in from the west, where the land's edge lies 17 m under water. One more rock, post or
+// headland is one more line below.
+//
+// The beach: 1:20 from 3 m deep (x -60) to the waterline (x 0) and on up the dry sand to 2 m (x 40), the top of the plain (3 m)
+// at x 70; seaward of the shallows it steepens, 8 m deep at x -100, 17 m at the edge (x -150). North (z -85) a rock headland runs
+// 85 m out from the dunes to a sea stack; south a small pier on posts (z 45) and three old groyne posts (z 75) stand in the surf.
+(
+    name: "beach-lab",
+    description: "A straight 1:20 sand beach on an open sea at y 0 with a westerly swell (12 m/s wind), a rock headland to the north running out to a sea stack, a pier on posts and three posts in the surf to the south",
+    cameras: [
+        (name: "beach", eye: (14, 2.4, 8), target: (-60, 0.4, 0)),
+        (name: "surf", eye: (1.5, 0.55, 20), target: (-35, 0.2, 14)),
+        (name: "headland", eye: (-30, 30, -40), target: (-70, 0, -84)),
+        (name: "overview", eye: (70, 45, 100), target: (-50, 0, -10)),
+    ],
+    spawns: [(name: "start", at: (18, 1.0, 0), yaw: 90)],
+    hour: 10.0,
+    weather: "clear",
+    sea: (level: 0, wind: 12, toward: (1, 0), cell: 1.0),
+    objects: [
+        // The pier: a deck at 2.4 m on five pairs of posts, from the dry sand out to 1.6 m of water.
+        (name: "pier-deck", shape: Box(size: (36, 0.25, 2.6)), at: (-14, 2.4, 45), material: Orange),
+        (name: "pier-post-1n", shape: Cylinder(radius: 0.18, height: 2.9), at: (2, -0.5, 43.9), material: Orange),
+        (name: "pier-post-1s", shape: Cylinder(radius: 0.18, height: 2.9), at: (2, -0.5, 46.1), material: Orange),
+        (name: "pier-post-2n", shape: Cylinder(radius: 0.18, height: 3.35), at: (-7, -0.95, 43.9), material: Orange),
+        (name: "pier-post-2s", shape: Cylinder(radius: 0.18, height: 3.35), at: (-7, -0.95, 46.1), material: Orange),
+        (name: "pier-post-3n", shape: Cylinder(radius: 0.18, height: 3.8), at: (-16, -1.4, 43.9), material: Orange),
+        (name: "pier-post-3s", shape: Cylinder(radius: 0.18, height: 3.8), at: (-16, -1.4, 46.1), material: Orange),
+        (name: "pier-post-4n", shape: Cylinder(radius: 0.18, height: 4.25), at: (-25, -1.85, 43.9), material: Orange),
+        (name: "pier-post-4s", shape: Cylinder(radius: 0.18, height: 4.25), at: (-25, -1.85, 46.1), material: Orange),
+        (name: "pier-post-5n", shape: Cylinder(radius: 0.18, height: 4.6), at: (-32, -2.2, 43.9), material: Orange),
+        (name: "pier-post-5s", shape: Cylinder(radius: 0.18, height: 4.6), at: (-32, -2.2, 46.1), material: Orange),
+        // Old groyne posts, 1.6 m out of the still sea.
+        (name: "groyne-1", shape: Cylinder(radius: 0.15, height: 2.5), at: (-6, -0.9, 75), material: Grey),
+        (name: "groyne-2", shape: Cylinder(radius: 0.15, height: 2.8), at: (-12, -1.2, 75), material: Grey),
+        (name: "groyne-3", shape: Cylinder(radius: 0.15, height: 3.1), at: (-18, -1.5, 75), material: Grey),
+    ],
+    land: (
+        at: (0, 0), size: (300, 240), height: 3, rough: (0.04, 4), cell: 0.75, material: Yellow, rock_material: Grey,
+        shapes: [
+            // The beach: one course as wide as the land, its bed the profile above (nearly flat across: bank 0.005).
+            Course(bank: 0.005, points: [
+                (at: (-150, 0), bed: -17, half: 200), (at: (-100, 0), bed: -8, half: 200), (at: (-60, 0), bed: -3, half: 200),
+                (at: (40, 0), bed: 2, half: 200), (at: (70, 0), bed: 3, half: 200),
+            ]),
+            // The headland: a ridge from the dunes out into the sea, lower as it goes.
+            Mound(at: (35, -85), radius: 10, top: 8, bank: 0.9),
+            Mound(at: (12, -86), radius: 9, top: 6.5, bank: 0.9),
+            Mound(at: (-12, -85), radius: 9, top: 5.5, bank: 0.9),
+            Mound(at: (-35, -84), radius: 8, top: 4.5, bank: 0.9),
+            Mound(at: (-55, -85), radius: 7, top: 3.5, bank: 0.9),
+            Mound(at: (-72, -84), radius: 5, top: 2, bank: 0.9),
+        ],
+        rocks: [
+            // Along the headland.
+            (at: (30, -85), up: 2.5, half: (6, 4.5), yaw: 10), (at: (14, -87), up: 2.2, half: (5.5, 4), yaw: 70),
+            (at: (-4, -84), up: 2.0, half: (5, 4), yaw: 30), (at: (-20, -86), up: 2.0, half: (5, 3.8), yaw: 110),
+            (at: (-36, -83), up: 1.8, half: (4.5, 3.5), yaw: 50), (at: (-50, -86), up: 1.8, half: (4, 3.5), yaw: 150),
+            (at: (-63, -84), up: 1.6, half: (4, 3), yaw: 20), (at: (-75, -85), up: 1.5, half: (3.5, 2.8), yaw: 80),
+            // The sea stack off its tip, 2.5 m out of the water.
+            (at: (-84, -86), up: 8.5, half: (3, 2.5), yaw: 40),
+        ],
+    ),
+)

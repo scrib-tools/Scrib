@@ -19,7 +19,7 @@ struct Standing(Arc<Level>, WorldspaceId);
 
 /// Adds the hand-over for a level with water; nothing for a dry one.
 pub fn add(app: &mut App, level: &Arc<Level>, worldspace: &WorldspaceId) {
-    if level.water.is_some() || level.land.as_ref().is_some_and(|l| l.water.is_some()) {
+    if level.water.is_some() || level.sea.is_some() || level.land.as_ref().is_some_and(|l| l.water.is_some()) {
         app.insert_resource(Standing(level.clone(), worldspace.clone())).add_systems(Update, hand_over);
     }
 }
@@ -40,7 +40,7 @@ fn hand_over(standing: Res<Standing>, water: Option<ResMut<Water>>, tunables: Op
 }
 
 /// The level's land as the bed of its water.
-struct LandBed(Arc<Level>);
+pub(crate) struct LandBed(pub(crate) Arc<Level>);
 
 impl BedHeights for LandBed {
     #[allow(clippy::cast_possible_truncation)]

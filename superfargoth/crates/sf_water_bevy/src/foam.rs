@@ -30,7 +30,7 @@ pub const WATER_FOAM_LOOK: Def<bool> = def!(bool "water.foam.look" = true)
 
 /// `water.foam.texture`: which picture of [`FOAM_DIR`] (by file name, with or without `.png`); empty or unknown = the first.
 pub const WATER_FOAM_TEXTURE: Def<&'static str> = def!(text "water.foam.texture" = "")
-    .help("Foam texture: the name of a picture in framework/water/foam (empty = the first one); a file saved there is read again at once")
+    .help("Foam texture: the name of a picture in framework/water/foam (empty = the first one); a file saved there is read again at once (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -46,7 +46,7 @@ pub const WATER_FOAM_AMOUNT: Def<f32> = def!(float "water.foam.amount" = 1.0)
 pub const WATER_FOAM_TILE_M: Def<f32> = def!(float "water.foam.tile_m" = 1.5)
     .range(0.25, 32.0)
     .unit(Unit::Meters)
-    .help("Foam: metres one copy of the texture covers (smaller = finer foam)")
+    .help("Foam: metres one copy of the texture covers (smaller = finer foam) (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -54,7 +54,7 @@ pub const WATER_FOAM_TILE_M: Def<f32> = def!(float "water.foam.tile_m" = 1.5)
 pub const WATER_FOAM_PATCH_M: Def<f32> = def!(float "water.foam.patch_m" = 0.8)
     .range(0.25, 32.0)
     .unit(Unit::Meters)
-    .help("Foam: size of the patches of the texture, each turned and shifted at random so no repeat shows")
+    .help("Foam: size of the patches of the texture, each turned and shifted at random so no repeat shows (picture cut style only)")
     .source(Source::Reference("ocean-renderer-godot-csharp bea668b foam_composite.gdshaderinc: hex tiling after Mikkelsen 2022"))
     .group(Group::Water);
 
@@ -62,7 +62,7 @@ pub const WATER_FOAM_PATCH_M: Def<f32> = def!(float "water.foam.patch_m" = 0.8)
 pub const WATER_FOAM_SOFT_FRESH: Def<f32> = def!(float "water.foam.soft_fresh" = 0.06)
     .range(0.001, 0.5)
     .unit(Unit::Ratio)
-    .help("Foam: softness of the edge of fresh foam (small = crisp bubbles)")
+    .help("Foam: softness of the edge of fresh foam (small = crisp bubbles) (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -70,7 +70,7 @@ pub const WATER_FOAM_SOFT_FRESH: Def<f32> = def!(float "water.foam.soft_fresh" =
 pub const WATER_FOAM_SOFT_AGED: Def<f32> = def!(float "water.foam.soft_aged" = 0.12)
     .range(0.001, 0.5)
     .unit(Unit::Ratio)
-    .help("Foam: softness of the edge of old foam (larger = a blurred, milky film)")
+    .help("Foam: softness of the edge of old foam (larger = a blurred, milky film) (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -78,7 +78,7 @@ pub const WATER_FOAM_SOFT_AGED: Def<f32> = def!(float "water.foam.soft_aged" = 0
 pub const WATER_FOAM_BLUR_MIPS: Def<f32> = def!(float "water.foam.blur_mips" = 0.5)
     .range(0.0, 6.0)
     .unit(Unit::None)
-    .help("Foam: mip levels an old foam is blurred by (0 = it keeps its detail as it ages)")
+    .help("Foam: mip levels an old foam is blurred by (0 = it keeps its detail as it ages) (picture cut style only)")
     .source(Source::Reference("ocean-renderer-godot-csharp bea668b foam_composite.gdshaderinc: age as blur"))
     .group(Group::Water);
 
@@ -86,7 +86,7 @@ pub const WATER_FOAM_BLUR_MIPS: Def<f32> = def!(float "water.foam.blur_mips" = 0
 pub const WATER_FOAM_RELIEF_M: Def<f32> = def!(float "water.foam.relief_m" = 0.01)
     .range(0.0, 0.2)
     .unit(Unit::Meters)
-    .help("Foam: how high the foam stands over the water, in metres (bends the light; 0 = flat)")
+    .help("Foam: how high the foam stands over the water, in metres (bends the light; 0 = flat) (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -94,7 +94,7 @@ pub const WATER_FOAM_RELIEF_M: Def<f32> = def!(float "water.foam.relief_m" = 0.0
 pub const WATER_FOAM_ALBEDO: Def<f32> = def!(float "water.foam.albedo" = 0.9)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
-    .help("Foam: brightness of fresh foam")
+    .help("Foam: brightness of fresh foam (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -102,7 +102,7 @@ pub const WATER_FOAM_ALBEDO: Def<f32> = def!(float "water.foam.albedo" = 0.9)
 pub const WATER_FOAM_ALBEDO_AGED: Def<f32> = def!(float "water.foam.albedo_aged" = 0.7)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
-    .help("Foam: brightness of old foam")
+    .help("Foam: brightness of old foam (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -110,7 +110,7 @@ pub const WATER_FOAM_ALBEDO_AGED: Def<f32> = def!(float "water.foam.albedo_aged"
 pub const WATER_FOAM_AGED_TINT: Def<f32> = def!(float "water.foam.aged_tint" = 0.35)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
-    .help("Foam: how far old foam takes the colour of the water under it (0 = stays white)")
+    .help("Foam: how far old foam takes the colour of the water under it (0 = stays white) (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -118,7 +118,7 @@ pub const WATER_FOAM_AGED_TINT: Def<f32> = def!(float "water.foam.aged_tint" = 0
 pub const WATER_FOAM_ROUGHNESS: Def<f32> = def!(float "water.foam.roughness" = 0.75)
     .range(0.05, 1.0)
     .unit(Unit::Ratio)
-    .help("Foam: roughness of its surface (high = no glint)")
+    .help("Foam: roughness of its surface (high = no glint) (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -126,7 +126,7 @@ pub const WATER_FOAM_ROUGHNESS: Def<f32> = def!(float "water.foam.roughness" = 0
 pub const WATER_FOAM_AIR: Def<f32> = def!(float "water.foam.air" = 0.25)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
-    .help("Foam: the milky cloud of bubbles under the surface (0 = none)")
+    .help("Foam: the milky cloud of bubbles under the surface (0 = none) (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -134,7 +134,7 @@ pub const WATER_FOAM_AIR: Def<f32> = def!(float "water.foam.air" = 0.25)
 pub const WATER_FOAM_AIR_DEPTH_M: Def<f32> = def!(float "water.foam.air_depth_m" = 0.15)
     .range(0.0, 2.0)
     .unit(Unit::Meters)
-    .help("Foam: how far under the surface the bubble cloud sits, so it shifts when you move")
+    .help("Foam: how far under the surface the bubble cloud sits, so it shifts when you move (picture cut style only)")
     .source(Source::Guess)
     .group(Group::Water);
 
@@ -142,7 +142,7 @@ pub const WATER_FOAM_AIR_DEPTH_M: Def<f32> = def!(float "water.foam.air_depth_m"
 pub const WATER_FOAM_BLEND_EXPONENT: Def<f32> = def!(float "water.foam.blend_exponent" = 7.0)
     .range(1.0, 16.0)
     .unit(Unit::None)
-    .help("Foam: how sharply the turned copies of the texture meet (high = seams of foam hold their shape, low = they smear)")
+    .help("Foam: how sharply the turned copies of the texture meet (high = seams of foam hold their shape, low = they smear) (picture cut style only)")
     .source(Source::Reference("Mikkelsen 2022, Practical Real-Time Hex-Tiling: the blend weights raised to a power"))
     .group(Group::Water);
 
@@ -150,8 +150,47 @@ pub const WATER_FOAM_BLEND_EXPONENT: Def<f32> = def!(float "water.foam.blend_exp
 pub const WATER_FOAM_GRAIN: Def<f32> = def!(float "water.foam.grain" = 0.8)
     .range(0.0, 1.0)
     .unit(Unit::Ratio)
-    .help("Foam: how much of the texture shows inside the foam (0 = flat white, like paint; 1 = thin film lets the water through, only the ridges are white)")
+    .help("Foam: how much of the texture shows inside the foam (0 = flat white, like paint; 1 = thin film lets the water through, only the ridges are white) (picture cut style only)")
     .source(Source::Guess)
+    .group(Group::Water);
+
+/// `water.foam.style`: `RayEngine`'s foam (FO-3) or the picture cut (FO-1), both under [`WATER_FOAM_LOOK`].
+pub const WATER_FOAM_STYLE: Def<&'static str> = def!(choice "water.foam.style" = "cut")
+    .choices(&["rayengine", "cut"])
+    .help("Foam style: rayengine = RayEngine's bubbles and lace, thin foam opens into lace, thick foam a white roll; cut = the foam texture cut by the amount (the one before)")
+    .source(Source::Owner("2026-12-18: RayEngine's foam (fee796c) failed the owner's look (WA-42: still a white splash with a hard border, never moving; \"our foam looked a bit better\"): the cut is the default again, RayEngine's stays a choice"))
+    .group(Group::Water);
+
+/// `water.foam.bubble_m`: the size of `RayEngine`'s bubbles.
+pub const WATER_FOAM_BUBBLE_M: Def<f32> = def!(float "water.foam.bubble_m" = 0.4)
+    .range(0.05, 10.0)
+    .unit(Unit::Meters)
+    .help("Foam (RayEngine style): metres across its big bubbles; the small ones are 0.37 of it, the lace three times it")
+    .source(Source::Reference("RayEngine fee796c shaders/library/Water.surface.hlsl: FoamSize = 0.4 range(0.05, 10)"))
+    .group(Group::Water);
+
+/// `water.foam.color`: the colour of `RayEngine`'s foam.
+pub const WATER_FOAM_COLOR: Def<[f32; 3]> = def!(float3 "water.foam.color" = [0.78, 0.8, 0.8])
+    .range([0.0, 0.0, 0.0], [1.0, 1.0, 1.0])
+    .unit(Unit::Ratio)
+    .help("Foam (RayEngine style): its colour, red green blue 0-1 (the roll is a little whiter)")
+    .source(Source::Reference("RayEngine fee796c shaders/library/Water.surface.hlsl: FoamColor = (0.78, 0.8, 0.8)"))
+    .group(Group::Water);
+
+/// `water.foam.whitewater_m`: how high the whitewater roll stands at the most foam.
+pub const WATER_FOAM_WHITEWATER_M: Def<f32> = def!(float "water.foam.whitewater_m" = 0.3)
+    .range(0.0, 2.0)
+    .unit(Unit::Meters)
+    .help("Foam (RayEngine style): how thick the white roll of the thickest foam stands, in metres (breakers, churning water, a fall's landing; 0 = no roll)")
+    .source(Source::Reference("RayEngine fee796c shaders/water/Foam.h: WHITEWATER_HEIGHT 0.6 x the swell's amplitude; one height here (0.6 x a 0.5 m swell)"))
+    .group(Group::Water);
+
+/// `water.foam.cover_roughness`: the roughness of `RayEngine`'s foam layer.
+pub const WATER_FOAM_COVER_ROUGHNESS: Def<f32> = def!(float "water.foam.cover_roughness" = 0.8)
+    .range(0.05, 1.0)
+    .unit(Unit::Ratio)
+    .help("Foam (RayEngine style): roughness of the foam layer (high = no glint)")
+    .source(Source::Reference("RayEngine fee796c shaders/SceneAccess.hlsli MakeCoverSurface: roughness 0.8, F0 0.02"))
     .group(Group::Water);
 
 /// The foam's look (bound from [`crate::TUNABLES`] by the host; live both ways).
@@ -176,6 +215,12 @@ pub struct WaterFoamSettings {
     pub air_depth_m: f32,
     pub blend_exponent: f32,
     pub grain: f32,
+    /// [`WATER_FOAM_STYLE`] is `rayengine`.
+    pub rayengine: bool,
+    pub bubble_m: f32,
+    pub color: [f32; 3],
+    pub whitewater_m: f32,
+    pub cover_roughness: f32,
 }
 
 impl Default for WaterFoamSettings {
@@ -198,6 +243,11 @@ impl Default for WaterFoamSettings {
             air_depth_m: WATER_FOAM_AIR_DEPTH_M.default_value(),
             blend_exponent: WATER_FOAM_BLEND_EXPONENT.default_value(),
             grain: WATER_FOAM_GRAIN.default_value(),
+            rayengine: WATER_FOAM_STYLE.default_value() == "rayengine",
+            bubble_m: WATER_FOAM_BUBBLE_M.default_value(),
+            color: WATER_FOAM_COLOR.default_value(),
+            whitewater_m: WATER_FOAM_WHITEWATER_M.default_value(),
+            cover_roughness: WATER_FOAM_COVER_ROUGHNESS.default_value(),
         }
     }
 }
@@ -215,12 +265,13 @@ fn copies(length_m: f32, per: f32) -> f32 {
 
 /// The uniform's `foam_look` to `foam_look5` (`water_common.wesl` `WaterParams`, `water_foam.wesl`): (on 0/1; the texture's tiles
 /// per noise period; lattice corners across; lattice row pairs down), (edge softness fresh, aged; mips an old foam is blurred by;
-/// relief m), (albedo fresh, aged; aged tint; roughness), (air under the surface; its depth m; amount scale; blend exponent), (the picture's greys in the foam; 0, 0, 0).
-/// With the look off all five are zero: the foam before.
+/// relief m), (albedo fresh, aged; aged tint; roughness), (air under the surface; its depth m; amount scale; blend exponent), (the picture's greys in the foam;
+/// `RayEngine`'s foam on 0/1; its bubbles m; its roll's height m), (`RayEngine`'s foam colour RGB; its roughness).
+/// With the look off all six are zero: the foam before.
 #[must_use]
-pub(crate) fn slots(s: &WaterFoamSettings) -> [Vec4; 5] {
+pub(crate) fn slots(s: &WaterFoamSettings) -> [Vec4; 6] {
     if !s.look {
-        return [Vec4::ZERO; 5];
+        return [Vec4::ZERO; 6];
     }
     let finite = |x: f32, min: f32, max: f32, or: f32| if x.is_finite() { x.clamp(min, max) } else { or };
     [
@@ -228,7 +279,8 @@ pub(crate) fn slots(s: &WaterFoamSettings) -> [Vec4; 5] {
         Vec4::new(finite(s.soft_fresh, 1e-3, 0.5, 0.06), finite(s.soft_aged, 1e-3, 0.5, 0.25), finite(s.blur_mips, 0.0, 8.0, 0.0), finite(s.relief_m, 0.0, 1.0, 0.0)),
         Vec4::new(finite(s.albedo, 0.0, 1.0, 0.9), finite(s.albedo_aged, 0.0, 1.0, 0.7), finite(s.aged_tint, 0.0, 1.0, 0.0), finite(s.roughness, 0.05, 1.0, 0.75)),
         Vec4::new(finite(s.air, 0.0, 1.0, 0.0), finite(s.air_depth_m, 0.0, 4.0, 0.0), finite(s.amount, 0.0, 8.0, 1.0), finite(s.blend_exponent, 1.0, 32.0, 7.0)),
-        Vec4::new(finite(s.grain, 0.0, 1.0, 0.0), 0.0, 0.0, 0.0),
+        Vec4::new(finite(s.grain, 0.0, 1.0, 0.0), f32::from(u8::from(s.rayengine)), finite(s.bubble_m, 0.05, 10.0, 0.4), finite(s.whitewater_m, 0.0, 2.0, 0.0)),
+        Vec4::new(finite(s.color[0], 0.0, 1.0, 0.78), finite(s.color[1], 0.0, 1.0, 0.8), finite(s.color[2], 0.0, 1.0, 0.8), finite(s.cover_roughness, 0.05, 1.0, 0.8)),
     ]
 }
 

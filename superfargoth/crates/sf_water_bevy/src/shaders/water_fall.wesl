@@ -1,6 +1,6 @@
 // Falling water (RF-6 Falls, `fall.rs`): how white it is, where it is torn. Read by `water_material.wesl` with `WATER_FALL`.
 import package::shaders::water_common::WaterParams;
-import package::shaders::water_foam::{foam_cut, foam_tiles};
+import package::shaders::water_foam::{foam_cut, foam_tiles, re_foam_cover, re_foam_detail};
 
 // Mean share of air in a nappe `fallen` metres under its lip, `flow` m2/s: 0.0246 (L / h)^1.0218, h = the head of critical flow at
 // the lip (Water 13(11) 1593, MDPI 2021, R2 0.91).
@@ -27,12 +27,17 @@ fn fall_strands(p: WaterParams, tex: texture_2d<f32>, s: sampler, at: vec2<f32>,
     if p.fall.z <= 0.0 {
         return Strands(1.0, vec2(0.0));
     }
-    let per_m = p.fall.z * p.foam_look.y;
-    let t = foam_tiles(p, tex, s, fract(at * p.fall.z - vec2(0.0, p.fall2.y)), dx * per_m, dy * per_m);
     let spread = p.fall.y * smoothstep(0.2, 1.5, torn) * (1.0 - rock);
     // A fall frays at its sides first: none at the lip, where the river goes on.
     let fray = 0.85 * (1.0 - smoothstep(0.0, 1.5 * p.fall2.w, side)) * smoothstep(0.0, 0.3, torn);
     let whole = 1.0 - max(spread, fray * step(1e-4, p.fall.y));
+    // FO-3 RayEngine's foam (`foam_look5.y`): the sheet torn by its bubbles and lace as thinning foam is (the white pattern's place).
+    if p.foam_look5.y > 0.5 {
+        let d = re_foam_detail(fract((at - vec2(0.0, p.fall2.x)) / 1024.0) * 1024.0, p.foam_look5.z, max(length(dx), length(dy)));
+        return Strands(select(re_foam_cover(whole, d), 1.0, whole >= 1.0), vec2(0.0));
+    }
+    let per_m = p.fall.z * p.foam_look.y;
+    let t = foam_tiles(p, tex, s, fract(at * p.fall.z - vec2(0.0, p.fall2.y)), dx * per_m, dy * per_m);
     let spans = max(length(dx), length(dy)) * per_m;
     let detail = 1.0 - smoothstep(0.06, 0.25, spans);
     let cover = select(mix(whole, foam_cut(t.x, whole, p.foam_look2.x), detail), 1.0, whole >= 1.0);

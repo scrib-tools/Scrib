@@ -111,3 +111,133 @@ fn carry_mix(acc: vec3<f32>, foam: vec2<f32>, w: f32) -> vec3<f32> {
     return mix(acc, vec3(foam, 1.0), w);
 }
 
+
+// ---- RayEngine's foam (FO-3, `water.foam.style` rayengine; owner 2026-12-18). Ported from RayEngine (Apache-2.0) fee796c
+// `shaders/surface/Waves.hlsli:68-154`, `shaders/water/Foam.h:93-121`, `shaders/surface/Ocean.hlsli:510-522`; twins in
+// `sf_water::rayengine_foam` (see there for what we changed: lattices wrap at the 1024 m noise period, integer hash for the lace).
+
+// The most foam a place holds, 1 = covered (`sf_water::rayengine_foam::FOAM_MOST`).
+const RE_FOAM_MOST: f32 = 4.0;
+// Aerated water's extinction per metre (`WHITEWATER_EXTINCTION`).
+const RE_WHITEWATER_EXTINCTION: f32 = 60.0;
+// The small bubbles' size and the lace's against the big ones'.
+const RE_SMALL: f32 = 0.37;
+const RE_LACE: f32 = 3.0;
+
+// Whole cells of `size` metres across the noise period. Twin `cells`.
+fn re_cells(size: f32) -> f32 {
+    return max(floor(1024.0 / max(size, 0.01) + 0.5), 1.0);
+}
+
+fn re_wrap(c: vec2<f32>, n: f32) -> vec2<i32> {
+    let m = i32(n);
+    return ((vec2<i32>(c) % m) + m) % m;
+}
+
+// A cell's point in it, 0-1 each way (RayEngine `FoamCellPoint`). Twin `cell_point`.
+fn re_cell_point(c: vec2<i32>) -> vec2<f32> {
+    var h = (bitcast<u32>(c.x) * 1597334677u) ^ (bitcast<u32>(c.y) * 3812015801u);
+    h = (h ^ (h >> 16u)) * 2246822519u;
+    h ^= h >> 13u;
+    let g = h * 3266489917u;
+    return vec2(f32(h & 0xFFFFu), f32((g >> 16u) & 0xFFFFu)) * (1.0 / 65535.0);
+}
+
+// Bubble walls at `q` (cells, `n` across the period): 1 along the walls, 0 at the cells' points. Twin `bubble_walls`.
+fn re_bubble_walls(q: vec2<f32>, n: f32) -> f32 {
+    let cell = floor(q);
+    let f = q - cell;
+    var nearest = 8.0;
+    var second = 8.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let g = vec2(f32(x), f32(y));
+            let o = re_cell_point(re_wrap(cell + g, n));
+            let r = g + o - f;
+            let d = dot(r, r);
+            if d < nearest {
+                second = nearest;
+                nearest = d;
+            } else if d < second {
+                second = d;
+            }
+        }
+    }
+    return 1.0 - saturate((sqrt(second) - sqrt(nearest)) * 2.5);
+}
+
+// Smooth blotches 0-1 at `q` (lattice units, `n` across the period): two octaves of value noise. Twin `pattern`.
+fn re_pattern(q0: vec2<f32>, n0: f32) -> f32 {
+    var value = 0.0;
+    var weight = 0.5;
+    var q = q0;
+    var n = n0;
+    for (var octave = 0; octave < 2; octave++) {
+        let i = floor(q);
+        let f = q - i;
+        let u = f * f * (3.0 - 2.0 * f);
+        let a = re_cell_point(re_wrap(i, n)).x;
+        let b = re_cell_point(re_wrap(i + vec2(1.0, 0.0), n)).x;
+        let c = re_cell_point(re_wrap(i + vec2(0.0, 1.0), n)).x;
+        let e = re_cell_point(re_wrap(i + vec2(1.0, 1.0), n)).x;
+        value += weight * mix(mix(a, b, u.x), mix(c, e, u.x), u.y);
+        weight *= 0.5;
+        q = q * 2.0 + vec2(17.3, 5.1);
+        n *= 2.0;
+    }
+    return saturate(value / 0.75);
+}
+
+// Lace 0-1 at `p` (metres in the period, `n` lattice cells across it): 0 along winding lines. Twin `lace`.
+fn re_lace(p: vec2<f32>, n: f32) -> f32 {
+    let v = re_pattern((p + vec2(31.7, -12.3)) * (n / 1024.0), n);
+    return saturate(abs(v - 0.5) * 4.0);
+}
+
+// The foam's pattern 0-1 at `p` (metres in the period), bubbles about `size` metres across, `footprint` metres a pixel: high on
+// the walls and lace lines, each part easing to its average where the pixel is larger (RayEngine `FoamDetail`). Twin `detail`.
+fn re_foam_detail(p: vec2<f32>, size: f32, footprint: f32) -> f32 {
+    let nb = re_cells(size);
+    let ns = re_cells(RE_SMALL * size);
+    let nl = re_cells(RE_LACE * size);
+    let s = 1024.0 / nb;
+    var big = re_bubble_walls(p * (nb / 1024.0), nb);
+    var small = re_bubble_walls(p * (ns / 1024.0) + vec2(19.1, 7.3), ns);
+    var lace = 1.0 - re_lace(p, nl);
+    big = mix(big, 0.45, saturate(footprint / (0.15 * s) - 1.0));
+    small = mix(small, 0.45, saturate(footprint / (0.05 * s) - 1.0));
+    lace = mix(lace, 0.5, saturate(footprint / (0.4 * s) - 1.0));
+    return saturate(0.5 * big + 0.3 * small + 0.35 * lace);
+}
+
+// The share of the surface `foam` (RayEngine's amount) covers where the pattern is `detail` (RayEngine `FoamCover`). Twin `cover`.
+fn re_foam_cover(foam: f32, detail: f32) -> f32 {
+    return saturate((foam * 1.2 + detail - 1.0) * 4.0);
+}
+
+// RayEngine's amount for our foam share (ours settles at b / (b + l), theirs at b / l). Twin `amount`.
+fn re_foam_amount(share: f32) -> f32 {
+    let s = clamp(share, 0.0, 0.999);
+    return min(s / (1.0 - s), RE_FOAM_MOST);
+}
+
+// The whitewater's thickness, metres: none up to 1, `height` at the most (RayEngine `FoamThickness`). Twin `thickness`.
+fn re_foam_thickness(foam: f32, height: f32) -> f32 {
+    let over = saturate((foam - 1.0) / (RE_FOAM_MOST - 1.0));
+    return height * over * over * (3.0 - 2.0 * over);
+}
+
+// The share a roll `thickness` metres thick covers (RayEngine `WhitewaterCover`). Twin `whitewater_cover`.
+fn re_whitewater_cover(thickness: f32) -> f32 {
+    return select(0.0, 1.0 - exp(-RE_WHITEWATER_EXTINCTION * thickness), thickness > 0.0);
+}
+
+// The roll's slope over XZ from its change across the pixel (`tx`, `ty`) and the place's (`dx`, `dy`): RayEngine's
+// `OceanWhitewaterSlope` differences the roll around the point, ours is made per pixel. Twin `roll_slope`.
+fn re_roll_slope(tx: f32, ty: f32, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
+    let det = dx.x * dy.y - dx.y * dy.x;
+    if abs(det) < 1e-12 {
+        return vec2(0.0);
+    }
+    return clamp(vec2(tx * dy.y - ty * dx.y, ty * dx.x - tx * dy.x) / det, vec2(-1.0), vec2(1.0));
+}

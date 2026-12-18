@@ -18,7 +18,17 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
+use sf_tunables::{Def, Group, Source, def};
+
 use crate::WindInput;
+
+/// `water.sea_wind_mps`: the wind the sea keeps whatever the weather, m/s (a pinned sea, [`SeaWind::fixed`]); 0 follows
+/// the weather. A test scene with a sea sets it at its preset layer from its own wind, so its panel moves the swell live.
+pub const SEA_WIND_MPS: Def<f32> = def!(float "water.sea_wind_mps" = 0.0)
+    .range(0.0, 40.0)
+    .help("The sea's own wind, m/s, whatever the weather: higher = a higher, longer swell; 0 = the sea follows the weather")
+    .source(Source::Guess)
+    .group(Group::Water);
 
 /// Tuning of the sea's response to the wind (framework defaults).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

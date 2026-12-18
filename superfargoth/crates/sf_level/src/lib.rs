@@ -21,7 +21,7 @@
 
 use std::collections::HashSet;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 mod land;
@@ -82,6 +82,9 @@ pub struct Level {
     /// One still water plane over the whole level (see [`LevelWater`]); `None`: dry.
     #[serde(default)]
     pub water: Option<LevelWater>,
+    /// An open sea at the level's edge with its swell (see [`LevelSea`]); `None`: no sea. Not with `water`.
+    #[serde(default)]
+    pub sea: Option<LevelSea>,
     /// The start camera gets the host's outdoor surface layer (shelter maps and what reads them,
     /// such as sky visibility), as an exterior camera does; off: it does not (the default, so a
     /// level pays for it only when it shows it). Opaque here, like `weather`.
@@ -100,6 +103,22 @@ pub struct Level {
 pub struct LevelWater {
     /// The surface's height, world Y, metres.
     pub level: f32,
+}
+
+/// An open sea: still at world Y `level` under its waves, everywhere the ground is lower, open past the edges of the
+/// level's `land` that lie under it. The host raises its swell from `wind` blowing toward `toward` and works its shore out
+/// of the land on a grid of `cell`; this crate only carries the numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelSea {
+    /// The rest surface's height, world Y, metres.
+    pub level: f64,
+    /// The wind 10 m over the sea that raises its waves, m/s.
+    pub wind: f32,
+    /// The way the wind blows and the swell runs, world (x, z); any length but 0.
+    pub toward: Vec2,
+    /// Spacing of the grid the shore is worked out on, metres.
+    pub cell: f64,
 }
 
 /// A character at a spawn point. `id`, `outfit` and the action's names are
@@ -545,6 +564,14 @@ impl Level {
         }
         if self.water.is_some_and(|w| !w.level.is_finite()) {
             out.push("water: level not finite".to_owned());
+        }
+        if let Some(sea) = self.sea {
+            if self.water.is_some() {
+                out.push("sea: a level has a sea or a still water, not both".to_owned());
+            }
+            if !(sea.level.is_finite() && sea.wind.is_finite() && sea.wind >= 0.0 && sea.toward.is_finite() && sea.toward.length() > 0.0 && sea.cell.is_finite() && sea.cell > 0.0) {
+                out.push("sea: needs a finite level, a wind >= 0, a way it blows and a cell > 0".to_owned());
+            }
         }
         out.extend(self.land.iter().flat_map(Land::problems).map(|p| format!("land: {p}")));
         out

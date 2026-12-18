@@ -183,6 +183,11 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam::WATER_FOAM_AIR_DEPTH_M,
     &foam::WATER_FOAM_BLEND_EXPONENT,
     &foam::WATER_FOAM_GRAIN,
+    &foam::WATER_FOAM_STYLE,
+    &foam::WATER_FOAM_BUBBLE_M,
+    &foam::WATER_FOAM_COLOR,
+    &foam::WATER_FOAM_WHITEWATER_M,
+    &foam::WATER_FOAM_COVER_ROUGHNESS,
     &foam_field::WATER_FOAM_FIELD,
     &foam_field::WATER_FOAM_TEXEL_M,
     &foam_field::WATER_FOAM_FAR_TEXEL_M,
@@ -1297,7 +1302,7 @@ struct Shared<'a> {
     /// The falling water's uniform slots this frame (`fall::slots`; read only on falling sheets).
     fall: [Vec4; 2],
     /// The foam's uniform slots this frame (`foam::slots`; all zero: the foam before).
-    foam: [Vec4; 5],
+    foam: [Vec4; 6],
     /// Where the carried foam's tiers lie ([`foam_field::FoamField::slots`]; zero: none).
     foam_field: [Vec4; 4],
     /// Where the reacting window lies ([`reactive::ReactiveWater::slots`]; zero: calm).
@@ -1412,6 +1417,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         foam_look3: s.foam[2],
         foam_look4: s.foam[3],
         foam_look5: s.foam[4],
+        foam_look6: s.foam[5],
         foam_field: s.foam_field[0],
         foam_field2: s.foam_field[1],
         foam_field3: s.foam_field[2],

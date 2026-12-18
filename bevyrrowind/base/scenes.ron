@@ -1363,6 +1363,16 @@
             flags: ["--weather", "clear"],
             checks: ["WA-29", "WA-37", "WA-36", "WA-35", "WA-34", "WA-33"],
         ),
+        (
+            name: "level-beach",
+            level: "beach-lab",
+            camera: "beach",
+            hour: 10.0,
+            description: "A sand beach on an open sea (water, foam and shore port, slice 0: today's water, the before): a straight 1:20 beach, a westerly swell from a 12 m/s wind, a rock headland north running out to a sea stack, a pier on posts and three posts in the surf south. Panel: the sea's wind (swell) and the foam rows (cameras beach, surf, headland, overview)",
+            look_for: "the swell comes in from the open side and breaks in the shallows; surf foam on the beach; crests round the headland; foam against the posts",
+            flags: ["--weather", "clear"],
+            checks: ["WA-41"],
+        ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
         (
             name: "level-life",
