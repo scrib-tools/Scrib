@@ -218,3 +218,14 @@ Needs a bake first (two new clip slots). Panel: Armour tab, "My armour" (glass =
 3. Pad: a thud when the daedric body hits the ground, a lighter one in ebony, none in glass and bonemold?
 
 Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_bevy` `sneak_tests::`; `mw_exterior_bevy` `real_install_the_sparring_gate_is_reachable` (real sets and classes).
+
+### CB-24: The player's death and the way back (player death D1)
+- Scene `level-sparring` (10:00, clear, camera `behind`). Make one manual save first (Esc, Save). Then in the kit panel switch on
+  "Next hit on me is lethal" (no key), draw the sword (F) and let the sparring partner hit you.
+- Built: the hit kills for real; input locks, the camera shows the body in third person (try it from first person too), after a
+  short beat the screen fades to a death screen: Load the most recent save (names the save), Choose a save, Main menu. Loading puts
+  you back alive and in control. No save works while dead. Spec `docs/specs/player-death.md`.
+- (1) Does the body fall and the view go to third person without the controls moving anything?
+- (2) Does the screen wait for you (no countdown) with the entries readable, the first one naming your save?
+- (3) After Load the most recent save, are you alive, controllable, with the death screen gone?
+- (4) Is Choose a save the usual save list, and does Back from it return to the death screen?

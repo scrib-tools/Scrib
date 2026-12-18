@@ -142,6 +142,8 @@ sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The death screen's reach test (`pause_menu.rs` tests): the cycle's plugin and its marker.
+sf_death_bevy.workspace = true
 # `level/water_lab` tests: the game's effect table.
 mw_effects.workspace = true
 # The shared real-install fixture, loaded once per test process (crate-splits.md section 3).

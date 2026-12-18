@@ -102,7 +102,7 @@ pub fn add(app: &mut App) {
         Update,
         (
             (localize_labels, keep_hud, open_pause_menu).chain().after(UiSystems::Dispatch).before(ScreenSystems::Spawn),
-            (host_pause_menu, host_options, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows, pause_time).chain().after(ScreenSystems::Input),
+            (host_pause_menu, host_death_main_menu, host_options, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows, pause_time).chain().after(ScreenSystems::Input),
         ),
     );
     // The save/load screen's request (`mw_saves_bevy::menu` hosts it and registers it too).
@@ -139,6 +139,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     };
     let labels = &mut *labels;
     set(&mut labels.main_menu, "pause-main-menu");
+    set(&mut labels.death_title, "death-title");
+    set(&mut labels.death_load_recent, "death-load-recent");
+    set(&mut labels.death_choose_save, "death-choose-save");
     set(&mut labels.confirm_main_menu, "pause-confirm-main-menu");
     set(&mut labels.restart, "options-restart");
     set(&mut labels.default, "options-default");
@@ -220,6 +223,26 @@ fn host_pause_menu(
             }
             PauseChoice::Load => {
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Load));
+            }
+        }
+    }
+}
+
+/// The death screen's Main menu: as the pause menu's (the saves crate hosts the other entries).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn host_death_main_menu(
+    mut choices: MessageReader<sf_ui_screens::DeathScreenEvent>,
+    mut stack: ResMut<ScreenStackRes>,
+    mut phase: Option<ResMut<NextState<AppPhase>>>,
+) {
+    for event in choices.read() {
+        if event.choice == sf_ui_screens::DeathChoice::MainMenu {
+            info!("death screen: main menu");
+            stack.0.clear(Layer::Menu);
+            if let Some(phase) = phase.as_mut() {
+                phase.set(AppPhase::Frontend);
+            } else {
+                warn!("death screen: no app phases, no main menu to return to");
             }
         }
     }
@@ -665,6 +688,66 @@ pub(crate) mod tests {
         let store = settings_store(&app.world().resource::<UiRegistryRes>().0, Some(&saved));
         assert_eq!(store.0.get_f64(&master), Some(stepped));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Player death, "reach": the player's death (what the sparring kit's "Next hit on me is lethal" ends in, proved in
+    /// `mw_player_bevy` `the_armed_lethal_blow_kills_the_player_and_is_not_refilled`) brings up the death screen over the
+    /// game's real host; with a save it offers Load most recent save, which sends the load; no save: the entry is absent.
+    #[test]
+    fn a_dead_player_reaches_the_death_screen_and_loads_the_most_recent_save() {
+        use bevy::ecs::message::Messages;
+        use sf_combat::{Defense, Fighter, HurtShape, Offense, PoiseSpec, Pool, Tier, Vitals, WeaponShape};
+        use sf_death_bevy::{DeathCycle, DeathPhase, DeathTiming, PlayerDeath, SfDeathPlugin};
+        use sf_save_bevy::{LoadDone, SaveConfig, SaveRequest, SfSavePlugin};
+        use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent};
+
+        let root = std::env::temp_dir().join(format!("bw-death-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let config = SaveConfig { root: root.clone(), background: false, ..default() };
+        let mut app = app_with(|app| {
+            app.add_plugins((SfSavePlugin { config }, SfDeathPlugin))
+                .insert_resource(sf_world_bevy::WorldOverlay::default())
+                .insert_resource(sf_sky_bevy::GameClock::default())
+                .insert_resource(sf_world_bevy::ActiveWorldspace(Some(sf_world::WorldspaceId::new("Seyda Neen, Census and Excise Office"))));
+            mw_saves_bevy::register(app);
+            mw_saves_bevy::menu::add(app);
+            app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+        });
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("death.beat_s", "0", sf_tunables_bevy::SetBy::Console));
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("death.fade_s", "0", sf_tunables_bevy::SetBy::Console));
+        frames(&mut app, 2);
+        assert_eq!(*app.world().resource::<DeathTiming>(), DeathTiming { beat_s: 0.0, fade_s: 0.0 }, "the tunables are the knob");
+        app.world_mut().write_message(SaveRequest::slot(sf_save_bevy::sf_save::SaveReason::Manual));
+        frames(&mut app, 3);
+        let fighter = Fighter {
+            id: sf_action::CharacterId(1),
+            moveset: sf_action::MovesetKey::of("test"),
+            vitals: Vitals { health: Pool { cur: 0.0, max: 100.0 }, stamina: Pool::full(100.0), poise: None },
+            weapon: WeaponShape { a: Vec3::ZERO, b: Vec3::Z, radius: 0.05 },
+            hurt: HurtShape::from_capsule(0.3, 1.8),
+            offense: Offense { attack: 10.0 },
+            defense: Defense { absorb: 0.0, guard_absorb: 0.0, guard_stability: 0.0 },
+            hostile: false,
+            min_tier: Tier::Small,
+            poise: PoiseSpec::default(),
+        };
+        let body = app.world_mut().spawn((sf_combat_bevy::Combatant::new(fighter), DeathCycle)).id();
+        assert!(!open(&app, "death"));
+        app.world_mut().write_message(sf_combat_bevy::CombatantDied { who: body, killer: None });
+        frames(&mut app, 4);
+        assert_eq!(app.world().resource::<PlayerDeath>().phase(), DeathPhase::Screen);
+        assert!(open(&app, "death"), "the screen is up");
+        assert!(!paused(&app), "and does not pause the world");
+        let mut q = app.world_mut().query::<(Entity, &DeathScreen)>();
+        let (screen, model) = q.single(app.world()).map(|(e, s)| (e, s.model.clone())).expect("the death screen");
+        assert_eq!(model.choices(), [DeathChoice::LoadRecent, DeathChoice::ChooseSave, DeathChoice::MainMenu], "{model:?}");
+        assert!(model.recent.as_deref().is_some_and(|r| r.starts_with("seyda neen")), "{:?}", model.recent);
+        app.world_mut().write_message(DeathScreenEvent { screen, choice: DeathChoice::LoadRecent });
+        app.update();
+        app.update();
+        let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
+        assert!(loaded.iter().any(|d| d.0.is_ok()), "the most recent save was loaded: {loaded:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The open save/load screen.

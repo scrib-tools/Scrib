@@ -119,6 +119,13 @@ pub struct KnockdownBlow {
     pub landed: u32,
 }
 
+/// The lethal blow (the death cycle's owner check, `player-death.md`): `armed`, the player's health is held at 1, so the
+/// sparring partner's next hit that lands kills it for real (no bout refill); the death disarms it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LethalNextHit {
+    pub armed: bool,
+}
+
 /// The sparring level's boss mark (owner check CB-18): `marked`, every sparring dummy is an engaged boss
 /// (`sf_combat_bevy::BossBar` named [`BOSS_NAME`]), so it gets the boss bar instead of the target bar; unmarked, none.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -163,6 +170,7 @@ pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
         .init_resource::<SparringRules>()
         .init_resource::<KnockdownBlow>()
         .init_resource::<DummyBoss>()
+        .init_resource::<LethalNextHit>()
         .add_systems(Update, ((arm, release::<P>).chain().after(crate::apply_mode), mark_boss))
         .add_systems(FixedUpdate, spar.in_set(ActionSystems::Command))
         .add_systems(FixedUpdate, dummy_sheet.after(VitalsSystems::Link).before(CombatSystems::Stats))
@@ -171,7 +179,23 @@ pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
         .add_systems(FixedUpdate, refill.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths))
         // After the vitals refresh (it would put the pool back), before the contacts read it.
         .add_systems(FixedUpdate, prime_knockdown.after(CombatSystems::Stats).before(CombatSystems::Step))
+        .add_systems(FixedUpdate, prime_lethal.after(CombatSystems::Stats).before(CombatSystems::Step))
         .add_systems(FixedUpdate, land_knockdown.in_set(CombatSystems::Apply));
+}
+
+/// An armed [`LethalNextHit`] holds the player's health at 1; the player's death (or a disarm) lets go.
+fn prime_lethal(mut lethal: ResMut<LethalNextHit>, mut players: Query<&mut Combatant, With<PlayerBody>>, mut was: Local<bool>) {
+    for mut c in &mut players {
+        let health = c.fighter.vitals.health;
+        if lethal.armed && health.cur <= 0.0 {
+            lethal.armed = false;
+        } else if lethal.armed && health.cur > 1.0 {
+            c.fighter.vitals.health.cur = 1.0;
+        } else if !lethal.armed && *was && health.cur > 0.0 {
+            c.fighter.vitals.health = Pool::full(health.max);
+        }
+    }
+    *was = lethal.armed;
 }
 
 /// [`DummyBoss`] onto the sparring dummies: an engaged `BossBar` while marked, none otherwise.
@@ -364,6 +388,7 @@ fn refill(
     sparring: Query<(), With<Sparring>>,
     mut fighters: Query<(&mut Combatant, Option<&CombatSheet>, Has<TrainingDummy>), Or<(With<TrainingDummy>, With<PlayerBody>)>>,
     mut sheets: SheetOps,
+    lethal: Res<LethalNextHit>,
 ) {
     for hit in hits.read() {
         if let Ok((combatant, _, dummy)) = fighters.get(hit.defender) {
@@ -375,7 +400,7 @@ fn refill(
     let spar = !sparring.is_empty();
     for died in deaths.read() {
         let Ok((mut combatant, link, dummy)) = fighters.get_mut(died.who) else { continue };
-        if !dummy && !spar {
+        if !dummy && (!spar || lethal.armed) {
             continue;
         }
         let max = combatant.fighter.vitals.health.max;

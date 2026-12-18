@@ -274,6 +274,11 @@ main-menu-quit = Quit
 pause-main-menu = Main menu
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 
+## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).
+death-title = You have died
+death-load-recent = Load the most recent save
+death-choose-save = Choose a save
+
 ## Loading screen (mw_exterior_bevy loading_screen.rs): the hint while the first load compiles the
 ## known shaders (pipeline-warmup.md W7; a first launch or a new graphics driver).
 loading-shaders = Preparing shaders: { $count } left

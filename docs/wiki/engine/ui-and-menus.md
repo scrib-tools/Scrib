@@ -66,6 +66,11 @@ touch UI. `ui_frames` (`mw_boot_bevy/src/ui_frames.rs`) holds the Morrowind fram
 No Credits screen. Options changes apply only where a consumer reads the store (audio and graphics pages do); the
 rest are stored. No console in screenshot or benchmark runs. Visual state of menus is owner-judged (`visual-checks`, MM-1).
 
+## Death screen (2026-12-18)
+`sf_ui_screens/src/death_screen.rs`: backdrop fade (0..1 from the app), window at 1, entries Load most recent save (absent without a
+save), Choose a save, Main menu; Back ignored, no timeout. Records "death" (Menu layer, no pause) in `mw_saves_bevy::death`;
+Fluent `death-*`. Spec `player-death.md`.
+
 ## Specs
 `superfargoth/docs/specs/ui.md`, `menus.md`, `console.md`, `journal-ui.md`, `ui-text.md`;
 `bevyrrowind/docs/specs/ui-adapter.md`.

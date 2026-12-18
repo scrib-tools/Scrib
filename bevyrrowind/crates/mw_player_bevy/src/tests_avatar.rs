@@ -798,3 +798,40 @@ fn the_player_probes_the_ground_under_its_feet() {
     assert!(off.iter().all(|f| f.samples.iter().all(Option::is_none)), "K off: no samples");
     assert!(off.iter().all(|f| f.weight.abs() < f32::EPSILON), "K off: foot placement holds the animated pose");
 }
+
+/// Player death, "Revive": a load's arrival on a dead body (the traveler camera follows it) replaces it with a fresh
+/// player body at its pose, under the same parent, and the camera and the mode follow the new one.
+#[test]
+fn a_load_arriving_on_a_dead_body_respawns_a_fresh_one() {
+    let mut app = App::new();
+    app.add_message::<TravelArrived>()
+        .insert_resource(PlayerVisual { capsule: Handle::default(), nose: Handle::default(), material: Handle::default() })
+        .insert_resource(sf_ui_bevy::UiKeymap(mw_controls_bevy::keymap()))
+        .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
+        .add_systems(Update, respawn_dead);
+    let root = app.world_mut().spawn_empty().id();
+    let visual = PlayerVisual { capsule: Handle::default(), nose: Handle::default(), material: Handle::default() };
+    let keymap = mw_controls_bevy::keymap();
+    let dead = {
+        let mut commands = app.world_mut().commands();
+        spawn_body(&mut commands, &visual, &keymap, (WorldPos::ORIGIN, 0.5), root, false)
+    };
+    app.world_mut().flush();
+    app.world_mut().entity_mut(dead).insert(sf_death_bevy::Dead);
+    app.world_mut().resource_mut::<PlayerMode>().body = Some(dead);
+    let camera = app.world_mut().spawn(PlayerCamera::new(dead)).id();
+    let location = sf_world::Location::new(mw_world::ids::exterior(), WorldPos::ORIGIN);
+    app.world_mut().write_message(TravelArrived { traveler: camera, to: location.clone(), rotation: Quat::IDENTITY });
+    app.update();
+    let fresh = app.world().get::<PlayerCamera>(camera).unwrap().follow;
+    assert_ne!(fresh, dead, "a new body");
+    assert!(app.world().get_entity(dead).is_err(), "the dead body is gone");
+    assert!(app.world().get::<PlayerBody>(fresh).is_some() && app.world().get::<sf_death_bevy::Dead>(fresh).is_none());
+    assert!(app.world().get::<sf_death_bevy::DeathCycle>(fresh).is_some(), "armed for the next death");
+    assert_eq!(app.world().get::<ChildOf>(fresh).unwrap().parent(), root);
+    assert_eq!(app.world().resource::<PlayerMode>().body, Some(fresh));
+    // Arriving on the living body again changes nothing.
+    app.world_mut().write_message(TravelArrived { traveler: camera, to: location, rotation: Quat::IDENTITY });
+    app.update();
+    assert_eq!(app.world().get::<PlayerCamera>(camera).unwrap().follow, fresh);
+}

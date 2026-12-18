@@ -875,6 +875,23 @@ fn the_armed_knockdown_blow_lands_once_then_disarms() {
     assert_eq!(s.app.world().resource::<KnockdownBlow>().landed, 1);
 }
 
+/// The death cycle's owner check: armed, the player's health is held at 1 and the partner's next blow kills for real
+/// (the bout's refill leaves it down), which disarms the toggle; unarmed, a bout never kills.
+#[test]
+fn the_armed_lethal_blow_kills_the_player_and_is_not_refilled() {
+    use crate::dummy::LethalNextHit;
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    s.frames(30);
+    s.app.world_mut().resource_mut::<LethalNextHit>().armed = true;
+    s.frames(3);
+    assert!(s.app.world().get::<Combatant>(s.player).unwrap().fighter.vitals.health.cur <= 1.0, "held at 1");
+    s.until_hit(ticks(6.0));
+    s.frames(10);
+    let c = s.app.world().get::<Combatant>(s.player).unwrap();
+    assert!(c.fighter.dead(), "dead, not refilled: {:?}", c.fighter.vitals.health);
+    assert!(!s.app.world().resource::<LethalNextHit>().armed, "the death disarms it");
+}
+
 /// C2c2: Shift (the shared Dodge / Sprint key) tapped with no direction backsteps; tapped with W held it rolls.
 fn dodge_tap(forward: bool) -> RuleKey {
     let mut s = Spar::new(10.0, 180.0, ViewChoice::ThirdPerson, false);

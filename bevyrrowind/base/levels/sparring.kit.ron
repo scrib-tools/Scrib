@@ -9,6 +9,7 @@ Kit(
       Button( id: "next_move", label: "Play the next key-pose move", action: "next_move", key: "Alt+5" ),
       Readout( id: "move", label: "Last move", action: "move" ),
       Toggle( id: "knockdown", label: "Knockdown blow armed", action: "knockdown", key: "Alt+6" ),
+      Toggle( id: "lethal", label: "Next hit on me is lethal", action: "lethal" ),
       Toggle( id: "hit_feel", label: "Hit feel", action: "hit_feel" ),
       Choice( id: "clips", label: "Sword clips", action: "clips", options: ["Morrowind retimed", "Morrowind raw"] ),
       Readout( id: "view", label: "View (Tab)", action: "view" ),

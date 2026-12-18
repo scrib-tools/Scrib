@@ -87,6 +87,8 @@ pub fn add(app: &mut App) {
         Update,
         (display, open, host, relist).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>),
     );
+    // The death screen's host rides with the menus (player-death.md).
+    crate::death::add(app);
 }
 
 fn screens() -> UiRegistry {
@@ -178,7 +180,7 @@ fn entry_view(l: Option<&Localizer>, cal: &CalendarView, id: String, order: u64,
 }
 
 /// `OpenMW`'s info fields: in-game date, level, time played, the date saved.
-fn subtitle(l: Option<&Localizer>, cal: &CalendarView, meta: &SaveMeta) -> String {
+pub(crate) fn subtitle(l: Option<&Localizer>, cal: &CalendarView, meta: &SaveMeta) -> String {
     let mut parts = vec![default_name(l, cal, meta.game_days)];
     if let Some(level) = meta.character_level {
         parts.push(tr(l, "saves-level", &[("level", FluentValue::from(level))]));
@@ -191,7 +193,7 @@ fn subtitle(l: Option<&Localizer>, cal: &CalendarView, meta: &SaveMeta) -> Strin
 }
 
 /// `key` with `args`; the key itself without strings (headless).
-fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
+pub(crate) fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
     let Some(l) = l else { return key.to_owned() };
     let mut fluent = FluentArgs::new();
     for (k, v) in args {
@@ -216,7 +218,7 @@ fn time_played(l: Option<&Localizer>, seconds: u64) -> String {
 
 /// The framework's default calendar view, for a menu with no content calendar (tests, the front
 /// end before a world).
-fn default_calendar() -> &'static CalendarView {
+pub(crate) fn default_calendar() -> &'static CalendarView {
     static VIEW: std::sync::OnceLock<CalendarView> = std::sync::OnceLock::new();
     VIEW.get_or_init(CalendarView::default)
 }

@@ -32,7 +32,7 @@
 
 use bevy::prelude::*;
 use mw_player_bevy::combat::{ClipSource, CombatGizmos, CombatHudSettings, CombatTuning, PlayerView};
-use mw_player_bevy::dummy::{DummyBoss, KnockdownBlow};
+use mw_player_bevy::dummy::{DummyBoss, KnockdownBlow, LethalNextHit};
 use mw_player_bevy::move_preview::{self, MovePreview, POSE_MOVES};
 use mw_player_bevy::poise::{DummyOutfit, DummyPoise, PlayerArmour, PlayerLoad, PoiseOverride};
 use sf_action::LoadClass;
@@ -108,6 +108,7 @@ pub fn add(app: &mut App) {
         .init_resource::<PoiseOverride>()
         .init_resource::<MoveCursor>()
         .init_resource::<KnockdownBlow>()
+        .init_resource::<LethalNextHit>()
         .init_resource::<DummyBoss>()
         .init_resource::<CombatHudSettings>()
         .init_resource::<Fighters>()
@@ -129,6 +130,12 @@ pub fn add(app: &mut App) {
         (if k.armed { "knockdown blow armed" } else { "knockdown blow off" }).to_owned()
     })
     .kit_value("knockdown", |w| Some(KitValue::Bool(w.resource::<KnockdownBlow>().armed)))
+    .kit_action("lethal", |w, v| {
+        let mut k = w.resource_mut::<LethalNextHit>();
+        k.armed = flag(v, k.armed);
+        (if k.armed { "next hit on you is lethal" } else { "lethal hit off" }).to_owned()
+    })
+    .kit_value("lethal", |w| Some(KitValue::Bool(w.resource::<LethalNextHit>().armed)))
     .kit_action("hit_feel", |w, v| {
         let mut t = w.resource_mut::<CombatTuning>();
         t.hit_feel = flag(v, t.hit_feel);
@@ -247,7 +254,7 @@ mod tests {
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         kit.check_bindings(|t| tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-        assert_eq!(kit.rows().count(), 16);
+        assert_eq!(kit.rows().count(), 17);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9], "Alt+1..4 would also pick a dialogue reply");
     }
@@ -378,6 +385,17 @@ mod tests {
         row(&mut app, "boss");
         assert_eq!(row(&mut app, "poise_meter"), "poise meter set: OFF");
         assert!(!app.world().resource::<DummyBoss>().marked && !app.world().resource::<CombatHudSettings>().poise);
+    }
+
+    /// The death cycle's row: "Next hit on me is lethal" arms and disarms, each confirmed, with no key.
+    #[test]
+    fn the_lethal_row_arms_the_blow_and_confirms_each() {
+        let mut app = lab();
+        assert_eq!(shows(&app, "lethal"), "OFF");
+        assert_eq!(row(&mut app, "lethal"), "next hit on you is lethal");
+        assert!(app.world().resource::<LethalNextHit>().armed);
+        assert_eq!(row(&mut app, "lethal"), "lethal hit off");
+        assert!(!app.world().resource::<ActiveKit>().kit.quick_keys().iter().any(|(_, r)| r.id() == "lethal"), "no new key");
     }
 
     /// CB-3c's row: the knockdown blow arms and disarms, each confirmed, also by its quick key Alt+6. What the armed blow

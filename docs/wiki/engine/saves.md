@@ -41,6 +41,11 @@ screen and Continue.
 Counters (with `SfDiagPlugin`): `save/snapshot_ms`, `save/encode_ms`, `save/write_ms`, `save/bytes/<owner>`,
 `load/total_ms`. No `--off` part.
 
+## Player death (D1, 2026-12-18)
+A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `mw_saves_bevy::death` hosts the death screen (Load most recent
+save = `LoadRequest::latest(None)`); a door's arrival writes `AutosaveTrigger::Travel` (`autosave_on_arrival`). Rest has no
+producer yet. Spec `superfargoth/docs/specs/player-death.md`.
+
 ## Known limits
 No load-side identity check or mod diff (save.md S3); `sf/records` unused; no save during dialogue; host `PlayerKey` is
 a constant; guest character files (S4) not built; the game does not set an autosave policy beyond the default timer
