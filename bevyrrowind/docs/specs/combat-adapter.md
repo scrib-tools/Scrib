@@ -364,6 +364,41 @@ that lands disarms it and restores the least tier. Test: `the_armed_knockdown_bl
 As built 2026-11-05 (hits and deaths of walkers: the `RagdollTakeover` hook, Delirium `HitRules`, measured pushes, corpses;
 PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-history.md#ragdoll-routing-as-built-2026-11-05).
 
+### Creature fighters: design (C6f second half, 2026-12-18, not built)
+
+Read in code the same day; the next builder builds against it. Facts it rests on: creature walkers spawn and animate
+(`mw_walkers_bevy/src/walkers.rs:611`, graph `mw_creature.animgraph.ron` with a `full` montage slot and `Attack1-3` in its
+`slot_clips`); a baked creature `Attack<n>` clip spans `Start`..`Stop` and carries `attack.hit` (payload `""`) at its `Hit`
+key (`mw_anim/src/text_keys.rs:232`); `windows::cook_creature_attack` exists with no game caller; rules are keyed
+`<sheet id>.<move>` so several sheets share one `ActionRules`, but `SlotTable`, `SocketTracks` and `AvatarSlots` are keyed by
+slot name alone, and `Aliased` resolves timing through aliases (`sf_action/src/alias.rs:73`): per-rig slots need their own names.
+
+- **Template sheet as data:** `combat/movesets/creature.ron` (`mw_combat::CREATURE_SHEET_PATH`, in `PlayerFiles`): a normal
+  `SheetDef` with moves `attack1..3` (slots `["Attack1"]`..; classes Light, Heavy, Offhand: the brain starts a move by
+  pressing its first class, `sf_combat_bevy/src/npc.rs:512`, so each needs its own entry class, `from: [Any]`), hit rows,
+  `root_scale: 1` (the lunge travels), reactions on `Hit1`, `Knockdown` + get-up `Knockout@tail`, a strike `weapon`
+  (zero-length segment, radius in metres: the bite or claw volume). Add `Hit1`, `Knockdown`, `Knockout@tail` to the creature
+  graph's `slot_clips` (re-bake before CB-11).
+- **Engine, generic:** `sf_combat` `for_rig(template, id, has_clip) -> (SheetDef, Vec<(slot, clip)>)`: each slot becomes
+  `<id>/<clip>`, moves and reactions whose clip the rig lacks are dropped (and chain links to them). `sf_combat_bevy`
+  `strike_joint(skeleton, clip, hit_s)`: the joint (not the root) whose root-space position moves furthest from the clip's
+  first frame to its hit (bite = head, claw = forelimb, sweep = tail); its `sample_socket_track` is the slot's socket.
+- **Travel (`RigMove.travel_m`):** read from the baked clip's root motion at run time (`RootPath::root_at(hit) - root_at(0)`,
+  horizontal length), the same quantity AN32b surveyed. Not a bake product: nothing to keep in sync, and a mod's clips give
+  their own travel.
+- **Adapter (`mw_combat::creature`):** `route` on the rig's groups (the graph's `slot_clips` with a bound clip); weapon flag
+  passed `false` until the Weapon route lands (an armed weapon creature fights with its own attacks meanwhile); `Rig` and
+  `Target` are promoted, `Weapon` and `Fist` wait (logged once). Per kept attack move: `CreatureKeys { 0, duration, hit }`
+  -> `cook_creature_attack` -> windows and hit row; tactics from `tactics_for` with the file `combat/creatures/<skeleton>.ron`
+  (all read once through `vfs.read_dir` into `PlayerFiles`).
+- **Host (`mw_player_bevy`, new `creature_fighters.rs`):** promotion takes `CREA`/`LEVC` walkers too; the sheet per skeleton
+  is built once from the walker's own `Animator` asset (`graph.slot_clip`, `asset.clips`), cached, and registered by one
+  world command: `CombatData.movesets` + sockets, `TacticsBook`, `AvatarSlots` (slot -> graph clip name, a new
+  `with_clip`), and `ActionRules` rebuilt with every rig sheet (`rules_with` gains extra sheets; `retune_sheet` keeps them).
+  Health from its `Stats` as NPCs; death is `npc_fighters::bury` (`Kill`; Delirium declines non-humans).
+- **Left after it:** Weapon and Fist routes, damage from the record's `Attack[n]` (C13), wall stagger at run time,
+  `phases`, the `CreatureCombat` wrapper, hurt limbs (capsule until then), per-species strike radius.
+
 ## NPC fighters (C17a)
 
 Design 2026-12-01, reviewed against the code the same day (C17a-R; build rows C17a1-C17a3). A world NPC is a walker: an
