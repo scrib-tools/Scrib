@@ -531,30 +531,17 @@ pub fn add(app: &mut App) {
     travel_autosave(app);
 }
 
-/// D2: a door or travel that is not a load's own move (`StartTravel { reload: false }`) ends in
-/// an [`sf_save_bevy::AutosaveTrigger::Travel`] (its switch `save.autosave.on_travel` decides;
-/// the gate holds it while dead or blocked).
+/// D2: a door or travel that is not a load's own move ([`sf_world_bevy::TravelArrived::reload`]
+/// false) ends in an [`sf_save_bevy::AutosaveTrigger::Travel`] (its switch `save.autosave.on_travel`
+/// decides; the gate holds it while dead or blocked, and a load drops it). The arrival carries its
+/// travel's flag, so a door travel a blackout dropped leaves nothing behind for the load's arrival.
 fn travel_autosave(app: &mut App) {
     app.add_systems(Update, autosave_on_arrival);
 }
 
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn autosave_on_arrival(
-    mut starts: MessageReader<StartTravel>,
-    mut arrived: MessageReader<sf_world_bevy::TravelArrived>,
-    mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>,
-    mut pending: Local<Vec<Entity>>,
-) {
-    for s in starts.read() {
-        if !s.reload {
-            pending.push(s.traveler);
-        }
-    }
-    for a in arrived.read() {
-        if let Some(i) = pending.iter().position(|e| *e == a.traveler) {
-            pending.swap_remove(i);
-            out.write(sf_save_bevy::AutosaveTrigger::Travel);
-        }
+fn autosave_on_arrival(mut arrived: MessageReader<sf_world_bevy::TravelArrived>, mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>) {
+    for _ in arrived.read().filter(|a| !a.reload) {
+        out.write(sf_save_bevy::AutosaveTrigger::Travel);
     }
 }
 
@@ -732,7 +719,8 @@ mod tests {
         loaded[0].0.as_ref().expect("loaded");
     }
 
-    /// D2: a door travel arrives as an autosave trigger; a load's own move (`reload`) and arrivals nobody started do not.
+    /// D2: a door travel arrival asks for an autosave; a load's own move (`reload`) does not, even right
+    /// after a door travel that a blackout's cut dropped (it never arrived).
     #[test]
     fn a_door_travel_arrival_asks_for_an_autosave_but_a_load_does_not() {
         use sf_save_bevy::AutosaveTrigger;
@@ -740,28 +728,32 @@ mod tests {
         let mut app = App::new();
         app.add_message::<StartTravel>().add_message::<TravelArrived>().add_message::<AutosaveTrigger>();
         travel_autosave(&mut app);
-        let (door, load) = (app.world_mut().spawn_empty().id(), app.world_mut().spawn_empty().id());
+        let camera = app.world_mut().spawn_empty().id();
         let to = Location::new(mw_world::ids::exterior(), WorldPos::ORIGIN);
-        let go = |app: &mut App, who: Entity, reload: bool| {
-            app.world_mut().write_message(StartTravel { traveler: who, to: to.clone(), rotation: Quat::IDENTITY, reload });
+        let go = |app: &mut App, reload: bool| {
+            app.world_mut().write_message(StartTravel { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload });
         };
-        let arrive = |app: &mut App, who: Entity| {
-            app.world_mut().write_message(TravelArrived { traveler: who, to: to.clone(), rotation: Quat::IDENTITY });
+        let arrive = |app: &mut App, reload: bool| {
+            app.world_mut().write_message(TravelArrived { traveler: camera, to: to.clone(), rotation: Quat::IDENTITY, reload });
         };
         let triggers = |app: &mut App| app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().collect::<Vec<_>>();
-        go(&mut app, load, true);
-        arrive(&mut app, load);
+        go(&mut app, true);
+        arrive(&mut app, true);
         app.update();
         assert!(triggers(&mut app).is_empty(), "a load's move");
-        arrive(&mut app, door);
-        app.update();
-        assert!(triggers(&mut app).is_empty(), "nobody started it");
-        go(&mut app, door, false);
+        go(&mut app, false);
         app.update();
         assert!(triggers(&mut app).is_empty(), "not yet there");
-        arrive(&mut app, door);
+        arrive(&mut app, false);
         app.update();
         assert_eq!(triggers(&mut app), [AutosaveTrigger::Travel]);
+        // A door travel dropped at a blackout's cut, then the load's own arrival: no autosave.
+        go(&mut app, false);
+        app.update();
+        go(&mut app, true);
+        arrive(&mut app, true);
+        app.update();
+        assert!(triggers(&mut app).is_empty(), "the load's arrival after a dropped door travel");
     }
 
     #[test]

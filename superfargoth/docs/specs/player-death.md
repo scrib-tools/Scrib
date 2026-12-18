@@ -36,12 +36,14 @@ player. Before this, `CombatantDied` was written and nothing followed.
    `PlayerDeath::fade()`; no timeout on the screen.
 4. **Screen.** Entries Load most recent save (only with a save; a muted line names it: place and the usual save subtitle), Choose a
    save (`OpenSaveLoad(Load)` on top), Main menu. The host is `mw_saves_bevy::death` (opens when fading starts, reopens after a
-   failed load cleared the Menu layer, closes on Alive); Main menu is `mw_exterior_bevy` (it owns the app phases).
+   failed load cleared the Menu layer, stays shut while any load asked while dead, "Choose a save" too, is on its way:
+   `PlayerDeath::loading`, closes on Alive); Main menu is `mw_exterior_bevy` (it owns the app phases).
 5. **Load and revive.** `LoadMostRecent` -> `LoadRequest::latest(None)` (the newest save of any reason). The load's arrival on a
-   `Dead` body replaces it with a fresh body (`mw_player_bevy` `respawn_dead`); the cycle ends when the dead body is gone: saves are
-   allowed, view and input are the fresh body's.
-6. **D2.** `AutosaveTrigger::Travel` on arrival after `StartTravel { reload: false }` (`mw_saves_bevy` `autosave_on_arrival`); the
-   switch `save.autosave.on_travel` decides. Rest: no producer exists (no rest UI), so `on_rest` has no writer yet.
+   `Dead` body (`TravelArrived::reload`; a door travel that arrives after a death in its fade-out carries the corpse and changes
+   nothing) replaces it with a fresh body (`mw_player_bevy` `respawn_dead`, ordered before `DeathSystems`); the cycle ends when the
+   dead body is gone: saves are allowed, view and input are the fresh body's.
+6. **D2.** `AutosaveTrigger::Travel` on a `TravelArrived { reload: false }` (`mw_saves_bevy` `autosave_on_arrival`; while dead the
+   gate holds it and the load drops it); the switch `save.autosave.on_travel` decides. Rest: no producer exists (no rest UI), so `on_rest` has no writer yet.
 7. **Owner check.** Sparring kit panel switch "Next hit on me is lethal" (no key): `LethalNextHit` holds the player's health at 1 and
    skips the bout's refill; the partner's next landed hit kills through combat's real death.
 

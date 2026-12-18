@@ -342,7 +342,20 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (toggle, apply_mode, rebind, respawn_dead, arrive, follow_worldspace, guard_fall, obstacle, controls_active, grab_cursor).chain(),
+            (
+                toggle,
+                apply_mode,
+                rebind,
+                // The death cycle sees the respawn (the dead body gone) the same frame, its commands applied.
+                respawn_dead.before(sf_death_bevy::DeathSystems),
+                arrive,
+                follow_worldspace,
+                guard_fall,
+                obstacle,
+                controls_active,
+                grab_cursor,
+            )
+                .chain(),
         )
         .add_systems(Update, await_ground::<Physics>.after(arrive).before(StreamingSystems::Transition))
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
@@ -743,7 +756,9 @@ fn respawn_dead(
     mut cams: Query<&mut PlayerCamera>,
     dead: Query<(&ActionBody, &ChildOf), (With<PlayerBody>, With<sf_death_bevy::Dead>)>,
 ) {
-    for travel in arrived.read() {
+    // Only a load's own move ([`TravelArrived::reload`]): a door travel that arrives after the
+    // player died during its fade-out carries the corpse along and leaves it dead.
+    for travel in arrived.read().filter(|t| t.reload) {
         let Ok(mut camera) = cams.get_mut(travel.traveler) else { continue };
         let Ok((body, parent)) = dead.get(camera.follow) else { continue };
         let pose = (body.loco.position, body.loco.motion.yaw);

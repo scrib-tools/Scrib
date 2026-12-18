@@ -150,7 +150,7 @@ impl PlayerDeath {
         self.recent.as_ref()
     }
 
-    /// A load of the most recent save is on its way.
+    /// A load asked while dead (the most recent save or a chosen one) is on its way.
     pub fn loading(&self) -> bool {
         self.loading
     }
@@ -173,7 +173,7 @@ impl Plugin for SfDeathPlugin {
             .add_message::<LoadDone>()
             .init_resource::<PlayerDeath>()
             .init_resource::<DeathTiming>()
-            .add_systems(Update, (revive, die, step, load_most_recent).chain().in_set(DeathSystems));
+            .add_systems(Update, (revive, die, step, load_most_recent, note_loads).chain().in_set(DeathSystems));
         app.register_tunables(TUNABLES);
         let _bound = app.add_tunable(&BEAT_S).bind_resource(|t: &mut DeathTiming, v| t.beat_s = v);
         let _bound = app.add_tunable(&FADE_S).bind_resource(|t: &mut DeathTiming, v| t.fade_s = v);
@@ -241,7 +241,16 @@ fn step(
     }
 }
 
-/// [`LoadMostRecent`] on the screen, with a save → `LoadRequest::latest(None)`; its `LoadDone`
+/// Any load asked while dead (the screen's "Choose a save" too, not only [`LoadMostRecent`]) holds
+/// the screen closed until its [`LoadDone`] ([`PlayerDeath::loading`]). After [`load_most_recent`]:
+/// a request in the frame a previous load ended still counts.
+fn note_loads(mut asked: MessageReader<LoadRequest>, mut state: ResMut<PlayerDeath>) {
+    if asked.read().last().is_some() && state.is_dead() {
+        state.loading = true;
+    }
+}
+
+/// [`LoadMostRecent`] on the screen, with a save → `LoadRequest::latest(None)`; a `LoadDone`
 /// ends the wait (an error leaves the screen up).
 fn load_most_recent(
     mut asks: MessageReader<LoadMostRecent>,
@@ -276,8 +285,9 @@ fn revive(
         return;
     }
     log::info!("sf_death_bevy: the player is back ({body})");
+    // `try_`: a healed corpse may be despawned by the game's respawn in this same frame.
     if let Ok(mut e) = commands.get_entity(body) {
-        e.remove::<Dead>().insert(ContextActivity::<PlayerControls>::ACTIVE);
+        e.try_remove::<Dead>().try_insert(ContextActivity::<PlayerControls>::ACTIVE);
     }
     if let Some((camera, view)) = state.camera
         && let Ok(mut c) = cameras.get_mut(camera)

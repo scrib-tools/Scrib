@@ -90,6 +90,9 @@ pub struct TravelArrived {
     pub traveler: Entity,
     pub to: Location,
     pub rotation: Quat,
+    /// The [`StartTravel::reload`] of the travel that arrived: true for a save load's own move,
+    /// false for a door or a trip (what follows an arrival, an autosave or a respawn, tells them apart).
+    pub reload: bool,
 }
 
 /// Where a transition is.
@@ -315,7 +318,7 @@ impl Cut<'_, '_> {
             self.streaming.reload_resident();
         }
         let (traveler, to, precompile) = (travel.traveler, travel.to.clone(), travel.reload);
-        self.arrived.write(TravelArrived { traveler: travel.traveler, to: travel.to, rotation: travel.rotation });
+        self.arrived.write(TravelArrived { traveler: travel.traveler, to: travel.to, rotation: travel.rotation, reload: travel.reload });
         FadePhase::Hold { waited: 0.0, frames: 0, traveler, to, ready: None, cells_at: None, precompile }
     }
 }

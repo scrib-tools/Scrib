@@ -800,7 +800,8 @@ fn the_player_probes_the_ground_under_its_feet() {
 }
 
 /// Player death, "Revive": a load's arrival on a dead body (the traveler camera follows it) replaces it with a fresh
-/// player body at its pose, under the same parent, and the camera and the mode follow the new one.
+/// player body at its pose, under the same parent, and the camera and the mode follow the new one; a door's arrival
+/// does not.
 #[test]
 fn a_load_arriving_on_a_dead_body_respawns_a_fresh_one() {
     let mut app = App::new();
@@ -821,7 +822,12 @@ fn a_load_arriving_on_a_dead_body_respawns_a_fresh_one() {
     app.world_mut().resource_mut::<PlayerMode>().body = Some(dead);
     let camera = app.world_mut().spawn(PlayerCamera::new(dead)).id();
     let location = sf_world::Location::new(mw_world::ids::exterior(), WorldPos::ORIGIN);
-    app.world_mut().write_message(TravelArrived { traveler: camera, to: location.clone(), rotation: Quat::IDENTITY });
+    // A door travel arriving on the corpse (the player died during its fade-out) is no load: no respawn.
+    app.world_mut().write_message(TravelArrived { traveler: camera, to: location.clone(), rotation: Quat::IDENTITY, reload: false });
+    app.update();
+    assert_eq!(app.world().get::<PlayerCamera>(camera).unwrap().follow, dead, "a door arrival keeps the corpse");
+    assert!(app.world().get::<sf_death_bevy::Dead>(dead).is_some());
+    app.world_mut().write_message(TravelArrived { traveler: camera, to: location.clone(), rotation: Quat::IDENTITY, reload: true });
     app.update();
     let fresh = app.world().get::<PlayerCamera>(camera).unwrap().follow;
     assert_ne!(fresh, dead, "a new body");
@@ -831,7 +837,7 @@ fn a_load_arriving_on_a_dead_body_respawns_a_fresh_one() {
     assert_eq!(app.world().get::<ChildOf>(fresh).unwrap().parent(), root);
     assert_eq!(app.world().resource::<PlayerMode>().body, Some(fresh));
     // Arriving on the living body again changes nothing.
-    app.world_mut().write_message(TravelArrived { traveler: camera, to: location, rotation: Quat::IDENTITY });
+    app.world_mut().write_message(TravelArrived { traveler: camera, to: location, rotation: Quat::IDENTITY, reload: true });
     app.update();
     assert_eq!(app.world().get::<PlayerCamera>(camera).unwrap().follow, fresh);
 }

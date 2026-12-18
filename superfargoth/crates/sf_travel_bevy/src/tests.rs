@@ -61,7 +61,7 @@ fn a_trip_pays_once_on_departure_skips_the_clock_on_landing_and_ends() {
     assert!(!app.world().resource::<ActiveTrips>().travelling(PlayerId::HOST));
     let to = app.world().resource::<ActiveTrips>().get(PlayerId::HOST).unwrap().to.clone();
     assert_eq!(to.pos, WorldPos::ORIGIN.offset(Vec3::Y), "the landing, raised by the traveler's offset");
-    app.world_mut().write_message(TravelArrived { traveler: t.entity, to, rotation: Quat::IDENTITY });
+    app.world_mut().write_message(TravelArrived { traveler: t.entity, to, rotation: Quat::IDENTITY, reload: false });
     app.update();
     let effect = |effect| TripMsg::Effect { player: PlayerId::HOST, ride: RideId(7), effect };
     assert_eq!(

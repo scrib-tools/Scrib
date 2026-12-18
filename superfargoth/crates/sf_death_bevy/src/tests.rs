@@ -212,3 +212,46 @@ fn a_healed_body_comes_back_with_its_input() {
     assert!(active(&a, body));
     assert_eq!(view(&a, camera), ViewChoice::FirstPerson);
 }
+
+/// A load heals the corpse (the stats link) while the game's respawn despawns it in the same frame,
+/// its commands applied first: `revive` must not panic on the despawned body.
+#[test]
+fn a_healed_corpse_despawned_in_the_same_frame_revives_without_a_panic() {
+    fn respawn(bodies: Query<(Entity, &Combatant), With<Dead>>, mut commands: Commands) {
+        for (e, c) in &bodies {
+            if !c.fighter.dead() {
+                commands.entity(e).despawn();
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, body, camera) = app(dir.path());
+    a.add_systems(Update, respawn.before_ignore_deferred(DeathSystems));
+    kill(&mut a, body);
+    frame(&mut a, 0.0);
+    assert_eq!(phase(&a), DeathPhase::Beat);
+    a.world_mut().get_mut::<Combatant>(body).unwrap().fighter.vitals.health.cur = 50.0;
+    frame(&mut a, 0.0);
+    assert!(a.world().get_entity(body).is_err(), "despawned");
+    assert_eq!(phase(&a), DeathPhase::Alive);
+    assert_eq!(view(&a, camera), ViewChoice::FirstPerson);
+}
+
+/// A load chosen from the save list ("Choose a save"), not only the screen's most recent one, holds
+/// the screen closed until it is done.
+#[test]
+fn any_load_asked_while_dead_holds_the_screen_until_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, body, _) = app(dir.path());
+    kill(&mut a, body);
+    frame(&mut a, 0.0);
+    assert!(!a.world().resource::<PlayerDeath>().loading());
+    a.world_mut().write_message(LoadRequest::latest(None));
+    frame(&mut a, 0.0);
+    assert!(a.world().resource::<PlayerDeath>().loading(), "a chosen load is on its way");
+    // No save in the folder: the load fails and the wait ends.
+    for _ in 0..4 {
+        frame(&mut a, 0.0);
+    }
+    assert!(!a.world().resource::<PlayerDeath>().loading(), "its LoadDone ends the wait");
+}
