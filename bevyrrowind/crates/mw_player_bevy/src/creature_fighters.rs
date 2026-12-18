@@ -1,22 +1,25 @@
 //! Creature fighters (C6f; combat-adapter.md "Creature fighters: design"): a creature walker the AI engaged (or one near a
-//! drawn weapon) fights with the attacks its own rig plays.
+//! drawn weapon, so the player can strike it) fights with the attacks its own rig plays.
 //!
-//! - **One sheet per skeleton**, built the first time a creature of it is promoted ([`RigHost::sheet_for`]) from the
-//!   walker's own [`AnimAsset`]: the template `combat/movesets/creature.ron` cut to the rig's graph clips
-//!   (`sf_combat::rig::for_rig`), each attack cooked from its clip's own `Start`/`Hit`/`Stop` keys
-//!   (`mw_combat::creature::build_rig_sheet`), the strike volume on the joint that moves furthest to the hit
-//!   (`sf_combat_bevy::strike::strike_joint`), the tactics from the species file or generated from the clips' root
-//!   travel. Content is data: the template, a species' `combat/creatures/<skeleton>.ron`.
-//! - **Registered live** in one system: the moveset and socket tracks in `CombatData`, the tactics in `TacticsBook`, the
-//!   slot names in `AvatarSlots`, and the action rules rebuilt with every rig's sheet ([`RigRules`]; `retune_sheet`
-//!   keeps them).
+//! - **One sheet per skeleton**, built off the frame ([`start_rig_builds`], an `AsyncComputeTaskPool` task) as soon as a
+//!   creature walker of it is in the world with its animation asset, never inside the fixed tick: from the walker's own
+//!   [`AnimAsset`], the template `combat/movesets/creature.ron` cut to the rig's graph clips (`sf_combat::rig::for_rig`),
+//!   each attack cooked from its clip's own `Start`/`Hit`/`Stop` keys (`mw_combat::creature::build_rig_sheet`), the
+//!   strike volume on the joint that moves furthest to the hit (`sf_combat_bevy::strike::measure_strike`), the tactics
+//!   from the species file or generated from the clips' root travel. Content is data: the template, a species'
+//!   `combat/creatures/<skeleton>.ron`.
+//! - **Registered** when its task ends ([`finish_rig_builds`], `Update`): the moveset and socket tracks in `CombatData`,
+//!   the tactics in `TacticsBook`, the slot names in `AvatarSlots`, and the action rules rebuilt once for every rig that
+//!   finished that frame ([`RigRules`]; `retune_sheet` keeps them). Only then is the skeleton ready
+//!   ([`CreatureRigs::ready`]): `npc_fighters::promote` promotes a creature of a ready skeleton and waits otherwise.
 //! - **Routes**: the `Rig` route (the rig plays `Attack1..N`) and the `Target` route (nothing to swing: a sheet of its
 //!   reactions only, so it is struck, reacts and dies but never attacks) are built; a weapon creature (it fights with its
 //!   own attacks meanwhile) and a `HandToHand` one stay unpromoted (logged once per skeleton), as does any rig whose sheet
 //!   fails (a bad template or species file): skipped, never a panic.
 //!
 //! Left: the Weapon and Fist routes, damage from the record's `Attack[n]` (C13), wall stagger at run time, boss phases,
-//! hurt limbs (the capsule until then), a per-species strike radius.
+//! hurt limbs (the capsule until then), a per-species strike radius; the rules rebuild on registration is still on the
+//! main thread (once per new skeleton).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,16 +27,22 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
+use bevy_tasks::futures::check_ready;
+use bevy_tasks::{AsyncComputeTaskPool, Task, TaskPool};
+use mw_actors::{CREATURE_KIND, LEVELED_CREATURE_KIND};
+use mw_walkers_bevy::physics::Dead;
 use mw_combat::creature::{AttackClip, CreatureRig, CreatureSheet, RigMove, build_rig_sheet, cook_attack_clip, route, tactics_for};
 use mw_combat::windows::{CreatureKeys, WindowParams};
 use sf_action::SlotKey;
 use sf_action_bevy::ActionRules;
 use sf_anim::SocketTrack;
-use sf_anim_bevy::AnimAsset;
+use sf_anim_bevy::{AnimAsset, Animator};
+use sf_character_bevy::{Character, CharacterBody};
 use sf_combat::CompiledSheet;
 use sf_combat::npc::Tactics;
 use sf_combat_bevy::CombatData;
 use sf_combat_bevy::npc::TacticsBook;
+use sf_controller_bevy::Mover;
 
 use crate::avatar::AvatarSlots;
 use crate::combat::{CombatTuning, PlayerCombat, SheetClips};
@@ -47,10 +56,41 @@ pub struct RigRules {
     pub clips: Vec<SlotClip>,
 }
 
-/// The sheet of each skeleton met so far (`None`: it has none, logged once).
+/// Where one skeleton's rig sheet is.
+enum RigState {
+    /// Being built off the frame.
+    Building(Task<Result<RigBuild, String>>),
+    /// Built and registered: its creatures can be promoted.
+    Ready(Box<CompiledSheet>),
+    /// It has none (logged once).
+    None,
+}
+
+/// The rig sheet of each skeleton met so far (module docs).
 #[derive(Resource, Default)]
 pub struct CreatureRigs {
-    by_skeleton: HashMap<String, Option<CompiledSheet>>,
+    by_skeleton: HashMap<String, RigState>,
+}
+
+impl CreatureRigs {
+    /// The registered sheet creatures of `skeleton` fight with; `None`: not built yet, or it has none.
+    pub fn ready(&self, skeleton: &str) -> Option<&CompiledSheet> {
+        match self.by_skeleton.get(skeleton) {
+            Some(RigState::Ready(sheet)) => Some(&**sheet),
+            _ => None,
+        }
+    }
+
+    /// Its sheet is still being built.
+    pub fn building(&self, skeleton: &str) -> bool {
+        matches!(self.by_skeleton.get(skeleton), Some(RigState::Building(_)))
+    }
+
+    /// Tests: `skeleton`'s build is `task` (one that never ends holds it unbuilt).
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self, skeleton: &str, task: Task<Result<RigBuild, String>>) {
+        self.by_skeleton.insert(skeleton.to_owned(), RigState::Building(task));
+    }
 }
 
 /// One rig, built and not yet registered.
@@ -131,6 +171,34 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
     Ok(RigBuild { sheet, clips, tactics, sockets, names, notes })
 }
 
+/// A creature walker in the world whose skeleton has no build yet: its rig sheet starts building off the frame.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+pub(crate) fn start_rig_builds(
+    mut rigs: ResMut<CreatureRigs>,
+    clips: Option<Res<SheetClips>>,
+    tuning: Option<Res<CombatTuning>>,
+    walkers: Query<(&Character, &CharacterBody), (With<Mover>, Without<Dead>)>,
+    animators: Query<&Animator>,
+) {
+    let Some(clips) = clips else { return };
+    for (character, body) in &walkers {
+        let creature = matches!(character, Character::Record { kind, .. } if [CREATURE_KIND, LEVELED_CREATURE_KIND].contains(&&**kind));
+        if !creature || rigs.by_skeleton.contains_key(&body.skeleton) {
+            continue;
+        }
+        let Ok(animator) = animators.get(body.body) else { continue };
+        let (skeleton, asset, files) = (body.skeleton.clone(), Arc::clone(&animator.asset), Arc::clone(&clips.0.files));
+        let tuning = tuning.as_deref().copied().unwrap_or_default();
+        let (params, lunge_m) = (tuning.cook_params(), tuning.lunge_m);
+        let pool = AsyncComputeTaskPool::get_or_init(TaskPool::default);
+        let task = {
+            let skeleton = skeleton.clone();
+            pool.spawn(async move { build_rig(&skeleton, &asset, &files, &params, lunge_m) })
+        };
+        rigs.by_skeleton.insert(skeleton, RigState::Building(task));
+    }
+}
+
 /// What registering a rig touches (module docs).
 #[derive(SystemParam)]
 pub struct RigHost<'w> {
@@ -142,30 +210,30 @@ pub struct RigHost<'w> {
     rules: Option<ResMut<'w, ActionRules>>,
     clips: Option<Res<'w, SheetClips>>,
     player: Option<Res<'w, PlayerCombat>>,
-    tuning: Option<Res<'w, CombatTuning>>,
 }
 
-impl RigHost<'_> {
-    /// The sheet a creature of `skeleton` fights with, built and registered on first use; `None`: it has none.
-    pub fn sheet_for(&mut self, skeleton: &str, asset: &AnimAsset) -> Option<CompiledSheet> {
-        if let Some(known) = self.rigs.by_skeleton.get(skeleton) {
-            return known.clone();
+/// The builds that ended this frame are registered, then the action rules are rebuilt once for all of them.
+pub(crate) fn finish_rig_builds(mut host: RigHost) {
+    let RigHost { rigs, rig_rules, data, book, avatar, rules, clips, player } = &mut host;
+    let (Some(clips), Some(data), Some(book), Some(rules)) = (clips.as_deref(), data.as_deref_mut(), book.as_deref_mut(), rules.as_deref_mut()) else {
+        return;
+    };
+    let mut ended = Vec::new();
+    for (skeleton, state) in &mut rigs.by_skeleton {
+        if let RigState::Building(task) = state
+            && let Some(result) = check_ready(task)
+        {
+            ended.push((skeleton.clone(), result));
         }
-        let built = self.register(skeleton, asset);
-        self.rigs.by_skeleton.insert(skeleton.to_owned(), built.clone());
-        built
     }
-
-    fn register(&mut self, skeleton: &str, asset: &AnimAsset) -> Option<CompiledSheet> {
-        let (Some(clips), Some(data), Some(book), Some(rules)) = (self.clips.as_deref(), self.data.as_deref_mut(), self.book.as_deref_mut(), self.rules.as_deref_mut()) else {
-            return None;
-        };
-        let tuning = self.tuning.as_deref().copied().unwrap_or_default();
-        let build = match build_rig(skeleton, asset, &clips.0.files, &tuning.cook_params(), tuning.lunge_m) {
+    let mut joined = false;
+    for (skeleton, result) in ended {
+        let build = match result {
             Ok(b) => b,
             Err(why) => {
                 info!("combat: creature {skeleton} is no fighter: {why}");
-                return None;
+                rigs.by_skeleton.insert(skeleton, RigState::None);
+                continue;
             }
         };
         for n in &build.notes {
@@ -177,16 +245,19 @@ impl RigHost<'_> {
             data.sockets.insert(slot, track);
         }
         book.insert(&sheet, build.tactics);
-        if let Some(avatar) = self.avatar.as_deref_mut() {
+        if let Some(avatar) = avatar.as_deref_mut() {
             for (slot, clip, secs) in &build.names {
                 avatar.with_clip(slot, clip, *secs);
             }
         }
-        self.rig_rules.sheets.push(sheet.clone());
-        self.rig_rules.clips.extend(build.clips);
-        let all: Vec<SlotClip> = clips.0.slots.iter().chain(&self.rig_rules.clips).cloned().collect();
-        *rules = rules_with_rigs(&clips.0.files, &all, self.player.as_deref().and_then(|p| p.sheet.as_ref()), &self.rig_rules.sheets);
+        rig_rules.sheets.push(sheet.clone());
+        rig_rules.clips.extend(build.clips);
         info!("combat: creature {skeleton} fights: sheet {} with {} moves", sheet.id, sheet.moves.moves.len());
-        Some(sheet)
+        rigs.by_skeleton.insert(skeleton, RigState::Ready(Box::new(sheet)));
+        joined = true;
+    }
+    if joined {
+        let all: Vec<SlotClip> = clips.0.slots.iter().chain(&rig_rules.clips).cloned().collect();
+        *rules = rules_with_rigs(&clips.0.files, &all, player.as_deref().and_then(|p| p.sheet.as_ref()), &rig_rules.sheets);
     }
 }

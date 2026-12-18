@@ -531,6 +531,33 @@ fn creature(app: &mut App, player: Entity, dist: f32, skeleton: &str, asset: Arc
     root
 }
 
+/// Waits (a few seconds at most) until `skeleton`'s rig sheet is no longer building off the frame.
+fn wait_rig(app: &mut App, skeleton: &str) {
+    for _ in 0..2000 {
+        frames(app, 1);
+        if !app.world().resource::<creature_fighters::CreatureRigs>().building(skeleton) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the {skeleton} rig is still building");
+}
+
+/// The rig sheet is never built inside the fixed tick: a creature near a drawn weapon whose skeleton's sheet is still
+/// building off the frame stays a walker.
+#[test]
+fn a_creature_whose_rig_is_still_building_is_not_promoted() {
+    let (mut app, player) = armed();
+    let never = bevy_tasks::AsyncComputeTaskPool::get_or_init(bevy_tasks::TaskPool::default).spawn(std::future::pending());
+    app.world_mut().resource_mut::<creature_fighters::CreatureRigs>().hold("tusker", never);
+    let beast = creature(&mut app, player, 1.2, "tusker", creature_asset(&["Attack1", "Hit1"]));
+    tap_f(&mut app);
+    frames(&mut app, 30);
+    let w = app.world();
+    assert!(w.get::<NpcFighter>(beast).is_none() && w.get::<Mover>(beast).is_some(), "still a walker");
+    assert!(w.resource::<creature_fighters::CreatureRigs>().ready("tusker").is_none());
+}
+
 /// C6f end to end: a creature walker struck by the player is promoted with its rig's own sheet (the framework's `loco`
 /// idle, its sheet's stats), its temperament engages it, it presses one of its own `attackN` moves, the strike volume
 /// (a zero-length segment on its strike joint) lands on the player, and lethal hits kill it like an NPC fighter.
@@ -540,6 +567,7 @@ fn a_struck_creature_fights_back_with_its_own_attacks_and_dies() {
     let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
     let asset = creature_asset(&["Attack1", "Attack2", "Attack3", "Hit1"]);
     let crab = creature(&mut app, player, 1.2, "kagouti", asset);
+    wait_rig(&mut app, "kagouti");
     app.world_mut().entity_mut(crab).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
     tap_f(&mut app);
     frames(&mut app, 5);
@@ -583,6 +611,7 @@ fn a_struck_creature_fights_back_with_its_own_attacks_and_dies() {
 fn a_creature_rig_with_no_attacks_is_a_target_that_reacts() {
     let (mut app, player) = armed();
     let raven = creature(&mut app, player, 1.2, "raven", creature_asset(&["Idle2", "Hit1"]));
+    wait_rig(&mut app, "raven");
     tap_f(&mut app);
     frames(&mut app, 5);
     assert!(app.world().get::<NpcFighter>(raven).is_some(), "promoted as a target");
@@ -604,6 +633,7 @@ fn a_creature_whose_rig_sheet_fails_stays_a_walker() {
     files.creature_tactics.insert("kagouti".into(), "(rows: [".into());
     app.world_mut().resource_mut::<combat::SheetClips>().0.files = Arc::new(files);
     let crab = creature(&mut app, player, 1.2, "kagouti", creature_asset(&["Attack1", "Hit1"]));
+    wait_rig(&mut app, "kagouti");
     tap_f(&mut app);
     frames(&mut app, 30);
     let w = app.world();

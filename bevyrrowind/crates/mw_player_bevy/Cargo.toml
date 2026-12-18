@@ -29,6 +29,8 @@ bevy_mesh.workspace = true
 bevy_pbr.workspace = true
 bevy_shape.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
+# Creature rig sheets build off the frame (`creature_fighters.rs`, C6f).
+bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_window = { workspace = true, features = ["std"] }
 # Hit feel materials (`hit_feel.rs`, C29m): the worn outfit of an `NPC_` record (in the graph through `mw_walkers_bevy`).

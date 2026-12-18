@@ -36,7 +36,7 @@ use mw_walkers_bevy::slot_use::WalkerSlotUse;
 use mw_walkers_bevy::walkers::ActionDriven;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
-use sf_anim_bevy::{AnimLod, AnimTier, Animator};
+use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement};
 use sf_combat_bevy::npc::NpcEngage;
@@ -103,6 +103,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<NpcFighterIds>()
         .init_resource::<crate::creature_fighters::CreatureRigs>()
         .init_resource::<crate::creature_fighters::RigRules>()
+        .add_systems(Update, (crate::creature_fighters::start_rig_builds, crate::creature_fighters::finish_rig_builds).chain())
         .add_systems(FixedUpdate, (promote, demote).chain().before(ActionSystems::Command))
         .add_systems(FixedUpdate, mark_dying.in_set(CombatSystems::Apply).after(VitalsSystems::Deaths))
         .add_systems(FixedUpdate, bury.after(take_over).before(ActionSystems::Move));
@@ -148,8 +149,7 @@ fn promote(
     weapons: Query<(&ActionBody, &Stance)>,
     walkers: Query<Walkers, (Without<Dormant>, Without<Dead>, Without<ActionDriven>)>,
     mut lods: Query<&mut AnimLod>,
-    animators: Query<&Animator>,
-    mut rigs: crate::creature_fighters::RigHost,
+    rigs: Res<crate::creature_fighters::CreatureRigs>,
 ) {
     let (Some(sheet), Some(table)) = (combat.as_ref().and_then(|c| c.sheet.as_ref()), table) else { return };
     let Some(pools) = crate::vitals::roles(&table.0) else { return };
@@ -168,9 +168,9 @@ fn promote(
         let sheet = if matches!(character, Character::Record { kind, .. } if &**kind == NPC_KIND) {
             sheet
         } else {
-            let Some(asset) = animators.get(body.body).ok().map(|a| a.asset.clone()) else { continue };
-            let Some(own) = rigs.sheet_for(&body.skeleton, &asset) else { continue };
-            creature_sheet = own;
+            // Built off the frame (`creature_fighters::start_rig_builds`): until then it waits as a walker.
+            let Some(own) = rigs.ready(&body.skeleton) else { continue };
+            creature_sheet = own.clone();
             &creature_sheet
         };
         let vitals = crate::vitals::vitals_of(&stats.view(&table.0), pools, None);
