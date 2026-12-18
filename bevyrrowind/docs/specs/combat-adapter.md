@@ -369,7 +369,7 @@ PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-histor
 **As built** (`mw_player_bevy/src/creature_fighters.rs`, `npc_fighters::promote`; the generator, the file-wins merge and the rig-sheet build live in the engine, `sf_combat/src/creature.rs`, and take clip knowledge as closures; `mw_combat/src/creature.rs` keeps the route, `tactics_path`, `shipped_tactics` and `cook_attack_clip`, Morrowind's text-key cook): as below, plus what the first run
 found. The generated rows had no `sweep_m` / `arc_deg`, so no attack was ever legal (`|bearing| <= arc/2 = 0`): each kept
 attack's reach is now measured at promotion (combat-npc.md "Baked reach") by `sf_combat::npc::MoveGeometry::measure` from
-the strike joint's socket track over the cooked hit window (sweep = farthest horizontal point + strike radius, arc = yaw
+the strike joint's socket track (`sf_combat_bevy::strike::measure_strike`, engine) over the cooked hit window (sweep = farthest horizontal point + strike radius, arc = yaw
 span + `defaults.turn` x startup) and carried in `RigMove.sweep_m` / `arc_deg` (a species file replaces it). `Target`
 rigs get a reactions-only sheet (struck, react, die, never attack); a rig whose sheet fails (bad template or species
 file) stays a walker, logged once, never a panic. Tests: `tests_npc::a_struck_creature_fights_back_with_its_own_attacks_and_dies`,

@@ -29,6 +29,53 @@ pub fn strike_joint(skeleton: &Skeleton, clip: &Clip, hit_s: f32) -> Option<usiz
         .map(|(j, _)| j)
 }
 
+/// Samples of the strike volume over a hit window (inclusive of both ends).
+// tunables: const (resolution of the measurement, not a feel value)
+pub const HIT_SAMPLES: u8 = 8;
+
+/// A move's strike, measured from its clip: the strike joint, its socket track at `hz`, and (when the move has a hit
+/// window) the reach for the picker (`combat-npc.md` "Baked reach").
+#[derive(Clone, Debug)]
+pub struct StrikeMeasure {
+    pub joint: usize,
+    pub track: sf_anim::SocketTrack,
+    pub geometry: Option<sf_combat::npc::MoveGeometry>,
+}
+
+/// What [`measure_strike`] needs of a move besides its skeleton and clip.
+#[derive(Clone, Copy, Debug)]
+pub struct StrikeSpec {
+    /// The hit time (clip s) that picks the strike joint.
+    pub hit_s: f32,
+    /// The hit window (clip s), if the move has one.
+    pub window: Option<(f32, f32)>,
+    /// The strike volume's segment in socket space, and its radius (m).
+    pub segment: (bevy_math::Vec3, bevy_math::Vec3),
+    pub radius_m: f32,
+    /// The move's baked root travel (m) and the startup turn rate (degrees per second).
+    pub travel_m: f32,
+    pub turn_deg_per_s: f32,
+    /// The socket track's sampling rate.
+    pub hz: f32,
+}
+
+/// The strike of one move: [`strike_joint`] at `hit_s`, its socket track sampled at `hz`, and, given a hit window,
+/// the reach measured by `MoveGeometry::measure` (startup turn = `turn_deg_per_s` times the window start).
+/// `None`: the skeleton has no strike joint.
+#[must_use]
+pub fn measure_strike(skeleton: &Skeleton, clip: &Clip, spec: &StrikeSpec) -> Option<StrikeMeasure> {
+    let StrikeSpec { hit_s, window, segment, radius_m, travel_m, turn_deg_per_s, hz } = *spec;
+    let joint = strike_joint(skeleton, clip, hit_s)?;
+    let track = sf_anim::sample_socket_track(skeleton, clip, joint, hz);
+    let geometry = window.map(|(a, b)| {
+        let b = b.max(a);
+        let samples = (0..=HIT_SAMPLES).map(|i| a + (b - a) * f32::from(i) / f32::from(HIT_SAMPLES));
+        let points: Vec<_> = samples.flat_map(|t| [track.point(t, segment.0), track.point(t, segment.1)]).collect();
+        sf_combat::npc::MoveGeometry::measure(travel_m, points, radius_m, turn_deg_per_s * a)
+    });
+    Some(StrikeMeasure { joint, track, geometry })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,5 +93,21 @@ mod tests {
         // Hit time past the clip clamps; a zero-length hit moves nothing but still names a joint or none, never panics.
         let _ = strike_joint(&s, &clip, 99.0);
         let _ = strike_joint(&s, &clip, 0.0);
+    }
+
+    #[test]
+    fn a_move_measures_its_strike_joint_track_and_reach() {
+        let s = fixtures::biped();
+        let src = fixtures::gait(&s, "kick", 1.0, 1.0, 0.5, 0.6, &[("thigh_r", "foot_r", 0.0)]);
+        let clip = cook_clip(&s, &src, &ClipRules::default(), &CookSettings::default()).expect("cooks");
+        let seg = (bevy_math::Vec3::ZERO, bevy_math::Vec3::ZERO);
+        let m = measure_strike(&s, &clip, &StrikeSpec { hit_s: 0.3, window: Some((0.2, 0.4)), segment: seg, radius_m: 0.35, travel_m: 0.9, turn_deg_per_s: 360.0, hz: 30.0 }).expect("a strike");
+        assert_eq!(m.joint, strike_joint(&s, &clip, 0.3).unwrap());
+        assert_eq!(m.track, sf_anim::sample_socket_track(&s, &clip, m.joint, 30.0));
+        let g = m.geometry.expect("a window gives a reach");
+        let pts: Vec<_> = (0..=HIT_SAMPLES).map(|i| m.track.point(0.2 + 0.2 * f32::from(i) / f32::from(HIT_SAMPLES), seg.0)).flat_map(|p| [p, p]).collect();
+        assert_eq!(g, sf_combat::npc::MoveGeometry::measure(0.9, pts, 0.35, 360.0 * 0.2));
+        assert!((g.travel_m - 0.9).abs() < 1e-6);
+        assert!(measure_strike(&s, &clip, &StrikeSpec { hit_s: 0.3, window: None, segment: seg, radius_m: 0.35, travel_m: 0.9, turn_deg_per_s: 360.0, hz: 30.0 }).unwrap().geometry.is_none());
     }
 }
