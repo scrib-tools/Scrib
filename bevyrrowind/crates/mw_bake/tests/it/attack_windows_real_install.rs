@@ -282,7 +282,7 @@ fn the_sword_sheet_plays_morrowind_swings_cooked_from_their_keys() {
 #[test]
 #[ignore = "needs Morrowind data"]
 fn vanilla_creature_rigs_build_their_sheets() {
-    use mw_combat::creature::{AttackClip, LUNGE_M, build_rig_sheet, generate_tactics};
+    use mw_combat::creature::{LUNGE_M, build_rig_sheet, generate_tactics};
     use sf_combat::tokens::TokenKind;
     let Some(l) = load() else { return };
     let p = WindowParams::default();
@@ -295,14 +295,14 @@ fn vanilla_creature_rigs_build_their_sheets() {
             let clip = cook_clip(&set.skeleton, &animation.source_clip(&g), &mw_anim::clip_rules(&g), &CookSettings::default()).ok()?;
             Some((keys, clip))
         };
-        let attack = |name: &str| {
+        let attack = |name: &str, turn: f32| {
             let (keys, clip) = cooked(name)?;
             let at = keys.hit.unwrap_or(keys.stop * p.creature_hit_frac) - keys.start;
             let travel = clip.root_at(at).0 - clip.root_at(0.0).0;
-            Some(AttackClip { keys, travel_m: travel.x.hypot(travel.z) })
+            Some(mw_combat::creature::cook_attack_clip(&keys, travel.x.hypot(travel.z), turn, &p))
         };
         let has = |name: &str| group_keys(&set.animations, name).is_some();
-        let rs = build_rig_sheet(&template, id, &has, &attack, &p);
+        let rs = build_rig_sheet(&template, id, &has, &attack);
         eprintln!("{id}: {:?} notes {:?}", rs.moves, rs.notes);
         assert_eq!(rs.moves.len(), attacks, "{id}: {:?}", rs.notes);
         let len = |slot: &str| rs.bound.iter().find(|(s, _)| s == slot).and_then(|(_, c)| cooked(c)).map(|(_, c)| c.duration);

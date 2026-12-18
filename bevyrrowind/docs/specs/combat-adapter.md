@@ -234,7 +234,7 @@ dummies; the 1H sheet's default `medium` holds, row C29w parked), the shield mat
   `CreatureCombat { tactics: Tactics, armor, poise_mult, hit_s, overrides }`): records on one rig share it.
 - **Generated default** (no file): each move a `Melee` row of weight 1. At most ONE move per sheet becomes `Charged`
   with `whiff: WallStagger`: the one with the longest baked `MoveReach.travel_m` (root travel `Start` to `Hit`), if that
-  is ≥ `mw.combat.creature.lunge_m` (m, 0.25-2, 0.75, source AN32b, net `Gameplay`). One, because a creature whose
+  is ≥ `combat.creature.lunge_m` (framework tunable in `sf_combat`; m, 0.25-2, 0.75, source AN32b, net `Gameplay`). One, because a creature whose
   every bite is a telegraphed charge has no quick attack left (babelfish, slaughterfish, daedroth, hircine and the
   kagouti have two moves over the threshold).
 - **Why 0.75 m** (AN32b, 225 keyed moves of 75 rigs, ledger animation): 64 travel < 0.1 m, 48 < 0.25, 69 < 0.5, 27 <
@@ -366,7 +366,7 @@ PH-15, PH-16): [archive/combat-adapter-history.md](archive/combat-adapter-histor
 
 ### Creature fighters: design (C6f second half, 2026-12-18; as built 2026-12-18, headless, not seen by the owner)
 
-**As built** (`mw_player_bevy/src/creature_fighters.rs`, `npc_fighters::promote`): as below, plus what the first run
+**As built** (`mw_player_bevy/src/creature_fighters.rs`, `npc_fighters::promote`; the generator, the file-wins merge and the rig-sheet build live in the engine, `sf_combat/src/creature.rs`, and take clip knowledge as closures; `mw_combat/src/creature.rs` keeps the route, `tactics_path`, `shipped_tactics` and `cook_attack_clip`, Morrowind's text-key cook): as below, plus what the first run
 found. The generated rows had no `sweep_m` / `arc_deg`, so no attack was ever legal (`|bearing| <= arc/2 = 0`): each kept
 attack's reach is now measured at promotion (combat-npc.md "Baked reach") by `sf_combat::npc::MoveGeometry::measure` from
 the strike joint's socket track over the cooked hit window (sweep = farthest horizontal point + strike radius, arc = yaw

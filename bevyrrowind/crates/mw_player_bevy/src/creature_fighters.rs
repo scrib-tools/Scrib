@@ -24,7 +24,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
-use mw_combat::creature::{AttackClip, CreatureRig, CreatureSheet, RigMove, build_rig_sheet, route, tactics_for};
+use mw_combat::creature::{AttackClip, CreatureRig, CreatureSheet, RigMove, build_rig_sheet, cook_attack_clip, route, tactics_for};
 use mw_combat::windows::{CreatureKeys, WindowParams};
 use sf_action::SlotKey;
 use sf_action_bevy::ActionRules;
@@ -80,14 +80,14 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
     let id = skeleton_name.to_ascii_lowercase();
     let template = sf_combat::SheetDef::from_ron(&files.creature_sheet).map_err(|e| format!("creature template: {e}"))?;
     let hit_s = |c: &sf_anim::Clip| c.events.iter().find(|e| e.name == mw_anim::events::ATTACK_HIT).map(|e| e.time);
-    let attack = |name: &str| -> Option<AttackClip> {
+    let attack = |name: &str, turn: f32| -> Option<AttackClip> {
         let clip = clip_of(name)?;
         let keys = CreatureKeys { start: 0.0, stop: clip.duration, hit: hit_s(clip) };
         let at = keys.hit.unwrap_or(clip.duration * params.creature_hit_frac);
         let travel = clip.root_at(at).0;
-        Some(AttackClip { keys, travel_m: bevy_math::Vec2::new(travel.x, travel.z).length() })
+        Some(cook_attack_clip(&keys, bevy_math::Vec2::new(travel.x, travel.z).length(), turn, params))
     };
-    let rs = build_rig_sheet(&template, &id, &|c| clip_of(c).is_some(), &attack, params);
+    let rs = build_rig_sheet(&template, &id, &|c| clip_of(c).is_some(), &attack);
     if rs.moves.is_empty() && !target_only {
         return Err(format!("no attack move survives ({:?})", rs.notes));
     }

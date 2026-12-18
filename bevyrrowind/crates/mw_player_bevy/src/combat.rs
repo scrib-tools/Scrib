@@ -161,7 +161,7 @@ pub struct CombatTuning {
     /// Equip load (C27): the Morrowind ratio's share and the framework's roll tiers.
     pub load: mw_combat::load::LoadParams,
     pub load_tiers: sf_combat::LoadTiers,
-    /// A creature move travelling at least this far is the rig's charged lunge (C6f, [`mw_combat::creature::LUNGE_M`]).
+    /// A creature move travelling at least this far is the rig's charged lunge (C6f, [`sf_combat::creature::LUNGE_M`]).
     pub lunge_m: f32,
     /// How far a landed hit is heard (C15, `mw_combat::noise`).
     pub noise: mw_combat::noise::NoiseParams,
@@ -183,7 +183,7 @@ impl Default for CombatTuning {
             tint: mw_combat::tint::HitTintParams::default(),
             load: mw_combat::load::LoadParams::default(),
             load_tiers: sf_combat::LoadTiers::default(),
-            lunge_m: mw_combat::creature::LUNGE_M.default_value(),
+            lunge_m: sf_combat::creature::LUNGE_M.default_value(),
         }
     }
 }
@@ -210,7 +210,7 @@ impl CombatTuning {
         self.tint = mw_combat::tint::HitTintParams::from_values(&read);
         self.load = mw_combat::load::LoadParams::from_values(&read);
         self.load_tiers = sf_combat::LoadTiers::from_values(&read);
-        self.lunge_m = read(&mw_combat::creature::LUNGE_M);
+        self.lunge_m = read(&sf_combat::creature::LUNGE_M);
     }
 }
 
@@ -225,7 +225,6 @@ pub fn live_tunables() -> impl Iterator<Item = &'static mw_combat::sf_tunables::
         .chain(mw_combat::poise::TUNABLES)
         .chain([&mw_combat::react::KNOCKDOWN_IMPULSE_PER_MV])
         .chain(mw_combat::npc::TUNABLES)
-        .chain([&mw_combat::creature::LUNGE_M])
         .chain(mw_combat::noise::TUNABLES)
         .chain(mw_combat::tint::TUNABLES)
         .chain(mw_combat::push::TUNABLES)

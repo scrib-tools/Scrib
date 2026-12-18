@@ -270,9 +270,9 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
 ## As built (C6f, first half, 2026-12-18)
 
 - `sf_combat::npc::TacticRow.whiff: Option<Whiff>` (`WallStagger`), data only: nothing reads it at run time yet.
-- `mw_combat::creature`: `generate_tactics(sheet, &[RigMove], lunge_m)` (Melee row per move, one `Charged` + `WallStagger` for the
+- `sf_combat::creature` (moved from `mw_combat` 2026-12-18; a game passes its clip knowledge as closures, `mw_combat::creature` re-exports it and keeps the Morrowind cook `cook_attack_clip`): `generate_tactics(sheet, &[RigMove], lunge_m)` (Melee row per move, one `Charged` + `WallStagger` for the
   longest travel >= `lunge_m`), `tactics_for(.., file)` (a file's `Tactics` RON wins; a bad file is an error), `tactics_path(skeleton)` =
-  `combat/creatures/<skeleton>.ron` through the VFS, tunable `mw.combat.creature.lunge_m` (in `ALL_TUNABLES` and `live_tunables`).
+  `combat/creatures/<skeleton>.ron` through the VFS (the game's path, `mw_combat`), `build_rig_sheet(template, id, has_clip, attack)` (a rig's sheet from a template, windows from the host-cooked `AttackClip`), tunable `combat.creature.lunge_m` (in `sf_combat::ALL_TUNABLES`).
 - Left: no caller. Creatures are not fighters yet (`npc_fighters::promote` takes `NPC_` only, `creature::route` has no user, the
   bake's per-move `travel_m` is not fed in); the `CreatureCombat` wrapper (armor, poise_mult, hit_s), `phases`, the wall-stagger
   runtime (mover blocked fraction in the `Lunge` window) and CB-11 (no creature test level) wait for creature promotion.
