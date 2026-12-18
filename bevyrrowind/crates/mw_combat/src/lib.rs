@@ -47,6 +47,12 @@ use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, Sheet
 /// sheet values). The game reads it through the VFS, so a mod's layer wins.
 pub const SWORD_1H_PATH: &str = "combat/movesets/sword_1h.ron";
 
+/// The VFS path of the creature template sheet (`combat/movesets/creature.ron`; combat-adapter.md "Creature fighters").
+pub const CREATURE_SHEET_PATH: &str = "combat/movesets/creature.ron";
+
+/// The shipped creature template sheet, for tests and viewers.
+pub static CREATURE_SHEET: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(CREATURE_SHEET_PATH));
+
 /// The VFS path of the sword sheet's NPC tactics table (combat-npc.md "Move picker (C6b)", "Duelist (C6e)").
 pub const SWORD_1H_TACTICS_PATH: &str = "combat/tactics/sword_1h.ron";
 

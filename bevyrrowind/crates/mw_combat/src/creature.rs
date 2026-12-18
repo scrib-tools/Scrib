@@ -240,3 +240,112 @@ mod tactics_tests {
         assert_eq!(t.rows[0].whiff, Some(Whiff::WallStagger));
     }
 }
+
+// --- The sheet of one rig (C6f) -------------------------------------------------------------------
+
+use crate::windows::{CreatureKeys, WindowParams, cook_creature_attack};
+use sf_combat::{At, SheetDef, rig::for_rig};
+
+/// What the host knows of one attack clip: its keys and its baked root travel to the hit (m).
+#[derive(Clone, Copy, Debug)]
+pub struct AttackClip {
+    pub keys: CreatureKeys,
+    pub travel_m: f32,
+}
+
+/// A creature rig's sheet, ready to compile and register.
+#[derive(Clone, Debug)]
+pub struct RigSheet {
+    /// The cooked sheet (`id` the rig's), slots `<id>/<clip>`.
+    pub def: SheetDef,
+    /// `(slot, graph clip)` the host binds.
+    pub bound: Vec<(String, String)>,
+    /// The kept attack moves, in sheet order, with their travel (for [`tactics_for`]).
+    pub moves: Vec<RigMove>,
+    /// What the host logs once: dropped moves, clips with no `Hit` key.
+    pub notes: Vec<String>,
+}
+
+/// The template cut to a rig (`id`; `has_clip` says which graph clips it plays) and every attack move cooked from its
+/// clip's own keys (`attack` gives them by graph clip name; `None`: no keys, the move is dropped).
+pub fn build_rig_sheet(template: &SheetDef, id: &str, has_clip: &dyn Fn(&str) -> bool, attack: &dyn Fn(&str) -> Option<AttackClip>, params: &WindowParams) -> RigSheet {
+    let (mut def, bound) = for_rig(template, id, has_clip);
+    let clip_of = |slot: &str| bound.iter().find(|(s, _)| s == slot).map(|(_, c)| c.clone());
+    let (mut moves, mut notes) = (Vec::new(), Vec::new());
+    let turn = template.defaults.turn;
+    let mut dropped = Vec::new();
+    for (key, m) in &mut def.moves {
+        if m.category != sf_action::Category::Attack {
+            continue;
+        }
+        let Some(clip) = m.slots.first().and_then(|s| clip_of(s)) else { continue };
+        let Some(a) = attack(&clip) else {
+            notes.push(format!("{id}: clip {clip} has no Start/Stop keys; move {key} dropped"));
+            dropped.push(key.clone());
+            continue;
+        };
+        let cooked = cook_creature_attack(&a.keys, turn, params);
+        if cooked.synthetic_hit {
+            notes.push(format!("{id}: clip {clip} has no Hit key; the hit is synthesised"));
+        }
+        m.windows = cooked.windows;
+        m.phases.clear();
+        for h in &mut m.hits {
+            h.window = (cooked.hit.0, At::Secs(cooked.hit.1));
+        }
+        m.hits.truncate(1);
+        moves.push(RigMove { key: key.clone(), travel_m: a.travel_m });
+    }
+    for k in &dropped {
+        def.moves.remove(k);
+    }
+    for m in def.moves.values_mut() {
+        m.next.retain(|_, t| !dropped.contains(t));
+    }
+    RigSheet { def, bound, moves, notes }
+}
+
+#[cfg(test)]
+mod rig_tests {
+    use super::*;
+
+    fn template() -> SheetDef {
+        SheetDef::from_ron(&crate::CREATURE_SHEET).expect("the shipped template parses")
+    }
+
+    fn clips(travel: f32) -> impl Fn(&str) -> Option<AttackClip> {
+        move |c: &str| {
+            let hit = match c {
+                "Attack1" => Some(0.5),
+                "Attack2" => Some(0.4),
+                _ => None,
+            };
+            let keys = CreatureKeys { start: 0.0, stop: 1.0, hit };
+            (c != "Attack3").then_some(AttackClip { keys, travel_m: travel })
+        }
+    }
+
+    #[test]
+    fn a_rig_sheet_is_cooked_from_its_clips_keys() {
+        let has = |c: &str| ["Attack1", "Attack2", "Attack3", "Hit1"].contains(&c);
+        let rs = build_rig_sheet(&template(), "kagouti", &has, &clips(0.97), &WindowParams::default());
+        // Attack3 has no keys: dropped; attack1 and 2 kept with the slots of this rig.
+        assert_eq!(rs.def.moves.keys().collect::<Vec<_>>(), ["attack1", "attack2"]);
+        assert_eq!(rs.def.moves["attack1"].slots, ["kagouti/Attack1"]);
+        assert_eq!(rs.moves.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), ["attack1", "attack2"]);
+        // The hit window sits around the Hit key (0.5 s) with the cook's tunables.
+        let p = WindowParams::default();
+        let h = &rs.def.moves["attack1"].hits[0];
+        assert!((h.window.0 - (0.5 - p.hit_min_s)).abs() < 1e-5, "{:?}", h.window);
+        assert!(matches!(h.window.1, At::Secs(t) if (t - (0.5 + p.hit_tail_s).min(1.0)).abs() < 1e-5));
+        // No knockdown clip: the reaction is dropped; Hit1 stays.
+        assert_eq!(rs.def.reactions.len(), 6);
+        assert!(rs.notes.iter().any(|n| n.contains("Attack3")));
+        // The travel feeds the tactics: a lunge becomes the one Charged row.
+        let t = generate_tactics("kagouti", &rs.moves, LUNGE_M.default_value());
+        assert_eq!(t.rows.iter().filter(|r| r.token == Some(TokenKind::Charged)).count(), 1);
+        // The sheet compiles with its own slot names.
+        let ok = sf_combat::compile(&rs.def, &|s| rs.bound.iter().any(|(b, _)| b == s).then_some(1.0));
+        assert!(ok.is_ok(), "{ok:?}");
+    }
+}
