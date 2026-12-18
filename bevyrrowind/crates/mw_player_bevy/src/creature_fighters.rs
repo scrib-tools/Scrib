@@ -10,8 +10,10 @@
 //! - **Registered live** in one system: the moveset and socket tracks in `CombatData`, the tactics in `TacticsBook`, the
 //!   slot names in `AvatarSlots`, and the action rules rebuilt with every rig's sheet ([`RigRules`]; `retune_sheet`
 //!   keeps them).
-//! - **Routes**: only the `Rig` route (the rig plays `Attack1..N`) is built; a weapon creature (it fights with its own
-//!   attacks meanwhile), a `HandToHand` one and a target-only one stay unpromoted (logged once per skeleton).
+//! - **Routes**: the `Rig` route (the rig plays `Attack1..N`) and the `Target` route (nothing to swing: a sheet of its
+//!   reactions only, so it is struck, reacts and dies but never attacks) are built; a weapon creature (it fights with its
+//!   own attacks meanwhile) and a `HandToHand` one stay unpromoted (logged once per skeleton), as does any rig whose sheet
+//!   fails (a bad template or species file): skipped, never a panic.
 //!
 //! Left: the Weapon and Fist routes, damage from the record's `Attack[n]` (C13), wall stagger at run time, boss phases,
 //! hurt limbs (the capsule until then), a per-species strike radius.
@@ -70,10 +72,11 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
     let graph = &asset.graph;
     let clip_of = |name: &str| graph.slot_clip(name).and_then(|i| asset.clips.get(usize::from(i)));
     let groups: Vec<&str> = graph.slot_clips.iter().map(|(n, _)| n.split('@').next().unwrap_or(n)).collect();
-    match route(&CreatureRig { groups: &groups, weapon_flag: false, biped: false, weapon_group: None }) {
-        CreatureSheet::Rig { .. } => {}
+    let target_only = match route(&CreatureRig { groups: &groups, weapon_flag: false, biped: false, weapon_group: None }) {
+        CreatureSheet::Rig { .. } => false,
+        CreatureSheet::Target => true,
         other => return Err(format!("route {other:?}: not built yet")),
-    }
+    };
     let id = skeleton_name.to_ascii_lowercase();
     let template = sf_combat::SheetDef::from_ron(&files.creature_sheet).map_err(|e| format!("creature template: {e}"))?;
     let hit_s = |c: &sf_anim::Clip| c.events.iter().find(|e| e.name == mw_anim::events::ATTACK_HIT).map(|e| e.time);
@@ -85,7 +88,7 @@ pub fn build_rig(skeleton_name: &str, asset: &AnimAsset, files: &PlayerFiles, pa
         Some(AttackClip { keys, travel_m: bevy_math::Vec2::new(travel.x, travel.z).length() })
     };
     let rs = build_rig_sheet(&template, &id, &|c| clip_of(c).is_some(), &attack, params);
-    if rs.moves.is_empty() {
+    if rs.moves.is_empty() && !target_only {
         return Err(format!("no attack move survives ({:?})", rs.notes));
     }
     let len = |slot: &str| rs.bound.iter().find(|(s, _)| s == slot).and_then(|(_, c)| clip_of(c)).map(|c| c.duration);

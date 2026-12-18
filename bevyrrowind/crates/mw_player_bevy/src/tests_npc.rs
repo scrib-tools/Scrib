@@ -577,14 +577,35 @@ fn a_struck_creature_fights_back_with_its_own_attacks_and_dies() {
     assert!(app.world().get::<Dead>(crab).is_some(), "the walkers' Kill landed");
 }
 
-/// A creature whose rig has nothing to swing (no `Attack1`) is never promoted, and nothing panics: it stays a walker.
+/// A creature whose rig has nothing to swing (no `Attack1`, the `Target` route) is promoted with a sheet of its
+/// reactions only: struck, it reacts on its own `Hit1` and never starts an attack.
 #[test]
-fn a_creature_rig_with_no_attacks_stays_a_walker() {
+fn a_creature_rig_with_no_attacks_is_a_target_that_reacts() {
     let (mut app, player) = armed();
-    let asset = creature_asset(&["Idle2", "Hit1"]);
-    let raven = creature(&mut app, player, 1.2, "raven", asset);
+    let raven = creature(&mut app, player, 1.2, "raven", creature_asset(&["Idle2", "Hit1"]));
+    tap_f(&mut app);
+    frames(&mut app, 5);
+    assert!(app.world().get::<NpcFighter>(raven).is_some(), "promoted as a target");
+    let hits = strike(&mut app, raven, 1, 6);
+    let (t, _) = *hits.first().expect("a light hit on the target");
+    frames(&mut app, 120);
+    let rules = &app.world().resource::<ActionRules>().rules;
+    let own: Vec<_> = app.world().resource::<Log>().starts.iter().filter(|s| s.1 == raven).filter_map(|s| Some((s.0, rules.get(s.2)?.rule.id.clone()))).collect();
+    assert!(own.contains(&(t + 1, "raven.react.small.front".to_owned())), "its own reaction on the next tick: {own:?}");
+    assert!(own.iter().all(|(_, id)| !id.contains("attack")), "never attacks: {own:?}");
+}
+
+/// A rig whose sheet cannot be built (here a species tactics file that doesn't parse) is skipped, never a panic: the
+/// creature stays a walker.
+#[test]
+fn a_creature_whose_rig_sheet_fails_stays_a_walker() {
+    let (mut app, player) = armed();
+    let mut files = PlayerFiles::from_base();
+    files.creature_tactics.insert("kagouti".into(), "(rows: [".into());
+    app.world_mut().resource_mut::<combat::SheetClips>().0.files = Arc::new(files);
+    let crab = creature(&mut app, player, 1.2, "kagouti", creature_asset(&["Attack1", "Hit1"]));
     tap_f(&mut app);
     frames(&mut app, 30);
     let w = app.world();
-    assert!(w.get::<NpcFighter>(raven).is_none() && w.get::<Mover>(raven).is_some(), "still a walker");
+    assert!(w.get::<NpcFighter>(crab).is_none() && w.get::<Mover>(crab).is_some(), "still a walker");
 }
