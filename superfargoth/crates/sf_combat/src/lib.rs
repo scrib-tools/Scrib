@@ -32,6 +32,7 @@ pub mod npc_react;
 mod packet;
 pub mod poise;
 mod react;
+pub mod rig;
 mod rules;
 mod shape;
 mod sheet;

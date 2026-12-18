@@ -258,5 +258,6 @@
     "Attack1",
     "Attack2",
     "Attack3",
+    "Hit1", "Knockdown", "Knockout@tail",
   ],
 )

@@ -515,10 +515,18 @@ impl Movesets {
 /// Parses and compiles a sheet; `clip_len(slot)` is the slot's clip length in seconds, `None` when
 /// the content has no clip for it (dropped).
 pub fn load(text: &str, clip_len: &dyn Fn(&str) -> Option<f32>) -> Result<CompiledSheet, Vec<SheetError>> {
-    // Optional fields read bare (`stop: 0.05`, as authored in the spec), not `Some(0.05)`.
-    let ron = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-    let def: SheetDef = ron.from_str(text).map_err(|e| vec![SheetError { sheet: "?".into(), mov: None, message: e.to_string() }])?;
+    let def = SheetDef::from_ron(text).map_err(|e| vec![SheetError { sheet: "?".into(), mov: None, message: e.to_string() }])?;
     compile(&def, clip_len)
+}
+
+impl SheetDef {
+    /// Reads a sheet file's text. Optional fields read bare (`stop: 0.05`, as authored in the spec), not `Some(0.05)`.
+    ///
+    /// # Errors
+    /// The file's RON error.
+    pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
+        ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME).from_str(text)
+    }
 }
 
 /// A move that may open from Loco or anything (`from` has `Any` or `Loco`).

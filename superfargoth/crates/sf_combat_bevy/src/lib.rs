@@ -51,6 +51,7 @@ pub mod lock;
 pub mod marker;
 pub mod npc;
 pub mod settings;
+pub mod strike;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

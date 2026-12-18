@@ -1,0 +1,39 @@
+// The creature template sheet (C6f, combat-adapter.md "Creature fighters: design"). Slots name the rig's own graph
+// clips ("Attack1".."Hit1"); `sf_combat::rig::for_rig` renames them per rig (`<id>/<clip>`) and drops what the rig lacks.
+// Windows and the hit row are placeholders: the game re-cooks each attack from the baked clip's own `Start`/`Hit`/`Stop`
+// keys (`mw_combat::windows::cook_creature_attack`). The brain starts a move by pressing its first class, so each
+// attack has its own entry class. `root_scale: 1`: the lunge travels. The strike volume is a zero-length segment on the
+// socket of the joint that moves furthest toward the hit (`sf_combat_bevy::strike_joint`: bite = head, claw = forelimb).
+(
+    id: "creature",
+    rig: "creature",
+    defaults: (turn: 360.0, hit_stop: (ease: 0.10), blend_in: 0.10),
+    weapon: (socket: "strike", segment: ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), radius: 0.35),
+    moves: {
+        "attack1": (
+            category: Attack, classes: [Light], from: [Any], rank: 10,
+            slots: ["Attack1"], root_scale: 1.0,
+            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "bite", tier: Small, stop: 0.05)],
+        ),
+        "attack2": (
+            category: Attack, classes: [Heavy], from: [Any], rank: 10,
+            slots: ["Attack2"], root_scale: 1.0,
+            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "bite", tier: Medium, stop: 0.07)],
+        ),
+        "attack3": (
+            category: Attack, classes: [Offhand], from: [Any], rank: 10,
+            slots: ["Attack3"], root_scale: 1.0,
+            hits: [(window: (0.3, End), mv: 1.0, stamina: 0.0, kind: "bite", tier: Medium, stop: 0.07)],
+        ),
+    },
+    reactions: {
+        (Small, Front): (slot: "Hit1"),
+        (Small, Left): (slot: "Hit1"),
+        (Small, Right): (slot: "Hit1"),
+        (Small, Back): (slot: "Hit1"),
+        (Medium, Front): (slot: "Hit1"),
+        (Large, Front): (slot: "Hit1"),
+        (Knockdown, Front): (slot: "Knockdown", get_up: (slot: "Knockout@tail", roll_out: 0.5, free: 1.0)),
+    },
+    costs: (jump: 0.0, sprint_per_s: 0.0),
+)
