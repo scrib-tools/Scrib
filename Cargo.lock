@@ -5465,6 +5465,7 @@ dependencies = [
  "sf_controller_bevy",
  "sf_coords",
  "sf_crime_bevy",
+ "sf_death_bevy",
  "sf_diag_bevy",
  "sf_gi_bevy",
  "sf_groundcover",
@@ -5476,6 +5477,7 @@ dependencies = [
  "sf_records",
  "sf_rockgen",
  "sf_rockgen_bevy",
+ "sf_save_bevy",
  "sf_scenekit_bevy",
  "sf_sky_bevy",
  "sf_stage_bevy",
@@ -5953,6 +5955,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_death_bevy",
  "sf_interaction_bevy",
  "sf_level",
  "sf_mods",
@@ -8786,6 +8789,32 @@ dependencies = [
  "sf_tunables",
  "sf_tunables_bevy",
  "sf_world",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_death_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_enhanced_input",
+ "bevy_math",
+ "bevy_time",
+ "log",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_camera",
+ "sf_camera_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_save",
+ "sf_save_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "tempfile",
  "workspace-hack",
 ]
 

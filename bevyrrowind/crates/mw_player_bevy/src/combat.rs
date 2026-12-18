@@ -527,6 +527,10 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
     if !app.is_plugin_added::<LockMarkerPlugin>() {
         app.add_plugins(LockMarkerPlugin);
     }
+    // The player death cycle (player-death.md); the body carries `DeathCycle` (`spawn_body`).
+    if !app.is_plugin_added::<sf_death_bevy::SfDeathPlugin>() {
+        app.add_plugins(sf_death_bevy::SfDeathPlugin);
+    }
     // Enemy target and boss bars (C30; their options rows come with the settings plugin below).
     if !app.is_plugin_added::<sf_combat_bevy::EnemyBarsPlugin>() {
         app.add_plugins(sf_combat_bevy::EnemyBarsPlugin);

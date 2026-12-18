@@ -111,6 +111,9 @@ sf_groundcover_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 sf_ai_bevy.workspace = true
 sf_crime_bevy.workspace = true
+# CATALOG: the autosave trigger switches and the player death cycle's beat and fade.
+sf_death_bevy.workspace = true
+sf_save_bevy.workspace = true
 sf_rockgen_bevy.workspace = true
 sf_sky_bevy.workspace = true
 # live_ab.rs `surface` switch: it writes `SurfaceSettings`.

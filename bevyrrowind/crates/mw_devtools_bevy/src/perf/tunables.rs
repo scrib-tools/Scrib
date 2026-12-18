@@ -104,6 +104,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::schedule", sf_ai_bevy::schedule::SCHEDULE_TUNABLES),
     ("sf_ai_bevy::ambient", sf_ai_bevy::AMBIENT_TUNABLES),
     ("sf_crime_bevy", sf_crime_bevy::TUNABLES),
+    ("sf_save_bevy", sf_save_bevy::TUNABLES),
+    ("sf_death_bevy", sf_death_bevy::TUNABLES),
     ("mw_walkers_bevy::door_openers", mw_walkers_bevy::door_openers::SCHEDULE_TUNABLES),
     ("sf_crime_bevy::host", sf_crime_bevy::HOST_TUNABLES),
     ("sf_crime_bevy::reports", sf_crime_bevy::REPORT_TUNABLES),

@@ -547,7 +547,12 @@ fn spawn_body(
             PlayerInput::new(player),
             AvoidObstacle { position: feet, velocity: Vec3::ZERO, radius: params.radius },
             // With the feed: one entry, a bundle has at most 15.
-            (avatar::PlayerFeed::default(), sf_camera_bevy::EyeAnchor::default(), sf_camera_bevy::EyeBody::default()),
+            (
+                avatar::PlayerFeed::default(),
+                sf_camera_bevy::EyeAnchor::default(),
+                sf_camera_bevy::EyeBody::default(),
+                sf_death_bevy::DeathCycle,
+            ),
             cell,
             transform,
             Visibility::default(),
@@ -884,8 +889,13 @@ fn obstacle(mut bodies: Query<(&ActionBody, &mut AvoidObstacle), With<PlayerBody
     }
 }
 
-/// [`PlayerMode::paused`] switches the player's input context off.
-fn controls_active(mode: Res<PlayerMode>, mut commands: Commands, bodies: Query<Entity, With<PlayerBody>>) {
+/// [`PlayerMode::paused`] switches the player's input context off. A dead body's stays off
+/// (`sf_death_bevy` owns it until the player is back).
+fn controls_active(
+    mode: Res<PlayerMode>,
+    mut commands: Commands,
+    bodies: Query<Entity, (With<PlayerBody>, Without<sf_death_bevy::Dead>)>,
+) {
     if !mode.is_changed() {
         return;
     }

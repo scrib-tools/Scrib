@@ -239,6 +239,7 @@ sf_controller_bevy = { path = "superfargoth/crates/sf_controller_bevy", version 
 sf_coords = { path = "superfargoth/crates/sf_coords", version = "0.1.0" }
 sf_crime = { path = "superfargoth/crates/sf_crime", version = "0.1.0" }
 sf_crime_bevy = { path = "superfargoth/crates/sf_crime_bevy", version = "0.1.0" }
+sf_death_bevy = { path = "superfargoth/crates/sf_death_bevy", version = "0.1.0" }
 sf_interaction = { path = "superfargoth/crates/sf_interaction", version = "0.1.0" }
 sf_interaction_bevy = { path = "superfargoth/crates/sf_interaction_bevy", version = "0.1.0", features = ["physics"] }
 sf_diag = { path = "superfargoth/crates/sf_diag", version = "0.1.0" }

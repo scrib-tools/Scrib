@@ -1,0 +1,47 @@
+[package]
+name = "sf_death_bevy"
+description = "The player death cycle (player-death.md): a dead local player's input lock, third-person death view, beat and fade, the save refusal, the load of the most recent save, and revive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6): no rendering; the death screen is `sf_ui_screens`', the
+# game hosts it from [`PlayerDeath`].
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+# `ContextActivity`: the dead player's input context is switched off.
+bevy_enhanced_input.workspace = true
+# Time: the beat and the fade.
+bevy_time = { workspace = true, features = ["std"] }
+log.workspace = true
+# `PlayerControls`, the player's input context.
+sf_action_bevy.workspace = true
+# `ViewChoice`: the death view is third person.
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
+# `CombatantDied` and the fighter's health.
+sf_combat_bevy.workspace = true
+# The newest save's meta (`SlotDir::latest`) for the screen's first entry.
+sf_save.workspace = true
+# `SaveGate::refuse`, `LoadRequest::latest`, `LoadDone`.
+sf_save_bevy.workspace = true
+# `death.beat_s`, `death.fade_s`.
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy_math = { workspace = true, features = ["std"] }
+sf_action.workspace = true
+sf_combat.workspace = true
+sf_controller.workspace = true
+sf_coords.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
