@@ -60,6 +60,7 @@ pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
 pub mod move_preview;
+pub mod creature_fighters;
 pub mod npc_fighters;
 pub mod poise;
 mod screen_edges;
@@ -232,6 +233,11 @@ pub struct PlayerFiles {
     pub rules: [String; 3],
     /// [`mw_graphs::first_person::FIRST_PERSON_PATH`].
     pub first_person: String,
+    /// [`mw_combat::CREATURE_SHEET_PATH`]: the template every creature rig's sheet is cut from (C6f).
+    pub creature_sheet: String,
+    /// The creature tactics files by lowercase skeleton name (`combat/creatures/<skeleton>.ron`,
+    /// [`mw_combat::creature::tactics_path`]); a rig with one fights by it, else by the generated default.
+    pub creature_tactics: std::collections::BTreeMap<String, String>,
 }
 
 impl PlayerFiles {
@@ -250,6 +256,16 @@ impl PlayerFiles {
             tactics: text(mw_combat::SWORD_1H_TACTICS_PATH)?,
             rules: [text(sf_action::BASE_RULES_PATH)?, text(sf_action::TRAVERSAL_RULES_PATH)?, text(sf_action::SEAT_RULES_PATH)?],
             first_person: text(mw_graphs::first_person::FIRST_PERSON_PATH)?,
+            creature_sheet: text(mw_combat::CREATURE_SHEET_PATH)?,
+            creature_tactics: vfs
+                .read_dir(mw_combat::CREATURE_TACTICS_DIR)
+                .into_iter()
+                .filter_map(|e| match e {
+                    sf_vfs::DirEntry::File(p) if std::path::Path::new(p.file_name()).extension().is_some_and(|x| x.eq_ignore_ascii_case("ron")) => Some(p),
+                    _ => None,
+                })
+                .filter_map(|p| Some((p.file_name().trim_end_matches(".ron").to_ascii_lowercase(), text(p.as_str()).ok()?)))
+                .collect(),
         })
     }
 
@@ -262,6 +278,8 @@ impl PlayerFiles {
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
             first_person: mw_graphs::first_person::builtin_first_person(),
+            creature_sheet: mw_combat::CREATURE_SHEET.clone(),
+            creature_tactics: mw_combat::creature::shipped_tactics(),
         }
     }
 }
@@ -375,6 +393,16 @@ pub fn rules(clips: &[SlotClip], sheet: Option<&CompiledSheet>) -> ActionRules {
 /// If the framework rule files do not parse.
 #[must_use]
 pub fn rules_with(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&CompiledSheet>) -> ActionRules {
+    rules_with_rigs(files, clips, sheet, &[])
+}
+
+/// [`rules_with`] and the creature rigs' sheets (C6f): their rules and slot timings join the player's (rules are keyed
+/// `<sheet id>.<move>`, slots `<id>/<clip>`: no two rigs meet); `clips` carries the rigs' slot clips (root tracks).
+///
+/// # Panics
+/// If the framework rule files do not parse.
+#[must_use]
+pub fn rules_with_rigs(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&CompiledSheet>, rigs: &[CompiledSheet]) -> ActionRules {
     let mut slots = SlotTable::new()
         .with("loco.move", SlotInfo::looping())
         .with("air.fall", SlotInfo::looping())
@@ -383,6 +411,9 @@ pub fn rules_with(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&Compil
         .with("air.land.hard", SlotInfo::once(0.5));
     if let Some(sheet) = sheet {
         slots = sheet.fill(slots);
+    }
+    for rig in rigs {
+        slots = rig.fill(slots);
     }
     // The loader took only the pose clips of known families ([`pose_clips_to_load`]): any other clip named by the
     // pose contract is one of the player's own slots.
@@ -406,6 +437,9 @@ pub fn rules_with(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&Compil
     }
     if let Some(sheet) = sheet {
         sheet.add_rules(&mut rules, &Origin::Mod("bevyrrowind".into()));
+    }
+    for rig in rigs {
+        rig.add_rules(&mut rules, &Origin::Mod("bevyrrowind".into()));
     }
     ActionRules { rules: rules.build().expect("framework base and traversal rules parse"), slots: Box::new(slots) }
 }

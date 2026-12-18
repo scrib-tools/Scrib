@@ -222,6 +222,14 @@ impl AvatarSlots {
         self
     }
 
+    /// Adds an action slot played by the graph clip named `clip` (a creature rig's `<id>/Attack1` is the graph's `Attack1`),
+    /// `duration` clip seconds long (C6f).
+    pub fn with_clip(&mut self, slot: &str, clip: &str, duration: f32) {
+        let key = SlotKey::of(slot);
+        self.names.insert(key, clip.to_owned());
+        self.durations.insert(key, duration);
+    }
+
     /// How many slot clips carry attack accents.
     pub fn accent_count(&self) -> usize {
         self.accents.len()

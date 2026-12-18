@@ -137,6 +137,19 @@ pub fn tactics_path(skeleton: &str) -> String {
     format!("combat/creatures/{}.ron", skeleton.to_ascii_lowercase())
 }
 
+/// The shipped species files by lowercase skeleton name (tests and viewers; the game reads the VFS). The folder is
+/// optional: none shipped is none.
+#[must_use]
+pub fn shipped_tactics() -> std::collections::BTreeMap<String, String> {
+    let dir = mw_base::GAME.dir().ok().and_then(|d| std::fs::read_dir(d.join(crate::CREATURE_TACTICS_DIR)).ok());
+    dir.into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".ron"))
+        .filter_map(|e| Some((e.file_name().to_string_lossy().trim_end_matches(".ron").to_ascii_lowercase(), std::fs::read_to_string(e.path()).ok()?)))
+        .collect()
+}
+
 /// One generated sheet move: its key and the root travel the bake measured (m).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RigMove {

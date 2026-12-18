@@ -161,6 +161,8 @@ pub struct CombatTuning {
     /// Equip load (C27): the Morrowind ratio's share and the framework's roll tiers.
     pub load: mw_combat::load::LoadParams,
     pub load_tiers: sf_combat::LoadTiers,
+    /// A creature move travelling at least this far is the rig's charged lunge (C6f, [`mw_combat::creature::LUNGE_M`]).
+    pub lunge_m: f32,
     /// How far a landed hit is heard (C15, `mw_combat::noise`).
     pub noise: mw_combat::noise::NoiseParams,
     /// Medium and Large reactions' physics stagger (`AN41a`, `mw_combat::tint`; `crate::hit_tint`).
@@ -181,6 +183,7 @@ impl Default for CombatTuning {
             tint: mw_combat::tint::HitTintParams::default(),
             load: mw_combat::load::LoadParams::default(),
             load_tiers: sf_combat::LoadTiers::default(),
+            lunge_m: mw_combat::creature::LUNGE_M.default_value(),
         }
     }
 }
@@ -207,6 +210,7 @@ impl CombatTuning {
         self.tint = mw_combat::tint::HitTintParams::from_values(&read);
         self.load = mw_combat::load::LoadParams::from_values(&read);
         self.load_tiers = sf_combat::LoadTiers::from_values(&read);
+        self.lunge_m = read(&mw_combat::creature::LUNGE_M);
     }
 }
 
@@ -306,6 +310,7 @@ pub fn retune_sheet(
     mut rules: ResMut<sf_action_bevy::ActionRules>,
     mut data: ResMut<CombatData>,
     mut player: ResMut<PlayerCombat>,
+    rigs: Option<Res<crate::creature_fighters::RigRules>>,
 ) {
     let key = (tuning.source, tuning.windows);
     let first = cooked.is_none();
@@ -317,7 +322,10 @@ pub fn retune_sheet(
         return;
     };
     info!("combat: sheet {} re-cooked ({})", sheet.id, tuning.source.label());
-    *rules = crate::rules_with(&clips.0.files, &clips.0.slots, Some(&sheet));
+    // The creature rigs built so far keep their rules (C6f).
+    let rigs = rigs.as_deref().cloned().unwrap_or_default();
+    let all: Vec<crate::SlotClip> = clips.0.slots.iter().chain(&rigs.clips).cloned().collect();
+    *rules = crate::rules_with_rigs(&clips.0.files, &all, Some(&sheet), &rigs.sheets);
     data.movesets.insert(sheet.clone());
     player.sheet = Some(sheet);
 }

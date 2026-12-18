@@ -50,6 +50,9 @@ pub const SWORD_1H_PATH: &str = "combat/movesets/sword_1h.ron";
 /// The VFS path of the creature template sheet (`combat/movesets/creature.ron`; combat-adapter.md "Creature fighters").
 pub const CREATURE_SHEET_PATH: &str = "combat/movesets/creature.ron";
 
+/// The VFS folder of the per-skeleton creature tactics files (`<skeleton>.ron`; [`creature::tactics_path`]).
+pub const CREATURE_TACTICS_DIR: &str = "combat/creatures";
+
 /// The shipped creature template sheet, for tests and viewers.
 pub static CREATURE_SHEET: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(CREATURE_SHEET_PATH));
 
