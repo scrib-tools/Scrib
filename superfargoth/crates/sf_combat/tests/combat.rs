@@ -17,14 +17,14 @@ use glam::{Quat, Vec2, Vec3};
 use sf_action::{
     ActionClass, ActionEvent, ActionOutput, ActionState, BASE_RULES, CharacterId, CharacterParams, Command, EventKind, InputSampler, LoadClass, Origin,
     RATE_ONE, Refused, RootPath, RuleKey, RuleSet, RuleSetBuilder, Sense, SlotInfo, SlotKey, SlotTable, StepCtx, SwimSense, TagId, TapHold, TargetId,
-    Tick,
+    Tick, ViewDir,
 };
 use sf_anim::{RootPose, SocketTrack, Trs};
 use sf_camera::{Candidate, SoftAimParams};
 use sf_coords::WorldPos;
 use sf_combat::{
     At, Body, CombatCtx, CombatEvent, CombatOutput, CombatRules, CompiledSheet, Contact, DamageSplit, DamageType, DefenderState, Defense, HitMask, FightState, Fighter, HitStop, HurtShape,
-    GuardResult, Movesets, Offense, Outcome, Pool, PoolDelta, RegenState, Side, SocketSource, SocketTracks, SoftAimInput, SparSchedule, StandardRules, Swing, SwingPlan, Tier, Unit, Vitals, WhiffReason, gate,
+    GuardResult, Movesets, Offense, Outcome, Pool, PoolDelta, RegenState, Side, SocketSource, SocketTracks, SoftAimInput, StandardRules, Swing, SwingPlan, Tier, Unit, Vitals, WhiffReason, gate,
     load, packet_sum, soft_aim_axis, update_soft_aim,
 };
 
@@ -965,9 +965,25 @@ fn a_killing_hit_reports_its_credit_and_packet_then_the_death_naming_the_killer(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sparring (C2a): a scheduled partner's swings on the player, through its own `Command`
+// A partner's swings on the player through its own `Command` (C2a; the fixture presses Light on a beat:
+// first at 15 ticks, then every 90, while the player is within 2 m)
 
-const SPAR: SparSchedule = SparSchedule { class: ActionClass::Light, first: 0.25, period: 1.5, reach: 2.0 };
+/// The partner's command at `since` ticks: face the player, press Light on the beat in reach.
+fn beat(tick: Tick, since: u32, to: Option<Vec3>) -> Command {
+    let mut cmd = Command::empty(tick);
+    let Some(to) = to else { return cmd };
+    let flat = Vec3::new(to.x, 0.0, to.z);
+    if flat.length_squared() > 1e-8 {
+        cmd.view = ViewDir { yaw: flat.x.atan2(flat.z), pitch: 0.0 };
+        cmd.face_view = true;
+    }
+    if since >= 15 && (since - 15).is_multiple_of(90) && flat.length() <= 2.0 {
+        cmd.buttons.pressed.insert(ActionClass::Light);
+        cmd.buttons.held.insert(ActionClass::Light);
+        cmd.hold_ticks[ActionClass::Light.index()] = 1;
+    }
+    cmd
+}
 
 /// Partner (actor 0) and player (actor 1) `dist` apart along +Z, both facing away from each other
 /// (the partner must square up to its view of the player), settled in Loco.
@@ -979,7 +995,7 @@ fn sparring(dist: f32) -> World {
     w
 }
 
-/// `n` ticks: actor 0 runs `SPAR` toward actor 1 (no target once it is dead), actor 1 gets
+/// `n` ticks: actor 0 runs [`beat`] toward actor 1 (no target once it is dead), actor 1 gets
 /// `player(since)`. Returns the partner's light1 start ticks, since its start.
 fn spar(w: &mut World, n: u32, player: impl Fn(u32) -> Command) -> Vec<u32> {
     let start = w.tick.next().0;
@@ -989,7 +1005,7 @@ fn spar(w: &mut World, n: u32, player: impl Fn(u32) -> Command) -> Vec<u32> {
         let since = w.tick.next().0 - start;
         let alive = !w.actors[1].fighter.dead();
         let to = w.actors[1].body.pos - w.actors[0].body.pos;
-        w.run(&[SPAR.command(w.tick.next(), since, alive.then_some(to)), player(since)]);
+        w.run(&[beat(w.tick.next(), since, alive.then_some(to)), player(since)]);
         if w.started(0, light1) {
             strikes.push(since);
         }

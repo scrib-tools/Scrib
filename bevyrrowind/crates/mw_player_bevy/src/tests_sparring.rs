@@ -1,8 +1,9 @@
-//! Combat C2a (combat.md "C2a", combat-adapter.md "Sparring dummy"): the sparring dummy strikes a
-//! player in reach on its schedule through its own `Command` (the chooser, sweeps, contact order
-//! and rules any character's swing takes), the player's health drops by the rules' amount and a
-//! reaction by the hit's side starts and ends, in both views; a player out of reach is never
-//! struck; first person keeps a free look through the reaction. Headless, no clips: synthetic
+//! Combat C2a and C6e (combat.md "C2a", combat-npc.md "Duelist (C6e)", combat-adapter.md "Sparring dummy"): the
+//! sparring dummy is an NPC fighter driven by the framework's fight glue through its own `Command` (the chooser,
+//! sweeps, contact order and rules any character's swing takes). With a made-up table (light1 only, a cooldown, no
+//! reactions, no sidestep: exact strikes) the player's health drops by the rules' amount and a reaction by the hit's
+//! side starts and ends, in both views; a player out of reach is closed on, then struck; first person keeps a free
+//! look through the reaction. With the shipped table, a 60 s seeded duel stays sane. Headless, no clips: synthetic
 //! slot lengths and a straight blade track (no animation, so feel is sanity only).
 
 use sf_action::SlotKey;
@@ -10,11 +11,13 @@ use sf_action_bevy::ActionTick;
 use sf_anim::{SocketTrack, Trs};
 use sf_camera::ViewChoice;
 use sf_combat::{GuardResult, Side, Tier};
+use sf_combat::npc::Tactics;
+use sf_combat_bevy::npc::{NpcTuning, TacticsBook};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, CombatantDied, HitLanded};
 
 use super::*;
 use crate::combat::PlayerCombat;
-use crate::dummy::{DummyKind, Sparring, SparringRules, TrainingDummy};
+use crate::dummy::{DummyKind, Sparring, TrainingDummy};
 use crate::tests::Statics;
 use crate::tests_combat::{armed_with, look_right};
 
@@ -23,6 +26,26 @@ const SLOT_LEN: f32 = 0.5;
 /// light1's strike clip (`attack.sword_1h.slash`, `Start`..`Hit`) and its hit stroke, clip s (male keys:
 /// `Min Hit` 0.600, `Hit` 0.800).
 const SLASH: (&str, f32, f32, f32) = ("attack.sword_1h.slash", 0.8, 0.6, 0.8);
+
+/// The harness's tactics (made up, exact): light1 only, from 0.9-1.3 m (where [`slash_tracks`] crosses a defender),
+/// one swing per `{cooldown}` s, no guard or dodge.
+const TACTICS: &str = r#"(
+    sheet: "sword_1h", skill: 1.0,
+    react: (guard: (0.0, 0.0), dodge: (0.0, 0.0), parry: (0.0, 0.0), counter: (0.0, 0.0)),
+    geometry: (travel_m: 0.0, sweep_m: 1.0, arc_deg: 90.0),
+    rows: [(move: "light1", token: Some(Melee), band: Some((0.9, 1.3)), cooldown_s: {cooldown})],
+)"#;
+
+/// The harness's table ([`TACTICS`]) with strikes `secs` apart over the shipped one, and no sidestep.
+pub(crate) fn light1_only(app: &mut App, secs: f32) {
+    let sheet = app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
+    let tactics = Tactics::from_ron(&TACTICS.replace("{cooldown}", &format!("{secs:?}"))).expect("the harness table");
+    app.world_mut().resource_mut::<TacticsBook>().insert(&sheet, tactics);
+    app.world_mut().resource_mut::<NpcTuning>().strafe = 0.0;
+}
+
+/// The harness strikes' spacing (`TACTICS`' cooldown), s: the old schedule's period.
+const COOLDOWN_S: f32 = 2.5;
 
 fn ramp(t: f32, a: f32, b: f32, from: f32, to: f32) -> f32 {
     from + (to - from) * ((t - a) / (b - a)).clamp(0.0, 1.0)
@@ -117,12 +140,19 @@ impl Spar {
         cam.set_view(view);
         let cam = app.world_mut().spawn((cam, Transform::default())).id();
         app.world_mut().flush();
-        Self {
+        let mut s = Self {
             app,
             player,
             dummy,
             cam,
-        }
+        };
+        s.cooldown(COOLDOWN_S);
+        s
+    }
+
+    /// The harness's table ([`TACTICS`]) with strikes `secs` apart, over the shipped one.
+    fn cooldown(&mut self, secs: f32) {
+        light1_only(&mut self.app, secs);
     }
 
     fn frames(&mut self, n: usize) {
@@ -157,22 +187,14 @@ impl Spar {
         self.app.world().resource::<Log>()
     }
 
-    /// The dummy's light1 starts, in ticks since it began sparring.
+    /// The dummy's light1 start ticks.
     fn strikes(&self) -> Vec<u32> {
-        let start = self
-            .app
-            .world()
-            .get::<Sparring>(self.dummy)
-            .unwrap()
-            .start
-            .expect("sparring")
-            .0;
         let light1 = self.key("light1");
         self.log()
             .starts
             .iter()
             .filter(|&&(_, e, m)| e == self.dummy && m == light1)
-            .map(|&(t, ..)| t - start)
+            .map(|&(t, ..)| t)
             .collect()
     }
 
@@ -197,49 +219,27 @@ impl Spar {
     }
 }
 
-/// The first `n` strike ticks of the content's schedule.
-fn due(app: &App, n: usize) -> Vec<u32> {
-    let s = app
-        .world()
-        .resource::<SparringRules>()
-        .0
-        .expect("sparring.ron parses");
-    (0..10_000).filter(|&t| s.due(t)).take(n).collect()
-}
-
 /// Ticks for `secs` at 60 Hz.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn ticks(secs: f32) -> u32 {
     (secs * 60.0).round() as u32
 }
 
-/// The sparring dummy 1.2 m ahead strikes on its schedule, each swing lands once on the player
-/// inside light1's hit window, the player's health drops by the rules' amount (attack 10 x mv 1.0)
-/// per hit, and a front reaction starts on the next tick and ends back in a non-reaction move.
+/// The sparring dummy 1.2 m ahead strikes (its table's cooldown apart), each swing lands once on the player inside
+/// light1's hit window, the player's health drops by the rules' amount (attack 10 x mv 1.0) per hit, and a front
+/// reaction starts on the next tick and ends back in a non-reaction move.
 fn strikes_in_reach(view: ViewChoice) {
     let mut s = Spar::new(1.2, 0.0, view, false);
-    s.frames(30 + 480);
-    let want = due(&s.app, 3);
-    assert_eq!(
-        &s.strikes()[..3],
-        want.as_slice(),
-        "strikes on the schedule ({view:?})"
+    s.until_hits(3, 30 + ticks(3.0 * COOLDOWN_S + 2.0) as usize);
+    // The last reaction plays out (the next strike is a cooldown away).
+    s.frames(ticks(1.0) as usize);
+    let want = s.strikes();
+    assert!(want.len() >= 3, "three strikes: {want:?}");
+    assert!(
+        want.windows(2).all(|w| w[1] - w[0] >= ticks(COOLDOWN_S)),
+        "a cooldown apart ({view:?}): {want:?}"
     );
-    let start = s
-        .app
-        .world()
-        .get::<Sparring>(s.dummy)
-        .unwrap()
-        .start
-        .unwrap()
-        .0;
-    let hits: Vec<(u32, HitLanded)> = s
-        .log()
-        .hits
-        .iter()
-        .copied()
-        .filter(|&(t, _)| t - start <= want[2] + ticks(1.0))
-        .collect();
+    let hits: Vec<(u32, HitLanded)> = s.log().hits.clone();
     assert_eq!(hits.len(), 3, "one landing per swing: {hits:?}");
     let react = s.reaction(Tier::Small, Side::Front);
     // light1's hit window in move time (its Morrowind keys through the per-phase rates).
@@ -255,7 +255,7 @@ fn strikes_in_reach(view: ViewChoice) {
         );
         // Delirium v2 (delirium-reactions.md D2): every landed blow carries the modern rules' push.
         assert!(h.push > 1.0, "the rules' push on a landed light: {}", h.push);
-        let into = t - start - strike;
+        let into = t - strike;
         assert!(
             (ticks(window.0)..=ticks(window.1) + 1).contains(&into),
             "landed {into} ticks into light1 (window {window:?} s)"
@@ -288,32 +288,42 @@ fn strikes_in_reach(view: ViewChoice) {
 }
 
 #[test]
-fn the_sparring_dummy_strikes_a_player_in_reach_on_schedule_third_person() {
+fn the_sparring_dummy_strikes_a_player_in_reach_third_person() {
     strikes_in_reach(ViewChoice::ThirdPerson);
 }
 
 #[test]
-fn the_sparring_dummy_strikes_a_player_in_reach_on_schedule_first_person() {
+fn the_sparring_dummy_strikes_a_player_in_reach_first_person() {
     strikes_in_reach(ViewChoice::FirstPerson);
 }
 
-/// Out of reach (2 m, reach 1.4 m) the dummy never swings and the player is never hit.
+/// Out of reach (4 m; the table's band ends at 1.3 m) the duelist closes in, never swings from farther than its band,
+/// and strikes once there.
 #[test]
-fn a_player_out_of_reach_is_never_struck() {
-    let mut s = Spar::new(2.0, 0.0, ViewChoice::ThirdPerson, false);
-    s.frames(30 + 420);
-    assert!(
-        s.app
-            .world()
-            .get::<Sparring>(s.dummy)
-            .unwrap()
-            .start
-            .is_some(),
-        "it was sparring"
-    );
-    assert_eq!(s.strikes(), Vec::<u32>::new());
-    assert!(s.log().hits.is_empty(), "{:?}", s.log().hits);
-    assert!((s.health() - combat::UNSHEETED_VITALS[0]).abs() < 1e-4);
+fn a_player_out_of_reach_is_closed_on_then_struck() {
+    let mut s = Spar::new(4.0, 0.0, ViewChoice::ThirdPerson, false);
+    let light1 = s.key("light1");
+    let dist = |s: &Spar| {
+        let at = |e| s.app.world().get::<ActionBody>(e).unwrap().loco.position;
+        let d = at(s.player).delta_f32(at(s.dummy));
+        Vec2::new(d.x, d.z).length()
+    };
+    let mut nearest = f32::MAX;
+    let mut struck_from = None;
+    for _ in 0..(30 + ticks(5.0)) {
+        s.app.update();
+        nearest = nearest.min(dist(&s));
+        if struck_from.is_none() && s.app.world().get::<ActionCharacter>(s.dummy).unwrap().state.mov == light1 {
+            struck_from = Some(dist(&s));
+        }
+        if !s.log().hits.is_empty() {
+            break;
+        }
+    }
+    let from = struck_from.expect("it closed in and struck");
+    assert!(from <= 1.3 + 0.05, "struck from {from} m");
+    assert!(nearest < 1.35, "closed in: {nearest} m");
+    assert_eq!(s.log().hits.len(), 1, "{:?}", s.log().hits);
     s.on_the_floor();
 }
 
@@ -408,7 +418,8 @@ fn a_player_brought_down_while_sparring_refills() {
         .vitals
         .health
         .cur = 5.0;
-    s.frames(ticks(2.0) as usize);
+    s.until_hits(1, ticks(3.0) as usize);
+    s.frames(2);
     assert_eq!(s.log().hits.len(), 1, "{:?}", s.log().hits);
     assert_eq!(s.log().died, [s.player]);
     let health = s
@@ -423,11 +434,10 @@ fn a_player_brought_down_while_sparring_refills() {
         (health.cur - health.max).abs() < 1e-4,
         "refilled: {health:?}"
     );
-    s.frames(ticks(2.5) as usize);
-    assert_eq!(s.log().hits.len(), 2, "it strikes on: {:?}", s.log().hits);
+    s.until_hits(2, ticks(COOLDOWN_S + 3.0) as usize);
 }
 
-/// The standing training dummy never writes a command (no `Sparring`), whatever the reach.
+/// The standing training dummy never writes a command (no `Sparring`, no fight brain), whatever the reach.
 #[test]
 fn a_standing_dummy_never_strikes() {
     let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
@@ -543,12 +553,12 @@ impl Spar {
 /// The player holds the guard facing the sparring dummy: every strike is guarded (tier
 /// `Additive`, no reaction: the guard stays up), the health drops by the guarded amount (attack 10
 /// x 0.35) and the stamina by the guard cost at each hit, then refills at the guarding rate before
-/// the next strike (2.5 s apart).
+/// the next strike (a cooldown, 2.5 s, apart).
 fn guard_holds_the_strikes(view: ViewChoice) {
     let mut s = Spar::new(1.2, 0.0, view, false);
     draw_and_guard(&mut s);
     let cost = guard_cost(&s);
-    let at = s.until_hits(3, 30 + 480);
+    let at = s.until_hits(3, 30 + ticks(3.0 * COOLDOWN_S + 2.0) as usize);
     let max = s.stamina().max;
     for (&(_, h), &stamina) in s.log().hits.iter().zip(&at) {
         assert_eq!(
@@ -598,7 +608,7 @@ fn a_held_guard_takes_the_sparring_dummys_strikes_first_person() {
     guard_holds_the_strikes(ViewChoice::FirstPerson);
 }
 
-/// With regeneration off and a strike every 1.25 s, the guard breaks on the first guarded hit
+/// With regeneration off and a strike every 1.25 s or more, the guard breaks on the first guarded hit
 /// the stamina can't pay: the player's 50 holds three (13.2 each), the fourth breaks it (tier
 /// `Large`, stamina 0), the guard-break move starts on the next tick, and once it ends the still
 /// held key raises the guard again.
@@ -616,18 +626,12 @@ fn the_guard_breaks_when_a_strike_empties_the_stamina() {
             standard: sf_combat::StandardRules { regen_per_s: 0.0, ..sf_combat::StandardRules::default() },
             ..mw_combat::modern::ModernRules::default()
         }));
-    s.app
-        .world_mut()
-        .resource_mut::<SparringRules>()
-        .0
-        .as_mut()
-        .expect("schedule")
-        .period = 1.25;
+    s.cooldown(1.25);
     draw_and_guard(&mut s);
     let (full, cost) = (s.stamina().cur, guard_cost(&s));
     let n = (full / cost).ceil() as usize;
     assert_eq!(n, 4, "50 / 13.2");
-    let at = s.until_hits(n, 30 + 600);
+    let at = s.until_hits(n, 30 + ticks(4.0 * 2.5 + 2.0) as usize);
     let hits: Vec<_> = s
         .log()
         .hits
@@ -680,7 +684,8 @@ fn the_guard_breaks_when_a_strike_empties_the_stamina() {
 /// pitch-only), and once the mouse stops the body catches up and squares on the view.
 #[test]
 fn first_person_the_guard_follows_the_view_at_its_turn_rate() {
-    let mut s = Spar::new(6.0, 0.0, ViewChoice::FirstPerson, true);
+    // The partner far off (it closes at a run; nothing reaches the player in the test's 2 s).
+    let mut s = Spar::new(30.0, 0.0, ViewChoice::FirstPerson, true);
     draw_and_guard(&mut s);
     let want = sf_camera::LookLimits::from_degrees(180.0, (-45.0, 20.0), 0.10);
     let yaws = |s: &Spar| {
@@ -881,6 +886,8 @@ fn the_armed_knockdown_blow_lands_once_then_disarms() {
 fn the_armed_lethal_blow_kills_the_player_and_is_not_refilled() {
     use crate::dummy::LethalNextHit;
     let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    // The game's player body carries the death cycle (`spawn_body`); the harness's gets it here.
+    s.app.world_mut().entity_mut(s.player).insert(sf_death_bevy::DeathCycle);
     s.frames(30);
     s.app.world_mut().resource_mut::<LethalNextHit>().armed = true;
     s.frames(3);
@@ -890,6 +897,14 @@ fn the_armed_lethal_blow_kills_the_player_and_is_not_refilled() {
     let c = s.app.world().get::<Combatant>(s.player).unwrap();
     assert!(c.fighter.dead(), "dead, not refilled: {:?}", c.fighter.vitals.health);
     assert!(!s.app.world().resource::<LethalNextHit>().armed, "the death disarms it");
+    // The duelist's real blow reaches the death cycle: the player's death is the cycle's.
+    let death = s.app.world().resource::<sf_death_bevy::PlayerDeath>();
+    assert!(death.is_dead() && death.body() == Some(s.player), "the death cycle runs: {:?}", death.phase());
+    assert!(s.app.world().get::<sf_death_bevy::Dead>(s.player).is_some());
+    // The duelist stops: the dead player is nobody's target.
+    let before = s.log().hits.len();
+    s.frames(ticks(COOLDOWN_S + 2.0) as usize);
+    assert_eq!(s.log().hits.len(), before, "no blow on the dead");
 }
 
 /// C2c2: Shift (the shared Dodge / Sprint key) tapped with no direction backsteps; tapped with W held it rolls.
@@ -918,4 +933,85 @@ fn a_neutral_dodge_tap_backsteps_and_a_directed_one_rolls() {
     drop(probe);
     assert_eq!(dodge_tap(false), backstep, "no direction: the backstep");
     assert_eq!(dodge_tap(true), roll, "with a direction: the roll");
+}
+
+// ---------- The duel (combat-npc.md "Duelist (C6e)", "Tests": 60 s seeded, sanity) ----------
+
+/// What one 60 s duel did: the landed hits (tick, attacker, defender, tier), the dummy's intents by kind (ticks), its
+/// attack starts and landed blows.
+#[derive(Debug, PartialEq)]
+struct Duel {
+    hits: Vec<(u32, Entity, Entity, Tier)>,
+    intents: std::collections::BTreeMap<&'static str, u32>,
+    attacks: usize,
+    /// The partner's blows that landed on the player.
+    landed: usize,
+}
+
+/// 60 s with the shipped table (`tactics/sword_1h.ron`) and the shipped sidestep, world seed 7: the player draws,
+/// swings light every 1.5 s and raises its guard for 1 s of every 5. Every tick: positions and yaws finite, no token
+/// pool above its cap.
+#[allow(clippy::cast_possible_truncation)] // a minute of ticks
+fn duel() -> Duel {
+    use sf_combat::npc::NpcIntent;
+    use sf_combat_bevy::npc::{FighterIntent, TokenLedger};
+    let mut s = Spar::new(2.5, 0.0, ViewChoice::ThirdPerson, false);
+    let sheet = s.app.world().resource::<PlayerCombat>().sheet.clone().unwrap();
+    let shipped = Tactics::from_ron(&mw_combat::SWORD_1H_TACTICS).expect("the shipped table");
+    s.app.world_mut().resource_mut::<TacticsBook>().insert(&sheet, shipped);
+    *s.app.world_mut().resource_mut::<NpcTuning>() = NpcTuning { seed: 7, ..NpcTuning::default() };
+    tests::hold_key(&mut s.app, KeyCode::KeyF, true);
+    s.frames(2);
+    tests::hold_key(&mut s.app, KeyCode::KeyF, false);
+    let light = tests::action(&mut s.app, PlayerAction::Button(ActionClass::Light));
+    let guard = tests::action(&mut s.app, PlayerAction::Button(ActionClass::Guard));
+    let mut intents = std::collections::BTreeMap::new();
+    for t in 0..ticks(60.0) {
+        tests::mock(&mut s.app, light, t % 90 < 2);
+        tests::mock(&mut s.app, guard, t % 300 >= 240);
+        s.app.update();
+        let w = s.app.world();
+        for e in [s.player, s.dummy] {
+            let body = w.get::<ActionBody>(e).unwrap();
+            let p = WorldPos::ORIGIN.delta_f32(body.loco.position);
+            assert!(p.is_finite() && body.loco.motion.yaw.is_finite(), "NaN on {e:?} at {t}");
+        }
+        let ledger = w.resource::<TokenLedger>();
+        for (key, pool) in &ledger.book.pools {
+            assert!(pool.holders.len() <= usize::from(pool.cap), "{key:?} over its cap at {t}: {pool:?}");
+        }
+        let kind = match &w.get::<FighterIntent>(s.dummy).unwrap().0 {
+            None => "none",
+            Some(NpcIntent::Attack { .. }) => "attack",
+            Some(NpcIntent::Close { .. }) => "close",
+            Some(NpcIntent::Wait { .. }) => "wait",
+            Some(NpcIntent::Hold) => "hold",
+            Some(NpcIntent::React(_)) => "react",
+        };
+        *intents.entry(kind).or_insert(0) += 1;
+    }
+    s.on_the_floor();
+    let attacks = s
+        .log()
+        .starts
+        .iter()
+        .filter(|&&(_, e, m)| e == s.dummy && ["light1", "light2", "light3", "heavy1", "heavy2"].iter().any(|k| s.key(k) == m))
+        .count();
+    let hits: Vec<_> = s.log().hits.iter().map(|&(t, h)| (t, h.attacker, h.defender, h.tier)).collect();
+    let landed = hits.iter().filter(|h| (h.1, h.2) == (s.dummy, s.player)).count();
+    Duel { hits, intents, attacks, landed }
+}
+
+/// C6e's headless duel: sane every tick (`duel`), the partner closes, waits, attacks and lands, and the same seed
+/// fights the same minute.
+#[test]
+fn a_seeded_minute_of_duel_stays_sane_and_repeats() {
+    let a = duel();
+    println!("duel: {} partner attacks, {} landed, {} hits in all, intents {:?}", a.attacks, a.landed, a.hits.len(), a.intents);
+    assert!(a.attacks >= 5, "it presses: {a:?}");
+    assert!(a.landed > 0, "a blow lands: {a:?}");
+    for kind in ["attack", "close", "wait"] {
+        assert!(a.intents.get(kind).copied().unwrap_or(0) > 0, "never {kind}: {:?}", a.intents);
+    }
+    assert_eq!(duel(), a, "the same seed, the same minute");
 }

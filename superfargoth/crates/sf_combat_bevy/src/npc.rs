@@ -257,7 +257,7 @@ type FighterItem<'a> = (
 );
 
 /// Fixed tick, `ActionSystems::Command`: every [`NpcEngage`] fighter's command (module docs).
-#[allow(clippy::needless_pass_by_value, clippy::too_many_lines, clippy::too_many_arguments)] // system parameters; one tick's flow
+#[allow(clippy::needless_pass_by_value, clippy::too_many_lines, clippy::too_many_arguments, clippy::type_complexity)] // system parameters; one tick's flow
 fn fight(
     tick: Res<ActionTick>,
     tuning: Res<NpcTuning>,

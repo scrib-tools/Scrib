@@ -1,8 +1,8 @@
 //! Morrowind combat content for the framework's `sf_combat` (`docs/specs/combat-adapter.md`):
 //! the builtin moveset sheets, the slots they name (the host loads their clips from the baked
 //! humanoid graph) and record stats to [`Fighter`] numbers. Bevy-free; the game's Bevy glue lives
-//! in `mw_player_bevy` (player, training and sparring dummies; [`SPARRING`] is the sparring
-//! dummy's strike schedule).
+//! in `mw_player_bevy` (player, training and sparring dummies; [`SWORD_1H_TACTICS`] is how an NPC fights with
+//! the sword sheet, the sparring partner's table).
 //!
 //! C1b: one sheet, [`SWORD_1H`]; the weapon-record mapping comes with C3 (combat-adapter.md "Weapon
 //! classes as data"). Its attacks play Morrowind's swings (C4), and [`windows`] cooks their windows from
@@ -40,28 +40,28 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
 ];
 
 use sf_action::CharacterId;
-use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, SheetDef, SheetError, SparSchedule, Tier, Vitals};
+use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, SheetDef, SheetError, Tier, Vitals};
 
 /// The VFS path of the one-handed sword sheet (`bevyrrowind/base/combat/movesets/sword_1h.ron`; combat.md "C1b" first
 /// sheet values). The game reads it through the VFS, so a mod's layer wins.
 pub const SWORD_1H_PATH: &str = "combat/movesets/sword_1h.ron";
 
-/// The VFS path of the sparring dummy's strike schedule (combat.md "C2a"; it fights with the sword sheet).
-pub const SPARRING_PATH: &str = "combat/sparring.ron";
+/// The VFS path of the sword sheet's NPC tactics table (combat-npc.md "Move picker (C6b)", "Duelist (C6e)").
+pub const SWORD_1H_TACTICS_PATH: &str = "combat/tactics/sword_1h.ron";
 
 /// The shipped sword sheet, for tests and viewers (read from the base folder at run time: `mw_base::GAME`).
 pub static SWORD_1H: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SWORD_1H_PATH));
 
-/// The shipped sparring schedule, for tests and viewers.
-pub static SPARRING: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SPARRING_PATH));
+/// The shipped sword tactics, for tests and viewers.
+pub static SWORD_1H_TACTICS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text(SWORD_1H_TACTICS_PATH));
 
-/// A sparring schedule's text ([`SPARRING_PATH`]) parsed and checked.
-///
-/// # Errors
-/// The RON doesn't parse or a number is out of range ([`SparSchedule::valid`]).
-pub fn sparring(ron: &str) -> Result<SparSchedule, String> {
-    let s: SparSchedule = ron::from_str(ron).map_err(|e| e.to_string())?;
-    if s.valid() { Ok(s) } else { Err(format!("sparring schedule out of range: {s:?}")) }
+/// The centre-to-centre reach a tactics table (`text`) gives move `mov` against a hurt capsule of `radius_m`: its row's
+/// geometry, else the table's (`sf_combat::npc::MoveReach::reach_max`). `None`: the table doesn't parse.
+#[must_use]
+pub fn tactics_reach(text: &str, mov: &str, radius_m: f32) -> Option<f32> {
+    let t = sf_combat::npc::Tactics::from_ron(text).ok()?;
+    let g = t.row(mov).and_then(|r| r.reach).unwrap_or(t.geometry);
+    Some(g.travel_m + g.sweep_m + radius_m)
 }
 
 /// The sword sheet's draw clip: `base_anim`'s `WeaponOneHand` equip section, a slot clip of the
@@ -267,12 +267,19 @@ mod tests {
         }
     }
 
+    /// The sword tactics parse, name the sheet, and every row is a move of it (the lint finds none missing).
     #[test]
-    fn the_sparring_schedule_parses_and_strikes_light() {
-        let s = sparring(&SPARRING).expect("sparring.ron");
-        assert_eq!(s, SparSchedule { class: sf_action::ActionClass::Light, first: 1.5, period: 2.5, reach: 1.4 });
-        assert!(sparring("(class: Light, first: 0.0, period: 0.0, reach: 2.0)").is_err());
-        assert!(sparring("(class: Light, first: 0.0, period: 1.0)").is_err(), "reach is required");
+    fn the_sword_tactics_parse_against_the_sheet() {
+        let t = sf_combat::npc::Tactics::from_ron(&SWORD_1H_TACTICS).expect("tactics/sword_1h.ron");
+        let sheet = sf_combat::load(&SWORD_1H, &|_: &str| Some(1.0)).expect("the sheet compiles");
+        assert_eq!(t.sheet, sheet.id);
+        assert!(t.rows.iter().any(|r| !r.chain_only), "an opener");
+        let floors = sf_combat::lint::TelegraphFloors::default();
+        let missing: Vec<_> = sf_combat::lint::telegraph(SWORD_1H_TACTICS_PATH, &t, &sheet, &floors)
+            .into_iter()
+            .filter(|w| matches!(w, sf_combat::lint::SheetWarning::MoveMissing { .. }))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     /// Guard numbers (C2b): a guarded light costs 24 x 0.55 = 13.2 of the player's 100 stamina, so

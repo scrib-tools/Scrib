@@ -164,11 +164,11 @@ pub(crate) const DUMMY: CharacterId = CharacterId(2);
 
 /// Hits seen through the [`HitLanded`] message.
 #[derive(Resource, Default)]
-struct Log(Vec<HitLanded>);
+pub(crate) struct Log(pub(crate) Vec<HitLanded>);
 
-/// The attacker mashes Light until `light3` plays, then idles.
+/// The attacker mashes Light until `light3` plays, then idles (NPC fighters write their own).
 #[allow(clippy::needless_pass_by_value)]
-fn script(tick: Res<ActionTick>, sheet: Res<Sheet>, mut chars: Query<&mut ActionCharacter>, mut seen: Local<bool>) {
+fn script(tick: Res<ActionTick>, sheet: Res<Sheet>, mut chars: Query<&mut ActionCharacter, Without<npc::NpcEngage>>, mut seen: Local<bool>) {
     for mut c in &mut chars {
         let mut cmd = Command::empty(tick.0);
         if c.id == ATTACKER {
@@ -187,7 +187,7 @@ fn log(mut hits: MessageReader<HitLanded>, mut out: ResMut<Log>) {
 }
 
 #[derive(Resource)]
-struct Sheet(CompiledSheet);
+pub(crate) struct Sheet(pub(crate) CompiledSheet);
 
 pub(crate) fn app() -> App {
     let sheet = sf_combat::load(SHEET, &clip_len).expect("sheet loads");

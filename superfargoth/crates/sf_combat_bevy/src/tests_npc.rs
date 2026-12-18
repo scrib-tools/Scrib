@@ -1,0 +1,135 @@
+//! The NPC fight glue (combat-npc.md "Duelist (C6e)", "The C6 ↔ AI15 boundary"), headless on the crate's synthetic
+//! sheet (`tests::app`): an engaged fighter turns, closes and lands on its target under a granted token, then lets the
+//! token go; a fighter engaged with nobody only follows its `NpcSteer`; the duelist's sidestep is its tuning's.
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_math::{Vec2, Vec3};
+use sf_action::CharacterId;
+use sf_action_bevy::ActionBody;
+use sf_combat::npc::{NpcIntent, Tactics};
+use sf_combat::tokens::{TokenEventKind, TokenKind};
+use sf_coords::WorldPos;
+
+use crate::npc::{DuelistSteer, FighterIntent, NpcEngage, NpcFightPlugin, NpcSteer, NpcTuning, TacticsBook, TokenLedger, TokenNote};
+use crate::tests::{DUMMY, Log, Sheet, app, spawn};
+
+/// The fighter's id (the harness's attacker id 1 never spawns: its script would press for it).
+const NPC: CharacterId = CharacterId(3);
+
+/// A made-up table for the harness sheet (`app_sword`): light1 from 0.8-1.1 m (the harness blade reaches a body 1 m
+/// ahead), light2 as its chain, no reactions.
+const TABLE: &str = r#"(
+    sheet: "app_sword", skill: 1.0,
+    react: (guard: (0.0, 0.0), dodge: (0.0, 0.0), parry: (0.0, 0.0), counter: (0.0, 0.0)),
+    geometry: (travel_m: 0.0, sweep_m: 0.8, arc_deg: 90.0),
+    rows: [
+        (move: "light1", token: Some(Melee), band: Some((0.8, 1.1)), chain: [("light2", 1.0, false)]),
+        (move: "light2", token: Some(Melee), chain_only: true),
+    ],
+)"#;
+
+/// The harness with the fight glue and `table`.
+fn fight_app(table: &str) -> App {
+    let mut app = app();
+    app.add_plugins(NpcFightPlugin);
+    let sheet = app.world().resource::<Sheet>().0.clone();
+    let tactics = Tactics::from_ron(table).expect("the table parses");
+    app.world_mut().resource_mut::<TacticsBook>().insert(&sheet, tactics);
+    app.init_resource::<Notes>().add_systems(Update, notes);
+    app
+}
+
+#[derive(Resource, Default)]
+struct Notes(Vec<TokenKindNote>);
+
+type TokenKindNote = (CharacterId, TokenKind, TokenEventKind);
+
+fn notes(mut read: MessageReader<TokenNote>, mut out: ResMut<Notes>) {
+    out.0.extend(read.read().map(|n| (n.0.who, n.0.kind, n.0.what)));
+}
+
+fn feet(app: &App, e: Entity) -> Vec3 {
+    WorldPos::ORIGIN.delta_f32(app.world().get::<ActionBody>(e).unwrap().loco.position)
+}
+
+fn intent(app: &App, e: Entity) -> Option<NpcIntent> {
+    app.world().get::<FighterIntent>(e).unwrap().0.clone()
+}
+
+/// 3 m off its target, facing away: it turns, closes into its band, is granted the melee token, attacks, lands, and
+/// releases the token once the swings recover; finite and on the floor throughout, no pool over its cap.
+#[test]
+fn an_engaged_fighter_closes_and_lands_under_its_token() {
+    let mut app = fight_app(TABLE);
+    let dummy = spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+    let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 3.0), 0.0);
+    app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
+    let mut seen = Vec::new();
+    for t in 0..360 {
+        app.update();
+        let p = feet(&app, npc);
+        assert!(p.is_finite() && p.y.abs() < 0.05, "off the floor at {t}: {p}");
+        for pool in app.world().resource::<TokenLedger>().book.pools.values() {
+            assert!(pool.holders.len() <= usize::from(pool.cap), "over its cap at {t}");
+        }
+        if let Some(i) = intent(&app, npc) {
+            let kind = match i {
+                NpcIntent::Close { .. } => "close",
+                NpcIntent::Wait { .. } => "wait",
+                NpcIntent::Attack { .. } => "attack",
+                NpcIntent::Hold => "hold",
+                NpcIntent::React(_) => "react",
+            };
+            if seen.last() != Some(&kind) {
+                seen.push(kind);
+            }
+        }
+    }
+    assert_eq!(seen.first(), Some(&"close"), "it closes first: {seen:?}");
+    assert!(seen.contains(&"attack"), "{seen:?}");
+    let hits = &app.world().resource::<Log>().0;
+    assert!(!hits.is_empty() && hits.iter().all(|h| (h.attacker, h.defender) == (npc, dummy)), "{hits:?}");
+    let notes = &app.world().resource::<Notes>().0;
+    let granted = notes.iter().position(|n| *n == (NPC, TokenKind::Melee, TokenEventKind::Granted)).expect("granted");
+    assert!(notes[granted..].iter().any(|n| n.0 == NPC && matches!(n.2, TokenEventKind::Released(_))), "released: {notes:?}");
+    let d = feet(&app, npc) - feet(&app, dummy);
+    assert!(Vec2::new(d.x, d.z).length() < 2.5, "closed in: {d}");
+}
+
+/// Engaged with nobody, an `NpcSteer` walks it toward its point and nothing is decided or pressed.
+#[test]
+fn a_fighter_engaged_with_nobody_follows_its_steer() {
+    let mut app = fight_app(TABLE);
+    spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+    let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 3.0), 0.0);
+    let to = WorldPos::ORIGIN.offset(Vec3::new(6.0, 0.0, 3.0));
+    app.world_mut().entity_mut(npc).insert((NpcEngage::default(), NpcSteer { to, gait: 1.0 }));
+    for _ in 0..120 {
+        app.update();
+        assert_eq!(intent(&app, npc), None);
+    }
+    let p = feet(&app, npc);
+    assert!(p.x > 1.0 && (p.z - 3.0).abs() < 0.3, "walked toward +x: {p}");
+    assert!(app.world().resource::<Log>().0.is_empty());
+}
+
+/// The duelist's sidestep is `NpcTuning::strafe` (`combat.npc.duelist.strafe`): with a table whose only row never
+/// passes its gate it waits on the ring, and drifts sideways only with a sidestep.
+#[test]
+fn the_duelist_sidestep_follows_its_tuning() {
+    let lateral = |strafe: f32| {
+        let mut app = fight_app(&TABLE.replace("chain: [(\"light2\", 1.0, false)]", "gates: [TargetPhase(Casting)]"));
+        app.world_mut().resource_mut::<NpcTuning>().strafe = strafe;
+        spawn(&mut app, DUMMY, Vec3::ZERO, 0.0);
+        let npc = spawn(&mut app, NPC, Vec3::new(0.0, 0.0, 2.0), 0.0);
+        app.world_mut().entity_mut(npc).insert((NpcEngage { target: Some(DUMMY) }, DuelistSteer));
+        for _ in 0..120 {
+            app.update();
+        }
+        assert!(matches!(intent(&app, npc), Some(NpcIntent::Wait { .. })), "{:?}", intent(&app, npc));
+        feet(&app, npc).x.abs()
+    };
+    let (still, side) = (lateral(0.0), lateral(0.8));
+    assert!(still < 0.05 && side > 0.5, "no sidestep {still} m, sidestep {side} m");
+}

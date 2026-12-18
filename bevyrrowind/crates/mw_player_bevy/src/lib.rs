@@ -219,14 +219,14 @@ pub struct SlotClip {
 }
 
 /// The data files the player's combat and rules are built from, read through the VFS so a mod's layer wins
-/// (`bevyrrowind/docs/specs/base-content.md` slice 4): the sword sheet, the sparring schedule and the framework's
+/// (`bevyrrowind/docs/specs/base-content.md` slice 4): the sword sheet, its NPC tactics and the framework's
 /// base, traversal and seat move rules.
 #[derive(Clone, Debug)]
 pub struct PlayerFiles {
     /// [`mw_combat::SWORD_1H_PATH`].
     pub sword_1h: String,
-    /// [`mw_combat::SPARRING_PATH`].
-    pub sparring: String,
+    /// [`mw_combat::SWORD_1H_TACTICS_PATH`]: how an NPC fights with the sword sheet.
+    pub tactics: String,
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
     /// [`sf_action::SEAT_RULES_PATH`].
     pub rules: [String; 3],
@@ -247,7 +247,7 @@ impl PlayerFiles {
         };
         Ok(Self {
             sword_1h: text(mw_combat::SWORD_1H_PATH)?,
-            sparring: text(mw_combat::SPARRING_PATH)?,
+            tactics: text(mw_combat::SWORD_1H_TACTICS_PATH)?,
             rules: [text(sf_action::BASE_RULES_PATH)?, text(sf_action::TRAVERSAL_RULES_PATH)?, text(sf_action::SEAT_RULES_PATH)?],
             first_person: text(mw_graphs::first_person::FIRST_PERSON_PATH)?,
         })
@@ -259,7 +259,7 @@ impl PlayerFiles {
     pub fn from_base() -> Self {
         Self {
             sword_1h: mw_combat::SWORD_1H.clone(),
-            sparring: mw_combat::SPARRING.clone(),
+            tactics: mw_combat::SWORD_1H_TACTICS.clone(),
             rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
             first_person: mw_graphs::first_person::builtin_first_person(),
         }
@@ -344,7 +344,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     screen_edges::add(app);
     hud::add(app);
     combat::add(app, sheet, &clips);
-    app.insert_resource(dummy::SparringRules::parse(&clips.files.sparring));
     dummy::add(app);
 }
 

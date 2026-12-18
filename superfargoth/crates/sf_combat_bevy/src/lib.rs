@@ -62,6 +62,8 @@ mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
 #[cfg(test)]
+mod tests_npc;
+#[cfg(test)]
 mod tests_settings;
 
 pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};

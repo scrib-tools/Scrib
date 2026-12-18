@@ -1,0 +1,30 @@
+// How an NPC fights with the one-handed sword sheet (`movesets/sword_1h.ron`): the move picker's
+// table (combat-npc.md "Move picker (C6b)", "Skill reactions (C6c)", "Duelist (C6e)"). One table
+// per sheet; a mod's file at this path wins. The sparring partner (`level-sparring`, check CB-7)
+// fights with it, and so will every NPC holding this sheet (AI15c).
+// - skill: 0..1, how fast it reads the player and how often it answers a swing (a mid sparring
+//   partner; unset = `combat.npc.skill.default`).
+// - react: (at skill 0, at skill 1) shares of an incoming swing answered by a guard or a dodge
+//   (lerped by skill). No parry in the rules yet (combat.md C2d): its share falls through.
+// - rows: the openers light1 and heavy1; light2 -> light3 only as a chain (the R1 string),
+//   heavy2 only after heavy1. Heavies are rarer, cool down, and are favoured against a raised
+//   guard (they cost it more, sheet `guard_damage`).
+// - geometry: the sheet's swings travel 0 m (`root_scale` 0; no lock, so no step-in) and the blade
+//   reaches ~1.1 m past the hurt capsule's surface: a 1.4 m centre-to-centre reach against the
+//   player's 0.3 m radius (BG-124 measured contact up to ~1.5 m). Until the bake measures travel,
+//   sweep and arc from the swing tracks. Tune at CB-7 (docs/visual-checks/combat.md).
+(
+    sheet: "sword_1h",
+    skill: 0.5,
+    react: (guard: (0.1, 0.6), dodge: (0.05, 0.25), parry: (0.0, 0.0), counter: (0.1, 0.5)),
+    geometry: (travel_m: 0.0, sweep_m: 1.1, arc_deg: 90.0),
+    rows: [
+        (move: "light1", token: Some(Melee), weight: 3.0, bias: [(TargetPhase(Recovery), 2.0)],
+         chain: [("light2", 1.0, false)]),
+        (move: "light2", token: Some(Melee), weight: 2.0, chain_only: true, chain: [("light3", 1.0, true)]),
+        (move: "light3", token: Some(Melee), chain_only: true),
+        (move: "heavy1", token: Some(Melee), weight: 1.0, cooldown_s: 4.0, bias: [(TargetGuarding, 2.0)],
+         chain: [("heavy2", 0.5, true)]),
+        (move: "heavy2", token: Some(Melee), chain_only: true),
+    ],
+)

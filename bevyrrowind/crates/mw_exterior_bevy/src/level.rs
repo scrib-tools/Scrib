@@ -432,7 +432,7 @@ fn spawn(
         }
     }
     // `dummy*` spawns: training dummies (scaffold `TrainingDummy`, combat C1b, `levels/arena.ron`);
-    // `sparring*`: sparring dummies that strike back (combat C2a, `levels/sparring.ron`).
+    // `sparring*`: sparring dummies that duel the player (combat C2a, C6e, `levels/sparring.ron`).
     let mut dummies = 0;
     for (s, kind) in level.spawns.iter().filter_map(|s| Some((s, mw_player_bevy::dummy::DummyKind::of_spawn(&s.name)?))) {
         // Level yaw: degrees, 0 faces -z; the mover's 0 faces +z.

@@ -247,6 +247,7 @@ pub fn read_tunables(
     mut tuning: ResMut<CombatTuning>,
     rules: Option<ResMut<ModernRules>>,
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
+    npc: Option<ResMut<sf_combat_bevy::npc::NpcTuning>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -259,6 +260,13 @@ pub fn read_tunables(
         let on = &sf_combat::feel::RUMBLE_ON;
         let on = tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
         thud.set_if_neq(sf_combat_bevy::ThudFeel(sf_combat::ThudTuning::from_values(on, read)));
+    }
+    if let Some(mut npc) = npc {
+        let count = |d: &mw_combat::sf_tunables::Def<u32>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
+        let next = sf_combat_bevy::npc::NpcTuning { seed: npc.seed, ..sf_combat_bevy::npc::NpcTuning::from_values(read, count) };
+        if next != *npc {
+            *npc = next;
+        }
     }
     let mut next = *tuning;
     next.read_tunables(read);
@@ -516,10 +524,24 @@ pub fn hurt_limbs(clips: &PlayerClips) -> Option<sf_combat::HurtSet> {
     Some(sf_combat::HurtSet::from_capsules(shapes.capsules(), ragdoll.regions.clone(), &rest))
 }
 
+/// Adds `sheet`'s NPC tactics table (the file's `text`, [`mw_combat::SWORD_1H_TACTICS_PATH`] as the VFS serves it) to the
+/// fighters' book; the telegraph lint (C6d) goes to the log. A table that doesn't parse is logged and its fighters only
+/// steer.
+pub(crate) fn load_npc_tactics(app: &mut App, sheet: &CompiledSheet, text: &str) {
+    let floors = sf_combat::lint::TelegraphFloors::default();
+    let Some(tactics) = sf_combat_bevy::npc::load_tactics(mw_combat::SWORD_1H_TACTICS_PATH, text, sheet, &floors) else { return };
+    info!("combat: tactics for {} with {} rows", sheet.id, tactics.rows.len());
+    app.world_mut().get_resource_or_init::<sf_combat_bevy::npc::TacticsBook>().insert(sheet, tactics);
+}
+
 /// The combat plugin, data and the player's glue systems. Called from [`crate::add`].
 pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     if !app.is_plugin_added::<SfCombatPlugin<ModernRules>>() {
         app.add_plugins(SfCombatPlugin::<ModernRules>::default());
+    }
+    // The NPC fighters' glue (combat-npc.md "Duelist (C6e)"): whoever gets an `NpcEngage` fights by the tactics below.
+    if !app.is_plugin_added::<sf_combat_bevy::npc::NpcFightPlugin>() {
+        app.add_plugins(sf_combat_bevy::npc::NpcFightPlugin);
     }
     if !app.is_plugin_added::<SfLockOnPlugin<Physics>>() {
         app.add_plugins(SfLockOnPlugin::<Physics>::default());
@@ -547,6 +569,7 @@ pub(crate) fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerCli
         data.sockets = tracks;
         data.movesets.insert(sheet.clone());
         info!("combat: sheet {} with {} slots, {} moves", sheet.id, sheet.slots.len(), sheet.moves.moves.len());
+        load_npc_tactics(app, sheet, &clips.files.tactics);
     }
     crate::vitals::add(app);
     crate::takeover::add(app);

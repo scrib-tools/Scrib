@@ -1,5 +1,5 @@
-//! Base content slice 4 (`bevyrrowind/docs/specs/base-content.md`): the sword sheet, the sparring schedule and the move rules
-//! are read through the VFS, so a mod's layer over the base folders changes the sheet, the schedule and the rule set.
+//! Base content slice 4 (`bevyrrowind/docs/specs/base-content.md`): the sword sheet, its NPC tactics and the move rules
+//! are read through the VFS, so a mod's layer over the base folders changes the sheet, the tactics and the rule set.
 
 use sf_action::RuleKey;
 use sf_vfs::{DirSource, MemSource, Vfs};
@@ -20,7 +20,7 @@ fn vfs_with(mod_layer: MemSource) -> Vfs {
 fn without_a_mod_the_vfs_serves_the_shipped_files() {
     let files = PlayerFiles::from_vfs(&vfs_with(MemSource::new("empty-mod"))).expect("the base files are there");
     let shipped = PlayerFiles::from_base();
-    assert_eq!((&files.sword_1h, &files.sparring, &files.rules), (&shipped.sword_1h, &shipped.sparring, &shipped.rules));
+    assert_eq!((&files.sword_1h, &files.tactics, &files.rules), (&shipped.sword_1h, &shipped.tactics, &shipped.rules));
 }
 
 #[test]
@@ -39,16 +39,19 @@ fn a_mod_layer_changes_one_attacks_field_and_the_compiled_sheet() {
     assert!(sf_combat::load(&files.sword_1h, &len).is_ok(), "the layered sheet compiles");
 }
 
+/// A mod's tactics file wins, and the game's combat plugin loads it into the fighters' book (C6e).
 #[test]
-fn a_mod_layer_changes_the_sparring_schedule() {
-    let shipped = mw_combat::SPARRING.as_str();
-    let reach = mw_combat::sparring(shipped).unwrap().reach;
-    let line = shipped.lines().find(|l| l.trim_start().starts_with("reach:")).expect("a reach field");
-    let modded = shipped.replacen(line, &line.replace(&format!("{reach:?}"), "9.5"), 1);
-    let vfs = vfs_with(MemSource::new("made-up-mod").with(mw_combat::SPARRING_PATH, modded));
+fn a_mod_layer_changes_the_sword_tactics() {
+    let shipped = mw_combat::SWORD_1H_TACTICS.as_str();
+    let line = shipped.lines().find(|l| l.trim_start().starts_with("skill:")).expect("a skill field");
+    let modded = shipped.replacen(line, "    skill: 0.9,", 1);
+    let vfs = vfs_with(MemSource::new("made-up-mod").with(mw_combat::SWORD_1H_TACTICS_PATH, modded));
     let files = PlayerFiles::from_vfs(&vfs).unwrap();
-    assert!((mw_combat::sparring(&files.sparring).unwrap().reach - 9.5).abs() < 1e-6);
-    assert!((crate::dummy::SparringRules::parse(&files.sparring).0.unwrap().reach - 9.5).abs() < 1e-6);
+    let sheet = sf_combat::load(&files.sword_1h, &|_: &str| Some(1.0)).unwrap();
+    let mut app = bevy_app::App::new();
+    crate::combat::load_npc_tactics(&mut app, &sheet, &files.tactics);
+    let book = app.world().resource::<sf_combat_bevy::npc::TacticsBook>();
+    assert_eq!(book.tables.get(&sheet.key).map(|t| t.tactics.skill), Some(Some(0.9)));
 }
 
 #[test]

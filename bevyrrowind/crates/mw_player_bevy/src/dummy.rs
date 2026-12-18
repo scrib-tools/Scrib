@@ -1,7 +1,7 @@
 //! The arena's dummies (combat-adapter.md "C1b: game items", "Sparring dummy"): a standing target
 //! for the player's sword (scaffold `TrainingDummy`, C1b) and a sparring partner that strikes back
-//! ([`Sparring`], C2a). One body, two kinds ([`DummyKind`]): the sparring dummy is the training
-//! dummy plus a strike schedule, so both share the body, ground, combat and refill rules below.
+//! ([`Sparring`], C2a, a duelist since C6e). One body, two kinds ([`DummyKind`]): the sparring dummy is the training
+//! dummy plus the NPC fight brain, so both share the body, ground, combat and refill rules below.
 //!
 //! - **Body.** A full action character (the player's mover and capsule, no input of its own), so
 //!   a hit's reaction is the same forced Clip move with hit-stop the player gets, played by the
@@ -11,11 +11,12 @@
 //! - **Combat.** A hostile [`Combatant`] on the player's sheet; its vitals are its dressed
 //!   character's stat sheet ([`crate::vitals`]), health set to [`DUMMY_HEALTH`]; down, it
 //!   refills (the hit already played the largest reaction). `Lockable`: the lock-on's target.
-//! - **Sparring** ([`spar`], `ActionSystems::Command`): a sparring dummy writes its own `Command`
-//!   each tick from `mw_combat::SPARRING` (`sf_combat::SparSchedule`): it looks at the nearest
-//!   player body and presses Light on the schedule while the player stands in reach, so its
-//!   light1 runs through the chooser, sweeps, contact order and rules like the player's (NPC
-//!   combat, C6, drives characters through `Command` from `sf_ai` the same way). A sparring bout
+//! - **Sparring** (combat-npc.md "Duelist (C6e)"): an armed sparring dummy is an NPC fighter
+//!   (`sf_combat_bevy::npc::NpcEngage` with the `DuelistSteer` scaffold); [`engage`] points it at the nearest
+//!   living player body each fixed tick, and the framework's fight glue writes its `Command` from the sword
+//!   sheet's tactics (`mw_combat::SWORD_1H_TACTICS`): it closes, rings, asks for a token, attacks, chains, and
+//!   guards or dodges the player's swings by skill, so its moves run through the chooser, sweeps, contact order
+//!   and rules like the player's (the AI's combat drive will set `NpcEngage` the same way, row `AI15c`). A sparring bout
 //!   is non-lethal (KCD's practice bouts end, nobody dies): while a sparring dummy stands, a
 //!   player body brought down refills like a dummy (scaffold until the player's death flow).
 //! - **Look.** A dressed `NPC_` record ([`DUMMY_RECORD`]) tagged [`DummyAvatar`] (not
@@ -38,10 +39,11 @@ use bevy_log::prelude::*;
 use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, AwaitingGround};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, AwaitingGround};
 use sf_character::Readiness;
 use sf_character_bevy::CharacterReadiness;
-use sf_combat::{Pool, SparSchedule, Tier};
+use sf_combat::{Pool, Tier};
+use sf_combat_bevy::npc::{DuelistSteer, NpcEngage};
 use sf_combat_bevy::{BossBar, CombatSystems, Combatant, CombatantDied, HitLanded};
 use sf_controller::{GroundProbe, Locomotion};
 use sf_coords::WorldPos;
@@ -105,12 +107,9 @@ impl DummyKind {
     }
 }
 
-/// A sparring dummy's schedule state: the tick it started sparring (its first armed, standing
-/// tick).
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub struct Sparring {
-    pub start: Option<sf_action::Tick>,
-}
+/// A sparring dummy: the training dummy that duels the player (module docs, "Sparring").
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sparring;
 
 /// The knockdown blow (module docs): `armed` until a knockdown lands on a primed body; `landed` counts them.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -140,25 +139,6 @@ pub const BOSS_NAME: &str = "Sparring Partner";
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KnockdownPrimed(pub Tier);
 
-/// The sparring schedule (`mw_combat::SPARRING`); `None`: it didn't parse, sparring dummies stand.
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct SparringRules(pub Option<SparSchedule>);
-
-impl SparringRules {
-    /// The schedule of a file's text ([`mw_combat::SPARRING_PATH`]); one that doesn't parse is logged and the dummies stand.
-    #[must_use]
-    pub fn parse(text: &str) -> Self {
-        Self(mw_combat::sparring(text).inspect_err(|e| warn!("sparring dummy: {e}; it stands still")).ok())
-    }
-}
-
-impl Default for SparringRules {
-    /// The shipped file, for tests: the game inserts the VFS's ([`PlayerFiles`](crate::PlayerFiles)).
-    fn default() -> Self {
-        Self::parse(&mw_combat::SPARRING)
-    }
-}
-
 /// The dummy systems. Called from [`crate::add`].
 pub(crate) fn add(app: &mut App) {
     systems::<Physics>(app);
@@ -167,12 +147,11 @@ pub(crate) fn add(app: &mut App) {
 /// [`add`] with the ground probe `P` (tests use a static level).
 pub(crate) fn systems<P: GroundProbe + Resource>(app: &mut App) {
     app.init_resource::<ActiveWorldspace>()
-        .init_resource::<SparringRules>()
         .init_resource::<KnockdownBlow>()
         .init_resource::<DummyBoss>()
         .init_resource::<LethalNextHit>()
         .add_systems(Update, ((arm, release::<P>).chain().after(crate::apply_mode), mark_boss))
-        .add_systems(FixedUpdate, spar.in_set(ActionSystems::Command))
+        .add_systems(FixedUpdate, engage.before(ActionSystems::Command))
         .add_systems(FixedUpdate, dummy_sheet.after(VitalsSystems::Link).before(CombatSystems::Stats))
         // After the sheet death hook (a sheet death is a `CombatantDied` too) and the vitals
         // differences (the refill must not be undone by this tick's damage going back).
@@ -296,35 +275,34 @@ pub fn spawn_kind(commands: &mut Commands, index: u32, kind: DummyKind, (feet, y
         ))
         .id();
     if kind == DummyKind::Sparring {
-        commands.entity(id).insert((Sparring::default(), Name::new(format!("sparring dummy {index}"))));
+        commands.entity(id).insert((Sparring, Name::new(format!("sparring dummy {index}"))));
         commands.entity(avatar).insert((SparringAvatar, CharacterReadiness(Readiness::Drawn)));
     }
     id
 }
 
-/// Fixed tick, `ActionSystems::Command`: each armed, standing, living sparring dummy writes its
-/// command from the schedule toward the nearest living player body (module docs, "Sparring").
+/// Fixed tick, before `ActionSystems::Command`: each armed, standing sparring dummy fights the nearest living player
+/// body (module docs, "Sparring"); none in reach of the rules (no living player, still waiting for the ground): nobody.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn spar(
-    tick: Res<ActionTick>,
-    rules: Res<SparringRules>,
-    players: Query<(&ActionBody, &Combatant), (With<PlayerBody>, Without<TrainingDummy>)>,
-    mut dummies: Query<(&mut ActionCharacter, &ActionBody, &Combatant, &mut Sparring), (With<TrainingDummy>, Without<AwaitingGround>)>,
+fn engage(
+    players: Query<(&ActionCharacter, &ActionBody, &Combatant), (With<PlayerBody>, Without<TrainingDummy>)>,
+    mut dummies: Query<(&ActionBody, &mut NpcEngage, Has<AwaitingGround>), With<Sparring>>,
 ) {
-    let Some(schedule) = rules.0 else { return };
-    for (mut character, body, combatant, mut sparring) in &mut dummies {
-        if combatant.fighter.dead() {
-            character.command = sf_action::Command::empty(tick.0);
-            continue;
-        }
-        let start = *sparring.start.get_or_insert(tick.0);
+    for (body, mut engage, waiting) in &mut dummies {
         let feet = body.loco.position;
-        let to = players
-            .iter()
-            .filter(|(_, c)| !c.fighter.dead())
-            .map(|(b, _)| feet.delta_f32(b.loco.position))
-            .min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
-        character.command = schedule.command(tick.0, tick.0.0.saturating_sub(start.0), to);
+        let target = if waiting {
+            None
+        } else {
+            players
+                .iter()
+                .filter(|(.., c)| !c.fighter.dead())
+                .map(|(ch, b, _)| (ch.id, feet.delta_f32(b.loco.position).length_squared()))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(id, _)| id)
+        };
+        if engage.target != target {
+            engage.target = target;
+        }
     }
 }
 
@@ -333,14 +311,18 @@ fn spar(
 fn arm(
     mut commands: Commands,
     combat: Option<Res<PlayerCombat>>,
-    mut dummies: Query<(Entity, &mut ActionCharacter), (With<TrainingDummy>, Without<Combatant>)>,
+    mut dummies: Query<(Entity, &mut ActionCharacter, Has<Sparring>), (With<TrainingDummy>, Without<Combatant>)>,
 ) {
     let Some(sheet) = combat.as_ref().and_then(|c| c.sheet.as_ref()) else { return };
-    for (entity, mut character) in &mut dummies {
+    for (entity, mut character, sparring) in &mut dummies {
         character.state.mode.moveset = Some(sheet.key);
         let p = feel::mover_params();
         let fighter = mw_combat::fighter(character.id, sheet, DUMMY_HEALTH, DUMMY_FATIGUE, (p.radius, p.height), true);
         commands.entity(entity).insert(Combatant::new(fighter));
+        if sparring {
+            // The duelist (combat-npc.md "Duelist (C6e)"): the fight glue drives it, [`engage`] picks its target.
+            commands.entity(entity).insert((NpcEngage::default(), DuelistSteer));
+        }
     }
 }
 

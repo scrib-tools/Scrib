@@ -3,6 +3,7 @@
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
 ## Recent (last ~10 entries; older ones drop into the archive)
+- 2026-12-18 The sparring partner duels (C6e, not seen by the owner, CB-7): it closes, waits its turn for an attack token, strikes and chains by the sword's tactics file (`combat/tactics/sword_1h.ron`, a mod's file wins), and guards or dodges the player's swings by skill; the scripted strike beat (`sparring.ron`, `SparSchedule`) is gone; the non-lethal bout and the lethal-hit switch still work.
 - 2026-12-18 The player's death cycle, wired (D1, not seen by the owner): a dead player is locked and seen in third person, the screen comes up after a beat and a fade (Load most recent save, Choose a save, Main menu), the load puts a fresh body in, no save while dead; autosave on a door's arrival; sparring panel switch "Next hit on me is lethal" (CB-24). Spec `player-death.md`.
 - 2026-12-18 Saves, first piece of the death cycle (D1/D2, framework only, not wired in the game yet): a held refusal refuses every save at once (for a dead player), and autosaves on a travel's arrival and at the end of a rest, each behind a switch (default on); autosaves rotate only among themselves.
 - 2026-12-18 Foam where water meets solid things, in any water, with a trail in a current, on the river lab's dock, post, pier and block (WA-40); foam shows its texture instead of flat white, sharper pictures (owner has not seen the texture fix).

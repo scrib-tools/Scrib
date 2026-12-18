@@ -229,3 +229,14 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - (2) Does the screen wait for you (no countdown) with the entries readable, the first one naming your save?
 - (3) After Load the most recent save, are you alive, controllable, with the death screen gone?
 - (4) Is Choose a save the usual save list, and does Back from it return to the death screen?
+
+### CB-7: The sparring partner duels (C6e)
+- Scene `level-sparring` (10:00, clear, camera `behind`). Draw the sword (F) and fight the sparring partner 3 m ahead.
+- Built: it walks in, keeps a ring while it waits its turn, strikes with lights (chained up to three) and now and then a heavy
+  (more often against a raised guard), and guards or dodges some of your swings (mid skill). Tactics file
+  `bevyrrowind/base/combat/tactics/sword_1h.ron`. The bout still refills you; "Next hit on me is lethal" still kills.
+  Reach: `mw_player_bevy` `a_player_out_of_reach_is_closed_on_then_struck`, `a_seeded_minute_of_duel_stays_sane_and_repeats`.
+- (1) Does it come to you and strike from where its swing can land (no swings at air from afar)?
+- (2) Does it give you room to answer between its attacks (no non-stop pressure)?
+- (3) Does it sometimes guard or dodge your swings?
+- (4) Is its sidestep around you readable (not jittery)?

@@ -186,12 +186,14 @@ fn a_sparring_hit_lowers_the_players_sheet_health_by_the_rules_amount() {
     let (mut app, player, character) = armed_with_stats();
     dummy::systems::<Statics>(&mut app);
     tests_sparring::slash_tracks(&mut app);
+    // light1 only, one swing in the run (the shipped table may open with a heavy).
+    tests_sparring::light1_only(&mut app, 10.0);
     let root = app.world_mut().spawn_empty().id();
     let feet = app.world().get::<ActionBody>(player).unwrap().loco.position;
     dummy::spawn_kind(&mut app.world_mut().commands(), 0, dummy::DummyKind::Sparring, (feet.offset(Vec3::new(0.0, 0.0, 1.2)), std::f32::consts::PI), root);
     app.world_mut().flush();
     assert_eq!(pool_of(&app, character, HEALTH).0, PLAYER_POOLS[0]);
-    // The first strike is 1.5 s after the dummy stands; one swing, one landing.
+    // The duelist strikes once it stands and holds the token; one swing, one landing.
     frames(&mut app, 150);
     let after = PLAYER_POOLS[0] - mw_combat::DEFAULT_ATTACK;
     assert_eq!(pool_of(&app, character, HEALTH).0, after);
@@ -260,7 +262,7 @@ fn the_poise_override_dresses_sparring_dummies_and_switches_pools_off() {
     use sf_combat::Pool;
     let (mut app, body, _) = armed_with_stats();
     poise::add(&mut app, None);
-    app.world_mut().entity_mut(body).insert(dummy::Sparring::default());
+    app.world_mut().entity_mut(body).insert(dummy::Sparring);
     app.world_mut().spawn((sf_character_bevy::Character::record("NPC_", RecordId::new("fargoth")), ChildOf(body)));
     let pool = |app: &App| app.world().get::<Combatant>(body).unwrap().fighter.vitals.poise;
     let set = |app: &mut App, over: PoiseOverride| {

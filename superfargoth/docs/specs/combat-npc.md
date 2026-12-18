@@ -267,6 +267,23 @@ Rows and verification: combat roadmap Stage 4 (and C8e in Stage 5).
   rule compares startup only (travel is inside it); habits fade linearly (1 per `habit_decay_s`, deterministic) and gate at
   `combat.npc.pick.habit_min` 1.0 (Guess, new). Tests: `npc_tests.rs` (seed 42 golden).
 
+## As built (C6e, 2026-12-18)
+
+- `sf_combat_bevy::npc`: `NpcEngage { target }` (requires `NpcBrain`, `FighterIntent`), `NpcSteer { to, gait }`, scaffold
+  `DuelistSteer` (ring stick, sidestep `combat.npc.duelist.strafe`), `TokenLedger` stepped in `CombatSystems::Tokens` (after
+  `ActionSystems::Command`, before the gate; a grant is seen next tick), `TacticsBook` by sheet key, `load_tactics` (parse + C6d
+  lint to the log), `NpcTuning::from_values` (the game rebuilds it from the store in `mw_player_bevy::combat::read_tunables`).
+  `fight` (in `ActionSystems::Command`) writes the whole `Command`. Guard = held while the answered swing is in startup or
+  hits; dodge = Dodge press + stick out of the arc; the parry share falls through (no parry in the rules). The `Duelist {
+  target, tactics }` component of the plan is `NpcEngage` + the table by the fighter's sheet.
+- Move geometry is table data until the bake measures it: `Tactics.geometry` / `TacticRow.reach` (`MoveGeometry { travel_m,
+  sweep_m, arc_deg }`). Game: `bevyrrowind/base/combat/tactics/sword_1h.ron` (`mw_combat::SWORD_1H_TACTICS_PATH`, through the
+  VFS); the sparring dummy gets `NpcEngage` + `DuelistSteer` when armed, `dummy::engage` targets the nearest living player.
+  `SparSchedule`, `sparring.ron` and `mw_combat::sparring` are deleted.
+- Tests: `sf_combat_bevy` `tests_npc.rs` (closes and lands under its token, steer only when engaged with nobody, sidestep
+  from the tuning); `mw_player_bevy` `tests_sparring.rs` (a made-up light1-only table for exact strikes; the 60 s seeded duel
+  on the shipped table: finite, no pool over its cap, same seed same minute; the lethal blow reaches `PlayerDeath`).
+
 ## As built (C6c, 2026-12-01)
 
 - `sf_combat::npc_react`: `TargetTrace` (`Seen { tick, view, swing: Option<Swing> }`, 32 ticks), `delay_ticks` (rounded to the

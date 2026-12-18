@@ -465,7 +465,8 @@ mod tests {
         // ways and the step-in on the baked clips: `swing_contact_tests` `every_in_window_overlap_lands_both_ways`,
         // `the_step_in_closes_only_the_gap_beyond_the_blade` (BG-123).
         assert_eq!(level.player_held[0], "iron longsword", "the sword the sheet's blade was measured on");
-        let partner = mw_combat::sparring(&mw_combat::SPARRING).expect("sparring.ron").reach;
+        let radius = mw_player_bevy::feel::mover_params().radius;
+        let partner = mw_combat::tactics_reach(&mw_combat::SWORD_1H_TACTICS, "light1", radius).expect("tactics/sword_1h.ron");
         assert!(partner <= 1.5, "the partner swings only from where its light1 lands (1.50 m): {partner}");
 
         let Some(content) = mw_testkit::vanilla() else { return };

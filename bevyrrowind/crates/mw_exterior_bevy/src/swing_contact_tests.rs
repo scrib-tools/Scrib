@@ -550,12 +550,13 @@ fn scenarios(real: &Real, blade: &str) {
 /// blade within 1 cm of the hurt shape inside the window (the dense truth, 24 samples a tick): the player's light
 /// chain and heavies into a standing partner in both views, from body contact (0.7 m: the two mover capsules almost
 /// touch), in reach and from the step-in's range, and the partner's light1 into the player from body contact, within
-/// its schedule's reach and at the edge of its blade's; with every one-handed sword the sheet carries (the blade
+/// its tactics' reach and at the edge of its blade's; with every one-handed sword the sheet carries (the blade
 /// refitted to each mesh, BG-136: short sword, saber, longsword, broadsword).
 #[test]
 fn every_in_window_overlap_lands_both_ways() {
     let Some(mut real) = load() else { return };
-    let reach = mw_combat::sparring(&mw_combat::SPARRING).expect("sparring.ron").reach;
+    let radius = mw_player_bevy::feel::mover_params().radius;
+    let reach = mw_combat::tactics_reach(&mw_combat::SWORD_1H_TACTICS, "light1", radius).expect("tactics/sword_1h.ron");
     let Some(blades) = one_handed_blades(&real) else { return };
     let mut bad = Vec::new();
     for (sword, blade) in blades {
@@ -595,7 +596,7 @@ fn every_in_window_overlap_lands_both_ways() {
         // The partner (it holds the level's longsword) swings only within its reach, so its swing there must land.
         let partner_far = &cases.last().expect("the partner case").1;
         if sword == "iron longsword" && (partner_far.is_empty() || !partner_far.iter().all(|s| s.contact.is_some())) {
-            bad.push(format!("{sword}: the partner's light1 at its schedule's reach ({reach} m) misses"));
+            bad.push(format!("{sword}: the partner's light1 at its tactics' reach ({reach} m) misses"));
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
