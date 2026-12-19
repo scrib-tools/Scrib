@@ -106,6 +106,43 @@ fn three_waters_of_one_land_are_solved_sampled_left_and_entered_again() {
     assert!(app.world().resource::<sf_water_bevy::fall_foot::WaterFallFeet>().0.is_empty());
 }
 
+/// J5: `water.network.draw` hides the network's own `WaterMeshSurface` tiles on the `map` arm (the water
+/// level map on the one clipmap draws them), keeps them on the `mesh` arm, and keeps the falls' sheets on both;
+/// the false-colour views stay where they were.
+#[test]
+fn the_draw_switch_hides_the_network_meshes_on_the_map_arm_and_keeps_the_falls() {
+    let mut app = App::new();
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), AssetPlugin::default(), TunablesPlugin))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_resource::<WorldspaceRegistry>()
+        .insert_resource(crate::water::Water { world: WaterWorld::new(), time: 0.0 });
+    app.add_plugins(WaterNetworksPlugin);
+    let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()));
+    let look = sf_water_bevy::WaterLook::default();
+    let tile = app.world_mut().spawn((NetworkView(0), WaterMeshSurface::sloping(mesh.clone(), look, Arc::new(WaterLevels::default())), Visibility::Inherited)).id();
+    let sheet = app.world_mut().spawn((NetworkSheet, WaterMeshSurface::falling(mesh.clone(), look), Visibility::Inherited)).id();
+    let painted = app.world_mut().spawn((NetworkView(1), Visibility::Hidden)).id();
+    let vis = |app: &App, e: Entity| *app.world().get::<Visibility>(e).expect("visibility");
+    app.update();
+    assert_eq!(vis(&app, tile), Visibility::Hidden, "the map arm draws no network mesh");
+    assert_eq!(vis(&app, sheet), Visibility::Inherited, "falls keep their sheets on the map arm");
+    assert_eq!(vis(&app, painted), Visibility::Hidden, "no false-colour view asked for");
+    // The mesh arm: the network's own tiles show.
+    app.world_mut().write_message(SetTunable::new(DRAW.name(), "mesh", SetBy::Console));
+    app.update();
+    assert_eq!(vis(&app, tile), Visibility::Inherited, "the mesh arm shows the network's tiles");
+    assert_eq!(vis(&app, sheet), Visibility::Inherited);
+    // A false-colour view and the map arm: the painted mesh shows, the water tiles and sheets do not.
+    app.world_mut().write_message(SetTunable::new(DRAW.name(), "map", SetBy::Console));
+    app.world_mut().write_message(SetTunable::new(SHOW.name(), "level", SetBy::Console));
+    app.update();
+    app.update();
+    assert_eq!(vis(&app, tile), Visibility::Hidden);
+    assert_eq!(vis(&app, painted), Visibility::Inherited, "the false-colour view is drawn");
+    assert_eq!(vis(&app, sheet), Visibility::Hidden, "a false-colour view hides the falling water");
+}
+
 /// The limit of the search reaches the solve.
 #[test]
 fn the_search_limit_is_wired() {

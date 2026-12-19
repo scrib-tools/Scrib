@@ -154,11 +154,12 @@ pub const WATER_FOAM_GRAIN: Def<f32> = def!(float "water.foam.grain" = 0.8)
     .source(Source::Guess)
     .group(Group::Water);
 
-/// `water.foam.style`: `RayEngine`'s foam (FO-3) or the picture cut (FO-1), both under [`WATER_FOAM_LOOK`].
+/// `water.foam.style`: `RayEngine`'s foam (FO-3), the picture cut (FO-1), or Swash's foam look (F1, inside the shore
+/// window only until F2), all under [`WATER_FOAM_LOOK`].
 pub const WATER_FOAM_STYLE: Def<&'static str> = def!(choice "water.foam.style" = "cut")
-    .choices(&["rayengine", "cut"])
-    .help("Foam style: rayengine = RayEngine's bubbles and lace, thin foam opens into lace, thick foam a white roll; cut = the foam texture cut by the amount (the one before)")
-    .source(Source::Owner("2026-12-18: RayEngine's foam (fee796c) failed the owner's look (WA-42: still a white splash with a hard border, never moving; \"our foam looked a bit better\"): the cut is the default again, RayEngine's stays a choice"))
+    .choices(&["rayengine", "cut", "swash"])
+    .help("Foam style: rayengine = RayEngine's bubbles and lace, thin foam opens into lace, thick foam a white roll; cut = the foam texture cut by the amount (the one before); swash = Swash's foam look from the simulated shore window")
+    .source(Source::Owner("2026-12-18: RayEngine's foam (fee796c) failed the owner's look (WA-42: still a white splash with a hard border, never moving; \"our foam looked a bit better\"): the cut is the default again, RayEngine's stays a choice; swash = Swash foam look, shore-sim.md F1"))
     .group(Group::Water);
 
 /// `water.foam.bubble_m`: the size of `RayEngine`'s bubbles.
@@ -217,6 +218,8 @@ pub struct WaterFoamSettings {
     pub grain: f32,
     /// [`WATER_FOAM_STYLE`] is `rayengine`.
     pub rayengine: bool,
+    /// [`WATER_FOAM_STYLE`] is `swash` (F1: Swash's foam look from the shore window's simulation).
+    pub swash: bool,
     pub bubble_m: f32,
     pub color: [f32; 3],
     pub whitewater_m: f32,
@@ -244,6 +247,7 @@ impl Default for WaterFoamSettings {
             blend_exponent: WATER_FOAM_BLEND_EXPONENT.default_value(),
             grain: WATER_FOAM_GRAIN.default_value(),
             rayengine: WATER_FOAM_STYLE.default_value() == "rayengine",
+            swash: WATER_FOAM_STYLE.default_value() == "swash",
             bubble_m: WATER_FOAM_BUBBLE_M.default_value(),
             color: WATER_FOAM_COLOR.default_value(),
             whitewater_m: WATER_FOAM_WHITEWATER_M.default_value(),
@@ -279,7 +283,7 @@ pub(crate) fn slots(s: &WaterFoamSettings) -> [Vec4; 6] {
         Vec4::new(finite(s.soft_fresh, 1e-3, 0.5, 0.06), finite(s.soft_aged, 1e-3, 0.5, 0.25), finite(s.blur_mips, 0.0, 8.0, 0.0), finite(s.relief_m, 0.0, 1.0, 0.0)),
         Vec4::new(finite(s.albedo, 0.0, 1.0, 0.9), finite(s.albedo_aged, 0.0, 1.0, 0.7), finite(s.aged_tint, 0.0, 1.0, 0.0), finite(s.roughness, 0.05, 1.0, 0.75)),
         Vec4::new(finite(s.air, 0.0, 1.0, 0.0), finite(s.air_depth_m, 0.0, 4.0, 0.0), finite(s.amount, 0.0, 8.0, 1.0), finite(s.blend_exponent, 1.0, 32.0, 7.0)),
-        Vec4::new(finite(s.grain, 0.0, 1.0, 0.0), f32::from(u8::from(s.rayengine)), finite(s.bubble_m, 0.05, 10.0, 0.4), finite(s.whitewater_m, 0.0, 2.0, 0.0)),
+        Vec4::new(finite(s.grain, 0.0, 1.0, 0.0), if s.rayengine { 1.0 } else if s.swash { 2.0 } else { 0.0 }, finite(s.bubble_m, 0.05, 10.0, 0.4), finite(s.whitewater_m, 0.0, 2.0, 0.0)),
         Vec4::new(finite(s.color[0], 0.0, 1.0, 0.78), finite(s.color[1], 0.0, 1.0, 0.8), finite(s.color[2], 0.0, 1.0, 0.8), finite(s.cover_roughness, 0.05, 1.0, 0.8)),
     ]
 }

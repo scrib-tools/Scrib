@@ -60,6 +60,10 @@ pub fn register(app: &mut App) {
         // `sg.shadows` sizes the lamp atlas per level (shadow fix F4); also registered by the
         // shadow plugin (the same def: one tunable).
         &sf_sky_bevy::sf_sky::shadow_atlas::STATIC_SIZE_PX,
+        // `sg.water` writes the shore window's cells (S1b) and the clipmap's rings (M4).
+        &sf_shore::tunables::CELLS,
+        &sf_water_bevy::WATER_CLIPMAP_BASE_SPACING,
+        &sf_water_bevy::WATER_CLIPMAP_RINGS,
     ])
     .register_tunables(mw_environment_bevy::quality_tunables::TUNABLES)
     // Texture streaming (textures.md §6, S4c): `texture.stream.enabled` and the floor are read at
@@ -421,6 +425,15 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
     let _detail_px = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_DETAIL_TRIANGLE_PX)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.detail_triangle_px = v);
+    let _ground_on = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.ground_window_enabled = on);
+    let _sand_look = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.sand_look_enabled = on);
+    let _ground_m = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW_MARGIN_M)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.ground_window_margin_m = v);
     let _hex_on = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_TILING)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.hex_tiling.enabled = on);
@@ -853,6 +866,29 @@ mod tests {
             (q::UPSCALING.name(), text(upscaling)),
             (CLOUD_MAP_PER_SAMPLE.name(), Value::Bool(high)),
             (qt::WATER_QUALITY.name(), text(water)),
+            (
+                sf_shore::tunables::CELLS.name(),
+                Value::Int(match quality {
+                    Quality::Low | Quality::ExtremelyLow => 768,
+                    Quality::Medium => 1024,
+                    Quality::High => 1536,
+                    Quality::Ultra => 2048,
+                }),
+            ),
+            (
+                sf_water_bevy::WATER_CLIPMAP_BASE_SPACING.name(),
+                Value::Float(match quality {
+                    Quality::Low | Quality::Medium => 0.0625,
+                    _ => 0.03125,
+                }),
+            ),
+            (
+                sf_water_bevy::WATER_CLIPMAP_RINGS.name(),
+                Value::Int(match quality {
+                    Quality::Low | Quality::Medium => 9,
+                    _ => 10,
+                }),
+            ),
             (PUDDLES.name(), Value::Bool(!low)),
             (SHELTER.name(), Value::Bool(!low)),
             (TEXTURE_MAX_SIZE.name(), Value::Int(texture_cap)),

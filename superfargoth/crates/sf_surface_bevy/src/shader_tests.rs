@@ -676,3 +676,104 @@ fn puddle_level_matches_the_cpu_twin() {
     assert!(block.len() < 900 && !block.contains("texture"), "the relief is arithmetic on what is already read");
     assert!(include_str!("../../sf_terrain_bevy/src/shaders/blend.wesl").contains("dist, lod, shade, false);"));
 }
+
+/// C3: every terrain pass displaces by the ground window (`common::ground_window_at`, layer 3) when the material's
+/// `GROUND_WINDOW` def is on: the main pass (vertex and the normal tilt in the fragment) and the prepass in its
+/// depth, normal+motion and shadow forms; without the def no ground window links.
+#[test]
+fn ground_window_links_in_every_terrain_pass() {
+    fn body<'a>(wgsl: &'a str, name: &str) -> Option<&'a str> {
+        let start = wgsl
+            .match_indices("fn ")
+            .map(|(i, _)| i)
+            .find(|&i| wgsl[i..].lines().next().is_some_and(|l| l.contains(&format!("{name}("))))?;
+        let end = start + wgsl[start..].find("\n}\n")?;
+        Some(&wgsl[start..end])
+    }
+    let prepass: &[&'static str] = &["DEPTH_PREPASS", "MOTION_VECTOR_PREPASS", "NORMAL_PREPASS", "PREPASS_FRAGMENT"];
+    let jobs: [(&str, Vec<&str>); 5] = [
+        ("sf_terrain_bevy::shaders::terrain", with(HIGH, &["GROUND_WINDOW"])),
+        ("sf_terrain_bevy::shaders::terrain", with(HIGH, &["GROUND_WINDOW", "SURFACE_WEATHER"])),
+        ("sf_terrain_bevy::shaders::terrain_prepass", with(prepass, &["GROUND_WINDOW"])),
+        ("sf_terrain_bevy::shaders::terrain_prepass", with(&["DEPTH_PREPASS"], &["GROUND_WINDOW"])),
+        ("sf_terrain_bevy::shaders::terrain_prepass", with(&["DEPTH_PREPASS", "UNCLIPPED_DEPTH_ORTHO_EMULATION"], &["GROUND_WINDOW"])),
+    ];
+    for (module, defs) in jobs {
+        let wgsl = compile(module, &defs).unwrap_or_else(|e| panic!("{e}"));
+        let at = body(&wgsl, "ground_window_at").unwrap_or_else(|| panic!("{module} {defs:?}: ground_window_at not linked"));
+        assert!(at.contains("P_GROUND") && at.contains("ground_delta"), "the window reads its frame and delta:\n{at}");
+        let vertex = body(&wgsl, "vertex").expect("vertex");
+        if module.ends_with("::terrain") {
+            assert!(vertex.contains("ground_window_at("), "main vertex adds the delta:\n{vertex}");
+            let frag = body(&wgsl, "fragment").expect("fragment");
+            let want = if defs.contains(&"SURFACE_WEATHER") { 2 } else { 1 };
+            assert_eq!(frag.matches("raised_normal(").count(), want, "main fragment tilts the normal by the raise and the ground window");
+        } else {
+            assert!(vertex.matches("ground_window_at(").count() >= 2, "prepass displaces now and last frame (motion vectors):\n{vertex}");
+        }
+    }
+    // Without the def, the ground window (and its material bindings) are not linked.
+    for (module, defs) in [
+        ("sf_terrain_bevy::shaders::terrain", with(HIGH, &[])),
+        ("sf_terrain_bevy::shaders::terrain_prepass", with(prepass, &[])),
+    ] {
+        let wgsl = compile(module, &defs).unwrap_or_else(|e| panic!("{e}"));
+        assert!(body(&wgsl, "ground_window_at").is_none(), "{module} {defs:?}: linked without the def");
+    }
+}
+
+/// C4: sand layers take Swash's sand look in the terrain material (`terrain_sand.wesl` verbatim, `terrain_sand_fit.wesl`
+/// glue, `SAND_LOOK` with the material's bindings 117-123, wet state from `GROUND_WINDOW`), with and without surface
+/// weather; without the defs none of it links. The bake shader and the look library validate whole (every function).
+#[test]
+fn sand_look_links_in_the_terrain_material_and_the_bake_validates() {
+    fn body<'a>(wgsl: &'a str, name: &str) -> Option<&'a str> {
+        let start = wgsl
+            .match_indices("fn ")
+            .map(|(i, _)| i)
+            .find(|&i| wgsl[i..].lines().next().is_some_and(|l| l.contains(&format!("{name}("))))?;
+        let end = start + wgsl[start..].find("\n}\n")?;
+        Some(&wgsl[start..end])
+    }
+    for (base, weather) in [(LOW, &[][..]), (HIGH, &[][..]), (HIGH, &["SURFACE_WEATHER"][..])] {
+        let defs = with(&with(base, &["GROUND_WINDOW", "SAND_LOOK"]), weather);
+        let wgsl = compile("sf_terrain_bevy::shaders::terrain", &defs).unwrap_or_else(|e| panic!("{e}"));
+        for name in ["sand_look", "sand_state_at", "sand_far_state", "sand_surface", "sand_shade", "sand_shadeFilm"] {
+            assert!(body(&wgsl, name).is_some(), "{name} not linked with {defs:?}");
+        }
+        let frag = body(&wgsl, "fragment").expect("fragment");
+        assert!(frag.contains("sand_shade(") && frag.contains("sand_shadeFilm("), "the fragment shades sand with Swash's maths");
+        assert!(frag.contains("s.sand"), "blended by the sand layers' share of the surface");
+        // The material bindings 117-123 are declared in the material group (3).
+        let parsed = naga::front::wgsl::parse_str(&wgsl).expect("validated");
+        for (name, binding) in [
+            ("sand_grain_color", 117),
+            ("sand_grain_shape", 118),
+            ("sand_detail_color", 119),
+            ("sand_detail_shape", 120),
+            ("sand_noise", 121),
+            ("sand_ripple", 122),
+            ("sand_sampler", 123),
+        ] {
+            assert!(
+                parsed.global_variables.iter().any(|(_, v)| {
+                    v.name.as_deref().is_some_and(|n| n.contains(name)) && v.binding == Some(naga::ResourceBinding { group: 3, binding })
+                }),
+                "{name} not at group 3 binding {binding}"
+            );
+        }
+    }
+    // Without the defs the sand look and its bindings are not linked.
+    let plain = compile("sf_terrain_bevy::shaders::terrain", &with(HIGH, &[])).unwrap_or_else(|e| panic!("{e}"));
+    assert!(body(&plain, "sand_look").is_none() && !plain.contains("sand_shade") && !plain.contains("sand_grain_color"));
+    // The look library and the bake shader validate whole (no dead-code stripping): every function and entry point.
+    let look = compile_with("sf_terrain_bevy::shaders::terrain_sand", &[], false).unwrap_or_else(|e| panic!("{e}"));
+    assert!(look.contains("fn sand_surface(") && look.contains("fn sand_shade(") && look.contains("fn sand_ripplePhasor("));
+    let bake = compile_with("sf_terrain_bevy::shaders::sand_bake", &[], false).unwrap_or_else(|e| panic!("{e}"));
+    for entry in [
+        "bake_grainTile", "bake_finish", "bake_detailTile", "bake_shrink8", "bake_shrink16", "bake_noiseTile",
+        "bake_measure", "bake_summarise", "bake_balance", "bake_rippleSeed", "bake_rippleRelax", "bake_ripplePack",
+    ] {
+        assert!(bake.contains(&format!("fn {entry}(")), "{entry} missing from the bake");
+    }
+}

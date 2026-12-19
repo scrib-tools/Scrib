@@ -107,7 +107,9 @@ pub(crate) fn compile(module: &str, defs: &[&str]) -> Result<String, String> {
 #[test]
 fn water_shaders_compile() {
     let mut failures = Vec::new();
-    let jobs: [(&str, &[&str]); 40] = [
+    let jobs: [(&str, &[&str]); 44] = [
+        // F1: Swash's foam look library and its start-up bakes.
+        ("sf_water_bevy::shaders::water_foam_bake", &[]),
         ("sf_water_bevy::shaders::water_shafts", &[]),
         ("sf_water_bevy::shaders::water_shafts", &["INTEGRATE"]),
         ("sf_water_bevy::shaders::water_caustics", &[]),
@@ -118,6 +120,7 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_waterline", &[]),
         ("sf_water_bevy::shaders::water_gate", &[]),
         ("sf_water_bevy::shaders::water_fft", &[]),
+        ("sf_water_bevy::shaders::water_level_map", &[]),
         ("sf_water_bevy::shaders::water_mips", &[]),
         ("sf_water_bevy::shaders::water_snapshot", &[]),
         ("sf_water_bevy::shaders::water_snapshot", &["MULTISAMPLED"]),
@@ -135,6 +138,9 @@ fn water_shaders_compile() {
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION", "ENVIRONMENT_MAP", "TEMPORAL_JITTER", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),
         ("sf_water_bevy::shaders::water_material", &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION", "ENVIRONMENT_MAP", "WATER_TERMS"]),
         ("sf_water_bevy::shaders::water_material", &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"]),
+        // The clipmap reading the water level map's flow (J5).
+        ("sf_water_bevy::shaders::water_material", &["WATER_MAP_FLOW"]),
+        ("sf_water_bevy::shaders::water_material", &["WATER_MAP_FLOW", "ENVIRONMENT_MAP", "TEMPORAL_JITTER", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),
         // A view with surface weather (sky visibility, BG-279): the water reads its own layer.
         ("sf_water_bevy::shaders::water_material", &["ENVIRONMENT_MAP", "SURFACE_WEATHER", "REFRACTIVE_LAYER"]),
         ("sf_water_bevy::shaders::water_underwater", &[]),
@@ -223,7 +229,32 @@ fn mesh_body_path_links_and_skips_the_clipmap() {
     });
     assert_eq!(span, Some(crate::WaterParams::min_size().get()), "WaterParams layout on the mesh path");
     let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
-    assert!(src.contains(&format!("@if({def})")) && src.contains(&format!("@if(!{def})")), "the shader's def is not the key's");
+    assert!(src.contains(&format!("@if({def})")) && src.contains("@if(!WATER_MESH)"), "the shader's def is not the key's");
+}
+
+/// S3b: our clipmap draw, motion vectors and waterline grid all link Swash's `sea_at` (`water_local_swell.wesl`) as the
+/// local swell around the square.
+#[test]
+fn local_swell_reaches_the_clipmap_draw_the_motion_vectors_and_the_waterline() {
+    let clipmap = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    let velocity = compile("sf_water_bevy::shaders::water_velocity", &[]).expect("compiles");
+    let waterline = compile("sf_water_bevy::shaders::water_waterline", &[]).expect("compiles");
+    for (name, text) in [("clipmap", &clipmap), ("velocity", &velocity), ("waterline", &waterline)] {
+        assert!(text.contains("LocalSwell") && text.contains("sea_at("), "{name} lacks the local swell or sea_at");
+    }
+    for name in ["local_swell_at(", "local_swell_weight(", "ocean_attenuation("] {
+        assert!(clipmap.contains(name), "the clipmap draw lacks {name}");
+    }
+    assert!(velocity.contains("local_swell_earlier("), "the motion vectors lost the previous frame's swell");
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_local_swell.wesl")).expect("source");
+    for line in [
+        "fn sea_depth_far(ls: LocalSwell, r: f32) -> f32 {",
+        "let r = square_distance(ls, xz);",
+        "let shape = swell_shape(2.0 * A * gain, length(w0.xy) * ratio, depth);",
+        "let along = select(sea_heading(ls), dPhase / max(kd, 1e-6), kd > 0.5 * kc && kd < 2.0 * kc);",
+    ] {
+        assert!(src.contains(line), "sea_at lost its Swash line: {line}");
+    }
 }
 
 /// U4a2: the drawn surface is one shared function, `water_common::surface_at`, which the waterline
@@ -302,6 +333,32 @@ fn flow_path_links_reads_the_attribute_and_leaves_still_water_alone() {
     let advect = src.find("for (var k = 0u; k < taps; k++)").expect("the advected taps");
     let normal = src.find("var N = normalize(").expect("normal");
     assert!(advect < normal, "the advected slopes must build the normal");
+}
+
+/// J5: on the clipmap the rivers' and lakes' look is read from the water level map (channel B) instead of a mesh
+/// attribute: the fragment links the heading ripples, the speed foam and the mirror tolerance, and they are
+/// absent without the def.
+#[test]
+fn map_flow_reads_the_river_look_from_the_water_level_map() {
+    let def = crate::material::WATER_MAP_FLOW_DEF;
+    let map = compile("sf_water_bevy::shaders::water_material", &[def]).expect("compiles");
+    for name in ["heading_ripples", "map_sample", "ms.flow", "ms.weight", "ms.sea_share", "mirror_share", "water.flow3", "water.flow6", "water.flow2"] {
+        assert!(map.contains(name), "the map clipmap lacks {name}");
+    }
+    assert!(map.contains("ripple_layer"), "no river ripples on the map");
+    let plain = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    assert!(!plain.contains("heading_ripples") && !plain.contains("WATER_MAP_FLOW"), "the def changed nothing");
+    let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source");
+    for line in [
+        "@if(WATER_MAP_FLOW) let map_flow = ms.flow * ms.weight;",
+        "@if(WATER_MAP_FLOW) speed = length(map_flow);",
+        "@if(WATER_MAP_FLOW) {\n        foam = max(foam, water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));",
+        "@if(WATER_MAP_FLOW) hit *= mix(1.0, mirror_share(ms.level - water.reflection.z",
+    ] {
+        assert!(src.contains(line), "the shader lost the map flow line: {line}");
+    }
+    // The def is what `specialize_water` pushes on the clipmap path (flow_tests).
+    assert_eq!(crate::material::WATER_MAP_FLOW_DEF, "WATER_MAP_FLOW");
 }
 
 /// W-GERSTNER: the shore waves displace the water draw and its motion vectors alike (or DLSS/TAA
@@ -1463,14 +1520,103 @@ fn rayengine_foam_matches_its_twin() {
         assert!(twin.contains(rust), "twin: {rust}");
     }
     let material = include_str!("shaders/water_material.wesl");
-    assert!(material.contains("let rayengine = textured && water.foam_look5.y > 0.5;"));
+    assert!(material.contains("let rayengine = textured && water.foam_look5.y > 0.5 && water.foam_look5.y < 1.5;"));
     assert!(material.contains("let re_roll = re_roll_slope(dpdx(re_thick), dpdy(re_thick), foam_dx, foam_dy);"));
     assert!(material.contains("foam_rough = water.foam_look6.w;") && material.contains("min(water.foam_look6.xyz * 1.15, vec3(0.95))"));
     // The cut's arm: its call and its colour unchanged.
     assert!(material.contains("let f = foam_look(water, foam_texture, ripples_sampler, in.lagrangian, foam_dx, foam_dy, carried, shares, copies, amount, foam_fresh, V);"));
     assert!(material.contains("} else if amount > 1e-3 {"));
-    assert!(include_str!("shaders/water_fall.wesl").contains("if p.foam_look5.y > 0.5 {"));
+    assert!(include_str!("shaders/water_fall.wesl").contains("if p.foam_look5.y > 0.5 && p.foam_look5.y < 1.5 {"));
     for defs in [&[][..], &["WATER_MESH", "WATER_FLOW"], &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION"]] {
         compile("sf_water_bevy::shaders::water_material", defs).unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// M2: the level map's two entry points (`compose_default`, `shift_level`) share one module with
+/// disjoint bindings (0-7 and 8-12); each Rust layout matches the shader's globals at its bindings.
+#[test]
+fn the_level_map_passes_match_their_rust_layouts() {
+    use bevy_render::render_resource::BindingType;
+    let wgsl = compile("sf_water_bevy::shaders::water_level_map", &[]).expect("compiles");
+    let parsed = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+    let names: Vec<(&str, naga::ShaderStage)> = parsed.entry_points.iter().map(|e| (e.name.as_str(), e.stage)).collect();
+    assert!(names.contains(&("compose_default", naga::ShaderStage::Compute)), "compose_default entry: {names:?}");
+    assert!(names.contains(&("shift_level", naga::ShaderStage::Compute)), "shift_level entry: {names:?}");
+    let layouts = [crate::level_map::default_layout(), crate::level_map::shift_layout()];
+    for layout in &layouts {
+        for entry in &layout.entries {
+            let (_, g) = parsed
+                .global_variables
+                .iter()
+                .find(|(_, g)| g.binding.as_ref().is_some_and(|b| b.group == 0 && b.binding == entry.binding))
+                .unwrap_or_else(|| panic!("no global at binding {}", entry.binding));
+            let inner = &parsed.types[g.ty].inner;
+            let ok = match entry.ty {
+                BindingType::Buffer { ty: bevy_render::render_resource::BufferBindingType::Uniform, .. } => matches!(g.space, naga::AddressSpace::Uniform),
+                BindingType::Sampler(_) => matches!(inner, naga::TypeInner::Sampler { .. }),
+                BindingType::Texture { multisampled, .. } => matches!(inner, naga::TypeInner::Image { class: naga::ImageClass::Sampled { multi, .. }, .. } if *multi == multisampled),
+                BindingType::StorageTexture { view_dimension, .. } => matches!(
+                    inner,
+                    naga::TypeInner::Image { class: naga::ImageClass::Storage { .. }, dim: naga::ImageDimension::D2, arrayed: true, .. }
+                        if view_dimension == bevy_render::render_resource::TextureViewDimension::D2Array
+                ),
+                _ => false,
+            };
+            assert!(ok, "binding {} does not match its Rust layout entry ({inner:?})", entry.binding);
+        }
+    }
+    let bindings: Vec<u32> = layouts.iter().flat_map(|l| l.entries.iter().map(|e| e.binding)).collect();
+    assert_eq!(bindings.len(), 13, "two disjoint layouts cover the module's bindings");
+    assert!(bindings.contains(&0) && bindings.contains(&12));
+}
+
+/// M4 (`water-seams.md` "2. The draw"): the clipmap draws the water level map. The material binds its
+/// two channels at 121/122 (`texture_2d_array`, unfiltered `textureLoad`), the motion-vector redraw at
+/// 9/10, the waterline grid at 8/9 and the shafts inject at 18/19, each matching its Rust layout; the
+/// clipmap vertex, motion vectors, waterline and shafts all call the map's surface
+/// (`surface_at` / `waterline_s`); and every water material variant links with the map bindings.
+#[test]
+fn the_clipmap_draws_the_level_map_in_every_water_variant() {
+    let binding_of = |module: &str, name: &str| -> Option<(u32, u32)> {
+        let wgsl = compile(module, &[]).unwrap_or_else(|e| panic!("{module}: {e}"));
+        let parsed = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+        parsed
+            .global_variables
+            .iter()
+            .find_map(|(_, g)| (g.name.as_deref() == Some(name)).then(|| g.binding.as_ref().map(|b| (b.group, b.binding))).flatten())
+    };
+    for (module, group, expected) in [
+        ("sf_water_bevy::shaders::water_material", 3u32, [("level_map_a", 121u32), ("level_map_b", 122)]),
+        ("sf_water_bevy::shaders::water_velocity", 0, [("level_map_a", 9), ("level_map_b", 10)]),
+        ("sf_water_bevy::shaders::water_waterline", 0, [("level_map_a", 8), ("level_map_b", 9)]),
+        ("sf_water_bevy::shaders::water_shafts", 0, [("level_map_a", 18), ("level_map_b", 19)]),
+    ] {
+        for (name, binding) in expected {
+            assert_eq!(binding_of(module, name), Some((group, binding)), "{module}: {name} binding");
+        }
+        let wgsl = compile(module, &[]).unwrap_or_else(|e| panic!("{module}: {e}"));
+        assert!(wgsl.contains("textureLoad"), "{module}: the map is not read with textureLoad");
+    }
+    let material = compile("sf_water_bevy::shaders::water_material", &[]).expect("compiles");
+    assert!(material.contains("map_sample(") && material.contains("surface_at("), "the draw does not read the map");
+    let velocity = compile("sf_water_bevy::shaders::water_velocity", &[]).expect("compiles");
+    assert!(velocity.contains("surface_at("), "the motion vectors do not draw the map's surface");
+    let waterline = compile("sf_water_bevy::shaders::water_waterline", &[]).expect("compiles");
+    assert!(waterline.contains("map_sample("), "the waterline grid does not read the map");
+    for defs in [
+        &[][..],
+        &["ENVIRONMENT_MAP"][..],
+        &["WATER_MESH"][..],
+        &["WATER_MESH", "WATER_FLOW", "ENVIRONMENT_MAP"][..],
+        &["WATER_MESH", "WATER_FLOW", "WATER_RIVERNESS", "WATER_RIBBON", "ENVIRONMENT_MAP", "TEMPORAL_JITTER"][..],
+        &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "ENVIRONMENT_MAP", "TEMPORAL_JITTER"][..],
+        &["WATER_MESH", "WATER_FLOW", "WATER_CURRENT", "WATER_FALL", "STANDARD_MATERIAL_DIFFUSE_TRANSMISSION"][..],
+        &["CLUSTERED_DECALS_ARE_USABLE", "LIGHT_TEXTURES"][..],
+    ] {
+        let wgsl = compile("sf_water_bevy::shaders::water_material", defs).unwrap_or_else(|e| panic!("{defs:?}: {e}"));
+        assert!(wgsl.contains("level_map_a") && wgsl.contains("map_sample"), "{defs:?}: the map is not linked");
+    }
+    let rust = std::fs::read_to_string(PathBuf::from(CRATE).join("src/material.rs")).expect("source").replace("\r\n", "\n");
+    assert!(rust.contains("#[texture(121, dimension = \"2d_array\", sample_type = \"float\", filterable = false, visibility(vertex, fragment))]\n    pub level_map_a: Handle<Image>,"), "material.rs: channel A binding");
+    assert!(rust.contains("#[texture(122, dimension = \"2d_array\", sample_type = \"float\", filterable = false, visibility(vertex, fragment))]\n    pub level_map_b: Handle<Image>,"), "material.rs: channel B binding");
 }

@@ -4,7 +4,8 @@
 // the nearest surface: each Lagrangian point displaced now vs last frame, through this and last
 // frame's unjittered view. Without it DLSS/TAA move the waves with the bed's motion (smear).
 
-import super::water_common::{WaterParams, clipmap_xz, covered_by_finer, displaced, shore_at, shore_scales, shore_slope, shore_wave_offset};
+import super::water_local_swell::local_swell_earlier;
+import super::water_common::{WaterParams, clipmap_xz, covered_by_finer, ring_spacing, surface_at};
 
 struct VelocityView {
     clip_from_world: mat4x4<f32>,
@@ -20,6 +21,9 @@ struct VelocityView {
 @group(0) @binding(6) var shore_field: texture_2d<f32>;
 @group(0) @binding(7) var shore_sampler: sampler;
 @group(0) @binding(8) var shore_bed: texture_2d<f32>;
+// The water level map, the same surface the water draw's vertex places (M4).
+@group(0) @binding(9) var level_map_a: texture_2d_array<f32>;
+@group(0) @binding(10) var level_map_b: texture_2d_array<f32>;
 @if(MULTISAMPLED) @group(0) @binding(5) var scene_depth: texture_depth_multisampled_2d;
 @if(!MULTISAMPLED) @group(0) @binding(5) var scene_depth: texture_depth_2d;
 
@@ -47,12 +51,14 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ring: u32) ->
     let g = vec2<f32>(cell + corner);
     let camera = vel.camera.xz;
     let x0 = clipmap_xz(water, g, f32(ring), camera);
-    let sh = shore_at(water, shore_field, shore_sampler, x0);
-    let bed = shore_slope(water, shore_bed, shore_sampler, x0);
-    let scales = shore_scales(water, sh.xy);
-    // The shore waves now and at the previous frame's time (W-GERSTNER), as the water draw does.
-    let now = displaced(water, displacement, wave_sampler, x0, camera, scales).xyz + shore_wave_offset(water, sh, bed, x0, camera, water.misc2.x);
-    let prev = displaced(water, prev_displacement, wave_sampler, x0, camera, scales).xyz + shore_wave_offset(water, sh, bed, x0, camera, water.swash.w);
+    let spacing = ring_spacing(water, min(ring, max(u32(water.clip.z), 1u) - 1u));
+    // The drawn surface now and at the previous frame's time (shore waves, local swell and the water level map, M4),
+    // as the water draw's vertex places it; the map is this frame's for both (no last frame's map is kept).
+    let now = surface_at(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, level_map_a, level_map_b, x0, camera, spacing).xyz;
+    var earlier_p = water;
+    earlier_p.misc2.x = water.swash.w;
+    earlier_p.local_swell = local_swell_earlier(water.local_swell, water.local_swell.step.x);
+    let prev = surface_at(earlier_p, prev_displacement, wave_sampler, shore_field, shore_sampler, shore_bed, level_map_a, level_map_b, x0, camera, spacing).xyz;
     out.clip_now = vel.clip_from_world * vec4(now, 1.0);
     out.clip_prev = vel.prev_clip_from_world * vec4(prev, 1.0);
     out.position = out.clip_now;

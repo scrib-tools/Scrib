@@ -54,6 +54,32 @@ pub struct TerrainMaterial {
     /// AO and roughness per layer (BC5), sampled with `albedo_height`'s sampler.
     #[texture(113, dimension = "2d_array")]
     pub ao_roughness: Handle<Image>,
+    /// Layer 3 ground window (`ground_window.rs`, `shore-sim.md` C3): height change, `R32F` metres, read bilinearly
+    /// with `textureLoad` (not filterable on every GPU).
+    #[texture(114, sample_type = "float", filterable = false)]
+    pub ground_delta: Handle<Image>,
+    /// Layer 3 ground window: the sand state (`RGBA16F`: moisture, film, ripple strength, packing) for the sand
+    /// look (C4), sampled with the linear clamped sampler.
+    #[texture(115)]
+    #[sampler(116)]
+    pub ground_wet: Handle<Image>,
+    /// The sand look's baked maps (`sand_maps.rs`, `src/shaders/sand_bake.wesl`, Swash `SandMaps.ts`): grain
+    /// colour/alpha height and shape (slope, id, cavity), 0.5 m tile; detail colour and shape, 2.6 m tile; noise
+    /// (clouds, film threshold, smooth clouds, streaks); ripple envelope (wind, waves). Bindings 117-123, def
+    /// `SAND_LOOK` (`shore-sim.md` C4).
+    #[texture(117)]
+    pub sand_grain_color: Handle<Image>,
+    #[texture(118)]
+    #[sampler(123)]
+    pub sand_grain_shape: Handle<Image>,
+    #[texture(119)]
+    pub sand_detail_color: Handle<Image>,
+    #[texture(120)]
+    pub sand_detail_shape: Handle<Image>,
+    #[texture(121)]
+    pub sand_noise: Handle<Image>,
+    #[texture(122)]
+    pub sand_ripple: Handle<Image>,
 }
 
 impl Material for TerrainMaterial {
@@ -84,6 +110,16 @@ impl Material for TerrainMaterial {
         strip_blend(&mut descriptor.vertex.shader_defs);
         if let Some(fragment) = &mut descriptor.fragment {
             strip_blend(&mut fragment.shader_defs);
+        }
+        // C3: the ground's own pipelines read the ground window (layer 3) at the material's bindings 114-116.
+        descriptor.vertex.shader_defs.push("GROUND_WINDOW".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("GROUND_WINDOW".into());
+        }
+        // C4: sand layers take the Swash sand look (bindings 117-123, def `SAND_LOOK`).
+        descriptor.vertex.shader_defs.push("SAND_LOOK".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("SAND_LOOK".into());
         }
         Ok(())
     }

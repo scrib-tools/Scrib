@@ -2,6 +2,16 @@
 Kit(
   title: "Beach",
   sections: [
+    ( name: "Shore", rows: [
+      Toggle( id: "shore-on", label: "Simulated shore (Swash port)", tunable: "shore.enabled" ),
+      Toggle( id: "shore-audio", label: "Surf sound (Swash port)", tunable: "shore.audio" ),
+      Toggle( id: "shore-sand", label: "Sand (Swash port)", tunable: "shore.sand" ),
+      Slider( id: "shore-height", label: "Swell height at the rim", tunable: "shore.swell.height", min: 0, max: 1, step: 0.01, unit: "m" ),
+      Slider( id: "shore-period", label: "Swell period", tunable: "shore.swell.period", min: 4, max: 16, step: 0.1, unit: "s" ),
+      Slider( id: "shore-angle", label: "Swell angle off the wind", tunable: "shore.swell.angle", min: -40, max: 40, step: 1, unit: "deg" ),
+      Slider( id: "shore-foam-gain", label: "How much foam breaking water makes", tunable: "shore.foam.gain", min: 0, max: 3, step: 0.05, unit: "x" ),
+      Slider( id: "shore-foam-life", label: "How long foam lasts", tunable: "shore.foam.life", min: 1, max: 20, step: 0.5, unit: "s" ),
+    ]),
     ( name: "Sea", rows: [
       Slider( id: "sea-wind", label: "The sea's wind (swell)", tunable: "water.sea_wind_mps", min: 0, max: 30, step: 0.5, unit: "m/s" ),
     ]),

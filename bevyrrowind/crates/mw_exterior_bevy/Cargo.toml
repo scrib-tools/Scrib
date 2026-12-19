@@ -89,6 +89,8 @@ sf_groundcover_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
 sf_interaction_bevy.workspace = true
 sf_level.workspace = true
+sf_shore.workspace = true
+sf_shore_bevy.workspace = true
 sf_lod.workspace = true
 sf_lod_bevy.workspace = true
 sf_model.workspace = true

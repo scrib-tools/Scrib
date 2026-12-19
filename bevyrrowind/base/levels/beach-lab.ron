@@ -19,6 +19,7 @@
     hour: 10.0,
     weather: "clear",
     sea: (level: 0, wind: 12, toward: (1, 0), cell: 1.0),
+    shore: Some((at: (-12, 46))),
     objects: [
         // The pier: a deck at 2.4 m on five pairs of posts, from the dry sand out to 1.6 m of water.
         (name: "pier-deck", shape: Box(size: (36, 0.25, 2.6)), at: (-14, 2.4, 45), material: Orange),

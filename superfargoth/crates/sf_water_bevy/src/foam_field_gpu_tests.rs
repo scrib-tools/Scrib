@@ -304,6 +304,10 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         foam_field: [bevy_math::Vec4::ZERO; 4], reactive: [bevy_math::Vec4::ZERO; 2],
         below: bevy_math::Vec4::ZERO,
         caustics: crate::WaterCausticsSlots::default(),
+        local_swell: None,
+        local_dt: 0.0,
+        foam_look: None,
+        level_map: None,
     };
     crate::params(&shared, &crate::WaterLook::default(), None, false)
 }

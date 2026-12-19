@@ -2327,3 +2327,4 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-18 (owner): RayEngine (`fee796c`, Apache-2.0) replaces our foam look and shore logic by porting its code, piece by piece, each seen first
   on a synthetic beach (`level-beach`). Kept: our FFT sea, rivers' foam sources and carried field, wakes, openness. This round stops after the
   foam look; shore map, shore waves, swash and wet sand wait for the owner. Audit: `docs/reviews/rayengine-water-audit-2026-12-18.md`.
+- 2026-12-19 Shore sim redesigned (owner): the Swash window is a data layer, never a mesh. Its water is an input of a camera-centred water level map that our one clipmap draws (no holes, no patches); its sand is terrain layer 3 with Swash's sand look; the window engages near coasts, follows the camera by snapped copy-shift, fades out away from them. Specs `shore-sim.md`, `water-seams.md`, `water-volumes.md`.

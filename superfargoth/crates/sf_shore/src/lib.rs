@@ -1,6 +1,6 @@
 //! The simulated shore, Bevy-free part (`superfargoth/docs/specs/shore-sim.md`).
 //!
-//! A port of [Swash](https://github.com/Zicore/swash) at commit `3ff9796` (MIT, Copyright (c) 2026 Zicore;
+//! A port of [Swash](https://github.com/Zicore/swash) at commit `339d120` (ported from `3ff9796`, synced 2026-12-19; MIT, Copyright (c) 2026 Zicore;
 //! `superfargoth/THIRD_PARTY_NOTICES.md` "Swash"): a shallow-water solver on a square of a beach with surf, foam carried by
 //! the flow and the swell that drives its rim. This crate holds what the GPU side and the tests need on the CPU:
 //!
@@ -33,19 +33,49 @@
 )]
 
 pub mod frame;
+pub mod level;
+pub mod params;
+pub mod plan;
+pub mod rim;
+pub mod sand;
 pub mod sea;
+pub mod solids;
+pub mod splash;
 pub mod step;
+pub mod strip;
+pub mod surface;
 pub mod swell;
 pub mod tunables;
+pub mod window;
 
 pub use frame::{ShoreFrame, ShorePlacement};
+pub use level::{ShoreSetup, solver_cells};
+pub use params::{IMPULSES_SIZE, MAX_SUBSTEPS, SOURCES_SIZE, SWELL_PARAMS_SIZE, SwellParams, WATER_PARAMS_SIZE, WaterParams};
+pub use plan::{FramePlan, PlanInput, ShorePlanner, swell_for};
+pub use rim::{DRY, HELD, Outside, RimTargets, SEA};
+pub use sand::{SAND_PARAMS_SIZE, SandParams, SandSettings};
 pub use sea::{SeaSample, SeaShape};
+pub use solids::{CLEAR, SolidMap};
+pub use strip::{StripFill, strip_fill, strip_fill_objects, strip_fill_with};
+pub use surface::{
+    READBACK_FRAME_BYTES, SURFACE_MIPS, ShoreSurface, decode_readback_frame, encode_readback_frame, f16_to_f32, readback_bytes, readback_mip,
+    readback_row_bytes, readback_side, readback_total_bytes,
+};
 pub use step::{DriftClock, TimeStep};
 pub use swell::{LongWaves, SeaState, Swell};
 pub use tunables::{ShoreSettings, TUNABLES};
+pub use window::{CoastProbe, LevelCoast, ShoreHost, ShoreWindow, Shift, TerrainCoast, WindowFrame, WindowState, entering_axis, entering_rects, shift_quantum};
 
 /// Gravity, m/s^2 (Swash `GRAVITY`, `src/app/contracts.ts:8`). // tunables: const (a physical constant)
 pub const GRAVITY: f64 = 9.81;
 
 #[cfg(test)]
+mod rim_tests;
+#[cfg(test)]
+mod splash_tests;
+#[cfg(test)]
+mod surface_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_tests;

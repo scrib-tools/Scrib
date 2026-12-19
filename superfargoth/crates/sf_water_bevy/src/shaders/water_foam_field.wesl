@@ -91,7 +91,7 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
     var moves = saturate(length(over.zw) * tick.coarse_base.w);
     if sea {
         let sh = shore_at(water, shore_field, edge_sampler, xz);
-        let scales = shore_scales(water, sh.xy);
+        let scales = shore_scales(water, sh.xy, xz);
         moves = max(moves, saturate(sh.y * water.waves.x));
         // Crests that fold over (the FFT's Jacobian, its long cascades). A coarse texel takes the mean of four places.
         var crest = 0.0;

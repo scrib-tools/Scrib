@@ -28,6 +28,43 @@ pub struct WaterSample {
     pub depth: f32,
 }
 
+/// What a [`SimSurface`] reports at a world XZ: the simulated water surface replacing the bodies there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SimSample {
+    /// World Y of the surface, m.
+    pub height: f64,
+    /// Water column (surface − bed), m; 0 or less is dry.
+    pub depth: f32,
+    /// Unit normal, +Y up.
+    pub normal: Vec3,
+    /// Flow velocity at the surface, world XZ, m/s (B1: the simulated flow read back beside the surface; zero when
+    /// the source carries none).
+    pub velocity: Vec3,
+}
+
+/// A simulated water surface over its own cut (`shore-sim.md` S3c): where it covers a point [`WaterQuery`] answers
+/// from it first, before the networks and the bodies. E.g. a live shore square's GPU readback
+/// (`sf_shore::ShoreSurface`).
+pub trait SimSurface: Send + Sync {
+    /// The simulated surface at world XZ `p`; `None` outside its cut.
+    fn sample(&self, p: DVec2) -> Option<SimSample>;
+    /// How much the surface owns `p`, 0..1: inside the map's own blend mask (Swash's `domain_mask`, the last 3 m of
+    /// the square) and the window's fade, the query blends the surface with the water outside it (the rest bodies,
+    /// the bodies, the sea) by this weight, the same blend the clipmap's `surface_at` makes with the map's weight.
+    /// 1 (the default) everywhere inside its cut for a surface without a fade; 0 releases the point to the outside.
+    fn weight(&self, _p: DVec2) -> f32 {
+        1.0
+    }
+}
+
+/// Closed spaces that hold no water (`water-volumes.md` V1: a ship's hold, a pipe). Inside one the query has no
+/// water whatever lies around it: asked first, ahead of the window's readback, the rest bodies, the bodies and the
+/// sea (`water-seams.md` "5. Query"). The concrete storage is V1's; the order is here.
+pub trait DrySpaces: Send + Sync {
+    /// Whether the world point `at` lies inside a dry space.
+    fn is_dry(&self, at: WorldPos) -> bool;
+}
+
 /// A vertical-ish capsule (actors).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Capsule {
@@ -222,6 +259,12 @@ pub struct WorldspaceWater {
     waves: Option<WaveTwin>,
     shore: Option<Arc<crate::ShoreField>>,
     shore_waves: Option<crate::ShoreWaves>,
+    /// Closed dry spaces (`water-volumes.md` V1): inside one the query has no water, before anything else.
+    dry_spaces: Option<Arc<dyn DrySpaces>>,
+    /// The simulated surface (S3c): inside its cut it answers before the networks and the bodies.
+    sim_surface: Option<Arc<dyn SimSurface>>,
+    /// The local swell around a shore square (S3b): within its ramp it takes the ocean's FFT swell's place.
+    local_swell: Option<Arc<crate::LocalSwell>>,
     /// The solved current of a river body, and which of the field's points its spline starts on.
     flows: HashMap<u32, (Arc<crate::FlowField>, usize)>,
     /// The simulated networks (RF-6) and the body each answers as, in the order they answer: priority, then id.
@@ -253,6 +296,9 @@ impl WorldspaceWater {
             waves: None,
             shore: None,
             shore_waves: None,
+            dry_spaces: None,
+            sim_surface: None,
+            local_swell: None,
             flows: HashMap::new(),
             networks: Arc::default(),
             network_bvh: Arc::default(),
@@ -346,6 +392,13 @@ impl WorldspaceWater {
         self.revision += 1;
     }
 
+    /// The simulated network's water at `p`, ignoring the shore square's cut and the bodies: the rest level, depth,
+    /// current and agitation the network holds there (`water-seams.md` J2, the rim targets' held water).
+    #[must_use]
+    pub fn network_sample(&self, p: DVec2) -> Option<crate::NetworkSample> {
+        self.network_over(p).map(|(_, s)| s)
+    }
+
     /// The first network with water at `p`.
     fn network_over(&self, p: DVec2) -> Option<(&WaterBody, crate::NetworkSample)> {
         let mut best: Option<(u32, crate::NetworkSample)> = None;
@@ -402,6 +455,25 @@ impl WorldspaceWater {
         self.shore.as_deref()
     }
 
+    /// Closed dry spaces (`water-volumes.md` V1): inside one [`Self::sample`] has no water, before the window's
+    /// readback, the rest bodies, the bodies and the sea (`water-seams.md` "5. Query").
+    pub fn set_dry_spaces(&mut self, dry: Option<Arc<dyn DrySpaces>>) {
+        self.dry_spaces = dry;
+    }
+
+    /// A simulated surface (`shore-sim.md` S3c): inside its cut [`Self::sample`] answers with its height, depth and
+    /// normal before the networks and the bodies (velocity zero); outside, or with `None`, the bodies answer as before.
+    pub fn set_sim_surface(&mut self, surface: Option<Arc<dyn SimSurface>>) {
+        self.sim_surface = surface;
+    }
+
+    /// The local swell around a shore square (`shore-sim.md` S3b; water-look doc 2.5): on the ocean nearer the square than
+    /// its 150 m ramp, `sea_at` takes the FFT swell's and the shore trains' place, weighted as their complement (the GPU
+    /// clipmap does the same); `None` restores the old sea. Ignored by every body but the sea.
+    pub fn set_local_swell(&mut self, swell: Option<Arc<crate::LocalSwell>>) {
+        self.local_swell = swell;
+    }
+
     /// The analytic shore waves (W-GERSTNER) on the shore product, as the GPU draws them: with
     /// [`Self::set_shore`] and the twin's clock they lift the query's surface and normal too.
     pub fn set_shore_waves(&mut self, waves: Option<crate::ShoreWaves>) {
@@ -448,46 +520,109 @@ impl WorldspaceWater {
         best
     }
 
+    /// The water at `at`, in the order of `water-seams.md` "5. Query" (the same order as the water level map's
+    /// raster): dry spaces (no water), then the window's readback, then the rest bodies (the simulated networks,
+    /// priority then id), then the bodies by priority (the sea last), then the sea's own waves. Inside the window's
+    /// blend mask (its last 3 m) the readback is mixed with the water outside by its weight, as the clipmap mixes
+    /// the map with the sea (`surface_at`).
     #[allow(clippy::many_single_char_names)]
     pub fn sample(&self, at: WorldPos) -> Option<WaterSample> {
+        if self.dry_spaces.as_ref().is_some_and(|d| d.is_dry(at)) {
+            return None;
+        }
         let p = at.to_f64();
+        let xz = DVec2::new(p.x, p.z);
+        if let Some(sim) = &self.sim_surface
+            && let Some(s) = sim.sample(xz)
+        {
+            // The square owns the place inside its cut (water-seams.md §5): dry there is no water.
+            if s.depth <= 0.0 {
+                return None;
+            }
+            let w = sim.weight(xz).clamp(0.0, 1.0);
+            let outside = if w < 1.0 { self.body_sample(at, p) } else { None };
+            if w <= 0.0 {
+                return outside;
+            }
+            let (body, kind) = if let Some((b, _)) = self.network_over(xz) {
+                (b.id.clone(), b.kind)
+            } else if let Some((i, _, _)) = self.body_at(xz) {
+                let b = &self.bodies[i as usize];
+                (b.id.clone(), b.kind)
+            } else {
+                let o = outside.as_ref()?;
+                (o.body.clone(), o.kind)
+            };
+            if let Some(o) = outside {
+                let f = f64::from(w);
+                #[allow(clippy::cast_possible_truncation)]
+                let depth = (f * f64::from(s.depth) + (1.0 - f) * f64::from(o.depth)) as f32;
+                return Some(WaterSample {
+                    body,
+                    kind,
+                    height: f * s.height + (1.0 - f) * o.height,
+                    normal: o.normal.lerp(s.normal, w).normalize_or(Vec3::Y),
+                    velocity: s.velocity * w + o.velocity * (1.0 - w),
+                    depth,
+                });
+            }
+            return Some(WaterSample { body, kind, height: s.height, normal: s.normal, velocity: s.velocity, depth: s.depth });
+        }
+        self.body_sample(at, p)
+    }
+
+    /// The water from the rest bodies and the bodies (the query without the window's readback and dry spaces):
+    /// a simulated network where one has water, else the body of the highest priority (the sea last) with the
+    /// ocean's waves and the local swell.
+    #[allow(clippy::many_single_char_names)]
+    fn body_sample(&self, at: WorldPos, p: glam::DVec3) -> Option<WaterSample> {
         if let Some(simulated) = self.network_at(DVec2::new(p.x, p.z)) {
             return Some(simulated);
         }
         let (i, level, flow) = self.body_at(DVec2::new(p.x, p.z))?;
         let body = &self.bodies[i as usize];
         let (mut height, mut normal, mut velocity) = (level, Vec3::Y, flow);
-        if body.waves.first_cascade == 0
-            && body.waves.amplitude > 0.0
-            && let Some(w) = &self.waves
-        {
-            let s = w.sample(at);
-            // The twin is cascade 0 (swell): the shore's swell scale, as on the GPU.
-            let shore = self
-                .shore
-                .as_ref()
-                .filter(|_| matches!(body.shape, WaterShape::Infinite))
-                .map_or(1.0, |f| {
+        if body.waves.first_cascade == 0 && matches!(body.shape, WaterShape::Infinite) {
+            let xz = DVec2::new(p.x, p.z);
+            // S3b: the local swell around a shore square takes the FFT swell's and the shore trains' place as their
+            // complement, keeping the last `1 - weight` of both (the clipmap's `local_swell_at`, `shore_scales`).
+            let local = self.local_swell.as_deref();
+            let wl = local.map_or(0.0, |l| l.weight(xz));
+            let keep = 1.0 - wl;
+            if body.waves.amplitude > 0.0
+                && let Some(w) = &self.waves
+            {
+                let s = w.sample(at);
+                // The twin is cascade 0 (swell): the shore's swell scale, as on the GPU.
+                let shore = self.shore.as_ref().map_or(1.0, |f| {
                     let (d, o) = f.sample(p.x, p.z);
                     f.swell_scale(d, o)
                 });
-            let scale = body.waves.amplitude * shore;
-            height += f64::from(s.height * scale);
-            normal = Vec3::Y.lerp(s.normal, shore).normalize_or(Vec3::Y);
-            velocity += s.velocity * scale;
-            // The shore waves where the swell fades (W-GERSTNER), as `water_common.wesl` draws them.
-            let xz = DVec2::new(p.x, p.z);
-            if matches!(body.shape, WaterShape::Infinite)
-                && let Some(g) = self.shore_wave_at(xz, w.time())
-                && let Some(before) = self.shore_wave_at(xz, w.time() - 1.0 / 60.0)
-            {
-                let a = body.waves.amplitude;
-                height += f64::from(g.offset.y * a);
+                let scale = body.waves.amplitude * shore * keep;
+                height += f64::from(s.height * scale);
+                normal = Vec3::Y.lerp(s.normal, shore * keep).normalize_or(Vec3::Y);
+                velocity += s.velocity * scale;
+                // The shore waves where the swell fades (W-GERSTNER), as `water_common.wesl` draws them.
+                if let Some(g) = self.shore_wave_at(xz, w.time())
+                    && let Some(before) = self.shore_wave_at(xz, w.time() - 1.0 / 60.0)
+                {
+                    let a = body.waves.amplitude * keep;
+                    height += f64::from(g.offset.y * a);
+                    let ny = normal.y.max(1e-3);
+                    let sx = -normal.x / ny + g.slope.x * a / (1.0 + g.slope.z * a).max(0.2);
+                    let sz = -normal.z / ny + g.slope.y * a / (1.0 + g.slope.w * a).max(0.2);
+                    normal = Vec3::new(-sx, 1.0, -sz).normalize_or(Vec3::Y);
+                    velocity += (g.offset - before.offset) * 60.0 * a;
+                }
+            }
+            if wl > 0.0 && let Some(local) = local {
+                let sea = local.sea_at(xz, 0.0);
+                height += f64::from(sea.height * wl);
+                velocity += Vec3::new(sea.velocity[0], 0.0, sea.velocity[1]) * wl;
                 let ny = normal.y.max(1e-3);
-                let sx = -normal.x / ny + g.slope.x * a / (1.0 + g.slope.z * a).max(0.2);
-                let sz = -normal.z / ny + g.slope.y * a / (1.0 + g.slope.w * a).max(0.2);
+                let sx = -normal.x / ny + sea.slope[0] * wl;
+                let sz = -normal.z / ny + sea.slope[1] * wl;
                 normal = Vec3::new(-sx, 1.0, -sz).normalize_or(Vec3::Y);
-                velocity += (g.offset - before.offset) * 60.0 * a;
             }
         }
         let depth = match &self.bed {

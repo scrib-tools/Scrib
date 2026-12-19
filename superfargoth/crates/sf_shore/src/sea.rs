@@ -1,12 +1,14 @@
-//! The CPU twin of the shader's `sea_at`: a port of Swash `src/ocean/seaSample.ts` (`SEA_WGSL`) at `3ff9796` (MIT), in
+//! The CPU twin of the shader's `sea_at`: a port of Swash `src/ocean/seaSample.ts` (`SEA_WGSL`) at `339d120` (MIT), in
 //! `f32` as the GPU computes it, line by line. One function for the rim of the solver (`continuity`) and the open sea the
 //! material draws, so the two agree at the seam by construction (`seaSample.ts:1-12`). The WESL copy is
-//! `sf_shore_bevy/src/shaders/shore_sea.wesl`; the tests hold the two to Swash's CPU `elevation`.
+//! `sf_shore_bevy/src/shaders/shore_sea.wesl`; the tests hold the two to Swash's CPU `elevation`. The port itself lives in
+//! [`sf_water::local_swell`] (shared with the CPU water query around a shore square, S3b); this module re-exports it for
+//! the solver's rim.
 //!
 //! Changes from Swash: `DOMAIN_SIZE`, `SHELF_DEPTH`, `FAR_DEPTH` come from [`SeaShape`] (the level's square and its
 //! measured depths); `scene_shelter` is 1 (no land in the swell's path, `shore-sim.md` "Local frame and placement").
 
-use crate::swell::{SWELL_COUNT, SWELL_PEAK, SeaState};
+use crate::swell::{SWELL_PEAK, SeaState};
 
 /// Gravity in the shader, m/s^2 (`seaSample.ts` writes `GRAVITY` in). // tunables: const (a physical constant)
 const G: f32 = 9.81;
@@ -88,104 +90,9 @@ pub fn swell_shape(height: f32, k: f32, depth: f32) -> ([f32; 3], [f32; 3]) {
     (a.map(|v| v / odd), b.map(|v| v / odd))
 }
 
-/// The sea at local `xz` seen with a footprint of `footprint` metres (0 for the solver) (`sea_at`, `seaSample.ts:82-168`).
+/// The sea at local `xz` seen with a footprint of `footprint` metres (0 for the solver) (`sea_at`, `seaSample.ts:82-168`),
+/// the port in `sf_water::local_swell` (shared with the CPU water query around a shore square, S3b).
 pub fn sea_at(u: &SeaState, shape: &SeaShape, xz: [f32; 2], footprint: f32) -> SeaSample {
-    let w0 = u.wave[0];
-    let mut gain = 1.0f32; // scene_shelter: no land in the swell's path
-    let mut depth = shape.shelf;
-    let mut ratio = 1.0f32;
-    let mut rho = 1.0f32;
-    let mut stretch = 0.0f32;
-    let r = shape.square_distance(xz);
-    if r > 0.0 {
-        let k0 = sea_wavenumber(w0[2], shape.shelf);
-        depth = shape.depth_far(r);
-        let kd = sea_wavenumber(w0[2], depth);
-        let n0 = 0.5 + k0 * shape.shelf / (2.0 * k0 * shape.shelf).sinh();
-        let nd = 0.5 + kd * depth / (2.0 * kd * depth).sinh();
-        gain *= (kd * n0 / (k0 * nd)).sqrt();
-        ratio = kd / k0;
-        let out = (-0.5 * shape.domain - xz[1]).max(0.0);
-        if out > 0.0 {
-            let span = out.min(FAR_RAMP);
-            for j in 0..8 {
-                stretch += 1.0 - sea_wavenumber(w0[2], shape.depth_far((j as f32 + 0.5) * span / 8.0)) / k0;
-            }
-            rho = sea_wavenumber(w0[2], shape.depth_far(out)) / k0;
-            stretch = stretch * span / 8.0 + (out - span) * (1.0 - rho);
-        }
-    }
-    let p = [xz[0], xz[1] + stretch];
-
-    let f2 = footprint * footprint;
-    let mut z = [0.0f32; 2];
-    let mut zx = [0.0f32; 2];
-    let mut zz = [0.0f32; 2];
-    let mut lin = [0.0f32; 3];
-    let mut lost = 0.0f32;
-    let mut vel = [0.0f32; 2];
-    for i in 0..SWELL_COUNT {
-        let w = u.wave[i];
-        let a = u.amp[i];
-        let kv = [w[0], rho * w[1]];
-        let k2 = kv[0] * kv[0] + kv[1] * kv[1];
-        let keep = (-0.5 * k2 * f2).exp();
-        let phase = w[0] * p[0] + w[1] * p[1] + w[3];
-        let e = [a[0] * phase.cos(), a[0] * phase.sin()];
-        z = [z[0] + e[0], z[1] + e[1]];
-        zx = [zx[0] + kv[0] * -e[1], zx[1] + kv[0] * e[0]];
-        zz = [zz[0] + kv[1] * -e[1], zz[1] + kv[1] * e[0]];
-        lin = [lin[0] + e[0] * keep, lin[1] - e[1] * kv[0] * keep, lin[2] - e[1] * kv[1] * keep];
-        lost += 0.5 * a[0] * a[0] * k2 * (1.0 - keep * keep);
-        vel = [vel[0] + e[0] * keep * a[1] * a[2], vel[1] + e[0] * keep * a[1] * a[3]];
-    }
-    let amp = (z[0] * z[0] + z[1] * z[1]).sqrt();
-    if amp < 1e-6 {
-        return SeaSample {
-            height: lin[0] * gain,
-            slope: [lin[1] * gain, lin[2] * gain],
-            lost: lost * gain * gain,
-            velocity: [vel[0] * gain, vel[1] * gain],
-        };
-    }
-    let k_rim = (w0[0] * w0[0] + w0[1] * w0[1]).sqrt();
-    let (sa, sb) = swell_shape(2.0 * amp * gain, k_rim * ratio, depth);
-    let c = [z[0] / amp, z[1] / amp];
-    let d_a = [c[0] * zx[0] + c[1] * zx[1], c[0] * zz[0] + c[1] * zz[1]];
-    let d_phase = [(c[0] * zx[1] - c[1] * zx[0]) / amp, (c[0] * zz[1] - c[1] * zz[0]) / amp];
-    let weight = [sa[1], sa[2], sb[0], sb[1], sb[2]];
-    let mut s = [lin[0] * sa[0], lin[1] * sa[0], lin[2] * sa[0], lost * sa[0] * sa[0]];
-    let kc = (w0[0] * w0[0] + (rho * w0[1]) * (rho * w0[1])).sqrt();
-    let e1 = (-0.5 * kc * kc * f2).exp();
-    let e2 = e1 * e1;
-    let mut keep = e2 * e2;
-    let mut rise = keep * e1;
-    let mut h = [c[0] * c[0] - c[1] * c[1], 2.0 * c[0] * c[1]];
-    for (j, &wn) in weight.iter().enumerate() {
-        let n = (j + 2) as f32;
-        s[0] += amp * h[0] * (wn * keep);
-        s[1] += (d_a[0] * h[0] - n * amp * h[1] * d_phase[0]) * (wn * keep);
-        s[2] += (d_a[1] * h[0] - n * amp * h[1] * d_phase[1]) * (wn * keep);
-        s[3] += 0.5 * (amp * wn) * (amp * wn) * n * n * kc * kc * (1.0 - keep * keep);
-        h = [h[0] * c[0] - h[1] * c[1], h[1] * c[0] + h[0] * c[1]];
-        keep *= rise;
-        rise *= e2;
-    }
-    let a0 = u.amp[0];
-    let kd = (d_phase[0] * d_phase[0] + d_phase[1] * d_phase[1]).sqrt();
-    let along = if kd > 0.5 * kc && kd < 2.0 * kc {
-        [d_phase[0] / kd.max(1e-6), d_phase[1] / kd.max(1e-6)]
-    } else {
-        u.heading
-    };
-    let v = [
-        sa[0] * vel[0] + (s[0] - sa[0] * lin[0]) * a0[1] * along[0],
-        sa[0] * vel[1] + (s[0] - sa[0] * lin[0]) * a0[1] * along[1],
-    ];
-    SeaSample {
-        height: s[0] * gain,
-        slope: [s[1] * gain, s[2] * gain],
-        lost: s[3] * gain * gain,
-        velocity: [v[0] * gain, v[1] * gain],
-    }
+    let s = sf_water::local_swell::sea_at(shape.domain, shape.shelf, shape.far, u.heading, &u.wave, &u.amp, xz, footprint);
+    SeaSample { height: s.height, slope: s.slope, lost: s.lost, velocity: s.velocity }
 }

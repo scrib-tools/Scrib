@@ -1,0 +1,86 @@
+// The coast the shore window, the water level map and the joins are tried on (`water-seams.md` "The test level
+// `level-coast`", J1; scene `level-coast`). Places are (x east, z south), heights y, metres. Drawn through the terrain
+// (`land_draw: Terrain`, `shore-sim.md` C1): the ground layers are terrain layer records (grass plain, sand beach, rock
+// headland). One more rock, mound or river point is one more line below.
+//
+// The sea stands at y 0 in the west, its swell from the west (wind toward +x). A 400 m beach runs north-south along
+// x 0, 1:40 from -4 m (x -160) to 2 m (x 80), then up the dune foot to the grass plain at 3 m (x 100). At its north
+// end (z -200) a rocky headland runs out to the west into the sea, ending in a sea stack. East of the beach the plain
+// rises to a hill at 5 m with a lake (x 195, z 110); a 12 m river leaves the lake at x 170, runs west through the
+// plain and the beach and ends at its mouth in the shore window (x 9, z 112).
+(
+    name: "coast-lab",
+    description: "A 400 m sand beach turning round a rocky headland on a westerly swell, a lake at 5 m and a 12 m river across the plain and beach to a mouth in a 72 m shore window; land drawn through the terrain (grass, sand, rock layers)",
+    cameras: [
+        (name: "mouth", eye: (35, 3.2, 130), target: (0, 0.3, 112)),
+        (name: "upstream", eye: (215, 10.5, 100), target: (176, 4.8, 110)),
+        (name: "along-beach", eye: (36, 3.0, 60), target: (12, 0.5, -60)),
+        (name: "headland", eye: (60, 20, -110), target: (0, 4, -202)),
+        (name: "under", eye: (-100, -1.2, 60), target: (-70, -0.5, 70)),
+        (name: "open-sea", eye: (-170, 5, 40), target: (0, 1.5, 60)),
+        (name: "overview", eye: (120, 100, 230), target: (50, 2, 40)),
+    ],
+    spawns: [(name: "start", at: (26, 0.9, 132), yaw: 90)],
+    hour: 10.0,
+    weather: "clear",
+    sea: (level: 0, wind: 12, toward: (1, 0), cell: 1.0),
+    // The shore window sits on the beach at the river mouth: seaward towards -x, its inland rim at x 26.
+    shore: Some((at: (-10, 110))),
+    land_draw: Terrain,
+    objects: [
+        // Two loose crates on the dry sand near the spawn, to float in the river mouth and the surf.
+        (name: "crate-a", shape: Box(size: (0.7, 0.7, 0.7)), at: (28, 0.95, 124), material: Yellow, dynamic: Some(50.0)),
+        (name: "crate-b", shape: Box(size: (0.7, 0.7, 0.7)), at: (32, 1.05, 118), yaw: 25, material: Yellow, dynamic: Some(50.0)),
+    ],
+    land: (
+        at: (50, -20), size: (500, 480), height: 3, rough: (0.06, 4), cell: 0.75, material: Yellow, rock_material: Grey,
+        ground_layer: "tx_ai_grass_01", rock_layer: "tx_ac_rock_01",
+        shapes: [
+            // The beach: one course as wide as the land along z, its bed the shore profile (nearly flat across
+            // z: bank 0.002). 1:40 from -4 m at x -160 to the waterline (x 0) and on up to 2 m at x 80, the dune
+            // foot up to the plain at 3 m (x 100); seaward it steepens to 9 m at the west edge.
+            Course(bank: 0.002, layer: "tx_sand_01", points: [
+                (at: (-200, -20), bed: -9, half: 240), (at: (-160, -20), bed: -4, half: 240),
+                (at: (-120, -20), bed: -3, half: 240), (at: (-80, -20), bed: -2, half: 240),
+                (at: (-40, -20), bed: -1, half: 240), (at: (0, -20), bed: 0, half: 240),
+                (at: (40, -20), bed: 1, half: 240), (at: (80, -20), bed: 2, half: 240),
+                (at: (100, -20), bed: 3, half: 240),
+            ]),
+            // The hill the lake sits on: 8.5 m at its top, meeting the grass plain (3 m) 70 m out.
+            Mound(at: (200, 105), radius: 80, top: 8.5, bank: 0.18, layer: "tx_ai_grass_01"),
+            // The lake: a broad hollow cut into the hill, water resting at 5 m.
+            Hollow(at: (195, 110), radius: 35, floor: 2.5, bank: 0.35),
+            // The 12 m river (half 6), from the lake's outlet down the hill and across the plain and the beach to
+            // its mouth in the shore window on the beach (x 9, z 112, 9 m from the waterline); bank 0.5 gives its
+            // 1.5 m side walls. Its mouth pool lies inside the drain disc (x 2..16): just outside it the beach is
+            // above the held level 0, so the network does not leak into the sea's bed.
+            Course(bank: 0.5, points: [
+                (at: (170, 110), bed: 4.35, half: 9), (at: (155, 110), bed: 3.1, half: 7), (at: (142, 109), bed: 2.2, half: 6.5),
+                (at: (128, 108), bed: 1.8, half: 6), (at: (110, 105), bed: 1.45, half: 6), (at: (90, 104), bed: 1.05, half: 6),
+                (at: (70, 106), bed: 0.65, half: 6), (at: (50, 108), bed: 0.3, half: 6), (at: (30, 110), bed: 0.1, half: 6),
+                (at: (22, 111), bed: 0.0, half: 6), (at: (15, 112), bed: -0.12, half: 6), (at: (9, 112), bed: -0.4, half: 6),
+            ]),
+            // The rocky headland at the north end: a chain of rock-shouldered knolls running west into the sea.
+            Mound(at: (60, -190), radius: 30, top: 8, bank: 0.6, layer: "tx_ac_rock_01"),
+            Mound(at: (20, -200), radius: 26, top: 7, bank: 0.6, layer: "tx_ac_rock_01"),
+            Mound(at: (-20, -205), radius: 24, top: 6, bank: 0.6, layer: "tx_ac_rock_01"),
+            Mound(at: (-55, -208), radius: 20, top: 5, bank: 0.6, layer: "tx_ac_rock_01"),
+            Mound(at: (-85, -212), radius: 16, top: 3.8, bank: 0.55, layer: "tx_ac_rock_01"),
+            // The sea stack off its tip.
+            Mound(at: (-105, -216), radius: 8, top: 2.5, bank: 0.5, layer: "tx_ac_rock_01"),
+        ],
+        rocks: [
+            // Along the headland.
+            (at: (60, -190), up: 2.5, half: (5, 4), yaw: 20), (at: (38, -195), up: 2.2, half: (4.5, 3.5), yaw: 60),
+            (at: (18, -201), up: 2.4, half: (5, 4), yaw: 10), (at: (-4, -203), up: 2.0, half: (4, 3.5), yaw: 80),
+            (at: (-24, -206), up: 2.2, half: (4.5, 3.5), yaw: 40), (at: (-42, -207), up: 1.9, half: (4, 3), yaw: 120),
+            (at: (-58, -209), up: 2.0, half: (3.8, 3), yaw: 70), (at: (-72, -211), up: 1.7, half: (3.5, 2.8), yaw: 30),
+            (at: (-86, -213), up: 1.6, half: (3, 2.6), yaw: 100), (at: (-105, -216), up: 1.4, half: (2.6, 2.2), yaw: 50),
+        ],
+        water: (
+            cell: 1.0,
+            springs: [(at: (195, 110), radius: 12, discharge: 3.0)],
+            drains: [(at: (9, 112), radius: 7, level: 0.0)],
+        ),
+    ),
+)

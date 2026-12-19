@@ -19,6 +19,9 @@ import bevy_render::view::View;
 @group(0) @binding(5) var shore_field: texture_2d<f32>;
 @group(0) @binding(6) var shore_sampler: sampler;
 @group(0) @binding(7) var shore_bed: texture_2d<f32>;
+// The water level map, the same surface the water draw draws (M4).
+@group(0) @binding(8) var level_map_a: texture_2d_array<f32>;
+@group(0) @binding(9) var level_map_b: texture_2d_array<f32>;
 
 @fragment
 fn waterline_grid(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
@@ -28,6 +31,6 @@ fn waterline_grid(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let w = view.world_from_clip * vec4(ndc, 1.0, 1.0);
     let p0 = w.xyz / w.w;
     let steps = u32(max(medium.line.z, 0.0));
-    let s = waterline_s(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, p0, steps, view.world_position.xz);
+    let s = waterline_s(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, level_map_a, level_map_b, p0, steps, view.world_position.xz);
     return vec4(s, 0.0, 0.0, 1.0);
 }

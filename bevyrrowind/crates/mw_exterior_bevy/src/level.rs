@@ -83,11 +83,17 @@ mod creature_lab_reach_tests;
 pub mod texture_stream_lab;
 pub mod water_lab;
 pub mod land;
+pub mod shore;
+pub mod terrain;
 pub mod standing;
 #[cfg(test)]
 mod land_tests;
 #[cfg(test)]
+mod terrain_tests;
+#[cfg(test)]
 mod beach_lab_tests;
+#[cfg(test)]
+mod coast_lab_tests;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
@@ -321,6 +327,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     day::add(app, &setup.worldspace);
     land::add(app, &setup.level, &setup.worldspace, store);
+    shore::add(app, &setup.level);
     standing::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);

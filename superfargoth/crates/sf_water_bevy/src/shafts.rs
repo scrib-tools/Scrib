@@ -389,6 +389,9 @@ pub(crate) fn inject_layout() -> BindGroupLayoutDescriptor {
                 texture_3d(filtered),
                 sampler(SamplerBindingType::Filtering),
                 texture_storage_3d(SHAFTS_FORMAT, StorageTextureAccess::WriteOnly),
+                // The water level map's channels A and B (M4): `textureLoad`, unfiltered.
+                texture_2d_array(TextureSampleType::Float { filterable: false }),
+                texture_2d_array(TextureSampleType::Float { filterable: false }),
             ),
         ),
     )
@@ -571,6 +574,7 @@ pub(crate) fn prepare(
             let i = state.images?;
             let get = |id| inputs.images.get(id);
             let (caustics, disp, slopes, shore, bed) = (get(i.caustics)?, get(i.displacement)?, get(i.slopes)?, get(i.shore)?, get(i.shore_bed)?);
+            let (map_a, map_b) = (get(i.level_map_a)?, get(i.level_map_b)?);
             let cookie = body.cookie.and_then(|id| inputs.images.get(id)).unwrap_or(&inputs.fallback.d2);
             let size = frame.froxels.size;
             let (volume, history) = gpu.views.entry(entity).or_insert((None, ShaftsHistory::default()));
@@ -609,6 +613,8 @@ pub(crate) fn prepare(
                     read,
                     &p.linear,
                     write,
+                    &map_a.texture_view,
+                    &map_b.texture_view,
                 )),
             );
             let integrate = device.create_bind_group(

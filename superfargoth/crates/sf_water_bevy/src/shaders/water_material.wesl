@@ -5,7 +5,9 @@
 // `WATER_FLOW` (its mesh carries the flow attribute) the ripples ride the river's flow (two-phase
 // flow-advected normals, Vlachos 2010) and fast water foams, and with its ribbon coordinates too
 // (`WATER_RIBBON`) the ripples are the river's own (`sf_water::flow_normals`), not the sea's; without them (`WATER_CURRENT`: one mesh
-// for lakes, rivers and deltas) the same ripples follow the current itself and calm down with it; with `WATER_RIVERNESS` (its mesh carries
+// for lakes, rivers and deltas) the same ripples follow the current itself and calm down with it; the clipmap
+// (`WATER_MAP_FLOW`, J5) reads that current, the rivers' ripples and speed foam from the water level map's channel
+// B instead of a mesh attribute, so rest bodies drawn through the map keep RF-6's look; with `WATER_RIVERNESS` (its mesh carries
 // the river-ness attribute) a river thins out over its join so the water it joins shows; with `WATER_FALL` (a falling sheet,
 // `fall.rs`) the river's look at the lip turns into falling water as the sheet turns down.
 // Fragment: wave normals from the mip-filtered slopes (the variance the mips lose widens the
@@ -18,7 +20,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, medium_at_infinity, mirror_share, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -27,6 +29,8 @@ import bevy_pbr::render::shadows::fetch_directional_shadow;
 @if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::mesh_view_bindings::globals;
 @if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::utils::interleaved_gradient_noise;
 import package::shaders::water_foam::{carry_mix, foam_look, re_foam_amount, re_foam_cover, re_foam_detail, re_foam_thickness, re_roll_slope, re_whitewater_cover, tier_weight};
+import super::water_foam_swash::{FoamInput, FoamLight, foam_input_load, foam_shade, foam_surface};
+import super::water_shore::sample_smooth;
 @if(WATER_FALL) import package::shaders::water_fall::{Strands, fall_air, fall_strands, fall_torn};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
@@ -55,7 +59,7 @@ import bevy_pbr::render::clustered_forward::{view_fragment_cluster_index, unpack
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var caustics_array: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(115) var caustics_sampler: sampler;
 // The rivers' own ripples (FL-2, `sf_water::flow_normals`: slopes RG, foam mask B), repeat + anisotropic.
-@if(WATER_RIBBON || WATER_CURRENT) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ripples: texture_2d<f32>;
+@if(WATER_RIBBON || WATER_CURRENT || WATER_MAP_FLOW) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ripples: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(118) var foam_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(117) var ripples_sampler: sampler;
 // The carried foam (`water_foam_field.wesl`): near and far layer of (all foam, its fresh part, level, depth).
@@ -102,6 +106,23 @@ fn carried_at(xz: vec2<f32>, level: f32) -> Carried {
 
 // What bodies change about the water at rest (`water_reactive.wesl`): (height, slope XZ, the resting level).
 @group(constants::MATERIAL_BIND_GROUP) @binding(120) var reacting: texture_2d<f32>;
+// The water level map (M4, `sf_water_bevy::level_map`): channel A (level, ground, weight, body index; Rgba32Float) and
+// channel B (flow x, flow z, foam, sea share S; Rgba16Float), read with `textureLoad` (`water_common.wesl`).
+@group(constants::MATERIAL_BIND_GROUP) @binding(121) var level_map_a: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(122) var level_map_b: texture_2d_array<f32>;
+// The shore window's full-resolution simulation look inputs (F1, `foam_swash.rs`): foam, drift, slope and rollers,
+// read with the linear clamp sampler (the drift with `textureLoad`); then Swash's baked foam look-up maps (F1) with
+// the repeat, linear, mip-mapped sampler (the one the lace image carries).
+@group(constants::MATERIAL_BIND_GROUP) @binding(123) var foam_look_foam: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(124) var foam_look_drift: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(125) var foam_look_slope: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(126) var foam_look_rollers: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(127) var foam_look_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(128) var foam_swash_lace: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(129) var foam_swash_raft: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(130) var foam_swash_dome: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(131) var foam_swash_response: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(132) var foam_swash_sampler: sampler;
 
 // (Height, slope XZ) of the disturbance at `xz` on the water whose rest level is `level` (render space): 0 past the window, and on
 // a water that lies over or under the one it was made on.
@@ -160,9 +181,10 @@ struct WaterVarying {
 fn vertex(v: WaterVertex) -> WaterVarying {
     let camera = view.world_position.xz;
     let x0 = clipmap_xz(water, v.position.xz, v.position.y, camera);
-    // FFT cascades, plus the shore waves where the swell fades (W-GERSTNER); the waterline grid
-    // samples the same function (U4a).
-    let p = surface_at(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, x0, camera);
+    let ring = min(u32(v.position.y + 0.5), max(u32(water.clip.z), 1u) - 1u);
+    // FFT cascades, plus the shore waves where the swell fades (W-GERSTNER), around the water level map (M4):
+    // the window's sim surface inside, the sea's function outside; the waterline grid samples the same function (U4a).
+    let p = surface_at(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, level_map_a, level_map_b, x0, camera, ring_spacing(water, ring));
     var out: WaterVarying;
     out.world_position = vec4(p.xyz, 1.0);
     // Wakes raise it, but not close to the camera: the waterline on the lens is found without them.
@@ -388,6 +410,86 @@ fn environment_along(P: vec3<f32>, dir: vec3<f32>, perceptual_roughness: f32, fr
     return out;
 }
 
+// Swash's foam look inside the shore window (F1, `foam_swash.rs`; shore-sim.md): Swash's `foam_surface` + `foam_shade`
+// on the window's simulation textures (`foam`, `drift`, `slope`, `rollers`), lit by our key light, shadow, ambient and
+// environment map. Premultiplied radiance (rgb) and coverage (a); zero outside the window's mask or without a window.
+// The window's self-shadow of the water (`water_shade`) and its occlusion map are not here (Map corrections, F1).
+fn swash_foam_look(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, depth: f32, normal: vec3<f32>, view_dir: vec3<f32>, frag: vec2<f32>, world: vec4<f32>) -> vec4<f32> {
+    let frame = water.shore_frame;
+    let fade = water.foam_look7.y;
+    if frame.z <= 0.0 || frame.w <= 0.0 || fade <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let axes = water.shore_axes;
+    let ex = vec2<f32>(axes.x, axes.y);
+    let ez = vec2<f32>(axes.z, axes.w);
+    let d = xz - frame.xy;
+    let local = vec2<f32>(dot(d, ex), dot(d, ez));
+    let spread = 0.5 * frame.z - max(abs(local.x), abs(local.y));
+    let k = smoothstep(0.1, 3.0, spread) * fade;
+    if k <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    let domain = frame.z;
+    let cells = frame.w;
+    let uv = local / domain + 0.5;
+    // The drift and lace pattern live in the solver's local axes on a fixed world origin (render space): a grid move
+    // carries the cells' drift, so the pattern stays put (`swash foam_input`).
+    let lxz = vec2<f32>(dot(xz, ex), dot(xz, ez));
+    var i: FoamInput = foam_input_load(foam_look_foam, foam_look_drift, foam_look_sampler, uv, cells / domain, lxz, water.foam_look7.x);
+    i.density *= k;
+    i.densitySlope *= k;
+    // Roller velocity (m/s) and the local breaking intensity, as Swash `surface_at` + `water_carrier`.
+    let roll = sample_smooth(foam_look_rollers, foam_look_sampler, uv);
+    let carrier = roll.xy / max(roll.w, 0.01);
+    let slope_tex = textureSampleLevel(foam_look_slope, foam_look_sampler, uv, 0.0);
+    i.roller = vec3<f32>(carrier, slope_tex.z * k);
+    i.depth = depth;
+    i.dx = dx;
+    i.dy = dy;
+    // The key light: the brightest directional light (pre-exposure illuminance, as Bevy uses it), as the sand look (C4).
+    var li = 0xffffffffu;
+    var best = 0.0;
+    for (var n = 0u; n < lights.n_directional_lights; n += 1u) {
+        let c = lights.directional_lights[n].color.rgb;
+        let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+        if lum > best {
+            best = lum;
+            li = n;
+        }
+    }
+    var sun_dir = vec3<f32>(0.0, 1.0, 0.0);
+    var sun_light = vec3<f32>(0.0);
+    if li != 0xffffffffu {
+        let light = lights.directional_lights[li];
+        sun_dir = light.direction_to_light.xyz;
+        var shadow = 1.0;
+        if (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), world);
+            shadow = fetch_directional_shadow(li, world, normal, view_z, frag);
+        }
+        sun_light = light.color.rgb * shadow;
+    }
+    var sky_light = lights.ambient_color.rgb;
+    @if(ENVIRONMENT_MAP) {
+        var layer: LayerLightingInput;
+        layer.N = normal;
+        layer.R = normal;
+        layer.NdotV = 1.0;
+        layer.perceptual_roughness = 1.0;
+        layer.roughness = 1.0;
+        let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), world);
+        var ranges = unpack_clusterable_object_index_ranges(view_fragment_cluster_index(frag, view_z, false));
+        sky_light += environment_map::compute_radiances(layer, &ranges, world.xyz, false).irradiance;
+    }
+    let sun = select(sun_dir, vec3<f32>(0.0, 1.0, 0.0), length(sun_dir) < 1e-5);
+    i.sun = sun;
+    i.view = view_dir;
+    i.time = water.misc2.x;
+    let froth = foam_surface(foam_swash_lace, foam_swash_raft, foam_swash_dome, foam_swash_response, foam_swash_sampler, i);
+    return foam_shade(froth, normal, view_dir, FoamLight(sun, sun_light, sky_light));
+}
+
 // SSPR at the wave-perturbed reflection (W-SSPR): the reflected ray R is looked up at the screen
 // pixel of its mirror direction (sf_water::sspr::lookup_direction; a flat surface reads its own
 // pixel), blurred vertically with roughness (glossy water stretches reflections along the view).
@@ -429,7 +531,7 @@ fn flow_phases(t: f32) -> vec4<f32> {
 }
 
 // The river's own ripples (FL-2, RF-3; CPU twins in `sf_water::flow_normals`).
-@if(WATER_RIBBON || WATER_CURRENT)
+@if(WATER_RIBBON || WATER_CURRENT || WATER_MAP_FLOW)
 struct Ripples {
     // The slope across and along the river, in texture units.
     slope: vec2<f32>,
@@ -440,7 +542,7 @@ struct Ripples {
 }
 
 // How alike two patches `separation` tiles apart are (`flow_normals::correlation`, `FLOW_CORRELATION`).
-@if(WATER_RIBBON || WATER_CURRENT)
+@if(WATER_RIBBON || WATER_CURRENT || WATER_MAP_FLOW)
 fn ripple_correlation(separation: f32) -> f32 {
     return exp(-abs(separation) / 0.05);
 }
@@ -448,7 +550,7 @@ fn ripple_correlation(separation: f32) -> f32 {
 // One layer at ribbon point `at` (m; its pixel derivatives `dx`, `dy`), `scale` tiles per metre, the drift's way
 // so far `drifted` (tiles along): two copies half a cycle apart, each carried at `speed` within its cycle
 // (`flow_normals::offset`), blended by `weights` at an even contrast (`gain`).
-@if(WATER_RIBBON || WATER_CURRENT)
+@if(WATER_RIBBON || WATER_CURRENT || WATER_MAP_FLOW)
 fn ripple_layer(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, scale: vec2<f32>, drifted: f32, t: f32, speed: f32) -> Ripples {
     let a = fract(t);
     let x = 1.0 - abs(1.0 - 2.0 * a);
@@ -469,7 +571,7 @@ fn ripple_layer(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, scale: vec2<f32>, d
 
 // Both layers at `place` (m; its pixel derivatives `dx`, `dy`) laid along direction `k` of `water.flow6.x` (twin
 // `flow_normals::heading`): the ribbon's ripples on a straight river running that way.
-@if(WATER_CURRENT)
+@if(WATER_CURRENT || WATER_MAP_FLOW)
 struct HeadingRipples {
     // Render-space slopes of both layers, and of the broad one alone.
     both: vec2<f32>,
@@ -477,7 +579,7 @@ struct HeadingRipples {
     lost: f32,
 }
 
-@if(WATER_CURRENT)
+@if(WATER_CURRENT || WATER_MAP_FLOW)
 fn heading_ripples(k: f32, place: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: f32, moving: f32) -> HeadingRipples {
     let turn = 6.2831853 * k / water.flow6.x;
     let along = vec2(cos(turn), sin(turn));
@@ -616,9 +718,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     if sh.x < -max(2.0, water.swash3.x) {
         discard;
     }
-    let scales = shore_scales(water, sh.xy);
+    let scales = shore_scales(water, sh.xy, in.lagrangian);
     // The normal keeps wind wavelets up to the shoreline where the displacement settles (W-SHORE).
-    let nscales = shore_normal_scales(water, sh.xy);
+    let nscales = shore_normal_scales(water, sh.xy, in.lagrangian);
     let look = look_at(in.world_position.xz);
     let to_camera = camera - in.world_position.xyz;
     let d = length(to_camera);
@@ -630,6 +732,13 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // aliasing (Bruneton 2010, simplified).
     let pixel = 2.0 / (view.clip_from_view[1][1] * view.main_pass_viewport.w);
     let footprint = d * pixel / max(abs(V.y), 0.06);
+    // The water level map at the pixel's footprint (M4): its weight, sea share `S`, flow and foam where the sim window
+    // owns the water. `S` scales the analytic sea's own look (waves, shore foam); F1 brings the window's full-resolution
+    // look inputs here.
+    let ms = map_sample(level_map_a, level_map_b, water, in.lagrangian, footprint);
+    let sea_look = mix(1.0, ms.sea_share, ms.weight);
+    let look_scales = scales * sea_look;
+    let look_nscales = nscales * sea_look;
     // River flow (`WATER_FLOW`): the slopes are read twice, upstream of the point by the distance the
     // water carried each phase's ripples, and cross-faded (Vlachos 2010); the phase is shifted per
     // point by a smooth noise fixed to the water's points so the cross-fade never pulses in step.
@@ -650,6 +759,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             taps = 2u;
         }
     }
+    // The map's current on the clipmap (`WATER_MAP_FLOW`, J5): rest bodies and the shore window write the flow in
+    // channel B (world XZ m/s); where the map owns the water (weight) the heading ripples and speed foam below
+    // are RF-6's look, read from the map instead of a mesh attribute. Zero outside the map.
+    @if(WATER_MAP_FLOW) let map_flow = ms.flow * ms.weight;
+    @if(WATER_MAP_FLOW) speed = length(map_flow);
     var s = vec4(0.0);
     // The longer cascades' slopes (all but the finest, which the caustics are drawn from): the
     // swell term of the caustics lookup (U5c).
@@ -680,24 +794,41 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             mask = broad.mask;
         }
     }
-    // Without ribbon coordinates (one mesh for a whole network) the same ripples are laid along the two of a fixed set of
-    // directions nearest to the current (twins `flow_normals::headings`, `current_share`), and the wind's small waves take over
-    // as the current calms down. Both mixes keep the contrast: the shares' squares sum to 1.
-    @if(WATER_CURRENT) var own = vec2(0.0);
-    @if(WATER_CURRENT) var own_long = vec2(0.0);
-    @if(WATER_CURRENT) var own_lost = 0.0;
-    @if(WATER_CURRENT) var share = 0.0;
-    @if(WATER_CURRENT) {
-        share = smoothstep(0.0, water.flow6.y, speed) * step(0.5, water.flow3.z);
+    // Without ribbon coordinates (one mesh for a whole network, or the clipmap's map water) the same ripples are laid
+    // along the two of a fixed set of directions nearest to the current (twins `flow_normals::headings`,
+    // `current_share`), and the wind's small waves take over as the current calms down. Both mixes keep the
+    // contrast: the shares' squares sum to 1.
+    @if(WATER_CURRENT || WATER_MAP_FLOW) var own = vec2(0.0);
+    @if(WATER_CURRENT || WATER_MAP_FLOW) var own_long = vec2(0.0);
+    @if(WATER_CURRENT || WATER_MAP_FLOW) var own_lost = 0.0;
+    @if(WATER_CURRENT || WATER_MAP_FLOW) var share = 0.0;
+    @if(WATER_CURRENT || WATER_MAP_FLOW) {
+        // The current and the place its ripple pattern is anchored to: the mesh's flow attribute and its own
+        // origin-relative place (`WATER_CURRENT`), or the map's flow and the Lagrangian point (`WATER_MAP_FLOW`).
+        var current = vec2<f32>(0.0);
+        var place = in.lagrangian;
+        var pdx = foam_dx;
+        var pdy = foam_dy;
+        @if(WATER_CURRENT) {
+            current = in.flow;
+            place = in.place;
+            pdx = place_dx;
+            pdy = place_dy;
+        }
+        @if(WATER_MAP_FLOW) {
+            current = map_flow;
+        }
+        let current_speed = length(current);
+        share = smoothstep(0.0, water.flow6.y, current_speed) * step(0.5, water.flow3.z);
         if share > 0.0 {
-            let noise = sw_noise(fract((water.shore3.zw + in.lagrangian) / 1024.0), u32(max(water.flow2.x, 1.0)), FLOW_NOISE_SEED);
+            let noise = sw_noise(fract((water.shore3.zw + place) / 1024.0), u32(max(water.flow2.x, 1.0)), FLOW_NOISE_SEED);
             let t = water.flow.x / max(water.flow.y, 1e-3) + water.flow.w * noise;
-            let turn = fract(atan2(in.flow.y, in.flow.x) / 6.2831853) * water.flow6.x;
+            let turn = fract(atan2(current.y, current.x) / 6.2831853) * water.flow6.x;
             let b = smoothstep(0.0, 1.0, fract(turn));
             let mixed = vec2(1.0 - b, b) / length(vec2(1.0 - b, b));
             let k = floor(turn) % water.flow6.x;
-            let one = heading_ripples(k, in.place, place_dx, place_dy, t, speed * water.flow.z);
-            let two = heading_ripples((k + 1.0) % water.flow6.x, in.place, place_dx, place_dy, t, speed * water.flow.z);
+            let one = heading_ripples(k, place, pdx, pdy, t, current_speed * water.flow.z);
+            let two = heading_ripples((k + 1.0) % water.flow6.x, place, pdx, pdy, t, current_speed * water.flow.z);
             own = mixed.x * one.both + mixed.y * two.both;
             own_long = mixed.x * one.long + mixed.y * two.long;
             own_lost = max(one.lost, two.lost);
@@ -710,15 +841,15 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     for (var c = 0u; c < n_cascades; c++) {
         let texel = water.sizes[c] / res;
         let lod = clamp(log2(max(footprint / texel, 1e-3)), 0.0, top);
-        lost += smoothstep(0.0, 4.0, lod) * cascade_scale(c, nscales);
+        lost += smoothstep(0.0, 4.0, lod) * cascade_scale(c, look_nscales);
         for (var k = 0u; k < taps; k++) {
             let uv = cascade_uv(water, c, in.lagrangian + offsets[k]);
-            let tap = weights[k] * cascade_scale(c, nscales) * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
+            let tap = weights[k] * cascade_scale(c, look_nscales) * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
             s += tap;
             s_long += select(vec2(0.0), tap.xy, c + 1u < n_cascades);
             // Whitecaps from the long cascades only (the short ones fold constantly at chop scale).
             // (The displacement has no mips: foam fades out once it would alias.)
-            whitecap += weights[k] * f32(c < 2u) * textureSampleLevel(displacement, wave_sampler, uv, i32(c), 0.0).w * scales.x * (1.0 - smoothstep(2.0, 5.0, lod));
+            whitecap += weights[k] * f32(c < 2u) * textureSampleLevel(displacement, wave_sampler, uv, i32(c), 0.0).w * look_scales.x * (1.0 - smoothstep(2.0, 5.0, lod));
         }
     }
     @if(WATER_CURRENT) {
@@ -727,13 +858,16 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         lost = mix(lost, own_lost, share * share);
     }
     // Fast water is rougher: the ripples' slopes strengthen with speed up to the full foam speed.
-    @if(WATER_FLOW) {
+    @if(WATER_FLOW || WATER_MAP_FLOW) {
         s = vec4(s.xy * (1.0 + water.flow2.y * saturate(speed / max(water.flow2.w, 1e-3))), s.zw);
     }
     // Shore waves (W-GERSTNER): their analytic slopes, trains filtered out once a pixel's footprint
     // can't carry them (λ < 4 footprints).
     let gw = shore_waves(water, sh, shore_slope(water, shore_bed, shore_sampler, in.lagrangian), in.lagrangian, water.misc2.x, 3.14159265 / max(footprint, 1e-4));
-    s += gw.slope;
+    s += gw.slope * sea_look;
+    // The local swell around a shore square (S3b, `sea_at`): its slope at the pixel's footprint, where it owns the sea.
+    let lsw = local_swell_at(water.local_swell, in.lagrangian, footprint);
+    s += vec4<f32>(lsw.yz * sea_look, 0.0, 0.0);
     // Wakes and ripples of who is in the water, until a pixel spans several of their texels.
     var own_level = water.clip.w;
     @if(WATER_MESH) own_level = in.world_position.y;
@@ -829,16 +963,22 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // foam below unchanged (the A/B arm).
     let surf_on = water.shore3.y > 0.5;
     let trains = water.swash2.x > 0.0;
-    var foam = saturate(whitecap * look.whitecaps);
+    // The sim window's own foam (M4, map channel B) shows where the map owns the water.
+    let map_foam = saturate(ms.foam * ms.weight);
+    var foam = max(saturate(whitecap * look.whitecaps), map_foam);
     var foam_rgb = vec3(0.8);
     // FO-1 (`water.foam_look`): the sources below give a smooth amount, one function draws it.
     let textured = water.foam_look.x > 0.5;
     var foam_fresh = foam;
     var foam_rough = 0.9;
     var air = 0.0;
-    // White water on a fast river (`WATER_FLOW`): foam cover rising with the flow speed.
+    // White water on a fast river (`WATER_FLOW`): foam cover rising with the flow speed. On the clipmap
+    // (`WATER_MAP_FLOW`, J5) the speed is the map's current.
     @if(WATER_FLOW) {
         foam = max(foam, select(mask, 1.0, textured) * water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));
+    }
+    @if(WATER_MAP_FLOW) {
+        foam = max(foam, water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));
     }
     let band = water.misc2.y;
     if !(surf_on && trains) && sh.x < band && look.shore_foam > 0.0 {
@@ -849,7 +989,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         // The band follows the local wave energy (WA-6): the shore waves' breaking ratio, or without
         // them the open-water swell this openness would carry (no foam on calm or enclosed water).
         let breaking = select(sh.y * water.waves.x, gw.breaking, water.swash2.x > 0.0);
-        foam = max(foam, look.shore_foam * fade * (0.35 + 0.65 * wave * wave) * shore_foam_weight(breaking, water.shore3.x));
+        foam = max(foam, look.shore_foam * sea_look * fade * (0.35 + 0.65 * wave * wave) * shore_foam_weight(breaking, water.shore3.x));
     }
     if !surf_on && valid && path < 1e5 {
         let vertical = path * abs(V.y);
@@ -860,12 +1000,12 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         // cellular lace fixed to the water's Lagrangian points (it rides with the water) whose
         // width varies per wave; resolved lace fades to its mean once a pixel spans its cells.
         let vertical = select(1e6, path * abs(V.y), valid && path < 1e5);
-        let birth = select(0.0, surf_birth(water, gw.breaking) * saturate(look.shore_foam), trains);
+        let birth = select(0.0, surf_birth(water, gw.breaking) * saturate(look.shore_foam * sea_look), trains);
         let reach = look.contact * (1.0 + water.surf5.z);
         if textured {
             // The same breakers and water's edge without their lace (`detail` 0).
             let theta = atan2(gw.crest, gw.crest_cos);
-            let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam) * select(0.0, 1.0, trains), 0.0));
+            let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, 0.0, 0.5, saturate(look.shore_foam * sea_look) * select(0.0, 1.0, trains), 0.0));
             foam_fresh = (foam * foam + t.coverage * t.fresh) / max(foam + t.coverage, 1e-4);
             // The line on calm water is thin foam, torn by the texture; a breaker's edge keeps all of it.
             let edge = t.waterline * mix(water.foam_field4.y, 1.0, max(birth, swash_edge(water, gw.swash)));
@@ -884,7 +1024,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             let variation = sw_noise(fract(uv + shift), max(u32(cells) / 4u, 1u), 13u);
             let theta = atan2(gw.crest, gw.crest_cos);
             let detail = 1.0 - smoothstep(0.25, 1.0, footprint / cell_m);
-            let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, lace.x, variation, saturate(look.shore_foam) * select(0.0, 1.0, trains), detail));
+            let t = surf_foam(water, SurfInput(gw.breaking, theta, gw.swash, vertical, look.contact, lace.x, variation, saturate(look.shore_foam * sea_look) * select(0.0, 1.0, trains), detail));
             // Look by age: fresh foam dense and bright, aged foam thinner, translucent and tinted by
             // the body's hue (bubbles on water, not paint); the whitecaps keep their own colour.
             let age = 1.0 - t.fresh;
@@ -918,6 +1058,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
                 let seen = scene_point(in.position.xy, z).y;
                 let standing = smoothstep(0.5 * c.grain, 1.5 * c.grain, seen - c.bed);
                 var moves = saturate(sh.y * water.waves.x);
+                moves = max(moves, saturate(length(ms.flow) * water.foam_field3.w) * ms.weight);
                 @if(WATER_FLOW) moves = max(moves, saturate(speed * water.foam_field3.w));
                 moves = mix(water.foam_field4.x, 1.0, moves);
                 let line = 1.0 - smoothstep(0.0, look.contact, abs(in.world_position.y - seen));
@@ -932,10 +1073,12 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     @if(WATER_FALL) foam *= 1.0 - falls;
     // FO-3 RayEngine's foam (`water.foam.style`, `foam_look5.y`): the amount as RayEngine's (1 = covered, past it whitewater), the
     // roll's thickness and its slope from the pixel's neighbours (here, where the derivatives are taken in uniform control flow).
-    let rayengine = textured && water.foam_look5.y > 0.5;
+    let rayengine = textured && water.foam_look5.y > 0.5 && water.foam_look5.y < 1.5;
+    let swash_style = textured && water.foam_look5.y > 1.5;
     let re_amount = re_foam_amount(foam * water.foam_look4.z);
     let re_thick = select(0.0, re_foam_thickness(re_amount, water.foam_look5.w), rayengine);
     let re_roll = re_roll_slope(dpdx(re_thick), dpdy(re_thick), foam_dx, foam_dy);
+    var swash_foam = vec4<f32>(0.0);
     if textured {
         let amount = saturate(foam * water.foam_look4.z);
         foam = 0.0;
@@ -968,6 +1111,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
                 foam_rough = water.foam_look6.w;
                 N = normalize(N + select(-1.0, 1.0, is_front) * vec3(-re_roll.x, 0.0, -re_roll.y));
             }
+        } else if swash_style {
+            // F1: Swash's foam look from the shore window's simulation; composited over the finished water below.
+            swash_foam = swash_foam_look(in.lagrangian, foam_dx, foam_dy, max(ms.level - ms.ground, 0.0), N, V, in.position.xy, in.world_position);
         } else if amount > 1e-3 {
             let f = foam_look(water, foam_texture, ripples_sampler, in.lagrangian, foam_dx, foam_dy, carried, shares, copies, amount, foam_fresh, V);
             foam = f.cover;
@@ -1047,6 +1193,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
         let medium = medium_at_infinity(look.absorption, look.scattering, water.below.rgb) * view.exposure;
         var below = sn.x * medium + (1.0 - sn.x) * air;
+        if swash_foam.w > 0.0 {
+            below = below * (1.0 - swash_foam.w) + view.exposure * swash_foam.rgb;
+        }
         if foam > 0.0 {
             pbr.material.base_color = vec4(foam_rgb, 1.0);
             below = mix(below, apply_pbr_lighting(pbr).rgb, foam);
@@ -1101,6 +1250,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     if water.reflection.y > 0.0 && is_front && valid {
         var hit = sspr_sample(N, V, pbr.material.perceptual_roughness) * (1.0 - foam);
         @if(WATER_MESH) hit *= mirror_share(in.world_position.y - water.reflection.z, distance(in.world_position.xyz, view.world_position), water.mirror.x);
+        // Held map water (a river or lake's rest body, sea share 0) mirrors in the plane `mirror_plane` chose for it
+        // (J5) and keeps the environment map far from it; the sea and the shore window keep all of the SSPR.
+        @if(WATER_MAP_FLOW) hit *= mix(1.0, mirror_share(ms.level - water.reflection.z, distance(in.world_position.xyz, view.world_position), water.mirror.x), (1.0 - ms.sea_share) * smoothstep(0.0, 1.0, ms.weight));
         @if(WATER_FALL) hit *= 1.0 - falls;
         if hit.a > 0.0 {
             let NdotV = max(dot(N, V), 0.0001);
@@ -1117,6 +1269,10 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     }
     let fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
     color += (1.0 - fresnel) * (1.0 - foam) * (1.0 - air) * behind * transmittance;
+    // F1: Swash's foam look (premultiplied radiance and coverage) over the finished water inside the shore window.
+    if swash_foam.w > 0.0 {
+        color = color * (1.0 - swash_foam.w) + view.exposure * swash_foam.rgb;
+    }
     @if(WATER_TERMS) {
         terms.bed = (1.0 - fresnel) * (1.0 - foam) * (1.0 - air) * behind * transmittance;
         terms.sky *= view.exposure;

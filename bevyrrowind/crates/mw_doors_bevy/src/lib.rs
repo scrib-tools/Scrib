@@ -28,7 +28,7 @@ use mw_world::CellEnvironment;
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
 use sf_sky_bevy::sf_sky::ExposurePlace;
 use sf_sky_bevy::{CameraPlace, ExposedBackground, SkyCamera};
-use sf_terrain_bevy::{TerrainCamera, TerrainPatch};
+use sf_terrain_bevy::{TerrainCamera, TerrainPatch, TerrainWorld};
 use sf_world::{DoorLink, LinkEnd, Location, Worldspace, WorldspaceId};
 use sf_world_bevy::{
     ActiveWorldspace, DoorLinks, FadeTransition, StartTravel, StreamingSystems, TravelArrived, WorldPosOf,
@@ -339,6 +339,13 @@ fn report_travel(fade: Res<FadeTransition>, mut last: Local<Option<f32>>) {
     }
 }
 
+/// Whether `worldspace` has land drawn by the terrain plugin: the exterior's bake, or a level whose `TerrainWorld`
+/// serves it (`land_draw: Terrain`, `mw_exterior_bevy::level::terrain`). Its cameras carry [`TerrainCamera`].
+#[must_use]
+pub fn terrain_here(worldspace: &WorldspaceId, terrain: Option<&TerrainWorld>) -> bool {
+    worldspace == &mw_world::ids::exterior() || terrain.is_some_and(|t| t.tiles.worldspace() == worldspace)
+}
+
 /// The camera's look follows the active worldspace: an interior (no sky in
 /// its cell flags) drops the sky, clouds and terrain from the camera, lights
 /// with the cell's ambient color and clears to its fog color; the exterior
@@ -356,6 +363,7 @@ pub fn worldspace_look(
     mut ambient: ResMut<GlobalAmbientLight>,
     outdoors: Option<ResMut<sf_audio_bevy::ListenerOutdoors>>,
     cams: Query<(Entity, Has<SkyCamera>, Has<TerrainCamera>), With<DoorUser>>,
+    terrain: Option<Res<TerrainWorld>>,
     mut seen: Local<Option<(Entity, WorldspaceId)>>,
     mut saved: Local<ExteriorLook>,
 ) {
@@ -398,12 +406,11 @@ pub fn worldspace_look(
             e.insert(sf_atmos_bevy::CloudCamera);
         }
     }
-    // The land is the exterior's: another worldspace under the sky (a test
-    // level, `level.rs`) has none. With `TerrainCamera` there, the terrain
-    // streamed Vvardenfell's patches around the camera and each new patch
-    // drew for a frame before `terrain_layers` moved it to the exterior's
-    // layer (black flashes in `level-ledges`, owner 2026-10-18).
-    if ws == mw_world::ids::exterior() {
+    // The land is the active terrain provider's: the exterior's, or a level with `land_draw: Terrain` (whose
+    // `TerrainWorld` serves its own worldspace). Another worldspace under the sky (an interior, a greybox level) has
+    // none: with `TerrainCamera` there, the terrain streamed the exterior's patches around the camera and each new
+    // patch drew for a frame before `terrain_layers` moved it (black flashes in `level-ledges`, owner 2026-10-18).
+    if terrain_here(&ws, terrain.as_deref()) {
         if !has_terrain && !off.has(Part::Terrain) {
             e.insert(TerrainCamera);
         }

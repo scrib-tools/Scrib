@@ -36,13 +36,25 @@ pub const P_BLEND: usize = P_HEX_SIDES + 1;
 /// The blend's edge: (noise cells over the 1024 m origin torus, a power of two; fade start, share of the maximum
 /// distance; -; -).
 pub const P_BLEND_EDGE: usize = P_BLEND + 1;
-pub const SLOTS: usize = P_BLEND_EDGE + 1;
+/// Ground window (layer 3, `ground_window.rs`): (centre x, z in render space, side m, fade 0..1).
+pub const P_GROUND: usize = P_BLEND_EDGE + 1;
+/// Ground window axes: local +X (xy), local +Z (zw), in world/render XZ.
+pub const P_GROUND_AXES: usize = P_GROUND + 1;
+/// Last frame's ground window frame (motion vectors): (centre x, z, side, fade).
+pub const P_GROUND_PREV: usize = P_GROUND_AXES + 1;
+/// Last frame's ground window axes.
+pub const P_GROUND_PREV_AXES: usize = P_GROUND_PREV + 1;
+/// Ground window's sand look (`shore-sim.md` C4): (sea level world Y m, film time s, sand look on 0/1, -).
+pub const P_GROUND_SAND: usize = P_GROUND_PREV_AXES + 1;
+pub const SLOTS: usize = P_GROUND_SAND + 1;
 
 /// Bits of a layer's flag word (`P_LAYERS + 2n`, `.z`; `common.wesl` `layer_triplanar`, `layer_plain`).
 /// The layer has triplanar side projections (`LayerInfo::triplanar`).
 pub const LAYER_TRIPLANAR: u32 = 1;
 /// The layer samples plain, without hex-tiling (`sf_terrain::AntiTiling::None`).
 pub const LAYER_PLAIN: u32 = 2;
+/// The layer's surface type is sand (`LayerShading::surface`): it takes the Swash sand look (`shore-sim.md` C4).
+pub const LAYER_SAND: u32 = 4;
 
 pub const HEIGHT_LEVELS: usize = 10;
 pub const LAYER_LEVELS: usize = 3;
@@ -125,7 +137,9 @@ impl Params {
     /// `displacement_m`: the layer's resolved amplitude ([`crate::layer_displacement_m`]), not the baked one.
     pub fn set_layer(&mut self, n: usize, l: &sf_terrain::LayerInfo, shading: sf_terrain::LayerShading, displacement_m: f32) {
         let plain = shading.anti_tiling == sf_terrain::AntiTiling::None;
-        let flags = (u32::from(l.triplanar) * LAYER_TRIPLANAR) | (u32::from(plain) * LAYER_PLAIN);
+        let sand = shading.surface == Some(sf_terrain::SurfaceLook::Sand);
+        let flags =
+            (u32::from(l.triplanar) * LAYER_TRIPLANAR) | (u32::from(plain) * LAYER_PLAIN) | (u32::from(sand) * LAYER_SAND);
         self.0[P_LAYERS + 2 * n] = [f(l.tiling_m), f(displacement_m), flags, f(l.p90_height)];
         self.set_f(P_LAYERS + 2 * n + 1, [l.mean_albedo[0], l.mean_albedo[1], l.mean_albedo[2], l.mean_height]);
     }
@@ -169,7 +183,7 @@ mod tests {
             p90_height: 0.5,
             source_edge: 4,
         };
-        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None, displacement_m: None };
+        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None, ..Default::default() };
         let mut p = Params::default();
         for (n, (triplanar, shading, want)) in [
             (false, sf_terrain::LayerShading::default(), 0),
@@ -181,6 +195,32 @@ mod tests {
         {
             p.set_layer(n, &l(triplanar), shading, 0.0);
             assert_eq!(p.0[P_LAYERS + 2 * n][2], want, "layer {n}");
+        }
+    }
+
+    /// The layer's surface type `sand` rides in its flag word for the sand look (C4); other types do not.
+    #[test]
+    fn layer_flags_carry_the_sand_surface() {
+        let l = sf_terrain::LayerInfo {
+            record: "made_up".into(),
+            id: sf_terrain::layer_id("made_up"),
+            tiling_m: 4.0,
+            triplanar: false,
+            displacement_m: 0.0,
+            mean_albedo: [0.0; 3],
+            mean_height: 0.5,
+            p90_height: 0.5,
+            source_edge: 4,
+        };
+        let mut p = Params::default();
+        for (n, surface, want) in [
+            (0, None, 0),
+            (1, Some(sf_terrain::SurfaceLook::Default), 0),
+            (2, Some(sf_terrain::SurfaceLook::Sand), LAYER_SAND),
+        ] {
+            let shading = sf_terrain::LayerShading { surface, ..Default::default() };
+            p.set_layer(n, &l, shading, 0.0);
+            assert_eq!(p.0[P_LAYERS + 2 * n][2], want, "layer {n} {surface:?}");
         }
     }
 }

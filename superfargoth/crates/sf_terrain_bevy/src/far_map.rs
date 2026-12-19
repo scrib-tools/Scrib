@@ -318,6 +318,14 @@ mod tests {
             ao_roughness: h(),
             normals: h(),
             far_map: h(),
+            ground_delta: h(),
+            ground_wet: h(),
+            sand_grain_color: h(),
+            sand_grain_shape: h(),
+            sand_detail_color: h(),
+            sand_detail_shape: h(),
+            sand_noise: h(),
+            sand_ripple: h(),
         });
         app.update();
         let image = app.world().resource::<FarShadowMap>().image.clone();

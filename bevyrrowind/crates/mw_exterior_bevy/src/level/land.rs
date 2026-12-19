@@ -71,6 +71,15 @@ fn spawn(
 ) {
     let Ground(level, ws) = &*ground;
     let Some(land) = &level.land else { return };
+    // Terrain levels draw no greybox ground or rock meshes and add no trimesh colliders: the terrain plugin streams
+    // the land's tiles (camera `TerrainCamera`) and the physics terrain chunks cover them (`sf_physics_bevy`).
+    if level.land_draw == sf_level::LandDraw::Terrain {
+        info!(
+            "level {}: land {} x {} m on terrain (layers {:?}/{:?})",
+            level.name, land.size.x, land.size.y, land.ground_layer, land.rock_layer
+        );
+        return;
+    }
     let entry = registry.ensure(&mut commands, ws);
     let grid = images.add(super::grid_image());
     let mut paint = |m: sf_level::Material| {
@@ -100,6 +109,13 @@ fn spawn(
         ));
     }
     info!("level {}: land {} x {} m, {} shapes, {} rocks", level.name, land.size.x, land.size.y, land.shapes.len(), land.rocks.len());
+}
+
+/// Runs the land's `OnEnter(WorldAlive)` spawn once on `world`, for tests that do not run the state machine.
+#[cfg(test)]
+pub(crate) fn run_spawn_once(world: &mut World) {
+    use bevy::ecs::system::RunSystemOnce;
+    world.run_system_once(spawn).expect("land spawn runs");
 }
 
 fn spawn_line(mut commands: Commands) {

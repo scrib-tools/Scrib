@@ -1,0 +1,52 @@
+[package]
+name = "sf_shore_bevy"
+description = "Bevy render plugin for the simulated shore (a port of Swash, MIT): the shallow-water GPU solver, its render-world passes and ledger readback (shore-sim.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6).
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_core_pipeline.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_light.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+bevy_pbr.workspace = true
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+bevy_render.workspace = true
+bevy_shader.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+log.workspace = true
+sf_audio = { path = "../sf_audio", version = "0.1.0" }
+sf_audio_bevy = { path = "../sf_audio_bevy", version = "0.1.0" }
+sf_coords.workspace = true
+sf_render_order_bevy.workspace = true
+sf_shore = { path = "../sf_shore", version = "0.1.0" }
+sf_terrain_bevy.workspace = true
+sf_water_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+wgpu.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
+futures-lite.workspace = true
+glam.workspace = true
+sf_level.workspace = true
+sf_water.workspace = true
+sf_world.workspace = true
+naga = { workspace = true, features = ["wgsl-in"] }
+wesl = { workspace = true, features = ["naga-ext"] }
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
+
+[lints]
+workspace = true

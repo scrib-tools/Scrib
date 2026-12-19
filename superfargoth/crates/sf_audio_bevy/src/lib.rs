@@ -39,6 +39,7 @@ mod contacts;
 pub mod physics;
 #[cfg(feature = "settings")]
 pub mod settings;
+pub mod surf;
 #[cfg(feature = "weather")]
 pub mod weather;
 

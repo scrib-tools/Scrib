@@ -1,0 +1,27 @@
+// The controls of the coast check (scene `level-coast`; `water-seams.md` J1/J8). No keys: Insert (pad L3+R3) opens the
+// panel. A row binds only what exists today; the sea presets, dropping crates and the seam view come with J8.
+Kit(
+  title: "Coast",
+  sections: [
+    ( name: "Shore", rows: [
+      Toggle( id: "shore-on", label: "Simulated shore (Swash port)", tunable: "shore.enabled" ),
+      Toggle( id: "shore-audio", label: "Surf sound (Swash port)", tunable: "shore.audio" ),
+      Toggle( id: "shore-sand", label: "Sand (Swash port)", tunable: "shore.sand" ),
+      Toggle( id: "terrain-ground", label: "Sand moves the ground (layer 3)", tunable: "terrain.ground_window.enabled" ),
+      Toggle( id: "terrain-sand", label: "Swash sand look", tunable: "terrain.sand_look.enabled" ),
+      Slider( id: "shore-height", label: "Swell height at the rim", tunable: "shore.swell.height", min: 0, max: 1, step: 0.01, unit: "m" ),
+      Slider( id: "shore-period", label: "Swell period", tunable: "shore.swell.period", min: 4, max: 16, step: 0.1, unit: "s" ),
+      Slider( id: "shore-angle", label: "Swell angle off the wind", tunable: "shore.swell.angle", min: -40, max: 40, step: 1, unit: "deg" ),
+    ]),
+    ( name: "Sea", rows: [
+      Slider( id: "sea-wind", label: "The sea's wind (swell)", tunable: "water.sea_wind_mps", min: 0, max: 30, step: 0.5, unit: "m/s" ),
+    ]),
+    ( name: "River", rows: [
+      Choice( id: "river-draw", label: "The water is drawn by", tunable: "water.network.draw", options: ["mesh", "map"] ),
+      Choice( id: "river-show", label: "The water shows", tunable: "water.network.show", options: ["water", "level", "current", "agitation"] ),
+    ]),
+    ( name: "Foam", rows: [
+      Choice( id: "foam-style", label: "The foam is drawn by", tunable: "water.foam.style", options: ["cut", "rayengine", "swash"] ),
+    ]),
+  ],
+)

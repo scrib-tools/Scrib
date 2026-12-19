@@ -46,6 +46,14 @@ fn vertex(v: Vertex) -> PrepassOutput {
     p.y += r.x;
     previous.y += r.z;
 }
+    // Ground window (C3): the main pass's layer 3 displacement in every prepass and shadow view, and last frame's
+    // (the previous frame parameters) for the motion vectors.
+@if(GROUND_WINDOW) {
+    let g = common::ground_window_at(t.position.xz, false);
+    p.y += g.x * g.y;
+    let gp = common::ground_window_at(t.position.xz, true);
+    previous.y += gp.x * gp.y;
+}
     out.world_position = vec4<f32>(p, 1.0);
     out.position = position_world_to_clip(p);
     // The ground is placed in this frame's render space; on a floating-origin shift frame last

@@ -266,6 +266,10 @@ door links as first-class records, not per-cell teleports.
   Skyrim SE "terrain blending" mods do (nexusmods.com/skyrimspecialedition/mods/147616), not a darkened band.
 - The first attempt (`sf_terrain_bevy::ground_blend`) only darkened the base and cost 10-13 ms of render thread
   on the Balmora walk (non-batched per-part materials); removed 2026-10-20. Look for a Bevy crate first.
+- **Stones and scree as ground scatter** (owner 2026-12-18): 3D stones, pebbles and scree placed by terrain layer,
+  the way "Rugged Ground - Stones and Scree" (Skyrim SE, nexusmods.com/skyrimspecialedition/mods/199971) does: ~30
+  stone variants distributed across 33 landscape texture types. Owner: a likely answer for worldgen's bare ground and
+  for rocks in rivers and streams. Its method, licence and source are not read yet (Nexus refuses automated fetches).
 
 ## 14. Interiors seen through windows (later; owner 2026-11-11, an agent's research slice first)
 

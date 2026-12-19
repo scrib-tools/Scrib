@@ -56,6 +56,7 @@ navmesh only where something walks (`level::needs_nav`: actors or spawns other t
 | `flat-slopes` | 80 m floor; 10/20/30/40° ramps (2 m rise) onto a 2 m plateau; stairs 0.15/0.30 (12), 0.18/0.28 (10), 0.25/0.22 (8) with landings; a 2 m post | `level-flat-slopes` |
 | `cloud-lab` | 8 km plate, 50 m marker towers every km; clouds old/new key, cloud type keys | `level-cloud-lab` |
 | `ledges` | boxes 0.3/0.5/0.9/1.2/1.6/2.0/2.5 m (1 × 1.5 m); thin 0.3 m walls at 0.9/1.2 m vs a deep 1.2 m block (vault vs mantle); 1 m platforms with 1/2/3/4 m gaps; a 0.3 m beam (top 1 m, 8 m long); a 3.5 m wall; a pole | `level-ledges` |
+| `coast-lab` | the coast test level (`water-seams.md` J1): terrain land (sand/rock/grass layer records) 400 m 1:40 beach turning round a rocky headland, sea at 0 m from the west, shore window on the beach, lake at 5 m and a 12 m river network to its mouth in the window (cameras mouth, upstream, along-beach, headland, under, open-sea, overview; kit: shore, sea wind, river show) | `level-coast` |
 
 Heights follow `locomotion.md` "Context probes as built": thresholds scale
 with the capsule height h (vault ≤ 0.7 h and ≤ 0.33 h deep, mantle ≤ 1.5 h,
@@ -102,11 +103,13 @@ and pipeline setup dominate; logged as `level <name> ready <s> after start`).
   so `scene <name> --camera ...` also replaces a scene's own camera (before:
   a clap error). ts1b's "course camera not applied" did not reproduce: BRP
   status reports (14, 2.5, 3) -> (4, 1, 2) for `scene level-robe-walk --camera course`.
-- **No land:** a level worldspace never gets `TerrainCamera` (exterior
-  setup, `doors::worldspace_look`): before, the terrain streamed
-  Vvardenfell's patches around the camera and each new patch drew for a
-  frame before `terrain_layers` moved it to the exterior's layer (black
-  flashes, TS-1 failed 2026-10-18).
+- **No land unless `land_draw: Terrain`:** a level worldspace gets
+  `TerrainCamera` only when it draws its land through the terrain (C1,
+  `shore-sim.md`; `doors::terrain_here`: the `TerrainWorld` provider serves
+  the level's worldspace). Other levels never get it: before, the terrain
+  streamed Vvardenfell's patches around the camera and each new patch drew
+  for a frame before `terrain_layers` moved it to the exterior's layer
+  (black flashes, TS-1 failed 2026-10-18).
 - **Headless runner:** framework side (`sf_level/tests/course.rs`, see the
   framework spec); `level.rs` tests check its `ledges.ron` copy matches ours.
 

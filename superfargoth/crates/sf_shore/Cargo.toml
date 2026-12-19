@@ -10,7 +10,10 @@ doctest = false
 
 [dependencies]
 glam.workspace = true
+rayon.workspace = true
+sf_level.workspace = true
 sf_tunables.workspace = true
+sf_water = { path = "../sf_water", version = "0.1.0" }
 
 [lints]
 workspace = true

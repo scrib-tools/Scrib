@@ -31,6 +31,12 @@ mod joins_tests;
 pub mod lens;
 #[cfg(test)]
 mod lens_tests;
+pub mod level_map;
+#[cfg(test)]
+mod level_map_draw_tests;
+#[cfg(test)]
+mod level_map_tests;
+pub mod local_swell;
 pub mod medium;
 pub mod mirror;
 #[cfg(test)]
@@ -75,10 +81,15 @@ pub use breath::{Breath, BreathInput, BreathParams};
 pub use flow_field::{FlowField, FlowFieldSettings};
 pub use flow_normals::{FlowNormals, flow_normals};
 pub use joins::{Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, resolve as resolve_joins};
+pub use level_map::{Axis, LevelMapLayout, MapGrid, MapSample, Strip, surface_height};
+pub use local_swell::{FAR_RAMP_M, LocalSwell, SWELL_COUNT};
 pub use medium::{CameraMedium, MediumCues, MediumState, NearPlane, optics_index_at};
 pub use network::{Fall, FallColumn, FallSheet, FootPoint, LipEdge, LipPoint, SheetSettings, Network, NetworkInput, NetworkMesh, NetworkSample, NetworkSettings};
+pub use network::rest::{NetworkRest, ShapeKind, ShapeRest};
+pub use sf_records::RecordId;
 pub use query::{
-    BedHeights, Capsule, Immersion, WaterQuery, WaterSample, WaterWorld, WorldspaceWater,
+    BedHeights, Capsule, DrySpaces, Immersion, SimSample, SimSurface, WaterQuery, WaterSample, WaterWorld,
+    WorldspaceWater,
 };
 pub use records::{
     FoamTerms, RiverPoint, WaterBody, WaterKind, WaterOptics, WaterShape, WaveTerms,
@@ -98,7 +109,8 @@ pub use wet_tiles::WetTiles;
 pub use window::Window;
 
 use sf_coords::WorldPos;
-use sf_world::{RecordRef, Worldspace, WorldspaceId};
+pub use sf_world::WorldspaceId;
+use sf_world::{RecordRef, Worldspace};
 
 /// This crate's tunables (declared beside their settings structs, whose `Default`s read them).
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[

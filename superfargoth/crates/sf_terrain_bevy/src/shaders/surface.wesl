@@ -9,7 +9,7 @@ import super::common::{
     P_DETAIL, P_VALID, P_MACRO, P_HEX, P_CLIFF, P_HEIGHT, P_SHADE, HEIGHT_LEVELS, DEBUG_RAW_LAYERS, debug_flags,
     ShadeLevels, normal_at_level,
     pf, pi, params, level_coord, in_window, window_edge_dist, layer_edge_fade, height_level, height_bilinear,
-    splat_at, layer_tiling, layer_triplanar, layer_hex, layer_hex_sides, layer_mean, layer_top as layer_p90,
+    splat_at, layer_tiling, layer_triplanar, layer_hex, layer_hex_sides, layer_sand, layer_mean, layer_top as layer_p90,
     macro_clipmap, macro_sampler, albedo_height_array, normal_array, ao_roughness_array, layer_sampler,
 };
 
@@ -449,6 +449,9 @@ struct TerrainSurface {
     /// The height as a share of the layers' own relief (1 the high point, 0 as far under the mean; 0.5
     /// past the splat range): what the puddles' level meets (BG-296). `height` unless asked for.
     relief: f32,
+    /// Share of the drawn sand layers (layer surface type sand, C4): the terrain material shades these with
+    /// Swash's sand look (`terrain_sand.wesl`); 0 elsewhere (also past the splat range).
+    sand: f32,
 }
 
 /// Height range (0..1 units, high point over mean) under which a layer counts as smooth ground: it
@@ -487,6 +490,7 @@ fn terrain_surface(
     var n = n_geo;
     var height = 0.5;
     var relief = 0.5;
+    var sand = 0.0;
 
     let detail = pf(P_DETAIL);
     let cliff_f = pf(P_CLIFF);
@@ -536,6 +540,7 @@ fn terrain_surface(
             var surface = vec2<f32>(0.0);
             var nb = vec3<f32>(0.0);
             var h = 0.0;
+            var sand_w = 0.0;
             for (var k = 0; k < 4; k += 1) {
                 if bw[k] > 0.0 {
 @if(TERRAIN_BLEND)
@@ -546,6 +551,7 @@ fn terrain_surface(
                     surface += bw[k] * l.surface;
                     nb += bw[k] * l.normal;
                     h += bw[k] * l.albedo_height.a;
+                    sand_w += bw[k] * select(0.0, 1.0, layer_sand(s.ids[k]));
                 }
             }
             // The macro map carries the tint (bake: mean albedo x tint), so
@@ -601,6 +607,7 @@ fn terrain_surface(
             ao = mix(1.0, near_surface.x, near);
             n = normalize(mix(n_geo, near_n, near));
             height = mix(height, near_h, near);
+            sand = sand_w * near * (1.0 - cliff_w);
         }
     }
     if !raw {
@@ -623,5 +630,6 @@ fn terrain_surface(
     out.n = n;
     out.height = height;
     out.relief = select(height, relief, want_relief);
+    out.sand = sand;
     return out;
 }

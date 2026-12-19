@@ -140,12 +140,13 @@ object, one `Fixed` mesh collider on the static layer per `collide` object
 (the same layer world statics use, so the controller's ground and context
 probes see it unchanged), the sky and lighting, and what spawns do.
 
-## Land (RF-6b, 2026-12-16)
+## Land (RF-6b, 2026-12-16; on terrain C1, 2026-12-19)
 
-`land: (at, size, height, rough: (up and down, width), cell, material, shapes: [..], rock_material, rocks: [..], water: (cell, springs, drains))`, `sf_level::Land`; `objects` may then be empty.
-- `shapes`, applied in file order: `Hollow(at, radius, floor, bank)`, `Course(points: [(at, bed, half)], bank)`, `Mound(at, radius, top, bank)`. `bank` = slope of the sides. `rocks: [(at, up, half: (x, z), yaw)]` stand on the land.
+`land: (at, size, height, rough: (up and down, width), cell, material, shapes: [..], rock_material, rocks: [..], water: (cell, springs, drains), ground_layer, rock_layer)`, `sf_level::Land`; `objects` may then be empty.
+- `shapes`, applied in file order: `Hollow(at, radius, floor, bank, layer?)`, `Course(points: [(at, bed, half)], bank, layer?)`, `Mound(at, radius, top, bank, layer?)`. `bank` = slope of the sides. `rocks: [(at, up, half: (x, z), yaw)]` stand on the land.
 - `Land::ground(x, z)` is the one function: the drawn ground, the colliders (`mesh`, `rock_mesh`) and the host's water solve read it. `springs` m³/s in, `drains` out (held at `level`, or dropping away).
 - Host: `mw_exterior_bevy::level::land`, for any level with a `land`. Example: `levels/river-lab.ron`.
+- `land_draw: Mesh | Terrain` (default `Mesh`, every level unchanged): a `Terrain` level draws its land through `sf_terrain` (`mw_exterior_bevy::level::terrain::LevelTiles`: heights = `Land::ground` at the canonical 0.5 m samples / 256 m tiles, `TerrainCamera` on a camera whose `TerrainWorld` serves the level, streamed physics chunks instead of the greybox meshes and trimesh). Its ground layers are named by record (`ground_layer`, `rock_layer`, a shape's `layer`; `Land::layer_name`): the tile layer map's palette and the macro albedo (`TerrainLayer` mean albedo) follow them, textures from the bake's global `terrain.layers`. `Terrain` needs a `land` and `ground_layer`.
 
 ## Open
 

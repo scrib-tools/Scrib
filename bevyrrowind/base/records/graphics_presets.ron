@@ -220,13 +220,40 @@
     driver: "sg.water",
     source: "industry: water.md \"Performance budgets\"",
     levels: {
-      "extremely_low": { "water.quality": "low" },
-      "low": { "water.quality": "low" },
-      "medium": { "water.quality": "medium" },
-      "high": { "water.quality": "high" },
-      "ultra": { "water.quality": "ultra" },
+      "extremely_low": { "water.quality": "low", "shore.cells": 768, "water.clipmap.base_spacing": 0.0625, "water.clipmap.rings": 9 },
+      "low": { "water.quality": "low", "shore.cells": 768, "water.clipmap.base_spacing": 0.0625, "water.clipmap.rings": 9 },
+      "medium": { "water.quality": "medium", "shore.cells": 1024, "water.clipmap.base_spacing": 0.0625, "water.clipmap.rings": 9 },
+      "high": { "water.quality": "high", "shore.cells": 1536, "water.clipmap.base_spacing": 0.03125, "water.clipmap.rings": 10 },
+      "ultra": { "water.quality": "ultra", "shore.cells": 2048, "water.clipmap.base_spacing": 0.03125, "water.clipmap.rings": 10 },
     },
-    sources: { "extremely_low": { "water.quality": "guess: the lowest tier water.quality offers (as Low)" } },
+    sources: {
+      "extremely_low": {
+        "water.quality": "guess: the lowest tier water.quality offers (as Low)",
+        "shore.cells": "reference: Swash quality.ts:58-62 low (768), as the lowest tier",
+        "water.clipmap.base_spacing": "reference: water-seams.md M4: the finest ring reaches the window's cells (72/768 = 0.094 m; 0.0625 m)",
+        "water.clipmap.rings": "reference: water-seams.md M4: keeps the ~1 km extent (9 rings from 0.0625 m)",
+      },
+      "low": {
+        "shore.cells": "reference: Swash quality.ts:58-62 low (768)",
+        "water.clipmap.base_spacing": "reference: water-seams.md M4 (72/768 = 0.094 m; 0.0625 m)",
+        "water.clipmap.rings": "reference: water-seams.md M4 (9 rings, ~1 km extent)",
+      },
+      "medium": {
+        "shore.cells": "reference: Swash quality.ts:58-62 medium (1024)",
+        "water.clipmap.base_spacing": "reference: water-seams.md M4 (72/1024 = 0.070 m; 0.0625 m)",
+        "water.clipmap.rings": "reference: water-seams.md M4 (9 rings, ~1 km extent)",
+      },
+      "high": {
+        "shore.cells": "reference: Swash quality.ts:58-62 high (1536)",
+        "water.clipmap.base_spacing": "reference: water-seams.md M4 (High 0.03125 m, reaches 72/1536 = 0.047 m cells)",
+        "water.clipmap.rings": "reference: water-seams.md M4 (High 10 rings, +3 x 128^2 vertices)",
+      },
+      "ultra": {
+        "shore.cells": "reference: Swash quality.ts:58-62 ultra (2048)",
+        "water.clipmap.base_spacing": "reference: water-seams.md M4 (72/2048 = 0.035 m; 0.03125 m)",
+        "water.clipmap.rings": "reference: water-seams.md M4 (10 rings, ~1 km extent)",
+      },
+    },
   )),
 
   // Sky: the clouds' weather map per sample on High and Ultra (weather.md, distant weather).

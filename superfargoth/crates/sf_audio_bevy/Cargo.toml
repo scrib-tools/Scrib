@@ -17,6 +17,7 @@ bevy_audio.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
 bevy_math.workspace = true
+bevy_reflect = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_audio.workspace = true

@@ -5479,6 +5479,7 @@ dependencies = [
  "sf_rockgen_bevy",
  "sf_save_bevy",
  "sf_scenekit_bevy",
+ "sf_shore",
  "sf_sky_bevy",
  "sf_stage_bevy",
  "sf_surface_bevy",
@@ -5702,6 +5703,8 @@ dependencies = [
  "sf_scene_bevy",
  "sf_scenekit_bevy",
  "sf_script_bevy",
+ "sf_shore",
+ "sf_shore_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_surface_bevy",
@@ -8447,6 +8450,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_log",
  "bevy_math",
+ "bevy_reflect",
  "bevy_time",
  "bevy_transform",
  "sf_audio",
@@ -9735,7 +9739,50 @@ name = "sf_shore"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
+ "rayon",
+ "sf_level",
  "sf_tunables",
+ "sf_water",
+]
+
+[[package]]
+name = "sf_shore_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_light",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_time",
+ "bevy_transform",
+ "futures-lite",
+ "glam 0.33.12",
+ "log",
+ "naga",
+ "sf_audio",
+ "sf_audio_bevy",
+ "sf_coords",
+ "sf_level",
+ "sf_render_order_bevy",
+ "sf_shore",
+ "sf_terrain_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_water_bevy",
+ "sf_world",
+ "wesl",
+ "wgpu",
+ "workspace-hack",
 ]
 
 [[package]]

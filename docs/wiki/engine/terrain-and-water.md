@@ -35,7 +35,15 @@ store (`BakedTerrain`) is one provider (CPU fill, unchanged), `sf_worldgen::tile
 `view world:<guide dir>`): it hands the runtime a WGSL height function + data (`GpuField`), so clipmap strips fill on the
 GPU (`sf_terrain_bevy/src/gpu_fill.rs`, `sf_worldgen/src/tiles.wgsl`), CDLOD bounds come from `block_bounds` without
 evaluating heights, and a CPU twin (2 threads, `terrain.twin.*`) feeds `TerrainHeightsMap` near the camera. `--off
-gputerrain` = CPU tiles for every level. A world folder may carry `filter.toml` (`tiles::world_filter`, only the
+gputerrain` = CPU tiles for every level. A level with `land_draw: Terrain` (C1, `shore-sim.md`) is a provider too:
+`mw_exterior_bevy::level::terrain::LevelTiles` over `sf_level::Land` (samples = `Land::ground` on the plain, `Land::height`
+past it; `has_tile` covers the plain plus one tile; layer maps and macro albedo name the level's terrain layer records per
+region — `ground_layer`, `rock_layer`, a shape's `layer`; textures from the bake's global `terrain.layers`). The exterior
+build picks it as `TerrainWorld`; a camera gets `TerrainCamera` where the provider serves its worldspace
+(`doors::terrain_here`), the level spawns no greybox land or trimesh collider, and the physics terrain chunks stream from
+its `TerrainHeightsMap`. `Level::parse` validates `Terrain` needs a land and a `ground_layer`. The coast test level
+`level-coast` (`levels/coast-lab.ron`, J1 of `water-seams.md`) is the first `Terrain` level: grass/sand/rock layer records
+by region, a sea and a resting river network whose mouth lies in the shore window. A world folder may carry `filter.toml` (`tiles::world_filter`, only the
 `steep_fade*` values, LF-2b): the gully amplitude fades out on base slopes 40-50 deg (no dents in rock faces); without
 the file it is off, so `x10s` fills bit for bit as before. A guide folder may also carry `water.json` (lakes + rivers from scrib-worldgen `worldgen-water`, Magna Urbis water chain; reader `sf_worldgen::water`), spawned by `mw_environment_bevy::worldgen_water` as `WaterMeshSurface`s (switch `water.guide.bodies`) and, since FL-5a, added to the exterior's CPU `WaterQuery` by `guide_bodies` (`worldgen_water.rs:304`, called at `water.rs:265`): a lake is a `Polygon` body at its level (priority 20), a river `Ribbon` bodies of at most `water.query.ribbon_chunk` (64) points sharing their seam point (priority 30, ocean 0), with the mesh bake's speeds, so a sample in a river returns its sloped level and its flow velocity (844 ns per river sample on x10s-b2w, 2296 ns unchunked). River joins (FL-4): `worldgen_water::resolved` (`worldgen_water.rs:307`) runs `sf_water::joins::resolve` (`joins.rs:195`) once at start, and the query bodies and the mesh bake share its splines: a river end in a lake, at the sea or on the river it joins (snapped within `water.join.snap_max_m`) gets `river_ness` 1 to 0 over `water.join.mix_widths` widths of its run inside the receiver's water, and its point speeds scale with it. `river_mesh` writes the value per vertex (`body_mesh.rs:468`), the game puts it on the ribbon as `ATTRIBUTE_WATER_RIVERNESS` (`sf_water_bevy/src/mesh.rs:29`, `worldgen_water.rs:494`; shader def `WATER_RIVERNESS`, `material.rs:232`), and the water draw discards the ribbon where `1 - water.join.fade * (1 - river_ness)` is at or under Bevy's interleaved gradient noise (`water_material.wesl:254-262`; a new pattern each frame only under `TEMPORAL_JITTER`), so the receiver's own mesh under it shows: the draw is opaque and writes depth, nothing blends by alpha. `water.join.fade` (live, default 1; 0 = the ribbon ends hard) is the A/B arm of scene `river-join-ab`. In a lake the fade follows the course, not the record: where a river ends at the lake's edge and another starts within its half width of that point (a `lake_link`), the fade-out runs on along the second, and the fade-in toward the outlet starts on the piece before the river that leaves the lake; between the two zones a piece in a lake has `river_ness` 0 and draws nothing (22 of the 23 river mouths into a lake of x10hs-b2w are carried on this way: `worldgen-water` writes a `lake_link` through its basin lakes too, as Magna Urbis does through its own; the last one fades fully on its own run). Also `roads.json` (`worldgen-roads`; reader + draped ribbon chunks `sf_worldgen::roads`), spawned by `mw_exterior_bevy::worldgen_roads` with a road LTEX texture, plus any road network a loaded mod carries under `worldgen/roads/*.json` (a town's streets, `worldgen-town --streets`) (`--off roads`, `worldgen.road_depth_bias`, `worldgen.road_opacity`). The flora pass (`mw_worldgen::flora`, scatter v2 since WG-E2i.3: the source's flora base records are the models of `bevyrrowind/worldgen/scatter_species.toml`'s rows, or a guide folder's own copy; canopy intensity comes from the file's `[classes]` stems/ha per biome class, `sf_worldgen::scatter::CanopyTargets`, its `m` and `g` from the bake's class census and calibration, `sf_worldgen::scatter_calib`, written to `<guide>/scatter/calibration.toml`: since WG-E2o.f on a hash-ordered sample of each class's tiles, no rescale, then joint checks at every class's kept `g`; since WG-E2o.h that sample is a pilot of at least `scatter.calib_tiles_min` tiles, each converged class's sample then sized from its ratio-estimator CV to `calib_z` SE within `calib_tol`, at most `calib_tiles_max`; since WG-E2o.c a class's optional `size_max_m` truncates the canopy size law of candidates drawn in it, set for taiga and temperate rainforest 13 m, temperate forest 18 m) reads the guide's `climate/` product (`flora::product_fields`; without it the pass logs the `scrib-worldgen climate` command to run and places nothing) and `water.json`, and keeps out of the road ribbons plus `clearing.road_m` (6 m) and out of the footprints of judged sites (`sites.valid.json`, else `sites.json`) plus their `clearing_m` (`flora::guide_clearings`, `sf_worldgen::sites::clearings`, WG-V1b), besides the stamps and the guide towns, as forced clearings of the stand mosaic. Since WG-E3f.4 the rock layer runs first (`flora::rocks`: talus, outcrops and field stones on the guide's `geology/` product, else each region's largest `geology.toml` unit; the source's rock models are pack-model entries of the units and of their regime overrides, the field-stone prior comes from the source's rock density; since RG-9k each unit's classes and field-stone density change per weathering regime, the climate class at the clump's parent mapped by the file's `[rock_regimes]`); rocks are budget group 0, and a kept rock takes its mesh and pose at load: a pack model is placed (extra group `rocks`, at its learned origin offset), a library rock (since RG-P5a) joins as extra group `rocks library` (`flora::rocks::library_placements` over the bake's `rockgen.library` products, which the app reads unless `--off rocklibrary`), indexed with its variant's bounds (`WorldgenContent::models`) and drawn by `sf_rockgen_bevy::RockSpawner`, registered for `ROCK_LIBRARY` at startup (`mw_exterior_bevy::worldgen`, materials from `bevyrrowind/worldgen/rock_textures.toml`); no collision yet (RG-P5b). At load the pass reads the guide's `scatter/` product (the kept set before the budget, WG-E2j) when its inputs hash (`flora::product_inputs`: guide, fields, learned rows, prior, towns, clearings, `flora::PRODUCT_FILES`) matches; otherwise it runs the passes and writes it (`flora::scatter_cached`). The budget and pose stay at load, and the summary line says `product read` / `written` / `rebuilt`. Since WG-E2p every kept instance within `scatter.full_radius_m` (1000 m; `--set scatter.full_radius_m=<m>`, 0 = off) of the start position (the eye) is placed whatever the budget, and the rest share one remainder `max(0, budget - inside)` (`sf_worldgen::scatter::budget_cut_focus`), logged as `worldgen flora: full radius ...`; a scaffold until BW-3's per-ring instance source. Since WG-E2q, before the radius and the budget, each `scatter.tile_m` (256 m) tile keeps at most `scatter.canopy_stems_per_ha_max` (400/ha, `--set`, not in the product hash) canopy instances, the lowest budget ranks (`sf_worldgen::scatter::budget_cut_load`); lower layers are not capped.
 
@@ -63,7 +71,173 @@ sea state (W-GERSTNER; the shore field is `Rgba16Float`: distance, openness, dir
 wind (W-WIND, `sf_water/src/sea_wind.rs`): low-passed (30 s) and blended between two `h0` sets of one seed (6 s transitions, new
 `h0` on a worker thread), the CPU twin and shore waves blended alike; the exterior copies `WindField` into `WaterWind`. Morrowind wiring:
 `mw_environment_bevy/src/water.rs:141` (`add`; fixed-tick `step`, `bed`, `pools`, `sync`); `mw_water` gives bodies (sea at 0,
-interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore settings.
+interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore settings. The live shore square
+(Swash port, `sf_shore`) replaces the query inside its cut: a coarse `surface` mip (`shore.readback_texels`) is read
+back each frame into `ShoreLevel` (`sf_shore::ShoreSurface`: height, depth, tilt normal, and from B1 the flow
+velocity turned from the square's axes, in a buffer whose trailer carries the grid frame of the copy) and
+`set_sim_surface` (`sf_water::SimSurface`) makes `WaterQuery::sample` answer from it first (dry sim cells no water,
+velocity from the flow readback), wired in `mw_exterior_bevy/src/level/shore.rs`. Around the square the local swell (`sea_at`, Swash `seaSample.ts`:
+`water_local_swell.wesl` on the GPU, `sf_water::local_swell` on the CPU) takes the FFT swell's and shore trains' place
+over a 150 m ramp, weighted as their complement: `WaterParams::local_swell` on the clipmap draw (`surface_at`), motion
+vectors (`local_swell_earlier`) and waterline grid, and `WorldspaceWater::set_local_swell` in `WaterQuery::sample`
+(`WaterLocalSwell` resource published by `sf_shore_bevy::drive_shore`, removed with the square). Swash's own patch mesh
+and its `SHORE` vertex path on our material were retired (2026-12-19, `shore-sim.md` R1); the square's level, foam and
+flow are being rehosted as inputs of one water surface drawn by our clipmap (`water-seams.md`, M1-M4; the CPU layout
+`sf_water::LevelMapLayout` — nested snapped toroidal levels, dirty strips after a move, footprint level — is built, M1).
+The map's GPU half (M2, `sf_water_bevy/src/level_map.rs` + `water_level_map.wesl`) owns the channel A/B array textures
+(level, ground, weight, body index; flow, foam, sea share), composes the sea default (weight 0, ground from the shore
+field until C2's terrain height) over dirty strips before the water pass, shifts each moved level toroidally through a
+copied layer, and runs `LevelMapInput` passes in ascending priority (`LevelMapInputs`, `add_level_map_input`; `LevelMapPrepare`
+hands an input the map uniform's binding and the pipeline cache). The shore window is the `"shore"` input (M3,
+`sf_shore_bevy/src/level_map.rs` + `shaders/shore_level_map.wesl`, priority 100): its render-world extract shares the
+solver's `surface` (all mips), `flow`, current `foam` side and a linear sampler with the prepare closure, which builds a
+window uniform (render-space centre, axes, sea-level offset under the floating origin, each level's texel rectangle in
+the window's bounding box); the compute kernel writes for texels where Swash's `domain_mask` x fade > 0: level + the sea
+offset, ground = level - depth, weight, body -1; flow xy, foam x, sea share 1 (the surface mip picked by the map level's
+texel size through Swash's `water_level_at`); texels outside keep the sea default. `water.level_map.levels/texels/finest_m`
+are bound live to `LevelMapSettings`. The clipmap draws the map (M4): `water_common.wesl` `map_sample` blends the two
+map levels around the vertex spacing (smoothstep in `log2(spacing / finest)`, `textureLoad` bilinear with toroidal wrap),
+and `surface_at` evaluates `mix(ocean(xz), map_level + K x chop, weight)` (`ocean` = the FFT cascades, shore waves and
+local swell; `K` = sea share `S` x `ocean_attenuation` at the mapped depth, scaling the FFT displacement at unit shore
+scales). The clipmap vertex, the motion-vector redraw (`water_velocity.wesl`: the current map for both now and prev), the
+waterline grid (`water_waterline.wesl`) and the shafts inject call the same surface; the material binds the map channels at
+121/122 (`texture_2d_array`, non-filterable), velocity at 9/10, waterline at 8/9, shafts at 18/19. The map's textures are
+Bevy images (`WaterImages::level_map_a/b`, `Rgba32Float`/`Rgba16Float`, recreated with the layout by `level_map::size_images`)
+so the material binds the same textures the compose pass writes. The fragment reads the map's flow, foam and sea share: `S`
+scales the analytic sea's own look (waves, shore foam), the sim's foam adds to the foam amount, and the flow counts as the
+water moving against standing things. Clipmap rings are presets: `water.clipmap.base_spacing` and `rings` (High 0.03125 m,
+10 rings; Low/Medium 0.0625 m, 9 rings; `ClipmapSettings`). CPU twin `sf_water::MapGrid`/`surface_height`.
+
+**Shore bed and sand scene from the terrain** (C2, `shore-sim.md`, `sf_shore_bevy/src/bed.rs`): `sf_terrain_bevy`
+`shaders/base_height.wesl` reads the terrain's clipmaps in group 0 (`TERRAIN_BLEND`, bindings 100..113) and evaluates
+the terrain's base height (level-0 bicubic + detail displacement, no layer 3); `TerrainHeightsGpu` carries the clipmap
+handles and `TerrainHeightWindows::covers_rect` says when the level-0 height clipmap covers a world rectangle. Once the
+terrain is active and covers the shore window, `fill_bed` evaluates `base_height` at the water-grid and sand-grid cell
+centres (solver bed, `r32float`; sand scene heights, `r32float`), runs a GPU jump flood over the sand-grid heights for
+the signed distance to the waterline (replacing the CPU chamfer) and writes the sand scene map (`rgba32float`: height,
+signed shore distance; z/w 0). Levels without an active terrain keep the CPU `ShoreSetup::from_level` bed.
+
+**Ground window, terrain layer 3** (C3, `shore-sim.md`, `sf_terrain_bevy/src/ground_window.rs` + `sf_shore_bevy/src/ground_window.rs`):
+the terrain material binds two 2048² images at 114/115 (+ sampler 116): `delta` (`R32F` metres, read bilinearly with
+`textureLoad`) and `wet` (`RGBA16F`: the sand state, moisture, film, ripple strength, packing), zero and unframed until
+a writer fills them; `TerrainMaterial`'s
+pipelines get the `GROUND_WINDOW` def (the object blend's do not). Each frame `update_terrain` writes the window frame
+in render space (world XZ minus the terrain origin), its fade and last frame's frame into `P_GROUND*`; the shader's
+`ground_window_at` weights delta by Swash's `domain_mask` (smoothstep over the last 3 m of the square) times fade, so
+it is 0 outside, at the faded edge, with fade 0 or with no frame; the main and prepass vertices add the weighted delta
+(prepass adds last frame's delta to the previous position for motion vectors), so shadows, depth and the drawn ground
+agree, and the main fragment tilts its normal by the delta gradient with `raised_normal`. `sf_shore_bevy` publishes the
+window after its sand step: a fullscreen render pass (`shore_ground_window.wesl`) writes `delta` = sand height minus
+the scene bed and `wet` = the sand state (moisture, film, ripple strength, packing); `drive_shore` gives the terrain the
+grid frame, `weight x sand.enabled` fade, sea level and elapsed time. Tunables `terrain.ground_window.enabled` (kit row
+`terrain-ground` on `level-coast`) and `terrain.ground_window.margin_m` (node bounds either way). Shallow changes stay
+render-only (no collider until G5/G6).
+
+**Swash sand look on sand layers** (C4, `shore-sim.md`, `sf_terrain_bevy/src/sand_maps.rs`, `shaders/terrain_sand*.wesl`):
+a terrain layer whose surface type is `sand` (`TerrainLayer.surface` → `LayerShading::surface = SurfaceLook::Sand` in the
+live `sf.terrain.layer_shading` records, filled by `mw_environment_bevy::terrain_shading`; layer flag `LAYER_SAND`)
+is shaded by Swash's sand maths ported verbatim (`terrain_sand.wesl`: grain and shell synthesis, wind/wave ripples from
+the baked ripple envelope, draining film, Hapke moist albedo, Oren-Nayar diffuse and GGX specular). Six tiling maps
+(grain colour/shape 2048² 0.5 m tile, detail colour/shape 2048² 2.6 m tile, noise 1024², ripple 512²) are made with the
+first terrain and baked once on the GPU by `sand_bake.wesl` (Swash's `bake.wgsl` entry points, 1300-step ripple
+relaxation) in the render world's Begin; the material binds them at 117-122 + sampler 123 under the `SAND_LOOK` def.
+The sand state comes from `GroundWindow` `wet` (Swash's far dry state outside the window), wind and waves run inland
+along the window's local +Z. In the fragment, sand pixels are lit by `sand_shade` + `sand_shadeFilm` with our key
+directional light, cascade shadow (and terrain far shadow factor), ambient + environment irradiance and environment
+mirror radiance, mixed into the PBR result by the sand share of the height-blended layers. Tunable
+`terrain.sand_look.enabled` (kit row `terrain-sand` on `level-coast`) off draws the layer textures instead. Not included
+from Swash's material: the sim height grid spline, detail field, caustics/underwater light, spray landing and fire.
+
+**Rim targets and relaxation by kind** (J2-J3, `water-seams.md`, `sf_shore/src/rim.rs`): at each cell of the square's rim
+band (`e < max(rim, river_rim)`) the host asks what water owns the place outside: the level's river network (`sf_water::
+WorldspaceWater::network_sample`, at least `shore.join.min_depth` deep; it wins over the sea), else the sea where the
+ground is under sea level, else dry. `RimTargets` stores per cell the held level relative to the still sea, the current
+in the square's local frame and the kind (0 dry wall, 1 sea, 2 held water), plus the river's width at the rim and the
+highest held level; `sea_share` gives `S` on the grid: 1 at the sea rim, 0 at the river rim, `smoothstep(0, reach,
+d_river) * (1 - smoothstep(0, reach, d_sea))` from wet-at-rest distances, `reach` = `shore.join.reach_widths` x river
+width. `level/shore.rs` builds them from the bed at load (`from_bed`: kind 1 under the still sea) and rebuilds them with
+the network when `WaterNetworks` reports it rested. The solver uploads them to a `cells`² `rgba32float` texture bound
+by `continuity` at binding 13, and `WaterParams` (80 B) carries `riverRim`: kind 1 runs the unchanged swell relaxation
+(sea-level gate), kind 2 relaxes toward `max(seaLevel + level - bed, 0)` and the local current over `riverRim` with
+`f = 1 - exp(-dt * 14 q²)` and no gate, kind 0 forces nothing. `ShoreRim(Arc<RimTargets>)` reaches the render world
+through `ShoreFrameOut` and is uploaded when it changes.
+
+**Rest bodies in the map** (J4, `water-seams.md`, `sf_water::network::rest` + `sf_water_bevy/src/rest.rs` +
+`shaders/rest_level_map.wesl`): the map's `"rest"` input (priority 10, below the shore window's 100) rasters solved
+networks and guide bodies from `RestBodies` (main world, extracted to the render world, packed once per revision into
+storage buffers: `RestBody` 96 B, network cells, FNV-1a `(level, node)` table, fall cuts, shape points, polygon rings).
+A network's texels reproduce `Network::sample` (bilinear over every quadtree level, level-0 quadrants joined across no
+fall) and write ground = solved bed; guide polygons (even-odd with holes) and ribbons (nearest segment) write the query's
+level and flow with the map default's shore-field ground; A = (level, ground, weight 1, body index), B = (world-XZ
+flow, 0 foam, sea share 0 = held water). A texel no body covers takes the body's values from the first covered
+8-neighbour one map texel away (dilation: a brook narrower than a texel stays visible under its banks). A change of
+`RestBodies` refreshes the map whole. `mw_environment_bevy::water_network` flattens each solved network on the worker
+and puts it in `RestBodies`; no `worldgen_water` guide body is in `RestBodies` yet.
+
+**Networks off their own meshes** (J5, `water-seams.md`): `water.network.draw` (default `map`) hides a network's
+`WaterMeshSurface` tiles (`NetworkView(0)`); the falls' sheets stay on both arms, false-colour views as before. The
+clipmap fragment is specialised with `WATER_MAP_FLOW` (`material.rs::specialize_water`) and reads the map's flow
+(`ms.flow * ms.weight`) for the heading ripples, normal gain and flow-speed foam (`WATER_CURRENT`'s look on the one
+surface), the join fade being the rest data (flow speed falls to 0 over the mixing zone so wind waves take over).
+`RestBody` carries its network's `WaterLevels` (`sf_water_bevy::RestLevels`, `RestBodies::set_levels`, same `Arc` as
+the mesh tiles); `drive`'s `Sloping` list adds them (`add_rest_sloping`, shifted into render space under the floating
+origin) so `mirror_plane` picks the river/lake plane, and the fragment scales the SSPR hit by `mirror_share` there
+(`(1 - sea_share) * weight`; the sea and the shore window keep all of it). The map flow's ripple pattern is anchored
+at the clipmap's Lagrangian point (render space), so a floating-origin move shifts its phase on map water. J6 turns
+the shore input's flow (the solver's local axes) to world XZ by the window's `axes` before writing map channel B, as
+the rest input and the CPU `ShoreSurface` do (a turned window's flow was rotated by its frame angle before).
+
+**Query and under water across joins** (J6, `water-seams.md` "5. Query"): `WorldspaceWater::sample` asks in order
+dry spaces (`sf_water::DrySpaces`, a 3D test on the world point; the closed-mesh storage comes with `water-volumes.md`
+V1), then the window's readback (`SimSurface`), then the rest bodies (the networks), then the bodies by priority, then
+the sea. `SimSurface::weight` is Swash's `domain_mask` (`smoothstep(0.1, 3.0, e)`) times `ShoreSurface::fade` (set from
+`ShoreFrameOut::weight` when the readback arrives): over the window's last 3 m the query mixes the readback with the
+water outside it (rest body, body or sea) on height, depth and velocity, as the clipmap mixes the map with the sea; the
+solver's rim relaxation leaves the rim cell a little off the held target, so the hard cut at the square's edge jumped
+(2.2 cm on the join test's river) and the blend removes it. GPU test `sf_shore_bevy` `join_tests`: a synthetic lake,
+river network, pinned 72 m window with held rim targets and sea; a 1 m/s swimmer from lake to open sea (height steps
+< 1 cm, current steps < 5 cm/s, kind River -> Ocean once), a floater (velocity steps < 0.2 m/s), a camera on the
+surface staying split (`Drive::Waterline`) and a diver under (`Under`/`Deep`) with no cues across the joins, and the
+shore input's map readback = the CPU query within 5 mm (level, ground; flow 5 mm/s) inside the window (100+ texels)
+with the sea default = the sea body outside. The map's draw still blends the shore input's 3 m fade with the analytic
+ocean, not the rest body under it (`docs/bugs.md` BG-328).
+
+**Swash foam look** (F1, `shore-sim.md`, `sf_water_bevy/src/foam_swash.rs`): `water.foam.style = swash` draws
+Swash's foam (`water_foam_swash.wesl`, `foam.wgsl` verbatim maths: millimetre bubbles, lace, froth, domes, glints,
+iridescence, self-shadowing) over the finished water inside the shore window. Four look-up maps (`lace` 2048²
+rgba16float, `raft` 2048² rgba8unorm, `dome` 1024² rgba16float, `response` 64x16 rgba16float) are baked once on the
+GPU at start-up (`water_foam_bake.wesl`, all 15 entry points in one compute pass in `RenderGraphSystems::Begin`,
+logged ms). Inside the window the look reads the solver's full-resolution `foam`, `drift`, `slope` and `rollers`
+textures, copied each frame into Bevy images by `sf_shore_bevy` `solve` (the `drift` texture is read with
+`textureLoad` bilinear, not filtered), with the window frame, fade and drift phase mix published in `WaterParams`
+(`shore_frame`, `shore_axes`, `foam_look7`). Lit by our key light, cascade shadow, ambient and environment irradiance,
+composited premultiplied over the shaded water; outside the window (or with no shore) the style draws nothing until
+F2. `level-coast` kit row `foam-style` (cut / rayengine / swash).
+
+**Shore window state machine** (D1, `shore-sim.md`, `sf_shore/src/window.rs`; CPU only, not wired to the render world
+until D2-D3): `CoastProbe` asks the sea's rest level, its `toward` and the ground height; `TerrainCoast` is the generic
+impl over `sf_level::Land` and `LevelSea`. `ShoreWindow` stays `Off` until dry land and water deeper than
+`shore.window.min_depth` are both within `engage_m` of the eye, then engages (`WarmingUp`, weight 0, `warmup_per_frame`
+sim seconds per frame), fades in over `fade_s` to `Live`, and releases past `engage_m + release_m` (hysteresis), fading
+out and freeing its frame. A level's `shore` pin makes a window live at once that never moves or releases. `WindowFrame`
+anchors a fixed rotation (local +Z = the swell's `toward`) and a `grid_origin` cell offset; `shift_quantum` is the lcm of
+Swash's front block, raft block and the water-to-sand cell ratio (24 cells at 1536 water / 2048 sand); `plan_move(eye)`
+returns the offset rounded to whole quanta once past `recentre_m`. Tunables `shore.window.{size,engage_m,release_m,
+min_depth,recentre_m,fade_s,warmup_per_frame}`.
+
+**Window copy-shift on the GPU** (D2, `shore-sim.md`, `sf_shore_bevy/src/window.rs`; not wired into the render world
+until D3): a move of `m` water cells shifts the grid's centre `m * dx` in the anchored local frame (`SwellParams.origin`,
+metres; `shore_common.wesl` `grid_cell_position` adds it, so swell phases and `sea_at` stay anchored and a move never
+shifts the waves). Carried ping-pong textures (`state`, `load`, `foam`, `drift`, `damp`, `zones`, `rollers`, sand
+`height`/`state`/`ground`) are copied into their partner at the offset and their read side flips; single carried maps
+(`fronts`, `raft`, the solver bed, `solids`, sand `origin`/`seepage`/`hidden`, `under`/`fixed`, `BedTextures` scene
+heights) rotate through scratch twins. The entering strips are then filled: water reset (`reset_rect`/`reset_drift_rect`,
+mirroring `prepare`'s reset bed/solids/press with `sea_at`'s level), block maps zero (`clear`), sand cell init from the
+scene map (`init_rect`), origin/seepage bake and ground fill (`bake_rect`/`fill_rect`); a `middle` hook runs between
+copies and strips for `fill_bed` on the strips. Derived maps (`surface`, `surfaceBase`, `freeWater`, `slope`, `flow`, the
+sand scene map) are written whole next frame. Tests: still sea stays still across 10 moves, a dam-break bore crossing 6
+moves keeps its volume (minus the leaving strip) within 0.5 % and its front within one cell, a strip equals a fresh
+reset of that rect; ignored measurement 0.84 ms per move at 1536 cells (water only).
 
 **Falling water** (RF-6 Falls, `water.falls`, on; look `water.fall.*`): `Fall::sheets` (`sf_water/src/network/sheet.rs`) makes the sheets on the solve's thread, `water_network.rs` `arrive` spawns each as `WaterMeshSurface::falling` beside the network's mesh and `view` hides them with the switch. Same material as the river, def `WATER_FALL` (`water_fall.wesl`, `sf_water_bevy/src/fall.rs`): the river's look at the lip, the fall's where the sheet turns down; never a mirror plane. Foot (`fall_foot.rs`, `network/foot.rs`): the nearest `water.fall.near` falls feed foam bands and pulsing plunge bodies (`water.fall.foam/plunge/pulse_s`) into the foam field and the reacting water. Spray (`water.fall.spray*`, `water.fall.mist_*`; crate `sf_water_fx_bevy`, `bevy_hanabi`): `FallSpray` at each foot gets a droplet and a mist effect near the camera (`lib.rs` `spray`, `plan`, `light_of`; shader text in `src/shaders/`, stages in `effects.rs`); no fog or shade yet.
 

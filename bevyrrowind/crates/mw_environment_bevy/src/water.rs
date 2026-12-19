@@ -60,6 +60,8 @@ pub use sf_water::shafts::TUNABLES as WATER_SHAFTS_LOOK_TUNABLES;
 pub use sf_water::TUNABLES as WATER_CORE_TUNABLES;
 pub use sf_water::lens::TUNABLES as WATER_LENS_LOOK_TUNABLES;
 pub use sf_water::waterline::TUNABLES as WATERLINE_TUNABLES;
+/// The water level map's layout (`water.level_map.*`, M1), read into `sf_water::LevelMapLayout`.
+pub use sf_water::level_map::TUNABLES as WATER_LEVEL_MAP_TUNABLES;
 
 /// TUN-W: every tunables list of the water and swim lane, keyed as the app's catalog keys it
 /// (`mw_devtools_bevy::perf::tunables::CATALOG`); its tests check each def is catalogued and
@@ -70,6 +72,7 @@ pub const LANE_TUNABLES: &[(&str, &[&dyn sf_tunables_bevy::sf_tunables::AnyDef])
     ("sf_water::waterline", WATERLINE_TUNABLES),
     ("sf_water::caustics", WATER_CAUSTICS_LOOK_TUNABLES),
     ("sf_water::shafts", WATER_SHAFTS_LOOK_TUNABLES),
+    ("sf_water::level_map", WATER_LEVEL_MAP_TUNABLES),
     ("sf_water::joins", sf_water::joins::TUNABLES),
     ("sf_water::buoyancy", sf_water::buoyancy::TUNABLES),
     ("sf_water::swim", crate::swim::TUNABLES),
@@ -363,6 +366,26 @@ pub(crate) fn bind_passes(app: &mut App) {
     let _targets = app.add_tunable(&WATER_TARGETS_RENDER_RESOLUTION).bind_resource(|p: &mut P, v| p.targets_render_resolution = v);
 }
 
+/// The water level map's layout (`sf_water::level_map::{LEVELS, TEXELS, FINEST_M}`, M1-M2): live into
+/// `sf_water_bevy::LevelMapSettings`; the render world rebuilds the map's textures when it changes.
+pub(crate) fn bind_level_map(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::level_map::{FINEST_M, LEVELS, TEXELS};
+    use sf_water_bevy::LevelMapSettings as L;
+    let _levels = app.add_tunable(&LEVELS).bind_resource(|s: &mut L, v| s.levels = v);
+    let _texels = app.add_tunable(&TEXELS).bind_resource(|s: &mut L, v| s.texels = v);
+    let _finest = app.add_tunable(&FINEST_M).bind_resource(|s: &mut L, v| s.finest_m = v);
+}
+
+/// The clipmap's shape (M4, `sf_water_bevy::{WATER_CLIPMAP_BASE_SPACING, WATER_CLIPMAP_RINGS}`):
+/// read at start into `ClipmapSettings` (the mesh is built once from it, the shader reads it live).
+pub(crate) fn bind_clipmap(app: &mut App) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water_bevy::{ClipmapSettings, WATER_CLIPMAP_BASE_SPACING, WATER_CLIPMAP_RINGS};
+    let _base = app.add_tunable(&WATER_CLIPMAP_BASE_SPACING).bind_resource(|c: &mut ClipmapSettings, v| c.base_spacing = v);
+    let _rings = app.add_tunable(&WATER_CLIPMAP_RINGS).bind_resource(|c: &mut ClipmapSettings, v| c.rings = v);
+}
+
 /// The camera medium (underwater U1, `sf_water_bevy::WaterMedium`): `water.underwater` (on by
 /// default; off = always above) and its 1 cm hysteresis, live into `WaterMediumSettings`; the
 /// underwater post's light falloff and sky fill (U3), live too.
@@ -617,7 +640,10 @@ pub(crate) fn bind_foam(app: &mut App) {
     let _depth = app.add_tunable(&f::WATER_FOAM_AIR_DEPTH_M).bind_resource(|s: &mut F, v| s.air_depth_m = v);
     let _exponent = app.add_tunable(&f::WATER_FOAM_BLEND_EXPONENT).bind_resource(|s: &mut F, v| s.blend_exponent = v);
     let _grain = app.add_tunable(&f::WATER_FOAM_GRAIN).bind_resource(|s: &mut F, v| s.grain = v);
-    let _style = app.add_tunable(&f::WATER_FOAM_STYLE).bind_resource(|s: &mut F, v| s.rayengine = v == "rayengine");
+    let _style = app.add_tunable(&f::WATER_FOAM_STYLE).bind_resource(|s: &mut F, v| {
+        s.rayengine = v == "rayengine";
+        s.swash = v == "swash";
+    });
     let _bubble = app.add_tunable(&f::WATER_FOAM_BUBBLE_M).bind_resource(|s: &mut F, v| s.bubble_m = v);
     let _color = app.add_tunable(&f::WATER_FOAM_COLOR).bind_resource(|s: &mut F, v| s.color = v);
     let _whitewater = app.add_tunable(&f::WATER_FOAM_WHITEWATER_M).bind_resource(|s: &mut F, v| s.whitewater_m = v);
@@ -723,6 +749,7 @@ fn add_running(app: &mut App, inputs: &mut WaterInputs) {
 /// the constant contact foam, `ShoreSettings::surf_foam.enabled` false).
 /// `surf_skew`: the surf shape (SF-2, `sf_water::SurfShape`; `--off surfskew` = the symmetric,
 /// physically capped crests, `ShoreSettings::surf_shape.enabled` false).
+#[allow(clippy::too_many_lines)]
 pub fn add(
     app: &mut App,
     mut inputs: WaterInputs,
@@ -813,6 +840,8 @@ pub fn add(
     let tier = bind_quality(app);
     bind_gate(app);
     bind_passes(app);
+    bind_level_map(app);
+    bind_clipmap(app);
     bind_medium(app);
     bind_flow(app);
     app.add_plugins((WaterPlugin, sf_water_fx_bevy::WaterFxPlugin))

@@ -36,7 +36,7 @@ use bevy_render::render_resource::{
     FilterMode, Sampler, SamplerDescriptor, TextureDescriptor, TextureDimension, TextureUsages, TextureView,
     VertexState,
 };
-use bevy_render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
+use bevy_render::renderer::{RenderContext, RenderDevice, RenderGraph, RenderGraphSystems, RenderQueue, ViewQuery};
 use bevy_render::sync_world::{MainEntity, RenderEntity};
 use bevy_render::texture::GpuImage;
 use bevy_render::view::{ExtractedView, Msaa, ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
@@ -96,6 +96,9 @@ pub(crate) struct ImageIds {
     pub(crate) shore: AssetId<Image>,
     pub(crate) shore_bed: AssetId<Image>,
     pub(crate) caustics: AssetId<Image>,
+    /// The water level map's channels (M2-M4).
+    pub(crate) level_map_a: AssetId<Image>,
+    pub(crate) level_map_b: AssetId<Image>,
 }
 
 impl ImageIds {
@@ -111,6 +114,8 @@ impl ImageIds {
             shore: i.shore.id(),
             shore_bed: i.shore_bed.id(),
             caustics: i.caustics.id(),
+            level_map_a: i.level_map_a.id(),
+            level_map_b: i.level_map_b.id(),
         }
     }
 }
@@ -142,6 +147,8 @@ pub(crate) struct WaterRender {
     pub reactive: Option<crate::reactive::ReactiveFrame>,
     /// The carried foam's ticks (`crate::foam_field`).
     pub foam: Option<crate::foam_field::FieldFrame>,
+    /// The water level map's frame (`crate::level_map`, M2).
+    pub level_map: Option<crate::level_map::LevelMapFrame>,
 }
 
 /// Render-world marker: this view draws the water.
@@ -283,6 +290,9 @@ impl FromWorld for WaterPipelines {
                         sampler(SamplerBindingType::Filtering),
                         // The bed slope (W-GERSTNER-DEPTH), sampled with the shore sampler.
                         texture_2d(filtered),
+                        // The water level map's channels A and B (M4): `textureLoad`, unfiltered.
+                        texture_2d_array(unfiltered),
+                        texture_2d_array(unfiltered),
                     ),
                 ),
             )
@@ -383,38 +393,47 @@ pub(crate) fn build(app: &mut App) {
     let report = app.world().get_resource::<crate::MainPassReport>().cloned().unwrap_or_default();
     let reactive_shader = crate::reactive_pass::ReactiveShader(load_embedded_asset!(app, "shaders/water_reactive.wesl"));
     let foam_shader = crate::foam_field_pass::FoamShader(load_embedded_asset!(app, "shaders/water_foam_field.wesl"));
+    let level_map_shader = crate::level_map::LevelMapShader(load_embedded_asset!(app, "shaders/water_level_map.wesl"));
+    let foam_bake_shader = crate::foam_swash::FoamSwashBakeShader(load_embedded_asset!(app, "shaders/water_foam_bake.wesl"));
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .insert_resource(report)
         .insert_resource(foam_shader)
         .insert_resource(reactive_shader)
+        .insert_resource(level_map_shader)
+        .insert_resource(foam_bake_shader)
         .init_resource::<crate::reactive_pass::ReactiveGpu>()
         .init_resource::<crate::foam_field_pass::FoamGpu>()
+        .init_resource::<crate::level_map::LevelMapGpu>()
+        .init_resource::<crate::level_map::LevelMapInputs>()
+        .init_resource::<crate::foam_swash::FoamSwashBakeRender>()
         .init_resource::<WaterRender>()
         .init_resource::<crate::WaterPassSettings>()
         .init_resource::<WaterGpu>()
         .init_resource::<WaterPipelineIds>()
-        .add_systems(ExtractSchedule, extract)
+        .add_systems(ExtractSchedule, (extract, crate::foam_swash::extract))
         .add_systems(RenderStartup, bevy_render::init_gpu_resource::<WaterPipelines>)
         .add_systems(
             Render,
             (
-                (queue_pipelines, queue_underwater, crate::reactive_pass::queue, crate::foam_field_pass::queue).in_set(RenderSystems::Queue),
+                (queue_pipelines, queue_underwater, crate::reactive_pass::queue, crate::foam_field_pass::queue, crate::level_map::queue).in_set(RenderSystems::Queue),
                 // After `PrepareViews`, where an upscaler (DLSS) sets the main pass resolution.
                 report_main_pass.in_set(RenderSystems::PrepareResources),
                 // `prepare_underwater` reads the views' `WaterViewBindings` (the caustics' snapshot args).
-                (prepare, prepare_underwater, crate::reactive_pass::prepare, crate::foam_field_pass::prepare).chain().in_set(RenderSystems::PrepareBindGroups),
+                (prepare, prepare_underwater, crate::reactive_pass::prepare, crate::foam_field_pass::prepare, crate::level_map::prepare, crate::foam_swash::prepare).chain().in_set(RenderSystems::PrepareBindGroups),
             ),
         )
         .add_systems(
             Core3d,
             (
                 fft_pass.after(Core3dSystems::Prepass).before(Core3dSystems::MainPass),
+                crate::level_map::level_map_pass.after(fft_pass).before(crate::reactive_pass::reactive_pass),
                 crate::reactive_pass::reactive_pass.after(fft_pass).before(crate::foam_field_pass::foam_pass),
                 crate::foam_field_pass::foam_pass.after(fft_pass).before(Core3dSystems::MainPass),
                 velocity_pass.after(main_transparent_pass_3d).before(Core3dSystems::EarlyPostProcess),
             ),
-        );
+        )
+        .add_systems(RenderGraph, crate::foam_swash::run.in_set(RenderGraphSystems::Begin));
 }
 
 /// The snapshot ([`PassStage::Snapshot`]) and the SSPR ([`PassStage::Reflection`]) go after the
@@ -622,6 +641,7 @@ fn prepare(
         return;
     };
     let (Some(shore), Some(shore_bed)) = (images.get(ids.shore), images.get(ids.shore_bed)) else { return };
+    let (Some(map_a), Some(map_b)) = (images.get(ids.level_map_a), images.get(ids.level_map_b)) else { return };
     let n = RESOLUTION as u64;
     let (spec, foam) = gpu.buffers.get_or_insert_with(|| {
         let buffer = |label, size| device.create_buffer(&BufferDescriptor { label: Some(label), size, usage: BufferUsages::STORAGE, mapped_at_creation: false });
@@ -685,7 +705,7 @@ fn prepare(
         let velocity = device.create_bind_group(
             "water_velocity",
             &cache.get_bind_group_layout(&pipelines.velocity[ms]),
-            &BindGroupEntries::sequential((params_binding, velocity_binding, &disp.texture_view, &prev.texture_view, &disp.sampler, depth_view, &shore.texture_view, &shore.sampler, &shore_bed.texture_view)),
+            &BindGroupEntries::sequential((params_binding, velocity_binding, &disp.texture_view, &prev.texture_view, &disp.sampler, depth_view, &shore.texture_view, &shore.sampler, &shore_bed.texture_view, &map_a.texture_view, &map_b.texture_view)),
         );
         let gate = match gate {
             _ if !state.seen => {
@@ -1142,6 +1162,9 @@ pub(crate) fn waterline_layout() -> BindGroupLayoutDescriptor {
                 sampler(SamplerBindingType::Filtering),
                 // The bed slope (W-GERSTNER-DEPTH), sampled with the shore sampler.
                 texture_2d(filtered),
+                // The water level map's channels A and B (M4): `textureLoad`, unfiltered.
+                texture_2d_array(TextureSampleType::Float { filterable: false }),
+                texture_2d_array(TextureSampleType::Float { filterable: false }),
             ),
         ),
     )
@@ -1353,8 +1376,8 @@ pub(crate) fn prepare_underwater(
         let target_view = grid_view(&device, &mut gpu.grids, entity, dims);
         let grid = if uniform.uses_grid() {
             let ready = ids.waterline.filter(|id| cache.get_render_pipeline(*id).is_some());
-            let textures = state.images.filter(|_| state.active).and_then(|i| Some((images.get(i.displacement)?, images.get(i.shore)?, images.get(i.shore_bed)?)));
-            let (Some(grid_pipeline), Some((disp, shore, bed))) = (ready, textures) else {
+            let textures = state.images.filter(|_| state.active).and_then(|i| Some((images.get(i.displacement)?, images.get(i.shore)?, images.get(i.shore_bed)?, images.get(i.level_map_a)?, images.get(i.level_map_b)?)));
+            let (Some(grid_pipeline), Some((disp, shore, bed, map_a, map_b))) = (ready, textures) else {
                 commands.entity(entity).remove::<UnderwaterBindings>();
                 continue;
             };
@@ -1362,7 +1385,7 @@ pub(crate) fn prepare_underwater(
             let group = device.create_bind_group(
                 "water_waterline",
                 &cache.get_bind_group_layout(&p.waterline),
-                &BindGroupEntries::sequential((view_binding.clone(), params_binding, binding.clone(), &disp.texture_view, &disp.sampler, &shore.texture_view, &shore.sampler, &bed.texture_view)),
+                &BindGroupEntries::sequential((view_binding.clone(), params_binding, binding.clone(), &disp.texture_view, &disp.sampler, &shore.texture_view, &shore.sampler, &bed.texture_view, &map_a.texture_view, &map_b.texture_view)),
             );
             Some(GridDraw { pipeline: grid_pipeline, group, target: target_view.clone() })
         } else {

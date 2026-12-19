@@ -32,6 +32,8 @@ import super::water_common::Shafts;
 @if(!INTEGRATE) @group(0) @binding(12) var shore_field: texture_2d<f32>;
 @if(!INTEGRATE) @group(0) @binding(13) var shore_sampler: sampler;
 @if(!INTEGRATE) @group(0) @binding(14) var shore_bed: texture_2d<f32>;
+@if(!INTEGRATE) @group(0) @binding(18) var level_map_a: texture_2d_array<f32>;
+@if(!INTEGRATE) @group(0) @binding(19) var level_map_b: texture_2d_array<f32>;
 @if(!INTEGRATE) @group(0) @binding(15) var history: texture_3d<f32>;
 @if(!INTEGRATE) @group(0) @binding(16) var linear_sampler: sampler;
 @if(!INTEGRATE) @group(0) @binding(17) var volume: texture_storage_3d<rgba16float, write>;
@@ -105,7 +107,7 @@ fn water_or_air(p: vec3<f32>) -> f32 {
     if p.y < shafts.level - shafts.band {
         return 1.0;
     }
-    let s = waterline_s(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, p, shafts.iterations, shafts.camera.xz);
+    let s = waterline_s(water, displacement, wave_sampler, shore_field, shore_sampler, shore_bed, level_map_a, level_map_b, p, shafts.iterations, shafts.camera.xz);
     return select(0.0, 1.0, s < 0.0);
 }
 

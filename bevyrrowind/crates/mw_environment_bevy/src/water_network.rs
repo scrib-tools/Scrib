@@ -20,7 +20,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{error, info, warn};
 use bevy_mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
-use glam::{DVec2, DVec3};
+use glam::{DVec2, DVec3, Vec3};
 use sf_coords::WorldPos;
 use sf_records::RecordId;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Group, Id, Scope, Source, def};
@@ -32,7 +32,7 @@ use sf_water::network::{self, Inflow, NetworkError, Outlet, Pool, Rest};
 use sf_water::solids::{TileFn, solid_ground};
 use sf_water::{Fall, FallSheet, SheetSettings, WaterLevels, Network, NetworkInput, NetworkMesh, NetworkSettings, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceWater};
 use sf_water_bevy::fall::WaterFallSettings;
-use sf_water_bevy::{WaterMeshSurface, WaterRegionsInput};
+use sf_water_bevy::{RestBodies, RestBodySource, RestLevels, WaterMeshSurface, WaterRegionsInput};
 pub use sf_water_fx_bevy::ShadeMarch;
 use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
@@ -49,8 +49,21 @@ pub const SHOW: Def<&'static str> = def!(choice "water.network.show" = "water")
     .scope(Scope::Dev)
     .group(Group::Water);
 
+/// What [`DRAW`] offers: the water level map on the one clipmap, or the network's own mesh tiles.
+const DRAWS: &[&str] = &["mesh", "map"];
+
+/// `water.network.draw`: how a simulated water's surface is drawn (`water-seams.md` J5): through the water
+/// level map on the one water clipmap, or by the network's own mesh tiles (the live A/B arm). Falls keep
+/// their sheets either way.
+pub const DRAW: Def<&'static str> = def!(choice "water.network.draw" = "map")
+    .choices(DRAWS)
+    .help("Simulated inland water: through the one water surface's map (map) or its own mesh tiles (mesh, the A/B arm)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .group(Group::Water);
+
 /// This module's tunables (the app's catalog).
-pub const TUNABLES: &[&dyn AnyDef] = &[&SHOW, &network::world::WORLD_WATERS, &network::world::SOLIDS];
+pub const TUNABLES: &[&dyn AnyDef] = &[&SHOW, &DRAW, &network::world::WORLD_WATERS, &network::world::SOLIDS];
 
 /// One connected water to run until it rests.
 #[derive(Clone)]
@@ -79,6 +92,8 @@ struct Solved {
     levels: Arc<WaterLevels>,
     sheet_meshes: Vec<Mesh>,
     mesh: Box<NetworkMesh>,
+    /// The rest field flattened for the water level map (`water-seams.md` J4).
+    rest: sf_water::NetworkRest,
     ranges: [[f32; 2]; 3],
     sheets: Vec<FallSheet>,
     sprays: Vec<Spray>,
@@ -164,6 +179,9 @@ pub struct NetworkLine(pub String);
 
 #[derive(Resource, Clone, Copy)]
 struct Show(Id<&'static str>);
+
+#[derive(Resource, Clone, Copy)]
+struct Draw(Id<&'static str>);
 
 /// One water: how its solve went.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -272,6 +290,7 @@ impl bevy_app::Plugin for WaterNetworksPlugin {
     fn build(&self, app: &mut App) {
         let (settings, sheet, tile_m) = (settings(app, None), sheet_settings(app), tile_side(app));
         let show = app.add_tunable(&SHOW).id();
+        let draw = app.add_tunable(&DRAW).id();
         let (ask, asked) = mpsc::channel::<Asked>();
         let (answer, answers) = mpsc::channel::<Answered>();
         // One after another: a solve takes its own share of the machine (`NetworkSettings::threads`).
@@ -287,6 +306,7 @@ impl bevy_app::Plugin for WaterNetworksPlugin {
         std::thread::Builder::new().name("water-networks".into()).spawn(work).expect("spawn the water networks' thread");
         app.insert_resource(WaterNetworks { list: BTreeMap::new(), settings, ask, answers: Mutex::new(answers), asked: 0, changed: 0 })
             .insert_resource(Show(show))
+            .insert_resource(Draw(draw))
             .init_resource::<NetworkLine>()
             .init_resource::<sf_water_bevy::fall_foot::WaterFallFeet>()
             .add_systems(Update, (arrive, place, feet, view).chain())
@@ -328,6 +348,7 @@ fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings, tile_m: 
     let middle = waters.inflows.first().map(|i| i.area.middle()).or_else(|| waters.pools.first().map(|p| p.at));
     let origin = middle.unwrap_or_default().round();
     let mesh = network.mesh(&ground, origin);
+    let rest = sf_water::NetworkRest::of(&network);
     let sheets: Vec<FallSheet> = network.falls().iter().flat_map(|f| f.sheets(&ground, &|p| network.sample(p), origin, sheet)).collect();
     let drawn = mesh.tiles(tile_m).into_iter().map(|tile| {
         let mut drawn = gpu_mesh(&tile);
@@ -344,6 +365,7 @@ fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings, tile_m: 
         feet: sheets.iter().map(network::foot::feet).collect(),
         network: Arc::new(network),
         mesh: Box::new(mesh),
+        rest,
         sheets,
         origin,
         seconds: t.elapsed().as_secs_f64(),
@@ -352,11 +374,12 @@ fn solve(waters: &Waters, set: &NetworkSettings, sheet: &SheetSettings, tile_m: 
 }
 
 /// A finished water, one a frame: log, query, meshes.
-fn arrive(mut networks: ResMut<WaterNetworks>, mut meshes: ResMut<Assets<Mesh>>, water: Option<ResMut<crate::water::Water>>) {
+#[allow(clippy::cast_possible_truncation)] // the mirror levels' origin in f32 render space (world coordinates)
+fn arrive(mut networks: ResMut<WaterNetworks>, mut meshes: ResMut<Assets<Mesh>>, water: Option<ResMut<crate::water::Water>>, rest_bodies: Option<ResMut<RestBodies>>) {
     let networks = &mut *networks;
     let Ok((number, id, solved)) = networks.answers.get_mut().unwrap_or_else(PoisonError::into_inner).try_recv() else { return };
     let Some(entry) = networks.list.get_mut(&id).filter(|e| e.number == number) else { return };
-    let Solved { network, drawn, levels, sheet_meshes, mesh, ranges, sheets, sprays, feet, origin, seconds, loaded } = match solved {
+    let Solved { network, drawn, levels, sheet_meshes, mesh, rest: network_rest, ranges, sheets, sprays, feet, origin, seconds, loaded } = match solved {
         Ok(solved) => solved,
         Err(why) => {
             error!("water network {id}: no water, {why}");
@@ -366,6 +389,9 @@ fn arrive(mut networks: ResMut<WaterNetworks>, mut meshes: ResMut<Assets<Mesh>>,
     };
     let rest = network.rest.clone();
     let cells = network.cells().count();
+    // The sloping water's levels for the SSPR mirror plane (J5): shared with the mesh tiles' `Arc` so a shown
+    // mesh and its rest body count once in `mirror_plane`.
+    let rest_levels = RestLevels { levels: levels.clone(), origin: Vec3::new(origin.x as f32, 0.0, origin.y as f32) };
     info!(
         "water network {id}: {cells} cells, {} triangles in {} tiles, {} in {seconds:.2} s, at rest: {} ({} steps, {} grids, {:.1} % still, {:.1} % trembling), in {:.2} m3/s, out {:.2?}",
         mesh.indices.len() / 3, drawn.len(), if loaded { "read back" } else { "solved" }, rest.settled, rest.steps, rest.grids, rest.share * 100.0, rest.trembling * 100.0, rest.inflow, rest.outflow
@@ -391,6 +417,10 @@ fn arrive(mut networks: ResMut<WaterNetworks>, mut meshes: ResMut<Assets<Mesh>>,
     });
     networks.changed += 1;
     (entry.status.cells, entry.status.seconds, entry.status.loaded, entry.status.rest) = (cells, seconds, loaded, Some(rest));
+    if let Some(mut bodies) = rest_bodies {
+        bodies.set(&format!("{id}"), 0, RestBodySource::Network(network_rest));
+        bodies.set_levels(&format!("{id}"), Some(rest_levels));
+    }
     if let Some(water) = water {
         let body = WaterBody {
             id,
@@ -497,13 +527,21 @@ fn asked_view(tunables: &Tunables, show: Show) -> usize {
     VIEWS.iter().position(|v| *v == name).unwrap_or(0)
 }
 
+/// The place in [`DRAWS`] of what [`DRAW`] asks for: 0 = the network's own mesh tiles, 1 = the water level map.
+fn asked_draw(tunables: &Tunables, draw: Draw) -> usize {
+    let name = tunables.read(draw.0);
+    DRAWS.iter().position(|d| *d == name).unwrap_or(1)
+}
+
 /// What shows with the falling water.
 type Falling = (Or<(With<NetworkSheet>, With<NetworkSpray>)>, Without<NetworkView>);
 
-/// Shows the view [`SHOW`] asks for, and says what its colours mean; the falling water with the water itself.
+/// Shows the view [`SHOW`] asks for and the draw [`DRAW`] asks for, and says what the colours mean: the
+/// network's own mesh tiles show only on the `mesh` arm (the `map` arm is drawn by the water level map on the
+/// one clipmap), its false-colour views whenever asked, and the falling water with the water itself (J5).
 fn view(
     tunables: Res<Tunables>,
-    show: Res<Show>,
+    (show, draw): (Res<Show>, Res<Draw>),
     falls: Option<Res<WaterFallSettings>>,
     networks: Res<WaterNetworks>,
     mut told: ResMut<NetworkLine>,
@@ -512,8 +550,10 @@ fn view(
 ) {
     let want = asked_view(&tunables, *show);
     let name = VIEWS[want];
+    let mesh_drawn = asked_draw(&tunables, *draw) == 0;
     for (of, mut shown) in &mut surfaces {
-        shown.set_if_neq(if of.0 == want { Visibility::Inherited } else { Visibility::Hidden });
+        let visible = if of.0 == 0 { want == 0 && mesh_drawn } else { of.0 == want };
+        shown.set_if_neq(if visible { Visibility::Inherited } else { Visibility::Hidden });
     }
     let falling = want == 0 && falls.is_none_or(|f| f.shown);
     for mut shown in &mut sheets {

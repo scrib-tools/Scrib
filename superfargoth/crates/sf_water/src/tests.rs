@@ -1522,3 +1522,314 @@ fn surf_gaps_leave_some_crests_unbroken() {
     }
     assert!(broken > 200 && gaps > 20, "{broken} broken, {gaps} in gaps of 1024");
 }
+
+/// A simulated surface (S3c): inside its cut the query takes its height, depth and normal, ahead of the bodies;
+/// a dry cell inside the cut has no water; outside it the sea answers as before.
+#[test]
+fn a_sim_surface_answers_inside_its_cut_before_the_bodies() {
+    struct Square;
+    impl SimSurface for Square {
+        fn sample(&self, p: DVec2) -> Option<SimSample> {
+            (p.x.abs() <= 10.0 && p.y.abs() <= 10.0).then(|| SimSample {
+                height: 0.75 + 0.01 * p.x,
+                depth: if p.y > 5.0 { 0.0 } else { 3.25 },
+                normal: Vec3::new(-0.01, 1.0, 0.0).normalize(),
+                velocity: Vec3::new(0.25, 0.0, -0.5),
+            })
+        }
+    }
+    let ws = WorldspaceId::new("w");
+    let mut space = Worldspace::new("w");
+    space.has_terrain = true;
+    space.sea_level = Some(0.0);
+    let mut water = WorldspaceWater::new(vec![WaterBody::from_worldspace(&ws, &space).unwrap()]);
+    water.set_bed(Some(Arc::new(Island)));
+    water.set_sim_surface(Some(Arc::new(Square)));
+    let mut world = WaterWorld::new();
+    world.insert(ws.clone(), water);
+    let at = |x: f64, z: f64| WorldPos::from_f64(glam::DVec3::new(x, 0.0, z));
+    let s = world.sample(&ws, at(2.0, 1.0)).expect("water inside the cut");
+    assert_eq!(s.kind, WaterKind::Ocean);
+    assert_eq!(s.body.as_str(), "w#water");
+    assert!((s.height - 0.77).abs() < 1e-6, "height {}", s.height);
+    assert!((s.depth - 3.25).abs() < 1e-6, "depth {}", s.depth);
+    assert!((s.normal - Vec3::new(-0.01, 1.0, 0.0).normalize()).length() < 1e-6);
+    assert!((s.velocity - Vec3::new(0.25, 0.0, -0.5)).length() < 1e-6, "velocity {}", s.velocity);
+    assert!(world.sample(&ws, at(2.0, 7.0)).is_none(), "dry inside the cut");
+    let o = world.sample(&ws, at(20.0, 0.0)).expect("sea outside the cut");
+    assert!(o.height.abs() < 1e-9, "sea height {}", o.height);
+    assert!((o.depth - 10.0).abs() < 1e-4, "sea depth {}", o.depth);
+    // Taking the surface away restores the sea inside the cut.
+    world.get_mut(&ws).unwrap().set_sim_surface(None);
+    let back = world.sample(&ws, at(2.0, 1.0)).expect("sea again");
+    assert!(back.height.abs() < 1e-9 && (back.depth - 10.0).abs() < 1e-4, "{back:?}");
+}
+
+/// S3b: the local swell's own `sea_at`, placed and turned with its square, and its weight over the 150 m ramp.
+fn sample_swell() -> LocalSwell {
+    let mut wave = [[0.0f32; 4]; SWELL_COUNT];
+    let mut amp = [[0.0f32; 4]; SWELL_COUNT];
+    // One component: k slightly off the axes so both slopes move, amplitude 0.4 m, travelling some way off the axes.
+    wave[0] = [0.05, 0.02, 0.7, 0.3];
+    amp[0] = [0.4, 0.2, 0.8, 0.6];
+    LocalSwell { at: Vec2::new(10.0, -4.0), ex: Vec2::X, ez: Vec2::Y, domain: 72.0, shelf: 2.4, far: 9.9, wave, amp, heading: [0.8, 0.6] }
+}
+
+#[test]
+fn the_local_swell_turns_with_its_square_and_fades_over_the_ramp() {
+    let swell = sample_swell();
+    let at = DVec2::new(f64::from(swell.at.x), f64::from(swell.at.y));
+    // Weight: 1 inside and at the rim, 0.5 at 75 m past the rim, 0 beyond the 150 m ramp.
+    assert_eq!(swell.weight(at), 1.0);
+    let rim = DVec2::new(at.x + 36.0, at.y);
+    assert!((swell.weight(rim) - 1.0).abs() < 1e-6, "the rim's weight {}", swell.weight(rim));
+    let mid = DVec2::new(at.x + 36.0 + 75.0, at.y);
+    assert!((swell.weight(mid) - 0.5).abs() < 1e-3, "half way {}", swell.weight(mid));
+    let far = DVec2::new(at.x + 36.0 + 150.0, at.y);
+    assert!(swell.weight(far).abs() < 1e-6, "beyond the ramp {}", swell.weight(far));
+    let mut last = 1.01;
+    for i in 0..=150 {
+        let w = swell.weight(DVec2::new(at.x, at.y + 36.0 + f64::from(i)));
+        assert!(w <= last + 1e-6 && (0.0..=1.0).contains(&w), "weight {w} at {i} m");
+        last = w;
+    }
+    // The sea itself: finite, moving height and velocity inside the square, lower and longer beyond the rim.
+    let inside = swell.sea_at(at, 0.0);
+    assert!(inside.height.is_finite() && inside.slope.iter().all(|v| v.is_finite()) && inside.velocity.iter().all(|v| v.is_finite()));
+    assert!(inside.height.abs() > 1e-3, "flat swell: {inside:?}");
+    assert!(inside.velocity[0].abs() + inside.velocity[1].abs() > 1e-4, "still water: {inside:?}");
+    let beyond = swell.sea_at(DVec2::new(at.x, at.y + 36.0 + 10.0), 0.0);
+    assert!(beyond.height.abs() <= inside.height.abs() + 1e-3 && beyond.height.is_finite());
+    // A square turned 90 degrees (`ex` = world +z, `ez` = world -x) at another place: the same local point gives the
+    // same height and the slopes and velocity turned to the world.
+    let turned = LocalSwell { at: Vec2::new(-30.0, 12.0), ex: Vec2::new(0.0, 1.0), ez: Vec2::new(-1.0, 0.0), ..swell.clone() };
+    let local = [3.0f32, -5.0];
+    let world = DVec2::new(-30.0, 12.0) + DVec2::new(0.0, 1.0) * f64::from(local[0]) + DVec2::new(-1.0, 0.0) * f64::from(local[1]);
+    let a = turned.sea_at(world, 0.0);
+    let b = swell.sea_at(at + DVec2::new(f64::from(local[0]), f64::from(local[1])), 0.0);
+    assert!((a.height - b.height).abs() < 1e-5, "{} vs {}", a.height, b.height);
+    // The turned frame is `ex` = world +z, `ez` = world -x: a local vector (vx, vz) reads as (-vz, vx) in the world.
+    assert!((a.slope[0] + b.slope[1]).abs() < 1e-4 && (a.slope[1] - b.slope[0]).abs() < 1e-4, "slope {:?} vs local {:?}", a.slope, b.slope);
+    assert!((a.velocity[0] + b.velocity[1]).abs() < 1e-4 && (a.velocity[1] - b.velocity[0]).abs() < 1e-4, "velocity {:?} vs local {:?}", a.velocity, b.velocity);
+}
+
+#[test]
+fn query_takes_the_local_swell_around_the_square_and_returns_to_the_fft_by_the_ramp() {
+    let id = WorldspaceId::from("ws");
+    let mut ws = Worldspace::new("ws");
+    ws.has_terrain = true;
+    ws.sea_level = Some(0.0);
+    let params = sea(12.0);
+    let cascades = Cascades::default();
+    let local = Arc::new(sample_swell());
+    let at = |x: f64, z: f64| WorldPos::from_f64(glam::DVec3::new(x, 0.0, z));
+    let centre = DVec2::new(f64::from(local.at.x), f64::from(local.at.y));
+    let world_at = |set: Option<Arc<LocalSwell>>, waves: bool| {
+        let mut water = WorldspaceWater::new(WaterBody::from_worldspace(&id, &ws).into_iter().collect());
+        if waves {
+            water.set_waves(Some(WaveTwin::new(&params, &cascades, 5, 1, 32)));
+        }
+        water.set_local_swell(set);
+        let mut world = WaterWorld::new();
+        world.insert(id.clone(), water);
+        world.step(11.3);
+        world
+    };
+    let plain = world_at(None, true);
+    let mut world = world_at(Some(local.clone()), true);
+    // Inside the square: the sea's own height, normal from its slope and its velocity; the FFT swell is gone.
+    let before = plain.sample(&id, at(centre.x, centre.y)).unwrap();
+    let inside = world.sample(&id, at(centre.x, centre.y)).unwrap();
+    let sea = local.sea_at(centre, 0.0);
+    assert!((inside.height - f64::from(sea.height)).abs() < 1e-5, "height {} vs {}", inside.height, sea.height);
+    assert!((inside.height - before.height).abs() > 1e-4, "the FFT swell still shows inside");
+    let n = Vec3::new(-sea.slope[0], 1.0, -sea.slope[1]).normalize();
+    assert!((inside.normal - n).length() < 1e-5, "normal {:?} vs {n:?}", inside.normal);
+    let v = Vec3::new(sea.velocity[0], 0.0, sea.velocity[1]);
+    assert!((inside.velocity - v).length() < 1e-5, "velocity {:?} vs {v:?}", inside.velocity);
+    // Half way over the 150 m ramp: half the FFT swell, half the local swell.
+    let mid = DVec2::new(centre.x + 36.0 + 75.0, centre.y);
+    let m = world.sample(&id, at(mid.x, mid.y)).unwrap();
+    let ref_mid = plain.sample(&id, at(mid.x, mid.y)).unwrap();
+    let sea_mid = local.sea_at(mid, 0.0);
+    let w = f64::from(local.weight(mid));
+    let want = (1.0 - w) * ref_mid.height + w * f64::from(sea_mid.height);
+    assert!((m.height - want).abs() < 1e-4, "mid-ramp height {} vs {want} (w {w})", m.height);
+    // Beyond the ramp the old sea is back exactly; without a swell twin the local swell still answers.
+    let far = DVec2::new(centre.x + 36.0 + 160.0, centre.y);
+    let f = world.sample(&id, at(far.x, far.y)).unwrap();
+    let f_ref = plain.sample(&id, at(far.x, far.y)).unwrap();
+    assert_eq!(f.height, f_ref.height);
+    assert_eq!(f.normal, f_ref.normal);
+    assert_eq!(f.velocity, f_ref.velocity);
+    let calm = world_at(Some(local.clone()), false);
+    let c = calm.sample(&id, at(centre.x, centre.y)).unwrap();
+    assert!((c.height - f64::from(sea.height)).abs() < 1e-5, "no FFT twin: {}", c.height);
+    // Taking it away restores the old sea inside the square.
+    world.get_mut(&id).unwrap().set_local_swell(None);
+    assert_eq!(world.sample(&id, at(centre.x, centre.y)).unwrap().height, before.height);
+}
+
+/// The window readback of the order test: the square |x|, |z| <= 10, dry for z > 5.
+struct OrderSquare;
+impl SimSurface for OrderSquare {
+    fn sample(&self, p: DVec2) -> Option<SimSample> {
+        (p.x.abs() <= 10.0 && p.y.abs() <= 10.0).then(|| SimSample {
+            height: 0.75 + 0.01 * p.x,
+            depth: if p.y > 5.0 { 0.0 } else { 3.25 },
+            normal: Vec3::new(-0.01, 1.0, 0.0).normalize(),
+            velocity: Vec3::new(0.25, 0.0, -0.5),
+        })
+    }
+}
+
+/// A dry space of the order test: the box x 0..4, y -2..4, z -1..2, over the window and the channel.
+struct OrderBox;
+impl DrySpaces for OrderBox {
+    fn is_dry(&self, at: WorldPos) -> bool {
+        let p = at.to_f64();
+        (0.0..=4.0).contains(&p.x) && (-2.0..=4.0).contains(&p.y) && (-1.0..=2.0).contains(&p.z)
+    }
+}
+
+/// J6 (`water-seams.md` "5. Query", Design 5): the order at a point is dry spaces first, then the window's
+/// readback, then the rest bodies (the simulated networks, priority then id), then the bodies by priority, then the
+/// sea. Dry spaces are asked at the 3D point; the rest at its XZ.
+#[test]
+#[allow(clippy::too_many_lines)] // one world with every layer, one assertion per rung of the order
+fn the_query_answers_dry_spaces_then_the_window_then_rest_bodies_then_bodies_then_sea() {
+    use crate::network::{Area, Inflow, Outlet};
+    let id = WorldspaceId::new("order");
+    let mut space = Worldspace::new("order");
+    space.has_terrain = true;
+    space.sea_level = Some(0.0);
+    let sea = WaterBody::from_worldspace(&id, &space).expect("the sea");
+    let polygon = |name: &str, x0: f64, z0: f64, x1: f64, z1: f64, level: f64, priority: i32| WaterBody {
+        id: RecordId::new(name),
+        worldspace: id.clone(),
+        kind: WaterKind::Pool,
+        shape: WaterShape::Polygon {
+            outline: vec![DVec2::new(x0, z0), DVec2::new(x1, z0), DVec2::new(x1, z1), DVec2::new(x0, z1)],
+            holes: vec![],
+        },
+        level,
+        priority,
+        optics: None,
+        flow: None,
+        waves: WaveTerms::for_kind(WaterKind::Pool),
+    };
+    // A lake at 2.0 over the river's lower reach (priority 20): the rest body still answers there.
+    let lake = polygon("order#lake", 10.0, -5.0, 16.0, 5.0, 2.0, 20);
+    // Two pools on land, the higher priority the higher surface.
+    let pool = polygon("order#pool", 50.0, 0.0, 60.0, 10.0, 1.0, 5);
+    let pool_high = polygon("order#pool-high", 52.0, 2.0, 58.0, 8.0, 1.5, 9);
+    let mut water = WorldspaceWater::new(vec![sea, lake, pool, pool_high]);
+    // The network: a 20 m channel along z = 0 from x -5 to 15 (through the window's square), 1 m3/s, an outlet at 0.
+    let ground = |p: DVec2| (p.x > -5.0 && p.x < 15.0 && p.y.abs() < 4.0).then(|| -0.1 - 0.02 * (p.x + 5.0));
+    let band = |x: f64| Area::Band { from: DVec2::new(x, -3.0), to: DVec2::new(x, 3.0), half_width: 1.0 };
+    let input = NetworkInput {
+        ground: &ground,
+        inflows: &[Inflow { area: band(-4.0), discharge: 1.0 }],
+        outlets: &[Outlet { area: band(14.0), level: Some(0.0) }],
+        pools: &[],
+    };
+    let network = Network::solve(&input, &NetworkSettings::default()).expect("a channel");
+    let river = WaterBody {
+        id: RecordId::new("order#river"),
+        worldspace: id.clone(),
+        kind: WaterKind::River,
+        shape: WaterShape::Bounds,
+        level: 0.0,
+        priority: 0,
+        optics: None,
+        flow: None,
+        waves: WaveTerms::for_kind(WaterKind::River),
+    };
+    water.add_network(river, Arc::new(network.clone()));
+    water.set_sim_surface(Some(Arc::new(OrderSquare)));
+    water.set_dry_spaces(Some(Arc::new(OrderBox)));
+    let sample = |x: f64, y: f64, z: f64| water.sample(WorldPos::from_f64(glam::DVec3::new(x, y, z)));
+    // 1. Dry space first: no water inside the box, though the window and the river are there; above it, water.
+    assert!(sample(2.0, 0.5, 1.0).is_none(), "dry space beats the window");
+    let above = sample(2.0, 5.0, 1.0).expect("above the box the window answers");
+    assert!((above.height - 0.77).abs() < 1e-6 && (above.velocity - Vec3::new(0.25, 0.0, -0.5)).length() < 1e-6, "{above:?}");
+    // 2. The window's readback over the rest body: the river flows through the square at (2, 0, -2); the sim answers.
+    let win = sample(2.0, 0.0, -2.0).expect("window over the river");
+    assert!((win.height - 0.77).abs() < 1e-6 && (win.depth - 3.25).abs() < 1e-6, "window over the rest body: {win:?}");
+    // 3. A dry cell inside the square: no water, not the river or the sea below.
+    assert!(sample(2.0, 0.0, 8.0).is_none(), "dry inside the window");
+    // 4. The rest body outside the window, over the higher-priority lake polygon and the sea: the network answers.
+    let rest = sample(12.0, 0.0, 0.0).expect("the network's water");
+    let n = network.sample(DVec2::new(12.0, 0.0)).expect("the channel is wet");
+    assert_eq!((rest.kind, rest.body.as_str()), (WaterKind::River, "order#river"));
+    assert!((rest.height - n.level).abs() < 1e-9, "rest level {} vs network {}", rest.height, n.level);
+    assert!((rest.depth - n.depth as f32).abs() < 1e-6, "rest depth");
+    assert!((rest.velocity.x - n.current.x as f32).abs() < 1e-6 && (rest.velocity.z - n.current.y as f32).abs() < 1e-6);
+    // 5. Bodies by priority where no rest body or window is: the higher pool wins, its overlap at 1.5, elsewhere 1.0.
+    let high = sample(55.0, 0.0, 5.0).expect("pool-high");
+    assert_eq!((high.body.as_str(), high.height), ("order#pool-high", 1.5));
+    let low = sample(50.5, 0.0, 0.5).expect("pool");
+    assert_eq!((low.body.as_str(), low.height), ("order#pool", 1.0));
+    // 6. The sea last: level 0, the ocean body.
+    let ocean = sample(0.0, 0.0, -50.0).expect("the sea");
+    assert_eq!((ocean.kind, ocean.body.as_str(), ocean.height), (WaterKind::Ocean, "order#water", 0.0));
+    assert_eq!(ocean.depth, f32::INFINITY);
+    // Without dry spaces the window answers inside the box again.
+    water.set_dry_spaces(None);
+    assert!(water.sample(WorldPos::from_f64(glam::DVec3::new(2.0, 0.5, 1.0))).is_some(), "no dry space: the window answers");
+}
+
+/// J6: a [`SimSurface`]'s weight (Swash's `domain_mask` times the window's fade) blends its readback with the water
+/// outside it — the rest body, the body or the sea — as the clipmap's `surface_at` blends the map with the sea;
+/// weight 1 is the sim alone and weight 0 releases the point.
+#[test]
+fn a_sim_surfaces_weight_blends_it_with_the_water_outside() {
+    struct Band(f32);
+    impl SimSurface for Band {
+        fn sample(&self, p: DVec2) -> Option<SimSample> {
+            (p.x.abs() <= 10.0 && p.y.abs() <= 10.0).then(|| SimSample {
+                height: 2.0,
+                depth: 4.0,
+                normal: Vec3::new(0.2, 1.0, 0.0).normalize(),
+                velocity: Vec3::new(1.0, 0.0, -0.5),
+            })
+        }
+        fn weight(&self, _p: DVec2) -> f32 {
+            self.0
+        }
+    }
+    struct Flat(f32);
+    impl BedHeights for Flat {
+        fn bed_height(&self, _at: WorldPos) -> Option<f32> {
+            Some(self.0)
+        }
+    }
+    let id = WorldspaceId::new("blend");
+    let mut space = Worldspace::new("blend");
+    space.has_terrain = true;
+    space.sea_level = Some(0.0);
+    let sea = WaterBody::from_worldspace(&id, &space).expect("the sea");
+    let at_xz = |x: f64, z: f64| WorldPos::from_f64(glam::DVec3::new(x, 0.0, z));
+    let mut water = WorldspaceWater::new(vec![sea]);
+    water.set_bed(Some(Arc::new(Flat(-5.0))));
+    water.set_sim_surface(Some(Arc::new(Band(1.0))));
+    let full = water.sample(at_xz(2.0, 0.0)).expect("sim water");
+    assert!((full.height - 2.0).abs() < 1e-9 && (full.depth - 4.0).abs() < 1e-6 && (full.velocity - Vec3::new(1.0, 0.0, -0.5)).length() < 1e-6, "{full:?}");
+    assert_eq!(full.kind, WaterKind::Ocean);
+    // A quarter sim, three quarters sea (height 0, depth 5, no current): linear on height, depth and velocity;
+    // the normal is the lerp re-normalised.
+    water.set_sim_surface(Some(Arc::new(Band(0.25))));
+    let mixed = water.sample(at_xz(2.0, 0.0)).expect("blended water");
+    assert!((mixed.height - 0.5).abs() < 1e-9, "height {}", mixed.height);
+    assert!((mixed.depth - 4.75).abs() < 1e-5, "depth {}", mixed.depth);
+    assert!((mixed.velocity - Vec3::new(0.25, 0.0, -0.125)).length() < 1e-6, "velocity {:?}", mixed.velocity);
+    let want_n = Vec3::Y.lerp(Vec3::new(0.2, 1.0, 0.0).normalize(), 0.25).normalize();
+    assert!((mixed.normal - want_n).length() < 1e-6, "normal {:?} vs {want_n:?}", mixed.normal);
+    // Weight 0: the sea alone (the point is released to the outside water).
+    water.set_sim_surface(Some(Arc::new(Band(0.0))));
+    let sea_only = water.sample(at_xz(2.0, 0.0)).expect("the sea");
+    assert!(sea_only.height.abs() < 1e-9 && (sea_only.depth - 5.0).abs() < 1e-5 && sea_only.velocity.length() < 1e-9, "{sea_only:?}");
+    // Outside the surface's cut its sample is None, so its weight is never asked: the sea answers.
+    let out = water.sample(at_xz(20.0, 0.0)).expect("the sea outside the cut");
+    assert!(out.height.abs() < 1e-9 && out.depth == 5.0);
+}

@@ -65,7 +65,7 @@ pub use layers::{
 pub use pyramid::{BlockBounds, EncodedHeights, MAX_QUANT_STEP, downsample, top_level};
 pub use query::{ResidentTile, TerrainHeights, TerrainHit, WorldRay, WorldRect};
 pub use resample::upsample;
-pub use shading::{AntiTiling, LayerShading, LayerShadings};
+pub use shading::{AntiTiling, LayerShading, LayerShadings, SurfaceLook};
 pub use source::{
     Diagonal, SourceLayers, SourceMosaic, SourceTile, SourceTileId, SourceTileInfo, SourceTint, TerrainSource,
     Triangulation,

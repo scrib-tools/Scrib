@@ -79,3 +79,37 @@ fn a_broken_land_is_refused() {
         assert!(level(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn the_land_names_a_layer_for_each_region() {
+    use crate::LandDraw;
+    let text = "(name: \"layers\", cameras: [(name: \"c\", eye: (0, 2, 5), target: (0, 0, 0))], land_draw: Terrain, land: (size: (60, 40), height: 3, cell: 0.5, ground_layer: \"ex_grass\", rock_layer: \"ex_rock\", shapes: [
+        Hollow(at: (-15, 0), radius: 8, floor: -2, bank: 0.5, layer: \"ex_mud\"),
+        Course(points: [(at: (-15, 0), bed: 0, half: 2), (at: (25, 0), bed: -1, half: 3)], bank: 0.5, layer: \"ex_sand\"),
+        Mound(at: (10, 0), radius: 2, top: 1, bank: 1, layer: \"ex_gravel\"),
+    ], rocks: [(at: (20, 1), up: 0.8, half: (1.2, 0.7), yaw: 30)]))";
+    let level = Level::parse(text).expect("parses");
+    assert_eq!(level.land_draw, LandDraw::Terrain);
+    let land = level.land.expect("land");
+    let at = |x: f64, z: f64| land.layer_name(DVec2::new(x, z));
+    assert_eq!(at(0.0, 18.0), Some("ex_grass"), "the untouched plain");
+    assert_eq!(at(-15.0, 0.0), Some("ex_mud"), "the hollow");
+    assert_eq!(at(5.0, 0.0), Some("ex_sand"), "the course");
+    assert_eq!(at(10.0, 0.0), Some("ex_gravel"), "the mound");
+    assert_eq!(at(20.0, 1.0), Some("ex_rock"), "the rock");
+    assert_eq!(at(31.0, 0.0), None, "beyond the plain");
+    // Without a rock layer the rock draws the layer of the ground under it.
+    let no_rock = text.replace(", rock_layer: \"ex_rock\"", "");
+    let bare = Level::parse(&no_rock).expect("parses").land.expect("land");
+    assert_eq!(bare.layer_name(DVec2::new(20.0, 1.0)), Some("ex_sand"), "no rock layer: the ground's under the rock");
+    // A Mesh level stays the default and needs no layer names.
+    let mesh = text.replace("land_draw: Terrain, ", "").replace(", ground_layer: \"ex_grass\", rock_layer: \"ex_rock\"", "");
+    let parsed = Level::parse(&mesh).expect("parses");
+    assert_eq!(parsed.land_draw, LandDraw::Mesh);
+    assert!(parsed.land.expect("land").ground_layer.is_none());
+    // Terrain needs a named ground layer and a land; empty names are refused.
+    assert!(Level::parse(&text.replace("ground_layer: \"ex_grass\", ", "")).is_err(), "Terrain without a ground layer");
+    assert!(Level::parse(&text.replace("ex_grass", " ")).is_err(), "empty ground layer");
+    assert!(Level::parse(&text.replace("layer: \"ex_sand\"", "layer: \"\"")).is_err(), "empty shape layer");
+    assert!(Level::parse("(name: \"dry\", cameras: [(name: \"c\", eye: (0, 2, 5), target: (0, 0, 0))], objects: [(shape: Ground(size: (4, 4)))], land_draw: Terrain)").is_err(), "Terrain without a land");
+}

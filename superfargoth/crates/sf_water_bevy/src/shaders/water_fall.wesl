@@ -32,7 +32,7 @@ fn fall_strands(p: WaterParams, tex: texture_2d<f32>, s: sampler, at: vec2<f32>,
     let fray = 0.85 * (1.0 - smoothstep(0.0, 1.5 * p.fall2.w, side)) * smoothstep(0.0, 0.3, torn);
     let whole = 1.0 - max(spread, fray * step(1e-4, p.fall.y));
     // FO-3 RayEngine's foam (`foam_look5.y`): the sheet torn by its bubbles and lace as thinning foam is (the white pattern's place).
-    if p.foam_look5.y > 0.5 {
+    if p.foam_look5.y > 0.5 && p.foam_look5.y < 1.5 {
         let d = re_foam_detail(fract((at - vec2(0.0, p.fall2.x)) / 1024.0) * 1024.0, p.foam_look5.z, max(length(dx), length(dy)));
         return Strands(select(re_foam_cover(whole, d), 1.0, whole >= 1.0), vec2(0.0));
     }

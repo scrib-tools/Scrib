@@ -64,8 +64,32 @@ const P_HEX_SIDES: u32 = 560u; // x: hex-tiling on the side projections of tripl
 const P_BLEND: u32 = 561u;     // object-terrain blending (blend.wesl, m): x band, y normal band, z edge noise, w maximum distance
 // tunables: const (layout: params.rs slot index)
 const P_BLEND_EDGE: u32 = 562u; // x: edge noise cells over 1024 m (a power of two), y: fade start (share of the maximum distance)
+// tunables: const (layout: params.rs slot index)
+const P_GROUND: u32 = 563u;      // ground window (shore-sim.md C3): centre x, z (render space), side (m), fade 0..1
+// tunables: const (layout: params.rs slot index)
+const P_GROUND_AXES: u32 = 564u; // its local +X (xy) and +Z (zw), world/render XZ
+// tunables: const (layout: params.rs slot index)
+const P_GROUND_PREV: u32 = 565u; // last frame's frame and axes (motion vectors)
+// tunables: const (layout: params.rs slot index)
+const P_GROUND_PREV_AXES: u32 = 566u;
+// tunables: const (layout: params.rs slot index)
+const P_GROUND_SAND: u32 = 567u; // ground window sand look (C4): sea level (world Y m), film time (s), look on 0/1, -
+// Ground window (C3): delta R32F metres (layer 3, sampled with textureLoad), wet RGBA16F sand state (C4); bound
+// only on the terrain's own material pipelines (`TerrainMaterial::specialize` sets `GROUND_WINDOW`).
+@if(GROUND_WINDOW) @group(constants::MATERIAL_BIND_GROUP) @binding(114) var ground_delta: texture_2d<f32>;
+@if(GROUND_WINDOW) @group(constants::MATERIAL_BIND_GROUP) @binding(115) var ground_wet: texture_2d<f32>;
+@if(GROUND_WINDOW) @group(constants::MATERIAL_BIND_GROUP) @binding(116) var ground_wet_sampler: sampler;
+// The sand look's baked maps (C4, `sand_maps.rs`; Swash `SandMaps.ts`): repeat, trilinear, anisotropic 8.
+@if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(117) var sand_grain_color: texture_2d<f32>;
+@if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(118) var sand_grain_shape: texture_2d<f32>;
+@if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(119) var sand_detail_color: texture_2d<f32>;
+@if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(120) var sand_detail_shape: texture_2d<f32>;
+@if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(121) var sand_noise: texture_2d<f32>;
+@if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(122) var sand_ripple: texture_2d<f32>;
+@if(SAND_LOOK) @group(constants::MATERIAL_BIND_GROUP) @binding(123) var sand_sampler: sampler;
 const LAYER_TRIPLANAR: u32 = 1u; // a layer's flag bits (P_LAYERS + 2 id, z)
 const LAYER_PLAIN: u32 = 2u;     // the layer samples plain, no hex-tiling (sf_terrain::AntiTiling::None)
+const LAYER_SAND: u32 = 4u;      // the layer's surface type is sand: the Swash sand look (C4)
 
 const MIN_LOD: i32 = -5;
 /// The detail displacement is full on LODs up to this one and fades across the next one's morph
@@ -116,6 +140,66 @@ fn base_reflectance() -> f32 {
 /// World XZ (meters, continuous across origin moves for periods dividing 1024 m).
 fn world_xz(xz: vec2<f32>) -> vec2<f32> {
     return xz + pf(P_MISC).xy;
+}
+
+/// Ground window (layer 3, `shore-sim.md` C3; `ground_window.rs`): the height change (m, unweighted) and its weight
+/// at render-space XZ `xz`, or last frame's when `prev` (motion vectors). The frame is `P_GROUND` (centre x, z in
+/// render space, side m, fade) and `P_GROUND_AXES` (local +X, +Z); the weight is Swash's `domain_mask`
+/// (`src/render/common.wgsl:7-10` at `339d120`: smoothstep over the last 3 m of the square) times the fade: 0
+/// outside the square, at its faded edge, with fade 0 or with no frame. Delta is read bilinearly with `textureLoad`
+/// (r32float is not filterable on every GPU; `height_bicubic`'s pattern). CPU twin: `ground_window::sample_delta`.
+@if(GROUND_WINDOW)
+fn ground_window_at(xz: vec2<f32>, prev: bool) -> vec2<f32> {
+    let f = select(pf(P_GROUND), pf(P_GROUND_PREV), prev);
+    let a = select(pf(P_GROUND_AXES), pf(P_GROUND_PREV_AXES), prev);
+    if f.w <= 0.0 || f.z <= 0.0 {
+        return vec2<f32>(0.0);
+    }
+    let d = xz - f.xy;
+    let local = vec2<f32>(dot(d, a.xy), dot(d, a.zw));
+    let w = smoothstep(0.1, 3.0, 0.5 * f.z - max(abs(local.x), abs(local.y))) * f.w;
+    if w <= 0.0 {
+        return vec2<f32>(0.0);
+    }
+    let size = vec2<f32>(textureDimensions(ground_delta));
+    let p = (local / f.z + 0.5) * size - 0.5;
+    let i = floor(p);
+    let t = p - i;
+    let last = vec2<i32>(size) - vec2<i32>(1);
+    let c0 = clamp(vec2<i32>(i), vec2<i32>(0), last);
+    let c1 = clamp(vec2<i32>(i) + vec2<i32>(1), vec2<i32>(0), last);
+    let d00 = textureLoad(ground_delta, vec2<i32>(c0.x, c0.y), 0).x;
+    let d10 = textureLoad(ground_delta, vec2<i32>(c1.x, c0.y), 0).x;
+    let d01 = textureLoad(ground_delta, vec2<i32>(c0.x, c1.y), 0).x;
+    let d11 = textureLoad(ground_delta, vec2<i32>(c1.x, c1.y), 0).x;
+    return vec2<f32>(mix(mix(d00, d10, t.x), mix(d01, d11, t.x), t.y), w);
+}
+
+/// The ground window's weight (`domain_mask` x fade) and the window UV of render-space XZ `xz` for the wet texture
+/// (C4): (weight, u, v); weight 0 with no frame or off the square (the caller uses the dry far state then). The
+/// publish pass writes the sand state over the same normalized square, so `textureSampleLevel(ground_wet, ...)` is
+/// the bilinear read `ground_window_at` does with `textureLoad`.
+@if(GROUND_WINDOW)
+fn ground_window_uv(xz: vec2<f32>) -> vec3<f32> {
+    let f = pf(P_GROUND);
+    let a = pf(P_GROUND_AXES);
+    if f.w <= 0.0 || f.z <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let d = xz - f.xy;
+    let local = vec2<f32>(dot(d, a.xy), dot(d, a.zw));
+    let w = smoothstep(0.1, 3.0, 0.5 * f.z - max(abs(local.x), abs(local.y))) * f.w;
+    return vec3<f32>(w, local / f.z + 0.5);
+}
+
+/// The sand state's four channels (moisture, film, ripple strength, packing) at render-space XZ `xz`, zero outside.
+@if(GROUND_WINDOW)
+fn ground_wet_at(xz: vec2<f32>) -> vec4<f32> {
+    let q = ground_window_uv(xz);
+    if q.x <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    return textureSampleLevel(ground_wet, ground_wet_sampler, q.yz, 0.0);
 }
 
 /// Continuous sample coordinate, relative to the origin's sample, of a
@@ -341,6 +425,12 @@ fn layer_hex(id: u32) -> bool {
 /// `P_HEX_SIDES.x` (tunable `terrain.hex_tiling.sides`).
 fn layer_hex_sides(id: u32) -> bool {
     return layer_hex(id) && params[P_HEX_SIDES].x != 0u;
+}
+
+/// The layer's surface type is sand (`LayerShading::surface`, C4): the terrain material shades it with Swash's
+/// sand look (`terrain_sand.wesl`) instead of its layer textures.
+fn layer_sand(id: u32) -> bool {
+    return (params[P_LAYERS + 2u * id].z & LAYER_SAND) != 0u;
 }
 
 fn layer_mean(id: u32) -> vec4<f32> {

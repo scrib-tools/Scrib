@@ -14,6 +14,7 @@ mod group;
 mod impacts;
 mod music;
 mod rng;
+pub mod surf;
 mod volume;
 
 pub use ambience::{AmbienceLayers, LoopChange, Space, reconcile_loops};

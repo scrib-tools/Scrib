@@ -222,8 +222,15 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     if manifest.get(sf_world::bake::DIR_STEP, ext.as_str()).is_none() {
         return Err("no baked world index for the exterior: run `bevyrrowind bake`".into());
     }
-    // A generated world brings its own tiles (`worldgen.rs`); else the bake's.
-    let terrain: Arc<dyn TerrainTiles> = if let Some(w) = &options.worldgen {
+    // A level with `land_draw: Terrain` brings its own tiles (`level/terrain.rs`, shore-sim.md C1); a generated world
+    // brings its tiles (`worldgen.rs`); else the bake's.
+    let level_terrain = options
+        .level
+        .as_ref()
+        .and_then(|s| crate::level::terrain::provider(&s.level, &s.worldspace, &options.store, &manifest));
+    let terrain: Arc<dyn TerrainTiles> = if let Some(tiles) = level_terrain {
+        tiles
+    } else if let Some(w) = &options.worldgen {
         w.tiles.clone()
     } else {
         let baked = Arc::new(BakedTerrain::new(options.store.clone(), &manifest, ext.clone()));
@@ -1197,6 +1204,7 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     view_quality: sf_sky_bevy::ViewQualityParam,
+    terrain_world: Option<Res<TerrainWorld>>,
 ) {
     let entry = registry.ensure(&mut commands, &start.worldspace);
     let (cell, mut transform) = to_grid(WorldPos::from_f64(start.eye));
@@ -1240,9 +1248,10 @@ fn setup(
     // FLICKER-1: `sync_origin` writes the origin-shift rebase of its motion vectors here.
     camera.insert(bevy::render::view::OriginRebase::default());
     // A/B runs (`--off`) leave the terrain or the sky out entirely.
-    // Only the exterior has land (`doors::worldspace_look` keeps this as the
-    // camera changes worldspace).
-    if !off.has(Part::Terrain) && start.worldspace == ids::exterior() {
+    // A camera gets `TerrainCamera` where the active terrain provider (`TerrainWorld`) serves its worldspace: the
+    // exterior's bake, or a level with `land_draw: Terrain` (`level/terrain.rs`); doors keep this rule as the camera
+    // changes worldspace (`doors::worldspace_look`).
+    if !off.has(Part::Terrain) && mw_doors_bevy::terrain_here(&start.worldspace, terrain_world.as_deref()) {
         camera.insert(TerrainCamera);
     }
     if !off.has(Part::Sky) {
@@ -2144,12 +2153,12 @@ fn far_worldspaces(manifest: &Manifest) -> sf_lod_bevy::FarWorldspaces {
     ))
 }
 
-/// The viewer's world `setup` on `OnEnter(WorldAlive)` with a plain exterior start (no sky,
-/// terrain or effects), for headless phase tests (`teardown.rs`).
+/// The viewer's world `setup` on `OnEnter(WorldAlive)` with a plain start in `worldspace` (no sky,
+/// terrain or effects), for headless phase tests (`teardown.rs`, `level/terrain_tests.rs`).
 #[cfg(test)]
-pub(crate) fn test_world_setup(app: &mut App) {
+pub(crate) fn test_world_setup_in(app: &mut App, worldspace: sf_world::WorldspaceId) {
     app.insert_resource(Start {
-        worldspace: ids::exterior(),
+        worldspace,
         eye: DVec3::new(0.0, 10.0, 0.0),
         target: DVec3::new(0.0, 10.0, -10.0),
         bench: false,
@@ -2158,6 +2167,20 @@ pub(crate) fn test_world_setup(app: &mut App) {
     })
     .init_resource::<Off>()
     .add_systems(OnEnter(WorldAlive), setup.in_set(WorldSetup));
+}
+
+/// The viewer's world `setup` on `OnEnter(WorldAlive)` with a plain exterior start (no sky,
+/// terrain or effects), for headless phase tests (`teardown.rs`).
+#[cfg(test)]
+pub(crate) fn test_world_setup(app: &mut App) {
+    test_world_setup_in(app, ids::exterior());
+}
+
+/// Runs `setup` once on the world (`test_world_setup_in`'s system), for tests that do not run the state machine.
+#[cfg(test)]
+pub(crate) fn run_setup_once(world: &mut World) {
+    use bevy::ecs::system::RunSystemOnce;
+    world.run_system_once(setup).expect("world setup runs");
 }
 
 #[cfg(test)]

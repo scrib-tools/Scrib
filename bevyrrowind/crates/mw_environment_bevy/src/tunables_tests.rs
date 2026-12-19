@@ -21,6 +21,8 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     let _tier = water::bind_quality(&mut app);
     water::bind_gate(&mut app);
     water::bind_passes(&mut app);
+    water::bind_level_map(&mut app);
+    water::bind_clipmap(&mut app);
     water::bind_medium(&mut app);
     water::bind_flow(&mut app);
     water::add_sea_state(&mut app, true);
@@ -57,4 +59,57 @@ fn the_shore_settings_read_the_store() {
     let mut shore = mw_water::shore_settings();
     water::shore_tunables(&mut app, &mut shore);
     assert_eq!((shore.surf_shape.height_gain, shore.foam_full_breaking, shore.surf_foam.bump_m), (2.0, 0.4, 0.05));
+}
+
+/// M2: an override of the water level map's layout lands in `LevelMapSettings` and changes its layout.
+#[test]
+fn an_override_of_the_level_map_layout_changes_the_settings() {
+    use sf_tunables_bevy::SetBy;
+    use sf_water::level_map::{FINEST_M, LEVELS, TEXELS};
+    use sf_water_bevy::LevelMapSettings;
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin);
+    app.init_resource::<LevelMapSettings>();
+    water::bind_level_map(&mut app);
+    app.update();
+    let before = *app.world().resource::<LevelMapSettings>();
+    {
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        crate::shadow_tunables::set_layer(&mut tunables, &LEVELS, 5, SetBy::User, "test");
+        crate::shadow_tunables::set_layer(&mut tunables, &TEXELS, 256, SetBy::User, "test");
+        crate::shadow_tunables::set_layer(&mut tunables, &FINEST_M, 0.25, SetBy::User, "test");
+    }
+    app.update();
+    let after = *app.world().resource::<LevelMapSettings>();
+    assert_eq!((before.levels, before.texels), (10, 512));
+    assert_eq!((after.levels, after.texels), (5, 256));
+    assert!((after.finest_m - 0.25).abs() < 1e-6);
+    let layout = after.layout();
+    assert_eq!((layout.levels, layout.texels), (5, 256));
+    assert!((layout.finest - 0.25).abs() < 1e-9);
+}
+
+/// M4: an override of the clipmap's ring spacing and count lands in `ClipmapSettings` (High's 0.03125 m,
+/// 10 rings by default; the finest ring reaches the window's cells).
+#[test]
+fn an_override_of_the_clipmap_reaches_the_settings() {
+    use sf_tunables_bevy::SetBy;
+    use sf_water_bevy::{ClipmapSettings, WATER_CLIPMAP_BASE_SPACING, WATER_CLIPMAP_RINGS};
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin);
+    app.init_resource::<ClipmapSettings>();
+    water::bind_clipmap(&mut app);
+    app.update();
+    let before = *app.world().resource::<ClipmapSettings>();
+    assert!((before.base_spacing - 0.03125).abs() < 1e-9);
+    assert_eq!(before.rings, 10);
+    {
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        crate::shadow_tunables::set_layer(&mut tunables, &WATER_CLIPMAP_BASE_SPACING, 0.0625, SetBy::User, "test");
+        crate::shadow_tunables::set_layer(&mut tunables, &WATER_CLIPMAP_RINGS, 9, SetBy::User, "test");
+    }
+    app.update();
+    let after = *app.world().resource::<ClipmapSettings>();
+    assert!((after.base_spacing - 0.0625).abs() < 1e-9);
+    assert_eq!(after.rings, 9);
 }

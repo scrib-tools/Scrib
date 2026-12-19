@@ -23,6 +23,25 @@ use crate::WaterImages;
 
 const SHADER: &str = "embedded://sf_water_bevy/shaders/water_material.wesl";
 
+/// The local swell around a shore square (`WaterParams::local_swell`; WGSL `LocalSwell` in `water_local_swell.wesl`):
+/// Swash's `sea_at` components (`LongWaves.pack`), the square's frame and depths, and the step for motion vectors.
+/// All zero (`frame.w` 0): no local swell, the FFT swell and shore trains alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
+pub struct LocalSwellUniform {
+    /// Per component: kx, kz, omega, phase.
+    pub wave: [Vec4; 12],
+    /// Per component: amplitude × gain, c / h, direction x and z.
+    pub amp: [Vec4; 12],
+    /// (heading x, heading z, shelf depth m, far depth m).
+    pub heading: Vec4,
+    /// (square centre render x, z, side m, on 0/1).
+    pub frame: Vec4,
+    /// (local +X in render xz, local +Z in render xz).
+    pub axes: Vec4,
+    /// (the previous frame's time step s for the motion vectors, 0, 0, 0).
+    pub step: Vec4,
+}
+
 /// Everything the water shaders need besides textures (`water_common.wesl` `WaterParams`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct WaterParams {
@@ -162,6 +181,24 @@ pub struct WaterParams {
     /// Optics table of the map, 3 per entry: (absorption, whitecaps), (scattering, contact depth),
     /// (roughness, shore foam, caustics, 0).
     pub looks: [Vec4; 24],
+    /// Swash shore patches (`SHORE`, S3a): the typical wavenumber k (m^-1) of each FFT cascade, for Swash's
+    /// `ocean_attenuation` (`WindWaves.ts:115`: `ocean_tiles[c].w = sqrt(from * to)`).
+    pub chop_k: Vec4,
+    /// The shore square's local frame in render space: `(at.x, at.z, domain size m, 0)` (`sf_shore::ShoreFrame`).
+    pub shore_frame: Vec4,
+    /// `(local +X in world xz, local +Z in world xz)`: `ShoreFrame::ex`, `ShoreFrame::ez`.
+    pub shore_axes: Vec4,
+    /// The local swell around a shore square (S3b; `water_local_swell.wesl`): Swash's `sea_at` components, the square's
+    /// frame and depths, on 0/1. All zero and off: the FFT swell and shore trains alone.
+    pub local_swell: LocalSwellUniform,
+    /// The water level map's uniform (M2-M4, `level_map::LevelMapUniform`): per level, render-space XZ of the low
+    /// corner of local texel (0, 0), its texel size m and its side m; then `(levels, texels, finest m, sea level
+    /// render-space Y)`. `map_shape.x == 0`: no map (the sea's analytic function alone).
+    pub map_origins: [Vec4; crate::level_map::MAX_LEVELS],
+    pub map_shape: Vec4,
+    /// The Swash foam look's window inputs (F1, `foam_swash.rs` `WaterFoamLook`): (drift phase B weight, fade 0..1;
+    /// 0, 0). All zero: no shore window, the Swash foam style draws nothing.
+    pub foam_look7: Vec4,
 }
 
 /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,
@@ -184,7 +221,7 @@ impl WaterKey {
 
 impl From<&WaterExt> for WaterKey {
     fn from(e: &WaterExt) -> Self {
-        Self::of(e.mesh, &e.params)
+        Self { mesh: e.mesh, terms: e.params.surf5.w > 0.5 }
     }
 }
 
@@ -246,6 +283,35 @@ pub struct WaterExt {
     /// The reacting window ([`WaterImages::reactive`]), read with the shore's sampler (linear, clamped).
     #[texture(120, visibility(vertex, fragment))]
     pub reactive: Handle<Image>,
+    /// The water level map, channel A `Rgba32Float` (level, ground, weight, body index; M2-M4), read with `textureLoad`
+    /// (non-filterable: 32-bit float textures are not filterable everywhere), blended by the shader.
+    #[texture(121, dimension = "2d_array", sample_type = "float", filterable = false, visibility(vertex, fragment))]
+    pub level_map_a: Handle<Image>,
+    /// The water level map, channel B `Rgba16Float` (flow x, flow z, foam, sea share S; M2-M4), `textureLoad` too.
+    #[texture(122, dimension = "2d_array", sample_type = "float", filterable = false, visibility(vertex, fragment))]
+    pub level_map_b: Handle<Image>,
+    /// The shore window's simulation look inputs (F1, `foam_swash.rs`): the solver's `foam`, `drift` (non-filterable
+    /// `Rgba32Float`), `slope` and `rollers`; the foam carries the linear clamp sampler (127).
+    #[texture(123)]
+    #[sampler(127)]
+    pub foam_look_foam: Handle<Image>,
+    #[texture(124, sample_type = "float", filterable = false)]
+    pub foam_look_drift: Handle<Image>,
+    #[texture(125)]
+    pub foam_look_slope: Handle<Image>,
+    #[texture(126)]
+    pub foam_look_rollers: Handle<Image>,
+    /// Swash's baked foam look-up maps (F1, `foam_swash.rs`): the lace carries the repeat, linear, mip-mapped,
+    /// anisotropic sampler (132).
+    #[texture(128)]
+    #[sampler(132)]
+    pub foam_swash_lace: Handle<Image>,
+    #[texture(129)]
+    pub foam_swash_raft: Handle<Image>,
+    #[texture(130)]
+    pub foam_swash_dome: Handle<Image>,
+    #[texture(131)]
+    pub foam_swash_response: Handle<Image>,
 }
 
 impl WaterExt {
@@ -267,6 +333,16 @@ impl WaterExt {
             foam: images.foam.clone(),
             foam_field: images.foam_field.clone(),
             reactive: images.reactive.clone(),
+            level_map_a: images.level_map_a.clone(),
+            level_map_b: images.level_map_b.clone(),
+            foam_look_foam: images.foam_look.foam.clone(),
+            foam_look_drift: images.foam_look.drift.clone(),
+            foam_look_slope: images.foam_look.slope.clone(),
+            foam_look_rollers: images.foam_look.rollers.clone(),
+            foam_swash_lace: images.foam_swash.lace.clone(),
+            foam_swash_raft: images.foam_swash.raft.clone(),
+            foam_swash_dome: images.foam_swash.dome.clone(),
+            foam_swash_response: images.foam_swash.response.clone(),
         }
     }
 
@@ -284,6 +360,10 @@ pub(crate) const WATER_MESH_DEF: &str = "WATER_MESH";
 /// The shader def of a mesh body whose mesh carries [`ATTRIBUTE_WATER_FLOW`] (flow-advected
 /// normals, `flow.rs`).
 pub(crate) const WATER_FLOW_DEF: &str = "WATER_FLOW";
+/// The shader def of the clipmap draw (the water level map's water): its rivers' and lakes' look (ripples by
+/// current, speed foam, the sloping mirror plane) reads map channel B instead of a mesh attribute
+/// (`water-seams.md` J5; `water_material.wesl`).
+pub(crate) const WATER_MAP_FLOW_DEF: &str = "WATER_MAP_FLOW";
 /// The flow attribute's shader location (`water_material.wesl` `WaterMeshVertex`): past every
 /// location Bevy's mesh and prepass pipelines give the standard attributes (0-7).
 pub(crate) const FLOW_LOCATION: u32 = 10;
@@ -352,6 +432,7 @@ fn body_attribute(mesh: bool, layout: &MeshVertexBufferLayoutRef, attribute: &Me
 /// mesh-body defs, and the flow, river-ness and ribbon attributes appended to the mesh's vertex buffer (the
 /// same interleaved buffer Bevy laid out from the mesh) with `WATER_FLOW`, `WATER_RIVERNESS` and `WATER_RIBBON`, or
 /// `WATER_CURRENT` in the last one's place.
+#[cfg_attr(not(test), allow(dead_code))] // the flow's tests call this shorter form
 pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout: &MeshVertexBufferLayoutRef, mesh: bool) {
     let mut defs = Vec::new();
     if mesh {
@@ -373,6 +454,10 @@ pub(crate) fn specialize_water(descriptor: &mut RenderPipelineDescriptor, layout
                 defs.extend([WATER_FALL_DEF, BACKLIT_DEF]);
             }
         }
+    } else if let Some(fragment) = descriptor.fragment.as_mut() {
+        // The clipmap draws the water level map's rest bodies too: their current, ripples and mirror plane are
+        // read from the map in the fragment (J5), not from a mesh attribute.
+        fragment.shader_defs.push(WATER_MAP_FLOW_DEF.into());
     }
     for def in defs {
         descriptor.vertex.shader_defs.push(def.into());

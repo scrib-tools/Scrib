@@ -96,6 +96,21 @@ pub struct Level {
     /// Formed ground with its rocks and waters (see [`Land`]); `None`: only `objects`.
     #[serde(default)]
     pub land: Option<Land>,
+    /// How the host draws `land`: greybox meshes (the default, every level stays as before) or through the terrain
+    /// (`sf_terrain`); the host decides how a terrain level collides.
+    #[serde(default)]
+    pub land_draw: LandDraw,
+}
+
+/// How a level's [`Land`] is drawn by the host.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LandDraw {
+    /// Greybox meshes (`Land::mesh`, `Land::rock_mesh`), the collider the same triangles.
+    #[default]
+    Mesh,
+    /// Through the host's terrain (`sf_terrain`): heights from `Land::ground` at the canonical tile lattice, ground
+    /// layers from the level's named terrain layer records.
+    Terrain,
 }
 
 /// A still water plane at world Y `level` over the whole level: no waves, no current, no bed of
@@ -617,7 +632,21 @@ impl Level {
             }
         }
         out.extend(self.land.iter().flat_map(Land::problems).map(|p| format!("land: {p}")));
+        self.draw_problems(&mut out);
         out
+    }
+
+    /// What is wrong with `land_draw` and its land's layer names.
+    fn draw_problems(&self, out: &mut Vec<String>) {
+        if self.land_draw == LandDraw::Terrain {
+            match &self.land {
+                None => out.push("land_draw: Terrain needs a land".to_owned()),
+                Some(l) if l.ground_layer.as_deref().is_none_or(|n| n.trim().is_empty()) => {
+                    out.push("land_draw: Terrain needs land.ground_layer (a terrain layer record name)".to_owned());
+                }
+                Some(_) => {}
+            }
+        }
     }
 
     /// The actors' problems ([`Self::problems`]).

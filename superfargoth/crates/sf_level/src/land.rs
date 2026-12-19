@@ -38,6 +38,13 @@ pub struct Land {
     pub shapes: Vec<LandShape>,
     #[serde(default)]
     pub rock_material: Material,
+    /// Terrain layer record name the plain (and any region without its own) draws with when the level's `land_draw` is
+    /// `Terrain`; `None`: no layers.
+    #[serde(default)]
+    pub ground_layer: Option<String>,
+    /// Terrain layer record name the rocks draw with; `None`: the ground's layer under them.
+    #[serde(default)]
+    pub rock_layer: Option<String>,
     #[serde(default)]
     pub rocks: Vec<Rock>,
     /// The water the host runs over this land until it rests; none: dry.
@@ -50,11 +57,33 @@ pub struct Land {
 #[serde(deny_unknown_fields)]
 pub enum LandShape {
     /// Dug down to `floor` around a place.
-    Hollow { at: DVec2, radius: f64, floor: f64, bank: f64 },
+    Hollow {
+        at: DVec2,
+        radius: f64,
+        floor: f64,
+        bank: f64,
+        /// Terrain layer record name for this shape's region when it sets the ground there; `None`: unchanged.
+        #[serde(default)]
+        layer: Option<String>,
+    },
     /// Dug along a line.
-    Course { points: Vec<CoursePoint>, bank: f64 },
+    Course {
+        points: Vec<CoursePoint>,
+        bank: f64,
+        /// Terrain layer record name for this shape's region when it sets the ground there; `None`: unchanged.
+        #[serde(default)]
+        layer: Option<String>,
+    },
     /// Heaped up to `top` around a place.
-    Mound { at: DVec2, radius: f64, top: f64, bank: f64 },
+    Mound {
+        at: DVec2,
+        radius: f64,
+        top: f64,
+        bank: f64,
+        /// Terrain layer record name for this shape's region when it sets the ground there; `None`: unchanged.
+        #[serde(default)]
+        layer: Option<String>,
+    },
 }
 
 /// Bed height and half width of a course at a place.
@@ -135,12 +164,26 @@ fn noise(p: DVec2) -> f64 {
 }
 
 impl LandShape {
-    /// The land `h` at `p` after this change.
-    fn apply(&self, h: f64, p: DVec2) -> f64 {
+    /// Terrain layer record name for this shape's region; `None`: the ground keeps its layer where this shape applies.
+    #[must_use]
+    pub fn layer(&self) -> Option<&str> {
         match self {
-            Self::Hollow { at, radius, floor, bank } => h.min(floor + rise(p.distance(*at), *radius, *bank)),
-            Self::Mound { at, radius, top, bank } => h.max(top - rise(p.distance(*at), *radius, *bank)),
-            Self::Course { points, bank } => {
+            Self::Hollow { layer, .. } | Self::Course { layer, .. } | Self::Mound { layer, .. } => layer.as_deref(),
+        }
+    }
+
+    /// The land `h` at `p` after this change, and whether this shape set the ground there.
+    fn apply(&self, h: f64, p: DVec2) -> (f64, bool) {
+        match self {
+            Self::Hollow { at, radius, floor, bank, .. } => {
+                let next = floor + rise(p.distance(*at), *radius, *bank);
+                (h.min(next), next < h)
+            }
+            Self::Mound { at, radius, top, bank, .. } => {
+                let next = top - rise(p.distance(*at), *radius, *bank);
+                (h.max(next), next > h)
+            }
+            Self::Course { points, bank, .. } => {
                 let nearest = points
                     .windows(2)
                     .map(|w| {
@@ -149,7 +192,13 @@ impl LandShape {
                         (p.distance(w[0].at + along * t), w[0].bed + (w[1].bed - w[0].bed) * t, w[0].half + (w[1].half - w[0].half) * t)
                     })
                     .min_by(|a, b| a.0.total_cmp(&b.0));
-                nearest.map_or(h, |(d, bed, half)| h.min(bed + rise(d, half, *bank)))
+                match nearest {
+                    Some((d, bed, half)) => {
+                        let next = bed + rise(d, half, *bank);
+                        (h.min(next), next < h)
+                    }
+                    None => (h, false),
+                }
             }
         }
     }
@@ -157,10 +206,16 @@ impl LandShape {
     fn problem(&self) -> Option<String> {
         let good = |v: &[f64], positive: &[f64]| v.iter().all(|v| v.is_finite()) && positive.iter().all(|v| v.is_finite() && *v > 0.0);
         let fine = match self {
-            Self::Hollow { at, radius, floor: y, bank } | Self::Mound { at, radius, top: y, bank } => good(&[at.x, at.y, *y], &[*radius, *bank]),
-            Self::Course { points, bank } => points.len() >= 2 && points.iter().all(|c| good(&[c.at.x, c.at.y, c.bed], &[c.half, *bank])),
+            Self::Hollow { at, radius, floor: y, bank, .. } | Self::Mound { at, radius, top: y, bank, .. } => good(&[at.x, at.y, *y], &[*radius, *bank]),
+            Self::Course { points, bank, .. } => points.len() >= 2 && points.iter().all(|c| good(&[c.at.x, c.at.y, c.bed], &[c.half, *bank])),
         };
-        (!fine).then(|| format!("{self:?}: needs finite places, sizes > 0 and a course 2 points"))
+        if !fine {
+            return Some(format!("{self:?}: needs finite places, sizes > 0 and a course 2 points"));
+        }
+        if self.layer().is_some_and(|l| l.trim().is_empty()) {
+            return Some(format!("{self:?}: empty layer name"));
+        }
+        None
     }
 }
 
@@ -174,9 +229,37 @@ impl Land {
     /// The land without its rocks; goes on beyond the plain's edge.
     #[must_use]
     pub fn height(&self, p: DVec2) -> f64 {
-        let h = self.shapes.iter().fold(self.height, |h, s| s.apply(h, p));
+        let h = self.shapes.iter().fold(self.height, |h, s| s.apply(h, p).0);
         // Two sizes of bump, the second half as high and wide, turned so their grids never line up.
         self.rough.map_or(h, |(up, wide)| h + up * (noise(p / wide) + 0.5 * noise(DVec2::new(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / (0.5 * wide))) / 1.5)
+    }
+
+    /// Terrain layer record name the ground at `p` draws with: the plain's [`Self::ground_layer`], a shape's own
+    /// `layer` where that shape last set the ground, or [`Self::rock_layer`] on a rock; `None` beyond the plain or
+    /// with no names.
+    #[must_use]
+    pub fn layer_name(&self, p: DVec2) -> Option<&str> {
+        let (lo, hi) = self.bounds();
+        if !(p.cmpge(lo).all() && p.cmple(hi).all()) {
+            return None;
+        }
+        let mut h = self.height;
+        let mut layer = self.ground_layer.as_deref();
+        for s in &self.shapes {
+            let (next, changed) = s.apply(h, p);
+            if changed
+                && let Some(name) = s.layer()
+            {
+                layer = Some(name);
+            }
+            h = next;
+        }
+        let surface = self.height(p);
+        let top = self.rocks.iter().filter_map(|r| r.top(self, p)).fold(surface, f64::max);
+        if top > surface + 1e-9 {
+            layer = self.rock_layer.as_deref().or(layer);
+        }
+        layer
     }
 
     /// What a foot or the water stands on, rocks and all; `None` beyond the plain.
@@ -260,6 +343,11 @@ impl Land {
             out.push("rough needs a finite height and a width > 0".into());
         }
         out.extend(self.rocks.iter().filter(|r| !(r.at.is_finite() && r.yaw.is_finite() && positive(r.up) && positive(r.half.x) && positive(r.half.y))).map(|r| format!("{r:?}: needs a finite place, sizes > 0")));
+        for (name, layer) in [("ground_layer", &self.ground_layer), ("rock_layer", &self.rock_layer)] {
+            if layer.as_deref().is_some_and(|l| l.trim().is_empty()) {
+                out.push(format!("{name}: empty layer name"));
+            }
+        }
         if let Some(w) = &self.water {
             let (lo, hi) = self.bounds();
             let inside = |p: DVec2| p.cmpge(lo).all() && p.cmple(hi).all();

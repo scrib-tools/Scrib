@@ -1,0 +1,123 @@
+// sf_shore_bevy: the shore window as an input of the water level map (M3; `shore-sim.md` "Water: one surface",
+// `water-seams.md` M3). For every texel of every map level that lies inside the window, it reads the simulated
+// surface and writes the map's channels: A = (level, ground, weight, body index) and B = (flow x, flow z, foam,
+// sea share). Levels and ground are relative to the main water's sea level uniform (`LevelMapUniform::shape.w`).
+// Texels outside the window's mask are left as the sea default wrote them (weight 0).
+//
+// Swash's maths, verbatim from commit `339d120` (MIT, Copyright (c) 2026 Zicore), with the square's side passed
+// as `domain` (ours is the level's `ShoreSetup::frame.size`, not a compile-time `DOMAIN_SIZE`):
+// - `domain_uv`, `domain_mask`, `sample_smooth`: `src/render/common.wgsl:5-10,19-29`;
+// - `water_level_at`: `src/render/materials/water.wgsl:88-94` (the mip chosen by the mesh spacing; here the map
+//   level's texel size);
+// - the flow texture's xy is the depth-averaged flow in the square's local axes (`src/sim/surf.wgsl:204`); the
+//   map's channel B carries world XZ (as the rest input writes), so the window's `axes` turn it from local to
+//   world (`ex * x + ez * z`, the same as `sf_shore::ShoreSurface::at`); the foam texture's x is the foam amount
+//   (`src/render/underwater/medium.wgsl:99` samples it the same way).
+// Ours: the map's texel grid and priority input (`sf_water_bevy::level_map`), the sea-level offset, ground =
+// level - depth, body index -1 (not a body), sea share 1 (the window on open sea is sea water; J2's rim kinds
+// replace this with the network's S).
+
+struct LevelMapUniform {
+    // Mirror of `sf_water_bevy::level_map::LevelMapUniform` (`water_level_map.wesl`): per level, render-space XZ
+    // of the low corner of local texel (0, 0), its texel size in metres, its side in metres; then
+    // (levels, texels, finest m, sea level render-space Y).
+    origins: array<vec4<f32>, 14>,
+    shape: vec4<f32>,
+}
+
+struct ShoreLevelUniform {
+    // Render-space xz of the window centre, its side in metres (`ShoreSetup::frame.size`), and the shore's sea
+    // level minus the main water's sea level (render space, the offset from the sim's level to the map's).
+    window: vec4<f32>,
+    // Local +X and +Z of the window in render xz (`ShoreFrame::ex`, `ez`).
+    axes: vec4<f32>,
+    // x: fade 0..1 (D3; 1 for a pinned window), y, z, w: 0.
+    params: vec4<f32>,
+    // Per map level: the texels to visit in this level's local grid (x0, z0, x1, z1), exclusive end; zeros = none.
+    rects: array<vec4<u32>, 14>,
+}
+
+@group(0) @binding(0) var<uniform> map: LevelMapUniform;
+@group(0) @binding(1) var<uniform> window: ShoreLevelUniform;
+@group(0) @binding(2) var surface_tex: texture_2d<f32>;
+@group(0) @binding(3) var flow_tex: texture_2d<f32>;
+@group(0) @binding(4) var foam_tex: texture_2d<f32>;
+@group(0) @binding(5) var samp: sampler;
+@group(0) @binding(6) var map_a: texture_storage_2d_array<rgba32float, write>;
+@group(0) @binding(7) var map_b: texture_storage_2d_array<rgba16float, write>;
+
+// Swash `common.wgsl:5`.
+fn domain_uv(xz: vec2<f32>, domain: f32) -> vec2<f32> { return xz / domain + 0.5; }
+
+// Swash `common.wgsl:7-10`.
+fn domain_mask(xz: vec2<f32>, domain: f32) -> f32 {
+    let e = 0.5 * domain - max(abs(xz.x), abs(xz.y));
+    return smoothstep(0.1, 3.0, e);
+}
+
+// Swash `common.wgsl:19-29`: B-spline filter in four bilinear taps.
+fn sample_smooth(t: texture_2d<f32>, smp: sampler, uv: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(t));
+    let p = uv * size - 0.5;
+    let i = floor(p);
+    let f = p - i;
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    let w2 = 1.0 - w0 - w1 - w3;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let a = (i - 0.5 + w1 / g0) / size;
+    let b = (i + 1.5 + w3 / g1) / size;
+    return (textureSampleLevel(t, smp, vec2<f32>(a.x, a.y), 0.0) * g0.x + textureSampleLevel(t, smp, vec2<f32>(b.x, a.y), 0.0) * g1.x) * g0.y
+         + (textureSampleLevel(t, smp, vec2<f32>(a.x, b.y), 0.0) * g0.x + textureSampleLevel(t, smp, vec2<f32>(b.x, b.y), 0.0) * g1.x) * g1.y;
+}
+
+// Swash `water.wgsl:88-94`: the drawn surface (level, depth) as a mesh with `spacing` metres between vertices
+// carries it: a cubic B-spline near the eye, the surface's mips farther out, never finer than the spacing.
+fn water_level_at(surf: texture_2d<f32>, smp: sampler, xz: vec2<f32>, spacing: f32, domain: f32) -> vec2<f32> {
+    let uv = domain_uv(xz, domain);
+    let lod = log2(spacing * f32(textureDimensions(surf).x) / domain);
+    let fine = sample_smooth(surf, smp, uv).xy;
+    if (lod <= 0.5) { return fine; }
+    return mix(fine, textureSampleLevel(surf, smp, uv, lod).xy, smoothstep(0.5, 1.0, lod));
+}
+
+// Render-space XZ of local texel `texel`'s centre at `level` (as `water_level_map.wesl`).
+fn texel_centre(map: LevelMapUniform, level: u32, texel: vec2<u32>) -> vec2<f32> {
+    let o = map.origins[level];
+    return o.xy + (vec2<f32>(texel) + 0.5) * o.z;
+}
+
+// One texel of one map level: where it lies in the window's local frame, the simulated surface there (mip by
+// the level's texel size), and its weight (Swash's domain mask x fade). Texels outside the window are skipped.
+@compute @workgroup_size(8, 8, 1)
+fn compose_shore(@builtin(global_invocation_id) id: vec3<u32>) {
+    let levels = u32(map.shape.x);
+    let level = id.z;
+    if (level >= levels) { return; }
+    let r = window.rects[level];
+    if (id.x < r.x || id.y < r.y || id.x >= r.z || id.y >= r.w) { return; }
+    let texel = vec2<u32>(id.x, id.y);
+    let spacing = map.origins[level].z;
+    let domain = window.window.z;
+    let d = texel_centre(map, level, texel) - window.window.xy;
+    let local = vec2<f32>(dot(d, window.axes.xy), dot(d, window.axes.zw));
+    let k = domain_mask(local, domain) * window.params.x;
+    if (k <= 0.0) { return; }
+    let s = water_level_at(surface_tex, samp, local, spacing, domain);
+    let uv = domain_uv(local, domain);
+    let flow_local = textureSampleLevel(flow_tex, samp, uv, 0.0).xy;
+    let flow = vec2<f32>(
+        flow_local.x * window.axes.x + flow_local.y * window.axes.z,
+        flow_local.x * window.axes.y + flow_local.y * window.axes.w,
+    );
+    let foam = textureSampleLevel(foam_tex, samp, uv, 0.0).x;
+    let level_y = s.x + window.window.w;
+    let ground_y = level_y - s.y;
+    let cell = vec2<i32>(i32(texel.x), i32(texel.y));
+    textureStore(map_a, cell, i32(level), vec4<f32>(level_y, ground_y, k, -1.0));
+    textureStore(map_b, cell, i32(level), vec4<f32>(flow.x, flow.y, foam, 1.0));
+}

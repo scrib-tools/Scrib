@@ -1373,6 +1373,16 @@
             flags: ["--weather", "clear"],
             checks: ["WA-41"],
         ),
+        // ---- coast lab (levels/coast-lab.ron; water-seams.md J1: the level the shore window, water map and joins are tried on) ----
+        (
+            name: "level-coast",
+            level: "coast-lab",
+            camera: "mouth",
+            hour: 10.0,
+            description: "The coast test level (water-seams.md J1): a 400 m sand beach turning round a rocky headland on a westerly swell, a lake at 5 m and a 12 m river to a mouth in a 72 m shore window, the land drawn through the terrain with grass, sand and rock layers. Panel: the simulated shore, the sea's wind and what the river water shows (cameras mouth, upstream, along-beach, headland, under, open-sea, overview)",
+            look_for: "terrain land with sand, rock and grass layers by region; sea from the west; the lake at 5 m and the river down to its mouth on the beach",
+            flags: ["--weather", "clear"],
+        ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----
         (
             name: "level-life",

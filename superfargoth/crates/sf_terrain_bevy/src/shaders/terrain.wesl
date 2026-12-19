@@ -3,9 +3,16 @@
 // clustered lights, fog and atmosphere match every other object.
 
 import super::common;
-import super::common::{MIN_LOD, DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at};
+import super::common::{MIN_LOD, DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at, pf, P_GROUND_SAND};
 import super::surface::terrain_surface;
 import super::far_shadow::far_shadow_term;
+// C4: the Swash sand look on sand layers (`terrain_sand.wesl` verbatim, `terrain_sand_fit.wesl` its glue).
+@if(SAND_LOOK)
+import super::common::{sand_grain_color, sand_grain_shape, sand_detail_color, sand_detail_shape, sand_noise, sand_ripple, sand_sampler};
+@if(SAND_LOOK)
+import super::terrain_sand::{sand_shade, sand_shadeFilm};
+@if(SAND_LOOK)
+import super::terrain_sand_fit;
 // Surface weather (surface-weather.md "Shader integration"): the shared layer on the view's
 // bindings (vendored bevy_pbr patch "SW"; the def comes with the view, main pass only).
 @if(SURFACE_WEATHER)
@@ -13,15 +20,20 @@ import sf_surface_bevy::layer::{
     SurfaceInput, CLASS_TERRAIN, surface_porosity, surface_puddle_flat, surface_up_of_gradient,
 };
 @if(SURFACE_WEATHER)
-import sf_surface_bevy::view::{apply_surface_weather, surface_puddles_on};
+import sf_surface_bevy::view::{apply_surface_weather, surface_puddles_on, surface_sky_visibility};
 import bevy_pbr::render::{
     pbr_types::{PbrInput, pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
     mesh_bindings::mesh,
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, lights},
+    mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT,
+    shadows::fetch_directional_shadow,
+    clustered_forward::{view_fragment_cluster_index, unpack_clusterable_object_index_ranges},
     view_transformations::position_world_to_clip,
-    pbr_lighting::perceptualRoughnessToRoughness,
+    pbr_lighting::{LAYER_BASE, LayerLightingInput, perceptualRoughnessToRoughness},
 };
+@if(ENVIRONMENT_MAP)
+import bevy_pbr::light_probe::environment_map;
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION)
 import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION)
@@ -49,6 +61,9 @@ struct TerrainVertexOutput {
     /// Raised cover without prints, unweighted, and its distance weight (W6b; 0 without surface
     /// weather): x's slope times y tilts the normal.
     @location(4) raise: vec2<f32>,
+    /// Ground window (C3): the layer 3 height change (m, unweighted) and its weight (0 without the def, off the
+    /// window or at its faded edge): x's slope times y tilts the normal.
+    @location(5) ground: vec2<f32>,
 }
 
 @vertex
@@ -57,11 +72,18 @@ fn vertex(v: Vertex) -> TerrainVertexOutput {
     var out: TerrainVertexOutput;
     var p = t.position;
     out.raise = vec2<f32>(0.0);
+    out.ground = vec2<f32>(0.0);
     // Raised cover (W6b): the same displacement as the prepass (`common::terrain_raise`).
 @if(SURFACE_WEATHER) {
     let r = common::terrain_raise(t);
     p.y += r.x;
     out.raise = vec2<f32>(r.w, t.raise_w);
+}
+    // Ground window (C3, `common::ground_window_at`): layer 3's displacement, added as the raised cover is.
+@if(GROUND_WINDOW) {
+    let g = common::ground_window_at(t.position.xz, false);
+    p.y += g.x * g.y;
+    out.ground = g;
 }
     out.world_position = vec4<f32>(p, 1.0);
     out.position = position_world_to_clip(p);
@@ -126,6 +148,35 @@ fn edge_pixels(grid: vec2<f32>) -> f32 {
     return min(e, diag);
 }
 
+/// The sky irradiance on the sand normal (Bevy's environment map; `sand_shade`'s `skyLight` scale, C4), 0 without one.
+@if(SAND_LOOK && ENVIRONMENT_MAP)
+fn sand_sky_irradiance(P: vec3<f32>, n: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
+    var layer: LayerLightingInput;
+    layer.N = n;
+    layer.R = n;
+    layer.NdotV = 1.0;
+    layer.perceptual_roughness = 1.0;
+    layer.roughness = 1.0;
+    let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), vec4<f32>(P, 1.0));
+    var ranges = unpack_clusterable_object_index_ranges(view_fragment_cluster_index(frag, view_z, false));
+    return environment_map::compute_radiances(layer, &ranges, P, false).irradiance;
+}
+
+/// The environment map's radiance along `dir` at `roughness` (C4): `sand_shade`'s blurred sky mirror and the film's
+/// sharp reflection, no sky visibility yet.
+@if(SAND_LOOK && ENVIRONMENT_MAP)
+fn sand_sky_radiance(P: vec3<f32>, dir: vec3<f32>, roughness: f32, frag: vec2<f32>) -> vec3<f32> {
+    var layer: LayerLightingInput;
+    layer.N = dir;
+    layer.R = dir;
+    layer.NdotV = 1.0;
+    layer.perceptual_roughness = roughness;
+    layer.roughness = perceptualRoughnessToRoughness(roughness);
+    let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), vec4<f32>(P, 1.0));
+    var ranges = unpack_clusterable_object_index_ranges(view_fragment_cluster_index(frag, view_z, false));
+    return environment_map::compute_radiances(layer, &ranges, P, true).radiance;
+}
+
 @fragment
 fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     let xz = in.world_position.xz;
@@ -145,6 +196,8 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     var n_geo = n_ground;
 @if(SURFACE_WEATHER)
     n_geo = raised_normal(n_geo, xz, in.raise);
+@if(GROUND_WINDOW)
+    n_geo = raised_normal(n_geo, xz, in.ground);
     let dist = distance(view.world_position, in.world_position.xyz);
     // Standing water (W4): only while puddles are on, where the ground is level.
     var puddles = false;
@@ -233,6 +286,63 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     pbr.directional_shadow_factor = far.factor;
     pbr.world_position = far.position;
     var color = apply_pbr_lighting(pbr);
+    // C4: sand layers take Swash's sand look (`sand_shade` + `sand_shadeFilm` on our sun, sky, shadow and ambient),
+    // blended by their share of the drawn surface; off (`terrain.sand_look.enabled`) or on other layers the
+    // terrain's own shading stays.
+@if(SAND_LOOK) {
+    let sand_env = pf(P_GROUND_SAND);
+    let sand_w = s.sand;
+    if sand_w > 0.0 && sand_env.z > 0.5 {
+        let sea = sand_env.x;
+        let state = terrain_sand_fit::sand_state_at(xz, wxz, wpos.y, sea);
+        let wind = terrain_sand_fit::sand_wind_dir();
+        let macro_slope = -n_ground.xz / max(n_ground.y, 0.05);
+        // The key light: the brightest directional light (pre-exposure illuminance, as Bevy uses it).
+        var li = 0xffffffffu;
+        var best = 0.0;
+        for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
+            let c = lights.directional_lights[i].color.rgb;
+            let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+            if lum > best {
+                best = lum;
+                li = i;
+            }
+        }
+        var sun_dir = vec3<f32>(0.0, 1.0, 0.0);
+        var sun_light = vec3<f32>(0.0);
+        if li != 0xffffffffu {
+            let light = lights.directional_lights[li];
+            sun_dir = light.direction_to_light.xyz;
+            var shadow = 1.0;
+            if (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+                let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), pbr.world_position);
+                shadow = fetch_directional_shadow(li, pbr.world_position, pbr.world_normal, view_z, in.position.xy);
+                shadow *= mix(1.0, pbr.directional_shadow_factor, light.shadow_fade);
+            }
+            sun_light = light.color.rgb * shadow;
+        }
+        let eye = pbr.V;
+        let look = terrain_sand_fit::sand_look(
+            wxz, wpos.y, dpx.xz, dpy.xz, macro_slope, state, sea, wind, sand_env.y, sun_dir, eye,
+            sand_grain_color, sand_grain_shape, sand_detail_color, sand_detail_shape, sand_noise, sand_ripple, sand_sampler,
+        );
+        var sky_vis = 1.0;
+        @if(SURFACE_WEATHER) {
+            sky_vis = surface_sky_visibility(in.position.xy, view.main_pass_viewport, view.clip_from_view[3][2] / in.position.z);
+        }
+        var sky_light = lights.ambient_color.rgb;
+        var sky_mirror = vec3<f32>(0.0);
+        var film_mirror = vec3<f32>(0.0);
+        @if(ENVIRONMENT_MAP) {
+            sky_light += sand_sky_irradiance(in.world_position.xyz, look.normal, in.position.xy) * sky_vis;
+            sky_mirror = sand_sky_radiance(in.world_position.xyz, reflect(-eye, look.normal), look.surface.roughness, in.position.xy) * sky_vis;
+            film_mirror = sand_sky_radiance(in.world_position.xyz, reflect(-eye, look.skin), 0.0, in.position.xy) * sky_vis;
+        }
+        let base = sand_shade(look.surface, look.normal, eye, sun_dir, sun_light, sky_light, sky_mirror, s.ao);
+        let lit = sand_shadeFilm(look.film, base, look.skin, eye, sun_dir, sun_light, film_mirror);
+        color = vec4<f32>(mix(color.rgb, view.exposure * lit, sand_w), color.a);
+    }
+}
     pbr.world_position = in.world_position;
     if (debug & DEBUG_WIREFRAME) != 0u {
         let line = 1.0 - smoothstep(0.5, 1.5, edges);

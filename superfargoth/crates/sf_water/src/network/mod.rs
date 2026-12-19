@@ -11,6 +11,7 @@
 
 mod falls;
 pub mod foot;
+pub mod rest;
 pub mod sheet;
 pub mod spray;
 #[cfg(test)]

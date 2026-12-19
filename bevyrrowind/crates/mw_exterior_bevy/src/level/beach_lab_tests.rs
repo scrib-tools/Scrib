@@ -73,10 +73,51 @@ fn the_beach_labs_panel_binds_the_game() {
     }
     assert!(kit.tunables().any(|n| n == "water.sea_wind_mps"), "the swell row");
     assert_eq!(kit.tunables().filter(|n| n.starts_with("water.foam.")).count(), 21, "the foam rows");
+    // S3: the shore's panel rows (the toggle adds/removes the simulated shore live).
+    for name in ["shore.enabled", "shore.audio", "shore.sand", "shore.swell.height", "shore.swell.period", "shore.swell.angle", "shore.foam.gain", "shore.foam.life"] {
+        assert!(kit.tunables().any(|n| n == name), "{name} row");
+    }
     // FO-3: RayEngine's foam against the picture cut, live, with its size, roll and roughness.
     for name in ["water.foam.style", "water.foam.bubble_m", "water.foam.whitewater_m", "water.foam.cover_roughness"] {
         assert!(kit.tunables().any(|n| n == name), "{name} row");
     }
     assert!(kit.quick_keys().is_empty());
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"beach-lab\""));
+    // The shore's tunables are in the game catalog (and the level builds its square from them).
+    let mut store = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+    let settings = sf_shore::ShoreSettings::read(&mut store).expect("shore tunables read");
+    assert!(settings.enabled && settings.cells == 1536, "{settings:?}");
+    for d in sf_shore::TUNABLES {
+        assert!(store.id(d.name()).is_some(), "{} is not in the game's catalog", d.name());
+    }
+}
+
+/// S3 reachability: the beach lab's shore square builds from its own land and objects and the solver's tunables
+/// drive it (the cells tunable picks the resolution; an override changes the setup).
+#[test]
+fn the_beach_labs_shore_is_reachable_from_its_level() {
+    let level = crate::level::find(LEVEL).expect("the lab parses and validates").1;
+    assert!(level.shore.is_some(), "beach-lab declares its shore");
+    let mut store = sf_tunables_bevy::sf_tunables::Tunables::default();
+    let base = sf_shore::ShoreSettings::read(&mut store).expect("registers");
+    let setup = crate::level::shore::setup_of(&level, base.cells).expect("the lab builds its shore");
+    assert_eq!(setup.cells, 1536, "High preset cells");
+    assert!((setup.frame.at - bevy::math::Vec2::new(-12.0, 46.0)).length() < 1e-4);
+    assert!(setup.placement.shelf > 1.0 && setup.placement.far > setup.placement.shelf, "{:?}", setup.placement);
+    assert!(setup.bed.iter().all(|h| h.is_finite()));
+    assert_eq!(setup.solids.pixels.len(), 1536 * 1536 * 4);
+    // S4a: the sand grid follows Swash's quality table from the water cells (High: water 1536, sand 2048) and its
+    // scene and fixed body maps are baked at the sand grid: the pier posts stand in the sand.
+    assert_eq!(setup.sand_cells, 2048);
+    assert_eq!(setup.sand_scene.len(), 2 * 2048 * 2048);
+    assert_eq!(setup.sand_under.len(), 2048 * 2048);
+    assert!(setup.sand_scene.iter().all(|v| v.is_finite()));
+    assert!(setup.sand_under.iter().any(|&v| v != sf_shore::solids::f16_bits(sf_shore::sand::EMPTY_BODY)), "the pier posts are in the body map");
+    // The resolution override reaches the setup: Low (768 cells) halves it, and the sand grid drops to 1024.
+    let id = store.id_of(&sf_shore::tunables::CELLS).expect("registered");
+    store.write(id, 768, sf_tunables_bevy::sf_tunables::SetBy::User).expect("in range");
+    let low = sf_shore::ShoreSettings::read(&mut store).expect("reads");
+    let low_setup = crate::level::shore::setup_of(&level, low.cells).expect("builds");
+    assert_eq!(low_setup.cells, 768);
+    assert_eq!(low_setup.sand_cells, 1024);
 }

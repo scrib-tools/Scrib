@@ -25,9 +25,11 @@
 
 pub mod blend;
 mod far_map;
+pub mod ground_window;
 mod gpu_fill;
 mod material;
 mod params;
+pub mod sand_maps;
 mod render;
 
 use std::collections::{HashMap, HashSet};
@@ -36,7 +38,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use bevy_app::{App, Plugin, PostUpdate};
-use bevy_asset::{Assets, Handle, RenderAssetUsages, embedded_asset};
+use bevy_asset::{Assets, Handle, RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy_camera::primitives::Aabb;
 use bevy_camera::{Camera, Projection};
 use bevy_camera::visibility::{NoAutoAabb, VisibilitySystems};
@@ -73,6 +75,8 @@ pub use blend::{
     TERRAIN_BLEND_NOISE_CELL_M, TERRAIN_BLEND_NOISE_M, TERRAIN_BLEND_NORMAL_BAND_M, TERRAIN_BLEND_VIEW_BITS, TerrainBlendReceiver,
 };
 pub use far_map::{FAR_MAP_SIZE, FAR_MAP_TEXEL, FAR_SHADOW_RECENTER_M, FAR_SHADOWS, FAR_SHADOWS_ENABLED, FarShadowMap};
+pub use ground_window::{GROUND_WINDOW_TEXELS, GroundWindow, GroundWindowFrame, delta_image, sample_delta, wet_image};
+pub use sand_maps::{SandMapHandles, SandMaps};
 pub use gpu_fill::GpuFillCounters;
 pub use material::TerrainMaterial;
 use params::Params;
@@ -96,6 +100,7 @@ pub const DEFAULT_LAYER_BUDGET: usize = 1 << 30;
 
 /// Tunables. Defaults follow terrain.md and the streaming budgets.
 #[derive(Resource, Clone, Debug)]
+#[allow(clippy::struct_excessive_bools)] // independent on/off switches (GPU fill, detail, ground window, sand look)
 pub struct TerrainSettings {
     pub cdlod: CdlodSettings,
     /// GPU clipmap bytes per frame (terrain.md: ≤ 2 MiB/frame at 60 m/s).
@@ -169,6 +174,12 @@ pub struct TerrainSettings {
     /// The amplitude of a layer with neither a shading record value nor a baked one, meters
     /// ([`TERRAIN_DETAIL_DISPLACEMENT_M`]).
     pub detail_displacement_m: f32,
+    /// Layer 3's ground window draws its delta into the terrain ([`TERRAIN_GROUND_WINDOW`]); off, the layer is flat.
+    pub ground_window_enabled: bool,
+    /// Sand layers take Swash's sand look ([`TERRAIN_SAND_LOOK`], C4); off, they draw their layer textures.
+    pub sand_look_enabled: bool,
+    /// Culling margin either way for the ground window's delta, meters ([`TERRAIN_GROUND_WINDOW_MARGIN_M`]).
+    pub ground_window_margin_m: f32,
     /// Object-terrain blending (`blend.rs`).
     pub blend: BlendSettings,
 }
@@ -388,6 +399,30 @@ pub const TERRAIN_DETAIL_TRIANGLE_PX: Def<f32> = def!(float "terrain.detail.tria
     .source(Source::Industry("NVIDIA GDC 2010 Tessellation Performance: triangles under 8 pixels are not efficient; NVIDIA PN-patches 2011: ~4 px edges, constant screen-space size"))
     .lifetime(Lifetime::Live);
 
+/// `terrain.ground_window.enabled`: [`TerrainSettings::ground_window_enabled`] (layer 3, `shore-sim.md` C3). Live:
+/// off draws the base ground only (the sand sim's height change is not drawn).
+pub const TERRAIN_GROUND_WINDOW: Def<bool> = def!(bool "terrain.ground_window.enabled" = true)
+    .help("Ground window (layer 3): the shore's sand height change and wetness displace the terrain and shade it (off: the base ground only)")
+    .source(Source::Owner("2026-12-19: sand is terrain layer 3 (shore-sim.md decision 10)"))
+    .lifetime(Lifetime::Live);
+
+/// `terrain.ground_window.margin_m`: [`TerrainSettings::ground_window_margin_m`]. How far either way the sand's
+/// height change lifts or lowers the drawn ground in the window, for CDLOD node bounding boxes. Swash's sand moves
+/// the bed a few centimetres on waves; 0.25 m bounds that until G5/G6 with their collider.
+pub const TERRAIN_GROUND_WINDOW_MARGIN_M: Def<f32> = def!(float "terrain.ground_window.margin_m" = 0.25)
+    .range(0.0, 4.0)
+    .unit(Unit::Meters)
+    .help("Culling margin either way for the ground window's height change (CDLOD node bounds grow by it)")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live);
+
+/// `terrain.sand_look.enabled`: [`TerrainSettings::sand_look_enabled`] (`shore-sim.md` C4). Live: off draws sand
+/// layers with their terrain layer textures (the A/B arm).
+pub const TERRAIN_SAND_LOOK: Def<bool> = def!(bool "terrain.sand_look.enabled" = true)
+    .help("Sand layers (layer surface type sand) take Swash's sand look (grain, ripples, moisture, film); off: the layer's own textures")
+    .source(Source::Owner("2026-12-19: Swash sand look in the terrain material on sand layers (shore-sim.md C4)"))
+    .lifetime(Lifetime::Live);
+
 /// `terrain.layer_anisotropy`: [`TerrainSettings::layer_anisotropy`].
 pub const TERRAIN_LAYER_ANISOTROPY: Def<u32> = def!("terrain.layer_anisotropy" = 16_u32)
     .range(1, 16)
@@ -500,6 +535,9 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_DETAIL_ENABLED,
     &TERRAIN_DETAIL_DISPLACEMENT_M,
     &TERRAIN_DETAIL_TRIANGLE_PX,
+    &TERRAIN_GROUND_WINDOW,
+    &TERRAIN_GROUND_WINDOW_MARGIN_M,
+    &TERRAIN_SAND_LOOK,
     &TERRAIN_HEX_TILING,
     &TERRAIN_HEX_SIDES,
     &TERRAIN_HEX_ROT_STRENGTH,
@@ -608,6 +646,41 @@ fn raise_params(settings: &TerrainSettings) -> [f32; 4] {
 }
 
 impl TerrainSettings {
+    /// Layer 3's effective fade: `fade` clamped to 0..1 while the ground window is on, else 0
+    /// (`terrain.ground_window.enabled`).
+    #[must_use]
+    pub fn ground_window_fade(&self, fade: f32) -> f32 {
+        if self.ground_window_enabled { fade.clamp(0.0, 1.0) } else { 0.0 }
+    }
+}
+
+/// Writes the `P_GROUND*` slots (`common.wesl` `ground_window_at`): the window frame in render space (world XZ
+/// minus `origin`), current and last frame's, with the fade `TerrainSettings::ground_window_fade` allows.
+fn set_ground_window(
+    p: &mut Params,
+    now: Option<(GroundWindowFrame, f32)>,
+    prev: Option<(GroundWindowFrame, f32)>,
+    origin: WorldPos,
+    env: (f32, f32, bool),
+) {
+    let slot = |frame: Option<(GroundWindowFrame, f32)>| -> ([f32; 4], [f32; 4]) {
+        let Some((f, fade)) = frame else { return ([0.0; 4], [0.0; 4]) };
+        let o = origin.to_f64();
+        #[allow(clippy::cast_possible_truncation)]
+        let at = [(f64::from(f.at.x) - o.x) as f32, (f64::from(f.at.y) - o.z) as f32, f.size, fade];
+        (at, [f.ex.x, f.ex.y, f.ez.x, f.ez.y])
+    };
+    let (c, ca) = slot(now);
+    let (pr, pa) = slot(prev);
+    p.set_f(params::P_GROUND, c);
+    p.set_f(params::P_GROUND_AXES, ca);
+    p.set_f(params::P_GROUND_PREV, pr);
+    p.set_f(params::P_GROUND_PREV_AXES, pa);
+    // C4: the sand look's sea level, film time and switch (0/1).
+    p.set_f(params::P_GROUND_SAND, [env.0, env.1, if env.2 { 1.0 } else { 0.0 }, 0.0]);
+}
+
+impl TerrainSettings {
     /// The terrain gate with its declared quantum, on or off.
     pub fn select_gate_quanta(enabled: bool) -> GateQuanta {
         GateQuanta { enabled, move_m: TERRAIN_SELECT_MOVE_M.default_value(), turn_deg: 0.0 }
@@ -647,6 +720,9 @@ impl Default for TerrainSettings {
             detail_enabled: TERRAIN_DETAIL_ENABLED.default_value(),
             detail_displacement_m: TERRAIN_DETAIL_DISPLACEMENT_M.default_value(),
             detail_triangle_px: TERRAIN_DETAIL_TRIANGLE_PX.default_value(),
+            ground_window_enabled: TERRAIN_GROUND_WINDOW.default_value(),
+            sand_look_enabled: TERRAIN_SAND_LOOK.default_value(),
+            ground_window_margin_m: TERRAIN_GROUND_WINDOW_MARGIN_M.default_value(),
             blend: BlendSettings::default(),
         }
     }
@@ -803,11 +879,17 @@ pub struct TerrainPlugin {
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "shaders/common.wesl");
+        load_shader_library!(app, "shaders/base_height.wesl");
         load_shader_library!(app, "shaders/far_shadow.wesl");
         load_shader_library!(app, "shaders/surface.wesl");
         load_shader_library!(app, "shaders/blend.wesl");
+        // C4: the Swash sand look (verbatim library + its glue) and the startup bake of its maps.
+        load_shader_library!(app, "shaders/terrain_sand.wesl");
+        load_shader_library!(app, "shaders/terrain_sand_fit.wesl");
         embedded_asset!(app, "shaders/terrain.wesl");
         embedded_asset!(app, "shaders/terrain_prepass.wesl");
+        embedded_asset!(app, "shaders/sand_bake.wesl");
+        let sand_bake_shader = load_embedded_asset!(app, "shaders/sand_bake.wesl");
 
         // FS-L3: off skips the far shadow map's bake and upload (`far_map::update_far_map`).
         let _ = app.add_tunable(&FAR_SHADOWS_ENABLED);
@@ -819,6 +901,9 @@ impl Plugin for TerrainPlugin {
             .init_resource::<TerrainDebug>()
             .init_resource::<TerrainOrigin>()
             .init_resource::<TerrainHeightsMap>()
+            .init_resource::<TerrainHeightWindows>()
+            .init_resource::<GroundWindow>()
+            .init_resource::<SandMaps>()
             .init_resource::<TerrainLayersMap>()
             .init_resource::<TerrainStats>()
             .init_resource::<TerrainLayerShading>()
@@ -846,13 +931,15 @@ impl Plugin for TerrainPlugin {
             render_app
                 .init_resource::<render::PendingWrites>()
                 .init_resource::<gpu_fill::GpuFillRender>()
-                .add_systems(ExtractSchedule, (render::extract_writes, gpu_fill::extract, blend::extract_view))
+                .init_resource::<sand_maps::SandBakeRender>()
+                .insert_resource(sand_maps::SandBakeShader(sand_bake_shader))
+                .add_systems(ExtractSchedule, (render::extract_writes, gpu_fill::extract, sand_maps::extract, blend::extract_view))
                 .add_systems(
                     Render,
-                    (render::write_clipmaps, gpu_fill::prepare).in_set(RenderSystems::PrepareResources),
+                    (render::write_clipmaps, gpu_fill::prepare, sand_maps::prepare).in_set(RenderSystems::PrepareResources),
                 )
                 // Before any view renders (the camera driver runs in `Render`).
-                .add_systems(RenderGraph, gpu_fill::run.in_set(RenderGraphSystems::Begin));
+                .add_systems(RenderGraph, (gpu_fill::run, sand_maps::run).in_set(RenderGraphSystems::Begin));
         }
     }
 }
@@ -889,12 +976,53 @@ enum Slot {
     Absent,
 }
 
-/// The active terrain's height clipmap (`R32Float` array) and its parameter buffer (`shaders/common.wesl`
-/// `P_*`), for passes outside the terrain material. Absent without a terrain.
+/// The active terrain's clipmap resources (`shaders/common.wesl` `P_*`, the height, layer and albedo arrays), for
+/// passes outside the terrain material (`shaders/base_height.wesl`, `blend.rs`). Absent without a terrain.
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct TerrainHeightsGpu {
     pub heights: Handle<Image>,
     pub params: Handle<ShaderBuffer>,
+    pub layer_ids: Handle<Image>,
+    pub layer_weights: Handle<Image>,
+    pub albedo_height: Handle<Image>,
+}
+
+/// The resident height clipmap windows (level sample coordinates) and whether `update_terrain` is running here (a
+/// [`TerrainCamera`] drives them), for passes outside the terrain material that read the base height
+/// (`shaders/base_height.wesl`): whether the heights cover a world rectangle yet (`fill_bed`, `shore-sim.md` C2).
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct TerrainHeightWindows {
+    /// `update_terrain` ran this frame with a camera.
+    pub active: bool,
+    /// The floating origin the clipmap parameters were written for (`TerrainOrigin`): world = render + this.
+    pub origin: WorldPos,
+    /// Per height level: its uploaded window, or `None` while absent.
+    pub windows: [Option<ClipWindow>; HEIGHT_LEVELS],
+}
+
+impl TerrainHeightWindows {
+    /// Whether the level-0 height clipmap (0.5 m samples, the bicubic `base_height` reads) is resident and covers the
+    /// world XZ rectangle `lo..hi` with the margin `height_bicubic` requires (`in_window(level, i0, 1, 2)`). `false`
+    /// while inactive or before level 0 is uploaded (coarser levels are a coarse approximation, not the drawn surface).
+    #[must_use]
+    pub fn covers_rect(&self, lo: DVec2, hi: DVec2) -> bool {
+        if !self.active {
+            return false;
+        }
+        let Some(window) = self.windows[0] else { return false };
+        let global = |x: f64, z: f64| DVec2::new((x + 128.0) * 2.0, (z + 128.0) * 2.0);
+        for (x, z) in [(lo.x, lo.y), (hi.x, lo.y), (lo.x, hi.y), (hi.x, hi.y)] {
+            let c = global(x, z);
+            #[allow(clippy::cast_precision_loss)]
+            let rel = c.floor() - DVec2::new(window.min[0] as f64, window.min[1] as f64);
+            #[allow(clippy::cast_precision_loss)]
+            let (lo_margin, hi_margin) = (1.0, (CLIPMAP_SIZE - 2) as f64);
+            if rel.x < lo_margin || rel.y < lo_margin || rel.x >= hi_margin || rel.y >= hi_margin {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// GPU-side state of the active terrain.
@@ -940,6 +1068,8 @@ struct TerrainState {
     gate: SelectGate<(u64, WorldPos, i8)>,
     /// The finest LOD the current selection draws: its gate quantum and morph slack scale with it.
     finest_lod: i8,
+    /// C3: last frame's ground window frame and fade, for the motion vectors (`P_GROUND_PREV`).
+    ground_prev: Option<(GroundWindowFrame, f32)>,
 }
 
 /// The active state's level-0 layer entries ([`TerrainLayersMap`]): a GPU-filled world's near layer maps, else
@@ -1096,6 +1226,8 @@ fn setup_terrain(
     compressed: Option<Res<CompressedImageFormatSupport>>,
     mut shaders: ResMut<Assets<Shader>>,
     mut heights_map: ResMut<TerrainHeightsMap>,
+    mut ground_window: ResMut<GroundWindow>,
+    mut sand_maps: ResMut<SandMaps>,
     mut field_rev: Local<u64>,
 ) {
     // The old state's patches and the query tiles it put in `TerrainHeightsMap` (edits stay).
@@ -1116,6 +1248,10 @@ fn setup_terrain(
             commands.remove_resource::<TerrainHeightsGpu>();
             commands.remove_resource::<gpu_fill::GpuFillMain>();
         }
+        // No terrain draws the ground window: drop its textures and frame.
+        ground_window.clear();
+        ground_window.delta = Handle::default();
+        ground_window.wet = Handle::default();
         return;
     };
     if !world.is_changed() && state.is_some() {
@@ -1163,6 +1299,14 @@ fn setup_terrain(
     let layer_weights = images.add(clipmap_image(LAYER_LEVELS, TextureFormat::Rgba8Unorm, false));
     let macro_image = images.add(clipmap_image(MACRO_LEVELS, TextureFormat::Rgba8UnormSrgb, true));
     let params = buffers.add(ShaderBuffer::new(Params::default().0, RenderAssetUsages::default()));
+    // C3: the ground window's textures (layer 3), written by a writer (the shore's sand solver) and bound by the
+    // material; zero and unframed until one does.
+    let ground_delta = images.add(delta_image());
+    let ground_wet = images.add(wet_image());
+    ground_window.delta = ground_delta.clone();
+    ground_window.wet = ground_wet.clone();
+    // C4: the sand look's baked maps (made once; the render world bakes them on its first Begin).
+    let maps = sand_maps.ensure(&mut images);
     let ground = TerrainMaterial {
         params: params.clone(),
         heights: heights.clone(),
@@ -1174,6 +1318,14 @@ fn setup_terrain(
         normal: images.add(normal),
         ao_roughness: images.add(ao_roughness),
         far_map: far_map.map(|m| m.image.clone()).unwrap_or_default(),
+        ground_delta,
+        ground_wet,
+        sand_grain_color: maps.grain_color,
+        sand_grain_shape: maps.grain_shape,
+        sand_detail_color: maps.detail_color,
+        sand_detail_shape: maps.detail_shape,
+        sand_noise: maps.noise,
+        sand_ripple: maps.ripple,
     };
     let material = materials.add(ground.clone());
     // What the bake used where there is no source, for tiles that don't exist.
@@ -1210,7 +1362,13 @@ fn setup_terrain(
     if gpu.is_none() {
         commands.remove_resource::<gpu_fill::GpuFillMain>();
     }
-    commands.insert_resource(TerrainHeightsGpu { heights: heights.clone(), params: params.clone() });
+    commands.insert_resource(TerrainHeightsGpu {
+        heights: heights.clone(),
+        params: params.clone(),
+        layer_ids: ground.layer_ids.clone(),
+        layer_weights: ground.layer_weights.clone(),
+        albedo_height: ground.albedo_height.clone(),
+    });
     commands.insert_resource(TerrainState {
         ws: tiles.worldspace().clone(),
         src: tiles.clone(),
@@ -1241,6 +1399,7 @@ fn setup_terrain(
         gpu,
         gate: SelectGate::default(),
         finest_lod: MIN_LOD,
+        ground_prev: None,
     });
 }
 
@@ -1583,14 +1742,16 @@ const SHIFT_SETTLE_FRAMES: u8 = 2;
 
 /// Height margins (below, above) a CDLOD node's bounds grow by, meters: the layer detail
 /// displacement either way on the two finest levels (LOD < 0), the raise
-/// ([`TerrainSettings::raise_m`], W6b) upward on the levels it displaces (SW-5c: LOD <=
-/// [`cdlod::RAISE_MAX_LOD`], whose range holds its distance fade's end); 5 cm of rounding slack
+/// ([`TerrainSettings::raise_m`], W6b) and the ground window's layer 3 delta
+/// ([`TerrainSettings::ground_window_margin_m`], C3) either way on the levels they displace (SW-5c: LOD <=
+/// [`cdlod::RAISE_MAX_LOD`], whose range holds the raise's distance fade's end); 5 cm of rounding slack
 /// everywhere.
-fn node_margins(lod: i8, detail_m: f32, raise_m: f32) -> (f32, f32) {
+fn node_margins(lod: i8, detail_m: f32, raise_m: f32, ground_m: f32) -> (f32, f32) {
     const SLACK_M: f32 = 0.05;
     let detail = if lod < 0 { detail_m } else { 0.0 };
+    let ground = if lod <= cdlod::RAISE_MAX_LOD { ground_m.max(0.0) } else { 0.0 };
     let raise = if lod <= cdlod::RAISE_MAX_LOD { raise_m.max(0.0) } else { 0.0 };
-    (detail + SLACK_M, detail + raise + SLACK_M)
+    (detail + ground + SLACK_M, detail + raise + ground + SLACK_M)
 }
 
 /// The view's focal length in physical pixels (`cdlod::focal_px`): its viewport height over the vertical field
@@ -1619,20 +1780,32 @@ fn update_terrain(
     origin: Res<TerrainOrigin>,
     far_map: Option<Res<FarShadowMap>>,
     mut heights_map: ResMut<TerrainHeightsMap>,
+    mut height_windows_out: ResMut<TerrainHeightWindows>,
     mut terrain_stats: ResMut<TerrainStats>,
     mut writes: ResMut<ClipmapWrites>,
     mut gpu_queue: ResMut<gpu_fill::GpuFillQueue>,
+    ground_window: Option<Res<GroundWindow>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut edited: MessageReader<TerrainEdited>,
     camera: Query<TerrainView, With<TerrainCamera>>,
     (shading, mut shadings): (Res<TerrainLayerShading>, Local<Vec<sf_terrain::LayerShading>>),
 ) {
-    let Some(mut state) = state else { return };
+    let Some(mut state) = state else {
+        if height_windows_out.active {
+            *height_windows_out = TerrainHeightWindows::default();
+        }
+        return;
+    };
     // A new terrain (its own layer table) or new shading records: each layer's shading, once.
     if state.is_added() || shading.is_changed() {
         *shadings = layer_shadings(&state.table, &shading.0);
     }
-    let Some((cam, cam_view, projection)) = camera.iter().next() else { return };
+    let Some((cam, cam_view, projection)) = camera.iter().next() else {
+        if height_windows_out.active || height_windows_out.windows.iter().any(Option::is_some) {
+            *height_windows_out = TerrainHeightWindows::default();
+        }
+        return;
+    };
     let started = Instant::now();
     let state = &mut *state;
     // Selection inputs besides the camera (CW-2 gate key).
@@ -1826,7 +1999,7 @@ fn update_terrain(
         let node0 = NodeKey::node_samples(0);
         #[allow(clippy::cast_possible_truncation)]
         let (nx, nz) = ((cam_g.x / node0).floor() as i64, (cam_g.y / node0).floor() as i64);
-        let top = node_bounds(state, 0, nx, nz).1 + node_margins(-1, displacement, settings.raise_m).1;
+        let top = node_bounds(state, 0, nx, nz).1 + node_margins(-1, displacement, settings.raise_m, settings.ground_window_margin_m).1;
         #[allow(clippy::cast_possible_truncation)]
         let clearance = (cam_world.to_f64().y - f64::from(top)) as f32;
         if settings.detail_enabled {
@@ -1854,7 +2027,7 @@ fn update_terrain(
         for node in &selected {
             live.insert(node.key);
             let key = node.key;
-            let (margin_below, margin_above) = node_margins(key.lod, displacement, settings.raise_m);
+            let (margin_below, margin_above) = node_margins(key.lod, displacement, settings.raise_m, settings.ground_window_margin_m);
             // The raise is in the key so a changed raise rebuilds the bounds.
             let b = (node.min_height - margin_below, node.max_height + margin_above);
             let existing = state.nodes.get(&key).copied();
@@ -1968,6 +2141,16 @@ fn update_terrain(
     p.0[params::P_HEX_SIDES] = hex_sides_params(&settings);
     p.set_f(params::P_BLEND, blend::blend_params(&settings));
     p.set_f(params::P_BLEND_EDGE, blend::blend_edge_params(&settings));
+    // C3: the ground window (layer 3), current and last frame (motion vectors).
+    let gw_now = ground_window.as_ref().and_then(|g| {
+        let frame = g.frame?;
+        let fade = settings.ground_window_fade(g.fade);
+        (fade > 0.0).then_some((frame, fade))
+    });
+    let gw_prev = if settings.ground_window_enabled { state.ground_prev } else { None };
+    let gw_env = ground_window.as_ref().map_or((0.0, 0.0), |g| (g.sea_level, g.time));
+    set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, settings.sand_look_enabled));
+    state.ground_prev = gw_now;
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
         let shading = shadings.get(n).copied().unwrap_or_default();
         p.set_layer(n, l, shading, layer_displacement_m(l, shading, &settings));
@@ -1979,6 +2162,11 @@ fn update_terrain(
         && let Some(slots) = buffer.cast_slice_mut::<[u32; 4]>()
     {
         slots.copy_from_slice(p.as_slice());
+    }
+
+    let windows_now = TerrainHeightWindows { active: true, origin: origin.0, windows: state.height_windows };
+    if *height_windows_out != windows_now {
+        *height_windows_out = windows_now;
     }
 
     *terrain_stats = TerrainStats {
@@ -2031,6 +2219,8 @@ fn tile_distance2(c: TileCoord, cam: DVec2) -> i64 {
 mod tests_gpu;
 #[cfg(test)]
 mod tests_blend_gpu;
+#[cfg(test)]
+mod ground_window_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2075,13 +2265,16 @@ mod tests {
     #[test]
     fn node_bounds_grow_by_the_raise_on_the_displaced_levels() {
         let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
-        assert!(near(node_margins(-2, 0.1, 0.45), (0.15, 0.6)));
-        assert!(near(node_margins(-1, 0.0, 0.45), (0.05, 0.5)));
-        assert!(near(node_margins(0, 0.1, 0.45), (0.05, 0.5)));
-        assert!(near(node_margins(1, 0.1, 0.45), (0.05, 0.5)));
-        assert!(near(node_margins(cdlod::RAISE_MAX_LOD, 0.1, 0.45), (0.05, 0.5)));
-        assert!(near(node_margins(cdlod::RAISE_MAX_LOD + 1, 0.1, 0.45), (0.05, 0.05)));
-        assert!(near(node_margins(-1, 0.0, -1.0), (0.05, 0.05)));
+        assert!(near(node_margins(-2, 0.1, 0.45, 0.0), (0.15, 0.6)));
+        assert!(near(node_margins(-1, 0.0, 0.45, 0.0), (0.05, 0.5)));
+        assert!(near(node_margins(0, 0.1, 0.45, 0.0), (0.05, 0.5)));
+        assert!(near(node_margins(1, 0.1, 0.45, 0.0), (0.05, 0.5)));
+        assert!(near(node_margins(cdlod::RAISE_MAX_LOD, 0.1, 0.45, 0.0), (0.05, 0.5)));
+        assert!(near(node_margins(cdlod::RAISE_MAX_LOD + 1, 0.1, 0.45, 0.0), (0.05, 0.05)));
+        assert!(near(node_margins(-1, 0.0, -1.0, 0.0), (0.05, 0.05)));
+        // C3: the ground window's layer 3 margin either way on the levels it displaces.
+        assert!(near(node_margins(-2, 0.1, 0.45, 0.25), (0.4, 0.85)));
+        assert!(near(node_margins(cdlod::RAISE_MAX_LOD + 1, 0.1, 0.45, 0.25), (0.05, 0.05)));
     }
 
     /// W6b/SW-5c/SW-6: the shader's raised-cover fade and displaced levels are its CPU twin's
@@ -2148,6 +2341,11 @@ mod tests {
         assert_eq!(slot("P_HEX_SIDES"), params::P_HEX_SIDES);
         assert_eq!(slot("P_BLEND"), params::P_BLEND);
         assert_eq!(slot("P_BLEND_EDGE"), params::P_BLEND_EDGE);
+        assert_eq!(slot("P_GROUND"), params::P_GROUND);
+        assert_eq!(slot("P_GROUND_AXES"), params::P_GROUND_AXES);
+        assert_eq!(slot("P_GROUND_PREV"), params::P_GROUND_PREV);
+        assert_eq!(slot("P_GROUND_PREV_AXES"), params::P_GROUND_PREV_AXES);
+        assert_eq!(params::SLOTS, params::P_GROUND_PREV_AXES + 1);
         assert_eq!(slot("LAYER_TRIPLANAR"), usize::try_from(params::LAYER_TRIPLANAR).unwrap());
         assert_eq!(slot("LAYER_PLAIN"), usize::try_from(params::LAYER_PLAIN).unwrap());
         assert_eq!(slot("HEIGHT_LEVELS"), HEIGHT_LEVELS);
@@ -2293,7 +2491,7 @@ mod tests {
             source_edge: 4,
         };
         let table = LayerTable { layers: vec![info("Made_Up_Gravel"), info("made_up_moss")], ..LayerTable::default() };
-        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None, displacement_m: None };
+        let plain = sf_terrain::LayerShading { anti_tiling: sf_terrain::AntiTiling::None, ..Default::default() };
         let shading = sf_terrain::LayerShadings::new([("made_up_gravel".to_owned(), plain)]);
         let shadings = layer_shadings(&table, &shading);
         let mut p = Params::default();
@@ -2347,7 +2545,7 @@ mod tests {
         assert_eq!(slot(&s, 1), 0.03, "baked");
         assert_eq!(slot(&s, 2), 0.07, "record wins");
         assert_eq!(max_displacement_m(&table, &shadings, &s), 0.07);
-        assert!((node_margins(-2, max_displacement_m(&table, &shadings, &s), 0.0).0 - 0.12).abs() < 1e-6);
+        assert!((node_margins(-2, max_displacement_m(&table, &shadings, &s), 0.0, 0.0).0 - 0.12).abs() < 1e-6);
         // An override of the tunable's value changes the unlisted layer and the margin (record layer still max).
         s.detail_displacement_m = 0.12;
         assert_eq!(slot(&s, 0), 0.12);
@@ -2781,6 +2979,7 @@ mod tests {
             }),
             gate: SelectGate::default(),
             finest_lod: MIN_LOD,
+            ground_prev: None,
         }
     }
 

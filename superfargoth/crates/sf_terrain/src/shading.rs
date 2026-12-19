@@ -31,6 +31,18 @@ pub enum AntiTiling {
     None,
 }
 
+/// The special look a layer's surface type asks for (`shore-sim.md` C4). Adapters fill it from the layer's
+/// `TerrainLayer::surface`; a record may set it too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceLook {
+    /// The layer's own textures and the terrain material shade it.
+    #[default]
+    Default,
+    /// Swash's sand shading (`render/materials/sand.wgsl` maths; `shore-sim.md` C4).
+    Sand,
+}
+
 /// One layer's shading (record [`KIND`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +54,9 @@ pub struct LayerShading {
     /// else the `terrain.detail.displacement_m` tunable.
     #[serde(default)]
     pub displacement_m: Option<f32>,
+    /// The layer's surface look, filled by the adapter from `TerrainLayer::surface` (`sand` → [`SurfaceLook::Sand`]).
+    #[serde(default)]
+    pub surface: Option<SurfaceLook>,
 }
 
 /// Every layer's shading by layer record id (lowercase); a layer without a record gets the default.
@@ -62,6 +77,17 @@ impl LayerShadings {
     /// The shading of layer `record` (case ignored).
     pub fn of(&self, record: &str) -> LayerShading {
         self.0.get(&record.to_ascii_lowercase()).copied().unwrap_or_default()
+    }
+
+    /// Fills each named layer's `surface` look from its `TerrainLayer.surface` when its record did not set one
+    /// (adapters call this; names are case-insensitive).
+    pub fn with_surfaces(&mut self, surfaces: impl IntoIterator<Item = (String, SurfaceLook)>) {
+        for (record, look) in surfaces {
+            let entry = self.0.entry(record.to_ascii_lowercase()).or_default();
+            if entry.surface.is_none() {
+                entry.surface = Some(look);
+            }
+        }
     }
 
     pub fn len(&self) -> usize {

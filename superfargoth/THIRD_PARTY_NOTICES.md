@@ -551,7 +551,7 @@ SOFTWARE.
 
 ## Swash (shallow-water beach: solver, surf, foam, swell, sea; assets)
 
-- Source: Swash (https://github.com/Zicore/swash), commit `3ff9796`. Code ported: `src/sim/water.wgsl`, `src/sim/surf.wgsl`,
+- Source: Swash (https://github.com/Zicore/swash), commit `339d120` (ported from `3ff9796`, synced 2026-12-19). Code ported: `src/sim/water.wgsl`, `src/sim/surf.wgsl`,
   `src/sim/Water.ts`, `src/sim/World.ts`, `src/sim/SolidMap.ts`, `src/ocean/longwaves.ts`, `src/ocean/seaSample.ts`,
   `src/shaders/foam.wgsl`, `src/shaders/noise.wgsl`, `src/app/contracts.ts`, `src/app/quality.ts`, later slices the files
   `superfargoth/docs/specs/shore-sim.md` lists. Rewritten in Rust and WESL in `crates/sf_shore` and `crates/sf_shore_bevy`;

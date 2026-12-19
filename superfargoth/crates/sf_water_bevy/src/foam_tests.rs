@@ -74,6 +74,8 @@ fn the_chosen_file_is_loaded_reloaded_and_swapped() {
         .init_resource::<WaterQuality>()
         .init_resource::<WaterFlowSettings>()
         .init_resource::<WaterFoamSettings>()
+        .init_resource::<crate::foam_swash::FoamSwashMaps>()
+        .init_resource::<crate::level_map::LevelMapSettings>()
         .insert_resource(WaterFoamFiles(vec![a.clone(), b.clone()]))
         .add_systems(bevy_app::Startup, crate::create_images)
         .add_systems(Update, crate::foam::follow_texture);
