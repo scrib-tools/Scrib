@@ -1,0 +1,19 @@
+// The framework's challenge kinds and slots (crime-locks.md "The pick seam"). A minigame is a kind: the solver that runs
+// it (Rust, registered by a plugin), the view the client needs, the kind to fall back to, and its numbers (`params`, each
+// declared by its solver; unknown or out of range: a load warning, the default used). `simplified` patches `params` for
+// the Simplified option. A slot is a use (`lock.pick`, `lock.probe`; later `pickpocket`, `trap.disarm`): the kind it runs
+// by `default` and under the Auto option. Which kind runs, first found: the lock's, the tool item's, the slot's default;
+// a kind that cannot run (no solver, no view) gives way to its `fallback`, and every chain ends in `roll`.
+//
+// One more needs a file: a wider spot, a five-notch lock, a kind that never snaps is a new `sf.challenge.kind` row here
+// or in a mod; a game patches a slot (Classic: `lock.pick` default `roll`). Values below: Guess.
+[
+  define(kind: "sf.challenge.kind", id: "roll", value: (solver: "roll")),
+  define(kind: "sf.challenge.kind", id: "sweet_spot", value: (solver: "sweet_spot", view: "sweet_spot", fallback: "roll",
+    params: { "window_min_deg": 6, "window_max_deg": 40, "partial_deg": 15, "turn_s": 1.0, "jam_s": 0.6,
+              "notches.novice": 1, "notches.apprentice": 1, "notches.adept": 2, "notches.expert": 2, "notches.master": 3 },
+    simplified: { "window_scale": 2.0, "break_scale": 0.0, "hold_to_turn": 0 })),
+
+  define(kind: "sf.challenge.slot", id: "lock.pick", value: (default: "sweet_spot", auto: "roll")),
+  define(kind: "sf.challenge.slot", id: "lock.probe", value: (default: "roll", auto: "roll")),
+]

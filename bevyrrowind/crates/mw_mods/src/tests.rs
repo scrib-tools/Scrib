@@ -481,3 +481,15 @@ fn the_builtin_records_carry_morrowinds_reaction_rows() {
     let mods = Mods::open(MwAdapter::new(install(dir.path()), builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
     check(&mods.load(&api()).records, "default profile");
 }
+
+/// The framework's challenge kinds load with the builtin mod (crime-locks.md "Kinds and slots are records"): the pick
+/// slot asks for the sweet spot, which gives way to the roll until its solver is registered.
+#[test]
+fn builtin_challenge_kinds_load_and_fall_back_to_the_roll() {
+    let db = base_record_db();
+    let catalog = sf_crime::challenge::ChallengeCatalog::from_records(&db).unwrap();
+    let first = catalog.choose(sf_crime::challenge::SLOT_PICK, None, None);
+    assert_eq!(first.as_str(), "sweet_spot");
+    assert_eq!(catalog.resolve(&first, |k| k.solver == "roll").as_str(), "roll");
+    assert_eq!(catalog.choose(sf_crime::challenge::SLOT_PROBE, None, None).as_str(), "roll");
+}

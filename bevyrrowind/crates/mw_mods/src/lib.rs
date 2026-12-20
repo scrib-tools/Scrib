@@ -108,6 +108,7 @@ pub fn base_record_db() -> RecordDb {
     sf_ai::register_concern_kinds(&mut db).expect("concern kinds register once");
     sf_ai::register_drive_kinds(&mut db).expect("drive kinds register once");
     sf_interaction::data::register_kinds(&mut db).expect("interaction kinds register once");
+    sf_crime::challenge::register_kinds(&mut db).expect("challenge kinds register once");
     sf_travel::register_kinds(&mut db).expect("travel network kind registers once");
     sf_travel::register_gate_kinds(&mut db).expect("travel gate kind registers once");
     mw_rpg::travel::register_kinds(&mut db).expect("travel kind kind registers once");
@@ -511,6 +512,8 @@ impl ContentAdapter for MwAdapter {
         sf_ai::register_drive_kinds(db).expect("drive kinds register once");
         // Interactions as data (`sf.interact.def` / `.bind` / `.verb`; any mod may add them, IN48).
         sf_interaction::data::register_kinds(db).expect("interaction kinds register once");
+        // Minigames as data (`sf.challenge.kind` / `.slot`; any mod may add or patch them, crime-locks.md "The pick seam").
+        sf_crime::challenge::register_kinds(db).expect("challenge kinds register once");
         // Travel networks (`sf.travel.network`) and Morrowind's kinds of transport (`mw.travel.kind`; any mod may add them, TV5).
         sf_travel::register_kinds(db).expect("travel network kind registers once");
         sf_travel::register_gate_kinds(db).expect("travel gate kind registers once");
