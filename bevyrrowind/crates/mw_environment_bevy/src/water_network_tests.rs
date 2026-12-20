@@ -65,19 +65,21 @@ fn three_waters_of_one_land_are_solved_sampled_left_and_entered_again() {
     println!("{first:?}");
     assert!(first[0].as_ref().is_some_and(|(id, h)| *id == RecordId::new("lake") && (h - 4.0).abs() < 1e-6));
     assert!(first[1..3].iter().all(|s| s.as_ref().is_some_and(|(id, _)| *id == RecordId::new("river"))) && first[3].is_none());
-    // J5 (owner 2026-12-20): on the `mesh` arm (the default) no network is a rest body of the water level map; the
-    // `map` arm puts the solved ones in, and back on `mesh` they leave it. The query answers the same either way.
-    let rest_ids = |app: &App| app.world().resource::<RestBodies>().bodies().iter().map(|b| b.id.clone()).collect::<Vec<_>>();
-    assert!(rest_ids(&app).is_empty(), "the mesh arm keeps the networks out of the map: {:?}", rest_ids(&app));
+    // J5 amended (owner 2026-12-20): the solved networks are rest bodies of the water level map on both arms, with
+    // their levels for the mirror plane; the arm sets only who draws them (their own tiles on `mesh`, the default).
+    // The query answers the same either way.
+    let rest = |app: &App| app.world().resource::<RestBodies>().bodies().iter().map(|b| (b.id.clone(), b.drawn)).collect::<Vec<_>>();
+    let both = |drawn: bool| vec![("lake".to_string(), drawn), ("river".to_string(), drawn)];
+    assert_eq!(rest(&app), both(true), "the mesh arm: in the map, drawn by their tiles");
+    assert!(app.world().resource::<RestBodies>().bodies().iter().all(|b| b.levels.is_some()), "with their levels for the mirror plane");
     app.world_mut().write_message(SetTunable::new(DRAW.name(), "map", SetBy::Console));
     app.update();
     app.update();
-    assert_eq!(rest_ids(&app), ["lake", "river"], "the map arm rasters the solved networks");
-    assert!(app.world().resource::<RestBodies>().bodies().iter().all(|b| b.levels.is_some()), "with their levels for the mirror plane");
+    assert_eq!(rest(&app), both(false), "the map arm: the clipmap draws them");
     app.world_mut().write_message(SetTunable::new(DRAW.name(), "mesh", SetBy::Console));
     app.update();
     app.update();
-    assert!(rest_ids(&app).is_empty(), "back on the mesh arm: {:?}", rest_ids(&app));
+    assert_eq!(rest(&app), both(true), "back on the mesh arm");
     assert_eq!(sampled(&app), first, "the query does not depend on the draw");
     let on_screen = |app: &mut App| {
         let world = app.world_mut();

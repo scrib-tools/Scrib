@@ -20,7 +20,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -108,7 +108,7 @@ fn carried_at(xz: vec2<f32>, level: f32) -> Carried {
 
 // What bodies change about the water at rest (`water_reactive.wesl`): (height, slope XZ, the resting level).
 @group(constants::MATERIAL_BIND_GROUP) @binding(120) var reacting: texture_2d<f32>;
-// The water level map (M4, `sf_water_bevy::level_map`): channel A (level, ground, weight, body index; Rgba32Float) and
+// The water level map (M4, `sf_water_bevy::level_map`): channel A (level, ground, weight, mesh share; Rgba32Float) and
 // channel B (flow x, flow z, foam, sea share S; Rgba16Float), read with `textureLoad` (`water_common.wesl`).
 @group(constants::MATERIAL_BIND_GROUP) @binding(121) var level_map_a: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(122) var level_map_b: texture_2d_array<f32>;
@@ -632,10 +632,6 @@ fn heading_ripples(k: f32, place: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, t: f3
 // The phase noise's seed (`sw_noise`; the surf lace uses 7, 11 and 13).
 const FLOW_NOISE_SEED = 17u;
 
-// How far below 1 the map's sea share reads as held water (J5): the open sea writes exactly 1, the map's B channel is
-// half floats.
-// tunables: const (format: f16 resolution near 1 is 2^-11)
-const JOIN_SEA_SHARE = 1e-3;
 
 // `water.show` (`WATER_TERMS`, a diagnosis view; the shipped pipeline links none of it): one part of the water's light alone
 // at its true brightness, or which part is the largest. The parts add up to the drawn colour.
@@ -705,11 +701,16 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     if water.waves.z > 0.5 && (any(in.lagrangian < water.bounds.xy) || any(in.lagrangian > water.bounds.zw)) {
         discard;
     }
-    // J5 (owner 2026-12-20): a river's or lake's own mesh stops where the shore window weighs in; the clipmap draws
-    // the water there from the window's map input, which holds the river's level at the window's held rim and a
-    // texel and a half past it, so the two surfaces meet at one height along the window's mask.
-    let joined = window_weight(in.lagrangian);
-    if water.join.x > 0.5 && joined > 0.0 {
+    // J5 (owner 2026-12-20, amended): one owner per pixel between the clipmap and the meshes of rivers and lakes. Both
+    // read the map's mesh share at the visible surface point (`map_owner`, footprint-free) against the same dither: a
+    // mesh whose body is in the map keeps the pixel where the share is above it (`join.x`), the clipmap where it is
+    // not (`join.y`, below). The shore window writes share 0 over its weighted area, its held rim at the river's level,
+    // so the two meet at one height; a dilated texel is 0 too, so the clipmap draws the body's level past its mesh.
+    @if(TEMPORAL_JITTER)
+    let owner_dither = interleaved_gradient_noise(in.position.xy, globals.frame_count);
+    @else
+    let owner_dither = interleaved_gradient_noise(in.position.xy, 0u);
+    if water.join.x > 0.5 && map_owner(level_map_a, water, in.world_position.xz) <= owner_dither {
         discard;
     }
     // A river's join (`WATER_RIVERNESS`, `sf_water::joins`): over its mixing zone the ribbon thins out and
@@ -782,9 +783,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     if sh.x < -max(2.0, water.swash3.x) && ms.weight <= 0.0 {
         discard;
     }
-    // J5: rivers and lakes on their own meshes. Past the shore window's mask the clipmap draws no held water (the
-    // window's held-rim texels past its edge, sea share < 1) and no water over land: the mesh owns those pixels.
-    if water.join.y > 0.5 && joined <= 0.0 && (sh.x < -max(2.0, water.swash3.x) || ms.sea_share < 1.0 - JOIN_SEA_SHARE) {
+    // J5 amended: the clipmap leaves to a body's own mesh the pixels the map gives it (see `owner_dither` above).
+    if water.join.y > 0.5 && map_owner(level_map_a, water, in.world_position.xz) > owner_dither {
         discard;
     }
     // W2, Swash's thin film (`water.wgsl:167,171`): where the map holds the water, it covers its ground by its depth;

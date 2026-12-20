@@ -141,9 +141,10 @@ struct WaterParams {
     // Swash's foam look inside the shore window (F1, `foam_swash.rs`): (drift phase B blend weight, window fade 0..1;
     // 0, 0). All zero with `shore_frame.z == 0`: no shore window, the Swash foam style draws no foam.
     foam_look7: vec4<f32>,
-    // The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, owner
-    // 2026-12-20): x 1 on a sloping mesh body (it leaves the shore window's weighted area to the clipmap), y 1 on the
-    // ocean while no rest body is in the map (it draws no held water outside the window); z, w 0.
+    // The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, amended):
+    // x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it, `map_owner`), y 1 on
+    // the ocean while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner`
+    // reads (a mesh in the map carries the map's origins and shape with `map_shape.x` 0, so `map_sample` stays off).
     join: vec4<f32>,
 }
 
@@ -804,6 +805,23 @@ fn map_sample(map_a: texture_2d_array<f32>, map_b: texture_2d_array<f32>, p: Wat
     let b = mix(b0, b1, w);
     let sea = p.map_shape.w;
     return MapSample(sea + a.x, sea + a.y, saturate(a.z), b.xy, b.z, b.w);
+}
+
+// Who draws the water at render-space `xz` (water-seams.md J5 amended, "one owner per pixel"): the map's mesh share
+// (channel A's w: 1 where a body's own mesh draws its water, 0 where the clipmap draws it), bilinear at the finest
+// level whose window holds the point, over `levels` levels (`WaterParams.join.z`, set on the clipmap and on every
+// mesh whose body is in the map). It does not depend on the pixel's footprint, so the clipmap's fragment and a
+// body mesh's fragment at one pixel read the same value; the clipmap keeps the pixel where it is <= the pixel's
+// dither and the mesh where it is >, so each pixel has exactly one of them. 0 past the map.
+fn map_owner(map_a: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>) -> f32 {
+    let levels = u32(p.join.z);
+    let n = p.map_shape.y;
+    for (var l = 0u; l < levels; l++) {
+        if map_holds(p.map_origins[l], n, xz) {
+            return saturate(map_texel(map_a, l, xz, p.map_origins[l]).w);
+        }
+    }
+    return 0.0;
 }
 
 // Uniform cubic B-spline weights of the four taps around fraction `f` (Swash `render/common.wgsl:26-29`

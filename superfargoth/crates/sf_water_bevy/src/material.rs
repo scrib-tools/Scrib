@@ -199,9 +199,9 @@ pub struct WaterParams {
     /// The Swash foam look's window inputs (F1, `foam_swash.rs` `WaterFoamLook`): (drift phase B weight, fade 0..1;
     /// 0, 0). All zero: no shore window, the Swash foam style draws nothing.
     pub foam_look7: Vec4,
-    /// The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, owner
-    /// 2026-12-20): x 1 on a sloping mesh body (discarded where the shore window weighs in, which the clipmap draws),
-    /// y 1 on the ocean while the map holds no rest body (no held water drawn past the window's edge); z, w 0.
+    /// The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, amended):
+    /// x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it), y 1 on the ocean
+    /// while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner` reads; w 0.
     pub join: Vec4,
 }
 
@@ -287,7 +287,7 @@ pub struct WaterExt {
     /// The reacting window ([`WaterImages::reactive`]), read with the shore's sampler (linear, clamped).
     #[texture(120, visibility(vertex, fragment))]
     pub reactive: Handle<Image>,
-    /// The water level map, channel A `Rgba32Float` (level, ground, weight, body index; M2-M4), read with `textureLoad`
+    /// The water level map, channel A `Rgba32Float` (level, ground, weight, mesh share; M2-M4), read with `textureLoad`
     /// (non-filterable: 32-bit float textures are not filterable everywhere), blended by the shader.
     #[texture(121, dimension = "2d_array", sample_type = "float", filterable = false, visibility(vertex, fragment))]
     pub level_map_a: Handle<Image>,

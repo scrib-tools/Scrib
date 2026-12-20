@@ -1,9 +1,9 @@
 // sf_water_bevy: the water level map's compose passes (`water-seams.md` "1. The map", M2). The map is a
 // camera-centred toroidal clipmap of `levels` levels of `texels`^2 texels (`sf_water::LevelMapLayout`, M1).
-// Channel A (Rgba32Float) is (level, ground, weight, body index) relative to the sea level uniform
+// Channel A (Rgba32Float) is (level, ground, weight, mesh share) relative to the sea level uniform
 // (`LevelMapUniform::shape.w`); channel B (Rgba16Float) is (flow x, flow z, foam, sea share S). Weight 0
 // is the sea's analytic function (the default texel: level 0, ground from the sea's shore field, sea
-// share 1, no body); weight 1 is the map's water. Inputs (`sf_water_bevy::LevelMapInput`, M3 the shore
+// share 1, mesh share 0); weight 1 is the map's water. Inputs (`sf_water_bevy::LevelMapInput`, M3 the shore
 // window) overwrite whole texels in ascending priority after the default.
 //
 // Two entry points in one module, so their bindings are disjoint: `compose_default` at 0-7 and
@@ -69,7 +69,7 @@ fn compose_default(@builtin(global_invocation_id) id: vec3<u32>) {
     let xz = texel_centre(map, level, texel);
     let ground = level_map_ground(water, shore_tex, shore_smp, bed_tex, xz);
     let cell = vec2<i32>(i32(texel.x), i32(texel.y));
-    textureStore(map_a, cell, i32(level), vec4<f32>(0.0, ground, 0.0, -1.0));
+    textureStore(map_a, cell, i32(level), vec4<f32>(0.0, ground, 0.0, 0.0));
     textureStore(map_b, cell, i32(level), vec4<f32>(0.0, 0.0, 0.0, 1.0));
 }
 

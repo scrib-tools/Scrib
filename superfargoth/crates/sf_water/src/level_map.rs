@@ -42,7 +42,7 @@ pub const FINEST_M: Def<f32> = def!(float "water.level_map.finest_m" = 0.05)
 /// the map is built (M2).
 pub const TUNABLES: &[&dyn AnyDef] = &[&LEVELS, &TEXELS, &FINEST_M];
 
-/// Bytes per texel of the map: channel A `Rgba32Float` (level, ground, weight, body index) is 16
+/// Bytes per texel of the map: channel A `Rgba32Float` (level, ground, weight, mesh share) is 16
 /// and channel B `Rgba16Float` (flow x, flow z, foam, sea share) is 8.
 // tunables: const (format: texel channel sizes, water-seams.md "1. The map")
 pub const TEXEL_BYTES: usize = 16 + 8;
@@ -387,7 +387,7 @@ pub fn bspline_weights(f: f64) -> [f64; 4] {
 }
 
 /// The map's channels on the CPU, for the twin of the clipmap's map draw (M4): per level, `texels²`
-/// texels row-major (`z * texels + x`) of channel A `(level, ground, weight, body index)` and
+/// texels row-major (`z * texels + x`) of channel A `(level, ground, weight, mesh share)` and
 /// channel B `(flow x, flow z, foam, sea share)`, relative to `sea_level`. Bilinear sampling wraps
 /// toroidally and blends the two levels around a footprint exactly as `water_common.wesl`
 /// `map_sample` does (`textureLoad` taps, smoothstep LOD blend).

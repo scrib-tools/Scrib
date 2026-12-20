@@ -147,6 +147,57 @@ impl RimTargets {
         Self { cells, dx, rim, river_rim, texels, river_width: 0.0, river_level: 0.0 }
     }
 
+    /// Puts held water (a river or lake crossing the rim, J2 kind 2) into the targets of a grid at `frame`, as
+    /// [`Self::build`] does for a pinned square: `held` gives the held water at a world point (its level relative to
+    /// the still sea, m, and its current in world (x, z), m/s), or `None`. A moving window's rim
+    /// ([`Self::from_grid_bed`]) knows only its bed; this keeps a river's rim when the window moves. `held` is asked
+    /// once per block of cells about half of `held_cell_m` (the held water's own cell, the network's) on a side, at
+    /// the block's centre: it cannot vary faster, and a fine grid's band holds hundreds of thousands of cells.
+    #[must_use]
+    pub fn with_held(mut self, frame: &crate::ShoreFrame, held_cell_m: f32, held: impl Fn(Vec2) -> Option<(f32, Vec2)>) -> Self {
+        let cells = self.cells;
+        let n = cells as usize;
+        let dx = self.dx;
+        let half = 0.5 * dx * cells as f32;
+        let band = self.rim.max(self.river_rim);
+        // tunables: const (maths: half the held water's own cell samples it at its resolution)
+        let block = ((0.5 * held_cell_m / dx).floor() as u32).max(1);
+        let mut river_width = 0.0f32;
+        let mut river_level = f32::NEG_INFINITY;
+        for bj in (0..cells).step_by(block as usize) {
+            for bi in (0..cells).step_by(block as usize) {
+                let (i1, j1) = ((bi + block).min(cells), (bj + block).min(cells));
+                let lo = cell_local(bi, bj, dx, cells);
+                let hi = cell_local(i1 - 1, j1 - 1, dx, cells);
+                // The block's nearest point to the edge is still deeper than the band: no rim cell in it.
+                let e_min = half - lo.x.abs().max(hi.x.abs()).max(lo.y.abs().max(hi.y.abs()));
+                if e_min >= band {
+                    continue;
+                }
+                let Some((level, current)) = held(frame.to_world(0.5 * (lo + hi))) else { continue };
+                let local = frame.dir_to_local(current);
+                for j in bj..j1 {
+                    for i in bi..i1 {
+                        let p = cell_local(i, j, dx, cells);
+                        if half - p.x.abs().max(p.y.abs()) >= band {
+                            continue;
+                        }
+                        self.texels[j as usize * n + i as usize] = [level, local.x, local.y, f32::from(HELD)];
+                        river_level = river_level.max(level);
+                        if i == 0 || j == 0 || i + 1 == cells || j + 1 == cells {
+                            river_width += dx;
+                        }
+                    }
+                }
+            }
+        }
+        if river_level.is_finite() {
+            self.river_width = river_width;
+            self.river_level = river_level;
+        }
+        self
+    }
+
     /// The texel at column `i`, row `j` (grid-local: `i` along +X, `j` along +Y of the square's frame).
     #[must_use]
     pub fn texel(&self, i: u32, j: u32) -> [f32; 4] {

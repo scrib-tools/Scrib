@@ -84,6 +84,7 @@ fn build_rim_targets(
     networks: Option<Res<WaterNetworks>>,
     rim: Option<ResMut<ShoreRimTargets>>,
     solver_rim: Option<ResMut<ShoreRim>>,
+    mut commands: Commands,
 ) {
     let (Some(ground), Some(setup), Some(mut tunables), Some(mut rim)) = (ground, setup, tunables, rim) else { return };
     if rim.with_network {
@@ -104,6 +105,18 @@ fn build_rim_targets(
     let water = water.as_ref().map(|w| &w.world);
     rim.targets = rim_targets_of(&ground.level, &setup.0, water, &ground.ws, &settings);
     rim.with_network = true;
+    // The moving window's rim takes the same held water when it moves (`ShoreHeldWater`, J2).
+    if let (Some(ws_water), Some(cell)) = (water.and_then(|w| w.get(&ground.ws)), ground.level.land.as_ref().and_then(|l| l.water.as_ref()).and_then(|w| w.cell)) {
+        let ws_water = ws_water.cover();
+        let (sea_level, min_depth) = (ground.level.sea.map_or(0.0, |s| s.level), f64::from(settings.join.min_depth));
+        commands.insert_resource(sf_shore_bevy::ShoreHeldWater {
+            cell_m: cell as f32,
+            at: Arc::new(move |p| {
+                let s = ws_water.network_sample(DVec2::new(f64::from(p.x), f64::from(p.y))).filter(|s| s.depth > min_depth)?;
+                Some(((s.level - sea_level) as f32, Vec2::new(s.current.x as f32, s.current.y as f32)))
+            }),
+        });
+    }
     if let Some(mut solver_rim) = solver_rim {
         solver_rim.0 = Arc::new(rim.targets.clone());
     }

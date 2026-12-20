@@ -1,6 +1,6 @@
 //! The water level map on the GPU (`water-seams.md` "1. The map", M2): one camera-centred toroidal
 //! clipmap of `levels` levels of `texels`² texels (`sf_water::LevelMapLayout`, M1), channel A
-//! `Rgba32Float` = (level, ground, weight, body index) relative to the sea level uniform, channel B
+//! `Rgba32Float` = (level, ground, weight, mesh share) relative to the sea level uniform, channel B
 //! `Rgba16Float` = (flow x, flow z, foam, sea share `S`). The compose pass writes the sea's default
 //! texel (weight 0: the sea's analytic function answers; ground from the sea's shore field until the
 //! terrain's base height is an input, C2) over the strips a move leaves dirty, carries each moved
@@ -128,7 +128,7 @@ pub struct LevelMapPrepare<'a> {
     /// The map uniform's binding (binding 0 of the default layout; an input shader that reads
     /// `LevelMapUniform` binds the same buffer).
     pub map_binding: BindingResource<'a>,
-    /// The map's channel A (level, ground, weight, body index), `Rgba32Float` 2D array; write storage.
+    /// The map's channel A (level, ground, weight, mesh share), `Rgba32Float` 2D array; write storage.
     pub map_a: &'a TextureView,
     /// The map's channel B (flow x, flow z, foam, sea share), `Rgba16Float` 2D array; write storage.
     pub map_b: &'a TextureView,

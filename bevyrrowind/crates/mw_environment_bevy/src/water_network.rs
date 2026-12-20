@@ -52,10 +52,10 @@ pub const SHOW: Def<&'static str> = def!(choice "water.network.show" = "water")
 /// What [`DRAW`] offers: the network's own mesh tiles, or the water level map on the one clipmap.
 const DRAWS: &[&str] = &["mesh", "map"];
 
-/// `water.network.draw`: how a simulated water's surface is drawn (`water-seams.md` J5): by the network's own
-/// mesh tiles (owner 2026-12-20: rivers and lakes keep their own simulation and mesh; the sea's surface meets
-/// them only inside the shore square), or through the water level map on the one water clipmap (the live A/B
-/// arm: the network is a rest body of the map). Falls keep their sheets either way.
+/// `water.network.draw`: who draws a simulated water's surface (`water-seams.md` J5 amended): the network's own
+/// mesh tiles (owner 2026-12-20: rivers and lakes keep their own simulation and mesh), or the one water clipmap
+/// (the live A/B arm). Either way the network is a rest body of the water level map, as data; the switch sets
+/// only its mesh share, from which the clipmap and the tiles take one owner per pixel. Falls keep their sheets.
 pub const DRAW: Def<&'static str> = def!(choice "water.network.draw" = "mesh")
     .choices(DRAWS)
     .help("Simulated inland water: its own mesh tiles (mesh) or through the one water surface's map (map, the A/B arm)")
@@ -422,7 +422,7 @@ fn arrive(mut networks: ResMut<WaterNetworks>, mut meshes: ResMut<Assets<Mesh>>,
     });
     networks.changed += 1;
     (entry.status.cells, entry.status.seconds, entry.status.loaded, entry.status.rest) = (cells, seconds, loaded, Some(rest));
-    // A water solved again leaves the map; [`view`] puts the new one in on the `map` arm.
+    // A water solved again leaves the map; [`view`] puts the new one in.
     if let Some(mut bodies) = rest_bodies {
         bodies.remove(&format!("{id}"));
     }
@@ -544,8 +544,8 @@ type Falling = (Or<(With<NetworkSheet>, With<NetworkSpray>)>, Without<NetworkVie
 /// Shows the view [`SHOW`] asks for and the draw [`DRAW`] asks for, and says what the colours mean: the
 /// network's own mesh tiles show only on the `mesh` arm (the `map` arm is drawn by the water level map on the
 /// one clipmap), its false-colour views whenever asked, and the falling water with the water itself (J5). The
-/// networks are rest bodies of the water level map only on the `map` arm: on the `mesh` arm the sea's surface
-/// draws none of them, and meets them only inside the shore square (`water-seams.md` J5).
+/// networks are rest bodies of the water level map on both arms; the arm sets who draws them (`RestBody::drawn`):
+/// on `mesh` the map gives their pixels to their tiles and the clipmap leaves them (`water-seams.md` J5 amended).
 #[allow(clippy::too_many_arguments)] // system parameters
 fn view(
     tunables: Res<Tunables>,
@@ -564,13 +564,11 @@ fn view(
         for (id, entry) in &networks.list {
             let Some(kept) = &entry.kept else { continue };
             let id = format!("{id}");
-            let present = bodies.bodies().iter().any(|b| b.id == id);
-            if mesh_drawn && present {
-                bodies.remove(&id);
-            } else if !mesh_drawn && !present {
+            if !bodies.bodies().iter().any(|b| b.id == id) {
                 bodies.set(&id, 0, kept.rest.0.clone());
                 bodies.set_levels(&id, Some(kept.rest.1.clone()));
             }
+            bodies.set_drawn(&id, mesh_drawn);
         }
     }
     for (of, mut shown) in &mut surfaces {

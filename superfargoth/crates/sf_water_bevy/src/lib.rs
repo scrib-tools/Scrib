@@ -784,7 +784,7 @@ pub struct WaterImages {
     pub foam_field: Handle<Image>,
     /// What bodies change about the water at rest ([`reactive`]): (height, slope XZ, the resting level).
     pub reactive: Handle<Image>,
-    /// The water level map's channel A `Rgba32Float` (level, ground, weight, body index; M2-M4), `levels`
+    /// The water level map's channel A `Rgba32Float` (level, ground, weight, mesh share; M2-M4), `levels`
     /// layers of `texels`²; the map is drawn into the GPU textures of these images and sampled by the water draw.
     pub level_map_a: Handle<Image>,
     /// The water level map's channel B `Rgba16Float` (flow x, flow z, foam, sea share `S`; M2-M4).
@@ -1489,9 +1489,11 @@ struct Shared<'a> {
     foam_look: Option<&'a foam_swash::WaterFoamLook>,
     /// The water level map's frame this frame (M2-M4; `None`: no map).
     level_map: Option<&'a LevelMapFrame>,
-    /// No rest body is in the map: rivers and lakes are drawn by their own meshes, and the clipmap draws held water
-    /// only inside the shore window (`water-seams.md` J5, `WaterParams::join`).
-    held_by_meshes: bool,
+    /// The sloping levels of the map's rest bodies drawn by their own meshes (`water-seams.md` J5 amended,
+    /// `RestBody::drawn`): a mesh sharing one of them is its body's mesh and reads the map's owner (`join.x`).
+    drawn_levels: Vec<Arc<WaterLevels>>,
+    /// Some rest body of the map is drawn by its own mesh: the clipmap leaves it its pixels (`join.y`).
+    any_drawn: bool,
 }
 
 /// Render-space XZ of world XZ `p` under the floating origin.
@@ -1524,7 +1526,7 @@ fn local_swell_uniform(swell: &LocalSwell, dt: f32, origin_cell: IVec3) -> Local
 
 /// The water's parameters for one surface this frame (`surface`: `None` for the ocean; `slopes`: [`WaterMeshSurface::slopes`]).
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::too_many_lines)] // one long struct literal
-fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: bool) -> WaterParams {
+fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: bool, in_map: bool) -> WaterParams {
     let frame = s.frame;
     let spectrum = s.spectrum;
     let mut phase = [Vec2::ZERO; MAX_CASCADES];
@@ -1571,13 +1573,14 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         let hi = if hi.is_finite() && hi > 0.0 { hi } else { std::f64::consts::TAU / f64::from(lambda_min[k]) };
         chop_k[k] = (lo * hi).sqrt() as f32;
     }
-    // The water level map's uniform for the ocean (M4; bounded bodies and mesh bodies keep it off).
+    // The water level map's uniform for the ocean (M4; bounded bodies and mesh bodies keep it off), and for a mesh
+    // whose body is in the map its origins and shape for `map_owner` only (`map_shape.x` 0 keeps `map_sample` off).
     let map = if ocean { s.level_map.map(|f| uniform_for(f.layout, f.eye, f.origin_cell, f.sea_level)) } else { None };
+    let owner_map = if ocean || in_map { s.level_map.map(|f| uniform_for(f.layout, f.eye, f.origin_cell, f.sea_level)) } else { None };
     // The clipmap draws the water level map's rivers and lakes (J5): a sloping water there takes the mirror
     // tolerance (`mirror_share`), the level surface keeps all of the SSPR (`mirror.x` 0).
     let map_on = map.is_some();
-    // J5 (owner 2026-12-20): a river's or lake's sloping mesh leaves the shore window's weighted area to the clipmap,
-    // which draws the river's level at the window's held rim; the window's frame and fade ride along (no foam cells).
+    // The shore window's frame and fade ride along on a sloping mesh (no foam cells): its look reads them.
     let join_mesh = slopes && surface.is_some();
     let window = s.foam_look.filter(|_| ocean || join_mesh);
     WaterParams {
@@ -1668,10 +1671,20 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
             LocalSwellUniform::default()
         },
         // The water level map (M4): the ocean draws it; bounded bodies keep map_shape.x 0 until J4 puts them in.
-        map_origins: map.map_or([Vec4::ZERO; MAX_LEVELS], |u| u.origins),
-        map_shape: map.map_or(Vec4::ZERO, |u| u.shape),
+        map_origins: owner_map.map_or([Vec4::ZERO; MAX_LEVELS], |u| u.origins),
+        map_shape: match (map, owner_map) {
+            (Some(u), _) => u.shape,
+            (None, Some(u)) => Vec4::new(0.0, u.shape.y, u.shape.z, u.shape.w),
+            (None, None) => Vec4::ZERO,
+        },
         foam_look7: window.map_or(Vec4::ZERO, |l| Vec4::new(if ocean { l.drift_mix } else { 0.0 }, l.fade, 0.0, 0.0)),
-        join: Vec4::new(f32::from(u8::from(join_mesh && window.is_some())), f32::from(u8::from(ocean && map_on && s.held_by_meshes)), 0.0, 0.0),
+        // J5 amended: one owner per pixel from the map's mesh share (`water_common.wesl` `map_owner`).
+        join: Vec4::new(
+            f32::from(u8::from(!ocean && owner_map.is_some())),
+            f32::from(u8::from(ocean && map_on && s.any_drawn)),
+            owner_map.map_or(0.0, |u| u.shape.x),
+            0.0,
+        ),
     }
 }
 
@@ -1714,7 +1727,8 @@ fn shore_waves_now(spectrum: &OceanSpectrum, settings: ShoreSettings, w: f32, ca
 fn add_rest_sloping(list: &mut Vec<Sloping>, rest: &RestBodies, origin_cell: IVec3) {
     let g = sf_coords::GRID_CELL;
     let shift = Vec3::new(origin_cell.x as f32 * g, origin_cell.y as f32 * g, origin_cell.z as f32 * g);
-    for body in rest.bodies() {
+    // A body drawn by its own mesh counts through its shown tiles (the same `Arc`), never while they are hidden.
+    for body in rest.bodies().iter().filter(|b| !b.drawn) {
         let Some(levels) = &body.levels else { continue };
         let at = levels.origin - shift;
         if let Some([lo, hi]) = levels.levels.bounds() {
@@ -1798,8 +1812,10 @@ fn drive(
             WaterBody::Fall(..) | WaterBody::Pending => None,
         })
         .collect();
-    // No rest body in the map: rivers and lakes draw by their own meshes (J5, `WaterParams::join`).
-    let held_by_meshes = rest.as_ref().is_none_or(|r| r.bodies().is_empty());
+    // Rest bodies drawn by their own meshes (J5 amended, `WaterParams::join`): their meshes read the map's owner.
+    let drawn: Vec<&RestBody> = rest.as_ref().map(|r| r.bodies().iter().filter(|b| b.drawn).collect()).unwrap_or_default();
+    let any_drawn = !drawn.is_empty();
+    let drawn_levels: Vec<Arc<WaterLevels>> = drawn.iter().filter_map(|b| b.levels.as_ref().map(|l| l.levels.clone())).collect();
     // The water level map's sloping water (J5): its rest bodies' levels feed the mirror plane like shown
     // sloping meshes do, so a river or lake drawn through the map mirrors in `mirror_plane`.
     if level_map.frame.is_some()
@@ -1861,7 +1877,8 @@ fn drive(
         local_dt: local_swell.as_ref().map_or(0.0, |l| l.dt),
         foam_look: foam_look.as_deref(),
         level_map: level_map.frame.as_ref(),
-        held_by_meshes,
+        drawn_levels,
+        any_drawn,
     };
     let mut primary: Option<(u8, WaterParams)> = None;
     let (mut any, mut seen, mut sea_shown) = (false, false, false);
@@ -1875,6 +1892,8 @@ fn drive(
             continue;
         }
         let slopes = surface.is_none() && mesh.0.is_some_and(WaterMeshSurface::slopes);
+        // A tile of a rest body the map holds and its own mesh draws (shared levels, `RestLevels`).
+        let in_map = mesh.0.and_then(|m| m.levels.as_ref()).is_some_and(|l| shared.drawn_levels.iter().any(|d| Arc::ptr_eq(d, l)));
         let is_ocean = matches!(body, WaterBody::Ocean);
         if is_ocean {
             let want = if frame.enabled { Visibility::Inherited } else { Visibility::Hidden };
@@ -1900,13 +1919,13 @@ fn drive(
         }
         done.push(handle.0.id());
         let p = match &body {
-            WaterBody::Surface(w) | WaterBody::Mesh(w, _) => params(&shared, &w.look, Some(w), slopes),
+            WaterBody::Surface(w) | WaterBody::Mesh(w, _) => params(&shared, &w.look, Some(w), slopes, in_map),
             // Nothing mirrors in a falling sheet but the sky.
             WaterBody::Fall(w, _) => {
-                let p = params(&shared, &w.look, Some(w), false);
+                let p = params(&shared, &w.look, Some(w), false, false);
                 WaterParams { reflection: Vec4::W * p.reflection.w, ..p }
             }
-            WaterBody::Ocean | WaterBody::Pending => params(&shared, &look, None, false),
+            WaterBody::Ocean | WaterBody::Pending => params(&shared, &look, None, false, false),
         };
         if primary.is_none_or(|(r, _)| rank < r) {
             primary = Some((rank, p));
@@ -1965,7 +1984,7 @@ fn drive(
     let cycles_t = (frame.time.rem_euclid(REPEAT_PERIOD) / REPEAT_PERIOD) as f32;
     let n = images.resolution;
     let clipmap = primary.is_none_or(|(rank, _)| rank < WaterBody::MESH_RANK);
-    let p = primary.map_or_else(|| params(&shared, &look, None, false), |(_, p)| p);
+    let p = primary.map_or_else(|| params(&shared, &look, None, false, false), |(_, p)| p);
     #[allow(clippy::cast_possible_truncation)]
     let next = render::WaterRender {
         active: any,

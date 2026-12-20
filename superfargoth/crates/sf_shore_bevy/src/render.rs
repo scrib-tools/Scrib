@@ -16,7 +16,7 @@ use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_light::{DirectionalLight, GlobalAmbientLight};
-use bevy_math::{DVec2, Mat4, Vec3};
+use bevy_math::{DVec2, Mat4, Vec2, Vec3};
 use bevy_render::camera::ExtractedCamera;
 use bevy_render::gpu_readback::{Readback, ReadbackComplete};
 use bevy_render::render_asset::RenderAssets;
@@ -78,6 +78,25 @@ impl ShoreSquare {
 /// `Arc`) is uploaded to the running solver.
 #[derive(Resource, Clone, Debug)]
 pub struct ShoreRim(pub Arc<RimTargets>);
+
+/// The held water (rivers and lakes) a moving window's rim takes in (`water-seams.md` J2, [`RimTargets::with_held`]),
+/// set by the host from the same bodies the water level map holds: `at` gives a world point's held water (level
+/// relative to the still sea, m; current in world (x, z), m/s), `cell_m` its own cell. Without it a moved window's
+/// rim is its bed's sea or dry land only.
+#[derive(Resource, Clone)]
+pub struct ShoreHeldWater {
+    pub cell_m: f32,
+    pub at: Arc<dyn Fn(Vec2) -> Option<(f32, Vec2)> + Send + Sync>,
+}
+
+/// A moving window's rim targets on its grid at `frame`: the bed's sea or dry land, and the host's held water.
+fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
+    let rim = RimTargets::from_grid_bed(bed, cells, size, settings.rim, settings.join.river_rim);
+    match held {
+        Some(h) => rim.with_held(frame, h.cell_m, |p| (h.at)(p)),
+        None => rim,
+    }
+}
 
 /// The host of a moving shore window (`shore-sim.md` "The window", D3): the coast probe, the shore setup at engage
 /// and the entering-strip fill of each move. Insert this instead of [`ShoreSquare`] for a window that follows the
@@ -782,7 +801,7 @@ pub(crate) fn drive_shore(
     mut commands: Commands,
     square: Option<Res<ShoreSquare>>,
     coast: Option<Res<ShoreCoast>>,
-    rim: Option<Res<ShoreRim>>,
+    (rim, held): (Option<Res<ShoreRim>>, Option<Res<ShoreHeldWater>>),
     mut window_state: ResMut<ShoreWindowState>,
     cameras: Query<(&GlobalTransform, &Camera)>,
     runtime: Option<ResMut<ShoreRuntime>>,
@@ -1005,7 +1024,7 @@ pub(crate) fn drive_shore(
         }
         let eye = cameras.iter().find(|(_, c)| c.is_active).map(|(t, _)| {
             let p = t.translation() + origin_w;
-            bevy_math::Vec2::new(p.x, p.z)
+            Vec2::new(p.x, p.z)
         });
         let want = ShoreWindow::new(&settings, settings.cells);
         // A size, cell count or warm-up change rebuilds the window, engaged or not (`shore.cells` is live): the
@@ -1062,6 +1081,7 @@ pub(crate) fn drive_shore(
             let level_core = make_level_readback(&mut commands, &mut assets, &setup, settings.readback_texels);
             level.surface = None;
             let grid_bed = setup.bed.clone();
+            let setup_bed = grid_bed.clone();
             owned = Some(ShoreRuntime {
                 square: setup,
                 planner,
@@ -1078,7 +1098,8 @@ pub(crate) fn drive_shore(
                 grid_bed,
                 grid_gen: 1,
                 pinned: false,
-                rim: None,
+                // With held water the engaged grid's rim takes it in at once; else the setup's bed rim.
+                rim: held.as_deref().map(|h| Arc::new(grid_rim(&setup_bed, &grid_frame, cells, size, &settings, Some(h)))),
                 warm_left: 0.0,
             });
             out.warmup = None;
@@ -1116,7 +1137,7 @@ pub(crate) fn drive_shore(
                 rt.planner.sand_wake = true;
                 rt.grid_bed = shift_bed(&rt.grid_bed, cells, shift, &strip);
                 // The rim follows the grid: rebuilt from the shifted bed (sea where it lies under the still sea).
-                rt.rim = Some(Arc::new(RimTargets::from_grid_bed(&rt.grid_bed, cells, size, settings.rim, settings.join.river_rim)));
+                rt.rim = Some(Arc::new(grid_rim(&rt.grid_bed, &candidate_frame, cells, size, &settings, held.as_deref())));
                 moved = Some((shift, Arc::new(strip)));
                 let ms = move_began.elapsed().as_secs_f32() * 1000.0;
                 *move_log.0 += 1;
@@ -1331,11 +1352,11 @@ fn drive_spray(
     // S5: the eye in world space (render space + the floating origin); the draw's matrix goes back to render space.
     let origin_w = origin_offset(water_frame.as_deref());
     let eye_w = transform.translation() + origin_w;
-    let eye_d = bevy_math::Vec2::new(eye_w.x - frame.at.x, eye_w.z - frame.at.y);
+    let eye_d = Vec2::new(eye_w.x - frame.at.x, eye_w.z - frame.at.y);
     let eye = [eye_d.dot(frame.ex), eye_w.y, eye_d.dot(frame.ez)];
     out.sense_listener = Some([eye[0], eye[2]]);
     let fwd_w = transform.rotation() * Vec3::NEG_Z;
-    let fwd_d = bevy_math::Vec2::new(fwd_w.x, fwd_w.z);
+    let fwd_d = Vec2::new(fwd_w.x, fwd_w.z);
     let fl = fwd_d.dot(frame.ex);
     let fz = fwd_d.dot(frame.ez);
     let forward = [fl, fwd_w.y, fz];

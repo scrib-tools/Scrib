@@ -14,11 +14,12 @@
 //   world (`ex * x + ez * z`, the same as `sf_shore::ShoreSurface::at`); the foam texture's x is the foam amount
 //   (`src/render/underwater/medium.wgsl:99` samples it the same way).
 // Ours: the map's texel grid and priority input (`sf_water_bevy::level_map`), the sea-level offset, ground =
-// level - depth, body index -1 (not a body), sea share 1 (the window on open sea is sea water).
-// J5 (BG-328, owner 2026-12-20): over a held rim (a river or lake crossing the window's edge, J2 rim kind 2) the map
-// holds the river, never the sea: weight 1, level mixed from the rim target's held level to the sim by the mask,
-// flow likewise, sea share the mask; and the held texels go on `HELD_SKIRT` texels past the edge, so the map's
-// bilinear read stays on the river's level up to where the river's own mesh stops (`water_material.wesl` J5).
+// level - depth, mesh share 0 (the clipmap draws the window), sea share 1 (the window on open sea is sea water).
+// J5 (BG-328, owner 2026-12-20, amended): over a held rim (a river or lake crossing the window's edge, J2 rim kind 2)
+// the map holds the river, never the sea: weight 1, level mixed from the rim target's held level to the sim by the
+// mask, flow likewise, sea share the mask. Only where the mask weighs in: past it the river is the map's rest body
+// (mesh share 1, drawn by its own mesh), so where the window's texels (share 0) meet the body's, the clipmap's
+// held level meets the mesh's at one height (`water_common.wesl` `map_owner`).
 
 struct LevelMapUniform {
     // Mirror of `sf_water_bevy::level_map::LevelMapUniform` (`water_level_map.wesl`): per level, render-space XZ
@@ -55,14 +56,6 @@ struct ShoreLevelUniform {
 // local current x, z, kind). Read by the nearest cell.
 @group(0) @binding(10) var rim_targets: texture_2d<f32>;
 
-// How far past the window's edge the held rim's texels go, in texels of the map level. Not only the pixels past the
-// mask's edge read them: the clipmap's vertices do, a ring's spacing apart, and a triangle drawn just inside the mask
-// has a vertex up to one spacing outside it. A vertex reads the map at a level whose texel is at least half its
-// spacing (`map_sample`'s LOD), so the held weight must be whole two texels out, and the bilinear tap reaches one
-// more: 3.5 keeps every such vertex on the river's level (a vertex at weight < 1 sinks toward the sea's height and
-// pulls the triangle under the bank: the dry band of the owner's look 2026-12-20, J6 seam test at 1 m vertices).
-// tunables: const (format: two texels per vertex spacing plus the bilinear tap's reach and half a texel)
-const HELD_SKIRT = 3.5;
 // The rim kind of held water (`sf_shore::HELD`).
 // tunables: const (format: the rim targets' kind code)
 const RIM_HELD = 2.0;
@@ -134,10 +127,9 @@ fn compose_shore(@builtin(global_invocation_id) id: vec3<u32>) {
     let d = texel_centre(map, level, texel) - window.window.xy;
     let local = vec2<f32>(dot(d, window.axes.xy), dot(d, window.axes.zw));
     let k = domain_mask(local, domain) * window.params.x;
-    let edge = 0.5 * domain - max(abs(local.x), abs(local.y));
+    if (k <= 0.0) { return; }
     let rim = rim_at(local, domain);
-    let held = rim.w > RIM_HELD - 0.5 && edge > -HELD_SKIRT * spacing;
-    if (k <= 0.0 && !held) { return; }
+    let held = rim.w > RIM_HELD - 0.5;
     let s = water_level_at(surface_tex, samp, local, spacing, domain);
     let uv = domain_uv(local, domain);
     let flow_local = textureSampleLevel(flow_tex, samp, uv, 0.0).xy;
@@ -157,10 +149,10 @@ fn compose_shore(@builtin(global_invocation_id) id: vec3<u32>) {
         );
         let held_y = mix(rim.x + window.window.w, level_y, k);
         let f = mix(held_flow, flow, k);
-        textureStore(map_a, cell, i32(level), vec4<f32>(held_y, ground_y, 1.0, -1.0));
+        textureStore(map_a, cell, i32(level), vec4<f32>(held_y, ground_y, 1.0, 0.0));
         textureStore(map_b, cell, i32(level), vec4<f32>(f.x, f.y, foam * k, k));
         return;
     }
-    textureStore(map_a, cell, i32(level), vec4<f32>(level_y, ground_y, k, -1.0));
+    textureStore(map_a, cell, i32(level), vec4<f32>(level_y, ground_y, k, 0.0));
     textureStore(map_b, cell, i32(level), vec4<f32>(flow.x, flow.y, foam, 1.0));
 }

@@ -27,10 +27,6 @@ use sf_water_bevy::{add_level_map_input, LevelMapFrame, LevelMapInput, LevelMapP
 /// Compute workgroup side of `compose_shore` (`shore_level_map.wesl`).
 const WORKGROUP: u32 = 8; // tunables: const (format: the shader's `@workgroup_size`)
 
-/// Texels added on every side of a level's window rectangle: the held rim's texels past the window's edge
-/// (`HELD_SKIRT` 3.5 in `shore_level_map.wesl`, J5), rounded up.
-const SKIRT_TEXELS: f64 = 4.0; // tunables: const (format: the shader's HELD_SKIRT rounded up)
-
 /// The window in the solver's world frame (from `ShoreSetup::frame` and `sea_level`), as the map input needs it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ShoreMapWindow {
@@ -115,8 +111,8 @@ pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
 
 /// The window uniform for one map frame: render-space centre and sea-level offset (under the floating origin),
 /// and per level the texel rectangle whose centres fall inside the window's bounding box (the rotated square's
-/// AABB, widened by [`SKIRT_TEXELS`] for the held rims' texels past the edge; the shader then applies Swash's
-/// `domain_mask` per texel).
+/// AABB; the shader then applies Swash's `domain_mask` per texel and writes only where it weighs in: past that the
+/// map keeps the rest bodies and the sea, J5 amended).
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 pub(crate) fn shore_level_uniform(window: &ShoreMapWindow, frame: &LevelMapFrame) -> ShoreLevelUniform {
     let cell = f64::from(sf_coords::GRID_CELL);
@@ -135,11 +131,11 @@ pub(crate) fn shore_level_uniform(window: &ShoreMapWindow, frame: &LevelMapFrame
         let t = layout.texel_size(level);
         let low = layout.low_corner(level, frame.eye);
         let (low_x, low_z) = (low.x - ox, low.y - oz);
-        // Texel i's centre is low + (i + 0.5) * t; keep the centres within the AABB and its skirt.
-        let i0 = ((at.x - hx - low_x) / t - 0.5).ceil() - SKIRT_TEXELS;
-        let i1 = ((at.x + hx - low_x) / t - 0.5).floor() + 1.0 + SKIRT_TEXELS;
-        let j0 = ((at.y - hz - low_z) / t - 0.5).ceil() - SKIRT_TEXELS;
-        let j1 = ((at.y + hz - low_z) / t - 0.5).floor() + 1.0 + SKIRT_TEXELS;
+        // Texel i's centre is low + (i + 0.5) * t; keep the centres within the AABB.
+        let i0 = ((at.x - hx - low_x) / t - 0.5).ceil();
+        let i1 = ((at.x + hx - low_x) / t - 0.5).floor() + 1.0;
+        let j0 = ((at.y - hz - low_z) / t - 0.5).ceil();
+        let j1 = ((at.y + hz - low_z) / t - 0.5).floor() + 1.0;
         let cl = |v: f64| v.clamp(0.0, n) as u32;
         let (x0, x1, z0, z1) = (cl(i0), cl(i1), cl(j0), cl(j1));
         if x1 > x0 && z1 > z0 {

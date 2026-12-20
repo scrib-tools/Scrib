@@ -34,7 +34,7 @@ pub mod sand;
 pub mod spray;
 mod window;
 
-pub use render::{ShoreCoast, ShoreLevel, ShoreMeasured, ShorePlugin, ShoreRim, ShoreSectors, ShoreSpray, ShoreSprayLight, ShoreSquare};
+pub use render::{ShoreCoast, ShoreHeldWater, ShoreLevel, ShoreMeasured, ShorePlugin, ShoreRim, ShoreSectors, ShoreSpray, ShoreSprayLight, ShoreSquare};
 
 #[cfg(test)]
 mod bed_tests;
