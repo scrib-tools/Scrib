@@ -102,20 +102,20 @@ fn coast_setup() -> ShoreSetup {
     setup
 }
 
-const MAP_TEXELS: u32 = 256;
-const MAP_LEVELS: u32 = 2;
+pub(crate) const MAP_TEXELS: u32 = 256;
+pub(crate) const MAP_LEVELS: u32 = 2;
 
-fn bytes<T: bevy_render::render_resource::ShaderType + bevy_render::render_resource::encase::private::WriteInto>(v: &T) -> Vec<u8> {
+pub(crate) fn bytes<T: bevy_render::render_resource::ShaderType + bevy_render::render_resource::encase::private::WriteInto>(v: &T) -> Vec<u8> {
     let mut b = bevy_render::render_resource::encase::UniformBuffer::new(Vec::<u8>::new());
     b.write(v).expect("uniform");
     b.into_inner()
 }
 
-fn uniform_buf(device: &wgpu::Device, data: &[u8]) -> wgpu::Buffer {
+pub(crate) fn uniform_buf(device: &wgpu::Device, data: &[u8]) -> wgpu::Buffer {
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: data, usage: wgpu::BufferUsages::UNIFORM })
 }
 
-fn map_texture(device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::Texture, wgpu::TextureView) {
+pub(crate) fn map_texture(device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("join_level_map"),
         size: wgpu::Extent3d { width: MAP_TEXELS, height: MAP_TEXELS, depth_or_array_layers: MAP_LEVELS },
@@ -130,7 +130,7 @@ fn map_texture(device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::Tex
     (texture, view)
 }
 
-fn read_map(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, texel_bytes: u32) -> Vec<u8> {
+pub(crate) fn read_map(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, texel_bytes: u32) -> Vec<u8> {
     let row = MAP_TEXELS * texel_bytes;
     assert_eq!(row % 256, 0, "copy rows are 256-byte aligned");
     let size = u64::from(row * MAP_TEXELS * MAP_LEVELS);
@@ -148,7 +148,7 @@ fn read_map(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture,
     mapped.to_vec()
 }
 
-fn texel_at(map: &[u8], level: u32, i: u32, j: u32, as_f32: bool) -> [f32; 4] {
+pub(crate) fn texel_at(map: &[u8], level: u32, i: u32, j: u32, as_f32: bool) -> [f32; 4] {
     let texel_bytes = if as_f32 { 16 } else { 8 };
     let layer = (MAP_TEXELS * MAP_TEXELS) as usize * texel_bytes;
     let o = layer * level as usize + ((j * MAP_TEXELS + i) as usize) * texel_bytes;
