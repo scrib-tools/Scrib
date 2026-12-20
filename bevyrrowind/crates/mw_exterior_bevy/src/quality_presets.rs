@@ -430,7 +430,7 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.ground_window_enabled = on);
     let _sand_look = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.sand_look_enabled = on);
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.sand_look = sf_terrain_bevy::SandLook::from_choice(v));
     let _ground_m = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW_MARGIN_M)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.ground_window_margin_m = v);

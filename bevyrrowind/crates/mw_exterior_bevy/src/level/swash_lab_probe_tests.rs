@@ -24,7 +24,7 @@ use bevy::window::ExitCondition;
 use bevy::render::RenderApp;
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::texture::GpuImage;
-use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, LAYER_LEVELS, SandMaps, TerrainCamera, TerrainDebug, TerrainLayerShading, TerrainMaterial, TerrainPlugin, TerrainSettings, TerrainStats, TerrainWorld};
+use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, LAYER_LEVELS, SandLook, SandMaps, TerrainCamera, TerrainDebug, TerrainLayerShading, TerrainMaterial, TerrainPlugin, TerrainSettings, TerrainStats, TerrainWorld};
 
 const LEVEL: &str = "swash-lab";
 /// Pixels of a side of the probe picture (64 x 8 bytes: rows without padding).
@@ -100,7 +100,7 @@ fn the_swash_labs_sand_draws_the_look_in_the_square_and_its_texture_outside() {
     .insert_resource(TerrainDebug { probe: true, ..default() });
     app.finish();
     app.cleanup();
-    println!("sand look enabled: {}", app.world().resource::<TerrainSettings>().sand_look_enabled);
+    println!("sand look: {:?}", app.world().resource::<TerrainSettings>().sand_look);
 
     let mut image = Image::new_target_texture(SIDE, SIDE, TextureFormat::Rgba16Float, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -120,16 +120,20 @@ fn the_swash_labs_sand_draws_the_look_in_the_square_and_its_texture_outside() {
     }
     let ground = |x: f64, z: f64| land.ground(DVec2::new(x, z)).expect("on the land") as f32;
     let mut seen = Vec::new();
-    for (what, x, z, inside) in [("square, dry (8, 0)", 8.0, 0.0, true), ("square, swash (2, 0)", 2.0, 0.0, true), ("beach (5, 100)", 5.0, 100.0, false), ("beach (5, -60)", 5.0, -60.0, false)] {
-        let at = Vec3::new(x as f32, ground(x, z), z as f32);
-        let layer = land.layer_name(DVec2::new(x, z));
-        *app.world_mut().get_mut::<Transform>(camera).unwrap() = Transform::from_translation(at + Vec3::new(6.0, 5.0, 6.0)).looking_at(at, Vec3::Y);
-        let [near, weights, sand, look] = settle(&mut app, camera);
-        let (macro_share, texture, procedural) = (1.0 - near, near * sand * (1.0 - look), look);
-        println!(
-            "{what:>22} ({layer:?}): near {near:.3}, splat weights {weights:.3}, sand layer {sand:.3}, look {look:.3} => albedo: macro {macro_share:.3}, sand texture {texture:.3}, Swash look {procedural:.3}"
-        );
-        seen.push((what, layer, inside, near, weights, sand, look));
+    // Both arms of `terrain.sand_look.style` that draw: `swash` on the whole beach, `texture` in the square only.
+    for arm in [SandLook::Texture, SandLook::Swash] {
+        app.world_mut().resource_mut::<TerrainSettings>().sand_look = arm;
+        for (what, x, z, inside) in [("square, dry (8, 0)", 8.0, 0.0, true), ("square, swash (2, 0)", 2.0, 0.0, true), ("beach (5, 100)", 5.0, 100.0, false), ("beach (5, -60)", 5.0, -60.0, false)] {
+            let at = Vec3::new(x as f32, ground(x, z), z as f32);
+            let layer = land.layer_name(DVec2::new(x, z));
+            *app.world_mut().get_mut::<Transform>(camera).unwrap() = Transform::from_translation(at + Vec3::new(6.0, 5.0, 6.0)).looking_at(at, Vec3::Y);
+            let [near, weights, sand, look] = settle(&mut app, camera);
+            let (macro_share, texture, procedural) = (1.0 - near, near * sand * (1.0 - look), look);
+            println!(
+                "{arm:?}, {what:>22} ({layer:?}): near {near:.3}, splat weights {weights:.3}, sand layer {sand:.3}, look {look:.3} => albedo: macro {macro_share:.3}, sand texture {texture:.3}, Swash look {procedural:.3}"
+            );
+            seen.push((arm, what, layer, inside, near, weights, sand, look));
+        }
     }
 
     // The look's maps: made, baked, bound to every terrain material and uploaded at their baked size.
@@ -169,11 +173,13 @@ fn the_swash_labs_sand_draws_the_look_in_the_square_and_its_texture_outside() {
     let std = (lum.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / n).sqrt();
     println!("grain colour map: {} texels, luminance mean {mean:.3}, std {std:.3}", lum.len());
     assert!(std > 0.02 && mean > 0.05, "the baked grain map is a picture of grains, not a flat colour (mean {mean}, std {std})");
-    for (what, layer, inside, near, weights, sand, look) in seen {
+    for (arm, what, layer, inside, near, weights, sand, look) in seen {
         assert_eq!(layer, Some("sand"), "{what}: the beach is sand");
         assert!(near > 0.9 && (weights - 1.0).abs() < 0.02 && sand > 0.5, "{what}: the sand layer draws (near {near}, weights {weights}, sand {sand})");
-        if inside {
-            assert!(look > 0.99 * sand, "{what}: Swash's sand look draws in the square (look {look})");
+        if arm == SandLook::Swash {
+            assert!((look - sand).abs() < 0.01, "{what}: swash draws on the whole beach, in and out of the square (look {look})");
+        } else if inside {
+            assert!(look > 0.99 * sand, "{what}: texture draws the waves' wetting in the square (look {look})");
         } else {
             assert!(look < 0.01, "{what}: the sand layer's texture outside the square (look {look})");
         }

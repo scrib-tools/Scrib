@@ -19,7 +19,7 @@ use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::render::view::Msaa;
 use bevy::window::ExitCondition;
-use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, LAYER_LEVELS, TerrainCamera, TerrainDebug, TerrainLayerShading, TerrainPlugin, TerrainSettings, TerrainStats, TerrainWorld};
+use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, LAYER_LEVELS, SandLook, TerrainCamera, TerrainDebug, TerrainLayerShading, TerrainPlugin, TerrainSettings, TerrainStats, TerrainWorld};
 
 const LEVEL: &str = "coast-lab";
 /// Pixels of a side of the probe picture (64 x 8 bytes: rows without padding).
@@ -75,7 +75,8 @@ fn settle(app: &mut App, camera: Entity) -> [f32; 4] {
 
 #[test]
 #[ignore = "needs a GPU adapter, the install and its bake"]
-fn the_coast_labs_ground_draws_its_layers_and_the_sand_look_only_where_asked() {
+#[allow(clippy::too_many_lines)] // one GPU app set up once, probed per arm and place
+fn the_coast_labs_ground_draws_its_layers_and_each_sand_look_arm_where_asked() {
     let (Some(bake), Some(vanilla)) = (mw_testkit::bake(), mw_testkit::vanilla()) else { return };
     let level = std::sync::Arc::new(crate::level::find(LEVEL).expect("the coast lab").1);
     let land = level.land.clone().expect("a land");
@@ -96,7 +97,7 @@ fn the_coast_labs_ground_draws_its_layers_and_the_sand_look_only_where_asked() {
     .insert_resource(TerrainDebug { probe: true, ..default() });
     app.finish();
     app.cleanup();
-    let sand_look = app.world().resource::<TerrainSettings>().sand_look_enabled;
+    assert_eq!(app.world().resource::<TerrainSettings>().sand_look, SandLook::Swash, "the default arm");
 
     let mut image = Image::new_target_texture(SIDE, SIDE, TextureFormat::Rgba16Float, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -120,31 +121,36 @@ fn the_coast_labs_ground_draws_its_layers_and_the_sand_look_only_where_asked() {
             (name, land.layer_name(DVec2::new(f64::from(c.target.x), f64::from(c.target.z))), c.eye, c.target)
         }))
         .collect();
-    println!("sand look enabled: {sand_look}");
-    let mut seen = Vec::new();
-    for (what, layer, eye, target) in probes {
+    let look_at = |app: &mut App, eye: Vec3, target: Vec3| -> [f32; 4] {
         *app.world_mut().get_mut::<Transform>(camera).unwrap() = Transform::from_translation(eye).looking_at(target, Vec3::Y);
-        let [near, weights, sand, look] = settle(&mut app, camera);
-        let stats = app.world().resource::<TerrainStats>();
-        println!(
-            "{what:>13} ({layer:?}): near {near:.3}, splat weights {weights:.3}, sand layer {sand:.3}, sand look {look:.3}; layer levels {}, height levels {}, tiles {}",
-            stats.layer_levels, stats.height_levels, stats.resident_tiles
-        );
-        seen.push((what, layer, eye.distance(target), near, weights, sand, look));
-    }
-    for (what, layer, dist, near, weights, sand, look) in seen {
-        // Within the splat range (a camera tens of metres off may see the far macro look there).
-        if dist < 30.0 {
-            assert!(near > 0.9 && (weights - 1.0).abs() < 0.02, "{what}: the splat layers draw here (near {near}, weights {weights})");
-            assert_eq!(sand > 0.5, layer == Some("sand"), "{what}: the sand layer share ({sand}) follows the layer {layer:?}");
+        settle(app, camera)
+    };
+    // No shore window: `swash` draws on every sand surface (Swash's dry far state), `texture` and `off` nowhere.
+    for arm in [SandLook::Swash, SandLook::Texture, SandLook::Off] {
+        app.world_mut().resource_mut::<TerrainSettings>().sand_look = arm;
+        for (what, layer, eye, target) in probes.iter().copied() {
+            let [near, weights, sand, look] = look_at(&mut app, eye, target);
+            let stats = app.world().resource::<TerrainStats>();
+            println!(
+                "{arm:?}, no window, {what:>9} ({layer:?}): near {near:.3}, splat weights {weights:.3}, sand layer {sand:.3}, sand look {look:.3}; layer levels {}, height levels {}, tiles {}",
+                stats.layer_levels, stats.height_levels, stats.resident_tiles
+            );
+            // Within the splat range (a camera tens of metres off may see the far macro look there).
+            if eye.distance(target) < 30.0 {
+                assert!(near > 0.9 && (weights - 1.0).abs() < 0.02, "{what}: the splat layers draw here (near {near}, weights {weights})");
+                assert_eq!(sand > 0.5, layer == Some("sand"), "{what}: the sand layer share ({sand}) follows the layer {layer:?}");
+            }
+            if arm == SandLook::Swash {
+                assert!((look - sand).abs() < 0.01, "{what}: swash draws on the sand share everywhere (look {look}, sand {sand})");
+            } else {
+                assert!(look < 0.01, "{what}: {arm:?} draws nothing without a shore window (look {look})");
+            }
         }
-        // Swash's sand look belongs to the shore window: no window runs here, so every layer keeps its own texture
-        // (before the fix: weight 1.0 on every sand point, `TERRAIN_SAND_LOOK` alone gated it).
-        assert!(look < 0.01, "{what}: the sand look replaces the layer texture without a shore window (weight {look})");
     }
 
-    // With a window framed over the mouth (the shore's square, as `sf_shore_bevy` publishes it, here with the zero
-    // sand state), the sand inside takes the look and the dry beach 170 m off keeps its texture.
+    // A window framed over the mouth (the shore's square, as `sf_shore_bevy` publishes it, here with the zero sand
+    // state): `swash` keeps the same weight inside, 1 m either side of its inland rim (x 26) and 170 m off, so no
+    // edge shows; `texture` draws inside only and fades to nothing at the rim.
     let shore = level.shore.expect("the shore window");
     let frame = GroundWindowFrame { at: shore.at, size: shore.size, ex: Vec2::X, ez: Vec2::Y };
     {
@@ -153,14 +159,39 @@ fn the_coast_labs_ground_draws_its_layers_and_the_sand_look_only_where_asked() {
         window.fade = 1.0;
     }
     let mouth = level.cameras.iter().find(|c| c.name == "mouth").expect("the mouth camera");
-    for (what, eye, target, inside) in [("mouth, window on", mouth.eye, mouth.target, true), ("dry beach, window on", Vec3::new(66.0, 7.0, -54.0), Vec3::new(60.0, ground(60.0, -60.0), -60.0), false)] {
-        *app.world_mut().get_mut::<Transform>(camera).unwrap() = Transform::from_translation(eye).looking_at(target, Vec3::Y);
-        let [near, weights, sand, look] = settle(&mut app, camera);
-        println!("{what:>20}: near {near:.3}, splat weights {weights:.3}, sand layer {sand:.3}, sand look {look:.3}");
-        if inside {
-            assert!(look > 0.99 * sand && sand > 0.5, "{what}: the sand look draws inside the window (look {look}, sand {sand})");
-        } else {
-            assert!(look < 0.01, "{what}: the sand look stays in the window (look {look})");
+    let rim = shore.at.x + 0.5 * shore.size;
+    let near_rim = |x: f32| {
+        let z = shore.at.y - 20.0;
+        let at = Vec3::new(x, ground(f64::from(x), f64::from(z)), z);
+        (at + Vec3::new(2.0, 3.0, 2.0), at, land.layer_name(DVec2::new(f64::from(x), f64::from(z))))
+    };
+    let (in_eye, in_at, in_layer) = near_rim(rim - 1.0);
+    let (out_eye, out_at, out_layer) = near_rim(rim + 1.0);
+    assert!(in_layer == Some("sand") && out_layer == Some("sand"), "the rim probes stand on sand ({in_layer:?}, {out_layer:?})");
+    let places = [
+        ("mouth", mouth.eye, mouth.target, true),
+        ("1 m inside the rim", in_eye, in_at, true),
+        ("1 m outside the rim", out_eye, out_at, false),
+        ("dry beach", Vec3::new(66.0, 7.0, -54.0), Vec3::new(60.0, ground(60.0, -60.0), -60.0), false),
+    ];
+    for arm in [SandLook::Swash, SandLook::Texture, SandLook::Off] {
+        app.world_mut().resource_mut::<TerrainSettings>().sand_look = arm;
+        let mut rim_looks = Vec::new();
+        for (what, eye, target, inside) in places {
+            let [near, weights, sand, look] = look_at(&mut app, eye, target);
+            println!("{arm:?}, window on, {what:>19}: near {near:.3}, splat weights {weights:.3}, sand layer {sand:.3}, sand look {look:.3}");
+            assert!(sand > 0.5, "{what}: on sand (share {sand})");
+            match arm {
+                SandLook::Swash => assert!((look - sand).abs() < 0.01, "{what}: swash, the same weight in and out of the window (look {look}, sand {sand})"),
+                SandLook::Texture if inside => assert!(look > 0.0, "{what}: texture draws the waves' wetting inside the window (look {look})"),
+                _ => assert!(look < 0.01, "{what}: {arm:?} draws nothing here (look {look})"),
+            }
+            if what.contains("rim") {
+                rim_looks.push(look);
+            }
+        }
+        if arm == SandLook::Swash {
+            assert!((rim_looks[0] - rim_looks[1]).abs() < 0.02, "swash: continuous across the rim ({rim_looks:?})");
         }
     }
 }

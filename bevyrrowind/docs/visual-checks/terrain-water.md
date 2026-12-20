@@ -397,6 +397,15 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-44: One sand look on the whole beach (`scene level-coast`; shore-sim.md C4, `terrain.sand_look.style`)
+
+Status: awaiting owner.
+Built: the sand look is one live choice, panel row "Sand look": `swash` (default) Swash's sand on every sand surface, the shore's simulated state inside its square and dry-high / damp-near-the-sea outside, blended over the square's last 3 m; `texture` the sand layer's own texture with only the waves' wetting, gloss and water film inside the square, fading out at its edge; `off` the layer texture alone.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-coast` (camera `mouth`, 10:00, clear).
+Panel (Insert): "Sand look" Swash / Texture / Off (a toast confirms each); walk along the beach so the square follows you.
+Questions: (1) With Swash, does the sand look the same inside and outside the square, no edge sliding across the beach as you walk? (2) With Texture, does the sand keep its texture everywhere, with only the wet band and film near the water? (3) Which arm do you prefer?
+Reachable: `sf_terrain_bevy` `ground_window_tests::ground_window_params_follow_the_origin_and_the_tunables` (arm to shader, maps without a window), `mw_exterior_bevy` `coast_lab_tests::` (panel row in the catalog), GPU probe `coast_lab_probe_tests::` (ignored: look weight per arm, in and out of the square, across its rim).
+
 ### WA-43: The shore port on Swash's own beach (`scene level-swash`; audit 2026-12-20 W4, `superfargoth/docs/research/swash-contract-and-golden-2026-12-20.md`)
 
 Status: awaiting owner.

@@ -220,7 +220,7 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     for name in kit.tunables() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
-    for name in ["shore.enabled", "water.sea_wind_mps", "water.network.show", "water.network.draw", "terrain.ground_window.enabled", "terrain.sand_look.enabled", "water.foam.style"] {
+    for name in ["shore.enabled", "water.sea_wind_mps", "water.network.show", "water.network.draw", "terrain.ground_window.enabled", "terrain.sand_look.style", "water.foam.style"] {
         assert!(kit.tunables().any(|n| n == name), "{name} row");
     }
     assert!(kit.quick_keys().is_empty(), "panel only, no keys");

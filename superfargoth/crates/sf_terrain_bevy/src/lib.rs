@@ -176,9 +176,9 @@ pub struct TerrainSettings {
     pub detail_displacement_m: f32,
     /// Layer 3's ground window draws its delta into the terrain ([`TERRAIN_GROUND_WINDOW`]); off, the layer is flat.
     pub ground_window_enabled: bool,
-    /// Sand layers inside the ground window take Swash's sand look ([`TERRAIN_SAND_LOOK`], C4); off, and everywhere
-    /// outside the window, they draw their layer textures.
-    pub sand_look_enabled: bool,
+    /// How sand layers look ([`TERRAIN_SAND_LOOK`], C4): Swash's sand everywhere, the layer texture with the waves'
+    /// wetting and film inside the ground window, or the layer texture alone.
+    pub sand_look: SandLook,
     /// Culling margin either way for the ground window's delta, meters ([`TERRAIN_GROUND_WINDOW_MARGIN_M`]).
     pub ground_window_margin_m: f32,
     /// Object-terrain blending (`blend.rs`).
@@ -417,12 +417,58 @@ pub const TERRAIN_GROUND_WINDOW_MARGIN_M: Def<f32> = def!(float "terrain.ground_
     .source(Source::Guess)
     .lifetime(Lifetime::Live);
 
-/// `terrain.sand_look.enabled`: [`TerrainSettings::sand_look_enabled`] (`shore-sim.md` C4). Live: off draws sand
-/// layers with their terrain layer textures (the A/B arm).
-pub const TERRAIN_SAND_LOOK: Def<bool> = def!(bool "terrain.sand_look.enabled" = true)
-    .help("Sand layers (layer surface type sand) inside the shore's ground window take Swash's sand look (grain, ripples, moisture, film); off, and outside the window: the layer's own textures")
-    .source(Source::Owner("2026-12-19: Swash sand look in the terrain material on sand layers (shore-sim.md C4)"))
+/// `terrain.sand_look.style`: [`TerrainSettings::sand_look`] (`shore-sim.md` C4), one of [`SandLook`]'s names.
+/// Live: the owner compares the arms on one beach.
+pub const TERRAIN_SAND_LOOK: Def<&'static str> = def!(choice "terrain.sand_look.style" = "swash")
+    .choices(&["swash", "texture", "off"])
+    .help("How sand layers (layer surface type sand) look: swash = Swash's sand (grain, ripples, moisture, film) on every sand surface, the shore's simulated state inside its square, dry high up and damp near the sea outside; texture = the layer's own texture, with Swash's wet darkening, gloss and water film where the shore's square says so; off = the layer's own texture only")
+    .source(Source::Owner("2026-12-20: one sand look everywhere, no edge at the shore square; swash the default, texture the other arm (shore-sim.md C4)"))
     .lifetime(Lifetime::Live);
+
+/// The sand look of sand layers ([`TERRAIN_SAND_LOOK`], `P_GROUND_SAND.z`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SandLook {
+    /// Swash's sand on every sand surface: the window's sand state inside it, Swash's dry far state outside.
+    #[default]
+    Swash,
+    /// The layer's own texture; Swash's wetting (moisture darkening, gloss) and film only inside the window.
+    Texture,
+    /// The layer's own texture only.
+    Off,
+}
+
+impl SandLook {
+    /// The choice's value (`swash`, `texture`, `off`); an unknown name is the default.
+    #[must_use]
+    pub fn from_choice(name: &str) -> Self {
+        match name {
+            "texture" => Self::Texture,
+            "off" => Self::Off,
+            _ => Self::Swash,
+        }
+    }
+
+    /// The shader's code in `P_GROUND_SAND.z`: 0 off, 1 swash, 2 texture.
+    #[must_use]
+    pub fn shader_code(self) -> f32 {
+        match self {
+            Self::Off => 0.0,
+            Self::Swash => 1.0,
+            Self::Texture => 2.0,
+        }
+    }
+
+    /// Whether the sand maps are needed: `swash` on any terrain with a sand layer, window or not; `texture` (its film
+    /// reads the noise map) only once a window is framed.
+    #[must_use]
+    pub fn needs_maps(self, window_framed: bool, sand_layers: bool) -> bool {
+        match self {
+            Self::Swash => sand_layers,
+            Self::Texture => sand_layers && window_framed,
+            Self::Off => false,
+        }
+    }
+}
 
 /// `terrain.layer_anisotropy`: [`TerrainSettings::layer_anisotropy`].
 pub const TERRAIN_LAYER_ANISOTROPY: Def<u32> = def!("terrain.layer_anisotropy" = 16_u32)
@@ -617,6 +663,11 @@ fn layer_shadings(table: &LayerTable, shading: &sf_terrain::LayerShadings) -> Ve
     table.layers.iter().take(params::MAX_LAYERS).map(|l| shading.of(&l.record)).collect()
 }
 
+/// Whether any drawn layer of `table` has the sand surface look (`TerrainSurface.sand` in the shader).
+fn has_sand_layer(table: &LayerTable, shading: &sf_terrain::LayerShadings) -> bool {
+    layer_shadings(table, shading).iter().any(|l| l.surface == Some(sf_terrain::SurfaceLook::Sand))
+}
+
 /// A layer's detail displacement amplitude, meters: its shading record's value, else the adapter's baked
 /// one when it declares any (above 0), else [`TerrainSettings::detail_displacement_m`]; 0 when
 /// [`TerrainSettings::detail_enabled`] is off. Never negative.
@@ -662,7 +713,7 @@ fn set_ground_window(
     now: Option<(GroundWindowFrame, f32)>,
     prev: Option<(GroundWindowFrame, f32)>,
     origin: WorldPos,
-    env: (f32, f32, bool),
+    env: (f32, f32, Option<SandLook>),
 ) {
     let slot = |frame: Option<(GroundWindowFrame, f32)>| -> ([f32; 4], [f32; 4]) {
         let Some((f, fade)) = frame else { return ([0.0; 4], [0.0; 4]) };
@@ -677,8 +728,8 @@ fn set_ground_window(
     p.set_f(params::P_GROUND_AXES, ca);
     p.set_f(params::P_GROUND_PREV, pr);
     p.set_f(params::P_GROUND_PREV_AXES, pa);
-    // C4: the sand look's sea level, film time and switch (0/1).
-    p.set_f(params::P_GROUND_SAND, [env.0, env.1, if env.2 { 1.0 } else { 0.0 }, 0.0]);
+    // C4: the sand look's sea level, film time and arm (`SandLook::shader_code`, 0 = none).
+    p.set_f(params::P_GROUND_SAND, [env.0, env.1, env.2.map_or(0.0, SandLook::shader_code), 0.0]);
 }
 
 impl TerrainSettings {
@@ -722,7 +773,7 @@ impl Default for TerrainSettings {
             detail_displacement_m: TERRAIN_DETAIL_DISPLACEMENT_M.default_value(),
             detail_triangle_px: TERRAIN_DETAIL_TRIANGLE_PX.default_value(),
             ground_window_enabled: TERRAIN_GROUND_WINDOW.default_value(),
-            sand_look_enabled: TERRAIN_SAND_LOOK.default_value(),
+            sand_look: SandLook::from_choice(TERRAIN_SAND_LOOK.default_value()),
             ground_window_margin_m: TERRAIN_GROUND_WINDOW_MARGIN_M.default_value(),
             blend: BlendSettings::default(),
         }
@@ -953,18 +1004,23 @@ impl Plugin for TerrainPlugin {
     }
 }
 
-/// C4: makes the sand look's maps when the first ground window is framed (a writer runs, `GroundWindow::frame`)
-/// and the look is on, and gives them to the terrain materials; the render world then bakes them once. The look
-/// waits for that bake (`update_terrain`: `P_GROUND_SAND.z` stays 0 until `SandMaps::ready`). A world without a
-/// shore never allocates them.
+/// C4: makes the sand look's maps when the look's arm needs them (`SandLook::needs_maps`: `swash` on a terrain with
+/// a sand layer, `texture` once a ground window is framed) and gives them to the terrain materials; the render world
+/// then bakes them once. The look waits for that bake (`update_terrain`: `P_GROUND_SAND.z` stays 0 until
+/// `SandMaps::ready`). A terrain without sand layers never allocates them.
 fn attach_sand_maps(
     ground_window: Res<GroundWindow>,
     settings: Res<TerrainSettings>,
+    (state, shading): (Option<Res<TerrainState>>, Res<TerrainLayerShading>),
     mut sand_maps: ResMut<SandMaps>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<TerrainMaterial>>,
 ) {
-    if sand_maps.created || ground_window.frame.is_none() || !settings.sand_look_enabled {
+    if sand_maps.created || settings.sand_look == SandLook::Off {
+        return;
+    }
+    let sand_layers = state.is_some_and(|st| has_sand_layer(&st.table, &shading.0));
+    if !settings.sand_look.needs_maps(ground_window.frame.is_some(), sand_layers) {
         return;
     }
     let maps = sand_maps.ensure(&mut images);
@@ -2188,7 +2244,8 @@ fn update_terrain(
     let gw_prev = if settings.ground_window_enabled { state.ground_prev } else { None };
     let gw_env = ground_window.as_ref().map_or((0.0, 0.0), |g| (g.sea_level, g.time));
     // The look draws once its maps are baked (`attach_sand_maps`).
-    let sand_look = settings.sand_look_enabled && sand_maps.created && sand_maps.ready.load(Ordering::Relaxed);
+    let sand_look = (settings.sand_look != SandLook::Off && sand_maps.created && sand_maps.ready.load(Ordering::Relaxed))
+        .then_some(settings.sand_look);
     set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, sand_look));
     state.ground_prev = gw_now;
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {

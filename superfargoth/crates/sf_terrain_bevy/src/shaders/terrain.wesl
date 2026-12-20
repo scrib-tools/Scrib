@@ -12,6 +12,8 @@ import super::common::{sand_grain_color, sand_grain_shape, sand_detail_color, sa
 @if(SAND_LOOK)
 import super::terrain_sand::{sand_shade, sand_shadeFilm};
 @if(SAND_LOOK)
+import super::terrain_sand;
+@if(SAND_LOOK)
 import super::terrain_sand_fit;
 // Surface weather (surface-weather.md "Shader integration"): the shared layer on the view's
 // bindings (vendored bevy_pbr patch "SW"; the def comes with the view, main pass only).
@@ -215,13 +217,44 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
         albedo = lod_color(in.lod) * 0.6;
     }
 
+    // C4: the sand look (`terrain.sand_look.style`, `P_GROUND_SAND.z`: 0 off, 1 swash, 2 texture) on sand layers,
+    // weighted by their share of the drawn surface. `swash` everywhere: the window's sand state inside, Swash's dry
+    // far state outside, blended over the window's last 3 m (`sand_state_at`), so no edge shows. `texture` only
+    // inside the window, times its weight (`domain_mask` x fade): nothing at the square's edge and outside it.
+    var roughness = s.roughness;
+    var reflectance_scale = 1.0;
+    var sand_mode = 0.0;
+    var sand_w = 0.0;
+    var sand_state = vec4<f32>(0.0);
+    var film_cover = 0.0;
+    var film_slope = vec2<f32>(0.0);
+@if(SAND_LOOK) {
+    let sand_env = pf(P_GROUND_SAND);
+    sand_mode = sand_env.z;
+    if sand_mode > 0.5 && s.sand > 0.0 {
+        sand_w = s.sand * select(1.0, common::ground_window_uv(xz).x, sand_mode > 1.5);
+    }
+    if sand_w > 0.0 {
+        sand_state = terrain_sand_fit::sand_state_at(xz, wxz, wpos.y, sand_env.x);
+    }
+    // `texture`: the waves' wetting of the layer's own texture before the lights (`sand_wetting`), the film after.
+    if sand_mode > 1.5 && sand_w > 0.0 {
+        let wet = terrain_sand_fit::sand_wetting(albedo, roughness, wxz, wpos.y, dpx.xz, dpy.xz, sand_state, sand_env.x, sand_env.y, sand_noise, sand_sampler);
+        albedo = mix(albedo, wet.albedo, sand_w);
+        roughness = mix(roughness, wet.roughness, sand_w);
+        reflectance_scale = mix(1.0, wet.specular, sand_w);
+        film_cover = wet.film.coverage;
+        film_slope = wet.film.slope;
+    }
+}
+
     var pbr: PbrInput = pbr_input_new();
     pbr.material.base_color = vec4<f32>(albedo, 1.0);
-    pbr.material.perceptual_roughness = clamp(s.roughness, 0.045, 1.0);
+    pbr.material.perceptual_roughness = clamp(roughness, 0.045, 1.0);
     pbr.material.metallic = 0.0;
     // The ground's reflectance (TerrainSettings::reflectance), before surface weather mixes
     // wet film and puddles toward water's, so rain sheen builds on it.
-    pbr.material.reflectance = vec3<f32>(base_reflectance());
+    pbr.material.reflectance = vec3<f32>(base_reflectance() * reflectance_scale);
     pbr.material.flags = STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
     pbr.frag_coord = in.position;
     pbr.world_position = in.world_position;
@@ -292,18 +325,13 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     var color = apply_pbr_lighting(pbr);
     // `DEBUG_PROBE`: the sand look's applied weight (w of the probe).
     var probe_sand_look = 0.0;
-    // C4: sand layers take Swash's sand look (`sand_shade` + `sand_shadeFilm` on our sun, sky, shadow and ambient)
-    // inside the ground window only, blended by their share of the drawn surface times the window's weight
-    // (`domain_mask` x fade, so the look fades into the layer texture over the window's last 3 m). Outside the window,
-    // with no window, off (`terrain.sand_look.enabled`) or on other layers the terrain's own shading and layer
-    // textures stay: Swash simulates and shades its sand in its square only.
+    // C4, after the lights: `swash` replaces the lit ground by Swash's sand (`sand_shade` + `sand_shadeFilm` on our
+    // sun, sky, shadow and ambient), `texture` lays Swash's film (`sand_shadeFilm`) over the lit layer texture; both
+    // blended by `sand_w` (see above). Off, or on other layers, the terrain's own shading and layer textures stay.
 @if(SAND_LOOK) {
-    let sand_env = pf(P_GROUND_SAND);
-    let sand_w = s.sand * common::ground_window_uv(xz).x;
-    if sand_w > 0.0 && sand_env.z > 0.5 {
+    if sand_w > 0.0 {
+        let sand_env = pf(P_GROUND_SAND);
         let sea = sand_env.x;
-        let state = terrain_sand_fit::sand_state_at(xz, wxz, wpos.y, sea);
-        let wind = terrain_sand_fit::sand_wind_dir();
         let macro_slope = -n_ground.xz / max(n_ground.y, 0.05);
         // The key light: the brightest directional light (pre-exposure illuminance, as Bevy uses it).
         var li = 0xffffffffu;
@@ -330,25 +358,43 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
             sun_light = light.color.rgb * shadow;
         }
         let eye = pbr.V;
-        let look = terrain_sand_fit::sand_look(
-            wxz, wpos.y, dpx.xz, dpy.xz, macro_slope, state, sea, wind, sand_env.y, sun_dir, eye,
-            sand_grain_color, sand_grain_shape, sand_detail_color, sand_detail_shape, sand_noise, sand_ripple, sand_sampler,
-        );
         var sky_vis = 1.0;
         @if(SURFACE_WEATHER) {
             sky_vis = surface_sky_visibility(in.position.xy, view.main_pass_viewport, view.clip_from_view[3][2] / in.position.z);
         }
-        var sky_light = lights.ambient_color.rgb;
-        var sky_mirror = vec3<f32>(0.0);
-        var film_mirror = vec3<f32>(0.0);
-        @if(ENVIRONMENT_MAP) {
-            sky_light += sand_sky_irradiance(in.world_position.xyz, look.normal, in.position.xy) * sky_vis;
-            sky_mirror = sand_sky_radiance(in.world_position.xyz, reflect(-eye, look.normal), look.surface.roughness, in.position.xy) * sky_vis;
-            film_mirror = sand_sky_radiance(in.world_position.xyz, reflect(-eye, look.skin), 0.0, in.position.xy) * sky_vis;
+        if sand_mode > 1.5 {
+            // `texture`: Swash's film and its sky mirror over the lit layer texture (`sand_wetting` set the film).
+            if film_cover > 0.0 {
+                var film: terrain_sand::sand_Film;
+                film.coverage = film_cover;
+                film.slope = film_slope;
+                let skin = normalize(vec3<f32>(-(macro_slope.x + film_slope.x), 1.0, -(macro_slope.y + film_slope.y)));
+                var film_mirror = vec3<f32>(0.0);
+                @if(ENVIRONMENT_MAP) {
+                    film_mirror = sand_sky_radiance(in.world_position.xyz, reflect(-eye, skin), 0.0, in.position.xy) * sky_vis;
+                }
+                let base = color.rgb / max(view.exposure, 1e-6);
+                let lit = sand_shadeFilm(film, base, skin, eye, sun_dir, sun_light, film_mirror);
+                color = vec4<f32>(mix(color.rgb, view.exposure * lit, sand_w), color.a);
+            }
+        } else {
+            let wind = terrain_sand_fit::sand_wind_dir();
+            let look = terrain_sand_fit::sand_look(
+                wxz, wpos.y, dpx.xz, dpy.xz, macro_slope, sand_state, sea, wind, sand_env.y, sun_dir, eye,
+                sand_grain_color, sand_grain_shape, sand_detail_color, sand_detail_shape, sand_noise, sand_ripple, sand_sampler,
+            );
+            var sky_light = lights.ambient_color.rgb;
+            var sky_mirror = vec3<f32>(0.0);
+            var film_mirror = vec3<f32>(0.0);
+            @if(ENVIRONMENT_MAP) {
+                sky_light += sand_sky_irradiance(in.world_position.xyz, look.normal, in.position.xy) * sky_vis;
+                sky_mirror = sand_sky_radiance(in.world_position.xyz, reflect(-eye, look.normal), look.surface.roughness, in.position.xy) * sky_vis;
+                film_mirror = sand_sky_radiance(in.world_position.xyz, reflect(-eye, look.skin), 0.0, in.position.xy) * sky_vis;
+            }
+            let base = sand_shade(look.surface, look.normal, eye, sun_dir, sun_light, sky_light, sky_mirror, s.ao);
+            let lit = sand_shadeFilm(look.film, base, look.skin, eye, sun_dir, sun_light, film_mirror);
+            color = vec4<f32>(mix(color.rgb, view.exposure * lit, sand_w), color.a);
         }
-        let base = sand_shade(look.surface, look.normal, eye, sun_dir, sun_light, sky_light, sky_mirror, s.ao);
-        let lit = sand_shadeFilm(look.film, base, look.skin, eye, sun_dir, sun_light, film_mirror);
-        color = vec4<f32>(mix(color.rgb, view.exposure * lit, sand_w), color.a);
         probe_sand_look = sand_w;
     }
 }

@@ -11,7 +11,7 @@ Kit(
       Toggle( id: "shore-audio", label: "Surf sound (Swash port)", tunable: "shore.audio" ),
       Toggle( id: "shore-sand", label: "Sand (Swash port)", tunable: "shore.sand" ),
       Toggle( id: "terrain-ground", label: "Sand moves the ground (layer 3)", tunable: "terrain.ground_window.enabled" ),
-      Toggle( id: "terrain-sand", label: "Swash sand look", tunable: "terrain.sand_look.enabled" ),
+      Choice( id: "terrain-sand", label: "Sand look", tunable: "terrain.sand_look.style", options: ["swash", "texture", "off"] ),
       Slider( id: "shore-height", label: "Swell height at the rim", tunable: "shore.swell.height", min: 0, max: 1, step: 0.01, unit: "m" ),
       Slider( id: "shore-period", label: "Swell period", tunable: "shore.swell.period", min: 4, max: 16, step: 0.1, unit: "s" ),
       Slider( id: "shore-angle", label: "Swell angle off the wind", tunable: "shore.swell.angle", min: -40, max: 40, step: 1, unit: "deg" ),
