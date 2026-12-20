@@ -127,6 +127,9 @@ fn the_shore_runs_in_the_renderer_and_its_ledger_comes_back() {
         .filter(|p| matches!(p.state, CachedPipelineState::Ok(_)))
         .count();
     assert_eq!(ok, 27, "the water, surf, flow-reduce, surf-sense, sand and window strip passes compiled (3 + 7 + 1 + 2 + 8 + 6)");
+    // With no warm-up (the owner's run 2026-12-20 started that way), the square's first step still waits for the sand
+    // and surf pipelines: it never starts on the water alone.
+    assert_eq!(crate::render::test_first_step(app.sub_app(RenderApp).world()), Some((true, true)), "first step: (sand on, surf on)");
     let measured = *app.world().resource::<ShoreMeasured>();
     assert!(frames > 0 && measured.reads > 0, "ledger readback arrived: {measured:?} after {frames} frames");
     assert!((measured.measured - 2.4).abs() < 0.05, "the ledger's deepest is the shelf depth: {measured:?}");

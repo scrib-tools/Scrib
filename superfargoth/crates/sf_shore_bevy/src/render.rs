@@ -466,6 +466,9 @@ struct ShoreRenderGpu {
     /// D3: count of applied grid moves (tests).
     #[cfg(test)]
     shift_count: u32,
+    /// What the square's first step ran with: (sand on, surf passes on) (tests).
+    #[cfg(test)]
+    first_step: Option<(bool, bool)>,
     sand_was_on: bool,
     first_frame: bool,
     /// The current solver has stepped (S1: logged once when it starts and when it stops).
@@ -1606,6 +1609,10 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
             info!("shore: the solver stopped (its square was {})", if frame.setup.is_some() { "replaced" } else { "removed" });
         }
         gpu.stepped = false;
+        #[cfg(test)]
+        {
+            gpu.first_step = None;
+        }
         progress.set_stepped(None);
         progress.set_ground(None);
         gpu.solver = None;
@@ -1980,10 +1987,13 @@ fn solve(
     });
     let sense_ids = gpu.sense_pipes;
     let sand_on = frame.sand && sand_pipes.is_some();
-    // Warm-up frames (Swash `WARM_UP`, `App.ts:71`; `World.advance` steps water, surf and sand): hold them until the
-    // pipelines they need are compiled, so no warm-up frame is left out.
+    // Warm-up frames and the square's first step (Swash `WARM_UP`, `App.ts:71`; `World.advance` steps water, surf and
+    // sand together): hold them until the pipelines they need are compiled, so no warm-up frame is left out and a
+    // square never starts on the water alone. Without the first-step hold, a square with no warm-up stepped while the
+    // sand and surf pipelines still compiled: the owner's run 2026-12-20 logged "sand off" at the start, and the sand
+    // then reset under water already running.
     let warmup_waiting = !gpu.warmup.is_empty();
-    if warmup_waiting && (surf.is_none() || (frame.sand && sand_pipes.is_none())) {
+    if (warmup_waiting || !gpu.stepped) && (surf.is_none() || (frame.sand && sand_pipes.is_none())) {
         return;
     }
     let warmup = std::mem::take(&mut gpu.warmup);
@@ -2227,6 +2237,10 @@ fn solve(
     // S1, G1: the square has stepped (and its sand reached the ground window): its looks may show from the next frame.
     if !gpu.stepped {
         gpu.stepped = true;
+        #[cfg(test)]
+        {
+            gpu.first_step = Some((sand_on, surf.is_some()));
+        }
         info!(
             "shore: the solver started: {} m square at ({:.1}, {:.1}), {}² water cells, sand {}, bed from {bed_from}",
             setup.frame.size,
@@ -2514,6 +2528,12 @@ pub(crate) fn test_bed_pending(render_world: &World) -> bool {
 #[cfg(test)]
 pub(crate) fn test_solver_alive(render_world: &World) -> bool {
     render_world.get_resource::<ShoreRenderGpu>().is_some_and(|g| g.solver.is_some())
+}
+
+/// What the current square's first step ran with: (sand on, surf passes on); `None` before it.
+#[cfg(test)]
+pub(crate) fn test_first_step(render_world: &World) -> Option<(bool, bool)> {
+    render_world.get_resource::<ShoreRenderGpu>().and_then(|g| g.first_step)
 }
 
 /// Grid moves the render world has applied (D3).

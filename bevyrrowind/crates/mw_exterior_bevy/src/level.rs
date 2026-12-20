@@ -96,6 +96,8 @@ mod beach_lab_tests;
 mod coast_lab_tests;
 #[cfg(test)]
 mod coast_lab_probe_tests;
+#[cfg(test)]
+mod swash_lab_tests;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";

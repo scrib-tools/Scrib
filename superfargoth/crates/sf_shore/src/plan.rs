@@ -15,7 +15,9 @@ use crate::tunables::ShoreSettings;
 use crate::{GRAVITY, SeaState};
 
 /// The swell a level's sea drives: its `toward` in the square's local frame plus `shore.swell.angle`
-/// (`shore-sim.md` "Swell from the level's sea").
+/// (`shore-sim.md` "Swell from the level's sea"). `settings.swell.direction` is that offset (radians, as read by
+/// `ShoreSettings::read`), never an absolute direction: a sea running onto the beach heads `PI / 2` locally, so the
+/// result is Swash's `PI / 2 + swellAngle` (`src/app/App.ts:273` at 339d120).
 #[must_use]
 pub fn swell_for(settings: &ShoreSettings, frame: &ShoreFrame, toward: Vec2) -> Swell {
     let local = frame.dir_to_local(toward);

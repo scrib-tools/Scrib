@@ -1,0 +1,63 @@
+// The shore check on Swash's own scene (scene `level-swash`; audit 2026-12-20 W4, `superfargoth/docs/research/
+// swash-contract-and-golden-2026-12-20.md` "Numbers for a level of ours"). Places are (x east, z south), heights y,
+// metres. One straight sand beach on a sea from the west, nothing else in the square: the level the port is judged on.
+// coast-lab stays the in-context level (river mouth, headland, lake).
+//
+// Swash's contract (`src/app/contracts.ts`, `src/shaders/island.wgsl` at 339d120), met here: the 72 m square sits with
+// its seaward rim 33 m from the waterline (x -33; waterline x 0; inland rim x 39); the bed is 2.2 m deep along the
+// seaward rim, rises 1:10 near the shore (0.6 m deep 6 m out) and levels to 2.2 m by 34 m out; the foreshore rises
+// about 1:8.5 (0.21 / 0.38 / 0.52 / 0.65 / 0.78 m at 2 / 4 / 6 / 8.5 / 12 m inland); beyond the square the shelf falls
+// to 11.2 m 150 m out (Swash `FAR_DEPTH`). The swell (0.42 m, 7.7 s, 9 deg off the normal) is the `shore.swell.*`
+// defaults, made for 2.2 m. Not expressible: Swash's cay is an ellipse, so its side rims lie in 2.2 m water; here the
+// beach is straight and the side rims (z -36, z 36) cross the surf, as the lateral rims of any straight coast would.
+//
+// Land drawn through the terrain with the bake's layer records: sand on the beach, grass behind it from x 60, one
+// rocky outcrop 64 m north of the square. One more point on the profile, rock or camera is one more line below.
+(
+    name: "swash-lab",
+    description: "Swash's beach: a straight sand beach on a sea from the west, a 72 m simulated shore square 2.2 m deep at its seaward rim 33 m out, 1:10 underwater and 1:8.5 foreshore, grass behind, one rocky outcrop to the north; land drawn through the terrain",
+    cameras: [
+        // Close on the mouth of the surf: standing on the wet beach, looking out over the break into the square.
+        (name: "surf", eye: (7, 2.1, 9), target: (-8, 0.1, 0)),
+        // Along the swash: low on the beach, looking along the waterline where the water runs up and down.
+        (name: "swash", eye: (3, 1.4, 30), target: (1, 0.2, -20)),
+        // Above the square: the whole 72 m square, rims included.
+        (name: "above", eye: (14, 80, 22), target: (2, 0, 0)),
+        // From the sea: just outside the seaward rim, looking in at the beach.
+        (name: "sea", eye: (-46, 3, 6), target: (5, 0.6, 0)),
+    ],
+    spawns: [(name: "start", at: (20, 1.6, 6), yaw: 90)],
+    hour: 10.0,
+    weather: "clear",
+    // A light wind for the sea outside the square, near the square's 0.42 m swell; the panel's sea row changes it.
+    sea: (level: 0, wind: 5, toward: (1, 0), cell: 1.0),
+    // The square: middle at x 3, so its seaward rim (x -33) is 33 m from the waterline (x 0), seaward towards -x.
+    shore: Some((at: (3, 0), size: 72)),
+    land_draw: Terrain,
+    land: (
+        at: (-60, 0), size: (360, 320), height: 2, rough: (0.03, 4), cell: 0.5, material: Yellow, rock_material: Grey,
+        ground_layer: "ai_grass_02", rock_layer: "rock_coastal",
+        shapes: [
+            // The beach: one course as wide as the land along z (bank 0.002: flat across z), its bed Swash's profile
+            // sampled at its points (piecewise linear, steps under 3 cm). Seaward of the square the shelf falls to
+            // 11.2 m; the course ends at the grass plain (2 m) at x 60.
+            Course(bank: 0.002, layer: "sand", points: [
+                (at: (-240, 0), bed: -11.2, half: 200), (at: (-183, 0), bed: -11.2, half: 200),
+                (at: (-140, 0), bed: -9.0, half: 200), (at: (-100, 0), bed: -6.2, half: 200),
+                (at: (-70, 0), bed: -4.0, half: 200), (at: (-50, 0), bed: -2.8, half: 200),
+                (at: (-40, 0), bed: -2.35, half: 200), (at: (-33, 0), bed: -2.2, half: 200),
+                (at: (-30, 0), bed: -2.17, half: 200), (at: (-26, 0), bed: -2.06, half: 200),
+                (at: (-22, 0), bed: -1.90, half: 200), (at: (-18, 0), bed: -1.66, half: 200),
+                (at: (-14, 0), bed: -1.37, half: 200), (at: (-10, 0), bed: -1.03, half: 200),
+                (at: (-6, 0), bed: -0.62, half: 200), (at: (-4, 0), bed: -0.42, half: 200),
+                (at: (-2, 0), bed: -0.22, half: 200), (at: (0, 0), bed: 0, half: 200),
+                (at: (2, 0), bed: 0.21, half: 200), (at: (4, 0), bed: 0.38, half: 200),
+                (at: (6, 0), bed: 0.52, half: 200), (at: (8.5, 0), bed: 0.65, half: 200),
+                (at: (12, 0), bed: 0.78, half: 200), (at: (20, 0), bed: 1.3, half: 200),
+                (at: (40, 0), bed: 1.7, half: 200), (at: (60, 0), bed: 2.0, half: 200),
+            ]),
+            // A rocky outcrop on the beach 64 m north of the square's side rim, far from its water.
+            Mound(at: (14, -100), radius: 14, top: 3.5, bank: 0.5, layer: "rock_coastal"),
+        ],
+    ),
+)

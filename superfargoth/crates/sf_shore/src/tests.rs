@@ -352,6 +352,10 @@ fn the_planner_runs_swashs_frame_and_resets_once() {
     // The sea runs east (+x world); local +Z is world +X (toward the beach), so the swell heads PI/2 plus the angle.
     let expected = std::f64::consts::FRAC_PI_2 + settings.swell.direction;
     assert!((swell.direction - expected).abs() < 1e-5, "{} vs {expected}", swell.direction);
+    // S6 (audit 2026-12-20): the settings hold the OFFSET `shore.swell.angle` (-9 deg), not Swash's absolute
+    // direction, so the default swell is Swash's `PI / 2 + swellAngle` (`App.ts:273`), 9 deg off the beach normal.
+    let swash = std::f64::consts::FRAC_PI_2 + (-9.0_f64).to_radians();
+    assert!((swell.direction - swash).abs() < 1e-6, "{} vs Swash {swash}", swell.direction);
     let mut planner = ShorePlanner::new(swell, 2.4);
     let shape = SeaShape { domain: 72.0, shelf: 2.4, far: 9.9 };
     let input = crate::PlanInput { frame_dt: 1.0 / 60.0, shape, sea_level: 0.0, cells: 128, dx: 72.0 / 128.0, grid_origin: [0.0, 0.0], settings: &settings };

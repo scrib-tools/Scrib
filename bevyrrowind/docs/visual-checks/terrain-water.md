@@ -397,6 +397,16 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-43: The shore port on Swash's own beach (`scene level-swash`; audit 2026-12-20 W4, `superfargoth/docs/research/swash-contract-and-golden-2026-12-20.md`)
+
+Status: awaiting owner.
+Built: `levels/swash-lab.ron`, a level that meets Swash's scene contract (72 m square, seaward rim 33 m out and 2.2 m deep, 1:10 underwater levelling to 2.2 m, 1:8.5 foreshore, 0.42 m 7.7 s swell 9 deg off the normal), straight sand beach, grass behind, one rock outcrop 64 m north. Everything of the port on at the start (scene `--set`s): shore, sand, High grid (1536 cells, over any options-menu preset), Swash foam style; the first step waits for the sand and surf pipelines.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-swash` (starts at camera `surf`).
+Panel (Insert): "View" Go to camera (`surf`, `swash`, `above`, `sea`); "Shore" shore, sand, ground, sand look, sound, swell, foam, spray wind; "Foam" style; "Sea" the wind outside the square.
+Questions: the 4 of WA-43 in the kit (break and white water; run-up and drain with wet sand; no edge at the rims; spray).
+Known: the side rims cross the surf (Swash's cay keeps them in 2.2 m water; a straight beach cannot). Drawing fixes of the audit (W1 solver slope, W2 thin-film cover) are the next slice.
+Reachable: `mw_exterior_bevy` `swash_lab_tests::` (contract numbers, layers, panel + start values over a Medium menu), `sf_shore_bevy` `render_tests::the_shore_runs_in_the_renderer_and_its_ledger_comes_back` (first step: sand and surf on).
+
 ### WA-42: RayEngine's foam look on all water foam (FO-3; `scene level-beach`, `scene level-river`; `docs/reviews/rayengine-water-audit-2026-12-18.md` foam rows)
 
 Status: FAILED, run 1, owner 2026-12-18 (`level-river`; the style switch never toggled): 1 yes, 2 yes, 3 NO: "It's still 'a big splash of white' style. Here it's just that the splashes are elongated and spiky. But the end result is still: you have a white thing that has a well defined border, that gives way to water where it's not drawn. The foam is always spawning at the same place, not moving at all. For example, around a pillar in still water it will form the exact same pattern over and over again." White roll height at its top (1 m): "strange blocky patterns" (BG-326, screenshot `C:/Users/leogloglo/Documents/ShareX/Screenshots/2026-12/bevyrrowind_RNIJCgJR9R.jpg`). "So maybe their foam wasn't the solution. If anything our foam looked a bit better." The cut is the default again; RayEngine's stays a choice. Next: research of foam in games (`superfargoth/docs/research/foam-in-games-2026-12-18.md`).
