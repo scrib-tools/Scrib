@@ -119,7 +119,8 @@ impl SandMaps {
                     RenderAssetUsages::RENDER_WORLD,
                 );
                 image.texture_descriptor.mip_level_count = size.ilog2() + 1;
-                image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING;
+                // COPY_SRC: a probe reads the baked maps back (`swash_lab_probe_tests`, the look is not a flat colour).
+                image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC;
                 image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                     address_mode_u: ImageAddressMode::Repeat,
                     address_mode_v: ImageAddressMode::Repeat,
