@@ -70,26 +70,31 @@ fn river_network() -> Network {
 /// The pinned shore window (centre world (-10, 0), seaward -x: local +Z is world +x, local +X is world -z) over the
 /// same terrain: its bed sampled at the cell centres.
 fn coast_setup() -> ShoreSetup {
-    let frame = ShoreFrame::new(Vec2::new(WINDOW_AT, 0.0), WINDOW_SIDE, Vec2::new(-1.0, 0.0));
+    coast_grid(CELLS, Vec2::new(-1.0, 0.0))
+}
+
+/// [`coast_setup`] at `cells` per side with the window's seaward axis `seaward` (a turned grid lies across the river).
+fn coast_grid(cells: u32, seaward: Vec2) -> ShoreSetup {
+    let frame = ShoreFrame::new(Vec2::new(WINDOW_AT, 0.0), WINDOW_SIDE, seaward);
     let placement = ShorePlacement::measure(&frame, |w| terrain(f64::from(w.x), f64::from(w.y)) as f32);
-    let n = CELLS as usize;
-    let dx = frame.size / CELLS as f32;
+    let n = cells as usize;
+    let dx = frame.size / cells as f32;
     let mut bed = vec![0.0f32; n * n];
-    for j in 0..CELLS {
-        for i in 0..CELLS {
-            let local = Vec2::new((i as f32 + 0.5 - 0.5 * CELLS as f32) * dx, (j as f32 + 0.5 - 0.5 * CELLS as f32) * dx);
+    for j in 0..cells {
+        for i in 0..cells {
+            let local = Vec2::new((i as f32 + 0.5 - 0.5 * cells as f32) * dx, (j as f32 + 0.5 - 0.5 * cells as f32) * dx);
             let w = frame.to_world(local);
             bed[j as usize * n + i as usize] = terrain(f64::from(w.x), f64::from(w.y)) as f32;
         }
     }
     let clear: Vec<u16> = CLEAR.iter().map(|v| sf_shore::solids::f16_bits(*v)).collect();
-    let solids = SolidMap { cells: CELLS, pixels: clear.iter().copied().cycle().take(n * n * 4).collect() };
+    let solids = SolidMap { cells, pixels: clear.iter().copied().cycle().take(n * n * 4).collect() };
     let mut setup = ShoreSetup {
         frame,
         placement,
         sea_level: 0.0,
-        toward: Vec2::new(1.0, 0.0),
-        cells: CELLS,
+        toward: -seaward,
+        cells,
         dx,
         bed,
         solids,
@@ -450,4 +455,97 @@ fn compose_map(sim: &Sim, setup: &ShoreSetup) -> (Vec<u8>, Vec<u8>, [bevy_math::
     let a = read_map(&sim.device, &sim.queue, &map_a, 16);
     let b = read_map(&sim.device, &sim.queue, &map_b, 8);
     (a, b, map_uniform.origins, layout.texel_size(0))
+}
+
+/// The held rim's edge as the solver sees it: the deepest forced depth (held level minus bed) at a held cell beside a
+/// cell that is not held although its bed lies under that level (the held water ends there on a block's edge, not at
+/// its waterline), and how many such cells there are. Cells past the band (`band` m from the edge, `dx` m cells) are
+/// not the rim's: the sponge ends there by design.
+fn held_edge(targets: &RimTargets, bed: &[f32], cells: u32, dx: f32, band: f32) -> (f32, usize) {
+    let n = cells as usize;
+    let half = 0.5 * dx * cells as f32;
+    let in_band = |k: usize| {
+        let p = Vec2::new(((k % n) as f32 + 0.5) * dx - half, ((k / n) as f32 + 0.5) * dx - half);
+        half - p.x.abs().max(p.y.abs()) < band
+    };
+    let (mut deepest, mut count) = (0.0f32, 0);
+    for j in 1..n - 1 {
+        for i in 1..n - 1 {
+            let k = j * n + i;
+            let t = targets.texel(i as u32, j as u32);
+            if t[3] as u8 != sf_shore::HELD || t[0] <= bed[k] {
+                continue;
+            }
+            let open = [k - 1, k + 1, k - n, k + n].into_iter().any(|b| in_band(b) && targets.texel((b % n) as u32, (b / n) as u32)[3] as u8 != sf_shore::HELD && bed[b] < t[0]);
+            if open {
+                deepest = deepest.max(t[0] - bed[k]);
+                count += 1;
+            }
+        }
+    }
+    (deepest, count)
+}
+
+/// Water walls in a solved state (`h, u, v, bed` per cell): the highest step from a wet cell's surface down to the bed
+/// of a dry 4-neighbour inside the held rim's band (water standing over nothing: a wall the clipmap draws upright),
+/// and how many wet cells stand more than 2 cm over a dry neighbour.
+fn walls(state: &[[f32; 4]], cells: u32, dx: f32, band: f32) -> (f32, usize) {
+    let n = cells as usize;
+    let half = 0.5 * dx * cells as f32;
+    let (mut highest, mut count) = (0.0f32, 0);
+    for j in 1..n - 1 {
+        for i in 1..n - 1 {
+            let p = Vec2::new((i as f32 + 0.5) * dx - half, (j as f32 + 0.5) * dx - half);
+            if half - p.x.abs().max(p.y.abs()) >= band {
+                continue;
+            }
+            let a = state[j * n + i];
+            if a[0] < 0.005 {
+                continue;
+            }
+            let step = [j * n + i - 1, j * n + i + 1, (j - 1) * n + i, (j + 1) * n + i]
+                .into_iter()
+                .filter(|&b| state[b][0] < 0.0005)
+                .map(|b| a[3] + a[0] - state[b][3])
+                .fold(0.0f32, f32::max);
+            highest = highest.max(step);
+            count += usize::from(step > 0.02);
+        }
+    }
+    (highest, count)
+}
+
+/// The mouth's staircase and upright rectangles (owner look of slice A, 2026-12-20): a moving window's held rim at the
+/// game's grid (`shore.cells` 1536 over 72 m), turned 25 degrees across the river as a following square lies, built as
+/// `render.rs` `grid_rim` builds it, then solved. Prints the held edge (CPU) and the water walls of the solved state.
+#[test]
+#[ignore = "measurement: game-size shore grid on a GPU, ~1 min"]
+fn the_moving_windows_held_rim_follows_the_river_bank_at_game_size() {
+    let network = river_network();
+    let mut store = Tunables::default();
+    let mut settings = ShoreSettings::read(&mut store).expect("registers");
+    settings.swell.height = 0.0;
+    settings.ramp = 0.0;
+    let cells = settings.cells;
+    let turn = 25f32.to_radians();
+    let setup = coast_grid(cells, Vec2::new(-turn.cos(), turn.sin()));
+    let min_depth = f64::from(settings.join.min_depth);
+    let held = |p: Vec2| {
+        let s = network.sample(DVec2::new(f64::from(p.x), f64::from(p.y))).filter(|s| s.depth > min_depth)?;
+        Some((s.level as f32, Vec2::new(s.current.x as f32, s.current.y as f32)))
+    };
+    let targets = RimTargets::from_grid_bed(&setup.bed, cells, setup.frame.size, settings.rim, settings.join.river_rim).with_held(&setup.frame, &setup.bed, 1.0, held);
+    let (deepest, count) = held_edge(&targets, &setup.bed, cells, setup.dx, settings.join.river_rim);
+    println!("held rim: {} cells, dx {:.4} m; river width {:.2} m at the rim; held edge: {count} cells forced beside an unheld wet bed, deepest {deepest:.3} m", cells, setup.dx, targets.river_width);
+    let band = settings.join.river_rim;
+    let dx = setup.dx;
+    let Some(mut sim) = Sim::new(setup, settings) else { return };
+    sim.upload_rim(&targets);
+    for _ in 0..1200 {
+        sim.step();
+    }
+    let state = sim.read_state();
+    assert!(state.iter().all(|c| c.iter().all(|v| v.is_finite())), "no NaN in the solved window");
+    let (highest, steps) = walls(&state, cells, dx, band);
+    println!("solved 40 s: water walls in the {band} m band: {steps} wet cells > 2 cm over a dry neighbour, highest {highest:.3} m");
 }

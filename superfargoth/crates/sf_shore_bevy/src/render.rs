@@ -93,7 +93,7 @@ pub struct ShoreHeldWater {
 fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
     let rim = RimTargets::from_grid_bed(bed, cells, size, settings.rim, settings.join.river_rim);
     match held {
-        Some(h) => rim.with_held(frame, h.cell_m, |p| (h.at)(p)),
+        Some(h) => rim.with_held(frame, bed, h.cell_m, |p| (h.at)(p)),
         None => rim,
     }
 }

@@ -147,47 +147,87 @@ impl RimTargets {
         Self { cells, dx, rim, river_rim, texels, river_width: 0.0, river_level: 0.0 }
     }
 
-    /// Puts held water (a river or lake crossing the rim, J2 kind 2) into the targets of a grid at `frame`, as
-    /// [`Self::build`] does for a pinned square: `held` gives the held water at a world point (its level relative to
-    /// the still sea, m, and its current in world (x, z), m/s), or `None`. A moving window's rim
-    /// ([`Self::from_grid_bed`]) knows only its bed; this keeps a river's rim when the window moves. `held` is asked
-    /// once per block of cells about half of `held_cell_m` (the held water's own cell, the network's) on a side, at
-    /// the block's centre: it cannot vary faster, and a fine grid's band holds hundreds of thousands of cells.
+    /// Puts held water (a river or lake crossing the rim, J2 kind 2) into the targets of a grid at `frame` whose bed
+    /// is `bed` (`cells`² heights relative to the still sea), as [`Self::build`] does for a pinned square: `held` gives
+    /// the held water at a world point (its level relative to the still sea, m, and its current in world (x, z),
+    /// m/s), or `None`. A moving window's rim ([`Self::from_grid_bed`]) knows only its bed; this keeps a river's rim
+    /// when the window moves. `held` is asked once per block of cells about half of `held_cell_m` (the held water's own
+    /// cell, the network's) on a side, at the block's centre: its level and current cannot vary faster, and a fine
+    /// grid's band holds hundreds of thousands of cells. Each cell then takes them bilinearly from the four block
+    /// centres around it (over those holding water) and is held where that level stands over its own bed: the held
+    /// water ends at its waterline, never on a block's edge (the staircase and upright walls at the mouth, owner look
+    /// of slice A, 2026-12-20).
     #[must_use]
-    pub fn with_held(mut self, frame: &crate::ShoreFrame, held_cell_m: f32, held: impl Fn(Vec2) -> Option<(f32, Vec2)>) -> Self {
+    pub fn with_held(mut self, frame: &crate::ShoreFrame, bed: &[f32], held_cell_m: f32, held: impl Fn(Vec2) -> Option<(f32, Vec2)>) -> Self {
         let cells = self.cells;
         let n = cells as usize;
+        if bed.len() != n * n {
+            return self;
+        }
         let dx = self.dx;
         let half = 0.5 * dx * cells as f32;
         let band = self.rim.max(self.river_rim);
         // tunables: const (maths: half the held water's own cell samples it at its resolution)
         let block = ((0.5 * held_cell_m / dx).floor() as u32).max(1);
-        let mut river_width = 0.0f32;
-        let mut river_level = f32::NEG_INFINITY;
-        for bj in (0..cells).step_by(block as usize) {
-            for bi in (0..cells).step_by(block as usize) {
-                let (i1, j1) = ((bi + block).min(cells), (bj + block).min(cells));
-                let lo = cell_local(bi, bj, dx, cells);
-                let hi = cell_local(i1 - 1, j1 - 1, dx, cells);
-                // The block's nearest point to the edge is still deeper than the band: no rim cell in it.
-                let e_min = half - lo.x.abs().max(hi.x.abs()).max(lo.y.abs().max(hi.y.abs()));
-                if e_min >= band {
+        let blocks = cells.div_ceil(block) as usize;
+        // A block centre's local position (the last block may be short: its centre is that of its cells).
+        let centre = |b: usize| {
+            let (i0, i1) = (b as u32 * block, ((b as u32 + 1) * block).min(cells));
+            0.5 * (cell_local(i0, 0, dx, cells).x + cell_local(i1 - 1, 0, dx, cells).x)
+        };
+        let centres: Vec<f32> = (0..blocks).map(centre).collect();
+        // Blocks within one block of the band are asked (a band cell interpolates from its neighbours' centres).
+        let reach = band + 2.0 * block as f32 * dx;
+        let mut samples: Vec<Option<(f32, Vec2)>> = vec![None; blocks * blocks];
+        for bj in 0..blocks {
+            for bi in 0..blocks {
+                let c = Vec2::new(centres[bi], centres[bj]);
+                if half - c.x.abs().max(c.y.abs()) >= reach {
                     continue;
                 }
-                let Some((level, current)) = held(frame.to_world(0.5 * (lo + hi))) else { continue };
-                let local = frame.dir_to_local(current);
-                for j in bj..j1 {
-                    for i in bi..i1 {
-                        let p = cell_local(i, j, dx, cells);
-                        if half - p.x.abs().max(p.y.abs()) >= band {
-                            continue;
-                        }
-                        self.texels[j as usize * n + i as usize] = [level, local.x, local.y, f32::from(HELD)];
-                        river_level = river_level.max(level);
-                        if i == 0 || j == 0 || i + 1 == cells || j + 1 == cells {
-                            river_width += dx;
-                        }
+                samples[bj * blocks + bi] = held(frame.to_world(c)).map(|(level, current)| (level, frame.dir_to_local(current)));
+            }
+        }
+        // The fractional block index of a cell along one axis: its two block centres and the weight of the second.
+        let between = |i: u32| {
+            let f = ((i as f32 + 0.5) / block as f32 - 0.5).clamp(0.0, (blocks - 1) as f32);
+            let b0 = (f.floor() as usize).min(blocks - 1);
+            let b1 = (b0 + 1).min(blocks - 1);
+            let t = if b1 == b0 { 0.0 } else { ((cell_local(i, 0, dx, cells).x - centres[b0]) / (centres[b1] - centres[b0])).clamp(0.0, 1.0) };
+            (b0, b1, t)
+        };
+        let mut river_width = 0.0f32;
+        let mut river_level = f32::NEG_INFINITY;
+        for j in 0..cells {
+            let (bj0, bj1, tj) = between(j);
+            for i in 0..cells {
+                let p = cell_local(i, j, dx, cells);
+                if half - p.x.abs().max(p.y.abs()) >= band {
+                    continue;
+                }
+                let (bi0, bi1, ti) = between(i);
+                let (mut w_sum, mut level, mut current) = (0.0f32, 0.0f32, Vec2::ZERO);
+                for (b, w) in [(bj0 * blocks + bi0, (1.0 - ti) * (1.0 - tj)), (bj0 * blocks + bi1, ti * (1.0 - tj)), (bj1 * blocks + bi0, (1.0 - ti) * tj), (bj1 * blocks + bi1, ti * tj)] {
+                    if let Some((l, c)) = samples[b]
+                        && w > 0.0
+                    {
+                        w_sum += w;
+                        level += w * l;
+                        current += w * c;
                     }
+                }
+                if w_sum <= 0.0 {
+                    continue;
+                }
+                let (level, current) = (level / w_sum, current / w_sum);
+                let k = j as usize * n + i as usize;
+                if level <= bed[k] {
+                    continue;
+                }
+                self.texels[k] = [level, current.x, current.y, f32::from(HELD)];
+                river_level = river_level.max(level);
+                if i == 0 || j == 0 || i + 1 == cells || j + 1 == cells {
+                    river_width += dx;
                 }
             }
         }
