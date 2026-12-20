@@ -21,13 +21,6 @@ use crate::join_tests::{MAP_LEVELS, MAP_TEXELS, bytes, map_texture, read_map, te
 /// Depth over which a map texel counts as wet, m (the brief's wet-edge rule).
 const WET: f32 = 0.005; // tunables: const (test threshold)
 
-/// The cover the water material draws over a map texel of `depth` (level - ground), Swash's thin-film fade
-/// (`render/materials/water.wgsl:167`); the CPU twin of `water_material.wesl`'s `swash_cover`.
-pub(crate) fn swash_cover(depth: f32) -> f32 {
-    let t = ((depth - 0.0012) / (0.0045 - 0.0012)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 #[test]
 fn the_composed_map_moves_with_the_solver_and_runs_up_the_beach() {
     let mut store = Tunables::default();
@@ -136,12 +129,13 @@ fn the_composed_map_moves_with_the_solver_and_runs_up_the_beach() {
         for &(j, z) in &rows {
             let [level, ground, ..] = texel(j);
             let depth = level - ground;
-            // Swash's cover along the transect: 0 on the dry beach (depth 0), 1 in the water.
+            // The water draw's thin-film cover (`water_thin_film.wesl`, Swash `water.wgsl:167`) along the transect: 0 on
+            // the dry beach (depth 0), 1 in the water.
             if depth <= 0.0 {
-                assert_eq!(swash_cover(depth), 0.0);
+                assert_eq!(sf_water::film_cover(depth), 0.0);
                 cover_checked.0 += 1;
             } else if depth > 0.01 {
-                assert_eq!(swash_cover(depth), 1.0);
+                assert_eq!(sf_water::film_cover(depth), 1.0);
                 cover_checked.1 += 1;
             }
             let Some(s) = solver.at(DVec2::new(x, z)) else { continue };

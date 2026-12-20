@@ -344,6 +344,37 @@ pub fn surface_height(ocean_height: f32, map_level: f32, weight: f32) -> f32 {
     ocean_height * (1.0 - weight) + map_level * weight
 }
 
+/// Depth under which mapped water is a thin film on its ground, m: the surface rides [`FILM_LIFT`] above the ground
+/// there (Swash `render/materials/water.wgsl:130`, `s.y < 0.02`).
+pub const FILM_THIN: f32 = 0.02; // tunables: const (Swash verbatim, render/materials/water.wgsl:130)
+/// Height of a thin film's surface above its ground, m (Swash `water.wgsl:130`, `bed + 0.0008`).
+pub const FILM_LIFT: f32 = 0.0008; // tunables: const (Swash verbatim, render/materials/water.wgsl:130)
+/// Depths over which the water's cover of its ground fades in, m (Swash `water.wgsl:167`).
+pub const FILM_COVER: [f32; 2] = [0.0012, 0.0045]; // tunables: const (Swash verbatim, render/materials/water.wgsl:167)
+/// Cover (and foam) under which a pixel draws nothing, the ground shows (Swash `water.wgsl:171`).
+pub const FILM_MIN: f32 = 0.004; // tunables: const (Swash verbatim, render/materials/water.wgsl:171)
+
+/// The drawn level of mapped water over `ground` (render-space Y both): a thin film rides [`FILM_LIFT`] above its ground,
+/// deeper water is its level (Swash `water.wgsl:130`; the CPU twin of `water_thin_film.wesl` `film_level`).
+#[must_use]
+pub fn film_level(level: f32, ground: f32) -> f32 {
+    if level - ground < FILM_THIN { level.max(ground + FILM_LIFT) } else { level }
+}
+
+/// How much of its ground mapped water `depth` m deep covers, 0-1 (Swash `water.wgsl:167`; the CPU twin of
+/// `water_thin_film.wesl` `film_cover`): 0 on dry ground, 1 from 4.5 mm.
+#[must_use]
+pub fn film_cover(depth: f32) -> f32 {
+    let t = ((depth - FILM_COVER[0]) / (FILM_COVER[1] - FILM_COVER[0])).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Whether a pixel of mapped water with `cover` and `foam` draws at all (Swash `water.wgsl:171`).
+#[must_use]
+pub fn film_shows(cover: f32, foam: f32) -> bool {
+    cover >= FILM_MIN || foam >= FILM_MIN
+}
+
 /// The map's channels on the CPU, for the twin of the clipmap's map draw (M4): per level, `texels²`
 /// texels row-major (`z * texels + x`) of channel A `(level, ground, weight, body index)` and
 /// channel B `(flow x, flow z, foam, sea share)`, relative to `sea_level`. Bilinear sampling wraps

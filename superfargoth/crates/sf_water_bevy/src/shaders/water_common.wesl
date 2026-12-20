@@ -2,6 +2,7 @@
 // "Floating origin"): the clipmap's vertex placement and the cascade lookups.
 
 import super::water_local_swell::{LocalSwell, ocean_attenuation, sea_at, square_distance};
+import super::water_thin_film::film_level;
 
 struct WaterParams {
     phase01: vec4<f32>,
@@ -821,7 +822,9 @@ fn surface_at(p: WaterParams, disp: texture_2d_array<f32>, wave_s: sampler, shor
     let depth = max(m.level - m.ground, 0.0);
     let k = m.sea_share * ocean_attenuation(depth, 0.0, 1.0, p.chop_k);
     let chop = fft_offset(p, disp, wave_s, x0, camera, vec2<f32>(1.0, 1.0), k);
-    let mapped = vec4(x0.x + chop.x, m.level + chop.y, x0.y + chop.z, chop.y);
+    // A thin film rides a hair above its ground (Swash `water.wgsl:130`, W2): the beach's dry and drying cells never
+    // lie in the ground, and the fragment's cover (`film_cover`) shows the ground through them.
+    let mapped = vec4(x0.x + chop.x, film_level(m.level, m.ground) + chop.y, x0.y + chop.z, chop.y);
     return mix(ocean, mapped, m.weight);
 }
 

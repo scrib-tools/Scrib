@@ -81,7 +81,7 @@ pub use breath::{Breath, BreathInput, BreathParams};
 pub use flow_field::{FlowField, FlowFieldSettings};
 pub use flow_normals::{FlowNormals, flow_normals};
 pub use joins::{Join, JoinEnd, JoinLake, JoinRiver, JoinSettings, JoinStart, resolve as resolve_joins};
-pub use level_map::{Axis, LevelMapLayout, MapGrid, MapSample, Strip, surface_height};
+pub use level_map::{Axis, LevelMapLayout, MapGrid, MapSample, Strip, film_cover, film_level, film_shows, surface_height};
 pub use local_swell::{FAR_RAMP_M, LocalSwell, SWELL_COUNT};
 pub use medium::{CameraMedium, MediumCues, MediumState, NearPlane, optics_index_at};
 pub use network::{Fall, FallColumn, FallSheet, FootPoint, LipEdge, LipPoint, SheetSettings, Network, NetworkInput, NetworkMesh, NetworkSample, NetworkSettings};

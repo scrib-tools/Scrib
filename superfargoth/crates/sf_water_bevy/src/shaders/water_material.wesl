@@ -26,11 +26,13 @@ import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
 import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
 import bevy_pbr::render::shadows::fetch_directional_shadow;
-@if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::mesh_view_bindings::globals;
-@if(WATER_RIVERNESS || WATER_FALL) import bevy_pbr::render::utils::interleaved_gradient_noise;
+import bevy_pbr::render::mesh_view_bindings::globals;
+import bevy_pbr::render::utils::interleaved_gradient_noise;
 import package::shaders::water_foam::{carry_mix, foam_look, re_foam_amount, re_foam_cover, re_foam_detail, re_foam_thickness, re_roll_slope, re_whitewater_cover, tier_weight};
 import super::water_foam_swash::{FoamInput, FoamLight, foam_input_load, foam_shade, foam_surface};
 import super::water_shore::sample_smooth;
+import super::water_thin_film::{film_cover, film_shows};
+import super::water_local_swell::ocean_attenuation;
 @if(WATER_FALL) import package::shaders::water_fall::{Strands, fall_air, fall_strands, fall_torn};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 import bevy_pbr::render::pbr_types::{PbrInput, pbr_input_new};
@@ -414,6 +416,27 @@ fn environment_along(P: vec3<f32>, dir: vec3<f32>, perceptual_roughness: f32, fr
 // on the window's simulation textures (`foam`, `drift`, `slope`, `rollers`), lit by our key light, shadow, ambient and
 // environment map. Premultiplied radiance (rgb) and coverage (a); zero outside the window's mask or without a window.
 // The window's self-shadow of the water (`water_shade`) and its occlusion map are not here (Map corrections, F1).
+// W1: the shore window's own surface slope at render-space `xz` (the solver's `faces` Sobel, `foam_look_slope.xy`, in
+// the square's local axes, B-spline sampled as Swash `surface_at` does), turned to render xz, and the window's weight
+// there (Swash `domain_mask` times the fade): (slope x, slope z, weight). Zero outside the window or before it steps.
+fn window_slope(xz: vec2<f32>) -> vec3<f32> {
+    let frame = water.shore_frame;
+    let fade = water.foam_look7.y;
+    if frame.z <= 0.0 || fade <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let ex = water.shore_axes.xy;
+    let ez = water.shore_axes.zw;
+    let d = xz - frame.xy;
+    let local = vec2<f32>(dot(d, ex), dot(d, ez));
+    let k = smoothstep(0.1, 3.0, 0.5 * frame.z - max(abs(local.x), abs(local.y))) * fade;
+    if k <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let s = sample_smooth(foam_look_slope, foam_look_sampler, local / frame.z + 0.5).xy;
+    return vec3<f32>(ex * s.x + ez * s.y, k);
+}
+
 fn swash_foam_look(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, depth: f32, normal: vec3<f32>, view_dir: vec3<f32>, frag: vec2<f32>, world: vec4<f32>) -> vec4<f32> {
     let frame = water.shore_frame;
     let fade = water.foam_look7.y;
@@ -737,6 +760,16 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     if sh.x < -max(2.0, water.swash3.x) && ms.weight <= 0.0 {
         discard;
     }
+    // W2, Swash's thin film (`water.wgsl:167,171`): where the map holds the water, it covers its ground by its depth;
+    // dry ground with no foam on it draws no water at all, and a film shows the ground through it (blended over the
+    // scene snapshot below, as Swash blends over its scene colour).
+    var film = 1.0;
+    if ms.weight > 0.0 {
+        film = film_cover(ms.level - ms.ground);
+        if !film_shows(film, saturate(ms.foam * ms.weight)) {
+            discard;
+        }
+    }
     let sea_look = mix(1.0, ms.sea_share, ms.weight);
     let look_scales = scales * sea_look;
     let look_nscales = nscales * sea_look;
@@ -839,13 +872,16 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     }
     let res = f32(textureDimensions(slopes).x);
     let top = f32(textureNumLevels(slopes) - 1);
+    // W1: the wind's chop over mapped water calms with its depth and under foam, per cascade (Swash `keepWaves =
+    // ocean_attenuation(depth, foam, 1)`, `water.wgsl:182-183`), as the vertex's chop does (`surface_at`'s `k`).
+    let chop_keep = mix(vec4<f32>(1.0), ocean_attenuation(max(ms.level - ms.ground, 0.0), saturate(ms.foam), 1.0, water.chop_k), ms.weight);
     for (var c = 0u; c < n_cascades; c++) {
         let texel = water.sizes[c] / res;
         let lod = clamp(log2(max(footprint / texel, 1e-3)), 0.0, top);
         lost += smoothstep(0.0, 4.0, lod) * cascade_scale(c, look_nscales);
         for (var k = 0u; k < taps; k++) {
             let uv = cascade_uv(water, c, in.lagrangian + offsets[k]);
-            let tap = weights[k] * cascade_scale(c, look_nscales) * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
+            let tap = weights[k] * cascade_scale(c, look_nscales) * chop_keep[c] * textureSampleLevel(slopes, wave_sampler, uv, i32(c), lod);
             s += tap;
             s_long += select(vec2(0.0), tap.xy, c + 1u < n_cascades);
             // Whitecaps from the long cascades only (the short ones fold constantly at chop scale).
@@ -867,8 +903,11 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let gw = shore_waves(water, sh, shore_slope(water, shore_bed, shore_sampler, in.lagrangian), in.lagrangian, water.misc2.x, 3.14159265 / max(footprint, 1e-4));
     s += gw.slope * sea_look;
     // The local swell around a shore square (S3b, `sea_at`): its slope at the pixel's footprint, where it owns the sea.
+    // W1: inside the shore window the light follows the solver's surface, Swash `slope = mix(far, s.slope, k)`
+    // (`water.wgsl:21,188`): the window's own slope by its weight, the local swell only where the window fades out.
     let lsw = local_swell_at(water.local_swell, in.lagrangian, footprint);
-    s += vec4<f32>(lsw.yz * sea_look, 0.0, 0.0);
+    let sim = window_slope(in.lagrangian);
+    s += vec4<f32>(lsw.yz * sea_look * (1.0 - sim.z) + sim.xy * sim.z, 0.0, 0.0);
     // Wakes and ripples of who is in the water, until a pixel spans several of their texels.
     var own_level = water.clip.w;
     @if(WATER_MESH) own_level = in.world_position.y;
@@ -1270,6 +1309,21 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     }
     let fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(N, V)), 5.0);
     color += (1.0 - fresnel) * (1.0 - foam) * (1.0 - air) * behind * transmittance;
+    // W2: a thin film over its ground (Swash `col = mix(base, col, cover)`, `water.wgsl:323`): the scene snapshot is the
+    // ground under it. Without a snapshot the film covers by dither (the draw is opaque, as a river's join above).
+    if film < 1.0 {
+        if valid {
+            color = mix(textureLoad(snapshot_color, px, 0).rgb, color, film);
+        } else {
+            @if(TEMPORAL_JITTER)
+            let dither = interleaved_gradient_noise(in.position.xy, globals.frame_count);
+            @else
+            let dither = interleaved_gradient_noise(in.position.xy, 0u);
+            if film <= dither && !film_shows(0.0, saturate(ms.foam * ms.weight)) {
+                discard;
+            }
+        }
+    }
     // F1: Swash's foam look (premultiplied radiance and coverage) over the finished water inside the shore window.
     if swash_foam.w > 0.0 {
         color = color * (1.0 - swash_foam.w) + view.exposure * swash_foam.rgb;

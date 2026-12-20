@@ -54,6 +54,8 @@ mod foam_field_gpu_tests;
 #[cfg(test)]
 mod local_swell_gpu_tests;
 #[cfg(test)]
+mod thin_film_gpu_tests;
+#[cfg(test)]
 mod foam_gpu_tests;
 #[cfg(test)]
 mod foam_swash_gpu_tests;
@@ -867,6 +869,7 @@ impl Plugin for WaterPlugin {
             app.add_plugins(RenderOrderPlugin);
         }
         load_shader_library!(app, "shaders/water_local_swell.wesl");
+        load_shader_library!(app, "shaders/water_thin_film.wesl");
         load_shader_library!(app, "shaders/water_common.wesl");
         load_shader_library!(app, "shaders/water_shore.wesl");
         load_shader_library!(app, "shaders/water_light.wesl");
