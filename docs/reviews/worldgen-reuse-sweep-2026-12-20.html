@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Worldgen: have we searched enough? (2026-12-20)</title>
+<style>
+  body { font: 15px/1.55 system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fbfaf7; }
+  h1 { font-size: 1.5rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; border-bottom: 1px solid #ddd; padding-bottom: .2rem; }
+  .sub { color: #666; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: 14px; }
+  th, td { border: 1px solid #ddd; padding: .35rem .5rem; vertical-align: top; text-align: left; }
+  th { background: #f0eee8; }
+  .v { font-weight: 600; white-space: nowrap; }
+  .feed { color: #0a6b2e; } .port { color: #7a5a00; } .skip { color: #888; } .keep { color: #1d4f91; }
+  .box { background: #fff; border: 1px solid #ddd; border-left: 4px solid #1d4f91; padding: .6rem .9rem; margin: 1rem 0; }
+  code { font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Worldgen: have we searched enough?</h1>
+<p class="sub">2026-12-20. Two research passes over GitHub, papers and engine plugins, favouring 2024-2026 projects of any star count. Full sourced notes: <code>superfargoth/docs/research/worldgen-reuse-sweep-{a,b}-2026-12-20.md</code>.</p>
+
+<div class="box">
+<b>Answer.</b> The terrain side was searched well. The life side (climate, biomes, flora, rocks) and wilderness places were searched in papers and crates.io, not GitHub-wide, and that is where the new finds are. Magna Urbis stays: nothing found beats it, and it has 94 stars, not 9, with a push yesterday. A few young projects can feed our empty stages. The next step is a short spike that runs them on our map, not more searching.
+</div>
+
+<h2>What earlier research covered</h2>
+<ul>
+  <li><b>Terrain:</b> about 25 open-source generators and erosion codes, read in their source (Veloren, fastscapelib, Landlab, Schott 2023, HighMap, Infinigen terrain...). It was thorough.</li>
+  <li><b>Ecology:</b> the key papers (Makowski 2019, Ecormier-Nocca 2021, Cordonnier 2017, Horizon Zero Dawn GDC 2017), plus crates.io only. The search never went GitHub-wide.</li>
+  <li><b>Settlements:</b> techniques (CityEngine, Watabou, tensor fields, growth models) and Magna Urbis in depth.</li>
+  <li><b>Missing:</b> a recency-sorted GitHub sweep for climate, biomes, scatter, points of interest and names. That gap is real.</li>
+</ul>
+
+<h2>New finds that matter</h2>
+<table>
+<tr><th>Project</th><th>What it gives us</th><th>Licence, state</th><th>Verdict</th></tr>
+<tr><td><a href="https://github.com/true-sim/common-procedural">true-sim/common-procedural</a></td>
+<td>The closest match to our thin flora and rock stage. Species envelopes (temperature, moisture, snow, exposure, soil, scree, riverbank) drive layered competition. Placement is tile-exact, so tiles bake in any order with matching seams. Rock fields cover talus, rockfall, stream boulders and erratics, with power-law sizes. It needs only a height function.</td>
+<td>MIT, Java, Nov 2026, 0 stars, one author</td><td class="v feed">Feed (offline tool) or port the maths</td></tr>
+<tr><td><a href="https://github.com/davudk/procedural-world-generation">davudk/procedural-world-generation</a></td>
+<td>Fills our empty climate and biome stage with runnable code. It turns a height map into temperature, rain (wind sweeps with rain shadow) and 28 biomes, with canopy and snow maps. It is seeded and runs headless.</td>
+<td>MIT, TypeScript, Nov 2026, 0 stars</td><td class="v feed">Feed (offline tool)</td></tr>
+<tr><td><a href="https://github.com/rornic/ochre">rornic/ochre</a></td>
+<td>Wind-and-moisture climate with a biome chart, and vegetation driven by water and exposure. It uses our Bevy version but is voxel-bound.</td>
+<td>Apache/MIT, Rust, Dec 2026, 62 stars</td><td class="v port">Port idea</td></tr>
+<tr><td><a href="https://github.com/FORCOSS/worldgen-core">FORCOSS/worldgen-core</a></td>
+<td>Ground cover (talus, blocks, tufts) on stable lattice ids, so tiled builds match. It keeps placements clear of roads.</td>
+<td>MIT, Python, Dec 2026</td><td class="v port">Port idea</td></tr>
+<tr><td><a href="https://github.com/Azgaar/Fantasy-Map-Generator">Azgaar Fantasy Map Generator</a></td>
+<td>About 40 kinds of wilderness places (mines, ruins, shrines, caves), each with a rule and a density. It also has least-cost roads and per-culture names. It works on a 2D map, so we take the data shape, not the code.</td>
+<td>MIT, 6.3k stars, active</td><td class="v port">Port idea (places, names)</td></tr>
+<tr><td><a href="https://github.com/emoryy/namegen">emoryy/namegen</a></td>
+<td>A name baker with one file per culture style. It rejects real places and words. We would need our own word lists per culture.</td>
+<td>MIT, Python</td><td class="v feed">Feed (names)</td></tr>
+<tr><td><a href="https://github.com/TheJanusStream/symbios-tensor">symbios-tensor</a> + symbios-shape</td>
+<td>Rust tensor-field streets over a height map, then blocks and lots, plus a building grammar that places named prefabs. It could be a second street style next to Magna Urbis.</td>
+<td>MIT, Rust, no Bevy</td><td class="v keep">Complement, later</td></tr>
+</table>
+
+<h2>Checked and set aside</h2>
+<ul>
+  <li><b>AI world generators (Meta WorldGen, LatticeWorld, WorldClaw and others):</b> no code, or mesh output only. None fits a repeatable bake.</li>
+  <li><b>Unreal PCG and PCGEx, Godot and Unity scatter tools:</b> tied to their engine or editor. PCGEx's road tools are a paid add-on.</li>
+  <li><b>Infinigen scatter:</b> its random placement is unseeded, so it can't be reused.</li>
+  <li><b>terrasylva:</b> its licence is not free, so ideas only.</li>
+</ul>
+
+<h2>Caveats</h2>
+<ul>
+  <li>The ecology and climate finds are weeks old, have no stars and one author each. Their code was read, but none was built or run.</li>
+  <li>New tree and rock species in common-procedural are Java code, not data files. Our species table has to be written as data either way.</li>
+  <li>GitHub's search limit cut the last query batches. Reddit, 80.lv and GDC talks were not swept separately.</li>
+  <li>Still open after this pass: no project places wilderness sites with a reachability check, and none grows a town from kit pieces around an existing hand-made core.</li>
+</ul>
+
+<h2>Proposed next step</h2>
+<p>One spike, with no engine changes:</p>
+<ul>
+  <li>Run the climate tool on a Vvardenfell-sized height map.</li>
+  <li>Time one ecology tile bake with common-procedural.</li>
+  <li>Compare both against what our scatter produces today.</li>
+</ul>
+<p>The winners then become stages in scrib-worldgen that talk to the engine through files, the same way Magna Urbis does. This waits for your go, because the 10x world is paused.</p>
+</body>
+</html>
