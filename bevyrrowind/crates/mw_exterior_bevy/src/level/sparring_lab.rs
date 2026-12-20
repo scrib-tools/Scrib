@@ -249,6 +249,7 @@ mod tests {
     /// SK-1 (falls): the level has a deck of at least 6 m with an open side, reached by a flight of stairs the controller
     /// climbs (step-up and slope limits), and a fall from it hurts under the content's fall rule.
     #[test]
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // a stair count and metres-to-units, all small
     fn the_fall_ledge_is_climbable_and_hurts() {
         use sf_level::Shape;
         let level = sf_level::Level::parse(&mw_base::GAME.text("levels/sparring.ron")).expect("the level parses");
@@ -266,10 +267,11 @@ mod tests {
         assert!((top_z - (deckat.at.z + deck.z / 2.0)).abs() < 1e-3 && deck.x > width, "stairs meet the deck, sides open");
         // A fall from the deck, for a low Acrobatics (the sheet's own), costs health.
         let g = mw_stats::MwGmst::vanilla();
-        let units = (top as f64 / mw_world::convert::UNIT_METERS_F64) as f32;
+        let to_units = |m: f32| (f64::from(m) / mw_world::convert::UNIT_METERS_F64) as f32;
+        let units = to_units(top);
         let out = mw_stats::fall_outcome(&g, units, 5.0, 0.0, 1.0);
         assert!(out.health_lost > 0.0, "{units} units of fall hurt");
-        assert!(mw_stats::fall_outcome(&g, 0.4 / 0.0143, 5.0, 0.0, 1.0).health_lost == 0.0, "the 0.4 m ledge never hurts");
+        assert!(mw_stats::fall_outcome(&g, to_units(0.4), 5.0, 0.0, 1.0).health_lost == 0.0, "the 0.4 m ledge never hurts");
     }
 
     /// TK-8: the kit loads, every row's action is registered by the lab and every bound tunable exists.
