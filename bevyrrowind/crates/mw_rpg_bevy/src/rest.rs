@@ -8,7 +8,7 @@
 //! - **Conditions** ([`measure`]): the player body's mover (`MoverMode::Swim` is under water; no ground hit and no
 //!   traversal is in the air), enemies near (an `AiActor` hostile to the player, `AiHostilities`, within
 //!   [`ENEMY_RADIUS_M`]; `OpenMW` `Actors::getEnemiesNearby`), and [`RestPlace`] (the place's sleep rule; Morrowind's
-//!   is the cell's `RESTING_IS_ILLEGAL` flag, which nothing feeds yet: the game does not track the player's cell).
+//!   is the cell's `RESTING_IS_ILLEGAL` flag, written from the player's cell by `crate::place`).
 //! - **Refused**: the screen opens with the reasons (`rest-refused-ground`, `rest-refused-enemies`) and OK only:
 //!   `OpenMW` shows a message box and no dialog.
 //! - **Rest / Wait** → the screen closes, a [`RestPending`] plan waits for the fade's cut (`StartBlackout`, the
@@ -101,8 +101,8 @@ fn hours_of(v: i64) -> u32 {
     u32::try_from(v.max(1)).unwrap_or(u32::MAX)
 }
 
-/// The place's sleep rule (module docs): false where sleeping is not allowed (Wait only). The game's cell
-/// tracking writes it; until then it stays true.
+/// The place's sleep rule (module docs): false where sleeping is not allowed (Wait only). `crate::place` writes
+/// it from the player's cell; true where no cell is known.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestPlace {
     pub sleep_allowed: bool,

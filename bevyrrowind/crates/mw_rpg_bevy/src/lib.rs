@@ -17,6 +17,7 @@ pub mod wear_camera;
 pub mod item_drop;
 pub mod item_pictures;
 pub mod item_use;
+pub mod place;
 pub mod player_options;
 pub mod rest;
 pub mod stage_idle;
@@ -24,6 +25,8 @@ pub mod stats;
 
 #[cfg(test)]
 mod rest_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod tests_breakable;
 #[cfg(test)]

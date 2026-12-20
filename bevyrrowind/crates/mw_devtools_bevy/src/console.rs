@@ -292,9 +292,6 @@ fn cell_arrival<'a>(links: &'a [sf_world::DoorLink], cell: &str) -> Option<&'a s
     links.iter().flat_map(sf_world::DoorLink::exits).map(|(_, to)| to).find(|to| to.worldspace.as_str().eq_ignore_ascii_case(cell))
 }
 
-/// The vanilla `sDefaultCellname` (nameless exterior cells without a region), when the GMST is missing.
-const DEFAULT_CELL_NAME: &str = "Wilderness";
-
 /// The exterior grid square `coc <name>` goes to. Port of `OpenMW` `WorldModel::findCell(std::string_view)`
 /// (`apps/openmw/mwworld/worldmodel.cpp:312`) and `World::findExteriorPosition`
 /// (`apps/openmw/mwworld/worldimp.cpp:2683`), commit 4e718b50: the first exterior CELL in load order
@@ -302,23 +299,10 @@ const DEFAULT_CELL_NAME: &str = "Wilderness";
 /// id when that is empty), else to `sDefaultCellname`. Then grid coordinates: `x,y` as `OpenMW`,
 /// also `x y` here. The caller has already tried interiors (`OpenMW` tries them first too).
 fn exterior_grid(db: &sf_records::RecordDb, name: &str) -> Option<(i32, i32)> {
-    use sf_records::RecordId;
-    use tes3::esp::{Cell, GameSetting, GameSettingValue, Region};
-    let default_name = match db.get::<GameSetting>(&RecordId::new("sDefaultCellname")).map(|g| &g.value) {
-        Some(GameSettingValue::String(s)) => s.as_str(),
-        _ => DEFAULT_CELL_NAME,
-    };
-    let resolved = |cell: &Cell| -> String {
-        if !cell.name.is_empty() {
-            return cell.name.clone();
-        }
-        match cell.region.as_deref().and_then(|id| db.get::<Region>(&RecordId::new(id)).map(|r| (id, r))) {
-            Some((id, region)) if region.name.is_empty() => id.to_owned(),
-            Some((_, region)) => region.name.clone(),
-            None => default_name.to_owned(),
-        }
-    };
-    let named = db.iter::<Cell>().find(|(_, c)| !c.is_interior() && resolved(c).eq_ignore_ascii_case(name)).map(|(_, c)| c.data.grid);
+    use mw_world::place::cell_display_name;
+    use tes3::esp::Cell;
+    let named =
+        db.iter::<Cell>().find(|(_, c)| !c.is_interior() && cell_display_name(db, c).eq_ignore_ascii_case(name)).map(|(_, c)| c.data.grid);
     named.or_else(|| {
         let mut parts = name.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty());
         match (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()) {

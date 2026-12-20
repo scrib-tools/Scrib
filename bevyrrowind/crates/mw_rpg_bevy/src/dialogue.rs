@@ -801,6 +801,17 @@ impl Rpg {
         self.content.exterior_names.get(&grid).map(String::as_str)
     }
 
+    /// The player's cell name as the dialogue's cell condition reads it (`OpenMW`
+    /// `World::getCellName`; `crate::place` writes it from the player's place).
+    pub fn player_cell(&self) -> &str {
+        &self.content.player.cell
+    }
+
+    /// Sets [`Rpg::player_cell`].
+    pub fn set_player_cell(&mut self, name: &str) {
+        name.clone_into(&mut self.content.player.cell);
+    }
+
     /// Registers an NPC the player may talk to (`false`: not an NPC record). Locals the skipped
     /// chargen left on its base record start at their value unless the actor already has one.
     pub fn add_actor(&mut self, key: ActorKey, base: &RecordId, cell: &str) -> bool {

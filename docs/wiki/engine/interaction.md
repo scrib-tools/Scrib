@@ -202,7 +202,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `DoorChanged` / `DoorMoved`. The game moves the kinematic body (`mw_interaction_bevy/src/door_body.rs:80`),
   holds a step that would overlap a character (`door_body.rs:52`), and saves the rest state to the placement
   overlay (`door.rs:248`, owner `door`).
-- **Rest screen** (built 2026-12-20): `RestRequested` (a bed) or the pause menu's Rest / Wait entry (no key) opens `mw_rpg_bevy/src/rest.rs`'s screen; rules and tunables in `superfargoth/docs/specs/rest.md`.
+- **Rest screen** (built 2026-12-20): `RestRequested` (a bed) or the pause menu's Rest / Wait entry (no key) opens `mw_rpg_bevy/src/rest.rs`'s screen; rules and tunables in `superfargoth/docs/specs/rest.md`. The place's
+  rule `RestPlace` follows the player's cell (`mw_rpg_bevy/src/place.rs`): a `RESTING_IS_ILLEGAL` cell offers Wait only, a bed still sleeps.
 - **Rest hook.** An approved `VERB_SLEEP` (`sf_interaction/src/rest.rs:10`) use writes one `RestRequested`
   (`sf_interaction_bevy/src/rest.rs:28`, `rest_default` `rest.rs:45`). The game only logs it
   (`report.rs:85`): no rest UI exists yet.

@@ -124,8 +124,15 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 ### IN-REST: Rest and wait (`owner_launch.sh scene level-pose-lab`; the pause menu, or a bed)
 - Do: walk in the open, Esc, pick Rest / Wait (no key). Pick Wait, 3 hours. Then use a bed's Sleep and pick Rest, 8 hours. Chair: sitting offers no Wait yet (not built). Jump and open the menu in the air; swim and open it.
 - See: the screen shows the hour and an hours control; the fade passes the time (the clock jumps by the hours); health and magicka rise after a sleep, only fatigue after a wait; in the air or in water a refusal line with OK only.
-- Reachable (headless): `mw_rpg_bevy` `rest_tests` (refusals, bed request, clock, stats); not fed: the place's no-sleep rule (BG-331).
+- Reachable (headless): `mw_rpg_bevy` `rest_tests` (refusals, bed request, clock, stats); the place's no-sleep rule: IN-REST-2.
 - Ask (yes/no): (1) Does the pause menu's Rest / Wait open the screen and the fade pass the hours? (2) After a sleep are you healed, after a wait not? (3) Are water and air refused with a clear line?
+
+### IN-REST-2: Wait only where sleeping is illegal (`owner_launch.sh view "Balmora, Guild of Mages"`)
+- Do: Esc, Rest / Wait. Then walk out the door into Balmora, Esc, Rest / Wait again.
+- See: inside the guild only Wait is offered (the note: "You cannot sleep here. You can only wait."); outside Rest is back. A bed in such a place still offers Rest (OpenMW).
+- Reachable (headless, real install): `mw_rpg_bevy` `place_tests::real_no_sleep_interiors_reach_the_rest_rule_and_the_dialogue` (736 of 1328 interiors carry the flag; standing in the guild gives Wait only); the door and outdoor squares: `place_tests` (synthetic cells), `sf_world_bevy` `place::tests`.
+- Ask (yes/no): (1) In the guild, only Wait? (2) Outside, Rest again?
+- Status: awaiting owner.
 
 ### IN-VILLAGE: The village, people who live their day (`owner_launch.sh scene level-village`; NPC life)
 - Kind: test scene `level-village` (dev build), 10:00, clear, the clock runs, camera `green`: the inn on the left, the fire and benches in the middle, the yard with the lean wall on the right, the beds at the back. Kit keys (`levels/village.kit.ron`): `Alt+5` day speed (normal, x4), `Alt+6` morning 08:00, `Alt+7` evening 19:00, `Alt+8` night 23:00 (each puts full cups back), `Alt+9` who does what; each press shows what it did.

@@ -33,6 +33,7 @@ pub mod matclass;
 pub mod mesh_slabs;
 mod origin;
 mod park;
+pub mod place;
 mod precache;
 mod precombine;
 mod reset;
@@ -55,6 +56,7 @@ pub use compile_pool::{PipelineCompilePoolPlugin, PipelineCompileThreads, compil
 pub use resident_warm::{RESIDENT_TAG, ResidentScan, ResidentWarmup, add_resident_material};
 pub use reveal::{RevealAsk, RevealCheck, RevealGate, RevealHolds, RevealInputs, RevealPending, RevealStatus, RevealStep, SETTLE_FRAMES};
 pub use park::WorldspaceParking;
+pub use place::{PlayerPlace, PlayerPlaceSource};
 pub use origin::{PHASE_PERIODS, WorldOrigin, WorldOriginBuffer, WorldOriginSystems, WorldOriginUniform};
 pub use casters::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, NotLampShadowCaster, StaticCastersChanged, StaticCastersPlugin, StaticCastersReport};
 /// The key [`BatchedStaticCasters`] and [`WorldOrigin`] name worldspaces by.
@@ -154,6 +156,7 @@ impl Plugin for WorldStreamingPlugin {
             .init_resource::<WorldspaceParking>()
             .init_resource::<FarProxies>()
             .init_resource::<ActiveWorldspace>()
+            .init_resource::<PlayerPlace>()
             .init_resource::<DoorLinks>()
             .init_resource::<WorldOverlay>()
             .init_resource::<AuthoredPoses>()
@@ -198,6 +201,8 @@ impl Plugin for WorldStreamingPlugin {
                 catalog_warm::drive_catalog_warmup.run_if(catalog_warm::warmup_busy).before(StreamingSystems::Drive),
             )
             .add_systems(Update, (fade::run_cut_hooks, fade::run_fade, fade::fade_overlay).chain().in_set(StreamingSystems::Transition))
+            // The player's place (place.rs): after the fade, so a door's arrival shows the frame it lands.
+            .add_systems(Update, place::track_player_place.after(StreamingSystems::Transition))
             // Parked worldspaces (CW-9): after the fade, so a cut's new active worldspace unparks
             // before the hold reads it; the observer unparks on any spawn under a parked subtree.
             .add_systems(Update, park::park_worldspaces.after(StreamingSystems::Transition))

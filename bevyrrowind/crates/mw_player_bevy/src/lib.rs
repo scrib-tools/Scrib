@@ -600,6 +600,8 @@ fn spawn_body(
                 sf_camera_bevy::EyeAnchor::default(),
                 sf_camera_bevy::EyeBody::default(),
                 sf_death_bevy::DeathCycle,
+                // The player's place (cell rules: rest, dialogue) follows the body.
+                sf_world_bevy::PlayerPlaceSource,
             ),
             cell,
             transform,

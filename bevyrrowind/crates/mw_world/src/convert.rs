@@ -57,6 +57,13 @@ pub fn grid_of(p: [f32; 3]) -> (i32, i32) {
     (cell(p[0]), cell(p[1]))
 }
 
+/// The exterior grid square containing an engine position (the inverse of [`grid_corner`]).
+#[allow(clippy::cast_possible_truncation)]
+pub fn grid_at(pos: WorldPos) -> (i32, i32) {
+    let p = pos.to_f64() / (UNIT_METERS_F64 * CELL_UNITS);
+    (p.x.floor() as i32, (-p.z).floor() as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +76,15 @@ mod tests {
         assert!((ours.x - f64::from(nif.x)).abs() < 1e-4);
         assert!((ours.y - f64::from(nif.y)).abs() < 1e-4);
         assert!((ours.z - f64::from(nif.z)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn grid_at_inverts_grid_of() {
+        for p in [[1000.5f32, -2000.25, 300.0], [-8192.0, 8191.0, 0.0], [-1.0, 16384.5, -50.0]] {
+            assert_eq!(grid_at(world_pos(p)), grid_of(p), "{p:?}");
+        }
+        let inside = grid_corner(-3, 7) + DVec3::new(1.0, 0.0, -1.0);
+        assert_eq!(grid_at(WorldPos::from_f64(inside)), (-3, 7));
     }
 
     #[test]

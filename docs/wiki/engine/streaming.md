@@ -105,6 +105,13 @@ it becomes active (the door cut, before the hold), gets a request, the switch go
 it (`wake_on_parent` observer). Never-entered prefetch targets don't park. `Allow<Disabled>` in subtree layer/range
 hooks, `lod_live`, `persist_actor_stats` (saves), teardown.
 
+**The player's place** (`sf_world_bevy/src/place.rs`, 2026-12-20): `PlayerPlace` = `ActiveWorldspace` + the position of
+the entity marked `PlayerPlaceSource` (the player body, `mw_player_bevy` spawn; else the gameplay `StreamingAnchor`) +
+its streaming cell in the worldspace's `Partition`. `track_player_place` runs in `Update` after the fade and writes only
+on change. The game maps it to its own cells: `mw_world::place::cell_here` (the `CELL` record: interior name or the
+8192-unit grid square; flags, region, OpenMW `getCellName`), held in `mw_rpg_bevy::place::PlayerCell`, which feeds
+`RestPlace` (no-sleep cells) and the dialogue's player cell name.
+
 ## Bevy features used
 
 `big_space` + `FloatingOrigin`; `VisibilityRange`; `RenderLayers` (world plus shadow-only layer per worldspace,

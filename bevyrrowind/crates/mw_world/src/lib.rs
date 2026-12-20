@@ -17,6 +17,7 @@ pub mod convert;
 pub mod groundcover;
 pub mod ids;
 pub mod map;
+pub mod place;
 pub mod portal;
 pub mod source;
 pub mod terrain;
