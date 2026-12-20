@@ -109,6 +109,8 @@ pub fn add(app: &mut App) {
     app.add_message::<OpenSaveLoad>();
     // The rest screen's request (`mw_rpg_bevy::rest` hosts it and registers it too).
     app.add_message::<mw_rpg_bevy::rest::RestOpen>();
+    // The level-up screen's request (`mw_rpg_bevy::level_up` hosts it and registers it too).
+    app.add_message::<mw_rpg_bevy::level_up::LevelUpAsk>();
 }
 
 fn screens() -> UiRegistry {
@@ -120,11 +122,15 @@ fn screens() -> UiRegistry {
     UiRegistry::build(&db).0
 }
 
-/// The pause menu's model: every entry; Main menu only with a front end to return to.
-fn model(front_end: bool) -> PauseMenuModel {
+/// The pause menu's model: every entry; Main menu only with a front end to return to; Level up right after Resume
+/// while a level-up is ready and the offer rule lists it (`mw_rpg_bevy::level_up`, `level.offer.menu`).
+fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
     let mut model = PauseMenuModel::default();
     if !front_end {
         model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
+    }
+    if level_up {
+        model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::LevelUp));
     }
     model
 }
@@ -141,6 +147,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     };
     let labels = &mut *labels;
     set(&mut labels.main_menu, "pause-main-menu");
+    set(&mut labels.pause_level_up, "pause-level-up");
     set(&mut labels.pause_rest, "pause-rest");
     set(&mut labels.death_title, "death-title");
     set(&mut labels.death_load_recent, "death-load-recent");
@@ -172,6 +179,7 @@ fn open_pause_menu(
     registry: Res<UiRegistryRes>,
     mode: Option<Res<PlayerMode>>,
     console: Option<Res<ConsoleOpen>>,
+    level_up: Option<Res<mw_rpg_bevy::level_up::LevelUpState>>,
 ) {
     let pressed = actions.read().any(|a| a.action == UiAction::OpenMenu && a.screen.as_str() == HUD);
     if !pressed || !mode.is_some_and(|m| m.on) || stack.0.top(Layer::Menu).is_some() {
@@ -183,7 +191,7 @@ fn open_pause_menu(
     }
     // The release start registers the main menu's screen; dev runs have no front end.
     let front_end = registry.0.screen(crate::main_menu::MAIN_MENU).is_some();
-    commands.spawn((UiScreenRoot(PAUSE.into()), PauseMenuScreen::new(model(front_end))));
+    commands.spawn((UiScreenRoot(PAUSE.into()), PauseMenuScreen::new(model(front_end, level_up.is_some_and(|l| l.menu_entry)))));
     if let Err(e) = stack.0.push(&registry.0, PAUSE) {
         warn!("pause menu: {e:?}");
     }
@@ -201,6 +209,7 @@ fn host_pause_menu(
     mut exit: MessageWriter<AppExit>,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
+    mut open_level_up: MessageWriter<mw_rpg_bevy::level_up::LevelUpAsk>,
     mut phase: Option<ResMut<NextState<AppPhase>>>,
 ) {
     for event in choices.read() {
@@ -224,6 +233,11 @@ fn host_pause_menu(
             PauseChoice::Resume => {}
             // Rest / Wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
             // screen offers Wait only where sleeping is not allowed).
+            // Level up: the menu closes, then the level-up screen opens (the offer rule allowed the menu: listed).
+            PauseChoice::LevelUp => {
+                stack.0.close(PAUSE);
+                open_level_up.write(mw_rpg_bevy::level_up::LevelUpAsk(mw_rpg_bevy::level_up::OfferTrigger::Menu));
+            }
             PauseChoice::Rest => {
                 stack.0.close(PAUSE);
                 open_rest.write(mw_rpg_bevy::rest::RestOpen { bed: false });
@@ -528,6 +542,83 @@ pub(crate) mod tests {
 
     /// Rest / Wait is the pause menu's second entry (no key): the menu closes and the rest screen opens, there
     /// as anywhere: no bed, no sleep rule fed, so the screen is the one the bed opens.
+    /// BG-340, the level-up end to end on the player's real sheet (the game's content): no entry before the tally is
+    /// full; filled, the HUD shows the quiet mark and the pause menu lists Level up after Resume; it opens the level-up
+    /// screen; Strength, Endurance and Luck picked by keys and confirmed raise them by `OpenMW`'s multipliers (tally 5
+    /// = x3, 10 = x5, Luck x1), health by a tenth of the new Endurance, the level by one; the tally resets and the
+    /// entry and the mark go.
+    #[test]
+    #[allow(clippy::float_cmp, reason = "exact OpenMW numbers on whole stats")]
+    fn the_pause_menu_level_up_entry_opens_the_screen_and_three_picks_apply() {
+        use mw_rpg_bevy::level_up::{LEVEL_UP, LevelUpState};
+        use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+        let Some(content) = mw_testkit::game() else { return };
+        let db = content.db.clone();
+        let mut app = app_with(move |app| {
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / 60.0)));
+            mw_rpg_bevy::stats::add(app, Some(db));
+            mw_rpg_bevy::rest::add(app);
+            mw_rpg_bevy::level_up::add(app);
+        });
+        frames(&mut app, 3);
+        let stats = app.world().resource::<mw_rpg_bevy::stats::MwStats>().clone();
+        let i = stats.table.idx.clone();
+        let base = |app: &mut App, stat| {
+            let mut q = app.world_mut().query_filtered::<&sf_stats_bevy::Stats, With<mw_game_core::player::PlayerCharacter>>();
+            q.single(app.world()).unwrap().sheet.view(&stats.table.table).base(stat)
+        };
+        let listed = |app: &mut App| {
+            let mut q = app.world_mut().query::<&PauseMenuScreen>();
+            q.single(app.world()).unwrap().model.choices()
+        };
+        tap(&mut app, KeyCode::Escape);
+        assert!(!listed(&mut app).contains(&PauseChoice::LevelUp), "no entry before the tally is full");
+        tap(&mut app, KeyCode::Escape);
+        assert!(!open(&app, PAUSE));
+
+        let (str_, end, luck) = (i.attributes[mw_stats::attr::STRENGTH], i.attributes[mw_stats::attr::ENDURANCE], i.attributes[mw_stats::attr::LUCK]);
+        let fill = vec![
+            StatOp::CounterSet { stat: i.level_progress, value: stats.gmst.level_up_total },
+            StatOp::CounterSet { stat: i.levelup_attr[mw_stats::attr::STRENGTH], value: 5.0 },
+            StatOp::CounterSet { stat: i.levelup_attr[mw_stats::attr::ENDURANCE], value: 10.0 },
+        ];
+        app.world_mut().write_message(sf_stats_bevy::StatCommand::new(StatOwner::Player(mw_game_core::player::HOST_KEY), CauseKind::Debug, fill));
+        frames(&mut app, 3);
+        assert!(app.world().resource::<LevelUpState>().menu_entry);
+        assert!(app.world().resource::<sf_ui_screens::HudMarks>().0.contains_key(LEVEL_UP), "the quiet mark");
+        let before = [str_, end, luck, i.health, i.level].map(|s| base(&mut app, s));
+
+        tap(&mut app, KeyCode::Escape);
+        assert_eq!(listed(&mut app)[..2], [PauseChoice::Resume, PauseChoice::LevelUp]);
+        tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::Enter);
+        assert!(!open(&app, PAUSE), "the menu closes");
+        assert!(open(&app, LEVEL_UP), "the level-up screen opens");
+        assert_eq!(roots(&mut app, LEVEL_UP), 1);
+        // Rows: the eight attributes in order (all below 100 at the start); focus on Strength.
+        tap(&mut app, KeyCode::Enter);
+        for _ in 0..5 {
+            tap(&mut app, KeyCode::ArrowDown);
+        }
+        tap(&mut app, KeyCode::Enter);
+        for _ in 0..2 {
+            tap(&mut app, KeyCode::ArrowDown);
+        }
+        tap(&mut app, KeyCode::Enter);
+        tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::Enter);
+        assert!(!open(&app, LEVEL_UP), "Confirm closes the screen");
+        frames(&mut app, 4);
+        assert_eq!(base(&mut app, str_), before[0] + 3.0);
+        assert_eq!(base(&mut app, end), before[1] + 5.0);
+        assert_eq!(base(&mut app, luck), before[2] + 1.0);
+        assert_eq!(base(&mut app, i.health), before[3] + (before[1] + 5.0) * stats.gmst.level_up_health_end_mult);
+        assert_eq!(base(&mut app, i.level), before[4] + 1.0);
+        assert_eq!(base(&mut app, i.level_progress), 0.0);
+        assert!(!app.world().resource::<LevelUpState>().ready);
+        assert!(!app.world().resource::<sf_ui_screens::HudMarks>().0.contains_key(LEVEL_UP), "the mark goes");
+    }
+
     #[test]
     fn the_pause_menu_rest_entry_opens_the_rest_screen() {
         let mut app = app_with(mw_rpg_bevy::rest::add);

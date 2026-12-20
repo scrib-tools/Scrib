@@ -9,14 +9,25 @@
 //!   `Slept` or `Waited`, `OpenMW` `waitdialog.cpp` `onWaitingFinished`), or any game system
 //!   ([`OfferTrigger::Asked`]). An ask the rule allows while a level is ready becomes one [`LevelUpOffered`]
 //!   (the screen opens on it).
+//! - **Screen** ([`LEVEL_UP`], `sf_ui_screens::level_up_screen`): opened on an offer, one row per stat the rule
+//!   set's `LevelingModel::offer` lists (Fluent `stat-<key>` name, base now and after, `xN` gain), the offer's pick
+//!   count; Confirm → [`LevelUpChosen`]; Back closes it and the level stays ready. The pause menu lists it while
+//!   `menu_entry` (`mw_exterior_bevy::pause_menu`, no key: CONTRIBUTING "Avoid keys").
+//! - **Cue** (`level.cue`): the HUD's quiet mark ([`HudMarks`] id [`LEVEL_UP`], `level-up-mark`) while ready, and one
+//!   toast when it becomes ready, worded for the way in the rule allows (`level-up-ready-menu`, `-sleep`, `-other`;
+//!   the sleep text is `OpenMW`'s `sLevelUpMsg` idea).
 //! - **Apply** ([`LevelUpChosen`]): the picks go to the player's sheet as `StatOp::LevelUp` (cause `Rules`); the
 //!   rule set checks them (refused picks change nothing) and resets the tally.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_log::info;
+use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
-use sf_rpg::level_up::{CUE, LevelOfferRule, OFFER_MENU, OFFER_SLEEP, OFFER_WAIT, OfferTrigger, TUNABLES as OFFER_TUNABLES};
+use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::{HudMarks, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, ScreenSystems};
+pub use sf_rpg::level_up::OfferTrigger;
+use sf_rpg::level_up::{CUE, LevelOfferRule, OFFER_MENU, OFFER_SLEEP, OFFER_WAIT, TUNABLES as OFFER_TUNABLES};
 use sf_stats_bevy::sf_stats::{CauseKind, StatIdx, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTableRes, Stats};
 use sf_tunables_bevy::TunablesAppExt;
@@ -24,6 +35,17 @@ use sf_tunables_bevy::sf_tunables::AnyDef;
 use smallvec::SmallVec;
 
 use crate::rest::RestEnded;
+use crate::stats::MwStats;
+
+/// The level-up screen's id, also the HUD mark's id.
+pub const LEVEL_UP: &str = "level_up";
+
+const SCREENS: &str = r#"
+[[define]]
+kind = "ui.screen"
+id = "level_up"
+value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "level_up" } }
+"#;
 
 /// The level-up tunables (the game catalog lists them): the framework's offer rows.
 pub const TUNABLES: &[&dyn AnyDef] = OFFER_TUNABLES;
@@ -57,6 +79,10 @@ pub struct LevelUpChosen {
     pub picks: SmallVec<[StatIdx; 3]>,
 }
 
+/// On the open screen's root: the stat of each row.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct LevelUpRows(pub Vec<StatIdx>);
+
 /// The level-up's order in `Update`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LevelUpSystems {
@@ -78,7 +104,38 @@ pub fn add(app: &mut App) {
     let _ = app.add_tunable(&OFFER_SLEEP).bind_resource(|s: &mut LevelUpSettings, v| s.0.sleep = v);
     let _ = app.add_tunable(&OFFER_WAIT).bind_resource(|s: &mut LevelUpSettings, v| s.0.wait = v);
     let _ = app.add_tunable(&CUE).bind_resource(|s: &mut LevelUpSettings, v| s.0.cue = v);
-    app.add_systems(Update, (track_ready, rest_asks, offer, apply_choice).chain().in_set(LevelUpSystems::Offer));
+    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
+        registry.0.extend_screens(&screens());
+    }
+    app.init_resource::<HudMarks>().add_message::<LevelUpScreenEvent>();
+    app.add_systems(
+        Update,
+        (
+            (track_ready, cue, rest_asks, offer, open_level_up.run_if(resource_exists::<UiRegistryRes>).run_if(resource_exists::<ScreenStackRes>))
+                .chain()
+                .in_set(LevelUpSystems::Offer)
+                .before(ScreenSystems::Spawn),
+            (host_level_up.run_if(resource_exists::<ScreenStackRes>), apply_choice).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync),
+        ),
+    );
+}
+
+fn screens() -> UiRegistry {
+    let mut db = sf_records::RecordDb::new();
+    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
+    let base = db.add_source("bevyrrowind", &[]);
+    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("level-up screen");
+    assert!(outcome.errors.is_empty(), "level-up screen: {:?}", outcome.errors);
+    UiRegistry::build(&db).0
+}
+
+fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -> String {
+    let Some(l) = l.filter(|l| l.has(key)) else { return key.to_owned() };
+    let mut fluent = FluentArgs::new();
+    for (k, v) in args {
+        fluent.set(*k, v.clone());
+    }
+    l.format(key, Some(&fluent)).into_owned()
 }
 
 /// The player's sheet is ready to level (no stats: never).
@@ -110,6 +167,38 @@ fn track_ready(
     }
 }
 
+/// The cue (module docs): the HUD mark while shown, one toast when it turns on.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn cue(
+    state: Res<LevelUpState>,
+    settings: Res<LevelUpSettings>,
+    mut marks: ResMut<HudMarks>,
+    localizer: Option<Res<UiLocalizer>>,
+    toasts: Option<ResMut<Toasts>>,
+    mut shown: Local<bool>,
+) {
+    if state.cue == *shown {
+        return;
+    }
+    *shown = state.cue;
+    let l = localizer.as_deref().map(|l| &l.0);
+    if !state.cue {
+        marks.0.remove(LEVEL_UP);
+        return;
+    }
+    marks.0.insert(LEVEL_UP.to_owned(), tr(l, "level-up-mark", &[]));
+    let key = if settings.0.menu {
+        "level-up-ready-menu"
+    } else if settings.0.sleep {
+        "level-up-ready-sleep"
+    } else {
+        "level-up-ready-other"
+    };
+    if let Some(mut toasts) = toasts {
+        toasts.push(tr(l, key, &[]));
+    }
+}
+
 /// A rest that ended → an ask (sleep or wait).
 fn rest_asks(mut ended: MessageReader<RestEnded>, mut asks: MessageWriter<LevelUpAsk>) {
     for e in ended.read() {
@@ -124,6 +213,94 @@ fn offer(settings: Res<LevelUpSettings>, state: Res<LevelUpState>, mut asks: Mes
     if let Some(trigger) = allowed {
         info!("level-up: offered ({trigger:?})");
         out.write(LevelUpOffered(trigger));
+    }
+}
+
+/// The screen's model for the player's sheet now: the rule set's offer, worded (module docs).
+pub fn screen_model(l: Option<&Localizer>, stats: &MwStats, rules: &StatRules, sheet: &Stats) -> (LevelUpScreenModel, Vec<StatIdx>) {
+    let table = &stats.table.table;
+    let view = sheet.view(table);
+    let offer = rules.0.leveling.offer(&view);
+    let rows = offer
+        .gains
+        .iter()
+        .map(|&(stat, gain)| {
+            let key = table.def(stat).key.as_str().to_owned();
+            let name = tr(l, &format!("stat-{key}"), &[]);
+            let name = if name.starts_with("stat-") { key } else { name };
+            let value = view.base(stat);
+            let text = tr(
+                l,
+                "level-up-row",
+                &[
+                    ("name", name.into()),
+                    ("value", f64::from(value).into()),
+                    ("next", f64::from(value + gain).into()),
+                    ("gain", f64::from(gain).into()),
+                ],
+            );
+            LevelUpRow { text, pickable: true }
+        })
+        .collect();
+    let level = f64::from(view.base(stats.table.idx.level) + 1.0);
+    let model = LevelUpScreenModel {
+        heading: tr(l, "level-up-heading", &[("level", level.into())]),
+        note: tr(l, "level-up-note", &[("left", i64::from(offer.picks).into())]),
+        rows,
+        picks: offer.picks,
+        confirm_label: tr(l, "level-up-confirm", &[]),
+    };
+    (model, offer.gains.iter().map(|g| g.0).collect())
+}
+
+/// An offer → the screen over the player's sheet (once; no sheet: nothing).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+fn open_level_up(
+    mut commands: Commands,
+    mut offers: MessageReader<LevelUpOffered>,
+    mut stack: ResMut<ScreenStackRes>,
+    registry: Res<UiRegistryRes>,
+    stats: Option<Res<MwStats>>,
+    rules: Option<Res<StatRules>>,
+    index: Option<Res<StatIndex>>,
+    sheets: Query<&Stats>,
+    localizer: Option<Res<UiLocalizer>>,
+) {
+    if offers.read().count() == 0 || stack.0.is_open(LEVEL_UP) {
+        return;
+    }
+    let (Some(stats), Some(rules), Some(index)) = (stats, rules, index) else { return };
+    let Some(sheet) = index.get(StatOwner::Player(HOST_KEY)).and_then(|e| sheets.get(e).ok()) else { return };
+    let (model, stats_of_rows) = screen_model(localizer.as_deref().map(|l| &l.0), &stats, &rules, sheet);
+    commands.spawn((UiScreenRoot(LEVEL_UP.into()), LevelUpScreen::new(model), LevelUpRows(stats_of_rows)));
+    if let Err(e) = stack.0.push(&registry.0, LEVEL_UP) {
+        warn!("level-up screen: {e:?}");
+    }
+}
+
+/// The screen: the note follows the picks; Confirm → [`LevelUpChosen`] and the screen closes.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn host_level_up(
+    mut events: MessageReader<LevelUpScreenEvent>,
+    mut screens: Query<(&mut LevelUpScreen, &LevelUpRows)>,
+    mut stack: ResMut<ScreenStackRes>,
+    localizer: Option<Res<UiLocalizer>>,
+    mut chosen: MessageWriter<LevelUpChosen>,
+) {
+    let l = localizer.as_deref().map(|l| &l.0);
+    for (mut screen, _) in &mut screens {
+        let left = usize::from(screen.model.picks).saturating_sub(screen.picked().len());
+        #[allow(clippy::cast_possible_wrap, reason = "at most a few picks")]
+        let note = tr(l, "level-up-note", &[("left", (left as i64).into())]);
+        if screen.model.note != note {
+            screen.model.note = note;
+        }
+    }
+    for event in events.read() {
+        let Ok((_, rows)) = screens.get(event.screen) else { continue };
+        let picks = event.picks.iter().filter_map(|&i| rows.0.get(i).copied()).collect();
+        chosen.write(LevelUpChosen { picks });
+        stack.0.close(LEVEL_UP);
     }
 }
 

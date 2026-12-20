@@ -4,6 +4,9 @@
 //! The game writes [`HudView`]; the HUD screen root ([`HudScreen`]) mirrors it, bars keyed by
 //! id. The prompt's glyph comes from the player's keymap for the last-used device and pad
 //! family, so a rebind or a pad pick-up relabels it the same frame.
+//!
+//! Quiet marks ([`HudMarks`]): any system shows a short line in the top-right corner while a state lasts (a level-up
+//! ready); keyed by id, in id order, one muted text each (`.sf-hud-mark.<id>`).
 
 use bevy_ecs::prelude::*;
 use bevy_picking::Pickable;
@@ -94,6 +97,10 @@ pub struct HudView {
     pub prompt: Option<UsePrompt>,
 }
 
+/// The HUD's quiet marks (module docs): id → text, shown in id order while listed. Any system writes its own id.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct HudMarks(pub std::collections::BTreeMap<String, String>);
+
 /// On the HUD screen's root (a `UiScreenRoot` on the HUD layer): builds and syncs the HUD.
 #[derive(Component, Clone, Copy, Debug, Default)]
 #[require(Node)]
@@ -118,6 +125,8 @@ pub struct HudParts {
     ring_fill: Entity,
     list: Entity,
     shown: Option<(HudView, [Option<String>; 2])>,
+    marks: KeyedChildren<String>,
+    marks_shown: Option<HudMarks>,
 }
 
 impl HudParts {
@@ -157,6 +166,10 @@ impl HudParts {
     /// The hold list (one text child per row, in order).
     pub fn list(&self) -> Entity {
         self.list
+    }
+
+    pub fn mark(&self, id: &str) -> Option<Entity> {
+        self.marks.get(&id.to_owned())
     }
 
     pub fn crosshair(&self) -> Entity {
@@ -250,6 +263,7 @@ pub(crate) fn spawn_hud(
             .id();
         let [prompt_glyph, prompt_text, secondary_glyph, secondary_text, ring, ring_fill, list] =
             spawn_prompt_parts(&mut commands, root, prompt, &colors);
+        let marks = spawn_marks(&mut commands, root);
         commands.entity(root).insert(HudParts {
             bars: KeyedChildren::new(bars),
             compass_heading,
@@ -263,6 +277,8 @@ pub(crate) fn spawn_hud(
             ring_fill,
             list,
             shown: None,
+            marks: KeyedChildren::new(marks),
+            marks_shown: None,
         });
     }
 }
@@ -530,4 +546,46 @@ fn update_bar_row(world: &mut World, row: Entity, label: &str, current: f32, max
             bar.set_if_neq(StatBar { current, max, kind });
         }
     }
+}
+
+/// [`HudMarks`] → one muted text per mark, in id order (written only when the marks change).
+pub(crate) fn sync_hud_marks(mut commands: Commands, marks: Option<Res<HudMarks>>, colors: Res<ScreenColors>, mut huds: Query<&mut HudParts>) {
+    let marks = marks.map(|m| m.clone()).unwrap_or_default();
+    for mut hud in &mut huds {
+        let hud = &mut *hud;
+        if hud.marks_shown.as_ref() == Some(&marks) {
+            continue;
+        }
+        hud.marks.sync(&mut commands, marks.0.keys().cloned(), |commands, id| {
+            let mark = commands.spawn((label("sf-hud-mark", "", &colors), Pickable::IGNORE)).id();
+            commands.entity(mark).insert(UiClass(format!("sf-hud-mark {id}")));
+            mark
+        });
+        for (id, text) in &marks.0 {
+            if let Some(e) = hud.marks.get(id) {
+                commands.entity(e).insert((Text::new(text.clone()), TextColor(colors.muted)));
+            }
+        }
+        hud.marks_shown = Some(marks.clone());
+    }
+}
+
+/// The quiet marks' column, top right ([`HudMarks`]).
+fn spawn_marks(commands: &mut Commands, root: Entity) -> Entity {
+    commands
+        .spawn((
+            part("sf-hud-marks"),
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(16.0),
+                top: Val::Px(16.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FlexEnd,
+                row_gap: Val::Px(4.0),
+                ..Node::default()
+            },
+            Pickable::IGNORE,
+            ChildOf(root),
+        ))
+        .id()
 }

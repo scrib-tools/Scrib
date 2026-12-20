@@ -37,6 +37,8 @@
 //!   Choices go out as [`DeathScreenEvent`]s.
 //! - [`rest_screen`]: the rest and wait window over an app-filled [`RestScreenModel`] (hours, Rest / Wait / Cancel);
 //!   choices go out as [`RestScreenEvent`]s.
+//! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
+//!   the picks go out as a [`LevelUpScreenEvent`].
 //! - [`main_menu`]: the main (title) menu over an app-filled [`MainMenuModel`]: app-defined
 //!   entries (id, label, enabled), title image and background slots, an optional quit entry
 //!   that asks first. Choices go out as [`MainMenuEvent`]s; the screen never closes itself.
@@ -68,6 +70,7 @@ pub mod options;
 pub mod pause_menu;
 pub mod death_screen;
 pub mod rest_screen;
+pub mod level_up_screen;
 pub mod replies;
 pub mod saveload;
 pub mod service_list;
@@ -96,7 +99,7 @@ pub use container::{
     ContainerScreen, ContainerSide,
 };
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
-pub use hud::{HudBar, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
+pub use hud::{HudBar, HudMarks, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
 pub use journal::{JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin};
 pub use keybinds::{KeybindsFocus, KeybindsScreen};
@@ -113,6 +116,7 @@ pub use options::{
 };
 pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
+pub use level_up_screen::{LevelUpPart, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, LevelUpScreenParts};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
     PauseChoice, PauseEntry, PauseMenuEvent, PauseMenuFocus, PauseMenuModel, PauseMenuParts,
@@ -171,6 +175,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<PauseMenuEvent>()
             .add_message::<DeathScreenEvent>()
             .add_message::<RestScreenEvent>()
+            .add_message::<LevelUpScreenEvent>()
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
@@ -183,6 +188,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(pause_menu::on_pause_menu_part)
             .add_observer(death_screen::on_death_screen_part)
             .add_observer(rest_screen::on_rest_screen_part)
+            .add_observer(level_up_screen::on_level_up_screen_part)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(options::on_options_part)
             .add_observer(options::on_options_slider)
@@ -255,7 +261,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen, level_up_screen::spawn_level_up_screen),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -272,7 +278,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input, level_up_screen::level_up_screen_input),
                     main_menu::main_menu_input,
                     options::options_input,
                 )
@@ -285,7 +291,7 @@ impl Plugin for SfScreensPlugin {
                 (
                     dialogue::sync_dialogue,
                     dialogue::scroll_dialogue,
-                    hud::sync_hud,
+                    (hud::sync_hud, hud::sync_hud_marks),
                     replies::tick_reply_panel,
                     replies::sync_reply_panel,
                     keybinds::sync_keybinds,
@@ -295,7 +301,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen, level_up_screen::sync_level_up_screen),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

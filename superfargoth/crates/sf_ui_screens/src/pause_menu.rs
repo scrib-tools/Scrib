@@ -41,6 +41,9 @@ const PAUSE_WIDTH: f32 = 280.0; // tunables: const (UI layout width, px)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PauseChoice {
     Resume,
+    /// Opens the app's level-up screen. Not in [`PauseChoice::ALL`]: the app lists it only while a level is ready
+    /// (and its offer rule allows the menu), right after Resume.
+    LevelUp,
     /// Opens the app's rest / wait screen (the app closes this menu, then opens it).
     Rest,
     Save,
@@ -52,7 +55,7 @@ pub enum PauseChoice {
 }
 
 impl PauseChoice {
-    /// Every entry, in the default order (Morrowind/OpenMW put the ways out last).
+    /// Every always-listed entry, in the default order (Morrowind/OpenMW put the ways out last); `LevelUp` is listed by the app.
     pub const ALL: [Self; 7] = [
         Self::Resume,
         Self::Rest,
@@ -71,6 +74,7 @@ impl PauseChoice {
     fn label(self, labels: &ScreenLabels) -> &str {
         match self {
             Self::Resume => &labels.resume,
+            Self::LevelUp => &labels.pause_level_up,
             Self::Rest => &labels.pause_rest,
             Self::Save => &labels.pause_save,
             Self::Load => &labels.pause_load,
@@ -84,6 +88,7 @@ impl PauseChoice {
     fn class(self) -> &'static str {
         match self {
             Self::Resume => "resume",
+            Self::LevelUp => "level-up",
             Self::Rest => "rest",
             Self::Save => "save",
             Self::Load => "load",

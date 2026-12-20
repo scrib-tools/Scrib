@@ -293,6 +293,7 @@ main-menu-quit = Quit
 ## Pause menu (sf_ui_screens pause_menu.rs; mw_exterior_bevy pause_menu.rs localizes these):
 ## the entry back to the front end and its question.
 pause-main-menu = Main menu
+pause-level-up = Level up
 pause-rest = Rest / Wait
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 
@@ -396,3 +397,25 @@ rest-hours = { $hours ->
     [one] { $hours } hour
    *[other] { $hours } hours
 }
+
+# The level-up (mw_rpg_bevy::level_up): the screen, the HUD mark and the one message when it becomes ready.
+level-up-heading = Level { $level }
+level-up-note = { $left ->
+    [0] Confirm to advance.
+    [one] Choose 1 more attribute.
+   *[other] Choose { $left } more attributes.
+}
+level-up-row = { $name }   { $value } → { $next }   ×{ $gain }
+level-up-confirm = Confirm
+level-up-mark = Ready to advance
+level-up-ready-menu = You are ready to advance. Level up from the menu.
+level-up-ready-sleep = You should rest and meditate on what you've learned.
+level-up-ready-other = You are ready to advance.
+stat-strength = Strength
+stat-intelligence = Intelligence
+stat-willpower = Willpower
+stat-agility = Agility
+stat-speed = Speed
+stat-endurance = Endurance
+stat-personality = Personality
+stat-luck = Luck
