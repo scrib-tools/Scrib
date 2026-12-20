@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-20 Security skill-use seam (BG-341): the crime host's `LockSkillUsed` (player, skill, attempt) becomes a Security `UseSkill` with the SKIL use kind of the attempt (`mw_crime_bevy::security_uses`); nothing writes it until the pick and probe sessions (LW11a). Test `a_successful_pick_or_probe_trains_security` (made-up attempts).
 - 2026-12-20 A successful spell cast trains its school (BG-341, `Spellcast_Success`): the player's cast of a SPEL of type Spell without the always-succeeds flag uses the school the cast chance picks (`mw_effects::spell_school`, the weakest school, same choice as OpenMW `calcSpellBaseSuccessChance`); powers train nothing. `mw_rpg_bevy::cast::spell_skill_uses`; test `a_successful_spell_cast_trains_its_school_once`.
 - 2026-12-20 Skill use fixes (BG-341): Security use kinds follow the SKIL record (pick 1, probe 0; the framework's `sf_crime::SkillUse` now names the attempt, the game maps it in `mw_crime::security_use_kind`); a blow that dealt no damage no longer trains armour (OpenMW `healthDamage > 0`). Tests `security_use_kinds_follow_the_skill_record`, `a_scripted_fight_counts_its_skill_uses`.
 - 2026-12-20 No verbs while down (BG-344): a player knocked down (current move `Owner::Physics`, `ActionRules::down`) is offered no interaction verb and sees no prompt; test `a_player_whose_body_is_down_is_offered_nothing`.

@@ -331,3 +331,39 @@ fn a_broken_dropped_piece_takes_its_stolen_mark_only_when_all_pieces_are_stolen(
     // One piece, stolen: no mark left.
     assert!(stolen_shrink(&blob(&[lot(1, 5)]), 1).is_empty());
 }
+
+/// The skill-use seam (a made-up attempt: no pick or probe action yet): the host's
+/// [`LockSkillUsed`] for the host player becomes one `UseSkill` of that stat with the SKIL use
+/// kind of the attempt (pick 1, probe 0); another player's does nothing here.
+#[test]
+fn a_successful_pick_or_probe_trains_security() {
+    use sf_crime::{AttemptKind, SkillUse};
+    use sf_stats_bevy::sf_stats::{StatIdx, StatOp, StatOwner};
+
+    #[derive(Resource, Default)]
+    struct Sent(Vec<(StatOwner, StatOp)>);
+    fn collect(mut cmds: MessageReader<StatCommand>, mut sent: ResMut<Sent>) {
+        for c in cmds.read() {
+            sent.0.extend(c.ops.iter().map(|op| (c.owner, op.clone())));
+        }
+    }
+    let mut app = App::new();
+    app.add_message::<LockSkillUsed>()
+        .add_message::<StatCommand>()
+        .init_resource::<Sent>()
+        .add_systems(Update, (security_uses, collect).chain());
+    let security = sf_crime::StatId(7);
+    for (player, attempt) in [(PlayerId::HOST, AttemptKind::Pick), (PlayerId::HOST, AttemptKind::Probe), (PlayerId::new(1).unwrap(), AttemptKind::Pick)] {
+        app.world_mut().write_message(LockSkillUsed { player, skill: SkillUse { skill: security, attempt }, tick: 0 });
+    }
+    app.update();
+    let hero = StatOwner::Player(HOST_KEY);
+    let skill = StatIdx(7);
+    assert_eq!(
+        app.world().resource::<Sent>().0,
+        vec![
+            (hero, StatOp::UseSkill { skill, use_kind: 1, scale: 1.0 }),
+            (hero, StatOp::UseSkill { skill, use_kind: 0, scale: 1.0 }),
+        ]
+    );
+}

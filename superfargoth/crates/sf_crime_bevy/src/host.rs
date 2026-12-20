@@ -20,7 +20,8 @@
 //! - **Fixed tick** ([`CrimeHostSystems::Apply`], after `BashSystems::Land`), in order: the gate's
 //!   settlements ([`LockChanged`], [`TrapSprung`]); `Bashed` blows on locks as `Force`;
 //!   [`LockRequest`]s (`Force`, `Open` spell, `Lock` spell; picking and probing are `LW11`);
-//!   [`CrimeCommand`]s (script `Lock`/`Unlock`: no offence); every [`LockAttempted`]; trespass and
+//!   [`CrimeCommand`]s (script `Lock`/`Unlock`: no offence); every [`LockAttempted`] (a pick or probe
+//!   that earned a skill use also as [`LockSkillUsed`], for the game's stats); trespass and
 //!   vandalism as [`OffenceAttempted`] for the player; then [`ItemTaken`] (lot + theft offence),
 //!   [`StolenConfiscated`] (the victim takes its goods back, then a theft offence), [`HeldChanged`]
 //!   (reconcile: a clamp, so after the moves) and the daily cooling, each change as [`StolenChanged`]. Then
@@ -39,7 +40,7 @@ use sf_coords::WorldPos;
 use sf_crime::{
     ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, Gate, LockConfig, LockOutcome, LockRules, LockState,
     MerchantView, NoFences, ObjectLaw, ObjectLawSave, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
-    PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, StandardLockRules, StandardOwnership, StandardUse, StolenLedger,
+    PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, SkillUse, StandardLockRules, StandardOwnership, StandardUse, StolenLedger,
     StolenRefusal, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
     JurisdictionId, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
     stolen_veto,
@@ -480,6 +481,16 @@ pub struct LockAttempted {
     pub tick: u64,
 }
 
+/// Host to the game: a player's successful pick or probe earned a skill use (`Attempt::skill`,
+/// crime-locks.md "skill use through its skill-use seam"). The game maps the attempt to its stat
+/// op (the skill's use kind is the game's). Written by the pick and probe sessions (`LW11a`).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LockSkillUsed {
+    pub player: PlayerId,
+    pub skill: SkillUse,
+    pub tick: u64,
+}
+
 /// Host to clients: the stolen count of `item` a player carries now.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct StolenChanged {
@@ -556,6 +567,7 @@ impl Plugin for CrimeHostPlugin {
             .add_message::<LockChanged>()
             .add_message::<TrapSprung>()
             .add_message::<LockAttempted>()
+            .add_message::<LockSkillUsed>()
             .add_message::<StolenChanged>()
             .add_message::<OffenceAttempted>()
             .init_resource::<CrimeReportSettings>()

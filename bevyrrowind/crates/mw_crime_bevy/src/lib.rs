@@ -55,7 +55,7 @@ use mw_crime::{MwOffence, RefLaw, STOLEN_GOODS, clean, is_gold, merchant_view};
 use mw_rpg_bevy::dialogue::SaleVetoed;
 use mw_rpg_bevy::inventory::move_stack;
 use mw_rpg_bevy::item_drop::LooseMark;
-use mw_game_core::player::{PlayerBody, PlayerCharacter};
+use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_rpg::StolenVet;
 use mw_rpg_bevy::dialogue::{DialogueSheets, Rpg};
 use mw_rpg_bevy::inventory::{ItemsTaken, TakenSource};
@@ -64,7 +64,7 @@ use sf_coords::WorldPos;
 use sf_crime::{CONFISCATE_LABEL, Confiscated, Lot, Owner, OwnerKey, PlaceView, StandardLockRules, StolenRefusal, VerbClass};
 use sf_crime_bevy::{
     CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView, HeldChanged, HostOffences,
-    ItemTaken, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
+    ItemTaken, LockSkillUsed, ObjectLaws, OffenceAttempted, StolenConfiscated, StolenLedgers, TakenFrom,
 };
 use sf_ids::PlayerId;
 use sf_interaction::VERB_OPEN;
@@ -225,7 +225,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
             FixedUpdate,
             (sync_view, forward_takes, confiscate_vetoed, reconcile_held).chain().before(CrimeHostSystems::Apply),
         )
-        .add_systems(FixedUpdate, (publish_vet, log_offences).after(CrimeHostSystems::Apply))
+        .add_systems(FixedUpdate, (publish_vet, log_offences, security_uses).after(CrimeHostSystems::Apply))
         .add_systems(
             FixedUpdate,
             bounty::sync_bounties
@@ -508,5 +508,22 @@ pub fn reconcile_held(
         if held < ledger.stolen_count(item) {
             out.write(HeldChanged { player: PlayerId::HOST, item: item.clone(), held });
         }
+    }
+}
+
+/// A successful pick or probe trains the host player's Security ([`LockSkillUsed`]: the skill the
+/// lock rules named, the SKIL use kind of the attempt, [`mw_crime::security_use_kind`]; `OpenMW`
+/// `security.cpp:68,119`). Other players' uses wait for co-op stats.
+pub fn security_uses(mut used: MessageReader<LockSkillUsed>, mut out: MessageWriter<StatCommand>) {
+    for u in used.read() {
+        if u.player != PlayerId::HOST {
+            continue;
+        }
+        let op = sf_stats_bevy::sf_stats::StatOp::UseSkill {
+            skill: sf_stats_bevy::sf_stats::StatIdx(u.skill.skill.0),
+            use_kind: mw_crime::security_use_kind(u.skill.attempt),
+            scale: 1.0,
+        };
+        out.write(StatCommand::new(sf_stats_bevy::sf_stats::StatOwner::Player(HOST_KEY), sf_stats_bevy::sf_stats::CauseKind::Rules, vec![op]));
     }
 }
