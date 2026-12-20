@@ -63,6 +63,9 @@ skill loss, one island-wide bounty; witnesses walk to report there too (owner 20
    term (A5) sets the sweet-spot window and jam rate, tier the break chance; only a data `Impossible` flag refuses;
    five tier labels on the prompt. Host-seeded sweet spot, client input stream, host re-simulates. Roll = Classic and
    an "auto" setting. Pickpocket takes the same shape (KCD2 timer, risk from victim awareness; Classic roll).
+   **Amended 2026-12-20 (owner, DECISIONS "Lockpicking"):** minigame kinds are data records naming a Rust solver, chosen
+   per lock, tool or slot; the roll is the first kind (auto, Classic); mastery banks automatic steps and keeps progress
+   on a broken pick; leaving is free and the spot stays; one Normal / Simplified / Auto option (crime-locks.md).
 10. **Outcome noise** (UE `ReportNoiseEvent`, KCD2; §3b): `sf_crime_bevy` emits `NoiseEvent` for failed and snapped
     picks, sprung traps, forced locks; IN18 keeps physical noise (impacts, doors). Open spell is quiet.
 11. **Ownership extras** (KCD2, Skyrim; §4): ledger reconcile **plus cool-down** in Modern, permanent in Classic;
@@ -102,11 +105,14 @@ the prompt shows owned, stolen, tier, trapped; Arrille refuses the stolen goods.
 | LW3 | `LockState`(+hp), `TrapState`, gate, `LockRules` pick/probe/force, `Roll`, trespass | `sf_crime` | LW0c | exact, seeded; **done 2026-11-29** (ff86e6af) |
 | A0 | Reference owner/lock/key/trap fields, load rule, `MwCrimeGmst` | `mw_crime`, `mw_world` | LW3 | exact; real-install counts; **done 2026-11-29** (ba801929) |
 | A1 | `isOwned`, `isAllowedToUse`, Classic stolen map, services veto | `mw_crime` | LW1, A0 | exact vs OpenMW; **done 2026-11-29** (02df724a) |
-| A5 | `pickLock`/`probeTrap` terms, keys, traps, Open spell, `Lock`/`Unlock` (DQ-7) | `mw_crime` | LW3, A0 | exact vs `security.cpp` |
+| A5 | `MwLockRules`: `pickLock`/`probeTrap` terms, mastery ranks (Security use kinds mapped 2026-12-20, 3eed9213; keys, traps, Open spell, `Lock`/`Unlock` already built in LW6) | `mw_crime` | LW3, A0 | exact vs `security.cpp`; next (1 of 6) |
 | LW6 | Host: requests/events, gate before IN31 default, take, veto, `LockChanged` | `scb` | LW1, LW3, IN31 | headless, two players; **done 2026-11-29** (5f058653) |
 | LW7 | `sf/crime` save: lock/trap overlay, ledger | `scb`, `sf_save_bevy` | LW6 | round trip, goldens; **done 2026-12-01** (6d556dde) |
-| LW11 | Lock minigame: seeded sweet spot, window from `PickIn`, jam/snap, input stream | `sf_crime`, `ui` | LW6, Q1 | re-simulation; owner LW-2 |
-| LW8 | `InteractPrompt`: owned, stolen count, tier label, trapped | `ui` | LW6, A5 | exact vs rules; owner LW-1 |
+| LW11a | Challenge kinds as records (`sf.challenge.kind`/`.slot`), solver registry, `roll` kind, `Pick`/`Probe` sessions, `pick`/`probe` verbs, seeds per object; synthetic `level-locks` | `sf_crime`, `scb` | A5, LW6 | kinds-as-data tests, `Busy`, reachability; owner LW-1 |
+| LW8 | `InteractPrompt`: owned, stolen count, tier label, trapped, "Requires a key" | `ui` | LW11a | exact vs rules; owner LW-1 |
+| LW11b | `sweet_spot` solver + view: notches, window from `term01`, jam/snap, host steps the input stream | `sf_crime`, `sf_rpg_ui` | LW11a | same inputs same events; owner LW-2 |
+| LW11c | Mastery: `LockRules::mastery`, automatic steps, a broken pick keeps progress, "sure" on the prompt | `sf_crime`, `scb` | LW11b | exact; owner LW-9 |
+| LW11d | One Normal / Simplified / Auto option per player (`ui.setting`), `simplified` patches | `scb`, `ui` | LW11c | override test; owner LW-9 |
 
 IN37 (interaction) lands the bash on `LockRequest::Force` once LW6 exists.
 
@@ -179,7 +185,8 @@ AI43 (`Wanted` spread at gossip speed) and AI44 reputation complete it.
   "nearest awareness"; (2) `DetectIn.factors: VisibilityFactors` replaces `light: Option<f32>` (ai.md "Light
   exposure", AI8d); (3) Classic = one seeded roll per sight check in `sf_ai`, `roll` leaves `DetectIn`; (5) observer
   differences come from `PerceptionProfile`/states (AI0g), `ObserverView` carries no duty or mood.
-- **LW0c** "Locks and traps": decisions 8-10 with the IN33/IN37/DQ-7 contract. **LW0d**: decisions 7, 11, 12, build
+- **LW0c** "Locks and traps": decisions 8-10 with the IN33/IN37/DQ-7 contract. **LW0g** (2026-12-20, done):
+  crime-locks.md "The pick seam" rewritten for decision 9's amendment, build plan A5 -> LW11a -> LW8 -> LW11b-d. **LW0d**: decisions 7, 11, 12, build
   plan, answered questions. **LW0e** crime-adapter: A2 at delivery, A6 into MA5, options table, questions 1, 2, 4.
 - Other lanes: world-reactions AI22 on `ReportState` (AI lane); IN27/IN29 adopt decision 8.
 

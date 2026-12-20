@@ -1,7 +1,9 @@
 # Locks and traps (`sf_crime`, `sf_crime_bevy`, `sf_rpg_ui`)
 
 Status: spec written 2026-11-26 (LW0c: moved out of [crime.md](crime.md), rewritten for the
-[crime roadmap](../../../docs/roadmaps/crime.md) decisions 8, 9 and 10); nothing built. Part of the crime system: shares
+[crime roadmap](../../../docs/roadmaps/crime.md) decisions 8, 9 and 10); LW3, LW6, LW7 built 2026-11-29..12-01; "The pick
+seam" rewritten 2026-12-20 (LW0g) for the owner's lockpicking answers (DECISIONS "Lockpicking"; research
+`docs/research/locks-2026-12-20/`), its slices not built. Part of the crime system: shares
 its crates, `ObjectLaw`, `OffenceAttempt`, co-op rules and the `sf/crime` save section. Meets the activation pipeline
 of [interaction.md](interaction.md) "Activation contract" (as built: `sf_interaction_bevy/src/activate.rs`). Morrowind
 numbers: [crime-adapter.md](../../../bevyrrowind/docs/specs/crime-adapter.md) "Locks and traps (A5)".
@@ -10,8 +12,11 @@ numbers: [crime-adapter.md](../../../bevyrrowind/docs/specs/crime-adapter.md) "L
 > **Agent summary.** Crime owns the lock (`LockState { level, locked, key, hp, broken, impossible }`), the trap
 > (`TrapState`), keys, `LockRules` (pick, probe, force), `LockRequest` / `LockOutcome`, the trespass hook and the
 > lock and trap overlay in `sf/crime`. Interaction owns the door. A gate system in `ActivationSystems::Gates` refuses
-> an open with `Locked` or `TrapSprung`; `pick` and `probe` verbs become `LockRequest`s. Picking goes through one seam,
-> `LockInteraction { Roll | Minigame }`, with one `LockOutcome`. Outcomes make noise through `NoiseEvent`.
+> an open with `Locked` or `TrapSprung`; `pick` and `probe` verbs become `LockRequest`s. Picking and probing go through one
+> seam: a minigame is a challenge kind, a data record (`sf.challenge.kind`) naming a Rust solver; every kind takes the
+> same `ChallengeStart` and gives the same closed result set; the chance roll is the first kind ("auto", Classic).
+> Mastery and the per-player Normal / Simplified / Auto option act through the start inputs. Outcomes make noise
+> through `NoiseEvent`.
 <!-- /agent-summary -->
 
 ## Goal
@@ -31,6 +36,8 @@ physical noise (IN18), the trap's effect (effects.md `Inflict`), perception (ai.
   `sf_ids` seeded rolls, `sf_save_bevy` sections.
 - **Industry** ("Industry comparison"): a sweet-spot minigame scaled by skill (Skyrim, KCD2), an auto option
   (Oblivion), loud failures (KCD2), forced entry as a crime.
+- **Pluggable minigames** (`docs/research/locks-2026-12-20/swappable-seam.md`): no engine or open-source RPG with a
+  swappable challenge layer found; Foundry VTT "Lock Picking" names a minigame per lock; seeded replay is the host check.
 
 ## Ownership split (decision 8)
 
@@ -98,12 +105,14 @@ pub enum LockOutcome { Unlocked, Failed, Jammed, ToolBroken, Impossible, Disarme
                        Damaged { hp_left: u32 }, Forced, Busy }
 ```
 
-Requests ride the command stream; the host checks reach, tool and uses. `LockRules` is pure; every roll seeds from (player, object, attempt, tick), splitmix64 as services SV1:
+Requests ride the command stream; the host checks reach, tool and uses. `LockRules` is pure; rolls seed per object
+("Leaving and returning"), splitmix64 as services SV1:
 
-- `pick_term(&PickIn) -> f32`: the adapter's ported skill term (Morrowind `pickLock`'s `x`).
-- `pick_chance(&PickIn) -> Chance { Impossible | Percent(f32) }`: the Roll model.
-- `window(&PickIn) -> Window { width_deg: f32, jam_s: f32 }`: sweet-spot width and jam time, from `pick_term`.
+- `pick_term(&PickIn) -> f32`: the adapter's ported skill term (Morrowind `pickLock`'s `x`); `term01` = it over
+  `lock.term_full`, clamped 0..=1, is what a challenge kind reads.
+- `pick_chance(&PickIn) -> Chance { Impossible | Percent(f32) }`: the `roll` kind.
 - `tier(level) -> LockTier` and `snap_chance(LockTier) -> f32`: five labels; break chance per jam.
+- `mastery(&PickIn) -> LockTier`: the picker's rank, `pick_term` against `lock.mastery_levels` ("Mastery").
 - `probe_chance(&ProbeIn)`, `force(&LockState, damage) -> (LockState, LockOutcome)`, `open_spell(&LockState, magnitude)`,
   `tool_wear(&Tool) -> u32`, `skill_use(LockOutcome) -> Option<StatOp>`, `max_hp(level)`.
 
@@ -122,26 +131,124 @@ culprit: UserKey, result: BashResult { lock_damage: u32, .. }, tick, .. })` (int
 `Damaged`, at 0 the lock is `Forced` (`broken`, unlocked). `impossible` locks take no damage. The hit's impact sound is
 IN18's; the lock giving way is crime's noise.
 
-## The pick seam (decision 9)
+## The pick seam (decision 9, rewritten 2026-12-20)
 
-`LockInteraction { Roll | Minigame }`: two front ends, one `LockOutcome`. Classic presets use `Roll`; Modern uses
-`Minigame` by default, with an "auto" setting that rolls instead. Probe stays a roll in every preset.
+Owner 2026-12-20 (DECISIONS "Lockpicking"; shape A of `docs/research/locks-2026-12-20/swappable-seam.md` §5-6): a minigame
+is a **challenge kind**, a data record; Rust holds only the solver of each mechanic. Every kind takes the same start and
+gives the same results, so the lock rules (who may try, wear, noise, trespass, skill use) never know which kind ran. The
+chance roll is the first kind: "auto" and Classic pick it. Probe goes through the same seam.
 
-- **Roll** (Classic, auto): `pick_chance` against the seeded roll; one attempt costs `tool_wear`. Classic keeps the
-  ported rule's `Impossible` (Morrowind `x <= 0`). Auto in Modern floors the chance at `lock.auto_min_chance`, so only
-  the data flag refuses.
-- **Minigame** (Modern default; feel owner 2026-11-26 Q1: rotate to a sweet spot, Skyrim and KCD2): the host
-  opens a `PickSession { object, tool, seed, window }` and sends the seed and window to the client. The sweet spot is
-  an angle from the seed. The client sends a `PickInput { tick, angle, turning }` stream; the host re-simulates it with
-  `simulate(&PickSession, &[PickInput]) -> LockOutcome` and its result is final. Turning outside the window for
-  `jam_s` jams: one jam costs `tool_wear`, then `snap_chance(tier)` may snap the pick (`ToolBroken`). Inside the window
-  the lock turns (`Unlocked`). The ported term only widens or narrows the window and slows jams; a low skill makes a
-  lock hard, never refused. Only `impossible` (keyed-only doors) refuses: the prompt says "Requires a key".
-- **Prompt** (LW8): the tier label (Novice, Apprentice, Adept, Expert, Master) from `tier(level)`, never the raw level;
-  hidden when `level == 0`. It is built from the same rules, so it cannot disagree with the outcome.
-- **Net:** solo runs the same path locally. One session per object: a second player gets `Busy`.
+### Kinds and slots are records
 
-Pickpocket reuses this shape (decision 9; crime.md "Stealth and detection").
+`sf.challenge.kind` and `sf.challenge.slot` (`sf_crime::register_kinds`), read through `sf_vfs`/`sf_mods` like every
+record; defaults in `superfargoth/base/framework/records/challenges.ron`, patched by a game or mod. Live in a dev build;
+an open session keeps the kind it started with.
+
+```ron
+define(kind: "sf.challenge.kind", id: "sweet_spot", value: (solver: "sweet_spot", view: Some("sweet_spot"), fallback: "roll",
+    params: { "window_min_deg": 6, "window_max_deg": 40, "partial_deg": 15, "turn_s": 1.0, "jam_s": 0.6,
+              "notches.novice": 1, "notches.apprentice": 1, "notches.adept": 2, "notches.expert": 2, "notches.master": 3 },
+    simplified: { "window_scale": 2.0, "break_scale": 0.0, "hold_to_turn": 0 })),
+define(kind: "sf.challenge.slot", id: "lock.pick", value: (default: "sweet_spot", auto: "roll")),
+```
+
+- **Params** are named numbers; each solver declares them with unit, range and default (`ParamDef`, shaped like a
+  tunable's declaration); unknown or out of range: a load warning, the default used. Values above: Guess. `simplified`
+  patches `params` (`window_scale` multiplies the window, `break_scale` the break chance).
+- **Which kind runs**, first found: the lock's `challenge` field (per-lock kinds, e.g. a Dwemer puzzle, owner
+  2026-12-20; Morrowind sets none), the tool item's, the slot's `default`. No registered solver, or no `view` on the
+  client: its `fallback`; every chain ends in `roll` (a cycle is a load error).
+- **Slots** are the uses: `lock.pick`, `lock.probe` (`roll` in every preset); later `pickpocket`, `trap.disarm`. A preset patches a slot
+  (Classic, Stage 5: `lock.pick` default `roll`).
+- **One more needs a file:** a wider spot, a five-notch lock, a kind that never snaps. A new mechanic (tumblers, a
+  puzzle) needs a Rust solver and a view from a plugin (no foreign code at run time; Lua parked).
+
+### The contract
+
+`sf_crime::challenge` names no lock; it moves unchanged to `sf_challenge` when pickpocket is its second user (research §6).
+
+```rust
+pub struct ChallengeStart {          // the same for every kind
+    pub kind: RecordId, pub rules_version: u64, // hash of kind record + solver version
+    pub seed: u64,                   // per object ("Leaving and returning")
+    pub rank: u8,                    // difficulty 0..=4: the lock's tier (pickpocket: the victim's)
+    pub term01: f32, pub tools: u32, // skill term 0..=1; uses left on the held tool item
+    pub break_chance: f32,           // per jam, `LockRules::snap_chance(tier)`
+    pub keep_on_break: f32, pub auto_steps: u8, // mastery
+    pub mode: ChallengeMode,         // Normal | Simplified (Auto swaps the kind)
+}
+pub struct ChallengeInput { pub tick: u32 /* since start */, pub axes: [i16; 2], pub buttons: u8 }
+pub enum ChallengeEvent { Jam, Snap, Step { done: u8, of: u8 } }
+pub enum ChallengeEnd { Success, Abort, OutOfTools }
+pub trait ChallengeSolver: Send + Sync {
+    fn params(&self) -> &'static [ParamDef];
+    fn start(&self, s: &ChallengeStart, p: &Params) -> SolverState;    // plain serde data
+    fn step(&self, st: &mut SolverState, s: &ChallengeStart, p: &Params, input: Option<&ChallengeInput>,
+            events: &mut Vec<ChallengeEvent>) -> Option<ChallengeEnd>;  // once per fixed tick
+    fn progress(&self, st: &SolverState) -> f32;                        // 0..=1
+}
+```
+
+- **Pure, fixed-step:** fixed-point or integer maths, no clock, rolls from splitmix64 (seed, tick): same start and inputs,
+  same events on every machine. Axes and buttons: stick and mouse send the same stream.
+- **Registry:** `ChallengeSolvers` (`sf_crime_bevy`, id to `Arc<dyn ChallengeSolver>`), filled by plugins (`roll`,
+  `sweet_spot`); views in `sf_rpg_ui` by the same id. Trait objects, not `run_system_cached` (keyed by type; research §3).
+- **Results, closed** (kinds are open). Events: `Jam` = `Jammed`, one tool use, noise `lock.pick_fail`; `Snap` =
+  `ToolBroken`, noise `lock.pick_snap`, progress kept by `keep_on_break`, the next tool of the same item is readied;
+  `Step` = a notch set, quiet. Ends: `Success` = `Unlocked` (probe: `Disarmed`) and the skill use; `Abort` = no outcome,
+  no wear, no noise; `OutOfTools` = `Failed`. Pickpocket later maps the same set to its own outcomes.
+
+### The first two kinds
+
+- **`roll`** (Classic, auto, probe): no input; one step runs `pick`/`probe` of `lock.rs` (as built) on the seeded roll
+  and costs one use. `RollMode::Classic` keeps the ported `Impossible`; auto floors at `lock.auto_min_chance`.
+- **`sweet_spot`** (Modern default; Skyrim, KCD2; owner 2026-11-26 Q1): axis 0 aims the pick, button 0 turns the
+  cylinder. Each notch's spot angle comes from the seed; its window lerps `window_min_deg..window_max_deg` by `term01`
+  (low skill: hard, never refused). Turning inside the window sets the notch after `turn_s`; within `partial_deg` beyond
+  it the cylinder turns part way and jams; further out it jams at once. Holding against a jam for `jam_s` is a `Jam`,
+  which `break_chance` may make a `Snap`. Letting go springs back to the last set notch; `notches.<tier>` open the
+  lock. Every cue is seen and heard (no information by sound alone: Game Accessibility Guidelines, `minigames.md`).
+
+### Mastery (owner 2026-12-20: both)
+
+`LockRules::mastery` gives the picker's rank; it reaches every kind through the start:
+
+- **Automatic steps** (Starfield banks auto-attempts per Security rank): `auto_steps =
+  lock.mastery.auto_steps_per_rank × max(0, mastery − lock tier)`, done at the start with no input, jam or wear. When
+  they cover every step the lock opens at once, quietly, with the skill use: a master opens a novice lock without the
+  minigame and plays one of their own rank. The prompt says so (LW8). Classic sets the rate to 0.
+- **A broken pick keeps progress** (Oblivion keeps set tumblers by Security rank): a `Snap` keeps
+  `floor(done × keep_on_break)` steps, `keep_on_break = lock.mastery.keep_progress.<rank>`.
+
+### Leaving and returning (owner 2026-12-20)
+
+- Leaving costs no pick: cancel, reach lost or a hit taken ends the session `Abort`; jams already paid stay paid.
+- **No reload trick:** the seed is splitmix64 (object, lock level), without player, attempt or tick: the spot is the same
+  on return and after a reload (Dying Light 2; Skyrim's reload moves it) and changes only with the level. `roll` seeds
+  from (object, level, n), n = attempts on that object since load: a reload replays the same first roll. Progress is
+  not kept between sessions. Nothing new is saved; the as-built `roll_seed` drops player and tick (LW11a).
+
+### The one option (owner 2026-12-20)
+
+`ChallengeAssist { Normal, Simplified, Auto }`, one per player for every slot (lockpick, later pickpocket and hacking): a
+`ui.setting` row on the Gameplay page like combat's `Assists` (combat-difficulty.md), carried by the player's request.
+Sources: GTA 6 "Simplified Mini Games", Star Wars Outlaws "rhythm off", XAG 107 (bypass held, repeated, timed inputs).
+Simplified patches the kind's `simplified` params (sweet spot: wider window, no snaps, a press toggles the turn); Auto
+runs the slot's `auto` kind (`roll`, `RollMode::Auto`). Default Normal; Classic has no option (always `roll`).
+
+### Host, client, co-op
+
+- `Pick` or `Probe` opens a session: the host checks reach, the held tool, `impossible` ("Requires a key") and `Busy`
+  (one session per object), emits `UnlockAttempted` once, resolves kind and mode, sends `ChallengeStarted`.
+- The client runs the solver ahead for its view and streams `ChallengeInput`s; the host steps the same solver on its
+  fixed tick from the inputs it holds, so jams and snaps sound when they happen. The host's events are final; on a
+  difference the client takes the host's state. Solo runs the same path. A `rules_version` mismatch aborts at no cost.
+- The world does not pause (Thief: the risk is being seen or heard). Sessions are not saved; a load drops them freely.
+
+### The game's part
+
+`LockRules` (term, chance, tiers, mastery ranks, skill use through its skill-use seam), tool quality, and patches of
+the framework's kinds and slots; no game formula in the framework. Morrowind: crime-adapter.md "Locks and traps (A5)".
 
 ## Outcome noise (decision 10)
 
@@ -159,8 +266,8 @@ springing traps come with LW22.
 
 ## Commands and events
 
-Client to host: `LockRequest`, `PickInput` stream, `CrimeCommand::{ Lock, Unlock }` (scripts). Host to clients (each
-with tick, player): `PickStarted { session, seed, window }`, `LockAttempted { object, outcome }`, `LockChanged { object,
+Client to host: `LockRequest`, `ChallengeInput` stream, `CrimeCommand::{ Lock, Unlock }` (scripts). Host to clients
+(each with tick, player): `ChallengeStarted { session, start }`, `ChallengeEvents { session, tick, events, end }`, `LockAttempted { object, outcome }`, `LockChanged { object,
 lock, trap }`, `TrapSprung { object, actor, source }`, `Refused { reason }`. `GetLocked` reads `LockState.locked`.
 
 **Scheduled locks** (a shop's street door at closing; MA8f, 2026-12-01): the schedule's owner (the AI's shop hours) sends
@@ -173,14 +280,14 @@ A level-less `Lock` uses the adapter's default (`script_lock_level`; Morrowind 1
 ## Co-op
 
 Host-authoritative on the fixed tick; lock and trap state is world state, one copy on the host. Clients send requests
-and input streams, never state. One `PickSession` per object; one `LockChanged` for all. Offences go to the actor
+and input streams, never state. One challenge session per object; one `LockChanged` for all. Offences go to the actor
 (crime.md Co-op 6).
 
 ## Saves
 
 `sf/crime` `objects: Vec<ObjectLaw>` carries `lock: Option<LockState>` and `trap: Option<Option<RecordId>>` as a sparse
-overlay on content defaults: only changed objects, reverting equals base. Open `PickSession`s are not saved (an attempt
-in progress is dropped, no wear). Shape golden with crime.md "Saves" (constructor: crime.md "Seams in code").
+overlay on content defaults: only changed objects, reverting equals base. Open challenge sessions are not saved (an attempt
+in progress is dropped, no wear); nothing of a minigame is saved ("Leaving and returning"). Shape golden with crime.md "Saves" (constructor: crime.md "Seams in code").
 
 ## Tunables
 
@@ -188,14 +295,17 @@ Declared in `sf_crime` (tunables.md); the adapter may override them.
 
 | Key | Unit | Range | Default | Source |
 |---|---|---|---|---|
-| `lock.window_min_deg` | degrees | 2-30 | 6 | Guess |
-| `lock.window_max_deg` | degrees | 10-90 | 40 | Guess |
-| `lock.window_term_full` | term (widest window) | 1-200 | 100 | Guess |
-| `lock.jam_s` | s | 0.1-2 | 0.6 | Guess |
+| `lock.term_full` | term at which `term01` = 1 | 1-200 | 100 | Guess |
 | `lock.snap_chance` | 0-1 per jam, per tier | 0-1 | 0.05, 0.1, 0.15, 0.25, 0.4 | Guess |
 | `lock.tier_levels` | lock level, 4 bounds | 1-100 | 20, 40, 60, 80 | Guess (Skyrim's five tiers) |
 | `lock.hp_per_level` | hp per level | 0-20 | 2 | Guess |
 | `lock.auto_min_chance` | percent | 0-50 | 5 | Guess |
+| `lock.mastery_levels` | term, 4 bounds (Apprentice..Master) | 1-200 | 25, 50, 75, 100 | Guess (Oblivion's milestones) |
+| `lock.mastery.auto_steps_per_rank` | steps per rank above the lock | 0-5 | 1 | Guess (Starfield banks auto-attempts) |
+| `lock.mastery.keep_progress` | share kept per rank, 5 values | 0-1 | 0, 0.25, 0.5, 0.75, 1 | Guess (Oblivion) |
+
+A kind's numbers (window, jam time, notches) are its record's `params`, declared by its solver ("Kinds and slots are
+records"); the old `lock.window_*`, `lock.jam_s` rows moved there (2026-12-20, never bound).
 
 `NoiseKind` rows are records, not tunables: `lock.pick_fail` 3 m, `lock.pick_snap` 8 m, `lock.trap_sprung` 15 m,
 `lock.forced` 20 m (`loudness_m`, Guess).
@@ -207,8 +317,14 @@ Bevy-free, exact, seeded (`sf_crime`), headless for the host (`sf_crime_bevy`):
 - **Gate**: key unlocks and disarms, no trespass; trap fires before open and the use is refused `trap_sprung`; locked and
   trapped without a key is `Locked` and the trap stays; `Pick` on a trapped lock does not spring it.
 - **Roll**: `pick_chance` Impossible and Percent; Classic `Impossible` refuses; auto in Modern floors at the minimum.
-- **Minigame**: same seed and inputs give the same outcome; the window widens with the term and is never zero; `impossible`
-  refuses; a jam costs one use; snap chance per tier; a tampered client result loses to the host's re-simulation.
+- **Kinds as data**: a kind and a slot defined under made-up ids resolve; patching the slot changes the kind run; lock,
+  tool and slot precedence; an unregistered solver or a missing view falls back to `roll`; a fallback cycle is a load
+  error; an out-of-range param warns and uses the default.
+- **Solvers**: same start and inputs give the same events and end; the window widens with `term01` and is never zero;
+  a jam costs one use; snap chance per tier; `Abort` costs nothing; a tampered client result loses to the host's steps.
+- **Mastery and option**: `auto_steps` covering every step opens at once with no wear; a snap keeps
+  `floor(done × keep)`; Simplified applies the kind's patch; Auto runs the slot's `auto` kind; the spot is the same
+  after an abort and after a reload; a reload replays the same first roll.
 - **Force**: `Damaged` until 0 hp, then `Forced`, `broken`, unlocked; owned gives vandalism and trespass, unowned
   nothing; `impossible` takes no damage.
 - **Trespass**: `UnlockAttempted` yields an offence only when owned and (level or locked or trapped); an
@@ -225,35 +341,40 @@ Bevy-free, exact, seeded (`sf_crime`), headless for the host (`sf_crime_bevy`):
 | Game | Technique | Us |
 |---|---|---|
 | Morrowind / OpenMW | one roll per attempt (`security.cpp` `pickLock`), pick uses, refused below a skill term, key disarms, trap on activation, Open spell, trespass on each attempt | **match** in Classic (`Roll`, adapter A5); Modern drops the skill refusal |
-| Oblivion | tumbler minigame plus an "Auto Attempt" button; picks break on a fail; Open spell | **match**: auto setting over the same seam |
-| Skyrim | rotate to a sweet spot, skill widens it, a jam breaks the pick; five tiers on the prompt; "requires key" locks; no forcing | **match**: `Minigame`, tiers, `impossible`; we add forcing |
+| Oblivion | tumbler minigame plus an "Auto Attempt" button; picks break on a fail; set tumblers kept by Security rank | **match**: auto option, `keep_progress` |
+| Skyrim | rotate to a sweet spot, skill widens it, a jam breaks the pick; five tiers on the prompt; "requires key" locks; no forcing | **match**: `sweet_spot`, tiers, `impossible`; we add forcing |
 | KCD2 | sweet spot glows when aligned, a wrong turn jams and snaps loudly, skill gives margin, opening makes noise | **match**: jam and snap, outcome noise |
-| Fallout 4, Starfield | sweet-spot pick, locks above a perk level cannot be tried | **depart**: no skill gate, only the data flag |
+| Fallout 4, Starfield | locks above a perk level cannot be tried; Starfield banks auto-attempts per rank | **depart** (only the data flag refuses); **match** `auto_steps` |
+| Dying Light 2 | cancel keeps the pick and the spot | **match**: free `Abort`, seed per object |
+| GTA 6, Star Wars Outlaws | one "simplified minigames" setting | **match**: Normal / Simplified / Auto |
+| Foundry VTT "Lock Picking" | each lock names a minigame type or the global default | **match**: lock > tool > slot |
+| Skyrim, Fallout mods | replace the one lockpicking menu file; two mods collide | **depart**: kinds sit side by side |
 | Thief | picking takes time in the open; the risk is being seen or heard | **match**: the minigame runs in the world, failures are loud |
 | Forced entry (modern RPGs) | bash a lock, loud, a crime if owned | **match**: IN37 blow, `Force`, vandalism |
 
 ## Build plan
 
-Rows and checks: [crime roadmap](../../../docs/roadmaps/crime.md) §4, Stage 1:
+Rows and checks: [crime roadmap](../../../docs/roadmaps/crime.md) §4, Stage 1. **Built** (as-built detail: wiki
+rpg-and-scripting, ledger crime): LW3 `sf_crime/src/lock.rs` (gate, `StandardLockRules`, `Roll` `pick`/`probe` under
+`RollMode`, force, spells, `roll_seed`); LW6 `sf_crime_bevy/src/host.rs` (`LockAction::{Force, Open, Lock}`, no
+`Pick`/`Probe` yet); LW7 the `sf/crime` overlay.
 
-- **LW3** `sf_crime`: `LockState` (+hp), `TrapState`, gate, `LockRules` pick/probe/force, `Roll`, trespass.
-  **As built (2026-11-29):** `sf_crime/src/lock.rs`. `ObjectLaw { ownership, lock, trap }` is the runtime record (the
-  save overlay of LW7 is its delta); `gate_activation(law, actor, verb, rules)` + `settle_gate`; `LockRules` without the
-  minigame terms (LW11) and `StandardLockRules(LockConfig)` (chance `skill × quality − level`, probe `− difficulty`,
-  0..100, never refused; tunables bound by the host); `pick`/`probe` return `Attempt { outcome, law, uses_left, skill }`
-  under `RollMode::{Classic, Auto { min_chance }}`; `force`, `open_spell`, `lock_spell`, `script_lock`/`script_unlock`,
-  `is_trespass`/`is_vandalism`, `roll_seed`/`roll_percent` (splitmix64). Reason/state tags as consts.
-- **LW6** `sf_crime_bevy`: requests and events, gate in `ActivationSystems::Gates`, `LockChanged`.
-  **As built (2026-11-29):** `sf_crime_bevy/src/host.rs`, `CrimeHostPlugin`. `ObjectLaws` (adapter base + changed
-  overlay, `changed()` for LW7); `lock_gate` (class from `CrimeHostRules::verbs`, no verb = `primary`; a use sees the
-  frame's earlier settlements, so a trap fires once); fixed tick after `BashSystems::Land`: gate work, `Bashed` as
-  `Force` (actor culprit: no offence), `LockRequest { player, action: Force | Open | Lock }` (pick/probe are LW11),
-  `CrimeCommand::{Lock, Unlock}`, `LockChanged`/`TrapSprung`/`LockAttempted`, trespass + vandalism as
-  `OffenceAttempted`; `locked`/`trapped` tags mirrored by insert/remove. `lock.tier_levels.*`, `lock.hp_per_level` bound.
-- **LW7** `sf/crime` save: lock and trap overlay.
-  **As built (2026-11-29):** `ObjectLaws::overlay()` (per-field diff against the base: `lock`, `trap: Option<Option<_>>`,
-  `ownership`) and `restore()` (full replace); a script `Lock` back to the content state drops the entry.
-- **LW11** minigame: seeded sweet spot, window from `PickIn`, jam and snap, input stream, re-simulation (owner Q1).
-- **LW8** `InteractPrompt`: tier label, trapped.
-- **LW13** outcome noises and their `NoiseKind` rows.
-- Later: **LW22** proximity and tripwire traps; adapter **A5** ports `pickLock` and `probeTrap`.
+**Next, picking (owner 2026-12-20), one commit each, in order.** Engine first: checks run on a synthetic level
+`level-locks` (made in LW11a): chests at the five tiers, one trapped, a keyed door, a "requires a key" door, picks and
+probes in the pack. Seyda Neen is Stage 1's later in-context check.
+
+1. **A5** `mw_crime` `MwLockRules` (crime-adapter.md A5): `pickLock`/`probeTrap`, mastery ranks (Security use kinds
+   already mapped, 3eed9213). Test: exact vs `security.cpp`. No owner check.
+2. **LW11a** `sf_crime::challenge` + host: the two record kinds and `challenges.ron`, solver registry, `roll`,
+   `LockAction::{Pick, Probe}` sessions (wear, skill use, trespass, `Busy`), `pick`/`probe` verbs while a pick or probe
+   is held, seeds per object. Tests: "Kinds as data", co-op `Busy`, a reachability test over the scene's records.
+3. **LW8** `InteractPrompt`: tier label, trapped, "Requires a key", owned, stolen count, from the host's rules. Test:
+   exact vs the rules. Owner check **LW-1** (with LW11a): the prompt matches each chest; pick by roll, probe the trap.
+4. **LW11b** `sweet_spot` solver + its view (`sf_rpg_ui`, over the world, one line of keys, mouse and stick). Tests:
+   "Solvers". Owner check **LW-2**: the feel at Novice and Master.
+5. **LW11c** mastery: `LockRules::mastery`, `auto_steps`, `keep_on_break`, the prompt's "sure" mark. Tests: mastery half.
+6. **LW11d** the option: `ChallengeAssist` setting, `simplified` patches, Auto. Tests: option half, a setting override.
+   Owner check **LW-9** (with LW11c): a master opens a novice chest at once; a snapped pick keeps a notch; Simplified
+   and Auto each open a Master chest.
+
+Then **LW13** outcome noises, **LW22** proximity and tripwire traps, Classic's slot patch in Stage 5.

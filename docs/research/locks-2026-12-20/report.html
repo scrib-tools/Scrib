@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lockpicking and stealth: how games do it (2026-12-20)</title>
+<style>
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 860px; margin: 2.5rem auto; padding: 0 1.2rem; color: #222; background: #fbfaf7; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.2rem; margin-top: 2.2rem; border-bottom: 1px solid #ddd; padding-bottom: .2rem; }
+  .sub { color: #666; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+  th, td { text-align: left; vertical-align: top; padding: .45rem .6rem; border-bottom: 1px solid #e4e2dc; }
+  th { background: #f0eee8; }
+  .q { background: #fff; border-left: 4px solid #8a6d3b; padding: .6rem .9rem; margin: .8rem 0; }
+  .q b { display: block; }
+  .rec { color: #3c6e47; font-weight: 600; }
+  .note { color: #666; font-size: .9rem; }
+  code { background: #eee; padding: 0 .25rem; border-radius: 3px; }
+</style>
+</head>
+<body>
+<h1>Lockpicking and stealth: how games do it</h1>
+<p class="sub">Research for the lockpicking brainstorm, 2026-12-20. Detail and sources are in the three notes beside this page:
+<code>minigames.md</code>, <code>swappable-seam.md</code> and <code>crime-stealth.md</code>.</p>
+
+<h2>The big lesson</h2>
+<p>Almost every game that has a lockpicking minigame also has a plain chance roll beside it: Force Lock (Fallout 3/NV,
+ESO), Auto Attempt (Oblivion), banked auto-picks (Starfield), dice (Fallout 1/2, Baldur's Gate 3). The minigame is only a
+front end to the lock rules. Our rules already work that way: they decide who may try, what a pick costs, the noise and
+the crime, so a minigame can be swapped without touching them.</p>
+
+<h2>Six families of lockpicking</h2>
+<table>
+<tr><th>Family</th><th>Games</th><th>Feel</th></tr>
+<tr><td>Dice / chance roll</td><td>Morrowind, Fallout 1/2, BG3, Force Lock</td><td>Instant, all about stats; Classic and "auto"</td></tr>
+<tr><td>Sweet spot</td><td>Skyrim, Fallout 3/4, KCD1/2, Dying Light 2, Thief 2014</td><td>Feel for a spot, then turn; the modern standard</td></tr>
+<tr><td>Tumblers / pins</td><td>Oblivion, ESO, Thief: Deadly Shadows</td><td>Set pins one by one by timing</td></tr>
+<tr><td>Puzzle / pattern</td><td>Starfield digipick, Hogwarts, Deus Ex, Cyberpunk breach, Gothic Remake</td><td>Logic, not dexterity</td></tr>
+<tr><td>Timing / rhythm</td><td>Star Wars Outlaws</td><td>Music-like, with "rhythm off" and "visual only" options</td></tr>
+<tr><td>No minigame, cost shown</td><td>Avowed, AC Valhalla/Shadows, Indiana Jones, Outer Worlds 2</td><td>"Needs 3 picks", hold to open</td></tr>
+</table>
+
+<h2>Ideas worth taking</h2>
+<ul>
+<li><b>Mastery makes the minigame optional</b> (Starfield): each Security rank banks a few automatic picks.</li>
+<li><b>Skill keeps your progress</b> (Oblivion): a broken pick drops fewer set pins the better you are, so the Novice to Master tiers mean something in any minigame.</li>
+<li><b>Cancel without penalty, the spot stays put</b> (Dying Light 2). In Skyrim, reloading moves the spot, which invites save-scumming.</li>
+<li><b>Different locks, different minigames</b>: a tabletop lockpicking module lets each lock pick its own minigame, with a global default.</li>
+<li><b>A "simplified minigames" switch</b> (GTA 6, Star Wars Outlaws), plus the Xbox guideline: a bypass for timing, hold and mash inputs.</li>
+<li><b>Failures are loud</b> (KCD2: a snapped pick is heard and a perk cuts the noise by 75%; Skyrim mods: the noise depends on the material and your skill).</li>
+<li><b>What players hated</b>: KCD1's stick-driven lockpicking (Warhorse promised a rework), Gothic Remake's sliding-plate puzzle (called "terrible"), and Hogwarts hiding the skip behind Story difficulty.</li>
+</ul>
+
+<h2>Making it swappable</h2>
+<p>Recommended: <span class="rec">an open list of minigame kinds, each lock or preset naming one in its data</span>.
+Every kind takes the same start (lock difficulty, your skill, the tool, a random seed) and gives one of the same few results:
+opened, failed (how badly), gave up, jammed. The chance roll is simply the first kind. "Auto" and Classic just pick it, and a
+kind with no screen falls back to it. A modder can add a variant of an existing kind (a wider spot, more pins) by saving a
+file. A brand-new mechanic needs a small code plugin. In co-op the host replays your input and its result is final, as planned.</p>
+<p>Two shapes were rejected. A fixed list of minigames in the engine means no modder can add one. "Mod takes over the menu"
+is the Skyrim and Fallout way, and there two lockpicking mods collide because they replace the same menu file; it also leaves co-op
+nothing to check. The same frame later serves pickpocketing, trap disarming and hacking.</p>
+<p class="note">Main risk: one input format for every kind. A hacking grid or a multi-pin lock may not fit it. We keep today's lock types
+until a second user (pickpocketing) exists, then generalise.</p>
+
+<h2>The rest of crime and stealth (for later stages)</h2>
+<ul>
+<li><b>Pickpocketing</b>: KCD2's hold-to-search timer; red means "about to be noticed"; bailing out early leaves the victim unaware.</li>
+<li><b>Traps</b>: spotted passively when you come near (BG3 rolls Perception for you); disarming uses up a kit, and failing sets the trap off.</li>
+<li><b>Stealth feedback</b>: a white, yellow, red meter per NPC (AC Shadows), and TLOU2's "vague awareness" (they know something happened, not where).</li>
+<li><b>Witnesses</b>: RDR2 shows a witness running to report, and you can stop them. A white icon means they saw something, red means they know it was you.</li>
+<li><b>Disguises</b>: Hitman's enforcers see through them, and trespassing gets you escorted out, not attacked.</li>
+</ul>
+<p class="note">Corrections to our 2026-11-25 note: the Cyberpunk "civilians report after ~10 s" claim is unconfirmed; TLOU2's added state is "vague awareness", not "searching". Forced entry (bashing a lock) is confirmed only in Dying Light 2 and in mods.</p>
+
+<h2>Questions for you</h2>
+<div class="q"><b>1. First minigame.</b> You picked the sweet spot (Skyrim, KCD2) on 2026-11-26. Keep it as the first kind, with the chance roll as "auto"?
+<span class="rec">Recommended: yes.</span></div>
+<div class="q"><b>2. Different locks, different minigames?</b> For example, Dwemer mechanisms could be a puzzle and ordinary locks a sweet spot.
+It's free once the open list exists; the question is whether you want it as a design goal. <span class="rec">Recommended: yes, as data, later.</span></div>
+<div class="q"><b>3. Mastery.</b> Should high Security bank automatic picks (Starfield), keep your progress when a pick breaks (Oblivion), or both?</div>
+<div class="q"><b>4. Cancelling.</b> Leave without losing a pick, and the spot stays the same when you come back (no reload trick)?
+<span class="rec">Recommended: yes.</span></div>
+<div class="q"><b>5. Simplified switch.</b> One option for all minigames (lockpick, pickpocket, later hacking): normal, simplified, or auto?
+<span class="rec">Recommended: yes.</span></div>
+
+<p class="note">Sources are weaker than usual: UESP, Nexus and Fandom refused the research fetcher, so some rows rest on search summaries
+(marked "(search)" or [S] in the notes). A pass through the browser could confirm them before the spec is written.</p>
+</body>
+</html>

@@ -372,14 +372,20 @@ target (`mwmechanics/spelleffects.cpp` 1287). `ActionTrap` (`mwworld/actiontrap.
 then cleared. Scripts: `Lock [level]` defaults to the current level, or 100 if never set (`miscextensions.cpp`
 332-357); `Unlock` only if locked (363-372); `GetLocked` = `locked`. DQ-7 runs them on crime's `LockState`.
 
-**On the pick seam** (crime-locks.md "The pick seam", decision 9): A5 provides `pick_term` (`pickLock`'s `x`),
-`pick_chance`, `window` and `max_hp`.
+**On the pick seam** (crime-locks.md "The pick seam", rewritten 2026-12-20): A5 is `MwLockRules: LockRules`, the
+game's whole part; the challenge kinds and slots stay the framework's records, which Morrowind does not patch.
 
-- **Classic** (`LockInteraction::Roll`): `x <= 0` is `Impossible` (`sLockImpossible`, refused), else `Percent(x)`
-  against the seeded roll. The tooltip shows the raw `sLockLevel: <n>`. No forcing.
-- **Modern** (`Minigame`; "auto" rolls with the `lock.auto_min_chance` floor): `x` sets `window`; `x <= 0` gives the
-  narrowest window, never a refusal. The prompt shows one of the five tier labels from `tier(level)`. Only the data
-  `impossible` flag refuses; Morrowind content sets none (quest doors refuse through their scripts).
+- `pick_term` = `pickLock`'s `x`; `pick_chance` = `Percent(x)`, `Impossible` at `x <= 0`; `term01` = `x /
+  lock.term_full`. `mastery` = `x` against `lock.mastery_levels`. Tool quality from the `LOCK`/`PROB` records.
+- **Skill use** (built 2026-12-20, 3eed9213): a pick that unlocks raises Security's `Security_PickLock` use, a probe
+  that disarms its `Security_DisarmTrap` use; the framework's `SkillUse { skill, attempt }` names the attempt and
+  `mw_crime::refs::security_use_kind` maps it to the SKIL use kind (a record format fact).
+- **Classic** (Stage 5): the `lock.pick` slot patched to `roll` (`RollMode::Classic`: `x <= 0` refuses with
+  `sLockImpossible`), no option, `lock.mastery.auto_steps_per_rank` 0. The tooltip shows the raw `sLockLevel: <n>`. No
+  forcing.
+- **Modern**: the framework's `sweet_spot` default, mastery and the Normal / Simplified / Auto option; `x <= 0` gives
+  the narrowest window, never a refusal. The prompt shows one of the five tier labels. Only the data `impossible` flag
+  refuses; Morrowind content sets none (quest doors refuse through their scripts).
 - **`max_hp(level)`** for IN37: `level x mw.crime.lock_hp_per_level` (hp per level, 0.5-10, default 2, Guess, set
   against IN37's blow scale), unless content sets `hp`.
 - Probe stays a roll in both presets; `x <= 0` is `sTrapImpossible` in both.
