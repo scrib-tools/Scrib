@@ -113,10 +113,12 @@ pub enum Control {
     /// Save / load the quick slot (`saves.rs`).
     QuickSave,
     QuickLoad,
+    /// Opens the rest and wait screen (rest.md).
+    Rest,
 }
 
 impl Control {
-    pub const ALL: [Control; 21] = [
+    pub const ALL: [Control; 22] = [
         Control::MoveForward,
         Control::MoveBack,
         Control::MoveLeft,
@@ -138,6 +140,7 @@ impl Control {
         Control::LockOn,
         Control::QuickSave,
         Control::QuickLoad,
+        Control::Rest,
     ];
 
     pub fn name(self) -> &'static str {
@@ -163,6 +166,7 @@ impl Control {
             Control::LockOn => "lock_on",
             Control::QuickSave => "quicksave",
             Control::QuickLoad => "quickload",
+            Control::Rest => "rest",
         }
     }
 
@@ -206,6 +210,9 @@ impl Control {
             // F5 / F9 as Skyrim, Fallout 4, The Witcher 3 (and Morrowind); no gamepad default.
             Control::QuickSave => button(&["key:F5"]),
             Control::QuickLoad => button(&["key:F9"]),
+            // Morrowind, Oblivion, Skyrim and Fallout wait on T, but T is the dev clock speed (live_ab) and the
+            // UI's Switch View; Z is read by no gameplay, UI or dev binding (rest.md "Key"). D-pad down is free on foot.
+            Control::Rest => button(&["key:KeyZ", "pad:DPadDown"]),
         }
     }
 }
@@ -395,6 +402,16 @@ pub fn inventory_pressed(actions: &Query<&ActionEvents, With<Action<InventoryAct
     actions.iter().any(|e| e.contains(ActionEvents::START))
 }
 
+/// Rest and wait (`mw_rpg_bevy::rest`; on the use context): opens the rest screen.
+#[derive(InputAction)]
+#[action_output(bool)]
+pub struct RestAction;
+
+/// The rest action started this frame.
+pub fn rest_pressed(actions: &Query<&ActionEvents, With<Action<RestAction>>>) -> bool {
+    actions.iter().any(|e| e.contains(ActionEvents::START))
+}
+
 /// Quicksave (`saves.rs`; on the use context).
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -562,6 +579,8 @@ fn spawn_use(commands: &mut Commands, keymap: &Keymap) {
     bind(commands, keymap, Control::QuickSave, quicksave, |_, _| {});
     let quickload = commands.spawn((ActionOf::<UseControls>::new(context), Action::<QuickLoadAction>::new())).id();
     bind(commands, keymap, Control::QuickLoad, quickload, |_, _| {});
+    let rest = commands.spawn((ActionOf::<UseControls>::new(context), Action::<RestAction>::new())).id();
+    bind(commands, keymap, Control::Rest, rest, |_, _| {});
 }
 
 /// The list context, inactive until [`sync_list_context`] sees the list open; its actions consume

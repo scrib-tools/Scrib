@@ -358,3 +358,19 @@ travel-refused-needs = You don't have what this trip asks for
 travel-refused-cannot-afford = You can't afford this trip
 travel-refused-not-aboard = Your party is not all here
 travel-refused-unavailable = This trip is not available
+
+# Rest and wait (the rest screen, mw_rpg_bevy rest.rs)
+rest-title = Rest or wait
+rest-heading = It is { $hour }:00
+rest-note-sleep = You can rest here, or only let the time pass.
+rest-note-wait-only = You cannot sleep here. You can only wait.
+rest-refused-ground = You cannot rest while swimming or in the air.
+rest-refused-enemies = You cannot rest with enemies nearby.
+rest-rest = Rest
+rest-wait = Wait
+rest-cancel = Cancel
+rest-ok = OK
+rest-hours = { $hours ->
+    [one] { $hours } hour
+   *[other] { $hours } hours
+}

@@ -19,6 +19,7 @@ pub mod options;
 pub mod recall;
 mod quest;
 pub mod replies;
+pub mod rest;
 pub mod rules;
 pub mod service;
 mod state;

@@ -745,6 +745,8 @@ gait is not measured, the enter gate's ratio counts position only.
 
 ## Beds, lean spots and rest (IN3, designed 2026-11-27)
 
+The host's rest screen, rules and time skip are built: [rest.md](rest.md).
+
 Research: `docs/research/interaction-in3-beds-lean.md` (OpenMW `ca5e2576` bed path, Skyrim, KCD2, RDR2, GTA V,
 Cyberpunk workspots, UE Smart Objects). A bed is a set of pose slots (`lie`, edge `sit`) plus a slotless `sleep` verb;
 a lean spot is a pose slot. Neither needs a new slot kind or a second use path.

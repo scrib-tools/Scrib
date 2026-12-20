@@ -70,7 +70,7 @@ fn app(db: &Arc<RecordDb>) -> App {
 }
 
 fn body(app: &mut App, kind: &str, id: &str, dead: bool) -> Entity {
-    let character = Character::Record { kind: kind.into(), id: RecordId::new(id), state: Default::default() };
+    let character = Character::Record { kind: kind.into(), id: RecordId::new(id), state: sf_character::CharacterState::default() };
     let mut e = app.world_mut().spawn((CharacterPlacement(PlacementId(BODY)), character));
     if dead {
         e.insert(Dead);
@@ -87,7 +87,10 @@ fn press(app: &mut App) {
 
 type Rows = Vec<(StackId, RecordId, u32)>;
 
-fn window(app: &mut App) -> Option<(Entity, Rows, String, bool, (Holder, Holder))> {
+/// The open container window: its root, rows, title, whether Take all is offered, and its two holders.
+type Window = (Entity, Rows, String, bool, (Holder, Holder));
+
+fn window(app: &mut App) -> Option<Window> {
     let rows = |view: &sf_ui_inventory::InventoryView| -> Rows { view.rows().iter().map(|(_, r)| (r.stack.id, r.stack.item.clone(), r.stack.count)).collect() };
     let mut q = app.world_mut().query::<(Entity, &ContainerScreen, &OpenContainer)>();
     q.iter(app.world()).map(|(e, s, _)| (e, rows(&s.container), s.title.clone(), s.owned, (s.container.holder(), s.player.holder()))).next()

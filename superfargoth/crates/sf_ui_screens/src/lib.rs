@@ -35,6 +35,8 @@
 //! - [`death_screen`]: the death screen over an app-filled [`DeathScreenModel`]: a backdrop the
 //!   app fades in, then load most recent save, choose a save, main menu; no Back, no timeout.
 //!   Choices go out as [`DeathScreenEvent`]s.
+//! - [`rest_screen`]: the rest and wait window over an app-filled [`RestScreenModel`] (hours, Rest / Wait / Cancel);
+//!   choices go out as [`RestScreenEvent`]s.
 //! - [`main_menu`]: the main (title) menu over an app-filled [`MainMenuModel`]: app-defined
 //!   entries (id, label, enabled), title image and background slots, an optional quit entry
 //!   that asks first. Choices go out as [`MainMenuEvent`]s; the screen never closes itself.
@@ -65,6 +67,7 @@ pub mod main_menu;
 pub mod options;
 pub mod pause_menu;
 pub mod death_screen;
+pub mod rest_screen;
 pub mod replies;
 pub mod saveload;
 pub mod service_list;
@@ -110,6 +113,7 @@ pub use options::{
 };
 pub use replies::{ReplyPanelParts, ReplyPanelView};
 pub use death_screen::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, DeathScreenPart, DeathScreenParts};
+pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
     PauseChoice, PauseEntry, PauseMenuEvent, PauseMenuFocus, PauseMenuModel, PauseMenuParts,
     PauseMenuScreen,
@@ -166,6 +170,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<SaveLoadEvent>()
             .add_message::<PauseMenuEvent>()
             .add_message::<DeathScreenEvent>()
+            .add_message::<RestScreenEvent>()
             .add_message::<MainMenuEvent>()
             .add_message::<OptionsEvent>()
             .add_message::<ServiceScreenEvent>()
@@ -177,6 +182,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(saveload::on_saveload_part)
             .add_observer(pause_menu::on_pause_menu_part)
             .add_observer(death_screen::on_death_screen_part)
+            .add_observer(rest_screen::on_rest_screen_part)
             .add_observer(main_menu::on_main_menu_part)
             .add_observer(options::on_options_part)
             .add_observer(options::on_options_slider)
@@ -249,7 +255,7 @@ impl Plugin for SfScreensPlugin {
                     trade::spawn_trade,
                     service_list::spawn_service_list,
                     saveload::spawn_saveload,
-                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen),
+                    (pause_menu::spawn_pause_menu, death_screen::spawn_death_screen, rest_screen::spawn_rest_screen),
                     main_menu::spawn_main_menu,
                     options::spawn_options,
                     loading::spawn_loading,
@@ -266,7 +272,7 @@ impl Plugin for SfScreensPlugin {
                     trade::trade_input,
                     service_list::service_list_input,
                     saveload::saveload_input,
-                    (pause_menu::pause_menu_input, death_screen::death_screen_input),
+                    (pause_menu::pause_menu_input, death_screen::death_screen_input, rest_screen::rest_screen_input),
                     main_menu::main_menu_input,
                     options::options_input,
                 )
@@ -289,7 +295,7 @@ impl Plugin for SfScreensPlugin {
                     trade::sync_trade,
                     service_list::sync_service_list,
                     saveload::sync_saveload,
-                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen),
+                    (pause_menu::sync_pause_menu, death_screen::sync_death_screen, rest_screen::sync_rest_screen),
                     main_menu::sync_main_menu,
                     main_menu::main_menu_entry_art,
                     options::sync_options,

@@ -162,6 +162,7 @@ pub fn add(app: &mut App, open_at_start: bool) {
     crate::feel::add(app);
     app.add_plugins(crate::player_options::PlayerOptionsPlugin);
     crate::container_door::add(app);
+    crate::rest::add(app);
 }
 
 /// Registers the inventory tunables and binds them: the camera's to [`InventoryCameraSettings`], the Carry view's cell

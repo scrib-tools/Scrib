@@ -114,6 +114,12 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: the wall lean spot is the NPC's only (a spot has no body for the player's aim, BG-240); the bed has clips for its left side only (the right entrance eases in); seat colliders may push a seated body (BG-98).
 - Status: **FAIL 2026-12-07** (owner, main d167125b, from the free camera after 35 s as the player): "that's not very good". The NPC pulled the chair out, then "was standing there, useless" (log: walk given up); sat on the stool (the eased sit-down "wasn't very satisfying either"); the bench was marked sat and left within 10 ms; from 10 s after the free camera the NPC was dormant and ignored the prayer stool, bed, bed edge and counter. Player prompts not tried. The headless proofs did not run the game's walking, navigation or dormancy. Diagnosis on `wt/pose-live`; re-check after it.
 
+### IN-REST: Rest and wait (`owner_launch.sh scene level-pose-lab`; a bed, or Z anywhere)
+- Do: walk in the open, press Z (rest key; may change). Pick Wait, 3 hours. Then use a bed's Sleep and pick Rest, 8 hours. Jump and press Z in the air; swim and press Z.
+- See: the screen shows the hour and an hours control; the fade passes the time (the clock jumps by the hours); health and magicka rise after a sleep, only fatigue after a wait; in the air or in water a refusal line with OK only.
+- Reachable (headless): `mw_rpg_bevy` `rest_tests` (refusals, bed request, clock, stats); not fed: the place's no-sleep rule (BG-331).
+- Ask (yes/no): (1) Does Z open the screen and the fade pass the hours? (2) After a sleep are you healed, after a wait not? (3) Are water and air refused with a clear line?
+
 ### IN-VILLAGE: The village, people who live their day (`owner_launch.sh scene level-village`; NPC life)
 - Kind: test scene `level-village` (dev build), 10:00, clear, the clock runs, camera `green`: the inn on the left, the fire and benches in the middle, the yard with the lean wall on the right, the beds at the back. Kit keys (`levels/village.kit.ron`): `Alt+5` day speed (normal, x4), `Alt+6` morning 08:00, `Alt+7` evening 19:00, `Alt+8` night 23:00 (each puts full cups back), `Alt+9` who does what; each press shows what it did.
 - Built: 18 people choose what to do from their schedules and the places around them, as in a town: sit, drink seated or standing, stand at the bar, lean, warm their hands, watch, take the air, kneel and look at something, sway tipsy, sleep.

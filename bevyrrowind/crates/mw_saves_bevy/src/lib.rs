@@ -536,7 +536,15 @@ pub fn add(app: &mut App) {
 /// decides; the gate holds it while dead or blocked, and a load drops it). The arrival carries its
 /// travel's flag, so a door travel a blackout dropped leaves nothing behind for the load's arrival.
 fn travel_autosave(app: &mut App) {
-    app.add_systems(Update, autosave_on_arrival);
+    app.add_systems(Update, (autosave_on_arrival, autosave_on_rest));
+}
+
+/// A rest or wait that passed ([`mw_rpg_bevy::rest::RestEnded`]) asks for an [`sf_save_bevy::AutosaveTrigger::Rest`]
+/// (its switch `save.autosave.on_rest` decides).
+fn autosave_on_rest(mut ended: MessageReader<mw_rpg_bevy::rest::RestEnded>, mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>) {
+    for _ in ended.read() {
+        out.write(sf_save_bevy::AutosaveTrigger::Rest);
+    }
 }
 
 fn autosave_on_arrival(mut arrived: MessageReader<sf_world_bevy::TravelArrived>, mut out: MessageWriter<sf_save_bevy::AutosaveTrigger>) {
@@ -754,6 +762,23 @@ mod tests {
         arrive(&mut app, true);
         app.update();
         assert!(triggers(&mut app).is_empty(), "the load's arrival after a dropped door travel");
+    }
+
+    /// A finished rest asks for a rest autosave.
+    #[test]
+    fn a_rest_that_passed_asks_for_an_autosave() {
+        use mw_rpg_bevy::rest::RestEnded;
+        use sf_rpg::rest::{RestKind, RestPlan};
+        use sf_save_bevy::AutosaveTrigger;
+        let mut app = App::new();
+        app.add_message::<RestEnded>().add_message::<AutosaveTrigger>().add_message::<sf_world_bevy::TravelArrived>();
+        travel_autosave(&mut app);
+        app.update();
+        assert!(app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().next().is_none());
+        app.world_mut().write_message(RestEnded { plan: RestPlan::new(8, RestKind::Sleep, 24) });
+        app.update();
+        let got: Vec<_> = app.world_mut().resource_mut::<Messages<AutosaveTrigger>>().drain().collect();
+        assert_eq!(got, [AutosaveTrigger::Rest]);
     }
 
     #[test]
