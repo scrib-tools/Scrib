@@ -48,6 +48,7 @@ pub mod avatar;
 pub mod combat;
 pub mod combat_noise;
 pub mod defense;
+pub mod skill_use;
 mod dodge_sprint;
 pub mod dummy;
 pub mod feel;
@@ -322,6 +323,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     hit_tint::add(app);
     poise::add(app, db.clone());
     defense::add(app, db.clone());
+    skill_use::add(app);
     let sheet = combat::load_sheet(&clips);
     let seat_names = clips.slots.iter().map(|c| &c.slot).filter(|s| is_pose_clip(s, &clips.families)).cloned();
     let avatar_slots = avatar::AvatarSlots::new(player_slots_with(&clips.files.sword_1h).into_iter().chain(seat_names), clips.slots.iter().map(|c| (c.slot.clone(), c.clip.duration)))

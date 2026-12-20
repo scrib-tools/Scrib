@@ -230,6 +230,13 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - (3) After Load the most recent save, are you alive, controllable, with the death screen gone?
 - (4) Is Choose a save the usual save list, and does Back from it return to the death screen?
 
+### SK-1: Skill gain from use (S9)
+- Scene `level-sparring`, camera `behind`. Draw the sword (F) and hit the sparring partner many times; raise the guard (block) against its swings; take a few hits; run and jump for a while.
+- Built: each landed hit, held blow, blow taken, second of running or swimming and jump trains its skill at OpenMW's use values; a raise shows a quiet toast "Your <skill> skill increased to N." and counts toward the level (no level-up screen yet). Reach: `mw_player_bevy` `skill_use::tests::a_scripted_fight_counts_its_skill_uses`; the scene's player carries the Morrowind sheet.
+- (1) After a few dozen sword hits, does a toast say your weapon skill increased?
+- (2) Does running for a minute or so raise Athletics?
+- (3) Is the toast quiet (one line, not in the way)?
+
 ### CB-7: The sparring partner duels (C6e)
 - Scene `level-sparring` (10:00, clear, camera `behind`). Draw the sword (F) and fight the sparring partner 3 m ahead.
 - Built: it walks in, keeps a ring while it waits its turn, strikes with lights (chained up to three) and now and then a heavy

@@ -130,6 +130,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 ## Bevy features used
 Resources, events, exclusive systems for script slots. No Bevy scripting crate.
 
+**Skill use (S9)**: `mw_player_bevy/src/skill_use.rs` (`combat_uses`, `movement_uses`, `raise_toasts`, FixedUpdate): the player's hits, held blows, blows taken, run/swim seconds and jumps push `StatOp::UseSkill`; `mw_stats::OpenMwSkillUse` does progress, raise and the level tally; a raise pushes the `skill-raised` toast. Level-up screen: BG-340.
+
 ## Switches and counters
 No `--off` part. Unknown MWScript functions are reported once per session by `MwResults`.
 

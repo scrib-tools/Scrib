@@ -43,6 +43,14 @@ pub struct CombatSheet {
     written: Option<Vitals>,
 }
 
+impl CombatSheet {
+    /// A link to `owner`'s sheet, for tests that skip the linking system.
+    #[cfg(test)]
+    pub(crate) fn of(owner: StatOwner) -> Self {
+        Self { owner, written: None }
+    }
+}
+
 /// The glue's places in `FixedUpdate`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VitalsSystems {

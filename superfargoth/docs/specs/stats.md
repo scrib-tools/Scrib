@@ -296,7 +296,7 @@ One deliverable plus its test per slice; S1-S3 are Bevy-free and need no game ru
 | **S6** dialogue [x] 2026-11-06 | `MwView::function` and `player_rank` from the sheet; `PlayerStatsPlaceholder` removed | existing filter tests plus PC stat and rank filters (5); real-data dialogue tests on the new-game sheet |
 | **S7** MWScript | stats, faction and crime families `live` (functions.txt) with OpenMW semantics | interp tests per op (adapter "MWScript") |
 | **S8** saves | (v3 and the blob: S4) source re-registration order once sources exist | modified values equal after a round trip with a fortify active |
-| **S9** skill-use sources | combat hits, armor hits, blocks, athletics, acrobatics call `UseSkill` (adapter "Use sources") | counts of `SkillUsed` per scripted fight |
+| **S9** skill-use sources [x] 2026-12-20 (`mw_player_bevy::skill_use`; fall use and level-up screen left) | combat hits, armor hits, blocks, athletics, acrobatics call `UseSkill` (adapter "Use sources") | counts of `SkillUsed` per scripted fight |
 
 Later, other specs: the effect runtime (next), level-up and chargen UI, stats screen, `DispositionModel` real inputs
 (persuasion lane), crime (bounty writers), `mw_rules` classic variants of the three models if the modern ones diverge.

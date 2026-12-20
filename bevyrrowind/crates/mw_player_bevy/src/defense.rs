@@ -128,6 +128,12 @@ impl DefenseRecords {
     pub fn new(db: Arc<RecordDb>, rules: EquipRules, silver_mult: f32) -> Self {
         Self { db, rules, silver_mult }
     }
+
+    /// The game's records.
+    #[must_use]
+    pub fn db(&self) -> &RecordDb {
+        &self.db
+    }
 }
 
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {

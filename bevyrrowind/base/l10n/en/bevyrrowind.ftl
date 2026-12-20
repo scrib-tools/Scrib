@@ -122,6 +122,27 @@ set-intro-videos-desc = Whether the studio and intro videos play when the game s
 set-inventory-cell = Inventory Item Size
 set-inventory-cell-desc = How big the squares of the inventory are. Smaller squares show more items at once.
 
+## The gameplay page (sf_combat_bevy settings.rs, C28c / C30a): difficulty, assists, the enemy bars.
+set-page-gameplay = Gameplay
+set-combat-difficulty = Combat Difficulty
+set-combat-difficulty-story = Story
+set-combat-difficulty-normal = Normal
+set-combat-difficulty-hard = Hard
+set-combat-difficulty-desc = How hard enemies hit and how fast they strike. Story is gentle, Hard is unforgiving.
+set-combat-assist-slow-windups = Slower Enemy Wind-ups
+set-combat-assist-slow-windups-desc = Enemy attacks aimed at you start more slowly, giving you longer to react.
+set-combat-assist-wide-parry = Wider Parry Window
+set-combat-assist-wide-parry-desc = Parrying is more forgiving: a block raised a little early or late still counts.
+set-combat-assist-early-buffer = Early Input Buffer
+set-combat-assist-early-buffer-desc = A button pressed just before a move is ready is kept and used the moment it can.
+set-combat-hud-enemy-bars = Enemy Health Bars
+set-combat-hud-enemy-bars-desc = Shows a health bar over the enemy you fight, and a named bar at the bottom for bosses.
+set-combat-hud-poise = Enemy Poise Meter
+set-combat-hud-poise-desc = Shows how close an enemy is to being staggered, under its health bar.
+
+## Skills raised by use (mw_player_bevy skill_use.rs; a quiet toast).
+skill-raised = Your { $skill } skill increased to { $level }.
+
 ## The graphics page (mw_exterior_bevy graphics_page.rs, tunables T5d): the overall preset and its
 ## groups (keys `sf.graphics_preset`, `sg.*`); options `-<level>`, `custom` shown when the values
 ## match no level.
