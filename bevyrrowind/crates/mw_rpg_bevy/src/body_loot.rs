@@ -1,0 +1,197 @@
+//! Search a dead body (interaction-adapter.md "Activation per record class": a dead `NPC_` or `CREA` offers
+//! Search, `DefaultAction::Loot`; interaction.md "Crosshair loot"): the press opens the stock container window
+//! on the body's inventory, as a chest's does (`inventory.rs`, `inventory_ui.rs`).
+//!
+//! - **Request, then host** (net rule 2): an approved player use of a dead body ([`Dead`] on its root, keyed by its
+//!   [`CharacterPlacement`]) whose verb runs the loot default ([`runs_default`]: the primary use or `search`)
+//!   becomes a [`LootRequest`]; [`apply_loots`] checks the body is still dead, seeds its store and writes
+//!   [`ContainerOpened`], so the window, Take, Take all, the carried weight (INV7) and [`crate::inventory::ItemsTaken`]
+//!   are the container's.
+//! - **The store** is the body's actor store, `RpgState::inventories` under its placement id (the key dialogue,
+//!   services and containers use; saved by `mw_saves_bevy` `MwRpgSave`, untouched by cell streaming). First
+//!   opened, it is seeded from the record ([`seed_body`], `mw_actors::body::body_inventory`: levelled lists rolled
+//!   as the look rolls them, the worn and held items equipped); a store that already exists (a merchant's) is
+//!   kept. `OpenMW`: a corpse's search shows its `ContainerStore` (apps/openmw/mwclass/npc.cpp 798-845,
+//!   creature.cpp 441-458, commit 4e718b50).
+//! - **No crime**: the crime host reads dead bodies as `ActorTargetState::Dead` (`mw_crime_bevy`), and `sf_crime`'s
+//!   `StandardUse` lets a dead actor's things go free (`OpenMW` containeritemmodel.cpp 256-258).
+//! - **The look follows the store** ([`dress_bodies`]): once searched ([`Searched`]), the body wears
+//!   `mw_rpg::worn_items` of its store and an NPC holds what its hands still hold (`EquippedHeld`), written only when
+//!   they change, so gear taken off disappears (an outfit swap keeps the rig: the ragdoll stays).
+//!
+//! Not here: a knocked-out NPC's search (crime's helpless-victim rule, `mw_interaction` `KNOCKED_OUT`), a creature's
+//! held weapon leaving its hands (the held hook reads NPC records only), death across a save (deaths are not saved).
+
+use std::collections::BTreeSet;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::prelude::*;
+use mw_actors::NPC_KIND;
+use mw_actors::body::body_inventory;
+use mw_actors_bevy::held::EquippedHeld;
+use mw_interaction::{DefaultAction, runs_default};
+use mw_rpg::{MwEquipRules, MwSlot, worn_items};
+use mw_walkers_bevy::physics::Dead;
+use sf_character_bevy::{Character, CharacterPlacement};
+use sf_interaction_bevy::{ActivationSystems, UseApproved};
+use sf_records::{RecordDb, RecordId};
+use sf_rpg::{ActorKey, Attrs, CharacterRpg, Loadout, PlayerId};
+use sf_script_bevy::{PLAYER, ScriptSlot};
+use sf_world::PlacementId;
+
+use crate::dialogue::{Rpg, RpgState};
+use crate::inventory::{ContainerOpened, ItemRecords, gold_as_001};
+
+/// A player asks to search a dead body (its placement id: a stable id, net rule 7).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LootRequest {
+    pub player: PlayerId,
+    pub target: PlacementId,
+}
+
+/// On a searched body's root: what it was last dressed in from its store (sorted worn ids, held ids), so
+/// [`dress_bodies`] writes the look only when the store changes it.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Searched {
+    worn: Vec<RecordId>,
+    held: Vec<RecordId>,
+}
+
+/// The dead bodies' store keys (their placement ids), for hosts that read the world without its
+/// components: the crime host's `ActorTargetState::Dead` (`mw_crime_bevy::sync_view`).
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeadBodies(pub BTreeSet<ActorKey>);
+
+/// Called by [`crate::inventory::add`]: the search runs on the take path's frame.
+pub(crate) fn add(app: &mut App) {
+    app.init_resource::<DeadBodies>().add_message::<LootRequest>().add_message::<ContainerOpened>().add_systems(
+        Update,
+        (track_dead, request_loots, apply_loots, dress_bodies).chain().after(ScriptSlot::Update).after(ActivationSystems::Default),
+    );
+}
+
+/// Keeps [`DeadBodies`] current (written only when it changes).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn track_dead(bodies: Query<&CharacterPlacement, With<Dead>>, mut dead: ResMut<DeadBodies>) {
+    let now: BTreeSet<ActorKey> = bodies.iter().map(|p| ActorKey(p.0.0)).collect();
+    dead.set_if_neq(DeadBodies(now));
+}
+
+/// Whether `handle` (a placement id's bits) is a dead body's.
+pub fn is_dead_body<'a>(mut bodies: impl Iterator<Item = &'a CharacterPlacement>, handle: u128) -> bool {
+    bodies.any(|p| p.0.0 == handle)
+}
+
+/// Approved player uses of a dead body that run the loot default become [`LootRequest`]s.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn request_loots(mut approved: MessageReader<UseApproved>, bodies: Query<&CharacterPlacement, With<Dead>>, mut out: MessageWriter<LootRequest>) {
+    for a in approved.read().filter(|a| a.activation.actor == PLAYER && runs_default(DefaultAction::Loot, a.verb)) {
+        if is_dead_body(bodies.iter(), a.activation.target.0) {
+            out.write(LootRequest { player: PlayerId::HOST, target: PlacementId(a.activation.target.0) });
+        }
+    }
+}
+
+/// Host side of [`LootRequest`]: a body still dead gets its store (seeded on first search) and opens
+/// ([`ContainerOpened`], never owned: a corpse's things are free).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn apply_loots(
+    mut commands: Commands,
+    mut requests: MessageReader<LootRequest>,
+    bodies: Query<(Entity, &CharacterPlacement, &Character, Has<Searched>), With<Dead>>,
+    records: Res<ItemRecords>,
+    mut rpg: ResMut<Rpg>,
+    mut opened: MessageWriter<ContainerOpened>,
+) {
+    for request in requests.read() {
+        let Some((entity, _, character, searched)) = bodies.iter().find(|(_, p, _, _)| p.0 == request.target) else {
+            warn!("search: {:032x} is not a dead body", request.target.0);
+            continue;
+        };
+        let Character::Record { kind, id, .. } = character else { continue };
+        let key = ActorKey(request.target.0);
+        let stacks = body_store(&mut rpg.state, &records.0, key, kind, id).loadout.inventory().stacks().len();
+        if !searched {
+            // Until searched the body wears its record's defaults, the seed's equipped items.
+            let body = body_inventory(&records.0, kind, id).unwrap_or_default();
+            let mut worn = body.worn;
+            worn.sort();
+            commands.entity(entity).try_insert(Searched { worn, held: body.held });
+        }
+        info!("search {id}: {stacks} stacks");
+        opened.write(ContainerOpened { player: request.player, target: request.target, record: id.clone(), owned: false });
+    }
+}
+
+/// The store of the body `key` (a `kind` record `id`), seeded on first access ([`seed_body`]).
+pub fn body_store<'a>(state: &'a mut RpgState, db: &RecordDb, key: ActorKey, kind: &str, id: &RecordId) -> &'a mut CharacterRpg {
+    state.inventories.entry(key).or_insert_with(|| seed_body(db, kind, id))
+}
+
+/// A body's store from its record (`mw_actors::body::body_inventory`): every stack (gold as `Gold_001`), its worn
+/// and held items equipped (Morrowind's slot choice, `MwEquipRules::equip`).
+#[must_use]
+pub fn seed_body(db: &RecordDb, kind: &str, id: &RecordId) -> CharacterRpg {
+    let mut store = CharacterRpg::default();
+    let Some(body) = body_inventory(db, kind, id) else { return store };
+    for (item, count) in &body.stacks {
+        let _ = store.loadout.add(gold_as_001(item), *count, Attrs::new());
+    }
+    let rules = MwEquipRules::from_records(db);
+    for item in body.worn.iter().chain(&body.held) {
+        let free = {
+            let loadout = &store.loadout;
+            loadout.inventory().stacks().iter().find(|s| s.item == *item && !loadout.equipped().any(|(_, e)| e == s.id)).map(|s| s.id)
+        };
+        if let Some(stack) = free
+            && let Err(e) = rules.equip(&mut store.loadout, stack)
+        {
+            debug!("search {id}: {item} not equipped ({e:?})");
+        }
+    }
+    store
+}
+
+/// The record ids in a loadout's hands, carried right first.
+fn hands(loadout: &Loadout) -> Vec<RecordId> {
+    [MwSlot::CarriedRight, MwSlot::CarriedLeft]
+        .into_iter()
+        .filter_map(|slot| loadout.slot(slot.id()))
+        .filter_map(|stack| loadout.inventory().get(stack))
+        .map(|s| s.item.clone())
+        .collect()
+}
+
+/// A searched body wears and holds what its store still marks equipped (module docs).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn dress_bodies(mut commands: Commands, rpg: Res<Rpg>, mut bodies: Query<(Entity, &CharacterPlacement, &mut Character, &mut Searched), With<Dead>>) {
+    for (entity, placement, mut character, mut searched) in &mut bodies {
+        if !rpg.is_changed() && !searched.is_added() {
+            continue;
+        }
+        let Some(store) = rpg.state.inventories.get(&ActorKey(placement.0.0)) else { continue };
+        let mut worn = worn_items(&store.loadout);
+        worn.sort();
+        if worn != searched.worn {
+            if let Character::Record { state, .. } = &mut *character {
+                state.worn = Some(worn.clone());
+            }
+            searched.worn = worn;
+        }
+        let held = hands(&store.loadout);
+        if held != searched.held {
+            let npc = matches!(&*character, Character::Record { kind, .. } if kind.eq_ignore_ascii_case(NPC_KIND));
+            if npc {
+                commands.entity(entity).try_insert(EquippedHeld(held.iter().map(|i| i.as_str().to_owned()).collect()));
+            } else {
+                debug!("search: a creature's held items stay on its body (the held hook reads NPC records only)");
+            }
+            searched.held = held;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "body_loot_tests.rs"]
+mod tests;

@@ -55,7 +55,7 @@
 //!   and Excise Office (exterior Seyda Neen, cell -2,-9), so this is the ring's path.
 //! - Not yet (leftovers): weight and encumbrance (container capacity: `sContentsMessage3`),
 //!   drop, equip, theft (the Census office items are owned: vanilla counts the take as
-//!   stealing), locked or trapped containers, corpses and pickpocketing, item scripts' `OnActivate`
+//!   stealing), locked or trapped containers, pickpocketing (a dead body's search: `body_loot.rs`), item scripts' `OnActivate`
 //!   (the ring's `CharGen_ring_keley` shows the magic menu), books opening to read, dropping
 //!   gold back as a pile (`OpenMW` `createGold` picks the pile size for the amount).
 
@@ -258,6 +258,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
             Update,
             (request_takes, apply_takes).chain().after(ScriptSlot::Update).after(ActivationSystems::Default),
         );
+    crate::body_loot::add(app);
 }
 
 /// Approved player uses (`UseApproved`) of takeable records become [`TakeRequest`]s: a container
@@ -369,7 +370,7 @@ fn give(state: &mut RpgState, player: PlayerId, item: &RecordId, count: u32, att
 }
 
 /// `item`, or [`GOLD`] for a gold pile (`ContainerStore::addImp`, module docs).
-fn gold_as_001(item: &RecordId) -> RecordId {
+pub(crate) fn gold_as_001(item: &RecordId) -> RecordId {
     if is_gold(item) { RecordId::new(GOLD) } else { item.clone() }
 }
 

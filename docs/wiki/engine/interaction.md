@@ -115,6 +115,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `FocusTarget::extras` from `FocusState`, an owned target's primary is its first verb needing no commit (owned candle:
   E Snuff, Q hold Take; owned def-less item: E Carry, Q hold Take). The prompt text comes from the adapter's rows
   (`mw_interaction/src/activation.rs:218` `ROWS`; `input.rs:75`).
+  **Dead bodies (2026-12-20):** a dead NPC or creature offers Search: the container window on its store, seeded from its
+  record as its look (`mw_actors::body`, `mw_rpg_bevy/src/body_loot.rs`), takes free of crime, worn gear leaves the body.
+  Deaths are not saved yet (a searched body is alive after a load, its looted store kept; `docs/bugs.md`).
 - **Carry keys** (IN-CARRY-KEYS, `mw_interaction_bevy/src/carry.rs`): a loose item (def-less, class verb take or read)
   gets Carry as its second class verb (`InteractInput::class_second`, shell `focus.rs` `class_slots`): `E Take  Q Carry`.
   Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::Grab(body)`. While the body's

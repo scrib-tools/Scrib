@@ -1149,6 +1149,33 @@ pub fn activatable(db: &RecordDb, record: &str) -> Option<Activatable> {
     None
 }
 
+/// The prompt's verb on a dead body of `record` (an `NPC_` or `CREA`): the class's first row offered
+/// while dead ("Search", `mw_rpg_bevy::body_loot`; interaction-adapter.md "Activation per record class").
+pub fn dead_body_verb(db: &RecordDb, record: &str) -> Option<&'static str> {
+    use mw_interaction::{Condition, RecordClass as C, primary};
+    let id = RecordId::new(record);
+    let class = if db.get::<tes3::esp::Npc>(&id).is_some() {
+        C::Npc
+    } else if db.get::<tes3::esp::Creature>(&id).is_some() {
+        C::Creature
+    } else {
+        return None;
+    };
+    primary(class, |c| c == Condition::Dead, |_| true).map(|row| row.prompt)
+}
+
+/// A fighter's corpse as the focus ray reads it.
+type Corpses = (&'static CorpseShape, &'static CharacterPlacement, &'static mw_walkers_bevy::walkers::ActorSpace);
+
+/// Where a fighter's corpse lies for the focus ray: combat took its mover, so its last feet and
+/// capsule are kept at death (`npc_fighters::bury`). A walker's corpse keeps its parked mover.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct CorpseShape {
+    pub feet: WorldPos,
+    pub radius: f32,
+    pub height: f32,
+}
+
 /// `OpenMW`'s focus ray (`World::getFocusObject`, `apps/openmw/mwworld/worldimp.cpp`, commit
 /// 4e718b50): from the camera through the screen centre, `iMaxActivateDist` plus the camera
 /// distance long; the hit distance minus the camera distance must be within `iMaxActivateDist`.
@@ -1165,7 +1192,8 @@ fn update_focus(
     physics: Res<Physics>,
     streaming: Option<Res<PhysicsStreaming>>,
     cams: Query<(Entity, &GlobalTransform, Option<&PlayerCamera>), With<mw_doors_bevy::DoorUser>>,
-    actors: Query<(&Mover, &CharacterPlacement, &mw_walkers_bevy::walkers::ActorSpace), Without<PlayerBody>>,
+    actors: Query<(&Mover, &CharacterPlacement, &mw_walkers_bevy::walkers::ActorSpace, Has<mw_walkers_bevy::physics::Dead>), Without<PlayerBody>>,
+    corpses: Query<Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
     positions: WorldPosOf,
     mut names: Local<HashMap<String, Option<Activatable>>>,
 ) {
@@ -1181,16 +1209,23 @@ fn update_focus(
     let reach = activation.reach_m;
     let ws = here.worldspace.as_str();
     let near = reach + arm + 2.0;
-    let shapes: Vec<ActorShape> = actors
+    let mut dead = Vec::new();
+    let mut shapes: Vec<ActorShape> = actors
         .iter()
-        .filter(|(m, _, space)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
-        .map(|(m, p, _)| ActorShape {
-            handle: ScriptHandle(p.0.0),
-            feet: m.loco.render_position(),
-            radius: m.params.radius,
-            height: m.params.height,
+        .filter(|(m, _, space, _)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
+        .map(|(m, p, _, is_dead)| {
+            if is_dead {
+                dead.push(ScriptHandle(p.0.0));
+            }
+            ActorShape { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
         })
         .collect();
+    for (c, p, space) in &corpses {
+        if space.0 == here.worldspace && here.pos.delta_f32(c.feet).length() < near {
+            dead.push(ScriptHandle(p.0.0));
+            shapes.push(ActorShape { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
+        }
+    }
     // The hit body's placement (statics, doors, items: `PhysicsStreaming` keeps placement -> body).
     let owner = |body: BodyId| {
         let s = streaming.as_deref()?;
@@ -1210,6 +1245,8 @@ fn update_focus(
     let Some(placed) = placements.loaded.get(&handle) else { return };
     let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
     let Some((name, verb)) = cached else { return };
+    // A dead body offers its search, whatever the living record offers.
+    let verb = if dead.contains(&handle) { dead_body_verb(db, &placed.record) } else { *verb };
     if distance <= reach {
         focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
     }

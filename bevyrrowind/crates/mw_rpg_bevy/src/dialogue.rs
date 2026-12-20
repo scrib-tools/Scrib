@@ -1492,8 +1492,8 @@ fn talk_target<'a>(
 /// The default action of activating an NPC: talk. Reads the player's approved uses (`UseApproved`:
 /// no script handled it, no gate refused it; `IN32c2`) whose target placement is an NPC
 /// record ([`talk_target`]). `OpenMW` does the same in `MWClass::Npc::activate` (apps/openmw/mwclass/npc.cpp,
-/// 0.49.0: `ActionTalk` for a living, non-hostile NPC); death, combat, sneak-pickpocket and
-/// hostility are not modelled yet, so every registered NPC talks.
+/// 0.49.0: `ActionTalk` for a living, non-hostile NPC); a dead one is searched instead (`body_loot.rs`);
+/// combat, sneak-pickpocket and hostility are not modelled yet.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // Bevy system params
 fn talk_on_activate(
     mut commands: Commands,
@@ -1504,12 +1504,15 @@ fn talk_on_activate(
     registry: Res<UiRegistryRes>,
     active: Option<Res<ActiveTalk>>,
     sheets: DialogueSheets,
+    dead: Query<&CharacterPlacement, With<mw_walkers_bevy::physics::Dead>>,
 ) {
     let Some(placements) = placements else {
         approved.clear();
         return;
     };
-    let talk_to = talk_target(approved.read(), |h| placements.get(h).is_some_and(|p| rpg.is_npc(&id(&p.record))));
+    // A dead body is searched, never talked to (`body_loot.rs`).
+    let alive = |h: sf_script_bevy::sf_script::Handle| !crate::body_loot::is_dead_body(dead.iter(), h.0);
+    let talk_to = talk_target(approved.read(), |h| alive(h) && placements.get(h).is_some_and(|p| rpg.is_npc(&id(&p.record))));
     let Some(speaker) = talk_to else { return };
     if active.is_some() || menu_open(&stack) {
         return;

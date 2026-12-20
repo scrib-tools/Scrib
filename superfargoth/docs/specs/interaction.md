@@ -614,6 +614,13 @@ with a weapon drawn unless `interact.loot.in_combat` is on (default off: QuickLo
 its R). A locked container shows its verb rows (Open, red Bash), never its items. Bodies use the same rows once the
 dead-bodies lane offers Search.
 
+As built (dead-body Search, 2026-12-20): the Dead rows of NPCs and creatures are offered (`mw_interaction` `activation.rs`;
+knocked-out stays unavailable until crime's helpless-victim rule). Search opens the container window on the body's store,
+seeded once from its record with the same levelled rolls and auto-equip its look uses (`mw_actors::body`, OpenMW npc.cpp
+798-845, creature.cpp 441-458, 4e718b50); an existing store (a merchant's) is kept. A take is free (crime host told the body
+is dead), counts toward the carried load, and taking worn gear removes it from the body's `Character`. A fighter corpse keeps a
+focus shape where it died (`CorpseShape`). The quick-loot rows above are still not built; bodies use the full window.
+
 **Owner 2026-12-14: the rules above approved.** Stealing (and other crimes) = pick it with Q, then press E (no hold
 ring; hold E is grab). Take all is refused in an owned container.
 

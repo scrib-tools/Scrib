@@ -50,8 +50,11 @@ fn todays_verbs_per_class() {
 #[test]
 fn unbuilt_states_keep_todays_verb() {
     let all = |_: Condition| true;
-    assert_eq!(prompt(R::Npc, all), Some("Talk"));
-    assert_eq!(prompt(R::Creature, all), None);
+    // A dead body's search is built: it leads when its state holds; the unbuilt states keep Talk.
+    assert_eq!(prompt(R::Npc, all), Some("Search"));
+    let living = |c: Condition| c != Condition::Dead;
+    assert_eq!(prompt(R::Npc, living), Some("Talk"));
+    assert_eq!(prompt(R::Creature, living), None);
     // A door's swing rows are built (IN33): with every state holding, the swing's "Open" leads.
     assert_eq!(prompt(R::Door, all), Some("Open"));
     assert_eq!(primary(R::Door, all, |_| true).map(|r| r.action), Some(DefaultAction::SwingDoor));
@@ -71,8 +74,10 @@ fn unbuilt_states_keep_todays_verb() {
     assert_eq!(chest, [verb::OPEN, verb::BASH]);
     assert_eq!(offered(R::Container, all, |s| s != Switch::Bash).count(), 1, "Classic: no bash");
     for &(class, _) in TODAY.iter().filter(|(c, _)| !matches!(c, R::Door | R::Light | R::Container)) {
-        assert!(offered(class, all, |_| true).count() <= 1, "{class:?}");
+        assert!(offered(class, living, |_| true).count() <= 1, "{class:?}");
     }
+    // A dead NPC: search, then talk on hold (the talk default skips a dead body: `mw_rpg_bevy::body_loot`).
+    assert_eq!(offered(R::Npc, |c| c == Condition::Dead, |_| true).map(|r| r.verb).collect::<Vec<_>>(), [verb::SEARCH, verb::TALK]);
 }
 
 #[test]
@@ -126,6 +131,8 @@ fn unbuilt_actions_are_not_offered() {
         DefaultAction::ToggleLit,
         // The shell queues and lands a blow (IN37b), no default handler: offered since IN37c1.
         DefaultAction::Bash,
+        // A dead body's search (`mw_rpg_bevy::body_loot`).
+        DefaultAction::Loot,
     ];
     for r in ROWS {
         match r.available {
@@ -140,7 +147,8 @@ fn unbuilt_actions_are_not_offered() {
     assert!(!not_yet(R::Light, verb::RELIGHT));
     assert!(!not_yet(R::Door, verb::BASH));
     assert!(!not_yet(R::Container, verb::BASH));
-    assert!(not_yet(R::Npc, verb::SEARCH));
+    let knocked_out = rows(R::Npc).find(|r| r.when == Condition::KnockedOut).expect("the knocked-out row");
+    assert!(matches!(knocked_out.available, Availability::NotYet(_)), "knocked-out search waits for crime");
     assert!(not_yet(R::Npc, verb::PICKPOCKET));
     assert!(not_yet(R::Creature, verb::TALK));
     let slice = |class, v: &str| rows(class).find(|r| r.verb == v).map(|r| r.available);
@@ -209,7 +217,28 @@ fn default_handlers_run_on_their_own_verbs_only() {
     assert_eq!(runs_on(DefaultAction::ToggleLit), [verb::SNUFF, verb::RELIGHT]);
     // The shell's bash (IN37b) runs on `bash` (offered since IN37c1).
     assert_eq!(runs_on(DefaultAction::Bash), [verb::BASH]);
-    assert!(runs_on(DefaultAction::Loot).is_empty());
+    // A dead body's search runs on `search` (and its primary use) only.
+    assert_eq!(runs_on(DefaultAction::Loot), [verb::SEARCH]);
+    assert!(!runs_default(DefaultAction::Dialogue, Some(TagId::of(verb::SEARCH))));
+}
+
+/// Search a dead body: a dead NPC or creature offers Search first (its press loots); a living NPC
+/// talks, a living creature offers nothing, a knocked-out NPC still talks (its search waits for crime).
+#[test]
+fn a_dead_body_offers_search_and_a_living_one_talk() {
+    let dead = |c| c == Condition::Dead;
+    let knocked = |c| c == Condition::KnockedOut;
+    let alive = |_| false;
+    let row = |class, holds: &dyn Fn(Condition) -> bool| primary(class, holds, |_| true).map(|r| (r.prompt, r.action));
+    assert_eq!(row(R::Npc, &dead), Some(("Search", DefaultAction::Loot)));
+    assert_eq!(row(R::Npc, &alive), Some(("Talk", DefaultAction::Dialogue)));
+    assert_eq!(row(R::Npc, &knocked), Some(("Talk", DefaultAction::Dialogue)));
+    assert_eq!(row(R::Creature, &dead), Some(("Search", DefaultAction::Loot)));
+    assert_eq!(row(R::Creature, &alive), None);
+    for class in [R::Npc, R::Creature] {
+        let search = rows(class).find(|r| r.when == Condition::Dead).expect("a dead row");
+        assert_eq!((search.verb, search.classic, search.switch), (verb::SEARCH, Classic::Same, None), "{class:?}");
+    }
 }
 
 /// `IN33c1`: a door without a destination offers the swing's `open` and `close` ahead of the travel

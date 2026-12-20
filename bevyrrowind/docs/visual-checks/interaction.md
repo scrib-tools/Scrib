@@ -97,6 +97,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Known, not part of this check: no hold or carry clips (arms stay in the plain pose; the prop warns `NoClip` once); the chair and stool are not carried by the player (IN6 rest); grips are guesses to tune here.
 - Status: FAIL (owner 2026-12-03): no prop ever reaches the hand, all float in front of the character (BG-209); owner: that floating carry is the way to go for the player, NPCs hold in hand. Bucket drops at once (BG-210), bucket finger pose fails (BG-211), chair sunk in the floor (BG-212), Sit pulls the chair then sticks (BG-213). Q2 (Alt+5 errand) and Q3 (reload) not tried. Re-check after agent 7 (wt/object-use-7): the player's carry floats by decision (Q1 is now: the prop floats in front, steady, and throws); BG-210/211/212 fixed; BG-213: the pull-out ends now (marks re-baked, BG-214), the player's walk round to the moved entrance is unproven.
 
+### IN-LOOT: Search a dead body (`owner_launch.sh scene level-sparring`; dead-body Search)
+- Kind: test scene `level-sparring`, awaiting owner (2026-12-20, no hurry: owner looks later).
+- Do: draw the weapon (F) near a townsperson and strike until it dies; aim at the body, press E; take its shirt, then Take all.
+- Look for: the prompt says Search; the window lists its clothes and items; the shirt leaves the body; no crime message; the load bar rises.
+- Reach: `mw_rpg_bevy` `body_loot_tests` (dead NPC, creature, living NPC refused), `mw_interaction` `a_dead_body_offers_search_and_a_living_one_talk`. Not yet: a headless reach test in the sparring scene itself.
+- Known: a creature's held weapon stays drawn after it is taken; the corpse is found where it died, not where the ragdoll lies (`docs/bugs.md`).
+- Questions: (1) Does a dead body offer Search? (2) Does the window list what it wore and carried? (3) Does the taken shirt leave the body?
+
 ### IN-POSE: Pose lab, sit, lie and lean for the player and an NPC (`owner_launch.sh scene level-pose-lab`; pose slots)
 - Kind: test scene `level-pose-lab` (dev build of `wt/pose-slots`, **after `bevyrrowind bake`**: the branch renamed the pose clip slots, so an older bake has no bed-edge, counter or wall clips under the names the furniture asks for), noon, clear, camera `row`. A row of a chair, a stool, a bench, a prayer stool, a bed, a bar counter and a wall with a lean mat; Fargoth at the west end. Kit keys (`levels/pose-lab.kit.ron`): `Alt+5` the NPC goes to the next piece (8 stops: chair, stool, bench, prayer stool, bed lie, bed edge, counter, wall), `Alt+6` it gets up and waits; the toast names each stop and when the use starts and ends.
 - Built: every pose slot runs through the seat rules; a slot without its own sit-down clip eases in procedurally (stool, bed edge; for the NPC also the chair, whose nearest band has a loop only). Furniture stands on the floor (BG-212 lifts).

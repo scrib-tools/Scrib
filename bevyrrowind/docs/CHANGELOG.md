@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-20 Search a dead body: a dead NPC or creature offers Search; the container window opens on its inventory (worn gear included), takes are crime-free, count toward carried weight and come off the body; the store saves with the RPG state (`mw_rpg_bevy/src/body_loot.rs`, `mw_actors/src/body.rs`). Awaiting the owner's look.
 ## Recent (last ~10 entries; older ones drop into the archive)
 - 2026-12-20 INV3 facts line: the focused item shows weight and value (and condition once worn down) on a small line, no key (a held *More* on V was removed: the owner found the arrow enough, and V throws a ball); the lab kit has "Fill to heavy" for INV-7.
 - 2026-12-20 INV7 carried weight counts (owner look INV-7 passed: no sprint and slower over the limit): the bag's weight feeds the player's sheet and the load bar's limit; a generic `MoveLimit` in the action step (no sprint, speed scale, stamina scale on sprint and jump), graded by the game's `LoadParams::move_limit`; tunables `inventory.load.{heavy_ratio, over_speed_floor, heavy_stamina_scale}` registered with combat's and in the kit panel.

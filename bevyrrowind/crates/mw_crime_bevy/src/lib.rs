@@ -271,7 +271,12 @@ pub fn sync_view(
     bodies: Query<&ActionBody, With<PlayerBody>>,
     space: Option<Res<ActiveWorldspace>>,
     mut last_exterior: ResMut<LastExterior>,
+    dead: Option<Res<mw_rpg_bevy::body_loot::DeadBodies>>,
 ) {
+    // A dead body's things are free (`StandardUse`: `ActorTargetState::Dead`; a body's search, `body_loot.rs`).
+    if let Some(dead) = dead.filter(DetectChanges::is_changed) {
+        view.actor_states = dead.0.iter().map(|k| (*k, sf_crime::ActorTargetState::Dead)).collect();
+    }
     let Some(character) = characters.iter().next() else {
         view.players.clear();
         return;

@@ -18,7 +18,8 @@
 //!   layer (Delirium's dying window and fall, BG-168), the root is only marked `Dead`; else a `walkers::physics::Kill`
 //!   with the killing blow (the death move's push, else none), which the walkers answer with the `dead` clip and the
 //!   limp ragdoll (`Dead`). Either way the corpse loses its action components but keeps `ActionDriven` (`attach`
-//!   doesn't filter `Dead`).
+//!   doesn't filter `Dead`), and gets a `CorpseShape` (its feet and capsule at death) so the focus ray finds it to
+//!   search (`mw_rpg_bevy::body_loot`).
 //! - **The dressed character** ([`Dressed`]): a combatant's own `Character` (a promoted NPC) or its avatar child's
 //!   (the player, the dummies), the one lookup of the sheet link, armour, poise outfit, hit materials and feed.
 //!
@@ -280,9 +281,11 @@ fn bury(
         if tick.0.0 <= at {
             continue;
         }
+        // The focus ray's shape of the corpse (the search prompt): combat's mover goes with the action components.
+        let shape = crate::CorpseShape { feet: body.loco.position, radius: body.params.radius, height: body.params.height };
         if downed.is_some_and(|d| d.terminal && d.taken.is_some()) {
             // The physics layer has the death (its fall, then the frozen corpse): no limp ragdoll on top.
-            commands.entity(root).insert(Dead).remove::<Corpse>();
+            commands.entity(root).insert((Dead, shape)).remove::<Corpse>();
             info!("combat: {root} died, its body the physics layer's");
             continue;
         }
@@ -292,7 +295,7 @@ fn bury(
             .takeover
             .map_or((feet.offset(Vec3::Y * CHEST_M), Vec3::ZERO), |push| (feet.offset(push.point), crate::takeover::impulse(&push, per_mv)));
         kills.write(Kill { root, point, impulse });
-        commands.entity(root).remove::<Corpse>();
+        commands.entity(root).insert(shape).remove::<Corpse>();
         info!("combat: {root} died, a corpse ({:.0} N·s)", impulse.length());
     }
 }

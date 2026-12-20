@@ -6,7 +6,7 @@
 //! **Behaviour unchanged.** The offered rows give exactly today's prompts
 //! (`mw_player_bevy::activatable`, `bevyrrowind/crates/mw_player_bevy/src/lib.rs:798`): NPC "Talk",
 //! door and container "Open", activator "Use", book "Read", items "Take", a light "Take" only when
-//! carryable, a creature nothing; plus the census furniture's pose verbs (sit, lie, lean). Rows
+//! carryable, a living creature nothing, a dead NPC or creature "Search"; plus the census furniture's pose verbs (sit, lie, lean). Rows
 //! whose default action has no handler yet are kept as data marked [`Availability::NotYet`] with
 //! the slice that builds it, and are never offered: no verb without a handler. `OpenMW` citations:
 //! commit 4e718b50, `apps/openmw/mwclass/` (the spec's table).
@@ -182,7 +182,9 @@ pub struct Row {
     pub available: Availability,
 }
 
-const DEAD_BODIES: Availability = Availability::NotYet("dead-body search (unscheduled)");
+/// Searching a knocked-out NPC waits for crime's helpless-victim rule (taking from one is theft,
+/// `sf_crime` `StandardUse`); a dead body's search is built (`mw_rpg_bevy::body_loot`).
+const KNOCKED_OUT: Availability = Availability::NotYet("knocked-out search (crime: helpless victim)");
 
 const fn row(
     class: RecordClass,
@@ -229,14 +231,14 @@ pub const ROWS: &[Row] = {
     use DefaultAction as A;
     use RecordClass as R;
     &[
-        // NPC_ (npc.cpp:798-845): search a body or a knocked-out NPC and pickpocket come first once
-        // built; until then talk, as today, whatever its state.
-        row(R::Npc, C::Dead, verb::SEARCH, "Search", A::Loot).unavailable(DEAD_BODIES),
-        row(R::Npc, C::KnockedOut, verb::SEARCH, "Search", A::Loot).unavailable(DEAD_BODIES),
+        // NPC_ (npc.cpp:798-845): a dead body is searched (the container window on its inventory,
+        // `mw_rpg_bevy::body_loot`); a knocked-out NPC and pickpocket come first once built; else talk.
+        row(R::Npc, C::Dead, verb::SEARCH, "Search", A::Loot),
+        row(R::Npc, C::KnockedOut, verb::SEARCH, "Search", A::Loot).unavailable(KNOCKED_OUT),
         row(R::Npc, C::Sneaking, verb::PICKPOCKET, "Pickpocket", A::Pickpocket).not_yet("crime A4"),
         row(R::Npc, C::Always, verb::TALK, "Talk", A::Dialogue),
-        // CREA (creature.cpp:441-458): today a creature offers nothing.
-        row(R::Creature, C::Dead, verb::SEARCH, "Search", A::Loot).unavailable(DEAD_BODIES),
+        // CREA (creature.cpp:441-458): a dead creature is searched; a living one offers nothing yet.
+        row(R::Creature, C::Dead, verb::SEARCH, "Search", A::Loot),
         row(R::Creature, C::HasDialogue, verb::TALK, "Talk", A::Dialogue).not_yet("creature dialogue (unscheduled)"),
         // CONT (container.cpp:140-200).
         row(R::Container, C::Always, verb::OPEN, "Open", A::OpenContainer),

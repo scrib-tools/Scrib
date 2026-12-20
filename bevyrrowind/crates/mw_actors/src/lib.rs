@@ -17,6 +17,7 @@
 //! Rules follow the original engine as `OpenMW` documents it (GPL reference;
 //! this crate is GPL). Spec: `docs/specs/actors-adapter.md` ("`CharacterSource` as built").
 
+pub mod body;
 pub mod equip;
 pub mod held;
 pub mod probes;

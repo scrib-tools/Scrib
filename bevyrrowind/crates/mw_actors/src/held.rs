@@ -415,6 +415,17 @@ pub fn inventory_items<'s>(db: &RecordDb, base: &RecordId, inventory: impl IntoI
     inventory.into_iter().enumerate().flat_map(|(index, (count, item))| entry_items(db, base, index, count, item, seed)).collect()
 }
 
+/// [`inventory_items`] with each item's count (a levelled pick's, or the entry's by magnitude): what
+/// the actor's inventory store holds (a dead body's, `crate::body`), piece for piece the list the
+/// look dresses from with the same `seed`.
+pub fn inventory_stacks<'s>(db: &RecordDb, base: &RecordId, inventory: impl IntoIterator<Item = (i32, &'s str)>, seed: LevelledSeed) -> Vec<(RecordId, u32)> {
+    inventory
+        .into_iter()
+        .enumerate()
+        .flat_map(|(index, (count, item))| initial_items(db, &RecordId::new(item), count, seed.player_level, &mut seed.roll(base, index)))
+        .collect()
+}
+
 /// The items entry `index` of `base`'s inventory (`count` of `item`) gives: [`mw_rpg::initial_items`]
 /// with the entry's own roll from `seed` (chance none, player level, nested lists).
 pub fn entry_items(db: &RecordDb, base: &RecordId, index: usize, count: i32, item: &str, seed: LevelledSeed) -> Vec<RecordId> {

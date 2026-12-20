@@ -426,7 +426,14 @@ pub fn container_view(records: &ItemRecords, slots: &SlotTable, key: ActorKey, s
 /// The container window's title: the CONT record's name (`OpenMW` `ContainerWindow::setPtr`:
 /// `getClass().getName`), the id when it has none.
 pub fn container_title(db: &RecordDb, record: &RecordId) -> String {
-    let name = db.get::<Container>(record).map(|c| c.name.trim().trim_matches('\0').to_owned()).unwrap_or_default();
+    // A container's name, or a searched body's (`body_loot.rs`).
+    let name = db
+        .get::<Container>(record)
+        .map(|c| c.name.clone())
+        .or_else(|| db.get::<tes3::esp::Npc>(record).map(|n| n.name.clone()))
+        .or_else(|| db.get::<tes3::esp::Creature>(record).map(|c| c.name.clone()))
+        .map(|n| n.trim().trim_matches('\0').to_owned())
+        .unwrap_or_default();
     if name.is_empty() { record.as_str().to_owned() } else { name }
 }
 

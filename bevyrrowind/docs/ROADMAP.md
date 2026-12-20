@@ -107,7 +107,7 @@ save, quit, load. Break it down (and write the missing specs: dialogue, journal,
 Dev mode (owner 2026-10-26): dev runs (`view`, `scene`, `cargo dev`) always skip the main menu and character creation and start
 in the world; only the release start path (or a session working on the menu) shows them. Character creation is not in Phase 2.
 
-- [~] 2.1 Player controller + camera + use prompt (`specs/action.md`, `camera.md`): works (PL-1 confirmed); IV-1 loose items, IV-2 container window awaiting owner; left: ownership/theft, container weight/locks. `docs/wiki/engine/characters.md`.
+- [~] 2.1 Player controller + camera + use prompt (`specs/action.md`, `camera.md`): works (PL-1 confirmed); IV-1 loose items, IV-2 container window awaiting owner; dead-body Search built 2026-12-20 (IN-LOOT awaiting owner); left: ownership/theft, container weight/locks. `docs/wiki/engine/characters.md`.
 - [~] 2.1b Input: `controls.rs` built; owner: everything HOLD by default, per-action hold/toggle option.
 - [ ] 2.1e **No walk input** (owner sitting 2026-11-26: ANIM-1 Q4 walk -> jog could not be judged; no walk toggle or always-run binding in `controls.rs`). Proposed slice (`mw_player_bevy`): a walk action (hold by default, toggle option, 2.1b) + analog stick magnitude selects walk / jog.
 - [~] 2.2 UI (`sf_ui*`, `sf_rpg_ui`): kit, theme, HUD, dialogue/journal/inventory, pause + options, front end (no world behind menu, Bink backdrop, Continue/Load, intro logos) built; owner: PM-1, HD-1, LK-1, LK-2; classic look = OpenMW exactly, a big pass: L3 pause, L4 options, L5 keybinds, L6 save/load, L7 art/HUD, new-game video. `docs/wiki/engine/ui-and-menus.md`, `superfargoth/docs/specs/menus.md`.

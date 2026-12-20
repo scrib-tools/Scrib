@@ -4,6 +4,7 @@
 //! (`breakable`, `IN38b2`), and the bash inputs: the player's blow and the rules (`bash`, `IN37c3`).
 
 pub mod bash;
+pub mod body_loot;
 pub mod breakable;
 pub mod cast;
 pub mod container_door;

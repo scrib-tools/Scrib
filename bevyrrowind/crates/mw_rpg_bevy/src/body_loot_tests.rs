@@ -1,0 +1,168 @@
+//! Search a dead body, headless over made-up records: Search opens the container window on the body's
+//! inventory (its worn cuirass and its carried bottles); taking the cuirass moves it to the player, frees it
+//! (the body is a dead one for the crime host) and takes it off the body's look; the changed store survives the
+//! RPG state's save round trip; a dead creature's inventory comes from its record.
+
+use std::sync::Arc;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use mw_actors::{CREATURE_KIND, NPC_KIND};
+use mw_walkers_bevy::physics::Dead;
+use sf_character_bevy::{Character, CharacterPlacement};
+use sf_interaction_bevy::UseApproved;
+use sf_records::{RecordDb, RecordId};
+use sf_rpg::{ActorKey, Holder, PlayerId, StackId};
+use sf_script_bevy::sf_script::Handle;
+use sf_script_bevy::{Activated, PLAYER};
+use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
+use sf_ui_screens::{ContainerEvent, ContainerIntent, ContainerScreen};
+use sf_world::PlacementId;
+use tes3::esp::{Armor, ArmorType, Creature, FixedString, MiscItem, Npc};
+
+use super::{DeadBodies, LootRequest, Searched, apply_loots, dress_bodies, request_loots, track_dead};
+use crate::dialogue::{Rpg, RpgState};
+use crate::inventory::{ContainerOpened, ItemRecords, ItemsTaken, TakenSource};
+use crate::inventory_ui::{CONTAINER_SCREEN, OpenContainer, PcSlots, host_containers, open_containers, screens, sync_open};
+
+/// A placement id (a 128-bit hash, as the save keeps: `mw_saves_bevy` `stable`).
+const BODY: u128 = (0xB0D1 << 64) | 7;
+const CUIRASS: &str = "test_cuirass";
+const BOTTLE: &str = "test_bottle";
+
+fn db() -> Arc<RecordDb> {
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).unwrap();
+    let src = db.add_source("test", &[]);
+    let inv = |items: &[(i32, &str)]| items.iter().map(|&(n, i)| (n, FixedString(i.into()))).collect::<Vec<_>>();
+    let npc = Npc { id: "test_corpse".into(), name: "Test Corpse".into(), inventory: inv(&[(1, CUIRASS), (3, BOTTLE)]), ..Default::default() };
+    db.define(src, RecordId::new("test_corpse"), npc).unwrap();
+    let rat = Creature { id: "test_rat".into(), name: "Test Rat".into(), inventory: inv(&[(2, BOTTLE)]), ..Default::default() };
+    db.define(src, RecordId::new("test_rat"), rat).unwrap();
+    let mut cuirass = Armor { id: CUIRASS.into(), name: "Test Cuirass".into(), mesh: "a\\cuirass.nif".into(), ..Default::default() };
+    cuirass.data.armor_type = ArmorType::Cuirass;
+    cuirass.data.armor_rating = 10;
+    cuirass.data.health = 100;
+    cuirass.data.value = 20;
+    cuirass.data.weight = 5.0;
+    db.define(src, RecordId::new(CUIRASS), cuirass).unwrap();
+    db.define(src, RecordId::new(BOTTLE), MiscItem { id: BOTTLE.into(), name: "Test Bottle".into(), mesh: "m\\bottle.nif".into(), ..Default::default() }).unwrap();
+    Arc::new(db)
+}
+
+fn app(db: &Arc<RecordDb>) -> App {
+    let mut app = App::new();
+    crate::dialogue::add_ui_router(&mut app);
+    app.add_message::<UseApproved>()
+        .add_message::<LootRequest>()
+        .add_message::<ItemsTaken>()
+        .add_message::<ContainerOpened>()
+        .add_message::<ContainerEvent>()
+        .insert_resource(Rpg::new(db.clone()).unwrap())
+        .insert_resource(ItemRecords(db.clone()))
+        .insert_resource(UiRegistryRes(screens()))
+        .init_resource::<ScreenStackRes>()
+        .init_resource::<PcSlots>()
+        .init_resource::<DeadBodies>()
+        .add_systems(Update, (track_dead, request_loots, apply_loots, open_containers, host_containers, sync_open, dress_bodies).chain());
+    app.finish();
+    app
+}
+
+fn body(app: &mut App, kind: &str, id: &str, dead: bool) -> Entity {
+    let character = Character::Record { kind: kind.into(), id: RecordId::new(id), state: Default::default() };
+    let mut e = app.world_mut().spawn((CharacterPlacement(PlacementId(BODY)), character));
+    if dead {
+        e.insert(Dead);
+    }
+    e.id()
+}
+
+/// The player presses the activate key on the body (its primary use, as the prompt's).
+fn press(app: &mut App) {
+    let activation = Activated { target: Handle(BODY), actor: PLAYER, verb: None };
+    app.world_mut().write_message(UseApproved { activation, verb: None, slot: None });
+    app.update();
+}
+
+type Rows = Vec<(StackId, RecordId, u32)>;
+
+fn window(app: &mut App) -> Option<(Entity, Rows, String, bool, (Holder, Holder))> {
+    let rows = |view: &sf_ui_inventory::InventoryView| -> Rows { view.rows().iter().map(|(_, r)| (r.stack.id, r.stack.item.clone(), r.stack.count)).collect() };
+    let mut q = app.world_mut().query::<(Entity, &ContainerScreen, &OpenContainer)>();
+    q.iter(app.world()).map(|(e, s, _)| (e, rows(&s.container), s.title.clone(), s.owned, (s.container.holder(), s.player.holder()))).next()
+}
+
+fn worn(app: &App, e: Entity) -> Option<Vec<RecordId>> {
+    match app.world().get::<Character>(e) {
+        Some(Character::Record { state, .. }) => state.worn.clone(),
+        _ => None,
+    }
+}
+
+#[test]
+fn searching_a_dead_npc_opens_its_inventory_and_takes_the_cuirass_off_it() {
+    let db = db();
+    let mut app = app(&db);
+    let corpse = body(&mut app, NPC_KIND, "test_corpse", true);
+    press(&mut app);
+    let (screen, rows, title, owned, (from, to)) = window(&mut app).expect("Search opened the container window");
+    assert!(app.world().resource::<ScreenStackRes>().0.is_open(CONTAINER_SCREEN));
+    assert_eq!((title.as_str(), owned), ("Test Corpse", false), "the body's name, never owned");
+    assert_eq!((from, to), (Holder::Actor(ActorKey(BODY)), Holder::Player(PlayerId::HOST)));
+    let count = |rows: &Rows, item: &str| rows.iter().find(|(_, i, _)| i.as_str() == item).map(|r| (r.0, r.2));
+    let (cuirass, n) = count(&rows, CUIRASS).expect("the worn cuirass is listed");
+    assert_eq!((n, count(&rows, BOTTLE).map(|r| r.1)), (1, Some(3)), "the worn cuirass and the carried bottles");
+    {
+        let rpg = app.world().resource::<Rpg>();
+        let store = &rpg.state.inventories[&ActorKey(BODY)];
+        assert_eq!(mw_rpg::worn_items(&store.loadout), [RecordId::new(CUIRASS)], "the store marks the cuirass worn, as the look");
+    }
+    assert!(app.world().get::<Searched>(corpse).is_some());
+    assert_eq!(worn(&app, corpse), None, "opening alone leaves the look as it is");
+    assert!(app.world().resource::<DeadBodies>().0.contains(&ActorKey(BODY)), "the crime host reads it as dead: its things are free");
+
+    app.world_mut().write_message(ContainerEvent { screen, intent: ContainerIntent::Move { from, to, stack: cuirass, count: 1 } });
+    app.update();
+    let rpg = app.world().resource::<Rpg>();
+    assert_eq!(rpg.state.pc.loadout.count(&RecordId::new(CUIRASS)), 1, "the player has the cuirass");
+    assert_eq!(rpg.state.inventories[&ActorKey(BODY)].loadout.count(&RecordId::new(CUIRASS)), 0, "the body no longer has it");
+    let taken: Vec<ItemsTaken> = app.world().resource::<Messages<ItemsTaken>>().iter_current_update_messages().cloned().collect();
+    assert_eq!(taken.len(), 1);
+    assert_eq!((taken[0].from, taken[0].item.as_str()), (TakenSource::Holder(Holder::Actor(ActorKey(BODY))), CUIRASS));
+    app.update();
+    assert_eq!(worn(&app, corpse), Some(Vec::new()), "the cuirass left the body's look");
+
+    // The changed store goes through the RPG state's save (postcard, as `mw_saves_bevy`'s sections) unchanged.
+    let rpg = app.world().resource::<Rpg>();
+    let back: RpgState = postcard::from_bytes(&postcard::to_stdvec(&rpg.state).unwrap()).unwrap();
+    let store = &back.inventories[&ActorKey(BODY)];
+    assert_eq!((store.loadout.count(&RecordId::new(CUIRASS)), store.loadout.count(&RecordId::new(BOTTLE))), (0, 3));
+    assert_eq!(back.inventories, rpg.state.inventories);
+}
+
+#[test]
+fn a_living_npc_is_not_searched() {
+    let db = db();
+    let mut app = app(&db);
+    body(&mut app, NPC_KIND, "test_corpse", false);
+    press(&mut app);
+    assert!(window(&mut app).is_none());
+    assert!(app.world().resource::<Rpg>().state.inventories.is_empty(), "no store seeded");
+}
+
+#[test]
+fn a_dead_creatures_inventory_comes_from_its_record() {
+    let db = db();
+    let mut app = app(&db);
+    body(&mut app, CREATURE_KIND, "test_rat", true);
+    press(&mut app);
+    let (screen, rows, title, _, (from, to)) = window(&mut app).expect("Search opened the window");
+    assert_eq!(title, "Test Rat");
+    assert_eq!(rows.iter().map(|(_, i, n)| (i.as_str(), *n)).collect::<Vec<_>>(), [(BOTTLE, 2)]);
+    app.world_mut().write_message(ContainerEvent { screen, intent: ContainerIntent::TakeAll { from, to } });
+    app.update();
+    let rpg = app.world().resource::<Rpg>();
+    assert_eq!(rpg.state.pc.loadout.count(&RecordId::new(BOTTLE)), 2);
+    assert!(rpg.state.inventories[&ActorKey(BODY)].loadout.inventory().stacks().is_empty());
+}
