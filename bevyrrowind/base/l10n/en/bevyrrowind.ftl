@@ -17,6 +17,7 @@ keybind-gameplay-sprint = Dodge / Sprint
 keybind-gameplay-sneak = Sneak
 keybind-gameplay-use = Activate
 keybind-gameplay-use_secondary = Activate Secondary
+keybind-gameplay-rest = Rest / Wait
 keybind-gameplay-toggle_view = Toggle POV
 keybind-gameplay-inventory = Inventory
 keybind-gameplay-attack = Attack
