@@ -91,6 +91,7 @@ below was read as a search summary only (or through our own wiki), so all extern
 | Grass and small plants: GPU instanced, wind, trampling | Tsushima, Horizon | partial | `sf/sf_groundcover(_bevy)`; blades default off (`tunables.rs`) | V | ~+1.4 ms in a meadow vs 0.8 budget (D) | M | GC-3e, GC-V |
 | Millions of trees: no entities, mesh/impostor/canopy tiers | Nanite Foliage, Decima | partial | `sf/sf_bigworld` core; `sf_bigworld_bevy` is an empty lib + bench | V | nothing draws; bench 13.97 ms vs 2.0 budget, 2.5-3.3 expected with the fixes (D) | L | BW-3..10 (parked) |
 | GPU run-time scatter from density maps | Decima | specced | BW-3 producer; today CPU scatter at load | V | load time and memory grow with world | L | above |
+| Own tree generator (SpeedTree-like): species as data, meshes, LODs, wind | SpeedTree | planned | none; `bevy_procedural_tree` (Bevy 0.19) and the ez-tree port noted in `docs/roadmaps/bigworld.md` §7 | V | owner 2026-12-20: "our own speed tree solution", an entire slice | L | vegetation tiers |
 | Foliage backlight and transmission | Decima, UE5 | built | `diffuse_transmission`, `mw/mw_assets/src/lib.rs:535` | V | WISHLIST §11 still lists it | | 01 |
 
 ### Procedural worlds

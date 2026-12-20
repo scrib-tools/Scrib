@@ -2,6 +2,14 @@
 
 Scope: whole-pipeline generators and PCG frameworks, climate/biome fields, vegetation/rock/ground-cover placement, learned world generation. Settlements/roads/POIs are another sweep. Method: `gh search repos` by topic/updated, web search, then shallow clones into the session scratchpad (`sweep-a/`) and code reading. "Read" = cloned and code read this run; "U" = not verified beyond a search snippet. Stars/dates from `gh api` on 2026-12-20.
 
+> **Correction (2026-12-20, after review against our code).** The brief called climate/biome a gap and flora/rock
+> scatter "thin", from the 2026-11-26 suite doc. Both were built since: `sf_worldgen/src/climate*.rs` (lapse
+> temperature, mapgen4-family upwind moisture sweep with rain shadow, Whittaker class table as data, region overrides)
+> and scatter v2 (`scatter*.rs`: species file, Thomas clusters, layered competition, canopy light, rock processes,
+> nested budgets). So davudk and ochre are cross-checks of the same family, not fills; common-procedural is a
+> comparison and idea source (rockfall shadow angle, erratics, downslope size sorting, Matern-II halo), not a
+> replacement. Read "What this changes" below with that in mind.
+
 ## Table
 
 | Project | What it does | Lang | Licence | Last push | Stars | Our stage | Verdict |

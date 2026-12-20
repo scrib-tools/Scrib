@@ -22,26 +22,26 @@
 <p class="sub">2026-12-20. Two research passes over GitHub, papers and engine plugins, favouring 2024-2026 projects of any star count. Full sourced notes: <code>superfargoth/docs/research/worldgen-reuse-sweep-{a,b}-2026-12-20.md</code>.</p>
 
 <div class="box">
-<b>Answer.</b> The terrain side was searched well. The life side (climate, biomes, flora, rocks) and wilderness places were searched in papers and crates.io, not GitHub-wide, and that is where the new finds are. Magna Urbis stays: nothing found beats it, and it has 94 stars, not 9, with a push yesterday. A few young projects can feed our empty stages. The next step is a short spike that runs them on our map, not more searching.
+<b>Answer.</b> We had searched well. Terrain was covered in depth. Climate (temperature, rain with rain shadow, a biome table as data) and ecological scatter (species file, clusters, competition, rocks) were also built after the last survey; the sweep briefly took them for gaps, now corrected. The new finds are useful but small: a few idea sources and cross-checks, and two real gains for wilderness places and names. Magna Urbis stays: nothing beats it, and it has 94 stars, not 9, with a push yesterday.
 </div>
 
 <h2>What earlier research covered</h2>
 <ul>
   <li><b>Terrain:</b> about 25 open-source generators and erosion codes, read in their source (Veloren, fastscapelib, Landlab, Schott 2023, HighMap, Infinigen terrain...). It was thorough.</li>
-  <li><b>Ecology:</b> the key papers (Makowski 2019, Ecormier-Nocca 2021, Cordonnier 2017, Horizon Zero Dawn GDC 2017), plus crates.io only. The search never went GitHub-wide.</li>
+  <li><b>Ecology and climate:</b> the key papers (Makowski 2019, Ecormier-Nocca 2021, Cordonnier 2017, Horizon Zero Dawn GDC 2017) and crates.io, then built: climate fields with a biome table, and scatter v2 with species, clusters, competition and rocks.</li>
   <li><b>Settlements:</b> techniques (CityEngine, Watabou, tensor fields, growth models) and Magna Urbis in depth.</li>
-  <li><b>Missing:</b> a recency-sorted GitHub sweep for climate, biomes, scatter, points of interest and names. That gap is real.</li>
+  <li><b>Missing:</b> a recency-sorted GitHub sweep. It found little that we lack, except for wilderness places and names.</li>
 </ul>
 
 <h2>New finds that matter</h2>
 <table>
 <tr><th>Project</th><th>What it gives us</th><th>Licence, state</th><th>Verdict</th></tr>
 <tr><td><a href="https://github.com/true-sim/common-procedural">true-sim/common-procedural</a></td>
-<td>The closest match to our thin flora and rock stage. Species envelopes (temperature, moisture, snow, exposure, soil, scree, riverbank) drive layered competition. Placement is tile-exact, so tiles bake in any order with matching seams. Rock fields cover talus, rockfall, stream boulders and erratics, with power-law sizes. It needs only a height function.</td>
-<td>MIT, Java, Nov 2026, 0 stars, one author</td><td class="v feed">Feed (offline tool) or port the maths</td></tr>
+<td>The closest outside match to our scatter stage, which already does most of this. Species envelopes (temperature, moisture, snow, exposure, soil, scree, riverbank) drive layered competition. Placement is tile-exact, so tiles bake in any order with matching seams. Rock fields cover talus, rockfall, stream boulders and erratics, with power-law sizes. It needs only a height function.</td>
+<td>MIT, Java, Nov 2026, 0 stars, one author</td><td class="v port">Compare; port the rock ideas (rockfall angle, erratics, downslope sorting)</td></tr>
 <tr><td><a href="https://github.com/davudk/procedural-world-generation">davudk/procedural-world-generation</a></td>
-<td>Fills our empty climate and biome stage with runnable code. It turns a height map into temperature, rain (wind sweeps with rain shadow) and 28 biomes, with canopy and snow maps. It is seeded and runs headless.</td>
-<td>MIT, TypeScript, Nov 2026, 0 stars</td><td class="v feed">Feed (offline tool)</td></tr>
+<td>Same method family as our climate stage. It turns a height map into temperature, rain (wind sweeps with rain shadow) and 28 biomes, with canopy and snow maps. It is seeded and runs headless.</td>
+<td>MIT, TypeScript, Nov 2026, 0 stars</td><td class="v skip">Cross-check only</td></tr>
 <tr><td><a href="https://github.com/rornic/ochre">rornic/ochre</a></td>
 <td>Wind-and-moisture climate with a biome chart, and vegetation driven by water and exposure. It uses our Bevy version but is voxel-bound.</td>
 <td>Apache/MIT, Rust, Dec 2026, 62 stars</td><td class="v port">Port idea</td></tr>
@@ -76,12 +76,11 @@
 </ul>
 
 <h2>Proposed next step</h2>
-<p>One spike, with no engine changes:</p>
+<p>No more broad searching. Two small idea ports when the worldgen lane resumes:</p>
 <ul>
-  <li>Run the climate tool on a Vvardenfell-sized height map.</li>
-  <li>Time one ecology tile bake with common-procedural.</li>
-  <li>Compare both against what our scatter produces today.</li>
+  <li>Wilderness places as a data table (kind, rule, density), shaped like Azgaar's, with a reachability check of our own.</li>
+  <li>Culture name files baked offline with namegen.</li>
 </ul>
-<p>The winners then become stages in scrib-worldgen that talk to the engine through files, the same way Magna Urbis does. This waits for your go, because the 10x world is paused.</p>
+<p>The rock ideas from common-procedural go to the scatter ledger for the next scatter slice. Trees: our own tree generator (a SpeedTree-like tool) is a separate slice, noted in the wishlist.</p>
 </body>
 </html>
