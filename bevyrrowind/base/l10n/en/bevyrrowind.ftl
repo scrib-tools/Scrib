@@ -17,7 +17,6 @@ keybind-gameplay-sprint = Dodge / Sprint
 keybind-gameplay-sneak = Sneak
 keybind-gameplay-use = Activate
 keybind-gameplay-use_secondary = Activate Secondary
-keybind-gameplay-rest = Rest / Wait
 keybind-gameplay-toggle_view = Toggle POV
 keybind-gameplay-inventory = Inventory
 keybind-gameplay-attack = Attack
@@ -273,6 +272,7 @@ main-menu-quit = Quit
 ## Pause menu (sf_ui_screens pause_menu.rs; mw_exterior_bevy pause_menu.rs localizes these):
 ## the entry back to the front end and its question.
 pause-main-menu = Main menu
+pause-rest = Rest / Wait
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 
 ## Death screen (sf_ui_screens death_screen.rs; mw_exterior_bevy pause_menu.rs localizes these).

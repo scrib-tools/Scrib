@@ -2,8 +2,8 @@
 //! `sf_ui_screens::rest_screen`, the framework's rule (`sf_rpg::rest`) decides refusals and Rest vs Wait, and a
 //! chosen rest passes the hours behind a fade.
 //!
-//! - **Ask** ([`RestOpen`]): the rest key (`mw_controls_bevy::Control::Rest`, Z / d-pad down) when no menu is
-//!   open, or the shell's `RestRequested` for the player (a bed's approved `sleep`: `bed`, so sleep is offered and
+//! - **Ask** ([`RestOpen`]): the pause menu's "Rest / Wait" entry (`mw_exterior_bevy::pause_menu`, no dedicated
+//!   key: owner 2026-12-20, rest.md "Reaching it"), or the shell's `RestRequested` for the player (a bed's approved `sleep`: `bed`, so sleep is offered and
 //!   lying counts as on the ground).
 //! - **Conditions** ([`measure`]): the player body's mover (`MoverMode::Swim` is under water; no ground hit and no
 //!   traversal is in the air), enemies near (an `AiActor` hostile to the player, `AiHostilities`, within
@@ -27,8 +27,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::info;
 use bevy_transform::components::GlobalTransform;
-use bevy_enhanced_input::prelude::{Action, ActionEvents};
-use mw_controls_bevy::{RestAction, rest_pressed};
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use mw_walkers_bevy::physics::Dead;
 use sf_action_bevy::ActionBody;
@@ -42,7 +40,7 @@ use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
-use sf_ui::{FluentArgs, FluentValue, Layer, Localizer, UiRegistry};
+use sf_ui::{FluentArgs, FluentValue, Localizer, UiRegistry};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, ScreenSystems};
 use sf_world_bevy::{FadeCutHooks, FadeTransition, StartBlackout};
@@ -184,19 +182,11 @@ fn tr(l: Option<&Localizer>, key: &str, args: &[(&str, FluentValue<'static>)]) -
     l.format(key, Some(&fluent)).into_owned()
 }
 
-/// The rest key with no menu open, and a bed's Sleep for the player → [`RestOpen`].
+/// A bed's Sleep or a seat's Wait for the player → [`RestOpen`] (the pause menu's entry writes it itself).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn ask_rest(
-    keys: Query<&ActionEvents, With<Action<RestAction>>>,
-    mut beds: MessageReader<RestRequested>,
-    stack: Res<ScreenStackRes>,
-    mut out: MessageWriter<RestOpen>,
-) {
-    let bed = beds.read().any(|r| r.user == crate::bash::PLAYER_USER);
-    if bed {
+fn ask_rest(mut beds: MessageReader<RestRequested>, mut out: MessageWriter<RestOpen>) {
+    if beds.read().any(|r| r.user == crate::bash::PLAYER_USER) {
         out.write(RestOpen { bed: true });
-    } else if rest_pressed(&keys) && stack.0.top(Layer::Menu).is_none() {
-        out.write(RestOpen { bed: false });
     }
 }
 
@@ -283,7 +273,7 @@ fn open_rest(
     }
     let c = measure(bodies.iter().next(), actors.iter(), hostilities.as_deref(), settings.enemy_radius_m, *place, ask.bed);
     let offer = rest_offer(&c);
-    info!("rest: asked ({}), {c:?} -> {offer:?}", if ask.bed { "bed" } else { "key" });
+    info!("rest: asked ({}), {c:?} -> {offer:?}", if ask.bed { "bed" } else { "menu" });
     open_for.bed = ask.bed;
     let model = model(localizer.as_deref().map(|l| &l.0), clock.as_deref(), &offer, settings.max_hours);
     commands.spawn((UiScreenRoot(REST.into()), RestScreen::new(model, 1)));

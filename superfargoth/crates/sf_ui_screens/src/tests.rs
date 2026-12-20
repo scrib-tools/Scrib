@@ -2006,6 +2006,7 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
         texts,
         [
             "Resume",
+            "Rest / Wait",
             "Save game",
             "Load game",
             "Options",
@@ -2014,10 +2015,11 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
         ]
     );
     assert_eq!(ui.focus(), Some(entries[0]), "focus starts on Resume");
-    assert!(ui.class_of(entries[1]).contains("disabled"));
-    assert!(!ui.class_of(entries[2]).contains("disabled"));
-    assert!(ui.class_of(entries[4]).contains("main-menu"));
-    assert!(ui.class_of(entries[5]).contains("quit"));
+    assert!(ui.class_of(entries[1]).contains("rest"));
+    assert!(ui.class_of(entries[2]).contains("disabled"));
+    assert!(!ui.class_of(entries[3]).contains("disabled"));
+    assert!(ui.class_of(entries[5]).contains("main-menu"));
+    assert!(ui.class_of(entries[6]).contains("quit"));
     assert!(
         ui.world().resource::<ScreenStackRes>().0.pauses_game(),
         "the record pauses the game while open"
@@ -2025,11 +2027,15 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
 
     // Down skips the disabled Save; up skips it back.
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[2]));
+    assert_eq!(ui.focus(), Some(entries[1]));
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(ui.focus(), Some(entries[3]));
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(ui.focus(), Some(entries[1]));
     ui.tap(GamepadButton::DPadUp);
     assert_eq!(ui.focus(), Some(entries[0]));
     // A click on the disabled entry does nothing.
-    ui.world_mut().trigger(Activate { entity: entries[1] });
+    ui.world_mut().trigger(Activate { entity: entries[2] });
     ui.frames(1);
     assert!(take_pause(&mut ui).is_empty());
 
@@ -2042,17 +2048,18 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
     ui.frames(1);
     assert_eq!(
         pause_parts(&ui, root).entry(PauseChoice::Save),
-        Some(entries[1])
+        Some(entries[2])
     );
-    assert!(!ui.class_of(entries[1]).contains("disabled"));
+    assert!(!ui.class_of(entries[2]).contains("disabled"));
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[1]));
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(ui.focus(), Some(entries[2]));
 }
 
 #[test]
 fn pause_menu_sends_choices_and_back_resumes() {
     let (mut ui, _) = open_pause(PauseMenuModel::default());
-    for expected in [PauseChoice::Save, PauseChoice::Load, PauseChoice::Options] {
+    for expected in [PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options] {
         ui.tap(GamepadButton::DPadDown);
         ui.tap(GamepadButton::South);
         assert_eq!(take_pause(&mut ui), vec![expected]);
@@ -2228,7 +2235,7 @@ fn pause_menu_quit_asks_first() {
     let quit = parts.entry(PauseChoice::Quit).unwrap();
     let [yes, no] = parts.confirm_buttons();
     let overlay = parts.overlay();
-    for _ in 0..5 {
+    for _ in 0..6 {
         ui.tap(GamepadButton::DPadDown);
     }
     assert_eq!(ui.focus(), Some(quit));
@@ -2283,7 +2290,7 @@ fn pause_menu_main_menu_asks_first() {
     let main_menu = parts.entry(PauseChoice::MainMenu).unwrap();
     let [yes, no] = parts.confirm_buttons();
     let overlay = parts.overlay();
-    for _ in 0..4 {
+    for _ in 0..5 {
         ui.tap(GamepadButton::DPadDown);
     }
     assert_eq!(ui.focus(), Some(main_menu));

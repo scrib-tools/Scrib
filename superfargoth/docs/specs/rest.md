@@ -1,6 +1,6 @@
 # Rest and wait
 
-The player passes hours by resting (sleeping) or waiting: the rest key, or a bed's Sleep (`interaction.md` "Beds, lean
+The player passes hours by resting (sleeping) or waiting: the pause menu's Rest / Wait entry, or a bed's Sleep (`interaction.md` "Beds, lean
 spots and rest (IN3)"). A screen asks for the hours, a fade covers the skip, the world's clock and the stats move on.
 
 ## Goal and reuse check
@@ -37,10 +37,22 @@ Skyrim's Wait menu also runs 1-24 hours (source of the default `rest.max_hours`)
 | `rest.max_hours` | 24 | count (1-168) | OpenMW wait dialog slider; Skyrim Wait |
 | `rest.enemy_radius_m` | 102.4 | m (0-500) | OpenMW actors processing range 7168 units |
 
+## Reaching it (owner 2026-12-20)
+
+No dedicated key (CONTRIBUTING "avoid keys; use the panel"). Rest and wait are reached through the world and the pause menu:
+- **Pause menu entry "Rest / Wait"** (`sf_ui_screens` `PauseChoice::Rest`, second after Resume; Morrowind and OpenMW have
+  no such entry, so it follows Resume): closes the menu and writes `RestOpen`, anywhere, nature included. The screen
+  offers Rest and Wait where sleeping is allowed (`RestPlace.sleep_allowed`, default true until BG-331 feeds it) and
+  Wait only where it is not. Refusals stay: enemies near, in the air, under water.
+- **Beds**: Sleep (`RestRequested`) opens the same screen with Rest offered.
+- **Seats** (Wait while seated, wait-only mode): not built. A seated body has no focus target or verb list (the use
+  holds the claim and the aim is the slot's); offering a verb there needs a seated-offer path in `focus.rs` plus a
+  `wait` verb that writes `RestOpen`, more than a data row. Open until the owner asks for it.
+
 ## As built (2026-12-20)
 
 `sf_rpg/src/rest.rs` (rule, plan, `interrupt_at` seam), `sf_ui_screens/src/rest_screen.rs`, `mw_controls_bevy`
-(`Control::Rest`, Z / d-pad down; the key is the owner's to settle), `mw_rpg_bevy/src/rest.rs` (host), text in
+(no rest key: removed 2026-12-20), `mw_exterior_bevy/src/pause_menu.rs` (the entry), `mw_rpg_bevy/src/rest.rs` (host), text in
 `bevyrrowind.ftl` (`rest-*`). Tests: `sf_rpg` `rest::`, `sf_ui_screens` `rest_screen`, `mw_rpg_bevy` `rest_tests`
 (refusals, dead foe, radius and hours tunables, Wait only, bed request, clock, stats exact against `mw_stats`, every key
 in the text), `mw_saves_bevy` `a_rest_that_passed_asks_for_an_autosave`.

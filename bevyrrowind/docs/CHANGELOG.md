@@ -942,4 +942,4 @@ One line per finished session, newest first (moved verbatim from the ROADMAP "Re
 - 2026-12-16 Inventory W3 slice A: the dim behind both pages stays still (BG-312), marker on the slot row, a click on a slot only selects (right click / X take off), backgrounds as `inv.backdrop` records (check INV-W4).
 - 2026-12-19 Shore B1: flow into the CPU water query (`ShoreSurface` readback carries the coarse `flow` mip and its grid frame; `WaterQuery` velocity inside the window).
 
-- 2026-12-20 Rest and wait: Z (or a bed's Sleep) opens a screen to rest or wait 1-24 h; refused under water, in the air, near enemies; time, stats and an autosave follow (`specs/rest.md`).
+- 2026-12-20 Rest and wait: the pause menu's Rest / Wait entry (no key) or a bed's Sleep opens a screen to rest or wait 1-24 h; refused under water, in the air, near enemies; time, stats and an autosave follow (`specs/rest.md`).

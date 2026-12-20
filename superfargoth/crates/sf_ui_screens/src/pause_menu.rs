@@ -41,6 +41,8 @@ const PAUSE_WIDTH: f32 = 280.0; // tunables: const (UI layout width, px)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PauseChoice {
     Resume,
+    /// Opens the app's rest / wait screen (the app closes this menu, then opens it).
+    Rest,
     Save,
     Load,
     Options,
@@ -51,8 +53,9 @@ pub enum PauseChoice {
 
 impl PauseChoice {
     /// Every entry, in the default order (Morrowind/OpenMW put the ways out last).
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Resume,
+        Self::Rest,
         Self::Save,
         Self::Load,
         Self::Options,
@@ -68,6 +71,7 @@ impl PauseChoice {
     fn label(self, labels: &ScreenLabels) -> &str {
         match self {
             Self::Resume => &labels.resume,
+            Self::Rest => &labels.pause_rest,
             Self::Save => &labels.pause_save,
             Self::Load => &labels.pause_load,
             Self::Options => &labels.options,
@@ -80,6 +84,7 @@ impl PauseChoice {
     fn class(self) -> &'static str {
         match self {
             Self::Resume => "resume",
+            Self::Rest => "rest",
             Self::Save => "save",
             Self::Load => "load",
             Self::Options => "options",
@@ -121,7 +126,7 @@ pub struct PauseMenuModel {
 }
 
 impl Default for PauseMenuModel {
-    /// All six entries, enabled.
+    /// Every entry, enabled.
     fn default() -> Self {
         Self {
             entries: PauseChoice::ALL.map(PauseEntry::new).to_vec(),

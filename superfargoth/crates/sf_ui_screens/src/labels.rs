@@ -91,9 +91,10 @@ pub struct ScreenLabels {
     pub confirm_delete: String,
     /// `pause-title`: the pause menu's heading.
     pub pause_title: String,
-    /// `pause-resume`, `pause-save`, `pause-load`, `pause-options`, `pause-main-menu`,
+    /// `pause-resume`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`, `pause-main-menu`,
     /// `pause-quit`: its entries.
     pub resume: String,
+    pub pause_rest: String,
     pub pause_save: String,
     pub pause_load: String,
     pub options: String,
@@ -188,6 +189,7 @@ impl Default for ScreenLabels {
             confirm_delete: s("Delete \"{name}\"? This cannot be undone."),
             pause_title: s("Paused"),
             resume: s("Resume"),
+            pause_rest: s("Rest / Wait"),
             pause_save: s("Save game"),
             pause_load: s("Load game"),
             options: s("Options"),

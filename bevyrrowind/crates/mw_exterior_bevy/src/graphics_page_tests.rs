@@ -56,10 +56,10 @@ fn book(app: &App) -> PresetBook {
     app.world().resource::<Presets>().0.clone()
 }
 
-/// Esc, Options (Resume, Save, Load, Options): the options screen's entity.
+/// Esc, Options (Resume, Rest, Save, Load, Options): the options screen's entity.
 fn open_options(app: &mut App) -> Entity {
     tap(app, KeyCode::Escape);
-    for _ in 0..3 {
+    for _ in 0..4 {
         tap(app, KeyCode::ArrowDown);
     }
     tap(app, KeyCode::Enter);

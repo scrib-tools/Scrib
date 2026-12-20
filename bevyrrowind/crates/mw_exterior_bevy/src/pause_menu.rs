@@ -107,6 +107,8 @@ pub fn add(app: &mut App) {
     );
     // The save/load screen's request (`mw_saves_bevy::menu` hosts it and registers it too).
     app.add_message::<OpenSaveLoad>();
+    // The rest screen's request (`mw_rpg_bevy::rest` hosts it and registers it too).
+    app.add_message::<mw_rpg_bevy::rest::RestOpen>();
 }
 
 fn screens() -> UiRegistry {
@@ -139,6 +141,7 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, mut labels: ResMut<Scree
     };
     let labels = &mut *labels;
     set(&mut labels.main_menu, "pause-main-menu");
+    set(&mut labels.pause_rest, "pause-rest");
     set(&mut labels.death_title, "death-title");
     set(&mut labels.death_load_recent, "death-load-recent");
     set(&mut labels.death_choose_save, "death-choose-save");
@@ -197,6 +200,7 @@ fn host_pause_menu(
     localizer: Option<Res<UiLocalizer>>,
     mut exit: MessageWriter<AppExit>,
     mut open_saves: MessageWriter<OpenSaveLoad>,
+    mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
     mut phase: Option<ResMut<NextState<AppPhase>>>,
 ) {
     for event in choices.read() {
@@ -218,6 +222,12 @@ fn host_pause_menu(
             PauseChoice::Options => open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref()),
             // Resume: the screen has closed itself.
             PauseChoice::Resume => {}
+            // Rest / Wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
+            // screen offers Wait only where sleeping is not allowed).
+            PauseChoice::Rest => {
+                stack.0.close(PAUSE);
+                open_rest.write(mw_rpg_bevy::rest::RestOpen { bed: false });
+            }
             PauseChoice::Save => {
                 open_saves.write(OpenSaveLoad(SaveLoadMode::Save));
             }
@@ -504,7 +514,7 @@ pub(crate) mod tests {
         assert!(paused(&app), "the game pauses while it is open");
         let mut q = app.world_mut().query::<&PauseMenuScreen>();
         let screen = q.single(app.world()).unwrap();
-        let dev = [PauseChoice::Resume, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
+        let dev = [PauseChoice::Resume, PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options, PauseChoice::Quit];
         assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
         assert!(dev.iter().all(|c| screen.model.is_enabled(*c)), "every entry, Save and Load too");
 
@@ -514,6 +524,21 @@ pub(crate) mod tests {
         assert_eq!(roots(&mut app, PAUSE), 0);
         assert!(!paused(&app), "the game runs again");
         assert!(open(&app, HUD));
+    }
+
+    /// Rest / Wait is the pause menu's second entry (no key): the menu closes and the rest screen opens, there
+    /// as anywhere: no bed, no sleep rule fed, so the screen is the one the bed opens.
+    #[test]
+    fn the_pause_menu_rest_entry_opens_the_rest_screen() {
+        let mut app = app_with(mw_rpg_bevy::rest::add);
+        tap(&mut app, KeyCode::Escape);
+        assert!(open(&app, PAUSE));
+        tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::Enter);
+        assert!(!open(&app, PAUSE), "the menu closes");
+        assert_eq!(roots(&mut app, PAUSE), 0);
+        assert!(open(&app, mw_rpg_bevy::rest::REST), "the rest screen opens");
+        assert_eq!(roots(&mut app, mw_rpg_bevy::rest::REST), 1);
     }
 
     #[test]
@@ -528,8 +553,8 @@ pub(crate) mod tests {
     fn options_opens_on_top_and_quit_exits_after_yes() {
         let mut app = app();
         tap(&mut app, KeyCode::Escape);
-        // Resume -> Save -> Load -> Options.
-        for _ in 0..3 {
+        // Resume -> Rest / Wait -> Save -> Load -> Options.
+        for _ in 0..4 {
             tap(&mut app, KeyCode::ArrowDown);
         }
         tap(&mut app, KeyCode::Enter);
@@ -601,8 +626,8 @@ pub(crate) mod tests {
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
         assert_eq!(screen(&mut app).model.choices(), PauseChoice::ALL);
 
-        // Resume -> Save -> Load -> Options -> Main menu: it asks, No focused; No stays in game.
-        for _ in 0..4 {
+        // Resume -> Rest -> Save -> Load -> Options -> Main menu: it asks, No focused; No stays in game.
+        for _ in 0..5 {
             tap(&mut app, KeyCode::ArrowDown);
         }
         tap(&mut app, KeyCode::Enter);
@@ -648,7 +673,7 @@ pub(crate) mod tests {
         assert_eq!(master_volume(&app), Some(1.0), "the default");
 
         tap(&mut app, KeyCode::Escape);
-        for _ in 0..3 {
+        for _ in 0..4 {
             tap(&mut app, KeyCode::ArrowDown);
         }
         tap(&mut app, KeyCode::Enter);
@@ -794,6 +819,7 @@ pub(crate) mod tests {
         // Esc -> Save: the screen on top of the menu, nothing saved yet.
         tap(&mut app, KeyCode::Escape);
         tap(&mut app, KeyCode::ArrowDown);
+        tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
         assert!(open(&app, SAVELOAD) && open(&app, PAUSE) && paused(&app));
         let (_, model) = saveload(&mut app);
@@ -837,6 +863,7 @@ pub(crate) mod tests {
 
         // Esc -> Load -> Delete: the file is gone and the list is empty.
         tap(&mut app, KeyCode::Escape);
+        tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
