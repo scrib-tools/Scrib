@@ -3,6 +3,9 @@
 Kit(
   title: "Coast",
   sections: [
+    ( name: "View", rows: [
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+    ]),
     ( name: "Shore", rows: [
       Toggle( id: "shore-on", label: "Simulated shore (Swash port)", tunable: "shore.enabled" ),
       Toggle( id: "shore-audio", label: "Surf sound (Swash port)", tunable: "shore.audio" ),

@@ -4,11 +4,26 @@
 //! bindings checked once the plugins are in (`sf_scenekit_bevy`).
 
 use bevy::prelude::*;
-use sf_scenekit_bevy::sf_scenekit::{Kit, Row};
+use sf_scenekit_bevy::sf_scenekit::{Kit, KitValue, Row};
 use sf_scenekit_bevy::{ActiveKit, KitAppExt, VerdictFile};
 
 /// The option list of the foam panel's texture row (`options_from`): the pictures of `framework/water/foam`, by file name.
 pub const FOAM_TEXTURES: &str = "foam.textures";
+
+/// The option list of a camera row (`options_from`): the level's own cameras (`cameras:` of its file), in file order. The row's
+/// action moves the view to the chosen one, as `bevyrrowind/set camera` does.
+pub const CAMERAS: &str = "cameras";
+
+/// Registers [`CAMERAS`] with `level`'s cameras and the action that moves the free camera to the one picked.
+fn camera_row(app: &mut App, level: &sf_level::Level) {
+    let cameras = level.cameras.clone();
+    let names: Vec<String> = cameras.iter().map(|c| c.name.clone()).collect();
+    app.kit_options(CAMERAS, move |_| names.clone()).kit_action("camera-go", move |world, value| {
+        let Some(KitValue::Index(i)) = value else { return "pick a camera".to_owned() };
+        let Some(c) = cameras.get(i) else { return "no such camera".to_owned() };
+        if mw_devtools_bevy::camera_pose::place_camera_in(world, c.eye.as_dvec3(), c.target.as_dvec3()) { format!("camera {}", c.name) } else { "no free camera in this run".to_owned() }
+    });
+}
 
 /// The foam pictures the water found, named without the extension (what `water.foam.texture` takes).
 pub(crate) fn foam_options(world: &World) -> Vec<String> {
@@ -39,6 +54,11 @@ pub fn add(app: &mut App, level: Option<&str>) {
         Ok(Some(kit)) => {
             if kit.rows().any(|r| matches!(r, Row::Choice { options_from: Some(from), .. } if from == FOAM_TEXTURES)) {
                 app.kit_options(FOAM_TEXTURES, foam_options);
+            }
+            if kit.rows().any(|r| matches!(r, Row::Choice { options_from: Some(from), .. } if from == CAMERAS))
+                && let Some(Ok((_, lvl))) = level.map(super::find)
+            {
+                camera_row(app, &lvl);
             }
             info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());
             app.insert_resource(ActiveKit { scene: scene.map_or_else(|| format!("level-{name}"), |s| s.name.clone()), kit });

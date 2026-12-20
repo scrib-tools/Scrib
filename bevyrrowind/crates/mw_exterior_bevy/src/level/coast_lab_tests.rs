@@ -272,3 +272,34 @@ fn the_coast_labs_layer_ids_resolve_to_their_slices_of_the_real_layer_arrays() {
         assert!(seen.contains(name), "{name} is drawn somewhere: {seen:?}");
     }
 }
+
+/// The panel's "Go to camera" row: it offers the level's own camera names, and pressing one moves the free camera to that
+/// camera's eye, facing its target (the same placement the BRP `set` camera does).
+#[test]
+fn the_camera_row_offers_the_levels_cameras_and_moves_the_view() {
+    use bevy_camera_controller::free_camera::{FreeCamera, FreeCameraState};
+    use sf_scenekit_bevy::sf_scenekit::KitValue;
+    use sf_scenekit_bevy::{ActiveKit, KitActions};
+
+    let level = level();
+    let mut app = App::new();
+    app.add_plugins(sf_tunables_bevy::TunablesPlugin).init_resource::<sf_scenekit_bevy::KitToast>();
+    crate::level::kit::add(&mut app, Some(LEVEL));
+    let kit = app.world().resource::<ActiveKit>().kit.clone();
+    let row = kit.rows().find(|r| matches!(r, sf_scenekit_bevy::sf_scenekit::Row::Choice { options_from: Some(f), .. } if f == crate::level::kit::CAMERAS)).expect("a camera row").clone();
+    assert_eq!(kit.rows().next().map(sf_scenekit_bevy::sf_scenekit::Row::id), Some(row.id()), "the camera row is the panel's first");
+    assert!(app.world().resource::<KitActions>().has_options(crate::level::kit::CAMERAS));
+    let offered = sf_scenekit_bevy::resolved(app.world(), &row);
+    let sf_scenekit_bevy::sf_scenekit::Row::Choice { options, .. } = offered else { unreachable!() };
+    let names: Vec<_> = level.cameras.iter().map(|c| c.name.clone()).collect();
+    assert!(names.len() >= 2 && options == names, "the options are the level's cameras: {options:?}");
+
+    let cam = app.world_mut().spawn((Transform::default(), GlobalTransform::default(), FreeCamera::default(), FreeCameraState::default())).id();
+    let want = &level.cameras[1];
+    let msg = sf_scenekit_bevy::press(app.world_mut(), row.id(), Some(KitValue::Index(1))).expect("the row presses");
+    assert!(msg.contains(&want.name), "the toast names the camera: {msg}");
+    let t = app.world().get::<Transform>(cam).unwrap();
+    assert!((t.translation - want.eye).length() < 1e-3, "{:?} vs {:?}", t.translation, want.eye);
+    let facing = t.rotation * Vec3::NEG_Z;
+    assert!(facing.dot((want.target - want.eye).normalize()) > 0.999, "faces the target: {facing:?}");
+}

@@ -22,11 +22,8 @@
 //! Everything else the A/B keys do is reachable with `brp_extras/send_keys`.
 //! Workflow and rules: CLAUDE.md "Live inspection (BRP)".
 
-use bevy_camera_controller::free_camera::{FreeCamera, FreeCameraState};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_math::prelude::*;
-use bevy_transform::prelude::*;
 use bevy_time::prelude::*;
 use bevy_remote::{BrpError, BrpResult, RemotePlugin, error_codes};
 use bevy_brp_extras::{AgentTool, AppAgentToolExt, BrpExtrasPlugin, PortDisplay};
@@ -34,10 +31,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sf_calendar::CalendarView;
-use sf_coords::WorldPos;
 use sf_sky_bevy::{GameClock, SkyConfig};
-use sf_world_bevy::big_space::prelude::CellCoord;
-use sf_world_bevy::to_grid;
 
 use crate::live_ab::{LiveAb, Switch, Switches};
 
@@ -178,8 +172,7 @@ struct Set {
     camera: Option<String>,
 }
 
-type CameraQuery<'w, 's> =
-    Query<'w, 's, (&'static mut Transform, &'static GlobalTransform, Option<&'static mut CellCoord>, &'static mut FreeCameraState), With<FreeCamera>>;
+use crate::camera_pose::CameraQuery;
 
 fn status(
     In(_): In<Option<Value>>,
@@ -264,24 +257,10 @@ fn set(
     } else if params.hour.is_some() || params.days.is_some() || params.paused.is_some() || params.time_lapse.is_some() || params.time_scale.is_some() {
         return Err(invalid("no sky clock in this run"));
     }
-    if let Some((eye, target)) = eye_target {
-        let Ok((mut transform, _, cell, mut free)) = camera.single_mut() else {
-            return Err(BrpError::internal("no free camera in this run"));
-        };
-        let look = Transform::default().looking_to((target - eye).as_vec3(), Vec3::Y).rotation;
-        match cell {
-            Some(mut cell) => {
-                let (c, t) = to_grid(WorldPos::from_f64(eye));
-                *cell = c;
-                transform.translation = t.translation;
-            }
-            None => transform.translation = eye.as_vec3(),
-        }
-        transform.rotation = look;
-        // The controller keeps its own yaw and pitch; without this the next mouse move snaps back.
-        let (yaw, pitch, _) = look.to_euler(EulerRot::YXZ);
-        free.yaw = yaw;
-        free.pitch = pitch;
+    if let Some((eye, target)) = eye_target
+        && !crate::camera_pose::place_camera(&mut camera, eye, target)
+    {
+        return Err(BrpError::internal("no free camera in this run"));
     }
     // The camera's GlobalTransform updates next frame: report the requested pose.
     let mut out = report(&state, &s, &camera, &ready, interior.as_deref(), calendar.as_deref());
