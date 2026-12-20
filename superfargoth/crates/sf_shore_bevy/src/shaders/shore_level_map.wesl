@@ -45,6 +45,9 @@ struct ShoreLevelUniform {
 @group(0) @binding(5) var samp: sampler;
 @group(0) @binding(6) var map_a: texture_storage_2d_array<rgba32float, write>;
 @group(0) @binding(7) var map_b: texture_storage_2d_array<rgba16float, write>;
+// The second foam side and which side is finished (x: 0 or 1), written after the solver's steps of the frame.
+@group(0) @binding(8) var foam_tex_1: texture_2d<f32>;
+@group(0) @binding(9) var<uniform> foam_side: vec4<u32>;
 
 // Swash `common.wgsl:5`.
 fn domain_uv(xz: vec2<f32>, domain: f32) -> vec2<f32> { return xz / domain + 0.5; }
@@ -114,7 +117,7 @@ fn compose_shore(@builtin(global_invocation_id) id: vec3<u32>) {
         flow_local.x * window.axes.x + flow_local.y * window.axes.z,
         flow_local.x * window.axes.y + flow_local.y * window.axes.w,
     );
-    let foam = textureSampleLevel(foam_tex, samp, uv, 0.0).x;
+    let foam = select(textureSampleLevel(foam_tex, samp, uv, 0.0).x, textureSampleLevel(foam_tex_1, samp, uv, 0.0).x, foam_side.x == 1u);
     let level_y = s.x + window.window.w;
     let ground_y = level_y - s.y;
     let cell = vec2<i32>(i32(texel.x), i32(texel.y));

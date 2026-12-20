@@ -103,6 +103,12 @@ shore_guess!(WINDOW_FADE_S, "shore.window.fade_s", 2.0, 0.2, 10.0, Unit::Seconds
 shore_guess!(JOIN_RIVER_RIM, "shore.join.river_rim", 12.0, 4.0, 30.0, Unit::Meters, "Width of the rim that relaxes toward held water (a river or lake) outside the square, m");
 shore_guess!(JOIN_MIN_DEPTH, "shore.join.min_depth", 0.02, 0.005, 0.2, Unit::Meters, "Depth below which a network cell counts as dry for the rim, m");
 shore_guess!(JOIN_REACH_WIDTHS, "shore.join.reach_widths", 3.0, 1.0, 10.0, Unit::Ratio, "Distance the sea's share S falls away from the river rim, in river widths at the rim");
+/// `shore.window.follow`: a level's pinned shore square follows the eye as the moving window (`shore-sim.md` "The
+/// window"; the panel's "pinned / follows you" switch). Levels without a `shore` line always use the moving window.
+pub const WINDOW_FOLLOW: Def<bool> = def!(bool "shore.window.follow" = false)
+    .help("The level's shore square follows the camera along its coast (off: pinned where the level puts it)")
+    .source(Source::Guess)
+    .group(Group::Water);
 /// `shore.window.warmup_per_frame`: simulated seconds the warm-up advances each frame (Swash's 2 s chunks, `App.ts:211,224`).
 pub const WINDOW_WARMUP_PER_FRAME: Def<f32> = def!(float "shore.window.warmup_per_frame" = 2.0)
     .range(0.25, 6.0)
@@ -116,7 +122,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &ENABLED, &AUDIO, &CELLS, &READBACK_TEXELS, &SWELL_HEIGHT, &SWELL_PERIOD, &SWELL_ANGLE, &SWELL_SPREADING, &SWELL_PEAKEDNESS, &SWELL_REGULAR, &SWELL_CROSSING,
     &SWELL_YOUNG_PEAK, &SWELL_RAMP, &RIM, &MANNING, &CALM, &FOAM_GAIN, &FOAM_LIFE, &FRAME_DT_MAX, &WARMUP, &DRIFT_PERIOD,
     &WIND, &WIND_ANGLE, &SAND, &SAND_TRANSPORT, &SAND_LEVELLING, &SAND_SCOUR, &SAND_RECOVERY, &SAND_FILM_TIME, &MAX_STEPS,
-    &WINDOW_SIZE, &WINDOW_ENGAGE_M, &WINDOW_RELEASE_M, &WINDOW_MIN_DEPTH, &WINDOW_RECENTRE_M, &WINDOW_FADE_S, &WINDOW_WARMUP_PER_FRAME,
+    &WINDOW_SIZE, &WINDOW_ENGAGE_M, &WINDOW_RELEASE_M, &WINDOW_MIN_DEPTH, &WINDOW_RECENTRE_M, &WINDOW_FADE_S, &WINDOW_WARMUP_PER_FRAME, &WINDOW_FOLLOW,
     &JOIN_RIVER_RIM, &JOIN_MIN_DEPTH, &JOIN_REACH_WIDTHS,
 ];
 

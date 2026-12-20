@@ -17,7 +17,7 @@ use sf_audio_bevy::surf::SurfAudio;
 use sf_shore::{ShoreFrame, ShoreSettings, ShoreSetup};
 use sf_tunables_bevy::Tunables;
 
-use crate::render::{ShoreRuntime, ShoreSectors, ShoreSquare};
+use crate::render::{ShoreRuntime, ShoreSectors};
 
 /// Cells per side of the shore map built from the bed (Swash's `ShoreMap` `SIZE`, `bridge.ts:12`).
 const MAP_SIZE: usize = 256;
@@ -109,15 +109,16 @@ pub(crate) fn hearing(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drive_shore_audio(
     audio: Option<ResMut<SurfAudio>>,
-    square: Option<Res<ShoreSquare>>,
     runtime: Option<Res<ShoreRuntime>>,
     sectors: Option<Res<ShoreSectors>>,
     cameras: Query<(&GlobalTransform, &Camera)>,
     mut tunables: ResMut<Tunables>,
     mut maps: Local<Option<(Arc<ShoreSetup>, u64, ShoreMap)>>,
+    water_frame: Option<Res<sf_water_bevy::WaterFrame>>,
 ) {
     let Some(mut audio) = audio else { return };
-    let (Some(square), Some(rt)) = (square, runtime) else {
+    // The runtime's setup: the pinned square's or the moving window's (D3: both are heard).
+    let Some(rt) = runtime else {
         audio.enabled = false;
         return;
     };
@@ -130,7 +131,7 @@ pub(crate) fn drive_shore_audio(
         audio.enabled = false;
         return;
     };
-    let setup = &square.0;
+    let setup = &rt.square;
     let stale = !matches!(maps.as_ref(), Some((arc, generation, _)) if Arc::ptr_eq(arc, setup) && *generation == rt.grid_gen);
     if stale {
         // D3: the map rebuilds from the (shifted) bed in the grid's current frame when the grid moves.
@@ -138,7 +139,8 @@ pub(crate) fn drive_shore_audio(
         *maps = Some((Arc::clone(setup), rt.grid_gen, shore_map_from_bed(&rt.grid_bed, setup.cells, &rt.grid_frame, dx)));
     }
     let map = &mut maps.as_mut().expect("built above").2;
-    let eye_w = transform.translation();
+    // S5: world space (render space + the floating origin), as the grid frame is.
+    let eye_w = transform.translation() + crate::render::origin_offset(water_frame.as_deref());
     let forward_w = transform.rotation() * Vec3::NEG_Z;
     let secs = sectors.as_ref().map_or([SurfSector::default(); 8], |s| s.sectors);
     let daylight = audio.frame.daylight;
@@ -157,6 +159,7 @@ pub(crate) fn drive_shore_audio(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::ShoreSquare;
     use bevy_app::{App, Update};
     use bevy_camera::Camera;
     use bevy_transform::components::GlobalTransform;

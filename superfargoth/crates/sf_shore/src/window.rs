@@ -394,6 +394,9 @@ pub struct ShoreWindow {
     fade_to: f32,
     warmup_done: f32,
     pinned: bool,
+    /// The host holds the warm-up while its solver is not stepping yet (pipelines compiling): no chunk is planned
+    /// that the render world would run all at once later (S3).
+    warmup_hold: bool,
     placement: Option<ShorePlacement>,
     sea_level: f32,
 }
@@ -417,9 +420,16 @@ impl ShoreWindow {
             fade_to: 0.0,
             warmup_done: 0.0,
             pinned: false,
+            warmup_hold: false,
             placement: None,
             sea_level: 0.0,
         }
+    }
+
+    /// Holds (true) or releases the warm-up: while held, a warming window plans no warm-up seconds (its solver has
+    /// not stepped yet); release and engagement checks run as usual.
+    pub fn hold_warmup(&mut self, hold: bool) {
+        self.warmup_hold = hold;
     }
 
     /// A pinned window on a level's `shore` line: live at once, never moves or releases.
@@ -453,7 +463,7 @@ impl ShoreWindow {
             WindowState::WarmingUp => {
                 if coast_distance(probe, eye, release_reach, s.min_depth).is_none() {
                     self.begin_fade(0.0);
-                } else {
+                } else if !self.warmup_hold {
                     self.warmup_done += s.warmup_per_frame;
                     if self.warmup_done >= self.warmup_total {
                         if s.fade_s > 0.0 {

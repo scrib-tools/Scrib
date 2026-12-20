@@ -8,13 +8,14 @@
 //! texture views from [`ShoreLevelMapShared`], updated each frame in the render world's extract from the main
 //! world's square and the solver built by the shore's own prepare (one frame after the solver first exists).
 
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use bevy_app::App;
 use bevy_asset::Handle;
 use bevy_ecs::prelude::Resource;
 use bevy_math::{DVec2, UVec4, Vec2, Vec4};
-use bevy_render::render_resource::binding_types::{sampler, texture_2d, texture_storage_2d_array, uniform_buffer};
+use bevy_render::render_resource::binding_types::{sampler, texture_2d, texture_storage_2d_array, uniform_buffer, uniform_buffer_sized};
 use bevy_render::render_resource::encase::UniformBuffer;
 use bevy_render::render_resource::{
     BindGroupLayoutDescriptor, BindGroupLayoutEntries, BindingResource, BufferInitDescriptor, BufferUsages, SamplerBindingType, ShaderStages, ShaderType,
@@ -64,6 +65,9 @@ pub(crate) struct ShoreMapViews {
     pub(crate) flow: Arc<wgpu::TextureView>,
     /// Both foam ping-pong sides (`Rgba16Float`: x = foam amount).
     pub(crate) foam: [Arc<wgpu::TextureView>; 2],
+    /// The finished foam side (`u32` 0 or 1 in a 16-byte uniform), written by the shore's `solve` after its steps so
+    /// the map pass, which runs after it on the GPU, reads this frame's foam whatever the steps did (M3).
+    pub(crate) foam_side: Arc<wgpu::Buffer>,
     /// Linear clamp sampler, as the solver reads its own textures (`Water.ts` sampler).
     pub(crate) sampler: Arc<wgpu::Sampler>,
 }
@@ -72,8 +76,6 @@ pub(crate) struct ShoreMapViews {
 #[derive(Default)]
 pub(crate) struct ShoreLevelMapShared {
     pub(crate) views: Option<Arc<ShoreMapViews>>,
-    /// The foam side this frame's `foam` pass writes (the other side holds last frame's foam at extract).
-    pub(crate) foam_index: usize,
     pub(crate) window: Option<ShoreMapWindow>,
 }
 
@@ -81,7 +83,7 @@ pub(crate) struct ShoreLevelMapShared {
 #[derive(Resource)]
 pub(crate) struct ShoreLevelMapState(pub(crate) Arc<Mutex<ShoreLevelMapShared>>);
 
-/// The input's bind group layout (`group(0)`, bindings 0-7).
+/// The input's bind group layout (`group(0)`, bindings 0-9).
 pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
     let filtered = TextureSampleType::Float { filterable: true };
     BindGroupLayoutDescriptor::new(
@@ -97,6 +99,8 @@ pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
                 sampler(SamplerBindingType::Filtering),
                 texture_storage_2d_array(TextureFormat::Rgba32Float, StorageTextureAccess::WriteOnly),
                 texture_storage_2d_array(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                texture_2d(filtered),
+                uniform_buffer_sized(false, NonZeroU64::new(16)),
             ),
         ),
     )
@@ -158,7 +162,6 @@ fn prepare_shore_input(shared: &Mutex<ShoreLevelMapShared>, ctx: &LevelMapPrepar
     let device = ctx.device.wgpu_device();
     let buf = ctx.device.create_buffer_with_data(&BufferInitDescriptor { label: Some("shore_level_map_window"), contents: &bytes, usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST });
     let layout = ctx.cache.get_bind_group_layout(&shore_level_map_layout());
-    let foam = views.foam[shared.foam_index % 2].as_ref();
     let map_a: &wgpu::TextureView = ctx.map_a;
     let map_b: &wgpu::TextureView = ctx.map_b;
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -169,10 +172,12 @@ fn prepare_shore_input(shared: &Mutex<ShoreLevelMapShared>, ctx: &LevelMapPrepar
             wgpu::BindGroupEntry { binding: 1, resource: buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: BindingResource::TextureView(views.surface.as_ref()) },
             wgpu::BindGroupEntry { binding: 3, resource: BindingResource::TextureView(views.flow.as_ref()) },
-            wgpu::BindGroupEntry { binding: 4, resource: BindingResource::TextureView(foam) },
+            wgpu::BindGroupEntry { binding: 4, resource: BindingResource::TextureView(views.foam[0].as_ref()) },
             wgpu::BindGroupEntry { binding: 5, resource: BindingResource::Sampler(views.sampler.as_ref()) },
             wgpu::BindGroupEntry { binding: 6, resource: BindingResource::TextureView(map_a) },
             wgpu::BindGroupEntry { binding: 7, resource: BindingResource::TextureView(map_b) },
+            wgpu::BindGroupEntry { binding: 8, resource: BindingResource::TextureView(views.foam[1].as_ref()) },
+            wgpu::BindGroupEntry { binding: 9, resource: views.foam_side.as_entire_binding() },
         ],
     });
     let layout = ctx.frame.layout;

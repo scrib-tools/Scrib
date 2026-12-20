@@ -120,6 +120,33 @@ impl RimTargets {
         })
     }
 
+    /// [`Self::from_bed`] for a moved window grid (`shore-sim.md` "The window"): the sea where the grid's own bed
+    /// cell (`bed`, `cells`² heights relative to the still sea, the grid's current position) lies under the still sea,
+    /// dry elsewhere. A move rebuilds the rim from the shifted bed, so the rim follows the grid.
+    #[must_use]
+    pub fn from_grid_bed(bed: &[f32], cells: u32, size: f32, rim: f32, river_rim: f32) -> Self {
+        let n = cells as usize;
+        let dx = size / cells as f32;
+        let half = 0.5 * size;
+        let band = rim.max(river_rim);
+        let mut texels = vec![[0.0f32; 4]; n * n];
+        if bed.len() == n * n {
+            for j in 0..cells {
+                for i in 0..cells {
+                    let p = cell_local(i, j, dx, cells);
+                    if half - p.x.abs().max(p.y.abs()) >= band {
+                        continue;
+                    }
+                    let k = j as usize * n + i as usize;
+                    if bed[k] < 0.0 {
+                        texels[k] = [0.0, 0.0, 0.0, f32::from(SEA)];
+                    }
+                }
+            }
+        }
+        Self { cells, dx, rim, river_rim, texels, river_width: 0.0, river_level: 0.0 }
+    }
+
     /// The texel at column `i`, row `j` (grid-local: `i` along +X, `j` along +Y of the square's frame).
     #[must_use]
     pub fn texel(&self, i: u32, j: u32) -> [f32; 4] {

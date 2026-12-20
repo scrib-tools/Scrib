@@ -109,8 +109,8 @@ fn build_rim_targets(
     }
 }
 
-/// Adds the shore plugin and the `shore.enabled` toggle for a level with a `shore:` line (a pinned square), or the
-/// moving window for a level with a sea and land.
+/// Adds the shore plugin and the `shore.enabled` toggle for a level with a `shore:` line (a pinned square, or the
+/// moving window while `shore.window.follow` is on), or the moving window for a level with a sea and land.
 pub fn add(app: &mut App, level: &Arc<sf_level::Level>) {
     let settings = {
         let Some(mut tunables) = app.world_mut().get_resource_mut::<Tunables>() else {
@@ -151,9 +151,19 @@ pub fn add(app: &mut App, level: &Arc<sf_level::Level>) {
     app.world_mut().insert_resource(ShoreRimTargets { targets, with_network: false });
     app.insert_resource(ShoreGround { level: Arc::clone(level), ws: crate::level::worldspace(&level.name) });
     app.world_mut().insert_resource(ShoreSetupCache(setup));
+    // `shore.window.follow`: the same level's coast as the moving window host; `sync_enabled` picks one each frame.
+    if let Some(host) = LevelCoast::from_level(level) {
+        app.world_mut().insert_resource(ShoreCoastCache(host));
+    }
     if settings.enabled {
-        let setup = app.world().resource::<ShoreSetupCache>().0.clone();
-        app.insert_resource(ShoreSquare::new(setup));
+        if follow_on(app.world().get_resource::<Tunables>()) && app.world().contains_resource::<ShoreCoastCache>() {
+            let host = app.world().resource::<ShoreCoastCache>().0.clone();
+            app.world_mut().remove_resource::<ShoreRim>();
+            app.insert_resource(ShoreCoast::new(host));
+        } else {
+            let setup = app.world().resource::<ShoreSetupCache>().0.clone();
+            app.insert_resource(ShoreSquare::new(setup));
+        }
     }
     app.add_systems(Update, (rebuild_on_cells, sync_enabled, build_rim_targets).chain());
     app.add_systems(Update, sync_query_level);
@@ -181,11 +191,12 @@ fn rebuild_on_cells(
     let Some(setup) = setup_of(&ground.level, cells) else { return };
     info!("shore: {} rebuilt at shore.cells {} (was {})", ground.level.name, cells, cache.0.cells);
     let targets = RimTargets::from_bed(&setup, settings.rim, settings.join.river_rim);
-    commands.insert_resource(ShoreRim(Arc::new(targets.clone())));
-    *rim = ShoreRimTargets { targets, with_network: false };
     if square.is_some() {
+        // Only the pinned square takes the host's rim; the moving window builds its own (it follows the grid).
+        commands.insert_resource(ShoreRim(Arc::new(targets.clone())));
         commands.insert_resource(ShoreSquare::new(setup.clone()));
     }
+    *rim = ShoreRimTargets { targets, with_network: false };
     cache.0 = setup;
 }
 
@@ -199,39 +210,57 @@ fn sync_query_level(place: Option<Res<SeaPlace>>, level: Option<Res<ShoreLevel>>
     ws.set_local_swell(swell.as_ref().map(|s| Arc::new(s.swell.clone())));
 }
 
-/// Live `shore.enabled` (`shore.enabled` default on): off removes the [`ShoreSquare`] or the moving window's
-/// [`ShoreCoast`], on puts it back.
+/// Whether `shore.window.follow` is on (a level's `shore` square follows the eye as the moving window).
+fn follow_on(tunables: Option<&Tunables>) -> bool {
+    tunables.is_some_and(|t| t.id_of(&sf_shore::tunables::WINDOW_FOLLOW).is_ok_and(|id| t.read(id)))
+}
+
+/// Live `shore.enabled` (default on) and `shore.window.follow` (the panel's "pinned / follows you"): off removes the
+/// [`ShoreSquare`] or the moving window's [`ShoreCoast`]; on puts back the square of a level's `shore` line, or, while
+/// following (and always for a level without a `shore` line), the moving window over the same coast.
+#[allow(clippy::too_many_arguments)]
 fn sync_enabled(
     tunables: Option<Res<Tunables>>,
     cache: Option<Res<ShoreSetupCache>>,
     square: Option<Res<ShoreSquare>>,
     coast_cache: Option<Res<ShoreCoastCache>>,
     coast: Option<Res<ShoreCoast>>,
+    rim_targets: Option<Res<ShoreRimTargets>>,
+    rim: Option<Res<ShoreRim>>,
     mut commands: Commands,
 ) {
     let Some(tunables) = tunables else { return };
     let enabled = tunables.id_of(&sf_shore::tunables::ENABLED).is_ok_and(|id| tunables.read(id));
-    if let Some(cache) = cache {
-        match (enabled, square.is_some()) {
-            (true, false) => {
-                commands.insert_resource(ShoreSquare::new(cache.0.clone()));
-            }
-            (false, true) => {
-                commands.remove_resource::<ShoreSquare>();
-            }
-            _ => {}
+    let follow = coast_cache.is_some() && (cache.is_none() || follow_on(Some(&tunables)));
+    let want_square = enabled && !follow && cache.is_some();
+    let want_coast = enabled && follow;
+    match (want_square, square.is_some(), cache) {
+        (true, false, Some(cache)) => {
+            commands.insert_resource(ShoreSquare::new(cache.0.clone()));
         }
+        (false, true, _) => {
+            commands.remove_resource::<ShoreSquare>();
+        }
+        _ => {}
     }
-    if let Some(cache) = coast_cache {
-        match (enabled, coast.is_some()) {
-            (true, false) => {
-                commands.insert_resource(ShoreCoast::new(cache.0.clone()));
-            }
-            (false, true) => {
-                commands.remove_resource::<ShoreCoast>();
-            }
-            _ => {}
+    // The host's rim belongs to the pinned square only; the moving window builds its own from its grid.
+    match (want_coast, rim.is_some(), rim_targets) {
+        (true, true, _) => {
+            commands.remove_resource::<ShoreRim>();
         }
+        (false, false, Some(targets)) => {
+            commands.insert_resource(ShoreRim(Arc::new(targets.targets.clone())));
+        }
+        _ => {}
+    }
+    match (want_coast, coast.is_some(), coast_cache) {
+        (true, false, Some(cache)) => {
+            commands.insert_resource(ShoreCoast::new(cache.0.clone()));
+        }
+        (false, true, _) => {
+            commands.remove_resource::<ShoreCoast>();
+        }
+        _ => {}
     }
 }
 
@@ -271,6 +300,46 @@ mod tests {
         assert!((decode(solid[0]) - 2.65).abs() < 0.01, "the pier deck's top at ({lx:.1}, {lz:.1}): {solid:?}");
         assert!(decode(solid[1]) < -999.0, "held: no resting top: {solid:?}");
         assert!((decode(solid[3]) - 2.4).abs() < 0.01, "held: bottom 2.4 m: {solid:?}");
+    }
+
+    /// The panel's "pinned / follows you" switch (`shore.window.follow`) swaps the level's pinned square (and its
+    /// host rim) for the moving window over the same coast, and back.
+    #[test]
+    fn the_follow_switch_swaps_the_pinned_square_for_the_moving_window() {
+        let level = crate::level::find("swash-lab").expect("the lab parses").1;
+        let mut app = App::new();
+        app.add_systems(Update, sync_enabled);
+        let mut tunables = Tunables(Store::default());
+        for d in sf_shore::TUNABLES {
+            tunables.0.register_any(*d).expect("registers");
+        }
+        let follow = |app: &mut App, on: bool| {
+            let mut t = app.world_mut().resource_mut::<Tunables>();
+            let id = t.id_of(&sf_shore::tunables::WINDOW_FOLLOW).expect("registered");
+            t.write(id, on, SetBy::User).expect("in range");
+        };
+        app.insert_resource(tunables);
+        let setup = setup_of(&level, 64).expect("the shore builds");
+        let settings = ShoreSettings::read(&mut app.world_mut().resource_mut::<Tunables>().0).expect("reads");
+        let targets = RimTargets::from_bed(&setup, settings.rim, settings.join.river_rim);
+        app.insert_resource(ShoreRim(Arc::new(targets.clone())))
+            .insert_resource(ShoreRimTargets { targets, with_network: false })
+            .insert_resource(ShoreCoastCache(LevelCoast::from_level(&level).expect("a sea")))
+            .insert_resource(ShoreSquare::new(setup.clone()))
+            .insert_resource(ShoreSetupCache(setup));
+        app.update();
+        assert!(app.world().contains_resource::<ShoreSquare>(), "pinned by default");
+        assert!(!app.world().contains_resource::<ShoreCoast>());
+        follow(&mut app, true);
+        app.update();
+        assert!(!app.world().contains_resource::<ShoreSquare>(), "following drops the pinned square");
+        assert!(!app.world().contains_resource::<ShoreRim>(), "and its host rim");
+        assert!(app.world().contains_resource::<ShoreCoast>(), "the moving window takes over");
+        follow(&mut app, false);
+        app.update();
+        assert!(app.world().contains_resource::<ShoreSquare>(), "pinned again");
+        assert!(app.world().contains_resource::<ShoreRim>(), "with its rim");
+        assert!(!app.world().contains_resource::<ShoreCoast>());
     }
 
     /// The panel's `shore.enabled` toggle adds and removes the square live.
