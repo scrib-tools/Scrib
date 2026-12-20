@@ -241,3 +241,34 @@ fn the_coast_labs_scene_loads_terrain_sea_network_and_panel() {
     assert!(scenes.contains("level: \"coast-lab\""), "scene points at coast-lab");
     assert!(scenes.contains("camera: \"mouth\""), "scene opens at the mouth camera");
 }
+
+/// "No texture anywhere" (owner look 2026-12-20): every layer id of the coast lab's tiles, as the game's terrain
+/// provider gives them, resolves to its own slice of the real bake's layer arrays (the table the terrain material
+/// draws with, `sf_terrain_bevy` `slots`), never the fallback slot 0 nor the fill layer.
+#[test]
+fn the_coast_labs_layer_ids_resolve_to_their_slices_of_the_real_layer_arrays() {
+    let Some(bake) = mw_testkit::bake() else { return };
+    let level = level();
+    let ws = crate::level::worldspace(LEVEL);
+    let tiles = crate::level::terrain::provider(&level, &ws, &bake.store, &bake.manifest).expect("a Terrain level has tiles");
+    let cap = sf_terrain_bevy::sf_terrain::LayerCap { max_edge: Some(sf_terrain_bevy::sf_terrain::LayerCap::MIN_EDGE), budget: None };
+    let arrays = tiles.layers_capped(None, &cap).expect("the level's provider gives the bake's layer arrays").expect("they decode");
+    let table = &arrays.table;
+    let fill = table.fill_layer.and_then(|id| table.slice_of(id));
+    let mut seen = std::collections::BTreeSet::new();
+    for p in [DVec3::ZERO, DVec3::new(60.0, 0.0, -190.0), DVec3::new(200.0, 0.0, 105.0), DVec3::new(-150.0, 0.0, 0.0)] {
+        let c = TileCoord::containing(WorldPos::from_f64(p), 0);
+        let map = tiles.layer_map(c).expect("a layer map").expect("built");
+        for id in &map.palette {
+            let slice = table.slice_of(*id);
+            let record = table.layers.iter().find(|l| l.id == *id).map(|l| l.record.clone());
+            println!("  tile {c:?}: layer {id:?} -> slice {slice:?} ({record:?}), fill {fill:?}");
+            let slice = slice.unwrap_or_else(|| panic!("layer {id:?} of tile {c:?} is not in the arrays' table"));
+            assert_ne!(Some(slice), fill, "tile {c:?} draws the fill layer");
+            seen.insert(record.expect("a record"));
+        }
+    }
+    for name in ["ai_grass_02", "sand", "rock_coastal"] {
+        assert!(seen.contains(name), "{name} is drawn somewhere: {seen:?}");
+    }
+}
