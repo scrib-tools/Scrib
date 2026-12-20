@@ -375,7 +375,8 @@ then cleared. Scripts: `Lock [level]` defaults to the current level, or 100 if n
 **On the pick seam** (crime-locks.md "The pick seam", rewritten 2026-12-20): A5 is `MwLockRules: LockRules`, the
 game's whole part; the challenge kinds and slots stay the framework's records, which Morrowind does not patch.
 
-- `pick_term` = `pickLock`'s `x`; `pick_chance` = `Percent(x)`, `Impossible` at `x <= 0`; `term01` = `x /
+- `pick_term` = `pickLock`'s `x` (`-inf` at level `<= 0`: unpickable, `security.cpp` 34); `pick_chance` =
+  `Percent(min(100, floor(x) + 1))`, the exact odds of `roll0to99 <= x` (built 2026-12-21), `Impossible` at `x <= 0`; `term01` = `x /
   lock.term_full`. `mastery` = `x` against `lock.mastery_levels`. Tool quality from the `LOCK`/`PROB` records.
 - **Skill use** (built 2026-12-20, 3eed9213): a pick that unlocks raises Security's `Security_PickLock` use, a probe
   that disarms its `Security_DisarmTrap` use; the framework's `SkillUse { skill, attempt }` names the attempt and

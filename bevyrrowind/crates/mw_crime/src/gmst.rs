@@ -86,6 +86,13 @@ pub struct MwCrimeGmst {
     pub fight_distance_base: i32,
     /// `fFightDistanceMultiplier`: fight lost per game unit of distance.
     pub fight_distance_mult: f32,
+    /// `fPickLockMult`: the pick term per lock level (`security.cpp` 45-53, A5).
+    pub pick_lock_mult: f32,
+    /// `fTrapCostMult`: the probe term per trap spell point (`security.cpp` 95-102, A5).
+    pub trap_cost_mult: f32,
+    /// `fFatigueBase` and `fFatigueMult`: the fatigue term (`creaturestats.cpp` 39-54, A5).
+    pub fatigue_base: f32,
+    pub fatigue_mult: f32,
 }
 
 impl Default for MwCrimeGmst {
@@ -120,6 +127,10 @@ impl Default for MwCrimeGmst {
             fight_disp_mult: 0.2,           // tunables: const (vanilla GMST fallback; the game reads its records)
             fight_distance_base: 20,        // tunables: const (vanilla GMST fallback; the game reads its records)
             fight_distance_mult: 0.005,     // tunables: const (vanilla GMST fallback; the game reads its records)
+            pick_lock_mult: -1.0,           // tunables: const (vanilla GMST fallback; the game reads its records)
+            trap_cost_mult: 0.0,            // tunables: const (vanilla GMST fallback; the game reads its records)
+            fatigue_base: 1.25,             // tunables: const (vanilla GMST fallback; the game reads its records)
+            fatigue_mult: 0.5,              // tunables: const (vanilla GMST fallback; the game reads its records)
         }
     }
 }
@@ -157,6 +168,10 @@ impl MwCrimeGmst {
             fight_disp_mult: gmst_float(db, "fFightDispMult", d.fight_disp_mult),
             fight_distance_base: gmst_int(db, "iFightDistanceBase", d.fight_distance_base),
             fight_distance_mult: gmst_float(db, "fFightDistanceMultiplier", d.fight_distance_mult),
+            pick_lock_mult: gmst_float(db, "fPickLockMult", d.pick_lock_mult),
+            trap_cost_mult: gmst_float(db, "fTrapCostMult", d.trap_cost_mult),
+            fatigue_base: gmst_float(db, "fFatigueBase", d.fatigue_base),
+            fatigue_mult: gmst_float(db, "fFatigueMult", d.fatigue_mult),
         }
     }
 

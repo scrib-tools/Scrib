@@ -167,7 +167,9 @@ the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snap
 `mw_saves_bevy` registers `sf/crime`. A vetoed Accept writes `dialogue::SaleVetoed`; on the confiscation label
 `mw_crime_bevy::confiscate_vetoed` moves the victim's pieces to the merchant's store and writes `StolenConfiscated` (theft
 against the merchant). Modern only, `reconcile_held` writes `HeldChanged` each tick for any ledger item the inventory holds
-fewer of (sale, drop, use, script removal alike; LW-WIRE2).
+fewer of (sale, drop, use, script removal alike; LW-WIRE2). Morrowind's pick and probe rules are `mw_crime::MwLockRules`
+(`locks.rs`, A5: `pickLock`/`probeTrap` terms and chances over the Security stats, the framework's tiers and hp); no
+session uses them until LW11a.
 
 Reports and bounty (`sf_crime_bevy/src/reports.rs`, LW9a): the game assesses each `OffenceAttempted` in
 `CrimeHostSystems::Assess` (its `WitnessQuery` and rules) into `OffenceAssessed`; the host opens a `CrimeId` in the crime's

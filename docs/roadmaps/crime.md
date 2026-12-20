@@ -105,7 +105,7 @@ the prompt shows owned, stolen, tier, trapped; Arrille refuses the stolen goods.
 | LW3 | `LockState`(+hp), `TrapState`, gate, `LockRules` pick/probe/force, `Roll`, trespass | `sf_crime` | LW0c | exact, seeded; **done 2026-11-29** (ff86e6af) |
 | A0 | Reference owner/lock/key/trap fields, load rule, `MwCrimeGmst` | `mw_crime`, `mw_world` | LW3 | exact; real-install counts; **done 2026-11-29** (ba801929) |
 | A1 | `isOwned`, `isAllowedToUse`, Classic stolen map, services veto | `mw_crime` | LW1, A0 | exact vs OpenMW; **done 2026-11-29** (02df724a) |
-| A5 | `MwLockRules`: `pickLock`/`probeTrap` terms, mastery ranks (Security use kinds mapped 2026-12-20, 3eed9213; keys, traps, Open spell, `Lock`/`Unlock` already built in LW6) | `mw_crime` | LW3, A0 | exact vs `security.cpp`; next (1 of 6) |
+| A5 | `MwLockRules`: `pickLock`/`probeTrap` terms, mastery ranks (Security use kinds mapped 2026-12-20, 3eed9213; keys, traps, Open spell, `Lock`/`Unlock` already built in LW6) | `mw_crime` | LW3, A0 | **done 2026-12-21** (6 exact tests, `mw_crime` tests_locks; the chance is the integer roll's exact odds `min(100, floor(x)+1)`); mastery ranks come with LW11c |
 | LW6 | Host: requests/events, gate before IN31 default, take, veto, `LockChanged` | `scb` | LW1, LW3, IN31 | headless, two players; **done 2026-11-29** (5f058653) |
 | LW7 | `sf/crime` save: lock/trap overlay, ledger | `scb`, `sf_save_bevy` | LW6 | round trip, goldens; **done 2026-12-01** (6d556dde) |
 | LW11a | Challenge kinds as records (`sf.challenge.kind`/`.slot`), solver registry, `roll` kind, `Pick`/`Probe` sessions, `pick`/`probe` verbs, seeds per object; synthetic `level-locks` | `sf_crime`, `scb` | A5, LW6 | kinds-as-data tests, `Busy`, reachability; owner LW-1 |

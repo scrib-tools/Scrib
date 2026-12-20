@@ -7,7 +7,7 @@
 //!   refuses (its trap stays), then a trap fires instead of the open; `Pick`, `Probe` and other
 //!   verbs pass. [`settle_gate`] applies a gate's
 //!   state change.
-//! - [`LockRules`]: the game's pick and probe chances, tiers, hp, wear and skill use;
+//! - [`LockRules`]: the game's pick term and chance, probe chance, tiers, hp, wear and skill use;
 //!   [`StandardLockRules`] is the framework default over [`LockConfig`] (the host binds the
 //!   `lock.*` tunables). The Morrowind port (`pickLock`, `probeTrap`) is the adapter's (A5).
 //! - [`pick`] and [`probe`] on the `Roll` model ([`RollMode`]: Classic keeps the rule's
@@ -191,6 +191,9 @@ pub enum AttemptKind {
 
 /// The game's lock rules (pure). The minigame's window and snap terms come with LW11.
 pub trait LockRules: Send + Sync {
+    /// The picker's skill term against this lock (Morrowind `pickLock`'s `x`): the number a
+    /// challenge kind reads as `term01` (over `lock.term_full`) and mastery ranks.
+    fn pick_term(&self, i: &PickIn<'_>) -> f32;
     fn pick_chance(&self, i: &PickIn<'_>) -> Chance;
     fn probe_chance(&self, i: &ProbeIn<'_>) -> Chance;
     fn tier(&self, level: i32) -> LockTier;
@@ -227,8 +230,12 @@ impl StandardLockRules {
 
 impl LockRules for StandardLockRules {
     #[allow(clippy::cast_precision_loss)] // lock levels are small
+    fn pick_term(&self, i: &PickIn<'_>) -> f32 {
+        self.skill(&i.picker) * i.tool.quality - i.lock.level as f32
+    }
+
     fn pick_chance(&self, i: &PickIn<'_>) -> Chance {
-        Chance::Percent((self.skill(&i.picker) * i.tool.quality - i.lock.level as f32).clamp(0.0, 100.0))
+        Chance::Percent(self.pick_term(i).clamp(0.0, 100.0))
     }
 
     fn probe_chance(&self, i: &ProbeIn<'_>) -> Chance {

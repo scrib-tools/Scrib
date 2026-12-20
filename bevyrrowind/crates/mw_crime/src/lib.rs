@@ -25,6 +25,9 @@
 //! `PayFineThief`, `GoToJail`), [`MwClassicJail`] (the skill loss) and [`sleep_in_bed`]; `law` module docs
 //! cite `OpenMW`.
 //!
+//! `A5` ships the lock rules ("Locks and traps (A5)"): [`MwLockRules`] (`pickLock` and `probeTrap`'s terms
+//! and chances over [`MwSecurityStats`], the framework's tiers and hp); `locks` module docs cite `OpenMW`.
+//!
 //! `LW9b` ships where bounty lives ("Bounty stats (`LW9b`)"): [`bounty_stat_defs`] (Modern's `bounty.<id>`
 //! counters), [`bounty_stat_of`] and [`MwBountyMirror`] (`bounty` = the current jurisdiction's, for every
 //! single-value reader).
@@ -33,6 +36,7 @@ mod bounty;
 mod gmst;
 mod jurisdiction;
 mod law;
+mod locks;
 mod offences;
 mod ownership;
 mod refs;
@@ -44,6 +48,8 @@ mod tests_bounty;
 mod tests_jurisdiction;
 #[cfg(test)]
 mod tests_law;
+#[cfg(test)]
+mod tests_locks;
 #[cfg(test)]
 mod tests_offences;
 #[cfg(test)]
@@ -61,6 +67,7 @@ pub use law::{
     MwModernLaw, MwScriptIn, MwSleep, MwSleepIn, after_bed_crime, mw_arrest_options, mw_jurisdiction, mw_law,
     run_crime_script, sleep_in_bed,
 };
+pub use locks::{MwLockRules, MwSecurityStats};
 pub use offences::{
     ALARM_REPORTS, BARK_INTRUDER, BARK_THIEF, MwAssessment, MwOffence, MwReactionRules, MwReportRules, MwVictim,
     MwWitnessStats, ReportRoute, bounty_on_delivery, mw_assess, mw_offence_def, mw_offence_table, script_write_pardons,

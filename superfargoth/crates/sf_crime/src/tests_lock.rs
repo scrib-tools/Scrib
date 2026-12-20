@@ -134,6 +134,9 @@ fn pick_chance_and_the_roll() {
 /// A rule that refuses (Morrowind `x <= 0`).
 struct Refusing;
 impl LockRules for Refusing {
+    fn pick_term(&self, _i: &PickIn<'_>) -> f32 {
+        0.0
+    }
     fn pick_chance(&self, _i: &PickIn<'_>) -> Chance {
         Chance::Impossible
     }
