@@ -8,9 +8,10 @@
 //!   first weapon record among the dressed character's held items; its type picks the skill ([`weapon_skill`],
 //!   `components/esm3/loadskil.hpp:53-77` for the use kinds).
 //! - **Block**: a hit the player's guard held, `Block_Success` 0 (`combat.cpp:173`).
-//! - **Armour**: a hit on the player that was not held, by the armour the hit meets: its weight class's skill or
-//!   Unarmored for flesh (`Armor_HitByOpponent` 0, `loadskil.hpp:53`; the call site is in `OpenMW`'s Lua combat
-//!   script, not read here). The piece is the hit feel's material, one of the eight places ([`armour_skill`]).
+//! - **Armour**: a hit on the player that was not held and dealt damage (`healthDamage > 0`), by the armour the hit
+//!   meets: its weight class's skill or Unarmored for flesh (`Armor_HitByOpponent` 0, `loadskil.hpp:53`; call site
+//!   `files/data-mw/scripts/omw/combat/local.lua:21-29`). The piece is the hit feel's material, one of the eight places
+//!   ([`armour_skill`]; `OpenMW` picks a random piece).
 //! - **Athletics**: one use per whole second running (`Athletics_RunOneSecond` 0) or swimming
 //!   (`Athletics_SwimOneSecond` 1), `character.cpp:2136-2153`.
 //! - **Acrobatics**: a jump from the ground, `Acrobatics_Jump` 0 (`loadskil.hpp:65`; the call site is Lua). The
@@ -112,7 +113,12 @@ fn combat_uses(
 ) {
     let owner_of = |e: Entity| links.get(e).ok().map(|l| l.owner).filter(|o| is_player(*o));
     let mut uses: Vec<(StatOwner, &'static str, u8)> = Vec::new();
+    // Each un-held hit on a player, and whether it dealt damage: its cue trains armour only then.
+    let mut struck: Vec<(Entity, Entity, bool)> = Vec::new();
     for hit in hits.read() {
+        if hit.guard != sf_combat::GuardResult::Held && owner_of(hit.defender).is_some() {
+            struck.push((hit.attacker, hit.defender, hit.damage.total() > 0.0));
+        }
         if let Some(owner) = owner_of(hit.attacker) {
             let skill = dressed.of(hit.attacker).map_or("handtohand", |(_, c)| held_weapon_skill(&records, c));
             uses.push((owner, skill, kind::WEAPON_HIT));
@@ -126,6 +132,8 @@ fn combat_uses(
     for cue in cues.read() {
         if cue.guard != sf_combat::GuardResult::Held
             && let Some(owner) = owner_of(cue.defender)
+            && let Some(n) = struck.iter().position(|(a, d, _)| (*a, *d) == (cue.attacker, cue.defender))
+            && struck.remove(n).2
         {
             uses.push((owner, armour_skill(cue.material), kind::ARMOUR_HIT));
         }

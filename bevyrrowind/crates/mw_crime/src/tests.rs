@@ -150,3 +150,10 @@ fn gmst_fallbacks_match_the_install() {
     eprintln!("mw_crime GMSTs from the install: {g:?}");
     assert_eq!(g, MwCrimeGmst::default());
 }
+
+/// `OpenMW`'s use kinds: `Security_DisarmTrap` 0, `Security_PickLock` 1 (`loadskil.hpp:69-70`).
+#[test]
+fn security_use_kinds_follow_the_skill_record() {
+    assert_eq!(crate::security_use_kind(sf_crime::AttemptKind::Probe), 0);
+    assert_eq!(crate::security_use_kind(sf_crime::AttemptKind::Pick), 1);
+}

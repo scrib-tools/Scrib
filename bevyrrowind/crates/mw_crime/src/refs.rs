@@ -14,10 +14,14 @@
 //! - **Trap** (`TNAM`): the trap spell id.
 //!
 //! Only refs with something to say are kept (owned, locked or keyed, trapped): a sparse table.
+//!
+//! The Security use kind of a successful attempt ([`security_use_kind`]): `Security_DisarmTrap` 0,
+//! `Security_PickLock` 1 (`OpenMW` `ca5e2576` `components/esm3/loadskil.hpp:69-70`, used at
+//! `mwmechanics/security.cpp:68,119`).
 
 use std::collections::{BTreeMap, HashMap};
 
-use sf_crime::{LockRules, LockState, ObjectLaw, Owner, Ownership, TrapState};
+use sf_crime::{AttemptKind, LockRules, LockState, ObjectLaw, Owner, Ownership, TrapState};
 use sf_ids::ActorKey;
 use sf_records::{RecordDb, RecordId, SourceId};
 use sf_world::PlacementId;
@@ -201,5 +205,14 @@ impl RefLaw {
         }
         rows.sort_by_key(|r| r.0);
         Self::build(rows.into_iter().map(|r| r.1), rules)
+    }
+}
+
+/// The SKIL use kind of the Security skill a successful attempt raises (module docs).
+#[must_use]
+pub fn security_use_kind(attempt: AttemptKind) -> u8 {
+    match attempt {
+        AttemptKind::Probe => 0,
+        AttemptKind::Pick => 1,
     }
 }

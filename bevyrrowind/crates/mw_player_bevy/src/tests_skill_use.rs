@@ -87,6 +87,12 @@ fn hit(attacker: Entity, defender: Entity, guard: GuardResult) -> HitLanded {
     }
 }
 
+/// `hit` with 5 points of damage dealt.
+fn wounding(mut hit: HitLanded) -> HitLanded {
+    hit.damage = Dealt::from_packet(&[(sf_combat::DamageType::default(), 5.0)]);
+    hit
+}
+
 fn cue(attacker: Entity, defender: Entity, guard: GuardResult, material: TagId) -> HitFeelCue {
     HitFeelCue { attacker, defender, point: WorldPos::default(), tier: Tier::Small, guard, class: TagId::of("medium"), material, feel: sf_combat::feel::HitFeel::default() }
 }
@@ -101,8 +107,8 @@ fn the_mappings_follow_the_records() {
     assert_eq!(armour_skill(sf_combat::feel::FLESH), "unarmored");
 }
 
-/// A scripted exchange: three hits by the player's sword, two held blows (blocks), one blow on heavy armour and one
-/// on bare flesh, and a foe's own hit on another foe, give exactly 3 + 2 + 1 + 1 `SkillUsed`, each on its skill and
+/// A scripted exchange: three hits by the player's sword, two held blows (blocks), one wounding blow on heavy armour
+/// and one on bare flesh, one blow that dealt nothing, and a foe's own hit on another foe, give exactly 3 + 2 + 1 + 1 `SkillUsed`, each on its skill and
 /// use kind 0. A hit between two non-players trains nothing.
 #[test]
 fn a_scripted_fight_counts_its_skill_uses() {
@@ -115,10 +121,13 @@ fn a_scripted_fight_counts_its_skill_uses() {
         w.write_message(hit(foe, player, GuardResult::Held));
         w.write_message(cue(foe, player, GuardResult::Held, HEAVY_ARMOR));
     }
+    w.write_message(wounding(hit(foe, player, GuardResult::Unguarded)));
+    w.write_message(cue(foe, player, GuardResult::Unguarded, HEAVY_ARMOR));
+    w.write_message(wounding(hit(foe, player, GuardResult::Unguarded)));
+    w.write_message(cue(foe, player, GuardResult::Unguarded, sf_combat::feel::FLESH));
+    // A blow that dealt nothing trains no armour (`OpenMW` `healthDamage > 0`).
     w.write_message(hit(foe, player, GuardResult::Unguarded));
     w.write_message(cue(foe, player, GuardResult::Unguarded, HEAVY_ARMOR));
-    w.write_message(hit(foe, player, GuardResult::Unguarded));
-    w.write_message(cue(foe, player, GuardResult::Unguarded, sf_combat::feel::FLESH));
     w.write_message(hit(foe, foe, GuardResult::Unguarded));
     w.run_schedule(FixedUpdate);
     let idx = |k: &str| table.find(k).unwrap();

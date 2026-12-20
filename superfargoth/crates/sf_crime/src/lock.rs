@@ -174,11 +174,12 @@ pub enum Chance {
     Percent(f32),
 }
 
-/// What the skill use of a success raises (the host maps it to `StatOp::UseSkill`).
+/// What the skill use of a success raises: the skill, and which attempt earned it. The game maps
+/// the attempt to its skill's use kind (a record format fact of the game) for `StatOp::UseSkill`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkillUse {
     pub skill: StatId,
-    pub use_kind: u8,
+    pub attempt: AttemptKind,
 }
 
 /// Which attempt a skill use is for.
@@ -214,7 +215,7 @@ pub struct LockConfig {
 /// The framework default: chance = `skill × tool quality − level` (probe: `− difficulty`),
 /// clamped to 0..=100, never `Impossible` (a modern lock is hard, never refused: crime-locks.md
 /// "The pick seam"); tiers from `tier_levels`; `hp = level × hp_per_level`; one use per attempt;
-/// a success raises `skill` (use kind 0 pick, 1 probe).
+/// a pick that unlocks or a probe that disarms raises `skill`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StandardLockRules(pub LockConfig);
 
@@ -248,12 +249,8 @@ impl LockRules for StandardLockRules {
     }
 
     fn skill_use(&self, kind: AttemptKind, outcome: LockOutcome) -> Option<SkillUse> {
-        let use_kind = match (kind, outcome) {
-            (AttemptKind::Pick, LockOutcome::Unlocked) => 0,
-            (AttemptKind::Probe, LockOutcome::Disarmed) => 1,
-            _ => return None,
-        };
-        self.0.skill.map(|skill| SkillUse { skill, use_kind })
+        let earned = matches!((kind, outcome), (AttemptKind::Pick, LockOutcome::Unlocked) | (AttemptKind::Probe, LockOutcome::Disarmed));
+        self.0.skill.filter(|_| earned).map(|skill| SkillUse { skill, attempt: kind })
     }
 }
 

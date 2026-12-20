@@ -122,7 +122,7 @@ fn pick_chance_and_the_roll() {
     assert_eq!(hit.outcome, LockOutcome::Unlocked);
     assert!(!hit.law.lock.as_ref().unwrap().locked);
     assert_eq!(hit.uses_left, Some(2));
-    assert_eq!(hit.skill, Some(SkillUse { skill: SECURITY, use_kind: 0 }));
+    assert_eq!(hit.skill, Some(SkillUse { skill: SECURITY, attempt: AttemptKind::Pick }));
     let miss = pick(&l, &i, &rules(), RollMode::Classic, 30.0);
     assert_eq!((miss.outcome, miss.uses_left, miss.skill), (LockOutcome::Failed, Some(2), None));
     assert_eq!(miss.law, l);
@@ -190,7 +190,7 @@ fn probe_disarms_or_costs_a_use() {
     assert_eq!(rules().probe_chance(&i), Chance::Percent(30.0));
     let ok = probe(&l, &i, &rules(), RollMode::Classic, 10.0);
     assert_eq!((ok.outcome, ok.law.trap.source.clone(), ok.uses_left), (LockOutcome::Disarmed, None, Some(1)));
-    assert_eq!(ok.skill, Some(SkillUse { skill: SECURITY, use_kind: 1 }));
+    assert_eq!(ok.skill, Some(SkillUse { skill: SECURITY, attempt: AttemptKind::Probe }));
     let fail = probe(&l, &i, &rules(), RollMode::Classic, 30.0);
     assert_eq!((fail.outcome, fail.uses_left), (LockOutcome::Failed, Some(1)));
     assert_eq!(fail.law.trap.source, Some(trap.clone()));
