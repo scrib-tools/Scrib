@@ -116,6 +116,12 @@ gmsts! {
     damage_strength_base: "fDamageStrengthBase" = 0.5,
     damage_strength_mult: "fDamageStrengthMult" = 0.1,
     weapon_damage_mult: "fWeaponDamageMult" = 0.1,
+    // Falls (`OpenMW` `character.cpp:282-312`; fallbacks: `apps/opencs/model/world/defaultgmsts.cpp:1700-1704`).
+    fall_damage_distance_min: "fFallDamageDistanceMin" = 400.0,
+    fall_distance_base: "fFallDistanceBase" = 0.0,
+    fall_distance_mult: "fFallDistanceMult" = 0.07,
+    fall_acro_base: "fFallAcroBase" = 0.25,
+    fall_acro_mult: "fFallAcroMult" = 0.01,
 }
 
 /// One GMST as a number (`None` when absent or a string).

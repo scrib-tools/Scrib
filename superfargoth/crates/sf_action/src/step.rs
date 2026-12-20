@@ -1051,7 +1051,7 @@ fn update_mode(mode: &mut Mode, cmd: &Command, stick_active: bool, refused: Clas
     };
 }
 
-/// Body edges and air timers: returns (landed this tick, vertical speed for bands — the impact
+/// Body edges, air timers and the fall height ([`crate::BodyMemory::fall_height`]): returns (landed this tick, vertical speed for bands — the impact
 /// speed when landed —, coyote time open, swimming started this tick). Water ends an airtime like
 /// ground does (no coyote jump from a swim), but entering it is no landing: no landing band plays.
 fn body_edges(state: &mut ActionState, sense: &Sense, p: &CharacterParams, tick: Tick) -> (bool, f32, bool, bool) {
@@ -1064,6 +1064,14 @@ fn body_edges(state: &mut ActionState, sense: &Sense, p: &CharacterParams, tick:
     if sense.grounded || swimming {
         state.body.launched = false;
         state.timers.left_ground = None;
+    }
+    if left || swimming {
+        state.body.fall_height = 0.0;
+    }
+    if !sense.grounded && !swimming {
+        #[allow(clippy::cast_precision_loss)] // the tick rate
+        let hz = TICK_HZ as f32;
+        state.body.fall_height += (-sense.vertical_speed).max(0.0) / hz;
     }
     if !sense.grounded {
         state.body.air_vspeed = sense.vertical_speed;

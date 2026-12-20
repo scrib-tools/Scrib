@@ -224,6 +224,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
         .add_systems(FixedUpdate, attach_actor_stats.before(EffectSystems::Commands).before(StatSystems::Apply))
         .add_systems(FixedUpdate, feed_carried.before(StatSystems::Apply));
     crate::effects::add(app, &fx_db);
+    crate::fall::add(app);
     let owner = StatOwner::Player(HOST_KEY);
     let character = new_player(app.world_mut(), &stats, &rules, owner);
     app.world_mut().spawn((Name::new("player character"), PlayerCharacter { key: HOST_KEY }, character));

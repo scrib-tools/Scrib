@@ -200,6 +200,31 @@ fn jump_first_response_on_the_press_tick() {
     assert_eq!(sim.rule(), RuleKey::of("loco"));
 }
 
+/// The fall height on the landing tick is the descent of the airtime: a 5 m drop holds ~5 m, a
+/// jump on flat ground its own ~1 m (the rise never counts; leaving the ground resets it).
+#[test]
+fn the_landing_tick_holds_the_fall_height() {
+    let land_height = |sim: &mut Sim, first: Command| {
+        let mut cmd = first;
+        for _ in 0..600 {
+            let landed = sim.run(cmd).events.iter().any(|e| e.kind == EventKind::Land);
+            cmd = Command::default();
+            if landed {
+                return sim.state.body.fall_height;
+            }
+        }
+        panic!("no landing");
+    };
+    let mut sim = Sim::base(Body::at(5.0));
+    let drop = land_height(&mut sim, Command::default());
+    assert!((drop - 5.0).abs() < 0.2, "a 5 m drop: {drop}");
+    for _ in 0..120 {
+        sim.idle(); // the landing ends
+    }
+    let jump = land_height(&mut sim, cmd_press(ActionClass::Jump));
+    assert!((jump - 1.0).abs() < 0.1, "a 1 m jump: {jump}");
+}
+
 /// Ticks from a jump press to touchdown (inclusive), with the stand-in body.
 fn landing_tick() -> u32 {
     let mut sim = Sim::base(Body::at(0.0));

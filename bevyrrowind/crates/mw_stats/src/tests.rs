@@ -567,3 +567,23 @@ fn ops_for_missing_keeps_only_missing_stats() {
         StatOp::CounterSet { stat: t.idx.magicka_offset, value: 20.0 },
     ]);
 }
+
+/// Fall damage (`OpenMW` `character.cpp:282-312`, 2244-2276) with the vanilla GMSTs: under
+/// `fFallDamageDistanceMin` (400 units) nothing; 1000 units with Acrobatics 20 hurts and trains
+/// Acrobatics; with Acrobatics 5 the same fall knocks down and trains nothing.
+#[test]
+fn a_high_fall_hurts_and_trains_acrobatics_a_short_one_does_nothing() {
+    let g = MwGmst::vanilla();
+    let short = fall_outcome(&g, 399.0, 20.0, 0.0, 1.0);
+    assert_eq!((short.health_lost, short.knocked_down, short.acrobatics_use), (0.0, false, false));
+    // x = 1000 - 400 - 30 = 570; damage = 0.07 x 570 x (0.25 + 0.01 x 80) = 41.895 > 20 x 1: knocked down.
+    let hard = fall_outcome(&g, 1000.0, 20.0, 0.0, 1.0);
+    assert!(hard.knocked_down && !hard.acrobatics_use);
+    assert!((hard.health_lost - 41.895 * 0.75).abs() < 1e-3, "{hard:?}");
+    // Acrobatics 60: x = 1000 - 400 - 90 = 510; damage = 0.07 x 510 x 0.65 = 23.205 <= 60: a use.
+    let trained = fall_outcome(&g, 1000.0, 60.0, 0.0, 1.0);
+    assert!(trained.acrobatics_use && !trained.knocked_down);
+    assert!((trained.health_lost - 23.205 * 0.75).abs() < 1e-3, "{trained:?}");
+    // A Jump effect lowers the counted height.
+    assert_eq!(fall_outcome(&g, 1000.0, 60.0, 600.0, 1.0).health_lost, 0.0);
+}

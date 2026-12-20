@@ -10,6 +10,7 @@ pub mod cast;
 pub mod container_door;
 pub mod dialogue;
 pub mod effects;
+pub mod fall;
 pub mod inventory;
 pub mod inventory_ui;
 pub mod feel;

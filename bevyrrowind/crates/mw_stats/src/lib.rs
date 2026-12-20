@@ -17,7 +17,7 @@ mod progression;
 mod table;
 
 pub use derived::{
-    MwDerived, capacity, fatigue_max, fatigue_regen_per_second, fatigue_term, magicka_max, normalized_encumbrance,
+    FallOutcome, MwDerived, capacity, fall_outcome, fatigue_max, fatigue_regen_per_second, fatigue_term, magicka_max, normalized_encumbrance,
     rest_fatigue_per_hour, sleep_restoration_per_hour,
 };
 pub use faction::{FactionRanks, RANKS, RankRequirement};

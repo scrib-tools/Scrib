@@ -43,6 +43,39 @@ pub fn fatigue_term(g: &MwGmst, current: f32, max: f32) -> f32 {
     g.fatigue_base - g.fatigue_mult * (1.0 - normalised)
 }
 
+/// What a landing does to the character that fell ([`fall_outcome`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallOutcome {
+    /// Health lost (already scaled by the fatigue term); 0 for a short fall.
+    pub health_lost: f32,
+    /// The fall was too hard for the acrobatics: the character is knocked down (no skill use).
+    pub knocked_down: bool,
+    /// The fall trains Acrobatics (`Acrobatics_Fall`): it hurt, and no more than acrobatics x fatigue term.
+    pub acrobatics_use: bool,
+}
+
+/// A landing after a fall of `height` game units (`OpenMW` `ca5e2576` `character.cpp:282-312`
+/// `getFallDamage`, applied at 2244-2276): no damage under `fFallDamageDistanceMin`; above it,
+/// `x = max(0, height - min - (1.5 x acrobatics + jump))`, damage `(fFallDistanceBase +
+/// fFallDistanceMult x x) x (fFallAcroBase + fFallAcroMult x (100 - acrobatics))`. The health lost is
+/// that x `(1 - 0.25 x fatigueTerm)`; a damage over `acrobatics x fatigueTerm` knocks down, else it
+/// trains Acrobatics. `acrobatics` is the modified skill, `jump` the running Jump effect's magnitude.
+#[must_use]
+pub fn fall_outcome(g: &MwGmst, height: f32, acrobatics: f32, jump: f32, fatigue_term: f32) -> FallOutcome {
+    let none = FallOutcome { health_lost: 0.0, knocked_down: false, acrobatics_use: false };
+    if height.is_nan() || height < g.fall_damage_distance_min {
+        return none;
+    }
+    let x = (height - g.fall_damage_distance_min - (1.5 * acrobatics + jump)).max(0.0);
+    let a = g.fall_acro_base + g.fall_acro_mult * (100.0 - acrobatics);
+    let damage = (g.fall_distance_base + g.fall_distance_mult * x) * a;
+    if damage <= 0.0 {
+        return none;
+    }
+    let knocked_down = damage > acrobatics * fatigue_term;
+    FallOutcome { health_lost: damage * (1.0 - 0.25 * fatigue_term), knocked_down, acrobatics_use: !knocked_down }
+}
+
 /// Carry capacity: Strength x `fEncumbranceStrMult` (NPCs), x 5 (creatures).
 #[must_use]
 pub fn capacity(g: &MwGmst, creature: bool, strength: f32) -> f32 {

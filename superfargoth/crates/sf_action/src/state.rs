@@ -81,6 +81,13 @@ pub struct BodyMemory {
     /// the first tick sees one entered-water edge again (no landing band plays on it).
     #[serde(skip)]
     pub swimming: bool,
+    /// The downward distance (m) the body has fallen this airtime: each airborne tick adds its
+    /// descent, `max(0, -vertical_speed) / TICK_HZ`; leaving the ground or swimming resets it. On
+    /// the landing tick it holds the whole fall (a game's fall damage reads it there; a rise never
+    /// counts, so a jump on flat ground falls its own height). Not serialized, as [`Self::swimming`]:
+    /// a save mid-fall loads with the fall so far forgotten.
+    #[serde(skip)]
+    pub fall_height: f32,
 }
 
 /// One character's action state. Contains no Bevy types and no singleton: every character,
