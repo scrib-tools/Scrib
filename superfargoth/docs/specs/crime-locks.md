@@ -198,6 +198,11 @@ pub trait ChallengeSolver: Send + Sync {
   `Step` = a notch set, quiet. Ends: `Success` = `Unlocked` (probe: `Disarmed`) and the skill use; `Abort` = no outcome,
   no wear, no noise; `OutOfTools` = `Failed`. Pickpocket later maps the same set to its own outcomes.
 
+**As built (LW11a part 1, 2026-12-21):** `sf_crime/src/challenge.rs`. The contract gained what the roll needs:
+`ChallengeEvent::Wear` (a use spent without a jam), `ChallengeEnd::Failed` (the attempt is lost), `ChallengeStart::chance`
+(the roll's percent under its mode) and `attempt` (attempts on the object since load). The per-object seed is
+`session_seed(object, level)`; `roll_seed` stays for reports. `SolverState` is a `Vec<i64>`.
+
 ### The first two kinds
 
 - **`roll`** (Classic, auto, probe): no input; one step runs `pick`/`probe` of `lock.rs` (as built) on the seeded roll
