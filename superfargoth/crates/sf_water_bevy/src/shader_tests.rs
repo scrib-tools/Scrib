@@ -1484,7 +1484,7 @@ fn current_path_reads_the_ripples_along_the_current() {
         assert!(!wgsl.contains("heading_ripples") && !wgsl.contains("water.flow6") && !wgsl.contains("own_long"), "{other:?} reads the network's ripples");
     }
     let src = std::fs::read_to_string(PathBuf::from(CRATE).join("src/shaders/water_material.wesl")).expect("source").replace("\r\n", "\n");
-    for twin in ["fract(k * vec2(0.7548777, 0.5698403)) / water.flow4.x", "vec2(1.0 - b, b) / length(vec2(1.0 - b, b))", "smoothstep(0.0, water.flow6.y, speed)", "sqrt(max(1.0 - share * share, 0.0))"] {
+    for twin in ["fract(k * vec2(0.7548777, 0.5698403)) / water.flow4.x", "vec2(1.0 - b, b) / length(vec2(1.0 - b, b))", "smoothstep(0.0, water.flow6.y, current_speed)", "sqrt(max(1.0 - share * share, 0.0))"] {
         assert!(src.contains(twin), "not the twin's: {twin}");
     }
 }

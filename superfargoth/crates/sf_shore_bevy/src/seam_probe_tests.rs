@@ -188,15 +188,12 @@ fn compose_game_map(sim: &Sim, setup: &ShoreSetup, network: &Network, layout: Le
             }
             // The rest input's texel: the network's water at the texel centre, drawn by its own mesh.
             let c = low + (DVec2::new((k % n as usize) as f64, (k / n as usize) as f64) + 0.5) * t;
-            match network.sample(c).filter(|s| s.depth > 0.0) {
-                Some(s) => {
-                    a[l][k] = [s.level as f32, (s.level - s.depth) as f32, 1.0, 1.0];
-                    b[l][k] = [s.current.x as f32, s.current.y as f32, 0.0, 0.0];
-                }
-                None => {
-                    a[l][k] = [0.0, -2.0, 0.0, 0.0];
-                    b[l][k] = [0.0, 0.0, 0.0, 1.0];
-                }
+            if let Some(s) = network.sample(c).filter(|s| s.depth > 0.0) {
+                a[l][k] = [s.level as f32, (s.level - s.depth) as f32, 1.0, 1.0];
+                b[l][k] = [s.current.x as f32, s.current.y as f32, 0.0, 0.0];
+            } else {
+                a[l][k] = [0.0, -2.0, 0.0, 0.0];
+                b[l][k] = [0.0, 0.0, 0.0, 1.0];
             }
         }
     }
@@ -277,7 +274,7 @@ fn cut_on_centreline(setup: &ShoreSetup) -> f64 {
     };
     let (mut lo, mut hi) = (f64::from(setup.frame.at.x), f64::from(setup.frame.at.x) + f64::from(setup.frame.size));
     for _ in 0..60 {
-        let mid = 0.5 * (lo + hi);
+        let mid = f64::midpoint(lo, hi);
         if e(mid) > 0.0 { lo = mid } else { hi = mid }
     }
     lo

@@ -76,17 +76,25 @@ pub fn rim_targets_of(
     RimTargets::build(setup, settings.rim, settings.join.river_rim, outside).with_river_share(&setup.bed, settings.join.reach_widths)
 }
 
+/// The solved water the rim targets read: the water world and the river networks' solve status.
+#[derive(bevy::ecs::system::SystemParam)]
+struct RimWater<'w> {
+    water: Option<Res<'w, Water>>,
+    networks: Option<Res<'w, WaterNetworks>>,
+}
+
 /// Rebuilds the pinned square's rim targets once its level's river network has rested (`water-seams.md` J2).
+#[allow(clippy::cast_possible_truncation)] // world metres (f64) to the render-space f32 of the held water and rim targets
 fn build_rim_targets(
     ground: Option<Res<ShoreGround>>,
     setup: Option<Res<ShoreSetupCache>>,
     tunables: Option<ResMut<Tunables>>,
-    water: Option<Res<Water>>,
-    networks: Option<Res<WaterNetworks>>,
+    solved: RimWater,
     rim: Option<ResMut<ShoreRimTargets>>,
     solver_rim: Option<ResMut<ShoreRim>>,
     mut commands: Commands,
 ) {
+    let RimWater { water, networks } = solved;
     let (Some(ground), Some(setup), Some(mut tunables), Some(mut rim)) = (ground, setup, tunables, rim) else { return };
     if rim.with_network {
         return;

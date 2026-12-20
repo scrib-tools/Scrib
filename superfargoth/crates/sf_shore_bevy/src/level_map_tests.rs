@@ -335,7 +335,8 @@ fn the_shore_input_picks_the_mip_by_texel_size_and_leaves_outside_alone() {
         let depth = 1.0 + 0.1 * mip as f32;
         let got_a = texel_at(&a, TEXELS, LEVELS, 16, level, cell, true);
         let got_b = texel_at(&b, TEXELS, LEVELS, 8, level, cell, false);
-        let want_a = [level_rel, level_rel - depth, 1.0, -1.0];
+        // A.w is the mesh share since 61086bb4: 0 on every texel the window writes (the clipmap draws it).
+        let want_a = [level_rel, level_rel - depth, 1.0, 0.0];
         for (g, w) in got_a.iter().zip(want_a.iter()) {
             assert!((g - w).abs() < 2e-4, "level {level} (mip {mip}) A: got {got_a:?}, want {want_a:?}");
         }
@@ -462,7 +463,8 @@ fn a_pinned_still_window_at_plus_0_3_reads_back_in_every_overlapping_level() {
         let got_b = texel_at(&b, TEXELS, LEVELS, 8, level, best, false);
         assert!((got_a[0] - 0.3).abs() < 5e-3, "level {level} centre level: got {got_a:?}, want 0.3");
         assert!((got_a[2] - 1.0).abs() < 1e-4, "level {level} centre weight: got {got_a:?}");
-        assert!((got_a[3] + 1.0).abs() < 1e-4, "level {level} body index: got {got_a:?}");
+        // A.w is the mesh share since 61086bb4: 0 (the clipmap draws the window).
+        assert!(got_a[3].abs() < 1e-4, "level {level} mesh share: got {got_a:?}");
         // Still water: ground = 0.3 - depth, and depth = -bed_rel > 0 at the centre.
         assert!(got_a[1] < 0.3 && got_a[1] > -2.0, "level {level} ground: {got_a:?}");
         assert!((got_b[3] - 1.0).abs() < 1e-3, "level {level} sea share: got {got_b:?}");
