@@ -149,3 +149,6 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   behind the old outfit. Starting clothes: `Rpg::give_starting_outfit`, at a new game and once for a save whose `mw` player blob is older than v2 (`mw_saves_bevy`).
 
 Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme sheet.
+
+**Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
+

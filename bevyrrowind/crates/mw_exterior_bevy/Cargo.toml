@@ -152,6 +152,8 @@ mw_effects.workspace = true
 mw_testkit.workspace = true
 # The inventory scene's proof (`level/inventory_lab_tests.rs`); already in the graph through `mw_rpg_bevy`.
 mw_rpg.workspace = true
+# The sparring lab's fall-ledge reach test (`mw_stats::fall_outcome`); already in the graph through `mw_rpg`.
+mw_stats.workspace = true
 sf_rpg.workspace = true
 sf_ui_inventory.workspace = true
 # `terrain_blend_reach_tests`: the bake's cell tables and chains (what stands around the scene's camera).

@@ -246,6 +246,32 @@ mod tests {
         sf_scenekit_bevy::current(app.world(), r).map_or_else(|| "-".to_owned(), |v| r.show(&v))
     }
 
+    /// SK-1 (falls): the level has a deck of at least 6 m with an open side, reached by a flight of stairs the controller
+    /// climbs (step-up and slope limits), and a fall from it hurts under the content's fall rule.
+    #[test]
+    fn the_fall_ledge_is_climbable_and_hurts() {
+        use sf_level::Shape;
+        let level = sf_level::Level::parse(&mw_base::GAME.text("levels/sparring.ron")).expect("the level parses");
+        let obj = |n: &str| level.objects.iter().find(|o| o.name.as_deref() == Some(n)).unwrap_or_else(|| panic!("{n}"));
+        let Shape::Stairs { width, steps, rise, run } = obj("ledge-stairs").shape else { panic!("stairs") };
+        let Shape::Box { size: deck } = obj("ledge-deck").shape else { panic!("a box deck") };
+        let (stairs, deckat) = (obj("ledge-stairs"), obj("ledge-deck"));
+        let top = steps as f32 * rise;
+        assert!(top >= 6.0 && (top - (deckat.at.y + deck.y)).abs() < 1e-3, "the stairs end flush with a deck >= 6 m");
+        let p = sf_controller::MoverParams::default();
+        assert!(rise <= p.step_up, "each stair is a step the controller climbs");
+        assert!((rise / run).atan().to_degrees() < p.max_slope_deg, "the flight is under the slope limit");
+        // The flight's top edge meets the deck's near edge; the deck is wider than the flight (an open drop beside it).
+        let top_z = stairs.at.z - steps as f32 * run / 2.0;
+        assert!((top_z - (deckat.at.z + deck.z / 2.0)).abs() < 1e-3 && deck.x > width, "stairs meet the deck, sides open");
+        // A fall from the deck, for a low Acrobatics (the sheet's own), costs health.
+        let g = mw_stats::MwGmst::vanilla();
+        let units = (top as f64 / mw_world::convert::UNIT_METERS_F64) as f32;
+        let out = mw_stats::fall_outcome(&g, units, 5.0, 0.0, 1.0);
+        assert!(out.health_lost > 0.0, "{units} units of fall hurt");
+        assert!(mw_stats::fall_outcome(&g, 0.4 / 0.0143, 5.0, 0.0, 1.0).health_lost == 0.0, "the 0.4 m ledge never hurts");
+    }
+
     /// TK-8: the kit loads, every row's action is registered by the lab and every bound tunable exists.
     #[test]
     fn the_sparring_kit_loads_and_every_tunable_exists() {

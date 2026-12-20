@@ -236,6 +236,11 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - (1) After a few dozen sword hits, does a toast say your weapon skill increased?
 - (2) Does running for a minute or so raise Athletics?
 - (3) Is the toast quiet (one line, not in the way)?
+- Falls: walk to the yellow stairs at the west edge (x -14, z 19: 50 steps), climb to the 8 m orange deck (the 0.4 m ledge never hurts; damage starts near 5.7 m), jump off a side, repeat. Health drops on landing; a hard landing that does not knock you down trains Acrobatics. Reach: `mw_exterior_bevy` `level::sparring_lab::tests::the_fall_ledge_is_climbable_and_hurts`.
+- (4) Does the stair flight climb without sticking, and does the drop take health?
+- (5) After a few landings does a toast say Acrobatics increased (a knockdown landing trains nothing)?
+- Sneak: hold Ctrl and stay within 7 m of the sparring partner (hostile, in sight). Only observers with a reason to watch count; a passer-by never does, so the sheathed townspeople should give nothing.
+- (6) After some seconds of sneaking near the partner, does a toast say Sneak increased?
 
 ### CB-7: The sparring partner duels (C6e)
 - Scene `level-sparring` (10:00, clear, camera `behind`). Draw the sword (F) and fight the sparring partner 3 m ahead.
