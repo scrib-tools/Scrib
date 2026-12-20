@@ -155,7 +155,38 @@ pub fn add(app: &mut App, level: &Arc<sf_level::Level>) {
         let setup = app.world().resource::<ShoreSetupCache>().0.clone();
         app.insert_resource(ShoreSquare::new(setup));
     }
-    app.add_systems(Update, (sync_enabled, sync_query_level, build_rim_targets));
+    app.add_systems(Update, (rebuild_on_cells, sync_enabled, build_rim_targets).chain());
+    app.add_systems(Update, sync_query_level);
+}
+
+/// `shore.cells` is read live, like every tunable: the setup built in [`add`] uses the value known then, which is not
+/// yet the scene's command-line layer (`--set` lands after the level is added) and may change later in the options
+/// menu. A different value rebuilds the setup at that size, its rim targets, and the square (the shore plugin rebuilds
+/// its runtime for a new square).
+fn rebuild_on_cells(
+    ground: Option<Res<ShoreGround>>,
+    tunables: Option<ResMut<Tunables>>,
+    cache: Option<ResMut<ShoreSetupCache>>,
+    square: Option<Res<ShoreSquare>>,
+    rim: Option<ResMut<ShoreRimTargets>>,
+    mut commands: Commands,
+) {
+    let (Some(ground), Some(mut tunables), Some(mut cache), Some(mut rim)) = (ground, tunables, cache, rim) else { return };
+    let Ok(cells_id) = tunables.id_of(&sf_shore::tunables::CELLS) else { return };
+    let cells: u32 = tunables.read(cells_id);
+    if sf_shore::solver_cells(cells) == cache.0.cells {
+        return;
+    }
+    let Ok(settings) = ShoreSettings::read(&mut tunables.0) else { return };
+    let Some(setup) = setup_of(&ground.level, cells) else { return };
+    info!("shore: {} rebuilt at shore.cells {} (was {})", ground.level.name, cells, cache.0.cells);
+    let targets = RimTargets::from_bed(&setup, settings.rim, settings.join.river_rim);
+    commands.insert_resource(ShoreRim(Arc::new(targets.clone())));
+    *rim = ShoreRimTargets { targets, with_network: false };
+    if square.is_some() {
+        commands.insert_resource(ShoreSquare::new(setup.clone()));
+    }
+    cache.0 = setup;
 }
 
 /// S3c/S3b: hands the simulated surface read back from the GPU and the local swell around the square to the CPU water
@@ -271,6 +302,67 @@ mod tests {
         }
         app.update();
         assert!(app.world().contains_resource::<ShoreSquare>(), "on puts it back");
+    }
+
+    /// `shore.cells` set after the level was added (the scene's command line, the options menu) rebuilds the square at
+    /// that size: owner run 4 started 1024² under `--set shore.cells=1536`.
+    #[test]
+    fn a_shore_cells_override_after_start_rebuilds_the_square_at_that_size() {
+        let level = Arc::new(crate::level::find("beach-lab").expect("the lab parses").1);
+        let mut app = App::new();
+        let mut tunables = Tunables(Store::default());
+        for d in sf_shore::TUNABLES {
+            tunables.0.register_any(*d).expect("registers");
+        }
+        app.insert_resource(tunables).add_systems(Update, (rebuild_on_cells, sync_enabled, build_rim_targets).chain());
+        let setup = setup_of(&level, 256).expect("the shore builds");
+        let settings = ShoreSettings::read(&mut app.world_mut().resource_mut::<Tunables>().0).expect("reads");
+        let targets = RimTargets::from_bed(&setup, settings.rim, settings.join.river_rim);
+        app.insert_resource(ShoreRimTargets { targets: targets.clone(), with_network: false })
+            .insert_resource(ShoreRim(Arc::new(targets)))
+            .insert_resource(ShoreGround { level: Arc::clone(&level), ws: crate::level::worldspace(&level.name) })
+            .insert_resource(ShoreSquare::new(setup.clone()))
+            .insert_resource(ShoreSetupCache(setup));
+        let first = Arc::clone(&app.world().resource::<ShoreSquare>().0);
+        {
+            let mut t = app.world_mut().resource_mut::<Tunables>();
+            let id = t.id_of(&sf_shore::tunables::CELLS).expect("registered");
+            t.write(id, 256_u32, SetBy::User).expect("in range");
+        }
+        app.update();
+        assert!(Arc::ptr_eq(&first, &app.world().resource::<ShoreSquare>().0), "the same size keeps the square");
+        {
+            let mut t = app.world_mut().resource_mut::<Tunables>();
+            let id = t.id_of(&sf_shore::tunables::CELLS).expect("registered");
+            t.write(id, 512_u32, SetBy::CommandLine).expect("in range");
+        }
+        app.update();
+        let square = &app.world().resource::<ShoreSquare>().0;
+        assert_eq!(square.cells, 512, "the square runs at the overridden size");
+        assert_eq!(app.world().resource::<ShoreSetupCache>().0.cells, 512);
+        assert_eq!(app.world().resource::<ShoreRim>().0.cells, 512, "its rim targets follow");
+        // Off, a change only updates the cache; on again, the square comes back at that size.
+        {
+            let mut t = app.world_mut().resource_mut::<Tunables>();
+            let id = t.id_of(&sf_shore::tunables::ENABLED).expect("registered");
+            t.write(id, false, SetBy::User).expect("in range");
+        }
+        app.update();
+        {
+            let mut t = app.world_mut().resource_mut::<Tunables>();
+            let id = t.id_of(&sf_shore::tunables::CELLS).expect("registered");
+            t.write(id, 300_u32, SetBy::CommandLine).expect("in range");
+        }
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<ShoreSetupCache>().0.cells, 304, "rounded up to a multiple of 8");
+        {
+            let mut t = app.world_mut().resource_mut::<Tunables>();
+            let id = t.id_of(&sf_shore::tunables::ENABLED).expect("registered");
+            t.write(id, true, SetBy::User).expect("in range");
+        }
+        app.update();
+        assert_eq!(app.world().resource::<ShoreSquare>().0.cells, 304, "back on at the new size");
     }
 
     /// S3c: the surface read back from the GPU reaches the CPU water query inside the square; the old sea answers
