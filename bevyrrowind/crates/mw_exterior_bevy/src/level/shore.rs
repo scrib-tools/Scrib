@@ -72,7 +72,8 @@ pub fn rim_targets_of(
         }
         if land.and_then(|l| l.ground(xz)).is_some_and(|g| g < sea_level) { Outside::Sea } else { Outside::Dry }
     };
-    RimTargets::build(setup, settings.rim, settings.join.river_rim, outside)
+    // J5-look: the sea's share S over the square from the held rim, for the water level map.
+    RimTargets::build(setup, settings.rim, settings.join.river_rim, outside).with_river_share(&setup.bed, settings.join.reach_widths)
 }
 
 /// Rebuilds the pinned square's rim targets once its level's river network has rested (`water-seams.md` J2).

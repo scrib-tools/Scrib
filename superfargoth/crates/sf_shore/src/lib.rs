@@ -52,7 +52,7 @@ pub use frame::{ShoreFrame, ShorePlacement};
 pub use level::{ShoreSetup, solver_cells};
 pub use params::{IMPULSES_SIZE, MAX_SUBSTEPS, SOURCES_SIZE, SWELL_PARAMS_SIZE, SwellParams, WATER_PARAMS_SIZE, WaterParams};
 pub use plan::{FramePlan, PlanInput, ShorePlanner, swell_for};
-pub use rim::{DRY, HELD, Outside, RimTargets, SEA};
+pub use rim::{DRY, HELD, Outside, RimTargets, SEA, SHARE_TEXELS};
 pub use sand::{SAND_PARAMS_SIZE, SAND_WORLD_LOCAL, SandParams, SandSettings};
 pub use sea::{SeaSample, SeaShape};
 pub use solids::{CLEAR, SolidMap};

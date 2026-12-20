@@ -101,6 +101,7 @@ fn the_composed_map_moves_with_the_solver_and_runs_up_the_beach() {
                 wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(foam) },
                 wgpu::BindGroupEntry { binding: 9, resource: uniform_buf(&sim.device, &[0u8; 16]).as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&sim.solver.rim_view) },
+                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&sim.solver.river_share_view) },
             ],
         });
         let mut encoder = sim.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

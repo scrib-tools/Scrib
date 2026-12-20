@@ -17,7 +17,8 @@
 // level - depth, mesh share 0 (the clipmap draws the window), sea share 1 (the window on open sea is sea water).
 // J5 (BG-328, owner 2026-12-20, amended): over a held rim (a river or lake crossing the window's edge, J2 rim kind 2)
 // the map holds the river, never the sea: weight 1, level mixed from the rim target's held level to the sim by the
-// mask, flow likewise, sea share the mask. Only where the mask weighs in: past it the river is the map's rest body
+// mask, flow likewise. Sea share S from the rim targets' river share (binding 11; J5-look 2026-12-20, was the mask
+// over held rims and 1 elsewhere). Only where the mask weighs in: past it the river is the map's rest body
 // (mesh share 1, drawn by its own mesh), so where the window's texels (share 0) meet the body's, the clipmap's
 // held level meets the mesh's at one height (`water_common.wesl` `map_owner`).
 
@@ -55,6 +56,10 @@ struct ShoreLevelUniform {
 // The solver's rim targets (J2, `sf_shore::RimTargets`, one texel per cell): (held level relative to the still sea,
 // local current x, z, kind). Read by the nearest cell.
 @group(0) @binding(10) var rim_targets: texture_2d<f32>;
+// J5-look: the held water's share `1 - S` over the square (`sf_shore::RimTargets::river_share`, a coarse grid over the
+// same square, bilinear): 1 on a river's held rim, falling to 0 toward the sea over `shore.join.reach_widths` river
+// widths; 0 everywhere without held water (the sea's share 1, as before).
+@group(0) @binding(11) var river_share: texture_2d<f32>;
 
 // The rim kind of held water (`sf_shore::HELD`).
 // tunables: const (format: the rim targets' kind code)
@@ -137,6 +142,9 @@ fn compose_shore(@builtin(global_invocation_id) id: vec3<u32>) {
         flow_local.x * window.axes.x + flow_local.y * window.axes.z,
         flow_local.x * window.axes.y + flow_local.y * window.axes.w,
     );
+    // The sea's share S: the river inside the square shades as river and grades to the sea only over the mouth's
+    // mixing zone (J3), so the clipmap's sea waves, chop and mirror match the river's own mesh across the cut.
+    let sea = 1.0 - textureSampleLevel(river_share, samp, uv, 0.0).x;
     let foam = select(textureSampleLevel(foam_tex, samp, uv, 0.0).x, textureSampleLevel(foam_tex_1, samp, uv, 0.0).x, foam_side.x == 1u);
     let level_y = s.x + window.window.w;
     let ground_y = level_y - s.y;
@@ -150,9 +158,9 @@ fn compose_shore(@builtin(global_invocation_id) id: vec3<u32>) {
         let held_y = mix(rim.x + window.window.w, level_y, k);
         let f = mix(held_flow, flow, k);
         textureStore(map_a, cell, i32(level), vec4<f32>(held_y, ground_y, 1.0, 0.0));
-        textureStore(map_b, cell, i32(level), vec4<f32>(f.x, f.y, foam * k, k));
+        textureStore(map_b, cell, i32(level), vec4<f32>(f.x, f.y, foam * k, sea));
         return;
     }
     textureStore(map_a, cell, i32(level), vec4<f32>(level_y, ground_y, k, 0.0));
-    textureStore(map_b, cell, i32(level), vec4<f32>(flow.x, flow.y, foam, 1.0));
+    textureStore(map_b, cell, i32(level), vec4<f32>(flow.x, flow.y, foam, sea));
 }

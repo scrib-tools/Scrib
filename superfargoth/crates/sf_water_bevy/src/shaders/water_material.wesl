@@ -804,7 +804,10 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     }
     let sea_look = mix(1.0, ms.sea_share, ms.weight);
     let look_scales = scales * sea_look;
-    let look_nscales = nscales * sea_look;
+    // The wind's wavelets in the normal are not the sea's own: held water keeps them as a river's own mesh does
+    // (`WATER_MESH`, map weight 0), so a river reads the same on both sides of the shore square's cut (J5-look); the
+    // sea's share S scales its whitecaps, shore waves, local swell and (in `surface_at`) its chop.
+    let look_nscales = nscales;
     // River flow (`WATER_FLOW`): the slopes are read twice, upstream of the point by the distance the
     // water carried each phase's ripples, and cross-faded (Vlachos 2010); the phase is shifted per
     // point by a smooth noise fixed to the water's points so the cross-fade never pulses in step.
@@ -921,7 +924,9 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
             whitecap += weights[k] * f32(c < 2u) * textureSampleLevel(displacement, wave_sampler, uv, i32(c), 0.0).w * look_scales.x * (1.0 - smoothstep(2.0, 5.0, lod));
         }
     }
-    @if(WATER_CURRENT) {
+    // The current's heading ripples replace the wind's (their weights fell by `sqrt(1 - share^2)` above): on a
+    // body's mesh (`WATER_CURRENT`) and on the clipmap's map water (`WATER_MAP_FLOW`) alike.
+    @if(WATER_CURRENT || WATER_MAP_FLOW) {
         s += vec4(share * own, 0.0, 0.0);
         s_long += share * own_long;
         lost = mix(lost, own_lost, share * share);

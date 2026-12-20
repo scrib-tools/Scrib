@@ -354,6 +354,9 @@ fn map_flow_reads_the_river_look_from_the_water_level_map() {
         "@if(WATER_MAP_FLOW) speed = length(map_flow);",
         "@if(WATER_MAP_FLOW) {\n        foam = max(foam, water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));",
         "@if(WATER_MAP_FLOW) hit *= mix(1.0, mirror_share(ms.level - water.reflection.z",
+        // J5-look: the heading ripples are added on the map path too (they were computed and dropped: the river drawn
+        // by the clipmap lost the wind's wavelets to the current and got none of its own).
+        "@if(WATER_CURRENT || WATER_MAP_FLOW) {\n        s += vec4(share * own, 0.0, 0.0);",
     ] {
         assert!(src.contains(line), "the shader lost the map flow line: {line}");
     }

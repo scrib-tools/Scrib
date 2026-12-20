@@ -72,6 +72,8 @@ pub(crate) struct ShoreMapViews {
     pub(crate) sampler: Arc<wgpu::Sampler>,
     /// The rim targets (J2, `Rgba32Float`: held level, local current, kind), read by the nearest cell (J5 held rims).
     pub(crate) rim: Arc<wgpu::TextureView>,
+    /// The held water's share `1 - S` (J5-look, `R8Unorm`, `RimTargets::river_share`), bilinear.
+    pub(crate) river_share: Arc<wgpu::TextureView>,
 }
 
 /// What `extract` hands the input's prepare closure this frame; `None` fields skip the input.
@@ -85,7 +87,7 @@ pub(crate) struct ShoreLevelMapShared {
 #[derive(Resource)]
 pub(crate) struct ShoreLevelMapState(pub(crate) Arc<Mutex<ShoreLevelMapShared>>);
 
-/// The input's bind group layout (`group(0)`, bindings 0-10).
+/// The input's bind group layout (`group(0)`, bindings 0-11).
 pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
     let filtered = TextureSampleType::Float { filterable: true };
     BindGroupLayoutDescriptor::new(
@@ -104,6 +106,7 @@ pub(crate) fn shore_level_map_layout() -> BindGroupLayoutDescriptor {
                 texture_2d(filtered),
                 uniform_buffer_sized(false, NonZeroU64::new(16)),
                 texture_2d(TextureSampleType::Float { filterable: false }),
+                texture_2d(filtered),
             ),
         ),
     )
@@ -183,6 +186,7 @@ fn prepare_shore_input(shared: &Mutex<ShoreLevelMapShared>, ctx: &LevelMapPrepar
             wgpu::BindGroupEntry { binding: 8, resource: BindingResource::TextureView(views.foam[1].as_ref()) },
             wgpu::BindGroupEntry { binding: 9, resource: views.foam_side.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 10, resource: BindingResource::TextureView(views.rim.as_ref()) },
+            wgpu::BindGroupEntry { binding: 11, resource: BindingResource::TextureView(views.river_share.as_ref()) },
         ],
     });
     let layout = ctx.frame.layout;

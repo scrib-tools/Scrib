@@ -34,7 +34,7 @@ const LAKE_X: f64 = 120.0;
 /// Half-width of the river's bottom (its rounded sides rise 1 m per 4 m by `rise`).
 const HALF_W: f64 = 6.0;
 /// Side of the synthetic shore window, m; its centre sits at world x -10, so its inland rim is x 26, seaward x -46.
-const WINDOW_AT: f32 = -10.0;
+pub(crate) const WINDOW_AT: f32 = -10.0;
 const WINDOW_SIDE: f32 = 72.0;
 
 /// The shore's `rise` (`sf_level::LandShape::Course`): a parabola into the bank's slope.
@@ -48,7 +48,7 @@ fn rise(d: f64, half: f64, bank: f64) -> f64 {
 
 /// The synthetic coast, world Y relative to the still sea (0): sea floor to the west rising onto a beach and a plain
 /// inland, a river channel along z = 0 whose bed drops to -0.5 m at the coast, and a lake bowl at x 120.
-fn terrain(x: f64, z: f64) -> f64 {
+pub(crate) fn terrain(x: f64, z: f64) -> f64 {
     let base = 0.3 + if x >= 0.0 { 0.04 * x } else { 0.05 * x };
     let bed = -0.5 + 0.002 * x + 0.00008 * x * x;
     let channel = bed + rise(z.abs(), HALF_W, 0.25);
@@ -60,7 +60,7 @@ fn terrain(x: f64, z: f64) -> f64 {
 
 /// The lake and river network: a 1.5 m3/s spring in the lake, the channel flowing west to an outlet at the coast
 /// held at the sea's level 0. `ground` ends at the sea (x 0) and behind the lake.
-fn river_network() -> Network {
+pub(crate) fn river_network() -> Network {
     let ground = |p: DVec2| (p.x > 0.0 && p.x < 134.0 && p.y.abs() < 24.0).then(|| terrain(p.x, p.y));
     let inflows = [Inflow { area: Area::Disc { centre: DVec2::new(LAKE_X, 0.0), radius: 5.0 }, discharge: 1.5 }];
     let outlets = [Outlet { area: Area::Band { from: DVec2::new(1.0, -8.0), to: DVec2::new(1.0, 8.0), half_width: 1.5 }, level: Some(0.0) }];
@@ -75,7 +75,12 @@ fn coast_setup() -> ShoreSetup {
 
 /// [`coast_setup`] at `cells` per side with the window's seaward axis `seaward` (a turned grid lies across the river).
 fn coast_grid(cells: u32, seaward: Vec2) -> ShoreSetup {
-    let frame = ShoreFrame::new(Vec2::new(WINDOW_AT, 0.0), WINDOW_SIDE, seaward);
+    coast_grid_at(cells, seaward, Vec2::new(WINDOW_AT, 0.0))
+}
+
+/// [`coast_grid`] with the window's centre at world `at`.
+pub(crate) fn coast_grid_at(cells: u32, seaward: Vec2, at: Vec2) -> ShoreSetup {
+    let frame = ShoreFrame::new(at, WINDOW_SIDE, seaward);
     let placement = ShorePlacement::measure(&frame, |w| terrain(f64::from(w.x), f64::from(w.y)) as f32);
     let n = cells as usize;
     let dx = frame.size / cells as f32;
@@ -123,6 +128,11 @@ pub(crate) fn uniform_buf(device: &wgpu::Device, data: &[u8]) -> wgpu::Buffer {
 /// A 1 x 1 rim target texture of zeros (kind 0, no held rim) for map inputs composed without a solver.
 pub(crate) fn no_rim(device: &wgpu::Device) -> wgpu::TextureView {
     crate::gpu::make_texture(device, "no_rim", 1, 1, wgpu::TextureFormat::Rgba32Float, wgpu::TextureUsages::TEXTURE_BINDING).1
+}
+
+/// A 1 x 1 river share texture of zeros (the sea's share everywhere, J5-look) for map inputs composed without a solver.
+pub(crate) fn no_river(device: &wgpu::Device) -> wgpu::TextureView {
+    crate::gpu::make_texture(device, "no_river", 1, 1, wgpu::TextureFormat::R8Unorm, wgpu::TextureUsages::TEXTURE_BINDING).1
 }
 
 pub(crate) fn map_texture(device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::Texture, wgpu::TextureView) {
@@ -441,6 +451,7 @@ fn compose_map(sim: &Sim, setup: &ShoreSetup) -> (Vec<u8>, Vec<u8>, [bevy_math::
             wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(foam) },
             wgpu::BindGroupEntry { binding: 9, resource: uniform_buf(&sim.device, &[0u8; 16]).as_entire_binding() },
             wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&sim.solver.rim_view) },
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&sim.solver.river_share_view) },
         ],
     });
     {

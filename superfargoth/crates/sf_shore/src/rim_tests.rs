@@ -3,7 +3,7 @@
 use glam::Vec2;
 use sf_tunables::{SetBy, Tunables};
 
-use crate::rim::{DRY, HELD, Outside, RimTargets, SEA};
+use crate::rim::{DRY, HELD, Outside, RimTargets, SEA, SHARE_TEXELS};
 use crate::{ShoreFrame, ShorePlacement, ShoreSettings, ShoreSetup, SolidMap, tunables};
 
 const CELLS: u32 = 64;
@@ -167,12 +167,19 @@ fn sea_share_is_one_at_the_sea_rim_zero_at_the_river_rim_and_monotone_along_the_
     }
     assert!(prev > 0.9, "S reaches the sea at the far end: {prev}");
     assert!(rose > 0.05, "S blends over the reach");
-    // Without a channel from the rim the sea is 1 everywhere reachable from the sea rim and 0 far inland.
+    // Without a channel from the rim the sea's share is 1 everywhere, however far from the sea rim (J5-look: the
+    // sea's own reach no longer turns water far from its rim into held water).
     let dry_out = |p: Vec2| if p.y < -24.0 { Outside::Sea } else { Outside::Dry };
     let no_river = RimTargets::build(&setup, 6.0, 12.0, dry_out);
     let s2 = no_river.sea_share(&setup.bed, reach);
-    let sea_cell = cell_of(&setup, Vec2::new(0.0, -35.0));
-    assert_eq!(s2[sea_cell.1 as usize * CELLS as usize + sea_cell.0 as usize], 1.0);
+    assert!(s2.iter().all(|v| *v == 1.0), "the sea's everywhere without held water");
+    assert!(no_river.clone().with_river_share(&setup.bed, 3.0).river_share.is_empty(), "no river share without held water");
+    // The river share for the water level map is `1 - S` (a grid of the solver's own size under `SHARE_TEXELS`).
+    let shared = targets.clone().with_river_share(&setup.bed, reach / targets.river_width);
+    assert_eq!(shared.share_cells, CELLS);
+    for (r, v) in shared.river_share.iter().zip(&s) {
+        assert!((r - (1.0 - v)).abs() < 1e-5, "river share {r} vs 1 - S {v}");
+    }
     // An override reaches the settings and the band width.
     let mut store = Tunables::default();
     let base = ShoreSettings::read(&mut store).expect("registers");
@@ -201,4 +208,40 @@ fn from_bed_is_the_sea_under_still_sea_level_and_land_above() {
     assert_eq!(targets.kind(li, lj), DRY, "the beach above the still sea is dry");
     assert_eq!(targets.river_width, 0.0);
     assert_eq!(targets.river_level, 0.0);
+}
+
+/// J5-look: a solver grid finer than `SHARE_TEXELS` keeps its river share on a `SHARE_TEXELS` grid over the same
+/// square: 1 at the held rim, 0 at the sea rim, rising monotone toward the river along the channel.
+#[test]
+fn the_river_share_of_a_fine_grid_is_coarse_and_keeps_the_ramp() {
+    let fine = 4 * SHARE_TEXELS;
+    let frame = ShoreFrame::new(Vec2::ZERO, DOMAIN, Vec2::new(0.0, -1.0));
+    let dx = DOMAIN / fine as f32;
+    let n = fine as usize;
+    // A channel along +Y (inland) to the sea at -Y, as `channel_setup`: bed under the still sea seaward, a 12 m wide
+    // channel 0.4 m deep up to the inland rim, land beside it.
+    let mut bed = vec![0.0f32; n * n];
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = ((i as f32 + 0.5) * dx - 0.5 * DOMAIN, (j as f32 + 0.5) * dx - 0.5 * DOMAIN);
+            bed[j * n + i] = if y < -12.0 { -1.0 } else if x.abs() < 6.0 { 0.1 - 0.4 + 0.005 * y } else { 1.0 };
+        }
+    }
+    let rim = RimTargets::from_grid_bed(&bed, fine, DOMAIN, 6.0, 12.0).with_held(&frame, &bed, 1.0, |w| {
+        let local = frame.to_local(w);
+        (local.x.abs() < 6.0 && local.y > 0.0).then_some((0.3 + 0.005 * local.y, Vec2::ZERO))
+    });
+    assert!(rim.river_width > 0.0, "held water at the inland rim");
+    let shared = rim.with_river_share(&bed, 3.0);
+    assert_eq!(shared.share_cells, SHARE_TEXELS);
+    let m = SHARE_TEXELS as usize;
+    let at = |i: usize, j: usize| shared.river_share[j * m + i];
+    assert!((at(m / 2, m - 1) - 1.0).abs() < 1e-6, "1 at the held rim");
+    assert!(at(m / 2, 0).abs() < 1e-6, "0 at the sea rim");
+    let mut prev = 0.0f32;
+    for j in 0..m {
+        let v = at(m / 2, j);
+        assert!(v + 1e-5 >= prev, "the river share falls going inland at row {j}: {v} after {prev}");
+        prev = v;
+    }
 }

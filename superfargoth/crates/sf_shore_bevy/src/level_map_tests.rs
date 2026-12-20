@@ -290,6 +290,7 @@ fn the_shore_input_picks_the_mip_by_texel_size_and_leaves_outside_alone() {
             wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&foam_view) },
             wgpu::BindGroupEntry { binding: 9, resource: crate::join_tests::uniform_buf(&device, &[0u8; 16]).as_entire_binding() },
             wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&crate::join_tests::no_rim(&device)) },
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&crate::join_tests::no_river(&device)) },
         ],
     });
     {
@@ -427,6 +428,7 @@ fn a_pinned_still_window_at_plus_0_3_reads_back_in_every_overlapping_level() {
             wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(foam) },
             wgpu::BindGroupEntry { binding: 9, resource: crate::join_tests::uniform_buf(&sim.device, &[0u8; 16]).as_entire_binding() },
             wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&sim.solver.rim_view) },
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&sim.solver.river_share_view) },
         ],
     });
     {

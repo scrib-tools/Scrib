@@ -305,6 +305,11 @@ pub struct SolverGpu {
     /// kind), read by `continuity`.
     pub rim_targets: wgpu::Texture,
     pub rim_view: wgpu::TextureView,
+    /// J5-look: the held water's share `1 - S` over the square (`RimTargets::river_share`, `R8Unorm`, at most
+    /// `sf_shore::SHARE_TEXELS` per side), read by the water level map's shore input. Zero (the sea's) until a host
+    /// uploads held water.
+    pub river_share: wgpu::Texture,
+    pub river_share_view: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
     pub params: wgpu::Buffer,
     pub swells: wgpu::Buffer,
@@ -440,6 +445,8 @@ impl SolverGpu {
         // a host uploads built targets: the same rim the solver ran before them (the kernel's sea-level gate holds).
         let (rim_targets, rim_view) = make_texture(device, "shore.rimTargets", cells, cells, TextureFormat::Rgba32Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
         upload_half_under_sea(queue, &rim_targets, cells, &setup.bed);
+        let share_side = sf_shore::SHARE_TEXELS.min(cells);
+        let (river_share, river_share_view) = make_texture(device, "shore.riverShare", share_side, share_side, TextureFormat::R8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
         upload_f32_texture(queue, &sand_height, cells, &setup.bed);
         queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &seepage, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -531,7 +538,7 @@ impl SolverGpu {
             state_views: [state0_view, state1_view],
             load: [load0, load1],
             load_views: [load0_view, load1_view],
-            sand_height, sand_view, solids, solids_view, seepage, seepage_view, rim_targets, rim_view, sampler, params, swells, impulses, sources, layouts, stride,
+            sand_height, sand_view, solids, solids_view, seepage, seepage_view, rim_targets, rim_view, river_share, river_share_view, sampler, params, swells, impulses, sources, layouts, stride,
             state_read: false, load_read: false,
             front_block, raft_block, blocks, raft_blocks,
             foam: [foam0, foam1], foam_views: [foam0_view, foam1_view],
@@ -550,11 +557,27 @@ impl SolverGpu {
     pub fn upload_rim(&self, queue: &wgpu::Queue, targets: &RimTargets) {
         assert_eq!(targets.cells, self.cells, "the rim targets' grid must match the solver's");
         write_texels(queue, &self.rim_targets, self.cells, &targets.to_bytes());
+        self.upload_river_share(queue, targets.share_cells, &targets.river_share);
+    }
+
+    /// Writes the river share (`1 - S`, J5-look): `share` over `side`² texels, or zeros (the sea's) when it is empty
+    /// or not of the texture's size.
+    fn upload_river_share(&self, queue: &wgpu::Queue, side: u32, share: &[f32]) {
+        let size = self.river_share.size();
+        let n = (size.width * size.height) as usize;
+        let bytes: Vec<u8> = if side == size.width && share.len() == n { share.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect() } else { vec![0; n] };
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.river_share, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &bytes,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.width), rows_per_image: Some(size.height) },
+            size,
+        );
     }
 
     /// Puts the default rim back: kind 1 (sea) where the static bed lies under the still sea, dry elsewhere.
     pub fn reset_rim(&self, queue: &wgpu::Queue, bed: &[f32]) {
         upload_half_under_sea(queue, &self.rim_targets, self.cells, bed);
+        self.upload_river_share(queue, 0, &[]);
     }
 
     /// Writes this frame's substeps into the two dynamic uniforms at their slots (`Water.ts:368-378`).

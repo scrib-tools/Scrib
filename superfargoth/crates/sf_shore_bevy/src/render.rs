@@ -93,7 +93,8 @@ pub struct ShoreHeldWater {
 fn grid_rim(bed: &[f32], frame: &ShoreFrame, cells: u32, size: f32, settings: &ShoreSettings, held: Option<&ShoreHeldWater>) -> RimTargets {
     let rim = RimTargets::from_grid_bed(bed, cells, size, settings.rim, settings.join.river_rim);
     match held {
-        Some(h) => rim.with_held(frame, bed, h.cell_m, |p| (h.at)(p)),
+        // J5-look: the sea's share S over the square from the held rim, for the water level map.
+        Some(h) => rim.with_held(frame, bed, h.cell_m, |p| (h.at)(p)).with_river_share(bed, settings.join.reach_widths),
         None => rim,
     }
 }
@@ -1761,6 +1762,7 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
             })),
             sampler: Arc::new(sampler),
             rim: view(&solver.rim_targets),
+            river_share: view(&solver.river_share),
         }));
     }
     if gpu.sand.is_none() {

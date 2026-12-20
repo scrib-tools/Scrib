@@ -51,6 +51,8 @@ mod render_tests;
 #[cfg(test)]
 mod sand_tests;
 #[cfg(test)]
+mod seam_probe_tests;
+#[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
 mod spray_tests;
