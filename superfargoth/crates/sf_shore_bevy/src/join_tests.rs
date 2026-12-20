@@ -24,7 +24,7 @@ use sf_water::waterline::{Drive, drive};
 use sf_water::{
     CameraMedium, MediumState, NearPlane, RecordId, SimSurface, WaterBody, WaterKind, WaterShape, WaveTerms, WorldspaceId, WorldspaceWater,
 };
-use sf_water_bevy::{LevelMapFrame, uniform_for};
+use sf_water_bevy::{LevelMapFrame, MAX_LEVELS, uniform_for};
 use sf_world::Worldspace;
 use wgpu::util::DeviceExt as _;
 
@@ -314,7 +314,8 @@ fn the_query_and_the_underwater_views_cross_the_joins_and_match_the_map_readback
     // 4. The map readback: the shore window's input on the water level map, composed on a map whose finest texel is
     //    the readback texel (72 m / 128 = 0.5625 m), compared with the CPU query inside the window and with the sea
     //    outside it.
-    let (a, b, o, t) = compose_map(&sim, &setup);
+    let (a, b, origins, t) = compose_map(&sim, &setup);
+    let o = origins[0];
     let (mut probes, mut outside, mut held) = (0, 0, 0);
     for j in 0..MAP_TEXELS {
         for i in 0..MAP_TEXELS {
@@ -362,15 +363,142 @@ fn the_query_and_the_underwater_views_cross_the_joins_and_match_the_map_readback
         }
     }
     println!("J6 joins: {probes} window probes, {outside} sea probes, {held} held rim probes, kinds {kinds:?}");
+
+    // 5. The seam at the held rim (J5, owner look 2026-12-20: "a gap along the square's inland rim"): along lines across
+    //    the inland rim at 1 cm steps, every wet point of the river is drawn by exactly one surface, the river's own mesh
+    //    where the window's analytic weight is 0 or the clipmap's map water (`water_material.wesl`'s join and film
+    //    discards, CPU twins over the map readback) where it is above 0, and the two meet within 5 mm.
+    //    The clipmap's rings put their vertices 1/16 m to 1/2 m apart around the rim, depending on the eye's distance
+    //    (at 1 m the bank texels beside the held river, weight < 1, pull the cell's surface 2.5 cm down: BG line).
+    //    This river meets the sea at the sea's level; the sea's height the clipmap falls back to where the map's weight
+    //    is under 1 is also taken 1 m under the river, as where a river reaches the window above the sea (coast lab).
+    //    The rings' grids lie anywhere against the window's edge: three shifts of each.
+    let grids = [0.0625, 0.25, 0.5].into_iter().flat_map(|s| [0.0, 0.37, 0.71].map(move |f| (s, f * s)));
+    for ((spacing, shift), ocean) in grids.flat_map(|g| [(g, 0.0), (g, -1.0)]) {
+        let (gaps, doubles, worst_step, crossings) = seam_across_the_held_rim(&water, &setup, &a, &b, &origins, (spacing, shift), ocean);
+        println!("J6 seam at {spacing} m vertices shifted {shift:.3} m, sea at {ocean} m: {crossings} rim crossings, {gaps} uncovered and {doubles} doubly drawn points, worst step {:.2} mm", worst_step * 1e3);
+        assert!(crossings >= 10, "enough rim crossings at {spacing} m: {crossings}");
+        assert_eq!((gaps, doubles), (0, 0), "every wet point along the held rim is drawn by exactly one water ({spacing} m vertices, sea at {ocean} m)");
+        assert!(worst_step < 5e-3, "the river's mesh and the map water meet within 5 mm ({spacing} m vertices): {worst_step} m");
+    }
     assert!(probes > 100, "enough wet window texels compared: {probes}");
     assert!(outside > 100, "enough default sea texels compared: {outside}");
     assert!(held > 20, "enough held rim texels compared: {held}");
 }
 
+/// The window's analytic weight at world `p` (`water_material.wesl` `window_weight`, fade 1): Swash's domain mask.
+fn window_weight(setup: &ShoreSetup, p: DVec2) -> f32 {
+    let local = setup.frame.to_local(Vec2::new(p.x as f32, p.y as f32));
+    let e = 0.5 * setup.frame.size - local.x.abs().max(local.y.abs());
+    let t = ((e - 0.1) / (3.0 - 0.1)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The map's bilinear tap of `level` at world `p` (`water_common.wesl` `map_texel`): (A, B).
+fn map_tap(a: &[u8], b: &[u8], o: bevy_math::Vec4, level: u32, p: DVec2) -> ([f32; 4], [f32; 4]) {
+    let q = (p - DVec2::new(f64::from(o.x), f64::from(o.y))) / f64::from(o.z) - 0.5;
+    let (i, j) = (q.x.floor(), q.y.floor());
+    let (fx, fz) = ((q.x - i) as f32, (q.y - j) as f32);
+    let (i, j) = (i as u32, j as u32);
+    let mix = |map: &[u8], as_f32: bool| -> [f32; 4] {
+        let c = |di: u32, dj: u32| texel_at(map, level, i + di, j + dj, as_f32);
+        let (c00, c10, c01, c11) = (c(0, 0), c(1, 0), c(0, 1), c(1, 1));
+        std::array::from_fn(|k| {
+            let lo = c00[k] + (c10[k] - c00[k]) * fx;
+            let hi = c01[k] + (c11[k] - c01[k]) * fx;
+            lo + (hi - lo) * fz
+        })
+    };
+    (mix(a, true), mix(b, false))
+}
+
+/// The map at world `p` for `footprint` m (`water_common.wesl` `map_sample`: the levels around the footprint blended,
+/// level 0 holds every point asked here): (A, B).
+fn map_at(a: &[u8], b: &[u8], origins: &[bevy_math::Vec4], p: DVec2, footprint: f64) -> ([f32; 4], [f32; 4]) {
+    let last = f64::from(MAP_LEVELS - 1);
+    let lod = (footprint / f64::from(origins[0].z)).log2().clamp(0.0, last);
+    let lo = lod.floor();
+    let hi = (lo + 1.0).min(last);
+    let t = (lod - lo) as f32;
+    let w = t * t * (3.0 - 2.0 * t);
+    let (a0, b0) = map_tap(a, b, origins[lo as usize], lo as u32, p);
+    let (a1, b1) = map_tap(a, b, origins[hi as usize], hi as u32, p);
+    (std::array::from_fn(|k| a0[k] + (a1[k] - a0[k]) * w), std::array::from_fn(|k| b0[k] + (b1[k] - b0[k]) * w))
+}
+
+/// The clipmap's drawn height at a vertex at world `v` whose ring has `spacing` m between vertices (`surface_at`'s
+/// vertical mix: `mix(ocean, film_level(level, ground), weight)`).
+fn vertex_height(a: &[u8], b: &[u8], origins: &[bevy_math::Vec4], v: DVec2, spacing: f64, ocean: f64) -> f64 {
+    let (ma, _) = map_at(a, b, origins, v, spacing);
+    let weight = f64::from(ma[2].clamp(0.0, 1.0));
+    ocean * (1.0 - weight) + f64::from(sf_water::level_map::film_level(ma[0], ma[1])) * weight
+}
+
+/// Walks lines across the window's inland rim (world x 26) through the river at 1 cm steps and decides at every wet
+/// point which surfaces show: the river's mesh (network wet there, window weight 0: `WaterParams.join.x`) and the
+/// clipmap (the CPU twins of `water_material.wesl`'s discards over land: map weight > 0, the join's `join.y` past the
+/// window, the thin film's cover), whose drawn height is interpolated between its vertices `spacing` m apart and must
+/// lie above the ground there (else the terrain hides it). Returns (uncovered points, doubly drawn points, worst
+/// height step where the draw changes hands, m, crossings).
+#[allow(clippy::too_many_arguments)] // one twin, its inputs
+fn seam_across_the_held_rim(water: &WorldspaceWater, setup: &ShoreSetup, a: &[u8], b: &[u8], origins: &[bevy_math::Vec4], grid: (f64, f64), ocean: f64) -> (u32, u32, f64, u32) {
+    let (spacing, shift) = grid;
+    let (mut gaps, mut doubles, mut worst, mut crossings) = (0u32, 0u32, 0.0f64, 0u32);
+    let mut z = -HALF_W + 1.0;
+    while z <= HALF_W - 1.0 {
+        let mut x = 30.0;
+        let mut last: Option<(bool, f64)> = None;
+        while x > 20.0 {
+            let p = DVec2::new(x, z);
+            x -= 0.01;
+            let Some(net) = water.network_sample(p).filter(|s| s.depth > 0.05) else { continue };
+            let joined = window_weight(setup, p);
+            let mesh = joined <= 0.0;
+            // The pixel's own read of the map (a footprint well under a texel near the camera).
+            let (ma, mb) = map_at(a, b, origins, p, 0.01);
+            let (level, ground, weight) = (ma[0], ma[1], ma[2].clamp(0.0, 1.0));
+            // The surface between the clipmap's vertices (bilinear over the grid cell holding `p`).
+            let (qx, qz) = ((p.x - shift) / spacing, (p.y - shift) / spacing);
+            let (gx, gz) = (qx.floor(), qz.floor());
+            let (fx, fz) = (qx - gx, qz - gz);
+            let corner = |di: f64, dj: f64| DVec2::new((gx + di) * spacing + shift, (gz + dj) * spacing + shift);
+            // Only where the clipmap's whole cell lies in the river: at its banks the surface between vertices a
+            // spacing apart meets the ground wherever the vertices put it, on either side of the rim alike.
+            if [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().any(|&(di, dj)| water.network_sample(corner(di, dj)).is_none_or(|s| s.depth <= 0.05)) {
+                last = None;
+                continue;
+            }
+            let h = |di: f64, dj: f64| vertex_height(a, b, origins, corner(di, dj), spacing, ocean);
+            let drawn = (h(0.0, 0.0) * (1.0 - fx) + h(1.0, 0.0) * fx) * (1.0 - fz) + (h(0.0, 1.0) * (1.0 - fx) + h(1.0, 1.0) * fx) * fz;
+            // Over land the sea is not shaded where the map holds nothing (weight 0); past the window's mask (`join.y`)
+            // the clipmap draws nothing over land; the map's water shows by its film cover, and above the ground.
+            let clip = weight > 0.0
+                && joined > 0.0
+                && sf_water::level_map::film_shows(sf_water::level_map::film_cover(level - ground), (mb[2] * weight).clamp(0.0, 1.0))
+                && drawn > terrain(p.x, p.y);
+            let height = if mesh { net.level } else { drawn };
+            match (mesh, clip) {
+                (false, false) => gaps += 1,
+                (true, true) => doubles += 1,
+                _ => {}
+            }
+            if let Some((was_mesh, h)) = last
+                && was_mesh != mesh
+            {
+                crossings += 1;
+                worst = worst.max((height - h).abs());
+            }
+            last = Some((mesh, height));
+        }
+        z += 0.5;
+    }
+    (gaps, doubles, worst, crossings)
+}
+
 /// The shore window's input composed on a two-level water level map whose finest texel is the readback texel
 /// (72 m / 128 = 0.5625 m), over the sea default (level 0, ground -2, weight 0; flow 0, sea share 1): maps A and B
 /// read back, level 0's origin and texel size.
-fn compose_map(sim: &Sim, setup: &ShoreSetup) -> (Vec<u8>, Vec<u8>, bevy_math::Vec4, f64) {
+fn compose_map(sim: &Sim, setup: &ShoreSetup) -> (Vec<u8>, Vec<u8>, [bevy_math::Vec4; MAX_LEVELS], f64) {
     let layout = sf_water::LevelMapLayout { levels: MAP_LEVELS, texels: MAP_TEXELS, finest: f64::from(WINDOW_SIDE / 128.0) };
     let map_frame = LevelMapFrame { layout, eye: DVec2::new(f64::from(WINDOW_AT), 0.0), origin_cell: IVec3::ZERO, sea_level: 0.0 };
     let map_uniform = uniform_for(layout, map_frame.eye, map_frame.origin_cell, map_frame.sea_level);
@@ -444,5 +572,5 @@ fn compose_map(sim: &Sim, setup: &ShoreSetup) -> (Vec<u8>, Vec<u8>, bevy_math::V
     }
     let a = read_map(&sim.device, &sim.queue, &map_a, 16);
     let b = read_map(&sim.device, &sim.queue, &map_b, 8);
-    (a, b, map_uniform.origins[0], layout.texel_size(0))
+    (a, b, map_uniform.origins, layout.texel_size(0))
 }

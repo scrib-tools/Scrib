@@ -28,8 +28,8 @@ use sf_water_bevy::{add_level_map_input, LevelMapFrame, LevelMapInput, LevelMapP
 const WORKGROUP: u32 = 8; // tunables: const (format: the shader's `@workgroup_size`)
 
 /// Texels added on every side of a level's window rectangle: the held rim's texels past the window's edge
-/// (`HELD_SKIRT` 1.5 in `shore_level_map.wesl`, J5), rounded up.
-const SKIRT_TEXELS: f64 = 2.0; // tunables: const (format: the shader's HELD_SKIRT rounded up)
+/// (`HELD_SKIRT` 3.5 in `shore_level_map.wesl`, J5), rounded up.
+const SKIRT_TEXELS: f64 = 4.0; // tunables: const (format: the shader's HELD_SKIRT rounded up)
 
 /// The window in the solver's world frame (from `ShoreSetup::frame` and `sea_level`), as the map input needs it.
 #[derive(Clone, Copy, Debug)]

@@ -55,10 +55,14 @@ struct ShoreLevelUniform {
 // local current x, z, kind). Read by the nearest cell.
 @group(0) @binding(10) var rim_targets: texture_2d<f32>;
 
-// How far past the window's edge the held rim's texels go, in texels of the map level: the bilinear read of a point
-// on the mask's edge takes texels up to one texel out.
-// tunables: const (format: the bilinear tap's reach plus half a texel)
-const HELD_SKIRT = 1.5;
+// How far past the window's edge the held rim's texels go, in texels of the map level. Not only the pixels past the
+// mask's edge read them: the clipmap's vertices do, a ring's spacing apart, and a triangle drawn just inside the mask
+// has a vertex up to one spacing outside it. A vertex reads the map at a level whose texel is at least half its
+// spacing (`map_sample`'s LOD), so the held weight must be whole two texels out, and the bilinear tap reaches one
+// more: 3.5 keeps every such vertex on the river's level (a vertex at weight < 1 sinks toward the sea's height and
+// pulls the triangle under the bank: the dry band of the owner's look 2026-12-20, J6 seam test at 1 m vertices).
+// tunables: const (format: two texels per vertex spacing plus the bilinear tap's reach and half a texel)
+const HELD_SKIRT = 3.5;
 // The rim kind of held water (`sf_shore::HELD`).
 // tunables: const (format: the rim targets' kind code)
 const RIM_HELD = 2.0;
