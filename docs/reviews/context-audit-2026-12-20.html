@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Context and docs audit, 2026-12-20</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:880px;margin:2em auto;padding:0 1em;color:#222}
+h1{font-size:1.5em}h2{font-size:1.15em;margin-top:1.8em;border-bottom:1px solid #ddd}
+table{border-collapse:collapse;width:100%;margin:.6em 0}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left;vertical-align:top}
+th{background:#f4f4f4}.n{text-align:right;font-variant-numeric:tabular-nums}.v{font-size:1.3em;font-weight:600;color:#a33}
+code{background:#f4f4f4;padding:0 3px}small{color:#666}
+</style></head><body>
+<h1>Context and docs audit, 2026-12-20</h1>
+<p class="v">Verdict: no, not well optimized. The docs are mostly current; the token waste is in how sessions run, not in what they load at start.</p>
+<p><small>Source: every transcript of this project from the last 7 days (67 main sessions, 318 sub-agents, 20,473 requests,
+3.58 billion input tokens), plus the doc tree. Previous audit: <code>agent-cost-audit-2026-11-26.html</code>.</small></p>
+
+<h2>Where the tokens go, ranked</h2>
+<table><tr><th>#</th><th>Finding</th><th>Measured</th><th>Fix</th></tr>
+<tr><td>1</td><td>Contexts run far past the 240k handoff line</td>
+<td>36% of all input tokens (1.28 B) were sent in requests above 240k. Over 240k: 22 of 36 Opus main sessions (max 367k),
+25 of 29 DeepSeek runs (max 601k), 57 of 179 Opus sub-agents (capped at 265k by the hook).</td>
+<td>The length gate in <code>work_gate.mjs</code> acts only inside sub-agents. Extend it to main and headless DeepSeek runs:
+warn at 200k, refuse at 260-300k except commit and handoff.</td></tr>
+<tr><td>2</td><td>Opus is the default builder</td>
+<td>210 engineer spawns, 61 builder spawns. Opus sub-agents: 1.18 B input tokens, 161k context at the first edit
+(Sonnet: 99k). Nov 26: 102k at first edit, peak 119-142k. Slices have grown into the cap.</td>
+<td>Each engineer brief says why it is not a builder job; diagnosed bugs and rows under a spec go to builders.</td></tr>
+<tr><td>3</td><td>Whole files read through the shell</td>
+<td>Half of all tool output (41 M chars, about 10 M tokens) is <code>cat</code>/<code>sed</code> of files, 6,186 calls,
+many hitting the 30k cap (whole <code>avatar.rs</code>, <code>level.rs</code> 60-723, <code>water_network.rs</code>).
+The rust-analyzer LSP plugin is installed: 0 calls this week.</td>
+<td>A hook that refuses an unranged <code>cat</code> of a file over ~300 lines and ranges over ~200 lines. Trial LSP
+(definition and references) for navigation.</td></tr>
+<tr><td>4</td><td>Session files are logs, not handoffs</td>
+<td><code>swash-port.md</code> 179 KB (rule: ~2 KB), read 17 times, about 165k tokens. Also <code>water-finish</code> 36 KB,
+<code>first-person-eye</code> 34 KB, <code>ghostfence-fog-diag</code> 15 KB, <code>inventory-next</code> 12 KB.
+23 of 27 session files are older than 24 h; <code>head -4 .sessions/*.md</code> costs 21 KB at every start.</td>
+<td>Archive the stale ones (the rule allows it). Cut each live one to a 2 KB handoff; the log goes to
+<code>_archive/</code>.</td></tr>
+<tr><td>5</td><td>Specs read whole</td>
+<td><code>shore-sim.md</code> (55 KB) read 34 times, 441k chars; <code>water-seams.md</code> 145k. 38 specs exceed the
+25 KB guideline, largest <code>interaction.md</code> 90 KB.</td>
+<td>Split the specs that are actually read (shore-sim, water-seams, clouds, inventory) by heading; enforce
+<code>grep -n "^#"</code> first.</td></tr>
+<tr><td>6</td><td>Fixed start cost</td>
+<td>63k tokens per main session, 49k per Opus sub-agent (61k on Nov 26). Each 1k of fixed text costs about 20 M tokens a
+week. Project-controlled share: CONTRIBUTING 27.9 KB (~7k tokens, over its own 25 KB cap), MEMORY.md 7.3 KB, the skills
+list with about 12 skills unused here (phone widgets, morning brief, docx/pptx/xlsx, Google Workspace, socratic-tutor
+listed twice).</td>
+<td>Bring CONTRIBUTING back under 25 KB; turn unused skills off in <code>skillOverrides</code>. Small win, about 3-5%.</td></tr>
+</table>
+
+<h2>Are the docs up to date?</h2>
+<table><tr><th>Check</th><th>Result</th></tr>
+<tr><td>Wiki code references</td><td>743 code paths cited; 6 were broken (moved data files, a ROADMAP and cargo_turn path,
+a rules file), fixed 2026-12-20. The 3 "stale" paths of the first pass were relative paths, not breaks.</td></tr>
+<tr><td>Wiki size</td><td>27 of 41 pages over 6 KB; terrain-and-water 61 KB, interaction 52 KB, nav-and-ai 39 KB. Oldest
+engine pages: characters (Nov 17), feature-switches (Nov 23), audio and textures (Nov 30).</td></tr>
+<tr><td>Wiki use</td><td>27 wiki reads in a week against 118 spec reads and 6,186 shell file reads: "wiki first" is not
+followed. Cause: sub-agents read only what their brief names, and only 53 of 178 engineer briefs and 15 of 50 builder
+briefs named a wiki page. In the same week 131 commits changed crates and 39 changed the wiki.</td></tr>
+<tr><td>Enforcement</td><td>All gate hooks live in <code>.claude/settings.local.json</code>, which is gitignored: the
+"What scripts enforce" table holds only on this machine, not in cloud or fresh clones. The length hook also runs twice per
+tool call (Pre and Post), 0.22 s each.</td></tr>
+<tr><td>ROADMAP</td><td>198 lines, under the 250 guideline.</td></tr>
+</table>
+
+<h2>Enforcing the wiki (owner 2026-12-20: "should be enforced better")</h2>
+<ol>
+<li><b>Reading, at the brief.</b> The brief gate already reads every Agent brief. It maps each crate the brief names to its
+system row in <code>docs/SYSTEMS.md</code> and refuses a builder, engineer or reviewer brief that does not name that
+system's wiki page, with the page in the refusal. Way through: a line <code>WIKI: none &lt;reason&gt;</code>.</li>
+<li><b>Writing, at the commit.</b> A drift report listing wiki pages whose crates changed since the page last did, shown at
+session start and in CI (not blocking).</li>
+<li><b>Correctness, in CI.</b> Every wiki <code>path:line</code> must resolve; today 3 do not.</li>
+</ol>
+<p><small>Owner notes 2026-12-20: size guidelines (KB) are arbitrary, not a target; DeepSeek building has ended.</small></p>
+<h2>Done 2026-12-20 (owner go)</h2>
+<ul>
+<li>Brief gate: a new builder, engineer or reviewer brief that names crates must name one of their wiki pages, or carry
+<code>WIKI: none &lt;reason&gt;</code>. Replayed on last week's briefs: 173 of 239 would have been sent back once.</li>
+<li><code>tools/wiki-check.mjs</code>: <code>refs</code> blocks in CI; <code>drift</code> prints the five most out-of-date pages at
+session start (now: characters 93 commits behind, app-and-dev-tools 92, physics 67, pipeline-warmup 61, textures 50).</li>
+<li>Length gate covers main sessions: told from 200k, refused from 300k except commit, handoff and asking the owner.</li>
+<li>Hooks moved to the tracked <code>.claude/settings.json</code>.</li>
+<li>24 stale session files archived; session heads at start went from 21 KB to 4 KB. <code>swash-port.md</code> left alone
+while that lane runs.</li>
+</ul>
+<h2>Order of fixes (as proposed)</h2>
+<ol>
+<li>Archive the 23 stale session files; trim <code>swash-port.md</code> to a handoff (minutes, no code).</li>
+<li>Wiki enforcement, the three parts above.</li>
+<li>Extend the length gate to main sessions; move hooks to a tracked <code>.claude/settings.json</code>;
+drop the duplicate PostToolUse call.</li>
+<li>Add the whole-file read guard; trial LSP on one lane.</li>
+<li>Fix the 3 stale wiki paths.</li>
+</ol>
+</body></html>

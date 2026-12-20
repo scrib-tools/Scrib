@@ -1,0 +1,4 @@
+# Only the shared hook settings are tracked; settings.local.json, skills/ and worktrees/ stay on each machine.
+/*
+!/.gitignore
+!/settings.json

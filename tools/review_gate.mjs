@@ -11,7 +11,7 @@
 // Way through for a real exception (saves, data a bug could destroy, nothing the owner can see): a line
 // `REVIEW-GATE: <reason>` in the agent's prompt. It is logged, so the owner can audit it.
 // State: `.sessions/review-gate.json`, log: `.sessions/review-gate.log` (untracked, this machine only).
-// Installed on the owner's machine in `.claude/settings.local.json` (untracked):
+// Installed in `.claude/settings.json` (tracked):
 //   "hooks": { "PreToolUse": [{ "matcher": "Agent", "hooks": [{ "type": "command",
 //     "command": "node \"$CLAUDE_PROJECT_DIR/tools/review_gate.mjs\" hook", "timeout": 15 }] }] }
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';

@@ -30,7 +30,9 @@ No script can check the first five. Reread them before you write a plan or a bri
 |---|---|---|
 | `bevyrrowind/tools/cargo_turn.sh` | tests of > 3 crates per command or per hour and session; all of `mw_exterior_bevy` or `mw_walkers_bevy`; the workspace | `SCRIB_WIDE_TEST="<reason>"` |
 | `tools/work_gate.mjs` (hook) | an agent brief or message that orders such test runs | a line `WORK-GATE: <reason>` |
-| `tools/work_gate.mjs` (hook) | an agent past 260k tokens of context, except to commit, hand off and report (told from 200k) | none |
+| `tools/work_gate.mjs` (hook) | a new agent's brief that names crates but not their system's wiki page (`docs/SYSTEMS.md`) | a line `WIKI: none <reason>` |
+| `tools/work_gate.mjs` (hook) | an agent past 260k tokens of context, a session past 300k, except to commit, hand off and report (told from 200k) | none |
+| `tools/wiki-check.mjs refs` (CI) | a wiki code path that no longer exists; `drift` lists stale pages at session start | none |
 | `tools/review_gate.mjs` (hook) | a review before the owner's look, or a second one per branch or session | a line `REVIEW-GATE: <reason>` |
 | `tools/{tunables,content}-census.mjs --check` (CI) | more hardcoded tunables or content | none |
 | `bevyrrowind/tools/worktree.sh` | worktrees | none |

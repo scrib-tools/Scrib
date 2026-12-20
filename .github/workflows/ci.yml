@@ -213,6 +213,10 @@ jobs:
       - name: content census
         if: always()
         run: node tools/content-census.mjs --self-test && node tools/content-census.mjs --check
+      # The code paths the wiki cites must exist (owner 2026-12-20). Drift needs history: shown at session start instead.
+      - name: wiki references
+        if: always()
+        run: node tools/wiki-check.mjs refs
       # Crate size: a guide, not a gate (owner 2026-12-14). Prints the crates past their baseline; never fails the run.
       - name: crate size
         if: always()

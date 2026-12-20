@@ -34,7 +34,7 @@ a console and BRP for agents.
   `bevyrrowind/status` (scene, hour, switches, camera, settled flag) and `bevyrrowind/set`, plus `bevy_brp_extras`
   (keys, mouse, frame diagnostics). Sub-agents never launch the game (CONTRIBUTING).
 - **Scripts** (`bevyrrowind/tools/`): `cargo_turn.sh` runs cargo through a first-come queue (`.sessions/build-queue/`),
-  BelowNormal, waiting while any rustc or other cargo runs (`bash tools/cargo_turn.sh build -p bevyrrowind --features
+  BelowNormal, waiting while any rustc or other cargo runs (`bash bevyrrowind/tools/cargo_turn.sh build -p bevyrrowind --features
   dev`; `--queue` shows it). `owner_launch.sh scene|view ...` waits until the machine is free (no build, no game
   window, owner not in a fullscreen app or call), copies the dev build to `%TEMP%\bw-owner-*`, starts it fullscreen
   and muted (adds the `view`/`scene` flag `--mute`: master bus silent that run, saved volumes untouched; the script's

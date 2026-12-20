@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { finishes, tooWide } from './work_gate.mjs';
+import { finishes, missingWiki, tooWide, wikiMap } from './work_gate.mjs';
 
 // Briefs.
 const ok = (t) => assert.equal(tooWide(t), '', t);
@@ -18,6 +18,20 @@ no('run `test --workspace`');
 no('at the end `test -p mw_exterior_bevy --lib`');
 no('test -p mw_walkers_bevy plus the cores you touched');
 no('`test -p a -p b`, then `test -p c -p d`');
+
+// Wiki pages named in briefs, from SYSTEMS.md rows.
+const systems = [
+  '| System | Wiki | Spec | Adapter | Crates |',
+  '| Water | [terrain-and-water](wiki/engine/terrain-and-water.md) | x | x | sf_water(_bevy) sf_water_fx_bevy mw_water |',
+  '| UI | [ui-and-menus](wiki/engine/ui-and-menus.md); ledger [ui](ledger/ui.md) | x | x | sf_ui(_bevy) sf_ui_screens |',
+  '| Worldgen | ledger [worldgen](ledger/worldgen.md) | x | x | sf_worldgen(_gpu) |',
+].join('\n');
+const map = wikiMap(systems);
+assert.deepEqual(missingWiki('Fix the foam in `sf_water_bevy/src/foam.rs`.', map), ['terrain-and-water']);
+assert.deepEqual(missingWiki('Fix sf_water_fx_bevy. Read docs/wiki/engine/terrain-and-water.md "Foam".', map), []);
+assert.deepEqual(missingWiki('Build the bake in sf_worldgen_gpu.', map), [], 'a system without a page');
+assert.deepEqual(missingWiki('Build the screen in sf_ui_screens.\nNot ours: sf_water*, mw_water.', map), ['ui-and-menus']);
+assert.deepEqual(missingWiki('Wire the setting. Do not touch sf_water_bevy.', map), [], 'ruled-out crates do not count');
 
 // Commands: a copy of cargo_turn.sh in an empty repo, stopped before its queue.
 const tools = dirname(fileURLToPath(import.meta.url));
@@ -32,10 +46,11 @@ try {
   // Length: an agent's transcript beside its session's, as Claude Code writes it.
   mkdirSync(join(repo, 's/subagents'), { recursive: true });
   const hook = (tokens, event, tool, input, agent = 'a1') => {
-    writeFileSync(join(repo, 's/subagents/agent-a1.jsonl'), `${JSON.stringify({ message: { usage: { input_tokens: 5, cache_read_input_tokens: tokens } } })}\n{"type":"user"}\n`);
+    const line = `${JSON.stringify({ message: { usage: { input_tokens: 5, cache_read_input_tokens: tokens } } })}\n{"type":"user"}\n`;
+    writeFileSync(join(repo, agent ? 's/subagents/agent-a1.jsonl' : 's.jsonl'), line);
     return spawnSync('node', [join(tools, 'work_gate.mjs'), 'length'], {
       encoding: 'utf8', env: { ...process.env, SCRIB_WORK_GATE_DIR: repo },
-      input: JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: input, agent_id: agent, transcript_path: join(repo, 's.jsonl') }),
+      input: JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: input, agent_id: agent, session_id: 's', transcript_path: join(repo, 's.jsonl') }),
     }).stdout;
   };
   assert.equal(hook(199_000, 'PostToolUse', 'Read', {}), '');
@@ -43,7 +58,10 @@ try {
   assert.equal(hook(206_000, 'PostToolUse', 'Read', {}), '', 'told once per step');
   assert.equal(hook(255_000, 'PreToolUse', 'Read', {}), '');
   assert.match(hook(261_000, 'PreToolUse', 'Read', { file_path: 'x.rs' }), /deny/);
-  assert.equal(hook(261_000, 'PreToolUse', 'Read', {}, ''), '', "the owner's session is never stopped");
+  assert.equal(hook(261_000, 'PreToolUse', 'Read', {}, ''), '', 'a main session runs to 300k');
+  assert.match(hook(205_000, 'PostToolUse', 'Read', {}, ''), /handoff in your .sessions/);
+  assert.match(hook(301_000, 'PreToolUse', 'Read', { file_path: 'x.rs' }, ''), /deny/);
+  assert.equal(hook(301_000, 'PreToolUse', 'AskUserQuestion', {}, ''), '', 'a main session can still ask the owner');
   assert.ok(finishes('Bash', { command: 'cd /d/x && git commit -m "fix cargo" -- a.rs' }));
   assert.ok(finishes('Write', { file_path: 'D:\\x\\.sessions\\a.md' }));
   assert.ok(!finishes('Bash', { command: 'bash bevyrrowind/tools/cargo_turn.sh test -p a' }));
