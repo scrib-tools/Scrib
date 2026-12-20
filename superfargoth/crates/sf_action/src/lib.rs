@@ -80,7 +80,7 @@ pub use rule::{
     Prev, PrevKey, ProbeNeed, RuleSet, RuleSetBuilder, SquareUp, StickSide, WarpTarget, WindowPolicy,
 };
 pub use state::{
-    ActionClock, ActionState, BodyMemory, CharacterParams, Forced, GaitTable, InputBuffer, ModeProfile, ModeState, Push, RATE_ONE, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatState, Timers, VIEW_FACING_TUNABLES,
+    ActionClock, ActionState, BodyMemory, CharacterParams, Forced, GaitTable, InputBuffer, ModeProfile, ModeState, MoveLimit, Push, RATE_ONE, SWIM_PITCH_BELOW_M, SWIM_VERTICAL_RATIO, SeatState, Timers, VIEW_FACING_TUNABLES,
     VIEW_SPRINT_CONE_DEG, VIEW_TURN_LIMIT_DEG, WarpState,
 };
 pub use step::{ActionEvent, ActionOutput, ClipOutput, EventKind, Focus, MAX_SETTLE, Obstacle, Prompt, Refusal, Refused, SeatSense, Sense, StepCtx, SwimSense, WarpOutput, step};

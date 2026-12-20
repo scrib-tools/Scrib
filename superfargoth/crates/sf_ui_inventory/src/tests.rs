@@ -30,6 +30,7 @@ impl Catalog {
             id: id(s),
             label: format!("stat-{s}"),
             better,
+            facts: crate::Facts::default(),
         };
         Self {
             stats: vec![
@@ -99,6 +100,7 @@ impl ItemCatalog for Catalog {
             model: None,
             keywords: Vec::new(),
             stats: stats.iter().map(|(k, v)| (id(k), *v)).collect(),
+            owner: None,
         }
     }
 
@@ -629,6 +631,7 @@ impl ItemCatalog for HoardCatalog {
             model: None,
             keywords: Vec::new(),
             stats: vec![(id("damage"), f64::from(n % 40))],
+            owner: None,
         }
     }
 

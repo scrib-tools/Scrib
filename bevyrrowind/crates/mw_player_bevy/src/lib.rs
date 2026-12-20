@@ -67,6 +67,7 @@ mod screen_edges;
 pub mod swim_keys;
 pub mod takeover;
 pub mod vitals;
+pub mod encumbrance;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -375,6 +376,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     screen_edges::add(app);
     hud::add(app);
     combat::add(app, sheet, &clips);
+    encumbrance::add(app);
     dummy::add(app);
 }
 

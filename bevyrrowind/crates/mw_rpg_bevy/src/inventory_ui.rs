@@ -150,7 +150,7 @@ pub fn add(app: &mut App, open_at_start: bool) {
         Update,
         (
             (open_at_start_once, toggle_inventory, open_containers).chain().before(ScreenSystems::Spawn),
-            (host_containers, sync_open, reload_data, compare_focus, remember).chain().before(ScreenSystems::Sync),
+            (host_containers, sync_open, feed_capacity, reload_data, compare_focus, remember).chain().before(ScreenSystems::Sync),
             note_new.before(toggle_inventory),
             localize_labels,
             centre_inventory.after(ScreenSystems::Spawn),
@@ -265,6 +265,7 @@ fn info(item: &RecordId, name: &str, icon: &str, category: &str, weight: f32, va
         model: None,
         keywords: Vec::new(),
         stats: Vec::new(),
+        owner: None,
     }
 }
 
@@ -310,12 +311,24 @@ impl ItemCatalog for CarryCatalog<'_> {
     fn describe(&self, stack: &ItemStack) -> ItemInfo {
         let mut info = carry_info(self.db, self.data, &stack.item);
         info.fits = self.equip.map(|e| e.slots_of(&stack.item)).unwrap_or_default();
+        if let Some(max) = condition_max(self.db, &stack.item) {
+            // The condition as a share of its best, so a dagger and a cuirass read alike.
+            let share = f64::from(mw_rpg::item_health(&stack.attrs, max)) * 100.0 / f64::from(max);
+            info.stats.push((RecordId::new("condition"), share.round()));
+        }
         info
     }
 
     fn stats(&self) -> &[StatDef] {
         &self.data.stats
     }
+}
+
+/// The best condition of a weapon or an armour (its record's health); `None` for what does not wear down.
+fn condition_max(db: &RecordDb, item: &RecordId) -> Option<i32> {
+    let health = db.get::<Weapon>(item).map(|w| i32::from(w.data.health))
+        .or_else(|| db.get::<Armor>(item).map(|a| i32::try_from(a.data.health).unwrap_or(i32::MAX)))?;
+    (health > 0).then_some(health)
 }
 
 /// [`ItemInfo`] of `item` for the Carry view. Its keywords, for the `inv.icon_rule` rows, are the record's own types: a weapon's
@@ -535,6 +548,9 @@ fn localize_labels(localizer: Option<Res<UiLocalizer>>, labels: Option<ResMut<Sc
     for (field, key) in [
         (&mut labels.verb_take_off, "inventory-verb-take-off"),
         (&mut labels.verb_sort, "inventory-verb-sort"),
+        (&mut labels.weight, "inventory-weight"),
+        (&mut labels.value, "inventory-value"),
+        (&mut labels.owner, "inventory-owner"),
         (&mut labels.verb_see_all, "inventory-verb-see-all"),
         (&mut labels.verb_clear_fit, "inventory-verb-clear-fit"),
         (&mut labels.fit_only, "inventory-fit-only"),
@@ -620,6 +636,32 @@ pub fn sync_open(
         screen.player.sync(&rpg.state.pc.loadout, &slots.0, &*records);
         if let Some(store) = rpg.state.inventories.get(&open.key) {
             screen.container.sync(&store.loadout, &slots.0, &*records);
+        }
+    }
+}
+
+/// The load bar's limit (INV7): the host player's carry capacity (`Role::CarryCapacity`) on the open Carry / Wear
+/// screen and on a container's player pane; no sheet or no role leaves the bar hidden (the number alone).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn feed_capacity(
+    table: Option<Res<sf_stats_bevy::StatTableRes>>,
+    players: Query<(&mw_game_core::player::PlayerCharacter, &sf_stats_bevy::Stats)>,
+    mut screens: Query<&mut InventoryScreen>,
+    mut containers: Query<&mut ContainerScreen>,
+) {
+    let capacity = table.and_then(|t| {
+        let (_, stats) = players.iter().find(|(p, _)| p.key == mw_game_core::player::HOST_KEY)?;
+        let view = stats.view(&t.0);
+        Some(f64::from(view.modified(view.role(sf_stats_bevy::sf_stats::Role::CarryCapacity)?)))
+    });
+    for mut screen in &mut screens {
+        if screen.view.encumbrance().capacity != capacity {
+            screen.view.set_capacity(capacity);
+        }
+    }
+    for mut screen in &mut containers {
+        if screen.player.encumbrance().capacity != capacity {
+            screen.player.set_capacity(capacity);
         }
     }
 }
@@ -845,6 +887,46 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
 
     /// The open screen end to end without its widgets: a picked-up item is new, the focused one is compared with the worn
     /// one, and the tab, the sort and what was looked at are there at the next opening.
+    #[test]
+    fn adding_an_item_to_the_bag_changes_the_players_load() {
+        use mw_game_core::player::{HOST_KEY, PlayerCharacter};
+        use sf_stats_bevy::sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Role, Settle, Sheet, StatDef, StatIdx, StatKind, StatOp, StatOwner, StatTable, TestModel};
+        use sf_stats_bevy::{StatTableRes, Stats};
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let source = db.add_source("t", &[]);
+        let mut w = Weapon { id: "axe".into(), name: "axe".into(), ..Default::default() };
+        w.data.weight = 12.0;
+        db.define(source, RecordId::new("axe"), w).unwrap();
+        let db = Arc::new(db);
+        let mut rpg = Rpg::new(db.clone()).unwrap();
+        rpg.state.pc.loadout.add(RecordId::new("axe"), 1, Attrs::new()).unwrap();
+        // A sheet whose carry capacity is a plain value: 50.
+        let def = StatDef { key: "capacity".into(), kind: StatKind::Value { min: 0.0, cap: None }, group: "t".into(), public: false, label: String::new() };
+        let table = StatTable::new(vec![def], &[(Role::CarryCapacity, "capacity".into())]).unwrap();
+        let (rules, inputs, owner) = (TestModel::default().rules(), Inputs::default(), StatOwner::Player(HOST_KEY));
+        let mut sheet = Sheet::new(&table);
+        let ctx = ApplyCtx { owner, cause: Cause { kind: CauseKind::Rules, source: None, tick: 0 }, inputs: &inputs };
+        assert_eq!(sf_stats_bevy::sf_stats::apply(&table, &rules, &mut sheet, &[StatOp::SetBase { stat: StatIdx(0), value: 50.0 }], &ctx, &mut Vec::new()), 0);
+        sheet.settle(&table, &rules, &inputs, Settle::NewCharacter);
+
+        let mut app = App::new();
+        app.insert_resource(rpg)
+            .insert_resource(ItemRecords(db.clone()))
+            .insert_resource(StatTableRes(Arc::new(table)))
+            .add_systems(Update, (crate::stats::feed_carried, feed_capacity));
+        let player = app.world_mut().spawn((PlayerCharacter { key: HOST_KEY }, Stats::new(owner, sheet, inputs))).id();
+        let view = InventoryView::new(Holder::Player(PlayerId::HOST), Vec::new(), 1.0, 1.0);
+        let screen = app.world_mut().spawn(InventoryScreen::new(view)).id();
+        app.update();
+        let carried = |app: &App| app.world().get::<Stats>(player).unwrap().inputs.carried;
+        assert!((carried(&app) - 12.0).abs() < 1e-3, "one axe");
+        assert_eq!(app.world().get::<InventoryScreen>(screen).unwrap().view.encumbrance().capacity, Some(50.0), "the bar's limit");
+        app.world_mut().resource_mut::<Rpg>().state.pc.loadout.add(RecordId::new("axe"), 1, Attrs::new()).unwrap();
+        app.update();
+        assert!((carried(&app) - 24.0).abs() < 1e-3, "a second axe weighs on the load");
+    }
+
     #[test]
     fn the_carry_view_marks_compares_and_remembers() {
         use sf_rpg::StackId;

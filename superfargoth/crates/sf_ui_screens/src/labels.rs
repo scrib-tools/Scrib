@@ -46,6 +46,8 @@ pub struct ScreenLabels {
     /// `inventory-weight`, `inventory-value`
     pub weight: String,
     pub value: String,
+    /// `inventory-owner`: the facts line's owner part.
+    pub owner: String,
     /// `inventory-money`: the Carry view's money.
     pub money: String,
     /// `inventory-verb-take-off`, `inventory-verb-sort`: the Carry view's footer (the other verbs' words are in the
@@ -158,6 +160,7 @@ impl Default for ScreenLabels {
             ok: s("OK"),
             weight: s("Weight"),
             value: s("Value"),
+            owner: s("Owner"),
             money: s("Gold"),
             verb_take_off: s("Take off"),
             verb_sort: s("Sort"),

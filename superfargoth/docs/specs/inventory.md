@@ -125,8 +125,13 @@ share one model, one focus rule, one footer. A view is never a window; nothing o
 - Category icons across the top (`inv.tab`), the sort control beside them with its current order, search (typed on PC; a button
   on pad). Cells keep one size whatever the count of items: 1,000 items only make it scroll.
 - The focused item: a large picture, its name, **one** headline number with the difference to what it would displace (arrow and
-  colour, and the arrow alone carries it for colour-blind players), one line of text. *More* (a held button) opens the full
-  stats, condition, value, weight and owner; nothing of that shows otherwise.
+  colour, and the arrow alone carries it for colour-blind players), one line of text, then a small facts line: weight, value,
+  the owner when there is one, and the stats whose row asks for it. No key opens more (owner 2026-12-20: the arrow already
+  compares; a held *More* key was built and removed the same day).
+  As built (INV3, 2026-12-20): `inv.stat` rows carry `facts: Never | Always | Below(n)` (default never; `sf_ui_inventory::Facts`);
+  `carry::facts_line` writes the shown stats in `order`, then weight, value and `ItemInfo::owner` (`sf-carry-facts`, Carry and Wear
+  share it). Morrowind: condition is a stat fed by the adapter (`CarryCatalog::describe`, percent of the record's health) with
+  `facts: Below(100)`, so it shows only on worn-down items; damage and armour stay the headline only.
 - The sortable table (SkyUI, StarUI) is a list arm of the same model, an option for later (INV12), not the default.
 
 **Wear: dress the character.**
@@ -253,8 +258,18 @@ sparring scaffold. A classic arm is just another belt file (a game's numbered qu
 Capacity and load come from the stats roles `CarryCapacity` and `Encumbrance` (stats-as-built.md); the view gets
 `set_capacity` each sync. The UI shows the bar, the per-row weight column and the after-action load. The effect in
 play is graded (KCD2): above `inventory.load.heavy_ratio` running costs more; above 1 no sprint and a speed scale that
-falls with the overload, through the locomotion gait cap combat already uses for its overburden tier. The game's
-rule is the adapter's; the classic arm is the adapter's hard stop.
+falls with the overload. The game's rule is the adapter's; the classic arm is the adapter's hard stop.
+
+As built (INV7, 2026-12-20): the framework knob is `sf_action::MoveLimit { speed_scale, sprint, stamina_scale }`, the
+shell's `ActionMoveLimit` component into `Sense::limit` (no gait cap existed: combat's overburden tier only filters moves
+through `ActionLoad`). The step refuses Sprint like the gate, scales the steered velocity of every gait and hands the limit
+on in `ActionOutput::limit`; `sf_combat` multiplies the sprint and jump stamina costs by it (this engine charges no stamina
+for running, so "running costs more" is the sprint and the jump). The game's graded rule is `mw_combat::load::LoadParams::
+move_limit`: up to the heavy ratio nothing, to the limit the cost rises to `inventory.load.heavy_stamina_scale`, over it no
+sprint and speed `2 - ratio` down to the floor. Carried = every piece in the bag, worn included (`mw_rpg_bevy::stats::
+feed_carried` -> `Inputs::carried`); the worn-only C27 equip load stays separate. The bar gets the sheet's capacity
+(`inventory_ui::feed_capacity`) and updates after every take, drop or use; a before/after preview of an action waits for
+the loot card and barter (INV10b, INV11). The classic hard stop is not built: it would be a second rule beside `move_limit`.
 
 ### Container and barter
 
@@ -312,6 +327,7 @@ where, stays the record's two mounts. Later (not built): a tired or hurt idle is
 | `ui.inventory.framing_clearance_m` | m | 0.05-0.5 | 0.2 | Guess |
 | `inventory.load.heavy_ratio` | ratio | 0.5-1 | 0.75 | Guess |
 | `inventory.load.over_speed_floor` | ratio | 0-1 | 0.3 | Guess (KCD2 grades it, no number sourced) |
+| `inventory.load.heavy_stamina_scale` | ratio | 1-4 | 1.5 | Guess: sprint and jump stamina at the limit |
 | `ui.inventory.belt_hud_s` | s | 0-5 | 2 | Guess: how long a cycled belt shows its next item |
 
 ## Build plan
@@ -331,7 +347,7 @@ Owner 2026-12-16: C2, W1, P1, then INV4 and INV5 (drop, eat, read) are built bef
 | **W1 Wear** | The Wear view and its switch: slots, what fits, camera per body part with fallback (INV6 and INV9 in one). Fixes BG-284, BG-285 | change boots, helmet, weapon; then in the tight corner |
 | **P1 Pictures** | `inv.icon_rule` and item pictures rendered from models, cached | are items told apart at a glance? |
 | INV2 | Categories, tabs, sorts, verbs per category as files (framework + game); the Rust lists removed. The part C1 needs (tabs, category icon) lands with C1 | add a tab by saving a file while the scene runs |
-| INV3 | *More*: full stats from `inv.stat` and the compare bars | focus the second dagger: are better and worse clear? |
+| INV3 | Facts line: weight, value, owner and the stats a row asks for (condition once worn down); no key | focus the second dagger: are better and worse clear? |
 | INV4, INV5 | Drop to the feet and take back; eat and read (the book is an object: own lane) | drop the potions, pick them up; eat |
 | INV6b | Worn armour and clothes on the player's body, live on equip and take-off | equip the cuirass: does the body change? |
 | INV7 | Weight limit: capacity, load bar marks, the after-action load, graded penalty in play | fill past capacity, walk, try to sprint |

@@ -672,6 +672,8 @@ const CARRY_RECORDS: &str = r#"[
   define(kind: "inv.category", id: "weapon", value: (verbs: [(verb: Equip, label: "Equip")], headline: Some("damage"))),
   define(kind: "inv.category", id: "armor", value: (rank: 1, verbs: [(verb: Equip, label: "Wear")], headline: Some("armor"))),
   define(kind: "inv.category", id: "food", value: (rank: 2, verbs: [(verb: Use, label: "Eat")], more: [(verb: Drop, label: "Put down")])),
+  define(kind: "inv.stat", id: "armor", value: (label: "Armour", order: 1, facts: Always)),
+  define(kind: "inv.stat", id: "damage", value: (label: "Damage", order: 0, facts: Below(9))),
   define(kind: "inv.sort", id: "bag", value: (label: "Bag", keys: [])),
   define(kind: "inv.sort", id: "value", value: (label: "Value", order: 1, keys: [(field: "value", descending: true)])),
 ]"#;
@@ -3352,6 +3354,39 @@ fn carry_feel_plays_its_rows() {
     ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_focus(Some(first));
     ui.frames(1);
     assert_ne!(ui.text_of(carry(&ui, root).line), "a reason", "the reason goes with the focus");
+}
+
+/// The facts line under the focused item: the `inv.stat` rows whose `facts` show at its value (Always; Below a limit), then
+/// weight and value; there whenever an item is focused, no key; the focus change updates it.
+#[test]
+fn carry_facts_line_follows_the_focus() {
+    let mut ui = Ui::new();
+    let root = open_carry(&mut ui, 40);
+    let facts = carry(&ui, root).facts;
+    let stack_where = |ui: &mut Ui, pick: &dyn Fn(&str, Option<f64>) -> bool| {
+        let mut screen = ui.world_mut().get_mut::<InventoryScreen>(root).unwrap();
+        let visible = screen.view.visible().to_vec();
+        *visible.iter().find(|s| screen.view.row(**s).is_some_and(|r| pick(r.stack.item.as_str(), r.info.stat("damage")))).unwrap()
+    };
+    let low = stack_where(&mut ui, &|item, d| item.starts_with("blade") && d.is_some_and(|d| d < 9.0));
+    let high = stack_where(&mut ui, &|item, d| item.starts_with("blade") && d.is_some_and(|d| d >= 9.0));
+    let helm = stack_where(&mut ui, &|item, _| item.starts_with("helm"));
+    let bread = stack_where(&mut ui, &|item, _| item.starts_with("bread"));
+    let focus = |ui: &mut Ui, s| {
+        ui.world_mut().get_mut::<InventoryScreen>(root).unwrap().view.set_focus(Some(s));
+        ui.frames(2);
+    };
+    focus(&mut ui, low);
+    assert!(shown(&ui, facts));
+    let text = ui.text_of(facts);
+    assert!(text.starts_with("Damage ") && text.ends_with("Weight 8   Value 40"), "below its limit, damage shows: {text}");
+    focus(&mut ui, high);
+    assert_eq!(ui.text_of(facts), "Weight 8   Value 40", "at or over its limit, it does not");
+    focus(&mut ui, helm);
+    let text = ui.text_of(facts);
+    assert!(text.starts_with("Armour ") && text.ends_with("Weight 4   Value 25"), "always: {text}");
+    focus(&mut ui, bread);
+    assert_eq!(ui.text_of(facts), "Weight 0.5   Value 2", "no stat, no part");
 }
 
 /// A held press uses the same stack again after the pause, only for a verb that repeats, and stops when the focus leaves it.

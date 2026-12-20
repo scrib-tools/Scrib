@@ -96,6 +96,10 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   saved binding that has it falls back to its default, a capture waits for another input.
 - **Verbs:** A does the category's first verb (none: nothing is offered), RS click / C cycles the sorts. Split, pick up and
   drag are the window layout's only.
+- **Load (INV7, 2026-12-20):** the bar shows carried / limit once the game calls `set_capacity`: `inventory_ui::feed_capacity`
+  (the sheet's `Role::CarryCapacity`); carried = every piece in the bag (`mw_rpg_bevy::stats::feed_carried` -> `Inputs::carried`).
+  In play the body's `ActionMoveLimit` (`mw_player_bevy/src/encumbrance.rs`, rule `mw_combat::load::LoadParams::move_limit`,
+  tunables `inventory.load.*`) refuses Sprint, scales speed and sprint/jump stamina (inventory.md "Weight").
 - **Game side** (`mw_rpg_bevy/src/inventory_ui.rs`): `CarryCatalog` (number and line of text), `compare_focus` (against the worn
   item), `note_new` (marker from `ItemsTaken`, cleared on focus), `CarryMemory` (last tab and sort, this session). Container and
   trade windows keep the window cells and the same tabs without Equipped.

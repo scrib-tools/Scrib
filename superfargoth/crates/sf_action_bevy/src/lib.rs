@@ -180,6 +180,11 @@ pub struct ActionGate(pub ClassSet);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActionLoad(pub LoadClass);
 
+/// What the body's load allows this tick ([`Sense::limit`], inventory.md "Weight", INV7): written before
+/// [`ActionSystems::Step`] by the game's adapter from its own rule. Absent = no limit.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ActionMoveLimit(pub sf_action::MoveLimit);
+
 /// The locked target's aim point relative to the feet, world axes ([`Sense::lock_target`]):
 /// written before [`ActionSystems::Step`] by the lock owner (`sf_combat_bevy::lock`).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -332,6 +337,7 @@ type StepQuery = (
     Option<&'static SeatAim>,
     Option<&'static ActionAliases>,
     Option<&'static mut PhysicsHandBack>,
+    Option<&'static ActionMoveLimit>,
 );
 
 /// The character's numbers for one step: `params` with the braking of the body's own mover
@@ -349,7 +355,7 @@ fn step_actions<G: GroundProbe + Resource>(
     mut characters: Query<StepQuery>,
 ) {
     let Some(rules) = rules else { return };
-    for (mut c, body, gate, load, lock, soft, seat, aliases, hand_back) in &mut characters {
+    for (mut c, body, gate, load, lock, soft, seat, aliases, hand_back, limit) in &mut characters {
         let c = &mut *c;
         let base: &dyn SlotSource = &*rules.slots;
         let aliased = aliases.filter(|a| !a.0.is_empty()).map(|a| Aliased { base, aliases: &a.0 });
@@ -382,6 +388,7 @@ fn step_actions<G: GroundProbe + Resource>(
             // The physics hand-back (C2c): the content shell that holds the takeover sets it, once.
             handed_back: hand_back.is_some_and(|mut h| std::mem::take(&mut h.0)),
             load: load.map_or(LoadClass::Light, |l| l.0),
+            limit: limit.map_or_else(sf_action::MoveLimit::default, |l| l.0),
         };
         sf_action::step(&ctx, &mut c.state, &c.command, &sense, &mut c.output);
         log_traversal_press(&rules.rules, &c.command, obstacle.as_ref(), &c.output);

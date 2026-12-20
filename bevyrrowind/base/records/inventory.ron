@@ -6,7 +6,8 @@
 // the same tabs, without the ones that show worn items.
 // `inv.category` ids are the item record classes (`inventory_ui::item_info`): `rank` is the place in the Type sort, `verbs`
 // what the player can do (the first is the primary one; none: nothing is offered), `more` what has its own key and is never the main action (Drop), `headline` the big number.
-// `inv.stat` ids are the numbers `inventory_ui::carry_info` reads from a record: damage (the best attack's maximum), armor.
+// `inv.stat` ids are the numbers `inventory_ui::carry_info` reads from a record: damage (the best attack's maximum), armor, condition (a weapon's or armour's health, percent of its best; `CarryCatalog::describe`).
+// `facts`: when a stat shows on the focused item's small line beside weight and value (Never, Always, Below(n)); default never.
 [
   define(kind: "inv.tab", id: "all", value: (label: "sAllTab", icon: "sf_ui_content://framework/ui/icons/all.png", order: 0, shows: All)),
   define(kind: "inv.tab", id: "weapon", value: (label: "sWeaponTab", icon: "sf_ui_content://framework/ui/icons/weapons.png", order: 10, shows: Categories(["weapon"]))),
@@ -29,6 +30,7 @@
 
   define(kind: "inv.stat", id: "damage", value: (label: "inventory-stat-damage", better: Higher, order: 0)),
   define(kind: "inv.stat", id: "armor", value: (label: "inventory-stat-armor", better: Higher, order: 1)),
+  define(kind: "inv.stat", id: "condition", value: (label: "inventory-stat-condition", better: Higher, order: 2, facts: Below(100))),
 
   // Pictures of items. Every row that matches applies, lowest `order` first: a later one overrides what it names. A row matches
   // on `categories`, `keywords` (a weapon's skill and type: "longblade", "longbladetwoclose"; an armour's part and weight class:

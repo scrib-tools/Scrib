@@ -72,3 +72,36 @@ fn a_zero_scale_roots_and_a_bad_scale_is_refused() {
     let err = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Mod("C".into()), bad).build().unwrap_err();
     assert!(err.iter().any(|e| e.message.contains("move_scale")), "{err:?}");
 }
+
+/// Free locomotion's intent on the third tick, the stick forward, Sprint held or not, under `limit`.
+fn free_intent(limit: MoveLimit, sprint: bool) -> sf_controller::LocomotionIntent {
+    let rules = RuleSetBuilder::new().add_ron(&Origin::Framework, &BASE_RULES).build().unwrap();
+    let slots = SlotTable::new().with("loco.move", SlotInfo::looping()).with("air.fall", SlotInfo::looping());
+    let params = CharacterParams::default();
+    let ctx = StepCtx { rules: &rules, slots: &slots, params: &params, source: CharacterId(7) };
+    let mut state = ActionState::new(RuleKey::of("loco"));
+    let mut out = ActionOutput::default();
+    let mut tick = Tick(0);
+    for _ in 0..3 {
+        tick = tick.next();
+        let mut cmd = Command { tick, stick: Vec2::Y, ..Command::default() };
+        if sprint {
+            cmd.buttons.held.insert(ActionClass::Sprint);
+        }
+        step(&ctx, &mut state, &cmd, &Sense { grounded: true, limit, ..Sense::default() }, &mut out);
+    }
+    assert_eq!(out.limit, limit, "the output carries the limit to the stamina costs");
+    out.intent
+}
+
+/// INV7: a load's `MoveLimit` refuses the sprint (a held Sprint runs) and scales the velocity; none changes nothing.
+#[test]
+fn the_load_limit_refuses_the_sprint_and_scales_the_speed() {
+    assert_eq!(free_intent(MoveLimit::default(), true).gait, Gait::Sprint);
+    let run = free_intent(MoveLimit::default(), false);
+    assert_eq!(run.gait, Gait::Run);
+    let over = free_intent(MoveLimit { speed_scale: 0.5, sprint: false, stamina_scale: 1.0 }, true);
+    assert_eq!(over.gait, Gait::Run, "no sprint over the limit");
+    let (want, got) = (0.5 * run.desired_velocity.length(), over.desired_velocity.length());
+    assert!(want > 0.0 && (got - want).abs() < 1e-5, "half the run speed: {got} vs {want}");
+}

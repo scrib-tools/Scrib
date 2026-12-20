@@ -9,6 +9,9 @@
 //! - **Fill past capacity** (`fill`): twenty of each of the ten heaviest item records. The pack has no capacity yet
 //!   (INV7); until then the footer's carried weight grows far past any limit, and the capacity slice makes this the
 //!   over-capacity case.
+//! - **Fill to heavy** (`fill_heavy`): items until the carried load sits halfway between `inventory.load.heavy_ratio` and 1 of
+//!   the player's carry capacity (both read live), so the graded band between "heavy" and "over the limit" can be run in. It
+//!   adds the heaviest records first, a few kinds in all; already inside the band it adds nothing.
 //! - **Move to a tight corner** (`corner`) / **Back to the middle** (`centre`): the player's body moves to the
 //!   level's spawn `corner` (0.7 m from two walls, facing into them: the camera's wide shots are blocked) or `start`,
 //!   so the framing's sphere cast is seen choosing a closer shot (for the Wear view, W1: Carry has no camera).
@@ -56,6 +59,7 @@ pub fn add(app: &mut App, level: &Level) {
         .add_systems(Update, stock);
     app.kit_action("add_bulk", |w, _| add_items(w, |db| bulk_items(db, BULK_STACKS), 1, "added"))
         .kit_action("fill", |w, _| add_items(w, |db| heaviest(db, FILL_RECORDS), FILL_COUNT, "filled"))
+        .kit_action("fill_heavy", |w, _| fill_heavy(w))
         .kit_action("redraw_pictures", |w, _| mw_rpg_bevy::item_pictures::redraw(w))
         .kit_action("corner", |w, _| move_to(w, true))
         .kit_action("centre", |w, _| move_to(w, false))
@@ -141,6 +145,62 @@ fn add_items(world: &mut World, pick: impl Fn(&RecordDb) -> Vec<RecordId>, count
     let Some(mut rpg) = world.get_resource_mut::<Rpg>() else { return "no RPG host".to_owned() };
     let added = ids.iter().filter(|id| rpg.state.pc.loadout.add((*id).clone(), count, Default::default()).is_ok()).count();
     format!("{verb} {added} kinds x {count}")
+}
+
+/// What to add to a pack carrying `carried` of `capacity` to put it halfway between `heavy_ratio` and 1 of the capacity:
+/// `candidates` (id, weight of one piece) heaviest first, each taken as many times as fits, until under the lightest piece's
+/// weight is left. Empty when the load is already in the band or past it, or nothing has weight.
+#[must_use]
+pub fn plan_fill_to_heavy(candidates: &[(RecordId, f32)], carried: f64, capacity: f64, heavy_ratio: f64) -> Vec<(RecordId, u32)> {
+    let heavy = heavy_ratio.clamp(0.0, 1.0);
+    if capacity <= 0.0 || carried >= capacity * heavy {
+        return Vec::new();
+    }
+    let mut left = capacity * f64::midpoint(heavy, 1.0) - carried;
+    let mut out = Vec::new();
+    for (id, weight) in candidates.iter().filter(|(_, w)| *w > 0.0) {
+        let each = f64::from(*weight);
+        // Whole pieces only; counts stay far below 2^32 for any capacity.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let n = (left / each).floor().clamp(0.0, f64::from(u32::MAX)) as u32;
+        if n > 0 {
+            out.push((id.clone(), n));
+            left -= f64::from(n) * each;
+        }
+    }
+    out
+}
+
+/// The host player's carry capacity (the sheet's `Role::CarryCapacity`), if the game has a sheet and the role.
+fn carry_capacity(world: &mut World) -> Option<f64> {
+    let table = world.get_resource::<sf_stats_bevy::StatTableRes>()?.0.clone();
+    let mut players = world.query::<(&mw_game_core::player::PlayerCharacter, &sf_stats_bevy::Stats)>();
+    let (_, stats) = players.iter(world).find(|(p, _)| p.key == mw_game_core::player::HOST_KEY)?;
+    let view = stats.view(&table);
+    Some(f64::from(view.modified(view.role(sf_stats_bevy::sf_stats::Role::CarryCapacity)?)))
+}
+
+/// "Fill to heavy": adds items until the load is between the heavy ratio and the limit; the row's toast.
+#[allow(clippy::default_trait_access, reason = "the stack attributes' type is sf_rpg's, not a dependency here")]
+fn fill_heavy(world: &mut World) -> String {
+    let Some(records) = world.get_resource::<ItemRecords>().map(|r| r.0.clone()) else { return "no item records".to_owned() };
+    let Some(capacity) = carry_capacity(world) else { return "the player has no carry capacity yet".to_owned() };
+    let ratio = world.get_resource::<mw_player_bevy::combat::CombatTuning>().copied().unwrap_or_default().load.heavy_ratio;
+    let Some(mut rpg) = world.get_resource_mut::<Rpg>() else { return "no RPG host".to_owned() };
+    let carried = f64::from(mw_rpg_bevy::stats::carried_weight(&records, &rpg.state.pc.loadout));
+    let mut candidates: Vec<(RecordId, f32)> = classes(&records).into_iter().flatten().map(|id| (item_info(&records, &id).weight, id)).map(|(w, id)| (id, w)).collect();
+    candidates.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.as_str().cmp(b.0.as_str())));
+    let plan = plan_fill_to_heavy(&candidates, carried, capacity, f64::from(ratio));
+    if plan.is_empty() {
+        return format!("nothing added: {carried:.0} of {capacity:.0} is already past {:.0}", capacity * f64::from(ratio));
+    }
+    let kinds = plan.len();
+    for (id, n) in plan {
+        if let Err(e) = rpg.state.pc.loadout.add(id.clone(), n, Default::default()) {
+            warn!("inventory lab: {n} x {id:?} not added ({e:?})");
+        }
+    }
+    format!("added {kinds} kinds: limit {capacity:.0}, heavy from {:.0}", capacity * f64::from(ratio))
 }
 
 /// The pack's stacks and carried weight for the readout.

@@ -42,6 +42,7 @@ impl ItemCatalog for Catalog {
             model: None,
             keywords: Vec::new(),
             stats: Vec::new(),
+            owner: None,
         }
     }
 

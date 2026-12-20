@@ -31,7 +31,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{Better, InventoryTab, ItemCatalog, ItemInfo, StatDef};
+pub use catalog::{Better, Facts, InventoryTab, ItemCatalog, ItemInfo, StatDef};
 pub use command::{QuantityPicker, StackActions};
 pub use compare::{Comparison, StatDelta, Verdict};
 pub use grid::{GridFrame, GridRow, GridRowBinding, InventoryGrid};

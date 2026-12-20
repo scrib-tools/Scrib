@@ -10,7 +10,7 @@ fn the_inventory_level_and_kit_load_and_every_row_is_bound() {
     assert!(!level.player_items.is_empty(), "a stocked pack");
     let kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     let labels: Vec<&str> = kit.rows().map(sf_scenekit_bevy::sf_scenekit::Row::label).collect();
-    for want in ["Add 1,000 items", "Move to a tight corner", "Fill past capacity"] {
+    for want in ["Add 1,000 items", "Move to a tight corner", "Fill past capacity", "Fill to heavy"] {
         assert!(labels.contains(&want), "{want} in {labels:?}");
     }
 }
@@ -268,4 +268,26 @@ fn real_install_every_pack_item_can_be_dropped() {
         assert!(mw_world::source::resolve_base(&game.db, item).is_some_and(|b| b.model.is_some()), "{item} has a model");
     }
     assert!(level.player_items.iter().any(|(i, n)| *n > 1 && i != "gold_001"));
+}
+
+/// "Fill to heavy" lands strictly between the heavy ratio and the limit, for any starting load below the band, whatever the
+/// weights; inside or past the band it adds nothing. Synthetic weights, made-up ids.
+#[test]
+fn fill_to_heavy_lands_in_the_band() {
+    let candidates: Vec<(RecordId, f32)> = [("anvil", 90.0), ("brick", 37.5), ("cup", 4.0), ("dust", 0.1), ("air", 0.0)]
+        .into_iter()
+        .map(|(id, w)| (RecordId::new(id), w))
+        .collect();
+    let total = |plan: &[(RecordId, u32)]| -> f64 {
+        plan.iter().map(|(id, n)| f64::from(candidates.iter().find(|(c, _)| c == id).unwrap().1) * f64::from(*n)).sum()
+    };
+    for (carried, capacity, ratio) in [(0.0, 250.0, 0.75), (40.0, 250.0, 0.75), (10.0, 80.0, 0.5), (0.0, 600.0, 0.95), (100.0, 250.0, 0.0)] {
+        let plan = plan_fill_to_heavy(&candidates, carried, capacity, ratio);
+        let after = carried + total(&plan);
+        assert!(after > capacity * ratio && after < capacity, "{carried}/{capacity} at {ratio}: {after}");
+        assert!(plan.iter().all(|(id, _)| id.as_str() != "air"), "a weightless item adds nothing");
+    }
+    assert!(plan_fill_to_heavy(&candidates, 200.0, 250.0, 0.75).is_empty(), "already in the band");
+    assert!(plan_fill_to_heavy(&candidates, 300.0, 250.0, 0.75).is_empty(), "already past the limit");
+    assert!(plan_fill_to_heavy(&candidates, 0.0, 0.0, 0.75).is_empty(), "no capacity");
 }

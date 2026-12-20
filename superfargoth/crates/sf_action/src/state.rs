@@ -207,6 +207,26 @@ impl ActionState {
     }
 }
 
+/// What the body's load lets it do this tick (inventory.md "Weight", INV7): the game's adapter grades it
+/// from its own rule, the step applies it. [`Default`] is no limit.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MoveLimit {
+    /// Times the steered velocity, every gait (0-1).
+    pub speed_scale: f32,
+    /// False: a held Sprint runs instead (as if the gate refused it).
+    pub sprint: bool,
+    /// Times the stamina that moving costs (sprint, jump): the combat step reads it from the output.
+    pub stamina_scale: f32,
+}
+
+impl Default for MoveLimit {
+    fn default() -> Self {
+        // tunables: const (identity: 1.0 is "no limit", the values come from the game's rule)
+        Self { speed_scale: 1.0, sprint: true, stamina_scale: 1.0 }
+    }
+}
+
 /// Per-mode multipliers (action.md "Mode profiles"); defaults are neutral, packs tune them.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

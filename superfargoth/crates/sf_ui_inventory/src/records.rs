@@ -261,7 +261,7 @@ pub struct SortDef {
 }
 
 /// `inv.stat`: a comparable number of an item ([`ItemInfo::stats`](crate::ItemInfo::stats)).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StatRow {
     /// Fluent key of its word.
@@ -271,6 +271,9 @@ pub struct StatRow {
     /// Lower first.
     #[serde(default)]
     pub order: i32,
+    /// Whether it shows on the focused item's facts line ([`Facts`](crate::Facts)); default never.
+    #[serde(default)]
+    pub facts: crate::Facts,
 }
 
 /// `inv.slot_layout`: one equipment slot of the Wear view; its record id is the slot's name in the game's slot table.
@@ -292,7 +295,7 @@ pub struct SlotLayout {
 }
 
 /// The item lists' data, read from the records: what an inventory screen shows and offers.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct InventoryData {
     pub categories: Vec<(RecordId, CategoryDef)>,
     pub tabs: Vec<InventoryTab>,
@@ -322,7 +325,7 @@ impl InventoryData {
             sorts: ordered::<SortDef>(db, |s| s.order).into_iter().map(|(_, s)| s).collect(),
             stats: ordered::<StatRow>(db, |s| s.order)
                 .into_iter()
-                .map(|(id, s)| StatDef { id, label: s.label, better: s.better })
+                .map(|(id, s)| StatDef { id, label: s.label, better: s.better, facts: s.facts })
                 .collect(),
             slots: ordered::<SlotLayout>(db, |s| s.order),
         }

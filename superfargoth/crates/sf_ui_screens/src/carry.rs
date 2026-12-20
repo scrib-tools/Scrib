@@ -86,6 +86,8 @@ pub(crate) struct Detail {
     arrow: Entity,
     pub(crate) delta: Entity,
     pub(crate) line: Entity,
+    /// The facts line under the item's text: weight, value, the stats whose row shows them, the owner.
+    pub(crate) facts: Entity,
     seen: Option<DetailKey>,
     /// What the picture node shows.
     shown: Option<ItemPicture>,
@@ -110,6 +112,8 @@ pub struct CarryView {
     pub arrow: Entity,
     pub delta: Entity,
     pub line: Entity,
+    /// The facts line's text.
+    pub facts: Entity,
     pub money: Entity,
     pub hints: [Entity; HINTS],
     /// The glyphs of the previous and next category keys.
@@ -128,6 +132,7 @@ impl CarryParts {
             arrow: d.arrow,
             delta: d.delta,
             line: d.line,
+            facts: d.facts,
             money: self.footer.money,
             hints: self.footer.hint_roots(),
             tab_keys: self.tab_keys.map(|k| k.1),
@@ -364,7 +369,8 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
         .id();
     let delta = text(commands, numbers, "sf-carry-delta", NAME, colors.text);
     let line = text(commands, root, "sf-carry-line", SMALL, colors.text);
-    Detail { root, stage, picture, name, number, arrow, delta, line, seen: None, shown: None }
+    let facts = text(commands, root, "sf-carry-facts", SMALL, colors.text);
+    Detail { root, stage, picture, name, number, arrow, delta, line, facts, seen: None, shown: None }
 }
 
 /// The detail panel as the Wear view has it: the picture smaller and the panel only as tall as its content, so that the
@@ -426,6 +432,25 @@ fn headline(screen: &InventoryScreen, stack: StackId) -> Option<(f64, Option<(f6
         .and_then(|c| c.stats.iter().find(|d| d.stat == *stat))
         .map(|d| (d.delta, d.verdict));
     Some((value, delta))
+}
+
+/// The facts line of `stack` (inventory.md "Carry"): the `inv.stat` rows whose `facts` show at the item's value (record
+/// order), then its weight, value and owner, in small type under its text; no key opens it.
+pub(crate) fn facts_line(screen: &InventoryScreen, stack: StackId, labels: &ScreenLabels, words_for: &dyn Fn(&str) -> String) -> String {
+    let Some(row) = screen.view.row(stack) else { return String::new() };
+    let info = &row.info;
+    let mut out: Vec<String> = screen
+        .data
+        .stats
+        .iter()
+        .filter_map(|def| info.stat(def.id.as_str()).filter(|v| def.facts.shows(*v)).map(|v| format!("{} {}", words_for(&def.label), number(v))))
+        .collect();
+    out.push(format!("{} {}", labels.weight, number(f64::from(info.weight))));
+    out.push(format!("{} {}", labels.value, info.value));
+    if let Some(owner) = &info.owner {
+        out.push(format!("{} {owner}", labels.owner));
+    }
+    out.join("   ")
 }
 
 /// The footer's verbs: the focused item's, then sort and back.
@@ -613,6 +638,9 @@ impl Detail {
         commands.entity(self.name).insert(Text::new(name));
         let line = refused.or_else(|| row.and_then(|r| r.info.line.clone())).unwrap_or_default();
         commands.entity(self.line).insert(Text::new(line));
+
+        let facts = focus.map(|(s, _)| facts_line(screen, s, labels, words_for)).unwrap_or_default();
+        commands.entity(self.facts).insert(Text::new(facts));
 
         let big = focus.and_then(|(s, _)| headline(screen, s));
         commands.entity(self.number).insert(Text::new(big.map(|(v, _)| number(v)).unwrap_or_default()));

@@ -74,6 +74,9 @@ pub struct Sense {
     /// The body's load class ([`crate::Entry::load`]): the shell classifies the game's equip-load
     /// ratio (combat-load.md, C27). Default `Light`.
     pub load: LoadClass,
+    /// What the carried load allows (inventory.md "Weight", INV7): the game's adapter grades it.
+    /// Default: no limit.
+    pub limit: crate::MoveLimit,
 }
 
 /// A swimming body, as the shell senses it.
@@ -225,6 +228,8 @@ pub struct Prompt {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActionOutput {
     pub tick: Tick,
+    /// This tick's [`Sense::limit`], for the stamina it costs (`sf_combat`'s sprint and jump).
+    pub limit: crate::MoveLimit,
     pub rule: RuleKey,
     pub slot: Option<SlotKey>,
     pub chain: u8,
@@ -437,7 +442,12 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
 
     // 1. Command: modes.
     let stick_active = cmd.stick.length() > p.deadzone;
-    update_mode(&mut state.mode.mode, cmd, stick_active, sense.refused, swimming);
+    // A load past the adapter's limit refuses the sprint like the gate does (INV7).
+    let mut mode_refused = sense.refused;
+    if !sense.limit.sprint {
+        mode_refused.insert(ActionClass::Sprint);
+    }
+    update_mode(&mut state.mode.mode, cmd, stick_active, mode_refused, swimming);
 
     // 2. Clock.
     state.clock.advance();
@@ -633,6 +643,9 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     if state.clock.rate < RATE_ONE {
         out.intent.desired_velocity *= f32::from(state.clock.rate) / f32::from(RATE_ONE);
     }
+    // The load's speed scale (INV7): every gait, the approach walk and swimming too.
+    out.limit = sense.limit;
+    out.intent.desired_velocity *= sense.limit.speed_scale.clamp(0.0, 1.0);
     let t0 = state.clock.elapsed;
     out.clock = (t0, ClockTime(t0.0.saturating_add(u32::from(state.clock.rate))));
     let fresh = out.started;

@@ -32,6 +32,8 @@ pub struct ItemInfo {
     /// Comparable stats of one piece (damage, armour rating, condition), keyed by
     /// [`StatDef::id`]; columns read them as `stat.<id>`.
     pub stats: Vec<(RecordId, f64)>,
+    /// Who it belongs to, in words (the facts line's last part); `None`: nobody, or the carrier.
+    pub owner: Option<String>,
 }
 
 impl ItemInfo {
@@ -53,13 +55,38 @@ pub enum Better {
     Neither,
 }
 
+/// When a stat shows on the focused item's facts line (under its text, beside weight and value).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Facts {
+    /// Never there (the headline number already carries it).
+    #[default]
+    Never,
+    Always,
+    /// Only while the item's value is below this (a condition: only once worn down).
+    Below(f64),
+}
+
+impl Facts {
+    /// The stat shows on the line at `value`.
+    #[must_use]
+    pub fn shows(self, value: f64) -> bool {
+        match self {
+            Facts::Never => false,
+            Facts::Always => true,
+            Facts::Below(limit) => value < limit,
+        }
+    }
+}
+
 /// A stat the compare panel shows, in display order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StatDef {
     pub id: RecordId,
     /// Fluent key of the label.
     pub label: String,
     pub better: Better,
+    /// Whether it shows on the facts line.
+    pub facts: Facts,
 }
 
 /// Adapter hook: item display data and the game's carry rule.

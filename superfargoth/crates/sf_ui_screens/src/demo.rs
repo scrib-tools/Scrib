@@ -408,6 +408,7 @@ impl Default for DemoCatalog {
             id: id(s),
             label: s.into(),
             better,
+            facts: sf_ui_inventory::Facts::default(),
         };
         Self {
             stats: vec![
@@ -463,6 +464,7 @@ impl ItemCatalog for DemoCatalog {
             model: Some(format!("demo/{category}.mdl")),
             keywords: Vec::new(),
             stats: stats.into_iter().map(|(k, v)| (id(k), v)).collect(),
+            owner: None,
         }
     }
 

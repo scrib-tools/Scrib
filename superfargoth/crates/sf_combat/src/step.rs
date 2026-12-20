@@ -374,7 +374,11 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
     }
     // Jump and sprint cost stamina only while a hostile is near (calm-world movement is free, ER);
     // a sprinting tick drains instead of regenerating.
-    let costs = ctx.movesets.sheets.get(&u.fighter.moveset).map(|s| s.costs).unwrap_or_default();
+    let mut costs = ctx.movesets.sheets.get(&u.fighter.moveset).map(|s| s.costs).unwrap_or_default();
+    // A heavy load makes moving cost more (inventory.md "Weight", INV7: the adapter's `MoveLimit`).
+    let load = u.output.limit.stamina_scale.max(0.0);
+    costs.jump *= load;
+    costs.sprint_per_s *= load;
     if near && u.output.started && u.output.launch.is_some() && costs.jump > 0.0 {
         let d = rules.cost(u.fighter, costs.jump, 1.0);
         u.fighter.vitals.apply(d);

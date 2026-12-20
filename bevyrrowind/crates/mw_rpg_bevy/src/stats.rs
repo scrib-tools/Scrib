@@ -21,8 +21,8 @@
 //!   ([`crate::effects::EFFECTS_BLOB`]) to the overlay when its placement
 //!   leaves R0, never on a reload's discard; [`persist_actor_stats`] writes the same into the
 //!   save's overlay copy. An untouched NPC re-initialises from its record.
-//! - **Inputs**: `is_player`; `carried` is 0 until inventories have weight (TODO(stats S5+):
-//!   the loadout's weight; containers carry none yet). `combatant` is kept by the combat vitals glue
+//! - **Inputs**: `is_player`; the host player's `carried` follows its bag ([`feed_carried`], INV7: every
+//!   piece, worn included; NPCs carry 0 until their inventories weigh). `combatant` is kept by the combat vitals glue
 //!   (`mw_player_bevy::vitals`, S5): set while a `Combatant` links the sheet.
 
 use std::sync::{Arc, PoisonError};
@@ -162,6 +162,37 @@ pub fn game_table(db: &RecordDb) -> Result<MwTable, mw_stats::MwTableError> {
 }
 
 /// The player's inputs (`carried`: see the module docs).
+/// The weight `loadout` carries: every piece, worn included (Bethesda's rule, the catalog's default
+/// `carried_weight`; inventory.md "Weight").
+pub fn carried_weight(db: &RecordDb, loadout: &sf_rpg::Loadout) -> f32 {
+    #[allow(clippy::cast_precision_loss)] // counts far below 2^24
+    loadout.inventory().stacks().iter().map(|s| crate::inventory_ui::item_info(db, &s.item).weight * s.count as f32).sum()
+}
+
+/// The host player's `Inputs::carried` follows its bag (INV7): on a changed RPG state or a new sheet
+/// (a load). The sheet's `Role::Encumbrance` derives from it at the next tick.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub fn feed_carried(
+    rpg: Option<Res<crate::dialogue::Rpg>>,
+    records: Option<Res<crate::inventory::ItemRecords>>,
+    live: Option<Res<mw_boot_bevy::hot_reload::LiveRecords>>,
+    mut players: Query<(&PlayerCharacter, &mut Stats)>,
+) {
+    let (Some(rpg), Some(records)) = (rpg, records) else { return };
+    let changed = rpg.is_changed() || live.as_ref().is_some_and(DetectChanges::is_changed);
+    let db = live.as_ref().map_or(&*records.0, |l| &*l.0);
+    let mut weight = None;
+    for (player, mut stats) in &mut players {
+        if player.key != HOST_KEY || !(changed || stats.is_added()) {
+            continue;
+        }
+        let w = *weight.get_or_insert_with(|| carried_weight(db, &rpg.state.pc.loadout));
+        if stats.inputs.carried.to_bits() != w.to_bits() {
+            stats.inputs.carried = w;
+        }
+    }
+}
+
 fn player_inputs() -> Inputs {
     Inputs { is_player: true, ..Inputs::default() }
 }
@@ -190,7 +221,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     app.insert_resource(StatTableRes(Arc::new(table.table.clone())))
         .insert_resource(StatRules(rules.clone()))
         .insert_resource(stats.clone())
-        .add_systems(FixedUpdate, attach_actor_stats.before(EffectSystems::Commands).before(StatSystems::Apply));
+        .add_systems(FixedUpdate, attach_actor_stats.before(EffectSystems::Commands).before(StatSystems::Apply))
+        .add_systems(FixedUpdate, feed_carried.before(StatSystems::Apply));
     crate::effects::add(app, &fx_db);
     let owner = StatOwner::Player(HOST_KEY);
     let character = new_player(app.world_mut(), &stats, &rules, owner);

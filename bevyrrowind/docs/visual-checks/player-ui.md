@@ -498,6 +498,23 @@ Also (slice C): the Character view opens on "All" (whole body, the marker on it,
 Look: I, then T and back several times (also with the keys); click Head, then an item; right click a worn slot; X; Kit, Stage, Background. Not seen by the builder.
 Questions: white flash gone both ways; row you are in clear; click on a slot and the quick take-off feel right; which background; the character looks alive, its gestures (empty hands, every 9-18 s; kit, Stage: Living idle on/off, Wait between gestures) neither too rare nor too many; does "All" feel right as the start of the Character view (grid size, the missing group names)?
 
+### INV-3: the focused item's facts line (`cargo dev scene level-inventory`, 12:00, default flags)
+Run 1 (2026-12-20), a held *More* on V: owner "not sure having a specific button to compare is good practice"; V also throws a ball (`mw_walkers_bevy/src/physics.rs:891`). Removed; run 2 below.
+- Kind: test scene, awaiting owner (2026-12-20, run 2). Open the inventory (I, pad Y); Bag view.
+- Do: focus the second dagger, then a potion, then a piece of armour; try the Character view (T) with an item focused.
+- Look for: under the item's line, small: Weight and Value (Condition too on a worn-down weapon or armour); no key, nothing to hold.
+- Reach: `sf_ui_screens` `carry_facts_line_follows_the_focus`; rows `inv.stat` (`facts`) in `records/inventory.ron`.
+- Questions: (1) Are weight and value readable without getting in the way? (2) Does the line follow the focus? (3) Is it there in the Character view too?
+
+### INV-7: carried weight counts (`cargo dev scene level-inventory`, 12:00, default flags)
+Passed (owner 2026-12-20: "impossible to sprint when overloaded. default speed when overloaded is fine"). Not seen: the band between heavy and the limit ("Fill to heavy" was not in that build: `no action "fill_heavy"`).
+- Kind: test scene (`levels/inventory.ron`, kit `inventory.kit.ron`), awaiting owner (2026-12-20). Insert opens the panel; Pack has "Fill past capacity" and three sliders (heavy from, stamina cost at the limit, slowest over the limit).
+- Do: open the inventory (I, pad Y): the load bar shows weight / limit. Close, walk, run and hold Sprint. Panel: Fill past capacity, then the inventory again (bar over the limit), then walk, run and try to sprint; move the "Slowest" slider.
+- Look for: before filling, nothing changes; filled far past the limit the body runs at the floor speed (0.3) and Sprint only runs. Stamina cost shows only near a hostile (sprint and jump), not in this room.
+- Reach: `mw_rpg_bevy` `adding_an_item_to_the_bag_changes_the_players_load`, `mw_player_bevy` `the_players_load_limits_its_body_and_the_floor_tunable_changes_it`; the fill row is `level::inventory_lab` `fill`.
+- Also: press "Fill to heavy" (Pack), then run and sprint: the load sits between the heavy ratio and the limit, so sprint costs more stamina near hostiles but is not refused and the body is not slowed (move "Heavy from" to see the band).
+- Questions: (1) Does the bar show your load against a limit, and fill past it after the button? (2) Over the limit, is Sprint refused and the body clearly slower? (3) Does the "Slowest" slider change the speed while you walk?
+
 ### INV-W5: drag and drop in the Character view (`cargo dev scene level-inventory`, 12:00, default flags)
 Confirmed (owner 2026-12-16: "everything is perfect"). Press I, then T. Drag from the All list onto the body and onto a slot icon (lit slots, body glow); drag a worn piece off a slot icon and off the body back onto the list (weapon, shield, ring, torch); BG-313: opened with the weapon put away, it is in the hand with its stance, also in the Weapon slot's close-up (now further back); Insert, Stage: Background. Known defects, `docs/bugs.md`: none known (the torch is fixed; a list drag beside the body wears too, owner 2026-12-16).
 Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pairs of boots, a robe, a shield, a torch and three rings.
