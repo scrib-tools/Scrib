@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flora generation: what to build our tree tool on (2026-12-20)</title>
+<style>
+  body { font: 15px/1.55 system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fbfaf7; }
+  h1 { font-size: 1.5rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; border-bottom: 1px solid #ddd; padding-bottom: .2rem; }
+  .sub { color: #666; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: 14px; }
+  th, td { border: 1px solid #ddd; padding: .35rem .5rem; vertical-align: top; text-align: left; }
+  th { background: #f0eee8; }
+  .v { font-weight: 600; }
+  .base { color: #0a6b2e; } .port { color: #7a5a00; } .skip { color: #888; }
+  .box { background: #fff; border: 1px solid #ddd; border-left: 4px solid #0a6b2e; padding: .6rem .9rem; margin: 1rem 0; }
+  code { font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Flora generation: what to build our tree tool on</h1>
+<p class="sub">2026-12-20. Two research passes: open generators on GitHub (including the three you named), then SpeedTree, Unreal's vegetation editor, papers, Blender tools and strange flora. Code was read; nothing was built or looked at. Sourced notes: <code>superfargoth/docs/research/flora-gen-sweep-{a,b}-2026-12-20.md</code>.</p>
+
+<div class="box">
+<b>Answer.</b> Start from <a href="https://github.com/arbrume/arbrume">Arbrume</a>. It is Rust under our exact licence (GPL-3.0-or-later). Species are text files: 46 of them, including kelp, sea fans, corals, sponges, ferns, palms, vines and willows. It bakes wind into the vertices, builds its own detail levels and far impostors, and gives the same plant from the same seed. It is one author's young project, so the first step is to look at what it makes before committing to it. Take ideas from the others: Telperion for wind physics and collision, AstrobotanyJS and Infinigen for mushrooms and reef life.
+</div>
+
+<h2>The bar: what SpeedTree and Unreal do</h2>
+<ul>
+  <li><b>SpeedTree:</b> node-based generators. Wind in three levels: the whole tree, one or two branch levels, and leaf ripple. It also exports detail levels with smooth blending, a far billboard, texture atlases and colour variation, to Unreal, Unity, FBX and USD.</li>
+  <li><b>Unreal 5.7/5.8 vegetation editor (experimental):</b> plants grow toward light and against gravity, and branches can be grafted. It exports wind data, and its output is one Nanite asset with voxels at distance. Its wind blows in one global direction and the player can't collide with the plants.</li>
+  <li><b>Neither shows seasons or growth stages in its docs,</b> so we define those ourselves.</li>
+</ul>
+
+<h2>The three repos you named</h2>
+<table>
+<tr><th>Project</th><th>What it is</th><th>Verdict</th></tr>
+<tr><td><a href="https://github.com/DanielKillenberger/telperion">Telperion</a><br>MIT, Rust, very active</td>
+<td>The most realistic of the three: about 460 traits per species in text files, though only 11 trees and palms exist. Branches sway under a physical wind model, and it fits capsule colliders. It has no detail levels or far impostors.</td>
+<td class="v port">Port its wind solver, capsule colliders and export layout</td></tr>
+<tr><td><a href="https://github.com/AdamJSturrock/AstrobotanyJS">AstrobotanyJS</a><br>MIT, JavaScript, 3 days old</td>
+<td>A huge range of strange forms: reefs, kelp, corals, mushrooms and alien plants. Each of its 421 plant families is JavaScript code, so a new form means new code. Its wind is a baked animation clip.</td>
+<td class="v port">Mine its reef, kelp and mushroom recipes for Morrowind's oddities</td></tr>
+<tr><td><a href="https://github.com/N1ades/botanica-studio">botanica-studio</a><br>MIT, Rust, 1 day old</td>
+<td>156 presets, all written as Rust code. Its own readme rates its realism at about 2.5 out of 10, and it relies on third-party samples whose provenance is unclear.</td>
+<td class="v skip">Use its species list as a checklist only</td></tr>
+</table>
+
+<h2>The others that matter</h2>
+<table>
+<tr><th>Project</th><th>Why</th><th>Verdict</th></tr>
+<tr><td><a href="https://github.com/arbrume/arbrume">Arbrume</a> (GPL-3.0, Rust)</td><td>Species files, baked wind (the Habel 2009 scheme: four branch levels plus leaf flutter), its own detail levels, far impostors, seeded generation and a command-line batch tool. Gaps: collision shapes, seasons, mushrooms.</td><td class="v base">Base</td></tr>
+<tr><td><a href="https://github.com/princeton-vl/infinigen">Infinigen</a> (BSD-3, needs Blender)</td><td>Seeded generators for corals (11 kinds), mushrooms, cacti, kelp and seaweed, plus a space-colonisation tree.</td><td class="v port">Reference for strange flora, or an offline Blender bake</td></tr>
+<tr><td><a href="https://github.com/MaximeHerpin/modular_tree">Modular Tree</a> (GPL-3, Blender)</td><td>Tree presets and an export of Unreal's per-branch pivot data (Pivot Painter 2).</td><td class="v port">Port idea (pivot data)</td></tr>
+<tr><td><a href="https://github.com/HonorCodes/tree-crafter">tree-crafter</a> (MPL-2.0, Rust)</td><td>A clean written output contract: sway weight and phase, three body detail levels, a shadow stand-in, a merged far crown. Its licence lets us use the contract, not the code.</td><td class="v port">Port the contract</td></tr>
+<tr><td>SeedThree, cosmo_tree_gen and others</td><td>They only run in a browser or in Godot, or their species are code.</td><td class="v skip">Skip</td></tr>
+</table>
+
+<h2>How the strange flora fits</h2>
+<ul>
+  <li><b>Branching forms</b> (mushroom-tree stalks, mangrove roots, ash-land shrubs, branching coral) use the same skeleton grower as trees.</li>
+  <li><b>Blobs</b> (mushroom caps, brain coral, cacti) are grown or sculpted surfaces on a short skeleton. Infinigen has working recipes for each.</li>
+  <li><b>Fronds</b> (kelp, seagrass) are a stem plus strips. Arbrume already has kelp, sargassum and seagrass species.</li>
+  <li><b>Underwater sway</b> reuses the same wind data, driven by the current and a slow wave.</li>
+</ul>
+
+<h2>Gaps no project covers</h2>
+<ul>
+  <li><b>Seasons and growth stages.</b> We design these ourselves.</li>
+  <li><b>Collision shapes in a GPL pipeline.</b> Telperion's capsule fitting is the idea to port.</li>
+  <li><b>Mushrooms as a first-class form.</b> Infinigen and AstrobotanyJS are the references.</li>
+</ul>
+
+<h2>Proposed first step</h2>
+<p>One look before anything else:</p>
+<ul>
+  <li>Build Arbrume's command-line tool.</li>
+  <li>Generate kelp, fern, palm and oak with three detail levels and wind.</li>
+  <li>You look at them in a viewer.</li>
+</ul>
+<p>If they hold up, the tree-tool slice starts from Arbrume. Its job is to wire the output into our wind, add collision shapes, and add mushroom and Morrowind species as files. If they don't, Telperion's growth model becomes the base instead.</p>
+</body>
+</html>
