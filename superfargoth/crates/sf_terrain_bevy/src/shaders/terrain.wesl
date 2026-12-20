@@ -3,7 +3,7 @@
 // clustered lights, fog and atmosphere match every other object.
 
 import super::common;
-import super::common::{MIN_LOD, DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at, pf, P_GROUND_SAND};
+import super::common::{MIN_LOD, DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, DEBUG_PROBE, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at, pf, P_GROUND_SAND};
 import super::surface::terrain_surface;
 import super::far_shadow::far_shadow_term;
 // C4: the Swash sand look on sand layers (`terrain_sand.wesl` verbatim, `terrain_sand_fit.wesl` its glue).
@@ -286,12 +286,16 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     pbr.directional_shadow_factor = far.factor;
     pbr.world_position = far.position;
     var color = apply_pbr_lighting(pbr);
-    // C4: sand layers take Swash's sand look (`sand_shade` + `sand_shadeFilm` on our sun, sky, shadow and ambient),
-    // blended by their share of the drawn surface; off (`terrain.sand_look.enabled`) or on other layers the
-    // terrain's own shading stays.
+    // `DEBUG_PROBE`: the sand look's applied weight (w of the probe).
+    var probe_sand_look = 0.0;
+    // C4: sand layers take Swash's sand look (`sand_shade` + `sand_shadeFilm` on our sun, sky, shadow and ambient)
+    // inside the ground window only, blended by their share of the drawn surface times the window's weight
+    // (`domain_mask` x fade, so the look fades into the layer texture over the window's last 3 m). Outside the window,
+    // with no window, off (`terrain.sand_look.enabled`) or on other layers the terrain's own shading and layer
+    // textures stay: Swash simulates and shades its sand in its square only.
 @if(SAND_LOOK) {
     let sand_env = pf(P_GROUND_SAND);
-    let sand_w = s.sand;
+    let sand_w = s.sand * common::ground_window_uv(xz).x;
     if sand_w > 0.0 && sand_env.z > 0.5 {
         let sea = sand_env.x;
         let state = terrain_sand_fit::sand_state_at(xz, wxz, wpos.y, sea);
@@ -341,12 +345,17 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
         let base = sand_shade(look.surface, look.normal, eye, sun_dir, sun_light, sky_light, sky_mirror, s.ao);
         let lit = sand_shadeFilm(look.film, base, look.skin, eye, sun_dir, sun_light, film_mirror);
         color = vec4<f32>(mix(color.rgb, view.exposure * lit, sand_w), color.a);
+        probe_sand_look = sand_w;
     }
 }
     pbr.world_position = in.world_position;
     if (debug & DEBUG_WIREFRAME) != 0u {
         let line = 1.0 - smoothstep(0.5, 1.5, edges);
         color = vec4<f32>(mix(color.rgb, vec3<f32>(0.0), line * 0.85), color.a);
+    }
+    // Numbers, not a look (terrain.md "Verification"): near share, splat weight sum, sand layer share, sand look weight.
+    if (debug & DEBUG_PROBE) != 0u {
+        return vec4<f32>(s.probe.xyz, probe_sand_look);
     }
     return main_pass_post_lighting_processing(pbr, color);
 }

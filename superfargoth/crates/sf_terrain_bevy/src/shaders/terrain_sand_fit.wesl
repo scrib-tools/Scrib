@@ -37,7 +37,8 @@ fn sand_far_state(xz: vec2<f32>, y: f32, sea: f32) -> vec4<f32> {
 }
 
 // The sand state (moisture, film, ripple strength, packing) at render-space XZ `xz` (world XZ `wxz`, height `y`):
-// the window's state blended with Swash's dry far state by the window's weight, the far state alone outside it.
+// the window's state blended with Swash's dry far state by the window's weight (the look itself draws only where
+// that weight is above 0, `terrain.wesl`), the far state alone outside it.
 fn sand_state_at(xz: vec2<f32>, wxz: vec2<f32>, y: f32, sea: f32) -> vec4<f32> {
   let far = sand_far_state(wxz, y, sea);
   let f = pf(P_GROUND);

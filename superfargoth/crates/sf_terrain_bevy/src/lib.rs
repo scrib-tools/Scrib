@@ -176,7 +176,8 @@ pub struct TerrainSettings {
     pub detail_displacement_m: f32,
     /// Layer 3's ground window draws its delta into the terrain ([`TERRAIN_GROUND_WINDOW`]); off, the layer is flat.
     pub ground_window_enabled: bool,
-    /// Sand layers take Swash's sand look ([`TERRAIN_SAND_LOOK`], C4); off, they draw their layer textures.
+    /// Sand layers inside the ground window take Swash's sand look ([`TERRAIN_SAND_LOOK`], C4); off, and everywhere
+    /// outside the window, they draw their layer textures.
     pub sand_look_enabled: bool,
     /// Culling margin either way for the ground window's delta, meters ([`TERRAIN_GROUND_WINDOW_MARGIN_M`]).
     pub ground_window_margin_m: f32,
@@ -419,7 +420,7 @@ pub const TERRAIN_GROUND_WINDOW_MARGIN_M: Def<f32> = def!(float "terrain.ground_
 /// `terrain.sand_look.enabled`: [`TerrainSettings::sand_look_enabled`] (`shore-sim.md` C4). Live: off draws sand
 /// layers with their terrain layer textures (the A/B arm).
 pub const TERRAIN_SAND_LOOK: Def<bool> = def!(bool "terrain.sand_look.enabled" = true)
-    .help("Sand layers (layer surface type sand) take Swash's sand look (grain, ripples, moisture, film); off: the layer's own textures")
+    .help("Sand layers (layer surface type sand) inside the shore's ground window take Swash's sand look (grain, ripples, moisture, film); off, and outside the window: the layer's own textures")
     .source(Source::Owner("2026-12-19: Swash sand look in the terrain material on sand layers (shore-sim.md C4)"))
     .lifetime(Lifetime::Live);
 
@@ -753,6 +754,9 @@ pub struct TerrainDebug {
     pub raw_layers: bool,
     /// RO-16: no env-map specular on the terrain alone (diffuse and the other lobes stay).
     pub no_env_specular: bool,
+    /// Numbers instead of a look, for GPU tests that read a pixel back: (splat share `near`, splat weight sum, sand
+    /// layer share, sand look weight) as the colour, unlit (`terrain.wesl` `DEBUG_PROBE`).
+    pub probe: bool,
 }
 
 /// The view that drives selection, morphing and residency. One per app.
@@ -843,6 +847,8 @@ pub struct TerrainStats {
     pub update_ms: f32,
     /// Height levels resident on the GPU.
     pub height_levels: u32,
+    /// Layer (splat) levels resident on the GPU: none, and no layer texture draws anywhere.
+    pub layer_levels: u32,
     /// The clipmaps fill on the GPU (`gpu_fill`); then the tiles above are the CPU twin's.
     pub gpu_fill: bool,
     /// GPU fill so far: pieces and texels dispatched, frames that dispatched (cumulative).
@@ -922,7 +928,7 @@ impl Plugin for TerrainPlugin {
                 PostUpdate,
                 // `update_far_map` runs before `update_terrain` so `FarShadowMap::params`
                 // tracks any `TerrainOrigin` shift before `update_terrain` writes `P_FAR` (SH-11).
-                (setup_terrain, far_map::update_far_map, update_terrain, sync_layers_map, blend::sync_source)
+                (setup_terrain, attach_sand_maps, far_map::update_far_map, update_terrain, sync_layers_map, blend::sync_source)
                     .chain()
                     .in_set(TerrainSystems::Update),
             );
@@ -941,6 +947,31 @@ impl Plugin for TerrainPlugin {
                 // Before any view renders (the camera driver runs in `Render`).
                 .add_systems(RenderGraph, (gpu_fill::run, sand_maps::run).in_set(RenderGraphSystems::Begin));
         }
+    }
+}
+
+/// C4: makes the sand look's maps when the first ground window is framed (a writer runs, `GroundWindow::frame`)
+/// and the look is on, and gives them to the terrain materials; the render world then bakes them once. The look
+/// waits for that bake (`update_terrain`: `P_GROUND_SAND.z` stays 0 until `SandMaps::ready`). A world without a
+/// shore never allocates them.
+fn attach_sand_maps(
+    ground_window: Res<GroundWindow>,
+    settings: Res<TerrainSettings>,
+    mut sand_maps: ResMut<SandMaps>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<TerrainMaterial>>,
+) {
+    if sand_maps.created || ground_window.frame.is_none() || !settings.sand_look_enabled {
+        return;
+    }
+    let maps = sand_maps.ensure(&mut images);
+    for (_, m) in materials.iter_mut() {
+        m.sand_grain_color = maps.grain_color.clone();
+        m.sand_grain_shape = maps.grain_shape.clone();
+        m.sand_detail_color = maps.detail_color.clone();
+        m.sand_detail_shape = maps.detail_shape.clone();
+        m.sand_noise = maps.noise.clone();
+        m.sand_ripple = maps.ripple.clone();
     }
 }
 
@@ -1227,7 +1258,7 @@ fn setup_terrain(
     mut shaders: ResMut<Assets<Shader>>,
     mut heights_map: ResMut<TerrainHeightsMap>,
     mut ground_window: ResMut<GroundWindow>,
-    mut sand_maps: ResMut<SandMaps>,
+    sand_maps: Res<SandMaps>,
     mut field_rev: Local<u64>,
 ) {
     // The old state's patches and the query tiles it put in `TerrainHeightsMap` (edits stay).
@@ -1305,8 +1336,10 @@ fn setup_terrain(
     let ground_wet = images.add(wet_image());
     ground_window.delta = ground_delta.clone();
     ground_window.wet = ground_wet.clone();
-    // C4: the sand look's baked maps (made once; the render world bakes them on its first Begin).
-    let maps = sand_maps.ensure(&mut images);
+    // C4: the sand look's baked maps, once a shore's ground window exists (`attach_sand_maps`; ~100 MiB with mips
+    // and a bake): until then the material binds Bevy's fallback image, which the look never reads (it draws only
+    // inside the window).
+    let maps = if sand_maps.created { sand_maps.handles.clone() } else { SandMapHandles::default() };
     let ground = TerrainMaterial {
         params: params.clone(),
         heights: heights.clone(),
@@ -1788,7 +1821,7 @@ fn update_terrain(
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut edited: MessageReader<TerrainEdited>,
     camera: Query<TerrainView, With<TerrainCamera>>,
-    (shading, mut shadings): (Res<TerrainLayerShading>, Local<Vec<sf_terrain::LayerShading>>),
+    (shading, mut shadings, sand_maps): (Res<TerrainLayerShading>, Local<Vec<sf_terrain::LayerShading>>, Res<SandMaps>),
 ) {
     let Some(mut state) = state else {
         if height_windows_out.active {
@@ -2102,7 +2135,8 @@ fn update_terrain(
                 | (u32::from(debug.no_specular) * params::DEBUG_NO_SPECULAR)
                 | (u32::from(debug.no_indirect) * params::DEBUG_NO_INDIRECT)
                 | (u32::from(debug.raw_layers) * params::DEBUG_RAW_LAYERS)
-                | (u32::from(debug.no_env_specular) * params::DEBUG_NO_ENV_SPECULAR);
+                | (u32::from(debug.no_env_specular) * params::DEBUG_NO_ENV_SPECULAR)
+                | (u32::from(debug.probe) * params::DEBUG_PROBE);
         p.0[params::P_MISC] = [
             (o_abs.x.rem_euclid(1024.0) as f32).to_bits(),
             (o_abs.z.rem_euclid(1024.0) as f32).to_bits(),
@@ -2149,7 +2183,9 @@ fn update_terrain(
     });
     let gw_prev = if settings.ground_window_enabled { state.ground_prev } else { None };
     let gw_env = ground_window.as_ref().map_or((0.0, 0.0), |g| (g.sea_level, g.time));
-    set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, settings.sand_look_enabled));
+    // The look draws once its maps are baked (`attach_sand_maps`).
+    let sand_look = settings.sand_look_enabled && sand_maps.created && sand_maps.ready.load(Ordering::Relaxed);
+    set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, sand_look));
     state.ground_prev = gw_now;
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
         let shading = shadings.get(n).copied().unwrap_or_default();
@@ -2177,6 +2213,7 @@ fn update_terrain(
         select_ms,
         update_ms: started.elapsed().as_secs_f32() * 1e3,
         height_levels: mask(&state.height_windows).count_ones(),
+        layer_levels: mask(&state.layer_windows).count_ones(),
         gpu_fill: state.gpu.is_some(),
         gpu_pieces: state.gpu.as_ref().map_or(0, |g| g.counters.pieces.load(Ordering::Relaxed)),
         gpu_texels: state.gpu.as_ref().map_or(0, |g| g.counters.texels.load(Ordering::Relaxed)),
@@ -2345,7 +2382,8 @@ mod tests {
         assert_eq!(slot("P_GROUND_AXES"), params::P_GROUND_AXES);
         assert_eq!(slot("P_GROUND_PREV"), params::P_GROUND_PREV);
         assert_eq!(slot("P_GROUND_PREV_AXES"), params::P_GROUND_PREV_AXES);
-        assert_eq!(params::SLOTS, params::P_GROUND_PREV_AXES + 1);
+        assert_eq!(slot("P_GROUND_SAND"), params::P_GROUND_SAND);
+        assert_eq!(params::SLOTS, params::P_GROUND_SAND + 1);
         assert_eq!(slot("LAYER_TRIPLANAR"), usize::try_from(params::LAYER_TRIPLANAR).unwrap());
         assert_eq!(slot("LAYER_PLAIN"), usize::try_from(params::LAYER_PLAIN).unwrap());
         assert_eq!(slot("HEIGHT_LEVELS"), HEIGHT_LEVELS);
@@ -2360,6 +2398,7 @@ mod tests {
             ("DEBUG_NO_INDIRECT", params::DEBUG_NO_INDIRECT),
             ("DEBUG_RAW_LAYERS", params::DEBUG_RAW_LAYERS),
             ("DEBUG_NO_ENV_SPECULAR", params::DEBUG_NO_ENV_SPECULAR),
+            ("DEBUG_PROBE", params::DEBUG_PROBE),
         ] {
             assert_eq!(slot(name), usize::try_from(bit).unwrap(), "{name}");
         }

@@ -77,6 +77,8 @@ pub const DEBUG_RAW_LAYERS: u32 = 32;
 /// RO-16: no env-map specular on the terrain alone (specular occlusion 0; diffuse, sun, lamp and
 /// flat-ambient specular stay).
 pub const DEBUG_NO_ENV_SPECULAR: u32 = 64;
+/// Numbers instead of a look (GPU tests): the fragment writes its splat and sand probe (`TerrainDebug::probe`).
+pub const DEBUG_PROBE: u32 = 128;
 
 /// Builder over the slot array.
 pub struct Params(pub Vec<[u32; 4]>);

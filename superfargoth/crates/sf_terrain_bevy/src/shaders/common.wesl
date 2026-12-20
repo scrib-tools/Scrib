@@ -107,6 +107,7 @@ const DEBUG_NO_SPECULAR: u32 = 8u;
 const DEBUG_NO_INDIRECT: u32 = 16u;
 const DEBUG_RAW_LAYERS: u32 = 32u;
 const DEBUG_NO_ENV_SPECULAR: u32 = 64u;
+const DEBUG_PROBE: u32 = 128u;
 
 fn pf(i: u32) -> vec4<f32> {
     return bitcast<vec4<f32>>(params[i]);

@@ -189,8 +189,9 @@ with the water outside it by that weight, the same blend the clipmap's `surface_
   `common.wesl:17`). `sf_shore_bevy` publishes sand height minus bed and the sand's state. Shallow changes stay
   render-only (terrain.md accepts ~8 cm for detail displacement).
 - **Look** (C4): terrain layers whose `surface` is sand get Swash's sand shading (`render/materials/sand.wgsl`, verbatim
-  maths, the ripple-phasor NaN fix of `339d120`), state (wet, film, ripples, packing) from `GroundWindow`; outside the
-  window the dry `bed_farState` look plus our existing wet layer. As built 2026-12-19: `LayerShading::surface`
+  maths, the ripple-phasor NaN fix of `339d120`), state (wet, film, ripples, packing) from `GroundWindow`; only inside
+  the window (weight `domain_mask` x fade; 2026-12-20: drawn everywhere it replaced every sand layer's texture), the
+  layer textures elsewhere; the maps are made when the first window is framed. As built 2026-12-19: `LayerShading::surface`
   (`SurfaceLook::Sand`) carries `TerrainLayer.surface` into the layer flag word (filled by the game's
   `mw_environment_bevy::terrain_shading::layer_shadings` from `mw_world::terrain::surface_for`, no re-bake); the six
   maps are baked once in the render world (`sf_terrain_bevy/src/sand_maps.rs`, `shaders/sand_bake.wesl`); the look's
