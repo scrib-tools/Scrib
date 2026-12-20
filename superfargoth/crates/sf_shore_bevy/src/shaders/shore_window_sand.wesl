@@ -3,7 +3,7 @@
 // cleared. Bindings (group 0): 0 SandParams, 1 the sand-cell strip rect (x0, y0, x1, y1; exclusive end), 2 the scene
 // map, 3 its sampler, 4 height out (r32float), 5 state out (rgba16float), 6 hidden out (rg32float).
 
-import package::shaders::shore_sand_common::{SandParams, sandsim_restingTable, sandsim_band};
+import package::shaders::shore_sand_common::{SandParams, sandsim_restingTable, sandsim_band, sandsim_onGround};
 import package::shaders::shore_noise::gnoise;
 
 @group(0) @binding(0) var<uniform> P: SandParams;
@@ -28,12 +28,14 @@ fn init_rect(@builtin(global_invocation_id) id: vec3<u32>) {
   let shore = textureSampleLevel(sceneTex, smp, uv, 0.0).y;
   textureStore(heightOut, vec2<i32>(c), vec4<f32>(y, 0.0, 0.0, 0.0));
   // The last high waves left a damp band with an uneven edge.
-  let edge = y - P.seaLevel + 0.05 * gnoise(p * 0.9 + 4.0) + 0.02 * gnoise(p * 3.1);
+  // Ours: the patterns at the spot's world place (`sandsim_onGround`), as `init` and `evolve` draw them.
+  let at = sandsim_onGround(P, p);
+  let edge = y - P.seaLevel + 0.05 * gnoise(at * 0.9 + 4.0) + 0.02 * gnoise(at * 3.1);
   let below = smoothstep(0.02, -0.02, y - P.seaLevel);
   let ripples = max(smoothstep(0.05, 0.3, edge), 0.85 * smoothstep(0.35, 1.0, P.seaLevel - y));
   // Above it the damp band that the ground water holds, as evolve keeps it.
   let table = min(sandsim_restingTable(P.seaLevel, shore), max(y, P.seaLevel));
-  let band = sandsim_band(y - table - uneven(p));
+  let band = sandsim_band(y - table - uneven(at));
   textureStore(stateOut, vec2<i32>(c), vec4<f32>(max(max(0.74 * smoothstep(0.42, 0.20, edge), below), band), below, ripples, 0.0));
   textureStore(hiddenOut, vec2<i32>(c), vec4<f32>(0.0));
 }

@@ -2148,6 +2148,11 @@ fn solve(
     *moved_slot = false;
     let Some(solver) = solver_slot.as_mut() else { return };
     let mut sand = sand_slot.as_mut().filter(|_| sand_on);
+    // The grid's place in the world for the sand's ground patterns (`SandParams::world`), before the reset, a move's
+    // strip init and the step read it: this frame's grid frame, the one a move lands on.
+    if let Some(s) = sand.as_deref_mut() {
+        s.world = crate::sand::sand_world(&grid_frame);
+    }
     // The sand's reset before anything this frame reads its height: the water's `prepare` takes the sand height as
     // its bed, so a reset encoded after the water (where the step goes) let a water reset on the same frame read the
     // zero-filled texture, a bed at 0 m and no water over the shelf. Its own submit, ahead of the frame's encoder (a

@@ -945,6 +945,7 @@ impl Plugin for TerrainPlugin {
         load_shader_library!(app, "shaders/blend.wesl");
         // C4: the Swash sand look (verbatim library + its glue) and the startup bake of its maps.
         load_shader_library!(app, "shaders/terrain_sand.wesl");
+        load_shader_library!(app, "shaders/terrain_sand_far.wesl");
         load_shader_library!(app, "shaders/terrain_sand_fit.wesl");
         embedded_asset!(app, "shaders/terrain.wesl");
         embedded_asset!(app, "shaders/terrain_prepass.wesl");

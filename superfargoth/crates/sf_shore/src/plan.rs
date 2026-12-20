@@ -184,6 +184,8 @@ impl ShorePlanner {
             mover_count: 0,
             excess_wide: transit_side(size) as i32,
             settle: u32::from(std::mem::replace(&mut self.sand_settle, false)),
+            // The render world places the grid (`SandGpu::world`).
+            world: crate::sand::SAND_WORLD_LOCAL,
         };
         FramePlan { dx: dx as f32, steps, dt: step.dt as f32, time_step: step, drift, swell_gain: self.swell_gain as f32, reset, params, swells, sand }
     }

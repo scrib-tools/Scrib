@@ -6,6 +6,16 @@ struct SandParams {
   domain: f32, size: f32, dx: f32, dt: f32, seaLevel: f32, filmTime: f32, transport: f32, levelling: f32,
   scour: f32, recovery: f32, pace: f32, reach: f32, wake: f32, frame: u32, wakeAll: u32,
   mapX: f32, mapZ: f32, mapHalf: f32, bodies: u32, moverCount: u32, excessWide: i32, settle: u32,
+  // Ours (Swash's square never moves): the grid in the world, `sf_shore` `SandParams::world`.
+  worldX: f32, worldZ: f32, axisXx: f32, axisXz: f32, axisZx: f32, axisZz: f32,
+}
+
+// Ours: world XZ of grid point `p` (metres from the grid's centre along its axes). The patterns that belong to the
+// ground (the damp band's uneven edge, where it dries sooner, the start state's damp edge) are drawn here, so a
+// spot keeps them when the moving window steps and they match the terrain's far state beyond the square
+// (`sf_terrain_bevy` `terrain_sand_far.wesl`). Swash draws them at `p`, its square being the world.
+fn sandsim_onGround(prm: SandParams, p: vec2f) -> vec2f {
+  return vec2f(prm.worldX, prm.worldZ) + vec2f(prm.axisXx, prm.axisXz) * p.x + vec2f(prm.axisZx, prm.axisZz) * p.y;
 }
 //
 // state: x = moisture 0..1, y = film 0..1, z = ripple amplitude 0..1, w = packing -1..1: positive is

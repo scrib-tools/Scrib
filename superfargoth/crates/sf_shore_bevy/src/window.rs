@@ -454,7 +454,7 @@ pub(crate) fn encode_shift(
     // Sand: cell init, origin/seepage bake and ground fill on the entering strips.
     if let (Some(sand), Some(pipes), Some((ms, mo, mg))) = (sand, pipelines.sand, sand_shifts) {
         let domain = params.dx * cells as f32;
-        let sand_params = SandParams::reset(domain, sand.cells, params.sea_level);
+        let sand_params = SandParams::reset(domain, sand.cells, params.sea_level).with_world(sand.world);
         let sp_buf = uniform(device, queue, "shore.shift.sand", &sand_params.to_bytes());
         let height_view = &sand.height_views[usize::from(sand.height_read)];
         let sand_state_view = &sand.state_views[usize::from(sand.state_read)];

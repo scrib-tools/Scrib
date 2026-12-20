@@ -388,6 +388,7 @@ fn sand_params_have_swash_offsets_and_sizes() {
         domain: 72.0, size: 1024.0, dx: 0.070_312_5, dt: 0.016, sea_level: 0.0, film_time: 6.0, transport: 1.0,
         levelling: 0.3, scour: 1.0, recovery: 900.0, pace: 1.0, reach: 0.28, wake: 0.9, frame: 7, wake_all: 1,
         map_x: 0.0, map_z: 0.0, map_half: 0.0, bodies: 1, mover_count: 0, excess_wide: 256, settle: 1,
+        world: [10.0, -20.0, 0.6, 0.8, -0.8, 0.6],
     };
     let b = p.to_bytes();
     assert_eq!(b.len(), SAND_PARAMS_SIZE);
@@ -400,6 +401,8 @@ fn sand_params_have_swash_offsets_and_sizes() {
     assert_eq!(u32::from_le_bytes(b[72..76].try_into().unwrap()), 1);
     assert_eq!(i32::from_le_bytes(b[80..84].try_into().unwrap()), 256);
     assert_eq!(u32::from_le_bytes(b[84..88].try_into().unwrap()), 1);
+    assert_eq!(f32::from_le_bytes(b[88..92].try_into().unwrap()), 10.0);
+    assert_eq!(f32::from_le_bytes(b[108..112].try_into().unwrap()), 0.6);
     let reset = SandParams::reset(72.0, 1024, 0.0);
     assert_eq!(reset.dt, 0.0);
     assert_eq!(reset.size, 1024.0);
