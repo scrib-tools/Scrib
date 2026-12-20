@@ -238,18 +238,23 @@ impl LevelMapLayout {
     #[must_use]
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped to 0..=texels
     pub fn uncovered_strips(&self, old_eye: DVec2, new_eye: DVec2, old: &[(u32, [u32; 4])], new: &[(u32, [u32; 4])]) -> Vec<Strip> {
-        let n = i64::from(self.texels);
+        let side = i64::from(self.texels);
         let mut out = Vec::new();
         for &(level, r) in old {
             if level >= self.levels {
                 continue;
             }
-            let d = self.shift(level, old_eye, new_eye);
-            if d[0].abs() >= n || d[1].abs() >= n {
+            let moved = self.shift(level, old_eye, new_eye);
+            if moved[0].abs() >= side || moved[1].abs() >= side {
                 continue;
             }
-            let cl = |v: i64| v.clamp(0, n) as u32;
-            let m = [cl(i64::from(r[0]) - d[0]), cl(i64::from(r[1]) - d[1]), cl(i64::from(r[2]) - d[0]), cl(i64::from(r[3]) - d[1])];
+            let clamp = |v: i64| v.clamp(0, side) as u32;
+            let m = [
+                clamp(i64::from(r[0]) - moved[0]),
+                clamp(i64::from(r[1]) - moved[1]),
+                clamp(i64::from(r[2]) - moved[0]),
+                clamp(i64::from(r[3]) - moved[1]),
+            ];
             if m[2] <= m[0] || m[3] <= m[1] {
                 continue;
             }

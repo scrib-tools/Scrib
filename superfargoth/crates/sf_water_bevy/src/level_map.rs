@@ -239,9 +239,12 @@ pub(crate) struct LevelMapGpu {
     steps: Vec<(BindGroup, [u32; 3])>,
     input_steps: Vec<(usize, BindGroup, [u32; 3])>,
     /// Per input: the eye and the texel rectangles its last work covered (S4).
-    covered: Vec<(DVec2, Vec<(u32, [u32; 4])>)>,
+    covered: Vec<(DVec2, Vec<CoveredRect>)>,
     ran: AtomicBool,
 }
+
+/// A texel rectangle an input covered: (level, `[x0, z0, x1, z1]` local texels, exclusive end).
+type CoveredRect = (u32, [u32; 4]);
 
 /// The compose default's bind group layout (`group(0)`, bindings 0-7).
 pub(crate) fn default_layout() -> BindGroupLayoutDescriptor {

@@ -191,6 +191,24 @@ fn the_shore_runs_in_the_renderer_and_its_ledger_comes_back() {
         let out = app.world().resource::<crate::render::ShoreFrameOut>();
         assert_eq!(out.sand, on, "shore.sand {label} reached the render frame");
     }
+    // A replaced square starts with every pipeline compiled, so its water and its sand reset on the same frame: the
+    // water must read the sand's reset heights as its bed (not the zero-filled texture), and the shelf stays 2.4 m deep.
+    let square = ShoreSquare::new(setup());
+    let key = square.0.clone();
+    app.insert_resource(square);
+    let progress = app.world().resource::<crate::render::ShoreProgress>().clone();
+    let mut first_read = None;
+    for _ in 0..600 {
+        app.update();
+        let reads = app.world().resource::<ShoreMeasured>().reads;
+        if progress.stepped(&key) && reads >= *first_read.get_or_insert(reads) + 4 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(progress.stepped(&key), "the replaced square's solver never stepped");
+    let measured = *app.world().resource::<ShoreMeasured>();
+    assert!((measured.measured - 2.4).abs() < 0.05, "the replaced square's deepest is the shelf depth: {measured:?}");
 }
 
 #[test]
