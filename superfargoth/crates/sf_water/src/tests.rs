@@ -1833,3 +1833,36 @@ fn a_sim_surfaces_weight_blends_it_with_the_water_outside() {
     let out = water.sample(at_xz(20.0, 0.0)).expect("the sea outside the cut");
     assert!(out.height.abs() < 1e-9 && out.depth == 5.0);
 }
+
+/// Waves run downwind (BG-324): along the wind a crest moves forward, so the height falls where the
+/// surface rises downwind (dh/dt and dh/ds along `toward` are anti-correlated), and the grid's
+/// height rate is the time derivative of its height.
+#[test]
+fn waves_run_downwind() {
+    let p = sea(10.0);
+    let c = Cascades::default();
+    let h0 = H0::generate(&p, &c, 0, 64, 3);
+    let mut twin = CascadeTwin::new(&h0, &p);
+    let (t, dt) = (40.0, 0.01);
+    twin.evaluate(t + dt);
+    let ahead = twin.grids().height.clone();
+    twin.evaluate(t - dt);
+    let behind = twin.grids().height.clone();
+    twin.evaluate(t);
+    let g = twin.grids();
+    let toward = p.wind.toward.normalize();
+    let (mut cross, mut rate2, mut slope2, mut rate_err, mut rate_max) = (0.0f64, 0.0f64, 0.0f64, 0.0f32, 0.0f32);
+    for j in 0..g.height.len() {
+        let rate = g.height_rate[j];
+        let slope = g.slope_x[j] * toward.x + g.slope_z[j] * toward.y;
+        cross += f64::from(rate * slope);
+        rate2 += f64::from(rate * rate);
+        slope2 += f64::from(slope * slope);
+        rate_err = rate_err.max((rate - (ahead[j] - behind[j]) / (2.0 * dt as f32)).abs());
+        rate_max = rate_max.max(rate.abs());
+    }
+    let corr = cross / (rate2 * slope2).sqrt();
+    eprintln!("corr(dh/dt, dh/ds downwind) {corr:.3}; rate error {rate_err:.2e} of {rate_max:.3} m/s");
+    assert!(corr < -0.5, "waves run upwind: correlation {corr:.3}");
+    assert!(rate_err < 0.01 * rate_max, "height rate off its finite difference by {rate_err} m/s");
+}
