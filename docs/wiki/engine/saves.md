@@ -29,7 +29,10 @@ screen and Continue.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`; two quicksaves rotate. F5/F9, rebindable
   (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
-  moves the player and respawns resident cells from the overlay. A fresh run takes the newest quicksave of any world.
+  moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body
+  (`mw_player_bevy/src/lib.rs` `respawn_on_load`; every hold of the old one, death, knockdown, physics layer, goes with
+  it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
+  knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
   menus; Continue = `newest_save`. Toasts via `sf_ui_bevy::Toasts`.
 - **New game baseline**: `sf_save_bevy/src/baseline.rs` (`apply_baseline`), captured on first Frontend entry.

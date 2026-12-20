@@ -95,8 +95,8 @@ use sf_action::{
     SlotTable,
 };
 use sf_action_bevy::{
-    ActionBody, ActionCharacter, ActionInputPlugin, ActionRules, ActionSystems, AwaitingGround, PlayerAction, PlayerControls, PlayerId,
-    PlayerInput, SfActionPlugin, spawn_player_actions,
+    ActionBody, ActionCharacter, ActionInputPlugin, ActionRules, ActionSystems, AwaitingGround, PhysicsHandBack, PlayerAction, PlayerControls,
+    PlayerId, PlayerInput, SfActionPlugin, spawn_player_actions,
 };
 use sf_anim::{Clip, Skeleton};
 use sf_camera::Look;
@@ -349,8 +349,8 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 toggle,
                 apply_mode,
                 rebind,
-                // The death cycle sees the respawn (the dead body gone) the same frame, its commands applied.
-                respawn_dead.before(sf_death_bevy::DeathSystems),
+                // The death cycle sees the respawn (a dead body gone) the same frame, its commands applied.
+                respawn_on_load.before(sf_death_bevy::DeathSystems),
                 arrive,
                 follow_worldspace,
                 guard_fall,
@@ -746,13 +746,16 @@ pub struct RestoreBody(pub Option<(ActionState, Locomotion)>);
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct ArrivalSpot(pub Option<(WorldPos, f32)>);
 
-/// A load's arrival with a dead player (player-death.md "Revive"): the dead body goes and a fresh
-/// one takes its place, as Unreal's `GameMode::RestartPlayer` spawns a new pawn rather than
-/// healing the old one (the takeover never hands a body back). [`arrive`], next in the chain,
-/// then puts the saved mover state on it; the combat glue arms it and the stats link fills its
-/// vitals from the loaded sheet. `sf_death_bevy` sees the dead body gone and ends the cycle.
+/// A load's arrival replaces the player's body (save.md "Loading": a load is a full replace, never
+/// a merge; player-death.md "Revive"): the old body goes and a fresh one takes its place, as
+/// Unreal's `GameMode::RestartPlayer` spawns a new pawn rather than repairing the old one. Every
+/// piece of runtime control state the old body carried goes with it, whatever put it there: a
+/// death (`sf_death_bevy` sees the dead body gone and ends the cycle), a knockdown a physics layer
+/// holds (`Downed`, `PhysicsHeld`; the layer drops a takeover whose body is gone), a reaction, a
+/// held input (BG-342). [`arrive`], next in the chain, then puts the saved action and mover state
+/// on it; the combat glue arms it and the stats link fills its vitals from the loaded sheet.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
-fn respawn_dead(
+pub(crate) fn respawn_on_load(
     mut commands: Commands,
     mut arrived: MessageReader<TravelArrived>,
     mut mode: ResMut<PlayerMode>,
@@ -760,17 +763,17 @@ fn respawn_dead(
     characters: Option<Res<sf_character_bevy::Characters>>,
     keymap: Res<sf_ui_bevy::UiKeymap>,
     mut cams: Query<&mut PlayerCamera>,
-    dead: Query<(&ActionBody, &ChildOf), (With<PlayerBody>, With<sf_death_bevy::Dead>)>,
+    old: Query<(&ActionBody, &ChildOf, Has<sf_death_bevy::Dead>), With<PlayerBody>>,
 ) {
-    // Only a load's own move ([`TravelArrived::reload`]): a door travel that arrives after the
-    // player died during its fade-out carries the corpse along and leaves it dead.
+    // Only a load's own move ([`TravelArrived::reload`]): a door travel carries the body along as
+    // it is (one that arrives after the player died during its fade-out leaves the corpse dead).
     for travel in arrived.read().filter(|t| t.reload) {
         let Ok(mut camera) = cams.get_mut(travel.traveler) else { continue };
-        let Ok((body, parent)) = dead.get(camera.follow) else { continue };
+        let Ok((body, parent, dead)) = old.get(camera.follow) else { continue };
         let pose = (body.loco.position, body.loco.motion.yaw);
         let fresh = spawn_body(&mut commands, &visual, &keymap.0, pose, parent.parent(), characters.is_some());
         commands.entity(camera.follow).despawn();
-        info!("player: respawned after death ({} -> {fresh})", camera.follow);
+        info!("player: a fresh body for the load ({} -> {fresh}{})", camera.follow, if dead { ", was dead" } else { "" });
         camera.follow = fresh;
         mode.body = Some(fresh);
     }
@@ -797,6 +800,10 @@ fn arrive(
                 body.restore(loco);
                 if let Some(mut character) = character {
                     character.state = state;
+                    // No physics layer survives a load: a move one held when the save was made (a
+                    // knockdown) is handed back on the body's first step and takes its get-up
+                    // exit, as OpenMW's loaded knockdown gets up (BG-342). Any other move ignores it.
+                    commands.entity(camera.follow).insert(PhysicsHandBack(true));
                 }
             }
             None => body.teleport(feet, look.yaw),

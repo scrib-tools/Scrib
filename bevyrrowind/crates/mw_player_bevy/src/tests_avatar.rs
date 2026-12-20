@@ -799,17 +799,18 @@ fn the_player_probes_the_ground_under_its_feet() {
     assert!(off.iter().all(|f| f.weight.abs() < f32::EPSILON), "K off: foot placement holds the animated pose");
 }
 
-/// Player death, "Revive": a load's arrival on a dead body (the traveler camera follows it) replaces it with a fresh
-/// player body at its pose, under the same parent, and the camera and the mode follow the new one; a door's arrival
-/// does not.
+/// Player death, "Revive", and BG-342: a load's arrival on the player's body (the traveler camera follows it) replaces
+/// it with a fresh player body at its pose, under the same parent, and the camera and the mode follow the new one; a
+/// door's arrival does not. A living body a physics layer held (knocked down) is replaced the same way: the fresh one
+/// carries none of its holds.
 #[test]
-fn a_load_arriving_on_a_dead_body_respawns_a_fresh_one() {
+fn a_load_arriving_on_the_body_respawns_a_fresh_one() {
     let mut app = App::new();
     app.add_message::<TravelArrived>()
         .insert_resource(PlayerVisual { capsule: Handle::default(), nose: Handle::default(), material: Handle::default() })
         .insert_resource(sf_ui_bevy::UiKeymap(mw_controls_bevy::keymap()))
         .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
-        .add_systems(Update, respawn_dead);
+        .add_systems(Update, respawn_on_load);
     let root = app.world_mut().spawn_empty().id();
     let visual = PlayerVisual { capsule: Handle::default(), nose: Handle::default(), material: Handle::default() };
     let keymap = mw_controls_bevy::keymap();
@@ -836,8 +837,15 @@ fn a_load_arriving_on_a_dead_body_respawns_a_fresh_one() {
     assert!(app.world().get::<sf_death_bevy::DeathCycle>(fresh).is_some(), "armed for the next death");
     assert_eq!(app.world().get::<ChildOf>(fresh).unwrap().parent(), root);
     assert_eq!(app.world().resource::<PlayerMode>().body, Some(fresh));
-    // Arriving on the living body again changes nothing.
+    // A living body knocked down under a physics layer (held, waiting for a hand-back the load drops) goes too.
+    let downed = takeover::Downed { taken: Some(fresh), terminal: false, until: 0 };
+    app.world_mut().entity_mut(fresh).insert((downed, sf_action_bevy::PhysicsHeld));
     app.world_mut().write_message(TravelArrived { traveler: camera, to: location, rotation: Quat::IDENTITY, reload: true });
     app.update();
-    assert_eq!(app.world().get::<PlayerCamera>(camera).unwrap().follow, fresh);
+    let again = app.world().get::<PlayerCamera>(camera).unwrap().follow;
+    assert_ne!(again, fresh, "a new body for the living one too");
+    assert!(app.world().get_entity(fresh).is_err(), "the held body is gone");
+    let e = app.world().entity(again);
+    assert!(!e.contains::<takeover::Downed>() && !e.contains::<sf_action_bevy::PhysicsHeld>(), "no hold carried over");
+    assert_eq!(app.world().resource::<PlayerMode>().body, Some(again));
 }

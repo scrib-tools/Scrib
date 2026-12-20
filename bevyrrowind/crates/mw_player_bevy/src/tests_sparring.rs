@@ -832,6 +832,54 @@ fn a_knocked_down_fighter_is_held_until_the_physics_layer_hands_it_back() {
     assert_eq!(after, [up], "the get-up on the hand-back");
 }
 
+/// BG-342: a quickload of a save made while the player lay knocked down under a physics layer froze the player for
+/// good: the save holds the down move (an `Owner::Physics` move), the loaded body had no layer to hand it back, so it
+/// held forever. A load hands every such move back on its first step: the player gets up, then walks.
+#[test]
+fn a_load_saved_while_knocked_down_gets_up_and_walks() {
+    use mw_walkers_bevy::physics::{PhysicsTakeover, RagdollTakeover};
+    let mut s = Spar::new(1.2, 0.0, ViewChoice::ThirdPerson, false);
+    // A layer that takes the body and never hands it back before the load.
+    s.app.insert_resource(RagdollTakeover(Arc::new(|_: &PhysicsTakeover, _: &mut Commands| true)));
+    s.frames(30);
+    s.knock_down_next();
+    s.until_hit(ticks(6.0));
+    s.frames(ticks(1.0) as usize);
+    let (down, up) = s.knockdown();
+    assert_eq!(s.mov_of(s.player), down, "down");
+    // The save: the body as `mw_saves_bevy` writes it (action state and mover state).
+    let w = s.app.world();
+    let saved = (w.get::<ActionCharacter>(s.player).unwrap().state.clone(), w.get::<ActionBody>(s.player).unwrap().loco.clone());
+    let feet = saved.1.position;
+    // No more blows; the load's fresh body carries none of the old one's holds (`respawn_on_load`, tests_avatar).
+    s.app.world_mut().entity_mut(s.dummy).despawn();
+    s.app.world_mut().entity_mut(s.player).remove::<(takeover::Downed, sf_action_bevy::PhysicsHeld)>();
+    s.app
+        .insert_resource(PlayerMode { on: true, paused: false, body: Some(s.player), last_ground: None })
+        .init_resource::<ArrivalSpot>()
+        .insert_resource(RestoreBody(Some(saved)))
+        .add_message::<TravelArrived>()
+        .add_systems(Update, arrive);
+    let to = sf_world::Location::new(mw_world::ids::exterior(), feet.offset(Vec3::Y * mw_doors_bevy::ARRIVAL_EYE_M));
+    s.app.world_mut().write_message(TravelArrived { traveler: s.cam, to, rotation: Quat::IDENTITY, reload: true });
+    s.app.update();
+    assert_eq!(s.mov_of(s.player), down, "the saved down move restored");
+    // The ground is in (`await_ground` releases the body).
+    s.app.world_mut().entity_mut(s.player).remove::<AwaitingGround>();
+    let before = s.log().starts.len();
+    s.frames(ticks(2.0) as usize);
+    let after: Vec<_> = s.log().starts[before..].iter().filter(|&&(_, e, _)| e == s.player).map(|&(_, _, m)| m).collect();
+    assert_eq!(after.first(), Some(&up), "the get-up on the load's hand-back: {after:?}");
+    assert_ne!(s.mov_of(s.player), down);
+    let from = s.app.world().get::<ActionBody>(s.player).unwrap().loco.position;
+    let stick = tests::action(&mut s.app, PlayerAction::Stick);
+    tests::mock(&mut s.app, stick, Vec2::Y);
+    s.frames(ticks(1.0) as usize);
+    let to = s.app.world().get::<ActionBody>(s.player).unwrap().loco.position;
+    let walked = (to.to_f64() - from.to_f64()).length();
+    assert!(walked > 0.5, "the player walks after the load: {walked:.2} m");
+}
+
 /// C2c2: a killing blow on a fighter that refills (the sparring bout) goes down the knockdown's way (a death has no
 /// entry of its own; terminal) and gets up once its clip has played, alive again.
 #[test]
