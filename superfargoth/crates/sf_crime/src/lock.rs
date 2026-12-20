@@ -296,7 +296,10 @@ pub struct Attempt {
     pub skill: Option<SkillUse>,
 }
 
-fn effective(chance: Chance, mode: RollMode) -> Option<f32> {
+/// The chance a roll uses under `mode` (`None`: refused, Classic's `Impossible`); the host's
+/// challenge start reads it as `ChallengeStart::chance`.
+#[must_use]
+pub fn effective_chance(chance: Chance, mode: RollMode) -> Option<f32> {
     match (chance, mode) {
         (Chance::Impossible, RollMode::Classic) => None,
         (Chance::Percent(p), RollMode::Classic) => Some(p),
@@ -313,7 +316,7 @@ pub fn pick(law: &ObjectLaw, i: &PickIn<'_>, rules: &dyn LockRules, mode: RollMo
     if lock.impossible {
         return refused(LockOutcome::Impossible);
     }
-    let Some(chance) = effective(rules.pick_chance(i), mode) else { return refused(LockOutcome::Impossible) };
+    let Some(chance) = effective_chance(rules.pick_chance(i), mode) else { return refused(LockOutcome::Impossible) };
     let uses_left = Some(i.tool.uses.saturating_sub(rules.tool_wear(i.tool)));
     let mut after = law.clone();
     let outcome = if roll < chance {
@@ -334,7 +337,7 @@ pub fn probe(law: &ObjectLaw, i: &ProbeIn<'_>, rules: &dyn LockRules, mode: Roll
     if law.trap.source.is_none() {
         return refused(LockOutcome::Failed);
     }
-    let Some(chance) = effective(rules.probe_chance(i), mode) else { return refused(LockOutcome::Impossible) };
+    let Some(chance) = effective_chance(rules.probe_chance(i), mode) else { return refused(LockOutcome::Impossible) };
     let uses_left = Some(i.tool.uses.saturating_sub(rules.tool_wear(i.tool)));
     let mut after = law.clone();
     let outcome = if roll < chance {

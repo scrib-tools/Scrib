@@ -29,6 +29,7 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 use sf_tunables_bevy::{TunableSystems, TunablesAppExt};
 
 pub mod arrest;
+pub mod challenge;
 pub mod concern;
 pub mod decay;
 pub mod host;
@@ -39,6 +40,8 @@ pub mod save;
 mod tests;
 #[cfg(test)]
 mod tests_arrest;
+#[cfg(test)]
+mod tests_challenge;
 #[cfg(test)]
 mod tests_concern;
 #[cfg(test)]
@@ -61,10 +64,14 @@ pub use arrest::{
 pub use concern::{
     CONCERN_TUNABLES, Concern, ConcernChanged, CrimeConcernSettings, CrimeConcerns, JurisdictionEntered, update_concerns,
 };
+pub use challenge::{
+    CHALLENGE_TUNABLES, ChallengeEvents, ChallengeInputSent, ChallengeKinds, ChallengeLeave, ChallengeSessions, ChallengeSettings,
+    ChallengeSolvers, ChallengeStarted, ChallengeViews, ToolWorn,
+};
 pub use decay::{CrimeDecayClock, decay_bounties};
 pub use host::{
     CrimeCommand, CrimeHostPlugin, CrimeHostRules, CrimeHostSettings, CrimeHostSystems, CrimePlayer, CrimeView,
-    HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockAttempted, LockChanged, LockSkillUsed, LockRequest, ObjectLaws,
+    HOST_TUNABLES, HeldChanged, HostOffences, ItemTaken, LockAction, LockTools, LockAttempted, LockChanged, LockSkillUsed, LockRequest, ObjectLaws,
     OffenceAttempted, StolenChanged, StolenConfiscated, StolenLedgers, TakenFrom, TrapSprung, lock_gate,
     mirror_lock_tags,
 };

@@ -250,6 +250,15 @@ runs the slot's `auto` kind (`roll`, `RollMode::Auto`). Default Normal; Classic 
   difference the client takes the host's state. Solo runs the same path. A `rules_version` mismatch aborts at no cost.
 - The world does not pause (Thief: the risk is being seen or heard). Sessions are not saved; a load drops them freely.
 
+**As built (LW11a part 2, 2026-12-21):** `sf_crime_bevy/src/challenge.rs`. The sender checks reach; the tool and stats
+come from `CrimeView::tools` (`LockTools`), a trap's difficulty from `CrimeView::trap_difficulty`. No held tool: nothing
+happens (the verbs need one). Leaving is `ChallengeLeave { player }`; inputs `ChallengeInputSent { player, session, input }`
+(the input whose `tick` equals the session's step). Wear, jams and snaps are `ToolWorn { item, uses_left, broken }`,
+applied by the game; out of uses before an end is `OutOfTools`. A probe's `term01` is its chance over 100 (the rules have
+no probe term) and its rank the tier of the trap's difficulty. Not yet: the lock's and tool's own kinds (`LW11b`, with the
+first kind that needs them), readying the next piece after a snap (`LW11b`), mastery (`LW11c`), Simplified (`LW11d`).
+New tunables `lock.term_full`, `lock.auto_min_chance`, `lock.snap_chance.<tier>` (`CHALLENGE_TUNABLES`).
+
 ### The game's part
 
 `LockRules` (term, chance, tiers, mastery ranks, skill use through its skill-use seam), tool quality, and patches of

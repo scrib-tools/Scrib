@@ -168,8 +168,13 @@ the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snap
 `mw_crime_bevy::confiscate_vetoed` moves the victim's pieces to the merchant's store and writes `StolenConfiscated` (theft
 against the merchant). Modern only, `reconcile_held` writes `HeldChanged` each tick for any ledger item the inventory holds
 fewer of (sale, drop, use, script removal alike; LW-WIRE2). Morrowind's pick and probe rules are `mw_crime::MwLockRules`
-(`locks.rs`, A5: `pickLock`/`probeTrap` terms and chances over the Security stats, the framework's tiers and hp); no
-session uses them until LW11a.
+(`locks.rs`, A5: `pickLock`/`probeTrap` terms and chances over the Security stats, the framework's tiers and hp); the game does not plug them in yet (LW11a part 3).
+Pick and probe sessions (`sf_crime_bevy/src/challenge.rs`, LW11a): a `LockRequest` `Pick`/`Probe` opens one session per
+object (another player: `Busy`; `impossible`: `Impossible`; no lock or trap: `Failed`; all free) with the tool and stats in
+`CrimeView::tools`, files trespass once, picks the slot's kind from `ChallengeKinds` (a kind whose solver or view is
+missing falls back, ending in `roll`), and steps it once per fixed tick from `ChallengeInputSent`; `ChallengeLeave`
+aborts free. Wear and jams go out as `ToolWorn` for the game to apply; success unlocks or disarms with `LockSkillUsed`.
+The roll's chance is the rules' under `RollMode::Auto` (`lock.auto_min_chance`); seed per (object, level).
 
 Reports and bounty (`sf_crime_bevy/src/reports.rs`, LW9a): the game assesses each `OffenceAttempted` in
 `CrimeHostSystems::Assess` (its `WitnessQuery` and rules) into `OffenceAssessed`; the host opens a `CrimeId` in the crime's

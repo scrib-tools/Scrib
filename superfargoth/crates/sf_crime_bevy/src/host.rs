@@ -19,7 +19,8 @@
 //!   is queued and applied on the next fixed tick (crime-locks.md "The gate").
 //! - **Fixed tick** ([`CrimeHostSystems::Apply`], after `BashSystems::Land`), in order: the gate's
 //!   settlements ([`LockChanged`], [`TrapSprung`]); `Bashed` blows on locks as `Force`;
-//!   [`LockRequest`]s (`Force`, `Open` spell, `Lock` spell; picking and probing are `LW11`);
+//!   [`LockRequest`]s (`Force`, `Open` spell, `Lock` spell); `Pick` and `Probe` open challenge
+//!   sessions, stepped once per tick (`crate::challenge`, `LW11a`);
 //!   [`CrimeCommand`]s (script `Lock`/`Unlock`: no offence); every [`LockAttempted`] (a pick or probe
 //!   that earned a skill use also as [`LockSkillUsed`], for the game's stats); trespass and
 //!   vandalism as [`OffenceAttempted`] for the player; then [`ItemTaken`] (lot + theft offence),
@@ -40,7 +41,7 @@ use sf_coords::WorldPos;
 use sf_crime::{
     ActorTargetState, ActorView, Confiscated, Cooling, FenceRules, Gate, LockConfig, LockOutcome, LockRules, LockState,
     MerchantView, NoFences, ObjectLaw, ObjectLawSave, OffenceAttempt, OwnerCtx, OwnerKey, OwnerRules, Ownership, OwnershipVerdict,
-    PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, SkillUse, StandardLockRules, StandardOwnership, StandardUse, StolenLedger,
+    PlaceView, REASON_LOCKED, REASON_TRAP_SPRUNG, SkillUse, StandardLockRules, StatView, Tool, StandardOwnership, StandardUse, StolenLedger,
     StolenRefusal, TAG_LOCKED, TAG_TRAPPED, Taken, UseCtx, UseRules, UseVerdict, VerbClass, VetoPolicy, force,
     JurisdictionId, gate_activation, is_trespass, is_vandalism, lock_spell, open_spell, script_lock, script_unlock, settle_gate,
     stolen_veto,
@@ -230,6 +231,19 @@ pub struct CrimeView {
     pub current: BTreeMap<PlayerId, JurisdictionId>,
     /// Each player's gold (absent = 0): an arrest offers `Pay` only when it covers the fine (`LW14`).
     pub gold: BTreeMap<PlayerId, i32>,
+    /// Each player's lock tools and the stats its pick and probe read (absent: no tool held).
+    pub tools: BTreeMap<PlayerId, LockTools>,
+    /// Each trap source's probe difficulty (the game's: Morrowind the trap spell's cost; absent = 0).
+    pub trap_difficulty: BTreeMap<RecordId, f32>,
+}
+
+/// A player's lock tools as the game readies them (`OpenMW`: the equipped lockpick or probe) and the
+/// stats the lock rules read (`PickIn::picker`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LockTools {
+    pub stats: StatView,
+    pub pick: Option<Tool>,
+    pub probe: Option<Tool>,
 }
 
 impl CrimeView {
@@ -238,7 +252,7 @@ impl CrimeView {
         self.players.iter().find(|p| p.id == id)
     }
 
-    fn by_key(&self, key: PlayerKey) -> Option<&CrimePlayer> {
+    pub(crate) fn by_key(&self, key: PlayerKey) -> Option<&CrimePlayer> {
         self.players.iter().find(|p| p.key == key)
     }
 
@@ -389,9 +403,13 @@ pub struct GateWork(Vec<(PlacementId, Handle, Gate)>);
 
 // --- Messages -------------------------------------------------------------------------------------
 
-/// A lock action a player asks for (crime-locks.md `LockRequest`; `Pick`/`Probe` come with `LW11`).
+/// A lock action a player asks for (crime-locks.md `LockRequest`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LockAction {
+    /// Opens a pick session with the player's held pick (`crate::challenge`).
+    Pick { object: PlacementId },
+    /// Opens a probe session with the player's held probe on the object's trap.
+    Probe { object: PlacementId },
     /// Forcing damage (an attack on the lock); `Bashed` blows become this.
     Force { object: PlacementId, damage: u32 },
     /// An Open spell of `magnitude`.
@@ -607,7 +625,18 @@ impl Plugin for CrimeHostPlugin {
                     .chain(),
             )
             .add_systems(Update, lock_gate.in_set(ActivationSystems::Gates))
-            .add_systems(FixedUpdate, (crate::save::adopt_held_law, apply_locks, apply_takes).chain().in_set(CrimeHostSystems::Apply))
+            .add_systems(
+                FixedUpdate,
+                (
+                    crate::save::adopt_held_law,
+                    apply_locks,
+                    crate::challenge::open_sessions,
+                    crate::challenge::step_sessions,
+                    apply_takes,
+                )
+                    .chain()
+                    .in_set(CrimeHostSystems::Apply),
+            )
             .add_systems(FixedUpdate, (file_assessed, advance_reports).chain().in_set(CrimeHostSystems::Reports))
             .add_systems(
                 FixedUpdate,
@@ -623,6 +652,7 @@ impl Plugin for CrimeHostPlugin {
             .add_tunable(&crate::concern::OFFENDING_S)
             .bind_resource(|s: &mut crate::concern::CrimeConcernSettings, v| s.offending_s = v);
         bind_arrest(app);
+        crate::challenge::build(app);
         let _ = app
             .add_tunable(&crate::jail::SCENE_S)
             .bind_resource(|s: &mut crate::jail::CrimeJailSettings, v| s.scene_s = v);
@@ -641,7 +671,7 @@ impl Plugin for CrimeHostPlugin {
 }
 
 /// The lock rules in force: the game's, else the standard ones over the settings.
-fn lock_rules(rules: &CrimeHostRules, settings: &CrimeHostSettings) -> Arc<dyn LockRules> {
+pub(crate) fn lock_rules(rules: &CrimeHostRules, settings: &CrimeHostSettings) -> Arc<dyn LockRules> {
     rules.locks.clone().unwrap_or_else(|| Arc::new(StandardLockRules(settings.lock)))
 }
 
@@ -706,15 +736,16 @@ fn changed_msg(object: PlacementId, law: &ObjectLaw, tick: u64) -> LockChanged {
 }
 
 /// One player action's offences (crime-locks.md "Requests and rules": trespass when owned and
-/// once locked, locked or trapped; vandalism when a forced lock was owned).
+/// once locked, locked or trapped; vandalism when a forced lock was owned). `outcome` is `None`
+/// when a challenge session opens (trespass only, once).
 #[allow(clippy::too_many_arguments)]
-fn file_lock_offences(
+pub(crate) fn file_lock_offences(
     rules: &CrimeHostRules,
     view: &CrimeView,
     player: &CrimePlayer,
     object: PlacementId,
     before: &ObjectLaw,
-    outcome: LockOutcome,
+    outcome: Option<LockOutcome>,
     tick: u64,
     out: &mut MessageWriter<OffenceAttempted>,
 ) {
@@ -741,7 +772,7 @@ fn file_lock_offences(
     if is_trespass(before, true) {
         out.write(OffenceAttempted(attempt(&rules.offences.trespass)));
     }
-    if is_vandalism(outcome, true) {
+    if outcome.is_some_and(|o| is_vandalism(o, true)) {
         out.write(OffenceAttempted(attempt(&rules.offences.vandalism)));
     }
 }
@@ -766,12 +797,18 @@ fn act(action: &LockAction, law: &ObjectLaw) -> Option<(ObjectLaw, LockOutcome)>
             next.lock = Some(l);
             Some((next, LockOutcome::Unlocked))
         }
+        // Sessions, not one-shot actions (`crate::challenge::open_sessions`).
+        LockAction::Pick { .. } | LockAction::Probe { .. } => None,
     }
 }
 
 const fn action_object(action: &LockAction) -> PlacementId {
     match *action {
-        LockAction::Force { object, .. } | LockAction::Open { object, .. } | LockAction::Lock { object, .. } => object,
+        LockAction::Force { object, .. }
+        | LockAction::Open { object, .. }
+        | LockAction::Lock { object, .. }
+        | LockAction::Pick { object }
+        | LockAction::Probe { object } => object,
     }
 }
 
@@ -822,7 +859,7 @@ pub(crate) fn apply_locks(
             out.attempted.write(LockAttempted { player: p.id, object, outcome, tick });
             // A Lock spell is no unlock attempt.
             if !matches!(action, LockAction::Lock { .. }) {
-                file_lock_offences(&rules, &view, p, object, &law, outcome, tick, &mut out.offences);
+                file_lock_offences(&rules, &view, p, object, &law, Some(outcome), tick, &mut out.offences);
             }
         }
         if next != law {
