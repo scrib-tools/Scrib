@@ -214,8 +214,11 @@ fn the_shore_runs_in_the_renderer_and_its_ledger_comes_back() {
     assert!((measured.measured - 2.4).abs() < 0.05, "the replaced square's deepest is the shelf depth: {measured:?}");
 }
 
+/// S3: the pinned square's warm-up (Swash `App.ts:71`) runs on the GPU once its solver has stepped, spread over frames
+/// at `shore.window.warmup_per_frame` (no single-frame stall), with the map at weight 0 until it is done. Before the
+/// fix the batch was appended in extract and cleared in prepare as a new square: zero warm-up frames ever ran.
 #[test]
-fn shore_warmup_runs_before_the_first_drawn_frame() {
+fn shore_warmup_runs_on_the_gpu_spread_over_frames() {
     let Some(adapter) = crate::gpu_tests::adapter() else { return };
     let info = adapter.get_info();
     if info.device_type == wgpu::DeviceType::Cpu || !adapter.features().contains(wgpu::Features::FLOAT32_FILTERABLE) {
@@ -231,30 +234,41 @@ fn shore_warmup_runs_before_the_first_drawn_frame() {
             .disable::<PipelinedRenderingPlugin>(),
     )
     .add_plugins(ShorePlugin);
-    app.insert_resource(ShoreSquare::new(setup()));
+    let square = ShoreSquare::new(setup());
+    let key = square.0.clone();
+    app.insert_resource(square);
+    // 1 s of warm-up in 0.25 s chunks: 4 frames of 15 steps each.
     {
         let mut store = app.world_mut().resource_mut::<Tunables>();
         let id = store.id_of(&sf_shore::tunables::WARMUP).expect("registered");
+        store.write(id, 1.0_f32, SetBy::User).expect("in range");
+        let id = store.id_of(&sf_shore::tunables::WINDOW_WARMUP_PER_FRAME).expect("registered");
         store.write(id, 0.25_f32, SetBy::User).expect("in range");
     }
     app.finish();
     app.cleanup();
-    app.update();
-    {
-        let out = app.world().resource::<crate::render::ShoreFrameOut>();
-        let plan = out.plan.as_ref().expect("planned");
-        // 0.25 s of warm-up at 1/60 s per frame = 15 frames, advanced before the first drawn frame.
-        assert!((plan.params[0].time - 0.25).abs() < 1e-3, "warm-up time not advanced: {}", plan.params[0].time);
-        assert!(out.warmup.is_some(), "the warm-up frames are handed to the render world");
-    }
-    // The warm-up frames run on the GPU before the first drawn frame; the ledger then comes back.
+    let progress = app.world().resource::<crate::render::ShoreProgress>().clone();
     let begin = Instant::now();
-    while app.world().resource::<ShoreMeasured>().reads == 0 && begin.elapsed() < Duration::from_secs(60) {
+    let mut weights = Vec::new();
+    loop {
         app.update();
+        let out = app.world().resource::<crate::render::ShoreFrameOut>();
+        if progress.stepped(&key) {
+            weights.push(out.weight);
+        }
+        if weights.last() == Some(&1.0) && app.world().resource::<ShoreMeasured>().reads > 0 {
+            break;
+        }
+        assert!(begin.elapsed() < Duration::from_secs(60), "the warm-up never finished: weights {weights:?}");
         std::thread::sleep(Duration::from_millis(5));
     }
-    let measured = *app.world().resource::<ShoreMeasured>();
-    assert!(measured.reads > 0 && measured.measured.is_finite(), "ledger after warm-up: {measured:?}");
+    let (total, most) = crate::render::test_warmup_ran(app.sub_app(RenderApp).world());
+    println!("warm-up on the GPU: {total} frames, at most {most} in one frame; map weights after the first step {weights:?}");
+    assert_eq!(total, 60, "1 s of warm-up at 1/60 s ran on the GPU");
+    assert_eq!(most, 15, "one 0.25 s chunk per frame, never the batch");
+    assert!(weights.iter().filter(|&&w| w == 0.0).count() >= 3, "the open sea while it warms: {weights:?}");
+    let plan = app.world().resource::<crate::render::ShoreFrameOut>().plan.clone().expect("planned");
+    assert!(plan.params[0].time >= 1.0 - 1e-3, "the planner advanced the warm-up: {}", plan.params[0].time);
 }
 
 /// The spray's compute and draw pipelines compile in Bevy's `PipelineCache` (WESL linking, layouts, entry points),
@@ -352,7 +366,13 @@ fn the_shore_publishes_the_local_swell_and_removes_it_with_the_square() {
         .insert_resource(store)
         .insert_resource(ShoreSquare(Arc::clone(&setup)))
         .add_systems(Update, crate::render::drive_shore);
-    app.update();
+    // The render world's solver has stepped (S3: the warm-up waits for that): 24 s in 2 s chunks, 12 frames.
+    let progress = crate::render::ShoreProgress::default();
+    progress.set_stepped(Some(&setup));
+    app.insert_resource(progress);
+    for _ in 0..12 {
+        app.update();
+    }
     let swell_settings = {
         let mut s = Store::default();
         ShoreSettings::read(&mut s).expect("registers")

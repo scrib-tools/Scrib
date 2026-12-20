@@ -24,14 +24,19 @@ const WET: f32 = 0.005; // tunables: const (test threshold)
 #[test]
 fn the_composed_map_moves_with_the_solver_and_runs_up_the_beach() {
     let mut store = Tunables::default();
-    let mut settings = ShoreSettings::read(&mut store).expect("registers");
+    let settings = ShoreSettings::read(&mut store).expect("registers");
     assert!((settings.swell.height - 0.42).abs() < 1e-6 && (settings.swell.period - 7.7).abs() < 1e-6, "Swash's swell is the default");
-    // The game's 24 s warm-up grows the swell over Swash's 6 s ramp before the square shows; here the ramp is off so
-    // the full swell crosses the shelf from the first frame. It reaches the waterline after ~15 s: the run-up shows only
-    // then, which is what the warm-up hides.
-    settings.ramp = 0.0;
+    // S3: the game's warm-up (`shore.warmup`, Swash's 24 s, `App.ts:71`) grows the swell over Swash's 6 s ramp before
+    // the square shows; without it the swell needs ~15 s to cross the shelf to the waterline and the run-up stays flat
+    // that long (measured 2026-12-20). Here the warm-up runs first, as the game does, and the first drawn frame is the
+    // one after it: the wet edge must move within its first 5 s.
+    let warmup = settings.warmup;
     let setup = beach_setup();
     let Some(mut sim) = Sim::new(setup.clone(), settings) else { return };
+    let warm_frames = (f64::from(warmup) * 30.0).ceil() as usize; // the harness steps at 1/30 s
+    for _ in 0..warm_frames {
+        sim.step();
+    }
 
     let layout = sf_water::LevelMapLayout { levels: MAP_LEVELS, texels: MAP_TEXELS, finest: f64::from(setup.frame.size / 128.0) };
     let map_frame = LevelMapFrame { layout, eye: DVec2::ZERO, origin_cell: IVec3::ZERO, sea_level: 0.0 };
@@ -164,12 +169,20 @@ fn the_composed_map_moves_with_the_solver_and_runs_up_the_beach() {
         cover_checked.1
     );
     println!("motion: wet edge z / offshore level by second:{trace}");
+    // The first 5 s after the first drawn frame (every 4th frame at 1/30 s is sampled: 38 samples).
+    let early = &edges[..=(5 * 30 / 4)];
+    let (elo, ehi) = early.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &e| (a.min(e), b.max(e)));
+    println!("motion: after the {warmup} s warm-up, wet edge in the first 5 s z {elo:.2}..{ehi:.2} m ({:.2} m)", ehi - elo);
+    assert!(warmup >= 20.0, "the game's warm-up is Swash's 24 s: {warmup}");
+    assert!(ehi - elo >= 0.5, "the wet edge moves within the first 5 s after the warm-up: {elo}..{ehi} m");
     let offset = es / ss.max(1e-12);
     println!("motion: map sample offset along z fitted {offset:.3} m; {over_cm} of {compared} wet texels off by >= 1 cm");
     // The map draws Swash's B-spline smoothed level (`shore_level_map.wesl` `sample_smooth`, Swash `water_level_at`), the
     // query the bilinear texel: on the sharpest bore crests they part by up to ~2 cm, with no shift along the transect.
+    // After the warm-up the bores run on the beach the whole 30 s (before S3 the first 15 s were flat): 2.7 % of wet
+    // texels part by >= 1 cm (1.6 % without the warm-up), the worst still ~2.2 cm (the 3 cm bound above).
     assert!(offset.abs() < 0.02, "the map samples the solver shifted along the transect: {offset} m");
-    assert!(over_cm * 50 < compared, "map = solver within 1 cm on 98 % of wet texels: {over_cm} of {compared} off");
+    assert!(over_cm * 20 < compared, "map = solver within 1 cm on 95 % of wet texels: {over_cm} of {compared} off");
     assert!(std > 0.05, "the map's offshore level does not swing with the swell: std {std} m");
     assert!(hi - lo >= 1.0, "the map's wet edge does not run up the beach: {lo}..{hi} m");
     assert!(compared > 500, "enough wet texels compared: {compared}");

@@ -268,6 +268,9 @@ pub(crate) struct ShoreRuntime {
     pub(crate) grid_bed: Vec<f32>,
     /// D3: bumping counter for moves and engagements.
     pub(crate) grid_gen: u64,
+    /// S3: the pinned square's warm-up seconds still to simulate (Swash `App.ts:71`), spread at
+    /// `shore.window.warmup_per_frame` per frame once its solver has stepped; 0 for the moving window (its own clock).
+    warm_left: f64,
 }
 
 impl ShoreRuntime {
@@ -294,6 +297,7 @@ impl ShoreRuntime {
             grid_origin: [0.0, 0.0],
             grid_bed,
             grid_gen: 1,
+            warm_left: 0.0,
         }
     }
 }
@@ -411,7 +415,7 @@ impl ShoreProgress {
         self.0.ground.load(Ordering::Acquire) == Self::key(setup)
     }
 
-    fn set_stepped(&self, setup: Option<&Arc<ShoreSetup>>) {
+    pub(crate) fn set_stepped(&self, setup: Option<&Arc<ShoreSetup>>) {
         self.0.stepped.store(setup.map_or(0, Self::key), Ordering::Release);
     }
 
@@ -469,6 +473,9 @@ struct ShoreRenderGpu {
     /// What the square's first step ran with: (sand on, surf passes on) (tests).
     #[cfg(test)]
     first_step: Option<(bool, bool)>,
+    /// Warm-up frames the solve has encoded for the current square, and the most in one frame (tests, S3).
+    #[cfg(test)]
+    warmup_ran: (usize, usize),
     sand_was_on: bool,
     first_frame: bool,
     /// The current solver has stepped (S1: logged once when it starts and when it stops).
@@ -811,25 +818,7 @@ pub(crate) fn drive_shore(
                 }
                 let setup = square.0.clone();
                 let swell = swell_for(&settings, &setup.frame, setup.toward);
-                let mut planner = ShorePlanner::new(swell, f64::from(setup.placement.shelf));
-                // Swash `App.ts:71`: warm-up seconds are simulated behind the loading screen before the first frame.
-                if settings.warmup > 0.0 {
-                    let dt = 1.0 / 60.0;
-                    let frames = (f64::from(settings.warmup) / dt).ceil() as u64;
-                    let mut plans = Vec::with_capacity(frames as usize);
-                    for _ in 0..frames {
-                        plans.push(planner.plan(&PlanInput {
-                            frame_dt: dt,
-                            shape: setup.shape(),
-                            sea_level: 0.0,
-                            cells: setup.cells,
-                            dx: setup.dx,
-                            grid_origin: [0.0, 0.0],
-                            settings: &settings,
-                        }));
-                    }
-                    out.warmup = Some(Arc::new(plans));
-                }
+                let planner = ShorePlanner::new(swell, f64::from(setup.placement.shelf));
                 let ledger = assets.add(ShaderBuffer::with_size(32, RenderAssetUsages::default()));
                 let readback_entity = commands.spawn(Readback::buffer(ledger.clone())).id();
                 let spray_counts = assets.add(ShaderBuffer::with_size(16, RenderAssetUsages::default()));
@@ -855,6 +844,8 @@ pub(crate) fn drive_shore(
                     grid_origin: [0.0, 0.0],
                     grid_bed,
                     grid_gen: 1,
+                    // Swash `App.ts:71`: warm-up seconds simulated before the square shows (S3).
+                    warm_left: f64::from(settings.warmup),
                 });
                 owned.as_mut().expect("just set")
             };
@@ -874,9 +865,39 @@ pub(crate) fn drive_shore(
             rt.planner.measured = f64::from(measured.measured);
             rt.planner.fastest = f64::from(measured.fastest);
             let setup = rt.square.clone();
+            // S3: Swash simulates `shore.warmup` seconds behind its loading screen (`App.ts:71`); here they run in
+            // `shore.window.warmup_per_frame` chunks (Swash's 2 s `World.advance` chunks, `App.ts:211,224`) once the
+            // square's solver has stepped (its pipelines are compiled, so each frame's GPU work stays one chunk), while
+            // the map shows the open sea (weight 0). The render world runs each chunk the frame it is extracted.
+            let warming = rt.warm_left > 0.0;
+            if warming && stepped(&setup) {
+                let chunk = rt.warm_left.min(f64::from(settings.window.warmup_per_frame.max(1.0 / 60.0)));
+                // tunables: const (Swash `World.advance` steps at 1/60 s, `App.ts:224`)
+                let n = ((chunk * 60.0).round() as u32).clamp(1, 360);
+                let dt = chunk / f64::from(n);
+                let plans: Vec<FramePlan> = (0..n)
+                    .map(|_| {
+                        rt.planner.plan(&PlanInput {
+                            frame_dt: dt,
+                            shape: setup.shape(),
+                            sea_level: 0.0,
+                            cells: setup.cells,
+                            dx: setup.dx,
+                            grid_origin: [0.0, 0.0],
+                            settings: &settings,
+                        })
+                    })
+                    .collect();
+                out.warmup = Some(Arc::new(plans));
+                rt.warm_left -= chunk;
+                if rt.warm_left <= 1e-9 {
+                    rt.warm_left = 0.0;
+                    info!("shore: warm-up done ({:.1} s simulated)", settings.warmup);
+                }
+            }
             // Hold time, the swell ramp and the drift clock until the first ledger readback lands (Swash starts its
-            // 6 s ramp once the solver runs; `World.ts:35`, `App.ts:71`).
-            let frame_dt = if measured.reads > 0 { time.delta_secs_f64() } else { 0.0 };
+            // 6 s ramp once the solver runs; `World.ts:35`, `App.ts:71`) and while the warm-up runs.
+            let frame_dt = if measured.reads > 0 && !warming { time.delta_secs_f64() } else { 0.0 };
             let plan = rt.planner.plan(&PlanInput {
                 frame_dt,
                 shape: setup.shape(),
@@ -917,7 +938,8 @@ pub(crate) fn drive_shore(
             out.level =
                 Some(LevelReadbackOut { buffer: rt.level.buffer.clone(), mip: rt.level.mip, side: rt.level.side, row_bytes: rt.level.row_bytes });
             out.sand = settings.sand.enabled;
-            out.weight = 1.0;
+            // S3: the open sea until the warm-up has run (the chunk extracted this frame runs before the map reads).
+            out.weight = if warming && rt.warm_left > 0.0 { 0.0 } else { 1.0 };
             out.grid_frame = Some(setup.frame);
             out.grid_gen = rt.grid_gen;
             let drift_mix = out.plan.as_ref().map_or(0.0, |p| p.drift.mix);
@@ -1011,6 +1033,7 @@ pub(crate) fn drive_shore(
                 grid_origin: [0.0, 0.0],
                 grid_bed,
                 grid_gen: 1,
+                warm_left: 0.0,
             });
             out.warmup = None;
         }
@@ -1612,6 +1635,7 @@ fn prepare(frame: Res<ShoreRenderFrame>, device: Res<RenderDevice>, queue: Res<R
         #[cfg(test)]
         {
             gpu.first_step = None;
+            gpu.warmup_ran = (0, 0);
         }
         progress.set_stepped(None);
         progress.set_ground(None);
@@ -1997,6 +2021,10 @@ fn solve(
         return;
     }
     let warmup = std::mem::take(&mut gpu.warmup);
+    #[cfg(test)]
+    {
+        gpu.warmup_ran = (gpu.warmup_ran.0 + warmup.len(), gpu.warmup_ran.1.max(warmup.len()));
+    }
     let first = gpu.first_frame && warmup.is_empty();
     gpu.first_frame = false;
     if sand_on && !gpu.sand_was_on {
@@ -2528,6 +2556,12 @@ pub(crate) fn test_bed_pending(render_world: &World) -> bool {
 #[cfg(test)]
 pub(crate) fn test_solver_alive(render_world: &World) -> bool {
     render_world.get_resource::<ShoreRenderGpu>().is_some_and(|g| g.solver.is_some())
+}
+
+/// Warm-up frames the solve encoded for the current square: (total, most in one frame).
+#[cfg(test)]
+pub(crate) fn test_warmup_ran(render_world: &World) -> (usize, usize) {
+    render_world.get_resource::<ShoreRenderGpu>().map_or((0, 0), |g| g.warmup_ran)
 }
 
 /// What the current square's first step ran with: (sand on, surf passes on); `None` before it.
