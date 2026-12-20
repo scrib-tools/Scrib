@@ -71,4 +71,14 @@
     value: "16",
     source: "guess: OpenMW's marker search walks doors with no cap (worldimp.cpp 3191-3245); a cap of 16 is a guess (framework default 8)",
   )),
+  // What offers a ready level-up (superfargoth/docs/specs/stats.md "Level-up offer"): the game keeps the modern way;
+  // the classic one (Morrowind: only after sleeping) is these two rows flipped: menu "false", sleep "true".
+  define(kind: "sf.tunable", id: "level.offer.menu", value: (
+    value: "true",
+    source: "decision: modern default, the level-up opens from the menu whenever ready (owner 2026-12-20, DECISIONS.md \"Level-up\")",
+  )),
+  define(kind: "sf.tunable", id: "level.offer.sleep", value: (
+    value: "false",
+    source: "decision: classic arm off by default; true with level.offer.menu false = Morrowind (OpenMW waitdialog.cpp onWaitingFinished; owner 2026-12-20)",
+  )),
 ]

@@ -13,6 +13,7 @@ pub mod exchange;
 mod ids;
 pub mod interrupt;
 mod item;
+pub mod level_up;
 pub mod look;
 mod link;
 pub mod options;

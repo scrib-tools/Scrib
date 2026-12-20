@@ -18,12 +18,15 @@ pub mod wear_camera;
 pub mod item_drop;
 pub mod item_pictures;
 pub mod item_use;
+pub mod level_up;
 pub mod place;
 pub mod player_options;
 pub mod rest;
 pub mod stage_idle;
 pub mod stats;
 
+#[cfg(test)]
+mod level_up_tests;
 #[cfg(test)]
 mod rest_tests;
 #[cfg(test)]
