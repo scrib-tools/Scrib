@@ -79,6 +79,9 @@ pub const DEBUG_RAW_LAYERS: u32 = 32;
 pub const DEBUG_NO_ENV_SPECULAR: u32 = 64;
 /// Numbers instead of a look (GPU tests): the fragment writes its splat and sand probe (`TerrainDebug::probe`).
 pub const DEBUG_PROBE: u32 = 128;
+/// Numbers instead of a look (GPU tests): the fragment writes its surface albedo (linear RGB, unlit) and the mip of
+/// its dominant splat layer (`TerrainDebug::probe_albedo`).
+pub const DEBUG_PROBE_ALBEDO: u32 = 256;
 
 /// Builder over the slot array.
 pub struct Params(pub Vec<[u32; 4]>);

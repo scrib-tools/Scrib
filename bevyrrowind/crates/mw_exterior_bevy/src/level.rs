@@ -99,6 +99,8 @@ mod coast_lab_probe_tests;
 #[cfg(test)]
 mod swash_lab_probe_tests;
 #[cfg(test)]
+mod ground_texture_probe_tests;
+#[cfg(test)]
 mod swash_lab_tests;
 
 /// `view level:<name>`.

@@ -3,7 +3,7 @@
 // clustered lights, fog and atmosphere match every other object.
 
 import super::common;
-import super::common::{MIN_LOD, DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, DEBUG_PROBE, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at, pf, P_GROUND_SAND};
+import super::common::{MIN_LOD, DEBUG_LOD, DEBUG_WIREFRAME, DEBUG_NO_SPECULAR, DEBUG_NO_INDIRECT, DEBUG_NO_ENV_SPECULAR, DEBUG_PROBE, DEBUG_PROBE_ALBEDO, world_xz, origin_y, debug_flags, base_reflectance, shade_levels, shade_normal, height_at, pf, P_GROUND_SAND};
 import super::surface::terrain_surface;
 import super::far_shadow::far_shadow_term;
 // C4: the Swash sand look on sand layers (`terrain_sand.wesl` verbatim, `terrain_sand_fit.wesl` its glue).
@@ -206,6 +206,10 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     let s = terrain_surface(xz, wpos, dpx, dpy, n_geo, n_geo, dist, in.lod, shade, puddles);
     var ao = s.ao;
     var albedo = s.albedo;
+    // Numbers, not a look (terrain.md "Verification"): the surface albedo, unlit, and the dominant layer's mip.
+    if (debug & DEBUG_PROBE_ALBEDO) != 0u {
+        return vec4<f32>(albedo, s.probe.w);
+    }
 
     if (debug & DEBUG_LOD) != 0u {
         albedo = lod_color(in.lod) * 0.6;

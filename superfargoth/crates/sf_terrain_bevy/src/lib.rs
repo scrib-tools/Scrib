@@ -757,6 +757,9 @@ pub struct TerrainDebug {
     /// Numbers instead of a look, for GPU tests that read a pixel back: (splat share `near`, splat weight sum, sand
     /// layer share, sand look weight) as the colour, unlit (`terrain.wesl` `DEBUG_PROBE`).
     pub probe: bool,
+    /// Numbers instead of a look, for GPU tests that read pixels back: the surface albedo (linear RGB, unlit, before
+    /// weather) and, in alpha, the mip level its dominant splat layer reads (`terrain.wesl` `DEBUG_PROBE_ALBEDO`).
+    pub probe_albedo: bool,
 }
 
 /// The view that drives selection, morphing and residency. One per app.
@@ -2136,7 +2139,8 @@ fn update_terrain(
                 | (u32::from(debug.no_indirect) * params::DEBUG_NO_INDIRECT)
                 | (u32::from(debug.raw_layers) * params::DEBUG_RAW_LAYERS)
                 | (u32::from(debug.no_env_specular) * params::DEBUG_NO_ENV_SPECULAR)
-                | (u32::from(debug.probe) * params::DEBUG_PROBE);
+                | (u32::from(debug.probe) * params::DEBUG_PROBE)
+                | (u32::from(debug.probe_albedo) * params::DEBUG_PROBE_ALBEDO);
         p.0[params::P_MISC] = [
             (o_abs.x.rem_euclid(1024.0) as f32).to_bits(),
             (o_abs.z.rem_euclid(1024.0) as f32).to_bits(),
