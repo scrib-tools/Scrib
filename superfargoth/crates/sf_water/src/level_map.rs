@@ -375,6 +375,17 @@ pub fn film_shows(cover: f32, foam: f32) -> bool {
     cover >= FILM_MIN || foam >= FILM_MIN
 }
 
+/// Uniform cubic B-spline weights of the four taps around fraction `f` (Swash `render/common.wgsl:26-29`
+/// `sample_smooth`; the twin of `water_common.wesl` `bspline_weights`).
+#[must_use]
+pub fn bspline_weights(f: f64) -> [f64; 4] {
+    let (f2, f3) = (f * f, f * f * f);
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    [w0, w1, 1.0 - w0 - w1 - w3, w3]
+}
+
 /// The map's channels on the CPU, for the twin of the clipmap's map draw (M4): per level, `texels²`
 /// texels row-major (`z * texels + x`) of channel A `(level, ground, weight, body index)` and
 /// channel B `(flow x, flow z, foam, sea share)`, relative to `sea_level`. Bilinear sampling wraps
@@ -429,6 +440,34 @@ impl MapGrid {
             lerp(lerp(c00, c10, f[0]), lerp(c01, c11, f[0]), f[1])
         };
         (mix(a00, a10, a01, a11), mix(b00, b10, b01, b11))
+    }
+
+    /// The mapped water's depth over its ground at world XZ `p`: a cubic B-spline (16 taps) over the finest level whose
+    /// window holds `p` with two texels to spare, `None` where none does. The twin of `water_common.wesl`
+    /// `map_depth_smooth`, which the thin film's cover reads: Swash reads its depth per pixel through `sample_smooth`
+    /// (`render/materials/water.wgsl:9,167`), so the wet edge is a smooth curve, not the bilinear map's polyline.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::many_single_char_names)]
+    pub fn depth_smooth(&self, eye: DVec2, p: DVec2) -> Option<f32> {
+        let n = f64::from(self.layout.texels);
+        (0..self.layout.levels).find_map(|level| {
+            let q = self.layout.world_to_texel(level, eye, p) - DVec2::splat(0.5);
+            if !(q.x >= 2.0 && q.y >= 2.0 && q.x <= n - 3.0 && q.y <= n - 3.0) {
+                return None;
+            }
+            let i = [floor_i64(q.x), floor_i64(q.y)];
+            #[allow(clippy::cast_precision_loss)]
+            let (wx, wz) = (bspline_weights(q.x - i[0] as f64), bspline_weights(q.y - i[1] as f64));
+            let mut depth = 0.0_f64;
+            for (dz, wz) in wz.iter().enumerate() {
+                for (dx, wx) in wx.iter().enumerate() {
+                    let c = self.layout.toroidal([i[0] + dx as i64 - 1, i[1] + dz as i64 - 1]);
+                    let a = self.a[level as usize][self.layout.texel_index(c)];
+                    depth += wz * wx * f64::from(a[0] - a[1]);
+                }
+            }
+            Some(depth as f32)
+        })
     }
 
     /// Samples the map at world XZ `p` for an eye at `eye` with vertex `footprint` metres, blended

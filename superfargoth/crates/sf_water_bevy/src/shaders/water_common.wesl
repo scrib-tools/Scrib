@@ -802,6 +802,48 @@ fn map_sample(map_a: texture_2d_array<f32>, map_b: texture_2d_array<f32>, p: Wat
     return MapSample(sea + a.x, sea + a.y, saturate(a.z), b.xy, b.z, b.w);
 }
 
+// Uniform cubic B-spline weights of the four taps around fraction `f` (Swash `render/common.wgsl:26-29`
+// `sample_smooth`). CPU twin: `sf_water::bspline_weights`.
+fn bspline_weights(f: f32) -> vec4<f32> {
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    return vec4<f32>(w0, w1, 1.0 - w0 - w1 - w3, w3);
+}
+
+// The mapped water's depth over its ground at render-space `xz`: a cubic B-spline (16 `textureLoad` taps; the map is
+// not filterable) over the finest level whose window holds the point with two texels to spare, else `fallback`. The
+// thin film's cover reads it: Swash reads its depth per pixel through `sample_smooth` (`render/materials/water.wgsl:9,
+// 167`), and the map's bilinear read (`map_sample`) turns the wet edge into a polyline with a kink per texel (sf_water
+// `film_edge_tests`: 2.2-3.8 mm steps between 1 cm rows against Swash's 0.6-2.7). CPU twin: `MapGrid::depth_smooth`.
+fn map_depth_smooth(map_a: texture_2d_array<f32>, p: WaterParams, xz: vec2<f32>, fallback: f32) -> f32 {
+    let levels = u32(p.map_shape.x);
+    let n = p.map_shape.y;
+    for (var l = 0u; l < levels; l++) {
+        let o = p.map_origins[l];
+        let q = (xz - o.xy) / o.z - 0.5;
+        if all(q >= vec2<f32>(2.0)) && all(q <= vec2<f32>(n - 3.0)) {
+            let i = floor(q);
+            let wx = bspline_weights(q.x - i.x);
+            let wz = bspline_weights(q.y - i.y);
+            let c = vec2<i32>(i);
+            var depth = 0.0;
+            for (var dz = 0; dz < 4; dz++) {
+                var row = 0.0;
+                for (var dx = 0; dx < 4; dx++) {
+                    let a = textureLoad(map_a, map_wrap(c + vec2<i32>(dx - 1, dz - 1), i32(n)), i32(l), 0);
+                    row += wx[dx] * (a.x - a.y);
+                }
+                depth += wz[dz] * row;
+            }
+            return depth;
+        }
+    }
+    return fallback;
+}
+
 // The drawn surface over Lagrangian point `x0`: `mix(ocean(xz), map_level + K x chop, map_weight)` (water-seams.md
 // "2. The draw", M4). `ocean` is today's function (the FFT cascades scaled by the shore field, the shore waves over the
 // bed slope at this frame's time `misc2.x`, the local swell around a shore square, S3b); `map_level` is the map's water

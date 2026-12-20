@@ -20,7 +20,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -31,7 +31,7 @@ import bevy_pbr::render::utils::interleaved_gradient_noise;
 import package::shaders::water_foam::{carry_mix, foam_look, re_foam_amount, re_foam_cover, re_foam_detail, re_foam_thickness, re_roll_slope, re_whitewater_cover, tier_weight};
 import super::water_foam_swash::{FoamInput, FoamLight, foam_input_load, foam_shade, foam_surface};
 import super::water_shore::sample_smooth;
-import super::water_thin_film::{film_cover, film_shows};
+import super::water_thin_film::{film_cover, film_shows, film_thin};
 import super::water_local_swell::ocean_attenuation;
 @if(WATER_FALL) import package::shaders::water_fall::{Strands, fall_air, fall_strands, fall_torn};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
@@ -763,9 +763,14 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     // W2, Swash's thin film (`water.wgsl:167,171`): where the map holds the water, it covers its ground by its depth;
     // dry ground with no foam on it draws no water at all, and a film shows the ground through it (blended over the
     // scene snapshot below, as Swash blends over its scene colour).
+    // Near the edge the depth is read through a B-spline of the map, as Swash reads its own per pixel (`water.wgsl:9`).
     var film = 1.0;
     if ms.weight > 0.0 {
-        film = film_cover(ms.level - ms.ground);
+        var film_depth = ms.level - ms.ground;
+        if film_thin(film_depth) {
+            film_depth = map_depth_smooth(level_map_a, water, in.lagrangian, film_depth);
+        }
+        film = film_cover(film_depth);
         if !film_shows(film, saturate(ms.foam * ms.weight)) {
             discard;
         }

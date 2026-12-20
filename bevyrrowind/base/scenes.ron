@@ -1391,7 +1391,7 @@
             hour: 10.0,
             description: "Swash's beach (shore port): a straight sand beach on a sea from the west, a 72 m simulated square 2.2 m deep at its seaward rim 33 m out, 1:10 underwater, 1:8.5 foreshore, a 0.42 m 7.7 s swell 9 deg off the normal; everything of the port on at the start (sand, High grid, Swash foam). Panel: Go to camera, the shore rows, foam style, the sea's wind (cameras surf, swash, above, sea)",
             look_for: "waves break in the shallows, run up the sand and drain back; the wet sand darkens; foam and spray where they break; no edge at the square's rims",
-            flags: ["--weather", "clear", "--set", "shore.enabled=true", "--set", "shore.sand=true", "--set", "shore.cells=1536", "--set", "water.foam.style=swash", "--set", "terrain.ground_window.enabled=true", "--set", "terrain.sand_look.enabled=true"],
+            flags: ["--weather", "clear", "--set", "shore.enabled=true", "--set", "shore.sand=true", "--set", "shore.cells=1536", "--set", "water.foam.style=swash", "--set", "terrain.ground_window.enabled=true", "--set", "terrain.sand_look.enabled=true", "--set", "water.clipmap.base_spacing=0.03125", "--set", "water.clipmap.rings=10"],
             checks: ["WA-43"],
         ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----

@@ -24,6 +24,11 @@ fn film_level(level: f32, ground: f32) -> f32 {
     return select(level, max(level, ground + FILM_LIFT), level - ground < FILM_THIN);
 }
 
+// Whether water `depth` m deep is a thin film.
+fn film_thin(depth: f32) -> bool {
+    return depth < FILM_THIN;
+}
+
 // How much of its ground water `depth` m deep covers, 0-1.
 fn film_cover(depth: f32) -> f32 {
     return smoothstep(FILM_COVER_LO, FILM_COVER_HI, depth);
