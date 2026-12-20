@@ -54,3 +54,5 @@ mod sand_tests;
 mod shader_tests;
 #[cfg(test)]
 mod spray_tests;
+#[cfg(test)]
+mod walk_tests;

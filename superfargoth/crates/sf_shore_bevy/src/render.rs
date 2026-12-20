@@ -323,6 +323,10 @@ pub(crate) fn origin_offset(frame: Option<&sf_water_bevy::WaterFrame>) -> Vec3 {
 #[derive(Resource, Default)]
 pub(crate) struct ShoreWindowState {
     window: Option<ShoreWindow>,
+    /// Main-world grid moves since start, and the slowest one's CPU time (host strip fill, bed shift, rim rebuild),
+    /// ms: logged when a move beats it.
+    pub(crate) moves: u32,
+    pub(crate) slowest_move_ms: f32,
 }
 
 #[derive(Resource, Default)]
@@ -1014,7 +1018,8 @@ pub(crate) fn drive_shore(
         if stale || window_state.window.is_none() {
             window_state.window = Some(want);
         }
-        let win = window_state.window.as_mut().expect("set above");
+        let ws = &mut *window_state;
+        let (win, move_log) = (ws.window.as_mut().expect("set above"), (&mut ws.moves, &mut ws.slowest_move_ms));
         let before_warm = win.warmup_done();
         // S3: no warm-up seconds before the solver steps (its pipelines compile), so none pile up for one frame.
         win.hold_warmup(progress.is_some() && runtime.as_ref().is_some_and(|rt| !stepped(&rt.square)));
@@ -1100,6 +1105,7 @@ pub(crate) fn drive_shore(
             let shift = Shift::new(mv.x, mv.y);
             let candidate = sf_shore::WindowFrame { grid_origin: wframe.grid_origin + mv, ..wframe };
             let candidate_frame = candidate.shore_frame(size, dx);
+            let move_began = std::time::Instant::now();
             if let Some(strip) = host.strips(&candidate_frame, cells, shift) {
                 win.shift(mv);
                 grid_frame = candidate_frame;
@@ -1110,6 +1116,12 @@ pub(crate) fn drive_shore(
                 // The rim follows the grid: rebuilt from the shifted bed (sea where it lies under the still sea).
                 rt.rim = Some(Arc::new(RimTargets::from_grid_bed(&rt.grid_bed, cells, size, settings.rim, settings.join.river_rim)));
                 moved = Some((shift, Arc::new(strip)));
+                let ms = move_began.elapsed().as_secs_f32() * 1000.0;
+                *move_log.0 += 1;
+                if ms > *move_log.1 {
+                    *move_log.1 = ms;
+                    info!("shore: window move {} ({}, {} cells) took {ms:.1} ms on the CPU (strip fill, bed, rim), the slowest so far", move_log.0, shift.x, shift.y);
+                }
             }
         }
         let frame_now = win.frame().expect("engaged");
@@ -1877,7 +1889,7 @@ fn apply_strip_fill(
         for (rect, vals) in &strip.bed {
             let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
             if vals.len() as u32 != w * h {
-                continue; // a terrain-filled level leaves the CPU bed empty; without a covered terrain the strip keeps its old bed
+                continue; // a host fill without a value per cell leaves the strip as the copy left it
             }
             let bytes: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
             stage_write(device, encoder, &solver.sand_height, *rect, &bytes, w * 4);
@@ -2637,6 +2649,20 @@ pub(crate) fn test_first_step(render_world: &World) -> Option<(bool, bool)> {
 #[cfg(test)]
 pub(crate) fn test_shift_count(render_world: &World) -> u32 {
     render_world.get_resource::<ShoreRenderGpu>().map_or(0, |g| g.shift_count)
+}
+
+/// The moving window as a test sees it: (state, warm-up seconds done, main-world moves, slowest move's CPU ms).
+#[cfg(test)]
+pub(crate) fn test_window(world: &World) -> Option<(WindowState, f32, u32, f32)> {
+    let ws = world.get_resource::<ShoreWindowState>()?;
+    let win = ws.window.as_ref()?;
+    Some((win.state(), win.warmup_done(), ws.moves, ws.slowest_move_ms))
+}
+
+/// The moving window's rim targets after a move (rebuilt from the CPU bed), `None` before the first move.
+#[cfg(test)]
+pub(crate) fn test_rim(world: &World) -> Option<Arc<RimTargets>> {
+    world.get_resource::<ShoreRuntime>()?.rim.clone()
 }
 
 /// Reads the solver's bed, the fill's sand-grid heights and the sand scene map back to the CPU.

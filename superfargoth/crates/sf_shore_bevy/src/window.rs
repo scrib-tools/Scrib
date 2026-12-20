@@ -8,9 +8,10 @@
 //! Carried (`shore-sim.md` "Follow (copy-shift)"): the ping-pong pairs `state`, `load`, `foam`, `drift`, `damp`,
 //! `zones`, `rollers`, the sand solver's `height`, `state` and `ground`, and the single maps `fronts`, `raft`,
 //! `seepage`, `hidden`, `origin`, the solver's bed (`sandHeight`), `solids` and the sand body maps `under`/`fixed`,
-//! plus the sand scene heights (`BedTextures::scene_height`) so `fill_bed`'s strips leave the carried cells intact.
-//! Not copied (written whole by the next frame): `surface` and its mips, `surfaceBase`, `freeWater`, `slope`, `flow`,
-//! and the sand scene map (the jump flood's finalize writes it whole).
+//! plus the sand scene heights (`BedTextures::scene_height`) so `fill_bed`'s strips leave the carried cells intact,
+//! and the sand scene map itself: the terrain path's jump flood rewrites it whole, but a level without a terrain fills
+//! only its entering strips from the CPU, so its carried cells must move with the grid.
+//! Not copied (written whole by the next frame): `surface` and its mips, `surfaceBase`, `freeWater`, `slope`, `flow`.
 //!
 //! Filled on the entering strips: the water (`reset_rect`: still water at the outside level from `sea_at`, bed and
 //! solids exactly as `prepare`'s reset branch, foam/drift/damp/load cleared), the block maps (`clear`: zero), the
@@ -98,6 +99,7 @@ pub(crate) struct ShiftScratch {
     bed: wgpu::Texture,
     solids: wgpu::Texture,
     scene_height: Option<wgpu::Texture>,
+    scene: Option<wgpu::Texture>,
     under: Option<wgpu::Texture>,
     fixed: Option<wgpu::Texture>,
     origin: Option<wgpu::Texture>,
@@ -132,11 +134,12 @@ impl ShiftScratch {
                 scratch_tex(device, "shore.shift.origin", ORIGIN, TextureFormat::Rg32Float),
                 scratch_tex(device, "shore.shift.seepage", SEEP, TextureFormat::R32Float),
                 scratch_tex(device, "shore.shift.hidden", s.cells, TextureFormat::Rg32Float),
+                scratch_tex(device, "shore.shift.scene", s.cells, TextureFormat::Rgba32Float),
             )
         });
-        let (scene_height, under, fixed, origin, seepage, hidden) = match sand_scratch {
-            Some((_, a, b, c, d, e, f)) => (Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)),
-            None => (None, None, None, None, None, None),
+        let (scene_height, under, fixed, origin, seepage, hidden, scene) = match sand_scratch {
+            Some((_, a, b, c, d, e, f, g)) => (Some(a), Some(b), Some(c), Some(d), Some(e), Some(f), Some(g)),
+            None => (None, None, None, None, None, None, None),
         };
         Self {
             fronts: scratch_tex(device, "shore.shift.fronts", solver.blocks, TextureFormat::Rgba16Float),
@@ -144,6 +147,7 @@ impl ShiftScratch {
             bed: scratch_tex(device, "shore.shift.bed", solver.cells, TextureFormat::R32Float),
             solids: scratch_tex(device, "shore.shift.solids", solver.cells, TextureFormat::Rgba16Float),
             scene_height,
+            scene,
             under,
             fixed,
             origin,
@@ -385,6 +389,8 @@ pub(crate) fn encode_shift(
             let scene_scratch = scratch.scene_height.as_ref().expect("sand scratch built with the sand solver");
             shift_single(encoder, &bed.scene_height, scene_scratch, scells, ms);
         }
+        let scene_scratch = scratch.scene.as_ref().expect("sand scratch built with the sand solver");
+        shift_single(encoder, &sand.scene, scene_scratch, scells, ms);
         let under_scratch = scratch.under.as_ref().expect("sand scratch built with the sand solver");
         let fixed_scratch = scratch.fixed.as_ref().expect("sand scratch built with the sand solver");
         shift_single(encoder, &sand.under, under_scratch, scells, ms);

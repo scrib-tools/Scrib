@@ -333,7 +333,14 @@ fn window_strip_fills_equal_a_fresh_setup_of_the_moved_grid() {
     }
     assert!(strip.full_bed.is_none());
     let objects = crate::strip_fill_objects(&level, &frame_new, cells, 0.0, shift);
-    assert!(objects.bed.iter().all(|(_, v)| v.is_empty()), "no CPU bed on the objects-only fill");
+    // The objects-only fill (terrain levels) still carries the CPU twin of the bed: the host's rim and audio copy
+    // rebuild from it after a move. It equals the land within 1 mm.
+    assert_eq!(objects.bed.len(), strip.bed.len());
+    for ((ra, va), (rb, vb)) in objects.bed.iter().zip(&strip.bed) {
+        assert_eq!(ra, rb);
+        assert_eq!(va.len(), vb.len(), "a CPU bed value per strip cell");
+        assert!(va.iter().zip(vb).all(|(a, b)| (a - b).abs() < 1e-3), "the objects-only bed equals the land");
+    }
     assert!(objects.scene.iter().all(|(_, v)| v.is_empty()), "no CPU scene on the objects-only fill");
     assert_eq!(objects.solids, strip.solids, "the solids raster is the same");
     assert_eq!(objects.under, strip.under);

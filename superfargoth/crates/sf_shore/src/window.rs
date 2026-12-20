@@ -274,8 +274,9 @@ impl ShoreHost for LevelCoast {
     }
 
     fn strips(&self, frame: &ShoreFrame, cells: u32, shift: Shift) -> Option<StripFill> {
-        // A level drawn through the terrain fills the bed and scene map on the GPU (`fill_bed` on the strips); only
-        // the objects' raster is CPU work here. Greybox levels keep the CPU twin of the bed.
+        // A level drawn through the terrain fills the bed and scene map on the GPU (`fill_bed` on the strips); the
+        // CPU work here is the objects' raster and the strip's bed from the land (the host's CPU copy: rim targets and
+        // audio map). Greybox levels also get the scene map from the CPU.
         if matches!(self.level.land_draw, sf_level::LandDraw::Terrain) {
             Some(crate::strip_fill_objects(&self.level, frame, cells, self.sea_level, shift))
         } else {

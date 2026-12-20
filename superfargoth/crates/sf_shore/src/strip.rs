@@ -37,24 +37,26 @@ pub struct StripFill {
 /// Builds the entering-strip fill of a move by `shift` water cells, the grid at `frame` (the new grid's frame) on
 /// `level`'s land and objects, `cells` water cells and `sand_cells_for(cells)` sand cells per side. The CPU twin of
 /// the bed and the sand scene map is computed too; a level drawn through the terrain (`LandDraw::Terrain`) uses
-/// [`strip_fill_objects`], since the GPU `fill_bed` fills those on the strips.
+/// [`strip_fill_objects`], since the GPU `fill_bed` fills the scene map on the strips.
 #[must_use]
 pub fn strip_fill(level: &Level, frame: &ShoreFrame, cells: u32, sea_level: f32, shift: Shift) -> StripFill {
     strip_fill_with(level, frame, cells, sea_level, shift, true)
 }
 
-/// The solids and the sand body maps of the entering strips only (the level's objects; no per-cell land queries):
-/// what a moving window on a terrain-filled level needs (`shore-sim.md` D3). The bed and scene lists carry the rects
-/// with empty values so the GPU `fill_bed` knows which strips to fill.
+/// The solids, the sand body maps and the CPU twin of the bed of the entering strips, without the sand scene map:
+/// what a moving window on a terrain-filled level needs (`shore-sim.md` D3). The GPU `fill_bed` fills the solver's
+/// bed and the scene map on the strips from the terrain; the bed values here are the land's, for the host's CPU copy
+/// (the rim targets and the audio `ShoreMap` rebuild from it after a move) and for the upload when no terrain covers
+/// the grid. The scene list carries the rects with empty values so `fill_bed` knows which strips to fill.
 #[must_use]
 pub fn strip_fill_objects(level: &Level, frame: &ShoreFrame, cells: u32, sea_level: f32, shift: Shift) -> StripFill {
     strip_fill_with(level, frame, cells, sea_level, shift, false)
 }
 
-/// [`strip_fill`] with or without the CPU bed and scene heights.
+/// [`strip_fill`] with or without the CPU sand scene map (`cpu_scene`); the CPU bed is always computed.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-pub fn strip_fill_with(level: &Level, frame: &ShoreFrame, cells: u32, sea_level: f32, shift: Shift, cpu_bed: bool) -> StripFill {
+pub fn strip_fill_with(level: &Level, frame: &ShoreFrame, cells: u32, sea_level: f32, shift: Shift, cpu_scene: bool) -> StripFill {
     let cells = crate::solver_cells(cells);
     let dx = frame.size / cells as f32;
     let sand_cells = sand_cells_for(cells);
@@ -70,15 +72,8 @@ pub fn strip_fill_with(level: &Level, frame: &ShoreFrame, cells: u32, sea_level:
     let mut bed = Vec::with_capacity(water_rects.len());
     let mut solids = Vec::with_capacity(water_rects.len());
     for rect in water_rects {
-        let heights = if cpu_bed {
-            let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
-            (0..w * h)
-                .into_par_iter()
-                .map(|k| ground(rect[0] + k % w, rect[1] + k / w, cells, dx))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+        let heights = (0..w * h).into_par_iter().map(|k| ground(rect[0] + k % w, rect[1] + k / w, cells, dx)).collect();
         bed.push((rect, heights));
         solids.push((rect, SolidMap::raster_rect(level, frame, cells, dx, sea_level, rect)));
     }
@@ -88,7 +83,7 @@ pub fn strip_fill_with(level: &Level, frame: &ShoreFrame, cells: u32, sea_level:
     let mut scene = Vec::with_capacity(sand_rects.len());
     let mut under = Vec::with_capacity(sand_rects.len());
     let mut fixed = Vec::with_capacity(sand_rects.len());
-    if cpu_bed {
+    if cpu_scene {
         // The scene's signed shore distance: a coarse map of the window's land, sampled bilinearly on the strip.
         let n = COARSE as usize;
         let mut coarse = vec![0.0f32; n * n];
