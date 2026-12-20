@@ -15,6 +15,7 @@ Kit(
       Toggle( id: "terrain-ground", label: "Sand moves the ground", tunable: "terrain.ground_window.enabled" ),
       Choice( id: "terrain-sand", label: "Sand look", tunable: "terrain.sand_look.style", options: ["swash", "texture", "off"] ),
       Toggle( id: "shore-audio", label: "Surf sound (Swash port)", tunable: "shore.audio" ),
+      Toggle( id: "shore-from-sea", label: "Waves at the rim come from the open sea (off: the fixed swell below)", tunable: "shore.swell.from_sea" ),
       Slider( id: "shore-height", label: "Swell height at the rim", tunable: "shore.swell.height", min: 0, max: 1, step: 0.01, unit: "m" ),
       Slider( id: "shore-period", label: "Swell period", tunable: "shore.swell.period", min: 4, max: 16, step: 0.1, unit: "s" ),
       Slider( id: "shore-angle", label: "Swell angle off the beach normal", tunable: "shore.swell.angle", min: -40, max: 40, step: 1, unit: "deg" ),
