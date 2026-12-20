@@ -221,9 +221,10 @@ Several sessions may work in the same working tree.
   owner's window. Sub-agents never launch the game: they hand over the scene name and the log lines or BRP checks.
 - **A look comparison is one scene with a live toggle:** the switch on the scene's panel, fixed weather, hour and camera,
   one line saying which arm is live. Never two launches; a second arm that is only `--set x=false` is not ready.
-- **Test scenes are driven from a panel, not keys** (owner 2026-12-14): presets and switches are buttons, sliders follow the
-  live preset. Keys only for the game's own controls and the camera; quote them from the scene's kit file. **A new key or
-  chord** (dev, kit, viewer) is first checked free in `mw_controls_bevy`, `live_ab.rs` and every kit, modifiers too (Ctrl crouches).
+- **Avoid keys; use the panel** (owner 2026-12-14, 2026-12-20): dev and test switches, presets and sliders go on the scene's
+  panel (Insert), never on a key; sliders follow the live preset. A new gameplay or UI key is the owner's design call after a
+  brainstorm of how shipped games reach that feature, never a builder's pick. A key that must exist is first checked free with
+  `rg "KeyCode::Key<X>\b|key:Key<X>"` over the repo, plus `mw_controls_bevy`, `live_ab.rs`, every kit and modifiers (Ctrl crouches).
 - **No wall of text on screen:** a minimal overlay, one line of keys, a visible confirmation of every action.
 - **A check brief** says what was built, what to do, then 2-4 yes/no questions.
 - **A check is proven reachable first:** a small headless test over the real content shows that the player can reach what it asks
